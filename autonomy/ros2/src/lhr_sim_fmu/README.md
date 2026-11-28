@@ -149,12 +149,43 @@ a full gate pass, a guaranteed real-time rate or per-pixel sensor validation.
 The native pull-away solver failure and native IMU/wheel work (#205) remain
 independent.
 
-The runs used the current artifact `fe1aadc873f7852993faf0691467093d78e83f9730f4efc52f79f83ceed2328b`,
+Those runs used artifact `fe1aadc873f7852993faf0691467093d78e83f9730f4efc52f79f83ceed2328b`,
 BobSim `f58f932`, BobLib `75b6e03` and canonical vehicle hash
 `c4dc19eb29749755054802385e6930261e6ec3720bc7e4730fb217cdc4acaaa0`.
 The JSON reports retain complete artifact provenance, timing samples and pose
 samples in ignored `data/issue203/` storage. Both runs kept the same settings;
 no solver tolerance or model input was changed to meet the pose-age limit.
+
+### Mac container result (2026-11-28)
+
+Both autocross seed 1 runs passed the timing check at 4–5 m/s. The launch
+used a 5 m/s speed limit, a 20 ms FMU step, and lockstep. The observer
+measured the rendered Mid-360 cloud and ran for 215 wall seconds per run.
+Stereo was the only launch setting that differed between the two runs.
+Camera LiDAR fusion was off in both runs. Safety used the
+`safety_lidar_timeout_s:=1.5` setting for CPU rendering.
+
+| Measurement | Cameras off | Stereo on |
+| --- | ---: | ---: |
+| Accepted steps at 4–5 m/s | 1,715 | 1,930 |
+| Mean plant step at 4–5 m/s | 27.91 ms | 27.00 ms |
+| p95 plant step at 4–5 m/s | 47.69 ms | 49.45 ms |
+| Maximum plant step at 4–5 m/s | 91.70 ms | 159.92 ms |
+| Plant steps over 20 ms at 4–5 m/s | 1,176 | 1,196 |
+| Observed real-time factor | 0.230x | 0.251x |
+| Maximum LiDAR pose age | 19 ms | 19 ms |
+| Maximum stereo pose age, each camera | — | 38 ms |
+
+Gazebo waited for each accepted FMU step. Pose age stayed below the 100 ms
+limit on all measured streams. The observer counted zero unmatched frames
+after bootstrap in both runs.
+
+The test used OrbStack on Apple Silicon, native Linux arm64 containers,
+and the Mesa llvmpipe renderer. The FMU used BobSim `999dc84`, BobLib
+`2935955`, and vehicle bundle `orion-baseline-3` with the TTX25 dampers.
+The FMU hash was `be13afcfdeb930ec9241afc5ad9f6910398d4cb83ce06a595801fb9dddde6487`.
+The local run directory `data/issue203-mac-2026-11-28/` contains the JSON
+reports, launch settings, and full provenance.
 
 ## Vehicle and command contract
 
