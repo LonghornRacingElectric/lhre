@@ -568,6 +568,9 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
+| `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
+| `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
+| `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for RViz |
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
 | `/lhr/debug/mission_state` | `std_msgs/Float32` | Debug: numeric state for PlotJuggler (0=Off, 1=Ready, 2=Driving, 3=Finished, 4=Emergency) |
@@ -632,19 +635,12 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 | `cone_spacing_m` | `2.0` | Distance between cones along the track (autocross only) |
 | `start_finish_cones` | `false` | Add four large orange cones around the first centerline pair (namespace `start_finish`); ignored on `acceleration` and `skidpad`, which have their own gates |
 
-The `skidpad` generator uses the 2026 FSAE D.10.1 dimensions: centers
-18.25 m apart, inner diameter 15.25 m, outer diameter 21.25 m. Each circle
-has 17 inner cones (DD.4.3) and 13 outer cones with the crossing left open.
-Entry runs along +y at x=0. Blue/yellow boundaries match clockwise travel
-on the right circle and counterclockwise travel on the left. Generic seed,
-width, radius, spacing and jitter options do not alter this rules layout.
-Orange lanes/gates are generated separately from the circular boundaries.
-Their spacing and lengths are illustrative simulation choices.
-`mission:=skidpad track_style:=skidpad` selects the dedicated
-[skidpad planner](src/lhr_track_builder/README.md#skidpad-planning),
-with 15 m / 240-degree detection and bounded creep to validate the colored
-entry and timing gates. It then follows two right/two left laps, exits, stops
-and signals mission completion through the existing pure-pursuit follower.
+The `skidpad` layout is the D.10.1 and DD.4.3 figure eight; its frame,
+cone placement and lap count are in
+[lhr_trackgen](src/lhr_trackgen/README.md#skidpad). Under Gazebo,
+`track_style:=skidpad` runs the skidpad mission with the
+[skidpad planner](src/lhr_track_builder/README.md#skidpad-planning) in place
+of `track_builder`.
 
 Cone IDs: left cones use IDs `0..N-1`, right cones use IDs `10000..10000+N-1`. IDs identify markers but do not determine pairing.
 
@@ -652,9 +648,8 @@ Cone IDs: left cones use IDs `0..N-1`, right cones use IDs `10000..10000+N-1`. I
 
 | Param | Default | Description |
 |-------|---------|-------------|
-| `accumulate_detections` | `true` | Retain previously observed cones; skidpad launch defaults to false |
-| `fov_deg` | `200.0` | Total field of view (degrees); skidpad launch defaults to 240 |
-| `max_range_m` | `20.0` | Max detection range (m); skidpad launch defaults to 15 |
+| `fov_deg` | `200.0` | Total field of view (degrees) |
+| `max_range_m` | `20.0` | Max detection range (m) |
 | `min_range_m` | `0.5` | Min detection range (m) |
 | `detection_hz` | `10.0` | Publish rate (Hz) |
 | `noise_std_m` | `0.0` | Gaussian position noise std-dev (0 = off) |
@@ -801,7 +796,7 @@ emergency and trips Ready again.
 Mission completion triggers:
 - **autocross**: lap detected by `lhr_metrics` (via `/lhr/metrics/lap_complete`)
 - **inspection**: 28 seconds elapsed
-- **skidpad**: acquire geometry and colored gates, drive two right/two left laps, exit and stop; planner completion transitions the mission to `FINISHED`
+- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
 - **ebs_test, manual**: not yet implemented
 

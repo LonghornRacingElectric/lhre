@@ -7,10 +7,31 @@ manager enter READY. Go, emergency and reset commands arrive on the matching
 
 Completion depends on the mission: autocross waits for metrics' verified lap
 on `/lhr/metrics/lap_complete`, acceleration for 75.30 m of travel along the
-start heading (the nose on the finish line), inspection for 28 s. Skidpad,
-ebs_test and manual never complete yet. Once complete, the manager publishes
-`true` on `/lhr/mission/complete` every tick and stays in DRIVING so pursuit
-can brake; FINISHED means the car is below 0.5 m/s.
+start heading (the nose on the finish line), skidpad for its lap sequence
+(below), inspection for 28 s. Ebs_test and manual never complete yet. Once
+complete, the manager publishes `true` on `/lhr/mission/complete` every tick
+and stays in DRIVING so pursuit can brake; FINISHED means the car is below
+0.5 m/s.
+
+## Skidpad
+
+The manager counts the skidpad itself rather than trusting the planner's
+word for it ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)).
+Under `mission:=skidpad` it subscribes to `/lhr/skidpad/layout`, the latched
+layout pose the [skidpad planner](../lhr_track_builder/README.md#skidpad-planning)
+fitted, and feeds every odometry pose taken in DRIVING to its own
+`SkidpadLaps` counter from
+[`lhr_trackgen.skidpad_geometry`](../lhr_trackgen/README.md#skidpad). The
+first forward crossing of the timing line starts the count; each crossing
+after a full turn is a lap, right or left by the way the car turned. The
+mission completes on the crossing that ends the fourth lap of 2 right then
+2 left, which is the finish line, so `/lhr/mission/complete` rises there and
+the stop distance is measured from it (25 m allowed, DD.4.3), not from a
+standstill. Pursuit brakes along the exit lane and FINISHED follows below
+0.5 m/s. A lap out of order (incorrect laps, a DNF) is logged and the run
+can never complete. A reset after an emergency starts the count again.
+`test/test_skidpad_completion.py` covers the sequence, the wrong order, the
+layout and DRIVING preconditions and the reset.
 
 Run it through [the demo launcher](../lhr_demo/README.md), or use
 `ros2 run lhr_mission_manager mission_manager` in a built ROS workspace.

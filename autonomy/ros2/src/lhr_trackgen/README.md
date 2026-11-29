@@ -73,12 +73,55 @@ stay in the left/right lists, with the kind on each marker. Only
 `cone_spacing_m` applies, not the seed or `width_m`.
 `test/test_acceleration.py` checks the layout.
 
-`skidpad` retains its fixed circular layout and separate `orange_small` and
-`orange_large` namespaces. Its orange markers use the same shared cone meshes
-and dimensions as Gazebo. See [skidpad planning](../lhr_track_builder/README.md#skidpad-planning)
-for geometry, acquisition requirements and route order.
+`skidpad` is the third fixed rules layout; it has [its own section](#skidpad).
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+## Skidpad
+
+`skidpad_geometry.py` is the one copy of the skidpad layout. The world
+generator, `publish_cones`, the skidpad planner, the mission manager's lap
+count and the metrics all read it, so they agree on one course. Its frame:
+the origin on the timing line midway between the circle centers, +x toward
+the right circle's center, +y the way the car crosses the line on every lap.
+
+| What | Value | Source |
+| --- | --- | --- |
+| Circle centers | 18.25 m apart, at x = -9.125 and 9.125 | D.10.1 |
+| Inner and outer circles | 15.25 m and 21.25 m across, the 3.0 m path between | D.10.1 |
+| Entry and exit lanes | 3.0 m wide, tangent to the inner circles at the crossing | D.10.1 |
+| Inner ring | 17 cones inside each inner circle, the first beside the crossing | DD.4.3 |
+| Outer ring | 13 cones outside each outer circle, 22.5 degrees apart, the quarter facing the crossing open | D.10 |
+| Staging | foremost part 15 m before the line, on the entry lane | DD.4.3 |
+| Stop | within 25 m past the line, in the exit lane | DD.4.3 |
+| Laps | right circle twice clockwise, left circle twice counterclockwise, then exit | DD.4.3 |
+
+Cones stand outside the path with their bases on the lines, so each center
+is half a base (0.114 m) off its line and the 3.0 m stays clear. Blue is the
+left boundary in the driving direction: the right circle's outer ring and
+the left circle's inner ring. The rules give no coordinates for the orange
+cones, so these are simulation choices: small orange lane cones every 2 m
+along both lane edges from 9.6 m out (2 m past the outer rings' last cones)
+to 21.6 m behind the line and 25.6 m past it, and four large orange cones
+before and after the line, inside each inner circle halfway between the
+crossing cone and its neighbor. No two cones are closer than 1.95 m, so the
+LiDAR detector's 1.5 m association radius never merges two of them.
+
+`route_points` is the ordered route along the lane centerlines: entry,
+the right circle twice, the left circle twice, exit. `SkidpadLaps` counts
+laps the way D.10.1 defines one, a forward crossing of the timing line to
+the next, and says which circle each went round from the heading the car
+turned through in between, not from where a planner thinks it is. A
+crossing after less than three quarters of a turn is jitter on the line
+and counts for nothing; a lap out of the 2 right, 2 left order fails the
+count for good, as incorrect laps are a DNF.
+
+`generate_skidpad_track` returns the blue and yellow rings and
+`skidpad_orange` the orange cones; seed and the generic track options do not
+change the layout. `publish_cones` publishes the orange cones in their own
+`orange_small` and `orange_large` namespaces. `test/test_skidpad.py` checks
+the dimensions against the rules, cone counts and colors, that no base
+intrudes on the path, the cone spacing, the route order and the lap count.
 
 ## Rules-compliant autocross
 

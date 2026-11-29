@@ -120,8 +120,8 @@ scene boundary strips. Whole-vehicle checks additionally cover translation
 and shortest-angle yaw interpolation between continuous observations; see below.
 Neither assumes an unobserved nonlinear trajectory between real sensor samples.
 Closed references must enclose nonzero area; collinear or degenerate loops
-are rejected. This scorer does not judge a multi-loop skidpad route. An open
-reference supports CTE/progress but never publishes a circuit lap.
+are rejected. An open reference supports CTE/progress but never publishes a
+circuit lap. Skidpad has [its own scoring](#skidpad).
 
 The accepted flag is published once on `/lhr/metrics/lap_complete`, which
 the mission manager latches. Autocross `FINISHED` without a verified lap is
@@ -221,7 +221,7 @@ Beyond `RUN_PARAMS`, which only ever reach the CSV:
 | `off_track_threshold` | 2.0 | Legacy progress continuity scale, metres; road width comes from truth boundaries |
 | `start_radius` | 2.0 | Half-width of the fixed crossing gate, metres |
 | `reference_world` | empty | Generated SDF truth source; empty waits for scene markers |
-| `reference_closed` | true | Include closure and circuit laps; launch defaults false for acceleration |
+| `reference_closed` | true | Include closure and circuit laps; launch defaults false for acceleration and skidpad |
 | `min_progress_fraction` | 0.98 | Minimum signed course progress before a gate crossing |
 | `lap_start_speed` | 0.1 | Minimum speed to start the simulation-time timer, m/s |
 | `max_odom_gap_sec` | 1.0 | Largest gap allowed during a scored circuit |
@@ -236,7 +236,35 @@ start-zone arming. Both launchers expose the scoring arguments with explicit
 ROS types. Gazebo resolves an empty `reference_world` argument to its selected
 world; MVS keeps the node's empty default and waits for scene truth. Both
 launchers default `reference_closed=false` when mission or track style is
-`acceleration`; an explicit override is still honored.
+`acceleration`, and Gazebo also for `skidpad`; an explicit override is still
+honored.
+
+## Skidpad
+
+Paired boundaries do not fit a figure eight: its blue and yellow rings are
+not pairs, so pairing them puts the "centerline" metres off the lane, and
+its route crosses itself, so a nearest-point progress jumps between laps.
+When `mission` or `track_style` is `skidpad`, `skidpad.py` scores the run on
+the rules layout instead ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)):
+
+- `skidpad_world` reads every cone of `reference_world` and refuses the run
+  unless they are the [rules layout](../lhr_trackgen/README.md#skidpad) at
+  the origin, as `generate_world.py` writes it. Scoring against a layout the
+  world does not have would score a different course.
+- The course (`SkidpadCourse`) is the two 3.0 m annuli plus the 3.0 m entry
+  and exit lanes. The same padded, swept car box as every other course is
+  off course when any point of its outline leaves that area; the area's
+  holes are metres across, far bigger than the box, so the outline is
+  enough. Every cone, orange included, counts for contact.
+- Cross-track error is to the lane centerlines: the entry lane, both
+  circles at 9.125 m and the exit lane.
+- `SkidpadProgress` starts the clock like a lap would and keeps the stamp,
+  gap and continuity checks, but never completes a lap. The run ends on the
+  mission's FINISHED (`mission_finished`), which the mission manager reaches
+  only after counting 2 right then 2 left laps.
+
+`test/test_skidpad_scoring.py` covers the world check, the course edges,
+contact, progress and a whole scored run.
 
 ## How a run ends
 
@@ -272,7 +300,7 @@ changing for a slower plant; pass `timeout_sec:=...` only for a run that
 needs more than 120 sim seconds.
 
 `mission_finished` is what lets missions with no lap record a row, which
-the 75 m acceleration run needs.
+the 75 m acceleration run and the skidpad need.
 
 In `mvs_demo.launch.py` the metrics process exiting emits a launch
 shutdown, so the run ends on its own.

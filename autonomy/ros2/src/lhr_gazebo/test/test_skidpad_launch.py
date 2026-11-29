@@ -40,13 +40,16 @@ def _launch(monkeypatch, **configs):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, '_find_world', lambda context: str(WORLD))
     monkeypatch.setattr(module, 'get_package_share_directory', lambda package: str(PKG))
-    context = LaunchContext()
-    for action in module.generate_launch_description().entities:
-        if isinstance(action, DeclareLaunchArgument):
-            action.execute(context)
+    declared = [action for action in module.generate_launch_description().entities
+                if isinstance(action, DeclareLaunchArgument)]
     # A misspelled or renamed argument would otherwise be silently ignored.
-    assert set(configs) <= set(context.launch_configurations)
+    assert set(configs) <= {action.name for action in declared}
+    # Set before the declarations run, as the command line is, so defaults
+    # that follow other arguments (reference_closed) see them.
+    context = LaunchContext()
     context.launch_configurations.update(configs)
+    for action in declared:
+        action.execute(context)
     nodes = [a for a in module._launch_setup(context) if isinstance(a, Node)]
     return context, nodes
 
