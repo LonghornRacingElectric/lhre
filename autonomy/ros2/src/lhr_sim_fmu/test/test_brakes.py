@@ -341,9 +341,12 @@ def test_node_fires_the_brake_on_the_safety_latch_without_waiting_for_a_step(nod
     assert node.reports[-1]['reason'] == 'safety_latch'
 
 
-def test_hung_safety_node_brakes_the_car_while_the_mission_still_says_driving(monkeypatch):
-    # safety_node hangs: no heartbeat and no latch, so mission_manager keeps
-    # publishing DRIVING at 10 Hz. Those statuses must not re-arm the loop.
+@pytest.mark.parametrize('last_word', ['heartbeat_lost', 'safety_latch'])
+def test_hung_safety_node_brakes_the_car_while_the_mission_still_says_driving(
+        monkeypatch, last_word):
+    # safety_node hangs, after its latch or without one, and mission_manager
+    # keeps publishing DRIVING at 10 Hz. Those statuses must not re-arm the
+    # loop, including in the first 0.25 s, before the watchdog would fire.
     plant = point_mass_plant(8.)
     plant.provenance = {}
     monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: plant)
@@ -360,8 +363,10 @@ def test_hung_safety_node_brakes_the_car_while_the_mission_still_says_driving(mo
         brakes = load_vehicle().brakes
         speeds, beating = [], True
         for k in range(150):
-            if k == 50:
+            if k == 51:
                 beating = False
+                if last_word == 'safety_latch':
+                    sim._emergency_cb(Bool(data=True))
             if k % 5 == 0:
                 sim._mission_cb(String(data='DRIVING'))
             if beating and k % 3 == 0:
@@ -369,7 +374,9 @@ def test_hung_safety_node_brakes_the_car_while_the_mission_still_says_driving(mo
             stamp = sim._clock_origin_ns + round((plant.time+DT)*1e9)
             sim._clock_cb(Clock(clock=Time(nanoseconds=stamp).to_msg()))
             speeds.append(plant.session.u)
-        assert [r['reason'] for r in reports] == ['heartbeat_lost']
+        assert [r['reason'] for r in reports] == [last_word]
+        if last_word == 'safety_latch':
+            assert plant.brakes.triggered_at == pytest.approx(51*DT)
         assert plant.brakes.engaged
         assert plant.controls[1:] == (0., plant.brakes.ebs_pedal)
         onset = round((plant.brakes.triggered_at+brakes.ebs_reaction_s)/DT)
