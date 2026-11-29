@@ -20,14 +20,19 @@ margin still meets the floor, and one that misses more falls under it
 instead of being corrected. Loop cases cover each
 trigger, the armed-state rule, a dead `mission_manager`, the reset and a
 safety-off run. Node cases run the real `SimFmu` with an injected plant
-through a lost heartbeat, a latch and a clean 41 s run with no EBS.
+through a lost heartbeat, a latch and a clean 41 s run with no EBS. One
+runs it on the point mass with a hung `safety_node`: the heartbeat stops,
+`mission_manager` keeps publishing `DRIVING` at 10 Hz, and the spring brake
+still applies after the coast.
 
 `test_native_fmu.py` skips unless `LHR_TEST_FMU` names the built artifact.
 When set, it executes the actual model through wait, launch, both turn
 directions, braking and relaunch. It checks the axle midpoint and compiled
 canonical aero references and front brake bias, which differ from the upstream default car.
 Its brake case checks the regen cap and the EBS floor and stop distance on
-the compiled car, which is the check on the mass and torque sizing.
+the compiled car, which is the check on the mass and torque sizing. Then it
+holds the car on the spring brake for 4 s at standstill: every step must be
+accepted and the car must stay under 0.5 m/s.
 The aero test sets up its own import path and can run alone with `-k aero`.
 There is no fallback or substitute native model. See the
 [package guide](../README.md) for the artifact build and known upstream limits.

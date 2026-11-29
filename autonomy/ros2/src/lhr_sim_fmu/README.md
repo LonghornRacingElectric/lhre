@@ -259,11 +259,12 @@ the tires, halfshafts, differential and motor rotor referred to the wheel.
 The provenance message records the sizing under `brakes`.
 
 - **Service braking.** The proportional driver keeps its gain, but its brake
-  pedal stops at the regen torque. Pursuit's 2 m/s² finish ramp is below
-  the cap, so stops after the finish do not change. A speed step, such as
-  the stop that pursuit commands in `EMERGENCY` or after a command timeout,
-  now brakes at 3 m/s². Before, its pedal asked for several times the
-  grip of the tires.
+  pedal stops at the regen torque. When the mission completes, pursuit
+  commands speed 0 at once, and it does the same in `EMERGENCY`; the
+  plant's command timeout does too. Each of these is a speed step, so it
+  now brakes at 3 m/s², and a stop after the finish takes about v²/6 m. The
+  11/29 gate stops of 4.38 m (autocross) and 4.20 m (acceleration) match
+  that. Before, the pedal asked for several times the grip of the tires.
 - **EBS.** When the EBS fires, the accelerator and the regen go to zero at
   once, because the open loop removes torque enable. Nothing brakes for
   `ebs_reaction_s`. Then the pedal holds a fixed spring torque until a
@@ -314,8 +315,15 @@ It reads what the stack publishes, and the reason goes on the report:
 | `mission_emergency` | `EMERGENCY` on `/lhr/mission/status` | The emergency state is the EBS state |
 | `heartbeat_lost` | No `/lhr/safety/heartbeat` for `ebs_heartbeat_timeout_s` | The watchdog catches a dead or hung `safety_node` |
 
-The 0.25 s watchdog default is the gap that `mission_manager` already
-refuses at arming: five missed beats at 20 Hz. The latch and the watchdog
+A lost heartbeat brakes with everything the car has, the spring brake
+included. That is the intended design (Gray, 11/29), not a stand-in. The
+[on-car architecture](../../../docs/plans/on-car-architecture.md) still
+has the VCU watchdog only drop torque enable when the Jetson heartbeat
+stops, which lets the car coast, while only the relay chain opens the
+front valve. That page has to be reconciled with ELC so the car brakes
+too. No hardware number exists for the watchdog yet, so the 0.25 s default
+is the gap that `mission_manager` already refuses at arming: five missed
+beats at 20 Hz. The latch and the watchdog
 count only in `READY` and `DRIVING`. `safety_node` and `mission_manager`
 use the same rule, so the tail of a trip after a reset cannot brake the
 next run. The last mission status persists, so a dead `mission_manager`
@@ -364,7 +372,9 @@ the [earlier native result](../../../../simulation/docs/fmu.md#earlier-native-re
 Regen stays near 3 m/s². From more than 5 m/s, the EBS coasts
 through its reaction, its mean fully developed deceleration (80% to 10% of
 the onset speed) is at least 6 m/s², and it stops within the fault matrix's
-distance plus two steps for the tires to build force. Launch tests evaluate flags and start the node with an injected
+distance plus two steps for the tires to build force. A 4 s hold at
+standstill on the spring brake follows, which must step cleanly and stay
+under 0.5 m/s. Launch tests evaluate flags and start the node with an injected
 plant to check types and EKF routing without pretending to test physics.
 
 Any rejected FMI step or nonfinite state fails the process. Native resources

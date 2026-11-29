@@ -33,6 +33,9 @@ class PointMass:
         self.time += dt
         return (self.x, 0., 0., self.u, 0., 0.)
 
+    def close(self):
+        pass
+
 
 def point_mass_plant(speed, mass=MASS):
     """Wire a real FmuPlant step to the point mass, sized for MASS like the real plant."""
@@ -336,6 +339,45 @@ def test_node_fires_the_brake_on_the_safety_latch_without_waiting_for_a_step(nod
     node._emergency_cb(Bool(data=True))
     assert node._plant.events == [('engage', pytest.approx(1.))]
     assert node.reports[-1]['reason'] == 'safety_latch'
+
+
+def test_hung_safety_node_brakes_the_car_while_the_mission_still_says_driving(monkeypatch):
+    # safety_node hangs: no heartbeat and no latch, so mission_manager keeps
+    # publishing DRIVING at 10 Hz. Those statuses must not re-arm the loop.
+    plant = point_mass_plant(8.)
+    plant.provenance = {}
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: plant)
+    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true'])
+    sim = SimFmu()
+    reports = []
+    sim._ebs_pub = SimpleNamespace(publish=lambda m: reports.append(json.loads(m.data)))
+    sim._timing_pub = sim._steering_pub = SimpleNamespace(publish=lambda _: None)
+    sim._publish_state = lambda _: None
+    # A live controller that keeps asking for 8 m/s.
+    sim._target_speed, sim._command_time = 8., math.inf
+    try:
+        sim._clock_cb(Clock(clock=Time(seconds=1.).to_msg()))
+        brakes = load_vehicle().brakes
+        speeds, beating = [], True
+        for k in range(150):
+            if k == 50:
+                beating = False
+            if k % 5 == 0:
+                sim._mission_cb(String(data='DRIVING'))
+            if beating and k % 3 == 0:
+                sim._heartbeat_cb(None)
+            stamp = sim._clock_origin_ns + round((plant.time+DT)*1e9)
+            sim._clock_cb(Clock(clock=Time(nanoseconds=stamp).to_msg()))
+            speeds.append(plant.session.u)
+        assert [r['reason'] for r in reports] == ['heartbeat_lost']
+        assert plant.brakes.engaged
+        assert plant.controls[1:] == (0., plant.brakes.ebs_pedal)
+        onset = round((plant.brakes.triggered_at+brakes.ebs_reaction_s)/DT)
+        assert speeds[onset-1] == pytest.approx(8.)
+        assert (speeds[onset+20]-speeds[onset+40])/(20*DT) >= brakes.ebs_decel_mps2
+    finally:
+        sim.destroy_node()
+        rclpy.shutdown()
 
 
 def test_node_never_fires_the_brake_through_a_clean_run(node):

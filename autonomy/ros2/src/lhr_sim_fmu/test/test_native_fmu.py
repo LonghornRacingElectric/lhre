@@ -90,6 +90,14 @@ def test_real_regen_cap_and_spring_brake_floor():
         distance = math.dist(start, trace[-1][:2])
         limit = speed*brakes.ebs_reaction_s + speed**2/(2*brakes.ebs_decel_mps2)
         assert distance <= limit + 2*dt*speed, (distance, limit)
+        # Hold 4 s at standstill on the spring brake while the controller
+        # still asks for speed: every step is accepted (a rejected one
+        # raises) and the car stays stopped by the gate's 0.5 m/s rule.
+        stopped = trace[-1]
+        hold = [plant.step(dt, 8., 0.) for _ in range(200)]
+        assert max(abs(row[3]) for row in hold) < .5, max(abs(row[3]) for row in hold)
+        assert math.dist(stopped[:2], hold[-1][:2]) < .2
+        assert plant.controls[1] == 0.
     finally:
         plant.close()
 
