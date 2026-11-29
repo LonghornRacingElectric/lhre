@@ -42,14 +42,24 @@ def test_real_wait_launch_turn_stop_and_relaunch():
         plant.close()
 
 
+def ramp_up(plant, dt, top, state):
+    """Speed up the way pursuit does, at 2 m/s^2, then hold for 2 s."""
+    # A step to speed from rest fails the 11/29 artifact's solver at 0.04 s
+    # (BobLib's pull-away failure, see the package guide); a ramp does not.
+    target = state[3]
+    for _ in range(round((top-target)/(2.*dt)) + round(2./dt)):
+        target = min(top, target+2.*dt)
+        state = plant.step(dt, target, 0.)
+    return state
+
+
 def test_real_regen_cap_and_spring_brake_floor():
     """Size check on the compiled car: mass, spinning parts and pedal torque together."""
     vehicle = load_vehicle()
     brakes, dt = vehicle.brakes, .02
     plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT))
     try:
-        for _ in range(400):
-            state = plant.step(dt, 8., 0.)
+        state = ramp_up(plant, dt, 8., plant.rear_state())
         speeds = [state[3]]
         assert speeds[0] > 5.
         while speeds[-1] > 1. and len(speeds) < 500:
@@ -58,8 +68,7 @@ def test_real_regen_cap_and_spring_brake_floor():
         window = [(a-b)/.2 for a, b in zip(speeds, speeds[10:])]
         assert max(window) <= brakes.service_max_decel_mps2 + .5, max(window)
         assert (speeds[0]-speeds[-1])/(dt*(len(speeds)-1)) >= .8*brakes.service_max_decel_mps2
-        for _ in range(400):
-            state = plant.step(dt, 8., 0.)
+        state = ramp_up(plant, dt, 8., plant.rear_state())
         start, speed = state[:2], state[3]
         assert speed > 5.
         plant.engage_ebs()
