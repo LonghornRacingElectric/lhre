@@ -42,6 +42,41 @@ def test_real_wait_launch_turn_stop_and_relaunch():
         plant.close()
 
 
+def test_real_regen_cap_and_spring_brake_floor():
+    """Size check on the compiled car: mass, spinning parts and pedal torque together."""
+    vehicle = load_vehicle()
+    brakes, dt = vehicle.brakes, .02
+    plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT))
+    try:
+        for _ in range(400):
+            state = plant.step(dt, 8., 0.)
+        speeds = [state[3]]
+        assert speeds[0] > 5.
+        while speeds[-1] > 1. and len(speeds) < 500:
+            speeds.append(plant.step(dt, 0., 0.)[3])
+        # 0.2 s windows smooth tire and pitch transients out of the comparison.
+        window = [(a-b)/.2 for a, b in zip(speeds, speeds[10:])]
+        assert max(window) <= brakes.service_max_decel_mps2 + .5, max(window)
+        assert (speeds[0]-speeds[-1])/(dt*(len(speeds)-1)) >= .8*brakes.service_max_decel_mps2
+        for _ in range(400):
+            state = plant.step(dt, 8., 0.)
+        start, speed = state[:2], state[3]
+        assert speed > 5.
+        plant.engage_ebs()
+        trace = [state]
+        while trace[-1][3] > .05 and len(trace) < 500:
+            trace.append(plant.step(dt, 8., 0.))
+        reaction = round(brakes.ebs_reaction_s/dt)
+        # Torque enable is gone during the reaction: the car coasts, no drive.
+        assert trace[reaction][3] <= speed + .01
+        onset, stopped = trace[reaction][3], len(trace)-1-reaction
+        assert onset/(dt*stopped) >= brakes.ebs_decel_mps2, onset/(dt*stopped)
+        distance = math.dist(start, trace[-1][:2])
+        assert distance <= speed*brakes.ebs_reaction_s + speed**2/(2*brakes.ebs_decel_mps2) + .2
+    finally:
+        plant.close()
+
+
 def test_compiled_aero_references_are_our_car_instead_of_boblib_defaults(monkeypatch):
     from fmpy import read_model_description
     from lhr_sim_bobsim.plant import dependency_paths

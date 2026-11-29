@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 
+from lhr_sim_fmu.brakes import FmuBrakes
 from lhr_sim_fmu.plant import (
     FmiSession, FmuPlant, INPUTS, interface_references, load_provenance, OUTPUTS, REFERENCE)
 from lhr_sim_fmu.sim_node import SimFmu
@@ -66,6 +67,8 @@ def test_driver_pedals_are_bounded_exclusive_and_do_not_set_vehicle_speed(
     plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., 4., 0., 0.)
     plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
     plant.kinematics = SimpleNamespace(rack_from_steering=lambda steer: steer*.01)
+    # A regen cap above this demand; test_brakes.py covers the cap itself.
+    plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
     requested = []
     plant.session = SimpleNamespace(
         time=.02, step=lambda dt, values: requested.append(values) or plant.native)

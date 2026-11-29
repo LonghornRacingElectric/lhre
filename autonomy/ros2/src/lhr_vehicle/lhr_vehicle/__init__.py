@@ -59,6 +59,30 @@ def _load_imu(raw) -> Imu:
 
 
 @dataclass(frozen=True)
+class Brakes:
+    """Regen service-brake cap and spring-brake EBS; decelerations in m/s^2."""
+
+    service_max_decel_mps2: float
+    ebs_decel_mps2: float
+    ebs_reaction_s: float
+
+
+def _load_brakes(raw) -> Brakes:
+    if not isinstance(raw, dict):
+        raise ValueError('brakes: require a configuration mapping')
+    values = {}
+    for field in Brakes.__dataclass_fields__:
+        value = raw.get(field)
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f'brakes.{field}: require a finite non-negative number')
+        values[field] = float(value)
+    for field in ('service_max_decel_mps2', 'ebs_decel_mps2'):
+        if values[field] <= 0:
+            raise ValueError(f'brakes.{field}: require a positive deceleration')
+    return Brakes(**values)
+
+
+@dataclass(frozen=True)
 class StereoCamera:
     """One ideal rectified ZED 2i rig; mount pose is in base_link."""
 
@@ -116,6 +140,7 @@ class Vehicle:
     lidar_range_noise_std_m: float
     stereo_camera: StereoCamera
     imu: Imu
+    brakes: Brakes
 
     @property
     def chassis_center_x_m(self) -> float:
@@ -272,4 +297,5 @@ def load_vehicle(path: Optional[Path] = None) -> Vehicle:
         lidar_range_noise_std_m=float(range_noise_std),
         stereo_camera=_load_stereo_camera(sensors.get('stereo_camera')),
         imu=_load_imu(sensors.get('imu')),
+        brakes=_load_brakes(raw.get('brakes')),
     )
