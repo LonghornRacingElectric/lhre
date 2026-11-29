@@ -131,8 +131,8 @@ about the bottom 18% of the left image at its centre. The simplified
 Gazebo body omits cockpit detail. The real front hoop, steering wheel and
 driver could obscure more of the near track. On the stationary fixture
 Gray measured 11.0 px horizontal disparity against 10.80 px predicted,
-with zero vertical disparity. The 1.150 m pose still needs its own
-render and fusion gate run.
+with zero vertical disparity. The 1.150 m pose has since had its own
+render and fusion gate run (the 11/29 A/B above).
 
 ## Original recommendation — superseded
 
