@@ -3,13 +3,19 @@ from pathlib import Path
 
 import pytest
 
-from tools.build_fmu import BOBLIB_SHA, git_sha, require_matching_models
+from tools.build_fmu import BOBLIB_SHA, git_sha, model_text, require_matching_models
 
 
 def test_exporter_pin_matches_current_boblib():
     sim = Path(__file__).resolve().parents[1]
     assert f'FMU_BOBLIB_SHA := {BOBLIB_SHA}' in (sim/'Makefile').read_text().splitlines()
     assert git_sha(sim/'bobsim/engines/boblib') == BOBLIB_SHA
+
+
+def test_orion_exports_wheel_rates_from_the_public_hub_flanges():
+    model = model_text('FixtureVehicle', .5)
+    for hub, corner in enumerate(('FL', 'FR', 'RL', 'RR'), start=1):
+        assert f'wheelSpeed{corner} = der(chassis.wheelHub_{hub}.flange.phi);' in model
 
 
 def repository(path, content):

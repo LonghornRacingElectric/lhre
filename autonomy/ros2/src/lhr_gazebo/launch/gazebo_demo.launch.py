@@ -244,8 +244,9 @@ def _launch_setup(context: LaunchContext):
         if fault == 'steer_freeze':
             fault_remaps = {'sim_fmu': fault_remaps['joint_cmd_adapter']}
         elif fault == 'imu_drop':
-            # FMU mode uses inertial_sim until native sensor outputs land (#205).
-            fault_remaps = {'inertial_sim': fault_remaps['ros_gz_bridge']}
+            fault_remaps = {'sim_fmu': fault_remaps['ros_gz_bridge']}
+        elif fault == 'wheel_drop':
+            fault_remaps = {'sim_fmu': fault_remaps['inertial_sim']}
     # The sensor sim observes the plant, never the injected driving estimate.
     caster_odom = '/lhr/vehicle/odom_truth' if use_ekf else (
         '/lhr/vehicle/odom_raw' if fault in ('odom_nan', 'odom_spike')
@@ -379,22 +380,21 @@ def _launch_setup(context: LaunchContext):
 
     # ----- State estimation -----
     estimation_nodes = []
-    if use_ekf:
-        # FMU mode temporarily synthesizes both sensors from FMU truth (#205);
-        # the default Gazebo plant supplies its own physics IMU.
+    if use_ekf and not external_plant:
+        # The default Gazebo plant supplies its own physics IMU.
         estimation_nodes.append(Node(
             package='lhr_sensor_sim',
             executable='inertial_sim',
             name='inertial_sim',
             parameters=[{
-                'publish_imu': external_plant,
-                'gyro_bias': gyro_bias if external_plant else 0.0,
+                'publish_imu': False,
                 'wheel_scale_error': _float('wheel_scale_error'),
                 'use_sim_time': True,
             }],
             remappings=fault_remaps.get('inertial_sim', []),
             output='screen',
         ))
+    if use_ekf:
         estimation_nodes.append(Node(
             package='lhr_state_estimation',
             executable='ekf_node',
@@ -677,8 +677,8 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('track_style'), value_type=str),
                 'perception': perception,
                 'estimator': 'ekf' if use_ekf else 'truth',
-                'gyro_bias': ParameterValue(LaunchConfiguration('gyro_bias'), value_type=float),
-                'imu_noise': imu_noise and not external_plant,
+                'gyro_bias': gyro_bias if not external_plant or use_ekf else 0.,
+                'imu_noise': imu_noise and (not external_plant or use_ekf),
                 'imu_seed': ParameterValue(LaunchConfiguration('imu_seed'), value_type=int),
                 'wheel_scale_error': ParameterValue(
                     LaunchConfiguration('wheel_scale_error'), value_type=float),
@@ -903,7 +903,7 @@ def generate_launch_description():
             description='Native gyro/accelerometer noise and startup bias from vehicle.yaml'),
         DeclareLaunchArgument(
             'imu_seed', default_value='1',
-            description='Gazebo random seed, independent of the track seed (all native sensors)'),
+            description='Gazebo and FMU IMU seed, independent of the track seed'),
         DeclareLaunchArgument(
             'wheel_scale_error', default_value='1.0',
             description='Simulated rolling-radius error (1.0 = exact)'),

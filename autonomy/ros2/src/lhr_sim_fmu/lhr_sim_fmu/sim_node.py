@@ -11,11 +11,12 @@ from lhr_sim_fmu.brakes import ShutdownLoop
 from lhr_sim_fmu.plant import FmuPlant
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
+import numpy as np
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import JointState
+from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Bool, String, UInt32
 
 
@@ -25,6 +26,11 @@ class SimFmu(SimKinematic):
     def __init__(self):
         super().__init__('sim_fmu')
         self.declare_parameter('external_clock', False)
+        self.declare_parameter('publish_sensors', False)
+        self.declare_parameter('wheel_scale_error', 1.0)
+        self.declare_parameter('imu_noise', False)
+        self.declare_parameter('imu_seed', 1)
+        self.declare_parameter('gyro_bias', 0.0)
         self.declare_parameter('fmu_path', '')
         self.declare_parameter('pedal_gain', .1)
         self.declare_parameter('command_timeout_sec', .5)
@@ -34,6 +40,30 @@ class SimFmu(SimKinematic):
         self._ebs_reason = None
         self._clock_origin_ns = None
         self._last_clock_ns = None
+        self._publish_sensors = self.get_parameter('publish_sensors').value
+        self._wheel_scale = self.get_parameter('wheel_scale_error').value
+        imu_noise = self._publish_sensors and self.get_parameter('imu_noise').value
+        imu_seed = self.get_parameter('imu_seed').value
+        gyro_bias = self.get_parameter('gyro_bias').value
+        if not 0 <= imu_seed <= 2**32 - 1:
+            raise ValueError('imu_seed requires an unsigned 32-bit integer')
+        if not math.isfinite(gyro_bias):
+            raise ValueError('gyro_bias must be finite')
+        if not math.isfinite(self._wheel_scale):
+            raise ValueError('wheel_scale_error must be finite')
+        vehicle = load_vehicle()
+        if self._publish_sensors:
+            self._imu_pub = self.create_publisher(Imu, '/lhr/imu/data', 50)
+            self._wheel_pub = self.create_publisher(JointState, '/lhr/sensor/wheel_speeds', 50)
+            self._imu_rng = np.random.default_rng(imu_seed)
+            bandwidth = min(vehicle.imu.noise_bandwidth_hz, .5/self._dt) if imu_noise else 0.
+            self._accel_std = vehicle.imu.accel_noise_density_m_s2_sqrt_hz * math.sqrt(bandwidth)
+            self._gyro_std = vehicle.imu.gyro_noise_density_rad_s_sqrt_hz * math.sqrt(bandwidth)
+            self._accel_bias = self._imu_rng.normal(
+                0., vehicle.imu.accel_bias_stddev_m_s2 if imu_noise else 0., 3)
+            self._gyro_bias = self._imu_rng.normal(
+                0., vehicle.imu.gyro_bias_stddev_rad_s if imu_noise else 0., 3)
+            self._gyro_bias[2] += gyro_bias
         if self.get_parameter('external_clock').value:
             if self._publish_clock:
                 raise ValueError('external_clock and publish_clock are mutually exclusive')
@@ -46,7 +76,7 @@ class SimFmu(SimKinematic):
         self._command_time = -math.inf
         root, _ = dependency_paths()
         artifact = self.get_parameter('fmu_path').value or root.parent/'out/fmu/OrionFMI.fmu'
-        self._plant = FmuPlant(load_vehicle(), (self._x, self._y, self._yaw), Path(artifact),
+        self._plant = FmuPlant(vehicle, (self._x, self._y, self._yaw), Path(artifact),
                                pedal_gain=self.get_parameter('pedal_gain').value)
         self._timing_count, self._timing_sum, self._timing_max = 0, 0., 0.
         self._timing_overruns = 0
@@ -57,6 +87,9 @@ class SimFmu(SimKinematic):
                       'command_timeout_sec': self.get_parameter('command_timeout_sec').value,
                       'ebs_heartbeat_timeout_s': self._loop.heartbeat_timeout_s,
                       'autonomy_vehicle_sha256': vehicle_sha256(),
+                      'publish_sensors': self._publish_sensors,
+                      'imu_noise': imu_noise, 'imu_seed': imu_seed,
+                      'gyro_bias': gyro_bias if self._publish_sensors else 0.,
                       'external_clock': self.get_parameter('external_clock').value,
                       'gazebo_partition': os.environ.get('GZ_PARTITION', ''),
                       'step_sec': self._dt}
@@ -118,6 +151,31 @@ class SimFmu(SimKinematic):
             steering = JointState(name=['steering'], position=[self._plant.steering])
             steering.header.stamp = step_stamp
             self._steering_pub.publish(steering)
+
+    def _publish_state(self, now):
+        super()._publish_state(now)
+        if not self._publish_sensors or self._plant.time == 0.:
+            return
+        sensors = self._plant.sensors
+        imu = Imu()
+        imu.header.stamp = now
+        imu.header.frame_id = self._child_frame_id
+        imu.orientation_covariance[0] = -1.
+        accel = (sensors.acceleration + self._accel_bias
+                 + self._imu_rng.normal(0., self._accel_std, 3))
+        rate = sensors.angular_rate + self._gyro_bias + self._imu_rng.normal(0., self._gyro_std, 3)
+        imu.linear_acceleration.x, imu.linear_acceleration.y, imu.linear_acceleration.z = accel
+        imu.angular_velocity.x, imu.angular_velocity.y, imu.angular_velocity.z = rate
+        for diagonal in (0, 4, 8):
+            imu.linear_acceleration_covariance[diagonal] = self._accel_std**2
+            imu.angular_velocity_covariance[diagonal] = self._gyro_std**2
+        self._imu_pub.publish(imu)
+
+        wheels = JointState()
+        wheels.header = imu.header
+        wheels.name = ['fl', 'fr', 'rl', 'rr']
+        wheels.velocity = [speed*self._wheel_scale for speed in sensors.wheel_speed]
+        self._wheel_pub.publish(wheels)
 
     def _cmd_cb(self, message):
         if not all(math.isfinite(v) for v in (message.drive.speed, message.drive.steering_angle)):

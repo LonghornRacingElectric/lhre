@@ -11,6 +11,7 @@ when the spring brake fires.
 
 `sim_node.py` adapts that plant to the shared ROS clock/odometry/TF interface.
 It also accepts an external Gazebo clock without publishing another clock.
+In Gazebo EKF mode it publishes time-aligned IMU and wheel-speed readings.
 It applies command expiry, feeds the safety loop the stack's heartbeat,
 emergency and mission status, and publishes the build manifest. It does not
 implement another vehicle model. See the [package guide](../README.md) for

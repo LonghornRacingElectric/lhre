@@ -37,6 +37,11 @@ The standard Docker mount resolves the artifact at
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
+| `publish_sensors` | `false` | Gazebo enables this in EKF mode |
+| `imu_noise` | `false` | Enable configured gyro and accelerometer noise and startup bias |
+| `imu_seed` | `1` | Seed the FMU IMU error generator |
+| `gyro_bias` | `0.0` | Additional signed z-axis gyro bias in rad/s |
+| `wheel_scale_error` | `1.0` | Multiply the four modeled wheel speeds by this value |
 
 The MVS launcher exposes `fmu_path` and `fmu_pedal_gain` with typed startup
 checks in both perception and estimator modes. It records `fmu_pedal_gain`
@@ -344,6 +349,54 @@ mode the plant reads each heartbeat before the next step. With
 `fmu_lockstep:=false`, a slow plant can do several steps for one clock
 message, and it can read a live heartbeat as late.
 
+## Modeled IMU and wheel speeds
+
+With `plant:=fmu estimator:=ekf`, Gazebo launch enables the FMU sensor publisher.
+Run `make -C simulation fmu` to rebuild older artifacts with sensor outputs.
+The node publishes the following messages at each accepted FMU step.
+Both use the step's odometry timestamp and the existing `base_link` frame ID.
+
+| Topic | Type | Values |
+| --- | --- | --- |
+| `/lhr/imu/data` | `sensor_msgs/Imu` | Specific force in m/s² and angular rate in rad/s, on all three axes |
+| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Hub speed in rad/s for `fl`, `fr`, `rl` and `rr` |
+
+The FMU evaluates the IMU at the chassis mount from the vehicle geometry.
+It expresses the measurements in the body axes and includes the effect of gravity on specific force.
+The IMU message marks orientation unavailable. The wheel rates come directly from the hubs.
+The default `wheel_scale_error:=1.0` passes them through at their modeled values.
+
+`imu_noise:=true` uses the gyro and accelerometer settings in `vehicle.yaml`.
+The FMU draws a fixed bias for each axis at startup and independent white noise on each sample.
+The noise bandwidth is the smaller of the configured bandwidth and half the FMU sample rate.
+At the default 20 ms step, that limits the bandwidth to 25 Hz.
+The message covariance describes the white noise. The startup bias stays fixed for the run.
+`imu_seed` repeats the FMU error sequence. `gyro_bias` adds a signed z-axis offset with noise on or off.
+Metrics and FMU provenance record the applied settings.
+
+## Verify wheel slip and sensor routing
+
+Build the Orion FMU and source the ROS workspace. From `autonomy/ros2`, run:
+
+```bash
+slip_dir="$(mktemp -d)"
+LHR_TEST_FMU=/opt/lhr/simulation/out/fmu/OrionFMI.fmu \
+  python3 -m pytest src/lhr_sim_fmu/test/test_native_fmu.py \
+  -k hard_braking --basetemp="$slip_dir" -q
+find "$slip_dir" -name fmu-slip.csv
+```
+
+Use the built artifact's path on your machine. The test uses raw model signals and records `fmu-slip.csv` in its pytest temporary directory.
+It engages the spring brake after the cruise phase and leaves the speed request at 5 m/s.
+Plot `truth_mps` and `rear_wheel_mps` against `t_s`. The CSV also records the phase and four hub rates.
+The test compares braking with cruise to distinguish slip from a steady tire-radius offset.
+It requires a gap more than 0.05 m/s above the cruise median while both speed estimates are forward.
+
+Run the [Gazebo smoke test](../lhr_gazebo/README.md#fmu-motion) with `plant:=fmu estimator:=ekf`.
+Compare sensor and truth-odometry header stamps in the bag. Check that each sensor topic has one publisher.
+Use the [fault runner](../../../testing/tools/fault_injection/README.md) for `imu_drop` and `wheel_drop`.
+Check for `IMU_STALE` and `WHEEL_STALE`, respectively.
+
 ## Tests and limitations
 
 ```bash
@@ -381,6 +434,40 @@ Any rejected FMI step or nonfinite state fails the process. Native resources
 are released, and that step publishes neither odometry nor clock. A failed
 plant exits the launch; the headless runner cannot count an incomplete row
 as a pass.
+
+### FMU follow-up issues
+
+These observations use the `orion-baseline-3` artifact with BobSim `999dc84`
+and BobLib `2935955`. Its SHA-256 starts with `34bb5e573d01`.
+
+- **Rear wheels reverse under a large raw brake pedal request.** The first
+  measurements used the adapter before #330 added the service brake cap and
+  spring brake. To reproduce the raw FMU profile, use a 20 ms step. Hold
+  zero pedals for 1 s. Ramp the speed request at 0.75 m/s² to 5 m/s, then hold
+  it until 11 s. Use a pedal gain of 0.25. At 11 s, set the accelerator to zero
+  and command a brake pedal of `min(1, 0.25 * max(0, forward_speed_mps))`.
+  At 11.12 s the rear wheels nearly stop
+  while the chassis still moves at 2.99 m/s. Then the rear wheel-derived speed
+  moves from +8.20 m/s to −3.75 m/s in 40 ms while the chassis moves forward.
+  The front-left hub also reaches 127.2 rad/s. The forward IMU output swings
+  from −23.2 m/s² to +5.8 m/s² during the stop.
+  The reversal also occurs with a 10 ms step, reaching −4.22 m/s. A 20 ms run
+  with a gradual speed request reduction of 3 m/s² keeps the absolute gap below
+  0.015 m/s during braking. These are raw FMI outputs. Investigate the brake,
+  tire and driveline behavior near zero wheel speed and check solver sensitivity.
+  The current spring-brake test records a 0.131 m/s gap while the chassis
+  moves at 4.806 m/s. Its rear wheel-derived speed stays forward while the
+  chassis exceeds 1 m/s. Near rest it reaches −0.253 m/s.
+- **Abrupt pull-away aborts the native drive test.** Start the native
+  wait/launch/turn/stop/relaunch test. After 5 s at rest, the 5 m/s speed request
+  causes `fmi2DoStep` status 3 at a last accepted time of 5.02 s. OpenModelica
+  reports nonlinear system 12557 at about 5.034 s for this build. This reproduces
+  the earlier pull-away failure in the [FMU build notes](../../../../simulation/docs/fmu.md#earlier-native-result-2026-11-06).
+- **Wheel speed and acceleration oscillate at low speed during pull-away.**
+  In a render-disabled Gazebo oval run, use a 3 m/s speed limit, a pedal gain
+  of 0.1 and IMU noise off. At 4.161 s the chassis moves at 0.382 m/s and
+  the rear wheels imply 0.591 m/s. The forward IMU value also oscillates.
+  The car continues to accelerate. The cause of the oscillation remains open.
 
 BobLib [issue 32](https://github.com/BobDyn/BobLib/issues/32) still documents
 motor-latch chatter on some brake-hold/relaunch commands. Our tested drive

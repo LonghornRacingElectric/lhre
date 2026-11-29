@@ -46,6 +46,12 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
         package='lhr_sim_fmu', executable='sim_node', name='sim_fmu',
         parameters=[{
             'use_sim_time': True, 'external_clock': True, 'publish_clock': False,
+            'publish_sensors': use_ekf,
+            'imu_noise': ParameterValue(LaunchConfiguration('imu_noise'), value_type=bool),
+            'imu_seed': ParameterValue(LaunchConfiguration('imu_seed'), value_type=int),
+            'gyro_bias': ParameterValue(LaunchConfiguration('gyro_bias'), value_type=float),
+            'wheel_scale_error': ParameterValue(
+                LaunchConfiguration('wheel_scale_error'), value_type=float),
             'init_x': x, 'init_y': y, 'init_yaw': yaw, 'update_hz': 1./step_sec,
             'fmu_path': ParameterValue(LaunchConfiguration('fmu_path'), value_type=str),
             'pedal_gain': ParameterValue(LaunchConfiguration('fmu_pedal_gain'), value_type=float),

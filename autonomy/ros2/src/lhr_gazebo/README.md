@@ -98,13 +98,9 @@ distance that has to mean something; the Sim v2 gate and fault matrix do.
 Both perception branches forward `fmu_ebs_heartbeat_timeout_s` to the plant
 as a double.
 
-Until #205 supplies native FMU IMU/wheel outputs, EKF mode uses the existing
-noisy `inertial_sim` adapter on FMU truth, including synthesized IMU.
-`gyro_bias` adds bias to this synthesized stream, while `imu_noise` applies
-only to the native Gazebo IMU. No Gazebo IMU is bridged in FMU mode. This is an explicit interim sensor model, not
-native suspension/wheel sensor fidelity.
-`imu_drop` therefore intercepts `inertial_sim` in FMU mode; it intercepts
-the Gazebo bridge in the Gazebo plant. Both feed the same fault injector.
+In EKF mode the FMU publishes [modeled IMU readings and hub speeds](../lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds).
+Use `imu_noise`, `imu_seed` and `gyro_bias` to control the FMU IMU errors.
+Both sensor dropout faults intercept `sim_fmu` in this mode.
 
 `/lhr/sim/render_pose` reports Gazebo's model pose. The follower matches this
 to accepted FMU poses, then logs cumulative mean/max `FMU pose lag` for each
@@ -604,8 +600,8 @@ never opens shows in the launch log. It exists to test `lhr_safety`
 | `lidar_drop` | The selected source publishes `/lhr/lidar/points_raw`; the injector stops relaying |
 | `cmd_nan` | `pure_pursuit` publishes `/lhr/vehicle/cmd_raw`; the injector relays it with NaN steering |
 | `steer_freeze` | `joint_cmd_adapter` reads `/lhr/vehicle/cmd_actuated`, which the injector holds at the fault's steering angle |
-| `imu_drop` | The bridge publishes Gazebo's IMU on `/lhr/imu/data_raw`; the injector stops relaying |
-| `wheel_drop` | `inertial_sim` publishes `/lhr/sensor/wheel_speeds_raw`; the injector stops relaying |
+| `imu_drop` | The bridge or FMU publishes `/lhr/imu/data_raw`. The injector stops relaying it. |
+| `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
 | `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, but nothing in sim stops the car afterwards (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
@@ -1036,8 +1032,8 @@ thresholds retain their existing behavior.
   not modify installed SDFs. Concurrent launches do not share mutable models.
 - Metrics record `imu_noise`, `imu_seed`, track `seed`, `gyro_bias` and the
   vehicle YAML fingerprint. The launch and metrics defaults match for
-  `imu_noise` (`false`) and `imu_seed` (`1`); other plants do not use the
-  Gazebo seed. The gate runner assigns a distinct seed to each gated run;
+  `imu_noise` (`false`) and `imu_seed` (`1`). The FMU uses the same seed value
+  for its own IMU error generator. The gate runner assigns a distinct seed to each gated run;
   see the [gate tools](../../../testing/tools/gate/README.md#running).
 
 From the ROS workspace after building and sourcing `install/setup.bash`:

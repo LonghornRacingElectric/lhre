@@ -1,8 +1,10 @@
 """Opt-in checks on the real compiled Orion model, without substitute physics."""
 
+import csv
 import math
 import os
 from pathlib import Path
+import statistics
 
 from lhr_sim_fmu.plant import FmuPlant
 from lhr_vehicle import load_vehicle
@@ -28,6 +30,7 @@ def test_real_wait_launch_turn_stop_and_relaunch():
             turning = plant.step(.02, 5., .1)
         assert turning[2] > moving[2]+.2
         assert turning[5] > .1
+        assert plant.sensors.angular_rate[2] == pytest.approx(turning[5])
         for _ in range(250):
             stopped = plant.step(.02, 0., 0.)
         assert abs(stopped[3]) < .05
@@ -100,6 +103,44 @@ def test_real_regen_cap_and_spring_brake_floor():
         assert plant.controls[1] == 0.
     finally:
         plant.close()
+
+
+def test_compiled_imu_and_wheel_slip_under_hard_braking(tmp_path):
+    vehicle = load_vehicle()
+    plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT), pedal_gain=.25)
+    samples = []
+
+    def sample(phase, target):
+        _, _, _, true_speed, _, _ = plant.step(.02, target, 0.)
+        acceleration = plant.sensors.acceleration
+        wheels = plant.sensors.wheel_speed
+        rear_speed = vehicle.wheel_radius_m * (wheels[2] + wheels[3])/2.
+        samples.append((plant.time, phase, true_speed, rear_speed, *acceleration, *wheels))
+        return true_speed, rear_speed, acceleration
+
+    try:
+        for _ in range(50):
+            _, _, rest = sample('rest', 0.)
+        for index in range(400):
+            sample('pull_away', min(5., (index+1)*.015))
+        cruise = [sample('cruise', 5.) for _ in range(100)]
+        plant.engage_ebs()
+        braking = [sample('brake', 5.) for _ in range(200)]
+    finally:
+        plant.close()
+        with (tmp_path/'fmu-slip.csv').open('w', newline='') as stream:
+            csv.writer(stream).writerows([
+                ('t_s', 'phase', 'truth_mps', 'rear_wheel_mps', 'accel_x_mps2',
+                 'accel_y_mps2', 'accel_z_mps2', 'fl_rad_s', 'fr_rad_s', 'rl_rad_s', 'rr_rad_s'),
+                *samples,
+            ])
+
+    assert rest[2] == pytest.approx(9.81, abs=.5)
+    assert cruise[-1][0] > 4.
+    assert min(accel[0] for _, _, accel in braking) < -1.
+    cruise_error = statistics.median(speed-wheel for speed, wheel, _ in cruise)
+    brake_gaps = [speed-wheel for speed, wheel, _ in braking if speed > 1. and wheel > 0.]
+    assert brake_gaps and max(brake_gaps) - cruise_error > .05
 
 
 def test_compiled_aero_references_are_our_car_instead_of_boblib_defaults(monkeypatch):
