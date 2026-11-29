@@ -165,22 +165,29 @@ processes between trials.
 
 ### Sim v2 acceptance
 
-The November 21 preflight staged a launcher and operator README in
-`~/sim-v2-204-preflight.y8wQYb` on HIL. From that directory, preview the
-integrated checkout and then start the unattended run:
+Run acceptance from the committed tools in the session above, with the
+checkout at the revision under test. Record `git -C "$checkout" rev-parse
+HEAD` with the results. Every run reads its stack from
+[`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args):
+stereo fusion, Mid-360, EKF, safety at the default 0.3 s LiDAR timeout, and
+`plant:=fmu` once
+[#221](https://github.com/LonghornRacingElectric/lhre/pull/221) adds it.
+Until then a campaign runs the Gazebo plant and is not acceptance.
+
+The fault runner's defaults are the Sim v2 fault matrix, 71 runs. Leave
+`EXTRA` unset: any setting of its own makes the campaign diagnostic, and
+its summary cannot pass.
 
 ```bash
-./launch.sh preflight "$checkout"
-./launch.sh run "$checkout"
+OUT=/results/faults ../testing/tools/fault_injection/run_faults.sh
 ```
 
-The launcher checks the native FMU manifest, requires 35 driving rows
-and 71 fault and clean rows, and uses stereo fusion, Mid-360, EKF and the
-default 0.3 s LiDAR timeout. Its fresh `results/run.*` directory contains
-the source revision, plans, logs, bags, scored CSVs and pose-age audit.
-Archive the run outputs according to the
-[test-data policy](../../testing/README.md). See the
-[driving tool](../../testing/tools/gate/README.md),
-[fault tool](../../testing/tools/fault_injection/README.md) and
-[Sim v2 pass criteria](../../docs/plans/sim-v2-pass-criteria.md) for the
-matrix and scoring rules.
+It exits nonzero unless every planned row passes, and `/results/faults`
+then holds `expected.txt`, `results.csv`, `summary.md` and the bags. The
+driving gate's 35 rows and their settings are in the
+[driving tool](../../testing/tools/gate/README.md) and the
+[Sim v2 pass criteria](../../docs/plans/sim-v2-pass-criteria.md); give it
+its own `OUT` under `/results`. See the
+[fault tool](../../testing/tools/fault_injection/README.md) for the scoring
+rules, and archive the outputs according to the
+[test-data policy](../../testing/README.md).

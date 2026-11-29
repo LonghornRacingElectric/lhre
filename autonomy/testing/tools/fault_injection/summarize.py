@@ -2,7 +2,9 @@
 """
 Turn results.csv into the markdown tables for the campaign README.
 
-    python3 summarize.py results.csv > summary.md
+    python3 summarize.py results.csv [--expected expected.txt] > summary.md
+
+With --expected it also gives the acceptance verdict and exits 1 on FAIL.
 """
 
 import argparse
@@ -12,9 +14,10 @@ from pathlib import Path
 from statistics import median
 import sys
 
-# Runs that say something about the safety loop; see analyze_run.py.
+# Runs that say something about the stack; see analyze_run.py. A clean lap
+# that did not complete (a cone hit, say) is a failure to fix, not a rerun.
 FAULT_RESULTS = ('caught', 'wrong_check', 'missed', 'early_trip')
-CLEAN_RESULTS = ('clean', 'false_trip')
+CLEAN_RESULTS = ('clean', 'false_trip', 'incomplete_lap')
 
 
 def number(value):
@@ -86,14 +89,25 @@ def main():
 
     if clean:
         trips = [r for r in clean if r['result'] == 'false_trip']
+        short = [r for r in clean if r['result'] == 'incomplete_lap']
         print()
         print(f'Clean laps: {len(clean)} runs, {len(trips)} false trips'
-              + (': ' + ', '.join(f"{r['id']} ({r['tripped']})" for r in trips)
-                 if trips else '.'))
+              + (' (' + ', '.join(f"{r['id']} {r['tripped']}" for r in trips) + ')'
+                 if trips else '')
+              + f', {len(short)} incomplete'
+              + (' (' + ', '.join(r['id'] for r in short) + ')' if short else '') + '.')
     if unscored:
         print()
         print('Not scored (rerun these): '
               + ', '.join(f"{r['id']} ({r['result']})" for r in unscored))
+
+    # The criteria give no run its own settings, so a campaign that changed
+    # any (EXTRA, or a safety timer) is a diagnostic, whatever its rows show.
+    diagnostic = sorted({s for r in rows for s in (r.get('overrides') or '').split()})
+    if diagnostic:
+        print()
+        print('Diagnostic, not acceptance: runs used settings outside the gate stack '
+              'and launch defaults: ' + ' '.join(diagnostic))
 
     if args.expected is None:
         return 0
@@ -103,7 +117,7 @@ def main():
     failures = [run for run in expected if counts[run] != 1 or run not in passing]
     extra = sorted(counts.keys() - set(expected))
     complete = bool(expected) and len(expected) == len(set(expected))
-    ok = complete and not failures and not extra
+    ok = complete and not failures and not extra and not diagnostic
     print(f'\nAcceptance: {"PASS" if ok else "FAIL"}, '
           f'{len(expected) - len(failures)} of {len(expected)} planned rows passed.')
     if failures:

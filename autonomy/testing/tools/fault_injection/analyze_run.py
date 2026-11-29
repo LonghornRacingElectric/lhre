@@ -15,6 +15,7 @@ same id.
 import argparse
 import bisect
 import csv
+import dataclasses
 import math
 import os
 from pathlib import Path
@@ -42,7 +43,12 @@ STALE_TIMERS = {
     'LIDAR_STALE': 'lidar_timeout_s',
     'IMU_STALE': 'imu_timeout_s',
     'WHEEL_STALE': 'wheel_timeout_s',
+    'MISSION_STALE': 'mission_timeout_s',
 }
+# Every safety_node timer, each launched as safety_<name>. Sim v2 runs all of
+# them at their defaults, the LiDAR timeout included, so a run that changes
+# one is a diagnostic and cannot pass.
+TIMERS = tuple(f.name for f in dataclasses.fields(SafetyConfig) if f.name.endswith('_s'))
 STOPPED = 0.1  # m/s
 MOVED = 0.5  # m/s: rolling again after the stop fails the run
 MIN_DRIVE_M = 10.0  # less than this before the fault and the run proves nothing
@@ -60,10 +66,10 @@ FIELDS = [
     'within_trip_limit', 'emergency_latency_s',
     'stop_time_s', 'stop_dist_m', 'pdr_dist_m', 'within_pdr',
     'max_v_after_stop', 'false_trip', 'drove_m', 'visible_after_s', 'latency_from_visible_s',
-    'passed',
+    'overrides', 'passed',
 ]
 
-# result: what the run shows. Only the first four (and the two clean ones)
+# result: what the run shows. Only the first four (and the three clean ones)
 # are evidence; the rest say the run itself went wrong.
 #   caught       the expected check tripped after the fault
 #   wrong_check  another check tripped after the fault
@@ -71,7 +77,9 @@ FIELDS = [
 #   early_trip   something tripped before the fault: a false trip
 #   clean        a clean lap that drove and never tripped
 #   false_trip   a clean lap that tripped
-#   incomplete_lap  a run that drove without proving a completed clean lap
+#   incomplete_lap  a clean lap that drove without tripping but did not
+#                complete: a cone hit, off course, too slow for CLEAN_S, or
+#                no safety status to prove it. A stack failure, not noise
 #   no_drive     never reached DRIVING, or barely moved before the fault
 #   no_fault     drove, but the fault never started: RUN_S ran out, or the
 #                car never reached the speed gate (the launch log says so)
@@ -121,6 +129,21 @@ def trip_limits(launch_args):
             raise ValueError(f'{name} must be finite and nonnegative')
         limits[check] = timeout + .2
     return limits
+
+
+def overrides(launch_args, extra=()):
+    """Return the settings that make a run diagnostic: EXTRA, then any changed timer."""
+    args = dict(parse_launch_arguments(launch_args))
+    found = list(extra)
+    for name in TIMERS:
+        value = args.get(f'safety_{name}')
+        try:
+            default = float(value) == getattr(SafetyConfig, name)
+        except (TypeError, ValueError):
+            default = value is None
+        if not default:
+            found.append(f'safety_{name}:={value}')
+    return list(dict.fromkeys(found))
 
 
 def score(data, case, fence, launch_args=()):
@@ -194,6 +217,9 @@ def score(data, case, fence, launch_args=()):
 
     latency = trip[0] - fault_t
     detection = latency
+    # The stop budget's window opens at the fault, the moment the check
+    # could first see it. A frozen actuator differs (see below).
+    origin = fault_t
     if case == 'steer_freeze':
         # The injector freezes the first command after the fault starts.
         steer = [(to_sim(t), m.drive.steering_angle) for t, m in data.get('/lhr/vehicle/cmd', [])]
@@ -206,6 +232,13 @@ def score(data, case, fence, launch_args=()):
         after = 0.0 if visible is None else max(0.0, trip[0] - visible)
         row['latency_from_visible_s'] = f'{after:.3f}'
         detection = math.inf if visible is None else after
+        # The criteria count T from when the freeze shows, so the distance
+        # and the speed in the formula start there too, or at the trip if
+        # that came first. A freeze that never shows fails the deadline
+        # anyway and keeps the fault as its start: the longest stop.
+        if visible is not None:
+            origin = min(visible, trip[0])
+    v0 = next((s for t, _, _, s in reversed(truth) if t <= origin), math.nan)
     stop = next((t for t, _, _, s in truth if t > trip[0] and s < STOPPED), None)
     limit = limits.get(expected)
     row.update({
@@ -215,16 +248,16 @@ def score(data, case, fence, launch_args=()):
         'within_trip_limit': str(limit is not None and detection <= limit),
         'within_pdr': 'False',
     })
-    if limit is None or not math.isfinite(v):
+    if limit is None or not math.isfinite(v0):
         return row
-    pdr = v * (limit + APPLY_S) + v * v / (2 * DECEL)
+    pdr = v0 * (limit + APPLY_S) + v0 * v0 / (2 * DECEL)
     row.update(trip_limit_s=f'{limit:.3f}', pdr_dist_m=f'{pdr:.2f}')
     if stop is not None:
-        dist = path_length(truth, fault_t, stop)
+        dist = path_length(truth, origin, stop)
         # A car that rolls off again (a controller resuming on stale state)
         # has not stopped, however short the first stop was.
         after = max((s for t, _, _, s in truth if t > stop), default=0.0)
-        row.update({'stop_time_s': f'{stop - fault_t:.2f}',
+        row.update({'stop_time_s': f'{stop - origin:.2f}',
                     'stop_dist_m': f'{dist:.2f}',
                     'max_v_after_stop': f'{after:.2f}',
                     'within_pdr': str(dist <= pdr and after <= MOVED)})
@@ -243,7 +276,9 @@ def at_speed(v_at_fault, v_max):
 
 
 def passed(row):
-    """Require completion or all three fault checks on the same run."""
+    """Require completion or all three fault checks on the same run, at the gate's settings."""
+    if row.get('overrides'):
+        return False
     if row['case'] == 'clean':
         return row['result'] == 'clean'
     if not (row['result'] == 'caught' and row.get('within_trip_limit') == 'True'
@@ -281,6 +316,8 @@ def main():
     ap.add_argument('--fence', type=float, default=20.0)
     ap.add_argument('--end', default='', help="watch_run.py's end file")
     ap.add_argument('--launch-args', type=Path, help='recorded launch arguments, one per line')
+    ap.add_argument('--extra', default='',
+                    help="the runner's EXTRA launch arguments: any make the run diagnostic")
     ap.add_argument('--csv', required=True)
     args = ap.parse_args()
 
@@ -289,8 +326,10 @@ def main():
     if args.end and os.path.exists(args.end):
         with open(args.end) as f:
             end = f.read()
+    settings = args.extra.split()
     try:
         launch_args = args.launch_args.read_text().splitlines() if args.launch_args else ()
+        settings = overrides(launch_args, settings)
         row = score(read(args.bag), args.case, args.fence, launch_args=launch_args)
     except Exception as e:  # a bad bag still gets a row, so it is not lost
         print(f'analyze_run: {args.bag}: {e}', file=sys.stderr)
@@ -304,7 +343,7 @@ def main():
     # tier's speed, so at_speed says nothing about it.
     tier = '' if args.case == 'geofence' else at_speed(row.get('v_at_fault'), args.v_max)
     row.update({'id': args.id, 'track': args.track, 'seed': args.seed,
-                'v_max': args.v_max, 'at_speed': tier})
+                'v_max': args.v_max, 'at_speed': tier, 'overrides': ' '.join(settings)})
     row['passed'] = str(passed(row))
     save(args.csv, row)
     print('  '.join(f'{k}={row[k]}' for k in FIELDS if row.get(k)))

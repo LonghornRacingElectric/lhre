@@ -154,7 +154,7 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
     for run_id, (kind, track, seed, v_max, secs, args) in rows.items():
         assert stack.items() <= args.items(), f'{run_id} leaves out part of the gate stack'
         if kind == 'clean':
-            assert (track, v_max) == ('autocross', '5') and 'fault' not in args
+            assert (track, v_max) == ('rules_autocross', '5') and 'fault' not in args
             assert 'fault_min_speed_mps' not in args
         elif kind == 'geofence':
             assert args['safety_geofence_radius_m'] == '20' and 'fault' not in args
@@ -282,7 +282,8 @@ one_run() { echo "$1" >> "$OUT/ran.txt"; }
 # change what a test plans.
 RUNNER_VARS = ('SEEDS', 'REPEATS', 'ACCEL_REPEATS', 'SKIDPAD_REPEATS', 'BASELINE',
                'TRACK_STYLE', 'EXTRA', 'GATE_STACK_FILE', 'CASES', 'SPEEDS',
-               'CLEAN_SEEDS', 'TRACK', 'AT_SPEED', 'STALE_NAME')
+               'CLEAN_SEEDS', 'TRACK', 'CLEAN_TRACK', 'AT_SPEED', 'AFTER', 'RUN_S',
+               'CLEAN_S', 'FENCE', 'STALE_NAME')
 
 
 def runner_env(tmp_path, **settings):
@@ -371,6 +372,30 @@ one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60 safety_lidar_timeout_s:=0.2
     assert analysis[analysis.index('--launch-args') + 1] == str(args_file)
 
 
+@pytest.mark.parametrize('extra', ['', 'safety_lidar_timeout_s:=1.5 a_lat_max:=2.0'])
+def test_fault_runner_hands_extra_to_the_scorer(tmp_path, extra):
+    """Every row records EXTRA, so a campaign with its own settings cannot pass."""
+    stubs = r"""
+cleanup() { :; }
+stop_launch() { :; }
+ros2() { :; }
+setsid() { :; }
+python3() {
+    case "$1" in
+        */analyze_run.py) printf '%s\n' "$@" > "$OUT/analysis.txt" ;;
+    esac
+    return 0
+}
+one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60
+"""
+    result = subprocess.run(['bash', '-c', fault_prefix() + stubs],
+                            env=runner_env(tmp_path, EXTRA=extra),
+                            text=True, capture_output=True, check=True)
+    analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
+    assert f'--extra={extra}' in analysis
+    assert ('diagnostic' in result.stderr) is bool(extra)
+
+
 @pytest.mark.parametrize('skidpad, rows', [(False, 18), (True, 21)])
 def test_real_gate_plan_passes_the_check(tmp_path, skidpad, rows):
     """Skidpad's world is still missing on main: a complete plan without it is not refused."""
@@ -393,6 +418,30 @@ def test_real_gate_plan_with_a_bad_repeat_count_is_refused(tmp_path, repeats):
         env=runner_env(tmp_path, REPEATS=repeats), text=True, capture_output=True)
     assert result.returncode == 2
     assert result.stdout == ''
+
+
+def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
+    """The repo's defaults are the criteria's 71 runs, with no run's own settings."""
+    result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
+                            env=runner_env(tmp_path), text=True, capture_output=True, check=True)
+    rows = {}
+    for line in result.stdout.splitlines():
+        run_id, kind, track, seed, v_max, secs, *launch = line.split()
+        rows[run_id] = (kind, track, seed, v_max, secs, launch)
+    cases = ('ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan', 'odom_spike',
+             'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop', 'wheel_drop', 'geofence')
+    faults = {f'{kind}_v{v}_r{r}' for kind in cases for v in (3, 5, 8) for r in (1, 2)}
+    assert set(rows) == faults | {f'clean_s{s}' for s in range(1, 6)}
+    stack = gate_stack()
+    for run_id, (kind, track, seed, v_max, secs, launch) in rows.items():
+        names = [arg.split(':=', 1)[0] for arg in launch]
+        assert not [n for n in names if n.startswith('safety_') and n.endswith('_s')], run_id
+        assert stack.items() <= dict(a.split(':=', 1) for a in launch).items(), run_id
+        if kind == 'clean':
+            # The criteria's clean laps, under the gate's 180 s cap for these courses.
+            assert (track, seed, v_max, secs) == ('rules_autocross', run_id[-1], '5', '180')
+        else:
+            assert (track, seed, secs) == ('oval', '1', '60')
 
 
 def test_real_fault_plan_passes_the_check(tmp_path):

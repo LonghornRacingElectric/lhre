@@ -7,12 +7,13 @@
 # from fault_injector. Bags go to $OUT/bags (never into git,
 # see testing/README.md) and analyze_run.py writes one row per run to
 # $OUT/results.csv (a rerun replaces its row); summarize.py turns that into
-# $OUT/summary.md.
+# $OUT/summary.md. The defaults are the Sim v2 fault matrix; its plant comes
+# from stack.args like the rest of the stack.
 #
 #   ../testing/tools/fault_injection/run_faults.sh
 #   CASES="ekf_kill lidar_drop" SPEEDS=5 REPEATS=1 CLEAN_SEEDS= \
 #       ../testing/tools/fault_injection/run_faults.sh
-#   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (#123)
+#   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (#123), diagnostic only
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROS2=$(cd "$HERE/../../../ros2" && pwd)
@@ -23,13 +24,13 @@ STACK=$(gate_stack) || exit 2
 CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop geofence"}
 SPEEDS=${SPEEDS:-"3 5 8"}
 REPEATS=${REPEATS:-2}
-CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean autocross laps: false trips
+CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean laps: false trips
 TRACK=${TRACK:-oval}
-CLEAN_TRACK=${CLEAN_TRACK:-autocross}
+CLEAN_TRACK=${CLEAN_TRACK:-rules_autocross}  # the Sim v2 courses; autocross for the MVP's
 AFTER=${AFTER:-25}          # fault starts this many sim seconds after DRIVING
 AT_SPEED=${AT_SPEED:-0.95}  # ...and once the car is at this share of v_max
 RUN_S=${RUN_S:-60}          # sim seconds per faulted run
-CLEAN_S=${CLEAN_S:-150}     # sim seconds per clean lap
+CLEAN_S=${CLEAN_S:-180}     # sim seconds per clean lap: the gate's cap on the same courses
 HANG_S=${HANG_S:-60}        # wall seconds of a stopped /clock: hung (#227)
 FENCE=${FENCE:-20}          # geofence case: radius well inside the track
 OUT=${OUT:-$HOME/lhr-test-data/$(date +%F)-fault-injection}
@@ -39,6 +40,11 @@ if ! [[ $AT_SPEED =~ ^[0-9]*\.?[0-9]+$ ]] \
         || ! awk -v f="$AT_SPEED" 'BEGIN { exit !(f <= 1) }'; then
     echo "run_faults: AT_SPEED must be a number from 0 to 1 (0 fires on time alone), got '$AT_SPEED'" >&2
     exit 2
+fi
+if [ -n "$EXTRA" ]; then
+    # No run gets its own settings in the Sim v2 criteria. analyze_run.py
+    # records EXTRA on every row, so none of them can pass.
+    echo "run_faults: EXTRA is set, so this campaign is diagnostic and cannot pass acceptance" >&2
 fi
 
 TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
@@ -128,8 +134,8 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
     fi
     python3 "$HERE/analyze_run.py" "$bag" --id "$id" --case "$kind" \
         --track "$track" --seed "$seed" --v-max "$vmax" --fence "$FENCE" \
-        --end "$bag.end.txt" --launch-args "$bag.args.txt" --csv "$OUT/results.csv" \
-        || failed="$failed $id"
+        --end "$bag.end.txt" --launch-args "$bag.args.txt" --extra="$EXTRA" \
+        --csv "$OUT/results.csv" || failed="$failed $id"
 }
 
 plan() {  # one line per run: id kind track seed v_max seconds, then launch arguments
