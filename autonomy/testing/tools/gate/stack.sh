@@ -1,5 +1,6 @@
 # Sourced by run_gate.sh and run_faults.sh, so both read the gate stack, and
-# their own plan, the same way. GATE_STACK_FILE overrides the file, for tests.
+# their own plan, the same way. GATE_STACK_FILE overrides the file, for tests
+# and the README's Gazebo-plant diagnostic, which is never acceptance.
 
 checked_plan() {  # print the caller's plan(), or refuse: never half of one
     # plan() runs in a subshell, where set -u ends it at the first unset

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 import pytest
+from ros2launch.api.api import parse_launch_arguments
 
 
 TOOLS = Path(__file__).parents[4] / 'testing/tools/gate'
@@ -35,9 +36,9 @@ def gate_stack():
 
 
 def test_gate_stack_is_the_sim_v2_stack():
-    """The file is the one place the gated stack is written down (#237)."""
+    """The file is the one place the gated stack is written down (#237), FMU plant included."""
     assert gate_stack() == {
-        'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
+        'plant': 'fmu', 'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
         'lidar_source': 'mid360', 'enable_stereo_camera': 'true',
         'enable_camera_lidar_fusion': 'true'}
 
@@ -394,6 +395,67 @@ one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60
     analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
     assert f'--extra={extra}' in analysis
     assert ('diagnostic' in result.stderr) is bool(extra)
+
+
+# The first planned row of each runner through its real one_run, with every
+# process stubbed, and the file that records what it launched.
+ONE_ROW = {
+    'gate': ({'SEEDS': '1', 'REPEATS': '1', 'ACCEL_REPEATS': '0', 'SKIDPAD_REPEATS': '0'},
+             r"""
+cleanup() { :; }
+ros2() { :; }
+python3() { :; }
+SKIDPAD_WORLD=/nonexistent
+read -r id args <<< "$(checked_plan)"
+one_run "$id" $args
+""", 'runs/autocross_s1_r1/args.txt'),
+    'faults': ({'CASES': 'lidar_drop', 'SPEEDS': '5', 'REPEATS': '1', 'CLEAN_SEEDS': ''},
+               r"""
+cleanup() { :; }
+stop_launch() { :; }
+ros2() { :; }
+setsid() { :; }
+python3() {
+    case "$1" in
+        */analyze_run.py) printf '%s\n' "$@" > "$OUT/analysis.txt" ;;
+    esac
+    return 0
+}
+read -r id kind track seed v secs args <<< "$(checked_plan)"
+one_run "$id" "$kind" "$track" "$seed" "$v" "$secs" $args
+""", 'bags/lidar_drop_v5_r1.args.txt'),
+}
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+@pytest.mark.parametrize('drop_plant, plant', [(False, 'fmu'), (True, 'gazebo')])
+def test_extra_cannot_take_a_gated_run_off_the_fmu(tmp_path, runner, drop_plant, plant):
+    """The stack follows EXTRA, so only a stack file without plant:=fmu runs Gazebo's plant."""
+    settings, stubs, record = ONE_ROW[runner]
+    settings = dict(settings, EXTRA='plant:=gazebo')
+    if drop_plant:
+        # The gate README's diagnostic: a copy of the stack without its plant.
+        lines = (TOOLS / 'stack.args').read_text().splitlines()
+        stack = tmp_path / 'gazebo.args'
+        stack.write_text(''.join(f'{line}\n' for line in lines
+                                 if not line.startswith('plant:=')))
+        settings['GATE_STACK_FILE'] = str(stack)
+    prefix = runner_prefix() if runner == 'gate' else fault_prefix()
+    result = subprocess.run(['bash', '-c', prefix + stubs],
+                            env=runner_env(tmp_path, **settings), text=True,
+                            capture_output=True, check=True)
+    launched = (tmp_path / record).read_text().splitlines()
+    if runner == 'gate':
+        assert launched[:4] == ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
+        launched = launched[4:]
+    assert launched.count('plant:=gazebo') == 1
+    # ros2 launch's own parser, so a repeated argument resolves as it does at launch.
+    assert dict(parse_launch_arguments(launched))['plant'] == plant
+    if runner == 'faults':
+        # Every row records EXTRA, so the summary calls the campaign diagnostic.
+        analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
+        assert '--extra=plant:=gazebo' in analysis
+        assert 'diagnostic' in result.stderr
 
 
 @pytest.mark.parametrize('skidpad, rows', [(False, 18), (True, 21)])
