@@ -76,5 +76,5 @@ above on the newer merge.
 - The refit follows the detector's averaged cone map, not each scan, so it
   shows drift slowly rather than relocalizing.
 
-Raw bags stay on HIL under `~/agent-i114/autonomy/ros2/data/`; upload
-pending.
+Raw bags and run folders are on HIL in
+`~/lhr-test-data/2026-11-29-skidpad-hil/`; SharePoint upload pending.
