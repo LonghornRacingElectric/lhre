@@ -237,9 +237,10 @@ command and the car's response stay separate
 ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The
 numbers are the requirements in `lhr_vehicle`'s
 [`brakes`](../lhr_vehicle/README.md#brakes): regen gives at most
-3 m/s², and the spring brake gives its 6 m/s² floor after its whole
-200 ms reaction allowance. These are the slowest stops the car is allowed
-to make, which is what the fault matrix's stop-distance formula assumes.
+3 m/s², and the spring brake comes on after its whole 200 ms reaction
+allowance, sized to just clear its 6 m/s² floor. These are close to the
+slowest stops the car is allowed to make, which is what the fault matrix's
+stop-distance formula assumes.
 
 The FMU's only brake input is the friction pedal. Its VCU has a regen path,
 but the build compiles it off (`vcu.enableRegenerativeBraking` is false).
@@ -263,16 +264,16 @@ The provenance message records the sizing under `brakes`.
   grip of the tires.
 - **EBS.** When the EBS fires, the accelerator and the regen go to zero at
   once, because the open loop removes torque enable. Nothing brakes for
-  `ebs_reaction_s`. Then the pedal holds the `ebs_decel_mps2` torque until
-  a reset. The controller's command has no effect during this time. On the
-  11/29 artifact the sized torque gave a 5.96 m/s² mean, short of the floor
-  because of inertia the vehicle file does not show. The car's spring
-  preload gets set until the stop meets the floor, so the plant does the
-  same: from 0.1 s after onset and above 1 m/s it raises the spring torque
-  on the measured deceleration toward 1% over the floor, never below the
-  sized value and at most 1.2 times it. The 1% keeps the trim's lag from
-  leaving the mean just under the floor, which it did at 5.998 m/s²
-  without it.
+  `ebs_reaction_s`. Then the pedal holds a fixed spring torque until a
+  reset. The controller's command has no effect during this time. The
+  torque is sized for `EBS_SIZING_MARGIN` (1.05) times `ebs_decel_mps2`,
+  6.3 m/s² on paper. Sized exactly for the floor, the 11/29 artifact gave a
+  5.956 m/s² mean, because the vehicle file misses some of the inertia the
+  brakes spin down. The 5% covers that error, the way a spring is sized to
+  clear its floor. The plant does not regulate on the measured
+  deceleration: a real spring cannot, and doing so would hide a sizing
+  error. A sizing error larger than the margin shows up as a native test
+  failure.
 
 The interface has one pedal and a compiled axle split, so there are these
 approximations:

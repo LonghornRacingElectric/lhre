@@ -90,9 +90,10 @@ emergency brake (EBS).
 
 The [FMU plant](../lhr_sim_fmu/README.md#brakes) brakes at these numbers:
 it caps service braking at regen, and its EBS waits the whole reaction time
-and then stops at the floor. These are the slowest stops the requirements
-allow, which is what the Sim v2 fault matrix's stop-distance formula
-assumes. The loader rejects a missing section, a value that is not finite,
+and then brakes with a spring sized 5% over the floor, which covers inertia
+the FMU's vehicle file misses. These are close to the slowest stops the
+requirements allow, which is what the Sim v2 fault matrix's stop-distance
+formula assumes. The loader rejects a missing section, a value that is not finite,
 a negative value, and a deceleration of zero. Replace each number with the
 measured value when the hardware exists.
 

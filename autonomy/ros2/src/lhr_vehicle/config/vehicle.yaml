@@ -54,7 +54,7 @@ brakes:
   # braking at the 3 m/s^2 the car is required to have.
   service_max_decel_mps2: 3.0  # REQUIRED (SB2, SB5)
   # EB4: at least 6 m/s^2, target 8; front-circuit-only tops out near 6 to
-  # 7.5. The sim stops at the floor, the slowest stop the car may make.
+  # 7.5. The sim sizes its spring just over this floor (lhr_sim_fmu).
   ebs_decel_mps2: 6.0          # REQUIRED (EB4)
   # EB3: deceleration starts within 200 ms of the trigger. The sim waits the
   # whole allowance with neither drive nor brake torque.

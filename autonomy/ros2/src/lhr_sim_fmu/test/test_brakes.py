@@ -96,35 +96,31 @@ def test_ebs_coasts_through_its_reaction_then_stops_at_the_floor(speed):
 def ebs_decels(plant):
     plant.engage_ebs()
     speeds = drive(plant, 15., 400)
-    return [(a-b)/DT for a, b in zip(speeds, speeds[1:]) if b > FmuBrakes.TRIM_MIN_SPEED_MPS]
+    return [(a-b)/DT for a, b in zip(speeds, speeds[1:]) if b > 0 and a < speeds[0]]
 
 
-def test_spring_torque_is_raised_until_a_heavier_car_holds_the_floor():
-    # The sizing misses 3% of the mass; the stop still has to meet the floor.
-    plant = point_mass_plant(8., 1.03*MASS)
-    decels = ebs_decels(plant)
+@pytest.mark.parametrize('error', [1., .97, 1.05, 1.2])
+def test_spring_is_a_fixed_torque_sized_over_the_floor(error):
+    # A sizing that misses mass by up to the margin still meets the floor;
+    # one that misses more does not, and the plant does not hide it.
     floor = load_vehicle().brakes.ebs_decel_mps2
-    assert decels[15] < floor
-    assert min(decels[-20:]) >= floor
-    assert plant.brakes.trim == pytest.approx(1.03*(1+FmuBrakes.TRIM_MARGIN), abs=2e-3)
-
-
-def test_spring_torque_never_drops_below_its_sizing_or_past_its_bound():
-    light = point_mass_plant(8., .95*MASS)
-    assert min(d for d in ebs_decels(light) if d > 0) == pytest.approx(6./.95)
-    assert light.brakes.trim == 1.
-    heavy = point_mass_plant(8., 1.5*MASS)
-    ebs_decels(heavy)
-    assert heavy.brakes.trim == FmuBrakes.TRIM_MAX
+    plant = point_mass_plant(8., error*MASS)
+    decels = ebs_decels(plant)
+    expected = floor*FmuBrakes.EBS_SIZING_MARGIN/error
+    assert min(decels) == pytest.approx(expected) and max(decels) == pytest.approx(expected)
+    assert (min(decels) >= floor - 1e-9) is (error <= FmuBrakes.EBS_SIZING_MARGIN)
+    assert plant.brakes.ebs_pedal == pytest.approx(
+        MASS*RADIUS/TORQUE*floor*FmuBrakes.EBS_SIZING_MARGIN)
 
 
 def test_ebs_holds_until_released_and_a_repeat_trigger_keeps_its_onset():
     brakes = FmuBrakes(load_vehicle().brakes, .04)
+    pedal = .04*6.*FmuBrakes.EBS_SIZING_MARGIN
     brakes.engage(1.)
     brakes.engage(1.1)
     assert brakes.pedals(1.19, 1.) == (0., 0.)
-    assert brakes.pedals(1.2, 1.) == (0., pytest.approx(.24))
-    assert brakes.pedals(60., 1.) == (0., pytest.approx(.24))
+    assert brakes.pedals(1.2, 1.) == (0., pytest.approx(pedal))
+    assert brakes.pedals(60., 1.) == (0., pytest.approx(pedal))
     brakes.release()
     assert brakes.pedals(60., 1.) == (1., 0.)
 

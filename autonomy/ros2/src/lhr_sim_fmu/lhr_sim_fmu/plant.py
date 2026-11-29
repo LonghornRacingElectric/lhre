@@ -188,6 +188,7 @@ class FmuPlant:
             **vars(geometry.brakes), 'equivalent_mass_kg': mass,
             'brake_torque_limit_nm': self.session.brake_torque_limit,
             'front_bias': self.session.front_brake_bias,
+            'ebs_sizing_margin': self.brakes.EBS_SIZING_MARGIN,
             'service_pedal': self.brakes.service_pedal, 'ebs_pedal': self.brakes.ebs_pedal}}
         self.native = self.session.initial
         self.origin = self.native[:3]
@@ -213,10 +214,8 @@ class FmuPlant:
         rack = self.kinematics.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
-        start, before = self.session.time, self.native[3]
-        self.controls = (handwheel, *self.brakes.pedals(start, error))
+        self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
         self.native = self.session.step(dt, self.controls)
-        self.brakes.settle(start, before, self.native[3], dt)
         self.time = self.session.time
         return self.rear_state()
 
