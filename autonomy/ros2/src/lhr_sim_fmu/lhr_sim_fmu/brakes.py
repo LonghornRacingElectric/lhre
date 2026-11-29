@@ -72,6 +72,14 @@ def equivalent_mass_kg(data, wheel_radius_m):
 class FmuBrakes:
     """Turn a signed pedal demand into the car's regen-capped or EBS pedals."""
 
+    # The spring's preload is set on the car until the stop meets the floor.
+    # The sized torque gave a 5.96 m/s^2 mean on the 11/29 artifact (inertia
+    # the vehicle file does not show), so the plant does the same: it raises the
+    # spring torque on the measured deceleration, never lowers it below the
+    # sized value, and stops at TRIM_MAX. It skips the tires' first 0.1 s
+    # and the last metres, where the stop itself sets the deceleration.
+    TRIM_DELAY_S, TRIM_TIME_S, TRIM_MIN_SPEED_MPS, TRIM_MAX = .1, .1, 1., 1.2
+
     def __init__(self, brakes, pedal_per_mps2):
         if not math.isfinite(pedal_per_mps2) or pedal_per_mps2 <= 0:
             raise ValueError('Brake pedal per m/s^2 must be finite and positive')
@@ -79,8 +87,10 @@ class FmuBrakes:
         self.ebs_pedal = pedal_per_mps2*brakes.ebs_decel_mps2
         if self.ebs_pedal > 1 or self.service_pedal > 1:
             raise ValueError('The FMU brake torque limit cannot reach the required deceleration')
+        self.floor = brakes.ebs_decel_mps2
         self.reaction_s = brakes.ebs_reaction_s
         self.triggered_at = None
+        self.trim = 1.
 
     @property
     def engaged(self):
@@ -96,14 +106,25 @@ class FmuBrakes:
         """Re-arm after a reset."""
         self.triggered_at = None
 
+    def applied(self, time):
+        """Return whether the spring torque acts at plant time."""
+        return (self.triggered_at is not None
+                and time - self.triggered_at >= self.reaction_s - 1e-9)
+
     def pedals(self, time, demand):
         """Return accelerator and brake for a step that starts at plant time."""
         if self.triggered_at is not None:
             # The open loop drops torque enable, so neither drive nor regen
             # acts while the valve opens and the spring takes up the pedal.
-            applied = time - self.triggered_at >= self.reaction_s - 1e-9
-            return 0., self.ebs_pedal if applied else 0.
+            return 0., min(1., self.ebs_pedal*self.trim) if self.applied(time) else 0.
         return max(0., min(1., demand)), max(0., min(self.service_pedal, -demand))
+
+    def settle(self, time, before, after, dt):
+        """Raise the spring torque toward the floor on what a step from plant time did."""
+        if not self.applied(time - self.TRIM_DELAY_S) or after < self.TRIM_MIN_SPEED_MPS:
+            return
+        shortfall = (self.floor - (before-after)/dt)/self.floor
+        self.trim = min(self.TRIM_MAX, max(1., self.trim*(1+shortfall*dt/self.TRIM_TIME_S)))
 
 
 class ShutdownLoop:

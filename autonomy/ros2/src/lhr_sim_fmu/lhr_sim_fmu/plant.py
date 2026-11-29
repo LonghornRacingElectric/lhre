@@ -213,8 +213,10 @@ class FmuPlant:
         rack = self.kinematics.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
-        self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
+        start, before = self.session.time, self.native[3]
+        self.controls = (handwheel, *self.brakes.pedals(start, error))
         self.native = self.session.step(dt, self.controls)
+        self.brakes.settle(start, before, self.native[3], dt)
         self.time = self.session.time
         return self.rear_state()
 

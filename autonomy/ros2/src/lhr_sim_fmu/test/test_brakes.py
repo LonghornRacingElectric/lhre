@@ -22,26 +22,26 @@ MASS, RADIUS, TORQUE = 270., .2045, 1500.
 class PointMass:
     """Only the FMU's pedal contract: brake scales one combined wheel torque."""
 
-    def __init__(self, speed):
-        self.time, self.x, self.u = 0., 0., speed
+    def __init__(self, speed, mass=MASS):
+        self.time, self.x, self.u, self.mass = 0., 0., speed, mass
 
     def step(self, dt, controls):
         _, accelerator, brake = controls
-        accel = 2.*accelerator - brake*TORQUE/(MASS*RADIUS)
+        accel = 2.*accelerator - brake*TORQUE/(self.mass*RADIUS)
         self.u = max(0., self.u+accel*dt)
         self.x += self.u*dt
         self.time += dt
         return (self.x, 0., 0., self.u, 0., 0.)
 
 
-def point_mass_plant(speed):
-    """Wire a real FmuPlant step to the point mass, sized like the real plant."""
+def point_mass_plant(speed, mass=MASS):
+    """Wire a real FmuPlant step to the point mass, sized for MASS like the real plant."""
     plant = FmuPlant.__new__(FmuPlant)
     plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
     plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., speed, 0., 0.)
     plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
     plant.kinematics = SimpleNamespace(rack_from_steering=lambda steer: 0.)
-    plant.session = PointMass(speed)
+    plant.session = PointMass(speed, mass)
     plant.brakes = FmuBrakes(plant.geometry.brakes, MASS*RADIUS/TORQUE)
     return plant
 
@@ -91,6 +91,31 @@ def test_ebs_coasts_through_its_reaction_then_stops_at_the_floor(speed):
     limit = speed*brakes.ebs_reaction_s + speed**2/(2*brakes.ebs_decel_mps2)
     assert plant.session.x <= limit + speed*DT
     assert plant.controls[1] == 0.
+
+
+def ebs_decels(plant):
+    plant.engage_ebs()
+    speeds = drive(plant, 15., 400)
+    return [(a-b)/DT for a, b in zip(speeds, speeds[1:]) if b > FmuBrakes.TRIM_MIN_SPEED_MPS]
+
+
+def test_spring_torque_is_raised_until_a_heavier_car_holds_the_floor():
+    # The sizing misses 3% of the mass; the stop still has to meet the floor.
+    plant = point_mass_plant(8., 1.03*MASS)
+    decels = ebs_decels(plant)
+    floor = load_vehicle().brakes.ebs_decel_mps2
+    assert decels[15] < floor
+    assert min(decels[-20:]) >= floor - 1e-3
+    assert plant.brakes.trim == pytest.approx(1.03, abs=2e-3)
+
+
+def test_spring_torque_never_drops_below_its_sizing_or_past_its_bound():
+    light = point_mass_plant(8., .95*MASS)
+    assert min(d for d in ebs_decels(light) if d > 0) == pytest.approx(6./.95)
+    assert light.brakes.trim == 1.
+    heavy = point_mass_plant(8., 1.5*MASS)
+    ebs_decels(heavy)
+    assert heavy.brakes.trim == FmuBrakes.TRIM_MAX
 
 
 def test_ebs_holds_until_released_and_a_repeat_trigger_keeps_its_onset():

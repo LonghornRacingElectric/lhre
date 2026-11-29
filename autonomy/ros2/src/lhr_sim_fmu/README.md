@@ -264,7 +264,13 @@ The provenance message records the sizing under `brakes`.
 - **EBS.** When the EBS fires, the accelerator and the regen go to zero at
   once, because the open loop removes torque enable. Nothing brakes for
   `ebs_reaction_s`. Then the pedal holds the `ebs_decel_mps2` torque until
-  a reset. The controller's command has no effect during this time.
+  a reset. The controller's command has no effect during this time. On the
+  11/29 artifact the sized torque gave a 5.96 m/s² mean, short of the floor
+  because of inertia the vehicle file does not show. The car's spring
+  preload gets set until the stop meets the floor, so the plant does the
+  same: from 0.1 s after onset and above 1 m/s it raises the spring torque
+  on the measured deceleration, never below the sized value and at most
+  1.2 times it.
 
 The interface has one pedal and a compiled axle split, so there are these
 approximations:
