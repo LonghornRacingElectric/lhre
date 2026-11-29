@@ -208,8 +208,8 @@ parameter:
   than 30 degrees from the path direction at that step, taken halfway
   between the current heading and the step. A pair of two consecutive cones
   on one boundary leans about 90 degrees. Blue-yellow pairs are exempt,
-  because their colors already confirm them. Generated courses chain the
-  same path as before.
+  because their colors already confirm them, so generated courses with
+  colored cones chain the same points as before.
 - **The first point is a pair the car faces.** The chain starts at the
   nearest candidate that passes the same test against the vehicle yaw, so it
   never starts on a boundary pair next to the car. If none passes, it starts
@@ -221,16 +221,22 @@ parameter:
   normal step always wins, so courses with normal steps do not change.
   Without pair geometry (raw points, `nearest`, `classified`), the chain
   never bridges.
+- **Long steps are split.** `pure_pursuit` aims at path vertices and
+  estimates curvature over a fixed number of them, as tuned on generated
+  courses with midpoints about 1 m apart. On FSG, steps of 3 to 8 m let it aim
+  past a kink and cut it into a cone. The published path splits any step
+  longer than 1.5 m into equal pieces. Generated courses have no such steps.
 
-The constants are `MAX_PAIR_LEAN_RAD` and `FALLBACK_FACTOR` in
+The constants are `MAX_PAIR_LEAN_RAD`, `FALLBACK_FACTOR` and
+`MAX_PUBLISHED_SPACING_M` in
 [`track_builder_node.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_node.py).
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
-colored one, a boundary pair next to the car, wide gates and the fallback
-order. A chain can still go wrong where the facing test cannot tell the
-pairs apart, for example two uncolored boundaries meeting at a tight hairpin
-with sparse cones. Fusion labels most cones near the car, which removes that
-case in the Gazebo stack.
+colored one, a boundary pair next to the car, wide gates, the fallback
+order, the color exemption and the step split. The facing test is a
+heuristic. Where sparse uncolored cones on two boundaries meet at a tight
+hairpin, both kinds of pair can lean the same way; a 40 or 50 degree limit
+failed there in an offline replay of FSG, the 30 degree limit did not.
 
 ## Local unclassified corridor
 
