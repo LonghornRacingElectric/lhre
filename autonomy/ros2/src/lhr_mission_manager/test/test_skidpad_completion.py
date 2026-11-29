@@ -4,8 +4,9 @@ import math
 
 from geometry_msgs.msg import PoseStamped
 from lhr_mission_manager.mission_manager_node import (
-    MissionManager, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED)
-from lhr_trackgen.skidpad_geometry import CENTER_SEPARATION, from_layout, MID_RADIUS
+    MissionManager, STATE_DRIVING, STATE_EMERGENCY, STATE_FINISHED, STATE_OFF)
+from lhr_trackgen.skidpad_geometry import (
+    CENTER_SEPARATION, from_layout, MID_RADIUS, SkidpadLaps, to_layout)
 from nav_msgs.msg import Odometry, Path
 import pytest
 import rclpy
@@ -57,15 +58,15 @@ def _entry(node):
         node._tick()
 
 
-def _lap(node, side):
-    """One circle from the line back over it, ticking the manager as it goes."""
+def _lap(node, side, first=1, last=120, speed=5.0):
+    """One circle from the line back over it, or steps first to last of it, ticking as it goes."""
     sign = 1 if side == 'right' else -1
-    for i in range(1, 121):
+    for i in range(first, last + 1):
         a = 2 * math.pi * i / 120 + 0.02
         x = sign * (CENTER_SEPARATION / 2 - MID_RADIUS * math.cos(a))
         y = MID_RADIUS * math.sin(a)
         heading = math.pi / 2 - sign * a
-        _odom(node, x, y, heading)
+        _odom(node, x, y, heading, speed)
         node._tick()
 
 
@@ -116,7 +117,8 @@ def test_a_lap_complete_from_metrics_does_not_finish_skidpad(mission):
     assert not mission._complete
 
 
-def test_reset_after_an_emergency_starts_the_count_again(mission):
+def test_reset_after_an_emergency_keeps_the_count(mission):
+    # The planner keeps its place on the route across a reset, so the count does too.
     _layout(mission)
     _drive(mission)
     _entry(mission)
@@ -125,4 +127,42 @@ def test_reset_after_an_emergency_starts_the_count_again(mission):
     mission._state = STATE_EMERGENCY
     mission._reset_received = True
     mission._tick_emergency()
-    assert mission._skidpad_laps.laps == [] and not mission._skidpad_laps.started
+    assert mission._state == STATE_OFF
+    assert mission._skidpad_laps.laps == ['right'] and mission._skidpad_laps.started
+
+
+def test_a_trip_and_reset_mid_sequence_finishes_with_the_planner_route(mission):
+    # The planner's route counts every pose with SkidpadLaps; stand one in for it.
+    route = SkidpadLaps()
+    count = mission._odom_cb
+
+    def odom(msg):
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
+        route.update(*to_layout(p.x, p.y, 2 * math.atan2(q.z, q.w), LAYOUT))
+        count(msg)
+    mission._odom_cb = odom
+    _layout(mission)
+    _drive(mission)
+    _entry(mission)
+    _lap(mission, 'right')
+    _lap(mission, 'right', last=50)
+    # Safety trips half way round the second right lap; the car brakes on round.
+    mission._emergency_cb(Bool(data=True))
+    mission._tick()
+    assert mission._state == STATE_EMERGENCY
+    _lap(mission, 'right', first=51, last=60, speed=1.0)
+    _lap(mission, 'right', first=60, last=60, speed=0.0)
+    mission._reset_cb(Bool(data=True))
+    mission._tick()
+    assert mission._state == STATE_OFF
+    _drive(mission)
+    # The car drives on along the route from where it stopped.
+    _lap(mission, 'right', first=61)
+    assert mission._skidpad_laps.laps == route.laps == ['right', 'right']
+    for side in ('left', 'left'):
+        assert not mission._complete
+        _lap(mission, side)
+    assert route.complete and mission._complete
+    _odom(mission, 0.0, 3.0, math.pi / 2, speed=0.2)
+    mission._tick()
+    assert mission._state == STATE_FINISHED

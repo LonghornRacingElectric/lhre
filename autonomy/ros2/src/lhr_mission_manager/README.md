@@ -19,7 +19,7 @@ The manager counts the skidpad itself rather than trusting the planner's
 word for it ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)).
 Under `mission:=skidpad` it subscribes to `/lhr/skidpad/layout`, the latched
 layout pose the [skidpad planner](../lhr_track_builder/README.md#skidpad-planning)
-fitted, and feeds every odometry pose taken in DRIVING to its own
+fitted, and feeds every odometry pose from the first one in DRIVING to its own
 `SkidpadLaps` counter from
 [`lhr_trackgen.skidpad_geometry`](../lhr_trackgen/README.md#skidpad). The
 first forward crossing of the timing line starts the count; each crossing
@@ -29,9 +29,15 @@ mission completes on the crossing that ends the fourth lap of 2 right then
 the stop distance is measured from it (25 m allowed, DD.4.3), not from a
 standstill. Pursuit brakes along the exit lane and FINISHED follows below
 0.5 m/s. A lap out of order (incorrect laps, a DNF) is logged and the run
-can never complete. A reset after an emergency starts the count again.
-`test/test_skidpad_completion.py` covers the sequence, the wrong order, the
-layout and DRIVING preconditions and the reset.
+can never complete. A reset after an emergency keeps the count, as
+acceleration keeps its start pose: the planner keeps its place on the route
+across the reset, and the count follows the car through EMERGENCY, OFF and
+READY as the route does, so after a trip mid-sequence the car drives the
+laps it has left and both finish together. A count started again would wait
+for four laps the route no longer has, and the car would stop at the end of
+the exit lane still DRIVING. `test/test_skidpad_completion.py` covers the
+sequence, the wrong order, the layout and DRIVING preconditions, and a trip
+and reset mid-sequence against a stand-in for the planner's count.
 
 Run it through [the demo launcher](../lhr_demo/README.md), or use
 `ros2 run lhr_mission_manager mission_manager` in a built ROS workspace.

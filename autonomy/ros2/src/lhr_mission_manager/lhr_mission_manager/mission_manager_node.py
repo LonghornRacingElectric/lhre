@@ -185,8 +185,11 @@ class MissionManager(Node):
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
                          1.0 - 2.0 * (q.y * q.y + q.z * q.z))
         self._pose = (p.x, p.y, yaw)
-        if (self._mission == 'skidpad' and self._state == STATE_DRIVING
-                and self._skidpad_layout is not None):
+        # The count starts in DRIVING, then follows the car in every state,
+        # as the planner's route does: a car that rolls on after a trip has
+        # moved along both.
+        if (self._mission == 'skidpad' and self._skidpad_layout is not None
+                and (self._state == STATE_DRIVING or self._skidpad_laps.started)):
             self._count_skidpad()
 
     def _lap_complete_cb(self, msg: Bool):
@@ -316,7 +319,11 @@ class MissionManager(Node):
             self._reset_received = False
             self._emergency_received = False
             self._lap_complete = False
-            self._skidpad_laps = SkidpadLaps()
+            # The skidpad count stays, like acceleration's start pose. The
+            # planner keeps its place on the route across a reset, so a
+            # count started again would wait for laps the route no longer
+            # has, and the car would stop at the end of the exit lane still
+            # DRIVING.
             self._complete = False
             self._path_available = False
             self._transition(STATE_OFF)
