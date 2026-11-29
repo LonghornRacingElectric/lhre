@@ -157,7 +157,7 @@ tr.cur td { font-weight: 600; }
         <h2>Mount</h2>
         <p>The simulated camera sits above the main hoop at 1.150 m. The LiDAR stays at 1.060 m. The mesh omits the bracket and LiDAR housing.</p>
         <div class="seg" role="group" aria-label="Mount position">
-          <button id="m-nose" aria-pressed="false">Previous below-LiDAR</button>
+          <button id="m-nose" aria-pressed="false">Proposed below-LiDAR</button>
           <button id="m-hoop" aria-pressed="false">Hoop, front face</button>
           <button id="m-top" aria-pressed="true">Above hoop (sim)</button>
         </div>
@@ -287,7 +287,7 @@ const VFOV = 2 * Math.atan(CY / FY) * R2D;
 const MIN_AREA = 25, MAX_RANGE = 20, EDGE_Y = 1.5;   // sample height 0.1625 m is slice 2's centre
 const BODY = { x: 0.0431, y: 0.0303, z: 0.1753 };    // depth, height, width (m)
 const MOUNTS = {
-  nose: { x: 0.609 - WHEELBASE, z: 0.92 },           // previous below-LiDAR sim pose
+  nose: { x: 0.609 - WHEELBASE, z: 0.92 },           // proposed below-LiDAR pose, never on main
   hoop: { x: -0.97, z: 1.085 },
   top: { x: 0.625 - WHEELBASE, z: 1.150 },          // above fixed LiDAR at 1.060 m
 };

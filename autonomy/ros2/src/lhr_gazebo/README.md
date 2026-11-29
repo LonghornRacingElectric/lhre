@@ -823,8 +823,9 @@ On the stationary target fixture (`test/stereo_target.sdf`), Gray measured
 11.0 px horizontal disparity at the 1.125 m rig height and 5° down,
 against 10.80 px predicted. The target spanned rows 275–364 in both eyes
 and its centre was at row 319.5 (320.8 predicted). The 1.150 m rig and
-target have moved up together by 25 mm. Their relative geometry is the
-same, but a rendered measurement at this height is still pending.
+target moved up together by 25 mm, and the same measurement at that height
+on 11/29 gave the same result: 11.0 px against 10.80 px predicted, rows
+275–364 in both eyes, centre row 319.5.
 [Gray's review](https://github.com/LonghornRacingElectric/lhre/pull/246#pullrequestreview-5987306970).
 
 To repeat the fixture from the ROS workspace on a machine with a display:
@@ -839,8 +840,9 @@ The fixture disables gravity to hold the dynamic vehicle stationary while
 its odometry plugin publishes TF. Its green target front face is at world
 x=5.625 m, 5 m in front of the rig center and centred at its height, so
 changed mount geometry requires recomputing the measured target distance.
-The 10/11 disparity check above used the earlier level mount at x=1.8 m; with
-the 5° pitch the face is no longer square to the optical axis.
+The 10/11 check listed above (11 px against 10.76 px) used the earlier level
+mount at x=1.8 m. The 11/19 and 11/29 checks used the 5° pitched rig, where
+the face is no longer square to the optical axis.
 
 Camera extrinsics are fixed relative to `base_link`. The existing vehicle
 state/TF is planar, so the map-frame camera pose does not fully represent

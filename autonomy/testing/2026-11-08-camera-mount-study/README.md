@@ -30,7 +30,14 @@ of centreline), rays from both lenses to all five cone slices clear the
 study's Orion mesh and project inside the image. Repeating the viewer's
 five-slice calculation at 4, 8 and 12 m past the nose gives left-image
 cone outline areas of 255, 90 and 45 px. These geometric estimates omit
-the driver, bracket and lighting. A rendered fusion run is still pending.
+the driver, bracket and lighting.
+
+On 11/29 a rendered A/B on hil at this pose passed 6 of 6 gate runs (rules
+autocross seeds 1 to 5 and acceleration, Gazebo plant, fusion on). The camera
+labelled 742 of 956 mapped cones correctly (77.6%), against 685 (71.7%) at
+the old level nose mount, with none wrong at the end of any run and none
+wrong at any point. The stereo target gave 11.0 px disparity against
+10.80 px predicted, with zero vertical disparity.
 
 ## Earlier above-LiDAR comparison — 2026-11-14
 
@@ -146,11 +153,10 @@ approximately `base_link` (0.609, 0, 0.92) m, `rpy_rad: [0, 0.087, 0]`.
   driver visibility remain unresolved, not demonstrated by the viewer.
 
 This records the design study, not a measured mount or acceptance test.
-The 0.92 m proposal has no gate A/B or field test. It was
-previously the design mount in `vehicle.yaml` and both generated Gazebo models
-([#242](https://github.com/LonghornRacingElectric/lhre/issues/242)), tagged
-`ASSUMED (design)` like the LiDAR's. The fusion gate has not been rerun at
-this original mount; it has now been superseded by the above-LiDAR sim pose.
+The 0.92 m proposal has no gate A/B or field test. It was proposed as the
+design mount ([#242](https://github.com/LonghornRacingElectric/lhre/issues/242))
+but never landed on main: `vehicle.yaml` and the generated Gazebo models kept
+the level nose mount, (1.8, 0, 0.65) m, until the above-hoop pose replaced it.
 
 ## Viewer
 
