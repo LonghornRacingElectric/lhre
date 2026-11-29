@@ -2,7 +2,8 @@
 
 Working copy of the Orion Camera Placement HTML from the attachment on the
 [Notion study](https://app.notion.com/p/413e26707bba8146b5cac8cd5166a296),
-archived 2026-11-09. The two embedded mesh arrays are replaced by
+imported 2026-11-09. The Notion attachment is the sole original. This
+directory builds the revised viewer. The two embedded mesh arrays are replaced by
 placeholders in `template.html`. `build.py` restores them from the shared
 Orion STL using the same millimetre quantization and packing as the
 [LiDAR viewer](../../2026-11-08-lidar-mount-study/README.md#viewer).

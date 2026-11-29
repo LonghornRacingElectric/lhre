@@ -198,9 +198,13 @@ pixel intrinsics to the model generator and camera transforms. Invalid or
 missing camera configuration fails explicitly; rebuild installed packages
 after updating the YAML.
 
-In simulation the rig sits above the main hoop on the LiDAR bracket at `base_link` (0.625, 0, 1.150) m, 5° nose down
-([camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md)).
-A seated driver's helmet may block it; the study's CAD has no driver. Images use an ideal rectified pinhole with
+The Orion demo rig sits above the main hoop at (0.625, 0, 1.150) m in
+`base_link`, 5° nose down. The housing top is 52 mm above the hoop, making
+this mount non-compliant with DT.2.3.a. Select a mount inside the primary
+structure for the 2028 competition car. A seated driver's helmet may block
+the near track. [Camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md).
+
+Images use an ideal rectified pinhole with
 zero distortion and square pixels, rather than a physical camera calibration.
 At 1280x720, the 110-degree horizontal FOV implies about 77.6 degrees vertical;
 manufacturer FOV values do not supply exact rectified intrinsics. Measure the

@@ -8,6 +8,10 @@ and follow-up to [#242](https://github.com/LonghornRacingElectric/lhre/issues/24
 
 ## Selected simulation mount — 2026-11-29
 
+**Orion demo only.** The camera housing extends 52 mm above the hoop top
+and violates the study's DT.2.3.a primary-structure envelope. The 2028
+competition car needs a mount inside that envelope.
+
 Place the ZED 2i rig centre at **(0.625, 0, 1.150) m in `base_link`**,
 with zero roll and yaw and **5° nose-down pitch** (+0.087266 rad).
 Use the centreline shared-bracket location, 16 mm forward and 90 mm above
@@ -28,14 +32,11 @@ five-slice calculation at 4, 8 and 12 m past the nose gives left-image
 cone outline areas of 255, 90 and 45 px. These geometric estimates omit
 the driver, bracket and lighting. A rendered fusion run is still pending.
 
-The housing top is about 52 mm above the hoop top, outside the envelope
-assumed in [#242](https://github.com/LonghornRacingElectric/lhre/issues/242).
-This selects the simulation pose. Hardware approval still needs an envelope
-review, a bracket and helmet clearance check, and measured extrinsics.
-
 ## Earlier above-LiDAR comparison — 2026-11-14
 
-The following pitch and clearance tables use the earlier 1.125 m rig centre.
+The following pitch and housing-clearance tables use the earlier 1.125 m
+rig centre. Ultron independently reproduced both calculations, as recorded
+in [Gray's review](https://github.com/LonghornRacingElectric/lhre/pull/246#pullrequestreview-5987306970).
 
 ### Fixed LiDAR, camera pitch recommendation
 
@@ -106,9 +107,25 @@ remains deferred. The working viewer draws neither LiDAR nor bracket.
 
 On 2026-11-15 the above-LiDAR camera pose was selected for simulation:
 (0.625, 0, 1.125) m, 5° down. `vehicle.yaml`, the generated stereo model and
-stationary target fixture used that pose until the 11/29 height change. The LiDAR position and nominal
-orientation are unchanged. Physical bracket acceptance, a new disparity
-measurement and the full fusion gate remain pending.
+stationary target fixture used that pose until the 11/29 height change.
+
+### Render and fusion gate at 1.125 m
+
+Gray ran the default gate at the old level nose mount and at the 1.125 m
+mount on `c3866340` merged with `9a250481`. Both passed 18/18 runs.
+Correct end-of-run labels rose from 2,063/2,868 (71.9%) to 2,101/2,868
+(73.3%). Both finished with zero wrong labels. One blue cone briefly
+turned orange at the hoop mount. The median distance ahead at first label
+went from 6.0 to 6.6 m. Cross-track error, stopping distance and EKF error
+matched run for run. [Gray's review](https://github.com/LonghornRacingElectric/lhre/pull/246#pullrequestreview-5987306970).
+
+At 1.125 m and 5° down, the rendered nose and front wheels occupied
+about the bottom 18% of the left image at its centre. The simplified
+Gazebo body omits cockpit detail. The real front hoop, steering wheel and
+driver could obscure more of the near track. On the stationary fixture
+Gray measured 11.0 px horizontal disparity against 10.80 px predicted,
+with zero vertical disparity. The 1.150 m pose still needs its own
+render and fusion gate run.
 
 ## Original recommendation — superseded
 
@@ -129,7 +146,7 @@ approximately `base_link` (0.609, 0, 0.92) m, `rpy_rad: [0, 0.087, 0]`.
   driver visibility remain unresolved, not demonstrated by the viewer.
 
 This records the design study, not a measured mount or acceptance test.
-No camera-mount sim A/B or field test has been run. The original proposed mount was
+The 0.92 m proposal has no gate A/B or field test. It was
 previously the design mount in `vehicle.yaml` and both generated Gazebo models
 ([#242](https://github.com/LonghornRacingElectric/lhre/issues/242)), tagged
 `ASSUMED (design)` like the LiDAR's. The fusion gate has not been rerun at
@@ -144,7 +161,7 @@ counts, and matching `vehicle.yaml` values for different mounts and pitches.
 It uses the stack's assumed 1280 × 720, 110° horizontal pinhole model.
 
 The tables below are the viewer results recorded in the source study on
-11/8. They have not been independently reproduced in this import. The
+11/8 at the historical comparison heights. The
 working viewer is in [viewer/](viewer/README.md); rebuild
 it with Python 3 and NumPy:
 
@@ -159,6 +176,10 @@ Three.js/BVH dependencies and fonts. The shared car mesh is embedded. The
 generated HTML is ignored by git. The working viewer opens at the selected above-hoop pose. See [viewer provenance](viewer/README.md).
 
 ## Above or below the LiDAR
+
+The 11/8 table compares a 1.105 m above-LiDAR option. The subsequent
+1.125 m and 1.150 m mounts put the housing top 27 mm and 52 mm above the
+hoop respectively at 5° down.
 
 The LiDAR centre is at 1.06 m, upside down, with its top 25 mm below the
 1.115 m hoop top. The ZED 2i housing is approximately 175 × 30 × 43 mm.
@@ -261,20 +282,21 @@ camera from sun and hot structure, check exposure with its fixed polarizer,
 and tune HSV thresholds on footage from this actual camera under different
 lighting conditions.
 
-## If a driver is in the seat
+## Cockpit occupancy
 
-The proposed mount is about 55 mm ahead of the main hoop's front face,
-behind the likely helmet/head-restraint position. A helmet top near 1.06 m
-would put a camera centred at 0.92 m at or below it. The LiDAR at 1.06 m can
-also lose forward/downward coverage. Neither study's CAD mesh includes a
-driver, helmet or head restraint.
+The retrofit roadmap targets an empty cockpit for the autonomous demo.
+The Orion requirements also allow manual driving with autonomy hardware
+inert. Neither document settles occupancy for teleop or commissioning.
+[Retrofit roadmap](../../docs/plans/retrofit-roadmap-2026-27.md) ·
+[Orion requirements](https://app.notion.com/p/Autonomous-Orion-Requirements-3e8e26707bba81a4b29fc20bbd09d477).
 
-Decide whether autonomous testing/events will have a seated person. If so,
-place the actual helmet/head restraint or the rules' 95th-percentile template
-in the assembly before accepting this location. If obstructed, study a camera
-ahead of the driver near the front hoop or nose, inside the allowed envelope.
-Moving above the current LiDAR would improve helmet clearance but breaches
-the envelope in this layout. The viewer alone cannot settle this packaging.
+At the selected 1.150 m rig centre, the study's assumed 1.060 m helmet
+top is only 90 mm below the camera. The camera looks forward from behind
+the driver. A helmet or head restraint can therefore hide the near track
+in the lower middle of the image. Both are absent from the mesh. Before
+building the bracket, confirm which tests need camera coverage with a
+person seated. For those tests, check both lens sightlines to the nearest
+track-edge cones with the actual seat, helmet and head restraint installed.
 
 ## Original below-LiDAR follow-up — historical
 
@@ -295,8 +317,8 @@ the envelope in this layout. The viewer alone cannot settle this packaging.
   created/updated 2026-11-08, imported 2026-11-09. Notion remains the live
   design source; this page preserves its recommendation and reported results.
 - **Artifact:** [Orion Camera Placement](https://claude.ai/artifact/ATy1MdmPQi7G36eYykjWZd),
-  source study's 11/8 viewer, archived from its Notion HTML attachment on
-  2026-11-09. The working template has since changed. No browser-based
+  published version of the 11/8 viewer. The HTML attachment on the Notion
+  study is the sole original. The repo builds the revised viewer. No browser-based
   sweep or raw sim/field campaign was performed for this import.
 - **Car geometry:** the shared `orion.stl` mesh described in the
   [LiDAR study](../2026-11-08-lidar-mount-study/README.md#method-and-provenance).

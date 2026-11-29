@@ -74,7 +74,8 @@ sensors:
     baseline_m: 0.12             # Stereolabs
     # Design mount from the 11/8 study (autonomy/testing/2026-11-08-camera-mount-study):
     # above the main hoop, 90 mm up and 16 mm forward of the fixed LiDAR, 5 deg down.
-    # Provisional bracket allowance; replace with measured as-built extrinsics.
+    # Orion demo only. Housing top is 52 mm outside the DT.2.3.a envelope.
+    # The 2028 competition car needs its own compliant mount.
     position_m: [0.625, 0.0, 1.150]       # ASSUMED (design, rig center)
     rpy_rad: [0.0, 0.0872664626, 0.0]    # ASSUMED (design)
     image_width: 1280

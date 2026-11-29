@@ -819,11 +819,15 @@ calibration, rolling shutter/exposure effects, and performance on the eventual
 compute platform remain unvalidated. This is camera-interface acceptance,
 not validation of camera-based cone detection or driving behavior.
 
-The stationary target fixture is `test/stereo_target.sdf`. Disparity at the
-current above-LiDAR mount is **unvalidated**: the historical 11 px measured /
-10.76 px predicted result above refers only to the earlier level mount, not
-the current fixture. For a visual check
-from the ROS workspace on a machine with a display:
+On the stationary target fixture (`test/stereo_target.sdf`), Gray measured
+11.0 px horizontal disparity at the 1.125 m rig height and 5° down,
+against 10.80 px predicted. The target spanned rows 275–364 in both eyes
+and its centre was at row 319.5 (320.8 predicted). The 1.150 m rig and
+target have moved up together by 25 mm. Their relative geometry is the
+same, but a rendered measurement at this height is still pending.
+[Gray's review](https://github.com/LonghornRacingElectric/lhre/pull/246#pullrequestreview-5987306970).
+
+To repeat the fixture from the ROS workspace on a machine with a display:
 
 ```bash
 ros2 launch lhr_gazebo gazebo_demo.launch.py \
