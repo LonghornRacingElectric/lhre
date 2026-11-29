@@ -47,10 +47,27 @@ The BobSim test takes about 6 s of `make unit`.
 - `test_anti_paths.py`: `tools/anti_paths.py` against the oracle. A changed
   brake reaction alone does not change inboard-drive anti-squat. A negated
   sign fails.
-
+- `test_parallel.py`: `STUDY_WORKERS` and the CPU count set the worker
+  count, and `map_cases` keeps the case order, serial or in a pool.
 
 The anti tests check a model against an oracle. They do not validate the
 car. See [anti-paths.md](anti-paths.md).
+
+## Coverage
+
+CI runs `make unit COVERAGE=1` and puts the line coverage of `tools/` on
+the run's summary page. It's a report, not a gate: aim high on the code you
+change, and say why in the PR if a new tool goes untested. To get the same
+report locally, download the wheel the container can't fetch itself:
+
+```bash
+pip download --no-deps --only-binary=:all: --platform any --python-version 3.11 \
+  --implementation py --require-hashes -r coverage-requirements.txt -d out/wheels
+make unit COVERAGE=1   # writes out/coverage.md
+```
+
+`car_identity.py` is left out: `test_car_wrapper.py` runs it from a copy,
+which coverage can't tie back to the file.
 
 ## Add a test
 
@@ -84,7 +101,7 @@ check. The full run of every standard evaluation is in
 ### fast
 
 The `Simulation fast checks` job runs when a change touches
-`simulation/`, `vehicle/`, `.gitmodules` or `ci.yml`.
+`simulation/`, `vehicle/`, `.gitmodules`, `ci.yml` or `tools/ci/changes.py`.
 
 1. Build the image with the GitHub Actions layer cache. A layer is built
    again only when the BobSim `Dockerfile` or `requirements.txt` changes.
@@ -102,17 +119,19 @@ if the job runs a `make` target other than `build`, `smoke`, `unit` or
 
 ### four-post
 
-The `FourPost` job runs FourPost on our car: `make car T=standard-eval-four-post`, then
-`make four-post-acceptance`. See
+The `FourPost` job builds the image from the same GitHub Actions layer
+cache as the fast job, which runs on every change this one does and is
+the one that writes the cache. It then runs FourPost on our car:
+`make car T=standard-eval-four-post`, then `make four-post-acceptance`. See
 [bobsim.md](bobsim.md#run-a-bobsim-target-on-our-car).
 
 It runs when a pull request or a push changes `vehicle/`, the BobSim pin,
-`simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`
-or `ci.yml`. If the `Changes` job fails, it runs anyway and `All checks passed`
+`simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`,
+`ci.yml` or `tools/ci/changes.py`. If the `Changes` job fails, it runs anyway and `All checks passed`
 fails. A manual run of `ci.yml` always runs it. The weekly run does not,
 because `full-regeneration` covers FourPost.
 
-At BobSim `f58f932` the acceptance accepts our car. FourPost runs our
+At BobSim `999dc84` the acceptance accepts our car. FourPost runs our
 spring tables and anti-roll bar rates. See
 [bobsim.md](bobsim.md#run-a-bobsim-target-on-our-car).
 

@@ -12,8 +12,9 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from lhr_metrics.alignment import TruthAligner
 from lhr_metrics.course import CourseEnvelope, FOOTPRINT_MODEL, SWEEP_STEP_M
 from lhr_metrics.reference import (
-    CircuitProgress, paired_centerline, ReferenceTrack, world_geometry)
+    CircuitProgress, paired_centerline, ReferenceTrack, world_centerline, world_geometry)
 from lhr_metrics.track_error import TrackErrorAccumulator
+from lhr_metrics.watchdog import RunWatchdog
 from lhr_vehicle import load_vehicle, vehicle_sha256
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import ParameterDescriptor
@@ -41,6 +42,8 @@ RUN_PARAMS = (
     ('fmu_pedal_gain', .1),
     ('estimator', 'truth'),
     ('gyro_bias', 0.0),
+    ('imu_noise', False),
+    ('imu_seed', 1),
     ('wheel_scale_error', 1.0),
     ('lidar_classify_sides', False),
     ('motion_distortion', False),
@@ -189,8 +192,8 @@ class MetricsNode(Node):
         self._speed_sum = 0.0
         self._speed_max = 0.0
 
-        # Wall time on purpose: this is the watchdog that stops a
-        # headless run hanging when the sim dies and sim time freezes.
+        # Sim seconds under use_sim_time, with a wall-time hang guard; see
+        # lhr_metrics/watchdog.py.
         self.timeout_sec = self.get_parameter(
             'timeout_sec').get_parameter_value().double_value
 
@@ -219,9 +222,12 @@ class MetricsNode(Node):
         self._truth_topic = self.get_parameter('truth_odom_topic').value
         reference_world = self.get_parameter('reference_world').value
         if reference_world:
-            self._set_reference(*world_geometry(
-                reference_world, acceleration=self._run_params['mission'] == 'acceleration'
-                or self._run_params['track_style'] == 'acceleration'), source=reference_world)
+            acceleration = (self._run_params['mission'] == 'acceleration'
+                            or self._run_params['track_style'] == 'acceleration')
+            self._set_reference(
+                *world_geometry(reference_world, acceleration=acceleration),
+                source=reference_world,
+                centerline=world_centerline(reference_world, acceleration=acceleration))
         else:
             qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -257,9 +263,10 @@ class MetricsNode(Node):
         elif msg.data == 'EMERGENCY':
             self.finish('emergency')
 
-    def _set_reference(self, left, right, cones, source):
+    def _set_reference(self, left, right, cones, source, centerline=None):
         closed = self.get_parameter('reference_closed').value
-        track = ReferenceTrack(paired_centerline(left, right), closed)
+        points = centerline if centerline is not None else paired_centerline(left, right)
+        track = ReferenceTrack(points, closed)
         course = CourseEnvelope(left, right, cones, load_vehicle(), closed)
         lap = CircuitProgress(
             track, min_fraction=self.get_parameter('min_progress_fraction').value,
@@ -576,13 +583,14 @@ def main():
     """Entry point."""
     rclpy.init()
     node = MetricsNode()
-    deadline = (time.monotonic() + node.timeout_sec
-                if node.timeout_sec > 0.0 else None)
+    watchdog = RunWatchdog(node.timeout_sec, time.monotonic())
     try:
         while rclpy.ok() and not node.finished:
             rclpy.spin_once(node, timeout_sec=0.1)
-            if deadline is not None and time.monotonic() > deadline:
-                node.finish('timeout')
+            ending = watchdog.check(
+                node.get_clock().now().nanoseconds * 1e-9, time.monotonic())
+            if ending:
+                node.finish(ending)
     except KeyboardInterrupt:
         node.finish('interrupted')
     code = node.finalize()

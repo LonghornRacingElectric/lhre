@@ -11,11 +11,12 @@ and every consumer reads it from there:
   differential-speed math.
 - `lhr_perception/lidar_cone_detector` uses the body dimensions for the
   self-exclusion box. It takes its mount from TF by default and uses the
-  LiDAR position for the sensor→`base_link` transform only with
+  LiDAR position and rotation for the sensor→`base_link` transform only with
   `sensor_transform_source:=vehicle_config`, which the Gazebo launch
   passes. `evaluate_recordings` uses the mount x/y and stamps the file's
   hash on its results.
-- `lhr_lidar_sim` takes its default mount position from it.
+- `lhr_lidar_sim` takes its default mount pose from it, and the generated
+  Gazebo models place their GPU LiDAR with the same pose.
 - `lhr_metrics` builds the whole-vehicle footprint envelope from the body
   and wheel dimensions, and stamps the file's hash on every row.
 - `lhr_safety` takes its wheelbase and speed-limit defaults from it.
@@ -41,9 +42,11 @@ in four places with four different steering values (0.45, 0.55, 0.69 and
 `base_link` is the rear-axle center at ground level, x forward, y left,
 z up. Sensor positions are given in that frame.
 
-The LiDAR mount remains main's assumed z=0.55 m pending Gazebo validation.
-The CAD nose clearance check suggests a higher mount; that geometry alone
-does not validate a new detector configuration.
+The LiDAR mount (`sensors.lidar.position_m` and `rpy_rad`) is the 11/8
+study's design: just inside the main hoop, upside down (roll π), 7° nose down
+([mount study](../../../testing/2026-11-08-lidar-mount-study/README.md)). It is
+`ASSUMED` until the bracket is built and measured. The old mount at
+(1.8, 0, 0.55) sat inside the nose.
 
 ## Fingerprinting the file
 
@@ -90,6 +93,36 @@ provenance and limits.
 source-tree copy when imported straight from the checkout. The model
 generator always passes the source-tree path explicitly so an installed
 copy can never be stale relative to the YAML being edited.
+
+## Native Gazebo IMU
+
+`sensors.imu` configures independent Gaussian white noise and constant startup
+bias on all three gyro and accelerometer axes of both generated models.
+[Livox identifies the Mid-360 IMU as ICM40609](https://www.livoxtech.com/mid-360/specs).
+The component approximation uses
+[TDK DS-000330 revision 1.2, tables 1 and 2](https://product.tdk.com/system/files/dam/doc/product/sensor/mortion-inertial/imu/data_sheet/ds-000330_icm-40609-d_v1.2.pdf).
+The installed unit's chip suffix and firmware filtering are not confirmed.
+
+| Quantity | Datasheet value | Model in SI units |
+| --- | --- | --- |
+| Gyro noise density | 4.5 mdps/√Hz | 0.00007853981634 rad/s/√Hz |
+| Accelerometer noise density | 100 µg/√Hz | 0.000980665 m/s²/√Hz |
+| Initial gyro offset tolerance | ±1 °/s | Startup bias σ = 0.00581776417331 rad/s |
+| Initial accelerometer offset tolerance | ±40 mg | Startup bias σ = 0.130755333333 m/s² |
+
+The one-sided conversion is `sample_sigma = density * sqrt(bandwidth_hz)`.
+Acquisition stays at the existing 100 Hz. The assumed 50 Hz noise bandwidth
+gives 0.0005553604 rad/s gyro sigma and 0.0069343487 m/s² acceleration sigma.
+The ±offset scales are mapped to ±3σ as an assumed distribution, not a
+manufacturer probability or a hard bound. Unit conversion uses 9.80665 m/s².
+The loader rejects malformed/nonfinite/negative values, a nonpositive rate,
+and bandwidth above Nyquist. Regenerate both SDFs after configuration edits.
+
+This model does not implement sensor filtering, changing thermal bias,
+scale-factor errors, cross-axis coupling or clipping. The IMU remains at
+the chassis link origin. Its ideal orientation quaternion is not used by
+the EKF. Wheel-slip fidelity and estimator improvements are separate work.
+See [native IMU controls](../lhr_gazebo/README.md#native-imu-noise-and-bias).
 
 ## Regenerating the Gazebo model
 

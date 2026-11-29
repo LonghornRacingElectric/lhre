@@ -23,6 +23,42 @@ Vec3 = Tuple[float, float, float]
 
 
 @dataclass(frozen=True)
+class Imu:
+    """Independent per-axis native Gazebo errors; SI units, one-sided densities."""
+
+    update_rate_hz: float
+    noise_bandwidth_hz: float
+    gyro_noise_density_rad_s_sqrt_hz: float
+    accel_noise_density_m_s2_sqrt_hz: float
+    gyro_bias_stddev_rad_s: float
+    accel_bias_stddev_m_s2: float
+
+    @property
+    def gyro_stddev_rad_s(self) -> float:
+        return self.gyro_noise_density_rad_s_sqrt_hz * math.sqrt(self.noise_bandwidth_hz)
+
+    @property
+    def accel_stddev_m_s2(self) -> float:
+        return self.accel_noise_density_m_s2_sqrt_hz * math.sqrt(self.noise_bandwidth_hz)
+
+
+def _load_imu(raw) -> Imu:
+    if not isinstance(raw, dict):
+        raise ValueError('imu: require a configuration mapping')
+    values = {}
+    for field in Imu.__dataclass_fields__:
+        value = raw.get(field)
+        if (type(value) not in (int, float) or not math.isfinite(value) or value < 0):
+            raise ValueError(f'imu.{field}: require a finite non-negative number')
+        values[field] = float(value)
+    if values['update_rate_hz'] <= 0:
+        raise ValueError('imu.update_rate_hz: require a positive rate')
+    if values['noise_bandwidth_hz'] > values['update_rate_hz'] / 2:
+        raise ValueError('imu.noise_bandwidth_hz: cannot exceed Nyquist frequency')
+    return Imu(**values)
+
+
+@dataclass(frozen=True)
 class StereoCamera:
     """One ideal rectified ZED 2i rig; mount pose is in base_link."""
 
@@ -76,8 +112,10 @@ class Vehicle:
     max_steer_rate_rad_s: float
     max_speed_mps: float
     lidar_position_m: Vec3
+    lidar_rpy_rad: Vec3
     lidar_range_noise_std_m: float
     stereo_camera: StereoCamera
+    imu: Imu
 
     @property
     def chassis_center_x_m(self) -> float:
@@ -209,6 +247,10 @@ def load_vehicle(path: Optional[Path] = None) -> Vehicle:
     if (type(range_noise_std) not in (int, float)
             or not math.isfinite(range_noise_std) or range_noise_std < 0):
         raise ValueError('lidar.range_noise_std_m: require a finite non-negative number')
+    lidar_rpy = sensors['lidar'].get('rpy_rad')
+    if (not isinstance(lidar_rpy, (list, tuple)) or len(lidar_rpy) != 3
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in lidar_rpy)):
+        raise ValueError('lidar.rpy_rad: require three finite numbers')
 
     return Vehicle(
         name=str(raw['vehicle']['name']),
@@ -226,6 +268,8 @@ def load_vehicle(path: Optional[Path] = None) -> Vehicle:
         max_steer_rate_rad_s=float(steering['max_rate_rad_s']),
         max_speed_mps=float(limits['max_speed_mps']),
         lidar_position_m=_vec3(sensors['lidar']['position_m']),
+        lidar_rpy_rad=_vec3(lidar_rpy),
         lidar_range_noise_std_m=float(range_noise_std),
         stereo_camera=_load_stereo_camera(sensors.get('stereo_camera')),
+        imu=_load_imu(sensors.get('imu')),
     )

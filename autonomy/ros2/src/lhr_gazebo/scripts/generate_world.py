@@ -25,8 +25,10 @@ for _package in ('lhr_trackgen', 'lhr_vehicle'):
         sys.path.insert(0, _source)
 
 from lhr_trackgen.cone_geometry import CONE_SPECS  # noqa: E402
+from lhr_trackgen.extreme_autocross import extreme_spawn, SCENARIOS  # noqa: E402
 from lhr_trackgen.publish_cones import (  # noqa: E402
     ACCEL_STAGING_M, cone_kinds, GENERATORS)
+from lhr_trackgen.rules_autocross import check_envelope  # noqa: E402
 from lhr_trackgen.skidpad_geometry import generate_skidpad_lanes  # noqa: E402
 
 # Gazebo model for each lhr_trackgen cone kind (the CONE_SPECS keys).
@@ -54,13 +56,13 @@ def _vehicle_nose_m() -> float:
 
 
 def _cone_include(model_name: str, instance_name: str,
-                  x: float, y: float, z: float) -> str:
+                  x: float, y: float, z: float, precision: int = 4) -> str:
     """Return an SDF <include> block for a cone."""
     return textwrap.dedent(f"""\
     <include>
       <uri>model://{model_name}</uri>
       <name>{instance_name}</name>
-      <pose>{x:.4f} {y:.4f} {z:.4f} 0 0 0</pose>
+      <pose>{x:.{precision}f} {y:.{precision}f} {z:.4f} 0 0 0</pose>
     </include>""")
 
 
@@ -109,6 +111,7 @@ def generate_world_sdf(
     orange_small=(), orange_large=(),
     left_kinds=None,
     right_kinds=None,
+    coordinate_precision: int = 4,
 ) -> str:
     """Build a complete Gazebo world SDF string."""
     # Auto-compute spawn from track geometry if not explicitly set
@@ -133,15 +136,18 @@ def generate_world_sdf(
             counts[model] = index + 1
             cone_blocks.append(_cone_include(
                 model, f'{model}_{index}', cx, cy,
-                CONE_SPECS[kind].height_m / 2.0))
+                CONE_SPECS[kind].height_m / 2.0, coordinate_precision))
 
     for points, kind in ((orange_small, 'orange_small'), (orange_large, 'orange_large')):
         model = CONE_MODELS[kind]
         for i, (cx, cy) in enumerate(points):
             cone_blocks.append(_cone_include(
                 model, f'{model}_{counts.get(model, 0) + i}', cx, cy,
-                CONE_SPECS[kind].height_m / 2.0))
+                CONE_SPECS[kind].height_m / 2.0, coordinate_precision))
     cones_xml = '\n'.join(cone_blocks)
+    # Long legal courses can extend beyond the legacy 200 m ground plane.
+    extent = max(100., max(abs(v) for p in left_cones + right_cones for v in p) + 10.)
+    ground_size = max(200, math.ceil(2*extent))
 
     # Vehicle spawn height: wheel radius so it sits on the ground
     veh_z = 0.0
@@ -195,7 +201,7 @@ def generate_world_sdf(
               <geometry>
                 <plane>
                   <normal>0 0 1</normal>
-                  <size>200 200</size>
+                  <size>{ground_size} {ground_size}</size>
                 </plane>
               </geometry>
               <surface>
@@ -208,7 +214,7 @@ def generate_world_sdf(
               <geometry>
                 <plane>
                   <normal>0 0 1</normal>
-                  <size>200 200</size>
+                  <size>{ground_size} {ground_size}</size>
                 </plane>
               </geometry>
               <material>
@@ -290,6 +296,14 @@ def main():
         vx = 0.0 if vx is None else vx
         vy = -15.0 - _vehicle_nose_m() if vy is None else vy
         vyaw = math.pi / 2 if vyaw is None else vyaw
+    precision = 10 if args.style in SCENARIOS else 4
+    if args.style in SCENARIOS:
+        sx, sy, syaw = extreme_spawn(args.style)
+        vx = sx if vx is None else vx
+        vy = sy if vy is None else vy
+        vyaw = syaw if vyaw is None else vyaw
+        saved = [[[round(v, precision) for v in p] for p in side] for side in (left, right)]
+        print(f'Rules envelope: {check_envelope(*saved)}')
 
     sdf = generate_world_sdf(
         left, right,
@@ -299,7 +313,10 @@ def main():
         left_kinds=left_kinds,
         right_kinds=right_kinds,
         orange_small=orange[0], orange_large=orange[1],
+        coordinate_precision=precision,
     )
+    if args.style in SCENARIOS:
+        sdf = sdf.replace('-0.0000000000', '0.0000000000')
 
     if args.output is None:
         # Default output path relative to this script's parent (lhr_gazebo/)

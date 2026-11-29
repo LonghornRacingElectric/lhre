@@ -3,3 +3,34 @@
 /autonomy/  @LonghornRacingElectric/autonomous
 /simulation/ @LonghornRacingElectric/vehicle-modeling
 /vehicle/    @LonghornRacingElectric/vehicle-modeling
+
+# The CI gates and the testing contract. A change here changes what a green
+# PR means, so a ci-owners member reviews it even when everything passes.
+# A team instead of names keeps the list short and the review off one person.
+/.github/CODEOWNERS                         @LonghornRacingElectric/ci-owners
+/.github/workflows/                         @LonghornRacingElectric/ci-owners
+/.bazelrc                                   @LonghornRacingElectric/ci-owners
+/.coderabbit.yaml                           @LonghornRacingElectric/ci-owners
+/ruff.toml                                  @LonghornRacingElectric/ci-owners
+/tools/lint/                                @LonghornRacingElectric/ci-owners
+/tools/coverage/                            @LonghornRacingElectric/ci-owners
+/AGENTS.md                                  @LonghornRacingElectric/ci-owners
+/docs/testing.md                            @LonghornRacingElectric/ci-owners
+/docs/architecture/017-tests-gate-merges.md @LonghornRacingElectric/ci-owners
+
+# LAPDOG (Trackside Retro): the drive-day viewer, its API route and the local
+# video helper.
+/apps/telemetry/analysis/database/viewer_tool/src/app/trackside-retro/  @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/app/api/driveday/     @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/components/driveday/  @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/lib/driveday/         @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/tests/driveday/           @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/tools/video-helper*       @PPilot2 @bss2869
+
+# Trackside Live: the live drive-day page, its components, client helpers and
+# tests. The API routes it calls are shared with other pages, so they stay
+# unowned here.
+/apps/telemetry/analysis/database/viewer_tool/src/app/trackside-live/   @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/components/trackside/ @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/lib/trackside/        @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/tests/trackside/          @PPilot2 @bss2869
