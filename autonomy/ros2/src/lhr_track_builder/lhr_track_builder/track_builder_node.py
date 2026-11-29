@@ -2,7 +2,7 @@
 """Track builder node: subscribes to cones, publishes centerline Path."""
 
 import math
-from typing import List, Protocol, Tuple
+from typing import List, NamedTuple, Protocol, Tuple
 
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Point, PoseStamped
@@ -21,6 +21,26 @@ PathPoint = Tuple[float, float]
 ConeColor = str | None
 Edge = Tuple[int, int]
 
+# Real layouts space cones along a boundary about one track width apart (AMZ
+# FSG: 3.5 m median, up to 7.2 m; #225), so the width filter also accepts
+# pairs of consecutive cones on one boundary. A cross-track pair faces the
+# path: its normal leans at most this far from the path direction. A pair
+# that leans further runs along the path, unless its colors confirm it.
+MAX_PAIR_LEAN_RAD = math.radians(30.0)
+# Sparse or wide sections leave no candidate inside the normal limits. Then
+# the chain may step up to this many times max_step_m, and to pairs up to
+# track_width + this many times track_width_tolerance wide, but only to
+# pairs that face the path.
+FALLBACK_FACTOR = 2.0
+
+
+class ConePair(NamedTuple):
+    """Geometry of the cone pair behind one centerline candidate."""
+
+    axis: Tuple[float, float]  # unit vector from one cone to the other
+    wide: bool  # wider than track_width + track_width_tolerance
+    confirmed: bool  # known blue/yellow colors make it a cross-track pair
+
 
 class PairingAlgorithm(Protocol):
     """Pair cones to produce candidate centerline points."""
@@ -35,6 +55,7 @@ class ChainingAlgorithm(Protocol):
 
     def __call__(
         self, points: List[PathPoint], start: int,
+        pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Return the points in path order."""
         ...
@@ -326,6 +347,8 @@ class TrackBuilder(Node):
 
         minimum_width = self._track_width - self._track_width_tol
         maximum_width = self._track_width + self._track_width_tol
+        # Wider pairs are kept for the chain's fallback only (see ConePair).
+        fallback_width = self._track_width + FALLBACK_FACTOR * self._track_width_tol
 
         # Disabling the color filter preserves the original geometry-only pairing.
         accepted_edges: List[Edge] = []
@@ -337,18 +360,28 @@ class TrackBuilder(Node):
                 continue
 
             distance = math.dist(positions[first], positions[second])
-            if minimum_width <= distance <= maximum_width:
+            # Delaunay never joins coincident cones, so every pair has a direction.
+            if 0.0 < distance and minimum_width <= distance <= fallback_width:
                 accepted_edges.append((first, second))
 
-        # 4. Compute the midpoint of every accepted edge.
-        midpoints = [
-            (
+        # 4. Compute the midpoint of every accepted edge, and the pair's
+        # geometry so the chain can reject pairs that run along the path.
+        midpoints = []
+        pairs: List[ConePair | None] = []
+        for first, second in accepted_edges:
+            delta = positions[second] - positions[first]
+            length = float(np.hypot(delta[0], delta[1]))
+            midpoints.append((
                 float((positions[first][0] + positions[second][0]) / 2.0),
                 float((positions[first][1] + positions[second][1]) / 2.0),
-            )
-            for first, second in accepted_edges
-        ]
-        return self._chain_midpoints(midpoints)
+            ))
+            pairs.append(ConePair(
+                (float(delta[0] / length), float(delta[1] / length)),
+                length > maximum_width,
+                self._boundary_use_color and None not in (
+                    colors[first], colors[second]),
+            ))
+        return self._chain_midpoints(midpoints, pairs)
 
     def _pair_boundary_graph(self) -> List[Tuple[float, float]]:
         """
@@ -504,7 +537,10 @@ class TrackBuilder(Node):
     # ------------------------------------------------------------------
     # Path chaining helpers
     # ------------------------------------------------------------------
-    def _chain_midpoints(self, midpoints: List[PathPoint]) -> List[PathPoint]:
+    def _chain_midpoints(
+        self, midpoints: List[PathPoint],
+        pairs: List[ConePair | None] | None = None,
+    ) -> List[PathPoint]:
         """Order paired candidates before applying the published path cap."""
         if len(midpoints) > 2 or (
             midpoints and self._chaining_alg in (
@@ -512,23 +548,30 @@ class TrackBuilder(Node):
             )
         ):
             if self._have_odom:
-                midpoints = self._chain_path_from_vehicle(midpoints)
+                midpoints = self._chain_path_from_vehicle(midpoints, pairs)
             else:
-                midpoints = self._chain_path_without_vehicle(midpoints)
+                midpoints = self._chain_path_without_vehicle(midpoints, pairs)
 
         return midpoints[:self._max_points]
 
     def _chain_path_from_vehicle(
         self, points: List[PathPoint],
+        pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Chain from the vehicle and orient the result with its heading."""
         chaining_algorithm: ChainingAlgorithm = self._get_chaining_algorithm()
         vx, vy = self._veh_x, self._veh_y
+        candidates = range(len(points))
+        if pairs is not None:
+            # The car is between the boundaries, so it faces its first pair.
+            facing = [i for i in candidates
+                      if self._pair_faces(pairs[i], self._veh_yaw)]
+            candidates = facing or candidates
         start_idx = min(
-            range(len(points)),
+            candidates,
             key=lambda i: (points[i][0] - vx) ** 2 + (points[i][1] - vy) ** 2)
 
-        ordered = chaining_algorithm(points, start_idx)
+        ordered = chaining_algorithm(points, start_idx, pairs)
 
         # Sector-based algorithms choose direction before extending the path.
         if self._chaining_alg in ('constrained_greedy', 'fixed_width_beam_search'):
@@ -548,10 +591,11 @@ class TrackBuilder(Node):
 
     def _chain_path_without_vehicle(
         self, points: List[PathPoint],
+        pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Chain from point zero when vehicle odometry is unavailable."""
         chaining_algorithm: ChainingAlgorithm = self._get_chaining_algorithm()
-        return chaining_algorithm(points, 0)
+        return chaining_algorithm(points, 0, pairs)
 
     def _get_chaining_algorithm(self) -> ChainingAlgorithm:
         algorithms: dict[str, ChainingAlgorithm] = {
@@ -573,6 +617,7 @@ class TrackBuilder(Node):
     @staticmethod
     def _greedy_chain_path(
         points: List[PathPoint], start: int,
+        pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Order points using the existing greedy nearest-neighbor walk."""
         ordered = [points[start]]
@@ -615,8 +660,63 @@ class TrackBuilder(Node):
             points[nearest][0] - points[start][0],
         )
 
+    @staticmethod
+    def _pair_faces(pair: ConePair | None, direction: float) -> bool:
+        """Return whether a cone pair crosses a path running along direction."""
+        if pair is None or pair.confirmed:
+            return True
+        along = abs(pair.axis[0] * math.cos(direction)
+                    + pair.axis[1] * math.sin(direction))
+        return along <= math.sin(MAX_PAIR_LEAN_RAD)
+
+    def _sector_steps(
+        self, points: List[PathPoint], pairs: List[ConePair | None] | None,
+        remaining: set, origin: PathPoint, heading: float,
+    ) -> Tuple[List[Tuple[float, int, float]], set]:
+        """
+        Return (score, index, heading) steps inside the sector, and duplicates.
+
+        Candidates closer than min_step_m are duplicates. A pair that runs
+        along the path is never a step. A step longer than max_step_m, or to
+        a wide pair, is a fallback: it is used only when no other step
+        qualifies, and only for candidates with known pair geometry.
+        """
+        x, y = origin
+        steps = []
+        fallbacks = []
+        redundant = set()
+        for j in remaining:
+            dx, dy = points[j][0] - x, points[j][1] - y
+            distance = math.hypot(dx, dy)
+            if distance == 0.0 or distance < self._min_step_m:
+                redundant.add(j)
+                continue
+            pair = pairs[j] if pairs is not None else None
+            fallback = distance > self._max_step_m or (pair is not None and pair.wide)
+            if fallback and (pair is None
+                             or distance > FALLBACK_FACTOR * self._max_step_m):
+                continue
+            candidate_heading = math.atan2(dy, dx)
+            heading_error = math.atan2(
+                math.sin(candidate_heading - heading),
+                math.cos(candidate_heading - heading),
+            )
+            if abs(heading_error) > self._max_turn_rad:
+                continue
+            # The path direction at the pair is between the two headings.
+            if not self._pair_faces(pair, heading + heading_error / 2.0):
+                continue
+            score = (
+                self._distance_weight * distance / self._max_step_m
+                + self._heading_weight
+                * (heading_error / self._max_turn_rad) ** 2
+            )
+            (fallbacks if fallback else steps).append((score, j, candidate_heading))
+        return (steps or fallbacks), redundant
+
     def _constrained_greedy(
         self, points: List[PathPoint], start: int,
+        pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Choose low-cost steps inside a sector following the path heading."""
         if not points:
@@ -629,49 +729,22 @@ class TrackBuilder(Node):
             return ordered
 
         while remaining:
-            x, y = ordered[-1]
-            best_idx = None
-            best_score = float('inf')
-            best_heading = heading
-            redundant = set()
-            for j in remaining:
-                dx, dy = points[j][0] - x, points[j][1] - y
-                distance = math.hypot(dx, dy)
-                if distance == 0.0 or distance < self._min_step_m:
-                    # Suppress close duplicates so they cannot rejoin later.
-                    redundant.add(j)
-                    continue
-                if distance > self._max_step_m:
-                    continue
-                candidate_heading = math.atan2(dy, dx)
-                heading_error = math.atan2(
-                    math.sin(candidate_heading - heading),
-                    math.cos(candidate_heading - heading),
-                )
-                if abs(heading_error) > self._max_turn_rad:
-                    continue
-                score = (
-                    self._distance_weight * distance / self._max_step_m
-                    + self._heading_weight
-                    * (heading_error / self._max_turn_rad) ** 2
-                )
-                if (best_idx is None or score < best_score
-                        or (score == best_score and j < best_idx)):
-                    best_idx = j
-                    best_score = score
-                    best_heading = candidate_heading
-
+            steps, redundant = self._sector_steps(
+                points, pairs, remaining, ordered[-1], heading)
+            # Suppress close duplicates so they cannot rejoin later.
             remaining.difference_update(redundant)
-            if best_idx is None:
+            if not steps:
                 break
+            # Exact score ties use the input index.
+            _, best_idx, heading = min(steps)
             ordered.append(points[best_idx])
             remaining.remove(best_idx)
-            heading = best_heading
 
         return ordered
 
     def _fixed_width_beam_search(
         self, points: List[PathPoint], start: int,
+        pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Keep the lowest-cost partial paths across each expansion depth."""
         if not points:
@@ -689,32 +762,12 @@ class TrackBuilder(Node):
         for _ in range(self._beam_depth):
             extensions = []
             for state in beam:
-                x, y = points[state['path'][-1]]
-                remaining = state['remaining'].copy()
+                steps, redundant = self._sector_steps(
+                    points, pairs, state['remaining'], points[state['path'][-1]],
+                    state['heading'])
                 # Remove duplicates before copying the candidate set to children.
-                redundant = {
-                    j for j in remaining
-                    if math.dist((x, y), points[j]) == 0.0
-                    or math.dist((x, y), points[j]) < self._min_step_m
-                }
-                remaining.difference_update(redundant)
-                for j in remaining:
-                    dx, dy = points[j][0] - x, points[j][1] - y
-                    distance = math.hypot(dx, dy)
-                    if distance > self._max_step_m:
-                        continue
-                    candidate_heading = math.atan2(dy, dx)
-                    heading_error = math.atan2(
-                        math.sin(candidate_heading - state['heading']),
-                        math.cos(candidate_heading - state['heading']),
-                    )
-                    if abs(heading_error) > self._max_turn_rad:
-                        continue
-                    step_cost = (
-                        self._distance_weight * distance / self._max_step_m
-                        + self._heading_weight
-                        * (heading_error / self._max_turn_rad) ** 2
-                    )
+                remaining = state['remaining'] - redundant
+                for step_cost, j, candidate_heading in steps:
                     extensions.append({
                         'path': state['path'] + [j],
                         'remaining': remaining - {j},

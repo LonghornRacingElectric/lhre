@@ -27,9 +27,11 @@ def builder():
         '_chain_path_without_vehicle', '_get_chaining_algorithm',
         '_fixed_width_beam_search', '_chain_midpoints', '_initial_heading',
         '_pair_nearest', '_pair_boundary', '_pair_classified', '_get_pairing_algorithm',
+        '_sector_steps',
     ):
         setattr(state, name, getattr(TrackBuilder, name).__get__(state))
     state._greedy_chain_path = TrackBuilder._greedy_chain_path
+    state._pair_faces = TrackBuilder._pair_faces
     return state
 
 
