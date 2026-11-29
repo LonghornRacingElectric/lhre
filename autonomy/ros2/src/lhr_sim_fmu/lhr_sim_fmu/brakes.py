@@ -11,9 +11,14 @@ requirement numbers. The axle split is the approximation; see the README.
 
 import math
 
-# The pedal scales this combined torque; record path first, VCU instance second.
-TORQUE_LIMIT = ('pVehicle.pVCU.mechanicalBrakeTorqueLimit', 'vcu.mechanicalBrakeTorqueLimit')
-FRONT_BIAS = 'pVehicle.brakes.frontBrakeBias'
+# The pedal scales this combined torque. The 11/29 artifact keeps it in the
+# vehicle record's controller block; older exports named the record pVCU.
+TORQUE_LIMIT = ('pVehicle.controller.mechanicalBrakeTorqueLimit',
+                'pVehicle.pVCU.mechanicalBrakeTorqueLimit')
+FRONT_BIAS = ('pVehicle.brakes.frontBrakeBias',)
+# The mapping assumes the pedal is friction only. The exported VCU has a
+# regen path behind this flag, off in the build; see the README follow-up.
+REGEN_ENABLE = 'vcu.enableRegenerativeBraking'
 # The mission states in which the car can move. The loop ignores a latch
 # outside them, as mission_manager does, so the tail of a reset trip cannot
 # brake the next run.
@@ -29,8 +34,13 @@ def brake_parameters(description):
             variable = variables.get(name)
             if variable is not None and variable.start is not None:
                 return float(variable.start)
-        raise ValueError(f'FMU does not export {names[0]}; the brake model needs it')
-    torque, bias = start(TORQUE_LIMIT), start((FRONT_BIAS,))
+        listed = ', '.join(names)
+        raise ValueError(f'FMU exports no start value for any of {listed}; '
+                         'the brake model needs it')
+    torque, bias = start(TORQUE_LIMIT), start(FRONT_BIAS)
+    regen = variables.get(REGEN_ENABLE)
+    if regen is not None and str(regen.start).lower() == 'true':
+        raise ValueError(f'FMU has {REGEN_ENABLE} on; the brake model assumes a friction pedal')
     if not math.isfinite(torque) or torque <= 0:
         raise ValueError('FMU mechanical brake torque limit must be finite and positive')
     if not 0 <= bias <= 1:

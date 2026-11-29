@@ -241,12 +241,15 @@ numbers are the requirements in `lhr_vehicle`'s
 200 ms reaction allowance. These are the slowest stops the car is allowed
 to make, which is what the fault matrix's stop-distance formula assumes.
 
-The FMU has no regen input; the exported VCU leaves its regen path off. Its
-only brake input is the friction pedal. BobLib scales the pedal to one
-combined torque, `pVehicle.pVCU.mechanicalBrakeTorqueLimit`, and splits
-that torque by the compiled front bias. The loader reads both from the
-artifact. It refuses an artifact that lacks them, or whose bias differs
-from `vehicle/vehicle.yml`. Both brakes are therefore pedal torques sized
+The FMU's only brake input is the friction pedal. Its VCU has a regen path,
+but the build compiles it off (`vcu.enableRegenerativeBraking` is false).
+BobLib scales the pedal to one combined torque,
+`pVehicle.controller.mechanicalBrakeTorqueLimit` (1500 N·m in the 11/29
+artifact; `pVehicle.pVCU.…` in older exports), and splits that torque by
+the compiled front bias, `pVehicle.brakes.frontBrakeBias`. The loader reads
+the start values of both from the artifact. It refuses an artifact that
+lacks them, has regen on, or has a bias that differs from
+`vehicle/vehicle.yml`. Both brakes are therefore pedal torques sized
 as mass × deceleration × wheel radius. The mass comes from the FMU's own
 vehicle file: every body, the driver that BobSim keeps in the model, and
 the tires, halfshafts, differential and motor rotor referred to the wheel.
@@ -278,6 +281,15 @@ approximations:
   charge.
 - The EBS torque starts as a step after a dead time. It is not a pressure
   rise.
+
+Follow-up: the artifact already carries what a closer model needs. With
+`vcu.enableRegenerativeBraking` on, `pVehicle.controller.regenTorqueLimit`
+(220 N·m at the motor) and `regenBrakeBlend` would put service braking on
+the rear motor, and a front bias of 1.0 would make the EBS front-only.
+They are fixed parameters, not inputs: the session could set them before
+initialization, or a rebuild could bind them. Either way needs a check that
+the VCU honors them under pedal control. Until then the pedal cap above
+stands in.
 
 ### What fires the EBS
 

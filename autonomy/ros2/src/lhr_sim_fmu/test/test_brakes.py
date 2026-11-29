@@ -133,24 +133,33 @@ def model(**starts):
 
 
 def test_brake_parameters_come_from_the_compiled_model():
+    # The 11/29 artifact's names: a controller record, regen compiled off,
+    # and the VCU's copy only as a calculated parameter without a start.
     assert brake_parameters(model(**{
-        'pVehicle.pVCU.mechanicalBrakeTorqueLimit': '1500',
-        'vcu.mechanicalBrakeTorqueLimit': '1',
+        'pVehicle.controller.mechanicalBrakeTorqueLimit': '1500.0',
+        'vcu.pVCU.mechanicalBrakeTorqueLimit': None,
+        'vcu.enableRegenerativeBraking': 'false',
         'pVehicle.brakes.frontBrakeBias': '0.84'})) == (1500., .84)
     assert brake_parameters(model(**{
-        'vcu.mechanicalBrakeTorqueLimit': '900',
+        'pVehicle.pVCU.mechanicalBrakeTorqueLimit': '900',
         'pVehicle.brakes.frontBrakeBias': '0.6'})) == (900., .6)
 
 
 @pytest.mark.parametrize('starts,match', [
-    ({'pVehicle.brakes.frontBrakeBias': '0.84'}, 'mechanicalBrakeTorqueLimit'),
-    ({'pVehicle.pVCU.mechanicalBrakeTorqueLimit': '1500'}, 'frontBrakeBias'),
-    ({'pVehicle.pVCU.mechanicalBrakeTorqueLimit': '0',
+    ({'pVehicle.brakes.frontBrakeBias': '0.84'},
+     'any of pVehicle.controller.mechanicalBrakeTorqueLimit, '
+     'pVehicle.pVCU.mechanicalBrakeTorqueLimit;'),
+    ({'pVehicle.controller.mechanicalBrakeTorqueLimit': '1500'},
+     'any of pVehicle.brakes.frontBrakeBias;'),
+    ({'pVehicle.controller.mechanicalBrakeTorqueLimit': '0',
       'pVehicle.brakes.frontBrakeBias': '0.84'}, 'positive'),
-    ({'pVehicle.pVCU.mechanicalBrakeTorqueLimit': 'inf',
+    ({'pVehicle.controller.mechanicalBrakeTorqueLimit': 'inf',
       'pVehicle.brakes.frontBrakeBias': '0.84'}, 'positive'),
-    ({'pVehicle.pVCU.mechanicalBrakeTorqueLimit': '1500',
+    ({'pVehicle.controller.mechanicalBrakeTorqueLimit': '1500',
       'pVehicle.brakes.frontBrakeBias': '1.2'}, 'bias'),
+    ({'pVehicle.controller.mechanicalBrakeTorqueLimit': '1500',
+      'pVehicle.brakes.frontBrakeBias': '0.84',
+      'vcu.enableRegenerativeBraking': 'true'}, 'enableRegenerativeBraking on'),
 ])
 def test_missing_or_unphysical_brake_parameters_are_rejected(starts, match):
     with pytest.raises(ValueError, match=match):
