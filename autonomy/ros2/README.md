@@ -649,7 +649,8 @@ cone placement and lap count are in
 [lhr_trackgen](src/lhr_trackgen/README.md#skidpad). Under Gazebo,
 `track_style:=skidpad` runs the skidpad mission with the
 [skidpad planner](src/lhr_track_builder/README.md#skidpad-planning) in place
-of `track_builder`.
+of `track_builder`; the kinematic `mvs_demo.launch.py` has no skidpad planner
+and refuses `track_style:=skidpad` and `mission:=skidpad`.
 
 Cone IDs: left cones use IDs `0..N-1`, right cones use IDs `10000..10000+N-1`. IDs identify markers but do not determine pairing.
 
