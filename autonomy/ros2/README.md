@@ -68,8 +68,9 @@ flowchart LR
     ekf -- "/lhr/vehicle/odom + TF" --> upper["track_builder · pure_pursuit<br>mission_manager · metrics"]
 ```
 
-In Gazebo the IMU is the bridged physics sensor rather than a synthesized
-one, so `inertial_sim` only supplies wheel speeds there. Details and the
+With `plant:=gazebo`, Gazebo bridges its physics IMU and `inertial_sim` only
+supplies wheel speeds. With `plant:=fmu`, the adapter temporarily synthesizes
+both from FMU truth until native outputs land in #205. Details and the
 measured drift figures are in
 [`lhr_state_estimation`](src/lhr_state_estimation/README.md). Viz-only topics (`/lhr/sensor/cones_viz`,
 `/lhr/sensor/fov_viz`, `/lhr/track/centerline_markers`, `/lhr/control/lookahead`)
@@ -190,6 +191,11 @@ ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 
 ## Tests and CI
 
+CI installs `ros_gz_interfaces` for the FMU pose-follower message/service tests.
+It skips `ros_gz_sim` and `ros_gz_bridge`, so these unit tests do not launch
+Gazebo or need a display. Native FMU and rendered-sensor checks remain opt-in.
+
+
 ```bash
 colcon test                     # from ros2/, after a build
 colcon test-result --verbose    # prints the failures
@@ -299,7 +305,7 @@ launch lists what it takes:
 ./scripts/run_gazebo_demo.sh perception:=lidar estimator:=ekf safety:=true  # trip the mission on stack faults (lhr_safety)
 ```
 
-The `track_style` argument selects a generator (`oval`, `autocross`, `rules_autocross`, `acceleration` or `simple`) or a fixed imported layout (`amz_fsg`, `amz_fsi`). Imports use seed 1 and require acknowledgement of their envelope flags; see [competition layouts](src/lhr_gazebo/worlds/competition/README.md). The world SDF is auto-resolved from `track_style` + `seed` (e.g. `oval_seed1.sdf`). Pre-generated worlds are installed by colcon from `worlds/*.sdf`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1` and `acceleration_seed1`. The acceleration layout ignores the seed and always runs the acceleration mission; `mission:=acceleration` on any other track is an error. A missing world is an error that names the generate command, never a substitute world. `simple` has no pre-generated world, so run `./scripts/generate_gazebo_world.sh --style simple --seed 1` and rebuild first. Acceleration is Gazebo-only for now: `mvs_demo.launch.py` neither forces the mission nor gives the track builder the course's pairing width ([lhr_demo](src/lhr_demo/README.md)).
+The `track_style` argument selects a generator (`oval`, `autocross`, `rules_autocross`, `acceleration` or `simple`) or a fixed layout. The seven [extreme courses](src/lhr_gazebo/worlds/README.md#extreme-autocross-set) are `extreme_narrow`, `extreme_hairpin`, `extreme_decreasing`, `extreme_slalom_chicane`, `extreme_doubleback`, `extreme_500m` and `extreme_combined`. They use seed 1. The imported `amz_fsg` and `amz_fsi` also use seed 1 and require acknowledgement of their envelope flags; see [competition layouts](src/lhr_gazebo/worlds/competition/README.md). The world SDF is auto-resolved from `track_style` + `seed` (e.g. `oval_seed1.sdf`). Pre-generated worlds are installed by colcon from `worlds/*.sdf`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1`, `acceleration_seed1` and one world per extreme and imported layout. The acceleration layout ignores the seed and always runs the acceleration mission; `mission:=acceleration` on any other track is an error. A missing world is an error that names the generate command, never a substitute world. `simple` has no pre-generated world, so run `./scripts/generate_gazebo_world.sh --style simple --seed 1` and rebuild first. Acceleration is Gazebo-only for now: `mvs_demo.launch.py` neither forces the mission nor gives the track builder the course's pairing width ([lhr_demo](src/lhr_demo/README.md)).
 
 The track builder's eight chaining parameters are also launch arguments in
 both `perception:=sim` and `perception:=lidar`: `chaining_alg`, `min_step_m`,
@@ -577,7 +583,9 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
 | `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack) |
-| `/lhr/sim/provenance` | `std_msgs/String` | Latched JSON naming the BobSim commit and vehicle-file hashes (`plant:=bobsim`) |
+| `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
+| `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
+| `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status |
 | `/lhr/sim/fault` | `std_msgs/String` | Latched fault start and end events (`<edge> <kind> <expect>`) from `fault_injector` (Gazebo, `fault:=<kind>`) |
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
@@ -595,8 +603,9 @@ flowchart LR
 ```
 
 `map -> base_link` is broadcast by the kinematic stack's plant
-(`sim_kinematic`, or `sim_bobsim` under `plant:=bobsim`); in Gazebo by the
-`OdometryPublisher` plugin, bridged from `/model/fsae_vehicle/tf` to `/tf`.
+(`sim_kinematic`, `sim_bobsim` under `plant:=bobsim`, or `sim_fmu` under
+`plant:=fmu`). The default Gazebo plant instead uses `OdometryPublisher`,
+bridged from `/model/fsae_vehicle/tf` to `/tf`; Gazebo FMU mode uses FMU truth.
 Under `estimator:=ekf`, `ekf_node` broadcasts it from the estimate and the
 simulator's copy is remapped to `/tf_truth`, so tf never holds two
 disagreeing poses for one frame.
@@ -624,7 +633,7 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 | `seed` | `1` | Random seed for track generation |
 | `frame_id` | `"map"` | TF frame |
 | `publish_hz` | `5.0` | Publishing rate (Hz) |
-| `track_style` | `"autocross"` | Generator or fixed import: `rules_autocross`, `amz_fsg`, `amz_fsi`, `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
+| `track_style` | `"autocross"` | Generator or fixed layout: the seven `extreme_*` styles listed above, `rules_autocross`, `amz_fsg`, `amz_fsi`, `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
 | `num_waypoints` | `10` | Number of waypoints around the loop (autocross only) |
 | `radius_m` | `25.0` | Base radius of the track (autocross only) |
 | `jitter_m` | `10.0` | Radial jitter per waypoint (autocross only) |
@@ -1086,5 +1095,12 @@ for what a trip does.
 The MVS launcher also accepts `plant:=fmu` for the optional
 [full BobLib vehicle](src/lhr_sim_fmu/README.md). Build its identified artifact
 with `make -C simulation fmu`. `fmu_path` selects the artifact and
-`fmu_pedal_gain` (0.1) sets the proportional driver gain. This is separate
-from Gazebo dynamics and does not change the MVP plant choice.
+`fmu_pedal_gain` (0.1) sets the proportional driver gain. The Gazebo launcher
+also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors.
+`fmu_lockstep:=true` (default in FMU mode) holds Gazebo between accepted
+20 ms plant steps. See the [timing setting and Mac measurements](src/lhr_sim_fmu/README.md#gazebo-timing-report).
+Startup waits for the world's clock and FMU readiness for at most
+`fmu_startup_timeout_sec` (60 wall seconds); subsequent FMU steps have a
+separate `fmu_step_timeout_sec` (30 wall seconds). Pose and steady-state
+world-control responses use `fmu_pose_timeout_sec` (5 wall seconds).
+The default Gazebo plant choice is unchanged.
