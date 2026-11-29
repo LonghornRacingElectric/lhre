@@ -5,7 +5,9 @@ The upstream CVODE solver advances the model. The existing ROS simulator
 interface publishes `/clock`, rear-axle odometry and TF after accepted steps.
 The MVS default plant remains kinematic. The Gazebo launcher also supports
 `plant:=fmu`, with Gazebo rendering sensors at the FMU pose; its default
-remains `plant:=gazebo`.
+remains `plant:=gazebo`. The gate stack selects `plant:=fmu` for every gated
+run of the gate and fault runners
+([what a gated run needs](../../../testing/tools/gate/README.md#what-a-gated-run-needs)).
 
 ## Build and run
 
@@ -254,5 +256,6 @@ nonlinear iteration and recover with a smaller internal step; an accepted
 FMI step is the runtime boundary. Arm64 FMPy may also print that its optional
 logger proxy is unavailable; native solver messages are still visible.
 
-This is a Linux/CPU-specific development plant, not hardware correlation or
-proof of the full MVP gate. The MVP still selects Gazebo, EKF and noisy LiDAR.
+This is a Linux/CPU-specific plant, not hardware correlation or proof of a
+gate pass. The Sim v2 gate stack selects it; the MVP gate ran on the Gazebo
+plant.

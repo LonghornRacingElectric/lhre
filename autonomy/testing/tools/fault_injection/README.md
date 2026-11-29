@@ -11,9 +11,10 @@ define it. Clean laps count false trips. Every run launches with the gate stack 
 [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args), the same file the
 [gate runner](../gate/README.md) reads
 ([#237](https://github.com/LonghornRacingElectric/lhre/issues/237)), so the
-fault matrix runs the Mid-360 caster and camera fusion like the gate. Matrices
-from before #237 ran the Gazebo GPU LiDAR without cameras, so their numbers
-are not directly comparable.
+fault matrix runs the FMU plant, the Mid-360 caster and camera fusion like the
+gate. Matrices from before #237 ran the Gazebo GPU LiDAR without cameras, and
+matrices from before the FMU joined the stack ran the Gazebo plant, so their
+numbers are not directly comparable.
 
 ## Files
 
@@ -61,12 +62,12 @@ container:
 
 With no variables set this is the Sim v2 fault matrix: the 11 cases at 3, 5
 and 8 m/s twice each on the oval, plus clean laps on `rules_autocross` seeds 1
-to 5, 71 runs on the stack in `stack.args`. A test pins that plan
-(`test_default_fault_plan_is_the_sim_v2_matrix` in `lhr_gazebo`). The plant
-is the one part not yet there: `plant:=fmu` joins `stack.args` with
-[#221](https://github.com/LonghornRacingElectric/lhre/pull/221), and until
-then the default campaign runs the Gazebo plant, so it is not Sim v2
-acceptance.
+to 5, 71 runs on the stack in `stack.args`, `plant:=fmu` included. A test
+pins that plan (`test_default_fault_plan_is_the_sim_v2_matrix` in
+`lhr_gazebo`), and `test_gate_stack_is_the_sim_v2_stack` pins the stack.
+Every run loads Orion's FMU, so it needs the artifact, BobSim at its pin and
+fmpy, as the gate's [what a gated run needs](../gate/README.md#what-a-gated-run-needs)
+lists.
 
 Environment variables pick the matrix: `CASES` (empty for none), `SPEEDS` (`v_max` values,
 default `3 5 8`), `REPEATS` (2), `TRACK` (for the fault cases, `oval`),
@@ -221,11 +222,15 @@ To re-score a recording, pass its recorded `<id>.args.txt` to
 `analyze_run.py --launch-args`, and the campaign's `EXTRA` to `--extra`.
 With no argument file, the analyzer uses launch defaults.
 
-Select the opt-in Gazebo/FMU coupling with `EXTRA="plant:=fmu"`. See [FMU motion](../../../ros2/src/lhr_gazebo/README.md#fmu-motion)
-for artifact setup, sensor limitations and pose lag. Keep measured steering
-required. In FMU mode the plant supplies the applied angle after each accepted
-step. Command-loss stopping distances use the FMU command timeout and
-proportional braking.
+Every run uses the Gazebo/FMU coupling from `stack.args`. See [FMU motion](../../../ros2/src/lhr_gazebo/README.md#fmu-motion)
+for sensor limitations and pose lag. `EXTRA="plant:=gazebo"` alone still
+runs the FMU, since the stack follows `EXTRA`. The gate README gives the
+[Gazebo-plant diagnostic](../gate/README.md#what-a-gated-run-needs), a copy
+of the stack without its plant line plus `EXTRA="plant:=gazebo"`; its
+summary lists `plant:=gazebo` under "Diagnostic, not acceptance". Keep
+measured steering required. In FMU mode the plant supplies the applied angle
+after each accepted step. Command-loss stopping distances use the FMU command
+timeout and proportional braking.
 
 ## Rules-compliant courses
 
