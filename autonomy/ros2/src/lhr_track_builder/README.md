@@ -264,7 +264,10 @@ the centerline goes empty and the planner publishes `true` on
 `/lhr/mission/emergency` every tick, as `safety_node` does, so the mission
 manager goes to EMERGENCY instead of the car sitting in DRIVING. Odometry
 older than `odom_timeout_s` only withholds the path; `safety_node` owns
-stale odometry.
+stale odometry. A planner fault stays latched for the launch. The route does
+not restart on a mission reset either: after a safety trip and reset the car
+drives on from where it stopped, and the mission manager keeps its lap count
+for the same reason ([lhr_mission_manager](../lhr_mission_manager/README.md#skidpad)).
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
