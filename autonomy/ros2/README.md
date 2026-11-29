@@ -574,6 +574,9 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
+| `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
+| `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
+| `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for RViz |
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
 | `/lhr/debug/mission_state` | `std_msgs/Float32` | Debug: numeric state for PlotJuggler (0=Off, 1=Ready, 2=Driving, 3=Finished, 4=Emergency) |
@@ -633,13 +636,21 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 | `seed` | `1` | Random seed for track generation |
 | `frame_id` | `"map"` | TF frame |
 | `publish_hz` | `5.0` | Publishing rate (Hz) |
-| `track_style` | `"autocross"` | Generator or fixed layout: the seven `extreme_*` styles listed above, `rules_autocross`, `amz_fsg`, `amz_fsi`, `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
+| `track_style` | `"autocross"` | Generator or fixed layout: the seven `extreme_*` styles listed above, `rules_autocross`, `amz_fsg`, `amz_fsi`, `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), `skidpad` (fixed rules geometry with orange lanes and gates), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
 | `num_waypoints` | `10` | Number of waypoints around the loop (autocross only) |
 | `radius_m` | `25.0` | Base radius of the track (autocross only) |
 | `jitter_m` | `10.0` | Radial jitter per waypoint (autocross only) |
 | `width_m` | `3.5` | Track width in meters |
 | `cone_spacing_m` | `2.0` | Distance between cones along the track (autocross only) |
-| `start_finish_cones` | `false` | Add four large orange cones around the first centerline pair (namespace `start_finish`); ignored on `acceleration`, which has its own gates |
+| `start_finish_cones` | `false` | Add four large orange cones around the first centerline pair (namespace `start_finish`); ignored on `acceleration` and `skidpad`, which have their own gates |
+
+The `skidpad` layout is the D.10.1 and DD.4.3 figure eight; its frame,
+cone placement and lap count are in
+[lhr_trackgen](src/lhr_trackgen/README.md#skidpad). Under Gazebo,
+`track_style:=skidpad` runs the skidpad mission with the
+[skidpad planner](src/lhr_track_builder/README.md#skidpad-planning) in place
+of `track_builder`; the kinematic `mvs_demo.launch.py` has no skidpad planner
+and refuses `track_style:=skidpad` and `mission:=skidpad`.
 
 Cone IDs: left cones use IDs `0..N-1`, right cones use IDs `10000..10000+N-1`. IDs identify markers but do not determine pairing.
 
@@ -795,8 +806,9 @@ emergency and trips Ready again.
 Mission completion triggers:
 - **autocross**: lap detected by `lhr_metrics` (via `/lhr/metrics/lap_complete`)
 - **inspection**: 28 seconds elapsed
+- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. Like the planner's route, the count survives an emergency and reset, so a car re-armed mid-sequence finishes the laps it has left ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
-- **skidpad, ebs_test, manual**: not yet implemented
+- **ebs_test, manual**: not yet implemented
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches set it true, so there the car stays stopped until the manager says `DRIVING`.
 

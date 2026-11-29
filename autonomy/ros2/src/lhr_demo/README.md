@@ -222,7 +222,11 @@ poses remain explicit rather than snapping the default guess into the course.
 `track_style:=acceleration` is Gazebo-only for now: this launch neither
 forces `mission:=acceleration` nor gives the track builder the 5.13 m
 acceleration pairing width, so the builder keeps its 3.5 m default and
-rejects every cross-track pair.
+rejects every cross-track pair. Skidpad is Gazebo-only too, and this launch
+refuses `track_style:=skidpad` and `mission:=skidpad` with an error that
+points there: the skidpad needs the skidpad planner in place of
+`track_builder`, which only the Gazebo launch starts
+([lhr_gazebo](../lhr_gazebo/README.md#skidpad)).
 
 The launch exposes `reference_closed` (true for circuits, false for acceleration), `off_track_threshold` (2.0 m legacy progress-continuity scale),
 `start_radius` (2.0 m gate half-width), `min_lap_time` (5.0 s),

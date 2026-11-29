@@ -490,7 +490,7 @@ their chaining arguments documented above instead.
 
 `worlds/` holds the generated tracks the launch picks by `track_style` and
 `seed`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1`,
-and `acceleration_seed1`. A missing world is an error, not a substitute:
+`acceleration_seed1` and [`skidpad_seed1`](#skidpad). A missing world is an error, not a substitute:
 any other world would disagree with the cones `publish_cones` generates
 for that seed. Generate it from `autonomy/ros2`, then rebuild:
 
@@ -516,6 +516,35 @@ brakes the car in the exit lane once the nose crosses the finish:
 ```bash
 ./scripts/run_gazebo_demo.sh track_style:=acceleration perception:=lidar estimator:=ekf
 ```
+
+## Skidpad
+
+`worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
+generated with `generate_world.py --style skidpad`, with the car staged on
+the entry lane, its foremost part 15 m before the timing line. The gate
+runner runs skidpad because this file exists. `track_style:=skidpad` always
+runs the skidpad mission and `mission:=skidpad` on another track fails the
+launch, as with acceleration:
+
+```bash
+./scripts/run_gazebo_demo.sh track_style:=skidpad perception:=lidar estimator:=ekf
+```
+
+In either perception branch the skidpad mission starts the
+[skidpad planner](../lhr_track_builder/README.md#skidpad-planning) instead of
+`track_builder`: it fits the layout from staging, then drives 2 right and
+2 left laps and exits; the mission manager counts the laps and completes on
+the finish line; metrics scores the run on the
+[figure eight](../lhr_metrics/README.md#skidpad). Every planner parameter is
+a launch argument named `skidpad_<parameter>` with the node's default and
+type, in both branches. The planner reads cone positions from
+`skidpad_cone_topic` (`/lhr/sensor/cones_detected`, the LiDAR detector's
+map or `sensor_sim`'s). `skidpad_color_topic` is empty by default, which the
+launch turns into fusion's `/lhr/perception/cones_fused` when
+`enable_camera_lidar_fusion:=true` and into no color check otherwise, the
+one mode-specific default. Pursuit, the detector and fusion keep their
+defaults; the skidpad sets none of its own. The gate's skidpad results are
+in [autonomy/testing](../../../testing/README.md).
 
 ## Measured steering
 

@@ -31,6 +31,7 @@ from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
 import yaml
 
@@ -208,6 +209,10 @@ def _launch_setup(context: LaunchContext):
         mission = 'acceleration'
     elif mission == 'acceleration':
         raise RuntimeError('mission:=acceleration needs track_style:=acceleration')
+    if track_style == 'skidpad':
+        mission = 'skidpad'
+    elif mission == 'skidpad':
+        raise RuntimeError('mission:=skidpad needs track_style:=skidpad')
     from lhr_trackgen.publish_cones import pairing_width_m
     track_width = pairing_width_m(
         track_style, float(context.launch_configurations.get('width_m', '3.5')))
@@ -519,7 +524,29 @@ def _launch_setup(context: LaunchContext):
         ))
 
     # ----- Track builder -----
-    if perception == 'lidar':
+    if mission == 'skidpad':
+        # The skidpad follows the rules geometry, not a centerline built from
+        # cones, so its planner replaces track_builder in both branches. It
+        # reads plain cone positions either way; the camera colors fusion
+        # measures are only a check on its fit.
+        color_topic = context.launch_configurations.get('skidpad_color_topic', '') or (
+            '/lhr/perception/cones_fused' if enable_fusion else '')
+        centerline = Node(
+            package='lhr_track_builder',
+            executable='skidpad_planner',
+            name='skidpad_planner',
+            parameters=[{
+                'use_sim_time': True,
+                **{name: ParameterValue(LaunchConfiguration(f'skidpad_{name}'),
+                                        value_type=type(default))
+                   for name, default in PLANNER_DEFAULTS.items()},
+                'cone_topic': ParameterValue(
+                    LaunchConfiguration('skidpad_cone_topic'), value_type=str),
+                'color_topic': ParameterValue(color_topic, value_type=str),
+            }],
+            output='screen',
+        )
+    elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
             executable='track_builder',
@@ -860,7 +887,8 @@ def generate_launch_description():
             description='Infer LiDAR sides; always enabled when camera fusion is enabled'),
         DeclareLaunchArgument(
             'track_style', default_value='autocross',
-            description='Track style: "autocross", "oval", or "simple"'),
+            description=('Track style: "autocross", "oval", "simple", "acceleration", '
+                         '"skidpad", or a fixed course')),
         DeclareLaunchArgument(
             'estimator', default_value='truth',
             description='Odometry source: "truth" (Gazebo) or "ekf"'),
@@ -945,6 +973,13 @@ def generate_launch_description():
         DeclareLaunchArgument('heading_weight', default_value='1.0'),
         DeclareLaunchArgument('beam_width', default_value='3'),
         DeclareLaunchArgument('beam_depth', default_value='10'),
+        # Skidpad planner (mission:=skidpad, either perception branch)
+        *[DeclareLaunchArgument(f'skidpad_{name}', default_value=str(default))
+          for name, default in PLANNER_DEFAULTS.items()],
+        DeclareLaunchArgument('skidpad_cone_topic', default_value=TOPIC_DEFAULTS['cone_topic']),
+        DeclareLaunchArgument(
+            'skidpad_color_topic', default_value=TOPIC_DEFAULTS['color_topic'],
+            description='Camera colors to check the fit; empty is cones_fused under fusion'),
         # Control
         DeclareLaunchArgument('path_timeout_sec', default_value='1.0'),
         DeclareLaunchArgument('lookahead_dist', default_value='5.0'),
@@ -971,9 +1006,9 @@ def generate_launch_description():
         DeclareLaunchArgument('mission', default_value='autocross'),
         DeclareLaunchArgument(
             'reference_closed', default_value=PythonExpression([
-                "'false' if '", LaunchConfiguration('mission'),
-                "' == 'acceleration' or '", LaunchConfiguration('track_style'),
-                "' == 'acceleration' else 'true'"
+                "'false' if '", LaunchConfiguration('track_style'),
+                "' in ('acceleration', 'skidpad') or '", LaunchConfiguration('mission'),
+                "' in ('acceleration', 'skidpad') else 'true'"
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
