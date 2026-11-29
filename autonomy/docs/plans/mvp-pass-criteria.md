@@ -104,9 +104,11 @@ the hardware half of the loop exists.
   0.79 m of CTE, before the 1.0 m CTE row.
 - Distance to stop after the finish is measured from the recorded bag by
   the gate scorer (`testing/tools/gate/score_gate.py`), not by metrics.
-- Once the mission completes, pursuit ramps the speed command down at
-  `max_decel` and Gazebo's wheels follow it exactly, so sim stop distances
-  are optimistic until #199 adds a regen and spring-brake model.
+- Once the mission completes, pursuit commands speed 0 at once and
+  Gazebo's wheels follow the command, so sim stop distances are optimistic.
+  #199 added a regen and spring-brake model to the FMU plant that Sim v2
+  runs on, where that stop is capped at 3 m/s² of regen; the Gazebo plant
+  used here still stops this way.
 
 ## Waivers if something misses 10/28
 

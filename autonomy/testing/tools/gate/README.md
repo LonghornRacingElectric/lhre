@@ -241,10 +241,12 @@ Each gate run gets a pass or fail per check:
 
 The finish is the reference gate for autocross (`/lhr/metrics/lap_complete`)
 and the mission's own completion for acceleration and skidpad
-(`/lhr/mission/complete`, the car on the finish line). Stop distances are optimistic until the regen and
-spring-brake model lands
-([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)): the sim
-stops the wheels outright.
+(`/lhr/mission/complete`, the car on the finish line). On `plant:=fmu` stop distances come from the
+modeled brakes
+([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)): regen-capped
+service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
+The bag records `/lhr/sim/ebs`, so every time the spring brake fires or is
+released, and why, is in the run; a clean run has no messages on it.
 
 The gate passes only when every run passes. Per the pass criteria, a failed
 run gets an issue in the milestone and is repeated after the fix, never

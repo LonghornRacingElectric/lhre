@@ -36,6 +36,7 @@ The standard Docker mount resolves the artifact at
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
+| `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 
 The MVS launcher exposes `fmu_path` and `fmu_pedal_gain` with typed startup
 checks in both perception and estimator modes. It records `fmu_pedal_gain`
@@ -199,6 +200,8 @@ remain inside the full model. It does not use VehicleSim's built-in maneuver.
 
 The speed adapter applies exclusive accelerator/brake pedals in [0, 1].
 `fmu_pedal_gain` is a proportional driver gain, not a commanded acceleration.
+The brake pedal is capped at regen and the spring brake overrides both
+pedals; see [Brakes](#brakes).
 The P-only driver can settle below the requested speed, and brake demand
 fades as speed approaches zero. Stops can take longer than in the kinematic
 plant; do not reuse its stopping-distance baseline.
@@ -225,6 +228,122 @@ The commit check trusts only the selected BobSim path for that Git command,
 so a container can read a host-owned mount. It reports Git's diagnostic if
 the checkout is missing or unreadable. It does not change global Git settings.
 
+## Brakes
+
+Orion brakes with rear regen in normal driving. Its emergency brake (EBS)
+is a spring preloading the pedal behind a front line valve that opens when
+the hardware safety loop drops
+([on-car architecture](../../../docs/plans/on-car-architecture.md)). The
+plant models both on the FMU's inputs, not in pursuit, so the controller's
+command and the car's response stay separate
+([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The
+numbers are the requirements in `lhr_vehicle`'s
+[`brakes`](../lhr_vehicle/README.md#brakes): regen gives at most
+3 m/s², and the spring brake comes on after its whole 200 ms reaction
+allowance, sized to just clear its 6 m/s² floor. These are close to the
+slowest stops the car is allowed to make, which is what the fault matrix's
+stop-distance formula assumes.
+
+The FMU's only brake input is the friction pedal. Its VCU has a regen path,
+but the build compiles it off (`vcu.enableRegenerativeBraking` is false).
+BobLib scales the pedal to one combined torque,
+`pVehicle.controller.mechanicalBrakeTorqueLimit` (1500 N·m in the 11/29
+artifact; `pVehicle.pVCU.…` in older exports), and splits that torque by
+the compiled front bias, `pVehicle.brakes.frontBrakeBias`. The loader reads
+the start values of both from the artifact. It refuses an artifact that
+lacks them, has regen on, or has a bias that differs from
+`vehicle/vehicle.yml`. Both brakes are therefore pedal torques sized
+as mass × deceleration × wheel radius. The mass comes from the FMU's own
+vehicle file: every body, the driver that BobSim keeps in the model, and
+the tires, halfshafts, differential and motor rotor referred to the wheel.
+The provenance message records the sizing under `brakes`.
+
+- **Service braking.** The proportional driver keeps its gain, but its brake
+  pedal stops at the regen torque. When the mission completes, pursuit
+  commands speed 0 at once, and it does the same in `EMERGENCY`; the
+  plant's command timeout does too. Each of these is a speed step, so it
+  now brakes at 3 m/s², and a stop after the finish takes about v²/6 m. The
+  11/29 gate stops of 4.38 m (autocross) and 4.20 m (acceleration) match
+  that. Before, the pedal asked for several times the grip of the tires.
+- **EBS.** When the EBS fires, the accelerator and the regen go to zero at
+  once, because the open loop removes torque enable. Nothing brakes for
+  `ebs_reaction_s`. Then the pedal holds a fixed spring torque until a
+  reset. The controller's command has no effect during this time. The
+  torque is sized for `EBS_SIZING_MARGIN` (1.05) times `ebs_decel_mps2`,
+  6.3 m/s² on paper. Sized exactly for the floor, the 11/29 artifact gave a
+  5.956 m/s² mean, because the vehicle file misses some of the inertia the
+  brakes spin down. The 5% covers that error, the way a spring is sized to
+  clear its floor. The plant does not regulate on the measured
+  deceleration: a real spring cannot, and doing so would hide a sizing
+  error. A sizing error larger than the margin shows up as a native test
+  failure.
+
+The interface has one pedal and a compiled axle split, so there are these
+approximations:
+
+- Regen acts on the rear axle, but the sim's service brake puts 84% of its
+  torque on the front. Straight-line stops match. Braking in a corner is
+  more stable in the sim than on the car. Rear-only regen is the reason
+  that requirement SB5 caps it.
+- The spring brake acts on the front circuit only, but the sim's EBS puts
+  16% of its torque on the rear. The total deceleration and the stop
+  distance match. The front wheels have more lockup margin in the sim.
+- The model does not include regen fade near standstill (an open check on
+  VCU behavior below about 5 km/h) or the regen limit at high state of
+  charge.
+- The EBS torque starts as a step after a dead time. It is not a pressure
+  rise.
+
+Follow-up: the artifact already carries what a closer model needs. With
+`vcu.enableRegenerativeBraking` on, `pVehicle.controller.regenTorqueLimit`
+(220 N·m at the motor) and `regenBrakeBlend` would put service braking on
+the rear motor, and a front bias of 1.0 would make the EBS front-only.
+They are fixed parameters, not inputs: the session could set them before
+initialization, or a rebuild could bind them. Either way needs a check that
+the VCU honors them under pedal control. Until then the pedal cap above
+stands in.
+
+### What fires the EBS
+
+On the car, the hardware loop opens. The plant stands in for that loop
+([`brakes.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/brakes.py)).
+It reads what the stack publishes, and the reason goes on the report:
+
+| Reason | Input | Why |
+| --- | --- | --- |
+| `safety_latch` | `true` on `/lhr/mission/emergency` | `safety_node` maps a latched fault onto the loop |
+| `mission_emergency` | `EMERGENCY` on `/lhr/mission/status` | The emergency state is the EBS state |
+| `heartbeat_lost` | No `/lhr/safety/heartbeat` for `ebs_heartbeat_timeout_s` | The watchdog catches a dead or hung `safety_node` |
+
+A lost heartbeat brakes with everything the car has, the spring brake
+included. That is the intended design (Gray, 11/29), not a stand-in. The
+[on-car architecture](../../../docs/plans/on-car-architecture.md) still
+has the VCU watchdog only drop torque enable when the Jetson heartbeat
+stops, which lets the car coast, while only the relay chain opens the
+front valve. That page has to be reconciled with ELC so the car brakes
+too. No hardware number exists for the watchdog yet, so the 0.25 s default
+is the gap that `mission_manager` already refuses at arming: five missed
+beats at 20 Hz. The latch and the watchdog
+count only in `READY` and `DRIVING`. `safety_node` and `mission_manager`
+use the same rule, so the tail of a trip after a reset cannot brake the
+next run. The last mission status persists, so a dead `mission_manager`
+still counts as armed. After `MISSION_STALE`, the latch should now stop the
+car on this plant
+([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
+watchdog arms on the first heartbeat. Without `safety:=true`, only an
+`EMERGENCY` status fires the EBS, and nothing does in normal running.
+
+The loop stays open until `mission_manager` goes from `EMERGENCY` to `OFF`
+on a reset. A heartbeat that comes back does not close it. Each change goes
+to the log and to transient-local `/lhr/sim/ebs` as JSON (`engaged`,
+`reason`, `fmu_time_sec`, `speed_mps`). Each record on
+`/lhr/sim/fmu_step_timing` also carries `ebs`, the reason or null.
+
+The watchdog counts plant time, as the command timeout does. In lockstep
+mode the plant reads each heartbeat before the next step. With
+`fmu_lockstep:=false`, a slow plant can do several steps for one clock
+message, and it can read a live heartbeat as late.
+
 ## Tests and limitations
 
 ```bash
@@ -238,10 +357,24 @@ LHR_TEST_FMU=/opt/lhr/simulation/out/fmu/OrionFMI.fmu \
 ```
 
 CI runs interface/error/provenance tests without building a large native FMU.
+`test_brakes.py` drives the real pedal mapping against a point mass that
+obeys only the FMU's pedal contract, and the real ROS node with an injected
+plant. It covers the regen cap, the EBS reaction and floor, each trigger,
+the reset, and a clean run that never fires the EBS.
 The native test skips unless `LHR_TEST_FMU` is set; if set, a missing or stale
 artifact fails. It covers waiting, launch, both steering directions, stopping and
 relaunch. It also checks that compiled aero references and front brake bias match our
-car rather than the BobLib defaults. Launch tests evaluate flags and start the node with an injected
+car rather than the BobLib defaults. Its brake case checks the sizing on the
+compiled car. It ramps up to speed at 2 m/s² as pursuit does, because a
+speed step from rest fails the 11/29 artifact's solver within 0.04 s. The
+older launch case, which steps to 5 m/s after waiting, fails at 5.02 s as in
+the [earlier native result](../../../../simulation/docs/fmu.md#earlier-native-result-2026-11-06).
+Regen stays near 3 m/s². From more than 5 m/s, the EBS coasts
+through its reaction, its mean fully developed deceleration (80% to 10% of
+the onset speed) is at least 6 m/s², and it stops within the fault matrix's
+distance plus two steps for the tires to build force. A 4 s hold at
+standstill on the spring brake follows, which must step cleanly and stay
+under 0.5 m/s. Launch tests evaluate flags and start the node with an injected
 plant to check types and EKF routing without pretending to test physics.
 
 Any rejected FMI step or nonfinite state fails the process. Native resources

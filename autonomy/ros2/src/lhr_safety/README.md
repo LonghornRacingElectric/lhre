@@ -164,13 +164,18 @@ arguments:
   `CMD_STALE` trip that node is the dead one, so the stop comes from
   `joint_cmd_adapter`'s own command timeout (`adapter_cmd_timeout_s`) instead.
   On the car the hardware loop opens regardless.
-- Normal braking is still the controller commanding speed 0, so stops in
-  sim are optimistic. A regen and spring-brake model is
-  [#199](https://github.com/LonghornRacingElectric/lhre/issues/199).
-- After `MISSION_STALE` nothing in sim stops the car. The stop goes through
-  `mission_manager`, the dead node, and the hardware loop the heartbeat feeds
-  on the car is not modelled. The trip still latches and the heartbeat stops,
-  which is what the car's loop acts on
+- On `plant:=gazebo`, braking is still the controller commanding speed 0,
+  so stops there are optimistic. `plant:=fmu` caps service braking at regen
+  and fires a spring brake on this node's latch, on `EMERGENCY`, or when the
+  heartbeat stops
+  ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199),
+  [brakes](../lhr_sim_fmu/README.md#brakes)).
+- After `MISSION_STALE` nothing on the Gazebo plant stops the car. The stop
+  goes through `mission_manager`, the dead node, and that plant does not
+  model the hardware loop the heartbeat feeds on the car. The FMU plant's
+  stand-in for the loop should fire its spring brake on the latch, but no
+  closed-loop run has confirmed it yet. The trip still latches and the
+  heartbeat stops, which is what the car's loop acts on
   ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)). The
   fault tools' `mission_kill` shows the trip and the missing stop, so it is
   not in the default matrix until the sim stands in for that loop

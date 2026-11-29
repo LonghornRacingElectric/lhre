@@ -51,6 +51,8 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
             'pedal_gain': ParameterValue(LaunchConfiguration('fmu_pedal_gain'), value_type=float),
             'command_timeout_sec': ParameterValue(
                 LaunchConfiguration('fmu_command_timeout_sec'), value_type=float),
+            'ebs_heartbeat_timeout_s': ParameterValue(
+                LaunchConfiguration('fmu_ebs_heartbeat_timeout_s'), value_type=float),
         }], remappings=[('/lhr/vehicle/odom', truth_topic),
                         *([('/tf', '/tf_truth')] if use_ekf else []),
                         *[remap for remap in fault_remaps.get('sim_fmu', [])

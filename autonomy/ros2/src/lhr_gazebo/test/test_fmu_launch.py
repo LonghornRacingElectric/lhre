@@ -42,7 +42,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              fmu_command_timeout_sec='2', fmu_pose_timeout_sec='9',
                                              fmu_startup_timeout_sec='90',
                                              fmu_step_timeout_sec='45',
-                                             fmu_lockstep='false', fmu_step_sec='0.04')
+                                             fmu_lockstep='false', fmu_step_sec='0.04',
+                                             fmu_ebs_heartbeat_timeout_s='1')
     actions = module._launch_setup(context)
     from launch.utilities import perform_substitutions
     gazebo = next(a for a in actions if type(a) is ExecuteProcess)
@@ -62,6 +63,9 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert plant['pedal_gain'] == (1. if override else .1)
     assert type(plant['pedal_gain']) is float
     assert plant['command_timeout_sec'] == (2. if override else .5)
+    # A whole number must still arrive as the double the node declares.
+    assert plant['ebs_heartbeat_timeout_s'] == (1. if override else .25)
+    assert type(plant['ebs_heartbeat_timeout_s']) is float
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
     # Start the real ROS node with an injected plant to verify declared types;
     # this is interface testing, never a substitute physics acceptance run.
@@ -76,8 +80,10 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     rclpy.init(args=args)
     node = SimFmu()
     try:
-        for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock'):
+        for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
+                     'ebs_heartbeat_timeout_s'):
             assert node.get_parameter(name).value == plant[name]
+        assert node._loop.heartbeat_timeout_s == plant['ebs_heartbeat_timeout_s']
         assert node._timer.is_canceled()
         assert ('/lhr/vehicle/steering_measured', ['sensor_msgs/msg/JointState']) in (
             node.get_publisher_names_and_types_by_node('sim_fmu', '/'))

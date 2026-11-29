@@ -852,6 +852,9 @@ def generate_launch_description():
         DeclareLaunchArgument('fmu_step_sec', default_value='0.02'),
         DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
         DeclareLaunchArgument('fmu_command_timeout_sec', default_value='0.5'),
+        DeclareLaunchArgument(
+            'fmu_ebs_heartbeat_timeout_s', default_value='0.25',
+            description='Safety heartbeat gap that fires the spring brake on the FMU plant'),
         DeclareLaunchArgument('fmu_pose_timeout_sec', default_value='5.0'),
         DeclareLaunchArgument('fmu_startup_timeout_sec', default_value='60.0'),
         DeclareLaunchArgument('fmu_step_timeout_sec', default_value='30.0'),

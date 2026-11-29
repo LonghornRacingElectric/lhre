@@ -49,7 +49,7 @@ fi
 
 TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/vehicle/cmd /lhr/sim/fault
-/lhr/vehicle/steering_measured /lhr/metrics/lap_complete"
+/lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs"
 mkdir -p "$OUT/bags"
 failed=''
 

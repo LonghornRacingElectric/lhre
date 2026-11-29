@@ -193,9 +193,11 @@ SharePoint ([testing/README.md](../../README.md)).
   ground truth, counted from the fault. For `steer_freeze` they count from
   when the freeze becomes visible, or from the trip if that came first,
   since the criteria start its T there; a freeze that never shows keeps the
-  fault as the start. Stops are optimistic until the regen and spring-brake model lands
-  ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)):
-  the sim stops the wheels outright.
+  fault as the start. On `plant:=fmu` stops come from the modeled brakes
+  ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)):
+  regen-capped service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
+  The bag records `/lhr/sim/ebs`, so it shows when the spring brake fired
+  and why (`safety_latch`, `mission_emergency` or `heartbeat_lost`).
 - `pdr_dist_m` and `within_pdr`: the allowed stop, with T the trip-time
   limit and v the speed where `stop_dist_m` starts, and whether the stop fit
   it with the car staying stopped (`max_v_after_stop` at most 0.5 m/s). A
