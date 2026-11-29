@@ -119,7 +119,9 @@ nav:
           - Camera Mount Study 2026-11-08: autonomy/testing/2026-11-08-camera-mount-study/README.md
           - Camera Mount Viewer Source: autonomy/testing/2026-11-08-camera-mount-study/viewer/README.md
           - Native IMU Fidelity 2026-11-08: autonomy/testing/2026-11-08-native-imu/README.md
+          - Machine Benchmark 2026-11-16: autonomy/testing/2026-11-16-machine-benchmark/README.md
           - Extreme Autocross HIL 2026-11-19: autonomy/testing/2026-11-19-extreme-hil/README.md
+          - Skidpad HIL 2026-11-29: autonomy/testing/2026-11-29-skidpad-hil/README.md
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md

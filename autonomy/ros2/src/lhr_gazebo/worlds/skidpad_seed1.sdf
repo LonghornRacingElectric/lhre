@@ -1,0 +1,563 @@
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="fsae_world">
+
+    <!-- ===== Required world plugins ===== -->
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system"
+            name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system"
+            name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-sensors-system"
+            name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- ===== Scene ===== -->
+    <scene>
+      <ambient>1.0 1.0 1.0</ambient>
+      <background>0.7 0.8 0.9</background>
+    </scene>
+
+    <gravity>0 0 -9.81</gravity>
+
+    <physics name="default_physics" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- ===== Lighting ===== -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 50 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <direction>-0.5 0.3 -1.0</direction>
+    </light>
+
+    <!-- ===== Ground plane ===== -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>200 200</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode><mu>1.0</mu><mu2>1.0</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>200 200</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.4 0.4 0.4 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ===== Vehicle ===== -->
+    <include>
+      <uri>model://fsae_vehicle</uri>
+      <name>fsae_vehicle</name>
+      <pose>0.0000 -16.8747 0.0000 0 0 1.5708</pose>
+    </include>
+
+    <!-- ===== Cones ===== -->
+    <include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_0</name>
+  <pose>-1.6140 0.0000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_1</name>
+  <pose>-2.1212 2.7133 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_2</name>
+  <pose>-3.5743 5.0601 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_3</name>
+  <pose>-5.7771 6.7236 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_4</name>
+  <pose>-8.4320 7.4790 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_5</name>
+  <pose>-11.1805 7.2243 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_6</name>
+  <pose>-13.6514 5.9939 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_7</name>
+  <pose>-15.5110 3.9540 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_8</name>
+  <pose>-16.5081 1.3801 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_9</name>
+  <pose>-16.5081 -1.3801 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_10</name>
+  <pose>-15.5110 -3.9540 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_11</name>
+  <pose>-13.6514 -5.9939 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_12</name>
+  <pose>-11.1805 -7.2243 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_13</name>
+  <pose>-8.4320 -7.4790 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_14</name>
+  <pose>-5.7771 -6.7236 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_15</name>
+  <pose>-3.5743 -5.0601 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_16</name>
+  <pose>-2.1212 -2.7133 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_17</name>
+  <pose>1.6140 -7.6754 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_18</name>
+  <pose>5.1050 -9.9582 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_19</name>
+  <pose>9.2025 -10.7387 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_20</name>
+  <pose>13.2883 -9.8992 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_21</name>
+  <pose>16.7460 -7.5662 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_22</name>
+  <pose>19.0539 -4.0917 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_23</name>
+  <pose>19.8640 0.0000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_24</name>
+  <pose>19.0539 4.0917 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_25</name>
+  <pose>16.7460 7.5662 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_26</name>
+  <pose>13.2883 9.8992 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_27</name>
+  <pose>9.2025 10.7387 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_28</name>
+  <pose>5.1050 9.9582 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_blue</uri>
+  <name>cone_blue_29</name>
+  <pose>1.6140 7.6754 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_0</name>
+  <pose>-1.6140 7.6754 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_1</name>
+  <pose>-5.1050 9.9582 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_2</name>
+  <pose>-9.2025 10.7387 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_3</name>
+  <pose>-13.2883 9.8992 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_4</name>
+  <pose>-16.7460 7.5662 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_5</name>
+  <pose>-19.0539 4.0917 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_6</name>
+  <pose>-19.8640 0.0000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_7</name>
+  <pose>-19.0539 -4.0917 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_8</name>
+  <pose>-16.7460 -7.5662 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_9</name>
+  <pose>-13.2883 -9.8992 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_10</name>
+  <pose>-9.2025 -10.7387 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_11</name>
+  <pose>-5.1050 -9.9582 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_12</name>
+  <pose>-1.6140 -7.6754 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_13</name>
+  <pose>1.6140 0.0000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_14</name>
+  <pose>2.1212 -2.7133 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_15</name>
+  <pose>3.5743 -5.0601 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_16</name>
+  <pose>5.7771 -6.7236 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_17</name>
+  <pose>8.4320 -7.4790 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_18</name>
+  <pose>11.1805 -7.2243 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_19</name>
+  <pose>13.6514 -5.9939 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_20</name>
+  <pose>15.5110 -3.9540 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_21</name>
+  <pose>16.5081 -1.3801 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_22</name>
+  <pose>16.5081 1.3801 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_23</name>
+  <pose>15.5110 3.9540 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_24</name>
+  <pose>13.6514 5.9939 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_25</name>
+  <pose>11.1805 7.2243 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_26</name>
+  <pose>8.4320 7.4790 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_27</name>
+  <pose>5.7771 6.7236 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_28</name>
+  <pose>3.5743 5.0601 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_yellow</uri>
+  <name>cone_yellow_29</name>
+  <pose>2.1212 2.7133 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_0</name>
+  <pose>-1.6140 -9.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_1</name>
+  <pose>-1.6140 9.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_2</name>
+  <pose>-1.6140 -11.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_3</name>
+  <pose>-1.6140 11.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_4</name>
+  <pose>-1.6140 -13.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_5</name>
+  <pose>-1.6140 13.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_6</name>
+  <pose>-1.6140 -15.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_7</name>
+  <pose>-1.6140 15.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_8</name>
+  <pose>-1.6140 -17.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_9</name>
+  <pose>-1.6140 17.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_10</name>
+  <pose>-1.6140 -19.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_11</name>
+  <pose>-1.6140 19.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_12</name>
+  <pose>-1.6140 -21.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_13</name>
+  <pose>-1.6140 21.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_14</name>
+  <pose>-1.6140 23.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_15</name>
+  <pose>-1.6140 25.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_16</name>
+  <pose>1.6140 -9.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_17</name>
+  <pose>1.6140 9.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_18</name>
+  <pose>1.6140 -11.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_19</name>
+  <pose>1.6140 11.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_20</name>
+  <pose>1.6140 -13.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_21</name>
+  <pose>1.6140 13.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_22</name>
+  <pose>1.6140 -15.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_23</name>
+  <pose>1.6140 15.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_24</name>
+  <pose>1.6140 -17.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_25</name>
+  <pose>1.6140 17.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_26</name>
+  <pose>1.6140 -19.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_27</name>
+  <pose>1.6140 19.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_28</name>
+  <pose>1.6140 -21.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_29</name>
+  <pose>1.6140 21.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_30</name>
+  <pose>1.6140 23.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_small</uri>
+  <name>cone_orange_small_31</name>
+  <pose>1.6140 25.6000 0.1625 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_large</uri>
+  <name>cone_orange_large_0</name>
+  <pose>-3.2272 -1.1025 0.2525 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_large</uri>
+  <name>cone_orange_large_1</name>
+  <pose>-3.2272 1.1025 0.2525 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_large</uri>
+  <name>cone_orange_large_2</name>
+  <pose>3.2272 -1.1025 0.2525 0 0 0</pose>
+</include>
+<include>
+  <uri>model://cone_orange_large</uri>
+  <name>cone_orange_large_3</name>
+  <pose>3.2272 1.1025 0.2525 0 0 0</pose>
+</include>
+
+  </world>
+</sdf>

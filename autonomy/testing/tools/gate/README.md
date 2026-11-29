@@ -46,18 +46,21 @@ stack is follow-up work after gyro-bias estimation
 ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)).
 A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
 `EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds.
-Skidpad joins the matrix on its own once
-`lhr_gazebo/worlds/skidpad_seed1.sdf` is in the tree
-([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)). Until
-then the runner writes it to `waived.txt` and the summary names it as
-waived, as the MVP pass criteria allow, instead of failing three missing runs.
-That waiver does not satisfy #206 or Sim v2, which both require skidpad.
-Skidpad scores like acceleration, so the skidpad work has to meet the same
-contract: `track_style:=skidpad` runs the mission, the mission manager
-publishes `/lhr/mission/complete` when the car crosses the exit line (not
-once it has stopped, or the stop distance reads zero), and metrics reports
-`mission_finished` against the skidpad reference. Metrics has no skidpad
-reference yet, so skidpad runs fail `completes` until it does.
+Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
+in the tree ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114));
+a checkout without it writes skidpad to `waived.txt`, and the summary names
+it as waived instead of failing three missing runs. That waiver does not
+satisfy #206 or Sim v2, which both require skidpad. Skidpad scores like
+acceleration: `track_style:=skidpad` runs the
+[skidpad planner](../../../ros2/src/lhr_track_builder/README.md#skidpad-planning),
+the [mission manager](../../../ros2/src/lhr_mission_manager/README.md#skidpad)
+counts 2 right then 2 left laps and publishes `/lhr/mission/complete` on the
+crossing that ends the fourth (the finish line, so the 25 m stop distance is
+measured from there), and metrics reports `mission_finished` on the
+[figure eight](../../../ros2/src/lhr_metrics/README.md#skidpad): its own
+off-course area, cone contacts and cross-track error to the lane centerlines,
+and its own count of the laps on truth, which has to read 2 right then
+2 left or the run is `invalid_completion`.
 
 ## Running
 
@@ -238,10 +241,12 @@ Each gate run gets a pass or fail per check:
 
 The finish is the reference gate for autocross (`/lhr/metrics/lap_complete`)
 and the mission's own completion for acceleration and skidpad
-(`/lhr/mission/complete`, the car on the finish line). Stop distances are optimistic until the regen and
-spring-brake model lands
-([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)): the sim
-stops the wheels outright.
+(`/lhr/mission/complete`, the car on the finish line). On `plant:=fmu` stop distances come from the
+modeled brakes
+([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)): regen-capped
+service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
+The bag records `/lhr/sim/ebs`, so every time the spring brake fires or is
+released, and why, is in the run; a clean run has no messages on it.
 
 The gate passes only when every run passes. Per the pass criteria, a failed
 run gets an issue in the milestone and is repeated after the fix, never

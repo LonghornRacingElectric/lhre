@@ -20,6 +20,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
+            'skidpad_planner = lhr_track_builder.skidpad_planner:main',
             'track_builder = lhr_track_builder.track_builder_node:main',
         ],
     },

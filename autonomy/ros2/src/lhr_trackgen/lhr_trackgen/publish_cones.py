@@ -11,6 +11,7 @@ from lhr_trackgen.cone_geometry import CONE_SPECS, cone_triangles, start_finish_
 from lhr_trackgen.extreme_autocross import (
     extreme_pairing_width, generate_extreme_track, SCENARIOS)
 from lhr_trackgen.rules_autocross import BASE, CHORD_RESERVE, generate_rules_autocross_track
+from lhr_trackgen.skidpad_geometry import skidpad_cones
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -345,6 +346,31 @@ def pairing_width_m(style: str, width_m: float = 3.5) -> float:
 
 
 # ---------------------------------------------------------------------------
+# Skidpad generator
+# ---------------------------------------------------------------------------
+
+def generate_skidpad_track(
+    seed: int = 0,
+    **_kw,
+) -> Tuple[ConeList, ConeList]:
+    """
+    Return the skidpad's blue (left) and yellow (right) rings, D.10.1 and DD.4.3.
+
+    The layout is fixed by the rules, so seed and the generic track options
+    are ignored. skidpad_geometry has the frame, the orange lane and timing
+    cones, and why each cone stands where it does.
+    """
+    cones = skidpad_cones()
+    return cones['blue'], cones['yellow']
+
+
+def skidpad_orange() -> Tuple[ConeList, ConeList]:
+    """Return the skidpad's small orange lane cones and large orange timing cones."""
+    cones = skidpad_cones()
+    return cones['orange_small'], cones['orange_large']
+
+
+# ---------------------------------------------------------------------------
 # Dispatcher
 # ---------------------------------------------------------------------------
 
@@ -353,6 +379,7 @@ GENERATORS = {
     'autocross': generate_autocross_track,
     'rules_autocross': generate_rules_autocross_track,
     'oval': generate_oval_track,
+    'skidpad': generate_skidpad_track,
     'acceleration': generate_acceleration_track,
     **{name: partial(generate_extreme_track, name) for name in SCENARIOS},
 }
@@ -424,6 +451,8 @@ class ConePublisher(Node):
         self.left_kinds, self.right_kinds = cone_kinds(
             style, self.left, self.right, spacing)
 
+        self._orange = skidpad_orange() if style == 'skidpad' else ([], [])
+
         # --- Publisher ---
         qos = QoSProfile(depth=1)
         qos.reliability = ReliabilityPolicy.RELIABLE
@@ -484,8 +513,16 @@ class ConePublisher(Node):
                 base + i, 'right_cones', x, y, *CONE_SPECS[kind].color,
                 kind=kind))
 
+        for group, (points, ns) in enumerate(zip(
+            self._orange, ('orange_small', 'orange_large'),
+        )):
+            for i, (x, y) in enumerate(points):
+                marker = self.make_cone_marker(
+                    20000 + group * 10000 + i, ns, x, y,
+                    *CONE_SPECS[ns].color, kind=ns)
+                arr.markers.append(marker)
         # The acceleration layout already has its gates.
-        if self.start_finish_cones and self.style != 'acceleration':
+        if self.start_finish_cones and self.style not in ('acceleration', 'skidpad'):
             for i, (x, y) in enumerate(start_finish_gates(self.left, self.right)):
                 arr.markers.append(self.make_cone_marker(
                     20000 + i, 'start_finish', x, y, 1., .35, 0., kind='orange_large'))

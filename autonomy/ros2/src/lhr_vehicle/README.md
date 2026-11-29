@@ -24,6 +24,7 @@ and every consumer reads it from there:
   from it, and `lhr_state_estimation/ekf_node` its wheel radius.
 - `lhr_sim_bobsim` refuses to start when BobSim's wheelbase or wheel radius
   disagrees with it, and records its hash in the plant provenance.
+- `lhr_sim_fmu` brakes at its `brakes` numbers (see [Brakes](#brakes)).
 - `lhr_gazebo` publishes the stereo camera transforms from it, and
   `generate_world.py` uses the body and wheel extents to stage the car's
   nose behind the acceleration start line.
@@ -70,7 +71,31 @@ every row.
 Each value carries a tag in the YAML: `BobSim` for numbers derived from
 VMOD's [BobDyn/BobSim](https://github.com/BobDyn/BobSim) `vehicle.yml` for
 Orion, `ASSUMED` for simulation placeholders that still need measuring on
-the car. When you measure one, replace the number and drop the tag.
+the car, and `REQUIRED` for a requirement that the car's design must meet
+but that nobody has measured yet. When you measure one, replace the number
+and drop the tag.
+
+## Brakes
+
+`brakes` holds the requirements on the brake design decided with DYN on
+9/27 (Autonomous Orion Requirements in Notion). Rear regen is the service
+brake. A spring that preloads the pedal behind a front line valve is the
+emergency brake (EBS).
+
+| Field | Value | Requirement |
+| --- | --- | --- |
+| `service_max_decel_mps2` | 3.0 | SB2 asks for at least 3 m/s² of regen. SB5 puts rear-only lockup at 0.35 to 0.5 g and the regen cap below it |
+| `ebs_decel_mps2` | 6.0 | EB4: at least 6 m/s², target 8. A front-circuit-only design tops out near 6 to 7.5 |
+| `ebs_reaction_s` | 0.2 | EB3: deceleration starts within 200 ms of the trigger |
+
+The [FMU plant](../lhr_sim_fmu/README.md#brakes) brakes at these numbers:
+it caps service braking at regen, and its EBS waits the whole reaction time
+and then brakes with a spring sized 5% over the floor, which covers inertia
+the FMU's vehicle file misses. These are close to the slowest stops the
+requirements allow, which is what the Sim v2 fault matrix's stop-distance
+formula assumes. The loader rejects a missing section, a value that is not finite,
+a negative value, and a deceleration of zero. Replace each number with the
+measured value when the hardware exists.
 
 ## Usage
 

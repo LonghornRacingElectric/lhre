@@ -191,3 +191,36 @@ def test_imu_rejects_invalid_configuration(tmp_path, field, value):
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match=field):
         load_vehicle(source)
+
+
+def test_brakes_are_the_orion_requirements():
+    brakes = load_vehicle().brakes
+    # SB2/SB5 regen cap, EB3 reaction and the EB4 floor the fault matrix's
+    # stop distance assumes.
+    assert brakes.service_max_decel_mps2 == 3.0
+    assert brakes.ebs_decel_mps2 == 6.0
+    assert brakes.ebs_reaction_s == 0.2
+
+
+@pytest.mark.parametrize('field,value', [
+    ('service_max_decel_mps2', 0), ('service_max_decel_mps2', -3.0),
+    ('ebs_decel_mps2', 0), ('ebs_decel_mps2', float('nan')),
+    ('ebs_reaction_s', -0.1), ('ebs_reaction_s', float('inf')),
+    ('ebs_decel_mps2', True), ('service_max_decel_mps2', '3'), ('ebs_reaction_s', None),
+])
+def test_brakes_reject_invalid_configuration(tmp_path, field, value):
+    raw = yaml.safe_load(config_path().read_text())
+    raw['brakes'][field] = value
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match=field):
+        load_vehicle(source)
+
+
+def test_missing_brakes_are_an_explicit_error(tmp_path):
+    raw = yaml.safe_load(config_path().read_text())
+    raw.pop('brakes')
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match='brakes'):
+        load_vehicle(source)

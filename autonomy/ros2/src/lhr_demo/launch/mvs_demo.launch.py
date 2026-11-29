@@ -145,6 +145,16 @@ def _launch_sim(context):
     def value(name):
         return LaunchConfiguration(name).perform(context)
 
+    if 'skidpad' in (value('track_style'), value('mission')):
+        # The skidpad drives the rules geometry with the skidpad planner in
+        # place of track_builder, and only the Gazebo launch starts it. Here
+        # the builder would pair the figure eight's rings into a nonsense
+        # centerline and the mission manager would never get a layout to
+        # count laps in, so the run could never finish.
+        raise ValueError(
+            'skidpad runs in the Gazebo stack only: use '
+            './scripts/run_gazebo_demo.sh track_style:=skidpad '
+            '(lhr_gazebo README, Skidpad)')
     x, y, yaw = (float(value(name)) for name in ('init_x', 'init_y', 'init_yaw'))
     if value('start_on_track') == 'true' and value('track_style') != 'acceleration':
         left, right = GENERATORS.get(value('track_style'), GENERATORS['autocross'])(
@@ -322,7 +332,7 @@ def generate_launch_description():
     mission_arg = DeclareLaunchArgument(
         'mission', default_value='autocross',
         description='Mission: inspection | manual | ebs_test '
-                    '| acceleration | skidpad | autocross')
+                    '| acceleration | autocross (skidpad is Gazebo-only)')
     auto_go_arg = DeclareLaunchArgument(
         'auto_go', default_value='true',
         description='Auto-transition READY -> DRIVING after hold time')
