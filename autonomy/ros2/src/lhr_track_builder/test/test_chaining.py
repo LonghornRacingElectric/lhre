@@ -4,7 +4,7 @@ import math
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from lhr_track_builder.track_builder_node import TrackBuilder
+from lhr_track_builder.track_builder_node import ConePair, TrackBuilder
 import pytest
 from visualization_msgs.msg import Marker
 
@@ -32,6 +32,7 @@ def builder():
         setattr(state, name, getattr(TrackBuilder, name).__get__(state))
     state._greedy_chain_path = TrackBuilder._greedy_chain_path
     state._pair_faces = TrackBuilder._pair_faces
+    state._split_long_steps = TrackBuilder._split_long_steps
     return state
 
 
@@ -328,3 +329,111 @@ def test_cone_callback_ignores_deletion_markers(builder, namespace, field, actio
     deleted.action = action
     TrackBuilder._cones_cb(builder, SimpleNamespace(markers=[added, deleted]))
     assert getattr(builder, field) == {1: (2.0, 0.0)}
+
+
+# Sparse and wide gates (#225). Real layouts such as AMZ FSG space cones on
+# one boundary about one track width apart, so the width filter also accepts
+# pairs of consecutive cones on one boundary.
+SPARSE_SPACING_M = 4.4  # inside the 2.5 to 4.5 m width filter, above max_step_m
+SPARSE_WIDTH_M = 3.9
+
+
+def sparse_corridor(builder, count=6, width=SPARSE_WIDTH_M, spacing=SPARSE_SPACING_M):
+    """Place uncolored cones on both boundaries of a straight along +x."""
+    builder._left_cones = {}
+    builder._right_cones = {}
+    builder._unknown_cones = dict(enumerate(
+        (spacing * i, side * width / 2.0)
+        for i in range(count) for side in (1.0, -1.0)))
+    return [spacing * i for i in range(count)]
+
+
+def assert_on_centerline(path, gates):
+    """Check a published path runs along y=0 through every gate, split to 1.5 m."""
+    xs = [x for x, _ in path]
+    assert all(y == 0.0 for _, y in path)
+    assert xs[0] == gates[0] and xs[-1] == gates[-1]
+    assert set(gates) <= set(xs)
+    assert all(0.0 < b - a <= 1.5 for a, b in zip(xs, xs[1:]))
+
+
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+def test_sparse_uncolored_gates_follow_the_centerline(builder, algorithm):
+    """Bridge gates spaced beyond max_step_m and never stop on a boundary."""
+    builder._chaining_alg = algorithm
+    gates = sparse_corridor(builder)
+    assert_on_centerline(TrackBuilder._pair_boundary(builder), gates)
+
+
+def test_boundary_pair_near_the_car_is_not_the_start(builder):
+    """Start from the nearest pair the car crosses, not a boundary pair."""
+    gates = sparse_corridor(builder)
+    builder._veh_x, builder._veh_y = gates[1] / 2.0 + 0.3, -1.0
+    assert_on_centerline(TrackBuilder._pair_boundary(builder), gates[1:])
+
+
+@pytest.mark.parametrize('use_color', [False, True])
+def test_gates_wider_than_the_filter_are_a_fallback(builder, use_color):
+    """Use pairs up to two tolerances wide only when no normal pair qualifies."""
+    builder._boundary_use_color = use_color
+    builder._chaining_alg = 'constrained_greedy'
+    gates = sparse_corridor(builder, width=5.2, spacing=2.0)
+    if use_color:
+        builder._left_cones = {i: (x, 2.6) for i, x in enumerate(gates)}
+        builder._right_cones = {i: (x, -2.6) for i, x in enumerate(gates)}
+        builder._unknown_cones = {}
+    assert_on_centerline(TrackBuilder._pair_boundary(builder), gates)
+    builder._track_width_tol = 0.5
+    assert TrackBuilder._pair_boundary(builder) == []
+
+
+def test_fallback_waits_for_normal_candidates(builder):
+    """A normal step wins over a nearer wide pair; fallbacks need pair geometry."""
+    normal = ConePair((0.0, 1.0), False, False)
+    wide = ConePair((0.0, 1.0), True, False)
+    points = [(0.0, 0.0), (2.0, 0.0), (3.5, 0.0), (7.6, 0.0)]
+    pairs = [normal, wide, normal, normal]
+    assert builder._constrained_greedy(points, 0, pairs) == [points[0], points[2], points[3]]
+    # Without a normal step the wide pair and then a 5.6 m bridge are used.
+    del points[2], pairs[2]
+    assert builder._constrained_greedy(points, 0, pairs) == points
+    # Raw points never bridge, and no step exceeds twice max_step_m.
+    points = [(0.0, 0.0), (2.0, 0.0), (3.5, 0.0), (7.6, 0.0)]
+    assert builder._constrained_greedy(points, 0) == points[:3]
+    assert builder._constrained_greedy([(0.0, 0.0), (8.1, 0.0)], 0, [normal, normal]) == [
+        (0.0, 0.0)]
+
+
+@pytest.mark.parametrize('confirmed, expected', [(False, 1), (True, 2)])
+def test_leaning_pair_needs_confirmed_colors(builder, confirmed, expected):
+    """A pair leaning past 30 degrees from the path counts only if colors confirm it."""
+    lean = math.radians(35.0)
+    axis = (math.sin(lean), math.cos(lean))
+    points = [(0.0, 0.0), (2.0, 0.0)]
+    pairs = [None, ConePair(axis, False, confirmed)]
+    assert len(builder._constrained_greedy(points, 0, pairs)) == expected
+    upright = ConePair((math.sin(math.radians(25.0)), math.cos(math.radians(25.0))),
+                       False, False)
+    assert len(builder._constrained_greedy(points, 0, [None, upright])) == 2
+
+
+def test_colored_sparse_boundaries_match_uncolored(builder):
+    """Known colors reject boundary pairs directly; the path is the same."""
+    gates = sparse_corridor(builder)
+    builder._left_cones = {i: (x, SPARSE_WIDTH_M / 2.0) for i, x in enumerate(gates)}
+    builder._right_cones = {i: (x, -SPARSE_WIDTH_M / 2.0) for i, x in enumerate(gates)}
+    builder._unknown_cones = {}
+    assert_on_centerline(TrackBuilder._pair_boundary(builder), gates)
+
+
+@pytest.mark.parametrize('points, expected', [
+    ([], []), ([(1.0, 2.0)], [(1.0, 2.0)]),
+    ([(0.0, 0.0), (1.5, 0.0), (4.5, 0.0)], [(0.0, 0.0), (1.5, 0.0), (3.0, 0.0), (4.5, 0.0)]),
+    ([(0.0, 0.0), (0.0, -3.2)], [(0.0, 0.0), (0.0, -3.2 / 3), (0.0, -6.4 / 3), (0.0, -3.2)]),
+])
+def test_long_steps_are_split_evenly(points, expected):
+    """Published steps keep the about 1 m resolution pure_pursuit is tuned on."""
+    result = TrackBuilder._split_long_steps(points)
+    assert len(result) == len(expected)
+    assert [v for point in result for v in point] == pytest.approx(
+        [v for point in expected for v in point])

@@ -22,7 +22,10 @@ fourth, `boundary_graph`, has [its own section](#local-unclassified-corridor).
   yellow-yellow edges. Blue-yellow edges and edges involving an unknown-color
   (`cones`) marker are retained only when their length is within
   `track_width +/- track_width_tolerance`. Accepted-edge midpoints become
-  centerline candidates.
+  centerline candidates. Edges up to `track_width + 2 * track_width_tolerance`
+  are also kept, as wide candidates the chain uses only as a fallback. Each
+  candidate carries its cone pair's direction to the chain; see
+  [Sparse and wide gates](#sparse-and-wide-gates).
 
 To use the original geometry-only Delaunay pairing, set
 `pairing_strategy:=boundary` and `boundary_use_color:=false`. This disables
@@ -98,6 +101,8 @@ for the stationary run and remaining live-interruption evidence.
   `min_step_m` to an accepted point are permanently suppressed. Chaining stops
   when no candidate qualifies, returning the valid prefix without reversing it
   or reconnecting leftover points. The constraints also apply to two-point inputs.
+  With `boundary` pairing, the cone pair behind each candidate adds the rules
+  in [Sparse and wide gates](#sparse-and-wide-gates).
 - `fixed_width_beam_search` uses the same initial heading, moving sector,
   duplicate suppression, and step score, but retains up to `beam_width` partial
   paths at each depth. Each path has its own heading and remaining candidates.
@@ -123,7 +128,8 @@ All values must be finite, with `0 <= min_step_m < max_step_m`,
 Defaults are starting values for simulation tuning, not validated vehicle limits.
 Increase `heading_weight` to discourage zigzags; reduce it if the path skips
 nearby corner points. Reduce `max_step_m` to discourage jumps across track
-sections; increase it if legitimate gaps terminate the path. The sector does
+sections. `boundary` pairing already bridges gaps up to twice `max_step_m`,
+so a real layout does not need a larger value. The sector does
 not enforce curvature, boundary clearance, or self-intersection constraints.
 
 Beam search adds two startup parameters, both positive integers:
@@ -174,12 +180,57 @@ Functional tests cover direction, moving sectors, scoring, gap termination,
 duplicates, pairing integration, path caps after vehicle-relative chaining,
 global beam pruning, accumulated path costs,
 depth limits, alternatives to greedy dead ends, geometry-only pairing,
-classified pairing, deletion-marker handling, and unclassified-cone warnings.
+classified pairing, deletion-marker handling, unclassified-cone warnings,
+and sparse and wide gates.
 Run them in the ROS environment with
 `colcon test --packages-select lhr_track_builder` from the workspace root.
 
 See the [ROS 2 workspace reference](../../README.md#lhr_track_builder-track_builder)
 for topics and all parameters.
+
+## Sparse and wide gates
+
+Our generated courses put cones about 2 m apart along each boundary, below
+the width filter, so every accepted edge crosses the track. Real layouts do
+not ([#225](https://github.com/LonghornRacingElectric/lhre/issues/225)). AMZ
+FSG spaces cones along a boundary 3.5 m apart (median) and up to 7.2 m, and
+is up to 5.2 m wide; FSI is similar. Two consecutive cones on one boundary
+then pass the width filter. If either has no color, its midpoint is on the
+boundary and the chain can drive to it. Before this change, the car turned
+into the boundary at the FSG start, and on FSI it followed a boundary into a
+cone. Gates spaced beyond `max_step_m`, or wider than the filter, also ended
+the path. With `boundary` pairing, constrained greedy and beam search
+handle this with the cone pair behind each candidate, and no per-course
+parameter:
+
+- **Pairs must face the path.** A cross-track pair spans the path, so its
+  normal points along it. The chain rejects a pair whose normal leans more
+  than 30 degrees from the path direction at that step, taken halfway
+  between the current heading and the step. A pair of two consecutive cones
+  on one boundary leans about 90 degrees. Blue-yellow pairs are exempt,
+  because their colors already confirm them. Generated courses chain the
+  same path as before.
+- **The first point is a pair the car faces.** The chain starts at the
+  nearest candidate that passes the same test against the vehicle yaw, so it
+  never starts on a boundary pair next to the car. If none passes, it starts
+  at the nearest candidate.
+- **Gaps are bridged only as a fallback.** When no candidate qualifies
+  inside the normal limits, a step may go up to `2 * max_step_m` (8 m by
+  default) and to a wide pair up to `track_width + 2 * track_width_tolerance`
+  (5.5 m by default). These steps keep the sector and the facing test. A
+  normal step always wins, so courses with normal steps do not change.
+  Without pair geometry (raw points, `nearest`, `classified`), the chain
+  never bridges.
+
+The constants are `MAX_PAIR_LEAN_RAD` and `FALLBACK_FACTOR` in
+[`track_builder_node.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_node.py).
+They are not parameters: a course that needs its own planner setting is a
+stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
+colored one, a boundary pair next to the car, wide gates and the fallback
+order. A chain can still go wrong where the facing test cannot tell the
+pairs apart, for example two uncolored boundaries meeting at a tight hairpin
+with sparse cones. Fusion labels most cones near the car, which removes that
+case in the Gazebo stack.
 
 ## Local unclassified corridor
 

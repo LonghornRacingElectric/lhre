@@ -32,6 +32,10 @@ MAX_PAIR_LEAN_RAD = math.radians(30.0)
 # track_width + this many times track_width_tolerance wide, but only to
 # pairs that face the path.
 FALLBACK_FACTOR = 2.0
+# pure_pursuit looks ahead to path vertices and estimates curvature over a
+# fixed number of them, as tuned on generated courses with midpoints about
+# 1 m apart. Steps on sparse layouts are split to keep that resolution.
+MAX_PUBLISHED_SPACING_M = 1.5
 
 
 class ConePair(NamedTuple):
@@ -551,8 +555,24 @@ class TrackBuilder(Node):
                 midpoints = self._chain_path_from_vehicle(midpoints, pairs)
             else:
                 midpoints = self._chain_path_without_vehicle(midpoints, pairs)
+            if pairs is not None and self._chaining_alg in (
+                    'constrained_greedy', 'fixed_width_beam_search'):
+                midpoints = self._split_long_steps(midpoints)
 
         return midpoints[:self._max_points]
+
+    @staticmethod
+    def _split_long_steps(points: List[PathPoint]) -> List[PathPoint]:
+        """Insert evenly spaced points so no step exceeds MAX_PUBLISHED_SPACING_M."""
+        result = points[:1]
+        for start, end in zip(points, points[1:]):
+            count = math.ceil(math.dist(start, end) / MAX_PUBLISHED_SPACING_M)
+            result.extend(
+                (start[0] + (end[0] - start[0]) * k / count,
+                 start[1] + (end[1] - start[1]) * k / count)
+                for k in range(1, count))
+            result.append(end)
+        return result
 
     def _chain_path_from_vehicle(
         self, points: List[PathPoint],

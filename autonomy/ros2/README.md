@@ -686,14 +686,14 @@ and the measured drift figures are in
 | `pairing_strategy` | `"boundary"` | Pairing strategy: `nearest` (classified nearest-neighbor), `classified` (one-to-one width-gated), or `boundary` (color-aware Delaunay triangulation); `boundary_graph` selects the harness local corridor |
 | `chaining_alg` | `"constrained_greedy"` | Midpoint ordering algorithm: `greedy`, `constrained_greedy`, or `fixed_width_beam_search` |
 | `min_step_m` | `0.3` | Constrained greedy and beam search: minimum midpoint separation (m) |
-| `max_step_m` | `4.0` | Constrained greedy and beam search: maximum step distance (m) |
+| `max_step_m` | `4.0` | Constrained greedy and beam search: maximum step distance (m); with `boundary` pairing, a gap up to twice this is bridged when no step qualifies ([sparse and wide gates](src/lhr_track_builder/README.md#sparse-and-wide-gates)) |
 | `max_turn_deg` | `70.0` | Constrained greedy and beam search: sector half-angle from the current heading (degrees) |
 | `distance_weight` | `1.0` | Constrained greedy and beam search: normalized distance cost weight |
 | `heading_weight` | `1.0` | Constrained greedy and beam search: squared normalized heading-error cost weight |
 | `beam_width` | `3` | Beam search: positive integer limit on retained partial paths per depth |
 | `beam_depth` | `10` | Beam search: positive integer limit on added points (returns at most depth + 1 midpoints) |
 | `track_width` | `3.5` | Expected track width for classified and boundary pairing (m) |
-| `track_width_tolerance` | `1.0` | Tolerance around track width for classified and boundary pairing (m) |
+| `track_width_tolerance` | `1.0` | Tolerance around track width for classified and boundary pairing (m); `boundary` also keeps pairs up to two tolerances wide as a chain fallback |
 | `planning_horizon_m` | `30.0` | `boundary_graph` only: maximum corridor length (m) |
 | `max_path_gap_m` | `4.0` | `boundary_graph` only: maximum gap between corridor midpoints (m) |
 | `max_path_turn_deg` | `60.0` | `boundary_graph` only: maximum turn between corridor steps (degrees) |
