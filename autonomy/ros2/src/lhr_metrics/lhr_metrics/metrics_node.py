@@ -257,15 +257,40 @@ class MetricsNode(Node):
     # ------------------------------------------------------------------
     def _status_cb(self, msg: String):
         self._mission_state = msg.data
+        if self.finished:
+            return
         # FINISHED is terminal in the mission manager, so it ends the
         # run even on a mission with no lap, such as acceleration.
         if msg.data == 'FINISHED':
             if self._run_params['mission'] == 'autocross' and not self._lap_completed:
                 self.finish('invalid_completion')
+            elif self._skidpad_unverified():
+                self.finish('invalid_completion')
             else:
                 self.finish('mission_finished')
         elif msg.data == 'EMERGENCY':
             self.finish('emergency')
+
+    def _skidpad_unverified(self) -> bool:
+        """
+        Return whether a skidpad FINISHED lacks this node's own 2 right, 2 left count.
+
+        The mission manager and the planner count laps with the same code,
+        so their FINISHED alone would pass a bug in it. This node counts on
+        the odometry it scores, which is truth, in its own way
+        (lhr_metrics.skidpad.SkidpadTruthLaps).
+        """
+        if 'skidpad' not in (self._run_params['mission'], self._run_params['track_style']):
+            return False
+        if isinstance(self._lap, SkidpadProgress) and self._lap.laps.complete:
+            return False
+        laps = self._lap.laps.laps if isinstance(self._lap, SkidpadProgress) else []
+        seen = ''.join(lap[0].upper() for lap in laps) or 'none'
+        self.get_logger().error(
+            f'Skidpad FINISHED, but scored odometry drove laps {seen}, not RRLL')
+        if self._lap is not None and not self._lap.invalid_reason:
+            self._lap.invalid_reason = f'skidpad_laps_{seen}'
+        return True
 
     def _set_reference(self, left, right, cones, source, centerline=None):
         closed = self.get_parameter('reference_closed').value

@@ -125,7 +125,8 @@ circuit lap. Skidpad has [its own scoring](#skidpad).
 
 The accepted flag is published once on `/lhr/metrics/lap_complete`, which
 the mission manager latches. Autocross `FINISHED` without a verified lap is
-recorded as `invalid_completion` and fails. The mission manager then
+recorded as `invalid_completion` and fails, as is a skidpad `FINISHED`
+without this node's own lap sequence ([below](#skidpad)). The mission manager then
 publishes `/lhr/mission/complete` and pursuit brakes to a stop before
 FINISHED; this node never feeds reference geometry to control.
 
@@ -260,11 +261,21 @@ the rules layout instead ([#114](https://github.com/LonghornRacingElectric/lhre/
   circles at 9.125 m and the exit lane.
 - `SkidpadProgress` starts the clock like a lap would and keeps the stamp,
   gap and continuity checks, but never completes a lap. The run ends on the
-  mission's FINISHED (`mission_finished`), which the mission manager reaches
-  only after counting 2 right then 2 left laps.
+  mission's FINISHED, which the mission manager reaches only after counting
+  2 right then 2 left laps.
+- That FINISHED is not taken on trust. The planner and the mission manager
+  count laps with the same `SkidpadLaps`, so a bug there would pass both.
+  `SkidpadTruthLaps` counts again on the scored odometry, which is truth
+  (the world sits at the origin, so the map frame is the layout frame), and
+  another way: from positions only, a lap is a forward crossing of the
+  timing line to the next, and its circle is the center the car swept once
+  round in between. FINISHED scores `mission_finished` only if that count is
+  exactly right, right, left, left; otherwise `invalid_completion`, with the
+  laps it saw in `lap_invalid_reason` (`skidpad_laps_RRL`, `skidpad_laps_none`).
 
 `test/test_skidpad_scoring.py` covers the world check, the course edges,
-contact, progress and a whole scored run.
+contact, progress, the truth lap count (order, short and long sequences,
+jitter) and whole scored runs, including a FINISHED that truth contradicts.
 
 ## How a run ends
 
@@ -280,7 +291,7 @@ still exiting zero.
 | `timeout` | `timeout_sec` of sim time passed | 1 |
 | `hung` | The clock stood still for `timeout_sec` wall seconds | 1 |
 | `interrupted` | Ctrl+C | 1 |
-| `invalid_completion` | Autocross finished without a verified circuit | 1 |
+| `invalid_completion` | Autocross finished without a verified circuit, or skidpad without 2 right then 2 left laps on the scored odometry | 1 |
 | `invalid_lap` | Scoring continuity or course check invalidated the run | 1 |
 
 `timeout_sec` counts the node's clock, which is sim time under

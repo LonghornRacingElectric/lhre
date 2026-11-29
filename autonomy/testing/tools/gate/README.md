@@ -54,7 +54,9 @@ counts 2 right then 2 left laps and publishes `/lhr/mission/complete` on the
 crossing that ends the fourth (the finish line, so the 25 m stop distance is
 measured from there), and metrics reports `mission_finished` on the
 [figure eight](../../../ros2/src/lhr_metrics/README.md#skidpad): its own
-off-course area, cone contacts and cross-track error to the lane centerlines.
+off-course area, cone contacts and cross-track error to the lane centerlines,
+and its own count of the laps on truth, which has to read 2 right then
+2 left or the run is `invalid_completion`.
 
 ## Running
 

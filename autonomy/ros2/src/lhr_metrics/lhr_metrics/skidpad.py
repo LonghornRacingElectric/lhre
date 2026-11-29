@@ -7,7 +7,8 @@ itself. A skidpad world is instead checked against the rules layout
 (lhr_trackgen.skidpad_geometry) at the origin, and scored on that layout:
 the drivable area is the two 3.0 m annuli plus the entry and exit lanes,
 cross-track error is to the lane centerlines, and the run ends on the
-mission's FINISHED, not on a lap.
+mission's FINISHED, not on a lap, which passes only if this module's own
+lap count on the scored odometry saw 2 right then 2 left laps first.
 """
 
 import hashlib
@@ -19,8 +20,8 @@ from lhr_metrics.course import (
     bounds, CourseEnvelope, FOOTPRINT_MODEL, overlap, rectangle, rectangles_touch, SWEEP_STEP_M)
 from lhr_trackgen.cone_geometry import CONE_SPECS
 from lhr_trackgen.skidpad_geometry import (
-    circle_center, ENTRY_LANE_M, EXIT_LANE_M, INNER_RADIUS, LANE_HALF_WIDTH, OUTER_RADIUS,
-    route_points, skidpad_cones)
+    circle_center, ENTRY_LANE_M, EXIT_LANE_M, INNER_RADIUS, LANE_HALF_WIDTH, LAP_SEQUENCE,
+    OUTER_RADIUS, route_points, skidpad_cones)
 
 # World coordinates are written to 4 decimals.
 _TOLERANCE_M = 1e-3
@@ -127,13 +128,67 @@ class SkidpadCourse(CourseEnvelope):
         return outside, hits
 
 
+def _wrap(angle):
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+class SkidpadTruthLaps:
+    """
+    Count the laps the scored odometry drove, apart from the stack's count.
+
+    The planner and the mission manager both count with
+    skidpad_geometry.SkidpadLaps, so a bug there would pass both of them.
+    This counts another way and from positions only. A lap is a forward
+    crossing of the timing line (y = 0, inside the 3.0 m lane) to the next,
+    and its circle is the one whose center the car went once round in
+    between, by the angle it swept about each center: clockwise round the
+    right one is a right lap, counterclockwise round the left one a left
+    lap. A crossing after anything else, such as jitter on the line, is
+    not a lap and does not restart the sweep.
+    """
+
+    def __init__(self):
+        self.started = False
+        self.laps = []
+        self._previous = None
+        self._swept = {'left': 0.0, 'right': 0.0}
+
+    @property
+    def complete(self):
+        """Return whether the laps so far are exactly 2 right then 2 left."""
+        return tuple(self.laps) == LAP_SEQUENCE
+
+    def observe(self, x, y):
+        """Feed one layout-frame position."""
+        previous, self._previous = self._previous, (x, y)
+        if previous is None:
+            return
+        px, py = previous
+        for side in self._swept:
+            cx, _ = circle_center(side)
+            self._swept[side] += _wrap(math.atan2(y, x - cx) - math.atan2(py, px - cx))
+        if not py < 0.0 <= y or abs(px + (x - px) * -py / (y - py)) > LANE_HALF_WIDTH:
+            return
+        right, left = self._swept['right'], self._swept['left']
+        if not self.started:
+            self.started = True
+        elif right <= -1.5 * math.pi and abs(left) < 0.5 * math.pi:
+            self.laps.append('right')
+        elif left >= 1.5 * math.pi and abs(right) < 0.5 * math.pi:
+            self.laps.append('left')
+        else:
+            return
+        self._swept = dict.fromkeys(self._swept, 0.0)
+
+
 class SkidpadProgress:
     """
-    Start the run's clock like a lap would, and never complete a lap.
+    Start the run's clock like a lap would, and count the laps on truth.
 
     A skidpad run ends on the mission manager's FINISHED, which it reaches
     only after counting the rules' lap sequence. This keeps the stamps,
-    continuity and distance checks a lap has.
+    continuity and distance checks a lap has, and its own SkidpadTruthLaps
+    count, which the metrics node holds that FINISHED to.
     """
 
     def __init__(self, *, start_speed=.1, max_gap=1.0):
@@ -142,6 +197,7 @@ class SkidpadProgress:
         self.started_at = self.completed_at = None
         self.progress = 0.0
         self.invalid_reason = ''
+        self.laps = SkidpadTruthLaps()
 
     def observe(self, x, y, now, speed, driving=True):
         """Observe a stamped pose; returns False, since no lap ends a skidpad run."""
@@ -165,4 +221,7 @@ class SkidpadProgress:
             self.invalid_reason = 'odometry_gap'
             return False
         self.progress += math.hypot(x - previous[0], y - previous[1])
+        # The world is checked to be the layout at the origin, so the map
+        # frame scoring odometry uses is already the layout frame.
+        self.laps.observe(x, y)
         return False

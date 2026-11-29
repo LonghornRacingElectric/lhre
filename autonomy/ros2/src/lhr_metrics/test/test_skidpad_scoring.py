@@ -4,9 +4,9 @@ import csv
 import math
 
 from lhr_metrics.metrics_node import MetricsNode
-from lhr_metrics.skidpad import skidpad_world, SkidpadCourse, SkidpadProgress
+from lhr_metrics.skidpad import skidpad_world, SkidpadCourse, SkidpadProgress, SkidpadTruthLaps
 from lhr_trackgen.skidpad_geometry import (
-    MID_RADIUS, OUTER_RADIUS, route_points, skidpad_cones, staging_y)
+    circle_center, MID_RADIUS, OUTER_RADIUS, route_points, skidpad_cones, staging_y)
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import pytest
@@ -89,6 +89,54 @@ def test_the_outer_line_is_the_edge_of_the_course(tmp_path):
     assert area.contains(0.0, -20.0) and not area.contains(1.6, -20.0)
 
 
+def circle(side, n=300):
+    """One lap of a circle from the crossing, clockwise right, counterclockwise left."""
+    cx, _ = circle_center(side)
+    start, turn = (math.pi, -1.0) if side == 'right' else (0.0, 1.0)
+    return [(cx + MID_RADIUS * math.cos(start + turn * 2 * math.pi * i / n),
+             MID_RADIUS * math.sin(start + turn * 2 * math.pi * i / n)) for i in range(1, n + 1)]
+
+
+def figure_eight(sides, start_y=staging_y(NOSE), end_y=6.0):
+    """Drive the entry lane, the given circles in order, then the exit lane."""
+    entry = [(0.0, start_y * (1 - i / 80)) for i in range(81)]
+    exit_lane = [(0.0, end_y * i / 30) for i in range(1, 31)]
+    return entry + [p for side in sides for p in circle(side)] + exit_lane
+
+
+def count(points):
+    laps = SkidpadTruthLaps()
+    for x, y in points:
+        laps.observe(x, y)
+    return laps
+
+
+def test_truth_laps_count_the_route_as_two_right_then_two_left():
+    points, _ = route_points(staging_y(NOSE), 6.0, spacing=0.2)
+    laps = count(points)
+    assert laps.started and laps.laps == ['right', 'right', 'left', 'left'] and laps.complete
+    assert count(figure_eight(('right', 'right', 'left', 'left'))).complete
+
+
+@pytest.mark.parametrize('sides', [('right', 'left', 'right', 'left'),
+                                   ('left', 'left', 'right', 'right'),
+                                   ('right', 'right', 'left'),
+                                   ('right', 'right', 'left', 'left', 'left')])
+def test_truth_laps_are_not_complete_out_of_order_short_or_long(sides):
+    laps = count(figure_eight(sides))
+    assert laps.laps == list(sides) and not laps.complete
+
+
+def test_truth_laps_ignore_jitter_reversing_and_crossings_outside_the_lane():
+    laps = count([(0.0, -1.0), (0.0, 0.1), (0.0, -0.05), (0.0, 0.05), (0.0, -0.5), (0.0, 0.5)])
+    assert laps.started and laps.laps == []
+    assert not count([(2.0, -0.5), (2.0, 0.5)]).started
+    # Jitter on the line after a lap does not count a second one.
+    path = figure_eight(('right',), end_y=0.5)
+    laps = count(path[:-30] + [(0.0, -0.2), (0.0, 0.1), (0.0, -0.1)] + path[-30:])
+    assert laps.laps == ['right']
+
+
 def test_progress_starts_with_motion_and_never_completes():
     progress = SkidpadProgress(start_speed=0.1, max_gap=1.0)
     assert not progress.observe(0.0, -16.0, 1.0, 0.0)
@@ -150,6 +198,39 @@ def test_a_full_run_scores_on_the_figure_eight_and_finishes_on_the_mission(make,
     # Cross-track error is to the lane centerlines, not to paired blue and yellow cones.
     assert float(row['max_cte']) == pytest.approx(0.3, abs=0.02)
     assert float(row['lap_progress_m']) > 4 * 2 * math.pi * MID_RADIUS
+
+
+def _run(metrics, points):
+    metrics._status_cb(String(data='DRIVING'))
+    stamp = 10.0
+    for pose in drive(points):
+        stamp += 0.05
+        metrics._score_odom(_odom(*pose, stamp))
+    assert not metrics.finished
+    metrics._status_cb(String(data='FINISHED'))
+
+
+@pytest.mark.parametrize('sides, seen', [(('right', 'right', 'left'), 'RRL'),
+                                         (('right', 'left', 'right', 'left'), 'RLRL'),
+                                         ((), 'none')])
+def test_finished_without_the_sequence_on_truth_is_an_invalid_completion(
+        make, tmp_path, sides, seen):
+    # The mission manager said FINISHED; the odometry metrics scored says otherwise.
+    metrics = make()
+    _run(metrics, figure_eight(sides))
+    assert metrics._outcome == 'invalid_completion'
+    assert metrics.finalize() == 1
+    with open(tmp_path / 'metrics.csv') as f:
+        row = next(csv.DictReader(f))
+    assert row['outcome'] == 'invalid_completion'
+    assert row['lap_invalid_reason'] == f'skidpad_laps_{seen}'
+    assert row['off_track_count'] == '0' and row['cones_hit'] == '0'
+
+
+def test_finished_after_the_sequence_on_truth_is_mission_finished(make):
+    metrics = make()
+    _run(metrics, figure_eight(('right', 'right', 'left', 'left')))
+    assert metrics._outcome == 'mission_finished' and metrics.finalize() == 0
 
 
 def test_leaving_the_course_ends_the_run(make):
