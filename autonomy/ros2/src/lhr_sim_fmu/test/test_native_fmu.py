@@ -69,10 +69,18 @@ def test_real_regen_cap_and_spring_brake_floor():
         reaction = round(brakes.ebs_reaction_s/dt)
         # Torque enable is gone during the reaction: the car coasts, no drive.
         assert trace[reaction][3] <= speed + .01
-        onset, stopped = trace[reaction][3], len(trace)-1-reaction
-        assert onset/(dt*stopped) >= brakes.ebs_decel_mps2, onset/(dt*stopped)
+        assert trace[-1][3] <= .05
+        braking = [row[3] for row in trace[reaction:]]
+        # Mean fully developed deceleration (ECE R13): 80% to 10% of onset speed.
+        high = next(i for i, v in enumerate(braking) if v <= .8*braking[0])
+        low = next(i for i, v in enumerate(braking) if v <= .1*braking[0])
+        mfdd = (braking[high]-braking[low])/(dt*(low-high))
+        assert mfdd >= brakes.ebs_decel_mps2, mfdd
+        # The fault matrix's distance with the trip at engagement, plus two
+        # steps for the tires to build force.
         distance = math.dist(start, trace[-1][:2])
-        assert distance <= speed*brakes.ebs_reaction_s + speed**2/(2*brakes.ebs_decel_mps2) + .2
+        limit = speed*brakes.ebs_reaction_s + speed**2/(2*brakes.ebs_decel_mps2)
+        assert distance <= limit + 2*dt*speed, (distance, limit)
     finally:
         plant.close()
 

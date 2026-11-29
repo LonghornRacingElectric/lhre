@@ -334,9 +334,10 @@ The native test skips unless `LHR_TEST_FMU` is set; if set, a missing or stale
 artifact fails. It covers waiting, launch, both steering directions, stopping and
 relaunch. It also checks that compiled aero references and front brake bias match our
 car rather than the BobLib defaults. Its brake case checks the sizing on the
-compiled car: regen stays near 3 m/s², and the EBS from about 8 m/s averages
-at least 6 m/s² after its reaction and stops within the fault matrix's
-distance. Launch tests evaluate flags and start the node with an injected
+compiled car: regen stays near 3 m/s². From more than 5 m/s, the EBS coasts
+through its reaction, its mean fully developed deceleration (80% to 10% of
+the onset speed) is at least 6 m/s², and it stops within the fault matrix's
+distance plus two steps for the tires to build force. Launch tests evaluate flags and start the node with an injected
 plant to check types and EKF routing without pretending to test physics.
 
 Any rejected FMI step or nonfinite state fails the process. Native resources
