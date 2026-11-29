@@ -1,4 +1,4 @@
-"""Acquisition view and limits reach real node startup in both perception modes."""
+"""Skidpad launch wiring: mission, planner parameters in both branches, and the world."""
 
 import importlib.util
 from pathlib import Path
@@ -8,143 +8,122 @@ from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
-from lhr_control.pursuit_node import PurePursuit
-from lhr_perception.cone_map import update_cone_map
-from lhr_perception.lidar_cone_detector import LidarConeDetector
-from lhr_sensor_sim.sensor_sim_node import SensorSim
-from lhr_track_builder.skidpad_acquisition import ACQUISITION_DEFAULTS, SkidpadAcquisition
-import numpy as np
+from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, SkidpadPlanner, TOPIC_DEFAULTS
 import pytest
 import rclpy
+from test_gate_runner import gate_stack
+
+PKG = Path(__file__).parents[1]
+WORLD = PKG / 'worlds/skidpad_seed1.sdf'
+
+# Each differs from its default; whole numbers check the double typing (#130).
+OVERRIDES = {
+    'fit_inlier_distance': 0.4, 'fit_rms_limit': 0.2, 'fit_min_cones_per_circle': 5,
+    'fit_min_arc_deg': 45.0, 'fit_max_offset_m': 2.0, 'fit_max_heading_deg': 8.0,
+    'fit_stable_frames': 3, 'fit_stable_m': 0.2, 'fit_range_m': 18.0,
+    'refit_max_step_m': 0.2, 'refit_max_step_deg': 1.0, 'refit_gain': 0.5,
+    'route_ahead_m': 12.0, 'exit_distance_m': 12.0, 'max_cte_m': 0.9, 'odom_timeout_s': 1.0,
+}
 
 
-@pytest.mark.parametrize('perception', ['sim', 'lidar'])
-@pytest.mark.parametrize('override', [False, True])
-def test_acquisition_launch(perception, override, monkeypatch):
+# The light standalone branch, and the gate stack every gated run uses.
+BRANCHES = {
+    'sim': {'perception': 'sim'},
+    'gate': gate_stack(),
+}
+
+
+def _launch(monkeypatch, **configs):
     spec = importlib.util.spec_from_file_location(
-        'gazebo_skidpad', Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py')
+        'gazebo_skidpad', PKG / 'launch/gazebo_demo.launch.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, '_find_world', lambda context: '/tmp/skidpad.sdf')
-    monkeypatch.setattr(module, 'get_package_share_directory',
-                        lambda package: str(Path(__file__).parents[1]))
+    monkeypatch.setattr(module, '_find_world', lambda context: str(WORLD))
+    monkeypatch.setattr(module, 'get_package_share_directory', lambda package: str(PKG))
     context = LaunchContext()
-    context.launch_configurations.update(
-        mission='skidpad', perception=perception,
-        enable_stereo_camera=str(perception == 'lidar').lower(),
-        enable_camera_lidar_fusion=str(perception == 'lidar').lower())
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
-    expected = dict(ACQUISITION_DEFAULTS, fov_deg=240.0, max_range_m=15.0,
-                    require_camera_colors=perception == 'lidar',
-                    cone_topic='/lhr/perception/cones_verified' if perception == 'lidar'
-                    else '/lhr/sensor/cones_detected')
+    # A misspelled or renamed argument would otherwise be silently ignored.
+    assert set(configs) <= set(context.launch_configurations)
+    context.launch_configurations.update(configs)
+    nodes = [a for a in module._launch_setup(context) if isinstance(a, Node)]
+    return context, nodes
+
+
+def _params(context, nodes, executable):
+    (node,) = [n for n in nodes if n.node_executable == executable]
+    return evaluate_parameters(context, node._Node__parameters)[0]
+
+
+@pytest.mark.parametrize('branch', sorted(BRANCHES))
+@pytest.mark.parametrize('override', [False, True])
+def test_planner_parameters_reach_the_node_typed(monkeypatch, branch, override):
+    configs = dict(BRANCHES[branch], track_style='skidpad', mission='skidpad')
+    expected = dict(PLANNER_DEFAULTS, cone_topic=TOPIC_DEFAULTS['cone_topic'],
+                    color_topic='/lhr/perception/cones_fused' if branch == 'gate' else '')
     if override:
-        expected.update(acquisition_speed=0.25, acquisition_distance=3.0,
-                        fit_stable_frames=3, fov_deg=180.0, max_range_m=12.0,
-                        fit_min_chord_m=3.0, fit_max_centers=10,
-                        fit_max_hypotheses=4, fit_heading_tolerance_deg=35.0, skidpad_speed=2.0,
-                        skidpad_max_cte=0.5, skidpad_exit_distance=10.0,
-                        cone_topic='/test/observed_cones', require_camera_colors=True)
-        context.launch_configurations.update(
-            lidar_cluster_radius='0.12', lidar_dedup_radius='0.25',
-            fusion_sample_height_m='0.12', fusion_pixel_margin='1')
-        for name, value in expected.items():
-            context.launch_configurations[name] = str(value)
-    actions = module._launch_setup(context)
-    nodes = [action for action in actions if isinstance(action, Node)]
-    planners = [node for node in nodes if node.node_package == 'lhr_track_builder']
-    assert len(planners) == 1
-    params = evaluate_parameters(context, planners[0]._Node__parameters)[0]
+        expected.update(OVERRIDES, cone_topic='/test/cones', color_topic='/test/colors')
+        configs.update({f'skidpad_{name}': str(value) for name, value in OVERRIDES.items()})
+        configs.update(skidpad_cone_topic='/test/cones', skidpad_color_topic='/test/colors')
+    context, nodes = _launch(monkeypatch, **configs)
+    executables = [n.node_executable for n in nodes]
+    # The planner owns the centerline; track_builder must not also publish one.
+    assert 'skidpad_planner' in executables and 'track_builder' not in executables
+    params = _params(context, nodes, 'skidpad_planner')
     for name, value in expected.items():
-        assert params[name] == value
-        assert type(params[name]) is type(value)
-    control = next(node for node in nodes if node.node_package == 'lhr_control')
-    control_params = evaluate_parameters(context, control._Node__parameters)[0]
-    assert control_params['require_planner_limit'] is True
-    assert control_params['closed_path'] is False
-    if perception == 'lidar':
-        fusion = next(node for node in nodes if node.node_executable == 'camera_lidar_fusion')
-        fusion_params = evaluate_parameters(context, fusion._Node__parameters)[0]
-        assert fusion_params['sample_height_m'] == (.12 if override else .1)
-        assert fusion_params['pixel_margin'] == (1. if override else 2.)
-    if perception == 'sim':
-        sensor = next(node for node in nodes if node.node_package == 'lhr_sensor_sim')
-        sensor_params = evaluate_parameters(context, sensor._Node__parameters)[0]
-        assert sensor_params['accumulate_detections'] is False
-        assert sensor_params['fov_deg'] == expected['fov_deg']
-        assert sensor_params['max_range_m'] == expected['max_range_m']
-    else:
-        sensor = next(node for node in nodes if node.node_executable == 'lidar_cone_detector')
-        sensor_params = evaluate_parameters(context, sensor._Node__parameters)[0]
-        assert sensor_params['max_range'] == expected['max_range_m']
-        assert sensor_params['dedup_radius'] == (.25 if override else .3)
-        assert sensor_params['cluster_radius'] == (.12 if override else .15)
-    sensor_class = SensorSim if perception == 'sim' else LidarConeDetector
-    for cls, parameters in ((SkidpadAcquisition, params), (PurePursuit, control_params),
-                            (sensor_class, sensor_params)):
-        args = ['--ros-args']
-        for name, value in parameters.items():
-            args.extend(['-p', f'{name}:={str(value).lower()}'])
-        rclpy.init(args=args)
-        node = cls()
-        try:
-            for name, value in parameters.items():
-                assert node.get_parameter(name).value == value
-            if cls is LidarConeDetector:
-                points = np.array([(1.5 + dx, y, .2) for y in (-.5, 0., .5)
-                                   for dx in (-.02, .02)])
-                clusters = node._cluster(points)
-                assert len(clusters) == 3
-                mapped = []
-                update_cone_map([cluster.mean(axis=0)[:2] for cluster in clusters],
-                                mapped, node._dedup_radius)
-                assert len(mapped) == 3
-        finally:
-            node.destroy_node()
-            rclpy.shutdown()
+        assert params[name] == value, name
+        assert type(params[name]) is type(value), name
+    args = ['--ros-args']
+    for name, value in params.items():
+        text = "''" if value == '' else str(value).lower()
+        args += ['-p', f'{name}:={text}']
+    rclpy.init(args=args)
+    try:
+        node = SkidpadPlanner()
+        for name, value in expected.items():
+            assert node.get_parameter(name).value == value, name
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()
 
 
-def test_skidpad_world_regenerates_with_lanes_and_staged_vehicle(tmp_path, monkeypatch):
+@pytest.mark.parametrize('branch', sorted(BRANCHES))
+@pytest.mark.parametrize('configs', [{'track_style': 'skidpad'},
+                                     {'track_style': 'skidpad', 'mission': 'skidpad'}])
+def test_the_skidpad_track_runs_the_skidpad_mission(monkeypatch, branch, configs):
+    # Moved here from test_acceleration_event and test_launch_param_types,
+    # which now use inspection: mission:=skidpad starts this planner instead
+    # of track_builder, and needs the skidpad track.
+    context, nodes = _launch(monkeypatch, **BRANCHES[branch], **configs)
+    assert _params(context, nodes, 'mission_manager')['mission'] == 'skidpad'
+    metrics = _params(context, nodes, 'metrics_node')
+    assert metrics['mission'] == 'skidpad' and metrics['reference_closed'] is False
+    assert metrics['reference_world'] == str(WORLD)
+
+
+def test_skidpad_mission_needs_the_skidpad_track(monkeypatch):
+    with pytest.raises(RuntimeError, match='needs track_style:=skidpad'):
+        _launch(monkeypatch, mission='skidpad')
+
+
+def test_committed_world_regenerates_with_lanes_and_staged_car(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location(
-        'skidpad_world', Path(__file__).parents[1] / 'scripts/generate_world.py')
+        'skidpad_world', PKG / 'scripts/generate_world.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     output = tmp_path / 'skidpad.sdf'
     monkeypatch.setattr('sys.argv', [
         'generate_world.py', '--style', 'skidpad', '--output', str(output)])
     module.main()
-    committed = Path(__file__).parents[1] / 'worlds/skidpad_seed1.sdf'
-    assert output.read_text() == committed.read_text()
-    assert output.read_text().count('<uri>model://cone_orange_small</uri>') == 42
-    assert output.read_text().count('<uri>model://cone_orange_large</uri>') == 4
+    # The gate runner looks for exactly this file, and runs skidpad once it exists.
+    assert output.read_text() == WORLD.read_text()
     root = ET.fromstring(output.read_text())
-    gate_y = [float(cone.find('pose').text.split()[1])
-              for cone in root.findall('.//include')
-              if cone.find('uri').text == 'model://cone_orange_large']
-    assert sorted(gate_y) == [-0.5, -0.5, 0.5, 0.5]
-
-
-@pytest.mark.parametrize('override', [
-    {'enable_camera_lidar_fusion': 'false'}, {'require_camera_colors': 'false'},
-])
-def test_skidpad_lidar_rejects_missing_color_contract(monkeypatch, override):
-    """Reject startup instead of silently waiting for simulated labels."""
-    spec = importlib.util.spec_from_file_location(
-        'skidpad_guard', Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(module, '_find_world', lambda _: '/tmp/skidpad.sdf')
-    monkeypatch.setattr(module, 'get_package_share_directory',
-                        lambda _: str(Path(__file__).parents[1]))
-    context = LaunchContext()
-    context.launch_configurations.update(
-        mission='skidpad', perception='lidar', enable_stereo_camera='true',
-        enable_camera_lidar_fusion='true')
-    context.launch_configurations.update(override)
-    for action in module.generate_launch_description().entities:
-        if isinstance(action, DeclareLaunchArgument):
-            action.execute(context)
-    with pytest.raises(RuntimeError, match='Skidpad LiDAR requires'):
-        module._launch_setup(context)
+    uris = [cone.find('uri').text for cone in root.findall('.//include')]
+    assert uris.count('model://cone_orange_small') == 32
+    assert uris.count('model://cone_orange_large') == 4
+    assert uris.count('model://cone_blue') == uris.count('model://cone_yellow') == 30
+    car = next(i for i in root.findall('.//include') if i.find('name').text == 'fsae_vehicle')
+    x, y, *_, yaw = (float(v) for v in car.find('pose').text.split())
+    assert (x, yaw) == (0.0, 1.5708)
+    assert y == pytest.approx(-(15.0 + module._vehicle_nose_m()), abs=1e-4)

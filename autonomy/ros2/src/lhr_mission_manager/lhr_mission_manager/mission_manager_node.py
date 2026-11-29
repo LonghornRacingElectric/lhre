@@ -12,13 +12,21 @@ States (per FSAE Driverless Supplement 2026, DO.1.1):
 Between the mission completing and the car standing still the state stays
 DRIVING (FINISHED means stopped) and /lhr/mission/complete tells the
 controller to brake.
+
+Skidpad is counted here, not in the planner: the manager feeds every
+odometry pose to its own lap counter, in the layout the skidpad planner
+fitted, and completes on the crossing that ends the fourth lap in the order
+the rules require (2 right, then 2 left).
 """
 
 import math
 
+from geometry_msgs.msg import PoseStamped
+from lhr_trackgen.skidpad_geometry import SkidpadLaps, to_layout
 from nav_msgs.msg import Odometry, Path
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, Float32, String, UInt32
 
 # ---------------------------------------------------------------------------
@@ -101,11 +109,12 @@ class MissionManager(Node):
         self._emergency_received = False
         self._reset_received = False
         self._lap_complete = False
-        self._skidpad_complete = False
         self._complete = False
         self._current_speed = 0.0
         self._pose = None        # (x, y, yaw) from odometry
         self._start_pose = None  # pose on entering DRIVING
+        self._skidpad_layout = None   # (x, y, yaw) of the fitted layout
+        self._skidpad_laps = SkidpadLaps()
         self._last_heartbeat = None   # seconds, from _now()
         self._healthy_since = None    # start of the current unbroken run
         self._waiting_logged = False
@@ -123,11 +132,14 @@ class MissionManager(Node):
             Odometry, '/lhr/vehicle/odom', self._odom_cb, 10)
         self.create_subscription(
             Bool, '/lhr/metrics/lap_complete', self._lap_complete_cb, 10)
-        self.create_subscription(
-            Bool, '/lhr/skidpad/complete', self._skidpad_complete_cb, 10)
         if self._require_safety:
             self.create_subscription(
                 UInt32, '/lhr/safety/heartbeat', self._heartbeat_cb, 10)
+        if self._mission == 'skidpad':
+            # Latched: the planner publishes the layout once it has a fit.
+            self.create_subscription(PoseStamped, '/lhr/skidpad/layout', self._layout_cb,
+                                     QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                                durability=DurabilityPolicy.TRANSIENT_LOCAL))
 
         # --- Publishers ---
         self._status_pub = self.create_publisher(
@@ -173,15 +185,31 @@ class MissionManager(Node):
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y),
                          1.0 - 2.0 * (q.y * q.y + q.z * q.z))
         self._pose = (p.x, p.y, yaw)
+        if (self._mission == 'skidpad' and self._state == STATE_DRIVING
+                and self._skidpad_layout is not None):
+            self._count_skidpad()
 
     def _lap_complete_cb(self, msg: Bool):
         if msg.data:
             self._lap_complete = True
 
-    def _skidpad_complete_cb(self, msg: Bool):
-        """Accept only a stopped, completed skidpad sequence during driving."""
-        if self._state == STATE_DRIVING and msg.data:
-            self._skidpad_complete = True
+    def _layout_cb(self, msg: PoseStamped):
+        q = msg.pose.orientation
+        self._skidpad_layout = (msg.pose.position.x, msg.pose.position.y,
+                                math.atan2(2.0 * (q.w * q.z + q.x * q.y),
+                                           1.0 - 2.0 * (q.y * q.y + q.z * q.z)))
+
+    def _count_skidpad(self):
+        laps = self._skidpad_laps
+        was_failed = bool(laps.failed)
+        event = laps.update(*to_layout(*self._pose, self._skidpad_layout))
+        if event == 'start':
+            self.get_logger().info('Skidpad: crossed the timing line, laps start')
+        elif event is not None:
+            self.get_logger().info(f'Skidpad: lap {len(laps.laps)} done, {event}')
+        if laps.failed and not was_failed:
+            # Incorrect laps are a DNF (DD.4.3): the run never completes.
+            self.get_logger().error(f'Skidpad: {laps.failed}; this run cannot complete')
 
     def _heartbeat_cb(self, _msg: UInt32):
         now = self._now()
@@ -288,7 +316,7 @@ class MissionManager(Node):
             self._reset_received = False
             self._emergency_received = False
             self._lap_complete = False
-            self._skidpad_complete = False
+            self._skidpad_laps = SkidpadLaps()
             self._complete = False
             self._path_available = False
             self._transition(STATE_OFF)
@@ -301,9 +329,6 @@ class MissionManager(Node):
         if self._mission == 'autocross':
             return self._lap_complete
 
-        if self._mission == 'skidpad':
-            return self._skidpad_complete
-
         if self._mission == 'inspection':
             if self._driving_enter_time is None:
                 return False
@@ -313,6 +338,9 @@ class MissionManager(Node):
 
         if self._mission == 'acceleration':
             return self._distance_driven() >= ACCEL_FINISH_M
+
+        if self._mission == 'skidpad':
+            return self._skidpad_laps.complete
 
         # ebs_test, manual: not yet implemented
         return False

@@ -1,101 +1,98 @@
-"""Repeated geometry must retain lap identity and require real forward progress."""
+"""The ordered route: repeated circles, the timing line, and losing the route."""
 
 import math
 
-from lhr_track_builder.skidpad_route import ROUTE_DEFAULTS, SkidpadRoute
-from lhr_trackgen.skidpad_geometry import generate_skidpad_lanes
+from lhr_track_builder.skidpad_route import SEGMENTS, SkidpadRoute
+from lhr_trackgen.skidpad_geometry import CENTER_SEPARATION, MID_RADIUS, route_points
 import numpy as np
 import pytest
 
 
-def _route(layout=(0, 0, 0)):
-    small, large = generate_skidpad_lanes()
-    c, s = math.cos(layout[2]), math.sin(layout[2])
-    rotation = np.array([[c, -s], [s, c]])
-    position = np.array([0, -13.5]) @ rotation.T + layout[:2]
-    pose = np.r_[position, layout[2] + math.pi / 2]
-    route = SkidpadRoute(np.array(layout), pose, np.array(small) @ rotation.T + layout[:2],
-                         np.array(large) @ rotation.T + layout[:2], 1.875, 0.682,
-                         ROUTE_DEFAULTS)
-    return route
+def _poses(points):
+    for a, b in zip(points, points[1:]):
+        yield b[0], b[1], math.atan2(b[1] - a[1], b[0] - a[0])
 
 
-@pytest.mark.parametrize('layout', [(0, 0, 0), (20, -10, 1.3)])
-def test_ordered_route_completes_four_laps_and_stops(layout):
-    route = _route(layout)
-    now = 0.0
-    phases = []
-    for index, point in enumerate(route.points):
-        delta = route.points[min(index + 1, len(route.points) - 1)] - point
-        heading = math.atan2(delta[1], delta[0]) if np.linalg.norm(delta) else math.pi / 2
-        pose = np.r_[point @ route.rotation.T + layout[:2], heading + layout[2]]
-        now += 0.1
-        route.update(pose, 2.0, 0.1, now, generate_skidpad_lanes()[0]
-                     if layout == (0, 0, 0) else np.array(generate_skidpad_lanes()[0])
-                     @ route.rotation.T + layout[:2])
-        phases.append(route.labels[route.segment])
-        assert not route.fault
-    assert route.crossings == ['ENTRY', 'RIGHT_1', 'RIGHT_2', 'LEFT_1', 'LEFT_2']
-    assert route.laps == 4
-    assert set(phases) == {'ENTRY', 'RIGHT_1', 'RIGHT_2', 'LEFT_1', 'LEFT_2', 'EXIT'}
-    for _ in range(12):
-        now += 0.1
-        route.update(pose, 0.0, 0.1, now, np.array(generate_skidpad_lanes()[0])
-                     @ route.rotation.T + layout[:2])
-    assert route.complete
-    assert route.labels[route.segment] == 'STOPPED'
-    assert route.update(pose, 0, 0.1, now + 0.1, []) == 0
+def _route():
+    return SkidpadRoute(-17.0, 15.0, max_cte=1.0)
 
 
-def test_shared_coordinates_have_distinct_arc_lengths_and_local_paths():
+def test_route_walks_every_segment_in_order_and_ends_at_the_exit():
     route = _route()
-    assert np.all(np.diff(route.arc) > 0)
-    first = np.argmin(abs(route.arc - route.ends[0]))
-    second = np.argmin(abs(route.arc - route.ends[1]))
-    assert route.points[first] == pytest.approx(route.points[second], abs=1e-10)
-    route.progress = route.ends[1] + 5
-    path = route.forward_path()
-    assert len(path) < 50
-    assert np.linalg.norm(path[-1] - path[0]) < 9
+    points, _ = route_points(-16.5, 15.0, spacing=0.25)
+    # Ride 0.3 m outside the line, as a car would.
+    labels = []
+    for x, y, yaw in _poses(points):
+        route.update(x + 0.3 * math.cos(yaw - math.pi / 2), y + 0.3 * math.sin(yaw - math.pi / 2),
+                     yaw)
+        assert not route.fault, route.fault
+        if not labels or labels[-1] != route.label:
+            labels.append(route.label)
+        assert route.cte == pytest.approx(0.3, abs=0.02)
+    assert labels == list(SEGMENTS)
+    assert route.laps.complete and route.done
 
 
-def test_crossing_jitter_and_backward_motion_do_not_count_laps():
+def test_window_is_one_traversal_ahead_never_the_repeated_lap():
     route = _route()
-    now = 0.0
-    for y in np.arange(-13.5, 0.3, 0.2):
-        now += 0.1
-        route.update([0, y, math.pi / 2], 2, 0.1, now, generate_skidpad_lanes()[0])
-    assert route.segment == 1
-    for y in [0.1, -0.1, 0.1, -0.2, 0.2] * 4:
-        now += 0.1
-        route.update([0, y, math.pi / 2], 2, 0.1, now, generate_skidpad_lanes()[0])
-    assert route.laps == 0
-    assert route.segment == 1
-    assert not route.fault
+    points, ends = route_points(-17.0, 15.0)
+    for x, y, yaw in _poses(points[:400]):
+        route.update(x, y, yaw)
+    window = route.window(10.0)
+    # The window is contiguous and about 10.5 m long, with no jump back to
+    # the start of the circle the car is on.
+    steps = np.linalg.norm(np.diff(window, axis=0), axis=1)
+    assert steps.max() < 0.25
+    assert steps.sum() == pytest.approx(10.5, abs=0.3)
 
 
-def test_route_rejects_missing_gate_or_lane_and_latches_position_jump():
-    small, large = generate_skidpad_lanes()
-    with pytest.raises(ValueError):
-        SkidpadRoute([0, 0, 0], [0, -13.5, math.pi / 2], small, [], 1.875, 0.682,
-                     ROUTE_DEFAULTS)
-    with pytest.raises(ValueError):
-        SkidpadRoute([0, 0, 0], [0, -13.5, math.pi / 2], [], large, 1.875, 0.682,
-                     ROUTE_DEFAULTS)
+def test_the_next_circle_starts_only_at_the_timing_line():
     route = _route()
-    assert route.update([0, 0, math.pi / 2], 2, 0.1, 0.1, small) == 0
+    points, _ = route_points(-17.0, 15.0)
+    poses = list(_poses(points))
+    crossing = next(i for i, (x, y, _) in enumerate(poses) if y >= 0.0)
+    for pose in poses[:crossing]:
+        route.update(*pose)
+    assert route.label == 'ENTRY'
+    route.update(*poses[crossing])
+    assert route.label == 'RIGHT_1'
+    # Back at the line after one lap, the second lap begins, not a jump to
+    # the exit or the left circle.
+    lap = next(i for i, (x, y, _) in enumerate(poses) if i > crossing + 50 and y >= 0.0
+               and abs(x) < 0.3)
+    for pose in poses[crossing + 1:lap + 1]:
+        route.update(*pose)
+    assert route.label == 'RIGHT_2' and route.laps.laps == ['right']
+
+
+def test_leaving_the_route_or_skipping_the_line_faults():
+    route = _route()
+    route.update(0.0, -16.0, math.pi / 2)
+    route.update(1.2, -15.0, math.pi / 2)
+    assert 'off the route' in route.fault
+    # A car that rides the line past the crossing but misses the gate (it
+    # crosses sideways) has not lapped.
+    route = _route()
+    points, _ = route_points(-17.0, 15.0)
+    for x, y, yaw in _poses(points[:90]):
+        route.update(x, y, yaw)
+    assert route.label == 'RIGHT_1'
+    circle = [(CENTER_SEPARATION / 2 - MID_RADIUS * math.cos(a), MID_RADIUS * math.sin(-a))
+              for a in np.linspace(0.05, 2 * math.pi + 0.4, 400)]
+    for x, y, yaw in _poses(circle):
+        route.update(x, y, yaw + 1.2)
     assert route.fault
-    assert route.update([0, -13.5, math.pi / 2], 0, 0.1, 0.2, small) == 0
 
 
-def test_timing_pair_must_span_lane_but_farther_row_may_be_occluded():
-    small, large = generate_skidpad_lanes()
-    front = [(x, y) for x, y in large if y < 0]
-    route = SkidpadRoute([0, 0, 0], [0, -13.5, math.pi / 2], small, front,
-                         1.875, .682, ROUTE_DEFAULTS)
-    assert route.segment == 0
-    for invalid in (front[:1], [(-1.5, -.2), (1.5, -.8)],
-                    [(-1.5, -8.), (1.5, -8.)]):
-        with pytest.raises(ValueError, match='observed pair'):
-            SkidpadRoute([0, 0, 0], [0, -13.5, math.pi / 2], small, invalid,
-                         1.875, .682, ROUTE_DEFAULTS)
+def test_wrong_lap_order_faults():
+    route = _route()
+    points, _ = route_points(-17.0, 15.0)
+    entry = list(points[:90])
+    left = [(-CENTER_SEPARATION / 2 + MID_RADIUS * math.cos(a), MID_RADIUS * math.sin(a))
+            for a in np.linspace(0.0, 2 * math.pi, 300)[1:]]
+    for x, y, yaw in _poses(entry + left):
+        route.update(x, y, yaw)
+        if route.fault:
+            break
+    # Turning left off the line is off the right circle's route first.
+    assert route.fault

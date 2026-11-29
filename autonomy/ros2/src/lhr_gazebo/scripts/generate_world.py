@@ -27,9 +27,9 @@ for _package in ('lhr_trackgen', 'lhr_vehicle'):
 from lhr_trackgen.cone_geometry import CONE_SPECS  # noqa: E402
 from lhr_trackgen.extreme_autocross import extreme_spawn, SCENARIOS  # noqa: E402
 from lhr_trackgen.publish_cones import (  # noqa: E402
-    ACCEL_STAGING_M, cone_kinds, GENERATORS)
+    ACCEL_STAGING_M, cone_kinds, GENERATORS, skidpad_orange)
 from lhr_trackgen.rules_autocross import check_envelope  # noqa: E402
-from lhr_trackgen.skidpad_geometry import generate_skidpad_lanes  # noqa: E402
+from lhr_trackgen.skidpad_geometry import staging_y  # noqa: E402
 
 # Gazebo model for each lhr_trackgen cone kind (the CONE_SPECS keys).
 CONE_MODELS = {
@@ -291,10 +291,11 @@ def main():
         vy = 0.0 if vy is None else vy
         vyaw = 0.0 if vyaw is None else vyaw
 
-    orange = generate_skidpad_lanes() if args.style == 'skidpad' else ([], [])
+    orange = skidpad_orange() if args.style == 'skidpad' else ([], [])
     if args.style == 'skidpad':
+        # Staged on the entry lane, foremost part 15 m before the line (DD.4.3).
         vx = 0.0 if vx is None else vx
-        vy = -15.0 - _vehicle_nose_m() if vy is None else vy
+        vy = staging_y(_vehicle_nose_m()) if vy is None else vy
         vyaw = math.pi / 2 if vyaw is None else vyaw
     precision = 10 if args.style in SCENARIOS else 4
     if args.style in SCENARIOS:

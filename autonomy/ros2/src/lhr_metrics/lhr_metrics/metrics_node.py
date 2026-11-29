@@ -13,6 +13,7 @@ from lhr_metrics.alignment import TruthAligner
 from lhr_metrics.course import CourseEnvelope, FOOTPRINT_MODEL, SWEEP_STEP_M
 from lhr_metrics.reference import (
     CircuitProgress, paired_centerline, ReferenceTrack, world_centerline, world_geometry)
+from lhr_metrics.skidpad import skidpad_route, skidpad_world, SkidpadCourse, SkidpadProgress
 from lhr_metrics.track_error import TrackErrorAccumulator
 from lhr_metrics.watchdog import RunWatchdog
 from lhr_vehicle import load_vehicle, vehicle_sha256
@@ -221,7 +222,10 @@ class MetricsNode(Node):
         # --- Subscribers ---
         self._truth_topic = self.get_parameter('truth_odom_topic').value
         reference_world = self.get_parameter('reference_world').value
-        if reference_world:
+        if reference_world and 'skidpad' in (self._run_params['mission'],
+                                             self._run_params['track_style']):
+            self._set_skidpad_reference(reference_world)
+        elif reference_world:
             acceleration = (self._run_params['mission'] == 'acceleration'
                             or self._run_params['track_style'] == 'acceleration')
             self._set_reference(
@@ -276,6 +280,14 @@ class MetricsNode(Node):
             corridor=self._off_track_thresh, on_course=course.contains)
         self._reference, self._lap, self._course = track, lap, course
         self._reference_source = source
+
+    def _set_skidpad_reference(self, world):
+        """Score on the rules layout the world was checked against (lhr_metrics.skidpad)."""
+        self._reference = ReferenceTrack(skidpad_route(), closed=False)
+        self._course = SkidpadCourse(skidpad_world(world), load_vehicle())
+        self._lap = SkidpadProgress(start_speed=self.get_parameter('lap_start_speed').value,
+                                    max_gap=self.get_parameter('max_odom_gap_sec').value)
+        self._reference_source = world
 
     def _reference_cb(self, message: MarkerArray):
         if self._reference is not None:

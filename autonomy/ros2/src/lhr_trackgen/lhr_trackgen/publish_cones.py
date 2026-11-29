@@ -11,8 +11,7 @@ from lhr_trackgen.cone_geometry import CONE_SPECS, cone_triangles, start_finish_
 from lhr_trackgen.extreme_autocross import (
     extreme_pairing_width, generate_extreme_track, SCENARIOS)
 from lhr_trackgen.rules_autocross import BASE, CHORD_RESERVE, generate_rules_autocross_track
-from lhr_trackgen.skidpad_geometry import (
-    CENTER_SEPARATION, generate_skidpad_lanes, INNER_RADIUS, OUTER_RADIUS)
+from lhr_trackgen.skidpad_geometry import skidpad_cones
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -355,37 +354,20 @@ def generate_skidpad_track(
     **_kw,
 ) -> Tuple[ConeList, ConeList]:
     """
-    Generate the circular boundaries from FSAE D.10.1 and DD.4.3.
+    Return the skidpad's blue (left) and yellow (right) rings, D.10.1 and DD.4.3.
 
-    Entry is along +y between the circles. Blue marks the left boundary
-    in the prescribed direction (right circle clockwise, left circle
-    counterclockwise). Orange entry/exit lanes and gates are published separately.
-    The rules geometry is fixed; seed and generic track options are ignored.
+    The layout is fixed by the rules, so seed and the generic track options
+    are ignored. skidpad_geometry has the frame, the orange lane and timing
+    cones, and why each cone stands where it does.
     """
-    left: ConeList = []
-    right: ConeList = []
-    for cx in (-CENTER_SEPARATION / 2.0, CENTER_SEPARATION / 2.0):
-        # Seventeen inner cones, including the cone beside the crossing.
-        phase = 0.0 if cx < 0.0 else math.pi
-        inner = []
-        for i in range(17):
-            angle = phase + 2.0 * math.pi * i / 17
-            inner.append((cx + INNER_RADIUS * math.cos(angle),
-                          INNER_RADIUS * math.sin(angle)))
+    cones = skidpad_cones()
+    return cones['blue'], cones['yellow']
 
-        # Thirteen outer cones at 22.5-degree intervals. Omit the inward
-        # quarter-circle so the crossing and its 3 m entry lane stay open.
-        phase = math.pi / 4.0 if cx < 0.0 else -3.0 * math.pi / 4.0
-        outer = []
-        for i in range(13):
-            angle = phase + math.pi * i / 8.0
-            outer.append((cx + OUTER_RADIUS * math.cos(angle),
-                          OUTER_RADIUS * math.sin(angle)))
 
-        left.extend(inner if cx < 0.0 else outer)
-        right.extend(outer if cx < 0.0 else inner)
-
-    return left, right
+def skidpad_orange() -> Tuple[ConeList, ConeList]:
+    """Return the skidpad's small orange lane cones and large orange timing cones."""
+    cones = skidpad_cones()
+    return cones['orange_small'], cones['orange_large']
 
 
 # ---------------------------------------------------------------------------
@@ -469,7 +451,7 @@ class ConePublisher(Node):
         self.left_kinds, self.right_kinds = cone_kinds(
             style, self.left, self.right, spacing)
 
-        self._orange = generate_skidpad_lanes() if style == 'skidpad' else ([], [])
+        self._orange = skidpad_orange() if style == 'skidpad' else ([], [])
 
         # --- Publisher ---
         qos = QoSProfile(depth=1)
