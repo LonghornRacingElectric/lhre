@@ -36,6 +36,11 @@ FALLBACK_FACTOR = 2.0
 # fixed number of them, as tuned on generated courses with midpoints about
 # 1 m apart. Steps on sparse layouts are split to keep that resolution.
 MAX_PUBLISHED_SPACING_M = 1.5
+# Once every gate is mapped, the chain can run a whole lap and end next to
+# the car. pure_pursuit, which takes an open path, then steers and brakes for
+# that end instead of its start. The path ends where it comes back within
+# max_step_m of its first point after this many max_step_m of travel.
+LOOP_ARC_FACTOR = 4.0
 
 
 class ConePair(NamedTuple):
@@ -557,9 +562,19 @@ class TrackBuilder(Node):
                 midpoints = self._chain_path_without_vehicle(midpoints, pairs)
             if pairs is not None and self._chaining_alg in (
                     'constrained_greedy', 'fixed_width_beam_search'):
-                midpoints = self._split_long_steps(midpoints)
+                midpoints = self._split_long_steps(self._end_before_loop(midpoints))
 
         return midpoints[:self._max_points]
+
+    def _end_before_loop(self, points: List[PathPoint]) -> List[PathPoint]:
+        """Cut a path where it comes back around to its own first point."""
+        travelled = 0.0
+        for index in range(1, len(points)):
+            travelled += math.dist(points[index - 1], points[index])
+            if (travelled > LOOP_ARC_FACTOR * self._max_step_m
+                    and math.dist(points[index], points[0]) < self._max_step_m):
+                return points[:index]
+        return points
 
     @staticmethod
     def _split_long_steps(points: List[PathPoint]) -> List[PathPoint]:

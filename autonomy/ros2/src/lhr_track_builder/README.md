@@ -226,14 +226,20 @@ parameter:
   courses with midpoints about 1 m apart. On FSG, steps of 3 to 8 m let it aim
   past a kink and cut it into a cone. The published path splits any step
   longer than 1.5 m into equal pieces. Generated courses have no such steps.
+- **A path ends before it laps.** With bridged gaps, the chain on a fully
+  mapped course can run a whole lap and end beside the car. `pure_pursuit`
+  takes an open path, so it then brakes and steers for that end: on FSI the
+  car stopped for a minute, or swerved into a `STEER_TRACKING` trip. The
+  published path ends where it comes back within `max_step_m` of its first
+  point after more than `4 * max_step_m` of travel.
 
-The constants are `MAX_PAIR_LEAN_RAD`, `FALLBACK_FACTOR` and
-`MAX_PUBLISHED_SPACING_M` in
+The constants are `MAX_PAIR_LEAN_RAD`, `FALLBACK_FACTOR`,
+`MAX_PUBLISHED_SPACING_M` and `LOOP_ARC_FACTOR` in
 [`track_builder_node.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_node.py).
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
 colored one, a boundary pair next to the car, wide gates, the fallback
-order, the color exemption and the step split. The facing test is a
+order, the color exemption, the step split and the end before a lap. The facing test is a
 heuristic. Where sparse uncolored cones on two boundaries meet at a tight
 hairpin, both kinds of pair can lean the same way; a 40 or 50 degree limit
 failed there in an offline replay of FSG, the 30 degree limit did not.

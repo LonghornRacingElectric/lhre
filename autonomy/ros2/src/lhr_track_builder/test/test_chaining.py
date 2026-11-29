@@ -27,7 +27,7 @@ def builder():
         '_chain_path_without_vehicle', '_get_chaining_algorithm',
         '_fixed_width_beam_search', '_chain_midpoints', '_initial_heading',
         '_pair_nearest', '_pair_boundary', '_pair_classified', '_get_pairing_algorithm',
-        '_sector_steps',
+        '_sector_steps', '_end_before_loop',
     ):
         setattr(state, name, getattr(TrackBuilder, name).__get__(state))
     state._greedy_chain_path = TrackBuilder._greedy_chain_path
@@ -437,3 +437,24 @@ def test_long_steps_are_split_evenly(points, expected):
     assert len(result) == len(expected)
     assert [v for point in result for v in point] == pytest.approx(
         [v for point in expected for v in point])
+
+
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+def test_lap_long_path_ends_before_returning_to_the_car(builder, algorithm):
+    """A fully mapped loop must not end beside the car, where pure_pursuit would stop."""
+    builder._chaining_alg = algorithm
+    builder._beam_depth = 200
+    angles = [2.0 * math.pi * i / 32 for i in range(32)]
+    builder._left_cones = dict(enumerate(
+        (8.25 * math.cos(a), 8.25 * math.sin(a)) for a in angles))
+    builder._right_cones = dict(enumerate(
+        (11.75 * math.cos(a), 11.75 * math.sin(a)) for a in angles))
+    builder._unknown_cones = {}
+    builder._veh_x, builder._veh_y, builder._veh_yaw = 10.0, 0.0, math.pi / 2
+    path = TrackBuilder._pair_boundary(builder)
+    travelled = [0.0]
+    for a, b in zip(path, path[1:]):
+        travelled.append(travelled[-1] + math.dist(a, b))
+    assert travelled[-1] > 0.75 * 2.0 * math.pi * 10.0
+    assert all(math.dist(point, path[0]) >= builder._max_step_m
+               for point, arc in zip(path, travelled) if arc > 4.0 * builder._max_step_m)
