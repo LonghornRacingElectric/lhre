@@ -52,12 +52,14 @@ nothing here. Do not add `BUILD.bazel` files.
 - Vehicle numbers (wheelbase, track, steering limit, masses, sensor
   mounts) live only in `ros2/src/lhr_vehicle/config/vehicle.yaml`. Nodes
   read them through `lhr_vehicle.load_vehicle()`. Never hardcode them.
-- `lhr_gazebo/scripts/generate_vehicle_model.py` generates two models from
-  that file: `lhr_gazebo/models/fsae_vehicle/model.sdf` (no cameras) and
-  `model_stereo.sdf` (with cameras). Edit the YAML or the templates in
-  `lhr_gazebo/templates/`, and run the generator again. Commit the YAML and
-  both generated SDFs. `lhr_gazebo`'s tests fail if either committed model
-  is stale.
+- `lhr_gazebo/scripts/generate_vehicle_model.py` generates four models
+  from that file. The models live in `lhr_gazebo/models/fsae_vehicle/`.
+  Gazebo dynamics use `model.sdf` without cameras and `model_stereo.sdf`
+  with cameras. The sensor-only FMU plant uses `model_fmu.sdf` without
+  cameras and `model_fmu_stereo.sdf` with cameras.
+  Edit the YAML or the templates in `lhr_gazebo/templates/`.
+  Run the generator again. Commit the YAML and all four generated SDFs.
+  The `lhr_gazebo` tests fail if any committed model is stale.
 - Packages map to software lanes (table in [README.md](README.md)). Keep a
   change inside the owning lane's packages where possible.
 - Docs go next to code, as in the root rule. If you change behavior, change
