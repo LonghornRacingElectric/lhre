@@ -6,9 +6,9 @@ import math
 from lhr_trackgen.cone_geometry import CONE_SPECS
 from lhr_trackgen.publish_cones import generate_skidpad_track, GENERATORS, skidpad_orange
 from lhr_trackgen.skidpad_geometry import (
-    CENTER_SEPARATION, circle_center, from_layout, INNER_RADIUS, LANE_HALF_WIDTH,
-    layout_from_staging, MID_RADIUS, OUTER_RADIUS, route_points, skidpad_cones, SkidpadLaps,
-    STAGING_M, staging_y, to_layout)
+    CENTER_SEPARATION, circle_center, ENTRY_LANE_M, EXIT_LANE_M, from_layout, INNER_RADIUS,
+    LANE_HALF_WIDTH, layout_from_staging, MID_RADIUS, OUTER_RADIUS, route_points, skidpad_cones,
+    SkidpadLaps, STAGING_M, staging_y, to_layout)
 import pytest
 
 
@@ -58,6 +58,11 @@ def test_every_cone_base_clears_the_driving_path_and_lanes():
             for side in ('left', 'right'):
                 radius = math.hypot(x - circle_center(side)[0], y)
                 assert not INNER_RADIUS - half + 1e-9 < radius < OUTER_RADIUS + half - 1e-9
+            # Every base, ring cones at the lane mouths included, stays out of
+            # the 3.0 m entry and exit lanes.
+            gap = math.hypot(max(abs(x) - LANE_HALF_WIDTH, 0.0),
+                             max(-ENTRY_LANE_M - y, y - EXIT_LANE_M, 0.0))
+            assert gap >= half - 1e-9, (kind, x, y)
             if kind == 'orange_small':
                 assert abs(x) - half == pytest.approx(LANE_HALF_WIDTH)
 
@@ -65,7 +70,7 @@ def test_every_cone_base_clears_the_driving_path_and_lanes():
 def test_no_two_cones_closer_than_the_detector_association_radius():
     points = [p for kind in skidpad_cones().values() for p in kind]
     assert len(set(points)) == len(points)
-    assert min(math.dist(a, b) for a, b in itertools.combinations(points, 2)) > 1.5
+    assert min(math.dist(a, b) for a, b in itertools.combinations(points, 2)) >= 1.9
 
 
 def test_lanes_run_from_behind_staging_to_past_the_stop_zone():
@@ -148,9 +153,10 @@ def test_laps_count_the_rules_sequence_and_complete_on_the_last_crossing():
 def test_wrong_order_fails_and_never_completes():
     points, _ = route_points(-16.0, 12.0)
     entry = [p for p in points if p[0] == 0.0 and p[1] <= 0.0]
-    circle = lambda sign: [  # noqa: E731
-        (sign * (CENTER_SEPARATION / 2 - MID_RADIUS * math.cos(2 * math.pi * i / 300)),
-         MID_RADIUS * math.sin(2 * math.pi * i / 300)) for i in range(1, 301)]
+
+    def circle(sign):
+        return [(sign * (CENTER_SEPARATION / 2 - MID_RADIUS * math.cos(2 * math.pi * i / 300)),
+                 MID_RADIUS * math.sin(2 * math.pi * i / 300)) for i in range(1, 301)]
     path = entry + circle(1) + circle(-1) + circle(1) + circle(-1) + [(0.0, 1.0)]
     laps = SkidpadLaps()
     events = _drive(laps, path)

@@ -31,11 +31,16 @@ _HALF_BASE = CONE_SPECS['blue'].base_width_m / 2.0
 INNER_CONE_RADIUS = INNER_RADIUS - _HALF_BASE
 OUTER_CONE_RADIUS = OUTER_RADIUS + _HALF_BASE
 LANE_CONE_X = LANE_HALF_WIDTH + _HALF_BASE
-# Outer cones every 22.5 degrees leave the quarter facing the crossing open;
-# the last ones stand at the mouths of the entry and exit lanes.
-OUTER_SPACING = math.pi / 8.0
-# Lane cones start 2 m past those last outer cones (|y| = 7.59), so no two
-# cones are closer than the LiDAR detector's 1.5 m association radius.
+# The outer rings leave the quarter facing the crossing open. Their end
+# cones stand at the mouths of the entry and exit lanes, where the outer
+# line meets the lane edge, with the base touching both, so neither the
+# path nor the lanes lose any of their 3.0 m; the rest share the arc evenly,
+# about 22.4 degrees apart.
+OUTER_MOUTH_ANGLE = math.acos((CENTER_SEPARATION / 2.0 - LANE_CONE_X) / OUTER_CONE_RADIUS)
+OUTER_SPACING = 2.0 * (math.pi - OUTER_MOUTH_ANGLE) / (OUTER_CONES - 1)
+# Lane cones start 1.92 m past those mouth cones (|y| = 7.68), so no two
+# cones are closer than 1.9 m, clear of the LiDAR detector's 1.5 m
+# association radius.
 LANE_FIRST_M = 9.6
 LANE_SPACING_M = 2.0
 ENTRY_LANE_M = 21.6                 # behind the staged car
@@ -68,7 +73,7 @@ def skidpad_cones():
         inner = [(cx + INNER_CONE_RADIUS * math.cos(phase + 2 * math.pi * i / INNER_CONES),
                   INNER_CONE_RADIUS * math.sin(phase + 2 * math.pi * i / INNER_CONES))
                  for i in range(INNER_CONES)]
-        phase = math.pi / 4.0 if side == 'left' else -3.0 * math.pi / 4.0
+        phase = OUTER_MOUTH_ANGLE if side == 'left' else OUTER_MOUTH_ANGLE - math.pi
         outer = [(cx + OUTER_CONE_RADIUS * math.cos(phase + OUTER_SPACING * i),
                   OUTER_CONE_RADIUS * math.sin(phase + OUTER_SPACING * i))
                  for i in range(OUTER_CONES)]

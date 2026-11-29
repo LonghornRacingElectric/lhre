@@ -166,32 +166,32 @@
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_17</name>
-  <pose>1.5314 -7.5936 0.1625 0 0 0</pose>
+  <pose>1.6140 -7.6754 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_18</name>
-  <pose>5.0154 -9.9215 0.1625 0 0 0</pose>
+  <pose>5.1050 -9.9582 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_19</name>
-  <pose>9.1250 -10.7390 0.1625 0 0 0</pose>
+  <pose>9.2025 -10.7387 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_20</name>
-  <pose>13.2346 -9.9215 0.1625 0 0 0</pose>
+  <pose>13.2883 -9.8992 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_21</name>
-  <pose>16.7186 -7.5936 0.1625 0 0 0</pose>
+  <pose>16.7460 -7.5662 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_22</name>
-  <pose>19.0465 -4.1096 0.1625 0 0 0</pose>
+  <pose>19.0539 -4.0917 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
@@ -201,62 +201,62 @@
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_24</name>
-  <pose>19.0465 4.1096 0.1625 0 0 0</pose>
+  <pose>19.0539 4.0917 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_25</name>
-  <pose>16.7186 7.5936 0.1625 0 0 0</pose>
+  <pose>16.7460 7.5662 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_26</name>
-  <pose>13.2346 9.9215 0.1625 0 0 0</pose>
+  <pose>13.2883 9.8992 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_27</name>
-  <pose>9.1250 10.7390 0.1625 0 0 0</pose>
+  <pose>9.2025 10.7387 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_28</name>
-  <pose>5.0154 9.9215 0.1625 0 0 0</pose>
+  <pose>5.1050 9.9582 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_blue</uri>
   <name>cone_blue_29</name>
-  <pose>1.5314 7.5936 0.1625 0 0 0</pose>
+  <pose>1.6140 7.6754 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_0</name>
-  <pose>-1.5314 7.5936 0.1625 0 0 0</pose>
+  <pose>-1.6140 7.6754 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_1</name>
-  <pose>-5.0154 9.9215 0.1625 0 0 0</pose>
+  <pose>-5.1050 9.9582 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_2</name>
-  <pose>-9.1250 10.7390 0.1625 0 0 0</pose>
+  <pose>-9.2025 10.7387 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_3</name>
-  <pose>-13.2346 9.9215 0.1625 0 0 0</pose>
+  <pose>-13.2883 9.8992 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_4</name>
-  <pose>-16.7186 7.5936 0.1625 0 0 0</pose>
+  <pose>-16.7460 7.5662 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_5</name>
-  <pose>-19.0465 4.1096 0.1625 0 0 0</pose>
+  <pose>-19.0539 4.0917 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
@@ -266,32 +266,32 @@
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_7</name>
-  <pose>-19.0465 -4.1096 0.1625 0 0 0</pose>
+  <pose>-19.0539 -4.0917 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_8</name>
-  <pose>-16.7186 -7.5936 0.1625 0 0 0</pose>
+  <pose>-16.7460 -7.5662 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_9</name>
-  <pose>-13.2346 -9.9215 0.1625 0 0 0</pose>
+  <pose>-13.2883 -9.8992 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_10</name>
-  <pose>-9.1250 -10.7390 0.1625 0 0 0</pose>
+  <pose>-9.2025 -10.7387 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_11</name>
-  <pose>-5.0154 -9.9215 0.1625 0 0 0</pose>
+  <pose>-5.1050 -9.9582 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
   <name>cone_yellow_12</name>
-  <pose>-1.5314 -7.5936 0.1625 0 0 0</pose>
+  <pose>-1.6140 -7.6754 0.1625 0 0 0</pose>
 </include>
 <include>
   <uri>model://cone_yellow</uri>
