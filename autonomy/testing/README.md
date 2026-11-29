@@ -37,6 +37,7 @@ scope and defers the repair.
 | [2026-10-24 PR #133 integration](2026-10-24-pr133-integration/README.md) | Does the source integration preserve launch/fault behavior and drive under current scoring? | **Open:** replacement GPU seed-2 cone contact; default GPU LiDAR timeout fails on the test laptop |
 | [2026-11-16 FMU integration review](2026-11-16-fmu-integration-review/README.md) | Can the combined FMU/lockstep launch start safely and route faults and timing observations? | 555 checks, no failures; three native-artifact skips. Production FMU driving remains unverified |
 | [2026-11-19 extreme autocross on HIL](2026-11-19-extreme-hil/README.md) | How does the default stack handle all seven fixed courses? | Four of seven pass in the first campaign; decreasing-radius passes on repeat |
+| [2026-11-29 skidpad on HIL](2026-11-29-skidpad-hil/README.md) | Does the skidpad pass the Sim v2 skidpad rows on the gate stack? | Pass, 3 of 3: 1.8 m stops, 0.49 m CTE, no contacts. Full default gate with skidpad: 21 of 21 |
 
 ## Rules
 
