@@ -115,7 +115,8 @@ Initialize the BobSim submodule before selecting `plant:=bobsim`. Recreate
 an existing container to pick up these mounts. BobSim needs pandas alongside
 the image's existing NumPy, SciPy and PyYAML runtime dependencies.
 
-The image includes `fmpy==0.3.32` for the optional full-vehicle FMU plant.
+The image includes `fmpy==0.3.32` for the full-vehicle FMU plant, which the
+gate and fault runners' stack selects.
 Rebuild the image after taking that dependency change. Build the native
 artifact with the simulation image, as described in the
 [FMU plant README](../src/lhr_sim_fmu/README.md); OpenModelica is not needed
@@ -127,7 +128,7 @@ Use the HIL operator account with Docker access and coordinate GPU time
 before starting a campaign. Use a fresh checkout at the intended revision
 and a separate results directory. Initialize the pinned BobSim checkout
 and stage the matching x86-64 FMU and `provenance.json` in
-`simulation/out/fmu/` for FMU runs.
+`simulation/out/fmu/`: every gate and fault run uses the FMU plant.
 
 The #204 preflight built all 16 ROS packages with the Jazzy container and
 verified NVIDIA OpenGL 4.5 on the Quadro M4000. To verify the GPU and open
@@ -169,10 +170,12 @@ Run acceptance from the committed tools in the session above, with the
 checkout at the revision under test. Record `git -C "$checkout" rev-parse
 HEAD` with the results. Every run reads its stack from
 [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args):
-stereo fusion, Mid-360, EKF, safety at the default 0.3 s LiDAR timeout, and
-`plant:=fmu` once
-[#221](https://github.com/LonghornRacingElectric/lhre/pull/221) adds it.
-Until then a campaign runs the Gazebo plant and is not acceptance.
+`plant:=fmu`, stereo fusion, Mid-360, EKF and safety at the default 0.3 s
+LiDAR timeout. The container runs with no network, so prepare the checkout
+on the host first: BobSim at its pin with its submodules and the FMU artifact
+built by `make -C simulation fmu`, as
+[what a gated run needs](../../testing/tools/gate/README.md#what-a-gated-run-needs)
+lists. The image already has fmpy.
 
 The fault runner's defaults are the Sim v2 fault matrix, 71 runs. Leave
 `EXTRA` unset: any setting of its own makes the campaign diagnostic, and

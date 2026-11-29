@@ -1103,4 +1103,6 @@ Startup waits for the world's clock and FMU readiness for at most
 `fmu_startup_timeout_sec` (60 wall seconds); subsequent FMU steps have a
 separate `fmu_step_timeout_sec` (30 wall seconds). Pose and steady-state
 world-control responses use `fmu_pose_timeout_sec` (5 wall seconds).
-The default Gazebo plant choice is unchanged.
+The launch default stays the Gazebo plant; the gate and fault runners select
+`plant:=fmu` through the gate stack
+([what a gated run needs](../testing/tools/gate/README.md#what-a-gated-run-needs)).

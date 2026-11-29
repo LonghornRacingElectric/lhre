@@ -11,7 +11,8 @@ vehicle physics.
 
 ## FMU motion
 
-`plant:=gazebo` remains the default. `plant:=fmu` runs the full BobLib plant
+`plant:=gazebo` remains the launch default; the gate stack selects
+`plant:=fmu`. `plant:=fmu` runs the full BobLib plant
 with either perception mode and either estimator. Build the artifact as described
 in [lhr_sim_fmu](../lhr_sim_fmu/README.md), then run:
 
@@ -75,8 +76,11 @@ parameters come from the selected world and estimator/fault routing. The interna
 with Mid-360, `/lhr/lidar/points` otherwise. All timeouts must be finite and positive. The
 plant update rate is the inverse of `fmu_step_sec`. `external_clock` and
 `publish_clock` are fixed by plant mode, so they are not user launch flags.
-Use `EXTRA="plant:=fmu"` with either the gate or fault runner; their defaults
-still select Gazebo. `steer_freeze` routes to the FMU command input, while safety
+The gate and fault runners select `plant:=fmu` for every gated run through
+the gate stack, `stack.args`; their
+[gate README](../../../testing/tools/gate/README.md#what-a-gated-run-needs)
+lists what such a run needs and gives the Gazebo-plant diagnostic, since
+`EXTRA="plant:=gazebo"` alone does not override the stack. `steer_freeze` routes to the FMU command input, while safety
 continues to compare feedback with the unmodified controller command.
 `adapter_cmd_timeout_s` applies only to the Gazebo plant. The FMU instead
 uses `fmu_command_timeout_sec` and proportional braking, so command-loss
@@ -158,11 +162,13 @@ A separate seed-1 diagnostic with the documented CPU-rendering override
 LiDAR/EKF stopped within 1.85 m after finish. Its last logged cumulative pose
 age was 24.35 ms mean and 158 ms maximum, including stopping. This is one
 seed with a timeout override, not the full MVP matrix or a default-configuration
-pass. Run it from the built ROS workspace with a display available to Gazebo:
+pass. That run added `plant:=fmu` through `EXTRA`; the gate stack now
+selects the FMU itself, so the same check on today's stack is, from the built
+ROS workspace with a display available to Gazebo:
 
 ```bash
 SEEDS=1 REPEATS=1 ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 RUN_S=240 \
-  EXTRA="plant:=fmu safety_lidar_timeout_s:=1.5" \
+  EXTRA="safety_lidar_timeout_s:=1.5" \
   OUT="$HOME/lhr-test-data/fmu-gazebo-seed1-cpu" \
   ../testing/tools/gate/run_gate.sh
 ```
@@ -177,11 +183,12 @@ These asynchronous spikes motivated the synchronized mode. See the
 for the coordinated stepping measurements.
 
 The [gate runner](../../../testing/tools/gate/README.md) explicitly selects
-`perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
+`plant:=fmu perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
 enable_stereo_camera:=true enable_camera_lidar_fusion:=true`. This is the
-gate's sensor configuration; standalone launch defaults remain the GPU
-source with stereo and fusion off. Truth-stack baselines explicitly keep
-those sensors off because Mid-360 and fusion require LiDAR perception.
+gate's plant and sensor configuration; standalone launch defaults remain the
+Gazebo plant and the GPU source with stereo and fusion off. Truth-stack
+baselines explicitly keep those sensors off because Mid-360 and fusion require
+LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
