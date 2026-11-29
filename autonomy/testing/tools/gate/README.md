@@ -72,7 +72,10 @@ seconds), `OUT` and `EXTRA` (more launch arguments, split on whitespace).
 `IMU_SEED` (1) is the first Gazebo random seed. One sequence covers regular
 autocross, extreme and imported courses, acceleration and skidpad in plan
 order. Optional truth baselines do not consume draws, and track `seed` stays
-fixed across repeats. The runner
+fixed across repeats. Because the sequence follows plan order, setting
+`EXTREMES` or `REAL_TRACKS` also shifts the seeds of acceleration and skidpad,
+and campaigns recorded with `REAL_TRACKS` before seeds reached imported
+runs cannot be reproduced seed for seed. The runner
 rejects invalid seeds or a plan exhausting the unsigned 32-bit seed range.
 Use the same matrix and `IMU_SEED` for a matched clean/noisy comparison,
 and change `IMU_SEED` to sample another sequence. The per-run `imu_seed`

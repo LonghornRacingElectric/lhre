@@ -28,8 +28,9 @@ rules-envelope check, including segment crossings and return-lane separation.
 Clear width uses the square cone bases' circumscribed diameter, matching the
 conservative checker from #211. Physical cones are sampled along boundary
 arc length independently of the dense construction geometry. Boundary gaps
-stay below 2 m and above 0.5 m, including tight inside turns. A chord reserve based on a fixed half-angle per course keeps the narrowest clearance within 1 cm of 3 m; cone-pair
-distance includes that reserve. Turning diameter refers to the centerline. A legal
+stay below 2 m and above 0.5 m, including tight inside turns. A chord
+reserve based on a fixed half-angle per course keeps the narrowest clearance
+within 1 cm of 3 m; cone-pair distance includes that reserve. Turning diameter refers to the centerline. A legal
 layout does not establish vehicle drivability or full event compliance:
 staging, timing gates and exit lanes are not supplied by these fixtures.
 
