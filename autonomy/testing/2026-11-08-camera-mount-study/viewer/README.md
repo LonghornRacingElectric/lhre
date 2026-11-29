@@ -11,7 +11,8 @@ The working viewer opens at the simulation mount above the main hoop. The
 rig centre is (0.625, 0, 1.150) m in `base_link`, pitched 5° down. The hoop
 readout compares the top of the pitched housing to the hoop top. The
 below-LiDAR preset retains the earlier comparison. The mesh omits the driver,
-LiDAR and bracket. The attachment hash below identifies the original viewer.
+LiDAR and bracket. Copy YAML exports pitch to ten decimal places in radians
+so the default preset reproduces the pitch in `vehicle.yaml`. The attachment hash below identifies the original viewer.
 
 From this directory, with Python 3 and NumPy (available in the autonomy
 development container):

@@ -528,7 +528,7 @@ function readouts(rg, res, line, shares) {
   const halfHeight = (BODY.y * Math.cos(pitch) + BODY.x * Math.abs(Math.sin(pitch))) / 2;
   const gap = HOOP_TOP - (state.z + halfHeight);
   document.getElementById('r-hoop').textContent = `${Math.abs(gap * 1000).toFixed(0)} mm ${gap >= 0 ? 'below' : 'above'}`;
-  yamlText = `stereo_camera:\n  position_m: [${(state.x + WHEELBASE).toFixed(3)}, 0.0, ${state.z.toFixed(3)}]\n  rpy_rad: [0.0, ${(state.pitch * D2R).toFixed(4)}, 0.0]`;
+  yamlText = `stereo_camera:\n  position_m: [${(state.x + WHEELBASE).toFixed(3)}, 0.0, ${state.z.toFixed(3)}]\n  rpy_rad: [0.0, ${(state.pitch * D2R).toFixed(10)}, 0.0]`;
   document.getElementById('yaml').textContent = yamlText;
   const notes = [];
   if (gap < 0) notes.push('Above the hoop top: outside the DT.2.3 primary-structure volume.');
