@@ -1,0 +1,4 @@
+id,kind,event,track_style,seed,outcome,lap_time_s,reference_lap_s,baseline_lap_s,lap_reference,lap_ratio,max_cte,off_track_count,cones_hit,max_pos_error,stop_dist_m,stop_time_s,max_v_after_stop,finished,emergency,early_exits,end,sim_s,wall_s,invalid_reason,completes,stops,off_course,cones,cte,ekf,lap_time,health,passed
+skidpad_r1,gate,skidpad,skidpad,,mission_finished,,,,,,0.4887,0,0,0.1021,1.78,0.70,0.01,True,False,,finished,65.6,84.6,,pass,pass,pass,pass,pass,pass,pass,pass,True
+skidpad_r2,gate,skidpad,skidpad,,mission_finished,,,,,,0.4883,0,0,0.1030,1.79,0.70,0.02,True,False,,finished,65.3,97.4,,pass,pass,pass,pass,pass,pass,pass,pass,True
+skidpad_r3,gate,skidpad,skidpad,,mission_finished,,,,,,0.4869,0,0,0.1054,1.79,0.70,0.01,True,False,,finished,65.3,96.6,,pass,pass,pass,pass,pass,pass,pass,pass,True

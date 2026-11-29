@@ -3,8 +3,11 @@
 Run Orion's full BobLib Modelica vehicle through FMI 2.0 co-simulation.
 The upstream CVODE solver advances the model. The existing ROS simulator
 interface publishes `/clock`, rear-axle odometry and TF after accepted steps.
-The default plant remains kinematic. Gazebo keeps its own dynamics; this
-package is selected only by the MVS launcher.
+The MVS default plant remains kinematic. The Gazebo launcher also supports
+`plant:=fmu`, with Gazebo rendering sensors at the FMU pose; its default
+remains `plant:=gazebo`. The gate stack selects `plant:=fmu` for every gated
+run of the gate and fault runners
+([what a gated run needs](../../../testing/tools/gate/README.md#what-a-gated-run-needs)).
 
 ## Build and run
 
@@ -29,14 +32,163 @@ The standard Docker mount resolves the artifact at
 
 | Node parameter | Default | Meaning |
 | --- | --- | --- |
+| `external_clock` | false | Subscribe to Gazebo time instead of using the MVS timer |
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
+| `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 
 The MVS launcher exposes `fmu_path` and `fmu_pedal_gain` with typed startup
 checks in both perception and estimator modes. It records `fmu_pedal_gain`
 in metrics. Shared initial pose, clock, odometry and EKF remappings match the
 other plants. Changing parameters is a startup operation, not live tuning.
+
+## Gazebo clock mode
+
+See the [Gazebo guide](../lhr_gazebo/README.md#fmu-motion) for launch flags,
+sensor limitations and observed pose-lag logging. Both perception branches
+forward artifact, pedal gain and command timeout with explicit ROS types.
+`external_clock=true` cancels the inherited timer and cannot be combined with
+`publish_clock=true`. The first positive Gazebo clock stamp anchors native
+FMU time zero. Each complete 20 ms interval advances the plant once; duplicate
+clock samples do nothing. Odometry and TF carry the accepted integration time,
+which never exceeds the received clock. Rewinding the world fails the node;
+restart the launch to create a fresh FMI instance.
+
+The fixed-step catch-up loop preserves elapsed simulation time; it is not a
+real-time speed guarantee. There is no second `/clock` publisher in FMU Gazebo
+mode. Each accepted external-clock step publishes its applied bicycle-model
+steering angle on `/lhr/vehicle/steering_measured` (`sensor_msgs/JointState`),
+stamped at the same integration time as odometry. Initial pose comes from the world's saved vehicle spawn.
+
+## Gazebo timing report
+
+Gazebo FMU mode now defaults to `fmu_lockstep:=true`. The coordinator pauses
+simulation time while the plant solves and its pose is sent to Gazebo. It
+allows the next interval only after that handshake. `fmu_step_sec:=0.02`
+sets both the plant integration interval and the coordinated physics batch.
+It must be a positive integer multiple of the world's physics step and less
+than 0.1 s. Missing states, failed control/pose requests and backward time
+jumps fail the run. `fmu_lockstep:=false` selects the earlier asynchronous
+comparison mode. MVS behavior and the default Gazebo dynamics plant are unchanged.
+
+`/lhr/sim/fmu_step_timing` publishes one JSON record per accepted step. Its
+wall duration includes the driver adapter, native FMI call and output mapping;
+it excludes waiting for Gazebo and rendering. Slow steps are reported, not
+hidden. The report shows their mean, nearest-rank p95, maximum, deadline
+misses and simulated seconds per plant-compute second. Its observed real-time
+factor also includes the coordinator and Gazebo overhead.
+
+Start the observer before the launch, in separate terminals with the same
+`ROS_DOMAIN_ID` and the workspace sourced:
+
+```bash
+ros2 run lhr_sim_fmu timing_report --seconds 135 \
+  --output data/fmu-timing/cameras-off.json
+# Other terminal, with a display available to the renderer:
+timeout -s INT -k 15 130 ros2 launch lhr_gazebo gazebo_demo.launch.py \
+  plant:=fmu perception:=lidar estimator:=ekf safety:=true \
+  safety_lidar_timeout_s:=1.5 gui:=false rviz:=false enable_metrics:=false
+```
+
+The 1.5 s LiDAR watchdog is the existing CPU-rendering diagnostic setting;
+the launch default remains 0.3 s. It does not change the 0.1 s pose-age
+acceptance limit.
+
+Repeat with observer `--stereo` and launch `enable_stereo_camera:=true`.
+For the gate's `lidar_source:=mid360`, also pass observer `--lidar-source mid360`:
+pose-age acceptance must use Gazebo's rendered `/lhr/lidar/gazebo_points`,
+not the synthetic caster's `/lhr/lidar/points`. A missing selected stream fails.
+Reports include artifact provenance and raw timing/pose-age samples. Keep
+these files in ignored run-data storage. `timing_passed` requires measured
+4–5 m/s motion, an explicit FMU clock origin, each selected sensor stream,
+no unmatched frames after its first observed accepted integration step, and a maximum observed age below 0.1 s. A missing stream or an empty
+speed band fails; a slow solver can pass when simulation time waits for it.
+Frames before the first observed accepted integration step are retained and
+counted as `pre_start`. This excludes the initial two-tick clock handshake
+and sensor frames rendered before any FMU step is available. The boundary
+is the recorded clock origin plus the first observed accepted FMU time. A missing timebase
+fails acceptance.
+
+This checks the sampled pose-age diagnostic from the Gazebo guide, not
+per-ray/per-pixel sensor truth or a full driving gate.
+
+### Mac container result (2026-11-06)
+
+Two autocross seed-1 measurements used 135 s observer windows and 130 s
+launch deadlines, including shutdown. Both used LiDAR/EKF, the gate's default
+5 m/s speed limit, `fmu_lockstep:=true` and `fmu_step_sec:=0.02`. Each launch
+used a different automatically generated Gazebo transport partition. Both
+passed the sampled timing check. Safety stayed enabled with the existing
+1.5 s CPU LiDAR watchdog override. The 0.3 s default still tripped
+`LIDAR_STALE` in an earlier READY run; that stationary report failed its
+unmeasured-speed check. This work does not establish sensor throughput or
+fix that separate freshness failure.
+
+| At 4–5 m/s | Cameras off | Stereo on |
+| --- | --- | --- |
+| Accepted steps in speed band | 849 | 968 |
+| Plant call mean | 26.24 ms | 27.51 ms |
+| Plant call p95 | 47.27 ms | 50.54 ms |
+| Plant call maximum | 95.35 ms | 241.11 ms |
+| Calls over the 20 ms interval | 511 | 615 |
+| Plant-compute speedup | 0.762x | 0.727x |
+
+Overall observed simulation/wall-time ratios were 0.230x with cameras off and
+0.247x with stereo on. These include startup, waiting and driving.
+
+| Sensor pose-age observations | Count | Mean | Maximum |
+| --- | --- | --- | --- |
+| Cameras-off LiDAR | 137 | 19.00 ms | 19.00 ms |
+| Stereo-on LiDAR | 139 | 19.00 ms | 19.00 ms |
+| Stereo left | 362 | 28.64 ms | 38.00 ms |
+| Stereo right | 350 | 28.10 ms | 38.00 ms |
+
+No post-bootstrap observations were unmatched. The stereo report retained
+1 LiDAR, 4 left-image and 3 right-image bootstrap frames as `pre_start`.
+Pose age is sampled from Gazebo's model-pose observations; camera observation
+age can add up to 19 ms. These are bounded timing measurements, not a lap,
+a full gate pass, a guaranteed real-time rate or per-pixel sensor validation.
+The native pull-away solver failure and native IMU/wheel work (#205) remain
+independent.
+
+Those runs used artifact `fe1aadc873f7852993faf0691467093d78e83f9730f4efc52f79f83ceed2328b`,
+BobSim `f58f932`, BobLib `75b6e03` and canonical vehicle hash
+`c4dc19eb29749755054802385e6930261e6ec3720bc7e4730fb217cdc4acaaa0`.
+The JSON reports retain complete artifact provenance, timing samples and pose
+samples in ignored `data/issue203/` storage. Both runs kept the same settings;
+no solver tolerance or model input was changed to meet the pose-age limit.
+
+### Mac container result (2026-11-28)
+
+Both autocross seed 1 runs passed the timing check at 4–5 m/s. The launch
+used a 5 m/s speed limit, a 20 ms FMU step, and lockstep. The observer
+measured the rendered Mid-360 cloud and ran for 215 wall seconds per run.
+Stereo was the only launch setting that differed between the two runs.
+Camera LiDAR fusion was off in both runs. Safety used the
+`safety_lidar_timeout_s:=1.5` setting for CPU rendering.
+
+| Measurement | Cameras off | Stereo on |
+| --- | ---: | ---: |
+| Accepted steps at 4–5 m/s | 1,715 | 1,930 |
+| Mean plant step at 4–5 m/s | 27.91 ms | 27.00 ms |
+| p95 plant step at 4–5 m/s | 47.69 ms | 49.45 ms |
+| Maximum plant step at 4–5 m/s | 91.70 ms | 159.92 ms |
+| Plant steps over 20 ms at 4–5 m/s | 1,176 | 1,196 |
+| Observed real-time factor | 0.230x | 0.251x |
+| Maximum LiDAR pose age | 19 ms | 19 ms |
+| Maximum stereo pose age, each camera | — | 38 ms |
+
+Gazebo waited for each accepted FMU step. Pose age stayed below the 100 ms
+limit on all measured streams. The observer counted zero unmatched frames
+after bootstrap in both runs.
+
+The test used OrbStack on Apple Silicon, native Linux arm64 containers,
+and the Mesa llvmpipe renderer. The FMU used BobSim `999dc84`, BobLib
+`2935955`, and vehicle bundle `orion-baseline-3` with the TTX25 dampers.
+The FMU hash was `be13afcfdeb930ec9241afc5ad9f6910398d4cb83ce06a595801fb9dddde6487`.
+The local run directory `data/issue203-mac-2026-11-28/` contains the JSON
+reports, launch settings, and full provenance.
 
 ## Vehicle and command contract
 
@@ -48,6 +200,8 @@ remain inside the full model. It does not use VehicleSim's built-in maneuver.
 
 The speed adapter applies exclusive accelerator/brake pedals in [0, 1].
 `fmu_pedal_gain` is a proportional driver gain, not a commanded acceleration.
+The brake pedal is capped at regen and the spring brake overrides both
+pedals; see [Brakes](#brakes).
 The P-only driver can settle below the requested speed, and brake demand
 fades as speed approaches zero. Stops can take longer than in the kinematic
 plant; do not reuse its stopping-distance baseline.
@@ -63,7 +217,7 @@ height), projected into XY. It exports heading and twist from the chassis
 frame. The loader checks that reference against the canonical vehicle.
 Roll, pitch and suspension remain internal; the ROS interface is planar. One fixed map transform places the native start at the requested
 ROS pose. The adapter does not integrate yaw rate or velocity to invent pose.
-The simulation clock starts at ROS time 1 s, while the FMU starts at 0 s;
+In MVS mode the simulation clock starts at ROS time 1 s, while the FMU starts at 0 s;
 accepted step increments are identical.
 
 The loader rejects altered artifact/vehicle/tire bytes and a different BobSim
@@ -73,6 +227,122 @@ the manifest with study outputs; CSV alone does not carry the FMU hash.
 The commit check trusts only the selected BobSim path for that Git command,
 so a container can read a host-owned mount. It reports Git's diagnostic if
 the checkout is missing or unreadable. It does not change global Git settings.
+
+## Brakes
+
+Orion brakes with rear regen in normal driving. Its emergency brake (EBS)
+is a spring preloading the pedal behind a front line valve that opens when
+the hardware safety loop drops
+([on-car architecture](../../../docs/plans/on-car-architecture.md)). The
+plant models both on the FMU's inputs, not in pursuit, so the controller's
+command and the car's response stay separate
+([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The
+numbers are the requirements in `lhr_vehicle`'s
+[`brakes`](../lhr_vehicle/README.md#brakes): regen gives at most
+3 m/s², and the spring brake comes on after its whole 200 ms reaction
+allowance, sized to just clear its 6 m/s² floor. These are close to the
+slowest stops the car is allowed to make, which is what the fault matrix's
+stop-distance formula assumes.
+
+The FMU's only brake input is the friction pedal. Its VCU has a regen path,
+but the build compiles it off (`vcu.enableRegenerativeBraking` is false).
+BobLib scales the pedal to one combined torque,
+`pVehicle.controller.mechanicalBrakeTorqueLimit` (1500 N·m in the 11/29
+artifact; `pVehicle.pVCU.…` in older exports), and splits that torque by
+the compiled front bias, `pVehicle.brakes.frontBrakeBias`. The loader reads
+the start values of both from the artifact. It refuses an artifact that
+lacks them, has regen on, or has a bias that differs from
+`vehicle/vehicle.yml`. Both brakes are therefore pedal torques sized
+as mass × deceleration × wheel radius. The mass comes from the FMU's own
+vehicle file: every body, the driver that BobSim keeps in the model, and
+the tires, halfshafts, differential and motor rotor referred to the wheel.
+The provenance message records the sizing under `brakes`.
+
+- **Service braking.** The proportional driver keeps its gain, but its brake
+  pedal stops at the regen torque. When the mission completes, pursuit
+  commands speed 0 at once, and it does the same in `EMERGENCY`; the
+  plant's command timeout does too. Each of these is a speed step, so it
+  now brakes at 3 m/s², and a stop after the finish takes about v²/6 m. The
+  11/29 gate stops of 4.38 m (autocross) and 4.20 m (acceleration) match
+  that. Before, the pedal asked for several times the grip of the tires.
+- **EBS.** When the EBS fires, the accelerator and the regen go to zero at
+  once, because the open loop removes torque enable. Nothing brakes for
+  `ebs_reaction_s`. Then the pedal holds a fixed spring torque until a
+  reset. The controller's command has no effect during this time. The
+  torque is sized for `EBS_SIZING_MARGIN` (1.05) times `ebs_decel_mps2`,
+  6.3 m/s² on paper. Sized exactly for the floor, the 11/29 artifact gave a
+  5.956 m/s² mean, because the vehicle file misses some of the inertia the
+  brakes spin down. The 5% covers that error, the way a spring is sized to
+  clear its floor. The plant does not regulate on the measured
+  deceleration: a real spring cannot, and doing so would hide a sizing
+  error. A sizing error larger than the margin shows up as a native test
+  failure.
+
+The interface has one pedal and a compiled axle split, so there are these
+approximations:
+
+- Regen acts on the rear axle, but the sim's service brake puts 84% of its
+  torque on the front. Straight-line stops match. Braking in a corner is
+  more stable in the sim than on the car. Rear-only regen is the reason
+  that requirement SB5 caps it.
+- The spring brake acts on the front circuit only, but the sim's EBS puts
+  16% of its torque on the rear. The total deceleration and the stop
+  distance match. The front wheels have more lockup margin in the sim.
+- The model does not include regen fade near standstill (an open check on
+  VCU behavior below about 5 km/h) or the regen limit at high state of
+  charge.
+- The EBS torque starts as a step after a dead time. It is not a pressure
+  rise.
+
+Follow-up: the artifact already carries what a closer model needs. With
+`vcu.enableRegenerativeBraking` on, `pVehicle.controller.regenTorqueLimit`
+(220 N·m at the motor) and `regenBrakeBlend` would put service braking on
+the rear motor, and a front bias of 1.0 would make the EBS front-only.
+They are fixed parameters, not inputs: the session could set them before
+initialization, or a rebuild could bind them. Either way needs a check that
+the VCU honors them under pedal control. Until then the pedal cap above
+stands in.
+
+### What fires the EBS
+
+On the car, the hardware loop opens. The plant stands in for that loop
+([`brakes.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/brakes.py)).
+It reads what the stack publishes, and the reason goes on the report:
+
+| Reason | Input | Why |
+| --- | --- | --- |
+| `safety_latch` | `true` on `/lhr/mission/emergency` | `safety_node` maps a latched fault onto the loop |
+| `mission_emergency` | `EMERGENCY` on `/lhr/mission/status` | The emergency state is the EBS state |
+| `heartbeat_lost` | No `/lhr/safety/heartbeat` for `ebs_heartbeat_timeout_s` | The watchdog catches a dead or hung `safety_node` |
+
+A lost heartbeat brakes with everything the car has, the spring brake
+included. That is the intended design (Gray, 11/29), not a stand-in. The
+[on-car architecture](../../../docs/plans/on-car-architecture.md) still
+has the VCU watchdog only drop torque enable when the Jetson heartbeat
+stops, which lets the car coast, while only the relay chain opens the
+front valve. That page has to be reconciled with ELC so the car brakes
+too. No hardware number exists for the watchdog yet, so the 0.25 s default
+is the gap that `mission_manager` already refuses at arming: five missed
+beats at 20 Hz. The latch and the watchdog
+count only in `READY` and `DRIVING`. `safety_node` and `mission_manager`
+use the same rule, so the tail of a trip after a reset cannot brake the
+next run. The last mission status persists, so a dead `mission_manager`
+still counts as armed. After `MISSION_STALE`, the latch should now stop the
+car on this plant
+([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
+watchdog arms on the first heartbeat. Without `safety:=true`, only an
+`EMERGENCY` status fires the EBS, and nothing does in normal running.
+
+The loop stays open until `mission_manager` goes from `EMERGENCY` to `OFF`
+on a reset. A heartbeat that comes back does not close it. Each change goes
+to the log and to transient-local `/lhr/sim/ebs` as JSON (`engaged`,
+`reason`, `fmu_time_sec`, `speed_mps`). Each record on
+`/lhr/sim/fmu_step_timing` also carries `ebs`, the reason or null.
+
+The watchdog counts plant time, as the command timeout does. In lockstep
+mode the plant reads each heartbeat before the next step. With
+`fmu_lockstep:=false`, a slow plant can do several steps for one clock
+message, and it can read a live heartbeat as late.
 
 ## Tests and limitations
 
@@ -87,10 +357,24 @@ LHR_TEST_FMU=/opt/lhr/simulation/out/fmu/OrionFMI.fmu \
 ```
 
 CI runs interface/error/provenance tests without building a large native FMU.
+`test_brakes.py` drives the real pedal mapping against a point mass that
+obeys only the FMU's pedal contract, and the real ROS node with an injected
+plant. It covers the regen cap, the EBS reaction and floor, each trigger,
+the reset, and a clean run that never fires the EBS.
 The native test skips unless `LHR_TEST_FMU` is set; if set, a missing or stale
 artifact fails. It covers waiting, launch, both steering directions, stopping and
-relaunch. It also checks that compiled aero references match our car rather
-than the different BobLib defaults. Launch tests evaluate flags and start the node with an injected
+relaunch. It also checks that compiled aero references and front brake bias match our
+car rather than the BobLib defaults. Its brake case checks the sizing on the
+compiled car. It ramps up to speed at 2 m/s² as pursuit does, because a
+speed step from rest fails the 11/29 artifact's solver within 0.04 s. The
+older launch case, which steps to 5 m/s after waiting, fails at 5.02 s as in
+the [earlier native result](../../../../simulation/docs/fmu.md#earlier-native-result-2026-11-06).
+Regen stays near 3 m/s². From more than 5 m/s, the EBS coasts
+through its reaction, its mean fully developed deceleration (80% to 10% of
+the onset speed) is at least 6 m/s², and it stops within the fault matrix's
+distance plus two steps for the tires to build force. A 4 s hold at
+standstill on the spring brake follows, which must step cleanly and stay
+under 0.5 m/s. Launch tests evaluate flags and start the node with an injected
 plant to check types and EKF routing without pretending to test physics.
 
 Any rejected FMI step or nonfinite state fails the process. Native resources
@@ -105,5 +389,6 @@ nonlinear iteration and recover with a smaller internal step; an accepted
 FMI step is the runtime boundary. Arm64 FMPy may also print that its optional
 logger proxy is unavailable; native solver messages are still visible.
 
-This is a Linux/CPU-specific development plant, not hardware correlation or
-proof of the full MVP gate. The MVP still selects Gazebo, EKF and noisy LiDAR.
+This is a Linux/CPU-specific plant, not hardware correlation or proof of a
+gate pass. The Sim v2 gate stack selects it; the MVP gate ran on the Gazebo
+plant.

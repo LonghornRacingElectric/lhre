@@ -1,8 +1,12 @@
 # The gate stack (#201, #237): every gated run of run_gate.sh and
 # run_faults.sh launches with these arguments, one per line. A run that needs
 # a different stack, such as a truth-stack baseline, names its own arguments
-# in the runner instead, where a test can see it. plant:=fmu joins this list
-# once #221 and #222 land.
+# in the runner instead, where a test can see it. Both runners put the stack
+# after EXTRA, and ros2 launch keeps the last value of a repeated argument,
+# so EXTRA cannot change a line here. plant:=fmu needs the FMU artifact, the
+# BobSim checkout it was built from and fmpy (README.md, "What a gated run
+# needs").
+plant:=fmu
 perception:=lidar
 estimator:=ekf
 safety:=true

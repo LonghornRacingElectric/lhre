@@ -10,6 +10,7 @@
 #   BobSim:    derived from VMOD's BobDyn/BobSim vehicle.yml for Orion
 #              (schema boblib.vehicle.v1), via dyn_py's parameter helpers
 #   ASSUMED:   sim placeholder; measure on the car and replace
+#   REQUIRED:  a requirement the car's design must meet, not a measurement
 schema: lhr.vehicle.v1
 vehicle:
   name: orion
@@ -42,7 +43,35 @@ steering:
 limits:
   max_speed_mps: 15.0       # ASSUMED (kinematic sim command clamp)
 
+brakes:
+  # Decided with DYN 9/27: rear regen is the service brake, and a spring
+  # preloading the pedal behind a front line valve that opens on power loss
+  # is the emergency brake (EBS). The numbers are the requirements on that
+  # design (Autonomous Orion Requirements in Notion), not measurements; the
+  # FMU plant brakes at them (lhr_sim_fmu). Replace with measured values.
+  # SB2 asks for at least 3 m/s^2 of regen; SB5 puts rear-only lockup at
+  # 0.35 to 0.5 g and the regen cap below it, so the sim caps service
+  # braking at the 3 m/s^2 the car is required to have.
+  service_max_decel_mps2: 3.0  # REQUIRED (SB2, SB5)
+  # EB4: at least 6 m/s^2, target 8; front-circuit-only tops out near 6 to
+  # 7.5. The sim sizes its spring just over this floor (lhr_sim_fmu).
+  ebs_decel_mps2: 6.0          # REQUIRED (EB4)
+  # EB3: deceleration starts within 200 ms of the trigger. The sim waits the
+  # whole allowance with neither drive nor brake torque.
+  ebs_reaction_s: 0.2          # REQUIRED (EB3)
+
 sensors:
+  # Mid-360 IMU: ICM40609, approximated with TDK DS-000330 rev 1.2.
+  # Noise densities are datasheet values; bandwidth and bias distribution
+  # are assumptions documented in lhr_vehicle/README.md.
+  imu:
+    update_rate_hz: 100.0  # Existing Gazebo acquisition cadence.
+    noise_bandwidth_hz: 50.0  # ASSUMED one-sided Nyquist bandwidth.
+    gyro_noise_density_rad_s_sqrt_hz: 0.00007853981633974483  # 4.5 mdps/sqrt(Hz)
+    accel_noise_density_m_s2_sqrt_hz: 0.000980665  # 100 ug/sqrt(Hz)
+    gyro_bias_stddev_rad_s: 0.005817764173314432  # ASSUMED 1 deg/s / 3.
+    accel_bias_stddev_m_s2: 0.13075533333333333  # ASSUMED 40 mg / 3.
+
   # Positions in base_link. The IMU is at the chassis link origin (half the
   # wheelbase forward, chassis_z_m up) and is derived from that, not listed here.
   lidar:

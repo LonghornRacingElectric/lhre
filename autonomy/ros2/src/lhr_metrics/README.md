@@ -33,7 +33,7 @@ runs can be compared without guessing which geometry or gate was used.
 | Provenance | `vehicle_sha256`, `git_sha`, `scenario`, `plant` |
 | Scenario | `seed`, `track_style`, `num_waypoints`, `mission`, `perception`, `start_on_track`, `start_finish_cones` |
 | Sensor | `lidar`, `mount_pitch_rad`, `elevation_profile`, `return_profile`, `stack_window_sec`, `min_cluster_points`, `ground_z_min`, `fov_deg`, `max_range_m`, `noise_std_m`, `false_negative_rate`, `motion_distortion`, `clutter_profile` |
-| Estimator | `estimator`, `gyro_bias`, `wheel_scale_error`, `lidar_classify_sides`, `mean_pos_error`, `max_pos_error`, `mean_yaw_error` |
+| Estimator | `estimator`, `imu_noise`, `gyro_bias`, `wheel_scale_error`, `lidar_classify_sides`, `mean_pos_error`, `max_pos_error`, `mean_yaw_error` |
 | Control | `lookahead_dist`, `a_lat_max`, `v_min`, `v_max`, `max_accel`, `max_decel` |
 | Reference | `reference_sha256`, `reference_source`, `reference_length_m`, `reference_world`, `reference_closed` |
 | Scoring | `course_sha256`, `footprint_model`, `sweep_step_m`, `off_track_threshold`, `start_radius`, `min_lap_time`, `min_progress_fraction`, `lap_start_speed`, `max_odom_gap_sec` |
@@ -120,12 +120,13 @@ scene boundary strips. Whole-vehicle checks additionally cover translation
 and shortest-angle yaw interpolation between continuous observations; see below.
 Neither assumes an unobserved nonlinear trajectory between real sensor samples.
 Closed references must enclose nonzero area; collinear or degenerate loops
-are rejected. This scorer does not judge a multi-loop skidpad route. An open
-reference supports CTE/progress but never publishes a circuit lap.
+are rejected. An open reference supports CTE/progress but never publishes a
+circuit lap. Skidpad has [its own scoring](#skidpad).
 
 The accepted flag is published once on `/lhr/metrics/lap_complete`, which
 the mission manager latches. Autocross `FINISHED` without a verified lap is
-recorded as `invalid_completion` and fails. The mission manager then
+recorded as `invalid_completion` and fails, as is a skidpad `FINISHED`
+without this node's own lap sequence ([below](#skidpad)). The mission manager then
 publishes `/lhr/mission/complete` and pursuit brakes to a stop before
 FINISHED; this node never feeds reference geometry to control.
 
@@ -221,7 +222,7 @@ Beyond `RUN_PARAMS`, which only ever reach the CSV:
 | `off_track_threshold` | 2.0 | Legacy progress continuity scale, metres; road width comes from truth boundaries |
 | `start_radius` | 2.0 | Half-width of the fixed crossing gate, metres |
 | `reference_world` | empty | Generated SDF truth source; empty waits for scene markers |
-| `reference_closed` | true | Include closure and circuit laps; launch defaults false for acceleration |
+| `reference_closed` | true | Include closure and circuit laps; launch defaults false for acceleration and skidpad |
 | `min_progress_fraction` | 0.98 | Minimum signed course progress before a gate crossing |
 | `lap_start_speed` | 0.1 | Minimum speed to start the simulation-time timer, m/s |
 | `max_odom_gap_sec` | 1.0 | Largest gap allowed during a scored circuit |
@@ -236,7 +237,45 @@ start-zone arming. Both launchers expose the scoring arguments with explicit
 ROS types. Gazebo resolves an empty `reference_world` argument to its selected
 world; MVS keeps the node's empty default and waits for scene truth. Both
 launchers default `reference_closed=false` when mission or track style is
-`acceleration`; an explicit override is still honored.
+`acceleration`, and Gazebo also for `skidpad`; an explicit override is still
+honored.
+
+## Skidpad
+
+Paired boundaries do not fit a figure eight: its blue and yellow rings are
+not pairs, so pairing them puts the "centerline" metres off the lane, and
+its route crosses itself, so a nearest-point progress jumps between laps.
+When `mission` or `track_style` is `skidpad`, `skidpad.py` scores the run on
+the rules layout instead ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)):
+
+- `skidpad_world` reads every cone of `reference_world` and refuses the run
+  unless they are the [rules layout](../lhr_trackgen/README.md#skidpad) at
+  the origin, as `generate_world.py` writes it. Scoring against a layout the
+  world does not have would score a different course.
+- The course (`SkidpadCourse`) is the two 3.0 m annuli plus the 3.0 m entry
+  and exit lanes. The same padded, swept car box as every other course is
+  off course when any point of its outline leaves that area; the area's
+  holes are metres across, far bigger than the box, so the outline is
+  enough. Every cone, orange included, counts for contact.
+- Cross-track error is to the lane centerlines: the entry lane, both
+  circles at 9.125 m and the exit lane.
+- `SkidpadProgress` starts the clock like a lap would and keeps the stamp,
+  gap and continuity checks, but never completes a lap. The run ends on the
+  mission's FINISHED, which the mission manager reaches only after counting
+  2 right then 2 left laps.
+- That FINISHED is not taken on trust. The planner and the mission manager
+  count laps with the same `SkidpadLaps`, so a bug there would pass both.
+  `SkidpadTruthLaps` counts again on the scored odometry, which is truth
+  (the world sits at the origin, so the map frame is the layout frame), and
+  another way: from positions only, a lap is a forward crossing of the
+  timing line to the next, and its circle is the center the car swept once
+  round in between. FINISHED scores `mission_finished` only if that count is
+  exactly right, right, left, left; otherwise `invalid_completion`, with the
+  laps it saw in `lap_invalid_reason` (`skidpad_laps_RRL`, `skidpad_laps_none`).
+
+`test/test_skidpad_scoring.py` covers the world check, the course edges,
+contact, progress, the truth lap count (order, short and long sequences,
+jitter) and whole scored runs, including a FINISHED that truth contradicts.
 
 ## How a run ends
 
@@ -252,7 +291,7 @@ still exiting zero.
 | `timeout` | `timeout_sec` of sim time passed | 1 |
 | `hung` | The clock stood still for `timeout_sec` wall seconds | 1 |
 | `interrupted` | Ctrl+C | 1 |
-| `invalid_completion` | Autocross finished without a verified circuit | 1 |
+| `invalid_completion` | Autocross finished without a verified circuit, or skidpad without 2 right then 2 left laps on the scored odometry | 1 |
 | `invalid_lap` | Scoring continuity or course check invalidated the run | 1 |
 
 `timeout_sec` counts the node's clock, which is sim time under
@@ -272,7 +311,7 @@ changing for a slower plant; pass `timeout_sec:=...` only for a run that
 needs more than 120 sim seconds.
 
 `mission_finished` is what lets missions with no lap record a row, which
-the 75 m acceleration run needs.
+the 75 m acceleration run and the skidpad need.
 
 In `mvs_demo.launch.py` the metrics process exiting emits a launch
 shutdown, so the run ends on its own.
@@ -330,7 +369,7 @@ adds truth-based circuit progress, halt observations and map consistency.
 `truth_odom_topic` selects truth for all course scoring and enables the
 position and yaw error columns for the separate estimate.
 They remain blank without a truth stream. The CSV includes `estimator`,
-`gyro_bias`, `wheel_scale_error`, and `lidar_classify_sides` alongside the
+`imu_noise`, `gyro_bias`, `wheel_scale_error`, and `lidar_classify_sides` alongside the
 existing run parameters. Distance-weighted CTE and run outcome checks remain
 active. Error accumulation starts only after driving/scoring onset and excludes
 stationary READY observations. Each estimate is compared with truth
@@ -341,3 +380,26 @@ scored scheduling, since a 0.1 s stall at 5 m/s reads as 0.5 m of error
 ([#165](https://github.com/LonghornRacingElectric/lhre/issues/165)).
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+For Gazebo, `imu_noise` identifies native six-axis noise/startup bias and
+`gyro_bias` is an additional signed offset applied to the physics z gyro.
+`imu_seed` records Gazebo's random seed (default `1`), independently of the
+track `seed`. It applies to all native Gazebo randomness. The shared metrics
+default matches Gazebo launch; other plants leave this provenance field at
+`1` and do not use it. `imu_noise` defaults to `false` in both node and launch.
+The noise-free control disables nominal noise and startup bias; it does not
+cancel an explicitly requested bias fault. Other plants retain their own
+sensor models. The vehicle SHA identifies the density/bandwidth/bias settings.
+
+## Imported circuit references
+
+[Competition worlds](../lhr_gazebo/worlds/competition/README.md) carry a
+hash-bound `.reference.json`. `world_centerline` reads its explicit inferred
+route; `world_geometry` repeats source boundary indices to express unequal
+cone counts as contiguous road strips. All original physical cones remain
+in the collision list exactly once. Metrics uses that road and the explicit
+route independently; it never pairs perceived cones to create truth.
+
+Missing sidecars, mismatched world bytes or edited reference metadata are
+errors, rather than a fallback to a different centerline. Legacy generated
+worlds retain their paired-midpoint reference and need no sidecar.
