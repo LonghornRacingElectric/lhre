@@ -7,8 +7,8 @@
 # from fault_injector. Bags go to $OUT/bags (never into git,
 # see testing/README.md) and analyze_run.py writes one row per run to
 # $OUT/results.csv (a rerun replaces its row); summarize.py turns that into
-# $OUT/summary.md. The defaults are the Sim v2 fault matrix; its plant comes
-# from stack.args like the rest of the stack.
+# $OUT/summary.md. The defaults are the Sim v2 fault matrix, on the FMU plant
+# that stack.args selects (the gate README says what a run needs).
 #
 #   ../testing/tools/fault_injection/run_faults.sh
 #   CASES="ekf_kill lidar_drop" SPEEDS=5 REPEATS=1 CLEAN_SEEDS= \
