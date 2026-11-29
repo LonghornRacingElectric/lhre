@@ -18,7 +18,7 @@ a fail.
 | | MVP (10/28) | Sim v2 | Why |
 | --- | --- | --- | --- |
 | Plant | Gazebo's own dynamics | Orion's BobLib FMU drives the Gazebo car; Gazebo only renders sensors ([#202](https://github.com/LonghornRacingElectric/lhre/issues/202), [#203](https://github.com/LonghornRacingElectric/lhre/issues/203)) | Tires, brakes, motor and actuator response come from the real car's model |
-| Braking | Wheels follow the speed command exactly | Regen-only service braking and the spring-brake EBS on the FMU's inputs ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)) | Stop distances mean something |
+| Braking | Wheels follow the speed command exactly | On the FMU's inputs ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)): service braking capped at 3 m/s² of regen, and the spring-brake EBS at the 6 m/s² floor after its 0.2 s reaction, fired by the safety latch, `EMERGENCY` or a lost heartbeat ([brakes](../../ros2/src/lhr_sim_fmu/README.md#brakes)) | Stop distances mean something |
 | IMU and wheel speeds | Gazebo's noise-free IMU; wheel speeds from the truth pose, no slip | From the FMU, with noise and bias ([#205](https://github.com/LonghornRacingElectric/lhre/issues/205), [#171](https://github.com/LonghornRacingElectric/lhre/issues/171)) | The EKF gets the job it will have on the car |
 | LiDAR | VLP-16 grid | `lidar_source:=mid360`, the vendor scan pattern ([#206](https://github.com/LonghornRacingElectric/lhre/issues/206)) | The car's sensor |
 | Cone color | Waived | Camera fusion on ([#206](https://github.com/LonghornRacingElectric/lhre/issues/206)) | Passed 18 of 18 on 11/1; now the default |
@@ -128,13 +128,18 @@ above. Run with the [fault tools](../../testing/tools/fault_injection/README.md)
 
 Using the trip-time limit instead of the measured trip time closes the gap
 the 11/1 matrix showed: a slow check got a longer allowed stop and still
-passed. IMU and wheel-speed dropouts joined the matrix with their checks
+passed. The FMU plant fires its EBS on the latch, coasts for the 0.2 s
+reaction, then brakes at exactly the 6 m/s² floor. The formula's 0.2 s
+pays for that reaction; message and step latency come out of the margin
+between T and the measured trip time. IMU and wheel-speed dropouts joined the matrix with their checks
 ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)). A dead
 `mission_manager` trips `MISSION_STALE`
 ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)) but has no
-case yet: the sim stops the car through `mission_manager` itself, so nothing
-stops it once that node is dead. It joins when the sim models the hardware
-loop the heartbeat feeds ([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)).
+case yet: the Gazebo plant stops the car through `mission_manager` itself, so
+nothing stops it once that node is dead. The FMU plant now stands in for the
+hardware loop the heartbeat feeds, and its EBS should fire on the
+`MISSION_STALE` latch. The case joins after a closed-loop run confirms that
+([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)).
 
 ## Gaps in the sim
 

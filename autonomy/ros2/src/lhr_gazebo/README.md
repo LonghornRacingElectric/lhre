@@ -65,6 +65,7 @@ tools still use their ROS domain.
 | `fmu_path` | empty | Artifact and adjacent manifest; see the FMU package |
 | `fmu_pedal_gain` | 0.1 | Proportional speed-to-pedal gain, recorded only for FMU runs |
 | `fmu_command_timeout_sec` | 0.5 | Simulation seconds before braking on expired commands |
+| `fmu_ebs_heartbeat_timeout_s` | 0.25 | Simulation seconds of `/lhr/safety/heartbeat` silence, once armed, that fire the spring brake |
 | `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |
 | `fmu_startup_timeout_sec` | 60.0 | Total wall seconds for readiness and the first applied pose |
 | `fmu_step_timeout_sec` | 30.0 | Wall seconds allowed for a coordinated FMU state after startup |
@@ -81,6 +82,17 @@ continues to compare feedback with the unmodified controller command.
 `adapter_cmd_timeout_s` applies only to the Gazebo plant. The FMU instead
 uses `fmu_command_timeout_sec` and proportional braking, so command-loss
 stopping distances are plant-specific.
+
+Braking is plant-specific too. The FMU plant caps service braking at regen
+and fires the spring-brake EBS when the safety loop would open: on
+`safety_node`'s latch, on `EMERGENCY`, or on a lost heartbeat
+([brakes](../lhr_sim_fmu/README.md#brakes),
+[#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The Gazebo plant has
+neither. Its wheels still follow the speed command exactly, so its stops,
+including emergency stops, stay optimistic. Use `plant:=fmu` for any stop
+distance that has to mean something; the Sim v2 gate and fault matrix do.
+Both perception branches forward `fmu_ebs_heartbeat_timeout_s` to the plant
+as a double.
 
 Until #205 supplies native FMU IMU/wheel outputs, EKF mode uses the existing
 noisy `inertial_sim` adapter on FMU truth, including synthesized IMU.

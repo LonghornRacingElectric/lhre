@@ -106,7 +106,8 @@ the hardware half of the loop exists.
   the gate scorer (`testing/tools/gate/score_gate.py`), not by metrics.
 - Once the mission completes, pursuit ramps the speed command down at
   `max_decel` and Gazebo's wheels follow it exactly, so sim stop distances
-  are optimistic until #199 adds a regen and spring-brake model.
+  are optimistic. #199 added a regen and spring-brake model to the FMU
+  plant that Sim v2 runs on; the Gazebo plant used here still stops this way.
 
 ## Waivers if something misses 10/28
 
