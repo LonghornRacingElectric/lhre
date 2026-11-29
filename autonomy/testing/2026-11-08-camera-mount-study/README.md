@@ -6,12 +6,36 @@ Where should Orion's ZED 2i sit relative to the Mid-360 on the main hoop?
 Companion to the [LiDAR mount study](../2026-11-08-lidar-mount-study/README.md)
 and follow-up to [#242](https://github.com/LonghornRacingElectric/lhre/issues/242).
 
-## Current direction — 2026-11-14
+## Selected simulation mount — 2026-11-29
 
-Study the ZED 2i **above the LiDAR on a shared stiff bracket**, on the
-centreline, initially comparing 0–10° nose-down pitch. This supersedes the
-below-LiDAR recommendation as the direction to investigate, not as a final
-mount pose. Helmet interference is deferred for this iteration.
+Place the ZED 2i rig centre at **(0.625, 0, 1.150) m in `base_link`**,
+with zero roll and yaw and **5° nose-down pitch** (+0.087266 rad).
+Use the centreline shared-bracket location, 16 mm forward and 90 mm above
+the fixed Mid-360 centre. The earlier 1.125 m rig centre put the lower
+edge of the pitched housing about 7 mm below the hoop top.
+
+Assuming the rig origin is the housing centre, the 30.3 mm height and
+43.1 mm depth give a vertical half-height of 16.97 mm at 5°. The housing
+spans 1.133–1.167 m, putting its bottom **18 mm above the 1.115 m hoop
+top**. Even at 10° down the bottom clears the hoop top by 16 mm. At nominal
+camera pitch the minimum vertical gap to the LiDAR housing is about 38 mm
+over the LiDAR's 4–10° adjustment range.
+
+At the nearest left track-edge sample (level with the nose tip, 1.5 m left
+of centreline), rays from both lenses to all five cone slices clear the
+study's Orion mesh and project inside the image. Repeating the viewer's
+five-slice calculation at 4, 8 and 12 m past the nose gives left-image
+cone outline areas of 255, 90 and 45 px. These geometric estimates omit
+the driver, bracket and lighting. A rendered fusion run is still pending.
+
+The housing top is about 52 mm above the hoop top, outside the envelope
+assumed in [#242](https://github.com/LonghornRacingElectric/lhre/issues/242).
+This selects the simulation pose. Hardware approval still needs an envelope
+review, a bracket and helmet clearance check, and measured extrinsics.
+
+## Earlier above-LiDAR comparison — 2026-11-14
+
+The following pitch and clearance tables use the earlier 1.125 m rig centre.
 
 ### Fixed LiDAR, camera pitch recommendation
 
@@ -82,7 +106,7 @@ remains deferred. The working viewer draws neither LiDAR nor bracket.
 
 On 2026-11-15 the above-LiDAR camera pose was selected for simulation:
 (0.625, 0, 1.125) m, 5° down. `vehicle.yaml`, the generated stereo model and
-stationary target fixture now use it. The LiDAR position and nominal
+stationary target fixture used that pose until the 11/29 height change. The LiDAR position and nominal
 orientation are unchanged. Physical bracket acceptance, a new disparity
 measurement and the full fusion gate remain pending.
 
@@ -132,8 +156,7 @@ python3 build.py ../../../ros2/src/lhr_vehicle/meshes/orion.stl \
 
 Open the generated page in a browser with internet access for its pinned
 Three.js/BVH dependencies and fonts. The shared car mesh is embedded. The
-generated HTML is ignored by git. The working viewer now opens at the provisional above-LiDAR pose; it no
-longer matches the original attachment. See [viewer provenance](viewer/README.md).
+generated HTML is ignored by git. The working viewer opens at the selected above-hoop pose. See [viewer provenance](viewer/README.md).
 
 ## Above or below the LiDAR
 
@@ -273,7 +296,7 @@ the envelope in this layout. The viewer alone cannot settle this packaging.
   design source; this page preserves its recommendation and reported results.
 - **Artifact:** [Orion Camera Placement](https://claude.ai/artifact/ATy1MdmPQi7G36eYykjWZd),
   source study's 11/8 viewer, archived from its Notion HTML attachment on
-  2026-11-09. Local rebuild matches the original bytes. No browser-based
+  2026-11-09. The working template has since changed. No browser-based
   sweep or raw sim/field campaign was performed for this import.
 - **Car geometry:** the shared `orion.stl` mesh described in the
   [LiDAR study](../2026-11-08-lidar-mount-study/README.md#method-and-provenance).

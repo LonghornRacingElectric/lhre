@@ -155,11 +155,11 @@ tr.cur td { font-weight: 600; }
     <aside class="rail">
       <section class="card">
         <h2>Mount</h2>
-        <p>Above fixed LiDAR: camera at 1.125 m, LiDAR stays at 1.060 m. Compare camera pitch; CAD clearance pending and LiDAR housing is not drawn.</p>
+        <p>The simulated camera sits above the main hoop at 1.150 m. The LiDAR stays at 1.060 m. The mesh omits the bracket and LiDAR housing.</p>
         <div class="seg" role="group" aria-label="Mount position">
           <button id="m-nose" aria-pressed="false">Previous below-LiDAR</button>
           <button id="m-hoop" aria-pressed="false">Hoop, front face</button>
-          <button id="m-top" aria-pressed="true">Above LiDAR (provisional)</button>
+          <button id="m-top" aria-pressed="true">Above hoop (sim)</button>
         </div>
         <div class="field"><label for="px">Forward (CAD x)</label><output id="px-o"></output>
           <input type="range" id="px" min="-1.30" max="1.00" step="0.005"></div>
@@ -285,11 +285,11 @@ const IMG_W = 1280, IMG_H = 720, HFOV = 110, BASELINE = 0.12;
 const FX = IMG_W / 2 / Math.tan(HFOV / 2 * D2R), FY = FX, CX = IMG_W / 2, CY = IMG_H / 2;
 const VFOV = 2 * Math.atan(CY / FY) * R2D;
 const MIN_AREA = 25, MAX_RANGE = 20, EDGE_Y = 1.5;   // sample height 0.1625 m is slice 2's centre
-const BODY = { x: 0.043, y: 0.030, z: 0.175 };       // ZED 2i: 175 wide, 30 tall, 43 deep (mm)
+const BODY = { x: 0.0431, y: 0.0303, z: 0.1753 };    // depth, height, width (m)
 const MOUNTS = {
   nose: { x: 0.609 - WHEELBASE, z: 0.92 },           // previous below-LiDAR sim pose
   hoop: { x: -0.97, z: 1.085 },
-  top: { x: 0.625 - WHEELBASE, z: 1.125 },          // above fixed LiDAR at 1.060 m
+  top: { x: 0.625 - WHEELBASE, z: 1.150 },          // above fixed LiDAR at 1.060 m
 };
 const ORIENT = [0, 5, 10, 15, 20].map((p, i) => ({ key: 'p' + p, label: p ? `${p}° down` : 'Level', pitch: p, color: `--s${i + 1}` }));
 
@@ -524,7 +524,9 @@ function readouts(rg, res, line, shares) {
   document.getElementById('r-both').textContent = m1(st.both);
   document.getElementById('r-ok').textContent = okText(st);
   document.getElementById('r-fwd').textContent = pct(res.fwd);
-  const gap = HOOP_TOP - (state.z + BODY.y / 2);
+  const pitch = state.pitch * D2R;
+  const halfHeight = (BODY.y * Math.cos(pitch) + BODY.x * Math.abs(Math.sin(pitch))) / 2;
+  const gap = HOOP_TOP - (state.z + halfHeight);
   document.getElementById('r-hoop').textContent = `${Math.abs(gap * 1000).toFixed(0)} mm ${gap >= 0 ? 'below' : 'above'}`;
   yamlText = `stereo_camera:\n  position_m: [${(state.x + WHEELBASE).toFixed(3)}, 0.0, ${state.z.toFixed(3)}]\n  rpy_rad: [0.0, ${(state.pitch * D2R).toFixed(4)}, 0.0]`;
   document.getElementById('yaml').textContent = yamlText;

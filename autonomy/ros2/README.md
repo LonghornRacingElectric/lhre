@@ -68,8 +68,9 @@ flowchart LR
     ekf -- "/lhr/vehicle/odom + TF" --> upper["track_builder · pure_pursuit<br>mission_manager · metrics"]
 ```
 
-In Gazebo the IMU is the bridged physics sensor rather than a synthesized
-one, so `inertial_sim` only supplies wheel speeds there. Details and the
+With `plant:=gazebo`, Gazebo bridges its physics IMU and `inertial_sim` only
+supplies wheel speeds. With `plant:=fmu`, the adapter temporarily synthesizes
+both from FMU truth until native outputs land in #205. Details and the
 measured drift figures are in
 [`lhr_state_estimation`](src/lhr_state_estimation/README.md). Viz-only topics (`/lhr/sensor/cones_viz`,
 `/lhr/sensor/fov_viz`, `/lhr/track/centerline_markers`, `/lhr/control/lookahead`)
@@ -190,6 +191,11 @@ ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 
 ## Tests and CI
 
+CI installs `ros_gz_interfaces` for the FMU pose-follower message/service tests.
+It skips `ros_gz_sim` and `ros_gz_bridge`, so these unit tests do not launch
+Gazebo or need a display. Native FMU and rendered-sensor checks remain opt-in.
+
+
 ```bash
 colcon test                     # from ros2/, after a build
 colcon test-result --verbose    # prints the failures
@@ -207,6 +213,14 @@ on the `ros:jazzy-ros-base` image for every PR that touches `autonomy/`,
 Dependencies are installed from each package's `package.xml` with `rosdep`,
 so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
 nothing there launches a simulator.
+
+The image is pinned by digest, so an upstream rebuild of
+`ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
+newer image, read the current digest of the `jazzy-ros-base` tag on
+[Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
+replace the `@sha256:` in the job's `container:` line, and land that alone
+so a break points at the image. `apt-get` and `rosdep update` still fetch
+at run time, so the package versions inside the image can still move.
 
 The ament linters are stricter than plain flake8. What trips people up:
 
@@ -291,7 +305,7 @@ launch lists what it takes:
 ./scripts/run_gazebo_demo.sh perception:=lidar estimator:=ekf safety:=true  # trip the mission on stack faults (lhr_safety)
 ```
 
-The `track_style` argument selects the track generator (`oval`, `autocross`, `acceleration` or `simple`). The world SDF is auto-resolved from `track_style` + `seed` (e.g. `oval_seed1.sdf`). Pre-generated worlds are installed by colcon from `worlds/*.sdf`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1` and `acceleration_seed1`. The acceleration layout ignores the seed and always runs the acceleration mission; `mission:=acceleration` on any other track is an error. A missing world is an error that names the generate command, never a substitute world. `simple` has no pre-generated world, so run `./scripts/generate_gazebo_world.sh --style simple --seed 1` and rebuild first. Acceleration is Gazebo-only for now: `mvs_demo.launch.py` neither forces the mission nor gives the track builder the course's pairing width ([lhr_demo](src/lhr_demo/README.md)).
+The `track_style` argument selects a generator (`oval`, `autocross`, `rules_autocross`, `acceleration` or `simple`) or a fixed layout. The seven [extreme courses](src/lhr_gazebo/worlds/README.md#extreme-autocross-set) are `extreme_narrow`, `extreme_hairpin`, `extreme_decreasing`, `extreme_slalom_chicane`, `extreme_doubleback`, `extreme_500m` and `extreme_combined`. They use seed 1. The imported `amz_fsg` and `amz_fsi` also use seed 1 and require acknowledgement of their envelope flags; see [competition layouts](src/lhr_gazebo/worlds/competition/README.md). The world SDF is auto-resolved from `track_style` + `seed` (e.g. `oval_seed1.sdf`). Pre-generated worlds are installed by colcon from `worlds/*.sdf`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1`, `acceleration_seed1` and one world per extreme and imported layout. The acceleration layout ignores the seed and always runs the acceleration mission; `mission:=acceleration` on any other track is an error. A missing world is an error that names the generate command, never a substitute world. `simple` has no pre-generated world, so run `./scripts/generate_gazebo_world.sh --style simple --seed 1` and rebuild first. Acceleration is Gazebo-only for now: `mvs_demo.launch.py` neither forces the mission nor gives the track builder the course's pairing width ([lhr_demo](src/lhr_demo/README.md)).
 
 The track builder's eight chaining parameters are also launch arguments in
 both `perception:=sim` and `perception:=lidar`: `chaining_alg`, `min_step_m`,
@@ -437,7 +451,7 @@ flowchart TB
 
 | Component | Kinematic | Gazebo (`perception:=sim`) | Gazebo (`perception:=lidar`) |
 |-----------|-----------|----------------------------|------------------------------|
-| Cone source | `publish_cones` | `publish_cones` (reused) | Gazebo GPU LiDAR or world-backed Mid-360 caster |
+| Cone source | `publish_cones` | `publish_cones`, or `world_cones` for imported layouts | Gazebo GPU LiDAR or world-backed Mid-360 caster |
 | Perception | `sensor_sim` (FOV filter) | `sensor_sim` (reused) | `lidar_cone_detector` (pointcloud clustering) |
 | Physics / vehicle | `sim_kinematic` | Gazebo | Gazebo |
 | `track_builder` pairing | boundary (Delaunay) | boundary (Delaunay) | boundary, including side inference and camera fusion |
@@ -540,7 +554,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 
 | Topic | Type | Description |
 |-------|------|-------------|
-| `/lhr/track/cones` | `visualization_msgs/MarkerArray` | Left (`left_cones`) and right (`right_cones`) cone markers (ground truth). Blue and yellow, plus orange gate and lane cones on the acceleration course; the namespace is the side, the color is only for display |
+| `/lhr/track/cones` | `visualization_msgs/MarkerArray` | Ground-truth physical cone markers: `left_cones` and `right_cones`, plus orange gate/lane cones on acceleration. Imported `world_cones` uses `start_finish` for its orange cones; colors are available as marker metadata |
 | `/lhr/sensor/cones_detected` | `visualization_msgs/MarkerArray` | Cones detected by sensor sim (accumulated, FOV-filtered) |
 | `/lhr/sensor/cones_viz` | `visualization_msgs/MarkerArray` | All cones: detected = bright, unseen = dim/transparent |
 | `/lhr/sensor/fov_viz` | `visualization_msgs/MarkerArray` | Sensor FOV frustum visualization |
@@ -569,7 +583,9 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
 | `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack) |
-| `/lhr/sim/provenance` | `std_msgs/String` | Latched JSON naming the BobSim commit and vehicle-file hashes (`plant:=bobsim`) |
+| `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
+| `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
+| `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status |
 | `/lhr/sim/fault` | `std_msgs/String` | Latched fault start and end events (`<edge> <kind> <expect>`) from `fault_injector` (Gazebo, `fault:=<kind>`) |
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
@@ -587,8 +603,9 @@ flowchart LR
 ```
 
 `map -> base_link` is broadcast by the kinematic stack's plant
-(`sim_kinematic`, or `sim_bobsim` under `plant:=bobsim`); in Gazebo by the
-`OdometryPublisher` plugin, bridged from `/model/fsae_vehicle/tf` to `/tf`.
+(`sim_kinematic`, `sim_bobsim` under `plant:=bobsim`, or `sim_fmu` under
+`plant:=fmu`). The default Gazebo plant instead uses `OdometryPublisher`,
+bridged from `/model/fsae_vehicle/tf` to `/tf`; Gazebo FMU mode uses FMU truth.
 Under `estimator:=ekf`, `ekf_node` broadcasts it from the estimate and the
 simulator's copy is remapped to `/tf_truth`, so tf never holds two
 disagreeing poses for one frame.
@@ -616,7 +633,7 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 | `seed` | `1` | Random seed for track generation |
 | `frame_id` | `"map"` | TF frame |
 | `publish_hz` | `5.0` | Publishing rate (Hz) |
-| `track_style` | `"autocross"` | Generator: `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
+| `track_style` | `"autocross"` | Generator or fixed layout: the seven `extreme_*` styles listed above, `rules_autocross`, `amz_fsg`, `amz_fsi`, `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
 | `num_waypoints` | `10` | Number of waypoints around the loop (autocross only) |
 | `radius_m` | `25.0` | Base radius of the track (autocross only) |
 | `jitter_m` | `10.0` | Radial jitter per waypoint (autocross only) |
@@ -876,6 +893,7 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 | `fault` | `""` | Fault kind; launch argument `fault`, empty starts no injector |
 | `fault_after_s` | `30.0` | Seconds after the mission first reports `DRIVING` |
 | `fault_duration_s` | `0.0` | How long the fault lasts; `0` is until shutdown |
+| `fault_min_speed_mps` | `0.0` | Also wait until the plant odometry (`/lhr/sim/plant_odom`, wired by the launch) reads at least this speed; `0` is any speed. NaN, infinite or negative values fail at startup |
 
 ### lhr_perception (lidar_cone_detector)
 
@@ -1045,8 +1063,14 @@ for the contact model and off-track-distance uncertainty.
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
 | `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age is checked |
 | `monitor_lidar` | `true` | Check LiDAR age (the Gazebo launch sets it from `perception`) |
+| `imu_topic` | `"/lhr/imu/data"` | IMU whose age is checked, and whose gyro the yaw-rate fallback reads |
+| `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
+| `monitor_imu`, `monitor_wheels` | `true` | Check the EKF's inputs (the Gazebo launch sets both from `estimator`) |
 | `lidar_timeout_s` | `0.3` | Cloud age (s) that counts as stale, about three missed frames |
 | `odom_timeout_s` | `0.25` | Odometry age (s) that counts as stale |
+| `imu_timeout_s` | `0.25` | IMU age (s) that counts as stale; 100 Hz in Gazebo |
+| `wheel_timeout_s` | `0.25` | Wheel-speed age (s) that counts as stale; 50 Hz in Gazebo |
+| `mission_timeout_s` | `0.5` | Mission-status age (s) that counts as a dead `mission_manager` while the last state was `READY` or `DRIVING`; it publishes at 10 Hz |
 | `cmd_timeout_s` | `0.25` | Control command age (s) that counts as stale; the controller publishes at 20 Hz once it has a mission status |
 | `max_position_std_m` | `0.0` | Largest pose standard deviation (m) before the EKF counts as diverged; 0 is off, the default until GNSS bounds the EKF's covariance |
 | `max_speed_factor` | `1.5` | Speed above this multiple of `vehicle.yaml`'s top speed counts as diverged |
@@ -1062,14 +1086,23 @@ for the contact model and off-track-distance uncertainty.
 | `steer_window_s` | `1.0` | Yaw-rate fallback: how long (s) a mismatch must last before it trips |
 
 The Gazebo launch exposes every threshold as `safety_<param>` and starts
-the node only with `safety:=true`. `monitor_lidar` follows `perception`, and
-`rate_hz`, `lidar_topic`, `steering_measured_topic` and
-`require_steer_measurement` are not launch arguments; the package README says
-why. See [lhr_safety](src/lhr_safety/README.md)
+the node only with `safety:=true`. `monitor_lidar` follows `perception`,
+`monitor_imu` and `monitor_wheels` follow `estimator`, and `rate_hz`, the
+topics and `require_steer_measurement` are not launch arguments; the package
+README says why. See [lhr_safety](src/lhr_safety/README.md)
 for what a trip does.
 
 The MVS launcher also accepts `plant:=fmu` for the optional
 [full BobLib vehicle](src/lhr_sim_fmu/README.md). Build its identified artifact
 with `make -C simulation fmu`. `fmu_path` selects the artifact and
-`fmu_pedal_gain` (0.1) sets the proportional driver gain. This is separate
-from Gazebo dynamics and does not change the MVP plant choice.
+`fmu_pedal_gain` (0.1) sets the proportional driver gain. The Gazebo launcher
+also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors.
+`fmu_lockstep:=true` (default in FMU mode) holds Gazebo between accepted
+20 ms plant steps. See the [timing setting and Mac measurements](src/lhr_sim_fmu/README.md#gazebo-timing-report).
+Startup waits for the world's clock and FMU readiness for at most
+`fmu_startup_timeout_sec` (60 wall seconds); subsequent FMU steps have a
+separate `fmu_step_timeout_sec` (30 wall seconds). Pose and steady-state
+world-control responses use `fmu_pose_timeout_sec` (5 wall seconds).
+The launch default stays the Gazebo plant; the gate and fault runners select
+`plant:=fmu` through the gate stack
+([what a gated run needs](../testing/tools/gate/README.md#what-a-gated-run-needs)).

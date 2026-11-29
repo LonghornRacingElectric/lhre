@@ -6,15 +6,11 @@ archived 2026-11-09. The two embedded mesh arrays are replaced by
 placeholders in `template.html`. `build.py` restores them from the shared
 Orion STL using the same millimetre quantization and packing as the
 [LiDAR viewer](../../2026-11-08-lidar-mount-study/README.md#viewer).
-On 2026-11-14 the presets and initial view changed to study above-LiDAR
-placement: (0.625, 0, 1.125) m in `base_link`, 5° down, above the fixed
-LiDAR height of 1.060 m. The earlier LiDAR-lowering proposal is withdrawn. This housing-geometry candidate is not an accepted
-mount; see the study for its calculated clearances and assumptions. The comparison
-preset retains the previous below-LiDAR pose. The simulation now uses the
-above-LiDAR candidate (selected 2026-11-15). Geometry/optics calculations are
-unchanged; no driver or LiDAR/bracket collision model has been added.
-The original template is preserved in git commit `5257aaa0`; current builds
-no longer match the source attachment hash below.
+The working viewer opens at the simulation mount above the main hoop. The
+rig centre is (0.625, 0, 1.150) m in `base_link`, pitched 5° down. The hoop
+readout compares the top of the pitched housing to the hoop top. The
+below-LiDAR preset retains the earlier comparison. The mesh omits the driver,
+LiDAR and bracket. The attachment hash below identifies the original viewer.
 
 From this directory, with Python 3 and NumPy (available in the autonomy
 development container):

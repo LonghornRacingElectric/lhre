@@ -24,7 +24,7 @@ testing/
 | [2026-11-08 Mid-360 and fusion](2026-11-08-mid360-fusion-gate/README.md) | Does the gate select both sensors and preserve baselines? | Automated checks pass; Mac default timeout fails. At 1.5 s seed 1 passes, acceleration fails stay-stopped. Official machine evidence pending | In the Mac container, upload pending |
 | [2026-11-08 side classifier fixes](2026-11-08-side-classifier-fixes/README.md) | Do narrow boundaries stay separate and bad initial labels recover? | Regressions pass; combined stack passes 15/15 autocross and 3/3 acceleration repeats at the Mac diagnostic timeout | In the Mac container, upload pending |
 | [2026-11-08 LiDAR mount study](2026-11-08-lidar-mount-study/README.md) | Where on Orion should the Mid-360 go, and at what angle? | Upside down inside the main hoop at 7° nose down, bracket 4 to 10°. Sim A/B: all mounts pass 6/6; 6 and 7° tie, 8° maps cones 3 m later. Field check pending | 10/4 capture on SharePoint; sim A/B on red-mesa, upload pending |
-| [2026-11-08 camera mount study](2026-11-08-camera-mount-study/README.md) | Where should the ZED 2i sit relative to the hoop-mounted Mid-360? | Above-LiDAR placement study reopened 11/14; LiDAR height fixed at 1.06 m; camera at (0.625, 0, 1.125) m and 5° down applied to sim 11/15; physical placement validation pending; helmet interference deferred | Original Notion study and revised working viewer |
+| [2026-11-08 camera mount study](2026-11-08-camera-mount-study/README.md) | Where should the ZED 2i sit relative to the hoop-mounted Mid-360? | Simulation uses (0.625, 0, 1.150) m at 5° nose down. The housing clears the hoop top. Physical packaging and helmet clearance remain open. | Original Notion study and revised working viewer |
 
 ## Simulator validation
 
@@ -34,7 +34,10 @@ scope and defers the repair.
 
 | Campaign | Question | Status |
 | --- | --- | --- |
+| [2026-11-08 native IMU fidelity](2026-11-08-native-imu/README.md) | Does Gazebo's actual IMU receive configured noise/bias, and what does it do to EKF error? | Native model/wiring implemented; historical noisy gate fails; current-branch runtime comparison pending |
 | [2026-10-24 PR #133 integration](2026-10-24-pr133-integration/README.md) | Does the source integration preserve launch/fault behavior and drive under current scoring? | **Open:** replacement GPU seed-2 cone contact; default GPU LiDAR timeout fails on the test laptop |
+| [2026-11-16 FMU integration review](2026-11-16-fmu-integration-review/README.md) | Can the combined FMU/lockstep launch start safely and route faults and timing observations? | 555 checks, no failures; three native-artifact skips. Production FMU driving remains unverified |
+| [2026-11-19 extreme autocross on HIL](2026-11-19-extreme-hil/README.md) | How does the default stack handle all seven fixed courses? | Four of seven pass in the first campaign; decreasing-radius passes on repeat |
 
 ## Rules
 

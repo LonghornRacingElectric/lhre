@@ -43,6 +43,17 @@ limits:
   max_speed_mps: 15.0       # ASSUMED (kinematic sim command clamp)
 
 sensors:
+  # Mid-360 IMU: ICM40609, approximated with TDK DS-000330 rev 1.2.
+  # Noise densities are datasheet values; bandwidth and bias distribution
+  # are assumptions documented in lhr_vehicle/README.md.
+  imu:
+    update_rate_hz: 100.0  # Existing Gazebo acquisition cadence.
+    noise_bandwidth_hz: 50.0  # ASSUMED one-sided Nyquist bandwidth.
+    gyro_noise_density_rad_s_sqrt_hz: 0.00007853981633974483  # 4.5 mdps/sqrt(Hz)
+    accel_noise_density_m_s2_sqrt_hz: 0.000980665  # 100 ug/sqrt(Hz)
+    gyro_bias_stddev_rad_s: 0.005817764173314432  # ASSUMED 1 deg/s / 3.
+    accel_bias_stddev_m_s2: 0.13075533333333333  # ASSUMED 40 mg / 3.
+
   # Positions in base_link. The IMU is at the chassis link origin (half the
   # wheelbase forward, chassis_z_m up) and is derived from that, not listed here.
   lidar:
@@ -62,9 +73,9 @@ sensors:
     lens_focal_length_mm: 2.1
     baseline_m: 0.12             # Stereolabs
     # Design mount from the 11/8 study (autonomy/testing/2026-11-08-camera-mount-study):
-    # above the fixed LiDAR mount, 65 mm up and 16 mm forward, 5 deg down.
+    # above the main hoop, 90 mm up and 16 mm forward of the fixed LiDAR, 5 deg down.
     # Provisional bracket allowance; replace with measured as-built extrinsics.
-    position_m: [0.625, 0.0, 1.125]       # ASSUMED (design, rig center)
+    position_m: [0.625, 0.0, 1.150]       # ASSUMED (design, rig center)
     rpy_rad: [0.0, 0.0872664626, 0.0]    # ASSUMED (design)
     image_width: 1280
     image_height: 720
