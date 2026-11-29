@@ -3,8 +3,9 @@
 #
 # Run from autonomy/ros2 after ./scripts/build.sh, on Ubuntu or inside the
 # Docker container. Every gate run launches with the gate stack in
-# stack.args, which run_faults.sh shares (#237): perception:=lidar
-# estimator:=ekf with safety on, the Mid-360 caster and stereo camera fusion.
+# stack.args, which run_faults.sh shares (#237): the FMU plant,
+# perception:=lidar estimator:=ekf with safety on, the Mid-360 caster and
+# stereo camera fusion. The FMU needs its artifact, BobSim and fmpy (README).
 # Lap time is scored against a reference lap computed from the course (#232).
 # BASELINE=1 adds one truth-stack run per seed (perception:=sim
 # estimator:=truth) for comparison only, and names its own arguments. A run
@@ -81,7 +82,7 @@ if [ -n "$REAL_TRACKS" ]; then
 fi
 
 TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_complete
-/lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status"
+/lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs"
 
 REC='' LAUNCH='' WATCH=''
 

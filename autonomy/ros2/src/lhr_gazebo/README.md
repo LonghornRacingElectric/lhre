@@ -11,7 +11,8 @@ vehicle physics.
 
 ## FMU motion
 
-`plant:=gazebo` remains the default. `plant:=fmu` runs the full BobLib plant
+`plant:=gazebo` remains the launch default; the gate stack selects
+`plant:=fmu`. `plant:=fmu` runs the full BobLib plant
 with either perception mode and either estimator. Build the artifact as described
 in [lhr_sim_fmu](../lhr_sim_fmu/README.md), then run:
 
@@ -65,6 +66,7 @@ tools still use their ROS domain.
 | `fmu_path` | empty | Artifact and adjacent manifest; see the FMU package |
 | `fmu_pedal_gain` | 0.1 | Proportional speed-to-pedal gain, recorded only for FMU runs |
 | `fmu_command_timeout_sec` | 0.5 | Simulation seconds before braking on expired commands |
+| `fmu_ebs_heartbeat_timeout_s` | 0.25 | Simulation seconds of `/lhr/safety/heartbeat` silence, once armed, that fire the spring brake |
 | `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |
 | `fmu_startup_timeout_sec` | 60.0 | Total wall seconds for readiness and the first applied pose |
 | `fmu_step_timeout_sec` | 30.0 | Wall seconds allowed for a coordinated FMU state after startup |
@@ -75,12 +77,26 @@ parameters come from the selected world and estimator/fault routing. The interna
 with Mid-360, `/lhr/lidar/points` otherwise. All timeouts must be finite and positive. The
 plant update rate is the inverse of `fmu_step_sec`. `external_clock` and
 `publish_clock` are fixed by plant mode, so they are not user launch flags.
-Use `EXTRA="plant:=fmu"` with either the gate or fault runner; their defaults
-still select Gazebo. `steer_freeze` routes to the FMU command input, while safety
+The gate and fault runners select `plant:=fmu` for every gated run through
+the gate stack, `stack.args`; their
+[gate README](../../../testing/tools/gate/README.md#what-a-gated-run-needs)
+lists what such a run needs and gives the Gazebo-plant diagnostic, since
+`EXTRA="plant:=gazebo"` alone does not override the stack. `steer_freeze` routes to the FMU command input, while safety
 continues to compare feedback with the unmodified controller command.
 `adapter_cmd_timeout_s` applies only to the Gazebo plant. The FMU instead
 uses `fmu_command_timeout_sec` and proportional braking, so command-loss
 stopping distances are plant-specific.
+
+Braking is plant-specific too. The FMU plant caps service braking at regen
+and fires the spring-brake EBS when the safety loop would open: on
+`safety_node`'s latch, on `EMERGENCY`, or on a lost heartbeat
+([brakes](../lhr_sim_fmu/README.md#brakes),
+[#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The Gazebo plant has
+neither. Its wheels still follow the speed command exactly, so its stops,
+including emergency stops, stay optimistic. Use `plant:=fmu` for any stop
+distance that has to mean something; the Sim v2 gate and fault matrix do.
+Both perception branches forward `fmu_ebs_heartbeat_timeout_s` to the plant
+as a double.
 
 Until #205 supplies native FMU IMU/wheel outputs, EKF mode uses the existing
 noisy `inertial_sim` adapter on FMU truth, including synthesized IMU.
@@ -158,11 +174,13 @@ A separate seed-1 diagnostic with the documented CPU-rendering override
 LiDAR/EKF stopped within 1.85 m after finish. Its last logged cumulative pose
 age was 24.35 ms mean and 158 ms maximum, including stopping. This is one
 seed with a timeout override, not the full MVP matrix or a default-configuration
-pass. Run it from the built ROS workspace with a display available to Gazebo:
+pass. That run added `plant:=fmu` through `EXTRA`; the gate stack now
+selects the FMU itself, so the same check on today's stack is, from the built
+ROS workspace with a display available to Gazebo:
 
 ```bash
 SEEDS=1 REPEATS=1 ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 RUN_S=240 \
-  EXTRA="plant:=fmu safety_lidar_timeout_s:=1.5" \
+  EXTRA="safety_lidar_timeout_s:=1.5" \
   OUT="$HOME/lhr-test-data/fmu-gazebo-seed1-cpu" \
   ../testing/tools/gate/run_gate.sh
 ```
@@ -177,11 +195,12 @@ These asynchronous spikes motivated the synchronized mode. See the
 for the coordinated stepping measurements.
 
 The [gate runner](../../../testing/tools/gate/README.md) explicitly selects
-`perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
+`plant:=fmu perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
 enable_stereo_camera:=true enable_camera_lidar_fusion:=true`. This is the
-gate's sensor configuration; standalone launch defaults remain the GPU
-source with stereo and fusion off. Truth-stack baselines explicitly keep
-those sensors off because Mid-360 and fusion require LiDAR perception.
+gate's plant and sensor configuration; standalone launch defaults remain the
+Gazebo plant and the GPU source with stereo and fusion off. Truth-stack
+baselines explicitly keep those sensors off because Mid-360 and fusion require
+LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
@@ -483,7 +502,7 @@ their chaining arguments documented above instead.
 
 `worlds/` holds the generated tracks the launch picks by `track_style` and
 `seed`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1`,
-and `acceleration_seed1`. A missing world is an error, not a substitute:
+`acceleration_seed1` and [`skidpad_seed1`](#skidpad). A missing world is an error, not a substitute:
 any other world would disagree with the cones `publish_cones` generates
 for that seed. Generate it from `autonomy/ros2`, then rebuild:
 
@@ -509,6 +528,35 @@ brakes the car in the exit lane once the nose crosses the finish:
 ```bash
 ./scripts/run_gazebo_demo.sh track_style:=acceleration perception:=lidar estimator:=ekf
 ```
+
+## Skidpad
+
+`worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
+generated with `generate_world.py --style skidpad`, with the car staged on
+the entry lane, its foremost part 15 m before the timing line. The gate
+runner runs skidpad because this file exists. `track_style:=skidpad` always
+runs the skidpad mission and `mission:=skidpad` on another track fails the
+launch, as with acceleration:
+
+```bash
+./scripts/run_gazebo_demo.sh track_style:=skidpad perception:=lidar estimator:=ekf
+```
+
+In either perception branch the skidpad mission starts the
+[skidpad planner](../lhr_track_builder/README.md#skidpad-planning) instead of
+`track_builder`: it fits the layout from staging, then drives 2 right and
+2 left laps and exits; the mission manager counts the laps and completes on
+the finish line; metrics scores the run on the
+[figure eight](../lhr_metrics/README.md#skidpad). Every planner parameter is
+a launch argument named `skidpad_<parameter>` with the node's default and
+type, in both branches. The planner reads cone positions from
+`skidpad_cone_topic` (`/lhr/sensor/cones_detected`, the LiDAR detector's
+map or `sensor_sim`'s). `skidpad_color_topic` is empty by default, which the
+launch turns into fusion's `/lhr/perception/cones_fused` when
+`enable_camera_lidar_fusion:=true` and into no color check otherwise, the
+one mode-specific default. Pursuit, the detector and fusion keep their
+defaults; the skidpad sets none of its own. The gate's skidpad results are
+in [autonomy/testing](../../../testing/README.md).
 
 ## Measured steering
 

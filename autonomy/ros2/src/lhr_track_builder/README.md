@@ -2,7 +2,9 @@
 
 `lhr_track_builder` turns detected cone markers into an ordered centerline on
 `/lhr/track/centerline`. It also publishes green centerline visualization
-markers on `/lhr/track/centerline_markers`.
+markers on `/lhr/track/centerline_markers`. The skidpad event uses this
+package's other planner, `skidpad_planner`, which follows the rules geometry
+instead ([skidpad planning](#skidpad-planning)).
 
 ## Pairing
 
@@ -257,3 +259,102 @@ does not replace the default color-aware `boundary` pairing or its configurable
 chaining algorithms.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+## Skidpad planning
+
+The figure eight crosses itself, so a centerline built from live cones is
+ambiguous at the crossing. `mission:=skidpad` (with `track_style:=skidpad`)
+replaces `track_builder` with `skidpad_planner`, which follows the known
+rules geometry instead ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)).
+The layout and its frame live in
+[`lhr_trackgen.skidpad_geometry`](../lhr_trackgen/README.md#skidpad), shared
+with the world generator, the mission manager and the metrics.
+
+**Acquisition, from geometry.** The car stages at a known spot (DD.4.3:
+foremost part 15 m before the timing line, on the entry lane), so its first
+odometry pose plus that distance is a prior for the whole layout. While the
+car is parked, `skidpad_fit.fit_layout` pulls the prior onto the cones on
+`cone_topic`: it assigns each cone to the nearest of the four rings at their
+cone-center radii (cones stand outside the 3.0 m path, so a center is half a
+base off its line), solves for the rigid layout pose with a robust loss,
+drops cones more than `fit_inlier_distance` off a ring and solves again until
+the assignment stops changing. Orange lane and timing cones fall out as
+outliers. A fit counts only with `fit_min_cones_per_circle` inliers on each
+circle, two on each ring, `fit_min_arc_deg` of arc per circle, an inlier RMS
+under `fit_rms_limit`, all three pose terms observable, and a pose within
+`fit_max_offset_m` and `fit_max_heading_deg` of the prior. The prior's
+heading also settles the mirror ambiguity: the two circles are the same shape.
+
+Color is not part of the fit. LiDAR side labels mean nothing on a circle,
+and from staging the ZED's 110 degree view holds about two outer cones per
+circle, so requiring camera color kept acquisition waiting forever. With
+`color_topic` set (the launch sets fusion's `/lhr/perception/cones_fused`),
+camera-confirmed blue and yellow are a check: a fit is refused when at least
+three of them disagree with the ring the fit puts them on and they outnumber
+the ones that agree. That catches a fit facing the wrong way without making
+color a gate.
+
+Until `fit_stable_frames` consecutive fits agree within `fit_stable_m` and
+1 degree, the planner publishes an empty centerline, so the mission manager
+stays OFF and the car does not move. Then it publishes the layout pose on
+`/lhr/skidpad/layout` (latched) and starts the route.
+
+**Route.** `skidpad_route.SkidpadRoute` is one finite traversal in the
+layout frame: the entry lane from the car to the timing line, the right
+circle twice clockwise, the left circle twice counterclockwise, then the exit
+lane to `exit_distance_m`. The repeated circles share every coordinate, so
+the car's progress is searched only just ahead of where it already is, and
+only a forward crossing of the timing line moves it to the next lap
+(`SkidpadLaps`, the same counter the mission manager uses). The planner
+publishes the `route_ahead_m` of route ahead of the car on
+`/lhr/track/centerline` every 50 ms, which pure pursuit drives as it drives
+any open path, braking to a stop at its end. The circles are driven at the
+lane centerline radius (9.125 m), at pursuit's own speed (`v_max` and
+`a_lat_max`); there is no separate skidpad speed.
+
+**Driving needs no cones.** The route runs on odometry against the fitted
+layout, so a fusion hiccup or stale cones cannot stop it. While cones keep
+arriving, each is a refit started from the current layout: one that moves it
+less than `refit_max_step_m` and `refit_max_step_deg` is applied at
+`refit_gain`, and `/lhr/skidpad/status` reports the count and the last
+correction. The detector's map averages each cone over the run, so this
+follows the map, not the latest scan: it shows drift and corrects it slowly,
+it does not relocalize per scan. That needs per-scan detections, a follow-up.
+
+**Faults escalate.** Leaving the route by more than `max_cte_m`, crossing
+the timing line out of order, or passing it without a lap latches a fault:
+the centerline goes empty and the planner publishes `true` on
+`/lhr/mission/emergency` every tick, as `safety_node` does, so the mission
+manager goes to EMERGENCY instead of the car sitting in DRIVING. Odometry
+older than `odom_timeout_s` only withholds the path; `safety_node` owns
+stale odometry. A planner fault stays latched for the launch. The route does
+not restart on a mission reset either: after a safety trip and reset the car
+drives on from where it stopped, and the mission manager keeps its lap count
+for the same reason ([lhr_mission_manager](../lhr_mission_manager/README.md#skidpad)).
+
+| Parameter | Default | Purpose |
+| --- | --- | --- |
+| `cone_topic` | `/lhr/sensor/cones_detected` | Cone positions, any namespace, `map` frame |
+| `color_topic` | empty | Camera colors for the check; empty skips it |
+| `fit_inlier_distance` | 0.3 | Ring residual (m) that keeps a cone |
+| `fit_rms_limit` | 0.15 | Inlier RMS (m) a fit must stay under |
+| `fit_min_cones_per_circle` | 6 | Inliers each circle needs (at least 3) |
+| `fit_min_arc_deg` | 60.0 | Arc each circle's inliers must span |
+| `fit_max_offset_m` | 1.5 | How far the fit may move from the staging prior |
+| `fit_max_heading_deg` | 10.0 | How far it may turn from the prior |
+| `fit_stable_frames` | 5 | Consecutive agreeing fits before acquisition |
+| `fit_stable_m` | 0.1 | Agreement between consecutive fits (m) |
+| `fit_range_m` | 20.0 | Only cones this close to the car take part |
+| `refit_max_step_m` | 0.3 | Largest refit move followed while driving |
+| `refit_max_step_deg` | 2.0 | Largest refit turn followed while driving |
+| `refit_gain` | 0.3 | Share of an accepted refit applied (at most 1) |
+| `route_ahead_m` | 10.0 | Route published ahead of the car |
+| `exit_distance_m` | 15.0 | Where the exit lane path ends, past the line |
+| `max_cte_m` | 1.0 | Distance off the route that faults |
+| `odom_timeout_s` | 0.5 | Odometry age that withholds the path |
+
+The Gazebo launch exposes each as `skidpad_<name>` in both perception
+branches ([lhr_gazebo](../lhr_gazebo/README.md#skidpad)).
+`test/test_skidpad_fit.py`, `test_skidpad_route.py` and
+`test_skidpad_planner.py` cover the fit from what staging sees, outliers,
+the prior gate, the route order, faults and their escalation.

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 
 from lhr_sim_bobsim.plant import dependency_paths
+from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
 OUTPUTS = ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV', 'rearYawRate')
@@ -70,6 +71,7 @@ class FmiSession:
         from fmpy.fmi2 import FMU2Slave
         description = read_model_description(str(path))
         references = interface_references(description)
+        self.brake_torque_limit, self.front_brake_bias = brake_parameters(description)
         self.inputs = [references[name] for name in INPUTS]
         self.outputs = [references[name] for name in OUTPUTS]
         self.directory, self.slave, self.initialized = None, None, False
@@ -172,9 +174,33 @@ class FmuPlant:
                    for a, b in zip(self.session.reference, expected)):
             self.session.close()
             raise ValueError('FMU rear-axle reference differs from the canonical vehicle')
+        try:
+            if not math.isclose(self.session.front_brake_bias, data['brake']['front_bias'],
+                                abs_tol=1e-9):
+                raise ValueError('FMU front brake bias differs from the canonical vehicle')
+            mass = equivalent_mass_kg(data, geometry.wheel_radius_m)
+            per_mps2 = mass*geometry.wheel_radius_m/self.session.brake_torque_limit
+            self.brakes = FmuBrakes(geometry.brakes, per_mps2)
+        except Exception:
+            self.session.close()
+            raise
+        self.provenance = {**self.provenance, 'brakes': {
+            **vars(geometry.brakes), 'equivalent_mass_kg': mass,
+            'brake_torque_limit_nm': self.session.brake_torque_limit,
+            'front_bias': self.session.front_brake_bias,
+            'ebs_sizing_margin': self.brakes.EBS_SIZING_MARGIN,
+            'service_pedal': self.brakes.service_pedal, 'ebs_pedal': self.brakes.ebs_pedal}}
         self.native = self.session.initial
         self.origin = self.native[:3]
         self.controls = (0., 0., 0.)
+
+    def engage_ebs(self):
+        """Fire the spring brake now; the controller loses the pedals until a reset."""
+        self.brakes.engage(self.session.time)
+
+    def release_ebs(self):
+        """Re-arm the spring brake after a reset."""
+        self.brakes.release()
 
     def step(self, dt, target_speed, target_steer):
         """Step with pedals, preserving the model's own rest and brake dynamics."""
@@ -188,7 +214,7 @@ class FmuPlant:
         rack = self.kinematics.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
-        self.controls = (handwheel, max(0., min(1., error)), max(0., min(1., -error)))
+        self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
         self.native = self.session.step(dt, self.controls)
         self.time = self.session.time
         return self.rear_state()

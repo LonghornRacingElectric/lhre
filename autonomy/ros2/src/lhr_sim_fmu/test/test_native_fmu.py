@@ -42,6 +42,66 @@ def test_real_wait_launch_turn_stop_and_relaunch():
         plant.close()
 
 
+def ramp_up(plant, dt, top, state):
+    """Speed up the way pursuit does, at 2 m/s^2, then hold for 2 s."""
+    # A step to speed from rest fails the 11/29 artifact's solver at 0.04 s
+    # (BobLib's pull-away failure, see the package guide); a ramp does not.
+    target = state[3]
+    for _ in range(round((top-target)/(2.*dt)) + round(2./dt)):
+        target = min(top, target+2.*dt)
+        state = plant.step(dt, target, 0.)
+    return state
+
+
+def test_real_regen_cap_and_spring_brake_floor():
+    """Size check on the compiled car: mass, spinning parts and pedal torque together."""
+    vehicle = load_vehicle()
+    brakes, dt = vehicle.brakes, .02
+    plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT))
+    try:
+        state = ramp_up(plant, dt, 8., plant.rear_state())
+        speeds = [state[3]]
+        assert speeds[0] > 5.
+        while speeds[-1] > 1. and len(speeds) < 500:
+            speeds.append(plant.step(dt, 0., 0.)[3])
+        # 0.2 s windows smooth tire and pitch transients out of the comparison.
+        window = [(a-b)/.2 for a, b in zip(speeds, speeds[10:])]
+        assert max(window) <= brakes.service_max_decel_mps2 + .5, max(window)
+        assert (speeds[0]-speeds[-1])/(dt*(len(speeds)-1)) >= .8*brakes.service_max_decel_mps2
+        state = ramp_up(plant, dt, 8., plant.rear_state())
+        start, speed = state[:2], state[3]
+        assert speed > 5.
+        plant.engage_ebs()
+        trace = [state]
+        while trace[-1][3] > .05 and len(trace) < 500:
+            trace.append(plant.step(dt, 8., 0.))
+        reaction = round(brakes.ebs_reaction_s/dt)
+        # Torque enable is gone during the reaction: the car coasts, no drive.
+        assert trace[reaction][3] <= speed + .01
+        assert trace[-1][3] <= .05
+        braking = [row[3] for row in trace[reaction:]]
+        # Mean fully developed deceleration (ECE R13): 80% to 10% of onset speed.
+        high = next(i for i, v in enumerate(braking) if v <= .8*braking[0])
+        low = next(i for i, v in enumerate(braking) if v <= .1*braking[0])
+        mfdd = (braking[high]-braking[low])/(dt*(low-high))
+        assert mfdd >= brakes.ebs_decel_mps2, mfdd
+        # The fault matrix's distance with the trip at engagement, plus two
+        # steps for the tires to build force.
+        distance = math.dist(start, trace[-1][:2])
+        limit = speed*brakes.ebs_reaction_s + speed**2/(2*brakes.ebs_decel_mps2)
+        assert distance <= limit + 2*dt*speed, (distance, limit)
+        # Hold 4 s at standstill on the spring brake while the controller
+        # still asks for speed: every step is accepted (a rejected one
+        # raises) and the car stays stopped by the gate's 0.5 m/s rule.
+        stopped = trace[-1]
+        hold = [plant.step(dt, 8., 0.) for _ in range(200)]
+        assert max(abs(row[3]) for row in hold) < .5, max(abs(row[3]) for row in hold)
+        assert math.dist(stopped[:2], hold[-1][:2]) < .2
+        assert plant.controls[1] == 0.
+    finally:
+        plant.close()
+
+
 def test_compiled_aero_references_are_our_car_instead_of_boblib_defaults(monkeypatch):
     from fmpy import read_model_description
     from lhr_sim_bobsim.plant import dependency_paths

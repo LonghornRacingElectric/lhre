@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 
 from lhr_sim_bobsim.plant import dependency_paths
+from lhr_sim_fmu.brakes import ShutdownLoop
 from lhr_sim_fmu.plant import FmuPlant
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
@@ -15,7 +16,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String, UInt32
 
 
 class SimFmu(SimKinematic):
@@ -27,6 +28,10 @@ class SimFmu(SimKinematic):
         self.declare_parameter('fmu_path', '')
         self.declare_parameter('pedal_gain', .1)
         self.declare_parameter('command_timeout_sec', .5)
+        # mission_manager's arming gap: five missed 20 Hz beats.
+        self.declare_parameter('ebs_heartbeat_timeout_s', .25)
+        self._loop = ShutdownLoop(self.get_parameter('ebs_heartbeat_timeout_s').value)
+        self._ebs_reason = None
         self._clock_origin_ns = None
         self._last_clock_ns = None
         if self.get_parameter('external_clock').value:
@@ -50,6 +55,7 @@ class SimFmu(SimKinematic):
         provenance = {**self._plant.provenance, 'plant': 'fmu',
                       'fmu_pedal_gain': self.get_parameter('pedal_gain').value,
                       'command_timeout_sec': self.get_parameter('command_timeout_sec').value,
+                      'ebs_heartbeat_timeout_s': self._loop.heartbeat_timeout_s,
                       'autonomy_vehicle_sha256': vehicle_sha256(),
                       'external_clock': self.get_parameter('external_clock').value,
                       'gazebo_partition': os.environ.get('GZ_PARTITION', ''),
@@ -57,7 +63,39 @@ class SimFmu(SimKinematic):
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._provenance_pub = self.create_publisher(String, '/lhr/sim/provenance', qos)
         self._provenance_pub.publish(String(data=json.dumps(provenance)))
+        self._ebs_pub = self.create_publisher(String, '/lhr/sim/ebs', qos)
+        self.create_subscription(UInt32, '/lhr/safety/heartbeat', self._heartbeat_cb, 10)
+        self.create_subscription(Bool, '/lhr/mission/emergency', self._emergency_cb, 10)
+        self.create_subscription(String, '/lhr/mission/status', self._mission_cb, 10)
         self.get_logger().info('BobLib co-simulation ready: '+json.dumps(provenance))
+
+    def _heartbeat_cb(self, _message):
+        self._loop.heartbeat(self._plant.time)
+
+    def _emergency_cb(self, message):
+        if message.data:
+            self._loop.emergency()
+            self._sync_ebs()
+
+    def _mission_cb(self, message):
+        self._loop.mission(message.data)
+        self._sync_ebs()
+
+    def _sync_ebs(self):
+        """Apply and report a change in the safety loop before the next step."""
+        reason = self._loop.poll(self._plant.time)
+        if reason == self._ebs_reason:
+            return
+        self._ebs_reason = reason
+        if reason is None:
+            self._plant.release_ebs()
+            self.get_logger().info('Safety loop re-armed, spring brake released')
+        else:
+            self._plant.engage_ebs()
+            self.get_logger().warning(f'Safety loop open ({reason}), spring brake applied')
+        self._ebs_pub.publish(String(data=json.dumps({
+            'engaged': reason is not None, 'reason': reason,
+            'fmu_time_sec': self._plant.time, 'speed_mps': self._v})))
 
     def _clock_cb(self, message):
         """Integrate fixed steps up to Gazebo time, never ahead of its clock."""
@@ -93,6 +131,7 @@ class SimFmu(SimKinematic):
         target = self._target_speed
         if self._plant.time-self._command_time > self.get_parameter('command_timeout_sec').value:
             target = 0.
+        self._sync_ebs()
         start = time.perf_counter()
         (self._x, self._y, self._yaw, self._v, self._vy,
          self._yaw_rate) = self._plant.step(self._dt, target, self._target_steer)
@@ -105,7 +144,7 @@ class SimFmu(SimKinematic):
             'fmu_time_sec': self._plant.time, 'step_sec': self._dt,
             'clock_origin_sec': (self._clock_origin_ns*1e-9
                                  if self._clock_origin_ns is not None else None),
-            'wall_sec': elapsed, 'speed_mps': self._v})))
+            'wall_sec': elapsed, 'speed_mps': self._v, 'ebs': self._ebs_reason})))
         if self._plant.time-self._timing_last_log >= 1.:
             self._timing_last_log = self._plant.time
             self.get_logger().info(
