@@ -105,8 +105,8 @@ def test_spring_torque_is_raised_until_a_heavier_car_holds_the_floor():
     decels = ebs_decels(plant)
     floor = load_vehicle().brakes.ebs_decel_mps2
     assert decels[15] < floor
-    assert min(decels[-20:]) >= floor - 1e-3
-    assert plant.brakes.trim == pytest.approx(1.03, abs=2e-3)
+    assert min(decels[-20:]) >= floor
+    assert plant.brakes.trim == pytest.approx(1.03*(1+FmuBrakes.TRIM_MARGIN), abs=2e-3)
 
 
 def test_spring_torque_never_drops_below_its_sizing_or_past_its_bound():

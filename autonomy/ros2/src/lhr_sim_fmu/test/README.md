@@ -14,7 +14,9 @@ selected checkout remains readable. Failed Git reads retain their diagnostic.
 point mass that obeys only the FMU's pedal contract shows that an 8 m/s
 speed error brakes at the regen cap, not at the error, and that the EBS
 coasts through its reaction, stops at the 6 m/s² floor within the fault
-matrix's distance, and ignores the controller. Loop cases cover each
+matrix's distance, and ignores the controller. A car 3% heavier than the
+sizing gets its spring torque raised until it holds the floor; a lighter
+car keeps the sized torque, and the raise stops at its bound. Loop cases cover each
 trigger, the armed-state rule, a dead `mission_manager`, the reset and a
 safety-off run. Node cases run the real `SimFmu` with an injected plant
 through a lost heartbeat, a latch and a clean 41 s run with no EBS.

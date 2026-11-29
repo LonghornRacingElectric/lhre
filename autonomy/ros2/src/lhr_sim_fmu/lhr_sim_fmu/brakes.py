@@ -76,9 +76,12 @@ class FmuBrakes:
     # The sized torque gave a 5.96 m/s^2 mean on the 11/29 artifact (inertia
     # the vehicle file does not show), so the plant does the same: it raises the
     # spring torque on the measured deceleration, never lowers it below the
-    # sized value, and stops at TRIM_MAX. It skips the tires' first 0.1 s
-    # and the last metres, where the stop itself sets the deceleration.
+    # sized value, and stops at TRIM_MAX. It aims 1% over the floor, as a
+    # preload set to clear it would, so the lag of the trim cannot leave the
+    # mean under it. It skips the tires' first 0.1 s and the last metres,
+    # where the stop itself sets the deceleration.
     TRIM_DELAY_S, TRIM_TIME_S, TRIM_MIN_SPEED_MPS, TRIM_MAX = .1, .1, 1., 1.2
+    TRIM_MARGIN = .01
 
     def __init__(self, brakes, pedal_per_mps2):
         if not math.isfinite(pedal_per_mps2) or pedal_per_mps2 <= 0:
@@ -123,7 +126,8 @@ class FmuBrakes:
         """Raise the spring torque toward the floor on what a step from plant time did."""
         if not self.applied(time - self.TRIM_DELAY_S) or after < self.TRIM_MIN_SPEED_MPS:
             return
-        shortfall = (self.floor - (before-after)/dt)/self.floor
+        target = self.floor*(1+self.TRIM_MARGIN)
+        shortfall = (target - (before-after)/dt)/target
         self.trim = min(self.TRIM_MAX, max(1., self.trim*(1+shortfall*dt/self.TRIM_TIME_S)))
 
 

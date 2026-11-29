@@ -269,8 +269,10 @@ The provenance message records the sizing under `brakes`.
   because of inertia the vehicle file does not show. The car's spring
   preload gets set until the stop meets the floor, so the plant does the
   same: from 0.1 s after onset and above 1 m/s it raises the spring torque
-  on the measured deceleration, never below the sized value and at most
-  1.2 times it.
+  on the measured deceleration toward 1% over the floor, never below the
+  sized value and at most 1.2 times it. The 1% keeps the trim's lag from
+  leaving the mean just under the floor, which it did at 5.998 m/s²
+  without it.
 
 The interface has one pedal and a compiled axle split, so there are these
 approximations:
@@ -352,7 +354,11 @@ The native test skips unless `LHR_TEST_FMU` is set; if set, a missing or stale
 artifact fails. It covers waiting, launch, both steering directions, stopping and
 relaunch. It also checks that compiled aero references and front brake bias match our
 car rather than the BobLib defaults. Its brake case checks the sizing on the
-compiled car: regen stays near 3 m/s². From more than 5 m/s, the EBS coasts
+compiled car. It ramps up to speed at 2 m/s² as pursuit does, because a
+speed step from rest fails the 11/29 artifact's solver within 0.04 s. The
+older launch case, which steps to 5 m/s after waiting, fails at 5.02 s as in
+the [earlier native result](../../../../simulation/docs/fmu.md#earlier-native-result-2026-11-06).
+Regen stays near 3 m/s². From more than 5 m/s, the EBS coasts
 through its reaction, its mean fully developed deceleration (80% to 10% of
 the onset speed) is at least 6 m/s², and it stops within the fault matrix's
 distance plus two steps for the tires to build force. Launch tests evaluate flags and start the node with an injected
