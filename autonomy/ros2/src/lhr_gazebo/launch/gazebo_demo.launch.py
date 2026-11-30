@@ -987,7 +987,7 @@ def generate_launch_description():
         DeclareLaunchArgument('path_timeout_sec', default_value='1.0'),
         DeclareLaunchArgument('lookahead_dist', default_value='5.0'),
         DeclareLaunchArgument('lookahead_min', default_value='2.0'),
-        DeclareLaunchArgument('lookahead_curvature_gain', default_value='3.0'),
+        DeclareLaunchArgument('lookahead_curvature_gain', default_value='9.0'),
         DeclareLaunchArgument('a_lat_max', default_value='3.0'),
         DeclareLaunchArgument('v_min', default_value='1.0'),
         DeclareLaunchArgument('v_max', default_value='5.0'),

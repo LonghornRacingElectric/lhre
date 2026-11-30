@@ -4,6 +4,7 @@ import math
 
 from geometry_msgs.msg import PoseStamped
 from lhr_control.pursuit_node import PurePursuit
+from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry, Path
 import pytest
 import rclpy
@@ -172,12 +173,63 @@ def test_open_endpoint_speed_can_fall_below_minimum_to_stop(controller):
     assert command(controller).speed == pytest.approx(math.sqrt(2. * 3. * .2))
 
 
-@pytest.mark.parametrize('radius,expected', [(10., 3.7), (1., 2.)])
+@pytest.mark.parametrize('radius,expected', [(10., 3.1), (1., 2.)])
 def test_adaptive_lookahead_shortens_on_curves_and_respects_minimum(
         controller, radius, expected):
     set_circle(controller, radius)
     command(controller)
     assert controller._ld == pytest.approx(expected)
+
+
+def stadium_offset(x, y, radius, straight):
+    """Return the distance from a stadium centerline with straights on y = +-radius."""
+    if 0. <= x <= straight:
+        return abs(abs(y) - radius)
+    return abs(math.hypot(x - (straight if x > straight else 0.), y) - radius)
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_minimum_radius_turns_keep_the_footprint_inside_a_minimum_width_course(
+        controller, direction):
+    # DD.4.4.1's tightest legal course: 4.5 m turns in a 3 m wide lane, the
+    # extreme_combined hairpin. A kinematic car closes the loop through the
+    # production callback on the Gazebo launch's speed and lookahead settings,
+    # with the path sampled about as densely as track_builder publishes it.
+    radius, straight, half_width, spacing = 4.5, 30., 1.5, 1.
+    controller._ld_max, controller._a_lat_max = 5., 3.
+    controller._v_min, controller._v_max = 1., 5.
+    controller._max_accel, controller._max_decel = 1., 2.
+    count = math.ceil(straight / spacing)
+    arc = math.ceil(math.pi * radius / spacing)
+    points = [(straight * k / count, -radius) for k in range(count)]
+    points += [(straight + radius * math.sin(math.pi * k / arc),
+                -radius * math.cos(math.pi * k / arc)) for k in range(arc)]
+    points += [(straight * (1. - k / count), radius) for k in range(count)]
+    points += [(-radius * math.sin(math.pi * k / arc),
+                radius * math.cos(math.pi * k / arc)) for k in range(arc)]
+    set_path(controller, [(x, direction * y) for x, y in points])
+    # The scorer's body-and-wheel box (lhr_metrics course.py), from vehicle.yaml.
+    vehicle = load_vehicle()
+    wheel = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m / 2.)
+    rear = min(vehicle.chassis_center_x_m - vehicle.body_length_m / 2., -wheel)
+    front = max(vehicle.chassis_center_x_m + vehicle.body_length_m / 2.,
+                vehicle.wheelbase_m + wheel)
+    side = max(vehicle.body_width_m / 2., vehicle.half_track_m + wheel)
+    x, y, yaw, travelled, worst = 5., -direction * radius, 0., 0., 0.
+    lap = 2. * straight + 2. * math.pi * radius
+    while travelled < 1.2 * lap:
+        set_pose(controller, x, y, yaw)
+        drive = command(controller)
+        step = drive.speed * controller._dt
+        x += step * math.cos(yaw)
+        y += step * math.sin(yaw)
+        yaw += step * math.tan(drive.steering_angle) / controller._L
+        travelled += step
+        for u, v in ((rear, -side), (front, -side), (front, side), (rear, side)):
+            worst = max(worst, stadium_offset(
+                x + u * math.cos(yaw) - v * math.sin(yaw),
+                y + u * math.sin(yaw) + v * math.cos(yaw), radius, straight))
+    assert worst < half_width
 
 
 @pytest.mark.parametrize('status', ['READY', 'BRAKING', 'FINISHED', 'FAULT'])

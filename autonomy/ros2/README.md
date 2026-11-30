@@ -838,6 +838,9 @@ Steering uses pure pursuit with **curvature-adaptive lookahead**. On straights t
 ld = clamp(ld_max - gain * |curvature|, ld_min, ld_max)
 ```
 
+The gain is sized for the rules' 4.5 m minimum radius, where a 5 m
+lookahead becomes 3 m ([why](src/lhr_control/README.md#lookahead-on-the-tightest-turns)).
+
 ![Pure pursuit geometry: lookahead circle, goal point, and the resulting steering angle](docs/pure-pursuit.svg)
 
 The goal point is where the centerline crosses the lookahead circle. Its
@@ -851,7 +854,7 @@ Speed is planned from path curvature:
 |-------|---------|-------------|
 | `lookahead_dist` | `4.0` | Max lookahead distance on straights (m) |
 | `lookahead_min` | `2.0` | Min lookahead distance on tight curves (m) |
-| `lookahead_curvature_gain` | `3.0` | How aggressively lookahead shortens with curvature |
+| `lookahead_curvature_gain` | `9.0` | How aggressively lookahead shortens with curvature (m^2) |
 | `max_steer` | from `vehicle.yaml` | Max steering angle (rad) (default: `lhr_vehicle`) |
 | `wheelbase` | from `vehicle.yaml` | Wheelbase for steering calc (m) (default: `lhr_vehicle`) |
 | `closed_path` | `true` | Wrap only a complete circuit; Gazebo and MVS LiDAR override to false |
@@ -867,7 +870,7 @@ Speed is planned from path curvature:
 | `max_decel` | `3.0` | Max longitudinal deceleration (m/s^2) |
 
 The Gazebo demo launch overrides some defaults for tuned physics behavior:
-- `lookahead_dist=5.0`, `lookahead_min=2.0`, `lookahead_curvature_gain=3.0`
+- `lookahead_dist=5.0`, `lookahead_min=2.0`, `lookahead_curvature_gain=9.0`
 - `a_lat_max=3.0`, `v_min=1.0`, `v_max=5.0`
 - `max_accel=1.0`, `max_decel=2.0`
 
