@@ -49,7 +49,9 @@ fi
 
 TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/vehicle/cmd /lhr/sim/fault
-/lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs"
+/lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs
+/lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/sim/fmu_pose_lag"
 mkdir -p "$OUT/bags"
 failed=''
 

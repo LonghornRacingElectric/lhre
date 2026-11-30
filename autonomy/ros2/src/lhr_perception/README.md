@@ -431,6 +431,9 @@ that cone to the same confirmed color and the image is no more than
 match uses the latest LiDAR namespace immediately for boundary colors.
 An absent/invalid camera stream or missing calibration/TF uses LiDAR once the previous usable image
 expires. The processing timer publishes that transition even with no new map.
+Each LiDAR snapshot is republished here as soon as it arrives, whatever the
+camera does: a stopped, late, stale or unmatched camera never holds back new
+cones, which keep their LiDAR namespace.
 Duplicate/older images cannot refresh the timeout. A later matching camera
 observation can restore camera priority without discarding the vote history.
 Physical orange remains recorded on the inspection map, but it never removes

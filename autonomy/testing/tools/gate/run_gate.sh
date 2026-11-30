@@ -82,7 +82,9 @@ if [ -n "$REAL_TRACKS" ]; then
 fi
 
 TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_complete
-/lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs /lhr/sim/fmu_pose_lag"
+/lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs
+/lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/sim/fmu_pose_lag"
 
 REC='' LAUNCH='' WATCH=''
 
