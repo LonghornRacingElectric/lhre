@@ -332,10 +332,12 @@ fault run. Those came from the measurement: `fmu_pose` scored a frame
 against the latest pose sample it had received, and the samples come on a
 different topic from the frames. When they arrived late, a frame matched a
 sample up to seven FMU steps old although Gazebo had stepped every state in
-turn. Every such frame fell in the 15 s each 2 minutes when the campaign's
-publisher check started new ROS processes on that machine
-(`ros2 topic info`). `fmu_pose` now holds a frame until a sample at or
-after its stamp arrives. Rescoring the 11/30 logs still reads those frames,
+turn. Every such frame was logged while the campaign's publisher check was
+starting short-lived ROS processes on that machine
+(`ros2 topic info --no-daemon`), which held up delivery to `fmu_pose` by up
+to a second. `fmu_pose` now holds a frame until a sample at or after its
+stamp arrives, and records `late_samples`, how many steps the old matching
+would have added. Rescoring the 11/30 logs still reads those frames,
 because the logs carry the old measurement.
 
 The gate passes only when every run passes. Per the pass criteria, a failed
