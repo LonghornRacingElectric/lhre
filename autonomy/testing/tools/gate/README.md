@@ -8,10 +8,12 @@ table of passes and failures rather than a judgment call. Every gated run
 launches with the gate stack in [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args),
 which the [fault tools](../fault_injection/README.md) share
 ([#237](https://github.com/LonghornRacingElectric/lhre/issues/237)).
-It uses the MVP matrix with course-derived reference-lap scoring on the FMU
-plant; the expanded matrix and the FMU pose-lag check in the
-[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md) require the
-remaining gate work.
+Its default is the MVP matrix with course-derived reference-lap scoring on
+the FMU plant. [The Sim v2 gate](#the-sim-v2-gate) gives the two campaigns
+that make up the 35 runs of the
+[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md), how to split
+them across machines, and where each run's FMU pose lag is, which the scorer
+does not check.
 
 ## Files
 
@@ -428,3 +430,67 @@ import runs fail. The [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria
 these layouts; both lap clean at default planner settings since
 [#225](https://github.com/LonghornRacingElectric/lhre/issues/225).
 Neither existing pass thresholds nor the default MVP matrix changes.
+
+## The Sim v2 gate
+
+The runner takes one `TRACK_STYLE` per campaign, so the 35 runs of the
+[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md#run-matrix) are
+two campaigns, both at the default `IMU_SEED=1`. From `autonomy/ros2`:
+
+```bash
+# 30 runs: rules_autocross seeds 1 to 5 three times, the seven extremes,
+# FSG and FSI, acceleration and skidpad three times each (imu_seed 1 to 30)
+TRACK_STYLE=rules_autocross EXTREMES=all REAL_TRACKS="amz_fsg amz_fsi" \
+  ALLOW_NONCOMPLIANT=1 OUT=$HOME/lhr-test-data/sim-v2-a ../testing/tools/gate/run_gate.sh
+# 5 runs: the MVP regression, autocross seeds 1 to 5 once (imu_seed 1 to 5)
+TRACK_STYLE=autocross REPEATS=1 ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 \
+  OUT=$HOME/lhr-test-data/sim-v2-b ../testing/tools/gate/run_gate.sh
+```
+
+Everything else stays at its default: no `EXTRA`, no `RUN_S`, the stack from
+`stack.args`. The [fault matrix](../fault_injection/README.md) is
+`run_faults.sh` with no variables. On one machine the three take most of a
+day at the FMU plant's 0.05 to 0.15 times real time, so the
+[11/30 acceptance](../../2026-11-30-sim-v2-gate/README.md) split them into
+shards across machines. A shard must give every run exactly the arguments it
+has in the unsharded campaign:
+
+- **Gate.** `imu_seed` follows plan order, so a shard narrows the matrix
+  (`SEEDS`, `EXTREMES`, `REAL_TRACKS`, `ACCEL_REPEATS`, `SKIDPAD_REPEATS`,
+  each named, empty for none) and sets `IMU_SEED` to the draw its first run
+  has in the full plan. Repeats always start at `r1`, so a seed's repeats,
+  acceleration and skidpad stay whole. Check with `PLAN_ONLY=1` that the
+  shards' lines, sorted, equal the full plan's.
+- **Faults.** No run has its own seed, so any `CASES`, `SPEEDS` and
+  `CLEAN_SEEDS` split plans the same lines.
+- **Scoring.** Copy every shard's `runs/<id>` and generated `worlds/` into one
+  folder with the full plan's `expected.txt`, an empty `waived.txt` and the
+  imported-course audit
+  (`python3 -m lhr_gazebo.imported_tracks --allow-noncompliant amz_fsg amz_fsi > course_audits.json`),
+  and run `score_gate.py` on it once. For faults, put the shards'
+  `results.csv` rows under one header and run `summarize.py` with the full
+  `expected.txt`. A planned run missing from every shard then fails, as it
+  would in one campaign.
+
+**Keep concurrent runs apart.** `cleanup()` in both runners pkills every
+`gz sim` and bridge it can see, so each concurrent campaign needs its own PID
+namespace: a container, or `unshare --pid --fork --mount-proc` as root. ROS
+and Gazebo traffic must stay on the machine too. With the default
+`ROS_DOMAIN_ID` 0 and subnet discovery, a run on one machine took in another
+machine's odometry and mission state over the LAN on 11/30, and both went to
+`EMERGENCY`. Give every run outside an isolated container its own
+`ROS_DOMAIN_ID`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, its own
+`GZ_PARTITION` and `GZ_IP=127.0.0.1`. The runners and the launch pass the
+environment through unchanged, and the launch keeps a `GZ_PARTITION` that is
+already set. A foreign publisher shows as a second publisher on
+`/lhr/vehicle/odom_truth` (`ros2 topic info -v`) and as stamps that go
+backwards in the bag.
+
+**FMU pose lag.** The criteria's last row (rendered sensor pose at most
+100 ms behind the FMU state) is not in `score_gate.py`. `fmu_pose` logs it to
+every run's `launch.log` once per sim second and sensor, as
+`FMU pose lag sensor=<topic> samples=<n> mean_s=... max_s=... unmatched=<n>`.
+The counts and the maximum are cumulative, so the last line per sensor is
+the run's maximum, short of at most its final sim second. The
+[FMU timing report](../../../ros2/src/lhr_sim_fmu/README.md#gazebo-timing-report)
+measures the same quantity with its own observer.
