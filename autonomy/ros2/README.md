@@ -702,7 +702,7 @@ and the measured drift figures are in
 |-------|---------|-------------|
 | `frame_id` | `"map"` | TF frame |
 | `publish_hz` | `5.0` | Publishing rate (Hz) |
-| `max_points` | `200` | Cap on published centerline points, applied after chaining all candidates |
+| `max_points` | `200` | Cap on published centerline points, applied after chaining all candidates (and, with `boundary` pairing and a sector chainer, after splitting long steps) |
 | `pairing_strategy` | `"boundary"` | Pairing strategy: `nearest` (classified nearest-neighbor), `classified` (one-to-one width-gated), or `boundary` (color-aware Delaunay triangulation); `boundary_graph` selects the harness local corridor |
 | `chaining_alg` | `"constrained_greedy"` | Midpoint ordering algorithm: `greedy`, `constrained_greedy`, or `fixed_width_beam_search` |
 | `min_step_m` | `0.3` | Constrained greedy and beam search: minimum midpoint separation (m) |
@@ -717,7 +717,7 @@ and the measured drift figures are in
 | `planning_horizon_m` | `30.0` | `boundary_graph` only: maximum corridor length (m) |
 | `max_path_gap_m` | `4.0` | `boundary_graph` only: maximum gap between corridor midpoints (m) |
 | `max_path_turn_deg` | `60.0` | `boundary_graph` only: maximum turn between corridor steps (degrees) |
-| `boundary_use_color` | `true` | Boundary pairing: reject known same-color edges; set false for the original geometry-only width filter |
+| `boundary_use_color` | `true` | Boundary pairing: reject known same-color edges; set false for the original geometry-only width filter (the sparse-gate chain rules still apply, with every pair treated as uncolored) |
 | `cone_topic` | `"/lhr/sensor/cones_detected"` | Topic to subscribe for cone data |
 
 Cone pairing strategies:
@@ -732,8 +732,10 @@ seconds. Boundary pairing uses geometry for these cones in either mode;
 Nearest and classified pairing ignore them; the warning suggests switching to boundary.
 
 All three chaining algorithms are implemented. With odometry,
-chaining starts at the midpoint nearest the vehicle. Without odometry, it starts
-at midpoint zero. Greedy reverses the result to match vehicle heading when
+chaining starts at the midpoint nearest the vehicle; with `boundary` pairing,
+at the nearest one within `2 * max_step_m` whose cone pair the vehicle faces
+([sparse and wide gates](src/lhr_track_builder/README.md#sparse-and-wide-gates)).
+Without odometry, it starts at midpoint zero. Greedy reverses the result to match vehicle heading when
 needed. Constrained greedy instead initializes a forward sector from vehicle
 yaw (or a separated nearest neighbor without odometry), then moves and rotates
 it along the accepted path. It chooses the lowest normalized distance and
