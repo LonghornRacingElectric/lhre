@@ -141,6 +141,10 @@ trials kept metrics off and drove for all of `CLEAN_S`, several MVP laps, which
 gave false trips more time to show but never proved a lap completed. A clean
 row now needs both: one completed lap and no trip.
 
+Every run also records the planner's cone input, the centerline and the FMU
+pose lag, like the [gate runner](../gate/README.md), so a stall in the
+perception chain shows in the bag.
+
 Output goes to `~/lhr-test-data/<date>-fault-injection/`: `bags/` (one bag
 plus launch arguments, launch log and recorder log per run), `worlds/` (generated seeds),
 `expected.txt` (planned run IDs), `results.csv`, and `summary.md`. Bags

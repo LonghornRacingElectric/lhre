@@ -44,6 +44,11 @@ now without the IMU's startup bias; see [sensor noise](#sensor-noise) and the
 [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md).
 A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
 `EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds.
+Besides what scoring reads, both runners record the planner's input and
+output (`/lhr/sensor/cones_detected`, `/lhr/perception/cones_classified`,
+`/lhr/track/centerline`) and the FMU plant's `/lhr/sim/fmu_pose_lag`, so a
+run that stops on a stale cone map can be traced from its own bag. Sim v2's
+`odom_nan_v8_r2` could not be: its planner input froze and nothing recorded it.
 Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
 in the tree ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114));
 a checkout without it writes skidpad to `waived.txt`, and the summary names
