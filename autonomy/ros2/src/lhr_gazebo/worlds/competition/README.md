@@ -117,14 +117,16 @@ rendered as obstacles or used as our scoring gate.
 
 The [gate runner](../../../../../testing/tools/gate/README.md#imported-competition-layouts)
 appends these as acceptance scenarios. The [Sim v2 criteria](../../../../../docs/plans/sim-v2-pass-criteria.md)
-include these layouts. Clean laps at default planner settings remain tracked
-in [#225](https://github.com/LonghornRacingElectric/lhre/issues/225).
+include these layouts. Since [#225](https://github.com/LonghornRacingElectric/lhre/issues/225),
+the planner laps both at default settings; see
+[sparse and wide gates](../../../lhr_track_builder/README.md#sparse-and-wide-gates).
 The runner keeps imports opt-in and uses the current Mid-360/fusion stack.
 Course-derived lap times use the same smoothed reference as metrics;
 truth-stack baselines remain optional comparisons.
 
-FSG's sparse source gates exceed the default planner `max_step_m:=4`.
-Acceptance uses defaults; planner fixes belong in #225 rather than per-course
+FSG's sparse source gates exceed the default planner `max_step_m:=4`, and
+both layouts space boundary cones about one track width apart. The planner
+handles both itself (#225). Acceptance uses defaults, never per-course
 overrides. Preserving the original cones deliberately exposes these limits.
 
 ## Verification
@@ -135,7 +137,7 @@ skips, including ROS lint. Regressions cover noisy straight/radius audits,
 full stored-audit and spawn regeneration, default planner width, one imported
 repeat independent of the MVP repeat count, and complete shared-stack plans.
 The strict docs build and repository Ruff check pass. No fresh driving run
-or default-setting clean lap is claimed; that remains #225.
+or default-setting clean lap is claimed here; #225 added them.
 
 The following evidence predates these fixes, including FSG's restored source
 spawn and removal of the truth-derived planner-width prior.

@@ -8,6 +8,9 @@ on:
     paths:
       - ".github/workflows/simulation-next.yml"
 
+permissions:
+  contents: read
+
 jobs:
   bobsim-main:
     runs-on: ubuntu-latest

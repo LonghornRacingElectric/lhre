@@ -702,22 +702,22 @@ and the measured drift figures are in
 |-------|---------|-------------|
 | `frame_id` | `"map"` | TF frame |
 | `publish_hz` | `5.0` | Publishing rate (Hz) |
-| `max_points` | `200` | Cap on published centerline points, applied after chaining all candidates |
+| `max_points` | `200` | Cap on published centerline points, applied after chaining all candidates (and, with `boundary` pairing and a sector chainer, after splitting long steps) |
 | `pairing_strategy` | `"boundary"` | Pairing strategy: `nearest` (classified nearest-neighbor), `classified` (one-to-one width-gated), or `boundary` (color-aware Delaunay triangulation); `boundary_graph` selects the harness local corridor |
 | `chaining_alg` | `"constrained_greedy"` | Midpoint ordering algorithm: `greedy`, `constrained_greedy`, or `fixed_width_beam_search` |
 | `min_step_m` | `0.3` | Constrained greedy and beam search: minimum midpoint separation (m) |
-| `max_step_m` | `4.0` | Constrained greedy and beam search: maximum step distance (m) |
+| `max_step_m` | `4.0` | Constrained greedy and beam search: maximum step distance (m); with `boundary` pairing, a gap up to twice this is bridged when no step qualifies ([sparse and wide gates](src/lhr_track_builder/README.md#sparse-and-wide-gates)) |
 | `max_turn_deg` | `70.0` | Constrained greedy and beam search: sector half-angle from the current heading (degrees) |
 | `distance_weight` | `1.0` | Constrained greedy and beam search: normalized distance cost weight |
 | `heading_weight` | `1.0` | Constrained greedy and beam search: squared normalized heading-error cost weight |
 | `beam_width` | `3` | Beam search: positive integer limit on retained partial paths per depth |
 | `beam_depth` | `10` | Beam search: positive integer limit on added points (returns at most depth + 1 midpoints) |
 | `track_width` | `3.5` | Expected track width for classified and boundary pairing (m) |
-| `track_width_tolerance` | `1.0` | Tolerance around track width for classified and boundary pairing (m) |
+| `track_width_tolerance` | `1.0` | Tolerance around track width for classified and boundary pairing (m); `boundary` also keeps pairs up to two tolerances wide as a chain fallback |
 | `planning_horizon_m` | `30.0` | `boundary_graph` only: maximum corridor length (m) |
 | `max_path_gap_m` | `4.0` | `boundary_graph` only: maximum gap between corridor midpoints (m) |
 | `max_path_turn_deg` | `60.0` | `boundary_graph` only: maximum turn between corridor steps (degrees) |
-| `boundary_use_color` | `true` | Boundary pairing: reject known same-color edges; set false for the original geometry-only width filter |
+| `boundary_use_color` | `true` | Boundary pairing: reject known same-color edges; set false for the original geometry-only width filter (the sparse-gate chain rules still apply, with every pair treated as uncolored) |
 | `cone_topic` | `"/lhr/sensor/cones_detected"` | Topic to subscribe for cone data |
 
 Cone pairing strategies:
@@ -732,8 +732,10 @@ seconds. Boundary pairing uses geometry for these cones in either mode;
 Nearest and classified pairing ignore them; the warning suggests switching to boundary.
 
 All three chaining algorithms are implemented. With odometry,
-chaining starts at the midpoint nearest the vehicle. Without odometry, it starts
-at midpoint zero. Greedy reverses the result to match vehicle heading when
+chaining starts at the midpoint nearest the vehicle; with `boundary` pairing,
+at the nearest one within `2 * max_step_m` whose cone pair the vehicle faces
+([sparse and wide gates](src/lhr_track_builder/README.md#sparse-and-wide-gates)).
+Without odometry, it starts at midpoint zero. Greedy reverses the result to match vehicle heading when
 needed. Constrained greedy instead initializes a forward sector from vehicle
 yaw (or a separated nearest neighbor without odometry), then moves and rotates
 it along the accepted path. It chooses the lowest normalized distance and
@@ -891,6 +893,8 @@ outer = atan(wheelbase / (R + track_width/2))
 **Measured steering:** the model's joint state publisher sends both steering joints' actual angles at 50 Hz (`/lhr/vehicle/steering_joint_states`). The adapter inverts the Ackermann split (tan of the center angle is the harmonic mean of the wheels' tangents) and publishes the one angle the car's steering encoder will report, `/lhr/vehicle/steering_measured`, which `safety_node` checks against the command.
 
 **Command timeout:** Gazebo's joint controllers hold their last target, so a dead controller would otherwise leave the car driving. With no command for `cmd_timeout_s` the adapter sets all four wheel speeds to 0 (steering holds), the way the real car's actuators stop when commands stop. It acts once per dropout and resumes on the next command; a sim clock that jumps backwards counts as a dropout.
+
+**Braking:** the wheel joints follow their speed command with up to 1e6 N·m, so a step to 0 (`pure_pursuit` at the finish, or after a trip) would lock all four wheels and slide the car at about 1 g. The locked front tyres also knock the light steering knuckles off their commanded angle, which `safety_node` reads as `STEER_TRACKING`. A falling speed command therefore ramps down at `vehicle.yaml`'s spring-brake deceleration (`brakes.ebs_decel_mps2`, 6 m/s²), whatever caused the stop; speeding up and the controller's own gentler slowing pass straight through. The command timeout above still stops the wheels at once.
 
 | Param | Default | Description |
 |-------|---------|-------------|

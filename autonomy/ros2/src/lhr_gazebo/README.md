@@ -92,9 +92,11 @@ and fires the spring-brake EBS when the safety loop would open: on
 `safety_node`'s latch, on `EMERGENCY`, or on a lost heartbeat
 ([brakes](../lhr_sim_fmu/README.md#brakes),
 [#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The Gazebo plant has
-neither. Its wheels still follow the speed command exactly, so its stops,
-including emergency stops, stay optimistic. Use `plant:=fmu` for any stop
-distance that has to mean something; the Sim v2 gate and fault matrix do.
+neither. `joint_cmd_adapter` brings its wheels down no faster than the
+spring brake's `ebs_decel_mps2` (6 m/s² in `vehicle.yaml`) whatever stopped
+the car, so its stops, including the service stop after the finish, stay
+optimistic. Use `plant:=fmu` for any stop distance that has to mean
+something; the Sim v2 gate and fault matrix do.
 Both perception branches forward `fmu_ebs_heartbeat_timeout_s` to the plant
 as a double.
 
@@ -574,6 +576,17 @@ plugin lives in `templates/model.sdf.in`, so both generated Gazebo dynamics
 models carry it. With `plant:=fmu`, `sim_fmu` publishes the same message
 after each accepted step using the plant's applied, rate-limited bicycle angle.
 The rigid Gazebo model supplies no steering feedback in that mode.
+
+The joints are only as good as Gazebo's contact solver. Until 11/29 the
+adapter sent a stop command straight to the wheel joints, which lock at
+any speed, so the car slid to a stop at about 1 g after the finish. The
+sliding front tyres knocked the 0.1 kg steering knuckles to their ±0.68 rad
+stops for about 0.4 s while the command held a few degrees, and
+`STEER_TRACKING` tripped just after the finish of courses that end
+mid-corner, `extreme_decreasing` most often. The adapter now ramps a falling speed command at the
+spring brake's deceleration (braking on each plant is under
+[FMU motion](#fmu-motion)), which keeps the tyres rolling and the knuckles
+on their command. `test_wheel_braking.py` pins the ramp.
 
 ## Command timeout
 

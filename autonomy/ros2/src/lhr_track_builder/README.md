@@ -24,14 +24,20 @@ fourth, `boundary_graph`, has [its own section](#local-unclassified-corridor).
   yellow-yellow edges. Blue-yellow edges and edges involving an unknown-color
   (`cones`) marker are retained only when their length is within
   `track_width +/- track_width_tolerance`. Accepted-edge midpoints become
-  centerline candidates.
+  centerline candidates. Edges up to `track_width + 2 * track_width_tolerance`
+  are also kept, as wide candidates the chain uses only as a fallback. Each
+  candidate carries its cone pair's direction to the chain; see
+  [Sparse and wide gates](#sparse-and-wide-gates).
 
 To use the original geometry-only Delaunay pairing, set
 `pairing_strategy:=boundary` and `boundary_use_color:=false`. This disables
 same-color rejection and filters edges only by track width, even when colors
 are available. The default `boundary_use_color:=true` retains color-aware
 filtering. Edges involving unknown-color cones are accepted by geometry in
-either mode.
+either mode. The chain rules in [Sparse and wide gates](#sparse-and-wide-gates)
+apply in both modes; with `boundary_use_color:=false` every pair is treated
+as uncolored, so none is exempt from them. The Gazebo launch uses this mode
+under `perception:=lidar` without fusion.
 
 Classification comes from marker namespaces (`left_cones`, `right_cones`,
 and unclassified `cones`), not the displayed marker RGB color. Receiving
@@ -49,7 +55,13 @@ inputs.
 All candidate midpoints are ordered with the configured `chaining_alg` before
 the published path is capped by `max_points`. With odometry, chaining starts
 at the midpoint nearest the vehicle, even when it lies beyond the first
-`max_points` candidates. Without odometry, it starts at midpoint zero.
+`max_points` candidates. With `boundary` pairing, every chaining algorithm,
+`greedy` included, starts instead at the nearest candidate within
+`2 * max_step_m` whose cone pair the vehicle faces, and at the nearest
+candidate only when none does ([Sparse and wide gates](#sparse-and-wide-gates)).
+Without odometry, it starts at midpoint zero. With `boundary` pairing and
+`constrained_greedy` or beam search, long steps are split before the cap, so
+`max_points` counts the inserted points too.
 
 ## Camera fusion in Gazebo
 
@@ -100,12 +112,16 @@ for the stationary run and remaining live-interruption evidence.
   `min_step_m` to an accepted point are permanently suppressed. Chaining stops
   when no candidate qualifies, returning the valid prefix without reversing it
   or reconnecting leftover points. The constraints also apply to two-point inputs.
+  With `boundary` pairing, the cone pair behind each candidate adds the rules
+  in [Sparse and wide gates](#sparse-and-wide-gates).
 - `fixed_width_beam_search` uses the same initial heading, moving sector,
   duplicate suppression, and step score, but retains up to `beam_width` partial
   paths at each depth. Each path has its own heading and remaining candidates.
   All valid extensions compete globally by accumulated step cost; multiple
   survivors can come from the same parent. Exact cost ties use the sequence of
-  input indices. Dead ends are discarded when other paths can advance. If none
+  input indices. Dead ends are discarded when other paths can advance. With
+  `boundary` pairing, fallback steps compete only at a depth where no retained
+  path can take a normal step. If none
   can advance, the best current prefix is returned. Otherwise, after
   `beam_depth` expansions, the lowest-cost surviving path is returned without
   reversing it. Constraints also apply to two-point inputs.
@@ -125,7 +141,8 @@ All values must be finite, with `0 <= min_step_m < max_step_m`,
 Defaults are starting values for simulation tuning, not validated vehicle limits.
 Increase `heading_weight` to discourage zigzags; reduce it if the path skips
 nearby corner points. Reduce `max_step_m` to discourage jumps across track
-sections; increase it if legitimate gaps terminate the path. The sector does
+sections. `boundary` pairing already bridges gaps up to twice `max_step_m`,
+so a real layout does not need a larger value. The sector does
 not enforce curvature, boundary clearance, or self-intersection constraints.
 
 Beam search adds two startup parameters, both positive integers:
@@ -176,12 +193,97 @@ Functional tests cover direction, moving sectors, scoring, gap termination,
 duplicates, pairing integration, path caps after vehicle-relative chaining,
 global beam pruning, accumulated path costs,
 depth limits, alternatives to greedy dead ends, geometry-only pairing,
-classified pairing, deletion-marker handling, and unclassified-cone warnings.
+classified pairing, deletion-marker handling, unclassified-cone warnings,
+and sparse and wide gates.
 Run them in the ROS environment with
 `colcon test --packages-select lhr_track_builder` from the workspace root.
 
 See the [ROS 2 workspace reference](../../README.md#lhr_track_builder-track_builder)
 for topics and all parameters.
+
+## Sparse and wide gates
+
+Our generated courses put cones about 2 m apart along each boundary, below
+the width filter, so every accepted edge crosses the track. Real layouts do
+not ([#225](https://github.com/LonghornRacingElectric/lhre/issues/225)). AMZ
+FSG spaces cones along a boundary 3.5 m apart (median) and up to 7.2 m, and
+is up to 5.2 m wide; FSI is similar. Two consecutive cones on one boundary
+then pass the width filter. If either has no color, its midpoint is on the
+boundary and the chain can drive to it. Before this change, the car turned
+into the boundary at the FSG start, and on FSI it followed a boundary into a
+cone. Gates spaced beyond `max_step_m`, or wider than the filter, also ended
+the path. With `boundary` pairing, constrained greedy and beam search
+handle this with the cone pair behind each candidate, and no per-course
+parameter:
+
+- **Pairs must face the path.** A cross-track pair spans the path, so its
+  normal points along it; a pair of two consecutive cones on one boundary
+  leans about 90 degrees. A pair qualifies in either of two ways. Its normal
+  leans at most 30 degrees from the path direction halfway between the
+  current heading and the step. Or it crosses the step squarely: its normal
+  leans at most 30 degrees from the step itself, and its cone line turns at
+  most 45 degrees from the current pair's. The second form follows tight
+  sparse corners, where each gate turns by a whole gate's angle but leans
+  from the step, a chord, by only half of it: on a 5 m radius with gates
+  40 degrees apart, the first form alone rejected every gate. The turn limit
+  keeps a step that swings sideways onto the boundary pair beside the
+  current gate from qualifying, as it did on FSG and FSI when the real next
+  gate was wide. Blue-yellow pairs are exempt on normal steps, because their
+  colors already confirm them, so generated courses with colored cones chain
+  the same points as `main`.
+- **The first point is a pair the car faces.** The chain starts at the
+  nearest candidate within `2 * max_step_m` whose normal leans at most
+  30 degrees from the vehicle yaw (or that is blue-yellow), so it never
+  starts on a boundary pair next to the car, or on a colored pair across the
+  map. If none qualifies, it starts at the nearest candidate.
+- **Gaps are bridged only as a fallback.** When no candidate qualifies
+  inside the normal limits, a step may go up to `2 * max_step_m` (8 m by
+  default) and to a wide pair up to `track_width + 2 * track_width_tolerance`
+  (5.5 m by default). A fallback keeps the sector and must cross the pair it
+  lands on squarely (the second form above), whatever its colors: colors
+  confirm that a pair spans a track, not this path, and a bridge can reach
+  the far leg of a hairpin. Nor may it cross a pair against its colors (blue
+  on the left of travel, yellow on the right). A normal step always wins:
+  constrained greedy bridges only when no normal step qualifies, and beam
+  search only at a depth where no retained path has a normal step. Courses
+  with normal steps throughout do not change. Without pair geometry (raw
+  points, `nearest`, `classified`), the chain never bridges.
+- **Long steps are split.** `pure_pursuit` aims at path vertices and
+  estimates curvature from the vertices `curvature_window` (5) indices either
+  side, as tuned on generated courses with midpoints about 1 m apart. On FSG,
+  steps of 3 to 8 m let it aim past a kink and cut it into a cone. The
+  published path splits any step longer than 1.5 m into equal pieces, before
+  the `max_points` cap. Generated courses have no such steps. The spacing and
+  `curvature_window` are tuned together; change one, retest the other.
+- **A path ends before it laps.** With bridged gaps, the chain on a fully
+  mapped course can run a whole lap and end beside the car. `pure_pursuit`
+  takes an open path, so it then brakes and steers for that end: on FSI the
+  car stopped for a minute, or swerved into a `STEER_TRACKING` trip. The
+  published path ends where it comes back within `max_step_m` of its first
+  point after more than `4 * max_step_m` of travel.
+
+The constants are `MAX_PAIR_LEAN_RAD`, `MAX_PAIR_TURN_RAD`,
+`FALLBACK_FACTOR`, `MAX_PUBLISHED_SPACING_M` and `LOOP_ARC_FACTOR` in
+[`track_builder_node.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_node.py).
+They are not parameters: a course that needs its own planner setting is a
+stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
+colored one, a sparse arc under five labelings, a boundary pair next to the
+car or beside the current gate, the start bound, wide gates and their width
+bound, the fallback order in both chainers, the color exemption and travel
+direction, the far leg of a hairpin, the step split and the end before a
+lap, including its radius.
+
+The facing test is a heuristic. An offline replay drives the reference line
+of all 19 courses (FSG, FSI, the generated seeds and the extremes) with
+20 m of accumulated perception, with no colors, true colors, colors only
+where the camera looks, colors after a delay, and half the cones colored.
+Each rule above was kept only if no path came within 0.9 m of a boundary
+in its first 12 m and none was shorter than 8 m. Judging pairs against the
+step alone, or loosening the 30 degree limit on the first form to 40 or
+45 degrees, failed FSG and FSI there. One gap remains without colors: when
+the far leg of a hairpin is within about 6 m, its diagonal pairs can cross
+a bridging step squarely, and the chain can jump to it. With colors the
+travel direction stops that; at 5 m, `main` already pairs across the gap.
 
 ## Local unclassified corridor
 
