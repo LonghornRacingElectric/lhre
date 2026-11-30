@@ -283,7 +283,7 @@ Each gate run gets a pass or fail per check:
 | `cte` | `max_cte` at most 1.0 m | metrics |
 | `ekf` | `max_pos_error` at most 0.5 m | metrics |
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
-| `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang | launch log, bag, `end.txt` |
+| `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang. The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
 
 The finish is judged on truth. For autocross it is the reference gate
 (`/lhr/metrics/lap_complete`, which metrics scores on truth). For

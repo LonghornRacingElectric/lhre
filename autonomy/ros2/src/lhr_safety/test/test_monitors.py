@@ -283,11 +283,11 @@ def test_non_finite_command_is_a_fault():
 
 def test_fault_codes_are_stable():
     # These go on the CAN heartbeat; renumbering breaks the receiver.
-    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert [f.value for f in Fault] == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     assert [f.name for f in Fault] == [
         'NONE', 'ODOM_STALE', 'EKF_DIVERGED', 'LIDAR_STALE', 'GEOFENCE',
         'STEER_TRACKING', 'CMD_STALE', 'CMD_INVALID', 'IMU_STALE', 'WHEEL_STALE',
-        'MISSION_STALE']
+        'MISSION_STALE', 'PERCEPTION_STALE']
 
 
 # --- Measured steering angle (#208) ---
@@ -600,3 +600,140 @@ def test_a_gap_in_the_gyro_restarts_the_mismatch_window():
         t += 0.05
         _yaw_tick(m, t, 0.0)
     assert m.check(t) == Fault.STEER_TRACKING
+
+
+# --- The planner's cone map (Sim v2's frozen-map stop) ---
+
+NO_LIDAR_CFG = SafetyConfig(wheelbase_m=WHEELBASE, max_speed_mps=15.0, monitor_lidar=False)
+
+
+def _perceive(m, start, end, cloud=lambda t: True, stamp=lambda t: t, driving=True,
+              dt=0.05):
+    """
+    Tick at 20 Hz with every other stream fresh; return the first fault seen.
+
+    A cloud arrives when cloud(t), and a cone map stamped stamp(t) (None: no
+    map). Each tick also carries the mission status, DRIVING when driving.
+    """
+    for i in range(round((end - start) / dt) + 1):
+        t = round(start + i * dt, 9)
+        m.on_mission(t, True, driving)
+        m.on_command(t, 0.0)
+        m.on_steering(t, 0.0)
+        m.on_odom(t, 5.0 * t, 0.0, 5.0, 0.0, 0.0, 0.01, 0.01)
+        _sensors(m, t)
+        if cloud(t):
+            m.on_lidar(t)
+        m.on_cone_map(t, stamp(t))
+        fault = m.check(t)
+        if fault != Fault.NONE:
+            return t, fault
+    return None
+
+
+def test_cone_map_that_advances_with_the_lidar_never_trips():
+    m = SafetyMonitor(CFG, now=0.0)
+    assert _perceive(m, 0.0, 30.0) is None
+
+
+@pytest.mark.parametrize('frozen', ['republished', 'silent'])
+def test_cone_map_that_stops_while_clouds_arrive_trips(frozen):
+    # odom_nan_v8_r2: the detector kept mapping, the planner's map did not
+    # move. Fusion's timer republishing the old map is no fresher than silence.
+    m = SafetyMonitor(CFG, now=0.0)
+    if frozen == 'republished':
+        def stamp(t):
+            return min(t, 5.0)
+    else:
+        def stamp(t):
+            return t if t <= 5.0 else None
+    t, fault = _perceive(m, 0.0, 10.0, stamp=stamp)
+    assert fault == Fault.PERCEPTION_STALE
+    assert t == pytest.approx(5.0 + CFG.perception_timeout_s + 0.05)
+
+
+@pytest.mark.parametrize('cfg, gap', [
+    (CFG, 0.25),
+    # A CPU-rendered machine's LiDAR (#123): a long gap under its timeout.
+    (SafetyConfig(wheelbase_m=WHEELBASE, max_speed_mps=15.0, lidar_timeout_s=1.5), 1.4),
+])
+def test_a_lidar_gap_under_its_timeout_never_trips_the_map(cfg, gap):
+    # The map stands still with the LiDAR, for longer than the map timeout
+    # on a CPU-rendered machine, and catches up with the next cloud.
+    m = SafetyMonitor(cfg, now=0.0)
+
+    def cloud(t):
+        return not any(s < t < s + gap for s in (5.0, 10.0, 15.0))
+    assert _perceive(m, 0.0, 20.0, cloud=cloud,
+                     stamp=lambda t: t if cloud(t) else None) is None
+
+
+def test_a_dead_lidar_is_lidar_stale_not_perception_stale():
+    m = SafetyMonitor(CFG, now=0.0)
+    t, fault = _perceive(m, 0.0, 10.0, cloud=lambda t: t < 5.0,
+                         stamp=lambda t: t if t < 5.0 else None)
+    assert fault == Fault.LIDAR_STALE
+
+
+def test_the_map_is_only_checked_while_driving():
+    # Startup, READY and after the finish: no map must not withhold the
+    # heartbeat READY waits for, and the car is not following a path.
+    m = SafetyMonitor(CFG, now=0.0)
+    assert _perceive(m, 0.0, 10.0, stamp=lambda t: None, driving=False) is None
+    # DRIVING with no map ever: driving blind.
+    t, fault = _perceive(m, 10.05, 11.0, stamp=lambda t: None)
+    assert (t, fault) == (pytest.approx(10.05), Fault.PERCEPTION_STALE)
+
+
+def test_a_map_from_before_driving_still_counts():
+    m = SafetyMonitor(CFG, now=0.0)
+    assert _perceive(m, 0.0, 5.0, driving=False) is None
+    assert _perceive(m, 5.05, 6.0, stamp=lambda t: 5.0) is None
+    t, fault = _perceive(m, 6.05, 7.0, stamp=lambda t: 5.0)
+    assert (t, fault) == (pytest.approx(6.05), Fault.PERCEPTION_STALE)
+
+
+def test_a_restarted_map_with_older_stamps_still_advances():
+    m = SafetyMonitor(CFG, now=0.0)
+    assert _perceive(m, 0.0, 20.0, stamp=lambda t: t if t < 5.0 else t - 4.9) is None
+
+
+@pytest.mark.parametrize('stamp', [None, 0.0, math.nan])
+def test_a_map_without_cones_or_a_stamp_is_not_fresh(stamp):
+    m = SafetyMonitor(CFG, now=0.0)
+    m.on_cone_map(1.0, 1.0)
+    m.on_cone_map(2.0, stamp)
+    assert m._last_cone_map == 1.0
+
+
+def test_without_the_lidar_check_the_map_age_itself_counts():
+    m = SafetyMonitor(NO_LIDAR_CFG, now=0.0)
+    t, fault = _perceive(m, 0.0, 10.0, cloud=lambda t: False, stamp=lambda t: min(t, 5.0))
+    assert fault == Fault.PERCEPTION_STALE
+    assert t == pytest.approx(5.0 + CFG.perception_timeout_s + 0.05)
+    # A clock that jumped backwards leaves the map in the future: stale.
+    m = SafetyMonitor(NO_LIDAR_CFG, now=0.0)
+    assert _perceive(m, 0.0, 5.0, cloud=lambda t: False) is None
+    assert _perceive(m, 1.0, 1.0, cloud=lambda t: False,
+                     stamp=lambda t: None)[1] == Fault.PERCEPTION_STALE
+
+
+def test_perception_check_can_be_off():
+    cfg = SafetyConfig(wheelbase_m=WHEELBASE, max_speed_mps=15.0, monitor_perception=False)
+    m = SafetyMonitor(cfg, now=0.0)
+    assert _perceive(m, 0.0, 10.0, stamp=lambda t: None) is None
+
+
+def test_stale_pose_ranks_above_a_stale_map():
+    # The detector registers clouds on the pose, so a dead EKF explains the map.
+    m = SafetyMonitor(CFG, now=0.0)
+    assert _perceive(m, 0.0, 5.0) is None
+    t = 5.0
+    while t < 6.5:
+        t += 0.05
+        m.on_mission(t, True, True)
+        m.on_lidar(t)
+        m.on_command(t, 0.0)
+        m.on_steering(t, 0.0)
+        _sensors(m, t)
+    assert m.check(t) == Fault.ODOM_STALE

@@ -638,8 +638,9 @@ The matrix runner and scoring are in
 ## Safety monitor
 
 `safety:=true` adds `lhr_safety`'s `safety_node`, which trips the mission
-on stale odometry, commands or LiDAR, a diverged EKF, leaving the geofence,
-or a measured steering angle that does not follow the command. It is off by default while the thresholds
+on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
+that stops advancing, leaving the geofence, or a measured steering angle
+that does not follow the command. It is off by default while the thresholds
 are tuned; each one is a `safety_*` launch argument. See
 [lhr_safety](../lhr_safety/README.md).
 

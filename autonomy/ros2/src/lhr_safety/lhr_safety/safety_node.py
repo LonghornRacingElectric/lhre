@@ -18,9 +18,11 @@ from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import (
+    DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy)
 from sensor_msgs.msg import Imu, JointState, PointCloud2
 from std_msgs.msg import Bool, String, UInt32
+from visualization_msgs.msg import Marker, MarkerArray
 
 
 class SafetyNode(Node):
@@ -37,13 +39,17 @@ class SafetyNode(Node):
         # Gazebo's steering joints to it.
         self.declare_parameter('steering_measured_topic', '/lhr/vehicle/steering_measured')
         self.declare_parameter('lidar_topic', '/lhr/lidar/points')
+        # The cone map the planner reads (track_builder's cone_topic).
+        self.declare_parameter('cone_topic', '/lhr/sensor/cones_detected')
         # The EKF's inputs (lhr_state_estimation's ekf_node defaults).
         self.declare_parameter('imu_topic', '/lhr/imu/data')
         self.declare_parameter('wheel_topic', '/lhr/sensor/wheel_speeds')
         self.declare_parameter('monitor_lidar', defaults.monitor_lidar)
         self.declare_parameter('monitor_imu', defaults.monitor_imu)
         self.declare_parameter('monitor_wheels', defaults.monitor_wheels)
+        self.declare_parameter('monitor_perception', defaults.monitor_perception)
         self.declare_parameter('lidar_timeout_s', defaults.lidar_timeout_s)
+        self.declare_parameter('perception_timeout_s', defaults.perception_timeout_s)
         self.declare_parameter('odom_timeout_s', defaults.odom_timeout_s)
         self.declare_parameter('imu_timeout_s', defaults.imu_timeout_s)
         self.declare_parameter('wheel_timeout_s', defaults.wheel_timeout_s)
@@ -72,7 +78,9 @@ class SafetyNode(Node):
             monitor_lidar=bool(param('monitor_lidar')),
             monitor_imu=bool(param('monitor_imu')),
             monitor_wheels=bool(param('monitor_wheels')),
+            monitor_perception=bool(param('monitor_perception')),
             lidar_timeout_s=float(param('lidar_timeout_s')),
+            perception_timeout_s=float(param('perception_timeout_s')),
             odom_timeout_s=float(param('odom_timeout_s')),
             imu_timeout_s=float(param('imu_timeout_s')),
             wheel_timeout_s=float(param('wheel_timeout_s')),
@@ -109,6 +117,12 @@ class SafetyNode(Node):
             self.create_subscription(
                 PointCloud2, param('lidar_topic'), self._lidar_cb,
                 qos_profile_sensor_data, raw=True)
+        if self._config.monitor_perception:
+            # The planner's own QoS, so the latched map arrives as it would there.
+            self.create_subscription(
+                MarkerArray, param('cone_topic'), self._cones_cb,
+                QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                           durability=DurabilityPolicy.TRANSIENT_LOCAL))
         if self._config.monitor_imu:
             self.create_subscription(Imu, param('imu_topic'), self._imu_cb, 10)
         if self._config.monitor_wheels:
@@ -140,6 +154,11 @@ class SafetyNode(Node):
     def _lidar_cb(self, _msg):
         self._monitor.on_lidar(self._now())
 
+    def _cones_cb(self, msg: MarkerArray):
+        stamps = [m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+                  for m in msg.markers if m.action == Marker.ADD]
+        self._monitor.on_cone_map(self._now(), max(stamps, default=None))
+
     def _imu_cb(self, msg: Imu):
         self._monitor.on_imu(self._now(), msg.angular_velocity.z)
 
@@ -163,7 +182,8 @@ class SafetyNode(Node):
 
     def _status_cb(self, msg: String):
         self._mission_state = msg.data
-        self._monitor.on_mission(self._now(), msg.data in ARMED_STATES)
+        self._monitor.on_mission(self._now(), msg.data in ARMED_STATES,
+                                 msg.data == 'DRIVING')
 
     def _reset_cb(self, msg: Bool):
         if not msg.data:
