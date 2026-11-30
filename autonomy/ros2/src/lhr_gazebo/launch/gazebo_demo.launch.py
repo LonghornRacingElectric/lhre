@@ -389,6 +389,7 @@ def _launch_setup(context: LaunchContext):
             parameters=[{
                 'publish_imu': False,
                 'wheel_scale_error': _float('wheel_scale_error'),
+                'wheel_speed_noise_std': _float('wheel_speed_noise_std'),
                 'use_sim_time': True,
             }],
             remappings=fault_remaps.get('inertial_sim', []),
@@ -907,6 +908,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'wheel_scale_error', default_value='1.0',
             description='Simulated rolling-radius error (1.0 = exact)'),
+        DeclareLaunchArgument(
+            'wheel_speed_noise_std', default_value='0.05',
+            description='White noise on each wheel speed (rad/s), FMU or inertial_sim'),
         DeclareLaunchArgument('seed', default_value='1'),
         DeclareLaunchArgument(
             'allow_noncompliant_track', default_value='false', choices=['true', 'false'],

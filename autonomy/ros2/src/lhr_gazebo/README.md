@@ -98,8 +98,14 @@ distance that has to mean something; the Sim v2 gate and fault matrix do.
 Both perception branches forward `fmu_ebs_heartbeat_timeout_s` to the plant
 as a double.
 
-In EKF mode the FMU publishes [modeled IMU readings and hub speeds](../lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds).
-Use `imu_noise`, `imu_seed` and `gyro_bias` to control the FMU IMU errors.
+In EKF mode the FMU publishes [modeled IMU readings and hub speeds](../lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds),
+the IMU in its own `imu` frame at the chassis mount.
+Use `imu_noise`, `imu_seed` and `gyro_bias` to control the FMU IMU errors, and
+`wheel_speed_noise_std` (rad/s, default 0.05) for white noise on the hub
+speeds. Both perception branches forward it to `sim_fmu` as a double; on the
+Gazebo plant it goes to `inertial_sim`, whose default it matches. The gate
+stack turns IMU noise on and names the wheel noise
+([gate tools](../../../testing/tools/gate/README.md#sensor-noise)).
 Both sensor dropout faults intercept `sim_fmu` in this mode.
 
 `/lhr/sim/render_pose` reports Gazebo's model pose. The follower matches this
@@ -157,7 +163,7 @@ with 0 cone contacts and 0.2268 m maximum CTE. Its LiDAR/EKF run failed in
 READY on `LIDAR_STALE`, so the subset failed. Baseline sampled pose age
 reached 198 ms during stopping in that asynchronous mode.
 A completed baseline is not a full gate pass or a native solver acceptance.
-Native IMU/wheel outputs still depend on #205.
+These runs predate the FMU's own IMU and wheel speeds (#205).
 
 A separate seed-1 diagnostic with the documented CPU-rendering override
 `safety_lidar_timeout_s:=1.5` passed all selected MVP checks:
@@ -192,9 +198,10 @@ for the coordinated stepping measurements.
 
 The [gate runner](../../../testing/tools/gate/README.md) explicitly selects
 `plant:=fmu perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
-enable_stereo_camera:=true enable_camera_lidar_fusion:=true`. This is the
+enable_stereo_camera:=true enable_camera_lidar_fusion:=true imu_noise:=true
+wheel_speed_noise_std:=0.05`. This is the
 gate's plant and sensor configuration; standalone launch defaults remain the
-Gazebo plant and the GPU source with stereo and fusion off. Truth-stack
+Gazebo plant and the GPU source with stereo, fusion and IMU noise off. Truth-stack
 baselines explicitly keep those sensors off because Mid-360 and fusion require
 LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
@@ -1031,8 +1038,9 @@ thresholds retain their existing behavior.
 
 - `imu_noise:=false` is the Gazebo default and zeros native
   nominal noise and startup bias for a clean control. Use `imu_noise:=true`
-  to opt into the configured errors. Noise stays opt-in while gyro-bias
-  estimation is pending; the noisy EKF gate failures are retained in the
+  to opt into the configured errors. The Sim v2 gate stack sets it, on the
+  FMU's IMU, although gyro-bias estimation (#87) is still pending; the
+  earlier noisy EKF gate failures on the Gazebo plant are retained in the
   [validation record](../../../testing/2026-11-08-native-imu/README.md).
 - `gyro_bias:=<rad/s>` adds a signed native z-gyro offset in either mode;
   an explicit bias remains active when nominal noise is disabled.
@@ -1060,14 +1068,18 @@ This checks actual bridged six-axis signals while parked: white-noise spread,
 startup offsets, clean output, cadence and both signs of `gyro_bias`.
 To compare the current gate with identical settings except nominal IMU noise,
 run the campaigns separately so an expected failed gate does not suppress the
-second run:
+second run. The gate stack sets `imu_noise:=true` after `EXTRA`, so the clean
+campaign runs a copy of the stack without that line, which makes it
+diagnostic, never acceptance:
 
 ```bash
-SEEDS="1 2 3" REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=0 \
+clean_stack=$(mktemp)
+grep -v '^imu_noise:=' ../testing/tools/gate/stack.args > "$clean_stack"
+SEEDS="1 2 3" REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=0 GATE_STACK_FILE=$clean_stack \
   OUT="$PWD/data/imu-fidelity-clean" EXTRA="imu_noise:=false gyro_bias:=0.0" \
   ../testing/tools/gate/run_gate.sh
 SEEDS="1 2 3" REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=0 \
-  OUT="$PWD/data/imu-fidelity-native" EXTRA="imu_noise:=true gyro_bias:=0.0" \
+  OUT="$PWD/data/imu-fidelity-native" EXTRA="gyro_bias:=0.0" \
   ../testing/tools/gate/run_gate.sh
 python3 src/lhr_gazebo/scripts/compare_imu.py data/imu-fidelity-comparison \
   --campaign clean=data/imu-fidelity-clean --campaign native=data/imu-fidelity-native

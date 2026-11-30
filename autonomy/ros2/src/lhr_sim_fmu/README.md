@@ -42,6 +42,7 @@ The standard Docker mount resolves the artifact at
 | `imu_seed` | `1` | Seed the FMU IMU error generator |
 | `gyro_bias` | `0.0` | Additional signed z-axis gyro bias in rad/s |
 | `wheel_scale_error` | `1.0` | Multiply the four modeled wheel speeds by this value |
+| `wheel_speed_noise_std` | `0.05` | White noise on each wheel speed in rad/s, `inertial_sim`'s default |
 
 The MVS launcher exposes `fmu_path` and `fmu_pedal_gain` with typed startup
 checks in both perception and estimator modes. It records `fmu_pedal_gain`
@@ -154,8 +155,8 @@ No post-bootstrap observations were unmatched. The stereo report retained
 Pose age is sampled from Gazebo's model-pose observations; camera observation
 age can add up to 19 ms. These are bounded timing measurements, not a lap,
 a full gate pass, a guaranteed real-time rate or per-pixel sensor validation.
-The native pull-away solver failure and native IMU/wheel work (#205) remain
-independent.
+These runs predate the modeled IMU and wheel speeds (#205), and the native
+pull-away solver failure is independent of them.
 
 Those runs used artifact `fe1aadc873f7852993faf0691467093d78e83f9730f4efc52f79f83ceed2328b`,
 BobSim `f58f932`, BobLib `75b6e03` and canonical vehicle hash
@@ -353,18 +354,28 @@ message, and it can read a live heartbeat as late.
 
 With `plant:=fmu estimator:=ekf`, Gazebo launch enables the FMU sensor publisher.
 Run `make -C simulation fmu` to rebuild older artifacts with sensor outputs.
-The node publishes the following messages at each accepted FMU step.
-Both use the step's odometry timestamp and the existing `base_link` frame ID.
+The node publishes the following messages at each accepted FMU step, both
+stamped with the step's odometry time.
 
-| Topic | Type | Values |
-| --- | --- | --- |
-| `/lhr/imu/data` | `sensor_msgs/Imu` | Specific force in m/s² and angular rate in rad/s, on all three axes |
-| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Hub speed in rad/s for `fl`, `fr`, `rl` and `rr` |
+| Topic | Type | Frame | Values |
+| --- | --- | --- | --- |
+| `/lhr/imu/data` | `sensor_msgs/Imu` | `imu` | Specific force in m/s² and angular rate in rad/s, on all three axes |
+| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | `base_link` | Hub speed in rad/s for `fl`, `fr`, `rl` and `rr` |
 
-The FMU evaluates the IMU at the chassis mount from the vehicle geometry.
-It expresses the measurements in the body axes and includes the effect of gravity on specific force.
-The IMU message marks orientation unavailable. The wheel rates come directly from the hubs.
-The default `wheel_scale_error:=1.0` passes them through at their modeled values.
+The FMU evaluates the IMU at the chassis link origin, where the Gazebo model
+also puts it: half the wheelbase forward of the rear axle and `chassis_z_m`
+up (0.7747 m, 0.35 m from `vehicle.yaml`). A reading there carries the
+centripetal and angular-acceleration terms of that 0.775 m lever arm, so it
+is not a `base_link` reading, and the message says `imu`. The node puts
+`base_link -> imu` on `/tf_static` at that offset with no rotation, the design
+mount; the model's body roll and pitch stay inside the FMU, as they do for the
+rendered sensors. The EKF reads only `linear_acceleration.x` and
+`angular_velocity.z` and ignores the lever arm, as its
+[README](../lhr_state_estimation/README.md#not-done-yet) records, so the
+frame changes nothing it computes. The readings are in the body axes (x
+forward, y left, z up) and include gravity, so a car at rest reads +9.81 m/s²
+on z. The IMU message marks orientation unavailable. The wheel rates come
+directly from the hubs, slip included; a forward-rolling wheel is positive.
 
 `imu_noise:=true` uses the gyro and accelerometer settings in `vehicle.yaml`.
 The FMU draws a fixed bias for each axis at startup and independent white noise on each sample.
@@ -372,7 +383,14 @@ The noise bandwidth is the smaller of the configured bandwidth and half the FMU 
 At the default 20 ms step, that limits the bandwidth to 25 Hz.
 The message covariance describes the white noise. The startup bias stays fixed for the run.
 `imu_seed` repeats the FMU error sequence. `gyro_bias` adds a signed z-axis offset with noise on or off.
-Metrics and FMU provenance record the applied settings.
+`wheel_speed_noise_std` (default 0.05 rad/s, `inertial_sim`'s value) adds
+independent white noise to each hub speed after `wheel_scale_error`. Its
+stream is seeded from `imu_seed` too, separately, so wheel noise never shifts
+a seed's IMU draws. The noise and bias model is
+[`sensors.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/sensors.py),
+which has no ROS dependency, so `test_sensors.py` pins it without a ROS
+graph or the native FMU.
+Metrics record the IMU settings; FMU provenance records those and the wheel noise.
 
 ## Verify wheel slip and sensor routing
 
@@ -429,6 +447,18 @@ distance plus two steps for the tires to build force. A 4 s hold at
 standstill on the spring brake follows, which must step cleanly and stay
 under 0.5 m/s. Launch tests evaluate flags and start the node with an injected
 plant to check types and EKF routing without pretending to test physics.
+
+The sensor outputs are pinned on both sides of that line. CI runs
+`test_sensors.py` (setting validation, seeding, the separate wheel stream,
+pass-through of gravity and every sign, the IMU mount) and the node tests in
+`test_contract.py` (the `imu` frame and its transform, the mount the plant
+gives the FMU, published wheel noise, settings refused before the FMU loads).
+`simulation/tests/test_fmu_source.py` pins the wrapper's equations: gravity
+subtracted from the specific force, the rigid lever arm and the hub rates.
+The native file then checks the compiled model: +9.81 m/s² on z at rest,
+positive hub speeds near the true speed when rolling forward, a gyro that
+matches the exported heading's rate in both turns, lateral force into the
+turn, and wheel slip under the spring brake.
 
 Any rejected FMI step or nonfinite state fails the process. Native resources
 are released, and that step publishes neither odometry nor clock. A failed

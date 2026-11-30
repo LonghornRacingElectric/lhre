@@ -45,7 +45,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              fmu_lockstep='false', fmu_step_sec='0.04',
                                              fmu_ebs_heartbeat_timeout_s='1',
                                              imu_noise='true', imu_seed='23', gyro_bias='-0.03',
-                                             wheel_scale_error='1.1')
+                                             wheel_scale_error='1.1',
+                                             wheel_speed_noise_std='1')
     actions = module._launch_setup(context)
     from launch.utilities import perform_substitutions
     gazebo = next(a for a in actions if type(a) is ExecuteProcess)
@@ -67,6 +68,9 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert plant['imu_seed'] == (23 if override else 1)
     assert plant['gyro_bias'] == (-.03 if override else 0.)
     assert plant['wheel_scale_error'] == (1.1 if override else 1.)
+    # A whole number still arrives as a double, and the default is the node's.
+    assert plant['wheel_speed_noise_std'] == (1. if override else .05)
+    assert type(plant['wheel_speed_noise_std']) is float
     assert plant['update_hz'] == (25. if override else 50.)
     assert plant['pedal_gain'] == (1. if override else .1)
     assert type(plant['pedal_gain']) is float
@@ -90,9 +94,10 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     try:
         for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
-                     'imu_noise', 'imu_seed', 'gyro_bias'):
+                     'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std'):
             assert node.get_parameter(name).value == plant[name]
         assert node._loop.heartbeat_timeout_s == plant['ebs_heartbeat_timeout_s']
+        assert node._sensor_model.wheel_std == plant['wheel_speed_noise_std']
         assert node._timer.is_canceled()
         publishers = dict(node.get_publisher_names_and_types_by_node('sim_fmu', '/'))
         assert publishers['/lhr/vehicle/steering_measured'] == ['sensor_msgs/msg/JointState']
@@ -148,6 +153,51 @@ def test_fmu_launch_owns_truth_and_sensor_model(
             from launch.event_handlers import OnShutdown
             if isinstance(action.event_handler, OnShutdown):
                 action.event_handler.handle(Shutdown(reason='test'), context)
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_gate_stack_noise_reaches_the_fmu_sensor_model(perception, monkeypatch):
+    """The gated runs' IMU noise and wheel noise arrive at sim_fmu, not just at launch."""
+    stack = Path(__file__).resolve().parents[4]/'testing/tools/gate/stack.args'
+    args = dict(line.split(':=', 1) for line in (
+        raw.split('#', 1)[0].strip() for raw in stack.read_text().splitlines()) if line)
+    if perception == 'sim':
+        # The sim branch cannot take the Mid-360 or fusion; the sensors are the same.
+        args = {**args, 'perception': 'sim', 'lidar_source': 'gazebo',
+                'enable_stereo_camera': 'false', 'enable_camera_lidar_fusion': 'false'}
+    spec = importlib.util.spec_from_file_location('gate_noise', PKG/'launch/gazebo_demo.launch.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, 'get_package_share_directory', lambda _: str(PKG))
+    context = LaunchContext()
+    for action in module.generate_launch_description().entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    assert set(args) <= set(context.launch_configurations)
+    context.launch_configurations.update(args, imu_seed='41')
+    actions = module._launch_setup(context)
+    nodes = {n._Node__node_name: n for n in actions if isinstance(n, Node)}
+    plant = evaluate_parameters(context, nodes['sim_fmu']._Node__parameters)[0]
+    assert plant['publish_sensors'] is True and plant['imu_noise'] is True
+    assert plant['imu_seed'] == 41 and plant['wheel_speed_noise_std'] == .05
+    from types import SimpleNamespace
+    from lhr_sim_fmu.sim_node import SimFmu
+    import rclpy
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
+        provenance={}, time=0., close=lambda: None))
+    ros_args = ['--ros-args']
+    for name, value in plant.items():
+        ros_args.extend(['-p', f'{name}:={json.dumps(value)}'])
+    rclpy.init(args=ros_args)
+    node = SimFmu()
+    try:
+        model = node._sensor_model
+        assert model.wheel_std == .05
+        assert model.gyro_std > 0. and model.accel_std > 0.
+        assert model.gyro_bias.any() and model.accel_bias.any()
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
 
 def test_spawn_is_the_saved_world_pose():

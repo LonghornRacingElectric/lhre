@@ -88,8 +88,9 @@ pair.
 | `seed` | 0 | Seeds this node's random stream |
 | `publish_imu` | true | Publish the synthetic IMU |
 
-Gazebo with `plant:=gazebo estimator:=ekf` uses `inertial_sim` for wheel speeds.
-The Gazebo bridge supplies the physics IMU. See the
+Gazebo with `plant:=gazebo estimator:=ekf` uses `inertial_sim` for wheel speeds,
+and the launch forwards its `wheel_scale_error` and `wheel_speed_noise_std`
+arguments here. The Gazebo bridge supplies the physics IMU. See the
 [native IMU controls](../lhr_gazebo/README.md#native-imu-noise-and-bias).
 
 Gazebo with `plant:=fmu estimator:=ekf` uses the

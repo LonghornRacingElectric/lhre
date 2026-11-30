@@ -30,7 +30,6 @@ def test_real_wait_launch_turn_stop_and_relaunch():
             turning = plant.step(.02, 5., .1)
         assert turning[2] > moving[2]+.2
         assert turning[5] > .1
-        assert plant.sensors.angular_rate[2] == pytest.approx(turning[5])
         for _ in range(250):
             stopped = plant.step(.02, 0., 0.)
         assert abs(stopped[3]) < .05
@@ -101,6 +100,43 @@ def test_real_regen_cap_and_spring_brake_floor():
         assert max(abs(row[3]) for row in hold) < .5, max(abs(row[3]) for row in hold)
         assert math.dist(stopped[:2], hold[-1][:2]) < .2
         assert plant.controls[1] == 0.
+    finally:
+        plant.close()
+
+
+def test_compiled_imu_axes_and_wheel_signs_in_both_turns():
+    """Gravity up, forward hubs positive, and the gyro and lateral force agree with the pose."""
+    vehicle = load_vehicle()
+    dt = .02
+    plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT))
+    try:
+        for _ in range(50):
+            plant.step(dt, 0., 0.)
+        rest = plant.sensors
+        assert rest.acceleration == pytest.approx((0., 0., 9.81), abs=.3)
+        assert rest.angular_rate == pytest.approx((0., 0., 0.), abs=.01)
+        state = ramp_up(plant, dt, 5., plant.rear_state())
+        wheels = plant.sensors.wheel_speed
+        assert all(w > 0. for w in wheels)
+        assert [w*vehicle.wheel_radius_m for w in wheels] == pytest.approx([state[3]]*4, rel=.05)
+        for steer, sign in ((.1, 1.), (-.1, -1.)):
+            for _ in range(150):  # settle into the turn
+                state = plant.step(dt, 5., steer)
+            rates, lateral, headings = [], [], []
+            for _ in range(25):
+                previous = state
+                state = plant.step(dt, 5., steer)
+                # The heading change of the exported pose, not the IMU's own channel.
+                headings.append(math.remainder(state[2]-previous[2], math.tau)/dt)
+                rates.append(plant.sensors.angular_rate[2])
+                lateral.append((plant.sensors.acceleration[1], state[3]*state[5]))
+            assert sign*statistics.mean(rates) > .1
+            assert statistics.mean(rates) == pytest.approx(statistics.mean(headings), rel=.05)
+            # Left is +y: the centripetal force points into the turn.
+            measured = statistics.mean(a for a, _ in lateral)
+            expected = statistics.mean(e for _, e in lateral)
+            assert sign*measured > .3
+            assert measured == pytest.approx(expected, rel=.3)
     finally:
         plant.close()
 

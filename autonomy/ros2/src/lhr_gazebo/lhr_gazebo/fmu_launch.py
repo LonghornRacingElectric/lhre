@@ -52,6 +52,8 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
             'gyro_bias': ParameterValue(LaunchConfiguration('gyro_bias'), value_type=float),
             'wheel_scale_error': ParameterValue(
                 LaunchConfiguration('wheel_scale_error'), value_type=float),
+            'wheel_speed_noise_std': ParameterValue(
+                LaunchConfiguration('wheel_speed_noise_std'), value_type=float),
             'init_x': x, 'init_y': y, 'init_yaw': yaw, 'update_hz': 1./step_sec,
             'fmu_path': ParameterValue(LaunchConfiguration('fmu_path'), value_type=str),
             'pedal_gain': ParameterValue(LaunchConfiguration('fmu_pedal_gain'), value_type=float),

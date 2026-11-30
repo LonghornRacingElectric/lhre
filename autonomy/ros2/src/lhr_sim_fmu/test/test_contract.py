@@ -239,7 +239,8 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
     monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', Plant)
     rclpy.init(args=[
         '--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true',
-        '-p', 'publish_sensors:=true', '-p', 'wheel_scale_error:=1.1'])
+        '-p', 'publish_sensors:=true', '-p', 'wheel_scale_error:=1.1',
+        '-p', 'wheel_speed_noise_std:=0.0'])
     node = SimFmu()
     odom, steering, imu, wheels = [], [], [], []
     node._odom_pub = SimpleNamespace(publish=odom.append)
@@ -255,7 +256,9 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         assert [Time.from_msg(m.header.stamp).nanoseconds for m in odom] == expected
         for messages in (steering, imu, wheels):
             assert [Time.from_msg(m.header.stamp).nanoseconds for m in messages] == expected[1:]
-        assert imu[0].header.frame_id == wheels[0].header.frame_id == 'base_link'
+        # The IMU reads at the chassis mount; the wheel speeds are body speeds.
+        assert imu[0].header.frame_id == 'imu'
+        assert wheels[0].header.frame_id == 'base_link'
         assert imu[0].orientation_covariance[0] == -1.
         assert imu[0].linear_acceleration.x == 1.
         assert imu[0].angular_velocity.z == 6.
@@ -362,3 +365,111 @@ def test_external_clock_cannot_also_publish_clock(monkeypatch):
             SimFmu()
     finally:
         rclpy.shutdown()
+
+
+@pytest.mark.parametrize('publish', ['true', 'false'])
+@pytest.mark.parametrize('setting, message', [
+    ('imu_seed:=-1', 'imu_seed'), ('imu_seed:=4294967296', 'imu_seed'),
+    ('gyro_bias:=.nan', 'gyro_bias'), ('wheel_scale_error:=.inf', 'wheel_scale_error'),
+    ('wheel_speed_noise_std:=-0.01', 'wheel_speed_noise_std'),
+    ('wheel_speed_noise_std:=.nan', 'wheel_speed_noise_std'),
+])
+def test_invalid_sensor_settings_fail_before_the_fmu(monkeypatch, publish, setting, message):
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: pytest.fail(
+        'An invalid sensor setting must fail before loading the native FMU'))
+    rclpy.init(args=['--ros-args', '-p', f'publish_sensors:={publish}', '-p', setting])
+    try:
+        with pytest.raises(ValueError, match=message):
+            SimFmu()
+    finally:
+        rclpy.shutdown()
+
+
+def test_imu_frame_is_published_at_the_chassis_mount(monkeypatch):
+    sent = []
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.StaticTransformBroadcaster',
+                        lambda node: SimpleNamespace(sendTransform=sent.append))
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
+        time=0., provenance={}, close=lambda: None))
+    for publish in (False, True):
+        rclpy.init(args=['--ros-args', '-p', f'publish_sensors:={str(publish).lower()}'])
+        node = SimFmu()
+        node.destroy_node()
+        rclpy.shutdown()
+        assert len(sent) == publish
+    (mount,) = sent
+    assert (mount.header.frame_id, mount.child_frame_id) == ('base_link', 'imu')
+    vehicle = load_vehicle()
+    translation, rotation = mount.transform.translation, mount.transform.rotation
+    assert (translation.x, translation.y, translation.z) == pytest.approx(
+        (vehicle.wheelbase_m/2, 0., vehicle.chassis_z_m))
+    assert (rotation.x, rotation.y, rotation.z, rotation.w) == (0., 0., 0., 1.)
+
+
+def test_wheel_noise_reaches_the_published_speeds_from_imu_seed(monkeypatch):
+    from rclpy.time import Time
+
+    turning = SensorState((0., 0., 9.81), (0., 0., .5), (24., 26., 23.9, 25.9))
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
+        time=.02, provenance={}, sensors=turning, close=lambda: None))
+
+    def speeds(*settings):
+        args = ['--ros-args', '-p', 'publish_sensors:=true']
+        for setting in settings:
+            args += ['-p', setting]
+        rclpy.init(args=args)
+        node = SimFmu()
+        wheels = []
+        node._wheel_pub = SimpleNamespace(publish=wheels.append)
+        node._imu_pub = node._odom_pub = SimpleNamespace(publish=lambda _: None)
+        try:
+            for index in range(500):
+                node._publish_state(Time(nanoseconds=(index+1)*20_000_000).to_msg())
+            return np.array([m.velocity for m in wheels])
+        finally:
+            node.destroy_node()
+            rclpy.shutdown()
+
+    default = speeds('imu_seed:=5')
+    error = default - np.array(turning.wheel_speed)
+    # The node's default is inertial_sim's 0.05 rad/s.
+    assert np.std(error, axis=0) == pytest.approx([.05]*4, rel=.2)
+    assert np.array_equal(default, speeds('imu_seed:=5'))
+    assert not np.array_equal(default, speeds('imu_seed:=6'))
+    assert np.array_equal(speeds('wheel_speed_noise_std:=0.0'),
+                          np.tile(turning.wheel_speed, (500, 1)))
+
+
+def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tmp_path):
+    """The wrapper's mount parameters are measured from the rear wheel center."""
+    import sys
+    import types
+    vehicle = load_vehicle()
+    wheelbase, radius, track = vehicle.wheelbase_m, vehicle.wheel_radius_m, vehicle.track_m
+    parameters = SimpleNamespace(
+        corner_positions_m=[(wheelbase, 0.), (wheelbase, 0.), (0., 0.), (0., 0.)],
+        wheel_radius_m=[radius]*4, track_front_m=track, track_rear_m=track)
+    dynpy = types.ModuleType('engines.dynpy')
+    dynpy.Vehicle = SimpleNamespace(from_yaml=lambda _: SimpleNamespace(
+        parameters=parameters, kinematics=None))
+    vehicle_io = types.ModuleType('common.vehicle_io')
+    vehicle_io.load_yaml = lambda _: {'front': {'steering': {'rack_travel_per_rev_m': .1}}}
+    for name, module in (('engines', types.ModuleType('engines')), ('engines.dynpy', dynpy),
+                         ('common', types.ModuleType('common')),
+                         ('common.vehicle_io', vehicle_io)):
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(sys, 'path', list(sys.path))
+    monkeypatch.setattr('lhr_sim_fmu.plant.dependency_paths',
+                        lambda: (tmp_path, tmp_path/'vehicle.yml'))
+    monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: {})
+    mounts = []
+
+    def session(path, *, imu_mount):
+        mounts.append(imu_mount)
+        raise RuntimeError('stop after the mount')
+
+    monkeypatch.setattr('lhr_sim_fmu.plant.FmiSession', session)
+    with pytest.raises(RuntimeError, match='stop after the mount'):
+        FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
+    # 0.7747 m forward and 0.35 m up in base_link; the wheel center is 0.2045 m up.
+    assert mounts == [pytest.approx((.7747, .35-.2045))]

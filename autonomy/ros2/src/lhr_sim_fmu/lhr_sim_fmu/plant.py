@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
+from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
 OUTPUTS = ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV', 'rearYawRate')
@@ -191,9 +192,10 @@ class FmuPlant:
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain
         self.steering, self.time = 0., 0.
-        self.session = FmiSession(
-            path, imu_mount=(geometry.chassis_center_x_m,
-                             geometry.chassis_z_m - geometry.wheel_radius_m))
+        # The wrapper measures the mount from the rear wheel center, and
+        # base_link is the rear axle on the ground.
+        forward, up = imu_mount_m(geometry)
+        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m))
         rear = data['rear']['suspension']['wheel_center_m']
         expected = (rear[0], 0., rear[2])
         if not all(math.isclose(a, b, abs_tol=1e-8)

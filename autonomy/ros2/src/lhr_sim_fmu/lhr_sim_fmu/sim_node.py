@@ -6,18 +6,20 @@ import os
 from pathlib import Path
 import time
 
+from geometry_msgs.msg import TransformStamped
 from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.brakes import ShutdownLoop
 from lhr_sim_fmu.plant import FmuPlant
+from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
-import numpy as np
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Bool, String, UInt32
+from tf2_ros import StaticTransformBroadcaster
 
 
 class SimFmu(SimKinematic):
@@ -28,6 +30,8 @@ class SimFmu(SimKinematic):
         self.declare_parameter('external_clock', False)
         self.declare_parameter('publish_sensors', False)
         self.declare_parameter('wheel_scale_error', 1.0)
+        # inertial_sim's wheel noise, which the FMU gate had before #205.
+        self.declare_parameter('wheel_speed_noise_std', 0.05)
         self.declare_parameter('imu_noise', False)
         self.declare_parameter('imu_seed', 1)
         self.declare_parameter('gyro_bias', 0.0)
@@ -41,29 +45,30 @@ class SimFmu(SimKinematic):
         self._clock_origin_ns = None
         self._last_clock_ns = None
         self._publish_sensors = self.get_parameter('publish_sensors').value
-        self._wheel_scale = self.get_parameter('wheel_scale_error').value
         imu_noise = self._publish_sensors and self.get_parameter('imu_noise').value
         imu_seed = self.get_parameter('imu_seed').value
         gyro_bias = self.get_parameter('gyro_bias').value
-        if not 0 <= imu_seed <= 2**32 - 1:
-            raise ValueError('imu_seed requires an unsigned 32-bit integer')
-        if not math.isfinite(gyro_bias):
-            raise ValueError('gyro_bias must be finite')
-        if not math.isfinite(self._wheel_scale):
-            raise ValueError('wheel_scale_error must be finite')
+        wheel_noise = self.get_parameter('wheel_speed_noise_std').value
         vehicle = load_vehicle()
+        # Validates the settings even when nothing is published.
+        self._sensor_model = SensorModel(
+            vehicle.imu, self._dt, seed=imu_seed, imu_noise=imu_noise, gyro_bias=gyro_bias,
+            wheel_scale=self.get_parameter('wheel_scale_error').value,
+            wheel_noise_std=wheel_noise)
         if self._publish_sensors:
             self._imu_pub = self.create_publisher(Imu, '/lhr/imu/data', 50)
             self._wheel_pub = self.create_publisher(JointState, '/lhr/sensor/wheel_speeds', 50)
-            self._imu_rng = np.random.default_rng(imu_seed)
-            bandwidth = min(vehicle.imu.noise_bandwidth_hz, .5/self._dt) if imu_noise else 0.
-            self._accel_std = vehicle.imu.accel_noise_density_m_s2_sqrt_hz * math.sqrt(bandwidth)
-            self._gyro_std = vehicle.imu.gyro_noise_density_rad_s_sqrt_hz * math.sqrt(bandwidth)
-            self._accel_bias = self._imu_rng.normal(
-                0., vehicle.imu.accel_bias_stddev_m_s2 if imu_noise else 0., 3)
-            self._gyro_bias = self._imu_rng.normal(
-                0., vehicle.imu.gyro_bias_stddev_rad_s if imu_noise else 0., 3)
-            self._gyro_bias[2] += gyro_bias
+            # The reading is taken at the chassis mount, so it names that
+            # frame. The pose is the design mount; body roll and pitch stay
+            # inside the model, as for the rendered sensors.
+            forward, up = imu_mount_m(vehicle)
+            mount = TransformStamped()
+            mount.header.stamp = self.get_clock().now().to_msg()
+            mount.header.frame_id, mount.child_frame_id = self._child_frame_id, IMU_FRAME
+            mount.transform.translation.x, mount.transform.translation.z = forward, up
+            mount.transform.rotation.w = 1.
+            self._imu_tf = StaticTransformBroadcaster(self)
+            self._imu_tf.sendTransform(mount)
         if self.get_parameter('external_clock').value:
             if self._publish_clock:
                 raise ValueError('external_clock and publish_clock are mutually exclusive')
@@ -90,6 +95,7 @@ class SimFmu(SimKinematic):
                       'publish_sensors': self._publish_sensors,
                       'imu_noise': imu_noise, 'imu_seed': imu_seed,
                       'gyro_bias': gyro_bias if self._publish_sensors else 0.,
+                      'wheel_speed_noise_std': wheel_noise if self._publish_sensors else 0.,
                       'external_clock': self.get_parameter('external_clock').value,
                       'gazebo_partition': os.environ.get('GZ_PARTITION', ''),
                       'step_sec': self._dt}
@@ -156,25 +162,24 @@ class SimFmu(SimKinematic):
         super()._publish_state(now)
         if not self._publish_sensors or self._plant.time == 0.:
             return
-        sensors = self._plant.sensors
+        sensors, model = self._plant.sensors, self._sensor_model
         imu = Imu()
         imu.header.stamp = now
-        imu.header.frame_id = self._child_frame_id
+        imu.header.frame_id = IMU_FRAME
         imu.orientation_covariance[0] = -1.
-        accel = (sensors.acceleration + self._accel_bias
-                 + self._imu_rng.normal(0., self._accel_std, 3))
-        rate = sensors.angular_rate + self._gyro_bias + self._imu_rng.normal(0., self._gyro_std, 3)
+        accel, rate = model.imu(sensors)
         imu.linear_acceleration.x, imu.linear_acceleration.y, imu.linear_acceleration.z = accel
         imu.angular_velocity.x, imu.angular_velocity.y, imu.angular_velocity.z = rate
         for diagonal in (0, 4, 8):
-            imu.linear_acceleration_covariance[diagonal] = self._accel_std**2
-            imu.angular_velocity_covariance[diagonal] = self._gyro_std**2
+            imu.linear_acceleration_covariance[diagonal] = model.accel_std**2
+            imu.angular_velocity_covariance[diagonal] = model.gyro_std**2
         self._imu_pub.publish(imu)
 
         wheels = JointState()
-        wheels.header = imu.header
+        wheels.header.stamp = now
+        wheels.header.frame_id = self._child_frame_id
         wheels.name = ['fl', 'fr', 'rl', 'rr']
-        wheels.velocity = [speed*self._wheel_scale for speed in sensors.wheel_speed]
+        wheels.velocity = model.wheels(sensors)
         self._wheel_pub.publish(wheels)
 
     def _cmd_cb(self, message):
