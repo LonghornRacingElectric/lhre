@@ -117,6 +117,20 @@ frames need a look. Telling a slow frame from a matching quirk needs each
 frame's lag, which is published on `/lhr/sim/fmu_pose_lag`, and the gate
 bags do not record that topic.
 
+**Follow-up, same day.** The frames came from the measurement, and lockstep
+held ([#347](https://github.com/LonghornRacingElectric/lhre/pull/347)).
+`fmu_pose` scored each frame against the newest render-pose sample it had
+received, and the samples come on their own topic. Every frame over 38 ms
+above was logged while that machine's publisher check
+(`ros2 topic info --no-daemon`, every 120 s) was running. Main reproduced
+it on WSL with the bags recording `/lhr/sim/fmu_pose_lag` and
+`/lhr/sim/render_pose` and the same check every 20 to 30 s: `extreme_500m`
+read 112 ms. For each such frame the newer samples are in the bag, each
+showing the FMU state from 19 ms before it, and they reached `fmu_pose`
+after the frame, up to 1.1 s late. With the fix the same runs read at most
+38 ms. `score_gate.py` now scores this row; rescored, these logs still give
+32 of 35, because they carry the old measurement.
+
 ## Fault matrix
 
 [`fault-results.csv`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-11-30-sim-v2-gate/fault-results.csv)
