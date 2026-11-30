@@ -37,7 +37,7 @@ filtering. Edges involving unknown-color cones are accepted by geometry in
 either mode. The chain rules in [Sparse and wide gates](#sparse-and-wide-gates)
 apply in both modes; with `boundary_use_color:=false` every pair is treated
 as uncolored, so none is exempt from them. The Gazebo launch uses this mode
-when fusion is off.
+under `perception:=lidar` without fusion.
 
 Classification comes from marker namespaces (`left_cones`, `right_cones`,
 and unclassified `cones`), not the displayed marker RGB color. Receiving
