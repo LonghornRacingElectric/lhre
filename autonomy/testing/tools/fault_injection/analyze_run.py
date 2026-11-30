@@ -2,8 +2,9 @@
 """
 Score one fault-injection run from its bag and write its row to a CSV.
 
-Times are sim seconds: every message's receive time is mapped through the
-recorded /clock, so latencies stay honest when the sim runs slower than
+Times are sim seconds (lhr_metrics.bag_time): a message's header stamp, or
+for one without a header its receive time placed between the /clock samples
+around it, so latencies and stops stay honest when the sim runs slower than
 real time. The fault instant comes from fault_injector's /lhr/sim/fault
 event; for the geofence case it is the first ground-truth sample outside
 the fence, and a clean run has none. A rerun replaces the row with the
@@ -13,7 +14,6 @@ same id.
 """
 
 import argparse
-import bisect
 import csv
 import dataclasses
 import math
@@ -21,11 +21,12 @@ import os
 from pathlib import Path
 import sys
 
+from lhr_metrics.bag_time import on_sim_time
 from lhr_safety.monitors import SafetyConfig
 from rclpy.serialization import deserialize_message
+from ros2launch.api.api import parse_launch_arguments
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
 from rosidl_runtime_py.utilities import get_message
-from ros2launch.api.api import parse_launch_arguments
 
 # The PDR stop formula uses the allowed detection time T, the brake apply
 # time, and the spring brake's minimum deceleration.
@@ -100,19 +101,6 @@ def read(bag):
     return out
 
 
-def sim_time(clock):
-    """Return f(receive time) -> sim time, from the recorded /clock."""
-    if not clock:
-        return lambda t: t
-    wall = [w for w, _ in clock]
-    sim = [m.clock.sec + m.clock.nanosec * 1e-9 for _, m in clock]
-
-    def convert(t):
-        i = max(0, bisect.bisect_right(wall, t) - 1)
-        return sim[i] + (t - wall[i])
-    return convert
-
-
 def path_length(samples, start, end):
     pts = [(x, y) for t, x, y, _ in samples if start <= t <= end]
     return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
@@ -149,12 +137,12 @@ def overrides(launch_args, extra=()):
 def score(data, case, fence, launch_args=()):
     """Score one run from {topic: [(receive time, msg)]}."""
     limits = trip_limits(launch_args)
-    to_sim = sim_time(data.get('/clock', []))
-    mission = [(to_sim(t), m.data) for t, m in data.get('/lhr/mission/status', [])]
-    truth = [(to_sim(t), m.pose.pose.position.x, m.pose.pose.position.y,
+    data = on_sim_time(data)
+    mission = [(t, m.data) for t, m in data.get('/lhr/mission/status', [])]
+    truth = [(t, m.pose.pose.position.x, m.pose.pose.position.y,
               math.hypot(m.twist.twist.linear.x, m.twist.twist.linear.y))
              for t, m in data.get('/lhr/vehicle/odom_truth', [])]
-    trip = next(((to_sim(t), m.message)
+    trip = next(((t, m.message)
                  for t, m in data.get('/lhr/safety/status', [])
                  if any(kv.key == 'latched' and kv.value == 'True'
                         for kv in m.values)), None)
@@ -165,7 +153,7 @@ def score(data, case, fence, launch_args=()):
     for t, m in data.get('/lhr/sim/fault', []):
         edge, _, exp = m.data.split()
         if edge == 'start':
-            fault_t, expected = to_sim(t), exp
+            fault_t, expected = t, exp
             break
     if case == 'geofence':
         expected = 'GEOFENCE'
@@ -186,8 +174,8 @@ def score(data, case, fence, launch_args=()):
     if driving is None:
         result = 'no_drive'
     elif case == 'clean':
-        lap = next((to_sim(t) for t, m in data.get('/lhr/metrics/lap_complete', [])
-                    if m.data and to_sim(t) >= driving), None)
+        lap = next((t for t, m in data.get('/lhr/metrics/lap_complete', [])
+                    if m.data and t >= driving), None)
         finished = lap is not None and any(s == 'FINISHED' and t >= lap for t, s in mission)
         if trip or emergency is not None:
             result = 'false_trip'
@@ -222,7 +210,7 @@ def score(data, case, fence, launch_args=()):
     origin = fault_t
     if case == 'steer_freeze':
         # The injector freezes the first command after the fault starts.
-        steer = [(to_sim(t), m.drive.steering_angle) for t, m in data.get('/lhr/vehicle/cmd', [])]
+        steer = [(t, m.drive.steering_angle) for t, m in data.get('/lhr/vehicle/cmd', [])]
         frozen = next((a for t, a in steer if t >= fault_t), None)
         visible = next((t for t, a in steer if t >= fault_t and frozen is not None
                         and abs(a - frozen) > STEER_TOL_RAD), None)

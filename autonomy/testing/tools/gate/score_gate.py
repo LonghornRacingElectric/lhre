@@ -14,7 +14,8 @@ lhr_metrics' verdict. The bag adds what metrics does not record: when the
 truth pose crossed the finish, distance from there to standstill, that the
 mission reached FINISHED and that the car stayed stopped. The mission's own
 completion runs on the EKF, so it is recorded next to the truth finish and
-never stands in for it. Times are sim seconds, mapped through /clock.
+never stands in for it. Times are sim seconds (lhr_metrics.bag_time): header
+stamps, or /clock around a message without one, never wall seconds.
 Lap time is scored against the reference lap lhr_metrics computes from the
 course and the run's own speed limits (#232); a campaign recorded before
 metrics logged those limits falls back to its truth-stack baselines.
@@ -23,7 +24,6 @@ health. Events listed in <out>/waived.txt are named in the summary, not
 scored.
 """
 
-import bisect
 import csv
 import json
 import math
@@ -32,6 +32,7 @@ import re
 import sys
 
 from lhr_gazebo.imported_tracks import COURSES
+from lhr_metrics.bag_time import on_sim_time
 from lhr_metrics.reference import imported_reference, paired_centerline, world_geometry
 from lhr_metrics.reference_lap import reference_lap
 from lhr_metrics.skidpad import SkidpadTruthLaps
@@ -81,19 +82,6 @@ def read(bag):
     return out
 
 
-def sim_time(clock):
-    """Return f(receive time) -> sim time, from the recorded /clock."""
-    if not clock:
-        return lambda t: t
-    wall = [w for w, _ in clock]
-    sim = [m.clock.sec + m.clock.nanosec * 1e-9 for _, m in clock]
-
-    def convert(t):
-        i = max(0, bisect.bisect_right(wall, t) - 1)
-        return sim[i] + (t - wall[i])
-    return convert
-
-
 def first_true(samples):
     return next((t for t, m in samples if m.data), None)
 
@@ -138,16 +126,16 @@ def path_between(odom, start, end):
 
 def finish_and_stop(topics, event):
     """Distance and time from the truth finish to standstill, plus how the run ended."""
-    to_sim = sim_time(topics.get('/clock', []))
+    topics = on_sim_time(topics)
     truth = topics.get('/lhr/vehicle/odom_truth') or topics.get('/lhr/vehicle/odom', [])
-    odom = [(to_sim(t), m.pose.pose.position.x, m.pose.pose.position.y,
+    odom = [(t, m.pose.pose.position.x, m.pose.pose.position.y,
              math.hypot(m.twist.twist.linear.x, m.twist.twist.linear.y)) for t, m in truth]
-    status = [(to_sim(t), m.data) for t, m in topics.get('/lhr/mission/status', [])]
+    status = [(t, m.data) for t, m in topics.get('/lhr/mission/status', [])]
     result = {'finished': any(s == 'FINISHED' for _, s in status),
               'emergency': any(s == 'EMERGENCY' for _, s in status)}
     mission = first_true(topics.get('/lhr/mission/complete', []))
     if mission is not None:
-        result['mission_finish_s'] = to_sim(mission)
+        result['mission_finish_s'] = mission
     if not odom:
         return result
     # The finish is judged on truth: metrics' reference gate for a lap, and the
@@ -155,7 +143,6 @@ def finish_and_stop(topics, event):
     # completes on the EKF, which wheel slip can put short of or past the line.
     if event == 'autocross':
         finish = first_true(topics.get('/lhr/metrics/lap_complete', []))
-        finish = None if finish is None else to_sim(finish)
     else:
         finish = truth_finish(odom, event, quat_yaw(truth[0][1].pose.pose.orientation))
     if finish is None:
@@ -399,7 +386,8 @@ def main(out):
             audits = json.load(f)
         if audits:
             lines += ['', '## Imported course audits', '',
-                      'Imported geometry flags; default-setting planner acceptance is tracked in #225.', '']
+                      'Imported geometry flags; default-setting planner acceptance is tracked '
+                      'in #225.', '']
             for name, audit in sorted(audits.items()):
                 flags = '; '.join(audit['violations']) or 'no envelope violations'
                 lines.append(f'- {name}: **{audit["status"]}** — {flags}')
