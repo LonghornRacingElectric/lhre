@@ -12,7 +12,7 @@
 
 #include <assert.h>
 
-// Cooperative on the host: the Windows port preempts with SuspendThread, which can stop a task inside a C runtime lock.
+// Cooperative: Windows preemption can stop a task in a C runtime lock.
 #define configUSE_PREEMPTION 0
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
 #define configUSE_IDLE_HOOK 0
