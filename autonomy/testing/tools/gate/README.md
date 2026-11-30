@@ -8,10 +8,11 @@ table of passes and failures rather than a judgment call. Every gated run
 launches with the gate stack in [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args),
 which the [fault tools](../fault_injection/README.md) share
 ([#237](https://github.com/LonghornRacingElectric/lhre/issues/237)).
-It uses the MVP matrix with course-derived reference-lap scoring on the FMU
-plant; the expanded matrix and the FMU pose-lag check in the
-[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md) require the
-remaining gate work.
+Its default is the MVP matrix with course-derived reference-lap scoring on
+the FMU plant, and it scores every run's [FMU pose lag](#fmu-pose-lag).
+[The Sim v2 gate](#the-sim-v2-gate) gives the two campaigns that make up the
+35 runs of the [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md)
+and how to split them across machines.
 
 ## Files
 
@@ -284,6 +285,7 @@ Each gate run gets a pass or fail per check:
 | `ekf` | `max_pos_error` at most 0.5 m | metrics |
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang. The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
+| `pose_lag` | on the FMU plant, no rendered LiDAR or camera frame more than 100 ms behind its FMU pose, and none after the first matched frame that matched no FMU pose. `n/a` on another plant | bag, else launch log; `args.txt` |
 
 The finish is judged on truth. For autocross it is the reference gate
 (`/lhr/metrics/lap_complete`, which metrics scores on truth). For
@@ -305,6 +307,38 @@ modeled brakes
 service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
 The bag records `/lhr/sim/ebs`, so every time the spring brake fires or is
 released, and why, is in the run; a clean run has no messages on it.
+
+### FMU pose lag
+
+On the FMU plant Gazebo renders the sensors at a pose another process
+computed. `fmu_pose` publishes one record per rendered LiDAR and camera
+frame on `/lhr/sim/fmu_pose_lag`: how far the frame's stamp is behind the
+FMU state whose pose Gazebo showed
+([FMU motion](../../../ros2/src/lhr_gazebo/README.md#fmu-motion)). The bag
+records the topic, and `results.csv` gives the worst lag over every frame
+(`max_pose_lag_s`), the frames scored, frames after the first matched one
+that matched no FMU pose (`pose_lag_unmatched`), and where they came from
+(`pose_lag_source`). Frames rendered before the first FMU pose reached
+Gazebo match nothing and do not count. A bag recorded without the topic is
+scored from `fmu_pose`'s `FMU pose lag` log lines instead: they carry
+running totals once a sim second per sensor, so they miss the last second.
+`args.txt` gives the plant; a run on another plant has no lag to score, and
+an FMU run with neither records nor log lines fails. `test_gate_pose_lag.py`
+in `lhr_gazebo` pins this.
+
+In lockstep the Mid-360 cloud reads 19 ms and the cameras up to 38 ms. The
+11/30 gate logged isolated frames at 103 to 167 ms in 3 of 35 runs and one
+fault run. Those came from the measurement: `fmu_pose` scored a frame
+against the latest pose sample it had received, and the samples come on a
+different topic from the frames. When they arrived late, a frame matched a
+sample up to seven FMU steps old although Gazebo had stepped every state in
+turn. Every such frame was logged while the campaign's publisher check was
+starting short-lived ROS processes on that machine
+(`ros2 topic info --no-daemon`), which held up delivery to `fmu_pose` by up
+to a second. `fmu_pose` now holds a frame until a sample at or after its
+stamp arrives, and records `late_samples`, how many steps the old matching
+would have added. Rescoring the 11/30 logs still reads those frames,
+because the logs carry the old measurement.
 
 The gate passes only when every run passes. Per the pass criteria, a failed
 run gets an issue in the milestone and is repeated after the fix, never
@@ -428,3 +462,68 @@ import runs fail. The [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria
 these layouts; both lap clean at default planner settings since
 [#225](https://github.com/LonghornRacingElectric/lhre/issues/225).
 Neither existing pass thresholds nor the default MVP matrix changes.
+
+## The Sim v2 gate
+
+The runner takes one `TRACK_STYLE` per campaign, so the 35 runs of the
+[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md#run-matrix) are
+two campaigns, both at the default `IMU_SEED=1`. From `autonomy/ros2`:
+
+```bash
+# 30 runs: rules_autocross seeds 1 to 5 three times, the seven extremes,
+# FSG and FSI, acceleration and skidpad three times each (imu_seed 1 to 30)
+TRACK_STYLE=rules_autocross EXTREMES=all REAL_TRACKS="amz_fsg amz_fsi" \
+  ALLOW_NONCOMPLIANT=1 OUT=$HOME/lhr-test-data/sim-v2-a ../testing/tools/gate/run_gate.sh
+# 5 runs: the MVP regression, autocross seeds 1 to 5 once (imu_seed 1 to 5)
+TRACK_STYLE=autocross REPEATS=1 ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 \
+  OUT=$HOME/lhr-test-data/sim-v2-b ../testing/tools/gate/run_gate.sh
+```
+
+Everything else stays at its default: no `EXTRA`, no `RUN_S`, the stack from
+`stack.args`. The [fault matrix](../fault_injection/README.md) is
+`run_faults.sh` with no variables. On one machine the three take most of a
+day at the FMU plant's 0.05 to 0.15 times real time, so the
+[11/30 acceptance](../../2026-11-30-sim-v2-gate/README.md) split them into
+shards across machines. A shard must give every run exactly the arguments it
+has in the unsharded campaign:
+
+- **Gate.** `imu_seed` follows plan order, so a shard narrows the matrix
+  (`SEEDS`, `EXTREMES`, `REAL_TRACKS`, `ACCEL_REPEATS`, `SKIDPAD_REPEATS`,
+  each named, empty for none) and sets `IMU_SEED` to the draw its first run
+  has in the full plan. Repeats always start at `r1`, so a seed's repeats,
+  acceleration and skidpad stay whole. Check with `PLAN_ONLY=1` that the
+  shards' lines, sorted, equal the full plan's.
+- **Faults.** No run has its own seed, so any `CASES`, `SPEEDS` and
+  `CLEAN_SEEDS` split plans the same lines.
+- **Scoring.** Copy every shard's `runs/<id>` and generated `worlds/` into one
+  folder with the full plan's `expected.txt`, an empty `waived.txt` and the
+  imported-course audit
+  (`python3 -m lhr_gazebo.imported_tracks --allow-noncompliant amz_fsg amz_fsi > course_audits.json`),
+  and run `score_gate.py` on it once. For faults, put the shards'
+  `results.csv` rows under one header and run `summarize.py` with the full
+  `expected.txt`. A planned run missing from every shard then fails, as it
+  would in one campaign.
+
+**Keep concurrent runs apart.** `cleanup()` in both runners pkills every
+`gz sim` and bridge it can see, so each concurrent campaign needs its own PID
+namespace: a container, or `unshare --pid --fork --mount-proc` as root. ROS
+and Gazebo traffic must stay on the machine too. With the default
+`ROS_DOMAIN_ID` 0 and subnet discovery, a run on one machine took in another
+machine's odometry and mission state over the LAN on 11/30, and both went to
+`EMERGENCY`. Give every run outside an isolated container its own
+`ROS_DOMAIN_ID`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, its own
+`GZ_PARTITION` and `GZ_IP=127.0.0.1`. The runners and the launch pass the
+environment through unchanged, and the launch keeps a `GZ_PARTITION` that is
+already set. A foreign publisher shows as a second publisher on
+`/lhr/vehicle/odom_truth` (`ros2 topic info -v`) and as stamps that go
+backwards in the bag.
+
+**FMU pose lag.** `score_gate.py` scores the criteria's last row (rendered
+sensor pose at most 100 ms behind the FMU state) from each run's bag; see
+[FMU pose lag](#fmu-pose-lag). A campaign whose bags lack
+`/lhr/sim/fmu_pose_lag`, such as 11/30's, is scored from the
+`FMU pose lag sensor=<topic> samples=<n> mean_s=... max_s=... unmatched=<n>`
+lines `fmu_pose` logs once per sim second and sensor, short of each run's
+final sim second. The
+[FMU timing report](../../../ros2/src/lhr_sim_fmu/README.md#gazebo-timing-report)
+measures the same quantity with its own observer.

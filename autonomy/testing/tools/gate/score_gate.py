@@ -20,8 +20,10 @@ Lap time is scored against the reference lap lhr_metrics computes from the
 course and the run's own speed limits (#232); a campaign recorded before
 metrics logged those limits falls back to its truth-stack baselines.
 end.txt (from watch_run.py) says how the run ended; a hung sim fails
-health. Events listed in <out>/waived.txt are named in the summary, not
-scored.
+health. FMU pose lag comes from fmu_pose's per-frame records on
+/lhr/sim/fmu_pose_lag in the bag, or from its once-a-second log lines when
+an older bag lacks them; a run on another plant has none to score. Events
+listed in <out>/waived.txt are named in the summary, not scored.
 """
 
 import csv
@@ -47,6 +49,10 @@ STOP_LIMIT_M = {'autocross': 30.0, 'acceleration': 75.0, 'skidpad': 25.0}
 MAX_CTE_M = 1.0
 MAX_EKF_ERROR_M = 0.5
 LAP_TIME_RATIO = 1.5
+MAX_POSE_LAG_S = 0.1  # rendered sensor pose behind the FMU state
+POSE_LAG_TOPIC = '/lhr/sim/fmu_pose_lag'
+POSE_LAG_LINE = re.compile(
+    r'FMU pose lag sensor=(\S+) samples=(\d+) .*max_s=([\d.]+) .*unmatched=(\d+)')
 COMPLETE = {'autocross': 'lap', 'acceleration': 'mission_finished',
             'skidpad': 'mission_finished'}
 SPEED_LIMITS = ('v_max', 'v_min', 'a_lat_max', 'max_accel', 'max_decel')
@@ -58,13 +64,15 @@ MOVED = 0.5  # m/s: rolling again after the stop fails the run
 # staged 0.30 m behind (DD.4.2.2); base_link travels the same distance.
 ACCEL_FINISH_M = ACCEL_LENGTH_M + ACCEL_STAGING_M
 
-CHECKS = ['completes', 'stops', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health']
+CHECKS = ['completes', 'stops', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health',
+          'pose_lag']
 FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s',
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
            'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
            'mission_finish_s', 'finish_gap_m', 'finished', 'emergency', 'tripped',
-           'early_exits', 'end', 'sim_s', 'wall_s', 'invalid_reason'] + CHECKS + ['passed'])
+           'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
+           'pose_lag_unmatched', 'pose_lag_source', 'invalid_reason'] + CHECKS + ['passed'])
 AUTOCROSS_STYLES = ('autocross', 'rules_autocross', *COURSES, *SCENARIOS)
 RUN_ID = re.compile(r'^(baseline_)?(' + '|'.join(map(re.escape, (
     *AUTOCROSS_STYLES, 'acceleration', 'skidpad'))) + r')(?:_s(\d+))?(?:_r(\d+))?$')
@@ -219,6 +227,64 @@ def run_end(path):
             'wall_s': fields.get('wall_s', '')}
 
 
+def launch_plant(run_dir):
+    """Return the plant args.txt launched, the launch's own default if unnamed, or None."""
+    path = os.path.join(run_dir, 'args.txt')
+    if not os.path.exists(path):
+        return None
+    plant = 'gazebo'
+    with open(path) as f:
+        for line in f:
+            # ros2 launch keeps the last value of a repeated argument.
+            if line.startswith('plant:='):
+                plant = line.strip().split(':=', 1)[1]
+    return plant
+
+
+def pose_lag_from_bag(records):
+    """Return the worst lag over fmu_pose's per-frame records, and unmatched frames."""
+    frames = [json.loads(m.data) for _, m in records]
+    matched = [f for f in frames if f['matched']]
+    # Frames rendered before the first FMU pose reached Gazebo match nothing.
+    start = min((f['sensor_stamp_sec'] for f in matched), default=math.inf)
+    # Lags are whole physics steps; rounding keeps 100 ms at the limit, not over it.
+    return {'max_pose_lag_s': round(max(f['lag_sec'] for f in matched), 6) if matched else None,
+            'pose_lag_frames': len(matched),
+            'pose_lag_unmatched': sum(not f['matched'] and f['sensor_stamp_sec'] >= start
+                                      for f in frames) if matched else len(frames),
+            'pose_lag_source': 'bag'}
+
+
+def pose_lag_from_log(log_path):
+    """Return the same from fmu_pose's log lines, which carry running totals per sensor."""
+    first, last = {}, {}
+    if os.path.exists(log_path):
+        with open(log_path, errors='replace') as log:
+            for line in log:
+                match = POSE_LAG_LINE.search(line)
+                if match:
+                    sensor = match.group(1)
+                    totals = (int(match.group(2)), float(match.group(3)), int(match.group(4)))
+                    first.setdefault(sensor, totals)
+                    last[sensor] = totals
+    if not last:
+        return None
+    # A sensor logs once a sim second, so the last second of a run is not in it.
+    return {'max_pose_lag_s': max(t[1] for t in last.values()),
+            'pose_lag_frames': sum(t[0] for t in last.values()),
+            'pose_lag_unmatched': sum(last[s][2] - first[s][2] for s in last),
+            'pose_lag_source': 'log'}
+
+
+def pose_lag(records, log_path, plant):
+    """Return the pose-lag fields; an FMU run with nothing to score has an empty source."""
+    found = pose_lag_from_bag(records) if records else pose_lag_from_log(log_path)
+    if found:
+        return found
+    # Without args.txt the plant is unknown, so the run cannot pass this check.
+    return {'pose_lag_source': '' if plant in (None, 'fmu') else 'n/a'}
+
+
 def number(value):
     try:
         return float(value)
@@ -262,11 +328,15 @@ def score(run_dir, run_id):
         # run_gate.sh writes args.txt last, so the run was cut short.
         row['outcome'] = 'incomplete'
     bag = os.path.join(run_dir, 'bag')
+    topics = {}
     if os.path.isdir(bag):
         try:
-            row.update(finish_and_stop(read(bag), event))
+            topics = read(bag)
+            row.update(finish_and_stop(topics, event))
         except Exception as error:  # an unreadable bag fails the run, it never crashes the score
             row['invalid_reason'] = f'bag: {error}'
+    row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'),
+                        launch_plant(run_dir)))
     row['early_exits'] = ';'.join(early_exits(os.path.join(run_dir, 'launch.log')))
     row.update(run_end(os.path.join(run_dir, 'end.txt')))
     return row
@@ -278,6 +348,7 @@ def judge(row, baselines):
     v_after = number(row.get('max_v_after_stop'))
     cte = number(row.get('max_cte'))
     ekf = number(row.get('max_pos_error'))
+    lag = number(row.get('max_pose_lag_s'))
     checks = {
         # FINISHED comes from the EKF; the car has to have crossed the line on truth.
         'completes': row['outcome'] == COMPLETE[event] and (
@@ -291,6 +362,10 @@ def judge(row, baselines):
         # A hung sim proves nothing, whatever its metrics say.
         'health': (not row['early_exits'] and not row.get('emergency')
                    and row.get('end') != 'hung'),
+        # Only the FMU plant renders sensors from another process's pose.
+        'pose_lag': row.get('pose_lag_source', 'n/a') == 'n/a' or (
+            lag is not None and lag <= MAX_POSE_LAG_S
+            and number(row.get('pose_lag_unmatched')) == 0),
     }
     if event == 'autocross':
         lap = number(row.get('lap_time_s'))
@@ -328,6 +403,8 @@ def main(out):
                     'mission_finish_s', 'finish_gap_m'):
             if isinstance(row.get(key), float):
                 row[key] = f'{row[key]:.2f}'
+        if isinstance(row.get('max_pose_lag_s'), float):
+            row['max_pose_lag_s'] = f'{row["max_pose_lag_s"]:.3f}'
     with open(os.path.join(out, 'results.csv'), 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
         writer.writeheader()
@@ -343,19 +420,21 @@ def main(out):
              + (f', {", ".join(w.split(":")[0] for w in waived)} waived' if waived else ''),
              '',
              '| Run | Outcome | Stop after finish | Off course | Cones | Max CTE | '
-             'Max EKF error | Lap / reference | Health | Pass |',
-             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+             'Max EKF error | Lap / reference | Health | Max pose lag | Pass |',
+             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for r in gate:
         stop = f'{r["stop_dist_m"]} m' if r.get('stop_dist_m') else 'never stopped'
         ratio = r.get('lap_ratio') or (
             'n/a' if r['event'] != 'autocross'
             else 'no lap' if number(r.get('lap_time_s')) is None else 'no reference')
+        lag = (f'{r["max_pose_lag_s"]} s' if r.get('max_pose_lag_s')
+               else 'n/a' if r.get('pose_lag_source', 'n/a') == 'n/a' else 'no data')
         lines.append(
             f'| {r["id"]} | {r["outcome"]} | {stop} ({r["stops"]}) | '
             f'{r.get("off_track_count", "")} ({r["off_course"]}) | '
             f'{r.get("cones_hit", "")} ({r["cones"]}) | {r.get("max_cte", "")} ({r["cte"]}) | '
             f'{r.get("max_pos_error", "")} ({r["ekf"]}) | {ratio} ({r["lap_time"]}) | '
-            f'{r["health"]} | {"yes" if r["passed"] else "**no**"} |')
+            f'{r["health"]} | {lag} ({r["pose_lag"]}) | {"yes" if r["passed"] else "**no**"} |')
     # Results must not depend on this; it says how long the campaign took.
     speeds = [number(r['sim_s']) / number(r['wall_s']) for r in rows
               if number(r.get('sim_s')) and number(r.get('wall_s'))]
@@ -410,7 +489,11 @@ def main(out):
                 and 'truth never crossed the finish line',
                 r['early_exits'] and f'early exits: {r["early_exits"]}',
                 r.get('tripped') and f'safety tripped {r["tripped"]}',
-                r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s') if x)
+                r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s',
+                number(r.get('pose_lag_unmatched'))
+                and f'{r["pose_lag_unmatched"]} sensor frames matched no FMU pose',
+                r['pose_lag'] == 'FAIL' and r.get('pose_lag_source') == ''
+                and 'no FMU pose-lag records or log lines') if x)
             lines.append(f'- {r["id"]}: {", ".join(why)}' + (f' ({extra})' if extra else ''))
     summary = '\n'.join(lines) + '\n'
     with open(os.path.join(out, 'summary.md'), 'w') as f:
