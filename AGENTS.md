@@ -94,8 +94,9 @@ A skill is a `SKILL.md` that tells an agent how to do one task here.
   | Antigravity | `.agents/skills` | `AGENTS.md` and `GEMINI.md` |
   | Copilot, Cursor | `.agents/skills` or `.claude/skills` | `AGENTS.md` |
 
-  Keep both stubs the same. When you change the frontmatter of a skill,
-  change it in both stubs too.
+  Do not edit the stubs by hand. After you add, rename or change the
+  frontmatter of a skill, run `python3 tools/skills/sync.py`. CI fails if
+  the stubs are out of date.
 - Write the description so an agent loads the skill without being asked.
   Say what the skill does and list the tasks it is for.
 - If a skill was wrong or missing a step when you used it, fix the skill in
