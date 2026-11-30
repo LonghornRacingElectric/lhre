@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from lhr_gazebo.stereo_camera import stereo_model_resources
 
 
-def imu_model_resources(models_dir, *, stereo=False, noise_enabled=True,
+def imu_model_resources(models_dir, *, stereo=False, noise_enabled=True, startup_bias=True,
                         gyro_bias=0.0) -> TemporaryDirectory:
     """Overlay a vehicle model; gyro_bias is an additional signed z-rate offset."""
     if not math.isfinite(gyro_bias):
@@ -22,6 +22,10 @@ def imu_model_resources(models_dir, *, stereo=False, noise_enabled=True,
         for noise in imu.findall('.//noise'):
             for value in noise:
                 value.text = '0'
+    elif not startup_bias:
+        # White noise only, until the EKF estimates bias (#87).
+        for noise in imu.findall('.//noise'):
+            noise.find('bias_stddev').text = '0'
     # Gaussian mean is signed; Gazebo's startup bias sampling randomizes sign.
     imu.find('angular_velocity/z/noise/mean').text = format(gyro_bias, '.17g')
     resources = (stereo_model_resources(models_dir) if stereo

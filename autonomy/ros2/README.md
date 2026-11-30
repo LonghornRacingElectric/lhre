@@ -68,9 +68,9 @@ flowchart LR
     ekf -- "/lhr/vehicle/odom + TF" --> upper["track_builder · pure_pursuit<br>mission_manager · metrics"]
 ```
 
-With `plant:=gazebo`, Gazebo bridges its physics IMU and `inertial_sim` only
-supplies wheel speeds. With `plant:=fmu`, the adapter temporarily synthesizes
-both from FMU truth until native outputs land in #205. Details and the
+With `plant:=gazebo`, Gazebo bridges its physics IMU and `inertial_sim`
+supplies wheel speeds. In the Gazebo launch with `plant:=fmu`, the FMU
+publishes both sensor topics directly. Details and the
 measured drift figures are in
 [`lhr_state_estimation`](src/lhr_state_estimation/README.md). Viz-only topics (`/lhr/sensor/cones_viz`,
 `/lhr/sensor/fov_viz`, `/lhr/track/centerline_markers`, `/lhr/control/lookahead`)
@@ -564,7 +564,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/vehicle/odom` | `nav_msgs/Odometry` | Vehicle pose and twist — ground truth, or the EKF estimate under `estimator:=ekf` |
 | `/lhr/vehicle/odom_truth` | `nav_msgs/Odometry` | Ground truth, published only under `estimator:=ekf` |
 | `/tf_truth` | `tf2_msgs/TFMessage` | Ground-truth `map -> base_link`, published only under `estimator:=ekf` |
-| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim`, which runs only under `estimator:=ekf` |
+| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim` or the Gazebo FMU in EKF mode. |
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal — triggers Ready → Driving transition |
@@ -580,7 +580,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
 | `/lhr/debug/mission_state` | `std_msgs/Float32` | Debug: numeric state for PlotJuggler (0=Off, 1=Ready, 2=Driving, 3=Finished, 4=Emergency) |
-| `/lhr/imu/data` | `sensor_msgs/Imu` | IMU: bridged from Gazebo physics, or synthesized by `inertial_sim` in the kinematic sim under `estimator:=ekf` |
+| `/lhr/imu/data` | `sensor_msgs/Imu` | Gazebo physics IMU, FMU IMU, or the synthetic IMU from `inertial_sim`. |
 | `/lhr/lidar/points` | `sensor_msgs/PointCloud2` | LiDAR point cloud: Gazebo's GPU LiDAR, or `lhr_lidar_sim` in the kinematic stack with `lidar:=true` or `perception:=lidar` |
 | `/lhr/perception/debug` | `visualization_msgs/MarkerArray` | LiDAR perception debug visualization |
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |

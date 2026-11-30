@@ -11,8 +11,11 @@ define it. Clean laps count false trips. Every run launches with the gate stack 
 [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args), the same file the
 [gate runner](../gate/README.md) reads
 ([#237](https://github.com/LonghornRacingElectric/lhre/issues/237)), so the
-fault matrix runs the FMU plant, the Mid-360 caster and camera fusion like the
-gate. Matrices from before #237 ran the Gazebo GPU LiDAR without cameras, and
+fault matrix runs the FMU plant, the Mid-360 caster, camera fusion and the
+FMU's noisy IMU and wheel speeds
+([sensor noise](../gate/README.md#sensor-noise)) like the gate, white noise
+without the startup bias. Its runs keep the standalone `imu_seed:=1`, so they
+share one noise seed. Matrices from before #237 ran the Gazebo GPU LiDAR without cameras, and
 matrices from before the FMU joined the stack ran the Gazebo plant, so their
 numbers are not directly comparable.
 

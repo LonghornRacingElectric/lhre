@@ -1,8 +1,10 @@
 """Opt-in checks on the real compiled Orion model, without substitute physics."""
 
+import csv
 import math
 import os
 from pathlib import Path
+import statistics
 
 from lhr_sim_fmu.plant import FmuPlant
 from lhr_vehicle import load_vehicle
@@ -100,6 +102,81 @@ def test_real_regen_cap_and_spring_brake_floor():
         assert plant.controls[1] == 0.
     finally:
         plant.close()
+
+
+def test_compiled_imu_axes_and_wheel_signs_in_both_turns():
+    """Gravity up, forward hubs positive, and the gyro and lateral force agree with the pose."""
+    vehicle = load_vehicle()
+    dt = .02
+    plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT))
+    try:
+        for _ in range(50):
+            plant.step(dt, 0., 0.)
+        rest = plant.sensors
+        assert rest.acceleration == pytest.approx((0., 0., 9.81), abs=.3)
+        assert rest.angular_rate == pytest.approx((0., 0., 0.), abs=.01)
+        state = ramp_up(plant, dt, 5., plant.rear_state())
+        wheels = plant.sensors.wheel_speed
+        assert all(w > 0. for w in wheels)
+        assert [w*vehicle.wheel_radius_m for w in wheels] == pytest.approx([state[3]]*4, rel=.05)
+        for steer, sign in ((.1, 1.), (-.1, -1.)):
+            for _ in range(150):  # settle into the turn
+                state = plant.step(dt, 5., steer)
+            rates, lateral, headings = [], [], []
+            for _ in range(25):
+                previous = state
+                state = plant.step(dt, 5., steer)
+                # The heading change of the exported pose, not the IMU's own channel.
+                headings.append(math.remainder(state[2]-previous[2], math.tau)/dt)
+                rates.append(plant.sensors.angular_rate[2])
+                lateral.append((plant.sensors.acceleration[1], state[3]*state[5]))
+            assert sign*statistics.mean(rates) > .1
+            assert statistics.mean(rates) == pytest.approx(statistics.mean(headings), rel=.05)
+            # Left is +y: the centripetal force points into the turn.
+            measured = statistics.mean(a for a, _ in lateral)
+            expected = statistics.mean(e for _, e in lateral)
+            assert sign*measured > .3
+            assert measured == pytest.approx(expected, rel=.3)
+    finally:
+        plant.close()
+
+
+def test_compiled_imu_and_wheel_slip_under_hard_braking(tmp_path):
+    vehicle = load_vehicle()
+    plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT), pedal_gain=.25)
+    samples = []
+
+    def sample(phase, target):
+        _, _, _, true_speed, _, _ = plant.step(.02, target, 0.)
+        acceleration = plant.sensors.acceleration
+        wheels = plant.sensors.wheel_speed
+        rear_speed = vehicle.wheel_radius_m * (wheels[2] + wheels[3])/2.
+        samples.append((plant.time, phase, true_speed, rear_speed, *acceleration, *wheels))
+        return true_speed, rear_speed, acceleration
+
+    try:
+        for _ in range(50):
+            _, _, rest = sample('rest', 0.)
+        for index in range(400):
+            sample('pull_away', min(5., (index+1)*.015))
+        cruise = [sample('cruise', 5.) for _ in range(100)]
+        plant.engage_ebs()
+        braking = [sample('brake', 5.) for _ in range(200)]
+    finally:
+        plant.close()
+        with (tmp_path/'fmu-slip.csv').open('w', newline='') as stream:
+            csv.writer(stream).writerows([
+                ('t_s', 'phase', 'truth_mps', 'rear_wheel_mps', 'accel_x_mps2',
+                 'accel_y_mps2', 'accel_z_mps2', 'fl_rad_s', 'fr_rad_s', 'rl_rad_s', 'rr_rad_s'),
+                *samples,
+            ])
+
+    assert rest[2] == pytest.approx(9.81, abs=.5)
+    assert cruise[-1][0] > 4.
+    assert min(accel[0] for _, _, accel in braking) < -1.
+    cruise_error = statistics.median(speed-wheel for speed, wheel, _ in cruise)
+    brake_gaps = [speed-wheel for speed, wheel, _ in braking if speed > 1. and wheel > 0.]
+    assert brake_gaps and max(brake_gaps) - cruise_error > .05
 
 
 def test_compiled_aero_references_are_our_car_instead_of_boblib_defaults(monkeypatch):

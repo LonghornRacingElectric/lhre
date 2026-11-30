@@ -62,7 +62,8 @@ Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## inertial_sim
 
-The second node, started by `estimator:=ekf`. It degrades
+The second node supplies synthetic readings in MVS `estimator:=ekf` runs.
+It degrades
 `/lhr/vehicle/odom_truth` into `/lhr/imu/data` and four wheel speeds on
 `/lhr/sensor/wheel_speeds`, the inputs the
 [EKF](../lhr_state_estimation/README.md) fuses. Feeding the filter raw
@@ -87,11 +88,13 @@ pair.
 | `seed` | 0 | Seeds this node's random stream |
 | `publish_imu` | true | Publish the synthetic IMU |
 
-Gazebo sets this node's `publish_imu` false because it bridges the physics
-IMU on the same topic; this node's gyro/acceleration settings therefore do
-not affect Gazebo. The Gazebo launch applies `gyro_bias` to the native
-z gyro and enables its configured six-axis noise/startup bias with
-`imu_noise:=true` (default `false`). The launch's `imu_seed` selects Gazebo's
-random stream independently of the track `seed`; it is separate from this
-node's `seed`. Wheel-speed terms still apply here. See
+Gazebo with `plant:=gazebo estimator:=ekf` uses `inertial_sim` for wheel speeds,
+and the launch forwards its `wheel_scale_error` and `wheel_speed_noise_std`
+arguments here. The Gazebo bridge supplies the physics IMU. See the
 [native IMU controls](../lhr_gazebo/README.md#native-imu-noise-and-bias).
+
+Gazebo with `plant:=fmu estimator:=ekf` uses the
+[FMU sensor publisher](../lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds)
+for both topics. The hub speeds include slip during launch and braking.
+Use the [FMU braking test](../lhr_sim_fmu/README.md#verify-wheel-slip-and-sensor-routing)
+to compare wheel-derived speed with ground truth.
