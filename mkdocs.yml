@@ -31,6 +31,7 @@ nav:
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
+      - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
@@ -52,6 +53,7 @@ nav:
       - Firmware Project Macro: tools/firmware/README.md
       - Code Formatting: tools/format/README.md
       - Lint: tools/lint/README.md
+      - Skill Stubs: tools/skills/README.md
       - OpenOCD: tools/openocd/README.md
       - DFU Util: tools/dfu/README.md
       - CAN Spec Tools: tools/spec/README.md
@@ -116,6 +118,8 @@ nav:
           - Mid-360 Fusion Checks 2026-11-08: autonomy/testing/2026-11-08-mid360-fusion-gate/README.md
           - Side Classifier Fixes 2026-11-08: autonomy/testing/2026-11-08-side-classifier-fixes/README.md
           - LiDAR Mount Study 2026-11-08: autonomy/testing/2026-11-08-lidar-mount-study/README.md
+          - Camera Mount Study 2026-11-08: autonomy/testing/2026-11-08-camera-mount-study/README.md
+          - Camera Mount Viewer Source: autonomy/testing/2026-11-08-camera-mount-study/viewer/README.md
           - Native IMU Fidelity 2026-11-08: autonomy/testing/2026-11-08-native-imu/README.md
           - Machine Benchmark 2026-11-16: autonomy/testing/2026-11-16-machine-benchmark/README.md
           - Extreme Autocross HIL 2026-11-19: autonomy/testing/2026-11-19-extreme-hil/README.md
@@ -142,7 +146,6 @@ nav:
           - Edit the Vehicle: simulation/docs/skills/edit-vehicle/SKILL.md
           - Bump BobSim: simulation/docs/skills/bump-bobsim/SKILL.md
           - BobSim Boundary: simulation/docs/skills/bobsim-boundary/SKILL.md
-          - Orchestrate Subagents: simulation/docs/skills/orchestrate-subagents/SKILL.md
       - Agent Instructions: simulation/AGENTS.md
   - Apps:
       - Overview: apps/README.md

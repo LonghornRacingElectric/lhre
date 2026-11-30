@@ -159,12 +159,10 @@ python3 src/lhr_gazebo/scripts/generate_vehicle_model.py
 ./scripts/build.sh
 ```
 
-Commit the regenerated `model.sdf` and `model_stereo.sdf` alongside the YAML
-change. The default model omits cameras; the stereo variant adds the rig.
-Both are checked in, like the generated world files.
-`generate_vehicle_model.py --check` reports whether both agree with the YAML
-and templates, and `lhr_gazebo`'s tests fail when they don't, so CI catches a
-forgotten regenerate.
+Regenerate all four models after editing the YAML. Both the Gazebo dynamics
+and FMU variants have a stereo and a camera-free model. Commit the changed
+SDFs alongside the YAML. The generator's `--check` flag and the
+`lhr_gazebo` tests check all four against the source YAML and templates.
 
 ## Seeing the car
 
@@ -225,7 +223,13 @@ pixel intrinsics to the model generator and camera transforms. Invalid or
 missing camera configuration fails explicitly; rebuild installed packages
 after updating the YAML.
 
-The initial mount is assumed. Images use an ideal rectified pinhole with
+The Orion demo rig sits above the main hoop at (0.625, 0, 1.150) m in
+`base_link`, 5° nose down. The housing top is 52 mm above the hoop, making
+this mount non-compliant with DT.2.3.a. Select a mount inside the primary
+structure for the 2028 competition car. A seated driver's helmet may block
+the near track. [Camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md).
+
+Images use an ideal rectified pinhole with
 zero distortion and square pixels, rather than a physical camera calibration.
 At 1280x720, the 110-degree horizontal FOV implies about 77.6 degrees vertical;
 manufacturer FOV values do not supply exact rectified intrinsics. Measure the

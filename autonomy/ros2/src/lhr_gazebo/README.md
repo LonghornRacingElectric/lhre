@@ -681,8 +681,11 @@ Commit all four generated SDFs. The generator and freshness tests check every
 variant against `vehicle.yaml` and the templates.
 
 The camera-only link has no collision and uses 0.001 kg mass / 0.000001 kg m2
-diagonal inertia for simulation bookkeeping. The initial mount and optics
-are approximations awaiting measurement and physical device calibration.
+diagonal inertia for simulation bookkeeping. The mount is the
+[camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md)'s
+simulation pose, above the main hoop at (0.625, 0, 1.150) m in `base_link`
+and 5° nose down. The LiDAR remains at (0.609, 0, 1.06) m; mount and
+optics still await measurement and physical device calibration.
 
 ## Stereo images in ROS/RViz
 
@@ -853,8 +856,16 @@ calibration, rolling shutter/exposure effects, and performance on the eventual
 compute platform remain unvalidated. This is camera-interface acceptance,
 not validation of camera-based cone detection or driving behavior.
 
-The stationary target fixture is `test/stereo_target.sdf`. For a visual repeat
-from the ROS workspace on a machine with a display:
+On the stationary target fixture (`test/stereo_target.sdf`), Gray measured
+11.0 px horizontal disparity at the 1.125 m rig height and 5° down,
+against 10.80 px predicted. The target spanned rows 275–364 in both eyes
+and its centre was at row 319.5 (320.8 predicted). The 1.150 m rig and
+target moved up together by 25 mm, and the same measurement at that height
+on 11/29 gave the same result: 11.0 px against 10.80 px predicted, rows
+275–364 in both eyes, centre row 319.5.
+[Gray's review](https://github.com/LonghornRacingElectric/lhre/pull/246#pullrequestreview-5987306970).
+
+To repeat the fixture from the ROS workspace on a machine with a display:
 
 ```bash
 ros2 launch lhr_gazebo gazebo_demo.launch.py \
@@ -864,8 +875,11 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py \
 
 The fixture disables gravity to hold the dynamic vehicle stationary while
 its odometry plugin publishes TF. Its green target front face is at world
-x=6.8 m, 5 m in front of the current assumed rig center, so changed mount
-geometry requires recomputing the measured target distance.
+x=5.625 m, 5 m in front of the rig center and centred at its height, so
+changed mount geometry requires recomputing the measured target distance.
+The 10/11 check listed above (11 px against 10.76 px) used the earlier level
+mount at x=1.8 m. The 11/19 and 11/29 checks used the 5° pitched rig, where
+the face is no longer square to the optical axis.
 
 Camera extrinsics are fixed relative to `base_link`. The existing vehicle
 state/TF is planar, so the map-frame camera pose does not fully represent
