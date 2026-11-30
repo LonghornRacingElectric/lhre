@@ -142,9 +142,10 @@ class SafetyNode(Node):
 
         self.create_timer(1.0 / float(param('rate_hz')), self._tick)
         on = {True: 'on', False: 'off'}
+        cones = param('cone_topic') if self._config.monitor_perception else 'off'
         self.get_logger().info(
             f'Safety monitor up (lidar check {on[self._config.monitor_lidar]}, '
-            f'IMU {on[self._config.monitor_imu]}, wheel speeds '
+            f'cone map {cones}, IMU {on[self._config.monitor_imu]}, wheel speeds '
             f'{on[self._config.monitor_wheels]}, geofence '
             f'{self._config.geofence_radius_m:.0f} m)')
 
