@@ -1,5 +1,8 @@
 """Check pose queuing and lag against observed Gazebo poses, not service ACKs."""
 
+import json
+from types import SimpleNamespace
+
 from geometry_msgs.msg import TransformStamped
 from lhr_gazebo.fmu_pose import FmuPose
 from nav_msgs.msg import Odometry
@@ -82,6 +85,8 @@ def test_lag_uses_observed_pose_and_does_not_match_future_state(node):
     sensor = PointCloud2()
     sensor.header.stamp = Time(seconds=1.035).to_msg()
     node._sensor(sensor, 'cloud')
+    # The next sample shows the 1.03 s one was the latest before the frame.
+    node._render_pose(render(1050, 2.))
     count, total, maximum = node._lag['cloud']
     assert count == 1
     assert total == pytest.approx(.015)
@@ -93,6 +98,106 @@ def test_unmatched_render_pose_cannot_claim_zero_lag(node):
     sensor.header.stamp = Time(seconds=1.).to_msg()
     node._sensor(sensor, 'cloud')
     assert node._lag == {}
+
+
+def stamp(ms):
+    """Build an exact stamp from integer milliseconds."""
+    return Time(nanoseconds=ms*1_000_000).to_msg()
+
+
+def render(ms, x):
+    """Build Gazebo's model pose sample, as the pose publisher stamps it."""
+    observed = TransformStamped()
+    observed.child_frame_id = 'fsae_vehicle'
+    observed.header.stamp = stamp(ms)
+    observed.transform.translation.x = x
+    observed.transform.rotation.w = 1.
+    return TFMessage(transforms=[observed])
+
+
+def frame(ms):
+    sensor = PointCloud2()
+    sensor.header.stamp = stamp(ms)
+    return sensor
+
+
+@pytest.fixture
+def records(node):
+    """Capture the per-frame records that /lhr/sim/fmu_pose_lag carries."""
+    published = []
+    node._client = Client()
+    node._lag_pub = SimpleNamespace(publish=lambda m: published.append(json.loads(m.data)))
+    return published
+
+
+def lockstep_cycle(node, k):
+    """Feed FMU state k, at 1 + 20k ms and x = k, and return its pose sample."""
+    state = Odometry()
+    state.header.stamp = stamp(1 + 20*k)
+    state.pose.pose.position.x = float(k)
+    state.pose.pose.orientation.w = 1.
+    node._truth(state)
+    # The pose publisher samples each coordinated step 19 ms in, at the same
+    # sim time as a 10 Hz LiDAR frame.
+    return render(20 + 20*k, float(k))
+
+
+def test_late_pose_samples_do_not_age_a_frame_gazebo_rendered_fresh(node, records):
+    # 11/30 gate: a LiDAR frame read 0.139 s when six pose samples reached
+    # fmu_pose after it. Gazebo had stepped each FMU state in turn.
+    samples = [lockstep_cycle(node, k) for k in range(10)]
+    for sample in samples[:3]:
+        node._render_pose(sample)
+    node._sensor(frame(180), 'cloud')  # rendered with state 8, from 161 ms
+    for sample in samples[3:]:
+        node._render_pose(sample)
+    assert node._lag['cloud'][2] == pytest.approx(.019)
+    assert records == [{
+        'topic': 'cloud', 'sensor_stamp_sec': pytest.approx(.18), 'matched': True,
+        'state_stamp_sec': pytest.approx(.161), 'lag_sec': pytest.approx(.019),
+        'observation_age_sec': 0., 'lockstep': False}]
+
+
+def test_frame_waits_for_the_sample_after_it_then_takes_the_one_before(node, records):
+    samples = [lockstep_cycle(node, k) for k in range(3)]
+    node._render_pose(samples[0])
+    node._sensor(frame(25), 'camera')  # between the 20 and 40 ms samples
+    assert records == []
+    node._render_pose(samples[1])
+    assert len(records) == 1
+    # The sample cadence, not Gazebo, adds up to one FMU step: an upper bound.
+    assert records[0]['lag_sec'] == pytest.approx(.024)
+    assert records[0]['observation_age_sec'] == pytest.approx(.005)
+    node._sensor(frame(35), 'camera')  # already covered, so scored at once
+    assert len(records) == 2
+
+
+def test_pose_no_fmu_state_explains_cannot_borrow_an_older_match(node, records):
+    node._render_pose(lockstep_cycle(node, 0))
+    node._render_pose(render(40, 7.))  # Gazebo shows a pose the FMU never had
+    node._sensor(frame(45), 'cloud')
+    node._render_pose(render(60, 7.))
+    assert 'cloud' not in node._lag
+    assert node._unmatched['cloud'] == 1
+    assert records == [{'topic': 'cloud', 'sensor_stamp_sec': pytest.approx(.045),
+                        'matched': False, 'lockstep': False}]
+
+
+def test_pose_samples_are_kept_in_render_order(node, records):
+    samples = [lockstep_cycle(node, k) for k in range(3)]
+    node._render_pose(samples[2])
+    node._render_pose(samples[1])  # reordered on the way in
+    node._sensor(frame(50), 'cloud')
+    assert records[0]['state_stamp_sec'] == pytest.approx(.021)
+
+
+def test_frames_without_pose_samples_are_bounded_and_reported(node, records, monkeypatch):
+    monkeypatch.setattr('lhr_gazebo.fmu_pose.WAITING', 2)
+    for ms in (1000, 1100, 1200):
+        node._sensor(frame(ms), 'cloud')
+    assert len(node._waiting) == 2
+    assert records == [{'topic': 'cloud', 'sensor_stamp_sec': pytest.approx(1.),
+                        'matched': False, 'lockstep': False}]
 
 
 def test_lost_pose_response_fails_on_wall_time(node):
