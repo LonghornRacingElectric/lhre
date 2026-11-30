@@ -197,6 +197,19 @@ run ends as hung and fails `health`. Raise `HANG_S` only if startup on a
 machine takes longer than a minute. `summary.md` reports the sim speed each
 campaign ran at, which says how long it took and nothing about the result.
 
+The scorers (`score_gate.py` here, `analyze_run.py` in the fault tools)
+put every bag message on sim time the same way, through `lhr_metrics`'
+[`bag_time.py`](../../../ros2/src/lhr_metrics/README.md#bag-time). A
+message with a header (odometry, commands) uses its stamp. One without
+(mission and safety status, lap and fault events) is placed between the two
+`/clock` samples the recorder got either side of it. The bag's receive times
+are wall time, so they only pick those samples: carrying the last `/clock`
+forward by wall seconds counted a 0.33 s stall in `/clock` delivery on
+red-mesa (about 0.13x) as 0.33 sim seconds, moved a braking sample past the
+standstill, and failed a stop that had stayed under 0.17 m/s
+(`imu_drop_v3_r2` in Sim v2). A bag without `/clock` keeps its receive
+times throughout.
+
 Wall clocks left in the path, and why they stay:
 
 - The cleanup waits between runs (process exit, `sleep 2`). They separate

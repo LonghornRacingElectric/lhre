@@ -178,7 +178,9 @@ SharePoint ([testing/README.md](../../README.md)).
     `RUN_S`.
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
-- `trip_latency_s`: fault to latched trip, in sim time.
+- `trip_latency_s`: fault to latched trip, in sim time. Every time in the
+  row is sim seconds from header stamps or the recorded `/clock`, never
+  wall seconds ([how](../gate/README.md#sim-time-not-wall-time)).
 - `visible_after_s` and `latency_from_visible_s` (`steer_freeze` only): a
   frozen actuator is invisible until the command moves
   `steer_angle_tol_rad` off the frozen angle, so these split the latency at
