@@ -28,7 +28,7 @@ records and every `(path, name)` package-order entry from the public plan
 only into a temporary copy of BobLib. It creates missing package orders and
 does not add duplicate entries. Tire data
 comes from the canonical vehicle directory. It creates a small Modelica
-binding wrapper for driver commands and rear-axle outputs, then calls the
+binding wrapper for driver commands, rear-axle state, chassis IMU and four hub speeds. It calls the
 upstream `Tests/modelica_fmu_export.py` public `export_fmu` function.
 It does not copy or reimplement upstream compiler/runtime corrections.
 
@@ -43,7 +43,9 @@ stage has the upstream 3600 s timeout. Output includes:
 The loader checks identities before executing native code. An old
 `VehicleSim.fmu` cannot be substituted: it has a different public interface
 and may retain the built-in controller. Rebuild after vehicle, tire or
-calibration-pin changes. The source checkout and installed nested dependency
+calibration-pin changes. Rebuild older artifacts to add the modeled sensor outputs.
+See the [FMU sensor contract](../../autonomy/ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds).
+The source checkout and installed nested dependency
 remain clean; generated records never reach the submodule for this target.
 
 ## Validation

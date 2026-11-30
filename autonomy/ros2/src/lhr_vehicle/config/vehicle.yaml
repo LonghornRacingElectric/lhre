@@ -10,6 +10,7 @@
 #   BobSim:    derived from VMOD's BobDyn/BobSim vehicle.yml for Orion
 #              (schema boblib.vehicle.v1), via dyn_py's parameter helpers
 #   ASSUMED:   sim placeholder; measure on the car and replace
+#   REQUIRED:  a requirement the car's design must meet, not a measurement
 schema: lhr.vehicle.v1
 vehicle:
   name: orion
@@ -42,6 +43,23 @@ steering:
 limits:
   max_speed_mps: 15.0       # ASSUMED (kinematic sim command clamp)
 
+brakes:
+  # Decided with DYN 9/27: rear regen is the service brake, and a spring
+  # preloading the pedal behind a front line valve that opens on power loss
+  # is the emergency brake (EBS). The numbers are the requirements on that
+  # design (Autonomous Orion Requirements in Notion), not measurements; the
+  # FMU plant brakes at them (lhr_sim_fmu). Replace with measured values.
+  # SB2 asks for at least 3 m/s^2 of regen; SB5 puts rear-only lockup at
+  # 0.35 to 0.5 g and the regen cap below it, so the sim caps service
+  # braking at the 3 m/s^2 the car is required to have.
+  service_max_decel_mps2: 3.0  # REQUIRED (SB2, SB5)
+  # EB4: at least 6 m/s^2, target 8; front-circuit-only tops out near 6 to
+  # 7.5. The sim sizes its spring just over this floor (lhr_sim_fmu).
+  ebs_decel_mps2: 6.0          # REQUIRED (EB4)
+  # EB3: deceleration starts within 200 ms of the trigger. The sim waits the
+  # whole allowance with neither drive nor brake torque.
+  ebs_reaction_s: 0.2          # REQUIRED (EB3)
+
 sensors:
   # Mid-360 IMU: ICM40609, approximated with TDK DS-000330 rev 1.2.
   # Noise densities are datasheet values; bandwidth and bias distribution
@@ -72,8 +90,12 @@ sensors:
     model: zed2i
     lens_focal_length_mm: 2.1
     baseline_m: 0.12             # Stereolabs
-    position_m: [1.8, 0.0, 0.65] # ASSUMED (rig center)
-    rpy_rad: [0.0, 0.0, 0.0]     # ASSUMED (forward-facing)
+    # Design mount from the 11/8 study (autonomy/testing/2026-11-08-camera-mount-study):
+    # above the main hoop, 90 mm up and 16 mm forward of the fixed LiDAR, 5 deg down.
+    # Orion demo only. Housing top is 52 mm outside the DT.2.3.a envelope.
+    # The 2028 competition car needs its own compliant mount.
+    position_m: [0.625, 0.0, 1.150]       # ASSUMED (design, rig center)
+    rpy_rad: [0.0, 0.0872664626, 0.0]    # ASSUMED (design)
     image_width: 1280
     image_height: 720
     update_rate_hz: 30.0

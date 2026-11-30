@@ -42,7 +42,12 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              fmu_command_timeout_sec='2', fmu_pose_timeout_sec='9',
                                              fmu_startup_timeout_sec='90',
                                              fmu_step_timeout_sec='45',
-                                             fmu_lockstep='false', fmu_step_sec='0.04')
+                                             fmu_lockstep='false', fmu_step_sec='0.04',
+                                             fmu_ebs_heartbeat_timeout_s='1',
+                                             imu_noise='true', imu_seed='23', gyro_bias='-0.03',
+                                             wheel_scale_error='1.1',
+                                             wheel_speed_noise_std='1',
+                                             imu_startup_bias='false')
     actions = module._launch_setup(context)
     from launch.utilities import perform_substitutions
     gazebo = next(a for a in actions if type(a) is ExecuteProcess)
@@ -50,6 +55,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert ('-r' in command) == override
     nodes = {n._Node__node_name: n for n in actions if isinstance(n, Node)}
     assert 'joint_cmd_adapter' not in nodes
+    assert 'inertial_sim' not in nodes
     plant = evaluate_parameters(context, nodes['sim_fmu']._Node__parameters)[0]
     nodes['sim_fmu']._perform_substitutions(context)
     remaps = nodes['sim_fmu'].expanded_remapping_rules
@@ -58,10 +64,22 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert (('/tf', '/tf_truth') in remaps) == (estimator == 'ekf')
     assert plant['external_clock'] is True and plant['publish_clock'] is False
     assert plant['use_sim_time'] is True
+    assert plant['publish_sensors'] is (estimator == 'ekf')
+    assert plant['imu_noise'] is override
+    assert plant['imu_startup_bias'] is (not override)
+    assert plant['imu_seed'] == (23 if override else 1)
+    assert plant['gyro_bias'] == (-.03 if override else 0.)
+    assert plant['wheel_scale_error'] == (1.1 if override else 1.)
+    # A whole number still arrives as a double, and the default is the node's.
+    assert plant['wheel_speed_noise_std'] == (1. if override else .05)
+    assert type(plant['wheel_speed_noise_std']) is float
     assert plant['update_hz'] == (25. if override else 50.)
     assert plant['pedal_gain'] == (1. if override else .1)
     assert type(plant['pedal_gain']) is float
     assert plant['command_timeout_sec'] == (2. if override else .5)
+    # A whole number must still arrive as the double the node declares.
+    assert plant['ebs_heartbeat_timeout_s'] == (1. if override else .25)
+    assert type(plant['ebs_heartbeat_timeout_s']) is float
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
     # Start the real ROS node with an injected plant to verify declared types;
     # this is interface testing, never a substitute physics acceptance run.
@@ -76,11 +94,25 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     rclpy.init(args=args)
     node = SimFmu()
     try:
-        for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock'):
+        for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
+                     'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
+                     'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
+                     'imu_startup_bias'):
             assert node.get_parameter(name).value == plant[name]
+        assert node._loop.heartbeat_timeout_s == plant['ebs_heartbeat_timeout_s']
+        assert node._sensor_model.wheel_std == plant['wheel_speed_noise_std']
+        if override and estimator == 'ekf':
+            # Noise on, startup bias off: white noise and the explicit offset only.
+            assert node._sensor_model.gyro_std > 0.
+            assert node._sensor_model.accel_bias.tolist() == [0., 0., 0.]
+            assert node._sensor_model.gyro_bias.tolist() == [0., 0., -.03]
         assert node._timer.is_canceled()
-        assert ('/lhr/vehicle/steering_measured', ['sensor_msgs/msg/JointState']) in (
-            node.get_publisher_names_and_types_by_node('sim_fmu', '/'))
+        publishers = dict(node.get_publisher_names_and_types_by_node('sim_fmu', '/'))
+        assert publishers['/lhr/vehicle/steering_measured'] == ['sensor_msgs/msg/JointState']
+        assert publishers.get('/lhr/imu/data') == (
+            ['sensor_msgs/msg/Imu'] if estimator == 'ekf' else None)
+        assert publishers.get('/lhr/sensor/wheel_speeds') == (
+            ['sensor_msgs/msg/JointState'] if estimator == 'ekf' else None)
     finally:
         node.destroy_node()
         rclpy.shutdown()
@@ -108,13 +140,13 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                    else '/lhr/vehicle/odom')
     metrics = evaluate_parameters(context, nodes['metrics_node']._Node__parameters)[0]
     assert metrics['plant'] == 'fmu' and metrics['fmu_pedal_gain'] == plant['pedal_gain']
+    assert metrics['imu_noise'] is (override and estimator == 'ekf')
+    assert metrics['imu_seed'] == plant['imu_seed']
+    assert metrics['gyro_bias'] == (plant['gyro_bias'] if estimator == 'ekf' else 0.)
     bridge = evaluate_parameters(context, nodes['ros_gz_bridge']._Node__parameters)[0]
     mappings = yaml.safe_load(Path(bridge['config_file']).read_text())
     assert {m['ros_topic_name'] for m in mappings} == {
         '/clock', '/lhr/lidar/points', '/lhr/sim/render_pose'}
-    if estimator == 'ekf':
-        sensor = evaluate_parameters(context, nodes['inertial_sim']._Node__parameters)[0]
-        assert sensor['publish_imu'] is True
     for action in actions:
         if isinstance(action, SetEnvironmentVariable):
             action.execute(context)
@@ -129,6 +161,53 @@ def test_fmu_launch_owns_truth_and_sensor_model(
             from launch.event_handlers import OnShutdown
             if isinstance(action.event_handler, OnShutdown):
                 action.event_handler.handle(Shutdown(reason='test'), context)
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_gate_stack_noise_reaches_the_fmu_sensor_model(perception, monkeypatch):
+    """The gated runs' IMU noise and wheel noise arrive at sim_fmu, not just at launch."""
+    stack = Path(__file__).resolve().parents[4]/'testing/tools/gate/stack.args'
+    args = dict(line.split(':=', 1) for line in (
+        raw.split('#', 1)[0].strip() for raw in stack.read_text().splitlines()) if line)
+    if perception == 'sim':
+        # The sim branch cannot take the Mid-360 or fusion; the sensors are the same.
+        args = {**args, 'perception': 'sim', 'lidar_source': 'gazebo',
+                'enable_stereo_camera': 'false', 'enable_camera_lidar_fusion': 'false'}
+    spec = importlib.util.spec_from_file_location('gate_noise', PKG/'launch/gazebo_demo.launch.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, 'get_package_share_directory', lambda _: str(PKG))
+    context = LaunchContext()
+    for action in module.generate_launch_description().entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    assert set(args) <= set(context.launch_configurations)
+    context.launch_configurations.update(args, imu_seed='41')
+    actions = module._launch_setup(context)
+    nodes = {n._Node__node_name: n for n in actions if isinstance(n, Node)}
+    plant = evaluate_parameters(context, nodes['sim_fmu']._Node__parameters)[0]
+    assert plant['publish_sensors'] is True and plant['imu_noise'] is True
+    assert plant['imu_seed'] == 41 and plant['wheel_speed_noise_std'] == .05
+    assert plant['imu_startup_bias'] is False
+    from types import SimpleNamespace
+    from lhr_sim_fmu.sim_node import SimFmu
+    import rclpy
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
+        provenance={}, time=0., close=lambda: None))
+    ros_args = ['--ros-args']
+    for name, value in plant.items():
+        ros_args.extend(['-p', f'{name}:={json.dumps(value)}'])
+    rclpy.init(args=ros_args)
+    node = SimFmu()
+    try:
+        model = node._sensor_model
+        assert model.wheel_std == .05
+        assert model.gyro_std > 0. and model.accel_std > 0.
+        # No startup bias until the EKF estimates it (#87).
+        assert not model.gyro_bias.any() and not model.accel_bias.any()
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
 
 def test_spawn_is_the_saved_world_pose():
@@ -181,8 +260,8 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
         assert remaps('ekf_node' if estimator == 'ekf' else 'sim_fmu')[kind.dst] == kind.src
     else:
         producer = {
-            'imu_drop': 'inertial_sim',
-            'wheel_drop': 'inertial_sim',
+            'imu_drop': 'sim_fmu',
+            'wheel_drop': 'sim_fmu',
             'cmd_nan': 'pure_pursuit',
             'lidar_drop': 'lidar_sim' if lidar_source == 'mid360' else 'ros_gz_bridge',
         }[fault]
@@ -227,7 +306,7 @@ def test_fractional_physics_step_is_rejected(monkeypatch):
         fmu_actions(context, PKG/'worlds/autocross_seed1.sdf', '/truth', False, {})
 
 
-def test_fmu_imu_dropout_routes_the_interim_inertial_publisher(monkeypatch):
+def test_fmu_imu_dropout_routes_the_model_publisher(monkeypatch):
     spec = importlib.util.spec_from_file_location(
         'imu_fault_launch', PKG/'launch/gazebo_demo.launch.py')
     module = importlib.util.module_from_spec(spec)
@@ -243,9 +322,9 @@ def test_fmu_imu_dropout_routes_the_interim_inertial_publisher(monkeypatch):
         enable_camera_lidar_fusion='true', safety='true')
     actions = module._launch_setup(context)
     nodes = {n._Node__node_name: n for n in actions if isinstance(n, Node)}
-    inertial = nodes['inertial_sim']
-    inertial._perform_substitutions(context)
-    assert ('/lhr/imu/data', '/lhr/imu/data_raw') in (inertial.expanded_remapping_rules or [])
+    plant = nodes['sim_fmu']
+    plant._perform_substitutions(context)
+    assert ('/lhr/imu/data', '/lhr/imu/data_raw') in (plant.expanded_remapping_rules or [])
     for action in actions:
         if isinstance(action, RegisterEventHandler):
             from launch.event_handlers import OnShutdown

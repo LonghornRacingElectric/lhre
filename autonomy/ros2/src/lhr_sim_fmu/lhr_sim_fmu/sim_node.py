@@ -6,16 +6,20 @@ import os
 from pathlib import Path
 import time
 
+from geometry_msgs.msg import TransformStamped
 from lhr_sim_bobsim.plant import dependency_paths
+from lhr_sim_fmu.brakes import ShutdownLoop
 from lhr_sim_fmu.plant import FmuPlant
+from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import JointState
-from std_msgs.msg import String
+from sensor_msgs.msg import Imu, JointState
+from std_msgs.msg import Bool, String, UInt32
+from tf2_ros import StaticTransformBroadcaster
 
 
 class SimFmu(SimKinematic):
@@ -23,12 +27,62 @@ class SimFmu(SimKinematic):
 
     def __init__(self):
         super().__init__('sim_fmu')
+        try:
+            self._configure()
+        except Exception:
+            # A half-built node still holds its DDS entities, which keep the
+            # middleware's threads alive after shutdown; a later fork (flake8's
+            # worker pool in the same test run) then deadlocks.
+            self.destroy_node()
+            raise
+
+    def _configure(self):
         self.declare_parameter('external_clock', False)
+        self.declare_parameter('publish_sensors', False)
+        self.declare_parameter('wheel_scale_error', 1.0)
+        # inertial_sim's wheel noise, which the FMU gate had before #205.
+        self.declare_parameter('wheel_speed_noise_std', 0.05)
+        self.declare_parameter('imu_noise', False)
+        # Off in the Sim v2 gate until the EKF estimates gyro bias (#87).
+        self.declare_parameter('imu_startup_bias', True)
+        self.declare_parameter('imu_seed', 1)
+        self.declare_parameter('gyro_bias', 0.0)
         self.declare_parameter('fmu_path', '')
         self.declare_parameter('pedal_gain', .1)
         self.declare_parameter('command_timeout_sec', .5)
+        # mission_manager's arming gap: five missed 20 Hz beats.
+        self.declare_parameter('ebs_heartbeat_timeout_s', .25)
+        self._loop = ShutdownLoop(self.get_parameter('ebs_heartbeat_timeout_s').value)
+        self._ebs_reason = None
         self._clock_origin_ns = None
         self._last_clock_ns = None
+        self._publish_sensors = self.get_parameter('publish_sensors').value
+        imu_noise = self._publish_sensors and self.get_parameter('imu_noise').value
+        startup_bias = self.get_parameter('imu_startup_bias').value
+        imu_seed = self.get_parameter('imu_seed').value
+        gyro_bias = self.get_parameter('gyro_bias').value
+        wheel_noise = self.get_parameter('wheel_speed_noise_std').value
+        vehicle = load_vehicle()
+        # Validates the settings even when nothing is published.
+        self._sensor_model = SensorModel(
+            vehicle.imu, self._dt, seed=imu_seed, imu_noise=imu_noise,
+            startup_bias=startup_bias, gyro_bias=gyro_bias,
+            wheel_scale=self.get_parameter('wheel_scale_error').value,
+            wheel_noise_std=wheel_noise)
+        if self._publish_sensors:
+            self._imu_pub = self.create_publisher(Imu, '/lhr/imu/data', 50)
+            self._wheel_pub = self.create_publisher(JointState, '/lhr/sensor/wheel_speeds', 50)
+            # The reading is taken at the chassis mount, so it names that
+            # frame. The pose is the design mount; body roll and pitch stay
+            # inside the model, as for the rendered sensors.
+            forward, up = imu_mount_m(vehicle)
+            mount = TransformStamped()
+            mount.header.stamp = self.get_clock().now().to_msg()
+            mount.header.frame_id, mount.child_frame_id = self._child_frame_id, IMU_FRAME
+            mount.transform.translation.x, mount.transform.translation.z = forward, up
+            mount.transform.rotation.w = 1.
+            self._imu_tf = StaticTransformBroadcaster(self)
+            self._imu_tf.sendTransform(mount)
         if self.get_parameter('external_clock').value:
             if self._publish_clock:
                 raise ValueError('external_clock and publish_clock are mutually exclusive')
@@ -41,7 +95,7 @@ class SimFmu(SimKinematic):
         self._command_time = -math.inf
         root, _ = dependency_paths()
         artifact = self.get_parameter('fmu_path').value or root.parent/'out/fmu/OrionFMI.fmu'
-        self._plant = FmuPlant(load_vehicle(), (self._x, self._y, self._yaw), Path(artifact),
+        self._plant = FmuPlant(vehicle, (self._x, self._y, self._yaw), Path(artifact),
                                pedal_gain=self.get_parameter('pedal_gain').value)
         self._timing_count, self._timing_sum, self._timing_max = 0, 0., 0.
         self._timing_overruns = 0
@@ -50,14 +104,52 @@ class SimFmu(SimKinematic):
         provenance = {**self._plant.provenance, 'plant': 'fmu',
                       'fmu_pedal_gain': self.get_parameter('pedal_gain').value,
                       'command_timeout_sec': self.get_parameter('command_timeout_sec').value,
+                      'ebs_heartbeat_timeout_s': self._loop.heartbeat_timeout_s,
                       'autonomy_vehicle_sha256': vehicle_sha256(),
+                      'publish_sensors': self._publish_sensors,
+                      'imu_noise': imu_noise, 'imu_startup_bias': imu_noise and startup_bias,
+                      'imu_seed': imu_seed,
+                      'gyro_bias': gyro_bias if self._publish_sensors else 0.,
+                      'wheel_speed_noise_std': wheel_noise if self._publish_sensors else 0.,
                       'external_clock': self.get_parameter('external_clock').value,
                       'gazebo_partition': os.environ.get('GZ_PARTITION', ''),
                       'step_sec': self._dt}
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._provenance_pub = self.create_publisher(String, '/lhr/sim/provenance', qos)
         self._provenance_pub.publish(String(data=json.dumps(provenance)))
+        self._ebs_pub = self.create_publisher(String, '/lhr/sim/ebs', qos)
+        self.create_subscription(UInt32, '/lhr/safety/heartbeat', self._heartbeat_cb, 10)
+        self.create_subscription(Bool, '/lhr/mission/emergency', self._emergency_cb, 10)
+        self.create_subscription(String, '/lhr/mission/status', self._mission_cb, 10)
         self.get_logger().info('BobLib co-simulation ready: '+json.dumps(provenance))
+
+    def _heartbeat_cb(self, _message):
+        self._loop.heartbeat(self._plant.time)
+
+    def _emergency_cb(self, message):
+        if message.data:
+            self._loop.emergency()
+            self._sync_ebs()
+
+    def _mission_cb(self, message):
+        self._loop.mission(message.data)
+        self._sync_ebs()
+
+    def _sync_ebs(self):
+        """Apply and report a change in the safety loop before the next step."""
+        reason = self._loop.poll(self._plant.time)
+        if reason == self._ebs_reason:
+            return
+        self._ebs_reason = reason
+        if reason is None:
+            self._plant.release_ebs()
+            self.get_logger().info('Safety loop re-armed, spring brake released')
+        else:
+            self._plant.engage_ebs()
+            self.get_logger().warning(f'Safety loop open ({reason}), spring brake applied')
+        self._ebs_pub.publish(String(data=json.dumps({
+            'engaged': reason is not None, 'reason': reason,
+            'fmu_time_sec': self._plant.time, 'speed_mps': self._v})))
 
     def _clock_cb(self, message):
         """Integrate fixed steps up to Gazebo time, never ahead of its clock."""
@@ -81,6 +173,30 @@ class SimFmu(SimKinematic):
             steering.header.stamp = step_stamp
             self._steering_pub.publish(steering)
 
+    def _publish_state(self, now):
+        super()._publish_state(now)
+        if not self._publish_sensors or self._plant.time == 0.:
+            return
+        sensors, model = self._plant.sensors, self._sensor_model
+        imu = Imu()
+        imu.header.stamp = now
+        imu.header.frame_id = IMU_FRAME
+        imu.orientation_covariance[0] = -1.
+        accel, rate = model.imu(sensors)
+        imu.linear_acceleration.x, imu.linear_acceleration.y, imu.linear_acceleration.z = accel
+        imu.angular_velocity.x, imu.angular_velocity.y, imu.angular_velocity.z = rate
+        for diagonal in (0, 4, 8):
+            imu.linear_acceleration_covariance[diagonal] = model.accel_std**2
+            imu.angular_velocity_covariance[diagonal] = model.gyro_std**2
+        self._imu_pub.publish(imu)
+
+        wheels = JointState()
+        wheels.header.stamp = now
+        wheels.header.frame_id = self._child_frame_id
+        wheels.name = ['fl', 'fr', 'rl', 'rr']
+        wheels.velocity = model.wheels(sensors)
+        self._wheel_pub.publish(wheels)
+
     def _cmd_cb(self, message):
         if not all(math.isfinite(v) for v in (message.drive.speed, message.drive.steering_angle)):
             self._target_speed = 0.
@@ -93,6 +209,7 @@ class SimFmu(SimKinematic):
         target = self._target_speed
         if self._plant.time-self._command_time > self.get_parameter('command_timeout_sec').value:
             target = 0.
+        self._sync_ebs()
         start = time.perf_counter()
         (self._x, self._y, self._yaw, self._v, self._vy,
          self._yaw_rate) = self._plant.step(self._dt, target, self._target_steer)
@@ -105,7 +222,7 @@ class SimFmu(SimKinematic):
             'fmu_time_sec': self._plant.time, 'step_sec': self._dt,
             'clock_origin_sec': (self._clock_origin_ns*1e-9
                                  if self._clock_origin_ns is not None else None),
-            'wall_sec': elapsed, 'speed_mps': self._v})))
+            'wall_sec': elapsed, 'speed_mps': self._v, 'ebs': self._ebs_reason})))
         if self._plant.time-self._timing_last_log >= 1.:
             self._timing_last_log = self._plant.time
             self.get_logger().info(

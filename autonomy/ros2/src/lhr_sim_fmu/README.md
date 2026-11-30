@@ -5,7 +5,9 @@ The upstream CVODE solver advances the model. The existing ROS simulator
 interface publishes `/clock`, rear-axle odometry and TF after accepted steps.
 The MVS default plant remains kinematic. The Gazebo launcher also supports
 `plant:=fmu`, with Gazebo rendering sensors at the FMU pose; its default
-remains `plant:=gazebo`.
+remains `plant:=gazebo`. The gate stack selects `plant:=fmu` for every gated
+run of the gate and fault runners
+([what a gated run needs](../../../testing/tools/gate/README.md#what-a-gated-run-needs)).
 
 ## Build and run
 
@@ -34,6 +36,14 @@ The standard Docker mount resolves the artifact at
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
+| `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
+| `publish_sensors` | `false` | Gazebo enables this in EKF mode |
+| `imu_noise` | `false` | Enable configured gyro and accelerometer noise and startup bias |
+| `imu_startup_bias` | `true` | With `imu_noise`, draw the startup bias; `false` keeps the white noise only |
+| `imu_seed` | `1` | Seed the FMU IMU error generator |
+| `gyro_bias` | `0.0` | Additional signed z-axis gyro bias in rad/s |
+| `wheel_scale_error` | `1.0` | Multiply the four modeled wheel speeds by this value |
+| `wheel_speed_noise_std` | `0.05` | White noise on each wheel speed in rad/s, `inertial_sim`'s default |
 
 The MVS launcher exposes `fmu_path` and `fmu_pedal_gain` with typed startup
 checks in both perception and estimator modes. It records `fmu_pedal_gain`
@@ -146,8 +156,8 @@ No post-bootstrap observations were unmatched. The stereo report retained
 Pose age is sampled from Gazebo's model-pose observations; camera observation
 age can add up to 19 ms. These are bounded timing measurements, not a lap,
 a full gate pass, a guaranteed real-time rate or per-pixel sensor validation.
-The native pull-away solver failure and native IMU/wheel work (#205) remain
-independent.
+These runs predate the modeled IMU and wheel speeds (#205), and the native
+pull-away solver failure is independent of them.
 
 Those runs used artifact `fe1aadc873f7852993faf0691467093d78e83f9730f4efc52f79f83ceed2328b`,
 BobSim `f58f932`, BobLib `75b6e03` and canonical vehicle hash
@@ -197,6 +207,8 @@ remain inside the full model. It does not use VehicleSim's built-in maneuver.
 
 The speed adapter applies exclusive accelerator/brake pedals in [0, 1].
 `fmu_pedal_gain` is a proportional driver gain, not a commanded acceleration.
+The brake pedal is capped at regen and the spring brake overrides both
+pedals; see [Brakes](#brakes).
 The P-only driver can settle below the requested speed, and brake demand
 fades as speed approaches zero. Stops can take longer than in the kinematic
 plant; do not reuse its stopping-distance baseline.
@@ -223,6 +235,190 @@ The commit check trusts only the selected BobSim path for that Git command,
 so a container can read a host-owned mount. It reports Git's diagnostic if
 the checkout is missing or unreadable. It does not change global Git settings.
 
+## Brakes
+
+Orion brakes with rear regen in normal driving. Its emergency brake (EBS)
+is a spring preloading the pedal behind a front line valve that opens when
+the hardware safety loop drops
+([on-car architecture](../../../docs/plans/on-car-architecture.md)). The
+plant models both on the FMU's inputs, not in pursuit, so the controller's
+command and the car's response stay separate
+([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The
+numbers are the requirements in `lhr_vehicle`'s
+[`brakes`](../lhr_vehicle/README.md#brakes): regen gives at most
+3 m/s², and the spring brake comes on after its whole 200 ms reaction
+allowance, sized to just clear its 6 m/s² floor. These are close to the
+slowest stops the car is allowed to make, which is what the fault matrix's
+stop-distance formula assumes.
+
+The FMU's only brake input is the friction pedal. Its VCU has a regen path,
+but the build compiles it off (`vcu.enableRegenerativeBraking` is false).
+BobLib scales the pedal to one combined torque,
+`pVehicle.controller.mechanicalBrakeTorqueLimit` (1500 N·m in the 11/29
+artifact; `pVehicle.pVCU.…` in older exports), and splits that torque by
+the compiled front bias, `pVehicle.brakes.frontBrakeBias`. The loader reads
+the start values of both from the artifact. It refuses an artifact that
+lacks them, has regen on, or has a bias that differs from
+`vehicle/vehicle.yml`. Both brakes are therefore pedal torques sized
+as mass × deceleration × wheel radius. The mass comes from the FMU's own
+vehicle file: every body, the driver that BobSim keeps in the model, and
+the tires, halfshafts, differential and motor rotor referred to the wheel.
+The provenance message records the sizing under `brakes`.
+
+- **Service braking.** The proportional driver keeps its gain, but its brake
+  pedal stops at the regen torque. When the mission completes, pursuit
+  commands speed 0 at once, and it does the same in `EMERGENCY`; the
+  plant's command timeout does too. Each of these is a speed step, so it
+  now brakes at 3 m/s², and a stop after the finish takes about v²/6 m. The
+  11/29 gate stops of 4.38 m (autocross) and 4.20 m (acceleration) match
+  that. Before, the pedal asked for several times the grip of the tires.
+- **EBS.** When the EBS fires, the accelerator and the regen go to zero at
+  once, because the open loop removes torque enable. Nothing brakes for
+  `ebs_reaction_s`. Then the pedal holds a fixed spring torque until a
+  reset. The controller's command has no effect during this time. The
+  torque is sized for `EBS_SIZING_MARGIN` (1.05) times `ebs_decel_mps2`,
+  6.3 m/s² on paper. Sized exactly for the floor, the 11/29 artifact gave a
+  5.956 m/s² mean, because the vehicle file misses some of the inertia the
+  brakes spin down. The 5% covers that error, the way a spring is sized to
+  clear its floor. The plant does not regulate on the measured
+  deceleration: a real spring cannot, and doing so would hide a sizing
+  error. A sizing error larger than the margin shows up as a native test
+  failure.
+
+The interface has one pedal and a compiled axle split, so there are these
+approximations:
+
+- Regen acts on the rear axle, but the sim's service brake puts 84% of its
+  torque on the front. Straight-line stops match. Braking in a corner is
+  more stable in the sim than on the car. Rear-only regen is the reason
+  that requirement SB5 caps it.
+- The spring brake acts on the front circuit only, but the sim's EBS puts
+  16% of its torque on the rear. The total deceleration and the stop
+  distance match. The front wheels have more lockup margin in the sim.
+- The model does not include regen fade near standstill (an open check on
+  VCU behavior below about 5 km/h) or the regen limit at high state of
+  charge.
+- The EBS torque starts as a step after a dead time. It is not a pressure
+  rise.
+
+Follow-up: the artifact already carries what a closer model needs. With
+`vcu.enableRegenerativeBraking` on, `pVehicle.controller.regenTorqueLimit`
+(220 N·m at the motor) and `regenBrakeBlend` would put service braking on
+the rear motor, and a front bias of 1.0 would make the EBS front-only.
+They are fixed parameters, not inputs: the session could set them before
+initialization, or a rebuild could bind them. Either way needs a check that
+the VCU honors them under pedal control. Until then the pedal cap above
+stands in.
+
+### What fires the EBS
+
+On the car, the hardware loop opens. The plant stands in for that loop
+([`brakes.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/brakes.py)).
+It reads what the stack publishes, and the reason goes on the report:
+
+| Reason | Input | Why |
+| --- | --- | --- |
+| `safety_latch` | `true` on `/lhr/mission/emergency` | `safety_node` maps a latched fault onto the loop |
+| `mission_emergency` | `EMERGENCY` on `/lhr/mission/status` | The emergency state is the EBS state |
+| `heartbeat_lost` | No `/lhr/safety/heartbeat` for `ebs_heartbeat_timeout_s` | The watchdog catches a dead or hung `safety_node` |
+
+A lost heartbeat brakes with everything the car has, the spring brake
+included. That is the intended design (Gray, 11/29), not a stand-in. The
+[on-car architecture](../../../docs/plans/on-car-architecture.md) still
+has the VCU watchdog only drop torque enable when the Jetson heartbeat
+stops, which lets the car coast, while only the relay chain opens the
+front valve. That page has to be reconciled with ELC so the car brakes
+too. No hardware number exists for the watchdog yet, so the 0.25 s default
+is the gap that `mission_manager` already refuses at arming: five missed
+beats at 20 Hz. The latch and the watchdog
+count only in `READY` and `DRIVING`. `safety_node` and `mission_manager`
+use the same rule, so the tail of a trip after a reset cannot brake the
+next run. The last mission status persists, so a dead `mission_manager`
+still counts as armed. After `MISSION_STALE`, the latch should now stop the
+car on this plant
+([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
+watchdog arms on the first heartbeat. Without `safety:=true`, only an
+`EMERGENCY` status fires the EBS, and nothing does in normal running.
+
+The loop stays open until `mission_manager` goes from `EMERGENCY` to `OFF`
+on a reset. A heartbeat that comes back does not close it. Each change goes
+to the log and to transient-local `/lhr/sim/ebs` as JSON (`engaged`,
+`reason`, `fmu_time_sec`, `speed_mps`). Each record on
+`/lhr/sim/fmu_step_timing` also carries `ebs`, the reason or null.
+
+The watchdog counts plant time, as the command timeout does. In lockstep
+mode the plant reads each heartbeat before the next step. With
+`fmu_lockstep:=false`, a slow plant can do several steps for one clock
+message, and it can read a live heartbeat as late.
+
+## Modeled IMU and wheel speeds
+
+With `plant:=fmu estimator:=ekf`, Gazebo launch enables the FMU sensor publisher.
+Run `make -C simulation fmu` to rebuild older artifacts with sensor outputs.
+The node publishes the following messages at each accepted FMU step, both
+stamped with the step's odometry time.
+
+| Topic | Type | Frame | Values |
+| --- | --- | --- | --- |
+| `/lhr/imu/data` | `sensor_msgs/Imu` | `imu` | Specific force in m/s² and angular rate in rad/s, on all three axes |
+| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | `base_link` | Hub speed in rad/s for `fl`, `fr`, `rl` and `rr` |
+
+The FMU evaluates the IMU at the chassis link origin, where the Gazebo model
+also puts it: half the wheelbase forward of the rear axle and `chassis_z_m`
+up (0.7747 m, 0.35 m from `vehicle.yaml`). A reading there carries the
+centripetal and angular-acceleration terms of that 0.775 m lever arm, so it
+is not a `base_link` reading, and the message says `imu`. The node puts
+`base_link -> imu` on `/tf_static` at that offset with no rotation, the design
+mount; the model's body roll and pitch stay inside the FMU, as they do for the
+rendered sensors. The EKF reads only `linear_acceleration.x` and
+`angular_velocity.z` and ignores the lever arm, as its
+[README](../lhr_state_estimation/README.md#not-done-yet) records, so the
+frame changes nothing it computes. The readings are in the body axes (x
+forward, y left, z up) and include gravity, so a car at rest reads +9.81 m/s²
+on z. The IMU message marks orientation unavailable. The wheel rates come
+directly from the hubs, slip included; a forward-rolling wheel is positive.
+
+`imu_noise:=true` uses the gyro and accelerometer settings in `vehicle.yaml`.
+The FMU draws a fixed bias for each axis at startup and independent white noise on each sample.
+The noise bandwidth is the smaller of the configured bandwidth and half the FMU sample rate.
+At the default 20 ms step, that limits the bandwidth to 25 Hz.
+The message covariance describes the white noise. The startup bias stays fixed for the run.
+`imu_startup_bias:=false` zeroes that bias but still draws it, so the seed's
+white noise is the same either way; the Sim v2 gate runs that way until the
+EKF estimates bias (#87).
+`imu_seed` repeats the FMU error sequence. `gyro_bias` adds a signed z-axis offset with noise on or off.
+`wheel_speed_noise_std` (default 0.05 rad/s, `inertial_sim`'s value) adds
+independent white noise to each hub speed after `wheel_scale_error`. Its
+stream is seeded from `imu_seed` too, separately, so wheel noise never shifts
+a seed's IMU draws. The noise and bias model is
+[`sensors.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/sensors.py),
+which has no ROS dependency, so `test_sensors.py` pins it without a ROS
+graph or the native FMU.
+Metrics record the IMU settings; FMU provenance records those and the wheel noise.
+
+## Verify wheel slip and sensor routing
+
+Build the Orion FMU and source the ROS workspace. From `autonomy/ros2`, run:
+
+```bash
+slip_dir="$(mktemp -d)"
+LHR_TEST_FMU=/opt/lhr/simulation/out/fmu/OrionFMI.fmu \
+  python3 -m pytest src/lhr_sim_fmu/test/test_native_fmu.py \
+  -k hard_braking --basetemp="$slip_dir" -q
+find "$slip_dir" -name fmu-slip.csv
+```
+
+Use the built artifact's path on your machine. The test uses raw model signals and records `fmu-slip.csv` in its pytest temporary directory.
+It engages the spring brake after the cruise phase and leaves the speed request at 5 m/s.
+Plot `truth_mps` and `rear_wheel_mps` against `t_s`. The CSV also records the phase and four hub rates.
+The test compares braking with cruise to distinguish slip from a steady tire-radius offset.
+It requires a gap more than 0.05 m/s above the cruise median while both speed estimates are forward.
+
+Run the [Gazebo smoke test](../lhr_gazebo/README.md#fmu-motion) with `plant:=fmu estimator:=ekf`.
+Compare sensor and truth-odometry header stamps in the bag. Check that each sensor topic has one publisher.
+Use the [fault runner](../../../testing/tools/fault_injection/README.md) for `imu_drop` and `wheel_drop`.
+Check for `IMU_STALE` and `WHEEL_STALE`, respectively.
+
 ## Tests and limitations
 
 ```bash
@@ -236,16 +432,76 @@ LHR_TEST_FMU=/opt/lhr/simulation/out/fmu/OrionFMI.fmu \
 ```
 
 CI runs interface/error/provenance tests without building a large native FMU.
+`test_brakes.py` drives the real pedal mapping against a point mass that
+obeys only the FMU's pedal contract, and the real ROS node with an injected
+plant. It covers the regen cap, the EBS reaction and floor, each trigger,
+the reset, and a clean run that never fires the EBS.
 The native test skips unless `LHR_TEST_FMU` is set; if set, a missing or stale
 artifact fails. It covers waiting, launch, both steering directions, stopping and
 relaunch. It also checks that compiled aero references and front brake bias match our
-car rather than the BobLib defaults. Launch tests evaluate flags and start the node with an injected
+car rather than the BobLib defaults. Its brake case checks the sizing on the
+compiled car. It ramps up to speed at 2 m/s² as pursuit does, because a
+speed step from rest fails the 11/29 artifact's solver within 0.04 s. The
+older launch case, which steps to 5 m/s after waiting, fails at 5.02 s as in
+the [earlier native result](../../../../simulation/docs/fmu.md#earlier-native-result-2026-11-06).
+Regen stays near 3 m/s². From more than 5 m/s, the EBS coasts
+through its reaction, its mean fully developed deceleration (80% to 10% of
+the onset speed) is at least 6 m/s², and it stops within the fault matrix's
+distance plus two steps for the tires to build force. A 4 s hold at
+standstill on the spring brake follows, which must step cleanly and stay
+under 0.5 m/s. Launch tests evaluate flags and start the node with an injected
 plant to check types and EKF routing without pretending to test physics.
+
+The sensor outputs are pinned on both sides of that line. CI runs
+`test_sensors.py` (setting validation, seeding, the separate wheel stream,
+pass-through of gravity and every sign, the IMU mount) and the node tests in
+`test_contract.py` (the `imu` frame and its transform, the mount the plant
+gives the FMU, published wheel noise, settings refused before the FMU loads).
+`simulation/tests/test_fmu_source.py` pins the wrapper's equations: gravity
+subtracted from the specific force, the rigid lever arm and the hub rates.
+The native file then checks the compiled model: +9.81 m/s² on z at rest,
+positive hub speeds near the true speed when rolling forward, a gyro that
+matches the exported heading's rate in both turns, lateral force into the
+turn, and wheel slip under the spring brake.
 
 Any rejected FMI step or nonfinite state fails the process. Native resources
 are released, and that step publishes neither odometry nor clock. A failed
 plant exits the launch; the headless runner cannot count an incomplete row
 as a pass.
+
+### FMU follow-up issues
+
+These observations use the `orion-baseline-3` artifact with BobSim `999dc84`
+and BobLib `2935955`. Its SHA-256 starts with `34bb5e573d01`.
+
+- **Rear wheels reverse under a large raw brake pedal request.** The first
+  measurements used the adapter before #330 added the service brake cap and
+  spring brake. To reproduce the raw FMU profile, use a 20 ms step. Hold
+  zero pedals for 1 s. Ramp the speed request at 0.75 m/s² to 5 m/s, then hold
+  it until 11 s. Use a pedal gain of 0.25. At 11 s, set the accelerator to zero
+  and command a brake pedal of `min(1, 0.25 * max(0, forward_speed_mps))`.
+  At 11.12 s the rear wheels nearly stop
+  while the chassis still moves at 2.99 m/s. Then the rear wheel-derived speed
+  moves from +8.20 m/s to −3.75 m/s in 40 ms while the chassis moves forward.
+  The front-left hub also reaches 127.2 rad/s. The forward IMU output swings
+  from −23.2 m/s² to +5.8 m/s² during the stop.
+  The reversal also occurs with a 10 ms step, reaching −4.22 m/s. A 20 ms run
+  with a gradual speed request reduction of 3 m/s² keeps the absolute gap below
+  0.015 m/s during braking. These are raw FMI outputs. Investigate the brake,
+  tire and driveline behavior near zero wheel speed and check solver sensitivity.
+  The current spring-brake test records a 0.131 m/s gap while the chassis
+  moves at 4.806 m/s. Its rear wheel-derived speed stays forward while the
+  chassis exceeds 1 m/s. Near rest it reaches −0.253 m/s.
+- **Abrupt pull-away aborts the native drive test.** Start the native
+  wait/launch/turn/stop/relaunch test. After 5 s at rest, the 5 m/s speed request
+  causes `fmi2DoStep` status 3 at a last accepted time of 5.02 s. OpenModelica
+  reports nonlinear system 12557 at about 5.034 s for this build. This reproduces
+  the earlier pull-away failure in the [FMU build notes](../../../../simulation/docs/fmu.md#earlier-native-result-2026-11-06).
+- **Wheel speed and acceleration oscillate at low speed during pull-away.**
+  In a render-disabled Gazebo oval run, use a 3 m/s speed limit, a pedal gain
+  of 0.1 and IMU noise off. At 4.161 s the chassis moves at 0.382 m/s and
+  the rear wheels imply 0.591 m/s. The forward IMU value also oscillates.
+  The car continues to accelerate. The cause of the oscillation remains open.
 
 BobLib [issue 32](https://github.com/BobDyn/BobLib/issues/32) still documents
 motor-latch chatter on some brake-hold/relaunch commands. Our tested drive
@@ -254,5 +510,6 @@ nonlinear iteration and recover with a smaller internal step; an accepted
 FMI step is the runtime boundary. Arm64 FMPy may also print that its optional
 logger proxy is unavailable; native solver messages are still visible.
 
-This is a Linux/CPU-specific development plant, not hardware correlation or
-proof of the full MVP gate. The MVP still selects Gazebo, EKF and noisy LiDAR.
+This is a Linux/CPU-specific plant, not hardware correlation or proof of a
+gate pass. The Sim v2 gate stack selects it; the MVP gate ran on the Gazebo
+plant.

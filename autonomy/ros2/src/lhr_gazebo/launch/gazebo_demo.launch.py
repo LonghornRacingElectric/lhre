@@ -31,6 +31,7 @@ from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
 import yaml
 
@@ -208,6 +209,10 @@ def _launch_setup(context: LaunchContext):
         mission = 'acceleration'
     elif mission == 'acceleration':
         raise RuntimeError('mission:=acceleration needs track_style:=acceleration')
+    if track_style == 'skidpad':
+        mission = 'skidpad'
+    elif mission == 'skidpad':
+        raise RuntimeError('mission:=skidpad needs track_style:=skidpad')
     from lhr_trackgen.publish_cones import pairing_width_m
     track_width = pairing_width_m(
         track_style, float(context.launch_configurations.get('width_m', '3.5')))
@@ -239,8 +244,9 @@ def _launch_setup(context: LaunchContext):
         if fault == 'steer_freeze':
             fault_remaps = {'sim_fmu': fault_remaps['joint_cmd_adapter']}
         elif fault == 'imu_drop':
-            # FMU mode uses inertial_sim until native sensor outputs land (#205).
-            fault_remaps = {'inertial_sim': fault_remaps['ros_gz_bridge']}
+            fault_remaps = {'sim_fmu': fault_remaps['ros_gz_bridge']}
+        elif fault == 'wheel_drop':
+            fault_remaps = {'sim_fmu': fault_remaps['inertial_sim']}
     # The sensor sim observes the plant, never the injected driving estimate.
     caster_odom = '/lhr/vehicle/odom_truth' if use_ekf else (
         '/lhr/vehicle/odom_raw' if fault in ('odom_nan', 'odom_spike')
@@ -302,16 +308,19 @@ def _launch_setup(context: LaunchContext):
     resource_path = models_dir
     resource_cleanup = []
     imu_noise = context.launch_configurations.get('imu_noise', 'false').lower() == 'true'
+    startup_bias = context.launch_configurations.get(
+        'imu_startup_bias', 'true').lower() == 'true'
     gyro_bias = float(context.launch_configurations.get('gyro_bias', '0.0'))
     resources = None
     # Each launch gets its own model overlay without changing the world URI.
     if external_plant:
         from lhr_gazebo.stereo_camera import stereo_model_resources
         resources = stereo_model_resources(models_dir, external_plant=True, stereo=enable_stereo)
-    elif enable_stereo or not imu_noise or gyro_bias != 0.0:
+    elif enable_stereo or not imu_noise or not startup_bias or gyro_bias != 0.0:
         from lhr_gazebo.imu_model import imu_model_resources
         resources = imu_model_resources(models_dir, stereo=enable_stereo,
-                                        noise_enabled=imu_noise, gyro_bias=gyro_bias)
+                                        noise_enabled=imu_noise, startup_bias=startup_bias,
+                                        gyro_bias=gyro_bias)
     if resources is not None:
         resource_path = os.pathsep.join((resources.name, models_dir))
         resource_cleanup.append(RegisterEventHandler(OnShutdown(
@@ -374,22 +383,22 @@ def _launch_setup(context: LaunchContext):
 
     # ----- State estimation -----
     estimation_nodes = []
-    if use_ekf:
-        # FMU mode temporarily synthesizes both sensors from FMU truth (#205);
-        # the default Gazebo plant supplies its own physics IMU.
+    if use_ekf and not external_plant:
+        # The default Gazebo plant supplies its own physics IMU.
         estimation_nodes.append(Node(
             package='lhr_sensor_sim',
             executable='inertial_sim',
             name='inertial_sim',
             parameters=[{
-                'publish_imu': external_plant,
-                'gyro_bias': gyro_bias if external_plant else 0.0,
+                'publish_imu': False,
                 'wheel_scale_error': _float('wheel_scale_error'),
+                'wheel_speed_noise_std': _float('wheel_speed_noise_std'),
                 'use_sim_time': True,
             }],
             remappings=fault_remaps.get('inertial_sim', []),
             output='screen',
         ))
+    if use_ekf:
         estimation_nodes.append(Node(
             package='lhr_state_estimation',
             executable='ekf_node',
@@ -519,7 +528,29 @@ def _launch_setup(context: LaunchContext):
         ))
 
     # ----- Track builder -----
-    if perception == 'lidar':
+    if mission == 'skidpad':
+        # The skidpad follows the rules geometry, not a centerline built from
+        # cones, so its planner replaces track_builder in both branches. It
+        # reads plain cone positions either way; the camera colors fusion
+        # measures are only a check on its fit.
+        color_topic = context.launch_configurations.get('skidpad_color_topic', '') or (
+            '/lhr/perception/cones_fused' if enable_fusion else '')
+        centerline = Node(
+            package='lhr_track_builder',
+            executable='skidpad_planner',
+            name='skidpad_planner',
+            parameters=[{
+                'use_sim_time': True,
+                **{name: ParameterValue(LaunchConfiguration(f'skidpad_{name}'),
+                                        value_type=type(default))
+                   for name, default in PLANNER_DEFAULTS.items()},
+                'cone_topic': ParameterValue(
+                    LaunchConfiguration('skidpad_cone_topic'), value_type=str),
+                'color_topic': ParameterValue(color_topic, value_type=str),
+            }],
+            output='screen',
+        )
+    elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
             executable='track_builder',
@@ -650,8 +681,8 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('track_style'), value_type=str),
                 'perception': perception,
                 'estimator': 'ekf' if use_ekf else 'truth',
-                'gyro_bias': ParameterValue(LaunchConfiguration('gyro_bias'), value_type=float),
-                'imu_noise': imu_noise and not external_plant,
+                'gyro_bias': gyro_bias if not external_plant or use_ekf else 0.,
+                'imu_noise': imu_noise and (not external_plant or use_ekf),
                 'imu_seed': ParameterValue(LaunchConfiguration('imu_seed'), value_type=int),
                 'wheel_scale_error': ParameterValue(
                     LaunchConfiguration('wheel_scale_error'), value_type=float),
@@ -825,6 +856,9 @@ def generate_launch_description():
         DeclareLaunchArgument('fmu_step_sec', default_value='0.02'),
         DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
         DeclareLaunchArgument('fmu_command_timeout_sec', default_value='0.5'),
+        DeclareLaunchArgument(
+            'fmu_ebs_heartbeat_timeout_s', default_value='0.25',
+            description='Safety heartbeat gap that fires the spring brake on the FMU plant'),
         DeclareLaunchArgument('fmu_pose_timeout_sec', default_value='5.0'),
         DeclareLaunchArgument('fmu_startup_timeout_sec', default_value='60.0'),
         DeclareLaunchArgument('fmu_step_timeout_sec', default_value='30.0'),
@@ -860,7 +894,8 @@ def generate_launch_description():
             description='Infer LiDAR sides; always enabled when camera fusion is enabled'),
         DeclareLaunchArgument(
             'track_style', default_value='autocross',
-            description='Track style: "autocross", "oval", or "simple"'),
+            description=('Track style: "autocross", "oval", "simple", "acceleration", '
+                         '"skidpad", or a fixed course')),
         DeclareLaunchArgument(
             'estimator', default_value='truth',
             description='Odometry source: "truth" (Gazebo) or "ekf"'),
@@ -871,11 +906,17 @@ def generate_launch_description():
             'imu_noise', default_value='false', choices=['true', 'false'],
             description='Native gyro/accelerometer noise and startup bias from vehicle.yaml'),
         DeclareLaunchArgument(
+            'imu_startup_bias', default_value='true', choices=['true', 'false'],
+            description='With imu_noise, also draw the startup bias (false: white noise only)'),
+        DeclareLaunchArgument(
             'imu_seed', default_value='1',
-            description='Gazebo random seed, independent of the track seed (all native sensors)'),
+            description='Gazebo and FMU IMU seed, independent of the track seed'),
         DeclareLaunchArgument(
             'wheel_scale_error', default_value='1.0',
             description='Simulated rolling-radius error (1.0 = exact)'),
+        DeclareLaunchArgument(
+            'wheel_speed_noise_std', default_value='0.05',
+            description='White noise on each wheel speed (rad/s), FMU or inertial_sim'),
         DeclareLaunchArgument('seed', default_value='1'),
         DeclareLaunchArgument(
             'allow_noncompliant_track', default_value='false', choices=['true', 'false'],
@@ -945,6 +986,13 @@ def generate_launch_description():
         DeclareLaunchArgument('heading_weight', default_value='1.0'),
         DeclareLaunchArgument('beam_width', default_value='3'),
         DeclareLaunchArgument('beam_depth', default_value='10'),
+        # Skidpad planner (mission:=skidpad, either perception branch)
+        *[DeclareLaunchArgument(f'skidpad_{name}', default_value=str(default))
+          for name, default in PLANNER_DEFAULTS.items()],
+        DeclareLaunchArgument('skidpad_cone_topic', default_value=TOPIC_DEFAULTS['cone_topic']),
+        DeclareLaunchArgument(
+            'skidpad_color_topic', default_value=TOPIC_DEFAULTS['color_topic'],
+            description='Camera colors to check the fit; empty is cones_fused under fusion'),
         # Control
         DeclareLaunchArgument('path_timeout_sec', default_value='1.0'),
         DeclareLaunchArgument('lookahead_dist', default_value='5.0'),
@@ -971,9 +1019,9 @@ def generate_launch_description():
         DeclareLaunchArgument('mission', default_value='autocross'),
         DeclareLaunchArgument(
             'reference_closed', default_value=PythonExpression([
-                "'false' if '", LaunchConfiguration('mission'),
-                "' == 'acceleration' or '", LaunchConfiguration('track_style'),
-                "' == 'acceleration' else 'true'"
+                "'false' if '", LaunchConfiguration('track_style'),
+                "' in ('acceleration', 'skidpad') or '", LaunchConfiguration('mission'),
+                "' in ('acceleration', 'skidpad') else 'true'"
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),

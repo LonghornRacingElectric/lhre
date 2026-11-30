@@ -4,6 +4,20 @@ Instructions for AI coding agents working in this repo. Humans should read
 [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) first. Agents
 should too.
 
+## Before you start
+
+- If you work in `simulation/` or `autonomy/`, also read
+  [simulation/AGENTS.md](simulation/AGENTS.md) or
+  [autonomy/AGENTS.md](autonomy/AGENTS.md). Some agents do not load them
+  on their own.
+- If the task names two or more folders, files or areas, it has parts that
+  can run in parallel. Load the
+  [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md) skill
+  before your first tool call, and run the parts on subagents.
+- Before you write docs, comments or PR text, load the
+  [simple-technical-english](docs/skills/simple-technical-english/SKILL.md)
+  skill.
+
 ## Documentation is part of every change
 
 Docs live **next to the code**. Every package directory with non-trivial
@@ -67,8 +81,33 @@ A skill is a `SKILL.md` that tells an agent how to do one task here.
 - Put a skill next to the code it is about, in a `docs/skills/<name>/`
   folder. A repo-wide skill goes in the root `docs/skills/`.
 - Link a new skill from the `AGENTS.md` of its area, so agents find it.
+- Add the same stub in `.claude/skills/<name>/SKILL.md` and
+  `.agents/skills/<name>/SKILL.md`. The stub has the frontmatter of the
+  skill and one line that points to it. Agents load a stub by its
+  description, then read the skill. No one folder works for every agent:
+
+  | Agent | Reads skills from | Reads instructions from |
+  | ----- | ----------------- | ----------------------- |
+  | Claude Code | `.claude/skills` | `CLAUDE.md`, which imports `AGENTS.md` |
+  | Codex | `.agents/skills` | `AGENTS.md` |
+  | Gemini CLI | `.agents/skills` | `GEMINI.md`, which imports `AGENTS.md` |
+  | Antigravity | `.agents/skills` | `AGENTS.md` and `GEMINI.md` |
+  | Copilot, Cursor | `.agents/skills` or `.claude/skills` | `AGENTS.md` |
+
+  Do not edit the stubs by hand. After you add, rename or change the
+  frontmatter of a skill, run `python3 tools/skills/sync.py`. CI fails if
+  the stubs are out of date.
+- Write the description so an agent loads the skill without being asked.
+  Say what the skill does and list the tasks it is for.
 - If a skill was wrong or missing a step when you used it, fix the skill in
   the same PR.
+
+Repo-wide skills:
+
+| Task | Skill |
+| ---- | ----- |
+| Split work into parallel parts on subagents | [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md) |
+| Write docs, comments and PR text | [simple-technical-english](docs/skills/simple-technical-english/SKILL.md) |
 
 ## Tests are the gate
 
@@ -112,12 +151,15 @@ bazel coverage //boards/... //drivers/...  # then diff-cover (tools/coverage/REA
 
 ## CI
 
-Every PR check lives in one workflow,
+Every check that gates a merge lives in one workflow,
 [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
 It runs on every PR, on every push to `main`, weekly, and by hand. The
-other workflows run no PR checks: `docs.yml` publishes the site,
+other workflows do not gate merges: `docs.yml` publishes the site,
 `simulation.yml` and `simulation-next.yml` run scheduled simulation jobs,
-and `pr-conflicts.yml` labels conflicted PRs.
+and `pr-conflicts.yml` labels conflicted PRs. `codeql.yml` runs CodeQL
+code scanning on every PR in two jobs, `CodeQL` and `CodeQL (C/C++)`.
+Its alerts show on the PR. C/C++ needs its own job because it uses
+`build-mode: none`, and that input takes one language per job.
 
 - `Changes` lists the files a PR touches, renamed files' old paths
   included. [`tools/ci/changes.py`](tools/ci/README.md) maps them to

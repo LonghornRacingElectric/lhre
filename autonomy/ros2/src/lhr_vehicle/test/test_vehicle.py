@@ -119,8 +119,9 @@ def test_stereo_optics_describe_a_wide_rectified_pair():
     assert camera.baseline_m == 0.12
     assert (camera.image_width, camera.image_height) == (1280, 720)
     assert camera.update_rate_hz == 30.0
-    assert camera.position_m == (1.8, 0.0, 0.65)
-    assert camera.rpy_rad == (0.0, 0.0, 0.0)
+    assert camera.position_m == (0.625, 0.0, 1.150)
+    assert camera.rpy_rad == (0.0, 0.0872664626, 0.0)
+    assert veh.lidar_position_m == (0.609, 0.0, 1.06)
     assert camera.fx_px == pytest.approx(448.132824)
     assert camera.fy_px == camera.fx_px
     assert (camera.cx_px, camera.cy_px) == (640.0, 360.0)
@@ -189,4 +190,37 @@ def test_imu_rejects_invalid_configuration(tmp_path, field, value):
     source = tmp_path / 'vehicle.yaml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match=field):
+        load_vehicle(source)
+
+
+def test_brakes_are_the_orion_requirements():
+    brakes = load_vehicle().brakes
+    # SB2/SB5 regen cap, EB3 reaction and the EB4 floor the fault matrix's
+    # stop distance assumes.
+    assert brakes.service_max_decel_mps2 == 3.0
+    assert brakes.ebs_decel_mps2 == 6.0
+    assert brakes.ebs_reaction_s == 0.2
+
+
+@pytest.mark.parametrize('field,value', [
+    ('service_max_decel_mps2', 0), ('service_max_decel_mps2', -3.0),
+    ('ebs_decel_mps2', 0), ('ebs_decel_mps2', float('nan')),
+    ('ebs_reaction_s', -0.1), ('ebs_reaction_s', float('inf')),
+    ('ebs_decel_mps2', True), ('service_max_decel_mps2', '3'), ('ebs_reaction_s', None),
+])
+def test_brakes_reject_invalid_configuration(tmp_path, field, value):
+    raw = yaml.safe_load(config_path().read_text())
+    raw['brakes'][field] = value
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match=field):
+        load_vehicle(source)
+
+
+def test_missing_brakes_are_an_explicit_error(tmp_path):
+    raw = yaml.safe_load(config_path().read_text())
+    raw.pop('brakes')
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match='brakes'):
         load_vehicle(source)

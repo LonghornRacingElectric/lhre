@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 import pytest
+from ros2launch.api.api import parse_launch_arguments
 
 
 TOOLS = Path(__file__).parents[4] / 'testing/tools/gate'
@@ -35,11 +36,14 @@ def gate_stack():
 
 
 def test_gate_stack_is_the_sim_v2_stack():
-    """The file is the one place the gated stack is written down (#237)."""
+    """The file is the one place the gated stack is written down (#237), FMU plant included."""
     assert gate_stack() == {
-        'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
+        'plant': 'fmu', 'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
         'lidar_source': 'mid360', 'enable_stereo_camera': 'true',
-        'enable_camera_lidar_fusion': 'true'}
+        'enable_camera_lidar_fusion': 'true',
+        # Sim v2 runs the FMU's sensors with noise (#205, #171), and without the
+        # IMU startup bias until the EKF estimates it (#87).
+        'imu_noise': 'true', 'imu_startup_bias': 'false', 'wheel_speed_noise_std': '0.05'}
 
 
 @pytest.mark.parametrize('content', ['', '# only a comment\n', 'perception:=lidar\nnot one\n',
@@ -154,7 +158,7 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
     for run_id, (kind, track, seed, v_max, secs, args) in rows.items():
         assert stack.items() <= args.items(), f'{run_id} leaves out part of the gate stack'
         if kind == 'clean':
-            assert (track, v_max) == ('autocross', '5') and 'fault' not in args
+            assert (track, v_max) == ('rules_autocross', '5') and 'fault' not in args
             assert 'fault_min_speed_mps' not in args
         elif kind == 'geofence':
             assert args['safety_geofence_radius_m'] == '20' and 'fault' not in args
@@ -282,7 +286,8 @@ one_run() { echo "$1" >> "$OUT/ran.txt"; }
 # change what a test plans.
 RUNNER_VARS = ('SEEDS', 'REPEATS', 'ACCEL_REPEATS', 'SKIDPAD_REPEATS', 'BASELINE',
                'TRACK_STYLE', 'EXTRA', 'GATE_STACK_FILE', 'CASES', 'SPEEDS',
-               'CLEAN_SEEDS', 'TRACK', 'AT_SPEED', 'STALE_NAME')
+               'CLEAN_SEEDS', 'TRACK', 'CLEAN_TRACK', 'AT_SPEED', 'AFTER', 'RUN_S',
+               'CLEAN_S', 'FENCE', 'STALE_NAME')
 
 
 def runner_env(tmp_path, **settings):
@@ -332,6 +337,130 @@ def test_runners_run_every_planned_row_in_order(tmp_path, runner):
         assert (tmp_path / 'expected.txt').read_text().split() == ['first_r1', 'second_r1']
 
 
+def test_fault_runner_fails_when_a_run_cannot_be_analyzed(tmp_path):
+    stubs = ('plan() { echo "lidar_drop_v5_r1 lidar_drop oval 1 5 60"; }\n'
+             'one_run() { failed="$failed $1"; }\n')
+    result = subprocess.run(['bash', '-c', campaign('faults', stubs)],
+                            env=runner_env(tmp_path), text=True, capture_output=True, check=False)
+    assert result.returncode == 1
+    assert (tmp_path / 'expected.txt').read_text().splitlines() == ['lidar_drop_v5_r1']
+    assert 'failed analysis: lidar_drop_v5_r1' in result.stdout
+
+
+def test_fault_runner_scores_the_same_timeout_arguments_it_launches(tmp_path):
+    stubs = r"""
+cleanup() { :; }
+stop_launch() { :; }
+ros2() { :; }
+setsid() {
+    shift 4
+    printf '%s\n' "$@" > "$OUT/launched.txt"
+}
+python3() {
+    case "$1" in
+        */analyze_run.py) printf '%s\n' "$@" > "$OUT/analysis.txt" ;;
+    esac
+    return 0
+}
+one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60 safety_lidar_timeout_s:=0.2
+"""
+    subprocess.run(['bash', '-c', fault_prefix() + stubs],
+                   env=runner_env(tmp_path, EXTRA='safety_lidar_timeout_s:=1.5'),
+                   text=True, capture_output=True, check=True)
+    args_file = tmp_path / 'bags/lidar_drop_v5_r1.args.txt'
+    args = args_file.read_text().splitlines()
+    assert args == (tmp_path / 'launched.txt').read_text().splitlines()
+    timers = [arg for arg in args if arg.startswith('safety_lidar_timeout_s:=')]
+    assert timers == ['safety_lidar_timeout_s:=1.5', 'safety_lidar_timeout_s:=0.2']
+    analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
+    assert analysis[analysis.index('--launch-args') + 1] == str(args_file)
+
+
+@pytest.mark.parametrize('extra', ['', 'safety_lidar_timeout_s:=1.5 a_lat_max:=2.0'])
+def test_fault_runner_hands_extra_to_the_scorer(tmp_path, extra):
+    """Every row records EXTRA, so a campaign with its own settings cannot pass."""
+    stubs = r"""
+cleanup() { :; }
+stop_launch() { :; }
+ros2() { :; }
+setsid() { :; }
+python3() {
+    case "$1" in
+        */analyze_run.py) printf '%s\n' "$@" > "$OUT/analysis.txt" ;;
+    esac
+    return 0
+}
+one_run lidar_drop_v5_r1 lidar_drop oval 1 5 60
+"""
+    result = subprocess.run(['bash', '-c', fault_prefix() + stubs],
+                            env=runner_env(tmp_path, EXTRA=extra),
+                            text=True, capture_output=True, check=True)
+    analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
+    assert f'--extra={extra}' in analysis
+    assert ('diagnostic' in result.stderr) is bool(extra)
+
+
+# The first planned row of each runner through its real one_run, with every
+# process stubbed, and the file that records what it launched.
+ONE_ROW = {
+    'gate': ({'SEEDS': '1', 'REPEATS': '1', 'ACCEL_REPEATS': '0', 'SKIDPAD_REPEATS': '0'},
+             r"""
+cleanup() { :; }
+ros2() { :; }
+python3() { :; }
+SKIDPAD_WORLD=/nonexistent
+read -r id args <<< "$(checked_plan)"
+one_run "$id" $args
+""", 'runs/autocross_s1_r1/args.txt'),
+    'faults': ({'CASES': 'lidar_drop', 'SPEEDS': '5', 'REPEATS': '1', 'CLEAN_SEEDS': ''},
+               r"""
+cleanup() { :; }
+stop_launch() { :; }
+ros2() { :; }
+setsid() { :; }
+python3() {
+    case "$1" in
+        */analyze_run.py) printf '%s\n' "$@" > "$OUT/analysis.txt" ;;
+    esac
+    return 0
+}
+read -r id kind track seed v secs args <<< "$(checked_plan)"
+one_run "$id" "$kind" "$track" "$seed" "$v" "$secs" $args
+""", 'bags/lidar_drop_v5_r1.args.txt'),
+}
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+@pytest.mark.parametrize('drop_plant, plant', [(False, 'fmu'), (True, 'gazebo')])
+def test_extra_cannot_take_a_gated_run_off_the_fmu(tmp_path, runner, drop_plant, plant):
+    """The stack follows EXTRA, so only a stack file without plant:=fmu runs Gazebo's plant."""
+    settings, stubs, record = ONE_ROW[runner]
+    settings = dict(settings, EXTRA='plant:=gazebo')
+    if drop_plant:
+        # The gate README's diagnostic: a copy of the stack without its plant.
+        lines = (TOOLS / 'stack.args').read_text().splitlines()
+        stack = tmp_path / 'gazebo.args'
+        stack.write_text(''.join(f'{line}\n' for line in lines
+                                 if not line.startswith('plant:=')))
+        settings['GATE_STACK_FILE'] = str(stack)
+    prefix = runner_prefix() if runner == 'gate' else fault_prefix()
+    result = subprocess.run(['bash', '-c', prefix + stubs],
+                            env=runner_env(tmp_path, **settings), text=True,
+                            capture_output=True, check=True)
+    launched = (tmp_path / record).read_text().splitlines()
+    if runner == 'gate':
+        assert launched[:4] == ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
+        launched = launched[4:]
+    assert launched.count('plant:=gazebo') == 1
+    # ros2 launch's own parser, so a repeated argument resolves as it does at launch.
+    assert dict(parse_launch_arguments(launched))['plant'] == plant
+    if runner == 'faults':
+        # Every row records EXTRA, so the summary calls the campaign diagnostic.
+        analysis = (tmp_path / 'analysis.txt').read_text().splitlines()
+        assert '--extra=plant:=gazebo' in analysis
+        assert 'diagnostic' in result.stderr
+
+
 @pytest.mark.parametrize('skidpad, rows', [(False, 18), (True, 21)])
 def test_real_gate_plan_passes_the_check(tmp_path, skidpad, rows):
     """Skidpad's world is still missing on main: a complete plan without it is not refused."""
@@ -354,6 +483,30 @@ def test_real_gate_plan_with_a_bad_repeat_count_is_refused(tmp_path, repeats):
         env=runner_env(tmp_path, REPEATS=repeats), text=True, capture_output=True)
     assert result.returncode == 2
     assert result.stdout == ''
+
+
+def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
+    """The repo's defaults are the criteria's 71 runs, with no run's own settings."""
+    result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
+                            env=runner_env(tmp_path), text=True, capture_output=True, check=True)
+    rows = {}
+    for line in result.stdout.splitlines():
+        run_id, kind, track, seed, v_max, secs, *launch = line.split()
+        rows[run_id] = (kind, track, seed, v_max, secs, launch)
+    cases = ('ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan', 'odom_spike',
+             'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop', 'wheel_drop', 'geofence')
+    faults = {f'{kind}_v{v}_r{r}' for kind in cases for v in (3, 5, 8) for r in (1, 2)}
+    assert set(rows) == faults | {f'clean_s{s}' for s in range(1, 6)}
+    stack = gate_stack()
+    for run_id, (kind, track, seed, v_max, secs, launch) in rows.items():
+        names = [arg.split(':=', 1)[0] for arg in launch]
+        assert not [n for n in names if n.startswith('safety_') and n.endswith('_s')], run_id
+        assert stack.items() <= dict(a.split(':=', 1) for a in launch).items(), run_id
+        if kind == 'clean':
+            # The criteria's clean laps, under the gate's 180 s cap for these courses.
+            assert (track, seed, v_max, secs) == ('rules_autocross', run_id[-1], '5', '180')
+        else:
+            assert (track, seed, secs) == ('oval', '1', '60')
 
 
 def test_real_fault_plan_passes_the_check(tmp_path):

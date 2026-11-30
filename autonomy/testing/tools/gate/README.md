@@ -8,9 +8,10 @@ table of passes and failures rather than a judgment call. Every gated run
 launches with the gate stack in [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args),
 which the [fault tools](../fault_injection/README.md) share
 ([#237](https://github.com/LonghornRacingElectric/lhre/issues/237)).
-It uses the MVP matrix with course-derived reference-lap scoring; the expanded
-matrix and FMU checks in the [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md)
-require the remaining gate work.
+It uses the MVP matrix with course-derived reference-lap scoring on the FMU
+plant; the expanded matrix and the FMU pose-lag check in the
+[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md) require the
+remaining gate work.
 
 ## Files
 
@@ -22,38 +23,42 @@ require the remaining gate work.
 | `score_gate.py` | Reads every run folder and writes `results.csv` (one row per run) and `summary.md` (the pass/fail table). Rerunnable, it only reads |
 | `watch_run.py` | Ends each run in sim time and writes how it ended to `end.txt`. The fault tools use it too |
 
-The gate stack today is `perception:=lidar estimator:=ekf safety:=true
-lidar_source:=mid360 enable_stereo_camera:=true enable_camera_lidar_fusion:=true`;
-`plant:=fmu` joins it once #221 and #222 land. Change it in `stack.args` and
-both runners follow, so the gate and the fault matrix cannot drift apart.
+The gate stack is `plant:=fmu perception:=lidar estimator:=ekf safety:=true
+lidar_source:=mid360 enable_stereo_camera:=true enable_camera_lidar_fusion:=true
+imu_noise:=true imu_startup_bias:=false wheel_speed_noise_std:=0.05`:
+Orion's BobLib FMU drives the car and Gazebo renders its sensors, so every
+gated run needs the [FMU artifact and its inputs](#what-a-gated-run-needs).
+Change it in `stack.args` and both runners follow, so the gate and the fault
+matrix cannot drift apart.
 Standalone Gazebo launch defaults stay light. Fusion supplies
 `/lhr/perception/cones_classified` to the planner and enables LiDAR side
 inference for camera fallback. Optional baselines are the one run that opts
 out: they name `perception:=sim estimator:=truth safety:=true
 lidar_source:=gazebo`, with stereo and fusion explicitly disabled, for
-comparison only. `test_gate_runner.py` in `lhr_gazebo` fails if any other
+comparison only. They name no plant, so they run the Gazebo launch default.
+`test_gate_runner.py` in `lhr_gazebo` fails if any other
 planned run of either runner leaves out part of the stack. Lap time is
 scored against a [reference lap](#the-reference-lap) computed from the course.
-Native IMU noise and startup bias are **off**: both the gate and fault runner
-inherit `imu_noise:=false` from Gazebo launch. `stack.args` does not override
-it. Run a separate fidelity comparison with `EXTRA="imu_noise:=true"`;
-the noisy EKF currently fails the gate. Making noise part of the required
-stack is follow-up work after gyro-bias estimation
-([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)).
+The EKF's IMU and wheel speeds come from the FMU with white noise, and for
+now without the IMU's startup bias; see [sensor noise](#sensor-noise) and the
+[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md).
 A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
 `EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds.
-Skidpad joins the matrix on its own once
-`lhr_gazebo/worlds/skidpad_seed1.sdf` is in the tree
-([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)). Until
-then the runner writes it to `waived.txt` and the summary names it as
-waived, as the MVP pass criteria allow, instead of failing three missing runs.
-That waiver does not satisfy #206 or Sim v2, which both require skidpad.
-Skidpad scores like acceleration, so the skidpad work has to meet the same
-contract: `track_style:=skidpad` runs the mission, the mission manager
-publishes `/lhr/mission/complete` when the car crosses the exit line (not
-once it has stopped, or the stop distance reads zero), and metrics reports
-`mission_finished` against the skidpad reference. Metrics has no skidpad
-reference yet, so skidpad runs fail `completes` until it does.
+Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
+in the tree ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114));
+a checkout without it writes skidpad to `waived.txt`, and the summary names
+it as waived instead of failing three missing runs. That waiver does not
+satisfy #206 or Sim v2, which both require skidpad. Skidpad scores like
+acceleration: `track_style:=skidpad` runs the
+[skidpad planner](../../../ros2/src/lhr_track_builder/README.md#skidpad-planning),
+the [mission manager](../../../ros2/src/lhr_mission_manager/README.md#skidpad)
+counts 2 right then 2 left laps and publishes `/lhr/mission/complete` on the
+crossing that ends the fourth (the finish line, so the 25 m stop distance is
+measured from there), and metrics reports `mission_finished` on the
+[figure eight](../../../ros2/src/lhr_metrics/README.md#skidpad): its own
+off-course area, cone contacts and cross-track error to the lane centerlines,
+and its own count of the laps on truth, which has to read 2 right then
+2 left or the run is `invalid_completion`.
 
 ## Running
 
@@ -80,8 +85,9 @@ rejects invalid seeds or a plan exhausting the unsigned 32-bit seed range.
 Use the same matrix and `IMU_SEED` for a matched clean/noisy comparison,
 and change `IMU_SEED` to sample another sequence. The per-run `imu_seed`
 is saved in `args.txt` and metrics; it overrides an `EXTRA` seed value.
-It seeds **all Gazebo randomness**, including other native sensors, rather
-than creating an IMU-only random generator. `run_faults.sh` retains the
+It seeds **all Gazebo randomness**, including other native sensors, and the
+FMU's IMU and wheel-speed error streams, so each gated run draws its own IMU
+startup bias and the same `IMU_SEED` repeats it. `run_faults.sh` retains the
 standalone `imu_seed:=1` default unless overridden in `EXTRA`; its repeats
 are scheduling checks, not independent noise draws.
 The runner's per-run arguments, the gate stack among them, follow `EXTRA`,
@@ -97,6 +103,83 @@ On a CPU-rendered machine (the Mac container) Gazebo still drops LiDAR
 frames, with gaps up to about 0.7 s even with the cameras off (#160), so
 add `EXTRA="safety_lidar_timeout_s:=1.5"` or runs trip `LIDAR_STALE`.
 Say so next to the results, since it is not a launch default.
+
+### What a gated run needs
+
+`plant:=fmu` makes every gated run of this runner and `run_faults.sh` load
+Orion's FMU. Without these the plant exits at startup and every run fails:
+
+- The artifact `simulation/out/fmu/OrionFMI.fmu` and its `provenance.json`,
+  built by `make -C simulation fmu` (see the
+  [FMU artifact](../../../../simulation/docs/fmu.md)). It is ignored by git,
+  so each machine builds its own. The loader refuses one built from another
+  `vehicle/vehicle.yml`, other tire files or another BobSim commit, so rebuild
+  it after any of them change.
+- BobSim checked out at its pin with its submodules:
+  `git submodule update --init --recursive simulation/bobsim` from the repo
+  root. The loader reads the pin from that checkout's Git metadata.
+- `fmpy==0.3.32`. The autonomy Docker image has it; native Ubuntu installs it
+  with pip.
+
+In the Docker container the checkout is at `/opt/lhr`, where the defaults
+find the artifact, BobSim and the vehicle. On native Ubuntu set `BOBSIM_ROOT`
+to the absolute `simulation/bobsim` and `BOBSIM_VEHICLE` to the absolute
+`vehicle/vehicle.yml`; the artifact then resolves next to `BOBSIM_ROOT`
+([lhr_sim_fmu](../../../ros2/src/lhr_sim_fmu/README.md)). Keep a copy of the
+artifact's `provenance.json` with the results: neither the metrics nor the
+recorded topics carry the FMU hash.
+
+`EXTRA="plant:=gazebo"` does not change the plant. The stack follows `EXTRA`
+on the launch line, and ros2 launch keeps the last value of a repeated
+argument. To run the earlier Gazebo-plant stack, point the runner at a copy
+of the stack without its plant line and give the plant through `EXTRA`:
+
+```bash
+stack=$(mktemp)
+grep -v '^plant:=' ../testing/tools/gate/stack.args > "$stack"
+GATE_STACK_FILE=$stack EXTRA="plant:=gazebo" \
+  OUT="$HOME/lhr-test-data/gazebo-plant" ../testing/tools/gate/run_gate.sh
+```
+
+The same two variables work for `run_faults.sh`. That campaign is
+diagnostic, not acceptance. The fault summary says so because `EXTRA` is
+set; `score_gate.py` does not check the stack, so say so next to its
+results. `test_extra_cannot_take_a_gated_run_off_the_fmu` in `lhr_gazebo`
+pins both: `EXTRA` alone keeps the FMU, and the copied stack runs Gazebo's.
+
+### Sensor noise
+
+The Sim v2 criteria give the EKF the job it will have on the car: the FMU's
+IMU and wheel speeds with noise
+([#205](https://github.com/LonghornRacingElectric/lhre/issues/205),
+[#171](https://github.com/LonghornRacingElectric/lhre/issues/171)), so
+`stack.args` sets them rather than inheriting the launch defaults:
+
+| Signal | Gate setting | Source |
+| --- | --- | --- |
+| Gyro white noise | 0.00039 rad/s per axis | ICM40609 datasheet density in `vehicle.yaml`, over 25 Hz, half the 20 ms FMU step |
+| Accelerometer white noise | 0.0049 m/s² per axis | Same, from the datasheet's 100 µg/√Hz |
+| IMU startup bias | **off** (`imu_startup_bias:=false`) | Until the EKF estimates bias ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)); Gray, 11/29 |
+| Wheel-speed white noise | 0.05 rad/s per wheel | `inertial_sim`'s value, which the FMU gate had before #205 |
+| Wheel slip and rolling radius | modeled | The FMU's hubs, so no `wheel_scale_error` is added |
+
+`imu_noise:=true` turns on the white noise and, by default, a startup bias per
+axis drawn from `imu_seed` (gyro σ 0.0058 rad/s, accelerometer σ 0.13 m/s²,
+`vehicle.yaml`'s assumed 1 deg/s and 40 mg as 3σ;
+[sensor model](../../../ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds)).
+`imu_startup_bias:=false` drops that draw and keeps the same seeded white
+noise. Before #205 the FMU gate's IMU came from `inertial_sim`, with 0.01 rad/s
+and 0.1 m/s² of white noise and no bias. The EKF does not estimate gyro bias
+yet, and the bias alone fails it: on 11/29 the 4-run FMU smoke with the bias
+on drifted 1.9 to 23.6 m on three of the four runs, and the same acceleration
+run without `imu_noise` held 0.04 m (PR #335). The Gazebo plant
+showed the same ([validation record](../../2026-11-08-native-imu/README.md)).
+So the gate runs white noise only until #87 lands, then drops the
+`imu_startup_bias` line. `IMU_SEED` decides each run's draws. Because the
+stack follows `EXTRA`, any other comparison runs a copy of the stack without
+the line it changes
+(see [native IMU noise](../../../ros2/src/lhr_gazebo/README.md#native-imu-noise-and-bias)),
+and is diagnostic.
 
 ### Sim time, not wall time
 
@@ -180,8 +263,8 @@ Each gate run gets a pass or fail per check:
 
 | Check | Pass when | Source |
 |---|---|---|
-| `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad) | metrics |
-| `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again | bag |
+| `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
+| `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again | bag |
 | `off_course` | `off_track_count` is 0 | metrics (#156) |
 | `cones` | `cones_hit` is 0 | metrics (#156) |
 | `cte` | `max_cte` at most 1.0 m | metrics |
@@ -189,19 +272,33 @@ Each gate run gets a pass or fail per check:
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang | launch log, bag, `end.txt` |
 
-The finish is the reference gate for autocross (`/lhr/metrics/lap_complete`)
-and the mission's own completion for acceleration and skidpad
-(`/lhr/mission/complete`, the car on the finish line). Stop distances are optimistic until the regen and
-spring-brake model lands
-([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)): the sim
-stops the wheels outright.
+The finish is judged on truth. For autocross it is the reference gate
+(`/lhr/metrics/lap_complete`, which metrics scores on truth). For
+acceleration it is where the truth pose has gone 75.3 m along its staged
+heading: the nose staged 0.30 m behind the start line crosses the finish
+75 m past it, as the mission manager counts. For skidpad it is the timing-line
+crossing that completes 2 right then 2 left laps in metrics' own
+truth count. The mission's completion (`/lhr/mission/complete`) runs on the
+EKF, so wheel slip can put it short of or past the line; `results.csv` records
+it as `mission_finish_s` next to `truth_finish_s`, and `finish_gap_m` is the
+truth distance from the line to it, negative when it came early. The summary
+lists both for every acceleration and skidpad run. A run whose truth never
+crosses fails `completes` and `stops` whatever its mission said.
+`test_gate_finish.py` in `lhr_gazebo` pins all of this. Rescoring a campaign
+recorded before this change can move its stop distances, which used to start
+at the mission's completion. On `plant:=fmu` stop distances come from the
+modeled brakes
+([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)): regen-capped
+service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
+The bag records `/lhr/sim/ebs`, so every time the spring brake fires or is
+released, and why, is in the run; a clean run has no messages on it.
 
 The gate passes only when every run passes. Per the pass criteria, a failed
 run gets an issue in the milestone and is repeated after the fix, never
 dropped.
 
-Select the opt-in Gazebo/FMU coupling with `EXTRA="plant:=fmu"`. See [FMU motion](../../../ros2/src/lhr_gazebo/README.md#fmu-motion)
-for artifact setup, sensor limitations and pose lag. Keep measured steering
+Gated runs use the Gazebo/FMU coupling from `stack.args`. See [FMU motion](../../../ros2/src/lhr_gazebo/README.md#fmu-motion)
+for sensor limitations and pose lag. Keep measured steering
 required. In FMU mode the plant supplies the applied angle after each accepted
 step. Command-loss stopping distances use the FMU command timeout and
 proportional braking.
@@ -307,14 +404,14 @@ SEEDS="" ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 REPEATS=1   REAL_TRACKS="amz_fsg amz_
 
 Remove `PLAN_ONLY=1` to run it; choose a fresh `OUT` for a new campaign.
 Use default planner settings for acceptance; importing a layout does not
-change them or derive a width prior from truth cones. Sparse-gate failures
-remain failures to fix in #225. Per-course planner overrides do not qualify
-as a Sim v2 pass. `REAL_REPEATS` must be a nonnegative integer.
+change them or derive a width prior from truth cones. The planner handles
+sparse and wide gates itself since #225. Per-course planner overrides do not
+qualify as a Sim v2 pass. `REAL_REPEATS` must be a nonnegative integer.
 `PLAN_ONLY` prints the audited matrix without launching or stopping processes.
 The runner saves `course_audits.json`; the scorer includes flags in the
 summary. Course-derived lap times use the same imported scoring reference
 as metrics; legacy baseline matching uses layout **and** seed. Missing planned
 import runs fail. The [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md) include
-these layouts; default-setting planner acceptance remains in
+these layouts; both lap clean at default planner settings since
 [#225](https://github.com/LonghornRacingElectric/lhre/issues/225).
 Neither existing pass thresholds nor the default MVP matrix changes.
