@@ -399,11 +399,14 @@ def test_unusable_camera_observations_return_to_inferred_side(node, reason):
     assert all(m.ns == 'right_cones' for m in adds)
 
 
+NEW_IDS = range(100, 108)
+
+
 def growing_map(stamp, count):
     """Cone 7 at the camera's center, plus `count` newer cones the camera never saw."""
     source = snapshot(stamp)
-    for cone_id in range(count):
-        extra = snapshot(stamp, 'cones', x=2. + cone_id, cone_id=cone_id).markers[0]
+    for offset, cone_id in enumerate(NEW_IDS[:count]):
+        extra = snapshot(stamp, 'cones', x=2. + offset, cone_id=cone_id).markers[0]
         source.markers.append(extra)
     return source
 
@@ -427,7 +430,7 @@ def test_new_lidar_cones_reach_the_planner_however_the_camera_fails(node, monkey
     for stamp in (10, 11, 12):
         observe(node, stamp)
     assert node._evidence.labels() == {7: 'blue'}
-    for step in range(1, 9):
+    for step in range(1, len(NEW_IDS) + 1):
         stamp = 12 + step
         node.get_clock().set_ros_time_override(Time(seconds=stamp))
         published.clear()
@@ -453,9 +456,9 @@ def test_new_lidar_cones_reach_the_planner_however_the_camera_fails(node, monkey
         assert published, 'no classified snapshot for a new LiDAR map'
         for message in published:
             adds = {m.id: m for m in message.markers if m.action == Marker.ADD}
-            assert set(adds) == {7, *range(step)}
+            assert set(adds) == {7, *NEW_IDS[:step]}
             assert {m.header.stamp.sec for m in adds.values()} == {stamp}
-            assert all(adds[cone_id].ns == 'cones' for cone_id in range(step))
+            assert all(adds[cone_id].ns == 'cones' for cone_id in NEW_IDS[:step])
     processed = 20 if camera == 'fresh' else 12
     assert node._processed_stamp == processed * 1_000_000_000
 
