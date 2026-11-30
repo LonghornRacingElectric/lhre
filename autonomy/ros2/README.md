@@ -894,6 +894,8 @@ outer = atan(wheelbase / (R + track_width/2))
 
 **Command timeout:** Gazebo's joint controllers hold their last target, so a dead controller would otherwise leave the car driving. With no command for `cmd_timeout_s` the adapter sets all four wheel speeds to 0 (steering holds), the way the real car's actuators stop when commands stop. It acts once per dropout and resumes on the next command; a sim clock that jumps backwards counts as a dropout.
 
+**Braking:** the wheel joints follow their speed command with up to 1e6 N·m, so a step to 0 (`pure_pursuit` at the finish, or after a trip) would lock all four wheels and slide the car at about 1 g. The locked front tyres also knock the light steering knuckles off their commanded angle, which `safety_node` reads as `STEER_TRACKING`. A falling speed command therefore ramps down at `vehicle.yaml`'s spring-brake deceleration (`brakes.ebs_decel_mps2`, 6 m/s²), whatever caused the stop; speeding up and the controller's own gentler slowing pass straight through. The command timeout above still stops the wheels at once.
+
 | Param | Default | Description |
 |-------|---------|-------------|
 | `cmd_timeout_s` | `0.3` | Command age (s) after which the wheels stop; `0` disables. Launch argument `adapter_cmd_timeout_s` |

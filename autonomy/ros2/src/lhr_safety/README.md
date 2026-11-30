@@ -75,6 +75,15 @@ holds the last gyro value when the IMU dies, so a frozen estimate cannot hide
 a stuck actuator ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126));
 without an IMU it reads the yaw rate in `/lhr/vehicle/odom`.
 
+The check runs through the braking after the finish on purpose: the
+mission stays `DRIVING` until the car is stopped, and a steering fault
+while it is still moving is a real one. A trip there that the stack did not
+cause is the plant's to fix, not the check's. Until 11/29 the Gazebo plant
+tripped it about 0.5 s after the finish of courses that end mid-corner,
+`extreme_decreasing` among them: it locked all four wheels on the stop
+command and the sliding tyres knocked the steering knuckles to their stops
+(see [Measured steering](../lhr_gazebo/README.md#measured-steering)).
+
 A stuck actuator is invisible while the command still asks for the angle it
 is stuck at, and no check can see it. The fault tools time `steer_freeze`
 from when the command first moves `steer_angle_tol_rad` off the frozen
@@ -165,8 +174,9 @@ arguments:
   `joint_cmd_adapter`'s own command timeout (`adapter_cmd_timeout_s`) instead.
   On the car the hardware loop opens regardless.
 - On `plant:=gazebo`, braking is still the controller commanding speed 0,
-  so stops there are optimistic. `plant:=fmu` caps service braking at regen
-  and fires a spring brake on this node's latch, on `EMERGENCY`, or when the
+  which `joint_cmd_adapter` ramps down at the spring brake's 6 m/s² whatever
+  caused the stop, so stops there are optimistic. `plant:=fmu` caps service
+  braking at regen and fires a spring brake on this node's latch, on `EMERGENCY`, or when the
   heartbeat stops
   ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199),
   [brakes](../lhr_sim_fmu/README.md#brakes)).
