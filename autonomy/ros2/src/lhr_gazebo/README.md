@@ -111,15 +111,28 @@ stack turns IMU noise on without the startup bias and names the wheel noise
 ([gate tools](../../../testing/tools/gate/README.md#sensor-noise)).
 Both sensor dropout faults intercept `sim_fmu` in this mode.
 
-`/lhr/sim/render_pose` reports Gazebo's model pose. The follower matches this
-to accepted FMU poses, then logs cumulative mean/max `FMU pose lag` for each
-LiDAR/stereo topic at its sensor stamp. `observation_age_s` is the gap to the
-most recent pose observation at or before the sensor stamp. Thus this is a
-sampled age diagnostic, not an exact per-ray/per-pixel pose trace; repeated
-stationary poses match the newest identical FMU state. Missing pose matches
-produce an explicit unmatched record, never a zero-lag claim.
+`/lhr/sim/render_pose` reports Gazebo's model pose, sampled by the model's
+pose publisher at 50 Hz of sim time. The follower matches each sample to an
+accepted FMU pose, scores each LiDAR/stereo frame against the latest sample
+at or before its stamp, and logs cumulative mean/max `FMU pose lag` per
+topic. `observation_age_s` is the gap from that sample to the sensor stamp.
+Thus this is a sampled age diagnostic, not an exact per-ray/per-pixel pose
+trace; repeated stationary poses match the newest identical FMU state.
+Samples and frames reach the follower on separate topics, in no fixed order,
+so a frame waits until a sample at or after its stamp has arrived; only then
+is the latest one before it known. Without that wait, frames that beat their
+samples matched one several FMU steps old. That is what the 11/30 gate's
+isolated 103 to 167 ms frames were, though lockstep had stepped every FMU
+state in turn; see the [gate tools](../../../testing/tools/gate/README.md#fmu-pose-lag).
+Each record's `late_samples` counts the samples at or before the frame that
+arrived after it: scoring on arrival would have read that many more FMU steps.
+The sample cadence makes the number an upper bound: in lockstep the Mid-360
+cloud reads 19 ms and a camera frame up to 38 ms, one FMU step more than the
+pose Gazebo rendered when the frame falls between two samples. A frame whose
+latest sample matched no FMU pose, or that has no sample before it, gets an
+explicit unmatched record, never a zero-lag claim and never an older match.
 `/lhr/sim/fmu_pose_lag` publishes the same per-frame observations as JSON for
-the timing report. Bootstrap frames are retained separately from acceptance using the explicit
+the timing report and the gate scorer. Bootstrap frames are retained separately from acceptance using the explicit
 FMU clock origin and first observed accepted integration step.
 Keep the launch log and report with study data.
 
