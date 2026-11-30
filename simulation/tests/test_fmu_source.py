@@ -3,13 +3,34 @@ from pathlib import Path
 
 import pytest
 
-from tools.build_fmu import BOBLIB_SHA, git_sha, require_matching_models
+from tools.build_fmu import BOBLIB_SHA, git_sha, model_text, require_matching_models
 
 
 def test_exporter_pin_matches_current_boblib():
     sim = Path(__file__).resolve().parents[1]
     assert f'FMU_BOBLIB_SHA := {BOBLIB_SHA}' in (sim/'Makefile').read_text().splitlines()
     assert git_sha(sim/'bobsim/engines/boblib') == BOBLIB_SHA
+
+
+def test_orion_exports_wheel_rates_from_the_public_hub_flanges():
+    model = model_text('FixtureVehicle', .5)
+    for hub, corner in enumerate(('FL', 'FR', 'RL', 'RR'), start=1):
+        assert f'wheelSpeed{corner} = der(chassis.wheelHub_{hub}.flange.phi);' in model
+
+
+def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():
+    """Gravity is subtracted, so a car at rest reads +9.81 m/s² up; the lever arm is rigid."""
+    model = ' '.join(model_text('FixtureVehicle', .5).split())
+    assert ('imuSpecificForce = chassis.bodyAcceleration'
+            ' + cross(der(chassis.bodyAngularVelocity), imuLeverArm)'
+            ' + cross(chassis.bodyAngularVelocity, cross(chassis.bodyAngularVelocity, imuLeverArm))'
+            ' - Modelica.Mechanics.MultiBody.Frames.resolve2( chassis.chassisFrame.R,'
+            ' world.gravityAcceleration(imuPosition));') in model
+    assert ('imuLeverArm = {rearReferenceX + imuForwardOfRear, 0,'
+            ' rearReferenceZ + imuHeightAboveRear} - chassis.chassisReferencePosition;') in model
+    for index, axis in enumerate('XYZ', start=1):
+        assert f'imuAcceleration{axis} = imuSpecificForce[{index}];' in model
+        assert f'imuAngularRate{axis} = chassis.bodyAngularVelocity[{index}];' in model
 
 
 def repository(path, content):

@@ -24,7 +24,8 @@ remaining gate work.
 | `watch_run.py` | Ends each run in sim time and writes how it ended to `end.txt`. The fault tools use it too |
 
 The gate stack is `plant:=fmu perception:=lidar estimator:=ekf safety:=true
-lidar_source:=mid360 enable_stereo_camera:=true enable_camera_lidar_fusion:=true`:
+lidar_source:=mid360 enable_stereo_camera:=true enable_camera_lidar_fusion:=true
+imu_noise:=true imu_startup_bias:=false wheel_speed_noise_std:=0.05`:
 Orion's BobLib FMU drives the car and Gazebo renders its sensors, so every
 gated run needs the [FMU artifact and its inputs](#what-a-gated-run-needs).
 Change it in `stack.args` and both runners follow, so the gate and the fault
@@ -38,12 +39,9 @@ comparison only. They name no plant, so they run the Gazebo launch default.
 `test_gate_runner.py` in `lhr_gazebo` fails if any other
 planned run of either runner leaves out part of the stack. Lap time is
 scored against a [reference lap](#the-reference-lap) computed from the course.
-Native IMU noise and startup bias are **off**: both the gate and fault runner
-inherit `imu_noise:=false` from Gazebo launch. `stack.args` does not override
-it. Run a separate fidelity comparison with `EXTRA="imu_noise:=true"`;
-the noisy EKF currently fails the gate. Making noise part of the required
-stack is follow-up work after gyro-bias estimation
-([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)).
+The EKF's IMU and wheel speeds come from the FMU with white noise, and for
+now without the IMU's startup bias; see [sensor noise](#sensor-noise) and the
+[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md).
 A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
 `EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds.
 Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
@@ -87,8 +85,9 @@ rejects invalid seeds or a plan exhausting the unsigned 32-bit seed range.
 Use the same matrix and `IMU_SEED` for a matched clean/noisy comparison,
 and change `IMU_SEED` to sample another sequence. The per-run `imu_seed`
 is saved in `args.txt` and metrics; it overrides an `EXTRA` seed value.
-It seeds **all Gazebo randomness**, including other native sensors, rather
-than creating an IMU-only random generator. `run_faults.sh` retains the
+It seeds **all Gazebo randomness**, including other native sensors, and the
+FMU's IMU and wheel-speed error streams, so each gated run draws its own IMU
+startup bias and the same `IMU_SEED` repeats it. `run_faults.sh` retains the
 standalone `imu_seed:=1` default unless overridden in `EXTRA`; its repeats
 are scheduling checks, not independent noise draws.
 The runner's per-run arguments, the gate stack among them, follow `EXTRA`,
@@ -147,6 +146,40 @@ diagnostic, not acceptance. The fault summary says so because `EXTRA` is
 set; `score_gate.py` does not check the stack, so say so next to its
 results. `test_extra_cannot_take_a_gated_run_off_the_fmu` in `lhr_gazebo`
 pins both: `EXTRA` alone keeps the FMU, and the copied stack runs Gazebo's.
+
+### Sensor noise
+
+The Sim v2 criteria give the EKF the job it will have on the car: the FMU's
+IMU and wheel speeds with noise
+([#205](https://github.com/LonghornRacingElectric/lhre/issues/205),
+[#171](https://github.com/LonghornRacingElectric/lhre/issues/171)), so
+`stack.args` sets them rather than inheriting the launch defaults:
+
+| Signal | Gate setting | Source |
+| --- | --- | --- |
+| Gyro white noise | 0.00039 rad/s per axis | ICM40609 datasheet density in `vehicle.yaml`, over 25 Hz, half the 20 ms FMU step |
+| Accelerometer white noise | 0.0049 m/s² per axis | Same, from the datasheet's 100 µg/√Hz |
+| IMU startup bias | **off** (`imu_startup_bias:=false`) | Until the EKF estimates bias ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)); Gray, 11/29 |
+| Wheel-speed white noise | 0.05 rad/s per wheel | `inertial_sim`'s value, which the FMU gate had before #205 |
+| Wheel slip and rolling radius | modeled | The FMU's hubs, so no `wheel_scale_error` is added |
+
+`imu_noise:=true` turns on the white noise and, by default, a startup bias per
+axis drawn from `imu_seed` (gyro σ 0.0058 rad/s, accelerometer σ 0.13 m/s²,
+`vehicle.yaml`'s assumed 1 deg/s and 40 mg as 3σ;
+[sensor model](../../../ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds)).
+`imu_startup_bias:=false` drops that draw and keeps the same seeded white
+noise. Before #205 the FMU gate's IMU came from `inertial_sim`, with 0.01 rad/s
+and 0.1 m/s² of white noise and no bias. The EKF does not estimate gyro bias
+yet, and the bias alone fails it: on 11/29 the 4-run FMU smoke with the bias
+on drifted 1.9 to 23.6 m on three of the four runs, and the same acceleration
+run without `imu_noise` held 0.04 m (PR #335). The Gazebo plant
+showed the same ([validation record](../../2026-11-08-native-imu/README.md)).
+So the gate runs white noise only until #87 lands, then drops the
+`imu_startup_bias` line. `IMU_SEED` decides each run's draws. Because the
+stack follows `EXTRA`, any other comparison runs a copy of the stack without
+the line it changes
+(see [native IMU noise](../../../ros2/src/lhr_gazebo/README.md#native-imu-noise-and-bias)),
+and is diagnostic.
 
 ### Sim time, not wall time
 
@@ -230,8 +263,8 @@ Each gate run gets a pass or fail per check:
 
 | Check | Pass when | Source |
 |---|---|---|
-| `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad) | metrics |
-| `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again | bag |
+| `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
+| `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again | bag |
 | `off_course` | `off_track_count` is 0 | metrics (#156) |
 | `cones` | `cones_hit` is 0 | metrics (#156) |
 | `cte` | `max_cte` at most 1.0 m | metrics |
@@ -239,9 +272,21 @@ Each gate run gets a pass or fail per check:
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang | launch log, bag, `end.txt` |
 
-The finish is the reference gate for autocross (`/lhr/metrics/lap_complete`)
-and the mission's own completion for acceleration and skidpad
-(`/lhr/mission/complete`, the car on the finish line). On `plant:=fmu` stop distances come from the
+The finish is judged on truth. For autocross it is the reference gate
+(`/lhr/metrics/lap_complete`, which metrics scores on truth). For
+acceleration it is where the truth pose has gone 75.3 m along its staged
+heading: the nose staged 0.30 m behind the start line crosses the finish
+75 m past it, as the mission manager counts. For skidpad it is the timing-line
+crossing that completes 2 right then 2 left laps in metrics' own
+truth count. The mission's completion (`/lhr/mission/complete`) runs on the
+EKF, so wheel slip can put it short of or past the line; `results.csv` records
+it as `mission_finish_s` next to `truth_finish_s`, and `finish_gap_m` is the
+truth distance from the line to it, negative when it came early. The summary
+lists both for every acceleration and skidpad run. A run whose truth never
+crosses fails `completes` and `stops` whatever its mission said.
+`test_gate_finish.py` in `lhr_gazebo` pins all of this. Rescoring a campaign
+recorded before this change can move its stop distances, which used to start
+at the mission's completion. On `plant:=fmu` stop distances come from the
 modeled brakes
 ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)): regen-capped
 service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
