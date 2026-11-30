@@ -31,6 +31,7 @@ nav:
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
+      - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
@@ -144,7 +145,6 @@ nav:
           - Edit the Vehicle: simulation/docs/skills/edit-vehicle/SKILL.md
           - Bump BobSim: simulation/docs/skills/bump-bobsim/SKILL.md
           - BobSim Boundary: simulation/docs/skills/bobsim-boundary/SKILL.md
-          - Orchestrate Subagents: simulation/docs/skills/orchestrate-subagents/SKILL.md
       - Agent Instructions: simulation/AGENTS.md
   - Apps:
       - Overview: apps/README.md
