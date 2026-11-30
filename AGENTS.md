@@ -151,12 +151,15 @@ bazel coverage //boards/... //drivers/...  # then diff-cover (tools/coverage/REA
 
 ## CI
 
-Every PR check lives in one workflow,
+Every check that gates a merge lives in one workflow,
 [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
 It runs on every PR, on every push to `main`, weekly, and by hand. The
-other workflows run no PR checks: `docs.yml` publishes the site,
+other workflows do not gate merges: `docs.yml` publishes the site,
 `simulation.yml` and `simulation-next.yml` run scheduled simulation jobs,
-and `pr-conflicts.yml` labels conflicted PRs.
+and `pr-conflicts.yml` labels conflicted PRs. `codeql.yml` runs CodeQL
+code scanning on every PR in two jobs, `CodeQL` and `CodeQL (C/C++)`.
+Its alerts show on the PR. C/C++ needs its own job because it uses
+`build-mode: none`, and that input takes one language per job.
 
 - `Changes` lists the files a PR touches, renamed files' old paths
   included. [`tools/ci/changes.py`](tools/ci/README.md) maps them to
