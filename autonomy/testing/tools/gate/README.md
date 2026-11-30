@@ -9,11 +9,10 @@ launches with the gate stack in [`stack.args`](https://github.com/LonghornRacing
 which the [fault tools](../fault_injection/README.md) share
 ([#237](https://github.com/LonghornRacingElectric/lhre/issues/237)).
 Its default is the MVP matrix with course-derived reference-lap scoring on
-the FMU plant. [The Sim v2 gate](#the-sim-v2-gate) gives the two campaigns
-that make up the 35 runs of the
-[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md), how to split
-them across machines, and where each run's FMU pose lag is, which the scorer
-does not check.
+the FMU plant, and it scores every run's [FMU pose lag](#fmu-pose-lag).
+[The Sim v2 gate](#the-sim-v2-gate) gives the two campaigns that make up the
+35 runs of the [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md)
+and how to split them across machines.
 
 ## Files
 
@@ -286,6 +285,7 @@ Each gate run gets a pass or fail per check:
 | `ekf` | `max_pos_error` at most 0.5 m | metrics |
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang | launch log, bag, `end.txt` |
+| `pose_lag` | on the FMU plant, no rendered LiDAR or camera frame more than 100 ms behind its FMU pose, and none after the first matched frame that matched no FMU pose. `n/a` on another plant | bag, else launch log; `args.txt` |
 
 The finish is judged on truth. For autocross it is the reference gate
 (`/lhr/metrics/lap_complete`, which metrics scores on truth). For
@@ -307,6 +307,38 @@ modeled brakes
 service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
 The bag records `/lhr/sim/ebs`, so every time the spring brake fires or is
 released, and why, is in the run; a clean run has no messages on it.
+
+### FMU pose lag
+
+On the FMU plant Gazebo renders the sensors at a pose another process
+computed. `fmu_pose` publishes one record per rendered LiDAR and camera
+frame on `/lhr/sim/fmu_pose_lag`: how far the frame's stamp is behind the
+FMU state whose pose Gazebo showed
+([FMU motion](../../../ros2/src/lhr_gazebo/README.md#fmu-motion)). The bag
+records the topic, and `results.csv` gives the worst lag over every frame
+(`max_pose_lag_s`), the frames scored, frames after the first matched one
+that matched no FMU pose (`pose_lag_unmatched`), and where they came from
+(`pose_lag_source`). Frames rendered before the first FMU pose reached
+Gazebo match nothing and do not count. A bag recorded without the topic is
+scored from `fmu_pose`'s `FMU pose lag` log lines instead: they carry
+running totals once a sim second per sensor, so they miss the last second.
+`args.txt` gives the plant; a run on another plant has no lag to score, and
+an FMU run with neither records nor log lines fails. `test_gate_pose_lag.py`
+in `lhr_gazebo` pins this.
+
+In lockstep the Mid-360 cloud reads 19 ms and the cameras up to 38 ms. The
+11/30 gate logged isolated frames at 103 to 167 ms in 3 of 35 runs and one
+fault run. Those came from the measurement: `fmu_pose` scored a frame
+against the latest pose sample it had received, and the samples come on a
+different topic from the frames. When they arrived late, a frame matched a
+sample up to seven FMU steps old although Gazebo had stepped every state in
+turn. Every such frame was logged while the campaign's publisher check was
+starting short-lived ROS processes on that machine
+(`ros2 topic info --no-daemon`), which held up delivery to `fmu_pose` by up
+to a second. `fmu_pose` now holds a frame until a sample at or after its
+stamp arrives, and records `late_samples`, how many steps the old matching
+would have added. Rescoring the 11/30 logs still reads those frames,
+because the logs carry the old measurement.
 
 The gate passes only when every run passes. Per the pass criteria, a failed
 run gets an issue in the milestone and is repeated after the fix, never
@@ -486,11 +518,12 @@ already set. A foreign publisher shows as a second publisher on
 `/lhr/vehicle/odom_truth` (`ros2 topic info -v`) and as stamps that go
 backwards in the bag.
 
-**FMU pose lag.** The criteria's last row (rendered sensor pose at most
-100 ms behind the FMU state) is not in `score_gate.py`. `fmu_pose` logs it to
-every run's `launch.log` once per sim second and sensor, as
-`FMU pose lag sensor=<topic> samples=<n> mean_s=... max_s=... unmatched=<n>`.
-The counts and the maximum are cumulative, so the last line per sensor is
-the run's maximum, short of at most its final sim second. The
+**FMU pose lag.** `score_gate.py` scores the criteria's last row (rendered
+sensor pose at most 100 ms behind the FMU state) from each run's bag; see
+[FMU pose lag](#fmu-pose-lag). A campaign whose bags lack
+`/lhr/sim/fmu_pose_lag`, such as 11/30's, is scored from the
+`FMU pose lag sensor=<topic> samples=<n> mean_s=... max_s=... unmatched=<n>`
+lines `fmu_pose` logs once per sim second and sensor, short of each run's
+final sim second. The
 [FMU timing report](../../../ros2/src/lhr_sim_fmu/README.md#gazebo-timing-report)
 measures the same quantity with its own observer.
