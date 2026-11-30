@@ -70,7 +70,7 @@ FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s'
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
            'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
-           'mission_finish_s', 'finish_gap_m', 'finished', 'emergency',
+           'mission_finish_s', 'finish_gap_m', 'finished', 'emergency', 'tripped',
            'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
            'pose_lag_unmatched', 'pose_lag_source', 'invalid_reason'] + CHECKS + ['passed'])
 AUTOCROSS_STYLES = ('autocross', 'rules_autocross', *COURSES, *SCENARIOS)
@@ -141,6 +141,12 @@ def finish_and_stop(topics, event):
     status = [(t, m.data) for t, m in topics.get('/lhr/mission/status', [])]
     result = {'finished': any(s == 'FINISHED' for _, s in status),
               'emergency': any(s == 'EMERGENCY' for _, s in status)}
+    # Which check stopped the car, so a health failure says why.
+    tripped = next((m.message for _, m in topics.get('/lhr/safety/status', [])
+                    if any(kv.key == 'latched' and kv.value == 'True' for kv in m.values)),
+                   None)
+    if tripped:
+        result['tripped'] = tripped
     mission = first_true(topics.get('/lhr/mission/complete', []))
     if mission is not None:
         result['mission_finish_s'] = mission
@@ -482,6 +488,7 @@ def main(out):
                 r['event'] != 'autocross' and not r.get('truth_finish_s')
                 and 'truth never crossed the finish line',
                 r['early_exits'] and f'early exits: {r["early_exits"]}',
+                r.get('tripped') and f'safety tripped {r["tripped"]}',
                 r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s',
                 number(r.get('pose_lag_unmatched'))
                 and f'{r["pose_lag_unmatched"]} sensor frames matched no FMU pose',

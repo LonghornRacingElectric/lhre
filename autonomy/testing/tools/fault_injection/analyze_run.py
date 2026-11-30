@@ -45,6 +45,9 @@ STALE_TIMERS = {
     'IMU_STALE': 'imu_timeout_s',
     'WHEEL_STALE': 'wheel_timeout_s',
     'MISSION_STALE': 'mission_timeout_s',
+    # No case injects it: any PERCEPTION_STALE trip is an early_trip,
+    # false_trip or wrong_check. The deadline is here for a case that will.
+    'PERCEPTION_STALE': 'perception_timeout_s',
 }
 # Every safety_node timer, each launched as safety_<name>. Sim v2 runs all of
 # them at their defaults, the LiDAR timeout included, so a run that changes

@@ -25,6 +25,7 @@ a fault, a crash or a hang all look the same to whatever is listening.
 | `CMD_STALE` | No `/lhr/vehicle/cmd` for `cmd_timeout_s`. Once it has a mission status, `pure_pursuit` publishes at 20 Hz, so silence means the controller died while the actuators hold its last command | `/lhr/vehicle/cmd` |
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
 | `LIDAR_STALE` | No cloud for `lidar_timeout_s` (only with `monitor_lidar`) | `/lhr/lidar/points` |
+| `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`) | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `vehicle.yaml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
@@ -35,6 +36,22 @@ mission manager. None of the checks read ground truth. A topic that never arrive
 counts as stale from node startup, except the mission status, which only
 counts once a status has armed the car, and a clock that jumps backwards (a sim
 reset) counts as stale rather than as perfectly fresh.
+
+`PERCEPTION_STALE` comes from Sim v2's `odom_nan_v8_r2`: the track builder's
+cone input froze 9.5 s in while the LiDAR detector kept adding cones, the
+car drove the stale path to its end and stopped there at 14.85 s, and no
+check fired. A map has advanced when the newest stamp on its cones changes.
+The detector stamps every map it builds and fusion relays that stamp, so
+fusion's timer republishing an old map does not count. The age is measured
+against the newest cloud: a LiDAR gap holds the map still with it and is
+`LIDAR_STALE`'s to judge (which ranks first), so no gap under
+`lidar_timeout_s` can trip this, even with that raised to 1.5 s for CPU
+rendering. Healthy Sim v2 runs on both plants lag at most 0.2 s (maps
+advance every 0.1 to 0.18 s), and a cloud the detector drops while it
+waits up to 0.5 s for TF adds less than that, so 1.0 s leaves margin. The
+check only runs while `DRIVING`: before that a missing map must not withhold
+the heartbeat `READY` waits for, and after the finish the car is stopped.
+Driving without ever having had a map trips at once.
 
 Odometry arrives faster than the 20 Hz checks run, so a bad sample (a NaN, a
 speed spike, a step outside the fence) is held until the next check reads
@@ -157,6 +174,12 @@ arguments:
 - `monitor_lidar` follows `perception`: the Gazebo LiDAR always publishes,
   but under `perception:=sim` nothing reads the cloud, so its age says
   nothing about what the car can see.
+- `monitor_perception` follows `perception` too: only the LiDAR detector
+  stamps a fresh map each scan. Under `perception:=sim`, `sensor_sim`
+  republishes the world's cones with their fixed stamps.
+- `cone_topic` follows the planner: `/lhr/perception/cones_classified` with
+  camera fusion, `/lhr/sensor/cones_detected` without, and
+  `skidpad_cone_topic` for the skidpad planner.
 - `monitor_imu` and `monitor_wheels` follow `estimator`: only the EKF reads
   the IMU and the wheel speeds, and the wheel speeds only exist under it.
 - `rate_hz` (20) is the check and heartbeat rate, not a threshold; the
@@ -214,7 +237,8 @@ colcon test-result --verbose
 ```
 
 `lhr_gazebo`'s `test_safety_launch.py` checks the launch defaults, overrides
-and types against the node, and `lhr_mission_manager`'s
+and types against the node and that it watches the planner's cone topic in
+each branch (`test_skidpad_launch.py` for the skidpad planner's), and `lhr_mission_manager`'s
 `test_state_machine.py` covers the emergency and reset transitions.
 `lhr_mission_manager`'s `test_safety_settle.py` and `lhr_gazebo`'s
 `test_safety_prearm.py` cover the heartbeat wait before READY.

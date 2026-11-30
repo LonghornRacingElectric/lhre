@@ -144,3 +144,23 @@ def test_skidpad_that_stops_before_its_fourth_lap_fails_on_truth():
     assert 'truth_finish_s' not in result
     row = judged(scorer, result, 'skidpad')
     assert (row['completes'], row['stops']) == ('FAIL', 'FAIL')
+
+
+def test_a_safety_trip_fails_health_and_names_its_check():
+    """A frozen cone map's PERCEPTION_STALE reads as that, not as a bare emergency."""
+    scorer = load()
+
+    def status(name, latched):
+        return SimpleNamespace(message=name, values=[
+            SimpleNamespace(key='latched', value=str(latched))])
+    topics = drive(straight(), scorer.ACCEL_FINISH_M)
+    clean = scorer.finish_and_stop(topics, 'acceleration')
+    assert 'tripped' not in clean and judged(scorer, clean, 'acceleration')['passed']
+    topics['/lhr/safety/status'] = [
+        (1., status('NONE', False)), (2., status('PERCEPTION_STALE', True)),
+        (2.05, status('PERCEPTION_STALE', True))]
+    topics['/lhr/mission/status'].insert(1, (2.1, SimpleNamespace(data='EMERGENCY')))
+    result = scorer.finish_and_stop(topics, 'acceleration')
+    assert (result['tripped'], result['emergency']) == ('PERCEPTION_STALE', True)
+    row = judged(scorer, result, 'acceleration')
+    assert row['health'] == 'FAIL' and not row['passed']

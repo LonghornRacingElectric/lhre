@@ -180,6 +180,10 @@ SharePoint ([testing/README.md](../../README.md)).
     waits for a speed, the car never reached the gate on that track, and
     only a track or `AT_SPEED` the tier can reach fixes it, not a longer
     `RUN_S`.
+- `tripped`: the check that latched. Under its table the summary names the
+  check behind every `wrong_check` and `early_trip`. `PERCEPTION_STALE` (a
+  planner cone map that stopped advancing) has no case of its own, so it
+  only ever shows up there or as a clean lap's `false_trip`.
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
 - `trip_latency_s`: fault to latched trip, in sim time. Every time in the

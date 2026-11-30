@@ -358,6 +358,44 @@ def test_fault_acceptance_requires_speed_deadline_stop_and_expected_check(overri
     assert analyze.passed(row) is expected
 
 
+@pytest.mark.parametrize(('case', 'trip_t', 'result'), [
+    # odom_nan_v8_r2's frozen cone map, had the check existed: it trips
+    # before the fault, and that fails the run instead of reading no_fault.
+    ('odom_nan', 3., 'early_trip'),
+    ('odom_nan', 5.1, 'wrong_check'),
+    ('clean', 3., 'false_trip'),
+])
+def test_a_perception_stale_trip_fails_the_run_by_name(case, trip_t, result):
+    data = {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [
+            (1., _odom(0., 7.7)), (5., _odom(30., 7.7)),
+            (6., _odom(33., 0.)), (7., _odom(33., 0.))],
+        '/lhr/metrics/lap_complete': [(6.5, NS(data=True))],
+        '/lhr/safety/status': [(trip_t, NS(
+            message='PERCEPTION_STALE', values=[NS(key='latched', value='True')]))],
+    }
+    if case != 'clean':
+        data['/lhr/sim/fault'] = [(5., NS(data='start odom_nan EKF_DIVERGED'))]
+    row = analyze.score(data, case, 20.)
+    assert (row['result'], row['tripped']) == (result, 'PERCEPTION_STALE')
+    assert row['false_trip'] == str(result != 'wrong_check')
+    row.update(id=f'{case}_v8_r2', v_max='8', at_speed='True')
+    assert analyze.passed(row) is False
+
+
+def test_summary_names_the_check_behind_an_unexpected_trip(tmp_path, monkeypatch, capsys):
+    common = {'case': 'odom_nan', 'v_max': '8', 'expected': 'EKF_DIVERGED',
+              'tripped': 'PERCEPTION_STALE', 'passed': 'False'}
+    rows = [{**common, 'id': 'odom_nan_v8_r1', 'result': 'early_trip'},
+            {**common, 'id': 'odom_nan_v8_r2', 'result': 'wrong_check'}]
+    code, out = _summary(tmp_path, monkeypatch, capsys, rows)
+    assert code == 1
+    assert out.split('Tripped by another check: ')[1].splitlines()[0] == (
+        'odom_nan_v8_r1 PERCEPTION_STALE (before the fault), '
+        'odom_nan_v8_r2 PERCEPTION_STALE (after the fault)')
+
+
 def test_missed_fault_still_records_the_speed_it_hit():
     """A fault nothing caught still says which tier it tested."""
     times = [1.0 + 0.1 * i for i in range(100)]
