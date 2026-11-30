@@ -46,7 +46,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              fmu_ebs_heartbeat_timeout_s='1',
                                              imu_noise='true', imu_seed='23', gyro_bias='-0.03',
                                              wheel_scale_error='1.1',
-                                             wheel_speed_noise_std='1')
+                                             wheel_speed_noise_std='1',
+                                             imu_startup_bias='false')
     actions = module._launch_setup(context)
     from launch.utilities import perform_substitutions
     gazebo = next(a for a in actions if type(a) is ExecuteProcess)
@@ -65,6 +66,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert plant['use_sim_time'] is True
     assert plant['publish_sensors'] is (estimator == 'ekf')
     assert plant['imu_noise'] is override
+    assert plant['imu_startup_bias'] is (not override)
     assert plant['imu_seed'] == (23 if override else 1)
     assert plant['gyro_bias'] == (-.03 if override else 0.)
     assert plant['wheel_scale_error'] == (1.1 if override else 1.)
@@ -94,10 +96,16 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     try:
         for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
-                     'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std'):
+                     'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
+                     'imu_startup_bias'):
             assert node.get_parameter(name).value == plant[name]
         assert node._loop.heartbeat_timeout_s == plant['ebs_heartbeat_timeout_s']
         assert node._sensor_model.wheel_std == plant['wheel_speed_noise_std']
+        if override and estimator == 'ekf':
+            # Noise on, startup bias off: white noise and the explicit offset only.
+            assert node._sensor_model.gyro_std > 0.
+            assert node._sensor_model.accel_bias.tolist() == [0., 0., 0.]
+            assert node._sensor_model.gyro_bias.tolist() == [0., 0., -.03]
         assert node._timer.is_canceled()
         publishers = dict(node.get_publisher_names_and_types_by_node('sim_fmu', '/'))
         assert publishers['/lhr/vehicle/steering_measured'] == ['sensor_msgs/msg/JointState']
@@ -180,6 +188,7 @@ def test_gate_stack_noise_reaches_the_fmu_sensor_model(perception, monkeypatch):
     plant = evaluate_parameters(context, nodes['sim_fmu']._Node__parameters)[0]
     assert plant['publish_sensors'] is True and plant['imu_noise'] is True
     assert plant['imu_seed'] == 41 and plant['wheel_speed_noise_std'] == .05
+    assert plant['imu_startup_bias'] is False
     from types import SimpleNamespace
     from lhr_sim_fmu.sim_node import SimFmu
     import rclpy
@@ -194,7 +203,8 @@ def test_gate_stack_noise_reaches_the_fmu_sensor_model(perception, monkeypatch):
         model = node._sensor_model
         assert model.wheel_std == .05
         assert model.gyro_std > 0. and model.accel_std > 0.
-        assert model.gyro_bias.any() and model.accel_bias.any()
+        # No startup bias until the EKF estimates it (#87).
+        assert not model.gyro_bias.any() and not model.accel_bias.any()
     finally:
         node.destroy_node()
         rclpy.shutdown()

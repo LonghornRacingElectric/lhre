@@ -39,6 +39,7 @@ The standard Docker mount resolves the artifact at
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 | `publish_sensors` | `false` | Gazebo enables this in EKF mode |
 | `imu_noise` | `false` | Enable configured gyro and accelerometer noise and startup bias |
+| `imu_startup_bias` | `true` | With `imu_noise`, draw the startup bias; `false` keeps the white noise only |
 | `imu_seed` | `1` | Seed the FMU IMU error generator |
 | `gyro_bias` | `0.0` | Additional signed z-axis gyro bias in rad/s |
 | `wheel_scale_error` | `1.0` | Multiply the four modeled wheel speeds by this value |
@@ -382,6 +383,9 @@ The FMU draws a fixed bias for each axis at startup and independent white noise 
 The noise bandwidth is the smaller of the configured bandwidth and half the FMU sample rate.
 At the default 20 ms step, that limits the bandwidth to 25 Hz.
 The message covariance describes the white noise. The startup bias stays fixed for the run.
+`imu_startup_bias:=false` zeroes that bias but still draws it, so the seed's
+white noise is the same either way; the Sim v2 gate runs that way until the
+EKF estimates bias (#87).
 `imu_seed` repeats the FMU error sequence. `gyro_bias` adds a signed z-axis offset with noise on or off.
 `wheel_speed_noise_std` (default 0.05 rad/s, `inertial_sim`'s value) adds
 independent white noise to each hub speed after `wheel_scale_error`. Its

@@ -48,6 +48,8 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
             'use_sim_time': True, 'external_clock': True, 'publish_clock': False,
             'publish_sensors': use_ekf,
             'imu_noise': ParameterValue(LaunchConfiguration('imu_noise'), value_type=bool),
+            'imu_startup_bias': ParameterValue(
+                LaunchConfiguration('imu_startup_bias'), value_type=bool),
             'imu_seed': ParameterValue(LaunchConfiguration('imu_seed'), value_type=int),
             'gyro_bias': ParameterValue(LaunchConfiguration('gyro_bias'), value_type=float),
             'wheel_scale_error': ParameterValue(

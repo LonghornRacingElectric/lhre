@@ -13,8 +13,10 @@ safety:=true
 lidar_source:=mid360
 enable_stereo_camera:=true
 enable_camera_lidar_fusion:=true
-# Sim v2 sensors (#205): the FMU's IMU with vehicle.yaml's datasheet noise and
-# a startup bias drawn from imu_seed, which each gated run advances, and
+# Sim v2 sensors (#205): the FMU's IMU with vehicle.yaml's datasheet white
+# noise, seeded from imu_seed, which each gated run advances, and
 # inertial_sim's 0.05 rad/s wheel-speed noise, seeded from the same imu_seed.
 imu_noise:=true
+# No IMU startup bias until the EKF estimates it (#87); Gray, 11/29.
+imu_startup_bias:=false
 wheel_speed_noise_std:=0.05

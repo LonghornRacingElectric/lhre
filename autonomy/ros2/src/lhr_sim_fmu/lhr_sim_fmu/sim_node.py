@@ -43,6 +43,8 @@ class SimFmu(SimKinematic):
         # inertial_sim's wheel noise, which the FMU gate had before #205.
         self.declare_parameter('wheel_speed_noise_std', 0.05)
         self.declare_parameter('imu_noise', False)
+        # Off in the Sim v2 gate until the EKF estimates gyro bias (#87).
+        self.declare_parameter('imu_startup_bias', True)
         self.declare_parameter('imu_seed', 1)
         self.declare_parameter('gyro_bias', 0.0)
         self.declare_parameter('fmu_path', '')
@@ -56,13 +58,15 @@ class SimFmu(SimKinematic):
         self._last_clock_ns = None
         self._publish_sensors = self.get_parameter('publish_sensors').value
         imu_noise = self._publish_sensors and self.get_parameter('imu_noise').value
+        startup_bias = self.get_parameter('imu_startup_bias').value
         imu_seed = self.get_parameter('imu_seed').value
         gyro_bias = self.get_parameter('gyro_bias').value
         wheel_noise = self.get_parameter('wheel_speed_noise_std').value
         vehicle = load_vehicle()
         # Validates the settings even when nothing is published.
         self._sensor_model = SensorModel(
-            vehicle.imu, self._dt, seed=imu_seed, imu_noise=imu_noise, gyro_bias=gyro_bias,
+            vehicle.imu, self._dt, seed=imu_seed, imu_noise=imu_noise,
+            startup_bias=startup_bias, gyro_bias=gyro_bias,
             wheel_scale=self.get_parameter('wheel_scale_error').value,
             wheel_noise_std=wheel_noise)
         if self._publish_sensors:
@@ -103,7 +107,8 @@ class SimFmu(SimKinematic):
                       'ebs_heartbeat_timeout_s': self._loop.heartbeat_timeout_s,
                       'autonomy_vehicle_sha256': vehicle_sha256(),
                       'publish_sensors': self._publish_sensors,
-                      'imu_noise': imu_noise, 'imu_seed': imu_seed,
+                      'imu_noise': imu_noise, 'imu_startup_bias': imu_noise and startup_bias,
+                      'imu_seed': imu_seed,
                       'gyro_bias': gyro_bias if self._publish_sensors else 0.,
                       'wheel_speed_noise_std': wheel_noise if self._publish_sensors else 0.,
                       'external_clock': self.get_parameter('external_clock').value,

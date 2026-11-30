@@ -16,8 +16,8 @@ def imu_mount_m(geometry):
 class SensorModel:
     """Apply #171's IMU errors and wheel-speed noise to accepted FMU samples."""
 
-    def __init__(self, imu, step_sec, *, seed=1, imu_noise=False, gyro_bias=0.,
-                 wheel_scale=1., wheel_noise_std=0.):
+    def __init__(self, imu, step_sec, *, seed=1, imu_noise=False, startup_bias=True,
+                 gyro_bias=0., wheel_scale=1., wheel_noise_std=0.):
         if not 0 <= seed <= 2**32 - 1:
             raise ValueError('imu_seed requires an unsigned 32-bit integer')
         if not math.isfinite(gyro_bias):
@@ -36,6 +36,9 @@ class SensorModel:
             0., imu.accel_bias_stddev_m_s2 if imu_noise else 0., 3)
         self.gyro_bias = self._rng.normal(
             0., imu.gyro_bias_stddev_rad_s if imu_noise else 0., 3)
+        if not startup_bias:
+            # Drawn and dropped, so a seed's white noise is the same either way.
+            self.accel_bias[:] = self.gyro_bias[:] = 0.
         self.gyro_bias[2] += gyro_bias
         self.wheel_scale, self.wheel_std = wheel_scale, wheel_noise_std
 

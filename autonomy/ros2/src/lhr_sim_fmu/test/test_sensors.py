@@ -86,6 +86,27 @@ def test_imu_noise_draws_a_fixed_startup_bias_per_seed():
     assert np.std(biases, axis=0) == pytest.approx([IMU.gyro_bias_stddev_rad_s]*3, rel=.1)
 
 
+def test_startup_bias_can_be_dropped_while_the_same_white_noise_stays():
+    """The Sim v2 gate's setting until the EKF estimates bias (#87)."""
+    biased = SensorModel(IMU, .02, seed=3, imu_noise=True, gyro_bias=-.03)
+    white = SensorModel(IMU, .02, seed=3, imu_noise=True, startup_bias=False, gyro_bias=-.03)
+    assert white.accel_bias.tolist() == [0., 0., 0.]
+    # The explicit offset is a fault, not a startup draw, so it stays.
+    assert white.gyro_bias.tolist() == [0., 0., -.03]
+    assert biased.accel_bias.any() and biased.gyro_bias[:2].any()
+    assert (white.accel_std, white.gyro_std) == (biased.accel_std, biased.gyro_std) != (0., 0.)
+    for _ in range(200):
+        (accel, rate), (accel_b, rate_b) = white.imu(REST), biased.imu(REST)
+        # Same seeded white noise, only the startup offset differs.
+        assert accel == pytest.approx(accel_b - biased.accel_bias, abs=1e-12)
+        assert rate == pytest.approx(rate_b - biased.gyro_bias + white.gyro_bias, abs=1e-12)
+    samples = np.array([white.imu(REST)[1] for _ in range(4000)])
+    assert np.std(samples, axis=0) == pytest.approx([white.gyro_std]*3, rel=.1)
+    # Off without noise is still clean.
+    clean = SensorModel(IMU, .02, startup_bias=False)
+    assert list(clean.imu(REST)[0]) == [0., 0., 9.81]
+
+
 def test_imu_mount_is_orions_chassis_link_origin():
     """Half the 1.5494 m wheelbase forward of the rear axle, 0.35 m up (vehicle.yaml)."""
     assert imu_mount_m(load_vehicle()) == pytest.approx((.7747, .35))

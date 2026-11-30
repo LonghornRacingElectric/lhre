@@ -65,6 +65,58 @@ def test_overlay_preserves_source_and_applies_signed_bias(stereo, enabled, bias)
     assert source.read_bytes() == original
 
 
+@pytest.mark.parametrize('stereo', [False, True])
+def test_overlay_can_drop_the_startup_bias_and_keep_white_noise(stereo):
+    models = Path(__file__).parents[1] / 'models'
+    with imu_model_resources(models, stereo=stereo, startup_bias=False,
+                             gyro_bias=-0.03) as resource:
+        imu = ET.parse(Path(resource) / 'fsae_vehicle/model.sdf').find(
+            ".//sensor[@type='imu']/imu")
+        assert float(imu.findtext('angular_velocity/z/noise/mean')) == -0.03
+        noises = imu.findall('.//noise')
+        assert len(noises) == 6
+        assert all(float(noise.findtext('stddev')) > 0 for noise in noises)
+        assert all(float(noise.findtext('bias_stddev')) == 0 for noise in noises)
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('startup_bias', [None, 'true', 'false'])
+def test_launch_routes_the_native_startup_bias_switch(monkeypatch, perception, startup_bias):
+    import importlib.util
+    pkg = Path(__file__).parents[1]
+    spec = importlib.util.spec_from_file_location(
+        'imu_bias_launch', pkg / 'launch/gazebo_demo.launch.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, '_find_world', lambda _: '/tmp/test.sdf')
+    monkeypatch.setattr(module, 'get_package_share_directory', lambda _: str(pkg))
+    context = LaunchContext()
+    for action in module.generate_launch_description().entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    assert context.launch_configurations['imu_startup_bias'] == 'true'
+    context.launch_configurations.update(perception=perception, estimator='ekf',
+                                         imu_noise='true')
+    if startup_bias is not None:
+        context.launch_configurations['imu_startup_bias'] = startup_bias
+    actions = module._launch_setup(context)
+    server = next(a for a in actions if type(a) is ExecuteProcess)
+    env = {perform_substitutions(context, k): perform_substitutions(context, v)
+           for k, v in server.additional_env}
+    resource = Path(env['GZ_SIM_RESOURCE_PATH'].split(os.pathsep)[0])
+    model = resource / 'fsae_vehicle/model.sdf'
+    if startup_bias == 'false':
+        # The installed model carries the bias, so only an overlay can drop it.
+        assert model.parent.parent != pkg / 'models'
+    noises = ET.parse(model).findall(".//sensor[@type='imu']/imu//noise")
+    assert all(float(noise.findtext('stddev')) > 0 for noise in noises)
+    assert all((float(noise.findtext('bias_stddev')) > 0) is (startup_bias != 'false')
+               for noise in noises)
+    for action in actions:
+        if isinstance(action, RegisterEventHandler):
+            action.event_handler.handle(Shutdown(reason='test complete'), context)
+
+
 @pytest.mark.parametrize('bias', [float('nan'), float('inf'), -float('inf')])
 def test_nonfinite_native_bias_is_rejected(bias):
     with pytest.raises(ValueError, match='finite'):

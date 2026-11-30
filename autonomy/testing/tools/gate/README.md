@@ -25,7 +25,7 @@ remaining gate work.
 
 The gate stack is `plant:=fmu perception:=lidar estimator:=ekf safety:=true
 lidar_source:=mid360 enable_stereo_camera:=true enable_camera_lidar_fusion:=true
-imu_noise:=true wheel_speed_noise_std:=0.05`:
+imu_noise:=true imu_startup_bias:=false wheel_speed_noise_std:=0.05`:
 Orion's BobLib FMU drives the car and Gazebo renders its sensors, so every
 gated run needs the [FMU artifact and its inputs](#what-a-gated-run-needs).
 Change it in `stack.args` and both runners follow, so the gate and the fault
@@ -39,9 +39,9 @@ comparison only. They name no plant, so they run the Gazebo launch default.
 `test_gate_runner.py` in `lhr_gazebo` fails if any other
 planned run of either runner leaves out part of the stack. Lap time is
 scored against a [reference lap](#the-reference-lap) computed from the course.
-The EKF's IMU and wheel speeds come from the FMU with noise and bias, as
-[Sim v2](../../../docs/plans/sim-v2-pass-criteria.md) requires; see
-[sensor noise](#sensor-noise).
+The EKF's IMU and wheel speeds come from the FMU with white noise, and for
+now without the IMU's startup bias; see [sensor noise](#sensor-noise) and the
+[Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md).
 A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
 `EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds.
 Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
@@ -150,32 +150,34 @@ pins both: `EXTRA` alone keeps the FMU, and the copied stack runs Gazebo's.
 ### Sensor noise
 
 The Sim v2 criteria give the EKF the job it will have on the car: the FMU's
-IMU and wheel speeds with noise and bias
+IMU and wheel speeds with noise
 ([#205](https://github.com/LonghornRacingElectric/lhre/issues/205),
 [#171](https://github.com/LonghornRacingElectric/lhre/issues/171)), so
-`stack.args` sets both rather than inheriting the launch defaults:
+`stack.args` sets them rather than inheriting the launch defaults:
 
 | Signal | Gate setting | Source |
 | --- | --- | --- |
 | Gyro white noise | 0.00039 rad/s per axis | ICM40609 datasheet density in `vehicle.yaml`, over 25 Hz, half the 20 ms FMU step |
 | Accelerometer white noise | 0.0049 m/s² per axis | Same, from the datasheet's 100 µg/√Hz |
-| Gyro startup bias | drawn per run, σ 0.0058 rad/s per axis | `vehicle.yaml`'s assumed 1 deg/s as 3σ |
-| Accelerometer startup bias | drawn per run, σ 0.13 m/s² per axis | `vehicle.yaml`'s assumed 40 mg as 3σ |
+| IMU startup bias | **off** (`imu_startup_bias:=false`) | Until the EKF estimates bias ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)); Gray, 11/29 |
 | Wheel-speed white noise | 0.05 rad/s per wheel | `inertial_sim`'s value, which the FMU gate had before #205 |
 | Wheel slip and rolling radius | modeled | The FMU's hubs, so no `wheel_scale_error` is added |
 
-`imu_noise:=true` turns on the first four
-([sensor model](../../../ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds)).
-Before #205 the FMU gate's IMU came from `inertial_sim`, with 0.01 rad/s and
-0.1 m/s² of white noise and no bias. The datasheet's white noise is much
-smaller; the startup bias is what the EKF now has to live with, since it
-does not estimate gyro bias yet
-([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)). On the
-Gazebo plant the same bias failed every noisy run's `ekf` check
-([validation record](../../2026-11-08-native-imu/README.md)), so a gate
-failure on `ekf` is the expected sign of that gap, not a scoring fault.
-`IMU_SEED` decides each run's draw. Because the stack follows `EXTRA`, a
-clean comparison has to run a copy of the stack without the `imu_noise` line
+`imu_noise:=true` turns on the white noise and, by default, a startup bias per
+axis drawn from `imu_seed` (gyro σ 0.0058 rad/s, accelerometer σ 0.13 m/s²,
+`vehicle.yaml`'s assumed 1 deg/s and 40 mg as 3σ;
+[sensor model](../../../ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds)).
+`imu_startup_bias:=false` drops that draw and keeps the same seeded white
+noise. Before #205 the FMU gate's IMU came from `inertial_sim`, with 0.01 rad/s
+and 0.1 m/s² of white noise and no bias. The EKF does not estimate gyro bias
+yet, and the bias alone fails it: on 11/29 the 4-run FMU smoke with the bias
+on drifted 1.9 to 23.6 m on three of the four runs, and the same acceleration
+run without `imu_noise` held 0.04 m (PR #335). The Gazebo plant
+showed the same ([validation record](../../2026-11-08-native-imu/README.md)).
+So the gate runs white noise only until #87 lands, then drops the
+`imu_startup_bias` line. `IMU_SEED` decides each run's draws. Because the
+stack follows `EXTRA`, any other comparison runs a copy of the stack without
+the line it changes
 (see [native IMU noise](../../../ros2/src/lhr_gazebo/README.md#native-imu-noise-and-bias)),
 and is diagnostic.
 

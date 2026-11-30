@@ -102,11 +102,12 @@ as a double.
 
 In EKF mode the FMU publishes [modeled IMU readings and hub speeds](../lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds),
 the IMU in its own `imu` frame at the chassis mount.
-Use `imu_noise`, `imu_seed` and `gyro_bias` to control the FMU IMU errors, and
+Use `imu_noise`, `imu_startup_bias`, `imu_seed` and `gyro_bias` to control the
+FMU IMU errors (`imu_startup_bias` goes to `sim_fmu` as a bool), and
 `wheel_speed_noise_std` (rad/s, default 0.05) for white noise on the hub
 speeds. Both perception branches forward it to `sim_fmu` as a double; on the
 Gazebo plant it goes to `inertial_sim`, whose default it matches. The gate
-stack turns IMU noise on and names the wheel noise
+stack turns IMU noise on without the startup bias and names the wheel noise
 ([gate tools](../../../testing/tools/gate/README.md#sensor-noise)).
 Both sensor dropout faults intercept `sim_fmu` in this mode.
 
@@ -1051,10 +1052,14 @@ thresholds retain their existing behavior.
 
 - `imu_noise:=false` is the Gazebo default and zeros native
   nominal noise and startup bias for a clean control. Use `imu_noise:=true`
-  to opt into the configured errors. The Sim v2 gate stack sets it, on the
-  FMU's IMU, although gyro-bias estimation (#87) is still pending; the
-  earlier noisy EKF gate failures on the Gazebo plant are retained in the
+  to opt into the configured errors. The noisy EKF gate failures on the
+  Gazebo plant are retained in the
   [validation record](../../../testing/2026-11-08-native-imu/README.md).
+- `imu_startup_bias:=false` (default `true`) keeps that white noise and drops
+  the startup bias: the launch overlay sets each axis's `bias_stddev` to 0
+  here, and `sim_fmu` zeroes its draw on the FMU plant. The Sim v2 gate stack
+  runs `imu_noise:=true imu_startup_bias:=false` until gyro-bias estimation
+  (#87) lands.
 - `gyro_bias:=<rad/s>` adds a signed native z-gyro offset in either mode;
   an explicit bias remains active when nominal noise is disabled.
 - `seed:=` selects the track and existing synthetic wheel stream.

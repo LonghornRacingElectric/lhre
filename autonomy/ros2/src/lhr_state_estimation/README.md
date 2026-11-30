@@ -147,7 +147,8 @@ cd src/lhr_state_estimation && PYTHONPATH=. python3 -m pytest test -q
   braking or launch, and on `plant:=fmu` it is not: the FMU's hub speeds slip.
 - **Gyro bias.** Not estimated
   ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)). The Sim v2
-  gate runs the FMU IMU with `vehicle.yaml`'s startup bias, so a run's drift
-  depends on its `imu_seed` draw.
+  gate runs the FMU IMU with white noise and `imu_startup_bias:=false` until
+  this lands; with the startup bias on, a run's drift depends on its
+  `imu_seed` draw and reached 23.6 m on 11/29.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
