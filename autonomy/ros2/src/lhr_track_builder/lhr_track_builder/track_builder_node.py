@@ -24,23 +24,32 @@ Edge = Tuple[int, int]
 # Real layouts space cones along a boundary about one track width apart (AMZ
 # FSG: 3.5 m median, up to 7.2 m; #225), so the width filter also accepts
 # pairs of consecutive cones on one boundary. A cross-track pair faces the
-# path: its normal leans at most this far from the path direction. A pair
-# that leans further runs along the path, unless its colors confirm it.
+# path: its normal leans at most this far from the path direction there
+# (_sector_steps estimates it two ways). A pair that leans further runs
+# along the path, unless its colors confirm it.
 MAX_PAIR_LEAN_RAD = math.radians(30.0)
+# Consecutive gates turn with the track, at most this far apart. A boundary
+# pair beside the current pair runs across it, about 70 to 90 degrees.
+MAX_PAIR_TURN_RAD = math.radians(45.0)
 # Sparse or wide sections leave no candidate inside the normal limits. Then
 # the chain may step up to this many times max_step_m, and to pairs up to
 # track_width + this many times track_width_tolerance wide, but only to
-# pairs that face the path.
+# pairs the step crosses squarely. The chain's first pair is at most this
+# many times max_step_m from the car.
 FALLBACK_FACTOR = 2.0
-# pure_pursuit looks ahead to path vertices and estimates curvature over a
-# fixed number of them, as tuned on generated courses with midpoints about
-# 1 m apart. Steps on sparse layouts are split to keep that resolution.
+# pure_pursuit looks ahead to path vertices and estimates curvature from the
+# vertices curvature_window (5) indices either side, as tuned on generated
+# courses with midpoints about 1 m apart. Steps on sparse layouts are split
+# to keep that resolution. Retune both together.
 MAX_PUBLISHED_SPACING_M = 1.5
 # Once every gate is mapped, the chain can run a whole lap and end next to
 # the car. pure_pursuit, which takes an open path, then steers and brakes for
 # that end instead of its start. The path ends where it comes back within
 # max_step_m of its first point after this many max_step_m of travel.
 LOOP_ARC_FACTOR = 4.0
+# Blue cones mark the left of travel and yellow the right, so one known
+# color says which way a pair is crossed.
+COLOR_SIDE = {'blue': 1, 'yellow': -1}
 
 
 class ConePair(NamedTuple):
@@ -49,6 +58,9 @@ class ConePair(NamedTuple):
     axis: Tuple[float, float]  # unit vector from one cone to the other
     wide: bool  # wider than track_width + track_width_tolerance
     confirmed: bool  # known blue/yellow colors make it a cross-track pair
+    # Unit travel direction across the pair that puts blue on the left and
+    # yellow on the right, from any one known color; None without colors.
+    forward: Tuple[float, float] | None = None
 
 
 class PairingAlgorithm(Protocol):
@@ -380,15 +392,25 @@ class TrackBuilder(Node):
         for first, second in accepted_edges:
             delta = positions[second] - positions[first]
             length = float(np.hypot(delta[0], delta[1]))
+            ux, uy = float(delta[0] / length), float(delta[1] / length)
             midpoints.append((
                 float((positions[first][0] + positions[second][0]) / 2.0),
                 float((positions[first][1] + positions[second][1]) / 2.0),
             ))
+            side = 0
+            if self._boundary_use_color:
+                side = (COLOR_SIDE.get(colors[first], 0)
+                        - COLOR_SIDE.get(colors[second], 0))
+            forward = None
+            if side:
+                sign = 1.0 if side > 0 else -1.0
+                forward = (-sign * uy, sign * ux)
             pairs.append(ConePair(
-                (float(delta[0] / length), float(delta[1] / length)),
+                (ux, uy),
                 length > maximum_width,
                 self._boundary_use_color and None not in (
                     colors[first], colors[second]),
+                forward,
             ))
         return self._chain_midpoints(midpoints, pairs)
 
@@ -599,8 +621,12 @@ class TrackBuilder(Node):
         candidates = range(len(points))
         if pairs is not None:
             # The car is between the boundaries, so it faces its first pair.
+            # A pair beyond one bridged step is another part of the course,
+            # and colors would let it pass the test from anywhere.
+            reach = FALLBACK_FACTOR * self._max_step_m
             facing = [i for i in candidates
-                      if self._pair_faces(pairs[i], self._veh_yaw)]
+                      if math.dist(points[i], (vx, vy)) <= reach
+                      and self._pair_faces(pairs[i], self._veh_yaw)]
             candidates = facing or candidates
         start_idx = min(
             candidates,
@@ -696,27 +722,41 @@ class TrackBuilder(Node):
         )
 
     @staticmethod
-    def _pair_faces(pair: ConePair | None, direction: float) -> bool:
+    def _pair_faces(
+        pair: ConePair | None, direction: float, use_colors: bool = True,
+    ) -> bool:
         """Return whether a cone pair crosses a path running along direction."""
-        if pair is None or pair.confirmed:
+        if pair is None or (use_colors and pair.confirmed):
             return True
         along = abs(pair.axis[0] * math.cos(direction)
                     + pair.axis[1] * math.sin(direction))
         return along <= math.sin(MAX_PAIR_LEAN_RAD)
 
+    @staticmethod
+    def _pair_follows(
+        pair: ConePair | None, previous: ConePair | None, use_colors: bool = True,
+    ) -> bool:
+        """Return whether a cone pair turns at most MAX_PAIR_TURN_RAD from the previous one."""
+        if pair is None or previous is None or (use_colors and pair.confirmed):
+            return True
+        across = abs(pair.axis[0] * previous.axis[0] + pair.axis[1] * previous.axis[1])
+        return across >= math.cos(MAX_PAIR_TURN_RAD)
+
     def _sector_steps(
         self, points: List[PathPoint], pairs: List[ConePair | None] | None,
-        remaining: set, origin: PathPoint, heading: float,
-    ) -> Tuple[List[Tuple[float, int, float]], set]:
+        remaining: set, current: int, heading: float,
+    ) -> Tuple[List[Tuple[float, int, float]], List[Tuple[float, int, float]], set]:
         """
-        Return (score, index, heading) steps inside the sector, and duplicates.
+        Return (score, index, heading) steps and fallbacks in the sector, and duplicates.
 
         Candidates closer than min_step_m are duplicates. A pair that runs
-        along the path is never a step. A step longer than max_step_m, or to
-        a wide pair, is a fallback: it is used only when no other step
-        qualifies, and only for candidates with known pair geometry.
+        along the step, or turns too far from the current pair, is never a
+        step. A step longer than max_step_m, or to a wide pair, is a
+        fallback, used only when no normal step qualifies, and only for
+        candidates with known pair geometry.
         """
-        x, y = origin
+        x, y = points[current]
+        previous = pairs[current] if pairs is not None else None
         steps = []
         fallbacks = []
         redundant = set()
@@ -738,8 +778,26 @@ class TrackBuilder(Node):
             )
             if abs(heading_error) > self._max_turn_rad:
                 continue
-            # The path direction at the pair is between the two headings.
-            if not self._pair_faces(pair, heading + heading_error / 2.0):
+            # The path direction at the pair is between the current heading
+            # and the step. Around a tight sparse corner that lags the gates,
+            # which turn by a whole gate's angle; there the step itself, a
+            # chord, leans from the gate by only half of it. The step can
+            # also face a boundary pair beside the current pair that it
+            # swings onto, but that pair runs across the current one, while
+            # the next gate turns with the track.
+            # Colors confirm that a pair spans a track, not this path: a
+            # fallback can reach another part of the course, such as the far
+            # leg of a hairpin. It must cross the pair it lands on squarely
+            # whatever the colors, and not against them (blue left, yellow
+            # right).
+            use_colors = not fallback
+            squarely = (self._pair_faces(pair, candidate_heading, use_colors)
+                        and self._pair_follows(pair, previous, use_colors))
+            if not (squarely or (not fallback and self._pair_faces(
+                    pair, heading + heading_error / 2.0))):
+                continue
+            if fallback and pair.forward is not None and (
+                    pair.forward[0] * dx + pair.forward[1] * dy <= 0.0):
                 continue
             score = (
                 self._distance_weight * distance / self._max_step_m
@@ -747,7 +805,7 @@ class TrackBuilder(Node):
                 * (heading_error / self._max_turn_rad) ** 2
             )
             (fallbacks if fallback else steps).append((score, j, candidate_heading))
-        return (steps or fallbacks), redundant
+        return steps, fallbacks, redundant
 
     def _constrained_greedy(
         self, points: List[PathPoint], start: int,
@@ -763,17 +821,19 @@ class TrackBuilder(Node):
         if heading is None:
             return ordered
 
+        current = start
         while remaining:
-            steps, redundant = self._sector_steps(
-                points, pairs, remaining, ordered[-1], heading)
+            steps, fallbacks, redundant = self._sector_steps(
+                points, pairs, remaining, current, heading)
             # Suppress close duplicates so they cannot rejoin later.
             remaining.difference_update(redundant)
+            steps = steps or fallbacks
             if not steps:
                 break
             # Exact score ties use the input index.
-            _, best_idx, heading = min(steps)
-            ordered.append(points[best_idx])
-            remaining.remove(best_idx)
+            _, current, heading = min(steps)
+            ordered.append(points[current])
+            remaining.remove(current)
 
         return ordered
 
@@ -795,21 +855,27 @@ class TrackBuilder(Node):
             'heading': heading, 'cost': 0.0,
         }]
         for _ in range(self._beam_depth):
-            extensions = []
+            normal = []
+            bridged = []
             for state in beam:
-                steps, redundant = self._sector_steps(
-                    points, pairs, state['remaining'], points[state['path'][-1]],
+                steps, fallbacks, redundant = self._sector_steps(
+                    points, pairs, state['remaining'], state['path'][-1],
                     state['heading'])
                 # Remove duplicates before copying the candidate set to children.
                 remaining = state['remaining'] - redundant
-                for step_cost, j, candidate_heading in steps:
-                    extensions.append({
-                        'path': state['path'] + [j],
-                        'remaining': remaining - {j},
-                        'heading': candidate_heading,
-                        'cost': state['cost'] + step_cost,
-                    })
+                for extensions, options in ((normal, steps), (bridged, fallbacks)):
+                    for step_cost, j, candidate_heading in options:
+                        extensions.append({
+                            'path': state['path'] + [j],
+                            'remaining': remaining - {j},
+                            'heading': candidate_heading,
+                            'cost': state['cost'] + step_cost,
+                        })
 
+            # A path that needs a fallback never beats one that does not:
+            # bridge only at a depth where no retained path takes a normal
+            # step, so every survivor has bridged the same number of times.
+            extensions = normal or bridged
             if not extensions:
                 break
             # All extensions have equal depth; dead ends cannot win on low cost.
