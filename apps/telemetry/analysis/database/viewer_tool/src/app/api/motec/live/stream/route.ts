@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
       try {
         await ensureSubscribe(liveTopic);
       } catch (e) {
-        console.warn(`live/stream: could not subscribe to ${liveTopic} at runtime; ensure it is in KAFKA_TOPICS`, e);
+        console.warn("live/stream: could not subscribe to %s at runtime; ensure it is in KAFKA_TOPICS", liveTopic, e);
       }
 
       let lastSampleEmit = 0;
