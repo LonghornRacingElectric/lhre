@@ -5,8 +5,8 @@ Does the autonomy stack pass the official
 ([#204](https://github.com/LonghornRacingElectric/lhre/issues/204))?
 **Not fully.** The stack under test is `1c4a15f8`. The official scoring uses
 the tools at that commit. The rescore uses the scorer fix at `44abbd3c`
-([#343](https://github.com/LonghornRacingElectric/lhre/pull/343), not yet
-merged) on the same data.
+([#343](https://github.com/LonghornRacingElectric/lhre/pull/343), merged as
+`21818c8e`) on the same data.
 
 - **Gate: 35 of 35 runs pass every check the scorer makes,** in both
   scorings. That covers rules-compliant autocross, acceleration, skidpad,
@@ -394,7 +394,6 @@ pending.
 
 ## Merge check
 
-The campaign ran on #342's head, not on main. When this was written, #342
-was still open at `1c4a15f8`. These results describe main once
-`git diff 1c4a15f81999c8a16a089de0bcac3c661749973e <main after the squash merge>`
-is empty. That check is pending the merge.
+The campaign ran on #342's head, not on main. #342 was squash-merged as
+`aa5cf1ce`, and `git diff 1c4a15f81999c8a16a089de0bcac3c661749973e aa5cf1ce`
+is empty, so these results describe main at `aa5cf1ce` exactly.
