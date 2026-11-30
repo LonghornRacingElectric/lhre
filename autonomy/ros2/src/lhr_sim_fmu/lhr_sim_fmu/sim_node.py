@@ -27,6 +27,16 @@ class SimFmu(SimKinematic):
 
     def __init__(self):
         super().__init__('sim_fmu')
+        try:
+            self._configure()
+        except Exception:
+            # A half-built node still holds its DDS entities, which keep the
+            # middleware's threads alive after shutdown; a later fork (flake8's
+            # worker pool in the same test run) then deadlocks.
+            self.destroy_node()
+            raise
+
+    def _configure(self):
         self.declare_parameter('external_clock', False)
         self.declare_parameter('publish_sensors', False)
         self.declare_parameter('wheel_scale_error', 1.0)
