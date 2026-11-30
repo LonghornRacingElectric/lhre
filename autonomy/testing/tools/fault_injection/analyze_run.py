@@ -23,9 +23,9 @@ import sys
 
 from lhr_safety.monitors import SafetyConfig
 from rclpy.serialization import deserialize_message
+from ros2launch.api.api import parse_launch_arguments
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
 from rosidl_runtime_py.utilities import get_message
-from ros2launch.api.api import parse_launch_arguments
 
 # The PDR stop formula uses the allowed detection time T, the brake apply
 # time, and the spring brake's minimum deceleration.

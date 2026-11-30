@@ -399,7 +399,8 @@ def main(out):
             audits = json.load(f)
         if audits:
             lines += ['', '## Imported course audits', '',
-                      'Imported geometry flags; default-setting planner acceptance is tracked in #225.', '']
+                      'Imported geometry flags; default-setting planner acceptance is tracked '
+                      'in #225.', '']
             for name, audit in sorted(audits.items()):
                 flags = '; '.join(audit['violations']) or 'no envelope violations'
                 lines.append(f'- {name}: **{audit["status"]}** — {flags}')
