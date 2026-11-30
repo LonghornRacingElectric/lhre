@@ -124,6 +124,8 @@ is the latest one before it known. Without that wait, frames that beat their
 samples matched one several FMU steps old. That is what the 11/30 gate's
 isolated 103 to 167 ms frames were, though lockstep had stepped every FMU
 state in turn; see the [gate tools](../../../testing/tools/gate/README.md#fmu-pose-lag).
+Each record's `late_samples` counts the samples at or before the frame that
+arrived after it: scoring on arrival would have read that many more FMU steps.
 The sample cadence makes the number an upper bound: in lockstep the Mid-360
 cloud reads 19 ms and a camera frame up to 38 ms, one FMU step more than the
 pose Gazebo rendered when the frame falls between two samples. A frame whose

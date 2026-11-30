@@ -155,7 +155,8 @@ def test_late_pose_samples_do_not_age_a_frame_gazebo_rendered_fresh(node, record
     assert records == [{
         'topic': 'cloud', 'sensor_stamp_sec': pytest.approx(.18), 'matched': True,
         'state_stamp_sec': pytest.approx(.161), 'lag_sec': pytest.approx(.019),
-        'observation_age_sec': 0., 'lockstep': False}]
+        # Scored on arrival it would have read 0.019 s + 6 steps, the 11/30 number.
+        'observation_age_sec': 0., 'late_samples': 6, 'lockstep': False}]
 
 
 def test_frame_waits_for_the_sample_after_it_then_takes_the_one_before(node, records):
@@ -168,8 +169,10 @@ def test_frame_waits_for_the_sample_after_it_then_takes_the_one_before(node, rec
     # The sample cadence, not Gazebo, adds up to one FMU step: an upper bound.
     assert records[0]['lag_sec'] == pytest.approx(.024)
     assert records[0]['observation_age_sec'] == pytest.approx(.005)
+    assert records[0]['late_samples'] == 0  # its sample was already in
     node._sensor(frame(35), 'camera')  # already covered, so scored at once
     assert len(records) == 2
+    assert records[1]['late_samples'] == 0
 
 
 def test_pose_no_fmu_state_explains_cannot_borrow_an_older_match(node, records):

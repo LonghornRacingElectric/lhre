@@ -210,11 +210,11 @@ class FmuPose(Node):
         if not self._observed:
             return
         newest = self._observed[-1][0]
-        ready = sorted(frame for frame in self._waiting if frame[0] <= newest)
+        ready = sorted((f for f in self._waiting if f[0] <= newest), key=lambda f: f[0])
         if ready:
-            self._waiting = deque(frame for frame in self._waiting if frame[0] > newest)
-            for stamp, topic in ready:
-                self._score(stamp, topic)
+            self._waiting = deque(f for f in self._waiting if f[0] > newest)
+            for frame in ready:
+                self._score(*frame)
 
     def _sensor(self, message, topic):
         # Pose samples and sensor frames come over separate topics, in no fixed
@@ -226,13 +226,18 @@ class FmuPose(Node):
         if self._observed and self._observed[-1][0] >= stamp:
             self._score(stamp, topic)
             return
-        self._waiting.append((stamp, topic))
+        # Keep the sample the frame would have matched on arrival (-1: none).
+        index = bisect_right(self._observed, stamp, key=lambda o: o[0])
+        self._waiting.append((stamp, topic, self._observed[index-1][0] if index else -1))
         if len(self._waiting) > WAITING:
             self._score(*self._waiting.popleft(), give_up=True)
 
-    def _score(self, stamp, topic, give_up=False):
+    def _score(self, stamp, topic, seen=None, give_up=False):
         index = bisect_right(self._observed, stamp, key=lambda o: o[0])
         matched = None if give_up or not index else self._observed[index-1]
+        # Samples at or before the frame that arrived after it: matching on
+        # arrival would have read that many more FMU steps of lag.
+        late = 0 if seen is None else index-bisect_right(self._observed, seen, key=lambda o: o[0])
         if matched is None or matched[1] is None:
             self._lag_pub.publish(String(data=json.dumps({
                 'topic': topic, 'sensor_stamp_sec': stamp*1e-9, 'matched': False,
@@ -248,7 +253,8 @@ class FmuPose(Node):
         self._lag_pub.publish(String(data=json.dumps({
             'topic': topic, 'sensor_stamp_sec': stamp*1e-9, 'matched': True,
             'state_stamp_sec': state*1e-9, 'lag_sec': lag,
-            'observation_age_sec': (stamp-render)*1e-9, 'lockstep': self._lockstep})))
+            'observation_age_sec': (stamp-render)*1e-9, 'late_samples': late,
+            'lockstep': self._lockstep})))
         count, total, maximum = self._lag.get(topic, (0, 0., -math.inf))
         self._lag[topic] = count+1, total+lag, max(maximum, lag)
         if stamp-self._last_log.get(topic, -10**18) >= 1_000_000_000:
