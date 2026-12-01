@@ -163,9 +163,12 @@ hardware loop the heartbeat feeds, and its EBS should fire on the
   the [gate tools](../../testing/tools/gate/README.md). The MVP fusion gate
   passed 18 of 18 there at the default timeout on 11/4. The Mac container is
   for development only; its 1.5 s LiDAR timeout does not count for the gate.
-- **Results:** the official campaign ran 11/30 on hil, red-mesa and WSL
-  ([2026-11-30 Sim v2 gate](../../testing/2026-11-30-sim-v2-gate/README.md)),
-  per [testing/README.md](../../testing/README.md). Raw recordings go to
+- **Results:** the official campaigns ran 11/30 on hil, red-mesa and WSL.
+  The first one ([2026-11-30 Sim v2 gate](../../testing/2026-11-30-sim-v2-gate/README.md))
+  missed two criteria. The final one on main
+  ([2026-11-30 Sim v2 final](../../testing/2026-11-30-sim-v2-final/README.md))
+  passes, with one documented harness rerun. Both follow
+  [testing/README.md](../../testing/README.md). Raw recordings go to
   SharePoint.
 
 No waivers. If something misses 11/14, the gate fails, the miss gets an

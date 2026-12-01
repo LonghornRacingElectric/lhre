@@ -197,15 +197,19 @@ rules, and archive the outputs according to the
 ### Parallel and unattended runs
 
 One run uses about seven cores, and the FMU holds one of them at 100%, so a
-single campaign leaves HIL mostly idle. On 11/30 the
-[official acceptance](../../testing/2026-11-30-sim-v2-gate/README.md) ran six
-containers at once at about 0.055 times real time each, with HIL at 86% CPU.
+single campaign leaves HIL mostly idle. Run at most four containers at once.
+The [final acceptance](../../testing/2026-11-30-sim-v2-final/README.md) ran
+four at 0.050 to 0.071 times real time each, with HIL at a load average of
+about 48 on its 48 threads. Six at once, in the
+[first campaign](../../testing/2026-11-30-sim-v2-gate/README.md), drove the
+load average to 81 to 107. Run nothing that joins the ROS graph while
+campaigns run; see the gate tools' isolation rule.
 Give each concurrent run its own container: both runners pkill every
 `gz sim` they can see, and a container is its own PID namespace. Give each
 one its own ROS domain and Gazebo partition as well:
 
 ```bash
-i=1   # 1 to 6
+i=1   # 1 to 4
 docker run -d --name "sv2-$i" --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all \
   --shm-size 2g --network none -e ROS_DOMAIN_ID=$((60 + i)) \
   -e GZ_PARTITION="sv2-$i" -e GZ_IP=127.0.0.1 \

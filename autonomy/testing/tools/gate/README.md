@@ -519,9 +519,13 @@ machine's odometry and mission state over the LAN on 11/30, and both went to
 `ROS_DOMAIN_ID`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, its own
 `GZ_PARTITION` and `GZ_IP=127.0.0.1`. The runners and the launch pass the
 environment through unchanged, and the launch keeps a `GZ_PARTITION` that is
-already set. A foreign publisher shows as a second publisher on
-`/lhr/vehicle/odom_truth` (`ros2 topic info -v`) and as stamps that go
-backwards in the bag.
+already set. Check for foreign traffic in the bags afterwards, not on the
+live graph. Anything that joins the graph during a run (`ros2 topic info`,
+`ros2 node list`, even with `--no-daemon`) delays DDS delivery under load,
+and on 11/30 that caused pose-lag outliers and very likely a stalled cone
+subscription. A foreign publisher shows in the bag's `metadata.yaml` as a
+second offered QoS profile on `/lhr/vehicle/odom_truth`, and as stamps that
+go backwards.
 
 **FMU pose lag.** `score_gate.py` scores the criteria's last row (rendered
 sensor pose at most 100 ms behind the FMU state) from each run's bag; see
