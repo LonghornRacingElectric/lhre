@@ -77,7 +77,7 @@ default `3 5 8`), `REPEATS` (2), `TRACK` (for the fault cases, `oval`),
 `CLEAN_TRACK` (for the clean laps, `rules_autocross`; `autocross` gives the
 MVP seeds), `CLEAN_SEEDS` (`1 2 3 4 5`, empty for none; with `CASES` empty too there is
 nothing to run and the runner refuses), `AFTER` (fault seconds after
-`DRIVING`, 25), `AT_SPEED` (0.95: the fault also waits for this share of
+`DRIVING`, 25), `AT_SPEED` (0.92: the fault also waits for this share of
 `v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (60),
 `CLEAN_S` (180, the gate's cap on the same courses at the same `v_max`), `HANG_S` (60), `OUT` and
 `EXTRA` (more launch arguments; the gate stack and each case's own arguments
@@ -120,6 +120,13 @@ the 8 m/s tier now faults there, at most one lap after `AFTER`.
 | 3 and 5 m/s | The whole oval is at `v_max`, so the fault fires at `AFTER` |
 | 8 m/s | The fault waits for the flat side, up to one lap (about 24 s) after `AFTER`, still inside `RUN_S` |
 | `geofence` (every tier) | Not an injection: the car trips where it crosses the `FENCE` radius, at whatever speed it has there (6.3 m/s on the 8 m/s tier on 11/1) |
+
+`AT_SPEED` sits a little above that 90% line so a fired fault always counts
+as `at_speed`, with margin below the speed the car actually settles at. The
+proportional pedal and a little steer on the straights hold the FMU car about
+4% under `v_max` (2.84 to 2.88 m/s on the 3 m/s tier, 11/30); the old 0.95
+left about 1% and missed `controller_pause_v3_r2` in the 11/30 final campaign
+at 2.84 m/s.
 
 `results.csv` marks each injected run `at_speed` (`v_at_fault` at least 90% of
 `v_max`, missed faults included), the summary table gives the median speed at
