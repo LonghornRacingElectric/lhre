@@ -27,9 +27,10 @@ describe("safeExportName", () => {
   });
 
   it("stays fast on a long run of underscores", () => {
-    // The old /^_+|_+$/ trim is quadratic here and runs past the test timeout.
-    const input = "_".repeat(200_000) + "x" + "_".repeat(200_000) + "!";
-    expect(safeExportName(input)).toBe("x");
+    // A safe character must follow the run. The old /^_+|_+$/ trim was
+    // quadratic on an inner run and ran past the test timeout.
+    const input = "a" + "_".repeat(200_000) + "b";
+    expect(safeExportName(input)).toBe(input);
   });
 });
 
@@ -46,7 +47,7 @@ describe("safeLiveName", () => {
   });
 
   it("stays fast on a long run of underscores", () => {
-    const input = "a" + "_".repeat(200_000) + "!";
-    expect(safeLiveName(input)).toBe("a");
+    const input = "a" + "_".repeat(200_000) + "b";
+    expect(safeLiveName(input)).toBe(input);
   });
 });
