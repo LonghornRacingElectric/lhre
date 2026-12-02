@@ -2,6 +2,23 @@
 
 Next.js viewer for live telemetry and replay workflows.
 
+## Track Maker
+
+[Track Maker](track-maker/README.md) is the drive-day course editor. It runs as a separate app under `track-maker/` to preserve its routes, dependencies, and Cloudflare D1 track library.
+
+1. From this directory, enter `track-maker/`. Use Node.js 22.13 or later with npm.
+2. Run `npm run install:ci` to install the locked dependencies.
+3. Run `npm run build` to build the app and generate the Wrangler configuration.
+4. For a new local database, run each migration once in the order shown.
+
+   ```sh
+   npx wrangler d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_peaceful_leper_queen.sql
+   npx wrangler d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_flawless_king_cobra.sql
+   npx wrangler d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_base_camp.sql
+   ```
+
+5. Run `npm start` for a local preview of the build. Open the address Wrangler prints.
+
 ## Run Artemis on your computer
 
 The viewer reads all Artemis data through the query gateway. The gateway is

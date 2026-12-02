@@ -1,0 +1,241 @@
+{
+  "revision": "2026-11-21-north-aisle-2",
+  "source": "pickle-right-lot-aligned.png",
+  "source_sha256": "af9b0abc2f63bb37dbd5b264b9028b033cbca445d8224873132c41a31b687bf9",
+  "source_size": [
+    1461,
+    1409
+  ],
+  "review_region": [
+    180,
+    40,
+    1420,
+    145
+  ],
+  "coordinate_space": "native image pixels; origin upper left",
+  "method": "Native source stripe x positions retained. All aisle-facing nodes intentionally aligned to y=118 on user instruction; worn-paint variations are not used as node-height variations. Not surveyed. Existing curb-side nodes unchanged.",
+  "nodes": [
+    {
+      "landmark": "right-north-aisle-end-01",
+      "x": 200,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 117
+    },
+    {
+      "landmark": "right-north-aisle-end-02",
+      "x": 240,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 117
+    },
+    {
+      "landmark": "right-north-aisle-end-03",
+      "x": 280,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 105
+    },
+    {
+      "landmark": "right-north-aisle-end-04",
+      "x": 320,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 115
+    },
+    {
+      "landmark": "right-north-aisle-end-05",
+      "x": 361,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 113
+    },
+    {
+      "landmark": "right-north-aisle-end-06",
+      "x": 401,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 117
+    },
+    {
+      "landmark": "right-north-aisle-end-07",
+      "x": 441,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 120
+    },
+    {
+      "landmark": "right-north-aisle-end-08",
+      "x": 481,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 118
+    },
+    {
+      "landmark": "right-north-aisle-end-09",
+      "x": 522,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 114
+    },
+    {
+      "landmark": "right-north-aisle-end-10",
+      "x": 562,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 118
+    },
+    {
+      "landmark": "right-north-aisle-end-11",
+      "x": 603,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 117
+    },
+    {
+      "landmark": "right-north-aisle-end-12",
+      "x": 643,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 118
+    },
+    {
+      "landmark": "right-north-aisle-end-13",
+      "x": 684,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 104
+    },
+    {
+      "landmark": "right-north-aisle-end-14",
+      "x": 723,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 108
+    },
+    {
+      "landmark": "right-north-aisle-end-15",
+      "x": 763,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 115
+    },
+    {
+      "landmark": "right-north-aisle-end-16",
+      "x": 803,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 112
+    },
+    {
+      "landmark": "right-north-aisle-end-17",
+      "x": 844,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 117
+    },
+    {
+      "landmark": "right-north-aisle-end-18",
+      "x": 883,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 119
+    },
+    {
+      "landmark": "right-north-aisle-end-19",
+      "x": 924,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 116
+    },
+    {
+      "landmark": "right-north-aisle-end-20",
+      "x": 964,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 119
+    },
+    {
+      "landmark": "right-north-aisle-end-21",
+      "x": 1004,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 120
+    },
+    {
+      "landmark": "right-north-aisle-end-22",
+      "x": 1045,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 118
+    },
+    {
+      "landmark": "right-north-aisle-end-23",
+      "x": 1084,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 121
+    },
+    {
+      "landmark": "right-north-aisle-end-24",
+      "x": 1123,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 120
+    },
+    {
+      "landmark": "right-north-aisle-end-25",
+      "x": 1163,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 116
+    },
+    {
+      "landmark": "right-north-aisle-end-26",
+      "x": 1203,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 119
+    },
+    {
+      "landmark": "right-north-aisle-end-27",
+      "x": 1242,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 113
+    },
+    {
+      "landmark": "right-north-aisle-end-28",
+      "x": 1281,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 124
+    },
+    {
+      "landmark": "right-north-aisle-end-29",
+      "x": 1321,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 117
+    },
+    {
+      "landmark": "right-north-aisle-end-30",
+      "x": 1359,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 120
+    },
+    {
+      "landmark": "right-north-aisle-end-31",
+      "x": 1397,
+      "y": 118,
+      "feature": "aligned aisle-facing parking divider reference",
+      "observed_y": 119
+    }
+  ],
+  "alignment": {
+    "axis": "y",
+    "value": 118,
+    "reason": "User requested one consistent reference row, matching the aligned parking rows below. Original observed paint-end y values retained as provenance."
+  }
+}

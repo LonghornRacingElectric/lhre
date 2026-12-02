@@ -1,0 +1,1 @@
+ALTER TABLE `tracks` ADD `base_camp` text;

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@source not "../../track-maker";
 
 @custom-variant dark (&:is(.dark *));
 

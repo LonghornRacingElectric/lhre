@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1795236628450,
+      "tag": "0000_peaceful_leper_queen",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795973094756,
+      "tag": "0001_flawless_king_cobra",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796691700812,
+      "tag": "0002_base_camp",
+      "breakpoints": true
+    }
+  ]
+}

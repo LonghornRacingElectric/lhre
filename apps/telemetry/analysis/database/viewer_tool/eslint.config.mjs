@@ -20,6 +20,7 @@ const eslintConfig = [
   },
   {
     ignores: [
+      "track-maker/**",
       "node_modules/**",
       ".next/**",
       "out/**",

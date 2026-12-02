@@ -1,0 +1,325 @@
+{
+  "revision": "2026-11-21-south-apron-1",
+  "source": "pickle-left-lot-aligned.png",
+  "source_sha256": "2cb150111b8fcd39559e9ad6a7313199d3795afd7ba26221925fe7712dd14e1e",
+  "source_size": [
+    1610,
+    1684
+  ],
+  "review_region": [
+    700,
+    1060,
+    1340,
+    1200
+  ],
+  "coordinate_space": "native image pixels; origin upper left",
+  "method": "Full-resolution visual annotation of painted junctions, stripe ends and hatch corners; source imagery unchanged. Faded endpoints are approximate, not surveyed.",
+  "nodes": [
+    {
+      "landmark": "left-south-apron-bay-junction-01",
+      "x": 764,
+      "y": 1106,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-02",
+      "x": 825,
+      "y": 1107,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-03",
+      "x": 886,
+      "y": 1107,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-04",
+      "x": 947,
+      "y": 1107,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-05",
+      "x": 1009,
+      "y": 1108,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-06",
+      "x": 1077,
+      "y": 1109,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-07",
+      "x": 1135,
+      "y": 1109,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-08",
+      "x": 1200,
+      "y": 1110,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-junction-09",
+      "x": 1261,
+      "y": 1110,
+      "feature": "bay-junction"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-01",
+      "x": 828,
+      "y": 1176,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-02",
+      "x": 891,
+      "y": 1177,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-03",
+      "x": 954,
+      "y": 1179,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-04",
+      "x": 1012,
+      "y": 1172,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-05",
+      "x": 1079,
+      "y": 1178,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-06",
+      "x": 1141,
+      "y": 1179,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-07",
+      "x": 1203,
+      "y": 1178,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-08",
+      "x": 1263,
+      "y": 1178,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-bay-line-end-09",
+      "x": 1327,
+      "y": 1179,
+      "feature": "bay-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-01",
+      "x": 821,
+      "y": 1106,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-02",
+      "x": 879,
+      "y": 1108,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-03",
+      "x": 941,
+      "y": 1109,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-04",
+      "x": 1002,
+      "y": 1109,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-05",
+      "x": 1062,
+      "y": 1110,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-06",
+      "x": 1125,
+      "y": 1110,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-07",
+      "x": 1189,
+      "y": 1111,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-08",
+      "x": 1250,
+      "y": 1111,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-junction-09",
+      "x": 1302,
+      "y": 1111,
+      "feature": "short-junction"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-01",
+      "x": 792,
+      "y": 1122,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-02",
+      "x": 856,
+      "y": 1127,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-03",
+      "x": 917,
+      "y": 1127,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-04",
+      "x": 978,
+      "y": 1127,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-05",
+      "x": 1039,
+      "y": 1128,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-06",
+      "x": 1101,
+      "y": 1129,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-07",
+      "x": 1166,
+      "y": 1129,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-08",
+      "x": 1227,
+      "y": 1130,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-short-line-end-09",
+      "x": 1285,
+      "y": 1133,
+      "feature": "short-line-end"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-corner-01",
+      "x": 711,
+      "y": 1074,
+      "feature": "west-hatch-corner"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-corner-02",
+      "x": 789,
+      "y": 1075,
+      "feature": "west-hatch-corner"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-corner-03",
+      "x": 790,
+      "y": 1105,
+      "feature": "west-hatch-corner"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-corner-04",
+      "x": 728,
+      "y": 1105,
+      "feature": "west-hatch-corner"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-stripe-01",
+      "x": 733,
+      "y": 1074,
+      "feature": "west-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-stripe-02",
+      "x": 749,
+      "y": 1105,
+      "feature": "west-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-stripe-03",
+      "x": 754,
+      "y": 1074,
+      "feature": "west-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-stripe-04",
+      "x": 770,
+      "y": 1105,
+      "feature": "west-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-stripe-05",
+      "x": 775,
+      "y": 1075,
+      "feature": "west-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-west-hatch-stripe-06",
+      "x": 789,
+      "y": 1099,
+      "feature": "west-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-east-hatch-corner-01",
+      "x": 1326,
+      "y": 1110,
+      "feature": "east-hatch-corner"
+    },
+    {
+      "landmark": "left-south-apron-east-hatch-stripe-01",
+      "x": 1300,
+      "y": 1151,
+      "feature": "east-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-east-hatch-stripe-02",
+      "x": 1326,
+      "y": 1126,
+      "feature": "east-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-east-hatch-stripe-03",
+      "x": 1315,
+      "y": 1167,
+      "feature": "east-hatch-stripe"
+    },
+    {
+      "landmark": "left-south-apron-east-hatch-stripe-04",
+      "x": 1327,
+      "y": 1154,
+      "feature": "east-hatch-stripe"
+    }
+  ]
+}
