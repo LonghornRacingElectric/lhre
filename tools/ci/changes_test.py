@@ -67,6 +67,17 @@ class AreasTest(unittest.TestCase):
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
 
+    def test_mkdocs_nav_runs_docs_only(self):
+        # No Bazel target reads it; a nav line alone ran both Bazel legs (#365).
+        self.assertEqual(on(["mkdocs.yml"]), {"docs"})
+
+    def test_new_autonomy_page_skips_bazel(self):
+        paths = ["autonomy/testing/2026-12-02-x/README.md", "mkdocs.yml"]
+        self.assertEqual(on(paths), {"autonomy", "docs"})
+
+    def test_mkdocs_yml_below_root_still_runs_bazel(self):
+        self.assertIn("bazel", on(["apps/site/mkdocs.yml"]))
+
     def test_firmware_runs_bazel_only(self):
         self.assertEqual(on(["boards/VCU/App/torque.cpp"]), {"bazel"})
 

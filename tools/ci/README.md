@@ -13,7 +13,7 @@ job skips only when its area is `false`.
 
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
-| `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files |
+| `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files and the root `mkdocs.yml` |
 | `telemetry` | Telemetry | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | the same paths, viewer included |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
