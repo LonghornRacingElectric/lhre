@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from lhr_sim_fmu.brakes import FmuBrakes
 from lhr_sim_fmu.plant import (
-    ACCELERATION, ANGULAR_RATE, FmiSession, FmuPlant, IMU_MOUNT, INPUTS,
+    ACCELERATION, ANGULAR_RATE, DEFAULT_TOLERANCE, FmiSession, FmuPlant, IMU_MOUNT, INPUTS,
     interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
@@ -464,7 +464,7 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: {})
     mounts = []
 
-    def session(path, *, imu_mount):
+    def session(path, *, imu_mount, tolerance):
         mounts.append(imu_mount)
         raise RuntimeError('stop after the mount')
 
@@ -473,3 +473,89 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
         FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
     # 0.7747 m forward and 0.35 m up in base_link; the wheel center is 0.2045 m up.
     assert mounts == [pytest.approx((.7747, .35-.2045))]
+
+
+def fake_fmpy(monkeypatch, tmp_path, experiments):
+    """Stand in for FMPy and the native model, so CI needs neither."""
+    import sys
+    import types
+    names = (*INPUTS, *OUTPUTS, *REFERENCE, *IMU_MOUNT, *ACCELERATION, *ANGULAR_RATE,
+             *WHEEL_SPEED)
+
+    class Slave:
+        def __init__(self, **_):
+            pass
+
+        def setupExperiment(self, **settings):
+            experiments.append(settings)
+
+        def getReal(self, references):
+            return [0.]*len(references)
+
+        def setReal(self, *_):
+            pass
+
+        def _native(self):
+            pass
+
+        instantiate = enterInitializationMode = exitInitializationMode = _native
+        terminate = freeInstance = _native
+
+    def extract(_):
+        directory = tmp_path/f'extract{len(experiments)}'
+        directory.mkdir()
+        return str(directory)
+
+    fmpy = types.ModuleType('fmpy')
+    fmpy.extract = extract
+    fmpy.read_model_description = lambda _: SimpleNamespace(
+        guid='guid', coSimulation=SimpleNamespace(modelIdentifier='OrionFMI'))
+    fmi2 = types.ModuleType('fmpy.fmi2')
+    fmi2.FMU2Slave = Slave
+    monkeypatch.setitem(sys.modules, 'fmpy', fmpy)
+    monkeypatch.setitem(sys.modules, 'fmpy.fmi2', fmi2)
+    monkeypatch.setattr('lhr_sim_fmu.plant.interface_references',
+                        lambda _: {name: i for i, name in enumerate(names)})
+    monkeypatch.setattr('lhr_sim_fmu.plant.brake_parameters', lambda _: (1., .5))
+
+
+def test_solver_tolerance_reaches_the_fmi_experiment(monkeypatch, tmp_path):
+    """The tolerance sets most of the plant's cost, so it must reach the FMU solver."""
+    experiments = []
+    fake_fmpy(monkeypatch, tmp_path, experiments)
+    for session in (FmiSession(tmp_path/'OrionFMI.fmu'),
+                    FmiSession(tmp_path/'OrionFMI.fmu', tolerance=1e-6)):
+        session.close()
+    assert DEFAULT_TOLERANCE == 1e-5
+    assert experiments == [{'startTime': 0., 'tolerance': 1e-5},
+                           {'startTime': 0., 'tolerance': 1e-6}]
+
+
+@pytest.mark.parametrize('tolerance', [0., -1e-4, math.nan, math.inf, .1, True, '1e-4'])
+def test_unusable_solver_tolerance_fails_before_native_code(monkeypatch, tmp_path, tolerance):
+    experiments = []
+    fake_fmpy(monkeypatch, tmp_path, experiments)
+    monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: pytest.fail(
+        'the artifact must not be read with an unusable tolerance'))
+    with pytest.raises(ValueError, match='tolerance'):
+        FmiSession(tmp_path/'OrionFMI.fmu', tolerance=tolerance)
+    with pytest.raises(ValueError, match='tolerance'):
+        FmuPlant(load_vehicle(), (0., 0., 0.), tmp_path/'OrionFMI.fmu', tolerance=tolerance)
+    assert experiments == []
+
+
+@pytest.mark.parametrize('args,expected', [([], 1e-5), (['-p', 'solver_tolerance:=1e-06'], 1e-6)])
+def test_node_passes_its_solver_tolerance_to_the_plant(monkeypatch, args, expected):
+    plants = []
+
+    def plant(*args, **kwargs):
+        plants.append(kwargs)
+        return SimpleNamespace(time=0., provenance={}, close=lambda: None)
+
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', plant)
+    rclpy.init(args=['--ros-args', *args])
+    try:
+        SimFmu().destroy_node()
+    finally:
+        rclpy.shutdown()
+    assert [kwargs['tolerance'] for kwargs in plants] == [expected]

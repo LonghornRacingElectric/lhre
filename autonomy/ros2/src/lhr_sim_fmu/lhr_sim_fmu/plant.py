@@ -19,6 +19,19 @@ IMU_MOUNT = ('imuForwardOfRear', 'imuHeightAboveRear')
 ACCELERATION = ('imuAccelerationX', 'imuAccelerationY', 'imuAccelerationZ')
 ANGULAR_RATE = ('imuAngularRateX', 'imuAngularRateY', 'imuAngularRateZ')
 WHEEL_SPEED = ('wheelSpeedFL', 'wheelSpeedFR', 'wheelSpeedRL', 'wheelSpeedRR')
+# CVODE's relative tolerance. The exporter also sets the absolute tolerance and
+# the zero-crossing hysteresis from it. 1e-5 takes 70% of the CPU time of 1e-6
+# and keeps the pose, wheel speeds and IMU close to it. 1e-4 is faster again, but
+# its wheel speeds and longitudinal acceleration wander (see README).
+DEFAULT_TOLERANCE = 1e-5
+
+
+def check_tolerance(tolerance):
+    """Reject a tolerance that CVODE would ignore or that gives no accuracy."""
+    if not (isinstance(tolerance, (int, float)) and math.isfinite(tolerance)
+            and 0 < tolerance <= 1e-2):
+        raise ValueError('FMU solver tolerance must be finite, positive and at most 1e-2')
+    return float(tolerance)
 
 
 class SensorState(NamedTuple):
@@ -86,7 +99,8 @@ def interface_references(description):
 class FmiSession:
     """Own an FMI 2.0 instance and fail rather than advance after a rejected step."""
 
-    def __init__(self, path, *, imu_mount=(0., 0.)):
+    def __init__(self, path, *, imu_mount=(0., 0.), tolerance=DEFAULT_TOLERANCE):
+        self.tolerance = check_tolerance(tolerance)
         from fmpy import extract, read_model_description
         from fmpy.fmi2 import FMU2Slave
         description = read_model_description(str(path))
@@ -105,7 +119,7 @@ class FmiSession:
                 modelIdentifier=description.coSimulation.modelIdentifier, instanceName='orion')
             self.slave.instantiate()
             self.instantiated = True
-            self.slave.setupExperiment(startTime=0., tolerance=1e-6)
+            self.slave.setupExperiment(startTime=0., tolerance=self.tolerance)
             self.slave.setReal([references[name] for name in IMU_MOUNT], imu_mount)
             self.slave.enterInitializationMode()
             self.slave.setReal(self.inputs, [0., 0., 0.])
@@ -167,8 +181,9 @@ class FmiSession:
 class FmuPlant:
     """Convert speed/road-wheel requests to the public driver interface."""
 
-    def __init__(self, geometry, pose, path, *, pedal_gain=.1):
+    def __init__(self, geometry, pose, path, *, pedal_gain=.1, tolerance=DEFAULT_TOLERANCE):
         import sys
+        tolerance = check_tolerance(tolerance)
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
         sys.path.insert(0, str(root))
@@ -195,7 +210,8 @@ class FmuPlant:
         # The wrapper measures the mount from the rear wheel center, and
         # base_link is the rear axle on the ground.
         forward, up = imu_mount_m(geometry)
-        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m))
+        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m),
+                                  tolerance=tolerance)
         rear = data['rear']['suspension']['wheel_center_m']
         expected = (rear[0], 0., rear[2])
         if not all(math.isclose(a, b, abs_tol=1e-8)
@@ -212,7 +228,7 @@ class FmuPlant:
         except Exception:
             self.session.close()
             raise
-        self.provenance = {**self.provenance, 'brakes': {
+        self.provenance = {**self.provenance, 'solver_tolerance': tolerance, 'brakes': {
             **vars(geometry.brakes), 'equivalent_mass_kg': mass,
             'brake_torque_limit_nm': self.session.brake_torque_limit,
             'front_bias': self.session.front_brake_bias,

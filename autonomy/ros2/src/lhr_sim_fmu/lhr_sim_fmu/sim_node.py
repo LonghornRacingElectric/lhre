@@ -9,7 +9,7 @@ import time
 from geometry_msgs.msg import TransformStamped
 from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.brakes import ShutdownLoop
-from lhr_sim_fmu.plant import FmuPlant
+from lhr_sim_fmu.plant import DEFAULT_TOLERANCE, FmuPlant
 from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
@@ -49,6 +49,7 @@ class SimFmu(SimKinematic):
         self.declare_parameter('gyro_bias', 0.0)
         self.declare_parameter('fmu_path', '')
         self.declare_parameter('pedal_gain', .1)
+        self.declare_parameter('solver_tolerance', DEFAULT_TOLERANCE)
         self.declare_parameter('command_timeout_sec', .5)
         # mission_manager's arming gap: five missed 20 Hz beats.
         self.declare_parameter('ebs_heartbeat_timeout_s', .25)
@@ -96,7 +97,8 @@ class SimFmu(SimKinematic):
         root, _ = dependency_paths()
         artifact = self.get_parameter('fmu_path').value or root.parent/'out/fmu/OrionFMI.fmu'
         self._plant = FmuPlant(vehicle, (self._x, self._y, self._yaw), Path(artifact),
-                               pedal_gain=self.get_parameter('pedal_gain').value)
+                               pedal_gain=self.get_parameter('pedal_gain').value,
+                               tolerance=self.get_parameter('solver_tolerance').value)
         self._timing_count, self._timing_sum, self._timing_max = 0, 0., 0.
         self._timing_overruns = 0
         self._timing_last_log = -math.inf

@@ -33,6 +33,8 @@ Its brake case checks the regen cap and the EBS floor and stop distance on
 the compiled car, which is the check on the mass and torque sizing. Then it
 holds the car on the spring brake for 4 s at standstill: every step must be
 accepted and the car must stay under 0.5 m/s.
+A tolerance case runs the same drive at the default solver tolerance and at
+1e-6, and limits the pose, IMU and wheel speed differences.
 The aero test sets up its own import path and can run alone with `-k aero`.
 There is no fallback or substitute native model. See the
 [package guide](../README.md) for the artifact build and known upstream limits.

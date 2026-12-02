@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import statistics
 
-from lhr_sim_fmu.plant import FmuPlant
+from lhr_sim_fmu.plant import DEFAULT_TOLERANCE, FmuPlant
 from lhr_vehicle import load_vehicle
 import pytest
 
@@ -203,3 +203,33 @@ def test_compiled_brake_bias_is_canonical(monkeypatch):
     variables = {v.name: v for v in read_model_description(ARTIFACT).modelVariables}
     assert float(variables['pVehicle.brakes.frontBrakeBias'].start) == pytest.approx(
         load_yaml(vehicle_file)['brake']['front_bias'])
+
+
+def test_default_solver_tolerance_tracks_a_tight_solve():
+    """Keep pose and sensors at the default tolerance next to a 1e-6 solve (see package guide)."""
+    vehicle, dt = load_vehicle(), .02
+    runs = []
+    for tolerance in (DEFAULT_TOLERANCE, 1e-6):
+        plant = FmuPlant(vehicle, (0., 0., 0.), Path(ARTIFACT), tolerance=tolerance)
+        try:
+            trace = []
+            state = plant.rear_state()
+            for steer in (0., .1, -.1):
+                target = state[3]
+                for _ in range(200):
+                    target = min(5., target+2.*dt)
+                    state = plant.step(dt, target, steer)
+                    sensors = plant.sensors
+                    trace.append((*state[:2], *sensors.acceleration, *sensors.wheel_speed))
+            runs.append(trace)
+        finally:
+            plant.close()
+    loose, tight = runs
+    pose = max(math.dist(a[:2], b[:2]) for a, b in zip(loose, tight))
+    accel = sorted(max(abs(x-y) for x, y in zip(a[2:5], b[2:5])) for a, b in zip(loose, tight))
+    wheel = sorted(max(abs(x-y) for x, y in zip(a[5:], b[5:])) for a, b in zip(loose, tight))
+    assert tight[-1][0] > 20.
+    assert pose < .005, pose
+    # The 99th percentile, so that one sample at a contact change does not decide it.
+    assert accel[int(.99*len(accel))] < .1, accel[-5:]
+    assert wheel[int(.99*len(wheel))] < .5, wheel[-5:]

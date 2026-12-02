@@ -35,6 +35,7 @@ The standard Docker mount resolves the artifact at
 | `external_clock` | false | Subscribe to Gazebo time instead of using the MVS timer |
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
+| `solver_tolerance` | 1e-5 | CVODE relative tolerance. It sets most of the step cost. See [Solver tolerance](#solver-tolerance) |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 | `publish_sensors` | `false` | Gazebo enables this in EKF mode |
@@ -200,6 +201,39 @@ and the Mesa llvmpipe renderer. The FMU used BobSim `999dc84`, BobLib
 The FMU hash was `be13afcfdeb930ec9241afc5ad9f6910398d4cb83ce06a595801fb9dddde6487`.
 The local run directory `data/issue203-mac-2026-11-28/` contains the JSON
 reports, launch settings, and full provenance.
+
+### Solver tolerance
+
+Almost all of a plant step is inside CVODE. The Python wrapper and FMPy
+(the FMI library) take less than 1% of it. The root function for the
+zero-crossings takes about 40% and Newton iterations take most of the rest.
+The tolerance is the setting that changes that cost. The plant passes
+`solver_tolerance` to the FMU's experiment setup. The exporter
+([build](../../../../simulation/docs/fmu.md)) also sets the absolute
+tolerance and the zero-crossing hysteresis from it. The default was 1e-6
+before 2026-12-02, and the 2026-11 Mac results above used 1e-6.
+
+Measured on a 4-core x86 cloud container, without ROS or Gazebo. The FMU
+was built from BobSim `999dc84` and BobLib `2935955`. The drive is 16 s
+of 20 ms steps: hold, ramp to 5 m/s, then a slalom. Differences are
+against the 1e-6 run, at each step.
+
+| Tolerance | Mean step | Speedup | Pose | Wheel speed, p99 | Accel x over 0.05 m/s² |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1e-6 | 154.6 ms | 1.00x | — | — | — |
+| 1e-5 | 109.9 ms | 1.41x | 0.1 mm | 0.16 rad/s | 0% of steps |
+| 1e-4 | 71.8 ms | 2.15x | 1.3 mm | 2.8 rad/s | 28% of steps |
+
+1e-5 is the default because it keeps the modeled wheel speeds and IMU close
+to 1e-6. At 1e-4 the pose stays within a few millimeters, but one wheel speed
+and the longitudinal acceleration wander during pull-away. The EKF reads both.
+Use `solver_tolerance:=1e-4` only for runs that need the pose and no wheel or
+IMU data. Values above 1e-2, zero, negative values and non-numbers are
+rejected at startup. The plant records the tolerance in its provenance.
+The MVS launcher does not expose this parameter yet.
+
+`test_native_fmu.py` checks the default against a 1e-6 run on the compiled
+model. A tolerance of 1e-4 fails that check.
 
 ## Vehicle and command contract
 
