@@ -37,9 +37,11 @@ two teammates' runs don't fight. Every other command re-runs itself under
 For the car, the systemd units do the same from a service:
 `systemctl start jetperf@mission` pins, `systemctl stop jetperf@mission`
 releases (`jetperf-gpu@` for the GPU floor only). They are not enabled at
-boot on purpose. Nothing calls them yet; the plan is for the mission manager
-to start one on READY and stop it on FINISHED or an emergency, and for a
-failed pin to cost only latency, never the mission.
+boot on purpose. Nothing calls them yet. The plan is for the mission manager
+to start one on READY, before the go signal, and stop it only once the car
+is stopped or the stack shuts down. Never on the EMERGENCY transition
+itself: the clocks must not change while the car is braking. A failed pin
+must cost only latency, never the mission.
 
 ## Install on a Jetson
 
