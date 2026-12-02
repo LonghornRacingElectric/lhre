@@ -1,0 +1,12 @@
+2026-12-02T07:57:56+00:00 ALL_PASS build_s=2.4 d1_real=PASS d2_moving_edges=PASS process_ms=5443.6
+2026-12-02T08:00:57+00:00 ALL_PASS build_s=3.0 d1_real=PASS d2_moving_edges=PASS process_ms=336.7
+2026-12-02T08:01:54+00:00 ALL_PASS build_s=3.0 d1_real=PASS d2_moving_edges=PASS process_ms=359.4
+2026-12-02T08:05:28+00:00 ALL_PASS build_s=3.2 d1_real=PASS d2_moving_edges=PASS process_ms=341.3
+2026-12-02T08:06:18+00:00 ALL_PASS build_s=3.3 d1_real=PASS d2_moving_edges=PASS process_ms=346.3
+2026-12-02T08:08:49+00:00 ALL_PASS build_s=3.0 d1_real=PASS d2_moving_edges=PASS process_ms=281.9
+2026-12-02T08:10:11+00:00 TEST_FAIL build_s=3.1 d1_real=FAIL d2_moving_edges=FAIL process_ms=233.4
+2026-12-02T08:11:15+00:00 TEST_FAIL build_s=3.1 d1_real=FAIL d2_moving_edges=FAIL process_ms=257.8
+2026-12-02T08:12:03+00:00 ALL_PASS build_s=3.3 d1_real=PASS d2_moving_edges=PASS process_ms=247.1
+2026-12-02T08:12:52+00:00 ALL_PASS build_s=3.5 d1_real=PASS d2_moving_edges=PASS process_ms=246.0
+2026-12-02T08:13:48+00:00 ALL_PASS build_s=3.4 d1_real=PASS d2_moving_edges=PASS process_ms=244.4
+2026-12-02T08:15:55+00:00 ALL_PASS build_s=3.1 d1_real=PASS d2_moving_edges=PASS process_ms=233.1
