@@ -51,8 +51,9 @@ sudo install -m 644 src/lhr_jetson/systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 ```
 
-It needs passwordless sudo for `jetperf` itself (jet-sone's `car` user has
-it for everything). A car image should grant only that one path.
+It needs passwordless sudo for `jetperf` itself. jet-sone, the car
+computer, already gives its `car` user passwordless sudo for everything; if
+that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
 
 ## Gotchas
 
