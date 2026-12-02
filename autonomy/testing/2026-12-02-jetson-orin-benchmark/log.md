@@ -44,3 +44,11 @@ kit (#297).
 - **6:17 AM.** `nvpmodel -m 0`, reboot. MAXN verified (all limits at max).
 - **6:18 AM.** MAXN Gazebo campaign at `1bda4219`. 7:03 AM: 21 of 21 in
   45 min. Detector replay at MAXN, 7:03 to 7:06 AM.
+- **1:41 PM.** GPU clock pinning test at MAXN (governor, three GPU floors,
+  floor with rail-gating off, `jetson_clocks`, governor again). Clocks
+  restored and verified after.
+- **2:12 PM.** Garage idle test at MAXN (memory clock caps, `gdm` stopped,
+  CPUs 4 to 11 offline, all three). Everything restored and verified after.
+- **2:22 PM.** `jetperf` installed to `/usr/local/bin` with its systemd
+  units; run, GPU-only, overlapping holds, `kill -9` and the units checked
+  against the real clocks. Ends at stock.

@@ -103,6 +103,66 @@ equal to `CONF_VAL`. Expected differences: `GPU_PWR_CNTL_EN` (overwritten
 later in the same mode), GPU `MIN_FREQ` 0 (floors at 306 MHz) and
 `-1`/INT_MAX meaning "max". The car computer needs the same check.
 
+## Clock pinning
+
+What holding the clocks up costs, and what it buys. A TensorRT FP16 detector
+the size of YOLO-nano (from the GPU end-to-end study, kept outside this repo)
+ran paced at 30 Hz. Each setting got 30 s idle, then 30 s paced, under root
+`tegrastats` at 200 ms. MAXN, 2 Dec, 1:41 PM CT.
+
+| Setting | Idle W | 30 Hz W | 30 Hz frame p50 / p99 |
+| --- | --- | --- | --- |
+| Governor (stock) | 6.15 | 7.26 | 4.91 / 5.38 ms |
+| GPU floor 612 MHz | 6.13 | 7.64 | 2.91 / 3.40 ms |
+| GPU floor 918 MHz | 6.11 | 8.02 | 2.19 / 2.44 ms |
+| GPU floor 1300 MHz | 6.12 | 9.72 | 1.71 / 2.18 ms |
+| GPU floor 1300 MHz, never powered off | 8.87 | 9.79 | 1.70 / 2.11 ms |
+| `jetson_clocks` | 10.07 | 10.97 | 1.54 / 1.63 ms |
+| Governor again | 6.14 | 7.25 | 4.87 / 5.16 ms |
+
+- At camera rates the governor keeps the GPU at 306 MHz, which is why a
+  1.25 ms frame takes 4.9 ms.
+- Raising only the GPU floor costs nothing at idle: the GPU still powers off
+  between bursts.
+- `jetson_clocks` holds CPU, GPU and memory at max and turns GPU rail-gating
+  off (`railgate_enable` 0). That is +3.9 W at all times: +2.4 W GPU, +1.2 W
+  CPU, +0.3 W system.
+- Max junction 46 C; the fan stayed on its thermal curve.
+
+[`jetperf`](../../ros2/src/lhr_jetson/README.md) pins for the length of a
+run instead, so none of this is paid at idle.
+
+## Garage idle
+
+What an idle Orin can shed without a reboot, with nothing running. MAXN,
+desktop greeter up, 2 Dec, 2:12 PM CT. Each setting got 20 s to settle, then
+45 s of root `tegrastats` at 200 ms.
+
+| Setting | Total W | vs stock |
+| --- | --- | --- |
+| Stock | 6.08 | |
+| Memory clock capped at 665 MHz | 5.44 | -0.64 |
+| Memory clock capped at 204 MHz | 5.35 | -0.74 |
+| Desktop (`gdm`) stopped | 6.11 | +0.03 |
+| CPUs 4 to 11 offline | 6.09 | +0.01 |
+| All three | 5.34 | -0.74 |
+| Stock again | 6.13 | +0.05 |
+
+- Stock is already near the floor. The GPU is powered off and idle cores sit
+  in their deepest state, so the desktop and the core count cost nothing
+  measurable (the two stock runs differ by 0.05 W).
+- Only the memory clock moves it: about 0.6 W, a tenth. It costs bandwidth
+  the moment anything runs, so it would be a parked-car setting, not a dev
+  one.
+- Suspend was not measured: `tegrastats` stops with the board, and waking it
+  needs someone at the box.
+- The larger garage savings are off the Orin, starting with powering down
+  the sensors (Livox lists the Mid-360 at 6.5 W typical).
+
+To rerun, with nobody on the desktop (it stops `gdm`):
+`./garage_idle.sh && python3 garage_report.py ~/garage-idle`. It restores
+every setting on exit.
+
 ## Method
 
 - **Isolation.** Every campaign runs with its own `ROS_DOMAIN_ID`,
@@ -169,7 +229,8 @@ Outputs go to `~/bench` (`BENCH` overrides it). `cpu_split.py` scales a
 
 Raw logs, bags and `tegrastats` logs are on jet-sone under `~/bench/`
 (`jet-maxn-fmu`, `jet-maxn-gazebo-1bda421`, `jet-30w-gazebo`, `replay/`).
-SharePoint upload pending.
+Clock pinning logs are in `~/gpu-e2e/results/pin/`, garage idle logs in
+`~/garage-idle/`. SharePoint upload pending.
 
 ## Files
 
@@ -178,3 +239,4 @@ SharePoint upload pending.
 - [`campaigns.md`](campaigns.md): the `jet_report.py` output.
 - [`log.md`](log.md): what was run when.
 - `run_pending.sh`, `jet_bench.sh`, `fmu_gate.sh`, `env.sh`, `procsample.py`, `jet_report.py`, `replay.sh`, `replay_probe.py`, `cpu_split.py`: the scripts above.
+- `garage_idle.sh`, `garage_report.py`: the garage idle test and its table.
