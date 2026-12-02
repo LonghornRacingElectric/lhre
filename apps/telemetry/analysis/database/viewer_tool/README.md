@@ -133,7 +133,7 @@ modules a test imports, so it passes while `next build` fails. Locally:
 npm ci --ignore-scripts      # postinstall wants the auth database; tests don't
 npm rebuild ffmpeg-static    # fetches the ffmpeg the video helper test uses
 npm run typecheck            # generates the Prisma clients, then tsc --noEmit
-npm run test:driveday        # vitest: tests/driveday and tests/trackside
+npm run test:driveday        # vitest: tests/driveday, tests/trackside and tests/motec
 npm run test:video-helper    # node --test: tools/video-helper.test.mjs
 ```
 
