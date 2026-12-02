@@ -31,6 +31,9 @@ fi
 
 # The soctherm hwmon index changes between boots, so glob every hwmon.
 oc() { for f in /sys/class/hwmon/hwmon*/oc*_event_cnt; do [ -r "$f" ] && printf '%s=%s ' "$(basename "$f")" "$(cat "$f")"; done; }
+# Pinned and stock clocks are different measurements, and anyone on the box
+# can pin them (jetperf), so record what they were at both ends.
+clocks() { if command -v jetperf > /dev/null; then jetperf status 2>&1 | tr '\n' ' '; else echo 'unknown (no jetperf)'; fi; }
 n=1; while [ -e "$OUT/machine-$n.txt" ]; do n=$((n + 1)); done
 {
     echo "label=$LABEL"
@@ -52,6 +55,7 @@ n=1; while [ -e "$OUT/machine-$n.txt" ]; do n=$((n + 1)); done
     echo "EXTRA=$EXTRA"
     echo "GATE_STACK_FILE=${GATE_STACK_FILE:-}"
     echo "oc_start=$(oc)"
+    echo "clocks_start=$(clocks)"
     echo "start=$(date -Is)"
 } > "$OUT/machine-$n.txt"
 cp "$OUT/machine-$n.txt" "$OUT/machine.txt"
@@ -68,5 +72,5 @@ t0=$(date +%s)
 OUT="$OUT/gate" EXTRA="$EXTRA" ../testing/tools/gate/run_gate.sh > "$OUT/gate-$n.log" 2>&1
 code=$?
 t1=$(date +%s)
-{ echo "end=$(date -Is)"; echo "gate_exit=$code"; echo "wall_s=$((t1 - t0))"; echo "oc_end=$(oc)"; } >> "$OUT/machine-$n.txt"
+{ echo "end=$(date -Is)"; echo "gate_exit=$code"; echo "wall_s=$((t1 - t0))"; echo "oc_end=$(oc)"; echo "clocks_end=$(clocks)"; } >> "$OUT/machine-$n.txt"
 echo "bench $LABEL done: exit $code in $((t1 - t0)) s"

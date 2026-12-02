@@ -13,6 +13,8 @@ BENCH=${BENCH:-$HOME/bench}
 BAGS=${BAGS:-$BENCH/replay/bags}
 OUT=$BENCH/replay/$LABEL
 mkdir -p "$OUT"
+# Pinned and stock clocks are different measurements (jetperf, lhr_jetson).
+if command -v jetperf > /dev/null; then jetperf status > "$OUT/clocks.txt" 2>&1; fi
 cd "$HERE/../../ros2" || exit 2
 source scripts/_ros_env.sh; source install/setup.bash; source "$HERE/env.sh"
 export ROS_DOMAIN_ID=71   # keep replay traffic off any other ROS graph

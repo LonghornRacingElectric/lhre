@@ -68,6 +68,11 @@ scope and defers the repair.
 - **Name runs by setting, keep repeats.** A repeat at the same setting gets
   a `_run<N>` suffix. A bad run moves to `raw/discarded/` with the reason in
   its name and a line in the log, instead of being deleted.
+- **Record the clock state on the Jetson.** jet-sone runs at stock clocks
+  unless someone pins them with
+  [`jetperf`](../ros2/src/lhr_jetson/README.md), and pinned and stock
+  timings are different measurements. Put `jetperf status` in the log and
+  the README; the Orin benchmark scripts record it for you.
 - **Measure, then trust the sensor.** If a reference measurement (a tape)
   disagrees with the sensor by a constant offset, say so and report both.
 - **The README answers the question first,** in short, simple technical

@@ -170,7 +170,11 @@ every setting on exit.
   `GZ_IP=127.0.0.1` (#350), and no live graph tools attached.
 - **Gate.** [`run_pending.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-jetson-orin-benchmark/run_pending.sh)
   names the campaign after the current power mode and plant, holds a lock
-  and resumes after a reboot.
+  and resumes after a reboot. `CLOCKS=full` or `CLOCKS=gpu` holds the clocks
+  through [`jetperf`](../../ros2/src/lhr_jetson/README.md) for the whole
+  campaign (label suffix `-clocks-full`, `-clocks-gpu`), and a stock
+  campaign refuses to start while someone else holds them. `jet_bench.sh`
+  and `replay.sh` record `jetperf status` with every campaign.
   [`jet_bench.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-jetson-orin-benchmark/jet_bench.sh)
   is the 11/16 `bench.sh` protocol (machine record, `vmstat` every 5 s,
   `run_gate.sh` defaults) plus `tegrastats` every 1 s, per-process CPU every
@@ -192,7 +196,9 @@ To rerun, on the Orin with the workspace built: put the 10/4 recordings
 ```bash
 cd autonomy/testing/2026-12-02-jetson-orin-benchmark
 setsid nohup ./run_pending.sh gazebo > /dev/null 2>&1 < /dev/null &   # or ./fmu_gate.sh
+CLOCKS=full setsid nohup ./run_pending.sh fmu > /dev/null 2>&1 < /dev/null &   # pinned
 ./replay.sh
+jetperf run -- ./replay.sh MAXN-full   # pinned replay
 python3 jet_report.py ~/bench/jet-maxn-gazebo > campaigns.md
 ```
 
