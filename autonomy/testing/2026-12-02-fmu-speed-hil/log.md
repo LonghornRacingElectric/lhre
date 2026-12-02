@@ -13,3 +13,10 @@
 - **4:15 PM.** Stock again: pass, 513 s, 0.096x.
 - **4:24 PM.** Settings restored, container removed. hil cores verified at
   up to 2.9 GHz under `schedutil`, turbo on.
+- **4:37 PM.** Parallel batches, stock settings, same worktree and build.
+  Isolation checked on the live 4-run batch: each container saw only its own
+  `gz sim` and `ros2 launch`, loopback only, private IPC.
+- **4:50 PM.** 4 at once: 4 of 4 pass in 778 s.
+- **5:10 PM.** 8 at once: 8 of 8 pass in 1170 s.
+- **5:45 PM.** 12 at once: 12 of 12 pass in 2068 s, CPU saturated. All
+  containers removed.

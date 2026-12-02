@@ -4,7 +4,8 @@
 
 The FMU-plant gate runs at about 0.1x real time on hil and on the Orin, so
 the 21-run gate takes about three hours. What do Gazebo's real-time pacing
-and the CVODE tolerance cost, and how close can one run get to real time?
+and the CVODE tolerance cost, how close can one run get to real time, and
+how many runs can hil run at once without them interfering?
 
 ## Answer
 
@@ -26,9 +27,14 @@ and the CVODE tolerance cost, and how close can one run get to real time?
   compiles the model (in BobLib's FMU export, upstream) is the first thing
   to check.
 
-For gate turnaround, running the 21 runs in parallel matters more than any
-of these settings; hil has 48 threads for it. Per-run speed only matters
-for the bench rig, where real hardware cannot wait for the plant.
+- **Eight runs at once is hil's best throughput.** 24 runs in batches of 4,
+  8 and 12 all passed, with no safety trips and no run disturbing another.
+  Eight at once finished 26 runs an hour against 7 one at a time; twelve
+  saturated the CPU and fell back to 22. At eight, the full gate would take
+  under an hour instead of three (an estimate, not a measured gate).
+
+Per-run speed only matters for the bench rig, where real hardware cannot
+wait for the plant. For gate turnaround, parallel runs are the lever.
 
 ## Results
 
@@ -57,6 +63,36 @@ statistics cover every step of the run (about 2,480), not only the 4 to
 5 m/s band the [lhr_sim_fmu timing report](../../ros2/src/lhr_sim_fmu/README.md#gazebo-timing-report)
 uses for acceptance.
 
+## Parallel runs
+
+The same stock run, N copies at once, one container each.
+
+| Runs at once | Pass | Per-run sim speed | Runs per hour | Laps | Max CTE | CPU mean / peak | RAM peak | Load peak | GPU util peak / memory |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (the two stock runs above) | 2/2 | 0.095x | 6.9 | 35.216-35.219 s | 0.200-0.201 m | - | - | - | - |
+| 4 | 4/4 | 0.070x | 19.9 | 35.216-35.255 s | 0.199-0.226 m | 69% / 83% | 11 GB | 61 | 22% / 1.2 GB |
+| 8 | 8/8 | 0.046x | 26.1 | 35.215-35.218 s | 0.199-0.203 m | 87% / 96% | 20 GB | 155 | 35% / 2.3 GB |
+| 12 | 12/12 | 0.026x | 21.7 | 35.216-35.312 s | 0.199-0.240 m | 93% / 99% | 28 GB | 243 | 38% / 3.5 GB |
+
+- **The CPU is the limit.** Twelve runs saturate it and finish fewer runs an
+  hour than eight. RAM and the GPU never come close.
+- **The runs are isolated.** No run tripped safety or ended in an
+  emergency. `run_gate.sh`'s cleanup kills every `gz sim`,
+  `parameter_bridge` and launch parameter process it can see, and inside a
+  container it can see only its own: during the 4-run batch each container
+  saw one `gz sim`, one `ros2 launch` and about 31 processes, had only a
+  loopback interface, and had its own IPC namespace, `/tmp`, Gazebo
+  partition and ROS domain. Each run writes to its own folder of the shared
+  worktree.
+- **Load still moves the driving a little.** One run at 4 and one at 12
+  lapped up to 0.1 s slower with up to 0.04 m more cross-track error; all
+  passed. Lockstep holds Gazebo for the plant, not for the stack's nodes,
+  so a starved node answers a little later in sim time. At 8 the laps
+  matched the solo runs to 3 ms.
+- **Never run `run_gate.sh` on the hil host itself while containers run.**
+  On the host its cleanup sees every container's `gz sim` and kills them
+  all.
+
 ## Method
 
 [`fmuspeed.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-fmu-speed-hil/fmuspeed.sh)
@@ -74,6 +110,15 @@ symlinked build. They are put back at the end.
 [`fmuspeed_report.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-fmu-speed-hil/fmuspeed_report.py)
 writes the table and `results.csv`.
 
+[`fmupar.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-fmu-speed-hil/fmupar.sh)
+reuses that worktree with the stock settings and starts N containers at
+once (ROS domain 80 + i, partition `fmupar-<i>`, `--network none`), each
+running the same single gate run, while a sampler logs host CPU, memory,
+load and GPU every 15 s. Batches of 4, 8 and 12 ran one after another.
+[`fmupar_report.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-fmu-speed-hil/fmupar_report.py)
+writes the parallel table and `parallel.csv`. Runs per hour is batch size
+times 3600 over the slowest run in the batch.
+
 ## Setup
 
 - hil: two Xeon E5-2650 v4 (24 cores, 48 threads, 2.2 GHz, turbo to
@@ -88,9 +133,13 @@ writes the table and `results.csv`.
 
 - One run per setting, one course. The two stock runs differ by 12 s (2%).
 - Whether gz-sim honored `real_time_factor` 0 during lockstep's batched
-  steps was not checked separately. The conclusion holds either way: with
-  everything else at 28 ms per step, a 20 ms pacing floor cannot be what
-  limits it on this machine. On a much faster machine it could start to.
+  steps was not checked separately. If it did not, pacing may still hide
+  in the 28 ms of everything else, but that caps what it could ever save
+  here at about 14% of a step. On a much faster machine it could matter
+  more.
+- The parallel batches are one course, one run per container, and the
+  full-gate time is extrapolated from them. A real 21-run sharded gate on
+  hil has not been run.
 - hil's cores are from 2016, so its per-run speed is a low bound, not what
   a current desktop would do.
 - The Mac and cloud numbers are other people's runs with other FMU builds
@@ -99,11 +148,14 @@ writes the table and `results.csv`.
 ## Data
 
 On hil: `~/fmuspeed/autonomy/ros2/data/fmuspeed/<setting>/` (gate runs with
-bags, timing reports with every step) and `~/fmuspeed.log`. SharePoint
-upload pending.
+bags, timing reports with every step), `.../data/fmupar/n<N>/` (one folder
+per container, `host.csv` from the sampler), `~/fmuspeed.log` and
+`~/fmupar.log`. SharePoint upload pending.
 
 ## Files
 
 - [`results.csv`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-fmu-speed-hil/results.csv): one row per setting.
 - [`log.md`](log.md): what was run when.
-- `fmuspeed.sh`, `fmuspeed_report.py`: the run and the table.
+- [`parallel.csv`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-fmu-speed-hil/parallel.csv): one row per run, solo and parallel.
+- `fmuspeed.sh`, `fmuspeed_report.py`: the settings runs and their table.
+- `fmupar.sh`, `fmupar_report.py`: the parallel batches and their table.
