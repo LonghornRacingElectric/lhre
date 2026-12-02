@@ -28,8 +28,10 @@ AREAS = {
 # Areas built by Bazel, which never reads the viewer's npm app.
 _BAZEL_AREAS = {"bazel", "telemetry"}
 
-# Bazel ignores these (.bazelignore); every other path is a Bazel input.
-_OUTSIDE_BAZEL = re.compile(r"(autonomy|simulation)/")
+# Bazel ignores these (.bazelignore); every other path is a Bazel input,
+# except the root mkdocs.yml, which no target reads. Every new docs page
+# adds a nav line there, so that line alone must not run the Bazel jobs.
+_OUTSIDE_BAZEL = re.compile(r"(autonomy|simulation)/|mkdocs\.yml$")
 
 _VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
 # Inside the viewer, Bazel still reads Python (//apps/telemetry/analysis:
