@@ -1,0 +1,168 @@
+# Curated model for the autonomy architecture page (prototype).
+# People own the boxes and groups. tools/arch/arch.py derives the arrows from
+# the code and writes ARCHITECTURE.md. Edit this file, never the page.
+
+[diagram]
+title = "Autonomy stack (ROS 2), default wiring"
+lead = """
+Boxes are curated in architecture.toml. Every arrow is a topic that a node in
+one box publishes and a node in another box subscribes, read from the Python
+source. Launch-file remaps and per-mode switches are not shown yet.
+"""
+direction = "LR"
+strip_prefix = "/lhr/"
+# Topics with many readers are drawn once, as a rounded node, instead of one arrow per reader.
+hubs = ["/lhr/vehicle/odom", "/lhr/mission/status", "/lhr/vehicle/cmd", "/lhr/mission/emergency"]
+
+[extract]
+ros_src = "src"
+bridge_configs = ["src/lhr_gazebo/config"]
+
+[[group]]
+id = "stack"
+label = "Driverless stack (runs on the car)"
+
+[[group]]
+id = "sim"
+label = "Simulation and test harness"
+
+[[component]]
+id = "perception"
+label = "Perception"
+note = "LiDAR cones, camera colour, fusion"
+group = "stack"
+nodes = ["lhr_perception/*"]
+
+[[component]]
+id = "estimation"
+label = "State estimation"
+note = "EKF on IMU and wheel speeds"
+group = "stack"
+nodes = ["lhr_state_estimation/*"]
+
+[[component]]
+id = "planning"
+label = "Track builder"
+note = "centerline and skidpad planner"
+group = "stack"
+nodes = ["lhr_track_builder/*"]
+
+[[component]]
+id = "control"
+label = "Pure pursuit"
+group = "stack"
+nodes = ["lhr_control/*"]
+
+[[component]]
+id = "mission"
+label = "Mission manager"
+group = "stack"
+nodes = ["lhr_mission_manager/*"]
+
+[[component]]
+id = "safety"
+label = "Safety monitor"
+group = "stack"
+nodes = ["lhr_safety/*"]
+
+[[component]]
+id = "plant"
+label = "Vehicle plant"
+note = "kinematic, BobSim or FMU"
+group = "sim"
+nodes = ["lhr_sim_kinematic/*", "lhr_sim_bobsim/*", "lhr_sim_fmu/*"]
+
+[[component]]
+id = "sensors"
+label = "Simulated sensors"
+note = "cones, IMU, wheel speeds, LiDAR"
+group = "sim"
+nodes = ["lhr_sensor_sim/*", "lhr_lidar_sim/*"]
+
+[[component]]
+id = "gazebo"
+label = "Gazebo"
+note = "physics, GPU LiDAR, cameras via ros_gz_bridge"
+group = "sim"
+nodes = ["ros_gz_bridge/*"]
+
+[[component]]
+id = "track"
+label = "Track source"
+group = "sim"
+nodes = ["lhr_trackgen/*", "lhr_gazebo/world_cones"]
+
+[[component]]
+id = "gazebo_glue"
+label = "Gazebo adapters"
+note = "pose, joint commands, faults"
+group = "sim"
+nodes = ["lhr_gazebo/fmu_pose", "lhr_gazebo/joint_cmd_adapter", "lhr_gazebo/fault_injector"]
+
+[[component]]
+id = "scoring"
+label = "Metrics"
+group = "sim"
+nodes = ["lhr_metrics/*", "lhr_demo/*"]
+
+[[component]]
+id = "viz"
+label = "Visualization"
+nodes = ["lhr_vehicle/*", "lhr_gazebo/world_viz"]
+
+[[component]]
+id = "operator"
+label = "Operator CLI"
+external = true
+publishes = ["/lhr/mission/go", "/lhr/mission/reset"]
+
+[[view]]
+title = "Driving loop"
+lead = "How a lap runs in simulation: sense, estimate, plan, steer."
+components = ["gazebo", "sensors", "perception", "estimation", "planning", "control", "plant"]
+
+[[view]]
+title = "Mission and safety"
+lead = "Who can start, stop and abort a run."
+components = ["operator", "mission", "safety", "scoring", "control"]
+
+[hide]
+# Kept off the picture and out of the broken-wire check.
+topics = ["/clock", "/tf", "/tf_static", "/lhr/viewer/*", "/lhr/sim/provenance"]
+# Reads whose writer only appears after launch remaps. Launch extraction (phase 2) removes this list.
+unpaired = ["/lhr/vehicle/odom_truth", "/lhr/sim/plant_odom"]
+
+[[unresolved]]
+file = "autonomy/ros2/src/lhr_gazebo/lhr_gazebo/fault_injector.py"
+expr = "f.dst"
+reason = "Relays each topic in the fault table to its _raw twin. Launch splices them per fault mode."
+
+[[unresolved]]
+file = "autonomy/ros2/src/lhr_gazebo/lhr_gazebo/fault_injector.py"
+expr = "f.src"
+reason = "Same fault table as f.dst."
+
+[[unresolved]]
+file = "autonomy/ros2/src/lhr_gazebo/lhr_gazebo/fmu_pose.py"
+expr = "topic"
+reason = "Loops over the pose topics listed at the top of the class."
+
+[[unresolved]]
+file = "autonomy/ros2/src/lhr_metrics/lhr_metrics/metrics_node.py"
+expr = "self._truth_topic"
+reason = "Empty by default. Launch sets it to /lhr/vehicle/odom_truth when the EKF runs."
+
+[[unresolved]]
+file = "autonomy/ros2/src/lhr_track_builder/lhr_track_builder/skidpad_planner.py"
+expr = "self.get_parameter('cone_topic').value"
+reason = "Declared from the TOPIC_DEFAULTS dict. Default /lhr/sensor/cones_detected."
+
+[[unresolved]]
+file = "autonomy/ros2/src/lhr_track_builder/lhr_track_builder/skidpad_planner.py"
+expr = "self.get_parameter('color_topic').value"
+reason = "Declared from the TOPIC_DEFAULTS dict. Empty unless camera fusion runs."
+
+[[unresolved]]
+file = "autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_node.py"
+expr = "self.get_parameter('cone_topic').get_parameter_value().string_value"
+reason = "Default /lhr/sensor/cones_detected. Launch switches it to /lhr/perception/cones_classified in fusion mode."
