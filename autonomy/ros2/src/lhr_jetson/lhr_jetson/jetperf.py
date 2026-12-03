@@ -17,6 +17,9 @@ live in /run, so a reboot clears them along with the clocks.
 
 Stock is saved once per power mode, because jetson_clocks --restore writes
 absolute limits and a MAXN snapshot restored under 30 W would lift its caps.
+The snapshots live in /run too, so each boot saves them afresh and a stale
+one (a state left over from before a reboot or a JetPack upgrade) is never
+restored.
 Every command except `run` re-runs itself under `sudo -n` when not root, so
 all state is root's; `run` keeps CMD as the calling user and takes its hold
 through sudo. Stdlib only, so the file also runs alone from /usr/local/bin.
@@ -56,7 +59,7 @@ class Paths:
     def __init__(self, env=None):
         env = os.environ if env is None else env
         self.run = Path(env.get('JETPERF_RUN', '/run/jetperf'))
-        self.lib = Path(env.get('JETPERF_LIB', '/var/lib/jetperf'))
+        self.lib = Path(env.get('JETPERF_LIB', '/run/jetperf/stock'))
         self.gpu = Path(env.get('JETPERF_GPU', '/sys/devices/platform/17000000.gpu/devfreq_dev'))
         self.cpu = Path(env.get('JETPERF_CPU', '/sys/devices/system/cpu/cpu0/cpufreq'))
         self.nvpmodel = Path(env.get('JETPERF_NVPMODEL', '/var/lib/nvpmodel/status'))
@@ -303,8 +306,11 @@ class Jetperf:
                 proc.send_signal(signum)
 
         # Handlers go in before the hold, so a signal while it is taken cannot
-        # kill jetperf and leave the hold behind.
-        caught = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        # kill jetperf and leave the hold behind. A signal the caller ignores
+        # (nohup, a background job in a script) stays ignored, for jetperf and
+        # for the command, which inherits only ignored dispositions.
+        caught = [s for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+                  if signal.getsignal(s) != signal.SIG_IGN]
         before = {s: signal.signal(s, forward) for s in caught}
         try:
             self._as_root(['hold', name, '--pid', str(pid)] + flag,

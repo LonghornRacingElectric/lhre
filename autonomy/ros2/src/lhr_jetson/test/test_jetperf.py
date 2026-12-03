@@ -332,6 +332,20 @@ def test_run_reports_a_signal_death_like_a_shell(jet):
     assert jet.floors() == (GPU_STOCK, CPU_STOCK)
 
 
+@pytest.fixture
+def live_signals():
+    """Un-ignore the signals run handles, in case pytest started with them ignored."""
+    caught = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    before = {s: signal.getsignal(s) for s in caught}
+    for s in caught:
+        if before[s] == signal.SIG_IGN:
+            signal.signal(s, signal.default_int_handler if s == signal.SIGINT
+                          else signal.SIG_DFL)
+    yield
+    for s, handler in before.items():
+        signal.signal(s, handler)
+
+
 def signal_during_hold(monkeypatch, signum):
     """Make the hold send this process signum once it is taken."""
     real = jetperf.Jetperf.hold
@@ -346,8 +360,8 @@ def signal_during_hold(monkeypatch, signum):
 
 @pytest.mark.parametrize('signum,terminal', [
     (signal.SIGTERM, False), (signal.SIGHUP, False), (signal.SIGINT, True)])
-def test_a_signal_while_the_hold_is_taken_cancels_the_command(jet, monkeypatch, signum,
-                                                              terminal):
+def test_a_signal_while_the_hold_is_taken_cancels_the_command(jet, monkeypatch, live_signals,
+                                                              signum, terminal):
     monkeypatch.setattr(jetperf, '_in_terminal_foreground', lambda: terminal)
     signal_during_hold(monkeypatch, signum)
     marker = jet.root / 'ran'
@@ -374,14 +388,15 @@ SIGNAL_PARENT = textwrap.dedent("""
 """)
 
 
-def test_run_passes_sigterm_to_the_command(jet):
+def test_run_passes_sigterm_to_the_command(jet, live_signals):
     code = jet.perf().run([sys.executable, '-c', SIGNAL_PARENT, 'SIGTERM'], jetperf.FULL)
     assert code == 6
     assert jet.floors() == (GPU_STOCK, CPU_STOCK)
 
 
 @pytest.mark.parametrize('terminal,expected', [(False, 5), (True, 6)])
-def test_run_passes_sigint_only_off_the_terminal(jet, monkeypatch, terminal, expected):
+def test_run_passes_sigint_only_off_the_terminal(jet, monkeypatch, live_signals, terminal,
+                                                 expected):
     # At the terminal the command already got Ctrl-C from the process group,
     # so jetperf passing it on would deliver it twice. SIGTERM then ends it.
     monkeypatch.setattr(jetperf, '_in_terminal_foreground', lambda: terminal)
@@ -389,6 +404,23 @@ def test_run_passes_sigint_only_off_the_terminal(jet, monkeypatch, terminal, exp
                           jetperf.GPU)
     assert code == expected
     assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+
+
+def test_run_keeps_an_ignored_signal_ignored_for_the_command(jet, live_signals):
+    # What nohup sets up. Replacing it with a handler would hand the command
+    # the default action instead, and a closed terminal would kill it.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    check = ('import signal, sys; '
+             'sys.exit(0 if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN else 4)')
+    assert jet.perf().run([sys.executable, '-c', check], jetperf.FULL) == 0
+    assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+
+
+def test_snapshots_default_to_run_so_a_reboot_clears_them():
+    paths = jetperf.Paths(env={'JETPERF_ELEVATE': ''})
+    assert paths.lib.is_relative_to(Path('/run'))
+    assert paths.run.is_relative_to(Path('/run'))
 
 
 def test_terminal_foreground_check():

@@ -59,10 +59,12 @@ that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
 
 ## Gotchas
 
-- **Stock is saved per power mode.** The first hold in each mode stores the
-  stock clocks under `/var/lib/jetperf`. `jetson_clocks --restore` writes
-  absolute limits, so one mode's snapshot restored under another would undo
-  its caps. If `nvpmodel` reports no mode, `jetperf` refuses to save one.
+- **Stock is saved per power mode, per boot.** The first hold in each mode
+  stores the stock clocks under `/run/jetperf/stock`. `jetson_clocks
+  --restore` writes absolute limits, so one mode's snapshot restored under
+  another would undo its caps. Living in `/run`, a snapshot never outlives a
+  reboot, so nothing left over from an earlier boot or JetPack is restored.
+  If `nvpmodel` reports no mode, `jetperf` refuses to save one.
 - **A hand-run `jetson_clocks` blocks that first save**, since there is no
   stock left to save. `jetperf` refuses and says so; reboot first. Once the
   snapshot exists, `jetperf off` also undoes a hand pin.
@@ -73,7 +75,9 @@ that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
 - **`run` passes SIGTERM and SIGHUP to the command.** SIGINT it passes only
   when detached or in the background; at a terminal, Ctrl-C already reaches
   the command, and a second SIGINT makes `ros2 launch` kill instead of shut
-  down. A signal that lands before the command starts cancels it.
+  down. A signal that lands before the command starts cancels it. A signal
+  the caller ignores stays ignored for the command, so `nohup jetperf run`
+  works.
 - **A pin that fails partway is undone.** `jetson_clocks` writes many files
   and can die after some of them, so a failed pin restores stock before the
   error surfaces. If that restore fails too, the next `jetperf` call retries
