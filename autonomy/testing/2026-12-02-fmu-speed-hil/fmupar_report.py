@@ -46,8 +46,8 @@ def main():
                         r['max_cte'], r['max_pos_error'], r['emergency'], r['tripped']])
         return
     print('| Runs at once | Pass | Per-run sim speed | Runs per hour | Laps | Max CTE '
-          '| CPU mean / peak | RAM peak | Load peak | GPU util peak / mem |')
-    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+          '| Max EKF error | CPU mean / peak | RAM peak | Load peak | GPU util peak / memory |')
+    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
     for n in sorted({n for n, _, _ in data}):
         rows = [r for m, _, r in data if m == n]
         walls = [float(r['wall_s']) for r in rows]
@@ -56,10 +56,11 @@ def main():
         per_hour = 3600 / statistics.mean(walls) if n == 1 else n * 3600 / max(walls)
         laps = [float(r['lap_time_s']) for r in rows]
         ctes = [float(r['max_cte']) for r in rows]
+        ekfs = [float(r['max_pos_error']) for r in rows]
         h = ('-',) * 4 if n == 1 else host(root, n)
         print(f"| {n} | {sum(r['passed'] == 'True' for r in rows)}/{len(rows)} | {speed:.3f}x | "
               f'{per_hour:.1f} | {min(laps):.3f}-{max(laps):.3f} s | {min(ctes):.3f}-{max(ctes):.3f} m | '
-              f'{h[0]} | {h[1]} | {h[2]} | {h[3]} |')
+              f'{min(ekfs):.3f}-{max(ekfs):.3f} m | {h[0]} | {h[1]} | {h[2]} | {h[3]} |')
 
 
 if __name__ == '__main__':

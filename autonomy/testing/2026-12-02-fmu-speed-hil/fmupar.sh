@@ -19,6 +19,18 @@ if pgrep -af '[g]z sim|[r]os2 launch|[r]un_gate|[r]un_faults'; then say "busy, n
 grep -q 'tolerance=1e-6' "$WT/autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/plant.py" || { say "plant tolerance not stock"; exit 1; }
 grep -q '<real_time_factor>1.0<' "$WT/autonomy/ros2/src/lhr_gazebo/worlds/autocross_seed1.sdf" || { say "world not stock"; exit 1; }
 
+# Set only after the busy check, so a refused start leaves another batch's
+# containers alone. A killed batch must not leave gates running: the next
+# start would refuse, and a host run_gate.sh would kill their Gazebo.
+sp=
+cleanup() {
+    [ -n "$sp" ] && kill "$sp" 2> /dev/null
+    docker ps -aq --filter name=fmupar- | xargs -r docker rm -f > /dev/null 2>&1
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 sample() {  # $1 output file; runs until killed
     while true; do
         cpu=$(top -bn1 | awk '/^%Cpu/{print 100 - $8}')

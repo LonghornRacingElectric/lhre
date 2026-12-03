@@ -73,7 +73,7 @@ The same stock run, N copies at once, one container each.
 
 | Runs at once | Pass | Per-run sim speed | Runs per hour | Laps | Max CTE | Max EKF error | CPU mean / peak | RAM peak | Load peak | GPU util peak / memory |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 (the two stock runs above) | 2/2 | 0.095x | 6.9 | 35.216-35.219 s | 0.200-0.201 m | 0.070 m | - | - | - | - |
+| 1 (the two stock runs above) | 2/2 | 0.095x | 6.9 | 35.216-35.219 s | 0.200-0.201 m | 0.070-0.070 m | - | - | - | - |
 | 4 | 4/4 | 0.070x | 19.9 | 35.216-35.255 s | 0.199-0.226 m | 0.070-0.076 m | 69% / 83% | 11 GB | 61 | 22% / 1.2 GB |
 | 8 | 8/8 | 0.046x | 26.1 | 35.215-35.218 s | 0.199-0.203 m | 0.068-0.072 m | 87% / 96% | 20 GB | 155 | 35% / 2.3 GB |
 | 12 | 12/12 | 0.026x | 21.7 | 35.216-35.312 s | 0.199-0.240 m | 0.069-0.121 m | 93% / 99% | 28 GB | 243 | 38% / 3.5 GB |
