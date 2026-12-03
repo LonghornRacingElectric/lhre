@@ -1,7 +1,9 @@
 | Campaign | Mode | Gate | Speed (x RT) mean (min-max) | Gate wall | CPU busy (vmstat) | Busy cores mean / top core | GR3D mean / max | Rails W mean (GPU_SOC+CPU_CV+SYS_5V0) | Sum W mean / max | Max tj / any | OC start -> end | Max EKF / CTE |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | jet-maxn-fmu | MAXN | 21/21 | 0.10 (0.09-0.11) | 192 min | 54% | 6.4 / 77% | 3% / 57% | 3.1+8.1+5.1 | 16.3 / 21.3 | 56.8 / 56.8 C | oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 -> oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 | 0.125 / 0.349 m |
+| jet-maxn-fmu-clocks-full | MAXN | 21/21 | 0.11 (0.10-0.12) | 168 min | 54% | 6.5 / 76% | 1% / 16% | 5.4+8.9+5.5 | 19.8 / 25.4 | 68.5 / 68.5 C | oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 -> oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 | 0.110 / 0.349 m |
 | jet-maxn-gazebo-1bda421 | MAXN | 21/21 | 0.47 (0.43-0.58) | 45 min | 57% | 6.8 / 83% | 5% / 48% | 3.1+8.3+5.3 | 16.7 / 21.3 | 57.3 / 57.3 C | oc*_event_cnt= -> oc*_event_cnt= | 0.084 / 0.367 m |
+| jet-maxn-gazebo-clocks-full | MAXN | 21/21 | 0.57 (0.53-0.68) | 37 min | 57% | 6.8 / 85% | 2% / 11% | 5.7+9.1+5.7 | 20.5 / 25.0 | 61.2 / 61.2 C | oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 -> oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 | 0.091 / 0.360 m |
 | jet-30w-gazebo | MODE_30W | 21/21 | 0.29 (0.28-0.35) | 67 min | 72% | 5.7 / 89% | 6% / 44% | 3.1+3.8+5.1 | 12.0 / 22.7 | 51.8 / 51.9 C | oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 -> oc1_event_cnt=0 oc2_event_cnt=0 oc3_event_cnt=0 | 0.098 / 0.368 m |
 
 ### jet-maxn-fmu: runs
@@ -55,6 +57,57 @@ Total 6.96 cores; sim-only (gz, bridges, sensor models, runner, recorder, metric
 | score_gate.py | 0.11 |
 | skidpad_planner | 0.09 |
 
+### jet-maxn-fmu-clocks-full: runs
+
+| Run | Pass | Outcome | Speed | Lap (s) | 11/16 lap mean (n) | Delta (s) | Lap/ref | Max EKF | Max CTE |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| acceleration_r1 | yes | mission_finished | 0.10 |  |  |  |  | 0.0539 | 0.0047 |
+| acceleration_r2 | yes | mission_finished | 0.10 |  |  |  |  | 0.0489 | 0.0062 |
+| acceleration_r3 | yes | mission_finished | 0.10 |  |  |  |  | 0.0464 | 0.0054 |
+| autocross_s1_r1 | yes | lap | 0.11 | 35.1959 | 33.6057 (15) | +1.5902 | 1.04 | 0.0697 | 0.1992 |
+| autocross_s1_r2 | yes | lap | 0.11 | 35.2130 | 33.6057 (15) | +1.6073 | 1.04 | 0.0644 | 0.2000 |
+| autocross_s1_r3 | yes | lap | 0.11 | 35.2144 | 33.6057 (15) | +1.6087 | 1.04 | 0.0635 | 0.2028 |
+| autocross_s2_r1 | yes | lap | 0.11 | 35.4160 | 33.8048 (15) | +1.6112 | 1.04 | 0.0634 | 0.2594 |
+| autocross_s2_r2 | yes | lap | 0.11 | 35.4151 | 33.8048 (15) | +1.6103 | 1.04 | 0.0704 | 0.2475 |
+| autocross_s2_r3 | yes | lap | 0.11 | 35.4155 | 33.8048 (15) | +1.6107 | 1.04 | 0.0614 | 0.2547 |
+| autocross_s3_r1 | yes | lap | 0.11 | 35.3094 | 33.7192 (15) | +1.5902 | 1.04 | 0.0654 | 0.1852 |
+| autocross_s3_r2 | yes | lap | 0.11 | 35.3192 | 33.7192 (15) | +1.6000 | 1.04 | 0.0624 | 0.1861 |
+| autocross_s3_r3 | yes | lap | 0.11 | 35.3225 | 33.7192 (15) | +1.6033 | 1.04 | 0.0567 | 0.1899 |
+| autocross_s4_r1 | yes | lap | 0.11 | 34.8654 | 33.2604 (15) | +1.6050 | 1.04 | 0.0580 | 0.2172 |
+| autocross_s4_r2 | yes | lap | 0.11 | 34.8438 | 33.2604 (15) | +1.5834 | 1.04 | 0.0574 | 0.2274 |
+| autocross_s4_r3 | yes | lap | 0.11 | 34.8634 | 33.2604 (15) | +1.6030 | 1.04 | 0.0579 | 0.2254 |
+| autocross_s5_r1 | yes | lap | 0.11 | 36.1781 | 34.5403 (15) | +1.6378 | 1.04 | 0.0666 | 0.2571 |
+| autocross_s5_r2 | yes | lap | 0.11 | 36.1601 | 34.5403 (15) | +1.6198 | 1.04 | 0.0683 | 0.2886 |
+| autocross_s5_r3 | yes | lap | 0.11 | 36.1782 | 34.5403 (15) | +1.6379 | 1.04 | 0.0720 | 0.2553 |
+| skidpad_r1 | yes | mission_finished | 0.12 |  |  |  |  | 0.1014 | 0.3451 |
+| skidpad_r2 | yes | mission_finished | 0.12 |  |  |  |  | 0.1102 | 0.3489 |
+| skidpad_r3 | yes | mission_finished | 0.12 |  |  |  |  | 0.1030 | 0.3480 |
+
+### jet-maxn-fmu-clocks-full: average cores per process while runs are live (157 min)
+
+Total 6.72 cores; sim-only (gz, bridges, sensor models, runner, recorder, metrics, actuator adapter, static TF) 2.31; stack 4.41.
+
+| Process | Avg cores |
+| --- | --- |
+| sim_node | 0.94 |
+| gz sim (server) | 0.56 |
+| fmu_pose | 0.52 |
+| safety_node | 0.48 |
+| camera_lidar_fusion | 0.48 |
+| mission_manager | 0.43 |
+| pursuit_node | 0.39 |
+| lidar_cone_detector | 0.39 |
+| lidar_sim | 0.37 |
+| ekf_node | 0.35 |
+| watch_run.py | 0.35 |
+| metrics_node | 0.35 |
+| track_builder | 0.29 |
+| parameter_bridge | 0.28 |
+| static_transform_publisher | 0.28 |
+| ros2 /opt/ros/jazzy/bin/ros2 | 0.12 |
+| skidpad_planner | 0.08 |
+| score_gate.py | 0.06 |
+
 ### jet-maxn-gazebo-1bda421: runs
 
 | Run | Pass | Outcome | Speed | Lap (s) | 11/16 lap mean (n) | Delta (s) | Lap/ref | Max EKF | Max CTE |
@@ -105,6 +158,57 @@ Total 8.02 cores; sim-only (gz, bridges, sensor models, runner, recorder, metric
 | score_gate.py | 0.20 |
 | ros2 /opt/ros/jazzy/bin/ros2 | 0.16 |
 | skidpad_planner | 0.10 |
+
+### jet-maxn-gazebo-clocks-full: runs
+
+| Run | Pass | Outcome | Speed | Lap (s) | 11/16 lap mean (n) | Delta (s) | Lap/ref | Max EKF | Max CTE |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| acceleration_r1 | yes | mission_finished | 0.54 |  |  |  |  | 0.0669 | 0.0039 |
+| acceleration_r2 | yes | mission_finished | 0.53 |  |  |  |  | 0.0595 | 0.0062 |
+| acceleration_r3 | yes | mission_finished | 0.54 |  |  |  |  | 0.0643 | 0.0059 |
+| autocross_s1_r1 | yes | lap | 0.55 | 33.6207 | 33.6057 (15) | +0.0150 | 0.99 | 0.0781 | 0.2038 |
+| autocross_s1_r2 | yes | lap | 0.56 | 33.6189 | 33.6057 (15) | +0.0132 | 0.99 | 0.0594 | 0.2126 |
+| autocross_s1_r3 | yes | lap | 0.56 | 33.6219 | 33.6057 (15) | +0.0162 | 0.99 | 0.0647 | 0.2080 |
+| autocross_s2_r1 | yes | lap | 0.55 | 33.8137 | 33.8048 (15) | +0.0089 | 0.99 | 0.0539 | 0.2185 |
+| autocross_s2_r2 | yes | lap | 0.56 | 33.8137 | 33.8048 (15) | +0.0089 | 0.99 | 0.0548 | 0.2091 |
+| autocross_s2_r3 | yes | lap | 0.56 | 33.8166 | 33.8048 (15) | +0.0118 | 0.99 | 0.0551 | 0.2112 |
+| autocross_s3_r1 | yes | lap | 0.55 | 33.7273 | 33.7192 (15) | +0.0081 | 0.99 | 0.0745 | 0.1763 |
+| autocross_s3_r2 | yes | lap | 0.54 | 33.7279 | 33.7192 (15) | +0.0087 | 0.99 | 0.0587 | 0.1749 |
+| autocross_s3_r3 | yes | lap | 0.55 | 33.7291 | 33.7192 (15) | +0.0099 | 0.99 | 0.0648 | 0.1745 |
+| autocross_s4_r1 | yes | lap | 0.56 | 33.2750 | 33.2604 (15) | +0.0146 | 0.99 | 0.0667 | 0.2143 |
+| autocross_s4_r2 | yes | lap | 0.56 | 33.2751 | 33.2604 (15) | +0.0147 | 0.99 | 0.0592 | 0.2111 |
+| autocross_s4_r3 | yes | lap | 0.56 | 33.2739 | 33.2604 (15) | +0.0135 | 0.99 | 0.0864 | 0.2186 |
+| autocross_s5_r1 | yes | lap | 0.55 | 34.5569 | 34.5403 (15) | +0.0166 | 0.99 | 0.0598 | 0.2325 |
+| autocross_s5_r2 | yes | lap | 0.54 | 34.5545 | 34.5403 (15) | +0.0142 | 0.99 | 0.0537 | 0.2150 |
+| autocross_s5_r3 | yes | lap | 0.55 | 34.5572 | 34.5403 (15) | +0.0169 | 0.99 | 0.0598 | 0.2173 |
+| skidpad_r1 | yes | mission_finished | 0.68 |  |  |  |  | 0.0782 | 0.3602 |
+| skidpad_r2 | yes | mission_finished | 0.68 |  |  |  |  | 0.0887 | 0.3600 |
+| skidpad_r3 | yes | mission_finished | 0.67 |  |  |  |  | 0.0913 | 0.3562 |
+
+### jet-maxn-gazebo-clocks-full: average cores per process while runs are live (29 min)
+
+Total 8.16 cores; sim-only (gz, bridges, sensor models, runner, recorder, metrics, actuator adapter, static TF) 4.10; stack 4.06.
+
+| Process | Avg cores |
+| --- | --- |
+| gz sim (server) | 1.17 |
+| camera_lidar_fusion | 0.81 |
+| safety_node | 0.62 |
+| lidar_sim | 0.53 |
+| lidar_cone_detector | 0.51 |
+| mission_manager | 0.49 |
+| pursuit_node | 0.46 |
+| joint_cmd_adapter | 0.44 |
+| ekf_node | 0.44 |
+| watch_run.py | 0.40 |
+| track_builder | 0.40 |
+| metrics_node | 0.40 |
+| inertial_sim | 0.35 |
+| parameter_bridge | 0.33 |
+| static_transform_publisher | 0.32 |
+| score_gate.py | 0.23 |
+| ros2 /opt/ros/jazzy/bin/ros2 | 0.16 |
+| skidpad_planner | 0.11 |
 
 ### jet-30w-gazebo: runs
 
