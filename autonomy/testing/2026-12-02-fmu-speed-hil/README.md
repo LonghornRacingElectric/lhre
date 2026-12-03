@@ -30,7 +30,9 @@ how many runs can hil run at once without them interfering?
   to check.
 
 - **Eight runs at once is hil's best throughput.** 24 runs in batches of 4,
-  8 and 12 all passed, with no safety trips and no run disturbing another.
+  8 and 12 all passed with no safety trips, and no run could reach another's
+  processes. CPU contention still shifted the worst run at 12 (EKF error
+  0.12 m against about 0.07 m, [below](#parallel-runs)); at 8 nothing moved.
   Eight at once finished 26 runs an hour against 7 one at a time; twelve
   saturated the CPU and fell back to 22. At eight, the full gate would take
   under an hour instead of three (an estimate, not a measured gate).
@@ -69,12 +71,12 @@ uses for acceptance.
 
 The same stock run, N copies at once, one container each.
 
-| Runs at once | Pass | Per-run sim speed | Runs per hour | Laps | Max CTE | CPU mean / peak | RAM peak | Load peak | GPU util peak / memory |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 (the two stock runs above) | 2/2 | 0.095x | 6.9 | 35.216-35.219 s | 0.200-0.201 m | - | - | - | - |
-| 4 | 4/4 | 0.070x | 19.9 | 35.216-35.255 s | 0.199-0.226 m | 69% / 83% | 11 GB | 61 | 22% / 1.2 GB |
-| 8 | 8/8 | 0.046x | 26.1 | 35.215-35.218 s | 0.199-0.203 m | 87% / 96% | 20 GB | 155 | 35% / 2.3 GB |
-| 12 | 12/12 | 0.026x | 21.7 | 35.216-35.312 s | 0.199-0.240 m | 93% / 99% | 28 GB | 243 | 38% / 3.5 GB |
+| Runs at once | Pass | Per-run sim speed | Runs per hour | Laps | Max CTE | Max EKF error | CPU mean / peak | RAM peak | Load peak | GPU util peak / memory |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (the two stock runs above) | 2/2 | 0.095x | 6.9 | 35.216-35.219 s | 0.200-0.201 m | 0.070 m | - | - | - | - |
+| 4 | 4/4 | 0.070x | 19.9 | 35.216-35.255 s | 0.199-0.226 m | 0.070-0.076 m | 69% / 83% | 11 GB | 61 | 22% / 1.2 GB |
+| 8 | 8/8 | 0.046x | 26.1 | 35.215-35.218 s | 0.199-0.203 m | 0.068-0.072 m | 87% / 96% | 20 GB | 155 | 35% / 2.3 GB |
+| 12 | 12/12 | 0.026x | 21.7 | 35.216-35.312 s | 0.199-0.240 m | 0.069-0.121 m | 93% / 99% | 28 GB | 243 | 38% / 3.5 GB |
 
 - **The CPU is the limit.** Twelve runs saturate it and finish fewer runs an
   hour than eight. RAM and the GPU never come close.
@@ -86,11 +88,15 @@ The same stock run, N copies at once, one container each.
   loopback interface, and had its own IPC namespace, `/tmp`, Gazebo
   partition and ROS domain. Each run writes to its own folder of the shared
   worktree.
-- **Load still moves the driving a little.** One run at 4 and one at 12
-  lapped up to 0.1 s slower with up to 0.04 m more cross-track error; all
-  passed. Lockstep holds Gazebo for the plant, not for the stack's nodes,
-  so a starved node answers a little later in sim time. At 8 the laps
-  matched the solo runs to 3 ms.
+- **Load still moves the driving.** One run at 4 lapped 0.04 s slower with
+  0.03 m more cross-track error. One run at 12 lapped 0.1 s slower with
+  0.04 m more cross-track error, and its max EKF error rose to 0.121 m
+  against 0.068 to 0.076 m in the other 23 runs, about 70% more (the gate's
+  limit is 0.5 m). All passed. Lockstep holds Gazebo for the plant, not for
+  the stack's nodes, so a starved node answers later in sim time. At 8 every
+  run matched the solo runs: laps to 3 ms, EKF error 0.068 to 0.072 m. A
+  saturated batch is slower and also less like a solo run, a second reason
+  to stop at 8.
 - **Never run `run_gate.sh` on the hil host itself while containers run.**
   On the host its cleanup sees every container's `gz sim` and kills them
   all.
