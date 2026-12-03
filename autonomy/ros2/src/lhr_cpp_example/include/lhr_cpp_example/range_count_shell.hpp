@@ -10,9 +10,10 @@
 
 namespace lhr_cpp_example {
 
-// Copies a cloud's x, y and z into out as packed floats, whatever the cloud's
-// point layout. out keeps its capacity, so steady-state callbacks don't
-// allocate. Throws std::runtime_error if the cloud has no x, y and z fields.
+// Copies a cloud's x, y and z into out as packed floats, wherever those
+// fields sit in the point. out keeps its capacity, so steady-state callbacks
+// don't allocate. Throws std::runtime_error unless x, y and z are float32
+// fields inside the point and the data is exactly width * height points.
 void cloud_to_xyz(const sensor_msgs::msg::PointCloud2& cloud,
                   std::vector<float>& out);
 

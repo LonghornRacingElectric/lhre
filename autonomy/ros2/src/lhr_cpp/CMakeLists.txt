@@ -20,7 +20,9 @@ if(BUILD_TESTING)
   set(_cases ${CMAKE_CURRENT_BINARY_DIR}/cmake_cases)
   file(WRITE ${_cases}/prefix.cmake
     "set(CMAKE_PREFIX_PATH \"${_prefix}\" CACHE STRING \"\")\n")
-  foreach(case core_links_ros core_links_ros_later core_includes_ros plain_core)
+  set(_failing core_links_ros core_links_ros_later core_includes_ros
+    core_links_ros_transitively core_includes_ros_transitively)
+  foreach(case ${_failing} plain_core)
     add_test(NAME cmake_${case}
       COMMAND ${CMAKE_COMMAND}
         -C ${_cases}/prefix.cmake
@@ -28,9 +30,14 @@ if(BUILD_TESTING)
         -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/${case}
         -B ${_cases}/${case})
   endforeach()
-  foreach(case core_links_ros core_links_ros_later core_includes_ros)
+  foreach(case ${_failing})
     set_tests_properties(cmake_${case} PROPERTIES
       PASS_REGULAR_EXPRESSION "a core must not")
+  endforeach()
+  # The transitive cases must name the helper that carried ROS in.
+  foreach(case core_links_ros_transitively core_includes_ros_transitively)
+    set_tests_properties(cmake_${case} PROPERTIES
+      PASS_REGULAR_EXPRESSION "a core must not [a-z]+ ROS, but helper")
   endforeach()
   set_tests_properties(cmake_plain_core PROPERTIES
     FAIL_REGULAR_EXPRESSION "a core must not")

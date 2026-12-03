@@ -42,13 +42,14 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
 3. **Shell.** One `lhr_add_shell` call: `PLUGIN <package>::<Name>`,
    `EXECUTABLE <python executable>_cpp`. Declare each parameter from the core
    struct's default, take messages as `ConstSharedPtr`, convert, call the
-   core, publish. No logic beyond that. One single-threaded executor per node:
+   core, publish. Validate a message before reading it the way the example's
+   `cloud_to_xyz` does: ROS's point-cloud iterators check nothing. No logic beyond that. One single-threaded executor per node:
    no reentrant callback groups or threads in the shell.
 4. **Shell tests.** Parameter names, defaults and overrides, and message
    decoding, as in `test_range_count_shell.cpp`. Construct the node and call
    functions directly; don't spin an executor or wait on discovery.
 5. **Binding.** One `lhr_add_binding(<package>_core ...)` call. Arrays come
-   in through `py::buffer` with the format and row-major checks from the
+   in through `py::buffer` with the format, shape and row-major checks from the
    example's `binding.cpp`, never pybind11's NumPy or Eigen headers.
 6. **Parity.** Run the node's Python tests against the binding, and replay
    recorded inputs through both versions with the parity harness

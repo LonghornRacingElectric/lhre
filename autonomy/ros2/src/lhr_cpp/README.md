@@ -25,13 +25,17 @@ warning set (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion
 | `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling |
 
 **A core can't use ROS.** `lhr_add_core` fails the configure step if a core
-links anything ROS (`rclcpp`, `rcutils`, `rmw`, `rosidl`, `tf2`, any `_msgs`)
-or has a ROS include directory. It checks when the core is declared and again
-when the directory finishes, so a `target_link_libraries()` added later is
-caught too. With no ROS include paths, a ROS header in a core doesn't compile
-either. `test/cmake/` holds three projects that break the rule and one that
-doesn't; the tests configure each and expect the rule's message, so the check
-can't silently stop working.
+links anything ROS (`rclcpp`, `rcutils`, `rmw`, `rosidl`, `tf2`, any `_msgs`,
+any library under `/opt/ros/`) or has a ROS include directory, either itself
+or through any target it links. So a helper library that links `rclcpp`, or a
+ROS package such as `cv_bridge` whose name matches nothing on that list,
+still fails. It checks when the core is declared and again when the directory
+finishes, so a `target_link_libraries()` added later is caught too. With no
+ROS include paths, a ROS header in a core doesn't compile either.
+`test/cmake/` holds five projects that break the rule (directly, late, and
+through a helper) and one with an ordinary dependency that doesn't; the tests
+configure each and expect the rule's message, so the check can't silently
+stop working.
 
 `-DLHR_WERROR=OFF` turns warnings back into warnings for a local experiment
 on a newer compiler. CI builds with the default.
@@ -40,10 +44,12 @@ on a newer compiler. CI builds with the default.
 
 - **Bindings take arrays as `py::buffer`.** The Docker images run NumPy 2 and
   apt's pybind11 2.11 crashes when its NumPy or Eigen support meets NumPy 2.
-  The buffer protocol works with NumPy 1 and 2. Check the format and that the
-  whole buffer is one row-major block, not only the last stride: a column
-  slice like `points[:, :2]` passes a last-stride check and reads the wrong
-  memory. `lhr_cpp_example/src/binding.cpp` has the checks to copy.
+  The buffer protocol works with NumPy 1 and 2. Check the format, the shape,
+  and that the whole buffer is one row-major block, not only the last stride.
+  A column slice like `points[:, :2]` passes a last-stride check and reads
+  the wrong memory, and a dense `(N, 2)` array passes everything but the
+  shape check and gives a wrong answer. `lhr_cpp_example/src/binding.cpp` has
+  the checks to copy.
 - `lhr_add_binding` is a macro, not a function. The `PYTHONPATH` hook for the
   installed module has to be registered in the package's own scope, where
   `ament_package()` reads it; registered inside a function it vanished and

@@ -41,16 +41,37 @@ def test_applies_the_sensor_transform():
     assert core.count_in_range(at_sensor, core.RangeConfig(), sensor_to_vehicle) == 1
 
 
+def test_accepts_flat_points():
+    points = _points()
+    assert core.count_in_range(points.ravel(), core.RangeConfig()) == _reference_count(points)
+
+
 def test_rejects_float64_points():
     with pytest.raises(ValueError):
         core.count_in_range(_points().astype(np.float64), core.RangeConfig())
 
 
 def test_rejects_non_contiguous_points():
+    # Every other row: the right shape and dtype, but with gaps in memory.
     with pytest.raises(ValueError):
-        core.count_in_range(_points()[:, :2], core.RangeConfig())
+        core.count_in_range(_points()[::2], core.RangeConfig())
 
 
-def test_rejects_a_wrong_sized_transform():
+@pytest.mark.parametrize('points', [
+    np.ascontiguousarray(_points()[:, :2]),
+    np.zeros(7, dtype=np.float32),
+    np.zeros((2, 3, 3), dtype=np.float32),
+], ids=['dense-n-by-2', 'flat-not-triples', 'three-d'])
+def test_rejects_points_of_the_wrong_shape(points):
     with pytest.raises(ValueError):
-        core.count_in_range(_points(), core.RangeConfig(), np.eye(3))
+        core.count_in_range(points, core.RangeConfig())
+
+
+@pytest.mark.parametrize('matrix', [
+    np.eye(3),
+    np.eye(4).ravel(),
+    np.eye(4).reshape(2, 8),
+], ids=['3x3', 'flat-16', '2x8'])
+def test_rejects_a_transform_that_is_not_4x4(matrix):
+    with pytest.raises(ValueError):
+        core.count_in_range(_points(), core.RangeConfig(), matrix)

@@ -27,11 +27,16 @@ bool row_major(const py::buffer_info& info) {
   return true;
 }
 
+// Points arrive as (N, 3) or flat (3N,). Without the shape check a dense
+// (N, 2) array would be read as xyz triples and give a wrong answer silently.
 std::span<const float> points_view(const py::buffer& xyz) {
   const py::buffer_info info = xyz.request();
-  if (info.format != py::format_descriptor<float>::format() ||
+  const bool shape_ok = (info.ndim == 2 && info.shape[1] == 3) ||
+                        (info.ndim == 1 && info.shape[0] % 3 == 0);
+  if (info.format != py::format_descriptor<float>::format() || !shape_ok ||
       !row_major(info)) {
-    throw std::invalid_argument("xyz must be a contiguous float32 array");
+    throw std::invalid_argument(
+        "xyz must be a contiguous float32 array of shape (N, 3) or (3N,)");
   }
   return {static_cast<const float*>(info.ptr),
           static_cast<std::size_t>(info.size)};
@@ -44,7 +49,8 @@ Eigen::Isometry3d transform_from(const py::object& matrix) {
   }
   const py::buffer_info info = matrix.cast<py::buffer>().request();
   if (info.format != py::format_descriptor<double>::format() ||
-      info.size != 16 || !row_major(info)) {
+      info.ndim != 2 || info.shape[0] != 4 || info.shape[1] != 4 ||
+      !row_major(info)) {
     throw std::invalid_argument(
         "sensor_to_vehicle must be a contiguous 4x4 float64 array");
   }

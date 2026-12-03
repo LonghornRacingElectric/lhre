@@ -8,8 +8,11 @@ set(_LHR_WARNINGS
   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
   -Wold-style-cast -Wnon-virtual-dtor -Woverloaded-virtual -Wdouble-promotion)
 
-# Anything a core links or includes that matches this brings ROS in.
-set(_LHR_ROS_LINK "rclcpp|rcutils|rmw|rosidl|ament_|tf2|_msgs|builtin_interfaces")
+# Anything a core links or includes, directly or through other targets, that
+# matches these brings ROS in. The /opt/ros/ paths catch every installed ROS
+# package, including ones whose target names match nothing above them.
+set(_LHR_ROS_LINK
+  "rclcpp|rcutils|rmw|rosidl|ament_|tf2|_msgs|builtin_interfaces|/opt/ros/")
 set(_LHR_ROS_INCLUDE "/opt/ros/|/include/rclcpp")
 
 find_package(rclcpp REQUIRED)
@@ -26,34 +29,60 @@ function(_lhr_apply_flags target)
   endif()
 endfunction()
 
-# Fails the configure step if a core links or includes ROS. Runs when the
-# core is declared and again when the directory finishes, which catches a
+# Fails the configure step if a core links or includes ROS, directly or
+# through any target it links, so a helper library that links rclcpp, or a
+# ROS package with an unfamiliar name, can't carry ROS in. Runs when the core
+# is declared and again when the directory finishes, which catches a
 # target_link_libraries() added after lhr_add_core().
-function(_lhr_check_core target)
-  foreach(prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
-    get_target_property(libs ${target} ${prop})
-    if(libs)
+function(_lhr_check_core core)
+  set(queue ${core})
+  set(seen "")
+  while(queue)
+    list(POP_FRONT queue item)
+    if(item IN_LIST seen)
+      continue()
+    endif()
+    list(APPEND seen ${item})
+    # A dependency only passes on what it exports.
+    if(item STREQUAL core)
+      set(link_props LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+      set(include_props INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+    else()
+      set(link_props INTERFACE_LINK_LIBRARIES)
+      set(include_props INTERFACE_INCLUDE_DIRECTORIES)
+    endif()
+    foreach(prop IN LISTS link_props)
+      get_target_property(libs ${item} ${prop})
+      if(NOT libs)
+        continue()
+      endif()
       foreach(lib IN LISTS libs)
+        # CMake writes a static library's private dependencies this way.
+        string(REGEX REPLACE "^\\$<LINK_ONLY:(.*)>$" "\\1" lib "${lib}")
         if(lib MATCHES "${_LHR_ROS_LINK}")
           message(FATAL_ERROR
-            "lhr_add_core(${target}): a core must not link ROS, but it links "
-            "${lib}. Move ROS code into the shell (ADR-020).")
+            "lhr_add_core(${core}): a core must not link ROS, but ${item} "
+            "links ${lib}. Move ROS code into the shell (ADR-020).")
+        endif()
+        if(TARGET "${lib}")
+          list(APPEND queue "${lib}")
         endif()
       endforeach()
-    endif()
-  endforeach()
-  foreach(prop INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
-    get_target_property(dirs ${target} ${prop})
-    if(dirs)
+    endforeach()
+    foreach(prop IN LISTS include_props)
+      get_target_property(dirs ${item} ${prop})
+      if(NOT dirs)
+        continue()
+      endif()
       foreach(dir IN LISTS dirs)
         if(dir MATCHES "${_LHR_ROS_INCLUDE}")
           message(FATAL_ERROR
-            "lhr_add_core(${target}): a core must not include ROS, but it "
+            "lhr_add_core(${core}): a core must not include ROS, but ${item} "
             "includes ${dir}. Move ROS code into the shell (ADR-020).")
         endif()
       endforeach()
-    endif()
-  endforeach()
+    endforeach()
+  endwhile()
 endfunction()
 
 # lhr_add_core(<target> SOURCES <files>... [LINK <targets>...]
