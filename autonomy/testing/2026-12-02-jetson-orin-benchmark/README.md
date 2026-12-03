@@ -216,8 +216,9 @@ every setting on exit.
   names the campaign after the current power mode and plant, holds a lock
   and resumes after a reboot. `CLOCKS=full` or `CLOCKS=gpu` holds the clocks
   through [`jetperf`](../../ros2/src/lhr_jetson/README.md) for the whole
-  campaign (label suffix `-clocks-full`, `-clocks-gpu`), and a stock
-  campaign refuses to start while someone else holds them. `jet_bench.sh`
+  campaign (label suffix `-clocks-full`, `-clocks-gpu`). Every campaign
+  refuses to start unless the clocks are at stock: not held by someone else,
+  not pinned by hand. `jet_bench.sh`
   and `replay.sh` record `jetperf status` with every campaign.
   [`jet_bench.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-02-jetson-orin-benchmark/jet_bench.sh)
   is the 11/16 `bench.sh` protocol (machine record, `vmstat` every 5 s,

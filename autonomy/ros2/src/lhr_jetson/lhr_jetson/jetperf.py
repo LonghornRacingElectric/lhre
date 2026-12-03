@@ -233,6 +233,13 @@ class Jetperf:
                 hold.update(pid=pid, start=self._start_time(pid))
                 if hold['start'] is None:
                     raise SystemExit(f'jetperf: no process {pid} to hold for')
+            # jetperf@X and jetperf-gpu@X share the name X. Overwriting would
+            # quietly change the clocks under the first, and one release
+            # would end both.
+            other = self.holds().get(name)
+            if other is not None and other['mode'] != mode:
+                raise SystemExit(f"jetperf: hold {name} is already {other['mode']}; "
+                                 'release it first or use another name')
             _write_atomic(path, json.dumps(hold))
             try:
                 return self.reconcile()

@@ -41,7 +41,9 @@ boot on purpose. Nothing calls them yet. The plan is for the mission manager
 to start one on READY, before the go signal, and stop it only once the car
 is stopped or the stack shuts down. Never on the EMERGENCY transition
 itself: the clocks must not change while the car is braking. A failed pin
-must cost only latency, never the mission.
+must cost only latency, never the mission. `jetperf@X` and `jetperf-gpu@X`
+share the hold name X, so the second to start is refused rather than
+changing the first's clocks; give each holder its own name.
 
 ## Install on a Jetson
 
@@ -64,7 +66,11 @@ that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
   --restore` writes absolute limits, so one mode's snapshot restored under
   another would undo its caps. Living in `/run`, a snapshot never outlives a
   reboot, so nothing left over from an earlier boot or JetPack is restored.
-  If `nvpmodel` reports no mode, `jetperf` refuses to save one.
+  If `nvpmodel` reports no mode, `jetperf` refuses to save one. Within a
+  boot, the first hold saves whatever it finds, and only pinned floors are
+  refused. Don't take it while the memory clock is capped or cores are
+  offlined by hand (`garage_idle.sh` undoes both before it exits); if that
+  happened, reboot.
 - **A hand-run `jetson_clocks` blocks that first save**, since there is no
   stock left to save. `jetperf` refuses and says so; reboot first. Once the
   snapshot exists, `jetperf off` also undoes a hand pin.

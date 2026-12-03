@@ -33,10 +33,14 @@ case "$CLOCKS" in
     *) echo "CLOCKS must be stock, full or gpu" >&2; exit 2 ;;
 esac
 if command -v jetperf > /dev/null; then
-    held=$(jetperf status | sed -n 's/^clocks: \([a-z]*\).*/\1/p')
-    if [ "$CLOCKS" = stock ] && [ "$held" != stock ]; then
-        echo "clocks are held ($held); a stock campaign would measure the wrong thing" >&2
-        jetperf status >&2
+    # Start only from stock, whatever CLOCKS asks for: a teammate's stronger
+    # hold or a hand-run jetson_clocks would run the campaign at clocks its
+    # label does not name.
+    st=$(jetperf status 2>&1)
+    held=$(sed -n 's/^clocks: \([a-z]*\).*/\1/p' <<< "$st")
+    if [ "$held" != stock ] || grep -q 'pinned outside jetperf' <<< "$st"; then
+        echo "clocks are not at stock ($held); a CLOCKS=$CLOCKS campaign would be mislabelled" >&2
+        echo "$st" >&2
         exit 1
     fi
 elif [ "$CLOCKS" != stock ]; then

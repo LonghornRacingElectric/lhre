@@ -157,6 +157,17 @@ def test_holding_twice_does_not_rerun_jetson_clocks(jet):
     assert jet.floors() == (GPU_MAX, CPU_MAX)
 
 
+def test_a_second_mode_under_the_same_name_is_refused(jet):
+    # jetperf@mission then jetperf-gpu@mission.
+    perf = jet.perf()
+    perf.hold('mission', jetperf.FULL)
+    with pytest.raises(SystemExit, match='already full'):
+        perf.hold('mission', jetperf.GPU)
+    assert jet.floors() == (GPU_MAX, CPU_MAX)
+    assert perf.holds()['mission']['mode'] == jetperf.FULL
+    assert perf.release('mission') == jetperf.STOCK
+
+
 def test_stock_is_saved_once_per_power_mode(jet):
     perf = jet.perf()
     perf.hold('a', jetperf.FULL)
