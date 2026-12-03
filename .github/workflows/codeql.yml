@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   codeql:
-    name: CodeQL
+    name: CodeQL scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,7 +30,7 @@ jobs:
       - uses: github/codeql-action/analyze@v4
 
   codeql-cpp:
-    name: CodeQL (C/C++)
+    name: CodeQL scan (C/C++)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
