@@ -207,6 +207,16 @@ unit tests, and generated-track regressions for the LiDAR centerline. These
 regressions use idealized cone visibility; they do not establish that the
 vehicle completes a live Gazebo autocross lap.
 
+`lhr_safety`, `lhr_state_estimation`, `lhr_control`, `lhr_mission_manager`
+and `lhr_track_builder` build with `ament_cmake`, so each node's C++ core and
+shell can join its package
+([ADR-020](../../docs/architecture/020-cpp-node-packages.md)). Their Python
+still installs, through `ament_cmake_python`, and with `--symlink-install` an
+edit needs no rebuild. Each executable is a launcher in `scripts/`, so a new
+one needs a launcher and an `install(PROGRAMS ...)` line in `CMakeLists.txt`
+rather than a `setup.py` entry point. `CMakeLists.txt` runs the whole `test/`
+folder through pytest, so a new test file needs no CMake change.
+
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
 on the `ros:jazzy-ros-base` image for every PR that touches `autonomy/`,
