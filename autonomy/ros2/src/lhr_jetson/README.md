@@ -62,13 +62,22 @@ that is ever narrowed, keep `/usr/local/bin/jetperf` on the list.
 - **Stock is saved per power mode.** The first hold in each mode stores the
   stock clocks under `/var/lib/jetperf`. `jetson_clocks --restore` writes
   absolute limits, so one mode's snapshot restored under another would undo
-  its caps.
+  its caps. If `nvpmodel` reports no mode, `jetperf` refuses to save one.
 - **A hand-run `jetson_clocks` blocks that first save**, since there is no
   stock left to save. `jetperf` refuses and says so; reboot first. Once the
   snapshot exists, `jetperf off` also undoes a hand pin.
 - **`kill -9` on a `run` leaves the clocks pinned** until the next `jetperf`
   command, which sees the process is gone and drops its hold.
-  `jetperf status` is enough.
+  `jetperf status` is enough. So does a release that fails (sudo refusing,
+  say): `run` warns and still returns the command's exit code.
+- **`run` passes SIGTERM and SIGHUP to the command.** SIGINT it passes only
+  when detached or in the background; at a terminal, Ctrl-C already reaches
+  the command, and a second SIGINT makes `ros2 launch` kill instead of shut
+  down. A signal that lands before the command starts cancels it.
+- **A pin that fails partway is undone.** `jetson_clocks` writes many files
+  and can die after some of them, so a failed pin restores stock before the
+  error surfaces. If that restore fails too, the next `jetperf` call retries
+  it.
 - **Record the clock state with benchmark results.** A pinned run and a
   governor run are different measurements.
 - **Power modes still need a reboot.** `jetperf` changes clocks inside the

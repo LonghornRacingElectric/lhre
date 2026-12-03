@@ -154,6 +154,11 @@ class Jetperf:
         conf, gpu_min = self.p.stock_conf(), self.p.stock_gpu_min()
         if conf.exists() and gpu_min.exists():
             return
+        if self.p.mode_key() == 'unknown':
+            # Every mode would share one snapshot, the cross-mode restore that
+            # keying by mode exists to prevent.
+            raise SystemExit(f'jetperf: cannot read the power mode from {self.p.nvpmodel}, '
+                             'so there is no snapshot to save it under.')
         if self.looks_pinned():
             raise SystemExit('jetperf: the clocks are already pinned outside jetperf '
                              '(jetson_clocks run by hand?), so there is no clean stock to '
@@ -189,10 +194,22 @@ class Jetperf:
         if have != STOCK:
             self._restore()
             self._set_applied(STOCK)
-        if want == FULL:
-            self._jetson_clocks()
-        elif want == GPU:
-            (self.p.gpu / 'min_freq').write_text((self.p.gpu / 'max_freq').read_text())
+        try:
+            if want == FULL:
+                self._jetson_clocks()
+            elif want == GPU:
+                (self.p.gpu / 'min_freq').write_text((self.p.gpu / 'max_freq').read_text())
+        except BaseException:
+            # jetson_clocks writes many files, so a failure can leave some of
+            # them pinned with nothing holding them. Count it as pinned until
+            # stock is back, so if the restore fails too the next call retries.
+            self._set_applied(want)
+            try:
+                self._restore()
+                self._set_applied(STOCK)
+            except (Exception, SystemExit):
+                pass
+            raise
         self._set_applied(want)
 
     def reconcile(self):
@@ -266,25 +283,52 @@ class Jetperf:
         pid = os.getpid()
         name = f'run-{pid}'
         flag = ['--gpu-only'] if mode == GPU else []
-        self._as_root(['hold', name, '--pid', str(pid)] + flag,
-                      lambda: self.hold(name, mode, pid=pid))
-        print(f'jetperf: {mode} clocks until this command exits', file=sys.stderr)
         proc = None
+        pending = []
+        held = False
+        # Ctrl-C at the terminal already reaches the child through the
+        # foreground process group. Passing it on as well would give the child
+        # a second SIGINT, which ros2 launch takes as "kill now". So a running
+        # child gets SIGINT from jetperf only when jetperf is not that group:
+        # detached, or in the background.
+        forward_int = not _in_terminal_foreground()
+
+        def passes_on(signum):
+            return signum != signal.SIGINT or forward_int
 
         def forward(signum, frame):
-            if proc is not None:
+            if proc is None:
+                pending.append(signum)  # no command yet: it will not start
+            elif passes_on(signum):
                 proc.send_signal(signum)
 
-        # Ctrl-C already reaches the child through the terminal's process
-        # group; jetperf only has to outlive it to release the hold.
-        signal.signal(signal.SIGINT, lambda signum, frame: None)
-        signal.signal(signal.SIGTERM, forward)
-        signal.signal(signal.SIGHUP, forward)
+        # Handlers go in before the hold, so a signal while it is taken cannot
+        # kill jetperf and leave the hold behind.
+        caught = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+        before = {s: signal.signal(s, forward) for s in caught}
         try:
+            self._as_root(['hold', name, '--pid', str(pid)] + flag,
+                          lambda: self.hold(name, mode, pid=pid))
+            held = True
+            if pending:
+                return 128 + pending[0]
+            print(f'jetperf: {mode} clocks until this command exits', file=sys.stderr)
             proc = subprocess.Popen(cmd)
+            for signum in pending:  # arrived while Popen was starting it
+                if passes_on(signum):
+                    proc.send_signal(signum)
             code = proc.wait()
         finally:
-            self._as_root(['release', name], lambda: self.release(name))
+            if held:
+                try:
+                    self._as_root(['release', name], lambda: self.release(name))
+                except (Exception, SystemExit) as err:
+                    # The command's exit code matters more, and the hold dies
+                    # with this process: the next jetperf call drops it.
+                    print(f'jetperf: could not release {name} ({err}); the next '
+                          'jetperf command drops it', file=sys.stderr)
+            for s, handler in before.items():
+                signal.signal(s, handler)
         return 128 - code if code < 0 else code
 
     def _as_root(self, args, local):
@@ -292,6 +336,20 @@ class Jetperf:
             subprocess.run(self.p.elevate + args, check=True, stdout=subprocess.DEVNULL)
         else:
             local()
+
+
+def _in_terminal_foreground():
+    """Whether this process is the foreground job of its controlling terminal."""
+    try:
+        fd = os.open('/dev/tty', os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        return os.tcgetpgrp(fd) == os.getpgrp()
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
 
 
 def _write_atomic(path, text):

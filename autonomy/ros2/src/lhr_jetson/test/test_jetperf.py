@@ -8,7 +8,9 @@ MAXN ones, where the stock CPU floor is already above the hardware minimum,
 so "stock" cannot mean "lowest".
 """
 
+import os
 from pathlib import Path
+import pty
 import signal
 import subprocess
 import sys
@@ -36,6 +38,8 @@ FAKE_JETSON_CLOCKS = textwrap.dedent("""
     args = sys.argv[1:]
     if not args:
         (gpu / 'min_freq').write_text((gpu / 'max_freq').read_text())
+        if Path(os.environ['FAKE_PARTIAL']).exists():
+            sys.exit(1)  # died partway, GPU already pinned
         (cpu / 'scaling_min_freq').write_text((cpu / 'scaling_max_freq').read_text())
     elif args[0] == '--store':
         # Like the real one: an existing file gets a y/n prompt.
@@ -71,6 +75,7 @@ class Jetson:
         self.nvpmodel = root / 'nvpmodel_status'
         self.log = root / 'jetson_clocks.log'
         self.fail = root / 'fail'
+        self.partial = root / 'partial'
         self.restore_error = root / 'restore_error'
         self.set_mode('0000', gpu_max=GPU_MAX, cpu_max=CPU_MAX)
         fake = root / 'jetson_clocks.py'
@@ -85,6 +90,7 @@ class Jetson:
             'JETPERF_ELEVATE': '',
             'FAKE_LOG': str(self.log),
             'FAKE_FAIL': str(self.fail),
+            'FAKE_PARTIAL': str(self.partial),
             'FAKE_RESTORE_ERROR': str(self.restore_error),
         }
         for key, value in self.env.items():
@@ -216,7 +222,46 @@ def test_a_failed_pin_leaves_no_hold_behind(jet):
         perf.hold('b', jetperf.FULL)
     jet.fail.unlink()
     assert perf.holds() == {}
+    # The restore failed too, so it counts as pinned until the next call.
+    assert perf.status() == jetperf.STOCK
     assert perf.applied() == jetperf.STOCK
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+
+
+def test_a_pin_that_fails_partway_is_undone(jet):
+    jet.partial.touch()
+    perf = jet.perf()
+    with pytest.raises(subprocess.CalledProcessError):
+        perf.hold('a', jetperf.FULL)
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+    assert perf.holds() == {}
+    assert perf.applied() == jetperf.STOCK
+
+
+def test_a_failed_undo_is_retried_by_the_next_call(jet):
+    jet.partial.touch()
+    perf = jet.perf()
+
+    def broken():
+        raise subprocess.CalledProcessError(1, 'jetson_clocks --restore')
+
+    perf._restore = broken
+    with pytest.raises(subprocess.CalledProcessError):
+        perf.hold('a', jetperf.FULL)
+    del perf._restore
+    assert jet.floors()[0] == GPU_MAX  # left half pinned, with no hold
+    assert perf.status() == jetperf.STOCK
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+
+
+def test_no_snapshot_without_a_power_mode(jet):
+    jet.nvpmodel.write_text('NV Power Mode: unreadable\n')
+    perf = jet.perf()
+    with pytest.raises(SystemExit, match='power mode'):
+        perf.hold('a', jetperf.FULL)
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+    assert perf.holds() == {}
+    assert not (jet.root / 'lib').exists()
 
 
 def test_a_hold_for_a_dead_process_is_dropped(jet):
@@ -285,6 +330,98 @@ def test_run_reports_a_signal_death_like_a_shell(jet):
     code = jet.perf().run([sys.executable, '-c', die], jetperf.GPU)
     assert code == 128 + signal.SIGTERM
     assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+
+
+def signal_during_hold(monkeypatch, signum):
+    """Make the hold send this process signum once it is taken."""
+    real = jetperf.Jetperf.hold
+
+    def hold(self, *args, **kwargs):
+        result = real(self, *args, **kwargs)
+        os.kill(os.getpid(), signum)
+        return result
+
+    monkeypatch.setattr(jetperf.Jetperf, 'hold', hold)
+
+
+@pytest.mark.parametrize('signum,terminal', [
+    (signal.SIGTERM, False), (signal.SIGHUP, False), (signal.SIGINT, True)])
+def test_a_signal_while_the_hold_is_taken_cancels_the_command(jet, monkeypatch, signum,
+                                                              terminal):
+    monkeypatch.setattr(jetperf, '_in_terminal_foreground', lambda: terminal)
+    signal_during_hold(monkeypatch, signum)
+    marker = jet.root / 'ran'
+    before = signal.getsignal(signum)
+    code = jet.perf().run([sys.executable, '-c', f'open({str(marker)!r}, "w")'],
+                          jetperf.FULL)
+    assert code == 128 + signum
+    assert not marker.exists()
+    assert jet.perf().holds() == {}
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+    assert signal.getsignal(signum) == before
+
+
+# The command signals jetperf (its parent) and records which signal reached
+# it: exit 5 for SIGINT, 6 for SIGTERM. Python runs pending handlers lowest
+# number first, so a forwarded SIGINT wins even if SIGTERM lands with it.
+SIGNAL_PARENT = textwrap.dedent("""
+    import os, signal, sys, time
+    signal.signal(signal.SIGINT, lambda *a: sys.exit(5))
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(6))
+    for name in sys.argv[1:]:
+        os.kill(os.getppid(), getattr(signal, name))
+    time.sleep(30)
+""")
+
+
+def test_run_passes_sigterm_to_the_command(jet):
+    code = jet.perf().run([sys.executable, '-c', SIGNAL_PARENT, 'SIGTERM'], jetperf.FULL)
+    assert code == 6
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+
+
+@pytest.mark.parametrize('terminal,expected', [(False, 5), (True, 6)])
+def test_run_passes_sigint_only_off_the_terminal(jet, monkeypatch, terminal, expected):
+    # At the terminal the command already got Ctrl-C from the process group,
+    # so jetperf passing it on would deliver it twice. SIGTERM then ends it.
+    monkeypatch.setattr(jetperf, '_in_terminal_foreground', lambda: terminal)
+    code = jet.perf().run([sys.executable, '-c', SIGNAL_PARENT, 'SIGINT', 'SIGTERM'],
+                          jetperf.GPU)
+    assert code == expected
+    assert jet.floors() == (GPU_STOCK, CPU_STOCK)
+
+
+def test_terminal_foreground_check():
+    code = (f'import sys; sys.path.insert(0, {str(jetperf.SCRIPT.parents[1])!r}); '
+            'from lhr_jetson import jetperf; print(jetperf._in_terminal_foreground())')
+    detached = subprocess.run([sys.executable, '-c', code], start_new_session=True,
+                              capture_output=True, text=True, check=True)
+    assert detached.stdout.strip() == 'False'
+    # A fresh pty makes the child the foreground job of its own terminal.
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, '-c', code])
+    out = b''
+    while True:
+        try:
+            chunk = os.read(fd, 1024)
+        except OSError:  # EIO once the child has exited
+            break
+        if not chunk:
+            break
+        out += chunk
+    os.close(fd)
+    os.waitpid(pid, 0)
+    assert out.strip() == b'True'
+
+
+def test_a_failed_release_keeps_the_command_exit_code(jet, monkeypatch, capsys):
+    def refused(self, name):
+        raise subprocess.CalledProcessError(1, 'sudo -n jetperf release')
+
+    monkeypatch.setattr(jetperf.Jetperf, 'release', refused)
+    assert jet.perf().run([sys.executable, '-c', 'raise SystemExit(3)'], jetperf.FULL) == 3
+    assert 'could not release' in capsys.readouterr().err
 
 
 def test_run_releases_when_the_command_cannot_start(jet):
