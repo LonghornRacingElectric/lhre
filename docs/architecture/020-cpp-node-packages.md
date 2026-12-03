@@ -43,6 +43,12 @@ This records the shape of that code and how it is packaged.
   modules or coroutines, Eigen 3.4 and pybind11 2.11 from apt, strict
   warnings as errors. Checked 12/3 on jet-sone and the x86 dev image: the
   Jazzy, Eigen and pybind11 headers build clean under those flags.
+- **Formatting and static analysis.** Autonomy C++ uses ROS 2's style, the
+  config `ament_clang_format` ships, unchanged. It is checked by clang-format
+  and clang-tidy 18 from Ubuntu 24.04's apt, run as `ament_clang_format` and
+  `ament_clang_tidy` tests in `colcon test`, so a check fails the same way
+  locally and in CI. The repo-wide `tools/format` skips `autonomy/`, so one
+  formatter judges these files.
 - **Bindings take arrays through the buffer protocol** (`py::buffer`), not
   pybind11's NumPy or Eigen headers. The Docker images run NumPy 2 while
   native installs and CI run NumPy 1.26, and apt's pybind11 2.11 crashes when
@@ -79,6 +85,10 @@ This records the shape of that code and how it is packaged.
   boundary, and the cores build without ROS, but every change touches two
   packages and nothing outside ROS uses the cores. Splitting a node package
   that way later is mechanical.
+- **The repo's Google style through `tools/format`.** Already enforced, but
+  only with the clang-format version Bazel pins, which autonomy contributors
+  working in colcon don't run, so a format failure would show up only in CI.
+  Google's 80 columns also wrap rclcpp's long type names constantly.
 
 ## Consequences
 
