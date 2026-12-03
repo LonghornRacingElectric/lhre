@@ -187,10 +187,44 @@ OUT=/results/faults ../testing/tools/fault_injection/run_faults.sh
 
 It exits nonzero unless every planned row passes, and `/results/faults`
 then holds `expected.txt`, `results.csv`, `summary.md` and the bags. The
-driving gate's 35 rows and their settings are in the
-[driving tool](../../testing/tools/gate/README.md) and the
-[Sim v2 pass criteria](../../docs/plans/sim-v2-pass-criteria.md); give it
-its own `OUT` under `/results`. See the
+driving gate's 35 rows are two runner campaigns, each with its own `OUT`
+under `/results`; the [Sim v2 gate](../../testing/tools/gate/README.md#the-sim-v2-gate)
+gives both commands. See the
 [fault tool](../../testing/tools/fault_injection/README.md) for the scoring
 rules, and archive the outputs according to the
 [test-data policy](../../testing/README.md).
+
+### Parallel and unattended runs
+
+One run uses about seven cores, and the FMU holds one of them at 100%, so a
+single campaign leaves HIL mostly idle. Run at most four containers at once.
+The [final acceptance](../../testing/2026-11-30-sim-v2-final/README.md) ran
+four at 0.050 to 0.071 times real time each, with HIL at a load average of
+about 48 on its 48 threads. Six at once, in the
+[first campaign](../../testing/2026-11-30-sim-v2-gate/README.md), drove the
+load average to 81 to 107. Run nothing that joins the ROS graph while
+campaigns run; see the gate tools' isolation rule.
+Give each concurrent run its own container: both runners pkill every
+`gz sim` they can see, and a container is its own PID namespace. Give each
+one its own ROS domain and Gazebo partition as well:
+
+```bash
+i=1   # 1 to 4
+docker run -d --name "sv2-$i" --gpus all -e NVIDIA_DRIVER_CAPABILITIES=all \
+  --shm-size 2g --network none -e ROS_DOMAIN_ID=$((60 + i)) \
+  -e GZ_PARTITION="sv2-$i" -e GZ_IP=127.0.0.1 \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+  -v "$checkout/autonomy:/home/ubuntu/autonomy" -v "$checkout:/opt/lhr:ro" \
+  lhr-autonomy-dev
+```
+
+Build once, in one container, before starting the others; they share
+`autonomy/ros2/install`. Start each campaign with `docker exec -d` so an SSH
+drop does not stop it, and write `OUT` under `/home/ubuntu/autonomy/ros2/data`
+(the read-only `/opt/lhr` mount keeps the rest of the checkout as tested).
+Use a full clone for `$checkout`, or clone BobSim standalone into
+`simulation/bobsim`: a submodule in a Git worktree keeps its Git directory
+outside the mount, and the FMU loader then cannot read the BobSim commit.
+How to split the matrix so each run keeps its unsharded arguments, and how
+to score the shards as one campaign, is in the
+[Sim v2 gate](../../testing/tools/gate/README.md#the-sim-v2-gate).

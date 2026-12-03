@@ -80,6 +80,16 @@ def main():
               f'after the freeze (median), then tripped within '
               f'{fmt([r["latency_from_visible_s"] for r in freezes], max)} s.')
 
+    others = [r for r in faulted if r['result'] in ('early_trip', 'wrong_check')]
+    if others:
+        # Name the check, so a trip nothing injected (PERCEPTION_STALE on a
+        # frozen cone map, say) reads as what it is.
+        print()
+        print('Tripped by another check: ' + ', '.join(
+            f"{r['id']} {r['tripped'] or '?'} "
+            f"({'before' if r['result'] == 'early_trip' else 'after'} the fault)"
+            for r in others))
+
     slow = [r for r in faulted if r.get('at_speed') == 'False']
     if slow:
         # A tier is only tested at its speed (#207); say which runs were not.

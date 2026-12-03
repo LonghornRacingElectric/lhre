@@ -144,6 +144,20 @@ the [gate tools](../../../testing/tools/gate/README.md#the-reference-lap).
 The node itself does not use it: it is plain Python for the scorer, tested
 against closed-form circle laps.
 
+## Bag time
+
+[`bag_time.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_metrics/lhr_metrics/bag_time.py)
+is the one time base for the gate and fault scorers, also plain Python the
+node does not use. `on_sim_time` takes a bag as `{topic: [(receive time,
+msg)]}` and returns each topic in sim-time order: a header stamp where the
+message has one, otherwise the receive time interpolated between the
+`/clock` samples around it and held at the ends, never carried forward by
+wall seconds (the sim runs at 0.05 to 0.15x, and `/clock` delivery stalls).
+A stamp more than a second outside the recorded clock is on another clock
+and is not used; a bag without `/clock` keeps its receive times. See the
+[gate tools](../../../testing/tools/gate/README.md#sim-time-not-wall-time)
+for the run this fixed.
+
 ## Footprint, boundaries and contacts
 
 `course.py` latches the same scene truth as the centerline, including orange

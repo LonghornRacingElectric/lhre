@@ -118,7 +118,11 @@ is the recorded clock origin plus the first observed accepted FMU time. A missin
 fails acceptance.
 
 This checks the sampled pose-age diagnostic from the Gazebo guide, not
-per-ray/per-pixel sensor truth or a full driving gate.
+per-ray/per-pixel sensor truth or a full driving gate. The gate scores the
+same per-frame records from every run's bag
+([gate tools](../../../testing/tools/gate/README.md#fmu-pose-lag)).
+`fmu_pose` publishes a frame's record once Gazebo's next pose sample has
+reached it, so records can trail their frames by one FMU step.
 
 ### Mac container result (2026-11-06)
 

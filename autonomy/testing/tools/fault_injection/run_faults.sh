@@ -28,7 +28,7 @@ CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean laps: false trips
 TRACK=${TRACK:-oval}
 CLEAN_TRACK=${CLEAN_TRACK:-rules_autocross}  # the Sim v2 courses; autocross for the MVP's
 AFTER=${AFTER:-25}          # fault starts this many sim seconds after DRIVING
-AT_SPEED=${AT_SPEED:-0.95}  # ...and once the car is at this share of v_max
+AT_SPEED=${AT_SPEED:-0.92}  # ...and once the car is at this share of v_max
 RUN_S=${RUN_S:-60}          # sim seconds per faulted run
 CLEAN_S=${CLEAN_S:-180}     # sim seconds per clean lap: the gate's cap on the same courses
 HANG_S=${HANG_S:-60}        # wall seconds of a stopped /clock: hung (#227)
@@ -49,7 +49,9 @@ fi
 
 TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/vehicle/cmd /lhr/sim/fault
-/lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs"
+/lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs
+/lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/sim/fmu_pose_lag"
 mkdir -p "$OUT/bags"
 failed=''
 

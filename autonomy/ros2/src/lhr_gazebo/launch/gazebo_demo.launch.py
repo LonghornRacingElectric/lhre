@@ -528,6 +528,14 @@ def _launch_setup(context: LaunchContext):
         ))
 
     # ----- Track builder -----
+    # The cone map the planner reads; safety_node watches the same topic.
+    if mission == 'skidpad':
+        planner_cone_topic = context.launch_configurations.get(
+            'skidpad_cone_topic', TOPIC_DEFAULTS['cone_topic'])
+    elif perception == 'lidar' and enable_fusion:
+        planner_cone_topic = '/lhr/perception/cones_classified'
+    else:
+        planner_cone_topic = '/lhr/sensor/cones_detected'
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -557,8 +565,7 @@ def _launch_setup(context: LaunchContext):
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
-                'cone_topic': ('/lhr/perception/cones_classified' if enable_fusion
-                               else '/lhr/sensor/cones_detected'),
+                'cone_topic': planner_cone_topic,
                 # Side inference waits for motion; geometry bootstraps unknown cones.
                 'pairing_strategy': 'boundary',
                 # Geometry-only inferred sides must not stop their own recovery motion.
@@ -746,7 +753,14 @@ def _launch_setup(context: LaunchContext):
                 # wheel speeds, and the wheel speeds only exist under it.
                 'monitor_imu': use_ekf,
                 'monitor_wheels': use_ekf,
+                # The cone map only comes from the LiDAR under
+                # perception:=lidar; sensor_sim republishes the world's
+                # cones with their fixed stamps. The topic follows the
+                # planner, so it is not an argument either.
+                'monitor_perception': perception == 'lidar',
+                'cone_topic': ParameterValue(planner_cone_topic, value_type=str),
                 'lidar_timeout_s': _float('safety_lidar_timeout_s'),
+                'perception_timeout_s': _float('safety_perception_timeout_s'),
                 'odom_timeout_s': _float('safety_odom_timeout_s'),
                 'imu_timeout_s': _float('safety_imu_timeout_s'),
                 'wheel_timeout_s': _float('safety_wheel_timeout_s'),
@@ -997,7 +1011,7 @@ def generate_launch_description():
         DeclareLaunchArgument('path_timeout_sec', default_value='1.0'),
         DeclareLaunchArgument('lookahead_dist', default_value='5.0'),
         DeclareLaunchArgument('lookahead_min', default_value='2.0'),
-        DeclareLaunchArgument('lookahead_curvature_gain', default_value='3.0'),
+        DeclareLaunchArgument('lookahead_curvature_gain', default_value='9.0'),
         DeclareLaunchArgument('a_lat_max', default_value='3.0'),
         DeclareLaunchArgument('v_min', default_value='1.0'),
         DeclareLaunchArgument('v_max', default_value='5.0'),
@@ -1043,6 +1057,7 @@ def generate_launch_description():
         # READY waits until safety's heartbeat has been steady this long
         DeclareLaunchArgument('safety_settle_s', default_value='2.0'),
         DeclareLaunchArgument('safety_lidar_timeout_s', default_value='0.3'),
+        DeclareLaunchArgument('safety_perception_timeout_s', default_value='1.0'),
         DeclareLaunchArgument('safety_odom_timeout_s', default_value='0.25'),
         DeclareLaunchArgument('safety_imu_timeout_s', default_value='0.25'),
         DeclareLaunchArgument('safety_wheel_timeout_s', default_value='0.25'),

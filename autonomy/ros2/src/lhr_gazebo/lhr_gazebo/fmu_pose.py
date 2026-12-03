@@ -1,5 +1,6 @@
 """Move Gazebo's sensor-only car and measure observed pose age at sensor stamps."""
 
+from bisect import bisect_right, insort
 from collections import deque
 import json
 import math
@@ -16,6 +17,9 @@ from rosgraph_msgs.msg import Clock as ClockMessage
 from sensor_msgs.msg import Image, PointCloud2
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
+
+OBSERVATIONS = 1000  # 20 sim seconds of 50 Hz pose samples
+WAITING = 1000  # sensor frames held for a pose sample, about 14 sim seconds
 
 
 def stamp_ns(stamp):
@@ -73,7 +77,10 @@ class FmuPose(Node):
             SetEntityPose, '/world/' + self.get_parameter('world_name').value + '/set_pose')
         self._pending = self._future = None
         self._history = deque(maxlen=10000)
-        self._observed = deque(maxlen=1000)
+        # (render stamp, matched FMU stamp or None), sorted by render stamp.
+        self._observed = []
+        # Sensor frames that arrived before a pose sample at or after their stamp.
+        self._waiting = deque()
         self._started = time.monotonic()
         self._request_started = None
         self._last_log = {}
@@ -87,7 +94,8 @@ class FmuPose(Node):
                 ClockMessage, '/clock', self._gazebo_clock, qos_profile_sensor_data)
         self.create_subscription(Odometry, self.get_parameter('truth_topic').value,
                                  self._truth, 1)
-        self.create_subscription(TFMessage, '/lhr/sim/render_pose', self._render_pose, 10)
+        # Deep enough that a delayed burst of pose samples is not cut down to its tail.
+        self.create_subscription(TFMessage, '/lhr/sim/render_pose', self._render_pose, 100)
         for topic, kind in ((self.get_parameter('lidar_topic').value, PointCloud2),
                             ('/lhr/sensor/zed2i/left/image_rect', Image),
                             ('/lhr/sensor/zed2i/right/image_rect', Image)):
@@ -195,14 +203,42 @@ class FmuPose(Node):
             matched = next((stamp for stamp, pose in reversed(self._history)
                             if stamp <= rendered_ns
                             and all(abs(a-b) < 1e-6 for a, b in zip(key, pose))), None)
-            if matched is not None:
-                self._observed.append((stamp_ns(transform.header.stamp), matched))
+            # A pose no FMU state explains is kept as None, so the frames it
+            # covers are unmatched instead of borrowing an older match.
+            insort(self._observed, (rendered_ns, matched), key=lambda o: o[0])
+            del self._observed[:-OBSERVATIONS]
+        if not self._observed:
+            return
+        newest = self._observed[-1][0]
+        ready = sorted((f for f in self._waiting if f[0] <= newest), key=lambda f: f[0])
+        if ready:
+            self._waiting = deque(f for f in self._waiting if f[0] > newest)
+            for frame in ready:
+                self._score(*frame)
 
     def _sensor(self, message, topic):
+        # Pose samples and sensor frames come over separate topics, in no fixed
+        # order. When the samples ran late, frames matched one several FMU
+        # steps old and read as a 139 ms lag that Gazebo never rendered. A
+        # frame is scored only once a sample at or after its stamp has
+        # arrived, so the latest sample at or before it is known.
         stamp = stamp_ns(message.header.stamp)
-        matched = next(((render, state) for render, state in reversed(self._observed)
-                        if render <= stamp), None)
-        if matched is None:
+        if self._observed and self._observed[-1][0] >= stamp:
+            self._score(stamp, topic)
+            return
+        # Keep the sample the frame would have matched on arrival (-1: none).
+        index = bisect_right(self._observed, stamp, key=lambda o: o[0])
+        self._waiting.append((stamp, topic, self._observed[index-1][0] if index else -1))
+        if len(self._waiting) > WAITING:
+            self._score(*self._waiting.popleft(), give_up=True)
+
+    def _score(self, stamp, topic, seen=None, give_up=False):
+        index = bisect_right(self._observed, stamp, key=lambda o: o[0])
+        matched = None if give_up or not index else self._observed[index-1]
+        # Samples at or before the frame that arrived after it: matching on
+        # arrival would have read that many more FMU steps of lag.
+        late = 0 if seen is None else index-bisect_right(self._observed, seen, key=lambda o: o[0])
+        if matched is None or matched[1] is None:
             self._lag_pub.publish(String(data=json.dumps({
                 'topic': topic, 'sensor_stamp_sec': stamp*1e-9, 'matched': False,
                 'lockstep': self._lockstep})))
@@ -217,7 +253,8 @@ class FmuPose(Node):
         self._lag_pub.publish(String(data=json.dumps({
             'topic': topic, 'sensor_stamp_sec': stamp*1e-9, 'matched': True,
             'state_stamp_sec': state*1e-9, 'lag_sec': lag,
-            'observation_age_sec': (stamp-render)*1e-9, 'lockstep': self._lockstep})))
+            'observation_age_sec': (stamp-render)*1e-9, 'late_samples': late,
+            'lockstep': self._lockstep})))
         count, total, maximum = self._lag.get(topic, (0, 0., -math.inf))
         self._lag[topic] = count+1, total+lag, max(maximum, lag)
         if stamp-self._last_log.get(topic, -10**18) >= 1_000_000_000:

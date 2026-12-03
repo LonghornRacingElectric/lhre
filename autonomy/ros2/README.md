@@ -24,6 +24,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
+| `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
 | `lhr_vehicle` | Orion's physical parameters (`config/vehicle.yaml`) and their loader, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
 
 ## Data flow
@@ -205,6 +206,16 @@ The package test suites include ament lint, state-estimation and perception
 unit tests, and generated-track regressions for the LiDAR centerline. These
 regressions use idealized cone visibility; they do not establish that the
 vehicle completes a live Gazebo autocross lap.
+
+`lhr_safety`, `lhr_state_estimation`, `lhr_control`, `lhr_mission_manager`
+and `lhr_track_builder` build with `ament_cmake`, so each node's C++ core and
+shell can join its package
+([ADR-020](../../docs/architecture/020-cpp-node-packages.md)). Their Python
+still installs, through `ament_cmake_python`, and with `--symlink-install` an
+edit needs no rebuild. Each executable is a launcher in `scripts/`, so a new
+one needs a launcher and an `install(PROGRAMS ...)` line in `CMakeLists.txt`
+rather than a `setup.py` entry point. `CMakeLists.txt` runs the whole `test/`
+folder through pytest, so a new test file needs no CMake change.
 
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
@@ -588,7 +599,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack) |
 | `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
 | `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
-| `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status |
+| `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status, one record per rendered frame; the gate records and scores it |
 | `/lhr/sim/fault` | `std_msgs/String` | Latched fault start and end events (`<edge> <kind> <expect>`) from `fault_injector` (Gazebo, `fault:=<kind>`) |
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
@@ -838,6 +849,9 @@ Steering uses pure pursuit with **curvature-adaptive lookahead**. On straights t
 ld = clamp(ld_max - gain * |curvature|, ld_min, ld_max)
 ```
 
+The gain is sized for the rules' 4.5 m minimum radius, where a 5 m
+lookahead becomes 3 m ([why](src/lhr_control/README.md#lookahead-on-the-tightest-turns)).
+
 ![Pure pursuit geometry: lookahead circle, goal point, and the resulting steering angle](docs/pure-pursuit.svg)
 
 The goal point is where the centerline crosses the lookahead circle. Its
@@ -851,7 +865,7 @@ Speed is planned from path curvature:
 |-------|---------|-------------|
 | `lookahead_dist` | `4.0` | Max lookahead distance on straights (m) |
 | `lookahead_min` | `2.0` | Min lookahead distance on tight curves (m) |
-| `lookahead_curvature_gain` | `3.0` | How aggressively lookahead shortens with curvature |
+| `lookahead_curvature_gain` | `9.0` | How aggressively lookahead shortens with curvature (m^2) |
 | `max_steer` | from `vehicle.yaml` | Max steering angle (rad) (default: `lhr_vehicle`) |
 | `wheelbase` | from `vehicle.yaml` | Wheelbase for steering calc (m) (default: `lhr_vehicle`) |
 | `closed_path` | `true` | Wrap only a complete circuit; Gazebo and MVS LiDAR override to false |
@@ -867,7 +881,7 @@ Speed is planned from path curvature:
 | `max_decel` | `3.0` | Max longitudinal deceleration (m/s^2) |
 
 The Gazebo demo launch overrides some defaults for tuned physics behavior:
-- `lookahead_dist=5.0`, `lookahead_min=2.0`, `lookahead_curvature_gain=3.0`
+- `lookahead_dist=5.0`, `lookahead_min=2.0`, `lookahead_curvature_gain=9.0`
 - `a_lat_max=3.0`, `v_min=1.0`, `v_max=5.0`
 - `max_accel=1.0`, `max_decel=2.0`
 

@@ -399,6 +399,70 @@ def test_unusable_camera_observations_return_to_inferred_side(node, reason):
     assert all(m.ns == 'right_cones' for m in adds)
 
 
+NEW_IDS = range(100, 108)
+
+
+def growing_map(stamp, count):
+    """Cone 7 at the camera's center, plus `count` newer cones the camera never saw."""
+    source = snapshot(stamp)
+    for offset, cone_id in enumerate(NEW_IDS[:count]):
+        extra = snapshot(stamp, 'cones', x=2. + offset, cone_id=cone_id).markers[0]
+        source.markers.append(extra)
+    return source
+
+
+@pytest.mark.parametrize(
+    'camera', ['fresh', 'stalled', 'late', 'stale', 'no_calibration', 'no_tf'])
+def test_new_lidar_cones_reach_the_planner_however_the_camera_fails(node, monkeypatch, camera):
+    """
+    Every LiDAR snapshot reaches cones_classified, with or without a usable image.
+
+    Sim v2's odom_nan_v8_r2 drove off the end of a frozen planner cone map
+    while the detector kept adding cones. A camera that stops, lags or never
+    matches a map must not hold back new LiDAR cones: every message a
+    depth-one planner could keep holds the newest map, with cones the camera
+    never saw in their LiDAR namespace.
+    """
+    from rclpy.time import Time
+    from visualization_msgs.msg import Marker
+    published = []
+    monkeypatch.setattr(node._classified_pub, 'publish', published.append)
+    for stamp in (10, 11, 12):
+        observe(node, stamp)
+    assert node._evidence.labels() == {7: 'blue'}
+    for step in range(1, len(NEW_IDS) + 1):
+        stamp = 12 + step
+        node.get_clock().set_ros_time_override(Time(seconds=stamp))
+        published.clear()
+        node._map_cb(growing_map(stamp, step))
+        if camera == 'late':
+            # No newer than the last image, so dropped on arrival.
+            image, info = camera_pair(12)
+        elif camera == 'stale':
+            # Newer than the last image, but 0.7 s after the newest map
+            # before it: outside map_max_age, so it never matches.
+            image, info = camera_pair(stamp - 1)
+            image.header.stamp.nanosec = info.header.stamp.nanosec = 700_000_000
+        else:
+            image, info = camera_pair(stamp)
+        if camera != 'stalled':
+            if camera != 'no_calibration':
+                node._info_cb(info)
+            node._image_cb(image)
+            if camera in ('fresh', 'late', 'no_calibration'):
+                insert_tf(node, stamp)
+        node.get_clock().set_ros_time_override(Time(seconds=stamp + .05))
+        node._process()
+        assert published, 'no classified snapshot for a new LiDAR map'
+        for message in published:
+            adds = {m.id: m for m in message.markers if m.action == Marker.ADD}
+            assert set(adds) == {7, *NEW_IDS[:step]}
+            assert {m.header.stamp.sec for m in adds.values()} == {stamp}
+            assert all(adds[cone_id].ns == 'cones' for cone_id in NEW_IDS[:step])
+    processed = 20 if camera == 'fresh' else 12
+    assert node._processed_stamp == processed * 1_000_000_000
+
+
 @pytest.mark.parametrize('namespace', ['left_cones', 'right_cones', 'cones'])
 def test_orange_uses_lidar_geometry_for_planning_and_color_for_inspection(node, namespace):
     """Finish/exit orange stays plannable while the inspection map keeps its color."""

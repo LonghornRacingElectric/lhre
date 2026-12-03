@@ -77,7 +77,7 @@ default `3 5 8`), `REPEATS` (2), `TRACK` (for the fault cases, `oval`),
 `CLEAN_TRACK` (for the clean laps, `rules_autocross`; `autocross` gives the
 MVP seeds), `CLEAN_SEEDS` (`1 2 3 4 5`, empty for none; with `CASES` empty too there is
 nothing to run and the runner refuses), `AFTER` (fault seconds after
-`DRIVING`, 25), `AT_SPEED` (0.95: the fault also waits for this share of
+`DRIVING`, 25), `AT_SPEED` (0.92: the fault also waits for this share of
 `v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (60),
 `CLEAN_S` (180, the gate's cap on the same courses at the same `v_max`), `HANG_S` (60), `OUT` and
 `EXTRA` (more launch arguments; the gate stack and each case's own arguments
@@ -121,6 +121,13 @@ the 8 m/s tier now faults there, at most one lap after `AFTER`.
 | 8 m/s | The fault waits for the flat side, up to one lap (about 24 s) after `AFTER`, still inside `RUN_S` |
 | `geofence` (every tier) | Not an injection: the car trips where it crosses the `FENCE` radius, at whatever speed it has there (6.3 m/s on the 8 m/s tier on 11/1) |
 
+`AT_SPEED` sits a little above that 90% line so a fired fault always counts
+as `at_speed`, with margin below the speed the car actually settles at. The
+proportional pedal and a little steer on the straights hold the FMU car about
+4% under `v_max` (2.84 to 2.88 m/s on the 3 m/s tier, 11/30); the old 0.95
+left about 1% and missed `controller_pause_v3_r2` in the 11/30 final campaign
+at 2.84 m/s.
+
 `results.csv` marks each injected run `at_speed` (`v_at_fault` at least 90% of
 `v_max`, missed faults included), the summary table gives the median speed at
 the fault, and the summary names every injected run below that, so a tier that
@@ -140,6 +147,10 @@ seconds later, or at `CLEAN_S` if that comes first. Before #315 clean
 trials kept metrics off and drove for all of `CLEAN_S`, several MVP laps, which
 gave false trips more time to show but never proved a lap completed. A clean
 row now needs both: one completed lap and no trip.
+
+Every run also records the planner's cone input, the centerline and the FMU
+pose lag, like the [gate runner](../gate/README.md), so a stall in the
+perception chain shows in the bag.
 
 Output goes to `~/lhr-test-data/<date>-fault-injection/`: `bags/` (one bag
 plus launch arguments, launch log and recorder log per run), `worlds/` (generated seeds),
@@ -176,9 +187,15 @@ SharePoint ([testing/README.md](../../README.md)).
     waits for a speed, the car never reached the gate on that track, and
     only a track or `AT_SPEED` the tier can reach fixes it, not a longer
     `RUN_S`.
+- `tripped`: the check that latched. Under its table the summary names the
+  check behind every `wrong_check` and `early_trip`. `PERCEPTION_STALE` (a
+  planner cone map that stopped advancing) has no case of its own, so it
+  only ever shows up there or as a clean lap's `false_trip`.
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
-- `trip_latency_s`: fault to latched trip, in sim time.
+- `trip_latency_s`: fault to latched trip, in sim time. Every time in the
+  row is sim seconds from header stamps or the recorded `/clock`, never
+  wall seconds ([how](../gate/README.md#sim-time-not-wall-time)).
 - `visible_after_s` and `latency_from_visible_s` (`steer_freeze` only): a
   frozen actuator is invisible until the command moves
   `steer_angle_tol_rad` off the frozen angle, so these split the latency at
