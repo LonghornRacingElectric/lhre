@@ -22,7 +22,7 @@ warning set (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion
 | `lhr_add_core(<target> SOURCES ... [LINK ...] [INCLUDE_DIR dir])` | The node's logic as a static library. Headers from `include/` unless `INCLUDE_DIR` says otherwise. `LINK` is for non-ROS libraries such as `Eigen3::Eigen` |
 | `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp` and `rclcpp_components` itself; `LINK` adds message targets |
 | `lhr_add_binding(<module> CORE <core> SOURCES ...)` | A pybind11 module of the core, installed on the package's Python path, for parity tests and offline tools |
-| `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling |
+| `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling. A test that reaches no ROS is labeled `core` and also runs under TSan (see [Sanitizers](#sanitizers)) |
 | `lhr_add_lint_tests()` | clang-format and clang-tidy tests for the package (see [Lint](#lint)). Required: configure fails if a package with a core builds tests without it |
 
 **A core can't use ROS.** `lhr_add_core` fails the configure step if a core
@@ -91,6 +91,53 @@ Fix a clang-tidy finding rather than silencing it. Where a check is wrong
 for one line, `// NOLINT(check-name): reason` with the reason. The repo-wide
 `bazel run //tools/format` skips `autonomy/`, so these are the only checks on
 this code.
+
+## Sanitizers
+
+`-DLHR_SANITIZE=address,undefined` or `-DLHR_SANITIZE=thread` builds every
+`lhr_cpp` target with those sanitizers: no recovery, so the first report
+fails the test, and frame pointers for readable stacks. ASan and TSan can't
+share a build. `scripts/sanitize.sh` does both the way CI does: it rebuilds
+`lhr_cpp` and the packages that use it into `build-san-<mode>/` on top of
+the normal install, then runs their gtests.
+
+```bash
+# from ros2/, after colcon build and source install/setup.bash
+scripts/sanitize.sh address,undefined   # ASan + UBSan: every gtest
+scripts/sanitize.sh thread              # TSan: tests labeled core
+```
+
+Only gtests run. The bindings can't load a sanitizer runtime into Python, so
+no pytest runs here. TSan runs only the gtests `lhr_add_gtest` labels `core`,
+the ones that reach no ROS through what they link: rclcpp and DDS aren't
+built with TSan, so a shell test would show races inside them that aren't
+ours. A core that starts threads is therefore exactly what the TSan pass
+covers.
+
+The three `sanitize_*` tests build a small core with a planted heap
+overflow, signed overflow and data race, and expect each sanitizer to report
+its bug and pass a clean run, so the flags can't silently stop working.
+
+### Gotchas
+
+- Sanitizer builds don't use `-Werror`. GCC's manual warns that sanitizers
+  produce false warnings, and one turned up in pybind11's headers at `-O2`.
+  The normal build still holds every target to `-Werror`.
+- On kernels with high mmap randomization (`vm.mmap_rnd_bits` above 28, as
+  on some recent Ubuntu x86 kernels) GCC 13's sanitizer runtimes often fail
+  to start: "unexpected memory mapping", or a silent segfault, before any of
+  our code runs. TSan is hit hardest: in the hil dev image it failed 28 of 40
+  starts, while ASan started every time. Running without ASLR
+  (`setarch -R`) fixes it completely, and the script and tests use it
+  wherever it's allowed, but Docker's default seccomp profile refuses it.
+  There the `sanitize_*` tests retry a run that failed to start, up to 20
+  times (a run that started is judged as is), and skip if it never starts:
+  in the hil image, 8 of 10 runs passed and 2 skipped. CI sets
+  `LHR_REQUIRE_SANITIZERS`, which turns that skip into a failure.
+  `scripts/sanitize.sh` doesn't retry; it says when a failure was the
+  runtime not starting. jet-sone is at 18 and unaffected. For TSan in
+  Docker, start the container with `--security-opt seccomp=unconfined`:
+  with it, 5 of 5 runs passed in the hil image.
 
 ## Launch switch
 

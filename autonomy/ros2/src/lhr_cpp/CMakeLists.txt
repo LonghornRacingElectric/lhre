@@ -59,6 +59,33 @@ if(BUILD_TESTING)
       -B ${_cases}/core_without_lint)
   set_tests_properties(cmake_core_without_lint PROPERTIES
     PASS_REGULAR_EXPRESSION "never calls lhr_add_lint_tests")
+
+  # The sanitizer builds are only worth running if they catch bugs, so each
+  # case builds a small core under LHR_SANITIZE, runs one planted bug and
+  # expects the sanitizer's report, then expects a clean run without it.
+  set(_sanitize_cases
+    "heap_overflow|address,undefined|AddressSanitizer: heap-buffer-overflow"
+    "signed_overflow|address,undefined|runtime error: signed integer overflow"
+    "data_race|thread|ThreadSanitizer: data race")
+  foreach(spec IN LISTS _sanitize_cases)
+    string(REPLACE "|" ";" spec "${spec}")
+    list(GET spec 0 bug)
+    list(GET spec 1 mode)
+    list(GET spec 2 expect)
+    add_test(NAME sanitize_${bug}
+      COMMAND ${CMAKE_COMMAND}
+        -DCASE=${bug} -DMODE=${mode} "-DEXPECT=${expect}"
+        -DPREFIX_FILE=${_cases}/prefix.cmake
+        -DEXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/sanitize
+        -DBINARY=${_cases}/sanitize_${bug}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/run_sanitizer_case.cmake)
+    # Skipped, never passed, on a host whose kernel stops the sanitizer
+    # runtime from starting; CI sets LHR_REQUIRE_SANITIZERS so it fails there
+    # instead (run_sanitizer_case.cmake).
+    set_tests_properties(sanitize_${bug} PROPERTIES
+      SKIP_REGULAR_EXPRESSION "sanitizer runtime can't start on this host")
+  endforeach()
 endif()
 
 ament_package(CONFIG_EXTRAS cmake/lhr_cpp-extras.cmake)

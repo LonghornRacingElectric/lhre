@@ -437,6 +437,10 @@ jobs:
       run:
         shell: bash
         working-directory: autonomy/ros2
+    env:
+      # The lhr_cpp sanitizer tests skip on a host whose kernel stops the
+      # sanitizer runtime from starting. Here that has to fail instead.
+      LHR_REQUIRE_SANITIZERS: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -473,6 +477,16 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon test --return-code-on-test-failure --event-handlers console_cohesion+
+
+      # The C++ packages again, under ASan with UBSan and then under TSan,
+      # which can't share a build with ASan. Same script as locally
+      # (autonomy/ros2/src/lhr_cpp/README.md#sanitizers).
+      - name: Sanitizers
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          scripts/sanitize.sh address,undefined
+          scripts/sanitize.sh thread
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}

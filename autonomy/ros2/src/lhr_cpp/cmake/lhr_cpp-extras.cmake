@@ -3,6 +3,16 @@
 
 option(LHR_WERROR "Treat compiler warnings as errors in lhr_cpp targets" ON)
 
+# Sanitizers for every lhr_cpp target, "address,undefined" or "thread";
+# scripts/sanitize.sh builds and tests with each. ASan and TSan can't share a
+# build.
+set(LHR_SANITIZE "" CACHE STRING
+  "Sanitizers for lhr_cpp targets, such as address,undefined or thread")
+if(LHR_SANITIZE MATCHES "address" AND LHR_SANITIZE MATCHES "thread")
+  message(FATAL_ERROR
+    "LHR_SANITIZE=${LHR_SANITIZE}: ASan and TSan can't share a build")
+endif()
+
 # One warning set for every node package, so no port quietly relaxes it.
 set(_LHR_WARNINGS
   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
@@ -29,9 +39,79 @@ function(_lhr_apply_flags target)
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON)
   target_compile_options(${target} PRIVATE ${_LHR_WARNINGS})
-  if(LHR_WERROR)
+  # Not under sanitizers: GCC's manual warns they cause false warnings (one
+  # turned up in pybind11's own headers at -O2), and the normal build already
+  # holds every target to -Werror.
+  if(LHR_WERROR AND NOT LHR_SANITIZE)
     target_compile_options(${target} PRIVATE -Werror)
   endif()
+  if(LHR_SANITIZE)
+    # No recovery, so the first report fails the test, and frame pointers so
+    # the report's stack is readable.
+    target_compile_options(${target} PRIVATE
+      -fsanitize=${LHR_SANITIZE} -fno-sanitize-recover=all
+      -fno-omit-frame-pointer)
+    # PUBLIC, so whatever links a core links the sanitizer runtime too.
+    target_link_options(${target} PUBLIC -fsanitize=${LHR_SANITIZE})
+  endif()
+endfunction()
+
+# Looks for ROS reachable from <start>: its own links and include
+# directories, then whatever each linked target exports. On the first hit it
+# sets <kind> to "link" or "include", <item> to the target that carries it
+# and <what> to the library or directory; otherwise <kind> is empty.
+function(_lhr_find_ros start kind item what)
+  set(queue ${start})
+  set(seen "")
+  while(queue)
+    list(POP_FRONT queue current)
+    if(current IN_LIST seen)
+      continue()
+    endif()
+    list(APPEND seen ${current})
+    # A dependency only passes on what it exports.
+    if(current STREQUAL start)
+      set(link_props LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+      set(include_props INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+    else()
+      set(link_props INTERFACE_LINK_LIBRARIES)
+      set(include_props INTERFACE_INCLUDE_DIRECTORIES)
+    endif()
+    foreach(prop IN LISTS link_props)
+      get_target_property(libs ${current} ${prop})
+      if(NOT libs)
+        continue()
+      endif()
+      foreach(lib IN LISTS libs)
+        # CMake writes a static library's private dependencies this way.
+        string(REGEX REPLACE "^\\$<LINK_ONLY:(.*)>$" "\\1" lib "${lib}")
+        if(lib MATCHES "${_LHR_ROS_LINK}")
+          set(${kind} link PARENT_SCOPE)
+          set(${item} ${current} PARENT_SCOPE)
+          set(${what} ${lib} PARENT_SCOPE)
+          return()
+        endif()
+        if(TARGET "${lib}")
+          list(APPEND queue "${lib}")
+        endif()
+      endforeach()
+    endforeach()
+    foreach(prop IN LISTS include_props)
+      get_target_property(dirs ${current} ${prop})
+      if(NOT dirs)
+        continue()
+      endif()
+      foreach(dir IN LISTS dirs)
+        if(dir MATCHES "${_LHR_ROS_INCLUDE}")
+          set(${kind} include PARENT_SCOPE)
+          set(${item} ${current} PARENT_SCOPE)
+          set(${what} ${dir} PARENT_SCOPE)
+          return()
+        endif()
+      endforeach()
+    endforeach()
+  endwhile()
+  set(${kind} "" PARENT_SCOPE)
 endfunction()
 
 # Fails the configure step if a core links or includes ROS, directly or
@@ -40,54 +120,12 @@ endfunction()
 # is declared and again when the directory finishes, which catches a
 # target_link_libraries() added after lhr_add_core().
 function(_lhr_check_core core)
-  set(queue ${core})
-  set(seen "")
-  while(queue)
-    list(POP_FRONT queue item)
-    if(item IN_LIST seen)
-      continue()
-    endif()
-    list(APPEND seen ${item})
-    # A dependency only passes on what it exports.
-    if(item STREQUAL core)
-      set(link_props LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
-      set(include_props INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
-    else()
-      set(link_props INTERFACE_LINK_LIBRARIES)
-      set(include_props INTERFACE_INCLUDE_DIRECTORIES)
-    endif()
-    foreach(prop IN LISTS link_props)
-      get_target_property(libs ${item} ${prop})
-      if(NOT libs)
-        continue()
-      endif()
-      foreach(lib IN LISTS libs)
-        # CMake writes a static library's private dependencies this way.
-        string(REGEX REPLACE "^\\$<LINK_ONLY:(.*)>$" "\\1" lib "${lib}")
-        if(lib MATCHES "${_LHR_ROS_LINK}")
-          message(FATAL_ERROR
-            "lhr_add_core(${core}): a core must not link ROS, but ${item} "
-            "links ${lib}. Move ROS code into the shell (ADR-020).")
-        endif()
-        if(TARGET "${lib}")
-          list(APPEND queue "${lib}")
-        endif()
-      endforeach()
-    endforeach()
-    foreach(prop IN LISTS include_props)
-      get_target_property(dirs ${item} ${prop})
-      if(NOT dirs)
-        continue()
-      endif()
-      foreach(dir IN LISTS dirs)
-        if(dir MATCHES "${_LHR_ROS_INCLUDE}")
-          message(FATAL_ERROR
-            "lhr_add_core(${core}): a core must not include ROS, but ${item} "
-            "includes ${dir}. Move ROS code into the shell (ADR-020).")
-        endif()
-      endforeach()
-    endforeach()
-  endwhile()
+  _lhr_find_ros(${core} kind item what)
+  if(kind)
+    message(FATAL_ERROR
+      "lhr_add_core(${core}): a core must not ${kind} ROS, but ${item} "
+      "${kind}s ${what}. Move ROS code into the shell (ADR-020).")
+  endif()
 endfunction()
 
 # lhr_add_core(<target> SOURCES <files>... [LINK <targets>...]
@@ -209,13 +247,30 @@ endmacro()
 
 # lhr_add_gtest(<name> SOURCES <files>... [LINK <targets>...])
 # A gtest under the same flags. Link a core to test it alone, or the shell
-# to test its parameters and message handling.
+# to test its parameters and message handling. A test that reaches no ROS
+# through LINK is labeled "core": those run under ThreadSanitizer, which
+# can't run the rest because rclcpp and DDS aren't built with it.
 function(lhr_add_gtest name)
   cmake_parse_arguments(ARG "" "" "SOURCES;LINK" ${ARGN})
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(${name} ${ARG_SOURCES})
-  if(TARGET ${name})
-    target_link_libraries(${name} ${ARG_LINK})
-    _lhr_apply_flags(${name})
+  if(NOT TARGET ${name})
+    return()
+  endif()
+  target_link_libraries(${name} ${ARG_LINK})
+  _lhr_apply_flags(${name})
+  set(reaches_ros FALSE)
+  foreach(lib IN LISTS ARG_LINK)
+    if(TARGET ${lib})
+      _lhr_find_ros(${lib} kind item what)
+      if(kind)
+        set(reaches_ros TRUE)
+      endif()
+    elseif(lib MATCHES "${_LHR_ROS_LINK}")
+      set(reaches_ros TRUE)
+    endif()
+  endforeach()
+  if(NOT reaches_ros)
+    set_property(TEST ${name} APPEND PROPERTY LABELS core)
   endif()
 endfunction()

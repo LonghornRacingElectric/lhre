@@ -39,12 +39,15 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
    ROS messages; `lhr_add_core` refuses ROS anyway.
 2. **Core tests.** Port the cases of the node's Python tests to gtest with
    `lhr_add_gtest`, edges included: limits, empty input, faults, units.
+   Linking only the core makes them `core` tests, which CI also runs under
+   ThreadSanitizer; a core that starts threads needs tests that exercise them.
 3. **Shell.** One `lhr_add_shell` call: `PLUGIN <package>::<Name>`,
    `EXECUTABLE <python executable>_cpp`. Declare each parameter from the core
    struct's default, take messages as `ConstSharedPtr`, convert, call the
    core, publish. Validate a message before reading it the way the example's
-   `cloud_to_xyz` does: ROS's point-cloud iterators check nothing. No logic beyond that. One single-threaded executor per node:
-   no reentrant callback groups or threads in the shell.
+   `cloud_to_xyz` does: ROS's point-cloud iterators check nothing. No logic
+   beyond that. One single-threaded executor per node: no reentrant callback
+   groups or threads in the shell.
 4. **Shell tests.** Parameter names, defaults and overrides, and message
    decoding, as in `test_range_count_shell.cpp`. Construct the node and call
    functions directly; don't spin an executor or wait on discovery.
@@ -78,6 +81,9 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
   --config .clang-format src/<package>` from `ros2/` fixes formatting, and
   editors format the same way on save. Fix a clang-tidy finding; a
   `// NOLINT(check-name): reason` on one line needs the reason.
+- `scripts/sanitize.sh address,undefined` and `scripts/sanitize.sh thread`
+  rebuild your package under the sanitizers and rerun its gtests, as CI
+  does. A sanitizer report is a real bug until shown otherwise.
 - A new test file in `test/` runs without a CMake change. A new Python
   executable in a CMake package is a launcher in `scripts/` plus an
   `install(PROGRAMS ...)` line.
