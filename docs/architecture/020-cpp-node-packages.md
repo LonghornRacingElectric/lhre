@@ -48,7 +48,10 @@ This records the shape of that code and how it is packaged.
   and clang-tidy 18 from Ubuntu 24.04's apt, run as `ament_clang_format` and
   `ament_clang_tidy` tests in `colcon test`, so a check fails the same way
   locally and in CI. The repo-wide `tools/format` skips `autonomy/`, so one
-  formatter judges these files.
+  formatter judges these files. This replaces
+  [ADR-009](009-autonomy-outside-bazel.md)'s expectation that the repo
+  `.clang-format` and `//tools/format:check` would cover autonomy C++; the
+  rest of ADR-009 stands.
 - **Bindings take arrays through the buffer protocol** (`py::buffer`), not
   pybind11's NumPy or Eigen headers. The Docker images run NumPy 2 while
   native installs and CI run NumPy 1.26, and apt's pybind11 2.11 crashes when
