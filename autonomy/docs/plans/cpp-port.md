@@ -73,9 +73,11 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
 
 - `colcon build --symlink-install` and `colcon test` for your package. C++
   changes need a rebuild; Python edits don't.
-- C++ is formatted by the repo's formatter with the root `.clang-format`
-  (`bazel run //tools/format`), and CI's required Format job checks it. Run
-  the formatter, or match the Google style it enforces.
+- `colcon test` runs clang-format and clang-tidy on your C++, with the
+  configs in `autonomy/ros2/` (ROS 2 style). `ament_clang_format --reformat
+  --config .clang-format src/<package>` from `ros2/` fixes formatting, and
+  editors format the same way on save. Fix a clang-tidy finding; a
+  `// NOLINT(check-name): reason` on one line needs the reason.
 - A new test file in `test/` runs without a CMake change. A new Python
   executable in a CMake package is a launcher in `scripts/` plus an
   `install(PROGRAMS ...)` line.

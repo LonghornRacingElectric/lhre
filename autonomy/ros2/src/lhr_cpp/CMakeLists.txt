@@ -7,7 +7,17 @@ find_package(ament_cmake_python REQUIRED)
 # The launch switch (lhr_cpp.impl_switch).
 ament_python_install_package(${PROJECT_NAME})
 
+# One copy of the style and analysis configs, in autonomy/ros2/ where editors
+# and clang-format find them; installed so lhr_add_lint_tests() can name them.
+install(FILES
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-format
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-tidy
+  DESTINATION share/${PROJECT_NAME}/config)
+
 if(BUILD_TESTING)
+  # No compiled code here to analyze, only C++ test fixtures to format.
+  find_package(ament_cmake_clang_format REQUIRED)
+  ament_clang_format(CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-format)
   find_package(ament_cmake_pytest REQUIRED)
   # From the package source: the flake8 and pep257 tests lint their working
   # directory, which otherwise is the build folder.
@@ -41,6 +51,14 @@ if(BUILD_TESTING)
   endforeach()
   set_tests_properties(cmake_plain_core PROPERTIES
     FAIL_REGULAR_EXPRESSION "a core must not")
+  add_test(NAME cmake_core_without_lint
+    COMMAND ${CMAKE_COMMAND}
+      -C ${_cases}/prefix.cmake
+      -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+      -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/core_without_lint
+      -B ${_cases}/core_without_lint)
+  set_tests_properties(cmake_core_without_lint PROPERTIES
+    PASS_REGULAR_EXPRESSION "never calls lhr_add_lint_tests")
 endif()
 
 ament_package(CONFIG_EXTRAS cmake/lhr_cpp-extras.cmake)

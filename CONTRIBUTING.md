@@ -68,6 +68,8 @@ bazel run //tools/format
 ```
 
 which rewrites every tracked C/C++ file with the hermetic clang-format.
+Autonomy C++ is the exception: it follows ROS 2's style and `colcon test`
+checks it (see [lhr_cpp](autonomy/ros2/src/lhr_cpp/README.md#lint)).
 Generated code under `boards/*/Core/` is excluded — never hand-format (or
 hand-edit) it.
 

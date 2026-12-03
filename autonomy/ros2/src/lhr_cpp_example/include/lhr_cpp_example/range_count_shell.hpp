@@ -8,24 +8,25 @@
 
 #include "lhr_cpp_example/range_count.hpp"
 
-namespace lhr_cpp_example {
+namespace lhr_cpp_example
+{
 
 // Copies a cloud's x, y and z into out as packed floats, wherever those
 // fields sit in the point. out keeps its capacity, so steady-state callbacks
 // don't allocate. Throws std::runtime_error unless x, y and z are float32
 // fields inside the point and the data is exactly width * height points.
-void cloud_to_xyz(const sensor_msgs::msg::PointCloud2& cloud,
-                  std::vector<float>& out);
+void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out);
 
 // Publishes how many points of each cloud are in the configured range band.
-class RangeCountShell : public rclcpp::Node {
- public:
-  explicit RangeCountShell(const rclcpp::NodeOptions& options);
+class RangeCountShell : public rclcpp::Node
+{
+public:
+  explicit RangeCountShell(const rclcpp::NodeOptions & options);
 
-  const RangeConfig& config() const { return config_; }
+  const RangeConfig & config() const { return config_; }
 
- private:
-  void on_cloud(const sensor_msgs::msg::PointCloud2& cloud);
+private:
+  void on_cloud(const sensor_msgs::msg::PointCloud2 & cloud);
 
   RangeConfig config_;
   std::vector<float> xyz_;

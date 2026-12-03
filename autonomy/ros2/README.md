@@ -249,6 +249,12 @@ The ament linters are stricter than plain flake8. What trips people up:
   (`D400`, `D401`); no blank line after a function docstring (`D202`).
   Max line length 99.
 
+C++ packages also run clang-format and clang-tidy 18 as tests, with the
+configs in `autonomy/ros2/`: ROS 2 style (100 columns, `int * p`) and the
+checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
+--config .clang-format src/<package>` fixes formatting; see
+[`lhr_cpp`](src/lhr_cpp/README.md#lint).
+
 ## Scripts reference
 
 All scripts live in `scripts/` and should be run from the `autonomy/ros2` directory.

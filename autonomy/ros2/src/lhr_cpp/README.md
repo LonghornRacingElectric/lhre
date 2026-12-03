@@ -23,6 +23,7 @@ warning set (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion
 | `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp` and `rclcpp_components` itself; `LINK` adds message targets |
 | `lhr_add_binding(<module> CORE <core> SOURCES ...)` | A pybind11 module of the core, installed on the package's Python path, for parity tests and offline tools |
 | `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling |
+| `lhr_add_lint_tests()` | clang-format and clang-tidy tests for the package (see [Lint](#lint)). Required: configure fails if a package with a core builds tests without it |
 
 **A core can't use ROS.** `lhr_add_core` fails the configure step if a core
 links anything ROS (`rclcpp`, `rcutils`, `rmw`, `rosidl`, `tf2`, any `_msgs`,
@@ -57,6 +58,40 @@ on a newer compiler. CI builds with the default.
 - Modules build with pybind11's `NO_EXTRAS`: no link-time optimization or
   stripping, which only slowed the build of a test-and-tools module.
 
+## Lint
+
+Autonomy C++ has one style and one set of static checks
+([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)), both
+configured in `autonomy/ros2/` and installed by this package:
+
+- **`.clang-format`** is ROS 2's style, copied unchanged from
+  `ament_clang_format`: Google with 100 columns, braces on their own line for
+  classes, functions and namespaces, `int * p`. Editors and clang-format find
+  it for any file under `autonomy/ros2/`.
+- **`.clang-tidy`** turns on the bugprone, clang-analyzer, concurrency,
+  cppcoreguidelines, misc, modernize, performance, portability and
+  readability families, with ROS 2 naming, and makes every finding an error.
+  The few checks it turns off each have their reason in the file.
+
+`lhr_add_lint_tests()` runs both as `colcon test`s through `ament_clang_format`
+and `ament_clang_tidy`, using clang-format and clang-tidy 18 from Ubuntu
+24.04's apt, the same binaries locally, on jet-sone, in the Docker image and in
+CI. clang-format checks every C++ file in the package. clang-tidy checks the
+sources in the build's `compile_commands.json` except `test/`, and reports
+findings in the package's own sources and `include/`. It takes about two
+minutes per package on the Orin, most of it parsing rclcpp.
+
+```bash
+# from ros2/
+ament_clang_format --reformat --config .clang-format src/<package>   # fix formatting
+colcon test --packages-select <package> --ctest-args -R clang_tidy   # just clang-tidy
+```
+
+Fix a clang-tidy finding rather than silencing it. Where a check is wrong
+for one line, `// NOLINT(check-name): reason` with the reason. The repo-wide
+`bazel run //tools/format` skips `autonomy/`, so these are the only checks on
+this code.
+
 ## Launch switch
 
 During a port both versions of a node are installed, and `<name>_impl`
@@ -89,4 +124,7 @@ colcon test --packages-select lhr_cpp && colcon test-result --verbose
 pytest covers the launch switch and the ament linters, run from the package
 source (the linters check their working directory, which under CMake is
 otherwise the build folder; `test_lint_scope.py` fails if that regresses).
-The four `cmake_*` tests are the core-rule projects above.
+The `cmake_*` tests are the core-rule projects above, plus
+`cmake_core_without_lint`, which must fail because it leaves out
+`lhr_add_lint_tests()`. `clang_format` checks this package's own C++ test
+fixture.
