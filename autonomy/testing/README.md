@@ -44,6 +44,7 @@ scope and defers the repair.
 | [2026-11-19 extreme autocross on HIL](2026-11-19-extreme-hil/README.md) | How does the default stack handle all seven fixed courses? | Four of seven pass in the first campaign; decreasing-radius passes on repeat |
 | [2026-11-29 skidpad on HIL](2026-11-29-skidpad-hil/README.md) | Does the skidpad pass the Sim v2 skidpad rows on the gate stack? | Pass, 3 of 3: 1.8 m stops, 0.49 m CTE, no contacts. Full default gate with skidpad: 21 of 21 |
 | [2026-12-02 FMU gate speed on hil](2026-12-02-fmu-speed-hil/README.md) | What do Gazebo's pacing and the CVODE tolerance cost, how close can one FMU run get to real time, and how many runs fit on hil at once? | Tolerance 1e-5 is 1.32x faster with no change in driving; pacing made no clear difference (its cap never binds at 0.1x); real time is out of reach (205 ms per 20 ms step, 177 ms of it in the solver). 8 runs at once is the best throughput (26 runs an hour against 7), all isolated |
+| [2026-12-02 FMU solver cost](2026-12-02-fmu-solver-cost/README.md) | Where does the FMU plant's solve time go: input jumps, CVODE's Jacobian, compile flags, the CPU? | Commands that change every step make CVODE crawl (88 internal steps per 20 ms step); holding them cuts the solve 4.3x, about half of it the jumps. The Jacobian is hard-coded dense in OpenModelica 1.27.1, compile flags change nothing, and half the CPU goes to one linear system. Same solver work on x86 and ARM; the solve is instruction-fetch bound |
 
 ## Rules
 
