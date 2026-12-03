@@ -7,7 +7,7 @@
 #   both     rtf0 + tol5
 #   base2    as shipped again, as a drift check
 # The settings are edits to the scratch worktree only (the world SDFs and
-# lhr_sim_fmu/plant.py); they are put back at the end. lhr_sim_fmu's
+# lhr_sim_fmu/plant.py); git puts them back on any exit. lhr_sim_fmu's
 # timing_report records every FMU step of each run beside the scored gate.
 # Then: python3 fmuspeed_report.py $WT/autonomy/ros2/data/fmuspeed [--csv]
 #
@@ -54,6 +54,16 @@ say "built; plant module: $(docker exec -u ubuntu $C bash -lc 'cd ~/autonomy/ros
 
 PLANT=$WT/autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/plant.py
 WORLDS=$WT/autonomy/ros2/src/lhr_gazebo/worlds
+# The worktree outlives this script, so a failed or killed run must not leave
+# the next one (stock runs included) on an edited setting.
+restore() {
+    git -C "$WT" checkout -q -- autonomy/ros2/src/lhr_gazebo/worlds \
+        autonomy/ros2/src/lhr_sim_fmu/lhr_sim_fmu/plant.py
+    docker rm -f $C > /dev/null 2>&1
+}
+trap restore EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 set_cfg() {  # $1 real_time_factor, $2 tolerance
     sed -i "s#<real_time_factor>[0-9.]*</real_time_factor>#<real_time_factor>$1</real_time_factor>#" "$WORLDS"/*.sdf
     sed -i "s/tolerance=1e-[0-9]/tolerance=$2/" "$PLANT"
@@ -76,6 +86,5 @@ run_cfg rtf0 0 1e-6
 run_cfg tol5 1.0 1e-5
 run_cfg both 0 1e-5
 run_cfg base2 1.0 1e-6
-set_cfg 1.0 1e-6
-docker rm -f $C > /dev/null 2>&1
+restore
 say "FMUSPEED-DONE; settings restored, container removed"

@@ -13,9 +13,11 @@ how many runs can hil run at once without them interfering?
   run took 392 s instead of 519 s (1.32x), and the FMU solve per 20 ms step
   fell from 177 ms to 126 ms (1.40x, as #364 found standalone). The lap,
   cross-track error, EKF error and pose lag did not change.
-- **Gazebo's pacing costs nothing measurable here.** Turning it off changed
-  the run by 2 to 7 ms per step, inside the spread between the two stock
-  runs.
+- **Gazebo's pacing made no clear difference, as expected.** Unpaced, the
+  run took 507 s against 525 s and 513 s for the two stock runs, 2 to 7 ms
+  per step. One run per setting cannot tell that from noise, and at 0.1x
+  real time the 1.0 pacing cap never binds, so this test could not show
+  what pacing costs.
 - **Real time is out of reach with settings.** One 20 ms step takes about
   205 ms of wall time: about 177 ms in the FMU solve and about 28 ms in
   everything else (Gazebo, rendering, the coordinator, ROS). Everything else
