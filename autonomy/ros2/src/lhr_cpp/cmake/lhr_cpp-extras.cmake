@@ -18,6 +18,11 @@ set(_LHR_ROS_INCLUDE "/opt/ros/|/include/rclcpp")
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 
+# clang-tidy reads each file's flags from the build's compile_commands.json.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# The style and analysis configs, installed from autonomy/ros2/ by lhr_cpp.
+get_filename_component(_LHR_CPP_CONFIG_DIR "${CMAKE_CURRENT_LIST_DIR}/../config" ABSOLUTE)
+
 function(_lhr_apply_flags target)
   target_compile_features(${target} PUBLIC cxx_std_20)
   set_target_properties(${target} PROPERTIES
@@ -110,6 +115,40 @@ function(lhr_add_core target)
   # variables are gone, so bake the target name in now.
   cmake_language(EVAL CODE
     "cmake_language(DEFER CALL _lhr_check_core \"${target}\")")
+  get_property(lint_check DIRECTORY PROPERTY _LHR_LINT_CHECK_SCHEDULED)
+  if(BUILD_TESTING AND NOT lint_check)
+    set_property(DIRECTORY PROPERTY _LHR_LINT_CHECK_SCHEDULED ON)
+    cmake_language(DEFER CALL _lhr_require_lint_tests)
+  endif()
+endfunction()
+
+# A package with a core has to lint it; runs when the directory finishes.
+function(_lhr_require_lint_tests)
+  get_property(added DIRECTORY PROPERTY _LHR_LINT_TESTS_ADDED)
+  if(NOT added)
+    message(FATAL_ERROR
+      "${PROJECT_NAME} declares a core but never calls lhr_add_lint_tests(). "
+      "Every C++ package runs clang-format and clang-tidy in colcon test "
+      "(ADR-020).")
+  endif()
+endfunction()
+
+# lhr_add_lint_tests()
+# clang-format and clang-tidy as this package's colcon tests, with the
+# configs in autonomy/ros2/. clang-format checks every C++ file in the
+# package; clang-tidy checks the sources in compile_commands.json except
+# test/, and reports findings in this package's include/ only.
+function(lhr_add_lint_tests)
+  set_property(DIRECTORY PROPERTY _LHR_LINT_TESTS_ADDED ON)
+  if(NOT BUILD_TESTING)
+    return()
+  endif()
+  find_package(ament_cmake_clang_format REQUIRED)
+  find_package(ament_cmake_clang_tidy REQUIRED)
+  ament_clang_format(CONFIG_FILE "${_LHR_CPP_CONFIG_DIR}/.clang-format")
+  # A shell's translation unit pulls in most of rclcpp, so give it time.
+  ament_clang_tidy("${CMAKE_BINARY_DIR}"
+    CONFIG_FILE "${_LHR_CPP_CONFIG_DIR}/.clang-tidy" JOBS 4 TIMEOUT 900)
 endfunction()
 
 # lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core>

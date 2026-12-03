@@ -21,7 +21,7 @@ every part a port needs. Steps for a real port are in the
 | `test/test_range_count.cpp` | Core gtests: the band's edges, height, a partial trailing point, an empty cloud, the sensor transform |
 | `test/test_range_count_shell.cpp` | Shell gtests: node name, parameter defaults and overrides, decoding clouds whatever the field order, buffer reuse, an empty cloud, and the clouds it must refuse (missing or non-float32 fields, data that isn't whole points). Nothing spins or waits on discovery |
 | `test/test_binding.py` | The binding against a pure-Python reference on 5,000 seeded random points, plus the inputs it must refuse (wrong dtype, shape or memory layout): the shape of a parity test |
-| `CMakeLists.txt` | One call each to `lhr_add_core`, `lhr_add_shell`, `lhr_add_binding` and `lhr_add_gtest` |
+| `CMakeLists.txt` | One call each to `lhr_add_core`, `lhr_add_shell`, `lhr_add_binding`, `lhr_add_lint_tests` and `lhr_add_gtest` |
 
 ## Run it
 

@@ -27,6 +27,9 @@ lhr_add_binding(lhr_cpp_example_core
   SOURCES src/binding.cpp)
 
 if(BUILD_TESTING)
+  # clang-format and clang-tidy; configure fails if a package with a core
+  # leaves this out.
+  lhr_add_lint_tests()
   lhr_add_gtest(test_range_count
     SOURCES test/test_range_count.cpp
     LINK range_count_core)
