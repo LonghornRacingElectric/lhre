@@ -36,7 +36,8 @@ does the solve time go?
   -DNDEBUG` (CMake Release, clang 14). Rebuilt as is, at `-O2` and at `-O3
   -march=native`, the FMU runs within 5% of the shipped one, run-to-run
   noise. Compiling for size (`-Os`) shrank the machine code only 4%, from
-  23.0 to 22.1 MB, and ran 7 to 12% slower.
+  23.0 to 22.1 MB, and ran 6 to 14% slower than the shipped build timed
+  just before it.
 - **x86 and ARM do the same work at the same speed.** hil and jet-sone take
   the same 88 CVODE steps, 206 evaluations and 38 reinits on the same 30 s
   drive, and jet-sone is 3% faster per step. So the Mac's 6.5x on the same

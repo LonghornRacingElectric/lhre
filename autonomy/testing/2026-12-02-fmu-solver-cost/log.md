@@ -20,4 +20,4 @@ All times Central, 2 Dec 2026. hil and jet-sone idle before each run.
   unpacked FMU belonged to root.
 - **8:47 PM.** `perf stat` on jet-sone, 6 s of zoh.
 - **8:49 PM.** `run_os.sh` on hil: the `-Os` build, then zoh timing on
-  shipped, os, shipped, os. 9:02 PM: 4% less machine code, 7 to 12% slower.
+  shipped, os, shipped, os. 9:02 PM: 4% less machine code, 6 to 14% slower.
