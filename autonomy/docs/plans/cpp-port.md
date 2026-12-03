@@ -1,0 +1,80 @@
+# Porting a node to C++
+
+How every port in the
+[C++ Shell and Core](https://github.com/LonghornRacingElectric/lhre/milestone/5)
+milestone is done, so all nine come out the same way. The decisions behind it
+are in [ADR-020](../../../docs/architecture/020-cpp-node-packages.md); the
+worked example is [`lhr_cpp_example`](../../ros2/src/lhr_cpp_example/README.md)
+and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
+
+## The rules
+
+- **Straight port.** The C++ node's outputs match the Python node's on
+  recorded inputs and the gate, within tolerances you state. Changes that keep
+  outputs the same belong in the port: Eigen, preallocated buffers, better data
+  structures, avoiding copies. Changes that alter outputs get their own issue,
+  linked from the port issue, and land after it. If the Python design isn't
+  worth porting as it is, make the case on the issue before you start; Gray
+  decides.
+- **Bench Prep keeps moving.** While your port is open, a behavior change to
+  your node goes into the port, or lands in Python and parity makes the C++
+  catch up.
+- **Same names.** The shell keeps the Python node's node name, topics, QoS and
+  parameter names, types and defaults. Launch files and parameter files then
+  work unchanged, and the launch switch only swaps the executable.
+
+## Where the code goes
+
+| Node | Package |
+| --- | --- |
+| `safety_node`, `ekf_node`, `pursuit_node`, `mission_manager`, `track_builder` | Its existing package (`lhr_safety`, `lhr_state_estimation`, `lhr_control`, `lhr_mission_manager`, `lhr_track_builder`), already CMake |
+| `lidar_cone_detector`, `camera_lidar_fusion`, `camera_color_classifier`, `skidpad_planner` | A new package named `lhr_<node>`, copied from `lhr_cpp_example`. The Python node stays where it is until it is removed |
+| Code the perception nodes share | `lhr_perception_common` |
+
+## Steps
+
+1. **Core.** Header in `include/<package>/`, source in `src/`, one
+   `lhr_add_core` call. A config struct holds the parameters with the Python
+   node's defaults. The core takes plain C++ types and `std::span` views, never
+   ROS messages; `lhr_add_core` refuses ROS anyway.
+2. **Core tests.** Port the cases of the node's Python tests to gtest with
+   `lhr_add_gtest`, edges included: limits, empty input, faults, units.
+3. **Shell.** One `lhr_add_shell` call: `PLUGIN <package>::<Name>`,
+   `EXECUTABLE <python executable>_cpp`. Declare each parameter from the core
+   struct's default, take messages as `ConstSharedPtr`, convert, call the
+   core, publish. No logic beyond that. One single-threaded executor per node:
+   no reentrant callback groups or threads in the shell.
+4. **Shell tests.** Parameter names, defaults and overrides, and message
+   decoding, as in `test_range_count_shell.cpp`. Construct the node and call
+   functions directly; don't spin an executor or wait on discovery.
+5. **Binding.** One `lhr_add_binding(<package>_core ...)` call. Arrays come
+   in through `py::buffer` with the format and row-major checks from the
+   example's `binding.cpp`, never pybind11's NumPy or Eigen headers.
+6. **Parity.** Run the node's Python tests against the binding, and replay
+   recorded inputs through both versions with the parity harness
+   ([#371](https://github.com/LonghornRacingElectric/lhre/issues/371)). State
+   the tolerances in the package README.
+7. **Launch switch.** In `gazebo_demo.launch.py` (both perception branches)
+   and `mvs_demo.launch.py`, declare `impl_argument('<name>')` and build the
+   node with the package and executable from `impl_executable`, leaving its
+   parameters and remappings as they are. Add `lhr_cpp` to the launch
+   package's `exec_depend`s.
+8. **Gate and timing.** The default gate passes with `<name>_impl:=cpp`, no
+   worse than Python on the same commit. Record per-message cost before and
+   after on jet-sone at stock clocks with the timing harness (#371).
+9. **Flip.** `impl_argument('<name>', default='cpp')`. The Python node stays
+   installed until
+   [#382](https://github.com/LonghornRacingElectric/lhre/issues/382).
+10. **README.** The package README describes the C++ node, the switch, the
+    tolerances, and how to rerun parity and timing.
+
+## Before you push
+
+- `colcon build --symlink-install` and `colcon test` for your package. C++
+  changes need a rebuild; Python edits don't.
+- C++ is formatted by the repo's formatter with the root `.clang-format`
+  (`bazel run //tools/format`), and CI's required Format job checks it. Run
+  the formatter, or match the Google style it enforces.
+- A new test file in `test/` runs without a CMake change. A new Python
+  executable in a CMake package is a launcher in `scripts/` plus an
+  `install(PROGRAMS ...)` line.

@@ -96,6 +96,8 @@ nav:
       - State Estimation: autonomy/ros2/src/lhr_state_estimation/README.md
       - Safety Monitor: autonomy/ros2/src/lhr_safety/README.md
       - Jetson Clocks (jetperf): autonomy/ros2/src/lhr_jetson/README.md
+      - C++ Helpers (lhr_cpp): autonomy/ros2/src/lhr_cpp/README.md
+      - C++ Example Node: autonomy/ros2/src/lhr_cpp_example/README.md
       - Plans:
           - Overview: autonomy/docs/plans/README.md
           - Retrofit Roadmap 2026-27: autonomy/docs/plans/retrofit-roadmap-2026-27.md
@@ -106,6 +108,7 @@ nav:
           - ZED 2i Stereo: autonomy/docs/plans/zed2i-stereo.md
           - ZED 2i Implementation: autonomy/docs/plans/zed2i-stereo-implementation.md
           - On-Car Architecture: autonomy/docs/plans/on-car-architecture.md
+          - Porting a Node to C++: autonomy/docs/plans/cpp-port.md
           - MVP Pass Criteria: autonomy/docs/plans/mvp-pass-criteria.md
           - Sim v2 Pass Criteria: autonomy/docs/plans/sim-v2-pass-criteria.md
           - Mid-360 Fusion Gate Plan: autonomy/docs/plans/2026-11-07-mid360-fusion-gate-plan.md
