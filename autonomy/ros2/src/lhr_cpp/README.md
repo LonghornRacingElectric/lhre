@@ -157,6 +157,10 @@ its bug and pass a clean run, so the flags can't silently stop working.
   starting. jet-sone is at 18 and unaffected. For TSan in Docker, start the
   container with `--security-opt seccomp=unconfined`: with it, 5 of 5 runs
   passed in the hil image.
+- **CI's autonomy container runs with seccomp unconfined** for that reason.
+  GitHub's runner randomizes mmap highly, and with the default profile the
+  start check got TSan running only 0 to 3 times in 10 (12/3). The job
+  already has root on a throwaway VM, so the profile protected little there.
 
 ## Launch switch
 
@@ -231,7 +235,9 @@ with `feed(name, data, stamp_ns)` and, with a timer, `tick(stamp_ns)`. Each
 returns that step's output as plain data, or None. `decode` is shared, so the
 comparison covers the cores; the shell's gtests cover decoding, so make the
 Python decoder refuse the same messages the shell does, as the example's
-`cloud_to_xyz` does. Equal values match across NumPy and Python types
+`cloud_to_xyz` does. `decode` raises ValueError for a message the node would
+skip; the harness skips it too, goes on with the bag, and reports how many
+it skipped and the first one's bag, time and reason. Equal values match across NumPy and Python types
 (`np.bool_` and `bool`, `np.str_` and `str`). The module docstring has the
 details, and `lhr_cpp_example/parity.py` is a complete adapter.
 

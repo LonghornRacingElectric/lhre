@@ -46,6 +46,15 @@ class Doubling:
         return self.made[-1]
 
 
+class Picky(Doubling):
+    """Decodes like a node that skips negative values, as one skips bad clouds."""
+
+    def decode(self, name, msg):
+        if msg.data < 0:
+            raise ValueError(f'negative value {msg.data}')
+        return msg.data
+
+
 class _Accumulator:
     """Sums what it is fed and reports the sum on each tick, like a timed node."""
 
