@@ -147,6 +147,10 @@ its bug and pass a clean run, so the flags can't silently stop working.
   starting. jet-sone is at 18 and unaffected. For TSan in Docker, start the
   container with `--security-opt seccomp=unconfined`: with it, 5 of 5 runs
   passed in the hil image.
+- **CI's autonomy container runs with seccomp unconfined** for that reason.
+  GitHub's runner randomizes mmap highly, and with the default profile the
+  start check got TSan running only 0 to 3 times in 10 (12/3). The job
+  already has root on a throwaway VM, so the profile protected little there.
 
 ## Launch switch
 

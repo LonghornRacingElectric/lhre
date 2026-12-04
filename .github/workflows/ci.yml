@@ -432,7 +432,14 @@ jobs:
     # Pinned by digest so a new upstream image can't change a PR's result
     # without a commit here. To update, take the jazzy-ros-base digest from
     # Docker Hub and bump it in its own PR (autonomy/ros2/README.md).
-    container: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+    container:
+      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+      # GCC 13's TSan runtime won't start under this runner's high mmap
+      # randomization unless the tests run with ASLR off (setarch -R), and
+      # Docker's default seccomp profile refuses that: TSan started 0 to 3
+      # times in 10 here. The job already has root on a throwaway VM, so the
+      # profile protected little (autonomy/ros2/src/lhr_cpp/README.md).
+      options: --security-opt seccomp=unconfined
     defaults:
       run:
         shell: bash
