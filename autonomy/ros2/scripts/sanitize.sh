@@ -74,7 +74,11 @@ else
   echo "sanitize.sh: couldn't build a $mode probe; not checking the runtime"
 fi
 
-colcon build --packages-above lhr_cpp --build-base "$build" \
+# Depth 1: the packages that use lhr_cpp themselves. Plain --packages-above
+# also takes everything that depends on one of them, which since lhr_vehicle
+# uses lhr_cpp is most of the workspace (Python only, nothing to sanitize),
+# and it took the CI step from 1.5 to 12 minutes.
+colcon build --packages-above-depth 1 lhr_cpp --build-base "$build" \
   --install-base "$install" \
   --cmake-args -DLHR_SANITIZE="$mode" -DCMAKE_BUILD_TYPE=RelWithDebInfo
 
@@ -94,7 +98,7 @@ fi
 echo "sanitize.sh: $total tests labeled $label"
 
 status=0
-"${run[@]}" colcon test --packages-above lhr_cpp --build-base "$build" \
+"${run[@]}" colcon test --packages-above-depth 1 lhr_cpp --build-base "$build" \
   --install-base "$install" --ctest-args -L "$label" \
   --return-code-on-test-failure --event-handlers console_cohesion+ || status=$?
 colcon test-result --test-result-base "$build" || true
