@@ -10,9 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
 
-  <!-- Build only, for its flags and test helpers. As a run dependency it
-       would put every package that uses lhr_vehicle "above" lhr_cpp, and
-       scripts/sanitize.sh rebuilds all of those. -->
+  <!-- Build only: its flags and test helpers. The library doesn't link it. -->
   <build_depend>lhr_cpp</build_depend>
   <depend>ament_index_cpp</depend>
   <depend>yaml-cpp</depend>
