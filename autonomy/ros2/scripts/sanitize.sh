@@ -33,14 +33,66 @@ export TSAN_OPTIONS=${TSAN_OPTIONS:-halt_on_error=1:second_deadlock_stack=1}
 # randomization (some recent x86 kernels). Without ASLR they always start, so
 # run the tests that way wherever setarch is allowed; Docker's default
 # seccomp profile refuses it.
+arch=$(uname -m)
 run=()
-if setarch "$(uname -m)" -R true 2>/dev/null; then
-  run=(setarch "$(uname -m)" -R)
+if setarch "$arch" -R true 2>/dev/null; then
+  run=(setarch "$arch" -R)
+  echo "sanitize.sh: running the tests with ASLR off (setarch -R)"
+else
+  echo "sanitize.sh: setarch -R is refused here, so ASLR stays on"
+fi
+
+# Then check the runtime starts every time here, as the tests will run it. A
+# failed start shows as "unexpected memory mapping" or a crash before main;
+# where it happens at all it's most starts (70% in the hil image), so ten
+# clean starts rule it out. Retrying the tests can't make that reliable, so
+# with LHR_REQUIRE_SANITIZERS set (CI) the script fails now, naming the fix,
+# instead of at random later. vm.mmap_rnd_bits itself is root-only.
+probe=$(mktemp -d)
+trap 'rm -rf "$probe"' EXIT
+echo 'int main(void) { return 0; }' > "$probe/probe.c"
+if cc -fsanitize="$mode" "$probe/probe.c" -o "$probe/probe" 2>/dev/null; then
+  starts=0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if "${run[@]}" "$probe/probe" > /dev/null 2>&1; then
+      starts=$((starts + 1))
+    fi
+  done
+  echo "sanitize.sh: the $mode runtime started $starts of 10 times"
+  if [ "$starts" -lt 10 ]; then
+    hint="Allow setarch -R (Docker: --security-opt seccomp=unconfined) or"
+    hint="$hint lower vm.mmap_rnd_bits to 28."
+    if [ -n "${LHR_REQUIRE_SANITIZERS:-}" ]; then
+      echo "sanitize.sh: LHR_REQUIRE_SANITIZERS is set and this host can't" \
+        "start the $mode runtime reliably. $hint" >&2
+      exit 1
+    fi
+    echo "sanitize.sh: tests may fail without a bug: the $mode runtime" \
+      "doesn't always start here. $hint" >&2
+  fi
+else
+  echo "sanitize.sh: couldn't build a $mode probe; not checking the runtime"
 fi
 
 colcon build --packages-above lhr_cpp --build-base "$build" \
   --install-base "$install" \
   --cmake-args -DLHR_SANITIZE="$mode" -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+# ctest passes a label filter that matches nothing, so count first: a pass
+# that ran no tests must not look like one that found no bugs.
+total=0
+for dir in "$build"/*/; do
+  [ -f "$dir/CTestTestfile.cmake" ] || continue
+  n=$(ctest --test-dir "$dir" -N -L "$label" | sed -n 's/^Total Tests: *//p')
+  total=$((total + ${n:-0}))
+done
+if [ "$total" -eq 0 ]; then
+  echo "sanitize.sh: no tests labeled $label in $build; nothing to run" \
+    "under $mode." >&2
+  exit 1
+fi
+echo "sanitize.sh: $total tests labeled $label"
+
 status=0
 "${run[@]}" colcon test --packages-above lhr_cpp --build-base "$build" \
   --install-base "$install" --ctest-args -L "$label" \
