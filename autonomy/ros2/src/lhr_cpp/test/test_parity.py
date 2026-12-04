@@ -124,6 +124,16 @@ def test_tolerance_absorbs_a_small_drift(tmp_path):
     assert parity.run(parity_fakes.Doubling({'offset': 1e-4}), [bag], tolerances).passed
 
 
+def test_a_message_the_decoder_refuses_is_skipped_not_fatal(tmp_path):
+    bag = _bag(tmp_path / 'bag', [1.0, -1.0, 2.0, -3.0, 4.0])
+    report = parity.run(parity_fakes.Picky({}), [bag])
+    assert report.passed
+    assert (report.messages, report.outputs, report.skipped) == (5, 3, 2)
+    assert report.skips[0]['reason'] == 'negative value -1.0'
+    assert report.skips[0]['stamp_ns'] == 1_050 * MS
+    assert '2 messages skipped' in report.summary()
+
+
 def test_an_output_only_one_side_produces_is_a_mismatch(tmp_path):
     bag = _bag(tmp_path / 'bag', [1.0] * 6)
     report = parity.run(parity_fakes.Doubling({'skip_every': 3}), [bag])

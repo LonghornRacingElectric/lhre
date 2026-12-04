@@ -232,7 +232,9 @@ class Report:
     ticks: int = 0
     outputs: int = 0
     mismatched: int = 0
+    skipped: int = 0
     problems: list = dataclasses.field(default_factory=list)
+    skips: list = dataclasses.field(default_factory=list)
     max_error: dict = dataclasses.field(default_factory=dict)
 
     @property
@@ -248,6 +250,11 @@ class Report:
                  f' {self.mismatched} differ']
         if self.outputs == 0:
             lines.append('  nothing was compared: no implementation produced an output')
+        if self.skipped:
+            first = self.skips[0]
+            lines.append(f'  {self.skipped} messages skipped, refused by the decoder as both'
+                         f" nodes would; first {first['source']} at {first['stamp_ns']} ns in"
+                         f" {first['bag']}: {first['reason']}")
         for path, error in sorted(self.max_error.items()):
             lines.append(f'  max |python - cpp| {path}: {error:.3g}')
         for problem in self.problems:
@@ -355,8 +362,17 @@ class _BagReplay:
 
     def feed(self, name, msg, stamp):
         """Decode one message and feed it to both implementations."""
-        data = self.adapter.decode(name, msg)
         self.report.messages += 1
+        try:
+            data = self.adapter.decode(name, msg)
+        except ValueError as error:
+            # Both nodes skip a message their decoder refuses, so the run
+            # skips it too, and goes on with the rest of the bag.
+            self.report.skipped += 1
+            if len(self.report.skips) < self.max_problems:
+                self.report.skips.append({'bag': str(self.bag), 'source': name,
+                                          'stamp_ns': stamp, 'reason': str(error)})
+            return
         # The Python side gets a copy, so neither can change the other's input.
         _step(self.report, self.tolerances, self.bag, name, stamp,
               self.python.feed(name, copy.deepcopy(data), stamp),
