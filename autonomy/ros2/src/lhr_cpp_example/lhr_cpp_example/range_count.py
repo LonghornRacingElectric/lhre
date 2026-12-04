@@ -10,7 +10,6 @@ import dataclasses
 
 import numpy as np
 from sensor_msgs.msg import PointField
-from sensor_msgs_py import point_cloud2
 
 
 @dataclasses.dataclass
@@ -60,10 +59,14 @@ def cloud_to_xyz(cloud):
     row_bytes = cloud.width * cloud.point_step
     if cloud.row_step != row_bytes or len(cloud.data) != row_bytes * cloud.height:
         raise ValueError("cloud data doesn't match its width and height")
-    try:
-        xyz = point_cloud2.read_points_numpy(cloud, field_names=('x', 'y', 'z'))
-    except AssertionError as error:
-        # read_points_numpy asserts on what it can't read. Callers and the
-        # parity harness skip a cloud on ValueError, so it becomes one.
-        raise ValueError(f'cloud is unreadable: {error}') from error
-    return np.ascontiguousarray(xyz, dtype=np.float32).reshape(-1, 3)
+    if not len(cloud.data):
+        return np.zeros((0, 3), dtype=np.float32)
+    # x, y and z by name at their offsets, as the shell reads them.
+    # read_points_numpy can't stand in: it wants every field the type of the
+    # cloud's first one, so a uint16 ring ahead of x would refuse a good cloud.
+    point = np.dtype({'names': ['x', 'y', 'z'], 'formats': [np.float32] * 3,
+                      'offsets': [fields[name].offset for name in ('x', 'y', 'z')],
+                      'itemsize': cloud.point_step})
+    points = np.frombuffer(cloud.data, dtype=point)
+    return np.ascontiguousarray(np.column_stack((points['x'], points['y'], points['z'])),
+                                dtype=np.float32)

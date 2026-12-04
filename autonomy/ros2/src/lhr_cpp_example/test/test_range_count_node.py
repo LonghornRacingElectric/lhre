@@ -40,6 +40,30 @@ def test_skips_a_cloud_without_xyz(node):
     assert node.sent == []
 
 
+def test_counts_a_cloud_whose_first_field_is_not_a_float(node):
+    # A uint16 ring ahead of x, y, z: the shell reads by name and counts it,
+    # so the Python node must too (read_points_numpy refused this cloud).
+    fields = [PointField(name='ring', offset=0, datatype=PointField.UINT16, count=1),
+              PointField(name='x', offset=4, datatype=PointField.FLOAT32, count=1),
+              PointField(name='y', offset=8, datatype=PointField.FLOAT32, count=1),
+              PointField(name='z', offset=12, datatype=PointField.FLOAT32, count=1)]
+    rows = np.zeros(2, dtype={'names': ['ring', 'x', 'y', 'z'],
+                              'formats': [np.uint16, np.float32, np.float32, np.float32],
+                              'offsets': [0, 4, 8, 12], 'itemsize': 16})
+    rows['ring'] = 7
+    rows['x'], rows['y'], rows['z'] = [3.0, 0.1], [4.0, 0.0], [1.0, 2.0]
+    cloud = point_cloud2.create_cloud(Header(), fields, rows)
+    np.testing.assert_array_equal(range_count.cloud_to_xyz(cloud),
+                                  np.array([[3.0, 4.0, 1.0], [0.1, 0.0, 2.0]], np.float32))
+    node.on_cloud(cloud)
+    assert [msg.data for msg in node.sent] == [1]
+
+
+def test_an_empty_cloud_decodes_to_no_points():
+    cloud = point_cloud2.create_cloud_xyz32(Header(), [])
+    assert range_count.cloud_to_xyz(cloud).shape == (0, 3)
+
+
 def _xyz_cloud(n=2):
     return point_cloud2.create_cloud_xyz32(Header(), [[3.0, 4.0, 0.0]] * n)
 
