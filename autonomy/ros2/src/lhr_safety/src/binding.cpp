@@ -45,7 +45,18 @@ struct type_caster<lhr_safety::Fault>
 
   static handle cast(lhr_safety::Fault fault, return_value_policy /*policy*/, handle /*parent*/)
   {
-    return module_::import("lhr_safety_core").attr("Fault")(static_cast<int>(fault)).release();
+    // The enum's members by code, looked up on the first call and kept for
+    // the interpreter's life: calling the enum every time cost more than the
+    // check it reports on.
+    static const handle members = [] {
+      const object enum_class = module_::import("lhr_safety_core").attr("Fault");
+      tuple all(lhr_safety::kFaultNames.size());
+      for (std::size_t code = 0; code < lhr_safety::kFaultNames.size(); ++code) {
+        all[code] = enum_class(code);
+      }
+      return all.release();
+    }();
+    return handle(PyTuple_GET_ITEM(members.ptr(), static_cast<Py_ssize_t>(fault))).inc_ref();
   }
 };
 

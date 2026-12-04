@@ -43,26 +43,23 @@ class _Node:
         # The node is built before Gazebo's first /clock, when sim time reads 0.
         self.core = core(config, 0.0)
         self.status_fields = status_fields
+        # Each input's handler, looked up once, so the timing harness times
+        # the call and not the lookup (a fresh binding wrapper for the C++
+        # monitor on every message).
+        monitor = self.core.monitor
+        self._handlers = {
+            'lidar': lambda now, _: monitor.on_lidar(now),
+            'cones': monitor.on_cone_map,
+            'imu': monitor.on_imu,
+            'wheels': lambda now, _: monitor.on_wheels(now),
+            'cmd': monitor.on_command,
+            'steering': monitor.on_steering,
+            'odom': lambda now, data: monitor.on_odom(now, *data),
+            'status': self.core.on_mission_status,
+        }
 
     def feed(self, name, data, stamp_ns):
-        now = stamp_ns * 1e-9
-        monitor = self.core.monitor
-        if name == 'lidar':
-            monitor.on_lidar(now)
-        elif name == 'cones':
-            monitor.on_cone_map(now, data)
-        elif name == 'imu':
-            monitor.on_imu(now, data)
-        elif name == 'wheels':
-            monitor.on_wheels(now)
-        elif name == 'cmd':
-            monitor.on_command(now, data)
-        elif name == 'steering':
-            monitor.on_steering(now, data)
-        elif name == 'odom':
-            monitor.on_odom(now, *data)
-        elif name == 'status':
-            self.core.on_mission_status(now, data)
+        self._handlers[name](stamp_ns * 1e-9, data)
         return None
 
     def tick(self, stamp_ns):
