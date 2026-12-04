@@ -36,7 +36,10 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
 1. **Core.** Header in `include/<package>/`, source in `src/`, one
    `lhr_add_core` call. A config struct holds the parameters with the Python
    node's defaults. The core takes plain C++ types and `std::span` views, never
-   ROS messages; `lhr_add_core` refuses ROS anyway.
+   ROS messages; `lhr_add_core` refuses ROS anyway. No mutable global or
+   `static` state: two nodes in one container share it, and a multi-threaded
+   container runs them at once. clang-tidy refuses mutable globals; a
+   `static` inside a function is yours to avoid.
 2. **Core tests.** Port the cases of the node's Python tests to gtest with
    `lhr_add_gtest`, edges included: limits, empty input, faults, units.
    Linking only the core makes them `core` tests, which CI also runs under
@@ -46,8 +49,11 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
    struct's default, take messages as `ConstSharedPtr`, convert, call the
    core, publish. Validate a message before reading it the way the example's
    `cloud_to_xyz` does: ROS's point-cloud iterators check nothing. No logic
-   beyond that. One single-threaded executor per node: no reentrant callback
-   groups or threads in the shell.
+   beyond that. No threads, callback groups or multi-threaded executor in the
+   shell, so its callbacks run one at a time in any container; that's why
+   TSan can skip it. `lhr_add_shell`'s `<target>_threads` test fails if any
+   turn up ([why](../../ros2/src/lhr_cpp/README.md#sanitizers)). Work that
+   needs a thread goes in the core.
 4. **Shell tests.** Parameter names, defaults and overrides, and message
    decoding, as in `test_range_count_shell.cpp`. Construct the node and call
    functions directly; don't spin an executor or wait on discovery.
