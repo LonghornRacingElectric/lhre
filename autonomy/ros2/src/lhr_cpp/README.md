@@ -183,7 +183,9 @@ run from the package source (the linters check their working directory,
 which under CMake is otherwise the build folder; `test_lint_scope.py` fails
 if that regresses). The `cmake_*` tests are the core-rule projects above,
 plus `cmake_core_without_lint`, which must fail because it leaves out
-`lhr_add_lint_tests()`. The `sanitize_*` tests are the planted bugs, and
+`lhr_add_lint_tests()`, and `cmake_gtest_labels`, which checks that only a
+gtest reaching no ROS, directly or through a library, is labeled `core`.
+The `sanitize_*` tests are the planted bugs, and
 `sanitizer_started` pins how they tell a run that started from one that
 didn't, on canned results. `clang_format` checks this package's own C++ test
 fixtures.
