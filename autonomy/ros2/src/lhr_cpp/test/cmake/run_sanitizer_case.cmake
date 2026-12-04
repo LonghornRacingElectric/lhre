@@ -40,15 +40,14 @@ endif()
 # start: a started runtime reports the planted bug or exits cleanly. If the
 # runtime never starts, the host can't run this sanitizer: the test is
 # skipped, or fails when LHR_REQUIRE_SANITIZERS is set, as it is in CI.
+include(${CMAKE_CURRENT_LIST_DIR}/sanitizer_started.cmake)
 macro(run_bug bug)
   set(started FALSE)
   foreach(attempt RANGE 1 20)
     execute_process(COMMAND ${no_aslr} ${BINARY}/run_bug ${bug}
       RESULT_VARIABLE run_rc OUTPUT_VARIABLE run_out ERROR_VARIABLE run_out)
-    # A numeric result is an exit code; anything else names a signal.
-    if(NOT run_out MATCHES "unexpected memory mapping" AND
-       (run_rc MATCHES "^[0-9]+$" OR run_out MATCHES "Sanitizer"))
-      set(started TRUE)
+    lhr_sanitizer_started("${run_rc}" "${run_out}" started)
+    if(started)
       break()
     endif()
   endforeach()

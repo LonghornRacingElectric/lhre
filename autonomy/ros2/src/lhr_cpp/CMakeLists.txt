@@ -86,6 +86,11 @@ if(BUILD_TESTING)
     set_tests_properties(sanitize_${bug} PROPERTIES
       SKIP_REGULAR_EXPRESSION "sanitizer runtime can't start on this host")
   endforeach()
+  # How those cases tell a run that started from one the runtime never got
+  # going, on canned results, since a healthy host shows only the first kind.
+  add_test(NAME sanitizer_started
+    COMMAND ${CMAKE_COMMAND}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/test_sanitizer_started.cmake)
 endif()
 
 ament_package(CONFIG_EXTRAS cmake/lhr_cpp-extras.cmake)
