@@ -68,7 +68,7 @@ if(BUILD_TESTING)
       -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/gtest_labels
       -B ${_cases}/gtest_labels)
   set_tests_properties(cmake_gtest_labels PROPERTIES PASS_REGULAR_EXPRESSION
-    "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n")
+    "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n-- gtest named_ros: not core\n")
 
   # The sanitizer builds are only worth running if they catch bugs, so each
   # case builds a small core under LHR_SANITIZE, runs one planted bug and
