@@ -44,7 +44,11 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
 3. **Shell.** One `lhr_add_shell` call: `PLUGIN <package>::<Name>`,
    `EXECUTABLE <python executable>_cpp`. Declare each parameter from the core
    struct's default, take messages as `ConstSharedPtr`, convert, call the
-   core, publish. Validate a message before reading it the way the example's
+   core, publish. Where the Python node takes a default from
+   `lhr_vehicle.load_vehicle()`, the shell calls
+   [`lhr_vehicle::load_vehicle()`](../../ros2/src/lhr_vehicle/README.md#c)
+   and puts the number in the core's config struct; the core never reads
+   files. Validate a message before reading it the way the example's
    `cloud_to_xyz` does: ROS's point-cloud iterators check nothing. No logic
    beyond that. One single-threaded executor per node: no reentrant callback
    groups or threads in the shell.
