@@ -227,6 +227,14 @@ def test_process_cpu_skips_a_thread_that_exits_mid_read(tmp_path):
     assert timing.process_cpu_seconds(41, proc=tmp_path) == pytest.approx(0.3)
 
 
+def test_process_cpu_without_any_schedstat_uses_the_stat_line(tmp_path):
+    # A kernel without schedstats: threads listed, no counters. Not 0 CPU.
+    (tmp_path / '8' / 'task' / '8').mkdir(parents=True)
+    fields = ' '.join(str(x) for x in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 30, 20, 0, 0, 20])
+    (tmp_path / '8' / 'stat').write_text(f'8 (node) S {fields}\n')
+    assert timing.process_cpu_seconds(8, proc=tmp_path) == 50 / os.sysconf('SC_CLK_TCK')
+
+
 def test_process_cpu_falls_back_to_the_stat_line(tmp_path):
     (tmp_path / '7').mkdir()
     fields = ' '.join(str(x) for x in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 150, 50, 0, 0, 20])

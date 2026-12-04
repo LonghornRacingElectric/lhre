@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 
 from ament_index_python.packages import get_package_prefix, PackageNotFoundError
 from lhr_cpp import bags, parity
@@ -186,13 +187,18 @@ def process_cpu_seconds(pid, proc='/proc'):
     tasks = pathlib.Path(proc, str(pid), 'task')
     try:
         total = 0
+        counted = 0
         for task in list(tasks.iterdir()):
             try:
                 total += int((task / 'schedstat').read_text().split()[0])
+                counted += 1
             except FileNotFoundError:
                 # The thread exited while we listed them. Falling back would
                 # mix tick and nanosecond readings in one difference.
                 continue
+        if not counted:
+            # No thread has the counters (a kernel without schedstats).
+            raise FileNotFoundError(f'no schedstat under {tasks}')
         return total / 1e9
     except (OSError, ValueError, IndexError):
         stat = pathlib.Path(proc, str(pid), 'stat').read_text()
@@ -478,7 +484,9 @@ def _parse_args(argv):
 
 
 def _run_core(args):
-    adapter = parity.load_adapter(args.adapter)(parity.load_params(args.params))
+    adapter_class = parity.load_adapter(args.adapter)
+    adapter = adapter_class(
+        parity.load_params(args.params, getattr(adapter_class, 'node_name', None)))
     inputs = dict(adapter.inputs)
     for override in args.topic:
         name, _, topic = override.partition('=')
@@ -514,6 +522,9 @@ def main(argv=None):
     # rosbag2 raises RuntimeError for a bag it can't open.
     except (ValueError, ImportError, AttributeError, OSError, RuntimeError) as error:
         print(f'timing: {error}', file=sys.stderr)
+        return 2
+    except Exception:  # noqa: BLE001 - a crash in a core or adapter still exits 2, with its trace
+        traceback.print_exc()
         return 2
     print(summary(report))
     if args.report:
