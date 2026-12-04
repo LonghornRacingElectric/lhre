@@ -4,8 +4,9 @@ project(lhr_cpp NONE)
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 
-# The launch switch (lhr_cpp.impl_switch).
+# The launch switch and the port tools (lhr_cpp.impl_switch, lhr_cpp.parity).
 ament_python_install_package(${PROJECT_NAME})
+install(PROGRAMS scripts/parity.py DESTINATION lib/${PROJECT_NAME} RENAME parity)
 
 # One copy of the style and analysis configs, in autonomy/ros2/ where editors
 # and clang-format find them; installed so lhr_add_lint_tests() can name them.

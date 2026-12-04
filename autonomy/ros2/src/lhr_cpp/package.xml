@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_cpp</name>
   <version>0.0.0</version>
-  <description>Shared CMake helpers and the Python/C++ launch switch for autonomy C++ nodes (ADR-020).</description>
+  <description>Shared CMake helpers, the Python/C++ launch switch and the parity harness for autonomy C++ nodes (ADR-020).</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 
@@ -21,8 +21,18 @@
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <!-- The parity harness. -->
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rosbag2_py</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
 
+  <test_depend>builtin_interfaces</test_depend>
   <test_depend>eigen</test_depend>
+  <test_depend>rosgraph_msgs</test_depend>
+  <test_depend>std_msgs</test_depend>
   <test_depend>rclcpp</test_depend>
   <test_depend>rclcpp_components</test_depend>
   <test_depend>ament_cmake_clang_format</test_depend>

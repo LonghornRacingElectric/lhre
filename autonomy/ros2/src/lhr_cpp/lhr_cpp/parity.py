@@ -1,0 +1,428 @@
+"""
+Check that a C++ core matches its Python node on recorded data (ADR-020).
+
+An adapter feeds one node's core from bag messages, in the node's Python
+version and in its C++ port. The harness replays bags through both in
+lockstep: every message goes to both in record order, and if the node has a
+timer, both tick at the same simulated times between messages. Each pair of
+outputs is compared field by field within tolerances. Nothing depends on
+wall-clock time, so a run gives the same answer every time.
+
+An adapter is a class like this one::
+
+    class Adapter:
+        inputs = {'points': '/lhr/lidar/points'}  # input name: bag topic
+        tick_period_ns = None                     # the node's timer, or None
+
+        def __init__(self, params): ...           # the node's parameters
+        def decode(self, name, msg): ...          # message to core input
+        def python(self): ...                     # Python implementation
+        def cpp(self): ...                        # C++ implementation
+
+An implementation has ``feed(name, data, stamp_ns)`` and, if the adapter has
+a timer, ``tick(stamp_ns)``, each returning that step's output or None.
+``decode`` is shared, so the comparison covers the cores, not message
+decoding, which the shell's own tests cover. Outputs are plain data: dicts,
+lists, tuples, numbers, strings, None and NumPy arrays.
+
+Run it as ``ros2 run lhr_cpp parity``; ``--help`` lists the options.
+"""
+
+import argparse
+import copy
+import dataclasses
+import importlib
+import json
+import math
+import numbers
+import pathlib
+import re
+import sys
+
+from lhr_cpp import bags
+import numpy as np
+import yaml
+
+
+@dataclasses.dataclass(frozen=True)
+class Tolerance:
+    """How far two floats may differ: ``|python - cpp| <= absolute + relative * |python|``."""
+
+    absolute: float = 0.0
+    relative: float = 0.0
+
+    def allows(self, python, cpp):
+        """Return whether ``cpp`` is close enough to ``python``."""
+        if math.isnan(python) or math.isnan(cpp):
+            return math.isnan(python) and math.isnan(cpp)
+        if math.isinf(python) or math.isinf(cpp):
+            return python == cpp
+        return abs(python - cpp) <= self.absolute + self.relative * abs(python)
+
+
+def _normalize(path):
+    """Turn list indices into ``[*]``, so one tolerance covers every element."""
+    return re.sub(r'\[\d+\]', '[*]', path)
+
+
+class Tolerances:
+    """
+    Float tolerances by output field, exact unless a port says otherwise.
+
+    Field paths look like ``cones[*].x``: dict keys joined by dots and list
+    indices written ``[*]``. A field takes the tolerance of the longest path
+    that is it or contains it, else the default.
+    """
+
+    def __init__(self, default=None, fields=None):
+        self.default = default if default is not None else Tolerance()
+        self.fields = dict(fields or {})
+
+    @classmethod
+    def from_dict(cls, spec):
+        """
+        Build from ``{'default': {...}, 'fields': {path: {...}}}``.
+
+        Each tolerance is ``{'abs': ..., 'rel': ...}``; a missing key is 0.
+        """
+        def tolerance(entry):
+            unknown = set(entry) - {'abs', 'rel'}
+            if unknown:
+                raise ValueError(f'unknown tolerance keys {sorted(unknown)}; use abs and rel')
+            return Tolerance(float(entry.get('abs', 0.0)), float(entry.get('rel', 0.0)))
+
+        spec = spec or {}
+        unknown = set(spec) - {'default', 'fields'}
+        if unknown:
+            raise ValueError(
+                f'unknown tolerance sections {sorted(unknown)}; use default and fields')
+        return cls(tolerance(spec.get('default') or {}),
+                   {path: tolerance(entry) for path, entry in (spec.get('fields') or {}).items()})
+
+    @classmethod
+    def from_yaml(cls, path):
+        """Read a tolerances file (the format of from_dict)."""
+        return cls.from_dict(yaml.safe_load(pathlib.Path(path).read_text()))
+
+    def for_path(self, path):
+        """Return the tolerance for one field."""
+        normalized = _normalize(path)
+        best = None
+        for key in self.fields:
+            if normalized == key or normalized.startswith((key + '.', key + '[')):
+                if best is None or len(key) > len(best):
+                    best = key
+        return self.fields[best] if best is not None else self.default
+
+
+def _number(value):
+    """Return a plain int or float for a number, None for anything else."""
+    if isinstance(value, (bool, np.bool_)):
+        return None
+    if isinstance(value, np.generic):
+        value = value.item()
+    return value if isinstance(value, numbers.Real) else None
+
+
+class _Comparison:
+    """One output pair, compared field by field."""
+
+    def __init__(self, tolerances):
+        self.tolerances = tolerances
+        self.problems = []
+        self.max_error = {}
+
+    def _problem(self, path, detail, python, cpp):
+        self.problems.append((path or '(output)', detail, python, cpp))
+
+    def _error(self, path, error):
+        key = _normalize(path) or '(output)'
+        self.max_error[key] = max(self.max_error.get(key, 0.0), error)
+
+    def compare(self, python, cpp, path=''):
+        if isinstance(python, np.ndarray) or isinstance(cpp, np.ndarray):
+            self._arrays(np.asarray(python), np.asarray(cpp), path)
+        elif isinstance(python, dict) and isinstance(cpp, dict):
+            if set(python) != set(cpp):
+                self._problem(path, f'keys differ: only Python {sorted(set(python) - set(cpp))},'
+                                    f' only C++ {sorted(set(cpp) - set(python))}', python, cpp)
+                return
+            for key in python:
+                self.compare(python[key], cpp[key], f'{path}.{key}' if path else str(key))
+        elif isinstance(python, (list, tuple)) and isinstance(cpp, (list, tuple)):
+            if len(python) != len(cpp):
+                self._problem(path, f'length {len(python)} in Python, {len(cpp)} in C++',
+                              python, cpp)
+                return
+            for index, (p, c) in enumerate(zip(python, cpp, strict=True)):
+                self.compare(p, c, f'{path}[{index}]')
+        elif _number(python) is not None and _number(cpp) is not None:
+            self._numbers(_number(python), _number(cpp), path)
+        elif type(python) is not type(cpp) or python != cpp:
+            self._problem(path, 'values differ', python, cpp)
+
+    def _numbers(self, python, cpp, path):
+        if isinstance(python, numbers.Integral) and isinstance(cpp, numbers.Integral):
+            if python != cpp:
+                self._problem(path, 'integers differ', python, cpp)
+            return
+        python, cpp = float(python), float(cpp)
+        if math.isfinite(python) and math.isfinite(cpp):
+            self._error(path, abs(python - cpp))
+        tolerance = self.tolerances.for_path(path)
+        if not tolerance.allows(python, cpp):
+            self._problem(path, f'differ by {abs(python - cpp):.3g}, allowed '
+                                f'{tolerance.absolute:.3g} + {tolerance.relative:.3g} relative',
+                          python, cpp)
+
+    def _arrays(self, python, cpp, path):
+        if python.shape != cpp.shape:
+            self._problem(path, f'shape {python.shape} in Python, {cpp.shape} in C++',
+                          python, cpp)
+            return
+        if python.dtype.kind in 'fc' or cpp.dtype.kind in 'fc':
+            p, c = python.astype(float), cpp.astype(float)
+            finite = np.isfinite(p) & np.isfinite(c)
+            if finite.any():
+                self._error(path, float(np.max(np.abs(p[finite] - c[finite]))))
+            tolerance = self.tolerances.for_path(path)
+            close = np.isclose(c, p, rtol=tolerance.relative, atol=tolerance.absolute,
+                               equal_nan=True)
+            if not close.all():
+                first = tuple(int(i) for i in np.argwhere(~close)[0])
+                self._problem(f'{path}{list(first)}',
+                              f'{int((~close).sum())} of {close.size} elements outside '
+                              f'{tolerance.absolute:.3g} + {tolerance.relative:.3g} relative',
+                              p[first], c[first])
+        elif not np.array_equal(python, cpp):
+            self._problem(path, 'arrays differ', python, cpp)
+
+
+def compare(python, cpp, tolerances=None):
+    """
+    Compare one output pair; return the problems as (path, detail, python, cpp).
+
+    For a port's own parity tests: ``assert not compare(py_out, cpp_out)``.
+    """
+    comparison = _Comparison(tolerances or Tolerances())
+    comparison.compare(python, cpp)
+    return comparison.problems
+
+
+def _short(value, limit=200):
+    text = repr(value)
+    return text if len(text) <= limit else text[:limit] + '...'
+
+
+@dataclasses.dataclass
+class Report:
+    """What a parity run compared and what differed."""
+
+    bags: list
+    messages: int = 0
+    ticks: int = 0
+    outputs: int = 0
+    mismatched: int = 0
+    problems: list = dataclasses.field(default_factory=list)
+    max_error: dict = dataclasses.field(default_factory=dict)
+
+    @property
+    def passed(self):
+        """Whether something was compared and nothing differed."""
+        return self.outputs > 0 and self.mismatched == 0
+
+    def summary(self):
+        """Return a few lines for a terminal or a PR."""
+        verdict = 'PASS' if self.passed else 'FAIL'
+        lines = [f'{verdict}: {self.outputs} outputs compared from {self.messages} messages'
+                 f' and {self.ticks} timer ticks in {len(self.bags)} bag(s),'
+                 f' {self.mismatched} differ']
+        if self.outputs == 0:
+            lines.append('  nothing was compared: no implementation produced an output')
+        for path, error in sorted(self.max_error.items()):
+            lines.append(f'  max |python - cpp| {path}: {error:.3g}')
+        for problem in self.problems:
+            lines.append(f"  output {problem['output']} ({problem['source']} at"
+                         f" {problem['stamp_ns']} ns in {problem['bag']}): {problem['path']}"
+                         f" {problem['detail']}; Python {problem['python']}, C++ {problem['cpp']}")
+        if self.mismatched > len(self.problems):
+            lines.append(f'  ...and {self.mismatched - len(self.problems)} more differing outputs')
+        return '\n'.join(lines)
+
+    def to_dict(self):
+        """Return the report as JSON-ready data."""
+        data = dataclasses.asdict(self)
+        data['passed'] = self.passed
+        return data
+
+
+def _step(report, tolerances, bag, source, stamp, python_out, cpp_out, max_problems):
+    if python_out is None and cpp_out is None:
+        return
+    report.outputs += 1
+    if python_out is None or cpp_out is None:
+        who = 'Python' if cpp_out is None else 'C++'
+        problems = [('(output)', f'only {who} produced an output', python_out, cpp_out)]
+    else:
+        comparison = _Comparison(tolerances)
+        comparison.compare(python_out, cpp_out)
+        problems = comparison.problems
+        for path, error in comparison.max_error.items():
+            report.max_error[path] = max(report.max_error.get(path, 0.0), error)
+    if not problems:
+        return
+    report.mismatched += 1
+    for path, detail, python, cpp in problems[:3]:
+        if len(report.problems) < max_problems:
+            report.problems.append({
+                'bag': str(bag), 'output': report.outputs, 'source': source, 'stamp_ns': stamp,
+                'path': path, 'detail': detail, 'python': _short(python), 'cpp': _short(cpp)})
+
+
+# The input name the harness reads /clock under in sim-time runs.
+_CLOCK = '_clock'
+
+
+def run(adapter, bag_paths, tolerances=None, limit=None, max_problems=20, sim_time=False):
+    """
+    Replay bags through both implementations of an adapter and compare them.
+
+    Each bag starts fresh implementations, as a node restart would. By
+    default time is the bag's record time: a timer first ticks one period
+    after the bag's first message and keeps ticking up to its last message.
+    With ``sim_time``, as for a node with use_sim_time on a gate bag, time is
+    the bag's /clock: each message is stamped with the latest clock, and a
+    timer first ticks one period after the first clock and then whenever the
+    clock passes its next deadline. ``limit`` caps the messages read across
+    all bags. Raises ValueError if a bag lacks an input topic, or /clock.
+    """
+    report = Report(bags=[str(path) for path in bag_paths])
+    topics = dict(adapter.inputs)
+    if sim_time:
+        topics[_CLOCK] = '/clock'
+    for bag in bag_paths:
+        replay = _BagReplay(adapter, bag, report, tolerances or Tolerances(), max_problems)
+        now = 0
+        for name, msg, stamp in bags.read_topics(bag, topics):
+            if name == _CLOCK:
+                now = msg.clock.sec * 1_000_000_000 + msg.clock.nanosec
+                replay.ticks_until(now)
+                continue
+            if limit is not None and report.messages >= limit:
+                break
+            if sim_time:
+                stamp = now
+            else:
+                replay.ticks_until(stamp)
+            replay.feed(name, msg, stamp)
+    return report
+
+
+class _BagReplay:
+    """One bag's pair of implementations and its timer."""
+
+    def __init__(self, adapter, bag, report, tolerances, max_problems):
+        self.adapter = adapter
+        self.bag = bag
+        self.report = report
+        self.tolerances = tolerances
+        self.max_problems = max_problems
+        self.period = getattr(adapter, 'tick_period_ns', None)
+        self.python, self.cpp = adapter.python(), adapter.cpp()
+        self.next_tick = None
+
+    def ticks_until(self, time_ns):
+        """Tick both implementations at every deadline up to ``time_ns``."""
+        if not self.period:
+            return
+        if self.next_tick is None:
+            self.next_tick = time_ns + self.period
+        while self.next_tick <= time_ns:
+            self.report.ticks += 1
+            _step(self.report, self.tolerances, self.bag, 'tick', self.next_tick,
+                  self.python.tick(self.next_tick), self.cpp.tick(self.next_tick),
+                  self.max_problems)
+            self.next_tick += self.period
+
+    def feed(self, name, msg, stamp):
+        """Decode one message and feed it to both implementations."""
+        data = self.adapter.decode(name, msg)
+        self.report.messages += 1
+        # The Python side gets a copy, so neither can change the other's input.
+        _step(self.report, self.tolerances, self.bag, name, stamp,
+              self.python.feed(name, copy.deepcopy(data), stamp),
+              self.cpp.feed(name, data, stamp), self.max_problems)
+
+
+def load_adapter(spec):
+    """Import an adapter class from ``module:Class``."""
+    module_name, _, class_name = spec.partition(':')
+    if not class_name:
+        raise ValueError(f'--adapter {spec}: use module:Class')
+    return getattr(importlib.import_module(module_name), class_name)
+
+
+def load_params(path):
+    """
+    Read node parameters from YAML, plain or in ROS parameter-file form.
+
+    ``{node: {ros__parameters: {...}}}`` and ``{ros__parameters: {...}}`` are
+    unwrapped, so a node's own parameter file works as is.
+    """
+    if path is None:
+        return {}
+    data = yaml.safe_load(pathlib.Path(path).read_text()) or {}
+    if 'ros__parameters' in data:
+        return data['ros__parameters']
+    if len(data) == 1:
+        (inner,) = data.values()
+        if isinstance(inner, dict) and 'ros__parameters' in inner:
+            return inner['ros__parameters']
+    return data
+
+
+def _parse_args(argv):
+    parser = argparse.ArgumentParser(
+        prog='parity',
+        description='Replay bags through the Python and C++ versions of a node core and '
+                    'compare every output (ADR-020).')
+    parser.add_argument('--adapter', required=True, help='the port adapter, as module:Class')
+    parser.add_argument('--bag', action='append', required=True,
+                        help='a bag directory or .mcap file; repeat for more bags')
+    parser.add_argument('--tolerances', help='YAML of float tolerances (default: exact)')
+    parser.add_argument('--params', help="YAML of the node's parameters")
+    parser.add_argument('--topic', action='append', default=[], metavar='NAME=TOPIC',
+                        help='read input NAME from TOPIC instead of the adapter default')
+    parser.add_argument('--sim-time', action='store_true',
+                        help="use the bag's /clock as time, as a node with use_sim_time "
+                             'would on a gate bag (default: record time)')
+    parser.add_argument('--limit', type=int, help='stop after this many messages')
+    parser.add_argument('--report', help='also write the full report here as JSON')
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    """Run the parity command line; return its exit code."""
+    args = _parse_args(argv)
+    try:
+        adapter = load_adapter(args.adapter)(load_params(args.params))
+        inputs = dict(adapter.inputs)
+        for override in args.topic:
+            name, _, topic = override.partition('=')
+            if name not in inputs or not topic:
+                raise ValueError(f'--topic {override}: inputs are {", ".join(inputs)}')
+            inputs[name] = topic
+        adapter.inputs = inputs
+        tolerances = Tolerances.from_yaml(args.tolerances) if args.tolerances else None
+        report = run(adapter, args.bag, tolerances, args.limit, sim_time=args.sim_time)
+    except (ValueError, ImportError, AttributeError, OSError) as error:
+        print(f'parity: {error}', file=sys.stderr)
+        return 2
+    print(report.summary())
+    if args.report:
+        pathlib.Path(args.report).write_text(json.dumps(report.to_dict(), indent=2))
+    return 0 if report.passed else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
