@@ -495,7 +495,8 @@ def main(argv=None):
     args = _parse_args(sys.argv[1:] if argv is None else list(argv))
     try:
         report = _run_core(args) if args.mode == 'core' else _run_node(args)
-    except (ValueError, ImportError, AttributeError, OSError, NodeError) as error:
+    # rosbag2 raises RuntimeError for a bag it can't open.
+    except (ValueError, ImportError, AttributeError, OSError, RuntimeError) as error:
         print(f'timing: {error}', file=sys.stderr)
         return 2
     print(summary(report))

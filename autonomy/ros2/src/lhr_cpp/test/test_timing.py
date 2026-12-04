@@ -301,4 +301,6 @@ def test_command_line_errors_exit_2_before_starting_anything(tmp_path, capsys, s
                         '--repeats', '0']) == 2
     assert timing.main(['node', '--python', 'lhr_cpp/nope', '--cpp', 'lhr_cpp/parity',
                         '--bag', str(bag), '--input', '/value']) == 2
-    assert capsys.readouterr().err.count('timing:') == 3
+    assert timing.main(['core', '--adapter', 'parity_fakes:Doubling',
+                        '--bag', str(tmp_path / 'no_such_bag.mcap')]) == 2
+    assert capsys.readouterr().err.count('timing:') == 4
