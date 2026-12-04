@@ -38,3 +38,48 @@ def test_skips_a_cloud_without_xyz(node):
     fields = [PointField(name='intensity', offset=0, datatype=PointField.FLOAT32, count=1)]
     node.on_cloud(point_cloud2.create_cloud(Header(), fields, np.zeros((1, 1), np.float32)))
     assert node.sent == []
+
+
+def _xyz_cloud(n=2):
+    return point_cloud2.create_cloud_xyz32(Header(), [[3.0, 4.0, 0.0]] * n)
+
+
+def _float64_x():
+    fields = [PointField(name='x', offset=0, datatype=PointField.FLOAT64, count=1),
+              PointField(name='y', offset=8, datatype=PointField.FLOAT32, count=1),
+              PointField(name='z', offset=12, datatype=PointField.FLOAT32, count=1)]
+    rows = np.zeros(1, dtype=[('x', np.float64), ('y', np.float32), ('z', np.float32)])
+    return point_cloud2.create_cloud(Header(), fields, rows)
+
+
+def _z_outside_the_point():
+    cloud = _xyz_cloud()
+    cloud.fields[2].offset = cloud.point_step - 2
+    return cloud
+
+
+def _padded_rows():
+    cloud = _xyz_cloud()
+    cloud.row_step += 4
+    cloud.data = bytes(cloud.data) + bytes(4)
+    return cloud
+
+
+def _short_data():
+    cloud = _xyz_cloud()
+    cloud.data = bytes(cloud.data)[:-1]
+    return cloud
+
+
+@pytest.mark.parametrize('make_cloud, why', [
+    (_float64_x, 'not a float32'),
+    (_z_outside_the_point, 'not a float32 inside the point'),
+    (_padded_rows, "doesn't match its width and height"),
+    (_short_data, "doesn't match its width and height"),
+])
+def test_refuses_and_skips_the_clouds_the_shell_refuses(node, make_cloud, why):
+    # The same cases as test_range_count_shell.cpp, so either node skips them.
+    with pytest.raises(ValueError, match=why):
+        range_count.cloud_to_xyz(make_cloud())
+    node.on_cloud(make_cloud())
+    assert node.sent == []

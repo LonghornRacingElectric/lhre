@@ -9,6 +9,7 @@ parity adapter that proves it on recorded clouds.
 import dataclasses
 
 import numpy as np
+from sensor_msgs.msg import PointField
 from sensor_msgs_py import point_cloud2
 
 
@@ -41,10 +42,23 @@ def count_in_range(xyz, config, sensor_to_vehicle=None):
 
 
 def cloud_to_xyz(cloud):
-    """Return a cloud's x, y and z as a contiguous (N, 3) float32 array."""
-    names = {field.name for field in cloud.fields}
-    missing = sorted({'x', 'y', 'z'} - names)
-    if missing:
-        raise ValueError(f'cloud has no {", ".join(missing)} field')
+    """
+    Return a cloud's x, y and z as a contiguous (N, 3) float32 array.
+
+    Raises ValueError for the clouds the C++ shell refuses too, so the two
+    nodes the launch switch swaps skip the same clouds: x, y or z missing,
+    not float32 or outside the point, or data that doesn't match the cloud's
+    width and height.
+    """
+    fields = {field.name: field for field in cloud.fields}
+    for name in ('x', 'y', 'z'):
+        field = fields.get(name)
+        if field is None:
+            raise ValueError(f'cloud has no {name} field')
+        if field.datatype != PointField.FLOAT32 or field.offset + 4 > cloud.point_step:
+            raise ValueError(f'field {name} is not a float32 inside the point')
+    row_bytes = cloud.width * cloud.point_step
+    if cloud.row_step != row_bytes or len(cloud.data) != row_bytes * cloud.height:
+        raise ValueError("cloud data doesn't match its width and height")
     xyz = point_cloud2.read_points_numpy(cloud, field_names=('x', 'y', 'z'))
     return np.ascontiguousarray(xyz, dtype=np.float32).reshape(-1, 3)

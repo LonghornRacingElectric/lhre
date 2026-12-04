@@ -84,6 +84,14 @@ def test_numpy_scalars_compare_as_numbers():
     assert parity.compare(np.int64(7), 7) == []
 
 
+def test_numpy_bools_and_strings_compare_by_value():
+    # A Python core gives NumPy's bool and str where a binding gives Python's.
+    assert parity.compare({'ok': np.bool_(True), 'label': np.str_('cone')},
+                          {'ok': True, 'label': 'cone'}) == []
+    assert [p[0] for p in parity.compare({'ok': np.bool_(True)}, {'ok': False})] == ['ok']
+    assert [p[0] for p in parity.compare(np.str_('cone'), 'gate')] == ['(output)']
+
+
 def test_tolerance_files_reject_unknown_keys():
     with pytest.raises(ValueError):
         parity.Tolerances.from_dict({'default': {'absolute': 1.0}})
@@ -241,6 +249,40 @@ def test_command_line_sim_time_reads_the_clock(tmp_path, capsys):
     assert parity.main(['--adapter', 'parity_fakes:Doubling', '--bag', str(plain),
                         '--sim-time']) == 2
     assert '/clock' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('text, params', [
+    ('min_range: 2.0\n', {'min_range': 2.0}),
+    ('ros__parameters:\n  min_range: 2.0\n', {'min_range': 2.0}),
+    ('range_count:\n  ros__parameters:\n    min_range: 2.0\n', {'min_range': 2.0}),
+    # /** applies to every node; the node's own value wins.
+    ('/**:\n  ros__parameters:\n    min_range: 1.0\n    max_range: 9.0\n'
+     'range_count:\n  ros__parameters:\n    min_range: 2.0\n',
+     {'min_range': 2.0, 'max_range': 9.0}),
+    ('/**:\n  ros__parameters:\n    max_range: 9.0\n', {'max_range': 9.0}),
+])
+def test_parameter_files_unwrap_to_the_one_nodes_values(tmp_path, text, params):
+    path = tmp_path / 'params.yaml'
+    path.write_text(text)
+    assert parity.load_params(path) == params
+
+
+@pytest.mark.parametrize('text, why', [
+    ('a:\n  ros__parameters:\n    x: 1\nb:\n  ros__parameters:\n    x: 2\n', 'for a, b'),
+    ('a:\n  ros__parameters:\n    x: 1\nmin_range: 2.0\n', 'mixes plain parameters'),
+])
+def test_parameter_files_that_name_no_single_node_are_refused(tmp_path, text, why):
+    # Running on defaults instead could pass on the wrong configuration.
+    path = tmp_path / 'params.yaml'
+    path.write_text(text)
+    with pytest.raises(ValueError, match=why):
+        parity.load_params(path)
+
+
+def test_command_line_reports_a_bag_it_cannot_open_with_exit_code_2(tmp_path, capsys):
+    missing = tmp_path / 'no_such_bag.mcap'
+    assert parity.main(['--adapter', 'parity_fakes:Doubling', '--bag', str(missing)]) == 2
+    assert 'parity:' in capsys.readouterr().err
 
 
 def test_command_line_reports_bad_input_with_exit_code_2(tmp_path, capsys):

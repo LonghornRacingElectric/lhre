@@ -124,6 +124,10 @@ def _number(value):
     return value if isinstance(value, numbers.Real) else None
 
 
+def _same_kind(python, cpp, kinds):
+    return isinstance(python, kinds) and isinstance(cpp, kinds)
+
+
 class _Comparison:
     """One output pair, compared field by field."""
 
@@ -158,6 +162,11 @@ class _Comparison:
                 self.compare(p, c, f'{path}[{index}]')
         elif _number(python) is not None and _number(cpp) is not None:
             self._numbers(_number(python), _number(cpp), path)
+        elif _same_kind(python, cpp, (bool, np.bool_)) or _same_kind(python, cpp, str):
+            # NumPy's bool and str come out of a Python core where the binding
+            # gives Python's: equal values of either kind match.
+            if python != cpp:
+                self._problem(path, 'values differ', python, cpp)
         elif type(python) is not type(cpp) or python != cpp:
             self._problem(path, 'values differ', python, cpp)
 
@@ -384,19 +393,32 @@ def load_params(path):
     """
     Read node parameters from YAML, plain or in ROS parameter-file form.
 
-    ``{node: {ros__parameters: {...}}}`` and ``{ros__parameters: {...}}`` are
-    unwrapped, so a node's own parameter file works as is.
+    ``{ros__parameters: {...}}`` and ``{node: {ros__parameters: {...}}}`` are
+    unwrapped, so a node's own parameter file works as is. ``/**`` applies to
+    every node, so it merges under the one node's own values. A file for
+    several nodes raises ValueError: the harness can't tell which is meant,
+    and running on defaults instead could pass on the wrong configuration.
     """
     if path is None:
         return {}
     data = yaml.safe_load(pathlib.Path(path).read_text()) or {}
     if 'ros__parameters' in data:
         return data['ros__parameters']
-    if len(data) == 1:
-        (inner,) = data.values()
-        if isinstance(inner, dict) and 'ros__parameters' in inner:
-            return inner['ros__parameters']
-    return data
+    wrapped = {key: value['ros__parameters'] for key, value in data.items()
+               if isinstance(value, dict) and 'ros__parameters' in value}
+    if not wrapped:
+        return data
+    if len(wrapped) != len(data):
+        plain = sorted(set(data) - set(wrapped))
+        raise ValueError(f'{path} mixes plain parameters ({", ".join(plain)}) with '
+                         'ROS parameter blocks; use one form')
+    params = dict(wrapped.pop('/**', {}) or {})
+    if len(wrapped) > 1:
+        raise ValueError(f'{path} has parameters for {", ".join(sorted(wrapped))}; '
+                         'pass a file for this node only')
+    for node_params in wrapped.values():
+        params.update(node_params or {})
+    return params
 
 
 def _parse_args(argv):
@@ -433,7 +455,9 @@ def main(argv=None):
         adapter.inputs = inputs
         tolerances = Tolerances.from_yaml(args.tolerances) if args.tolerances else None
         report = run(adapter, args.bag, tolerances, args.limit, sim_time=args.sim_time)
-    except (ValueError, ImportError, AttributeError, OSError) as error:
+    # rosbag2 raises RuntimeError for a bag it can't open. Exit 1 means a
+    # mismatch, so every error that isn't one exits 2.
+    except (ValueError, ImportError, AttributeError, OSError, RuntimeError) as error:
         print(f'parity: {error}', file=sys.stderr)
         return 2
     print(report.summary())

@@ -27,7 +27,7 @@ check that the C++ matches it. Steps for a real port are in the
 | `test/test_range_count_both.py` | The node's Python tests run against the Python core and, through the binding, the C++ core, plus a check that both share parameter defaults |
 | `test/test_parity_example.py` | The parity harness end to end: a bag of seeded clouds it writes itself, both cores matching on every cloud, and a planted drift in the C++ config failing |
 | `test/test_binding.py` | The binding's contract: the inputs it must refuse (wrong dtype, shape or memory layout) |
-| `test/test_range_count_node.py`, `test/test_launch.py` | The Python node's parameters and output, and the launch switch picking each executable |
+| `test/test_range_count_node.py`, `test/test_launch.py` | The Python node's parameters and output, the clouds it skips (the same ones the shell refuses), and the launch switch picking each executable |
 | `test/test_timing_example.py` | The timing harness's core mode end to end on both cores (counts only; the times are the machine's) |
 | `CMakeLists.txt` | One call each to `lhr_add_core`, `lhr_add_shell`, `lhr_add_binding`, `lhr_add_lint_tests` and `lhr_add_gtest`, and the Python install |
 
