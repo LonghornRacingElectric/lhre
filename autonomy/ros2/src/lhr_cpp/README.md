@@ -2,8 +2,9 @@
 
 Shared pieces for the C++ ports
 ([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)): CMake
-helpers that every node package builds with, and the launch switch that picks
-a node's Python or C++ version. Nothing here runs on the car by itself. The
+helpers that every node package builds with, the launch switch that picks a
+node's Python or C++ version, and the parity harness that proves the two
+match. Nothing here runs on the car by itself. The
 template package that uses all of it is
 [`lhr_cpp_example`](../lhr_cpp_example/README.md); the steps for a port are in
 the [porting guide](../../../docs/plans/cpp-port.md).
@@ -174,6 +175,83 @@ Node(package=package, executable=executable, name='safety_node', parameters=[...
 A package whose launch file uses the switch needs
 `<exec_depend>lhr_cpp</exec_depend>`.
 
+## Parity harness
+
+`lhr_cpp.parity` proves a port's C++ core matches the Python node's on
+recorded data. A small adapter in the port's package feeds the node's core
+from bag messages, once through the Python code and once through the C++
+binding. The harness replays bags through both in lockstep and compares every
+output field by field:
+
+```bash
+ros2 run lhr_cpp parity --adapter lhr_cpp_example.parity:RangeCountAdapter \
+  --bag ~/bench/replay/bags/cone_05m_level.mcap
+```
+
+```text
+PASS: 101 outputs compared from 101 messages and 0 timer ticks in 1 bag(s), 0 differ
+```
+
+Floats also get a line each with the largest difference seen per field.
+
+- **Deterministic.** Every message goes to both versions in record order, and
+  a node's timer ticks at the same simulated times in both, between
+  messages, as it would fire. Nothing waits on wall-clock time or DDS.
+  `--sim-time` uses the bag's `/clock` instead of its record times, as a node
+  with `use_sim_time` sees a gate bag: messages carry the latest clock, and
+  the timer ticks when the clock passes its deadline.
+- **Exact unless stated.** Floats must match exactly unless the tolerances
+  file loosens a field. Field paths are dict keys joined by dots and list
+  indices as `[*]`, and the longest matching path wins:
+
+  ```yaml
+  default: {abs: 0.0}
+  fields:
+    cones: {abs: 1.0e-6}         # every float under cones
+    cones[*].observations: {}    # but this one exact
+  ```
+
+- **Loud on nothing.** A bag that won't open or lacks one of the adapter's
+  topics is an error (exit 2, never 1, which means a mismatch), and a run
+  where no output was compared fails, so a wrong topic name can't pass.
+  `--topic name=/other` reads an input from another topic.
+- **Shows where.** A failure names the bag, the output, its time, the field
+  and both values, and the summary gives the largest difference per field.
+  `--report out.json` writes all of it.
+
+The adapter is a class with `inputs` (input name to bag topic),
+`tick_period_ns` (the node's timer, or None), `node_name` (optional, see
+`--params` below), `decode(name, msg)` turning a message into core input,
+and `python()` and `cpp()` returning implementations with `feed(name, data,
+stamp_ns)` and, with a timer, `tick(stamp_ns)`. Each returns that step's
+output as plain data, or None. `decode` is shared, so the comparison covers
+the cores; the shell's gtests cover decoding, so make the Python decoder
+refuse the same messages the shell does, as the example's `cloud_to_xyz`
+does. `decode` raises ValueError for a message the node would skip; the
+harness skips it too, goes on with the bag, and reports how many it skipped
+and the first one's bag, time and reason. Equal values match across NumPy
+and Python types (`np.bool_` and `bool`, `np.str_` and `str`). The module
+docstring has the details, and `lhr_cpp_example/parity.py` is a complete
+adapter.
+
+`--params` takes a ROS parameter file as is, with `/**` merged under the
+node's own block. Give the adapter a `node_name` and it takes that node's
+block, under any namespace, so a whole stack's file works, and refuses a
+file with no block for it. Without one, a file with blocks for several nodes
+is refused. Running on another node's values, or on defaults, could pass on
+the wrong configuration.
+
+A crash in a core or the adapter also exits 2 with its traceback, so exit 1
+always means outputs differed.
+
+Recordings never go in git. The 10/4 Mid-360 bags and gate runs' bags live
+on SharePoint (_VMS_ > Autonomous > Test Data), and copies of the Mid-360
+bags are on jet-sone in `~/bench/replay/bags/`. A port's tests run the harness
+on small bags they write themselves with `lhr_cpp.bags.write_messages`, as
+`lhr_cpp_example/test/test_parity_example.py` does. A port's PR reports the
+harness on real recordings. `lhr_cpp.parity.compare(python_out, cpp_out)`
+compares one output pair for a port's own unit tests.
+
 ## Tests
 
 ```bash
@@ -181,12 +259,14 @@ colcon build --symlink-install --packages-select lhr_cpp
 colcon test --packages-select lhr_cpp && colcon test-result --verbose
 ```
 
-pytest covers the launch switch, `scripts/sanitize.sh` (against stub
-colcon, ctest, cc and setarch, `test_sanitize_script.py`) and the ament linters,
-run from the package source (the linters check their working directory,
-which under CMake is otherwise the build folder; `test_lint_scope.py` fails
-if that regresses). The `cmake_*` tests are the core-rule projects above,
-plus `cmake_core_without_lint`, which must fail because it leaves out
+pytest covers the launch switch, the parity harness (on fake adapters and
+bags it writes, including timer ticks on record and sim time),
+`scripts/sanitize.sh` (against stub colcon, ctest, cc and setarch,
+`test_sanitize_script.py`) and the ament linters, run from the package
+source (the linters check their working directory, which under CMake is
+otherwise the build folder; `test_lint_scope.py` fails if that regresses).
+The `cmake_*` tests are the core-rule projects above, plus
+`cmake_core_without_lint`, which must fail because it leaves out
 `lhr_add_lint_tests()`, and `cmake_gtest_labels`, which checks that only a
 gtest reaching no ROS is labeled `core`: not one linking ROS directly,
 through a library, or through an imported target only its name gives away.

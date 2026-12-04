@@ -54,10 +54,20 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
 5. **Binding.** One `lhr_add_binding(<package>_core ...)` call. Arrays come
    in through `py::buffer` with the format, shape and row-major checks from the
    example's `binding.cpp`, never pybind11's NumPy or Eigen headers.
-6. **Parity.** Run the node's Python tests against the binding, and replay
-   recorded inputs through both versions with the parity harness
-   ([#371](https://github.com/LonghornRacingElectric/lhre/issues/371)). State
-   the tolerances in the package README.
+6. **Parity.** Two parts, both in the example.
+   - Parametrize the node's Python tests over the Python core and the C++
+     core through the binding, as `test_range_count_both.py` does, so the C++
+     passes the same cases.
+   - Write the parity adapter (`<package>/parity.py`, like the example's): it
+     decodes each input message once and feeds both cores, with a `tick` if
+     the node has a timer. Add a test that writes a small bag and runs
+     `lhr_cpp.parity` on it, as `test_parity_example.py` does. Then run
+     `ros2 run lhr_cpp parity` on real recordings: the 10/4 Mid-360 bags for
+     LiDAR nodes, and gate runs' bags with `--sim-time` for the rest.
+   Floats match exactly unless a tolerances file loosens a field. Keep that
+   file in the package, explain each tolerance in the README, and put the
+   harness's summary for the real recordings in the PR
+   ([how](../../ros2/src/lhr_cpp/README.md#parity-harness)).
 7. **Launch switch.** In `gazebo_demo.launch.py` (both perception branches)
    and `mvs_demo.launch.py`, declare `impl_argument('<name>')` and build the
    node with the package and executable from `impl_executable`, leaving its

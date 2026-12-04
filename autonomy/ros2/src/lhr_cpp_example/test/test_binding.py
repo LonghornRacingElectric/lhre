@@ -1,19 +1,18 @@
 """
-Drive the example core from Python, the way a port's parity tests will.
+The binding's contract: the arrays it takes, and the ones it must refuse.
 
-The reference below plays the part of the Python node a port replaces: the
-C++ core has to give the same answer on the same points.
+The Python node's core (lhr_cpp_example.range_count) is the reference the C++
+core has to match on the same points.
 """
 
+from lhr_cpp_example import range_count
 import lhr_cpp_example_core as core
 import numpy as np
 import pytest
 
 
 def _reference_count(points, min_range=0.5, max_range=25.0):
-    xy = points[:, :2].astype(np.float64)
-    r2 = (xy ** 2).sum(axis=1)
-    return int(np.count_nonzero((r2 >= min_range ** 2) & (r2 < max_range ** 2)))
+    return range_count.count_in_range(points, range_count.RangeConfig(min_range, max_range))
 
 
 def _points(n=5000, seed=7):

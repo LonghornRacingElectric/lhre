@@ -26,6 +26,15 @@ lhr_add_binding(lhr_cpp_example_core
   CORE range_count_core
   SOURCES src/binding.cpp)
 
+# The Python node the port replaces, its parity adapter and a launch file
+# with the switch between the two. A real port's package already has the
+# Python node; a new one keeps it where it was until #382.
+find_package(ament_cmake_python REQUIRED)
+ament_python_install_package(${PROJECT_NAME})
+install(PROGRAMS scripts/range_count.py
+  DESTINATION lib/${PROJECT_NAME} RENAME range_count)
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+
 if(BUILD_TESTING)
   # clang-format and clang-tidy; configure fails if a package with a core
   # leaves this out.
