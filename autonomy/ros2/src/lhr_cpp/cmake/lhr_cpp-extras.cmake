@@ -13,6 +13,17 @@ if(LHR_SANITIZE MATCHES "address" AND LHR_SANITIZE MATCHES "thread")
     "LHR_SANITIZE=${LHR_SANITIZE}: ASan and TSan can't share a build")
 endif()
 
+# colcon, scripts/build.sh and CI pass no build type, and CMake then compiles
+# without optimization: the example's C++ core ran 190x slower than its NumPy
+# version that way (lhr_cpp.timing). A port exists to be faster, so without a
+# build type a package using these helpers builds RelWithDebInfo: -O2, debug
+# info, asserts off. A build type given on the command line wins.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING
+    "Build type; lhr_cpp defaults it to RelWithDebInfo" FORCE)
+  message(STATUS "lhr_cpp: no CMAKE_BUILD_TYPE given, building RelWithDebInfo")
+endif()
+
 # One warning set for every node package, so no port quietly relaxes it.
 set(_LHR_WARNINGS
   -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion

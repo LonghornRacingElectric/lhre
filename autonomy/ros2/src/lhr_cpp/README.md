@@ -3,8 +3,9 @@
 Shared pieces for the C++ ports
 ([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)): CMake
 helpers that every node package builds with, the launch switch that picks a
-node's Python or C++ version, and the parity harness that proves the two
-match. Nothing here runs on the car by itself. The
+node's Python or C++ version, the parity harness that proves the two match,
+and the timing harness that measures what the port bought. Nothing here runs
+on the car by itself. The
 template package that uses all of it is
 [`lhr_cpp_example`](../lhr_cpp_example/README.md); the steps for a port are in
 the [porting guide](../../../docs/plans/cpp-port.md).
@@ -41,6 +42,14 @@ stop working.
 
 `-DLHR_WERROR=OFF` turns warnings back into warnings for a local experiment
 on a newer compiler. CI builds with the default.
+
+**Optimized unless told otherwise.** `colcon build`, `scripts/build.sh` and
+CI pass no `CMAKE_BUILD_TYPE`, and CMake then compiles at `-O0`. Built that
+way, the example's C++ core took 14 ms a cloud on jet-sone against NumPy's
+74 µs, and its node used 13x the Python node's CPU. So a package using these
+helpers builds `RelWithDebInfo` (`-O2 -g`, asserts off) unless a build type is
+given, which still wins (`--cmake-args -DCMAKE_BUILD_TYPE=Debug` for a
+debugger session). The `cmake_build_type_*` tests pin both.
 
 ### Gotchas
 
@@ -231,6 +240,71 @@ on small bags they write themselves with `lhr_cpp.bags.write_messages`, as
 harness on real recordings. `lhr_cpp.parity.compare(python_out, cpp_out)`
 compares one output pair for a port's own unit tests.
 
+## Timing harness
+
+`lhr_cpp.timing` measures what a port buys, per message, on the same
+recordings. Numbers for a PR come from jet-sone at stock clocks: no
+`jetperf` hold, the board's own governor. Every report records `jetperf
+status` and the `nvpmodel` mode and says when the clocks weren't stock,
+since pinned and stock runs aren't comparable
+([lhr_jetson](../lhr_jetson/README.md)).
+
+```bash
+# the cores, through the parity adapter
+ros2 run lhr_cpp timing core --adapter lhr_cpp_example.parity:RangeCountAdapter \
+  --bag ~/bench/replay/bags/cone_05m_level.mcap
+# the two executables, replayed to at the recorded rate
+ros2 run lhr_cpp timing node --python lhr_cpp_example/range_count \
+  --cpp lhr_cpp_example/range_count_cpp --bag ~/bench/replay/bags/cone_05m_level.mcap \
+  --input /lhr/lidar/points --output /count -- -r points:=/lhr/lidar/points
+```
+
+- **`core`** decodes the bag once, then times every core call of both
+  versions, alternating which goes first, for three passes after a warm-up
+  pass (`--repeats`). It reports wall time per call (p50, p90, p99, max) and
+  mean CPU per call, which shows above wall for a core that starts threads.
+  This is the ported logic alone, binding call included.
+- **`node`** starts each executable as its own process, waits until it
+  subscribes to every `--input`, measures its idle CPU for 2 s, then
+  publishes the bag's messages as recorded at `--rate` times real time
+  (`/tf_static` transient-local, as tf2 expects). It counts the `--output`
+  messages that come back and reads the node's CPU from its threads'
+  scheduler counters (nanoseconds; the 10 ms ticks of `/proc/<pid>/stat` are
+  too coarse for a short replay). Per input it reports CPU above idle, and
+  how many inputs got an output. That's the cost on the car, message
+  conversion and publishing included, measured the way the 12/2 detector
+  replay did. Arguments after `--` go to both nodes, so both get the same
+  remaps and parameters.
+- **Slower reads as slower.** A port that lost ground prints `C++ is 4.0x
+  SLOWER`, not a ratio below one.
+
+The example on jet-sone, the three 10/4 Mid-360 bags (503 clouds), stock
+clocks, MAXN:
+
+| Mode | Python | C++ |
+| --- | --- | --- |
+| core, p50 / p99 per cloud | 64.7 / 106.3 µs | 40.1 / 68.6 µs (1.6x faster) |
+| node, CPU per cloud above idle | 2.98 ms | 0.48 ms (6.3x less) |
+| node, clouds answered | 503 / 503 | 503 / 503 |
+| node, peak RSS | 68 MiB | 30 MiB |
+
+The node gap is bigger than the core gap because the Python node spends
+almost all of its 2.98 ms outside its 65 µs core: taking the message in
+through rclpy, converting it to NumPy, and publishing. Expect that shape for
+any node with large messages, and put both numbers in the PR.
+
+### Gotchas
+
+- **Node mode needs the node's real topic names.** The harness publishes on
+  the bag's topics and waits for the node to subscribe; a node that listens
+  elsewhere times out naming the topic. Remap with `-- -r name:=/bag/topic`.
+- **A node that publishes per input** gives a clean "answered" count. One on
+  a timer answers at its own rate, so read only the CPU column for it.
+- **Node mode isn't in CI.** It needs DDS between processes, and no autonomy
+  test waits on discovery. Its pieces (CPU and memory readers, the replay
+  schedule, the report) are tested on fake `/proc` files; the whole run is
+  checked on jet-sone.
+
 ## Tests
 
 ```bash
@@ -239,14 +313,15 @@ colcon test --packages-select lhr_cpp && colcon test-result --verbose
 ```
 
 pytest covers the launch switch, the parity harness (on fake adapters and
-bags it writes, including timer ticks on record and sim time),
+bags it writes, including timer ticks on record and sim time), the timing
+harness (on a fake clock and fake `/proc` files, so every number is exact),
 `scripts/sanitize.sh` (against stub colcon, ctest, cc and setarch,
 `test_sanitize_script.py`) and the ament linters, run from the package
 source (the linters check their working directory, which under CMake is
 otherwise the build folder; `test_lint_scope.py` fails if that regresses).
 The `cmake_*` tests are the core-rule projects above, plus
 `cmake_core_without_lint`, which must fail because it leaves out
-`lhr_add_lint_tests()`. The `sanitize_*` tests are the planted bugs, and
+`lhr_add_lint_tests()`, and the two `cmake_build_type_*` cases. The `sanitize_*` tests are the planted bugs, and
 `sanitizer_started` pins how they tell a run that started from one that
 didn't, on canned results. `clang_format` checks this package's own C++ test
 fixtures.

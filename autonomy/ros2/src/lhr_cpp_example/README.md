@@ -28,6 +28,7 @@ check that the C++ matches it. Steps for a real port are in the
 | `test/test_parity_example.py` | The parity harness end to end: a bag of seeded clouds it writes itself, both cores matching on every cloud, and a planted drift in the C++ config failing |
 | `test/test_binding.py` | The binding's contract: the inputs it must refuse (wrong dtype, shape or memory layout) |
 | `test/test_range_count_node.py`, `test/test_launch.py` | The Python node's parameters and output, and the launch switch picking each executable |
+| `test/test_timing_example.py` | The timing harness's core mode end to end on both cores (counts only; the times are the machine's) |
 | `CMakeLists.txt` | One call each to `lhr_add_core`, `lhr_add_shell`, `lhr_add_binding`, `lhr_add_lint_tests` and `lhr_add_gtest`, and the Python install |
 
 ## Run it
@@ -41,11 +42,16 @@ ros2 run rclcpp_components component_container &          # or the C++ in a cont
 ros2 component load /ComponentManager lhr_cpp_example lhr_cpp_example::RangeCountShell
 ros2 run lhr_cpp parity --adapter lhr_cpp_example.parity:RangeCountAdapter \
   --bag ~/bench/replay/bags/cone_05m_level.mcap         # Python vs C++ on a recording
+ros2 run lhr_cpp timing core --adapter lhr_cpp_example.parity:RangeCountAdapter \
+  --bag ~/bench/replay/bags/cone_05m_level.mcap         # and what C++ bought
 ```
 
 On jet-sone, parity over the three 10/4 Mid-360 replay bags compares 503
 clouds with no difference. A 1 cm drift planted in the C++ `max_range` shows
-up in 114 of them.
+up in 114 of them. On the same bags at stock clocks the C++ core is 1.6x
+faster at p50 (40 against 65 µs a cloud) and the C++ node uses 6.3x less CPU
+(0.48 against 2.98 ms a cloud); the full table and node-mode command are in
+the [timing harness](../lhr_cpp/README.md#timing-harness) docs.
 
 ## Starting a new package from it
 

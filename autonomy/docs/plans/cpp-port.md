@@ -74,8 +74,16 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
    parameters and remappings as they are. Add `lhr_cpp` to the launch
    package's `exec_depend`s.
 8. **Gate and timing.** The default gate passes with `<name>_impl:=cpp`, no
-   worse than Python on the same commit. Record per-message cost before and
-   after on jet-sone at stock clocks with the timing harness (#371).
+   worse than Python on the same commit. Then measure both versions on
+   jet-sone at stock clocks (`jetperf status` says `stock`) on the same
+   recordings as parity:
+   - `ros2 run lhr_cpp timing core` with the parity adapter: per-call cost of
+     the two cores.
+   - `ros2 run lhr_cpp timing node` with both executables: CPU per input of
+     the two nodes, and whether each answered every input.
+   Put both summaries in the PR. A C++ version that's slower anywhere is a
+   finding to explain, not to ship
+   ([how](../../ros2/src/lhr_cpp/README.md#timing-harness)).
 9. **Flip.** `impl_argument('<name>', default='cpp')`. The Python node stays
    installed until
    [#382](https://github.com/LonghornRacingElectric/lhre/issues/382).

@@ -15,6 +15,17 @@ def _storage(path):
         uri=str(path), storage_id=_STORAGE_BY_SUFFIX.get(pathlib.Path(path).suffix, ''))
 
 
+def _open(path, topics):
+    reader = rosbag2_py.SequentialReader()
+    reader.open(_storage(path), rosbag2_py.ConverterOptions('', ''))
+    types = {t.name: t.type for t in reader.get_all_topics_and_types()}
+    missing = sorted(set(topics) - set(types))
+    if missing:
+        raise ValueError(f'{path} has no {", ".join(missing)}; it has {", ".join(sorted(types))}')
+    reader.set_filter(rosbag2_py.StorageFilter(topics=list(topics)))
+    return reader, {topic: types[topic] for topic in topics}
+
+
 def read_topics(path, topics):
     """
     Yield (name, message, stamp_ns) for each message on the named topics.
@@ -28,17 +39,26 @@ def read_topics(path, topics):
         if topic in by_topic:
             raise ValueError(f'inputs {by_topic[topic]} and {name} both read {topic}')
         by_topic[topic] = name
-    reader = rosbag2_py.SequentialReader()
-    reader.open(_storage(path), rosbag2_py.ConverterOptions('', ''))
-    types = {t.name: t.type for t in reader.get_all_topics_and_types()}
-    missing = sorted(set(by_topic) - set(types))
-    if missing:
-        raise ValueError(f'{path} has no {", ".join(missing)}; it has {", ".join(sorted(types))}')
-    reader.set_filter(rosbag2_py.StorageFilter(topics=list(by_topic)))
+    reader, types = _open(path, by_topic)
     classes = {topic: get_message(types[topic]) for topic in by_topic}
     while reader.has_next():
         topic, data, stamp = reader.read_next()
         yield by_topic[topic], deserialize_message(data, classes[topic]), stamp
+
+
+def read_raw(path, topics):
+    """
+    Return the topics' types and their messages still serialized.
+
+    The types map topic to type name; the messages are a list of (topic,
+    bytes, stamp_ns) in record order, ready to publish as recorded. Raises
+    ValueError if the bag lacks one of the topics.
+    """
+    reader, types = _open(path, topics)
+    messages = []
+    while reader.has_next():
+        messages.append(reader.read_next())
+    return types, messages
 
 
 def message_type(msg):
