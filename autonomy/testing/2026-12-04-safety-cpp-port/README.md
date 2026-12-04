@@ -13,7 +13,8 @@ and trip every fault matrix case with it, and what does it cost on the Orin?
   heartbeat, the fault shown and live, and the status text. Python gate
   bags: 21 of 21 runs identical on x86 (21,013 ticks), 14 of 14 on jet-sone
   (aarch64, 13,282 ticks), with no tolerances. The C++ campaign's 92 runs
-  matched too, and so did the 39 Python fault runs finished by 8 AM. In the
+  matched too, and so did the 54 Python fault runs: 167 runs and 195,332
+  ticks on x86. In the
   fault runs the node trips, so the two cores trip on the same tick with the
   same fault every time.
 - **The gate passes with the C++ node.** 21 of 21 runs pass with
@@ -25,11 +26,13 @@ and trip every fault matrix case with it, and what does it cost on the Orin?
   passes, 71 of 71: each of the 11 faults is caught by its expected check at
   3, 5 and 8 m/s, within its trip limit and the PDR stopping distance, and
   the 5 clean laps never trip. The Python node's matrix ran after the C++
-  one, on leftover capacity: by 8 AM, 34 of its rows had finished, all
-  passing with the same checks and trip latencies within 0.03 s of C++ (0.12 s
-  for `steer_freeze` at 3 m/s, which only shows once the command moves off
-  the frozen angle, about 4 s in). The
-  rest finish about 10:45 AM on hil.
+  one, on leftover capacity. 54 of its 71 rows ran and all pass: 9 of the 11
+  faults at every speed, caught by the same checks as C++, with trip
+  latencies within 0.03 s. `steer_freeze` differs by up to 0.18 s, since it
+  only shows once the command moves off the frozen angle. `wheel_drop`,
+  `geofence` and the clean laps (17 runs) never started: an unattended
+  NVIDIA driver upgrade on hil at 6:57 AM stopped new GPU containers until a
+  reboot ([setup](#setup)).
 - **C++ uses 12x less CPU on the Orin.** Replayed at the car's rates, the
   node took 0.17 ms of CPU per input against 2.04 ms for Python (11.9x), and
   34 MiB against 73 MiB. Almost all of Python's cost is rclpy taking the
@@ -58,7 +61,7 @@ threshold.
 | Python gate (d7f34fdc) | hil (x86) | 21 of 21 | 21,013 |
 | Python gate (d7f34fdc) | jet-sone (aarch64) | 14 of 14 | 13,282 |
 | C++ gate and fault matrix (1682d315) | hil (x86) | 92 of 92 | 109,518 |
-| Python fault matrix (d7f34fdc), finished by 8 AM | hil (x86) | 39 of 39 | 46,800 |
+| Python fault matrix (d7f34fdc), 54 runs | hil (x86) | 54 of 54 | 64,801 |
 
 Per run:
 [parity-py-gate.csv](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-04-safety-cpp-port/parity-py-gate.csv),
@@ -74,13 +77,13 @@ hil, 8 runs at a time in separate containers (the
 
 | Campaign | Commit | Node | Gate | Fault matrix |
 | --- | --- | --- | --- | --- |
-| Python baseline | d7f34fdc (main + `RECORD_TOPICS`) | `safety_node` | 21 of 21 pass | 34 of 34 finished rows pass (20 still running at 8 AM) |
+| Python baseline | d7f34fdc (main + `RECORD_TOPICS`) | `safety_node` | 21 of 21 pass | 54 of 54 rows that ran pass; 17 never started |
 | C++ | 1682d315 | `safety_node_cpp` | 21 of 21 pass | 71 of 71 pass |
 
 The Python baseline is the original node, before the port moved its glue
 into `SafetyCore`; parity compares that refactor's Python core with C++.
 Summaries: [gate-py.md](gate-py.md), [gate-cpp.md](gate-cpp.md),
-[faults-cpp.md](faults-cpp.md), [faults-py-partial.md](faults-py-partial.md).
+[faults-cpp.md](faults-cpp.md), [faults-py.md](faults-py.md).
 
 ### Timing on jet-sone
 
@@ -126,6 +129,12 @@ The first run found two problems, both fixed in PR #394:
   cloud.
 - Raw data (bags, launch logs) stays on hil in `~/sc/out/` and the merged
   scoring folders in `~/sc/merged/`.
+- At 6:57 AM `unattended-upgrade` moved hil's NVIDIA userspace from
+  580.178.04 to 580.196.07 while the 580.178.04 kernel module stayed loaded.
+  Runs already going finished normally; every new `docker run --gpus all`
+  failed (`nvidia-persistenced` stopped, NVML version mismatch) until a
+  reboot. That is why the Python `wheel_drop`, `geofence` and clean-lap
+  shards never ran. On a reboot, `~/sc/requeue.sh` reruns them.
 
 ## How to rerun
 
