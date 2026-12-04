@@ -289,6 +289,55 @@ def test_parameter_files_that_name_no_single_node_are_refused(tmp_path, text, wh
         parity.load_params(path)
 
 
+STACK = ('/**:\n  ros__parameters:\n    max_range: 9.0\n'
+         '/perception/range_count:\n  ros__parameters:\n    min_range: 2.0\n'
+         'other_node:\n  ros__parameters:\n    min_range: 7.0\n')
+
+
+def test_a_named_node_takes_its_block_from_a_whole_stacks_file(tmp_path):
+    path = tmp_path / 'stack.yaml'
+    path.write_text(STACK)
+    assert parity.load_params(path, 'range_count') == {'min_range': 2.0, 'max_range': 9.0}
+
+
+@pytest.mark.parametrize('text, why', [
+    ('other_node:\n  ros__parameters:\n    min_range: 7.0\n', 'no parameters for range_count'),
+    ('/a/range_count:\n  ros__parameters: {}\n/b/range_count:\n  ros__parameters: {}\n',
+     '2 blocks for range_count'),
+])
+def test_a_named_node_refuses_a_file_without_exactly_one_block_for_it(tmp_path, text, why):
+    path = tmp_path / 'params.yaml'
+    path.write_text(text)
+    with pytest.raises(ValueError, match=why):
+        parity.load_params(path, 'range_count')
+
+
+def test_a_named_node_still_takes_plain_and_wildcard_files(tmp_path):
+    path = tmp_path / 'params.yaml'
+    path.write_text('/**:\n  ros__parameters:\n    max_range: 9.0\n')
+    assert parity.load_params(path, 'range_count') == {'max_range': 9.0}
+    path.write_text('min_range: 2.0\n')
+    assert parity.load_params(path, 'range_count') == {'min_range': 2.0}
+
+
+def test_command_line_uses_the_adapters_node_name(tmp_path, capsys):
+    bag = _bag(tmp_path / 'bag', [1.0, 2.0])
+    params = tmp_path / 'stack.yaml'
+    params.write_text('doubling:\n  ros__parameters:\n    offset: 0.5\n'
+                      'other_node:\n  ros__parameters:\n    offset: 0.0\n')
+    code = parity.main(['--adapter', 'parity_fakes:NamedDoubling', '--bag', str(bag),
+                        '--params', str(params)])
+    # doubling's own offset reached the C++ side, so the run differs.
+    assert code == 1 and capsys.readouterr().out.startswith('FAIL')
+
+
+def test_a_crash_in_a_core_exits_2_not_1(tmp_path, capsys):
+    bag = _bag(tmp_path / 'bag', [1.0])
+    assert parity.main(['--adapter', 'parity_fakes:Crashing', '--bag', str(bag)]) == 2
+    err = capsys.readouterr().err
+    assert 'TypeError' in err and 'not a mismatch' in err
+
+
 def test_command_line_reports_a_bag_it_cannot_open_with_exit_code_2(tmp_path, capsys):
     missing = tmp_path / 'no_such_bag.mcap'
     assert parity.main(['--adapter', 'parity_fakes:Doubling', '--bag', str(missing)]) == 2

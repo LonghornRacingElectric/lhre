@@ -27,10 +27,10 @@ class RangeCountNode(Node):
         self.create_subscription(PointCloud2, 'points', self.on_cloud, qos_profile_sensor_data)
 
     def on_cloud(self, cloud):
-        """Publish the count for one cloud, or skip a cloud without x, y, z."""
+        """Publish the count for one cloud, or skip one cloud_to_xyz refuses."""
         try:
             xyz = range_count.cloud_to_xyz(cloud)
-        except (ValueError, AssertionError) as error:
+        except ValueError as error:
             self.get_logger().warn(f'Skipping a cloud: {error}', throttle_duration_sec=5.0)
             return
         self._count_pub.publish(UInt32(data=range_count.count_in_range(xyz, self.config)))

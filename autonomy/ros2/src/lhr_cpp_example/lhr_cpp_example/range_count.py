@@ -60,5 +60,10 @@ def cloud_to_xyz(cloud):
     row_bytes = cloud.width * cloud.point_step
     if cloud.row_step != row_bytes or len(cloud.data) != row_bytes * cloud.height:
         raise ValueError("cloud data doesn't match its width and height")
-    xyz = point_cloud2.read_points_numpy(cloud, field_names=('x', 'y', 'z'))
+    try:
+        xyz = point_cloud2.read_points_numpy(cloud, field_names=('x', 'y', 'z'))
+    except AssertionError as error:
+        # read_points_numpy asserts on what it can't read. Callers and the
+        # parity harness skip a cloud on ValueError, so it becomes one.
+        raise ValueError(f'cloud is unreadable: {error}') from error
     return np.ascontiguousarray(xyz, dtype=np.float32).reshape(-1, 3)
