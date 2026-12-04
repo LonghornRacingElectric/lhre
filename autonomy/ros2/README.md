@@ -253,7 +253,9 @@ C++ packages also run clang-format and clang-tidy 18 as tests, with the
 configs in `autonomy/ros2/`: ROS 2 style (100 columns, `int * p`) and the
 checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
 --config .clang-format src/<package>` fixes formatting; see
-[`lhr_cpp`](src/lhr_cpp/README.md#lint).
+[`lhr_cpp`](src/lhr_cpp/README.md#lint). CI then rebuilds them under ASan
+with UBSan and under TSan and runs their gtests again
+(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)).
 
 ## Scripts reference
 
@@ -262,6 +264,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | Script | Description |
 |--------|-------------|
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
+| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs both ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
 | `rviz_demo.sh` | Opens RViz with the pre-configured `rviz/default.rviz` config (all displays + fixed frame already set). |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |

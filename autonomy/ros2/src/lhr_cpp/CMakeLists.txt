@@ -59,6 +59,48 @@ if(BUILD_TESTING)
       -B ${_cases}/core_without_lint)
   set_tests_properties(cmake_core_without_lint PROPERTIES
     PASS_REGULAR_EXPRESSION "never calls lhr_add_lint_tests")
+  # The "core" label decides what runs under TSan, so a gtest that links ROS,
+  # directly through an imported target or through a library, must not get it.
+  add_test(NAME cmake_gtest_labels
+    COMMAND ${CMAKE_COMMAND}
+      -C ${_cases}/prefix.cmake
+      -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+      -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/gtest_labels
+      -B ${_cases}/gtest_labels)
+  set_tests_properties(cmake_gtest_labels PROPERTIES PASS_REGULAR_EXPRESSION
+    "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n-- gtest named_ros: not core\n")
+
+  # The sanitizer builds are only worth running if they catch bugs, so each
+  # case builds a small core under LHR_SANITIZE, runs one planted bug and
+  # expects the sanitizer's report, then expects a clean run without it.
+  set(_sanitize_cases
+    "heap_overflow|address,undefined|AddressSanitizer: heap-buffer-overflow"
+    "signed_overflow|address,undefined|runtime error: signed integer overflow"
+    "data_race|thread|ThreadSanitizer: data race")
+  foreach(spec IN LISTS _sanitize_cases)
+    string(REPLACE "|" ";" spec "${spec}")
+    list(GET spec 0 bug)
+    list(GET spec 1 mode)
+    list(GET spec 2 expect)
+    add_test(NAME sanitize_${bug}
+      COMMAND ${CMAKE_COMMAND}
+        -DCASE=${bug} -DMODE=${mode} "-DEXPECT=${expect}"
+        -DPREFIX_FILE=${_cases}/prefix.cmake
+        -DEXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/sanitize
+        -DBINARY=${_cases}/sanitize_${bug}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/run_sanitizer_case.cmake)
+    # Skipped, never passed, on a host whose kernel stops the sanitizer
+    # runtime from starting; CI sets LHR_REQUIRE_SANITIZERS so it fails there
+    # instead (run_sanitizer_case.cmake).
+    set_tests_properties(sanitize_${bug} PROPERTIES
+      SKIP_REGULAR_EXPRESSION "sanitizer runtime can't start on this host")
+  endforeach()
+  # How those cases tell a run that started from one the runtime never got
+  # going, on canned results, since a healthy host shows only the first kind.
+  add_test(NAME sanitizer_started
+    COMMAND ${CMAKE_COMMAND}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/test_sanitizer_started.cmake)
 endif()
 
 ament_package(CONFIG_EXTRAS cmake/lhr_cpp-extras.cmake)

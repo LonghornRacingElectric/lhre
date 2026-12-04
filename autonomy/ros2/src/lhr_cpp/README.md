@@ -22,7 +22,7 @@ warning set (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion
 | `lhr_add_core(<target> SOURCES ... [LINK ...] [INCLUDE_DIR dir])` | The node's logic as a static library. Headers from `include/` unless `INCLUDE_DIR` says otherwise. `LINK` is for non-ROS libraries such as `Eigen3::Eigen` |
 | `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp` and `rclcpp_components` itself; `LINK` adds message targets |
 | `lhr_add_binding(<module> CORE <core> SOURCES ...)` | A pybind11 module of the core, installed on the package's Python path, for parity tests and offline tools |
-| `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling |
+| `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling. A test that reaches no ROS is labeled `core` and also runs under TSan (see [Sanitizers](#sanitizers)) |
 | `lhr_add_lint_tests()` | clang-format and clang-tidy tests for the package (see [Lint](#lint)). Required: configure fails if a package with a core builds tests without it |
 
 **A core can't use ROS.** `lhr_add_core` fails the configure step if a core
@@ -92,6 +92,66 @@ for one line, `// NOLINT(check-name): reason` with the reason. The repo-wide
 `bazel run //tools/format` skips `autonomy/`, so these are the only checks on
 this code.
 
+## Sanitizers
+
+`-DLHR_SANITIZE=address,undefined` or `-DLHR_SANITIZE=thread` builds every
+`lhr_cpp` target with those sanitizers: no recovery, so the first report
+fails the test, and frame pointers for readable stacks. ASan and TSan can't
+share a build. `scripts/sanitize.sh` does both the way CI does: it rebuilds
+`lhr_cpp` and the packages that use it into `build-san-<mode>/` on top of
+the normal install, then runs their gtests.
+
+```bash
+# from ros2/, after colcon build and source install/setup.bash
+scripts/sanitize.sh address,undefined   # ASan + UBSan: every gtest
+scripts/sanitize.sh thread              # TSan: tests labeled core
+```
+
+The script counts the tests its label selects before running them and fails
+on zero, so a broken label can't pass a mode that tested nothing.
+
+Only gtests run. The bindings can't load a sanitizer runtime into Python, so
+no pytest runs here. TSan runs only the gtests `lhr_add_gtest` labels `core`,
+the ones that reach no ROS through what they link: rclcpp and DDS aren't
+built with TSan, so a shell test would show races inside them that aren't
+ours. A core that starts threads is therefore exactly what the TSan pass
+covers.
+
+The three `sanitize_*` tests build a small core with a planted heap
+overflow, signed overflow and data race, and expect each sanitizer to report
+its bug and pass a clean run, so the flags can't silently stop working.
+
+### Gotchas
+
+- Sanitizer builds don't use `-Werror`. GCC's manual warns that sanitizers
+  produce false warnings, and one turned up in pybind11's headers at `-O2`.
+  The normal build still holds every target to `-Werror`.
+- On kernels with high mmap randomization (`vm.mmap_rnd_bits` above 28, as
+  on some recent Ubuntu x86 kernels) GCC 13's sanitizer runtimes often fail
+  to start: "unexpected memory mapping", or a silent segfault, before any of
+  our code runs. TSan is hit hardest: in the hil dev image it failed 28 of 40
+  starts, while ASan started every time. Running without ASLR
+  (`setarch -R`) fixes it completely, and the script and tests use it
+  wherever it's allowed, but Docker's default seccomp profile refuses it.
+  There the `sanitize_*` tests retry a run that failed to start, up to 20
+  times (a run that started is judged as is), and skip if it never starts:
+  in the hil image, 8 of 10 runs passed and 2 skipped. CI sets
+  `LHR_REQUIRE_SANITIZERS`, which turns that skip into a failure.
+  `scripts/sanitize.sh` doesn't retry its gtests, since at a 70% failure
+  rate per start no retry count makes them reliable. Before building it
+  starts a one-line program under the same sanitizer ten times, the way the
+  tests will run (`vm.mmap_rnd_bits` itself is readable only by root). If any
+  start fails and `LHR_REQUIRE_SANITIZERS` is set, it stops there, so CI
+  breaks every time with the fix named instead of at random. Otherwise it
+  warns and runs, and says afterwards when a failure was the runtime not
+  starting. jet-sone is at 18 and unaffected. For TSan in Docker, start the
+  container with `--security-opt seccomp=unconfined`: with it, 5 of 5 runs
+  passed in the hil image.
+- **CI's autonomy container runs with seccomp unconfined** for that reason.
+  GitHub's runner randomizes mmap highly, and with the default profile the
+  start check got TSan running only 0 to 3 times in 10 (12/3). The job
+  already has root on a throwaway VM, so the profile protected little there.
+
 ## Launch switch
 
 During a port both versions of a node are installed, and `<name>_impl`
@@ -121,10 +181,16 @@ colcon build --symlink-install --packages-select lhr_cpp
 colcon test --packages-select lhr_cpp && colcon test-result --verbose
 ```
 
-pytest covers the launch switch and the ament linters, run from the package
-source (the linters check their working directory, which under CMake is
-otherwise the build folder; `test_lint_scope.py` fails if that regresses).
-The `cmake_*` tests are the core-rule projects above, plus
-`cmake_core_without_lint`, which must fail because it leaves out
-`lhr_add_lint_tests()`. `clang_format` checks this package's own C++ test
-fixture.
+pytest covers the launch switch, `scripts/sanitize.sh` (against stub
+colcon, ctest, cc and setarch, `test_sanitize_script.py`) and the ament linters,
+run from the package source (the linters check their working directory,
+which under CMake is otherwise the build folder; `test_lint_scope.py` fails
+if that regresses). The `cmake_*` tests are the core-rule projects above,
+plus `cmake_core_without_lint`, which must fail because it leaves out
+`lhr_add_lint_tests()`, and `cmake_gtest_labels`, which checks that only a
+gtest reaching no ROS is labeled `core`: not one linking ROS directly,
+through a library, or through an imported target only its name gives away.
+The `sanitize_*` tests are the planted bugs, and
+`sanitizer_started` pins how they tell a run that started from one that
+didn't, on canned results. `clang_format` checks this package's own C++ test
+fixtures.
