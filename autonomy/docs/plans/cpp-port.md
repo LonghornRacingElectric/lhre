@@ -61,7 +61,9 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
 6. **Parity.** Two parts, both in the example.
    - Parametrize the node's Python tests over the Python core and the C++
      core through the binding, as `test_range_count_both.py` does, so the C++
-     passes the same cases.
+     passes the same cases. A node with several test files can instead rerun
+     them on the binding unchanged, as `lhr_safety`'s `test_cpp_core.py`
+     does.
    - Write the parity adapter (`<package>/parity.py`, like the example's): it
      decodes each input message once and feeds both cores, with a `tick` if
      the node has a timer. Add a test that writes a small bag and runs
@@ -73,9 +75,13 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
    harness's summary for the real recordings in the PR
    ([how](../../ros2/src/lhr_cpp/README.md#parity-harness)).
 7. **Launch switch.** In `gazebo_demo.launch.py` (both perception branches)
-   and `mvs_demo.launch.py`, declare `impl_argument('<name>')` and build the
-   node with the package and executable from `impl_executable`, leaving its
-   parameters and remappings as they are. Add `lhr_cpp` to the launch
+   and `mvs_demo.launch.py`, wherever they start the node, declare
+   `impl_argument('<name>')` and build the node with the package and
+   executable from `impl_executable`, leaving its parameters and remappings
+   as they are. Inside `gazebo_demo`'s `_launch_setup`, which already has the
+   launch context, read `<name>_impl` from it and pick the executable name
+   directly, as the safety node does: the launch tests read
+   `node_executable` as a plain string. Add `lhr_cpp` to the launch
    package's `exec_depend`s.
 8. **Gate and timing.** The default gate passes with `<name>_impl:=cpp`, no
    worse than Python on the same commit. Then measure both versions on

@@ -148,6 +148,61 @@ The fault codes (`Fault` in `monitors.py`) are what the CAN heartbeat will
 carry once the message set is agreed with Electronics, so they are
 append-only: never renumber or reuse one.
 
+## C++ node
+
+`safety_node_cpp` is the C++ port
+([#380](https://github.com/LonghornRacingElectric/lhre/issues/380)) and runs
+by default; `safety_impl:=python` on the Gazebo launch runs the Python
+`safety_node` it replaced, which stays installed until
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Both take
+the node name `safety_node`, the same topics, QoS and parameters, and read
+the vehicle numbers from `vehicle.yaml` (the C++ through
+`lhr_vehicle::load_vehicle()`). The layout is the porting guide's
+([cpp-port.md](../../../docs/plans/cpp-port.md)):
+
+| Piece | Python | C++ |
+|---|---|---|
+| Checks | `monitors.py` | `monitors.hpp`, `src/monitors.cpp` |
+| Latch | `latch.py` | `latch.hpp`, `src/latch.cpp` |
+| Glue: mission state, tick, reset, status text | `safety_core.py` | `safety_core.hpp`, `src/safety_core.cpp` |
+| ROS | `safety_node.py` | `safety_shell.hpp`, `src/safety_shell.cpp` |
+| Binding | | `src/binding.cpp` (`lhr_safety_core`) |
+
+The C++ is a line-for-line port, kept that way so parity is exact: no
+tolerances. The core builds with `-ffp-contract=off`, since GCC on aarch64
+would otherwise fuse a multiply and an add into one FMA where Python rounds
+twice. The one difference left is `math.hypot`, which CPython computes
+itself while C++ calls the C library; the two can differ in the last bit,
+which only matters for a speed or a fence distance exactly on its threshold.
+
+The glue that used to sit in `safety_node.py` (the mission state, what a
+tick does, the status text) moved into `SafetyCore` so the parity harness
+compares everything the node decides, not only the checks. The Python node's
+outputs didn't change.
+
+### Parity
+
+`lhr_safety.parity:SafetyAdapter` feeds both `SafetyCore`s every message the
+node subscribes to and compares each tick: emergency, heartbeat, the fault
+shown and live, and the status text. Gate and fault-matrix bags hold the
+node's inputs only if recorded with them:
+
+```bash
+RECORD_TOPICS="/lhr/lidar/points /lhr/imu/data /lhr/sensor/wheel_speeds /lhr/vehicle/cmd /lhr/vehicle/steering_measured /lhr/mission/status" \
+  ../testing/tools/gate/run_gate.sh
+ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
+  --params safety_params.yaml --bag <run>/bag
+```
+
+`--params` holds the node's parameters for that run, from its `args.txt`:
+`cone_topic: /lhr/perception/cones_classified` for the gate stack (camera
+fusion on; skidpad keeps the default) and any `safety_*` threshold the run
+set, such as the fault matrix's `geofence` case. `/lhr/mission/reset` isn't
+an input: gated runs never publish it, and the harness refuses a bag
+without an input topic. The unit tests cover reset on both cores.
+`autonomy/testing/2026-12-04-safety-cpp-port/` has the script that ran this
+over every gate and fault-matrix bag, and the results.
+
 ## Running
 
 ```bash
@@ -236,9 +291,23 @@ colcon test --packages-select lhr_safety lhr_mission_manager lhr_gazebo
 colcon test-result --verbose
 ```
 
+This package's own tests:
+
+- `test_monitors.py`, `test_latch.py` and `test_safety_core.py` are the
+  cases, and `test_cpp_core.py` runs all three again on the C++ core through
+  the binding, so a case added to them runs on both.
+- The gtests `test_monitors`, `test_latch` and `test_safety_core` port the
+  same cases to C++, so they also run under ASan, UBSan and TSan
+  (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the Python
+  node's 28 parameters by name, type and default and no others, the vehicle
+  numbers, which topics each check subscribes to, cone-map and covariance
+  decoding, the status text, and handlers through to a tick.
+
 `lhr_gazebo`'s `test_safety_launch.py` checks the launch defaults, overrides
-and types against the node and that it watches the planner's cone topic in
-each branch (`test_skidpad_launch.py` for the skidpad planner's), and `lhr_mission_manager`'s
+and types against the node, that `safety_impl` picks the executable and
+leaves the parameters alone, and that it watches the planner's cone topic in
+each branch on both implementations (`test_skidpad_launch.py` for the
+skidpad planner's), and `lhr_mission_manager`'s
 `test_state_machine.py` covers the emergency and reset transitions.
 `lhr_mission_manager`'s `test_safety_settle.py` and `lhr_gazebo`'s
 `test_safety_prearm.py` cover the heartbeat wait before READY.
