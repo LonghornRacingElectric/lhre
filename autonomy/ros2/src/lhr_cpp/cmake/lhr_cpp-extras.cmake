@@ -43,6 +43,9 @@ find_package(rclcpp_components REQUIRED)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # The style and analysis configs, installed from autonomy/ros2/ by lhr_cpp.
 get_filename_component(_LHR_CPP_CONFIG_DIR "${CMAKE_CURRENT_LIST_DIR}/../config" ABSOLUTE)
+# The <shell>_threads test's script, next to this file in the source tree and
+# once installed.
+set(_LHR_SHELL_THREADS "${CMAKE_CURRENT_LIST_DIR}/lhr_shell_threads.cmake")
 
 function(_lhr_apply_flags target)
   target_compile_features(${target} PUBLIC cxx_std_20)
@@ -200,11 +203,68 @@ function(lhr_add_lint_tests)
     CONFIG_FILE "${_LHR_CPP_CONFIG_DIR}/.clang-tidy" JOBS 4 TIMEOUT 900)
 endfunction()
 
+# Absolute paths of <target>'s non-generated sources.
+function(_lhr_target_sources target out)
+  get_target_property(dir ${target} SOURCE_DIR)
+  get_target_property(sources ${target} SOURCES)
+  set(found "")
+  if(sources)
+    foreach(source IN LISTS sources)
+      if(NOT source MATCHES "^\\$<")
+        get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${dir}")
+        list(APPEND found "${source}")
+      endif()
+    endforeach()
+  endif()
+  set(${out} "${found}" PARENT_SCOPE)
+endfunction()
+
+# Writes what the <shell>_threads test reads (lhr_shell_threads.cmake). Runs
+# when the directory finishes, so sources added after lhr_add_shell() count.
+# A file, because add_test would split the lists.
+function(_lhr_write_shell_threads_args shell core args)
+  get_target_property(root ${shell} SOURCE_DIR)
+  _lhr_target_sources(${shell} sources)
+  set(core_sources "")
+  set(dirs "${root}/include")
+  set(holders ${shell})
+  if(TARGET ${core})
+    get_target_property(imported ${core} IMPORTED)
+    if(NOT imported)
+      _lhr_target_sources(${core} core_sources)
+    endif()
+    list(APPEND holders ${core})
+  endif()
+  foreach(holder IN LISTS holders)
+    foreach(prop INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+      get_target_property(found ${holder} ${prop})
+      if(NOT found)
+        continue()
+      endif()
+      foreach(dir IN LISTS found)
+        string(REGEX REPLACE "^\\$<BUILD_INTERFACE:(.*)>$" "\\1" dir "${dir}")
+        if(NOT dir MATCHES "\\$<")
+          list(APPEND dirs "${dir}")
+        endif()
+      endforeach()
+    endforeach()
+  endforeach()
+  file(WRITE "${args}"
+    "set(SHELL [==[${shell}]==])\n"
+    "set(ROOT [==[${root}]==])\n"
+    "set(SOURCES [==[${sources}]==])\n"
+    "set(CORE_SOURCES [==[${core_sources}]==])\n"
+    "set(INCLUDE_DIRS [==[${dirs}]==])\n")
+endfunction()
+
 # lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core>
 #               SOURCES <files>... [LINK <targets>...])
 # The rclcpp component for a core. It is registered with rclcpp_components,
 # so launch can load PLUGIN into any container, and EXECUTABLE runs it alone
 # on a single-threaded executor. LINK is for message and other ROS targets.
+# With BUILD_TESTING it adds the test <target>_threads, which fails if the
+# shell's own code starts threads, makes callback groups or picks a
+# multi-threaded executor (lhr_shell_threads.cmake says why).
 function(lhr_add_shell target)
   cmake_parse_arguments(ARG "" "PLUGIN;EXECUTABLE;CORE" "SOURCES;LINK" ${ARGN})
   foreach(required PLUGIN EXECUTABLE CORE SOURCES)
@@ -223,6 +283,14 @@ function(lhr_add_shell target)
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin)
+  if(BUILD_TESTING)
+    set(args "${CMAKE_CURRENT_BINARY_DIR}/lhr_shell_threads/${target}.cmake")
+    # A deferred call expands its arguments when it runs, so bake them in.
+    cmake_language(EVAL CODE
+      "cmake_language(DEFER CALL _lhr_write_shell_threads_args \"${target}\" \"${ARG_CORE}\" \"${args}\")")
+    add_test(NAME ${target}_threads
+      COMMAND ${CMAKE_COMMAND} -DARGS=${args} -P ${_LHR_SHELL_THREADS})
+  endif()
 endfunction()
 
 function(_lhr_add_binding module)

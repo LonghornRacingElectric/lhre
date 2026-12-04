@@ -16,6 +16,9 @@ install(FILES
   ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-format
   ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-tidy
   DESTINATION share/${PROJECT_NAME}/config)
+# The script of the <shell>_threads test lhr_add_shell registers, installed
+# next to the extras that name it.
+install(FILES cmake/lhr_shell_threads.cmake DESTINATION share/${PROJECT_NAME}/cmake)
 
 if(BUILD_TESTING)
   # No compiled code here to analyze, only C++ test fixtures to format.
@@ -87,6 +90,31 @@ if(BUILD_TESTING)
       -B ${_cases}/gtest_labels)
   set_tests_properties(cmake_gtest_labels PROPERTIES PASS_REGULAR_EXPRESSION
     "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n-- gtest named_ros: not core\n")
+
+  # TSan skips shells because their code runs on one thread, so the check
+  # behind that has to fail a shell that starts a thread, makes a callback
+  # group (here two headers down) or picks a multi-threaded executor, and
+  # pass one that only includes a core that starts threads.
+  set(_shell_cases
+    "clean|TRUE|executor in clean_shell.cpp, clean_shell.hpp[.]"
+    "thread|FALSE|thread_shell.cpp:9: std::thread"
+    "group|FALSE|include/fixture/group_helper.hpp:11: create_callback_group"
+    "executor|FALSE|executor_shell.cpp:9: MultiThreadedExecutor")
+  foreach(spec IN LISTS _shell_cases)
+    string(REPLACE "|" ";" spec "${spec}")
+    list(GET spec 0 case)
+    list(GET spec 1 pass)
+    list(GET spec 2 expect)
+    add_test(NAME shell_threads_${case}
+      COMMAND ${CMAKE_COMMAND}
+        -DCASE=${case} -DPASS=${pass} "-DEXPECT=${expect}"
+        -DPREFIX_FILE=${_cases}/prefix.cmake
+        -DEXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/shell_threads
+        -DBINARY=${_cases}/shell_threads_${case}
+        -DCTEST=${CMAKE_CTEST_COMMAND}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/run_shell_threads_case.cmake)
+  endforeach()
 
   # The sanitizer builds are only worth running if they catch bugs, so each
   # case builds a small core under LHR_SANITIZE, runs one planted bug and

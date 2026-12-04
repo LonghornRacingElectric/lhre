@@ -22,7 +22,7 @@ warning set (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion
 | Helper | Makes |
 | --- | --- |
 | `lhr_add_core(<target> SOURCES ... [LINK ...] [INCLUDE_DIR dir])` | The node's logic as a static library. Headers from `include/` unless `INCLUDE_DIR` says otherwise. `LINK` is for non-ROS libraries such as `Eigen3::Eigen` |
-| `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp` and `rclcpp_components` itself; `LINK` adds message targets |
+| `lhr_add_shell(<target> PLUGIN <class> EXECUTABLE <name> CORE <core> SOURCES ... [LINK ...])` | The rclcpp component around a core, registered with `rclcpp_components` so launch can load `PLUGIN` into any container. `EXECUTABLE` runs it alone on a single-threaded executor. Links `rclcpp` and `rclcpp_components` itself; `LINK` adds message targets. Adds the test `<target>_threads` (see [Sanitizers](#sanitizers)) |
 | `lhr_add_binding(<module> CORE <core> SOURCES ...)` | A pybind11 module of the core, installed on the package's Python path, for parity tests and offline tools |
 | `lhr_add_gtest(<name> SOURCES ... [LINK ...])` | A gtest under the same flags. Link the core to test it alone, or the shell to test its parameters and message handling. A test that reaches no ROS is labeled `core` and also runs under TSan (see [Sanitizers](#sanitizers)) |
 | `lhr_add_lint_tests()` | clang-format and clang-tidy tests for the package (see [Lint](#lint)). Required: configure fails if a package with a core builds tests without it |
@@ -126,6 +126,19 @@ the ones that reach no ROS through what they link: rclcpp and DDS aren't
 built with TSan, so a shell test would show races inside them that aren't
 ours. A core that starts threads is therefore exactly what the TSan pass
 covers.
+
+Shells skip TSan because their code runs on one thread, and
+`lhr_add_shell` holds them to that: its `<target>_threads` test fails if the
+shell's sources, or the package headers they include, start a thread
+(`std::thread`, `std::jthread`, `std::async`, `pthread_create`), make a
+callback group or use a `MultiThreadedExecutor`. A shell's callbacks then all
+sit in the node's default group, which runs one at a time in any executor or
+container, so they never race each other. Any extra group counts, not only a
+reentrant one: a multi-threaded container runs two groups at once. Headers
+the core's sources include aren't checked, since a core may start threads.
+Comments are skipped, and the failure names each file and line. It matches
+patterns, so it catches the ordinary ways in, not every way. There is no
+suppression: work that needs a thread goes in the core, where TSan sees it.
 
 The three `sanitize_*` tests build a small core with a planted heap
 overflow, signed overflow and data race, and expect each sanitizer to report
@@ -349,7 +362,11 @@ The `cmake_*` tests are the core-rule projects above, plus
 `lhr_add_lint_tests()`, `cmake_gtest_labels`, which checks that only a
 gtest reaching no ROS is labeled `core` (not one linking ROS directly,
 through a library, or through an imported target only its name gives away),
-and the two `cmake_build_type_*` cases. The `sanitize_*` tests are the
+and the two `cmake_build_type_*` cases. The `shell_threads_*` tests run a
+shell's `<target>_threads` test the way a port's `colcon test` does: it must
+fail a shell that starts a thread, makes a callback group (two headers down)
+or uses a `MultiThreadedExecutor`, naming the file and line, and pass one
+that only includes a core that starts threads. The `sanitize_*` tests are the
 planted bugs, and
 `sanitizer_started` pins how they tell a run that started from one that
 didn't, on canned results. `clang_format` checks this package's own C++ test
