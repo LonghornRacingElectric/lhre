@@ -28,6 +28,8 @@ and every consumer reads it from there:
 - `lhr_gazebo` publishes the stereo camera transforms from it, and
   `generate_world.py` uses the body and wheel extents to stage the car's
   nose behind the acceleration start line.
+- C++ node shells read it through `lhr_vehicle::load_vehicle()` (see
+  [C++](#c)).
 - The Gazebo models `lhr_gazebo/models/fsae_vehicle/model.sdf` and
   `model_stereo.sdf` are
   **generated** from it (see below); wheel poses, joint limits, masses and
@@ -118,6 +120,68 @@ provenance and limits.
 source-tree copy when imported straight from the checkout. The model
 generator always passes the source-tree path explicitly so an installed
 copy can never be stale relative to the YAML being edited.
+
+Every number must be a finite int or float and `vehicle.name` a string. The
+loader checks each field's type rather than passing it through `float()` or
+`str()`, which take a quoted number, a boolean or a NaN, and the error names
+the field.
+
+## C++
+
+C++ node shells ([porting guide](../../../docs/plans/cpp-port.md)) read the
+same file, so a port can't bring back a hardcoded wheelbase. The shell links
+the exported library and puts the numbers in its core's config struct; the
+core never reads files.
+
+```cmake
+find_package(lhr_vehicle REQUIRED)   # package.xml: <depend>lhr_vehicle</depend>
+lhr_add_shell(... LINK lhr_vehicle::vehicle ...)
+```
+
+```cpp
+#include "lhr_vehicle/vehicle.hpp"
+
+const lhr_vehicle::Vehicle vehicle = lhr_vehicle::load_vehicle();
+config.wheelbase_m = vehicle.wheelbase_m;  // the parameter's default
+```
+
+[`include/lhr_vehicle/vehicle.hpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/include/lhr_vehicle/vehicle.hpp)
+mirrors the Python dataclasses field for field, with the same names and
+units: `Imu`, `Brakes`, `StereoCamera` and `Vehicle`, `Vec3` as
+`std::array<double, 3>`, and each Python property as a const member
+function (`fx_px()`, `half_track_m()`). `config_path()` finds only the
+installed copy, since a C++ node always runs from an install. A malformed
+file throws `std::invalid_argument` with the Python loader's message; a file
+that can't be read throws `std::runtime_error`.
+
+**Held to the Python loader.** `test/test_cross_language.py` runs
+`vehicle_dump` (built for tests only) and `load_vehicle()` on the real file
+and on about 230 edited copies, and requires the same numbers bit for bit and
+the same refusal message. Both parse the same decimal text, so exact
+equality holds, and no vehicle number is written in a test: editing
+`vehicle.yaml` needs no test change. yaml-cpp hands back text, so the C++
+loader types each scalar the way PyYAML's YAML 1.1 rules do (`1e5` is a
+string, `010` is 8, `yes` is true, `1:30` is 90), keeps the last of
+duplicate keys, and quotes a bad schema value as Python's `repr` would. It
+refuses two things Python loads, both pinned by a test: explicit tags other
+than `!!str` (`!!float 1.5`), and an image wider than `INT_MAX`. YAML merge
+keys (`<<`) aren't mirrored either; a file that needs them fails loudly.
+
+The library builds with `lhr_cpp`'s warning set, spelled out in
+`CMakeLists.txt` because `lhr_cpp`'s helpers make node cores and shells, not
+an installed library, and with `-ffp-contract=off`, so GCC on the Orin can't
+fuse a multiply-add that Python rounds twice. It uses yaml-cpp through the
+`yaml-cpp` rosdep key (Ubuntu's `libyaml-cpp-dev`) rather than
+`yaml_cpp_vendor`, which on Jazzy only depends on that key. Since the C++
+loader, the package builds with `ament_cmake`: the Python package installs
+through `ament_cmake_python` and `vehicle_viz` is the launcher in
+`scripts/`, as in the other converted packages
+([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)).
+
+The tests: the `test_vehicle` gtest (also under `scripts/sanitize.sh`), the
+`consumer` test, which builds a package that links `lhr_vehicle::vehicle`
+against the install and runs it, the pytest folder (the Python loader, the
+mesh and the cross-language cases), and clang-format and clang-tidy.
 
 ## Native Gazebo IMU
 
