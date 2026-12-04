@@ -93,11 +93,13 @@ if(BUILD_TESTING)
 
   # TSan skips shells because their code runs on one thread, so the check
   # behind that has to fail a shell that starts a thread, makes a callback
-  # group (here two headers down) or picks a multi-threaded executor, and
-  # pass one that only includes a core that starts threads.
+  # group (here two headers down) or picks a multi-threaded executor, even
+  # after a "/*" in a string, and pass one that only includes a core that
+  # starts threads and only names them in a string.
   set(_shell_cases
     "clean|TRUE|executor in clean_shell.cpp, clean_shell.hpp[.]"
     "thread|FALSE|thread_shell.cpp:9: std::thread"
+    "string|FALSE|string_shell.cpp:12: std::thread"
     "group|FALSE|include/fixture/group_helper.hpp:11: create_callback_group"
     "executor|FALSE|executor_shell.cpp:9: MultiThreadedExecutor")
   foreach(spec IN LISTS _shell_cases)

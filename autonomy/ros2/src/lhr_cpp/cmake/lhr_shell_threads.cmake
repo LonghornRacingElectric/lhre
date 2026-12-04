@@ -12,8 +12,8 @@
 #
 # Scanned: the shell's sources and the package files they include, except
 # what the core's sources include, since a core may start threads. Comments
-# are skipped. A pattern check, so it catches the ordinary ways to do it, not
-# every way.
+# and what's inside string literals are skipped. A pattern check, so it
+# catches the ordinary ways to do it, not every way.
 
 cmake_minimum_required(VERSION 3.22)
 
@@ -82,31 +82,56 @@ function(_lhr_reachable starts stop out)
   set(${out} "${seen}" PARENT_SCOPE)
 endfunction()
 
-# <text> with its comments blanked, keeping every newline so line numbers
-# still count. String literals aren't parsed: a "//" in one only hides the
-# rest of that line.
+# <text> with its comments blanked and its string and character literals
+# emptied, keeping every newline so line numbers still count. One pass from
+# the left, so a "/*" or "//" inside a string starts no comment and a quote
+# inside a comment starts no string. Raw strings (R"(...)") aren't parsed.
 function(_lhr_strip_comments text out)
   set(kept "")
   while(NOT text STREQUAL "")
-    string(FIND "${text}" "//" line_at)
-    string(FIND "${text}" "/*" block_at)
-    if(line_at EQUAL -1 AND block_at EQUAL -1)
+    set(at -1)
+    foreach(token IN ITEMS "//" "/*" "\"" "'")
+      string(FIND "${text}" "${token}" pos)
+      if(NOT pos EQUAL -1 AND (at EQUAL -1 OR pos LESS at))
+        set(at ${pos})
+        set(kind "${token}")
+      endif()
+    endforeach()
+    if(at EQUAL -1)
       string(APPEND kept "${text}")
       break()
     endif()
-    if(block_at EQUAL -1 OR (NOT line_at EQUAL -1 AND line_at LESS block_at))
-      set(at ${line_at})
-      set(close "\n")
-    else()
-      set(at ${block_at})
-      set(close "*/")
-    endif()
     string(SUBSTRING "${text}" 0 ${at} before)
     string(APPEND kept "${before}")
+    if(kind STREQUAL "\"" OR kind STREQUAL "'")
+      math(EXPR after_open "${at} + 1")
+      string(SUBSTRING "${text}" ${after_open} -1 rest)
+      # The literal runs to its closing quote on the same line, past escapes.
+      if(rest MATCHES "^([^${kind}\\\\\n]|\\\\.)*${kind}")
+        string(LENGTH "${CMAKE_MATCH_0}" length)
+        string(APPEND kept "${kind}${kind}")
+        string(SUBSTRING "${rest}" ${length} -1 text)
+      else()
+        # No closing quote (a digit separator, say): the quote is code.
+        string(APPEND kept "${kind}")
+        set(text "${rest}")
+      endif()
+      continue()
+    endif()
+    if(kind STREQUAL "//")
+      set(close "\n")
+    else()
+      set(close "*/")
+    endif()
     math(EXPR after_open "${at} + 2")
     string(SUBSTRING "${text}" ${after_open} -1 rest)
     string(FIND "${rest}" "${close}" end)
     if(end EQUAL -1)
+      # A last line comment ends the file. A block comment that never closes
+      # doesn't compile, so keep what follows it in the scan.
+      if(close STREQUAL "*/")
+        string(APPEND kept "${rest}")
+      endif()
       break()
     endif()
     string(SUBSTRING "${rest}" 0 ${end} comment)

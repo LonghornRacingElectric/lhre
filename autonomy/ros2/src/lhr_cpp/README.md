@@ -136,7 +136,8 @@ sit in the node's default group, which runs one at a time in any executor or
 container, so they never race each other. Any extra group counts, not only a
 reentrant one: a multi-threaded container runs two groups at once. Headers
 the core's sources include aren't checked, since a core may start threads.
-Comments are skipped, and the failure names each file and line. It matches
+Comments and what's inside string literals are skipped (a `"/lhr/*"` starts
+no comment), and the failure names each file and line. It matches
 patterns, so it catches the ordinary ways in, not every way. There is no
 suppression: work that needs a thread goes in the core, where TSan sees it.
 
