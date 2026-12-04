@@ -301,84 +301,102 @@ def _step(report, tolerances, bag, source, stamp, python_out, cpp_out, max_probl
 _CLOCK = '_clock'
 
 
+class _Timer:
+    """A node timer's deadlines: the first one period after it starts."""
+
+    def __init__(self, period_ns):
+        self.period = period_ns
+        self.next = None
+
+    def due(self, time_ns):
+        """Return the deadlines up to ``time_ns`` not yet returned."""
+        if not self.period:
+            return []
+        if self.next is None:
+            self.next = time_ns + self.period
+        deadlines = []
+        while self.next <= time_ns:
+            deadlines.append(self.next)
+            self.next += self.period
+        return deadlines
+
+
+def replay_events(adapter, bag, sim_time=False, budget=None):
+    """
+    Yield one bag's steps in the order a node would see them.
+
+    Each step is ``('tick', stamp_ns)`` or ``('feed', name, msg, stamp_ns)``,
+    with the message undecoded. By default time is the bag's record time: a
+    timer first ticks one period after the bag's first message and keeps
+    ticking up to its last message. With ``sim_time``, as for a node with
+    use_sim_time on a gate bag, time is the bag's /clock: each message is
+    stamped with the latest clock, and a timer first ticks one period after
+    the first clock and then whenever the clock passes its next deadline.
+    ``budget`` caps the messages fed. The parity and timing harnesses both
+    replay through this, so they see the same steps. Raises ValueError if the
+    bag lacks an input topic, or /clock.
+    """
+    timer = _Timer(getattr(adapter, 'tick_period_ns', None))
+    topics = dict(adapter.inputs)
+    if sim_time:
+        topics[_CLOCK] = '/clock'
+    now = 0
+    fed = 0
+    for name, msg, stamp in bags.read_topics(bag, topics):
+        if name == _CLOCK:
+            now = msg.clock.sec * 1_000_000_000 + msg.clock.nanosec
+            for deadline in timer.due(now):
+                yield ('tick', deadline)
+            continue
+        if budget is not None and fed >= budget:
+            return
+        if sim_time:
+            stamp = now
+        else:
+            for deadline in timer.due(stamp):
+                yield ('tick', deadline)
+        fed += 1
+        yield ('feed', name, msg, stamp)
+
+
 def run(adapter, bag_paths, tolerances=None, limit=None, max_problems=20, sim_time=False):
     """
     Replay bags through both implementations of an adapter and compare them.
 
-    Each bag starts fresh implementations, as a node restart would. By
-    default time is the bag's record time: a timer first ticks one period
-    after the bag's first message and keeps ticking up to its last message.
-    With ``sim_time``, as for a node with use_sim_time on a gate bag, time is
-    the bag's /clock: each message is stamped with the latest clock, and a
-    timer first ticks one period after the first clock and then whenever the
-    clock passes its next deadline. ``limit`` caps the messages read across
-    all bags. Raises ValueError if a bag lacks an input topic, or /clock.
+    Each bag starts fresh implementations, as a node restart would; the
+    steps and their times are replay_events'. ``limit`` caps the messages
+    read across all bags. Raises ValueError if a bag lacks an input topic, or
+    /clock with ``sim_time``.
     """
+    tolerances = tolerances or Tolerances()
     report = Report(bags=[str(path) for path in bag_paths])
-    topics = dict(adapter.inputs)
-    if sim_time:
-        topics[_CLOCK] = '/clock'
     for bag in bag_paths:
-        replay = _BagReplay(adapter, bag, report, tolerances or Tolerances(), max_problems)
-        now = 0
-        for name, msg, stamp in bags.read_topics(bag, topics):
-            if name == _CLOCK:
-                now = msg.clock.sec * 1_000_000_000 + msg.clock.nanosec
-                replay.ticks_until(now)
+        python, cpp = adapter.python(), adapter.cpp()
+        budget = None if limit is None else limit - report.messages
+        for step in replay_events(adapter, bag, sim_time, budget):
+            if step[0] == 'tick':
+                stamp = step[1]
+                report.ticks += 1
+                _step(report, tolerances, bag, 'tick', stamp, python.tick(stamp),
+                      cpp.tick(stamp), max_problems)
                 continue
-            if limit is not None and report.messages >= limit:
-                break
-            if sim_time:
-                stamp = now
-            else:
-                replay.ticks_until(stamp)
-            replay.feed(name, msg, stamp)
+            _, name, msg, stamp = step
+            report.messages += 1
+            try:
+                data = adapter.decode(name, msg)
+            except ValueError as error:
+                # Both nodes skip a message their decoder refuses, so the run
+                # skips it too, and goes on with the rest of the bag.
+                report.skipped += 1
+                if len(report.skips) < max_problems:
+                    report.skips.append({'bag': str(bag), 'source': name, 'stamp_ns': stamp,
+                                         'reason': str(error)})
+                continue
+            # The Python side gets a copy, so neither can change the other's input.
+            _step(report, tolerances, bag, name, stamp,
+                  python.feed(name, copy.deepcopy(data), stamp), cpp.feed(name, data, stamp),
+                  max_problems)
     return report
-
-
-class _BagReplay:
-    """One bag's pair of implementations and its timer."""
-
-    def __init__(self, adapter, bag, report, tolerances, max_problems):
-        self.adapter = adapter
-        self.bag = bag
-        self.report = report
-        self.tolerances = tolerances
-        self.max_problems = max_problems
-        self.period = getattr(adapter, 'tick_period_ns', None)
-        self.python, self.cpp = adapter.python(), adapter.cpp()
-        self.next_tick = None
-
-    def ticks_until(self, time_ns):
-        """Tick both implementations at every deadline up to ``time_ns``."""
-        if not self.period:
-            return
-        if self.next_tick is None:
-            self.next_tick = time_ns + self.period
-        while self.next_tick <= time_ns:
-            self.report.ticks += 1
-            _step(self.report, self.tolerances, self.bag, 'tick', self.next_tick,
-                  self.python.tick(self.next_tick), self.cpp.tick(self.next_tick),
-                  self.max_problems)
-            self.next_tick += self.period
-
-    def feed(self, name, msg, stamp):
-        """Decode one message and feed it to both implementations."""
-        self.report.messages += 1
-        try:
-            data = self.adapter.decode(name, msg)
-        except ValueError as error:
-            # Both nodes skip a message their decoder refuses, so the run
-            # skips it too, and goes on with the rest of the bag.
-            self.report.skipped += 1
-            if len(self.report.skips) < self.max_problems:
-                self.report.skips.append({'bag': str(self.bag), 'source': name,
-                                          'stamp_ns': stamp, 'reason': str(error)})
-            return
-        # The Python side gets a copy, so neither can change the other's input.
-        _step(self.report, self.tolerances, self.bag, name, stamp,
-              self.python.feed(name, copy.deepcopy(data), stamp),
-              self.cpp.feed(name, data, stamp), self.max_problems)
 
 
 def load_adapter(spec):

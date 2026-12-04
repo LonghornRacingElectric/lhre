@@ -4,9 +4,11 @@ project(lhr_cpp NONE)
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 
-# The launch switch and the port tools (lhr_cpp.impl_switch, lhr_cpp.parity).
+# The launch switch and the port tools (lhr_cpp.impl_switch, lhr_cpp.parity,
+# lhr_cpp.timing).
 ament_python_install_package(${PROJECT_NAME})
 install(PROGRAMS scripts/parity.py DESTINATION lib/${PROJECT_NAME} RENAME parity)
+install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing)
 
 # One copy of the style and analysis configs, in autonomy/ros2/ where editors
 # and clang-format find them; installed so lhr_add_lint_tests() can name them.
@@ -60,6 +62,21 @@ if(BUILD_TESTING)
       -B ${_cases}/core_without_lint)
   set_tests_properties(cmake_core_without_lint PROPERTIES
     PASS_REGULAR_EXPRESSION "never calls lhr_add_lint_tests")
+  # Optimized unless told otherwise, and told otherwise is obeyed.
+  foreach(spec "default||RelWithDebInfo" "debug|-DCMAKE_BUILD_TYPE=Debug|Debug")
+    string(REPLACE "|" ";" spec "${spec}")
+    list(GET spec 0 name)
+    list(GET spec 1 arg)
+    list(GET spec 2 expect)
+    add_test(NAME cmake_build_type_${name}
+      COMMAND ${CMAKE_COMMAND}
+        -C ${_cases}/prefix.cmake ${arg}
+        -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/build_type
+        -B ${_cases}/build_type_${name})
+    set_tests_properties(cmake_build_type_${name} PROPERTIES
+      PASS_REGULAR_EXPRESSION "build type after lhr_cpp: ${expect}\n")
+  endforeach()
   # The "core" label decides what runs under TSan, so a gtest that links ROS,
   # directly through an imported target or through a library, must not get it.
   add_test(NAME cmake_gtest_labels
