@@ -288,7 +288,8 @@ ros2 run lhr_cpp timing node --python lhr_cpp_example/range_count \
 - **`node`** starts each executable as its own process, waits until it
   subscribes to every `--input`, measures its idle CPU for 2 s, then
   publishes the bag's messages as recorded at `--rate` times real time
-  (`/tf_static` transient-local, as tf2 expects). It counts the `--output`
+  (reliable and transient-local, which matches any subscription, such as
+  tf2's `/tf_static` or a latched cone map). It counts the `--output`
   messages that come back and reads the node's CPU from its threads'
   scheduler counters (nanoseconds; the 10 ms ticks of `/proc/<pid>/stat` are
   too coarse for a short replay). Per input it reports CPU above idle, and
