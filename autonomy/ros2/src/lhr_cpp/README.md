@@ -296,6 +296,10 @@ clocks, MAXN:
 | node, clouds answered | 503 / 503 | 503 / 503 |
 | node, peak RSS | 68 MiB | 30 MiB |
 
+Node numbers move about 10% from run to run: a second run gave 3.18 and
+0.42 ms (7.6x), while the core numbers repeated within 1%. Compare runs made
+back to back on the same machine, not against an old table.
+
 The node gap is bigger than the core gap because the Python node spends
 almost all of its 2.98 ms outside its 65 µs core: taking the message in
 through rclpy, converting it to NumPy, and publishing. Expect that shape for
