@@ -10,6 +10,7 @@ here, and the whole of it on jet-sone (lhr_cpp README).
 import json
 import os
 import subprocess
+import tempfile
 
 from lhr_cpp import bags, timing
 import pytest
@@ -170,6 +171,27 @@ def test_core_mode_limit_spans_bags(tmp_path):
     assert messages == 7 and len(samples['cpp']['value']['wall']) == 7
 
 
+def test_core_mode_leaves_out_messages_the_decoder_refuses(tmp_path):
+    class Picky(Costly):
+        def decode(self, name, msg):
+            if msg.data % 2:
+                raise ValueError('odd')
+            return super().decode(name, msg)
+
+    clock = FakeClock()
+    samples, messages = timing.time_cores(Picky(clock), [_bag(tmp_path / 'b', 6)], repeats=2,
+                                          clock=clock, cpu_clock=clock)
+    assert messages == 6 and len(samples['python']['value']['wall']) == 3 * 2
+
+
+def test_node_mode_cleans_up_when_the_node_cannot_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+    bag = _bag(tmp_path / 'b', 2)
+    with pytest.raises(OSError):
+        timing.time_node([str(tmp_path / 'no_such_node')], bag, ['/value'])
+    assert list(tmp_path.glob('lhr-timing-*.log')) == []
+
+
 def test_core_report_gives_percentiles_and_speedup(tmp_path):
     clock = FakeClock()
     samples, messages = timing.time_cores(Costly(clock), [_bag(tmp_path / 'b', 10)],
@@ -193,6 +215,16 @@ def test_process_cpu_sums_every_thread_in_nanoseconds(tmp_path):
         task.mkdir(parents=True)
         (task / 'schedstat').write_text(f'{ns} 999 12\n')
     assert timing.process_cpu_seconds(41, proc=tmp_path) == pytest.approx(1.000000123)
+
+
+def test_process_cpu_skips_a_thread_that_exits_mid_read(tmp_path):
+    # Thread 42 is listed but its schedstat is gone: skip it, don't drop to
+    # the tick-based stat line (there's none here, so a fallback would raise).
+    alive = tmp_path / '41' / 'task' / '41'
+    alive.mkdir(parents=True)
+    (alive / 'schedstat').write_text('300000000 1 1\n')
+    (tmp_path / '41' / 'task' / '42').mkdir()
+    assert timing.process_cpu_seconds(41, proc=tmp_path) == pytest.approx(0.3)
 
 
 def test_process_cpu_falls_back_to_the_stat_line(tmp_path):

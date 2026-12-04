@@ -91,8 +91,12 @@ def _decoded_steps(adapter, bag_paths, sim_time, limit):
         for step in parity.replay_events(adapter, bag, sim_time, budget):
             if step[0] == 'feed':
                 _, name, msg, stamp = step
-                steps.append(('feed', name, adapter.decode(name, msg), stamp))
                 fed += 1
+                try:
+                    steps.append(('feed', name, adapter.decode(name, msg), stamp))
+                except ValueError:
+                    # Both nodes skip what their decoder refuses; nothing to time.
+                    pass
             else:
                 steps.append(step)
         runs.append(steps)
@@ -181,8 +185,15 @@ def process_cpu_seconds(pid, proc='/proc'):
     """
     tasks = pathlib.Path(proc, str(pid), 'task')
     try:
-        return sum(int((task / 'schedstat').read_text().split()[0])
-                   for task in tasks.iterdir()) / 1e9
+        total = 0
+        for task in list(tasks.iterdir()):
+            try:
+                total += int((task / 'schedstat').read_text().split()[0])
+            except FileNotFoundError:
+                # The thread exited while we listed them. Falling back would
+                # mix tick and nanosecond readings in one difference.
+                continue
+        return total / 1e9
     except (OSError, ValueError, IndexError):
         stat = pathlib.Path(proc, str(pid), 'stat').read_text()
         # The command name can hold spaces and parentheses; fields follow the last ')'.
@@ -252,12 +263,7 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
     offsets = replay_offsets([stamp for _, _, stamp in messages], rate)
     log = tempfile.NamedTemporaryFile(prefix='lhr-timing-', suffix='.log', delete=False)
     context = rclpy.Context()
-    # Not this process's argv: what follows -- there is the node's.
-    rclpy.init(args=['lhr_timing'], context=context)
-    node = rclpy.create_node('lhr_timing_harness', context=context)
-    executor = SingleThreadedExecutor(context=context)
-    executor.add_node(node)
-    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+    node = executor = process = None
     arrivals = []
 
     def spin_until(done, timeout_s, what):
@@ -278,7 +284,15 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
     def never():
         return False
 
+    # Everything that needs undoing starts inside the try, so a failure at
+    # any step still stops the node, shuts ROS down and removes the log.
     try:
+        # Not this process's argv: what follows -- there is the node's.
+        rclpy.init(args=['lhr_timing'], context=context)
+        node = rclpy.create_node('lhr_timing_harness', context=context)
+        executor = SingleThreadedExecutor(context=context)
+        executor.add_node(node)
+        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         publishers = {}
         for topic in inputs:
             # tf2 listens to /tf_static transient-local; bags record it volatile.
@@ -329,15 +343,17 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
                        cpu_s=process_cpu_seconds(pid) - cpu0, idle_cpu_s=idle_rate * wall,
                        peak_rss_mb=peak_rss_mb(pid))
     finally:
-        if process.poll() is None:
+        if process is not None and process.poll() is None:
             process.send_signal(signal.SIGINT)
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-        node.destroy_node()
-        rclpy.shutdown(context=context)
+        if node is not None:
+            node.destroy_node()
+        if context.ok():
+            rclpy.shutdown(context=context)
         log.close()
         os.unlink(log.name)
 
