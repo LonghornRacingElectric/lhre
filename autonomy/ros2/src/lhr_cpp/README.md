@@ -207,9 +207,10 @@ Floats also get a line each with the largest difference seen per field.
     cones[*].observations: {}    # but this one exact
   ```
 
-- **Loud on nothing.** A bag without one of the adapter's topics is an error
-  (exit 2), and a run where no output was compared fails, so a wrong topic
-  name can't pass. `--topic name=/other` reads an input from another topic.
+- **Loud on nothing.** A bag that won't open or lacks one of the adapter's
+  topics is an error (exit 2, never 1, which means a mismatch), and a run
+  where no output was compared fails, so a wrong topic name can't pass.
+  `--topic name=/other` reads an input from another topic.
 - **Shows where.** A failure names the bag, the output, its time, the field
   and both values, and the summary gives the largest difference per field.
   `--report out.json` writes all of it.
@@ -219,9 +220,16 @@ The adapter is a class with `inputs` (input name to bag topic),
 message into core input, and `python()` and `cpp()` returning implementations
 with `feed(name, data, stamp_ns)` and, with a timer, `tick(stamp_ns)`. Each
 returns that step's output as plain data, or None. `decode` is shared, so the
-comparison covers the cores; the shell's gtests cover decoding. The module
-docstring has the details, and `lhr_cpp_example/parity.py` is a complete
-adapter. `--params` takes the node's ROS parameter file as is.
+comparison covers the cores; the shell's gtests cover decoding, so make the
+Python decoder refuse the same messages the shell does, as the example's
+`cloud_to_xyz` does. Equal values match across NumPy and Python types
+(`np.bool_` and `bool`, `np.str_` and `str`). The module docstring has the
+details, and `lhr_cpp_example/parity.py` is a complete adapter.
+
+`--params` takes the node's ROS parameter file as is: plain, one node's
+block, or `/**` plus one node's block, merged with the node's own values
+winning. A file with blocks for several nodes is an error, since running on
+defaults instead could pass on the wrong configuration.
 
 Recordings never go in git. The 10/4 Mid-360 bags and gate runs' bags live
 on SharePoint (_VMS_ > Autonomous > Test Data), and copies of the Mid-360
