@@ -387,12 +387,21 @@ def test_a_signal_while_the_hold_is_taken_cancels_the_command(jet, monkeypatch, 
 
 
 # The command signals jetperf (its parent) and records which signal reached
-# it: exit 5 for SIGINT, 6 for SIGTERM. Python runs pending handlers lowest
-# number first, so a forwarded SIGINT wins even if SIGTERM lands with it.
+# it first: exit 5 for SIGINT, 6 for SIGTERM. Python runs pending handlers
+# lowest number first, so a forwarded SIGINT wins even if SIGTERM lands with
+# it. The first handler ignores both from then on: a SIGTERM forwarded a
+# moment later would otherwise land after Python dropped its handlers on the
+# way out and kill the command (exit 143), which failed CI once.
 SIGNAL_PARENT = textwrap.dedent("""
     import os, signal, sys, time
-    signal.signal(signal.SIGINT, lambda *a: sys.exit(5))
-    signal.signal(signal.SIGTERM, lambda *a: sys.exit(6))
+    def first(code):
+        def handler(*args):
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            sys.exit(code)
+        return handler
+    signal.signal(signal.SIGINT, first(5))
+    signal.signal(signal.SIGTERM, first(6))
     for name in sys.argv[1:]:
         os.kill(os.getppid(), getattr(signal, name))
     time.sleep(30)
