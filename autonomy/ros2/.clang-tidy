@@ -1,0 +1,77 @@
+# Autonomy C++ static analysis (ADR-020), for clang-tidy 18 from Ubuntu
+# 24.04. colcon test runs it on every C++ package through
+# lhr_add_lint_tests(), and clangd in an editor reads it too. Every finding
+# fails the test. A check is off only for the reason given next to it; turn
+# one off for a single line with // NOLINT(check-name): reason.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-vararg,
+  -misc-const-correctness,
+  -misc-include-cleaner,
+  -misc-non-private-member-variables-in-classes,
+  -misc-no-recursion,
+  -modernize-use-nodiscard,
+  -modernize-use-trailing-return-type,
+  -readability-function-cognitive-complexity,
+  -readability-identifier-length,
+  -readability-implicit-bool-conversion,
+  -readability-magic-numbers
+# Why each is off, in order:
+#   easily-swappable-parameters: flags most numeric APIs (x, y, z); the
+#     types can't tell them apart either.
+#   avoid-c-arrays: duplicate of modernize-avoid-c-arrays.
+#   avoid-magic-numbers, readability-magic-numbers: tuning constants and
+#     unit factors are clearer inline with a comment than renamed.
+#   macro-usage: ROS and pybind11 need their macros.
+#   non-private-member-variables-in-classes (both): config structs are
+#     plain public data on purpose.
+#   owning-memory: needs the GSL, which we don't use.
+#   pro-bounds-*, pro-type-reinterpret-cast: unavoidable when decoding
+#     message byte buffers; reviewed in the shell instead.
+#   pro-type-vararg: the RCLCPP_* logging macros are printf-style.
+#   const-correctness: slow, and noisy on loop variables.
+#   include-cleaner: wants include-what-you-use pragmas in ROS headers.
+#   no-recursion: recursion is fine where the depth is bounded.
+#   use-nodiscard: noise on every getter.
+#   use-trailing-return-type: a style nobody else in ROS uses.
+#   function-cognitive-complexity: review judges this better.
+#   identifier-length: x, y, z, dt are the right names here.
+#   implicit-bool-conversion: if (ptr) is idiomatic.
+WarningsAsErrors: '*'
+CheckOptions:
+  # ROS 2 naming: CamelCase types, snake_case everything else, trailing
+  # underscore on private members, kCamelCase constants (from Google).
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: _
+  readability-identifier-naming.ProtectedMemberSuffix: _
+  readability-identifier-naming.GlobalConstantCase: CamelCase
+  readability-identifier-naming.GlobalConstantPrefix: k
+  readability-identifier-naming.ConstexprVariableCase: CamelCase
+  readability-identifier-naming.ConstexprVariablePrefix: k

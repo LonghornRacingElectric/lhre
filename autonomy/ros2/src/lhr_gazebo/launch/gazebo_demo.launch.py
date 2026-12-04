@@ -2,7 +2,7 @@
 Launch the FSAE autonomy stack with Gazebo Harmonic physics simulation.
 
 Replaces lhr_sim_kinematic with Gazebo for physics and odometry.
-Perception is selectable: 'sim' (trackgen + sensor_sim) or 'lidar' (LiDAR).
+Perception is selectable: 'sim' (physical cones + sensor_sim) or 'lidar' (LiDAR).
 The upper stack (track_builder, control, mission_manager, metrics) is unchanged.
 
 Usage:
@@ -14,6 +14,7 @@ Usage:
 """
 
 import os
+from uuid import uuid4
 import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_share_directory
@@ -21,6 +22,7 @@ from launch import LaunchContext, LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     ExecuteProcess,
+    LogInfo,
     OpaqueFunction,
     RegisterEventHandler,
     SetEnvironmentVariable,
@@ -29,6 +31,7 @@ from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
 import yaml
 
@@ -76,11 +79,11 @@ def _find_world(context: LaunchContext):
 
     Search order:
       1. Explicit ``world`` argument (if the user overrode it)
-      2. ``<worlds_dir>/<track_style>_seed<seed>.sdf`` in the source tree
+      2. Generated ``<track_style>_seed<seed>.sdf`` or fixed ``<layout>.sdf`` in source
       3. Same pattern in the installed share directory
 
-    Nothing else: any other world would disagree with the cones
-    publish_cones generates for this track_style and seed.
+    Fixed competition layouts use seed 1 and observe their physical world cones.
+    Generated layouts must agree with trackgen for the selected style and seed.
     """
     world_arg = context.launch_configurations.get('world', '')
     track_style = context.launch_configurations.get('track_style', 'autocross')
@@ -92,7 +95,11 @@ def _find_world(context: LaunchContext):
             raise ValueError(f'World file does not exist: {world_arg!r}')
         return world_arg
 
-    expected = f'{track_style}_seed{seed}.sdf'
+    from lhr_gazebo.imported_tracks import COURSES
+    if track_style in COURSES and seed != '1':
+        raise ValueError('competition layouts are fixed; use seed:=1')
+    expected = (f'{track_style}.sdf' if track_style in COURSES
+                else f'{track_style}_seed{seed}.sdf')
 
     # Source tree (launch/ is one level below the package root)
     launch_dir = os.path.dirname(os.path.abspath(__file__))
@@ -140,6 +147,11 @@ def _fault_remaps(fault: str, use_ekf: bool, configs: dict) -> dict:
         'odom_spike': {odom_owner: odom_raw},
         'lidar_drop': {cloud_owner: [
             ('/lhr/lidar/points', '/lhr/lidar/points_raw')]},
+        # Gazebo's physics IMU comes over the bridge; inertial_sim makes the
+        # wheel speeds from truth.
+        'imu_drop': {'ros_gz_bridge': [('/lhr/imu/data', '/lhr/imu/data_raw')]},
+        'wheel_drop': {'inertial_sim': [
+            ('/lhr/sensor/wheel_speeds', '/lhr/sensor/wheel_speeds_raw')]},
         'cmd_nan': {'pure_pursuit': [
             ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw')]},
         'steer_freeze': {'joint_cmd_adapter': [
@@ -155,6 +167,10 @@ def _launch_setup(context: LaunchContext):
     track_style + seed at launch time.
     """
     track_style = context.launch_configurations.get('track_style', 'autocross')
+    plant = context.launch_configurations.get('plant', 'gazebo')
+    if plant not in ('gazebo', 'fmu'):
+        raise ValueError('plant must be gazebo or fmu')
+    external_plant = plant == 'fmu'
     world_path = _find_world(context)
     if not world_path:
         seed = context.launch_configurations.get('seed', '1')
@@ -164,6 +180,28 @@ def _launch_setup(context: LaunchContext):
             f'--style {track_style} --seed {seed} '
             f'--output src/lhr_gazebo/worlds/{track_style}_seed{seed}.sdf, then rebuild')
 
+    from lhr_gazebo.imported_tracks import COURSES
+    from lhr_metrics.reference import imported_reference
+    try:
+        imported = imported_reference(world_path) if os.path.isfile(world_path) else None
+    except ET.ParseError as error:
+        source = context.launch_configurations.get('lidar_source', 'gazebo')
+        reason = 'Unsupported Mid-360 world' if source == 'mid360' else 'Invalid world'
+        raise ValueError(f'{reason} {world_path!r}: {error}') from error
+    notices = []
+    if imported:
+        if (track_style != imported['layout_id']
+                or context.launch_configurations.get('seed', '1') != '1'):
+            raise ValueError('imported world requires its layout_id as track_style and seed:=1')
+        violations = imported['rules']['violations']
+        if violations:
+            if context.launch_configurations.get('allow_noncompliant_track', 'false') != 'true':
+                raise ValueError(f'{track_style}: {violations}; acknowledge with '
+                                 'allow_noncompliant_track:=true')
+            notices.append(LogInfo(msg=f'{track_style} OUTSIDE RULES ENVELOPE: {violations}'))
+    elif track_style in COURSES:
+        raise ValueError('competition world needs its verified reference sidecar')
+
     # The event follows the track: the acceleration course only completes
     # under the acceleration mission, which means nothing on a loop.
     mission = context.launch_configurations.get('mission', 'autocross')
@@ -171,6 +209,10 @@ def _launch_setup(context: LaunchContext):
         mission = 'acceleration'
     elif mission == 'acceleration':
         raise RuntimeError('mission:=acceleration needs track_style:=acceleration')
+    if track_style == 'skidpad':
+        mission = 'skidpad'
+    elif mission == 'skidpad':
+        raise RuntimeError('mission:=skidpad needs track_style:=skidpad')
     from lhr_trackgen.publish_cones import pairing_width_m
     track_width = pairing_width_m(
         track_style, float(context.launch_configurations.get('width_m', '3.5')))
@@ -198,6 +240,13 @@ def _launch_setup(context: LaunchContext):
         'estimator', 'truth').lower() == 'ekf'
     fault = context.launch_configurations.get('fault', '')
     fault_remaps = _fault_remaps(fault, use_ekf, context.launch_configurations)
+    if external_plant:
+        if fault == 'steer_freeze':
+            fault_remaps = {'sim_fmu': fault_remaps['joint_cmd_adapter']}
+        elif fault == 'imu_drop':
+            fault_remaps = {'sim_fmu': fault_remaps['ros_gz_bridge']}
+        elif fault == 'wheel_drop':
+            fault_remaps = {'sim_fmu': fault_remaps['inertial_sim']}
     # The sensor sim observes the plant, never the injected driving estimate.
     caster_odom = '/lhr/vehicle/odom_truth' if use_ekf else (
         '/lhr/vehicle/odom_raw' if fault in ('odom_nan', 'odom_spike')
@@ -258,16 +307,29 @@ def _launch_setup(context: LaunchContext):
 
     resource_path = models_dir
     resource_cleanup = []
-    if enable_stereo:
+    imu_noise = context.launch_configurations.get('imu_noise', 'false').lower() == 'true'
+    startup_bias = context.launch_configurations.get(
+        'imu_startup_bias', 'true').lower() == 'true'
+    gyro_bias = float(context.launch_configurations.get('gyro_bias', '0.0'))
+    resources = None
+    # Each launch gets its own model overlay without changing the world URI.
+    if external_plant:
         from lhr_gazebo.stereo_camera import stereo_model_resources
-        # Keep world URIs and mesh paths identical in both modes. The overlay
-        # lives for this launch only; concurrent runs never edit shared models.
-        resources = stereo_model_resources(models_dir)
+        resources = stereo_model_resources(models_dir, external_plant=True, stereo=enable_stereo)
+    elif enable_stereo or not imu_noise or not startup_bias or gyro_bias != 0.0:
+        from lhr_gazebo.imu_model import imu_model_resources
+        resources = imu_model_resources(models_dir, stereo=enable_stereo,
+                                        noise_enabled=imu_noise, startup_bias=startup_bias,
+                                        gyro_bias=gyro_bias)
+    if resources is not None:
         resource_path = os.pathsep.join((resources.name, models_dir))
         resource_cleanup.append(RegisterEventHandler(OnShutdown(
             on_shutdown=lambda event, context: resources.cleanup())))
+    partition = (context.environment.get('GZ_PARTITION') or 'lhr-fmu-'+uuid4().hex
+                 if external_plant else '')
     _gz_env = {
         'GZ_SIM_RESOURCE_PATH': resource_path,
+        **({'GZ_PARTITION': partition} if partition else {}),
         'FONTCONFIG_FILE': os.environ.get('FONTCONFIG_FILE') or os.path.join(
             config_dir, 'gazebo-fontconfig.conf'),
         **qt_env,
@@ -279,6 +341,14 @@ def _launch_setup(context: LaunchContext):
         gz_cmd = ['gz', 'sim', '-r', world_path]
     else:
         gz_cmd = ['gz', 'sim', '-r', '-s', world_path]
+    imu_seed = int(context.launch_configurations.get('imu_seed', '1'))
+    if not 0 <= imu_seed <= 4294967295:
+        raise ValueError('imu_seed must be an unsigned 32-bit integer')
+    gz_cmd += ['--seed', str(imu_seed)]
+
+    if external_plant and context.launch_configurations.get(
+            'fmu_lockstep', 'true').lower() == 'true':
+        gz_cmd.remove('-r')
 
     gz_sim = ExecuteProcess(
         cmd=gz_cmd,
@@ -304,7 +374,8 @@ def _launch_setup(context: LaunchContext):
         executable='parameter_bridge',
         name='ros_gz_bridge',
         parameters=[{
-            'config_file': os.path.join(config_dir, 'ros_gz_bridge.yaml'),
+            'config_file': os.path.join(
+                config_dir, 'ros_gz_fmu_bridge.yaml' if external_plant else 'ros_gz_bridge.yaml'),
         }],
         remappings=bridge_remaps + fault_remaps.get('ros_gz_bridge', []),
         output='screen',
@@ -312,21 +383,22 @@ def _launch_setup(context: LaunchContext):
 
     # ----- State estimation -----
     estimation_nodes = []
-    if use_ekf:
-        # Gazebo already bridges a physics IMU, so only the wheel speeds
-        # are synthesized here.
+    if use_ekf and not external_plant:
+        # The default Gazebo plant supplies its own physics IMU.
         estimation_nodes.append(Node(
             package='lhr_sensor_sim',
             executable='inertial_sim',
             name='inertial_sim',
             parameters=[{
                 'publish_imu': False,
-                'gyro_bias': _float('gyro_bias'),
                 'wheel_scale_error': _float('wheel_scale_error'),
+                'wheel_speed_noise_std': _float('wheel_speed_noise_std'),
                 'use_sim_time': True,
             }],
+            remappings=fault_remaps.get('inertial_sim', []),
             output='screen',
         ))
+    if use_ekf:
         estimation_nodes.append(Node(
             package='lhr_state_estimation',
             executable='ekf_node',
@@ -355,26 +427,39 @@ def _launch_setup(context: LaunchContext):
         output='screen',
     )
 
+    plant_nodes = []
+    if external_plant:
+        from lhr_gazebo.fmu_launch import fmu_actions
+        plant_nodes = fmu_actions(context, world_path, caster_odom, use_ekf, fault_remaps)
+
     # ----- Perception nodes -----
     perception_nodes = []
 
     if perception == 'sim':
-        perception_nodes.append(Node(
-            package='lhr_trackgen',
-            executable='publish_cones',
-            name='publish_cones',
-            parameters=[{
-                'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
-                'track_style': ParameterValue(
-                    LaunchConfiguration('track_style'), value_type=str),
-                'num_waypoints': ParameterValue(
-                    LaunchConfiguration('num_waypoints'), value_type=int),
-                'width_m': _float('width_m'),
-                'cone_spacing_m': _float('cone_spacing_m'),
-                'use_sim_time': True,
-            }],
-            output='screen',
-        ))
+        if imported:
+            perception_nodes.append(Node(
+                package='lhr_gazebo', executable='world_cones', name='world_cones',
+                parameters=[{
+                    'world_sdf': ParameterValue(world_path, value_type=str),
+                    'use_sim_time': True,
+                }], output='screen'))
+        else:
+            perception_nodes.append(Node(
+                package='lhr_trackgen',
+                executable='publish_cones',
+                name='publish_cones',
+                parameters=[{
+                    'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
+                    'track_style': ParameterValue(
+                        LaunchConfiguration('track_style'), value_type=str),
+                    'num_waypoints': ParameterValue(
+                        LaunchConfiguration('num_waypoints'), value_type=int),
+                    'width_m': _float('width_m'),
+                    'cone_spacing_m': _float('cone_spacing_m'),
+                    'use_sim_time': True,
+                }],
+                output='screen',
+            ))
         perception_nodes.append(Node(
             package='lhr_sensor_sim',
             executable='sensor_sim',
@@ -443,15 +528,44 @@ def _launch_setup(context: LaunchContext):
         ))
 
     # ----- Track builder -----
-    if perception == 'lidar':
+    # The cone map the planner reads; safety_node watches the same topic.
+    if mission == 'skidpad':
+        planner_cone_topic = context.launch_configurations.get(
+            'skidpad_cone_topic', TOPIC_DEFAULTS['cone_topic'])
+    elif perception == 'lidar' and enable_fusion:
+        planner_cone_topic = '/lhr/perception/cones_classified'
+    else:
+        planner_cone_topic = '/lhr/sensor/cones_detected'
+    if mission == 'skidpad':
+        # The skidpad follows the rules geometry, not a centerline built from
+        # cones, so its planner replaces track_builder in both branches. It
+        # reads plain cone positions either way; the camera colors fusion
+        # measures are only a check on its fit.
+        color_topic = context.launch_configurations.get('skidpad_color_topic', '') or (
+            '/lhr/perception/cones_fused' if enable_fusion else '')
+        centerline = Node(
+            package='lhr_track_builder',
+            executable='skidpad_planner',
+            name='skidpad_planner',
+            parameters=[{
+                'use_sim_time': True,
+                **{name: ParameterValue(LaunchConfiguration(f'skidpad_{name}'),
+                                        value_type=type(default))
+                   for name, default in PLANNER_DEFAULTS.items()},
+                'cone_topic': ParameterValue(
+                    LaunchConfiguration('skidpad_cone_topic'), value_type=str),
+                'color_topic': ParameterValue(color_topic, value_type=str),
+            }],
+            output='screen',
+        )
+    elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
             executable='track_builder',
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
-                'cone_topic': ('/lhr/perception/cones_classified' if enable_fusion
-                               else '/lhr/sensor/cones_detected'),
+                'cone_topic': planner_cone_topic,
                 # Side inference waits for motion; geometry bootstraps unknown cones.
                 'pairing_strategy': 'boundary',
                 # Geometry-only inferred sides must not stop their own recovery motion.
@@ -565,7 +679,8 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('max_odom_gap_sec'), value_type=float),
                 'truth_odom_topic': '/lhr/vehicle/odom_truth' if use_ekf else '',
                 'scenario': 'gazebo_demo',
-                'plant': 'gazebo',
+                'plant': plant,
+                **({'fmu_pedal_gain': _float('fmu_pedal_gain')} if external_plant else {}),
                 'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
                 'num_waypoints': ParameterValue(
                     LaunchConfiguration('num_waypoints'), value_type=int),
@@ -573,7 +688,9 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('track_style'), value_type=str),
                 'perception': perception,
                 'estimator': 'ekf' if use_ekf else 'truth',
-                'gyro_bias': ParameterValue(LaunchConfiguration('gyro_bias'), value_type=float),
+                'gyro_bias': gyro_bias if not external_plant or use_ekf else 0.,
+                'imu_noise': imu_noise and (not external_plant or use_ekf),
+                'imu_seed': ParameterValue(LaunchConfiguration('imu_seed'), value_type=int),
                 'wheel_scale_error': ParameterValue(
                     LaunchConfiguration('wheel_scale_error'), value_type=float),
                 'lidar_classify_sides': classify_sides,
@@ -632,8 +749,22 @@ def _launch_setup(context: LaunchContext):
                 # the Gazebo LiDAR always publishes, but under
                 # perception:=sim nothing reads the cloud.
                 'monitor_lidar': perception == 'lidar',
+                # Likewise the estimator: only the EKF reads the IMU and the
+                # wheel speeds, and the wheel speeds only exist under it.
+                'monitor_imu': use_ekf,
+                'monitor_wheels': use_ekf,
+                # The cone map only comes from the LiDAR under
+                # perception:=lidar; sensor_sim republishes the world's
+                # cones with their fixed stamps. The topic follows the
+                # planner, so it is not an argument either.
+                'monitor_perception': perception == 'lidar',
+                'cone_topic': ParameterValue(planner_cone_topic, value_type=str),
                 'lidar_timeout_s': _float('safety_lidar_timeout_s'),
+                'perception_timeout_s': _float('safety_perception_timeout_s'),
                 'odom_timeout_s': _float('safety_odom_timeout_s'),
+                'imu_timeout_s': _float('safety_imu_timeout_s'),
+                'wheel_timeout_s': _float('safety_wheel_timeout_s'),
+                'mission_timeout_s': _float('safety_mission_timeout_s'),
                 'cmd_timeout_s': _float('safety_cmd_timeout_s'),
                 'max_position_std_m': _float('safety_max_position_std_m'),
                 'max_speed_factor': _float('safety_max_speed_factor'),
@@ -708,11 +839,14 @@ def _launch_setup(context: LaunchContext):
         ))
 
     return [
+        *notices,
         SetEnvironmentVariable('GZ_SIM_RESOURCE_PATH', resource_path),
+        *([SetEnvironmentVariable('GZ_PARTITION', partition),
+           LogInfo(msg=f'FMU Gazebo transport partition: {partition}')] if partition else []),
         *resource_cleanup,
         gz_sim,
         bridge,
-        cmd_adapter,
+        *([cmd_adapter] if not external_plant else plant_nodes),
         *camera_nodes,
         *estimation_nodes,
         *perception_nodes,
@@ -730,6 +864,18 @@ def _launch_setup(context: LaunchContext):
 def generate_launch_description():
     return LaunchDescription([
         # ----- Launch arguments -----
+        DeclareLaunchArgument('plant', default_value='gazebo', choices=['gazebo', 'fmu']),
+        DeclareLaunchArgument('fmu_path', default_value=''),
+        DeclareLaunchArgument('fmu_lockstep', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('fmu_step_sec', default_value='0.02'),
+        DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
+        DeclareLaunchArgument('fmu_command_timeout_sec', default_value='0.5'),
+        DeclareLaunchArgument(
+            'fmu_ebs_heartbeat_timeout_s', default_value='0.25',
+            description='Safety heartbeat gap that fires the spring brake on the FMU plant'),
+        DeclareLaunchArgument('fmu_pose_timeout_sec', default_value='5.0'),
+        DeclareLaunchArgument('fmu_startup_timeout_sec', default_value='60.0'),
+        DeclareLaunchArgument('fmu_step_timeout_sec', default_value='30.0'),
         DeclareLaunchArgument(
             'world', default_value='',
             description='Override: absolute path to world SDF file'),
@@ -762,17 +908,33 @@ def generate_launch_description():
             description='Infer LiDAR sides; always enabled when camera fusion is enabled'),
         DeclareLaunchArgument(
             'track_style', default_value='autocross',
-            description='Track style: "autocross", "oval", or "simple"'),
+            description=('Track style: "autocross", "oval", "simple", "acceleration", '
+                         '"skidpad", or a fixed course')),
         DeclareLaunchArgument(
             'estimator', default_value='truth',
             description='Odometry source: "truth" (Gazebo) or "ekf"'),
         DeclareLaunchArgument(
             'gyro_bias', default_value='0.0',
-            description='Gyro bias (rad/s); recorded only, Gazebo bridges its own IMU'),
+            description='Additional signed native IMU z-gyro offset (rad/s)'),
+        DeclareLaunchArgument(
+            'imu_noise', default_value='false', choices=['true', 'false'],
+            description='Native gyro/accelerometer noise and startup bias from vehicle.yaml'),
+        DeclareLaunchArgument(
+            'imu_startup_bias', default_value='true', choices=['true', 'false'],
+            description='With imu_noise, also draw the startup bias (false: white noise only)'),
+        DeclareLaunchArgument(
+            'imu_seed', default_value='1',
+            description='Gazebo and FMU IMU seed, independent of the track seed'),
         DeclareLaunchArgument(
             'wheel_scale_error', default_value='1.0',
             description='Simulated rolling-radius error (1.0 = exact)'),
+        DeclareLaunchArgument(
+            'wheel_speed_noise_std', default_value='0.05',
+            description='White noise on each wheel speed (rad/s), FMU or inertial_sim'),
         DeclareLaunchArgument('seed', default_value='1'),
+        DeclareLaunchArgument(
+            'allow_noncompliant_track', default_value='false', choices=['true', 'false'],
+            description='Acknowledge explicitly flagged imported course geometry'),
         DeclareLaunchArgument('num_waypoints', default_value='10'),
         DeclareLaunchArgument('width_m', default_value='3.5'),
         DeclareLaunchArgument('cone_spacing_m', default_value='2.0'),
@@ -838,11 +1000,18 @@ def generate_launch_description():
         DeclareLaunchArgument('heading_weight', default_value='1.0'),
         DeclareLaunchArgument('beam_width', default_value='3'),
         DeclareLaunchArgument('beam_depth', default_value='10'),
+        # Skidpad planner (mission:=skidpad, either perception branch)
+        *[DeclareLaunchArgument(f'skidpad_{name}', default_value=str(default))
+          for name, default in PLANNER_DEFAULTS.items()],
+        DeclareLaunchArgument('skidpad_cone_topic', default_value=TOPIC_DEFAULTS['cone_topic']),
+        DeclareLaunchArgument(
+            'skidpad_color_topic', default_value=TOPIC_DEFAULTS['color_topic'],
+            description='Camera colors to check the fit; empty is cones_fused under fusion'),
         # Control
         DeclareLaunchArgument('path_timeout_sec', default_value='1.0'),
         DeclareLaunchArgument('lookahead_dist', default_value='5.0'),
         DeclareLaunchArgument('lookahead_min', default_value='2.0'),
-        DeclareLaunchArgument('lookahead_curvature_gain', default_value='3.0'),
+        DeclareLaunchArgument('lookahead_curvature_gain', default_value='9.0'),
         DeclareLaunchArgument('a_lat_max', default_value='3.0'),
         DeclareLaunchArgument('v_min', default_value='1.0'),
         DeclareLaunchArgument('v_max', default_value='5.0'),
@@ -864,9 +1033,9 @@ def generate_launch_description():
         DeclareLaunchArgument('mission', default_value='autocross'),
         DeclareLaunchArgument(
             'reference_closed', default_value=PythonExpression([
-                "'false' if '", LaunchConfiguration('mission'),
-                "' == 'acceleration' or '", LaunchConfiguration('track_style'),
-                "' == 'acceleration' else 'true'"
+                "'false' if '", LaunchConfiguration('track_style'),
+                "' in ('acceleration', 'skidpad') or '", LaunchConfiguration('mission'),
+                "' in ('acceleration', 'skidpad') else 'true'"
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
@@ -888,7 +1057,11 @@ def generate_launch_description():
         # READY waits until safety's heartbeat has been steady this long
         DeclareLaunchArgument('safety_settle_s', default_value='2.0'),
         DeclareLaunchArgument('safety_lidar_timeout_s', default_value='0.3'),
+        DeclareLaunchArgument('safety_perception_timeout_s', default_value='1.0'),
         DeclareLaunchArgument('safety_odom_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('safety_imu_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('safety_wheel_timeout_s', default_value='0.25'),
+        DeclareLaunchArgument('safety_mission_timeout_s', default_value='0.5'),
         DeclareLaunchArgument('safety_cmd_timeout_s', default_value='0.25'),
         DeclareLaunchArgument('safety_max_position_std_m', default_value='0.0'),
         DeclareLaunchArgument('safety_max_speed_factor', default_value='1.5'),

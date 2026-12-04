@@ -10,6 +10,7 @@ import type { Settings } from "./config";
 import { applyChannelChart, ChannelChartStore } from "./stores";
 import { writeLd, writeLdx } from "./motecLd";
 import { buildZip } from "./zip";
+import { safeLiveName } from "./names";
 import type { KafkaTransport, LiveLapExportRequest, LiveSample } from "./types";
 
 export function kafkaTopicFor(source: string, settings: Settings, requested?: string | null): string {
@@ -249,10 +250,6 @@ function liveQuantity(key: string): string {
   return "value";
 }
 
-function safeName(value: string): string {
-  return [...value].map((c) => (/[a-z0-9._-]/i.test(c) ? c : "_")).join("").replace(/^_+|_+$/g, "") || "live";
-}
-
 function datalogFromLiveSamples(samples: Array<{ t: number; values: Record<string, number> }>, startMs: number, car: string): DataLog {
   const defs = new Map(ORION_CHANNELS.map((c) => [c.key, c]));
   const byKey = new Map<string, Sample[]>();
@@ -289,7 +286,7 @@ export async function exportLiveLap(
   const endMs = samples[samples.length - 1].t;
   if (endMs <= startMs) throw new Error("Live lap samples must span a positive time range.");
 
-  const exportId = safeName(`live_${request.car}_${request.track_slug || "track"}_latest`);
+  const exportId = safeLiveName(`live_${request.car}_${request.track_slug || "track"}_latest`);
   const outDir = path.join(settings.exportDir, exportId);
   await fs.mkdir(outDir, { recursive: true });
 
@@ -306,7 +303,7 @@ export async function exportLiveLap(
     datetime: new Date(startMs).toISOString(),
     ...(request.metadata || {}),
   };
-  const stem = safeName(`${request.car.charAt(0).toUpperCase() + request.car.slice(1)}__live_latest`);
+  const stem = safeLiveName(`${request.car.charAt(0).toUpperCase() + request.car.slice(1)}__live_latest`);
   const ld = writeLd(log, metadata);
   const ldx = Buffer.from(writeLdx([0, (endMs - startMs) / 1000], []), "utf8");
   await fs.writeFile(path.join(outDir, `${stem}.ld`), ld);

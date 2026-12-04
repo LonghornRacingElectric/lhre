@@ -9,6 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-jazzy-tf2-ros \
     ros-jazzy-foxglove-bridge \
     ros-jazzy-plotjuggler-ros \
+    ros-jazzy-ament-cmake-clang-format \
+    ros-jazzy-ament-cmake-clang-tidy \
     python3-colcon-common-extensions \
     python3-numpy \
     python3-scipy \

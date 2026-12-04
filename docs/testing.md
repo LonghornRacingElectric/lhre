@@ -60,15 +60,17 @@ except coverage, which is reported, not enforced.
 | UBSan | Undefined behavior in host C++ (overflow, bad shifts, misaligned access) | `bazel test --config=ubsan //boards/... //drivers/... //lib/codegen/cpp/...` |
 | ASan | Memory errors in host C++ (out of bounds, use after free, leaks) | `bazel test --config=asan //boards/... //drivers/... //lib/codegen/cpp/... //tools/asan:overflow_test` |
 | Firmware warnings as errors | Shadowed variables, `float` silently widened to `double` (slow on the M4F), unchecked format strings, fallthrough, `#if` on undefined macros, in app and longhorn code ([list](../tools/firmware/README.md#warnings)) | part of `bazel build //...` |
-| Format | Unformatted C/C++ | `bazel run //tools/format:check` |
+| Format | Unformatted C/C++ outside `autonomy/` (autonomy's runs in `colcon test`, [how](../autonomy/ros2/src/lhr_cpp/README.md#lint)) | `bazel run //tools/format:check` |
+| Autonomy sanitizers | Memory errors and undefined behavior in autonomy C++ gtests, and data races in its core gtests | from `autonomy/ros2/`: `scripts/sanitize.sh address,undefined`, then `thread` ([how](../autonomy/ros2/src/lhr_cpp/README.md#sanitizers)) |
 | Lint: Python (ruff) | Undefined names, unused imports, swallowed exceptions, unchecked subprocesses, unsafe calls. Stale `noqa` fails. | `uv run --group lint ruff check` |
 | Lint: shell (shellcheck) | Word splitting, unused variables, masked failures in scripts | see [tools/lint](../tools/lint/README.md) |
 | No switched-off tests | `flaky = True` or `enable_tests = False` in BUILD files, `DISABLED_` or `GTEST_SKIP` in C++, unconditional skips in Python | see [tools/lint](../tools/lint/README.md) |
+| Skill stubs | Agent skill stubs in `.claude/skills` and `.agents/skills` that differ from the skills they point to | `python3 tools/skills/sync.py --check` |
 | Lint: workflows (actionlint) | Broken expressions and job references in CI, shellcheck on `run:` blocks | `uv run --group lint actionlint` |
 | Simulation fast checks | lhre's simulation tools, vehicle bundle and study contracts (BobSim itself is tested in BobDyn) | `make -C simulation test`; on a PR also `make -C simulation check-vehicle BASE=origin/<base>` |
 | Simulation coverage (report only) | How much of `simulation/tools/` the unit tests run, on the run's summary page | `make -C simulation unit COVERAGE=1` ([how](../simulation/docs/tests.md#coverage)) |
 | BEVO dash frontend | The kiosk UI's jest tests (driver messages from the trackside site, first render) | `cd apps/BEVO/dashd/frontend && npm ci --ignore-scripts && CI=true npm test` |
-| Telemetry viewer | The drive-day viewer's vitest suite (session conversion, timeline, laps, sectors) and the video helper | see the [viewer README](../apps/telemetry/analysis/database/viewer_tool/README.md#tests) |
+| Telemetry viewer | A type-check of the app, the drive-day viewer's vitest suite (session conversion, timeline, laps, sectors) and the video helper | see the [viewer README](../apps/telemetry/analysis/database/viewer_tool/README.md#tests) |
 | HIL dashboard | API, SSH transport, browser state and resource bounds; Python worker/workload tests run in Linux Bazel | `node --test apps/job_runner/*.test.mjs`; `bazel test //apps/job_runner:runner_test` |
 | Docs | Broken links, missing nav entries | `uv run --group docs mkdocs build --strict` |
 

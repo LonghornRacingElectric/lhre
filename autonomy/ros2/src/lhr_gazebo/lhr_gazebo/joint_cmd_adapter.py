@@ -14,6 +14,14 @@ dead controller would leave the car driving on its last command. The real
 car's actuators stop when commands stop (the VCU watchdog and the hardware
 safety loop), so the adapter does the same: no command for cmd_timeout_s
 zeroes the wheel speeds. Steering holds where it was.
+
+The wheel joints follow their velocity command with up to 1e6 N m, so a
+step to speed 0 would lock all four wheels at speed and slide the car at
+about 1 g, harder than any brake Orion has. The locked front tyres also
+knock Gazebo's 0.1 kg steering knuckles off their commanded angle, out to
+the joint stops, and safety_node reads that as a stuck actuator. A falling
+speed command therefore ramps down no faster than vehicle.yaml's spring
+brake (ebs_decel_mps2), which keeps the tyres rolling.
 """
 
 import math
@@ -52,6 +60,8 @@ class JointCmdAdapter(Node):
         self._track = veh.track_m
         self._wheel_radius = veh.wheel_radius_m
         self._max_steer = veh.max_steer_rad
+        self._max_decel = veh.brakes.ebs_decel_mps2
+        self._speed = 0.0  # the speed the wheels were last sent
 
         # 0 disables the timeout.
         self.declare_parameter('cmd_timeout_s', 0.3)
@@ -109,6 +119,7 @@ class JointCmdAdapter(Node):
         # timeout too, rather than as a command from the future.
         if age > self._cmd_timeout or age < 0.0:
             self._timed_out = True
+            self._speed = 0.0
             self.get_logger().warning(
                 f'No command for {self._cmd_timeout:.2f} s, stopping wheels')
             for pub in (self._pub_vel_fl, self._pub_vel_fr,
@@ -131,6 +142,7 @@ class JointCmdAdapter(Node):
     def _apply(self, speed: float, steering_angle: float, now: float):
         if self._timed_out:
             self.get_logger().info('Commands resumed')
+        speed = self._brake_limited(speed, now)
         self._last_cmd = now
         self._timed_out = False
         steer = max(-self._max_steer, min(self._max_steer, steering_angle))
@@ -147,6 +159,17 @@ class JointCmdAdapter(Node):
         self._pub_vel_fr.publish(Float64(data=fr_vel))
         self._pub_vel_rl.publish(Float64(data=rl_vel))
         self._pub_vel_rr.publish(Float64(data=rr_vel))
+
+    def _brake_limited(self, speed: float, now: float) -> float:
+        """Return the speed to send: a falling command no faster than the spring brake."""
+        dt = None if self._last_cmd is None else now - self._last_cmd
+        # Speeding up, holding, or no earlier command or a clock that jumped
+        # backwards (a sim reset) to ramp from: follow the command.
+        if speed >= self._speed or self._speed <= 0.0 or dt is None or dt < 0.0:
+            self._speed = speed
+        else:
+            self._speed = max(speed, self._speed - self._max_decel * dt)
+        return self._speed
 
     # ------------------------------------------------------------------
     def _ackermann_angles(self, steer_center: float):

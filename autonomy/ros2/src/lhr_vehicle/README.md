@@ -24,6 +24,7 @@ and every consumer reads it from there:
   from it, and `lhr_state_estimation/ekf_node` its wheel radius.
 - `lhr_sim_bobsim` refuses to start when BobSim's wheelbase or wheel radius
   disagrees with it, and records its hash in the plant provenance.
+- `lhr_sim_fmu` brakes at its `brakes` numbers (see [Brakes](#brakes)).
 - `lhr_gazebo` publishes the stereo camera transforms from it, and
   `generate_world.py` uses the body and wheel extents to stage the car's
   nose behind the acceleration start line.
@@ -70,7 +71,31 @@ every row.
 Each value carries a tag in the YAML: `BobSim` for numbers derived from
 VMOD's [BobDyn/BobSim](https://github.com/BobDyn/BobSim) `vehicle.yml` for
 Orion, `ASSUMED` for simulation placeholders that still need measuring on
-the car. When you measure one, replace the number and drop the tag.
+the car, and `REQUIRED` for a requirement that the car's design must meet
+but that nobody has measured yet. When you measure one, replace the number
+and drop the tag.
+
+## Brakes
+
+`brakes` holds the requirements on the brake design decided with DYN on
+9/27 (Autonomous Orion Requirements in Notion). Rear regen is the service
+brake. A spring that preloads the pedal behind a front line valve is the
+emergency brake (EBS).
+
+| Field | Value | Requirement |
+| --- | --- | --- |
+| `service_max_decel_mps2` | 3.0 | SB2 asks for at least 3 m/s² of regen. SB5 puts rear-only lockup at 0.35 to 0.5 g and the regen cap below it |
+| `ebs_decel_mps2` | 6.0 | EB4: at least 6 m/s², target 8. A front-circuit-only design tops out near 6 to 7.5 |
+| `ebs_reaction_s` | 0.2 | EB3: deceleration starts within 200 ms of the trigger |
+
+The [FMU plant](../lhr_sim_fmu/README.md#brakes) brakes at these numbers:
+it caps service braking at regen, and its EBS waits the whole reaction time
+and then brakes with a spring sized 5% over the floor, which covers inertia
+the FMU's vehicle file misses. These are close to the slowest stops the
+requirements allow, which is what the Sim v2 fault matrix's stop-distance
+formula assumes. The loader rejects a missing section, a value that is not finite,
+a negative value, and a deceleration of zero. Replace each number with the
+measured value when the hardware exists.
 
 ## Usage
 
@@ -94,6 +119,36 @@ source-tree copy when imported straight from the checkout. The model
 generator always passes the source-tree path explicitly so an installed
 copy can never be stale relative to the YAML being edited.
 
+## Native Gazebo IMU
+
+`sensors.imu` configures independent Gaussian white noise and constant startup
+bias on all three gyro and accelerometer axes of both generated models.
+[Livox identifies the Mid-360 IMU as ICM40609](https://www.livoxtech.com/mid-360/specs).
+The component approximation uses
+[TDK DS-000330 revision 1.2, tables 1 and 2](https://product.tdk.com/system/files/dam/doc/product/sensor/mortion-inertial/imu/data_sheet/ds-000330_icm-40609-d_v1.2.pdf).
+The installed unit's chip suffix and firmware filtering are not confirmed.
+
+| Quantity | Datasheet value | Model in SI units |
+| --- | --- | --- |
+| Gyro noise density | 4.5 mdps/√Hz | 0.00007853981634 rad/s/√Hz |
+| Accelerometer noise density | 100 µg/√Hz | 0.000980665 m/s²/√Hz |
+| Initial gyro offset tolerance | ±1 °/s | Startup bias σ = 0.00581776417331 rad/s |
+| Initial accelerometer offset tolerance | ±40 mg | Startup bias σ = 0.130755333333 m/s² |
+
+The one-sided conversion is `sample_sigma = density * sqrt(bandwidth_hz)`.
+Acquisition stays at the existing 100 Hz. The assumed 50 Hz noise bandwidth
+gives 0.0005553604 rad/s gyro sigma and 0.0069343487 m/s² acceleration sigma.
+The ±offset scales are mapped to ±3σ as an assumed distribution, not a
+manufacturer probability or a hard bound. Unit conversion uses 9.80665 m/s².
+The loader rejects malformed/nonfinite/negative values, a nonpositive rate,
+and bandwidth above Nyquist. Regenerate both SDFs after configuration edits.
+
+This model does not implement sensor filtering, changing thermal bias,
+scale-factor errors, cross-axis coupling or clipping. The IMU remains at
+the chassis link origin. Its ideal orientation quaternion is not used by
+the EKF. Wheel-slip fidelity and estimator improvements are separate work.
+See [native IMU controls](../lhr_gazebo/README.md#native-imu-noise-and-bias).
+
 ## Regenerating the Gazebo model
 
 After editing `vehicle.yaml`:
@@ -104,12 +159,10 @@ python3 src/lhr_gazebo/scripts/generate_vehicle_model.py
 ./scripts/build.sh
 ```
 
-Commit the regenerated `model.sdf` and `model_stereo.sdf` alongside the YAML
-change. The default model omits cameras; the stereo variant adds the rig.
-Both are checked in, like the generated world files.
-`generate_vehicle_model.py --check` reports whether both agree with the YAML
-and templates, and `lhr_gazebo`'s tests fail when they don't, so CI catches a
-forgotten regenerate.
+Regenerate all four models after editing the YAML. Both the Gazebo dynamics
+and FMU variants have a stereo and a camera-free model. Commit the changed
+SDFs alongside the YAML. The generator's `--check` flag and the
+`lhr_gazebo` tests check all four against the source YAML and templates.
 
 ## Seeing the car
 
@@ -170,7 +223,13 @@ pixel intrinsics to the model generator and camera transforms. Invalid or
 missing camera configuration fails explicitly; rebuild installed packages
 after updating the YAML.
 
-The initial mount is assumed. Images use an ideal rectified pinhole with
+The Orion demo rig sits above the main hoop at (0.625, 0, 1.150) m in
+`base_link`, 5° nose down. The housing top is 52 mm above the hoop, making
+this mount non-compliant with DT.2.3.a. Select a mount inside the primary
+structure for the 2028 competition car. A seated driver's helmet may block
+the near track. [Camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md).
+
+Images use an ideal rectified pinhole with
 zero distortion and square pixels, rather than a physical camera calibration.
 At 1280x720, the 110-degree horizontal FOV implies about 77.6 degrees vertical;
 manufacturer FOV values do not supply exact rectified intrinsics. Measure the

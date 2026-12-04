@@ -9,12 +9,217 @@ a forward prefix, so lookahead and curvature must not connect its ends.
 See [the workspace reference](../../README.md) for launch arguments and
 vehicle physics.
 
+## FMU motion
+
+`plant:=gazebo` remains the launch default; the gate stack selects
+`plant:=fmu`. `plant:=fmu` runs the full BobLib plant
+with either perception mode and either estimator. Build the artifact as described
+in [lhr_sim_fmu](../lhr_sim_fmu/README.md), then run:
+
+```bash
+ros2 launch lhr_gazebo gazebo_demo.launch.py plant:=fmu \
+  track_style:=autocross seed:=1 perception:=lidar estimator:=ekf \
+  gui:=false rviz:=false
+```
+
+The FMU advances in 20 ms accepted steps up to Gazebo's `/clock`; pauses do
+not integrate and a backward clock jump requires restarting the run. Its
+odometry and TF own truth. With EKF selected they go to `odom_truth` and
+`tf_truth`; the estimate still owns the driving topics. The spawn is read
+from the saved world's vehicle include. This bridge requires a planar,
+world-relative spawn at z=0.
+
+The launch selects generated `model_fmu.sdf` or `model_fmu_stereo.sdf` through
+a temporary resource overlay. These share the normal model's template and
+YAML geometry and current LiDAR mount, have fixed joints and no collisions, IMU, drive controllers or
+Gazebo odometry. Gazebo therefore renders a rigid, planar sensor rig; suspension
+travel, roll/pitch and wheel articulation are not rendered yet. Cone contacts
+remain geometric metrics, not modeled impact forces.
+
+`fmu_lockstep:=true` starts Gazebo paused. The coordinator advances a small
+batch of physics steps, waits for the corresponding accepted FMU state, sends
+its pose through `set_pose`, and waits for the response before allowing the
+next batch. It keeps at most one pose request and one world-control request
+in flight. A slow solver increases wall time while simulation time waits.
+The first two physics ticks bootstrap the FMU after its provenance and the
+world's initial clock are available. Startup has a separate wall-time budget,
+so a ready ROS service bridge alone cannot trigger stepping before Gazebo starts.
+A missing state, lost/rejected request or exited FMU component
+shuts down the launch. Manually playing or resetting the world is unsupported
+in this mode; use the launch to restart a run.
+
+`fmu_lockstep:=false` retains the asynchronous comparison mode: Gazebo runs
+freely and the follower sends the newest available pose. It can render stale
+states under load. The [FMU timing report](../lhr_sim_fmu/README.md#gazebo-timing-report)
+records the selected mode and measures both cases.
+
+FMU launches choose a unique Gazebo transport partition unless `GZ_PARTITION`
+is already set. The launch logs that value and FMU provenance records it. This
+keeps a different Gazebo session from serving this run’s clock or pose calls.
+Set the same environment value when using native `gz` inspection tools; ROS
+tools still use their ROS domain.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `fmu_lockstep` | true | Pause Gazebo between coordinated plant intervals |
+| `fmu_step_sec` | 0.02 | FMU interval; an integer number of world physics steps, below 0.1 s |
+| `fmu_path` | empty | Artifact and adjacent manifest; see the FMU package |
+| `fmu_pedal_gain` | 0.1 | Proportional speed-to-pedal gain, recorded only for FMU runs |
+| `fmu_command_timeout_sec` | 0.5 | Simulation seconds before braking on expired commands |
+| `fmu_ebs_heartbeat_timeout_s` | 0.25 | Simulation seconds of `/lhr/safety/heartbeat` silence, once armed, that fire the spring brake |
+| `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |
+| `fmu_startup_timeout_sec` | 60.0 | Total wall seconds for readiness and the first applied pose |
+| `fmu_step_timeout_sec` | 30.0 | Wall seconds allowed for a coordinated FMU state after startup |
+
+The internal `world_name`, `physics_step_sec` and `truth_topic` pose-node
+parameters come from the selected world and estimator/fault routing. The internal
+`lidar_topic` follows the bridge's rendered-cloud remapping: `/lhr/lidar/gazebo_points`
+with Mid-360, `/lhr/lidar/points` otherwise. All timeouts must be finite and positive. The
+plant update rate is the inverse of `fmu_step_sec`. `external_clock` and
+`publish_clock` are fixed by plant mode, so they are not user launch flags.
+The gate and fault runners select `plant:=fmu` for every gated run through
+the gate stack, `stack.args`; their
+[gate README](../../../testing/tools/gate/README.md#what-a-gated-run-needs)
+lists what such a run needs and gives the Gazebo-plant diagnostic, since
+`EXTRA="plant:=gazebo"` alone does not override the stack. `steer_freeze` routes to the FMU command input, while safety
+continues to compare feedback with the unmodified controller command.
+`adapter_cmd_timeout_s` applies only to the Gazebo plant. The FMU instead
+uses `fmu_command_timeout_sec` and proportional braking, so command-loss
+stopping distances are plant-specific.
+
+Braking is plant-specific too. The FMU plant caps service braking at regen
+and fires the spring-brake EBS when the safety loop would open: on
+`safety_node`'s latch, on `EMERGENCY`, or on a lost heartbeat
+([brakes](../lhr_sim_fmu/README.md#brakes),
+[#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The Gazebo plant has
+neither. `joint_cmd_adapter` brings its wheels down no faster than the
+spring brake's `ebs_decel_mps2` (6 m/s² in `vehicle.yaml`) whatever stopped
+the car, so its stops, including the service stop after the finish, stay
+optimistic. Use `plant:=fmu` for any stop distance that has to mean
+something; the Sim v2 gate and fault matrix do.
+Both perception branches forward `fmu_ebs_heartbeat_timeout_s` to the plant
+as a double.
+
+In EKF mode the FMU publishes [modeled IMU readings and hub speeds](../lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds),
+the IMU in its own `imu` frame at the chassis mount.
+Use `imu_noise`, `imu_startup_bias`, `imu_seed` and `gyro_bias` to control the
+FMU IMU errors (`imu_startup_bias` goes to `sim_fmu` as a bool), and
+`wheel_speed_noise_std` (rad/s, default 0.05) for white noise on the hub
+speeds. Both perception branches forward it to `sim_fmu` as a double; on the
+Gazebo plant it goes to `inertial_sim`, whose default it matches. The gate
+stack turns IMU noise on without the startup bias and names the wheel noise
+([gate tools](../../../testing/tools/gate/README.md#sensor-noise)).
+Both sensor dropout faults intercept `sim_fmu` in this mode.
+
+`/lhr/sim/render_pose` reports Gazebo's model pose, sampled by the model's
+pose publisher at 50 Hz of sim time. The follower matches each sample to an
+accepted FMU pose, scores each LiDAR/stereo frame against the latest sample
+at or before its stamp, and logs cumulative mean/max `FMU pose lag` per
+topic. `observation_age_s` is the gap from that sample to the sensor stamp.
+Thus this is a sampled age diagnostic, not an exact per-ray/per-pixel pose
+trace; repeated stationary poses match the newest identical FMU state.
+Samples and frames reach the follower on separate topics, in no fixed order,
+so a frame waits until a sample at or after its stamp has arrived; only then
+is the latest one before it known. Without that wait, frames that beat their
+samples matched one several FMU steps old. That is what the 11/30 gate's
+isolated 103 to 167 ms frames were, though lockstep had stepped every FMU
+state in turn; see the [gate tools](../../../testing/tools/gate/README.md#fmu-pose-lag).
+Each record's `late_samples` counts the samples at or before the frame that
+arrived after it: scoring on arrival would have read that many more FMU steps.
+The sample cadence makes the number an upper bound: in lockstep the Mid-360
+cloud reads 19 ms and a camera frame up to 38 ms, one FMU step more than the
+pose Gazebo rendered when the frame falls between two samples. A frame whose
+latest sample matched no FMU pose, or that has no sample before it, gets an
+explicit unmatched record, never a zero-lag claim and never an older match.
+`/lhr/sim/fmu_pose_lag` publishes the same per-frame observations as JSON for
+the timing report and the gate scorer. Bootstrap frames are retained separately from acceptance using the explicit
+FMU clock origin and first observed accepted integration step.
+Keep the launch log and report with study data.
+
+### Earlier asynchronous coupling checks (2026-11-06)
+
+Local autocross seed 1 smoke runs reached DRIVING with the real compiled FMU:
+LiDAR/EKF without cameras (70 s wall limit), and simulated cones/truth with
+stereo enabled (50 s wall limit). Last logged cumulative pose-age values were:
+
+| Run / sensor | Samples | Mean | Maximum |
+| --- | --- | --- | --- |
+| LiDAR/EKF: LiDAR | 151 | 18.53 ms | 38 ms |
+| Stereo/truth: LiDAR | 151 | 19.59 ms | 38 ms |
+| Stereo/truth: left image | 224 | 29.26 ms | 57 ms |
+| Stereo/truth: right image | 225 | 29.03 ms | 57 ms |
+
+These are bounded transport checks, not complete laps or a gate pass. They
+used the existing historical artifact (`93654e50…`) with its matching BobSim
+`22c5056` and vehicle hash `e024a5e3…` in an isolated temporary checkout;
+provenance checks stayed enabled. They do **not** validate current main's
+vehicle. The current-car build update below replaces that artifact for new runs.
+
+### Current-car checks (2026-11-06)
+
+The matching exporter now builds the current vehicle without changing BobSim
+or BobLib source. The artifact hash is
+`fe1aadc873f7852993faf0691467093d78e83f9730f4efc52f79f83ceed2328b`.
+It uses BobSim `f58f932`, BobLib `75b6e03` and canonical vehicle hash
+`c4dc19eb29749755054802385e6930261e6ec3720bc7e4730fb217cdc4acaaa0`.
+Native tests verify the current aero ride-height references and front brake
+bias (0.84). The model's public record layout and package-order API are now
+handled by the [build tool](../../../../simulation/docs/fmu.md).
+
+The native wait/step-steer/brake/relaunch profile fails on initial pull-away:
+after 5 s waiting, its second 20 ms drive step returns FMI error status 3 at
+FMU time 5.02 s. OpenModelica reports nonlinear system 12286, whose variables
+are `battery.v` and `inverter.inverter.V_abs`, at 5.033734645 s. The root cause
+is unconfirmed. This is not assumed to be the motor-latch defect in BobLib
+#32. The failure remains in the native test; no retry, altered tolerance or
+substitute plant hides it.
+
+Before synchronized stepping, the default seed-1 gate subset completed its truth baseline in 35.2144 s,
+with 0 cone contacts and 0.2268 m maximum CTE. Its LiDAR/EKF run failed in
+READY on `LIDAR_STALE`, so the subset failed. Baseline sampled pose age
+reached 198 ms during stopping in that asynchronous mode.
+A completed baseline is not a full gate pass or a native solver acceptance.
+These runs predate the FMU's own IMU and wheel speeds (#205).
+
+A separate seed-1 diagnostic with the documented CPU-rendering override
+`safety_lidar_timeout_s:=1.5` passed all selected MVP checks:
+
+| Run | Lap | Cone contacts | Maximum CTE | Maximum EKF position error |
+| --- | --- | --- | --- | --- |
+| Truth baseline | 35.2149 s | 0 | 0.2269 m | — |
+| LiDAR/EKF | 35.2048 s | 0 | 0.2345 m | 0.1934 m |
+
+LiDAR/EKF stopped within 1.85 m after finish. Its last logged cumulative pose
+age was 24.35 ms mean and 158 ms maximum, including stopping. This is one
+seed with a timeout override, not the full MVP matrix or a default-configuration
+pass. That run added `plant:=fmu` through `EXTRA`; the gate stack now
+selects the FMU itself, so the same check on today's stack is, from the built
+ROS workspace with a display available to Gazebo:
+
+```bash
+SEEDS=1 REPEATS=1 ACCEL_REPEATS=0 SKIDPAD_REPEATS=0 RUN_S=240 \
+  EXTRA="safety_lidar_timeout_s:=1.5" \
+  OUT="$HOME/lhr-test-data/fmu-gazebo-seed1-cpu" \
+  ../testing/tools/gate/run_gate.sh
+```
+
+A 70 s wall-time stereo smoke run used the same current artifact, LiDAR/EKF
+and CPU timeout override. It reached DRIVING without a safety trip. Last
+logged cumulative pose-age measurements were 37.14 ms mean / 218 ms maximum
+for LiDAR, 52.63 ms / 237 ms for left images, and 53.13 ms / 237 ms for right
+images. It was bounded before a full lap and did not collect lap metrics.
+These asynchronous spikes motivated the synchronized mode. See the
+[Mac timing result](../lhr_sim_fmu/README.md#mac-container-result-2026-11-06)
+for the coordinated stepping measurements.
+
 The [gate runner](../../../testing/tools/gate/README.md) explicitly selects
-`perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
-enable_stereo_camera:=true enable_camera_lidar_fusion:=true`. This is the
-gate's sensor configuration; standalone launch defaults remain the GPU
-source with stereo and fusion off. Truth-stack baselines explicitly keep
-those sensors off because Mid-360 and fusion require LiDAR perception.
+`plant:=fmu perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
+enable_stereo_camera:=true enable_camera_lidar_fusion:=true imu_noise:=true
+wheel_speed_noise_std:=0.05`. This is the
+gate's plant and sensor configuration; standalone launch defaults remain the
+Gazebo plant and the GPU source with stereo, fusion and IMU noise off. Truth-stack
+baselines explicitly keep those sensors off because Mid-360 and fusion require
+LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
@@ -121,7 +326,8 @@ not a measured completion probability or validation of the real sensor.
 
 Edit the template or vehicle YAML, then run
 `python3 src/lhr_gazebo/scripts/generate_vehicle_model.py` from the ROS workspace.
-Commit both regenerated models (`model.sdf` and `model_stereo.sdf`) alongside
+Commit all four regenerated models (`model.sdf`, `model_stereo.sdf`,
+`model_fmu.sdf` and `model_fmu_stereo.sdf`) alongside
 the source. The model consistency tests
 run with `colcon test --packages-select lhr_gazebo` and need no GUI.
 
@@ -315,7 +521,7 @@ their chaining arguments documented above instead.
 
 `worlds/` holds the generated tracks the launch picks by `track_style` and
 `seed`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1`,
-and `acceleration_seed1`. A missing world is an error, not a substitute:
+`acceleration_seed1` and [`skidpad_seed1`](#skidpad). A missing world is an error, not a substitute:
 any other world would disagree with the cones `publish_cones` generates
 for that seed. Generate it from `autonomy/ros2`, then rebuild:
 
@@ -342,6 +548,35 @@ brakes the car in the exit lane once the nose crosses the finish:
 ./scripts/run_gazebo_demo.sh track_style:=acceleration perception:=lidar estimator:=ekf
 ```
 
+## Skidpad
+
+`worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
+generated with `generate_world.py --style skidpad`, with the car staged on
+the entry lane, its foremost part 15 m before the timing line. The gate
+runner runs skidpad because this file exists. `track_style:=skidpad` always
+runs the skidpad mission and `mission:=skidpad` on another track fails the
+launch, as with acceleration:
+
+```bash
+./scripts/run_gazebo_demo.sh track_style:=skidpad perception:=lidar estimator:=ekf
+```
+
+In either perception branch the skidpad mission starts the
+[skidpad planner](../lhr_track_builder/README.md#skidpad-planning) instead of
+`track_builder`: it fits the layout from staging, then drives 2 right and
+2 left laps and exits; the mission manager counts the laps and completes on
+the finish line; metrics scores the run on the
+[figure eight](../lhr_metrics/README.md#skidpad). Every planner parameter is
+a launch argument named `skidpad_<parameter>` with the node's default and
+type, in both branches. The planner reads cone positions from
+`skidpad_cone_topic` (`/lhr/sensor/cones_detected`, the LiDAR detector's
+map or `sensor_sim`'s). `skidpad_color_topic` is empty by default, which the
+launch turns into fusion's `/lhr/perception/cones_fused` when
+`enable_camera_lidar_fusion:=true` and into no color check otherwise, the
+one mode-specific default. Pursuit, the detector and fusion keep their
+defaults; the skidpad sets none of its own. The gate's skidpad results are
+in [autonomy/testing](../../../testing/README.md).
+
 ## Measured steering
 
 The vehicle model's joint state publisher reports both steering joints'
@@ -351,7 +586,21 @@ steering encoder will report, `/lhr/vehicle/steering_measured`
 (`sensor_msgs/JointState`, joint `steering`), which `safety_node`'s
 `STEER_TRACKING` compares with the command
 ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)). The
-plugin lives in `templates/model.sdf.in`, so both generated models carry it.
+plugin lives in `templates/model.sdf.in`, so both generated Gazebo dynamics
+models carry it. With `plant:=fmu`, `sim_fmu` publishes the same message
+after each accepted step using the plant's applied, rate-limited bicycle angle.
+The rigid Gazebo model supplies no steering feedback in that mode.
+
+The joints are only as good as Gazebo's contact solver. Until 11/29 the
+adapter sent a stop command straight to the wheel joints, which lock at
+any speed, so the car slid to a stop at about 1 g after the finish. The
+sliding front tyres knocked the 0.1 kg steering knuckles to their ±0.68 rad
+stops for about 0.4 s while the command held a few degrees, and
+`STEER_TRACKING` tripped just after the finish of courses that end
+mid-corner, `extreme_decreasing` most often. The adapter now ramps a falling speed command at the
+spring brake's deceleration (braking on each plant is under
+[FMU motion](#fmu-motion)), which keeps the tyres rolling and the knuckles
+on their command. `test_wheel_braking.py` pins the ramp.
 
 ## Command timeout
 
@@ -385,11 +634,15 @@ never opens shows in the launch log. It exists to test `lhr_safety`
 | `lidar_drop` | The selected source publishes `/lhr/lidar/points_raw`; the injector stops relaying |
 | `cmd_nan` | `pure_pursuit` publishes `/lhr/vehicle/cmd_raw`; the injector relays it with NaN steering |
 | `steer_freeze` | `joint_cmd_adapter` reads `/lhr/vehicle/cmd_actuated`, which the injector holds at the fault's steering angle |
+| `imu_drop` | The bridge or FMU publishes `/lhr/imu/data_raw`. The injector stops relaying it. |
+| `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
+| `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, but nothing in sim stops the car afterwards (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
 
-`ekf_kill` needs `estimator:=ekf` (there is no `ekf_node` otherwise) and
+`ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
+`ekf_node` otherwise, and `safety_node` only watches its inputs under it) and
 `lidar_drop` needs `perception:=lidar` (`safety_node` only watches the LiDAR
-there); the launch refuses either combination rather than run a fault that
-cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
+there); the launch refuses any of these combinations rather than run a fault
+that cannot trip. The `/lhr/sim/fault` event goes out before the signal, and the
 injector logs an error if `pkill` finds no process.
 
 The matrix runner and scoring are in
@@ -398,8 +651,9 @@ The matrix runner and scoring are in
 ## Safety monitor
 
 `safety:=true` adds `lhr_safety`'s `safety_node`, which trips the mission
-on stale odometry, commands or LiDAR, a diverged EKF, leaving the geofence,
-or a measured steering angle that does not follow the command. It is off by default while the thresholds
+on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
+that stops advancing, leaving the geofence, or a measured steering angle
+that does not follow the command. It is off by default while the thresholds
 are tuned; each one is a `safety_*` launch argument. See
 [lhr_safety](../lhr_safety/README.md).
 
@@ -449,7 +703,7 @@ LiDAR-only runs pay no camera initialization or rendering cost.
 RGB pinhole sensors, parallel axes, and a 0.12 m local-y separation. Both
 sensors share `zed2i_link`, so rotating the mount preserves Gazebo's stereo
 baseline calculation. Geometry and optics come from `lhr_vehicle`'s YAML;
-regenerate both models after changing them:
+regenerate all four models after changing them:
 
 ```bash
 cd autonomy/ros2
@@ -458,12 +712,15 @@ python3 src/lhr_gazebo/scripts/generate_vehicle_model.py --check
 ./scripts/build.sh
 ```
 
-Commit both generated SDFs. The generator and freshness tests check both
-variants against `vehicle.yaml` and the templates.
+Commit all four generated SDFs. The generator and freshness tests check every
+variant against `vehicle.yaml` and the templates.
 
 The camera-only link has no collision and uses 0.001 kg mass / 0.000001 kg m2
-diagonal inertia for simulation bookkeeping. The initial mount and optics
-are approximations awaiting measurement and physical device calibration.
+diagonal inertia for simulation bookkeeping. The mount is the
+[camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md)'s
+simulation pose, above the main hoop at (0.625, 0, 1.150) m in `base_link`
+and 5° nose down. The LiDAR remains at (0.609, 0, 1.06) m; mount and
+optics still await measurement and physical device calibration.
 
 ## Stereo images in ROS/RViz
 
@@ -634,8 +891,16 @@ calibration, rolling shutter/exposure effects, and performance on the eventual
 compute platform remain unvalidated. This is camera-interface acceptance,
 not validation of camera-based cone detection or driving behavior.
 
-The stationary target fixture is `test/stereo_target.sdf`. For a visual repeat
-from the ROS workspace on a machine with a display:
+On the stationary target fixture (`test/stereo_target.sdf`), Gray measured
+11.0 px horizontal disparity at the 1.125 m rig height and 5° down,
+against 10.80 px predicted. The target spanned rows 275–364 in both eyes
+and its centre was at row 319.5 (320.8 predicted). The 1.150 m rig and
+target moved up together by 25 mm, and the same measurement at that height
+on 11/29 gave the same result: 11.0 px against 10.80 px predicted, rows
+275–364 in both eyes, centre row 319.5.
+[Gray's review](https://github.com/LonghornRacingElectric/lhre/pull/246#pullrequestreview-5987306970).
+
+To repeat the fixture from the ROS workspace on a machine with a display:
 
 ```bash
 ros2 launch lhr_gazebo gazebo_demo.launch.py \
@@ -645,8 +910,11 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py \
 
 The fixture disables gravity to hold the dynamic vehicle stationary while
 its odometry plugin publishes TF. Its green target front face is at world
-x=6.8 m, 5 m in front of the current assumed rig center, so changed mount
-geometry requires recomputing the measured target distance.
+x=5.625 m, 5 m in front of the rig center and centred at its height, so
+changed mount geometry requires recomputing the measured target distance.
+The 10/11 check listed above (11 px against 10.76 px) used the earlier level
+mount at x=1.8 m. The 11/19 and 11/29 checks used the 5° pitched rig, where
+the face is no longer square to the optical axis.
 
 Camera extrinsics are fixed relative to `base_link`. The existing vehicle
 state/TF is planar, so the map-frame camera pose does not fully represent
@@ -755,3 +1023,115 @@ within the original 200 m plane serialize unchanged.
 Metrics scores the actual world's paired centerline without a style-specific
 route shortcut. These courses can expose failures in perception and planning;
 passing the geometry checks does not imply the autonomy gate passes.
+
+## Fixed extreme worlds
+
+The [world catalog](worlds/README.md#extreme-autocross-set) provides seven
+committed, rules-checked `extreme_*_seed1.sdf` scenes for #212. Select their
+style directly through `track_style`; both perception branches retain the
+same fixed scene and pairing width, and metrics uses that saved reference.
+`generate_world.py --style <name>` regenerates each scene with ten-decimal
+XY coordinates and validates its serialized geometry. Other styles retain
+their prior precision. Rebuild after regeneration; freshness and geometry
+checks run in `lhr_gazebo`'s tests. The catalog lists usage and the intended
+failure modes; a valid scene is not a successful autonomy gate run.
+
+## Imported competition worlds
+
+`track_style:=amz_fsg` and `track_style:=amz_fsi` select fixed source layouts
+(`seed:=1` only). See [competition data](worlds/competition/README.md) for
+provenance, normalization, importer commands and measured envelope flags.
+`allow_noncompliant_track:=false` rejects flagged imports by default; set it
+to `true` to acknowledge the logged violations, including in acceptance runs.
+
+The world and its hash-bound `.reference.json` must stay together. An explicit
+`world:=...` import must use its metadata's `layout_id` as `track_style`.
+In `perception:=sim`, `world_cones` replaces the procedural publisher and
+publishes only the original physical cones to `/lhr/track/cones`, where
+`sensor_sim` applies visibility. Its typed `world_sdf` node parameter derives
+from the existing `world` selection rather than a second, independent launch
+argument. LiDAR mode does not start this publisher. The inferred centerline
+is available only to metrics and viewer truth. Imported nominal width is the
+median aligned gate width for auditing, not a planner input. The planner keeps
+its normal configured width; procedural width/spacing knobs do not move cones.
+
+## Native IMU noise and bias
+
+Gazebo's physics IMU supplies the EKF; `inertial_sim` still publishes wheel
+speeds with `publish_imu:=false`. Native gyro/accelerometer white noise and
+startup bias now come from `sensors.imu` in vehicle.yaml. See the
+[component specifications and assumptions](../lhr_vehicle/README.md#native-gazebo-imu).
+The estimator, wheel-speed source, sensor cadence, actuator model and gate
+thresholds retain their existing behavior.
+
+- `imu_noise:=false` is the Gazebo default and zeros native
+  nominal noise and startup bias for a clean control. Use `imu_noise:=true`
+  to opt into the configured errors. The noisy EKF gate failures on the
+  Gazebo plant are retained in the
+  [validation record](../../../testing/2026-11-08-native-imu/README.md).
+- `imu_startup_bias:=false` (default `true`) keeps that white noise and drops
+  the startup bias: the launch overlay sets each axis's `bias_stddev` to 0
+  here, and `sim_fmu` zeroes its draw on the FMU plant. The Sim v2 gate stack
+  runs `imu_noise:=true imu_startup_bias:=false` until gyro-bias estimation
+  (#87) lands.
+- `gyro_bias:=<rad/s>` adds a signed native z-gyro offset in either mode;
+  an explicit bias remains active when nominal noise is disabled.
+- `seed:=` selects the track and existing synthetic wheel stream.
+  `imu_seed:=<uint32>` (default `1`) independently selects Gazebo's random
+  seed. This seeds all native Gazebo sensors, not an isolated IMU stream.
+  Matching seeds does not guarantee identical scheduling, trajectories or
+  random-number consumption. Use different `imu_seed` values on the same
+  track to sample noise and startup bias independently of track geometry.
+- Launch-local overlays preserve both standard and stereo sensors and do
+  not modify installed SDFs. Concurrent launches do not share mutable models.
+- Metrics record `imu_noise`, `imu_seed`, track `seed`, `gyro_bias` and the
+  vehicle YAML fingerprint. The launch and metrics defaults match for
+  `imu_noise` (`false`) and `imu_seed` (`1`). The FMU uses the same seed value
+  for its own IMU error generator. The gate runner assigns a distinct seed to each gated run;
+  see the [gate tools](../../../testing/tools/gate/README.md#running).
+
+From the ROS workspace after building and sourcing `install/setup.bash`:
+
+```bash
+python3 src/lhr_gazebo/scripts/validate_imu.py data/imu-fidelity-stationary
+```
+
+This checks actual bridged six-axis signals while parked: white-noise spread,
+startup offsets, clean output, cadence and both signs of `gyro_bias`.
+To compare the current gate with identical settings except nominal IMU noise,
+run the campaigns separately so an expected failed gate does not suppress the
+second run. The gate stack sets `imu_noise:=true` after `EXTRA`, so the clean
+campaign runs a copy of the stack without that line, which makes it
+diagnostic, never acceptance:
+
+```bash
+clean_stack=$(mktemp)
+grep -v '^imu_noise:=' ../testing/tools/gate/stack.args > "$clean_stack"
+SEEDS="1 2 3" REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=0 GATE_STACK_FILE=$clean_stack \
+  OUT="$PWD/data/imu-fidelity-clean" EXTRA="imu_noise:=false gyro_bias:=0.0" \
+  ../testing/tools/gate/run_gate.sh
+SEEDS="1 2 3" REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=0 \
+  OUT="$PWD/data/imu-fidelity-native" EXTRA="gyro_bias:=0.0" \
+  ../testing/tools/gate/run_gate.sh
+python3 src/lhr_gazebo/scripts/compare_imu.py data/imu-fidelity-comparison \
+  --campaign clean=data/imu-fidelity-clean --campaign native=data/imu-fidelity-native
+python3 src/lhr_gazebo/scripts/verify_imu_bags.py data/imu-fidelity-bag-check.csv \
+  --campaign clean=data/imu-fidelity-clean --campaign native=data/imu-fidelity-native
+```
+
+These are bounded diagnostic campaigns. Use the gate runner's full default
+seed/repeat/event matrix for a full acceptance claim. Keep safety and sensor
+settings identical; any machine-specific timeout override must be applied to
+both modes and recorded explicitly. The gate runner cleans up Gazebo/ROS
+processes between runs: use a dedicated simulation session.
+
+The comparison retains missing values, failed checks and early stops. Bars
+are hatched for any failed gate check, even if the mission finished; a
+baseline-only campaign writes an empty CSV and a plot saying no gate rows
+were scored. `imu_seed` is blank in historical CSVs that predate the field.
+The independent bag checker recomputes timestamp-aligned errors without
+reusing the metrics alignment code. An unreadable bag, missing truth or
+unknown scored interval produces a failed row with an `error` reason,
+without stopping later runs; its exit status remains nonzero if any row
+fails. It never invents a lap start or reports missing error as zero. See
+the [retained historical evidence and current validation limits](../../../testing/2026-11-08-native-imu/README.md).

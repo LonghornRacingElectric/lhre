@@ -4,20 +4,26 @@ Proves in Gazebo that each `lhr_safety` check catches its fault mid-drive and
 stops the car, and measures how fast
 ([#117](https://github.com/LonghornRacingElectric/lhre/issues/117)). Each
 stop is scored against the PDR formula d = v(T + 0.2 s) + v²/2a, with T the
-measured time to trip and a the spring brake's 6 m/s² floor. Clean laps
-count false trips. Every run launches with the gate stack in
+check's trip-time limit (not the measured trip time) and a the spring brake's
+6 m/s² floor, as the
+[Sim v2 pass criteria](../../../docs/plans/sim-v2-pass-criteria.md#fault-matrix)
+define it. Clean laps count false trips. Every run launches with the gate stack in
 [`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args), the same file the
 [gate runner](../gate/README.md) reads
 ([#237](https://github.com/LonghornRacingElectric/lhre/issues/237)), so the
-fault matrix runs the Mid-360 caster and camera fusion like the gate. Matrices
-from before #237 ran the Gazebo GPU LiDAR without cameras, so their numbers
-are not directly comparable.
+fault matrix runs the FMU plant, the Mid-360 caster, camera fusion and the
+FMU's noisy IMU and wheel speeds
+([sensor noise](../gate/README.md#sensor-noise)) like the gate, white noise
+without the startup bias. Its runs keep the standalone `imu_seed:=1`, so they
+share one noise seed. Matrices from before #237 ran the Gazebo GPU LiDAR without cameras, and
+matrices from before the FMU joined the stack ran the Gazebo plant, so their
+numbers are not directly comparable.
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `run_faults.sh` | Runs the matrix: every case at every speed, `REPEATS` times, plus clean autocross laps. One headless launch per run, recorded to a bag and ended in sim time by the gate's `watch_run.py` |
+| `run_faults.sh` | Runs the matrix: every case at every speed, `REPEATS` times, plus clean `rules_autocross` laps. One headless launch per run, recorded to a bag and ended in sim time by the gate's `watch_run.py` |
 | `analyze_run.py` | Scores one bag and writes its row to `results.csv`, replacing an earlier run with the same id |
 | `summarize.py` | Turns `results.csv` into the markdown table for the campaign README |
 
@@ -35,8 +41,18 @@ The faults themselves come from `lhr_gazebo`'s `fault_injector`
 | `lidar_drop` | Stop forwarding the point cloud | `LIDAR_STALE` |
 | `cmd_nan` | NaN steering in every command | `CMD_INVALID` |
 | `steer_freeze` | The actuators keep the steering angle from the fault on; `safety_node` still sees the real command, and the measured angle stops following it | `STEER_TRACKING` |
+| `imu_drop` | Stop forwarding the IMU; the EKF keeps publishing fresh odometry ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)) | `IMU_STALE` |
+| `wheel_drop` | Stop forwarding the wheel speeds, likewise | `WHEEL_STALE` |
 | `geofence` | No injection: the fence shrinks to `FENCE` m (20) | `GEOFENCE` |
-| `clean` | None, on autocross seeds (a seed with no committed world gets one generated into `$OUT/worlds`) | Nothing |
+| `clean` | None, on `CLEAN_TRACK` seeds, `rules_autocross` by default (a seed with no committed world gets one generated into `$OUT/worlds`) | Nothing |
+
+`mission_kill` (kill `mission_manager`, should trip `MISSION_STALE`) is a
+fault kind but not a default case: nothing in sim stops the car after it,
+since the stop goes through the dead node and the car's hardware loop is not
+modelled, so every run would fail the stop check. `CASES=mission_kill` shows
+the trip, scored against `safety_mission_timeout_s` plus 0.2 s like the other
+stale streams. It joins the matrix with
+[#290](https://github.com/LonghornRacingElectric/lhre/issues/290).
 
 ## Running
 
@@ -47,20 +63,34 @@ container:
 ../testing/tools/fault_injection/run_faults.sh
 ```
 
+With no variables set this is the Sim v2 fault matrix: the 11 cases at 3, 5
+and 8 m/s twice each on the oval, plus clean laps on `rules_autocross` seeds 1
+to 5, 71 runs on the stack in `stack.args`, `plant:=fmu` included. A test
+pins that plan (`test_default_fault_plan_is_the_sim_v2_matrix` in
+`lhr_gazebo`), and `test_gate_stack_is_the_sim_v2_stack` pins the stack.
+Every run loads Orion's FMU, so it needs the artifact, BobSim at its pin and
+fmpy, as the gate's [what a gated run needs](../gate/README.md#what-a-gated-run-needs)
+lists.
+
 Environment variables pick the matrix: `CASES` (empty for none), `SPEEDS` (`v_max` values,
 default `3 5 8`), `REPEATS` (2), `TRACK` (for the fault cases, `oval`),
-`CLEAN_SEEDS` (`1 2 3 4 5`, empty for none), `AFTER` (fault seconds after
-`DRIVING`, 25), `AT_SPEED` (0.95: the fault also waits for this share of
-`v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (60), `CLEAN_S` (150), `HANG_S` (60), `OUT` and
+`CLEAN_TRACK` (for the clean laps, `rules_autocross`; `autocross` gives the
+MVP seeds), `CLEAN_SEEDS` (`1 2 3 4 5`, empty for none; with `CASES` empty too there is
+nothing to run and the runner refuses), `AFTER` (fault seconds after
+`DRIVING`, 25), `AT_SPEED` (0.92: the fault also waits for this share of
+`v_max`; 0 to 1, 0 fires on time alone, anything else stops the runner), `RUN_S` (60),
+`CLEAN_S` (180, the gate's cap on the same courses at the same `v_max`), `HANG_S` (60), `OUT` and
 `EXTRA` (more launch arguments; the gate stack and each case's own arguments
-follow it and take precedence). `AFTER`, `RUN_S` and `CLEAN_S` are sim
+follow it and take precedence). Any `EXTRA` makes the campaign diagnostic:
+the criteria give no run its own settings, so every row records it in
+`overrides` and none can pass. `AFTER`, `RUN_S` and `CLEAN_S` are sim
 seconds, so a machine that runs below real time gets the same runs, only
 later ([#227](https://github.com/LonghornRacingElectric/lhre/issues/227)).
 `HANG_S` is the one wall-time setting: a run whose `/clock` stands still that
 long ends as `hung` (the gate's
 [`watch_run.py`](../gate/README.md#sim-time-not-wall-time) does this for
-both tools, and writes `bags/<id>.end.txt`). The full matrix is 59 runs, 71
-minutes in the Mac container on 11/1. A quick check:
+both tools, and writes `bags/<id>.end.txt`). The full matrix is 71 runs; the
+59 it had on 11/1 took 71 minutes in the Mac container. A quick check:
 
 ```bash
 CASES="ekf_kill steer_freeze" SPEEDS=5 REPEATS=1 CLEAN_SEEDS= \
@@ -70,7 +100,8 @@ CASES="ekf_kill steer_freeze" SPEEDS=5 REPEATS=1 CLEAN_SEEDS= \
 On a CPU-rendered machine (the Mac container) Gazebo still drops LiDAR
 frames, with gaps up to about 0.7 s even with the cameras off (#160), so
 add `EXTRA="safety_lidar_timeout_s:=1.5"` or every run trips `LIDAR_STALE`
-first.
+first. That campaign is a diagnostic: its summary says so and its verdict is
+FAIL, since Sim v2 keeps the 0.3 s timeout with no exception.
 
 ## What each tier tests
 
@@ -90,21 +121,40 @@ the 8 m/s tier now faults there, at most one lap after `AFTER`.
 | 8 m/s | The fault waits for the flat side, up to one lap (about 24 s) after `AFTER`, still inside `RUN_S` |
 | `geofence` (every tier) | Not an injection: the car trips where it crosses the `FENCE` radius, at whatever speed it has there (6.3 m/s on the 8 m/s tier on 11/1) |
 
+`AT_SPEED` sits a little above that 90% line so a fired fault always counts
+as `at_speed`, with margin below the speed the car actually settles at. The
+proportional pedal and a little steer on the straights hold the FMU car about
+4% under `v_max` (2.84 to 2.88 m/s on the 3 m/s tier, 11/30); the old 0.95
+left about 1% and missed `controller_pause_v3_r2` in the 11/30 final campaign
+at 2.84 m/s.
+
 `results.csv` marks each injected run `at_speed` (`v_at_fault` at least 90% of
 `v_max`, missed faults included), the summary table gives the median speed at
 the fault, and the summary names every injected run below that, so a tier that
 did not run at its speed cannot pass for one that did. `geofence` is left
 blank: where it trips is set by the fence, not the tier.
 
-Every run launches with `enable_metrics:=false`. Since #132 a finished lap
+Fault trials launch with `enable_metrics:=false`. Since #132 a finished lap
 ends the mission, and `safety_node` only arms in `READY` and `DRIVING`, so
-a fault after the first lap would score `missed`. An 8 m/s oval lap takes
-about 24 s, under `AFTER`. The clean laps then keep driving for all of
-`CLEAN_S`, which gives false trips more time to show.
+with metrics on a fault after the first lap would score `missed`. An 8 m/s
+oval lap takes about 24 s, under `AFTER`, and the 8 m/s tier can wait up to
+another lap for its speed. Fault trials run to `RUN_S`.
+
+Clean trials launch with metrics on and record `/lhr/metrics/lap_complete`,
+so each one is a single lap: the mission reaches `FINISHED` after the lap and
+the stop, safety disarms, and `watch_run.py --settle 2` ends the run two sim
+seconds later, or at `CLEAN_S` if that comes first. Before #315 clean
+trials kept metrics off and drove for all of `CLEAN_S`, several MVP laps, which
+gave false trips more time to show but never proved a lap completed. A clean
+row now needs both: one completed lap and no trip.
+
+Every run also records the planner's cone input, the centerline and the FMU
+pose lag, like the [gate runner](../gate/README.md), so a stall in the
+perception chain shows in the bag.
 
 Output goes to `~/lhr-test-data/<date>-fault-injection/`: `bags/` (one bag
-plus launch and recorder logs per run), `worlds/` (generated seeds),
-`results.csv`, `summary.md`. Bags
+plus launch arguments, launch log and recorder log per run), `worlds/` (generated seeds),
+`expected.txt` (planned run IDs), `results.csv`, and `summary.md`. Bags
 never go in git; the campaign folder under `autonomy/testing/` gets
 `results.csv`, the summary and the chosen figures, and the bags go to
 SharePoint ([testing/README.md](../../README.md)).
@@ -120,7 +170,14 @@ SharePoint ([testing/README.md](../../README.md)).
     The geofence case is the exception: the fence trips on the estimate,
     which can cross before the truth does, so an early `GEOFENCE` counts and
     its latency is negative.
-  - `clean` and `false_trip`: a clean lap without or with a trip.
+  - `clean`: the recorded lap completed and the mission reached `FINISHED`
+    with no safety trip. `false_trip` means safety tripped during a clean
+    trial. `incomplete_lap` means it drove without a trip but did not prove a
+    completed lap: a cone hit or off-course run (metrics end the lap
+    invalid), a lap slower than `CLEAN_S`, or no safety status in the bag.
+    That is a failure to fix, like a false trip, not a run to repeat until it
+    passes; `bags/<id>.metrics.csv` gives the lap's `outcome` and
+    `lap_invalid_reason`. The summary counts it with the clean laps.
   - `no_drive` (never reached `DRIVING`, or covered under 10 m before the
     fault), `no_fault` (the fault never started), `hung` (the sim
     clock stopped) and `error` (the bag did not read): the run itself went
@@ -130,9 +187,15 @@ SharePoint ([testing/README.md](../../README.md)).
     waits for a speed, the car never reached the gate on that track, and
     only a track or `AT_SPEED` the tier can reach fixes it, not a longer
     `RUN_S`.
+- `tripped`: the check that latched. Under its table the summary names the
+  check behind every `wrong_check` and `early_trip`. `PERCEPTION_STALE` (a
+  planner cone map that stopped advancing) has no case of its own, so it
+  only ever shows up there or as a clean lap's `false_trip`.
 - `at_speed`: `v_at_fault` was at least 90% of `v_max`, so the run tested
   its tier (blank when either is unknown, and for `geofence`).
-- `trip_latency_s`: fault to latched trip, in sim time.
+- `trip_latency_s`: fault to latched trip, in sim time. Every time in the
+  row is sim seconds from header stamps or the recorded `/clock`, never
+  wall seconds ([how](../gate/README.md#sim-time-not-wall-time)).
 - `visible_after_s` and `latency_from_visible_s` (`steer_freeze` only): a
   frozen actuator is invisible until the command moves
   `steer_angle_tol_rad` off the frozen angle, so these split the latency at
@@ -140,34 +203,75 @@ SharePoint ([testing/README.md](../../README.md)).
   never shows reads `never` with 0. The `STEER_TRACKING` budget in the Sim
   v2 pass criteria applies to `latency_from_visible_s`
   ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)); the
-  summary prints both.
-- `stop_dist_m`: path length from the fault to standstill, from ground
-  truth. Stops are optimistic until the regen and spring-brake model lands
-  ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)):
-  the sim stops the wheels outright.
-- `within_pdr`: the stop fits the formula with the measured latency, and
-  the car stayed stopped (`max_v_after_stop` at most 0.5 m/s). A run that
-  never stops is false.
+  summary prints both. A freeze that never becomes visible fails acceptance.
+- `trip_limit_s` and `within_trip_limit`: compare detection against the
+  deadline for the expected check. Stale-stream deadlines (`MISSION_STALE`
+  included) use the timeout actually passed to launch plus 0.2 s. The last
+  duplicate argument wins, as in ROS launch. Steering uses latency from
+  visibility.
+- `stop_dist_m` and `stop_time_s`: path length and time to standstill, from
+  ground truth, counted from the fault. For `steer_freeze` they count from
+  when the freeze becomes visible, or from the trip if that came first,
+  since the criteria start its T there; a freeze that never shows keeps the
+  fault as the start. On `plant:=fmu` stops come from the modeled brakes
+  ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)):
+  regen-capped service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
+  The bag records `/lhr/sim/ebs`, so it shows when the spring brake fired
+  and why (`safety_latch`, `mission_emergency` or `heartbeat_lost`).
+- `pdr_dist_m` and `within_pdr`: the allowed stop, with T the trip-time
+  limit and v the speed where `stop_dist_m` starts, and whether the stop fit
+  it with the car staying stopped (`max_v_after_stop` at most 0.5 m/s). A
+  run that never stops is false.
 - `drove_m`: distance covered in `DRIVING` before the fault or trip.
+- `overrides`: settings outside the gate stack and launch defaults, which
+  the criteria do not allow: the runner's `EXTRA`, then any safety timer
+  (every `SafetyConfig` field ending in `_s`) launched at another value,
+  stricter ones included. Empty for an acceptance run.
+- `passed`: a completed clean lap or a fault caught by the expected check,
+  within both the trip-time and stopping budgets, at the tested tier's
+  speed, with no `overrides`. The 8 m/s injected tier must reach at least
+  7.5 m/s. Geofence retains its crossing-based speed exception.
 
-Any run that is not `caught` (or `clean`), or has `within_pdr` false, gets
-an issue.
+The runner exits nonzero when any planned row is missing, duplicated, or
+fails acceptance. Use a fresh output directory for a changed matrix. To
+rebuild the acceptance verdict from new results, run
+`python3 summarize.py results.csv --expected expected.txt`. Omitting the
+plan still renders historical CSVs as descriptive reports. Old recordings
+without lap completion cannot establish clean-lap acceptance.
+A summary whose rows have `overrides` lists them under "Diagnostic, not
+acceptance" and its verdict is FAIL, even from rows edited to say passed.
+To re-score a recording, pass its recorded `<id>.args.txt` to
+`analyze_run.py --launch-args`, and the campaign's `EXTRA` to `--extra`.
+With no argument file, the analyzer uses launch defaults.
+
+Every run uses the Gazebo/FMU coupling from `stack.args`. See [FMU motion](../../../ros2/src/lhr_gazebo/README.md#fmu-motion)
+for sensor limitations and pose lag. `EXTRA="plant:=gazebo"` alone still
+runs the FMU, since the stack follows `EXTRA`. The gate README gives the
+[Gazebo-plant diagnostic](../gate/README.md#what-a-gated-run-needs), a copy
+of the stack without its plant line plus `EXTRA="plant:=gazebo"`; its
+summary lists `plant:=gazebo` under "Diagnostic, not acceptance". Keep
+measured steering required. In FMU mode the plant supplies the applied angle
+after each accepted step. Command-loss stopping distances use the FMU command
+timeout and proportional braking.
 
 ## Rules-compliant courses
 
-`TRACK=rules_autocross` runs fault cases on the new generated course style.
-`CLEAN_TRACK=rules_autocross` selects it for clean laps too (default remains
-`autocross`). Missing worlds are generated with the shared generator into
-`$OUT/worlds`; the analyzer records the selected style. For example:
+Clean laps run on `rules_autocross` by default, the Sim v2 courses;
+`CLEAN_TRACK=autocross` gives the MVP seeds. `TRACK=rules_autocross` runs
+the fault cases there too, which is not the Sim v2 matrix: the oval is what
+lets each tier reach its speed. Missing worlds are generated with the shared
+generator into `$OUT/worlds`; the analyzer records the selected style. For
+example:
 
 ```bash
-TRACK=rules_autocross CLEAN_TRACK=rules_autocross CASES=lidar_drop SPEEDS=5 \
-  REPEATS=1 CLEAN_SEEDS=1 CLEAN_S=600 OUT="$HOME/lhr-test-data/rules-faults" \
+TRACK=rules_autocross CASES=lidar_drop SPEEDS=5 \
+  REPEATS=1 CLEAN_SEEDS=1 OUT="$HOME/lhr-test-data/rules-faults" \
   ../testing/tools/fault_injection/run_faults.sh
 ```
 
 Use a separate output directory when changing styles, since fault/clean run
-IDs retain their existing format. The courses are longer than MVP autocross,
-so give clean runs enough sim time (`CLEAN_S`). Their geometry checks do not guarantee
-the controller can complete them. See
+IDs retain their existing format. The courses are longer than MVP autocross
+(about 270 to 490 m on seeds 1 to 5), so `CLEAN_S` defaults to the gate's
+180 s cap for them; raise it for a lap that needs longer. Their geometry
+checks do not guarantee the controller can complete them. See
 [the course contract](../../../ros2/src/lhr_trackgen/README.md#rules-compliant-autocross).

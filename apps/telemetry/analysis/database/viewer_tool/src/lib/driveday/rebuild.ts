@@ -109,7 +109,7 @@ export function rebuildRun(D0: RunData): RunData {
     let dist = 0;
     for (let k = 1; k < m; k++) dist += Math.hypot(sm[k].x - sm[k - 1].x, sm[k].y - sm[k - 1].y);
     return {
-      ch, name: src.name, kind: src.kind, t0, t1, dur: src.dur,
+      ch, name: src.name.replace(/^manual(\s+\d+)\b/i, "Lap$1"), kind: src.kind, t0, t1, dur: src.dur,
       sec: sectorTimes({ ch: { u, t: tt }, dur: src.dur, kind: src.kind }, [RL / 3, 2 * RL / 3]),
       pts, dist,
       vmax: sm.reduce((v, s) => Math.max(v, s.spd), 0),
@@ -128,6 +128,8 @@ export function rebuildRun(D0: RunData): RunData {
     if (L) (src.kind === "lap" ? timed : others).push(L);
   });
   if (!timed.length) return D0;
+  /* timed laps read Lap 1, 2, 3 in order, whatever the logged presses were called or how many were dropped */
+  timed.forEach((l, i) => { l.name = "Lap " + (i + 1); });
   const rank = { out: 0, partial: 1, lap: 2, theo: 3 } as const;
   others.sort((a, b) => rank[a.kind] - rank[b.kind]);
   return { ...D0, laps: timed.concat(others) };
