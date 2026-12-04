@@ -60,7 +60,8 @@ nothing here. Do not add `BUILD.bazel` files.
   ([testing/README.md](testing/README.md)).
 - Vehicle numbers (wheelbase, track, steering limit, masses, sensor
   mounts) live only in `ros2/src/lhr_vehicle/config/vehicle.yaml`. Nodes
-  read them through `lhr_vehicle.load_vehicle()`. Never hardcode them.
+  read them through `lhr_vehicle.load_vehicle()`, and C++ shells through
+  `lhr_vehicle::load_vehicle()`. Never hardcode them.
 - `lhr_gazebo/scripts/generate_vehicle_model.py` generates four models
   from that file. The models live in `lhr_gazebo/models/fsae_vehicle/`.
   Gazebo dynamics use `model.sdf` without cameras and `model_stereo.sdf`
