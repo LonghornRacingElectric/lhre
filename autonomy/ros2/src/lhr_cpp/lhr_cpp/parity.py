@@ -13,6 +13,7 @@ An adapter is a class like this one::
     class Adapter:
         inputs = {'points': '/lhr/lidar/points'}  # input name: bag topic
         tick_period_ns = None                     # the node's timer, or None
+        node_name = 'range_count'                 # picks its --params block
 
         def __init__(self, params): ...           # the node's parameters
         def decode(self, name, msg): ...          # message to core input
@@ -38,6 +39,7 @@ import numbers
 import pathlib
 import re
 import sys
+import traceback
 
 from lhr_cpp import bags
 import numpy as np
@@ -387,15 +389,18 @@ def load_adapter(spec):
     return getattr(importlib.import_module(module_name), class_name)
 
 
-def load_params(path):
+def load_params(path, node_name=None):
     """
     Read node parameters from YAML, plain or in ROS parameter-file form.
 
-    ``{ros__parameters: {...}}`` and ``{node: {ros__parameters: {...}}}`` are
-    unwrapped, so a node's own parameter file works as is. ``/**`` applies to
-    every node, so it merges under the one node's own values. A file for
-    several nodes raises ValueError: the harness can't tell which is meant,
-    and running on defaults instead could pass on the wrong configuration.
+    ``{ros__parameters: {...}}`` is unwrapped. In ``{node: {ros__parameters:
+    {...}}}`` form, ``/**`` applies to every node and merges under the node's
+    own block. With ``node_name`` (an adapter's ``node_name``) the block for
+    that node is used, under any namespace, so a whole stack's file works; a
+    file with blocks for other nodes but none for it raises ValueError.
+    Without it, a file with blocks for several nodes raises. Running on
+    another node's values, or on defaults, could pass on the wrong
+    configuration.
     """
     if path is None:
         return {}
@@ -410,10 +415,19 @@ def load_params(path):
         plain = sorted(set(data) - set(wrapped))
         raise ValueError(f'{path} mixes plain parameters ({", ".join(plain)}) with '
                          'ROS parameter blocks; use one form')
-    params = dict(wrapped.pop('/**', {}) or {})
-    if len(wrapped) > 1:
+    params = dict(wrapped.pop('/**', None) or {})
+    if node_name is not None:
+        mine = [key for key in wrapped if key.rstrip('/').split('/')[-1] == node_name]
+        if len(mine) > 1:
+            raise ValueError(f'{path} has {len(mine)} blocks for {node_name}: '
+                             f'{", ".join(sorted(mine))}')
+        if wrapped and not mine:
+            raise ValueError(f'{path} has no parameters for {node_name}, only for '
+                             f'{", ".join(sorted(wrapped))}')
+        wrapped = {key: wrapped[key] for key in mine}
+    elif len(wrapped) > 1:
         raise ValueError(f'{path} has parameters for {", ".join(sorted(wrapped))}; '
-                         'pass a file for this node only')
+                         "pass a file for this node only, or set the adapter's node_name")
     for node_params in wrapped.values():
         params.update(node_params or {})
     return params
@@ -443,7 +457,9 @@ def main(argv=None):
     """Run the parity command line; return its exit code."""
     args = _parse_args(argv)
     try:
-        adapter = load_adapter(args.adapter)(load_params(args.params))
+        adapter_class = load_adapter(args.adapter)
+        adapter = adapter_class(
+            load_params(args.params, getattr(adapter_class, 'node_name', None)))
         inputs = dict(adapter.inputs)
         for override in args.topic:
             name, _, topic = override.partition('=')
@@ -457,6 +473,10 @@ def main(argv=None):
     # mismatch, so every error that isn't one exits 2.
     except (ValueError, ImportError, AttributeError, OSError, RuntimeError) as error:
         print(f'parity: {error}', file=sys.stderr)
+        return 2
+    except Exception:  # noqa: BLE001 - a crash in a core or adapter is an error, not a mismatch
+        traceback.print_exc()
+        print('parity: the run crashed (exit 2: an error, not a mismatch)', file=sys.stderr)
         return 2
     print(report.summary())
     if args.report:

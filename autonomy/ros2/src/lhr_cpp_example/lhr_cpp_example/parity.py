@@ -32,6 +32,8 @@ class RangeCountAdapter:
     inputs = {'points': '/lhr/lidar/points'}
     # range_count publishes per cloud, not on a timer.
     tick_period_ns = None
+    # So --params takes this node's block from a whole stack's file.
+    node_name = 'range_count'
 
     def __init__(self, params):
         defaults = range_count.RangeConfig()

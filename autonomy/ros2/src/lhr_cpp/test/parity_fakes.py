@@ -55,6 +55,24 @@ class Picky(Doubling):
         return msg.data
 
 
+class NamedDoubling(Doubling):
+    """Doubling for a node called ``doubling``, so --params picks its block."""
+
+    node_name = 'doubling'
+
+
+class _Broken:
+    def feed(self, name, data, stamp_ns):
+        raise TypeError('a core bug')
+
+
+class Crashing(Doubling):
+    """A C++ side that raises something no harness error list expects."""
+
+    def cpp(self):
+        return _Broken()
+
+
 class _Accumulator:
     """Sums what it is fed and reports the sum on each tick, like a timed node."""
 

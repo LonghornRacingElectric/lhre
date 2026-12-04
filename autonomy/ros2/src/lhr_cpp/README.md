@@ -220,22 +220,29 @@ Floats also get a line each with the largest difference seen per field.
   `--report out.json` writes all of it.
 
 The adapter is a class with `inputs` (input name to bag topic),
-`tick_period_ns` (the node's timer, or None), `decode(name, msg)` turning a
-message into core input, and `python()` and `cpp()` returning implementations
-with `feed(name, data, stamp_ns)` and, with a timer, `tick(stamp_ns)`. Each
-returns that step's output as plain data, or None. `decode` is shared, so the
-comparison covers the cores; the shell's gtests cover decoding, so make the
-Python decoder refuse the same messages the shell does, as the example's
-`cloud_to_xyz` does. `decode` raises ValueError for a message the node would
-skip; the harness skips it too, goes on with the bag, and reports how many
-it skipped and the first one's bag, time and reason. Equal values match across NumPy and Python types
-(`np.bool_` and `bool`, `np.str_` and `str`). The module docstring has the
-details, and `lhr_cpp_example/parity.py` is a complete adapter.
+`tick_period_ns` (the node's timer, or None), `node_name` (optional, see
+`--params` below), `decode(name, msg)` turning a message into core input,
+and `python()` and `cpp()` returning implementations with `feed(name, data,
+stamp_ns)` and, with a timer, `tick(stamp_ns)`. Each returns that step's
+output as plain data, or None. `decode` is shared, so the comparison covers
+the cores; the shell's gtests cover decoding, so make the Python decoder
+refuse the same messages the shell does, as the example's `cloud_to_xyz`
+does. `decode` raises ValueError for a message the node would skip; the
+harness skips it too, goes on with the bag, and reports how many it skipped
+and the first one's bag, time and reason. Equal values match across NumPy
+and Python types (`np.bool_` and `bool`, `np.str_` and `str`). The module
+docstring has the details, and `lhr_cpp_example/parity.py` is a complete
+adapter.
 
-`--params` takes the node's ROS parameter file as is: plain, one node's
-block, or `/**` plus one node's block, merged with the node's own values
-winning. A file with blocks for several nodes is an error, since running on
-defaults instead could pass on the wrong configuration.
+`--params` takes a ROS parameter file as is, with `/**` merged under the
+node's own block. Give the adapter a `node_name` and it takes that node's
+block, under any namespace, so a whole stack's file works, and refuses a
+file with no block for it. Without one, a file with blocks for several nodes
+is refused. Running on another node's values, or on defaults, could pass on
+the wrong configuration.
+
+A crash in a core or the adapter also exits 2 with its traceback, so exit 1
+always means outputs differed.
 
 Recordings never go in git. The 10/4 Mid-360 bags and gate runs' bags live
 on SharePoint (_VMS_ > Autonomous > Test Data), and copies of the Mid-360
