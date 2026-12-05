@@ -19,7 +19,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation — vehicle with direct joint control, ground-truth odometry, LiDAR sensor, RViz integration |
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. See [its README](src/lhr_state_estimation/README.md) |
@@ -1101,11 +1101,17 @@ for the contact model and off-track-distance uncertainty.
 
 ### lhr_safety (safety_node)
 
+`safety_node_cpp` (the C++ port, the Gazebo launch's default) and the Python
+`safety_node` take the same parameters.
+
 | Param | Default | Description |
 |-------|---------|-------------|
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
 | `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age is checked |
 | `monitor_lidar` | `true` | Check LiDAR age (the Gazebo launch sets it from `perception`) |
+| `cone_topic` | `"/lhr/sensor/cones_detected"` | The planner's cone map, whose newest stamp must keep advancing while driving (the Gazebo launch sets it to the planner's input) |
+| `monitor_perception` | `true` | Check the cone map advances (the Gazebo launch sets it from `perception`) |
+| `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
 | `imu_topic` | `"/lhr/imu/data"` | IMU whose age is checked, and whose gyro the yaw-rate fallback reads |
 | `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
 | `monitor_imu`, `monitor_wheels` | `true` | Check the EKF's inputs (the Gazebo launch sets both from `estimator`) |

@@ -62,7 +62,8 @@ OVERRIDES = {
 ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node',
           'mission_manager', 'metrics_node', 'rviz2']
 EKF = ['inertial_sim', 'ekf_node']
-SAFETY = ['safety_node', 'fault_injector']
+# safety_node's C++ shell is the default (#380); safety_impl:=python runs safety_node.
+SAFETY = ['safety_node_cpp', 'fault_injector']
 
 # Every branch that adds nodes, with the executables it must start, so a
 # renamed flag cannot quietly drop a branch from the coverage check.

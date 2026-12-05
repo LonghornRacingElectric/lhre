@@ -17,6 +17,7 @@
 #   ../testing/tools/gate/run_gate.sh
 #   SEEDS=1 REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=1 ../testing/tools/gate/run_gate.sh
 #   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (see the gate README)
+#   RECORD_TOPICS="/lhr/imu/data /lhr/mission/reset" ...  # more topics in every bag
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -85,6 +86,7 @@ TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_comple
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs
 /lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
 /lhr/sim/fmu_pose_lag"
+TOPICS=$(recorded_topics "$TOPICS") || exit 2
 
 REC='' LAUNCH='' WATCH=''
 
