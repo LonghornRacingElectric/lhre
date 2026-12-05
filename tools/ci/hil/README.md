@@ -28,8 +28,9 @@ for the first job, and a newer push to the same PR cancels the older run.
 
 ## What's on hil
 
-`setup.sh host` installs all of it, idempotently. The files here are the
-source of truth; don't edit the installed copies.
+`setup.sh host` installs all of it, idempotently, from the checkout at
+`~/lhre` on hil. The files here are the source of truth; don't edit the
+installed copies.
 
 | Piece | Where | Why |
 | ----- | ----- | --- |
@@ -65,9 +66,10 @@ you'll report, and go back to `idle` after. CAMPAIGN_RESULT
 
 ## Running it
 
-All on hil, from a checkout of this repo, as `electric`:
+All on hil as `electric`, from the checkout at `~/lhre` (pull it first):
 
 ```bash
+cd ~/lhre
 sudo tools/ci/hil/setup.sh status   # firewall, slice, Docker, runner, mode
 sudo tools/ci/hil/setup.sh stop     # stop taking jobs (one in progress is cancelled)
 sudo tools/ci/hil/setup.sh start
