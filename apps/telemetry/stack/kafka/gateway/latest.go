@@ -9,6 +9,13 @@ import (
 	sq "github.com/Masterminds/squirrel"
 )
 
+type latestValue struct {
+	pool          string
+	row           Row
+	partition     int32
+	offset, bytes int64
+}
+
 func unboundedLatest(r Request) bool {
 	return r.Aggregate == "latest" && r.T0 == "" && r.DriveDay == nil && (r.T1 == "live" || r.T1 == "")
 }
@@ -16,10 +23,6 @@ func unboundedLatest(r Request) bool {
 // One immutable observation per field survives ordinary ring eviction. Its
 // separate frontier proves latest-state coverage, not raw-history coverage.
 func (r *Ring) retainLatest(partition int32, offset int64, rows []LiveRow) {
-	if r.latestLimit <= 0 {
-		r.latestFloor[partition] = offset + 1
-		return
-	}
 	for _, live := range rows {
 		for name, value := range live.Row.Values {
 			if value == nil {
@@ -27,17 +30,17 @@ func (r *Ring) retainLatest(partition int32, offset int64, rows []LiveRow) {
 			}
 			key := live.Pool + "/" + name
 			old, exists := r.latest[key]
-			if exists && old.rows[0].Row.NS > live.Row.NS {
+			if exists && old.row.NS > live.Row.NS {
 				continue
 			}
 			row := Row{Time: live.Row.Time, NS: live.Row.NS, Session: live.Row.Session, Values: map[string]any{name: value}}
 			cost := rowCost(row) + int64(len(key)+128)
 			r.latestBytes += cost - old.bytes
-			r.latest[key] = liveRecord{partition: partition, offset: offset, rows: []LiveRow{{Pool: live.Pool, Row: row}}, bytes: cost}
+			r.latest[key] = latestValue{pool: live.Pool, row: row, partition: partition, offset: offset, bytes: cost}
 		}
 	}
-	if r.latestBytes > r.latestLimit {
-		r.latest, r.latestBytes = map[string]liveRecord{}, 0
+	if r.latestBytes > r.maxBytes {
+		r.latest, r.latestBytes = map[string]latestValue{}, 0
 		for p, next := range r.next {
 			r.latestFloor[p] = next
 		}
@@ -71,16 +74,15 @@ func (v *ringView) latestRows(from Offsets, pool string, start, end int64) ([]Ro
 	}
 	rows := []Row{}
 	for _, entry := range v.latest {
-		live := entry.rows[0]
-		if live.Pool != pool || entry.offset < from[entry.partition] {
+		if entry.pool != pool || entry.offset < from[entry.partition] {
 			continue
 		}
 		// A future observation cannot prove the latest value before this bound.
-		if live.Row.Time >= end {
+		if entry.row.Time >= end {
 			return nil, false
 		}
-		if live.Row.Time >= start {
-			rows = append(rows, live.Row)
+		if entry.row.Time >= start {
+			rows = append(rows, entry.row)
 		}
 	}
 	if len(rows) > 0 {
@@ -113,7 +115,7 @@ func latestRows(rows []Row, fields []Field) []Row {
 }
 
 // Indexed top-one lookups retain each field's own timestamp, including false,
-// zero and empty arrays. UNION batches them into one round trip per pool.
+// zero and empty arrays. UNION also removes identical rows selected by several fields.
 func (s *postgresSnapshot) Latest(ctx context.Context, p Pool, from, to int64) ([]Row, error) {
 	columns := []string{`"time"`, "sample_time_ns", "session_start_ms"}
 	for _, f := range p.Fields {
@@ -129,7 +131,7 @@ func (s *postgresSnapshot) Latest(ctx context.Context, p Pool, from, to int64) (
 		parts = append(parts, "("+sql+")")
 		arguments = append(arguments, args...)
 	}
-	query, err := sq.Dollar.ReplacePlaceholders(strings.Join(parts, " UNION ALL "))
+	query, err := sq.Dollar.ReplacePlaceholders(strings.Join(parts, " UNION "))
 	if err != nil {
 		return nil, err
 	}
@@ -166,9 +168,10 @@ func (e *Engine) latestPool(ctx context.Context, snap Snapshot, view *ringView, 
 		scope = "live"
 	}
 	key := fmt.Sprintf("latest/%s/%s/%v/%d/%s", e.Schema.StorageID, p.Table, p.Fields, from, scope)
+	revision := datasetSignature(snap.Sessions())
 	signature := externalSignature(snap.Sessions())
 	if !unboundedLatest(r) {
-		signature = datasetSignature(snap.Sessions())
+		signature = revision
 	}
 	tailRead := func(offsets Offsets) ([]Row, bool) {
 		if unboundedLatest(r) {
@@ -185,7 +188,8 @@ func (e *Engine) latestPool(ctx context.Context, snap Snapshot, view *ringView, 
 	source := "ring"
 	if !covered {
 		source = "postgres"
-		if !cached || entry.Revision != datasetSignature(snap.Sessions()) {
+		refresh := !cached || entry.Revision != revision
+		if refresh {
 			value, err := e.Cache.sharedRead(ctx, fmt.Sprintf("%s/%v/%v", key, snap.Sessions(), snap.Offsets()), func(ctx context.Context) (any, error) {
 				if reader, ok := snap.(interface {
 					Latest(context.Context, Pool, int64, int64) ([]Row, error)
@@ -199,9 +203,7 @@ func (e *Engine) latestPool(ctx context.Context, snap Snapshot, view *ringView, 
 				return poolResult{}, err
 			}
 			e.Cache.Reads[3].Add(1)
-			entry = &cachedSlab{Rows: value.([]Row), Offsets: snap.Offsets(), Signature: signature, Revision: datasetSignature(snap.Sessions())}
-			e.Cache.baseline.Set(key, entry, rowsCost(entry.Rows)+int64(len(key))+512)
-			e.Cache.baseline.Wait()
+			entry = &cachedSlab{Rows: value.([]Row), Offsets: snap.Offsets(), Signature: signature, Revision: revision}
 		}
 		// A persisted baseline is reusable by revision, even while Kafka is offline.
 		if !view.persistedOnly.Load() {
@@ -210,9 +212,11 @@ func (e *Engine) latestPool(ctx context.Context, snap Snapshot, view *ringView, 
 				copy := *entry
 				copy.Offsets = snap.Offsets()
 				entry = &copy
-				e.Cache.baseline.Set(key, entry, rowsCost(entry.Rows)+int64(len(key))+512)
-				e.Cache.baseline.Wait()
 			}
+		}
+		if refresh || covered {
+			e.Cache.baseline.Set(key, entry, rowsCost(entry.Rows)+int64(len(key))+512)
+			e.Cache.baseline.Wait()
 		}
 	} else {
 		e.Cache.Reads[0].Add(1)

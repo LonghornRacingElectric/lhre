@@ -237,7 +237,7 @@ func (e *Engine) query(ctx context.Context, r Request, stream bool) (*Page, erro
 	if unboundedLatest(r) {
 		covered = view.latestCovers(snap.Offsets())
 		for _, entry := range view.latest {
-			if entry.offset >= snap.Offsets()[entry.partition] && entry.rows[0].Row.Time >= to {
+			if entry.offset >= snap.Offsets()[entry.partition] && entry.row.Time >= to {
 				covered = false
 			}
 		}

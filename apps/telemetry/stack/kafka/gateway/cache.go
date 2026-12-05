@@ -82,8 +82,7 @@ func NewCache(s *Schema, r *Ring, files *Files, hotBytes, baselineBytes, pinByte
 	if err != nil {
 		return nil, err
 	}
-	r.latestLimit = baselineBytes / 2
-	base, err := newCache(baselineBytes - r.latestLimit)
+	base, err := newCache(baselineBytes)
 	if err != nil {
 		hot.Close()
 		return nil, err

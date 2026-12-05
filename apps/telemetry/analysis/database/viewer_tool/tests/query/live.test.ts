@@ -23,8 +23,23 @@ it("forwards freshness changes without duplicating unchanged native samples", as
   expect(JSON.parse(samples[0].payload).controls.apps).toBe(0);
   expect(samples[0].live.kafka_lag_messages).toBe(5);
   const statuses = received.filter(event => event.kind === "status");
-  expect(statuses.map(event => event.ok)).toEqual([true, true, false]);
+  expect(statuses.map(event => event.ok)).toEqual([true, true, false, false]);
   expect(statuses[1].live.kafka_lag_messages).toBe(0);
+});
+
+it("ends the combined stream when one upstream closes while the other stays open", async () => {
+  const cancelled = vi.fn();
+  vi.mocked(gatewayRequest).mockImplementation(async (_req, path) => {
+    const query = JSON.parse(new URL(path, "http://gateway").searchParams.get("query")!);
+    return new Response(new ReadableStream({
+      start(controller) { if (query.agg === "raw") controller.close(); },
+      cancel: cancelled,
+    }));
+  });
+  const response = await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec");
+  const events = (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
+  expect(events.at(-1)).toMatchObject({ type: "status", ok: false, message: "Gateway live feed disconnected" });
+  expect(cancelled).toHaveBeenCalledOnce();
 });
 
 it("keeps restored values separate from fresh samples through a recoverable gap", async () => {

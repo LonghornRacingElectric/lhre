@@ -23,23 +23,23 @@ type liveRecord struct {
 	bytes     int64
 }
 type Ring struct {
-	mu                       sync.RWMutex
-	records                  []liveRecord
-	floor, next              Offsets
-	maxBytes, bytes          int64
-	window                   time.Duration
-	ready                    bool
-	listeners                map[chan struct{}]bool
-	gaps                     uint64
-	epoch                    string
-	generation               uint64
-	assigned                 map[int32]bool
-	heads                    Offsets
-	observed                 map[int32]int64
-	latestSample             int64
-	latest                   map[string]liveRecord
-	latestFloor              Offsets
-	latestBytes, latestLimit int64
+	mu              sync.RWMutex
+	records         []liveRecord
+	floor, next     Offsets
+	maxBytes, bytes int64
+	window          time.Duration
+	ready           bool
+	listeners       map[chan struct{}]bool
+	gaps            uint64
+	epoch           string
+	generation      uint64
+	assigned        map[int32]bool
+	heads           Offsets
+	observed        map[int32]int64
+	latestSample    int64
+	latest          map[string]latestValue
+	latestFloor     Offsets
+	latestBytes     int64
 }
 
 type LiveStatus struct {
@@ -56,7 +56,7 @@ type ringView struct {
 	status        LiveStatus
 	used          atomic.Bool
 	persistedOnly atomic.Bool
-	latest        map[string]liveRecord
+	latest        map[string]latestValue
 	latestFloor   Offsets
 }
 
@@ -65,7 +65,7 @@ func NewRing(window time.Duration, maxBytes int64) *Ring {
 	if _, err := rand.Read(identity); err != nil {
 		panic(err)
 	}
-	return &Ring{latest: map[string]liveRecord{}, latestFloor: Offsets{}, window: window, maxBytes: maxBytes, epoch: hex.EncodeToString(identity), assigned: map[int32]bool{}, heads: Offsets{}, observed: map[int32]int64{}, floor: Offsets{}, next: Offsets{}, listeners: map[chan struct{}]bool{}}
+	return &Ring{latest: map[string]latestValue{}, latestFloor: Offsets{}, window: window, maxBytes: maxBytes, epoch: hex.EncodeToString(identity), assigned: map[int32]bool{}, heads: Offsets{}, observed: map[int32]int64{}, floor: Offsets{}, next: Offsets{}, listeners: map[chan struct{}]bool{}}
 }
 
 func (r *Ring) Assign(partitions []int32) {
@@ -74,7 +74,7 @@ func (r *Ring) Assign(partitions []int32) {
 	r.generation++
 	r.ready = false
 	r.records, r.bytes = nil, 0
-	r.latest, r.latestBytes, r.latestSample = map[string]liveRecord{}, 0, 0
+	r.latest, r.latestBytes, r.latestSample = map[string]latestValue{}, 0, 0
 	r.latestFloor = Offsets{}
 	r.floor, r.next, r.heads = Offsets{}, Offsets{}, Offsets{}
 	r.assigned, r.observed = map[int32]bool{}, map[int32]int64{}
@@ -111,7 +111,7 @@ func (r *Ring) Observe(partition int32, head int64) {
 }
 
 func (r *Ring) viewLocked() *ringView {
-	view := &ringView{ring: r, generation: r.generation, next: Offsets{}, latest: map[string]liveRecord{}, latestFloor: Offsets{}, status: LiveStatus{Ready: r.ready}}
+	view := &ringView{ring: r, generation: r.generation, next: Offsets{}, latest: map[string]latestValue{}, latestFloor: Offsets{}, status: LiveStatus{Ready: r.ready}}
 	for k, v := range r.latest {
 		view.latest[k] = v
 	}
@@ -188,7 +188,7 @@ func (r *Ring) add(partition int32, offset int64, rows []LiveRow, rejected bool)
 	for _, live := range rows {
 		r.latestSample = max(r.latestSample, live.Row.Time)
 	}
-	for len(r.records) > 0 && (r.bytes > r.maxBytes || r.records[0].received < now-r.window.Milliseconds()) {
+	for len(r.records) > 0 && (r.bytes+r.latestBytes > r.maxBytes || r.records[0].received < now-r.window.Milliseconds()) {
 		old := r.records[0]
 		r.records[0] = liveRecord{}
 		r.records = r.records[1:]
@@ -266,7 +266,7 @@ func (r *Ring) Stats() map[string]any {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	status := r.viewLocked().status
-	return map[string]any{"bytes": r.bytes, "records": len(r.records), "gaps": r.gaps, "ready": status.Ready, "kafka_lag_messages": status.KafkaLagMessages, "latest_sample_ms": status.LatestSampleMS, "observed_at_ms": status.ObservedAtMS}
+	return map[string]any{"bytes": r.bytes + r.latestBytes, "latest_bytes": r.latestBytes, "records": len(r.records), "gaps": r.gaps, "ready": status.Ready, "kafka_lag_messages": status.KafkaLagMessages, "latest_sample_ms": status.LatestSampleMS, "observed_at_ms": status.ObservedAtMS}
 }
 
 func mergeRows(base, tail []Row, sessions []Session, fields ...[]Field) []Row {

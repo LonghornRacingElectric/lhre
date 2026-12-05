@@ -1,6 +1,7 @@
 'use client';
 
 import { readingAges, STALE_AFTER_MS } from "@/lib/query/latest";
+import { observedPowerKw, previousEnergySample, previousGpsSample, vcuEnergyDeltaWh } from "@/lib/trackside/readings";
 import './trackside.css';
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
@@ -2370,7 +2371,7 @@ function App() {
     // zeroed total that the mirror blindly adopted). adoptSharedSession keeps
     // these locally-integrated totals rather than clobbering them.
     if (isMirrorRef.current) {
-      const prev = current.lastSample;
+      const prev = previousEnergySample(current.samples, sample.t);
       // VCU is the source of truth for energy. No client-side integrator;
       // we just relay the per-sample DELTAS of the VCU's cumulative
       // net_energy + regen_energy. Energy reads 0 until the VCU emits 0x1C9.
@@ -2397,9 +2398,10 @@ function App() {
     // power×dt on the client any more. Until the VCU emits 0x1C9, the deltas
     // are 0 and the website shows 0 Wh — that's correct: we don't know the
     // truth so we don't fake it.
-    const { outDeltaWh: energyOutDeltaWh, inDeltaWh: energyInDeltaWh } = vcuEnergyDeltaWh(previous, sample);
+    const { outDeltaWh: energyOutDeltaWh, inDeltaWh: energyInDeltaWh } = vcuEnergyDeltaWh(previousEnergySample(current.samples, sample.t), sample);
     const energyDeltaWh = energyOutDeltaWh - energyInDeltaWh;
-    const distanceDeltaM = previous && hasGps(previous) && hasGps(sample) ? distanceMeters(previous.lat, previous.lon, sample.lat, sample.lon) : 0;
+    const previousGps = previousGpsSample(current.samples, sample.t);
+    const distanceDeltaM = previousGps && hasGps(previousGps) && hasGps(sample) ? distanceMeters(previousGps.lat, previousGps.lon, sample.lat, sample.lon) : 0;
     let lapStartMs = current.lapStartMs;
     let sectorStartMs = current.sectorStartMs;
     let nextSplitIndex = current.nextSplitIndex;
@@ -2416,12 +2418,13 @@ function App() {
     // and the implied speed is plausible — a teleport spike is a bad fix, not a
     // real crossing. (Sector splits now also run live, not just on file replay,
     // so GPS auto-timing backs up the manual lap button for redundancy.)
-    const gpsStepSpeed = dtSeconds > 0 ? distanceDeltaM / dtSeconds : 0;
-    const gpsTrustworthy = previous != null && hasGps(previous) && hasGps(sample) && gpsStepSpeed <= MAX_PLAUSIBLE_GPS_MPS;
+    const gpsDtSeconds = previousGps ? (sample.t - previousGps.t) / 1000 : 0;
+    const gpsStepSpeed = gpsDtSeconds > 0 ? distanceDeltaM / gpsDtSeconds : 0;
+    const gpsTrustworthy = previousGps != null && hasGps(previousGps) && hasGps(sample) && gpsStepSpeed <= MAX_PLAUSIBLE_GPS_MPS;
     if (gpsTrustworthy) {
       const startGate = trackForLive.gates.find((gate) => gate.role === "start_finish");
       const splits = trackForLive.gates.filter((gate) => gate.role === "split");
-      if (startGate && !current.gateDisarmed && sampleCrossesGate(previous, sample, startGate)) {
+      if (startGate && !current.gateDisarmed && sampleCrossesGate(previousGps, sample, startGate)) {
         if (lapStartMs && sample.t - lapStartMs > 5000) {
           const durationMs = sample.t - lapStartMs;
           const finalSectorMs = sectorStartMs ? sample.t - sectorStartMs : durationMs;
@@ -2456,7 +2459,7 @@ function App() {
         resetDelta = true;
       } else if (lapStartMs && nextSplitIndex < splits.length) {
         const nextGate = splits[nextSplitIndex];
-        if (sampleCrossesGate(previous, sample, nextGate)) {
+        if (sampleCrossesGate(previousGps, sample, nextGate)) {
           const sectorStart = sectorStartMs ?? lapStartMs;
           const sectorMs = sample.t - sectorStart;
           if (sectorMs > 500) {
@@ -3887,7 +3890,7 @@ function App() {
                 />
                 <ManualLapEntry disabled={isMirror} onAdd={addManualLap} />
               </Panel>
-              <PackStatusPanel state={liveState} displayState={{...filteredLiveState, lastSample: displaySample, previousSample: lastKnown ? null : filteredLiveState.previousSample}} soeCutoffCellV={soeCutoffCellV} />
+              <PackStatusPanel state={liveState} displayState={{...filteredLiveState, lastSample: displaySample}} soeCutoffCellV={soeCutoffCellV} />
               <CellThermalsPanel sample={displaySample} />
               {/* Live energy-plan tiles: used vs remaining + laps done/left +
                   live per-lap budget that recomputes from energy used each
@@ -5220,8 +5223,8 @@ function PackStatusPanel({
 }) {
   const pack = packStatus(state.samples, soeCutoffCellV, displayState.lastSample);
   const sample = displayState.lastSample;
-  const signedPowerKw = signedVcuPowerKwFor(displayState.previousSample, sample);
-  const powerKw = signedPowerKw == null ? null : Math.abs(signedPowerKw);
+  const signedPowerKw = observedPowerKw(state.samples);
+  const powerKw = sample?.power_kw ?? (signedPowerKw == null ? null : Math.abs(signedPowerKw));
   return (
     <Panel title="Pack Status" icon={<Zap size={18} />}>
       <div className="packStatus">
@@ -5275,7 +5278,7 @@ function EnergyStrategyPanel({
   };
 }) {
   const sample = state.lastSample;
-  const signedPowerKw = signedVcuPowerKwFor(state.previousSample, sample);
+  const signedPowerKw = observedPowerKw(state.samples);
   const pack = packStatus(state.samples, soeCutoffCellV, sample);
   const targetWh = targetEnergyKwh > 0 ? targetEnergyKwh * 1000 : null;
   const vcuUsedWh = state.totalEnergyWh;
@@ -5619,7 +5622,7 @@ function LiveDataPanel({ state }: { state: LiveSessionState }) {
   const dcBusV = dcBusVoltageFor(sample);
   const energyV = energyVoltageFor(sample);
   const dcBusCurrent = dcBusCurrentFor(sample);
-  const signedPowerKw = signedVcuPowerKwFor(state.previousSample, sample);
+  const signedPowerKw = observedPowerKw(state.samples);
   const motorRpm = firstLiveValue(values, ["controls_motor_speed", "motor_speed", "dynamics_inverter_rpm", "inverter_rpm"]);
   const rawApps = rawAppsTravelDetails(values);
   const rawRows = [...rawAppsLiveRows(rawApps), ...topLiveValues(values)];
@@ -7368,54 +7371,6 @@ function validDcBusVoltage(value: number | null | undefined): value is number {
 
 function validDcBusCurrent(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value) && value >= -600 && value <= 600;
-}
-
-// Per-sample energy delta sourced from the VCU's cumulative net_energy /
-// regen_energy (CAN 0x1C9 Energy Estimate, units Wh). The website trusts the
-// VCU as the source of truth — no client-side power×dt integration anywhere.
-//
-// `net_energy` is the cumulative drive-minus-regen total, `regen_energy` is the
-// cumulative regen returned. So:
-//   drive_cumulative = net + regen
-//   regen_cumulative = regen
-// And the per-sample deltas drop out cleanly from (this - previous).
-//
-// Returns {0, 0} when either side is missing or the previous value is unknown,
-// and clamps to non-negative deltas so a VCU reboot (counters reset to 0)
-// doesn't subtract from the session totals.
-function vcuEnergyDeltaWh(
-  previous: LiveSample | null,
-  sample: LiveSample,
-): { outDeltaWh: number; inDeltaWh: number } {
-  if (!previous) return { outDeltaWh: 0, inDeltaWh: 0 };
-  const prevNet = previous.values?.net_energy;
-  const prevRegen = previous.values?.regen_energy;
-  const curNet = sample.values?.net_energy;
-  const curRegen = sample.values?.regen_energy;
-  if (typeof prevNet !== "number" || typeof prevRegen !== "number"
-    || typeof curNet !== "number" || typeof curRegen !== "number") {
-    return { outDeltaWh: 0, inDeltaWh: 0 };
-  }
-  const driveDelta = (curNet - prevNet) + (curRegen - prevRegen);
-  const regenDelta = curRegen - prevRegen;
-  return {
-    outDeltaWh: Math.max(0, driveDelta),
-    inDeltaWh: Math.max(0, regenDelta),
-  };
-}
-
-// Signed instantaneous kW between two samples, derived from the VCU's
-// cumulative energy. Positive = drive (energy leaving the pack), negative =
-// regen (energy returning). Needs both samples present and a finite dt; otherwise
-// null (the caller falls back to a stale-but-finite display).
-function signedVcuPowerKwFor(previous: LiveSample | null, sample: LiveSample | null) {
-  if (!previous || !sample) return null;
-  const dtSeconds = (sample.t - previous.t) / 1000;
-  if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return null;
-  const { outDeltaWh, inDeltaWh } = vcuEnergyDeltaWh(previous, sample);
-  if (outDeltaWh === 0 && inDeltaWh === 0) return null;
-  // Wh / s = W; *3.6 = kW.
-  return (outDeltaWh - inDeltaWh) * 3.6 / dtSeconds;
 }
 
 function energyVoltageFor(sample: LiveSample | null) {

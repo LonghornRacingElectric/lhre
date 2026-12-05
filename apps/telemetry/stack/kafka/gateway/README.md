@@ -172,10 +172,15 @@ gateway never advances the persistence checkpoint or claims missing rows are
 represented.
 
 Latest-state retention keeps one observation per field independently of raw
-history eviction, within half of `QUERY_BASELINE_BYTES`; the other half holds
-persisted baselines. Its offset proof is separate from raw-history coverage.
+history eviction. Its actual accounted bytes share `QUERY_RING_BYTES` with raw
+records; raw records are evicted when their combined usage reaches that cap.
+`QUERY_BASELINE_BYTES` remains fully available to persisted baselines. No fixed
+percentage is reserved for latest state. Ring stats expose combined `bytes`
+and the `latest_bytes` portion. Its offset proof is separate from raw-history coverage.
 When that proof is lost, latest reads restore from Postgres. No boot identity,
 packet ID or telemetry wire change is required.
+Cold latest lookups deduplicate rows shared by several selected fields before
+returning them from Postgres.
 
 Recent responses include `live`: `ready`, nullable `kafka_lag_messages`,
 `latest_sample_ms`, and `observed_at_ms`. The same fields appear under `ring`

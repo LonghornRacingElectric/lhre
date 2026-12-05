@@ -30,6 +30,10 @@ and recoverable coverage gaps leave the SSE subscription open.
 Restored readings never enter chart history, lap detection or energy integration.
 The separate native window forwards newly observed fields only. Trackside marks
 Kafka backlog as delayed; finite query limits and buffers still apply.
+Either upstream closing ends the viewer subscription so its normal reconnect
+path can restore both feeds. GPS steps and energy deltas compare actual readings
+across unrelated pool updates. Pack Status uses normalized power when available;
+power derived from cumulative energy uses two actual recorded observations.
 
 ## Signal discovery
 

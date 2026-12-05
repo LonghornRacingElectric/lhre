@@ -20,14 +20,21 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
   const stop = () => { clearInterval(heartbeat); abort.abort(); };
   req.signal.addEventListener("abort", stop, { once: true });
   const activeReaders: ReadableStreamDefaultReader<Uint8Array>[] = [];
-  const upstreams = await Promise.all(sources.map(async topic => {
-    const query = { car: "artemis", signals: ["*"], agg: "raw", t0: new Date(Date.now() - 2000).toISOString(), t1: "live", window_ms: 2000, page_size: 10000 };
-    if (topic === "sensor_latest") Object.assign(query, { agg: "latest", t0: "", window_ms: 0 });
-    const path = topic === "sensor_data" || topic === "sensor_latest" ? `/v1/stream?query=${encodeURIComponent(JSON.stringify(query))}` : `/v1/topics/${encodeURIComponent(topic)}`;
-    return { topic, response: await gatewayRequest(new NextRequest(req.url, { headers: req.headers, signal: abort.signal }), path) };
-  }));
+  let upstreams;
+  try {
+    upstreams = await Promise.all(sources.map(async topic => {
+      const query = { car: "artemis", signals: ["*"], agg: "raw", t0: new Date(Date.now() - 2000).toISOString(), t1: "live", window_ms: 2000, page_size: 10000 };
+      if (topic === "sensor_latest") Object.assign(query, { agg: "latest", t0: "", window_ms: 0 });
+      const path = topic === "sensor_data" || topic === "sensor_latest" ? `/v1/stream?query=${encodeURIComponent(JSON.stringify(query))}` : `/v1/topics/${encodeURIComponent(topic)}`;
+      return { topic, response: await gatewayRequest(new NextRequest(req.url, { headers: req.headers, signal: abort.signal }), path) };
+    }));
+  } catch (error) {
+    stop();
+    req.signal.removeEventListener("abort", stop);
+    throw error;
+  }
   const failure = upstreams.find(s => !s.response.ok);
-  if (failure) { stop(); return failure.response; }
+  if (failure) { stop(); req.signal.removeEventListener("abort", stop); return failure.response; }
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const send = (event: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
@@ -40,7 +47,8 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
         let previousFreshness = "";
         try {
           while (!abort.signal.aborted) {
-            const { value, done } = await reader.read(); if (done) break;
+            const { value, done } = await reader.read();
+            if (done) throw new Error(`${topic} stream ended`);
             buffer += decoder.decode(value, { stream: true });
             let boundary: number;
             while ((boundary = buffer.indexOf("\n\n")) >= 0) {
@@ -95,7 +103,16 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
           }
         } finally { reader.releaseLock(); }
       });
-      Promise.all(tasks).catch(() => { if (!abort.signal.aborted) { try { send({ kind: "status", ok: false, message: "Gateway live feed disconnected" }); } catch {} } }).finally(() => { stop(); req.signal.removeEventListener("abort", stop); try { controller.close(); } catch {} });
+      Promise.all(tasks).catch(() => {
+        if (!abort.signal.aborted) {
+          try { send({ ...(mode === "motec" ? { type: "status", topic: "sensor_data" } : { kind: "status" }), ok: false, message: "Gateway live feed disconnected" }); } catch {}
+        }
+      }).finally(() => {
+        stop();
+        req.signal.removeEventListener("abort", stop);
+        for (const reader of activeReaders) void reader.cancel().catch(() => {});
+        try { controller.close(); } catch {}
+      });
     },
     cancel() { stop(); for (const reader of activeReaders) void reader.cancel().catch(() => {}); },
   });
