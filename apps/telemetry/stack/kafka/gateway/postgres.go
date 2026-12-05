@@ -236,8 +236,10 @@ func (s *postgresSnapshot) Window(ctx context.Context, p Pool, from, to, width i
 			expression = "last(" + col + ", sample_time_ns) FILTER (WHERE " + col + " IS NOT NULL)"
 		case "mean":
 			expression = "avg(" + col + ")"
-		case "min", "max":
-			expression = aggregate + "(" + col + ")"
+		case "min":
+			expression = "min(" + col + ")"
+		case "max":
+			expression = "max(" + col + ")"
 		}
 		q = q.Column(expression + " AS " + col)
 	}

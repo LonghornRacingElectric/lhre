@@ -59,6 +59,8 @@ Ranges are half-open. Raw reads preserve nanosecond sample identity and separate
 pool observations. Buckets use the Unix epoch origin and keep sessions separate.
 `mean`, `min`, `max` apply to numeric scalars; `last` also handles arrays and
 booleans. Missing values remain missing; gaps are not filled forward.
+Aggregates select fixed SQL expressions. Signal and pool names resolve through
+the validated generated catalog. Query values use bound parameters.
 
 `agg: "latest"` returns the newest non-null observation of each selected field,
 including zero, false and empty arrays, with its original timestamp. Omit `t0`

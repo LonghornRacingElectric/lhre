@@ -148,6 +148,17 @@ class QueryGatewayTest(unittest.TestCase):
             send(historical + 2, "controls", "apps1_travel", 88)
             old_record = send(historical + 3, "controls", "apps1_travel", 99)
             self.wait_for(lambda: persisted(old_record))
+            for aggregate, expected in (("min", 0), ("max", 99)):
+                with self.subTest(aggregate=aggregate):
+                    extrema = call("/v1/query", {**query, "signals": ["controls.apps1_travel"],
+                                               "t0": iso(historical), "t1": iso(historical + 4),
+                                               "agg": aggregate, "bucket_ms": 1000})
+                    self.assertEqual([row["value"] for row in extrema["data"]], [expected])
+                    self.assertIn("postgres", extrema["sources"])
+            with self.assertRaises(urllib.error.HTTPError) as rejected:
+                call("/v1/query", {**query, "agg": "max); SELECT 1; --"})
+            self.assertEqual(rejected.exception.code, 400)
+            self.assertEqual(json.load(rejected.exception)["error"]["code"], "invalid_request")
             history = {**query, "signals": ["controls.apps1_travel", "controls.enable"], "t0": iso(historical), "t1": iso(historical + 4), "page_size": 1}
             old_rows = []
             while True:
