@@ -30,7 +30,7 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
 | Issue | What is measured | Pass line |
 | --- | --- | --- |
 | [#358](https://github.com/LonghornRacingElectric/lhre/issues/358) Mid-360 into the stack | A 10-minute live session on the taped layout, perception and `safety_node` running on jet-sone | The detector handles at least 99% of scans; scan-to-cone-map latency (newest scan's stamp to the cone map's publish time) at most 150 ms at p95 and never over 300 ms, the LiDAR timeout; every taped cone in range is in the map in at least 95% of ticks, within 0.20 m of its measured position (median), with no map cone more than 0.5 m from a real one; `safety_node` never trips `LIDAR_STALE` |
-| [#351](https://github.com/LonghornRacingElectric/lhre/issues/351) Detector keeps up | Replay of the three 10/4 Mid-360 recordings through the detector on jet-sone, with the gate stack's detector settings (`gazebo_demo.launch.py`: no scan stacking), not the node defaults, which stack 0.5 s of scans | At most 50 ms of CPU per scan at MAXN and under 100 ms at 30 W; cone output matches the current detector within a tolerance pinned by a test; the default gate still passes. A C++ detector from [#372](https://github.com/LonghornRacingElectric/lhre/issues/372) counts if it meets the same lines |
+| [#351](https://github.com/LonghornRacingElectric/lhre/issues/351) Detector keeps up | Replay of the three 10/4 Mid-360 recordings through the detector on jet-sone, with the gate stack's detector settings (`gazebo_demo.launch.py`), not the node defaults | At most 50 ms of CPU per scan at MAXN and under 100 ms at 30 W; cone output matches the current detector within a tolerance pinned by a test; the default gate still passes. A C++ detector from [#372](https://github.com/LonghornRacingElectric/lhre/issues/372) counts if it meets the same lines |
 | [#242](https://github.com/LonghornRacingElectric/lhre/issues/242) Camera mount | The mount decision | One position and orientation in `vehicle.yaml` with the reasoning (view over the nose, the nearest cone it must see, a bracket inside the primary structure envelope), outside the Mid-360's field of view and clear of its bracket; both generated models regenerated and `lhr_gazebo`'s staleness test passing |
 | [#359](https://github.com/LonghornRacingElectric/lhre/issues/359) ZED 2i live and fused | A live session with the Mid-360 on the taped layout, using #242's mount transform | ZED SDK 5.6 and the ROS 2 wrapper on jet-sone; images at 15 Hz or more with under 1% dropped; fusion colors at least 90% of in-view cones correctly (blue, yellow, orange) and never colors a cone that isn't there; the ZED's own CPU, GPU and power recorded for #363 |
 
@@ -82,9 +82,10 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
   The line now sits with the work that can meet it, fusion's port, which is
   due the same day.
 - **12/5, #351.** The detector line now names the settings it is measured
-  with. The 11/29 replay behind #351 ran the node defaults, which stack 0.5 s
-  of scans. The gate stack doesn't stack, and with its settings the detector
-  ran real Mid-360 scans at about 0.5 of a core.
+  with. The 11/29 replay behind #351 ran the node defaults, which differ from
+  the gate stack's settings in about nine parameters, scan stacking among
+  them. With the gate stack's settings the detector ran real Mid-360 scans
+  alone at about 0.5 of a core, so the two results don't compare.
 
 ## Open questions
 
