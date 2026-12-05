@@ -149,7 +149,7 @@ def timer_key(cb, node):
                  and MAIN_TIMER.get(node, '?') in k), None)
 
 
-def age(cb, probe, cone_topic):
+def age(cb, probe):
     """Scan-to-command age for every steering command in the window.
 
     Follows each command back through the chain by stamps and callback
@@ -163,11 +163,15 @@ def age(cb, probe, cone_topic):
     stage's next tick is part of it, as it will be on the car.
     """
     planner = 'track_builder' if 'track_builder' in cb else 'skidpad_planner'
+    # track_builder reads fusion's map under the gate stack; skidpad_planner
+    # reads the detector's directly (fusion's colors only check its fit).
+    cone_key = next((k for k in ('sub:/lhr/perception/cones_classified',
+                                 'sub:/lhr/sensor/cones_detected') if k in cb.get(planner, {})), None)
     try:
         pp_tick = cb['pure_pursuit'][timer_key(cb, 'pure_pursuit')]
         pp_path = cb['pure_pursuit']['sub:/lhr/track/centerline']
         tb_tick = cb[planner][timer_key(cb, planner)]
-        tb_cones = cb[planner][f'sub:{cone_topic}']
+        tb_cones = cb[planner][cone_key]
         det_tick = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
         det_cloud = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
     except KeyError:
@@ -233,9 +237,7 @@ def run(path):
     cb = {p.stem: load_cb(p, t0, t1) for p in (path / 'cb').glob('*.csv')}
     procs = proc_window(path / 'proc.csv', t0, t1)
     nodes = node_rows(cb, t0, t1)
-    fused = 'enable_camera_lidar_fusion:=true' in meta.get('args', '')
-    cone_topic = '/lhr/perception/cones_classified' if fused else '/lhr/sensor/cones_detected'
-    ages = age(cb, probe.get('timed', {}), cone_topic)
+    ages = age(cb, probe.get('timed', {}))
     scans = player['sent'].get('/lhr/lidar/points', 0)
     tg = tegra(path / 'tegrastats.log', t0, t1)
     mode = re.search(r'NV Power Mode: (\S+)', meta.get('nvpmodel', ''))
@@ -246,7 +248,8 @@ def run(path):
     stopped = [n for n, r in nodes.items() if r['last_s'] < window - 1.0]
     summary = {
         'label': path.name, 'mode': mode.group(1) if mode else '?',
-        'cap_mhz': meta.get('cap_mhz', '') or '-', 'window_s': window,
+        'cap_mhz': f"{int(meta['cap_khz']) / 1000:g}" if meta.get('cap_khz') else '-',
+        'window_s': window,
         'scans': scans, 'kept': scans_processed(cb) / scans if scans else NAN,
         'age_p50': q(ages, .5), 'age_p95': q(ages, .95), 'age_max': max(ages, default=NAN),
         'cmds': len(ages),
@@ -255,7 +258,9 @@ def run(path):
         'watts_mean': mean('watts'), 'watts_max': max(tg['watts'], default=NAN),
         'gr3d_mean': mean('gr3d'), 'ram_mb': max(tg['ram_mb'], default=NAN),
         'tj_max': max(tg['tj'], default=NAN),
-        'player_late_p99': max((v['p99'] or 0) for v in player['late_ms'].values()),
+        # Busy topics only: the seed odometry's 50 messages make p99 a max.
+        'player_late_p99': max(((v['p99'] or 0) for t, v in player['late_ms'].items()
+                                if player['sent'].get(t, 0) >= 200), default=NAN),
         'events': ', '.join(f'{(t - t0) / 1e9:.1f} s {k}={v}'
                             for t, k, v in probe.get('events', [])),
         'stopped_early': ' '.join(stopped),

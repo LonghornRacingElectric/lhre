@@ -12,8 +12,9 @@
 #
 # Environment:
 #   OUT_ROOT     results go to $OUT_ROOT/LABEL (default ~/hr-data/runs)
-#   CAP_MHZ      cap every CPU cluster at this clock for the run, then put
-#                the old limit back: the headroom sweep (README)
+#   CAP_KHZ      pin every CPU core at this clock (one of a cluster's
+#                scaling_available_frequencies) for the run, then put the
+#                old limits back: the headroom sweep (README)
 #   STACK        car (default): car_stack.launch.py, which CAR_STACK_ONLY
 #                can cut down to some nodes; or detector-defaults: the bare
 #                lidar_cone_detector at its node defaults, as the 12/2 replay
@@ -51,17 +52,23 @@ capped=''
 cleanup() {
     # shellcheck disable=SC2086  # pids is a list
     kill $pids 2>/dev/null
-    for policy in $capped; do
+    for policy in $capped; do  # max first: the old max is at or above the pin
         sudo tee "$policy/scaling_max_freq" < "$OUT/$(basename "$policy").max_khz" > /dev/null
+        sudo tee "$policy/scaling_min_freq" < "$OUT/$(basename "$policy").min_khz" > /dev/null
     done
 }
 trap cleanup EXIT
 
-if [ -n "${CAP_MHZ:-}" ]; then
+# Pin, not just cap: the stock governor parks lightly loaded clusters at its
+# 729.6 MHz floor, so a cap alone would leave some cores below it and others
+# at it. Pinned, every core runs at CAP_KHZ and a tick's time scales with it.
+if [ -n "${CAP_KHZ:-}" ]; then
     for policy in /sys/devices/system/cpu/cpufreq/policy*; do
         cp "$policy/scaling_max_freq" "$OUT/$(basename "$policy").max_khz" || continue
+        cp "$policy/scaling_min_freq" "$OUT/$(basename "$policy").min_khz" || continue
         capped="$capped $policy"
-        echo $((CAP_MHZ * 1000)) | sudo tee "$policy/scaling_max_freq" > /dev/null
+        echo "$CAP_KHZ" | sudo tee "$policy/scaling_max_freq" > /dev/null
+        echo "$CAP_KHZ" | sudo tee "$policy/scaling_min_freq" > /dev/null
     done
 fi
 
@@ -77,9 +84,9 @@ fi
     echo "l4t=$(head -1 /etc/nv_tegra_release)"
     echo "nvpmodel=$(nvpmodel -q 2>/dev/null | tr '\n' ' ')"
     echo "cpus_online=$(cat /sys/devices/system/cpu/online)"
-    echo "cap_mhz=${CAP_MHZ:-}"
+    echo "cap_khz=${CAP_KHZ:-}"
     for policy in /sys/devices/system/cpu/cpufreq/policy*; do
-        echo "$(basename "$policy")_max_khz=$(cat "$policy/scaling_max_freq")"
+        echo "$(basename "$policy")_khz=$(cat "$policy/scaling_min_freq")-$(cat "$policy/scaling_max_freq")"
     done
     echo "clocks=$(jetperf status 2>&1 | tr '\n' ' ')"
     echo "other_ros=$(pgrep -af 'ros2 launch|gz sim|_node|component_container' | grep -v "$OUT" | tr '\n' ';')"
