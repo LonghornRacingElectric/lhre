@@ -19,13 +19,15 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation — vehicle with direct joint control, ground-truth odometry, LiDAR sensor, RViz integration |
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
 | `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
-| `lhr_vehicle` | Orion's physical parameters (`config/vehicle.yaml`) and their loader, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
+| `lhr_vehicle` | Orion's physical parameters (`config/vehicle.yaml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
+| `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the launch switch that picks a node's Python or C++ version, the parity harness (`ros2 run lhr_cpp parity`) that proves the two match on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures both per message. See [its README](src/lhr_cpp/README.md) |
+| `lhr_cpp_example` | The template C++ node package: a small range-count node as a Python node and its C++ port, with core, shell, binding, parity adapter, launch switch and their tests. Built and tested, never launched on the car. See [its README](src/lhr_cpp_example/README.md) |
 
 ## Data flow
 
@@ -216,6 +218,8 @@ edit needs no rebuild. Each executable is a launcher in `scripts/`, so a new
 one needs a launcher and an `install(PROGRAMS ...)` line in `CMakeLists.txt`
 rather than a `setup.py` entry point. `CMakeLists.txt` runs the whole `test/`
 folder through pytest, so a new test file needs no CMake change.
+`lhr_vehicle` builds the same way, for the C++ loader the shells read
+vehicle numbers through ([its README](src/lhr_vehicle/README.md#c)).
 
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
@@ -247,6 +251,14 @@ The ament linters are stricter than plain flake8. What trips people up:
   (`D400`, `D401`); no blank line after a function docstring (`D202`).
   Max line length 99.
 
+C++ packages also run clang-format and clang-tidy 18 as tests, with the
+configs in `autonomy/ros2/`: ROS 2 style (100 columns, `int * p`) and the
+checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
+--config .clang-format src/<package>` fixes formatting; see
+[`lhr_cpp`](src/lhr_cpp/README.md#lint). CI then rebuilds them under ASan
+with UBSan and under TSan and runs their gtests again
+(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)).
+
 ## Scripts reference
 
 All scripts live in `scripts/` and should be run from the `autonomy/ros2` directory.
@@ -254,6 +266,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | Script | Description |
 |--------|-------------|
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
+| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs both ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
 | `rviz_demo.sh` | Opens RViz with the pre-configured `rviz/default.rviz` config (all displays + fixed frame already set). |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
@@ -1088,11 +1101,17 @@ for the contact model and off-track-distance uncertainty.
 
 ### lhr_safety (safety_node)
 
+`safety_node_cpp` (the C++ port, the Gazebo launch's default) and the Python
+`safety_node` take the same parameters.
+
 | Param | Default | Description |
 |-------|---------|-------------|
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
 | `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age is checked |
 | `monitor_lidar` | `true` | Check LiDAR age (the Gazebo launch sets it from `perception`) |
+| `cone_topic` | `"/lhr/sensor/cones_detected"` | The planner's cone map, whose newest stamp must keep advancing while driving (the Gazebo launch sets it to the planner's input) |
+| `monitor_perception` | `true` | Check the cone map advances (the Gazebo launch sets it from `perception`) |
+| `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
 | `imu_topic` | `"/lhr/imu/data"` | IMU whose age is checked, and whose gyro the yaw-rate fallback reads |
 | `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
 | `monitor_imu`, `monitor_wheels` | `true` | Check the EKF's inputs (the Gazebo launch sets both from `estimator`) |

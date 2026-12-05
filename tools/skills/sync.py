@@ -6,6 +6,7 @@
 import argparse
 import fnmatch
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -14,6 +15,10 @@ STUB_DIRS = (".claude/skills", ".agents/skills")
 # Folder names that find_skills never enters. A folder with a .git entry (a submodule) is pruned too.
 PRUNED = (".*", "bazel-*", "node_modules", "out", "site")
 FIX_COMMAND = "python3 tools/skills/sync.py"
+# Limits from the Agent Skills spec, https://agentskills.io/specification.
+NAME_RE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+NAME_MAX = 64
+DESCRIPTION_MAX = 1024
 
 
 class SkillError(Exception):
@@ -48,12 +53,46 @@ def find_skills(root):
     return skills
 
 
+def fields(lines):
+    """Returns {key: value} for the top-level keys of a frontmatter block. An indented line continues a value."""
+    found = {}
+    key = None
+    for line in lines:
+        match = re.fullmatch(r"([A-Za-z0-9_-]+):\s*(.*)", line)
+        if match:
+            key = match[1]
+            # A block scalar such as `description: >-` starts its value on the next line.
+            found[key] = "" if re.fullmatch(r"[>|][+-]?", match[2].strip()) else match[2]
+        elif key and line.strip():
+            found[key] = f"{found[key]} {line.strip()}"
+    return {k: v.strip().strip("'\"") for k, v in found.items()}
+
+
+def check_frontmatter(rel, values):
+    """Raises SkillError if `name` or `description` breaks the Agent Skills spec."""
+    folder = Path(rel).parent.name
+    name = values.get("name", "")
+    description = values.get("description", "")
+    if name != folder:
+        raise SkillError(f"{rel}: name '{name}' must match the folder name '{folder}'.")
+    if len(name) > NAME_MAX or not NAME_RE.fullmatch(name):
+        raise SkillError(
+            f"{rel}: name '{name}' must have {NAME_MAX} characters or fewer:"
+            " lowercase letters and numbers, with single hyphens between them."
+        )
+    if not description:
+        raise SkillError(f"{rel}: no description. Agents choose a skill by its description.")
+    if len(description) > DESCRIPTION_MAX:
+        raise SkillError(f"{rel}: description has {len(description)} characters. The limit is {DESCRIPTION_MAX}.")
+
+
 def stub_text(root, rel):
     """The stub for the skill at `rel`: its frontmatter, then a pointer."""
     lines = read_text(root / rel).split("\n")
     if lines[0] != "---" or "---" not in lines[1:]:
         raise SkillError(f"{rel}: no frontmatter. The file must start with a '---' block.")
     end = lines.index("---", 1)
+    check_frontmatter(rel, fields(lines[1:end]))
     frontmatter = "\n".join(lines[: end + 1])
     return f"{frontmatter}\n\nRead `{rel}` in full, then follow it. That file is the skill.\n"
 

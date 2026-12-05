@@ -98,6 +98,7 @@ class SyncTest(unittest.TestCase):
     def test_sync_removes_renamed_skill_and_stray_files(self):
         self.run_main()
         shutil.move(self.root / "sim/docs/skills/run-study", self.root / "sim/docs/skills/add-study")
+        self.add_skill("sim/docs/skills/add-study/SKILL.md", "add-study", "Run a study.")
         (self.root / ".claude/skills/write/notes.md").write_text("stray\n")
         (self.root / ".agents/skills/README.md").write_text("stray\n")
         self.run_main()
@@ -158,6 +159,56 @@ class SyncTest(unittest.TestCase):
     def test_unclosed_frontmatter_fails(self):
         (self.root / "docs/skills/write/SKILL.md").write_text("---\nname: write\n\nBody.\n")
         self.assertIn("no frontmatter", self.run_main()[2])
+
+    def assert_rejected(self, rel, message):
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                code, _, err = self.run_main(*args)
+                self.assertEqual(code, 1)
+                self.assertIn(f"{rel}: {message}", err)
+                self.assertFalse((self.root / ".claude").exists())
+
+    def test_name_must_match_folder(self):
+        self.add_skill("docs/skills/write/SKILL.md", "writer", "Write docs.")
+        self.assert_rejected("docs/skills/write/SKILL.md", "name 'writer' must match the folder name 'write'")
+
+    def test_missing_name_fails(self):
+        (self.root / "docs/skills/write/SKILL.md").write_text("---\ndescription: Write docs.\n---\n")
+        self.assert_rejected("docs/skills/write/SKILL.md", "name '' must match")
+
+    def test_name_breaking_the_spec_fails(self):
+        for name in ("Plan", "plan_docs", "plan--docs", "-plan", "plan-", "p" * 65):
+            with self.subTest(name=name):
+                rel = f"docs/skills/{name}/SKILL.md"
+                self.add_skill(rel, name, "Make a plan.")
+                code, _, err = self.run_main("--check")
+                self.assertEqual(code, 1)
+                self.assertIn(f"{rel}: name '{name}' must have 64 characters or fewer", err)
+                shutil.rmtree(self.root / f"docs/skills/{name}")
+
+    def test_longest_name_passes(self):
+        name = "p" * 31 + "-" + "p" * 32
+        self.add_skill(f"docs/skills/{name}/SKILL.md", name, "Make a plan.")
+        self.assertEqual(self.run_main()[0], 0)
+
+    def test_missing_or_empty_description_fails(self):
+        for frontmatter in ("name: write", "name: write\ndescription:", 'name: write\ndescription: ""'):
+            with self.subTest(frontmatter=frontmatter):
+                (self.root / "docs/skills/write/SKILL.md").write_text(f"---\n{frontmatter}\n---\n")
+                self.assert_rejected("docs/skills/write/SKILL.md", "no description")
+
+    def test_description_limit_is_1024_characters(self):
+        self.add_skill("docs/skills/write/SKILL.md", "write", "w" * 1024)
+        self.assertEqual(self.run_main()[0], 0)
+        shutil.rmtree(self.root / ".claude")
+        shutil.rmtree(self.root / ".agents")
+        self.add_skill("docs/skills/write/SKILL.md", "write", "w" * 1025)
+        self.assert_rejected("docs/skills/write/SKILL.md", "description has 1025 characters. The limit is 1024.")
+
+    def test_folded_description_counts_every_line(self):
+        lines = ["name: write", "description: >-", "  " + "w" * 600, "  " + "w" * 600, "license: MIT"]
+        (self.root / "docs/skills/write/SKILL.md").write_text("---\n" + "\n".join(lines) + "\n---\n")
+        self.assert_rejected("docs/skills/write/SKILL.md", "description has 1201 characters")
 
     def test_duplicate_names_fail(self):
         self.add_skill("apps/docs/skills/write/SKILL.md", "write", "Write app docs.")

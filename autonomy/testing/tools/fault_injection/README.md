@@ -89,7 +89,9 @@ later ([#227](https://github.com/LonghornRacingElectric/lhre/issues/227)).
 `HANG_S` is the one wall-time setting: a run whose `/clock` stands still that
 long ends as `hung` (the gate's
 [`watch_run.py`](../gate/README.md#sim-time-not-wall-time) does this for
-both tools, and writes `bags/<id>.end.txt`). The full matrix is 71 runs; the
+both tools, and writes `bags/<id>.end.txt`). `RECORD_TOPICS` adds topics to
+every bag, each once, as the [gate runner](../gate/README.md#running) does;
+it changes no run, so the campaign still counts. The full matrix is 71 runs; the
 59 it had on 11/1 took 71 minutes in the Mac container. A quick check:
 
 ```bash

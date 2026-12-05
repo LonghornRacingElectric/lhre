@@ -114,7 +114,8 @@ def test_safety_watches_the_skidpad_planner_cone_topic(monkeypatch, override):
     context, nodes = _launch(monkeypatch, **configs)
     planner = _params(context, nodes, 'skidpad_planner')['cone_topic']
     assert planner == ('/test/cones' if override else TOPIC_DEFAULTS['cone_topic'])
-    assert _params(context, nodes, 'safety_node')['cone_topic'] == planner
+    # The C++ shell, the default (#380).
+    assert _params(context, nodes, 'safety_node_cpp')['cone_topic'] == planner
 
 
 def test_skidpad_mission_needs_the_skidpad_track(monkeypatch):

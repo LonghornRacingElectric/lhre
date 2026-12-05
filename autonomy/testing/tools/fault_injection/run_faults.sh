@@ -14,6 +14,7 @@
 #   CASES="ekf_kill lidar_drop" SPEEDS=5 REPEATS=1 CLEAN_SEEDS= \
 #       ../testing/tools/fault_injection/run_faults.sh
 #   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (#123), diagnostic only
+#   RECORD_TOPICS="/lhr/imu/data /lhr/mission/reset" ...  # more topics in every bag
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROS2=$(cd "$HERE/../../../ros2" && pwd)
@@ -52,6 +53,7 @@ TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
 /lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs
 /lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
 /lhr/sim/fmu_pose_lag"
+TOPICS=$(recorded_topics "$TOPICS") || exit 2
 mkdir -p "$OUT/bags"
 failed=''
 

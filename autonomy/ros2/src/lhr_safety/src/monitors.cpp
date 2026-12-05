@@ -1,0 +1,235 @@
+#include "lhr_safety/monitors.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace lhr_safety
+{
+
+SafetyMonitor::SafetyMonitor(const SafetyConfig & config, double now) : config_(config), start_(now)
+{
+}
+
+void SafetyMonitor::on_lidar(double now) { last_lidar_ = now; }
+
+void SafetyMonitor::on_imu(double now, double yaw_rate)
+{
+  last_imu_ = now;
+  if (!config_.monitor_imu || !forward_) {
+    return;
+  }
+  if (std::isfinite(yaw_rate)) {
+    check_steering(now, *forward_, yaw_rate);
+  } else {
+    // A gap in the gyro is not a mismatch that lasted through it.
+    mismatch_since_.reset();
+  }
+}
+
+void SafetyMonitor::on_wheels(double now) { last_wheels_ = now; }
+
+void SafetyMonitor::on_mission(double now, bool armed, bool driving)
+{
+  last_mission_ = now;
+  mission_armed_ = armed;
+  driving_ = driving;
+}
+
+void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)
+{
+  // !(stamp > 0) also refuses NaN, as monitors.py's "not stamp > 0.0" does.
+  if (!stamp || !(*stamp > 0.0) || stamp == cone_map_stamp_) {
+    return;
+  }
+  cone_map_stamp_ = stamp;
+  last_cone_map_ = now;
+}
+
+void SafetyMonitor::on_command(double now, double steering_angle)
+{
+  last_cmd_ = now;
+  // A NaN steering angle clamps to full lock in the actuator adapter.
+  cmd_invalid_ = !std::isfinite(steering_angle);
+  cmd_invalid_seen_ = cmd_invalid_seen_ || cmd_invalid_;
+  if (cmd_invalid_) {
+    steer_cmd_.reset();
+  } else {
+    steer_cmd_ = steering_angle;
+  }
+}
+
+void SafetyMonitor::anchor_geofence()
+{
+  origin_ = pose_;
+  outside_ = false;
+}
+
+void SafetyMonitor::on_odom(
+  double now, double x, double y, double vx, double vy, double yaw_rate, double var_x, double var_y)
+{
+  last_odom_ = now;
+  for (const double value : {x, y, vx, vy, yaw_rate, var_x, var_y}) {
+    if (!std::isfinite(value)) {
+      diverged_ = true;
+      diverged_seen_ = true;
+      return;
+    }
+  }
+  const double speed = std::hypot(vx, vy);
+  const double std_m = std::sqrt(std::max({var_x, var_y, 0.0}));
+  const bool too_uncertain = 0.0 < config_.max_position_std_m && config_.max_position_std_m < std_m;
+  diverged_ = too_uncertain || speed > config_.max_speed_factor * config_.max_speed_mps;
+  diverged_seen_ = diverged_seen_ || diverged_;
+
+  // The fence is centred where the car arms, the way a surveyed fence is
+  // anchored to the start box, not wherever the stack booted.
+  pose_ = Pose{x, y};
+  if (origin_) {
+    const double dist = std::hypot(x - origin_->x, y - origin_->y);
+    outside_ = dist > config_.geofence_radius_m;
+    outside_seen_ = outside_seen_ || outside_;
+  }
+
+  forward_ = vx;
+  if (!config_.monitor_imu) {
+    check_steering(now, vx, yaw_rate);
+  }
+}
+
+void SafetyMonitor::on_steering(double now, double angle)
+{
+  const std::optional<double> previous = last_steer_measured_;
+  last_steer_measured_ = now;
+  bool ok = false;
+  if (!std::isfinite(angle)) {
+    ok = false;
+  } else if (!steer_cmd_) {
+    // Nothing to follow: the reference sits where the wheels are.
+    steer_ref_ = angle;
+    ok = true;
+  } else {
+    if (!steer_ref_ || !previous || now < *previous) {
+      steer_ref_ = angle;
+    } else {
+      // No time passed, no movement, even at an unlimited rate.
+      const double dt = now - *previous;
+      const double step = dt > 0.0 ? config_.max_steer_rate_rad_s * dt : 0.0;
+      const double target =
+        std::max(-config_.max_steer_rad, std::min(config_.max_steer_rad, *steer_cmd_));
+      *steer_ref_ += std::max(-step, std::min(step, target - *steer_ref_));
+    }
+    ok = std::abs(angle - *steer_ref_) <= config_.steer_angle_tol_rad;
+  }
+  if (ok) {
+    angle_mismatch_since_.reset();
+    angle_fault_ = false;
+    return;
+  }
+  if (!angle_mismatch_since_ || *angle_mismatch_since_ > now) {
+    angle_mismatch_since_ = now;
+  }
+  angle_fault_ = now - *angle_mismatch_since_ >= config_.steer_angle_window_s;
+}
+
+void SafetyMonitor::check_steering(double now, double forward, double yaw_rate)
+{
+  if (config_.require_steer_measurement || last_steer_measured_) {
+    return;  // the measured-angle rule owns STEER_TRACKING
+  }
+  // Signed forward speed: reversing flips the sign of the yaw rate a given
+  // steering angle produces.
+  if (!steer_cmd_ || std::abs(forward) < config_.steer_min_speed_mps) {
+    mismatch_since_.reset();
+    steer_fault_ = false;
+    return;
+  }
+  const double expected = forward * std::tan(*steer_cmd_) / config_.wheelbase_m;
+  const double tol =
+    std::max(config_.steer_yaw_rate_tol, config_.steer_rel_tol * std::abs(expected));
+  if (std::abs(yaw_rate - expected) <= tol) {
+    mismatch_since_.reset();
+    steer_fault_ = false;
+    return;
+  }
+  if (!mismatch_since_ || *mismatch_since_ > now) {
+    mismatch_since_ = now;
+  }
+  steer_fault_ = now - *mismatch_since_ >= config_.steer_window_s;
+}
+
+double SafetyMonitor::age(std::optional<double> last, double now) const
+{
+  // Never having heard a topic counts from startup, so a sensor that never
+  // comes up is stale rather than silently ignored.
+  const double age = now - last.value_or(start_);
+  // A clock that jumped backwards (a sim reset) leaves every stored time in
+  // the future. Treat that as stale, not as perfectly fresh.
+  return age < 0 ? std::numeric_limits<double>::infinity() : age;
+}
+
+double SafetyMonitor::perception_lag(double now) const
+{
+  const double map_age = age(last_cone_map_, now);
+  if (!config_.monitor_lidar || !last_lidar_) {
+    return map_age;
+  }
+  // check() reports a stale LiDAR first, so the cloud's age is finite.
+  return map_age - age(last_lidar_, now);
+}
+
+Fault SafetyMonitor::check(double now)
+{
+  const bool diverged = diverged_ || diverged_seen_;
+  const bool outside = outside_ || outside_seen_;
+  const bool cmd_invalid = cmd_invalid_ || cmd_invalid_seen_;
+  diverged_seen_ = false;
+  outside_seen_ = false;
+  cmd_invalid_seen_ = false;
+
+  if (age(last_odom_, now) > config_.odom_timeout_s) {
+    return Fault::ODOM_STALE;
+  }
+  if (diverged) {
+    return Fault::EKF_DIVERGED;
+  }
+  // A dead sensor explains the estimate drifting, so it ranks next.
+  if (config_.monitor_imu && age(last_imu_, now) > config_.imu_timeout_s) {
+    return Fault::IMU_STALE;
+  }
+  if (config_.monitor_wheels && age(last_wheels_, now) > config_.wheel_timeout_s) {
+    return Fault::WHEEL_STALE;
+  }
+  // Only while armed: before the first status the manager is still starting,
+  // and after FINISHED or EMERGENCY the car is already stopped.
+  if (mission_armed_ && age(last_mission_, now) > config_.mission_timeout_s) {
+    return Fault::MISSION_STALE;
+  }
+  if (age(last_cmd_, now) > config_.cmd_timeout_s) {
+    return Fault::CMD_STALE;
+  }
+  if (cmd_invalid) {
+    return Fault::CMD_INVALID;
+  }
+  if (config_.monitor_lidar && age(last_lidar_, now) > config_.lidar_timeout_s) {
+    return Fault::LIDAR_STALE;
+  }
+  // Only while DRIVING: a map that never came or stopped before the car
+  // moves would otherwise withhold the heartbeat READY waits for.
+  if (
+    config_.monitor_perception && driving_ && perception_lag(now) > config_.perception_timeout_s) {
+    return Fault::PERCEPTION_STALE;
+  }
+  if (outside) {
+    return Fault::GEOFENCE;
+  }
+  if (config_.require_steer_measurement || last_steer_measured_) {
+    if (angle_fault_ || age(last_steer_measured_, now) > config_.steer_angle_timeout_s) {
+      return Fault::STEER_TRACKING;
+    }
+  } else if (steer_fault_) {
+    return Fault::STEER_TRACKING;
+  }
+  return Fault::NONE;
+}
+
+}  // namespace lhr_safety

@@ -31,6 +31,7 @@ from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_cpp.impl_switch import impl_argument
 from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
 import yaml
@@ -740,9 +741,14 @@ def _launch_setup(context: LaunchContext):
     # ----- Safety monitor -----
     safety_nodes = []
     if safety_on:
+        # lhr_cpp's switch (#380): both take the same node name, topics and
+        # parameters. Picked here rather than with impl_executable's
+        # substitutions, so the executable is a plain name like every other
+        # node's, which the launch tests read.
+        safety_impl = context.launch_configurations.get('safety_impl', 'cpp')
         safety_nodes.append(Node(
             package='lhr_safety',
-            executable='safety_node',
+            executable='safety_node_cpp' if safety_impl == 'cpp' else 'safety_node',
             name='safety_node',
             parameters=[{
                 # Follows the perception mode rather than being an argument:
@@ -1054,6 +1060,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'safety', default_value='false',
             description='Run safety_node: trips the mission on stack faults'),
+        # The C++ port (#380) by default; python runs the node it replaced.
+        impl_argument('safety', default='cpp'),
         # READY waits until safety's heartbeat has been steady this long
         DeclareLaunchArgument('safety_settle_s', default_value='2.0'),
         DeclareLaunchArgument('safety_lidar_timeout_s', default_value='0.3'),

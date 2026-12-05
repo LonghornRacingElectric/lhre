@@ -80,6 +80,11 @@ Environment variables pick the matrix: `SEEDS` (`1 2 3 4 5`), `REPEATS` (3),
 `BASELINE` (0; 1 adds one truth-stack run per seed, for comparison only),
 `RUN_S` (180 sim seconds), `SETTLE_S` (5 sim seconds), `HANG_S` (60 wall
 seconds), `OUT` and `EXTRA` (more launch arguments, split on whitespace).
+`RECORD_TOPICS` (empty) adds topics to every bag, each once: a C++ port
+records its node's inputs this way so the
+[parity harness](../../../ros2/src/lhr_cpp/README.md#parity-harness) can
+replay them. It changes no run, so the campaign still counts, and it refuses
+a name without its leading slash, which ros2 bag would skip without a word.
 `IMU_SEED` (1) is the first Gazebo random seed. One sequence covers regular
 autocross, extreme and imported courses, acceleration and skidpad in plan
 order. Optional truth baselines do not consume draws, and track `seed` stays

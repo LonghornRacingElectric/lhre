@@ -20,6 +20,18 @@ skips dot folders, `bazel-*`, `node_modules`, `out`, `site` and submodules
 such as `simulation/bobsim`. The script owns both stub folders. It removes each file there that no skill
 matches. Do not edit the stubs by hand.
 
+Before it writes or checks a stub, the script checks the skill's frontmatter
+against the [Agent Skills spec](https://agentskills.io/specification). An
+agent can skip a skill with a bad value and give no warning. The script fails
+if:
+
+- `name` is not the same as the folder name.
+- `name` has more than 64 characters, or has characters other than
+  lowercase letters, numbers and single hyphens between them.
+- `description` is missing or empty, or has more than 1,024 characters.
+
+It does not check how well a skill is written.
+
 ## Commands
 
 Run these from the repo root.

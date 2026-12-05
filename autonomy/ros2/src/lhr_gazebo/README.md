@@ -654,7 +654,9 @@ The matrix runner and scoring are in
 on stale odometry, commands or LiDAR, a diverged EKF, a planner cone map
 that stops advancing, leaving the geofence, or a measured steering angle
 that does not follow the command. It is off by default while the thresholds
-are tuned; each one is a `safety_*` launch argument. See
+are tuned; each one is a `safety_*` launch argument. `safety_impl` picks
+the implementation: `cpp` (the default, the C++ port from #380) or `python`,
+with the same node name, topics and parameters. See
 [lhr_safety](../lhr_safety/README.md).
 
 With safety on, the mission manager also waits for the safety heartbeat to

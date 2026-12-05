@@ -37,6 +37,8 @@
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <exec_depend>lhr_safety</exec_depend>
+  <!-- safety_impl:=python|cpp (lhr_cpp.impl_switch). -->
+  <exec_depend>lhr_cpp</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

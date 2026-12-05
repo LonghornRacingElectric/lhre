@@ -23,6 +23,22 @@ checked_plan() {  # print the caller's plan(), or refuse: never half of one
     printf '%s\n' "$lines"
 }
 
+recorded_topics() {  # print the runner's topics ($1) plus RECORD_TOPICS, once each
+    # RECORD_TOPICS adds topics to every bag, such as a C++ port's inputs for
+    # the parity harness (lhr_cpp's README). It only adds to the recording,
+    # so the campaign still counts. A name without its leading slash would
+    # record nothing and say nothing, so it is refused.
+    local topic out=''
+    for topic in $1 ${RECORD_TOPICS:-}; do
+        if ! [[ $topic =~ ^/[A-Za-z0-9_/]+$ ]]; then
+            echo "RECORD_TOPICS: '$topic' is not an absolute topic name" >&2
+            return 2
+        fi
+        [[ " $out " == *" $topic "* ]] || out="$out${out:+ }$topic"
+    done
+    printf '%s\n' "$out"
+}
+
 gate_stack() {  # print stack.args as one line of launch arguments
     local file=${GATE_STACK_FILE:-$(dirname "${BASH_SOURCE[0]}")/stack.args}
     local line args=''

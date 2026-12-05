@@ -156,17 +156,35 @@ def test_node_feeds_the_sensors_and_mission_status_to_the_monitor(monkeypatch):
         rclpy.shutdown()
 
 
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'safety_node_cpp'), ('cpp', 'safety_node_cpp'), ('python', 'safety_node')])
+def test_safety_impl_swaps_only_the_executable(monkeypatch, impl, executable):
+    # The C++ port is the default (#380). Both get the same node name and
+    # parameters, which the shell declares as the Python node does.
+    overrides = {'safety_impl': impl} if impl else {}
+    context, nodes = _launch(monkeypatch, safety='true', perception='lidar', **overrides)
+    (node,) = nodes
+    assert node.node_executable == executable
+    py_context, (python,) = _launch(monkeypatch, safety='true', perception='lidar',
+                                    safety_impl='python')
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('impl', ['python', 'cpp'])
 @pytest.mark.parametrize('overrides, topic', [
     ({'perception': 'sim'}, '/lhr/sensor/cones_detected'),
     ({'perception': 'lidar'}, '/lhr/sensor/cones_detected'),
     ({'perception': 'lidar', 'enable_stereo_camera': 'true',
       'enable_camera_lidar_fusion': 'true'}, '/lhr/perception/cones_classified'),
 ])
-def test_safety_watches_the_cone_map_the_planner_reads(monkeypatch, overrides, topic):
-    context, nodes = _launch(monkeypatch, everything=True, safety='true', **overrides)
+def test_safety_watches_the_cone_map_the_planner_reads(monkeypatch, overrides, topic, impl):
+    context, nodes = _launch(monkeypatch, everything=True, safety='true', safety_impl=impl,
+                             **overrides)
+    safety = 'safety_node_cpp' if impl == 'cpp' else 'safety_node'
     params = {n.node_executable: evaluate_parameters(context, n._Node__parameters)[0]
-              for n in nodes if n.node_executable in ('safety_node', 'track_builder')}
-    assert params['safety_node']['cone_topic'] == topic
+              for n in nodes if n.node_executable in (safety, 'track_builder')}
+    assert params[safety]['cone_topic'] == topic
     # Without a cone_topic, track_builder reads its own default: the detector's.
     assert params['track_builder'].get('cone_topic', '/lhr/sensor/cones_detected') == topic
 
