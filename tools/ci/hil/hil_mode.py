@@ -2,9 +2,11 @@
 """hil-mode: how much of hil the CI runner may take from everything else.
 
     hil-mode             show the mode and ci.slice's limits
-    hil-mode idle        default: CI uses every idle core at a low weight
-    hil-mode campaign    CI gets only cycles nothing else wants
-    hil-mode quiet       CI stays on NUMA node 1, for timing runs on node 0
+    hil-mode idle        default: CI uses every idle thread, and about 11%
+                         of hil when everything is busy
+    hil-mode campaign    the same limits, named for scripts that start one
+    hil-mode quiet       CI stays on NUMA node 1, for official gate campaigns
+                         and timing runs pinned to node 0
 
 setup.sh installs this as /usr/local/bin/hil-mode. The settings are runtime
 only, so a reboot returns to idle. It re-runs itself under sudo when needed.
@@ -19,24 +21,24 @@ SLICE = "ci.slice"
 STATE = Path("/run/hil-mode")
 NODE1_CPUS = Path("/sys/devices/system/node/node1/cpulist")
 MODES = ("idle", "campaign", "quiet")
-# Matches ci.slice. Weight only matters when CPUs are contended: against a
-# sim's default 100, CI gets about a tenth.
-IDLE_WEIGHT = "10"
+# Matches ci.slice. Weight only matters when CPUs are contended: against the
+# campaign containers' default 100, CI is guaranteed about 11% of hil.
+WEIGHT = "12"
 SHOWN = ("CPUWeight", "AllowedCPUs", "AllowedMemoryNodes", "MemoryMax", "MemoryCurrent")
 
 
 def properties(mode, node1_cpus):
     """The ci.slice properties a mode sets. Every mode sets every property,
     so switching never leaves an earlier mode's limit behind."""
-    if mode == "idle":
-        return [f"CPUWeight={IDLE_WEIGHT}", "AllowedCPUs=", "AllowedMemoryNodes="]
-    if mode == "campaign":
-        # cpu.idle: the kernel runs CI only when nothing else is runnable.
-        return ["CPUWeight=idle", "AllowedCPUs=", "AllowedMemoryNodes="]
+    if mode in ("idle", "campaign"):
+        # Not cpu.idle for campaigns: with only idle cycles, a job beside a
+        # busy campaign starved and hit its timeout (12/5). The weight keeps
+        # CI moving at a share the campaign can afford.
+        return [f"CPUWeight={WEIGHT}", "AllowedCPUs=", "AllowedMemoryNodes="]
     if mode == "quiet":
         if not node1_cpus:
             raise ValueError("quiet needs NUMA node 1, and this host has none")
-        return [f"CPUWeight={IDLE_WEIGHT}", f"AllowedCPUs={node1_cpus}", "AllowedMemoryNodes=1"]
+        return [f"CPUWeight={WEIGHT}", f"AllowedCPUs={node1_cpus}", "AllowedMemoryNodes=1"]
     raise ValueError(f"unknown mode {mode!r}: use one of {', '.join(MODES)}")
 
 
@@ -46,11 +48,6 @@ def set_mode(mode):
     subprocess.run(["systemctl", "set-property", "--runtime", SLICE, *props], check=True)
     STATE.write_text(mode + "\n")
     print(f"hil-mode: {mode} ({' '.join(props)})")
-    if mode == "campaign":
-        print(
-            "hil-mode: CI jobs now get only idle cycles and can time out beside a busy campaign.\n"
-            "  For a long one: gh variable set AUTONOMY_RUNNER --body github -R LonghornRacingElectric/lhre"
-        )
 
 
 def show():

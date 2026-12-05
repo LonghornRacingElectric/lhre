@@ -437,8 +437,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
     runs-on: ${{ needs.changes.outputs.autonomy_hil == 'true' && fromJSON('["self-hosted", "hil"]') || 'ubuntu-latest' }}
-    # Twice the slowest run seen on GitHub's runner. A job on hil starved by a
-    # campaign in `hil-mode campaign` can still hit it (tools/ci/hil/README.md).
+    # Twice the slowest run seen on GitHub's runner; a hung job shouldn't hold
+    # hil's runner longer than that.
     timeout-minutes: 40
     # Pinned by digest so a new upstream image can't change a PR's result
     # without a commit here. To update, take the jazzy-ros-base digest from

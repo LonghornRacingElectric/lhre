@@ -102,16 +102,19 @@ class HilModeTest(unittest.TestCase):
             self.assertEqual(self.names(mode), ["CPUWeight", "AllowedCPUs", "AllowedMemoryNodes"], mode)
 
     def test_idle_is_the_boot_default(self):
-        self.assertEqual(hil_mode.properties("idle", self.NODE1), ["CPUWeight=10", "AllowedCPUs=", "AllowedMemoryNodes="])
-        self.assertIn(f"CPUWeight={hil_mode.IDLE_WEIGHT}\n", read("tools/ci/hil/ci.slice"))
+        self.assertEqual(hil_mode.properties("idle", self.NODE1), ["CPUWeight=12", "AllowedCPUs=", "AllowedMemoryNodes="])
+        self.assertIn(f"CPUWeight={hil_mode.WEIGHT}\n", read("tools/ci/hil/ci.slice"))
 
-    def test_campaign_gives_ci_only_spare_cycles(self):
-        self.assertEqual(hil_mode.properties("campaign", self.NODE1)[0], "CPUWeight=idle")
+    def test_campaign_keeps_a_guaranteed_ci_share(self):
+        # cpu.idle (CPUWeight=idle) starved a job beside a busy campaign into
+        # its timeout on 12/5; CI keeps its weight instead.
+        self.assertEqual(hil_mode.properties("campaign", self.NODE1), hil_mode.properties("idle", self.NODE1))
+        self.assertNotIn("CPUWeight=idle", hil_mode.properties("campaign", self.NODE1))
 
     def test_quiet_keeps_ci_on_node_1(self):
         self.assertEqual(
             hil_mode.properties("quiet", self.NODE1),
-            ["CPUWeight=10", "AllowedCPUs=12-23,36-47", "AllowedMemoryNodes=1"],
+            ["CPUWeight=12", "AllowedCPUs=12-23,36-47", "AllowedMemoryNodes=1"],
         )
 
     def test_quiet_needs_a_second_node(self):

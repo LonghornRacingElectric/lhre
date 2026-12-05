@@ -22,9 +22,12 @@ while the repo variable `AUTONOMY_RUNNER` is `github`, stay on
 contributor's workflow runs.
 
 On hil the runner is its own user with rootless Docker, and its whole
-systemd manager runs in a top-level `ci.slice` with a low CPU weight and a
-16 GB memory cap, so CI takes idle cores and yields to sims. A `hil-mode`
-command tightens that for campaigns and timing runs. A per-user nftables
+systemd manager runs in a top-level `ci.slice` with a 16 GB memory cap and
+CPU weight 12 against the campaign containers' 100. CI takes every idle
+thread, and under a campaign that wants them all it keeps a guaranteed
+share of about 11%, so jobs finish without anyone switching anything. A
+`hil-mode quiet` command confines CI to the second socket for official gate
+campaigns and timing runs. A per-user nftables
 rule keeps the runner and its containers off the tailnet, the LAN and hil's
 own services. The job uses an image with its dependencies baked in, served
 from a registry only hil can reach. The
@@ -47,11 +50,17 @@ from a registry only hil can reach. The
 - **Hard CPU split (CI on fixed cores):** wastes hil's idle cores whenever
   nothing else runs, which is most of the time. `hil-mode quiet` keeps a
   hard split for the runs that need it.
+- **CI on idle cycles only (`cpu.idle`) during campaigns:** protects a
+  campaign completely, but the first job on hil, beside an 8-worker fault
+  campaign, built in 15 minutes and hit its 40-minute timeout in the tests.
+  Sending jobs to GitHub by hand for every long campaign was the
+  alternative; a fixed share that campaigns can afford won.
 
 ## Consequences
 
 Same-repo PRs get the job in a few minutes, and hil's idle cores do useful
-work. hil is now on CI's critical path: when it's down, someone sets
+work. A campaign gives up about 11% of hil while a CI job runs beside it.
+hil is now on CI's critical path: when it's down, someone sets
 `AUTONOMY_RUNNER=github` or autonomy PRs queue. Anyone with write access
 can run code on hil through a workflow, inside the fence above, so write
 access is now also access to hil's CPUs and the internet from hil. Fork PRs

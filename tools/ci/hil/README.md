@@ -36,7 +36,7 @@ installed copies.
 | ----- | ----- | --- |
 | `gha-runner` user | `/home/gha-runner` | Never `electric`, which has passwordless sudo. Not in the `docker` group, which is root on hil. No password. |
 | Rootless Docker | the user's `docker.service` (systemd user unit), data in `~/.local/share/docker` | A job's root is `gha-runner`, not hil's root. The system Docker that campaigns use is untouched. |
-| `ci.slice` | [`ci.slice`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.slice), [`runner-manager.conf`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/runner-manager.conf) | The user's whole systemd manager (runner, Docker, job containers) runs here, beside `system.slice` where campaign containers run: CPU weight 10 against their 100, 16 GB memory cap, no swap. |
+| `ci.slice` | [`ci.slice`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.slice), [`runner-manager.conf`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/runner-manager.conf) | The user's whole systemd manager (runner, Docker, job containers) runs here, beside `system.slice` where campaign containers run: CPU weight 12 against their 100, 16 GB memory cap, no swap. |
 | Egress firewall | [`egress.nft`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/egress.nft) as `/etc/gha-runner/egress.nft`, loaded by `gha-runner-egress.service` | The user, and so every job, reaches the internet only: no tailnet, no LAN, no IPv6, no hil service but DNS. The runner's manager won't start without it. |
 | Local registry | container `ci-registry`, `127.0.0.1:5000` | The runner always pulls a job's image, so hil's image has to come from a registry. |
 | CI image | [`ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile) | The fallback's ROS image with every rosdep dependency and ccache installed. |
@@ -50,28 +50,27 @@ would need a repo-admin credential stored on hil.
 
 ## Sharing hil with sims: `hil-mode`
 
-CI never goes offline; `hil-mode` sets how much it may take. Run it as
-`electric` (it uses sudo):
+CI never goes offline, and it never waits on a campaign: `ci.slice` has CPU
+weight 12 against the campaign containers' default 100, so when a campaign
+keeps every thread busy CI still gets about 11% of hil (roughly 5 threads),
+and when it doesn't CI takes every idle thread. `hil-mode` changes where CI
+may run. Run it as `electric` (it uses sudo):
 
 ```bash
 hil-mode            # show the mode and ci.slice's limits
-hil-mode idle       # default: every idle core, a tenth of a sim's share under contention
-hil-mode campaign   # only cycles nothing else wants (cpu.idle)
-hil-mode quiet      # only NUMA node 1 (CPUs 12-23, 36-47), for timing runs pinned to node 0
+hil-mode idle       # default: all 48 threads at weight 12
+hil-mode campaign   # the same limits, named for scripts that start a campaign
+hil-mode quiet      # only NUMA node 1 (CPUs 12-23, 36-47), for official gate campaigns and timing runs pinned to node 0
 ```
 
 The setting lasts until the next `hil-mode` or reboot (back to idle). Use
-`campaign` for gate and fault campaigns, `quiet` for anything whose timing
-you'll report, and go back to `idle` after.
+`quiet` for official gate campaigns and anything whose timing you'll report,
+and go back to `idle` after. Ordinary campaigns need no switch.
 
-`campaign` protects the campaign, not CI. A job gets only the cycles the
-campaign leaves idle, and a campaign that keeps every thread busy leaves
-almost none: on 12/5, beside an 8-worker fault campaign (load about 120),
-the job's build took 15 minutes and its tests hit the 40-minute timeout.
-For a campaign that long, send the job to GitHub for its duration with
-`AUTONOMY_RUNNER` ([below](#running-it)) and delete the variable after.
-`idle` instead lets a job finish beside a campaign, at the cost of about a
-tenth of hil while the job runs.
+Campaign mode once gave CI only idle cycles (`cpu.idle`). On 12/5, beside an
+8-worker fault campaign (load about 120), that starved the job: its build
+took 15 minutes and its tests hit the 40-minute timeout. The weight
+replaced it. CAMPAIGN_COST
 
 ## Running it
 
