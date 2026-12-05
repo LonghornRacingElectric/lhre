@@ -39,6 +39,12 @@ the exit lane still DRIVING. `test/test_skidpad_completion.py` covers the
 sequence, the wrong order, the layout and DRIVING preconditions, and a trip
 and reset mid-sequence against a stand-in for the planner's count.
 
+The decisions live in `mission_core.py`'s `MissionCore`, free of ROS: the
+node feeds it each message and its clock's nanoseconds, publishes each tick's
+state, and logs the notes the core returns. The unit tests drive the core
+directly, so they need no ROS context
+([#379](https://github.com/LonghornRacingElectric/lhre/issues/379)).
+
 Run it through [the demo launcher](../lhr_demo/README.md), or use
 `ros2 run lhr_mission_manager mission_manager` in a built ROS workspace.
 
