@@ -23,9 +23,11 @@ and trip every fault matrix case with it, and what does it cost on the Orin?
   0.015 m and its EKF error within 0.003 m of the Python run with the same
   seed and repeat; the three repeats of one seed spread up to 0.019 m.
 - **Every fault trips as it should with the C++ node.** The fault matrix
-  passes, 71 of 71: each of the 11 faults is caught by its expected check at
-  3, 5 and 8 m/s, within its trip limit and the PDR stopping distance, and
-  the 5 clean laps never trip. The Python node passes the same matrix, 71
+  passes, 71 of 71: each of the 11 faults is caught by its expected check in
+  the 3, 5 and 8 m/s tiers, within its trip limit and the PDR stopping
+  distance, and the 5 clean laps never trip. `geofence` trips at about
+  6 m/s in the 8 m/s tier, because the car reaches the fence before it
+  reaches full speed. The Python node passes the same matrix, 71
   of 71, caught by the same checks as C++ with trip latencies within
   0.05 s. Those gaps come from the runs, not the nodes: on the same inputs
   the two trip on the same tick. `steer_freeze` differs by up to 0.18 s,
