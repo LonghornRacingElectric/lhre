@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from common.damper_curves import resolve_damper_curve
+from common import damper_curves
 
 AXLES = ("front", "rear")
 NEAR_MISS = 0.85
@@ -35,7 +35,7 @@ AXLE_KEYS = ("wheel", "tire", "suspension", "steering", "actuation", "masses")
 WHEEL_KEYS = ("radius_m", "rim_radius_ratio", "rim_width_ratio", "toe_deg", "camber_deg")
 STEERING_KEYS = ("rack_pickup_m", "rack_travel_per_rev_m")
 ACTUATION_KEYS = ("rod_to", "rod_mount_m", "shock", "bellcrank", "stabar")
-SHOCK_KEYS = ("mount_m", "spring_table", "free_length_m", "damper_table")
+SHOCK_KEYS = ("mount_m", "spring_table", "free_length_m", "damper", "damper_table", "damper_by_side")
 BELLCRANK_KEYS = ("pivot_m", "axis", "pickups_m", "order")
 STABAR_KEYS = ("arm_end_m", "bar_end_m", "rate_n_m_per_rad")
 MASS_KEYS = ("mass_kg", "cg_m", "inertia_kg_m2")
@@ -345,7 +345,13 @@ def _check_actuation(c: _Checks, side: Mapping[str, Any], axle: str, architectur
             if key not in shock:
                 c.add(_join(shock_path, key), "missing_key", "is missing.")
         try:
-            resolve_damper_curve(shock)
+            resolve_axle = getattr(damper_curves, "resolve_axle_damper_curves", None)
+            if resolve_axle is not None:
+                resolve_axle(shock)
+            elif "damper_by_side" in shock:
+                raise ValueError("BobSim needs corner damper support to read damper_by_side.")
+            else:
+                damper_curves.resolve_damper_curve(shock)
         # TypeError: BobSim sorts unknown damper keys, which fails on a YAML
         # node mixing int and string keys. A missing dataset file or a broken
         # BobSim checkout is not a vehicle error, so it still raises.
