@@ -28,6 +28,7 @@ nav:
       - ADR-018 Windows Shell-Free: docs/architecture/018-windows-shell-free.md
       - ADR-019 HIL Job Service: docs/architecture/019-hil-job-service.md
       - ADR-020 C++ Node Packages: docs/architecture/020-cpp-node-packages.md
+      - ADR-021 CI Runner on hil: docs/architecture/021-hil-ci-runner.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
@@ -66,6 +67,7 @@ nav:
       - Coverage: tools/coverage/README.md
       - Prebuilt protoc: tools/protoc/README.md
       - CI Helpers: tools/ci/README.md
+      - CI Runner on hil: tools/ci/hil/README.md
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md

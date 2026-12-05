@@ -29,6 +29,7 @@ three years after everyone who made the decision graduated.
 | [018](018-windows-shell-free.md) | Windows builds are shell-free; no MSYS2 or Git Bash | Accepted |
 | [019](019-hil-job-service.md) | PM2 dashboard and restricted SSH runner for HIL jobs | Accepted |
 | [020](020-cpp-node-packages.md) | On-car autonomy nodes are C++ cores in component shells, one package per node | Accepted |
+| [021](021-hil-ci-runner.md) | The autonomy CI job runs on a self-hosted runner on hil | Accepted |
 
 ## ADRs vs. READMEs
 
