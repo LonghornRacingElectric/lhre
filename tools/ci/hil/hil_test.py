@@ -135,6 +135,8 @@ class HostFenceTest(unittest.TestCase):
             self.assertIn(net, rules)
         self.assertIn('oifname "tailscale0" reject', rules)
         self.assertIn("meta nfproto ipv6 reject", rules)
+        # hil's own services are off limits but DNS and the CI image registry.
+        self.assertIn('oifname "lo" ip daddr 127.0.0.1 tcp dport 5000 accept', rules)
         self.assertIn('oifname "lo" reject', rules)
 
     def test_runner_runs_in_ci_slice_and_only_behind_the_firewall(self):
