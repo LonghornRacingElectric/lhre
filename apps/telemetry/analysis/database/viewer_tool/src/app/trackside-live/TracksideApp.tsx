@@ -1,4 +1,6 @@
 'use client';
+
+import { readingAges, STALE_AFTER_MS } from "@/lib/query/latest";
 import './trackside.css';
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
@@ -672,6 +674,8 @@ function App() {
     }
     return out;
   }, [liveState.samples]);
+  const [lastKnown, setLastKnown] = useState<(Extract<LiveStreamEvent, {type: "latest"}> & {received_at_ms: number}) | null>(null);
+  useEffect(() => setLastKnown(null), [source]);
   const filteredLiveLastSample = filteredLiveSamples.at(-1) ?? liveState.lastSample;
   const filteredLiveState = useMemo<LiveSessionState>(() => ({
     ...liveState,
@@ -679,6 +683,7 @@ function App() {
     previousSample: filteredLiveSamples.length > 1 ? filteredLiveSamples[filteredLiveSamples.length - 2] : liveState.previousSample,
     samples: filteredLiveSamples,
   }), [liveState, filteredLiveLastSample, filteredLiveSamples]);
+  const displaySample = source === "artemis" && lastKnown ? lastKnown.sample : filteredLiveState.lastSample;
   const bestLap = useMemo(() => liveState.laps.reduce<LiveLap | null>((best, lap) => (!best || lap.durationMs < best.durationMs ? lap : best), null), [liveState.laps]);
   // Most recently completed lap — drives the hero "Last lap" (net + time) tile.
   const lastLap = liveState.laps.length ? liveState.laps[liveState.laps.length - 1] : null;
@@ -725,7 +730,7 @@ function App() {
     const lapTemps = selectedLaps
       .map((lap) => lap.maxCellTempC)
       .filter((t): t is number => t != null && Number.isFinite(t));
-    const currentTemp = maxCellTempFor(filteredLiveState.lastSample);
+    const currentTemp = maxCellTempFor(displaySample);
     if (lapTemps.length < 2 || currentTemp == null) {
       return { ready: false as const, lapTemps, currentTemp };
     }
@@ -737,7 +742,7 @@ function App() {
       ? currentTemp + slopeDegPerLap * lapsRemainingPlan
       : null;
     return { ready: true as const, lapTemps, currentTemp, slopeDegPerLap, projectedFinishTemp };
-  }, [selectedLaps, filteredLiveState.lastSample, lapsRemainingPlan]);
+  }, [selectedLaps, displaySample, lapsRemainingPlan]);
 
   // Headline budget: how much you can spend on EACH remaining lap from here.
   // Over-use shrinks remaining Wh → this drops; under-use grows it → this rises.
@@ -810,11 +815,9 @@ function App() {
     return () => window.clearInterval(id);
   }, [recordingStartMs]);
   const recordingElapsedMs = recordingStartMs == null ? 0 : Math.max(0, recordingNowMs - recordingStartMs);
-  const liveTorqueNm = torqueFeedbackNmFor(filteredLiveState.lastSample);
+  const liveTorqueNm = torqueFeedbackNmFor(displaySample);
   // Driver inputs for the hero (throttle %, front brake psi, steering °).
-  const heroControls = useMemo(() => driverControls(filteredLiveState.lastSample, torqueParamSet), [filteredLiveState.lastSample, torqueParamSet]);
-  const liveBadgeLabel = liveState.lastSample ? "Live" : liveState.connected ? "Listening" : liveState.running ? "Connecting" : "Standby";
-  const liveBadgeClass = liveState.lastSample ? "liveBadge liveOn" : liveState.connected ? "liveBadge liveListening" : liveState.running ? "liveBadge liveConnecting" : "liveBadge";
+  const heroControls = useMemo(() => driverControls(displaySample, torqueParamSet), [displaySample, torqueParamSet]);
 
   // ── Real liveness ───────────────────────────────────────────────────────────
   // Artemis sample time prevents replayed backlog from appearing fresh.
@@ -830,6 +833,15 @@ function App() {
     return () => window.clearInterval(id);
   }, []);
   const dataAgeMs = lastDataAtMs == null ? null : Math.max(0, liveNowMs - lastDataAtMs);
+  const signalAges = lastKnown ? readingAges(lastKnown.field_times_ms, lastKnown.evaluated_at_ms + Math.max(0, liveNowMs-lastKnown.received_at_ms)) : [];
+  const staleReadings = signalAges.filter(reading => reading.stale);
+  const hasFreshData = lastKnown ? signalAges.some(reading => !reading.stale) : dataAgeMs != null && dataAgeMs < STALE_AFTER_MS;
+  const liveBadgeLabel = hasFreshData ? "Live" : displaySample ? "Stale" : liveState.connected ? "Listening" : liveState.running ? "Connecting" : "Standby";
+  const liveBadgeClass = hasFreshData ? "liveBadge liveOn" : liveState.connected ? "liveBadge liveListening" : liveState.running ? "liveBadge liveConnecting" : "liveBadge";
+  const readingStatus = lastKnown ? <details className="freshTag" title="Each value retains its original observation time. Stale readings are display-only.">
+    <summary>Last known: {staleReadings.length} stale{lastKnown.coverage === "persisted_only" ? " · stored data only" : ""}</summary>
+    <ul>{signalAges.map(reading => <li key={reading.signal}>{reading.signal}: {reading.stale ? "STALE" : "fresh"} · {(reading.ageMs/1000).toFixed(1)} s old · {new Date(reading.stamp).toLocaleTimeString()}</li>)}</ul>
+  </details> : null;
   // Last GPS coordinate we saw + when it last changed, for the Live Position
   // readout's freshness (see gpsFixAgeMs).
   const lastGpsFixRef = useRef<{ lat: number; lon: number; at: number } | null>(null);
@@ -846,16 +858,16 @@ function App() {
   const uplink: "idle" | "connecting" | "waiting" | "live" | "stale" | "down" =
     source === "artemis" && liveState.running && gatewayFreshness?.ready === false ? "connecting"
       : source === "artemis" && liveState.running && (gatewayFreshness?.kafka_lag_messages ?? 0) > 0 ? "stale"
-      : dataAgeMs != null && dataAgeMs < 3500
+      : dataAgeMs != null && dataAgeMs < STALE_AFTER_MS
       ? "live"
       : dataAgeMs != null && dataAgeMs < 12000
         ? "stale"
         : dataAgeMs != null
-          ? (liveState.running ? "down" : "idle") // had data, now silent
+          ? (liveState.running ? (liveState.connected ? "waiting" : "down") : "idle") // silence is not a transport failure
           : !liveState.running
             ? "idle"
             : waitingForMs > 12000
-              ? "down" // never got data after 12s of running — car is off
+              ? (liveState.connected ? "waiting" : "down")
               : liveState.connected
                 ? "waiting"
                 : "connecting";
@@ -2305,20 +2317,25 @@ function App() {
   }
 
   function handleLiveEvent(event: LiveStreamEvent) {
+    if (event.type === "latest") {
+      setLastKnown({...event, received_at_ms: Date.now()});
+      if (event.live) setGatewayFreshness(event.live);
+      return;
+    }
     if (event.type === "status") {
       if (event.live) setGatewayFreshness(event.live);
-      if (!event.ok) {
+      if (!event.ok && !event.recoverable) {
         liveSourceRef.current?.close();
         liveSourceRef.current = null;
       }
       setLiveState((prev) => ({
         ...prev,
         running: prev.running,
-        connected: event.ok,
+        connected: event.ok || !!event.recoverable,
         status: event.ok ? event.message : `${event.message}${event.detail ? ` ${event.detail}` : ""}`,
         topic: event.topic || prev.topic,
       }));
-      if (!event.ok) scheduleLiveReconnect();
+      if (!event.ok && !event.recoverable) scheduleLiveReconnect();
       return;
     }
     if (event.type === "heartbeat") {
@@ -3045,7 +3062,7 @@ function App() {
       <section className="driveView" aria-label="Drive view">
         <div className="driveChips">
           <button className="tool driveFull" onClick={() => setPhoneFull(true)}>Full view</button>
-          <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>
+          <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>{readingStatus}
           <span className="freshTag"><span className={`dot ${gpsTag.dot}`} /> {gpsTag.label}</span>
           {isMirror ? (
             <>
@@ -3607,7 +3624,7 @@ function App() {
                 ) : (
                   <span className={liveBadgeClass}><Radio size={14} /> {liveBadgeLabel}</span>
                 )}
-                <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>
+                <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>{readingStatus}
                 <span className="freshTag" title={sfGateDefined ? "GPS auto-lap detection is active and backs up the manual Log Lap button" : "Define a start/finish gate in Track Builder to enable GPS auto-lap"}>
                   <span className={`dot ${gpsTag.dot}`} /> {gpsTag.label}
                 </span>
@@ -3870,8 +3887,8 @@ function App() {
                 />
                 <ManualLapEntry disabled={isMirror} onAdd={addManualLap} />
               </Panel>
-              <PackStatusPanel state={liveState} displayState={filteredLiveState} soeCutoffCellV={soeCutoffCellV} />
-              <CellThermalsPanel sample={filteredLiveState.lastSample} />
+              <PackStatusPanel state={liveState} displayState={{...filteredLiveState, lastSample: displaySample, previousSample: lastKnown ? null : filteredLiveState.previousSample}} soeCutoffCellV={soeCutoffCellV} />
+              <CellThermalsPanel sample={displaySample} />
               {/* Live energy-plan tiles: used vs remaining + laps done/left +
                   live per-lap budget that recomputes from energy used each
                   completed lap. Configured up in Live Setup; surfaced here
@@ -3900,7 +3917,7 @@ function App() {
                   ) : null}
                 </Panel>
               ) : null}
-              <TractionControlPanel sample={filteredLiveState.lastSample} />
+              <TractionControlPanel sample={displaySample} />
             </div>
             <div className="liveMainColumn">
               {/* Primary glance: battery thermals + vitals up top. */}
@@ -3916,7 +3933,7 @@ function App() {
                 <VitalsWindowChart state={filteredLiveState} windowS={energyWindowS} />
               </Panel>
               {/* Cool-to-see, lower priority — kept visible but below the glance set. */}
-              <DriverControlsPanel sample={filteredLiveState.lastSample} torqueParamSet={torqueParamSet} />
+              <DriverControlsPanel sample={displaySample} torqueParamSet={torqueParamSet} />
               {/* Diagnostics & charts — collapsed by default so the glance panels
                   fit without scrolling. Live Data (right rail) collapses too. */}
               <button
@@ -3945,7 +3962,7 @@ function App() {
                   </Panel>
                   {/* Non-battery temps (motor/inverter/coolant) — battery is the
                       thermal priority; these live in diagnostics. */}
-                  <TempsStatusPanel sample={filteredLiveState.lastSample} />
+                  <TempsStatusPanel sample={displaySample} />
                 </>
               ) : null}
               {/* Live Position — re-enabled now that chudpi/GPS is reliable. Kept
@@ -3968,7 +3985,7 @@ function App() {
                 </div>
                 <TrackBuilderMap
                   points={filteredLiveState.samples.filter(hasGps).map((sample) => ({ t: sample.t, lat: sample.lat ?? 0, lon: sample.lon ?? 0 }))}
-                  liveSample={filteredLiveState.lastSample}
+                  liveSample={displaySample}
                   gates={track.gates}
                   drawMode={null}
                   onDrawGate={handleDrawGate}
@@ -4109,7 +4126,7 @@ function App() {
                       <strong>Live feed</strong>
                       <small>Auto-starts on load and reconnects if it drops — no need to start it.</small>
                     </div>
-                    <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>
+                    <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>{readingStatus}
                   </div>
                   {sessionInfo ? (
                     <div className="sessionTag" title={`Started ${new Date(sessionInfo.startedAt).toLocaleString()}`}>

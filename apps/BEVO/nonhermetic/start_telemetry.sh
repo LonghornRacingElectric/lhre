@@ -81,27 +81,26 @@ fi
 echo "Starting BEVO real CAN stack..."
 LOGGERD_ENABLED=1 "$SCRIPT_ROOT/run_real_stack.sh" &
 STACK_PID=$!
-START_TIME=$(date +%s)
-LAST_SCHEMA_CHECK=$START_TIME
+LAST_SCHEMA_CHECK=$(date +%s)
 SCHEMA_CHECK_PID=""
-trap 'kill "$STACK_PID" ${SCHEMA_CHECK_PID:+"$SCHEMA_CHECK_PID"} 2>/dev/null || true' EXIT INT TERM
+cleanup() {
+  trap - EXIT INT TERM
+  kill "$STACK_PID" ${SCHEMA_CHECK_PID:+"$SCHEMA_CHECK_PID"} 2>/dev/null || true
+  wait "$STACK_PID" ${SCHEMA_CHECK_PID:+"$SCHEMA_CHECK_PID"} 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Monitor disk space and stop if low
 while kill -0 $STACK_PID 2>/dev/null; do
   CURRENT_TIME=$(date +%s)
-  ELAPSED=$((CURRENT_TIME - START_TIME))
   if [[ "$AUTO_SCHEMA_CHECK" == "1" && -n "${BEVO_SERVER_URL:-}" ]] && (( CURRENT_TIME - LAST_SCHEMA_CHECK >= 300 )); then
     if [[ -z "$SCHEMA_CHECK_PID" ]] || ! kill -0 "$SCHEMA_CHECK_PID" 2>/dev/null; then
       "$PYTHON_BIN" "$UPDATER" check --root "$BEVO_CORE_ROOT" --server-url "$BEVO_SERVER_URL" &
       SCHEMA_CHECK_PID=$!
       LAST_SCHEMA_CHECK=$CURRENT_TIME
     fi
-  fi
-  if (( ELAPSED > 3600 )); then
-    echo "Runtime exceeded 1 hour. Stopping telemetry."
-    kill $STACK_PID
-    sudo systemctl stop bevo_telemetry.service
-    exit 0
   fi
   FREE_SPACE_MB=$(df / | awk 'NR==2 {print $4 / 1024}')
   if (( $(echo "$FREE_SPACE_MB < 1024" | bc -l) )); then

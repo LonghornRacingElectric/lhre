@@ -6,7 +6,9 @@ tokens, datasource provisioning, local URLs and connection checks.
 
 `artemis/board_health.json` is the current gateway example: datasource UID
 `artemis`, plugin `lhre-artemis-datasource`, and targets with generated
-`signals`, `agg`, `bucket_ms` and `live` settings. Its stat tiles show the last
+`signals`, `agg`, `bucket_ms` and `live` settings. Its stat tiles use `latest`
+to retain the last-known reading across quiet periods, marked stale after
+3500 ms without a new observation. They show the last
 board age; the time-series panel keeps maximum ages within each bucket. It
 requires actual `board_status` observations, such as the
 [recorded replay](../../README.md#board-health-demo). It shows communication

@@ -96,6 +96,9 @@ func (e *Engine) queryHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Schema-Version", page.Schema)
+	w.Header().Set("X-Query-Coverage", page.Coverage)
+	w.Header().Set("X-Evaluated-At-Ms", fmt.Sprint(page.EvaluatedAt))
+	w.Header().Set("X-Query-Provisional", fmt.Sprint(page.Provisional))
 	if page.Next != nil {
 		w.Header().Set("X-Next-Page-Token", *page.Next)
 	}

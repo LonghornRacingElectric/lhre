@@ -21,8 +21,15 @@ Connection readiness alone does not establish freshness. Widget samples are a
 latest-value view of independently arriving fields; they are not an atomic
 cross-pool measurement. Query streams replace bounded windows. Historical
 pagination errors discard the partial request and require a new query.
-Trackside uses sample time for its freshness badge, marks Kafka backlog as
-delayed, and reconnects after coverage gaps.
+Trackside restores last-known readouts through `agg: "latest"`, including after
+a fresh browser connection or gateway restart. Its expandable Last known status
+lists each signal's original time, age and stale state. The display threshold
+is `STALE_AFTER_MS` (3500 ms); another signal updating cannot freshen it.
+Stored-only coverage is shown explicitly. Silence keeps the connection waiting,
+and recoverable coverage gaps leave the SSE subscription open.
+Restored readings never enter chart history, lap detection or energy integration.
+The separate native window forwards newly observed fields only. Trackside marks
+Kafka backlog as delayed; finite query limits and buffers still apply.
 
 ## Signal discovery
 

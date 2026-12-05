@@ -26,3 +26,26 @@ it("forwards freshness changes without duplicating unchanged native samples", as
   expect(statuses.map(event => event.ok)).toEqual([true, true, false]);
   expect(statuses[1].live.kafka_lag_messages).toBe(0);
 });
+
+it("keeps restored values separate from fresh samples through a recoverable gap", async () => {
+  const row = (signal: string, stamp: number, value: unknown) => ({ signal, ts: new Date(stamp).toISOString(), sample_time_ns: String(BigInt(stamp) * BigInt(1_000_000)), value });
+  const app = row("controls.apps", 20000, 0);
+  const pack = row("pack.hv_pack_v", 1000, 420);
+  vi.mocked(gatewayRequest).mockImplementation(async (_req, path) => {
+    const query = JSON.parse(new URL(path, "http://gateway").searchParams.get("query")!);
+    const events = query.agg === "latest"
+      ? [{ type: "data", page: { data: [app, pack], evaluated_at_ms: 20000, coverage: "persisted_only" } }]
+      : [{ type: "data", page: { data: [app] } }, { type: "gap", message: "reconnecting" },
+         { type: "data", page: { data: [row("pack.hv_pack_v", 30000, 430)] } }];
+    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""));
+  });
+  const response = await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec");
+  const events = (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
+  const restored = events.find(event => event.type === "latest");
+  expect(restored.field_times_ms).toEqual({ "controls.apps": 20000, "pack.hv_pack_v": 1000 });
+  const samples = events.filter(event => event.type === "sample");
+  expect(samples).toHaveLength(2);
+  expect(samples[0].sample.pack).toBeUndefined();
+  expect(samples[1].sample.controls).toBeUndefined();
+  expect(events.find(event => event.type === "status").recoverable).toBe(true);
+});

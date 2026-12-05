@@ -54,6 +54,7 @@ type cachedSlab struct {
 	Cost      int64
 	Offsets   Offsets
 	Signature string
+	Revision  string
 }
 type Cache struct {
 	hot              *ristretto.Cache[string, *cachedSlab]
@@ -81,7 +82,8 @@ func NewCache(s *Schema, r *Ring, files *Files, hotBytes, baselineBytes, pinByte
 	if err != nil {
 		return nil, err
 	}
-	base, err := newCache(baselineBytes)
+	r.latestLimit = baselineBytes / 2
+	base, err := newCache(baselineBytes - r.latestLimit)
 	if err != nil {
 		hot.Close()
 		return nil, err
@@ -193,7 +195,7 @@ func (c *Cache) Rows(ctx context.Context, snap Snapshot, view *ringView, p Pool,
 		allSealed = false
 		c.Files.Queue(session.ID)
 	}
-	if allSealed && (tailCovered || end <= time.Now().Add(-c.Ring.window).UnixMilli()) {
+	if allSealed && (view.persistedOnly.Load() || tailCovered || end <= time.Now().Add(-c.Ring.window).UnixMilli()) {
 		sort.Slice(result, func(i, j int) bool { return result[i].Time < result[j].Time })
 		if source == "L1" {
 			c.Reads[1].Add(1)
@@ -211,10 +213,10 @@ func (c *Cache) Rows(ctx context.Context, snap Snapshot, view *ringView, p Pool,
 	}
 	rows := value.([]Row)
 	c.Reads[3].Add(1)
-	if !tailCovered && end > time.Now().Add(-c.Ring.window).UnixMilli() {
+	if !view.persistedOnly.Load() && !tailCovered && end > time.Now().Add(-c.Ring.window).UnixMilli() {
 		return nil, "", problem(503, "tail_unavailable", "Kafka coverage is incomplete; retry after the shared consumer catches up")
 	}
-	if end > time.Now().Add(-c.Ring.window).UnixMilli() {
+	if !view.persistedOnly.Load() && end > time.Now().Add(-c.Ring.window).UnixMilli() {
 		c.baseline.Set(key, &cachedSlab{Rows: rows, Offsets: snap.Offsets(), Signature: signature}, rowsCost(rows)+int64(len(key))+512)
 		c.baseline.Wait()
 	}

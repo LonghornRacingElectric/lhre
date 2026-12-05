@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/data"
 )
@@ -139,13 +140,33 @@ func (c catalog) annotate(frames data.Frames, p page) {
 		units[s.Name] = s.Unit
 	}
 	for _, frame := range frames {
-		frame.Meta = &data.FrameMeta{Custom: map[string]any{"live": p.Live, "bucket_ms": p.Bucket, "schema_version": p.Schema, "provisional": p.Provisional}}
+		frame.Meta = &data.FrameMeta{Custom: map[string]any{"live": p.Live, "bucket_ms": p.Bucket, "schema_version": p.Schema, "provisional": p.Provisional, "coverage": p.Coverage, "evaluated_at_ms": p.EvaluatedAt}}
+		if p.Coverage == "persisted_only" {
+			frame.Meta.Notices = append(frame.Meta.Notices, data.Notice{Severity: data.NoticeSeverityWarning, Text: "Stored data only; live coverage is unavailable."})
+		}
 		if p.Provisional {
 			frame.Meta.Notices = append(frame.Meta.Notices, data.Notice{Severity: data.NoticeSeverityWarning, Text: "Live window is provisional; inspect sample age and Kafka lag."})
 		}
 		for _, field := range frame.Fields {
 			if field.Config != nil && strings.Contains(field.Config.Path, ".") {
 				field.Config.Unit = unitID(units[field.Config.Path])
+				if p.Latest {
+					for _, row := range p.Data {
+						if row.Signal != field.Config.Path {
+							continue
+						}
+						stamp, err := time.Parse(time.RFC3339Nano, row.TS)
+						if err != nil {
+							continue
+						}
+						age := p.EvaluatedAt - stamp.UnixMilli()
+						field.Config.DisplayName = field.Name
+						if age < 0 || age >= 3500 {
+							field.Config.DisplayName += " (stale)"
+						}
+						field.Config.Custom = map[string]any{"sample_time_ms": stamp.UnixMilli(), "age_ms": age, "stale": age < 0 || age >= 3500}
+					}
+				}
 			}
 		}
 	}

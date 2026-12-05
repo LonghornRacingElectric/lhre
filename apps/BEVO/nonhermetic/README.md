@@ -48,7 +48,11 @@ the mock launcher does not invent a plan or bypass publisher validation.
 
 `run_real_stack.sh` defaults to `DASHD_ENABLED=1`. Set it to `0` to run the
 managed core without a separately installed driver dashboard; it then waits
-for cand. Shutdown waits for loggerd to flush before removing IPC sockets.
+for the enabled daemons. Each failed daemon restarts independently after five
+seconds, using the same pinned release. Quiet CAN traffic does not stop the
+stack, and there is no elapsed-runtime shutdown. The existing low-disk guard
+still stops the service when the root filesystem has less than 1 GiB free.
+Shutdown waits for loggerd to flush before removing IPC sockets.
 `LOGGERD_ENABLED=0` also removes loggerd's executable requirement.
 
 The CAN mapping and CSV column layout are compiled from the shared textproto

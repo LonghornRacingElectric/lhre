@@ -11,3 +11,7 @@ stack with `bazel run //apps/telemetry/analysis:publish_demo -- --duration 60`.
 Open `/d/artemis-demo` in Grafana and select the sender's time range for history.
 Live status and the effective bucket are available in Query inspector frame
 metadata. The sender is synthetic; these plots do not validate vehicle physics.
+
+`artemis_board_health_rt` uses `latest` for stat readouts, retaining original
+observation times and stale labels during silence. Its time-series panels keep
+`max` buckets to preserve dropout peaks and real gaps.

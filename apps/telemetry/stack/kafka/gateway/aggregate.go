@@ -146,6 +146,9 @@ func (c *Cache) aggregate(ctx context.Context, snap Snapshot, view *ringView, p 
 	} else {
 		c.Reads[1].Add(1)
 	}
+	if view.persistedOnly.Load() {
+		return rows, nil, source, nil
+	}
 	tail, covered := view.Read(snap.Offsets(), p.Table, from, to)
 	if !covered && to > time.Now().Add(-c.Ring.window).UnixMilli() {
 		return nil, nil, "", problem(503, "tail_unavailable", "Kafka coverage is incomplete")

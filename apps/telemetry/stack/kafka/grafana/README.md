@@ -111,10 +111,10 @@ its backend; dashboard users do not need the token or a Postgres connection.
 ## Dashboards and demo data
 
 Use **Board Health - Artemis (Real-time)** in the `artemis` folder. It queries
-`board_status.*_last_seen_s` through the gateway. Stat tiles show the latest age;
-the plot preserves bucket maxima. Select a recent time window while publishing
-live data. No data means there are no observations in the selected range; the
-gateway does not synthesize readings merely because a dashboard is installed.
+`board_status.*_last_seen_s` through the gateway. Stat tiles retain last-known
+ages with stale labels during silence; the plot preserves bucket maxima within
+the selected time window. Empty stat tiles mean no recorded observation exists;
+the gateway does not synthesize readings merely because a dashboard is installed.
 
 The [board-health replay](../../../analysis/README.md#board-health-demo) provides
 continuous native Artemis demo data and an optional board dropout. The separate
@@ -206,6 +206,16 @@ API. Live uses a stable wide frame and Grafana's explicit `StreamingFrameAction.
 buffer policy. Each event replaces the whole window, including corrected final
 buckets, removed timestamps and empty windows. Frame metadata preserves gateway
 freshness under `custom.live`; a delayed consumer keeps serving available data.
+For last-known stat readouts, choose `latest`. With Live enabled it searches
+across quiet periods instead of limiting values to the visible chart window.
+Each field retains its observation timestamp, exposes `sample_time_ms`, `age_ms`
+and `stale` in its custom metadata, and gains a `(stale)` label at 3500 ms.
+Future timestamps are also stale. This display threshold does not expire data.
+Use ordinary aggregates for time-series plots so real gaps remain visible.
+Coverage gaps keep the existing subscription open, retain the last frame with
+a warning, `coverage: "unavailable"` and updated ages, and recover on the next
+valid replacement. Previous Kafka readiness/lag is cleared during a gap.
+`coverage: "persisted_only"` produces a stored-data warning.
 Historical pagination errors require restarting the query; partial results are
 discarded. The supported deployment is Grafana 11.3.0.
 

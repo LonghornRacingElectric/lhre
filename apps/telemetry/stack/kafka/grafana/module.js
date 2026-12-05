@@ -6,7 +6,7 @@ System.register(['@grafana/data', '@grafana/runtime', '@grafana/ui', 'react', 'r
     execute: function () {
       var h = React.createElement;
       var chartable = s => !s.repeated && !['string', 'bytes'].includes(s.value_type);
-      var functionsFor = selected => ['mean', 'min', 'max', 'last', 'raw'].filter(agg => selected.every(s => (s.aggregates || []).includes(agg)));
+      var functionsFor = selected => ['mean', 'min', 'max', 'last', 'latest', 'raw'].filter(agg => selected.every(s => (s.aggregates || []).includes(agg)));
       class DataSource extends runtime.DataSourceWithBackend {
         constructor(instanceSettings) { super(instanceSettings); }
         getDefaultQuery() { return { signals: [], agg: 'mean', bucket_ms: 0, alias: '', live: false }; }
@@ -23,7 +23,8 @@ System.register(['@grafana/data', '@grafana/runtime', '@grafana/ui', 'react', 'r
           targets.filter(q => q.live).forEach(q => {
             var maxPoints = Math.min(request.maxDataPoints || 1000, 10000);
             var body = { car: 'artemis', signals: q.signals || [], pools: q.pools || [], agg: q.agg || 'mean', bucket_ms: q.bucket_ms || 0, max_points: maxPoints, page_size: 10000, t0: new Date(request.range.from.valueOf()).toISOString(), t1: 'live', alias: q.alias || '', window_ms: request.range.to.valueOf() - request.range.from.valueOf() };
-            if (body.agg === 'raw') { delete body.max_points; delete body.bucket_ms; }
+            if (body.agg === 'latest') { delete body.t0; delete body.window_ms; }
+            if (body.agg === 'raw' || body.agg === 'latest') { delete body.max_points; delete body.bucket_ms; }
             // A stable path isolates queries with different signals or buckets.
             var encoded = JSON.stringify(body), hash = 2166136261;
             for (var i = 0; i < encoded.length; i++) { hash = Math.imul(hash ^ encoded.charCodeAt(i), 16777619); }

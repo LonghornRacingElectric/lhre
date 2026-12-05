@@ -23,20 +23,23 @@ type liveRecord struct {
 	bytes     int64
 }
 type Ring struct {
-	mu              sync.RWMutex
-	records         []liveRecord
-	floor, next     Offsets
-	maxBytes, bytes int64
-	window          time.Duration
-	ready           bool
-	listeners       map[chan struct{}]bool
-	gaps            uint64
-	epoch           string
-	generation      uint64
-	assigned        map[int32]bool
-	heads           Offsets
-	observed        map[int32]int64
-	latestSample    int64
+	mu                       sync.RWMutex
+	records                  []liveRecord
+	floor, next              Offsets
+	maxBytes, bytes          int64
+	window                   time.Duration
+	ready                    bool
+	listeners                map[chan struct{}]bool
+	gaps                     uint64
+	epoch                    string
+	generation               uint64
+	assigned                 map[int32]bool
+	heads                    Offsets
+	observed                 map[int32]int64
+	latestSample             int64
+	latest                   map[string]liveRecord
+	latestFloor              Offsets
+	latestBytes, latestLimit int64
 }
 
 type LiveStatus struct {
@@ -47,11 +50,14 @@ type LiveStatus struct {
 }
 
 type ringView struct {
-	ring       *Ring
-	generation uint64
-	next       Offsets
-	status     LiveStatus
-	used       atomic.Bool
+	ring          *Ring
+	generation    uint64
+	next          Offsets
+	status        LiveStatus
+	used          atomic.Bool
+	persistedOnly atomic.Bool
+	latest        map[string]liveRecord
+	latestFloor   Offsets
 }
 
 func NewRing(window time.Duration, maxBytes int64) *Ring {
@@ -59,7 +65,7 @@ func NewRing(window time.Duration, maxBytes int64) *Ring {
 	if _, err := rand.Read(identity); err != nil {
 		panic(err)
 	}
-	return &Ring{window: window, maxBytes: maxBytes, epoch: hex.EncodeToString(identity), assigned: map[int32]bool{}, heads: Offsets{}, observed: map[int32]int64{}, floor: Offsets{}, next: Offsets{}, listeners: map[chan struct{}]bool{}}
+	return &Ring{latest: map[string]liveRecord{}, latestFloor: Offsets{}, window: window, maxBytes: maxBytes, epoch: hex.EncodeToString(identity), assigned: map[int32]bool{}, heads: Offsets{}, observed: map[int32]int64{}, floor: Offsets{}, next: Offsets{}, listeners: map[chan struct{}]bool{}}
 }
 
 func (r *Ring) Assign(partitions []int32) {
@@ -68,6 +74,8 @@ func (r *Ring) Assign(partitions []int32) {
 	r.generation++
 	r.ready = false
 	r.records, r.bytes = nil, 0
+	r.latest, r.latestBytes, r.latestSample = map[string]liveRecord{}, 0, 0
+	r.latestFloor = Offsets{}
 	r.floor, r.next, r.heads = Offsets{}, Offsets{}, Offsets{}
 	r.assigned, r.observed = map[int32]bool{}, map[int32]int64{}
 	for _, partition := range partitions {
@@ -80,6 +88,7 @@ func (r *Ring) Start(partition int32, offset int64) {
 	defer r.mu.Unlock()
 	r.generation++
 	r.floor[partition], r.next[partition] = offset, offset
+	r.latestFloor[partition] = offset
 	r.assigned[partition] = true
 }
 func (r *Ring) Ready(ready bool) {
@@ -102,7 +111,13 @@ func (r *Ring) Observe(partition int32, head int64) {
 }
 
 func (r *Ring) viewLocked() *ringView {
-	view := &ringView{ring: r, generation: r.generation, next: Offsets{}, status: LiveStatus{Ready: r.ready}}
+	view := &ringView{ring: r, generation: r.generation, next: Offsets{}, latest: map[string]liveRecord{}, latestFloor: Offsets{}, status: LiveStatus{Ready: r.ready}}
+	for k, v := range r.latest {
+		view.latest[k] = v
+	}
+	for k, v := range r.latestFloor {
+		view.latestFloor[k] = v
+	}
 	lag, observed := int64(0), int64(0)
 	known := r.ready
 	for partition, offset := range r.next {
@@ -157,11 +172,14 @@ func (r *Ring) add(partition int32, offset int64, rows []LiveRow, rejected bool)
 	if offset != r.next[partition] {
 		r.gaps++
 		r.floor[partition] = offset
+		r.latestFloor[partition] = offset
 	}
 	if rejected {
 		r.gaps++
 		r.floor[partition] = offset + 1
+		r.latestFloor[partition] = offset + 1
 	}
+	r.retainLatest(partition, offset, rows)
 	// Copy-on-read keeps callers from sharing mutable values with the consumer.
 	now := time.Now().UnixMilli()
 	r.records = append(r.records, liveRecord{partition, offset, now, rows, size})
@@ -217,7 +235,7 @@ func (view *ringView) Read(from Offsets, pool string, start, end int64) ([]Row, 
 	r := view.ring
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if !view.covered(from) {
+	if view.persistedOnly.Load() || !view.covered(from) {
 		return nil, false
 	}
 	result := []Row{}
@@ -280,12 +298,17 @@ func mergeRows(base, tail []Row, sessions []Session, fields ...[]Field) []Row {
 	result := make([]Row, 0, len(merged))
 	for _, row := range merged {
 		if row.Session == 0 {
+			candidate := int64(0)
 			for _, s := range sessions {
 				if row.Time >= s.Start-300000 && row.Time <= s.End+300000 {
-					row.Session = s.ID
-					break
+					if candidate != 0 {
+						candidate = 0
+						break
+					}
+					candidate = s.ID
 				}
 			}
+			row.Session = candidate
 		}
 		result = append(result, row)
 	}

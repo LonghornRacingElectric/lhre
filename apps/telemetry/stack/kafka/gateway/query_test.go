@@ -144,9 +144,9 @@ func TestRejectedRecordRequiresPersistenceProofBeforeServingRecentData(t *testin
 	e.Cache.Ring.Reject(0, 10)
 	row := Row{Time: start + 20, NS: (start + 20) * 1000000, Values: map[string]any{"apps": 50.0}}
 	e.Cache.Ring.Add(0, 11, []LiveRow{{Pool: "controls_100hz", Row: row}})
-	_, err := e.Query(context.Background(), r)
-	if p, ok := err.(*queryProblem); !ok || p.Code != "tail_unavailable" {
-		t.Fatalf("incomplete coverage: %v", err)
+	partial, err := e.Query(context.Background(), r)
+	if err != nil || partial.Coverage != "persisted_only" || !partial.Provisional || len(partial.Data) != 1 {
+		t.Fatalf("persisted fallback: %+v %v", partial, err)
 	}
 	row.Session = start
 	store.rows["controls_100hz"] = append(store.rows["controls_100hz"], row)
@@ -321,9 +321,9 @@ func TestRingEvictionReportsGapUntilPersistenceRecovers(t *testing.T) {
 	engine.Cache.Ring.maxBytes = 1
 	row := Row{Time: start + 20, NS: (start + 20) * 1000000, Session: start, Values: map[string]any{"apps": 50.0}}
 	engine.Cache.Ring.Add(0, 10, []LiveRow{{Pool: "controls_100hz", Row: row}})
-	_, err := engine.Query(context.Background(), query)
-	if failure, ok := err.(*queryProblem); !ok || failure.Code != "tail_unavailable" {
-		t.Fatalf("evicted pending sample: %v", err)
+	partial, err := engine.Query(context.Background(), query)
+	if err != nil || partial.Coverage != "persisted_only" || len(partial.Data) != 1 {
+		t.Fatalf("evicted tail: %+v %v", partial, err)
 	}
 	store.rows["controls_100hz"] = append(store.rows["controls_100hz"], row)
 	store.offsets[0] = 11
@@ -518,5 +518,79 @@ func TestStreamMasksSourceErrors(t *testing.T) {
 	}
 	if event.Type != "gap" || event.Code != "source_unavailable" || event.Message != "Telemetry source is unavailable" {
 		t.Fatalf("source error escaped masking: %s", line)
+	}
+}
+
+func TestLatestRetainsOriginalFieldTimesAcrossSilenceEvictionAndRestart(t *testing.T) {
+	e, store, start := setup(t)
+	// An old recording must remain available without a current-time lookback.
+	start -= int64(2 * time.Hour / time.Millisecond)
+	store.sessions[0] = Session{ID: start, Start: start, End: start + 1000, Revision: 1}
+	store.rows["controls_100hz"] = []Row{{Time: start, NS: start*1000000 + 1, Session: start, Values: map[string]any{"apps": 0.0, "enabled": false, "cells": []any{}}}}
+	query := Request{Car: "artemis", Signals: []string{"controls.apps", "controls.enabled", "controls.cells"}, Aggregate: "latest", T1: "live"}
+	first, err := e.Query(context.Background(), query)
+	if err != nil || len(first.Data) != 3 || first.Data[0].TS != time.UnixMilli(start).UTC().Format("2006-01-02T15:04:05.000Z") {
+		t.Fatalf("restore: %+v %v", first, err)
+	}
+	reads := store.reads.Load()
+	again, err := e.Query(context.Background(), query)
+	if err != nil || len(again.Data) != 3 || store.reads.Load() != reads {
+		t.Fatalf("idle cache: %+v reads=%d %v", again, store.reads.Load(), err)
+	}
+	// Delivery is late, and raw history has already been evicted. Latest state
+	// still has complete offset coverage and must not freshen the other fields.
+	stamp := start + 2000
+	e.Cache.Ring.maxBytes = 1
+	e.Cache.Ring.Add(0, 10, []LiveRow{{Pool: "controls_100hz", Row: Row{Time: stamp, NS: stamp * 1000000, Values: map[string]any{"apps": 7.0}}}})
+	page, err := e.Query(context.Background(), query)
+	if err != nil || page.Coverage != "merged" || len(page.Data) != 3 {
+		t.Fatalf("late latest: %+v %v", page, err)
+	}
+	for _, row := range page.Data {
+		if row.Signal == "controls.apps" {
+			if row.Value != 7.0 || row.NS != fmt.Sprint(stamp*1000000) {
+				t.Fatalf("new reading: %+v", row)
+			}
+		} else if row.NS != fmt.Sprint(start*1000000+1) {
+			t.Fatalf("freshened untouched field: %+v", row)
+		}
+	}
+	// Raw history remains readable, but cannot claim that the evicted tail was included.
+	historical, err := e.Query(context.Background(), request(start, "controls.apps"))
+	if err != nil || historical.Coverage != "persisted_only" {
+		t.Fatalf("historical gap: %+v %v", historical, err)
+	}
+	// A disabled or exhausted latest budget cannot claim to include pending values.
+	for i, budget := range []int64{0, 1} {
+		e.Cache.Ring.latestLimit = budget
+		e.Cache.Ring.Add(0, int64(11+i), []LiveRow{{Pool: "controls_100hz", Row: Row{Time: stamp + 1, NS: (stamp + 1) * 1000000, Values: map[string]any{"apps": 8.0}}}})
+		limited, err := e.Query(context.Background(), query)
+		if err != nil || limited.Coverage != "persisted_only" {
+			t.Fatalf("latest budget %d: %+v %v", budget, limited, err)
+		}
+	}
+	// A consumer restart clears volatile observations and returns the recorded value.
+	e.Cache.Ring.Assign([]int32{0})
+	restored, err := e.Query(context.Background(), query)
+	if err != nil || restored.Coverage != "persisted_only" || len(restored.Data) != 3 {
+		t.Fatalf("restart: %+v %v", restored, err)
+	}
+	for _, row := range restored.Data {
+		if row.Signal == "controls.apps" && row.Value != 0.0 {
+			t.Fatalf("unpersisted value survived restart: %+v", row)
+		}
+	}
+}
+
+func TestLiveSessionContextIsUniqueAndDoesNotChangeQueryBounds(t *testing.T) {
+	sessions := []Session{{ID: 1, Start: 1000, End: 2000}, {ID: 2, Start: 400000, End: 401000}}
+	rows := []Row{{Time: 150000, NS: 150000000000, Values: map[string]any{"apps": 1.0}}, {Time: 200000, NS: 200000000000, Values: map[string]any{"apps": 2.0}}}
+	result := mergeRows(nil, rows, sessions)
+	if result[0].Session != 0 || result[1].Session != 0 {
+		t.Fatalf("ambiguous recording was guessed: %+v", result)
+	}
+	result = mergeRows(nil, rows, sessions[:1])
+	if result[0].Session != 1 {
+		t.Fatalf("lagging recording was unresolved: %+v", result)
 	}
 }

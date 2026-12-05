@@ -47,6 +47,9 @@ type page struct {
 	Next        *string         `json:"next_page_token"`
 	Provisional bool            `json:"provisional"`
 	Live        json.RawMessage `json:"live"`
+	EvaluatedAt int64           `json:"evaluated_at_ms"`
+	Coverage    string          `json:"coverage"`
+	Latest      bool            `json:"-"`
 }
 
 func New(ctx context.Context, s backend.DataSourceInstanceSettings) (instancemgmt.Instance, error) {
@@ -109,7 +112,7 @@ func (a *Adapter) CallResource(ctx context.Context, req *backend.CallResourceReq
 
 func queryBody(q Query, query backend.DataQuery) map[string]any {
 	body := map[string]any{"car": "artemis", "signals": q.Signals, "pools": q.Pools, "agg": q.Aggregate, "bucket_ms": q.Bucket, "t0": query.TimeRange.From.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano), "t1": query.TimeRange.To.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano), "max_points": min(max(query.MaxDataPoints, 1), 10000), "page_size": 10000}
-	if q.Aggregate == "raw" {
+	if q.Aggregate == "raw" || q.Aggregate == "latest" {
 		delete(body, "max_points")
 		delete(body, "bucket_ms")
 	}
@@ -140,6 +143,10 @@ func (a *Adapter) QueryData(ctx context.Context, req *backend.QueryDataRequest) 
 			body["t1"] = "live"
 			body["window_ms"] = query.TimeRange.To.Sub(query.TimeRange.From).Milliseconds()
 			body["alias"] = q.Alias
+			if q.Aggregate == "latest" {
+				delete(body, "t0")
+				delete(body, "window_ms")
+			}
 			payload, _ := json.Marshal(body)
 			frame := data.NewFrame(query.RefID)
 			frame.Meta = &data.FrameMeta{Channel: "ds/" + req.PluginContext.DataSourceInstanceSettings.UID + "/query/" + query.RefID}
@@ -188,6 +195,7 @@ func (a *Adapter) QueryData(ctx context.Context, req *backend.QueryDataRequest) 
 			response.Responses[query.RefID] = backend.DataResponse{Error: err}
 		} else {
 			result := frames(all, q.Alias, query.RefID)
+			metadata.Latest = q.Aggregate == "latest"
 			catalog.annotate(result, metadata)
 			response.Responses[query.RefID] = backend.DataResponse{Frames: result}
 		}
@@ -287,7 +295,13 @@ func (a *Adapter) RunStream(ctx context.Context, req *backend.RunStreamRequest, 
 	alias, _ := body["alias"].(string)
 	delete(body, "alias")
 	window, _ := body["window_ms"].(float64)
-	if window > 0 {
+	if q.Aggregate == "latest" {
+		delete(body, "t0")
+		delete(body, "window_ms")
+		delete(body, "bucket_ms")
+		delete(body, "max_points")
+	}
+	if window > 0 && q.Aggregate != "latest" {
 		body["t0"] = time.Now().Add(-time.Duration(window) * time.Millisecond).UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano)
 	}
 	encoded, _ := json.Marshal(body)
@@ -307,6 +321,8 @@ func (a *Adapter) RunStream(ctx context.Context, req *backend.RunStreamRequest, 
 	}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 65536), 32<<20)
+	var previous page
+	var previousFrames data.Frames
 	for scanner.Scan() {
 		line := scanner.Text()
 		if !strings.HasPrefix(line, "data: ") {
@@ -321,13 +337,30 @@ func (a *Adapter) RunStream(ctx context.Context, req *backend.RunStreamRequest, 
 			return err
 		}
 		if event.Type == "gap" {
-			return fmt.Errorf("live gap: %s", event.Message)
+			previous.Provisional = true
+			previous.Coverage = "unavailable"
+			previous.Live = nil
+			previous.Latest = q.Aggregate == "latest"
+			previous.EvaluatedAt = time.Now().UnixMilli()
+			if previousFrames == nil {
+				previousFrames = wideFrames(nil, alias, body)
+			}
+			catalog.annotate(previousFrames, previous)
+			for _, frame := range previousFrames {
+				frame.Meta.Notices = append(frame.Meta.Notices, data.Notice{Severity: data.NoticeSeverityWarning, Text: "Live coverage unavailable: " + event.Message})
+				if err := sender.SendFrame(frame, data.IncludeAll); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		catalog, err = a.loadCatalog(ctx, event.Page.Schema)
 		if err != nil {
 			return err
 		}
 		frames := wideFrames(event.Page.Data, alias, body)
+		event.Page.Latest = q.Aggregate == "latest"
+		previous, previousFrames = event.Page, frames
 		catalog.annotate(frames, event.Page)
 		for _, frame := range frames {
 			if err := sender.SendFrame(frame, data.IncludeAll); err != nil {

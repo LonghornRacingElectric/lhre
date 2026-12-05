@@ -118,16 +118,12 @@ pub fn run(force_mock: bool) -> Result<()> {
         {
             let can_reader_tx_0 = raw_tx.clone();
             thread::spawn(move || {
-                if let Err(e) = can_socket_reader_loop(can_reader_tx_0, can_interface_0_clone) {
-                    eprintln!("[CAND-CAN-0] Error: {:?}", e);
-                }
+                recover_can_reader(can_reader_tx_0, can_interface_0_clone);
             });
 
             let can_reader_tx_1 = raw_tx.clone();
             thread::spawn(move || {
-                if let Err(e) = can_socket_reader_loop(can_reader_tx_1, can_interface_1_clone) {
-                    eprintln!("[CAND-CAN-1] Error: {:?}", e);
-                }
+                recover_can_reader(can_reader_tx_1, can_interface_1_clone);
             });
 
             // CAN transmit path on the critical bus (can0) — where the VCU listens.
@@ -274,6 +270,19 @@ fn tick_board_last_seen(
 
 // continuously reads CAN frames from the specified socketCAN interface and
 // sends them to the processing thread over a channel.
+
+#[cfg(target_os = "linux")]
+fn recover_can_reader(raw_tx: Sender<RawCanMessage>, can_interface: String) {
+    loop {
+        match can_socket_reader_loop(raw_tx.clone(), can_interface.clone()) {
+            Ok(()) => return,
+            Err(error) => {
+                eprintln!("[CAND-CAN] {can_interface}: {error}; reopening in 1 second");
+                thread::sleep(Duration::from_secs(1));
+            }
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 fn can_socket_reader_loop(raw_tx: Sender<RawCanMessage>, can_interface: String) -> Result<()> {

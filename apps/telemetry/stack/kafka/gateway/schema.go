@@ -76,7 +76,7 @@ func (s *Schema) initialize() error {
 		if !ok {
 			return fmt.Errorf("catalog signal %s has no storage mapping", sig.Name)
 		}
-		sig.Aggregates = []string{"raw", "last"}
+		sig.Aggregates = []string{"raw", "last", "latest"}
 		if numeric(f) {
 			sig.Aggregates = append(sig.Aggregates, "mean", "min", "max")
 		}

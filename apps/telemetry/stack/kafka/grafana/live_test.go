@@ -195,3 +195,51 @@ func TestLiveWindowsPreserveCorrectionsRemovalAndEmptyFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestLatestStreamRetainsAgesAcrossGapAndResumes(t *testing.T) {
+	now := time.Now().UnixMilli()
+	old := time.UnixMilli(now - 10000).UTC().Format(time.RFC3339Nano)
+	fresh := time.UnixMilli(now).UTC().Format(time.RFC3339Nano)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/signals" {
+			fmt.Fprint(w, `{"schema_version":"demo","signals":[{"signal":"pack.voltage","value_type":"float","aggregates":["latest"]},{"signal":"controls.enable","value_type":"bool","aggregates":["latest"]}]}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, stamp := range []string{old, "", fresh} {
+			if stamp == "" {
+				fmt.Fprint(w, "data: {\"type\":\"gap\",\"message\":\"consumer reconnecting\"}\n\n")
+				continue
+			}
+			fmt.Fprintf(w, "data: {\"type\":\"data\",\"page\":{\"schema_version\":\"demo\",\"evaluated_at_ms\":%d,\"data\":[{\"signal\":\"pack.voltage\",\"ts\":%q,\"value\":420},{\"signal\":\"controls.enable\",\"ts\":%q,\"value\":false}]}}\n\n", now, stamp, fresh)
+		}
+	}))
+	defer upstream.Close()
+	a := &Adapter{url: upstream.URL, client: upstream.Client()}
+	recorder := &frameRecorder{}
+	err := a.RunStream(context.Background(), &backend.RunStreamRequest{Data: json.RawMessage(`{"car":"artemis","signals":["pack.voltage","controls.enable"],"agg":"latest","t1":"live"}`)}, backend.NewStreamSender(recorder))
+	if err != nil || len(recorder.packets) != 3 {
+		t.Fatalf("gap interrupted subscription: %d frames, %v", len(recorder.packets), err)
+	}
+	for i, packet := range recorder.packets {
+		var frame struct {
+			Schema struct {
+				Fields []struct {
+					Config struct {
+						Custom struct {
+							Stamp int64 `json:"sample_time_ms"`
+							Stale bool  `json:"stale"`
+						} `json:"custom"`
+					} `json:"config"`
+				} `json:"fields"`
+			} `json:"schema"`
+		}
+		if err := json.Unmarshal(packet.Data, &frame); err != nil {
+			t.Fatal(err)
+		}
+		pack, controls := frame.Schema.Fields[1].Config.Custom, frame.Schema.Fields[2].Config.Custom
+		if pack.Stale != (i < 2) || controls.Stale || pack.Stamp != map[bool]int64{true: now - 10000, false: now}[i < 2] {
+			t.Fatalf("frame %d lost independent observation ages: %s", i, packet.Data)
+		}
+	}
+}

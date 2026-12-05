@@ -23,7 +23,7 @@ export async function gatewayRequest(req: NextRequest, path: string) {
       cache: "no-store",
     });
     const headers = new Headers();
-    for (const name of ["content-type", "x-next-page-token", "x-schema-version", "cache-control", "x-accel-buffering"]) {
+    for (const name of ["content-type", "x-next-page-token", "x-schema-version", "x-query-coverage", "x-evaluated-at-ms", "x-query-provisional", "cache-control", "x-accel-buffering"]) {
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
     }

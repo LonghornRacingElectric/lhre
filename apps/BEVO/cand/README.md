@@ -17,6 +17,8 @@ CAN transmit path stay shared with the existing dashboard implementation.
 - `:run_can_stack` / `:run_mock_can_stack` launch the daemon fleet.
 
 Each CAN frame receives Unix nanoseconds before entering the processing queue.
+Silent buses leave readers waiting. A socket/open/read failure retries that
+interface after one second; the other interface and daemon IPC keep running.
 A decoded update contains only fields supplied by that frame. Repeated fields
 wait for all their array slots; incomplete scans expire after their nominal
 period. The current cell layouts cover 33 voltage and 23 temperature frames.

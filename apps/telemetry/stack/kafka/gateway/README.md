@@ -60,6 +60,16 @@ pool observations. Buckets use the Unix epoch origin and keep sessions separate.
 `mean`, `min`, `max` apply to numeric scalars; `last` also handles arrays and
 booleans. Missing values remain missing; gaps are not filled forward.
 
+`agg: "latest"` returns the newest non-null observation of each selected field,
+including zero, false and empty arrays, with its original timestamp. Omit `t0`
+and use `t1: "live"` for last-known values across car-off periods; optional time
+bounds or `drive_day` restrict the search. Do not supply bucket/rate/max_points.
+Use this mode for readouts, not charts, lap detection or energy integration.
+`evaluated_at_ms` lets clients compute age independently for every observation.
+Staleness is a client display policy, not a persisted flag or deletion rule.
+All response formats, including CSV and Arrow, expose `X-Query-Coverage`,
+`X-Evaluated-At-Ms` and `X-Query-Provisional` headers.
+
 The effective bucket is at least the requested width, the slowest selected native
 period and the width required by `max_points`. Automatic widths above one second
 round up to whole seconds to use sealed overviews. `rate` is an alternative to
@@ -145,17 +155,27 @@ asserting that an unverified cache is current.
 
 Lookup order is the recent baseline plus Kafka ring, prepared L1 results, L2 Arrow
 files, then Postgres for missing telemetry. Cold starts recover from persistence
-offsets; the ring's own Kafka commits do not make its RAM durable. If a recent
-request cannot establish complete coverage, it returns `tail_unavailable` until
-the shared consumer catches up. The ring is bounded by time and accounted bytes;
+offsets; the ring's own Kafka commits do not make its RAM durable. Responses
+declare `coverage: "merged"` when the database checkpoint and live frontier
+agree. Missing live coverage returns available persisted data with
+`coverage: "persisted_only"` and `provisional: true`. It does not claim that
+pending Kafka data is represented. A coverage change during execution returns
+`tail_unavailable` so the next query can retry consistently.
+The ring is bounded by time and accounted bytes;
 it can discard pending samples under sustained pressure and reports coverage
 gaps. It does not promise infinite buffering during a writer outage.
 Undecodable or unsupported native Artemis records are logged with their topic,
 partition and offset and create an explicit coverage gap. Consumption continues,
-but recent queries return `tail_unavailable` until the writer's checkpoint passes
+but queries use persisted-only coverage until the writer's checkpoint passes
 the rejected offset. Quarantine/recovery belongs to ingestion operations; the
 gateway never advances the persistence checkpoint or claims missing rows are
 represented.
+
+Latest-state retention keeps one observation per field independently of raw
+history eviction, within half of `QUERY_BASELINE_BYTES`; the other half holds
+persisted baselines. Its offset proof is separate from raw-history coverage.
+When that proof is lost, latest reads restore from Postgres. No boot identity,
+packet ID or telemetry wire change is required.
 
 Recent responses include `live`: `ready`, nullable `kafka_lag_messages`,
 `latest_sample_ms`, and `observed_at_ms`. The same fields appear under `ring`

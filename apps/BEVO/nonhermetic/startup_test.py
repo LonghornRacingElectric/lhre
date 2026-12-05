@@ -38,6 +38,45 @@ class StartupTest(unittest.TestCase):
                 process.communicate(timeout=5)
             self.assertIn('flushed loggerd', log.read_text().splitlines())
 
+    def test_failed_daemon_restarts_without_interrupting_other_children(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            names = ('cand', 'loggerd', 'publishd', 'dashd')
+            for name in names:
+                path = root / 'bin' / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(f'#!/bin/sh\necho $$ > "{root / (name + ".pid")}"\n'
+                                'trap "exit 0" TERM\nwhile :; do sleep .1; done\n')
+                path.chmod(0o755)
+            env = dict(os.environ, BEVO_CORE_RELEASE=str(root), BEVO_BIN_DIR=str(root / 'bin'))
+            script = Path(sys.argv[1]).resolve().with_name('run_real_stack.sh')
+            process = subprocess.Popen(['bash', str(script)], env=env, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT)
+
+            def pids():
+                return {name: int((root / (name + '.pid')).read_text().strip() or '0') for name in names}
+
+            try:
+                deadline = time.monotonic() + 5
+                while not all((root / (name + '.pid')).exists() for name in names) or not all(pids().values()):
+                    if time.monotonic() > deadline:
+                        self.fail('children did not start')
+                    time.sleep(.05)
+                before = pids()
+                for name in ('publishd', 'dashd', 'loggerd', 'cand'):
+                    os.kill(before[name], signal.SIGTERM)
+                    deadline = time.monotonic() + 8
+                    while pids()[name] in (0, before[name]):
+                        if time.monotonic() > deadline:
+                            self.fail(name + ' did not restart')
+                        time.sleep(.1)
+                    after = pids()
+                    self.assertTrue(all(after[other] == before[other] for other in before if other != name))
+                    before = after
+            finally:
+                process.terminate()
+                process.communicate(timeout=5)
+
     def test_modem_then_sync_then_all_core_processes_use_the_new_release(self):
         self.startup("success")
 

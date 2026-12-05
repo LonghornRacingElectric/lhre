@@ -51,6 +51,8 @@ type Page struct {
 	Sources     []string      `json:"sources"`
 	Provisional bool          `json:"provisional"`
 	Live        *LiveStatus   `json:"live,omitempty"`
+	EvaluatedAt int64         `json:"evaluated_at_ms"`
+	Coverage    string        `json:"coverage"`
 }
 type Engine struct {
 	Feeds  *Feeds
@@ -76,10 +78,7 @@ func parseTimestamp(value string) (int64, error) {
 	return t.UnixMilli(), nil
 }
 func (e *Engine) bounds(ctx context.Context, r Request) (int64, int64, error) {
-	if r.WindowMS > 0 && r.T1 == "live" {
-		to := time.Now().UnixMilli() + 1
-		return max(1, to-r.WindowMS), to, nil
-	}
+
 	var from, to int64
 	var dayStart, dayEnd int64
 	var err error
@@ -95,10 +94,14 @@ func (e *Engine) bounds(ctx context.Context, r Request) (int64, int64, error) {
 		if err != nil {
 			return 0, 0, err
 		}
+	} else if r.Aggregate == "latest" {
+		from = 1
+	} else if r.WindowMS > 0 && r.T1 == "live" {
+		from = max(1, time.Now().UnixMilli()+1-r.WindowMS)
 	} else if r.DriveDay == nil {
 		return 0, 0, problem(400, "invalid_request", "t0 or drive_day is required")
 	}
-	if r.T1 == "live" {
+	if r.T1 == "live" || r.T1 == "" && r.Aggregate == "latest" {
 		to = time.Now().UnixMilli() + 1
 	} else if r.T1 != "" {
 		to, err = parseTimestamp(r.T1)
@@ -107,6 +110,9 @@ func (e *Engine) bounds(ctx context.Context, r Request) (int64, int64, error) {
 		}
 	} else if r.DriveDay == nil {
 		return 0, 0, problem(400, "invalid_request", "t1 or drive_day is required")
+	}
+	if r.WindowMS > 0 && r.T1 == "live" && r.Aggregate != "latest" {
+		from = max(1, to-r.WindowMS)
 	}
 	if r.DriveDay != nil {
 		from = max(from, dayStart)
@@ -148,7 +154,7 @@ func (e *Engine) query(ctx context.Context, r Request, stream bool) (*Page, erro
 		r.Aggregate = "mean"
 	}
 	switch r.Aggregate {
-	case "raw", "mean", "min", "max", "last":
+	case "raw", "mean", "min", "max", "last", "latest":
 	default:
 		return nil, problem(400, "invalid_request", "Unsupported aggregate")
 	}
@@ -176,7 +182,7 @@ func (e *Engine) query(ctx context.Context, r Request, stream bool) (*Page, erro
 	}
 	sort.Slice(selected, func(i, j int) bool { return selected[i].Name < selected[j].Name })
 	for _, signal := range selected {
-		if r.Aggregate != "raw" && r.Aggregate != "last" && !numeric(e.Schema.bySignal[signal.Name]) {
+		if r.Aggregate != "raw" && r.Aggregate != "last" && r.Aggregate != "latest" && !numeric(e.Schema.bySignal[signal.Name]) {
 			return nil, problem(400, "unsupported_aggregate", signal.Name+" supports raw and last")
 		}
 	}
@@ -199,10 +205,10 @@ func (e *Engine) query(ctx context.Context, r Request, stream bool) (*Page, erro
 		}
 		width = int64(math.Ceil(1000 / *r.Rate))
 	}
-	if r.Aggregate == "raw" && (width != 0 || r.MaxPoints != 1000) {
+	if (r.Aggregate == "raw" || r.Aggregate == "latest") && (width != 0 || r.MaxPoints != 1000) {
 		return nil, problem(400, "invalid_request", "Raw reads use pagination; omit bucket_ms, rate and max_points")
 	}
-	if r.Aggregate != "raw" {
+	if r.Aggregate != "raw" && r.Aggregate != "latest" {
 		if width < 0 {
 			return nil, problem(400, "invalid_request", "bucket_ms must be positive")
 		}
@@ -217,12 +223,26 @@ func (e *Engine) query(ctx context.Context, r Request, stream bool) (*Page, erro
 			width = (width + 999) / 1000 * 1000
 		}
 	}
-	snap, err := e.Store.Snapshot(ctx, from, to)
+	metadataFrom, metadataTo := from, to
+	if r.T1 == "live" {
+		metadataFrom, metadataTo = max(0, from-300000), to+300000
+	}
+	snap, err := e.Store.Snapshot(ctx, metadataFrom, metadataTo)
 	if err != nil {
 		return nil, err
 	}
 	defer snap.Close(ctx)
 	view := e.Cache.Ring.View()
+	covered := view.Covers(snap.Offsets())
+	if unboundedLatest(r) {
+		covered = view.latestCovers(snap.Offsets())
+		for _, entry := range view.latest {
+			if entry.offset >= snap.Offsets()[entry.partition] && entry.rows[0].Row.Time >= to {
+				covered = false
+			}
+		}
+	}
+	view.persistedOnly.Store(!covered)
 	dataset := datasetSignature(snap.Sessions())
 	if continuation != nil && (continuation.Dataset != dataset || continuation.Live != "" && continuation.Live != view.signature()) {
 		return nil, problem(409, "query_changed", "Recording or live data changed; discard previous pages and restart the query")
@@ -251,6 +271,9 @@ func (e *Engine) query(ctx context.Context, r Request, stream bool) (*Page, erro
 	if err := workers.Wait(); err != nil {
 		return nil, err
 	}
+	if covered && (view.persistedOnly.Load() || unboundedLatest(r) && !view.latestCovers(snap.Offsets()) || !unboundedLatest(r) && !view.Covers(snap.Offsets())) {
+		return nil, problem(503, "tail_unavailable", "Kafka coverage changed during the query; retry")
+	}
 	if continuation != nil && continuation.Live == "" && view.used.Load() {
 		return nil, problem(409, "query_changed", "Pending live data changed; discard previous pages and restart the query")
 	}
@@ -268,7 +291,11 @@ func (e *Engine) query(ctx context.Context, r Request, stream bool) (*Page, erro
 		}
 	}
 	sort.Slice(data, func(i, j int) bool { return before(data[i].position, data[j].position) })
-	page := &Page{Schema: e.Schema.Version, Data: []Observation{}, Bucket: width, Provisional: view.used.Load() || sources["ring"] || to > time.Now().Add(-time.Second).UnixMilli()}
+	coverage := "merged"
+	if view.persistedOnly.Load() {
+		coverage = "persisted_only"
+	}
+	page := &Page{EvaluatedAt: time.Now().UnixMilli(), Coverage: coverage, Schema: e.Schema.Version, Data: []Observation{}, Bucket: width, Provisional: view.persistedOnly.Load() || view.used.Load() || sources["ring"] || to > time.Now().Add(-time.Second).UnixMilli()}
 	live := ""
 	if r.T1 == "live" || view.used.Load() || to > time.Now().Add(-e.Cache.Ring.window).UnixMilli() {
 		page.Live = &view.status

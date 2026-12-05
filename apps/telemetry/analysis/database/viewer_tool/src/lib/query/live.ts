@@ -1,3 +1,4 @@
+import { latestSnapshot } from "./latest";
 import { NextRequest, NextResponse } from "next/server";
 import { buildNormalizedSensorRoutes } from "../kafka/kafkaConsumer";
 import { normalizeLivePayload } from "../motec/live";
@@ -11,8 +12,8 @@ const sourceFor = (topic: string) => logicalTopics.has(topic) ? "sensor_data" : 
 export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "status") {
   const requested = (req.nextUrl.searchParams.get("topics") || req.nextUrl.searchParams.get("topic") || (mode === "status" ? "car_status" : "sensor_data")).split(",").filter(Boolean);
   const sources = [...new Set(requested.map(sourceFor))];
+  if (mode === "motec" && sources.includes("sensor_data")) sources.push("sensor_latest");
   const encoder = new TextEncoder();
-  const latest: Record<string, unknown> = { car_type: "artemis" };
   const seen = new Map<string, bigint>();
   const abort = new AbortController();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -21,7 +22,8 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
   const activeReaders: ReadableStreamDefaultReader<Uint8Array>[] = [];
   const upstreams = await Promise.all(sources.map(async topic => {
     const query = { car: "artemis", signals: ["*"], agg: "raw", t0: new Date(Date.now() - 2000).toISOString(), t1: "live", window_ms: 2000, page_size: 10000 };
-    const path = topic === "sensor_data" ? `/v1/stream?query=${encodeURIComponent(JSON.stringify(query))}` : `/v1/topics/${encodeURIComponent(topic)}`;
+    if (topic === "sensor_latest") Object.assign(query, { agg: "latest", t0: "", window_ms: 0 });
+    const path = topic === "sensor_data" || topic === "sensor_latest" ? `/v1/stream?query=${encodeURIComponent(JSON.stringify(query))}` : `/v1/topics/${encodeURIComponent(topic)}`;
     return { topic, response: await gatewayRequest(new NextRequest(req.url, { headers: req.headers, signal: abort.signal }), path) };
   }));
   const failure = upstreams.find(s => !s.response.ok);
@@ -46,7 +48,14 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
               for (const line of chunk.split("\n")) {
                 if (!line.startsWith("data: ")) continue;
                 const event = JSON.parse(line.slice(6));
-                if (event.type === "gap") { send(mode === "motec" ? { type: "status", topic, ok: false, message: event.message } : { kind: "status", ok: false, message: event.message }); continue; }
+                if (event.type === "gap") { send(mode === "motec" ? { type: "status", topic, ok: false, recoverable: true, message: event.message } : { kind: "status", ok: false, message: event.message }); continue; }
+                if (topic === "sensor_latest") {
+                  const snapshot = latestSnapshot(event.page?.data || []);
+                  const sample = normalizeLivePayload(snapshot.payload, "artemis");
+                  if (sample) send({ type: "latest", topic, sample, field_times_ms: snapshot.times,
+                    evaluated_at_ms: event.page.evaluated_at_ms, coverage: event.page.coverage, live: event.page.live });
+                  continue;
+                }
                 let payload: Record<string, unknown>;
                 let timestamp: string;
                 if (topic === "sensor_data") {
@@ -57,6 +66,7 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
                     send({ ...(mode === "motec" ? { type: "status", topic } : { kind: "status" }), ok: true, message, live });
                   }
                   let changed = false;
+                  const latest: Record<string, unknown> = { car_type: "artemis" };
                   for (const row of (event.page?.data || []) as GatewayRow[]) {
                     const ns = BigInt(row.sample_time_ns);
                     if (ns <= (seen.get(row.signal) ?? BigInt(0))) continue;

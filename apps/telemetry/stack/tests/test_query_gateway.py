@@ -260,10 +260,26 @@ class QueryGatewayTest(unittest.TestCase):
             rejected = producer.send("sensor_data", b"\xff", headers=[("car_type", b"Artemis"), ("payload_format", b"artemis_updates_v1")]).get(timeout=15)
             valid = send(stamp + 30, "controls", "apps1_travel", 60)
             self.wait_for(lambda: call("/v1/stats"), lambda p: p["ring"]["records"] >= before_rejection + 2 and p["ring"]["gaps"] > 0 and p["ring"]["ready"])
-            with self.assertRaises(urllib.error.HTTPError) as unavailable:
-                call("/v1/query", query)
-            self.assertEqual(unavailable.exception.code, 503)
-            self.assertEqual(json.load(unavailable.exception)["error"]["code"], "tail_unavailable")
+            stored = call("/v1/query", query)
+            self.assertEqual(stored["coverage"], "persisted_only")
+            self.assertTrue(stored["provisional"])
+            self.assertEqual(len(stored["data"]), 3)
+            latest_query = {**query, "agg": "latest"}
+            latest = call("/v1/query", latest_query)
+            self.assertEqual(latest["coverage"], "persisted_only")
+            self.assertEqual([(r["value"], r["sample_time_ns"]) for r in latest["data"]],
+                             [(80, str((stamp + 10) * 1_000_000)), (420, str((stamp + 20) * 1_000_000))])
+            control("restart", "query_gateway")
+            restored = self.wait_for(lambda: call("/v1/query", latest_query))
+            self.assertEqual(restored["data"], latest["data"])
+            frames = call("/api/ds/query", {"from": str(stamp - 1), "to": str(stamp + 1001),
+                          "queries": [{"refId": "A", "datasource": {"uid": "artemis", "type": "lhre-artemis-datasource"},
+                                       "signals": query["signals"], "agg": "latest"}]}, grafana=True)["results"]["A"]
+            self.assertNotIn("error", frames, frames)
+            for frame in frames["frames"]:
+                config = frame["schema"]["fields"][1]["config"]
+                self.assertTrue(config["custom"]["stale"])
+                self.assertEqual(config["custom"]["sample_time_ms"], frame["data"]["values"][0][0])
 
             # Historical sealing depends on its database revision, not the
             # unread native tail. Age the test recording to avoid a five-minute wait.
@@ -283,6 +299,7 @@ class QueryGatewayTest(unittest.TestCase):
             self.wait_for(lambda: persisted(valid))
             recovered = self.wait_for(lambda: call("/v1/query", query), lambda p: len(p["data"]) == 4)
             self.assertEqual(next(r["value"] for r in recovered["data"] if r["ts"] == iso(stamp + 30).replace("+00:00", "Z")), 60)
+            self.assertEqual(call("/v1/query", latest_query)["data"][1]["value"], 60)
             send(stamp + 40, "controls", "apps1_travel", float("nan"))
             special = send(stamp + 50, "pack", "cells_v", [float("inf"), float("-inf"), float("nan")])
             self.wait_for(lambda: persisted(special))

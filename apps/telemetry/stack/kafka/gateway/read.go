@@ -296,6 +296,12 @@ func (e *Engine) slabPool(ctx context.Context, snap Snapshot, view *ringView, p 
 
 func (e *Engine) readPool(ctx context.Context, snap Snapshot, view *ringView, p Pool, signals []Signal, r Request, from, to, width int64, after *Position) (poolResult, error) {
 	p = projectPool(p, signals)
+	if r.Aggregate == "latest" {
+		return e.latestPool(ctx, snap, view, p, signals, r, from, to)
+	}
+	if view.persistedOnly.Load() {
+		return e.historicalPool(ctx, snap, view, p, signals, r, from, to, width, after)
+	}
 	if to <= time.Now().Add(-e.Cache.Ring.window).UnixMilli() {
 		tail, _ := view.Read(snap.Offsets(), p.Table, from, to)
 		if len(tail) == 0 {
