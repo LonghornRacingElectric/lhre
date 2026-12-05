@@ -24,7 +24,7 @@ class BoardStateTests(unittest.TestCase):
     def test_dropout_recovery_and_duplicate_suppression(self):
         tracker = BoardStateTracker(5, 10, BOARD_FIELDS)
         expected = ["LIVE", "STALE", None, "LIVE", "STALE"]
-        for now, (value, state) in enumerate(zip([0.2, 9, 10, 0, 5], expected)):
+        for now, (value, state) in enumerate(zip([0.2, 9, 10, 0, 5], expected, strict=True)):
             changes = tracker.observe({"vcu_last_seen_s": value}, now)
             if state is None:
                 self.assertEqual(changes, {})

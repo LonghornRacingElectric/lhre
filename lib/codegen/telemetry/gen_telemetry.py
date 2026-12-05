@@ -401,7 +401,7 @@ def render_signals_json(spec):
     """One catalog row per snapshot field, including non-CAN producers."""
     types = wire.field_types(spec)
     candidates = {}
-    for _, message, signal, bit, telemetry in validator.telemetry_bindings(spec):
+    for _, message, signal, _bit, telemetry in validator.telemetry_bindings(spec):
         unit = signal.logical.physical.unit if signal.logical.WhichOneof("kind") == "physical" else ""
         candidates.setdefault((telemetry.group, telemetry.field), []).append({
             "module": message.from_board.lower() or None,

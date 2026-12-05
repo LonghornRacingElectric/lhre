@@ -1,8 +1,6 @@
 from sqlalchemy import (
-    create_engine,
     Column,
     Integer,
-    String,
     Float,
     Boolean,
     BigInteger,
@@ -12,10 +10,13 @@ from sqlalchemy import (
     ForeignKey,
     Index,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, BYTEA, JSONB
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from sqlalchemy import MetaData, DateTime
+
+from lib.codegen.telemetry.orion_models import declare_models as declare_orion_models
+from lib.codegen.telemetry.artemis_models import declare_models as declare_artemis_models
 
 Base = declarative_base()
 
@@ -176,8 +177,6 @@ class CarStatusSegment(Base):
     lv_v_avg = Column(Float)
     active_faults = Column(Text)
 
-from lib.codegen.telemetry.orion_models import declare_models as declare_orion_models
-from lib.codegen.telemetry.artemis_models import declare_models as declare_artemis_models
 
 ORION_MODELS = declare_orion_models(BaseOrion)
 ARTEMIS_MODELS = declare_artemis_models(BaseArtemis)
@@ -186,13 +185,13 @@ globals().update(ARTEMIS_MODELS)
 
 # Unqualified analysis interfaces refer to Orion, the existing packet-based car.
 BaseTelemetry = BaseOrion
-Packet = OrionPacket
-Dynamics = OrionDynamics
-Controls = OrionControls
-Pack = OrionPack
-DiagnosticsHigh = OrionDiagnosticsHigh
-DiagnosticsLow = OrionDiagnosticsLow
-Thermal = OrionThermal
+Packet = ORION_MODELS["OrionPacket"]
+Dynamics = ORION_MODELS["OrionDynamics"]
+Controls = ORION_MODELS["OrionControls"]
+Pack = ORION_MODELS["OrionPack"]
+DiagnosticsHigh = ORION_MODELS["OrionDiagnosticsHigh"]
+DiagnosticsLow = ORION_MODELS["OrionDiagnosticsLow"]
+Thermal = ORION_MODELS["OrionThermal"]
 
 class OrionGpsPrecise(BaseOrion):
     """

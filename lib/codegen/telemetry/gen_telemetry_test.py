@@ -6,7 +6,7 @@ import unittest
 
 from runfiles import Runfiles
 
-from lib.codegen.telemetry import catalog, gen_telemetry
+from lib.codegen.telemetry import gen_telemetry
 from lib.spec.ir import wire
 from lib.spec.ir import loader
 

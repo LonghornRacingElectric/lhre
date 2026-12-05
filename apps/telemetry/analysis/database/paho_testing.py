@@ -736,7 +736,7 @@ class DataTester:
                    self.rng.random(size, dtype) + kwargs.get('low', kwargs.get('min', 0))).tolist()
         # If str, bacon
         elif dtype is str:
-            res = [requests.get('https://baconipsum.com/api/',
+            res = [requests.get('https://baconipsum.com/api/',  # noqa: S113 pre-existing when the lint gate went on
                                 params={'type': 'meat-and-filler', 'sentences': kwargs.get('length', 10),
                                         'start-with-lorem': 1}).text[2:-2] for _ in range(size)]
         elif dtype is bytearray:

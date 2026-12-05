@@ -15,7 +15,6 @@ cannot affect db_writer or the processors.
 
 import argparse
 import hashlib
-import os
 import sys
 import time
 

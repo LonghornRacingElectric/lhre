@@ -1,4 +1,4 @@
-/* Builds the same session export Trackside writes, from the orion database, so a drive day opens without a JSON file. */
+/* Builds a Trackside session export from stored samples and drive-day metadata. */
 
 import type { LiveLapExport, LiveSample, SessionExport } from "./types";
 
@@ -42,6 +42,7 @@ export const isTimedLap = (m: DbMark): m is DbMark & { end_time: number } =>
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 export function dbSessionExport(day: DbDay, marks: DbMark[], rows: DbRow[]): SessionExport {
+  const car = (day.car_name ?? "Orion").toLowerCase();
   const sampleTail: LiveSample[] = rows.map((r) => {
     const values: Record<string, number> = {};
     for (const k of DB_CHANNELS) {
@@ -103,12 +104,12 @@ export function dbSessionExport(day: DbDay, marks: DbMark[], rows: DbRow[]): Ses
   const venue = (day.track_name || "").trim();
   return {
     version: 1,
-    source: "orion-db",
+    source: car + "-db",
     name: day.date + (venue ? " · " + venue : "") + " · day " + day.day_id,
     laps,
     sampleTail,
     sessionInfo: {
-      id: "db-orion-day-" + day.day_id,
+      id: "db-" + car + "-day-" + day.day_id,
       driver: day.driver_name || "",
       venue,
       eventType: day.event_type || "",

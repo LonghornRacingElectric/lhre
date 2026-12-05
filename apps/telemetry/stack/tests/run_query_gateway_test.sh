@@ -14,6 +14,8 @@ export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
 compose=(docker compose -p query-gateway-test -f "$QUERY_TEST_COMPOSE")
 benchmark=0
 demo=0
+native=0
+if [[ "${1:-}" == --native ]]; then native=1; shift; fi
 if [[ "${1:-}" == --demo ]]; then demo=1; shift; fi
 if [[ "${1:-}" == --benchmark || "${1:-}" == --compare ]]; then
     benchmark=1
@@ -24,7 +26,14 @@ fi
 cleanup() { "${compose[@]}" logs --tail=60 > /tmp/lhre-query-gateway-test.log; "${compose[@]}" down -v --remove-orphans; }
 trap cleanup EXIT
 "${compose[@]}" up -d --wait --wait-timeout 150
-if [[ "$demo" == 1 ]]; then
+if [[ "$native" == 1 ]]; then
+    bazel test "${bazel_flags[@]}" //apps/telemetry/stack/tests:native_bevo_flow_test \
+        --nocache_test_results --test_output=errors \
+        --test_env=MQTT_HOST=127.0.0.1 --test_env=MQTT_PORT=31883 \
+        --test_env=POSTGRES_HOST=127.0.0.1 --test_env=POSTGRES_PORT=35432 \
+        --test_env=POSTGRES_USER=electric --test_env=POSTGRES_PASSWORD=gateway-test-password \
+        --test_env=POSTGRES_DB=artemis "$@"
+elif [[ "$demo" == 1 ]]; then
     echo "Grafana demo: http://localhost:33000/d/artemis-demo (admin / gateway-test-password); publishing for 60 seconds."
     QUERY_GATEWAY_URL=http://127.0.0.1:38090 QUERY_API_TOKEN=gateway-test-token \
         bazel run "${bazel_flags[@]}" //apps/telemetry/analysis:validate_live_viewer -- --mqtt-port 31883 --duration 60

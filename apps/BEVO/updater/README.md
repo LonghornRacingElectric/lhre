@@ -4,8 +4,8 @@ Separate deployment tooling, not part of `cand`, `loggerd` or `publishd`.
 It checks the [server schema authority](../../telemetry/schema_registry/README.md),
 keeps a compatible installed executable release, or installs an approved
 prebuilt OCI release. It computes a release-specific numeric intersection
-for `publishd`; MQTT topics, protobuf message definitions, packet-ID
-handshakes and server ingest stay unchanged. It never builds on the Pi or
+for `publishd`. Acquisition and protobuf types remain compiled into each
+executable. It never builds on the Pi or
 loads new protobuf types into an executable.
 
 ## Build and publish
@@ -203,7 +203,8 @@ For the real deployed server and GHCR path, use the opt-in
 `//apps/BEVO/updater:live_server_test` target described in the
 [authority runbook](../../telemetry/schema_registry/README.md#update-sequence-and-live-verification).
 It installs into a temporary root and verifies a second update keeps the
-release. It requires an approved available GHCR digest and actual server URL;
+release. It accepts catalog deployments with additional schema consumers.
+It requires an approved available GHCR digest and actual server URL;
 private services also require credentials. A Pi is needed only for executing
 the ARM daemons and checking hardware, not for this copy/activation test.
 

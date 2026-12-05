@@ -18,6 +18,7 @@ from kafka import KafkaProducer, KafkaConsumer, TopicPartition
 from kafka.structs import OffsetAndMetadata
 from sqlalchemy import create_engine, select, update, MetaData, Table, func
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from analysis.sql_utils.models import ArtemisIngestProgress, ArtemisRecordingSession, ARTEMIS_MODELS
 from stack.ingest.protobuf import artemis_pb2
@@ -98,7 +99,7 @@ class QueryGatewayTest(unittest.TestCase):
                 result = operation()
                 if predicate(result):
                     return result
-            except Exception as exc:
+            except (OSError, ValueError, SQLAlchemyError, subprocess.CalledProcessError) as exc:
                 error = exc
             time.sleep(.2)
         self.fail(f"Timed out: {error}")
@@ -111,7 +112,7 @@ class QueryGatewayTest(unittest.TestCase):
         compose = ["docker", "compose", "-p", "query-gateway-test", "-f", os.environ["QUERY_TEST_COMPOSE"]]
 
         def control(action, service="db_writer"):
-            result = subprocess.run([*compose, action, service], capture_output=True, text=True)
+            result = subprocess.run([*compose, action, service], check=False, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
         def payload(at, group, field, value):

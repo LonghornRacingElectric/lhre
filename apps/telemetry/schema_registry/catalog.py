@@ -53,7 +53,7 @@ class Catalog:
         directory = self.directory(reference)
         files = {name: (directory / name).read_bytes() for name in FILES}
         release, schema, storage = validate(files)
-        if release["branch"] != self.config.get("branch", "vms/telemetry-pdr"):
+        if release["branch"] != self.config.get("branch", "main"):
             raise ValueError("release was not published for the configured deployment branch")
         if not re.fullmatch(r"[a-f0-9]{40}", release["revision"]):
             raise ValueError("catalog requires published commit provenance")
@@ -65,7 +65,7 @@ class Catalog:
             raise ValueError("expected a single metadata bundle layer")
         files = unpack(self.registry.blob(manifest["layers"][0], 8 * 1024 * 1024), FILES, 8 * 1024 * 1024)
         release, _, _ = validate(files)
-        if release["branch"] != self.config.get("branch", "vms/telemetry-pdr") or not re.fullmatch(r"[a-f0-9]{40}", release["revision"]):
+        if release["branch"] != self.config.get("branch", "main") or not re.fullmatch(r"[a-f0-9]{40}", release["revision"]):
             raise ValueError("candidate lacks deployment-branch commit provenance")
         with self.locked():
             self.root.mkdir(parents=True, exist_ok=True)

@@ -33,7 +33,7 @@ def assign_sessions(session, times):
         ArtemisRecordingSession.start_time <= times[-1] + GAP_MS,
         ArtemisRecordingSession.end_time >= times[0] - GAP_MS,
     ).order_by(ArtemisRecordingSession.session_start_ms).with_for_update()).all()
-    contiguous = all(b - a <= GAP_MS for a, b in zip(times, times[1:]))
+    contiguous = all(b - a <= GAP_MS for a, b in zip(times, times[1:], strict=False))
     if contiguous and not nearby:
         row = ArtemisRecordingSession(session_start_ms=times[0], start_time=times[0], end_time=times[-1])
         session.add(row)

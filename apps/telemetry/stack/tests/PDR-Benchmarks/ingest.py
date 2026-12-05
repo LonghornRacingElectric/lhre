@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import random
 import heapq
 import json
+import logging
 import os
 from pathlib import Path
 import threading
@@ -91,6 +92,7 @@ def run_case(pipeline, pools, seconds, multiplier, legacy, timeout, checkpoint=N
                                 errors.append("Pipeline process exited; see events")
                             return
             except Exception as exc:
+                logging.exception("Ingest monitor failed")
                 with lock:
                     events.append({"elapsed_s": time.monotonic() - origin, "kind": "monitor_error", "message": str(exc)})
             stop.wait(1)
@@ -113,7 +115,7 @@ def run_case(pipeline, pools, seconds, multiplier, legacy, timeout, checkpoint=N
                         observed = time.monotonic()
                         with lock:
                             for row in rows:
-                                identity, values = row[0], dict(zip(fields, row[1:]))
+                                identity, values = row[0], dict(zip(fields, row[1:], strict=True))
                                 # Another pool can share an Orion group. Track by sent identity.
                                 entry = pending.pop((i, identity), None)
                                 last[i] = max(last[i], identity)
@@ -136,6 +138,7 @@ def run_case(pipeline, pools, seconds, multiplier, legacy, timeout, checkpoint=N
                     cursor.close()
                 stop.wait(.05)
         except Exception as exc:
+            logging.exception("Persistence observer failed")
             errors.append(str(exc))
 
     client = mqtt.Client(client_id="pdr-producer")
@@ -306,7 +309,7 @@ def main():
                     active = args.report.with_suffix(".active.json")
                     report["active_report"] = str(active)
                     c.save(report, args.report)
-                    def checkpoint(snapshot):
+                    def checkpoint(snapshot, name=name, active=active):
                         snapshot["case"] = name
                         c.save(snapshot, active)
                     result = run_case(pipeline, pools, duration, multiplier, legacy, args.drain_timeout, checkpoint)

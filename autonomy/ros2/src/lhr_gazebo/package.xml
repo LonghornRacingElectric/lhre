@@ -8,7 +8,10 @@
   <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>lhr_vehicle</exec_depend>
+  <exec_depend>lhr_sim_fmu</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_interfaces</exec_depend>
@@ -32,7 +35,10 @@
   <exec_depend>lhr_lidar_sim</exec_depend>
   <exec_depend>foxglove_bridge</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
   <exec_depend>lhr_safety</exec_depend>
+  <!-- safety_impl:=python|cpp (lhr_cpp.impl_switch). -->
+  <exec_depend>lhr_cpp</exec_depend>
 
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

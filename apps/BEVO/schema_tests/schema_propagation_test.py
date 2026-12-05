@@ -95,7 +95,7 @@ class SchemaPropagationTest(unittest.TestCase):
             self.assertEqual(packet.controls.speed, 0)
             plan["producer_schema_id"] = self.old_schema.schema_id
             (root / "reconciliation.json").write_text(canonical_json(plan))
-            rejected = subprocess.run([str(self.encoder), str(output), str(root)], capture_output=True)
+            rejected = subprocess.run([str(self.encoder), str(output), str(root)], check=False, capture_output=True)
             self.assertNotEqual(rejected.returncode, 0)
 
 

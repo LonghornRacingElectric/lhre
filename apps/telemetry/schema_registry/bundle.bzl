@@ -4,7 +4,7 @@ def _bundle(ctx):
     args = ctx.actions.args()
     args.add("--out", ctx.outputs.out)
     args.add("--revision", ctx.var.get("TELEMETRY_REVISION", "local"))
-    args.add("--branch", ctx.var.get("TELEMETRY_BRANCH", "vms/telemetry-pdr"))
+    args.add("--branch", ctx.var.get("TELEMETRY_BRANCH", "main"))
     args.add("--image", ctx.file.image.path)
     for target, name in ctx.attr.assets.items():
         args.add("--asset", name + "=" + target.files.to_list()[0].path)

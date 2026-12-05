@@ -46,9 +46,9 @@ def load_recording(path):
         i += 4 + n
     if not frames:
         raise ValueError(f"no frames in {path}")
-    gaps = [(b.time - a.time) / 1000.0 for a, b in zip(frames, frames[1:])]
+    gaps = [(b.time - a.time) / 1000.0 for a, b in zip(frames, frames[1:], strict=False)]
     seam = sum(gaps) / len(gaps) if gaps else 0.05
-    return list(zip([seam] + gaps, frames))
+    return list(zip([seam] + gaps, frames, strict=True))
 
 
 def _is_repeated(field):

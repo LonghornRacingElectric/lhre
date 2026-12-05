@@ -25,7 +25,7 @@ class PackageTest(unittest.TestCase):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 active = Updater(directory, None).activate(files)
                 requests = []
-                def provider():
+                def provider(requests=requests, mode=mode):
                     requests.append(True)
                     if mode == "slow_descriptor" and len(requests) == 2:
                         time.sleep(10)
@@ -38,7 +38,7 @@ class PackageTest(unittest.TestCase):
                     result = subprocess.run([sys.executable, "-I", "-S", str(Path(sys.argv[1]).resolve()), "startup",
                                              "--root", directory, "--network-wait", ".25", "--server-url",
                                              f"http://127.0.0.1:{authority.server_address[1]}/profile.json"],
-                                            capture_output=True, text=True, timeout=3)
+                                            check=False, capture_output=True, text=True, timeout=3)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(json.loads(result.stdout)["action"], "offline-keep")
                     self.assertEqual((Path(directory) / "current").resolve(), active)
@@ -57,7 +57,7 @@ class PackageTest(unittest.TestCase):
     def test_updater_zip_runs_without_site_packages_or_checkout(self):
         archive = Path(sys.argv[1]).resolve()
         with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run([sys.executable, "-I", "-S", str(archive), "--help"], cwd=directory, capture_output=True, text=True)
+            result = subprocess.run([sys.executable, "-I", "-S", str(archive), "--help"], cwd=directory, check=False, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("clear-override", result.stdout)
 
@@ -106,7 +106,7 @@ class PackageTest(unittest.TestCase):
                 command = [sys.executable, "-I", "-S", str(Path(sys.argv[1]).resolve()), "update", "--root", directory, "--server-url", url]
                 next(field for field in server["fields"] if field["path"] == excluded_path)["unit"] += "_next"
                 (deployed / "schema_contract.json").write_text(json.dumps(seal_manifest(server)))
-                update = subprocess.run(command, capture_output=True, text=True)
+                update = subprocess.run(command, check=False, capture_output=True, text=True)
                 self.assertEqual(update.returncode, 0, update.stderr)
                 self.assertEqual(json.loads(update.stdout)["action"], "reconcile")
                 plan = json.loads((Path(directory) / "current/reconciliation.json").read_bytes())
@@ -115,12 +115,12 @@ class PackageTest(unittest.TestCase):
                 next(field for field in server["fields"] if field["path"] == excluded_path)["unit"] += "_rolling"
                 (deployed / "schema_contract.json").write_text(json.dumps(seal_manifest(server)))
                 remaining_reads = 2
-                failed = subprocess.run(command, capture_output=True, text=True)
+                failed = subprocess.run(command, check=False, capture_output=True, text=True)
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertEqual((Path(directory) / "current").resolve(), active)
                 offline = subprocess.run([sys.executable, "-I", "-S", str(Path(sys.argv[1]).resolve()),
                                           "startup", "--root", directory, "--server-url", url, "--network-wait", "0"],
-                                         capture_output=True, text=True)
+                                         check=False, capture_output=True, text=True)
                 self.assertEqual(offline.returncode, 0, offline.stderr)
                 self.assertEqual(json.loads(offline.stdout)["action"], "offline-keep")
                 self.assertEqual((Path(directory) / "current").resolve(), active)

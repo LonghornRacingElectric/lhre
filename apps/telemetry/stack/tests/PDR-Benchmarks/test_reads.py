@@ -2,7 +2,7 @@ import statistics
 import unittest
 from types import SimpleNamespace
 import common as c
-from reads import iso, milliseconds, oracle, workloads, width_for
+from reads import iso, oracle, workloads, width_for
 
 
 class ReadMatrixTest(unittest.TestCase):

@@ -19,17 +19,39 @@ a fault, a crash or a hang all look the same to whatever is listening.
 |---|---|---|
 | `ODOM_STALE` | No odometry for `odom_timeout_s` (the EKF or bridge died or hung) | `/lhr/vehicle/odom` |
 | `EKF_DIVERGED` | Any non-finite field, speed over `max_speed_factor` x the car's top speed from `vehicle.yaml`, or (once enabled) position standard deviation over `max_position_std_m` | `/lhr/vehicle/odom` |
+| `IMU_STALE` | No IMU sample for `imu_timeout_s` (only with `monitor_imu`). The EKF predicts on its own timer, so after the IMU dies its odometry stays fresh and finite and `ODOM_STALE` never fires; the pose drifts on the last yaw rate and acceleration instead | `/lhr/imu/data` |
+| `WHEEL_STALE` | No wheel speeds for `wheel_timeout_s` (only with `monitor_wheels`), for the same reason | `/lhr/sensor/wheel_speeds` |
+| `MISSION_STALE` | No mission status for `mission_timeout_s` while the last one was `READY` or `DRIVING`: `mission_manager` (10 Hz) died with the car armed, so nothing would act on an emergency | `/lhr/mission/status` |
 | `CMD_STALE` | No `/lhr/vehicle/cmd` for `cmd_timeout_s`. Once it has a mission status, `pure_pursuit` publishes at 20 Hz, so silence means the controller died while the actuators hold its last command | `/lhr/vehicle/cmd` |
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
 | `LIDAR_STALE` | No cloud for `lidar_timeout_s` (only with `monitor_lidar`) | `/lhr/lidar/points` |
+| `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
 | `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`) | `/lhr/vehicle/odom` |
-| `STEER_TRACKING` | Above `steer_min_speed_mps` forward or reverse, the odometry's yaw rate differs from v·tan(δ)/L for the commanded δ by more than `max(steer_yaw_rate_tol, steer_rel_tol x expected)` for `steer_window_s` | `/lhr/vehicle/cmd`, `/lhr/vehicle/odom` |
+| `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `vehicle.yaml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
 The order above is the priority when several fire at once: a dead or
 diverged pose explains everything downstream of it, so it is reported
-first. None of the checks read ground truth. A topic that never arrives
-counts as stale from node startup, and a clock that jumps backwards (a sim
+first, then a dead EKF input, which explains the pose drifting, then a dead
+mission manager. None of the checks read ground truth. A topic that never arrives
+counts as stale from node startup, except the mission status, which only
+counts once a status has armed the car, and a clock that jumps backwards (a sim
 reset) counts as stale rather than as perfectly fresh.
+
+`PERCEPTION_STALE` comes from Sim v2's `odom_nan_v8_r2`: the track builder's
+cone input froze 9.5 s in while the LiDAR detector kept adding cones, the
+car drove the stale path to its end and stopped there at 14.85 s, and no
+check fired. A map has advanced when the newest stamp on its cones changes.
+The detector stamps every map it builds and fusion relays that stamp, so
+fusion's timer republishing an old map does not count. The age is measured
+against the newest cloud: a LiDAR gap holds the map still with it and is
+`LIDAR_STALE`'s to judge (which ranks first), so no gap under
+`lidar_timeout_s` can trip this, even with that raised to 1.5 s for CPU
+rendering. Healthy Sim v2 runs on both plants lag at most 0.2 s (maps
+advance every 0.1 to 0.18 s), and a cloud the detector drops while it
+waits up to 0.5 s for TF adds less than that, so 1.0 s leaves margin. The
+check only runs while `DRIVING`: before that a missing map must not withhold
+the heartbeat `READY` waits for, and after the finish the car is stopped.
+Driving without ever having had a map trips at once.
 
 Odometry arrives faster than the 20 Hz checks run, so a bad sample (a NaN, a
 speed spike, a step outside the fence) is held until the next check reads
@@ -40,11 +62,49 @@ GNSS the EKF's position variance starts at 1 m² and only grows, so any bound
 trips before the car moves; the first Gazebo run on 10/18 did exactly that.
 Turn it on once GNSS keeps the covariance bounded.
 
-The steering check stands in for a steering angle sensor the sim does not
-have. It reads the yaw rate in `/lhr/vehicle/odom`, which under
-`estimator:=ekf` is the EKF's estimate, not the gyro itself, so it freezes
-if the IMU dies. IMU and wheel-speed dropouts are not caught yet
-([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)).
+The steering check compares the measured steering angle with the command
+([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)). On the
+car the angle comes from the steering motor's encoder; in Gazebo,
+`joint_cmd_adapter` publishes the steering joints' actual angles as the
+same single bicycle-model angle (`/lhr/vehicle/steering_measured`,
+`sensor_msgs/JointState`, one joint named `steering`). The command is
+clamped to `vehicle.yaml`'s steering lock and rate-limited at its
+`max_rate_rad_s` before the comparison, so a saturated actuator or a step it
+is still following is not a fault. 0.035 rad (about 2°)
+for 0.2 s is ten 50 Hz samples' worth of a stuck actuator, not transport
+delay. A measured angle that stops arriving, or never arrives, trips too, since
+the steering can no longer be checked. `require_steer_measurement` (on by
+default) makes a missing measurement stale from startup like every other
+stream, so a wrong topic name or an encoder that is dead at boot keeps the
+car from arming instead of quietly handing the check to the weaker rule.
+It is not a Gazebo launch argument: Gazebo always publishes the measured
+angle, so requiring it is never optional there.
+
+The 11/1 fault matrix showed why the yaw rate was not enough. The old rule
+compared it with v·tan(δ)/L inside a band of 0.15 rad/s or half the
+expected rate, for 1 s: a freeze mid-corner kept widening the band while
+the controller asked for more steering, and at 5.3 m/s the car left the
+course before the 1 s window filled. That rule remains only as the
+fallback for a plant with no steering measurement, with
+`require_steer_measurement` off, from `steer_min_speed_mps` up. With
+`monitor_imu` it reads the gyro itself rather than the EKF's yaw rate, which
+holds the last gyro value when the IMU dies, so a frozen estimate cannot hide
+a stuck actuator ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126));
+without an IMU it reads the yaw rate in `/lhr/vehicle/odom`.
+
+The check runs through the braking after the finish on purpose: the
+mission stays `DRIVING` until the car is stopped, and a steering fault
+while it is still moving is a real one. A trip there that the stack did not
+cause is the plant's to fix, not the check's. Until 11/29 the Gazebo plant
+tripped it about 0.5 s after the finish of courses that end mid-corner,
+`extreme_decreasing` among them: it locked all four wheels on the stop
+command and the sliding tyres knocked the steering knuckles to their stops
+(see [Measured steering](../lhr_gazebo/README.md#measured-steering)).
+
+A stuck actuator is invisible while the command still asks for the angle it
+is stuck at, and no check can see it. The fault tools time `steer_freeze`
+from when the command first moves `steer_angle_tol_rad` off the frozen
+angle, as well as from the injection.
 
 The checks live in
 [`monitors.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_safety/lhr_safety/monitors.py)
@@ -88,6 +148,61 @@ The fault codes (`Fault` in `monitors.py`) are what the CAN heartbeat will
 carry once the message set is agreed with Electronics, so they are
 append-only: never renumber or reuse one.
 
+## C++ node
+
+`safety_node_cpp` is the C++ port
+([#380](https://github.com/LonghornRacingElectric/lhre/issues/380)) and runs
+by default; `safety_impl:=python` on the Gazebo launch runs the Python
+`safety_node` it replaced, which stays installed until
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Both take
+the node name `safety_node`, the same topics, QoS and parameters, and read
+the vehicle numbers from `vehicle.yaml` (the C++ through
+`lhr_vehicle::load_vehicle()`). The layout is the porting guide's
+([cpp-port.md](../../../docs/plans/cpp-port.md)):
+
+| Piece | Python | C++ |
+|---|---|---|
+| Checks | `monitors.py` | `monitors.hpp`, `src/monitors.cpp` |
+| Latch | `latch.py` | `latch.hpp`, `src/latch.cpp` |
+| Glue: mission state, tick, reset, status text | `safety_core.py` | `safety_core.hpp`, `src/safety_core.cpp` |
+| ROS | `safety_node.py` | `safety_shell.hpp`, `src/safety_shell.cpp` |
+| Binding | | `src/binding.cpp` (`lhr_safety_core`) |
+
+The C++ is a line-for-line port, kept that way so parity is exact: no
+tolerances. The core builds with `-ffp-contract=off`, since GCC on aarch64
+would otherwise fuse a multiply and an add into one FMA where Python rounds
+twice. The one difference left is `math.hypot`, which CPython computes
+itself while C++ calls the C library; the two can differ in the last bit,
+which only matters for a speed or a fence distance exactly on its threshold.
+
+The glue that used to sit in `safety_node.py` (the mission state, what a
+tick does, the status text) moved into `SafetyCore` so the parity harness
+compares everything the node decides, not only the checks. The Python node's
+outputs didn't change.
+
+### Parity
+
+`lhr_safety.parity:SafetyAdapter` feeds both `SafetyCore`s every message the
+node subscribes to and compares each tick: emergency, heartbeat, the fault
+shown and live, and the status text. Gate and fault-matrix bags hold the
+node's inputs only if recorded with them:
+
+```bash
+RECORD_TOPICS="/lhr/lidar/points /lhr/imu/data /lhr/sensor/wheel_speeds /lhr/vehicle/cmd /lhr/vehicle/steering_measured /lhr/mission/status" \
+  ../testing/tools/gate/run_gate.sh
+ros2 run lhr_cpp parity --adapter lhr_safety.parity:SafetyAdapter --sim-time \
+  --params safety_params.yaml --bag <run>/bag
+```
+
+`--params` holds the node's parameters for that run, from its `args.txt`:
+`cone_topic: /lhr/perception/cones_classified` for the gate stack (camera
+fusion on; skidpad keeps the default) and any `safety_*` threshold the run
+set, such as the fault matrix's `geofence` case. `/lhr/mission/reset` isn't
+an input: gated runs never publish it, and the harness refuses a bag
+without an input topic. The unit tests cover reset on both cores.
+`autonomy/testing/2026-12-04-safety-cpp-port/` has the script that ran this
+over every gate and fault-matrix bag, and the results.
+
 ## Running
 
 ```bash
@@ -108,15 +223,27 @@ add `safety_lidar_timeout_s:=1.5` there:
 `safety:=true` is off by default until the fault-injection runs
 ([#117](https://github.com/LonghornRacingElectric/lhre/issues/117)) have
 tuned the thresholds. Every threshold is a `safety_*` launch argument with
-the same default as the node. Three parameters are deliberately not
+the same default as the node. These parameters are deliberately not
 arguments:
 
 - `monitor_lidar` follows `perception`: the Gazebo LiDAR always publishes,
   but under `perception:=sim` nothing reads the cloud, so its age says
   nothing about what the car can see.
+- `monitor_perception` follows `perception` too: only the LiDAR detector
+  stamps a fresh map each scan. Under `perception:=sim`, `sensor_sim`
+  republishes the world's cones with their fixed stamps.
+- `cone_topic` follows the planner: `/lhr/perception/cones_classified` with
+  camera fusion, `/lhr/sensor/cones_detected` without, and
+  `skidpad_cone_topic` for the skidpad planner.
+- `monitor_imu` and `monitor_wheels` follow `estimator`: only the EKF reads
+  the IMU and the wheel speeds, and the wheel speeds only exist under it.
 - `rate_hz` (20) is the check and heartbeat rate, not a threshold; the
   timeouts are what get tuned.
-- `lidar_topic` is fixed by the bridge config.
+- `lidar_topic` and `imu_topic` are fixed by the bridge config, and
+  `wheel_topic` by `inertial_sim`.
+- `steering_measured_topic` is fixed by `joint_cmd_adapter`.
+- `require_steer_measurement` stays on: Gazebo always publishes the measured
+  steering angle, so a run without it is a broken run, not an option.
 
 ## Not done here
 
@@ -124,11 +251,23 @@ arguments:
   `CMD_STALE` trip that node is the dead one, so the stop comes from
   `joint_cmd_adapter`'s own command timeout (`adapter_cmd_timeout_s`) instead.
   On the car the hardware loop opens regardless.
-- Normal braking is still the controller commanding speed 0, so stops in
-  sim are optimistic. A regen and spring-brake model is
-  [#199](https://github.com/LonghornRacingElectric/lhre/issues/199).
-- A dead `mission_manager` is not detected
-  ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)).
+- On `plant:=gazebo`, braking is still the controller commanding speed 0,
+  which `joint_cmd_adapter` ramps down at the spring brake's 6 m/s² whatever
+  caused the stop, so stops there are optimistic. `plant:=fmu` caps service
+  braking at regen and fires a spring brake on this node's latch, on `EMERGENCY`, or when the
+  heartbeat stops
+  ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199),
+  [brakes](../lhr_sim_fmu/README.md#brakes)).
+- After `MISSION_STALE` nothing on the Gazebo plant stops the car. The stop
+  goes through `mission_manager`, the dead node, and that plant does not
+  model the hardware loop the heartbeat feeds on the car. The FMU plant's
+  stand-in for the loop should fire its spring brake on the latch, but no
+  closed-loop run has confirmed it yet. The trip still latches and the
+  heartbeat stops, which is what the car's loop acts on
+  ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)). The
+  fault tools' `mission_kill` shows the trip and the missing stop, so it is
+  not in the default matrix until the sim stands in for that loop
+  ([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)).
 - Thresholds are starting points; #117 measures time to trip and stop
   distance against the PDR table with
   [the fault injection tools](../../../testing/tools/fault_injection/README.md).
@@ -152,8 +291,23 @@ colcon test --packages-select lhr_safety lhr_mission_manager lhr_gazebo
 colcon test-result --verbose
 ```
 
+This package's own tests:
+
+- `test_monitors.py`, `test_latch.py` and `test_safety_core.py` are the
+  cases, and `test_cpp_core.py` runs all three again on the C++ core through
+  the binding, so a case added to them runs on both.
+- The gtests `test_monitors`, `test_latch` and `test_safety_core` port the
+  same cases to C++, so they also run under ASan, UBSan and TSan
+  (`scripts/sanitize.sh`). `test_safety_shell` checks the shell: the Python
+  node's 28 parameters by name, type and default and no others, the vehicle
+  numbers, which topics each check subscribes to, cone-map and covariance
+  decoding, the status text, and handlers through to a tick.
+
 `lhr_gazebo`'s `test_safety_launch.py` checks the launch defaults, overrides
-and types against the node, and `lhr_mission_manager`'s
+and types against the node, that `safety_impl` picks the executable and
+leaves the parameters alone, and that it watches the planner's cone topic in
+each branch on both implementations (`test_skidpad_launch.py` for the
+skidpad planner's), and `lhr_mission_manager`'s
 `test_state_machine.py` covers the emergency and reset transitions.
 `lhr_mission_manager`'s `test_safety_settle.py` and `lhr_gazebo`'s
 `test_safety_prearm.py` cover the heartbeat wait before READY.

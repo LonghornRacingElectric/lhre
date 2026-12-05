@@ -16,6 +16,7 @@ class CatalogTest(unittest.TestCase):
     def test_discovery_is_not_activation_and_registry_failure_preserves_catalog(self):
         files = unpack(Path(sys.argv[1]).read_bytes(), FILES, 8 * 1024 * 1024)
         release = json.loads(files["release.json"])
+        release["branch"] = "main"
         release["revision"] = "a" * 40
         files["release.json"] = json.dumps(release).encode()
         with tempfile.TemporaryDirectory() as temporary:
@@ -58,6 +59,38 @@ class CatalogTest(unittest.TestCase):
             available = True
             catalog.sync()
             self.assertEqual(catalog.augment(deployed)["releases"], [release["bevo_release"]])
+
+    def test_discovery_and_cached_reads_require_the_selected_branch(self):
+        files = unpack(Path(sys.argv[1]).read_bytes(), FILES, 8 * 1024 * 1024)
+        release = json.loads(files["release.json"])
+        release["revision"] = "a" * 40
+        for branch in ("main", "integration-test"):
+            with self.subTest(branch=branch), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                release["branch"] = branch
+                files["release.json"] = json.dumps(release).encode()
+                for name, data in files.items():
+                    (root / name).write_bytes(data)
+                packed = root / "metadata.tar.gz"
+                archive(packed, {name: root / name for name in files})
+                payload = packed.read_bytes()
+                blob_id = "sha256:" + hashlib.sha256(payload).hexdigest()
+                document = json.dumps({"schemaVersion": 2, "layers": [{"digest": blob_id, "size": len(payload)}]}).encode()
+                registry = Registry("ghcr.io/org/schemas", reader=lambda url, limit, headers, payload=payload, document=document: payload if "/blobs/" in url else document)
+                configuration = {"repository": registry.repository, "cache": str(root / "cache")}
+                catalog = Catalog(configuration, registry)
+                if branch != "main":
+                    with self.assertRaisesRegex(ValueError, "provenance"):
+                        catalog.sync()
+                    self.assertEqual(catalog.index()["releases"], [])
+                    configuration["branch"] = branch
+                reference = catalog.sync()
+                self.assertEqual(catalog.read(reference)[1]["branch"], branch)
+                configuration["branch"] = "another-branch"
+                with self.assertRaisesRegex(ValueError, "provenance"):
+                    catalog.sync()
+                with self.assertRaisesRegex(ValueError, "deployment branch"):
+                    catalog.read(reference)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,10 @@ import sys
 import math
 import signal
 from contextlib import contextmanager
+import urllib.parse
+
+from apps.BEVO.updater.oci import Registry, fetch, verify
+from lib.telemetry.contract import Manifest, canonical_json, content_id, release_plan
 
 
 @contextmanager
@@ -28,10 +32,6 @@ def startup_deadline(seconds):
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
-import urllib.parse
-
-from apps.BEVO.updater.oci import Registry, fetch, verify
-from lib.telemetry.contract import Manifest, canonical_json, content_id, release_plan
 
 
 METADATA_FILES = {"pi_core_manifest.json", "schema_contract.json", "schema_descriptor.pb", "can.json"}

@@ -78,7 +78,7 @@ class MotionMonitor:
             now_ms = int(time.time() * 1000)
             values = dict(_QUERY.params, since=now_ms - config.motion_staleness_ms)
             rows = await pool.fetch(str(_QUERY), *(values[name] for name in _QUERY.positiontup))
-        except Exception as e:  # DB down, schema mismatch, etc.
+        except Exception as e:  # DB down, schema mismatch, etc.  # noqa: BLE001 pre-existing when the lint gate went on
             # Fail open: we can't prove the car is moving, so don't block forever.
             return Motion(moving=False, speed_mps=None, sample_age_ms=None,
                           recent=False, error=str(e))

@@ -1,6 +1,7 @@
 """Recent persisted-window parity and Kafka-versus-database visibility."""
 import argparse
 import json
+import logging
 from pathlib import Path
 import threading
 import time
@@ -71,7 +72,7 @@ def main():
                 observed, errors = {}, []
                 transient_errors = []
 
-                def poll(source):
+                def poll(source, stamp=stamp, observed=observed, errors=errors, transient_errors=transient_errors, began=began):
                     try:
                         deadline = time.monotonic() + 30
                         while time.monotonic() < deadline:
@@ -97,6 +98,7 @@ def main():
                             time.sleep(.01)
                         raise TimeoutError(source)
                     except Exception as exc:
+                        logging.exception("Freshness probe failed")
                         errors.append(str(exc))
 
                 workers = [threading.Thread(target=poll, args=(s,)) for s in ("timescale", "gateway")]

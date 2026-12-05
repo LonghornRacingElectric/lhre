@@ -87,7 +87,7 @@ class Direct:
                 with self.lock:
                     self.reads += 1
                 for row in db.execute(statement):
-                    for signal, value in zip(signals, row[3:]):
+                    for signal, value in zip(signals, row[3:], strict=True):
                         if value is not None:
                             output.append({"ts": bench.iso(row[1]).replace("+00:00", "Z"), "session_start_ms": str(row[0]), "sample_time_ns": str(row[2]), "signal": signal["signal"], "value": value})
         output.sort(key=lambda row: (row["ts"], int(row["session_start_ms"]), int(row["sample_time_ns"]), row["signal"]))
@@ -169,7 +169,7 @@ def grafana_comparison(report, cases, catalog, args):
                 clock = next(i for i, field in enumerate(fields) if field["type"] == "time")
                 for i, field in enumerate(fields):
                     if i != clock:
-                        observations.extend((int(stamp), field["name"], value) for stamp, value in zip(values[clock], values[i]) if value is not None)
+                        observations.extend((int(stamp), field["name"], value) for stamp, value in zip(values[clock], values[i], strict=True) if value is not None)
         return sorted(observations)
 
     report["grafana_comparison"] = {}
@@ -210,7 +210,7 @@ def grafana_comparison(report, cases, catalog, args):
         for clients in args.clients:
             timings = {}
             for label, body in (("direct", direct), ("gateway", gateway)):
-                def refresh(_):
+                def refresh(_, body=body, expected=expected, name=name):
                     began = time.perf_counter()
                     assert fetch(body) == expected, name
                     return (time.perf_counter() - began) * 1000

@@ -34,7 +34,7 @@ def update(t_ms, **groups):
 
 class KafkaIntegrationTest(unittest.TestCase):
     def docker(self, *args):
-        return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=45)
+        return subprocess.run(["docker", *args], check=False, capture_output=True, text=True, timeout=45)
 
     def checked(self, *args):
         result = self.docker(*args)
@@ -71,7 +71,7 @@ class KafkaIntegrationTest(unittest.TestCase):
     def test_artemis_batches_produce_fault_and_board_events(self):
         files = Runfiles.Create()
         for loader in LOADERS:
-            loaded = subprocess.run([files.Rlocation(loader)], capture_output=True, text=True, timeout=180)
+            loaded = subprocess.run([files.Rlocation(loader)], check=False, capture_output=True, text=True, timeout=180)
             self.assertEqual(loaded.returncode, 0, loaded.stdout + loaded.stderr)
         self.network = "lhre-fault-test-" + uuid.uuid4().hex[:10]
         self.containers = []

@@ -11,11 +11,12 @@ and every consumer reads it from there:
   differential-speed math.
 - `lhr_perception/lidar_cone_detector` uses the body dimensions for the
   self-exclusion box. It takes its mount from TF by default and uses the
-  LiDAR position for the sensor→`base_link` transform only with
+  LiDAR position and rotation for the sensor→`base_link` transform only with
   `sensor_transform_source:=vehicle_config`, which the Gazebo launch
   passes. `evaluate_recordings` uses the mount x/y and stamps the file's
   hash on its results.
-- `lhr_lidar_sim` takes its default mount position from it.
+- `lhr_lidar_sim` takes its default mount pose from it, and the generated
+  Gazebo models place their GPU LiDAR with the same pose.
 - `lhr_metrics` builds the whole-vehicle footprint envelope from the body
   and wheel dimensions, and stamps the file's hash on every row.
 - `lhr_safety` takes its wheelbase and speed-limit defaults from it.
@@ -23,9 +24,12 @@ and every consumer reads it from there:
   from it, and `lhr_state_estimation/ekf_node` its wheel radius.
 - `lhr_sim_bobsim` refuses to start when BobSim's wheelbase or wheel radius
   disagrees with it, and records its hash in the plant provenance.
+- `lhr_sim_fmu` brakes at its `brakes` numbers (see [Brakes](#brakes)).
 - `lhr_gazebo` publishes the stereo camera transforms from it, and
   `generate_world.py` uses the body and wheel extents to stage the car's
   nose behind the acceleration start line.
+- C++ node shells read it through `lhr_vehicle::load_vehicle()` (see
+  [C++](#c)).
 - The Gazebo models `lhr_gazebo/models/fsae_vehicle/model.sdf` and
   `model_stereo.sdf` are
   **generated** from it (see below); wheel poses, joint limits, masses and
@@ -41,9 +45,11 @@ in four places with four different steering values (0.45, 0.55, 0.69 and
 `base_link` is the rear-axle center at ground level, x forward, y left,
 z up. Sensor positions are given in that frame.
 
-The LiDAR mount remains main's assumed z=0.55 m pending Gazebo validation.
-The CAD nose clearance check suggests a higher mount; that geometry alone
-does not validate a new detector configuration.
+The LiDAR mount (`sensors.lidar.position_m` and `rpy_rad`) is the 11/8
+study's design: just inside the main hoop, upside down (roll π), 7° nose down
+([mount study](../../../testing/2026-11-08-lidar-mount-study/README.md)). It is
+`ASSUMED` until the bracket is built and measured. The old mount at
+(1.8, 0, 0.55) sat inside the nose.
 
 ## Fingerprinting the file
 
@@ -67,7 +73,31 @@ every row.
 Each value carries a tag in the YAML: `BobSim` for numbers derived from
 VMOD's [BobDyn/BobSim](https://github.com/BobDyn/BobSim) `vehicle.yml` for
 Orion, `ASSUMED` for simulation placeholders that still need measuring on
-the car. When you measure one, replace the number and drop the tag.
+the car, and `REQUIRED` for a requirement that the car's design must meet
+but that nobody has measured yet. When you measure one, replace the number
+and drop the tag.
+
+## Brakes
+
+`brakes` holds the requirements on the brake design decided with DYN on
+9/27 (Autonomous Orion Requirements in Notion). Rear regen is the service
+brake. A spring that preloads the pedal behind a front line valve is the
+emergency brake (EBS).
+
+| Field | Value | Requirement |
+| --- | --- | --- |
+| `service_max_decel_mps2` | 3.0 | SB2 asks for at least 3 m/s² of regen. SB5 puts rear-only lockup at 0.35 to 0.5 g and the regen cap below it |
+| `ebs_decel_mps2` | 6.0 | EB4: at least 6 m/s², target 8. A front-circuit-only design tops out near 6 to 7.5 |
+| `ebs_reaction_s` | 0.2 | EB3: deceleration starts within 200 ms of the trigger |
+
+The [FMU plant](../lhr_sim_fmu/README.md#brakes) brakes at these numbers:
+it caps service braking at regen, and its EBS waits the whole reaction time
+and then brakes with a spring sized 5% over the floor, which covers inertia
+the FMU's vehicle file misses. These are close to the slowest stops the
+requirements allow, which is what the Sim v2 fault matrix's stop-distance
+formula assumes. The loader rejects a missing section, a value that is not finite,
+a negative value, and a deceleration of zero. Replace each number with the
+measured value when the hardware exists.
 
 ## Usage
 
@@ -91,6 +121,98 @@ source-tree copy when imported straight from the checkout. The model
 generator always passes the source-tree path explicitly so an installed
 copy can never be stale relative to the YAML being edited.
 
+Every number must be a finite int or float and `vehicle.name` a string. The
+loader checks each field's type rather than passing it through `float()` or
+`str()`, which take a quoted number, a boolean or a NaN, and the error names
+the field.
+
+## C++
+
+C++ node shells ([porting guide](../../../docs/plans/cpp-port.md)) read the
+same file, so a port can't bring back a hardcoded wheelbase. The shell links
+the exported library and puts the numbers in its core's config struct; the
+core never reads files.
+
+```cmake
+find_package(lhr_vehicle REQUIRED)   # package.xml: <depend>lhr_vehicle</depend>
+lhr_add_shell(... LINK lhr_vehicle::vehicle ...)
+```
+
+```cpp
+#include "lhr_vehicle/vehicle.hpp"
+
+const lhr_vehicle::Vehicle vehicle = lhr_vehicle::load_vehicle();
+config.wheelbase_m = vehicle.wheelbase_m;  // the parameter's default
+```
+
+[`include/lhr_vehicle/vehicle.hpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/include/lhr_vehicle/vehicle.hpp)
+mirrors the Python dataclasses field for field, with the same names and
+units: `Imu`, `Brakes`, `StereoCamera` and `Vehicle`, `Vec3` as
+`std::array<double, 3>`, and each Python property as a const member
+function (`fx_px()`, `half_track_m()`). `config_path()` finds only the
+installed copy, since a C++ node always runs from an install. A malformed
+file throws `std::invalid_argument` with the Python loader's message; a file
+that can't be read throws `std::runtime_error`.
+
+**Held to the Python loader.** `test/test_cross_language.py` runs
+`vehicle_dump` (built for tests only) and `load_vehicle()` on the real file
+and on about 230 edited copies, and requires the same numbers bit for bit and
+the same refusal message. Both parse the same decimal text, so exact
+equality holds, and no vehicle number is written in a test: editing
+`vehicle.yaml` needs no test change. yaml-cpp hands back text, so the C++
+loader types each scalar the way PyYAML's YAML 1.1 rules do (`1e5` is a
+string, `010` is 8, `yes` is true, `1:30` is 90), keeps the last of
+duplicate keys, and quotes a bad schema value as Python's `repr` would. It
+refuses two things Python loads, both pinned by a test: explicit tags other
+than `!!str` (`!!float 1.5`), and an image wider than `INT_MAX`. YAML merge
+keys (`<<`) aren't mirrored either; a file that needs them fails loudly.
+
+The library builds with `lhr_cpp`'s warning set, spelled out in
+`CMakeLists.txt` because `lhr_cpp`'s helpers make node cores and shells, not
+an installed library, and with `-ffp-contract=off`, so GCC on the Orin can't
+fuse a multiply-add that Python rounds twice. It uses yaml-cpp through the
+`yaml-cpp` rosdep key (Ubuntu's `libyaml-cpp-dev`) rather than
+`yaml_cpp_vendor`, which on Jazzy only depends on that key. Since the C++
+loader, the package builds with `ament_cmake`: the Python package installs
+through `ament_cmake_python` and `vehicle_viz` is the launcher in
+`scripts/`, as in the other converted packages
+([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)).
+
+The tests: the `test_vehicle` gtest (also under `scripts/sanitize.sh`), the
+`consumer` test, which builds a package that links `lhr_vehicle::vehicle`
+against the install and runs it, the pytest folder (the Python loader, the
+mesh and the cross-language cases), and clang-format and clang-tidy.
+
+## Native Gazebo IMU
+
+`sensors.imu` configures independent Gaussian white noise and constant startup
+bias on all three gyro and accelerometer axes of both generated models.
+[Livox identifies the Mid-360 IMU as ICM40609](https://www.livoxtech.com/mid-360/specs).
+The component approximation uses
+[TDK DS-000330 revision 1.2, tables 1 and 2](https://product.tdk.com/system/files/dam/doc/product/sensor/mortion-inertial/imu/data_sheet/ds-000330_icm-40609-d_v1.2.pdf).
+The installed unit's chip suffix and firmware filtering are not confirmed.
+
+| Quantity | Datasheet value | Model in SI units |
+| --- | --- | --- |
+| Gyro noise density | 4.5 mdps/√Hz | 0.00007853981634 rad/s/√Hz |
+| Accelerometer noise density | 100 µg/√Hz | 0.000980665 m/s²/√Hz |
+| Initial gyro offset tolerance | ±1 °/s | Startup bias σ = 0.00581776417331 rad/s |
+| Initial accelerometer offset tolerance | ±40 mg | Startup bias σ = 0.130755333333 m/s² |
+
+The one-sided conversion is `sample_sigma = density * sqrt(bandwidth_hz)`.
+Acquisition stays at the existing 100 Hz. The assumed 50 Hz noise bandwidth
+gives 0.0005553604 rad/s gyro sigma and 0.0069343487 m/s² acceleration sigma.
+The ±offset scales are mapped to ±3σ as an assumed distribution, not a
+manufacturer probability or a hard bound. Unit conversion uses 9.80665 m/s².
+The loader rejects malformed/nonfinite/negative values, a nonpositive rate,
+and bandwidth above Nyquist. Regenerate both SDFs after configuration edits.
+
+This model does not implement sensor filtering, changing thermal bias,
+scale-factor errors, cross-axis coupling or clipping. The IMU remains at
+the chassis link origin. Its ideal orientation quaternion is not used by
+the EKF. Wheel-slip fidelity and estimator improvements are separate work.
+See [native IMU controls](../lhr_gazebo/README.md#native-imu-noise-and-bias).
+
 ## Regenerating the Gazebo model
 
 After editing `vehicle.yaml`:
@@ -101,12 +223,10 @@ python3 src/lhr_gazebo/scripts/generate_vehicle_model.py
 ./scripts/build.sh
 ```
 
-Commit the regenerated `model.sdf` and `model_stereo.sdf` alongside the YAML
-change. The default model omits cameras; the stereo variant adds the rig.
-Both are checked in, like the generated world files.
-`generate_vehicle_model.py --check` reports whether both agree with the YAML
-and templates, and `lhr_gazebo`'s tests fail when they don't, so CI catches a
-forgotten regenerate.
+Regenerate all four models after editing the YAML. Both the Gazebo dynamics
+and FMU variants have a stereo and a camera-free model. Commit the changed
+SDFs alongside the YAML. The generator's `--check` flag and the
+`lhr_gazebo` tests check all four against the source YAML and templates.
 
 ## Seeing the car
 
@@ -167,7 +287,13 @@ pixel intrinsics to the model generator and camera transforms. Invalid or
 missing camera configuration fails explicitly; rebuild installed packages
 after updating the YAML.
 
-The initial mount is assumed. Images use an ideal rectified pinhole with
+The Orion demo rig sits above the main hoop at (0.625, 0, 1.150) m in
+`base_link`, 5° nose down. The housing top is 52 mm above the hoop, making
+this mount non-compliant with DT.2.3.a. Select a mount inside the primary
+structure for the 2028 competition car. A seated driver's helmet may block
+the near track. [Camera mount study](../../../testing/2026-11-08-camera-mount-study/README.md).
+
+Images use an ideal rectified pinhole with
 zero distortion and square pixels, rather than a physical camera calibration.
 At 1280x720, the 110-degree horizontal FOV implies about 77.6 degrees vertical;
 manufacturer FOV values do not supply exact rectified intrinsics. Measure the

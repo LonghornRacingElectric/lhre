@@ -19,7 +19,7 @@ unapproved entry is a synthetic demo ID, not a downloadable schema bundle.
 An explicit manual CI publication run publishes digest-pinned BEVO and server
 metadata releases after verification. PR and push checks do not publish. Only
 manual publication on the configured deployment branch promotes the discovery
-channel. The server bundle contains the
+channel. The default deployment branch is `main`. The server bundle contains the
 protobuf manifest/descriptor, CAN definitions, storage contract, generated
 additive SQL, wire lock and the matching BEVO image reference. The mutable
 `deployment` tag is discovery only; installed/prepared selections use digests.
@@ -30,11 +30,14 @@ Create an operator-owned configuration:
 {
   "catalog": {
     "cache": "/var/lib/lhre/schema-catalog",
-    "branch": "vms/telemetry-pdr",
+    "branch": "main",
     "repository": "ghcr.io/longhornracingelectric/telemetry-release"
   }
 }
 ```
+
+Set `catalog.branch` to require releases from another branch. The catalog rejects
+releases from other branches during discovery and cached reads.
 
 Set `ARTEMIS_DATABASE_URL` to the existing Artemis database using an owner
 connection for preparation and a read-capable connection for serving. Private

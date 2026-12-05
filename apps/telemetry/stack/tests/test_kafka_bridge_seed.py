@@ -48,7 +48,7 @@ class TestKafkaBridgeSeed(unittest.TestCase):
                         for record in records:
                             try:
                                 payload = json.loads(record.value.decode("utf-8"))
-                            except Exception:
+                            except Exception:  # noqa: BLE001 pre-existing when the lint gate went on
                                 continue
 
                             if payload.get("car_type") == "Artemis" and payload.get("time", 0) > 0:

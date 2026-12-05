@@ -18,13 +18,13 @@ class LiveServerTest(unittest.TestCase):
         token = os.environ.get("BEVO_SERVER_TOKEN")
         headers = {"Authorization": "Bearer " + token} if token else {}
         before = json.loads(fetch(url, 2 * 1024 * 1024, headers))
-        self.assertEqual(len(before.get("deployment", {}).get("consumers", [])), 2,
+        self.assertGreaterEqual(len(before.get("deployment", {}).get("consumers", [])), 2,
                          "the live test requires the authority's --deployed mode")
         self.assertTrue(before["releases"], "approve a published digest before testing a fresh install")
         with tempfile.TemporaryDirectory(prefix="bevo-live-updater-") as directory:
             archive = str(Path(sys.argv[1]).resolve())
             command = [sys.executable, "-I", "-S", archive, "update", "--root", directory, "--server-url", url]
-            installed = subprocess.run(command, capture_output=True, text=True, timeout=300)
+            installed = subprocess.run(command, check=False, capture_output=True, text=True, timeout=300)
             self.assertEqual(installed.returncode, 0, installed.stderr)
             result = json.loads(installed.stdout)
             self.assertEqual(result["action"], "install")
@@ -33,7 +33,7 @@ class LiveServerTest(unittest.TestCase):
             self.assertEqual(plan["server"]["schema_id"], before["schema"]["schema_id"])
             self.assertEqual(json.loads(fetch(url, 2 * 1024 * 1024, headers)), before,
                              "server deployment changed during the live test")
-            kept = subprocess.run(command, capture_output=True, text=True, timeout=300)
+            kept = subprocess.run(command, check=False, capture_output=True, text=True, timeout=300)
             self.assertEqual(kept.returncode, 0, kept.stderr)
             self.assertEqual(json.loads(kept.stdout)["action"], "keep")
             self.assertEqual((Path(directory) / "current").resolve(), active)

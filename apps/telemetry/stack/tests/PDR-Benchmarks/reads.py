@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import heapq
 import json
+import logging
 import math
 import random
 import shutil
@@ -95,13 +96,14 @@ class Direct:
                     plans.append({"signals": selected, "plan": cursor.fetchone()[0]})
                     cursor.close()
             except Exception as exc:
+                logging.exception("Query plan collection failed")
                 plans.append({"signals": selected, "error": str(exc)})
         return plans
 
     @staticmethod
     def observations(cursor, signals):
         for row in cursor:
-            for signal, value in zip(signals, row[3:]):
+            for signal, value in zip(signals, row[3:], strict=True):
                 if value is not None:
                     yield (iso(row[0]), row[1], row[2], signal, value)
 
@@ -156,7 +158,7 @@ def seed(catalog, start, seconds, report, fixture_pools=None, fixture_fields=Non
             counts[pool["table"]] = count
             print(json.dumps({"seeded": pool["table"], "rows_per_database": count}), flush=True)
         report["fixture"] = {"populated_fields": populated_fields, "populated_pools": sorted(counts), "seconds": seconds, "rows_per_database": sum(counts.values()), "pools": counts, "rates_hz": {p["table"]: fixture.rate(p) for p in catalog["pools"]}, "external_rate_assumptions": {p["table"]: fixture.rate(p) for p in catalog["pools"] if not p["frequency_hz"]}}
-        for label, engine in zip(("timescale", "postgres"), engines):
+        for label, engine in zip(("timescale", "postgres"), engines, strict=True):
             with engine.begin() as db:
                 for name, count in counts.items():
                     actual, low, high, invalid = db.execute(text(f'SELECT count(*), min("time"), max("time"), count(*) FILTER (WHERE "time" != sample_time_ns / 1000000) FROM "{name}"')).one()
@@ -191,6 +193,7 @@ def measure(call, body, expected, clients):
                 raise AssertionError(f"Different result: {result}")
             return {"ms": elapsed, **result}
         except Exception as exc:
+            logging.exception("Read benchmark request failed")
             return {"ms": (time.perf_counter() - began) * 1000, "error": str(exc)}
 
     began = time.perf_counter()
@@ -333,11 +336,12 @@ def main():
                 expected = reference(body)
                 distinct_expected = [reference(b) for b in distinct]
             except Exception as exc:
+                logging.exception("Reference calculation failed")
                 report.setdefault("reference_failures", []).append({**case, "error": str(exc)})
                 c.save(report, args.report)
                 continue
             for variant in args.variants:
-                def reset():
+                def reset(variant=variant):
                     if variant in VARIANTS:
                         l1, l2 = VARIANTS[variant]
                         c.gateway_mode(l1, l2)

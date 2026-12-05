@@ -37,7 +37,7 @@ def free_port():
 
 class DecodeRouterIntegrationTest(unittest.TestCase):
     def docker(self, *args):
-        return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=60)
+        return subprocess.run(["docker", *args], check=False, capture_output=True, text=True, timeout=60)
 
     def checked(self, *args):
         result = self.docker(*args)
@@ -77,7 +77,7 @@ class DecodeRouterIntegrationTest(unittest.TestCase):
     def test_mqtt_publishes_are_routed_by_schema_fingerprint(self):
         files = Runfiles.Create()
         for loader in LOADERS:
-            loaded = subprocess.run([files.Rlocation(loader)], capture_output=True, text=True, timeout=300)
+            loaded = subprocess.run([files.Rlocation(loader)], check=False, capture_output=True, text=True, timeout=300)
             self.assertEqual(loaded.returncode, 0, loaded.stdout + loaded.stderr)
         table = demo.load_table()
 

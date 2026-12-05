@@ -90,7 +90,7 @@ class ArtemisReplayTest(unittest.TestCase):
         updates = [decode_updates(p)[0] for p in payloads]
         self.assertEqual(len(updates), frames)
         stamps = [u["sample_time_ns"] for u in updates]
-        self.assertTrue(all(b >= a for a, b in zip(stamps, stamps[1:])), "time went backwards")
+        self.assertTrue(all(b >= a for a, b in zip(stamps, stamps[1:], strict=False)), "time went backwards")
         seam = len(self.recording)
         self.assertGreater(stamps[seam], stamps[seam - 1], "the loop seam stalled")
 

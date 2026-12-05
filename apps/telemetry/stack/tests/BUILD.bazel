@@ -280,6 +280,7 @@ py_test(
         requirement("psycopg2-binary"),
     ],
     data = [
+        "//boards/VCU:telemetry_can_fixture",
         "//apps/BEVO/cand:mock_main",
         "//apps/BEVO/loggerd",
         "//apps/BEVO/publishd",

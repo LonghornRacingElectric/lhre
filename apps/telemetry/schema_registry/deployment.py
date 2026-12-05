@@ -66,5 +66,5 @@ class DockerDeployment:
             raise ValueError("running ingest and bridge schemas differ; finish deploying both")
         result, descriptor = profiles[0]
         result["deployment"] = {"consumers": [dict(name=name, **{key: state[key] for key in ("id", "image_id", "image")})
-                                               for name, state in zip(self.names(), before)]}
+                                               for name, state in zip(self.names(), before, strict=True)]}
         return result, descriptor

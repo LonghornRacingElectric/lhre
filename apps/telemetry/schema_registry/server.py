@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import threading
 import logging
 
@@ -60,7 +59,7 @@ def create_server(provider, address):
             try:
                 configuration, descriptor = provider()
             except Exception as error:
-                self.log_error("Cannot read authoritative deployed schema: %s", error)
+                logging.exception("Cannot read authoritative deployed schema: %s", error)
                 self.send_error(503, "Deployed schema unavailable; check both schema consumers")
                 return
             if self.path == "/profile.json":
@@ -109,7 +108,8 @@ def main():
         if directory is None:
             directory = Path(Runfiles.Create().Rlocation("_main/lib/codegen/telemetry/artemis_schema_contract.json")).parent
         selected = profile(directory, configuration)
-        provider = lambda: selected
+        def provider():
+            return selected
     if catalog and not args.deployed:
         parser.error("automatic catalogs require the actual deployed consumers")
     stopped = threading.Event()

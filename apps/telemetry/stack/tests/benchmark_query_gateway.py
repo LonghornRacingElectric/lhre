@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import heapq
 import io
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -55,6 +56,7 @@ def wait(operation, predicate=bool, timeout=180):
             if predicate(value):
                 return value
         except Exception as exc:
+            logging.debug("Readiness probe failed", exc_info=True)
             error = exc
         time.sleep(.2)
     raise RuntimeError(f"Wait timed out: {error}")
@@ -170,6 +172,7 @@ def live(report, pools, engine, history, clients, seconds):
                             freshness.append((time.time_ns() - newest) / 1_000_000)
         except Exception as exc:
             if not stop.is_set():
+                logging.exception("Live stream observation failed")
                 errors.append(str(exc))
 
     def browse():
@@ -179,6 +182,7 @@ def live(report, pools, engine, history, clients, seconds):
                 assert query(history)[0]
                 client_ms.append((time.perf_counter() - began) * 1000)
             except Exception as exc:
+                logging.exception("Historical browse request failed")
                 errors.append(str(exc))
             stop.wait(.5)
 

@@ -27,7 +27,7 @@ gh workflow run ci.yml --ref YOUR_BRANCH -f publish=true
 ```
 
 `TELEMETRY_DEPLOY_BRANCH` is a repository variable, defaulting to
-`vms/telemetry-pdr`. Only manual publication on that branch can promote the
+`main`. Only manual publication on that branch can promote the
 deployment channel. Manual publication elsewhere creates immutable releases
 without admitting them to automatic server discovery.
 GHCR uploads require `packages: write`; all verification jobs retain read-only

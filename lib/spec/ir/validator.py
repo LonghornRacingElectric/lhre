@@ -451,7 +451,7 @@ def _check_signal_metadata(spec, report):
                          "frequency_hz must be finite and nonnegative")
     entries = []
     contracts = {}
-    for filename, message, signal, bit, telemetry in telemetry_bindings(spec):
+    for filename, _message, _signal, _bit, telemetry in telemetry_bindings(spec):
         where = f"{filename}: {telemetry.group}.{telemetry.field}"
         entries.append((where, telemetry, ("uplink_rate_hz",)))
         key = (telemetry.group, telemetry.field)

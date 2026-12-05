@@ -40,7 +40,8 @@ done
 
 "$PYTHON_BIN" "$UPDATER" startup --root "$BEVO_CORE_ROOT" \
   --server-url "$BEVO_SERVER_URL" --network-wait "${BEVO_NETWORK_WAIT_S:-60}"
-export BEVO_CORE_RELEASE="$(cd "$BEVO_CORE_ROOT/current" && pwd -P)"
+BEVO_CORE_RELEASE="$(cd "$BEVO_CORE_ROOT/current" && pwd -P)"
+export BEVO_CORE_RELEASE
 echo "Running activation: $BEVO_CORE_RELEASE"
 echo "Local CSV directory: $LOGGERD_LOG_DIR"
 

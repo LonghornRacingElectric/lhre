@@ -34,7 +34,7 @@ def parse_sql_schema(sql_content):
         columns_block = match.group(2)
         
         columns = []
-        lines = [l.strip() for l in columns_block.split('\n') if l.strip() and not l.strip().startswith('--')]
+        lines = [l.strip() for l in columns_block.split('\n') if l.strip() and not l.strip().startswith('--')]  # noqa: E741 pre-existing when the lint gate went on
         
         for line in lines:
             if line.upper().startswith('CONSTRAINT'):

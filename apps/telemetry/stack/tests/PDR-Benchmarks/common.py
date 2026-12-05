@@ -1,6 +1,7 @@
 """Shared isolated-stack operations and bounded-memory result verification."""
 import hashlib
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -41,6 +42,7 @@ def wait(call, predicate=bool, timeout=600):
             if predicate(result):
                 return result
         except Exception as exc:
+            logging.debug("Readiness probe failed", exc_info=True)
             error = str(exc)
         time.sleep(.25)
     raise TimeoutError(f"Readiness timed out: {error}")

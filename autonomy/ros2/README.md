@@ -19,12 +19,15 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
-| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
+| `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation — vehicle with direct joint control, ground-truth odometry, LiDAR sensor, RViz integration |
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
-| `lhr_vehicle` | Orion's physical parameters (`config/vehicle.yaml`) and their loader, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
+| `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
+| `lhr_vehicle` | Orion's physical parameters (`config/vehicle.yaml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
+| `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the launch switch that picks a node's Python or C++ version, the parity harness (`ros2 run lhr_cpp parity`) that proves the two match on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures both per message. See [its README](src/lhr_cpp/README.md) |
+| `lhr_cpp_example` | The template C++ node package: a small range-count node as a Python node and its C++ port, with core, shell, binding, parity adapter, launch switch and their tests. Built and tested, never launched on the car. See [its README](src/lhr_cpp_example/README.md) |
 
 ## Data flow
 
@@ -68,8 +71,9 @@ flowchart LR
     ekf -- "/lhr/vehicle/odom + TF" --> upper["track_builder · pure_pursuit<br>mission_manager · metrics"]
 ```
 
-In Gazebo the IMU is the bridged physics sensor rather than a synthesized
-one, so `inertial_sim` only supplies wheel speeds there. Details and the
+With `plant:=gazebo`, Gazebo bridges its physics IMU and `inertial_sim`
+supplies wheel speeds. In the Gazebo launch with `plant:=fmu`, the FMU
+publishes both sensor topics directly. Details and the
 measured drift figures are in
 [`lhr_state_estimation`](src/lhr_state_estimation/README.md). Viz-only topics (`/lhr/sensor/cones_viz`,
 `/lhr/sensor/fov_viz`, `/lhr/track/centerline_markers`, `/lhr/control/lookahead`)
@@ -190,6 +194,11 @@ ros2 topic pub --once /lhr/mission/go std_msgs/msg/Bool "{data: true}"
 
 ## Tests and CI
 
+CI installs `ros_gz_interfaces` for the FMU pose-follower message/service tests.
+It skips `ros_gz_sim` and `ros_gz_bridge`, so these unit tests do not launch
+Gazebo or need a display. Native FMU and rendered-sensor checks remain opt-in.
+
+
 ```bash
 colcon test                     # from ros2/, after a build
 colcon test-result --verbose    # prints the failures
@@ -200,6 +209,18 @@ unit tests, and generated-track regressions for the LiDAR centerline. These
 regressions use idealized cone visibility; they do not establish that the
 vehicle completes a live Gazebo autocross lap.
 
+`lhr_safety`, `lhr_state_estimation`, `lhr_control`, `lhr_mission_manager`
+and `lhr_track_builder` build with `ament_cmake`, so each node's C++ core and
+shell can join its package
+([ADR-020](../../docs/architecture/020-cpp-node-packages.md)). Their Python
+still installs, through `ament_cmake_python`, and with `--symlink-install` an
+edit needs no rebuild. Each executable is a launcher in `scripts/`, so a new
+one needs a launcher and an `install(PROGRAMS ...)` line in `CMakeLists.txt`
+rather than a `setup.py` entry point. `CMakeLists.txt` runs the whole `test/`
+folder through pytest, so a new test file needs no CMake change.
+`lhr_vehicle` builds the same way, for the C++ loader the shells read
+vehicle numbers through ([its README](src/lhr_vehicle/README.md#c)).
+
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
 on the `ros:jazzy-ros-base` image for every PR that touches `autonomy/`,
@@ -207,6 +228,14 @@ on the `ros:jazzy-ros-base` image for every PR that touches `autonomy/`,
 Dependencies are installed from each package's `package.xml` with `rosdep`,
 so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
 nothing there launches a simulator.
+
+The image is pinned by digest, so an upstream rebuild of
+`ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
+newer image, read the current digest of the `jazzy-ros-base` tag on
+[Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
+replace the `@sha256:` in the job's `container:` line, and land that alone
+so a break points at the image. `apt-get` and `rosdep update` still fetch
+at run time, so the package versions inside the image can still move.
 
 The ament linters are stricter than plain flake8. What trips people up:
 
@@ -222,6 +251,14 @@ The ament linters are stricter than plain flake8. What trips people up:
   (`D400`, `D401`); no blank line after a function docstring (`D202`).
   Max line length 99.
 
+C++ packages also run clang-format and clang-tidy 18 as tests, with the
+configs in `autonomy/ros2/`: ROS 2 style (100 columns, `int * p`) and the
+checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
+--config .clang-format src/<package>` fixes formatting; see
+[`lhr_cpp`](src/lhr_cpp/README.md#lint). CI then rebuilds them under ASan
+with UBSan and under TSan and runs their gtests again
+(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)).
+
 ## Scripts reference
 
 All scripts live in `scripts/` and should be run from the `autonomy/ros2` directory.
@@ -229,6 +266,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | Script | Description |
 |--------|-------------|
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
+| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs both ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
 | `rviz_demo.sh` | Opens RViz with the pre-configured `rviz/default.rviz` config (all displays + fixed frame already set). |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
@@ -291,7 +329,7 @@ launch lists what it takes:
 ./scripts/run_gazebo_demo.sh perception:=lidar estimator:=ekf safety:=true  # trip the mission on stack faults (lhr_safety)
 ```
 
-The `track_style` argument selects the track generator (`oval`, `autocross`, `acceleration` or `simple`). The world SDF is auto-resolved from `track_style` + `seed` (e.g. `oval_seed1.sdf`). Pre-generated worlds are installed by colcon from `worlds/*.sdf`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1` and `acceleration_seed1`. The acceleration layout ignores the seed and always runs the acceleration mission; `mission:=acceleration` on any other track is an error. A missing world is an error that names the generate command, never a substitute world. `simple` has no pre-generated world, so run `./scripts/generate_gazebo_world.sh --style simple --seed 1` and rebuild first. Acceleration is Gazebo-only for now: `mvs_demo.launch.py` neither forces the mission nor gives the track builder the course's pairing width ([lhr_demo](src/lhr_demo/README.md)).
+The `track_style` argument selects a generator (`oval`, `autocross`, `rules_autocross`, `acceleration` or `simple`) or a fixed layout. The seven [extreme courses](src/lhr_gazebo/worlds/README.md#extreme-autocross-set) are `extreme_narrow`, `extreme_hairpin`, `extreme_decreasing`, `extreme_slalom_chicane`, `extreme_doubleback`, `extreme_500m` and `extreme_combined`. They use seed 1. The imported `amz_fsg` and `amz_fsi` also use seed 1 and require acknowledgement of their envelope flags; see [competition layouts](src/lhr_gazebo/worlds/competition/README.md). The world SDF is auto-resolved from `track_style` + `seed` (e.g. `oval_seed1.sdf`). Pre-generated worlds are installed by colcon from `worlds/*.sdf`: `autocross_seed1` to `seed5` (the MVP gate's seeds), `oval_seed1`, `acceleration_seed1` and one world per extreme and imported layout. The acceleration layout ignores the seed and always runs the acceleration mission; `mission:=acceleration` on any other track is an error. A missing world is an error that names the generate command, never a substitute world. `simple` has no pre-generated world, so run `./scripts/generate_gazebo_world.sh --style simple --seed 1` and rebuild first. Acceleration is Gazebo-only for now: `mvs_demo.launch.py` neither forces the mission nor gives the track builder the course's pairing width ([lhr_demo](src/lhr_demo/README.md)).
 
 The track builder's eight chaining parameters are also launch arguments in
 both `perception:=sim` and `perception:=lidar`: `chaining_alg`, `min_step_m`,
@@ -437,7 +475,7 @@ flowchart TB
 
 | Component | Kinematic | Gazebo (`perception:=sim`) | Gazebo (`perception:=lidar`) |
 |-----------|-----------|----------------------------|------------------------------|
-| Cone source | `publish_cones` | `publish_cones` (reused) | Gazebo GPU LiDAR or world-backed Mid-360 caster |
+| Cone source | `publish_cones` | `publish_cones`, or `world_cones` for imported layouts | Gazebo GPU LiDAR or world-backed Mid-360 caster |
 | Perception | `sensor_sim` (FOV filter) | `sensor_sim` (reused) | `lidar_cone_detector` (pointcloud clustering) |
 | Physics / vehicle | `sim_kinematic` | Gazebo | Gazebo |
 | `track_builder` pairing | boundary (Delaunay) | boundary (Delaunay) | boundary, including side inference and camera fusion |
@@ -540,7 +578,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 
 | Topic | Type | Description |
 |-------|------|-------------|
-| `/lhr/track/cones` | `visualization_msgs/MarkerArray` | Left (`left_cones`) and right (`right_cones`) cone markers (ground truth). Blue and yellow, plus orange gate and lane cones on the acceleration course; the namespace is the side, the color is only for display |
+| `/lhr/track/cones` | `visualization_msgs/MarkerArray` | Ground-truth physical cone markers: `left_cones` and `right_cones`, plus orange gate/lane cones on acceleration. Imported `world_cones` uses `start_finish` for its orange cones; colors are available as marker metadata |
 | `/lhr/sensor/cones_detected` | `visualization_msgs/MarkerArray` | Cones detected by sensor sim (accumulated, FOV-filtered) |
 | `/lhr/sensor/cones_viz` | `visualization_msgs/MarkerArray` | All cones: detected = bright, unseen = dim/transparent |
 | `/lhr/sensor/fov_viz` | `visualization_msgs/MarkerArray` | Sensor FOV frustum visualization |
@@ -550,7 +588,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/vehicle/odom` | `nav_msgs/Odometry` | Vehicle pose and twist — ground truth, or the EKF estimate under `estimator:=ekf` |
 | `/lhr/vehicle/odom_truth` | `nav_msgs/Odometry` | Ground truth, published only under `estimator:=ekf` |
 | `/tf_truth` | `tf2_msgs/TFMessage` | Ground-truth `map -> base_link`, published only under `estimator:=ekf` |
-| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim`, which runs only under `estimator:=ekf` |
+| `/lhr/sensor/wheel_speeds` | `sensor_msgs/JointState` | Per-wheel speeds (rad/s), names `fl`/`fr`/`rl`/`rr`. From `inertial_sim` or the Gazebo FMU in EKF mode. |
 | `/lhr/control/lookahead` | `visualization_msgs/Marker` | Debug: lookahead target point |
 | `/lhr/mission/status` | `std_msgs/String` | Driverless system status (`OFF`, `READY`, `DRIVING`, `FINISHED`, `EMERGENCY`) |
 | `/lhr/mission/go` | `std_msgs/Bool` | Go signal — triggers Ready → Driving transition |
@@ -560,16 +598,21 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
+| `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
+| `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
+| `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for RViz |
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
 | `/lhr/debug/mission_state` | `std_msgs/Float32` | Debug: numeric state for PlotJuggler (0=Off, 1=Ready, 2=Driving, 3=Finished, 4=Emergency) |
-| `/lhr/imu/data` | `sensor_msgs/Imu` | IMU: bridged from Gazebo physics, or synthesized by `inertial_sim` in the kinematic sim under `estimator:=ekf` |
+| `/lhr/imu/data` | `sensor_msgs/Imu` | Gazebo physics IMU, FMU IMU, or the synthetic IMU from `inertial_sim`. |
 | `/lhr/lidar/points` | `sensor_msgs/PointCloud2` | LiDAR point cloud: Gazebo's GPU LiDAR, or `lhr_lidar_sim` in the kinematic stack with `lidar:=true` or `perception:=lidar` |
 | `/lhr/perception/debug` | `visualization_msgs/MarkerArray` | LiDAR perception debug visualization |
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
 | `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack) |
-| `/lhr/sim/provenance` | `std_msgs/String` | Latched JSON naming the BobSim commit and vehicle-file hashes (`plant:=bobsim`) |
+| `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
+| `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
+| `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status, one record per rendered frame; the gate records and scores it |
 | `/lhr/sim/fault` | `std_msgs/String` | Latched fault start and end events (`<edge> <kind> <expect>`) from `fault_injector` (Gazebo, `fault:=<kind>`) |
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
@@ -587,8 +630,9 @@ flowchart LR
 ```
 
 `map -> base_link` is broadcast by the kinematic stack's plant
-(`sim_kinematic`, or `sim_bobsim` under `plant:=bobsim`); in Gazebo by the
-`OdometryPublisher` plugin, bridged from `/model/fsae_vehicle/tf` to `/tf`.
+(`sim_kinematic`, `sim_bobsim` under `plant:=bobsim`, or `sim_fmu` under
+`plant:=fmu`). The default Gazebo plant instead uses `OdometryPublisher`,
+bridged from `/model/fsae_vehicle/tf` to `/tf`; Gazebo FMU mode uses FMU truth.
 Under `estimator:=ekf`, `ekf_node` broadcasts it from the estimate and the
 simulator's copy is remapped to `/tf_truth`, so tf never holds two
 disagreeing poses for one frame.
@@ -616,13 +660,21 @@ With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 | `seed` | `1` | Random seed for track generation |
 | `frame_id` | `"map"` | TF frame |
 | `publish_hz` | `5.0` | Publishing rate (Hz) |
-| `track_style` | `"autocross"` | Generator: `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
+| `track_style` | `"autocross"` | Generator or fixed layout: the seven `extreme_*` styles listed above, `rules_autocross`, `amz_fsg`, `amz_fsi`, `autocross` (Catmull-Rom spline), `simple` (original oval), `oval` (dedicated oval generator), `skidpad` (fixed rules geometry with orange lanes and gates), or `acceleration` (fixed rules layout: 75 m start to finish, 4.9 m clear between cone bases, large orange cones flanking both lines, a 75 m small-orange exit lane; only `cone_spacing_m` applies) |
 | `num_waypoints` | `10` | Number of waypoints around the loop (autocross only) |
 | `radius_m` | `25.0` | Base radius of the track (autocross only) |
 | `jitter_m` | `10.0` | Radial jitter per waypoint (autocross only) |
 | `width_m` | `3.5` | Track width in meters |
 | `cone_spacing_m` | `2.0` | Distance between cones along the track (autocross only) |
-| `start_finish_cones` | `false` | Add four large orange cones around the first centerline pair (namespace `start_finish`); ignored on `acceleration`, which has its own gates |
+| `start_finish_cones` | `false` | Add four large orange cones around the first centerline pair (namespace `start_finish`); ignored on `acceleration` and `skidpad`, which have their own gates |
+
+The `skidpad` layout is the D.10.1 and DD.4.3 figure eight; its frame,
+cone placement and lap count are in
+[lhr_trackgen](src/lhr_trackgen/README.md#skidpad). Under Gazebo,
+`track_style:=skidpad` runs the skidpad mission with the
+[skidpad planner](src/lhr_track_builder/README.md#skidpad-planning) in place
+of `track_builder`; the kinematic `mvs_demo.launch.py` has no skidpad planner
+and refuses `track_style:=skidpad` and `mission:=skidpad`.
 
 Cone IDs: left cones use IDs `0..N-1`, right cones use IDs `10000..10000+N-1`. IDs identify markers but do not determine pairing.
 
@@ -674,22 +726,22 @@ and the measured drift figures are in
 |-------|---------|-------------|
 | `frame_id` | `"map"` | TF frame |
 | `publish_hz` | `5.0` | Publishing rate (Hz) |
-| `max_points` | `200` | Cap on published centerline points, applied after chaining all candidates |
+| `max_points` | `200` | Cap on published centerline points, applied after chaining all candidates (and, with `boundary` pairing and a sector chainer, after splitting long steps) |
 | `pairing_strategy` | `"boundary"` | Pairing strategy: `nearest` (classified nearest-neighbor), `classified` (one-to-one width-gated), or `boundary` (color-aware Delaunay triangulation); `boundary_graph` selects the harness local corridor |
 | `chaining_alg` | `"constrained_greedy"` | Midpoint ordering algorithm: `greedy`, `constrained_greedy`, or `fixed_width_beam_search` |
 | `min_step_m` | `0.3` | Constrained greedy and beam search: minimum midpoint separation (m) |
-| `max_step_m` | `4.0` | Constrained greedy and beam search: maximum step distance (m) |
+| `max_step_m` | `4.0` | Constrained greedy and beam search: maximum step distance (m); with `boundary` pairing, a gap up to twice this is bridged when no step qualifies ([sparse and wide gates](src/lhr_track_builder/README.md#sparse-and-wide-gates)) |
 | `max_turn_deg` | `70.0` | Constrained greedy and beam search: sector half-angle from the current heading (degrees) |
 | `distance_weight` | `1.0` | Constrained greedy and beam search: normalized distance cost weight |
 | `heading_weight` | `1.0` | Constrained greedy and beam search: squared normalized heading-error cost weight |
 | `beam_width` | `3` | Beam search: positive integer limit on retained partial paths per depth |
 | `beam_depth` | `10` | Beam search: positive integer limit on added points (returns at most depth + 1 midpoints) |
 | `track_width` | `3.5` | Expected track width for classified and boundary pairing (m) |
-| `track_width_tolerance` | `1.0` | Tolerance around track width for classified and boundary pairing (m) |
+| `track_width_tolerance` | `1.0` | Tolerance around track width for classified and boundary pairing (m); `boundary` also keeps pairs up to two tolerances wide as a chain fallback |
 | `planning_horizon_m` | `30.0` | `boundary_graph` only: maximum corridor length (m) |
 | `max_path_gap_m` | `4.0` | `boundary_graph` only: maximum gap between corridor midpoints (m) |
 | `max_path_turn_deg` | `60.0` | `boundary_graph` only: maximum turn between corridor steps (degrees) |
-| `boundary_use_color` | `true` | Boundary pairing: reject known same-color edges; set false for the original geometry-only width filter |
+| `boundary_use_color` | `true` | Boundary pairing: reject known same-color edges; set false for the original geometry-only width filter (the sparse-gate chain rules still apply, with every pair treated as uncolored) |
 | `cone_topic` | `"/lhr/sensor/cones_detected"` | Topic to subscribe for cone data |
 
 Cone pairing strategies:
@@ -704,8 +756,10 @@ seconds. Boundary pairing uses geometry for these cones in either mode;
 Nearest and classified pairing ignore them; the warning suggests switching to boundary.
 
 All three chaining algorithms are implemented. With odometry,
-chaining starts at the midpoint nearest the vehicle. Without odometry, it starts
-at midpoint zero. Greedy reverses the result to match vehicle heading when
+chaining starts at the midpoint nearest the vehicle; with `boundary` pairing,
+at the nearest one within `2 * max_step_m` whose cone pair the vehicle faces
+([sparse and wide gates](src/lhr_track_builder/README.md#sparse-and-wide-gates)).
+Without odometry, it starts at midpoint zero. Greedy reverses the result to match vehicle heading when
 needed. Constrained greedy instead initializes a forward sector from vehicle
 yaw (or a separated nearest neighbor without odometry), then moves and rotates
 it along the accepted path. It chooses the lowest normalized distance and
@@ -778,8 +832,9 @@ emergency and trips Ready again.
 Mission completion triggers:
 - **autocross**: lap detected by `lhr_metrics` (via `/lhr/metrics/lap_complete`)
 - **inspection**: 28 seconds elapsed
+- **skidpad**: the manager's own count of laps, from odometry in the layout the skidpad planner fitted, reaches 2 right then 2 left; the crossing that ends the fourth lap is the finish line. Like the planner's route, the count survives an emergency and reset, so a car re-armed mid-sequence finishes the laps it has left ([lhr_mission_manager](src/lhr_mission_manager/README.md#skidpad))
 - **acceleration**: odometry says the car has gone 75.30 m along the heading it had when it first began Driving in this launch (the course is fixed, so re-arming after an emergency mid-course keeps the same finish). The staged nose is 0.30 m behind the start line and the finish is 75 m past it, so that's the moment the nose crosses the finish, whatever the overhang
-- **skidpad, ebs_test, manual**: not yet implemented
+- **ebs_test, manual**: not yet implemented
 
 The control node (`pursuit_node`) subscribes to `/lhr/mission/status` and `/lhr/mission/complete`. It sends drive commands only while status is `DRIVING` and the mission is not complete; otherwise it commands speed 0. Finished means stopped, so the braking after the finish happens in Driving. With no mission manager it drives freely, but only while `wait_for_mission` is false (the node default); both demo launches set it true, so there the car stays stopped until the manager says `DRIVING`.
 
@@ -807,6 +862,9 @@ Steering uses pure pursuit with **curvature-adaptive lookahead**. On straights t
 ld = clamp(ld_max - gain * |curvature|, ld_min, ld_max)
 ```
 
+The gain is sized for the rules' 4.5 m minimum radius, where a 5 m
+lookahead becomes 3 m ([why](src/lhr_control/README.md#lookahead-on-the-tightest-turns)).
+
 ![Pure pursuit geometry: lookahead circle, goal point, and the resulting steering angle](docs/pure-pursuit.svg)
 
 The goal point is where the centerline crosses the lookahead circle. Its
@@ -820,7 +878,7 @@ Speed is planned from path curvature:
 |-------|---------|-------------|
 | `lookahead_dist` | `4.0` | Max lookahead distance on straights (m) |
 | `lookahead_min` | `2.0` | Min lookahead distance on tight curves (m) |
-| `lookahead_curvature_gain` | `3.0` | How aggressively lookahead shortens with curvature |
+| `lookahead_curvature_gain` | `9.0` | How aggressively lookahead shortens with curvature (m^2) |
 | `max_steer` | from `vehicle.yaml` | Max steering angle (rad) (default: `lhr_vehicle`) |
 | `wheelbase` | from `vehicle.yaml` | Wheelbase for steering calc (m) (default: `lhr_vehicle`) |
 | `closed_path` | `true` | Wrap only a complete circuit; Gazebo and MVS LiDAR override to false |
@@ -836,7 +894,7 @@ Speed is planned from path curvature:
 | `max_decel` | `3.0` | Max longitudinal deceleration (m/s^2) |
 
 The Gazebo demo launch overrides some defaults for tuned physics behavior:
-- `lookahead_dist=5.0`, `lookahead_min=2.0`, `lookahead_curvature_gain=3.0`
+- `lookahead_dist=5.0`, `lookahead_min=2.0`, `lookahead_curvature_gain=9.0`
 - `a_lat_max=3.0`, `v_min=1.0`, `v_max=5.0`
 - `max_accel=1.0`, `max_decel=2.0`
 
@@ -859,7 +917,11 @@ outer = atan(wheelbase / (R + track_width/2))
 
 **Wheel velocity differential:** Each wheel's angular velocity accounts for its distance from the instantaneous center of rotation. Outer wheels travel farther and spin faster than inner wheels in a turn.
 
+**Measured steering:** the model's joint state publisher sends both steering joints' actual angles at 50 Hz (`/lhr/vehicle/steering_joint_states`). The adapter inverts the Ackermann split (tan of the center angle is the harmonic mean of the wheels' tangents) and publishes the one angle the car's steering encoder will report, `/lhr/vehicle/steering_measured`, which `safety_node` checks against the command.
+
 **Command timeout:** Gazebo's joint controllers hold their last target, so a dead controller would otherwise leave the car driving. With no command for `cmd_timeout_s` the adapter sets all four wheel speeds to 0 (steering holds), the way the real car's actuators stop when commands stop. It acts once per dropout and resumes on the next command; a sim clock that jumps backwards counts as a dropout.
+
+**Braking:** the wheel joints follow their speed command with up to 1e6 N·m, so a step to 0 (`pure_pursuit` at the finish, or after a trip) would lock all four wheels and slide the car at about 1 g. The locked front tyres also knock the light steering knuckles off their commanded angle, which `safety_node` reads as `STEER_TRACKING`. A falling speed command therefore ramps down at `vehicle.yaml`'s spring-brake deceleration (`brakes.ebs_decel_mps2`, 6 m/s²), whatever caused the stop; speeding up and the controller's own gentler slowing pass straight through. The command timeout above still stops the wheels at once.
 
 | Param | Default | Description |
 |-------|---------|-------------|
@@ -874,6 +936,7 @@ Sim-only, started by `fault:=<kind>` on the Gazebo launch to test `lhr_safety` (
 | `fault` | `""` | Fault kind; launch argument `fault`, empty starts no injector |
 | `fault_after_s` | `30.0` | Seconds after the mission first reports `DRIVING` |
 | `fault_duration_s` | `0.0` | How long the fault lasts; `0` is until shutdown |
+| `fault_min_speed_mps` | `0.0` | Also wait until the plant odometry (`/lhr/sim/plant_odom`, wired by the launch) reads at least this speed; `0` is any speed. NaN, infinite or negative values fail at startup |
 
 ### lhr_perception (lidar_cone_detector)
 
@@ -1038,30 +1101,57 @@ for the contact model and off-track-distance uncertainty.
 
 ### lhr_safety (safety_node)
 
+`safety_node_cpp` (the C++ port, the Gazebo launch's default) and the Python
+`safety_node` take the same parameters.
+
 | Param | Default | Description |
 |-------|---------|-------------|
 | `rate_hz` | `20.0` | Check, heartbeat and status rate |
 | `lidar_topic` | `"/lhr/lidar/points"` | Cloud whose age is checked |
 | `monitor_lidar` | `true` | Check LiDAR age (the Gazebo launch sets it from `perception`) |
+| `cone_topic` | `"/lhr/sensor/cones_detected"` | The planner's cone map, whose newest stamp must keep advancing while driving (the Gazebo launch sets it to the planner's input) |
+| `monitor_perception` | `true` | Check the cone map advances (the Gazebo launch sets it from `perception`) |
+| `perception_timeout_s` | `1.0` | Time (s) of arriving clouds with no newer cone map that counts as stale perception |
+| `imu_topic` | `"/lhr/imu/data"` | IMU whose age is checked, and whose gyro the yaw-rate fallback reads |
+| `wheel_topic` | `"/lhr/sensor/wheel_speeds"` | Wheel speeds whose age is checked |
+| `monitor_imu`, `monitor_wheels` | `true` | Check the EKF's inputs (the Gazebo launch sets both from `estimator`) |
 | `lidar_timeout_s` | `0.3` | Cloud age (s) that counts as stale, about three missed frames |
 | `odom_timeout_s` | `0.25` | Odometry age (s) that counts as stale |
+| `imu_timeout_s` | `0.25` | IMU age (s) that counts as stale; 100 Hz in Gazebo |
+| `wheel_timeout_s` | `0.25` | Wheel-speed age (s) that counts as stale; 50 Hz in Gazebo |
+| `mission_timeout_s` | `0.5` | Mission-status age (s) that counts as a dead `mission_manager` while the last state was `READY` or `DRIVING`; it publishes at 10 Hz |
 | `cmd_timeout_s` | `0.25` | Control command age (s) that counts as stale; the controller publishes at 20 Hz once it has a mission status |
 | `max_position_std_m` | `0.0` | Largest pose standard deviation (m) before the EKF counts as diverged; 0 is off, the default until GNSS bounds the EKF's covariance |
 | `max_speed_factor` | `1.5` | Speed above this multiple of `vehicle.yaml`'s top speed counts as diverged |
 | `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
-| `steer_min_speed_mps` | `2.0` | Speed (m/s) below which the steering check is skipped |
-| `steer_yaw_rate_tol` | `0.15` | Smallest yaw-rate mismatch (rad/s) that counts |
-| `steer_rel_tol` | `0.5` | Mismatch allowed as a fraction of the expected yaw rate |
-| `steer_window_s` | `1.0` | How long (s) a mismatch must last before it trips |
+| `steering_measured_topic` | `"/lhr/vehicle/steering_measured"` | Measured steering angle (`sensor_msgs/JointState`, one joint) |
+| `steer_angle_tol_rad` | `0.035` | Measured-vs-commanded steering error (rad) that counts, after the actuator's rate limit |
+| `steer_angle_window_s` | `0.2` | How long (s) that error must last before it trips |
+| `steer_angle_timeout_s` | `0.25` | Measured-angle age (s) that trips, counted from startup until the first one |
+| `require_steer_measurement` | `true` | Trip when the measured angle never arrives instead of falling back to the yaw-rate rule; not a Gazebo launch argument |
+| `steer_min_speed_mps` | `2.0` | Yaw-rate fallback (`require_steer_measurement` off): speed (m/s) below which it is skipped |
+| `steer_yaw_rate_tol` | `0.15` | Yaw-rate fallback: smallest mismatch (rad/s) that counts |
+| `steer_rel_tol` | `0.5` | Yaw-rate fallback: mismatch allowed as a fraction of the expected yaw rate |
+| `steer_window_s` | `1.0` | Yaw-rate fallback: how long (s) a mismatch must last before it trips |
 
 The Gazebo launch exposes every threshold as `safety_<param>` and starts
-the node only with `safety:=true`. `monitor_lidar` follows `perception`, and
-`rate_hz` and `lidar_topic` are not launch arguments; the package README says
-why. See [lhr_safety](src/lhr_safety/README.md)
+the node only with `safety:=true`. `monitor_lidar` follows `perception`,
+`monitor_imu` and `monitor_wheels` follow `estimator`, and `rate_hz`, the
+topics and `require_steer_measurement` are not launch arguments; the package
+README says why. See [lhr_safety](src/lhr_safety/README.md)
 for what a trip does.
 
 The MVS launcher also accepts `plant:=fmu` for the optional
 [full BobLib vehicle](src/lhr_sim_fmu/README.md). Build its identified artifact
 with `make -C simulation fmu`. `fmu_path` selects the artifact and
-`fmu_pedal_gain` (0.1) sets the proportional driver gain. This is separate
-from Gazebo dynamics and does not change the MVP plant choice.
+`fmu_pedal_gain` (0.1) sets the proportional driver gain. The Gazebo launcher
+also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors.
+`fmu_lockstep:=true` (default in FMU mode) holds Gazebo between accepted
+20 ms plant steps. See the [timing setting and Mac measurements](src/lhr_sim_fmu/README.md#gazebo-timing-report).
+Startup waits for the world's clock and FMU readiness for at most
+`fmu_startup_timeout_sec` (60 wall seconds); subsequent FMU steps have a
+separate `fmu_step_timeout_sec` (30 wall seconds). Pose and steady-state
+world-control responses use `fmu_pose_timeout_sec` (5 wall seconds).
+The launch default stays the Gazebo plant; the gate and fault runners select
+`plant:=fmu` through the gate stack
+([what a gated run needs](../testing/tools/gate/README.md#what-a-gated-run-needs)).

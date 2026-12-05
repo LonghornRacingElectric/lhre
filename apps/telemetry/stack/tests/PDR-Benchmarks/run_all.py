@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import subprocess
 import signal
-import time
 
 
 def main():

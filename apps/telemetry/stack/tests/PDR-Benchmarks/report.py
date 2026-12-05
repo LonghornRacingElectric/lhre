@@ -59,7 +59,7 @@ def ingest_graphs(report, directory, prefix):
         for ax in axes:
             ax.axvline(duration, color="grey", linestyle="--", alpha=.45)
             ax.set_xlim(left=0)
-        for ax, ylabel in zip(axes, ("Visibility latency (ms)", "Sent but not persisted", "Persisted updates/s", "Ingest queue entries")):
+        for ax, ylabel in zip(axes, ("Visibility latency (ms)", "Sent but not persisted", "Persisted updates/s", "Ingest queue entries"), strict=True):
             ax.set_ylabel(ylabel)
             ax.grid(alpha=.2)
             handles, _ = ax.get_legend_handles_labels()

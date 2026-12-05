@@ -3,7 +3,6 @@
 set -euo pipefail
 
 source "$(dirname "$0")/server_devtool.sh"
-integration_runner="$(dirname "$0")/tests/run_integration_test.sh"
 
 OS="Darwin"
 HOME="/Users/test"
@@ -114,7 +113,7 @@ done
 [[ "$(wc -l < "$build_log")" == "$build_count" ]]
 
 (
-    source "$integration_runner"
+    source "$(dirname "$0")/tests/run_integration_test.sh"
     REPO_ROOT="$missing_repo"
     unset ORION_DB_INIT_SQL ARTEMIS_DB_INIT_SQL
     fail_build=1
@@ -136,13 +135,14 @@ for selected_schema in "" "$override"; do
         export TEST_SRCDIR="$fixture"
         ORION_DB_INIT_SQL="$selected_schema"
         ARTEMIS_DB_INIT_SQL="$fixture/bazel schema.sql"
-        source "$integration_runner" "bazel schema.sql" "bazel schema.sql"
+        source "$(dirname "$0")/tests/run_integration_test.sh" "bazel schema.sql" "bazel schema.sql"
         fail_build=1
         prepare_orion_schema "$REPO_ROOT" up
         [[ "$ORION_DB_INIT_SQL" == "${selected_schema:-$fixture/bazel schema.sql}" ]]
     )
 done
 build_count="$(wc -l < "$build_log")"
+# shellcheck disable=SC2034 # read by compose_in, from server_devtool.sh
 for SUDO in "" sudo; do
     unset ORION_DB_INIT_SQL ARTEMIS_DB_INIT_SQL
     ORION_DB_INIT_SQL="$override"
@@ -157,17 +157,18 @@ if compose_in "$ingest_dir" up; then
     exit 1
 fi
 
+# shellcheck disable=SC2034 # read by server_devtool.sh's functions
 OS="Linux"
 docker_root() {
     printf '/var/lib/docker\n'
 }
 [[ "$(free_gb)" == "12" ]]
 
-require_docker() { SUDO="${test_sudo:-}"; }
+require_docker() { :; }
 bazel() { printf '%s\n' "$@"; }
-for test_sudo in "" sudo; do
+for SUDO in "" sudo; do
     expected="$(printf '%s\n' run --config=local //apps/telemetry/schema_registry:deployed_registry_binary --)"
-    if [[ -n "$test_sudo" ]]; then expected="$expected"$'\n''--docker-sudo'; fi
+    if [[ -n "$SUDO" ]]; then expected="$expected"$'\n''--docker-sudo'; fi
     expected="$expected"$'\n'"$(printf '%s\n' --config "$override")"
     [[ "$(run_command schema-serve --config "$override")" == "$expected" ]]
 done

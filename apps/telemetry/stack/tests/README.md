@@ -78,11 +78,19 @@ and `KAFKA_BROKERS` select published test ports. Database credentials come from
 
 `//apps/telemetry/stack/tests:native_bevo_flow_test` starts the actual Rust UDP
 acquisition, logger and publisher against the isolated stack configured by the
-existing test environment variables. It sends 333 Hz pedal frames, 100 Hz torque
-frames, one complete 33-frame cell scan and an incomplete next scan. Assertions
-cover fresh-only pool writes, counts, receipt timestamps, missing neighbors,
-shared-recording pool CSVs and graceful flush. Reserve local UDP 5005/5006 and
+existing test environment variables. A host VCU fixture runs the firmware with
+simulated pedal, brake, ready-to-drive and shutdown inputs. The test replays its
+CAN output and adds one complete cell scan and an incomplete scan. It checks
+zero and half pedal, positive drive torque, shutdown disable, pool CSVs and
+matching receipt timestamps. Reserve local UDP 5005/5006 and
 `/tmp/BEVO_cand*.sock`; run only on a development machine without BEVO daemons.
+Run it with the disposable stack:
+
+```bash
+QUERY_TEST_LOCAL=1 bash apps/telemetry/stack/tests/run_query_gateway_test.sh --native
+```
+
+The script removes its containers and volumes on exit.
 The test creates a temporary identity reconciliation plan for its compiled
 Artemis schema. It never opens a physical CAN interface.
 

@@ -30,7 +30,7 @@ from apps.telemetry.schema_registry.server import create_server
 
 class DockerUpdaterTest(unittest.TestCase):
     def docker(self, *arguments, **kwargs):
-        return subprocess.run(["docker", *arguments], capture_output=True, text=True, timeout=40, **kwargs)
+        return subprocess.run(["docker", *arguments], check=False, capture_output=True, text=True, timeout=40, **kwargs)
 
     def checked(self, *arguments, **kwargs):
         result = self.docker(*arguments, **kwargs)
@@ -166,7 +166,7 @@ class DockerUpdaterTest(unittest.TestCase):
             connection.execute(delete(raw))
             connection.execute(delete(sessions))
         tested = subprocess.run([str(ARTIFACTS["pool_test"])], env=dict(os.environ, POOL_TEST_DATABASE_URL=database_url),
-                                capture_output=True, text=True, timeout=90)
+                                check=False, capture_output=True, text=True, timeout=90)
         self.assertEqual(tested.returncode, 0, tested.stdout + tested.stderr)
         deployment = DockerDeployment((ingest, bridge), network=self.network)
         initial, _ = deployment.snapshot({"releases": []})
@@ -190,7 +190,7 @@ class DockerUpdaterTest(unittest.TestCase):
                 (root / "current").symlink_to("releases/bootstrap")
                 url = f"http://127.0.0.1:{authority.server_address[1]}/profile.json"
                 command = [sys.executable, "-I", "-S", str(ARTIFACTS["updater"]), "update", "--root", str(root), "--server-url", url]
-                updated = subprocess.run(command, capture_output=True, text=True, timeout=120)
+                updated = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
                 self.assertEqual(updated.returncode, 0, updated.stderr)
                 self.assertEqual(json.loads(updated.stdout)["action"], "reconcile")
                 active = (root / "current").resolve()
@@ -202,7 +202,7 @@ class DockerUpdaterTest(unittest.TestCase):
                         migrations.c.storage_id == storage["storage_id"])).mappings().one())
                     connection.execute(delete(migrations).where(migrations.c.storage_id == storage["storage_id"]))
                 try:
-                    unavailable = subprocess.run(command, capture_output=True, text=True, timeout=120)
+                    unavailable = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
                     self.assertNotEqual(unavailable.returncode, 0)
                     self.assertEqual((root / "current").resolve(), active)
                 finally:
@@ -210,19 +210,19 @@ class DockerUpdaterTest(unittest.TestCase):
                         connection.execute(insert(migrations).values(**applied))
                 for name, data in files.items():
                     self.assertEqual((active / name).read_bytes(), data)
-                kept = subprocess.run(command, capture_output=True, text=True, timeout=120)
+                kept = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
                 self.assertEqual(kept.returncode, 0, kept.stderr)
                 self.assertEqual(json.loads(kept.stdout)["action"], "keep")
                 self.checked("stop", "--time", "5", bridge)
                 with self.assertRaises(urllib.error.HTTPError) as unavailable:
                     fetch(url, 2 * 1024 * 1024)
                 self.assertEqual(unavailable.exception.code, 503)
-                failed = subprocess.run(command, capture_output=True, text=True, timeout=120)
+                failed = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertEqual((root / "current").resolve(), active)
                 self.checked("start", bridge)
                 self.ready(bridge, marker="gRPC server listening")
-                recovered = subprocess.run(command, capture_output=True, text=True, timeout=120)
+                recovered = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
                 self.assertEqual(recovered.returncode, 0, recovered.stderr)
                 self.assertEqual(json.loads(recovered.stdout)["action"], "keep")
                 print("PASS: actual ingest/bridge schema -> HTTP -> updater reconcile/keep; stopped bridge -> 503 without activation; restart -> recovery")
@@ -235,5 +235,5 @@ class DockerUpdaterTest(unittest.TestCase):
 if __name__ == "__main__":
     ARTIFACTS = dict(zip(("ingest_load", "bridge_load", "kafka_load", "postgres_load", "mqtt_load", "metadata", "executables",
                           "metadata_sql", "mosquitto_conf", "updater", "writer_load", "bundle", "storage", "pool_test"),
-                         (Path(argument).resolve() for argument in sys.argv[1:])))
+                         (Path(argument).resolve() for argument in sys.argv[1:]), strict=True))
     unittest.main(argv=[sys.argv[0]])

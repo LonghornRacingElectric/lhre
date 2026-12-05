@@ -12,7 +12,7 @@ import urllib.request
 
 from apps.BEVO.updater.oci import Registry, SafeRedirect, verify
 from apps.BEVO.updater.updater import EXECUTABLES, METADATA_FILES, PLAN_FILE, Updater, identity_release, main, unpack
-from lib.telemetry.contract import Manifest, canonical_json, seal_manifest
+from lib.telemetry.contract import canonical_json, seal_manifest
 from lib.telemetry.testing import fixture_schema
 
 
