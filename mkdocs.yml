@@ -28,6 +28,7 @@ nav:
       - ADR-018 Windows Shell-Free: docs/architecture/018-windows-shell-free.md
       - ADR-019 HIL Job Service: docs/architecture/019-hil-job-service.md
       - ADR-020 C++ Node Packages: docs/architecture/020-cpp-node-packages.md
+      - ADR-021 Bring Your Own Car: docs/architecture/021-bring-your-own-car.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
