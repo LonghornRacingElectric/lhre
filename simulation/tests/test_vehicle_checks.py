@@ -343,6 +343,21 @@ def test_make_check_vehicle_fails_with_the_key_path(candidate, capsys):
     assert "[wrong_side]" in out
 
 
+@pytest.mark.parametrize(
+    ("axle", "field", "typo"),
+    [("front", "spring_table", "spring_curve"), ("rear", "free_length_m", "spring_free_length_m")],
+)
+def test_check_vehicle_rejects_a_misspelled_spring_field(candidate, capsys, axle, field, typo):
+    def rename(vehicle):
+        shock = vehicle[axle]["actuation"]["shock"]
+        shock[typo] = shock.pop(field)
+
+    _, write = candidate
+    bundle, vehicle = write(rename)
+    assert vb.main(["check", "--bundle", str(bundle), "--vehicle", str(vehicle)]) == 1
+    assert f"vehicle:{axle}.actuation.shock.{field}: is missing. [missing_key]" in capsys.readouterr().out
+
+
 def test_a_bad_frame_is_reported_once(candidate):
     root, write = candidate
     bundle, vehicle = write(lambda vehicle: None)
