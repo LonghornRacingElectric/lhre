@@ -28,6 +28,7 @@ nav:
       - ADR-018 Windows Shell-Free: docs/architecture/018-windows-shell-free.md
       - ADR-019 HIL Job Service: docs/architecture/019-hil-job-service.md
       - ADR-020 C++ Node Packages: docs/architecture/020-cpp-node-packages.md
+      - ADR-021 VCU SIL FMU Host: docs/architecture/021-vcu-sil-fmu-host.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
@@ -36,6 +37,7 @@ nav:
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
+      - VCU SIL: boards/VCU/Sil/README.md
   - Drivers:
       - Overview: drivers/README.md
       - LHAL: drivers/lhal/README.md
