@@ -2,8 +2,8 @@
 
 The `Autonomy (colcon)` job runs on a self-hosted GitHub Actions runner on
 hil, the team's 48-thread HIL box, instead of GitHub's 4-vCPU runner. The
-job took 8 to 20 minutes there and grows with every C++ port; on hil it
-takes JOB_TIME. Everything here sets up and runs that runner
+job took 8 to 20 minutes there and grows with every C++ port. Everything
+here sets up and runs that runner
 ([ADR-021](../../../docs/architecture/021-hil-ci-runner.md) records why).
 
 ## Where the job runs
@@ -62,7 +62,16 @@ hil-mode quiet      # only NUMA node 1 (CPUs 12-23, 36-47), for timing runs pinn
 
 The setting lasts until the next `hil-mode` or reboot (back to idle). Use
 `campaign` for gate and fault campaigns, `quiet` for anything whose timing
-you'll report, and go back to `idle` after. CAMPAIGN_RESULT
+you'll report, and go back to `idle` after.
+
+`campaign` protects the campaign, not CI. A job gets only the cycles the
+campaign leaves idle, and a campaign that keeps every thread busy leaves
+almost none: on 12/5, beside an 8-worker fault campaign (load about 120),
+the job's build took 15 minutes and its tests hit the 40-minute timeout.
+For a campaign that long, send the job to GitHub for its duration with
+`AUTONOMY_RUNNER` ([below](#running-it)) and delete the variable after.
+`idle` instead lets a job finish beside a campaign, at the cost of about a
+tenth of hil while the job runs.
 
 ## Running it
 

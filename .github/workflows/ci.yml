@@ -437,7 +437,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
     runs-on: ${{ needs.changes.outputs.autonomy_hil == 'true' && fromJSON('["self-hosted", "hil"]') || 'ubuntu-latest' }}
-    # Typical runs take 4 to 6 minutes on hil and 8 to 20 on GitHub's runner.
+    # Twice the slowest run seen on GitHub's runner. A job on hil starved by a
+    # campaign in `hil-mode campaign` can still hit it (tools/ci/hil/README.md).
     timeout-minutes: 40
     # Pinned by digest so a new upstream image can't change a PR's result
     # without a commit here. To update, take the jazzy-ros-base digest from

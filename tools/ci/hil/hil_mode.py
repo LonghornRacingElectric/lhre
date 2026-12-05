@@ -46,6 +46,11 @@ def set_mode(mode):
     subprocess.run(["systemctl", "set-property", "--runtime", SLICE, *props], check=True)
     STATE.write_text(mode + "\n")
     print(f"hil-mode: {mode} ({' '.join(props)})")
+    if mode == "campaign":
+        print(
+            "hil-mode: CI jobs now get only idle cycles and can time out beside a busy campaign.\n"
+            "  For a long one: gh variable set AUTONOMY_RUNNER --body github -R LonghornRacingElectric/lhre"
+        )
 
 
 def show():
