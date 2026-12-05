@@ -39,21 +39,18 @@ the exit lane still DRIVING. `test/test_skidpad_completion.py` covers the
 sequence, the wrong order, the layout and DRIVING preconditions, and a trip
 and reset mid-sequence against a stand-in for the planner's count.
 
-The decisions live in `mission_core.py`'s `MissionCore`, free of ROS: the
-node feeds it each message and its clock's nanoseconds, publishes each tick's
-state, and logs the notes the core returns. The unit tests drive the core
-directly, so they need no ROS context
-([#379](https://github.com/LonghornRacingElectric/lhre/issues/379)).
+## Running
 
-Run it through [the demo launcher](../lhr_demo/README.md), or use
-`ros2 run lhr_mission_manager mission_manager` in a built ROS workspace.
+Run it through [the demo launchers](../lhr_demo/README.md), or use
+`ros2 run lhr_mission_manager mission_manager_cpp` (or `mission_manager`, the
+Python node) in a built ROS workspace.
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
 | `mission` | `autocross` | Mission selection |
 | `auto_go` | `true` | Start after the READY hold without an explicit go command |
 | `ready_hold_sec` | `5.0` | Time to hold READY |
-| `status_hz` | `10.0` | Status update rate |
+| `status_hz` | `10.0` | Status update rate; zero or less is refused (the Python node dies dividing by it) |
 | `require_safety_heartbeat` | `false` | Also wait for `/lhr/safety/heartbeat` before READY |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
 
@@ -65,7 +62,111 @@ emergency ([#164](https://github.com/LonghornRacingElectric/lhre/issues/164)).
 A check that never passes keeps the car in OFF instead.
 
 The supported mission names are inspection, manual, ebs_test, acceleration,
-skidpad and autocross. The state machine uses the node clock; demo launches
-select simulated time. `/lhr/debug/mission_state` publishes the numeric state
-for plotting. Node cleanup tolerates an already-stopped ROS context after
-launch shutdown.
+skidpad and autocross; another name logs a warning and never completes. The
+state machine uses the node clock; demo launches select simulated time.
+`/lhr/debug/mission_state` publishes the numeric state for plotting. Node
+cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+## C++ node
+
+`mission_manager_cpp` is the C++ port
+([#379](https://github.com/LonghornRacingElectric/lhre/issues/379)) and both
+demo launches run it by default; `mission_impl:=python` runs the Python
+`mission_manager` it replaced, which stays installed until
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Both take
+the node name `mission_manager` and the same topics, QoS and parameters. The
+layout is the porting guide's ([cpp-port.md](../../../docs/plans/cpp-port.md)):
+
+| Piece | Python | C++ |
+|---|---|---|
+| State machine, completion, heartbeat settle | `mission_core.py` | `mission_core.hpp`, `src/mission_core.cpp` |
+| Skidpad lap count | `lhr_trackgen.skidpad_geometry` | `skidpad_laps.hpp`, `src/skidpad_laps.cpp` |
+| ROS | `mission_manager_node.py` | `mission_shell.hpp`, `src/mission_shell.cpp` |
+| Binding | | `src/binding.cpp` (`lhr_mission_manager_core`) |
+
+The decisions moved out of the node into `MissionCore`, free of ROS: the
+node feeds it each message and its clock's nanoseconds, publishes each
+tick's state, and logs the notes the core returns, so the parity harness
+compares everything the node decides. The Python node's outputs didn't
+change. Time becomes seconds the two ways the node always made it: the
+heartbeat in float seconds (`ns * 1e-9`), the READY hold and the inspection
+timer as an integer-nanosecond duration divided by `1e9`.
+
+The C++ is a line-for-line port, kept that way so parity is exact: no
+tolerances. The core builds with `-ffp-contract=off`, since GCC on aarch64
+would otherwise fuse a multiply and an add into one FMA where Python rounds
+twice. The one difference left is `math.hypot`, which CPython computes
+itself while C++ calls the C library; the two can differ in the last bit,
+which only matters for a speed exactly on the 0.5 m/s stop threshold.
+
+The skidpad counter is ported here rather than shared, since `lhr_trackgen`
+is a Python package and the planner and the metrics still count with the
+Python one. `test_cpp_skidpad.py` holds the two counters to the same events,
+laps and failure text pose by pose, on the rules route, a wrong order and
+seeded wandering laps, and `to_layout` to the bit.
+
+### Parity
+
+`lhr_mission_manager.parity:MissionAdapter` feeds both `MissionCore`s every
+message the node subscribes to and compares each tick: the state, completion,
+the plot number, the log lines, the acceleration distance and the skidpad
+laps, plus the notes each odometry message logs. Gate and fault-matrix bags
+hold the node's inputs only if recorded with them:
+
+```bash
+RECORD_TOPICS="/lhr/mission/emergency /lhr/safety/heartbeat /lhr/skidpad/layout" \
+  ../testing/tools/gate/run_gate.sh
+ros2 run lhr_cpp parity --adapter lhr_mission_manager.parity:MissionAdapter --sim-time \
+  --params mission_params.yaml --bag <run>/bag
+```
+
+`--params` holds the node's parameters for that run, from its `args.txt`:
+the mission the track forces (`acceleration`, `skidpad`, else `mission:=`),
+`require_safety_heartbeat: true` with `safety:=true`, and any `auto_go`,
+`ready_hold_sec` or `safety_settle_s` the run set. The skidpad layout is an
+input only under `mission: skidpad` and the heartbeat only with
+`require_safety_heartbeat`. `/lhr/mission/go` and `/lhr/mission/reset`
+aren't inputs: gated runs never publish them, and the harness refuses a bag
+without an input topic. The unit tests cover both on both cores.
+
+### Timing
+
+```bash
+ros2 run lhr_cpp timing core --adapter lhr_mission_manager.parity:MissionAdapter \
+  --sim-time --params mission_params.yaml --bag <run>/bag
+ros2 run lhr_cpp timing node --python lhr_mission_manager/mission_manager \
+  --cpp lhr_mission_manager/mission_manager_cpp --bag <run>/bag \
+  --input /lhr/vehicle/odom --input /lhr/track/centerline --input /lhr/mission/emergency \
+  --input /lhr/metrics/lap_complete --input /lhr/safety/heartbeat \
+  --output /lhr/mission/status -- -p require_safety_heartbeat:=true
+```
+
+The [timing harness](../lhr_cpp/README.md#timing-harness) measures both on
+the same recordings as parity, on jet-sone at stock clocks.
+
+## Tests
+
+```bash
+colcon test --packages-select lhr_mission_manager lhr_gazebo lhr_demo
+colcon test-result --verbose
+```
+
+- `test_state_machine.py`, `test_mission_complete.py`, `test_safety_settle.py`
+  and `test_skidpad_completion.py` are the cases. They drive `MissionCore`
+  directly through plain helpers, not fixtures, so `test_cpp_core.py` loads
+  all four again with the binding standing in for `mission_core` and every
+  case runs on both cores; a case added to them runs on both.
+- The gtests `test_mission_core` and `test_skidpad_laps` port the same cases
+  to C++, edges included, so they also run under ASan, UBSan and TSan
+  (`scripts/sanitize.sh`). `test_mission_shell` checks the shell: the six
+  parameters by name, type and default and no others, overrides, the timer
+  period, the refused rate, which topics each mission subscribes to, message
+  decoding, and handlers through to a tick.
+- `test_parity.py` writes sim-time bags (an acceleration run, a trip, a
+  skidpad run) and runs the parity harness on them, and checks that a
+  drifted core fails.
+
+`lhr_gazebo`'s `test_mission_launch.py` checks that `mission_impl` picks the
+executable and leaves the parameters alone in both perception branches, and
+that overrides reach either implementation typed; `lhr_demo`'s
+`test_launch_param_types.py` does the same for `mvs_demo.launch.py`.

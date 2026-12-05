@@ -1,11 +1,9 @@
 """State machine transitions around emergency and reset."""
 
 from lhr_mission_manager.mission_core import MissionConfig, MissionCore
-import pytest
 
 
-@pytest.fixture
-def mm():
+def _core():
     # No hold in READY, so auto-go happens on the next tick, whatever the time.
     return MissionCore(MissionConfig(ready_hold_sec=0.0))
 
@@ -19,14 +17,16 @@ def _drive(core):
     assert core.state == 'DRIVING'
 
 
-def test_emergency_in_driving(mm):
+def test_emergency_in_driving():
+    mm = _core()
     _drive(mm)
     mm.on_emergency(True)
     mm.tick(0)
     assert mm.state == 'EMERGENCY'
 
 
-def test_run_after_reset_is_not_stopped_by_the_old_emergency(mm):
+def test_run_after_reset_is_not_stopped_by_the_old_emergency():
+    mm = _core()
     # safety_node repeats the emergency every tick until it is reset too,
     # so some of those land after the mission has already gone to OFF.
     _drive(mm)
@@ -42,7 +42,8 @@ def test_run_after_reset_is_not_stopped_by_the_old_emergency(mm):
     assert mm.state == 'DRIVING'
 
 
-def test_emergency_in_ready_skips_driving(mm):
+def test_emergency_in_ready_skips_driving():
+    mm = _core()
     mm.on_centerline(1)
     mm.tick(0)
     assert mm.state == 'READY'
@@ -51,7 +52,8 @@ def test_emergency_in_ready_skips_driving(mm):
     assert mm.state == 'EMERGENCY'
 
 
-def test_supervisor_still_tripped_after_reset_trips_ready_again(mm):
+def test_supervisor_still_tripped_after_reset_trips_ready_again():
+    mm = _core()
     _drive(mm)
     mm.on_emergency(True)
     mm.tick(0)
@@ -65,7 +67,8 @@ def test_supervisor_still_tripped_after_reset_trips_ready_again(mm):
     assert mm.state == 'EMERGENCY'
 
 
-def test_reset_outside_emergency_is_ignored(mm):
+def test_reset_outside_emergency_is_ignored():
+    mm = _core()
     _drive(mm)
     mm.on_reset(True)
     mm.tick(0)
@@ -76,7 +79,8 @@ def test_reset_outside_emergency_is_ignored(mm):
     assert mm.state == 'EMERGENCY'
 
 
-def test_false_messages_change_nothing(mm):
+def test_false_messages_change_nothing():
+    mm = _core()
     mm.on_go(False)
     mm.on_emergency(False)
     mm.on_lap_complete(False)
@@ -87,6 +91,33 @@ def test_false_messages_change_nothing(mm):
     mm.on_emergency(False)
     mm.tick(0)
     assert mm.state == 'DRIVING'
+
+
+def test_an_empty_centerline_takes_the_path_away_again():
+    mm = _core()
+    mm.on_centerline(3)
+    assert mm.path_available
+    mm.on_centerline(0)
+    mm.tick(0)
+    assert mm.state == 'OFF'
+
+
+def test_go_skips_the_hold():
+    mm = MissionCore(MissionConfig(ready_hold_sec=5.0))
+    mm.on_centerline(1)
+    mm.tick(0)
+    mm.on_go(True)
+    mm.tick(1)
+    assert mm.state == 'DRIVING'
+
+
+def test_a_clock_that_goes_back_holds_ready():
+    # Sim time restarting reads as a negative wait, never as the hold passed.
+    mm = MissionCore(MissionConfig(ready_hold_sec=5.0))
+    mm.on_centerline(1)
+    mm.tick(100_000_000_000)
+    mm.tick(0)
+    assert mm.state == 'READY'
 
 
 def test_ready_waits_for_go_without_auto_go():
@@ -112,7 +143,8 @@ def test_auto_go_holds_ready_for_the_hold_time():
     assert mm.state == 'DRIVING'
 
 
-def test_ticks_report_state_completion_and_notes(mm):
+def test_ticks_report_state_completion_and_notes():
+    mm = _core()
     tick = mm.tick(0)
     assert (tick.state, tick.complete, tick.state_num, tuple(tick.notes)) == (
         'OFF', False, 0.0, ())

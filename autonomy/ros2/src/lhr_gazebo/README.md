@@ -389,6 +389,11 @@ The launch starts graphical Gazebo and RViz by default. Use `gui:=false` or
 `rviz:=false` for a headless run. See the workspace
 [README](../../README.md) for all launch arguments and topic diagrams.
 
+`mission_impl` picks the mission manager's implementation in both perception
+branches: `cpp` (the default, the C++ port from #379) or `python`, with the
+same node name, topics and parameters. See
+[lhr_mission_manager](../lhr_mission_manager/README.md).
+
 ## Mid-360 cloud source and Foxglove
 
 `lidar_source:=gazebo` selects the GPU sensor by default. To use the loaded
