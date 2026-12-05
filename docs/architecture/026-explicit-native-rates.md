@@ -1,4 +1,4 @@
-# ADR-022: Express CAN timing as native rates instead of tiers
+# ADR-026: Express CAN timing as native rates instead of tiers
 
 - **Status:** Accepted; supersedes the rate-tier decision in [ADR-008](008-can-spec-pipeline.md).
 - **Date:** 2026-11

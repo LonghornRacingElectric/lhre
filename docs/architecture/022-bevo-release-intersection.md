@@ -1,4 +1,4 @@
-# ADR-018: Reconcile each BEVO release against the deployed server
+# ADR-022: Reconcile each BEVO release against the deployed server
 
 - **Status:** Accepted
 - **Date:** 2026-11
@@ -60,5 +60,5 @@ design. See [protobuf presence](https://protobuf.dev/programming-guides/field_pr
 
 See the [updater runbook](../../apps/BEVO/updater/README.md) and
 [schema metadata](../../lib/telemetry/README.md). This extends
-[ADR-017](017-schema-release-metadata.md)'s metadata boundary with BEVO-side
+[ADR-021](021-schema-release-metadata.md)'s metadata boundary with BEVO-side
 projection; its generated artifacts and transport choices remain in place.

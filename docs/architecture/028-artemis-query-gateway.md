@@ -1,6 +1,6 @@
-# ADR-024: Query Artemis pools through the current gateway
+# ADR-028: Query Artemis pools through the current gateway
 
-- **Status:** Accepted; clarifies the current-car scope of [ADR-023](023-per-car-signal-catalogs.md)
+- **Status:** Accepted; clarifies the current-car scope of [ADR-027](027-per-car-signal-catalogs.md)
 - **Date:** 2026-11
 
 ## Context

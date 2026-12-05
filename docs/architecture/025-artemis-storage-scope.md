@@ -1,6 +1,6 @@
-# ADR-021: Scope frequency-pool storage to Artemis
+# ADR-025: Scope frequency-pool storage to Artemis
 
-- **Status:** Accepted; supersedes [ADR-020](020-frequency-pool-telemetry.md)
+- **Status:** Accepted; supersedes [ADR-024](024-frequency-pool-telemetry.md)
 - **Date:** 2026-11
 
 ## Context
@@ -11,7 +11,7 @@ cars can derive their initial field definitions from the current CAN spec.
 
 ## Decision
 
-Apply the frequency-pool design from ADR-020 to Artemis only. Generate a distinct
+Apply the frequency-pool design from ADR-024 to Artemis only. Generate a distinct
 Artemis protobuf package, database, ORM and Prisma client. Orion keeps its wire
 identity, packet tables and existing Kafka persistence logic. One existing Kafka
 database writer selects the appropriate storage path from the car header.

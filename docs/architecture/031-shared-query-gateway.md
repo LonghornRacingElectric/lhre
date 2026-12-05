@@ -1,6 +1,6 @@
-# ADR-027: Share Artemis telemetry reads through one query gateway
+# ADR-031: Share Artemis telemetry reads through one query gateway
 
-- **Status:** Accepted; extends [ADR-024](024-artemis-query-gateway.md)
+- **Status:** Accepted; extends [ADR-028](028-artemis-query-gateway.md)
 - **Date:** 2026-11
 
 ## Context

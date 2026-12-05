@@ -1,4 +1,4 @@
-# ADR-019: Identify the server schema from its running consumers
+# ADR-023: Identify the server schema from its running consumers
 
 - **Status:** Accepted
 - **Date:** 2026-11

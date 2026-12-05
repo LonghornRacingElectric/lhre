@@ -1,4 +1,4 @@
-# ADR-023: Publish immutable signal catalogs per car
+# ADR-027: Publish immutable signal catalogs per car
 
 - **Status:** Accepted
 - **Date:** 2026-11

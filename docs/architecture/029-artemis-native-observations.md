@@ -1,6 +1,6 @@
-# ADR-025: Carry fresh Artemis observations end to end
+# ADR-029: Carry fresh Artemis observations end to end
 
-- **Status:** Accepted; extends [ADR-021](021-artemis-storage-scope.md) and [ADR-024](024-artemis-query-gateway.md)
+- **Status:** Accepted; extends [ADR-025](025-artemis-storage-scope.md) and [ADR-028](028-artemis-query-gateway.md)
 - **Date:** 2026-11
 
 ## Context

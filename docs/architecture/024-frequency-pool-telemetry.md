@@ -1,6 +1,6 @@
-# ADR-020: Store Orion telemetry in generated Timescale frequency pools
+# ADR-024: Store Orion telemetry in generated Timescale frequency pools
 
-- **Status:** Superseded by [ADR-021](021-artemis-storage-scope.md)
+- **Status:** Superseded by [ADR-025](025-artemis-storage-scope.md)
 - **Date:** 2026-11
 
 ## Context

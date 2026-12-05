@@ -1,4 +1,4 @@
-# ADR-017: Keep schema release metadata separate from telemetry transport
+# ADR-021: Keep schema release metadata separate from telemetry transport
 
 - **Status:** Accepted
 - **Date:** 2026-10

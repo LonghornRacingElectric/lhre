@@ -150,7 +150,7 @@ fresh observation and its actual receipt timestamp. BEVO forwards CAN updates
 as received unless the spec explicitly sets a lower uplink rate.
 
 Apply future additions with the [schema command](../../../apps/telemetry/scripts/README.md).
-The [storage decision](../../../docs/architecture/021-artemis-storage-scope.md)
+The [storage decision](../../../docs/architecture/025-artemis-storage-scope.md)
 records the boundary between wire metadata and database layout.
 ## Publishing catalog history
 

@@ -1,4 +1,4 @@
-# ADR-026: Coordinate schema releases without replacing running authority
+# ADR-030: Coordinate schema releases without replacing running authority
 
 - **Status:** Accepted
 - **Date:** 2026-11
@@ -27,8 +27,8 @@ keeps one database and its historical measurements.
 
 The automatic authority checks running core and enabled schema consumers,
 their CAN/storage identities, and the applied storage contract. Mixed or
-unprepared deployments refuse synchronization. This extends ADR-019's running
-consumer authority and ADR-018's per-release projection.
+unprepared deployments refuse synchronization. This extends ADR-023's running
+consumer authority and ADR-022's per-release projection.
 
 BEVO bootstrap powers the modem/GPIO hardware and configures CAN before updater
 synchronization. Startup prefers a matching prebuilt release and activates all
