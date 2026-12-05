@@ -1,3 +1,4 @@
+load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
@@ -12,12 +13,12 @@ py_binary(
     deps = ["//lib/spec:ir"],
 )
 
-genrule(
+run_binary(
     name = "append_spec",
     srcs = ["base.textproto", "addition.textproto"],
     outs = ["appended.textproto"],
-    tools = [":append_fields"],
-    cmd = "$(execpath :append_fields) $(location base.textproto) $(location addition.textproto) $@",
+    tool = ":append_fields",
+    args = ["$(location base.textproto)", "$(location addition.textproto)", "$@"],
 )
 
 schema_fixture(name = "baseline", spec = "base.textproto")

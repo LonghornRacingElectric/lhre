@@ -40,7 +40,19 @@ metadata. The selected release is prepared during operator deployment; only
 matching running consumers and applied storage become authoritative. BEVO then
 selects its release at coordinated startup after modem/network initialization.
 
-The telemetry job builds and smoke-tests images. Its Compose integration tests
-need the configured server secrets; without them, those integration tests skip
-with a warning. The explicit Docker updater test uses disposable local services
-and needs no deployment credentials or GHCR publication.
+The Telemetry job builds and smoke-tests images. It then runs these checks
+with disposable Docker services and no deployment credentials:
+
+- Actual VCU firmware frames through Rust BEVO, MQTT, Kafka, Timescale and logger CSVs.
+- Query gateway history, live data and Grafana panels.
+- Schema routing to accepted and quarantine topics.
+- Fault and board-health events through Kafka.
+- Additive storage preparation, updater reconciliation and recovery after consumer failure.
+
+The native BEVO and gateway checks each use a fresh stack. The other Docker
+tests run sequentially. Each selected run executes the service-backed tests.
+Authenticated GHCR downloads and release publication remain manual.
+
+The additional deployment integration suite requires the configured server
+secrets. Missing secrets fail trusted runs. Forks and Dependabot skip only
+that suite after the secret-free checks complete.

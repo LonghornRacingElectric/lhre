@@ -6,6 +6,9 @@ The baseline has one existing measurement; a Bazel action appends a repeated
 integer measurement and a bitfield flag, advancing the fixture's ID ledger.
 Neither action edits `lib/spec` or its wire lock.
 
+Fixture spec and descriptor actions execute their tools directly.
+These artifacts also build on Windows without bash.
+
 ```bash
 bazel test --config=local //apps/BEVO/schema_tests:schema_propagation_test
 ```

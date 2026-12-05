@@ -1,5 +1,6 @@
 """Run both fixture versions through the production telemetry artifact rule."""
 
+load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("//lib/codegen/telemetry:telemetry_artifact.bzl", "telemetry_artifact")
 
 def schema_fixture(name, spec):
@@ -19,13 +20,13 @@ def schema_fixture(name, spec):
             out = name + "/" + filename,
             common_sql = "//apps/telemetry/stack/ingest:common_schema.sql" if kind in ("sql", "prisma") else None,
         )
-    native.genrule(
+    run_binary(
         name = name + "_descriptor",
         testonly = True,
         srcs = [":" + name + "_proto"],
         outs = [name + "/schema_descriptor.pb"],
-        cmd = "$(location //tools/protoc) --descriptor_set_out=$@ --proto_path=$$(dirname $(location :%s_proto)) $(location :%s_proto)" % (name, name),
-        tools = ["//tools/protoc"],
+        args = ["--descriptor_set_out=$@", "--proto_path=$(@D)", "$(location :%s_proto)" % name],
+        tool = "//tools/protoc",
     )
     native.filegroup(
         name = name + "_artifacts",

@@ -9,6 +9,11 @@ test containers and volumes on exit. Test MQTT is on 31883 and the gateway on
 38090; production credentials are not used. See the
 [application guide](../../analysis/database/README.md).
 
+The Telemetry CI job runs the native BEVO and gateway checks in separate stacks.
+It also runs the isolated schema-routing, fault-processing and updater Docker tests.
+These checks run before the secret-dependent tests and require no deployment credentials.
+Service-backed tests execute on every selected run and do not reuse cached test results.
+
 Paho replay coverage sends Artemis logger CSV rows through actual MQTT and
 Kafka, then checks database and gateway values for exact receipt timestamps,
 zero/false values and sparse field presence.

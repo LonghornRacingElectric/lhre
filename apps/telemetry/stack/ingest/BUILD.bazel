@@ -50,11 +50,14 @@ genrule(
     ],
 )
 
+_GEN_ARTEMIS_PB2_CMD = "$(execpath :gen_can_packets_pb2) $(location //tools/protoc) $(location //apps/telemetry:new_car_schema_proto) $(RULEDIR) $@"
+
 genrule(
     name = "artemis_pb2",
     srcs = ["//apps/telemetry:new_car_schema_proto"],
     outs = ["protobuf/artemis_pb2.py"],
-    cmd = "$(execpath :gen_can_packets_pb2) $(location //tools/protoc) $(location //apps/telemetry:new_car_schema_proto) $(RULEDIR) $@",
+    cmd = _GEN_ARTEMIS_PB2_CMD,
+    cmd_bat = _GEN_ARTEMIS_PB2_CMD,
     tools = [":gen_can_packets_pb2", "//tools/protoc"],
 )
 
@@ -160,12 +163,15 @@ py_binary(
     target_compatible_with = NOT_WINDOWS,
 )
 
+_GEN_BRIDGE_PB2_CMD = "$(execpath :gen_can_packets_pb2) $(location //tools/protoc) $(location //apps/telemetry/stack/kafka:proto/bridge.proto) $(RULEDIR) $@"
+
 genrule(
     name = "bridge_pb2",
     srcs = ["//apps/telemetry/stack/kafka:proto/bridge.proto"],
     outs = ["protobuf/bridge_pb2.py"],
-    cmd = "$(location //tools/protoc) --python_out=$(RULEDIR)/protobuf --proto_path=$$(dirname $(location //apps/telemetry/stack/kafka:proto/bridge.proto)) $(location //apps/telemetry/stack/kafka:proto/bridge.proto)",
-    tools = ["//tools/protoc"],
+    cmd = _GEN_BRIDGE_PB2_CMD,
+    cmd_bat = _GEN_BRIDGE_PB2_CMD,
+    tools = [":gen_can_packets_pb2", "//tools/protoc"],
 )
 
 # Files opened by path rather than through Bazel runfiles. Python sources and

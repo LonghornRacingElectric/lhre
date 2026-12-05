@@ -21,7 +21,7 @@ AREAS = {
     "autonomy": r"autonomy/|simulation/bobsim$|vehicle/",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
     "docs": r".*\.md$|docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
-    "telemetry": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
+    "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
     "viewer": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
 }
 

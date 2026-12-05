@@ -36,6 +36,9 @@ Build all outputs with:
 bazel build //lib/codegen/telemetry:server_schema
 ```
 
+Schema descriptor actions execute `protoc` directly.
+They preserve the descriptor filenames and build on Linux, macOS and Windows without bash.
+
 `render_can_json()` produces the existing decoder artifact; `render_signals_json()`
 produces `{car, schema_version, signals}` with the version only at the top level
 and one row per protobuf snapshot field,

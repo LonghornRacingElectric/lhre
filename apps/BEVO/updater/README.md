@@ -17,6 +17,9 @@ bazel build //apps/BEVO:pi_core_image //apps/BEVO/updater:standalone
 bazel run //apps/BEVO:pi_core_push -- --tag release-name
 ```
 
+The `:standalone` archive builds on Linux, macOS and Windows without bash.
+This permits Windows builds to package the updater for the Pi.
+
 Authenticate the build machine to GHCR first. CI publication is manual; PR and
 push checks only validate. Use the pushed **image digest**, not a tag, in the server's
 release list. The default repository is
@@ -175,13 +178,14 @@ not automatic fallbacks and do not make incompatible schemas compatible.
 
 ## Local regression tests
 
-With Docker running, exercise the deployed-container path without GHCR or a Pi:
+Telemetry CI runs the deployed-container test before checks that require repository secrets.
+To run the same check locally, start Docker and use:
 
 ```bash
 bazel test --config=local //apps/BEVO/updater:docker_updater_test --test_output=errors
 ```
 
-This opt-in test loads the Bazel-built images and starts actual ingest and
+The test loads the Bazel-built images and starts actual ingest and
 bridge processes with isolated Kafka, MQTT and PostgreSQL. The database starts with an older additive storage fixture built by the normal
 generator, then preparation applies the selected release artifacts. It checks that the authority
 reads the running images, the standalone updater activates a matching plan

@@ -1,3 +1,4 @@
+load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
 
@@ -33,12 +34,12 @@ py_binary(
     srcs = ["package.py"],
 )
 
-genrule(
+run_binary(
     name = "standalone",
     srcs = ["updater.py", "oci.py", "//lib/telemetry:contract.py"],
     outs = ["bevo_updater.pyz"],
-    tools = [":package"],
-    cmd = "$(execpath :package) updater --out $@ --source $(location updater.py) --oci $(location oci.py) --contract $(location //lib/telemetry:contract.py)",
+    tool = ":package",
+    args = ["updater", "--out", "$@", "--source", "$(location updater.py)", "--oci", "$(location oci.py)", "--contract", "$(location //lib/telemetry:contract.py)"],
     visibility = ["//visibility:public"],
 )
 

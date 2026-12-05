@@ -681,8 +681,18 @@ jobs:
           bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
 
+      - name: Exercise native BEVO firmware through Timescale
+        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh --native
+
       - name: Exercise Artemis query gateway and Grafana
         run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh
+
+      - name: Exercise schema routing, fault processing and updater recovery
+        run: >-
+          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
+          //apps/telemetry/stack/processors/events_faults:kafka_integration_test
+          //apps/BEVO/updater:docker_updater_test
+          --local_test_jobs=1 --nocache_test_results --test_output=errors
 
       # Fork PRs and Dependabot cannot receive repository secrets.
       # Missing secrets fail runs from trusted sources.

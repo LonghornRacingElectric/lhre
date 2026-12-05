@@ -104,3 +104,10 @@ bazel run --config=local //apps/telemetry/stack/ingest:decode_router_demo -- --s
 bazel test --config=local //apps/telemetry/stack/ingest:decode_router_test
 bazel test --config=local //apps/telemetry/stack/ingest:decode_router_integration_test
 ```
+
+The Telemetry CI job runs `decode_router_integration_test` against disposable
+Docker services before checks that require deployment secrets. It verifies
+accepted and quarantined MQTT records through the actual bridge and ingest.
+
+Telemetry and bridge Python protobuf modules use the existing cross-platform
+generator. Windows builds require no Bash for either module.
