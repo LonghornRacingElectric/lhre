@@ -27,7 +27,7 @@ Use plain, common words instead.
 2. Keep a sentence to 20 words or fewer for an instruction. Keep it to
    25 words or fewer for a description.
 3. Use active voice. Say who or what does the action: "`make -C simulation car`
-   restores `bobsim/`", not "`bobsim/` is restored".
+   writes `identity.json`", not "`identity.json` is written".
 4. Write an instruction as a command: "Run `make -C simulation test`."
 5. Use a verb, not a noun form of the action: "check the value", not
    "perform a check of the value".
