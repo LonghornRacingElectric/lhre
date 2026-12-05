@@ -720,9 +720,12 @@ def _launch_setup(context: LaunchContext):
 
     # ----- Mission manager -----
     safety_on = context.launch_configurations.get('safety', 'false').lower() == 'true'
+    # lhr_cpp's switch (#379), picked here like safety_node's below so the
+    # executable stays a plain name. Both perception branches share this node.
+    mission_impl = context.launch_configurations.get('mission_impl', 'cpp')
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable='mission_manager',
+        executable='mission_manager_cpp' if mission_impl == 'cpp' else 'mission_manager',
         name='mission_manager',
         parameters=[{
             'mission': mission,
@@ -1045,6 +1048,8 @@ def generate_launch_description():
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
+        # The C++ port (#379) by default; python runs the node it replaced.
+        impl_argument('mission', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         # Fault injection for safety testing (#117). Empty = no injector.

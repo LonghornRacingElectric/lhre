@@ -68,8 +68,11 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
    - Parametrize the node's Python tests over the Python core and the C++
      core through the binding, as `test_range_count_both.py` does, so the C++
      passes the same cases. A node with several test files can instead rerun
-     them on the binding unchanged, as `lhr_safety`'s `test_cpp_core.py`
-     does.
+     them on the binding unchanged, as `lhr_safety`'s and
+     `lhr_mission_manager`'s `test_cpp_core.py` do. Files rerun that way
+     build their objects with plain helpers, not pytest fixtures: a copied
+     case looks its fixtures up in the module that collects it, and two
+     files' fixtures can share a name.
    - Write the parity adapter (`<package>/parity.py`, like the example's): it
      decodes each input message once and feeds both cores, with a `tick` if
      the node has a timer. Add a test that writes a small bag and runs
@@ -86,9 +89,11 @@ and the helpers are in [`lhr_cpp`](../../ros2/src/lhr_cpp/README.md).
    executable from `impl_executable`, leaving its parameters and remappings
    as they are. Inside `gazebo_demo`'s `_launch_setup`, which already has the
    launch context, read `<name>_impl` from it and pick the executable name
-   directly, as the safety node does: the launch tests read
-   `node_executable` as a plain string. Add `lhr_cpp` to the launch
-   package's `exec_depend`s.
+   directly, as the safety node and the mission manager do: the launch tests
+   read `node_executable` as a plain string. `mvs_demo` has no launch context
+   at that point, so its executable stays `impl_executable`'s substitution,
+   and `lhr_demo`'s `test_launch_param_types.py` resolves it with `_exe`.
+   Add `lhr_cpp` to the launch package's `exec_depend`s.
 8. **Gate and timing.** The default gate passes with `<name>_impl:=cpp`, no
    worse than Python on the same commit. Then measure both versions on
    jet-sone at stock clocks (`jetperf status` says `stock`) on the same

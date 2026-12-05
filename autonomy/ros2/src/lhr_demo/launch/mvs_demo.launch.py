@@ -16,6 +16,7 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch.utilities.type_utils import coerce_to_type
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_cpp.impl_switch import impl_argument, impl_executable
 from lhr_trackgen.publish_cones import GENERATORS
 from lhr_vehicle import load_vehicle
 import numpy as np
@@ -339,6 +340,8 @@ def generate_launch_description():
     ready_hold_arg = DeclareLaunchArgument(
         'ready_hold_sec', default_value='5.0',
         description='Seconds to hold in READY before auto-go')
+    # The C++ port (#379) by default; python runs the node it replaced.
+    mission_impl_arg = impl_argument('mission', default='cpp')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',
@@ -412,6 +415,7 @@ def generate_launch_description():
                 "' == 'acceleration' else 'true'"
             ])),
         auto_go_arg,
+        mission_impl_arg,
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -572,9 +576,13 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('enable_metrics')),
     )
 
+    # lhr_cpp's switch: both take the same node name, topics and parameters.
+    _, mission_executable = impl_executable(
+        'mission', ('lhr_mission_manager', 'mission_manager'),
+        ('lhr_mission_manager', 'mission_manager_cpp'))
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable='mission_manager',
+        executable=mission_executable,
         name='mission_manager',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
