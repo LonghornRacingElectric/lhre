@@ -21,6 +21,8 @@ from sqlalchemy.orm import Session
 
 from analysis.sql_utils.models import ArtemisIngestProgress, ArtemisRecordingSession, ARTEMIS_MODELS
 from stack.ingest.protobuf import artemis_pb2
+from stack.ingest.pool_storage import write_updates
+from stack.ingest.sensor_decode import decode_updates
 from analysis.database.validate_live_viewer import validate
 from analysis.database.paho_testing import main as publish_paho
 
@@ -112,7 +114,7 @@ class QueryGatewayTest(unittest.TestCase):
             result = subprocess.run([*compose, action, service], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-        def send(at, group, field, value):
+        def payload(at, group, field, value):
             batch = artemis_pb2.TelemetryBatch(format_version=1)
             update = batch.updates.add(sample_time_ns=at * 1_000_000)
             update.values.time = at
@@ -123,7 +125,10 @@ class QueryGatewayTest(unittest.TestCase):
             else:
                 setattr(getattr(update.values, group), field, value)
             update.updated_fields.add(group=group_descriptor.number, field=field_descriptor.number)
-            return producer.send("sensor_data", batch.SerializeToString(), headers=[("car_type", b"Artemis"), ("payload_format", b"artemis_updates_v1")]).get(timeout=15)
+            return batch.SerializeToString()
+
+        def send(at, group, field, value):
+            return producer.send("sensor_data", payload(at, group, field, value), headers=[("car_type", b"Artemis"), ("payload_format", b"artemis_updates_v1")]).get(timeout=15)
 
         def persisted(record):
             with Session(engine) as db:
@@ -280,6 +285,16 @@ class QueryGatewayTest(unittest.TestCase):
                 config = frame["schema"]["fields"][1]["config"]
                 self.assertTrue(config["custom"]["stale"])
                 self.assertEqual(config["custom"]["sample_time_ms"], frame["data"]["values"][0][0])
+
+            # A log import must update an already-open readout without Kafka delivery.
+            enabled_query = {**latest_query, "signals": ["controls.enable"]}
+            self.assertIs(call("/v1/query", enabled_query)["data"][0]["value"], False)
+            with Session(engine) as db, db.begin():
+                write_updates(db, decode_updates(payload(stamp + 25, "controls", "enable", True)))
+            enabled = call("/v1/query", enabled_query)["data"]
+            self.assertEqual(len(enabled), 1)
+            self.assertIs(enabled[0]["value"], True)
+            self.assertEqual(enabled[0]["sample_time_ns"], str((stamp + 25) * 1_000_000))
 
             # Historical sealing depends on its database revision, not the
             # unread native tail. Age the test recording to avoid a five-minute wait.

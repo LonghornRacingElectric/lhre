@@ -120,6 +120,8 @@ It also verifies that a recording change rejects an older continuation with
 one-row public page size and includes consumer freshness metadata.
 Eight distinct cold requests verify progress when all four database connections
 are occupied.
+An import through the shared pool writer must refresh an already-cached latest
+readout without Kafka delivery.
 CI runs this independently of the secret-dependent broader integration suite.
 
 ## Trackside workflow benchmark

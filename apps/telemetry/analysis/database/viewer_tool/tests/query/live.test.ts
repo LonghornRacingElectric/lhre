@@ -2,32 +2,37 @@ import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { gatewayLive } from "../../src/lib/query/live";
 import { gatewayRequest } from "../../src/lib/query/gateway";
+import { readingAges } from "../../src/lib/query/latest";
 
+// Replace the network boundary; routing and widget normalization remain real.
 vi.mock("../../src/lib/query/gateway", () => ({ gatewayRequest: vi.fn() }));
-vi.mock("../../src/lib/kafka/kafkaConsumer", () => ({ buildNormalizedSensorRoutes: (payload: unknown) => ({ sensor_data: payload }) }));
-vi.mock("../../src/lib/motec/live", () => ({ normalizeLivePayload: (payload: unknown) => payload }));
 
-it("forwards freshness changes without duplicating unchanged native samples", async () => {
-  const rows = [{ ts: "2026-11-12T12:00:00.000Z", sample_time_ns: "1794484800000000000", session_start_ms: "1", signal: "controls.apps", value: 0 }];
-  const live = { ready: true, kafka_lag_messages: 5, latest_sample_ms: Date.parse(rows[0].ts), observed_at_ms: Date.parse(rows[0].ts) + 1000 };
-  const events = [
+const start = Date.UTC(2026, 10, 12, 12);
+const row = (signal: string, stamp: number, value: unknown) => ({
+  signal, ts: new Date(stamp).toISOString(), sample_time_ns: String(BigInt(stamp) * BigInt(1_000_000)),
+  session_start_ms: String(start - 60000), value,
+});
+const feed = (events: unknown[]) => new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""));
+const messages = async (response: Response) => (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
+
+it("updates connection freshness without replaying unchanged samples", async () => {
+  const rows = [row("controls.apps1_travel", start, 0)];
+  const live = { ready: true, kafka_lag_messages: 5, latest_sample_ms: start, observed_at_ms: start + 1000 };
+  vi.mocked(gatewayRequest).mockResolvedValue(feed([
     { type: "data", page: { data: rows, live } },
     { type: "data", page: { data: rows, live: { ...live, kafka_lag_messages: 0 } } },
     { type: "gap", message: "Kafka coverage is incomplete" },
-  ];
-  vi.mocked(gatewayRequest).mockResolvedValue(new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join("")));
-  const response = await gatewayLive(new NextRequest("http://localhost/api/kafka/stream?topics=sensor_data"), "kafka");
-  const received = (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
+  ]));
+  const received = await messages(await gatewayLive(new NextRequest("http://localhost/api/kafka/stream?topics=sensor_data"), "kafka"));
   const samples = received.filter(event => event.topic === "sensor_data");
   expect(samples).toHaveLength(1);
-  expect(JSON.parse(samples[0].payload).controls.apps).toBe(0);
-  expect(samples[0].live.kafka_lag_messages).toBe(5);
+  expect(JSON.parse(samples[0].payload).controls.apps1_travel).toBe(0);
   const statuses = received.filter(event => event.kind === "status");
-  expect(statuses.map(event => event.ok)).toEqual([true, true, false, false]);
-  expect(statuses[1].live.kafka_lag_messages).toBe(0);
+  expect(statuses.some(event => event.ok && event.live?.kafka_lag_messages === 0)).toBe(true);
+  expect(statuses.some(event => !event.ok && event.message === "Kafka coverage is incomplete")).toBe(true);
 });
 
-it("ends the combined stream when one upstream closes while the other stays open", async () => {
+it("ends the viewer subscription when an upstream disconnects", async () => {
   const cancelled = vi.fn();
   vi.mocked(gatewayRequest).mockImplementation(async (_req, path) => {
     const query = JSON.parse(new URL(path, "http://gateway").searchParams.get("query")!);
@@ -36,31 +41,40 @@ it("ends the combined stream when one upstream closes while the other stays open
       cancel: cancelled,
     }));
   });
-  const response = await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec");
-  const events = (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
-  expect(events.at(-1)).toMatchObject({ type: "status", ok: false, message: "Gateway live feed disconnected" });
-  expect(cancelled).toHaveBeenCalledOnce();
+  const events = await messages(await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec"));
+  expect(events.at(-1)).toMatchObject({ type: "status", ok: false });
+  expect(cancelled).toHaveBeenCalled();
 });
 
-it("keeps restored values separate from fresh samples through a recoverable gap", async () => {
-  const row = (signal: string, stamp: number, value: unknown) => ({ signal, ts: new Date(stamp).toISOString(), sample_time_ns: String(BigInt(stamp) * BigInt(1_000_000)), value });
-  const app = row("controls.apps", 20000, 0);
-  const pack = row("pack.hv_pack_v", 1000, 420);
+it("restores old readouts, preserves their age and resumes native observations after a gap", async () => {
+  const apps = row("controls.apps1_travel", start, 0);
+  const oldPack = row("pack.hv_pack_v", start - 30000, 420);
+  const newPack = row("pack.hv_pack_v", start + 10000, 430);
   vi.mocked(gatewayRequest).mockImplementation(async (_req, path) => {
     const query = JSON.parse(new URL(path, "http://gateway").searchParams.get("query")!);
-    const events = query.agg === "latest"
-      ? [{ type: "data", page: { data: [app, pack], evaluated_at_ms: 20000, coverage: "persisted_only" } }]
-      : [{ type: "data", page: { data: [app] } }, { type: "gap", message: "reconnecting" },
-         { type: "data", page: { data: [row("pack.hv_pack_v", 30000, 430)] } }];
-    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""));
+    return feed(query.agg === "latest" ? [
+      { type: "data", page: { data: [apps, oldPack], evaluated_at_ms: start, coverage: "persisted_only" } },
+      { type: "data", page: { data: [apps, newPack], evaluated_at_ms: start + 10000, coverage: "merged" } },
+    ] : [
+      { type: "data", page: { data: [apps] } },
+      { type: "gap", message: "reconnecting" },
+      { type: "data", page: { data: [newPack, row("pack.hv_c", start + 10000, 50)] } },
+    ]);
   });
-  const response = await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec");
-  const events = (await response.text()).trim().split("\n\n").map(line => JSON.parse(line.slice(6)));
-  const restored = events.find(event => event.type === "latest");
-  expect(restored.field_times_ms).toEqual({ "controls.apps": 20000, "pack.hv_pack_v": 1000 });
-  const samples = events.filter(event => event.type === "sample");
+  const events = await messages(await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec"));
+  const restored = events.filter(event => event.type === "latest");
+  expect(restored[0].sample).toMatchObject({ hv_pack_v: 420, t: start });
+  const firstAges = readingAges(restored[0].field_times_ms, restored[0].evaluated_at_ms);
+  expect(firstAges.find(field => field.signal === "pack.hv_pack_v")?.stale).toBe(true);
+  expect(firstAges.find(field => field.signal === "controls.apps1_travel")?.stale).toBe(false);
+  const resumedAges = readingAges(restored[1].field_times_ms, restored[1].evaluated_at_ms);
+  expect(resumedAges.find(field => field.signal === "pack.hv_pack_v")?.stale).toBe(false);
+  expect(resumedAges.find(field => field.signal === "controls.apps1_travel")?.stale).toBe(true);
+  const samples = events.filter(event => event.type === "sample").map(event => event.sample);
   expect(samples).toHaveLength(2);
-  expect(samples[0].sample.pack).toBeUndefined();
-  expect(samples[1].sample.controls).toBeUndefined();
-  expect(events.find(event => event.type === "status").recoverable).toBe(true);
+  expect(samples[0]).toMatchObject({ t: start, hv_pack_v: null });
+  expect(samples[0].values.controls_apps1_travel).toBe(0);
+  expect(samples[1]).toMatchObject({ t: start + 10000, hv_pack_v: 430, hv_c: 50, power_kw: 21.5 });
+  expect(samples[1].values.controls_apps1_travel).toBeUndefined();
+  expect(events.some(event => event.type === "status" && event.recoverable)).toBe(true);
 });

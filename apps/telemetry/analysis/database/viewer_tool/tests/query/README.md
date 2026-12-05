@@ -11,6 +11,10 @@ bucket adapter across request boundaries, including partial buckets and peaks.
 It also verifies native SSE freshness updates and gap propagation without
 duplicating unchanged samples from replacement windows.
 The stream must close when either upstream ends, even if the other stays open.
+Stream scenarios replace only the gateway HTTP boundary and run real routing
+and widget normalization. They check restored stale readouts, resumed power
+values and exclusion of restored data from native history. They do not render
+the browser page or establish deployment latency.
 Replay verification preserves a raw peak and sparse fields while excluding
 other nanosecond samples and recording sessions within the same millisecond.
 Application checks exercise snake_case widget inputs, GPS speed units and missing

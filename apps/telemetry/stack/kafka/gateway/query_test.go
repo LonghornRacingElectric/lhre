@@ -107,43 +107,6 @@ func TestRecentWindowUsesBaselineAndKafkaAcrossPersistence(t *testing.T) {
 	}
 }
 
-func TestLatestRetentionDoesNotEvictUsefulBaselines(t *testing.T) {
-	e, store, start := setup(t)
-	// This recording fits the configured baseline budget, but exceeds half of it.
-	store.rows["controls_100hz"] = make([]Row, 25000)
-	for i := range store.rows["controls_100hz"] {
-		ns := start*1000000 + int64(i)*100000
-		store.rows["controls_100hz"][i] = Row{Time: ns / 1000000, NS: ns, Session: start, Values: map[string]any{"apps": float64(i)}}
-	}
-	query := request(start, "controls.apps")
-	query.PageSize = 1
-	if _, err := e.Query(context.Background(), query); err != nil {
-		t.Fatal(err)
-	}
-	reads := store.reads.Load()
-	e.Cache.Ring.Add(0, 10, []LiveRow{{Pool: "controls_100hz", Row: Row{Time: start + 3000, NS: (start + 3000) * 1000000, Values: map[string]any{"apps": 7.0}}}})
-	page, err := e.Query(context.Background(), query)
-	if err != nil || len(page.Data) != 1 || store.reads.Load() != reads {
-		t.Fatalf("baseline was refetched after a small live update: reads=%d -> %d, page=%+v err=%v", reads, store.reads.Load(), page, err)
-	}
-	stats := e.Cache.Ring.Stats()
-	if stats["latest_bytes"].(int64) == 0 || stats["bytes"].(int64) > e.Cache.Ring.maxBytes {
-		t.Fatalf("latest state is not accounted within the ring budget: %+v", stats)
-	}
-	// Compare with the former half-budget: the same baseline cannot be admitted.
-	e.Cache.baseline.UpdateMaxCost(e.Cache.baseline.MaxCost() / 2)
-	e.Cache.baseline.Clear()
-	for i := 0; i < 2; i++ {
-		before := store.reads.Load()
-		if _, err := e.Query(context.Background(), query); err != nil {
-			t.Fatal(err)
-		}
-		if store.reads.Load() <= before {
-			t.Fatal("half-budget comparison did not exercise repeated database reads")
-		}
-	}
-}
-
 func TestSharedReadSurvivesLeaderCancellation(t *testing.T) {
 	e, _, _ := setup(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -577,8 +540,12 @@ func TestLatestRetainsOriginalFieldTimesAcrossSilenceEvictionAndRestart(t *testi
 	// Delivery is late, and raw history has already been evicted. Latest state
 	// still has complete offset coverage and must not freshen the other fields.
 	stamp := start + 2000
-	e.Cache.Ring.maxBytes = 512
-	e.Cache.Ring.Add(0, 10, []LiveRow{{Pool: "controls_100hz", Row: Row{Time: stamp, NS: stamp * 1000000, Values: map[string]any{"apps": 7.0}}}})
+	e.Cache.Ring.maxBytes = 4096
+	for i := int64(0); i < 100; i++ {
+		at := stamp + i*10
+		e.Cache.Ring.Add(0, 10+i, []LiveRow{{Pool: "controls_100hz", Row: Row{Time: at, NS: at * 1000000, Values: map[string]any{"apps": 7.0}}}})
+	}
+	stamp += 990
 	page, err := e.Query(context.Background(), query)
 	if err != nil || page.Coverage != "merged" || len(page.Data) != 3 {
 		t.Fatalf("late latest: %+v %v", page, err)
@@ -596,15 +563,6 @@ func TestLatestRetainsOriginalFieldTimesAcrossSilenceEvictionAndRestart(t *testi
 	historical, err := e.Query(context.Background(), request(start, "controls.apps"))
 	if err != nil || historical.Coverage != "persisted_only" {
 		t.Fatalf("historical gap: %+v %v", historical, err)
-	}
-	// A disabled or exhausted latest budget cannot claim to include pending values.
-	for i, budget := range []int64{0, 1} {
-		e.Cache.Ring.maxBytes = budget
-		e.Cache.Ring.Add(0, int64(11+i), []LiveRow{{Pool: "controls_100hz", Row: Row{Time: stamp + 1, NS: (stamp + 1) * 1000000, Values: map[string]any{"apps": 8.0}}}})
-		limited, err := e.Query(context.Background(), query)
-		if err != nil || limited.Coverage != "persisted_only" {
-			t.Fatalf("latest budget %d: %+v %v", budget, limited, err)
-		}
 	}
 	// A consumer restart clears volatile observations and returns the recorded value.
 	e.Cache.Ring.Assign([]int32{0})

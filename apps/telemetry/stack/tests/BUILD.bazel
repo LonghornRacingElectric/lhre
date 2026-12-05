@@ -224,6 +224,7 @@ py_test(
         "//apps/telemetry/analysis:paho_testing",
         "//apps/telemetry/analysis:validate_live_viewer",
         "//apps/telemetry/analysis:analysis_lib",
+        "//apps/telemetry/stack/ingest:pool_storage",
         "//apps/telemetry/stack/ingest:sensor_decode",
         requirement("kafka-python"),
         requirement("psycopg2-binary"),
