@@ -44,7 +44,9 @@ MAIN_TIMER = {
 }
 ORDER = ['lidar_cone_detector', 'camera_lidar_fusion', 'camera_color_classifier', 'ekf_node',
          'track_builder', 'skidpad_planner', 'pure_pursuit', 'mission_manager', 'safety_node']
-IDLE_TICK_NS = 2_000_000  # a detector tick shorter than this found no new scan
+# A detector tick shorter than this processed no scan: none was waiting, or
+# its scan-time pose had not arrived (2 to 3 ms at the lowest pinned clock).
+IDLE_TICK_NS = 5_000_000
 NAN = float('nan')
 
 
