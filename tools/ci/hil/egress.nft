@@ -1,0 +1,29 @@
+# The CI runner user's network: the internet (GitHub, Docker Hub, apt, pip and
+# rosdep mirrors) and nothing else. No tailnet, no LAN, no IPv6, and none of
+# hil's own services, which it would otherwise reach over loopback on any of
+# hil's addresses. Rootless Docker's network (slirp4netns) runs as this user,
+# so the rules cover every job container too.
+#
+# setup.sh installs this as /etc/gha-runner/egress.nft with @UID@ replaced, and
+# gha-runner-egress.service loads it. Loading replaces the table atomically,
+# so a reload never leaves a gap.
+table inet gha_egress
+delete table inet gha_egress
+table inet gha_egress {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid != @UID@ accept
+		# Replies on connections that were allowed when they opened.
+		ct state established,related accept
+		# Its only local services: systemd-resolved's stub, and the CI image
+		# registry (setup.sh), which rootless Docker's daemon pulls from over
+		# hil's loopback (the daemon keeps the host's network; its containers
+		# don't).
+		oifname "lo" ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
+		oifname "lo" ip daddr 127.0.0.1 tcp dport 5000 accept
+		oifname "lo" reject with icmpx admin-prohibited
+		oifname "tailscale0" reject with icmpx admin-prohibited
+		meta nfproto ipv6 reject with icmpx admin-prohibited
+		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } reject with icmpx admin-prohibited
+	}
+}
