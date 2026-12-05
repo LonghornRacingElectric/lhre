@@ -111,8 +111,8 @@ bench|shipped)
         esac
     done
     mkdir -p "$DATA/shipped"
-    cp -n "$SRC/OrionFMI.fmu" "$DATA/shipped/shipped.fmu" 2>/dev/null || true
-    [ -f "$DATA/shipped/provenance.json" ] || cp "$SRC/provenance.json" "$DATA/shipped/"
+    cmp -s "$SRC/OrionFMI.fmu" "$DATA/shipped/shipped.fmu" || cp "$SRC/OrionFMI.fmu" "$DATA/shipped/shipped.fmu"
+    cmp -s "$SRC/provenance.json" "$DATA/shipped/provenance.json" || cp "$SRC/provenance.json" "$DATA/shipped/"
     docker run --rm --network none --cpuset-cpus "$CPU" -v "$REPO":/lhre:ro -v "$DATA":/data \
         -v "$DATA/shipped":/fmu:ro "${envs[@]}" \
         -e PYTHONPATH=/lhre/autonomy/ros2/src/lhr_sim_fmu:/lhre/autonomy/ros2/src/lhr_vehicle:/lhre/autonomy/ros2/src/lhr_sim_bobsim \

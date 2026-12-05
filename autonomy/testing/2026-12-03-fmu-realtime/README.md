@@ -337,8 +337,10 @@ Tolerance 1e-5 against 1e-6 on the stock runtime, 2 runs each on one CPU:
 fall from 208.1 to 158.4 per step. Pose moves 0.22 mm, wheel speed p99
 0.147 rad/s and acceleration p99 0.011 m/s². That is about 10 times the
 reference's own error against the 1e-7 truth for wheel speed and
-acceleration (0.014 rad/s and 0.0012 m/s²). These match #364's numbers
-(0.1 mm and 0.16 rad/s).
+acceleration (0.014 rad/s and 0.0012 m/s²). #364 measured 0.1 mm and
+0.16 rad/s on a 16 s drive. The wheel speed difference here is similar.
+The pose difference is about twice as large, on a drive about twice as
+long.
 
 On top of the BobLib branch, tolerance 1e-5 gives 1.21x in the final phase
 (35.8 against 43.3 ms, 3.94x in all) and 1.19x in the Jacobian age runs
