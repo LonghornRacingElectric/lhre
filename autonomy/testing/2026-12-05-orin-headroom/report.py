@@ -4,19 +4,26 @@
 
 Everything is measured over the replay window (the player's first to last
 message). Per node:
-  cpu      process CPU (all threads, from /proc) as a share of one core
-  busy     the node's callbacks' wall time over the window: how much of its
-           one executor thread is taken. A Python node is single-threaded,
-           so 1.0 means it cannot keep up, whatever the other cores do
-  headroom 1 / busy: how much more work per period the node could take
-  tick     the main timer's callback wall time, p50 / p99 / max, against its
-           period (the node's deadline)
-  late     main-timer ticks that started more than half a period late, or
-           overran their period
-Per run: scan-to-command age (see age()), detector scans kept, power and
-GPU from tegrastats, mission and safety events.
+  cpu       the whole process's CPU (all threads, /proc) in cores
+  main      its main thread's CPU in cores. A Python node runs its executor
+            there: taking and deserializing every message, then every
+            callback, one at a time. At 1.0 the node cannot keep up however
+            many cores are free. (The C++ safety_node is reported by cpu.)
+  cb        its callbacks' wall time over the window (cbtime), the part of
+            main spent in the node's own code
+  headroom  1 / main: how much heavier the node's work could get before its
+            thread saturates
+  tick      the main timer's callback wall time, p50 / p99 / max, against
+            its period, the node's deadline. For the detector, only ticks
+            that processed a scan
+  late      main-timer ticks that overran their period or started more than
+            half a period late
+Per run: scans the detector processed, scan-to-command age (see age()),
+the stack's cores, power, GPU and memory from tegrastats, and the mission
+and safety events with their times from the start of the replay.
 """
 import argparse
+import bisect
 import csv
 from collections import defaultdict
 import json
@@ -28,7 +35,7 @@ import time
 MAIN_TIMER = {
     'lidar_cone_detector': '_process',
     'camera_lidar_fusion': '_process',
-    'camera_color_classifier': '',
+    'camera_color_classifier': '_process',
     'ekf_node': '_step',
     'track_builder': '_on_timer',
     'skidpad_planner': '_tick',
@@ -38,6 +45,7 @@ MAIN_TIMER = {
 ORDER = ['lidar_cone_detector', 'camera_lidar_fusion', 'camera_color_classifier', 'ekf_node',
          'track_builder', 'skidpad_planner', 'pure_pursuit', 'mission_manager', 'safety_node']
 IDLE_TICK_NS = 2_000_000  # a detector tick shorter than this found no new scan
+NAN = float('nan')
 
 
 def kv(path):
@@ -46,13 +54,13 @@ def kv(path):
         for line in path.read_text().splitlines():
             if '=' in line:
                 k, v = line.split('=', 1)
-                out[k] = v
+                out.setdefault(k, v) if k != 'died' else out.update(died=out.get('died', '') + v)
     return out
 
 
 def q(values, f):
     values = sorted(values)
-    return values[min(len(values) - 1, int(f * len(values)))] if values else float('nan')
+    return values[min(len(values) - 1, int(f * len(values)))] if values else NAN
 
 
 def load_cb(path, t0, t1):
@@ -62,29 +70,32 @@ def load_cb(path, t0, t1):
             start = int(row['start_ns'])
             rows[row['key']].append((start, int(row['wall_ns']), int(row['cpu_ns']),
                                      int(row['stamp_ns']), t0 <= start < t1))
-    return rows
+    return {k: sorted(v) for k, v in rows.items()}
 
 
 def proc_window(path, t0, t1):
-    """Per node: CPU share of one core and max RSS over [t0, t1]."""
+    """Per node: process cores, main-thread cores and max RSS over [t0, t1]."""
     samples = defaultdict(list)
     with open(path) as f:
         for row in csv.DictReader(f):
             samples[(row['name'], row['pid'])].append(
-                (float(row['t']), float(row['cpu_s']), float(row['rss_mb'])))
+                (float(row['t']), float(row['cpu_s']), float(row.get('main_cpu_s') or 'nan'),
+                 float(row['rss_mb'])))
     out = {}
     for (name, _), rows in samples.items():
-        inside = [r for r in rows if t0 / 1e9 - 0.5 <= r[0] <= t1 / 1e9 + 0.5]
+        inside = [r for r in rows if t0 / 1e9 - 0.6 <= r[0] <= t1 / 1e9 + 0.6]
         if len(inside) < 2:
             continue
         m = re.search(r'\[(.+)\]$', name)
         node = m.group(1) if m else name
         if node.endswith('_tf'):
             node = 'static TFs'
-        share = (inside[-1][1] - inside[0][1]) / (inside[-1][0] - inside[0][0])
-        rss = max(r[2] for r in inside)
-        prev = out.get(node, (0.0, 0.0))
-        out[node] = (prev[0] + share, prev[1] + rss)
+        span = inside[-1][0] - inside[0][0]
+        cpu = (inside[-1][1] - inside[0][1]) / span
+        main = (inside[-1][2] - inside[0][2]) / span
+        rss = max(r[3] for r in inside)
+        prev = out.get(node, (0.0, 0.0, 0.0))
+        out[node] = (prev[0] + cpu, prev[1] + main, prev[2] + rss)
     return out
 
 
@@ -123,14 +134,8 @@ def tegra(path, t0, t1):
 
 def last_before(rows, t):
     """The last row (sorted by start) that started before t, or None."""
-    lo, hi = 0, len(rows)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if rows[mid][0] < t:
-            lo = mid + 1
-        else:
-            hi = mid
-    return rows[lo - 1] if lo else None
+    i = bisect.bisect_left(rows, (t,))
+    return rows[i - 1] if i else None
 
 
 def tick_holding(rows, t):
@@ -139,33 +144,36 @@ def tick_holding(rows, t):
     return row if row and row[0] <= t <= row[0] + row[1] + 1_000_000 else None
 
 
+def timer_key(cb, node):
+    return next((k for k in cb.get(node, {}) if k.startswith('timer:')
+                 and MAIN_TIMER.get(node, '?') in k), None)
+
+
 def age(cb, probe, cone_topic):
     """Scan-to-command age for every steering command in the window.
 
     Follows each command back through the chain by stamps and callback
     times: the pursuit tick that published it, the centerline it held (the
-    last one received before the tick), the track builder tick that
-    published that centerline, the cone map that tick held, the detector
-    tick that published that map (fusion keeps the detector's stamp), and
-    the last scan the detector received before that tick. The age is the
-    command's stamp minus that scan's publish time: how old the newest LiDAR
-    data behind each command is. Waiting for the next tick of each stage is
-    part of it, as on the car.
+    last one received before the tick), the planner tick that published
+    that centerline, the cone map that tick held, the detector tick that
+    published that map (fusion keeps the detector's stamp), and the last
+    scan the detector received before that tick. The age is the command's
+    stamp minus that scan's stamp, which the player set to its send time:
+    how old the newest LiDAR data behind each command is. Waiting for each
+    stage's next tick is part of it, as it will be on the car.
     """
-    def key(node, part):
-        return next((k for k in cb.get(node, {}) if part in k), None)
+    planner = 'track_builder' if 'track_builder' in cb else 'skidpad_planner'
     try:
-        pp_tick = sorted(cb['pure_pursuit'][key('pure_pursuit', 'timer')])
-        pp_path = sorted(cb['pure_pursuit']['sub:/lhr/track/centerline'])
-        planner = 'track_builder' if 'track_builder' in cb else 'skidpad_planner'
-        tb_tick = sorted(cb[planner][key(planner, MAIN_TIMER[planner])])
-        tb_cones = sorted(cb[planner][f'sub:{cone_topic}'])
-        det_tick = sorted(cb['lidar_cone_detector'][key('lidar_cone_detector', '_process')])
-        det_cloud = sorted(cb['lidar_cone_detector']['sub:/lhr/lidar/points'])
-    except (KeyError, TypeError):
+        pp_tick = cb['pure_pursuit'][timer_key(cb, 'pure_pursuit')]
+        pp_path = cb['pure_pursuit']['sub:/lhr/track/centerline']
+        tb_tick = cb[planner][timer_key(cb, planner)]
+        tb_cones = cb[planner][f'sub:{cone_topic}']
+        det_tick = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
+        det_cloud = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
+    except KeyError:
         return []
     ages = []
-    for recv, stamp in probe.get('/lhr/vehicle/cmd', []):
+    for _, stamp in probe.get('/lhr/vehicle/cmd', []):
         tick = tick_holding(pp_tick, stamp)
         path = tick and last_before(pp_path, tick[0])
         tb = path and tick_holding(tb_tick, path[3])
@@ -177,17 +185,32 @@ def age(cb, probe, cone_topic):
     return ages
 
 
+def scans_processed(cb):
+    """Distinct scans the detector's working ticks consumed."""
+    try:
+        ticks = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
+        clouds = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
+    except KeyError:
+        return 0
+    used = set()
+    for tick in ticks:
+        if tick[4] and tick[1] >= IDLE_TICK_NS:
+            cloud = last_before(clouds, tick[0])
+            if cloud:
+                used.add(cloud[0])
+    return len(used)
+
+
 def node_rows(cb, t0, t1):
     window = (t1 - t0) / 1e9
     rows = {}
     for node, keys in cb.items():
-        busy = sum(r[1] for rs in keys.values() for r in rs if r[4]) / 1e9 / window
-        main = MAIN_TIMER.get(node)
-        timer = next((k for k in keys if k.startswith('timer:') and main and main in k), None)
-        row = {'busy': busy}
+        row = {'cb': sum(r[1] for rs in keys.values() for r in rs if r[4]) / 1e9 / window,
+               'last_s': (max((rs[-1][0] for rs in keys.values() if rs), default=t0) - t0) / 1e9}
+        timer = timer_key(cb, node)
         if timer:
             period_ms = float(timer.split(':')[1])
-            ticks = [r for r in sorted(keys[timer]) if r[4]]
+            ticks = [r for r in keys[timer] if r[4]]
             walls = [r[1] / 1e6 for r in ticks]
             if node == 'lidar_cone_detector':
                 walls = [w for w in walls if w * 1e6 >= IDLE_TICK_NS]
@@ -195,9 +218,9 @@ def node_rows(cb, t0, t1):
             late = sum(g > 1.5 * period_ms for g in gaps) + sum(
                 r[1] / 1e6 > period_ms for r in ticks)
             row.update({'period_ms': period_ms, 'ticks': len(ticks),
-                        'expected': window * 1000 / period_ms, 'work_ticks': len(walls),
+                        'expected': window * 1000 / period_ms,
                         'tick_p50': q(walls, .5), 'tick_p99': q(walls, .99),
-                        'tick_max': max(walls, default=float('nan')), 'late': late})
+                        'tick_max': max(walls, default=NAN), 'late': late})
         rows[node] = row
     return rows
 
@@ -210,43 +233,44 @@ def run(path):
     cb = {p.stem: load_cb(p, t0, t1) for p in (path / 'cb').glob('*.csv')}
     procs = proc_window(path / 'proc.csv', t0, t1)
     nodes = node_rows(cb, t0, t1)
-    args = meta.get('args', '')
-    fused = 'enable_camera_lidar_fusion:=true' in args
+    fused = 'enable_camera_lidar_fusion:=true' in meta.get('args', '')
     cone_topic = '/lhr/perception/cones_classified' if fused else '/lhr/sensor/cones_detected'
     ages = age(cb, probe.get('timed', {}), cone_topic)
     scans = player['sent'].get('/lhr/lidar/points', 0)
-    det = nodes.get('lidar_cone_detector', {})
     tg = tegra(path / 'tegrastats.log', t0, t1)
     mode = re.search(r'NV Power Mode: (\S+)', meta.get('nvpmodel', ''))
+    window = (t1 - t0) / 1e9
 
     def mean(k):
-        return sum(tg[k]) / len(tg[k]) if tg[k] else float('nan')
+        return sum(tg[k]) / len(tg[k]) if tg[k] else NAN
+    stopped = [n for n, r in nodes.items() if r['last_s'] < window - 1.0]
     summary = {
         'label': path.name, 'mode': mode.group(1) if mode else '?',
-        'cap_mhz': meta.get('cap_mhz', '') or '-', 'window_s': (t1 - t0) / 1e9,
-        'scans': scans, 'kept': det.get('work_ticks', 0) / scans if scans else float('nan'),
-        'age_p50': q(ages, .5), 'age_p95': q(ages, .95), 'age_max': max(ages, default=float('nan')),
+        'cap_mhz': meta.get('cap_mhz', '') or '-', 'window_s': window,
+        'scans': scans, 'kept': scans_processed(cb) / scans if scans else NAN,
+        'age_p50': q(ages, .5), 'age_p95': q(ages, .95), 'age_max': max(ages, default=NAN),
         'cmds': len(ages),
-        'stack_cpu': sum(v[0] for k, v in procs.items()
-                         if k in ORDER or k == 'static TFs'),
+        'stack_cpu': sum(v[0] for k, v in procs.items() if k in ORDER or k == 'static TFs'),
         'harness_cpu': sum(v[0] for k, v in procs.items() if k in ('player.py', 'probe.py')),
-        'watts_mean': mean('watts'), 'watts_max': max(tg['watts'], default=float('nan')),
-        'gr3d_mean': mean('gr3d'), 'ram_mb': max(tg['ram_mb'], default=float('nan')),
-        'tj_max': max(tg['tj'], default=float('nan')),
+        'watts_mean': mean('watts'), 'watts_max': max(tg['watts'], default=NAN),
+        'gr3d_mean': mean('gr3d'), 'ram_mb': max(tg['ram_mb'], default=NAN),
+        'tj_max': max(tg['tj'], default=NAN),
         'player_late_p99': max((v['p99'] or 0) for v in player['late_ms'].values()),
-        'events': ' / '.join(f'{k}={v}' for _, k, v in probe.get('events', [])),
-        'died': meta.get('died', ''),
+        'events': ', '.join(f'{(t - t0) / 1e9:.1f} s {k}={v}'
+                            for t, k, v in probe.get('events', [])),
+        'stopped_early': ' '.join(stopped),
     }
     per_node = []
     for node in ORDER + ['static TFs']:
         if node not in nodes and node not in procs:
             continue
         n = nodes.get(node, {})
-        cpu, rss = procs.get(node, (float('nan'), float('nan')))
-        busy = n.get('busy', float('nan'))
-        per_node.append({'label': path.name, 'node': node, 'cpu': cpu, 'rss_mb': rss,
-                         'busy': busy, 'headroom': 1 / busy if busy and busy == busy else float('nan'),
-                         **{k: n.get(k, float('nan')) for k in (
+        cpu, main, rss = procs.get(node, (NAN, NAN, NAN))
+        bound = main if node in MAIN_TIMER else cpu
+        per_node.append({'label': path.name, 'node': node, 'cpu': cpu, 'main': main,
+                         'cb': n.get('cb', NAN), 'rss_mb': rss,
+                         'headroom': 1 / bound if bound > 0 else NAN,
+                         **{k: n.get(k, NAN) for k in (
                              'period_ms', 'ticks', 'expected', 'tick_p50', 'tick_p99',
                              'tick_max', 'late')}})
     return summary, per_node
@@ -265,10 +289,12 @@ def main():
     args = parser.parse_args()
     summaries, nodes = [], []
     for path in args.runs:
+        if not (path / 'player.json').exists():
+            continue
         s, n = run(path)
         summaries.append(s)
         nodes.extend(n)
-    print('| Run | Mode | Cap MHz | Scans kept | Scan-to-cmd age p50 / p95 / max ms | '
+    print('| Run | Mode | Cap MHz | Scans processed | Scan-to-cmd age p50 / p95 / max ms | '
           'Stack cores | Harness cores | W mean / max | GR3D | RAM MB | Tj max |')
     print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
     for s in summaries:
@@ -280,30 +306,32 @@ def main():
     print()
     for s in summaries:
         print(f"- {s['label']}: window {s['window_s']:.1f} s, {s['cmds']} commands traced, "
-              f"player late p99 {s['player_late_p99']:.1f} ms; {s['events']} {s['died']}")
+              f"player late p99 {s['player_late_p99']:.1f} ms; "
+              f"stopped early: {s['stopped_early'] or 'none'}; events: {s['events']}")
     print()
-    print('| Run | Node | CPU (cores) | Busy | Headroom | Period ms | Tick p50 / p99 / max ms | '
-          'Ticks / expected | Late | RSS MB |')
-    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    print('| Run | Node | CPU cores | Main thread | Callbacks | Headroom | Period ms | '
+          'Tick p50 / p99 / max ms | Ticks / expected | Late | RSS MB |')
+    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
     for n in nodes:
-        print(f"| {n['label']} | {n['node']} | {fmt(n['cpu'])} | {fmt(n['busy'])} | "
-              f"{fmt(n['headroom'], '.1f')} | {fmt(n['period_ms'], '.0f')} | "
+        print(f"| {n['label']} | {n['node']} | {fmt(n['cpu'])} | {fmt(n['main'])} | "
+              f"{fmt(n['cb'])} | {fmt(n['headroom'], '.1f')} | {fmt(n['period_ms'], '.0f')} | "
               f"{fmt(n['tick_p50'], '.1f')} / {fmt(n['tick_p99'], '.1f')} / {fmt(n['tick_max'], '.1f')} | "
               f"{fmt(n['ticks'], '.0f')} / {fmt(n['expected'], '.0f')} | {fmt(n['late'], '.0f')} | "
               f"{fmt(n['rss_mb'], '.0f')} |")
     if args.csv:
         with open(args.csv, 'w', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow(['run', 'mode', 'cap_mhz', 'node', 'cpu_cores', 'busy', 'headroom',
-                             'period_ms', 'tick_p50_ms', 'tick_p99_ms', 'tick_max_ms', 'ticks',
-                             'expected_ticks', 'late_ticks', 'rss_mb', 'scans_kept',
-                             'age_p50_ms', 'age_p95_ms', 'age_max_ms', 'stack_cores',
-                             'watts_mean', 'watts_max', 'gr3d_mean'])
+            writer = csv.writer(f, lineterminator='\n')
+            writer.writerow(['run', 'mode', 'cap_mhz', 'node', 'cpu_cores', 'main_thread_cores',
+                             'callback_share', 'headroom', 'period_ms', 'tick_p50_ms',
+                             'tick_p99_ms', 'tick_max_ms', 'ticks', 'expected_ticks',
+                             'late_ticks', 'rss_mb', 'scans_processed', 'age_p50_ms',
+                             'age_p95_ms', 'age_max_ms', 'stack_cores', 'watts_mean',
+                             'watts_max', 'gr3d_mean'])
             by_label = {s['label']: s for s in summaries}
             for n in nodes:
                 s = by_label[n['label']]
                 writer.writerow([n['label'], s['mode'], s['cap_mhz'], n['node']] + [
-                    fmt(n[k], '.3f') for k in ('cpu', 'busy', 'headroom', 'period_ms',
+                    fmt(n[k], '.3f') for k in ('cpu', 'main', 'cb', 'headroom', 'period_ms',
                                                'tick_p50', 'tick_p99', 'tick_max', 'ticks',
                                                'expected', 'late', 'rss_mb')] + [
                     fmt(s[k], '.3f') for k in ('kept', 'age_p50', 'age_p95', 'age_max',

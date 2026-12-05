@@ -14,8 +14,10 @@
 #   OUT_ROOT     results go to $OUT_ROOT/LABEL (default ~/hr-data/runs)
 #   CAP_MHZ      cap every CPU cluster at this clock for the run, then put
 #                the old limit back: the headroom sweep (README)
-#   STACK        car (default) or detector: only lidar_cone_detector, at its
-#                node defaults, for the real Mid-360 recordings
+#   STACK        car (default): car_stack.launch.py, which CAR_STACK_ONLY
+#                can cut down to some nodes; or detector-defaults: the bare
+#                lidar_cone_detector at its node defaults, as the 12/2 replay
+#                ran it
 #   PLAYER_ARGS  extra player.py arguments
 #   SETTLE_S     seconds between launch and the first message (default 10)
 #
@@ -67,6 +69,7 @@ fi
     echo "label=$LABEL"
     echo "bag=$BAG"
     echo "stack=$STACK"
+    echo "only=${CAR_STACK_ONLY:-}"
     echo "args=$*"
     echo "player_args=${PLAYER_ARGS:-}"
     echo "commit=$(cat "$WS/../COMMIT" 2>/dev/null || git -C "$WS" rev-parse HEAD 2>/dev/null)"
@@ -83,29 +86,33 @@ fi
     echo "start=$(date -Is)"
 } > "$OUT/machine.txt"
 
-tegrastats --interval 500 --logfile "$OUT/tegrastats.log" &
+# Job control: without it a script's background jobs ignore SIGINT, and the
+# nodes (C++ included) keep ignoring it, so the launch cannot stop them and
+# they outlive the run. Each job also gets its own process group, which the
+# fallback below kills whole. 9>&- keeps the lock out of the children, so a
+# straggler can never hold it after the run.
+set -m
+tegrastats --interval 500 --logfile "$OUT/tegrastats.log" 9>&- &
 pids="$pids $!"
-python3 "$HERE/../2026-12-02-jetson-orin-benchmark/procsample.py" "$OUT/proc.csv" 1 &
+python3 "$HERE/procsample.py" "$OUT/proc.csv" 1 9>&- &
 pids="$pids $!"
 
-if [ "$STACK" = detector ]; then
-    # The node itself, not `ros2 run`: a background job here ignores SIGINT,
-    # and ros2 run would not pass it on. rclpy installs its own handler.
+if [ "$STACK" = detector-defaults ]; then
     "$WS/install/lhr_perception/lib/lhr_perception/lidar_cone_detector" \
-        --ros-args -r __node:=lidar_cone_detector > "$OUT/launch.log" 2>&1 &
+        --ros-args -r __node:=lidar_cone_detector > "$OUT/launch.log" 2>&1 9>&- &
 else
-    ros2 launch "$HERE/car_stack.launch.py" "$@" > "$OUT/launch.log" 2>&1 &
+    ros2 launch "$HERE/car_stack.launch.py" "$@" > "$OUT/launch.log" 2>&1 9>&- &
 fi
 launch=$!
 pids="$pids $launch"
 sleep "$SETTLE_S"
-python3 "$HERE/probe.py" "$OUT/probe.json" > "$OUT/probe.log" 2>&1 &
+python3 "$HERE/probe.py" "$OUT/probe.json" > "$OUT/probe.log" 2>&1 9>&- &
 probe=$!
 pids="$pids $probe"
 sleep 2
 
 # shellcheck disable=SC2086  # PLAYER_ARGS is a list of arguments
-python3 "$HERE/player.py" "$BAG" "$OUT/player.json" ${PLAYER_ARGS:-} > "$OUT/player.log" 2>&1
+python3 "$HERE/player.py" "$BAG" "$OUT/player.json" ${PLAYER_ARGS:-} > "$OUT/player.log" 2>&1 9>&-
 echo "player_exit=$?" >> "$OUT/machine.txt"
 sleep 2
 for policy in /sys/devices/system/cpu/cpufreq/policy*; do
@@ -117,7 +124,12 @@ for _ in $(seq 40); do
     kill -0 "$launch" 2>/dev/null || kill -0 "$probe" 2>/dev/null || break
     sleep 0.5
 done
-kill -0 "$launch" 2>/dev/null && echo "launch_killed=1" >> "$OUT/machine.txt"
+if kill -0 -- "-$launch" 2>/dev/null; then
+    echo "launch_killed=1" >> "$OUT/machine.txt"
+    kill -TERM -- "-$launch" 2>/dev/null
+    sleep 3
+    kill -KILL -- "-$launch" 2>/dev/null
+fi
 echo "end=$(date -Is)" >> "$OUT/machine.txt"
 grep -h 'process has died' "$OUT/launch.log" | sed 's/^/died: /' >> "$OUT/machine.txt"
 echo "run $LABEL done: $(ls "$OUT/cb" | wc -l) callback logs"
