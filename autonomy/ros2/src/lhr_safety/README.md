@@ -239,8 +239,9 @@ arguments:
   the IMU and the wheel speeds, and the wheel speeds only exist under it.
 - `rate_hz` (20) is the check and heartbeat rate, not a threshold; the
   timeouts are what get tuned. The C++ node refuses a rate that is zero or
-  less, not finite, or below about 1.1e-10 Hz, whose period would overflow
-  int64 nanoseconds.
+  less, not finite, below about 1.1e-10 Hz (the period would overflow int64
+  nanoseconds) or above 1e9 Hz (it would truncate to a 0 ns timer that spins
+  and keeps the heartbeat going).
 - `lidar_topic` and `imu_topic` are fixed by the bridge config, and
   `wheel_topic` by `inertial_sim`.
 - `steering_measured_topic` is fixed by `joint_cmd_adapter`.
