@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { gzipSync } from "zlib";
 import pool from "@/lib/db-telemetry";
-import { DB_CHANNELS, dbSessionExport, isTimedLap, type DbDay, type DbMark, type DbRow } from "@/lib/driveday/db";
+import { DB_CHANNELS, DB_IMU_CHANNELS, dbSessionExport, isTimedLap, type DbDay, type DbMark, type DbRow } from "@/lib/driveday/db";
 
 export const dynamic = "force-dynamic";
 
@@ -38,10 +38,20 @@ const COLUMNS: Record<(typeof DB_CHANNELS)[number], string> = {
   motor_temp: "th", inverter_hotspot_temp: "th", gate_driver_temp: "th", coolant_temp: "th",
   min_cell_voltage: "th", max_cell_voltage: "th", module_a_temp: "th", module_b_temp: "th", module_c_temp: "th",
 };
-const SAMPLES_SQL = `
-  select distinct on (p.time / 100) p.time::float8 as t,
+// Inertial channels: LocusLock PIMU accelerometer (gps_imu[1..3] = ax, ay, az) and the corner gyros (bl = rear left, br = rear right), each [x, y, z].
+const IMU_SQL: Record<(typeof DB_IMU_CHANNELS)[number], string> = Object.fromEntries(DB_IMU_CHANNELS.map((k) => {
+  if (k.startsWith("imu_")) return [k, `d.gps_imu[${"xyz".indexOf(k.slice(-1)) + 1}]`]; // imu_ax -> 1, imu_ay -> 2, imu_az -> 3 (1-based in SQL)
+  const [, corner, axis] = k.split("_");
+  const col = { fl: "fl_gyro", fr: "fr_gyro", rl: "bl_gyro", rr: "br_gyro" }[corner as "fl" | "fr" | "rl" | "rr"];
+  return [k, `d.${col}[${"xyz".indexOf(axis) + 1}]`];
+})) as Record<(typeof DB_IMU_CHANNELS)[number], string>;
+const IMU_SELECT = DB_IMU_CHANNELS.map((k) => `${IMU_SQL[k]} as ${k}`).join(", ");
+
+/** One packet per `binMs` (default 100 ms = 10 Hz). `?hz=` asks for more, up to 100 Hz, for work that needs angular acceleration; the payload grows with it. */
+const samplesSql = (binMs: number) => `
+  select distinct on (p.time / ${binMs}) p.time::float8 as t,
     coalesce(d.gps_precise[1], d.gps[1]) as lat, coalesce(d.gps_precise[2], d.gps[2]) as lon, k.cells_temps,
-    ${DB_CHANNELS.map((k) => `${COLUMNS[k]}.${k}`).join(", ")}
+    ${DB_CHANNELS.map((k) => `${COLUMNS[k]}.${k}`).join(", ")}, ${IMU_SELECT}
   from packet p
   left join dynamics d on d.packet_id = p.packet_id
   left join controls c on c.packet_id = p.packet_id
@@ -49,8 +59,8 @@ const SAMPLES_SQL = `
   left join thermal th on th.packet_id = p.packet_id
   where p.time between $1 and $2
     and exists (select 1 from unnest($3::bigint[], $4::bigint[]) w(a, b) where p.time between w.a and w.b)
-  order by p.time / 100, p.time
-  limit 200000`;
+  order by p.time / ${binMs}, p.time
+  limit 600000`;
 
 export async function GET(req: NextRequest) {
   // Same sign-in as the pages: the middleware skips /api (see src/app/api/logsync).
@@ -69,7 +79,9 @@ export async function GET(req: NextRequest) {
     if (!info) return NextResponse.json({ error: "No drive day " + day + "." }, { status: 404 });
     const laps = marks.filter(isTimedLap);
     if (!laps.length) return NextResponse.json({ error: "Drive day " + day + " has no timed laps." }, { status: 404 });
-    const { rows } = await pool.query<DbRow>(SAMPLES_SQL, [
+    const hzParam = Number(req.nextUrl.searchParams.get("hz") ?? 10);
+    const hz = Number.isFinite(hzParam) ? Math.min(100, Math.max(1, Math.round(hzParam))) : 10;
+    const { rows } = await pool.query<DbRow>(samplesSql(Math.round(1000 / hz)), [
       Math.min(...laps.map((l) => l.start_time)), Math.max(...laps.map((l) => l.end_time)),
       laps.map((l) => l.start_time), laps.map((l) => l.end_time),
     ]);

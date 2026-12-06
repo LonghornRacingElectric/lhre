@@ -1,3 +1,4 @@
+import { lapImuFromSamples } from "./gg/channels";
 import type {
   BaseChannels,
   ChKey,
@@ -624,6 +625,7 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
       const vmax = spd.reduce((v, speed) => Math.max(v, speed), 0);
       return {
         ch: ch as BaseChannels,
+        imu: lapImuFromSamples(samples, t0),
         name,
         kind,
         t0,

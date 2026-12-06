@@ -141,7 +141,7 @@ function Shell() {
   /* a drive day straight from the database, built server-side in the trackside-live export format */
   const importDb = useCallback(async (day: number) => {
     toast("Loading day " + day + " from the database…", "busy");
-    const r = await fetch("/api/driveday/db?day=" + day).catch(() => null);
+    const r = await fetch("/api/driveday/db?day=" + day + "&hz=50").catch(() => null);
     if (!r?.ok) return toast(((await r?.json().catch(() => null))?.error as string) || "Could not reach the database.", "err");
     let last: string | null = null;
     try {

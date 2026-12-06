@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -11,6 +12,28 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from '@/components/ui/button';
 import { signOut, useSession } from 'next-auth/react';
+import { NAV_ITEMS } from '@/components/navItems';
+
+const linkClass = (active: boolean) =>
+  `whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${active ? 'bg-[#d97757] text-white' : 'text-gray-200 hover:bg-gray-700 hover:text-white'}`;
+
+/** The section buttons. Split out so the query string (Car Status is `?focus=car`) can be read under a Suspense boundary. */
+const NavButtons = ({ focus }: { focus: string | null }) => {
+  const pathname = usePathname();
+  return (
+    <>
+      {NAV_ITEMS.map((item) => {
+        const active = item.active(pathname, focus);
+        return (
+          <Link key={item.label} href={item.href} className={linkClass(active)} aria-current={active ? 'page' : undefined}>
+            {item.label}
+          </Link>
+        );
+      })}
+    </>
+  );
+};
+const NavWithQuery = () => <NavButtons focus={useSearchParams().get('focus')} />;
 
 const Banner = () => {
   const { data: session } = useSession();
@@ -33,28 +56,35 @@ const Banner = () => {
 
   return (
     <div className="bg-gray-800 text-white w-full h-14 flex items-center justify-between px-4 fixed top-0 left-0 right-0 z-[1000]">
-      <div className="flex items-center">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem asChild><Link href="/">Home</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link href="/trackside-live">Trackside Live</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link href="/trackside-live?focus=car">Car Status</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link href="/log-sync">Log Sync</Link></DropdownMenuItem>
-            <DropdownMenuItem asChild><Link href="/dashboards">Grafana</Link></DropdownMenuItem>
-            <DropdownMenuItem onClick={handleSignOut}>Logout</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Image src="/telem_logo.png" alt="Telemetry Logo" width={40} height={40} className="ml-2" />
-        <span className="ml-2 hidden sm:inline truncate max-w-[40vw]">Welcome, {session?.user?.name || session?.user?.username || 'Guest'}</span>
+      <div className="flex items-center min-w-0">
+        {/* On phones the sections sit in a menu; from md up they are buttons in the bar. */}
+        <div className="md:hidden">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Open navigation">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {NAV_ITEMS.map((item) => <DropdownMenuItem key={item.label} asChild><Link href={item.href}>{item.label}</Link></DropdownMenuItem>)}
+              <DropdownMenuItem onClick={handleSignOut}>Logout</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <Link href="/trackside-live" className="flex items-center" aria-label="Trackside Live home">
+          <Image src="/telem_logo.png" alt="Telemetry Logo" width={40} height={40} className="ml-2" />
+        </Link>
+        <nav className="ml-3 hidden md:flex items-center gap-1" aria-label="Sections">
+          <Suspense fallback={<NavButtons focus={null} />}>
+            <NavWithQuery />
+          </Suspense>
+        </nav>
+        <span className="ml-4 hidden 2xl:inline truncate max-w-[20vw] text-sm text-gray-300">Welcome, {session?.user?.name || session?.user?.username || 'Guest'}</span>
       </div>
       <div className="flex items-center">
-        <span className="mr-4 hidden sm:inline">{date}</span>
+        <span className="mr-4 hidden xl:inline">{date}</span>
         <span className="whitespace-nowrap">{time}</span>
+        <button type="button" onClick={handleSignOut} className="ml-3 hidden md:inline rounded-md px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-700 hover:text-white">Logout</button>
       </div>
     </div>
   );

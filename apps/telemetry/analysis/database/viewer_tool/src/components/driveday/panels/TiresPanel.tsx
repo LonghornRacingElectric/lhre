@@ -151,6 +151,7 @@ function Trend({ runs, pick, unit, title }: { runs: TireRun[]; pick: (r: TireRun
           const v = lo + (hi - lo) * k;
           return <g key={k}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeWidth="0.6" /><text x={L - 4} y={y(v) + 3} textAnchor="end" fontSize="8.5" fill="var(--mute)">{v.toFixed(unit === "psi" ? 1 : 0)}</text></g>;
         })}
+        <text x={L - 4} y={H - 4} textAnchor="end" fontSize="8.5" fill="var(--mute)">Run</text>
         {runs.map((r, i) => <text key={r.run} x={x(i)} y={H - 4} textAnchor="middle" fontSize="8.5" fill="var(--mute)">R{r.run}</text>)}
         {CORNERS.map((c) => {
           const pts = runs.map((r, i) => [x(i), pick(r, c)] as const).filter((p): p is readonly [number, number] => p[1] != null);

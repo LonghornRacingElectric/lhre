@@ -871,3 +871,118 @@
 .ddv .tire-bar .tire-prog{flex:1 1 40px;max-width:none;min-width:30px}
 .ddv .tire-legend-inline{display:flex;gap:3px;flex:none}
 .ddv .tire-legend-inline i{font:500 10px var(--f-mono);font-style:normal;padding:2px 6px;border-radius:4px;color:#101418}
+
+/* GG diagram */
+.ddv .gg{display:flex;flex-direction:column;gap:8px;min-width:0;container-type:inline-size}
+.ddv .gg-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.ddv .gg-check{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--ink);cursor:pointer}
+.ddv .gg-compare{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mute)}
+.ddv .gg select{height:26px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:500 12px var(--f-body)}
+.ddv .gg-laps{gap:4px}
+.ddv .gg-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,300px);gap:10px;align-items:start}
+@container(max-width:640px){.ddv .gg-main{grid-template-columns:minmax(0,1fr)}}
+.ddv .gg-plot{position:relative;min-width:0}
+.ddv .gg-canvas{display:block;width:100%;height:clamp(300px,56vh,680px);border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.ddv .gg-legend{display:flex;align-items:center;gap:8px;margin-top:6px;font:500 10.5px var(--f-mono);color:var(--mute)}
+.ddv .gg-legend i{flex:1;max-width:220px;height:8px;border-radius:99px}
+.ddv .gg-side{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ddv .gg-metrics{width:100%;border-collapse:collapse;font-size:12px}
+.ddv .gg-metrics th,.ddv .gg-metrics td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right;font-family:var(--f-mono)}
+.ddv .gg-metrics th:first-child{text-align:left;font:500 11px var(--f-body);color:var(--mute)}
+.ddv .gg-metrics thead th{font:600 11px var(--f-body);color:var(--ink)}
+.ddv .gg-sign,.ddv .gg-arm,.ddv .gg-detect{margin:0;font-size:11px;color:var(--mute);line-height:1.45}
+.ddv .gg-status{font-size:11px;color:var(--mute);line-height:1.5}
+.ddv .gg-status b{color:var(--ink)}
+.ddv .gg-warn{color:var(--yellow)}
+.ddv .gg-notes,.ddv .gg-setup{border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:11.5px}
+.ddv .gg-notes summary,.ddv .gg-setup summary{cursor:pointer;font-weight:600}
+.ddv .gg-notes summary small,.ddv .gg-setup summary small{font-weight:400;color:var(--mute);margin-left:6px}
+.ddv .gg-notes ul{margin:6px 0 0;padding-left:16px;color:var(--mute);line-height:1.5}
+.ddv .gg-setup-body{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.ddv .gg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.ddv .gg-grid fieldset{border:1px solid var(--line);border-radius:6px;padding:6px 8px;display:flex;flex-direction:column;gap:6px;min-width:0;margin:0}
+.ddv .gg-grid legend{font:600 11px var(--f-body);padding:0 4px;display:flex;align-items:center;gap:6px}
+.ddv .gg-prov{height:20px!important;font-size:10px!important}
+.ddv .gg-prov[data-estimated="true"]{color:var(--yellow)}
+.ddv .gg-axes{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:11px;color:var(--mute)}
+.ddv .gg-axes>span{font-weight:600;color:var(--ink);flex-basis:100%}
+.ddv .gg-setup-actions{display:flex;align-items:center;gap:10px}
+
+/* GG panel: everything on one control line, the plots first, the detail always below. */
+.ddv .gg-bar{flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px}
+.ddv .gg-bar>*{flex:none}
+.ddv .gg-bar select{flex:0 1 auto;min-width:0;max-width:150px}
+.ddv .gg-bar .seg button,.ddv .gg-bar .btn{white-space:nowrap}
+.ddv .gg-vs{font-size:11px;color:var(--mute)}
+.ddv .gg-canvas{height:clamp(240px,40cqw,520px)}
+.ddv .gg-speed{display:block;width:100%;height:150px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.ddv .gg-details{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ddv .gg-metrics{width:auto;max-width:100%}
+.ddv .gg-metrics th,.ddv .gg-metrics td{text-align:left;padding:3px 10px 3px 0}
+.ddv .gg-metrics th:first-child{padding-right:8px;white-space:nowrap}
+.ddv .gg-metrics td{white-space:nowrap}
+
+/* A docked panel never collapses: without an explicit width (set only after a manual resize) it shares the row. */
+.ddv .panels[data-axis="horizontal"]>.analysis-window.is-docked{width:var(--analysis-width,auto);flex:1 1 280px;min-width:260px}
+.ddv .panels.multi-panels[data-axis="horizontal"]{display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden}
+.ddv .panels.multi-panels[data-axis="horizontal"]>.analysis-window.is-docked{height:100%;max-height:none}
+.ddv .panels.multi-panels[data-axis="horizontal"]>#pn-driver.is-docked{flex:1 1 340px;min-width:300px}
+.ddv #pn-driver.is-docked{min-width:260px}
+.ddv .gg-plots{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start}
+.ddv .gg-speed{height:clamp(240px,40cqw,520px)}
+@container(max-width:560px){.ddv .gg-plots{grid-template-columns:minmax(0,1fr)}.ddv .gg-speed{height:150px}}
+.ddv .gg-plots{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.ddv .gg-canvas,.ddv .gg-speed{height:clamp(300px,58cqw,760px)}
+@container(max-width:560px){.ddv .gg-plots{grid-template-columns:minmax(0,1fr)}.ddv .gg-speed{height:150px}.ddv .gg-canvas{height:clamp(280px,100cqw,560px)}}
+.ddv .gg-key{gap:10px;margin-top:3px;font-size:9px;line-height:1;flex-wrap:wrap}
+
+/* Panel search */
+.ddv .panel-search{position:relative;flex:0 1 150px;min-width:90px}
+.ddv .panel-search input{width:100%;height:26px;padding:0 8px;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:var(--ink);font:500 12px var(--f-body)}
+.ddv .panel-search ul{position:absolute;z-index:50;top:30px;left:0;min-width:100%;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0006}
+.ddv .panel-search li button{all:unset;display:flex;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:5px 8px;border-radius:5px;cursor:pointer;font:500 12px var(--f-body);color:var(--ink)}
+.ddv .panel-search li button:hover,.ddv .panel-search li button:focus-visible{background:var(--bg)}
+.ddv .panel-search li small{color:var(--mute);font-size:10px}
+.ddv .panel-search li.none{padding:5px 8px;color:var(--mute);font-size:12px}
+
+/* Tighter analysis panels */
+.ddv .panels .analysis-window>.pnb{padding:6px}
+.ddv .panels .analysis-window>.pnh,.ddv .panels .multi-panels .pnh{padding:3px 6px;min-height:26px}
+.ddv .panels{gap:6px}
+.ddv .pane-analysis .dock>#panels{margin:2px}
+.ddv .panels .analysis-window>.pnb{padding:3px}
+.ddv .panels .analysis-window>.pnh{padding:2px 6px;min-height:24px}
+.ddv .panels,.ddv .panels.multi-panels{gap:4px}
+.ddv .gg,.ddv .driver-panel{gap:6px}
+
+/* Merged panels: sections stacked in one window */
+.ddv .stack{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ddv .stack-sec{border:1px solid var(--line);border-radius:5px;min-width:0}
+.ddv .stack-sec>summary{cursor:pointer;padding:2px 6px;font:600 11px var(--f-body);text-transform:uppercase;letter-spacing:.04em;color:var(--mute);list-style-position:inside}
+.ddv .stack-sec[open]>summary{border-bottom:1px solid var(--line)}
+.ddv .stack-body{padding:3px;min-width:0}
+
+/* Maximum usable space in analysis panels */
+.ddv .pane-analysis .dock>#panels{margin:0}
+.ddv .panels .analysis-window>.pnb{padding:0}
+.ddv .panels .analysis-window>.pnh{padding:1px 4px;min-height:22px}
+.ddv .panels,.ddv .panels.multi-panels{gap:2px}
+.ddv .panels{padding-right:0}
+.ddv .gg,.ddv .driver-panel{gap:4px}
+
+/* Axis titles on the driver pedal graph */
+.ddv .driver-plot{padding-left:46px;padding-bottom:34px}
+.ddv .driver-y-axis{left:14px;bottom:34px}
+.ddv .driver-x-axis{left:46px;bottom:14px}
+.ddv .driver-y-title{position:absolute;left:0;top:0;bottom:34px;width:12px;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;transform:rotate(180deg);font:600 10px var(--f-body);color:var(--mute);white-space:nowrap}
+.ddv .driver-x-title{position:absolute;left:46px;right:0;bottom:0;text-align:center;font:600 10px var(--f-body);color:var(--mute)}
+
+/* A little breathing room back in analysis panels */
+.ddv .pane-analysis .dock>#panels{margin:2px}
+.ddv .panels .analysis-window>.pnb{padding:4px}
+.ddv .panels .analysis-window>.pnh{padding:2px 6px;min-height:24px}
+.ddv .panels,.ddv .panels.multi-panels{gap:4px}
+.ddv .pane-analysis .dock>#panels{margin:3px}
+.ddv .panels .analysis-window>.pnb{padding:6px}
+.ddv .panels .analysis-window>.pnh{padding:3px 8px;min-height:26px}
+.ddv .panels,.ddv .panels.multi-panels{gap:5px}

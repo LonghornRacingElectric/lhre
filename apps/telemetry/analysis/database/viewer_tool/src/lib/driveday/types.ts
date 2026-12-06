@@ -94,6 +94,8 @@ export type Channels = BaseChannels & {
 export type LapKind = "lap" | "out" | "partial" | "theo";
 
 export interface RawLap {
+  /** Raw accelerometer and gyro series for the GG diagram, aligned with `ch`; absent when the export carries none. See gg/channels.ts. */
+  imu?: import("./gg/channels").LapImu;
   name: string;
   kind: LapKind;
   t0: number;

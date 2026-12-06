@@ -28,6 +28,18 @@ function useInView(ref: React.RefObject<HTMLElement | null>) {
   return seen;
 }
 
+/** The browser can drop a WebGL context (too many open at once, a GPU reset, a long idle). The canvas then goes blank, so the scene is rebuilt as soon as that happens. */
+function useContextRecovery() {
+  const [key, setKey] = useState(0);
+  const onCreated = ({ gl }: { gl: THREE.WebGLRenderer }) => {
+    const c = gl.domElement;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    c.addEventListener("webglcontextlost", (e) => { e.preventDefault(); timer = setTimeout(() => setKey((k) => k + 1), 400); });
+    c.addEventListener("webglcontextrestored", () => { if (timer) clearTimeout(timer); setKey((k) => k + 1); });
+  };
+  return { key, onCreated };
+}
+
 function Wheel({ corner, reading, other }: { corner: Corner; reading: TireReading; other: TireReading }) {
   const rig = useMemo(() => buildTire(corner, ACCENT[corner]), [corner]);
   useEffect(() => () => rig.dispose(), [rig]);
@@ -152,6 +164,7 @@ function FlyTo({ selected, spin, onUserMove }: { selected: Corner | null; spin: 
 export function CarStage({ reading, selected, onSelect, children }: { reading: Corners<TireReading>; selected: Corner | null; onSelect: (c: Corner | null) => void; children?: React.ReactNode }) {
   const wrap = useRef<HTMLDivElement>(null);
   const visible = useInView(wrap);
+  const gl3 = useContextRecovery();
   const ctl = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const [spin, setSpin] = useState(true);
   const [full, setFull] = useState(false);
@@ -176,7 +189,7 @@ export function CarStage({ reading, selected, onSelect, children }: { reading: C
   };
   return (
     <div ref={wrap} className={"tire3d-stage car" + (full ? " is-full" : "")} onWheel={(e) => e.stopPropagation()} style={{ touchAction: "none" }}>
-      <Canvas frameloop={visible ? "always" : "never"} camera={{ position: [12.5, 7, 14.5], fov: 34 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }} onPointerMissed={() => onSelect(null)}>
+      <Canvas key={gl3.key} onCreated={gl3.onCreated} frameloop={visible ? "always" : "never"} camera={{ position: [12.5, 7, 14.5], fov: 34 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }} onPointerMissed={() => onSelect(null)}>
         <hemisphereLight args={["#cfe3ff", "#20242a", 1.0]} />
         <directionalLight position={[6, 9, 5]} intensity={2.2} />
         <directionalLight position={[-6, 3, -5]} intensity={0.8} color="#88aaff" />
@@ -219,6 +232,7 @@ function FitView({ base = 34 }: { base?: number }) {
 export function TireStage({ corner, reading, other }: { corner: Corner; reading: TireReading; other: TireReading }) {
   const wrap = useRef<HTMLDivElement>(null);
   const visible = useInView(wrap);
+  const gl3 = useContextRecovery();
   const side = outerSide(corner);
   const ctl = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const [spin, setSpin] = useState(true);
@@ -238,7 +252,7 @@ export function TireStage({ corner, reading, other }: { corner: Corner; reading:
           );
         })}
       </div>
-      <Canvas frameloop={visible ? "always" : "never"} camera={{ position: [side * 2.6, 2.1, 2.9], fov: 34 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
+      <Canvas key={gl3.key} onCreated={gl3.onCreated} frameloop={visible ? "always" : "never"} camera={{ position: [side * 2.6, 2.1, 2.9], fov: 34 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
         <hemisphereLight args={["#cfe3ff", "#20242a", 1.0]} />
         <directionalLight position={[4, 7, 5]} intensity={2.2} />
         <directionalLight position={[-5, 2, -4]} intensity={0.8} color="#88aaff" />
