@@ -297,6 +297,26 @@ reverse `direction` is refused: the model cannot take it.
   them. Only the tests that need the FMU skip
   without it. CI does not run this suite yet.
 
+### Python dependencies
+
+`host/requirements.txt` names what `vcusil` and its tests import, pinned
+with `==`. uv makes `host/requirements_lock.txt` from it. The lock adds every
+package that those packages need, and the hash of every file. The dev image
+installs only the lock, with `pip --require-hashes --only-binary=:all:`. To
+change a version, edit `requirements.txt`, then run this in `host/`:
+
+```bash
+uv pip compile requirements.txt -o requirements_lock.txt --generate-hashes \
+  --python-version 3.12 --python-platform x86_64-manylinux_2_39
+```
+
+uv keeps the versions that are already in the lock. To move one, add
+`--upgrade-package NAME`. Python 3.12 is the Python of the dev image
+(Ubuntu 24.04). The lock holds the hash of the file for each platform, so one
+lock serves arm64 and x86-64 images. `tests/test_requirements.py` fails if
+the lock and `requirements.txt` disagree, or if the host imports a package
+that `requirements.txt` does not name.
+
 ## Gotchas
 
 - Change `vcu_sil.h` and `host/vcusil/firmware.py` together, and bump
