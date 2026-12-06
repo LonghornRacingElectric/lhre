@@ -14,16 +14,20 @@
 #   OUT_ROOT     results go to $OUT_ROOT/LABEL (default ~/hr-data/runs)
 #   CAP_KHZ      pin every CPU core at this clock (one of a cluster's
 #                scaling_available_frequencies) for the run, then put the
-#                old limits back: the headroom sweep (README)
+#                old limits back: the headroom sweep (README). Writes the
+#                cpufreq limits with sudo, so it needs passwordless sudo
+#                (jet-sone has it). Without CAP_KHZ the run refuses to start
+#                unless the clocks are stock
 #   STACK        car (default): car_stack.launch.py, which CAR_STACK_ONLY
 #                can cut down to some nodes; or detector-defaults: the bare
 #                lidar_cone_detector at its node defaults, as the 12/2 replay
 #                ran it
 #   PLAYER_ARGS  extra player.py arguments
 #   SETTLE_S     seconds between launch and the first message (default 10)
-#
-# Holds /home/car/jetson-bench.lock for the whole run, so a teammate's timing
-# run and this one never overlap; waits if someone else holds it.
+#   BENCH_LOCK   lock files held for the whole run, colon-separated
+#                (lock.sh). The default covers the 12/2 benchmark's lock and
+#                the C++ port timing runs', so no two timed runs overlap.
+#                Waits up to LOCK_WAIT_S (3600) for each, then exits 2
 LABEL=${1:?label}
 BAG=${2:?bag}
 shift 2
@@ -32,7 +36,6 @@ WS=$(cd "$HERE/../../ros2" && pwd)
 OUT=${OUT_ROOT:-$HOME/hr-data/runs}/$LABEL
 STACK=${STACK:-car}
 SETTLE_S=${SETTLE_S:-10}
-LOCK=/home/car/jetson-bench.lock
 if [ -e "$OUT/player.json" ]; then echo "$OUT already has a run" >&2; exit 2; fi
 mkdir -p "$OUT/cb"
 cd "$WS" || exit 2
@@ -44,8 +47,35 @@ set -u  # after the ROS setup, which reads unset variables
 export ROS_DOMAIN_ID=73 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 export PYTHONPATH=$HERE/cbtime${PYTHONPATH:+:$PYTHONPATH} LHR_CBTIME_DIR=$OUT/cb
 
-exec 9>> "$LOCK"
-if ! flock -n 9; then echo "waiting for $LOCK"; flock 9; fi
+# shellcheck source=lock.sh
+source "$HERE/lock.sh"
+take_bench_locks
+# Unpinned runs are the stock numbers, so a pin left by a killed sweep or by
+# jetson_clocks would quietly change them. jetperf (12/2 benchmark) says
+# whether the clocks are stock; without it, refuse any policy pinned at
+# min = max.
+if [ -z "${CAP_KHZ:-}" ]; then
+    if command -v jetperf > /dev/null; then
+        clocks=$(jetperf status 2>&1 | tr '\n' ' ')
+        case $clocks in
+            *'clocks: stock'*warning*) stock=no ;;
+            *'clocks: stock'*) stock=yes ;;
+            *) stock=no ;;
+        esac
+    else
+        clocks='' stock=yes
+        for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+            lo=$(cat "$policy/scaling_min_freq") hi=$(cat "$policy/scaling_max_freq")
+            [ "$lo" = "$hi" ] && stock=no
+            clocks="$clocks $(basename "$policy")=$lo-$hi"
+        done
+    fi
+    if [ "$stock" != yes ]; then
+        echo "clocks are not stock, refusing an unpinned run: $clocks" >&2
+        echo "(jetperf off, or put each policy's scaling limits back)" >&2
+        exit 2
+    fi
+fi
 
 pids=''
 capped=''
@@ -96,30 +126,36 @@ fi
 # Job control: without it a script's background jobs ignore SIGINT, and the
 # nodes (C++ included) keep ignoring it, so the launch cannot stop them and
 # they outlive the run. Each job also gets its own process group, which the
-# fallback below kills whole. 9>&- keeps the lock out of the children, so a
-# straggler can never hold it after the run.
+# fallback below kills whole. nolock closes the lock fds before exec, so a
+# straggler can never hold a lock after the run.
 set -m
-tegrastats --interval 500 --logfile "$OUT/tegrastats.log" 9>&- &
+nolock() {
+    local fd
+    for fd in $BENCH_LOCK_FDS; do eval "exec $fd>&-"; done
+    exec "$@"
+}
+(nolock tegrastats --interval 500 --logfile "$OUT/tegrastats.log") &
 pids="$pids $!"
-python3 "$HERE/procsample.py" "$OUT/proc.csv" 1 9>&- &
+(nolock python3 "$HERE/procsample.py" "$OUT/proc.csv" 1) &
 pids="$pids $!"
 
 if [ "$STACK" = detector-defaults ]; then
-    "$WS/install/lhr_perception/lib/lhr_perception/lidar_cone_detector" \
-        --ros-args -r __node:=lidar_cone_detector > "$OUT/launch.log" 2>&1 9>&- &
+    (nolock "$WS/install/lhr_perception/lib/lhr_perception/lidar_cone_detector" \
+        --ros-args -r __node:=lidar_cone_detector > "$OUT/launch.log" 2>&1) &
 else
-    ros2 launch "$HERE/car_stack.launch.py" "$@" > "$OUT/launch.log" 2>&1 9>&- &
+    (nolock ros2 launch "$HERE/car_stack.launch.py" "$@" > "$OUT/launch.log" 2>&1) &
 fi
 launch=$!
 pids="$pids $launch"
 sleep "$SETTLE_S"
-python3 "$HERE/probe.py" "$OUT/probe.json" > "$OUT/probe.log" 2>&1 9>&- &
+(nolock python3 "$HERE/probe.py" "$OUT/probe.json" > "$OUT/probe.log" 2>&1) &
 probe=$!
 pids="$pids $probe"
 sleep 2
 
 # shellcheck disable=SC2086  # PLAYER_ARGS is a list of arguments
-python3 "$HERE/player.py" "$BAG" "$OUT/player.json" ${PLAYER_ARGS:-} > "$OUT/player.log" 2>&1 9>&-
+(nolock python3 "$HERE/player.py" "$BAG" "$OUT/player.json" ${PLAYER_ARGS:-} \
+    > "$OUT/player.log" 2>&1)
 echo "player_exit=$?" >> "$OUT/machine.txt"
 sleep 2
 for policy in /sys/devices/system/cpu/cpufreq/policy*; do

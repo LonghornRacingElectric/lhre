@@ -12,10 +12,16 @@ message). Per node:
   cb        its callbacks' wall time over the window (cbtime), the part of
             main spent in the node's own code
   headroom  1 / main: how much heavier the node's work could get before its
-            thread saturates
+            thread saturates, on average
+  deadline  period / tick p99: how much longer its slowest ticks could get
+            before they overrun the period. Below 1 the node skips ticks
+            however much average headroom it has
   tick      the main timer's callback wall time, p50 / p99 / max, against
             its period, the node's deadline. For the detector, only ticks
             that processed a scan
+  ticks     main-timer calls against the number the period allows. For the
+            detector that includes calls that found no new scan; the scans
+            it processed are a per-run column
   late      main-timer ticks that overran their period or started more than
             half a period late
 Per run: scans the detector processed, scan-to-command age (see age()),
@@ -220,7 +226,7 @@ def node_rows(cb, t0, t1):
             walls = [r[1] / 1e6 for r in ticks]
             if node == 'lidar_cone_detector':
                 walls = [w for w in walls if w * 1e6 >= IDLE_TICK_NS]
-            gaps = [(b[0] - a[0]) / 1e6 for a, b in zip(ticks, ticks[1:])]
+            gaps = [(b[0] - a[0]) / 1e6 for a, b in zip(ticks, ticks[1:], strict=False)]
             late = sum(g > 1.5 * period_ms for g in gaps) + sum(
                 r[1] / 1e6 > period_ms for r in ticks)
             row.update({'period_ms': period_ms, 'ticks': len(ticks),
@@ -277,6 +283,8 @@ def run(path):
         per_node.append({'label': path.name, 'node': node, 'cpu': cpu, 'main': main,
                          'cb': n.get('cb', NAN), 'rss_mb': rss,
                          'headroom': 1 / bound if bound > 0 else NAN,
+                         'deadline': (n['period_ms'] / n['tick_p99']
+                                      if n.get('tick_p99', 0) > 0 else NAN),
                          **{k: n.get(k, NAN) for k in (
                              'period_ms', 'ticks', 'expected', 'tick_p50', 'tick_p99',
                              'tick_max', 'late')}})
@@ -316,12 +324,13 @@ def main():
               f"player late p99 {s['player_late_p99']:.1f} ms; "
               f"stopped early: {s['stopped_early'] or 'none'}; events: {s['events']}")
     print()
-    print('| Run | Node | CPU cores | Main thread | Callbacks | Headroom | Period ms | '
-          'Tick p50 / p99 / max ms | Ticks / expected | Late | RSS MB |')
-    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    print('| Run | Node | CPU cores | Main thread | Callbacks | Headroom | Deadline | '
+          'Period ms | Tick p50 / p99 / max ms | Ticks / expected | Late | RSS MB |')
+    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
     for n in nodes:
         print(f"| {n['label']} | {n['node']} | {fmt(n['cpu'])} | {fmt(n['main'])} | "
-              f"{fmt(n['cb'])} | {fmt(n['headroom'], '.1f')} | {fmt(n['period_ms'], '.0f')} | "
+              f"{fmt(n['cb'])} | {fmt(n['headroom'], '.1f')} | {fmt(n['deadline'], '.1f')} | "
+              f"{fmt(n['period_ms'], '.0f')} | "
               f"{fmt(n['tick_p50'], '.1f')} / {fmt(n['tick_p99'], '.1f')} / {fmt(n['tick_max'], '.1f')} | "
               f"{fmt(n['ticks'], '.0f')} / {fmt(n['expected'], '.0f')} | {fmt(n['late'], '.0f')} | "
               f"{fmt(n['rss_mb'], '.0f')} |")
@@ -329,18 +338,19 @@ def main():
         with open(args.csv, 'w', newline='') as f:
             writer = csv.writer(f, lineterminator='\n')
             writer.writerow(['run', 'mode', 'cap_mhz', 'node', 'cpu_cores', 'main_thread_cores',
-                             'callback_share', 'headroom', 'period_ms', 'tick_p50_ms',
-                             'tick_p99_ms', 'tick_max_ms', 'ticks', 'expected_ticks',
-                             'late_ticks', 'rss_mb', 'scans_processed', 'age_p50_ms',
-                             'age_p95_ms', 'age_max_ms', 'stack_cores', 'watts_mean',
-                             'watts_max', 'gr3d_mean'])
+                             'callback_share', 'headroom', 'deadline_headroom',
+                             'period_ms', 'tick_p50_ms', 'tick_p99_ms', 'tick_max_ms',
+                             'ticks', 'expected_ticks', 'late_ticks', 'rss_mb',
+                             'scans_processed', 'age_p50_ms', 'age_p95_ms', 'age_max_ms',
+                             'stack_cores', 'watts_mean', 'watts_max', 'gr3d_mean'])
             by_label = {s['label']: s for s in summaries}
             for n in nodes:
                 s = by_label[n['label']]
                 writer.writerow([n['label'], s['mode'], s['cap_mhz'], n['node']] + [
-                    fmt(n[k], '.3f') for k in ('cpu', 'main', 'cb', 'headroom', 'period_ms',
-                                               'tick_p50', 'tick_p99', 'tick_max', 'ticks',
-                                               'expected', 'late', 'rss_mb')] + [
+                    fmt(n[k], '.3f') for k in ('cpu', 'main', 'cb', 'headroom', 'deadline',
+                                               'period_ms', 'tick_p50', 'tick_p99',
+                                               'tick_max', 'ticks', 'expected', 'late',
+                                               'rss_mb')] + [
                     fmt(s[k], '.3f') for k in ('kept', 'age_p50', 'age_p95', 'age_max',
                                                'stack_cpu', 'watts_mean', 'watts_max',
                                                'gr3d_mean')])
