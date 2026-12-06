@@ -19,13 +19,20 @@ export function readEnv(path = ROOT_ENV, environment = process.env) {
   return { ...file, ...environment };
 }
 
-// Returns null when Artemis is ready, or else one line that says what to do.
+// Fixed text for each problem. The text names QUERY_GATEWAY_URL but never
+// prints a value from .env, so no secret can reach the terminal.
+export const PROBLEMS = {
+  missingToken: `QUERY_API_TOKEN is not set in the repo-root .env. ${START} It creates .env and starts the gateway. ${ORION} ${SETUP}`,
+  unreachable: `The query gateway at QUERY_GATEWAY_URL (default ${DEFAULT_GATEWAY_URL}) does not answer. ${START} ${ORION} ${SETUP}`,
+  refusedToken: `The query gateway refused QUERY_API_TOKEN. Make the viewer and the gateway read the same repo-root .env, then run \`bash apps/telemetry/stack/server_devtool.sh up\`. ${SETUP}`,
+  gatewayError: `The query gateway answered with an error. Run \`bash apps/telemetry/stack/server_devtool.sh logs ingest\`. ${SETUP}`,
+};
+
+// Returns null when Artemis is ready, or else a key of PROBLEMS.
 export async function gatewayProblem(env, { fetchImpl = fetch, timeoutMs = 1500 } = {}) {
   const car = (env.NEXT_PUBLIC_DEFAULT_LIVE_CAR || 'artemis').trim().toLowerCase();
   if (car === 'orion') return null;
-  if (!env.QUERY_API_TOKEN) {
-    return `QUERY_API_TOKEN is not set in the repo-root .env. ${START} It creates .env and starts the gateway. ${ORION} ${SETUP}`;
-  }
+  if (!env.QUERY_API_TOKEN) return 'missingToken';
   const url = (env.QUERY_GATEWAY_URL || DEFAULT_GATEWAY_URL).replace(/\/$/, '');
   let response;
   try {
@@ -35,12 +42,9 @@ export async function gatewayProblem(env, { fetchImpl = fetch, timeoutMs = 1500 
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    return `The query gateway at ${url} does not answer. ${START} ${ORION} ${SETUP}`;
+    return 'unreachable';
   }
   await response.body?.cancel();
-  if (response.status === 401) {
-    return `The query gateway at ${url} refused QUERY_API_TOKEN. Make the viewer and the gateway read the same repo-root .env, then run \`bash apps/telemetry/stack/server_devtool.sh up\`. ${SETUP}`;
-  }
-  if (!response.ok) return `The query gateway at ${url} answered HTTP ${response.status}. Run \`bash apps/telemetry/stack/server_devtool.sh logs ingest\`. ${SETUP}`;
-  return null;
+  if (response.status === 401) return 'refusedToken';
+  return response.ok ? null : 'gatewayError';
 }
