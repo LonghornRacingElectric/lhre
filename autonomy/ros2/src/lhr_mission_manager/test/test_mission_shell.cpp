@@ -129,13 +129,15 @@ TEST_F(MissionShellTest, RefusesAStatusRateWhosePeriodOverflowsNanoseconds)
     std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / 1e-9 * 1e9)));
 }
 
-TEST_F(MissionShellTest, RefusesAStatusRateWhosePeriodTruncatesToZero)
+TEST_F(MissionShellTest, RefusesAStatusRateAboveOneKilohertz)
 {
-  // 1e12 Hz is a 0.001 ns period, which truncated to a 0 ns timer that
-  // never waits; 1e9 Hz (1 ns) still fits.
+  // 1e12 Hz truncated to a 0 ns timer and 1e6 Hz is a 1 us one; both fire
+  // back to back. 1 kHz (1 ms) still fits.
   EXPECT_THROW(MissionShell(sim_time({{"status_hz", 1e12}})), std::invalid_argument);
+  EXPECT_THROW(MissionShell(sim_time({{"status_hz", 1e6}})), std::invalid_argument);
+  EXPECT_THROW(MissionShell(sim_time({{"status_hz", 1000.5}})), std::invalid_argument);
   EXPECT_EQ(
-    MissionShell(sim_time({{"status_hz", 1e9}})).tick_period(), std::chrono::nanoseconds(1));
+    MissionShell(sim_time({{"status_hz", 1000.0}})).tick_period(), std::chrono::milliseconds(1));
 }
 
 TEST_F(MissionShellTest, AnUnknownMissionStillRuns)

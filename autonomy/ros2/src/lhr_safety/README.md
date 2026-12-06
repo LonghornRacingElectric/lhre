@@ -240,8 +240,9 @@ arguments:
 - `rate_hz` (20) is the check and heartbeat rate, not a threshold; the
   timeouts are what get tuned. The C++ node refuses a rate that is zero or
   less, not finite, below about 1.1e-10 Hz (the period would overflow int64
-  nanoseconds) or above 1e9 Hz (it would truncate to a 0 ns timer that spins
-  and keeps the heartbeat going).
+  nanoseconds) or above 1 kHz (50 times the default; a timer of microseconds
+  fires back to back, and a spinning node keeps the heartbeat going instead of
+  falling silent).
 - `lidar_topic` and `imu_topic` are fixed by the bridge config, and
   `wheel_topic` by `inertial_sim`.
 - `steering_measured_topic` is fixed by `joint_cmd_adapter`.

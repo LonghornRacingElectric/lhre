@@ -102,15 +102,17 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
   };
   // rclpy's create_timer truncates the period to whole nanoseconds, and so
   // does this. A period of 2^63 ns or more (a rate below about 1.1e-10 Hz)
-  // has no int64 to truncate to, and casting it would be undefined. One under
-  // 1 ns (a rate above 1e9 Hz) truncates to 0: a timer that never waits, and
-  // a spinning node keeps its heartbeat going instead of falling silent.
+  // has no int64 to truncate to, and casting it would be undefined. At the
+  // other end a timer of a few microseconds or less fires back to back, and a
+  // spinning node keeps its heartbeat going instead of falling silent, so
+  // anything above 1 kHz (50 times the default) is refused as a typo.
   const double period_ns = 1.0 / rate_hz * 1e9;
   constexpr double kPeriodLimitNs = 0x1p63;
+  constexpr double kMaxRateHz = 1000.0;
   if (
-    !std::isfinite(rate_hz) || rate_hz <= 0.0 ||
-    !(period_ns >= 1.0 && period_ns < kPeriodLimitNs)) {
-    throw std::invalid_argument("rate_hz must be finite and from about 1.1e-10 Hz to 1e9 Hz");
+    !std::isfinite(rate_hz) || rate_hz <= 0.0 || rate_hz > kMaxRateHz ||
+    !(period_ns < kPeriodLimitNs)) {
+    throw std::invalid_argument("rate_hz must be finite and from about 1.1e-10 Hz to 1 kHz");
   }
   core_ = std::make_unique<SafetyCore>(config_, now_s());
 
