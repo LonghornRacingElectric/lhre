@@ -80,15 +80,16 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
   found `camera_lidar_fusion` with no headroom: its thread saturates as the
   cone map grows, and it skips ticks at normal load. By average load every
   other node has 1.7x or more, but the detector's slowest ticks (p99 85 to
-  90 ms against its 100 ms period) leave it 1.1 to 1.2x. The line now sits
+  92 ms against its 100 ms period) leave it 1.1 to 1.2x. The line now sits
   with the work that can meet it, the fusion and detector ports, both due the
   same day. (The first version of this entry named fusion alone.)
 - **12/5, #351.** The detector line now names the settings it is measured
   with. The 11/29 replay behind #351 ran the node defaults, which differ from
   the gate stack's settings in about nine parameters. The 12/5 test ran the
   gate stack's settings with 0.5 s of scan stacking added: 110 to 185 ms a
-  scan, 44% processed. So stacking is what made the 11/29 replay slow; without
-  it the detector ran real Mid-360 scans alone at about 0.5 of a core.
+  scan, 44% processed. So stacking alone is enough to make the detector that
+  slow; without it the detector ran real Mid-360 scans alone at about 0.5 of a
+  core. The other eight parameters were not tested separately.
 
 ## Open questions
 
