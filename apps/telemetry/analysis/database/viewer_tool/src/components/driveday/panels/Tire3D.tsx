@@ -117,10 +117,14 @@ function FlyTo({ selected, spin, onUserMove }: { selected: Corner | null; spin: 
   }, [selected]);
   useEffect(() => {
     if (!controls) return;
-    const stop = () => { flying.current = false; onUserMove(); };
-    controls.addEventListener("start", stop);
-    return () => controls.removeEventListener("start", stop);
-  }, [controls, onUserMove]);
+    // A click (on a tire or on empty space) must not stop the turntable; only a real drag, pan or zoom does.
+    const from = new THREE.Vector3();
+    const start = () => { flying.current = false; from.copy(camera.position); };
+    const end = () => { if (camera.position.distanceTo(from) > 0.05) onUserMove(); };
+    controls.addEventListener("start", start);
+    controls.addEventListener("end", end);
+    return () => { controls.removeEventListener("start", start); controls.removeEventListener("end", end); };
+  }, [controls, camera, onUserMove]);
   useFrame((_, dt) => {
     if (!controls) return;
     if (!flying.current) {

@@ -208,48 +208,49 @@ function useTireClock(p: ReturnType<typeof usePlayer>, data: TireData, on: boole
   return { index: Math.floor(k / 1000), progress: (k % 1000) / 200 };
 }
 
-/** Tire viewer: pressure and tread temperature before and after every run, hardness and wear for the day.
-    By default it follows the timeline: the run changes as the playhead moves, and readings build through each run. */
+/** Tire viewer: pressure and tread temperature for each tire, hardness and wear for the day.
+    It follows the timeline: the run changes as the playhead moves, and readings build through each run.
+    Picking a run in the menu moves the playhead to the start of that run. */
 export function TiresPanel() {
   const p = usePlayer();
   useUi(p);
   const real = p.session.D.tires;
   const data = useMemo(() => real ?? sampleTireData(), [real]);
-  const [sel, setSel] = useState(0);
-  const [mode, setMode] = useState<"live" | "before" | "after">("live");
   const [pick, setPick] = useState<Corner | null>(null);
   const runs = data.runs;
-  const live = mode === "live";
-  const clock = useTireClock(p, data, live);
-  const runIndex = Math.min(live ? clock.index : sel, runs.length - 1);
+  const clock = useTireClock(p, data, true);
+  const runIndex = Math.min(clock.index, runs.length - 1);
   const run = runs[runIndex];
-  const progress = live ? clock.progress : mode === "before" ? 0 : 1;
+  const progress = clock.progress;
   const shownAll = useMemo(() => (run ? liveReadings(run, progress) : null), [run, progress]);
-  const dayFrac = live ? Math.min(1, (runIndex + progress) / Math.max(1, runs.length)) : 1;
+  const dayFrac = Math.min(1, (runIndex + progress) / Math.max(1, runs.length));
+  const seekRun = (i: number) => {
+    const r = runs[i];
+    if (!r) return;
+    p.setT(r.t0 != null ? r.t0 - p.T0 : (i / runs.length) * p.TD);
+  };
   return (
     <div className="tires">
-      <div className="penrow">
-        {data.source === "sample"
-          ? <><span className="tire-badge">Sample data</span><span>No tire readings were attached to this session. Trackside Live will supply real ones; the layout is the same.</span></>
-          : <span className="mono">From Trackside Live{data.day.compound ? " · " + data.day.compound : ""}</span>}
-      </div>
-
       {run && shownAll ? (
         <>
-          <div className="chips tire-runs" role="group" aria-label="Run">
-            {runs.map((r, i) => (
-              <button key={r.run} type="button" className="chip" aria-pressed={i === runIndex} onClick={() => { setSel(i); if (live) setMode("after"); }}>{r.label || "Run " + r.run}</button>
-            ))}
-            <span className="seg" role="group" aria-label="Show tires">
-              <button type="button" aria-pressed={mode === "live"} onClick={() => setMode("live")} title="Follow the timeline: the run and readings change as you play or scrub">Live</button>
-              <button type="button" aria-pressed={mode === "before"} onClick={() => { if (live) setSel(runIndex); setMode("before"); }} title="Tires as they went out">Before</button>
-              <button type="button" aria-pressed={mode === "after"} onClick={() => { if (live) setSel(runIndex); setMode("after"); }} title="Tires as they came back">After</button>
+          <div className="tire-bar">
+            {data.source === "sample"
+              ? <span className="tire-badge" title="No tire readings were attached to this session. Trackside Live will supply real ones; the layout is the same.">Sample data</span>
+              : <span className="mono">Trackside Live{data.day.compound ? " · " + data.day.compound : ""}</span>}
+            <label className="tire-runsel">
+              <span>Run</span>
+              <select value={runIndex} onChange={(e) => seekRun(Number(e.target.value))} aria-label="Run: moves the timeline to the start of that run">
+                {runs.map((r, i) => <option key={r.run} value={i}>{r.label || "Run " + r.run}</option>)}
+              </select>
+            </label>
+            <span className="tire-prog" title={"Playhead is " + Math.round(progress * 100) + "% through this run"}><i style={{ width: Math.round(progress * 100) + "%" }} /></span>
+            <span className="tire-legend-inline" title="Tread temperature, cool to hot. Inner is the edge facing the car.">
+              <i style={{ background: heat(30) }}>30</i><i style={{ background: heat(60) }}>60</i><i style={{ background: heat(90) }}>90 °C</i>
             </span>
-            {live ? <span className="tire-prog" title="How far through this run the playhead is"><i style={{ width: Math.round(progress * 100) + "%" }} /></span> : null}
           </div>
           <div className="tire-carview">
             <CarStage reading={shownAll} selected={pick} onSelect={setPick}>
-              {pick ? <TireHud key={pick} corner={pick} data={data} runIndex={runIndex} shown={shownAll[pick]} live={live} dayFrac={dayFrac} onClose={() => setPick(null)} /> : null}
+              {pick ? <TireHud key={pick} corner={pick} data={data} runIndex={runIndex} shown={shownAll[pick]} live dayFrac={dayFrac} onClose={() => setPick(null)} /> : null}
             </CarStage>
             <div className="tire-pickbar" role="group" aria-label="Select a tire">
               {CORNERS.map((c) => {
@@ -261,13 +262,8 @@ export function TiresPanel() {
                 );
               })}
             </div>
-            {pick ? null : <p className="tire-note">Click a tire on the car, or a button above: the camera flies in and shows every number for it. In Live, play or scrub the timeline and the tires follow.</p>}
           </div>
-          <div className="tire-legend">
-            <span>Tread temperature, cool to hot. Inner is the edge facing the car. Drag to rotate, scroll to zoom.</span>
-            <i style={{ background: heat(30) }}>30</i><i style={{ background: heat(60) }}>60</i><i style={{ background: heat(90) }}>90 °C</i>
-          </div>
-          <p className="tire-note tire-rule">The hints are rules of thumb that point at what to check. They are not a diagnosis.</p>
+          <p className="tire-note tire-rule">Click a tire for every number. Play or scrub the timeline and the tires follow. The hints are rules of thumb, not a diagnosis.</p>
           <div className="tire-trends">
             <Trend runs={runs} unit="psi" title="Pressure after each run" pick={(r, c) => r.after[c].psi} />
             <Trend runs={runs} unit="°C" title="Average tread temperature after each run" pick={(r, c) => meanTemp(r.after[c].temp)} />

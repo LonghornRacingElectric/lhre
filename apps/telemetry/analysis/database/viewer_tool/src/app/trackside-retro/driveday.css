@@ -854,3 +854,20 @@
 
 .ddv .tire-prog{flex:1 1 60px;min-width:60px;max-width:160px;height:5px;border-radius:99px;background:var(--line);overflow:hidden;align-self:center}
 .ddv .tire-prog i{display:block;height:100%;background:var(--ink)}
+
+/* Closing a panel must never leave the dock blank: whatever stays open keeps a real height (it grows to fill the pane when there is room,
+   and the dock scrolls when there is not), in both the single-panel and multi-panel layouts. */
+.ddv .panels.panels{min-height:260px}
+.ddv .panels.panels>.analysis-window.is-docked.is-docked{flex:1 1 auto;min-height:260px}
+.ddv .panels.panels:not(.multi-panels)>.analysis-window.is-docked.is-docked{flex:1 1 auto;min-height:260px}
+.ddv .panels.panels>#pn-driver.is-docked.is-docked{min-height:320px}
+.ddv .panels.panels[data-axis="horizontal"]>.analysis-window.is-docked.is-docked{min-height:260px;height:auto;align-self:stretch}
+.ddv .panels.panels>.analysis-window>.pnb{min-height:140px}
+
+.ddv .tire-bar{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0}
+.ddv .tire-bar .tire-badge{flex:none}
+.ddv .tire-runsel{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--mute);flex:none}
+.ddv .tire-runsel select{height:26px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:500 12px var(--f-body)}
+.ddv .tire-bar .tire-prog{flex:1 1 40px;max-width:none;min-width:30px}
+.ddv .tire-legend-inline{display:flex;gap:3px;flex:none}
+.ddv .tire-legend-inline i{font:500 10px var(--f-mono);font-style:normal;padding:2px 6px;border-radius:4px;color:#101418}
