@@ -100,8 +100,13 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
     .steer_rel_tol = declare_parameter("steer_rel_tol", defaults.steer_rel_tol),
     .steer_window_s = declare_parameter("steer_window_s", defaults.steer_window_s),
   };
-  if (!std::isfinite(rate_hz) || rate_hz <= 0.0) {
-    throw std::invalid_argument("rate_hz must be a positive number");
+  // rclpy's create_timer truncates the period to whole nanoseconds, and so
+  // does this. A period of 2^63 ns or more (a rate below about 1.1e-10 Hz)
+  // has no int64 to truncate to, and casting it would be undefined.
+  const double period_ns = 1.0 / rate_hz * 1e9;
+  constexpr double kPeriodLimitNs = 0x1p63;
+  if (!std::isfinite(rate_hz) || rate_hz <= 0.0 || !(period_ns < kPeriodLimitNs)) {
+    throw std::invalid_argument("rate_hz must be finite and above about 1.1e-10 Hz");
   }
   core_ = std::make_unique<SafetyCore>(config_, now_s());
 
@@ -146,9 +151,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
   subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
     "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
 
-  // On the node's clock, which is sim time under use_sim_time. rclpy's
-  // create_timer truncates the period to whole nanoseconds, and so does this.
-  const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / rate_hz * 1e9));
+  // On the node's clock, which is sim time under use_sim_time.
+  const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
   timer_ = create_timer(period, [this]() { tick(); });
 
   const auto on = [](bool check) { return check ? "on" : "off"; };

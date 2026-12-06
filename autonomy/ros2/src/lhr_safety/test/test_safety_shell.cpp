@@ -139,6 +139,27 @@ TEST_F(SafetyShellTest, RefusesARateThatIsNotPositive)
   EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", -5.0}})), std::invalid_argument);
 }
 
+TEST_F(SafetyShellTest, RefusesARateWhosePeriodOverflowsNanoseconds)
+{
+  // 1e-10 Hz is a 1e19 ns period, past int64's 9.2e18, and 1 / denorm_min is
+  // infinite. Casting either was undefined: whatever period came out reached
+  // the timer. The node refuses them itself now, by name, like inf and NaN.
+  const double rates[] = {
+    1e-10, std::numeric_limits<double>::denorm_min(), std::numeric_limits<double>::infinity(),
+    std::numeric_limits<double>::quiet_NaN()};
+  for (const double rate_hz : rates) {
+    try {
+      SafetyShell shell(sim_time({{"rate_hz", rate_hz}}));
+      ADD_FAILURE() << "accepted rate_hz " << rate_hz;
+    } catch (const std::invalid_argument & error) {
+      EXPECT_NE(std::string(error.what()).find("rate_hz"), std::string::npos)
+        << rate_hz << ": " << error.what();
+    }
+  }
+  // 1e-9 Hz, a 1e18 ns period, still fits.
+  EXPECT_NO_THROW(SafetyShell(sim_time({{"rate_hz", 1e-9}})));
+}
+
 std::set<std::string> topics(const SafetyShell & shell)
 {
   const auto names = shell.subscribed_topics();
