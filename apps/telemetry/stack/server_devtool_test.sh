@@ -221,6 +221,8 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
 # A component that fails must fail `up` and `build`, with no success line.
 (
     REPO_ROOT="$env_repo"
+    # A release config in the caller's shell would change what `build` runs.
+    unset TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
     up_component() { [[ "$1" != ingest ]]; }
     for command in up build; do
         if output="$(run_command "$command" 2>&1)"; then
@@ -231,4 +233,20 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     done
     up_component() { :; }
     [[ "$(run_command build 2>&1)" == *"Built + started"* ]]
+)
+
+# If .env cannot be prepared, `up` and `build` start nothing and fail.
+(
+    REPO_ROOT="$env_repo"
+    unset TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    ensure_env() { return 1; }
+    started="$fixture/started"
+    up_component() { echo "$1" >> "$started"; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when ensure_env fails" >&2
+            exit 1
+        fi
+        [[ "$output" != *"✓"* && ! -e "$started" ]]
+    done
 )

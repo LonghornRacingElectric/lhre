@@ -37,7 +37,10 @@ Do these steps from the repo root:
 
    If `.env` does not exist, `server_devtool.sh` creates it from
    `.env.example`. If `.env` does not have a key that `.env.example` has, the
-   tool adds that key with its local value. It does not change your values.
+   tool adds that key with its local value. It does not change your values,
+   and it does not fill an empty value. On the production server
+   (`TELEMETRY_STORAGE_ROOT` set), it does not create or change `.env`. It
+   only lists the missing keys.
    The core stack is Kafka, ingest (Mosquitto, TimescaleDB, Grafana and the
    database writer), the query gateway and the field enricher.
 3. Install and start the viewer:
@@ -70,7 +73,7 @@ Troubleshooting:
 
 | Message | Cause | Fix |
 | ------- | ----- | --- |
-| `QUERY_API_TOKEN is not configured` | `.env` has no token. | Do step 2, then restart `npm run dev`. |
+| `QUERY_API_TOKEN is not configured` | `.env` has no token, or `QUERY_API_TOKEN=` has no value. | Do step 2. For an empty value, set any value, then run `server_devtool.sh up`. Restart `npm run dev`. |
 | `The query gateway at ... does not answer` | The gateway is not running. | Do step 2. Then run `server_devtool.sh status`. |
 | `The query gateway refused the viewer's QUERY_API_TOKEN` | The viewer and the gateway read different tokens. | Use one repo-root `.env`. Run `server_devtool.sh up`, then restart `npm run dev`. |
 

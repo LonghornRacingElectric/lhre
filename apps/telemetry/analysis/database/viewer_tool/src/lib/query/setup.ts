@@ -10,7 +10,7 @@ export function gatewayUrl(): string {
 }
 
 export function missingTokenMessage(): string {
-  return `QUERY_API_TOKEN is not configured. Artemis reads go through the query gateway. ${START} ${SETUP} To use Orion only, set NEXT_PUBLIC_DEFAULT_LIVE_CAR=orion.`;
+  return `QUERY_API_TOKEN is not configured. Artemis reads go through the query gateway. ${START} If .env has QUERY_API_TOKEN= with no value, set any value first. ${SETUP} To use Orion only, set NEXT_PUBLIC_DEFAULT_LIVE_CAR=orion.`;
 }
 
 export function unreachableMessage(url = gatewayUrl()): string {

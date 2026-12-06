@@ -22,7 +22,7 @@ export function readEnv(path = ROOT_ENV, environment = process.env) {
 // Fixed text for each problem. The text names QUERY_GATEWAY_URL but never
 // prints a value from .env, so no secret can reach the terminal.
 export const PROBLEMS = {
-  missingToken: `QUERY_API_TOKEN is not set in the repo-root .env. ${START} It creates .env and starts the gateway. ${ORION} ${SETUP}`,
+  missingToken: `QUERY_API_TOKEN is not set in the repo-root .env. ${START} It creates .env, adds missing keys and starts the gateway. If .env has QUERY_API_TOKEN= with no value, set any value, then run \`bash apps/telemetry/stack/server_devtool.sh up\`. ${ORION} ${SETUP}`,
   unreachable: `The query gateway at QUERY_GATEWAY_URL (default ${DEFAULT_GATEWAY_URL}) does not answer. ${START} ${ORION} ${SETUP}`,
   refusedToken: `The query gateway refused QUERY_API_TOKEN. Make the viewer and the gateway read the same repo-root .env, then run \`bash apps/telemetry/stack/server_devtool.sh up\`. ${SETUP}`,
   gatewayError: `The query gateway answered with an error. Run \`bash apps/telemetry/stack/server_devtool.sh logs ingest\`. ${SETUP}`,

@@ -1,64 +1,56 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { gatewayProblem, PROBLEMS, readEnv } from "../../tools/gateway-preflight.mjs";
 
-let server: Server | undefined;
-afterEach(async () => {
-  if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
-  server = undefined;
-});
-
-async function gateway(acceptedToken: string, status = 200): Promise<string> {
-  server = createServer((req, res) => {
-    const ok = req.headers.authorization === `Bearer ${acceptedToken}`;
-    res.writeHead(ok ? status : 401, { "content-type": "application/json" });
-    res.end("{}");
+// A fake gateway at the fetch boundary that accepts one token.
+function gateway(acceptedToken: string, status = 200) {
+  return vi.fn(async (_url: string, init: RequestInit) => {
+    const ok = new Headers(init.headers).get("authorization") === `Bearer ${acceptedToken}`;
+    return new Response("{}", { status: ok ? status : 401 });
   });
-  await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
-  return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
-}
-
-async function closedPort(): Promise<string> {
-  const probe = createServer();
-  await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>(resolve => probe.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
 }
 
 it("skips the check when the default car is Orion", async () => {
-  expect(await gatewayProblem({ NEXT_PUBLIC_DEFAULT_LIVE_CAR: " Orion " })).toBeNull();
+  const fetchImpl = gateway("t");
+  expect(await gatewayProblem({ NEXT_PUBLIC_DEFAULT_LIVE_CAR: " Orion " }, { fetchImpl })).toBeNull();
+  expect(fetchImpl).not.toHaveBeenCalled();
 });
 
 it("treats an unset default car as Artemis and asks for the token", async () => {
   expect(await gatewayProblem({})).toBe("missingToken");
+  expect(await gatewayProblem({ QUERY_API_TOKEN: "" })).toBe("missingToken");
   expect(PROBLEMS.missingToken).toContain("server_devtool.sh build");
+  // build keeps an existing empty value, so the text must say to fill it.
+  expect(PROBLEMS.missingToken).toContain("QUERY_API_TOKEN= with no value");
   expect(PROBLEMS.missingToken).toContain("NEXT_PUBLIC_DEFAULT_LIVE_CAR=orion");
 });
 
 it("reports a gateway that does not answer", async () => {
-  const url = await closedPort();
-  expect(await gatewayProblem({ QUERY_API_TOKEN: "t", QUERY_GATEWAY_URL: url })).toBe("unreachable");
+  const fetchImpl = vi.fn(async () => { throw new TypeError("fetch failed"); });
+  expect(await gatewayProblem({ QUERY_API_TOKEN: "t", QUERY_GATEWAY_URL: "http://gateway.test" }, { fetchImpl })).toBe("unreachable");
 });
 
-it("finds a token that the gateway refuses", async () => {
-  const url = await gateway("gateway-token");
-  expect(await gatewayProblem({ QUERY_API_TOKEN: "made-up", QUERY_GATEWAY_URL: `${url}/` })).toBe("refusedToken");
+it("finds a token that the gateway refuses, and trims a trailing slash", async () => {
+  const fetchImpl = gateway("gateway-token");
+  expect(await gatewayProblem({ QUERY_API_TOKEN: "made-up", QUERY_GATEWAY_URL: "http://gateway.test/" }, { fetchImpl })).toBe("refusedToken");
+  expect(fetchImpl.mock.calls[0][0]).toBe("http://gateway.test/v1/signals");
 });
 
 it("reports another gateway error with the logs command", async () => {
-  const url = await gateway("t", 500);
-  expect(await gatewayProblem({ QUERY_API_TOKEN: "t", QUERY_GATEWAY_URL: url })).toBe("gatewayError");
+  expect(await gatewayProblem({ QUERY_API_TOKEN: "t" }, { fetchImpl: gateway("t", 500) })).toBe("gatewayError");
   expect(PROBLEMS.gatewayError).toContain("logs ingest");
 });
 
-it("passes when the gateway accepts the token", async () => {
-  const url = await gateway("t");
-  expect(await gatewayProblem({ QUERY_API_TOKEN: "t", QUERY_GATEWAY_URL: url })).toBeNull();
+it("passes when the gateway accepts the token, at the default URL", async () => {
+  const fetchImpl = gateway("t");
+  expect(await gatewayProblem({ QUERY_API_TOKEN: "t" }, { fetchImpl })).toBeNull();
+  expect(fetchImpl.mock.calls[0][0]).toBe("http://127.0.0.1:8090/v1/signals");
+});
+
+it("never puts a .env value in the printed text", () => {
+  for (const text of Object.values(PROBLEMS) as string[]) expect(text).not.toMatch(/Bearer|local_query_token/);
 });
 
 it("reads the root .env and lets the process environment win", () => {
@@ -67,8 +59,4 @@ it("reads the root .env and lets the process environment win", () => {
   writeFileSync(file, "QUERY_API_TOKEN=from-file\nQUERY_GATEWAY_URL=http://file\n");
   expect(readEnv(file, { QUERY_GATEWAY_URL: "http://process" })).toMatchObject({ QUERY_API_TOKEN: "from-file", QUERY_GATEWAY_URL: "http://process" });
   expect(readEnv(join(dir, "missing.env"), {})).toEqual({});
-});
-
-it("never puts a .env value in the printed text", () => {
-  for (const text of Object.values(PROBLEMS) as string[]) expect(text).not.toMatch(/Bearer|local_query_token/);
 });

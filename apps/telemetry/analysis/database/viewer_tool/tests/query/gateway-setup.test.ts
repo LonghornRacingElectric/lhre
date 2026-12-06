@@ -1,5 +1,3 @@
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { gatewayJSON } from "../../src/lib/query/client";
@@ -10,30 +8,18 @@ import { gatewayRequest } from "../../src/lib/query/gateway";
 vi.mock("next-auth/jwt", () => ({ getToken: vi.fn(async () => null) }));
 
 const TOKEN = "viewer-token";
-let server: Server | undefined;
+const URL = "http://gateway.test";
+const fetchMock = vi.fn<typeof fetch>();
 
-// A fake gateway that accepts one token, like the real one.
-async function startGateway(acceptedToken: string): Promise<string> {
-  server = createServer((req, res) => {
-    if (req.headers.authorization !== `Bearer ${acceptedToken}`) {
-      res.writeHead(401, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { code: "unauthorized", message: "A gateway bearer token is required" } }));
-      return;
+// A fake gateway at the fetch boundary that accepts one token, like the real one.
+function gatewayAccepts(acceptedToken: string) {
+  fetchMock.mockImplementation(async (_input, init) => {
+    const auth = new Headers(init?.headers).get("authorization");
+    if (auth !== `Bearer ${acceptedToken}`) {
+      return Response.json({ error: { code: "unauthorized", message: "A gateway bearer token is required" } }, { status: 401 });
     }
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ sessions: [] }));
+    return Response.json({ sessions: [] });
   });
-  await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
-  return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
-}
-
-// A loopback port with nothing on it: bind one, then close it.
-async function closedPortUrl(): Promise<string> {
-  const probe = createServer();
-  await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>(resolve => probe.close(() => resolve()));
-  return `http://127.0.0.1:${port}`;
 }
 
 function viewerRequest(): NextRequest {
@@ -41,12 +27,14 @@ function viewerRequest(): NextRequest {
 }
 
 beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("QUERY_API_TOKEN", TOKEN);
+  vi.stubEnv("QUERY_GATEWAY_URL", URL);
 });
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllEnvs();
-  if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
-  server = undefined;
+  vi.unstubAllGlobals();
 });
 
 it("tells the developer how to start the gateway when the token is missing", async () => {
@@ -59,21 +47,30 @@ it("tells the developer how to start the gateway when the token is missing", asy
   expect(error.message).toContain("server_devtool.sh build");
   expect(error.message).toContain("NEXT_PUBLIC_DEFAULT_LIVE_CAR=orion");
   await expect(gatewayJSON("/v1/sessions")).rejects.toThrow(/server_devtool\.sh build/);
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("names the gateway URL when nothing listens there", async () => {
-  const url = await closedPortUrl();
-  vi.stubEnv("QUERY_GATEWAY_URL", url);
+it("names the gateway URL when nothing answers there", async () => {
+  const refused = new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+  fetchMock.mockRejectedValue(refused);
   const response = await gatewayRequest(viewerRequest(), "/v1/sessions");
   expect(response.status).toBe(503);
   const { error } = await response.json();
   expect(error.code).toBe("gateway_unavailable");
-  expect(error.message).toContain(`${url} does not answer`);
-  await expect(gatewayJSON("/v1/sessions")).rejects.toThrow(`${url} does not answer`);
+  expect(error.message).toContain(`${URL} does not answer`);
+  const thrown = await gatewayJSON("/v1/sessions").catch(e => e);
+  expect(thrown.message).toContain(`${URL} does not answer`);
+  expect(thrown.cause).toBe(refused);
+});
+
+it("keeps a timeout as a timeout, not as a missing gateway", async () => {
+  const timeout = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  fetchMock.mockRejectedValue(timeout);
+  await expect(gatewayJSON("/v1/sessions")).rejects.toBe(timeout);
 });
 
 it("reports a token mismatch instead of passing the gateway 401 to the browser", async () => {
-  vi.stubEnv("QUERY_GATEWAY_URL", await startGateway("gateway-token"));
+  gatewayAccepts("gateway-token");
   const response = await gatewayRequest(viewerRequest(), "/v1/sessions");
   // 401 would tell the browser to sign in again, which does not help.
   expect(response.status).toBe(502);
@@ -84,9 +81,10 @@ it("reports a token mismatch instead of passing the gateway 401 to the browser",
 });
 
 it("passes a good response through unchanged", async () => {
-  vi.stubEnv("QUERY_GATEWAY_URL", await startGateway(TOKEN));
+  gatewayAccepts(TOKEN);
   const response = await gatewayRequest(viewerRequest(), "/v1/sessions");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ sessions: [] });
+  expect(String(fetchMock.mock.calls[0][0])).toBe(`${URL}/v1/sessions`);
   await expect(gatewayJSON("/v1/sessions")).resolves.toEqual({ sessions: [] });
 });
