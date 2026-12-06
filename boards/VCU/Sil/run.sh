@@ -80,11 +80,6 @@ elif [[ "$mode" == run ]]; then
   die "--fmu PATH (or VCU_SIL_FMU) is required"
 fi
 
-docker build --quiet --tag "$image" \
-  --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
-  --file "$here/Dockerfile" "$here/host" >/dev/null ||
-  die "the SIL image did not build (rerun without --quiet in run.sh to see why)"
-
 # The Bazel cache is in a Docker volume. Measure the disk that holds it from
 # a container that mounts it at the same path as the build, so a new volume
 # gets the same owner. On macOS, that disk is a disk image in Docker's VM.
@@ -99,11 +94,27 @@ need_room() {
   ((kb > min_free_gb * 1024 * 1024)) ||
     die "less than ${min_free_gb} GB free on Docker's disk, which holds the Bazel cache volume $cache_volume (docker system df shows what to prune)"
   [[ "$(uname -s)" == Darwin ]] || return 0
-  kb="$(df -Pk "$HOME" | available_kb)"
+  kb="$(df -Pk "${HOME:-/}" | available_kb)" && [[ -n "$kb" ]] ||
+    die "cannot measure the free space on this Mac's disk"
   ((kb > min_free_gb * 1024 * 1024)) ||
     die "less than ${min_free_gb} GB free on this Mac's disk, which Docker's disk image grows into"
 }
-need_room
+build_image() {
+  docker build --quiet --tag "$image" \
+    --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+    --file "$here/Dockerfile" "$here/host" >/dev/null ||
+    die "the SIL image did not build (rerun without --quiet in run.sh to see why)"
+}
+# need_room runs df in the SIL image. If an earlier image is there, measure
+# before the build, so a full disk stops run.sh before a rebuild. A first
+# build has no image to measure from, so it measures after the build.
+if docker image inspect "$image" >/dev/null 2>&1; then
+  need_room
+  build_image
+else
+  build_image
+  need_room
+fi
 
 if [[ "$mode" == test ]]; then
   exec docker run --rm "${mounts[@]}" -e VCU_SIL_FMU="$fmu_in_container" \

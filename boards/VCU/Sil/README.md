@@ -353,9 +353,11 @@ that `requirements.txt` does not name.
   0..1 fraction, such as `ACCELERATOR_PEDAL.accelerator_pedal_travel` and
   `BRAKES.brake_bias`). The decoder logs the spec's values as they are.
 - `run.sh` mounts the repo read-only and keeps Bazel's cache in the
-  `lhre-sil-bazel-<uid>` Docker volume (several GB). Before a build, it
-  measures the disk that holds that volume from a container. It stops if
-  that disk has 10 GB or less free. On macOS, that disk is a disk image file
+  `lhre-sil-bazel-<uid>` Docker volume (several GB). It measures the disk
+  that holds that volume from a container of the SIL image. If an earlier
+  image is there, it measures before it builds the image. A first build has
+  no image to measure from, so it measures after that build. It stops if
+  the disk has 10 GB or less free. On macOS, that disk is a disk image file
   on the Mac's own disk, and the file grows as Docker writes. A full Mac
   disk stops Docker. So on macOS, the Mac's disk (the one that holds
   `$HOME`) must also have more than 10 GB free. `docker system df` shows
