@@ -423,6 +423,34 @@ Compare sensor and truth-odometry header stamps in the bag. Check that each sens
 Use the [fault runner](../../../testing/tools/fault_injection/README.md) for `imu_drop` and `wheel_drop`.
 Check for `IMU_STALE` and `WHEEL_STALE`, respectively.
 
+## Solve speed
+
+On hil, the FMU solve takes about 177 ms of each 20 ms step, about 0.1x
+real time
+([hil speed test](../../../testing/2026-12-02-fmu-speed-hil/README.md)).
+The [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md)
+measured where that time goes and what makes it faster:
+
+- `FmuPlant` sends each step's commands as a zero-order hold, as the VCU
+  sends them. The jumps cost about 60% of the model evaluations, and the
+  steering carries most of that cost. A ramp over the whole step removes
+  it, but it delays the commands by 10 ms on average and moves the pose by
+  more than 200 mm on a 30 s slalom. So the plant keeps the zero-order
+  hold.
+- A causal steering ramp at the rate limit gives no speed, but it is more
+  faithful where the rate limit binds. On a 0.3 rad steering step, the
+  zero-order hold ends 119 mm from a 1 ms reference, and the ramp 0.064 mm.
+  The ramp needs a runtime edit that BobLib's exporter does not have, and
+  the rate limit is ASSUMED. That decision is open.
+- The speed comes from BobLib's FMU exporter, which edits OpenModelica's
+  runtime sources inside the FMU. The edits reach this plant when
+  `FMU_BOBLIB_SHA` in `simulation/Makefile` moves to a BobLib commit that has
+  them. See the study for the measured speedups and their accuracy cost.
+- The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
+  faster, but it costs wheel speed and acceleration accuracy, and the team
+  closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),
+  which proposed it.
+
 ## Tests and limitations
 
 ```bash

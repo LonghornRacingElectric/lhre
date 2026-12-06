@@ -146,6 +146,7 @@ nav:
           - Jetson Orin Benchmark 2026-12-02: autonomy/testing/2026-12-02-jetson-orin-benchmark/README.md
           - FMU Gate Speed on hil 2026-12-02: autonomy/testing/2026-12-02-fmu-speed-hil/README.md
           - FMU Solver Cost 2026-12-02: autonomy/testing/2026-12-02-fmu-solver-cost/README.md
+          - FMU Real Time 2026-12-03: autonomy/testing/2026-12-03-fmu-realtime/README.md
           - safety_node C++ Port 2026-12-04: autonomy/testing/2026-12-04-safety-cpp-port/README.md
           - Orin Compute Headroom 2026-12-05: autonomy/testing/2026-12-05-orin-headroom/README.md
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
