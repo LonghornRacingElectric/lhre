@@ -283,3 +283,40 @@ def test_summary_measures_the_bspd_condition(lib):
         clean = cosim.summarize(cosim.run(Launch(), fw, ToyCar()), fw.state_name,
                                 fw.fault_names)
     assert clean['bspd_condition_ms'] == 0
+
+
+def row_at(k, **values):
+    row = {c: 0 for c in cosim.COLUMNS}
+    row.update(t_ms=3 * k, fw_state=STATE_DRIVE, fw_control_ms=3 * k, **values)
+    return row
+
+
+def test_backward_spin_is_the_motor_or_any_wheel_under_its_threshold():
+    assert not cosim.spins_backward(row_at(0, motorSpeed=cosim.BACKWARD_MOTOR_RAD_S))
+    assert cosim.spins_backward(row_at(0, motorSpeed=-0.51))
+    for wheel in cosim.WHEELS:
+        assert not cosim.spins_backward(row_at(0, **{wheel: cosim.BACKWARD_WHEEL_RAD_S}))
+        assert cosim.spins_backward(row_at(0, **{wheel: -0.06}))
+
+
+def test_the_bspd_stretch_counts_hard_braking_over_5_kw_and_restarts():
+    # 10 A at 500 V is 5 kW exactly: not over it.
+    amps = [20.0, 20.0, 10.0, 20.0, 20.0, 20.0, -20.0]
+    rows = [row_at(k, fw_hard_braking=1, dcBusVoltage=500.0, dcBusCurrent=a)
+            for k, a in enumerate(amps)]
+    assert cosim.bspd_stretch_ms(rows) == [3, 6, 0, 3, 6, 9, 0]
+    rows[4]['fw_hard_braking'] = 0
+    assert cosim.bspd_stretch_ms(rows) == [3, 6, 0, 3, 0, 3, 0]
+    # A caller's own hard braking replaces the firmware's flag.
+    assert cosim.bspd_stretch_ms(rows, [False, True, True, True, True, True, True]) == [
+        0, 3, 0, 3, 6, 9, 0]
+    with pytest.raises(ValueError):
+        cosim.bspd_stretch_ms(rows, [True])
+    assert cosim._bspd_condition_ms(rows) == 6 and cosim._bspd_condition_ms([]) == 0
+
+
+def test_summary_reports_the_peak_brake():
+    rows = [row_at(k, brake_psi=psi, u_brake=psi / 1500.0) for k, psi in
+            enumerate((0.0, 350.0, 900.0, 0.0))]
+    s = cosim.summarize(cosim.Result(scenario='x', rows=rows), str, lambda f: [])
+    assert (s['peak_brake_psi'], s['peak_plant_brake']) == (900.0, 0.6)

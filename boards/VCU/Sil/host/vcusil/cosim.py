@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Protocol
+from typing import Callable, Protocol, Sequence
 
 from .firmware import STATE_DRIVE, Firmware, FirmwareError, Inputs, Outputs
 from .plant import OUTPUTS, PlantError, PlantInputs
@@ -22,11 +22,21 @@ from .scenario import Driver, RestOfCar
 
 STEP_MS = 3
 
-# The car model has no hydraulics, so no constant links line pressure to its
-# 0..1 brake (1500 N.m total at 1). This placeholder makes 1500 psi full
-# brake; at or near full brake the model reverses the car (BobLib issue, see
-# README), so scenarios stay well below it.
+# The car model has no hydraulics. Its brake input is 0..1 of BobLib's
+# mechanicalBrakeTorqueLimit: 1500 N.m in total, the VCURecord default.
+# BobLib splits it by frontBrakeBias. This placeholder makes 1500 psi the
+# full brake.
+# TODO: Calculate it from the car. The brake torque for each psi of line
+# pressure is the sum, over the four corners, of 2 pad faces x pad mu x
+# caliper piston area (one side) x effective rotor radius. Full brake is
+# 1500 N.m divided by that sum. vehicle/vehicle.yml has only
+# brake.front_bias (0.84). It has no piston area, pad mu or rotor radius,
+# and it does not set mechanicalBrakeTorqueLimit. The torque FMU does not
+# use front_bias either. It splits the torque 0.55/0.45, BobLib's default.
 BRAKE_PSI_AT_FULL_PLANT_BRAKE = 1500.0
+# Near full brake the car model reverses the car (README, Assumptions and
+# known limits). The summary warns when the brake goes past this fraction.
+BRAKE_HIGH_FRACTION = 2.0 / 3.0
 
 WHEELS = ('wheelSpeedFL', 'wheelSpeedFR', 'wheelSpeedRL', 'wheelSpeedRR')
 
@@ -241,6 +251,8 @@ def summarize(result: Result, state_name: Callable[[int], str],
         'min_wheel_speed_rad_s': {w: min(r[w] for r in rows) for w in WHEELS},
         'backward_spin': _backward_spin(rows),
         'peak_torque_request_nm': max(r['fw_torque_request_nm'] for r in rows),
+        'peak_brake_psi': max(r['brake_psi'] for r in rows),
+        'peak_plant_brake': max(r['u_brake'] for r in rows),
         'peak_dc_power_kw': max(r['dcBusVoltage'] * r['dcBusCurrent'] for r in rows) / 1e3,
         'saturated_rows': sum(r['fw_saturated'] != 0 for r in rows),
         'bspd_condition_ms': _bspd_condition_ms(rows),
@@ -253,10 +265,15 @@ BACKWARD_WHEEL_RAD_S = -0.05
 BACKWARD_MOTOR_RAD_S = -0.5
 
 
+def spins_backward(row: dict[str, float | int]) -> bool:
+    """True when the car model's motor or a wheel turns backward on this
+    row. The summary and events.py both use this test."""
+    return (row['motorSpeed'] < BACKWARD_MOTOR_RAD_S
+            or any(row[w] < BACKWARD_WHEEL_RAD_S for w in WHEELS))
+
+
 def _backward_spin(rows: list[dict[str, float | int]]) -> dict[str, object]:
-    spun = [r['t_ms'] for r in rows
-            if r['motorSpeed'] < BACKWARD_MOTOR_RAD_S
-            or any(r[w] < BACKWARD_WHEEL_RAD_S for w in WHEELS)]
+    spun = [r['t_ms'] for r in rows if spins_backward(r)]
     return {'rows': len(spun), 'first_ms': spun[0] if spun else None,
             'last_ms': spun[-1] if spun else None}
 
@@ -267,14 +284,25 @@ BSPD_POWER_W = 5000.0
 BSPD_TRIP_MS = 500
 
 
+def bspd_stretch_ms(rows: Sequence[dict[str, float | int]],
+                    hard_braking: Sequence[bool] | None = None) -> list[int]:
+    """For each row, how long the BSPD condition has held up to and
+    including that row, in ms. The condition is hard braking while the car
+    model's DC power (bus V x I) is more than BSPD_POWER_W. A row without
+    it sets the count back to 0. The car's BSPD trips when a count reaches
+    BSPD_TRIP_MS. Hard braking is the firmware's own flag
+    (fw_hard_braking), unless the caller gives a value for each row."""
+    if hard_braking is None:
+        hard_braking = [bool(r.get('fw_hard_braking')) for r in rows]
+    stretch, out = 0, []
+    for r, hard in zip(rows, hard_braking, strict=True):
+        power = float(r['dcBusVoltage']) * float(r['dcBusCurrent'])
+        stretch = stretch + STEP_MS if hard and power > BSPD_POWER_W else 0
+        out.append(stretch)
+    return out
+
+
 def _bspd_condition_ms(rows: list[dict[str, float | int]]) -> int:
-    """Longest stretch of hard braking with more than 5 kW. The rig does not
-    model the BSPD, so a run that would trip the car still looks clean."""
-    longest = current = 0
-    for r in rows:
-        if r['fw_hard_braking'] and r['dcBusVoltage'] * r['dcBusCurrent'] > BSPD_POWER_W:
-            current += STEP_MS
-            longest = max(longest, current)
-        else:
-            current = 0
-    return longest
+    """Longest stretch of the BSPD condition. The rig does not model the
+    BSPD, so a run that would trip the car still looks clean."""
+    return max(bspd_stretch_ms(rows), default=0)

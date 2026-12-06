@@ -6,13 +6,13 @@ from dataclasses import dataclass
 from typing import Callable
 
 from . import cosim
-from .firmware import SATURATION_BITS
+from .firmware import SATURATION_BITS, STATE_BSPD_TRIPPED, STATE_FAULT
 
 # foxglove.Log levels.
 INFO, WARNING, ERROR, FATAL = 2, 3, 4, 5
 
 # VcuStateMachine values a driver must never see by surprise.
-_BAD_STATES = {3, 7}  # FAULT, BSPD_TRIPPED
+_BAD_STATES = {STATE_FAULT, STATE_BSPD_TRIPPED}
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ def derive(result: cosim.Result, state_name: Callable[[int], str],
     events = [Event(0, INFO, 'run', f'scenario {result.scenario} starts')]
     prev_state = prev_faults = prev_saturated = None
     spinning = False
-    bspd_ms = 0
+    bspd = cosim.bspd_stretch_ms(result.rows)
     for i, row in enumerate(result.rows):
         t = int(row['t_ms'])
         snap = result.snapshots[i] if i < len(result.snapshots) else {}
@@ -54,20 +54,17 @@ def derive(result: cosim.Result, state_name: Callable[[int], str],
             if bool(saturated & mask) != was:
                 events.append(Event(t, INFO if was else WARNING, 'rig.saturation',
                                     f'{name} {"back in range" if was else "clamped to its sensor or field"}'))
-        spin = (row['motorSpeed'] < cosim.BACKWARD_MOTOR_RAD_S
-                or any(row[w] < cosim.BACKWARD_WHEEL_RAD_S for w in cosim.WHEELS))
+        spin = cosim.spins_backward(row)
         if spin != spinning:
             events.append(Event(t, WARNING if spin else INFO, 'model.backward_spin',
                                 'car model: motor or wheels turning backward' if spin
                                 else 'car model: no longer turning backward'))
             spinning = spin
-        hard = row.get('fw_hard_braking') and row['dcBusVoltage'] * row['dcBusCurrent'] > cosim.BSPD_POWER_W
-        before = bspd_ms
-        bspd_ms = bspd_ms + cosim.STEP_MS if hard else 0
-        if before < cosim.BSPD_TRIP_MS <= bspd_ms:
+        if (bspd[i - 1] if i else 0) < cosim.BSPD_TRIP_MS <= bspd[i]:
             events.append(Event(t, ERROR, 'bspd',
-                                'hard braking with more than 5 kW for 500 ms: the car\'s BSPD '
-                                'would trip here (not modelled)'))
+                                f'hard braking with more than {cosim.BSPD_POWER_W / 1e3:g} kW for '
+                                f'{cosim.BSPD_TRIP_MS} ms: the car\'s BSPD would trip here (not '
+                                'modelled)'))
         prev_state, prev_faults, prev_saturated = state, faults, saturated
     end = int(result.rows[-1]['t_ms']) if result.rows else 0
     if result.status == 'plant_failed':

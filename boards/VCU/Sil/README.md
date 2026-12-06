@@ -143,7 +143,7 @@ checkout's `git status`, so an earlier run's files there show up as changes.
 | Topic | What |
 | ----- | ---- |
 | `/driver`, `/rest_of_car` | The scenario's inputs. |
-| `/vcu/status` | The firmware's state with its name and last transition reason, faults (as a mask and by name), shutdown loop, event mode, motor rpm, torque command. |
+| `/vcu/status` | The firmware's state with its name and last transition reason, faults (as a mask, and as one flag for each fault code that the library names), shutdown loop, event mode, motor rpm, torque command. |
 | `/vcu/pedals`, `/vcu/steering`, `/vcu/analog`, `/vcu/digital_in`, `/vcu/digital_out`, `/vcu/torque`, `/vcu/battery`, `/vcu/wheel_control` | The rest of the firmware's control snapshot (`ControlSnapshot`, all 111 fields), stamped at its control tick. |
 | `/vcu/inverter_command` | The torque command as the inverter decodes it, and the rig's saturation flags. |
 | `/can/vcu/<MESSAGE>` | Every frame the VCU sent, decoded by the spec. |
@@ -238,9 +238,13 @@ reverse `direction` is refused: the model cannot take it.
 
 ## Assumptions and known limits
 
-- **Brake scale.** The model has no hydraulics: its brake input is 0..1 of
-  1500 N·m. `--brake-psi-full` maps line pressure onto it. It is a
-  placeholder, not a measured constant.
+- **Brake scale.** The model has no hydraulics. Its brake input is 0..1 of
+  BobLib's `mechanicalBrakeTorqueLimit`, 1500 N·m. `--brake-psi-full` maps
+  line pressure onto it. It is a placeholder, not a measured constant. The
+  real value needs the caliper piston area, the pad mu and the effective
+  rotor radius of each axle. `vehicle.yml` has none of them. The torque FMU
+  splits the brake torque 0.55/0.45 (BobLib's default), not
+  `brake.front_bias` (0.84).
 - **The car model may not be this commit's car.** `meta.json` and the summary
   say when the FMU's `vehicle.yml`, tire files or BobSim pin differ from the
   checkout.
@@ -252,7 +256,8 @@ reverse `direction` is refused: the model cannot take it.
     sees `|w|` and a signed rpm; the summary reports the backward spin;
   - at or near full model brake the car reverses (measured on this FMU:
     full brake from 15 m/s ends at -2.6 m/s after 1 s), so scenarios stay
-    well under `--brake-psi-full`;
+    well under `--brake-psi-full`. The summary warns when the brake goes
+    past 2/3 of `--brake-psi-full`;
   - with no brake and no torque the car creeps backward (about 1 m in 30 s);
   - BobLib's own VCU stage still caps the command at 230 N·m and 80 kW of
     torque times speed before the motor, and the motor and inverter add
@@ -261,8 +266,9 @@ reverse `direction` is refused: the model cannot take it.
   - the model's pack is 140s4p; `RegenParams` assumes 132s3p.
 - **Not modelled:**
   - the BSPD, apart from its hard-brake comparator: no power sense, timer,
-    latch or relay, so `BSPD_TRIPPED` never happens. The summary warns when
-    hard braking with more than 5 kW lasted 500 ms, which would trip the car;
+    latch or relay, so `BSPD_TRIPPED` never happens. The summary and the
+    event log warn when hard braking with more than 5 kW lasted 500 ms. That
+    would trip the car. `cosim.bspd_stretch_ms` counts it for both;
   - the line lock valve, so regen cannot be tested: BSE3 always equals BSE2
     and the model keeps braking the rear wheels hydraulically. Regen is off
     in every event set;
@@ -276,9 +282,11 @@ reverse `direction` is refused: the model cannot take it.
 
 `vcusil` is a plain package, not a Bazel target; it runs in the dev container.
 
-- `firmware.py`: ctypes binding. Loading checks the ABI version and every
-  struct field's offset against `vcu_sil_layout()`, so a header change that
-  is not mirrored fails at load.
+- `firmware.py`: ctypes binding. Loading checks the ABI version, every
+  struct field's offset against `vcu_sil_layout()`, and `VCU_STATES`
+  against `vcu_sil_state_name()`. So a header or state change that is not
+  mirrored fails at load. The fault flags get their names and their count
+  from `vcu_sil_fault_name()`, so a new fault needs no host change.
 - `plant.py`: the FMU. Checks the interface and the binary's CPU, sets
   `SOC_start`, reads `Ns` (an Integer), captures the runtime's output.
 - `scenario.py`, `cosim.py` (the loop), `report.py`, `provenance.py`.
@@ -297,6 +305,9 @@ reverse `direction` is refused: the model cannot take it.
   `vcu_sil.cpp` checks the rig's `Saturation` against `VCU_SIL_SAT_*` at
   compile time, and `test_firmware.py` checks the binding's
   `SATURATION_BITS` against the bit each clamp sets.
+- `VCU_STATES` in `firmware.py` copies the spec's `VcuStateMachine` by
+  hand. If the spec gets a new state, every run fails at load until
+  `VCU_STATES` and the state plot axis in `report.py` name it.
 - One thread at a time, across all handles in a process: the host FreeRTOS
   port keeps process-wide state.
 - The wide `vcu_sil_snapshot` struct is not mirrored by hand. The binding

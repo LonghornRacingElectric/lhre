@@ -30,7 +30,7 @@ from mcap.writer import Writer
 from . import cosim
 from .candecode import CanTable
 from .events import Event
-from .firmware import SATURATION_BITS
+from .firmware import SATURATION_BITS, fault_bits
 from .plant import OUTPUTS
 
 NS_PER_MS = 1_000_000
@@ -43,7 +43,6 @@ SNAPSHOT_GROUPS = {
 }
 # Top-level snapshot fields whose names happen to start with a group prefix.
 STATUS_FIELDS = {'torque_command_nm'}
-FAULT_BITS = 22  # lib/spec/types.textproto VcuFaultBits
 
 # The foxglove.Log JSON schema (foxglove/schemas jsonschema/Log.json), trimmed
 # to what the Log panel reads.
@@ -132,8 +131,9 @@ def split_snapshot(snap: dict, state_name: Callable[[int], str],
     status['loop_state_name'] = enums.get('ShutdownLoopState', {}).get(
         str(status['loop_state']), '?')
     status['event_mode_name'] = enums.get('EventMode', {}).get(str(status['event_mode']), '?')
-    status['fault_flags'] = {fault_name(i + 1): bool(int(status['faults']) >> i & 1)
-                             for i in range(FAULT_BITS)}
+    faults = int(status['faults'])
+    status['fault_flags'] = {name: bool(faults >> bit & 1)
+                             for bit, name in enumerate(fault_bits(fault_name))}
     return topics
 
 

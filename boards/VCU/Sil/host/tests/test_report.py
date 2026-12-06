@@ -1,6 +1,7 @@
 import math
 
 from vcusil import cosim, report
+from vcusil.firmware import VCU_STATES
 
 
 def summary(**changes):
@@ -8,7 +9,8 @@ def summary(**changes):
          'peak_speed_m_s': 30.0, 'final_speed_m_s': 29.0, 'min_speed_m_s': 0.0,
          'peak_torque_request_nm': 210.0, 'peak_dc_power_kw': 67.0, 'faults_seen': [],
          'backward_spin': {'rows': 0, 'first_ms': None, 'last_ms': None},
-         'min_motor_speed_rad_s': 0.0, 'bspd_condition_ms': 0}
+         'min_motor_speed_rad_s': 0.0, 'bspd_condition_ms': 0, 'peak_brake_psi': 350.0,
+         'peak_plant_brake': 350.0 / 1500.0}
     s.update(changes)
     return s
 
@@ -56,3 +58,18 @@ def test_trace_round_trips_floats_exactly(tmp_path):
     back = report.read_trace(tmp_path / 'trace.csv')[0]
     assert back['rearU'] == 0.1 + 0.2 and back['dcBusVoltage'] == math.pi
     assert list(back) == list(cosim.COLUMNS)
+
+
+def test_summary_warns_when_the_brake_nears_the_models_full_brake():
+    text = report.summary_text(summary(peak_brake_psi=1050.0, peak_plant_brake=0.7),
+                               cosim.Result(scenario='launch'), {})
+    assert ("WARNING: the brake reached 1050 psi, 70% of the car model's full brake: near "
+            'full brake the model reverses the car') in text
+    # Exactly 2/3 does not warn.
+    at = report.summary_text(summary(peak_brake_psi=1000.0, peak_plant_brake=1000.0 / 1500.0),
+                             cosim.Result(scenario='launch'), {})
+    assert 'WARNING' not in at
+
+
+def test_the_state_plot_has_a_row_for_every_state():
+    assert sorted(report._STATE_AXIS) == sorted(VCU_STATES)
