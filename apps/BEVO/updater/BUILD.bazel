@@ -1,0 +1,113 @@
+load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+
+package(default_visibility = ["//apps/BEVO:__subpackages__"])
+
+exports_files(["updater.py", "oci.py", "package.py"])
+
+py_library(
+    name = "updater_lib",
+    srcs = ["updater.py", "oci.py"],
+    deps = ["//lib/telemetry:contract"],
+    visibility = ["//apps/telemetry/schema_registry:__pkg__"],
+)
+
+py_library(
+    name = "package_lib",
+    srcs = ["package.py"],
+    visibility = ["//apps/telemetry/schema_registry:__pkg__"],
+)
+
+py_binary(
+    name = "updater",
+    srcs = ["updater.py"],
+    deps = [":updater_lib"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+py_binary(
+    name = "package",
+    srcs = ["package.py"],
+)
+
+run_binary(
+    name = "standalone",
+    srcs = ["updater.py", "oci.py", "//lib/telemetry:contract.py"],
+    outs = ["bevo_updater.pyz"],
+    tool = ":package",
+    args = ["updater", "--out", "$@", "--source", "$(location updater.py)", "--oci", "$(location oci.py)", "--contract", "$(location //lib/telemetry:contract.py)"],
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "updater_test",
+    srcs = ["updater_test.py"],
+    deps = [":updater_lib", "//lib/telemetry:testing"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+py_test(
+    name = "package_test",
+    srcs = ["package_test.py"],
+    args = ["$(rootpath :standalone)", "$(rootpath //apps/BEVO:pi_core_metadata_layer)", "$(rootpath //apps/BEVO:pi_core_executables_layer)", "$(rootpath //apps/BEVO:pi_core_image)"],
+    data = [":standalone", "//apps/BEVO:pi_core_metadata_layer", "//apps/BEVO:pi_core_executables_layer", "//apps/BEVO:pi_core_image"],
+    deps = [":updater_lib", "//lib/telemetry:contract", "//apps/telemetry/schema_registry:registry_lib"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+py_test(
+    name = "live_server_test",
+    size = "large",
+    timeout = "long",
+    srcs = ["live_server_test.py"],
+    args = ["$(rootpath :standalone)"],
+    data = [":standalone"],
+    deps = [":updater_lib"],
+    tags = ["manual", "local", "external", "integration"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+_DOCKER_TEST_INPUTS = [
+    "//apps/telemetry/stack/ingest:ingest_load",
+    "//apps/telemetry/stack/kafka:kafka_bridge_load",
+    "//apps/telemetry:kafka_load",
+    "//apps/telemetry:postgres_load",
+    "//apps/telemetry:mqtt_load",
+    "//apps/BEVO:pi_core_metadata_layer",
+    "//apps/BEVO:pi_core_executables_layer",
+    "//apps/telemetry/stack/ingest:common_schema.sql",
+    "//apps/telemetry/stack/ingest:mosquitto.conf",
+    ":standalone",
+    "//apps/telemetry/stack/processors/db_writer:db_writer_load",
+    "//apps/telemetry/schema_registry:release_bundle",
+    "//lib/codegen/telemetry:storage_contract",
+    "//apps/telemetry/stack/ingest:pool_storage_test",
+]
+
+py_test(
+    name = "docker_updater_test",
+    size = "large",
+    timeout = "long",
+    srcs = ["docker_updater_test.py"],
+    args = ["$(rootpath %s)" % label for label in _DOCKER_TEST_INPUTS],
+    data = _DOCKER_TEST_INPUTS + ["//lib/codegen/telemetry:artemis_schema_contract", "//lib/codegen/telemetry:artemis_schema_descriptor", "//lib/codegen/telemetry:can_json"],
+    deps = [":updater_lib", "//apps/telemetry/schema_registry:registry_lib", "//apps/telemetry/schema_registry:catalog_lib", "//apps/telemetry/schema_registry:bundle_lib", "//apps/telemetry/schema_registry:prepare_lib", "//lib/codegen/telemetry:gen_telemetry_lib", "//apps/telemetry/stack/ingest:sensor_decode", requirement("paho-mqtt"), requirement("SQLAlchemy"), requirement("psycopg2-binary")],
+    tags = ["manual", "local", "external", "docker", "integration"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)

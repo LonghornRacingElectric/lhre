@@ -39,10 +39,20 @@ from ament_index_python.packages import get_package_prefix, PackageNotFoundError
 from lhr_cpp import bags, parity
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, LivelinessPolicy, QoSProfile, ReliabilityPolicy
 from rosidl_runtime_py.utilities import get_message
 
 IMPLEMENTATIONS = ('python', 'cpp')
+
+# Node mode publishes every input reliable and transient-local, which offers
+# whatever a subscription asks for: tf2's /tf_static and a latched cone map
+# (safety_node's, track_builder's) want transient-local, and a bag records
+# them all as volatile. The node subscribes before the replay starts, so the
+# history never reaches it late. Liveliness is spelled out (DDS's default)
+# so rclpy's compatibility check can say OK rather than "can't tell".
+INPUT_QOS = QoSProfile(depth=100, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       liveliness=LivelinessPolicy.AUTOMATIC)
 
 
 def clock_state(run=subprocess.run):
@@ -301,13 +311,7 @@ def time_node(command, bag, inputs, output=None, rate=1.0, idle_s=2.0, settle_s=
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         publishers = {}
         for topic in inputs:
-            # tf2 listens to /tf_static transient-local; bags record it volatile.
-            durability = (DurabilityPolicy.TRANSIENT_LOCAL if topic == '/tf_static'
-                          else DurabilityPolicy.VOLATILE)
-            publishers[topic] = node.create_publisher(
-                get_message(types[topic]), topic,
-                QoSProfile(depth=100, reliability=ReliabilityPolicy.RELIABLE,
-                           durability=durability))
+            publishers[topic] = node.create_publisher(get_message(types[topic]), topic, INPUT_QOS)
         spin_until(lambda: all(p.get_subscription_count() for p in publishers.values()),
                    startup_s, f'before subscribing to all of {", ".join(inputs)}')
         if output:

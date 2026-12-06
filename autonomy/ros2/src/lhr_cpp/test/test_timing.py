@@ -14,6 +14,9 @@ import tempfile
 
 from lhr_cpp import bags, timing
 import pytest
+from rclpy.qos import (
+    DurabilityPolicy, LivelinessPolicy, qos_check_compatible, QoSCompatibility, QoSProfile,
+    ReliabilityPolicy)
 from std_msgs.msg import Float64
 
 MS = 1_000_000
@@ -182,6 +185,19 @@ def test_core_mode_leaves_out_messages_the_decoder_refuses(tmp_path):
     samples, messages = timing.time_cores(Picky(clock), [_bag(tmp_path / 'b', 6)], repeats=2,
                                           clock=clock, cpu_clock=clock)
     assert messages == 6 and len(samples['python']['value']['wall']) == 3 * 2
+
+
+@pytest.mark.parametrize('durability', [DurabilityPolicy.VOLATILE,
+                                        DurabilityPolicy.TRANSIENT_LOCAL])
+@pytest.mark.parametrize('reliability', [ReliabilityPolicy.RELIABLE,
+                                         ReliabilityPolicy.BEST_EFFORT])
+def test_node_mode_inputs_reach_any_subscription(durability, reliability):
+    # safety_node takes the cone map transient-local, as the planner does; a
+    # volatile replay never reached it (12/4 on jet-sone).
+    wanted = QoSProfile(depth=1, durability=durability, reliability=reliability,
+                        liveliness=LivelinessPolicy.AUTOMATIC)
+    compatibility, reason = qos_check_compatible(timing.INPUT_QOS, wanted)
+    assert compatibility == QoSCompatibility.OK, reason
 
 
 def test_node_mode_cleans_up_when_the_node_cannot_start(tmp_path, monkeypatch):

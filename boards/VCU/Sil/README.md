@@ -5,7 +5,7 @@ links) driving a car model. Every tick the car model's state reaches the app
 as the sensor voltages and CAN frames the car would give it, and the app's
 `INVERTER_TORQUE_COMMAND`, decoded off the bus, drives the car model. Nothing
 in `App/` knows it is in a simulation. The decision and the alternatives are
-in [ADR-021](../../../docs/architecture/021-vcu-sil-fmu-host.md).
+in [ADR-033](../../../docs/architecture/033-vcu-sil-fmu-host.md).
 
 ```
  scenario (driver, HVC, shutdown loop)

@@ -25,11 +25,19 @@ The DUI is a plain CAN peripheral this year.
 | `:vcu_rtos_test`          | Real FreeRTOS tasks under the simulator port.           |
 | `:control_stall_rtos_test` / `:telemetry_stall_rtos_test` | The same tasks with one stuck: the supervisor stops feeding the watchdog. |
 | `:vcu_sim`                | Scripted drive under the simulator (`bazel run --config=local`). |
+| `:telemetry_can_fixture`  | Deterministic CAN output from the vehicle app for BEVO integration tests. |
 | `:release`                | Vehicle elf/bin/hex for CI artifacts.              |
 | `:vcu_sil_rig`, `:libvcu_sil.so` | Software-in-the-loop: the app driven by a car model ([Sil/](Sil/README.md)). Host only; the `.so` is Linux only. |
 | `:vcu_sil_rig_test`, `:vcu_sil_test` | The SIL rig against the real app (host only), and its C ABI (`:vcu_sil_test`, Linux only). |
 | `:vcu_sil_can_table`      | The CAN spec as a JSON decode table for the SIL's run log. Linux only. |
 | `:vcu_sil_gen_can_table_test` | The decode-table generator, including specs it cannot fully decode. Linux only. |
+
+`telemetry_can_fixture` runs `App::Step()` with the host bench for 900 ms.
+It releases the brake, presses the pedal halfway, then opens the shutdown loop.
+Each output row contains `time_ms,bus_index,can_id,payload_hex` from an actual VCU transmission.
+Bus index 0 means Critical. Bus index 1 means Data Acq.
+The [native BEVO test](../../apps/telemetry/stack/tests/README.md#artemis-native-bevo-integration) replays these frames through acquisition, publishing and storage.
+This fixture uses no hardware or real-time task scheduler.
 
 ## Layout
 

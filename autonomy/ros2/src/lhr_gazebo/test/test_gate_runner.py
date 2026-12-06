@@ -62,6 +62,37 @@ def test_runners_refuse_an_unreadable_stack(tmp_path, content, runner):
     assert 'gate stack' in result.stderr
 
 
+def recorded(runner, tmp_path, extra=None):
+    """Return what the runner's bags would record, and the shell's result."""
+    prefix = runner_prefix() if runner == 'gate' else fault_prefix()
+    env = dict(os.environ, OUT=str(tmp_path))
+    env.pop('RECORD_TOPICS', None)
+    if extra is not None:
+        env['RECORD_TOPICS'] = extra
+    return subprocess.run(['bash', '-c', prefix + '\necho "$TOPICS"'],
+                          env=env, text=True, capture_output=True)
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+def test_record_topics_adds_each_topic_once_to_every_bag(tmp_path, runner):
+    """A port's parity bags need its inputs; the runner's own topics stay."""
+    own = recorded(runner, tmp_path).stdout.split()
+    assert '/clock' in own and '/lhr/imu/data' not in own
+    more = recorded(runner, tmp_path, '/lhr/imu/data /clock /lhr/imu/data')
+    assert more.returncode == 0, more.stderr
+    assert more.stdout.split() == own + ['/lhr/imu/data']
+
+
+@pytest.mark.parametrize('bad', ['lhr/imu/data', '/lhr/imu data?', '/lhr/*'])
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+def test_record_topics_refuses_a_name_that_would_record_nothing(tmp_path, runner, bad):
+    """ros2 bag would skip a relative or malformed name without a word."""
+    result = recorded(runner, tmp_path, bad)
+    assert result.returncode == 2
+    assert result.stdout == ''
+    assert 'RECORD_TOPICS' in result.stderr
+
+
 @pytest.mark.parametrize('style', ['autocross', 'rules_autocross'])
 @pytest.mark.parametrize('baseline', ['0', '1'])
 @pytest.mark.parametrize('imports', ['', 'amz_fsg amz_fsi'])

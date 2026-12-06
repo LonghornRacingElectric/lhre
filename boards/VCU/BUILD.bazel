@@ -43,6 +43,13 @@ alias(
     actual = ":vcu",
 )
 
+alias(
+    name = "telemetry_can_fixture",
+    actual = ":telemetry_can_sim",
+    testonly = True,
+    visibility = ["//apps/telemetry/stack/tests:__pkg__"],
+)
+
 # Software-in-the-loop rig (Sil/README.md). These targets live here, not in a
 # Sil/ package, because :vcu_app is private to this package. They link the
 # bench's LHAL fakes, so they never build for the MCU.
