@@ -20,7 +20,7 @@ flowchart LR
         gnss["LocusLock unit pair<br>RTK GNSS + moving-base heading<br>(second unit unverified)"]
     end
 
-    subgraph jetson["Jetson Orin NX 16 GB — ROS 2 Jazzy"]
+    subgraph jetson["Jetson AGX Orin 64 GB · ROS 2 Jazzy"]
         subgraph drivers["Drivers"]
             dlidar["livox_ros_driver2<br>points + IMU"]
             dcam["zed-ros2-wrapper"]

@@ -18,8 +18,8 @@ a fail.
 | | MVP (10/28) | Sim v2 | Why |
 | --- | --- | --- | --- |
 | Plant | Gazebo's own dynamics | Orion's BobLib FMU drives the Gazebo car; Gazebo only renders sensors ([#202](https://github.com/LonghornRacingElectric/lhre/issues/202), [#203](https://github.com/LonghornRacingElectric/lhre/issues/203)) | Tires, brakes, motor and actuator response come from the real car's model |
-| Braking | Wheels follow the speed command exactly | Regen-only service braking and the spring-brake EBS on the FMU's inputs ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)) | Stop distances mean something |
-| IMU and wheel speeds | Gazebo's noise-free IMU; wheel speeds from the truth pose, no slip | From the FMU, with noise and bias ([#205](https://github.com/LonghornRacingElectric/lhre/issues/205), [#171](https://github.com/LonghornRacingElectric/lhre/issues/171)) | The EKF gets the job it will have on the car |
+| Braking | Wheels follow the speed command exactly | On the FMU's inputs ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199)): service braking capped at 3 m/s² of regen, and the spring-brake EBS, sized just over the 6 m/s² floor, after its 0.2 s reaction, fired by the safety latch, `EMERGENCY` or a lost heartbeat ([brakes](../../ros2/src/lhr_sim_fmu/README.md#brakes)) | Stop distances mean something |
+| IMU and wheel speeds | Gazebo's noise-free IMU; wheel speeds from the truth pose, no slip | From the FMU, with noise and bias ([#205](https://github.com/LonghornRacingElectric/lhre/issues/205), [#171](https://github.com/LonghornRacingElectric/lhre/issues/171)). Until the EKF estimates bias ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)), the gate runs white noise with no IMU startup bias (Gray, 11/29) | The EKF gets the job it will have on the car |
 | LiDAR | VLP-16 grid | `lidar_source:=mid360`, the vendor scan pattern ([#206](https://github.com/LonghornRacingElectric/lhre/issues/206)) | The car's sensor |
 | Cone color | Waived | Camera fusion on ([#206](https://github.com/LonghornRacingElectric/lhre/issues/206)) | Passed 18 of 18 on 11/1; now the default |
 | Autocross courses | Seeds 1 to 5 of a perturbed circle: 155 to 186 m, 7 m minimum radius, no long straights | Rules-compliant courses, extreme but legal scenarios and real competition layouts, all gating ([#211](https://github.com/LonghornRacingElectric/lhre/issues/211), [#212](https://github.com/LonghornRacingElectric/lhre/issues/212), [#213](https://github.com/LonghornRacingElectric/lhre/issues/213)) | The MVP seeds were easier than any legal course, and real events do not follow our generator |
@@ -72,9 +72,11 @@ check, once each.
 
 The real layouts are AMZ's FSG and FSI cone files, imported unchanged. They
 are the closest thing we have to a course someone else designed, and they do
-not respect our generator: FSG is 305 m with a 4.01 m tightest centerline
-radius and 2.95 m narrowest clear width, FSI is 214 m with 4.12 m and 2.82 m,
-both a little inside our rules checker's limits, and FSG's gates are spaced
+not respect our generator: FSG's gate polygon is 308.84 m with 2.95 m
+narrowest clear width; FSI is 217.58 m with 2.82 m clear width. Their
+window-fitted minimum radii are 4.63 m and 4.65 m; see the
+[audit method](../../ros2/src/lhr_gazebo/worlds/competition/README.md#envelope-flags-and-running).
+Both are narrower than our rules checker's limit, and FSG's gates are spaced
 too far apart for the planner's default 4 m step. They gate anyway, on the
 same launch defaults as every other run. The stack has to handle what a real
 course hands it; a course that needs its own parameters is a stack gap, not a
@@ -109,15 +111,15 @@ milestone and is repeated after the fix, never dropped.
 
 ## Fault matrix
 
-Gating in Sim v2, and separate from the 35 gate runs: each of the 9 fault
-cases at `v_max` 3, 5 and 8 m/s, twice each (54 runs), plus 5 clean laps on
-`rules_autocross` seeds 1 to 5, so 59 runs, on the FMU plant with the stack
+Gating in Sim v2, and separate from the 35 gate runs: each of the 11 fault
+cases at `v_max` 3, 5 and 8 m/s, twice each (66 runs), plus 5 clean laps on
+`rules_autocross` seeds 1 to 5, so 71 runs, on the FMU plant with the stack
 above. Run with the [fault tools](../../testing/tools/fault_injection/README.md).
 
 | Check | Threshold |
 | --- | --- |
 | Caught | Every fault trips its expected check, never a different one |
-| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`) | At most the check's timeout plus 0.2 s |
+| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `IMU_STALE`, `WHEEL_STALE`) | At most the check's timeout plus 0.2 s |
 | Trip time, invalid or diverged values (`EKF_DIVERGED`, `CMD_INVALID`, `GEOFENCE`) | At most 0.2 s |
 | Trip time, `STEER_TRACKING` | At most 1.0 s from when the command moves 0.035 rad off the frozen angle: a stuck actuator is invisible until then ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)) |
 | Stop distance | Within d = v(T + 0.2 s) + v²/2a, with T the check's trip-time limit above (not the measured trip time) and a the spring brake's 6 m/s² floor |
@@ -126,10 +128,19 @@ above. Run with the [fault tools](../../testing/tools/fault_injection/README.md)
 
 Using the trip-time limit instead of the measured trip time closes the gap
 the 11/1 matrix showed: a slow check got a longer allowed stop and still
-passed. Two checks have no fault case yet: IMU and wheel-speed dropouts
-([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)) and a dead
-`mission_manager` ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)).
-Each joins the matrix with its check.
+passed. The FMU plant fires its EBS on the latch, coasts for the 0.2 s
+reaction, then brakes with a fixed spring torque sized 5% over the
+6 m/s² floor to cover inertia the model misses. The formula's 0.2 s
+pays for that reaction; message and step latency come out of the margin
+between T and the measured trip time. IMU and wheel-speed dropouts joined the matrix with their checks
+([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)). A dead
+`mission_manager` trips `MISSION_STALE`
+([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)) but has no
+case yet: the Gazebo plant stops the car through `mission_manager` itself, so
+nothing stops it once that node is dead. The FMU plant now stands in for the
+hardware loop the heartbeat feeds, and its EBS should fire on the
+`MISSION_STALE` latch. The case joins after a closed-loop run confirms that
+([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)).
 
 ## Gaps in the sim
 
@@ -152,7 +163,11 @@ Each joins the matrix with its check.
   the [gate tools](../../testing/tools/gate/README.md). The MVP fusion gate
   passed 18 of 18 there at the default timeout on 11/4. The Mac container is
   for development only; its 1.5 s LiDAR timeout does not count for the gate.
-- **Results:** `autonomy/testing/2026-11-14-sim-v2-gate/` per
+- **Results:** the official campaigns ran 11/30 on hil, red-mesa and WSL.
+  The first one ([2026-11-30 Sim v2 gate](../../testing/2026-11-30-sim-v2-gate/README.md))
+  missed two criteria. The final one on main
+  ([2026-11-30 Sim v2 final](../../testing/2026-11-30-sim-v2-final/README.md))
+  passes, with one documented harness rerun. Both follow
   [testing/README.md](../../testing/README.md). Raw recordings go to
   SharePoint.
 

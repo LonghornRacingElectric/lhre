@@ -30,7 +30,9 @@ import argparse
 import math
 from dataclasses import dataclass
 
-from .cosim import BRAKE_PSI_AT_FULL_PLANT_BRAKE, STEP_MS
+# BRAKE_HIGH_FRACTION: the car model reverses the car near its full brake
+# (README). The lint and the run's summary warning share it.
+from .cosim import BRAKE_HIGH_FRACTION, BRAKE_PSI_AT_FULL_PLANT_BRAKE, STEP_MS
 from .firmware import HVC_ENERGIZED, HVC_STATES
 from .scenario import DEFAULTS
 from .scenario_file import (Block, Problem, Ramp, ScenarioError, ScenarioFile, _count, _yaml,
@@ -100,8 +102,6 @@ LOOP_BAND = (round(LOOP_LOW_V - LOOP_MARGIN_V, 2), round(LOOP_HIGH_V + LOOP_MARG
 _LOOP_WHY = (f'within {LOOP_MARGIN_V:g} V of the loop\'s low ({LOOP_LOW_V:.2f} V) or high '
              f'({LOOP_HIGH_V:.2f} V) threshold, or between them, where it reads what it read '
              'before')
-# The car model reverses the car near its full brake (README).
-BRAKE_HIGH_FRACTION = 2.0 / 3.0
 # At or under PEDAL_NONE the pedal asks for no torque; from PEDAL_FULL on,
 # for full-pedal torque.
 PEDAL_NONE = _T['AppsParams::min_travel_deadzone']

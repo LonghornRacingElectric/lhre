@@ -47,6 +47,16 @@ simulation does not validate hardware behavior.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
+## Lookahead on the tightest turns
+
+The lookahead shortens with path curvature,
+`ld_max - lookahead_curvature_gain * |kappa|`. The gain of 9 is sized for
+the rules' 4.5 m minimum radius: from a 5 m maximum it leaves 3 m there.
+The earlier 3 left 4.3 m, nearly the radius, so on a hairpin exit the goal
+point reached the straight about 60 degrees early and the car unwound and
+ran 0.6 m wide. On the 3 m wide `extreme_combined` course that hit the
+outside cone in every lap.
+
 ## Tests
 
 From the built ROS workspace, run `colcon test --packages-select lhr_control
@@ -58,7 +68,10 @@ signed circle curvature and steering, steering saturation, closed-path wrap,
 and degenerate geometry. Speed checks cover the lateral acceleration budget,
 speed clamps, acceleration/deceleration limits, adaptive lookahead, endpoint
 stopping and mission gating. Translated and rotated circles check that steering
-uses the vehicle frame. Existing local-path cases cover short horizons,
+uses the vehicle frame. A kinematic car laps a 4.5 m radius stadium in a 3 m
+lane through the control callback, on the Gazebo launch's speed and
+lookahead settings, and the scorer's body-and-wheel box must stay inside the
+lane in both directions. Existing local-path cases cover short horizons,
 stale/empty paths, forward targets and acceleration from rest.
 
 These tests exercise callbacks directly with ROS messages and captured commands;

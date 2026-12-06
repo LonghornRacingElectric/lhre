@@ -1,0 +1,59 @@
+# perf record -F 999 -g, zoh, 5 s of plant time, aarch64 FMU as built, jet-sone at stock clocks
+# Share of samples by library (self time):
+    84.22%  OrionFMI.so                                             
+     6.25%  python3.12                                              
+     4.00%  libc.so.6                                               
+     2.39%  _multiarray_umath.cpython-312-aarch64-linux-gnu.so      
+     0.89%  libm.so.6                                               
+     0.69%  libsundials_cvode.so.5                                  
+     0.65%  [kernel.kallsyms]                                       
+     0.48%  libz.so.1.3                                             
+     0.15%  libsundials_nvecserial.so.5                             
+     0.14%  etree.cpython-312-aarch64-linux-gnu.so                  
+
+# Inclusive share (children), named functions only, top 45:
+    99.90%     0.00%  [.] __libc_start_call_main                                                                                             -      -            
+    99.90%     0.00%  [.] Py_BytesMain                                                                                                       -      -            
+    99.90%     0.00%  [.] __libc_start_main@@GLIBC_2.34                                                                                      -      -            
+    99.89%     0.00%  [.] _start                                                                                                             -      -            
+    99.82%     0.00%  [.] Py_RunMain                                                                                                         -      -            
+    99.67%     0.00%  [.] PyEval_EvalCode                                                                                                    -      -            
+    99.66%     1.35%  [.] _PyEval_EvalFrameDefault                                                                                           -      -            
+    99.52%     0.00%  [.] _PyRun_SimpleFileObject                                                                                            -      -            
+    99.52%     0.00%  [.] _PyRun_AnyFileObject                                                                                               -      -            
+    89.74%     0.01%  [.] PyObject_Call                                                                                                      -      -            
+    89.40%     0.03%  [.] fmi2DoStep                                                                                                         -      -            
+    86.95%     0.00%  [.] cvode_solver_fmi_step                                                                                              -      -            
+    86.94%     0.03%  [.] CVode                                                                                                              -      -            
+    60.66%     0.09%  [.] solve_linear_system                                                                                                -      -            
+    60.43%     0.32%  [.] OrionFMI_functionODE                                                                                               -      -            
+    60.35%     0.01%  [.] SUNNonlinSolSolve_Newton                                                                                           -      -            
+    60.05%     0.26%  [.] solveLapack                                                                                                        -      -            
+    59.73%     0.03%  [.] cvodeRightHandSideODEFunction                                                                                      -      -            
+    55.35%     0.05%  [.] OrionFMI_eqFunction_19553                                                                                          -      -            
+    51.42%     0.46%  [.] evalJacobian                                                                                                       -      -            
+    49.17%     3.32%  [.] OrionFMI_functionJacLSJac101_column                                                                                -      -            
+    26.34%     0.00%  [.] rootsFunctionCVODE                                                                                                 -      -            
+    26.31%     0.12%  [.] OrionFMI_function_ZeroCrossingsEquations                                                                           -      -            
+    21.98%     0.00%  [.] cvLsSetup                                                                                                          -      -            
+    21.61%     0.00%  [.] cvLsDenseDQJac                                                                                                     -      -            
+    14.72%     0.24%  [.] solve_nonlinear_system                                                                                             -      -            
+    12.48%     0.69%  [.] solveHomotopy                                                                                                      -      -            
+     9.17%     0.03%  [.] _PyObject_MakeTpCall                                                                                               -      -            
+     7.95%     0.08%  [.] wrapper_fvec                                                                                                       -      -            
+     5.76%     0.72%  [.] newtonAlgorithm                                                                                                    -      -            
+     5.12%     2.48%  [.] residualFunc19553                                                                                                  -      -            
+     4.91%     0.02%  [.] _PyObject_Call_Prepend                                                                                             -      -            
+     4.19%     0.21%  [.] wrapper_fvec_der                                                                                                   -      -            
+     3.63%     0.04%  [.] PyObject_Vectorcall                                                                                                -      -            
+     3.02%     1.27%  [.] pool_malloc                                                                                                        -      -            
+     2.82%     0.37%  [.] omc_BobLib_Utilities_Math_Vector_mirrorXZ                                                                          -      -            
+     2.52%     0.05%  [.] dgesv_                                                                                                             -      -            
+     2.33%     0.18%  [.] alloc_real_array                                                                                                   -      -            
+     2.11%     0.71%  [.] generic_array_get                                                                                                  -      -            
+     2.09%     0.02%  [.] PyNumber_Subtract                                                                                                  -      -            
+     1.57%     0.04%  [.] dgetrf_                                                                                                            -      -            
+     1.35%     1.35%  [.] calc_base_index_va                                                                                                 -      -            
+     1.33%     0.42%  [.] array_alloc_scalar_real_array                                                                                      -      -            
+     1.31%     0.00%  [.] PyObject_CallMethodObjArgs                                                                                         -      -            
+     1.31%     0.00%  [.] PyImport_ImportModuleLevelObject                                                                                   -      -            

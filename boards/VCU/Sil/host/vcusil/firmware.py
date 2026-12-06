@@ -11,11 +11,18 @@ from __future__ import annotations
 import ctypes
 from ctypes import POINTER, byref, c_char, c_char_p, c_double, c_int32, c_uint8, c_uint32
 from pathlib import Path
+from typing import Callable
 
-ABI_VERSION = 2
+ABI_VERSION = 3
 
-# lhre VcuStateMachine / HvcState values (lib/spec/types.textproto).
-STATE_DRIVE = 2
+# lhre VcuStateMachine by name (lib/spec/types.textproto). load_library()
+# checks it against the state names in the library.
+VCU_STATES = {'INIT': 0, 'IDLE': 1, 'DRIVE': 2, 'FAULT': 3, 'PRECHARGE': 4, 'TS_ACTIVE': 5,
+              'RTD_WAIT': 6, 'BSPD_TRIPPED': 7}
+STATE_DRIVE = VCU_STATES['DRIVE']
+STATE_FAULT = VCU_STATES['FAULT']
+STATE_BSPD_TRIPPED = VCU_STATES['BSPD_TRIPPED']
+# lhre HvcState values (lib/spec/types.textproto).
 HVC_NOT_ENERGIZED = 0
 HVC_PRECHARGING = 1
 HVC_ENERGIZED = 2
@@ -70,10 +77,11 @@ class Inputs(ctypes.Structure):
 
 
 class Outputs(ctypes.Structure):
+    """What the rig saw in an advance. The firmware's own values are in
+    read_snapshot()."""
     _fields_ = [
         ('struct_size', c_uint32),
         ('now_ms', c_uint32),
-        ('control_ms', c_uint32),
         ('torque_frames', c_uint32),
         ('frames_dropped', c_uint32),
         ('inverter_enable', c_int32),
@@ -81,35 +89,6 @@ class Outputs(ctypes.Structure):
         ('torque_request_nm', c_double),
         ('torque_limit_nm', c_double),
         ('saturated', c_uint32),
-        ('state', c_int32),
-        ('faults', c_uint32),
-        ('primary_fault', c_int32),
-        ('event_mode', c_int32),
-        ('loop_state', c_int32),
-        ('motor_speed_valid', c_int32),
-        ('adc_fresh', c_int32),
-        ('wheel_control_valid', c_int32),
-        ('buzzer', c_int32),
-        ('hard_braking', c_int32),
-        ('pedal_travel', c_double),
-        ('apps1_travel', c_double),
-        ('apps2_travel', c_double),
-        ('bse1_psi', c_double),
-        ('bse2_psi', c_double),
-        ('bse_filtered_psi', c_double),
-        ('bse3_psi', c_double),
-        ('steering_angle_deg', c_double),
-        ('motor_rpm', c_double),
-        ('torque_lookup_nm', c_double),
-        ('torque_derated_nm', c_double),
-        ('torque_power_limited_nm', c_double),
-        ('torque_traction_nm', c_double),
-        ('torque_command_nm', c_double),
-        ('power_w', c_double),
-        ('power_trim_w', c_double),
-        ('soe_pct', c_double),
-        ('wheel_reference_m_s', c_double),
-        ('wheel_drive_slip', c_double),
     ]
 
     def __init__(self):
@@ -232,6 +211,35 @@ def check_mirror(layout: Layout,
         raise FirmwareError('vcu_sil.h and firmware.py disagree:\n  ' + '\n  '.join(problems))
 
 
+def check_states(lib: ctypes.CDLL, states: dict[str, int] = VCU_STATES) -> None:
+    """Raise FirmwareError unless states is the library's VcuStateMachine
+    exactly. Each name must be at its number, and the library must have no
+    state that states does not name."""
+    # vcu_sil_state_name() gives the spec name for 0..255, and "?" for a
+    # number with no state.
+    named = {}
+    for number in range(256):
+        name = lib.vcu_sil_state_name(number).decode()
+        if name != '?':
+            named[name] = number
+    if named != states:
+        raise FirmwareError(f'VcuStateMachine: library {named} != firmware.py {states}')
+
+
+def fault_bits(fault_name: Callable[[int], str]) -> list[str]:
+    """The names of the bits of the faults word, bit 0 first. Bit i is
+    VcuFaultCode i + 1 (faults.hpp). vcu_sil_fault_name() gives "?" after
+    the last code of the spec, so a fault added to the spec needs no change
+    here."""
+    names = []
+    for code in range(1, 33):
+        name = fault_name(code)
+        if name == '?':
+            break
+        names.append(name)
+    return names
+
+
 def snapshot_struct(layout: Layout) -> type[ctypes.Structure]:
     """The vcu_sil_snapshot struct, built from the library's own table so its
     111 fields are never retyped here. Padding is rebuilt from the offsets."""
@@ -263,6 +271,7 @@ def load_library(path: str | Path) -> ctypes.CDLL:
         raise FirmwareError(f'{path} has ABI version {version}, this binding is {ABI_VERSION}')
     layout = library_layout(lib)
     check_mirror(layout)
+    check_states(lib)
     lib.snapshot_struct = snapshot_struct(layout)
     return lib
 

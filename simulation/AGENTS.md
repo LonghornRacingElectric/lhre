@@ -18,7 +18,7 @@ a Bazel package tree
 | Change a vehicle parameter | [edit-vehicle](docs/skills/edit-vehicle/SKILL.md) |
 | Move the BobSim pin | [bump-bobsim](docs/skills/bump-bobsim/SKILL.md) |
 | Use, patch or question BobSim from lhre code | [bobsim-boundary](docs/skills/bobsim-boundary/SKILL.md) |
-| Plan and run study work as a team of subagents | [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md) |
+| Plan and run study work as a team of subagents | [orchestrate-subagents](../docs/skills/orchestrate-subagents/SKILL.md) |
 
 Load every skill that matches your task before you start. An agent that you
 start does the same, and its brief says which skills to load. For a study,
@@ -72,7 +72,9 @@ tool has them. They come from the LHRe knowledge base, not from this repo.
 
 ## Writing
 
-Write docs, comments and study results in Simplified Technical English:
+Write docs, comments and study results in Simplified Technical English.
+Load the [simple-technical-english](../docs/skills/simple-technical-english/SKILL.md)
+skill first. The main rules:
 
 - Use short sentences in active voice. Use one idea per sentence.
 - Use a verb, not a noun form of the action.

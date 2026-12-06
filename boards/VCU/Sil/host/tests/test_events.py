@@ -2,7 +2,7 @@ from fakes import Launch, ToyCar
 from test_cosim import BrakeOnThrottle
 
 from vcusil import cosim, events, scenario_file
-from vcusil.firmware import Firmware
+from vcusil.firmware import STATE_BSPD_TRIPPED, STATE_DRIVE, STATE_FAULT, Firmware
 
 
 def run(lib, scenario, car=None):
@@ -44,7 +44,7 @@ def test_backward_spin_and_saturation_windows_open_and_close():
     rows = []
     for k in range(10):
         row = {c: 0 for c in cosim.COLUMNS}
-        row.update(t_ms=3 * k, fw_state=2, fw_control_ms=3 * k, dcBusVoltage=574.0)
+        row.update(t_ms=3 * k, fw_state=STATE_DRIVE, fw_control_ms=3 * k, dcBusVoltage=574.0)
         if 3 <= k < 5:
             row['motorSpeed'] = -1.0
         if 6 <= k < 8:
@@ -73,7 +73,7 @@ def test_the_bspd_timer_restarts_when_the_condition_breaks():
     rows = []
     for k, hard in enumerate(pattern):
         row = {c: 0 for c in cosim.COLUMNS}
-        row.update(t_ms=3 * k, fw_state=2, fw_control_ms=3 * k, dcBusVoltage=500.0,
+        row.update(t_ms=3 * k, fw_state=STATE_DRIVE, fw_control_ms=3 * k, dcBusVoltage=500.0,
                    dcBusCurrent=20.0, fw_hard_braking=hard)  # 10 kW
         rows.append(row)
     result = cosim.Result(scenario='synthetic', rows=rows)
@@ -114,7 +114,7 @@ def test_marks_after_the_last_row_are_dropped():
     rows = []
     for k in range(10):
         row = {c: 0 for c in cosim.COLUMNS}
-        row.update(t_ms=3 * k, fw_state=2, fw_control_ms=3 * k, dcBusVoltage=574.0)
+        row.update(t_ms=3 * k, fw_state=STATE_DRIVE, fw_control_ms=3 * k, dcBusVoltage=574.0)
         rows.append(row)
     result = cosim.Result(scenario='synthetic', rows=rows, status='plant_failed',
                           failure='step 9: boom')
@@ -127,3 +127,15 @@ def test_marks_after_the_last_row_are_dropped():
         (27, 'model.failure', 'car model failed: step 9: boom')]
     assert not [e for e in events.derive(cosim.Result(scenario='x'), str, str, str,
                                          marks=[('a', 0, 0)]) if e.name == 'scenario']
+
+
+def test_fault_and_bspd_tripped_are_errors():
+    rows = []
+    for k, state in enumerate((STATE_DRIVE, STATE_FAULT, STATE_DRIVE, STATE_BSPD_TRIPPED)):
+        row = {c: 0 for c in cosim.COLUMNS}
+        row.update(t_ms=3 * k, fw_state=state, fw_control_ms=3 * k)
+        rows.append(row)
+    marks = events.derive(cosim.Result(scenario='x', rows=rows), str, str, str)
+    assert [(e.t_ms, e.level, e.message) for e in marks if e.name == 'vcu.state'] == [
+        (0, events.INFO, 'start -> 2'), (3, events.ERROR, '2 -> 3'),
+        (6, events.INFO, '3 -> 2'), (9, events.ERROR, '2 -> 7')]

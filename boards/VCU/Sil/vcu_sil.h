@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define VCU_SIL_ABI_VERSION 2
+#define VCU_SIL_ABI_VERSION 3
 
 enum {
   VCU_SIL_OK = 0,
@@ -76,11 +76,12 @@ typedef struct {
   double max_cell_v;
 } vcu_sil_inputs;
 
-/* The firmware's view after the last 1 ms pass of an advance. */
+/* What the rig saw during an advance: its clock, the inverter's decoded
+ * torque command, frame counts and saturation. What the firmware computed is
+ * in vcu_sil_snapshot: read it with vcu_sil_read_snapshot(). */
 typedef struct {
   uint32_t struct_size;
   uint32_t now_ms;         /* simulated time after the advance */
-  uint32_t control_ms;     /* time of the last control tick */
   uint32_t torque_frames;  /* INVERTER_TORQUE_COMMAND frames this advance */
   uint32_t frames_dropped; /* captured frames lost to the buffer limit, ever */
   /* Last INVERTER_TORQUE_COMMAND of the advance, decoded from the bus */
@@ -89,36 +90,6 @@ typedef struct {
   double torque_request_nm;
   double torque_limit_nm;
   uint32_t saturated; /* VCU_SIL_SAT_* bits */
-  /* Firmware internals from the control snapshot */
-  int32_t state;         /* lhre VcuStateMachine */
-  uint32_t faults;       /* bit i is lhre VcuFaultCode i + 1 */
-  int32_t primary_fault; /* lhre VcuFaultCode */
-  int32_t event_mode;
-  int32_t loop_state; /* lhre ShutdownLoopState */
-  int32_t motor_speed_valid;
-  int32_t adc_fresh;
-  int32_t wheel_control_valid;
-  int32_t buzzer;
-  int32_t hard_braking; /* BSPD comparator pin, as the firmware read it */
-  double pedal_travel;  /* filtered, after the deadzone: the torque input */
-  double apps1_travel;
-  double apps2_travel;
-  double bse1_psi;
-  double bse2_psi;
-  double bse_filtered_psi;
-  double bse3_psi;
-  double steering_angle_deg;
-  double motor_rpm;
-  double torque_lookup_nm;
-  double torque_derated_nm;
-  double torque_power_limited_nm;
-  double torque_traction_nm;
-  double torque_command_nm; /* before frame rounding */
-  double power_w;           /* inverter-reported V x I */
-  double power_trim_w;
-  double soe_pct;
-  double wheel_reference_m_s;
-  double wheel_drive_slip;
 } vcu_sil_outputs;
 
 /* Everything the firmware's control tick published (ControlSnapshot), field
@@ -127,7 +98,7 @@ typedef struct {
 typedef struct {
   uint32_t struct_size;
   /* Status */
-  uint32_t now_ms;
+  uint32_t now_ms; /* time of the control tick, not the end of the advance */
   int32_t state;
   /* The last transition's reason as an id for vcu_sil_transition_reason():
    * the first state-machine table row with that text, so two transitions
@@ -292,7 +263,10 @@ int32_t vcu_sil_create(const vcu_sil_config* config, vcu_sil_handle** out);
 void vcu_sil_destroy(vcu_sil_handle* handle);
 
 /* Runs `ms` 1 ms passes (1..1000) with `inputs` held. VCU_SIL_ERR_INTERNAL
- * means the handle is unusable; destroy it. */
+ * means the handle is unusable. After it, vcu_sil_advance(),
+ * vcu_sil_read_snapshot() and vcu_sil_read_frames() return
+ * VCU_SIL_ERR_INTERNAL. vcu_sil_read_console() still works, so the host can
+ * save the firmware's log. Destroy the handle. */
 int32_t vcu_sil_advance(vcu_sil_handle* handle, const vcu_sil_inputs* inputs,
                         uint32_t ms, vcu_sil_outputs* outputs);
 

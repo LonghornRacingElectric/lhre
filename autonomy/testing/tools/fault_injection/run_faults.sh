@@ -7,12 +7,14 @@
 # from fault_injector. Bags go to $OUT/bags (never into git,
 # see testing/README.md) and analyze_run.py writes one row per run to
 # $OUT/results.csv (a rerun replaces its row); summarize.py turns that into
-# $OUT/summary.md.
+# $OUT/summary.md. The defaults are the Sim v2 fault matrix, on the FMU plant
+# that stack.args selects (the gate README says what a run needs).
 #
 #   ../testing/tools/fault_injection/run_faults.sh
 #   CASES="ekf_kill lidar_drop" SPEEDS=5 REPEATS=1 CLEAN_SEEDS= \
 #       ../testing/tools/fault_injection/run_faults.sh
-#   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (#123)
+#   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (#123), diagnostic only
+#   RECORD_TOPICS="/lhr/imu/data /lhr/mission/reset" ...  # more topics in every bag
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROS2=$(cd "$HERE/../../../ros2" && pwd)
@@ -20,23 +22,38 @@ source "$HERE/../gate/stack.sh"
 STACK=$(gate_stack) || exit 2
 
 # Empty means none, like CLEAN_SEEDS: CASES= runs only the clean laps.
-CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze geofence"}
+CASES=${CASES-"ekf_kill controller_kill controller_pause odom_nan odom_spike lidar_drop cmd_nan steer_freeze imu_drop wheel_drop geofence"}
 SPEEDS=${SPEEDS:-"3 5 8"}
 REPEATS=${REPEATS:-2}
-CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean autocross laps: false trips
+CLEAN_SEEDS=${CLEAN_SEEDS-"1 2 3 4 5"}   # clean laps: false trips
 TRACK=${TRACK:-oval}
-CLEAN_TRACK=${CLEAN_TRACK:-autocross}
+CLEAN_TRACK=${CLEAN_TRACK:-rules_autocross}  # the Sim v2 courses; autocross for the MVP's
 AFTER=${AFTER:-25}          # fault starts this many sim seconds after DRIVING
+AT_SPEED=${AT_SPEED:-0.92}  # ...and once the car is at this share of v_max
 RUN_S=${RUN_S:-60}          # sim seconds per faulted run
-CLEAN_S=${CLEAN_S:-150}     # sim seconds per clean lap
+CLEAN_S=${CLEAN_S:-180}     # sim seconds per clean lap: the gate's cap on the same courses
 HANG_S=${HANG_S:-60}        # wall seconds of a stopped /clock: hung (#227)
 FENCE=${FENCE:-20}          # geofence case: radius well inside the track
 OUT=${OUT:-$HOME/lhr-test-data/$(date +%F)-fault-injection}
 EXTRA=${EXTRA:-}
+# awk reads a typo such as 0,95 as 0, which would silently turn the gate off.
+if ! [[ $AT_SPEED =~ ^[0-9]*\.?[0-9]+$ ]] \
+        || ! awk -v f="$AT_SPEED" 'BEGIN { exit !(f <= 1) }'; then
+    echo "run_faults: AT_SPEED must be a number from 0 to 1 (0 fires on time alone), got '$AT_SPEED'" >&2
+    exit 2
+fi
+if [ -n "$EXTRA" ]; then
+    # No run gets its own settings in the Sim v2 criteria. analyze_run.py
+    # records EXTRA on every row, so none of them can pass.
+    echo "run_faults: EXTRA is set, so this campaign is diagnostic and cannot pass acceptance" >&2
+fi
 
 TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/vehicle/cmd /lhr/sim/fault
-/lhr/vehicle/steering_measured"
+/lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs
+/lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/sim/fmu_pose_lag"
+TOPICS=$(recorded_topics "$TOPICS") || exit 2
 mkdir -p "$OUT/bags"
 failed=''
 
@@ -77,6 +94,12 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
     local id=$1 kind=$2 track=$3 seed=$4 vmax=$5 secs=$6
     shift 6
     local bag="$OUT/bags/$id"
+    local metrics=false
+    local watch_args=()
+    if [ "$kind" = clean ]; then
+        metrics=true
+        watch_args=(--settle 2)
+    fi
     echo "=== $id"
     local world
     if ! world=$(world_for "$track" "$seed"); then
@@ -88,19 +111,20 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
     ros2 bag record -s mcap -o "$bag" --topics $TOPICS \
         > "$OUT/bags/$id.record.log" 2>&1 &
     local rec=$!
-    # Metrics off: a finished lap ends the mission (#132) and safety only
-    # arms in READY and DRIVING, so a fault after the first lap would score
-    # missed. An 8 m/s oval lap is shorter than AFTER. setsid gives the
-    # launch its own process group for stop_launch.
-    setsid ros2 launch lhr_gazebo gazebo_demo.launch.py \
+    # Only clean runs need metrics. During fault trials the mission must
+    # stay armed after the first lap so delayed faults still take effect.
+    local launch_args=(
         gui:=false rviz:=false track_style:="$track" seed:="$seed" \
-        v_max:="$vmax" ${world:+"$world"} enable_metrics:=false \
-        $EXTRA "$@" > "$OUT/bags/$id.launch.log" 2>&1 &
+        v_max:="$vmax" ${world:+"$world"} $EXTRA "$@" enable_metrics:="$metrics" \
+        output_csv:="$bag.metrics.csv")
+    printf '%s\n' "${launch_args[@]}" > "$bag.args.txt"
+    setsid ros2 launch lhr_gazebo gazebo_demo.launch.py "${launch_args[@]}" \
+        > "$bag.launch.log" 2>&1 &
     local launch=$!
-    # The run lasts $secs sim seconds however slow the machine; only a
-    # stopped /clock ends it early, as hung.
+    # Fault trials run to the sim-time cap. Clean runs settle after the
+    # mission ends. A stopped /clock is a hung run.
     local code=0
-    python3 "$HERE/../gate/watch_run.py" --cap "$secs" --hang "$HANG_S" \
+    python3 "$HERE/../gate/watch_run.py" --cap "$secs" --hang "$HANG_S" "${watch_args[@]}" \
         --pid "$launch" --out "$OUT/bags/$id.end.txt" || code=$?
     # A background job ignores SIGINT in a non-interactive shell; TERM is
     # what makes the recorder close the bag.
@@ -114,20 +138,24 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
     fi
     python3 "$HERE/analyze_run.py" "$bag" --id "$id" --case "$kind" \
         --track "$track" --seed "$seed" --v-max "$vmax" --fence "$FENCE" \
-        --end "$OUT/bags/$id.end.txt" --csv "$OUT/results.csv" \
-        || failed="$failed $id"
+        --end "$bag.end.txt" --launch-args "$bag.args.txt" --extra="$EXTRA" \
+        --csv "$OUT/results.csv" || failed="$failed $id"
 }
 
 plan() {  # one line per run: id kind track seed v_max seconds, then launch arguments
-    local kind v r s args
+    local kind v r s args gate
     for kind in $CASES; do
         for v in $SPEEDS; do
+            # The fault also waits for the car to be at its tier's speed:
+            # on the oval a time alone landed the 8 m/s tier in a corner (#207).
+            gate="fault_min_speed_mps:=$(awk -v v="$v" -v f="$AT_SPEED" 'BEGIN { print v * f }')"
             for r in $(seq 1 "$REPEATS"); do
                 case $kind in
+                    # Not an injection: the car trips where it crosses the fence.
                     geofence) args="safety_geofence_radius_m:=$FENCE" ;;
                     controller_pause)
-                        args="fault:=$kind fault_after_s:=$AFTER fault_duration_s:=3" ;;
-                    *) args="fault:=$kind fault_after_s:=$AFTER" ;;
+                        args="fault:=$kind fault_after_s:=$AFTER $gate fault_duration_s:=3" ;;
+                    *) args="fault:=$kind fault_after_s:=$AFTER $gate" ;;
                 esac
                 echo "${kind}_v${v}_r${r} $kind $TRACK 1 $v $RUN_S $STACK $args"
             done
@@ -139,14 +167,20 @@ plan() {  # one line per run: id kind track seed v_max seconds, then launch argu
 }
 
 # The campaign. Tests load the functions above without running it.
+PLAN=$(checked_plan) || exit 2
+printf '%s\n' "$PLAN" | cut -d' ' -f1 > "$OUT/expected.txt"
 cleanup
 while read -r id kind track seed v secs args <&3; do
     # $args is split on purpose: one launch argument per word.
     one_run "$id" "$kind" "$track" "$seed" "$v" "$secs" $args
-done 3< <(plan)
-python3 "$HERE/summarize.py" "$OUT/results.csv" > "$OUT/summary.md"
+done 3<<< "$PLAN"
+status=0
+python3 "$HERE/summarize.py" "$OUT/results.csv" --expected "$OUT/expected.txt" \
+    > "$OUT/summary.md" || status=1
 if [ -n "$failed" ]; then
+    status=1
     printf '\nRuns with no world or a failed analysis:%s\n' "$failed" \
         >> "$OUT/summary.md"
 fi
 cat "$OUT/summary.md"
+exit "$status"

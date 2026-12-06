@@ -6,12 +6,13 @@ import csv
 import json
 from pathlib import Path
 
-from .cosim import BSPD_TRIP_MS, COLUMNS, STEP_MS, Result
+from .cosim import BRAKE_HIGH_FRACTION, BSPD_POWER_W, BSPD_TRIP_MS, COLUMNS, STEP_MS, Result
+from .firmware import VCU_STATES
 
-# VcuStateMachine values in startup order, so the state plot climbs as the
-# car powers up: (value, wire name).
-_STATE_AXIS = ((0, 'INIT'), (1, 'IDLE'), (4, 'PRECHARGE'), (5, 'TS_ACTIVE'), (6, 'RTD_WAIT'),
-               (2, 'DRIVE'), (3, 'FAULT'), (7, 'BSPD_TRIPPED'))
+# VcuStateMachine in startup order, so the state plot climbs as the car
+# powers up.
+_STATE_AXIS = ('INIT', 'IDLE', 'PRECHARGE', 'TS_ACTIVE', 'RTD_WAIT', 'DRIVE', 'FAULT',
+               'BSPD_TRIPPED')
 
 
 def _cell(value) -> object:
@@ -86,9 +87,9 @@ def plot(result: Result, path: Path, title: str) -> None:
     pedals.set_ylabel('0..1')
     pedals.legend(loc='upper right')
 
-    position = {value: i for i, (value, _) in enumerate(_STATE_AXIS)}
+    position = {VCU_STATES[name]: i for i, name in enumerate(_STATE_AXIS)}
     state.step(t, [position[int(r['fw_state'])] for r in rows], where='post', color='C3')
-    state.set_yticks(range(len(_STATE_AXIS)), [name for _, name in _STATE_AXIS])
+    state.set_yticks(range(len(_STATE_AXIS)), _STATE_AXIS)
     state.set_ylabel('VCU state')
     state.set_xlabel('time (s)')
 
@@ -123,8 +124,14 @@ def summary_text(summary: dict[str, object], result: Result, meta: dict[str, obj
         ]
         if summary['bspd_condition_ms'] >= BSPD_TRIP_MS:
             lines.append(
-                f'  WARNING: hard braking with more than 5 kW for {summary["bspd_condition_ms"]} '
-                f'ms: the car\'s BSPD would have tripped; the SIL does not model it')
+                f'  WARNING: hard braking with more than {BSPD_POWER_W / 1e3:g} kW for '
+                f'{summary["bspd_condition_ms"]} ms: the car\'s BSPD would have tripped; the SIL '
+                'does not model it')
+        if summary['peak_plant_brake'] > BRAKE_HIGH_FRACTION:
+            lines.append(
+                f'  WARNING: the brake reached {summary["peak_brake_psi"]:g} psi, '
+                f'{summary["peak_plant_brake"]:.0%} of the car model\'s full brake: near full '
+                'brake the model reverses the car')
         spin = summary['backward_spin']
         if spin['rows']:
             lines.append(

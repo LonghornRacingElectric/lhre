@@ -3,8 +3,9 @@
 #
 # Run from autonomy/ros2 after ./scripts/build.sh, on Ubuntu or inside the
 # Docker container. Every gate run launches with the gate stack in
-# stack.args, which run_faults.sh shares (#237): perception:=lidar
-# estimator:=ekf with safety on, the Mid-360 caster and stereo camera fusion.
+# stack.args, which run_faults.sh shares (#237): the FMU plant,
+# perception:=lidar estimator:=ekf with safety on, the Mid-360 caster and
+# stereo camera fusion. The FMU needs its artifact, BobSim and fmpy (README).
 # Lap time is scored against a reference lap computed from the course (#232).
 # BASELINE=1 adds one truth-stack run per seed (perception:=sim
 # estimator:=truth) for comparison only, and names its own arguments. A run
@@ -16,6 +17,7 @@
 #   ../testing/tools/gate/run_gate.sh
 #   SEEDS=1 REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=1 ../testing/tools/gate/run_gate.sh
 #   EXTRA="safety_lidar_timeout_s:=1.5" ...   # CPU-rendered machines (see the gate README)
+#   RECORD_TOPICS="/lhr/imu/data /lhr/mission/reset" ...  # more topics in every bag
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -24,12 +26,36 @@ REPEATS=${REPEATS:-3}
 ACCEL_REPEATS=${ACCEL_REPEATS-3}   # empty or 0 skips acceleration
 SKIDPAD_REPEATS=${SKIDPAD_REPEATS-3}  # empty or 0 skips skidpad
 BASELINE=${BASELINE:-0}            # 1 adds the truth-stack runs, for comparison
+IMU_SEED=${IMU_SEED:-1}            # first Gazebo draw; each gated run increments it
+if ! [[ $IMU_SEED =~ ^[0-9]+$ ]] || [ "${#IMU_SEED}" -gt 10 ]; then
+    echo "IMU_SEED must be an unsigned 32-bit integer" >&2
+    exit 2
+fi
+IMU_SEED=$((10#$IMU_SEED))
+if [ "$IMU_SEED" -gt 4294967295 ]; then
+    echo "IMU_SEED must be an unsigned 32-bit integer" >&2
+    exit 2
+fi
 RUN_S=${RUN_S:-180}                # sim-second cap per run
 SETTLE_S=${SETTLE_S:-5}            # sim seconds recorded after FINISHED
 HANG_S=${HANG_S:-60}               # wall seconds of a stopped /clock: hung
 OUT=${OUT:-$HOME/lhr-test-data/$(date +%F)-mid360-fusion-gate}
 EXTRA=${EXTRA:-}
 TRACK_STYLE=${TRACK_STYLE:-autocross}
+REAL_TRACKS=${REAL_TRACKS:-}       # opt-in fixed imported layouts, seed 1
+REAL_REPEATS=${REAL_REPEATS-1}     # Sim v2 runs each imported layout once
+EXTREMES=${EXTREMES-}
+EXTREME_REPEATS=${EXTREME_REPEATS-1}
+ALLOW_NONCOMPLIANT=${ALLOW_NONCOMPLIANT:-0}
+PLAN_ONLY=${PLAN_ONLY:-0}         # print the audited matrix, do not launch or clean up
+if [[ ! "$REAL_REPEATS" =~ ^[0-9]+$ ]]; then
+    echo 'REAL_REPEATS must be a nonnegative integer' >&2
+    exit 2
+fi
+if [[ ! "$EXTREME_REPEATS" =~ ^[0-9]+$ ]]; then
+    echo 'EXTREME_REPEATS must be a nonnegative integer' >&2
+    exit 2
+fi
 case "$TRACK_STYLE" in
     autocross|rules_autocross) ;;
     *) echo "unsupported gate TRACK_STYLE=$TRACK_STYLE" >&2; exit 2 ;;
@@ -37,10 +63,30 @@ esac
 ROS2=$(cd "$HERE/../../../ros2" && pwd)
 source "$HERE/stack.sh"
 STACK=$(gate_stack) || exit 2
+if [ -n "$EXTREMES" ]; then
+    NAMED_STYLES=$(python3 -c 'from lhr_trackgen.extreme_autocross import SCENARIOS; print(" ".join(SCENARIOS))') || exit 2
+    [ "$EXTREMES" = all ] && EXTREMES=$NAMED_STYLES
+    for style in $EXTREMES; do
+        case " $NAMED_STYLES " in
+            *" $style "*) ;;
+            *) echo "unsupported extreme course $style" >&2; exit 2 ;;
+        esac
+    done
+fi
+
+# Validate imported references before creating output or stopping any processes.
+AUDIT='{}'
+if [ -n "$REAL_TRACKS" ]; then
+    audit_args=()
+    [ "$ALLOW_NONCOMPLIANT" = 1 ] && audit_args+=(--allow-noncompliant)
+    AUDIT=$(python3 -m lhr_gazebo.imported_tracks "${audit_args[@]}" $REAL_TRACKS) || exit 2
+fi
 
 TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_complete
-/lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status"
-mkdir -p "$OUT/runs"
+/lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs
+/lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
+/lhr/sim/fmu_pose_lag"
+TOPICS=$(recorded_topics "$TOPICS") || exit 2
 
 REC='' LAUNCH='' WATCH=''
 
@@ -128,20 +174,45 @@ one_run() {  # id [launch args...]
 plan() {  # one line per run: the id, then its launch arguments
     # The truth baseline is the one run that opts out of the gate stack.
     local truth='perception:=sim estimator:=truth safety:=true lidar_source:=gazebo enable_stereo_camera:=false enable_camera_lidar_fusion:=false'
+    local imu_seed=$IMU_SEED
     for s in $SEEDS; do
         if [ "$BASELINE" != 0 ]; then
             echo "baseline_${TRACK_STYLE}_s$s track_style:=$TRACK_STYLE seed:=$s $truth"
         fi
         for r in $(seq 1 "$REPEATS"); do
-            echo "${TRACK_STYLE}_s${s}_r$r track_style:=$TRACK_STYLE seed:=$s $STACK"
+            [ "$imu_seed" -le 4294967295 ] || return 2
+            echo "${TRACK_STYLE}_s${s}_r$r track_style:=$TRACK_STYLE seed:=$s $STACK imu_seed:=$imu_seed"
+            imu_seed=$((imu_seed + 1))
+        done
+    done
+    for style in $EXTREMES $REAL_TRACKS; do
+        local acknowledge=''
+        local repeats=$EXTREME_REPEATS
+        case " $REAL_TRACKS " in
+            *" $style "*)
+                repeats=$REAL_REPEATS
+                [ "$ALLOW_NONCOMPLIANT" = 1 ] && acknowledge='allow_noncompliant_track:=true'
+                ;;
+        esac
+        if [ "$BASELINE" != 0 ]; then
+            echo "baseline_${style}_s1 track_style:=$style seed:=1 $truth $acknowledge"
+        fi
+        for r in $(seq 1 "$repeats"); do
+            [ "$imu_seed" -le 4294967295 ] || return 2
+            echo "${style}_s1_r$r track_style:=$style seed:=1 $STACK $acknowledge imu_seed:=$imu_seed"
+            imu_seed=$((imu_seed + 1))
         done
     done
     for r in $(seq 1 "${ACCEL_REPEATS:-0}"); do
-        echo "acceleration_r$r track_style:=acceleration $STACK"
+        [ "$imu_seed" -le 4294967295 ] || return 2
+        echo "acceleration_r$r track_style:=acceleration $STACK imu_seed:=$imu_seed"
+        imu_seed=$((imu_seed + 1))
     done
     if [ -e "$SKIDPAD_WORLD" ]; then
         for r in $(seq 1 "${SKIDPAD_REPEATS:-0}"); do
-            echo "skidpad_r$r track_style:=skidpad mission:=skidpad $STACK"
+            [ "$imu_seed" -le 4294967295 ] || return 2
+            echo "skidpad_r$r track_style:=skidpad mission:=skidpad $STACK imu_seed:=$imu_seed"
+            imu_seed=$((imu_seed + 1))
         done
     fi
 }
@@ -150,6 +221,12 @@ plan() {  # one line per run: the id, then its launch arguments
 # criteria record it as a waiver, which the summary states, not as missing
 # runs.
 SKIDPAD_WORLD=$HERE/../../../ros2/src/lhr_gazebo/worlds/skidpad_seed1.sdf
+if [ "$PLAN_ONLY" = 1 ]; then
+    checked_plan || exit 2
+    exit 0
+fi
+mkdir -p "$OUT/runs"
+printf '%s\n' "$AUDIT" > "$OUT/course_audits.json"
 {
     if [ "${SKIDPAD_REPEATS:-0}" != 0 ] && [ ! -e "$SKIDPAD_WORLD" ]; then
         echo "skidpad: no skidpad_seed1.sdf world in this checkout (#114)"
@@ -157,10 +234,12 @@ SKIDPAD_WORLD=$HERE/../../../ros2/src/lhr_gazebo/worlds/skidpad_seed1.sdf
 } > "$OUT/waived.txt"
 
 # The scorer fails every planned run with no result, so a campaign that was
-# cut short can never read as a pass.
-plan | cut -d' ' -f1 > "$OUT/expected.txt"
+# cut short can never read as a pass. That only holds if the plan itself
+# was not cut short, which checked_plan (stack.sh) makes sure of.
+PLAN=$(checked_plan) || exit 2
+printf '%s\n' "$PLAN" | cut -d' ' -f1 > "$OUT/expected.txt"
 cleanup
 while read -r id args <&3; do
     one_run "$id" $args
-done 3< <(plan)
+done 3<<< "$PLAN"
 python3 "$HERE/score_gate.py" "$OUT"

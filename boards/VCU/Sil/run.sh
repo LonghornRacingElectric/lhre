@@ -32,7 +32,7 @@ repo="$(cd "$here/../../.." && pwd -P)"
 image=lhre-vcu-sil:local
 viewer=ghcr.io/lichtblick-suite/lichtblick:1.30.0@sha256:25333a8f57737c8c5866abf75670b8dcf2ed6c2cb5ce3d64f3c63f210a5177e9
 min_free_gb=10
-targets="//boards/VCU:libvcu_sil.so //boards/VCU:vcu_sil_can_table"
+targets="//boards/VCU:libvcu_sil.so //lib/codegen/can_table:can_table"
 
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
 die() { echo "run.sh: $*" >&2; exit 2; }
@@ -101,16 +101,11 @@ container_scenario() {
   printf '/work/lhre/%s\n' "${abs#"$repo/"}"
 }
 
-if [[ "$mode" != check ]]; then
-  free_kb="$(df -Pk "$here" | awk 'NR == 2 { print $4 }')"
-  ((free_kb > min_free_gb * 1024 * 1024)) ||
-    die "less than ${min_free_gb} GB free; the Bazel cache needs room (docker system df shows what to prune)"
-fi
-
 # One cache per host user: a volume's files belong to whoever created it.
+cache_volume="lhre-sil-bazel-$(id -u)"
 mounts=(
   -v "$repo:/work/lhre:ro"
-  -v "lhre-sil-bazel-$(id -u):/home/dev/.cache/bazel"
+  -v "$cache_volume:/home/dev/.cache/bazel"
   -v "lhre-sil-bazelisk-$(id -u):/home/dev/.cache/bazelisk"
 )
 fmu_in_container=""
@@ -124,10 +119,44 @@ elif [[ "$mode" == run ]]; then
   die "--fmu PATH (or VCU_SIL_FMU) is required"
 fi
 
-docker build --quiet --tag "$image" \
-  --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
-  --file "$here/Dockerfile" "$here/host" >/dev/null ||
-  die "the SIL image did not build (rerun without --quiet in run.sh to see why)"
+# The Bazel cache is in a Docker volume. Measure the disk that holds it from
+# a container that mounts it at the same path as the build, so a new volume
+# gets the same owner. On macOS, that disk is a disk image in Docker's VM.
+# The image grows into the free space of the Mac's disk, and a full Mac disk
+# stops the VM. So on macOS, measure the Mac's disk too.
+available_kb() { awk 'NR == 2 && $4 ~ /^[0-9]+$/ { print $4 }'; }
+need_room() {
+  local kb
+  kb="$(docker run --rm --entrypoint df -v "$cache_volume:/home/dev/.cache/bazel" "$image" \
+    -Pk /home/dev/.cache/bazel | available_kb)" && [[ -n "$kb" ]] ||
+    die "cannot measure the free space for the Bazel cache volume $cache_volume"
+  ((kb > min_free_gb * 1024 * 1024)) ||
+    die "less than ${min_free_gb} GB free on Docker's disk, which holds the Bazel cache volume $cache_volume (docker system df shows what to prune)"
+  [[ "$(uname -s)" == Darwin ]] || return 0
+  kb="$(df -Pk "${HOME:-/}" | available_kb)" && [[ -n "$kb" ]] ||
+    die "cannot measure the free space on this Mac's disk"
+  ((kb > min_free_gb * 1024 * 1024)) ||
+    die "less than ${min_free_gb} GB free on this Mac's disk, which Docker's disk image grows into"
+}
+build_image() {
+  docker build --quiet --tag "$image" \
+    --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+    --file "$here/Dockerfile" "$here/host" >/dev/null ||
+    die "the SIL image did not build (rerun without --quiet in run.sh to see why)"
+}
+# need_room runs df in the SIL image. If an earlier image is there, measure
+# before the build, so a full disk stops run.sh before a rebuild. A first
+# build has no image to measure from, so it measures after the build.
+# --check builds no firmware, so it needs no room for the Bazel cache.
+if [[ "$mode" == check ]]; then
+  build_image
+elif docker image inspect "$image" >/dev/null 2>&1; then
+  need_room
+  build_image
+else
+  build_image
+  need_room
+fi
 
 if [[ "$mode" == check ]]; then
   args=()
@@ -143,12 +172,12 @@ if [[ "$mode" == test ]]; then
     -e TARGETS="$targets" "$image" bash -c '
     set -euo pipefail
     bazel test --config=local --symlink_prefix=/ --test_output=errors \
-      //boards/VCU:vcu_sil_rig_test //boards/VCU:vcu_sil_test \
-      //boards/VCU:vcu_sil_gen_can_table_test
+      //boards/VCU:vcu_sil_rig_test //boards/VCU:vcu_sil_test //boards/VCU:vcu_sil_handle_test \
+      //lib/codegen/can_table:gen_can_table_test
     bazel build --config=local --symlink_prefix=/ $TARGETS
     bin="$(bazel info --config=local bazel-bin)"
     export VCU_SIL_LIB="$bin/boards/VCU/libvcu_sil.so"
-    export VCU_SIL_CAN_TABLE="$bin/boards/VCU/vcu_sil_can.json"
+    export VCU_SIL_CAN_TABLE="$bin/lib/codegen/can_table/can_table.json"
     cd /work/lhre/boards/VCU/Sil/host
     exec python3 -m pytest -p no:cacheprovider -q tests "$@"
   ' run.sh "${pass[@]+"${pass[@]}"}"
@@ -183,7 +212,7 @@ docker run --rm "${mounts[@]}" -v "$out:/out" -e TARGETS="$targets" "$image" bas
   bin="$(bazel info --config=local bazel-bin)" || exit 2
   cd /work/lhre/boards/VCU/Sil/host
   exec python3 -m vcusil --lib "$bin/boards/VCU/libvcu_sil.so" \
-    --can-table "$bin/boards/VCU/vcu_sil_can.json" --fmu "$fmu" --out /out \
+    --can-table "$bin/lib/codegen/can_table/can_table.json" --fmu "$fmu" --out /out \
     --scenario "$scenario" "$@"
 ' run.sh "$fmu_in_container" "$scenario_c" "${pass[@]+"${pass[@]}"}" || status=$?
 # vcusil exits 0, 1 or 2; any other status (docker, a signal) is the harness.

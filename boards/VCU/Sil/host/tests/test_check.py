@@ -622,7 +622,7 @@ def test_band_edges_bracket_the_firmware(lib):
     assert (round(lo), round(hi)) == (506, 556)
     steps = _settle(lib, [('brake_psi', 0.0), ('brake_psi', lo), ('brake_psi', hi),
                           ('brake_psi', lo)])
-    assert [out.hard_braking for out, _ in steps] == [0, 0, 1, 0]
+    assert [snap['din_hard_braking'] for _, snap in steps] == [0, 0, 1, 0]
     lo, hi, _ = check.BRAKE_BANDS[1]
     assert (lo, hi) == (225.0, 325.0)
     steps = _settle(lib, [('brake_psi', 0.0), ('brake_psi', lo), ('brake_psi', hi),
@@ -632,12 +632,12 @@ def test_band_edges_bracket_the_firmware(lib):
     assert (round(lo, 2), round(hi, 2)) == (16.10, 19.67)
     from_low = _settle(lib, [('shutdown_loop_v', 0.0), ('shutdown_loop_v', 19.0),
                              ('shutdown_loop_v', hi), ('shutdown_loop_v', 19.8)])
-    assert [out.loop_state for out, _ in from_low] == [LOOP_UPSTREAM_OPEN, LOOP_UPSTREAM_OPEN,
-                                                       LOOP_CLOSED, LOOP_CLOSED]
+    assert [snap['loop_state'] for _, snap in from_low] == [
+        LOOP_UPSTREAM_OPEN, LOOP_UPSTREAM_OPEN, LOOP_CLOSED, LOOP_CLOSED]
     from_high = _settle(lib, [('shutdown_loop_v', 24.0), ('shutdown_loop_v', 16.8),
                               ('shutdown_loop_v', lo), ('shutdown_loop_v', 16.0)])
-    assert [out.loop_state for out, _ in from_high] == [LOOP_CLOSED, LOOP_CLOSED,
-                                                        LOOP_UPSTREAM_OPEN, LOOP_UPSTREAM_OPEN]
+    assert [snap['loop_state'] for _, snap in from_high] == [
+        LOOP_CLOSED, LOOP_CLOSED, LOOP_UPSTREAM_OPEN, LOOP_UPSTREAM_OPEN]
 
 
 def test_file_ranges_match_the_abi(lib):

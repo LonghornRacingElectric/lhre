@@ -3,6 +3,7 @@ import ctypes
 import pytest
 
 from vcusil import firmware
+from vcusil.candecode import CanTable
 from vcusil.firmware import (HVC_ENERGIZED, STATE_DRIVE, Firmware, FirmwareError, Inputs,
                              check_mirror, library_layout)
 
@@ -36,16 +37,17 @@ def test_a_reordered_field_is_caught(lib):
 
 
 def test_a_missing_field_is_caught(lib):
-    fields = [f for f in firmware.Outputs._fields_ if f[0] != 'buzzer']
+    fields = [f for f in firmware.Outputs._fields_ if f[0] != 'frames_dropped']
     short = type('Short', (ctypes.Structure,), {'_fields_': fields})
-    with pytest.raises(FirmwareError, match='buzzer'):
+    with pytest.raises(FirmwareError, match='frames_dropped'):
         check_mirror(library_layout(lib), {**firmware.MIRRORS, 'outputs': short})
 
 
 def test_reaches_drive_and_commands_torque(lib):
     with Firmware(lib) as fw:
         inputs = parked()
-        assert fw.state_name(hold(fw, inputs, 300).state) == 'RTD_WAIT'
+        hold(fw, inputs, 300)
+        assert fw.state_name(fw.read_snapshot()['state']) == 'RTD_WAIT'
         inputs.rtd_pressed = 1
         hold(fw, inputs, 60)
         inputs.brake_front_psi = inputs.brake_rear_psi = 0.0
@@ -53,11 +55,12 @@ def test_reaches_drive_and_commands_torque(lib):
         inputs.accelerator_travel = 1.0
         inputs.motor_speed_rad_s = 300.0
         out = hold(fw, inputs, 240)
-        assert out.state == STATE_DRIVE
+        snap = fw.read_snapshot()
+        assert snap['state'] == STATE_DRIVE
         assert out.inverter_enable == 1
         assert 150.0 < out.torque_request_nm <= 230.0
-        assert out.now_ms == 660 and out.control_ms == 657
-        assert out.event_mode == 4  # mode 0 boots like the car: ENDURANCE
+        assert out.now_ms == 660 and snap['now_ms'] == 657
+        assert snap['event_mode'] == 4  # mode 0 boots like the car: ENDURANCE
         assert '-> DRIVE' in fw.read_console()
         assert fw.read_console() == ''
         build = fw.build_info()
@@ -132,13 +135,14 @@ def test_the_snapshot_struct_is_built_from_the_library(lib):
 def test_snapshot_frames_and_reasons_read_through_the_binding(lib):
     with Firmware(lib) as fw:
         snap = fw.read_snapshot()
-        assert snap['state'] == 0 and snap['last_transition_id'] == -1
+        assert snap['state'] == firmware.VCU_STATES['INIT']
+        assert snap['last_transition_id'] == -1
         assert fw.transition_reason(-1) == 'boot'
         assert len(snap) == 111
         inputs = parked()
         out = hold(fw, inputs, 300)
         snap = fw.read_snapshot()
-        assert snap['now_ms'] == out.control_ms
+        assert snap['now_ms'] == out.now_ms - 3
         assert fw.transition_reason(snap['last_transition_id']) == 'drive preconditions met'
         assert isinstance(snap['analog_vdda'], float) and isinstance(snap['din_rtd_pressed'], int)
         frames = fw.read_frames()
@@ -152,3 +156,44 @@ def test_snapshot_frames_and_reasons_read_through_the_binding(lib):
         assert contactors and {len(d) for d in contactors} == {4}
         assert fw.read_frames() == []
         assert out.frames_dropped == 0
+
+
+class StateNames:
+    """Gives vcu_sil_state_name() answers like the library, from a table."""
+
+    def __init__(self, names):
+        self.names = names
+
+    def vcu_sil_state_name(self, number):
+        return self.names.get(number, '?').encode()
+
+
+def test_state_numbers_are_checked_against_the_library_s_names():
+    spec = {number: name for name, number in firmware.VCU_STATES.items()}
+    firmware.check_states(StateNames(spec))
+    # FAULT moves to 9.
+    with pytest.raises(FirmwareError, match="'FAULT': 9"):
+        firmware.check_states(StateNames({**spec, 9: 'FAULT', 3: '?'}))
+    # The spec gets a state that firmware.py does not name.
+    with pytest.raises(FirmwareError, match='LIMP'):
+        firmware.check_states(StateNames({**spec, 8: 'LIMP'}))
+
+
+def test_the_binding_s_states_are_the_library_s(lib):
+    firmware.check_states(lib)
+    with Firmware(lib) as fw:
+        assert {fw.state_name(n): n for n in range(8)} == firmware.VCU_STATES
+        assert fw.state_name(8) == '?'
+
+
+def test_fault_bits_stop_at_the_first_unnamed_code():
+    names = {1: 'A', 2: 'B', 4: 'D'}
+    assert firmware.fault_bits(lambda code: names.get(code, '?')) == ['A', 'B']
+
+
+def test_fault_bits_are_the_spec_s(lib, can_table_path):
+    table = CanTable(can_table_path)
+    spec = next(s['bits'] for m in table.messages if m['name'] == 'VCU_FAULTS'
+                for s in m['signals'] if s['name'] == 'active_faults')
+    with Firmware(lib) as fw:
+        assert firmware.fault_bits(fw.fault_name) == [b.upper() for b in spec]

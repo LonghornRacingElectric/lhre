@@ -1,6 +1,7 @@
-"""run.sh with a stub docker and df first on PATH: what it hands each
-container, and what it leaves in the run directory. No container, firmware
-or FMU runs, so these need neither Docker nor a build."""
+"""run.sh with a stub docker, df and uname first on PATH: what it hands each
+container, what it leaves in the run directory, and how much room it asks
+for before a build. No container, firmware or FMU runs, so these need
+neither Docker nor a build."""
 
 import json
 import os
@@ -21,10 +22,14 @@ OLD = 946684800  # 2000-01-01 UTC: a previous run's meta.json
 STAMP = 1577836800  # 2020-01-01 UTC: run.sh's stamp, from the mktemp stub
 NOW = '20260102-030405'  # what the date stub says
 UID = os.getuid()
+TEN_GB_KB = 10 * 1024 * 1024
 
 # Logs every call. A docker run with a /out mount stands in for vcusil:
 # STUB_META=new writes a meta.json dated a second after run.sh's stamp, =old
 # one dated before it; STUB_EXIT is its status. No time here is the clock's.
+# The free-space probe (a run with --entrypoint) prints df's output for the
+# cache volume, STUB_VOLUME_FREE_KB, and exits STUB_PROBE_EXIT. "image
+# inspect" fails when STUB_NO_IMAGE is set.
 STUB_DOCKER = f'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -32,8 +37,14 @@ from pathlib import Path
 args = sys.argv[1:]
 with open(os.environ['STUB_LOG'], 'a', encoding='utf-8') as log:
     log.write(json.dumps(args) + '\\n')
+if args[:2] == ['image', 'inspect'] and os.environ.get('STUB_NO_IMAGE'):
+    sys.exit(1)
+if args[:1] == ['run'] and '--entrypoint' in args:
+    print('Filesystem 1024-blocks Used Available Capacity Mounted on')
+    print('stub 1 1 ' + os.environ.get('STUB_VOLUME_FREE_KB', '999999999') + ' 1% /mnt')
+    sys.exit(int(os.environ.get('STUB_PROBE_EXIT', '0')))
 if args[:1] != ['run'] or '-d' in args:
-    sys.exit(0)  # info, build, rm and the viewer
+    sys.exit(0)  # info, image inspect, build, rm and the viewer
 outs = [args[i + 1][:-5] for i, a in enumerate(args) if a == '-v' and args[i + 1].endswith(':/out')]
 meta = os.environ.get('STUB_META')
 if outs and meta:
@@ -45,8 +56,13 @@ sys.exit(int(os.environ.get('STUB_EXIT', '0')))
 '''
 
 STUB_DF = '''#!/bin/sh
+[ -z "$STUB_DF_EXIT" ] || exit "$STUB_DF_EXIT"
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n'
 printf 'stub 1 1 %s 1%% /\\n' "${STUB_FREE_KB:-999999999}"
+'''
+
+STUB_UNAME = '''#!/bin/sh
+echo "${STUB_UNAME:-Linux}"
 '''
 
 # run.sh's stamp, at a known path and time. 'x': a stamp left by an earlier
@@ -74,7 +90,11 @@ class Result:
     calls: list
 
     def runs(self) -> list:
-        return [c for c in self.calls if c[0] == 'run']
+        """The containers that do the work: every docker run but the probe."""
+        return [c for c in self.calls if c[0] == 'run' and '--entrypoint' not in c]
+
+    def probes(self) -> list:
+        return [c for c in self.calls if c[0] == 'run' and '--entrypoint' in c]
 
     def run(self) -> list:
         [call] = self.runs()
@@ -98,7 +118,7 @@ class RunSh:
         self.bin = tmp / 'bin'
         self.bin.mkdir()
         for name, text in (('docker', STUB_DOCKER), ('df', STUB_DF), ('mktemp', STUB_MKTEMP),
-                           ('date', STUB_DATE)):
+                           ('date', STUB_DATE), ('uname', STUB_UNAME)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
         self.log = tmp / 'docker.log'
@@ -238,11 +258,12 @@ def test_check_passes_options_then_each_scenario_option(sh):
 
 def test_check_needs_no_fmu_and_no_room_for_a_build(sh):
     gone = str(sh.tmp / 'gone.fmu')
-    r = sh('--check', VCU_SIL_FMU=gone, STUB_FREE_KB='1')
-    assert (r.code, len(r.runs())) == (0, 1)
-    r = sh('--fmu', sh.fmu, STUB_FREE_KB='1')
+    full = {'STUB_VOLUME_FREE_KB': '1', 'STUB_FREE_KB': '1', 'STUB_UNAME': 'Darwin'}
+    r = sh('--check', VCU_SIL_FMU=gone, **full)
+    assert (r.code, len(r.runs()), r.probes()) == (0, 1, [])
+    r = sh('--fmu', sh.fmu, STUB_VOLUME_FREE_KB='1')
     assert (r.code, r.runs()) == (2, [])
-    assert r.err.startswith('run.sh: less than 10 GB free')
+    assert r.err.startswith("run.sh: less than 10 GB free on Docker's disk")
     assert sh(VCU_SIL_FMU=gone).err == f'run.sh: no FMU at {gone}\n'
     assert sh().err == 'run.sh: --fmu PATH (or VCU_SIL_FMU) is required\n'
 
@@ -359,3 +380,62 @@ def test_every_shipped_scenario_is_a_name_run_sh_passes_through(sh):
     r = sh('--check', *names)
     assert r.code == 0, r.err
     assert handed(r.run()) == names
+
+
+VOLUME_FULL = (f"run.sh: less than 10 GB free on Docker's disk, which holds the Bazel cache "
+               f"volume lhre-sil-bazel-{UID} (docker system df shows what to prune)\n")
+MAC_FULL = "run.sh: less than 10 GB free on this Mac's disk, which Docker's disk image grows into\n"
+NOT_MEASURED = f'run.sh: cannot measure the free space for the Bazel cache volume lhre-sil-bazel-{UID}\n'
+MAC_NOT_MEASURED = "run.sh: cannot measure the free space on this Mac's disk\n"
+
+# (Docker's disk, the OS, the host's disk, the probe's status) -> run.sh's
+# error, or None when the build goes ahead. The host's disk counts only on
+# macOS, where Docker's disk is an image file on it.
+ROOM = {
+    'docker-disk-has-10-gb-exactly': (TEN_GB_KB, 'Linux', None, '0', VOLUME_FULL),
+    'docker-disk-has-room': (TEN_GB_KB + 1, 'Linux', None, '0', None),
+    'linux-host-disk-full-does-not-matter': (TEN_GB_KB + 1, 'Linux', 1, '0', None),
+    'mac-disk-full': (TEN_GB_KB + 1, 'Darwin', TEN_GB_KB, '0', MAC_FULL),
+    'mac-and-docker-disks-have-room': (TEN_GB_KB + 1, 'Darwin', TEN_GB_KB + 1, '0', None),
+    'probe-failed': (TEN_GB_KB + 1, 'Linux', None, '125', NOT_MEASURED),
+    'mac-df-failed': (TEN_GB_KB + 1, 'Darwin', 'fail', '0', MAC_NOT_MEASURED),
+}
+
+
+@pytest.mark.parametrize('case', ROOM)
+@pytest.mark.parametrize('mode', ['run', 'test'])
+def test_a_build_needs_10_gb_where_the_cache_volume_is(sh, case, mode):
+    volume_kb, os_name, host_kb, probe_exit, error = ROOM[case]
+    env = {'STUB_VOLUME_FREE_KB': str(volume_kb), 'STUB_UNAME': os_name,
+           'STUB_PROBE_EXIT': probe_exit}
+    if host_kb == 'fail':
+        env['STUB_DF_EXIT'] = '1'
+    elif host_kb is not None:
+        env['STUB_FREE_KB'] = str(host_kb)
+    out = sh.tmp / 'run'
+    args = ['--test'] if mode == 'test' else ['--fmu', sh.fmu, '--out', out]
+    r = sh(*args, **env)
+    [probe] = r.probes()
+    assert probe[:4] == ['run', '--rm', '--entrypoint', 'df']
+    assert probe[probe.index('-v') + 1] == f'lhre-sil-bazel-{UID}:/home/dev/.cache/bazel'
+    assert probe[-3:] == ['lhre-vcu-sil:local', '-Pk', '/home/dev/.cache/bazel']
+    if error:
+        assert (r.code, r.err, r.runs()) == (2, error, [])
+        assert not out.exists()
+    else:
+        assert (r.code, len(r.runs())) == (0, 1), r.err
+
+
+@pytest.mark.parametrize('image_is_there', [True, False])
+def test_the_room_check_runs_before_a_rebuild_and_after_a_first_build(sh, image_is_there):
+    r = sh('--test', **({} if image_is_there else {'STUB_NO_IMAGE': '1'}))
+    assert r.code == 0, r.err
+    order = ['probe' if '--entrypoint' in c else c[0] for c in r.calls
+             if c[0] in ('build', 'run')]
+    assert order == (['probe', 'build', 'run'] if image_is_there else ['build', 'probe', 'run'])
+
+
+def test_a_full_disk_stops_a_rebuild_before_it_starts(sh):
+    r = sh('--test', STUB_VOLUME_FREE_KB='1')
+    assert (r.code, r.runs(), len(r.probes())) == (2, [], 1)
+    assert not [c for c in r.calls if c[0] == 'build']

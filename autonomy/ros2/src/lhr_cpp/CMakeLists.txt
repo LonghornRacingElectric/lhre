@@ -1,0 +1,154 @@
+cmake_minimum_required(VERSION 3.22)
+project(lhr_cpp NONE)
+
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+
+# The launch switch and the port tools (lhr_cpp.impl_switch, lhr_cpp.parity,
+# lhr_cpp.timing).
+ament_python_install_package(${PROJECT_NAME})
+install(PROGRAMS scripts/parity.py DESTINATION lib/${PROJECT_NAME} RENAME parity)
+install(PROGRAMS scripts/timing.py DESTINATION lib/${PROJECT_NAME} RENAME timing)
+
+# One copy of the style and analysis configs, in autonomy/ros2/ where editors
+# and clang-format find them; installed so lhr_add_lint_tests() can name them.
+install(FILES
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-format
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-tidy
+  DESTINATION share/${PROJECT_NAME}/config)
+# The script of the <shell>_threads test lhr_add_shell registers, installed
+# next to the extras that name it.
+install(FILES cmake/lhr_shell_threads.cmake DESTINATION share/${PROJECT_NAME}/cmake)
+
+if(BUILD_TESTING)
+  # No compiled code here to analyze, only C++ test fixtures to format.
+  find_package(ament_cmake_clang_format REQUIRED)
+  ament_clang_format(CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../../.clang-format)
+  find_package(ament_cmake_pytest REQUIRED)
+  # From the package source: the flake8 and pep257 tests lint their working
+  # directory, which otherwise is the build folder.
+  ament_add_pytest_test(pytest test
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300)
+
+  # The core rule is only worth having if it rejects violations, so each case
+  # configures a small project and must fail with the rule's message.
+  string(REPLACE ":" ";" _prefix "$ENV{AMENT_PREFIX_PATH}")
+  set(_cases ${CMAKE_CURRENT_BINARY_DIR}/cmake_cases)
+  file(WRITE ${_cases}/prefix.cmake
+    "set(CMAKE_PREFIX_PATH \"${_prefix}\" CACHE STRING \"\")\n")
+  set(_failing core_links_ros core_links_ros_later core_includes_ros
+    core_links_ros_transitively core_includes_ros_transitively)
+  foreach(case ${_failing} plain_core)
+    add_test(NAME cmake_${case}
+      COMMAND ${CMAKE_COMMAND}
+        -C ${_cases}/prefix.cmake
+        -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/${case}
+        -B ${_cases}/${case})
+  endforeach()
+  foreach(case ${_failing})
+    set_tests_properties(cmake_${case} PROPERTIES
+      PASS_REGULAR_EXPRESSION "a core must not")
+  endforeach()
+  # The transitive cases must name the helper that carried ROS in.
+  foreach(case core_links_ros_transitively core_includes_ros_transitively)
+    set_tests_properties(cmake_${case} PROPERTIES
+      PASS_REGULAR_EXPRESSION "a core must not [a-z]+ ROS, but helper")
+  endforeach()
+  set_tests_properties(cmake_plain_core PROPERTIES
+    FAIL_REGULAR_EXPRESSION "a core must not")
+  add_test(NAME cmake_core_without_lint
+    COMMAND ${CMAKE_COMMAND}
+      -C ${_cases}/prefix.cmake
+      -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+      -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/core_without_lint
+      -B ${_cases}/core_without_lint)
+  set_tests_properties(cmake_core_without_lint PROPERTIES
+    PASS_REGULAR_EXPRESSION "never calls lhr_add_lint_tests")
+  # Optimized unless told otherwise, and told otherwise is obeyed.
+  foreach(spec "default||RelWithDebInfo" "debug|-DCMAKE_BUILD_TYPE=Debug|Debug")
+    string(REPLACE "|" ";" spec "${spec}")
+    list(GET spec 0 name)
+    list(GET spec 1 arg)
+    list(GET spec 2 expect)
+    add_test(NAME cmake_build_type_${name}
+      COMMAND ${CMAKE_COMMAND}
+        -C ${_cases}/prefix.cmake ${arg}
+        -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/build_type
+        -B ${_cases}/build_type_${name})
+    set_tests_properties(cmake_build_type_${name} PROPERTIES
+      PASS_REGULAR_EXPRESSION "build type after lhr_cpp: ${expect}\n")
+  endforeach()
+  # The "core" label decides what runs under TSan, so a gtest that links ROS,
+  # directly through an imported target or through a library, must not get it.
+  add_test(NAME cmake_gtest_labels
+    COMMAND ${CMAKE_COMMAND}
+      -C ${_cases}/prefix.cmake
+      -DLHR_CPP_EXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+      -S ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/gtest_labels
+      -B ${_cases}/gtest_labels)
+  set_tests_properties(cmake_gtest_labels PROPERTIES PASS_REGULAR_EXPRESSION
+    "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n-- gtest named_ros: not core\n")
+
+  # TSan skips shells because their code runs on one thread, so the check
+  # behind that has to fail a shell that starts a thread, makes a callback
+  # group (here two headers down) or picks a multi-threaded executor, even
+  # after a "/*" in a string, and pass one that only includes a core that
+  # starts threads and only names them in a string.
+  set(_shell_cases
+    "clean|TRUE|executor in clean_shell.cpp, clean_shell.hpp[.]"
+    "thread|FALSE|thread_shell.cpp:9: std::thread"
+    "string|FALSE|string_shell.cpp:12: std::thread"
+    "group|FALSE|include/fixture/group_helper.hpp:11: create_callback_group"
+    "executor|FALSE|executor_shell.cpp:9: MultiThreadedExecutor")
+  foreach(spec IN LISTS _shell_cases)
+    string(REPLACE "|" ";" spec "${spec}")
+    list(GET spec 0 case)
+    list(GET spec 1 pass)
+    list(GET spec 2 expect)
+    add_test(NAME shell_threads_${case}
+      COMMAND ${CMAKE_COMMAND}
+        -DCASE=${case} -DPASS=${pass} "-DEXPECT=${expect}"
+        -DPREFIX_FILE=${_cases}/prefix.cmake
+        -DEXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/shell_threads
+        -DBINARY=${_cases}/shell_threads_${case}
+        -DCTEST=${CMAKE_CTEST_COMMAND}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/run_shell_threads_case.cmake)
+  endforeach()
+
+  # The sanitizer builds are only worth running if they catch bugs, so each
+  # case builds a small core under LHR_SANITIZE, runs one planted bug and
+  # expects the sanitizer's report, then expects a clean run without it.
+  set(_sanitize_cases
+    "heap_overflow|address,undefined|AddressSanitizer: heap-buffer-overflow"
+    "signed_overflow|address,undefined|runtime error: signed integer overflow"
+    "data_race|thread|ThreadSanitizer: data race")
+  foreach(spec IN LISTS _sanitize_cases)
+    string(REPLACE "|" ";" spec "${spec}")
+    list(GET spec 0 bug)
+    list(GET spec 1 mode)
+    list(GET spec 2 expect)
+    add_test(NAME sanitize_${bug}
+      COMMAND ${CMAKE_COMMAND}
+        -DCASE=${bug} -DMODE=${mode} "-DEXPECT=${expect}"
+        -DPREFIX_FILE=${_cases}/prefix.cmake
+        -DEXTRAS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/lhr_cpp-extras.cmake
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/sanitize
+        -DBINARY=${_cases}/sanitize_${bug}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/run_sanitizer_case.cmake)
+    # Skipped, never passed, on a host whose kernel stops the sanitizer
+    # runtime from starting; CI sets LHR_REQUIRE_SANITIZERS so it fails there
+    # instead (run_sanitizer_case.cmake).
+    set_tests_properties(sanitize_${bug} PROPERTIES
+      SKIP_REGULAR_EXPRESSION "sanitizer runtime can't start on this host")
+  endforeach()
+  # How those cases tell a run that started from one the runtime never got
+  # going, on canned results, since a healthy host shows only the first kind.
+  add_test(NAME sanitizer_started
+    COMMAND ${CMAKE_COMMAND}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/test_sanitizer_started.cmake)
+endif()
+
+ament_package(CONFIG_EXTRAS cmake/lhr_cpp-extras.cmake)

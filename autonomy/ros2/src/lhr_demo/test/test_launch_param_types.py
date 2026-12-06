@@ -55,7 +55,7 @@ OVERRIDES = {
     'v_max': ('8', 8.0),
     'max_accel': ('3', 3.0),
     'max_decel': ('4', 4.0),
-    'mission': ('skidpad', 'skidpad'),
+    'mission': ('inspection', 'inspection'),
     'auto_go': ('false', False),
     'ready_hold_sec': ('0', 0.0),
 }
@@ -230,3 +230,11 @@ def test_pursuit_waits_for_the_mission_manager():
     assert any(n.node_executable == 'mission_manager' for n in nodes)
     (params,) = _evaluate(context, nodes, 'pursuit_node')
     assert params['wait_for_mission'] is True
+
+
+@pytest.mark.parametrize('arg', ['track_style', 'mission'])
+def test_skidpad_is_refused_and_pointed_at_gazebo(arg):
+    # Nothing here starts the skidpad planner: track_builder would pair the
+    # figure eight's rings and the mission would never get a layout.
+    with pytest.raises(ValueError, match='Gazebo stack only'):
+        _launch(**{arg: 'skidpad'})
