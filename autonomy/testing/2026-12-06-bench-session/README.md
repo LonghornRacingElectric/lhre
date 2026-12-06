@@ -18,9 +18,11 @@ bench sessions); the replay comparison it asks for is not here yet.
 
 ## Answer
 
-Pending: fill in after the session. The [dry run](#dry-run) checked the
-launch, recorder and scorer on a 10/4 recording; nothing here has run on a
-live sensor yet.
+Pending: fill in after the session. Nothing here has run on a live sensor
+yet. The [dry run](#dry-run) replayed a 10/4 Mid-360 recording through the
+launch, recorder and scorer on red-mesa: the LiDAR path works end to end,
+and it showed that this kit cannot settle the #358 latency p95 line until
+the detector tags which scan each cone map came from.
 
 ## What is here
 
@@ -28,7 +30,7 @@ live sensor yet.
 | --- | --- |
 | [`bench.launch.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/bench.launch.py) | The Livox driver and the ZED wrapper (each optional), fixed transforms from the taped mount, the detector and `camera_lidar_fusion` with the gate stack's settings, `safety_node` optional; `replay:=<bag>` plays a recording instead of the drivers |
 | [`record.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/record.sh) | Records the bench topics to MCAP, plus a sidecar: commit, launch arguments, the detector's parameters, `jetperf status`, `nvpmodel -q`, the layout, tegrastats |
-| [`measure.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/measure.py) | Scores a recording against the #358 and #359 lines and prints PASS, FAIL or SKIP for each |
+| [`measure.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/measure.py) | Scores a recording against the #358 and #359 lines and prints PASS, FAIL, UNSURE or SKIP for each |
 | [`replay.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/replay.py) | The replay mode's player: sensor topics only, restamped to the wall clock |
 | [`mid360_config.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/mid360_config.json) | livox_ros_driver2's network config: host 192.168.1.50, sensor 192.168.1.134 |
 | [`zed_params.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/zed_params.yaml) | ZED wrapper overrides: HD720, 15 Hz published, depth and tracking off |
@@ -256,17 +258,24 @@ folder). Record and score the replay like a live run.
 ## Read the results
 
 `measure.py` prints what it found, then one line per pass line: `PASS`,
-`FAIL`, or `SKIP` when the recording cannot score it (no camera, no safety
-status).
+`FAIL`, `UNSURE` (latency only, below), or `SKIP` when the recording cannot
+score it (no camera, no safety status).
 
 - **Detector handles at least 99% of scans**: cone maps over scans
   received in the same window. The detector publishes one map per scan it
   processes.
-- **Latency p95 and max**: each map against the newest scan received
-  before it. The detector does not tag which scan a map came from, so a
-  scan that arrives while it works makes that map look up to 100 ms younger
-  than it is: the number is approximate and can read low. A borderline
-  pass is not a pass.
+- **Latency p95 and max**: a range, not a number. The detector does not tag
+  which scan a map came from. With static transforms it takes the newest
+  scan it has when its 10 Hz timer fires, so while its ticks take under
+  100 ms (the processed share says so), the scan behind a map is either the
+  newest one received before the map or the one before it. The range runs
+  from the first to the second, about 100 ms wide. `PASS` means even the
+  upper end passes, `FAIL` that even the lower end fails, `UNSURE` that the
+  line falls inside the range. Pairing with the newest scan alone, as a
+  first version did, caps the reading near 100 ms while scans keep coming,
+  so the 300 ms line could never fail. To settle `UNSURE` the detector has
+  to say which scan it used, for example in its map's stamp or a debug
+  topic; that is a perception change, not part of this kit.
 - **Per cone**: in how many maps (ticks) a map cone sits within 0.5 m of
   the taped cone, and the median distance. Cones it cannot count are listed
   with the reason (range, car box).
@@ -284,7 +293,46 @@ Not scored here: the ZED's own CPU, GPU and power for
 
 ## Dry run
 
-Pending.
+On red-mesa (x86, not the Orin), before any hardware, on branch commit
+b5127587 with the fixes in this PR's later commits. The input was the 10/4
+recording `cone_05m_level`: the Mid-360 upright on a tripod at 0.58 m in the
+LHR garage, a large orange cone 5.18 m behind it (bearing 179.1 degrees,
+from that run's row in the 10/4 `runs.csv`), 10 s long. The made-up layout
+had that cone (`real`, at x -5.18, y 0.08) and one that was not there
+(`fake`, at 4.0, 1.5), to see both verdicts. The stack was
+`bench.launch.py replay:=<bag> lidar_height:=0.58 safety:=true`, recorded
+with `record.sh` and scored with `measure.py`.
+
+| Run | Input | Scans / maps | Latency p50, p95, max (ms) | `real` in ticks, median error | Far map cones | `LIDAR_STALE` |
+| --- | --- | --- | --- | --- | --- | --- |
+| replay-1 | the 10/4 recording, 8 loops, 57 s recorded | 566 / 566 | 41-141, 92-192 (UNSURE), 100-218 | 100%, 0.005 m | 38 | 0 of 1138 ticks |
+| replay-2 | replay-1's own recording, replayed again | 475 / 476 | 45-145, 97-197 (UNSURE), 104-223 | 100%, 0.005 m | 37 | 0 of 956 ticks |
+
+- **The LiDAR path works end to end**: the replay, fixed transforms, the
+  gate-settings detector with TF mounts and `safety_node` run; `record.sh`
+  writes the bag and sidecar; `measure.py` reads a single MCAP and a
+  recorded rosbag2 folder. The `fake` cone fails both of its lines, the
+  session-length line fails (under a minute), and the camera lines skip.
+- **The 0.005 m error checks plumbing, not accuracy**: the "taped" position
+  came from the same sensor's own measurement on 10/4.
+- **The 37 to 38 far map cones are the garage**: walls, shelves and
+  equipment within 20 m. The live bench needs a clear area.
+- **The latency p95 line is UNSURE** on both runs, so this kit cannot pass
+  #358's latency line yet (see [Read the results](#read-the-results)).
+- **Two replays of one recording differ** (37 against 38 far cones, 1 extra
+  map): the detector runs on the wall clock, so which scans it takes
+  depends on timing. #362 asks that two replays agree exactly, which needs a
+  replay that steps the detector scan by scan, not this one.
+- **The camera path is untested**: no recording with a ZED image and a
+  LiDAR together exists yet.
+- A script that starts `ros2 launch` in the background needs `set -m`
+  first: without job control the shell starts background jobs with SIGINT
+  ignored, the launch's children ignore the shutdown signal, and they
+  outlive it. Interactive Ctrl-C is unaffected.
+
+The dry run's folders are on red-mesa under
+`~/lhr-test-data/2026-12-06-bench-dryrun/` (a 10/4 input, so nothing new to
+upload).
 
 ## Data
 

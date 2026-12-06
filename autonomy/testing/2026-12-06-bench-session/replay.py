@@ -1,4 +1,5 @@
-"""Play a bench or 10/4 recording's sensor topics on the wall clock, restamped.
+"""
+Play a bench or 10/4 recording's sensor topics on the wall clock, restamped.
 
     python3 replay.py BAG [--topics T ...] [--loops N]
 

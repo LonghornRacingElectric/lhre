@@ -1,4 +1,5 @@
-"""Score a bench recording against the #358 and #359 Bench Prep pass lines.
+"""
+Score a bench recording against the #358 and #359 Bench Prep pass lines.
 
     python3 measure.py SESSION_DIR [--layout CSV] [--json OUT] [--skip-s S]
     python3 measure.py BAG --layout CSV
@@ -12,10 +13,15 @@ Prints each measured number and PASS or FAIL against its line; a line it
 cannot score (no camera in the bag, say) prints SKIP. Every time is a
 receive time from the recording, all on one machine. Things to know:
 
-- The detector does not tag which scan a cone map came from, so each map is
-  paired with the newest scan received before it. A scan that arrives while
-  the detector is working makes that map look up to one scan period (100 ms)
-  younger than it is, so the latency is approximate and can read low.
+- The detector does not tag which scan a cone map came from. With static
+  transforms it takes the newest scan it has when its timer fires, so if a
+  tick takes under one scan period (the processed share says so), the scan
+  behind a map is either the newest one received before the map or the one
+  before that. Latency is reported between those two bounds, about 100 ms
+  apart. A line passes only if the upper bound passes and fails only if the
+  lower bound fails; in between it prints UNSURE, which only a detector that
+  tags its scan can settle. Pairing with the newest scan alone would cap the
+  reading near 100 ms, so the 300 ms line could never fail.
 - Latency is scan stamp to map stamp (the pass line's definition) when the
   scan stamps are on the host clock, which needs PTP to the Mid-360;
   otherwise receive to receive, which leaves out the driver's delay.
@@ -158,13 +164,17 @@ class Report:
         self.lines, self.numbers = [], {}
 
     def check(self, issue, what, value, ok):
-        verdict = 'SKIP' if ok is None else ('PASS' if ok else 'FAIL')
+        """Record a line: ok is True, False, None (SKIP) or a verdict string."""
+        if isinstance(ok, str):
+            verdict = ok
+        else:
+            verdict = 'SKIP' if ok is None else ('PASS' if ok else 'FAIL')
         self.lines.append((issue, what, value, verdict))
 
     def show(self):
         width = max(len(w) for _, w, _, _ in self.lines)
         for issue, what, value, verdict in self.lines:
-            print(f'{verdict:4}  {issue:4}  {what:{width}}  {value}')
+            print(f'{verdict:6}  {issue:4}  {what:{width}}  {value}')
 
 
 def lidar_lines(bag, cones, rep, args):
@@ -175,7 +185,9 @@ def lidar_lines(bag, cones, rep, args):
         return
     t0 = maps[0][0] + int(args.skip_s * 1e9)
     maps = [m for m in maps if m[0] >= t0]
-    window = [s for s in scans if t0 <= s[0] <= maps[-1][0]]
+    # From the scan behind the first map to the last map.
+    first = bisect.bisect_right([s[0] for s in scans], t0) - 1
+    window = [s for s in scans[max(0, first):] if s[0] <= maps[-1][0]]
     span = (scans[-1][0] - scans[0][0]) / 1e9
     rep.numbers.update(scans=len(scans), maps=len(maps), session_s=span)
     print(f'scans received {len(scans)} over {span:.1f} s; cone maps (ticks) {len(maps)}, '
@@ -189,16 +201,18 @@ def lidar_lines(bag, cones, rep, args):
     delay = [recv - stamp for recv, stamp in scans]
     host_clock = abs(statistics.median(delay)) < 1e9
     recvs = [s[0] for s in scans]
-    lat = []
+    low, high = [], []
     for recv, msg in maps:
         i = bisect.bisect_right(recvs, recv) - 1
-        if i < 0:
+        if i < 1:
             continue
         if host_clock:
-            newest = max(to_ns(m.header.stamp) for m in msg.markers if m.action == 0)
-            lat.append((newest - scans[i][1]) / 1e6)
+            end = max(to_ns(m.header.stamp) for m in msg.markers if m.action == 0)
+            low.append((end - scans[i][1]) / 1e6)
+            high.append((end - scans[i - 1][1]) / 1e6)
         else:
-            lat.append((recv - scans[i][0]) / 1e6)
+            low.append((recv - scans[i][0]) / 1e6)
+            high.append((recv - scans[i - 1][0]) / 1e6)
     how = 'scan stamp to map stamp' if host_clock else 'scan receive to map receive'
     if host_clock:
         print(f'driver delay (receive - scan stamp) p50 {q(delay, .5) / 1e6:.1f} ms, '
@@ -206,11 +220,16 @@ def lidar_lines(bag, cones, rep, args):
     else:
         print('scan stamps are not on the host clock (no PTP): latency leaves out the '
               'driver delay')
-    p50, p95, top = q(lat, .5), q(lat, .95), max(lat)
-    rep.numbers.update(latency_ms={'p50': p50, 'p95': p95, 'max': top, 'how': how})
-    print(f'scan-to-cone-map latency, approximate ({how}): p50 {p50:.0f} ms')
-    rep.check('#358', 'latency p95 <= 150 ms', f'{p95:.0f} ms', p95 <= 150)
-    rep.check('#358', 'latency max <= 300 ms', f'{top:.0f} ms', top <= 300)
+    bounds = {name: (q(low, f), q(high, f)) for name, f in (('p50', .5), ('p95', .95))}
+    bounds['max'] = (max(low), max(high))
+    rep.numbers['latency_ms'] = {
+        'how': how, **{k: {'low': v[0], 'high': v[1]} for k, v in bounds.items()}}
+    print(f'scan-to-cone-map latency ({how}), between the newest scan before each map '
+          f'and the one before it: p50 {bounds["p50"][0]:.0f} to {bounds["p50"][1]:.0f} ms')
+    for name, limit in (('p95', 150), ('max', 300)):
+        lo, hi = bounds[name]
+        rep.check('#358', f'latency {name} <= {limit} ms', f'{lo:.0f} to {hi:.0f} ms',
+                  True if hi <= limit else (False if lo > limit else 'UNSURE'))
 
     per_cone = {}
     for cone in cones:
@@ -247,7 +266,7 @@ def lidar_lines(bag, cones, rep, args):
     if not status:
         rep.check('#358', 'safety_node never LIDAR_STALE', 'no status recorded', None)
         return
-    live = [dict((v.key, v.value) for v in msg.values).get('live', '') for _, msg in status]
+    live = [{v.key: v.value for v in msg.values}.get('live', '') for _, msg in status]
     stale = live.count('LIDAR_STALE')
     seen = {name: live.count(name) for name in sorted(set(live))}
     print(f'safety_node live faults over {len(live)} ticks: {seen}')
@@ -312,7 +331,7 @@ def camera_lines(bag, cones, rep, args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     parser.add_argument('session', help='record.sh folder, or a bag')
     parser.add_argument('--layout', help='default: SESSION/layout.csv')
     parser.add_argument('--json', help='write every number here')

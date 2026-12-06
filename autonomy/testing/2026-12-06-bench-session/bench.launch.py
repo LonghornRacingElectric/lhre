@@ -1,4 +1,5 @@
-"""Run the perception stack on the live Mid-360 and ZED 2i, sensors on a table.
+"""
+Run the perception stack on the live Mid-360 and ZED 2i, sensors on a table.
 
     ros2 launch ./bench.launch.py lidar_height:=0.92 lidar_upside_down:=true \
         camera:=true camera_x:=0.02 camera_z:=1.01 [safety:=true]

@@ -37,8 +37,10 @@ else echo "warning: no $state; is bench.launch.py running?" >&2; fi
   echo "commit: $(git -C "$HERE" rev-parse HEAD 2>/dev/null)$(
     git -C "$HERE" diff --quiet HEAD 2>/dev/null || echo ' (dirty)')"
   echo "branch: $(git -C "$HERE" rev-parse --abbrev-ref HEAD 2>/dev/null)"
-  echo "--- jetperf status"; (jetperf status 2>&1 || echo 'n/a')
-  echo "--- nvpmodel -q"; (nvpmodel -q 2>&1 || echo 'n/a')
+  for cmd in 'jetperf status' 'nvpmodel -q'; do
+    echo "--- $cmd"
+    if command -v "${cmd%% *}" > /dev/null; then $cmd 2>&1; else echo 'n/a (not a Jetson)'; fi
+  done
   echo "--- ros2 node list"; timeout 10 ros2 node list 2>&1
 } > "$dir/machine.txt"
 timeout 10 ros2 param dump /lidar_cone_detector > "$dir/detector.yaml" 2>&1 \
