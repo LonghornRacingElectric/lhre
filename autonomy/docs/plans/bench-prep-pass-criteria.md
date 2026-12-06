@@ -30,7 +30,7 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
 | Issue | What is measured | Pass line |
 | --- | --- | --- |
 | [#358](https://github.com/LonghornRacingElectric/lhre/issues/358) Mid-360 into the stack | A 10-minute live session on the taped layout, perception and `safety_node` running on jet-sone | The detector handles at least 99% of scans; scan-to-cone-map latency (newest scan's stamp to the cone map's publish time) at most 150 ms at p95 and never over 300 ms, the LiDAR timeout; every taped cone in range is in the map in at least 95% of ticks, within 0.20 m of its measured position (median), with no map cone more than 0.5 m from a real one; `safety_node` never trips `LIDAR_STALE` |
-| [#351](https://github.com/LonghornRacingElectric/lhre/issues/351) Detector keeps up | Replay of the three 10/4 Mid-360 recordings through the detector on jet-sone | At most 50 ms of CPU per scan at MAXN and under 100 ms at 30 W; cone output matches the current detector within a tolerance pinned by a test; the default gate still passes. A C++ detector from [#372](https://github.com/LonghornRacingElectric/lhre/issues/372) counts if it meets the same lines |
+| [#351](https://github.com/LonghornRacingElectric/lhre/issues/351) Detector keeps up | Replay of the three 10/4 Mid-360 recordings through the detector on jet-sone, with the gate stack's detector settings (`gazebo_demo.launch.py`), not the node defaults | At most 50 ms of CPU per scan at MAXN and under 100 ms at 30 W; cone output matches the current detector within a tolerance pinned by a test; the default gate still passes. A C++ detector from [#372](https://github.com/LonghornRacingElectric/lhre/issues/372) counts if it meets the same lines |
 | [#242](https://github.com/LonghornRacingElectric/lhre/issues/242) Camera mount | The mount decision | One position and orientation in `vehicle.yaml` with the reasoning (view over the nose, the nearest cone it must see, a bracket inside the primary structure envelope), outside the Mid-360's field of view and clear of its bracket; both generated models regenerated and `lhr_gazebo`'s staleness test passing |
 | [#359](https://github.com/LonghornRacingElectric/lhre/issues/359) ZED 2i live and fused | A live session with the Mid-360 on the taped layout, using #242's mount transform | ZED SDK 5.6 and the ROS 2 wrapper on jet-sone; images at 15 Hz or more with under 1% dropped; fusion colors at least 90% of in-view cones correctly (blue, yellow, orange) and never colors a cone that isn't there; the ZED's own CPU, GPU and power recorded for #363 |
 
@@ -59,7 +59,7 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
 
 | Issue | What is measured | Pass line |
 | --- | --- | --- |
-| [#363](https://github.com/LonghornRacingElectric/lhre/issues/363) Compute headroom | Recorded sensor data replayed into only the car-side nodes on jet-sone, on the wall clock, at 1x and faster until deadlines slip | At MAXN the whole car-side stack keeps every deadline at 1.5x playback (headroom 1.5 or more); at 30 W it keeps every deadline at 1x; per-node CPU, scan-to-steering latency, drops, memory, GPU and power are written up with the nodes that need porting or GPU offload |
+| [#363](https://github.com/LonghornRacingElectric/lhre/issues/363) Compute headroom | Recorded sensor data replayed into only the car-side nodes on jet-sone, on the wall clock, at 1x and faster until deadlines slip | A rerunnable writeup in `testing/` at MAXN and 30 W: per-node CPU against its deadline, scan-to-steering latency, dropped or late messages, memory, GPU and power, the headroom per node and for the whole stack, and the nodes that need porting or GPU offload. The compute requirement itself (every deadline kept at 1.5x load at MAXN and at 1x at 30 W) is part of fusion's port, [#373](https://github.com/LonghornRacingElectric/lhre/issues/373) (see [changes](#changes-after-work-started)) |
 | [#297](https://github.com/LonghornRacingElectric/lhre/issues/297) Orin bring-up | The issue's done-when | JetPack 7.2 and Jazzy run from the NVMe and `colcon test` passes (done); headroom and power recorded (#365, then #363); Mid-360, ZED 2i and CAN each work on the bench (#358, #359, #360); the on-car architecture page says AGX Orin 64 GB; the car accessory list is final once the LV battery for autonomy is decided with ELC |
 
 ## Rules
@@ -71,10 +71,27 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
 - Changing a pass line after work starts needs a reason written here and an
   approval on the PR that changes it.
 
+## Changes after work started
+
+- **12/5, #363.** The compute requirement moved to #373. #363 asks for a
+  measurement, and a measurement can't meet a performance line on its own.
+  The 12/5 headroom test found every car-side node at 1.7x or more except
+  `camera_lidar_fusion`, which sets the whole stack at 1.1x and already skips
+  ticks at normal load
+  ([#401](https://github.com/LonghornRacingElectric/lhre/pull/401)).
+  The line now sits with the work that can meet it, fusion's port, which is
+  due the same day.
+- **12/5, #351.** The detector line now names the settings it is measured
+  with. The 11/29 replay behind #351 ran the node defaults, which differ from
+  the gate stack's settings in about nine parameters, scan stacking among
+  them. With the gate stack's settings the detector ran real Mid-360 scans
+  alone at about 0.5 of a core, so the two results don't compare.
+
 ## Open questions
 
-- The detector line (#351) and the compute line (#363) assume the Python
-  `lidar_cone_detector` or its C++ port (#372), whichever is on main on 12/13.
+- The detector line (#351) and the compute line (now in #373) assume the
+  Python `lidar_cone_detector` or its C++ port (#372), whichever is on main on
+  12/13.
 - The #358 accuracy line assumes the tape-measured cone positions are good to
   about 5 cm; if the bench can't do better, the 0.20 m line is the first to
   revisit.
