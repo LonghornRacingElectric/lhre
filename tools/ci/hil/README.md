@@ -26,6 +26,25 @@ approval for all external contributors"). Read a fork PR's changes to
 The runner takes one job at a time. GitHub is the queue: a second push waits
 for the first job, and a newer push to the same PR cancels the older run.
 
+## How long it takes
+
+Measured 12/6 on idle hil, against GitHub's runner on 12/5:
+
+| Step | hil, empty ccache | hil, warm ccache | GitHub |
+| ---- | ----------------- | ---------------- | ------ |
+| Install dependencies | 9 s | 7 s | 104 s |
+| Build | 126 s | 15 s | 101 s |
+| Test | 726 s | 692 s | 409 s |
+| Sanitizers | 485 s | 190 s | 334 s |
+| Whole job | 22.9 min | 15.5 min | 16.3 to 18.1 min |
+
+The baked image and ccache take most of install, build and sanitizers off
+the job. The tests don't speed up: about 9 of their 11.5 minutes are
+`lhr_sim_bobsim`'s 5 tests, which run one after another in one process, and
+hil's 2016 cores run them slower than GitHub's (560 s against 339 s). So a
+warm job takes about as long as it did on GitHub. Running those tests in
+parallel is what would shorten it.
+
 ## What's on hil
 
 `setup.sh host` installs all of it, idempotently, from the checkout at
@@ -66,6 +85,21 @@ hil-mode quiet      # only NUMA node 1 (CPUs 12-23, 36-47), for official gate ca
 The setting lasts until the next `hil-mode` or reboot (back to idle). Use
 `quiet` for official gate campaigns and anything whose timing you'll report,
 and go back to `idle` after. Ordinary campaigns need no switch.
+
+What the share costs, measured 12/6 with the 8-run parallel gate batch
+from the [FMU speed study](../../../autonomy/testing/2026-12-02-fmu-speed-hil/README.md)
+(8 autocross runs at once, the most hil runs without changing results),
+once alone and once with a warm CI job started 2.5 minutes in:
+
+| Batch | Gates | Batch time | Sim speed (mean) | Lap | Max CTE | Max EKF error | Max pose lag |
+| ----- | ----- | ---------- | ---------------- | --- | ------- | ------------- | ------------ |
+| Alone | 8/8 | 1174 s | 0.0455x | 35.22 s | 0.198 to 0.208 m | 0.069 to 0.074 m | 38 ms |
+| With a CI job | 8/8 | 1230 s (+5%) | 0.0436x (-4%) | 35.22 s | 0.197 to 0.206 m | 0.069 to 0.071 m | 38 ms |
+
+CI averaged 2 threads over the batch. The batch ran 5% longer and its
+driving didn't change. The CI job beside it took 24.3 minutes instead of
+15.5, almost all of it in the serial tests. Official gate campaigns still
+use `quiet`, which keeps CI off the cores they're pinned to.
 
 Campaign mode once gave CI only idle cycles (`cpu.idle`). On 12/5, beside an
 8-worker fault campaign (load about 120), that starved the job: its build

@@ -8,7 +8,7 @@
 The `Autonomy (colcon)` job was the slowest check in CI: 8 to 20 minutes on
 GitHub's 4-vCPU runner (median 11), against a median of about 6 for Bazel
 on Windows, and every C++ node port adds build, test and sanitizer time. hil, the
-team's HIL machine (48 threads, 60 GB), ran the same `colcon test` in 141 s,
+team's HIL machine (48 threads, 60 GB), ran `colcon test` in 141 s on 11/29,
 but it also runs gate and fault campaigns whose real-time FMU runs must not
 be slowed, and it sits on the team's tailnet. The repo is public, so anyone
 can open a PR, and a PR's workflow file is the PR author's.
@@ -58,8 +58,14 @@ from a registry only hil can reach. The
 
 ## Consequences
 
-Same-repo PRs get the job in a few minutes, and hil's idle cores do useful
-work. A campaign gives up about 11% of hil while a CI job runs beside it.
+The job got only a little faster. Measured 12/6, it took 15.5 minutes with a
+warm ccache and 22.9 with an empty one, against 16 to 18 on GitHub's runner:
+the baked image and ccache cut install, build and sanitizers to about
+3.5 minutes, but about 9 minutes of tests in one package run serially, and
+hil's older cores run them slower. The job gets shorter only once that
+package's tests run in parallel. A campaign gives up little: an 8-run gate
+batch ran 5% longer beside a CI job, with the same laps, cross-track error,
+EKF error and pose lag ([runbook](../../tools/ci/hil/README.md#sharing-hil-with-sims-hil-mode)).
 hil is now on CI's critical path: when it's down, someone sets
 `AUTONOMY_RUNNER=github` or autonomy PRs queue. Anyone with write access
 can run code on hil through a workflow, inside the fence above, so write
