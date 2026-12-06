@@ -1,11 +1,12 @@
-"""Writes the SIL's CAN decode table: every message in lib/spec as JSON.
+"""Writes the CAN decode table: every message in lib/spec as JSON.
 
-The Python host decodes captured frames with it (host/vcusil/candecode.py),
-so a SIL run log and the firmware always agree on the spec. Big-endian and
-multiplexed signals are not decoded: none exist yet, and the host's decoder
-would need the generated C++'s handling of both first. Such a message is
-listed under "unsupported" and its frames stay raw in the run log, so a spec
-change never breaks the build.
+Python decoders read it and need no generated code. The VCU SIL's run log
+is the first user (boards/VCU/Sil/host/vcusil/candecode.py), so its decoded
+frames and the firmware always agree on the spec. Big-endian and multiplexed
+signals are not decoded: none exist yet, and a decoder would need the
+generated C++'s handling of both first. Such a message is listed under
+"unsupported" and its frames stay raw, so a spec change never breaks the
+build.
 """
 
 import argparse
@@ -98,7 +99,8 @@ def main():
         with open(path, encoding="utf-8") as f:
             contents[path] = f.read()
     table = build(contents)
-    with open(args.out, "w", encoding="utf-8") as f:
+    # "\n" on every host, so Windows writes the same bytes as Linux.
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(table, f, indent=1, sort_keys=True)
         f.write("\n")
 

@@ -20,7 +20,7 @@ repo="$(cd "$here/../../.." && pwd)"
 image=lhre-vcu-sil:local
 viewer=ghcr.io/lichtblick-suite/lichtblick:1.30.0@sha256:25333a8f57737c8c5866abf75670b8dcf2ed6c2cb5ce3d64f3c63f210a5177e9
 min_free_gb=10
-targets="//boards/VCU:libvcu_sil.so //boards/VCU:vcu_sil_can_table"
+targets="//boards/VCU:libvcu_sil.so //lib/codegen/can_table:can_table"
 
 usage() { sed -n '2,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
 die() { echo "run.sh: $*" >&2; exit 2; }
@@ -94,11 +94,11 @@ if [[ "$mode" == test ]]; then
     set -euo pipefail
     bazel test --config=local --symlink_prefix=/ --test_output=errors \
       //boards/VCU:vcu_sil_rig_test //boards/VCU:vcu_sil_test \
-      //boards/VCU:vcu_sil_gen_can_table_test
+      //lib/codegen/can_table:gen_can_table_test
     bazel build --config=local --symlink_prefix=/ $TARGETS
     bin="$(bazel info --config=local bazel-bin)"
     export VCU_SIL_LIB="$bin/boards/VCU/libvcu_sil.so"
-    export VCU_SIL_CAN_TABLE="$bin/boards/VCU/vcu_sil_can.json"
+    export VCU_SIL_CAN_TABLE="$bin/lib/codegen/can_table/can_table.json"
     cd /work/lhre/boards/VCU/Sil/host
     exec python3 -m pytest -p no:cacheprovider -q tests "$@"
   ' run.sh "${pass[@]+"${pass[@]}"}"
@@ -118,7 +118,7 @@ docker run --rm "${mounts[@]}" -v "$out:/out" -e TARGETS="$targets" "$image" bas
   bin="$(bazel info --config=local bazel-bin)" || exit 2
   cd /work/lhre/boards/VCU/Sil/host
   exec python3 -m vcusil --lib "$bin/boards/VCU/libvcu_sil.so" \
-    --can-table "$bin/boards/VCU/vcu_sil_can.json" --fmu "$0" --out /out "$@"
+    --can-table "$bin/lib/codegen/can_table/can_table.json" --fmu "$0" --out /out "$@"
 ' "$fmu_in_container" "${pass[@]+"${pass[@]}"}" || status=$?
 # vcusil exits 0, 1 or 2; any other status (docker, a signal) is the harness.
 case "$status" in 0 | 1 | 2) ;; *) status=2 ;; esac

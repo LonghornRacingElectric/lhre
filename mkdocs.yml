@@ -61,6 +61,7 @@ nav:
       - CAN Spec: lib/spec/README.md
       - Codegen: lib/codegen/README.md
       - C++ Codegen: lib/codegen/cpp/README.md
+      - CAN Decode Table: lib/codegen/can_table/README.md
   - Tools & Debugging:
       - Overview: tools/README.md
       - VS Code & Hardware Debug: tools/debug/README.md

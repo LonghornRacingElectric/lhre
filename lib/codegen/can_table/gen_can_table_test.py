@@ -1,9 +1,10 @@
 """gen_can_table on the real spec, and on specs it cannot fully decode.
 
-A message the host cannot decode must never fail the build: CI builds and
-tests //... on Linux, so a refusal here would block every spec change. For
-the same reason nothing below assumes what the spec holds today. The cases
-that need a particular message add their own probe message to a copy."""
+A message a decoder cannot decode must never fail the build: CI builds and
+tests //... on Linux and Windows, so a refusal here would block every spec
+change. For the same reason nothing below assumes what the spec holds today.
+The cases that need a particular message add their own probe message to a
+copy."""
 
 import json
 import os
@@ -21,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_can_table
 
 SPEC = {}
-PROBE = "SIL_TABLE_PROBE"
+PROBE = "CAN_TABLE_PROBE"
 
 
 def _parsed():
@@ -172,6 +173,9 @@ class GenCanTableTest(unittest.TestCase):
                 sys.argv = argv
             with open(out, encoding="utf-8") as f:
                 self.assertEqual(json.load(f), json.loads(json.dumps(self.base)))
+            # The same bytes on every host: Windows must not write "\r\n".
+            with open(out, "rb") as f:
+                self.assertNotIn(b"\r", f.read())
 
 
 if __name__ == "__main__":

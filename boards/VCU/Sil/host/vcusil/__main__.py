@@ -49,7 +49,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument('--fmu', type=Path, required=True, help='OrionTorqueFMI.fmu')
     p.add_argument('--out', type=Path, required=True, help='run directory (created)')
     p.add_argument('--can-table', type=Path,
-                   help='vcu_sil_can.json from //boards/VCU:vcu_sil_can_table; without it '
+                   help='can_table.json from //lib/codegen/can_table:can_table; without it '
                         'run.mcap keeps CAN frames undecoded')
     p.add_argument('--scenario', choices=sorted(SCENARIOS), default='launch')
     p.add_argument('--soc', type=_fraction, default=0.9,
