@@ -1,6 +1,5 @@
-// Invariants every event's parameter set must hold. A typo in a table
-// (a torque curve that rises, a pedal map past 1.0) or a rule limit
-// loosened while tuning one event fails here, before it reaches the car.
+// Vehicle event parameters must preserve torque bounds and rule limits.
+// torque_test covers the separate motor-spin bench limits and speed fade.
 
 #include <gtest/gtest.h>
 
@@ -8,6 +7,7 @@
 #include <string>
 
 #include "config/params.hpp"
+#include "control/torque.hpp"
 
 namespace {
 
@@ -22,6 +22,8 @@ TEST(Params, EachModeGetsItsOwnSet) {
   for (EventMode mode : kModes) {
     EXPECT_EQ(vcu::ParamsFor(mode).event_mode, mode);
   }
+  EXPECT_EQ(vcu::ParamsFor(EventMode::kMotorSpin).event_mode,
+            EventMode::kMotorSpin);
 }
 
 TEST(Params, UnknownModeFallsBackToDefaults) {
@@ -34,27 +36,42 @@ class EveryMode : public testing::TestWithParam<EventMode> {
   const vcu::Params& P() const { return vcu::ParamsFor(GetParam()); }
 };
 
-TEST_P(EveryMode, PedalMapRisesFromZeroToAtMostFull) {
-  const vcu::TorqueParams& t = P().torque;
-  EXPECT_EQ(t.pedal_map[0], 0.0f);
-  for (size_t i = 1; i < vcu::kLookupPoints; ++i) {
-    EXPECT_GE(t.pedal_map[i], t.pedal_map[i - 1]) << "point " << i;
+TEST_P(EveryMode, TorqueRisesFromZeroToPeakWithDemand) {
+  const vcu::Params& p = P();
+  EXPECT_GT(p.torque.touchiness, 0.0f);
+  vcu::TorquePath path;
+  vcu::TorqueInputs in;
+  in.motor_speed_valid = true;
+  in.ocv_min_cell_v = 4.0f;
+  float previous = 0.0f;
+  for (int step = 0; step <= 10; ++step) {
+    in.pedal_travel = static_cast<float>(step) / 10.0f;
+    const float torque =
+        path.Update(in, p.torque, p.power_limit, p.traction).power_limited;
+    if (step == 0) EXPECT_EQ(torque, 0.0f);
+    EXPECT_GE(torque, previous) << "demand " << in.pedal_travel;
+    EXPECT_LE(torque, p.torque.peak_torque_nm);
+    previous = torque;
   }
-  EXPECT_LE(t.pedal_map[vcu::kLookupPoints - 1], 1.0f);
-  EXPECT_GT(t.pedal_curve_exponent, 0.0f);
+  EXPECT_FLOAT_EQ(previous, p.torque.peak_torque_nm);
 }
 
 TEST_P(EveryMode, TorqueCurveFallsWithSpeedWithinInverterLimit) {
   const vcu::Params& p = P();
-  for (size_t i = 0; i < vcu::kLookupPoints; ++i) {
-    EXPECT_GT(p.torque.power_limit_torque[i], 0.0f) << "point " << i;
-    EXPECT_LE(p.torque.power_limit_torque[i], p.inverter.torque_limit_nm)
-        << "point " << i;
-    if (i > 0) {
-      EXPECT_LE(p.torque.power_limit_torque[i],
-                p.torque.power_limit_torque[i - 1])
-          << "point " << i;
-    }
+  vcu::TorquePath path;
+  vcu::TorqueInputs in;
+  in.pedal_travel = 1.0f;
+  in.motor_speed_valid = true;
+  in.ocv_min_cell_v = 4.0f;
+  float previous = p.inverter.torque_limit_nm;
+  for (int rpm = 0; rpm <= 10000; rpm += 1000) {
+    in.motor_rpm = static_cast<float>(rpm);
+    const float torque =
+        path.Update(in, p.torque, p.power_limit, p.traction).power_limited;
+    EXPECT_GT(torque, 0.0f) << rpm << " rpm";
+    EXPECT_LE(torque, p.inverter.torque_limit_nm) << rpm << " rpm";
+    EXPECT_LE(torque, previous) << rpm << " rpm";
+    previous = torque;
   }
   EXPECT_LE(p.regen.max_torque_nm, p.inverter.torque_limit_nm);
 }
@@ -87,7 +104,9 @@ TEST_P(EveryMode, PedalPlausibilityLimitsMeetTheRules) {
   EXPECT_LE(p.bse.bot_pedal_on, 0.25f);
   EXPECT_LE(p.bse.bot_pedal_off, 0.05f);
   EXPECT_LT(p.bse.bot_pedal_off, p.bse.bot_pedal_on);
-  EXPECT_LT(p.apps.min_travel_deadzone, p.apps.max_travel_deadzone);
+  EXPECT_GE(p.apps.throttle_start, 0.0f);
+  EXPECT_LT(p.apps.throttle_start, p.apps.throttle_full);
+  EXPECT_LE(p.apps.throttle_full, 1.0f);
   EXPECT_LT(p.bse.pressed_off_psi, p.bse.pressed_on_psi);
 }
 

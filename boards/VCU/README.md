@@ -19,7 +19,7 @@ The DUI is a plain CAN peripheral this year.
 | `:openocd`                | `bazel run`: flash over ST-Link.                        |
 | `:dfu`                    | `bazel run`: flash over USB DFU (sends `update.`, then dfu-util). |
 | `:<module>_test`          | One host test per module, under `App/test/`: `pedals_test`, `torque_test`, `state_machine_test`, and so on. |
-| `:params_test`            | Invariants every event's parameter set must hold: torque curve falls with speed under the inverter limit, pedal map stays in 0 to 1, power cap under 80 kW even before the trim catches up, DC power ratio never loosened below 0.95, rule timings (APPS, BSE, brake overtravel, RTD sound). Edit a table and this tells you if it broke one. |
+| `:params_test`            | Vehicle event limits: torque rises with demand and falls with speed under the inverter limit. Checks throttle thresholds, the 80 kW power limit and rule timings. `torque_test` checks motor-spin torque and speed limits. |
 | `:vcu_app_test`           | Vehicle app end to end through `Step()` with LHAL fakes. |
 | `:test_app_test`          | Host bench harness end to end.                          |
 | `:vcu_rtos_test`          | Real FreeRTOS tasks under the simulator port.           |
@@ -184,7 +184,8 @@ seconds and fail on a mismatch, and on any frame on the wrong bus.
 - **Event modes**: `VCU_MODE_COMMAND` (0x029) or `/mode` selects the
   acceleration, skidpad, autocross, endurance or motor spin parameters. The
   change applies only outside DRIVE and is echoed in
-  `VCU_DRIVE_STATE.event_mode`. Every boot starts in endurance.
+  `VCU_DRIVE_STATE.event_mode`. The board currently boots in motor spin mode.
+  The host app defaults to endurance unless the caller selects another mode.
 - **Bootloader**: raw `update.` over USB works with or without a newline,
   across USB packet boundaries, with no vehicle CAN or sensor prerequisite,
   as in last year's shared DFU helper. USB reception detects the token
