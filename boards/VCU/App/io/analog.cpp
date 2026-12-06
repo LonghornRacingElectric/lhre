@@ -59,8 +59,8 @@ AnalogReadings ReadAnalog(const lhal::AdcScan* adc1, const lhal::AdcScan* adc2,
   r.apps2 = MakeChannel(ReadOr0(adc1, kAdc1Apps2), r.vdda, fs1, s);
   r.bse1 = MakeChannel(ReadOr0(adc1, kAdc1Bse1), r.vdda, fs1, s);
   r.bse2 = MakeChannel(ReadOr0(adc1, kAdc1Bse2), r.vdda, fs1, s);
-  r.shutdown_out = MakeChannel(ReadOr0(adc1, kAdc1ShutdownOut), r.vdda, fs1, l);
-  r.steering = MakeChannel(ReadOr0(adc2, kAdc2Steering), r.vdda, fs2, s);
+  r.steering = MakeChannel(ReadOr0(adc1, kAdc1Steering), r.vdda, fs1, s);
+  r.shutdown_out = MakeChannel(ReadOr0(adc2, kAdc2ShutdownOut), r.vdda, fs2, l);
   r.shutdown_in = MakeChannel(ReadOr0(adc2, kAdc2ShutdownIn), r.vdda, fs2, l);
   return r;
 }

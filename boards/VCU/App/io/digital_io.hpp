@@ -11,7 +11,7 @@ struct DigitalInputs {
   bool b2_disconnect = false;
   bool b2_overvoltage = false;
   bool hard_braking = false;
-  bool combined_condition = false;
+  bool any_fault = false;
   bool fault_confirmed = false;
   bool latch_state = false;
   bool linelock_out = false;
@@ -45,7 +45,7 @@ inline DigitalInputs ReadDigitalInputs(const DigitalInputPins& p) {
   in.b2_disconnect = ReadPin(p.b2_disconnect);
   in.b2_overvoltage = ReadPin(p.b2_overvoltage);
   in.hard_braking = ReadPin(p.hard_braking);
-  in.combined_condition = ReadPin(p.combined_condition);
+  in.any_fault = ReadPin(p.any_fault);
   in.fault_confirmed = ReadPin(p.fault_confirmed);
   in.latch_state = ReadPin(p.latch_state);
   in.linelock_out = ReadPin(p.linelock_out);

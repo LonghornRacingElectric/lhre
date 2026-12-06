@@ -241,7 +241,7 @@ enum_type {
   value {
     name: "BSPD_TRIPPED"
     number: 14
-    description: "Hardware BSPD latch set (power cycle to clear)"
+    description: "Hardware shutdown latch set by any_fault: BSPD, brake sensor or motor disconnect (power cycle to clear)"
   }
   value {
     name: "HARD_BRAKE_MISMATCH"
@@ -324,7 +324,7 @@ enum_type {
   value {
     name: "BSPD_TRIPPED"
     number: 7
-    description: "Hardware BSPD latched; terminal until power cycle"
+    description: "Hardware shutdown latch set by any_fault; terminal until power cycle"
   }
 }
 bitfield_type {
@@ -608,16 +608,16 @@ bitfield_type {
     description: "BSPD hard braking (both BSE above threshold)"
   }
   bit {
-    name: "combined_condition"
-    description: "BSPD hard braking AND motor power"
+    name: "any_fault"
+    description: "Any shutdown fault input: brake sensor disconnect or overvoltage, motor disconnect, or hard braking AND motor power"
   }
   bit {
     name: "fault_confirmed"
-    description: "BSPD timer elapsed"
+    description: "any_fault held through the integrator (about 0.43 s)"
   }
   bit {
     name: "latch_state"
-    description: "BSPD latch set: relay open"
+    description: "Shutdown latch set by any_fault: relay open"
   }
   bit {
     name: "linelock_out"
@@ -721,7 +721,7 @@ bitfield_type {
   }
   bit {
     name: "bspd_tripped"
-    description: "Hardware BSPD latch set (power cycle to clear)"
+    description: "Hardware shutdown latch set by any_fault: BSPD, brake sensor or motor disconnect (power cycle to clear)"
   }
   bit {
     name: "hard_brake_mismatch"

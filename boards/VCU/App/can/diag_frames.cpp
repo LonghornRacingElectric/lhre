@@ -76,7 +76,7 @@ int SendDigitalDiag(lhal::CanBus* bus, const DigitalInputs& in,
   io.inputs_b2_disconnect = in.b2_disconnect;
   io.inputs_b2_overvoltage = in.b2_overvoltage;
   io.inputs_hard_braking = in.hard_braking;
-  io.inputs_combined_condition = in.combined_condition;
+  io.inputs_any_fault = in.any_fault;
   io.inputs_fault_confirmed = in.fault_confirmed;
   io.inputs_latch_state = in.latch_state;
   io.inputs_linelock_out = in.linelock_out;

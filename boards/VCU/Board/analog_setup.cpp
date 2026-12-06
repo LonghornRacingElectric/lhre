@@ -95,13 +95,14 @@ void CircularDma(DMA_HandleTypeDef* hdma, DMA_Channel_TypeDef* channel,
 }  // namespace
 
 void ConfigureAnalog() {
-  // ADC1 ranks 1-4 come from CubeMX. VREFINT needs at least 4 us sampling.
+  // ADC1 ranks 1-4 (BSE1, APPS2, BSE2, APPS1) come from CubeMX, then
+  // Steering on IN4. VREFINT needs at least 4 us sampling.
   TriggeredScan(&hadc1, vcu::kAdc1Channels);
   AddRank(&hadc1, ADC_CHANNEL_4, ADC_REGULAR_RANK_5, ADC_SAMPLETIME_92CYCLES_5);
   AddRank(&hadc1, ADC_CHANNEL_VREFINT, ADC_REGULAR_RANK_6,
           ADC_SAMPLETIME_247CYCLES_5);
 
-  // ADC2: steering (rank 1 from CubeMX), then Shutdown_in_S.
+  // ADC2: Shutdown_out_S (rank 1 from CubeMX), then Shutdown_in_S.
   CircularDma(&hdma_adc2, DMA1_Channel2, DMA_REQUEST_ADC2,
               DMA_PERIPH_TO_MEMORY);
   __HAL_LINKDMA(&hadc2, DMA_Handle, hdma_adc2);

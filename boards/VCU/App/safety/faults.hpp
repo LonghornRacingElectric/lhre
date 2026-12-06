@@ -22,6 +22,8 @@ enum FaultBit : uint32_t {
   kFaultInverterTimeout = 1u << 10,
   kFaultPduTimeout = 1u << 11,
   kFaultInverterFault = 1u << 12,
+  // Hardware shutdown latch set by any_fault (BSPD, brake sensor or motor
+  // disconnect). The name stays for the CAN wire.
   kFaultBspdTripped = 1u << 13,
   kFaultHardBrakeMismatch = 1u << 14,
   kFaultDuiTimeout = 1u << 15,  // reserved: a missing DUI is never a fault

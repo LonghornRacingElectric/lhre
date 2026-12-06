@@ -55,6 +55,33 @@ TEST(SerialReport, CompactShowsStateAdcAndGpioWithoutDetailedSections) {
   EXPECT_EQ(text.find("TORQUE / MOTOR"), std::string::npos);
 }
 
+TEST(SerialReport, NamesTheInputsBehindATrippedLatch) {
+  lhal::host::Uart uart;
+  longhorn::Console console(&uart);
+  vcu::ControlSnapshot s;
+  s.state = lhre::can::VcuStateMachine::kBspdTripped;
+  s.inputs.latch_state = true;
+  s.inputs.any_fault = true;
+  s.inputs.b1_disconnect = true;
+  s.inputs.hard_braking = true;
+  s.inputs.motor_power = true;
+  vcu::PrintCompactSerialReport(console, s);
+  const auto bytes = uart.TakeTx();
+  const std::string text(bytes.begin(), bytes.end());
+  EXPECT_NE(text.find("any_fault=1"), std::string::npos);
+  EXPECT_NE(text.find("fault inputs: B1disc hard+power"), std::string::npos);
+}
+
+TEST(SerialReport, StaysQuietAboutFaultInputsWhenTheLatchIsClear) {
+  lhal::host::Uart uart;
+  longhorn::Console console(&uart);
+  vcu::ControlSnapshot s;
+  vcu::PrintCompactSerialReport(console, s);
+  const auto bytes = uart.TakeTx();
+  const std::string text(bytes.begin(), bytes.end());
+  EXPECT_EQ(text.find("fault inputs"), std::string::npos);
+}
+
 TEST(SerialReport, DisconnectedMonitorProducesNoWrites) {
   lhal::host::Uart uart;
   uart.set_connected(false);

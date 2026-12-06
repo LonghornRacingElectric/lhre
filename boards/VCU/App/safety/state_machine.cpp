@@ -29,10 +29,11 @@ bool RtdReleased(const StateInputs& in) {
 bool FaultCleared(const StateInputs& in) { return !in.torque_cut_fault; }
 
 constexpr Transition kTable[] = {
-    // The BSPD row comes first and applies everywhere: torque goes to zero
-    // the same tick, and nothing leaves BSPD_TRIPPED.
+    // The latch row comes first and applies everywhere: torque goes to zero
+    // the same tick, and nothing leaves BSPD_TRIPPED. The hardware latch
+    // trips on any_fault, not only on the BSPD condition.
     {VcuState::kInit, true, BspdLatched, VcuState::kBspdTripped,
-     "BSPD latch set"},
+     "hardware latch set"},
     {VcuState::kInit, false, Always, VcuState::kIdle, "boot complete"},
     {VcuState::kIdle, false, Energized, VcuState::kTsActive, "HVC energized"},
     {VcuState::kIdle, false, Precharging, VcuState::kPrecharge,

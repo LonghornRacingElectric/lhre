@@ -1250,7 +1250,7 @@ Highest-priority active VCU fault (bit index + 1 of VcuFaultBits).
 | `INVERTER_TIMEOUT` | `11` | Required inverter status, speed, current or voltage feedback timed out |
 | `PDU_TIMEOUT` | `12` | PDU BSE3 timed out |
 | `INVERTER_FAULT` | `13` | Inverter reports POST or run faults |
-| `BSPD_TRIPPED` | `14` | Hardware BSPD latch set (power cycle to clear) |
+| `BSPD_TRIPPED` | `14` | Hardware shutdown latch set by any_fault: BSPD, brake sensor or motor disconnect (power cycle to clear) |
 | `HARD_BRAKE_MISMATCH` | `15` | Firmware hard-brake view disagrees with the BSPD comparators (diagnostic) |
 | `DUI_TIMEOUT` | `16` | Never raised: a silent DUI is not a fault |
 | `BSE3_UNAVAILABLE` | `17` | BSE3 from the PDU unavailable; regen blending disabled |
@@ -1272,7 +1272,7 @@ Top-level VCU state machine state.
 | `PRECHARGE` | `4` | HVC precharging |
 | `TS_ACTIVE` | `5` | Tractive system energized; drive preconditions not all met |
 | `RTD_WAIT` | `6` | All drive preconditions met; waiting for the RTD press |
-| `BSPD_TRIPPED` | `7` | Hardware BSPD latched; terminal until power cycle |
+| `BSPD_TRIPPED` | `7` | Hardware shutdown latch set by any_fault; terminal until power cycle |
 
 ### Bitfield `AppsFaults` {: #bitfield-appsfaults }
 Legacy apps_faults flags from lhre-2026.
@@ -1357,9 +1357,9 @@ VCU digital inputs as read (true = asserted).
 | 2 | `b2_disconnect` | - | BSE2 below the BSPD disconnect threshold |
 | 3 | `b2_overvoltage` | - | BSE2 above the BSPD overvoltage threshold |
 | 4 | `hard_braking` | - | BSPD hard braking (both BSE above threshold) |
-| 5 | `combined_condition` | - | BSPD hard braking AND motor power |
-| 6 | `fault_confirmed` | - | BSPD timer elapsed |
-| 7 | `latch_state` | - | BSPD latch set: relay open |
+| 5 | `any_fault` | - | Any shutdown fault input: brake sensor disconnect or overvoltage, motor disconnect, or hard braking AND motor power |
+| 6 | `fault_confirmed` | - | any_fault held through the integrator (about 0.43 s) |
+| 7 | `latch_state` | - | Shutdown latch set by any_fault: relay open |
 | 8 | `linelock_out` | - | Gated line lock output (Linelock_Ctrl AND NOT hard braking) |
 | 9 | `motor_power` | - | Motor power above the 5 kW signal |
 | 10 | `motor_disconnect` | - | Motor disconnect signal |
@@ -1395,7 +1395,7 @@ Active VCU faults. Bit i of the wire value is entry i.
 | 10 | `inverter_timeout` | - | Required inverter status, speed, current or voltage feedback timed out |
 | 11 | `pdu_timeout` | - | PDU BSE3 timed out |
 | 12 | `inverter_fault` | - | Inverter reports POST or run faults |
-| 13 | `bspd_tripped` | - | Hardware BSPD latch set (power cycle to clear) |
+| 13 | `bspd_tripped` | - | Hardware shutdown latch set by any_fault: BSPD, brake sensor or motor disconnect (power cycle to clear) |
 | 14 | `hard_brake_mismatch` | - | Firmware hard-brake view disagrees with the BSPD comparators (diagnostic) |
 | 15 | `dui_timeout` | - | Never raised: a silent DUI is not a fault |
 | 16 | `bse3_unavailable` | - | BSE3 from the PDU unavailable; regen blending disabled |

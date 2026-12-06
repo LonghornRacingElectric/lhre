@@ -1,6 +1,6 @@
 # VCU
 
-Vehicle Control Unit firmware for the 2026-27 car: VCU Rev A (STM32G474VET6,
+Vehicle Control Unit firmware for the 2026-27 car: VCU Rev B (STM32G474VET6,
 schematic in `lhre-hardware/vehicle-control-unit`). Also the reference
 board layout for the repo.
 
@@ -21,7 +21,6 @@ The DUI is a plain CAN peripheral this year.
 | `:<module>_test`          | One host test per module, under `App/test/`: `pedals_test`, `torque_test`, `state_machine_test`, and so on. |
 | `:params_test`            | Vehicle event limits: torque rises with demand and falls with speed under the inverter limit. Checks throttle thresholds, the 80 kW power limit and rule timings. `torque_test` checks motor-spin torque and speed limits. |
 | `:vcu_app_test`           | Vehicle app end to end through `Step()` with LHAL fakes. |
-| `:test_app_test`          | Host bench harness end to end.                          |
 | `:vcu_rtos_test`          | Real FreeRTOS tasks under the simulator port.           |
 | `:control_stall_rtos_test` / `:telemetry_stall_rtos_test` | The same tasks with one stuck: the supervisor stops feeding the watchdog. |
 | `:vcu_sim`                | Scripted drive under the simulator (`bazel run --config=local`). |
@@ -63,8 +62,6 @@ This fixture uses no hardware or real-time task scheduler.
   - `hmi/`: driver feedback. `buzzer` is the RTD sound. `status_led` is the
     status RGB color policy.
   - `config/params.*`: every tunable, with per-event sets.
-  - `bringup/`: a host bench harness kept for integration tests
-    (`test_app`, `test_shell`). It is not flashed.
   - `test/`: one `<module>_test.cpp` per module, plus `bench.hpp` (host
     fakes and a scripted car, for tests and the sim).
 - Shared code the VCU uses: `//drivers/longhorn` (shell, logger, RGB LED and
@@ -101,25 +98,25 @@ Pi and the MoTeC export read those rates from the spec.
 `critical_tx_test` and `telemetry_test` count each frame over three
 seconds and fail on a mismatch, and on any frame on the wrong bus.
 
-## Pin map (Rev A netlist)
+## Pin map (Rev B netlist)
 
 | Signal | Pin | Notes |
 | --- | --- | --- |
-| APPS1/2_Filtered, BSE1/2_Filtered | PC0-PC3 (ADC1 IN6-9) | 5.1k/10k divider + TLV900x follower: sensor V × 0.662 |
-| Steering_Filtered | PC4 (ADC2 IN5) | same front end |
-| Shutdown_out_S / Shutdown_in_S | PA3 (ADC1 IN4) / PC5 (ADC2 IN11) | 100k/13.7k: loop V × 0.1205; taps downstream/upstream of the BSPD relay |
-| B1/B2_Disconnect, B1/B2_Overvoltage | PD13, PD14, PD11, PD15 | comparator flags, high = asserted |
-| Hard_braking / combined_condition / fault_confirmed / latch_state (_mcu) | PE7, PE8, PE9, PE10 | BSPD readbacks, high = asserted (latch high = relay open) |
-| linelock_out | PD10 | `Linelock_Ctrl AND NOT Hard_braking` |
-| motor_power / motor_disconnect | PD12 / PE6 | Schmitt-buffered; no pull resistors on the cable side |
+| BSE1 / APPS2 / BSE2 / APPS1 (_Filtered) | PC0-PC3 (ADC1 IN6-9) | 5.1k/10k divider + TLV900x follower: sensor V × 0.662 |
+| Steering_Filtered | PA3 (ADC1 IN4) | same front end |
+| Shutdown_out_S / Shutdown_in_S | PC4 (ADC2 IN5) / PC5 (ADC2 IN11) | 100k/13.7k: loop V × 0.1205; taps downstream/upstream of the BSPD relay; both sampled for 92.5 cycles |
+| B1/B2_Disconnect, B1/B2_Overvoltage | PE5, PE2, PE4, PE3 | comparator flags, high = asserted |
+| Hard_braking / any_fault / fault_confirmed / latch_state (_mcu) | PE9, PE8, PE7, PE10 | shutdown-latch readbacks, high = asserted (latch high = relay open). `any_fault` ORs B1/B2 disconnect and overvoltage, motor_disconnect, and hard braking AND motor power; the latch trips on any of them |
+| linelock_out | PC7 | `Linelock_Ctrl AND NOT Hard_braking` |
+| motor_power / motor_disconnect | PC13 / PE6 | Inverting Schmitt buffers (high = asserted); pull-downs on the cable side, so an unplugged cable reads asserted |
 | Ready_to_Drive_SW | PE11 | pulled up, **low = pressed** |
-| Linelock_Ctrl / Amp_Shutdown_SW | PE15 / PE14 | high = request / amp on |
+| Linelock_Ctrl / Amp_Shutdown_SW | PA5 / PE14 | high = request / amp on |
 | BMS_Error_SW / IMD_Error_SW | PE12 / PE13 | high = lamp on; the board pull-up lights them if the MCU is dead |
-| Crit_STB / Data_STB | PD9 / PD8 | TJA1462 standby when high; held low (normal) |
-| LED blue / red / green | PA0 / PA1 / PA2 (TIM2 CH1-3) | D35 rotated 180°; common anode, PWM active low |
+| Crit_STB / Data_STB | PA10 / PA9 | TJA1462 standby when high; held low (normal) |
+| LED green / red / blue | PA0 / PA1 / PA2 (TIM2 CH1-3) | D2; common anode, PWM active low |
 | Audio_DAC | PA4 (DAC1 OUT1) | to the PAM8302 |
-| Critical CAN | PB12/PB13 (FDCAN2) | 1 Mbit/s classic |
-| Data CAN | PD0/PD1 (FDCAN1) | 1 Mbit/s classic |
+| Critical CAN | PD0/PD1 (FDCAN1) | 1 Mbit/s classic |
+| Data CAN | PB12/PB13 (FDCAN2) | 1 Mbit/s classic |
 | VCP | PC10/PC11 (USART3) | STDC14 virtual COM port, 115200 |
 | BOOT0trig | PB7 | high + reset → ROM bootloader (USB DFU) |
 
@@ -131,8 +128,7 @@ seconds and fail on a mismatch, and on any frame on the wrong bus.
   The board-local `vcu::RgbLed` starts white, then the existing LED task
   displays `StatusColor` at 33 ms intervals. The control task publishes
   color requests atomically; only the LED task writes PWM. Tasks are never
-  created/destroyed on state changes. D35's corrected blue/green wiring
-  remains in effect.
+  created/destroyed on state changes.
 - **ADC progress**: each completed DMA scan increments a counter. Either
   bank without progress for 10 ms raises `ADC_STALE` (fault code 21), cuts
   torque, disables the inverter command and leaves DRIVE. Constant sensor
@@ -144,9 +140,8 @@ seconds and fail on a mismatch, and on any frame on the wrong bus.
   Timeouts remain twice the spec period, including 200 ms for 10 Hz current.
 - **Motor disconnect**: PE6 high for 15 ms raises `MOTOR_DISCONNECT`, cuts
   torque, disables the inverter command and leaves DRIVE. Clearing it does
-  not restart the car: a new RTD press is required. Bench-check polarity.
-  An unplugged cable can float; firmware cannot guarantee open-wire
-  detection without an electrical pull resistor or a defined source.
+  not restart the car: a new RTD press is required. On Rev B an unplugged
+  cable reads asserted, so an open wire raises this fault too.
 - **States**: IDLE (LV on) → PRECHARGE → TS_ACTIVE → RTD_WAIT → DRIVE, with
   FAULT and a terminal BSPD_TRIPPED. RTD_WAIT needs:
   - the HVC energized, with both AIRs reading closed;
@@ -159,13 +154,17 @@ seconds and fail on a mismatch, and on any frame on the wrong bus.
   count), brake ≥ 30 psi, and the pedal released. Leaving DRIVE for any of
   those reasons goes to FAULT, and getting back needs a fresh RTD
   sequence. The table and its rationale are in `App/safety/state_machine.cpp`.
-- **BSPD**: `latch_state_mcu` zeroes torque the same tick and enters
-  BSPD_TRIPPED. Only a power cycle clears it, in hardware and in firmware.
+- **Shutdown latch**: `latch_state_mcu` zeroes torque the same tick and
+  enters BSPD_TRIPPED. The hardware latch trips on `any_fault`: a brake sensor
+  disconnect or overvoltage, motor disconnect, or hard braking AND motor
+  power. Only a power cycle clears it, in hardware and in firmware.
 - **Brake comparator flags**: B1 disconnect, B2 disconnect, B1 overvoltage
   and B2 overvoltage each cut torque, disable the inverter and exit DRIVE
   after the 10 ms input debounce. They share a soft latch that only a power
   cycle clears, and only if no flag is still active at boot. There is no
-  in-session reset, and nothing is written to flash.
+  in-session reset, and nothing is written to flash. On Rev B the same flags
+  also feed `any_fault`, so the hardware latch trips about 0.43 s later and
+  opens the shutdown loop; the state then ends in BSPD_TRIPPED.
 - **RTD sound**: a 1 kHz sine from the DAC for 1.2 s on entering DRIVE.
   There is a local 1.5 s ceiling, and the amp is cut immediately if the
   shutdown loop opens.
@@ -266,8 +265,10 @@ faults of sensors that aren't wired (`ignored_faults`: shutdown open and
 implausible, steering range, motor-cable sense, hard-brake mismatch). The
 dash and wheel speeds aren't needed either. Every other mode still needs
 all of it, and the APPS, BSE, inverter, HVC and BSPD faults still apply in
-motor spin. A latched brake comparator flag (`/faults`) clears on a power
-cycle with all four flags low. The 5 Nm, 1 kW and 1500 rpm are first-spin
+motor spin. The hardware latch is not bypassed: `motor_disconnect` is an
+`any_fault` input, so an unplugged motor cable trips it whatever
+`ignored_faults` says. A latched brake comparator flag (`/faults`)
+clears on a power cycle with all four flags low. The 5 Nm, 1 kW and 1500 rpm are first-spin
 values, not the motor's limits.
 
 Four independent wheel speeds are subscribed on the **Data** CAN bus,
@@ -369,8 +370,7 @@ the 2026 IDs and layouts. New diagnostics (`VCU_ADC_*`, `VCU_DIGITAL_IO`,
 
 There is one firmware image: `:vcu`. It starts the vehicle app, ADC/DAC,
 both CAN buses, the RTOS tasks, watchdog supervision, both consoles and the
-status LED. The temporary MVP and bench firmware variants have been removed;
-`App/bringup/` remains as a host integration-test harness.
+status LED. There are no other firmware variants.
 
 ```bash
 bazel build --config=local //boards/VCU:vcu
@@ -393,7 +393,6 @@ Pedal plausibility, ADC progress, CAN freshness, shutdown-loop checks and
 the watchdog remain enabled. Regen, launch ramp and traction/slip-control
 features remain disabled until commissioning, as documented above; restoring
 the full app does not bypass their unverified limits or enable them.
-The corrected D35 blue/green mapping applies to this image.
 
 ## IOC gaps
 
@@ -425,9 +424,6 @@ FDCAN on PCLK1, ADC on HCLK/2 = 48 MHz, USB on PLLQ.
 
 ## Open items (verify on hardware)
 
-- D35 required a 180° assembly rotation for correct polarity; rainbow operation
-  was confirmed on the bench. Firmware swaps blue/green in all images for
-  this reworked orientation; PCB net labels retain their original names.
 - RTD switch type. The firmware leaves DRIVE when the switch opens, as the
   2026 toggle did (`DriveParams::rtd_release_exits_drive`).
 - APPS and BSE sensor ranges and pedal endpoints. Defaults assume 0.5-4.5 V
@@ -437,9 +433,11 @@ FDCAN on PCLK1, ADC on HCLK/2 = 48 MHz, USB on PLLQ.
   hard-brake mismatch fault only fires when firmware and the BSPD comparator
   disagree by more than `hard_brake_margin_v` (0.2 V at the pin, spanning the
   trimmer's range), so a moving trimmer doesn't raise it.
-- Polarity of `motor_disconnect`. Neither motor cable has a pull resistor,
-  so an unplugged cable reads undefined. `motor_power` remains diagnostic;
-  `motor_disconnect` now cuts torque when high after debounce.
+- Unplugged motor cables. Both inputs are inverting Schmitt buffers (high =
+  asserted) with pull-downs on the cable side, so an unplugged cable reads
+  asserted: `motor_disconnect` high and `motor_power` high. `motor_power`
+  remains diagnostic in firmware; `motor_disconnect` cuts torque when high
+  after debounce, and also trips the hardware latch.
 - RTD sound level. EV.10.7.2 (2027 rules) requires 80 dBA minimum for
   1-3 s. The duration is set, but the level needs measuring on the car.
 - APPS transfer functions. T.4.2.3 requires the two sensors to have

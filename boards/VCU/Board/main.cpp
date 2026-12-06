@@ -1,4 +1,4 @@
-// VCU Rev A vehicle firmware startup.
+// VCU Rev B vehicle firmware startup.
 
 #include "main.h"
 
@@ -87,18 +87,18 @@ int main() {
   static lhal::stm32::DmaDac audio_dac(&hdac1, DAC_CHANNEL_1,
                                        &vcu_board::htim7);
 
-  // Critical = FDCAN2 (PB12/PB13), Data = FDCAN1 (PD0/PD1) on Rev A.
-  static lhal::stm32::Can critical_can(&hfdcan2);
-  static lhal::stm32::Can data_can(&hfdcan1);
+  // Critical = FDCAN1 (PD0/PD1), Data = FDCAN2 (PB12/PB13) on Rev B.
+  static lhal::stm32::Can critical_can(&hfdcan1);
+  static lhal::stm32::Can data_can(&hfdcan2);
   if (!lhal::IsOk(critical_can.Start()) || !lhal::IsOk(data_can.Start())) {
     Error_Handler();
   }
 
-  // Status RGB on TIM2 CH1-3, OC polarity low (common anode): duty is
-  // brightness. D35 is rotated 180 degrees to correct its assembled polarity.
-  static lhal::stm32::Pwm led_b(&htim2, TIM_CHANNEL_1);  // PA0, net LED_G
+  // Status RGB (D2) on TIM2 CH1-3, OC polarity low (common anode): duty is
+  // brightness.
+  static lhal::stm32::Pwm led_g(&htim2, TIM_CHANNEL_1);  // PA0 LED_G
   static lhal::stm32::Pwm led_r(&htim2, TIM_CHANNEL_2);  // PA1 LED_R
-  static lhal::stm32::Pwm led_g(&htim2, TIM_CHANNEL_3);  // PA2, net LED_B
+  static lhal::stm32::Pwm led_b(&htim2, TIM_CHANNEL_3);  // PA2 LED_B
   led_r.Start();
   led_g.Start();
   led_b.Start();
@@ -113,24 +113,24 @@ int main() {
   MX_USB_Device_Init();
   static lhal::stm32::Iwdg watchdog;
 
-  static lhal::stm32::Gpio b1_disconnect(GPIOD, GPIO_PIN_13);
-  static lhal::stm32::Gpio b1_overvoltage(GPIOD, GPIO_PIN_11);
-  static lhal::stm32::Gpio b2_disconnect(GPIOD, GPIO_PIN_14);
-  static lhal::stm32::Gpio b2_overvoltage(GPIOD, GPIO_PIN_15);
-  static lhal::stm32::Gpio hard_braking(GPIOE, GPIO_PIN_7);
-  static lhal::stm32::Gpio combined_condition(GPIOE, GPIO_PIN_8);
-  static lhal::stm32::Gpio fault_confirmed(GPIOE, GPIO_PIN_9);
+  static lhal::stm32::Gpio b1_disconnect(GPIOE, GPIO_PIN_5);
+  static lhal::stm32::Gpio b1_overvoltage(GPIOE, GPIO_PIN_4);
+  static lhal::stm32::Gpio b2_disconnect(GPIOE, GPIO_PIN_2);
+  static lhal::stm32::Gpio b2_overvoltage(GPIOE, GPIO_PIN_3);
+  static lhal::stm32::Gpio hard_braking(GPIOE, GPIO_PIN_9);
+  static lhal::stm32::Gpio any_fault(GPIOE, GPIO_PIN_8);
+  static lhal::stm32::Gpio fault_confirmed(GPIOE, GPIO_PIN_7);
   static lhal::stm32::Gpio latch_state(GPIOE, GPIO_PIN_10);
-  static lhal::stm32::Gpio linelock_out(GPIOD, GPIO_PIN_10);
-  static lhal::stm32::Gpio motor_power(GPIOD, GPIO_PIN_12);
+  static lhal::stm32::Gpio linelock_out(GPIOC, GPIO_PIN_7);
+  static lhal::stm32::Gpio motor_power(GPIOC, GPIO_PIN_13);
   static lhal::stm32::Gpio motor_disconnect(GPIOE, GPIO_PIN_6);
   static lhal::stm32::Gpio rtd_switch(GPIOE, GPIO_PIN_11);
-  static lhal::stm32::Gpio linelock_ctrl(GPIOE, GPIO_PIN_15);
+  static lhal::stm32::Gpio linelock_ctrl(GPIOA, GPIO_PIN_5);
   static lhal::stm32::Gpio amp_shutdown(GPIOE, GPIO_PIN_14);
   static lhal::stm32::Gpio bms_error(GPIOE, GPIO_PIN_12);
   static lhal::stm32::Gpio imd_error(GPIOE, GPIO_PIN_13);
-  static lhal::stm32::Gpio crit_stb(GPIOD, GPIO_PIN_9);
-  static lhal::stm32::Gpio data_stb(GPIOD, GPIO_PIN_8);
+  static lhal::stm32::Gpio crit_stb(GPIOA, GPIO_PIN_10);
+  static lhal::stm32::Gpio data_stb(GPIOA, GPIO_PIN_9);
 
   vcu::Peripherals p;
   p.clock = &clock;
@@ -151,7 +151,7 @@ int main() {
   p.inputs.b2_disconnect = &b2_disconnect;
   p.inputs.b2_overvoltage = &b2_overvoltage;
   p.inputs.hard_braking = &hard_braking;
-  p.inputs.combined_condition = &combined_condition;
+  p.inputs.any_fault = &any_fault;
   p.inputs.fault_confirmed = &fault_confirmed;
   p.inputs.latch_state = &latch_state;
   p.inputs.linelock_out = &linelock_out;

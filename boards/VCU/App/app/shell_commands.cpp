@@ -68,10 +68,10 @@ void App::IoCommand(void* ctx, longhorn::Console& out, const char*) {
   const DigitalInputs& i = s.inputs;
   const DigitalOutputs& o = s.outputs;
   out.Printf(
-      "b1_disc=%d b1_ov=%d b2_disc=%d b2_ov=%d hard=%d comb=%d "
+      "b1_disc=%d b1_ov=%d b2_disc=%d b2_ov=%d hard=%d any=%d "
       "conf=%d latch=%d",
       i.b1_disconnect, i.b1_overvoltage, i.b2_disconnect, i.b2_overvoltage,
-      i.hard_braking, i.combined_condition, i.fault_confirmed, i.latch_state);
+      i.hard_braking, i.any_fault, i.fault_confirmed, i.latch_state);
   out.Printf("ll_out=%d motor_pwr=%d motor_disc=%d rtd=%d loop=%s fw_hard=%d",
              i.linelock_out, i.motor_power, i.motor_disconnect, i.rtd_pressed,
              lhre::can::ToString(s.loop), s.pedals.firmware_hard_brake);

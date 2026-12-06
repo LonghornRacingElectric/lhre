@@ -11,7 +11,7 @@ using VcuState = lhre::can::VcuStateMachine;
 
 // Everything the state machine decides on, sampled once per control tick.
 struct StateInputs {
-  bool bspd_latched = false;  // latch_state_mcu
+  bool bspd_latched = false;  // latch_state_mcu: hardware shutdown latch
   bool hvc_fresh = false;     // HVC_CONTACTOR_STATUS within timeout
   lhre::can::HvcState hvc_state = lhre::can::HvcState::kNotEnergized;
   bool contactors_closed = false;  // AIR+ and AIR- feedback

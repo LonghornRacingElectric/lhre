@@ -58,7 +58,7 @@ bool App::ReadInputs(uint32_t now) {
   const AnalogReadings& a = live_.analog;
   DigitalInputs raw = ReadDigitalInputs(p_.inputs);
   DigitalInputs& in = live_.inputs;
-  in = raw;  // BSPD readbacks are taken as-is: the latch must act at once
+  in = raw;  // hardware latch readbacks are taken as-is: the latch must act at once
   in.b1_disconnect = b1_disconnect_.Update(raw.b1_disconnect, now,
                                            P.digital.brake_flag_debounce_ms);
   in.b1_overvoltage = b1_overvoltage_.Update(raw.b1_overvoltage, now,
@@ -67,8 +67,9 @@ bool App::ReadInputs(uint32_t now) {
                                            P.digital.brake_flag_debounce_ms);
   in.b2_overvoltage = b2_overvoltage_.Update(raw.b2_overvoltage, now,
                                              P.digital.brake_flag_debounce_ms);
-  // The disconnected cable can float; verify polarity and add an electrical
-  // pull.
+  // Rev B: inverting Schmitt buffers with pull-downs on the cable side, so
+  // high = asserted for both and an unplugged cable reads asserted (motor
+  // disconnected).
   in.motor_power =
       motor_power_.Update(raw.motor_power, now, P.digital.motor_debounce_ms);
   in.motor_disconnect = motor_disconnect_.Update(raw.motor_disconnect, now,

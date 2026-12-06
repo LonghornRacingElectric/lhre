@@ -24,6 +24,32 @@ struct Volts {
   char text[16];
 };
 
+// Names the inputs behind any_fault that are asserted. The hardware latch
+// trips on any of them; this only reports which, it gates nothing.
+// "hard+power" is derived here in software (Hard_braking AND motor_power).
+struct FaultInputs {
+  explicit FaultInputs(const DigitalInputs& i) {
+    Add(i.b1_disconnect, "B1disc");
+    Add(i.b1_overvoltage, "B1ov");
+    Add(i.b2_disconnect, "B2disc");
+    Add(i.b2_overvoltage, "B2ov");
+    Add(i.motor_disconnect, "motorDisc");
+    Add(i.hard_braking && i.motor_power, "hard+power");
+    if (len_ == 0) {
+      std::snprintf(text, sizeof(text), "none");
+    }
+  }
+  char text[64] = {};
+
+ private:
+  void Add(bool on, const char* name) {
+    if (!on || len_ >= sizeof(text)) return;
+    len_ += static_cast<size_t>(std::snprintf(
+        text + len_, sizeof(text) - len_, "%s%s", len_ == 0 ? "" : " ", name));
+  }
+  size_t len_ = 0;
+};
+
 // Console printf has no float support; print Nm to one decimal as integers.
 int Tenths(float x) {
   return static_cast<int>(x * 10.0f + (x < 0 ? -0.5f : 0.5f));
@@ -63,11 +89,14 @@ void PrintCompactSerialReport(longhorn::Console& out,
              static_cast<int>(a.vdda * 1000));
   out.Printf("GPIO IN | B1disc=%d B1ov=%d B2disc=%d B2ov=%d", i.b1_disconnect,
              i.b1_overvoltage, i.b2_disconnect, i.b2_overvoltage);
-  out.Printf("        | hard=%d combined=%d confirmed=%d latch=%d",
-             i.hard_braking, i.combined_condition, i.fault_confirmed,
+  out.Printf("        | hard=%d any_fault=%d confirmed=%d latch=%d",
+             i.hard_braking, i.any_fault, i.fault_confirmed,
              i.latch_state);
   out.Printf("        | LLout=%d motorPwr=%d motorDisc=%d RTD=%d",
              i.linelock_out, i.motor_power, i.motor_disconnect, i.rtd_pressed);
+  if (i.latch_state || i.any_fault) {
+    out.Printf("        | fault inputs: %s", FaultInputs(i).text);
+  }
   out.Printf("GPIO OUT | LL=%d amp=%d BMS=%d IMD=%d CritSTB=%d DataSTB=%d",
              o.linelock_ctrl, o.amp_enable, o.bms_led, o.imd_led, o.crit_stb,
              o.data_stb);
@@ -142,9 +171,10 @@ void PrintSerialReport(longhorn::Console& out, const ControlSnapshot& s,
   out.Printf(
       "  B1 disconnect/overvoltage: %d/%d  B2 disconnect/overvoltage: %d/%d",
       i.b1_disconnect, i.b1_overvoltage, i.b2_disconnect, i.b2_overvoltage);
-  out.Printf("  BSPD combined/confirmed/latch: %d/%d/%d  Loop: %s",
-             i.combined_condition, i.fault_confirmed, i.latch_state,
+  out.Printf("  Latch any_fault/confirmed/latch: %d/%d/%d  Loop: %s",
+             i.any_fault, i.fault_confirmed, i.latch_state,
              lhre::can::ToString(s.loop));
+  out.Printf("  Fault inputs: %s", FaultInputs(i).text);
   out.Printf("  Hard brake HW/FW/mismatch: %d/%d/%d  Brake latch: %d",
              i.hard_braking, p.firmware_hard_brake, p.hard_brake_mismatch,
              s.brake_flags_latched);

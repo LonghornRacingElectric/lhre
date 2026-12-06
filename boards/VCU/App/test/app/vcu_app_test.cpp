@@ -1,5 +1,5 @@
 // Deterministic tests of the VCU vehicle app through the scheduler-less
-// Step() path, against LHAL host fakes (see vcu_test_bench.hpp).
+// Step() path, against LHAL host fakes (see test/bench.hpp).
 
 #include <gtest/gtest.h>
 
@@ -343,7 +343,7 @@ TEST_F(VcuAppTest, MotorSpinModeCapsTorqueAndStopsPushingAtTheSpeedCeiling) {
 TEST_F(VcuAppTest, MotorSpinDrivesWithNoLoopPduSteeringOrMotorSense) {
   b_.pdu_alive = false;
   b_.SetLoop(0.0f, 0.0f);           // no shutdown loop wired
-  b_.motor_disconnect.Write(true);  // motor-cable sense floating
+  b_.motor_disconnect.Write(true);  // motor cable unplugged: reads disconnected
   b_.Energize();
   b_.SetBrakePsi(500.0f);
   b_.Run(*app_, 200);

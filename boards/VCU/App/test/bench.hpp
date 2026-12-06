@@ -17,7 +17,6 @@
 #include "lhal/host/system.hpp"
 #include "lhal/host/uart.hpp"
 #include "lhal/host/watchdog.hpp"
-#include "lhre_can_bench.hpp"
 #include "lhre_can_dui.hpp"
 #include "lhre_can_hvc.hpp"
 #include "lhre_can_inverter.hpp"
@@ -57,7 +56,7 @@ struct Bench {
   lhal::host::Pwm led_r, led_g, led_b;
   longhorn::RgbLed status_led{&led_r, &led_g, &led_b};
   lhal::host::Gpio b1_disconnect, b1_overvoltage, b2_disconnect, b2_overvoltage,
-      hard_braking, combined_condition, fault_confirmed, latch_state,
+      hard_braking, any_fault, fault_confirmed, latch_state,
       linelock_out, motor_power, motor_disconnect, rtd_switch;
   lhal::host::Gpio linelock_ctrl, amp_shutdown, bms_led, imd_led, crit_stb,
       data_stb;
@@ -89,7 +88,7 @@ struct Bench {
     p.led_b = &led_b;
     p.status_led = &status_led;
     p.inputs = {&b1_disconnect,   &b1_overvoltage,   &b2_disconnect,
-                &b2_overvoltage,  &hard_braking,     &combined_condition,
+                &b2_overvoltage,  &hard_braking,     &any_fault,
                 &fault_confirmed, &latch_state,      &linelock_out,
                 &motor_power,     &motor_disconnect, &rtd_switch};
     p.outputs = {&linelock_ctrl, &amp_shutdown, &bms_led,
@@ -128,12 +127,12 @@ struct Bench {
     SetBrakes(v, v);
   }
   void SetSteering(float v) {
-    SetSensor(adc2, kAdc2Steering, v, params.analog.sensor_divider_ratio);
+    SetSensor(adc1, kAdc1Steering, v, params.analog.sensor_divider_ratio);
   }
   void SetLoop(float in_v, float out_v) {
     const float r = params.analog.shutdown_divider_ratio;
     SetSensor(adc2, kAdc2ShutdownIn, in_v, r);
-    SetSensor(adc1, kAdc1ShutdownOut, out_v, r);
+    SetSensor(adc2, kAdc2ShutdownOut, out_v, r);
   }
   void PressRtd(bool pressed) { rtd_switch.Write(!pressed); }
 
