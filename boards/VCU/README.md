@@ -28,7 +28,7 @@ The DUI is a plain CAN peripheral this year.
 | `:telemetry_can_fixture`  | Deterministic CAN output from the vehicle app for BEVO integration tests. |
 | `:release`                | Vehicle elf/bin/hex for CI artifacts.              |
 | `:vcu_sil_rig`, `:libvcu_sil.so` | Software-in-the-loop: the app driven by a car model ([Sil/](Sil/README.md)). Host only; the `.so` is Linux only. |
-| `:vcu_sil_rig_test`, `:vcu_sil_test` | The SIL rig against the real app (host only), and its C ABI (`:vcu_sil_test`, Linux only). |
+| `:vcu_sil_rig_test`, `:vcu_sil_test`, `:vcu_sil_handle_test` | The SIL rig against the real app (host only), and its C ABI (`:vcu_sil_test` and `:vcu_sil_handle_test`, Linux only). |
 
 `telemetry_can_fixture` runs `App::Step()` with the host bench for 900 ms.
 It releases the brake, presses the pedal halfway, then opens the shutdown loop.

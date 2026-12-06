@@ -6,22 +6,16 @@
 #include <limits>
 #include <new>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "Sil/rig.hpp"
+#include "Sil/vcu_sil_handle.hpp"
 #include "app/vcu_app.hpp"
 #include "lhre/build_info.hpp"
 #include "lhre_can_types.hpp"
 #include "safety/state_machine.hpp"
 #include "test/bench.hpp"
-
-struct vcu_sil_handle {
-  explicit vcu_sil_handle(lhre::can::EventMode mode) : rig(mode) {}
-
-  vcu::sil::Rig rig;
-  vcu::ControlSnapshot snapshot;  // from the last advance
-  std::string console;  // taken from the rig, not yet read by the caller
-  bool broken = false;  // an internal error left the rig half-advanced
-};
 
 namespace {
 
@@ -104,9 +98,7 @@ static_assert(SameBit(vcu::sil::kSatSteering, VCU_SIL_SAT_STEERING));
 
 void FromRig(const RigOutputs& r, uint64_t frames_dropped,
              vcu_sil_outputs* out) {
-  const vcu::ControlSnapshot& s = r.snapshot;
   out->now_ms = r.now_ms;
-  out->control_ms = s.now_ms;
   out->torque_frames = r.torque_frames;
   out->frames_dropped = frames_dropped > UINT32_MAX
                             ? UINT32_MAX
@@ -116,35 +108,6 @@ void FromRig(const RigOutputs& r, uint64_t frames_dropped,
   out->torque_request_nm = r.command.torque_request_nm;
   out->torque_limit_nm = r.command.torque_limit_nm;
   out->saturated = r.saturated;
-  out->state = static_cast<int32_t>(s.state);
-  out->faults = s.faults;
-  out->primary_fault = static_cast<int32_t>(s.primary_fault);
-  out->event_mode = static_cast<int32_t>(s.event_mode);
-  out->loop_state = static_cast<int32_t>(s.loop);
-  out->motor_speed_valid = s.motor_speed_valid ? 1 : 0;
-  out->adc_fresh = s.adc_fresh ? 1 : 0;
-  out->wheel_control_valid = s.wheel_control.valid ? 1 : 0;
-  out->buzzer = s.buzzer ? 1 : 0;
-  out->hard_braking = s.inputs.hard_braking ? 1 : 0;
-  out->pedal_travel = s.pedals.pedal_travel;
-  out->apps1_travel = s.pedals.apps1_travel;
-  out->apps2_travel = s.pedals.apps2_travel;
-  out->bse1_psi = s.pedals.bse1_psi;
-  out->bse2_psi = s.pedals.bse2_psi;
-  out->bse_filtered_psi = s.pedals.bse_psi_filtered;
-  out->bse3_psi = s.bse3_psi;
-  out->steering_angle_deg = s.steering.angle_deg;
-  out->motor_rpm = s.motor_rpm;
-  out->torque_lookup_nm = s.torque.lookup;
-  out->torque_derated_nm = s.torque.derated;
-  out->torque_power_limited_nm = s.torque.power_limited;
-  out->torque_traction_nm = s.torque.traction;
-  out->torque_command_nm = s.torque_command;
-  out->power_w = s.torque.power_w;
-  out->power_trim_w = s.torque.power_trim_w;
-  out->soe_pct = s.battery.soe_pct;
-  out->wheel_reference_m_s = s.wheel_control.reference_m_s;
-  out->wheel_drive_slip = s.wheel_control.drive_slip;
 }
 
 // The first row of the state machine's table whose reason reads `reason`,
@@ -323,7 +286,6 @@ constexpr vcu_sil_field kLayout[] = {
     VCU_SIL_STRUCT(vcu_sil_outputs, "outputs"),
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", struct_size, UINT32),
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", now_ms, UINT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", control_ms, UINT32),
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_frames, UINT32),
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", frames_dropped, UINT32),
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", inverter_enable, INT32),
@@ -331,35 +293,6 @@ constexpr vcu_sil_field kLayout[] = {
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_request_nm, DOUBLE),
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_limit_nm, DOUBLE),
     VCU_SIL_FIELD(vcu_sil_outputs, "outputs", saturated, UINT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", state, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", faults, UINT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", primary_fault, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", event_mode, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", loop_state, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", motor_speed_valid, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", adc_fresh, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", wheel_control_valid, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", buzzer, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", hard_braking, INT32),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", pedal_travel, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", apps1_travel, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", apps2_travel, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", bse1_psi, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", bse2_psi, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", bse_filtered_psi, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", bse3_psi, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", steering_angle_deg, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", motor_rpm, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_lookup_nm, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_derated_nm, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_power_limited_nm, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_traction_nm, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", torque_command_nm, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", power_w, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", power_trim_w, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", soe_pct, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", wheel_reference_m_s, DOUBLE),
-    VCU_SIL_FIELD(vcu_sil_outputs, "outputs", wheel_drive_slip, DOUBLE),
 
     VCU_SIL_STRUCT(vcu_sil_snapshot, "snapshot"),
     VCU_SIL_FIELD(vcu_sil_snapshot, "snapshot", struct_size, UINT32),
@@ -508,6 +441,67 @@ constexpr vcu_sil_field kLayout[] = {
 #undef VCU_SIL_FIELD
 #undef VCU_SIL_STRUCT
 
+// FromSnapshot() copies ControlSnapshot field by field, so a field added to
+// it would be dropped without a word. Count its members at compile time:
+// AnyMember converts to any member type, so T{AnyMember{}...} compiles with
+// as many initializers as the aggregate T has members, and not with more.
+// The count starts high and goes down, so no initializer list is ever short
+// (-Wmissing-field-initializers).
+struct AnyMember {
+  template <typename T>
+  operator T() const;  // never defined: used only in unevaluated operands
+};
+
+template <typename T, size_t... I>
+constexpr auto Initializable(std::index_sequence<I...>, int)
+    -> decltype(T{(static_cast<void>(I), AnyMember{})...}, true) {
+  return true;
+}
+
+template <typename T, size_t... I>
+constexpr bool Initializable(std::index_sequence<I...>, ...) {
+  return false;
+}
+
+constexpr size_t kMaxMembers = 40;
+
+template <typename T, size_t N = kMaxMembers>
+constexpr size_t MemberCount() {
+  if constexpr (Initializable<T>(std::make_index_sequence<N>(), 0)) {
+    static_assert(N < kMaxMembers, "raise kMaxMembers");
+    return N;
+  } else {
+    return MemberCount<T, N - 1>();
+  }
+}
+
+// ControlSnapshot's scalar members, with its 8 nested structs (AnalogReadings
+// holds 7 channels) opened up. Its last_transition string is exported as
+// last_transition_id.
+constexpr size_t kControlSnapshotScalars =
+    MemberCount<vcu::ControlSnapshot>() - 8 +
+    MemberCount<vcu::AnalogReadings>() - 7 +
+    7 * MemberCount<vcu::AnalogReadings::Channel>() +
+    MemberCount<vcu::PedalOutputs>() + MemberCount<vcu::SteeringOutputs>() +
+    MemberCount<vcu::DigitalInputs>() + MemberCount<vcu::DigitalOutputs>() +
+    MemberCount<vcu::TorqueOutputs>() + MemberCount<vcu::BatteryOutputs>() +
+    MemberCount<vcu::WheelControlResult>();
+
+constexpr size_t LayoutFields(std::string_view structure) {
+  size_t n = 0;
+  for (const vcu_sil_field& f : kLayout) {
+    if (structure == f.structure && f.field[0] != '\0') {
+      ++n;
+    }
+  }
+  return n;
+}
+
+// struct_size is the one snapshot field with no ControlSnapshot source.
+static_assert(kControlSnapshotScalars + 1 == LayoutFields("snapshot"),
+              "ControlSnapshot changed: export the field in vcu_sil_snapshot, "
+              "kLayout and FromSnapshot(), then bump VCU_SIL_ABI_VERSION");
+
 }  // namespace
 
 extern "C" {
@@ -599,6 +593,9 @@ int32_t vcu_sil_read_snapshot(vcu_sil_handle* handle, vcu_sil_snapshot* out) {
   if (handle == nullptr || out == nullptr) {
     return VCU_SIL_ERR_NULL;
   }
+  if (handle->broken) {
+    return VCU_SIL_ERR_INTERNAL;
+  }
   if (out->struct_size != sizeof(vcu_sil_snapshot)) {
     return VCU_SIL_ERR_SIZE;
   }
@@ -612,6 +609,9 @@ int32_t vcu_sil_read_frames(vcu_sil_handle* handle, vcu_sil_frame* frames,
   if (handle == nullptr || count == nullptr ||
       (frames == nullptr && capacity > 0)) {
     return VCU_SIL_ERR_NULL;
+  }
+  if (handle->broken) {
+    return VCU_SIL_ERR_INTERNAL;
   }
   if (frame_size != sizeof(vcu_sil_frame)) {
     return VCU_SIL_ERR_SIZE;

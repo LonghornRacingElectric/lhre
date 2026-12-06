@@ -93,7 +93,7 @@ if [[ "$mode" == test ]]; then
     -e TARGETS="$targets" "$image" bash -c '
     set -euo pipefail
     bazel test --config=local --symlink_prefix=/ --test_output=errors \
-      //boards/VCU:vcu_sil_rig_test //boards/VCU:vcu_sil_test \
+      //boards/VCU:vcu_sil_rig_test //boards/VCU:vcu_sil_test //boards/VCU:vcu_sil_handle_test \
       //lib/codegen/can_table:gen_can_table_test
     bazel build --config=local --symlink_prefix=/ $TARGETS
     bin="$(bazel info --config=local bazel-bin)"

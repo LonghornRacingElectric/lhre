@@ -91,12 +91,12 @@ class SilentFirmware:
 
     def advance(self, _inputs, ms):
         out = Outputs()
-        out.control_ms, self.now = self.now, self.now + ms
+        self.tick, self.now = self.now, self.now + ms
         out.now_ms = self.now
         return out
 
     def read_snapshot(self):
-        return {}
+        return {'now_ms': self.tick}
 
     def read_frames(self):
         return []
@@ -161,6 +161,23 @@ def test_summary_names_states_faults_and_backward_spin(lib):
     rows[3]['motorSpeed'] = -1.0
     spin = cosim._backward_spin(rows)
     assert spin == {'rows': 2, 'first_ms': 6, 'last_ms': 9}
+
+
+def test_every_firmware_column_has_one_source():
+    """A trace column comes from the snapshot or from the outputs, never both."""
+    outputs = {name for name, _ in Outputs._fields_}
+    for name in cosim.FIRMWARE_COLUMNS:
+        assert (name in cosim.FROM_SNAPSHOT) != (name in outputs), name
+    assert set(cosim.FROM_SNAPSHOT) <= set(cosim.FIRMWARE_COLUMNS)
+
+
+def test_snapshot_columns_are_that_rows_snapshot(lib):
+    with Firmware(lib) as fw:
+        result = cosim.run(Short(duration_ms=300), fw, ToyCar())
+    assert set(cosim.FROM_SNAPSHOT.values()) <= set(result.snapshots[0])
+    for row, snap in zip(result.rows, result.snapshots, strict=True):
+        for column, field in cosim.FROM_SNAPSHOT.items():
+            assert row[f'fw_{column}'] == snap[field], (row['t_ms'], column)
 
 
 def test_firmware_inputs_carry_every_car_signal():

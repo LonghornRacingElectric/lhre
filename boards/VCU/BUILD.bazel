@@ -118,6 +118,16 @@ cc_library(
     target_compatible_with = ["@platforms//os:linux"],
 )
 
+# The handle behind vcu_sil.h's opaque pointer, for vcu_sil.cpp and its
+# white-box test only.
+cc_library(
+    name = "vcu_sil_handle",
+    hdrs = ["Sil/vcu_sil_handle.hpp"],
+    strip_include_prefix = "/boards/VCU",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":vcu_sil_rig"],
+)
+
 cc_binary(
     name = "libvcu_sil.so",
     srcs = ["Sil/vcu_sil.cpp"],
@@ -139,6 +149,7 @@ cc_binary(
     deps = [
         ":vcu_app",
         ":vcu_sil_api",
+        ":vcu_sil_handle",
         ":vcu_sil_rig",
         "//tools/firmware:build_info",
     ],
@@ -156,6 +167,27 @@ cc_test(
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
         ":vcu_sil_api",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# vcu_sil.cpp linked straight into a test, for what no call through the ABI
+# reaches: a handle that an internal error broke.
+cc_test(
+    name = "vcu_sil_handle_test",
+    size = "small",
+    srcs = [
+        "Sil/vcu_sil.cpp",
+        "Sil/vcu_sil_handle_test.cpp",
+    ],
+    copts = SIL_COPTS,
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        ":vcu_app",
+        ":vcu_sil_api",
+        ":vcu_sil_handle",
+        ":vcu_sil_rig",
+        "//tools/firmware:build_info",
         "@googletest//:gtest_main",
     ],
 )

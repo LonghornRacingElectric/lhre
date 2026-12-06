@@ -115,6 +115,7 @@ tests that need the car model skip.
 | `:vcu_sil_api`      | The C header, [vcu_sil.h](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/vcu_sil.h). Linux only. |
 | `:libvcu_sil.so`    | The rig behind that C ABI. Exports only `vcu_sil_*`; libc++ is linked in, so it needs only glibc. Linked with `-z defs` so it can't leave a symbol unresolved, except under `--config=asan`: ASan code calls a runtime that only the executable links. Linux only. |
 | `:vcu_sil_test`     | The ABI as a host sees it, linked against the `.so`: validation, layout table, snapshot, frame capture, symbol hiding. CI also runs it under UBSan and ASan, where it supplies the ASan runtime the `.so` calls. Linux only. |
+| `:vcu_sil_handle_test` | `vcu_sil.cpp` linked into a test with the app, for what no call through the ABI reaches. A handle that an internal error broke returns `VCU_SIL_ERR_INTERNAL` from every call except `vcu_sil_read_console()`. Linux only. |
 
 They are declared in `boards/VCU/BUILD.bazel`, not in a `Sil/` package,
 because `:vcu_app` is private to `//boards/VCU`. Nothing under `Sil/` is in
@@ -191,8 +192,11 @@ t = 3k ms it:
 2. calls `vcu_sil_advance(inputs, 3)`: the rig holds the inputs for three
    1 ms passes. Each pass completes both ADC scans, sends the frames due at
    that ms, calls `App::Step()`, then drains every host buffer. The control
-   tick runs on the first pass, so it sees the car at t;
-3. reads the firmware's control snapshot and every captured frame, then
+   tick runs on the first pass, so it sees the car at t. The call returns
+   what only the rig sees (`vcu_sil_outputs`): its clock, the decoded torque
+   command, frame counts and saturation;
+3. reads the firmware's control snapshot (everything the firmware computed)
+   and every captured frame, then
    applies that tick's torque command to the car model over [t, t + 3) and
    steps it.
 
@@ -295,14 +299,20 @@ reverse `direction` is refused: the model cannot take it.
   `SATURATION_BITS` against the bit each clamp sets.
 - One thread at a time, across all handles in a process: the host FreeRTOS
   port keeps process-wide state.
-- The wide `vcu_sil_snapshot` struct is not mirrored by hand: the binding
+- The wide `vcu_sil_snapshot` struct is not mirrored by hand. The binding
   builds it from the layout table's field types. The layout table, the
   snapshot struct and `FromSnapshot()` in `vcu_sil.cpp` must list the same
-  fields; `:vcu_sil_test` checks that the table leaves no gap wider than
-  alignment padding, and cross-checks the snapshot against
-  `vcu_sil_outputs` where the two overlap. Nothing checks that
-  `FromSnapshot()` fills a field added to `ControlSnapshot`: add it to all
-  three.
+  fields:
+  - A `static_assert` in `vcu_sil.cpp` counts the members of
+    `ControlSnapshot` and of the structs in it. A field added there fails
+    the build until the table lists it. A new struct inside
+    `ControlSnapshot` also needs its own term in that count.
+  - `:vcu_sil_test` checks that the table leaves no gap wider than
+    alignment padding, and that `vcu_sil_read_snapshot()` writes every
+    field that the table lists.
+- `trace.csv` keeps its `fw_*` column names from before ABI 3. Six of them
+  come from `vcu_sil_outputs` and the rest from the snapshot
+  (`cosim.FROM_SNAPSHOT`), so traces from before and after still compare.
 - Lichtblick and Foxglove keep a layout in browser storage once loaded. After
   the layout file changes, import it again (or clear the site's storage).
   After seeking, Lichtblick's Log panel shows only the latest event: press

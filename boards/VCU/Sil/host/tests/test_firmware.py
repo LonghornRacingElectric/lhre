@@ -36,16 +36,17 @@ def test_a_reordered_field_is_caught(lib):
 
 
 def test_a_missing_field_is_caught(lib):
-    fields = [f for f in firmware.Outputs._fields_ if f[0] != 'buzzer']
+    fields = [f for f in firmware.Outputs._fields_ if f[0] != 'frames_dropped']
     short = type('Short', (ctypes.Structure,), {'_fields_': fields})
-    with pytest.raises(FirmwareError, match='buzzer'):
+    with pytest.raises(FirmwareError, match='frames_dropped'):
         check_mirror(library_layout(lib), {**firmware.MIRRORS, 'outputs': short})
 
 
 def test_reaches_drive_and_commands_torque(lib):
     with Firmware(lib) as fw:
         inputs = parked()
-        assert fw.state_name(hold(fw, inputs, 300).state) == 'RTD_WAIT'
+        hold(fw, inputs, 300)
+        assert fw.state_name(fw.read_snapshot()['state']) == 'RTD_WAIT'
         inputs.rtd_pressed = 1
         hold(fw, inputs, 60)
         inputs.brake_front_psi = inputs.brake_rear_psi = 0.0
@@ -53,11 +54,12 @@ def test_reaches_drive_and_commands_torque(lib):
         inputs.accelerator_travel = 1.0
         inputs.motor_speed_rad_s = 300.0
         out = hold(fw, inputs, 240)
-        assert out.state == STATE_DRIVE
+        snap = fw.read_snapshot()
+        assert snap['state'] == STATE_DRIVE
         assert out.inverter_enable == 1
         assert 150.0 < out.torque_request_nm <= 230.0
-        assert out.now_ms == 660 and out.control_ms == 657
-        assert out.event_mode == 4  # mode 0 boots like the car: ENDURANCE
+        assert out.now_ms == 660 and snap['now_ms'] == 657
+        assert snap['event_mode'] == 4  # mode 0 boots like the car: ENDURANCE
         assert '-> DRIVE' in fw.read_console()
         assert fw.read_console() == ''
         build = fw.build_info()
@@ -138,7 +140,7 @@ def test_snapshot_frames_and_reasons_read_through_the_binding(lib):
         inputs = parked()
         out = hold(fw, inputs, 300)
         snap = fw.read_snapshot()
-        assert snap['now_ms'] == out.control_ms
+        assert snap['now_ms'] == out.now_ms - 3
         assert fw.transition_reason(snap['last_transition_id']) == 'drive preconditions met'
         assert isinstance(snap['analog_vdda'], float) and isinstance(snap['din_rtd_pressed'], int)
         frames = fw.read_frames()

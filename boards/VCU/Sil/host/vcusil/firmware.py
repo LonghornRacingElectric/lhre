@@ -12,7 +12,7 @@ import ctypes
 from ctypes import POINTER, byref, c_char, c_char_p, c_double, c_int32, c_uint8, c_uint32
 from pathlib import Path
 
-ABI_VERSION = 2
+ABI_VERSION = 3
 
 # lhre VcuStateMachine / HvcState values (lib/spec/types.textproto).
 STATE_DRIVE = 2
@@ -64,10 +64,11 @@ class Inputs(ctypes.Structure):
 
 
 class Outputs(ctypes.Structure):
+    """What the rig saw in an advance. The firmware's own values are in
+    read_snapshot()."""
     _fields_ = [
         ('struct_size', c_uint32),
         ('now_ms', c_uint32),
-        ('control_ms', c_uint32),
         ('torque_frames', c_uint32),
         ('frames_dropped', c_uint32),
         ('inverter_enable', c_int32),
@@ -75,35 +76,6 @@ class Outputs(ctypes.Structure):
         ('torque_request_nm', c_double),
         ('torque_limit_nm', c_double),
         ('saturated', c_uint32),
-        ('state', c_int32),
-        ('faults', c_uint32),
-        ('primary_fault', c_int32),
-        ('event_mode', c_int32),
-        ('loop_state', c_int32),
-        ('motor_speed_valid', c_int32),
-        ('adc_fresh', c_int32),
-        ('wheel_control_valid', c_int32),
-        ('buzzer', c_int32),
-        ('hard_braking', c_int32),
-        ('pedal_travel', c_double),
-        ('apps1_travel', c_double),
-        ('apps2_travel', c_double),
-        ('bse1_psi', c_double),
-        ('bse2_psi', c_double),
-        ('bse_filtered_psi', c_double),
-        ('bse3_psi', c_double),
-        ('steering_angle_deg', c_double),
-        ('motor_rpm', c_double),
-        ('torque_lookup_nm', c_double),
-        ('torque_derated_nm', c_double),
-        ('torque_power_limited_nm', c_double),
-        ('torque_traction_nm', c_double),
-        ('torque_command_nm', c_double),
-        ('power_w', c_double),
-        ('power_trim_w', c_double),
-        ('soe_pct', c_double),
-        ('wheel_reference_m_s', c_double),
-        ('wheel_drive_slip', c_double),
     ]
 
     def __init__(self):

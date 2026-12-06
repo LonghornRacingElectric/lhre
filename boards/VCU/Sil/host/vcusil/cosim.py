@@ -30,7 +30,7 @@ BRAKE_PSI_AT_FULL_PLANT_BRAKE = 1500.0
 
 WHEELS = ('wheelSpeedFL', 'wheelSpeedFR', 'wheelSpeedRL', 'wheelSpeedRR')
 
-# Firmware outputs copied into the trace, in this order.
+# Firmware values copied into the trace as fw_<name>, in this order.
 FIRMWARE_COLUMNS = (
     'control_ms', 'state', 'faults', 'primary_fault', 'torque_frames', 'frames_dropped',
     'inverter_enable', 'torque_request_nm', 'torque_limit_nm', 'saturated',
@@ -40,6 +40,24 @@ FIRMWARE_COLUMNS = (
     'power_w', 'power_trim_w', 'soe_pct', 'wheel_control_valid',
     'wheel_reference_m_s', 'buzzer', 'hard_braking',
 )
+
+# The columns the control snapshot fills, by snapshot field. The others are
+# vcu_sil_outputs fields of the same name: what the rig saw (the clock, the
+# decoded torque command, frame counts, saturation). The names predate ABI 3,
+# when these values left vcu_sil_outputs, and stay so traces still compare.
+FROM_SNAPSHOT = {
+    'control_ms': 'now_ms', 'state': 'state', 'faults': 'faults',
+    'primary_fault': 'primary_fault', 'pedal_travel': 'pedals_pedal_travel',
+    'apps1_travel': 'pedals_apps1_travel', 'bse1_psi': 'pedals_bse1_psi',
+    'bse2_psi': 'pedals_bse2_psi', 'bse_filtered_psi': 'pedals_bse_psi_filtered',
+    'bse3_psi': 'bse3_psi', 'steering_angle_deg': 'steering_angle_deg',
+    'motor_rpm': 'motor_rpm', 'torque_lookup_nm': 'torque_lookup',
+    'torque_power_limited_nm': 'torque_power_limited', 'torque_traction_nm': 'torque_traction',
+    'torque_command_nm': 'torque_command_nm', 'power_w': 'torque_power_w',
+    'power_trim_w': 'torque_power_trim_w', 'soe_pct': 'battery_soe_pct',
+    'wheel_control_valid': 'wheel_valid', 'wheel_reference_m_s': 'wheel_reference_m_s',
+    'buzzer': 'buzzer', 'hard_braking': 'din_hard_braking',
+}
 
 COLUMNS = (
     't_ms',
@@ -148,14 +166,15 @@ def run(scenario: Scenario, firmware: Firmware, plant: PlantLike,
             y = plant.read()
             driver, car = scenario.at(t_ms)
             out = firmware.advance(firmware_inputs(driver, car, y, plant.series_cells), STEP_MS)
-            if out.now_ms != t_ms + STEP_MS or out.control_ms != t_ms:
-                raise HarnessError(f'firmware clock {out.now_ms} / tick {out.control_ms} '
+            snap = firmware.read_snapshot()
+            if out.now_ms != t_ms + STEP_MS or snap['now_ms'] != t_ms:
+                raise HarnessError(f'firmware clock {out.now_ms} / tick {snap["now_ms"]} '
                                    f'is off the {t_ms} ms step')
             if out.torque_frames != 1:
                 raise HarnessError(f'{out.torque_frames} torque commands at {t_ms} ms, want 1')
             u = plant_inputs(driver, out, brake_psi_full)
-            result.rows.append(_row(t_ms, y, plant.series_cells, driver, car, out, u))
-            result.snapshots.append(firmware.read_snapshot())
+            result.rows.append(_row(t_ms, y, plant.series_cells, driver, car, out, snap, u))
+            result.snapshots.append(snap)
             result.truth.append(dict(plant.truth))
             result.frames.extend(firmware.read_frames())
             plant.step(k, u)
@@ -173,7 +192,8 @@ def run(scenario: Scenario, firmware: Firmware, plant: PlantLike,
 
 
 def _row(t_ms: int, y: dict[str, float], series_cells: int, driver: Driver,
-         car: RestOfCar, out: Outputs, u: PlantInputs) -> dict[str, float | int]:
+         car: RestOfCar, out: Outputs, snap: dict[str, int | float],
+         u: PlantInputs) -> dict[str, float | int]:
     row: dict[str, float | int] = {'t_ms': t_ms, **y}
     row['cell_v'] = y['dcBusVoltage'] / series_cells
     row.update(accelerator=driver.accelerator, brake_psi=driver.brake_psi,
@@ -181,7 +201,8 @@ def _row(t_ms: int, y: dict[str, float], series_cells: int, driver: Driver,
                hvc_state=car.hvc_state, contactors_closed=int(car.contactors_closed),
                shutdown_loop_v=car.shutdown_loop_v)
     for name in FIRMWARE_COLUMNS:
-        row[f'fw_{name}'] = getattr(out, name)
+        field = FROM_SNAPSHOT.get(name)
+        row[f'fw_{name}'] = snap[field] if field else getattr(out, name)
     row.update(u_motor_torque_nm=u.motor_torque_nm, u_regen_limit_nm=u.regen_limit_nm,
                u_brake=u.brake, u_steering_rad=u.steering_rad)
     return row
