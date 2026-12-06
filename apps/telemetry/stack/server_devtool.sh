@@ -169,6 +169,11 @@ ensure_env() {
     local env_file="$REPO_ROOT/.env" example="$REPO_ROOT/.env.example" key line
     [[ -f "$example" ]] || return 0
     if [[ ! -f "$env_file" ]]; then
+        # Do not give the production box the template's known secrets.
+        if [[ -n "${TELEMETRY_STORAGE_ROOT:-}" ]]; then
+            err "$env_file does not exist. Create it with deployment values (see .env.example)."
+            return 1
+        fi
         ( umask 077 && cp "$example" "$env_file" ) || { err "Cannot create $env_file"; return 1; }
         ok "Created .env from .env.example. Its values are for local use only."
         return 0

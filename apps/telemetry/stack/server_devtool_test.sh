@@ -200,6 +200,16 @@ printf 'export POSTGRES_USER=mine\n' > "$env_repo/.env"
 )
 
 # The production box gets a warning, not local placeholder secrets.
+rm "$env_repo/.env"
+(
+    REPO_ROOT="$env_repo"
+    export TELEMETRY_STORAGE_ROOT=/mnt/server_ssd
+    if ensure_env 2>/dev/null; then
+        echo 'A production box without .env must fail, not copy the template' >&2
+        exit 1
+    fi
+    [[ ! -e "$env_repo/.env" ]]
+)
 printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
 (
     REPO_ROOT="$env_repo"
