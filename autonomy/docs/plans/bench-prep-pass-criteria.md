@@ -59,7 +59,7 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
 
 | Issue | What is measured | Pass line |
 | --- | --- | --- |
-| [#363](https://github.com/LonghornRacingElectric/lhre/issues/363) Compute headroom | Recorded sensor data replayed into only the car-side nodes on jet-sone, on the wall clock, at 1x and faster until deadlines slip | A rerunnable writeup in `testing/` at MAXN and 30 W: per-node CPU against its deadline, scan-to-steering latency, dropped or late messages, memory, GPU and power, the headroom per node and for the whole stack, and the nodes that need porting or GPU offload. The compute requirement itself (every deadline kept at 1.5x load at MAXN and at 1x at 30 W) is part of fusion's port, [#373](https://github.com/LonghornRacingElectric/lhre/issues/373) (see [changes](#changes-after-work-started)) |
+| [#363](https://github.com/LonghornRacingElectric/lhre/issues/363) Compute headroom | Recorded sensor data replayed into only the car-side nodes on jet-sone, on the wall clock, at 1x and faster until deadlines slip | A rerunnable writeup in `testing/` at MAXN and 30 W: per-node CPU against its deadline, scan-to-steering latency, dropped or late messages, memory, GPU and power, the headroom per node and for the whole stack, and the nodes that need porting or GPU offload. The compute requirement itself (every deadline kept at 1.5x load at MAXN and at 1x at 30 W) is part of the fusion and detector ports, [#373](https://github.com/LonghornRacingElectric/lhre/issues/373) and [#372](https://github.com/LonghornRacingElectric/lhre/issues/372) (see [changes](#changes-after-work-started)) |
 | [#297](https://github.com/LonghornRacingElectric/lhre/issues/297) Orin bring-up | The issue's done-when | JetPack 7.2 and Jazzy run from the NVMe and `colcon test` passes (done); headroom and power recorded (#365, then #363); Mid-360, ZED 2i and CAN each work on the bench (#358, #359, #360); the on-car architecture page says AGX Orin 64 GB; the car accessory list is final once the LV battery for autonomy is decided with ELC |
 
 ## Rules
@@ -73,23 +73,27 @@ This page fixes what each issue has to show, so 12/13 is a pass or a fail.
 
 ## Changes after work started
 
-- **12/5, #363.** The compute requirement moved to #373. #363 asks for a
-  measurement, and a measurement can't meet a performance line on its own.
-  The 12/5 headroom test found every car-side node at 1.7x or more except
-  `camera_lidar_fusion`, which sets the whole stack at 1.1x and already skips
-  ticks at normal load
-  ([#401](https://github.com/LonghornRacingElectric/lhre/pull/401)).
-  The line now sits with the work that can meet it, fusion's port, which is
-  due the same day.
+- **12/5, #363.** The compute requirement moved to #373 and #372. #363 asks
+  for a measurement, and a measurement can't meet a performance line on its
+  own. The 12/5 headroom test
+  ([2026-12-05 Orin headroom](../../testing/2026-12-05-orin-headroom/README.md))
+  found `camera_lidar_fusion` with no headroom: its thread saturates as the
+  cone map grows, and it skips ticks at normal load. By average load every
+  other node has 1.7x or more, but the detector's slowest ticks (p99 85 to
+  92 ms against its 100 ms period) leave it 1.1 to 1.2x. The line now sits
+  with the work that can meet it, the fusion and detector ports, both due the
+  same day. (The first version of this entry named fusion alone.)
 - **12/5, #351.** The detector line now names the settings it is measured
   with. The 11/29 replay behind #351 ran the node defaults, which differ from
-  the gate stack's settings in about nine parameters, scan stacking among
-  them. With the gate stack's settings the detector ran real Mid-360 scans
-  alone at about 0.5 of a core, so the two results don't compare.
+  the gate stack's settings in about nine parameters. The 12/5 test ran the
+  gate stack's settings with 0.5 s of scan stacking added: 110 to 185 ms a
+  scan, 44% processed. So stacking alone is enough to make the detector that
+  slow; without it the detector ran real Mid-360 scans alone at about 0.5 of a
+  core. The other eight parameters were not tested separately.
 
 ## Open questions
 
-- The detector line (#351) and the compute line (now in #373) assume the
+- The detector line (#351) and the compute line (now in #372 and #373) assume the
   Python `lidar_cone_detector` or its C++ port (#372), whichever is on main on
   12/13.
 - The #358 accuracy line assumes the tape-measured cone positions are good to
