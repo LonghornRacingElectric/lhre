@@ -14,6 +14,7 @@ import { EnergyPanel } from "./panels/EnergyPanel";
 import { DriverPanel } from "./panels/DriverPanel";
 import { LapsPanel } from "./panels/LapsPanel";
 import { AlertsPanel, DebriefPanel, NotesPanel, SetupPanel } from "./panels/TextPanels";
+import { TiresPanel } from "./panels/TiresPanel";
 import { TracePanel } from "./panels/TracePanel";
 import { DrivingReviewPanel, QualityPanel, ReportPanel, SetupComparePanel } from "./panels/ReviewPanels";
 
@@ -41,6 +42,7 @@ const PANELS: PanelDef[] = [
   { id: "setup", chip: "Setup", title: "Run setup and notes", body: <SetupPanel /> },
   { id: "car", chip: "Car", title: "Car state", body: <CarPanel /> },
   { id: "cells", chip: "Cells", title: "Battery cells", body: <CellsPanel /> },
+  { id: "tires", chip: "Tires", title: "Tires: pressure, temperature, hardness and wear", body: <TiresPanel /> },
   { id: "energy", chip: "Energy plan", title: "Energy plan", body: <EnergyPanel /> },
   ...CHARTS.map((c) => ({
     id: c.id,

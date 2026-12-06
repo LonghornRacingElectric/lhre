@@ -58,6 +58,8 @@ export interface SessionExport {
   hasSectors?: boolean;
   sessionInfo?: SessionInfoExport | null;
   metadata?: Record<string, string>;
+  /** Tire readings from Trackside Live; see lib/driveday/tires.ts for the shape. */
+  tires?: unknown;
 }
 
 /* ---------- converted run ---------- */
@@ -152,6 +154,8 @@ export interface RunData {
   laps: RawLap[];
   meta: RunMeta;
   warnings: string[];
+  /** Pressure and temperature before and after each run, Shore A and wear for the day. */
+  tires?: import("./tires").TireData;
 }
 
 /** A track layout shared by every run driven on it. */

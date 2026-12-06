@@ -10,6 +10,7 @@ import type {
   Track,
   XY,
 } from "./types";
+import { parseTireData } from "./tires";
 
 /* Raw session export  ->  run data the viewer draws.
    Runs entirely in the browser: the export can be 15 MB, and nothing needs to leave the machine. */
@@ -732,6 +733,7 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
         trackName: tk.name,
       },
       warnings: cw,
+      tires: parseTireData(J.tires),
     };
     return { D, track: tk, isNew, renamed, label: course.label };
   }).filter((r): r is NonNullable<typeof r> => r !== null);
