@@ -147,6 +147,7 @@ nav:
           - FMU Gate Speed on hil 2026-12-02: autonomy/testing/2026-12-02-fmu-speed-hil/README.md
           - FMU Solver Cost 2026-12-02: autonomy/testing/2026-12-02-fmu-solver-cost/README.md
           - safety_node C++ Port 2026-12-04: autonomy/testing/2026-12-04-safety-cpp-port/README.md
+          - mission_manager C++ Port 2026-12-05: autonomy/testing/2026-12-05-mission-cpp-port/README.md
           - Orin Compute Headroom 2026-12-05: autonomy/testing/2026-12-05-orin-headroom/README.md
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md

@@ -53,6 +53,7 @@ class FaultKind:
 
 EKF = 'lib/lhr_state_estimation/ekf_node'
 CONTROLLER = 'lib/lhr_control/pursuit_node'
+# Also matches the C++ port's mission_manager_cpp (#379), the launch default.
 MISSION = 'lib/lhr_mission_manager/mission_manager'
 ODOM = '/lhr/vehicle/odom'
 CMD = '/lhr/vehicle/cmd'

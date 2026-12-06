@@ -37,6 +37,7 @@ Beyond the node parameters listed in
 | `foxglove_port` | `8765` | Bridge port |
 | `vehicle_mesh` | `true` | Draw the CAD car; `false` draws primitives a bag can render |
 | `scenario` | `mvs_demo` | Name recorded on the row |
+| `mission_impl` | `cpp` | Which `mission_manager` runs: the C++ port (#379) or `python`. Same node name, topics and parameters, and the parity harness holds their decisions identical, so it is not on the metrics row |
 
 `use_sim_time` reaches the plant (`sim_kinematic` or `sim_bobsim`) as
 `publish_clock` instead, because a clock source that waits on its own
