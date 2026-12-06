@@ -52,8 +52,9 @@ public:
   using Point = std::array<double, 3>;
   explicit DetectorCore(const DetectorConfig & config);
   const DetectorConfig & config() const { return config_; }
-  int process(std::span<const float> xyz, std::int64_t stamp_ns,
-    const Eigen::Isometry3d & sensor_to_base, const Eigen::Isometry3d & base_to_map);
+  int process(
+    std::span<const float> xyz, std::int64_t stamp_ns, const Eigen::Isometry3d & sensor_to_base,
+    const Eigen::Isometry3d & base_to_map);
   std::vector<Point> stack_scan(std::int64_t stamp_ns, const std::vector<Point> & points);
   std::vector<std::vector<Point>> cluster(const std::vector<Point> & points) const;
   bool is_cone(const std::vector<Point> & points) const;

@@ -1,0 +1,153 @@
+"""Recorded messages exercise both detector cores and expose deliberate drift."""
+
+import math
+from pathlib import Path
+
+from geometry_msgs.msg import TransformStamped
+from lhr_cpp import bags, parity
+from lhr_lidar_cone_detector.parity import DetectorAdapter
+from lhr_perception.transforms import rpy_quaternion
+from nav_msgs.msg import Odometry
+import numpy as np
+import pytest
+from sensor_msgs_py import point_cloud2
+from std_msgs.msg import Header
+from tf2_msgs.msg import TFMessage
+
+TOLERANCES = parity.Tolerances.from_yaml(
+    Path(__file__).parents[1] / 'parity_tolerances.yaml')
+
+
+def _transform(parent, child, sec, x=0., nanosec=0, z=0., yaw=0., roll=0.):
+    transform = TransformStamped()
+    transform.header.frame_id, transform.child_frame_id = parent, child
+    transform.header.stamp.sec, transform.header.stamp.nanosec = sec, nanosec
+    translation = transform.transform.translation
+    translation.x, translation.z = x, z
+    rotation = transform.transform.rotation
+    rotation.x, rotation.y, rotation.z, rotation.w = rpy_quaternion(roll, 0., yaw)
+    return transform
+
+
+def _odom(sec, x, nanosec=0, y=0., yaw=0.):
+    message = Odometry()
+    message.header.frame_id, message.child_frame_id = 'map', 'base_link'
+    message.header.stamp.sec, message.header.stamp.nanosec = sec, nanosec
+    message.pose.pose.position.x, message.pose.pose.position.y = x, y
+    orientation = message.pose.pose.orientation
+    orientation.z, orientation.w = math.sin(yaw / 2.), math.cos(yaw / 2.)
+    return message
+
+
+@pytest.fixture
+def bag(tmp_path):
+    header = Header(frame_id='lidar')
+    header.stamp.sec, header.stamp.nanosec = 10, 500_000_000
+    cloud = point_cloud2.create_cloud_xyz32(header, np.array([
+        [4., 2., .25], [4., -2., .25], [4., 0., 0.]], dtype=np.float32))
+    messages = [
+        ('/tf_static', TFMessage(transforms=[_transform('base_link', 'mount', 10)]), 10**10),
+        ('/tf', TFMessage(transforms=[_transform('mount', 'lidar', 10)]), 10**10 + 10**7),
+        ('/lhr/vehicle/odom', _odom(10, 0.), 10**10 + 2 * 10**7),
+        ('/lhr/lidar/points', cloud, 10**10 + 2 * 10**8),
+        ('/tf', TFMessage(transforms=[_transform('mount', 'lidar', 11)]), 10**10 + 3 * 10**8),
+        ('/lhr/vehicle/odom', _odom(11, 2.), 10**10 + 3 * 10**8),
+        ('/lhr/vehicle/odom', _odom(12, 20.), 10**10 + 5 * 10**8),
+    ]
+    path = tmp_path / 'detector'
+    bags.write_messages(path, messages)
+    return path
+
+
+def test_bag_parity_uses_scan_time_transforms_after_delayed_pose(bag):
+    adapter = DetectorAdapter({'min_cluster_points': 1, 'classify_sides': False})
+    report = parity.run(adapter, [bag], TOLERANCES)
+    assert report.passed, report.summary()
+    assert report.outputs == 1
+    for implementation in (adapter.python(), adapter.cpp()):
+        outputs = []
+        for event in parity.replay_events(adapter, bag):
+            if event[0] == 'tick':
+                output = implementation.tick(event[1])
+                if output is not None:
+                    outputs.append(output)
+            else:
+                _, name, message, stamp = event
+                implementation.feed(name, adapter.decode(name, message), stamp)
+        assert outputs[0]['map'] == [
+            {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
+        assert outputs[0]['last_scan_ns'] == 10_500_000_000
+
+
+def test_rotated_track_matches_within_tolerances(tmp_path):
+    """Compare 40 scans of a turning car through tilted mounts, with side classification on."""
+    rng = np.random.default_rng(372)
+    cones = [(x, side * 1.7 + .1 * math.sin(x)) for x in np.arange(1., 30., 2.7)
+             for side in (1., -1.)]
+    messages = [('/tf_static', TFMessage(transforms=[_transform(
+        'base_link', 'mount', 10, 1.13, z=.37, yaw=.013, roll=.021)]), 10**10)]
+    for scan in range(40):
+        stamp = 10**10 + scan * 10**8
+        sec, nanosec = divmod(stamp, 10**9)
+        x, y, yaw = .4 * scan, .03 * scan, .02 * scan
+        messages.append(('/tf', TFMessage(transforms=[_transform(
+            'mount', 'lidar', sec, nanosec=nanosec, z=.05)]), stamp))
+        messages.append(('/lhr/vehicle/odom', _odom(sec, x, nanosec, y, yaw), stamp + 1))
+        points = []
+        for cone_x, cone_y in cones:
+            dx, dy = cone_x - x, cone_y - y
+            forward = math.cos(yaw) * dx + math.sin(yaw) * dy - 1.13
+            lateral = -math.sin(yaw) * dx + math.cos(yaw) * dy
+            for _ in range(8):
+                points.append([forward + rng.normal(0., .04), lateral + rng.normal(0., .04),
+                               rng.uniform(-.3, 0.)])
+        header = Header(frame_id='lidar')
+        header.stamp.sec, header.stamp.nanosec = sec, nanosec
+        messages.append(('/lhr/lidar/points', point_cloud2.create_cloud_xyz32(
+            header, np.asarray(points, dtype=np.float32)), stamp + 2 * 10**7))
+    path = tmp_path / 'rotated'
+    bags.write_messages(path, messages)
+    report = parity.run(DetectorAdapter({}), [path], TOLERANCES)
+    assert report.passed, report.summary()
+    assert report.outputs == 39
+
+
+def test_drift_in_real_cpp_core_fails_parity(bag):
+    class Drifted(DetectorAdapter):
+        def cpp(self):
+            implementation = super().cpp()
+            implementation.node._max_range = 2.
+            return implementation
+
+    report = parity.run(Drifted({'min_cluster_points': 1}), [bag], TOLERANCES)
+    assert not report.passed
+    assert report.mismatched > 0
+    assert any(problem['path'] == 'map' for problem in report.problems)
+
+
+def test_replay_defaults_match_original_node_and_binding():
+    from lhr_lidar_cone_detector.parity import DEFAULTS
+    import lhr_lidar_cone_detector_core as core
+    from lhr_perception.lidar_cone_detector import LidarConeDetector
+    import rclpy
+
+    rclpy.init()
+    node = LidarConeDetector()
+    try:
+        config = core.DetectorConfig()
+        for name, value in DEFAULTS.items():
+            assert node.get_parameter(name).value == value
+            assert getattr(config, name) == value
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('name, value', [
+    ('publish_hz', 0.), ('publish_hz', float('nan')),
+    ('publish_hz', 2e9), ('stack_window_sec', -1.),
+    ('sensor_transform_source', 'latest'), ('height_filter_frame', 'map'),
+])
+def test_replay_rejects_invalid_parameters(name, value):
+    with pytest.raises(ValueError):
+        DetectorAdapter({name: value}).python()

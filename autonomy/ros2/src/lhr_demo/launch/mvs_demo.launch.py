@@ -614,13 +614,12 @@ def generate_launch_description():
         condition=IfCondition(lidar_enabled),
     )
 
+    detector_package, detector_executable = impl_executable(
+        'detector', ('lhr_perception', 'lidar_cone_detector'),
+        ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))
     detector = Node(
-        package=impl_executable('detector',
-            ('lhr_perception', 'lidar_cone_detector'),
-            ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))[0],
-        executable=impl_executable('detector',
-            ('lhr_perception', 'lidar_cone_detector'),
-            ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))[1],
+        package=detector_package,
+        executable=detector_executable,
         name='lidar_cone_detector',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),

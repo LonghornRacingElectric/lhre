@@ -13,7 +13,7 @@
   <build_depend>pybind11-dev</build_depend>
   <build_depend>python3-dev</build_depend>
   <depend>eigen</depend>
-  <depend>libqhull-dev</depend>
+  <depend>libqhull</depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>

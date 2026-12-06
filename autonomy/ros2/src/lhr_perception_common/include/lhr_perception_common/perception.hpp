@@ -1,5 +1,4 @@
-#ifndef LHR_PERCEPTION_COMMON__PERCEPTION_HPP_
-#define LHR_PERCEPTION_COMMON__PERCEPTION_HPP_
+#pragma once
 
 #include <array>
 #include <cstddef>
@@ -25,14 +24,12 @@ int update_cone_map(
   const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius);
 
 double vehicle_relative_side_vote(
-  double x, double y, const Pose2D & pose, double min_distance = .8,
-  double max_distance = 7., double max_forward = 3., double max_lateral = 5.,
-  double lateral_deadband = .5);
+  double x, double y, const Pose2D & pose, double min_distance = .8, double max_distance = 7.,
+  double max_forward = 3., double max_lateral = 5., double lateral_deadband = .5);
 
 std::vector<int> classify_cone_sides(
   const std::vector<Cone> & cones, const std::vector<double> & side_votes,
-  double link_distance = 3., double gap_distance = 3.3,
-  double max_gap_angle = .6981317007977318,
+  double link_distance = 3., double gap_distance = 3.3, double max_gap_angle = .6981317007977318,
   const std::optional<std::vector<double>> & fresh_votes = std::nullopt);
 
 class StableSideLabels
@@ -50,5 +47,3 @@ private:
 };
 
 }  // namespace lhr_perception_common
-
-#endif  // LHR_PERCEPTION_COMMON__PERCEPTION_HPP_

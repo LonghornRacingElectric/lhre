@@ -19,17 +19,17 @@ Point transform_point(const Point & p, const Eigen::Isometry3d & transform)
 {
   Point out{};
   for (int row = 0; row < 3; ++row) {
-    out[static_cast<std::size_t>(row)] = transform(row, 0) * p[0] +
-      transform(row, 1) * p[1] + transform(row, 2) * p[2] + transform(row, 3);
+    out[static_cast<std::size_t>(row)] = transform(row, 0) * p[0] + transform(row, 1) * p[1] +
+                                         transform(row, 2) * p[2] + transform(row, 3);
   }
   return out;
 }
 
 int confirmations(const DetectorConfig & config)
 {
-  if (config.side_confirmations < 1 ||
-    config.side_confirmations > std::numeric_limits<int>::max() / 2)
-  {
+  if (
+    config.side_confirmations < 1 ||
+    config.side_confirmations > std::numeric_limits<int>::max() / 2) {
     throw std::invalid_argument("side_confirmations must be positive and fit doubled in an int");
   }
   return static_cast<int>(config.side_confirmations);
@@ -39,27 +39,31 @@ int confirmations(const DetectorConfig & config)
 DetectorCore::DetectorCore(const DetectorConfig & config)
 : config_(config), stable_sides_(confirmations(config))
 {
-  if (!std::isfinite(config.publish_hz) || config.publish_hz <= 0.0 ||
-    1e9 / config.publish_hz >= static_cast<double>(std::numeric_limits<std::int64_t>::max()))
-  {
+  if (
+    !std::isfinite(config.publish_hz) || config.publish_hz <= 0.0 ||
+    1e9 / config.publish_hz >= static_cast<double>(std::numeric_limits<std::int64_t>::max())) {
     throw std::invalid_argument("publish_hz must produce a finite positive timer period");
   }
-  if (config.sensor_transform_source != "tf" && config.sensor_transform_source != "vehicle_config") {
+  if (
+    config.sensor_transform_source != "tf" && config.sensor_transform_source != "vehicle_config") {
     throw std::invalid_argument("sensor_transform_source must be tf or vehicle_config");
   }
   if (config.height_filter_frame != "base_link" && config.height_filter_frame != "sensor") {
     throw std::invalid_argument("height_filter_frame must be base_link or sensor");
   }
-  if (!std::isfinite(config.stack_window_sec) || config.stack_window_sec < 0.0 ||
-    config.stack_window_sec * 1e9 >= static_cast<double>(std::numeric_limits<std::int64_t>::max()) ||
-    config.stack_max_frames < 1)
-  {
-    throw std::invalid_argument("Stack window must be finite and nonnegative and frame limit positive");
+  if (
+    !std::isfinite(config.stack_window_sec) || config.stack_window_sec < 0.0 ||
+    config.stack_window_sec * 1e9 >=
+      static_cast<double>(std::numeric_limits<std::int64_t>::max()) ||
+    config.stack_max_frames < 1) {
+    throw std::invalid_argument(
+      "Stack window must be finite and nonnegative and frame limit positive");
   }
 }
 
-int DetectorCore::process(std::span<const float> xyz, std::int64_t stamp_ns,
-  const Eigen::Isometry3d & sensor_to_base, const Eigen::Isometry3d & base_to_map)
+int DetectorCore::process(
+  std::span<const float> xyz, std::int64_t stamp_ns, const Eigen::Isometry3d & sensor_to_base,
+  const Eigen::Isometry3d & base_to_map)
 {
   if (xyz.size() % 3 != 0) {
     throw std::invalid_argument("xyz must contain complete point triples");
@@ -76,12 +80,12 @@ int DetectorCore::process(std::span<const float> xyz, std::int64_t stamp_ns,
     }
     const Point base = transform_point(point, sensor_to_base);
     const double z = config_.height_filter_frame == "sensor" ? point[2] : base[2];
-    if (!(z > config_.ground_z_min && z < config_.ground_z_max)) {
+    if (!(z > config_.ground_z_min) || !(z < config_.ground_z_max)) {
       continue;
     }
-    if (base[0] > config_.car_x_min && base[0] < config_.car_x_max &&
-      base[1] > -config_.car_half_width && base[1] < config_.car_half_width)
-    {
+    if (
+      base[0] > config_.car_x_min && base[0] < config_.car_x_max &&
+      base[1] > -config_.car_half_width && base[1] < config_.car_half_width) {
       continue;
     }
     const double dx = base[0] - sensor_to_base.translation().x();
@@ -102,16 +106,19 @@ int DetectorCore::process(std::span<const float> xyz, std::int64_t stamp_ns,
       centroid[0] += point[0];
       centroid[1] += point[1];
     }
-    const double count = static_cast<double>(group.size());
+    const auto count = static_cast<double>(group.size());
     detections.push_back({centroid[0] / count, centroid[1] / count});
   }
-  const int added = lhr_perception_common::update_cone_map(detections, cone_map, config_.dedup_radius);
+  const int added =
+    lhr_perception_common::update_cone_map(detections, cone_map, config_.dedup_radius);
   const double yaw = std::atan2(base_to_map(1, 0), base_to_map(0, 0));
-  update_side_classification({stamp_ns, base_to_map.translation().x(), base_to_map.translation().y(), yaw});
+  update_side_classification(
+    {stamp_ns, base_to_map.translation().x(), base_to_map.translation().y(), yaw});
   return added;
 }
 
-std::vector<Point> DetectorCore::stack_scan(std::int64_t stamp_ns, const std::vector<Point> & points)
+std::vector<Point> DetectorCore::stack_scan(
+  std::int64_t stamp_ns, const std::vector<Point> & points)
 {
   if (last_scan_ns && stamp_ns < *last_scan_ns) {
     history_.clear();
@@ -128,9 +135,8 @@ std::vector<Point> DetectorCore::stack_scan(std::int64_t stamp_ns, const std::ve
   history_.emplace_back(stamp_ns, points);
   const auto window = static_cast<std::int64_t>(config_.stack_window_sec * 1e9);
   while (history_.size() > static_cast<std::size_t>(config_.stack_max_frames) ||
-    (history_.size() > 1 && stamp_ns >= std::numeric_limits<std::int64_t>::min() + window &&
-    history_.front().first <= stamp_ns - window))
-  {
+         (history_.size() > 1 && stamp_ns >= std::numeric_limits<std::int64_t>::min() + window &&
+          history_.front().first <= stamp_ns - window)) {
     history_.pop_front();
   }
   std::vector<Point> out;
@@ -149,26 +155,26 @@ std::vector<std::vector<Point>> DetectorCore::cluster(const std::vector<Point> &
   std::vector<std::size_t> parents(count);
   std::iota(parents.begin(), parents.end(), 0);
   const auto root = [&parents](std::size_t index) {
-      while (parents[index] != index) {
-        parents[index] = parents[parents[index]];
-        index = parents[index];
-      }
-      return index;
-    };
+    while (parents[index] != index) {
+      parents[index] = parents[parents[index]];
+      index = parents[index];
+    }
+    return index;
+  };
   const auto join = [&parents, &root](std::size_t a, std::size_t b) {
-      a = root(a);
-      b = root(b);
-      parents[std::max(a, b)] = std::min(a, b);
-    };
+    a = root(a);
+    b = root(b);
+    parents[std::max(a, b)] = std::min(a, b);
+  };
   const double radius = std::abs(config_.cluster_radius);
   const double radius_sq = radius * radius;
   const auto linked = [&points, radius_sq](std::size_t a, std::size_t b) {
-      const double dx = points[a][0] - points[b][0];
-      const double dy = points[a][1] - points[b][1];
-      return dx * dx + dy * dy <= radius_sq;
-    };
+    const double dx = points[a][0] - points[b][0];
+    const double dy = points[a][1] - points[b][1];
+    return dx * dx + dy * dy <= radius_sq;
+  };
   // A cell is smaller than r/sqrt(2), so its points form one component.
-  const double cell = radius / std::sqrt(2.0) * (1.0 - 1e-9);
+  const double cell = radius / std::numbers::sqrt2 * (1.0 - 1e-9);
   using Cell = std::pair<std::int64_t, std::int64_t>;
   std::map<Cell, std::vector<std::size_t>> cells;
   bool grid_ok = std::isfinite(cell) && cell > 0.0;
@@ -273,12 +279,13 @@ void DetectorCore::update_side_classification(const lhr_perception_common::Pose2
   }
   last_side_pose_ = pose;
   std::vector<double> observations;
+  observations.reserve(cone_map.size());
   for (const auto & entry : cone_map) {
-    observations.push_back(lhr_perception_common::vehicle_relative_side_vote(entry[0], entry[1], pose,
-      config_.min_range, config_.side_vote_max_range, config_.side_vote_max_forward,
-      config_.side_vote_max_lateral, config_.side_vote_deadband));
+    observations.push_back(lhr_perception_common::vehicle_relative_side_vote(
+      entry[0], entry[1], pose, config_.min_range, config_.side_vote_max_range,
+      config_.side_vote_max_forward, config_.side_vote_max_lateral, config_.side_vote_deadband));
   }
-  if (std::none_of(observations.begin(), observations.end(), [](double v) {return v != 0.0;})) {
+  if (std::none_of(observations.begin(), observations.end(), [](double v) { return v != 0.0; })) {
     cone_sides = stable_sides_.update(std::vector<int>(cone_map.size(), 0));
     return;
   }
@@ -287,8 +294,8 @@ void DetectorCore::update_side_classification(const lhr_perception_common::Pose2
       side_votes[i] = 0.5 * side_votes[i] + observations[i];
     }
   }
-  cone_sides = stable_sides_.update(lhr_perception_common::classify_cone_sides(cone_map, side_votes,
-    config_.boundary_link_distance, config_.boundary_gap_distance,
+  cone_sides = stable_sides_.update(lhr_perception_common::classify_cone_sides(
+    cone_map, side_votes, config_.boundary_link_distance, config_.boundary_gap_distance,
     config_.boundary_gap_angle_deg * std::numbers::pi / 180.0, observations));
 }
 }  // namespace lhr_lidar_cone_detector

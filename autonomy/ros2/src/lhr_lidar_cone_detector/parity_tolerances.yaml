@@ -1,0 +1,11 @@
+# Tolerances for `ros2 run lhr_cpp parity` with this package's DetectorAdapter.
+# NumPy and the C++ core sum the transform products in a different order, so
+# positions can differ in the last bit (3.6e-15 m seen). Side votes come from
+# those positions (2.2e-16 seen). Counts, side labels and every other field
+# stay exact. The README explains the limit.
+fields:
+  map[*].x: {abs: 1.0e-12}
+  map[*].y: {abs: 1.0e-12}
+  votes[*]: {abs: 1.0e-12}
+  detections[*].markers[*].pose.position: {abs: 1.0e-12}
+  debug[*].markers[*].pose.position: {abs: 1.0e-12}

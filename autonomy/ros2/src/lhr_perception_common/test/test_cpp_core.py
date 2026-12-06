@@ -82,3 +82,69 @@ def test_random_geometry_matches_python():
         fresh = rng.choice([0., 1.], 30).tolist()
         assert cpp.classify_cone_sides(points, votes, fresh_votes=fresh) == (
             classify_cone_sides(points, votes, fresh_votes=fresh))
+
+
+# No regular grid: its cocircular squares have no unique Delaunay diagonal.
+# SciPy's bundled Qhull and Ubuntu's libqhull then pick different ones.
+@pytest.mark.parametrize('points', [
+    [(0., 0.), (2., 0.), (2., 2.), (0., 2.)],
+    [(0., 0.), (2., 0.), (0., 2.), (2., 2.), (0., 0.)],
+    [(0., 0.), (2., 0.), (4., 1.e-15), (6., 0.)],
+])
+def test_cocircular_duplicate_and_near_collinear_maps_match_python(points):
+    """Keep SciPy's decisions when triangulation has ambiguous or degenerate edges."""
+    from lhr_perception.cone_side_classifier import classify_cone_sides
+
+    rng = np.random.default_rng(373)
+    for _ in range(20):
+        reordered = [points[index] for index in rng.permutation(len(points))]
+        votes = rng.choice([-1., -.05, 0., .05, 1.], len(points)).tolist()
+        fresh = rng.choice([0., 1.], len(points)).tolist()
+        assert cpp.classify_cone_sides(reordered, votes, fresh_votes=fresh) == (
+            classify_cone_sides(reordered, votes, fresh_votes=fresh))
+
+
+@pytest.mark.parametrize('size', [1, 2, 3])
+def test_nan_coordinate_matches_python(size):
+    """Reject NaN only when the Python helper attempts triangulation."""
+    from lhr_perception.cone_side_classifier import classify_cone_sides
+
+    positions = [(float('nan'), 0.)] + [(float(index), 1.) for index in range(size - 1)]
+    votes = [1.] * size
+    if size < 3:
+        assert cpp.classify_cone_sides(positions, votes) == classify_cone_sides(positions, votes)
+    else:
+        for implementation in (classify_cone_sides, cpp.classify_cone_sides):
+            with pytest.raises(ValueError, match='NaN'):
+                implementation(positions, votes)
+
+
+def test_repeated_map_updates_match_python():
+    """Preserve association counts and weighted coordinates across seeded scans."""
+    from lhr_perception.cone_map import update_cone_map
+
+    rng = np.random.default_rng(374)
+    python_map = []
+    cpp_map = []
+    for _ in range(30):
+        detections = rng.uniform(-5., 5., (20, 2)).tolist()
+        assert cpp.update_cone_map(detections, cpp_map, 1.) == (
+            update_cone_map(detections, python_map, 1.))
+        np.testing.assert_array_equal(np.asarray(cpp_map)[:, 2], np.asarray(python_map)[:, 2])
+        np.testing.assert_allclose(cpp_map, python_map, rtol=1.e-14, atol=1.e-14)
+
+
+@pytest.mark.parametrize('votes', [np.zeros(4, dtype=np.float32), np.zeros((4, 1)),
+                                 np.zeros(8)[::2]])
+def test_vote_buffer_validation(votes):
+    """Reject vote buffers with the wrong type, shape or stride."""
+    positions = [(0., 0.), (2., 0.), (0., 2.), (2., 2.)]
+    with pytest.raises(ValueError, match='Votes'):
+        cpp.classify_cone_sides(positions, votes)
+    with pytest.raises(ValueError, match='Votes'):
+        cpp.classify_cone_sides(positions, [1.] * 4, fresh_votes=votes)
+
+
+def test_empty_buffers():
+    """Accept correctly typed empty geometry and observation buffers."""
+    assert cpp.classify_cone_sides(np.empty((0, 2)), np.empty(0), fresh_votes=np.empty(0)) == []

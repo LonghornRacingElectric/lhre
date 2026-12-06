@@ -54,6 +54,11 @@ colcon test-result --verbose
 
 The Python tests rerun the existing map and side cases against the binding.
 Seeded random maps compare the Python and C++ labels directly.
+Degenerate, duplicate and cocircular maps also compare their labels directly.
+A map with several exactly cocircular cells has no unique Delaunay triangulation.
+SciPy's bundled Qhull and Ubuntu's `libqhull` can then pick different edges and different labels.
+The tests do not compare such maps. Measured cone positions are not exactly cocircular.
 The gtests cover association limits, ties, corridor limits, fresh evidence and label persistence.
 No tolerance applies to side labels or association counts.
+Map-coordinate comparisons allow absolute and relative errors of `1e-14`.
 Floating-point coordinates may differ in the last bit between math libraries.

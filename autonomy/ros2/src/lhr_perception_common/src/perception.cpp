@@ -52,9 +52,9 @@ public:
     if (first == second) {
       return true;
     }
-    if (votes_[first] * votes_[second] < 0. &&
-      std::min(std::abs(votes_[first]), std::abs(votes_[second])) >= .1)
-    {
+    if (
+      votes_[first] * votes_[second] < 0. &&
+      std::min(std::abs(votes_[first]), std::abs(votes_[second])) >= .1) {
       return false;
     }
     if (sizes_[first] < sizes_[second]) {
@@ -96,9 +96,10 @@ public:
     }
     // SciPy uses these options for two-dimensional Delaunay triangulation.
     std::array<char, 27> options{"qhull d Qbb Qc Qz Q12 Qt"};
-    if (qh_new_qhull(&state_, 2, static_cast<int>(size), points.data(), 0,
-      options.data(), nullptr, stderr) != 0)
-    {
+    if (
+      qh_new_qhull(
+        &state_, 2, static_cast<int>(size), points.data(), 0, options.data(), nullptr, stderr) !=
+      0) {
       return {};
     }
     std::set<std::pair<std::size_t, std::size_t>> result;
@@ -117,7 +118,8 @@ public:
       }
       for (std::size_t first = 0; first < vertices.size(); ++first) {
         for (std::size_t second = first + 1; second < vertices.size(); ++second) {
-          result.emplace(std::min(vertices[first], vertices[second]),
+          result.emplace(
+            std::min(vertices[first], vertices[second]),
             std::max(vertices[first], vertices[second]));
         }
       }
@@ -187,19 +189,17 @@ double vehicle_relative_side_vote(
   const double forward = cosine * dx + sine * dy;
   const double lateral = -sine * dx + cosine * dy;
   const double distance = std::hypot(dx, dy);
-  if (distance < min_distance || distance > max_distance || forward < 0. ||
-    forward > max_forward || std::abs(lateral) < lateral_deadband ||
-    std::abs(lateral) > max_lateral)
-  {
+  if (
+    distance < min_distance || distance > max_distance || forward < 0. || forward > max_forward ||
+    std::abs(lateral) < lateral_deadband || std::abs(lateral) > max_lateral) {
     return 0.;
   }
   return (lateral > 0. ? 1. : -1.) / (1. + .15 * distance * distance);
 }
 
 std::vector<int> classify_cone_sides(
-  const std::vector<Cone> & cones, const std::vector<double> & side_votes,
-  double link_distance, double gap_distance, double max_gap_angle,
-  const std::optional<std::vector<double>> & fresh_votes)
+  const std::vector<Cone> & cones, const std::vector<double> & side_votes, double link_distance,
+  double gap_distance, double max_gap_angle, const std::optional<std::vector<double>> & fresh_votes)
 {
   if (cones.size() != side_votes.size()) {
     throw std::invalid_argument("cone_positions and side_votes must have equal length");
@@ -210,7 +210,7 @@ std::vector<int> classify_cone_sides(
   std::vector<int> unlinked;
   std::vector<double> points;
   for (std::size_t index = 0; index < cones.size(); ++index) {
-    unlinked.push_back(!fresh_votes || (*fresh_votes)[index] ? sign(side_votes[index]) : 0);
+    unlinked.push_back(!fresh_votes || (*fresh_votes)[index] != 0. ? sign(side_votes[index]) : 0);
     points.push_back(cones[index][0]);
     points.push_back(cones[index][1]);
   }
@@ -226,6 +226,7 @@ std::vector<int> classify_cone_sides(
     return unlinked;
   }
   std::vector<std::tuple<double, std::size_t, std::size_t>> ordered;
+  ordered.reserve(edges.size());
   for (const auto & [first, second] : edges) {
     ordered.emplace_back(difference(cones[first], cones[second]).norm(), first, second);
   }
@@ -253,9 +254,9 @@ std::vector<int> classify_cone_sides(
   }
   const double minimum_alignment = std::cos(max_gap_angle);
   for (const auto & [distance, first, second] : ordered) {
-    if (distance <= link_distance || distance > gap_distance ||
-      components.find(first) == components.find(second))
-    {
+    if (
+      distance <= link_distance || distance > gap_distance ||
+      components.find(first) == components.find(second)) {
       continue;
     }
     const Eigen::Vector2d direction = difference(cones[first], cones[second]) / distance;
@@ -275,7 +276,7 @@ std::vector<int> classify_cone_sides(
   for (std::size_t index = 0; index < cones.size(); ++index) {
     const auto root = components.find(index);
     component_votes[root] += side_votes[index];
-    observed[root] = observed[root] || !fresh_votes || (*fresh_votes)[index];
+    observed[root] = observed[root] || !fresh_votes || (*fresh_votes)[index] != 0.;
   }
   std::vector<int> result;
   for (std::size_t index = 0; index < cones.size(); ++index) {

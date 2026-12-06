@@ -18,6 +18,8 @@
 namespace lhr_lidar_cone_detector
 {
 
+Eigen::Isometry3d transform_matrix(const geometry_msgs::msg::Transform & transform);
+
 // Validate the cloud before decoding finite XYZ points into reusable storage.
 void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out);
 
@@ -37,6 +39,11 @@ public:
   const DetectorCore & core() const { return core_; }
   tf2_ros::Buffer & tf_buffer() { return *tf_buffer_; }
   std::size_t pending_count() const { return pending_.size(); }
+  const rclcpp::PublisherBase & detected_publisher() const { return *detected_pub_; }
+  const rclcpp::PublisherBase & debug_publisher() const { return *debug_pub_; }
+  const rclcpp::SubscriptionBase & cloud_subscription() const { return *cloud_sub_; }
+  const rclcpp::SubscriptionBase & odom_subscription() const { return *odom_sub_; }
+  rclcpp::TimerBase & timer() { return *timer_; }
 
 private:
   struct PendingScan

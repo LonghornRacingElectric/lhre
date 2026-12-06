@@ -15,7 +15,8 @@ def _launch(monkeypatch, **overrides):
     spec = importlib.util.spec_from_file_location('gazebo_detector_switch', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, '_find_world', lambda _: str(Path(__file__).parents[1] / 'worlds/autocross_seed1.sdf'))
+    world = str(Path(__file__).parents[1] / 'worlds/autocross_seed1.sdf')
+    monkeypatch.setattr(module, '_find_world', lambda _: world)
     monkeypatch.setattr(module, 'get_package_share_directory',
                         lambda _: str(Path(__file__).parents[1]))
     context = LaunchContext()
@@ -48,7 +49,7 @@ def test_detector_switch_preserves_contract(
     assert node.node_executable == executable
     assert not node._Node__remappings
     py_context, (python,) = _launch(monkeypatch, perception=perception,
-                                  lidar_source=source, detector_impl='python')
+                                    lidar_source=source, detector_impl='python')
     assert (evaluate_parameters(context, node._Node__parameters)
             == evaluate_parameters(py_context, python._Node__parameters))
 

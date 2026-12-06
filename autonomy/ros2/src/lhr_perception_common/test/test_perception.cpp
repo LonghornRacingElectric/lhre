@@ -52,18 +52,22 @@ TEST(Sides, DegenerateMapsAndLengthValidation)
   const std::vector<Cone> line{{0., 0., 1.}, {1., 0., 1.}, {2., 0., 1.}};
   EXPECT_EQ(classify_cone_sides(line, {1., -1., 0.}), (std::vector<int>{1, -1, 0}));
   EXPECT_THROW(classify_cone_sides(line, {}), std::invalid_argument);
-  EXPECT_THROW(classify_cone_sides(line, {1., 1., 1.}, 3., 3.3, .7, std::vector<double>{}),
+  EXPECT_THROW(
+    classify_cone_sides(line, {1., 1., 1.}, 3., 3.3, .7, std::vector<double>{}),
     std::invalid_argument);
 }
 
 TEST(Sides, AlignedGapAndFreshEvidence)
 {
-  const std::vector<Cone> cones{{0., 1.75, 1.}, {2., 1.75, 1.}, {4., 1.75, 1.},
-    {7.1, 1.75, 1.}, {0., -1.75, 1.}, {2., -1.75, 1.}, {4., -1.75, 1.}, {7.1, -1.75, 1.}};
+  const std::vector<Cone> cones{{0., 1.75, 1.},  {2., 1.75, 1.},  {4., 1.75, 1.},
+                                {7.1, 1.75, 1.}, {0., -1.75, 1.}, {2., -1.75, 1.},
+                                {4., -1.75, 1.}, {7.1, -1.75, 1.}};
   const std::vector<double> votes{1., 1., 1., -.05, -1., -1., -1., -1.};
   EXPECT_EQ(classify_cone_sides(cones, votes), (std::vector<int>{1, 1, 1, 1, -1, -1, -1, -1}));
-  EXPECT_EQ(classify_cone_sides(cones, votes, 3., 3.3, .6981317007977318,
-    std::vector<double>{1., 0., 0., 0., 0., 0., 0., 0.}),
+  EXPECT_EQ(
+    classify_cone_sides(
+      cones, votes, 3., 3.3, .6981317007977318,
+      std::vector<double>{1., 0., 0., 0., 0., 0., 0., 0.}),
     (std::vector<int>{1, 1, 1, 1, 0, 0, 0, 0}));
 }
 
