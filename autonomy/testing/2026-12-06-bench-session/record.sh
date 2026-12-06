@@ -41,7 +41,7 @@ else echo "warning: no $state; is bench.launch.py running?" >&2; fi
     echo "--- $cmd"
     if command -v "${cmd%% *}" > /dev/null; then $cmd 2>&1; else echo 'n/a (not a Jetson)'; fi
   done
-  echo "--- ros2 node list"; timeout 10 ros2 node list 2>&1
+  echo "--- ros2 node list"; timeout 10 ros2 node list --no-daemon --spin-time 2 2>&1
 } > "$dir/machine.txt"
 timeout 10 ros2 param dump /lidar_cone_detector > "$dir/detector.yaml" 2>&1 \
   || echo "warning: could not dump the detector's parameters" >&2

@@ -323,8 +323,16 @@ with `record.sh` and scored with `measure.py`.
   map): the detector runs on the wall clock, so which scans it takes
   depends on timing. #362 asks that two replays agree exactly, which needs a
   replay that steps the detector scan by scan, not this one.
-- **The camera path is untested**: no recording with a ZED image and a
-  LiDAR together exists yet.
+- **The camera path is only wired, not tested**: with `camera:=true` in
+  replay mode, fusion starts with the gate's settings and republishes the
+  LiDAR map (39 cones, all `unknown_cones`, since the 10/4 bag has no
+  image). No recording with a ZED image and a LiDAR together exists yet, so
+  colours, the camera lines of `measure.py` and everything about the ZED
+  wrapper wait for the bench.
+- On red-mesa the ros2 CLI's daemon did not see nodes started with
+  `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`; `record.sh` lists nodes with
+  `--no-daemon`. If a `ros2 topic` check sees nothing at the bench,
+  `ros2 daemon stop` and retry.
 - A script that starts `ros2 launch` in the background needs `set -m`
   first: without job control the shell starts background jobs with SIGINT
   ignored, the launch's children ignore the shutdown signal, and they
