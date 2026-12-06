@@ -1,0 +1,54 @@
+#ifndef LHR_PERCEPTION_COMMON__PERCEPTION_HPP_
+#define LHR_PERCEPTION_COMMON__PERCEPTION_HPP_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace lhr_perception_common
+{
+
+using Cone = std::array<double, 3>;
+using Point2 = std::array<double, 2>;
+
+struct Pose2D
+{
+  std::int64_t stamp_ns;
+  double x;
+  double y;
+  double yaw;
+};
+
+int update_cone_map(
+  const std::vector<Point2> & detections, std::vector<Cone> & cone_map, double radius);
+
+double vehicle_relative_side_vote(
+  double x, double y, const Pose2D & pose, double min_distance = .8,
+  double max_distance = 7., double max_forward = 3., double max_lateral = 5.,
+  double lateral_deadband = .5);
+
+std::vector<int> classify_cone_sides(
+  const std::vector<Cone> & cones, const std::vector<double> & side_votes,
+  double link_distance = 3., double gap_distance = 3.3,
+  double max_gap_angle = .6981317007977318,
+  const std::optional<std::vector<double>> & fresh_votes = std::nullopt);
+
+class StableSideLabels
+{
+public:
+  explicit StableSideLabels(int confirmations = 2);
+  std::vector<int> labels(std::size_t size);
+  std::vector<int> update(const std::vector<int> & proposed);
+
+private:
+  std::int64_t confirmations_;
+  std::vector<int> labels_;
+  std::vector<int> pending_;
+  std::vector<std::int64_t> counts_;
+};
+
+}  // namespace lhr_perception_common
+
+#endif  // LHR_PERCEPTION_COMMON__PERCEPTION_HPP_

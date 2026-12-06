@@ -416,6 +416,7 @@ def generate_launch_description():
             ])),
         auto_go_arg,
         mission_impl_arg,
+        impl_argument('detector'),
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -614,8 +615,12 @@ def generate_launch_description():
     )
 
     detector = Node(
-        package='lhr_perception',
-        executable='lidar_cone_detector',
+        package=impl_executable('detector',
+            ('lhr_perception', 'lidar_cone_detector'),
+            ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))[0],
+        executable=impl_executable('detector',
+            ('lhr_perception', 'lidar_cone_detector'),
+            ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))[1],
         name='lidar_cone_detector',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),

@@ -20,7 +20,8 @@ from std_msgs.msg import Header
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('override', [False, True])
-def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatch):
+@pytest.mark.parametrize('impl', ['python', 'cpp'])
+def test_gazebo_detector_defaults_and_overrides(perception, override, impl, monkeypatch):
     path = Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py'
     spec = importlib.util.spec_from_file_location('gazebo_detector_launch', path)
     module = importlib.util.module_from_spec(spec)
@@ -32,7 +33,7 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatc
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
-    context.launch_configurations['perception'] = perception
+    context.launch_configurations.update(perception=perception, detector_impl=impl)
     expected = {
         'ground_z_min': 0.15, 'ground_z_max': 1.05, 'min_cluster_points': 1,
         'dedup_radius': 1.5, 'max_cluster_points': 50, 'stack_window_sec': 0.0,
@@ -49,10 +50,12 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatc
             'lidar_' + name: str(value) for name, value in expected.items()})
     nodes = [action for action in module._launch_setup(context) if isinstance(action, Node)]
     assert not any(node.node_executable == 'static_transform_publisher' for node in nodes)
-    detectors = [node for node in nodes if node.node_executable == 'lidar_cone_detector']
+    detectors = [node for node in nodes if node._Node__node_name == 'lidar_cone_detector']
     if perception == 'sim':
         assert not detectors
         return
+    assert detectors[0].node_executable == (
+        'lidar_cone_detector_cpp' if impl == 'cpp' else 'lidar_cone_detector')
     params = evaluate_parameters(context, detectors[0]._Node__parameters)[0]
     for name, value in expected.items():
         assert params[name] == value

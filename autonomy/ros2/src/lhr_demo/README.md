@@ -37,11 +37,21 @@ Beyond the node parameters listed in
 | `foxglove_port` | `8765` | Bridge port |
 | `vehicle_mesh` | `true` | Draw the CAD car; `false` draws primitives a bag can render |
 | `scenario` | `mvs_demo` | Name recorded on the row |
+| `detector_impl` | `python` | Select `python` or `cpp` for the LiDAR detector. Applies only to `perception:=lidar` |
 | `mission_impl` | `cpp` | Which `mission_manager` runs: the C++ port (#379) or `python`. Same node name, topics and parameters, and the parity harness holds their decisions identical, so it is not on the metrics row |
 
 `use_sim_time` reaches the plant (`sim_kinematic` or `sim_bobsim`) as
 `publish_clock` instead, because a clock source that waits on its own
 clock never ticks.
+
+`detector_impl:=cpp` selects
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
+Both implementations use the same node name, parameters, topics and quality of service (QoS).
+The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
+
+```bash
+ros2 launch lhr_demo mvs_demo.launch.py perception:=lidar detector_impl:=cpp
+```
 
 ## Recording
 

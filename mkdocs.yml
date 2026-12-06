@@ -98,6 +98,8 @@ nav:
       - Control: autonomy/ros2/src/lhr_control/README.md
       - Mission Manager: autonomy/ros2/src/lhr_mission_manager/README.md
       - LiDAR Perception: autonomy/ros2/src/lhr_perception/README.md
+      - C++ LiDAR Detector: autonomy/ros2/src/lhr_lidar_cone_detector/README.md
+      - Shared Perception Core: autonomy/ros2/src/lhr_perception_common/README.md
       - Perception Tests: autonomy/ros2/src/lhr_perception/test/README.md
       - Gazebo: autonomy/ros2/src/lhr_gazebo/README.md
       - Gazebo Worlds: autonomy/ros2/src/lhr_gazebo/worlds/README.md

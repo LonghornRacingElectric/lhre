@@ -32,12 +32,13 @@
   <exec_depend>lhr_sensor_sim</exec_depend>
   <exec_depend>lhr_state_estimation</exec_depend>
   <exec_depend>lhr_perception</exec_depend>
+  <exec_depend>lhr_lidar_cone_detector</exec_depend>
   <exec_depend>lhr_lidar_sim</exec_depend>
   <exec_depend>foxglove_bridge</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <exec_depend>lhr_safety</exec_depend>
-  <!-- safety_impl:=python|cpp (lhr_cpp.impl_switch). -->
+  <!-- Implementation switches use lhr_cpp.impl_switch. -->
   <exec_depend>lhr_cpp</exec_depend>
 
   <test_depend>ament_flake8</test_depend>

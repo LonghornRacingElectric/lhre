@@ -1,0 +1,392 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <rclcpp/rclcpp.hpp>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "lhr_lidar_cone_detector/detector_shell.hpp"
+#include "lhr_vehicle/vehicle.hpp"
+
+namespace lhr_lidar_cone_detector
+{
+namespace
+{
+
+sensor_msgs::msg::PointCloud2::SharedPtr cloud(int seconds = 1)
+{
+  auto result = std::make_shared<sensor_msgs::msg::PointCloud2>();
+  result->header.frame_id = "lidar";
+  result->header.stamp.sec = seconds;
+  result->height = 1;
+  result->width = 3;
+  result->point_step = 16;
+  result->row_step = 48;
+  result->is_bigendian = std::endian::native == std::endian::big;
+  result->data.resize(48);
+  const std::array<std::string, 3> names{"z", "x", "y"};
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    sensor_msgs::msg::PointField field;
+    field.name = names[i];
+    field.offset = static_cast<std::uint32_t>(i * sizeof(float));
+    field.datatype = sensor_msgs::msg::PointField::FLOAT32;
+    field.count = 1;
+    result->fields.push_back(field);
+  }
+  for (std::size_t i = 0; i < 3; ++i) {
+    const std::array<float, 3> point{0.2F, 4.0F + static_cast<float>(i) * 0.05F, 2.0F};
+    std::memcpy(result->data.data() + i * 16, point.data(), 12);
+  }
+  return result;
+}
+
+nav_msgs::msg::Odometry odom(int seconds)
+{
+  nav_msgs::msg::Odometry result;
+  result.header.frame_id = "map";
+  result.child_frame_id = "base_link";
+  result.header.stamp.sec = seconds;
+  result.pose.pose.orientation.w = 1.0;
+  return result;
+}
+
+void mount(DetectorShell & shell)
+{
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "base_link";
+  transform.child_frame_id = "lidar";
+  transform.transform.rotation.w = 1.0;
+  ASSERT_TRUE(shell.tf_buffer().setTransform(transform, "test", true));
+}
+
+class DetectorShellTest : public ::testing::Test
+{
+protected:
+  static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
+  static void TearDownTestSuite() { rclcpp::shutdown(); }
+};
+
+TEST_F(DetectorShellTest, DeclaresAllPythonDefaultsAndTypes)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  EXPECT_EQ(shell.get_name(), std::string("lidar_cone_detector"));
+  const std::vector<rclcpp::Parameter> expected{
+    {"sensor_transform_source", "tf"}, {"height_filter_frame", "base_link"},
+    {"max_range", 20.0}, {"min_range", 0.9}, {"ground_z_min", 0.05},
+    {"ground_z_max", 0.55}, {"stack_window_sec", 0.5}, {"stack_max_frames", 10},
+    {"transform_wait_sec", 0.5}, {"cluster_radius", 0.35}, {"min_cluster_points", 3},
+    {"max_cluster_extent", 0.5}, {"max_cluster_points", 500}, {"dedup_radius", 0.6},
+    {"publish_hz", 10.0}, {"classify_sides", true}, {"side_vote_max_range", 7.0},
+    {"side_vote_max_forward", 3.0}, {"side_vote_max_lateral", 5.0},
+    {"side_vote_deadband", 0.5}, {"side_update_distance", 1.0}, {"side_confirmations", 2},
+    {"boundary_link_distance", 3.0}, {"boundary_gap_distance", 3.3},
+    {"boundary_gap_angle_deg", 40.0}};
+  for (const auto & parameter : expected) {
+    EXPECT_EQ(shell.get_parameter(parameter.get_name()), parameter);
+  }
+  const auto vehicle = lhr_vehicle::load_vehicle();
+  EXPECT_DOUBLE_EQ(shell.core().config().car_x_min, -(vehicle.wheel_radius_m + 0.3));
+  EXPECT_DOUBLE_EQ(shell.core().config().car_x_max,
+    vehicle.chassis_center_x_m() + vehicle.body_length_m / 2.0 + 0.25);
+  EXPECT_DOUBLE_EQ(shell.core().config().car_half_width,
+    vehicle.half_track_m() + vehicle.wheel_width_m / 2.0 + 0.12);
+}
+
+TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  const auto detected = shell.get_publishers_info_by_topic("/lhr/sensor/cones_detected");
+  ASSERT_EQ(detected.size(), 1U);
+  EXPECT_EQ(detected[0].qos_profile().depth(), 1U);
+  EXPECT_EQ(detected[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(detected[0].qos_profile().durability(), rclcpp::DurabilityPolicy::TransientLocal);
+  const auto debug = shell.get_publishers_info_by_topic("/lhr/perception/debug");
+  ASSERT_EQ(debug.size(), 1U);
+  EXPECT_EQ(debug[0].qos_profile().depth(), 10U);
+  EXPECT_EQ(debug[0].qos_profile().durability(), rclcpp::DurabilityPolicy::Volatile);
+  const auto points = shell.get_subscriptions_info_by_topic("/lhr/lidar/points");
+  ASSERT_EQ(points.size(), 1U);
+  EXPECT_EQ(points[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::BestEffort);
+  EXPECT_EQ(points[0].qos_profile().depth(), 5U);
+  const auto odometry = shell.get_subscriptions_info_by_topic("/lhr/vehicle/odom");
+  ASSERT_EQ(odometry.size(), 1U);
+  EXPECT_EQ(odometry[0].qos_profile().reliability(), rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_EQ(odometry[0].qos_profile().depth(), 10U);
+}
+
+TEST_F(DetectorShellTest, AppliesOverridesAndRejectsInvalidModes)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"max_range", 12.0}, {"stack_max_frames", 4},
+    {"classify_sides", false}, {"height_filter_frame", "sensor"}});
+  DetectorShell shell(options);
+  EXPECT_DOUBLE_EQ(shell.core().config().max_range, 12.0);
+  EXPECT_EQ(shell.core().config().stack_max_frames, 4);
+  EXPECT_FALSE(shell.core().config().classify_sides);
+  EXPECT_EQ(shell.core().config().height_filter_frame, "sensor");
+  options.parameter_overrides({{"sensor_transform_source", "latest"}});
+  EXPECT_THROW(DetectorShell{options}, std::invalid_argument);
+  options.parameter_overrides({{"height_filter_frame", "map"}});
+  EXPECT_THROW(DetectorShell{options}, std::invalid_argument);
+}
+
+TEST(CloudToXyz, ReadsReorderedFieldsAndDiscardsNonfinitePoints)
+{
+  auto input = cloud();
+  const float infinity = std::numeric_limits<float>::infinity();
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  std::memcpy(input->data.data() + 16, &infinity, sizeof(float));
+  std::memcpy(input->data.data() + 32, &nan, sizeof(float));
+  std::vector<float> xyz;
+  cloud_to_xyz(*input, xyz);
+  EXPECT_EQ(xyz, (std::vector<float>{4.0F, 2.0F, 0.2F}));
+  input->is_bigendian = !input->is_bigendian;
+  for (std::size_t i = 0; i < input->data.size(); i += 4) {
+    std::reverse(input->data.begin() + static_cast<std::ptrdiff_t>(i),
+      input->data.begin() + static_cast<std::ptrdiff_t>(i + 4));
+  }
+  cloud_to_xyz(*input, xyz);
+  EXPECT_EQ(xyz, (std::vector<float>{4.0F, 2.0F, 0.2F}));
+}
+
+TEST(CloudToXyz, ValidatesFieldsAndPayloadBeforeReading)
+{
+  std::vector<float> xyz;
+  auto input = cloud();
+  input->data.pop_back();
+  EXPECT_THROW(cloud_to_xyz(*input, xyz), std::runtime_error);
+  input = cloud();
+  input->fields[0].offset = std::numeric_limits<std::uint32_t>::max();
+  EXPECT_THROW(cloud_to_xyz(*input, xyz), std::runtime_error);
+  input = cloud();
+  input->fields[0].count = 0;
+  EXPECT_THROW(cloud_to_xyz(*input, xyz), std::runtime_error);
+  input = cloud();
+  input->fields[0].datatype = sensor_msgs::msg::PointField::FLOAT64;
+  EXPECT_THROW(cloud_to_xyz(*input, xyz), std::runtime_error);
+  input = cloud();
+  input->fields.pop_back();
+  EXPECT_THROW(cloud_to_xyz(*input, xyz), std::runtime_error);
+  input = cloud();
+  input->row_step = 1;
+  EXPECT_THROW(cloud_to_xyz(*input, xyz), std::runtime_error);
+}
+
+TEST(CloudToXyz, ReadsPaddedRowsAndEmptyClouds)
+{
+  auto input = cloud();
+  input->row_step += 8;
+  input->data.resize(input->row_step);
+  input->height = 2;
+  const auto first_row = input->data;
+  input->data.insert(input->data.end(), first_row.begin(), first_row.end());
+  std::vector<float> xyz;
+  cloud_to_xyz(*input, xyz);
+  ASSERT_EQ(xyz.size(), 18U);
+  EXPECT_EQ(xyz[9], xyz[0]);
+  input->width = 0;
+  input->row_step = 0;
+  input->data.clear();
+  cloud_to_xyz(*input, xyz);
+  EXPECT_TRUE(xyz.empty());
+}
+
+TEST_F(DetectorShellTest, KeepsCloudOwnershipAndProcessesNewestResolvableScan)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  auto first = cloud(1);
+  std::weak_ptr<const sensor_msgs::msg::PointCloud2> retained = first;
+  shell.on_cloud(first);
+  first.reset();
+  EXPECT_FALSE(retained.expired());
+  shell.on_cloud(cloud(2));
+  shell.on_odom(odom(1));
+  shell.process();
+  EXPECT_TRUE(retained.expired());
+  ASSERT_TRUE(shell.core().last_scan_ns.has_value());
+  EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
+  EXPECT_EQ(shell.pending_count(), 1U);
+  shell.on_odom(odom(2));
+  shell.process();
+  EXPECT_EQ(*shell.core().last_scan_ns, 2000000000LL);
+  EXPECT_EQ(shell.pending_count(), 0U);
+}
+
+TEST_F(DetectorShellTest, DropsOlderScansAndBoundsPendingQueue)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  auto first = cloud(1);
+  std::weak_ptr<const sensor_msgs::msg::PointCloud2> retained = first;
+  shell.on_cloud(first);
+  first.reset();
+  for (int second = 2; second <= 6; ++second) {
+    shell.on_cloud(cloud(second));
+  }
+  EXPECT_TRUE(retained.expired());
+  EXPECT_EQ(shell.pending_count(), 5U);
+  shell.on_odom(odom(6));
+  shell.process();
+  EXPECT_EQ(*shell.core().last_scan_ns, 6000000000LL);
+  EXPECT_EQ(shell.pending_count(), 0U);
+}
+
+TEST_F(DetectorShellTest, RejectsMissingTimestampAndFrame)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  shell.on_cloud(cloud(0));
+  auto no_frame = cloud();
+  no_frame->header.frame_id.clear();
+  shell.on_cloud(no_frame);
+  shell.process();
+  EXPECT_EQ(shell.pending_count(), 0U);
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
+TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"use_sim_time", true}, {"transform_wait_sec", 0.5}});
+  DetectorShell shell(options);
+  ASSERT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
+  ASSERT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 1000000000LL), RCL_RET_OK);
+  mount(shell);
+  shell.on_cloud(cloud(1));
+  ASSERT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 1500000000LL), RCL_RET_OK);
+  shell.process();
+  EXPECT_EQ(shell.pending_count(), 1U);
+  ASSERT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 2000000000LL), RCL_RET_OK);
+  shell.on_odom(odom(1));
+  shell.process();
+  EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
+  shell.on_cloud(cloud(3));
+  ASSERT_EQ(rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 2600000000LL), RCL_RET_OK);
+  shell.process();
+  EXPECT_EQ(shell.pending_count(), 0U);
+  EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
+}
+
+TEST_F(DetectorShellTest, UsesFullScanTimeOdometryPose)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  auto pose = odom(1);
+  pose.pose.pose.position.x = 10.0;
+  pose.pose.pose.position.y = -3.0;
+  pose.pose.pose.position.z = 1.0;
+  const Eigen::Quaterniond rotation(Eigen::AngleAxisd(0.4, Eigen::Vector3d::UnitX()) *
+    Eigen::AngleAxisd(0.3, Eigen::Vector3d::UnitY()) *
+    Eigen::AngleAxisd(0.2, Eigen::Vector3d::UnitZ()));
+  pose.pose.pose.orientation.w = rotation.w();
+  pose.pose.pose.orientation.x = rotation.x();
+  pose.pose.pose.orientation.y = rotation.y();
+  pose.pose.pose.orientation.z = rotation.z();
+  shell.on_odom(pose);
+  shell.on_odom(odom(2));
+  shell.on_cloud(cloud(1));
+  shell.process();
+  ASSERT_EQ(shell.core().cone_map.size(), 1U);
+  const Eigen::Vector3d expected = rotation * Eigen::Vector3d(4.05, 2.0, 0.2) +
+    Eigen::Vector3d(10.0, -3.0, 1.0);
+  EXPECT_NEAR(shell.core().cone_map[0][0], expected.x(), 1e-6);
+  EXPECT_NEAR(shell.core().cone_map[0][1], expected.y(), 1e-6);
+}
+
+TEST_F(DetectorShellTest, UsesConfiguredMountWithoutSensorTf)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"sensor_transform_source", "vehicle_config"}});
+  DetectorShell shell(options);
+  const auto vehicle = lhr_vehicle::load_vehicle();
+  Eigen::Isometry3d configured = Eigen::Isometry3d::Identity();
+  configured.translation() = Eigen::Vector3d(vehicle.lidar_position_m[0],
+    vehicle.lidar_position_m[1], vehicle.lidar_position_m[2]);
+  configured.linear() = (Eigen::AngleAxisd(vehicle.lidar_rpy_rad[2], Eigen::Vector3d::UnitZ()) *
+    Eigen::AngleAxisd(vehicle.lidar_rpy_rad[1], Eigen::Vector3d::UnitY()) *
+    Eigen::AngleAxisd(vehicle.lidar_rpy_rad[0], Eigen::Vector3d::UnitX())).toRotationMatrix();
+  auto input = cloud();
+  for (std::size_t i = 0; i < 3; ++i) {
+    const Eigen::Vector3d sensor_point = configured.inverse() *
+      Eigen::Vector3d(4.0 + static_cast<double>(i) * 0.05, 2.0, 0.2);
+    const std::array<float, 3> stored{static_cast<float>(sensor_point.z()),
+      static_cast<float>(sensor_point.x()), static_cast<float>(sensor_point.y())};
+    std::memcpy(input->data.data() + i * 16, stored.data(), 12);
+  }
+  shell.on_odom(odom(1));
+  shell.on_cloud(input);
+  shell.process();
+  ASSERT_EQ(shell.core().cone_map.size(), 1U);
+  EXPECT_NEAR(shell.core().cone_map[0][0], 4.05, 1e-6);
+  EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
+}
+
+TEST_F(DetectorShellTest, MalformedCloudCannotReachCore)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  auto input = cloud();
+  input->data.clear();
+  shell.on_cloud(input);
+  EXPECT_NO_THROW(shell.process());
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
+TEST(Markers, MatchesStylesAndDeletesOldNamespaces)
+{
+  const std::vector<std::array<double, 3>> cones{{4.0, 2.0, 1.0}, {5.0, -2.0, 1.0}};
+  std::vector<std::string> previous;
+  builtin_interfaces::msg::Time stamp;
+  stamp.sec = 7;
+  auto output = make_markers(cones, {0, -1}, previous, stamp, false);
+  ASSERT_EQ(output.markers.size(), 2U);
+  const auto & unknown = output.markers[0];
+  EXPECT_EQ(unknown.ns, "cones");
+  EXPECT_EQ(unknown.header.frame_id, "map");
+  EXPECT_EQ(unknown.header.stamp, stamp);
+  EXPECT_EQ(unknown.type, visualization_msgs::msg::Marker::SPHERE);
+  EXPECT_EQ(unknown.action, visualization_msgs::msg::Marker::ADD);
+  EXPECT_DOUBLE_EQ(unknown.pose.position.x, 4.0);
+  EXPECT_DOUBLE_EQ(unknown.pose.position.y, 2.0);
+  EXPECT_DOUBLE_EQ(unknown.pose.position.z, 0.0);
+  EXPECT_DOUBLE_EQ(unknown.pose.orientation.w, 1.0);
+  EXPECT_DOUBLE_EQ(unknown.scale.x, 0.35);
+  EXPECT_DOUBLE_EQ(unknown.scale.y, 0.35);
+  EXPECT_DOUBLE_EQ(unknown.scale.z, 0.35);
+  EXPECT_FLOAT_EQ(unknown.color.r, 1.0F);
+  EXPECT_FLOAT_EQ(unknown.color.g, 0.5F);
+  EXPECT_FLOAT_EQ(unknown.color.b, 0.0F);
+  EXPECT_FLOAT_EQ(unknown.color.a, 1.0F);
+  EXPECT_EQ(output.markers[1].ns, "right_cones");
+  EXPECT_FLOAT_EQ(output.markers[1].color.g, 1.0F);
+  output = make_markers(cones, {1, -1}, previous, stamp, false);
+  ASSERT_EQ(output.markers.size(), 3U);
+  EXPECT_EQ(output.markers[0].ns, "cones");
+  EXPECT_EQ(output.markers[0].action, visualization_msgs::msg::Marker::DELETE);
+  EXPECT_EQ(output.markers[1].ns, "left_cones");
+  EXPECT_FLOAT_EQ(output.markers[1].color.r, 0.0F);
+  EXPECT_FLOAT_EQ(output.markers[1].color.g, 0.3F);
+  EXPECT_FLOAT_EQ(output.markers[1].color.b, 1.0F);
+  const auto namespaces = previous;
+  output = make_markers(cones, {1, -1}, previous, stamp, true);
+  ASSERT_EQ(output.markers.size(), 2U);
+  EXPECT_EQ(output.markers[0].ns, "debug_cones");
+  EXPECT_DOUBLE_EQ(output.markers[0].scale.x, 0.25);
+  EXPECT_FLOAT_EQ(output.markers[0].color.a, 0.5F);
+  EXPECT_EQ(previous, namespaces);
+  EXPECT_TRUE(make_markers({}, {}, previous, stamp, false).markers.empty());
+  EXPECT_EQ(previous, namespaces);
+}
+
+}  // namespace
+}  // namespace lhr_lidar_cone_detector

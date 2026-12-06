@@ -495,8 +495,10 @@ def _launch_setup(context: LaunchContext):
                 output='screen',
             ))
         perception_nodes.append(Node(
-            package='lhr_perception',
-            executable='lidar_cone_detector',
+            package=('lhr_lidar_cone_detector' if context.launch_configurations.get(
+                'detector_impl', 'python') == 'cpp' else 'lhr_perception'),
+            executable=('lidar_cone_detector_cpp' if context.launch_configurations.get(
+                'detector_impl', 'python') == 'cpp' else 'lidar_cone_detector'),
             name='lidar_cone_detector',
             parameters=[{
                 'use_sim_time': True,
@@ -1050,6 +1052,7 @@ def generate_launch_description():
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
+        impl_argument('detector'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         # Fault injection for safety testing (#117). Empty = no injector.

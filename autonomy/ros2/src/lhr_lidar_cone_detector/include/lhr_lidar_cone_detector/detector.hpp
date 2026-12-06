@@ -1,0 +1,74 @@
+#pragma once
+
+#include <Eigen/Geometry>
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "lhr_perception_common/perception.hpp"
+
+namespace lhr_lidar_cone_detector
+{
+struct DetectorConfig
+{
+  std::string sensor_transform_source = "tf";
+  std::string height_filter_frame = "base_link";
+  double max_range = 20.0;
+  double min_range = 0.9;
+  double ground_z_min = 0.05;
+  double ground_z_max = 0.55;
+  double stack_window_sec = 0.5;
+  std::int64_t stack_max_frames = 10;
+  double transform_wait_sec = 0.5;
+  double cluster_radius = 0.35;
+  std::int64_t min_cluster_points = 3;
+  double max_cluster_extent = 0.5;
+  std::int64_t max_cluster_points = 500;
+  double dedup_radius = 0.6;
+  double publish_hz = 10.0;
+  bool classify_sides = true;
+  double side_vote_max_range = 7.0;
+  double side_vote_max_forward = 3.0;
+  double side_vote_max_lateral = 5.0;
+  double side_vote_deadband = 0.5;
+  double side_update_distance = 1.0;
+  std::int64_t side_confirmations = 2;
+  double boundary_link_distance = 3.0;
+  double boundary_gap_distance = 3.3;
+  double boundary_gap_angle_deg = 40.0;
+  // The shell supplies vehicle dimensions from lhr_vehicle.
+  double car_x_min = 0.0;
+  double car_x_max = 0.0;
+  double car_half_width = 0.0;
+};
+
+class DetectorCore
+{
+public:
+  using Point = std::array<double, 3>;
+  explicit DetectorCore(const DetectorConfig & config);
+  const DetectorConfig & config() const { return config_; }
+  int process(std::span<const float> xyz, std::int64_t stamp_ns,
+    const Eigen::Isometry3d & sensor_to_base, const Eigen::Isometry3d & base_to_map);
+  std::vector<Point> stack_scan(std::int64_t stamp_ns, const std::vector<Point> & points);
+  std::vector<std::vector<Point>> cluster(const std::vector<Point> & points) const;
+  bool is_cone(const std::vector<Point> & points) const;
+  void update_side_classification(const lhr_perception_common::Pose2D & pose);
+  std::size_t history_size() const { return history_.size(); }
+
+  std::vector<lhr_perception_common::Cone> cone_map;
+  std::vector<int> cone_sides;
+  std::vector<double> side_votes;
+  std::optional<std::int64_t> last_scan_ns;
+
+private:
+  DetectorConfig config_;
+  std::deque<std::pair<std::int64_t, std::vector<Point>>> history_;
+  lhr_perception_common::StableSideLabels stable_sides_;
+  std::optional<lhr_perception_common::Pose2D> last_side_pose_;
+};
+}  // namespace lhr_lidar_cone_detector
