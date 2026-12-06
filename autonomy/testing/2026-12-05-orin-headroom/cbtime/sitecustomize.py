@@ -1,0 +1,88 @@
+"""Time every rclpy callback of a launched node, without touching its code.
+
+Put this directory on PYTHONPATH and set LHR_CBTIME_DIR. Every Python process
+started with a `__node:=` remap (that is, every node `ros2 launch` starts)
+then wraps each timer and subscription callback and, at exit, writes
+<LHR_CBTIME_DIR>/<node>.csv with one row per call:
+
+    key,start_ns,wall_ns,cpu_ns,stamp_ns
+
+key is `sub:<topic>` or `timer:<period_ms>:<callback>`. start_ns is the wall
+clock (CLOCK_REALTIME, the clock the stack stamps with off sim time), so rows
+from different nodes line up with each other and with message stamps.
+cpu_ns is the calling thread's CPU time. stamp_ns is the message's header
+stamp (a MarkerArray's first marker), or 0. Two clock reads per call, so the
+overhead is a few microseconds against callbacks of milliseconds.
+
+Python has one sitecustomize; this one shadows Ubuntu's, which only installs
+apport's crash hook.
+"""
+import atexit
+import os
+import sys
+import time
+
+_DIR = os.environ.get('LHR_CBTIME_DIR')
+_NAME = next((a[len('__node:='):] for a in sys.argv if a.startswith('__node:=')), None)
+
+
+def _stamp(msg):
+    header = getattr(msg, 'header', None)
+    if header is None:
+        markers = getattr(msg, 'markers', None)
+        if not markers:
+            return 0
+        header = markers[0].header
+    return header.stamp.sec * 1_000_000_000 + header.stamp.nanosec
+
+
+def _install():
+    import rclpy.node
+
+    rows = []
+
+    def timed(key, callback):
+        def call(*args):
+            w0 = time.time_ns()
+            c0 = time.thread_time_ns()
+            try:
+                return callback(*args)
+            finally:
+                c1 = time.thread_time_ns()
+                w1 = time.time_ns()
+                stamp = 0
+                if args and not isinstance(args[0], (bytes, bytearray)):
+                    try:
+                        stamp = _stamp(args[0])
+                    except (AttributeError, TypeError):
+                        stamp = 0
+                rows.append((key, w0, w1 - w0, c1 - c0, stamp))
+        return call
+
+    create_subscription = rclpy.node.Node.create_subscription
+    create_timer = rclpy.node.Node.create_timer
+
+    def subscription(self, msg_type, topic, callback, *args, **kwargs):
+        return create_subscription(
+            self, msg_type, topic, timed(f'sub:{topic}', callback), *args, **kwargs)
+
+    def timer(self, period, callback, *args, **kwargs):
+        name = getattr(callback, '__name__', 'callback')
+        return create_timer(
+            self, period, timed(f'timer:{period * 1000:g}:{name}', callback), *args, **kwargs)
+
+    rclpy.node.Node.create_subscription = subscription
+    rclpy.node.Node.create_timer = timer
+
+    def dump():
+        path = os.path.join(_DIR, f'{_NAME}.csv')
+        with open(path, 'w') as out:
+            out.write('key,start_ns,wall_ns,cpu_ns,stamp_ns\n')
+            for row in rows:
+                out.write(','.join(map(str, row)) + '\n')
+
+    atexit.register(dump)
+
+
+if _DIR and _NAME:
+    _install()

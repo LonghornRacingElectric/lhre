@@ -27,8 +27,14 @@ all three rotation axes, before clustering the accumulated points.
 
 If TF arrives after a cloud, processing retries without blocking ROS
 callbacks. After `transform_wait_sec` the cloud is discarded with a warning;
-there is no fallback to the latest vehicle pose. Newer clouds replace pending
-ones. Nonfinite returns and clouds without a frame or timestamp are rejected.
+there is no fallback to the latest vehicle pose. Up to five clouds wait for
+their TF, and each tick processes the newest one whose TF has arrived and
+drops it and every older one. A newer cloud never replaces a pending one
+outright: the timer runs apart from the scans, and when it fired just after
+each scan, before that scan's pose, a single pending slot dropped every scan
+([#402](https://github.com/LonghornRacingElectric/lhre/issues/402)). With
+that timing each cloud is now processed one tick late. Nonfinite returns and
+clouds without a frame or timestamp are rejected.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
 

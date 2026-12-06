@@ -78,11 +78,19 @@ class AreasTest(unittest.TestCase):
     def test_mkdocs_yml_below_root_still_runs_bazel(self):
         self.assertIn("bazel", on(["apps/site/mkdocs.yml"]))
 
-    def test_firmware_runs_bazel_only(self):
-        self.assertEqual(on(["boards/VCU/App/torque.cpp"]), {"bazel"})
+    def test_other_firmware_runs_bazel_only(self):
+        self.assertEqual(on(["boards/HVC/App/monitor.cpp"]), {"bazel"})
+
+    def test_vcu_firmware_runs_native_telemetry_integration(self):
+        self.assertEqual(on(["boards/VCU/App/app/critical_tx.cpp"]), {"bazel", "telemetry"})
 
     def test_module_bazel_runs_bevo(self):
         self.assertEqual(on(["MODULE.bazel.lock"]), {"bazel", "bevo"})
+
+    def test_contract_and_registry_changes_run_both_schema_consumers(self):
+        for path in ("lib/telemetry/contract.py", "apps/telemetry/schema_registry/registry.py"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"bazel", "bevo", "telemetry", "viewer"})
 
     def test_job_runner(self):
         self.assertEqual(on(["apps/job_runner/server.mjs"]), {"bazel", "runner"})
