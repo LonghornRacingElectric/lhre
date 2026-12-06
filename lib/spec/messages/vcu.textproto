@@ -603,6 +603,7 @@ message {
   can_id: 451
   from_board: "VCU"
   to_boards: "Pi"
+  to_boards: "PDU"
   bus: "Critical"
   dlc: 5
   frequency_hz: 333.0
@@ -851,6 +852,7 @@ message {
   can_id: 455
   from_board: "VCU"
   to_boards: "Pi"
+  to_boards: "PDU"
   bus: "Critical"
   dlc: 8
   frequency_hz: 333.0

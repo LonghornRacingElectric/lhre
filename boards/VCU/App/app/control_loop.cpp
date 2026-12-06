@@ -106,6 +106,11 @@ void App::UpdateBrakeLatch(uint32_t now) {
   live_.bse3_available = rx_.bse_3.Fresh(now);
   live_.bse3_psi =
       live_.bse3_available ? rx_.bse_3.msg.brake_pressure_3() : 0.0f;
+
+  live_.dui_alive = rx_.dui_driver_inputs.Fresh(now);
+  live_.dui_fault_reset =
+      live_.dui_alive && rx_.dui_driver_inputs.msg.fault_reset;
+  live_.dui_buttons = live_.dui_alive ? rx_.dui_driver_inputs.msg.buttons : 0;
 }
 
 StateInputs App::HvcInputs(uint32_t now) const {

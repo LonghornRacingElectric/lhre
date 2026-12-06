@@ -183,8 +183,8 @@ seconds and fail on a mismatch, and on any frame on the wrong bus.
 - **Event modes**: `VCU_MODE_COMMAND` (0x029) or `/mode` selects the
   acceleration, skidpad, autocross, endurance or motor spin parameters. The
   change applies only outside DRIVE and is echoed in
-  `VCU_DRIVE_STATE.event_mode`. The board currently boots in motor spin mode.
-  The host app defaults to endurance unless the caller selects another mode.
+  `VCU_DRIVE_STATE.event_mode`. The board boots in endurance unless the caller
+  selects another mode, and the choice is not kept across a reset.
 - **Bootloader**: raw `update.` over USB works with or without a newline,
   across USB packet boundaries, with no vehicle CAN or sensor prerequisite,
   as in last year's shared DFU helper. USB reception detects the token

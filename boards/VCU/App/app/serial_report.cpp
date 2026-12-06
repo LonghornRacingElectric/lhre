@@ -183,6 +183,8 @@ void PrintSerialReport(longhorn::Console& out, const ControlSnapshot& s,
              o.data_stb);
   out.Printf("  Linelock request/readback: %d/%d  Buzzer: %d",
              s.linelock_request, i.linelock_out, s.buzzer);
+  out.Printf("  DUI alive/fault_reset/buttons: %d/%d/0x%02X", s.dui_alive,
+             s.dui_fault_reset, s.dui_buttons);
 
   out.Println(
       "-- TORQUE / MOTOR / BATTERY -----------------------------------------");

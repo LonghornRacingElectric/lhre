@@ -5,7 +5,6 @@ message {
   name: "DUI_R2_D_STATUS"
   can_id: 288
   from_board: "DUI"
-  to_boards: "VCU"
   bus: "Critical"
   dlc: 2
   frequency_hz: 10.0
@@ -47,7 +46,7 @@ message {
   bus: "Critical"
   dlc: 2
   frequency_hz: 10.0
-  description: "Steering wheel inputs. The DUI makes no safety decisions. The VCU does not read this message."
+  description: "Steering wheel inputs. The DUI makes no safety decisions. The VCU reads and reports this message but nothing acts on it yet."
   signal {
     name: "fault_reset"
     encoding {
@@ -56,10 +55,10 @@ message {
     logical {
       boolean: true
     }
-    description: "Driver fault reset button held. Unused: the VCU has no in-session fault reset"
+    description: "Driver fault reset button held. The VCU reports it but has no in-session fault reset"
   }
   signal {
-    name: "rockers"
+    name: "buttons"
     encoding {
       start_bit: 8
       bit_length: 8
@@ -68,6 +67,6 @@ message {
       physical {
       }
     }
-    description: "Raw rocker switch bits"
+    description: "Steering wheel button bits"
   }
 }

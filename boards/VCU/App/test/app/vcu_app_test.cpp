@@ -280,6 +280,21 @@ TEST_F(VcuAppTest, BrakeFlagLatchClearsOnlyOnPowerCycleWhenFlagsAreLow) {
   EXPECT_NE(app_->faults() & vcu::kFaultBrakeFlagLatched, 0u);
 }
 
+TEST_F(VcuAppTest, DuiDriverInputsAreReadAndReportedOnly) {
+  b_.dui_fault_reset = true;
+  b_.dui_buttons = 0xA5;
+  b_.Run(*app_, 30);
+  EXPECT_TRUE(app_->snapshot().dui_alive);
+  EXPECT_TRUE(app_->snapshot().dui_fault_reset);
+  EXPECT_EQ(app_->snapshot().dui_buttons, 0xA5);
+
+  b_.dui_alive = false;
+  b_.Run(*app_, 600);
+  EXPECT_FALSE(app_->snapshot().dui_alive);
+  EXPECT_EQ(app_->snapshot().dui_buttons, 0);
+  EXPECT_EQ(app_->faults() & vcu::kFaultDuiTimeout, 0u);
+}
+
 TEST_F(VcuAppTest, ErrorLedsOnlyAddIndication) {
   b_.Run(*app_, 50);
   EXPECT_FALSE(b_.bms_led.Read());  // fresh, no fault

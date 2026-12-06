@@ -5,7 +5,7 @@ message {
   name: "INVERTER_TEMPS"
   can_id: 160
   from_board: "Inverter"
-  to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 10.0
@@ -94,7 +94,7 @@ message {
   name: "INVERTER_TEMPS_2"
   can_id: 162
   from_board: "Inverter"
-  to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 10.0
@@ -184,6 +184,7 @@ message {
   can_id: 165
   from_board: "Inverter"
   to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 100.0
@@ -274,6 +275,7 @@ message {
   can_id: 166
   from_board: "Inverter"
   to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 10.0
@@ -363,6 +365,7 @@ message {
   can_id: 167
   from_board: "Inverter"
   to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 100.0
@@ -452,6 +455,7 @@ message {
   can_id: 170
   from_board: "Inverter"
   to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 100.0
@@ -557,6 +561,7 @@ message {
   can_id: 171
   from_board: "Inverter"
   to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 100.0
@@ -601,7 +606,7 @@ message {
   name: "INVERTER_TSO"
   can_id: 172
   from_board: "Inverter"
-  to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 100.0
@@ -672,6 +677,7 @@ message {
   can_id: 176
   from_board: "Inverter"
   to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   frequency_hz: 333.0
@@ -761,7 +767,7 @@ message {
   name: "INVERTER_PARAMETER_RESPONSE"
   can_id: 194
   from_board: "Inverter"
-  to_boards: "VCU"
+  to_boards: "Pi"
   bus: "Critical"
   dlc: 8
   description: "Inverter Parameter Response"

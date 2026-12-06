@@ -47,6 +47,11 @@ struct ControlSnapshot {
   bool brake_flags_latched = false;
   float bse3_psi = 0.0f;
   bool bse3_available = false;
+  // Steering wheel inputs from the DUI. Read and reported only: nothing acts
+  // on them, and a missing DUI is never a fault.
+  bool dui_alive = false;
+  bool dui_fault_reset = false;
+  uint8_t dui_buttons = 0;
   bool launch_armed = false;
   bool regen_current_cut = false;
   WheelControlResult wheel_control;

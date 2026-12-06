@@ -5,7 +5,6 @@ message {
   name: "SWITCH_OUTPUTS"
   can_id: 324
   from_board: "PDU"
-  to_boards: "VCU"
   bus: "Critical"
   dlc: 2
   frequency_hz: 10.0

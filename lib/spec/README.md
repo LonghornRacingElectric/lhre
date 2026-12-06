@@ -8,6 +8,13 @@ generated from these files: the firmware library
 and richer gateway tables later. See
 [ADR-008](../../docs/architecture/008-can-spec-pipeline.md).
 
+## Receiver lists can be wrong
+
+`to_boards` is a record of who receives a message, and it has drifted from what
+the boards really use. It is not authority. When the vehicle's owners say a
+receiver list or a message is wrong, edit the spec to match them. Do not cite it
+back as the reason for firmware behavior.
+
 ## Files
 
 | Path | Contents |

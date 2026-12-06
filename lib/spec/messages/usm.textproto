@@ -5,7 +5,6 @@ message {
   name: "WHEEL_SPEED_RIDE_HEIGHT"
   can_id: 304
   from_board: "USM"
-  to_boards: "VCU"
   bus: "Critical"
   dlc: 4
   frequency_hz: 10.0

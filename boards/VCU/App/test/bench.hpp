@@ -153,6 +153,8 @@ struct Bench {
   bool pdu_alive = true;
   float bse3_psi = 0.0f;
   bool dui_alive = true;
+  bool dui_fault_reset = false;
+  uint8_t dui_buttons = 0;
   bool indicators_alive = true;
   bool bms_error = false;
   bool imd_error = false;
@@ -227,6 +229,8 @@ struct Bench {
     }
     if (dui_alive) {
       dui::DuiDriverInputs d;
+      d.fault_reset = dui_fault_reset;
+      d.buttons = dui_buttons;
       car.Send(d.ToFrame());
     }
   }
