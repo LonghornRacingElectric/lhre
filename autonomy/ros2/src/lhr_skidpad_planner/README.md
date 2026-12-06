@@ -21,9 +21,8 @@ colcon test --packages-select lhr_skidpad_planner lhr_gazebo
 colcon test-result --verbose
 ```
 
-Select the C++ component in either Gazebo perception mode.
-The launch argument is `skidpad_planner_impl:=cpp`.
-The Python planner remains the default.
+Gazebo uses the C++ component by default in both perception modes.
+Select the Python planner with `skidpad_planner_impl:=python`.
 The kinematic demo has no skidpad mission.
 
 ## Compare the planners
@@ -62,6 +61,28 @@ The file allows 0.1 mm of layout position error, 0.1 mrad of yaw error, and
 0.3 mm of path coordinate error for differences in floating-point arithmetic.
 The rounded status fields allow one unit of their displayed precision.
 Phase, lap order, support counts, and fault strings must match exactly.
+
+## Gate results
+
+The December 6, 2026 skidpad gate ran on HIL with a Quadro M4000.
+The gate used the FMU plant, default safety settings, Mid-360 and stereo fusion.
+The vehicle bundle was `orion-baseline-3` and the BobSim commit was `999dc843`.
+
+Both planners passed all three runs on the same source revision and seed
+sequence. All six runs stopped 4.60 m past the finish. No run hit a cone
+or left the course.
+
+| Inertial measurement unit seed | C++ max cross-track error (m) | Python max cross-track error (m) |
+| --- | --- | --- |
+| 19 | 0.3461 | 0.3464 |
+| 20 | 0.3500 | 0.3502 |
+| 21 | 0.3490 | 0.3484 |
+
+The worst sensor pose lag was 38 ms for both planners.
+All six gate recordings included the fused cones topic.
+The replay compared 11,492 outputs with zero differences outside tolerance.
+The maximum path coordinate difference was 1.68 nm.
+Orin timing is pending.
 
 ## Measure execution time
 

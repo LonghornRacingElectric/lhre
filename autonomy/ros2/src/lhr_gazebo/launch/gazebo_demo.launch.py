@@ -544,7 +544,7 @@ def _launch_setup(context: LaunchContext):
         # measures are only a check on its fit.
         color_topic = context.launch_configurations.get('skidpad_color_topic', '') or (
             '/lhr/perception/cones_fused' if enable_fusion else '')
-        planner_cpp = context.launch_configurations.get('skidpad_planner_impl') == 'cpp'
+        planner_cpp = context.launch_configurations.get('skidpad_planner_impl', 'cpp') == 'cpp'
         centerline = Node(
             package='lhr_skidpad_planner' if planner_cpp else 'lhr_track_builder',
             executable='skidpad_planner_cpp' if planner_cpp else 'skidpad_planner',
@@ -1051,7 +1051,7 @@ def generate_launch_description():
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
-        impl_argument('skidpad_planner'),
+        impl_argument('skidpad_planner', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         # Fault injection for safety testing (#117). Empty = no injector.

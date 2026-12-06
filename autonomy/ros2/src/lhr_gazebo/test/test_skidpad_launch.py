@@ -61,12 +61,12 @@ def _params(context, nodes, executable):
 
 @pytest.mark.parametrize('branch', sorted(BRANCHES))
 @pytest.mark.parametrize('override', [False, True])
-@pytest.mark.parametrize('implementation', [None, 'cpp'])
+@pytest.mark.parametrize('implementation', [None, 'python'])
 def test_planner_parameters_reach_the_node_typed(monkeypatch, branch, override, implementation):
     configs = dict(BRANCHES[branch], track_style='skidpad', mission='skidpad')
     if implementation is not None:
         configs['skidpad_planner_impl'] = implementation
-    executable = 'skidpad_planner_cpp' if implementation == 'cpp' else 'skidpad_planner'
+    executable = 'skidpad_planner' if implementation == 'python' else 'skidpad_planner_cpp'
     expected = dict(PLANNER_DEFAULTS, cone_topic=TOPIC_DEFAULTS['cone_topic'],
                     color_topic='/lhr/perception/cones_fused' if branch == 'gate' else '')
     if override:
@@ -116,7 +116,7 @@ def test_safety_watches_the_skidpad_planner_cone_topic(monkeypatch, override):
     if override:
         configs.update(skidpad_cone_topic='/test/cones')
     context, nodes = _launch(monkeypatch, **configs)
-    planner = _params(context, nodes, 'skidpad_planner')['cone_topic']
+    planner = _params(context, nodes, 'skidpad_planner_cpp')['cone_topic']
     assert planner == ('/test/cones' if override else TOPIC_DEFAULTS['cone_topic'])
     # The C++ shell, the default (#380).
     assert _params(context, nodes, 'safety_node_cpp')['cone_topic'] == planner
