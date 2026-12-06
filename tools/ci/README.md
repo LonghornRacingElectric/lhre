@@ -14,14 +14,21 @@ job skips only when its area is `false`.
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
 | `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files and the root `mkdocs.yml` |
-| `telemetry` | Telemetry | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, except viewer-only files |
-| `viewer` | Telemetry viewer | the same paths, viewer included |
+| `telemetry` | Telemetry | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
+| `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
 | `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
 | `autonomy` | Autonomy (colcon) | `autonomy/`, the BobSim pin, `vehicle/` |
-| `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
+| `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |
+
+VCU changes also select the Telemetry job. Its native integration test runs
+actual VCU firmware output through BEVO and the server stack.
+
+The Docs job also runs on pushes to `main` when documentation changes.
+[`docs.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/docs.yml)
+builds and publishes the site separately.
 
 A **viewer-only** file is one under
 `apps/telemetry/analysis/database/viewer_tool/` that Bazel never reads: the

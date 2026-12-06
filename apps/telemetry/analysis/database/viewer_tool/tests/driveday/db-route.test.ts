@@ -13,8 +13,12 @@ import { synthSession } from "./fixtures/synth";
 
 const auth = vi.hoisted(() => ({ token: { sub: "driver" } as object | null }));
 const db = vi.hoisted(() => ({ query: vi.fn() }));
+const archive = vi.hoisted(() => ({ query: vi.fn() }));
+const gateway = vi.hoisted(() => ({ readBuckets: vi.fn() }));
 vi.mock("next-auth/jwt", () => ({ getToken: async () => auth.token }));
 vi.mock("@/lib/db-telemetry", () => ({ default: db }));
+vi.mock("@/lib/motec/db", () => ({ ReadOnlyDatabase: class { query = archive.query; } }));
+vi.mock("@/lib/motec/artemisStorage", () => ({ readBuckets: gateway.readBuckets }));
 const { GET } = await import("../../src/app/api/driveday/db/route");
 
 const J = synthSession({ laps: 4, sessionId: "route" });
@@ -27,12 +31,12 @@ const MARKS: DbMark[] = [
   ...J.laps.map((l) => ({ type: "lap", start_time: l.startMs, end_time: l.endMs, notes: null })),
   { type: "event_flag", start_time: J.laps[1].startMs + 1000, end_time: null, notes: "Hit Cone" },
 ];
-const DAY = { day_id: 12, date: "2026-11-01", track_name: "UTA", event_type: "Autocross", driver_name: "Test Driver" };
+const DAY = { day_id: 12, date: "2026-11-01", track_name: "UTA", event_type: "Autocross", driver_name: "Test Driver", car_name: "Orion" };
 
 /** Answer each query by which table it reads. */
 function database({ day = DAY as typeof DAY | null, marks = MARKS, rows = ROWS } = {}) {
+  archive.query.mockResolvedValue(rows);
   db.query.mockImplementation(async (sql: string) => {
-    if (sql.includes("distinct on")) return { rows };
     if (sql.includes("from classifier where")) return { rows: marks };
     if (sql.includes("limit 200")) return { rows: [{ ...DAY, laps: 4, flags: 1 }] };
     return { rows: day ? [day] : [] };
@@ -43,6 +47,8 @@ const get = (q = "", headers: Record<string, string> = {}) => GET(new NextReques
 beforeEach(() => {
   auth.token = { sub: "driver" };
   db.query.mockReset();
+  archive.query.mockReset();
+  gateway.readBuckets.mockReset();
   database();
 });
 
@@ -52,6 +58,8 @@ describe("GET /api/driveday/db", () => {
     const r = await get("?day=12");
     expect(r.status).toBe(401);
     expect(db.query).not.toHaveBeenCalled();
+    expect(archive.query).not.toHaveBeenCalled();
+    expect(gateway.readBuckets).not.toHaveBeenCalled();
   });
 
   it("lists the drive days that have laps", async () => {
@@ -80,8 +88,31 @@ describe("GET /api/driveday/db", () => {
 
   it("reads samples only between the first lap start and the last lap end, lap by lap", async () => {
     await get("?day=12");
-    const [, params] = db.query.mock.calls.find(([sql]) => sql.includes("distinct on"))!;
+    const [, params] = archive.query.mock.calls.find(([sql]) => sql.includes("distinct on"))!;
     expect(params).toEqual([t0, t1, J.laps.map((l) => l.startMs), J.laps.map((l) => l.endMs)]);
+    expect(gateway.readBuckets).not.toHaveBeenCalled();
+  });
+
+  it("loads Artemis buckets only inside timed laps and keeps its export identity", async () => {
+    const marks: DbMark[] = [
+      { type: "lap", start_time: t0, end_time: t0 + 1000, notes: null },
+      { type: "lap", start_time: t0 + 2000, end_time: t0 + 3000, notes: null },
+    ];
+    database({ day: { ...DAY, car_name: "Artemis" }, marks });
+    gateway.readBuckets.mockResolvedValue([-100, 0, 500, 1000, 1500, 2000, 2500, 3000, 3100].map(offset => ({
+      session_start_ms: BigInt(t0), time: BigInt(t0 + offset),
+      controls: { motor_speed: 1200, torque_feedback: 0 },
+      pack: { hv_pack_v: 450 },
+    })));
+    const response = await get("?day=12");
+    expect(response.status).toBe(200);
+    expect(gateway.readBuckets).toHaveBeenCalledWith(["dynamics", "controls", "pack", "thermal"], t0, t0 + 3001);
+    expect(archive.query).not.toHaveBeenCalled();
+    const exported = await response.json();
+    expect(exported.sampleTail.map((sample: { t: number }) => sample.t - t0)).toEqual([0, 500, 1000, 2000, 2500, 3000]);
+    expect(exported.sampleTail[0].values).toMatchObject({ motor_speed: 1200, torque_feedback: 0, hv_pack_v: 450 });
+    expect(exported.source).toBe("artemis-db");
+    expect(exported.sessionInfo.id).toBe("db-artemis-day-12");
   });
 
   it("says which day is missing, or that it has no timed laps", async () => {
@@ -110,6 +141,8 @@ describe("GET /api/driveday/db", () => {
     const a = JSON.parse(await plain.text());
     const b = JSON.parse(gunzipSync(Buffer.from(await zipped.arrayBuffer())).toString());
     expect(b).toEqual(a);
+    expect(b.source).toBe("orion-db");
+    expect(b.sessionInfo.id).toBe("db-orion-day-12");
     const s = new Session(rebuildRun(convertSession(b, "orion-day-12.json", [])[0].D));
     expect(s.runs.map((l) => l.dur)).toEqual(J.laps.map((l) => l.durationMs));
   });
