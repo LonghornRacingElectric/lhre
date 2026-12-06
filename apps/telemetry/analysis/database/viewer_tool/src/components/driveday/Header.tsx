@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { sampleQuality } from "@/lib/driveday/review";
 import { fmt } from "@/lib/driveday/format";
 import type { Player } from "@/lib/driveday/player";
@@ -196,6 +196,21 @@ export function ImportMenu({ onDb, onJson, onCache }: { onDb: (day: number) => v
 
 export function TracksideBackLink() {
   return <a className="btn back-link" href="/trackside-live" title="Back to Trackside Live (the live pit-wall page)">← Trackside Live</a>;
+}
+
+/** The card shown before any run is open. */
+export function EmptyViewer({ onDb, onJson, onCache, input }: { onDb: (day: number) => void; onJson: () => void; onCache: () => void; input: ReactNode }) {
+  return (
+    <div className="welcome">
+      <div>
+        <TracksideBackLink />
+        <h2>Give LAPDOG a lap to follow.</h2>
+        <p>Choose a drive day from the database, or import a Trackside Live session export. LAPDOG keeps your runs in this browser, ready for the next debrief.</p>
+        <ImportMenu onDb={onDb} onJson={onJson} onCache={onCache} />
+        {input}
+      </div>
+    </div>
+  );
 }
 
 export function Header({ runs, current, theme, onTheme, onSelect, onRemove, onDb, onImport, onCache }: Props) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
 /* An open-wheel Formula SAE electric racer in Longhorn Racing colours (black with burnt orange), built from simple solids, in tire-radius units (tire radius = 1, about 26 cm).

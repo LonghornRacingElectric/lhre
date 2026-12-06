@@ -3176,34 +3176,18 @@ function App() {
                   <TempsStatusPanel sample={displaySample} />
     ),
     map: (
-              <Panel title="Live Position" icon={<MapPinned size={18} />} className="liveMapPanel">
-                <div className="gpsReadout">
-                  <span className={`gpsDot ${liveHasGpsFix && dataAgeMs != null && dataAgeMs < 3000 ? "live" : liveHasGpsFix ? "stale" : "dead"}`} />
-                  <span className="gpsCoord">LAT <strong>{curGpsFix ? curGpsFix.lat.toFixed(6) : "—"}</strong></span>
-                  <span className="gpsCoord">LON <strong>{curGpsFix ? curGpsFix.lon.toFixed(6) : "—"}</strong></span>
-                  <span className="gpsAge">
-                    {curGpsFix == null
-                      ? "no fix"
-                      : gpsFixAgeMs == null
-                        ? "—"
-                        : gpsFixAgeMs < 2000
-                          ? "updating"
-                          : `unchanged ${(gpsFixAgeMs / 1000).toFixed(0)}s`}
-                  </span>
-                </div>
-                <TrackBuilderMap
-                  points={filteredLiveState.samples.filter(hasGps).map((sample) => ({ t: sample.t, lat: sample.lat ?? 0, lon: sample.lon ?? 0 }))}
-                  liveSample={displaySample}
-                  gates={track.gates}
-                  drawMode={null}
-                  onDrawGate={handleDrawGate}
-                  center={builderCenter}
-                  onCenter={setBuilderCenter}
-                  targetSpanM={selectedTrackView?.spanM}
-                  follow
-                  gpsUnavailable={filteredLiveState.lastSample != null && !filteredLiveState.samples.some(hasGps)}
-                />
-              </Panel>
+              <LivePositionPanel
+                state={filteredLiveState}
+                sample={displaySample}
+                status={liveHasGpsFix && dataAgeMs != null && dataAgeMs < 3000 ? "live" : liveHasGpsFix ? "stale" : "dead"}
+                fix={curGpsFix}
+                fixAgeMs={gpsFixAgeMs}
+                gates={track.gates}
+                onDrawGate={handleDrawGate}
+                center={builderCenter}
+                onCenter={setBuilderCenter}
+                targetSpanM={selectedTrackView?.spanM}
+              />
     ),
     livedata: (
                 <Panel title="Live Data" icon={<Gauge size={18} />}>
@@ -6769,6 +6753,46 @@ function dedupeCrossings(times: number[], minimumGapMs: number) {
     }
   });
   return deduped;
+}
+
+/** The Live Position panel. It prepares its own GPS points, so that work only happens while the panel is mounted. */
+function LivePositionPanel({ state, sample, status, fix, fixAgeMs, gates, onDrawGate, center, onCenter, targetSpanM }: {
+  state: LiveSessionState;
+  sample: LiveSample | null;
+  status: "live" | "stale" | "dead";
+  fix: { lat: number; lon: number } | null;
+  fixAgeMs: number | null;
+  gates: GateLine[];
+  onDrawGate: (gate: GateLine) => void;
+  center: { lat: number; lon: number };
+  onCenter: (center: { lat: number; lon: number }) => void;
+  targetSpanM?: number;
+}) {
+  const points = useMemo(() => state.samples.filter(hasGps).map((s) => ({ t: s.t, lat: s.lat ?? 0, lon: s.lon ?? 0 })), [state.samples]);
+  return (
+    <Panel title="Live Position" icon={<MapPinned size={18} />} className="liveMapPanel">
+      <div className="gpsReadout">
+        <span className={`gpsDot ${status}`} />
+        <span className="gpsCoord">LAT <strong>{fix ? fix.lat.toFixed(6) : "—"}</strong></span>
+        <span className="gpsCoord">LON <strong>{fix ? fix.lon.toFixed(6) : "—"}</strong></span>
+        <span className="gpsAge">
+          {fix == null ? "no fix" : fixAgeMs == null ? "—" : fixAgeMs < 2000 ? "updating" : `unchanged ${(fixAgeMs / 1000).toFixed(0)}s`}
+        </span>
+      </div>
+      <TrackBuilderMap
+        points={points}
+        liveSample={sample}
+        gates={gates}
+        drawMode={null}
+        onDrawGate={onDrawGate}
+        center={center}
+        onCenter={onCenter}
+        targetSpanM={targetSpanM}
+        follow
+        gpsUnavailable={state.lastSample != null && !state.samples.some(hasGps)}
+      />
+    </Panel>
+  );
 }
 
 function hasGps(sample: LiveSample): sample is LiveSample & { lat: number; lon: number } {

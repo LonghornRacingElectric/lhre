@@ -115,6 +115,9 @@ function FlyTo({ selected, spin, homeRequest, onUserMove }: { selected: Corner |
   const goal = useRef({ pos: HOME_POS.clone(), target: HOME_TARGET.clone() });
   const flying = useRef(false);
   const interacting = useRef(false);
+  // The latest stop-spin callback, read at the end of a gesture, so a parent re-render never swaps the listeners mid-drag.
+  const userMove = useRef(onUserMove);
+  userMove.current = onUserMove;
   useEffect(() => {
     if (selected) {
       const [x, y, z] = POS[selected];
@@ -136,12 +139,12 @@ function FlyTo({ selected, spin, homeRequest, onUserMove }: { selected: Corner |
     const start = () => { flying.current = false; interacting.current = true; from.copy(camera.position); targetFrom.copy(controls.target); };
     const end = () => {
       interacting.current = false;
-      if (camera.position.distanceTo(from) > 0.05 || controls.target.distanceTo(targetFrom) > 0.05) onUserMove();
+      if (camera.position.distanceTo(from) > 0.05 || controls.target.distanceTo(targetFrom) > 0.05) userMove.current();
     };
     controls.addEventListener("start", start);
     controls.addEventListener("end", end);
     return () => { controls.removeEventListener("start", start); controls.removeEventListener("end", end); };
-  }, [controls, camera, onUserMove]);
+  }, [controls, camera]);
   useFrame((_, dt) => {
     if (!controls) return;
     if (!flying.current) {

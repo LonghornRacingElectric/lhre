@@ -5,14 +5,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { gzipSync } from "zlib";
 import pool from "@/lib/db-telemetry";
-<<<<<<< HEAD
-import { DB_CHANNELS, DB_IMU_CHANNELS, dbSessionExport, isTimedLap, type DbDay, type DbMark, type DbRow } from "@/lib/driveday/db";
-=======
 import { readBuckets } from "@/lib/motec/artemisStorage";
 import { ReadOnlyDatabase } from "@/lib/motec/db";
 import { getSettings } from "@/lib/motec/config";
-import { DB_CHANNELS, dbSessionExport, isTimedLap, type DbDay, type DbMark, type DbRow } from "@/lib/driveday/db";
->>>>>>> 32ffd1b6bc4b2607e42b885180475603cd8d7362
+import { DB_CHANNELS, DB_IMU_CHANNELS, dbSessionExport, isTimedLap, type DbDay, type DbMark, type DbRow } from "@/lib/driveday/db";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +44,6 @@ const COLUMNS: Record<(typeof DB_CHANNELS)[number], string> = {
   motor_temp: "th", inverter_hotspot_temp: "th", gate_driver_temp: "th", coolant_temp: "th",
   min_cell_voltage: "th", max_cell_voltage: "th", module_a_temp: "th", module_b_temp: "th", module_c_temp: "th",
 };
-<<<<<<< HEAD
 // Inertial channels: LocusLock PIMU accelerometer (gps_imu[1..3] = ax, ay, az) and the corner gyros (bl = rear left, br = rear right), each [x, y, z].
 const IMU_SQL: Record<(typeof DB_IMU_CHANNELS)[number], string> = Object.fromEntries(DB_IMU_CHANNELS.map((k) => {
   if (k.startsWith("imu_")) return [k, `d.gps_imu[${"xyz".indexOf(k.slice(-1)) + 1}]`]; // imu_ax -> 1, imu_ay -> 2, imu_az -> 3 (1-based in SQL)
@@ -61,11 +56,6 @@ const IMU_SELECT = DB_IMU_CHANNELS.map((k) => `${IMU_SQL[k]} as ${k}`).join(", "
 /** One packet per `binMs` (default 100 ms = 10 Hz). `?hz=` asks for more, up to 100 Hz, for work that needs angular acceleration; the payload grows with it. */
 const samplesSql = (binMs: number) => `
   select distinct on (p.time / ${binMs}) p.time::float8 as t,
-=======
-
-const ORION_SAMPLES_SQL = `
-  select distinct on (p.time / 100) p.time::float8 as t,
->>>>>>> 32ffd1b6bc4b2607e42b885180475603cd8d7362
     coalesce(d.gps_precise[1], d.gps[1]) as lat, coalesce(d.gps_precise[2], d.gps[2]) as lon, k.cells_temps,
     ${DB_CHANNELS.map((k) => `${COLUMNS[k]}.${k}`).join(", ")}, ${IMU_SELECT}
   from packet p
@@ -95,14 +85,8 @@ export async function GET(req: NextRequest) {
     if (!info) return NextResponse.json({ error: "No drive day " + day + "." }, { status: 404 });
     const laps = marks.filter(isTimedLap);
     if (!laps.length) return NextResponse.json({ error: "Drive day " + day + " has no timed laps." }, { status: 404 });
-<<<<<<< HEAD
     const hzParam = Number(req.nextUrl.searchParams.get("hz") ?? 10);
-    const hz = Number.isFinite(hzParam) ? Math.min(100, Math.max(1, Math.round(hzParam))) : 10;
-    const { rows } = await pool.query<DbRow>(samplesSql(Math.round(1000 / hz)), [
-      Math.min(...laps.map((l) => l.start_time)), Math.max(...laps.map((l) => l.end_time)),
-      laps.map((l) => l.start_time), laps.map((l) => l.end_time),
-    ]);
-=======
+    const hz = Number.isFinite(hzParam) ? Math.min(100, Math.max(1, Math.round(hzParam))) : 10; // Orion only: Artemis samples come from its stored buckets
     let rows: DbRow[];
     if (info.car_name === "Artemis") {
     const buckets = await readBuckets(["dynamics", "controls", "pack", "thermal"],
@@ -121,14 +105,13 @@ export async function GET(req: NextRequest) {
       return result as DbRow;
     });
     } else if (info.car_name === "Orion") {
-      rows = await new ReadOnlyDatabase(getSettings("orion")).query<DbRow>(ORION_SAMPLES_SQL, [
+      rows = await new ReadOnlyDatabase(getSettings("orion")).query<DbRow>(samplesSql(Math.round(1000 / hz)), [
         Math.min(...laps.map(l => l.start_time)), Math.max(...laps.map(l => l.end_time)),
         laps.map(l => l.start_time), laps.map(l => l.end_time),
       ]);
     } else {
       return NextResponse.json({ error: "Unsupported car" }, { status: 400 });
     }
->>>>>>> 32ffd1b6bc4b2607e42b885180475603cd8d7362
     const body = JSON.stringify(dbSessionExport(info, marks, rows));
     // A day is tens of MB of JSON and next start does not compress (compress: false keeps SSE unbuffered).
     const gzip = /\bgzip\b/.test(req.headers.get("accept-encoding") || "");

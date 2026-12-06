@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Header, TracksideBackLink } from "../../src/components/driveday/Header";
+import { EmptyViewer, Header } from "../../src/components/driveday/Header";
 import { PlayerCtx } from "../../src/components/driveday/context";
 import type { Player } from "../../src/lib/driveday/player";
 
@@ -49,5 +49,10 @@ describe("driveday header", () => {
 
     expect(markup).toContain('href="/trackside-live"');
     expect(markup).toContain("← Trackside Live");
+  });
+
+  it("keeps the Trackside Live link inside the empty-viewer welcome card", () => {
+    const markup = renderToStaticMarkup(createElement(EmptyViewer, { onDb: () => {}, onJson: () => {}, onCache: () => {}, input: null }));
+    expect(markup).toMatch(/class="welcome"[\s\S]*href="\/trackside-live"[\s\S]*Give LAPDOG a lap to follow/);
   });
 });

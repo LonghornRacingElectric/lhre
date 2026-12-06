@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { convertSession } from "../../src/lib/driveday/convert";
 import { parseTireData, sampleTireData } from "../../src/lib/driveday/tires";
 import type { SessionExport } from "../../src/lib/driveday/types";
 import { synthSession, TRACK_LEN } from "./fixtures/synth";
+
+/** Conversion may stamp ids from the clock and random numbers; fix both so these tests do not depend on either. */
+const fixedClock = () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+};
+afterEach(() => vi.restoreAllMocks());
 
 describe("convertSession", () => {
   const J = synthSession({ laps: 8 });
@@ -44,12 +51,14 @@ describe("convertSession", () => {
   });
 
   it("attaches parsed tire data to the converted run", () => {
+    fixedClock();
     const session = { ...synthSession({ laps: 3 }), tires: sampleTireData(2) };
     const converted = convertSession(session, "tires.json");
     expect(converted[0].D.tires).toEqual(parseTireData(session.tires));
   });
 
   it("rejects a file that is not a session export", () => {
+    fixedClock();
     expect(() => convertSession({ nope: true } as never, "x.json", [])).toThrow(/session export/);
   });
 

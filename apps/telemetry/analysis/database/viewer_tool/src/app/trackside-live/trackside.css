@@ -1805,7 +1805,7 @@ textarea:focus-visible,
   .tlw-menu { position: relative; }
   .tlw-menu summary { cursor: pointer; list-style: none; padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: var(--fs-sm); font-weight: 700; background: var(--surface); }
   .tlw-menu summary::-webkit-details-marker { display: none; }
-  .tlw-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 300; display: flex; flex-direction: column; gap: 4px; min-width: 220px; max-height: 70vh; overflow: auto; padding: var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-1); }
+  .tlw-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 400; display: flex; flex-direction: column; gap: 4px; min-width: 220px; max-height: 70vh; overflow: auto; padding: var(--s-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-1); }
   .tlw-pop small { color: var(--faint-text); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px; }
   .tlw-pop button { cursor: pointer; text-align: left; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-soft); color: var(--text); padding: 6px 10px; height: auto; font-weight: 600; }
   .tlw-pop button:hover:not(:disabled) { border-color: var(--accent); }

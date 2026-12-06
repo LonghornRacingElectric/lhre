@@ -229,7 +229,9 @@ export function TiresPanel() {
   const run = runs[runIndex];
   const progress = clock.progress;
   const shownAll = useMemo(() => (run ? tireReadings(run, progress, viewMode) : null), [run, progress, viewMode]);
-  const dayFrac = Math.min(1, (runIndex + progress) / Math.max(1, runs.length));
+  // whole-day progress uses each run's place in the full session, so it stays continuous when the runs are split into courses
+  const dayIndex = run ? Math.max(0, data.runs.findIndex((r) => r.run === run.run)) : 0;
+  const dayFrac = Math.min(1, (dayIndex + progress) / Math.max(1, data.runs.length));
   const seekRun = (i: number) => {
     const r = runs[i];
     if (!r) return;
@@ -265,7 +267,7 @@ export function TiresPanel() {
           </div>
           <div className="tire-carview">
             <CarStage reading={shownAll} selected={pick} onSelect={setPick} sample={data.source === "sample"}>
-              {pick ? <TireHud key={pick} corner={pick} data={data} runIndex={runIndex} shown={shownAll[pick]} live={viewMode === "timeline"} dayFrac={dayFrac} onClose={() => setPick(null)} /> : null}
+              {pick ? <TireHud key={pick} corner={pick} data={courseData} runIndex={runIndex} shown={shownAll[pick]} live={viewMode === "timeline"} dayFrac={dayFrac} onClose={() => setPick(null)} /> : null}
             </CarStage>
             <div className="tire-pickbar" role="group" aria-label="Select a tire">
               {CORNERS.map((c) => {

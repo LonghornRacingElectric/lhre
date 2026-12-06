@@ -84,7 +84,7 @@ export function LiveWorkspace({ panels, fallback }: { panels: LivePanel[]; fallb
   const desktop = useDesktop();
   // Before the first media-query read we render the fallback so server and client markup match.
   const desktopView = desktop ? <DesktopWorkspace panels={panels} /> : null;
-  return workspacePresentation(desktop, desktopView, fallback);
+  return workspacePresentation<ReactNode>(desktop, desktopView, fallback);
 }
 
 export function workspacePresentation<T>(desktop: boolean | null, desktopView: T | null, fallback: T): T {
@@ -112,7 +112,6 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
   });
   const [presetName, setPresetName] = useState("");
   const [z, setZ] = useState<Record<string, number>>({});
-  const nextZ = useRef(100);
   const dragId = useRef<string | null>(null);
   // Briefly outlines a panel that was just opened or moved, so you can see which section it landed in.
   const [flash, setFlash] = useState<string | null>(null);
@@ -172,17 +171,29 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
     };
     measure();
     window.addEventListener("resize", measure);
-    // The page header above can change height (wrapping banners, status rows).
+    // The page header above can change height (wrapping banners, status rows), and rows can be added or removed.
     const ro = new ResizeObserver(measure);
     const shell = colsRef.current?.closest(".liveShell");
-    if (shell) for (const child of Array.from(shell.children)) if (!child.contains(colsRef.current)) ro.observe(child);
+    const watch = () => {
+      ro.disconnect();
+      if (shell) for (const child of Array.from(shell.children)) if (!child.contains(colsRef.current)) ro.observe(child);
+    };
+    watch();
+    const mo = new MutationObserver(() => { watch(); measure(); });
+    if (shell) mo.observe(shell, { childList: true });
     return () => {
       window.removeEventListener("resize", measure);
       ro.disconnect();
+      mo.disconnect();
     };
   }, [layout.fit]);
 
-  const raise = (id: string) => setZ((cur) => ({ ...cur, [id]: ++nextZ.current }));
+  // Raising a pane re-ranks the panes (1..n), so pane layers stay below the toolbar popovers however often panes are raised.
+  const raise = (id: string) => setZ((cur) => {
+    const order = Object.keys(cur).filter((k) => k !== id).sort((a, b) => cur[a] - cur[b]);
+    order.push(id);
+    return Object.fromEntries(order.map((k, i) => [k, i + 1]));
+  });
   const roles = Object.keys(ROLE_PRESETS);
   const savePreset = () => {
     const name = presetName.trim();
@@ -252,7 +263,7 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
           {Object.keys(saved).length ? <small>Saved</small> : null}
           {Object.entries(saved).map(([name, snapshot]) => (
             <div className="tlw-row" key={name}>
-              <button type="button" onClick={() => update(() => restoreSnapshot(snapshot, defs))}>{name}</button>
+              <button type="button" onClick={() => update(() => clampFloatingPanels(restoreSnapshot(snapshot, defs), window.innerWidth, window.innerHeight))}>{name}</button>
               <button
                 type="button"
                 className="tlw-x"
@@ -342,9 +353,12 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
                       label={`Resize ${list[i - 1].title} and ${p.title}`}
                       onStart={() => list.map((q) => document.querySelector<HTMLElement>(`.tlw-pane[data-panel="${q.id}"]`)?.getBoundingClientRect().height ?? 100)}
                       onMove={(start, d) => {
+                        // heights were measured for this exact list; if panels came or went mid-drag, write nothing
+                        if (start.length !== list.length) return;
                         const a = i - 1;
                         const total = start[a] + start[i];
-                        const top = Math.max(70, Math.min(total - 70, start[a] + d));
+                        const min = Math.min(70, total / 2);
+                        const top = Math.max(min, Math.min(total - min, start[a] + d));
                         const heights = [...start];
                         heights[a] = top;
                         heights[i] = total - top;

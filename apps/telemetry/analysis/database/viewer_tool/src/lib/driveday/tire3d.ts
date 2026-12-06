@@ -74,8 +74,10 @@ function tempAt(u: number, t: [number | null, number | null, number | null]): nu
   const [outer, mid, inner] = t;
   if (u <= -0.67) return outer;
   if (u >= 0.67) return inner;
-  if (u < 0) return outer != null && mid != null ? outer + (mid - outer) * smooth((u + 0.67) / 0.67) : null;
-  return mid != null && inner != null ? mid + (inner - mid) * smooth(u / 0.67) : null;
+  if (mid == null) return null;
+  // A measured middle stays visible across the middle zone even when an edge is missing; the missing edge zone itself stays neutral.
+  if (u < 0) return outer != null ? outer + (mid - outer) * smooth((u + 0.67) / 0.67) : mid;
+  return inner != null ? mid + (inner - mid) * smooth(u / 0.67) : mid;
 }
 
 function mixAt(u: number, values: [number, number, number]): number {
