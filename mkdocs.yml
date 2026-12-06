@@ -39,6 +39,7 @@ nav:
       - ADR-029 Artemis Native Observations: docs/architecture/029-artemis-native-observations.md
       - ADR-030 Coordinated Schema Releases: docs/architecture/030-coordinated-schema-releases.md
       - ADR-031 Shared Query Gateway: docs/architecture/031-shared-query-gateway.md
+      - ADR-033 VCU SIL FMU Host: docs/architecture/033-vcu-sil-fmu-host.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
@@ -47,6 +48,7 @@ nav:
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
+      - VCU SIL: boards/VCU/Sil/README.md
   - Drivers:
       - Overview: drivers/README.md
       - LHAL: drivers/lhal/README.md

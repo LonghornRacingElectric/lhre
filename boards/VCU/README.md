@@ -27,6 +27,10 @@ The DUI is a plain CAN peripheral this year.
 | `:vcu_sim`                | Scripted drive under the simulator (`bazel run --config=local`). |
 | `:telemetry_can_fixture`  | Deterministic CAN output from the vehicle app for BEVO integration tests. |
 | `:release`                | Vehicle elf/bin/hex for CI artifacts.              |
+| `:vcu_sil_rig`, `:libvcu_sil.so` | Software-in-the-loop: the app driven by a car model ([Sil/](Sil/README.md)). Host only; the `.so` is Linux only. |
+| `:vcu_sil_rig_test`, `:vcu_sil_test` | The SIL rig against the real app (host only), and its C ABI (`:vcu_sil_test`, Linux only). |
+| `:vcu_sil_can_table`      | The CAN spec as a JSON decode table for the SIL's run log. Linux only. |
+| `:vcu_sil_gen_can_table_test` | The decode-table generator, including specs it cannot fully decode. Linux only. |
 
 `telemetry_can_fixture` runs `App::Step()` with the host bench for 900 ms.
 It releases the brake, presses the pedal halfway, then opens the shutdown loop.
@@ -67,6 +71,9 @@ This fixture uses no hardware or real-time task scheduler.
     (`test_app`, `test_shell`). It is not flashed.
   - `test/`: one `<module>_test.cpp` per module, plus `bench.hpp` (host
     fakes and a scripted car, for tests and the sim).
+- `Sil/`: the software-in-the-loop rig, its C ABI and the Python host that
+  steps it against a car model ([Sil/README.md](Sil/README.md)). Outside
+  `App/`, so none of it is in the firmware.
 - Shared code the VCU uses: `//drivers/longhorn` (shell, logger, RGB LED and
   rainbow task, DFU console hook, debounce, math, CAN inbox, period, rate
   gate, RTOS lock) and `//drivers/lhal` (peripheral interfaces, STM32 adapters, host
