@@ -180,6 +180,29 @@ def test_snapshot_columns_are_that_rows_snapshot(lib):
             assert row[f'fw_{column}'] == snap[field], (row['t_ms'], column)
 
 
+def test_snapshot_columns_follow_the_drive(lib):
+    """The columns from the snapshot read the right fields. A swapped entry
+    in FROM_SNAPSHOT puts the brake in a pedal column, or the reverse. The
+    margins are wide, so ADC rounding cannot change the result."""
+    with Firmware(lib) as fw:
+        rows = cosim.run(Short(), fw, ToyCar()).rows
+    at = {int(r['t_ms']): r for r in rows}
+    # 350 psi on the brake, no pedal.
+    braking = at[1200]
+    assert braking['fw_control_ms'] == 1200
+    assert min(braking[f'fw_{c}'] for c in ('bse1_psi', 'bse2_psi', 'bse3_psi',
+                                            'bse_filtered_psi')) > 300.0
+    assert max(braking['fw_pedal_travel'], braking['fw_apps1_travel']) < 0.05
+    assert braking['fw_hard_braking'] == 0
+    # Full pedal, no brake, in DRIVE and speeding up.
+    driving, earlier = at[2901], at[2400]
+    assert driving['fw_state'] == STATE_DRIVE
+    assert min(driving['fw_pedal_travel'], driving['fw_apps1_travel']) > 0.9
+    assert max(driving['fw_bse1_psi'], driving['fw_bse_filtered_psi']) < 30.0
+    assert driving['fw_motor_rpm'] > earlier['fw_motor_rpm'] > 0.0
+    assert driving['fw_torque_command_nm'] > 0.0
+
+
 def test_firmware_inputs_carry_every_car_signal():
     y = {name: float(i + 1) for i, name in enumerate(OUTPUTS)}
     inputs = cosim.firmware_inputs(Driver(accelerator=0.4, brake_psi=100.0, steering_deg=-30.0,
