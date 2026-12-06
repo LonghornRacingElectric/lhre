@@ -20,7 +20,8 @@ word for it ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)).
 Under `mission:=skidpad` it subscribes to `/lhr/skidpad/layout`, the latched
 layout pose the [skidpad planner](../lhr_track_builder/README.md#skidpad-planning)
 fitted, and feeds every odometry pose from the first one in DRIVING to its own
-`SkidpadLaps` counter from
+`SkidpadLaps` counter: the C++ node to its port in `src/skidpad_laps.cpp`,
+the Python node to the one in
 [`lhr_trackgen.skidpad_geometry`](../lhr_trackgen/README.md#skidpad). The
 first forward crossing of the timing line starts the count; each crossing
 after a full turn is a lap, right or left by the way the car turned. The
@@ -37,7 +38,9 @@ laps it has left and both finish together. A count started again would wait
 for four laps the route no longer has, and the car would stop at the end of
 the exit lane still DRIVING. `test/test_skidpad_completion.py` covers the
 sequence, the wrong order, the layout and DRIVING preconditions, and a trip
-and reset mid-sequence against a stand-in for the planner's count.
+and reset mid-sequence against a stand-in for the planner's count, on both
+cores. The gtest `test_skidpad_laps` covers the C++ counter's laps and edges,
+and `test_cpp_skidpad.py` holds it to `lhr_trackgen`'s pose by pose.
 
 ## Running
 
@@ -50,7 +53,7 @@ Python node) in a built ROS workspace.
 | `mission` | `autocross` | Mission selection |
 | `auto_go` | `true` | Start after the READY hold without an explicit go command |
 | `ready_hold_sec` | `5.0` | Time to hold READY |
-| `status_hz` | `10.0` | Status update rate; zero or less is refused (the Python node dies dividing by it) |
+| `status_hz` | `10.0` | Status update rate. The C++ node refuses zero or less, infinity, NaN and rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds (the Python node dies dividing by zero) |
 | `require_safety_heartbeat` | `false` | Also wait for `/lhr/safety/heartbeat` before READY |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
 
@@ -162,11 +165,14 @@ colcon test-result --verbose
   directly through plain helpers, not fixtures, so `test_cpp_core.py` loads
   all four again with the binding standing in for `mission_core` and every
   case runs on both cores; a case added to them runs on both.
+- `test_mission_node.py` builds the Python node and sends it odometry and a
+  layout, so a parameter or message field read wrong (a quaternion in
+  another order) fails before a `mission_impl:=python` run does.
 - The gtests `test_mission_core` and `test_skidpad_laps` port the same cases
   to C++, edges included, so they also run under ASan, UBSan and TSan
   (`scripts/sanitize.sh`). `test_mission_shell` checks the shell: the six
   parameters by name, type and default and no others, overrides, the timer
-  period, the refused rate, which topics each mission subscribes to, message
+  period, the refused rates, which topics each mission subscribes to, message
   decoding, and handlers through to a tick.
 - `test_parity.py` writes sim-time bags (an acceleration run, a trip, a
   skidpad run) and runs the parity harness on them, and checks that a

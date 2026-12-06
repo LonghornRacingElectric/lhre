@@ -12,11 +12,14 @@ what it costs on jet-sone, the computer that goes on Orion.
   the plot number, the log lines, the acceleration distance and the skidpad
   laps, plus the notes each odometry message logs. 113 runs on x86 (65,258
   ticks) and 11 on jet-sone (aarch64, 5,525 ticks), with no tolerances and no
-  tick that differs. Every fault run trips safety, so the two cores went to
+  tick that differs. The one place the math can differ is the speed:
+  `std::hypot` and `math.hypot` may round the last bit differently, which
+  could only change a decision for a speed within one ulp of the 0.5 m/s stop
+  threshold. Every fault run trips safety, so the two cores went to
   EMERGENCY on the same tick every time; the skidpad runs counted the same
   four laps and completed on the same crossing.
 - **Gate:** C++ 21 of 21. Python on the same commit (`mission_impl:=python`)
-  21 of 21, with the same stop distances and cross-track error.
+  21 of 21, with the same worst stop distance and cross-track error.
 - **Fault matrix (C++):** PASS, 71 of 71 planned rows, 0 false trips on the
   5 clean laps.
 - **Timing on jet-sone:** the C++ node uses 10 to 11x less CPU per input and half the memory.
@@ -45,8 +48,9 @@ script drops that input, since the node received none either.
 The bags recorded the node's inputs with `RECORD_TOPICS` (gate README):
 `/lhr/mission/emergency`, `/lhr/safety/heartbeat` and `/lhr/skidpad/layout`
 on top of the runners' own odometry, centerline and lap topics.
-`/lhr/mission/go` and `/lhr/mission/reset` were in the list but no gated run
-publishes them, so the unit tests are what cover them on both cores.
+The campaign's list also named `/lhr/mission/go` and `/lhr/mission/reset`,
+but no gated run publishes them, so no bag holds them: the rerun below
+leaves them out, and the unit tests are what cover them on both cores.
 Results:
 [parity-gate-cpp.csv](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-05-mission-cpp-port/parity-gate-cpp.csv),
 [parity-gate-py.csv](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-05-mission-cpp-port/parity-gate-py.csv),
@@ -63,7 +67,8 @@ default, and the same plan again with `mission_impl:=python`:
 | --- | --- | --- |
 | Runs passed | 21 of 21 | 21 of 21 |
 | Stop after finish, max / mean | 4.68 / 4.39 m | 4.68 / 4.48 m |
-| Max cross-track error, worst run | 0.281 m | 0.281 m |
+| Max cross-track error, worst autocross run | 0.281 m | 0.281 m |
+| Max cross-track error, worst skidpad run | 0.350 m | 0.350 m |
 | Autocross lap / reference | 1.04 every run | 1.04 every run |
 | Finish gap on truth (acceleration, skidpad) | 0.19 to 0.39 m | 0.39 m every run |
 

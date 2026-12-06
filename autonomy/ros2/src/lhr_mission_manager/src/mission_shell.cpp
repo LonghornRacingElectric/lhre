@@ -65,10 +65,16 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   config.require_safety_heartbeat =
     declare_parameter("require_safety_heartbeat", defaults.require_safety_heartbeat);
   config.safety_settle_s = declare_parameter("safety_settle_s", defaults.safety_settle_s);
-  if (!std::isfinite(status_hz) || status_hz <= 0.0) {
+  // rclpy's create_timer truncates the period to whole nanoseconds, and so
+  // does this. A period of 2^63 ns or more (a rate below about 1.1e-10 Hz)
+  // has no int64 to truncate to, and casting it would be undefined.
+  const double period_ns = 1.0 / status_hz * 1e9;
+  constexpr double kPeriodLimitNs = 0x1p63;
+  if (!std::isfinite(status_hz) || status_hz <= 0.0 || !(period_ns < kPeriodLimitNs)) {
     // The Python node dies on 1.0 / 0 too; neither can run without a tick.
-    throw std::invalid_argument("status_hz must be a positive number");
+    throw std::invalid_argument("status_hz must be finite and above about 1.1e-10 Hz");
   }
+  tick_period_ = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
   core_ = std::make_unique<MissionCore>(config);
 
   if (!core_->known_mission()) {
@@ -117,9 +123,7 @@ MissionShell::MissionShell(const rclcpp::NodeOptions & options)
   complete_pub_ = create_publisher<Bool>("/lhr/mission/complete", 10);
   state_num_pub_ = create_publisher<std_msgs::msg::Float32>("/lhr/debug/mission_state", 10);
 
-  // On the node's clock, which is sim time under use_sim_time. rclpy's
-  // create_timer truncates the period to whole nanoseconds, and so does this.
-  tick_period_ = std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / status_hz * 1e9));
+  // On the node's clock, which is sim time under use_sim_time.
   timer_ = create_timer(tick_period_, [this]() { tick(); });
 
   RCLCPP_INFO(

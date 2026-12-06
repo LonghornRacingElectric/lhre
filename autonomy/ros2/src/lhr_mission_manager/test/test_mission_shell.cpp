@@ -110,6 +110,23 @@ TEST_F(MissionShellTest, RefusesAStatusRateThatIsNotPositive)
   EXPECT_THROW(
     MissionShell(sim_time({{"status_hz", std::numeric_limits<double>::quiet_NaN()}})),
     std::invalid_argument);
+  // 1 / inf is a zero period: a timer that never waits.
+  EXPECT_THROW(
+    MissionShell(sim_time({{"status_hz", std::numeric_limits<double>::infinity()}})),
+    std::invalid_argument);
+}
+
+TEST_F(MissionShellTest, RefusesAStatusRateWhosePeriodOverflowsNanoseconds)
+{
+  // 1e-10 Hz is a 1e19 ns period, past int64's 9.2e18; 1e-9 Hz (1e18 ns)
+  // still fits, so the limit refuses only what can't be cast.
+  EXPECT_THROW(MissionShell(sim_time({{"status_hz", 1e-10}})), std::invalid_argument);
+  EXPECT_THROW(
+    MissionShell(sim_time({{"status_hz", std::numeric_limits<double>::denorm_min()}})),
+    std::invalid_argument);
+  EXPECT_EQ(
+    MissionShell(sim_time({{"status_hz", 1e-9}})).tick_period(),
+    std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / 1e-9 * 1e9)));
 }
 
 TEST_F(MissionShellTest, AnUnknownMissionStillRuns)
