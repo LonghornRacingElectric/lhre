@@ -1,7 +1,6 @@
 #include "lhr_safety/safety_shell.hpp"
 
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <lhr_vehicle/vehicle.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -100,20 +99,19 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
     .steer_rel_tol = declare_parameter("steer_rel_tol", defaults.steer_rel_tol),
     .steer_window_s = declare_parameter("steer_window_s", defaults.steer_window_s),
   };
-  // rclpy's create_timer truncates the period to whole nanoseconds, and so
-  // does this. A period of 2^63 ns or more (a rate below about 1.1e-10 Hz)
-  // has no int64 to truncate to, and casting it would be undefined. At the
-  // other end a timer of a few microseconds or less fires back to back, and a
-  // spinning node keeps its heartbeat going instead of falling silent, so
-  // anything above 1 kHz (50 times the default) is refused as a typo.
-  const double period_ns = 1.0 / rate_hz * 1e9;
-  constexpr double kPeriodLimitNs = 0x1p63;
+  // A tick slower than 100 ms can't trip a check within the 0.2 s the fault
+  // matrix allows past its timeout, or keep heartbeat gaps under the 0.25 s
+  // that mission_manager and the watchdog accept. A timer of microseconds or
+  // less fires back to back, and a spinning node keeps its heartbeat going
+  // instead of falling silent. So the rate stays from 10 Hz to 1 kHz (half
+  // to 50 times the default), and a typo fails here, which also keeps the
+  // nanosecond period below cast to int64 far inside its range.
+  constexpr double kMinRateHz = 10.0;
   constexpr double kMaxRateHz = 1000.0;
-  if (
-    !std::isfinite(rate_hz) || rate_hz <= 0.0 || rate_hz > kMaxRateHz ||
-    !(period_ns < kPeriodLimitNs)) {
-    throw std::invalid_argument("rate_hz must be finite and from about 1.1e-10 Hz to 1 kHz");
+  if (!(rate_hz >= kMinRateHz && rate_hz <= kMaxRateHz)) {
+    throw std::invalid_argument("rate_hz must be from 10 Hz to 1 kHz");
   }
+  const double period_ns = 1.0 / rate_hz * 1e9;
   core_ = std::make_unique<SafetyCore>(config_, now_s());
 
   emergency_pub_ = create_publisher<std_msgs::msg::Bool>("/lhr/mission/emergency", 10);

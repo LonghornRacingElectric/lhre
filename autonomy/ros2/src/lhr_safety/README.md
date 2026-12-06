@@ -238,11 +238,12 @@ arguments:
 - `monitor_imu` and `monitor_wheels` follow `estimator`: only the EKF reads
   the IMU and the wheel speeds, and the wheel speeds only exist under it.
 - `rate_hz` (20) is the check and heartbeat rate, not a threshold; the
-  timeouts are what get tuned. The C++ node refuses a rate that is zero or
-  less, not finite, below about 1.1e-10 Hz (the period would overflow int64
-  nanoseconds) or above 1 kHz (50 times the default; a timer of microseconds
-  fires back to back, and a spinning node keeps the heartbeat going instead of
-  falling silent).
+  timeouts are what get tuned. The C++ node refuses a rate outside 10 Hz to
+  1 kHz. Below 10 Hz a tick can't trip a check within the 0.2 s the fault
+  matrix allows past its timeout, or keep heartbeat gaps under the 0.25 s that
+  `mission_manager` and the watchdog accept. Above 1 kHz the timer fires about
+  back to back, and a spinning node keeps the heartbeat going instead of
+  falling silent.
 - `lidar_topic` and `imu_topic` are fixed by the bridge config, and
   `wheel_topic` by `inertial_sim`.
 - `steering_measured_topic` is fixed by `joint_cmd_adapter`.
