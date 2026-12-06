@@ -11,8 +11,7 @@ namespace hvc::board {
 // from CubeMX; this only frames transactions.
 class SpiRegisterBus final : public RegisterBus {
  public:
-  SpiRegisterBus(SPI_HandleTypeDef* spi, GPIO_TypeDef* cs_port,
-                 uint16_t cs_pin)
+  SpiRegisterBus(SPI_HandleTypeDef* spi, GPIO_TypeDef* cs_port, uint16_t cs_pin)
       : spi_(spi), cs_port_(cs_port), cs_pin_(cs_pin) {}
 
   bool Read(uint8_t reg, uint8_t* data, size_t len) override;

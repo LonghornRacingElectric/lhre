@@ -6,10 +6,10 @@
 #include <cstdio>
 
 #include "FreeRTOS.h"
+#include "hvc_app.hpp"
 #include "lhal/host/pwm.hpp"
 #include "lhal/host/system.hpp"
 #include "task.h"
-#include "hvc_app.hpp"
 
 namespace {
 

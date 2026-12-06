@@ -9,8 +9,8 @@ namespace hvc {
 // One IMU reading, already scaled. Integer units keep printf free of the
 // float formatter: milli-g, milli-degrees-per-second, hundredths of a °C.
 struct ImuSample {
-  int32_t accel_mg[3] = {0, 0, 0};       // x, y, z
-  int32_t gyro_mdps[3] = {0, 0, 0};      // x, y, z
+  int32_t accel_mg[3] = {0, 0, 0};   // x, y, z
+  int32_t gyro_mdps[3] = {0, 0, 0};  // x, y, z
   int32_t temp_centi_c = 0;
 };
 
@@ -34,9 +34,9 @@ Tilt TiltFromAccel(const ImuSample& s);
 class Asm330lhb {
  public:
   static constexpr uint8_t kRegWhoAmI = 0x0F;
-  static constexpr uint8_t kRegCtrl1Xl = 0x10;  // accel ODR + full scale
-  static constexpr uint8_t kRegCtrl2G = 0x11;   // gyro ODR + full scale
-  static constexpr uint8_t kRegCtrl3C = 0x12;   // BDU, IF_INC, SW_RESET
+  static constexpr uint8_t kRegCtrl1Xl = 0x10;   // accel ODR + full scale
+  static constexpr uint8_t kRegCtrl2G = 0x11;    // gyro ODR + full scale
+  static constexpr uint8_t kRegCtrl3C = 0x12;    // BDU, IF_INC, SW_RESET
   static constexpr uint8_t kRegOutTempL = 0x20;  // temp, then gyro, accel
   static constexpr uint8_t kWhoAmIValue = 0x6B;
 

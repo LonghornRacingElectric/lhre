@@ -8,9 +8,11 @@ firmware_project(
     name = "hvc",
     # RGB status LED driver (rainbow animation); TIM2 CH1-3 on PA0/PA1/PA2.
     # Debug shell (bench commands) over USB-C CDC.
+    # Generated pack/unpack for the HVC's CAN messages (lib/spec).
     app_deps = [
         "//drivers/longhorn:led",
         "//drivers/longhorn:shell",
+        "//lib/codegen/cpp:can_hvc",
     ],
     enable_freertos = True,
     # The ADBMS library prints its results with printf("%f").

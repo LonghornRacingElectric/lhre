@@ -40,8 +40,7 @@ const char* ChainBreakName(ChainBreak b) {
 }
 
 bool Inconsistent(const Legs& legs) {
-  const bool chain[] = {legs.leg2, legs.leg3, legs.leg4, legs.leg5,
-                        legs.leg15};
+  const bool chain[] = {legs.leg2, legs.leg3, legs.leg4, legs.leg5, legs.leg15};
   bool seen_dead = false;
   for (bool live : chain) {
     if (!live) {

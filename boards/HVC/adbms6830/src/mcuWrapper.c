@@ -18,6 +18,8 @@ and its licensor.
 */
 #include "common.h"
 #include "mcuWrapper.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #define WAKEUP_DELAY 1                          /* BMS ic wakeup delay  */
 #define TIM_EN 0
 
@@ -244,6 +246,15 @@ SPI_HandleTypeDef *hspi         = &hspi2;       /* MUC SPI Handler      */
 */
 void Delay_ms(uint32_t delay)
 {
+  /* HVC: yield instead of spinning once FreeRTOS runs. HAL_Delay busy-waits,
+     and the safety task (highest priority) wakes the chain ~7 times per
+     pass, so spinning starved every lower-priority task. The +1 tick
+     makes the wait at least `delay` ms, like HAL_Delay. */
+  if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING)
+  {
+    vTaskDelay(pdMS_TO_TICKS(delay) + 1);
+    return;
+  }
   HAL_Delay(delay);
 }
 

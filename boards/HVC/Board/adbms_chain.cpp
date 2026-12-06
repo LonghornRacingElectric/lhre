@@ -5,7 +5,12 @@
 // Not adBms6830CmdList.h: it defines the command tables as globals, so
 // only adBms_Application.c may include it.
 extern "C" {
+#include "adBms6830GenericType.h"
 #include "adBms_Application.h"
+#include "mcuWrapper.h"
+
+// Command codes, defined in adBms6830CmdList.h (see above).
+extern uint8_t RDCVA[2], RDCVB[2], RDCVC[2], RDCVD[2], RDCVE[2], RDCVF[2];
 }
 
 // From adbms6830/src/adBms6830GenericType.c; not in any header.
@@ -48,8 +53,38 @@ void AdbmsChain::Configure() {
   adBms6830_init_config(static_cast<uint8_t>(kNumBmbs), g_ic);
 }
 
-void AdbmsChain::ReadCellVoltages() {
-  adBms6830_read_cell_voltages(static_cast<uint8_t>(kNumBmbs), g_ic);
+void AdbmsChain::ReadCells(CellFrame* out) {
+  const auto n = static_cast<uint8_t>(kNumBmbs);
+  struct Group {
+    uint8_t* cmd;
+    GRP grp;
+  };
+  // 3 cells per group (F holds only C16), so A-F cover C1-C16.
+  const Group groups[] = {{RDCVA, A}, {RDCVB, B}, {RDCVC, C},
+                          {RDCVD, D}, {RDCVE, E}, {RDCVF, F}};
+
+  for (size_t b = 0; b < kNumBmbs; ++b) {
+    out->bmb_ok[b] = true;
+  }
+  // As adBms6830_read_cell_voltages, minus its printVoltages.
+  adBmsWakeupIc(n);
+  adBms6830_Adcv(RD_ON, CONTINUOUS, DCP_OFF, RSTF_OFF, OW_OFF_ALL_CH);
+  adBms6830_Snap();
+  for (const Group& g : groups) {
+    adBmsReadData(n, g_ic, g.cmd, Cell, g.grp);
+    for (size_t b = 0; b < kNumBmbs; ++b) {
+      if (g_ic[b].cccrc.cell_pec != 0) {
+        out->bmb_ok[b] = false;
+      }
+    }
+  }
+  adBms6830_Unsnap();
+
+  for (size_t b = 0; b < kNumBmbs; ++b) {
+    for (size_t c = 0; c < kCellsPerBmb; ++c) {
+      out->codes[b][c] = g_ic[b].cell.c_codes[c];
+    }
+  }
 }
 
 }  // namespace hvc::board

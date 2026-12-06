@@ -10,7 +10,7 @@ class AdbmsChain final : public BmsChain {
  public:
   size_t ReadSerialIds(BmbId* out, size_t max) override;
   void Configure() override;
-  void ReadCellVoltages() override;
+  void ReadCells(CellFrame* out) override;
 };
 
 }  // namespace hvc::board

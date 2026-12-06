@@ -24,6 +24,15 @@ struct BmbId {
   uint8_t sid[6] = {};          // factory-unique serial ID
 };
 
+// One read of every cell in the chain, as raw ADBMS6830 codes (see
+// CellMicrovolts in battery.hpp). bmb_ok[b] is false if BMB b didn't
+// answer or any of its six cell-register reads failed its PEC; its codes
+// are then meaningless.
+struct CellFrame {
+  int16_t codes[kNumBmbs][kCellsPerBmb] = {};
+  bool bmb_ok[kNumBmbs] = {};
+};
+
 // The BMB chain as the app sees it. LHAL has no SPI-device interface, so
 // the app defines this narrow one; the board implements it with Analog
 // Devices' ADBMS6830 library (Board/adbms_chain.*) and tests with a fake.
@@ -35,10 +44,15 @@ class BmsChain {
   // (nearest the HVC first). Fills up to `max` entries; returns how many.
   virtual size_t ReadSerialIds(BmbId* out, size_t max) = 0;
 
-  // The ADBMS library's own functions (Board/adbms_chain.cpp); the
-  // library prints the results itself over printf.
-  virtual void Configure() = 0;         // adBms6830_init_config
-  virtual void ReadCellVoltages() = 0;  // adBms6830_read_cell_voltages
+  // adBms6830_init_config: REFON, GPIOs, OV/UV thresholds. The library
+  // prints the config it wrote and read back over printf.
+  virtual void Configure() = 0;
+
+  // One cell measurement of the whole chain, without printing: the same
+  // library calls as adBms6830_read_cell_voltages (ADCV continuous, SNAP,
+  // RDCVA-F, UNSNAP), with the PEC result checked after each register
+  // group, since the library keeps only the last group's.
+  virtual void ReadCells(CellFrame* out) = 0;
 };
 
 }  // namespace hvc
