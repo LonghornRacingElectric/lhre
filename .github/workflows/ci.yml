@@ -43,6 +43,12 @@ jobs:
       telemetry: ${{ steps.check.outputs.telemetry }}
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
+      # Whether the autonomy job runs on hil's self-hosted runner: for pushes,
+      # schedules, manual runs and PRs from branches of this repo. Fork PRs,
+      # whose code nobody here has reviewed yet, and any run while the
+      # AUTONOMY_RUNNER variable is "github" (hil down) use GitHub's runner.
+      # See tools/ci/hil/README.md.
+      autonomy_hil: ${{ vars.AUTONOMY_RUNNER != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -429,22 +435,35 @@ jobs:
             simulation/out/car/*/runs/*/*/*_res.csv
             !simulation/out/car/**/*.tir
 
+  # Runs on hil's self-hosted runner unless Changes says otherwise (see its
+  # autonomy_hil output); tools/ci/hil/README.md is the runbook.
   autonomy:
     name: Autonomy (colcon)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.autonomy_hil == 'true' && fromJSON('["self-hosted", "hil"]') || 'ubuntu-latest' }}
+    # Twice the slowest run seen on GitHub's runner; a hung job shouldn't hold
+    # hil's runner longer than that.
+    timeout-minutes: 40
     # Pinned by digest so a new upstream image can't change a PR's result
     # without a commit here. To update, take the jazzy-ros-base digest from
-    # Docker Hub and bump it in its own PR (autonomy/ros2/README.md).
+    # Docker Hub and bump it in its own PR (autonomy/ros2/README.md), here and
+    # in tools/ci/hil/ci.Dockerfile, which builds hil's image from the same
+    # digest with the dependencies installed (//tools/ci/hil:hil_test checks).
     container:
-      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
-      # GCC 13's TSan runtime won't start under this runner's high mmap
-      # randomization unless the tests run with ASLR off (setarch -R), and
-      # Docker's default seccomp profile refuses that: TSan started 0 to 3
-      # times in 10 here. The job already has root on a throwaway VM, so the
-      # profile protected little (autonomy/ros2/src/lhr_cpp/README.md).
+      image: ${{ needs.changes.outputs.autonomy_hil == 'true' && 'localhost:5000/lhr-autonomy-ci:1' || 'ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698' }}
+      # GCC 13's TSan runtime won't start under high mmap randomization
+      # unless the tests run with ASLR off (setarch -R), and Docker's default
+      # seccomp profile refuses that: TSan started 0 to 3 times in 10 on
+      # GitHub's runner. There the job already has root on a throwaway VM; on
+      # hil, rootless Docker makes the container's root the unprivileged
+      # runner user. Either way the profile protected little
+      # (autonomy/ros2/src/lhr_cpp/README.md).
       options: --security-opt seccomp=unconfined
+      # ccache's store. On hil it persists between jobs; on GitHub's runner
+      # it starts empty and goes away, and nothing uses it.
+      volumes:
+        - lhr-autonomy-ccache:/ccache
     defaults:
       run:
         shell: bash
@@ -462,6 +481,20 @@ jobs:
           git -C "$GITHUB_WORKSPACE" submodule update --init --recursive simulation/bobsim
           echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
           echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
+
+      # hil's image has ccache; the plain ROS image doesn't, so this is a no-op
+      # on GitHub's runner. Paths are the same every job, so hits carry over.
+      - name: Use ccache if the image has it
+        run: |
+          if command -v ccache > /dev/null; then
+            {
+              echo "CCACHE_DIR=/ccache"
+              echo "CCACHE_MAXSIZE=10G"
+              echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+              echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+            } >> "$GITHUB_ENV"
+            ccache --zero-stats > /dev/null
+          fi
 
       # Dependencies come from each package.xml, so declaring one there is
       # enough. Skip Gazebo runtime packages; CI does not launch a simulator.
@@ -502,7 +535,9 @@ jobs:
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        run: colcon test-result --verbose
+        run: |
+          colcon test-result --verbose
+          if command -v ccache > /dev/null; then ccache --show-stats; fi
 
   bevo:
     name: BEVO Pi binaries

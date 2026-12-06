@@ -39,6 +39,7 @@ three years after everyone who made the decision graduated.
 | [029](029-artemis-native-observations.md) | Fresh Artemis observations, explicit presence and nanosecond receipt identity | Accepted |
 | [030](030-coordinated-schema-releases.md) | Coordinate server schema releases and BEVO startup updates | Accepted |
 | [031](031-shared-query-gateway.md) | Shared Artemis queries, Kafka live coverage and disposable Arrow caches | Accepted |
+| [032](032-hil-ci-runner.md) | The autonomy CI job runs on a self-hosted runner on hil | Accepted |
 
 ## ADRs vs. READMEs
 
