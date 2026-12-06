@@ -1,0 +1,25 @@
+# Autonomy C++ style (ADR-020): ROS 2's, copied unchanged from the config
+# ament_clang_format ships (ros-jazzy-ament-clang-format 0.17.5). Editors and
+# clang-format pick it up for every file under autonomy/ros2/; colcon test
+# checks it through lhr_add_lint_tests(). Don't tweak it: a tweak makes it our
+# own style to maintain.
+---
+Language: Cpp
+BasedOnStyle: Google
+
+AccessModifierOffset: -2
+AlignAfterOpenBracket: AlwaysBreak
+BraceWrapping:
+  AfterClass: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterEnum: true
+BreakBeforeBraces: Custom
+ColumnLimit: 100
+ConstructorInitializerIndentWidth: 0
+ContinuationIndentWidth: 2
+DerivePointerAlignment: false
+PointerAlignment: Middle
+ReflowComments: false
+...

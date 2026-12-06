@@ -26,14 +26,14 @@ import time
 
 from google.protobuf.json_format import MessageToDict
 from kafka import KafkaConsumer, KafkaProducer
-from stack.ingest.protobuf import angelique_pb2, can_packets_pb2, template_pb2
+from stack.ingest.sensor_decode import CAR_MESSAGES, LatestState, decode_updates, payload_format
 
 from classifier import CarStateMachine, Thresholds
 
 logging.basicConfig(level=os.getenv("LOGLEVEL", "INFO"))
 logging.getLogger("kafka").setLevel(logging.WARNING)
 
-CAR_NAME_MAP = {"angelique": "Angelique", "orion": "Orion", "nightwatch": "Nightwatch"}
+CAR_NAME_MAP = {"orion": "Orion", "artemis": "Artemis"}
 
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")
 INPUT_TOPIC = os.getenv("KAFKA_INPUT_TOPIC", "sensor_data")
@@ -42,7 +42,7 @@ OUTPUT_TOPIC = os.getenv("KAFKA_OUTPUT_TOPIC", "car_status")
 CONSUMER_GROUP_ID = os.getenv("KAFKA_GROUP_ID", "car-status-group")
 HEARTBEAT_MS = int(os.getenv("CAR_STATUS_HEARTBEAT_MS", "2000"))
 
-DEFAULT_CAR = CAR_NAME_MAP.get(os.getenv("KAFKA_DEFAULT_CAR", "Orion").strip().lower(), "Orion")
+DEFAULT_CAR = CAR_NAME_MAP.get(os.getenv("KAFKA_DEFAULT_CAR", "Artemis").strip().lower(), "Orion")
 
 
 def _normalize_car_name(raw_car):
@@ -59,23 +59,22 @@ def _car_from_headers(headers):
         if key_str.lower() != "car_type":
             continue
         value_str = value.decode("utf-8", "ignore") if isinstance(value, bytes) else str(value)
-        return _normalize_car_name(value_str)
+        car = _normalize_car_name(value_str)
+        if car is None:
+            raise ValueError(f"Unsupported car_type header: {value_str}")
+        return car
     return None
 
 
+_latest = LatestState()
+
+
 def _decode(payload, car_type):
-    if car_type == "Angelique":
-        row = angelique_pb2.AngeliqueSensorData()
-    elif car_type == "Orion":
-        row = can_packets_pb2.OrionSensorData()
-    else:
-        row = template_pb2.SensorData()
+    if car_type == "Artemis":
+        return _latest.apply(decode_updates(payload))
+    row = CAR_MESSAGES[car_type]()
     row.ParseFromString(payload)
-    return MessageToDict(
-        row,
-        preserving_proto_field_name=True,
-        always_print_fields_with_no_presence=True,
-    )
+    return MessageToDict(row, preserving_proto_field_name=True, always_print_fields_with_no_presence=True)
 
 
 def _frame_time_ms(frame, fallback_ms):
@@ -256,15 +255,16 @@ try:
                         try:
                             payload = record.value.decode("utf-8") if isinstance(record.value, bytes) else record.value
                             _apply_config(json.loads(payload) if isinstance(payload, str) else payload)
-                        except Exception as cfg_err:
+                        except Exception as cfg_err:  # noqa: BLE001 pre-existing when the lint gate went on
                             logging.warning("bad car_status_config message: %s", cfg_err)
                         continue
 
                     # sensor_data
                     try:
                         car_type = _car_from_headers(record.headers) or DEFAULT_CAR
+                        payload_format(record.headers, car_type)
                         frame = _decode(record.value, car_type)
-                    except Exception as decode_err:
+                    except Exception as decode_err:  # noqa: BLE001 pre-existing when the lint gate went on
                         logging.error("decode error: %s", decode_err)
                         continue
 
@@ -300,19 +300,19 @@ try:
 
     logging.info("car_status processor shutdown requested; leaving loop.")
 
-except Exception as e:
+except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on
     logging.error("car_status error: %s", e)
 
 finally:
     # Persist whatever segments are still open so the last window isn't lost.
     try:
         _flush_open_segments()
-    except Exception as flush_err:
+    except Exception as flush_err:  # noqa: BLE001 pre-existing when the lint gate went on
         logging.warning("car_status segment flush failed: %s", flush_err)
     try:
         producer.flush()
         producer.close()
-    except Exception:
+    except Exception:  # noqa: BLE001 pre-existing when the lint gate went on
         pass
     consumer.close()
     logging.info("car_status consumer closed.")

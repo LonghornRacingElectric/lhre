@@ -10,14 +10,15 @@ from launch_ros.utilities import evaluate_parameters
 import pytest
 
 
-def _params(monkeypatch, exe='mission_manager', **overrides):
+# mission_manager's C++ shell is the default (#379).
+def _params(monkeypatch, exe='mission_manager_cpp', **overrides):
     path = Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py'
     spec = importlib.util.spec_from_file_location('gazebo_prearm', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, '_find_world', lambda context: '/tmp/test.sdf')
     monkeypatch.setattr(module, 'get_package_share_directory',
-                        lambda package: '/tmp/lhr_gazebo')
+                        lambda package: str(Path(__file__).parents[1]))
     context = LaunchContext()
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):

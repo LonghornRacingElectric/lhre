@@ -12,7 +12,7 @@ from common.vehicle_io import load_yaml
 from tools.invalidation import git, sha256_file
 
 
-BOBLIB_SHA = '4741a5ec6201635051031ed356a1bb55932df89c'
+BOBLIB_SHA = '293595542a62746cd38881e1e937895757a11b05'
 
 
 def git_sha(path):
@@ -28,11 +28,11 @@ def require_matching_models(source, bobsim_root):
         raise ValueError('BobSim has local changes; restore it before building the FMU')
 
 
-def model_text(record):
+def model_text(record, front_brake_bias):
     return f'''model OrionFMI
   extends BobLib.Experiments.Standards.VehicleFMI(
     redeclare record VehicleRecord = BobLib.Records.VehicleDefn.{record},
-    chassis(redeclare record VehicleRecord = BobLib.Records.VehicleDefn.{record}),
+    pVehicle(brakes(frontBrakeBias = {front_brake_bias:.17g})),
     headless = true);
   output Real rearX(unit="m");
   output Real rearY(unit="m");
@@ -43,13 +43,28 @@ def model_text(record):
   output Real rearReferenceX(unit="m");
   output Real rearReferenceY(unit="m");
   output Real rearReferenceZ(unit="m");
+  parameter Real imuForwardOfRear(unit="m") = 0;
+  parameter Real imuHeightAboveRear(unit="m") = 0;
+  output Real imuAccelerationX(unit="m/s2");
+  output Real imuAccelerationY(unit="m/s2");
+  output Real imuAccelerationZ(unit="m/s2");
+  output Real imuAngularRateX(unit="rad/s");
+  output Real imuAngularRateY(unit="rad/s");
+  output Real imuAngularRateZ(unit="rad/s");
+  output Real wheelSpeedFL(unit="rad/s");
+  output Real wheelSpeedFR(unit="rad/s");
+  output Real wheelSpeedRL(unit="rad/s");
+  output Real wheelSpeedRR(unit="rad/s");
 protected
   Real rearPosition[3];
   Real forwardAxis[3];
+  Real imuLeverArm[3](each unit="m");
+  Real imuPosition[3](each unit="m");
+  Real imuSpecificForce[3](each unit="m/s2");
 equation
-  rearReferenceX = pVehicle.pRrDW.wheelCenter[1];
+  rearReferenceX = pVehicle.chassis.rearAxle.geometry.wheelCenter[1];
   rearReferenceY = 0;
-  rearReferenceZ = pVehicle.pRrDW.wheelCenter[3];
+  rearReferenceZ = pVehicle.chassis.rearAxle.geometry.wheelCenter[3];
   rearPosition = chassis.chassisFrame.r_0 + Modelica.Mechanics.MultiBody.Frames.resolve1(
     chassis.chassisFrame.R,
     {{rearReferenceX, rearReferenceY, rearReferenceZ}} - chassis.chassisReferencePosition);
@@ -60,8 +75,39 @@ equation
   rearU = cos(rearYaw)*der(rearX) + sin(rearYaw)*der(rearY);
   rearV = -sin(rearYaw)*der(rearX) + cos(rearYaw)*der(rearY);
   rearYawRate = yawVel;
+  imuLeverArm = {{rearReferenceX + imuForwardOfRear, 0, rearReferenceZ + imuHeightAboveRear}}
+    - chassis.chassisReferencePosition;
+  imuPosition = chassis.chassisFrame.r_0 + Modelica.Mechanics.MultiBody.Frames.resolve1(
+    chassis.chassisFrame.R, imuLeverArm);
+  imuSpecificForce = chassis.bodyAcceleration
+    + cross(der(chassis.bodyAngularVelocity), imuLeverArm)
+    + cross(chassis.bodyAngularVelocity, cross(chassis.bodyAngularVelocity, imuLeverArm))
+    - Modelica.Mechanics.MultiBody.Frames.resolve2(
+        chassis.chassisFrame.R, world.gravityAcceleration(imuPosition));
+  imuAccelerationX = imuSpecificForce[1];
+  imuAccelerationY = imuSpecificForce[2];
+  imuAccelerationZ = imuSpecificForce[3];
+  imuAngularRateX = chassis.bodyAngularVelocity[1];
+  imuAngularRateY = chassis.bodyAngularVelocity[2];
+  imuAngularRateZ = chassis.bodyAngularVelocity[3];
+  wheelSpeedFL = der(chassis.wheelHub_1.flange.phi);
+  wheelSpeedFR = der(chassis.wheelHub_2.flange.phi);
+  wheelSpeedRL = der(chassis.wheelHub_3.flange.phi);
+  wheelSpeedRR = der(chassis.wheelHub_4.flange.phi);
 end OrionFMI;
 '''
+
+
+def stage_records(plan, stage, original):
+    for path, content in plan.contents:
+        target = stage/path.relative_to(original)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+    for path, name in plan.result.package_orders:
+        target = stage/path.relative_to(original)
+        entries = target.read_text().splitlines() if target.exists() else []
+        if name not in entries:
+            target.write_text('\n'.join([*entries, name])+'\n')
 
 
 def build(source, output, vehicle_path, bobsim_root):
@@ -82,21 +128,11 @@ def build(source, output, vehicle_path, bobsim_root):
     exporter = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = exporter
     spec.loader.exec_module(exporter)
-    text = model_text(plan.result.record_name)
+    text = model_text(plan.result.record_name, plan.front_brake_bias)
     with tempfile.TemporaryDirectory(prefix='orion-', dir=output) as raw:
         stage = Path(raw)/'BobLib'
         shutil.copytree(source/'BobLib', stage)
-        for path, content in plan.contents:
-            target = stage/path.relative_to(original)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content)
-        for path, name in zip(plan.result.package_orders, (
-                plan.result.record_name, plan.result.vehicle_template_name,
-                plan.result.four_post_template_name)):
-            target = stage/path.relative_to(original)
-            entries = target.read_text().splitlines()
-            if name not in entries:
-                target.write_text('\n'.join([*entries, name])+'\n')
+        stage_records(plan, stage, original)
         artifact = exporter.export_fmu(stage, output, timeout_s=3600, name='OrionFMI', model=text)
     manifest = {
         'schema': 'lhre.fmu.v1', 'fmu_sha256': sha256_file(artifact),

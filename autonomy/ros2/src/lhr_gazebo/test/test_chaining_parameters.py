@@ -16,7 +16,7 @@ from rclpy.parameter import Parameter
 
 @pytest.mark.parametrize('perception, classify_sides, pairing_strategy', [
     ('sim', False, 'boundary'), ('lidar', False, 'boundary'),
-    ('lidar', True, 'classified'),
+    ('lidar', True, 'boundary'),
 ])
 @pytest.mark.parametrize('algorithm', [
     None, 'greedy', 'constrained_greedy', 'fixed_width_beam_search',
@@ -31,7 +31,7 @@ def test_chaining_launch_parameters(
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, '_find_world', lambda context: '/tmp/test.sdf')
     monkeypatch.setattr(module, 'get_package_share_directory',
-                        lambda package: '/tmp/lhr_gazebo')
+                        lambda package: str(Path(__file__).parents[1]))
     context = LaunchContext()
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):

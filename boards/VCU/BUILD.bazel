@@ -32,3 +32,15 @@ firmware_project(
     enable_usb = True,
     mcu = "stm32g474xx",
 )
+
+alias(
+    name = "VCU",
+    actual = ":vcu",
+)
+
+alias(
+    name = "telemetry_can_fixture",
+    actual = ":telemetry_can_sim",
+    testonly = True,
+    visibility = ["//apps/telemetry/stack/tests:__pkg__"],
+)

@@ -90,7 +90,7 @@ def run_data_flow_tests():
             mqtt.publish(test_topic, b"test_message")
             time.sleep(2)
             results['mqtt_pubsub'] = len(mqtt.received_messages) > 0
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on
         logger.error(f"MQTT test failed: {e}")
         results['mqtt_pubsub'] = False
     
@@ -103,7 +103,7 @@ def run_data_flow_tests():
         producer.flush()
         results['kafka_produce'] = True
         kafka.close()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on
         logger.error(f"Kafka test failed: {e}")
         results['kafka_produce'] = False
     
@@ -112,7 +112,7 @@ def run_data_flow_tests():
     try:
         data = generator.generate_protobuf_message(packet_id=1)
         results['protobuf_gen'] = data is not None and len(data) > 0
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on
         logger.error(f"Protobuf test failed: {e}")
         results['protobuf_gen'] = False
     
@@ -129,7 +129,6 @@ def run_telemetry_flow_test():
         MQTTTestClient,
         TestDataGenerator,
     )
-    import json
     
     config = TelemetryConfig.from_env()
     generator = TestDataGenerator(seed=42)
@@ -138,30 +137,19 @@ def run_telemetry_flow_test():
     
     try:
         with MQTTTestClient(config) as mqtt:
-            # 1. Start an event
-            logger.info("  Sending start event...")
-            start_event = {"event_id": 99999}
-            mqtt.publish("config/flask", json.dumps(start_event).encode(), qos=1)
-            time.sleep(1)
-            
-            # 2. Send sensor data
+            # Recording sessions are assigned downstream from receipt time.
             logger.info("  Sending sensor data...")
             for i in range(10):
                 data = generator.generate_protobuf_message(packet_id=i + 1)
                 if data:
-                    mqtt.publish("data", data, qos=0)
+                    mqtt.publish("artemis/data", data, qos=1)
                 time.sleep(0.1)
             
             time.sleep(2)
             
-            # 3. End the event
-            logger.info("  Sending end event...")
-            mqtt.publish("config/flask", b"end_event", qos=1)
-            time.sleep(1)
-            
             return True
             
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 pre-existing when the lint gate went on
         logger.error(f"Telemetry flow test failed: {e}")
         return False
 

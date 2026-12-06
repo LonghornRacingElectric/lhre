@@ -5,12 +5,23 @@ Adapter: AckermannDriveStamped -> individual joint commands for Gazebo.
 Publishes:
   - 2x Float64 for steering joint positions (Ackermann-corrected angles)
   - 4x Float64 for wheel joint velocities (differential-corrected speeds)
+  - /lhr/vehicle/steering_measured: the steering joints' actual angles from
+    Gazebo, as the one bicycle-equivalent angle the car's steering encoder
+    will report. safety_node checks it against the command (#208).
 
 Gazebo's joint controllers hold their last target, so without a timeout a
 dead controller would leave the car driving on its last command. The real
 car's actuators stop when commands stop (the VCU watchdog and the hardware
 safety loop), so the adapter does the same: no command for cmd_timeout_s
 zeroes the wheel speeds. Steering holds where it was.
+
+The wheel joints follow their velocity command with up to 1e6 N m, so a
+step to speed 0 would lock all four wheels at speed and slide the car at
+about 1 g, harder than any brake Orion has. The locked front tyres also
+knock Gazebo's 0.1 kg steering knuckles off their commanded angle, out to
+the joint stops, and safety_node reads that as a stuck actuator. A falling
+speed command therefore ramps down no faster than vehicle.yaml's spring
+brake (ebs_decel_mps2), which keeps the tyres rolling.
 """
 
 import math
@@ -19,7 +30,24 @@ from ackermann_msgs.msg import AckermannDriveStamped
 from lhr_vehicle import load_vehicle
 import rclpy
 from rclpy.node import Node
+from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64
+
+STEERING_JOINTS = ('front_left_steering_joint', 'front_right_steering_joint')
+
+
+def bicycle_angle(left: float, right: float) -> float:
+    """
+    Return the center steering angle that puts the wheels at left and right.
+
+    The inverse of _ackermann_angles: the turn radius is the mean of the
+    two wheels' L / tan(angle), so tan(center) is the harmonic mean of
+    their tangents, whatever the track.
+    """
+    tl, tr = math.tan(left), math.tan(right)
+    if abs(tl + tr) < 1e-12:
+        return 0.0
+    return math.atan(2.0 * tl * tr / (tl + tr))
 
 
 class JointCmdAdapter(Node):
@@ -32,6 +60,8 @@ class JointCmdAdapter(Node):
         self._track = veh.track_m
         self._wheel_radius = veh.wheel_radius_m
         self._max_steer = veh.max_steer_rad
+        self._max_decel = veh.brakes.ebs_decel_mps2
+        self._speed = 0.0  # the speed the wheels were last sent
 
         # 0 disables the timeout.
         self.declare_parameter('cmd_timeout_s', 0.3)
@@ -41,6 +71,10 @@ class JointCmdAdapter(Node):
 
         self._sub = self.create_subscription(
             AckermannDriveStamped, '/lhr/vehicle/cmd', self._cmd_cb, 10)
+        self.create_subscription(
+            JointState, '/lhr/vehicle/steering_joint_states', self._joints_cb, 10)
+        self._pub_measured = self.create_publisher(
+            JointState, '/lhr/vehicle/steering_measured', 10)
 
         # Steering position publishers
         self._pub_steer_fl = self.create_publisher(
@@ -85,11 +119,22 @@ class JointCmdAdapter(Node):
         # timeout too, rather than as a command from the future.
         if age > self._cmd_timeout or age < 0.0:
             self._timed_out = True
+            self._speed = 0.0
             self.get_logger().warning(
                 f'No command for {self._cmd_timeout:.2f} s, stopping wheels')
             for pub in (self._pub_vel_fl, self._pub_vel_fr,
                         self._pub_vel_rl, self._pub_vel_rr):
                 pub.publish(Float64(data=0.0))
+
+    def _joints_cb(self, msg: JointState):
+        angles = dict(zip(msg.name, msg.position))
+        if not all(name in angles for name in STEERING_JOINTS):
+            return
+        out = JointState()
+        out.header = msg.header
+        out.name = ['steering']
+        out.position = [bicycle_angle(*(angles[name] for name in STEERING_JOINTS))]
+        self._pub_measured.publish(out)
 
     def _cmd_cb(self, msg: AckermannDriveStamped):
         self._apply(msg.drive.speed, msg.drive.steering_angle, self._now())
@@ -97,6 +142,7 @@ class JointCmdAdapter(Node):
     def _apply(self, speed: float, steering_angle: float, now: float):
         if self._timed_out:
             self.get_logger().info('Commands resumed')
+        speed = self._brake_limited(speed, now)
         self._last_cmd = now
         self._timed_out = False
         steer = max(-self._max_steer, min(self._max_steer, steering_angle))
@@ -113,6 +159,17 @@ class JointCmdAdapter(Node):
         self._pub_vel_fr.publish(Float64(data=fr_vel))
         self._pub_vel_rl.publish(Float64(data=rl_vel))
         self._pub_vel_rr.publish(Float64(data=rr_vel))
+
+    def _brake_limited(self, speed: float, now: float) -> float:
+        """Return the speed to send: a falling command no faster than the spring brake."""
+        dt = None if self._last_cmd is None else now - self._last_cmd
+        # Speeding up, holding, or no earlier command or a clock that jumped
+        # backwards (a sim reset) to ramp from: follow the command.
+        if speed >= self._speed or self._speed <= 0.0 or dt is None or dt < 0.0:
+            self._speed = speed
+        else:
+            self._speed = max(speed, self._speed - self._max_decel * dt)
+        return self._speed
 
     # ------------------------------------------------------------------
     def _ackermann_angles(self, steer_center: float):

@@ -20,8 +20,10 @@ everywhere.
 - Reviews are routed by `.github/CODEOWNERS`: a PR touching `autonomy/`
   automatically requests the `@LonghornRacingElectric/autonomous` team,
   and the approving review must come from one of its members (code-owner
-  review is required). Paths without an owner can be approved by anyone
-  with write access.
+  review is required). The CI gates and the testing contract (workflows,
+  lint and coverage tooling, `.bazelrc`, `AGENTS.md`, `docs/testing.md`)
+  are owned by `@LonghornRacingElectric/ci-owners`. Paths without an owner
+  can be approved by anyone with write access.
 - Repository admins can bypass these rules (the ruleset lists the admin
   role as a bypass actor); every bypass is logged and shown on the PR, so
   use it for stalled reviews, not as the normal path.
@@ -30,17 +32,28 @@ everywhere.
   out of every review. Its repo settings live in
   [`.coderabbit.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.coderabbit.yaml);
   everything else follows the org's CodeRabbit settings.
-- Every PR, every push to `main` and a weekly run use
+- Every PR, pushes to `main` and `vms/telemetry-pdr`, and a weekly run use
   [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
   Its `Changes` job finds which areas the change touches. Each area's job
   runs only when its paths changed: Bazel build and test on Linux and
   Windows, simulation, FourPost, autonomy (colcon, outside Bazel per
-  [ADR-009](docs/architecture/009-autonomy-outside-bazel.md)), BEVO, docs
-  and telemetry (images and Docker Compose integration tests). The format
-  check always runs.
+  [ADR-009](docs/architecture/009-autonomy-outside-bazel.md)), BEVO, docs,
+  telemetry (images and Docker Compose integration tests) and the
+  telemetry viewer. A change to the viewer's npm app alone runs only the
+  viewer's job. The format check always runs. Which paths run which job is
+  in [tools/ci](tools/ci/README.md).
 - `All checks passed` is the one required check. It fails if any job failed or
   was cancelled, or if `Changes` failed. Its run page shows a table of
   every job's result.
+- A PR that conflicts with its base gets no CI run at all, so no
+  `All checks passed` either. A bot labels it `merge-conflict` and
+  comments
+  ([`pr-conflicts.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/pr-conflicts.yml));
+  merge or rebase `main` in to get checks back.
+- Every change follows the testing contract in
+  [docs/testing.md](docs/testing.md): behavior changes ship with a test,
+  tests stay hermetic, and tests are never weakened to get green. That
+  page lists every gate and how to run it locally.
 - Run `bazel test //...` and `bazel run //tools/format:check` locally
   before pushing.
 
@@ -55,6 +68,8 @@ bazel run //tools/format
 ```
 
 which rewrites every tracked C/C++ file with the hermetic clang-format.
+Autonomy C++ is the exception: it follows ROS 2's style and `colcon test`
+checks it (see [lhr_cpp](autonomy/ros2/src/lhr_cpp/README.md#lint)).
 Generated code under `boards/*/Core/` is excluded — never hand-format (or
 hand-edit) it.
 

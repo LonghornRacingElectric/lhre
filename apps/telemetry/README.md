@@ -9,6 +9,9 @@ target reference and the build/load distinction are in
 
 Copy the repository-root `.env.example` to `.env` and replace its local-only
 credentials. Docker, Docker Compose v2, and Bazel are required.
+For an existing `.env`, merge missing gateway settings instead of replacing
+credentials. Follow the [Grafana and API setup guide](stack/kafka/grafana/README.md)
+to generate the shared token and select local or production Grafana URLs.
 
 ```bash
 cp .env.example .env
@@ -33,9 +36,13 @@ Local and CI runs use Docker-managed volumes by default. On the production
 server, export `TELEMETRY_STORAGE_ROOT=/mnt/server_ssd` before running the
 devtool to bind Postgres, Kafka, and logsync storage onto the SSD.
 
-The core is Kafka/bridge, ingest with Mosquitto/PostgreSQL/Grafana, and the
-field enricher. Optional processors are GPS classifier, lap timer, track
-mapper, Kafka test, GG plot, and car status.
+The core is Kafka/bridge, ingest with Mosquitto/PostgreSQL/Grafana and the
+[Kafka database writer](stack/processors/db_writer/README.md), and the field
+enricher. Optional processors are GPS classifier, lap timer, track
+mapper, Kafka test, GG plot, car status, board health, and
+[events/faults](stack/processors/events_faults/README.md).
+Events/faults publishes Artemis fault transitions. Its service-free tests are
+included in `:unit_tests`.
 
 ## Logsync
 
@@ -54,7 +61,18 @@ and tuning details.
 
 ## Viewer
 
+The viewer serves schema-generated signal discovery at `/api/cars/artemis/signals`.
+Run `//tools/spec:publish_signals` first; serving per-car archived versions
+and deployment paths are covered in the
+[viewer README](analysis/database/viewer_tool/README.md#signal-discovery).
+
 The viewer remains an npm/PM2 application rather than a Bazel image:
+
+Artemis reads use a shared Go gateway with Kafka-backed recent windows,
+bounded raw/aggregate queries and disposable Arrow caches. Grafana's Artemis
+datasource supplies signal and aggregate selection; the viewer's `POST /api/query`
+and analysis/live adapters use that same gateway. Configure it using the
+[query guide](analysis/database/viewer_tool/src/lib/query/README.md).
 
 ```bash
 cd analysis/database/viewer_tool
@@ -62,7 +80,11 @@ npm ci   # postinstall generates the Prisma clients and syncs the auth database
 npm run dev -- --hostname 0.0.0.0 --port 3001
 ```
 
-The viewer reads the repository-root `.env`. To have `npm ci` create a login,
+The viewer reads the repository-root `.env`. Its default live car is
+`artemis`; set `NEXT_PUBLIC_DEFAULT_LIVE_CAR=artemis`
+in an existing dotenv that still selects Orion, then rebuild the viewer.
+Choose Artemis in the car picker if this browser remembers another car.
+To have `npm ci` create a login,
 set `VIEWER_USERNAME` and `VIEWER_PASSWORD` (and `VIEWER_ADMIN=1` for an admin)
 there first; otherwise seed one with
 `npm run prisma-auth-seed -- <username> <password> [admin]`.

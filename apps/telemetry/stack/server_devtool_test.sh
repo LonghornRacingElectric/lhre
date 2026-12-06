@@ -3,7 +3,6 @@
 set -euo pipefail
 
 source "$(dirname "$0")/server_devtool.sh"
-integration_runner="$(dirname "$0")/tests/run_integration_test.sh"
 
 OS="Darwin"
 HOME="/Users/test"
@@ -29,6 +28,11 @@ printf 'stale\n' > "$generated"
 printf 'first edit\n' > "$REPO_ROOT/spec"
 
 bazel() {
+    if [[ "$*" == "build --config=local //apps/telemetry:new_car_schema_sql" ]]; then
+        [[ "${fail_build:-0}" == 0 ]] || return 9
+        cat "$REPO_ROOT/spec" > "$REPO_ROOT/bazel-bin/lib/codegen/telemetry/artemis_db_init.sql"
+        return
+    fi
     [[ "$*" == "build --config=local //apps/telemetry:current_schema_sql" ]] || return 1
     printf 'build\n' >> "$build_log"
     [[ "${fail_build:-0}" == 0 ]] || return 9
@@ -38,22 +42,34 @@ bazel() {
 cat > "$fixture/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
+[[ "$1" == compose ]]
+shift
+[[ "$1" == --env-file ]]
+if [[ -n "${EXPECTED_ENV_FILE:-}" ]]; then
+    [[ "$2" == "${EXPECTED_ENV_FILE:?}" && -f "$2" ]]
+    # Model the same values Compose interpolates from this file.
+    source "$2"
+    [[ "$ANALYSIS_PWD" == 'fixture database password' ]]
+else
+    [[ "$2" == /dev/null ]]
+fi
+shift 2
 case "$*" in
-    "compose up"|"compose create"|"compose run") [[ -f "$ORION_DB_INIT_SQL" ]] ;;
-    "compose down"|"compose logs"|"compose ps"|"compose config"|"compose restart"|"compose start") ;;
+    up|create|run) [[ -f "$ORION_DB_INIT_SQL" && -f "$ARTEMIS_DB_INIT_SQL" ]] ;;
+    down|logs|ps|config|restart|start) ;;
     *) exit 1 ;;
 esac
-[[ "$ORION_DB_INIT_SQL" == /* ]]
+[[ "$ORION_DB_INIT_SQL" == /* && "$ARTEMIS_DB_INIT_SQL" == /* ]]
 printf '%s\n' "$ORION_DB_INIT_SQL"
 DOCKER
 chmod +x "$fixture/bin/docker"
 export PATH="$fixture/bin:$PATH"
 
 sudo() {
-    command env -i "PATH=$PATH" "$@"
+    command env -i "PATH=$PATH" "EXPECTED_ENV_FILE=${EXPECTED_ENV_FILE:-}" "$@"
 }
 
-unset ORION_DB_INIT_SQL
+unset ORION_DB_INIT_SQL ARTEMIS_DB_INIT_SQL
 prepare_orion_schema "$REPO_ROOT" up
 [[ "$(cat "$generated")" == "first edit" ]]
 printf 'second edit\n' > "$REPO_ROOT/spec"
@@ -64,6 +80,15 @@ prepare_orion_schema "$REPO_ROOT" up
 for SUDO in "" sudo; do
     [[ "$(compose_in "$ingest_dir" up)" == "$generated" ]]
 done
+
+printf "ANALYSIS_PWD='fixture database password'\n" > "$REPO_ROOT/.env"
+for SUDO in "" sudo; do
+    export EXPECTED_ENV_FILE="$REPO_ROOT/.env"
+    # sudo drops shell variables, but the explicit file must still reach Compose.
+    [[ "$(compose_in "$ingest_dir" up)" == "$generated" ]]
+done
+unset EXPECTED_ENV_FILE
+rm "$REPO_ROOT/.env"
 
 fail_build=1
 if compose_in "$ingest_dir" up; then
@@ -79,7 +104,7 @@ for SUDO in "" sudo; do
     for compose_command in down logs ps config restart start; do
         (
             REPO_ROOT="$missing_repo"
-            unset ORION_DB_INIT_SQL
+            unset ORION_DB_INIT_SQL ARTEMIS_DB_INIT_SQL
             fail_build=1
             [[ "$(compose_in "$ingest_dir" "$compose_command")" == "$REPO_ROOT/bazel-bin/lib/codegen/telemetry/orion_db_init.sql" ]]
         )
@@ -88,9 +113,9 @@ done
 [[ "$(wc -l < "$build_log")" == "$build_count" ]]
 
 (
-    source "$integration_runner"
+    source "$(dirname "$0")/tests/run_integration_test.sh"
     REPO_ROOT="$missing_repo"
-    unset ORION_DB_INIT_SQL
+    unset ORION_DB_INIT_SQL ARTEMIS_DB_INIT_SQL
     fail_build=1
     docker-compose() {
         [[ -n "$ORION_DB_INIT_SQL" ]]
@@ -109,16 +134,19 @@ for selected_schema in "" "$override"; do
     (
         export TEST_SRCDIR="$fixture"
         ORION_DB_INIT_SQL="$selected_schema"
-        source "$integration_runner" "bazel schema.sql"
+        ARTEMIS_DB_INIT_SQL="$fixture/bazel schema.sql"
+        source "$(dirname "$0")/tests/run_integration_test.sh" "bazel schema.sql" "bazel schema.sql"
         fail_build=1
         prepare_orion_schema "$REPO_ROOT" up
         [[ "$ORION_DB_INIT_SQL" == "${selected_schema:-$fixture/bazel schema.sql}" ]]
     )
 done
 build_count="$(wc -l < "$build_log")"
+# shellcheck disable=SC2034 # read by compose_in, from server_devtool.sh
 for SUDO in "" sudo; do
-    unset ORION_DB_INIT_SQL
+    unset ORION_DB_INIT_SQL ARTEMIS_DB_INIT_SQL
     ORION_DB_INIT_SQL="$override"
+    ARTEMIS_DB_INIT_SQL="$override"
     [[ "$(compose_in "$ingest_dir" up)" == "$override" ]]
 done
 [[ "$(wc -l < "$build_log")" == "$build_count" ]]
@@ -129,8 +157,18 @@ if compose_in "$ingest_dir" up; then
     exit 1
 fi
 
+# shellcheck disable=SC2034 # read by server_devtool.sh's functions
 OS="Linux"
 docker_root() {
     printf '/var/lib/docker\n'
 }
 [[ "$(free_gb)" == "12" ]]
+
+require_docker() { :; }
+bazel() { printf '%s\n' "$@"; }
+for SUDO in "" sudo; do
+    expected="$(printf '%s\n' run --config=local //apps/telemetry/schema_registry:deployed_registry_binary --)"
+    if [[ -n "$SUDO" ]]; then expected="$expected"$'\n''--docker-sudo'; fi
+    expected="$expected"$'\n'"$(printf '%s\n' --config "$override")"
+    [[ "$(run_command schema-serve --config "$override")" == "$expected" ]]
+done

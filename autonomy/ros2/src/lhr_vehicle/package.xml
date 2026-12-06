@@ -3,20 +3,30 @@
 <package format="3">
   <name>lhr_vehicle</name>
   <version>0.0.0</version>
-  <description>Orion's physical parameters (vehicle.yaml) and their loader.</description>
+  <description>Orion's physical parameters (vehicle.yaml), their Python and C++ loaders, and a marker view of them.</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <!-- Build only: its flags and test helpers. The library doesn't link it. -->
+  <build_depend>lhr_cpp</build_depend>
+  <depend>ament_index_cpp</depend>
+  <depend>yaml-cpp</depend>
 
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>
-    <build_type>ament_python</build_type>
+    <build_type>ament_cmake</build_type>
   </export>
 </package>
