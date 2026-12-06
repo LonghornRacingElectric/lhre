@@ -28,6 +28,17 @@ nav:
       - ADR-018 Windows Shell-Free: docs/architecture/018-windows-shell-free.md
       - ADR-019 HIL Job Service: docs/architecture/019-hil-job-service.md
       - ADR-020 C++ Node Packages: docs/architecture/020-cpp-node-packages.md
+      - ADR-021 Schema Release Metadata: docs/architecture/021-schema-release-metadata.md
+      - ADR-022 BEVO Release Intersection: docs/architecture/022-bevo-release-intersection.md
+      - ADR-023 Running Server Schema Authority: docs/architecture/023-running-server-schema-authority.md
+      - ADR-024 Frequency Pool Telemetry: docs/architecture/024-frequency-pool-telemetry.md
+      - ADR-025 Artemis Storage Scope: docs/architecture/025-artemis-storage-scope.md
+      - ADR-026 Explicit Native Rates: docs/architecture/026-explicit-native-rates.md
+      - ADR-027 Per-Car Signal Catalogs: docs/architecture/027-per-car-signal-catalogs.md
+      - ADR-028 Artemis Query Gateway: docs/architecture/028-artemis-query-gateway.md
+      - ADR-029 Artemis Native Observations: docs/architecture/029-artemis-native-observations.md
+      - ADR-030 Coordinated Schema Releases: docs/architecture/030-coordinated-schema-releases.md
+      - ADR-031 Shared Query Gateway: docs/architecture/031-shared-query-gateway.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md

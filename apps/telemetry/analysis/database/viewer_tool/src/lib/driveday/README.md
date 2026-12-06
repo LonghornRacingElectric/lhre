@@ -8,9 +8,9 @@ lateral g estimates, data-quality checks and portable HTML debriefs.
 
 ## Open a session
 
-Use **From database** to load an Orion drive day. The database is the only
+Use **From database** to load an Orion or Artemis drive day. The database is the only
 source: the viewer does not import session JSON files or the Trackside Live
-session cache. The route returns at most one packet per 100 ms, and only inside
+session cache. The route returns at most session/time buckets widened to the slowest participating pool, and only inside
 lap windows; the displayed sample and GPS rates reflect that response rather
 than assuming a fixed rate. Missing or
 frozen GPS cannot supply a route and is reported instead of drawing a false
@@ -102,13 +102,17 @@ and `icon-*` sizes, so restyle there rather than matching class names in CSS. `c
 trackside-live export (`src/lib/driveday/db.ts`), and the page converts it
 with the same review workflow above.
 
+Orion archive reads use a separate read-only database connection.
+Artemis reads use the query gateway and its aligned frequency pools.
+Exports keep the selected car in their source name and session identifier.
+
 - **Laps** are the day's `classifier` rows of type `lap`, the same lap
   presses trackside-live syncs. Rows over 15 minutes are the gaps between
   runs or a lap left open; they are not fetched. The importer then sorts the
   rest into timed runs and drives back as usual.
 - **Cones and flags** are the `event_flag` rows. `Hit Cone` becomes a cone
   on its lap; other notes become timeline marks.
-- **Samples** are one packet per 100 ms (10 Hz) inside the lap windows, from
+- **Samples** are session/time buckets widened to the slowest participating pool inside the lap windows, from
   `dynamics`, `controls`, `pack` and `thermal`. GPS prefers
   `dynamics.gps_precise` and falls back to `dynamics.gps`. The hottest cell
   comes from `pack.cells_temps`. `avg_cell_v_stat` is not in the database,
