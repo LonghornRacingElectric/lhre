@@ -318,6 +318,18 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
   const nm = info.name || J.name || (fileName || "Session").replace(/\.json$/i, "");
   const firstT = timed[0].l.startMs;
   const lastT = timed[timed.length - 1].l.endMs;
+  const parsedTires = parseTireData(J.tires);
+  const tires = parsedTires && courses.length > 1 && parsedTires.runs.length > 0 &&
+    !parsedTires.runs.every((run) => run.t0 != null && run.t1 != null)
+    ? {
+        ...parsedTires,
+        runs: parsedTires.runs.map((run, i, runs) => ({
+          ...run,
+          t0: firstT + ((lastT - firstT) * i) / runs.length,
+          t1: firstT + ((lastT - firstT) * (i + 1)) / runs.length,
+        })),
+      }
+    : parsedTires;
 
   const cellN = st.reduce((n, s) => Math.max(n, Array.isArray(s.cellTemps) ? s.cellTemps.length : 0), 0);
   const cellIdx: number[] = [];
@@ -735,7 +747,7 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
         trackName: tk.name,
       },
       warnings: cw,
-      tires: parseTireData(J.tires),
+      tires,
     };
     return { D, track: tk, isNew, renamed, label: course.label };
   }).filter((r): r is NonNullable<typeof r> => r !== null);

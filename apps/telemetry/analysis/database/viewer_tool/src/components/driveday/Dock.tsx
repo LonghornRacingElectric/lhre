@@ -55,6 +55,19 @@ const PANELS: PanelDef[] = [
   { id: "alerts", chip: "Alerts", title: "Limit alerts", body: <AlertsPanel /> },
 ];
 
+export const DOCK_PANEL_IDS = PANELS.map((panel) => panel.id);
+
+export function restoreOpenPanels(stored: string[] | null, saved: string | null): string[] {
+  const initial = stored ?? (saved ? [saved === "video" ? "laps" : saved] : []);
+  const valid = [...new Set(initial)].filter((id) => DOCK_PANEL_IDS.includes(id));
+  return valid.length || !initial.includes("replay3d") ? valid : ["driver"];
+}
+
+export function toggleOpenPanel(current: string[], id: string): string[] {
+  if (!DOCK_PANEL_IDS.includes(id)) return current;
+  return current.includes(id) ? current.filter((value) => value !== id) : [...current, id];
+}
+
 /** Independent analysis panels share one playback clock. */
 export function Dock() {
   const [axis, setAxis] = useState<"vertical" | "horizontal">(() => lsGet("analysis-axis", "vertical"));
@@ -63,9 +76,8 @@ export function Dock() {
   useUi(p);
   const [open, setOpen] = useState<string[]>(() => {
     const saved = lsGet<string | null>("panel", "driver");
-    const stored = lsGet<string[]>("panels", saved ? [saved === "video" ? "laps" : saved] : []);
-    const valid = [...new Set(stored)].filter(id => PANELS.some(panel => panel.id === id));
-    return valid.length || !stored.includes("replay3d") ? valid : ["driver"];
+    const stored = lsGet<string[] | null>("panels", null);
+    return restoreOpenPanels(stored, saved);
   });
   useEffect(() => {
     const select = (event: Event) => {
@@ -78,7 +90,7 @@ export function Dock() {
   }, [p]);
   const toggle = (id: string) => {
     setOpen(current => {
-      const next = current.includes(id) ? current.filter(value => value !== id) : [...current, id];
+      const next = toggleOpenPanel(current, id);
       lsSet("panels", next); lsSet("panel", next[0] ?? null); return next;
     }); p.schedule(true);
   };

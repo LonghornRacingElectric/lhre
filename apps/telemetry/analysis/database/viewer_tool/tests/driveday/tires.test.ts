@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CORNERS, delta, innerOuterSpread, liveReadings, meanTemp, parseTireData, sampleTireData, tireClock, tireInsights } from "../../src/lib/driveday/tires";
+import { CORNERS, delta, heatHsl, innerOuterSpread, liveReadings, meanTemp, parseTireData, sampleTireData, tireClock, tireDataForCourse, tireInsights, tireReadings, tireRunStart } from "../../src/lib/driveday/tires";
 
 describe("sampleTireData", () => {
   const d = sampleTireData();
@@ -46,6 +46,7 @@ describe("parseTireData", () => {
     expect(parseTireData("x")).toBeUndefined();
     expect(parseTireData({})).toBeUndefined();
     expect(parseTireData({ runs: [], day: {} })).toBeUndefined();
+    expect(parseTireData({ runs: [{ before: {}, after: {} }], day: {} })).toBeUndefined();
   });
 
   it("keeps usable numbers, nulls the rest and sorts runs", () => {
@@ -68,6 +69,14 @@ describe("parseTireData", () => {
   it("accepts a day with hardness and wear but no runs", () => {
     expect(parseTireData({ day: { shoreEnd: { RR: 66 } } })?.runs).toEqual([]);
   });
+
+  it("keeps reading-bearing runs when empty runs have no readings", () => {
+    const parsed = parseTireData({
+      runs: [{ before: {}, after: {} }, { before: {}, after: { FL: { psi: 11 } } }],
+      day: {},
+    });
+    expect(parsed?.runs).toHaveLength(2);
+  });
 });
 
 describe("helpers", () => {
@@ -78,6 +87,30 @@ describe("helpers", () => {
     expect(innerOuterSpread({ inner: 70, mid: 65, outer: null })).toBeNull();
     expect(delta(1, 3)).toBe(2);
     expect(delta(null, 3)).toBeNull();
+  });
+
+  it("keeps missing readings missing at both timeline endpoints", () => {
+    const run = sampleTireData(1).runs[0];
+    run.before.FL = { psi: null, temp: { inner: null, mid: null, outer: null } };
+    run.after.FL = { psi: null, temp: { inner: 65, mid: null, outer: 61 } };
+    expect(liveReadings(run, 0).FL).toEqual(run.before.FL);
+    expect(liveReadings(run, 1).FL).toEqual(run.after.FL);
+  });
+
+  it("returns the specified cool-to-hot colors and neutral missing color", () => {
+    expect(heatHsl(null)).toEqual([215, 8, 30]);
+    expect(heatHsl(0)).toEqual([215, 78, 48]);
+    expect(heatHsl(25)).toEqual([215, 78, 48]);
+    expect(heatHsl(60)).toEqual([50, 78, 48]);
+    expect(heatHsl(95)).toEqual([0, 78, 44]);
+    expect(heatHsl(150)).toEqual([0, 78, 44]);
+  });
+
+  it("keeps Before and After views fixed while timeline readings interpolate", () => {
+    const run = sampleTireData(1).runs[0];
+    expect(tireReadings(run, 0.8, "before")).toBe(run.before);
+    expect(tireReadings(run, 0.2, "after")).toBe(run.after);
+    expect(tireReadings(run, 0, "timeline")).toEqual(run.before);
   });
 });
 
@@ -144,6 +177,40 @@ describe("following the timeline", () => {
     const c = tireClock(timed, 2700, 0, 4000);
     expect(c.index).toBe(2);
     expect(c.progress).toBeCloseTo(0.75, 5);
+  });
+
+  it("filters timed runs and seeks within the selected course", () => {
+    const timed = {
+      ...d,
+      runs: d.runs.map((run, i) => ({ ...run, t0: i * 1000, t1: (i + 1) * 1000 })),
+    };
+    const course = tireDataForCourse(timed, 2000, 4000);
+    expect(course.runs.map((run) => run.run)).toEqual([3, 4]);
+    const selectedStart = tireRunStart(course, 0, 2000, 4000)!;
+    expect(selectedStart).toBe(2000);
+    expect(tireClock(course, selectedStart, 2000, 4000)).toEqual({ index: 0, progress: 0 });
+  });
+
+  it("keeps untimed runs together when course timestamps are unavailable", () => {
+    expect(tireDataForCourse(d, 2000, 4000)).toBe(d);
+  });
+
+  it("seeks by the same even-run fallback when timestamps are mixed", () => {
+    const mixed = { ...d, runs: d.runs.map((r, i) => i === 0 ? { ...r, t0: 100, t1: 200 } : r) };
+    const start = tireRunStart(mixed, 2, 1000, 5000)!;
+    expect(start).toBe(3000);
+    expect(tireClock(mixed, start, 1000, 5000).index).toBe(2);
+  });
+
+  it("selects the next run at a shared endpoint and keeps the final endpoint", () => {
+    const timed = {
+      ...d,
+      runs: d.runs.slice(0, 2).map((r, i) => ({ ...r, t0: 1000 * i, t1: 1000 * (i + 1) })),
+    };
+    const boundary = tireClock(timed, 1000, 0, 2000);
+    expect(boundary).toEqual({ index: 1, progress: 0 });
+    expect(liveReadings(timed.runs[boundary.index], boundary.progress).FL).toEqual(timed.runs[1].before.FL);
+    expect(tireClock(timed, 2000, 0, 2000)).toEqual({ index: 1, progress: 1 });
   });
 
   it("builds readings from before to after through a run", () => {

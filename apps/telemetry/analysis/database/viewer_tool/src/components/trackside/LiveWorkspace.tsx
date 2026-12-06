@@ -8,11 +8,16 @@ import {
   ROLE_PRESETS,
   STORAGE_LAYOUT,
   STORAGE_PRESETS,
+  STORAGE_SNAPSHOTS,
   applyPreset,
+  captureSnapshot,
+  clampFloatingPanels,
   defaultLayout,
   moveToCol,
   movePanel,
   restoreLayout,
+  restoreSnapshot,
+  showPanel,
   setCols,
   setColumnHeights,
   setColumnWidths,
@@ -21,6 +26,7 @@ import {
   type PanelDef,
   type PanelState,
   type Preset,
+  type WorkspaceSnapshot,
   type WorkspaceLayout,
 } from "@/lib/trackside/liveWorkspace";
 
@@ -77,8 +83,12 @@ function useDesktop(): boolean | null {
 export function LiveWorkspace({ panels, fallback }: { panels: LivePanel[]; fallback: ReactNode }) {
   const desktop = useDesktop();
   // Before the first media-query read we render the fallback so server and client markup match.
-  if (!desktop) return <>{fallback}</>;
-  return <DesktopWorkspace panels={panels} />;
+  const desktopView = desktop ? <DesktopWorkspace panels={panels} /> : null;
+  return workspacePresentation(desktop, desktopView, fallback);
+}
+
+export function workspacePresentation<T>(desktop: boolean | null, desktopView: T | null, fallback: T): T {
+  return desktop ? (desktopView as T) : fallback;
 }
 
 function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
@@ -88,8 +98,18 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [panels.map((p) => p.id).join("|")],
   );
-  const [layout, setLayout] = useState<WorkspaceLayout>(() => restoreLayout(read<Partial<WorkspaceLayout> | null>(STORAGE_LAYOUT, null), defs));
-  const [saved, setSaved] = useState<Record<string, Preset>>(() => read<Record<string, Preset>>(STORAGE_PRESETS, {}));
+  const [layout, setLayout] = useState<WorkspaceLayout>(() => {
+    const restored = restoreLayout(read<Partial<WorkspaceLayout> | null>(STORAGE_LAYOUT, null), defs);
+    return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("focus") === "car"
+      ? showPanel(restored, "status")
+      : restored;
+  });
+  const [saved, setSaved] = useState<Record<string, WorkspaceSnapshot>>(() => {
+    const current = read<Record<string, WorkspaceSnapshot>>(STORAGE_SNAPSHOTS, {});
+    if (Object.keys(current).length) return current;
+    const legacy = read<Record<string, Preset>>(STORAGE_PRESETS, {});
+    return Object.fromEntries(Object.entries(legacy).map(([name, preset]) => [name, applyPreset(defaultLayout(defs), preset, defs)]));
+  });
   const [presetName, setPresetName] = useState("");
   const [z, setZ] = useState<Record<string, number>>({});
   const nextZ = useRef(100);
@@ -121,23 +141,13 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
 
   // Keep floating panels reachable after the window shrinks.
   useEffect(() => {
-    const fit = () =>
-      setLayout((cur: WorkspaceLayout) => {
-        let changed = false;
-        const next: Record<string, PanelState> = { ...cur.panels };
-        for (const [id, p] of Object.entries(cur.panels) as [string, PanelState][]) {
-          if (!p.floating) continue;
-          const width = Math.min(p.width, window.innerWidth - 16);
-          const x = Math.max(8, Math.min(p.x, window.innerWidth - width - 8));
-          const y = Math.max(8, Math.min(p.y, window.innerHeight - 80));
-          if (width !== p.width || x !== p.x || y !== p.y) {
-            next[id] = { ...p, width, x, y };
-            changed = true;
-          }
-        }
-        return changed ? { ...cur, panels: next } : cur;
-      });
+    const fit = () => setLayout((cur) => {
+      const next = clampFloatingPanels(cur, window.innerWidth, window.innerHeight);
+      if (next !== cur) write(STORAGE_LAYOUT, next);
+      return next;
+    });
     window.addEventListener("resize", fit);
+    fit();
     return () => window.removeEventListener("resize", fit);
   }, []);
 
@@ -177,16 +187,10 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
   const savePreset = () => {
     const name = presetName.trim();
     if (!name) return;
-    const show = layout.order.filter((id) => layout.panels[id]?.visible);
-    const preset: Preset = {
-      cols: layout.cols,
-      show,
-      place: Object.fromEntries(show.map((id) => [id, layout.panels[id].col])),
-      weights: Object.fromEntries(show.map((id) => [id, layout.panels[id].weight])),
-    };
-    const next = { ...saved, [name]: preset };
+    const snapshot = captureSnapshot(layout);
+    const next = { ...saved, [name]: snapshot };
     setSaved(next);
-    write(STORAGE_PRESETS, next);
+    write(STORAGE_SNAPSHOTS, next);
     setPresetName("");
   };
   const setAllVisible = (on: boolean) =>
@@ -246,9 +250,9 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
             <button key={name} type="button" onClick={() => update((c) => applyPreset(c, ROLE_PRESETS[name], defs))}>{name}</button>
           ))}
           {Object.keys(saved).length ? <small>Saved</small> : null}
-          {Object.entries(saved).map(([name, preset]) => (
+          {Object.entries(saved).map(([name, snapshot]) => (
             <div className="tlw-row" key={name}>
-              <button type="button" onClick={() => update((c) => applyPreset(c, preset, defs))}>{name}</button>
+              <button type="button" onClick={() => update(() => restoreSnapshot(snapshot, defs))}>{name}</button>
               <button
                 type="button"
                 className="tlw-x"
@@ -257,7 +261,7 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
                   const next = { ...saved };
                   delete next[name];
                   setSaved(next);
-                  write(STORAGE_PRESETS, next);
+                  write(STORAGE_SNAPSHOTS, next);
                 }}
               >
                 ×

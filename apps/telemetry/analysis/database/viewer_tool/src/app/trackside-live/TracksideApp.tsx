@@ -456,6 +456,7 @@ function normalizeCarPreset(value: unknown): CarPreset | null {
 
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("live");
+  const [manualLapDraft, setManualLapDraft] = useState("");
   // First-load onboarding tour. Opens automatically until the user finishes/skips
   // it once (persisted in localStorage); re-openable any time via the help button.
   const [showTour, setShowTour] = useState(false);
@@ -2659,8 +2660,8 @@ function App() {
   // A lap timed elsewhere (official timing, a stopwatch): just its duration.
   // No samples, sectors or energy, so it shows in the table and counts toward
   // laps and the average, nothing else.
-  function addManualLap(durationMs: number) {
-    if (isMirrorRef.current || !(durationMs > 0)) return;
+  function addManualLap(durationMs: number): boolean {
+    if (isMirrorRef.current || !(durationMs > 0)) return false;
     const current = liveStateRef.current;
     const endMs = Date.now();
     const n = current.laps.length + 1;
@@ -2685,6 +2686,7 @@ function App() {
     persistLiveSession(next, { saveLocal: true, saveBackend: true, includeFullLapSamples: false });
     lastSavedLapCountRef.current = next.laps.length;
     setLiveState(next);
+    return true;
   }
 
   function toggleLapSelected(lapId: string) {
@@ -3100,7 +3102,7 @@ function App() {
                   targetEnergyPerLapWh={targetEnergyPerLapWh}
                   averages={lapAverages}
                 />
-                <ManualLapEntry disabled={isMirror} onAdd={addManualLap} />
+                <ManualLapEntry disabled={isMirror} value={manualLapDraft} onValueChange={setManualLapDraft} onAdd={addManualLap} />
               </Panel>
     ),
     pack: (

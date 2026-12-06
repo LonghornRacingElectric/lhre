@@ -225,6 +225,7 @@
 .ddv .toast.err{background:var(--red);color:#fff}
 .ddv .welcome{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:var(--bg)}
 .ddv .welcome>div{max-width:480px;text-align:center;padding:32px;border:1px dashed var(--track);border-radius:10px;background:var(--panel)}
+.ddv .welcome .back-link{display:inline-flex;margin-bottom:18px}
 .ddv .welcome h2{font:600 26px/1.1 var(--f-disp);letter-spacing:.02em;text-transform:uppercase;margin:0 0 10px}
 .ddv .welcome p{color:var(--mute);margin:0 0 18px;line-height:1.5}
 
@@ -818,7 +819,10 @@
 .ddv .tire3d-tag.on{background:var(--ink);color:var(--bg)}
 .ddv .tire3d-stage.car:fullscreen{height:100vh;width:100vw;border:0;border-radius:0;background:var(--bg,#0e1114)}
 .ddv .tire3d-stage.car.is-full:not(:fullscreen){position:fixed;inset:0;z-index:2000;height:100vh;width:100vw;border-radius:0;background:var(--bg,#0e1114)}
-.ddv .tire3d-stage.car:fullscreen .tire-hud,.ddv .tire3d-stage.car.is-full .tire-hud{width:min(34%,380px);font-size:12.5px}
+.ddv .tire3d-stage.car:fullscreen .tire-hud,.ddv .tire3d-stage.car.is-full .tire-hud{width:auto;font-size:12.5px}
+@container (min-width:521px){.ddv .tire3d-stage.car:fullscreen .tire-hud,.ddv .tire3d-stage.car.is-full .tire-hud{width:min(34%,380px)}}
+.ddv .tire3d-sample-badge{display:none;position:absolute;left:8px;top:8px;z-index:3}
+.ddv .tire3d-stage.car:fullscreen .tire3d-sample-badge,.ddv .tire3d-stage.car.is-full .tire3d-sample-badge{display:inline-flex}
 .ddv .tire3d-tools{position:absolute;right:6px;top:6px;z-index:3;display:flex;align-items:center;gap:4px;font:500 9px var(--f-body);color:var(--mute)}
 .ddv .tire3d-tools button{font:500 10px var(--f-body);padding:2px 7px;border:1px solid var(--line);border-radius:99px;background:color-mix(in srgb,var(--panel) 90%,transparent);color:var(--ink);cursor:pointer}
 .ddv .tire3d-tools span{display:none}

@@ -194,6 +194,10 @@ export function ImportMenu({ onDb, onJson, onCache }: { onDb: (day: number) => v
   );
 }
 
+export function TracksideBackLink() {
+  return <a className="btn back-link" href="/trackside-live" title="Back to Trackside Live (the live pit-wall page)">← Trackside Live</a>;
+}
+
 export function Header({ runs, current, theme, onTheme, onSelect, onRemove, onDb, onImport, onCache }: Props) {
   const p = useContext(PlayerCtx);
   const file = useRef<HTMLInputElement>(null);
@@ -203,7 +207,7 @@ export function Header({ runs, current, theme, onTheme, onSelect, onRemove, onDb
         <div className="header-title"><Title run={runs.find((r) => r.id === current)} /></div>
         <div className="runbar">
           {/* plain <a>: a full load keeps each page's stylesheet separate */}
-          <a className="btn back-link" href="/trackside-live" title="Back to Trackside Live (the live pit-wall page)">← Trackside Live</a>
+          <TracksideBackLink />
           {runs.length > 0 && (
             <div className="run-selector run-picker"><Menu wide ariaLabel="Select run" label={<span className="run-selector-label">Runs</span>}>
               <div className="run-selector-list" aria-label="Saved runs">
