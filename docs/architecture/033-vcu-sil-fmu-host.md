@@ -1,4 +1,4 @@
-# ADR-021: VCU SIL steps the firmware as a library beside a car-model FMU
+# ADR-033: VCU SIL steps the firmware as a library beside a car-model FMU
 
 - **Status:** Accepted
 - **Date:** 2026-11
