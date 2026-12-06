@@ -169,10 +169,11 @@ ensure_env() {
     local env_file="$REPO_ROOT/.env" example="$REPO_ROOT/.env.example" key line
     [[ -f "$example" ]] || return 0
     if [[ ! -f "$env_file" ]]; then
-        # Do not give the production box the template's known secrets.
+        # Do not give the production box the template's known secrets. It may
+        # take its values from the shell, so warn and continue as before.
         if [[ -n "${TELEMETRY_STORAGE_ROOT:-}" ]]; then
-            err "$env_file does not exist. Create it with deployment values (see .env.example)."
-            return 1
+            warn "$env_file does not exist. Compose gets only shell values. See .env.example for the keys."
+            return 0
         fi
         ( umask 077 && cp "$example" "$env_file" ) || { err "Cannot create $env_file"; return 1; }
         ok "Created .env from .env.example. Its values are for local use only."

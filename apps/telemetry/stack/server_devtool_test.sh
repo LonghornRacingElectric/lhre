@@ -204,10 +204,8 @@ rm "$env_repo/.env"
 (
     REPO_ROOT="$env_repo"
     export TELEMETRY_STORAGE_ROOT=/mnt/server_ssd
-    if ensure_env 2>/dev/null; then
-        echo 'A production box without .env must fail, not copy the template' >&2
-        exit 1
-    fi
+    # Warn and continue as before this check, but never copy the template.
+    [[ "$(ensure_env)" == *"does not exist"* ]]
     [[ ! -e "$env_repo/.env" ]]
 )
 printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"

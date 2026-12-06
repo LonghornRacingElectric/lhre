@@ -11,8 +11,8 @@ Docker, Docker Compose v2, and Bazel are required. `server_devtool.sh up` and
 `build` create the repository-root `.env` from `.env.example` when it does not
 exist. They also add each key that `.env.example` has and `.env` does not, with
 its local value. They never change a value that is already set. On the
-production server (`TELEMETRY_STORAGE_ROOT` set), they do not create `.env`, and
-they only list the missing keys. Replace the local-only credentials before a shared deployment. Follow the
+production server (`TELEMETRY_STORAGE_ROOT` set), they never copy the template.
+They only warn about a missing `.env` or missing keys. Replace the local-only credentials before a shared deployment. Follow the
 [Grafana and API setup guide](stack/kafka/grafana/README.md) to generate the
 shared token and select local or production Grafana URLs.
 
