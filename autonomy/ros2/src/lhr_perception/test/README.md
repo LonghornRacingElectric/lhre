@@ -44,6 +44,10 @@ Fallback checks distinguish persistent physical-color history from current
 camera eligibility. Pure tests cover priority, timeout boundaries, latest-frame
 visibility/conflicts and ID generations; ROS tests check the separate classified
 output, deletion markers and timer expiration with no new map.
+`test_new_lidar_cones_reach_the_planner_however_the_camera_fails` grows the
+LiDAR map while the camera stops, sends late or stale frames, or lacks
+calibration or TF, and checks that every classified message holds the newest
+map, new cones uncolored (the Sim v2 frozen-map stop).
 
 Delayed-image regression checks preserve the map, votes, physical-orange
 evidence, and dynamic TF for both small and large image timestamp regressions,

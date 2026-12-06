@@ -1,5 +1,6 @@
 # Sourced by run_gate.sh and run_faults.sh, so both read the gate stack, and
-# their own plan, the same way. GATE_STACK_FILE overrides the file, for tests.
+# their own plan, the same way. GATE_STACK_FILE overrides the file, for tests
+# and the README's Gazebo-plant diagnostic, which is never acceptance.
 
 checked_plan() {  # print the caller's plan(), or refuse: never half of one
     # plan() runs in a subshell, where set -u ends it at the first unset
@@ -20,6 +21,22 @@ checked_plan() {  # print the caller's plan(), or refuse: never half of one
     fi
     rm -f "$err"
     printf '%s\n' "$lines"
+}
+
+recorded_topics() {  # print the runner's topics ($1) plus RECORD_TOPICS, once each
+    # RECORD_TOPICS adds topics to every bag, such as a C++ port's inputs for
+    # the parity harness (lhr_cpp's README). It only adds to the recording,
+    # so the campaign still counts. A name without its leading slash would
+    # record nothing and say nothing, so it is refused.
+    local topic out=''
+    for topic in $1 ${RECORD_TOPICS:-}; do
+        if ! [[ $topic =~ ^/[A-Za-z0-9_/]+$ ]]; then
+            echo "RECORD_TOPICS: '$topic' is not an absolute topic name" >&2
+            return 2
+        fi
+        [[ " $out " == *" $topic "* ]] || out="$out${out:+ }$topic"
+    done
+    printf '%s\n' "$out"
 }
 
 gate_stack() {  # print stack.args as one line of launch arguments

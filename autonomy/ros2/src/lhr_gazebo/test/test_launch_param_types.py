@@ -25,8 +25,12 @@ NODES = {
     'pursuit_node': (PurePursuit, [
         'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
         'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
-    'mission_manager': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
-    'inertial_sim': (InertialSim, ['gyro_bias', 'wheel_scale_error']),
+    # The C++ shell is the default (#379). It declares the Python node's
+    # parameters with the same types (test_mission_shell.cpp pins them), and
+    # rclcpp refuses a mistyped override as rclpy does, so the Python node
+    # stands in to start.
+    'mission_manager_cpp': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
+    'inertial_sim': (InertialSim, ['wheel_scale_error', 'wheel_speed_noise_std']),
     'publish_cones': (ConePublisher, ['seed', 'track_style', 'num_waypoints',
                                       'width_m', 'cone_spacing_m']),
     'sensor_sim': (SensorSim, ['fov_deg', 'max_range_m']),
@@ -44,11 +48,12 @@ OVERRIDES = {
     'v_max': ('8', 8.0),
     'max_accel': ('3', 3.0),
     'max_decel': ('4', 4.0),
-    'mission': ('skidpad', 'skidpad'),
+    'mission': ('inspection', 'inspection'),
     'auto_go': ('false', False),
     'ready_hold_sec': ('0', 0.0),
     'gyro_bias': ('1', 1.0),
     'wheel_scale_error': ('2', 2.0),
+    'wheel_speed_noise_std': ('1', 1.0),
     'seed': ('7', 7),
     'track_style': ('oval', 'oval'),
     'num_waypoints': ('12', 12),
@@ -59,9 +64,10 @@ OVERRIDES = {
 }
 
 ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node',
-          'mission_manager', 'metrics_node', 'rviz2']
+          'mission_manager_cpp', 'metrics_node', 'rviz2']
 EKF = ['inertial_sim', 'ekf_node']
-SAFETY = ['safety_node', 'fault_injector']
+# safety_node's C++ shell is the default (#380); safety_impl:=python runs safety_node.
+SAFETY = ['safety_node_cpp', 'fault_injector']
 
 # Every branch that adds nodes, with the executables it must start, so a
 # renamed flag cannot quietly drop a branch from the coverage check.

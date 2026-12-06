@@ -1,4 +1,4 @@
-export type TireSetCar = "orion" | "angelique";
+export type TireSetCar = "orion" | "artemis";
 
 export interface TireSetOption {
   id: string;

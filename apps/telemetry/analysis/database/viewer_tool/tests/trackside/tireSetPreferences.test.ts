@@ -13,14 +13,14 @@ describe("tire-set preferences", () => {
   it("starts unassigned and remembers each car independently across reads", () => {
     const storage = storageFixture();
     expect(loadTireSetPreference("orion", storage)).toBe("");
-    expect(loadTireSetPreference("angelique", storage)).toBe("");
+    expect(loadTireSetPreference("artemis", storage)).toBe("");
     saveTireSetPreference("orion", "42", storage);
-    saveTireSetPreference("angelique", "8fb4fe01-aacb-4b36-bc6c-1bfdb84fd9b9", storage);
+    saveTireSetPreference("artemis", "8fb4fe01-aacb-4b36-bc6c-1bfdb84fd9b9", storage);
     expect(loadTireSetPreference("orion", storage)).toBe("42");
-    expect(loadTireSetPreference("angelique", storage)).toBe("8fb4fe01-aacb-4b36-bc6c-1bfdb84fd9b9");
+    expect(loadTireSetPreference("artemis", storage)).toBe("8fb4fe01-aacb-4b36-bc6c-1bfdb84fd9b9");
     saveTireSetPreference("orion", "", storage);
     expect(loadTireSetPreference("orion", storage)).toBe("");
-    expect(loadTireSetPreference("angelique", storage)).toBe("8fb4fe01-aacb-4b36-bc6c-1bfdb84fd9b9");
+    expect(loadTireSetPreference("artemis", storage)).toBe("8fb4fe01-aacb-4b36-bc6c-1bfdb84fd9b9");
   });
 
   it("resolves remembered IDs against the supplied catalogue without losing them while loading", () => {

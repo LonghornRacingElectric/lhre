@@ -8,6 +8,7 @@ from pathlib import Path
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
+from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.utilities import evaluate_parameters
@@ -32,7 +33,11 @@ NODES = {
     'pursuit_node': (PurePursuit, [
         'lookahead_dist', 'a_lat_max', 'v_min', 'v_max', 'max_accel',
         'max_decel']),
-    'mission_manager': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
+    # The C++ shell is the default (#379). It declares the Python node's
+    # parameters with the same types (test_mission_shell.cpp pins them), and
+    # rclcpp refuses a mistyped override as rclpy does, so the Python node
+    # stands in to start.
+    'mission_manager_cpp': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
 }
 
 # Argument -> (command-line text, value the node must see). Each differs from
@@ -55,7 +60,7 @@ OVERRIDES = {
     'v_max': ('8', 8.0),
     'max_accel': ('3', 3.0),
     'max_decel': ('4', 4.0),
-    'mission': ('skidpad', 'skidpad'),
+    'mission': ('inspection', 'inspection'),
     'auto_go': ('false', False),
     'ready_hold_sec': ('0', 0.0),
 }
@@ -63,7 +68,7 @@ OVERRIDES = {
 # Conditions pick among these at run time, so the description always holds
 # all of them. The plant and estimator nodes come from _launch_sim instead.
 TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder',
-             'pursuit_node', 'metrics_node', 'mission_manager', 'lidar_sim',
+             'pursuit_node', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
              'lidar_cone_detector', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
          'ekf': ['sim_node', 'inertial_sim', 'ekf_node']}
@@ -120,10 +125,18 @@ def _untyped(node):
     return names
 
 
+def _exe(context, node):
+    """Return the node's executable, resolving a launch switch's substitution."""
+    exe = node.node_executable
+    if isinstance(exe, str):
+        return exe
+    return perform_substitutions(context, normalize_to_list_of_substitutions(exe))
+
+
 def _evaluate(context, nodes, exe):
     """Evaluate the parameters of every node running exe."""
     found = [evaluate_parameters(context, n._Node__parameters)[0]
-             for n in nodes if n.node_executable == exe]
+             for n in nodes if _exe(context, n) == exe]
     assert found, exe
     return found
 
@@ -158,10 +171,10 @@ def test_untyped_check_catches_a_bare_argument():
 def test_every_forwarded_argument_is_typed(config):
     context, nodes = _launch(**config)
     estimator = context.launch_configurations['estimator']
-    assert Counter(n.node_executable for n in nodes) == Counter(
+    assert Counter(_exe(context, n) for n in nodes) == Counter(
         TOP_LEVEL + PLANT[estimator])
     # Per node, not per executable, so no node can hide behind another.
-    untyped = [(n.node_executable, _untyped(n)) for n in nodes]
+    untyped = [(_exe(context, n), _untyped(n)) for n in nodes]
     assert [(exe, names) for exe, names in untyped if names] == []
     # _launch_sim reads its arguments with perform() and hands over plain
     # values, which the check above cannot see. None of them is text, and
@@ -227,6 +240,30 @@ def test_pursuit_waits_for_the_mission_manager():
     # The launch always starts mission_manager, so the car must not move
     # before it says DRIVING.
     context, nodes = _launch()
-    assert any(n.node_executable == 'mission_manager' for n in nodes)
+    assert any(_exe(context, n) == 'mission_manager_cpp' for n in nodes)
     (params,) = _evaluate(context, nodes, 'pursuit_node')
     assert params['wait_for_mission'] is True
+
+
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'mission_manager_cpp'), ('cpp', 'mission_manager_cpp'),
+    ('python', 'mission_manager')])
+def test_mission_impl_swaps_only_the_executable(impl, executable):
+    # The C++ port is the default (#379); both run as mission_manager with
+    # the same parameters.
+    context, nodes = _launch(**({'mission_impl': impl} if impl else {}))
+    (node,) = [n for n in nodes if n.node_package == 'lhr_mission_manager']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'mission_manager'
+    py_context, py_nodes = _launch(mission_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_mission_manager']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('arg', ['track_style', 'mission'])
+def test_skidpad_is_refused_and_pointed_at_gazebo(arg):
+    # Nothing here starts the skidpad planner: track_builder would pair the
+    # figure eight's rings and the mission would never get a layout.
+    with pytest.raises(ValueError, match='Gazebo stack only'):
+        _launch(**{arg: 'skidpad'})

@@ -82,10 +82,15 @@ nothing.
 ```
 
 Under `ekf` the simulator's ground truth is remapped to
-`/lhr/vehicle/odom_truth` and `/tf_truth`, the estimator takes over
-`/lhr/vehicle/odom` and `/tf`, and
+`/lhr/vehicle/odom_truth` and `/tf_truth`, and the estimator takes over
+`/lhr/vehicle/odom` and `/tf`. The sensors depend on the plant. In the
+kinematic demo
 [`lhr_sensor_sim`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_sensor_sim/lhr_sensor_sim/inertial_sim_node.py)'s
-`inertial_sim` synthesizes the sensors. `track_builder`, `pure_pursuit`,
+`inertial_sim` synthesizes both from truth. On the Gazebo plant, Gazebo
+bridges its physics IMU and `inertial_sim` supplies wheel speeds. On
+`plant:=fmu`, which the Sim v2 gate runs, the FMU publishes its
+[modeled IMU and hub speeds](../lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds),
+wheel slip included. `track_builder`, `pure_pursuit`,
 `mission_manager` and the LiDAR detector read the same topic names they
 always did, so they run on the estimate. Two consumers move to truth on
 purpose: the kinematic demo's `lidar_sim` renders from truth odometry, so
@@ -135,9 +140,15 @@ cd src/lhr_state_estimation && PYTHONPATH=. python3 -m pytest test -q
   model first; see [on-car architecture](../../../docs/plans/on-car-architecture.md).
 - **IMU lever arm.** The real IMU sits at the chassis origin, not at
   `base_link`; the centripetal and angular-acceleration terms that implies
-  are ignored.
+  are ignored. The FMU's IMU reads there too and says so with its `imu` frame,
+  so on `plant:=fmu` the error is in the input, not assumed away.
 - **Front wheels and differential yaw rate.** Both are on the wire and unused.
 - **Slip.** Wheel speed is trusted as ground speed. It will not be under
-  braking or launch.
+  braking or launch, and on `plant:=fmu` it is not: the FMU's hub speeds slip.
+- **Gyro bias.** Not estimated
+  ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)). The Sim v2
+  gate runs the FMU IMU with white noise and `imu_startup_bias:=false` until
+  this lands; with the startup bias on, a run's drift depends on its
+  `imu_seed` draw and reached 23.6 m on 11/29.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.

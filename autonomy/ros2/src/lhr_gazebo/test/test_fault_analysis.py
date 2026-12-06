@@ -41,7 +41,7 @@ def test_analysis_records_at_speed_against_the_runs_tier(tmp_path, monkeypatch):
     """The same fault speed passes the 5 m/s tier and fails the 8 m/s one."""
     out = tmp_path / 'results.csv'
     monkeypatch.setattr(analyze, 'read', lambda bag: {})
-    monkeypatch.setattr(analyze, 'score', lambda data, case, fence: {
+    monkeypatch.setattr(analyze, 'score', lambda data, case, fence, launch_args: {
         'case': case, 'result': 'caught', 'expected': 'ODOM_STALE',
         'tripped': 'ODOM_STALE', 'v_at_fault': '5.30'})
     for run_id, v_max in (('ekf_kill_v5_r1', '5'), ('ekf_kill_v8_r1', '8')):
@@ -59,7 +59,7 @@ def test_geofence_is_not_scored_against_its_tier(tmp_path, monkeypatch):
     """It trips where the car crosses the fence, so the summary must not call it slow."""
     out = tmp_path / 'results.csv'
     monkeypatch.setattr(analyze, 'read', lambda bag: {})
-    monkeypatch.setattr(analyze, 'score', lambda data, case, fence: {
+    monkeypatch.setattr(analyze, 'score', lambda data, case, fence, launch_args: {
         'case': case, 'result': 'caught', 'expected': 'GEOFENCE',
         'tripped': 'GEOFENCE', 'v_at_fault': '6.18'})
     monkeypatch.setattr(sys, 'argv', [
@@ -75,6 +75,325 @@ def test_geofence_is_not_scored_against_its_tier(tmp_path, monkeypatch):
 def _odom(x, v):
     return NS(pose=NS(pose=NS(position=NS(x=x, y=0.0))),
               twist=NS(twist=NS(linear=NS(x=v, y=0.0))))
+
+
+@pytest.mark.parametrize(('latency', 'distance', 'within_time', 'within_pdr'), [
+    (.05, 4., 'True', 'True'),
+    (.46, 4., 'False', 'True'),
+    (.05, 6., 'True', 'False'),
+])
+def test_fault_scores_deadline_and_stop_distance_independently(
+        latency, distance, within_time, within_pdr):
+    data = {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [
+            (1., _odom(0., 5.)), (5., _odom(20., 5.)),
+            (6., _odom(20.+distance, 0.)), (7., _odom(20.+distance, 0.))],
+        '/lhr/sim/fault': [(5., NS(data='start ekf_kill ODOM_STALE'))],
+        '/lhr/safety/status': [(5.+latency, NS(
+            message='ODOM_STALE', values=[NS(key='latched', value='True')]))],
+    }
+    row = analyze.score(data, 'ekf_kill', 20.)
+    assert row['trip_limit_s'] == '0.450'
+    assert row['within_trip_limit'] == within_time
+    assert row['pdr_dist_m'] == '5.33'
+    assert row['within_pdr'] == within_pdr
+
+
+@pytest.mark.parametrize(('timeout', 'limit', 'within_time', 'allowance'), [
+    ('0.1', '0.300', 'False', '4.58'),
+    ('1.5', '1.700', 'True', '11.58'),
+])
+def test_analysis_uses_recorded_timeout_override(
+        tmp_path, monkeypatch, timeout, limit, within_time, allowance):
+    """A changed timer is scored as launched, and the run cannot pass: no exception."""
+    launch_args = tmp_path / 'launch-args.txt'
+    launch_args.write_text(f'safety_lidar_timeout_s:=0.3\nsafety_lidar_timeout_s:={timeout}\n')
+    data = {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [
+            (1., _odom(0., 5.)), (5., _odom(20., 5.)),
+            (6., _odom(24., 0.)), (7., _odom(24., 0.))],
+        '/lhr/sim/fault': [(5., NS(data='start lidar_drop LIDAR_STALE'))],
+        '/lhr/safety/status': [(5.4, NS(
+            message='LIDAR_STALE', values=[NS(key='latched', value='True')]))],
+    }
+    out = tmp_path / 'results.csv'
+    monkeypatch.setattr(analyze, 'read', lambda bag: data)
+    monkeypatch.setattr(sys, 'argv', [
+        'analyze_run.py', str(tmp_path / 'bag'), '--id', 'lidar_drop_v5_r1',
+        '--case', 'lidar_drop', '--v-max', '5', '--csv', str(out),
+        '--launch-args', str(launch_args)])
+    assert analyze.main() == 0
+    with out.open(newline='') as stream:
+        (row,) = csv.DictReader(stream)
+    assert row['trip_limit_s'] == limit
+    assert row['within_trip_limit'] == within_time
+    assert row['pdr_dist_m'] == allowance
+    assert row['overrides'] == f'safety_lidar_timeout_s:={timeout}'
+    assert row['passed'] == 'False'
+
+
+def _lidar_drop_run(tmp_path, monkeypatch, args, extra):
+    """Score a LiDAR dropout that meets every check, with these launch settings."""
+    launch_args = tmp_path / 'launch-args.txt'
+    launch_args.write_text(''.join(f'{arg}\n' for arg in args))
+    data = {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [
+            (1., _odom(0., 5.)), (5., _odom(20., 5.)),
+            (6., _odom(24., 0.)), (7., _odom(24., 0.))],
+        '/lhr/sim/fault': [(5., NS(data='start lidar_drop LIDAR_STALE'))],
+        '/lhr/safety/status': [(5.4, NS(
+            message='LIDAR_STALE', values=[NS(key='latched', value='True')]))],
+    }
+    out = tmp_path / 'results.csv'
+    monkeypatch.setattr(analyze, 'read', lambda bag: data)
+    monkeypatch.setattr(sys, 'argv', [
+        'analyze_run.py', str(tmp_path / 'bag'), '--id', 'lidar_drop_v5_r1',
+        '--case', 'lidar_drop', '--v-max', '5', '--csv', str(out),
+        '--launch-args', str(launch_args), f'--extra={extra}'])
+    assert analyze.main() == 0
+    with out.open(newline='') as stream:
+        (row,) = csv.DictReader(stream)
+    return row
+
+
+@pytest.mark.parametrize(('args', 'extra', 'overrides'), [
+    # Default values, however they are spelled, are the gate's settings.
+    ([], '', ''),
+    (['safety_lidar_timeout_s:=0.30', 'safety_mission_timeout_s:=0.5'], '', ''),
+    (['safety_geofence_radius_m:=20'], '', ''),
+    # EXTRA is a run's own setting even when it changes no timer.
+    ([], 'a_lat_max:=2.0', 'a_lat_max:=2.0'),
+    (['safety_lidar_timeout_s:=1.5'], 'safety_lidar_timeout_s:=1.5',
+     'safety_lidar_timeout_s:=1.5'),
+    (['safety_mission_timeout_s:=1.0'], '', 'safety_mission_timeout_s:=1.0'),
+    (['safety_steer_window_s:=2'], '', 'safety_steer_window_s:=2'),
+    # Stricter is still a run's own setting.
+    (['safety_wheel_timeout_s:=0.1'], '', 'safety_wheel_timeout_s:=0.1'),
+])
+def test_only_default_settings_can_pass(tmp_path, monkeypatch, args, extra, overrides):
+    row = _lidar_drop_run(tmp_path, monkeypatch, args, extra)
+    assert row['result'] == 'caught' and row['within_pdr'] == 'True'
+    assert row['overrides'] == overrides
+    assert row['passed'] == str(not overrides)
+
+
+def test_every_safety_timer_is_checked_for_overrides():
+    """A timer added to SafetyConfig is covered without editing the list."""
+    assert {'lidar_timeout_s', 'odom_timeout_s', 'imu_timeout_s', 'wheel_timeout_s',
+            'mission_timeout_s', 'cmd_timeout_s', 'steer_angle_window_s',
+            'steer_angle_timeout_s', 'steer_window_s'} <= set(analyze.TIMERS)
+    assert set(analyze.STALE_TIMERS.values()) <= set(analyze.TIMERS)
+    # A value that is not a number is not the default either.
+    assert analyze.overrides(['safety_odom_timeout_s:=abc', 'safety_cmd_timeout_s:=nan']) == [
+        'safety_odom_timeout_s:=abc', 'safety_cmd_timeout_s:=nan']
+
+
+def test_mission_stale_has_a_trip_deadline():
+    """mission_kill is scored against its timeout, not failed for having no limit."""
+    data = {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [
+            (1., _odom(0., 5.)), (5., _odom(20., 5.)),
+            (6., _odom(24., 0.)), (7., _odom(24., 0.))],
+        '/lhr/sim/fault': [(5., NS(data='start mission_kill MISSION_STALE'))],
+        '/lhr/safety/status': [(5.6, NS(
+            message='MISSION_STALE', values=[NS(key='latched', value='True')]))],
+    }
+    row = analyze.score(data, 'mission_kill', 20.)
+    assert row['trip_limit_s'] == '0.700'
+    assert row['within_trip_limit'] == 'True'
+    assert row['within_pdr'] == 'True'
+
+
+def _steer_freeze(visible, trip):
+    """Return a 5 m/s steer_freeze from t=5 that stops 0.75 s and 1.25 m after the trip."""
+    # Truth every 0.25 s from t=1 up to the trip, as the 50 Hz odometry would.
+    times = [1. + .25 * i for i in range(round((trip - 1.) / .25) + 1)]
+    at_trip = 5. * (trip - 1.)
+    steer = [(5., .1), (6., .1)] + ([(visible, .2)] if visible else []) + [(10., .1)]
+    return {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [(t, _odom(5. * (t - 1.), 5.)) for t in times] + [
+            (trip + .75, _odom(at_trip + 1.25, 0.)), (trip + 1.75, _odom(at_trip + 1.25, 0.))],
+        '/lhr/vehicle/cmd': [(t, NS(drive=NS(steering_angle=a))) for t, a in sorted(steer)],
+        '/lhr/sim/fault': [(5., NS(data='start steer_freeze STEER_TRACKING'))],
+        '/lhr/safety/status': [(trip, NS(
+            message='STEER_TRACKING', values=[NS(key='latched', value='True')]))],
+    }
+
+
+@pytest.mark.parametrize(
+    ('visible', 'trip', 'shown', 'from_visible', 'within_time', 'stop_s', 'stop_m', 'pdr'), [
+        # Visible 2 s in at 5 m/s: 12.5 m from the fault, over the 8.08 m
+        # allowance, but 2.5 m from when the freeze shows (the 10/28 bug).
+        (7., 7.25, '2.000', '0.250', 'True', '1.00', '2.50', 'True'),
+        # Tripped before it shows: the window opens at the trip.
+        (7., 6.5, '2.000', '0.000', 'True', '0.75', '1.25', 'True'),
+        # Never shows: fails the deadline, and the stop counts from the fault.
+        (None, 7.25, 'never', '0.000', 'False', '3.00', '12.50', 'False'),
+    ])
+def test_steer_freeze_stop_counts_from_when_the_freeze_shows(
+        visible, trip, shown, from_visible, within_time, stop_s, stop_m, pdr):
+    row = analyze.score(_steer_freeze(visible, trip), 'steer_freeze', 20.)
+    assert row['result'] == 'caught'
+    assert row['v_at_fault'] == '5.00'
+    assert row['visible_after_s'] == shown
+    assert row['latency_from_visible_s'] == from_visible
+    assert row['trip_limit_s'] == '1.000'
+    assert row['within_trip_limit'] == within_time
+    assert row['pdr_dist_m'] == '8.08'
+    assert row['stop_time_s'] == stop_s
+    assert row['stop_dist_m'] == stop_m
+    assert row['within_pdr'] == pdr
+    row.update(at_speed='True', v_max='5')
+    assert analyze.passed(row) is (within_time == pdr == 'True')
+
+
+def test_steer_freeze_allowance_uses_the_speed_when_the_freeze_shows():
+    """A car already slowing when the freeze shows gets that speed's allowance."""
+    data = _steer_freeze(7., 7.25)
+    truth = data['/lhr/vehicle/odom_truth']
+    shown = next(i for i, (t, _) in enumerate(truth) if t == 7.)
+    truth[shown] = (7., _odom(30., 3.))
+    row = analyze.score(data, 'steer_freeze', 20.)
+    assert row['v_at_fault'] == '5.00'
+    # 3 m/s: 3 (1.0 + 0.2) + 9 / 12.
+    assert row['pdr_dist_m'] == '4.35'
+
+
+@pytest.mark.parametrize('timeout', ['-0.1', 'nan', 'inf'])
+def test_trip_limits_reject_invalid_recorded_timeouts(timeout):
+    with pytest.raises(ValueError, match='safety_lidar_timeout_s'):
+        analyze.trip_limits([f'safety_lidar_timeout_s:={timeout}'])
+
+
+@pytest.mark.parametrize(('lap', 'finished', 'trip', 'expected'), [
+    (True, True, False, 'clean'),
+    (False, True, False, 'incomplete_lap'),
+    (True, False, False, 'incomplete_lap'),
+    (True, True, True, 'false_trip'),
+])
+def test_clean_run_requires_a_completed_lap_and_no_safety_trip(lap, finished, trip, expected):
+    data = {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [(1., _odom(0., 5.)), (5., _odom(20., 0.))],
+        '/lhr/metrics/lap_complete': [(4., NS(data=lap))],
+        '/lhr/safety/status': [(3., NS(message='NONE', values=[]))],
+    }
+    if finished:
+        data['/lhr/mission/status'].append((5., NS(data='FINISHED')))
+    if trip:
+        data['/lhr/safety/status'] = [(4.5, NS(
+            message='STEER_TRACKING', values=[NS(key='latched', value='True')]))]
+    assert analyze.score(data, 'clean', 20.)['result'] == expected
+
+
+@pytest.mark.parametrize(('rows', 'expected_code'), [
+    (['clean_s1'], 0), ([], 1), (['clean_s1', 'clean_s1'], 1),
+])
+def test_campaign_acceptance_requires_exactly_one_result_per_planned_run(
+        tmp_path, monkeypatch, rows, expected_code):
+    path = tmp_path / 'results.csv'
+    expected = tmp_path / 'expected.txt'
+    expected.write_text('clean_s1\n')
+    with path.open('w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=analyze.FIELDS, restval='')
+        writer.writeheader()
+        for run in rows:
+            writer.writerow({'id': run, 'case': 'clean', 'result': 'clean', 'passed': 'True'})
+    monkeypatch.setattr(sys, 'argv', ['summarize.py', str(path), '--expected', str(expected)])
+    assert summarize.main() == expected_code
+
+
+def _summary(tmp_path, monkeypatch, capsys, rows):
+    path = tmp_path / 'results.csv'
+    expected = tmp_path / 'expected.txt'
+    expected.write_text(''.join(f"{row['id']}\n" for row in rows))
+    with path.open('w', newline='') as stream:
+        writer = csv.DictWriter(stream, fieldnames=analyze.FIELDS, restval='')
+        writer.writeheader()
+        writer.writerows(rows)
+    monkeypatch.setattr(sys, 'argv', ['summarize.py', str(path), '--expected', str(expected)])
+    code = summarize.main()
+    return code, capsys.readouterr().out
+
+
+def test_campaign_with_its_own_settings_is_diagnostic(tmp_path, monkeypatch, capsys):
+    """EXTRA or a changed timer never reads as acceptance, whatever the rows say."""
+    rows = [{'id': 'clean_s1', 'case': 'clean', 'result': 'clean', 'passed': 'True',
+             'overrides': 'safety_lidar_timeout_s:=1.5'},
+            {'id': 'clean_s2', 'case': 'clean', 'result': 'clean', 'passed': 'True'}]
+    code, out = _summary(tmp_path, monkeypatch, capsys, rows)
+    assert code == 1
+    assert 'Acceptance: FAIL' in out and 'PASS' not in out
+    assert 'Diagnostic, not acceptance' in out
+    assert 'safety_lidar_timeout_s:=1.5' in out
+
+
+def test_incomplete_clean_lap_is_a_failure_not_a_rerun(tmp_path, monkeypatch, capsys):
+    rows = [{'id': 'clean_s1', 'case': 'clean', 'result': 'clean', 'passed': 'True'},
+            {'id': 'clean_s2', 'case': 'clean', 'result': 'incomplete_lap', 'passed': 'False'},
+            {'id': 'clean_s3', 'case': 'clean', 'result': 'hung', 'passed': 'False'}]
+    code, out = _summary(tmp_path, monkeypatch, capsys, rows)
+    assert code == 1
+    assert 'Clean laps: 2 runs, 0 false trips, 1 incomplete (clean_s2).' in out
+    assert out.split('Not scored (rerun these): ')[1].splitlines()[0] == 'clean_s3 (hung)'
+
+
+@pytest.mark.parametrize(('overrides', 'expected'), [
+    ({}, True),
+    ({'v_at_fault': '7.49'}, False),
+    ({'within_trip_limit': 'False'}, False),
+    ({'within_pdr': 'False'}, False),
+    ({'result': 'wrong_check'}, False),
+])
+def test_fault_acceptance_requires_speed_deadline_stop_and_expected_check(overrides, expected):
+    row = {'case': 'lidar_drop', 'result': 'caught', 'at_speed': 'True',
+           'v_max': '8', 'v_at_fault': '7.50', 'within_trip_limit': 'True',
+           'within_pdr': 'True'}
+    row.update(overrides)
+    assert analyze.passed(row) is expected
+
+
+@pytest.mark.parametrize(('case', 'trip_t', 'result'), [
+    # odom_nan_v8_r2's frozen cone map, had the check existed: it trips
+    # before the fault, and that fails the run instead of reading no_fault.
+    ('odom_nan', 3., 'early_trip'),
+    ('odom_nan', 5.1, 'wrong_check'),
+    ('clean', 3., 'false_trip'),
+])
+def test_a_perception_stale_trip_fails_the_run_by_name(case, trip_t, result):
+    data = {
+        '/lhr/mission/status': [(1., NS(data='DRIVING'))],
+        '/lhr/vehicle/odom_truth': [
+            (1., _odom(0., 7.7)), (5., _odom(30., 7.7)),
+            (6., _odom(33., 0.)), (7., _odom(33., 0.))],
+        '/lhr/metrics/lap_complete': [(6.5, NS(data=True))],
+        '/lhr/safety/status': [(trip_t, NS(
+            message='PERCEPTION_STALE', values=[NS(key='latched', value='True')]))],
+    }
+    if case != 'clean':
+        data['/lhr/sim/fault'] = [(5., NS(data='start odom_nan EKF_DIVERGED'))]
+    row = analyze.score(data, case, 20.)
+    assert (row['result'], row['tripped']) == (result, 'PERCEPTION_STALE')
+    assert row['false_trip'] == str(result != 'wrong_check')
+    row.update(id=f'{case}_v8_r2', v_max='8', at_speed='True')
+    assert analyze.passed(row) is False
+
+
+def test_summary_names_the_check_behind_an_unexpected_trip(tmp_path, monkeypatch, capsys):
+    common = {'case': 'odom_nan', 'v_max': '8', 'expected': 'EKF_DIVERGED',
+              'tripped': 'PERCEPTION_STALE', 'passed': 'False'}
+    rows = [{**common, 'id': 'odom_nan_v8_r1', 'result': 'early_trip'},
+            {**common, 'id': 'odom_nan_v8_r2', 'result': 'wrong_check'}]
+    code, out = _summary(tmp_path, monkeypatch, capsys, rows)
+    assert code == 1
+    assert out.split('Tripped by another check: ')[1].splitlines()[0] == (
+        'odom_nan_v8_r1 PERCEPTION_STALE (before the fault), '
+        'odom_nan_v8_r2 PERCEPTION_STALE (after the fault)')
 
 
 def test_missed_fault_still_records_the_speed_it_hit():

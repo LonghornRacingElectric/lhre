@@ -10,7 +10,7 @@ export type ChannelDef = {
 };
 
 export type SourceDef = {
-  key: "orion" | "angelique";
+  key: "orion" | "artemis";
   label: string;
 };
 
@@ -117,10 +117,7 @@ export type LiveSample = {
   cellTemps?: number[];
 };
 
-export type LiveStreamEvent =
-  | { type: "status"; ok: boolean; topic: string; transport?: KafkaTransport; message: string; detail?: string }
-  | { type: "heartbeat"; topic: string; transport?: KafkaTransport; t: number }
-  | { type: "sample"; topic: string; transport?: KafkaTransport; sample: LiveSample };
+export type { LiveStreamEvent } from "../motec/types";
 
 export type LiveLapExportResponse = ExportResponse & {
   download_url: string;

@@ -3,6 +3,7 @@
 import importlib.util
 import math
 from pathlib import Path
+import re
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from launch import LaunchContext
@@ -258,7 +259,7 @@ def _launch(monkeypatch, **overrides):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, '_find_world', lambda context: '/tmp/test.sdf')
     monkeypatch.setattr(module, 'get_package_share_directory',
-                        lambda package: '/tmp/lhr_gazebo')
+                        lambda package: str(Path(__file__).parents[1]))
     context = LaunchContext()
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
@@ -336,6 +337,15 @@ def test_process_faults_need_no_rewiring(monkeypatch, fault):
     _, nodes, remaps = _launch(monkeypatch, fault=fault, estimator='ekf')
     assert 'fault_injector' in remaps
     assert all('_raw' not in b for rules in remaps.values() for _, b in rules)
+
+
+@pytest.mark.parametrize('executable', ['mission_manager', 'mission_manager_cpp'])
+def test_mission_kill_finds_either_implementation(executable):
+    # pkill -f searches the whole command line, so mission_impl:=python and
+    # the C++ default (#379) are both killed.
+    command = (f'/ws/install/lhr_mission_manager/lib/lhr_mission_manager/{executable} '
+               '--ros-args -r __node:=mission_manager')
+    assert re.search(FAULTS['mission_kill'].process, command)
 
 
 def test_unknown_fault_fails_the_launch(monkeypatch):

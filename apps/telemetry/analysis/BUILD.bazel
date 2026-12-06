@@ -1,8 +1,16 @@
 # telemetry/analysis/BUILD.bazel
 
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+load("@telemetry_reqs//:requirements.bzl", analysis_requirement = "requirement")
 load("@rules_python//python:pip.bzl", "compile_pip_requirements")
 load("//apps/telemetry:compatibility.bzl", "NOT_WINDOWS")
+
+# The recorded drive paho_testing replays; tests replay it too.
+exports_files(
+    ["database/data/autox_uta_2026-10-17.pb.gz"],
+    visibility = ["//apps/telemetry:__subpackages__"],
+)
 
 # This target bundles all python files in the analysis directory
 # into a library that can be used by other targets (like tests).
@@ -13,6 +21,7 @@ py_library(
     imports = [".", "..", "../.."],
     target_compatible_with = NOT_WINDOWS,
     visibility = ["//visibility:public"],
+    deps = ["//lib/codegen/telemetry:orion_models", "//lib/codegen/telemetry:artemis_models"],
 )
 
 # Platform-aware pip requirements compilation
@@ -28,5 +37,81 @@ compile_pip_requirements(
     requirements_txt = "requirements_lock.txt",
     requirements_windows = "requirements_lock_windows.txt",
     tags = ["manual", "requirements"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_library(
+    name = "query_client",
+    srcs = ["query_client.py"],
+    imports = [".."],
+    deps = [requirement("requests")],
+    visibility = ["//apps/telemetry:__subpackages__"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_library(
+    name = "native_demo",
+    srcs = ["database/native_demo.py"],
+    imports = [".."],
+    data = ["//apps/telemetry/stack/ingest:artemis_pb2", "//lib/codegen/telemetry:storage_contract", "//lib/codegen/telemetry:artemis_schema_contract"],
+    deps = [requirement("paho-mqtt"), requirement("protobuf"), "@lhre_pypi//bazel_runfiles"],
+    visibility = ["//apps/telemetry:__subpackages__"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_binary(
+    name = "publish_demo",
+    srcs = ["database/paho_testing.py"],
+    main = "database/paho_testing.py",
+    deps = [":paho_testing"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_library(
+    name = "paho_testing",
+    srcs = ["database/paho_testing.py", "database/artemis_replay.py"],
+    data = ["database/data/autox_uta_2026-10-17.pb.gz", "//apps/telemetry/stack/ingest:can_packets_pb2"],
+    imports = [".."],
+    deps = [":native_demo", requirement("numpy"), requirement("pandas"), requirement("requests"), analysis_requirement("tqdm")],
+    visibility = ["//apps/telemetry:__subpackages__"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_test(
+    name = "paho_testing_test",
+    srcs = ["database/paho_testing_test.py"],
+    deps = [":paho_testing", "//apps/telemetry/stack/ingest:sensor_decode"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_binary(
+    name = "validate_live_viewer",
+    visibility = ["//apps/telemetry:__subpackages__"],
+    srcs = ["database/validate_live_viewer.py"],
+    main = "database/validate_live_viewer.py",
+    deps = [":query_client", ":native_demo"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_test(
+    name = "query_client_test",
+    srcs = ["query_client_test.py"],
+    deps = [":query_client"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_binary(
+    name = "verify_can_demo",
+    srcs = ["database/verify_can_demo.py"],
+    main = "database/verify_can_demo.py",
+    deps = [":query_client"],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_test(
+    name = "verify_can_demo_test",
+    srcs = ["database/verify_can_demo.py", "database/verify_can_demo_test.py"],
+    main = "database/verify_can_demo_test.py",
+    deps = [":query_client"],
     target_compatible_with = NOT_WINDOWS,
 )

@@ -27,8 +27,14 @@ all three rotation axes, before clustering the accumulated points.
 
 If TF arrives after a cloud, processing retries without blocking ROS
 callbacks. After `transform_wait_sec` the cloud is discarded with a warning;
-there is no fallback to the latest vehicle pose. Newer clouds replace pending
-ones. Nonfinite returns and clouds without a frame or timestamp are rejected.
+there is no fallback to the latest vehicle pose. Up to five clouds wait for
+their TF, and each tick processes the newest one whose TF has arrived and
+drops it and every older one. A newer cloud never replaces a pending one
+outright: the timer runs apart from the scans, and when it fired just after
+each scan, before that scan's pose, a single pending slot dropped every scan
+([#402](https://github.com/LonghornRacingElectric/lhre/issues/402)). With
+that timing each cloud is now processed one tick late. Nonfinite returns and
+clouds without a frame or timestamp are rejected.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
 
@@ -431,6 +437,9 @@ that cone to the same confirmed color and the image is no more than
 match uses the latest LiDAR namespace immediately for boundary colors.
 An absent/invalid camera stream or missing calibration/TF uses LiDAR once the previous usable image
 expires. The processing timer publishes that transition even with no new map.
+Each LiDAR snapshot is republished here as soon as it arrives, whatever the
+camera does: a stopped, late, stale or unmatched camera never holds back new
+cones, which keep their LiDAR namespace.
 Duplicate/older images cannot refresh the timeout. A later matching camera
 observation can restore camera priority without discarding the vote history.
 Physical orange remains recorded on the inspection map, but it never removes

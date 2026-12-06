@@ -16,17 +16,17 @@ export function NewSessionModal({
   onClose,
 }: {
   sources: SourceDef[];
-  defaultCar: "orion" | "angelique";
+  defaultCar: "orion" | "artemis";
   defaultVenue: string;
   defaultDriver: string;
   tireSets?: readonly TireSetOption[];
-  onStart: (draft: { name: string; car: "orion" | "angelique"; driver: string; eventType: string; venue: string; tireSetId: string }) => void;
+  onStart: (draft: { name: string; car: "orion" | "artemis"; driver: string; eventType: string; venue: string; tireSetId: string }) => void;
   onClose: () => void;
 }) {
-  const [car, setCar] = useState<"orion" | "angelique">(defaultCar);
+  const [car, setCar] = useState<"orion" | "artemis">(defaultCar);
   const [tireSetDrafts, setTireSetDrafts] = useState<Record<TireSetCar, string>>(() => ({
     orion: loadTireSetPreference("orion"),
-    angelique: loadTireSetPreference("angelique"),
+    artemis: loadTireSetPreference("artemis"),
   }));
   const [driver, setDriver] = useState(defaultDriver);
   const [eventType, setEventType] = useState<string>(EVENT_TYPES[0]);
@@ -55,7 +55,7 @@ export function NewSessionModal({
           </label>
           <label>
             <span>Car</span>
-            <select value={car} onChange={(e) => setCar(e.target.value as "orion" | "angelique")}>
+            <select value={car} onChange={(e) => setCar(e.target.value as "orion" | "artemis")}>
               {sources.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
           </label>
@@ -108,4 +108,3 @@ export function NewSessionModal({
     </div>
   );
 }
-
