@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { convertSession } from "../../src/lib/driveday/convert";
+import { parseTireData, sampleTireData } from "../../src/lib/driveday/tires";
 import type { SessionExport } from "../../src/lib/driveday/types";
 import { synthSession, TRACK_LEN } from "./fixtures/synth";
 
@@ -40,6 +41,12 @@ describe("convertSession", () => {
 
   it("keeps the energy figures the logger gave", () => {
     expect(timed.map((l) => l.wh)).toEqual(J.laps.map((l) => l.energyWh));
+  });
+
+  it("attaches parsed tire data to the converted run", () => {
+    const session = { ...synthSession({ laps: 3 }), tires: sampleTireData(2) };
+    const converted = convertSession(session, "tires.json");
+    expect(converted[0].D.tires).toEqual(parseTireData(session.tires));
   });
 
   it("rejects a file that is not a session export", () => {
@@ -129,6 +136,27 @@ describe("a session with one course that has no clean lap", () => {
 
   it("fails only when no course has a clean lap", () => {
     expect(() => convertSession({ ...back, laps: missed }, "back.json", [reverse])).toThrow(/No timed lap was a clean single circuit/);
+  });
+});
+
+describe("tire timing across courses", () => {
+  it("keeps untimed tire runs on the session-wide timeline for every course", () => {
+    const forward = synthSession({ laps: 3 });
+    const reverse = synthSession({ laps: 3, startMs: forward.sampleTail.at(-1)!.t + 60_000, sessionId: "sess-reverse" });
+    reverse.sampleTail.forEach((sample) => { sample.lon = 2 * -97.7242 - sample.lon; });
+    const session = {
+      ...forward,
+      laps: [...forward.laps, ...reverse.laps],
+      sampleTail: [...forward.sampleTail, ...reverse.sampleTail],
+      tires: sampleTireData(4),
+    };
+
+    const converted = convertSession(session, "two-courses.json");
+    expect(converted).toHaveLength(2);
+    const runs = converted[0].D.tires!.runs;
+    expect(runs[0].t0).toBe(session.laps[0].startMs);
+    expect(runs.at(-1)!.t1).toBe(session.laps.at(-1)!.endMs);
+    expect(converted[1].D.tires!.runs).toEqual(runs);
   });
 });
 

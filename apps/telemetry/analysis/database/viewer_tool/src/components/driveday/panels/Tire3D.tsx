@@ -109,11 +109,12 @@ const HOME_POS = new THREE.Vector3(12.5, 7, 14.5);
 const HOME_TARGET = new THREE.Vector3(0, 1.4, 0);
 
 /** Flies the camera in to the selected tire (or back out to the whole car), then hands control back to the user. */
-function FlyTo({ selected, spin, onUserMove }: { selected: Corner | null; spin: boolean; onUserMove: () => void }) {
+function FlyTo({ selected, spin, homeRequest, onUserMove }: { selected: Corner | null; spin: boolean; homeRequest: number; onUserMove: () => void }) {
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void; addEventListener: (t: string, f: () => void) => void; removeEventListener: (t: string, f: () => void) => void } | null;
   const camera = useThree((s) => s.camera);
   const goal = useRef({ pos: HOME_POS.clone(), target: HOME_TARGET.clone() });
   const flying = useRef(false);
+  const interacting = useRef(false);
   useEffect(() => {
     if (selected) {
       const [x, y, z] = POS[selected];
@@ -126,13 +127,17 @@ function FlyTo({ selected, spin, onUserMove }: { selected: Corner | null; spin: 
       goal.current = { pos, target: wheel.clone().addScaledVector(right, 0.95) };
     } else goal.current = { pos: HOME_POS.clone(), target: HOME_TARGET.clone() };
     flying.current = true;
-  }, [selected]);
+  }, [selected, homeRequest]);
   useEffect(() => {
     if (!controls) return;
     // A click (on a tire or on empty space) must not stop the turntable; only a real drag, pan or zoom does.
     const from = new THREE.Vector3();
-    const start = () => { flying.current = false; from.copy(camera.position); };
-    const end = () => { if (camera.position.distanceTo(from) > 0.05) onUserMove(); };
+    const targetFrom = new THREE.Vector3();
+    const start = () => { flying.current = false; interacting.current = true; from.copy(camera.position); targetFrom.copy(controls.target); };
+    const end = () => {
+      interacting.current = false;
+      if (camera.position.distanceTo(from) > 0.05 || controls.target.distanceTo(targetFrom) > 0.05) onUserMove();
+    };
     controls.addEventListener("start", start);
     controls.addEventListener("end", end);
     return () => { controls.removeEventListener("start", start); controls.removeEventListener("end", end); };
@@ -141,7 +146,7 @@ function FlyTo({ selected, spin, onUserMove }: { selected: Corner | null; spin: 
     if (!controls) return;
     if (!flying.current) {
       // slow turntable: swing the camera around the car's vertical axis (one place does all the camera moving, so nothing fights)
-      if (spin && !selected) {
+      if (spin && !selected && !interacting.current) {
         const t = controls.target, p = camera.position;
         const a = Math.min(dt, 0.05) * 0.35, c = Math.cos(a), s = Math.sin(a);
         const x = p.x - t.x, z = p.z - t.z;
@@ -161,13 +166,14 @@ function FlyTo({ selected, spin, onUserMove }: { selected: Corner | null; spin: 
 }
 
 /** A simple car, slowly turning, with all four tires. Click a tire and the camera flies in; the stats panel (children) sits over the right side. */
-export function CarStage({ reading, selected, onSelect, children }: { reading: Corners<TireReading>; selected: Corner | null; onSelect: (c: Corner | null) => void; children?: React.ReactNode }) {
+export function CarStage({ reading, selected, onSelect, sample = false, children }: { reading: Corners<TireReading>; selected: Corner | null; onSelect: (c: Corner | null) => void; sample?: boolean; children?: React.ReactNode }) {
   const wrap = useRef<HTMLDivElement>(null);
   const visible = useInView(wrap);
   const gl3 = useContextRecovery();
   const ctl = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const [spin, setSpin] = useState(true);
   const [full, setFull] = useState(false);
+  const [homeRequest, setHomeRequest] = useState(0);
   useEffect(() => {
     const sync = () => setFull(document.fullscreenElement === wrap.current);
     document.addEventListener("fullscreenchange", sync);
@@ -195,13 +201,14 @@ export function CarStage({ reading, selected, onSelect, children }: { reading: C
         <directionalLight position={[-6, 3, -5]} intensity={0.8} color="#88aaff" />
         <mesh rotation-x={-Math.PI / 2} position-y={0.001}><circleGeometry args={[10, 72]} /><meshBasicMaterial color="#8a949f" transparent opacity={0.12} /></mesh>
         <FitView base={34} />
-        <FlyTo selected={selected} spin={spin} onUserMove={() => setSpin(false)} />
+        <FlyTo selected={selected} spin={spin} homeRequest={homeRequest} onUserMove={() => setSpin(false)} />
         <Car />
         {CORNERS.map((c) => <CarWheel key={c} corner={c} reading={reading[c]} selected={selected === c} onSelect={onSelect} />)}
         <OrbitControls ref={ctl} makeDefault enablePan minDistance={2.5} maxDistance={34} maxPolarAngle={Math.PI * 0.495} target={[0, 1.4, 0]} />
       </Canvas>
+      {sample ? <span className="tire-badge tire3d-sample-badge" title="These are sample tire readings.">Sample data</span> : null}
       <div className="tire3d-tools">
-        <button type="button" onClick={() => { onSelect(null); setSpin(true); }}>Whole car</button>
+        <button type="button" onClick={() => { onSelect(null); setHomeRequest((n) => n + 1); setSpin(true); }}>Whole car</button>
         <button type="button" disabled={!!selected} title={selected ? "Go back to the whole car to spin it" : undefined} onClick={() => setSpin((s) => !s)}>{spin && !selected ? "Stop spin" : "Spin"}</button>
         <button type="button" onClick={toggleFull} title={full ? "Exit full screen (Esc)" : "Full screen"}>{full ? "Exit full screen" : "Full screen"}</button>
         <span>click a tire</span>

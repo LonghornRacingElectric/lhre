@@ -82,8 +82,32 @@ export function parseTireData(raw: unknown): TireData | undefined {
     wearEndMm: readCorners(d.wearEndMm, num),
   };
   const hasDay = CORNERS.some((c) => day.shoreStart[c] != null || day.shoreEnd[c] != null || day.wearStartMm[c] != null || day.wearEndMm[c] != null);
-  if (!runs.length && !hasDay) return undefined;
+  const hasRunReadings = runs.some((run) =>
+    [...CORNERS].some((c) => [run.before[c], run.after[c]].some((reading) =>
+      reading.psi != null || reading.temp.inner != null || reading.temp.mid != null || reading.temp.outer != null,
+    )),
+  );
+  if (!hasRunReadings && !hasDay) return undefined;
   return { source: "trackside", runs, day };
+}
+
+function hasCompleteRunTimes(data: TireData): boolean {
+  return data.runs.every((run) => run.t0 != null && run.t1 != null);
+}
+
+/** Keep timed tire runs that overlap this course; untimed data has no course key to filter by. */
+export function tireDataForCourse(data: TireData, start: number, end: number): TireData {
+  if (!hasCompleteRunTimes(data)) return data;
+  return { ...data, runs: data.runs.filter((run) => run.t1! > start && run.t0! < end) };
+}
+
+/** Absolute time at which selecting a run should place the playhead. */
+export function tireRunStart(data: TireData, index: number, dayStart: number, dayEnd: number): number | null {
+  const run = data.runs[index];
+  if (!run || !data.runs.length) return null;
+  return hasCompleteRunTimes(data)
+    ? run.t0!
+    : dayStart + (index / data.runs.length) * (dayEnd - dayStart);
 }
 
 /** Where the playhead is in the tire data: which run, and how far through it (0 to 1).
@@ -91,10 +115,10 @@ export function parseTireData(raw: unknown): TireData | undefined {
 export function tireClock(data: TireData, abs: number, dayStart: number, dayEnd: number): { index: number; progress: number } {
   const n = data.runs.length;
   if (!n) return { index: 0, progress: 0 };
-  if (data.runs.every((r) => r.t0 != null && r.t1 != null)) {
+  if (hasCompleteRunTimes(data)) {
     for (let i = 0; i < n; i++) {
       const { t0, t1 } = data.runs[i];
-      if (abs <= t1! || i === n - 1) return { index: i, progress: abs <= t0! ? 0 : Math.min(1, (abs - t0!) / Math.max(1, t1! - t0!)) };
+      if (abs < t1! || i === n - 1) return { index: i, progress: abs <= t0! ? 0 : Math.min(1, (abs - t0!) / Math.max(1, t1! - t0!)) };
     }
   }
   const f = Math.max(0, Math.min(1, (abs - dayStart) / Math.max(1, dayEnd - dayStart))) * n;
@@ -105,11 +129,21 @@ export function tireClock(data: TireData, abs: number, dayStart: number, dayEnd:
 /** Readings part-way through a run. Tires heat up fast and then level off, so progress is eased. */
 export function liveReadings(run: TireRun, progress: number): Corners<TireReading> {
   const e = 1 - Math.pow(1 - Math.max(0, Math.min(1, progress)), 2);
-  const mix = (a: number | null, b: number | null) => (a != null && b != null ? a + (b - a) * e : b ?? a);
+  const mix = (a: number | null, b: number | null) =>
+    progress <= 0 ? a : progress >= 1 ? b : a != null && b != null ? a + (b - a) * e : b ?? a;
   return corners((c): TireReading => {
     const b = run.before[c], a = run.after[c];
     return { psi: mix(b.psi, a.psi), temp: { inner: mix(b.temp.inner, a.temp.inner), mid: mix(b.temp.mid, a.temp.mid), outer: mix(b.temp.outer, a.temp.outer) } };
   });
+}
+
+export type TireViewMode = "timeline" | "before" | "after";
+
+/** Read one run at its start, end, or interpolated timeline position. */
+export function tireReadings(run: TireRun, progress: number, mode: TireViewMode): Corners<TireReading> {
+  if (mode === "before") return run.before;
+  if (mode === "after") return run.after;
+  return liveReadings(run, progress);
 }
 
 export type InsightLevel = "info" | "warn";

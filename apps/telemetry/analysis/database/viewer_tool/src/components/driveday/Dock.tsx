@@ -18,6 +18,8 @@ import { AlertsPanel, DebriefPanel, NotesPanel, SetupPanel } from "./panels/Text
 import { TiresPanel } from "./panels/TiresPanel";
 import { TracePanel } from "./panels/TracePanel";
 import { DrivingReviewPanel, QualityPanel, ReportPanel, SetupComparePanel } from "./panels/ReviewPanels";
+import { Button } from "@/components/ui/button";
+import { ArrowLeftRight } from "lucide-react";
 
 interface PanelDef {
   id: string;
@@ -55,6 +57,7 @@ const LEAVES: PanelDef[] = [
   { id: "alerts", chip: "Alerts", title: "Limit alerts", body: <AlertsPanel /> },
 ];
 
+<<<<<<< HEAD
 /** Related views shown together in one window, stacked so everything is visible at once. Each section can be collapsed. */
 interface MergeDef { id: string; chip: string; title: string; members: { id: string; label: string; open?: boolean }[] }
 const MERGES: MergeDef[] = [
@@ -84,6 +87,20 @@ const PANELS: PanelDef[] = [
 ];
 /** What the search box matches on: the panel name plus the names of everything merged into it. */
 const KEYWORDS = new Map<string, string>(MERGES.map((m) => [m.id, m.members.map((x) => x.label + " " + leafOf(x.id).chip).join(" ")]));
+=======
+export const DOCK_PANEL_IDS = PANELS.map((panel) => panel.id);
+
+export function restoreOpenPanels(stored: string[] | null, saved: string | null): string[] {
+  const initial = stored ?? (saved ? [saved === "video" ? "laps" : saved] : []);
+  const valid = [...new Set(initial)].filter((id) => DOCK_PANEL_IDS.includes(id));
+  return valid.length || !initial.includes("replay3d") ? valid : ["driver"];
+}
+
+export function toggleOpenPanel(current: string[], id: string): string[] {
+  if (!DOCK_PANEL_IDS.includes(id)) return current;
+  return current.includes(id) ? current.filter((value) => value !== id) : [...current, id];
+}
+>>>>>>> 32ffd1b6bc4b2607e42b885180475603cd8d7362
 
 /** Independent analysis panels share one playback clock. */
 export function Dock() {
@@ -93,9 +110,14 @@ export function Dock() {
   useUi(p);
   const [open, setOpen] = useState<string[]>(() => {
     const saved = lsGet<string | null>("panel", "driver");
+<<<<<<< HEAD
     const stored = lsGet<string[]>("panels", saved ? [saved === "video" ? "laps" : saved] : []);
     const valid = [...new Set(stored.map(topId))].filter(id => PANELS.some(panel => panel.id === id));
     return valid.length || !stored.includes("replay3d") ? valid : ["driver"];
+=======
+    const stored = lsGet<string[] | null>("panels", null);
+    return restoreOpenPanels(stored, saved);
+>>>>>>> 32ffd1b6bc4b2607e42b885180475603cd8d7362
   });
   useEffect(() => {
     const select = (event: Event) => {
@@ -125,8 +147,12 @@ export function Dock() {
   }, [maxOpen]);
   const toggle = (id: string) => {
     setOpen(current => {
+<<<<<<< HEAD
       let next = current.includes(id) ? current.filter(value => value !== id) : [...current, id];
       if (next.length > maxOpen) next = next.slice(next.length - maxOpen); // the oldest panel makes room
+=======
+      const next = toggleOpenPanel(current, id);
+>>>>>>> 32ffd1b6bc4b2607e42b885180475603cd8d7362
       lsSet("panels", next); lsSet("panel", next[0] ?? null); return next;
     }); p.schedule(true);
   };
@@ -135,7 +161,7 @@ export function Dock() {
     return d.chip;
   };
   const chip = (d: PanelDef) => (
-    <button key={d.id} className="chip" type="button" aria-pressed={open.includes(d.id)} onClick={() => toggle(d.id)}>{label(d)}</button>
+    <Button variant="tab" size="ctl" key={d.id} type="button" aria-pressed={open.includes(d.id)} onClick={() => toggle(d.id)}>{label(d)}</Button>
   );
   const selected = open.map(id => PANELS.find(d => d.id === id)!).filter(Boolean);
 
@@ -160,6 +186,7 @@ export function Dock() {
     <aside className="dock" aria-label="Panels" ref={dockRef}>
       <div className="chips" id="chips">
         {[...new Set([...MAIN, ...open.filter(id => PANELS.some(panel => panel.id === id))])].map((id) => chip(PANELS.find((d) => d.id === id)!))}
+<<<<<<< HEAD
         <button className="chip" type="button" aria-label="Arrange analysis panels side by side" aria-pressed={axis === "horizontal"} onClick={() => changeAxis(axis === "horizontal" ? "vertical" : "horizontal")}>⇄</button>
         <span className="panel-search">
           <input type="search" value={query} placeholder="Find panel…" aria-label="Search panels" onChange={(e) => setQuery(e.target.value)}
@@ -168,6 +195,9 @@ export function Dock() {
             {matches.map((d) => <li key={d.id}><button type="button" role="option" aria-selected="false" onClick={() => openMatch(d.id)}>{d.chip}</button></li>)}
           </ul> : query.trim() ? <ul><li className="none">No panel matches</li></ul> : null}
         </span>
+=======
+        <Button variant="tab" size="ctl" type="button" aria-label="Arrange analysis panels side by side" aria-pressed={axis === "horizontal"} onClick={() => changeAxis(axis === "horizontal" ? "vertical" : "horizontal")}><ArrowLeftRight aria-hidden="true" /></Button>
+>>>>>>> 32ffd1b6bc4b2607e42b885180475603cd8d7362
         <Menu label={p.analysis.alerts.length ? "More •" : "More"} chip wide>
           {PANELS.filter((d) => !MAIN.includes(d.id) && !open.includes(d.id)).map(chip)}
         </Menu>

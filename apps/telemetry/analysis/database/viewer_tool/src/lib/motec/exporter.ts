@@ -10,12 +10,8 @@ import { applyChannelChart, ChannelChartStore, TrackStore } from "./stores";
 import { TelemetryService } from "./telemetry";
 import type { ExportRequest, ExportResponse } from "./types";
 import { buildZip } from "./zip";
+import { safeExportName } from "./names";
 
-const SAFE_NAME_RE = /[^A-Za-z0-9_.-]+/g;
-
-function safeName(value: string): string {
-  return (value.replace(SAFE_NAME_RE, "_").replace(/^_+|_+$/g, "")) || "export";
-}
 
 function stampUtc(ms: number, withTime: boolean): string {
   const d = new Date(ms);
@@ -90,7 +86,7 @@ export class Exporter {
       applyChannelChart(log, channelChart);
       log.resample(request.frequency_hz ?? null);
 
-      const stem = safeName(`${vehicleName}__${stampUtc(segment.start_ms, true)}__part${index}`);
+      const stem = safeExportName(`${vehicleName}__${stampUtc(segment.start_ms, true)}__part${index}`);
       const segMeta = { ...(request.metadata || {}), ...(segment.metadata || {}) };
       const metadata: Record<string, string> = {
         vehicle_id: vehicleName,
@@ -187,8 +183,8 @@ export class Exporter {
   private async exportId(request: ExportRequest): Promise<string> {
     const firstStart = Math.min(...request.segments.map((s) => s.start_ms));
     const exportDate = stampUtc(firstStart, false);
-    const vehicle = safeName((request.metadata?.vehicle_id) || (request.car.charAt(0).toUpperCase() + request.car.slice(1)));
-    const base = safeName(`${vehicle}__${exportDate}`);
+    const vehicle = safeExportName((request.metadata?.vehicle_id) || (request.car.charAt(0).toUpperCase() + request.car.slice(1)));
+    const base = safeExportName(`${vehicle}__${exportDate}`);
     let candidate = base;
     let index = 2;
     const exists = async (name: string) =>

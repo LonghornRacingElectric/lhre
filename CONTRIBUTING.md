@@ -32,14 +32,16 @@ everywhere.
   out of every review. Its repo settings live in
   [`.coderabbit.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.coderabbit.yaml);
   everything else follows the org's CodeRabbit settings.
-- Every PR, every push to `main` and a weekly run use
+- Every PR, pushes to `main` and `vms/telemetry-pdr`, and a weekly run use
   [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
   Its `Changes` job finds which areas the change touches. Each area's job
   runs only when its paths changed: Bazel build and test on Linux and
   Windows, simulation, FourPost, autonomy (colcon, outside Bazel per
-  [ADR-009](docs/architecture/009-autonomy-outside-bazel.md)), BEVO, docs
-  and telemetry (images and Docker Compose integration tests). The format
-  check always runs.
+  [ADR-009](docs/architecture/009-autonomy-outside-bazel.md)), BEVO, docs,
+  telemetry (images and Docker Compose integration tests) and the
+  telemetry viewer. A change to the viewer's npm app alone runs only the
+  viewer's job. The format check always runs. Which paths run which job is
+  in [tools/ci](tools/ci/README.md).
 - `All checks passed` is the one required check. It fails if any job failed or
   was cancelled, or if `Changes` failed. Its run page shows a table of
   every job's result.
@@ -66,6 +68,8 @@ bazel run //tools/format
 ```
 
 which rewrites every tracked C/C++ file with the hermetic clang-format.
+Autonomy C++ is the exception: it follows ROS 2's style and `colcon test`
+checks it (see [lhr_cpp](autonomy/ros2/src/lhr_cpp/README.md#lint)).
 Generated code under `boards/*/Core/` is excluded — never hand-format (or
 hand-edit) it.
 

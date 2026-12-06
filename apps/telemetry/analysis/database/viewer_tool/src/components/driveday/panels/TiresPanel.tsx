@@ -9,16 +9,19 @@ import {
   delta,
   heatHsl,
   innerOuterSpread,
-  liveReadings,
   meanTemp,
   sampleTireData,
   tireClock,
+  tireDataForCourse,
+  tireRunStart,
   tireInsights,
+  tireReadings,
   type Corner,
   type Corners,
   type TireData,
   type TireReading,
   type TireRun,
+  type TireViewMode,
 } from "@/lib/driveday/tires";
 
 /* Colour of a tread temperature: cool blue, through yellow, to hot red over a typical working range. */
@@ -218,17 +221,20 @@ export function TiresPanel() {
   const real = p.session.D.tires;
   const data = useMemo(() => real ?? sampleTireData(), [real]);
   const [pick, setPick] = useState<Corner | null>(null);
-  const runs = data.runs;
-  const clock = useTireClock(p, data, true);
+  const [viewMode, setViewMode] = useState<TireViewMode>("timeline");
+  const courseData = useMemo(() => tireDataForCourse(data, p.T0, p.T0 + p.TD), [data, p.T0, p.TD]);
+  const runs = courseData.runs;
+  const clock = useTireClock(p, courseData, true);
   const runIndex = Math.min(clock.index, runs.length - 1);
   const run = runs[runIndex];
   const progress = clock.progress;
-  const shownAll = useMemo(() => (run ? liveReadings(run, progress) : null), [run, progress]);
+  const shownAll = useMemo(() => (run ? tireReadings(run, progress, viewMode) : null), [run, progress, viewMode]);
   const dayFrac = Math.min(1, (runIndex + progress) / Math.max(1, runs.length));
   const seekRun = (i: number) => {
     const r = runs[i];
     if (!r) return;
-    p.setT(r.t0 != null ? r.t0 - p.T0 : (i / runs.length) * p.TD);
+    const start = tireRunStart(courseData, i, p.T0, p.T0 + p.TD);
+    if (start != null) p.setT(start - p.T0);
   };
   return (
     <div className="tires">
@@ -244,14 +250,22 @@ export function TiresPanel() {
                 {runs.map((r, i) => <option key={r.run} value={i}>{r.label || "Run " + r.run}</option>)}
               </select>
             </label>
+            <label className="tire-runsel">
+              <span>Readings</span>
+              <select value={viewMode} onChange={(e) => setViewMode(e.target.value as TireViewMode)} aria-label="Tire reading view">
+                <option value="timeline">Timeline</option>
+                <option value="before">Before</option>
+                <option value="after">After</option>
+              </select>
+            </label>
             <span className="tire-prog" title={"Playhead is " + Math.round(progress * 100) + "% through this run"}><i style={{ width: Math.round(progress * 100) + "%" }} /></span>
             <span className="tire-legend-inline" title="Tread temperature, cool to hot. Inner is the edge facing the car.">
               <i style={{ background: heat(30) }}>30</i><i style={{ background: heat(60) }}>60</i><i style={{ background: heat(90) }}>90 °C</i>
             </span>
           </div>
           <div className="tire-carview">
-            <CarStage reading={shownAll} selected={pick} onSelect={setPick}>
-              {pick ? <TireHud key={pick} corner={pick} data={data} runIndex={runIndex} shown={shownAll[pick]} live dayFrac={dayFrac} onClose={() => setPick(null)} /> : null}
+            <CarStage reading={shownAll} selected={pick} onSelect={setPick} sample={data.source === "sample"}>
+              {pick ? <TireHud key={pick} corner={pick} data={data} runIndex={runIndex} shown={shownAll[pick]} live={viewMode === "timeline"} dayFrac={dayFrac} onClose={() => setPick(null)} /> : null}
             </CarStage>
             <div className="tire-pickbar" role="group" aria-label="Select a tire">
               {CORNERS.map((c) => {

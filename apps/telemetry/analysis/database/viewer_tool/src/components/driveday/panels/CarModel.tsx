@@ -107,6 +107,7 @@ function Car() {
     }, undefined, () => {});
     return () => { alive = false; };
   }, []);
+  useEffect(() => () => { face?.dispose(); }, [face]);
   const art = useMemo(() => ({
     texasFront: label("TEXAS", { bg: BLACK, fg: CREAM, size: 96, spacing: 14 }),
     goFast: label("GO FAST", { bg: ORANGE, fg: CREAM, size: 92, spacing: 8 }),
@@ -114,6 +115,16 @@ function Car() {
     texasSide: label("TEXAS", { fg: CREAM, size: 100, spacing: 10 }),
     hundred: label("100", { w: 256, h: 128, fg: "#ffffff", size: 100, spacing: 2 }),
   }), []);
+  const artMounted = useRef(false);
+  useEffect(() => {
+    artMounted.current = true;
+    return () => {
+      artMounted.current = false;
+      queueMicrotask(() => {
+        if (!artMounted.current) Object.values(art).forEach((texture) => texture.dispose());
+      });
+    };
+  }, [art]);
   const nose: [number, number][] = [[-4.7, FLOOR], [-4.7, 0.95], [-4.35, 1.2], [-2.2, 1.55], [-0.2, 1.8], [-0.2, FLOOR]];
   const tub: [number, number][] = [[-0.2, FLOOR], [-0.2, 1.8], [0.0, 1.8], [0.0, FLOOR]];
   const seatBack: [number, number][] = [[0.0, FLOOR], [0.0, 1.9], [1.35, 2.05], [1.5, FLOOR]];

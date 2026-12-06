@@ -16,6 +16,7 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch.utilities.type_utils import coerce_to_type
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_cpp.impl_switch import impl_argument, impl_executable
 from lhr_trackgen.publish_cones import GENERATORS
 from lhr_vehicle import load_vehicle
 import numpy as np
@@ -145,6 +146,16 @@ def _launch_sim(context):
     def value(name):
         return LaunchConfiguration(name).perform(context)
 
+    if 'skidpad' in (value('track_style'), value('mission')):
+        # The skidpad drives the rules geometry with the skidpad planner in
+        # place of track_builder, and only the Gazebo launch starts it. Here
+        # the builder would pair the figure eight's rings into a nonsense
+        # centerline and the mission manager would never get a layout to
+        # count laps in, so the run could never finish.
+        raise ValueError(
+            'skidpad runs in the Gazebo stack only: use '
+            './scripts/run_gazebo_demo.sh track_style:=skidpad '
+            '(lhr_gazebo README, Skidpad)')
     x, y, yaw = (float(value(name)) for name in ('init_x', 'init_y', 'init_yaw'))
     if value('start_on_track') == 'true' and value('track_style') != 'acceleration':
         left, right = GENERATORS.get(value('track_style'), GENERATORS['autocross'])(
@@ -322,13 +333,15 @@ def generate_launch_description():
     mission_arg = DeclareLaunchArgument(
         'mission', default_value='autocross',
         description='Mission: inspection | manual | ebs_test '
-                    '| acceleration | skidpad | autocross')
+                    '| acceleration | autocross (skidpad is Gazebo-only)')
     auto_go_arg = DeclareLaunchArgument(
         'auto_go', default_value='true',
         description='Auto-transition READY -> DRIVING after hold time')
     ready_hold_arg = DeclareLaunchArgument(
         'ready_hold_sec', default_value='5.0',
         description='Seconds to hold in READY before auto-go')
+    # The C++ port (#379) by default; python runs the node it replaced.
+    mission_impl_arg = impl_argument('mission', default='cpp')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',
@@ -402,6 +415,7 @@ def generate_launch_description():
                 "' == 'acceleration' else 'true'"
             ])),
         auto_go_arg,
+        mission_impl_arg,
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -562,9 +576,13 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('enable_metrics')),
     )
 
+    # lhr_cpp's switch: both take the same node name, topics and parameters.
+    _, mission_executable = impl_executable(
+        'mission', ('lhr_mission_manager', 'mission_manager'),
+        ('lhr_mission_manager', 'mission_manager_cpp'))
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable='mission_manager',
+        executable=mission_executable,
         name='mission_manager',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),

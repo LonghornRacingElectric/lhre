@@ -48,12 +48,16 @@ export interface Preset {
   weights?: Record<string, number>;
 }
 
+/** A user-saved layout keeps every panel position and size. */
+export type WorkspaceSnapshot = WorkspaceLayout;
+
 export const MIN_COLS = 1;
 export const MAX_COLS = 4;
 export const MIN_WEIGHT = 0.4;
 export const MAX_WEIGHT = 60;
 export const STORAGE_LAYOUT = "tlw:layout:v6";
 export const STORAGE_PRESETS = "tlw:presets:v6";
+export const STORAGE_SNAPSHOTS = "tlw:snapshots:v1";
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
@@ -142,6 +146,36 @@ export function applyPreset(layout: WorkspaceLayout, preset: Preset, defs: Panel
     order: [...show, ...rest],
     panels,
   };
+}
+
+export function captureSnapshot(layout: WorkspaceLayout): WorkspaceSnapshot {
+  return JSON.parse(JSON.stringify(layout)) as WorkspaceSnapshot;
+}
+
+export function restoreSnapshot(snapshot: WorkspaceSnapshot, defs: PanelDef[]): WorkspaceLayout {
+  return restoreLayout(snapshot, defs);
+}
+
+export function showPanel(layout: WorkspaceLayout, id: string): WorkspaceLayout {
+  const panel = layout.panels[id];
+  if (!panel || panel.visible) return layout;
+  return { ...layout, panels: { ...layout.panels, [id]: { ...panel, visible: true } } };
+}
+
+export function clampFloatingPanels(layout: WorkspaceLayout, viewportWidth: number, viewportHeight: number): WorkspaceLayout {
+  let changed = false;
+  const panels = { ...layout.panels };
+  for (const [id, panel] of Object.entries(layout.panels)) {
+    if (!panel.floating) continue;
+    const width = Math.min(panel.width, viewportWidth - 16);
+    const x = Math.max(8, Math.min(panel.x, viewportWidth - width - 8));
+    const y = Math.max(8, Math.min(panel.y, viewportHeight - 80));
+    if (width !== panel.width || x !== panel.x || y !== panel.y) {
+      panels[id] = { ...panel, width, x, y };
+      changed = true;
+    }
+  }
+  return changed ? { ...layout, panels } : layout;
 }
 
 /** Put `id` just before `target`, in target's column. */

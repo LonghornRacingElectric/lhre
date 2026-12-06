@@ -9,7 +9,7 @@ import { Session } from "@/lib/driveday/session";
 import { loadUserState, lsDel, lsGet, lsSet, metaOf, runStore, saveUserState, storageProblem } from "@/lib/driveday/storage";
 import { isConeLabel, seedFlags, type RunListEntry, type SessionExport } from "@/lib/driveday/types";
 import { defaultUnits } from "@/lib/driveday/units";
-import { ImportMenu, Header, type Theme } from "./Header";
+import { ImportMenu, Header, TracksideBackLink, type Theme } from "./Header";
 import { Workspace } from "./Workspace";
 import { PlayerCtx, ToastProvider, useToast } from "./context";
 
@@ -208,6 +208,7 @@ function Shell() {
         {ready && !player && !current && (
           <div className="welcome">
             <div>
+              <TracksideBackLink />
               <h2>Give LAPDOG a lap to follow.</h2>
               <p>Choose a drive day from the database, or import a Trackside Live session export. LAPDOG keeps your runs in this browser, ready for the next debrief.</p>
               <ImportMenu onDb={(day) => void importDb(day)} onJson={() => file.current?.click()} onCache={() => void importCache()} />

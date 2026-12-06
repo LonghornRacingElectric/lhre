@@ -2024,7 +2024,7 @@ textarea:focus-visible,
    The left column sets the height; the stats and controls columns grow into it
    instead of leaving empty bands above and below. */
 @media (min-width: 1025px) {
-  .liveHero { grid-template-columns: minmax(400px, 1.5fr) minmax(380px, 1.3fr) minmax(210px, 0.5fr); align-items: stretch; }
+  .liveHero { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(180px, 0.5fr); align-items: stretch; }
   .heroMessages { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .heroMessages::-webkit-scrollbar { display: none; }
   .heroMsgBtn { white-space: nowrap; flex: 0 0 auto; }
@@ -2040,7 +2040,7 @@ textarea:focus-visible,
   .heroMetricStrip { grid-column: 1; grid-row: 2; }
   .heroFlags, .heroFlagsHint { grid-column: 2; grid-row: 2; }
   .liveControlOpts { grid-column: 3; grid-row: 2; justify-content: flex-end; }
-  .heroFlagStatus { grid-column: 1 / -1; grid-row: 3; }
+  .heroFlagStatus { grid-column: 1 / -1; grid-row: auto; }
 
   /* Controls: the big buttons share the full height. */
   .liveControls { display: flex; flex-direction: column; align-self: stretch; gap: 6px; }

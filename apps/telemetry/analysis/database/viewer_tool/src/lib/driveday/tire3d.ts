@@ -5,7 +5,7 @@
    Tread colour comes from the inner / middle / outer temperatures; a gauge ring on the outer face shows pressure. */
 
 import * as THREE from "three";
-import { heatHsl, meanTemp, type Corner, type TireTemps } from "./tires";
+import { heatHsl, type Corner, type TireTemps } from "./tires";
 
 export const TIRE_RADIUS = 1;
 const W = 0.62; // overall width
@@ -70,8 +70,16 @@ function treadTexture(): THREE.CanvasTexture {
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** Temperature at position u across the tread, -1 = outer edge, +1 = inner edge. */
-function tempAt(u: number, t: [number, number, number]): number {
+function tempAt(u: number, t: [number | null, number | null, number | null]): number | null {
   const [outer, mid, inner] = t;
+  if (u <= -0.67) return outer;
+  if (u >= 0.67) return inner;
+  if (u < 0) return outer != null && mid != null ? outer + (mid - outer) * smooth((u + 0.67) / 0.67) : null;
+  return mid != null && inner != null ? mid + (inner - mid) * smooth(u / 0.67) : null;
+}
+
+function mixAt(u: number, values: [number, number, number]): number {
+  const [outer, mid, inner] = values;
   if (u <= -0.67) return outer;
   if (u >= 0.67) return inner;
   if (u < 0) return outer + (mid - outer) * smooth((u + 0.67) / 0.67);
@@ -169,10 +177,13 @@ export function buildTire(corner: Corner, accent = "#4aa3ff"): TireRig {
   group.add(sel);
 
   /* colours: [outer, mid, inner] current and target, eased in tick() */
-  const fallback = 30;
-  let shown: [number, number, number] = [fallback, fallback, fallback];
-  let goal: [number, number, number] = [fallback, fallback, fallback];
+  let shown: [number | null, number | null, number | null] = [null, null, null];
+  let goal: [number | null, number | null, number | null] = [null, null, null];
+  let shownMix: [number, number, number] = [0, 0, 0];
+  let goalMix: [number, number, number] = [0, 0, 0];
   const colorOf = new THREE.Color();
+  const neutralColor = new THREE.Color().setHSL(215 / 360, 8 / 100, 30 / 100);
+  const wallColor = new THREE.Color(0x0c0e11);
   const geometries: { geo: THREE.BufferGeometry; wall: boolean }[] = [
     { geo: treadGeo, wall: false },
     { geo: wallL, wall: true },
@@ -187,10 +198,13 @@ export function buildTire(corner: Corner, accent = "#4aa3ff"): TireRig {
         const u = Math.max(-1, Math.min(1, (innerSign * y) / (W / 2)));
         const [h, s, l] = heatHsl(tempAt(u, shown));
         colorOf.setHSL(h / 360, s / 100, l / 100);
+        if (mixAt(u, shownMix) < 1) {
+          colorOf.lerp(neutralColor, 1 - mixAt(u, shownMix));
+        }
         if (wall) {
           // sidewalls stay dark rubber with only a hint of the heat beneath
           colorOf.multiplyScalar(0.32);
-          colorOf.lerp(new THREE.Color(0x0c0e11), 0.45);
+          colorOf.lerp(wallColor, 0.45);
         }
         col.setXYZ(i, colorOf.r, colorOf.g, colorOf.b);
       }
@@ -199,16 +213,18 @@ export function buildTire(corner: Corner, accent = "#4aa3ff"): TireRig {
   };
   recolor();
 
-  const zonesOf = (t: TireTemps): [number, number, number] => {
-    const m = meanTemp(t) ?? fallback;
-    return [t.outer ?? m, t.mid ?? m, t.inner ?? m];
-  };
+  const zonesOf = (t: TireTemps): [number | null, number | null, number | null] => [t.outer, t.mid, t.inner];
 
   return {
     group,
     setTemps(t, snap = false) {
-      goal = zonesOf(t);
-      if (snap) { shown = [...goal]; recolor(); }
+      const next = zonesOf(t);
+      goal = next;
+      goalMix = next.map((value) => value == null ? 0 : 1) as [number, number, number];
+      for (let i = 0; i < 3; i++) {
+        if (snap || (shown[i] == null && next[i] != null)) shown[i] = next[i];
+      }
+      if (snap) { shownMix = [...goalMix]; recolor(); }
     },
     /** Pressure is shown as a number in the UI, so there is nothing to draw on the tire. Kept so callers need not change. */
     setPsi() {},
@@ -218,8 +234,15 @@ export function buildTire(corner: Corner, accent = "#4aa3ff"): TireRig {
       const k = 1 - Math.exp(-dt * 5);
       let moved = 0;
       for (let i = 0; i < 3; i++) {
-        const d = goal[i] - shown[i];
-        if (Math.abs(d) > 0.05) { shown[i] += d * k; moved++; } else shown[i] = goal[i];
+        const mixDelta = goalMix[i] - shownMix[i];
+        if (Math.abs(mixDelta) > 0.01) { shownMix[i] += mixDelta * k; moved++; } else shownMix[i] = goalMix[i];
+        if (goal[i] == null) {
+          if (shown[i] != null) { shown[i] = null; moved++; }
+          continue;
+        }
+        if (shown[i] == null) { shown[i] = goal[i]!; moved++; continue; }
+        const d = goal[i]! - shown[i]!;
+        if (Math.abs(d) > 0.05) { shown[i] = shown[i]! + d * k; moved++; } else shown[i] = goal[i];
       }
       if (moved) recolor();
     },
