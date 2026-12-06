@@ -1,6 +1,7 @@
 #include "lhr_safety/safety_shell.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <lhr_vehicle/vehicle.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -105,10 +106,11 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
   // less fires back to back, and a spinning node keeps its heartbeat going
   // instead of falling silent. So the rate stays from 10 Hz to 1 kHz (half
   // to 50 times the default), and a typo fails here, which also keeps the
-  // nanosecond period below cast to int64 far inside its range.
+  // nanosecond period below cast to int64 far inside its range. NaN fails
+  // every comparison, so it needs the finite check of its own.
   constexpr double kMinRateHz = 10.0;
   constexpr double kMaxRateHz = 1000.0;
-  if (!(rate_hz >= kMinRateHz && rate_hz <= kMaxRateHz)) {
+  if (!std::isfinite(rate_hz) || rate_hz < kMinRateHz || rate_hz > kMaxRateHz) {
     throw std::invalid_argument("rate_hz must be from 10 Hz to 1 kHz");
   }
   const double period_ns = 1.0 / rate_hz * 1e9;
