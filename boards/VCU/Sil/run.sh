@@ -63,14 +63,11 @@ if [[ "$mode" == view ]]; then
   exit 0
 fi
 
-free_kb="$(df -Pk "$here" | awk 'NR == 2 { print $4 }')"
-((free_kb > min_free_gb * 1024 * 1024)) ||
-  die "less than ${min_free_gb} GB free; the Bazel cache needs room (docker system df shows what to prune)"
-
 # One cache per host user: a volume's files belong to whoever created it.
+cache_volume="lhre-sil-bazel-$(id -u)"
 mounts=(
   -v "$repo:/work/lhre:ro"
-  -v "lhre-sil-bazel-$(id -u):/home/dev/.cache/bazel"
+  -v "$cache_volume:/home/dev/.cache/bazel"
   -v "lhre-sil-bazelisk-$(id -u):/home/dev/.cache/bazelisk"
 )
 fmu_in_container=""
@@ -87,6 +84,26 @@ docker build --quiet --tag "$image" \
   --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
   --file "$here/Dockerfile" "$here/host" >/dev/null ||
   die "the SIL image did not build (rerun without --quiet in run.sh to see why)"
+
+# The Bazel cache is in a Docker volume. Measure the disk that holds it from
+# a container that mounts it at the same path as the build, so a new volume
+# gets the same owner. On macOS, that disk is a disk image in Docker's VM.
+# The image grows into the free space of the Mac's disk, and a full Mac disk
+# stops the VM. So on macOS, measure the Mac's disk too.
+available_kb() { awk 'NR == 2 && $4 ~ /^[0-9]+$/ { print $4 }'; }
+need_room() {
+  local kb
+  kb="$(docker run --rm --entrypoint df -v "$cache_volume:/home/dev/.cache/bazel" "$image" \
+    -Pk /home/dev/.cache/bazel | available_kb)" && [[ -n "$kb" ]] ||
+    die "cannot measure the free space for the Bazel cache volume $cache_volume"
+  ((kb > min_free_gb * 1024 * 1024)) ||
+    die "less than ${min_free_gb} GB free on Docker's disk, which holds the Bazel cache volume $cache_volume (docker system df shows what to prune)"
+  [[ "$(uname -s)" == Darwin ]] || return 0
+  kb="$(df -Pk "$HOME" | available_kb)"
+  ((kb > min_free_gb * 1024 * 1024)) ||
+    die "less than ${min_free_gb} GB free on this Mac's disk, which Docker's disk image grows into"
+}
+need_room
 
 if [[ "$mode" == test ]]; then
   exec docker run --rm "${mounts[@]}" -e VCU_SIL_FMU="$fmu_in_container" \
