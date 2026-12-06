@@ -31,6 +31,7 @@ class Fault(IntEnum):
     IMU_STALE = 8
     WHEEL_STALE = 9
     MISSION_STALE = 10
+    PERCEPTION_STALE = 11
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,15 @@ class SafetyConfig:
     monitor_wheels: bool = True
     # Three missed frames at 10 Hz. One late frame is normal jitter.
     lidar_timeout_s: float = 0.3
+    # The planner's cone map (the detector's, or fusion's when it runs) must
+    # keep advancing while the LiDAR feeds it. Sim v2's odom_nan_v8_r2 drove
+    # 5 s on a frozen map, then stopped where its stale path ended. Off for
+    # a stack whose planner does not read the LiDAR map.
+    monitor_perception: bool = True
+    # How long clouds may keep arriving while the cone map stands still.
+    # Counted against the newest cloud, so a LiDAR gap, LIDAR_STALE's to
+    # judge, never adds to it. Healthy Sim v2 runs lag at most 0.2 s.
+    perception_timeout_s: float = 1.0
     # The EKF and the Gazebo bridge both publish odom at 50 Hz or more.
     odom_timeout_s: float = 0.25
     # The IMU runs at 100 Hz and the wheel speeds at 50 Hz in Gazebo.
@@ -119,6 +129,10 @@ class SafetyMonitor:
         self._last_wheels: Optional[float] = None
         self._last_mission: Optional[float] = None
         self._mission_armed = False
+        self._driving = False
+        # When the planner's cone map last advanced, and its newest stamp.
+        self._last_cone_map: Optional[float] = None
+        self._cone_map_stamp: Optional[float] = None
         # Forward speed from the odometry, for the yaw-rate rule on the gyro.
         self._forward: Optional[float] = None
         self._pose: Optional[tuple] = None
@@ -156,10 +170,24 @@ class SafetyMonitor:
     def on_wheels(self, now: float):
         self._last_wheels = now
 
-    def on_mission(self, now: float, armed: bool):
+    def on_mission(self, now: float, armed: bool, driving: bool = False):
         """Feed one mission status; armed means READY or DRIVING."""
         self._last_mission = now
         self._mission_armed = armed
+        self._driving = driving
+
+    def on_cone_map(self, now: float, stamp: Optional[float]):
+        """
+        Feed one planner cone map: its newest marker stamp, None without cones.
+
+        The stamp is when the detector built the map, which fusion keeps when
+        it relays it, so only a new map advances it: fusion's timer
+        republishing the same map does not.
+        """
+        if stamp is None or not stamp > 0.0 or stamp == self._cone_map_stamp:
+            return
+        self._cone_map_stamp = stamp
+        self._last_cone_map = now
 
     def on_command(self, now: float, steering_angle: float):
         self._last_cmd = now
@@ -259,6 +287,14 @@ class SafetyMonitor:
         # time in the future. Treat that as stale, not as perfectly fresh.
         return math.inf if age < 0 else age
 
+    def _perception_lag(self, now: float) -> float:
+        """How long the cone map has stood still while the LiDAR kept arriving."""
+        map_age = self._age(self._last_cone_map, now)
+        if not self._config.monitor_lidar or self._last_lidar is None:
+            return map_age
+        # check() reports a stale LiDAR first, so the cloud's age is finite.
+        return map_age - self._age(self._last_lidar, now)
+
     def check(self, now: float) -> Fault:
         """Return the highest-priority fault right now, or NONE."""
         cfg = self._config
@@ -289,6 +325,11 @@ class SafetyMonitor:
         if (cfg.monitor_lidar
                 and self._age(self._last_lidar, now) > cfg.lidar_timeout_s):
             return Fault.LIDAR_STALE
+        # Only while DRIVING: a map that never came or stopped before the car
+        # moves would otherwise withhold the heartbeat READY waits for.
+        if (cfg.monitor_perception and self._driving
+                and self._perception_lag(now) > cfg.perception_timeout_s):
+            return Fault.PERCEPTION_STALE
         if outside:
             return Fault.GEOFENCE
         if cfg.require_steer_measurement or self._last_steer_measured is not None:

@@ -1,6 +1,6 @@
 // Shared types for the MoTeC exporter (mirrors the reference pydantic models).
 
-export type CarId = "orion" | "angelique";
+export type CarId = "orion" | "artemis";
 
 export type ChannelDef = {
   key: string;
@@ -114,7 +114,8 @@ export type LiveSample = {
 };
 
 export type LiveStreamEvent =
-  | { type: "status"; ok: boolean; topic: string; transport?: KafkaTransport; message: string; detail?: string }
+  | { type: "latest"; topic: string; sample: LiveSample; field_times_ms: Record<string, number>; evaluated_at_ms: number; coverage: "merged" | "persisted_only"; live?: import("../query/client").GatewayLiveStatus }
+  | { type: "status"; recoverable?: boolean; ok: boolean; topic: string; transport?: KafkaTransport; message: string; detail?: string; live?: import("../query/client").GatewayLiveStatus }
   | { type: "heartbeat"; topic: string; transport?: KafkaTransport; t: number }
   | { type: "sample"; topic: string; transport?: KafkaTransport; sample: LiveSample };
 

@@ -1,0 +1,252 @@
+#include "lhr_safety/safety_shell.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <lhr_vehicle/vehicle.hpp>
+#include <rclcpp_components/register_node_macro.hpp>
+#include <stdexcept>
+#include <string>
+#include <visualization_msgs/msg/marker.hpp>
+
+namespace lhr_safety
+{
+
+std::optional<double> newest_cone_stamp(const visualization_msgs::msg::MarkerArray & map)
+{
+  // Only ADD markers are cones; a DELETE or DELETEALL carries no detection.
+  std::optional<double> newest;
+  for (const auto & marker : map.markers) {
+    if (marker.action != visualization_msgs::msg::Marker::ADD) {
+      continue;
+    }
+    const double stamp = static_cast<double>(marker.header.stamp.sec) +
+                         static_cast<double>(marker.header.stamp.nanosec) * 1e-9;
+    if (!newest || stamp > *newest) {
+      newest = stamp;
+    }
+  }
+  return newest;
+}
+
+diagnostic_msgs::msg::DiagnosticStatus status_message(const Tick & tick)
+{
+  const StatusFields fields = status_fields(tick);
+  diagnostic_msgs::msg::DiagnosticStatus status;
+  status.name = "lhr_safety";
+  status.hardware_id = "safety_node";
+  status.level = fields.level == "OK" ? diagnostic_msgs::msg::DiagnosticStatus::OK
+                                      : diagnostic_msgs::msg::DiagnosticStatus::ERROR;
+  status.message = fields.message;
+  for (const auto & [key, value] : fields.values) {
+    diagnostic_msgs::msg::KeyValue pair;
+    pair.key = key;
+    pair.value = value;
+    status.values.push_back(pair);
+  }
+  return status;
+}
+
+SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("safety_node", options)
+{
+  const lhr_vehicle::Vehicle vehicle = lhr_vehicle::load_vehicle();
+  // Threshold defaults come from the core's struct, so the two can't drift.
+  const SafetyConfig defaults;
+  const double rate_hz = declare_parameter("rate_hz", 20.0);
+  // The steering encoder's angle; in sim joint_cmd_adapter converts
+  // Gazebo's steering joints to it.
+  const auto steering_topic =
+    declare_parameter("steering_measured_topic", std::string("/lhr/vehicle/steering_measured"));
+  const auto lidar_topic = declare_parameter("lidar_topic", std::string("/lhr/lidar/points"));
+  // The cone map the planner reads (track_builder's cone_topic).
+  const auto cone_topic =
+    declare_parameter("cone_topic", std::string("/lhr/sensor/cones_detected"));
+  // The EKF's inputs (lhr_state_estimation's ekf_node defaults).
+  const auto imu_topic = declare_parameter("imu_topic", std::string("/lhr/imu/data"));
+  const auto wheel_topic =
+    declare_parameter("wheel_topic", std::string("/lhr/sensor/wheel_speeds"));
+  // Members in declaration order, which is also the order these run in.
+  config_ = SafetyConfig{
+    .wheelbase_m = vehicle.wheelbase_m,
+    .max_speed_mps = vehicle.max_speed_mps,
+    .monitor_lidar = declare_parameter("monitor_lidar", defaults.monitor_lidar),
+    .monitor_imu = declare_parameter("monitor_imu", defaults.monitor_imu),
+    .monitor_wheels = declare_parameter("monitor_wheels", defaults.monitor_wheels),
+    .lidar_timeout_s = declare_parameter("lidar_timeout_s", defaults.lidar_timeout_s),
+    .monitor_perception = declare_parameter("monitor_perception", defaults.monitor_perception),
+    .perception_timeout_s =
+      declare_parameter("perception_timeout_s", defaults.perception_timeout_s),
+    .odom_timeout_s = declare_parameter("odom_timeout_s", defaults.odom_timeout_s),
+    .imu_timeout_s = declare_parameter("imu_timeout_s", defaults.imu_timeout_s),
+    .wheel_timeout_s = declare_parameter("wheel_timeout_s", defaults.wheel_timeout_s),
+    .mission_timeout_s = declare_parameter("mission_timeout_s", defaults.mission_timeout_s),
+    .cmd_timeout_s = declare_parameter("cmd_timeout_s", defaults.cmd_timeout_s),
+    .max_position_std_m = declare_parameter("max_position_std_m", defaults.max_position_std_m),
+    .max_speed_factor = declare_parameter("max_speed_factor", defaults.max_speed_factor),
+    .geofence_radius_m = declare_parameter("geofence_radius_m", defaults.geofence_radius_m),
+    .max_steer_rate_rad_s = vehicle.max_steer_rate_rad_s,
+    .max_steer_rad = vehicle.max_steer_rad,
+    .steer_angle_tol_rad = declare_parameter("steer_angle_tol_rad", defaults.steer_angle_tol_rad),
+    .steer_angle_window_s =
+      declare_parameter("steer_angle_window_s", defaults.steer_angle_window_s),
+    .steer_angle_timeout_s =
+      declare_parameter("steer_angle_timeout_s", defaults.steer_angle_timeout_s),
+    // Not a Gazebo launch argument on purpose: Gazebo always publishes the
+    // measured angle, so requiring it is never optional there.
+    .require_steer_measurement =
+      declare_parameter("require_steer_measurement", defaults.require_steer_measurement),
+    .steer_min_speed_mps = declare_parameter("steer_min_speed_mps", defaults.steer_min_speed_mps),
+    .steer_yaw_rate_tol = declare_parameter("steer_yaw_rate_tol", defaults.steer_yaw_rate_tol),
+    .steer_rel_tol = declare_parameter("steer_rel_tol", defaults.steer_rel_tol),
+    .steer_window_s = declare_parameter("steer_window_s", defaults.steer_window_s),
+  };
+  if (!std::isfinite(rate_hz) || rate_hz <= 0.0) {
+    throw std::invalid_argument("rate_hz must be a positive number");
+  }
+  core_ = std::make_unique<SafetyCore>(config_, now_s());
+
+  emergency_pub_ = create_publisher<std_msgs::msg::Bool>("/lhr/mission/emergency", 10);
+  heartbeat_pub_ = create_publisher<std_msgs::msg::UInt32>("/lhr/safety/heartbeat", 10);
+  status_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticStatus>("/lhr/safety/status", 10);
+
+  if (config_.monitor_lidar) {
+    // Only arrival matters. A const shared pointer means no copy, and none
+    // at all from a driver in the same container.
+    subscriptions_.push_back(create_subscription<sensor_msgs::msg::PointCloud2>(
+      lidar_topic, rclcpp::SensorDataQoS(),
+      [this](const sensor_msgs::msg::PointCloud2::ConstSharedPtr & cloud) { on_lidar(cloud); }));
+  }
+  if (config_.monitor_perception) {
+    // The planner's own QoS, so the latched map arrives as it would there.
+    subscriptions_.push_back(create_subscription<visualization_msgs::msg::MarkerArray>(
+      cone_topic, rclcpp::QoS(1).reliable().transient_local(),
+      [this](const visualization_msgs::msg::MarkerArray & map) { on_cones(map); }));
+  }
+  if (config_.monitor_imu) {
+    subscriptions_.push_back(create_subscription<sensor_msgs::msg::Imu>(
+      imu_topic, 10, [this](const sensor_msgs::msg::Imu & imu) { on_imu(imu); }));
+  }
+  if (config_.monitor_wheels) {
+    // Only arrival matters, like the cloud.
+    subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
+      wheel_topic, 10,
+      [this](const sensor_msgs::msg::JointState::ConstSharedPtr & wheels) { on_wheels(wheels); }));
+  }
+  subscriptions_.push_back(create_subscription<nav_msgs::msg::Odometry>(
+    "/lhr/vehicle/odom", 10, [this](const nav_msgs::msg::Odometry & odom) { on_odom(odom); }));
+  subscriptions_.push_back(create_subscription<ackermann_msgs::msg::AckermannDriveStamped>(
+    "/lhr/vehicle/cmd", 10,
+    [this](const ackermann_msgs::msg::AckermannDriveStamped & cmd) { on_command(cmd); }));
+  subscriptions_.push_back(create_subscription<sensor_msgs::msg::JointState>(
+    steering_topic, 10,
+    [this](const sensor_msgs::msg::JointState & steering) { on_steering(steering); }));
+  subscriptions_.push_back(create_subscription<std_msgs::msg::String>(
+    "/lhr/mission/status", 10,
+    [this](const std_msgs::msg::String & status) { on_status(status); }));
+  subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
+    "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
+
+  // On the node's clock, which is sim time under use_sim_time. rclpy's
+  // create_timer truncates the period to whole nanoseconds, and so does this.
+  const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / rate_hz * 1e9));
+  timer_ = create_timer(period, [this]() { tick(); });
+
+  const auto on = [](bool check) { return check ? "on" : "off"; };
+  RCLCPP_INFO(
+    get_logger(),
+    "Safety monitor up (lidar check %s, cone map %s, IMU %s, wheel speeds %s, geofence %.0f m)",
+    on(config_.monitor_lidar), config_.monitor_perception ? cone_topic.c_str() : "off",
+    on(config_.monitor_imu), on(config_.monitor_wheels), config_.geofence_radius_m);
+}
+
+std::vector<std::string> SafetyShell::subscribed_topics() const
+{
+  std::vector<std::string> topics;
+  topics.reserve(subscriptions_.size());
+  for (const auto & subscription : subscriptions_) {
+    topics.emplace_back(subscription->get_topic_name());
+  }
+  return topics;
+}
+
+double SafetyShell::now_s() { return static_cast<double>(get_clock()->now().nanoseconds()) * 1e-9; }
+
+void SafetyShell::on_lidar(const sensor_msgs::msg::PointCloud2::ConstSharedPtr & /*cloud*/)
+{
+  core_->monitor().on_lidar(now_s());
+}
+
+void SafetyShell::on_cones(const visualization_msgs::msg::MarkerArray & map)
+{
+  core_->monitor().on_cone_map(now_s(), newest_cone_stamp(map));
+}
+
+void SafetyShell::on_imu(const sensor_msgs::msg::Imu & imu)
+{
+  core_->monitor().on_imu(now_s(), imu.angular_velocity.z);
+}
+
+void SafetyShell::on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & /*wheels*/)
+{
+  core_->monitor().on_wheels(now_s());
+}
+
+void SafetyShell::on_command(const ackermann_msgs::msg::AckermannDriveStamped & cmd)
+{
+  core_->monitor().on_command(now_s(), static_cast<double>(cmd.drive.steering_angle));
+}
+
+void SafetyShell::on_steering(const sensor_msgs::msg::JointState & steering)
+{
+  if (!steering.position.empty()) {
+    core_->monitor().on_steering(now_s(), steering.position.front());
+  }
+}
+
+void SafetyShell::on_odom(const nav_msgs::msg::Odometry & odom)
+{
+  const auto & pose = odom.pose;
+  const auto & twist = odom.twist.twist;
+  core_->monitor().on_odom(
+    now_s(), pose.pose.position.x, pose.pose.position.y, twist.linear.x, twist.linear.y,
+    twist.angular.z, pose.covariance[0], pose.covariance[7]);
+}
+
+void SafetyShell::on_status(const std_msgs::msg::String & status)
+{
+  core_->on_mission_status(now_s(), status.data);
+}
+
+void SafetyShell::on_reset(const std_msgs::msg::Bool & reset)
+{
+  const Fault cleared = core_->on_reset(reset.data);
+  if (cleared != Fault::NONE) {
+    RCLCPP_INFO(get_logger(), "Reset clears latched %s", std::string(fault_name(cleared)).c_str());
+  }
+}
+
+Tick SafetyShell::tick()
+{
+  Tick tick = core_->tick(now_s());
+  if (tick.decision.newly_tripped) {
+    RCLCPP_ERROR(
+      get_logger(), "Safety trip: %s in %s", std::string(fault_name(tick.live)).c_str(),
+      tick.mission_state.c_str());
+  }
+  if (tick.decision.emergency) {
+    std_msgs::msg::Bool emergency;
+    emergency.data = true;
+    emergency_pub_->publish(emergency);
+  }
+  if (tick.decision.heartbeat) {
+    std_msgs::msg::UInt32 heartbeat;
+    heartbeat.data = static_cast<std::uint32_t>(*tick.decision.heartbeat);
+    heartbeat_pub_->publish(heartbeat);
+  }
+  status_pub_->publish(status_message(tick));
+  return tick;
+}
+
+}  // namespace lhr_safety
+
+RCLCPP_COMPONENTS_REGISTER_NODE(lhr_safety::SafetyShell)

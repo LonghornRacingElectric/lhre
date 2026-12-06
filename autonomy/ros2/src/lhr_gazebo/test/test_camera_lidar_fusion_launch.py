@@ -233,15 +233,22 @@ def test_camera_fusion_topic_drives_color_pairing_and_recovers_from_camera_loss(
             assert set(planner._right_cones) == right
             assert planner._unknown_cones == {11: (7.75, 0.)}
 
+        # The planner publishes the 3.5 m step between the two gates split
+        # into three (#225); every point is still on the gates' centerline.
+        gates = {(6., 0.), (7.166666667, 0.), (8.333333333, 0.), (9.5, 0.)}
+
+        def path():
+            return {(round(x, 9), round(y, 9)) for x, y in planner._compute_midpoints()}
+
         for stamp in (10, 11, 12):
             feed(stamp)
         wait_for_sides({7, 9}, {8, 10})
-        assert set(planner._compute_midpoints()) == {(6., 0.), (9.5, 0.)}
+        assert path() == gates
         feed(13, conflict=True)
         wait_for_sides({9}, {7, 8, 10})
         feed(14, blank=True)
         wait_for_sides({8, 10}, {7, 9})
-        assert set(planner._compute_midpoints()) == {(6., 0.), (9.5, 0.)}
+        assert path() == gates
         feed(15)
         wait_for_sides({7, 9}, {8, 10})
     finally:

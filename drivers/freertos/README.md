@@ -86,7 +86,11 @@ Two rules keep these tests honest (see `//boards/VCU:vcu_rtos_test`):
   `vTaskEndScheduler()` on glibc (it deletes the idle/timer tasks since
   V11). macOS resolves the race differently, so the hang only shows on the
   remote Linux executors. Re-check the patch when bumping the kernel pin.
-- **Windows is best-effort.** The MSVC-MingW simulator port is wired up but
-  untested under the hermetic clang toolchain; if it misbehaves, note that
-  the default `bazel test` config runs host tests on remote Linux executors
-  anyway (see the [LHAL README](../lhal/README.md#running-tests)).
+- **The host scheduler is cooperative** (`configUSE_PREEMPTION 0` in
+  `host/FreeRTOSConfig.h`). A task switch happens only inside a kernel
+  call, such as `vTaskDelay`. The MSVC-MingW port preempts a task with
+  `SuspendThread()`, which can stop it inside a C runtime lock, such as the
+  heap lock. That thread never resumes after `vTaskEndScheduler()`, so the
+  test thread hung on its next allocation, about 1 run in 120 on Windows.
+  The MCU build stays preemptive. So a host test cannot check that a
+  higher-priority task preempts a running one.

@@ -95,6 +95,87 @@ def test_invalid_lidar_orientation_is_rejected(tmp_path, rpy):
         load_vehicle(source)
 
 
+NUMBER_FIELDS = [
+    ('geometry', 'wheelbase_m'), ('geometry', 'track_m'),
+    ('geometry', 'wheel_radius_m'), ('geometry', 'wheel_width_m'),
+    ('geometry', 'body_length_m'), ('geometry', 'body_width_m'),
+    ('geometry', 'body_height_m'), ('geometry', 'chassis_z_m'),
+    ('mass', 'chassis_kg'), ('mass', 'wheel_kg'),
+    ('steering', 'max_angle_rad'), ('steering', 'max_rate_rad_s'),
+    ('limits', 'max_speed_mps'),
+]
+MISSING = object()
+
+
+def _write(tmp_path, raw):
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    return source
+
+
+@pytest.mark.parametrize('section, field', NUMBER_FIELDS)
+@pytest.mark.parametrize(
+    'value', [MISSING, None, True, '1.5', float('nan'), float('inf'), [1.0]])
+def test_vehicle_numbers_must_be_finite_numbers(tmp_path, section, field, value):
+    """float() alone would take a quoted number, a boolean or a NaN."""
+    raw = yaml.safe_load(config_path().read_text())
+    if value is MISSING:
+        del raw[section][field]
+    else:
+        raw[section][field] = value
+    with pytest.raises(ValueError, match=f'^{section}.{field}: require a finite number$'):
+        load_vehicle(_write(tmp_path, raw))
+
+
+def test_vehicle_numbers_may_be_ints(tmp_path):
+    raw = yaml.safe_load(config_path().read_text())
+    raw['limits']['max_speed_mps'] = 12
+    speed = load_vehicle(_write(tmp_path, raw)).max_speed_mps
+    assert speed == 12.0 and type(speed) is float
+
+
+@pytest.mark.parametrize('keys', [
+    ('vehicle',), ('geometry',), ('mass',), ('steering',), ('limits',),
+    ('sensors',), ('sensors', 'lidar'),
+])
+@pytest.mark.parametrize('value', [MISSING, None, [1.0], 'orion'])
+def test_sections_must_be_mappings(tmp_path, keys, value):
+    raw = yaml.safe_load(config_path().read_text())
+    parent = raw if len(keys) == 1 else raw[keys[0]]
+    if value is MISSING:
+        del parent[keys[-1]]
+    else:
+        parent[keys[-1]] = value
+    with pytest.raises(ValueError, match=f'^{keys[-1]}: require a configuration mapping$'):
+        load_vehicle(_write(tmp_path, raw))
+
+
+@pytest.mark.parametrize('name', [MISSING, None, 123, 1.5, True, ['orion']])
+def test_vehicle_name_must_be_a_string(tmp_path, name):
+    """str() alone would turn 123 or None into a name."""
+    raw = yaml.safe_load(config_path().read_text())
+    if name is MISSING:
+        del raw['vehicle']['name']
+    else:
+        raw['vehicle']['name'] = name
+    with pytest.raises(ValueError, match='^vehicle.name: require a string$'):
+        load_vehicle(_write(tmp_path, raw))
+
+
+@pytest.mark.parametrize('position', [
+    MISSING, None, [0.6, 0.0], [0.6, 0.0, 1.0, 0.0], [0.6, 0.0, '1.0'],
+    [0.6, float('nan'), 1.0], [True, 0.0, 1.0], 0.6,
+])
+def test_lidar_position_must_be_three_finite_numbers(tmp_path, position):
+    raw = yaml.safe_load(config_path().read_text())
+    if position is MISSING:
+        del raw['sensors']['lidar']['position_m']
+    else:
+        raw['sensors']['lidar']['position_m'] = position
+    with pytest.raises(ValueError, match='^lidar.position_m: require three finite numbers$'):
+        load_vehicle(_write(tmp_path, raw))
+
+
 def test_vehicle_sha256_matches_the_file_on_disk():
     expected = hashlib.sha256(config_path().read_bytes()).hexdigest()
     assert vehicle_sha256() == expected
@@ -119,8 +200,9 @@ def test_stereo_optics_describe_a_wide_rectified_pair():
     assert camera.baseline_m == 0.12
     assert (camera.image_width, camera.image_height) == (1280, 720)
     assert camera.update_rate_hz == 30.0
-    assert camera.position_m == (1.8, 0.0, 0.65)
-    assert camera.rpy_rad == (0.0, 0.0, 0.0)
+    assert camera.position_m == (0.625, 0.0, 1.150)
+    assert camera.rpy_rad == (0.0, 0.0872664626, 0.0)
+    assert veh.lidar_position_m == (0.609, 0.0, 1.06)
     assert camera.fx_px == pytest.approx(448.132824)
     assert camera.fy_px == camera.fx_px
     assert (camera.cx_px, camera.cy_px) == (640.0, 360.0)
@@ -166,4 +248,60 @@ def test_missing_stereo_configuration_is_an_explicit_error(tmp_path):
     source = tmp_path / 'vehicle.yaml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match='stereo_camera'):
+        load_vehicle(source)
+
+
+def test_imu_si_conversion_and_bandwidth():
+    imu = load_vehicle().imu
+    assert imu.gyro_stddev_rad_s == pytest.approx(math.radians(0.0045) * math.sqrt(50))
+    assert imu.accel_stddev_m_s2 == pytest.approx(100e-6 * 9.80665 * math.sqrt(50))
+    assert imu.gyro_bias_stddev_rad_s == pytest.approx(math.radians(1) / 3)
+    assert imu.accel_bias_stddev_m_s2 == pytest.approx(0.040 * 9.80665 / 3)
+
+
+@pytest.mark.parametrize('field,value', [
+    ('update_rate_hz', 0), ('noise_bandwidth_hz', 51),
+    ('noise_bandwidth_hz', -1), ('gyro_bias_stddev_rad_s', float('nan')),
+    ('accel_bias_stddev_m_s2', float('inf')), ('gyro_noise_density_rad_s_sqrt_hz', True),
+    ('accel_noise_density_m_s2_sqrt_hz', 'bad'),
+])
+def test_imu_rejects_invalid_configuration(tmp_path, field, value):
+    raw = yaml.safe_load(config_path().read_text())
+    raw['sensors']['imu'][field] = value
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match=field):
+        load_vehicle(source)
+
+
+def test_brakes_are_the_orion_requirements():
+    brakes = load_vehicle().brakes
+    # SB2/SB5 regen cap, EB3 reaction and the EB4 floor the fault matrix's
+    # stop distance assumes.
+    assert brakes.service_max_decel_mps2 == 3.0
+    assert brakes.ebs_decel_mps2 == 6.0
+    assert brakes.ebs_reaction_s == 0.2
+
+
+@pytest.mark.parametrize('field,value', [
+    ('service_max_decel_mps2', 0), ('service_max_decel_mps2', -3.0),
+    ('ebs_decel_mps2', 0), ('ebs_decel_mps2', float('nan')),
+    ('ebs_reaction_s', -0.1), ('ebs_reaction_s', float('inf')),
+    ('ebs_decel_mps2', True), ('service_max_decel_mps2', '3'), ('ebs_reaction_s', None),
+])
+def test_brakes_reject_invalid_configuration(tmp_path, field, value):
+    raw = yaml.safe_load(config_path().read_text())
+    raw['brakes'][field] = value
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match=field):
+        load_vehicle(source)
+
+
+def test_missing_brakes_are_an_explicit_error(tmp_path):
+    raw = yaml.safe_load(config_path().read_text())
+    raw.pop('brakes')
+    source = tmp_path / 'vehicle.yaml'
+    source.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match='brakes'):
         load_vehicle(source)

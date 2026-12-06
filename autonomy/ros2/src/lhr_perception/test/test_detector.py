@@ -90,31 +90,77 @@ def test_delayed_cloud_uses_old_pose_and_old_mount(detector):
     assert detector._cone_map[0][:2] == pytest.approx(expected, abs=1e-5)
 
 
+def pending(detector):
+    return [cloud for cloud, _ in detector._pending]
+
+
+def set_stamp(header, stamp_ns):
+    header.stamp.sec, header.stamp.nanosec = divmod(stamp_ns, 10**9)
+
+
 def test_missing_transform_retries_then_processes(detector):
     cloud = cloud_in_sensor([[7., 2., 0.25]], mount_transform())
     detector._cloud_cb(cloud)
     detector._process()
     assert not detector._cone_map
-    assert detector._latest_cloud is cloud
+    assert pending(detector) == [cloud]
     detector._tf_buffer.set_transform(mount_transform(), 'test')
     detector._odom_cb(odometry())
     detector._process()
     assert len(detector._cone_map) == 1
-    assert detector._latest_cloud is None
+    assert not detector._pending
+
+
+def test_scan_waiting_for_its_pose_is_not_replaced_by_the_next_scan(detector):
+    # Every tick lands after its scan but before that scan's pose (#402).
+    # One pending slot let each new scan replace the one whose pose had just
+    # arrived, so no scan was ever processed. Now each is processed a tick late.
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    detector._odom_cb(odometry())
+    scans = [10 * 10**9 + k * 100_000_000 for k in range(1, 6)]
+    processed = []
+    for scan_ns in scans:
+        cloud = cloud_in_sensor([[7., 2., 0.25]], mount)
+        set_stamp(cloud.header, scan_ns)
+        detector._cloud_cb(cloud)
+        detector._process()
+        processed.append(detector._last_scan_ns)
+        pose = odometry()
+        set_stamp(pose.header, scan_ns + 20_000_000)
+        detector._odom_cb(pose)
+    assert processed == [None] + scans[:-1]
+    assert len(detector._cone_map) == 1
+
+
+def test_newest_scan_with_its_pose_wins_and_older_ones_leave(detector):
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    for pose_ns in (10 * 10**9, 11 * 10**9):
+        pose = odometry()
+        set_stamp(pose.header, pose_ns)
+        detector._odom_cb(pose)
+    for scan_ns in (10_200_000_000, 10_500_000_000):
+        cloud = cloud_in_sensor([[7., 2., 0.25]], mount)
+        set_stamp(cloud.header, scan_ns)
+        detector._cloud_cb(cloud)
+    detector._process()
+    assert detector._last_scan_ns == 10_500_000_000
+    assert not detector._pending
 
 
 def test_missing_transform_expires_without_latest_pose_fallback(detector):
     detector._cloud_cb(cloud_in_sensor([[7., 2., 0.25]], mount_transform()))
     detector._transform_wait_sec = -1.0
     detector._process()
-    assert detector._latest_cloud is None
+    assert not detector._pending
     assert not detector._cone_map
 
 
 def test_zero_stamp_is_rejected_instead_of_using_latest_transform(detector):
     detector._cloud_cb(cloud_in_sensor([[7., 2., 0.25]], mount_transform(), stamp=0))
     detector._process()
-    assert detector._latest_cloud is None
+    assert not detector._pending
     assert not detector._cone_map
 
 

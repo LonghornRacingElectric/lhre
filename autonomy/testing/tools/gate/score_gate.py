@@ -10,26 +10,36 @@ reads the run folders.
     python3 score_gate.py ~/lhr-test-data/<date>-mvp-gate
 
 Course scoring (completion, off course, cones, CTE, EKF error) is
-lhr_metrics' verdict. The bag adds what metrics does not record: distance
-from the finish to standstill, that the mission reached FINISHED and that
-the car stayed stopped. Times are sim seconds, mapped through /clock.
+lhr_metrics' verdict. The bag adds what metrics does not record: when the
+truth pose crossed the finish, distance from there to standstill, that the
+mission reached FINISHED and that the car stayed stopped. The mission's own
+completion runs on the EKF, so it is recorded next to the truth finish and
+never stands in for it. Times are sim seconds (lhr_metrics.bag_time): header
+stamps, or /clock around a message without one, never wall seconds.
 Lap time is scored against the reference lap lhr_metrics computes from the
 course and the run's own speed limits (#232); a campaign recorded before
 metrics logged those limits falls back to its truth-stack baselines.
 end.txt (from watch_run.py) says how the run ended; a hung sim fails
-health. Events listed in <out>/waived.txt are named in the summary, not
-scored.
+health. FMU pose lag comes from fmu_pose's per-frame records on
+/lhr/sim/fmu_pose_lag in the bag, or from its once-a-second log lines when
+an older bag lacks them; a run on another plant has none to score. Events
+listed in <out>/waived.txt are named in the summary, not scored.
 """
 
-import bisect
 import csv
+import json
 import math
 import os
 import re
 import sys
 
-from lhr_metrics.reference import paired_centerline, world_geometry
+from lhr_gazebo.imported_tracks import COURSES
+from lhr_metrics.bag_time import on_sim_time
+from lhr_metrics.reference import imported_reference, paired_centerline, world_geometry
 from lhr_metrics.reference_lap import reference_lap
+from lhr_metrics.skidpad import SkidpadTruthLaps
+from lhr_trackgen.extreme_autocross import SCENARIOS
+from lhr_trackgen.publish_cones import ACCEL_LENGTH_M, ACCEL_STAGING_M
 from rclpy.serialization import deserialize_message
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
 from rosidl_runtime_py.utilities import get_message
@@ -39,6 +49,10 @@ STOP_LIMIT_M = {'autocross': 30.0, 'acceleration': 75.0, 'skidpad': 25.0}
 MAX_CTE_M = 1.0
 MAX_EKF_ERROR_M = 0.5
 LAP_TIME_RATIO = 1.5
+MAX_POSE_LAG_S = 0.1  # rendered sensor pose behind the FMU state
+POSE_LAG_TOPIC = '/lhr/sim/fmu_pose_lag'
+POSE_LAG_LINE = re.compile(
+    r'FMU pose lag sensor=(\S+) samples=(\d+) .*max_s=([\d.]+) .*unmatched=(\d+)')
 COMPLETE = {'autocross': 'lap', 'acceleration': 'mission_finished',
             'skidpad': 'mission_finished'}
 SPEED_LIMITS = ('v_max', 'v_min', 'a_lat_max', 'max_accel', 'max_decel')
@@ -46,15 +60,22 @@ WORLDS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       '../../../ros2/src/lhr_gazebo/worlds')
 STOPPED = 0.1  # m/s
 MOVED = 0.5  # m/s: rolling again after the stop fails the run
+# The nose crosses acceleration's finish 75 m past the start line it was
+# staged 0.30 m behind (DD.4.2.2); base_link travels the same distance.
+ACCEL_FINISH_M = ACCEL_LENGTH_M + ACCEL_STAGING_M
 
-CHECKS = ['completes', 'stops', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health']
+CHECKS = ['completes', 'stops', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health',
+          'pose_lag']
 FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s',
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
-           'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'finished', 'emergency',
-           'early_exits', 'end', 'sim_s', 'wall_s', 'invalid_reason'] + CHECKS + ['passed'])
-RUN_ID = re.compile(
-    r'^(baseline_)?(autocross|rules_autocross|acceleration|skidpad)(?:_s(\d+))?(?:_r(\d+))?$')
+           'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
+           'mission_finish_s', 'finish_gap_m', 'finished', 'emergency', 'tripped',
+           'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
+           'pose_lag_unmatched', 'pose_lag_source', 'invalid_reason'] + CHECKS + ['passed'])
+AUTOCROSS_STYLES = ('autocross', 'rules_autocross', *COURSES, *SCENARIOS)
+RUN_ID = re.compile(r'^(baseline_)?(' + '|'.join(map(re.escape, (
+    *AUTOCROSS_STYLES, 'acceleration', 'skidpad'))) + r')(?:_s(\d+))?(?:_r(\d+))?$')
 
 
 def read(bag):
@@ -69,40 +90,80 @@ def read(bag):
     return out
 
 
-def sim_time(clock):
-    """Return f(receive time) -> sim time, from the recorded /clock."""
-    if not clock:
-        return lambda t: t
-    wall = [w for w, _ in clock]
-    sim = [m.clock.sec + m.clock.nanosec * 1e-9 for _, m in clock]
-
-    def convert(t):
-        i = max(0, bisect.bisect_right(wall, t) - 1)
-        return sim[i] + (t - wall[i])
-    return convert
-
-
 def first_true(samples):
     return next((t for t, m in samples if m.data), None)
 
 
+def quat_yaw(q):
+    return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
+def truth_finish(odom, event, heading):
+    """Return when the truth pose crossed acceleration's or skidpad's finish, or None."""
+    previous = None
+    if event == 'acceleration':
+        # Along the staged heading, from the staged pose.
+        _, x0, y0, _ = odom[0]
+        for t, x, y, _ in odom:
+            done = (x - x0) * math.cos(heading) + (y - y0) * math.sin(heading)
+            if done >= ACCEL_FINISH_M:
+                if previous is None:
+                    return t
+                return previous[0] + ((ACCEL_FINISH_M - previous[1]) / (done - previous[1])
+                                      * (t - previous[0]))
+            previous = (t, done)
+    elif event == 'skidpad':
+        # Metrics' own count on truth: the crossing of the timing line (y = 0
+        # in the layout, which is the map frame) that completes 2 right, 2 left.
+        laps = SkidpadTruthLaps()
+        for t, x, y, _ in odom:
+            laps.observe(x, y)
+            if laps.complete:
+                return previous[0] + -previous[1] / (y - previous[1]) * (t - previous[0])
+            previous = (t, y)
+    return None
+
+
+def path_between(odom, start, end):
+    """Truth path length from start to end, negative when end comes first."""
+    low, high = sorted((start, end))
+    points = [o[1:3] for o in odom if low <= o[0] <= high]
+    length = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+    return length if end >= start else -length
+
+
 def finish_and_stop(topics, event):
-    """Distance and time from the finish to standstill, plus how the run ended."""
-    to_sim = sim_time(topics.get('/clock', []))
+    """Distance and time from the truth finish to standstill, plus how the run ended."""
+    topics = on_sim_time(topics)
     truth = topics.get('/lhr/vehicle/odom_truth') or topics.get('/lhr/vehicle/odom', [])
-    odom = [(to_sim(t), m.pose.pose.position.x, m.pose.pose.position.y,
+    odom = [(t, m.pose.pose.position.x, m.pose.pose.position.y,
              math.hypot(m.twist.twist.linear.x, m.twist.twist.linear.y)) for t, m in truth]
-    status = [(to_sim(t), m.data) for t, m in topics.get('/lhr/mission/status', [])]
-    # The finish: the reference gate for a lap, the mission's own completion
-    # for acceleration and skidpad (the car crossing the finish line).
-    finish_topic = ('/lhr/metrics/lap_complete' if event == 'autocross'
-                    else '/lhr/mission/complete')
-    finish = first_true(topics.get(finish_topic, []))
+    status = [(t, m.data) for t, m in topics.get('/lhr/mission/status', [])]
     result = {'finished': any(s == 'FINISHED' for _, s in status),
               'emergency': any(s == 'EMERGENCY' for _, s in status)}
-    if finish is None or not odom:
+    # Which check stopped the car, so a health failure says why.
+    tripped = next((m.message for _, m in topics.get('/lhr/safety/status', [])
+                    if any(kv.key == 'latched' and kv.value == 'True' for kv in m.values)),
+                   None)
+    if tripped:
+        result['tripped'] = tripped
+    mission = first_true(topics.get('/lhr/mission/complete', []))
+    if mission is not None:
+        result['mission_finish_s'] = mission
+    if not odom:
         return result
-    finish = to_sim(finish)
+    # The finish is judged on truth: metrics' reference gate for a lap, and the
+    # truth pose crossing the line for acceleration and skidpad. Their mission
+    # completes on the EKF, which wheel slip can put short of or past the line.
+    if event == 'autocross':
+        finish = first_true(topics.get('/lhr/metrics/lap_complete', []))
+    else:
+        finish = truth_finish(odom, event, quat_yaw(truth[0][1].pose.pose.orientation))
+    if finish is None:
+        return result
+    result['truth_finish_s'] = finish
+    if event != 'autocross' and 'mission_finish_s' in result:
+        result['finish_gap_m'] = path_between(odom, finish, result['mission_finish_s'])
     after = [o for o in odom if o[0] >= finish]
     stop = next((o for o in after if o[3] < STOPPED), None)
     if stop is None:
@@ -131,7 +192,9 @@ def course_reference(metrics, out):
                       os.path.join(WORLDS, os.path.basename(world))):
         if world and os.path.isfile(candidate):
             left, right, _ = world_geometry(candidate)
-            return reference_lap(paired_centerline(left, right), start=gate[:2],
+            imported = imported_reference(candidate)
+            points = imported['centerline'] if imported else paired_centerline(left, right)
+            return reference_lap(points, start=gate[:2],
                                  tangent=gate[2:], **limits)
     return None
 
@@ -164,6 +227,64 @@ def run_end(path):
             'wall_s': fields.get('wall_s', '')}
 
 
+def launch_plant(run_dir):
+    """Return the plant args.txt launched, the launch's own default if unnamed, or None."""
+    path = os.path.join(run_dir, 'args.txt')
+    if not os.path.exists(path):
+        return None
+    plant = 'gazebo'
+    with open(path) as f:
+        for line in f:
+            # ros2 launch keeps the last value of a repeated argument.
+            if line.startswith('plant:='):
+                plant = line.strip().split(':=', 1)[1]
+    return plant
+
+
+def pose_lag_from_bag(records):
+    """Return the worst lag over fmu_pose's per-frame records, and unmatched frames."""
+    frames = [json.loads(m.data) for _, m in records]
+    matched = [f for f in frames if f['matched']]
+    # Frames rendered before the first FMU pose reached Gazebo match nothing.
+    start = min((f['sensor_stamp_sec'] for f in matched), default=math.inf)
+    # Lags are whole physics steps; rounding keeps 100 ms at the limit, not over it.
+    return {'max_pose_lag_s': round(max(f['lag_sec'] for f in matched), 6) if matched else None,
+            'pose_lag_frames': len(matched),
+            'pose_lag_unmatched': sum(not f['matched'] and f['sensor_stamp_sec'] >= start
+                                      for f in frames) if matched else len(frames),
+            'pose_lag_source': 'bag'}
+
+
+def pose_lag_from_log(log_path):
+    """Return the same from fmu_pose's log lines, which carry running totals per sensor."""
+    first, last = {}, {}
+    if os.path.exists(log_path):
+        with open(log_path, errors='replace') as log:
+            for line in log:
+                match = POSE_LAG_LINE.search(line)
+                if match:
+                    sensor = match.group(1)
+                    totals = (int(match.group(2)), float(match.group(3)), int(match.group(4)))
+                    first.setdefault(sensor, totals)
+                    last[sensor] = totals
+    if not last:
+        return None
+    # A sensor logs once a sim second, so the last second of a run is not in it.
+    return {'max_pose_lag_s': max(t[1] for t in last.values()),
+            'pose_lag_frames': sum(t[0] for t in last.values()),
+            'pose_lag_unmatched': sum(last[s][2] - first[s][2] for s in last),
+            'pose_lag_source': 'log'}
+
+
+def pose_lag(records, log_path, plant):
+    """Return the pose-lag fields; an FMU run with nothing to score has an empty source."""
+    found = pose_lag_from_bag(records) if records else pose_lag_from_log(log_path)
+    if found:
+        return found
+    # Without args.txt the plant is unknown, so the run cannot pass this check.
+    return {'pose_lag_source': '' if plant in (None, 'fmu') else 'n/a'}
+
+
 def number(value):
     try:
         return float(value)
@@ -176,7 +297,7 @@ def score(run_dir, run_id):
     if not match:
         return None
     baseline, style, seed, _ = match.groups()
-    event = 'autocross' if style == 'rules_autocross' else style
+    event = 'autocross' if style in AUTOCROSS_STYLES else style
     row = {'id': run_id, 'kind': 'baseline' if baseline else 'gate', 'event': event,
            'seed': seed or '', 'track_style': style}
     if not os.path.isdir(run_dir):
@@ -207,11 +328,15 @@ def score(run_dir, run_id):
         # run_gate.sh writes args.txt last, so the run was cut short.
         row['outcome'] = 'incomplete'
     bag = os.path.join(run_dir, 'bag')
+    topics = {}
     if os.path.isdir(bag):
         try:
-            row.update(finish_and_stop(read(bag), event))
+            topics = read(bag)
+            row.update(finish_and_stop(topics, event))
         except Exception as error:  # an unreadable bag fails the run, it never crashes the score
             row['invalid_reason'] = f'bag: {error}'
+    row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'),
+                        launch_plant(run_dir)))
     row['early_exits'] = ';'.join(early_exits(os.path.join(run_dir, 'launch.log')))
     row.update(run_end(os.path.join(run_dir, 'end.txt')))
     return row
@@ -223,8 +348,11 @@ def judge(row, baselines):
     v_after = number(row.get('max_v_after_stop'))
     cte = number(row.get('max_cte'))
     ekf = number(row.get('max_pos_error'))
+    lag = number(row.get('max_pose_lag_s'))
     checks = {
-        'completes': row['outcome'] == COMPLETE[event],
+        # FINISHED comes from the EKF; the car has to have crossed the line on truth.
+        'completes': row['outcome'] == COMPLETE[event] and (
+            event == 'autocross' or number(row.get('truth_finish_s')) is not None),
         'stops': (stop is not None and stop <= STOP_LIMIT_M[event] and bool(row.get('finished'))
                   and v_after is not None and v_after <= MOVED),
         'off_course': row.get('off_track_count') == '0',
@@ -234,6 +362,10 @@ def judge(row, baselines):
         # A hung sim proves nothing, whatever its metrics say.
         'health': (not row['early_exits'] and not row.get('emergency')
                    and row.get('end') != 'hung'),
+        # Only the FMU plant renders sensors from another process's pose.
+        'pose_lag': row.get('pose_lag_source', 'n/a') == 'n/a' or (
+            lag is not None and lag <= MAX_POSE_LAG_S
+            and number(row.get('pose_lag_unmatched')) == 0),
     }
     if event == 'autocross':
         lap = number(row.get('lap_time_s'))
@@ -267,9 +399,12 @@ def main(out):
     for row in gate:
         judge(row, baselines)
     for row in rows:
-        for key in ('stop_dist_m', 'stop_time_s', 'max_v_after_stop'):
+        for key in ('stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
+                    'mission_finish_s', 'finish_gap_m'):
             if isinstance(row.get(key), float):
                 row[key] = f'{row[key]:.2f}'
+        if isinstance(row.get('max_pose_lag_s'), float):
+            row['max_pose_lag_s'] = f'{row["max_pose_lag_s"]:.3f}'
     with open(os.path.join(out, 'results.csv'), 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction='ignore')
         writer.writeheader()
@@ -285,25 +420,38 @@ def main(out):
              + (f', {", ".join(w.split(":")[0] for w in waived)} waived' if waived else ''),
              '',
              '| Run | Outcome | Stop after finish | Off course | Cones | Max CTE | '
-             'Max EKF error | Lap / reference | Health | Pass |',
-             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+             'Max EKF error | Lap / reference | Health | Max pose lag | Pass |',
+             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for r in gate:
         stop = f'{r["stop_dist_m"]} m' if r.get('stop_dist_m') else 'never stopped'
         ratio = r.get('lap_ratio') or (
             'n/a' if r['event'] != 'autocross'
             else 'no lap' if number(r.get('lap_time_s')) is None else 'no reference')
+        lag = (f'{r["max_pose_lag_s"]} s' if r.get('max_pose_lag_s')
+               else 'n/a' if r.get('pose_lag_source', 'n/a') == 'n/a' else 'no data')
         lines.append(
             f'| {r["id"]} | {r["outcome"]} | {stop} ({r["stops"]}) | '
             f'{r.get("off_track_count", "")} ({r["off_course"]}) | '
             f'{r.get("cones_hit", "")} ({r["cones"]}) | {r.get("max_cte", "")} ({r["cte"]}) | '
             f'{r.get("max_pos_error", "")} ({r["ekf"]}) | {ratio} ({r["lap_time"]}) | '
-            f'{r["health"]} | {"yes" if r["passed"] else "**no**"} |')
+            f'{r["health"]} | {lag} ({r["pose_lag"]}) | {"yes" if r["passed"] else "**no**"} |')
     # Results must not depend on this; it says how long the campaign took.
     speeds = [number(r['sim_s']) / number(r['wall_s']) for r in rows
               if number(r.get('sim_s')) and number(r.get('wall_s'))]
     if speeds:
         lines += ['', f'Sim speed: {min(speeds):.2f} to {max(speeds):.2f} times real time '
                   '(sim seconds per wall second, startup included).']
+    finishes = [r for r in gate if r['event'] != 'autocross']
+    if finishes:
+        lines += ['', '## Finish on truth', '',
+                  'The stop is measured from where truth crossed the finish. The mission '
+                  'completes on the EKF; the gap is how far truth drove from the line to '
+                  'that completion, negative when it came early.', '',
+                  '| Run | Truth finish (s) | Mission completion (s) | Gap (m) |',
+                  '| --- | --- | --- | --- |']
+        lines += [f'| {r["id"]} | {r.get("truth_finish_s") or "never"} | '
+                  f'{r.get("mission_finish_s") or "never"} | {r.get("finish_gap_m", "")} |'
+                  for r in finishes]
     references = sorted({(r['track_style'], r['seed'], r['reference_lap_s']) for r in gate
                          if r.get('lap_reference') == 'course'})
     if references:
@@ -317,6 +465,17 @@ def main(out):
                   '| --- | --- | --- | --- |']
         lines += [f'| {r["track_style"]} | {r["seed"]} | {r["outcome"]} | '
                   f'{r.get("lap_time_s", "")} |' for r in baseline_rows]
+    audit_path = os.path.join(out, 'course_audits.json')
+    if os.path.exists(audit_path):
+        with open(audit_path) as f:
+            audits = json.load(f)
+        if audits:
+            lines += ['', '## Imported course audits', '',
+                      'Imported geometry flags; default-setting planner acceptance is tracked '
+                      'in #225.', '']
+            for name, audit in sorted(audits.items()):
+                flags = '; '.join(audit['violations']) or 'no envelope violations'
+                lines.append(f'- {name}: **{audit["status"]}** — {flags}')
     if waived:
         lines += ['', '## Waived', ''] + [f'- {w}' for w in waived]
     failed = [r for r in gate if not r['passed']]
@@ -326,8 +485,15 @@ def main(out):
             why = [c for c in CHECKS if r[c] == 'FAIL']
             extra = '; '.join(x for x in (
                 r.get('invalid_reason'),
+                r['event'] != 'autocross' and not r.get('truth_finish_s')
+                and 'truth never crossed the finish line',
                 r['early_exits'] and f'early exits: {r["early_exits"]}',
-                r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s') if x)
+                r.get('tripped') and f'safety tripped {r["tripped"]}',
+                r.get('end') == 'hung' and f'sim clock stopped at {r["sim_s"]} s',
+                number(r.get('pose_lag_unmatched'))
+                and f'{r["pose_lag_unmatched"]} sensor frames matched no FMU pose',
+                r['pose_lag'] == 'FAIL' and r.get('pose_lag_source') == ''
+                and 'no FMU pose-lag records or log lines') if x)
             lines.append(f'- {r["id"]}: {", ".join(why)}' + (f' ({extra})' if extra else ''))
     summary = '\n'.join(lines) + '\n'
     with open(os.path.join(out, 'summary.md'), 'w') as f:

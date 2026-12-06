@@ -31,7 +31,11 @@ class PurePursuit(Node):
         veh = load_vehicle()
         self.declare_parameter('lookahead_dist', 4.0)
         self.declare_parameter('lookahead_min', 2.0)
-        self.declare_parameter('lookahead_curvature_gain', 3.0)
+        # At the rules' tightest turn (4.5 m radius) a gain of 3 left a 5 m
+        # lookahead at 4.3 m, nearly the radius: the target reached the exit
+        # straight 60 degrees early, and the car ran 0.6 m wide on a 3 m
+        # course (extreme_combined). 9 shortens it there to 3 m.
+        self.declare_parameter('lookahead_curvature_gain', 9.0)
         self.declare_parameter('max_steer', veh.max_steer_rad)
         self.declare_parameter('wheelbase', veh.wheelbase_m)
         self.declare_parameter('control_hz', 20.0)

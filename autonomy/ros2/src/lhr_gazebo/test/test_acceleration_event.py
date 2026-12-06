@@ -21,7 +21,7 @@ def _launch(monkeypatch, **overrides):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, '_find_world', lambda context: '/tmp/test.sdf')
     monkeypatch.setattr(module, 'get_package_share_directory',
-                        lambda package: '/tmp/lhr_gazebo')
+                        lambda package: str(Path(__file__).parents[1]))
     context = LaunchContext()
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
@@ -41,7 +41,7 @@ def _params(context, nodes, exe):
 def test_acceleration_track_runs_its_mission_at_its_width(monkeypatch, perception):
     context, nodes = _launch(
         monkeypatch, track_style='acceleration', perception=perception)
-    assert _params(context, nodes, 'mission_manager')['mission'] == 'acceleration'
+    assert _params(context, nodes, 'mission_manager_cpp')['mission'] == 'acceleration'
     # Metrics judges a FINISHED autocross without a lap as invalid, so it
     # must see the forced mission too, not the raw argument.
     assert _params(context, nodes, 'metrics_node')['mission'] == 'acceleration'
@@ -51,9 +51,9 @@ def test_acceleration_track_runs_its_mission_at_its_width(monkeypatch, perceptio
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 def test_other_tracks_keep_their_mission_and_width(monkeypatch, perception):
-    context, nodes = _launch(monkeypatch, perception=perception, mission='skidpad')
-    assert _params(context, nodes, 'mission_manager')['mission'] == 'skidpad'
-    assert _params(context, nodes, 'metrics_node')['mission'] == 'skidpad'
+    context, nodes = _launch(monkeypatch, perception=perception, mission='inspection')
+    assert _params(context, nodes, 'mission_manager_cpp')['mission'] == 'inspection'
+    assert _params(context, nodes, 'metrics_node')['mission'] == 'inspection'
     assert _params(context, nodes, 'track_builder')['track_width'] == pytest.approx(3.5)
 
 

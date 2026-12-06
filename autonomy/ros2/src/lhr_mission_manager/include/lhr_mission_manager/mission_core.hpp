@@ -1,0 +1,170 @@
+// What mission_manager decides between its messages and its topics: a
+// line-for-line port of mission_core.py (#379). The shell is only ROS
+// around this, so the parity harness compares everything the node decides.
+//
+// Time comes in as the node clock's nanoseconds and becomes seconds the two
+// ways the Python node always made it: the safety heartbeat in float
+// seconds (ns * 1e-9), the READY hold and the inspection timer as a
+// duration (ns difference / 1e9).
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "lhr_mission_manager/skidpad_laps.hpp"
+
+namespace lhr_mission_manager
+{
+
+// The FSAE driverless states (DO.1.1).
+enum class State : std::uint8_t
+{
+  OFF,
+  READY,
+  DRIVING,
+  FINISHED,
+  EMERGENCY
+};
+
+// The state as /lhr/mission/status spells it.
+std::string_view state_name(State state);
+// The number /lhr/debug/mission_state plots for it.
+double state_number(State state);
+
+inline constexpr std::array<std::string_view, 6> kMissions = {
+  "inspection", "manual", "ebs_test", "acceleration", "skidpad", "autocross"};
+
+// Acceleration finishes when the nose crosses the finish line: 75 m from
+// the start line (FSAE D.9.1) plus the 0.30 m the nose is staged behind it
+// (DD.4.2.2). That is also how far base_link travels, whatever the overhang.
+inline constexpr double kAccelFinishM = 75.0 + 0.30;
+// Inspection drives 25 to 30 s (FSAE rules); finish in the middle.
+inline constexpr double kInspectionS = 28.0;
+// Below this the car counts as stopped, so a completed mission is FINISHED.
+inline constexpr double kStoppedMps = 0.5;
+// safety_node beats at 20 Hz while its checks pass. Silence longer than
+// this means a check failed, so the settle period starts over.
+inline constexpr double kHeartbeatGapS = 0.25;
+
+// The node parameters the state machine runs on (status_hz is the shell's
+// timer), with the Python node's defaults.
+struct MissionConfig
+{
+  std::string mission = "autocross";
+  bool auto_go = true;
+  double ready_hold_sec = 5.0;
+  // With safety_node running, READY waits for its heartbeat to have been
+  // steady this long. Arming on the first centerline would arm in the
+  // busiest moment of startup, when a sensor that is merely late reads as
+  // stale and latches an emergency.
+  bool require_safety_heartbeat = false;
+  double safety_settle_s = 2.0;
+};
+
+// One log line for the shell to write.
+struct Note
+{
+  enum class Level : std::uint8_t
+  {
+    INFO,
+    ERROR
+  };
+  Level level = Level::INFO;
+  std::string text;
+};
+
+// One timer tick: what the shell publishes, and what it logged on the way.
+struct Tick
+{
+  State state = State::OFF;
+  bool complete = false;
+  double state_num = 0.0;
+  std::vector<Note> notes;
+};
+
+// The yaw of a quaternion, as the node reads odometry and the layout.
+double yaw_from_quaternion(double x, double y, double z, double w);
+
+// The mission state machine, fed by the shell's callbacks and ticked by its
+// timer.
+class MissionCore
+{
+public:
+  explicit MissionCore(MissionConfig config);
+
+  const MissionConfig & config() const { return config_; }
+  // Whether the mission is one of kMissions (the shell warns if not).
+  bool known_mission() const;
+
+  // Inputs: update cached state only.
+  void on_go(bool data);
+  void on_emergency(bool data);
+  void on_reset(bool data);
+  // One /lhr/track/centerline, by its number of poses.
+  void on_centerline(std::size_t poses);
+  // One /lhr/vehicle/odom; returns the skidpad count's notes.
+  std::vector<Note> on_odom(
+    double x, double y, double qx, double qy, double qz, double qw, double vx, double vy);
+  void on_lap_complete(bool data);
+  // The skidpad planner's latched /lhr/skidpad/layout.
+  void on_layout(double x, double y, double qx, double qy, double qz, double qw);
+  // One /lhr/safety/heartbeat, received at now_ns.
+  void on_heartbeat(std::int64_t now_ns);
+
+  // Whether safety_node has said all is well, unbroken, for the settle time.
+  bool safety_settled(std::int64_t now_ns) const;
+  // Evaluate transitions as the shell's timer does; return what it publishes.
+  Tick tick(std::int64_t now_ns);
+  // Distance along the heading the car had when DRIVING began.
+  double distance_driven() const;
+
+  State state() const { return state_; }
+  bool complete() const { return complete_; }
+  bool path_available() const { return path_available_; }
+  bool lap_complete() const { return lap_complete_; }
+  double current_speed() const { return current_speed_; }
+  const std::optional<Pose> & pose() const { return pose_; }
+  const std::optional<Pose> & start_pose() const { return start_pose_; }
+  const std::optional<Pose> & skidpad_layout() const { return skidpad_layout_; }
+  const SkidpadLaps & skidpad_laps() const { return skidpad_laps_; }
+  // The last heartbeat's time in seconds, if one has come.
+  const std::optional<double> & last_heartbeat() const { return last_heartbeat_; }
+
+private:
+  std::vector<Note> count_skidpad(const Pose & pose, const Pose & layout);
+  void tick_off(std::int64_t now_ns, std::vector<Note> & notes);
+  void tick_ready(std::int64_t now_ns, std::vector<Note> & notes);
+  void start_driving(std::int64_t now_ns, std::vector<Note> & notes);
+  void tick_driving(std::int64_t now_ns, std::vector<Note> & notes);
+  void tick_emergency(std::vector<Note> & notes);
+  bool mission_complete(std::int64_t now_ns) const;
+  void transition(State new_state, std::vector<Note> & notes);
+
+  MissionConfig config_;
+  State state_ = State::OFF;
+  std::optional<std::int64_t> ready_enter_ns_;
+  std::optional<std::int64_t> driving_enter_ns_;
+
+  // Cached inputs
+  bool path_available_ = false;
+  bool go_received_ = false;
+  bool emergency_received_ = false;
+  bool reset_received_ = false;
+  bool lap_complete_ = false;
+  bool complete_ = false;
+  double current_speed_ = 0.0;
+  std::optional<Pose> pose_;            // from odometry
+  std::optional<Pose> start_pose_;      // pose on entering DRIVING
+  std::optional<Pose> skidpad_layout_;  // the fitted layout
+  SkidpadLaps skidpad_laps_;
+  std::optional<double> last_heartbeat_;  // seconds
+  double healthy_since_ = 0.0;            // start of the current unbroken run
+  bool waiting_logged_ = false;
+};
+
+}  // namespace lhr_mission_manager
