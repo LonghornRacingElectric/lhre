@@ -248,3 +248,22 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
         [[ "$output" != *"✓"* && ! -e "$started" ]]
     done
 )
+
+# A real copy failure in ensure_env also stops `up` and `build`.
+(
+    copy_repo="$fixture/copy repo"
+    mkdir -p "$copy_repo"
+    command cp "$env_repo/.env.example" "$copy_repo/.env.example"
+    REPO_ROOT="$copy_repo"
+    unset TELEMETRY_STORAGE_ROOT TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    cp() { return 1; }
+    started="$fixture/started after copy"
+    up_component() { echo "$1" >> "$started"; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when .env cannot be created" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Cannot create"* && "$output" != *"✓"* && ! -e "$started" ]]
+    done
+)
