@@ -26,32 +26,38 @@ class _Node:
     def __init__(self, module, config):
         self.core = module.MissionCore(config)
         core = self.core
-        # Each input's handler, looked up once, so the timing harness times
-        # the call and not the lookup.
+        # Every method and the lap counter looked up once, so the timing
+        # harness times the call and not the lookup (on the binding, each
+        # lookup builds a new wrapper).
+        on_go, on_emergency, on_reset = core.on_go, core.on_emergency, core.on_reset
+        on_centerline, on_odom, on_lap = core.on_centerline, core.on_odom, core.on_lap_complete
+        on_layout, on_heartbeat = core.on_layout, core.on_heartbeat
+        self._tick, self._distance = core.tick, core.distance_driven
+        self._laps = core.skidpad_laps
         self._handlers = {
-            'go': lambda data, _: core.on_go(data),
-            'emergency': lambda data, _: core.on_emergency(data),
-            'reset': lambda data, _: core.on_reset(data),
-            'centerline': lambda data, _: core.on_centerline(data),
-            'odom': lambda data, _: [(n.level, n.text) for n in core.on_odom(*data)],
-            'lap_complete': lambda data, _: core.on_lap_complete(data),
-            'layout': lambda data, _: core.on_layout(*data),
-            'heartbeat': lambda _, stamp_ns: core.on_heartbeat(stamp_ns),
+            'go': lambda data, _: on_go(data),
+            'emergency': lambda data, _: on_emergency(data),
+            'reset': lambda data, _: on_reset(data),
+            'centerline': lambda data, _: on_centerline(data),
+            'odom': lambda data, _: [(n.level, n.text) for n in on_odom(*data)],
+            'lap_complete': lambda data, _: on_lap(data),
+            'layout': lambda data, _: on_layout(*data),
+            'heartbeat': lambda _, stamp_ns: on_heartbeat(stamp_ns),
         }
 
     def feed(self, name, data, stamp_ns):
         return self._handlers[name](data, stamp_ns)
 
     def tick(self, stamp_ns):
-        tick = self.core.tick(stamp_ns)
+        tick = self._tick(stamp_ns)
         return {
             'state': tick.state,
             'complete': tick.complete,
             'state_num': tick.state_num,
             'notes': [(n.level, n.text) for n in tick.notes],
             # Not published, but what acceleration and skidpad complete on.
-            'distance': self.core.distance_driven(),
-            'laps': list(self.core.skidpad_laps.laps),
+            'distance': self._distance(),
+            'laps': list(self._laps.laps),
         }
 
 

@@ -127,7 +127,13 @@ the mission the track forces (`acceleration`, `skidpad`, else `mission:=`),
 input only under `mission: skidpad` and the heartbeat only with
 `require_safety_heartbeat`. `/lhr/mission/go` and `/lhr/mission/reset`
 aren't inputs: gated runs never publish them, and the harness refuses a bag
-without an input topic. The unit tests cover both on both cores.
+without an input topic. The unit tests cover both on both cores. Fault runs
+launch without metrics, so nothing publishes the lap flag there; drop
+`lap_complete` from the inputs for those runs (`--topic` can't remove one).
+The [2026-12-05 writeup](../../../testing/2026-12-05-mission-cpp-port/README.md)
+has the script that ran this over every gate and fault-matrix bag, and the
+results: identical decisions on all of them, and the C++ node uses 10 to 11x
+less CPU per input on jet-sone.
 
 ### Timing
 
