@@ -141,7 +141,7 @@ describe("following the timeline", () => {
 
   it("uses run start and end times when every run has them", () => {
     const timed = { ...d, runs: d.runs.map((r, i) => ({ ...r, t0: i * 1000 + 100, t1: i * 1000 + 900 })) };
-    const c = tireClock(timed, 2500, 0, 4000);
+    const c = tireClock(timed, 2700, 0, 4000);
     expect(c.index).toBe(2);
     expect(c.progress).toBeCloseTo(0.75, 5);
   });
