@@ -19,10 +19,10 @@ AREAS = {
     "runner": r"apps/job_runner/",
     "car": r"vehicle/|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$",
     "autonomy": r"autonomy/|simulation/bobsim$|vehicle/",
-    "bevo": r"apps/BEVO/|lib/spec/|lib/codegen/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
+    "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
     "docs": r".*\.md$|docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
-    "telemetry": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/",
-    "viewer": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/",
+    "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
+    "viewer": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
 }
 
 # Areas built by Bazel, which never reads the viewer's npm app.

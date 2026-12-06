@@ -17,7 +17,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
 | `lhr_sim_bobsim` | BobSim's 3 DOF dynamics as the optional kinematic-stack plant (`plant:=bobsim`), behind the same odometry, TF and clock interface as `lhr_sim_kinematic`. See [its README](src/lhr_sim_bobsim/README.md) |
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning |
-| `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency) |
+| `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). C++ (`mission_manager_cpp`, the default) and Python (`mission_impl:=python`). See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation — vehicle with direct joint control, ground-truth odometry, LiDAR sensor, RViz integration |
@@ -802,6 +802,8 @@ validation, tuning, and a startup example.
 ### lhr_mission_manager (mission_manager)
 
 Implements the FSAE driverless state machine (DO.1.1). Controls when the vehicle is allowed to drive.
+Both demo launches run the C++ port, `mission_manager_cpp`, with the same node name, topics
+and parameters; `mission_impl:=python` runs the Python node until #382 removes it.
 
 | Param | Default | Description |
 |-------|---------|-------------|

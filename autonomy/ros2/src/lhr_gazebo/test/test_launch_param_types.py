@@ -25,7 +25,11 @@ NODES = {
     'pursuit_node': (PurePursuit, [
         'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
         'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
-    'mission_manager': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
+    # The C++ shell is the default (#379). It declares the Python node's
+    # parameters with the same types (test_mission_shell.cpp pins them), and
+    # rclcpp refuses a mistyped override as rclpy does, so the Python node
+    # stands in to start.
+    'mission_manager_cpp': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
     'inertial_sim': (InertialSim, ['wheel_scale_error', 'wheel_speed_noise_std']),
     'publish_cones': (ConePublisher, ['seed', 'track_style', 'num_waypoints',
                                       'width_m', 'cone_spacing_m']),
@@ -60,7 +64,7 @@ OVERRIDES = {
 }
 
 ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node',
-          'mission_manager', 'metrics_node', 'rviz2']
+          'mission_manager_cpp', 'metrics_node', 'rviz2']
 EKF = ['inertial_sim', 'ekf_node']
 # safety_node's C++ shell is the default (#380); safety_impl:=python runs safety_node.
 SAFETY = ['safety_node_cpp', 'fault_injector']

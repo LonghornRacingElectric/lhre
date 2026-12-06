@@ -37,3 +37,10 @@ alias(
     name = "VCU",
     actual = ":vcu",
 )
+
+alias(
+    name = "telemetry_can_fixture",
+    actual = ":telemetry_can_sim",
+    testonly = True,
+    visibility = ["//apps/telemetry/stack/tests:__pkg__"],
+)

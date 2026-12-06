@@ -15,8 +15,7 @@ three years after everyone who made the decision graduated.
 | [005](005-telemetry-in-monorepo.md) | Telemetry migrates into this repo, Rust via rules_rust | Accepted |
 | [006](006-pi-binary-deploys.md) | The Pi gets static binary bundles, not the repo | Accepted |
 | [007](007-can-schema-in-repo.md) | CAN schema source in-repo; generated files never checked in | Accepted |
-| 005–007 | Reserved by the in-flight `bevo-migration` branch (telemetry in monorepo, Pi deploys, CAN schema) | Pending merge |
-| [008](008-can-spec-pipeline.md) | One CAN spec in textproto; all derived artifacts generated | Accepted |
+| [008](008-can-spec-pipeline.md) | One CAN spec in textproto; all derived artifacts generated | Accepted; ADR-026 replaces rate tiers |
 | [009](009-autonomy-outside-bazel.md) | Autonomy (ROS 2) builds with colcon, outside Bazel | Accepted |
 | [010](010-telemetry-stack-in-bazel.md) | Telemetry server stack builds in Bazel, its tests run beside Docker | Superseded by ADR-011 |
 | [011](011-bazel-owned-telemetry-images.md) | Bazel owns every telemetry stack image; Compose only runs loaded tags | Accepted |
@@ -29,7 +28,18 @@ three years after everyone who made the decision graduated.
 | [018](018-windows-shell-free.md) | Windows builds are shell-free; no MSYS2 or Git Bash | Accepted |
 | [019](019-hil-job-service.md) | PM2 dashboard and restricted SSH runner for HIL jobs | Accepted |
 | [020](020-cpp-node-packages.md) | On-car autonomy nodes are C++ cores in component shells, one package per node | Accepted |
-| [021](021-hil-ci-runner.md) | The autonomy CI job runs on a self-hosted runner on hil | Accepted |
+| [021](021-schema-release-metadata.md) | Generate schema compatibility metadata without changing telemetry transport | Accepted |
+| [022](022-bevo-release-intersection.md) | BEVO projects its installed release against the authoritative deployed server | Accepted; extends ADR-021 |
+| [023](023-running-server-schema-authority.md) | Read the authoritative schema from matching running server images | Accepted |
+| [024](024-frequency-pool-telemetry.md) | Generated Timescale frequency pools, session/time identity, explicit additive schema updates | Superseded by ADR-025 |
+| [025](025-artemis-storage-scope.md) | Preserve Orion; scope frequency pools to Artemis; retire old-car runtime paths | Accepted |
+| [026](026-explicit-native-rates.md) | CAN timing uses explicit native rates instead of tiers | Accepted |
+| [027](027-per-car-signal-catalogs.md) | Immutable per-car signal catalogs with explicit current selection | Accepted |
+| [028](028-artemis-query-gateway.md) | Current Artemis catalog and session/time query gateway; preserve Orion legacy paths | Accepted |
+| [029](029-artemis-native-observations.md) | Fresh Artemis observations, explicit presence and nanosecond receipt identity | Accepted |
+| [030](030-coordinated-schema-releases.md) | Coordinate server schema releases and BEVO startup updates | Accepted |
+| [031](031-shared-query-gateway.md) | Shared Artemis queries, Kafka live coverage and disposable Arrow caches | Accepted |
+| [032](032-hil-ci-runner.md) | The autonomy CI job runs on a self-hosted runner on hil | Accepted |
 
 ## ADRs vs. READMEs
 

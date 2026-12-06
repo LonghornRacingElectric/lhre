@@ -1,0 +1,12 @@
+apiVersion: 1
+
+datasources:
+  - name: Artemis
+    uid: artemis
+    type: lhre-artemis-datasource
+    access: proxy
+    isDefault: true
+    secureJsonData:
+      apiToken: ${QUERY_API_TOKEN}
+    jsonData:
+      url: http://query_gateway:8090
