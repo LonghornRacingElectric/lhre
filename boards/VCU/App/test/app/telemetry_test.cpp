@@ -1,5 +1,5 @@
-// What the VCU puts on the Data bus (app/telemetry.cpp): diagnostics at
-// their spec rates, what they carry, and the brake-latch flash write.
+// Diagnostics must report the inputs, faults and bus health at their spec
+// rates.
 
 #include <gtest/gtest.h>
 
@@ -118,27 +118,28 @@ TEST(Telemetry, DigitalFrameShowsTheRtdButton) {
   EXPECT_TRUE(io.inputs_rtd_switch);
 }
 
-// The latch is written to flash once per change, from the telemetry task,
-// not on every tick while it stays set.
-TEST(Telemetry, BrakeLatchIsSavedOncePerChange) {
+TEST(Telemetry, BrakeLatchRemainsReportedAfterTheInputClears) {
   Bench b;
   const auto app = std::make_unique<vcu::App>(b.peripherals());
   b.Run(*app, 100);
-  EXPECT_EQ(b.board.saves, 0);
+  msg::VcuFaults faults;
+  ASSERT_TRUE(b.LastFrame(b.car, &faults));
+  EXPECT_FALSE(faults.active_faults_brake_flag_latched);
+  EXPECT_FALSE(faults.brake_flags_latched);
 
   b.b1_disconnect.Write(true);
   b.Run(*app, 30);
   b.b1_disconnect.Write(false);
   b.Run(*app, 2000);
   ASSERT_NE(app->faults() & vcu::kFaultBrakeFlagLatched, 0u);
-  EXPECT_EQ(b.board.saves, 1);
-  EXPECT_EQ(b.board.stored, vcu::BrakeFlagLatch::kPersistedSet);
+  ASSERT_TRUE(b.LastFrame(b.car, &faults));
+  EXPECT_TRUE(faults.active_faults_brake_flag_latched);
+  EXPECT_TRUE(faults.brake_flags_latched);
+  EXPECT_EQ(faults.fault_resets, 0u);
 
-  b.fault_reset = true;
-  b.Run(*app, 2000);
-  EXPECT_EQ(app->faults() & vcu::kFaultBrakeFlagLatched, 0u);
-  EXPECT_EQ(b.board.saves, 2);
-  EXPECT_EQ(b.board.stored, 0u);
+  msg::VcuDigitalIo inputs;
+  ASSERT_TRUE(b.LastFrame(b.logger, &inputs));
+  EXPECT_FALSE(inputs.inputs_b1_disconnect);
 }
 
 TEST(Telemetry, NoDataBusKeepsTheWatchdogFed) {
@@ -147,10 +148,10 @@ TEST(Telemetry, NoDataBusKeepsTheWatchdogFed) {
   p.data_can = nullptr;
   const auto app = std::make_unique<vcu::App>(p);
   b.Run(*app, 500);
-  const uint32_t refreshes = app->watchdog_refreshes();
+  const uint32_t refreshes = b.watchdog.refresh_count();
   b.Run(*app, 500);
   // A missing Data bus must not read as a stalled telemetry task.
-  EXPECT_GT(app->watchdog_refreshes(), refreshes);
+  EXPECT_GT(b.watchdog.refresh_count(), refreshes);
   EXPECT_TRUE(b.vcu_data.sent().empty());
   EXPECT_GT(b.vcu_critical.sent().size(), 0u);
 }
