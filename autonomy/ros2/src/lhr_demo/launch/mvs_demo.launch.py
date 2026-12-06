@@ -195,6 +195,9 @@ def _launch_sim(context):
         remappings=remappings, output='screen')
     estimators = []
     if use_ekf:
+        _, ekf_executable = impl_executable(
+            'ekf', ('lhr_state_estimation', 'ekf_node'),
+            ('lhr_state_estimation', 'ekf_node_cpp'))
         estimators = [
             Node(package='lhr_sensor_sim', executable='inertial_sim',
                  name='inertial_sim', parameters=[{
@@ -202,7 +205,7 @@ def _launch_sim(context):
                      'gyro_bias': float(value('gyro_bias')),
                      'wheel_scale_error': float(value('wheel_scale_error'))}],
                  output='screen'),
-            Node(package='lhr_state_estimation', executable='ekf_node',
+            Node(package='lhr_state_estimation', executable=ekf_executable,
                  name='ekf_node', parameters=[{
                      'use_sim_time': sim_time,
                      'init_x': x, 'init_y': y, 'init_yaw': yaw}], output='screen'),
@@ -380,6 +383,7 @@ def generate_launch_description():
     launch_args = [
         DeclareLaunchArgument('estimator', default_value='truth',
                               choices=['truth', 'ekf']),
+        impl_argument('ekf'),
         DeclareLaunchArgument('gyro_bias', default_value='0.0'),
         DeclareLaunchArgument('wheel_scale_error', default_value='1.0'),
         DeclareLaunchArgument('lidar_classify_sides', default_value='false'),

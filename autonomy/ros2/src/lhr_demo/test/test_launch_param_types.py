@@ -181,13 +181,14 @@ def test_every_forwarded_argument_is_typed(config):
     # the plant really is the one asked for.
     plant = context.launch_configurations['plant']
     for node in nodes:
-        if node.node_executable not in PLANT[estimator]:
+        executable = _exe(context, node)
+        if executable not in PLANT[estimator]:
             continue
-        if node.node_executable == 'sim_node':
+        if executable == 'sim_node':
             assert node.node_package == 'lhr_sim_' + plant
         params = evaluate_parameters(context, node._Node__parameters)[0]
         text = [name for name, value in params.items() if isinstance(value, str)]
-        assert text == [], node.node_executable
+        assert text == [], executable
 
 
 @pytest.mark.parametrize('spelling', ['True', '1'])
@@ -259,6 +260,29 @@ def test_mission_impl_swaps_only_the_executable(impl, executable):
     (python,) = [n for n in py_nodes if n.node_package == 'lhr_mission_manager']
     assert (evaluate_parameters(context, node._Node__parameters)
             == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'ekf_node'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
+])
+def test_ekf_impl_keeps_the_explicit_start_pose(impl, executable):
+    overrides = {'ekf_impl': impl} if impl else {}
+    context, nodes = _launch(
+        estimator='ekf', start_on_track='false', use_sim_time='false',
+        init_x='3', init_y='4', init_yaw='1', **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_state_estimation']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'ekf_node'
+    assert node._Node__remappings == []
+    (params,) = _evaluate(context, nodes, executable)
+    assert params == {'use_sim_time': False, 'init_x': 3.0, 'init_y': 4.0, 'init_yaw': 1.0}
+    assert params['use_sim_time'] is False
+    assert all(type(params[name]) is float for name in ('init_x', 'init_y', 'init_yaw'))
+
+
+def test_ekf_impl_does_not_select_the_estimator():
+    _, nodes = _launch(estimator='truth', ekf_impl='cpp')
+    assert all(n.node_package != 'lhr_state_estimation' for n in nodes)
 
 
 @pytest.mark.parametrize('arg', ['track_style', 'mission'])

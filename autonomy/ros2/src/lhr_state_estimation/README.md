@@ -81,6 +81,16 @@ nothing.
 ./scripts/run_gazebo_demo.sh estimator:=ekf track_style:=oval
 ```
 
+Use `ekf_impl:=cpp` with `estimator:=ekf` to select the C++ node in either
+demo. `ekf_impl:=python` is the default pending gate and timing results.
+Both executables use the node name `ekf_node`.
+
+The `ekf_node_cpp` executable runs the `lhr_state_estimation::EkfShell`
+component on a single-threaded executor. The shell handles the ROS messages,
+parameters, clock and transforms. The Eigen core handles the filter and
+sensor updates without ROS. The `lhr_state_estimation_core` binding runs
+the same core in the original Python filter and wheel tests.
+
 Under `ekf` the simulator's ground truth is remapped to
 `/lhr/vehicle/odom_truth` and `/tf_truth`, and the estimator takes over
 `/lhr/vehicle/odom` and `/tf`. The sensors depend on the plant. In the
@@ -123,6 +133,63 @@ Under `ekf` metrics now scores CTE, progress and the lap on truth, so
 drift shows up there and can fail the run. The position-error columns
 still say how much of it the estimate caused.
 
+## Parity and timing
+
+From `autonomy/ros2`, run the [gate](../../../testing/tools/gate/README.md)
+twice on the same build. The default matrix enables IMU and wheel noise.
+The extra topics supply both sensor inputs for replay.
+
+```bash
+export RECORD_TOPICS='/lhr/imu/data /lhr/sensor/wheel_speeds'
+OUT=data/ekf-python EXTRA='ekf_impl:=python' ../testing/tools/gate/run_gate.sh
+OUT=data/ekf-cpp EXTRA='ekf_impl:=cpp' ../testing/tools/gate/run_gate.sh
+```
+
+Compare the gate summaries for the same track and noise seeds. Set `BAG`
+to a run's `bag/` directory. Pass each recording with a separate `--bag`.
+
+```bash
+TOL="$(ros2 pkg prefix --share lhr_state_estimation)/config/ekf_parity_tolerances.yaml"
+ros2 run lhr_cpp parity --adapter lhr_state_estimation.parity:EkfAdapter \
+  --sim-time --bag "$BAG" --tolerances "$TOL" --report ekf-parity.json
+```
+
+Replay uses the recorded `/clock` and seeds the filter from the first
+`/lhr/vehicle/odom_truth` message, as Gazebo does. For recordings with
+different settings, pass a ROS parameter file with `--params`.
+
+The absolute limits allow differences from floating-point matrix operations.
+Timestamps, frame names and fields outside the table must match exactly.
+The replay report lists the largest observed differences by field.
+
+| Field | Absolute limit |
+| --- | --- |
+| Odometry position and transform translation | 1e-8 m |
+| Orientation and rotation quaternion components | 1e-9 (unitless) |
+| Odometry pose covariance | 1e-8 in each entry's units |
+| Longitudinal speed | 1e-9 m/s |
+| Yaw rate | 1e-9 rad/s |
+| Odometry twist covariance | 1e-9 in each entry's units |
+
+Run both timing measurements on jet-sone at MAXN with stock clocks.
+Use the same bags and confirm the clock and power mode in the report.
+
+```bash
+ros2 run lhr_cpp timing core --adapter lhr_state_estimation.parity:EkfAdapter \
+  --sim-time --bag "$BAG" --report ekf-core-timing.json
+ros2 run lhr_cpp timing node --python lhr_state_estimation/ekf_node \
+  --cpp lhr_state_estimation/ekf_node_cpp --bag "$BAG" \
+  --input /clock --input /lhr/vehicle/odom_truth --input /lhr/imu/data \
+  --input /lhr/sensor/wheel_speeds --output /lhr/vehicle/odom \
+  --report ekf-node-timing.json -- --ros-args -p use_sim_time:=true \
+  -p init_pose_topic:=/lhr/vehicle/odom_truth
+```
+
+Core timing lists IMU, wheel and timer calls separately. For node timing,
+compare `busy_cpu_ms_per_output` and the number of odometry messages.
+The timer publishes at 50 Hz by default, so it produces fewer messages
+than the total number of sensor and clock inputs.
+
 ## Tests
 
 The filter math is free of rclpy, so it runs under plain pytest with no ROS
@@ -130,8 +197,9 @@ environment (an option [ADR-009](../../../../docs/architecture/009-autonomy-outs
 anticipated):
 
 ```bash
-colcon test --packages-select lhr_state_estimation   # lint + unit tests
-cd src/lhr_state_estimation && PYTHONPATH=. python3 -m pytest test -q
+colcon test --packages-select lhr_state_estimation
+cd src/lhr_state_estimation
+PYTHONPATH=. python3 -m pytest test/test_ekf.py test/test_wheel_odometry.py -q
 ```
 
 ## Not done yet

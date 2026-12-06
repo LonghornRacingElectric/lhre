@@ -369,6 +369,9 @@ motion. This allows pose drift to affect mapping without moving the physical
 scene. The simplified cone sensor still uses estimated visibility with truth
 cone locations; it is not a realistic sensing model under drift.
 
+Set `ekf_impl:=cpp` to use the C++ EKF. The default is `ekf_impl:=python`.
+See [the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+
 `gyro_bias`, `wheel_scale_error`, `estimator`, and `lidar_classify_sides` go
 into metrics and bag provenance. Bags also record truth odometry, IMU,
 wheel speeds and truth TF. Metrics retain distance-weighted track error and
