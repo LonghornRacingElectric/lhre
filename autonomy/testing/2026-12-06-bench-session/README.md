@@ -83,16 +83,21 @@ acceptance test used it), and sends to 192.168.1.50, which
 `mid360_config.json` tells it on every driver start. jet-sone needs
 192.168.1.50/24 on its wired interface.
 
+jet-sone (JetPack 7.2) names its wired port `end0`, and since 12/6 it has a
+saved NetworkManager profile, `bench-lidar`, that gives `end0`
+192.168.1.50/24 whenever it has a link. The profile never takes the default
+route, so Wi-Fi (a phone hotspot at Pickle, which has no wired internet)
+stays the way to the tailnet.
+
 ```bash
-ip -br addr                     # wired interface (eth0 on the dev kit); is 192.168.1.0/24 in use?
-sudo ip addr add 192.168.1.50/24 dev eth0     # until reboot; keeps any DHCP address
+ip -br addr show end0           # 192.168.1.50/24 once the cable has link
 ping -c 3 192.168.1.134         # the sensor answers once powered for about 10 s
 ```
 
-If the shop network is itself 192.168.1.0/24, take jet-sone's port off it
-(Mid-360 and jet-sone alone on the switch) and use Wi-Fi for the tailnet. To
-keep the address across reboots, add it to the wired NetworkManager
-connection: `sudo nmcli con mod <name> +ipv4.addresses 192.168.1.50/24`.
+On another Orin, add the same profile:
+`sudo nmcli con add type ethernet ifname end0 con-name bench-lidar ipv4.method manual ipv4.addresses 192.168.1.50/24 ipv4.never-default yes`.
+If the switch is also on a network that uses 192.168.1.0/24, take it off
+that network so only the Mid-360 and jet-sone share it.
 
 ## Install checks on jet-sone
 
@@ -133,10 +138,17 @@ rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install --cmake-args=-DCMAKE_BUILD_TYPE=Release
 ```
 
-**The stack**: in the repo checkout (`~/lhre`), fetch and check out this
-branch (`main` once it is merged), then `cd autonomy/ros2 &&
-./scripts/build.sh`. The bench changes no package, so a build of `main` is
-fine too.
+**The stack**: in the repo checkout (`~/lhre`), check out this branch
+(`main` once it is merged), then `cd autonomy/ros2 && ./scripts/build.sh`.
+The bench changes no package, so a build of `main` is fine too. jet-sone's
+checkout has no GitHub remote (it has no GitHub login), so push the branch to
+it from a machine that does: `git push car@jet-sone:lhre <branch>`.
+
+**Getting jet-sone online at Pickle**: the building has no live wired drop,
+so use a phone hotspot. From its USB-C serial console (`screen
+/dev/cu.usbmodem* 115200` on a Mac) or a monitor, log in and run
+`sudo nmcli dev wifi connect "<hotspot>" --ask`. Without `sudo`,
+NetworkManager refuses a serial login.
 
 Every terminal then needs, in this order:
 
