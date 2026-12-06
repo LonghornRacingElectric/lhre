@@ -70,7 +70,7 @@ and go back to `idle` after. Ordinary campaigns need no switch.
 Campaign mode once gave CI only idle cycles (`cpu.idle`). On 12/5, beside an
 8-worker fault campaign (load about 120), that starved the job: its build
 took 15 minutes and its tests hit the 40-minute timeout. The weight
-replaced it. CAMPAIGN_COST
+replaced it.
 
 ## Running it
 
