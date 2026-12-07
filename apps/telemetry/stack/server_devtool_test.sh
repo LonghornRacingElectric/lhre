@@ -276,7 +276,7 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     mkdir -p "$viewer_dir/node_modules"
     ensure_viewer_schema() { :; }
     ensure_node() { :; }
-    tsc_check="exec -- tsc --noEmit --incremental false"
+    tsc_check="exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json"
     npm() {
         echo "npm $*" >> "$calls"
         case "${fail_step:-none}" in
@@ -287,7 +287,7 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     pm2() { echo "pm2 $1" >> "$calls"; }
 
     up_pm2_component viewer "$viewer_dir" 1
-    [[ "$(cat "$calls")" == $'npm run lint\nnpm exec -- tsc --noEmit --incremental false\nnpm run build\npm2 startOrReload\npm2 save' ]]
+    [[ "$(cat "$calls")" == $'npm run lint\nnpm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json\nnpm run build\npm2 startOrReload\npm2 save' ]]
 
     for fail_step in lint types; do
         rm -f "$calls"

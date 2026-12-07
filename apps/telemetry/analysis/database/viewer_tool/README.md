@@ -425,7 +425,9 @@ build therefore leaves the running viewer with no files. For this reason,
 `server_devtool.sh build viewer` runs `npm run lint` and `tsc --noEmit`
 first, and stops before `npm run build` if either fails. It does not run
 `npm run typecheck`, because that script regenerates the Prisma clients that
-the running viewer uses. It also copies the
+the running viewer uses. It runs `tsc` with `tsconfig.deploy-check.json`,
+which leaves out the live build's `.next/types`. Those files may name routes
+that the new code removed. It also copies the
 old build to `.next.prev` before `npm run build`. If the build fails for any
 other reason, it puts the old build back.
 

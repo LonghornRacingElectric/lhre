@@ -13,13 +13,17 @@ function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" });
 }
 
+// True when a committed .gitignore ignores the path. A global excludes file or
+// .git/info/exclude on a developer's computer must not make this pass, so
+// check which file holds the deciding rule.
 function ignored(cwd: string, path: string): boolean {
-  try {
-    git(cwd, "check-ignore", "-q", "--no-index", path);
-    return true;
-  } catch {
-    return false;
-  }
+  const out = execFileSync("git", ["check-ignore", "-v", "-n", "--no-index", "-z", "--stdin"], {
+    cwd,
+    encoding: "utf8",
+    input: `${path}\0`,
+  }).split("\0");
+  const [source, , pattern] = out;
+  return /(^|\/)\.gitignore$/.test(source) && !pattern.startsWith("!");
 }
 
 it("ignores every dotenv file in the viewer directory, but not templates", () => {
@@ -36,6 +40,6 @@ it("ignores dotenv files in every folder of the repository, but not templates", 
 });
 
 it("tracks no dotenv file anywhere in the viewer directory", () => {
-  const tracked = git(viewerDir, "ls-files", "--", ":(glob)**/.env*").split("\n").filter(Boolean);
+  const tracked = git(viewerDir, "ls-files", "-z", "--", ":(glob)**/.env*").split("\0").filter(Boolean);
   expect(tracked.filter((path) => path.split("/").pop() !== ".env.example")).toEqual([]);
 });
