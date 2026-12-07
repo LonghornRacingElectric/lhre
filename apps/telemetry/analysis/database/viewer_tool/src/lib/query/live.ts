@@ -8,11 +8,28 @@ import type { GatewayLiveStatus, GatewayRow } from "./client";
 const logicalTopics = new Set(["sensor_data", "car_visualization", "driver_input_visualizer", "map", "live_banner", "dashboard_screen", "timing_deltas", "shutdown_screen", "thermal_headroom", "energy_budget"]);
 const sourceFor = (topic: string) => logicalTopics.has(topic) ? "sensor_data" : topic;
 
+// A latest value older than this is a stored readout, not a live sample.
+// The "latest" events still show it, with its age.
+export const LIVE_SAMPLE_WINDOW_MS = 2000;
+
+function liveCutoffNs(evaluatedAtMs: unknown, rows: GatewayRow[]) {
+  let reference = BigInt(0);
+  if (typeof evaluatedAtMs === "number" && Number.isFinite(evaluatedAtMs)) {
+    reference = BigInt(Math.trunc(evaluatedAtMs)) * BigInt(1_000_000);
+  } else {
+    for (const row of rows) {
+      const ns = BigInt(row.sample_time_ns);
+      if (ns > reference) reference = ns;
+    }
+  }
+  const window = BigInt(LIVE_SAMPLE_WINDOW_MS) * BigInt(1_000_000);
+  return reference > window ? reference - window : BigInt(0);
+}
+
 // Preserve existing viewer SSE shapes while the gateway owns Kafka access.
 export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "status") {
   const requested = (req.nextUrl.searchParams.get("topics") || req.nextUrl.searchParams.get("topic") || (mode === "status" ? "car_status" : "sensor_data")).split(",").filter(Boolean);
   const sources = [...new Set(requested.map(sourceFor))];
-  if (mode === "motec" && sources.includes("sensor_data")) sources.push("sensor_latest");
   const encoder = new TextEncoder();
   const seen = new Map<string, bigint>();
   const abort = new AbortController();
@@ -23,9 +40,11 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
   let upstreams;
   try {
     upstreams = await Promise.all(sources.map(async topic => {
-      const query = { car: "artemis", signals: ["*"], agg: "raw", t0: new Date(Date.now() - 2000).toISOString(), t1: "live", window_ms: 2000, page_size: 10000 };
-      if (topic === "sensor_latest") Object.assign(query, { agg: "latest", t0: "", window_ms: 0 });
-      const path = topic === "sensor_data" || topic === "sensor_latest" ? `/v1/stream?query=${encodeURIComponent(JSON.stringify(query))}` : `/v1/topics/${encodeURIComponent(topic)}`;
+      // One row per signal each tick. A raw 2 s window was about 8.5 MB per
+      // tick for each client, and every consumer below keeps only the newest
+      // value per signal.
+      const query = { car: "artemis", signals: ["*"], agg: "latest", t0: "", t1: "live" };
+      const path = topic === "sensor_data" ? `/v1/stream?query=${encodeURIComponent(JSON.stringify(query))}` : `/v1/topics/${encodeURIComponent(topic)}`;
       return { topic, response: await gatewayRequest(new NextRequest(req.url, { headers: req.headers, signal: abort.signal }), path) };
     }));
   } catch (error) {
@@ -57,12 +76,11 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
                 if (!line.startsWith("data: ")) continue;
                 const event = JSON.parse(line.slice(6));
                 if (event.type === "gap") { send(mode === "motec" ? { type: "status", topic, ok: false, recoverable: true, message: event.message } : { kind: "status", ok: false, message: event.message }); continue; }
-                if (topic === "sensor_latest") {
+                if (topic === "sensor_data" && mode === "motec") {
                   const snapshot = latestSnapshot(event.page?.data || []);
                   const sample = normalizeLivePayload(snapshot.payload, "artemis");
-                  if (sample) send({ type: "latest", topic, sample, field_times_ms: snapshot.times,
+                  if (sample) send({ type: "latest", topic: "sensor_latest", sample, field_times_ms: snapshot.times,
                     evaluated_at_ms: event.page.evaluated_at_ms, coverage: event.page.coverage, live: event.page.live });
-                  continue;
                 }
                 let payload: Record<string, unknown>;
                 let timestamp: string;
@@ -75,9 +93,11 @@ export async function gatewayLive(req: NextRequest, mode: "kafka" | "motec" | "s
                   }
                   let changed = false;
                   const latest: Record<string, unknown> = { car_type: "artemis" };
-                  for (const row of (event.page?.data || []) as GatewayRow[]) {
+                  const rows = (event.page?.data || []) as GatewayRow[];
+                  const cutoff = liveCutoffNs(event.page?.evaluated_at_ms, rows);
+                  for (const row of rows) {
                     const ns = BigInt(row.sample_time_ns);
-                    if (ns <= (seen.get(row.signal) ?? BigInt(0))) continue;
+                    if (ns < cutoff || ns <= (seen.get(row.signal) ?? BigInt(0))) continue;
                     seen.set(row.signal, ns); changed = true;
                     const [group, field] = row.signal.split(".");
                     ((latest[group] ||= {}) as Record<string, unknown>)[field] = row.value;
