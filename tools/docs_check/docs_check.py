@@ -21,6 +21,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 IGNORE_FILE = ".docs-check-ignore"
 # A backticked token is a path only if it has a slash and ends in one of these, or in a slash.
@@ -34,16 +35,14 @@ PLACEHOLDER = re.compile(r"[*?<>{}$|\s\[\]=()]|\.\.\.")
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 MAKE_CALL = re.compile(r"(?:^|[\s(])make\s+(.*)")
-# Shell operators that end one command and start the next.
-COMMAND_SPLIT = re.compile(r"&&|\|\||[;|]")
-TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.%-]*")
+# A target can hold a slash, as in `make out/image.bin`.
+TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.%/-]*")
 # make options whose value is the next word.
 MAKE_VALUE_OPTIONS = ("-C", "-f", "-I", "-o", "-W", "--directory", "--file")
-MAKE_RULE = re.compile(r"^([A-Za-z0-9_.%-][A-Za-z0-9_.%\s-]*?)\s*::?(?!=)")
+MAKE_RULE = re.compile(r"^([A-Za-z0-9_.%/-][A-Za-z0-9_.%/\s-]*?)\s*::?(?!=)")
 # Leading ./ and ../ parts. A dot folder such as .github keeps its dot.
 RELATIVE_PREFIX = re.compile(r"^(?:\.\.?/)+")
-SHELL_COMMENT = re.compile(r"(^|\s)#.*$")
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 
 
@@ -140,6 +139,34 @@ def make_targets_in(args: str) -> list[str]:
         ):
             found.append(match[0])
     return found
+
+
+def shell_commands(line: str) -> list[str]:
+    """Splits a shell line into commands at `&&`, `||`, `;` and `|`, and drops a `#` comment.
+
+    Operators and `#` inside quotes are part of a value, not shell syntax.
+    """
+    commands, current, quote, i = [], "", "", 0
+    while i < len(line):
+        char = line[i]
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (not current or current[-1].isspace()):
+            break
+        elif line.startswith(("&&", "||"), i):
+            commands.append(current)
+            current, i = "", i + 2
+            continue
+        elif char in ";|":
+            commands.append(current)
+            current, i = "", i + 1
+            continue
+        current += char
+        i += 1
+    commands.append(current)
+    return commands
 
 
 def known_target(name: str, targets: list[str]) -> bool:
@@ -270,16 +297,26 @@ def scan(
     """Returns (line, kind, value) for each dead reference in one doc."""
     found: list[tuple[int, str, str]] = []
     in_fence = False
+    opener = ""
     for number, line in enumerate(text.splitlines(), start=1):
-        if FENCE.match(line):
-            in_fence = not in_fence
+        fence = FENCE.match(line)
+        if fence and not in_fence:
+            in_fence, opener = True, fence[1]
+            continue
+        # A fence closes only on its own marker, at least as long as the opener, with no
+        # text after it. Any other fence line inside the block is content.
+        if (
+            fence
+            and fence[1][0] == opener[0]
+            and len(fence[1]) >= len(opener)
+            and not fence[2].strip()
+        ):
+            in_fence = False
             continue
         spans = [line] if in_fence else [m[2] for m in INLINE_CODE.finditer(line)]
         for span in spans if targets else []:
-            if in_fence:
-                # A shell comment is prose: "# make sure ..." names no target.
-                span = SHELL_COMMENT.sub("", span)
-            for command in COMMAND_SPLIT.split(span):
+            # A shell comment is prose: "# make sure ..." names no target.
+            for command in shell_commands(span):
                 match = MAKE_CALL.search(command)
                 for name in make_targets_in(match[1]) if match else []:
                     if not known_target(name, targets):
@@ -287,7 +324,7 @@ def scan(
         if in_fence:
             continue
         for match in LINK.finditer(INLINE_CODE.sub("", line)):
-            ref = match[1].split("#", 1)[0].split("?", 1)[0]
+            ref = unquote(match[1].split("#", 1)[0].split("?", 1)[0])
             if not ref or SCHEME.match(ref):
                 continue
             rel = resolve(doc, ref)
