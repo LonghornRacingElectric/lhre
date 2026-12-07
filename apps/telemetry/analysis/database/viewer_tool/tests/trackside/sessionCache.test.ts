@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "fs";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { mkdtempSync, promises as fsPromises, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { clearSessionCache, readSessionCache, sessionCacheStream, writeSessionCache } from "../../src/lib/trackside/sessionCache";
@@ -56,4 +56,28 @@ it("ignores malformed session cache events", () => {
   expect(parseSessionCacheEvent("not json")).toBeNull();
   expect(parseSessionCacheEvent(JSON.stringify({ type: "saved" }))).toBeNull();
   expect(parseSessionCacheEvent(JSON.stringify({ type: "other" }))).toBeNull();
+});
+
+it("does not send the connect-time read after a newer save was pushed", async () => {
+  await writeSessionCache({ laps: 5, savedAt: 50 });
+  // Hold the connect-time read open until a newer save has been pushed.
+  const realRead = fsPromises.readFile;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const spy = vi.spyOn(fsPromises, "readFile").mockImplementationOnce(async (...args: Parameters<typeof realRead>) => {
+    const text = await realRead(...args);
+    await gate;
+    return text;
+  });
+  const abort = new AbortController();
+  const reader = sessionCacheStream(abort.signal).getReader();
+  await writeSessionCache({ laps: 6, savedAt: 60 });
+  release();
+  expect(await nextEvent(reader)).toEqual({ type: "saved", session: { laps: 6, savedAt: 60 } });
+  // Let the held read finish, then check that it sent nothing after the save.
+  await spy.mock.results[0].value;
+  await new Promise((resolve) => setImmediate(resolve));
+  spy.mockRestore();
+  abort.abort();
+  expect((await reader.read()).done).toBe(true);
 });

@@ -61,8 +61,10 @@ export function sessionCacheStream(signal: AbortSignal, heartbeatMs = 15000): Re
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
+      let pushed = false;
       const send = (event: SessionCacheEvent) => {
         if (closed) return;
+        pushed = true;
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`)); } catch { cleanup(); }
       };
       // Subscribe before the read, so a write during the read is not lost.
@@ -80,7 +82,9 @@ export function sessionCacheStream(signal: AbortSignal, heartbeatMs = 15000): Re
       };
       signal.addEventListener("abort", cleanup, { once: true });
       const current = await readSessionCache();
-      if (current) send({ type: "saved", session: current });
+      // A save or clear pushed during the read is newer than what the read
+      // returned. Do not send the older session after it.
+      if (current && !pushed) send({ type: "saved", session: current });
     },
     cancel() { cleanup(); },
   });
