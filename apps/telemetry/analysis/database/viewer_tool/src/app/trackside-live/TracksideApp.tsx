@@ -11,6 +11,7 @@ import { api } from "@/lib/trackside/api";
 import { useCarStatus, CAR_STATE_META, humanizeReason, type CarState, type CarStatusFeed } from "@/lib/trackside/useCarStatus";
 import { EVENT_TYPES, upsertSession, patchSession, suggestSessionName, syncRegistryWithServer, type TracksideSessionInfo } from "@/lib/trackside/sessionRegistry";
 import { usePresence } from "@/lib/trackside/usePresence";
+import { parseSessionCacheEvent } from "@/lib/trackside/sessionCacheEvents";
 import { useSession } from "next-auth/react";
 import { DashLayoutEditor } from "@/components/dashlayout/DashLayoutEditor";
 import { DashMessageEditor } from "@/components/dashlayout/DashMessageEditor";
@@ -1421,12 +1422,15 @@ function App() {
   }, [isMirror, sessionStartedAt, sessionDayId, resumeAvailable]);
 
   // Mirror clients adopt the leader's shared session (laps, totals, lap-in-
-  // progress, targets, identity) by polling the session-cache, while keeping
-  // their own live gauges from the stream. Skipped entirely for the leader.
+  // progress, targets, identity), while keeping their own live gauges from the
+  // stream. The session-cache stream pushes each leader save at once. The 2 s
+  // poll runs only while that stream is down. Skipped entirely for the leader.
   useEffect(() => {
     if (!isMirror) return;
     let cancelled = false;
+    let streamOpen = false;
     const pull = async () => {
+      if (streamOpen) return;
       try {
         const saved = await api.latestLiveSession<SavedSession>();
         if (cancelled || !saved) return;
@@ -1435,9 +1439,17 @@ function App() {
         // No shared session yet / unreachable — keep showing live gauges.
       }
     };
+    const source = new EventSource("/api/motec/live/session-cache/stream");
+    source.onopen = () => { streamOpen = true; };
+    source.onerror = () => { streamOpen = false; };
+    source.onmessage = (message) => {
+      if (cancelled) return;
+      const event = parseSessionCacheEvent<SavedSession>(message.data);
+      if (event?.type === "saved") adoptSharedSession(event.session);
+    };
     void pull();
     const iv = window.setInterval(pull, 2000);
-    return () => { cancelled = true; window.clearInterval(iv); };
+    return () => { cancelled = true; source.close(); window.clearInterval(iv); };
   }, [isMirror]);
 
   useEffect(() => {
