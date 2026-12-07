@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -32,7 +33,9 @@ PATH_SUFFIXES = (
 PLACEHOLDER = re.compile(r"[*?<>{}$|\s\[\]=()]|\.\.\.")
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 INLINE_CODE = re.compile(r"(`+)(.+?)\1")
-MAKE_CALL = re.compile(r"(?:^|[\s;&|(])make\s+(.*)")
+MAKE_CALL = re.compile(r"(?:^|[\s(])make\s+(.*)")
+# Shell operators that end one command and start the next.
+COMMAND_SPLIT = re.compile(r"&&|\|\||[;|]")
 TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.%-]*")
 # make options whose value is the next word.
 MAKE_VALUE_OPTIONS = ("-C", "-f", "-I", "-o", "-W", "--directory", "--file")
@@ -105,9 +108,15 @@ def make_targets(repo: Repo) -> list[str]:
     return targets
 
 
-def make_target(args: str) -> str | None:
-    """The first target in the words after `make`, or None if it is a placeholder or there is none."""
-    words = args.split()
+def make_targets_in(args: str) -> list[str]:
+    """Every target in the words after `make`. A placeholder such as `opt-<name>` names no target."""
+    # A placeholder such as <base branch> can hold a space. Quotes group the words of a value.
+    args = re.sub(r"<[^>]*>", "<x>", args)
+    try:
+        words = shlex.split(args)
+    except ValueError:
+        words = args.split()
+    found = []
     i = 0
     while i < len(words):
         word = words[i]
@@ -115,18 +124,20 @@ def make_target(args: str) -> str | None:
             word == "-j" and i + 1 < len(words) and words[i + 1].isdigit()
         ):
             i += 2
-        elif word.startswith("-") or "=" in word:
-            i += 1
-        else:
-            match = TARGET.match(word)
-            if (
-                not match
-                or word[match.end() : match.end() + 1] in ("<", "*", "{", "$")
-                or match[0].endswith("-")
-            ):
-                return None
-            return match[0]
-    return None
+            continue
+        i += 1
+        if word.startswith((">", "<", "2>")):
+            break
+        if word.startswith("-") or "=" in word:
+            continue
+        match = TARGET.match(word)
+        if (
+            match
+            and word[match.end() : match.end() + 1] not in ("<", "*", "{", "$")
+            and not match[0].endswith("-")
+        ):
+            found.append(match[0])
+    return found
 
 
 def known_target(name: str, targets: list[str]) -> bool:
@@ -266,10 +277,11 @@ def scan(
             if in_fence:
                 # A shell comment is prose: "# make sure ..." names no target.
                 span = SHELL_COMMENT.sub("", span)
-            for match in MAKE_CALL.finditer(span):
-                name = make_target(match[1])
-                if name and not known_target(name, targets):
-                    found.append((number, "make", name))
+            for command in COMMAND_SPLIT.split(span):
+                match = MAKE_CALL.search(command)
+                for name in make_targets_in(match[1]) if match else []:
+                    if not known_target(name, targets):
+                        found.append((number, "make", name))
         if in_fence:
             continue
         for match in LINK.finditer(INLINE_CODE.sub("", line)):

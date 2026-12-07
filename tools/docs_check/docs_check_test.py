@@ -122,6 +122,21 @@ class DocsCheckTest(unittest.TestCase):
             [],
         )
 
+    def test_every_make_call_and_target_on_a_line(self):
+        self.assertEqual(
+            self.problems(
+                "`make lint && make gone` `make lint other` `make ci > log.txt`"
+            ),
+            [
+                (1, "`make gone`: no makefile in the repo has this target"),
+                (1, "`make other`: no makefile in the repo has this target"),
+            ],
+        )
+
+    def test_make_variable_values_are_not_targets(self):
+        text = '`make lint BASE=origin/<base branch>` `make lint KNOBS="a.b c.d"`'
+        self.assertEqual(self.problems(text), [])
+
     def test_make_target_families_are_skipped(self):
         self.assertEqual(self.problems("| `make envelope-*` | `make opt-<name>` |"), [])
 
