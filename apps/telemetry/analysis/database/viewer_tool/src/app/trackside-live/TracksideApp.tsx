@@ -4,6 +4,7 @@ import './trackside.css';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import { Activity, AlertTriangle, ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Crosshair, Disc3, Download, FileText, Flag, Gauge, GraduationCap, HelpCircle, History, MapPinned, Minus, MonitorCog, Moon, NotebookText, Plus, Power, Radio, RefreshCcw, Save, Scissors, SlidersHorizontal, Square, Sun, Target, Thermometer, Timer, Trash2, Upload, Users, WifiOff, X, Zap } from "lucide-react";
 import { api } from "@/lib/trackside/api";
+import { renumberLaps } from "@/lib/trackside/lapLabels";
 import { useCarStatus, CAR_STATE_META, humanizeReason, type CarState, type CarStatusFeed } from "@/lib/trackside/useCarStatus";
 import { EVENT_TYPES, upsertSession, patchSession, suggestSessionName, syncRegistryWithServer, type TracksideSessionInfo } from "@/lib/trackside/sessionRegistry";
 import { usePresence } from "@/lib/trackside/usePresence";
@@ -2182,7 +2183,7 @@ function App() {
     const lap = liveStateRef.current.laps.find((l) => l.id === id);
     if (lap && !window.confirm(`Delete ${lap.label} (${formatLapTime(lap.durationMs)})? This can't be undone.`)) return;
     const cur = liveStateRef.current;
-    const next = { ...cur, laps: cur.laps.filter((l) => l.id !== id) };
+    const next = { ...cur, laps: renumberLaps(cur.laps.filter((l) => l.id !== id)) };
     liveStateRef.current = next;
     setLiveState(next);
     setSelectedLapIds((prev) => { const n = new Set(prev); n.delete(id); return n; });
