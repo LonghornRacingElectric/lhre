@@ -13,3 +13,7 @@ Run `npm run dev` from the viewer directory and open `/trackside-live` after
 signing in. The [application guide](../../../../README.md) describes the
 synthetic MQTT sender and isolated stack. Run `npx tsc --noEmit` and
 `npx vitest run --config vitest.config.mjs` for local verification.
+
+At 1025 px and wider, the live view uses movable panels. Saved layouts keep
+column widths, panel heights and floating panel positions. A `focus=car` link
+shows the Car status panel even when the saved layout hides it.

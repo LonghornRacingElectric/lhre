@@ -205,3 +205,20 @@ The map road band is 11.5 ft (3.5052 m) wide at the current map scale, centered 
 Video, track and analysis header rows share the same inset and minimum height. Runs sizes to its label so the session title has more room. Driver lap tables include an inset and reserved scrollbar space.
 
 Out laps are omitted from the lap table, ghost choices, timeline chapters and previous/next lap navigation. Source samples and lap indices remain intact, preserving notes and cone associations. The optional between-lap timeline view can still expose recording gaps.
+
+## GG diagram (acceleration at the CG)
+
+The **GG** panel plots longitudinal against lateral G at the car's centre of gravity, not at the sensor. Code is in `gg/`, tests in `tests/driveday/gg.test.ts`.
+
+**Conventions.** X forward, Y left, Z up, origin at the front axle on the ground, positive yaw counter-clockwise, SI units, g = 9.80665. Gx positive is accelerating, Gy positive is left.
+
+**Equations.** The LocusLock sits at `r = sensor - CG` from the CG (default `[-0.390, +0.100, +0.060]` m). For a rigid body, specific force transfers as `f_cg = f_sensor - alpha x r - omega x (omega x r)`. Gravity is removed once afterwards, `a = f_cg - g * up`, with `up` from the estimated roll and pitch. All three rotation axes are used. `alpha` is a timestamp-aware, low-passed derivative of `omega`.
+
+**Sources.**
+
+- *Accelerometer*: `dynamics.gps_imu[1..3]` (gravity included). No LocusLock gyro is logged, so `omega` is the mean of the four corner gyros (assumed aligned until their mounts are measured), or yaw from the GPS path if those are missing. The sensor orientation is detected by regression against GPS speed and yaw, or set by hand in Setup.
+- *GPS only*: no accelerometer needed. The antenna track is moved to the CG in position space and differentiated, and the result is rotated into the car's axes. Assumes no side slip, ignores roll and pitch, and is smoother and lower-peaked.
+
+The panel falls back to GPS only when a run has no inertial data. Reload the drive day **From database** to bring IMU channels in (older exported JSON does not carry them). The route takes `?hz=` (1-100, default 10); use 50 or more for useful angular acceleration.
+
+**Limitations.** The CG and sensor positions are estimates and labelled so. The brief says the sensor is near the rear-left wheel while Y = +0.10 is given, so check it. Corner-gyro mounts are assumed identity. Tilt is estimated, not measured. Compare is lap against lap within one loaded run.
