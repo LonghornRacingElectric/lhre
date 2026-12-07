@@ -1,8 +1,12 @@
 """Pins what docs_check.py reports. Each test builds a small file tree in a temp dir, with no git."""
 
+import io
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from tools.docs_check import docs_check
 
@@ -196,6 +200,92 @@ class DocsCheckTest(unittest.TestCase):
             self.problems("`.github/workflows/gone.yml`"),
             [(1, "`.github/workflows/gone.yml`: no such file or folder")],
         )
+
+    def test_percent_encoded_link(self):
+        self.write("docs/my doc.md", "")
+        self.assertEqual(self.problems("[x](docs/my%20doc.md)"), [])
+
+    def test_mixed_fences(self):
+        text = "~~~text\n```\n~~~\n`gone/x.py`\n````md\n```\n````\n`common/gone.py`"
+        self.assertEqual(
+            self.problems(text),
+            [
+                (4, "`gone/x.py`: no such file or folder"),
+                (8, "`common/gone.py`: no such file or folder"),
+            ],
+        )
+
+    def test_fence_closer_takes_no_text(self):
+        # "```md" inside a ``` block is content, so the block is still open.
+        text = "```\n```md\n[x](docs/gone.md)\n```\n`gone/x.py`"
+        self.assertEqual(
+            self.problems(text), [(5, "`gone/x.py`: no such file or folder")]
+        )
+
+    def test_make_target_with_a_slash(self):
+        self.write("makefile", "lint:\n\techo\nout/image.bin:\n\techo\n")
+        self.assertEqual(self.problems("`make out/image.bin` and `make lint`"), [])
+        self.assertEqual(
+            self.problems("`make out/gone.bin`"),
+            [(1, "`make out/gone.bin`: no makefile in the repo has this target")],
+        )
+
+    def test_quotes_hide_shell_syntax(self):
+        text = '```sh\nmake lint NOTE=" # keep" && make gone\nmake lint KNOBS="a; make nope"\n```'
+        self.assertEqual(
+            self.problems(text),
+            [(2, "`make gone`: no makefile in the repo has this target")],
+        )
+
+    def test_ls_files_splits_nul_output(self):
+        done = subprocess.CompletedProcess([], 0, stdout=b"a.md\0dir/b c.py\0")
+        with mock.patch.object(docs_check.subprocess, "run", return_value=done) as run:
+            self.assertEqual(
+                docs_check._ls_files(self.root, "--cached"), ["a.md", "dir/b c.py"]
+            )
+        self.assertEqual(run.call_args.args[0], ["git", "ls-files", "-z", "--cached"])
+
+    def test_load_repo_finds_a_missing_submodule(self):
+        def run(cmd, **_):
+            if cmd[1] == "submodule":
+                out = " abc123 sim/bobsim (v1)\n-def456 ext/lib\n"
+                return subprocess.CompletedProcess(cmd, 0, stdout=out)
+            if "--recurse-submodules" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=b"README.md\0sim/bobsim/x.py\0"
+                )
+            if "--cached" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=b"README.md\0sim/bobsim\0"
+                )
+            return subprocess.CompletedProcess(cmd, 0, stdout=b"")
+
+        self.write("README.md", "")
+        with mock.patch.object(docs_check.subprocess, "run", side_effect=run):
+            repo = docs_check.load_repo(self.root)
+        self.assertEqual(repo.files, ["README.md"])
+        self.assertEqual(repo.nested, ["sim/bobsim/x.py"])
+        self.assertEqual(repo.submodules, ["sim/bobsim", "ext/lib"])
+        self.assertFalse(repo.complete)
+
+    def test_main_exit_status(self):
+        self.write("README.md", "[x](gone.md)")
+        repo = docs_check.Repo(self.root, sorted(self.files), [], [], True)
+        out = io.StringIO()
+        with (
+            mock.patch.object(docs_check, "load_repo", return_value=repo),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(docs_check.main(["--root", str(self.root)]), 1)
+        self.assertIn(
+            "::error file=README.md,line=1::link to `gone.md`", out.getvalue()
+        )
+        self.write("README.md", "[x](docs/guide.md)")
+        with (
+            mock.patch.object(docs_check, "load_repo", return_value=repo),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(docs_check.main(["--root", str(self.root)]), 0)
 
     def test_ignore_file(self):
         self.write(

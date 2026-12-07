@@ -41,7 +41,8 @@ alarms low, the check skips:
 - A path given from inside a package, such as `pipeline/generator.py`. It
   passes if some file in the repo ends with it.
 - Commands in fenced code blocks, except `make` targets. Shell comments
-  (`# ...`) in a fence are skipped.
+  (`# ...`) are skipped. A `#`, `;`, `|` or `&&` in quotes is part of a
+  value.
 
 ## .docs-check-ignore
 
