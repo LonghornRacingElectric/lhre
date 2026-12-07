@@ -1429,11 +1429,15 @@ function App() {
     if (!isMirror) return;
     let cancelled = false;
     let streamOpen = false;
+    // Counts stream pushes. A poll that was in flight during a push holds an
+    // older session, so it is dropped.
+    let pushes = 0;
     const pull = async () => {
       if (streamOpen) return;
+      const pushesAtStart = pushes;
       try {
         const saved = await api.latestLiveSession<SavedSession>();
-        if (cancelled || !saved) return;
+        if (cancelled || !saved || streamOpen || pushes !== pushesAtStart) return;
         adoptSharedSession(saved);
       } catch {
         // No shared session yet / unreachable — keep showing live gauges.
@@ -1445,6 +1449,7 @@ function App() {
     source.onmessage = (message) => {
       if (cancelled) return;
       const event = parseSessionCacheEvent<SavedSession>(message.data);
+      if (event) pushes++;
       if (event?.type === "saved") adoptSharedSession(event.session);
     };
     void pull();
