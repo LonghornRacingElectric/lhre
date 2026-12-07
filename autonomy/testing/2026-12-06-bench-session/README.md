@@ -172,7 +172,10 @@ cd ../testing/2026-12-06-bench-session
    window band, to the centimetre. `lidar_upside_down:=true` if it hangs
    as on the car (recommended: see below). `lidar_pitch_deg`: phone on the
    sensor's flat face, positive nose down. `lidar_yaw_deg`: 0 if the x tape
-   runs straight out from the sensor.
+   runs straight out from the sensor's front. The Mid-360's cable connector
+   is on its back (-x), so read the yaw off the connector: pointing away
+   from the cones 0, on the left -90, on the right 90, toward the cones 180
+   (12/6: connector on the left, `lidar_yaw_deg:=-90` put the cone at +x).
 4. **Camera mount.** `camera_x`, `camera_y`: from the floor mark to the
    point under the ZED's mounting screw (on its underside), along and
    across the x tape. `camera_z`: floor to the ZED's underside.
@@ -354,8 +357,44 @@ The dry run's folders are on red-mesa under
 `~/lhr-test-data/2026-12-06-bench-dryrun/` (a 10/4 input, so nothing new to
 upload).
 
+## First live session (12/6)
+
+On jet-sone at Pickle, indoors, then outdoors in the asphalt alley. Nothing
+was recorded or scored: one cone, no tape layout, and time ran out. It is
+the first time every piece ran live on the Orin.
+
+| Check | Result |
+| --- | --- |
+| Mid-360 into jet-sone (through the switch) | 10.0 Hz clouds, frames 98 to 101 ms apart; IMU 200 Hz |
+| ZED 2i | SDK 5.6.0 (`l4t39.2_trt11`) and wrapper, left and right at 15 Hz |
+| Bench stack, camera on | detector 10 Hz, fusion running, one copy of each node |
+| One 12 in orange cone, about 4 m straight ahead | in the map at (4.25, 0.15) and fused `orange_cones` |
+| Mount | Mid-360 upright at 0.46 m, `lidar_yaw_deg:=-90`; ZED beside it, pose estimated, not measured |
+
+- **Clutter.** The map held 90 to 250 cones outdoors: bins, bushes, the
+  building edge and the people behind the setup. Fusion coloured four of
+  them yellow, on a wall under a yellow porch light. Clear the layout and a
+  metre around it, and expect anything cone-sized in range to count.
+- **USB 3 port.** On the first USB-A port the ZED enumerated at 480M
+  (`lsusb -t`), and the wrapper timed out ("Camera detection timeout").
+  Another port gave 5000M. Check the link speed before blaming the SDK.
+- **Fusion's image.** Wrapper 5.6 advertises `left/color/rect/image` only
+  with `video.publish_left_right` on; `zed_params.yaml` sets it now.
+- **Power.** jet-sone was on the switch's power strip and rebooted every
+  time the switch went off. Give it its own outlet, and shut it down
+  (`sudo poweroff`) before pulling power.
+- **Network.** See [Network](#network). The Mac's Realtek USB Ethernet
+  adapter dropped link for seconds every few minutes all evening, which cut
+  remote commands (not the stack). Use a better adapter, and start long runs
+  on jet-sone itself (`nohup`, `set -m`) so a dropout can't end them.
+- **Restarts.** Stop the launch with Ctrl-C, or `pkill -INT` the
+  `ros2 launch` process and wait. Killing it harder leaves its children
+  (detector, transforms, the ZED container holding `/dev/video0`) running,
+  and the next launch fails to open the camera.
+
 ## Data
 
 Session folders go to SharePoint under
 [Test Data](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data)
-in a `2026-12-06-bench-session` folder, never git. Upload pending.
+in a `2026-12-06-bench-session` folder, never git. The 12/6 live session
+recorded nothing, so the first upload is the first scored session.
