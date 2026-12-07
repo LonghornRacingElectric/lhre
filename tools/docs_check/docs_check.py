@@ -40,6 +40,8 @@ TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.%-]*")
 # make options whose value is the next word.
 MAKE_VALUE_OPTIONS = ("-C", "-f", "-I", "-o", "-W", "--directory", "--file")
 MAKE_RULE = re.compile(r"^([A-Za-z0-9_.%-][A-Za-z0-9_.%\s-]*?)\s*::?(?!=)")
+# Leading ./ and ../ parts. A dot folder such as .github keeps its dot.
+RELATIVE_PREFIX = re.compile(r"^(?:\.\.?/)+")
 SHELL_COMMENT = re.compile(r"(^|\s)#.*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
@@ -227,7 +229,7 @@ class Index:
         names nothing in the repo (a renamed or removed folder). A bare folder name,
         such as `raw/`, is usually an output folder, so it is never suspicious.
         """
-        stripped = token.lstrip("./")
+        stripped = RELATIVE_PREFIX.sub("", token)
         if stripped.endswith("/") and stripped.count("/") == 1:
             return False
         head = stripped.split("/", 1)[0]
@@ -309,7 +311,9 @@ def scan(
                 or index.is_ignored(rel)
             ):
                 continue
-            if index.tail_exists(token.lstrip("./")) or not index.suspicious(token):
+            if index.tail_exists(
+                RELATIVE_PREFIX.sub("", token)
+            ) or not index.suspicious(token):
                 continue
             found.append((number, "path", rel))
     return found
