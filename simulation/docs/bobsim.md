@@ -224,6 +224,21 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
+### BobSim `446bc70` and BobLib `f3d2ccb`
+
+This PR moves the pin from `999dc84` to `446bc70`, the head of
+[BobSim #189](https://github.com/BobDyn/BobSim/pull/189). BobSim's only
+change is its BobLib pin, from `2935955` to `f3d2ccb` (BobLib main). These
+BobLib commits change physics, numerics or model inputs for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| BobLib `282cffd` (#71) | Model input | Toe, camber, frame mass, CG and aero mount become run-time parameters. BobSim's TransientEval metrics move a little, for example step lateral-acceleration overshoot from 20.6 % to 19.4 %. |
+| BobLib `f3d2ccb` (#89) | Numerics | The FMU exporter reuses LU factors in torn linear systems and keeps CVODE's Jacobian for up to 500 steps. The [FMU real-time test](../../autonomy/testing/2026-12-03-fmu-realtime/README.md) measured the Orion FMU 3.25 times faster on a cloud x86 machine, and 2.3 times faster on hil. |
+
+BobLib `c3a8bf4` (#73) changes only BobLib's CI. The FMU exporter pin moves
+with this pin, because `test_fmu_source.py` requires both to match.
+
 ### BobSim `999dc84` and BobLib `2935955`
 
 This PR moves the pin from `f58f932` to `999dc84` (BobSim main). BobLib
