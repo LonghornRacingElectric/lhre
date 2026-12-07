@@ -394,6 +394,33 @@ free_db_port() {
 }
 
 # ----------------------------------------------------------------------------- lifecycle
+# `next build` deletes .next (all but .next/cache) before it compiles, while
+# pm2 still serves from it. Copy the old build aside and put it back if the
+# build fails, so a failed deploy leaves the running viewer as it was.
+# .next/cache is not copied: it is large, and next build keeps it.
+build_keeping_previous() {  # build_keeping_previous <dir>
+    local dir="$1" next="$1/.next" prev="$1/.next.prev" entry
+    rm -rf "$prev"
+    if [[ -d "$next" ]]; then
+        mkdir -p "$prev" || return 1
+        while IFS= read -r -d '' entry; do
+            cp -a "$entry" "$prev/" || { err "Cannot back up the viewer build"; rm -rf "$prev"; return 1; }
+        done < <(find "$next" -mindepth 1 -maxdepth 1 ! -name cache -print0)
+    fi
+    if ( cd "$dir" && npm run build ); then
+        rm -rf "$prev"
+        return 0
+    fi
+    err "viewer build failed"
+    if [[ -d "$prev" ]]; then
+        find "$next" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} + 2>/dev/null
+        mkdir -p "$next"
+        find "$prev" -mindepth 1 -maxdepth 1 -exec mv {} "$next/" \; && rmdir "$prev" \
+            && warn "Restored the previous viewer build. The running viewer is unchanged."
+    fi
+    return 1
+}
+
 up_pm2_component() {  # up_pm2_component <name> <dir> <build>
     local name="$1" dir="$2" build="$3" app
     app="$(comp_pm2name "$name")"; app="${app:-$name}"
@@ -413,7 +440,11 @@ up_pm2_component() {  # up_pm2_component <name> <dir> <build>
                 || { err "$name checks failed. The running $name is unchanged."; return 1; }
         fi
         info "Building $name (npm run build) ..."
-        ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
+        if [[ "$name" == "viewer" ]]; then
+            build_keeping_previous "$dir" || return 1
+        else
+            ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
+        fi
     fi
     info "Starting/reloading $name (pm2: $app) ..."
     ( cd "$dir" && pm2 startOrReload ecosystem.config.js --update-env ) || return 1

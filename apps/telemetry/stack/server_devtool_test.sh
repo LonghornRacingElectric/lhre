@@ -269,7 +269,7 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
 )
 
 # The viewer build checks lint and types before `next build` deletes the
-# live build.
+# live build, and puts the old build back if the build itself fails.
 (
     viewer_dir="$fixture/viewer"
     calls="$fixture/viewer calls"
@@ -294,4 +294,34 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
             exit 1
         fi
     done
+
+    # Model next build: delete all of .next but its cache, write part of a
+    # new build, then succeed or fail.
+    next_dir="$viewer_dir/.next"
+    npm() {
+        [[ "$*" == "run build" ]] || return 0
+        find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
+        mkdir -p "$next_dir/cache" "$next_dir/server"
+        echo new > "$next_dir/BUILD_ID"
+        echo new > "$next_dir/cache/entry"
+        [[ "${fail_step:-none}" != build ]]
+    }
+    rm -rf "$next_dir"
+    mkdir -p "$next_dir/static" "$next_dir/cache"
+    echo old > "$next_dir/BUILD_ID"
+    echo old > "$next_dir/static/chunk.js"
+    echo old > "$next_dir/cache/entry"
+
+    fail_step=build
+    if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a failed build must fail the viewer deploy" >&2
+        exit 1
+    fi
+    [[ "$output" == *"Restored the previous viewer build"* ]]
+    [[ "$(cat "$next_dir/BUILD_ID")" == old && "$(cat "$next_dir/static/chunk.js")" == old ]]
+    [[ ! -e "$next_dir/server" && ! -e "$viewer_dir/.next.prev" ]]
+
+    fail_step=none
+    up_pm2_component viewer "$viewer_dir" 1
+    [[ "$(cat "$next_dir/BUILD_ID")" == new && ! -e "$next_dir/static" && ! -e "$viewer_dir/.next.prev" ]]
 )
