@@ -179,7 +179,7 @@ export function buildTire(corner: Corner, accent = "#4aa3ff"): TireRig {
   group.add(sel);
 
   /* colours: [outer, mid, inner] current and target, eased in tick() */
-  let shown: [number | null, number | null, number | null] = [null, null, null];
+  const shown: [number | null, number | null, number | null] = [null, null, null];
   let goal: [number | null, number | null, number | null] = [null, null, null];
   let shownMix: [number, number, number] = [0, 0, 0];
   let goalMix: [number, number, number] = [0, 0, 0];
