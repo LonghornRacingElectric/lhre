@@ -128,6 +128,20 @@ class DocsCheckTest(unittest.TestCase):
     def test_make_in_prose_is_skipped(self):
         self.assertEqual(self.problems("Make sure you make regression baselines."), [])
 
+    def test_shell_comments_in_fences_are_not_make_targets(self):
+        text = "```bash\n# make sure the board is flashed\nmake lint  # make sure it passes\n```"
+        self.assertEqual(self.problems(text), [])
+
+    def test_unknown_make_target_in_fence(self):
+        self.assertEqual(
+            self.problems("```bash\n$ make regression\n```"),
+            [(2, "`make regression`: no makefile in the repo has this target")],
+        )
+
+    def test_ignore_file_allows_a_make_target(self):
+        self.write(".docs-check-ignore", "# defined in another repo\nmake regression\n")
+        self.assertEqual(self.problems("Run `make regression`."), [])
+
     def test_no_makefile_means_no_make_check(self):
         del self.files["makefile"]
         self.assertEqual(self.problems("Run `make anything`."), [])
