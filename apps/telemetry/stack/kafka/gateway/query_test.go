@@ -589,3 +589,14 @@ func TestLiveSessionContextIsUniqueAndDoesNotChangeQueryBounds(t *testing.T) {
 		t.Fatalf("lagging recording was unresolved: %+v", result)
 	}
 }
+
+func TestLatestStreamsTickFasterThanWindows(t *testing.T) {
+	if got := streamTick(Request{Aggregate: "latest", T1: "live"}); got != 100*time.Millisecond {
+		t.Fatalf("latest tick = %v, want 100ms", got)
+	}
+	for _, agg := range []string{"", "raw", "mean", "last"} {
+		if got := streamTick(Request{Aggregate: agg, T1: "live", WindowMS: 2000}); got != 250*time.Millisecond {
+			t.Fatalf("%q tick = %v, want 250ms", agg, got)
+		}
+	}
+}

@@ -133,6 +133,21 @@ func (e *Engine) queryHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, page)
 }
 
+// A live latest-value stream reads the ring's latest map on each tick, so it
+// can tick faster. A window stream runs a range query on each tick. The tick
+// adds up to one period of delay between ingest and the browser.
+const (
+	latestStreamTick = 100 * time.Millisecond
+	windowStreamTick = 250 * time.Millisecond
+)
+
+func streamTick(query Request) time.Duration {
+	if query.Aggregate == "latest" {
+		return latestStreamTick
+	}
+	return windowStreamTick
+}
+
 // The existing SSE transport carries unified query results. No per-client
 // Kafka consumer or alternative streaming protocol is introduced.
 func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +170,7 @@ func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	changes, unsubscribe := e.Cache.Ring.Subscribe()
 	defer unsubscribe()
-	ticker := time.NewTicker(250 * time.Millisecond)
+	ticker := time.NewTicker(streamTick(query))
 	defer ticker.Stop()
 	dirty := true
 	for {
