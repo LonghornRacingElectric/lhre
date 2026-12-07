@@ -400,7 +400,13 @@ free_db_port() {
 # .next/cache is not copied: it is large, and next build keeps it.
 build_keeping_previous() {  # build_keeping_previous <dir>
     local dir="$1" next="$1/.next" prev="$1/.next.prev" entry
-    rm -rf "$prev"
+    # A leftover backup means an earlier build or restore stopped part way.
+    # It may hold the only good build, so never delete it here.
+    if [[ -e "$prev" ]]; then
+        err "$prev exists from an interrupted viewer build. It may hold the last good build."
+        err "Check it. Move its contents back into .next, or delete it, then run the build again."
+        return 1
+    fi
     if [[ -d "$next" ]]; then
         mkdir -p "$prev" || return 1
         while IFS= read -r -d '' entry; do

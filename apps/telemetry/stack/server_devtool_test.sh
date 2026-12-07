@@ -324,4 +324,35 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     fail_step=none
     up_pm2_component viewer "$viewer_dir" 1
     [[ "$(cat "$next_dir/BUILD_ID")" == new && ! -e "$next_dir/static" && ! -e "$viewer_dir/.next.prev" ]]
+
+    # A failed backup copy stops before the build and leaves .next as it was.
+    calls="$fixture/viewer calls after copy"
+    npm() { echo "npm $*" >> "$calls"; }
+    copies=0
+    cp() { copies=$((copies + 1)); [[ $copies -lt 2 ]] && command cp "$@"; }
+    mkdir -p "$next_dir/static" && echo live > "$next_dir/static/chunk.js"
+    if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a failed backup must stop the viewer build" >&2
+        exit 1
+    fi
+    unset -f cp
+    [[ "$output" == *"Cannot back up"* && ! -e "$viewer_dir/.next.prev" ]]
+    [[ "$(cat "$next_dir/BUILD_ID")" == new && "$(cat "$next_dir/static/chunk.js")" == live ]]
+    if grep -q -e "run build" -e "pm2" "$calls"; then
+        echo "a failed backup must not build or reload" >&2
+        exit 1
+    fi
+
+    # A leftover backup from an interrupted build is kept, and nothing runs.
+    calls="$fixture/viewer calls after interrupt"
+    mkdir -p "$viewer_dir/.next.prev" && echo good > "$viewer_dir/.next.prev/BUILD_ID"
+    if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a leftover backup must stop the viewer build" >&2
+        exit 1
+    fi
+    [[ "$output" == *"interrupted viewer build"* && "$(cat "$viewer_dir/.next.prev/BUILD_ID")" == good ]]
+    if grep -q -e "run build" -e "pm2" "$calls" 2>/dev/null; then
+        echo "a leftover backup must not build or reload" >&2
+        exit 1
+    fi
 )

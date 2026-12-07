@@ -38,6 +38,7 @@ yarn-error.log*
 # env files. The viewer reads the repo-root .env (see next.config.ts). Next.js
 # loads a .env here first, and it then wins over every root setting.
 .env*
+!.env.example
 
 # typescript
 *.tsbuildinfo

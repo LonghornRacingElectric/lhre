@@ -39,7 +39,9 @@ existing non-Bazel workflows. `build viewer` runs `npm run lint` and
 `npm run typecheck` before `npm run build`, because `next build` deletes the
 live build before its own checks. It also copies the old build to
 `.next.prev` and puts it back if `npm run build` fails. In both cases, the
-running viewer does not change. The Linux devtool is authoritative for the new
+running viewer does not change. If `.next.prev` is left over from an
+interrupted build, `build viewer` stops and keeps it, because it may hold the
+last good build. The Linux devtool is authoritative for the new
 image path; the Windows script has not yet been ported to the Bazel loader.
 The devtool explicitly passes the repository-root `.env` to Compose for
 variable interpolation, including database passwords and Grafana URL settings;
