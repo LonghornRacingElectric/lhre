@@ -984,3 +984,28 @@
 .ddv .panels .analysis-window>.pnb{padding:6px}
 .ddv .panels .analysis-window>.pnh{padding:3px 8px;min-height:26px}
 .ddv .panels,.ddv .panels.multi-panels{gap:5px}
+
+/* LAPDOG header: one tidy line (title, actions, view switch, stats) */
+.ddv .top{flex-wrap:nowrap;gap:12px;padding:6px 10px;isolation:isolate}
+/* the bar's background and bottom line run the full width of the page, past the app's side padding */
+.ddv{overflow-x:clip}
+.ddv .top::before{content:"";position:absolute;z-index:-1;top:0;bottom:0;left:-100vmax;right:-100vmax;background:var(--panel);pointer-events:none}
+.ddv .top::after{content:"";position:absolute;left:-100vmax;right:-100vmax;bottom:0;height:1px;background:var(--line);pointer-events:none}
+.ddv .top .header-title h1{font-size:16px;margin:0}
+.ddv .top .runbar{flex-wrap:nowrap;gap:6px;padding:0;margin:0;border:0;background:transparent;scrollbar-width:none}
+.ddv .top .runbar::-webkit-scrollbar{display:none}
+.ddv .top .runbar>*{flex-shrink:0}
+.ddv .top .runbar .btn,.ddv .top .runbar summary{height:28px;border-radius:999px}
+.ddv .top .back-link{padding:0 12px;border-color:var(--s1);color:var(--s1);font-weight:600}
+.ddv .top .back-link:hover{background:color-mix(in srgb,var(--s1) 14%,transparent)}
+/* Video / Track / Analysis as pills, the open ones filled */
+.ddv .top .layout-toolbar>.btn[aria-pressed]{height:26px;border-radius:999px;padding:0 12px;border-color:var(--line);background:transparent}
+.ddv .top .layout-toolbar>.btn[aria-pressed="true"]{background:var(--s1);border-color:var(--s1);color:#fff}
+/* stats as chips */
+.ddv .top .kpis{flex:none;flex-wrap:nowrap;gap:8px;padding:0;align-self:center}
+.ddv .top .kpi{flex-direction:row;align-items:baseline;gap:8px;padding:0 0 0 14px;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent}
+.ddv .top .kpi:first-child{border-left:0;padding-left:0}
+.ddv .top .kpi b{font-size:16px}
+.ddv .top .kpi span{white-space:nowrap}
+@media(max-width:1200px){.ddv .top .runbar{overflow-x:auto}.ddv .top .kpi{padding-left:10px}}
+@media(max-width:900px){.ddv .top{overflow-x:auto;scrollbar-width:none}}

@@ -170,7 +170,7 @@ button { cursor: pointer; }
 .shell {
   min-height: 100vh;
   /* Clears the global fixed Banner (56px). */
-  padding: 74px clamp(16px, 2.4vw, 30px) 30px;
+  padding: calc(var(--nav-h, 56px) + 18px) clamp(16px, 2.4vw, 30px) 30px;
   max-width: 1860px;
   margin: 0 auto;
 }
@@ -1029,7 +1029,7 @@ textarea:focus-visible,
 /* ── Live hero ─────────────────────────────────────────────────────────────── */
 .liveHero {
   position: sticky;
-  top: 56px;
+  top: var(--nav-h, 56px);
   z-index: 30;
   display: grid;
   /* Stats column gets more width (it now carries 5 metrics + flags + options),
@@ -1744,7 +1744,7 @@ textarea:focus-visible,
   .topActions, .syncBanner { flex-wrap: wrap; }
   .syncBanner > span:first-of-type { flex: 1 1 80%; }
   /* 66px clears the global fixed Banner (56px). */
-  .shell.driveMode { padding: 66px var(--s-4) var(--s-4); }
+  .shell.driveMode { padding: calc(var(--nav-h, 56px) + 10px) var(--s-4) var(--s-4); }
   .shell.driveMode > :not(.driveView):not(.modalOverlay):not(.error) { display: none; }
   .shell.driveMode > .driveView {
     display: flex; flex-direction: column; gap: var(--s-2);
@@ -2071,7 +2071,7 @@ textarea:focus-visible,
   .topActions .tool { min-height: 26px; padding: 0 9px; font-size: var(--fs-xs); }
   .topActions .tool.iconOnly { width: 26px; padding: 0; }
   .liveShell { gap: 6px; }
-  .liveHero { top: 58px; padding: 6px 10px; gap: 4px 12px; border-radius: var(--r-md); box-shadow: var(--shadow-1); }
+  .liveHero { top: calc(var(--nav-h, 56px) + 2px); padding: 6px 10px; gap: 4px 12px; border-radius: var(--r-md); box-shadow: var(--shadow-1); }
   .liveHero h2 { font-size: 26px; }
   .deltaBox { gap: 2px; margin-top: 0; }
   .deltaReadout strong { font-size: var(--fs-md); }

@@ -6,6 +6,7 @@ import './trackside.css';
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import { Activity, AlertTriangle, ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Crosshair, Disc3, Download, FileText, Flag, Gauge, GraduationCap, HelpCircle, History, MapPinned, Minus, MonitorCog, Moon, NotebookText, Plus, Power, Radio, RefreshCcw, Save, Scissors, SlidersHorizontal, Square, Sun, Target, Thermometer, Timer, Trash2, Upload, Users, WifiOff, X, Zap } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/trackside/api";
 import { useCarStatus, CAR_STATE_META, humanizeReason, type CarState, type CarStatusFeed } from "@/lib/trackside/useCarStatus";
 import { EVENT_TYPES, upsertSession, patchSession, suggestSessionName, syncRegistryWithServer, type TracksideSessionInfo } from "@/lib/trackside/sessionRegistry";
@@ -1145,15 +1146,16 @@ function App() {
 
   // Deep-link from the homepage "Car Status" card (/trackside-live?focus=car):
   // land on the Live tab and scroll the car-status panel into view.
+  // Follows the query, so the navbar's Car Status link works when this page is already open.
+  const focusParam = useSearchParams().get("focus");
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (new URLSearchParams(window.location.search).get("focus") !== "car") return;
+    if (focusParam !== "car") return;
     setActiveTab("live");
     const id = window.setTimeout(() => {
       document.getElementById("car-status-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 200);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [focusParam]);
 
   // Tick once a second while the Dash tab is open so the link-health "Xs ago"
   // ages and the dash-silent warning stay live without a new message.

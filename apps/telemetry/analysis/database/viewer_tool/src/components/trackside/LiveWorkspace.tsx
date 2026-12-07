@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   DENSITIES,
@@ -135,6 +136,11 @@ function DesktopWorkspace({ panels }: { panels: LivePanel[] }) {
       return next;
     });
   }, []);
+  // The navbar's Car Status link only changes the query while this page stays mounted, so follow it here.
+  const focus = useSearchParams().get("focus");
+  useEffect(() => {
+    if (focus === "car") update((cur) => showPanel(cur, "status"));
+  }, [focus, update]);
   const patch = (id: string, changes: Partial<PanelState>) =>
     update((cur) => ({ ...cur, panels: { ...cur.panels, [id]: { ...cur.panels[id], ...changes } } }));
 

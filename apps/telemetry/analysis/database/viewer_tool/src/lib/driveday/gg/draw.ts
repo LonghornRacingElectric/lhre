@@ -35,8 +35,8 @@ export function colorize(points: GGPoint[], by: ColorBy, lapIndex: (group: numbe
   const N = 32;
   const val = by === "speed" ? (p: GGPoint) => p.speed : (p: GGPoint) => p.tMs;
   const finite = points.map(val).filter(Number.isFinite);
-  const lo = speedRange && by === "speed" ? speedRange[0] : finite.length ? Math.min(...finite) : 0;
-  const hi = speedRange && by === "speed" ? speedRange[1] : finite.length ? Math.max(...finite) : 1;
+  const lo = speedRange && by === "speed" ? speedRange[0] : finite.length ? finite.reduce((m, v) => (v < m ? v : m), Infinity) : 0;
+  const hi = speedRange && by === "speed" ? speedRange[1] : finite.length ? finite.reduce((m, v) => (v > m ? v : m), -Infinity) : 1;
   const f = by === "speed" ? rampSpd : ramp;
   points.forEach((p, k) => { const v = val(p); bucket[k] = Number.isFinite(v) ? Math.max(0, Math.min(N - 1, Math.floor(((v - lo) / (hi - lo || 1)) * N))) : 0; });
   return { bucket, colors: Array.from({ length: N }, (_, i) => f((i + 0.5) / N)), legend: { lo: String(lo), hi: String(hi), ramp: f } };

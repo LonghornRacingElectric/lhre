@@ -15,7 +15,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { NAV_ITEMS } from '@/components/navItems';
 
 const linkClass = (active: boolean, small: boolean) =>
-  `whitespace-nowrap rounded-md ${small ? 'px-2 py-0.5 text-xs' : 'px-3 py-1.5 text-sm'} font-medium transition-colors ${active ? 'bg-[#d97757] text-white' : 'text-gray-200 hover:bg-gray-700 hover:text-white'}`;
+  `whitespace-nowrap rounded-full ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1.5 text-sm'} font-medium transition-colors ${active ? 'bg-[#d97757] text-white shadow-sm' : 'text-gray-300 hover:bg-white/10 hover:text-white'}`;
 
 /** The section buttons. Split out so the query string (Car Status is `?focus=car`) can be read under a Suspense boundary. */
 const NavButtons = ({ focus, small = false }: { focus: string | null; small?: boolean }) => {
@@ -39,11 +39,11 @@ const Banner = () => {
   const { data: session } = useSession();
   const [time, setTime] = useState("");
   const [date, setDate] = useState("");
-  /* The LAPDOG viewer is short on vertical space, so on its pages this bar is a slim strip. */
+  /* One slim bar on every page; pages read its height from --nav-h. */
   const pathname = usePathname();
-  const small = pathname.startsWith('/trackside-retro');
+  const small = true; // the same slim bar on every page
   useEffect(() => {
-    document.documentElement.style.setProperty('--nav-h', small ? '32px' : '56px');
+    document.documentElement.style.setProperty('--nav-h', small ? '36px' : '56px');
     return () => { document.documentElement.style.removeProperty('--nav-h'); };
   }, [small]);
 
@@ -62,7 +62,7 @@ const Banner = () => {
   };
 
   return (
-    <div className={`bg-gray-800 text-white w-full ${small ? 'h-8 text-xs' : 'h-14'} flex items-center justify-between px-4 fixed top-0 left-0 right-0 z-[1000]`}>
+    <div className={`bg-gray-900/95 backdrop-blur text-white w-full ${small ? 'h-9 text-xs' : 'h-14'} flex items-center justify-between px-4 fixed top-0 left-0 right-0 z-[1000] border-b border-white/10 shadow-md`}>
       <div className="flex items-center min-w-0">
         {/* On phones the sections sit in a menu; from md up they are buttons in the bar. */}
         <div className="md:hidden">
@@ -81,7 +81,8 @@ const Banner = () => {
         <Link href="/trackside-live" className="flex items-center" aria-label="Trackside Live home">
           <Image src="/telem_logo.png" alt="Telemetry Logo" width={40} height={40} className={`ml-2 w-auto ${small ? 'h-5' : 'h-10'}`} />
         </Link>
-        <nav className="ml-3 hidden md:flex items-center gap-1" aria-label="Sections">
+        <span className="ml-3 hidden md:block h-5 w-px bg-white/15" aria-hidden="true" />
+        <nav className="ml-3 hidden md:flex items-center gap-0.5 rounded-full bg-white/5 p-0.5" aria-label="Sections">
           <Suspense fallback={<NavButtons focus={null} small={small} />}>
             <NavWithQuery small={small} />
           </Suspense>
@@ -89,9 +90,9 @@ const Banner = () => {
         <span className="ml-4 hidden 2xl:inline truncate max-w-[20vw] text-gray-300">Welcome, {session?.user?.name || session?.user?.username || 'Guest'}</span>
       </div>
       <div className="flex items-center">
-        <span className="mr-4 hidden xl:inline">{date}</span>
-        <span className="whitespace-nowrap">{time}</span>
-        <button type="button" onClick={handleSignOut} className={`ml-3 hidden md:inline rounded-md ${small ? 'px-2 py-0.5 text-xs' : 'px-3 py-1.5 text-sm'} text-gray-300 hover:bg-gray-700 hover:text-white`}>Logout</button>
+        <span className="mr-3 hidden xl:inline text-gray-400">{date}</span>
+        <span className="whitespace-nowrap font-mono tabular-nums text-gray-300">{time}</span>
+        <button type="button" onClick={handleSignOut} className={`ml-3 hidden md:inline rounded-full border border-white/15 ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1 text-sm'} text-gray-300 transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white`}>Logout</button>
       </div>
     </div>
   );

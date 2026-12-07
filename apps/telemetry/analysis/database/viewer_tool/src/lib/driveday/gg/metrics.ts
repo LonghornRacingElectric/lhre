@@ -48,7 +48,7 @@ export function ggMetrics(points: GGPoint[]): GGMetrics {
     maxRightG: best((p) => -p.gy),
     maxResultantG: best((p) => Math.hypot(p.gx, p.gy)),
     avgSpeedMps: speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : null,
-    maxSpeedMps: speeds.length ? Math.max(...speeds) : null,
+    maxSpeedMps: speeds.length ? speeds.reduce((m, v) => (v > m ? v : m), -Infinity) : null,
   };
 }
 
