@@ -422,8 +422,10 @@ npm run test:video-helper
 `npm run build` (`next build`) stops on any ESLint or type error. It deletes
 the old `.next` build before it runs these checks. On the server, a failed
 build therefore leaves the running viewer with no files. For this reason,
-`server_devtool.sh build viewer` runs `npm run lint` and `npm run typecheck`
-first, and stops before `npm run build` if either fails. It also copies the
+`server_devtool.sh build viewer` runs `npm run lint` and `tsc --noEmit`
+first, and stops before `npm run build` if either fails. It does not run
+`npm run typecheck`, because that script regenerates the Prisma clients that
+the running viewer uses. It also copies the
 old build to `.next.prev` before `npm run build`. If the build fails for any
 other reason, it puts the old build back.
 

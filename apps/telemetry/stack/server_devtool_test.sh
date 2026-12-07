@@ -276,13 +276,20 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     mkdir -p "$viewer_dir/node_modules"
     ensure_viewer_schema() { :; }
     ensure_node() { :; }
-    npm() { echo "npm $*" >> "$calls"; [[ "$*" != "run ${fail_step:-none}" ]]; }
+    tsc_check="exec -- tsc --noEmit --incremental false"
+    npm() {
+        echo "npm $*" >> "$calls"
+        case "${fail_step:-none}" in
+            lint) [[ "$*" != "run lint" ]] ;;
+            types) [[ "$*" != "$tsc_check" ]] ;;
+        esac
+    }
     pm2() { echo "pm2 $1" >> "$calls"; }
 
     up_pm2_component viewer "$viewer_dir" 1
-    [[ "$(cat "$calls")" == $'npm run lint\nnpm run typecheck\nnpm run build\npm2 startOrReload\npm2 save' ]]
+    [[ "$(cat "$calls")" == $'npm run lint\nnpm exec -- tsc --noEmit --incremental false\nnpm run build\npm2 startOrReload\npm2 save' ]]
 
-    for fail_step in lint typecheck; do
+    for fail_step in lint types; do
         rm -f "$calls"
         if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
             echo "a failed $fail_step must stop the viewer build" >&2

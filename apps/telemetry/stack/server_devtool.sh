@@ -441,8 +441,11 @@ up_pm2_component() {  # up_pm2_component <name> <dir> <build>
         # check. A failure there would leave the running viewer with no files.
         # So run both checks first, while the old build is still in place.
         if [[ "$name" == "viewer" ]]; then
-            info "Checking $name (npm run lint, npm run typecheck) ..."
-            ( cd "$dir" && npm run lint && npm run typecheck ) \
+            # tsc, not `npm run typecheck`: that script regenerates the Prisma
+            # clients that the running viewer loads. The build uses the same
+            # clients, so check types against them as they are.
+            info "Checking $name (npm run lint, tsc --noEmit) ..."
+            ( cd "$dir" && npm run lint && npm exec -- tsc --noEmit --incremental false ) \
                 || { err "$name checks failed. The running $name is unchanged."; return 1; }
         fi
         info "Building $name (npm run build) ..."

@@ -37,5 +37,5 @@ it("ignores dotenv files in every folder of the repository, but not templates", 
 
 it("tracks no dotenv file anywhere in the viewer directory", () => {
   const tracked = git(viewerDir, "ls-files", "--", ":(glob)**/.env*").split("\n").filter(Boolean);
-  expect(tracked.filter((path) => !path.endsWith(".env.example"))).toEqual([]);
+  expect(tracked.filter((path) => path.split("/").pop() !== ".env.example")).toEqual([]);
 });

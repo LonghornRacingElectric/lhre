@@ -36,7 +36,7 @@ remains operator-owned; this command does not publish images or update BEVO.
 For Bazel-managed components, `build` invokes each component's `_load` target
 and then `docker compose up --no-build`. Logsync and the PM2 viewer retain their
 existing non-Bazel workflows. `build viewer` runs `npm run lint` and
-`npm run typecheck` before `npm run build`, because `next build` deletes the
+`tsc --noEmit` before `npm run build`, because `next build` deletes the
 live build before its own checks. It also copies the old build to
 `.next.prev` and puts it back if `npm run build` fails. In both cases, the
 running viewer does not change. If `.next.prev` is left over from an
