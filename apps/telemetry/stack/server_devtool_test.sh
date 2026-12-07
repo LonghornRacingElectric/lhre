@@ -172,3 +172,98 @@ for SUDO in "" sudo; do
     expected="$expected"$'\n'"$(printf '%s\n' --config "$override")"
     [[ "$(run_command schema-serve --config "$override")" == "$expected" ]]
 done
+
+# ensure_env: a fresh checkout gets a private .env copied from the template.
+env_repo="$fixture/env repo"
+mkdir -p "$env_repo"
+printf '# comment\nPOSTGRES_USER=electric\nQUERY_API_TOKEN=local_token\n# OPTIONAL=1\n' > "$env_repo/.env.example"
+(
+    REPO_ROOT="$env_repo"
+    ensure_env >/dev/null
+    cmp -s "$env_repo/.env" "$env_repo/.env.example"
+    [[ "$(stat -c %a "$env_repo/.env" 2>/dev/null || stat -f %Lp "$env_repo/.env")" == 600 ]]
+)
+
+# An older .env gets only the keys it lacks. Its own values stay.
+printf 'export POSTGRES_USER=mine\n' > "$env_repo/.env"
+(
+    REPO_ROOT="$env_repo"
+    unset TELEMETRY_STORAGE_ROOT
+    [[ "$(ensure_env)" == *"QUERY_API_TOKEN"* ]]
+    grep -qx 'export POSTGRES_USER=mine' "$env_repo/.env"
+    grep -qx 'QUERY_API_TOKEN=local_token' "$env_repo/.env"
+    # set -e ignores a negated command, so compare the count instead.
+    [[ "$(grep -c -e '^POSTGRES_USER=electric' -e 'OPTIONAL' "$env_repo/.env")" == 0 ]]
+    before="$(cat "$env_repo/.env")"
+    [[ -z "$(ensure_env)" ]]
+    [[ "$(cat "$env_repo/.env")" == "$before" ]]
+)
+
+# The production box gets a warning, not local placeholder secrets.
+rm "$env_repo/.env"
+(
+    REPO_ROOT="$env_repo"
+    export TELEMETRY_STORAGE_ROOT=/mnt/server_ssd
+    # Warn and continue as before this check, but never copy the template.
+    [[ "$(ensure_env)" == *"does not exist"* ]]
+    [[ ! -e "$env_repo/.env" ]]
+)
+printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
+(
+    REPO_ROOT="$env_repo"
+    export TELEMETRY_STORAGE_ROOT=/mnt/server_ssd
+    [[ "$(ensure_env)" == *"does not set: QUERY_API_TOKEN"* ]]
+    [[ "$(cat "$env_repo/.env")" == "POSTGRES_USER=prod" ]]
+)
+
+# A component that fails must fail `up` and `build`, with no success line.
+(
+    REPO_ROOT="$env_repo"
+    # A release config in the caller's shell would change what `build` runs.
+    unset TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    up_component() { [[ "$1" != ingest ]]; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when a component fails" >&2
+            exit 1
+        fi
+        [[ "$output" != *"✓ Built"* && "$output" != *"✓ Core stack up"* ]]
+    done
+    up_component() { :; }
+    [[ "$(run_command build 2>&1)" == *"Built + started"* ]]
+)
+
+# If .env cannot be prepared, `up` and `build` start nothing and fail.
+(
+    REPO_ROOT="$env_repo"
+    unset TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    ensure_env() { return 1; }
+    started="$fixture/started"
+    up_component() { echo "$1" >> "$started"; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when ensure_env fails" >&2
+            exit 1
+        fi
+        [[ "$output" != *"✓"* && ! -e "$started" ]]
+    done
+)
+
+# A real copy failure in ensure_env also stops `up` and `build`.
+(
+    copy_repo="$fixture/copy repo"
+    mkdir -p "$copy_repo"
+    command cp "$env_repo/.env.example" "$copy_repo/.env.example"
+    REPO_ROOT="$copy_repo"
+    unset TELEMETRY_STORAGE_ROOT TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    cp() { return 1; }
+    started="$fixture/started after copy"
+    up_component() { echo "$1" >> "$started"; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when .env cannot be created" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Cannot create"* && "$output" != *"✓"* && ! -e "$started" ]]
+    done
+)
