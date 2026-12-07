@@ -290,6 +290,11 @@ wheel-zoom timeline, route-matched cross-file comparisons, GPS-quality checks
 and driving debrief tools. Drive days load only from the database; Trackside
 event notes come with them. See [the retro guide](src/lib/driveday/README.md).
 
+The welcome card shows a Trackside Live link when no run is open. The Tires
+panel follows the timeline by default. Select Before or After to hold readings
+while playback moves. The sample-data badge stays visible in full-screen mode.
+Multi-course sessions show only tire runs that overlap the open course.
+
 Video playback copies are made locally using `ffmpeg-static`.
 `npm run dev` and `npm start` launch the loopback helper; remote users run
 `npm run video-helper -- --origin https://your-viewer-host.example` on their
