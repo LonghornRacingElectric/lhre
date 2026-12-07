@@ -885,6 +885,114 @@ def test_explain_notes_come_from_the_models():
                                                  'passes)')
 
 
+
+def _frames(text: str) -> dict[int, str]:
+    """explain's frame column by block t_ms."""
+    rows = check.explain(scenario_file.loads(text.encode(), 'lint-test')).splitlines()[1:]
+    start = rows[0].index('frame')
+    return {int(row.split()[0]): row[start:start + len('frame')].strip() for row in rows[1:]}
+
+
+def hvc_from(t_ms: int, *blocks: str) -> str:
+    """BASE with its PRECHARGING block at 200 swapped for blocks from t_ms."""
+    return drive(('  - t_ms: 200\n    hvc_state: PRECHARGING\n',
+                  f'  - t_ms: {t_ms}\n    hvc_state: PRECHARGING\n' + ''.join(blocks)))
+
+
+NEVER_SENT = ' (the firmware never sees it: it changes before the next 10 ms CONTACTOR_STATUS frame)'
+
+
+def test_explain_gives_no_frame_for_an_hvc_change_the_frame_does_not_carry():
+    # rig.cpp sends the frame at tick 10 in the advance of the sample at 9 ms,
+    # with that sample's inputs. A change sampled at 9 overwrites one at 3.
+    overwritten = hvc_from(1, at(4, 'hvc_state: ENERGIZED'))
+    assert _frames(overwritten)[1] == '' and _frames(overwritten)[4] == '12'
+    assert _sets(overwritten)[1] == 'hvc_state PRECHARGING' + NEVER_SENT
+    assert _sets(overwritten)[4] == 'hvc_state ENERGIZED'
+    assert _frames(hvc_from(1, at(9, 'hvc_state: ENERGIZED')))[1] == ''
+    # Sampled at 12, after the frame's sample: both changes are sent.
+    sent = hvc_from(1, at(10, 'hvc_state: ENERGIZED'))
+    assert (_frames(sent)[1], _frames(sent)[10]) == ('12', '21')
+    assert (_sets(sent)[1], _sets(sent)[10]) == ('hvc_state PRECHARGING', 'hvc_state ENERGIZED')
+    # Each signal on its own: the AIRs still go out in that frame.
+    both = drive(('  - t_ms: 200\n    hvc_state: PRECHARGING\n',
+                  '  - t_ms: 1\n    hvc_state: PRECHARGING\n    contactors_closed: true\n'
+                  + at(4, 'hvc_state: ENERGIZED')))
+    assert _frames(both)[1] == '12'
+    assert _sets(both)[1] == 'hvc_state PRECHARGING' + NEVER_SENT + ', contactors_closed true'
+    # The frame carries a value, not a block: a change back by then is sent.
+    back = hvc_from(1, at(4, 'hvc_state: ENERGIZED'), at(7, 'hvc_state: PRECHARGING'))
+    assert [_frames(back)[t] for t in (1, 4, 7)] == ['12', '', '12']
+    assert _sets(back)[4] == 'hvc_state ENERGIZED' + NEVER_SENT
+
+
+RUN_ENDS = (' (the firmware never sees it: the run ends before the firmware reads the next '
+            '10 ms CONTACTOR_STATUS frame)')
+
+
+# (duration_ms, the last block the firmware reads in the last frame, the
+# tick it reads that frame at). The firmware reads a frame at its next 3 ms
+# control tick. 3000 ms: the last sample is 2997, the last frame goes out
+# at 2990 in the sample at 2988, and 2989 is first sampled at 2991. 7000 ms:
+# the frame at 7000 goes out in the last sample, 6999, but the run ends
+# before the tick at 7002 reads it. 8000 ms: the same, for 8000 and 8001.
+@pytest.mark.parametrize('duration_ms, last, read', [(3000, 2988, 2991), (7000, 6990, 6990),
+                                                     (8000, 7989, 7992)])
+def test_explain_gives_no_frame_for_an_hvc_change_after_the_last_frame(duration_ms, last, read):
+    def late(t_ms: int) -> str:
+        return drive(('duration_ms: 3000', f'duration_ms: {duration_ms}'),
+                     then=at(t_ms, 'hvc_state: NOT_ENERGIZED'))
+    assert _frames(late(last))[last] == str(read)
+    assert _sets(late(last))[last] == 'hvc_state NOT_ENERGIZED'
+    assert _frames(late(last + 1))[last + 1] == ''
+    assert _sets(late(last + 1))[last + 1] == 'hvc_state NOT_ENERGIZED' + RUN_ENDS
+
+
+def test_explain_says_the_firmware_already_reads_a_held_hvc_value():
+    # BASE closes the AIRs at 600, so every frame from 600 on carries true.
+    # A block that sets true again at 2000 is overwritten before the frame
+    # at 2010, but the frame at 2000 already carried true.
+    again = drive(then=at(2000, 'contactors_closed: true') + at(2003, 'contactors_closed: false'))
+    assert (_frames(again)[2000], _frames(again)[2003]) == ('', '2010')
+    assert _sets(again)[2000] == 'contactors_closed true (the firmware already reads it)'
+    assert _sets(again)[2003] == 'contactors_closed false'
+    # The same for a run that ends before the firmware reads the next frame.
+    late = drive(then=at(2995, 'hvc_state: ENERGIZED'))
+    assert _frames(late)[2995] == ''
+    assert _sets(late)[2995] == 'hvc_state ENERGIZED (the firmware already reads it)'
+    # A change the frame before did not carry is still never seen.
+    gone = drive(then=at(2000, 'contactors_closed: false') + at(2003, 'contactors_closed: true'))
+    assert _frames(gone)[2000] == '' and _frames(gone)[2003] == '2010'
+    assert _sets(gone)[2000] == 'contactors_closed false' + NEVER_SENT
+
+
+def test_explain_compares_the_frame_before_not_the_sample_before():
+    # Frame 2000 goes out in the sample at 1998 with true. The false at
+    # 2001 is never sent, so the true at 2004 is already read.
+    flip = drive(then=at(2001, 'contactors_closed: false') + at(2004, 'contactors_closed: true')
+                 + at(2007, 'contactors_closed: false'))
+    assert _sets(flip)[2004] == 'contactors_closed true (the firmware already reads it)'
+    # Frame 2000 carried the false at 1900, so the true at 2004 is never
+    # seen, though the sample just before it (2001) is true.
+    unseen = drive(then=at(1900, 'contactors_closed: false') + at(2001, 'contactors_closed: true')
+                   + at(2004, 'contactors_closed: true') + at(2007, 'contactors_closed: false'))
+    assert _sets(unseen)[2004] == 'contactors_closed true' + NEVER_SENT
+    # The frame at 0 is a frame before too.
+    first = drive(insert_before(200, at(1, 'contactors_closed: false'),
+                                at(4, 'contactors_closed: true')))
+    assert _frames(first)[1] == ''
+    assert _sets(first)[1] == 'contactors_closed false (the firmware already reads it)'
+
+
+def test_names_may_come_before_and_after_options(capsys):
+    """run.sh --check hands its own arguments first, then every --scenario."""
+    assert check.main(['--strict', 'launch', '--explain', 'part-throttle']) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line.split(':')[0] for line in out if line.startswith('ok ')] == [
+        'ok launch', 'ok part-throttle']
+    assert sum(line.startswith('  t_ms  step  frame') for line in out) == 2
+
+
 def test_readme_lists_every_key_and_warning():
     text = (SIL / 'README.md').read_text()
     for key in ('schema', 'description', 'duration_ms', 't_ms', 'mark', *SIGNALS,

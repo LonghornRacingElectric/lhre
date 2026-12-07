@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,7 +30,10 @@ TEN_GB_KB = 10 * 1024 * 1024
 # one dated before it; STUB_EXIT is its status. No time here is the clock's.
 # The free-space probe (a run with --entrypoint) prints df's output for the
 # cache volume, STUB_VOLUME_FREE_KB, and exits STUB_PROBE_EXIT. "image
-# inspect" fails when STUB_NO_IMAGE is set.
+# inspect" fails when STUB_NO_IMAGE is set. With STUB_INSIDE set, a run
+# instead runs its bash -c script, with its -e variables, the checkout at
+# /work/lhre, and STUB_INSIDE's python3 and bazel first on PATH. The run's
+# status is then the script's, and STUB_EXIT does nothing.
 STUB_DOCKER = f'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -52,7 +56,43 @@ if outs and meta:
     path.write_text('{{"run": "this one"}}', encoding='utf-8')
     when = {STAMP} + 1 if meta == 'new' else {OLD}
     os.utime(path, (when, when))
+if os.environ.get('STUB_INSIDE') and '-c' in args:
+    import shlex, subprocess
+    i = args.index('-c')
+    def mounted(text, quote=str):
+        return text.replace('/work/lhre', quote(os.environ['STUB_REPO']))
+    env = dict(os.environ, PATH=os.environ['STUB_INSIDE'] + os.pathsep + os.environ['PATH'],
+               PYTHONDONTWRITEBYTECODE='1')
+    env.update(args[j + 1].split('=', 1) for j, a in enumerate(args[:i]) if a == '-e')
+    # Quoted in the script's source, so a checkout path with a space works.
+    script = [mounted(args[i + 1], shlex.quote), *map(mounted, args[i + 2:])]
+    sys.exit(subprocess.run(['bash', '-c', *script], env=env, check=False).returncode)
 sys.exit(int(os.environ.get('STUB_EXIT', '0')))
+'''
+
+# In the container: every python3 and bazel call is logged. The scenario
+# check is the real one, run by the python running these tests with their
+# import path less host/, so vcusil comes only from where the script cds
+# to, as in the image. It exits STUB_CHECK_EXIT instead when that is set.
+# Any other python3 stands in for vcusil and exits STUB_VCUSIL_EXIT. bazel
+# info gives a stub bazel-bin, and bazel build exits STUB_BUILD_EXIT.
+LOG_ARGS = ('"$STUB_PYTHON" -c \'import json, os, sys; open(os.environ["STUB_INSIDE_LOG"], "a")'
+            '.write(json.dumps(sys.argv[1:]) + chr(10))\'')
+STUB_INSIDE_PYTHON = f'''#!/bin/sh
+{LOG_ARGS} python3 "$@"
+if [ "$1" = -m ] && [ "$2" = vcusil.check ]; then
+  [ -z "$STUB_CHECK_EXIT" ] || exit "$STUB_CHECK_EXIT"
+  export PYTHONPATH="$STUB_PYTHONPATH"
+  exec "$STUB_PYTHON" "$@"
+fi
+exit "${{STUB_VCUSIL_EXIT:-0}}"
+'''
+STUB_INSIDE_BAZEL = f'''#!/bin/sh
+{LOG_ARGS} bazel "$@"
+case "$1" in
+  info) echo /stub/bazel-bin ;;
+  build) exit "${{STUB_BUILD_EXIT:-0}}" ;;
+esac
 '''
 
 STUB_DF = '''#!/bin/sh
@@ -88,6 +128,7 @@ class Result:
     out: str
     err: str
     calls: list
+    inside: list  # the python3 and bazel calls in the container, with inside=True
 
     def runs(self) -> list:
         """The containers that do the work: every docker run but the probe."""
@@ -121,6 +162,12 @@ class RunSh:
                            ('date', STUB_DATE), ('uname', STUB_UNAME)):
             (self.bin / name).write_text(text)
             (self.bin / name).chmod(0o755)
+        self.inside = tmp / 'inside'
+        self.inside.mkdir()
+        for name, text in (('python3', STUB_INSIDE_PYTHON), ('bazel', STUB_INSIDE_BAZEL)):
+            (self.inside / name).write_text(text)
+            (self.inside / name).chmod(0o755)
+        self.inside_log = tmp / 'inside.log'
         self.log = tmp / 'docker.log'
         self.stamp = tmp / 'stamp'
         self.fmu = tmp / 'fmus' / 'car.fmu'
@@ -128,17 +175,24 @@ class RunSh:
         self.fmu.write_bytes(b'')
 
     def __call__(self, *args, script: Path = RUN_SH, cwd: Path | None = None,
-                 **env: str) -> Result:
+                 inside: bool = False, **env: str) -> Result:
         self.log.write_text('')
+        self.inside_log.write_text('')
         # Only what run.sh needs: no VCU_SIL_FMU from the session running this.
         environ = {'PATH': f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
                    'HOME': str(self.tmp), 'TMPDIR': str(self.tmp),
                    'STUB_LOG': str(self.log), 'STUB_STAMP': str(self.stamp), **env}
+        if inside:
+            environ.update(STUB_INSIDE=str(self.inside), STUB_INSIDE_LOG=str(self.inside_log),
+                           STUB_REPO=str(REPO), STUB_PYTHON=sys.executable,
+                           STUB_PYTHONPATH=os.pathsep.join(
+                               p for p in sys.path if p and Path(p).resolve() != SIL / 'host'))
         p = subprocess.run(['bash', str(script), *map(str, args)], cwd=cwd or self.tmp,
                            env=environ, capture_output=True, text=True, check=False,
                            timeout=60)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        return Result(p.returncode, p.stdout, p.stderr, calls)
+        inner = [json.loads(line) for line in self.inside_log.read_text().splitlines()]
+        return Result(p.returncode, p.stdout, p.stderr, calls, inner)
 
 
 @pytest.fixture
@@ -247,10 +301,13 @@ def test_a_file_the_container_cannot_see_stops_before_any_container(sh, case):
 
 def test_check_passes_options_then_each_scenario_option(sh):
     r = sh('--check', '--strict', 'launch', '--scenario', 'part-throttle', '--explain',
-           '--scenario=brake-over-throttle')
+           '--scenario=brake-over-throttle', inside=True)
     assert r.code == 0, r.err
     assert handed(r.run()) == ['--strict', 'launch', '--explain', 'part-throttle',
                                'brake-over-throttle']
+    # The real check takes names after an option too.
+    assert [line.split(':')[0] for line in r.out.splitlines() if line.startswith('ok ')] == [
+        'ok launch', 'ok part-throttle', 'ok brake-over-throttle']
     # The check container gets the checkout read-only and nothing else.
     assert r.run()[:5] == ['run', '--rm', '-v', f'{REPO}:/work/lhre:ro', 'lhre-vcu-sil:local']
     assert handed(sh('--check').run()) == []
@@ -277,6 +334,63 @@ def test_a_run_drives_the_last_scenario_option(sh, args, expected):
     r = sh('--fmu', sh.fmu, '--out', sh.tmp / 'run', *args)
     assert r.code == 0, r.err
     assert handed(r.run()) == ['/fmu/car.fmu', expected]
+
+
+def test_a_run_checks_its_scenario_before_it_builds(sh):
+    r = sh('--fmu', sh.fmu, '--out', sh.tmp / 'runs' / 'new', '--scenario', 'part-throttle',
+           '--no-plot', inside=True)
+    assert r.code == 0, r.err
+    assert 'ok part-throttle: ' in r.out and 'warnings not checked' in r.out
+    assert [call[:3] for call in r.inside] == [
+        ['python3', '-m', 'vcusil.check'], ['bazel', 'build', '--config=local'],
+        ['bazel', 'info', '--config=local'], ['python3', '-m', 'vcusil']]
+    assert r.inside[0] == ['python3', '-m', 'vcusil.check', '--errors-only', 'part-throttle']
+    assert r.inside[-1] == [
+        'python3', '-m', 'vcusil', '--lib', '/stub/bazel-bin/boards/VCU/libvcu_sil.so',
+        '--can-table', '/stub/bazel-bin/lib/codegen/can_table/can_table.json',
+        '--fmu', '/fmu/car.fmu', '--out', '/out', '--scenario', 'part-throttle', '--no-plot']
+
+
+@pytest.mark.parametrize('scenario', ['no-such-drive', SIL / 'README.md'])
+def test_a_scenario_that_cannot_run_stops_before_the_build(sh, scenario):
+    out = sh.tmp / 'runs' / 'new'
+    r = sh('--fmu', sh.fmu, '--out', out, '--scenario', scenario, inside=True)
+    assert r.code == 2, r.err
+    # The container got the name as it is, or the file under /work/lhre. The
+    # stub docker maps that path back to the checkout for the real check.
+    assert handed(r.run())[1] == (scenario if isinstance(scenario, str)
+                                  else '/work/lhre/boards/VCU/Sil/README.md')
+    assert r.inside == [['python3', '-m', 'vcusil.check', '--errors-only', str(scenario)]]
+    assert r.out.startswith('FAIL ') and '[' in r.err
+    assert not out.exists()
+
+
+def test_a_check_that_crashes_stops_with_2_before_the_build(sh):
+    # A traceback exits 1, which would read as "the car model failed".
+    out = sh.tmp / 'runs' / 'new'
+    r = sh('--fmu', sh.fmu, '--out', out, inside=True, STUB_CHECK_EXIT='1')
+    assert r.code == 2, r.err
+    assert [call[:3] for call in r.inside] == [['python3', '-m', 'vcusil.check']]
+    assert not out.exists()
+
+
+def test_a_firmware_that_does_not_build_stops_with_2(sh):
+    out = sh.tmp / 'runs' / 'new'
+    r = sh('--fmu', sh.fmu, '--out', out, inside=True, STUB_BUILD_EXIT='1')
+    assert r.code == 2
+    assert 'run.sh: libvcu_sil.so did not build' in r.err
+    assert [call[:2] for call in r.inside] == [['python3', '-m'], ['bazel', 'build']]
+    assert not out.exists()
+
+
+# vcusil's own status, 0, 1 or 2, is run.sh's. Any other, such as a crash
+# in the firmware library (139, SIGSEGV), is the harness's: 2.
+@pytest.mark.parametrize('vcusil, status', [('0', 0), ('1', 1), ('2', 2), ('139', 2)])
+def test_run_sh_exits_with_vcusil_s_status(sh, vcusil, status):
+    r = sh('--fmu', sh.fmu, '--out', sh.tmp / 'runs' / 'new', inside=True,
+           STUB_VCUSIL_EXIT=vcusil)
+    assert r.code == status, r.err
+    assert r.inside[-1][:3] == ['python3', '-m', 'vcusil']
 
 
 def test_a_run_hands_the_container_the_checkout_caches_fmu_and_run_directory(sh):

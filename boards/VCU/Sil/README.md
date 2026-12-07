@@ -275,11 +275,19 @@ follow:
 In launch, RTD pressed at 1000 ms enters DRIVE at 1023 ms. A `mark` is
 reported at the first sample at or after its block's `t_ms`, and
 `check --explain`'s step column is that sample; a ramp still shows the held
-value there and moves from the next sample. Explain also gives, for
-`hvc_state` and `contactors_closed`, the tick that acts on the next
-CONTACTOR_STATUS frame;
-and for an `rtd_pressed` change, or a `shutdown_loop_v` change that crosses
-a loop threshold, the tick the firmware's debounce takes it
+value there and moves from the next sample.
+
+Explain also gives, for `hvc_state` and `contactors_closed`, the tick that
+acts on the next CONTACTOR_STATUS frame. The rig sends that frame with the
+values of the sample that holds its tick. If a later block changes the value
+by then, explain notes that the firmware never sees the change. It gives the
+same note if the run ends before the firmware reads the frame. If the frame
+before that one already carried the value, explain notes instead that the
+firmware already reads it. The frame column is blank when the firmware reads
+none of the block's HVC values from that frame.
+
+For an `rtd_pressed` change, or a `shutdown_loop_v` change that crosses a
+loop threshold, explain gives the debounce tick
 (`rtd_pressed true (the firmware sees it at 1023 ms)`) or why the firmware
 never sees it. Those ticks come from the lint's models of the firmware
 (Checks, below).

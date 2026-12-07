@@ -519,7 +519,9 @@ class _Lint:
                 start = None
 
     def note(self, block: Block, signal: str) -> str:
-        """When the firmware's debounce takes what block sets for signal."""
+        """When the firmware takes what block sets for signal: the tick the
+        RTD or loop debounce passes, or for hvc_state and contactors_closed,
+        why the next CONTACTOR_STATUS frame does not give it."""
         value = block.values[signal]
         if signal == 'rtd_pressed':
             k = first_step_ms(block.t_ms) // STEP_MS
@@ -531,7 +533,38 @@ class _Lint:
             change = next((c for c in self.loop.changes if lo <= c.k < hi), None)
             return _note(change, self.times, _LOOP_MS,
                          'the loop ' + ('closed' if change and change.to else 'open'))
+        if signal in _HVC_SIGNALS:
+            return _HVC_UNSENT.get(self.unsent(block, signal), '')
         return ''
+
+    def frame(self, block: Block) -> int:
+        """The tick of the first CONTACTOR_STATUS frame at or after block's
+        step."""
+        period = CONTACTOR_STATUS_PERIOD_MS
+        return -(-first_step_ms(block.t_ms) // period) * period
+
+    def unsent(self, block: Block, signal: str) -> str:
+        """Why the firmware does not take what block sets for signal from
+        that frame: 'end' or 'changed', or 'held' when the frame before
+        already carried it. '' when it does take it. The rig sends the frame
+        at tick F in the advance of the sample that holds F, with that
+        sample's inputs (rig.cpp), so a later block that changes signal by
+        then wins. The firmware reads the frame at its next control tick,
+        first_step_ms(F), which may come after the run's last sample."""
+        value, frame = block.values[signal], self.frame(block)
+        if first_step_ms(frame) // STEP_MS >= len(self.times):
+            why = 'end'
+        elif self.values[signal][frame // STEP_MS] == value:
+            return ''
+        else:
+            why = 'changed'
+        # The frame before goes out before block's step, and the firmware
+        # reads it at that step at the latest. The loader refuses an
+        # unsampled block, so that step is within the run.
+        before = frame - CONTACTOR_STATUS_PERIOD_MS
+        if before >= 0 and self.values[signal][before // STEP_MS] == value:
+            return 'held'
+        return why
 
     def span(self, block: Block, signal: str) -> tuple[int, int]:
         """The sample indices whose value of signal block sets: a ramp at T
@@ -541,6 +574,16 @@ class _Lint:
             return first_step_ms(b.t_ms + 1 if ramp else b.t_ms) // STEP_MS
         after = [b for b in self.sf.blocks if signal in b.values and b.t_ms > block.t_ms]
         return lo(block), lo(after[0]) if after else len(self.times)
+
+
+_HVC_SIGNALS = ('hvc_state', 'contactors_closed')
+_HVC_UNSENT = {
+    'changed': ' (the firmware never sees it: it changes before the next 10 ms '
+               'CONTACTOR_STATUS frame)',
+    'end': ' (the firmware never sees it: the run ends before the firmware reads the next '
+           '10 ms CONTACTOR_STATUS frame)',
+    'held': ' (the firmware already reads it)',
+}
 
 
 def _note(change: Change | None, times: list[int], ms: int, what: str) -> str:
@@ -582,17 +625,17 @@ def _describe(signal: str, value: object) -> str:
 def explain(sf: ScenarioFile) -> str:
     """When each block reaches the firmware: the first 3 ms sample at or
     after its t_ms (where a ramp still shows the value before it), for the
-    HVC state and AIRs the tick that acts on the next CONTACTOR_STATUS frame,
-    and for the RTD switch and the loop the tick their debounce passes."""
+    HVC state and AIRs the tick that acts on the next CONTACTOR_STATUS frame
+    (none when the firmware takes none of them from that frame), and for the
+    RTD switch and the loop the tick their debounce passes."""
     d = sf.duration_ms
     models = _Lint(sf)
     rows = [('t_ms', 'step', 'frame', 'block', 'mark', 'sets')]
     for block in sf.blocks:
         step = first_step_ms(block.t_ms)
         frame = ''
-        if {'hvc_state', 'contactors_closed'} & set(block.values):
-            period = CONTACTOR_STATUS_PERIOD_MS
-            frame = str(first_step_ms(-(-step // period) * period))
+        if any(not models.unsent(block, s) for s in _HVC_SIGNALS if s in block.values):
+            frame = str(first_step_ms(models.frame(block)))
         sets = [_describe(signal, value) + models.note(block, signal)
                 for signal, value in block.values.items()]
         rows.append((str(block.t_ms), str(step), frame, f'at[{block.index}]', block.mark or '',
@@ -636,7 +679,9 @@ def main(argv: list[str] | None = None) -> int:
                                        'warns over 2/3 of it')
     p.add_argument('scenarios', nargs='*', metavar='NAME|FILE',
                    help='a name from scenarios/ or a .yml file (default: every scenarios/*.yml)')
-    args = p.parse_args(argv)
+    # Intermixed, so a name may follow an option: run.sh --check hands its
+    # own arguments first, then every --scenario.
+    args = p.parse_intermixed_args(argv)
     if args.errors_only and (args.strict or args.explain):
         p.error('--errors-only reports no warnings, so it cannot go with --strict or --explain')
     status = 0

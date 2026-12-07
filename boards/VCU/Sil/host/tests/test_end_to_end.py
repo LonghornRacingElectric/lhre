@@ -92,7 +92,8 @@ def test_launch_file_drives_the_car_model_like_the_stage_2_launch(lib, fmu_path)
 
 
 @pytest.mark.parametrize('name', scenario_file.names())
-def test_every_scenario_completes_on_the_car_model(name, fmu_path, can_table_path, tmp_path):
+def test_every_scenario_completes_on_the_car_model(name, lib, fmu_path, can_table_path,
+                                                   tmp_path):
     status = cli.main(['--lib', os.environ['VCU_SIL_LIB'], '--fmu', str(fmu_path),
                        '--can-table', str(can_table_path), '--out', str(tmp_path),
                        '--scenario', name, '--no-plot'])
