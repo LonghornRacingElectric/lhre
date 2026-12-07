@@ -406,3 +406,17 @@ Video, track and analysis header rows share the same inset and minimum height. R
 Out laps are omitted from the lap table, ghost choices, timeline chapters and previous/next lap navigation. Source samples and lap indices remain intact, preserving notes and cone associations. The optional between-lap timeline view can still expose recording gaps.
 
 The compact top toolbar leaves more space for session metadata, which wraps instead of truncating.
+
+## Checks before you push
+
+CI runs these in the `Telemetry viewer` job:
+
+```bash
+npm run typecheck
+npm run lint
+npm run test:driveday
+npm run test:video-helper
+```
+
+`npm run build` (`next build`) stops on any ESLint error. A lint error that
+CI does not catch breaks the production build.
