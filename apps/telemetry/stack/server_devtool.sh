@@ -161,6 +161,43 @@ compose_in() {  # compose_in <dir> <args...>
     ( cd "$dir" && $SUDO docker compose --env-file "$env_file" "$@" )
 }
 
+# The gateway, Grafana and the viewer read one repo-root .env. A missing file
+# or a missing key does not stop Compose. Instead, the gateway exits in a
+# restart loop and the viewer fails later with an unclear error. So `up` and
+# `build` make .env complete before they start a container.
+ensure_env() {
+    local env_file="$REPO_ROOT/.env" example="$REPO_ROOT/.env.example" key line
+    [[ -f "$example" ]] || return 0
+    if [[ ! -f "$env_file" ]]; then
+        # Do not give the production box the template's known secrets. It may
+        # take its values from the shell, so warn and continue as before.
+        if [[ -n "${TELEMETRY_STORAGE_ROOT:-}" ]]; then
+            warn "$env_file does not exist. Compose gets only shell values. See .env.example for the keys."
+            return 0
+        fi
+        ( umask 077 && cp "$example" "$env_file" ) || { err "Cannot create $env_file"; return 1; }
+        ok "Created .env from .env.example. Its values are for local use only."
+        return 0
+    fi
+    local missing=()
+    while IFS= read -r line; do
+        [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
+        key="${BASH_REMATCH[1]}"
+        grep -Eq "^[[:space:]]*(export[[:space:]]+)?${key}=" "$env_file" || missing+=("$line")
+    done < "$example"
+    (( ${#missing[@]} )) || return 0
+    # Do not add local placeholder secrets to the production box.
+    if [[ -n "${TELEMETRY_STORAGE_ROOT:-}" ]]; then
+        warn ".env does not set: ${missing[*]%%=*}. Add them with deployment values (see .env.example)."
+        return 0
+    fi
+    {
+        printf '\n# Added by server_devtool.sh from .env.example.\n'
+        printf '%s\n' "${missing[@]}"
+    } >> "$env_file" || { err "Cannot update $env_file"; return 1; }
+    ok "Added missing .env keys from .env.example: ${missing[*]%%=*}"
+}
+
 # registry lookups -----------------------------------------------------------
 comp_field() {  # comp_field <name> <fieldnum>  -> Nth '|'-separated field
     local name="$1" num="$2" line
@@ -592,10 +629,15 @@ run_command() {
     case "$cmd" in
         status|ps)   status ;;
         disk|df)     require_docker; disk_summary ;;
-        up|start)    require_docker; up_set 0 $CORE_ORDER; echo; ok "Core stack up (detached). Logs: $0 logs" ;;
+        # A failed component must fail the command. Do not report success.
+        up|start)
+            require_docker; ensure_env || return 1
+            up_set 0 $CORE_ORDER || { err "Core stack did not start. See the errors above."; return 1; }
+            echo; ok "Core stack up (detached). Logs: $0 logs" ;;
         build|rebuild)
-            require_docker
-            if [[ $# -gt 0 ]]; then up_set 1 "$@"; else up_set 1 $CORE_ORDER; fi
+            require_docker; ensure_env || return 1
+            if [[ $# -gt 0 ]]; then up_set 1 "$@"; else up_set 1 $CORE_ORDER; fi \
+                || { err "Build or start failed. See the errors above."; return 1; }
             echo; ok "Built + started (detached). Logs: $0 logs" ;;
         schema-serve)
             require_docker
@@ -652,8 +694,8 @@ menu() {
         local opt; read -r opt; echo
         case "$opt" in
             1) status ;;
-            2) up_set 0 $CORE_ORDER; ok "Core stack up (detached)." ;;
-            3) up_set 1 $CORE_ORDER; ok "Rebuilt + started (detached)." ;;
+            2) ensure_env && up_set 0 $CORE_ORDER && ok "Core stack up (detached)." ;;
+            3) ensure_env && up_set 1 $CORE_ORDER && ok "Rebuilt + started (detached)." ;;
             4) logs_for $CORE_ORDER ;;
             5) restart_set $CORE_ORDER ;;
             6) stop_all ;;
