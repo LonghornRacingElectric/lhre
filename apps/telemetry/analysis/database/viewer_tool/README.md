@@ -414,9 +414,18 @@ CI runs these in the `Telemetry viewer` job:
 ```bash
 npm run typecheck
 npm run lint
+npm run build
 npm run test:driveday
 npm run test:video-helper
 ```
 
-`npm run build` (`next build`) stops on any ESLint error. A lint error that
-CI does not catch breaks the production build.
+`npm run build` (`next build`) stops on any ESLint or type error. It deletes
+the old `.next` build before it runs these checks. On the server, a failed
+build therefore leaves the running viewer with no files. For this reason,
+`server_devtool.sh build viewer` runs `npm run lint` and `npm run typecheck`
+first, and stops before `npm run build` if either fails.
+
+Do not commit a `.env` file in this directory. Next.js loads it before
+`next.config.ts` loads the repository-root `.env`, so its values replace the
+server values. `.gitignore` ignores it, and `tests/config/dotenv.test.ts`
+fails if one is tracked.

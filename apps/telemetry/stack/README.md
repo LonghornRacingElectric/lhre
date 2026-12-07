@@ -35,7 +35,10 @@ remains operator-owned; this command does not publish images or update BEVO.
 
 For Bazel-managed components, `build` invokes each component's `_load` target
 and then `docker compose up --no-build`. Logsync and the PM2 viewer retain their
-existing non-Bazel workflows. The Linux devtool is authoritative for the new
+existing non-Bazel workflows. `build viewer` runs `npm run lint` and
+`npm run typecheck` before `npm run build`, because `next build` deletes the
+live build before its own checks. If a check fails, the running viewer does
+not change. The Linux devtool is authoritative for the new
 image path; the Windows script has not yet been ported to the Bazel loader.
 The devtool explicitly passes the repository-root `.env` to Compose for
 variable interpolation, including database passwords and Grafana URL settings;

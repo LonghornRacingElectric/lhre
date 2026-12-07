@@ -404,6 +404,14 @@ up_pm2_component() {  # up_pm2_component <name> <dir> <build>
             info "Installing $name dependencies (npm ci) ..."
             ( cd "$dir" && { npm ci || npm install; } ) || { err "$name dependency install failed"; return 1; }
         fi
+        # `next build` deletes the live build before it runs lint and the type
+        # check. A failure there would leave the running viewer with no files.
+        # So run both checks first, while the old build is still in place.
+        if [[ "$name" == "viewer" ]]; then
+            info "Checking $name (npm run lint, npm run typecheck) ..."
+            ( cd "$dir" && npm run lint && npm run typecheck ) \
+                || { err "$name checks failed. The running $name is unchanged."; return 1; }
+        fi
         info "Building $name (npm run build) ..."
         ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
     fi

@@ -267,3 +267,31 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
         [[ "$output" == *"Cannot create"* && "$output" != *"✓"* && ! -e "$started" ]]
     done
 )
+
+# The viewer build checks lint and types before `next build` deletes the
+# live build.
+(
+    viewer_dir="$fixture/viewer"
+    calls="$fixture/viewer calls"
+    mkdir -p "$viewer_dir/node_modules"
+    ensure_viewer_schema() { :; }
+    ensure_node() { :; }
+    npm() { echo "npm $*" >> "$calls"; [[ "$*" != "run ${fail_step:-none}" ]]; }
+    pm2() { echo "pm2 $1" >> "$calls"; }
+
+    up_pm2_component viewer "$viewer_dir" 1
+    [[ "$(cat "$calls")" == $'npm run lint\nnpm run typecheck\nnpm run build\npm2 startOrReload\npm2 save' ]]
+
+    for fail_step in lint typecheck; do
+        rm -f "$calls"
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a failed $fail_step must stop the viewer build" >&2
+            exit 1
+        fi
+        [[ "$output" == *"running viewer is unchanged"* ]]
+        if grep -q -e "run build" -e "pm2" "$calls"; then
+            echo "a failed $fail_step must not build or reload" >&2
+            exit 1
+        fi
+    done
+)
