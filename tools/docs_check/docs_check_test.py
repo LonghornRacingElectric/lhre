@@ -237,6 +237,13 @@ class DocsCheckTest(unittest.TestCase):
             [(2, "`make gone`: no makefile in the repo has this target")],
         )
 
+    def test_escaped_quotes_stay_in_the_value(self):
+        text = '```sh\nmake lint NOTE="x\\" # keep" && make gone\nmake lint KNOBS="x\\"; make nope"\n```'
+        self.assertEqual(
+            self.problems(text),
+            [(2, "`make gone`: no makefile in the repo has this target")],
+        )
+
     def test_ls_files_splits_nul_output(self):
         done = subprocess.CompletedProcess([], 0, stdout=b"a.md\0dir/b c.py\0")
         with mock.patch.object(docs_check.subprocess, "run", return_value=done) as run:

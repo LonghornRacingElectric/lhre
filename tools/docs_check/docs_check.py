@@ -149,6 +149,11 @@ def shell_commands(line: str) -> list[str]:
     commands, current, quote, i = [], "", "", 0
     while i < len(line):
         char = line[i]
+        if char == "\\" and quote != "'":
+            # A backslash keeps the next character, even a quote, as part of the value.
+            current += line[i : i + 2]
+            i += 2
+            continue
         if quote:
             quote = "" if char == quote else quote
         elif char in "'\"":
