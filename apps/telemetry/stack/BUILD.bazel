@@ -2,7 +2,7 @@
 # BUILD file for the telemetry stack services
 # Contains shared resources for all stack services
 
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("@rules_python//python:pip.bzl", "compile_pip_requirements")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//apps/telemetry:compatibility.bzl", "NOT_WINDOWS")
@@ -45,6 +45,23 @@ sh_test(
         "orion_schema.sh",
         "server_devtool.sh",
         "//apps/telemetry/stack/tests:run_integration_test.sh",
+    ],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# logsync uses host networking. Fail if its port clashes with a port that a
+# Compose stack publishes, or if the viewer points at a different port.
+py_test(
+    name = "host_ports_test",
+    srcs = ["host_ports_test.py"],
+    data = [
+        "logsync/Dockerfile",
+        "logsync/app/config.py",
+        "logsync/docker-compose.yml",
+        "//:.env.example",
+        "//apps/telemetry/analysis:viewer_logsync_config",
+        "//apps/telemetry/stack/ingest:docker-compose.yml",
+        "//apps/telemetry/stack/kafka:docker-compose.yml",
     ],
     target_compatible_with = NOT_WINDOWS,
 )
