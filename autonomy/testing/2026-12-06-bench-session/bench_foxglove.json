@@ -1,0 +1,70 @@
+{
+  "configById": {
+    "3D!bench3d": {
+      "foxglovePanelTitle": "Bench: LiDAR cloud and fused cones",
+      "followMode": "follow-pose",
+      "followTf": "base_link",
+      "scene": {"backgroundColor": "#15151a", "meshUpAxis": "z_up"},
+      "transforms": {
+        "frame:map": {"visible": true},
+        "frame:base_link": {"visible": true},
+        "frame:livox_frame": {"visible": true}
+      },
+      "cameraState": {
+        "perspective": true,
+        "distance": 14,
+        "phi": 50,
+        "thetaOffset": 0,
+        "target": [3, 0, 0],
+        "targetOffset": [0, 0, 0],
+        "targetOrientation": [0, 0, 0, 1],
+        "fovy": 45,
+        "near": 0.2,
+        "far": 2000
+      },
+      "topics": {
+        "/lhr/lidar/points": {
+          "visible": true,
+          "colorMode": "colormap",
+          "colorField": "z",
+          "colorMap": "turbo",
+          "pointSize": 2
+        },
+        "/lhr/perception/cones_fused": {"visible": true},
+        "/lhr/sensor/cones_detected": {"visible": false}
+      },
+      "layers": {
+        "grid": {
+          "layerId": "foxglove.Grid",
+          "visible": true,
+          "frameId": "base_link",
+          "size": 20,
+          "divisions": 20,
+          "color": "#4b4b55"
+        }
+      }
+    },
+    "Image!zedleft": {
+      "foxglovePanelTitle": "ZED left",
+      "imageMode": {"imageTopic": "/lhr/sensor/zed2i/left/image_rect/compressed"}
+    },
+    "Image!zedright": {
+      "foxglovePanelTitle": "ZED right",
+      "imageMode": {"imageTopic": "/zed/zed_node/right/color/rect/image/compressed"}
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {"speed": 1},
+  "layout": {
+    "first": "3D!bench3d",
+    "second": {
+      "first": "Image!zedleft",
+      "second": "Image!zedright",
+      "direction": "column",
+      "splitPercentage": 50
+    },
+    "direction": "row",
+    "splitPercentage": 60
+  }
+}

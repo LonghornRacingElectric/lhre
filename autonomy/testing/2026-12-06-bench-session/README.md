@@ -35,6 +35,7 @@ the detector tags which scan each cone map came from.
 | [`mid360_config.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/mid360_config.json) | livox_ros_driver2's network config: host 192.168.1.50, sensor 192.168.1.134 |
 | [`zed_params.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/zed_params.yaml) | ZED wrapper overrides: HD720, 15 Hz published, depth and tracking off |
 | [`layout.example.csv`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/layout.example.csv) | The layout file's format, with a suggested layout |
+| [`bench_foxglove.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/bench_foxglove.json) | Foxglove layout for watching a session: the cloud and fused cones in 3D, and the ZED's left and right compressed images (raw ones swamp a slow link). Import it from Foxglove's layout menu, then connect to `ws://<jet-sone>:8765` (`foxglove_bridge`, started separately) |
 
 **Why the stack is set up this way.**
 
