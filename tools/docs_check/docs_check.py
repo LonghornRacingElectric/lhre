@@ -37,6 +37,7 @@ TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.%-]*")
 # make options whose value is the next word.
 MAKE_VALUE_OPTIONS = ("-C", "-f", "-I", "-o", "-W", "--directory", "--file")
 MAKE_RULE = re.compile(r"^([A-Za-z0-9_.%-][A-Za-z0-9_.%\s-]*?)\s*::?(?!=)")
+SHELL_COMMENT = re.compile(r"(^|\s)#.*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.I)
 
@@ -154,7 +155,10 @@ def gitignore_entries(repo: Repo) -> list[str]:
 
 
 def load_ignore(root: Path) -> tuple[list[str], list[str]]:
-    """(path globs, doc globs) from .docs-check-ignore. A `doc:` line skips a whole Markdown file."""
+    """(path globs, doc globs) from .docs-check-ignore.
+
+    A `doc:` line skips a whole Markdown file. A `make <glob>` line allows a make target.
+    """
     path = root / IGNORE_FILE
     paths: list[str] = []
     docs: list[str] = []
@@ -259,6 +263,9 @@ def scan(
             continue
         spans = [line] if in_fence else [m[2] for m in INLINE_CODE.finditer(line)]
         for span in spans if targets else []:
+            if in_fence:
+                # A shell comment is prose: "# make sure ..." names no target.
+                span = SHELL_COMMENT.sub("", span)
             for match in MAKE_CALL.finditer(span):
                 name = make_target(match[1])
                 if name and not known_target(name, targets):
@@ -309,10 +316,11 @@ def check(repo: Repo, exclude: list[str] | None = None) -> list[Problem]:
             continue
         text = (repo.root / doc).read_text(encoding="utf-8", errors="replace")
         for number, kind, value in scan(doc, text, index, targets):
+            key = f"make {value}" if kind == "make" else value.rstrip("/")
+            if any(fnmatch.fnmatchcase(key, g) for g in allowed):
+                continue
             if kind == "make":
                 message = f"`make {value}`: no makefile in the repo has this target"
-            elif any(fnmatch.fnmatchcase(value.rstrip("/"), g) for g in allowed):
-                continue
             elif kind == "link":
                 message = f"link to `{value}`: no such file"
             else:

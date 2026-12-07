@@ -40,13 +40,15 @@ alarms low, the check skips:
   folder of lhre.
 - A path given from inside a package, such as `pipeline/generator.py`. It
   passes if some file in the repo ends with it.
-- Commands in fenced code blocks, except `make` targets.
+- Commands in fenced code blocks, except `make` targets. Shell comments
+  (`# ...`) in a fence are skipped.
 
 ## .docs-check-ignore
 
 If a doc names a missing path on purpose, add a glob for it to
 `.docs-check-ignore` at the repo root. Write a comment above each entry that
-says why. A `doc: <glob>` line skips whole files, for example ADRs. ADRs do
+says why. A `doc: <glob>` line skips whole files, for example ADRs. A
+`make <glob>` line allows a `make` target that no makefile here defines. ADRs do
 not change after they merge, so they keep old paths.
 
 Do not add an entry only to get CI green. A "known stale" entry is debt.
