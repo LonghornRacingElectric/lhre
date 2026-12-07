@@ -200,7 +200,9 @@ when their sample timestamps are historical.
 `GET /v1/stream?query=<URL-encoded query JSON>` uses SSE. `t1: "live"` and
 `window_ms` select a moving window. Events replace that bounded window, including
 its changing final bucket; clients must not append repeated snapshots as fresh
-observations. Updates are coalesced at 250 ms. A truncated window is reported as
+observations. Updates are coalesced at 250 ms for a window and at 100 ms
+for `agg: "latest"`. A latest stream reads the ring's latest map, and a window
+stream runs a range query, on each tick. A truncated window is reported as
 a gap, not silently presented as complete.
 Gap events use the same public error codes and messages as query failures;
 unexpected source errors are logged server-side and return `source_unavailable`.
