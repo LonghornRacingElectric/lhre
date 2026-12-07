@@ -1,9 +1,10 @@
 # Foxglove layouts
 
-`lhr_gazebo.json` follows a Gazebo run without RViz: truth and detected cones,
-the fixed reference centerline, planned path, vehicle pose against truth,
-mission state and live metrics. It adapts the Gazebo layout from PR #119
-to the current launch. `lhr_sim.json` remains the kinematic demo's layout.
+| Layout | What it shows |
+| --- | --- |
+| `lhr_gazebo.json` | A Gazebo run without RViz: truth and detected cones, the fixed reference centerline, planned path, vehicle pose against truth, mission state and live metrics. It adapts the Gazebo layout from PR #119 to the current launch. |
+| `lhr_sim.json` | The kinematic demo. |
+| `lhr_master.json` | Draft master layout for the Gazebo FMU stack (`foxglove:=true`, stereo, fusion, color classifier), in tabs: Drive, Perception, State estimation, Control, Mission and safety, Sim. Its user scripts derive the estimate and truth trails, EKF error against truth, numeric run metrics, FMU step timing and sensor pose lag (`/foxglove_script/*`). It was built against an MCAP recorded with `--use-sim-time`, whose camera topics are `<image>/compressed` JPEGs made beside the run; the stack itself publishes only raw `image_rect`, so point the Image panels there when live. A version tuned in Foxglove will replace it. |
 
 ## Live Gazebo run
 
