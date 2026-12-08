@@ -60,8 +60,7 @@ side above the band's 0.15 m floor. In the 12/8 gate, one autocross run
 of nose-up pitch in the FMU's body states. The states stayed at the new values
 at standstill, so they may be solver jumps. The detector then mapped about
 990 false cones 10 to 12 m from the nearest real cone, and the lap still
-passed. Every
-other run stayed within 0.3 degrees.
+passed. Every other run stayed within 0.3 degrees.
 
 An artifact built before
 [#458](https://github.com/LonghornRacingElectric/lhre/pull/458) has roll but
