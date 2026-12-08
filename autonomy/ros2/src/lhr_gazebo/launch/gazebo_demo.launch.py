@@ -935,8 +935,8 @@ def generate_launch_description():
         DeclareLaunchArgument('mid360_return_profile', default_value='baseline',
                               choices=['baseline', 'acceptance_overcast']),
         DeclareLaunchArgument(
-            'mid360_self_occlusion', default_value='drop', choices=['surface', 'drop', 'none'],
-            description=('Beams that meet the car: return nothing, return its surface, '
+            'mid360_self_occlusion', default_value='surface', choices=['surface', 'drop', 'none'],
+            description=('Beams that meet the car: return its surface, return nothing, '
                          'or pass through it')),
         DeclareLaunchArgument(
             'mid360_self_occlusion_driver', default_value='false', choices=['true', 'false'],

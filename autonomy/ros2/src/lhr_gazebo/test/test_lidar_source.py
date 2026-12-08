@@ -219,7 +219,7 @@ def test_caster_launch_defaults_and_overrides_reach_startup(monkeypatch, estimat
 @pytest.mark.parametrize('override', [False, True])
 def test_self_occlusion_defaults_and_overrides_reach_the_caster(
         monkeypatch, plant, estimator, override):
-    options = ({'mid360_self_occlusion': 'surface', 'mid360_self_occlusion_driver': 'true'}
+    options = ({'mid360_self_occlusion': 'drop', 'mid360_self_occlusion_driver': 'true'}
                if override else {})
     nodes = launch_nodes(monkeypatch, plant=plant, perception='lidar', estimator=estimator,
                          lidar_source='mid360', **options)
@@ -243,7 +243,7 @@ def test_self_occlusion_defaults_and_overrides_reach_the_caster(
     rclpy.init(args=args)
     sensor = LidarSimNode()
     try:
-        assert sensor._sensor.self_occlusion == ('surface' if override else 'drop')
+        assert sensor._sensor.self_occlusion == ('drop' if override else 'surface')
         assert asked == [override]
         assert sensor.get_parameter('self_occlusion_driver').value is override
         # Fixed for the run, like the mount.

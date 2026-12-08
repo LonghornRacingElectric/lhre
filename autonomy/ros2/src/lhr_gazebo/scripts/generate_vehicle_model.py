@@ -75,6 +75,20 @@ def inner_steer_limit(veh) -> float:
     return math.atan(veh.wheelbase_m / (turn_radius - veh.half_track_m))
 
 
+def collision_span_z(veh) -> tuple:
+    """
+    Bottom and top of the chassis collision box above the ground.
+
+    The CAD body box reaches the ground (its floor is at about 0 m), and the
+    Gazebo chassis is rigid, so a box that low would hold the car off its
+    wheels. The collision starts at the wheel centres instead, which still
+    meets a 0.325 m cone.
+    """
+    top = veh.body_center_z_m + veh.body_height_m / 2.0
+    bottom = max(veh.body_center_z_m - veh.body_height_m / 2.0, veh.wheel_radius_m)
+    return bottom, top
+
+
 def _fmt(value: float) -> str:
     return f'{value:.4f}'.rstrip('0').rstrip('.')
 
@@ -99,10 +113,11 @@ def orion_visuals(veh, parts):
 def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None) -> str:
     body_ratio = veh.wheelbase_m / MESH_REF_WHEELBASE_M
     tire_ratio = veh.wheel_radius_m / MESH_REF_WHEEL_RADIUS_M
-    m, L, W, H = (veh.chassis_mass_kg, veh.body_length_m,
-                  veh.body_width_m, veh.body_height_m)
+    m = veh.chassis_mass_kg
     mw, r, w = veh.wheel_mass_kg, veh.wheel_radius_m, veh.wheel_width_m
     cx, cz = veh.chassis_center_x_m, veh.chassis_z_m
+    ixx, iyy, izz = veh.chassis_inertia_kg_m2
+    bottom, top = collision_span_z(veh)
     lx, ly, lz = veh.lidar_position_m
 
     values = {
@@ -114,12 +129,14 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None)
         'chassis_x': cx,
         'chassis_z': cz,
         'chassis_mass': m,
-        'chassis_ixx': m / 12.0 * (W * W + H * H),
-        'chassis_iyy': m / 12.0 * (L * L + H * H),
-        'chassis_izz': m / 12.0 * (L * L + W * W),
-        'body_length': L,
-        'body_width': W,
-        'body_height': H,
+        'chassis_ixx': ixx,
+        'chassis_iyy': iyy,
+        'chassis_izz': izz,
+        'body_length': veh.body_length_m,
+        'body_width': veh.body_width_m,
+        'collision_height': top - bottom,
+        'collision_dx': veh.body_center_x_m - cx,
+        'collision_dz': (top + bottom) / 2.0 - cz,
         'body_mesh_scale': BODY_MESH_REF_SCALE * body_ratio,
         'body_mesh_dx': BODY_MESH_REF_OFFSET[0] * body_ratio,
         'body_mesh_dy': BODY_MESH_REF_OFFSET[1] * body_ratio,

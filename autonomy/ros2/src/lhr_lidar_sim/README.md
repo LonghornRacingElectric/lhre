@@ -151,14 +151,14 @@ rows up and lets the nearer of the car and the scene win.
 
 `self_occlusion` says what a beam that meets the car does:
 
-- `surface` returns the car's surface, with the same range noise and
-  dropout as any return. This is what the real Mid-360 does: its minimum
-  range is 0.1 m and most bodywork in view is 0.1 to 2.2 m away. Surfaces
+- `surface` (the default) returns the car's surface, with the same range
+  noise and dropout as any return. This is what the real Mid-360 does: its
+  minimum range is 0.1 m and most bodywork in view is 0.1 to 2.2 m away. Surfaces
   nearer than 0.1 m block their beams and return nothing, as on the device:
   the main hoop structure starts 3 cm behind the optical centre and stops
   20% of the table that way, and another 22% comes back off the car.
-- `drop` (the default) returns nothing. It keeps the lost field of view,
-  which is what hides cones, without the car points.
+- `drop` returns nothing. It keeps the lost field of view, which is what
+  hides cones, without the car points.
 - `none` lets the beams through the car, the model before #460.
 
 At the autocross spawn, averaged over the whole table (40 frames, default
@@ -167,16 +167,14 @@ gives 14,126 with 188 on cones and about 4,700 on the car. `drop` gives 9,474
 with 188 on cones. The nose hides the ground and cones closer than 3 to 4 m
 straight ahead, and the hoop and rear bodywork hide the ground behind.
 
-`drop` is the default because the detector is not ready for `surface`. The
-detector crops a car-sized box around `base_link`, and that box ends at
-2.12 m because `vehicle.yaml`'s assumed body length is shorter than
-Orion's. About 91 car points per frame, the front wing and nose tip between
-2.12 and 2.52 m ahead and 0.15 to 0.5 m up, lie inside the detector's height
-band but ahead of the box. With the Gazebo launch's detector settings, a car
-that stands still then maps three cones on its own nose and wing tips:
-`test_mid360_pipeline` gets five cones instead of two with
-`self_occlusion:=surface`. Use `surface` to test the crop, and make it the
-default when the crop covers Orion. Both modes hide the same cones.
+The detector crops a car-sized box around `base_link` that reaches 0.25 m
+past the nose of `vehicle.yaml`'s CAD
+[body box](../lhr_vehicle/README.md#body-box), 2.80 m ahead. Every return
+off the car lies inside that box, so `surface` maps no cones on the car, and
+`test_mid360_pipeline` runs with it. Before the body box came from the CAD,
+the crop ended at 2.12 m. About 91 car points per frame, on the front wing
+and the nose tip, then lay outside it, and a car that stood still mapped
+three cones on its own nose and wing tips. Both modes hide the same cones.
 
 The sensor's own housing blocks none of its beams, and the CAD has no
 model of it near the optical centre. The `/lhr/lidar/sensor` marker draws it
@@ -305,7 +303,7 @@ height. To check flatness, transform into `base_link` first.
 | `return_profile` | `baseline` | `acceptance_overcast` thins small-cone returns by range |
 | `motion_distortion` | `false` | Cast each frame from interpolated poses |
 | `clutter_profile` | `none` | `trackside` adds solid boxes beside the boundaries |
-| `self_occlusion` | `drop` | A beam that meets the car: `drop` returns nothing, `surface` returns it, `none` passes through. Fixed at startup |
+| `self_occlusion` | `surface` | A beam that meets the car: `surface` returns it, `drop` returns nothing, `none` passes through. Fixed at startup |
 | `self_occlusion_driver` | `false` | Also occlude with the seated driver part. Fixed at startup |
 
 `range_noise_std_m` is a node parameter here, not read from `vehicle.yaml`

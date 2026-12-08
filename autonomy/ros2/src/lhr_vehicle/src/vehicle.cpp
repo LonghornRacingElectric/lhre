@@ -52,6 +52,10 @@ double Vehicle::chassis_center_x_m() const { return wheelbase_m / 2.0; }
 
 double Vehicle::half_track_m() const { return track_m / 2.0; }
 
+double Vehicle::body_front_x_m() const { return body_center_x_m + body_length_m / 2.0; }
+
+double Vehicle::body_rear_x_m() const { return body_center_x_m - body_length_m / 2.0; }
+
 namespace
 {
 
@@ -686,8 +690,11 @@ Vehicle load_vehicle(const std::filesystem::path & path)
   vehicle.body_length_m = finite_field(geometry, "geometry", "body_length_m");
   vehicle.body_width_m = finite_field(geometry, "geometry", "body_width_m");
   vehicle.body_height_m = finite_field(geometry, "geometry", "body_height_m");
+  vehicle.body_center_x_m = finite_field(geometry, "geometry", "body_center_x_m");
+  vehicle.body_center_z_m = finite_field(geometry, "geometry", "body_center_z_m");
   vehicle.chassis_z_m = finite_field(geometry, "geometry", "chassis_z_m");
   vehicle.chassis_mass_kg = finite_field(mass, "mass", "chassis_kg");
+  vehicle.chassis_inertia_kg_m2 = three_numbers(mass, "mass", "chassis_inertia_kg_m2");
   vehicle.wheel_mass_kg = finite_field(mass, "mass", "wheel_kg");
   vehicle.max_steer_rad = finite_field(steering, "steering", "max_angle_rad");
   vehicle.max_steer_rate_rad_s = finite_field(steering, "steering", "max_rate_rad_s");

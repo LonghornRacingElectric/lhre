@@ -115,9 +115,7 @@ class LidarSimNode(Node):
         self.declare_parameter('clutter_profile', 'none')
         # Orion's own body in the beams (#460): 'surface' returns it, as the
         # real sensor does, 'drop' returns nothing, 'none' passes through.
-        # 'drop' is the default until the detector's car box covers Orion's
-        # nose, which 'surface' otherwise maps as cones (README).
-        self.declare_parameter('self_occlusion', 'drop')
+        self.declare_parameter('self_occlusion', 'surface')
         # Seat occupancy is open (#449), so the driver is opt-in.
         self.declare_parameter('self_occlusion_driver', False)
         self.declare_parameter('world_sdf', '',

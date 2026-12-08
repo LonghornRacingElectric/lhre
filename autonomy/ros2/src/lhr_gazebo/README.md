@@ -533,7 +533,7 @@ The following typed startup arguments affect only `lidar_source:=mid360`:
 | `mid360_return_profile` | `baseline` (`acceptance_overcast` is an empirical profile) |
 | `mid360_mount_x_m`, `_y_m`, `_z_m` | vehicle YAML, currently `(0.609, 0, 1.06)` m in `base_link` |
 | `mid360_mount_roll_rad`, `_pitch_rad`, `_yaw_rad` | vehicle YAML, currently `(π, 0.1222, 0)`: upside down, 7° nose down |
-| `mid360_self_occlusion` | `drop`: a beam that meets the car returns nothing. `surface` returns the car's surface, as the real sensor does, and `none` passes through the car. See [self-occlusion](../lhr_lidar_sim/README.md#self-occlusion) for why `drop` is the default |
+| `mid360_self_occlusion` | `surface`: a beam that meets the car returns the car's surface, as the real sensor does. `drop` returns nothing, and `none` passes through the car. See [self-occlusion](../lhr_lidar_sim/README.md#self-occlusion) |
 | `mid360_self_occlusion_driver` | `false`. `true` also occludes with the seated driver from `lhr_vehicle`'s parts |
 
 For example, `mid360_range_noise_std_m:=0 mid360_max_range_m:=30` starts the
@@ -621,7 +621,9 @@ mission and pairing width.
 the cones trackgen publishes for its style and seed, so regenerate after
 changing a generator. The acceleration course is a fixed rules layout with
 4.9 m clear between cone bases, staged with the nose 0.30 m behind the
-start line. `track_style:=acceleration` always runs the acceleration
+start line. The nose is the front of `vehicle.yaml`'s
+[body box](../lhr_vehicle/README.md#body-box), so regenerate the
+acceleration and skidpad worlds after the box changes. `track_style:=acceleration` always runs the acceleration
 mission, whatever `mission:=` says, and `mission:=acceleration` on another
 track fails the launch: the course only completes under its own mission.
 It pairs cones at the course's 5.13 m center spacing, and the mission

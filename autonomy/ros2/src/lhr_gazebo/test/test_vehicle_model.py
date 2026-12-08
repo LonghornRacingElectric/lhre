@@ -235,3 +235,39 @@ def test_the_rig_never_draws_the_seated_driver():
     names = [v.get('name') for v in root.findall('.//visual')]
     assert 'orion_body' in names
     assert not {f'orion_{name}' for name in drivers} & set(names)
+
+
+@pytest.mark.parametrize('stereo', [False, True])
+def test_the_chassis_collides_as_the_cad_body_above_the_wheel_centres(stereo):
+    gen = _generator()
+    veh = gen.load_source_vehicle()
+    root = ET.fromstring(gen.render(veh, enable_stereo_camera=stereo))
+    chassis = root.find("model/link[@name='chassis']")
+    cx, _, cz = (float(v) for v in chassis.findtext('pose').split()[:3])
+    collision = chassis.find("collision[@name='body_collision']")
+    dx, dy, dz = (float(v) for v in collision.findtext('pose').split()[:3])
+    length, width, height = (float(v) for v in collision.findtext('geometry/box/size').split())
+    # The box spans the CAD body front to back and side to side (vehicle.yaml).
+    assert cx + dx - length / 2 == pytest.approx(veh.body_rear_x_m, abs=1e-4)
+    assert cx + dx + length / 2 == pytest.approx(veh.body_front_x_m, abs=1e-4)
+    assert (dy, width) == (0., pytest.approx(veh.body_width_m))
+    # It stops at the wheel centres, clear of the ground, and reaches the hoop's top.
+    assert cz + dz - height / 2 == pytest.approx(veh.wheel_radius_m, abs=1e-4)
+    assert cz + dz + height / 2 == pytest.approx(
+        veh.body_center_z_m + veh.body_height_m / 2, abs=1e-4)
+
+
+def test_the_collision_never_starts_below_the_body():
+    gen = _generator()
+    veh = replace(gen.load_source_vehicle(), body_center_z_m=0.6, body_height_m=0.4)
+    assert gen.collision_span_z(veh) == pytest.approx((0.4, 0.8))
+
+
+@pytest.mark.parametrize('external_plant', [False, True])
+def test_the_chassis_inertia_is_vehicle_yamls_not_a_box(external_plant):
+    gen = _generator()
+    veh = gen.load_source_vehicle()
+    root = ET.fromstring(gen.render(veh, external_plant=external_plant))
+    inertia = root.find("model/link[@name='chassis']/inertial/inertia")
+    assert tuple(float(inertia.findtext(k)) for k in ('ixx', 'iyy', 'izz')) == (
+        veh.chassis_inertia_kg_m2)

@@ -84,9 +84,8 @@ class CourseEnvelope:
         # A single conservative box includes the chassis and all wheel steering
         # angles. It deliberately includes the space between collision solids.
         wheel_extent = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m/2)
-        self.rear = min(vehicle.chassis_center_x_m - vehicle.body_length_m/2, -wheel_extent)
-        self.front = max(vehicle.chassis_center_x_m + vehicle.body_length_m/2,
-                         vehicle.wheelbase_m + wheel_extent)
+        self.rear = min(vehicle.body_rear_x_m, -wheel_extent)
+        self.front = max(vehicle.body_front_x_m, vehicle.wheelbase_m + wheel_extent)
         self.half_width = max(vehicle.body_width_m/2, vehicle.half_track_m + wheel_extent)
         self.radius = math.hypot(max(abs(self.rear), abs(self.front)), self.half_width)
         self.quads, self.edges = [], []

@@ -211,9 +211,8 @@ def test_minimum_radius_turns_keep_the_footprint_inside_a_minimum_width_course(
     # The scorer's body-and-wheel box (lhr_metrics course.py), from vehicle.yaml.
     vehicle = load_vehicle()
     wheel = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m / 2.)
-    rear = min(vehicle.chassis_center_x_m - vehicle.body_length_m / 2., -wheel)
-    front = max(vehicle.chassis_center_x_m + vehicle.body_length_m / 2.,
-                vehicle.wheelbase_m + wheel)
+    rear = min(vehicle.body_rear_x_m, -wheel)
+    front = max(vehicle.body_front_x_m, vehicle.wheelbase_m + wheel)
     side = max(vehicle.body_width_m / 2., vehicle.half_track_m + wheel)
     x, y, yaw, travelled, worst = 5., -direction * radius, 0., 0., 0.
     lap = 2. * straight + 2. * math.pi * radius

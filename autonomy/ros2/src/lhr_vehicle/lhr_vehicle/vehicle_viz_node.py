@@ -119,8 +119,8 @@ class VehicleVizNode(Node):
         out = MarkerArray()
 
         body = self._marker(0, Marker.CUBE, BODY_RGBA)
-        body.pose.position.x = vehicle.chassis_center_x_m
-        body.pose.position.z = vehicle.chassis_z_m
+        body.pose.position.x = vehicle.body_center_x_m
+        body.pose.position.z = vehicle.body_center_z_m
         body.scale.x = vehicle.body_length_m
         body.scale.y = vehicle.body_width_m
         body.scale.z = vehicle.body_height_m
