@@ -474,6 +474,41 @@ be half a model. The node logs that once. `body_motion:=false` (launch
 argument `fmu_body_motion`) keeps it planar on any artifact. Provenance
 records the setting.
 
+### Stuck tilt
+
+A car at rest sits level on its springs. In 40 healthy FMU gate runs on
+12/8, the body tilted at most 0.044 degrees while the car stood still and
+at most 0.29 degrees while it drove. Two runs did not settle:
+`autocross_s5_r1` of one campaign and `autocross_s1_r1` of the next. After a
+step in the FMU's suspension state, the body held about 0.69 degrees of
+pitch with the car stopped, and the Mid-360 saw the ground as cones
+([#462](https://github.com/LonghornRacingElectric/lhre/pull/462)). The same
+course on the same artifact gave a level car in other runs.
+
+The node watches for this (`stuck_tilt.py`, which has no ROS). An episode
+starts when roll or pitch stays above `stuck_tilt_deg` while the FMU's speed
+stays below `stuck_tilt_speed_mps` for `stuck_tilt_hold_s`. The node logs
+one warning for each episode. The episode ends when the car moves or the
+tilt drops to the limit. The node does not change the tilt. The sensors and
+perception still see what the FMU gives.
+
+| Parameter | Launch argument | Default |
+| --- | --- | --- |
+| `stuck_tilt_deg` | `fmu_stuck_tilt_deg` | 0.25 degrees |
+| `stuck_tilt_speed_mps` | `fmu_stuck_tilt_speed_mps` | 0.1 m/s |
+| `stuck_tilt_hold_s` | `fmu_stuck_tilt_hold_s` | 2.0 s of FMU time |
+
+0.25 degrees is more than five times the healthy tilt at rest and about a
+third of the stuck tilt. 0.1 m/s is the gate's own standstill speed. The
+hold keeps a single sample from counting.
+
+`/lhr/sim/stuck_tilt` (`std_msgs/String`, latched) carries the count as
+JSON: `episodes`, `worst_deg` (the largest tilt in any episode, in degrees),
+the current roll and pitch, and the limits. The node publishes it at
+startup, at each change and once each FMU second. The gate records it and
+fails a run with an episode
+([gate](../../../testing/tools/gate/README.md#stuck-tilt)).
+
 ## Verify wheel slip and sensor routing
 
 Build the Orion FMU and source the ROS workspace. From `autonomy/ros2`, run:

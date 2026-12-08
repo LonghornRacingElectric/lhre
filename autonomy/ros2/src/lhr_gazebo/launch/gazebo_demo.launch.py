@@ -907,6 +907,15 @@ def generate_launch_description():
             description=("Move Gazebo's sensor rig and the Mid-360 caster with the FMU "
                          "body's roll, pitch and heave; false keeps them planar")),
         DeclareLaunchArgument(
+            'fmu_stuck_tilt_deg', default_value='0.25',
+            description='Roll or pitch above this, held with the car stopped, is a stuck tilt'),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_speed_mps', default_value='0.1',
+            description='Below this speed the car counts as stopped for the stuck-tilt watch'),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_hold_s', default_value='2.0',
+            description='How long a tilt at standstill lasts before it is a stuck tilt'),
+        DeclareLaunchArgument(
             'world', default_value='',
             description='Override: absolute path to world SDF file'),
         DeclareLaunchArgument(

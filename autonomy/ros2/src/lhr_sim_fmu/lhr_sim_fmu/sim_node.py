@@ -13,6 +13,7 @@ from lhr_sim_fmu.brakes import ShutdownLoop
 from lhr_sim_fmu.joints import JointTracker
 from lhr_sim_fmu.plant import FmuPlant, VISUAL
 from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
+from lhr_sim_fmu.stuck_tilt import HOLD_S, SPEED_MPS, StuckTilt, TILT_DEG
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
 from lhr_vehicle.articulation import JOINTS
@@ -28,6 +29,7 @@ from tf2_ros import StaticTransformBroadcaster
 JOINTS_TOPIC = '/lhr/vehicle/joint_states'
 BODY_POSE_TOPIC = '/lhr/sim/body_pose'
 BODY_FRAME = 'body'
+STUCK_TILT_TOPIC = '/lhr/sim/stuck_tilt'
 
 
 class SimFmu(SimKinematic):
@@ -63,6 +65,14 @@ class SimFmu(SimKinematic):
         # Gazebo's sensor rig and the Mid-360 caster follow the body's roll,
         # pitch and heave (#460); false keeps them planar for comparisons.
         self.declare_parameter('body_motion', True)
+        # A body tilt held at standstill (README, "Stuck tilt"): warned and
+        # counted for the gate, never corrected.
+        self.declare_parameter('stuck_tilt_deg', TILT_DEG)
+        self.declare_parameter('stuck_tilt_speed_mps', SPEED_MPS)
+        self.declare_parameter('stuck_tilt_hold_s', HOLD_S)
+        self._stuck_tilt = StuckTilt(self.get_parameter('stuck_tilt_deg').value,
+                                     self.get_parameter('stuck_tilt_speed_mps').value,
+                                     self.get_parameter('stuck_tilt_hold_s').value)
         self._loop = ShutdownLoop(self.get_parameter('ebs_heartbeat_timeout_s').value)
         self._ebs_reason = None
         self._clock_origin_ns = None
@@ -138,6 +148,11 @@ class SimFmu(SimKinematic):
                       'step_sec': self._dt}
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._provenance_pub = self.create_publisher(String, '/lhr/sim/provenance', qos)
+        # Latched, and sent again each FMU second, so a recorder that starts
+        # late still holds the record the run ends on.
+        self._stuck_tilt_pub = self.create_publisher(String, STUCK_TILT_TOPIC, qos)
+        self._stuck_tilt_last, self._stuck_tilt_sent = None, -math.inf
+        self._publish_stuck_tilt(0., 0., 0.)
         self._provenance_pub.publish(String(data=json.dumps(provenance)))
         self._ebs_pub = self.create_publisher(String, '/lhr/sim/ebs', qos)
         self.create_subscription(UInt32, '/lhr/safety/heartbeat', self._heartbeat_cb, 10)
@@ -240,6 +255,7 @@ class SimFmu(SimKinematic):
         joints = JointState(name=names, position=published)
         joints.header.stamp = now
         self._joint_pub.publish(joints)
+        self._watch_tilt(plant.visual.get('roll', 0.), plant.visual.get('pitch', 0.))
         roll, pitch, heave = body_motion(
             dict(zip(JOINTS, positions)), plant.visual, self._body_motion)
         pose = body_pose(self._x, self._y, self._yaw, roll, pitch, heave, self._body_pivot_z)
@@ -250,6 +266,27 @@ class SimFmu(SimKinematic):
         position.x, position.y, position.z = pose.translation
         orientation.x, orientation.y, orientation.z, orientation.w = pose.rotation
         self._body_pub.publish(body)
+
+    def _watch_tilt(self, roll, pitch):
+        """Warn once per stuck-tilt episode and keep the latched count current."""
+        time_s = self._plant.time
+        if self._stuck_tilt.update(time_s, roll, pitch, self._v):
+            watch = self._stuck_tilt
+            self.get_logger().warning(
+                f'Body tilt held at roll {math.degrees(roll):.2f} deg, pitch '
+                f'{math.degrees(pitch):.2f} deg for {watch.hold_s:g} s with the car '
+                f'below {watch.speed_mps:g} m/s at {time_s:.2f} s: the FMU may be stuck in '
+                f'a wrong state (episode {watch.episodes}, lhr_sim_fmu README). '
+                'The sensors still see the tilt.')
+        self._publish_stuck_tilt(time_s, roll, pitch)
+
+    def _publish_stuck_tilt(self, time_s, roll, pitch):
+        record = self._stuck_tilt.record(time_s, roll, pitch)
+        key = (record['episodes'], record['worst_deg'])
+        if key == self._stuck_tilt_last and time_s - self._stuck_tilt_sent < 1.:
+            return
+        self._stuck_tilt_last, self._stuck_tilt_sent = key, time_s
+        self._stuck_tilt_pub.publish(String(data=json.dumps(record)))
 
     def _cmd_cb(self, message):
         if not all(math.isfinite(v) for v in (message.drive.speed, message.drive.steering_angle)):

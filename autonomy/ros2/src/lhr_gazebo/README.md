@@ -121,6 +121,9 @@ tools still use their ROS domain.
 | `fmu_startup_timeout_sec` | 60.0 | Total wall seconds for readiness and the first applied pose |
 | `fmu_step_timeout_sec` | 30.0 | Wall seconds allowed for a coordinated FMU state after startup |
 | `fmu_body_motion` | true | Move the rig and the Mid-360 caster with the body's roll, pitch and heave. False keeps them planar |
+| `fmu_stuck_tilt_deg` | 0.25 | Degrees of roll or pitch that count as a [stuck tilt](../lhr_sim_fmu/README.md#stuck-tilt) when held with the car stopped |
+| `fmu_stuck_tilt_speed_mps` | 0.1 | Speed in m/s below which the stuck-tilt watch counts the car as stopped |
+| `fmu_stuck_tilt_hold_s` | 2.0 | Seconds of FMU time a tilt at standstill lasts before it is a stuck tilt |
 
 The internal `world_name` and `physics_step_sec` pose-node parameters come
 from the selected world, and `truth_topic` is always `/lhr/sim/body_pose`. The internal

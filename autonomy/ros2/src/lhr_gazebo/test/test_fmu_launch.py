@@ -49,7 +49,10 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              wheel_scale_error='1.1',
                                              wheel_speed_noise_std='1',
                                              imu_startup_bias='false',
-                                             fmu_body_motion='false')
+                                             fmu_body_motion='false',
+                                             fmu_stuck_tilt_deg='1',
+                                             fmu_stuck_tilt_speed_mps='0.2',
+                                             fmu_stuck_tilt_hold_s='3')
     actions = module._launch_setup(context)
     from launch.utilities import perform_substitutions
     gazebo = next(a for a in actions if type(a) is ExecuteProcess)
@@ -85,6 +88,10 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
     # The rig rides the body unless asked not to (#460), as the node's own bool.
     assert plant['body_motion'] is (not override)
+    # The stuck-tilt watch's limits, whole numbers too, as the node's doubles.
+    watch = ('stuck_tilt_deg', 'stuck_tilt_speed_mps', 'stuck_tilt_hold_s')
+    assert tuple(plant[name] for name in watch) == ((1., .2, 3.) if override else (.25, .1, 2.))
+    assert all(type(plant[name]) is float for name in watch)
     # Start the real ROS node with an injected plant to verify declared types;
     # this is interface testing, never a substitute physics acceptance run.
     from types import SimpleNamespace
@@ -101,9 +108,13 @@ def test_fmu_launch_owns_truth_and_sensor_model(
         for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
                      'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
-                     'imu_startup_bias', 'body_motion'):
+                     'imu_startup_bias', 'body_motion', 'stuck_tilt_deg',
+                     'stuck_tilt_speed_mps', 'stuck_tilt_hold_s'):
             assert node.get_parameter(name).value == plant[name]
         assert node._body_motion is plant['body_motion']
+        watch = node._stuck_tilt
+        assert (watch.tilt_deg, watch.speed_mps, watch.hold_s) == (
+            plant['stuck_tilt_deg'], plant['stuck_tilt_speed_mps'], plant['stuck_tilt_hold_s'])
         assert node._loop.heartbeat_timeout_s == plant['ebs_heartbeat_timeout_s']
         assert node._sensor_model.wheel_std == plant['wheel_speed_noise_std']
         if override and estimator == 'ekf':
@@ -118,6 +129,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
         assert publishers['/lhr/vehicle/joint_states'] == ['sensor_msgs/msg/JointState']
         # The body pose Gazebo's rig and the caster ride on (#460), also never TF.
         assert publishers['/lhr/sim/body_pose'] == ['nav_msgs/msg/Odometry']
+        # The gate's stuck-tilt count, latched from startup.
+        assert publishers['/lhr/sim/stuck_tilt'] == ['std_msgs/msg/String']
         assert publishers.get('/lhr/imu/data') == (
             ['sensor_msgs/msg/Imu'] if estimator == 'ekf' else None)
         assert publishers.get('/lhr/sensor/wheel_speeds') == (

@@ -543,3 +543,55 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
         FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
     # 0.7747 m forward and 0.35 m up in base_link; the wheel center is 0.2045 m up.
     assert mounts == [pytest.approx((.7747, .35-.2045))]
+
+
+@pytest.mark.parametrize('pitch, speed, warned', [
+    (-.012, 0., True),     # 0.69 deg held at rest: the 12/8 stuck state
+    (-.012, 4.8, False),   # the same tilt while driving
+    (-.0008, 0., False),   # a healthy car at rest
+])
+def test_a_tilt_held_at_standstill_is_warned_once_and_counted_but_kept(
+        monkeypatch, pitch, speed, warned):
+    """The watch flags a stuck FMU for the gate; perception still sees the tilt."""
+    from rosgraph_msgs.msg import Clock
+    from rclpy.time import Time
+
+    class Plant:
+        def __init__(self, *args, **kwargs):
+            self.time, self.provenance, self.steering = 0., {}, 0.
+            self.sensors = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
+            self.visual = {'roll': 0., 'pitch': pitch, 'heave': 0.}
+
+        def step(self, dt, *args):
+            self.time += dt
+            return (self.time * speed, 0., 0., speed, 0., 0.)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', Plant)
+    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true'])
+    node = SimFmu()
+    records, body, warnings = [], [], []
+    node._stuck_tilt_pub = SimpleNamespace(publish=records.append)
+    node._body_pub = SimpleNamespace(publish=body.append)
+    logger = node.get_logger()
+    monkeypatch.setattr(type(logger), 'warning', lambda self, message, **k: warnings.append(
+        message))
+    try:
+        # Six seconds of 20 ms steps, three times the hold.
+        for k in range(301):
+            node._clock_cb(Clock(clock=Time(nanoseconds=1_000_000_000 + k * 20_000_000).to_msg()))
+        stuck = [m for m in warnings if 'Body tilt held' in m]
+        assert len(stuck) == int(warned)
+        last = json.loads(records[-1].data) if records else {'episodes': 0}
+        assert last['episodes'] == int(warned)
+        if warned:
+            assert last['worst_deg'] == pytest.approx(math.degrees(.012), abs=1e-3)
+            assert 'pitch -0.69 deg' in stuck[0]
+        # Never corrected: the body pose the sensors ride keeps the FMU's pitch.
+        q = body[-1].pose.pose.orientation
+        assert 2. * math.asin(q.y) == pytest.approx(pitch, abs=1e-9)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

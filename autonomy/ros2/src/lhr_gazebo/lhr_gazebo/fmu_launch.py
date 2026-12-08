@@ -70,6 +70,12 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
             'ebs_heartbeat_timeout_s': ParameterValue(
                 LaunchConfiguration('fmu_ebs_heartbeat_timeout_s'), value_type=float),
             'body_motion': ParameterValue(LaunchConfiguration('fmu_body_motion'), value_type=bool),
+            'stuck_tilt_deg': ParameterValue(
+                LaunchConfiguration('fmu_stuck_tilt_deg'), value_type=float),
+            'stuck_tilt_speed_mps': ParameterValue(
+                LaunchConfiguration('fmu_stuck_tilt_speed_mps'), value_type=float),
+            'stuck_tilt_hold_s': ParameterValue(
+                LaunchConfiguration('fmu_stuck_tilt_hold_s'), value_type=float),
         }], remappings=[('/lhr/vehicle/odom', truth_topic),
                         *([('/tf', '/tf_truth')] if use_ekf else []),
                         *[remap for remap in fault_remaps.get('sim_fmu', [])
