@@ -3,8 +3,8 @@
 // already set. A committed .env here therefore replaces the server's database
 // and sign-in settings on the next production build.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { devNull, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
@@ -16,37 +16,53 @@ function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" });
 }
 
-// True when a committed .gitignore ignores the path. A global excludes file or
-// .git/info/exclude on a developer's computer must not make this pass, so
-// check which file holds the deciding rule.
+// The output of `git check-ignore -v -n -z` for one path. Git exits with 1
+// when no rule ignores the path, but it still prints the output.
+function checkIgnore(cwd: string, path: string, env: NodeJS.ProcessEnv, options: string[] = []): string {
+  try {
+    return execFileSync("git", [...options, "check-ignore", "-v", "-n", "--no-index", "-z", "--stdin"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      input: `${path}\0`,
+    });
+  } catch (error) {
+    const { status, stdout } = error as { status?: number; stdout?: string };
+    if (status === 1 && stdout !== undefined) return stdout;
+    throw error;
+  }
+}
+
+// True when a committed .gitignore ignores the path. A developer's global
+// excludes file or .git/info/exclude must not make this pass. So turn off the
+// global file, and check that the deciding rule comes from a tracked
+// .gitignore. That check alone is not enough: core.excludesFile can name a
+// tracked .gitignore by a relative path.
 function ignored(cwd: string, path: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const out = execFileSync("git", ["check-ignore", "-v", "-n", "--no-index", "-z", "--stdin"], {
-    cwd,
-    env,
-    encoding: "utf8",
-    input: `${path}\0`,
-  }).split("\0");
-  const [source, , pattern] = out;
+  const [source, , pattern] = checkIgnore(cwd, path, env, ["-c", `core.excludesFile=${devNull}`]).split("\0");
   // A repository rule comes from a tracked .gitignore, named by a relative
-  // path. A global excludes file is named by an absolute path, and it is not
-  // tracked, even when it is also called .gitignore.
+  // path. .git/info/exclude is not called .gitignore.
   const fromRepo = /(^|\/)\.gitignore$/.test(source) && !isAbsolute(source)
     && git(cwd, "ls-files", "--", `:(top)${source}`).trim() !== "";
   return fromRepo && !pattern.startsWith("!");
 }
 
 it("does not count a rule from a global excludes file", () => {
-  // The global file is also named .gitignore, as many people name theirs.
+  // Many people call their global file .gitignore. Test it by an absolute
+  // path, and by a relative path to a tracked .gitignore.
   const dir = mkdtempSync(join(tmpdir(), "dotenv-test-"));
   try {
-    const excludes = join(dir, ".gitignore");
-    writeFileSync(excludes, "only-global-ignores-this\n");
-    const env = { ...process.env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.excludesFile", GIT_CONFIG_VALUE_0: excludes };
-    const [source] = execFileSync("git", ["check-ignore", "-v", "-n", "--no-index", "-z", "--stdin"], {
-      cwd: viewerDir, env, encoding: "utf8", input: "only-global-ignores-this\0",
-    }).split("\0");
-    expect(source).toBe(excludes);
-    expect(ignored(viewerDir, "only-global-ignores-this", env)).toBe(false);
+    execFileSync("git", ["init", "-q", dir]);
+    mkdirSync(join(dir, "sub"));
+    writeFileSync(join(dir, "sub", ".gitignore"), "only-global-ignores-this\n");
+    execFileSync("git", ["add", "-f", "sub/.gitignore"], { cwd: dir });
+    for (const excludes of [join(dir, "sub", ".gitignore"), "sub/.gitignore"]) {
+      const env = { ...process.env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.excludesFile", GIT_CONFIG_VALUE_0: excludes };
+      // Without the override, git names the global file as the source.
+      const [source] = checkIgnore(dir, "only-global-ignores-this", env).split("\0");
+      expect(source, excludes).toBe(excludes);
+      expect(ignored(dir, "only-global-ignores-this", env), excludes).toBe(false);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
