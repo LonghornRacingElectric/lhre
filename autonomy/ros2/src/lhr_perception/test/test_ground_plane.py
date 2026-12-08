@@ -46,10 +46,10 @@ def level_ground(count=2000, height=0.0, slope_x=0.0, seed=3):
     return np.column_stack([x, y, height + slope_x * x])
 
 
-def test_default_model_is_the_band():
-    # The C++ port's parity check runs at the default (#372). Flipping it
-    # waits for that core to fit the plane too.
-    assert DEFAULT_GROUND_MODEL == 'band'
+def test_default_model_is_the_plane():
+    # #463's last step. The C++ port's parity check (#372) pins the band
+    # until its core fits the same plane.
+    assert DEFAULT_GROUND_MODEL == 'plane'
 
 
 @pytest.mark.parametrize('name', sorted(SCENES))

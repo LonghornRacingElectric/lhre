@@ -61,13 +61,26 @@ def sent_records(detector, monkeypatch):
     return sent
 
 
-def test_default_is_the_band_with_no_ground_topic(start):
+def test_default_is_the_plane_with_its_ground_topic(start):
     detector = start()
-    assert detector.get_parameter('ground_model').value == 'band'
+    assert detector.get_parameter('ground_model').value == 'plane'
     for name, default in GROUND_FIT_DEFAULTS.items():
         assert detector.get_parameter(name).value == default
+    assert detector._ground_pub is not None
+    assert detector.count_publishers(GROUND_TOPIC) == 1
+
+
+def test_band_has_no_ground_topic(start):
+    detector = start(ground_model='band')
     assert detector._ground_pub is None
     assert detector.count_publishers(GROUND_TOPIC) == 0
+
+
+def test_default_maps_tilted_scans_without_false_cones(start):
+    detector = start()
+    ground, cones, centres = scan(SCENES['roll_1_pitch_1p5'])
+    assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
+    assert detector._ground_record['reason'] == OK
 
 
 @pytest.mark.parametrize('name', sorted(SCENES))
@@ -81,16 +94,16 @@ def test_plane_maps_every_cone_and_no_ground(start, name):
 
 @pytest.mark.parametrize('name', TILTED)
 def test_band_maps_tilted_ground_as_cones(start, name):
-    # The same scans through the default band: tilted ground clusters into
-    # false cones, so the plane cases above test something.
-    detector = start()
+    # The same scans through the band: tilted ground clusters into false
+    # cones, so the plane cases above test something.
+    detector = start(ground_model='band')
     ground, cones, centres = scan(SCENES[name])
     _, false_cones = score(detect(detector, np.concatenate([ground, cones])), centres)
     assert false_cones > 0
 
 
 def test_band_on_level_ground_maps_every_cone_and_no_ground(start):
-    detector = start()
+    detector = start(ground_model='band')
     ground, cones, centres = scan(SCENES['level'])
     assert score(detect(detector, np.concatenate([ground, cones])), centres) == (0, 0)
 
@@ -141,6 +154,18 @@ def test_rejected_plane_falls_back_to_the_band(start):
 def test_plane_needs_base_link_heights(start):
     with pytest.raises(ValueError, match='height_filter_frame'):
         start(ground_model='plane', height_filter_frame='sensor')
+
+
+def test_default_needs_base_link_heights(start):
+    # A configuration that cuts in the sensor frame must now name the band.
+    with pytest.raises(ValueError, match='ground_model band'):
+        start(height_filter_frame='sensor')
+
+
+def test_band_still_cuts_in_the_sensor_frame(start):
+    detector = start(ground_model='band', height_filter_frame='sensor')
+    assert detector._height_filter_frame == 'sensor'
+    assert detector._ground_pub is None
 
 
 @pytest.mark.parametrize('params', [
