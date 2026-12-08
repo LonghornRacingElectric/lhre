@@ -63,6 +63,93 @@
         },
         "frame:orion_wheel_rr": {
           "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
+          "visible": false
         }
       },
       "cameraState": {
@@ -420,6 +507,93 @@
           "visible": false
         },
         "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
           "visible": false
         }
       },
@@ -935,6 +1109,93 @@
           "visible": false
         },
         "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
           "visible": false
         }
       },

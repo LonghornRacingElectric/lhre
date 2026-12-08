@@ -298,9 +298,13 @@ def test_foxglove_only_adds_viewer_nodes(monkeypatch, perception, source):
 @pytest.mark.parametrize('perception, estimator', [
     ('sim', 'truth'), ('lidar', 'truth'), ('lidar', 'ekf'),
 ])
-def test_the_fmu_plant_always_draws_the_moving_parts(monkeypatch, perception, estimator):
+@pytest.mark.parametrize('driver', [None, 'true', 'false'])
+def test_the_fmu_plant_always_draws_the_moving_parts(
+        monkeypatch, perception, estimator, driver):
     """vehicle_scene runs on every FMU run, so the runners' bags hold the car (#454)."""
     options = {'plant': 'fmu', 'perception': perception, 'estimator': estimator}
+    if driver is not None:
+        options['show_driver'] = driver
     baseline = launch_nodes(monkeypatch, **options)
     selected = launch_nodes(monkeypatch, foxglove='true', **options)
     # Foxglove adds only its bridge and the world; the FMU replaces the static car.
@@ -308,14 +312,18 @@ def test_the_fmu_plant_always_draws_the_moving_parts(monkeypatch, perception, es
     assert all(selected[name] == config for name, config in baseline.items())
     scene = baseline['vehicle_scene']
     assert (scene['package'], scene['executable']) == ('lhr_vehicle', 'vehicle_scene')
-    # No parameters of its own: the sim clock is all that reaches it.
-    assert list(scene['parameters']) == [{'use_sim_time': True}]
+    # The sim clock, and the driver, off unless asked for (#449).
+    show = driver == 'true'
+    assert list(scene['parameters']) == [{'use_sim_time': True, 'show_driver': show}]
+    assert type(scene['parameters'][0]['show_driver']) is bool
     assert scene.get('remappings', []) == []
     from lhr_vehicle.vehicle_scene_node import VehicleSceneNode
-    rclpy.init(args=['--ros-args', '-p', 'use_sim_time:=true'])
+    rclpy.init(args=['--ros-args', '-p', 'use_sim_time:=true',
+                     '-p', f'show_driver:={str(show).lower()}'])
     node = VehicleSceneNode()
     try:
         assert node.get_parameter('use_sim_time').value is True
+        assert node.get_parameter('show_driver').value is show
         publishers = dict(node.get_publisher_names_and_types_by_node('vehicle_scene', '/'))
         assert publishers['/lhr/vehicle/scene'] == ['foxglove_msgs/msg/SceneUpdate']
         assert publishers['/tf'] == ['tf2_msgs/msg/TFMessage']

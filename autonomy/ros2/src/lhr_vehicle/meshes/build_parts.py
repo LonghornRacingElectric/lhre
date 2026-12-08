@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 r"""
-Build the moving-part meshes in ``parts/`` from the 12/7 Orion CAD export.
+Build the moving-part meshes in ``parts/`` from the 12/7 Orion CAD exports.
 
 Not part of the ROS package and not installed. It lives here for the same
 reason as ``build_mesh.py``: an asset nobody can rebuild is an asset nobody
@@ -8,21 +8,28 @@ can correct, and ``parts/parts.json`` records the hash of this script, so
 ``test/test_parts.py`` fails when the script changes and the committed
 assets do not.
 
-The export is not in git. It is on SharePoint under _VMS_ > Autonomous >
-CAD Exports, as ``2026-12-07-orion-viewer-meshes-r13248.zip`` (sha256
+The two exports are not in git. Both are on SharePoint under _VMS_ >
+Autonomous > CAD Exports. The first has the body, uprights and wheels,
+``2026-12-07-orion-viewer-meshes-r13248.zip`` (sha256
 ``7aef23b0b55b62a30981de69ad041dcdf73d27306fd948cf311b43267c1a0c6d``):
 
 https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/CAD%20Exports/2026-12-07-orion-viewer-meshes-r13248.zip
 
-Unzip it into a directory of its own; its files sit at the top level. Needs
-numpy, which the ROS packages do not depend on:
+The add-on has the suspension links, dampers and seated driver,
+``2026-12-07-orion-suspension-driver-addon.zip`` (sha256
+``b33817a1fa50efb5ff3a8e034b6f3faac74f1ad527cd8b98245444c824b96436``):
 
-    uv run --with numpy python build_parts.py <unzipped export>
-    uv run --with numpy python build_parts.py <unzipped export> --check
+https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/CAD%20Exports/2026-12-07-orion-suspension-driver-addon.zip
+
+Unzip each into a directory of its own; their files sit at the top level.
+Needs numpy, which the ROS packages do not depend on:
+
+    uv run --with numpy python build_parts.py <unzipped export> <unzipped add-on>
+    uv run --with numpy python build_parts.py <unzipped export> <unzipped add-on> --check
 
 ``--check`` rebuilds in memory and compares bytes with the committed files.
 
-The export holds nine binary STLs in one shared CAD frame (x forward, y left,
+The first export holds nine binary STLs in one shared CAD frame (x forward, y left,
 z up, front axle at x = 0, ground at z = 0, metres) and a hardpoint CSV.
 Each part becomes one indexed GLB with the CAD vertices unchanged, so the
 build is lossless: welding the STL's triangle soup into shared vertices and
@@ -38,6 +45,16 @@ Each wheel gets three materials: tyre, rim (everything inside the tyre) and
 one white stripe across the tyre. At 15 m/s a wheel turns about 84 degrees
 per 50 Hz frame, so the rim's five spokes alias and only a single mark
 shows which way and how fast the wheel turns.
+
+The add-on holds 25 more STLs in the same frame: per corner an upper and a
+lower arm, a pushrod (a pullrod at the rear), a rocker, a damper and a tie
+rod or toe link, plus the seated driver. Its CSVs give each link's joint
+centres and each rocker's bore axis, which go into ``parts.json`` as the
+corner's ``linkage``. Each damper is one mesh in the export; it is split
+here into the body side (body, reservoir, spring and perch, chassis eye)
+and the shaft side (shaft and rocker eye) by connected component, so the
+two can telescope. A component goes to the shaft side when it reaches the
+rocker eye. The spring stays rigid with the body.
 """
 
 import argparse
@@ -61,6 +78,16 @@ UPRIGHT_RGB = (0.42, 0.45, 0.50)
 TYRE_RGB = (0.10, 0.10, 0.11)
 RIM_RGB = (0.62, 0.63, 0.66)
 STRIPE_RGB = (0.95, 0.95, 0.95)
+ARM_RGB = (0.20, 0.21, 0.23)
+LINK_RGB = (0.55, 0.57, 0.60)
+ROCKER_RGB = (0.35, 0.38, 0.45)
+DAMPER_RGB = (0.80, 0.62, 0.10)
+SHAFT_RGB = (0.75, 0.76, 0.78)
+DRIVER_RGB = (0.15, 0.18, 0.28)
+
+# A damper component belongs to the shaft side when it reaches this close to
+# the rocker eye's centre along the damper axis.
+SHAFT_REACH_M = 0.01
 
 # A triangle belongs to the tyre when its centroid is further than this from
 # the axle. The rim flange ends near 0.145 m and the tyre's inner sidewall
@@ -108,6 +135,69 @@ def read_hardpoints(path):
             out[corner][row['point']] = tuple(
                 round(float(row[axis]), 9) for axis in ('x_m', 'y_m', 'z_m'))
     return out
+
+
+def read_points(path, key_columns):
+    """Return {key tuple: (x, y, z)} from one of the add-on's point CSVs."""
+    out = {}
+    with open(path, newline='') as handle:
+        for row in csv.DictReader(handle):
+            out[tuple(row[c] for c in key_columns)] = tuple(
+                round(float(row[axis]), 9) for axis in ('x_m', 'y_m', 'z_m'))
+    return out
+
+
+def read_rocker_axes(path):
+    """Return {corner: (point, unit axis)} from rocker_axes_m.csv."""
+    out = {}
+    with open(path, newline='') as handle:
+        for row in csv.DictReader(handle):
+            axis = np.array([float(row[k]) for k in ('axis_x', 'axis_y', 'axis_z')])
+            axis /= np.linalg.norm(axis)
+            out[row['corner'].lower()] = (
+                tuple(round(float(row[k]), 9) for k in ('x_m', 'y_m', 'z_m')),
+                tuple(round(float(v), 9) for v in axis))
+    return out
+
+
+def components(n, faces):
+    """Label each vertex with its connected component's representative."""
+    parent = np.arange(n)
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for a, b, c in faces:
+        ra = find(a)
+        parent[find(b)] = ra
+        parent[find(c)] = ra
+    return np.array([find(i) for i in range(n)])
+
+
+def subset(pts, faces, keep):
+    """Return the vertices and re-indexed faces of the faces whose vertices are kept."""
+    chosen = faces[keep[faces].all(axis=1)]
+    used = np.unique(chosen)
+    index = np.full(len(pts), -1, dtype=np.int64)
+    index[used] = np.arange(len(used))
+    return pts[used], index[chosen]
+
+
+def split_damper(pts, faces, chassis_end, rocker_end):
+    """Split a damper into (body side, shaft side) masks over its vertices."""
+    c, d = np.asarray(chassis_end), np.asarray(rocker_end)
+    length = np.linalg.norm(d - c)
+    along = (pts.astype(np.float64) - c) @ ((d - c) / length)
+    label = components(len(pts), faces)
+    shaft = np.zeros(len(pts), dtype=bool)
+    for root in np.unique(label):
+        member = label == root
+        if along[member].max() > length - SHAFT_REACH_M:
+            shaft |= member
+    return ~shaft, shaft
 
 
 def axle_direction(pts, faces):
@@ -191,24 +281,80 @@ def glb(pts, primitives, name):
     return struct.pack('<III', 0x46546C67, 2, 12 + len(body)) + body
 
 
-def build(raw):
+def linkage(corner, points, ends, rocker):
+    """Return one corner's joint centres and rocker axis for parts.json."""
+    up = corner.upper()
+    steer = 'tie_rod' if corner in ('fl', 'fr') else 'toe_link'
+
+    def end(mesh, endpoint):
+        return list(ends[(f'{mesh}_{up}.stl', endpoint)])
+
+    out = {}
+    for arm in ('upper', 'lower'):
+        for point in ('inboard_fore', 'inboard_aft', 'outboard'):
+            value = end(f'{arm}_arm', f'{arm}_{point}')
+            # The arms' joints are the hardpoint sketch's, which the first
+            # export's CSV already has; the add-on must not move them.
+            if tuple(value) != points[f'{arm}_{point}']:
+                raise SystemExit(f'{corner} {arm}_{point}: add-on differs from the hardpoints')
+            out[f'{arm}_{point}_m'] = value
+    rod_end = end('pushrod', 'pushrod_arm_end')
+    for rocker_side, link in (('pushrod_rocker_end', 'pushrod'),
+                              ('damper_rocker_end', 'damper')):
+        if end('rocker', rocker_side) != end(link, rocker_side):
+            raise SystemExit(f'{corner}: the rocker and {link} disagree on {rocker_side}')
+    out.update({
+        'steer_link_inboard_m': end(steer, 'inboard'),
+        'steer_link_outboard_m': end(steer, 'outboard'),
+        'pushrod_arm_end_m': rod_end,
+        'pushrod_rocker_end_m': end('pushrod', 'pushrod_rocker_end'),
+        # The pushrod rides on whichever arm's ball joint is nearer: the lower
+        # arm at the front, the upper at the rear, as in vehicle/vehicle.yml.
+        'rod_arm': min(('upper', 'lower'), key=lambda arm: float(np.linalg.norm(
+            np.subtract(rod_end, points[f'{arm}_outboard'])))),
+        'rocker_axis_point_m': list(rocker[0]),
+        'rocker_axis': list(rocker[1]),
+        'damper_chassis_end_m': end('damper', 'damper_chassis_end'),
+        'damper_rocker_end_m': end('damper', 'damper_rocker_end'),
+    })
+    return out
+
+
+def build(raw, addon):
     """Return {file name: bytes} for every part GLB and the manifest."""
-    raw = Path(raw)
+    raw, addon = Path(raw), Path(addon)
     hardpoints = read_hardpoints(raw / 'suspension_hardpoints_m.csv')
     inputs = {'suspension_hardpoints_m.csv': sha256((raw / 'suspension_hardpoints_m.csv')
                                                     .read_bytes())}
+    for name in ('suspension_hardpoints_m.csv', 'link_endpoints_m.csv', 'rocker_axes_m.csv'):
+        inputs[f'addon/{name}'] = sha256((addon / name).read_bytes())
+    # The add-on's hardpoint CSV keeps the first export's rows and adds the
+    # pushrod, damper and rocker points, which link_endpoints_m.csv also has.
+    first = (raw / 'suspension_hardpoints_m.csv').read_text().splitlines()
+    if (addon / 'suspension_hardpoints_m.csv').read_text().splitlines()[:len(first)] != first:
+        raise SystemExit("the add-on changed the first export's hardpoint rows")
+    ends = read_points(addon / 'link_endpoints_m.csv', ('mesh', 'endpoint'))
+    rockers = read_rocker_axes(addon / 'rocker_axes_m.csv')
     files, parts, corners = {}, [], {}
+
+    def emit(name, kind, corner, pts, primitives, **extra):
+        data = glb(pts, primitives, name)
+        files[f'{name}.glb'] = data
+        parts.append({'name': name, 'kind': kind, 'corner': corner, 'file': f'{name}.glb',
+                      'sha256': sha256(data), 'vertices': len(pts),
+                      'triangles': int(sum(len(f) for _, _, f in primitives)), **extra})
 
     def add(name, kind, corner, source, primitives_of):
         stl = raw / source
         inputs[source] = sha256(stl.read_bytes())
         pts, faces = weld(read_stl(stl))
-        data = glb(pts, primitives_of(pts, faces), name)
-        files[f'{name}.glb'] = data
-        parts.append({'name': name, 'kind': kind, 'corner': corner, 'file': f'{name}.glb',
-                      'sha256': sha256(data), 'vertices': len(pts),
-                      'triangles': int(len(faces))})
+        emit(name, kind, corner, pts, primitives_of(pts, faces))
         return pts, faces
+
+    def add_addon(source):
+        stl = addon / source
+        inputs[f'addon/{source}'] = sha256(stl.read_bytes())
+        return weld(read_stl(stl))
 
     add('body', 'body', None, 'sprung_body.stl',
         lambda pts, faces: [('body', BODY_RGB, faces)])
@@ -233,6 +379,31 @@ def build(raw):
             'hardpoints_m': {key: list(value) for key, value in sorted(points.items())},
         }
 
+    for corner in CORNERS:
+        up = corner.upper()
+        link = linkage(corner, hardpoints[corner], ends, rockers[corner])
+        corners[corner]['linkage'] = link
+        steer = 'tie_rod' if corner in ('fl', 'fr') else 'toe_link'
+        for kind, rgb in (('upper_arm', ARM_RGB), ('lower_arm', ARM_RGB),
+                          ('pushrod', LINK_RGB), ('rocker', ROCKER_RGB), (steer, LINK_RGB)):
+            pts, faces = add_addon(f'{kind}_{up}.stl')
+            emit(f'{kind}_{corner}', kind, corner, pts, [(kind, rgb, faces)])
+        pts, faces = add_addon(f'damper_{up}.stl')
+        body, shaft = split_damper(pts, faces, link['damper_chassis_end_m'],
+                                   link['damper_rocker_end_m'])
+        kept = 0
+        for name, kind, rgb, mask in ((f'damper_{corner}', 'damper', DAMPER_RGB, body),
+                                      (f'damper_shaft_{corner}', 'damper_shaft', SHAFT_RGB,
+                                       shaft)):
+            side_pts, side_faces = subset(pts, faces, mask)
+            kept += len(side_faces)
+            emit(name, kind, corner, side_pts, [(kind, rgb, side_faces)])
+        if kept != len(faces):
+            raise SystemExit(f'{corner}: the damper split lost triangles')
+    pts, faces = add_addon('driver_seated.stl')
+    # Off unless asked for: whether the car runs with someone in it is open (#449).
+    emit('driver', 'driver', None, pts, [('driver', DRIVER_RGB, faces)], optional=True)
+
     manifest = {
         'schema': SCHEMA,
         'frame': 'CAD: x forward, y left, z up, metres; front axle at x = 0, ground at z = 0',
@@ -252,12 +423,13 @@ def build(raw):
 def main():
     """Write the parts, or with --check compare a rebuild against them."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    ap.add_argument('raw', help='the directory the export was unzipped into')
+    ap.add_argument('raw', help='the directory the first export was unzipped into')
+    ap.add_argument('addon', help='the directory the add-on was unzipped into')
     ap.add_argument('--out', type=Path, default=OUT, help='where the parts go')
     ap.add_argument('--check', action='store_true',
                     help='compare a rebuild with the committed files, write nothing')
     args = ap.parse_args()
-    files = build(args.raw)
+    files = build(args.raw, args.addon)
     if args.check:
         stale = [name for name, data in files.items()
                  if not (args.out / name).is_file() or (args.out / name).read_bytes() != data]

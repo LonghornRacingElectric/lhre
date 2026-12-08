@@ -62,15 +62,16 @@ artifact, for comparisons, and both perception branches forward it to
 
 The rig carries Orion's CAD parts from `lhr_vehicle/meshes/parts`
 ([#459](https://github.com/LonghornRacingElectric/lhre/pull/459)) as
-visuals on its chassis link: the body, the uprights and the wheels at rest,
-without the driver, whose seat is still open
+visuals on its chassis link: the body, the suspension links, the uprights
+and the wheels at rest, without the driver, whose seat is still open
 ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)). The
 overlay links that directory in as `fsae_vehicle/orion`, so the generated
 models name `model://fsae_vehicle/orion/<part>.glb`. The left ZED image now
 shows the nose, the front hoop, the front wing and both front wheels, and
-Gazebo's GPU LiDAR (`lidar_source:=gazebo`) hits the body too. The wheels
-neither steer nor spin, and they ride with the body instead of staying on
-the ground: Gazebo moves a static model as one piece, and articulating them
+Gazebo's GPU LiDAR (`lidar_source:=gazebo`) hits the body too. Nothing on
+the rig articulates: the wheels neither steer nor spin, the links do not
+follow travel, and the wheels ride with the body instead of staying on the
+ground. Gazebo moves a static model as one piece, and articulating the parts
 would cost a pose request per part on every FMU step. At 1.5 degrees of
 braking pitch the front wheels drop about 4 cm. The parts keep their GLB
 colours, so the body is burnt orange. Regenerate the models whenever the
@@ -455,11 +456,15 @@ See the [Gazebo layout guide](../../foxglove/README.md) for panel meanings,
 recording, validation and a visual checklist. The viewer includes primitive
 car markers; no mesh server is needed. RViz is optional. With `plant:=fmu`,
 `vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
-the body, steering and wheels from the FMU's joints, with the meshes inside
-its message, so no mesh server is needed there either
+the body, suspension links, steering and wheels from the FMU's joints, with
+the meshes inside its message, so no mesh server is needed there either
 ([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It runs
 on every FMU launch, `foxglove:=false` included, so the gate and fault
-runners' bags hold the car too.
+runners' bags hold the car too. `show_driver:=true` (default `false`) adds
+the seated driver; whether autonomous runs carry one is open
+([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)). It
+reaches the node as a bool, and the launch test checks the default, the
+override and the node's startup on the sim and LiDAR stacks.
 
 With `foxglove:=true`, `world_viz` reads the selected rendered world and
 publishes translucent nominal cone envelopes on `/lhr/viewer/cones_truth`
@@ -516,7 +521,7 @@ The following typed startup arguments affect only `lidar_source:=mid360`:
 | `mid360_mount_x_m`, `_y_m`, `_z_m` | vehicle YAML, currently `(0.609, 0, 1.06)` m in `base_link` |
 | `mid360_mount_roll_rad`, `_pitch_rad`, `_yaw_rad` | vehicle YAML, currently `(π, 0.1222, 0)`: upside down, 7° nose down |
 | `mid360_self_occlusion` | `surface`: a beam that meets the car returns the car's surface; `drop` returns nothing; `none` passes through the car |
-| `mid360_self_occlusion_driver` | `false`; `true` also occludes with the seated driver, once `lhr_vehicle`'s parts have one |
+| `mid360_self_occlusion_driver` | `false`; `true` also occludes with the seated driver from `lhr_vehicle`'s parts |
 
 For example, `mid360_range_noise_std_m:=0 mid360_max_range_m:=30` starts the
 caster with ideal ranges limited to 30 m. The noise default shares the GPU

@@ -236,7 +236,8 @@ class SimFmu(SimKinematic):
                     'caster stay planar (lhr_sim_fmu README).')
         positions = self._joints.update(
             plant.time, plant.visual, plant.sensors.wheel_speed, plant.steering)
-        joints = JointState(name=list(JOINTS), position=positions)
+        names, published = JointTracker.published(plant.visual, positions)
+        joints = JointState(name=names, position=published)
         joints.header.stamp = now
         self._joint_pub.publish(joints)
         roll, pitch, heave = body_motion(

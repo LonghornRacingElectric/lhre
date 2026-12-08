@@ -142,11 +142,11 @@ also documents the fixed world-mode exceptions.
 
 Mounted upside down inside the main hoop, the Mid-360 looks down at most of
 the car: at the design mount 42% of the vendor table's beams meet the body,
-the uprights or the wheels within 2.2 m. The car never moves relative to the
+the suspension, the uprights or the wheels within 2.2 m. The car never moves relative to the
 sensor apart from suspension travel and steer, so each table row meets it at
 one fixed range or never. `self_occlusion.py` casts every row once against
 `lhr_vehicle`'s CAD parts at rest (`meshes/parts`, the parts the Foxglove
-scene draws), and each frame looks its rows up and lets the nearer of the
+scene draws, without the driver), and each frame looks its rows up and lets the nearer of the
 car and the scene win.
 
 `self_occlusion` says what a beam that meets the car does:
@@ -165,7 +165,7 @@ car and the scene win.
 
 At the autocross spawn, averaged over the whole table (40 frames, default
 noise): `none` gives 16,737 points per frame with 253 on cones; `surface`
-14,126 with 188 on cones and about 4,700 on the car; `drop` 9,519 with 188 on
+14,126 with 188 on cones and about 4,700 on the car; `drop` 9,474 with 188 on
 cones. The nose hides the ground and cones closer than 3 to 4 m straight
 ahead, and the hoop and rear bodywork hide the ground behind. About 91 car
 points per frame, the front wing and nose tip between 2.12 and 2.52 m ahead
@@ -182,10 +182,10 @@ Upside down in the hoop, the body is above the optical centre and the dome
 below it.
 
 `self_occlusion_driver` (false) adds the seated driver, for when the seat is
-occupied ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)).
-It needs a part of kind `driver` in the parts manifest and fails at startup
-without one rather than casting an empty seat. Both settings are fixed at
-startup.
+occupied ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)):
+the CAD driver and helmet block another 0.9% of the table. It needs a part
+of kind `driver` in the parts manifest and fails at startup without one
+rather than casting an empty seat. Both settings are fixed at startup.
 
 In world mode the mount is fixed for the run, so the node casts the whole
 table at startup, about 5 s on hil and 10 s on a laptop, and no frame pays

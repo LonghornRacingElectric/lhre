@@ -196,9 +196,11 @@ def test_fmu_models_draw_orions_cad_parts_where_they_sit_on_the_car(stereo):
     root = ET.fromstring(gen.render(veh, enable_stereo_camera=stereo, external_plant=True))
     chassis = root.find("./model/link[@name='chassis']")
     visuals = {v.get('name'): v for v in chassis.findall('visual')}
-    assert set(visuals) == {f'orion_{part.name}' for part in parts.parts}
+    drawn = [part for part in parts.parts if part.kind != 'driver']
+    assert set(visuals) == {f'orion_{part.name}' for part in drawn}
+    assert {'body', 'wheel', 'upright'} <= {part.kind for part in drawn}
     link = [float(v) for v in chassis.findtext('pose').split()]
-    for part in parts.parts:
+    for part in drawn:
         visual = visuals[f'orion_{part.name}']
         assert visual.findtext('geometry/mesh/uri') == (
             f'model://fsae_vehicle/orion/{part.file.name}')
@@ -224,12 +226,12 @@ def test_the_physics_models_keep_their_placeholder_meshes():
 
 
 def test_the_rig_never_draws_the_seated_driver():
+    # Seat occupancy is open (#449), so the parts' driver stays out of the rig.
     gen = _generator()
     parts = gen.load_source_parts()
-    body = next(part for part in parts.parts if part.kind == 'body')
-    driver = replace(body, name='driver', kind='driver', file=body.file.with_name('driver.glb'))
-    seated = replace(parts, parts=(*parts.parts, driver))
-    root = ET.fromstring(gen.render(gen.load_source_vehicle(), external_plant=True,
-                                    parts=seated))
+    drivers = [part.name for part in parts.parts if part.kind == 'driver']
+    assert drivers
+    root = ET.fromstring(gen.render(gen.load_source_vehicle(), external_plant=True))
     names = [v.get('name') for v in root.findall('.//visual')]
-    assert 'orion_body' in names and 'orion_driver' not in names
+    assert 'orion_body' in names
+    assert not {f'orion_{name}' for name in drivers} & set(names)

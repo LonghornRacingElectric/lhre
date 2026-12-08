@@ -86,6 +86,230 @@
           </mesh>
         </geometry>
       </visual>
+      <visual name="orion_upper_arm_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_tie_rod_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/tie_rod_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upper_arm_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_tie_rod_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/tie_rod_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upper_arm_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_toe_link_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/toe_link_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upper_arm_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_toe_link_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/toe_link_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
       <sensor name="lidar" type="gpu_lidar">
         <pose>-0.1657 0 0.71 3.14159265359 0.1221730476 0</pose>
         <always_on>true</always_on>

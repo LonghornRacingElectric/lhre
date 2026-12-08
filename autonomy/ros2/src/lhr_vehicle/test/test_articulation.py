@@ -12,8 +12,8 @@ import math
 
 from lhr_vehicle import load_vehicle
 from lhr_vehicle.articulation import (
-    about_point, BASE_FRAME, CORNERS, frame_poses, joint_values, JOINTS, load_parts,
-    quat_axis_angle, quat_rotate, steer_rotation, Transform)
+    about_point, angle_to_distance, BASE_FRAME, CORNERS, frame_poses, joint_values, JOINTS,
+    load_parts, quat_axis_angle, quat_between, quat_rotate, SPRUNG, Transform)
 import pytest
 
 TOL = 1e-9
@@ -28,8 +28,9 @@ def _rest():
     return dict.fromkeys(JOINTS, 0.0)
 
 
-def _poses(parts, **joints):
-    return {child: (parent, tf) for parent, child, tf in frame_poses(parts, {**_rest(), **joints})}
+def _poses(parts, travel_known=True, include_optional=False, **joints):
+    return {child: (parent, tf) for parent, child, tf in frame_poses(
+        parts, {**_rest(), **joints}, travel_known, include_optional)}
 
 
 def _to_base(poses, frame, point):
@@ -52,9 +53,14 @@ def _close(a, b, tol=TOL):
     return all(abs(x - y) <= tol for x, y in zip(a, b))
 
 
+def _cad(parts, point):
+    """Return a base_link rest point in CAD coordinates."""
+    return (point[0] - parts.cad_to_base_link_x, point[1], point[2])
+
+
 def test_every_joint_at_zero_draws_the_cad_assembly_unmoved(parts):
     """The rest pose is the CAD shifted one wheelbase back, nothing else."""
-    poses = _poses(parts)
+    poses = _poses(parts, include_optional=True)
     for part in parts.parts:
         for cad in ((0.0, 0.0, 0.0), (0.3, -0.2, 0.5), (-1.5494, 0.6, 0.2)):
             moved = _cad_to_base(parts, part.name, cad, poses)
@@ -72,11 +78,28 @@ def test_cad_shift_puts_the_rear_axle_on_base_link(parts):
 
 def test_frames_form_one_tree_under_base_link(parts):
     poses = _poses(parts)
-    assert set(poses) == {p.frame for p in parts.parts}
+    assert set(poses) == {p.frame for p in parts.parts if not p.optional}
     for corner in CORNERS:
         assert poses[f'orion_wheel_{corner}'][0] == f'orion_upright_{corner}'
         assert poses[f'orion_upright_{corner}'][0] == BASE_FRAME
     assert poses['orion_body'][0] == BASE_FRAME
+    # The links hang from the chassis.
+    for part in parts.parts:
+        if part.kind in SPRUNG and not part.optional:
+            assert poses[part.frame][0] == 'orion_body', part.name
+    steer = {p.name for p in parts.parts if p.kind in ('tie_rod', 'toe_link')}
+    assert steer == {'tie_rod_fl', 'tie_rod_fr', 'toe_link_rl', 'toe_link_rr'}
+
+
+def test_the_driver_is_drawn_only_when_asked_for_and_rides_with_the_body(parts):
+    """Whether the car runs with someone in the seat is open (#449)."""
+    (driver,) = [p for p in parts.parts if p.optional]
+    assert driver.kind == 'driver' and driver.frame not in _poses(parts)
+    poses = _poses(parts, include_optional=True, body_roll=0.03, body_heave=-0.01)
+    assert poses[driver.frame] == ('orion_body', Transform())
+    head = (-0.9, 0.0, 1.1)
+    assert _close(_cad_to_base(parts, 'driver', head, poses),
+                  _cad_to_base(parts, 'body', head, poses))
 
 
 @pytest.mark.parametrize('corner', CORNERS)
@@ -156,36 +179,6 @@ def test_positive_steer_points_the_front_wheels_left(parts):
         assert quat_rotate(upright.rotation, (1.0, 0.0, 0.0))[1] > 0.2
 
 
-def test_steer_rotation_is_longer_than_the_heading_on_a_leaning_axis():
-    """About a tilted axis, the same heading needs a slightly larger turn."""
-    tilt = math.radians(9.0)
-    axis = (-math.sin(tilt) * 0.5, -math.sin(tilt) * 0.866, math.cos(tilt))
-    angle = steer_rotation(axis, 0.4)
-    assert angle > 0.4
-    assert angle < 0.4 / math.cos(tilt) + 1e-3
-    assert steer_rotation(axis, 0.0) == 0.0
-    assert steer_rotation((0.0, 0.0, 1.0), 0.4) == pytest.approx(0.4, abs=1e-12)
-
-
-def test_rear_uprights_ignore_steering_and_body_motion(parts):
-    rest = _poses(parts)
-    moved = _poses(parts, steer_fl=0.4, steer_fr=0.4, body_roll=0.03,
-                   body_pitch=0.02, body_heave=-0.01, travel_rl=0.02)
-    for corner in ('rl', 'rr'):
-        assert moved[f'orion_upright_{corner}'] == rest[f'orion_upright_{corner}']
-
-
-def test_body_motion_moves_the_body_and_nothing_else(parts):
-    """The uprights and wheels are unsprung, so they ignore roll, pitch and heave."""
-    rest = _poses(parts)
-    moved = _poses(parts, body_roll=0.032, body_pitch=0.025, body_heave=-0.013)
-    for frame in rest:
-        if frame == 'orion_body':
-            assert moved[frame] != rest[frame]
-        else:
-            assert moved[frame] == rest[frame], frame
-
-
 def test_body_turns_about_the_rear_axle_reference_point(parts):
     """The wrapper's roll and pitch keep that point fixed; heave lifts it."""
     pivot_cad = (parts.body_pivot[0] - parts.cad_to_base_link_x, 0.0, parts.body_pivot[2])
@@ -221,11 +214,6 @@ def test_positive_roll_lifts_the_left_side_and_positive_pitch_drops_the_nose(par
     assert nose[2] < 0.3 - 0.05
 
 
-def test_travel_joints_do_not_move_anything_yet(parts):
-    """Published for the suspension links to come; no part uses them today."""
-    assert _poses(parts, travel_fl=0.02, travel_rr=-0.01) == _poses(parts)
-
-
 def test_joint_values_fill_missing_joints_with_zero_and_refuse_nonfinite():
     joints = joint_values(['body_roll', 'spin_fl', 'unrelated'], [0.1, 3.0, 9.0])
     assert joints == {**_rest(), 'body_roll': 0.1, 'spin_fl': 3.0}
@@ -257,3 +245,178 @@ def test_unknown_part_kind_is_refused(tmp_path, parts):
     path.write_text(json.dumps(raw))
     with pytest.raises(ValueError, match='schema'):
         load_parts(path)
+
+
+# The suspension. Every check maps CAD points through the published frames,
+# as the viewer does, so it covers the solve and the frames together.
+GRID = [{'travel': t, 'steer': s, 'roll': r} for t in (-0.02, 0.0, 0.015)
+        for s in (0.0, 0.3) for r in (0.0, 0.025)]
+
+
+def _corner_poses(parts, corner, travel, steer, roll):
+    joints = {f'travel_{c}': travel for c in CORNERS}
+    if corner in ('fl', 'fr'):
+        joints[f'steer_{corner}'] = steer
+    return _poses(parts, body_roll=roll, body_pitch=-0.6 * roll, body_heave=-0.2 * roll,
+                  **joints)
+
+
+def _via(parts, poses, part, point):
+    return _cad_to_base(parts, part, _cad(parts, point), poses)
+
+
+def _steer_link(corner):
+    return ('tie_rod_' if corner in ('fl', 'fr') else 'toe_link_') + corner
+
+
+@pytest.mark.parametrize('corner', CORNERS)
+@pytest.mark.parametrize('case', GRID)
+def test_arm_ends_stay_on_the_upright_ball_joints(parts, corner, case):
+    poses = _corner_poses(parts, corner, **case)
+    j = parts.corners[corner].joints
+    for arm in ('upper', 'lower'):
+        assert _close(_via(parts, poses, f'{arm}_arm_{corner}', j[f'{arm}_outboard']),
+                      _via(parts, poses, f'upright_{corner}', j[f'{arm}_outboard']))
+
+
+@pytest.mark.parametrize('corner', CORNERS)
+@pytest.mark.parametrize('case', GRID)
+def test_links_keep_their_length_and_their_ends(parts, corner, case):
+    """A two-point link's ends sit on what they join, at the CAD length."""
+    poses = _corner_poses(parts, corner, **case)
+    c = parts.corners[corner]
+    j = c.joints
+    rod = f'{c.rod_arm}_arm_{corner}'
+    bottom = _via(parts, poses, f'pushrod_{corner}', j['pushrod_arm_end'])
+    top = _via(parts, poses, f'pushrod_{corner}', j['pushrod_rocker_end'])
+    assert _close(bottom, _via(parts, poses, rod, j['pushrod_arm_end']))
+    assert _close(top, _via(parts, poses, f'rocker_{corner}', j['pushrod_rocker_end']))
+    assert math.dist(bottom, top) == pytest.approx(
+        math.dist(j['pushrod_arm_end'], j['pushrod_rocker_end']), abs=TOL)
+    link = _steer_link(corner)
+    inboard = _via(parts, poses, link, j['steer_link_inboard'])
+    outboard = _via(parts, poses, link, j['steer_link_outboard'])
+    assert _close(outboard, _via(parts, poses, f'upright_{corner}', j['steer_link_outboard']))
+    assert math.dist(inboard, outboard) == pytest.approx(
+        math.dist(j['steer_link_inboard'], j['steer_link_outboard']), abs=TOL)
+    # In the body's frame the rack only slides across; a toe link's end stays put.
+    parent, link_pose = poses[f'orion_{link}']
+    assert parent == 'orion_body'
+    rest = tuple(a - b for a, b in zip(j['steer_link_inboard'], parts.body_pivot))
+    moved = link_pose.apply((0.0, 0.0, 0.0))
+    assert moved[0] == pytest.approx(rest[0], abs=TOL)
+    assert moved[2] == pytest.approx(rest[2], abs=TOL)
+    if corner in ('rl', 'rr') or case['steer'] == 0.0 and case['travel'] == 0.0:
+        assert moved[1] == pytest.approx(rest[1], abs=TOL)
+    # The upright is rigid: the ball joints keep their spacing.
+    assert math.dist(_via(parts, poses, f'upright_{corner}', j['upper_outboard']),
+                     _via(parts, poses, f'upright_{corner}', j['lower_outboard'])) == \
+        pytest.approx(math.dist(j['upper_outboard'], j['lower_outboard']), abs=TOL)
+
+
+@pytest.mark.parametrize('corner', CORNERS)
+@pytest.mark.parametrize('case', GRID)
+def test_pivots_stay_on_the_chassis(parts, corner, case):
+    """Arms turn about their inboard axes and the rocker about its bore."""
+    poses = _corner_poses(parts, corner, **case)
+    c = parts.corners[corner]
+    j = c.joints
+    pinned = [(f'{arm}_arm_{corner}', j[f'{arm}_inboard_{end}'])
+              for arm in ('upper', 'lower') for end in ('fore', 'aft')]
+    bore = tuple(p + 0.04 * a for p, a in zip(j['rocker_axis_point'], c.rocker_axis))
+    pinned += [(f'rocker_{corner}', j['rocker_axis_point']), (f'rocker_{corner}', bore),
+               (f'damper_{corner}', j['damper_chassis_end'])]
+    for part, point in pinned:
+        assert _close(_via(parts, poses, part, point), _via(parts, poses, 'body', point))
+
+
+@pytest.mark.parametrize('corner', CORNERS)
+@pytest.mark.parametrize('travel', (-0.02, 0.0, 0.01, 0.025))
+def test_the_damper_telescopes_by_exactly_the_spring_travel(parts, corner, travel):
+    """Travel is the spring's shortening: the drawn damper is that much shorter."""
+    poses = _corner_poses(parts, corner, travel, 0.0, 0.0)
+    c = parts.corners[corner]
+    j = c.joints
+    chassis = _via(parts, poses, f'damper_{corner}', j['damper_chassis_end'])
+    eye = _via(parts, poses, f'damper_shaft_{corner}', j['damper_rocker_end'])
+    assert _close(eye, _via(parts, poses, f'rocker_{corner}', j['damper_rocker_end']))
+    assert math.dist(chassis, eye) == pytest.approx(c.damper_length - travel, abs=TOL)
+    # Body and shaft stay on one axis.
+    _, body = poses[f'orion_damper_{corner}']
+    _, shaft = poses[f'orion_damper_shaft_{corner}']
+    assert body.rotation == shaft.rotation
+
+
+@pytest.mark.parametrize('corner', CORNERS)
+def test_bump_lifts_the_wheel_against_the_body(parts, corner):
+    """Positive travel is bump; the wheel rises about as far as the spring shortens."""
+    c = parts.corners[corner]
+    centre = _cad(parts, c.wheel_center)
+    rise = []
+    for travel in (0.01, -0.01):
+        poses = _corner_poses(parts, corner, travel, 0.0, 0.0)
+        rise.append(_cad_to_base(parts, f'wheel_{corner}', centre, poses)[2]
+                    - c.wheel_center[2])
+    # Front about 1 to 1, rear about 1.3 to 1 at the wheel, from the CAD's rockers.
+    for r, sign in zip(rise, (1, -1)):
+        assert 0.8 * 0.01 < sign * r < 1.5 * 0.01, rise
+
+
+def test_rear_uprights_ignore_steering(parts):
+    rest = _poses(parts, body_roll=0.02, travel_rl=0.01)
+    moved = _poses(parts, body_roll=0.02, travel_rl=0.01, steer_fl=0.4, steer_fr=0.4)
+    for corner in ('rl', 'rr'):
+        assert moved[f'orion_upright_{corner}'] == rest[f'orion_upright_{corner}']
+
+
+def test_with_the_springs_still_the_corners_ride_with_the_body(parts):
+    """No travel means no suspension motion: the whole car moves as one."""
+    rest = _poses(parts)
+    moved = _poses(parts, body_roll=0.032, body_pitch=0.025, body_heave=-0.013)
+    for frame, (parent, pose) in rest.items():
+        if parent == 'orion_body':
+            assert _close(moved[frame][1].translation, pose.translation)
+            assert _close(moved[frame][1].rotation, pose.rotation)
+    for corner in CORNERS:
+        centre = _cad(parts, parts.corners[corner].wheel_center)
+        assert _close(_cad_to_base(parts, f'wheel_{corner}', centre, moved),
+                      _cad_to_base(parts, 'body', centre, moved))
+
+
+def test_without_travel_the_wheels_hold_their_design_height(parts):
+    """An FMU with no spring lengths: the suspension takes the body's motion."""
+    poses = _poses(parts, travel_known=False, body_roll=0.03, body_pitch=0.02,
+                   body_heave=-0.01)
+    for corner in CORNERS:
+        c = parts.corners[corner]
+        centre = _cad_to_base(parts, f'wheel_{corner}', _cad(parts, c.wheel_center), poses)
+        assert centre[2] == pytest.approx(c.wheel_center[2], abs=1e-7)
+        for arm in ('upper', 'lower'):
+            assert _close(_via(parts, poses, f'{arm}_arm_{corner}', c.joints[f'{arm}_outboard']),
+                          _via(parts, poses, f'upright_{corner}', c.joints[f'{arm}_outboard']))
+    # The left side rose, so its springs extended, and the right compressed.
+    left = _poses(parts, travel_known=False, body_roll=0.03)
+    corner = parts.corners['fl']
+    eye = _via(parts, left, 'damper_shaft_fl', corner.joints['damper_rocker_end'])
+    chassis = _via(parts, left, 'damper_fl', corner.joints['damper_chassis_end'])
+    assert math.dist(eye, chassis) > corner.damper_length
+
+
+def test_angle_to_distance_finds_the_root_nearer_rest():
+    axis_point, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+    point, target = (1.0, 0.0, 0.0), (2.0, 0.0, 0.0)
+    assert angle_to_distance(point, axis_point, axis, target, 1.0) == pytest.approx(0.0, abs=1e-7)
+    angle = angle_to_distance(point, axis_point, axis, target, 1.2)
+    moved = quat_rotate(quat_axis_angle(axis, angle), point)
+    assert math.dist(moved, target) == pytest.approx(1.2, abs=1e-12)
+    # Two angles reach 1.2; the smaller turn wins.
+    assert abs(angle) < math.pi / 2
+    # Out of reach clamps to the nearest reachable pose rather than failing.
+    assert angle_to_distance(point, axis_point, axis, target, 0.5) == pytest.approx(0.0, abs=1e-7)
+
+
+def test_quat_between_turns_one_direction_onto_another():
+    for u, v in (((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), ((0.2, -0.3, 0.9), (0.5, 0.5, 0.1))):
+        moved = quat_rotate(quat_between(u, v), u)
+        norm = math.sqrt(sum(c * c for c in v)) / math.sqrt(sum(c * c for c in u))
+        assert _close(moved, tuple(c / norm for c in v), 1e-12)

@@ -17,6 +17,7 @@ and the `imu` frame.
 `joints.py` maps each accepted step's viewer outputs (body roll, pitch and
 heave, steer, wheel spin, spring length) onto the joints `vehicle_scene`
 draws, with stand-ins for an artifact that lacks some, without ROS imports.
+Spring travel has no stand-in; `JointTracker.published` leaves it out.
 
 `sim_node.py` adapts that plant to the shared ROS clock/odometry/TF interface.
 It also accepts an external Gazebo clock without publishing another clock.

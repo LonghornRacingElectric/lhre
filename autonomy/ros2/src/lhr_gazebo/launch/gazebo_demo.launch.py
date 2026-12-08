@@ -830,7 +830,11 @@ def _launch_setup(context: LaunchContext):
             package='lhr_vehicle',
             executable='vehicle_scene',
             name='vehicle_scene',
-            parameters=[{'use_sim_time': True}],
+            parameters=[{
+                'use_sim_time': True,
+                'show_driver': ParameterValue(LaunchConfiguration('show_driver'),
+                                              value_type=bool),
+            }],
             output='screen',
         ))
     if context.launch_configurations.get('foxglove', 'false').lower() == 'true':
@@ -929,6 +933,10 @@ def generate_launch_description():
             description='Raw cloud source; mid360 requires perception:=lidar'),
         DeclareLaunchArgument('foxglove', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('foxglove_port', default_value='8765'),
+        DeclareLaunchArgument(
+            'show_driver', default_value='false', choices=['true', 'false'],
+            description='Draw the seated driver in the FMU car (vehicle_scene); seat '
+                        'occupancy for autonomous runs is open (#449)'),
         DeclareLaunchArgument('mid360_frame_rate_hz', default_value='10.0'),
         DeclareLaunchArgument('mid360_point_rate_hz', default_value='200000.0'),
         DeclareLaunchArgument('mid360_max_range_m', default_value='40.0'),

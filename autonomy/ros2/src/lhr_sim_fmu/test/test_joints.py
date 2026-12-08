@@ -109,3 +109,15 @@ def test_a_session_without_viewer_outputs_reads_as_before():
     session.slave = SimpleNamespace(getReal=lambda refs: [float(r) for r in refs])
     session.state()
     assert session.visual == {}
+
+
+def test_travel_is_published_only_for_springs_the_artifact_measures():
+    """Without a spring length the viewer derives travel from the body (#454)."""
+    values = JointTracker().update(0., FULL, (0.,)*4, 0.)
+    names, positions = JointTracker.published(FULL, values)
+    assert names == list(JOINTS) and positions == values
+    names, positions = JointTracker.published(OLD, values)
+    assert names == [n for n in JOINTS if not n.startswith('travel_')]
+    assert positions == [v for n, v in zip(JOINTS, values) if not n.startswith('travel_')]
+    one = {**OLD, 'springLengthRL': .2}
+    assert JointTracker.published(one, values)[0] == [*names, 'travel_rl']
