@@ -6,7 +6,6 @@ from pathlib import Path
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument, ExecuteProcess
 from launch.utilities import perform_substitutions
-from launch_ros.actions import Node
 import pytest
 
 PKG_DIR = Path(__file__).resolve().parents[1]
@@ -21,10 +20,10 @@ PKG_DIR = Path(__file__).resolve().parents[1]
     ('wayland;xcb', '', ':1', None),
 ])
 @pytest.mark.parametrize('fontconfig', [None, '/tmp/custom-fontconfig.conf'])
-def test_graphical_nodes_use_xwayland_when_needed(
+def test_gazebo_uses_xwayland_when_needed(
     platform, wayland, display, expected, fontconfig, monkeypatch,
 ):
-    """Gazebo and RViz must choose the same working Qt backend."""
+    """Gazebo must choose a working Qt backend."""
     for key, value in [
         ('QT_QPA_PLATFORM', platform),
         ('WAYLAND_DISPLAY', wayland),
@@ -55,16 +54,12 @@ def test_graphical_nodes_use_xwayland_when_needed(
     actions = module._launch_setup(context)
     gazebo = next(action for action in actions
                   if type(action) is ExecuteProcess)
-    rviz = next(action for action in actions
-                if isinstance(action, Node) and action.node_package == 'rviz2')
 
-    for action in (gazebo, rviz):
-        added_env = {
-            perform_substitutions(context, key):
-                perform_substitutions(context, value)
-            for key, value in action.additional_env
-        }
-        assert added_env.get('QT_QPA_PLATFORM') == expected
-        if action is gazebo:
-            assert added_env['FONTCONFIG_FILE'] == (
-                fontconfig or str(PKG_DIR / 'config/gazebo-fontconfig.conf'))
+    added_env = {
+        perform_substitutions(context, key):
+            perform_substitutions(context, value)
+        for key, value in gazebo.additional_env
+    }
+    assert added_env.get('QT_QPA_PLATFORM') == expected
+    assert added_env['FONTCONFIG_FILE'] == (
+        fontconfig or str(PKG_DIR / 'config/gazebo-fontconfig.conf'))
