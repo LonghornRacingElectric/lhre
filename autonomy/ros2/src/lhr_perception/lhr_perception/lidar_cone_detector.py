@@ -19,6 +19,7 @@ from collections import deque
 import json
 import math
 import time
+from typing import NamedTuple
 
 from geometry_msgs.msg import TransformStamped
 from lhr_perception.cone_map import update_cone_map
@@ -68,6 +69,13 @@ PENDING_SCANS = 5
 GROUND_LOG_PERIOD_SEC = 5.0
 
 
+class ScanDetections(NamedTuple):
+    """One processed scan's cone detections in map, before map association."""
+
+    stamp_ns: int
+    positions: list[tuple[float, float]]
+
+
 def transform_points(points: np.ndarray, transform) -> np.ndarray:
     """Apply a full rigid transform to an Nx3 array."""
     matrix = rigid_transform_matrix(transform)
@@ -84,8 +92,10 @@ def _quat_to_yaw(q) -> float:
 class LidarConeDetector(Node):
     """Detect cone clusters with explicit mount and height-frame conventions."""
 
-    def __init__(self):
-        super().__init__('lidar_cone_detector')
+    def __init__(self, **node_options):
+        # node_options pass to rclpy's Node, for example parameter_overrides,
+        # so tools set parameters through their declared, validated path.
+        super().__init__('lidar_cone_detector', **node_options)
 
         # Exclude the car in base_link, independent of sensor mount pose.
         # The front is the body box's nose from the CAD (vehicle.yaml).
@@ -191,6 +201,9 @@ class LidarConeDetector(Node):
             raise ValueError('Stack window must be nonnegative and frame limit positive')
         self._scan_history = deque(maxlen=self._stack_max_frames)
         self._last_scan_ns = None
+        # Public result for offline tools (evaluate_recordings): the newest
+        # processed scan's detections, before the persistent map merges them.
+        self.last_scan: ScanDetections | None = None
 
         # --- State ---
         # (cloud, received_at), oldest first.
@@ -353,6 +366,7 @@ class LidarConeDetector(Node):
             if self._is_cone(cluster[:, :2]):
                 centroid = cluster.mean(axis=0)
                 detections.append((float(centroid[0]), float(centroid[1])))
+        self.last_scan = ScanDetections(stamp.nanoseconds, list(detections))
         new_cones = update_cone_map(detections, self._cone_map, self._dedup_radius)
         transform = base_to_map.transform
         self._update_side_classification(Pose2D(

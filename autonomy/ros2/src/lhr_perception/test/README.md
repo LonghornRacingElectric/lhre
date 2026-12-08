@@ -31,7 +31,12 @@ Gazebo's `test_ground_model_launch.py` checks that each `lidar_ground_*`
 argument reaches the node with the node's default and type.
 
 `test_recording_evaluator.py` checks complete-frame boundaries, empty
-intervals, out-of-order timestamps and stationary gravity alignment.
+intervals, out-of-order timestamps and stationary gravity alignment. It also
+runs the scoring path end to end on a synthetic stationary capture. The
+capture holds a cone at the reference, one clutter object and an empty frame.
+The test runs it through `evaluate` with each ground model and through the
+command line. `test_detector.py` checks the
+`last_scan` result that the evaluator reads.
 
 `test_pose_history.py` covers scan-time pose interpolation through angle
 wrap, simulation clock resets and sharp-turn reprojection.
