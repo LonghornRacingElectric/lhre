@@ -79,12 +79,14 @@ from a registry only hil can reach. The
 
 ## Consequences
 
-The job got only a little faster. Measured 12/6, it took 15.5 minutes with a
-warm ccache and 22.9 with an empty one, against 16 to 18 on GitHub's runner:
-the baked image and ccache cut install, build and sanitizers to about
-3.5 minutes, but about 9 minutes of tests in one package run serially, and
-hil's older cores run them slower. The job gets shorter only once that
-package's tests run in parallel. A campaign gives up little: an 8-run gate
+The job got somewhat faster. Measured 12/7, it took 11.5 minutes on hil
+with a warm ccache and 18.6 with an empty one, against 14.6 on GitHub's
+runner. The baked image and ccache cut install, build and sanitizers to
+about 3.5 minutes. The rest is tests, and hil's older cores run each test
+slower than GitHub's runner does. The slowest package, `lhr_sim_bobsim`,
+runs its three solver tests in parallel: 293 s on hil, 560 s when serial.
+With them serial (12/6), the job took 15.5 and 22.9 minutes on hil, against
+16 to 18 on GitHub. A campaign gives up little: an 8-run gate
 batch ran 5% longer beside a CI job, with the same laps, cross-track error,
 EKF error and pose lag ([runbook](../../tools/ci/hil/README.md#sharing-hil-with-sims-hil-mode)).
 When hil's runner goes offline, new jobs move to GitHub's runner with no

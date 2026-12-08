@@ -35,22 +35,28 @@ for the first job, and a newer push to the same PR cancels the older run.
 
 ## How long it takes
 
-Measured 12/6 on idle hil, against GitHub's runner on 12/5:
+Measured 12/7, one run each, on idle hil and on GitHub's runner, with
+`lhr_sim_bobsim`'s tests in parallel:
 
 | Step | hil, empty ccache | hil, warm ccache | GitHub |
 | ---- | ----------------- | ---------------- | ------ |
-| Install dependencies | 9 s | 7 s | 104 s |
-| Build | 126 s | 15 s | 101 s |
-| Test | 726 s | 692 s | 409 s |
-| Sanitizers | 485 s | 190 s | 334 s |
-| Whole job | 22.9 min | 15.5 min | 16.3 to 18.1 min |
+| Install dependencies | 8 s | 8 s | 97 s |
+| Build | 127 s | 18 s | 99 s |
+| Test | 454 s | 454 s | 293 s |
+| Sanitizers | 495 s | 183 s | 356 s |
+| Whole job | 18.6 min | 11.5 min | 14.6 min |
+
+With those tests serial (12/5 and 12/6), the whole job took 22.9 min on hil
+with an empty ccache, 15.5 min warm, and 16.3 to 18.1 min on GitHub.
 
 The baked image and ccache take most of install, build and sanitizers off
-the job. The tests don't speed up: about 9 of their 11.5 minutes are
-`lhr_sim_bobsim`'s 5 tests, which run one after another in one process, and
-hil's 2016 cores run them slower than GitHub's (560 s against 339 s). So a
-warm job takes about as long as it did on GitHub. Running those tests in
-parallel is what would shorten it.
+the job, and ccache stays warm from job to job. The tests are the rest.
+`lhr_sim_bobsim` runs its three BobSim solver tests at once
+([its README](../../../autonomy/ros2/src/lhr_sim_bobsim/README.md)): 293 s on
+hil instead of 560 s, 178 s on GitHub instead of 339 s. The slowest of them
+takes 271 s alone on hil, so more workers would not help. hil's 2016 cores
+still run each test slower than GitHub's runner does. A warm job on hil is
+about 3 minutes faster than on GitHub, and a cold one about 4 minutes slower.
 
 ## What's on hil
 
