@@ -4,7 +4,42 @@
 | --- | --- |
 | `lhr_gazebo.json` | A Gazebo run without RViz: truth and detected cones, the fixed reference centerline, planned path, vehicle pose against truth, mission state and live metrics. It adapts the Gazebo layout from PR #119 to the current launch. |
 | `lhr_sim.json` | The kinematic demo. |
-| `lhr_master.json` | Draft master layout for the Gazebo FMU stack (`foxglove:=true`, stereo, fusion, color classifier), in tabs: Drive, Perception, State estimation, Control, Mission and safety, Sim. Its user scripts derive the estimate and truth trails, EKF error against truth, numeric run metrics, FMU step timing and sensor pose lag (`/foxglove_script/*`). It was built against an MCAP recorded with `--use-sim-time`, whose camera topics are `<image>/compressed` JPEGs made beside the run; the stack itself publishes only raw `image_rect`, so point the Image panels there when live. A version tuned in Foxglove will replace it. |
+| `lhr_master.json` | The team's master layout, one tab per area: Drive, Perception, State estimation, Control, Mission and safety, Sim. Built for the Gazebo FMU stack; see [Master layout](#master-layout). |
+
+## Master layout
+
+`lhr_master.json` is meant to be the one viewer everyone uses, so a run looks
+the same on every laptop and nobody keeps a private layout for long. It has
+six tabs today and is expected to grow: if you have panels you use for your
+lane, add them here as a tab instead of keeping them in a personal layout.
+
+It was built against the Gazebo FMU stack (`foxglove:=true`, stereo, fusion,
+color classifier) and an MCAP recorded with `--use-sim-time`. Open it on a live
+connection or on a recording, the same way as the steps below.
+
+| Tab | What it shows |
+| --- | --- |
+| Drive | The car on the course: cloud, fused cones, truth, planned path, lookahead and trails; speed, steering, mission and safety; both ZED images, with fused cones projected on the left. |
+| Perception | Top down: cloud, LiDAR detections, classified sides and truth; the color classifier's labels; cones per map and points per frame. |
+| State estimation | X, Y and yaw against truth, position, heading and speed error, EKF 1-sigma, body velocity, yaw rate, IMU acceleration and wheel speeds. |
+| Control | Top down path and lookahead; curvature, steering (command against measured), steering rate, speed and scored cross-track error. |
+| Mission and safety | Mission, safety and lap indicators, state transitions, lap progress, safety heartbeat, safety status and run metrics tables, and `/rosout`. |
+| Sim | FMU solve time per step, sensor pose lag, recorded frame interval, FMU speed against truth, and sim provenance. |
+
+Its user scripts publish derived topics under `/foxglove_script/*`: the
+estimate and truth trails, EKF error against truth, the run metrics as
+numbers, FMU step timing and sensor pose lag. The recording's camera topics
+are `<image>/compressed` JPEGs made beside the run. The stack itself publishes
+only raw `image_rect`, so point the Image panels there when live.
+
+To add or change a tab:
+
+1. Import `lhr_master.json` and make your changes in Foxglove. Keep one tab per
+   area, and name panels after what they show.
+2. Use the stack's topic names (the [topic reference](../README.md)), not ones
+   remapped for your machine, so the tab works for everyone.
+3. Export the layout over `lhr_master.json` and open a PR. Say in it which tab
+   you added or changed and what you checked it against (live run or recording).
 
 ## Live Gazebo run
 
