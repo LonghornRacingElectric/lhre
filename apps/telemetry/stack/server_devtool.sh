@@ -421,10 +421,12 @@ build_keeping_previous() {  # build_keeping_previous <dir>
     # Ctrl-C or a dropped SSH session stops this script before the failure
     # branch below. `next build` has then already deleted the live build, so
     # restore it from the trap too. The traps run while this function waits
-    # for the build, so they can read its local variables.
-    trap 'restore_previous_build "$next" "$prev"; exit 130' INT
-    trap 'restore_previous_build "$next" "$prev"; exit 143' TERM
-    trap 'restore_previous_build "$next" "$prev"; exit 129' HUP
+    # for the build, so they can read its local variables. A second signal
+    # during the restore would start it again and delete the files that it
+    # already moved back, so the restore ignores more signals.
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 130' INT
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 143' TERM
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 129' HUP
     if ( cd "$dir" && npm run build ); then
         trap - INT TERM HUP
         rm -rf "$prev"

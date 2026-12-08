@@ -334,9 +334,22 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
 
     # A signal during the build (Ctrl-C, a dropped SSH session) also puts the
     # old build back. The model build deletes .next, then signals the shell
-    # that runs the deploy, the parent of the build's subshell.
+    # that runs the deploy, the parent of the build's subshell. A model mv
+    # sends a second signal during the restore. The shell runs find, and
+    # find runs mv, so the deploy shell is the parent of mv's parent.
+    fake_bin="$fixture/fake bin"
+    mkdir -p "$fake_bin"
+    cat > "$fake_bin/mv" <<FAKE_MV
+#!/usr/bin/env bash
+if [[ ! -e "\$SECOND_SIGNAL_SENT" ]]; then
+    touch "\$SECOND_SIGNAL_SENT"
+    kill -s "\$SECOND_SIGNAL" "\$(ps -o ppid= -p "\$PPID" | tr -d ' ')"
+fi
+exec $(command -v mv) "\$@"
+FAKE_MV
+    chmod +x "$fake_bin/mv"
     for signal in INT TERM HUP; do
-        rm -rf "$next_dir" "$viewer_dir/.next.prev"
+        rm -rf "$next_dir" "$viewer_dir/.next.prev" "$fixture/second signal sent"
         mkdir -p "$next_dir/static"
         echo old > "$next_dir/BUILD_ID" && echo old > "$next_dir/static/chunk.js"
         calls="$fixture/viewer calls after $signal"
@@ -350,10 +363,13 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
             return 0
         }
         pm2() { echo "pm2 $1" >> "$calls"; }
-        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        if output="$(PATH="$fake_bin:$PATH" SECOND_SIGNAL="$signal" \
+                SECOND_SIGNAL_SENT="$fixture/second signal sent" \
+                up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
             echo "a $signal during the build must fail the viewer deploy" >&2
             exit 1
         fi
+        [[ -e "$fixture/second signal sent" ]]
         [[ "$output" == *"Restored the previous viewer build"* && "$output" != *"build failed"* ]]
         [[ "$(cat "$next_dir/BUILD_ID")" == old && "$(cat "$next_dir/static/chunk.js")" == old ]]
         [[ ! -e "$viewer_dir/.next.prev" && ! -e "$calls" ]]
