@@ -407,7 +407,8 @@ Metrics record the IMU settings; FMU provenance records those and the wheel nois
 The node publishes `/lhr/vehicle/joint_states` (`sensor_msgs/JointState`)
 at every accepted step and at the initial state, stamped like odometry, in
 every mode. `vehicle_scene` turns it into one TF frame per CAD part, so
-Foxglove shows the body roll, pitch and heave and the wheels steer and spin
+Foxglove shows the body roll, pitch and heave, the suspension follow the
+springs, and the wheels steer and spin
 ([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It is
 its own topic, not TF, because this node's `/tf` becomes `/tf_truth` in EKF
 mode, and recordings drop `/tf_truth`. Every value is at true scale.
@@ -420,7 +421,7 @@ Nothing in the driving stack reads it.
 | `body_pitch` | rad | `pitch`, positive nose down | 0 |
 | `steer_fl`, `steer_fr` | rad | `leftSteerAngle`, `rightSteerAngle`: each wheel's heading relative to the body, positive left | The applied bicycle angle, on both |
 | `spin_fl` to `spin_rr` | rad | `wheelSpinAngleFL` to `RR`, unwrapped, growing when rolling forward | The trapezoidal integral of `wheelSpeedFL` to `RR` |
-| `travel_fl` to `travel_rr` | m | First sample of `springLengthFL` to `RR` minus the current one, positive in bump | 0 |
+| `travel_fl` to `travel_rr` | m | First sample of `springLengthFL` to `RR` minus the current one, positive in bump | None: left out of the message, and `vehicle_scene` derives it from the body |
 
 `roll` and the steer angles come from BobLib's `VehicleFMI`, so every
 artifact has them. `pitch`, `heave`, the spin angles and the spring lengths
@@ -432,10 +433,13 @@ wrapper defines roll and pitch as REP-103 angles of the chassis frame and
 heave as the rise of the rear-axle reference point, so roll and pitch turn
 the body about that point.
 
-Heave and travel are measured from the first sample, the car at rest. The
-drawn wheels stay at the CAD's design height, and the FMU's tyres settle a
-few millimetres at rest, so an absolute heave would sink the body into
-them. The integrated spin drifts: on a 10 s drive of the 12/7 artifact it
+Heave and travel are measured from the first sample, the car at rest, so
+the drawn car at rest is the CAD's design pose rather than the FMU's
+settled one. Travel is the one joint with no stand-in: a zero would hold
+the springs still while the body rolled, so the corners would tilt with
+the body and lift the wheels off the road. The node publishes a corner's
+`travel_*` only when the artifact has its spring length, and the viewer
+then solves the travel that keeps the wheel at its design height. The integrated spin drifts: on a 10 s drive of the 12/7 artifact it
 was 0.84 rad off the exported angle after braking, which is why the
 artifact exports the angle. Either way a wheel turns up to about 84 degrees
 per 20 ms step at 15 m/s, so the wheel meshes carry one stripe that cannot

@@ -410,11 +410,15 @@ See the [Gazebo layout guide](../../foxglove/README.md) for panel meanings,
 recording, validation and a visual checklist. The viewer includes primitive
 car markers; no mesh server is needed. RViz is optional. With `plant:=fmu`,
 `vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
-the body, steering and wheels from the FMU's joints, with the meshes inside
-its message, so no mesh server is needed there either
+the body, suspension links, steering and wheels from the FMU's joints, with
+the meshes inside its message, so no mesh server is needed there either
 ([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It runs
 on every FMU launch, `foxglove:=false` included, so the gate and fault
-runners' bags hold the car too.
+runners' bags hold the car too. `show_driver:=true` (default `false`) adds
+the seated driver; whether autonomous runs carry one is open
+([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)). It
+reaches the node as a bool, and the launch test checks the default, the
+override and the node's startup on the sim and LiDAR stacks.
 
 With `foxglove:=true`, `world_viz` reads the selected rendered world and
 publishes translucent nominal cone envelopes on `/lhr/viewer/cones_truth`

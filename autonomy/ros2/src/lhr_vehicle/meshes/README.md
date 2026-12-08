@@ -12,8 +12,9 @@ Binary STL, 84,101 triangles, 4.2 MB, sha256 `6e700c0cbbb6`. Units are
 that should. Re-run it rather than editing the mesh.
 
 `parts/` holds a newer export split into the parts that move: the sprung
-body, four uprights and four wheels with real tyres. `vehicle_scene` draws
-those; see [parts/](#parts-the-moving-parts) at the end.
+body, four uprights and four wheels with real tyres, and from an add-on
+export the suspension links, dampers and a seated driver. `vehicle_scene`
+draws those; see [parts/](#parts-the-moving-parts) at the end.
 
 ## Frame
 
@@ -138,24 +139,43 @@ instances unsuppressed and the stale references repaired.
 ## parts/: the moving parts
 
 `parts/` is what [`vehicle_scene`](../README.md#moving-parts-in-foxglove)
-draws: nine GLBs, one per part that moves on its own, and `parts.json`,
-which says where each part's frame and pivots are. It comes from a 12/7
-viewer export made for this, which is a different export from `orion.stl`'s.
+draws: 38 GLBs, one per part that moves on its own, and `parts.json`,
+which says where each part's frame and pivots are and gives each corner's
+`linkage`, the joint centres and rocker axis the suspension is solved
+from. They come from two 12/7 viewer exports made for this, which are
+different exports from `orion.stl`'s: the first has the body, uprights and
+wheels, the add-on the suspension and the driver.
 
 | Part | Triangles | Holds |
 | --- | ---: | --- |
 | `body.glb` | 123,820 | The sprung body: frame, bodywork, aero, powertrain, driver controls |
 | `upright_fl.glb` to `rr` | 9,630 to 9,987 | Upright, caliper and enclosure |
 | `wheel_fl.glb` to `rr` | 17,984 to 17,985 | The real mounted tyre and rim, hub and brake rotor |
+| `upper_arm_*`, `lower_arm_*` | 1,784 to 2,368 | A-arm tubes, brackets and rod ends; the pushrod's bracket rides on its arm |
+| `pushrod_*` | 1,322 to 1,362 | Pushrod at the front, pullrod at the rear, with both rod ends |
+| `rocker_*` | 1,792 to 1,795 | Rocker (bellcrank) |
+| `tie_rod_fl`, `fr`, `toe_link_rl`, `rr` | 1,326 to 1,332 | Steering and toe link with rod ends |
+| `damper_*` | 1,794 to 1,820 | Damper body side: body, reservoir, spring, perch, chassis eye |
+| `damper_shaft_*` | 410 to 460 | Damper shaft side: shaft and rocker eye |
+| `driver.glb` | 14,133 | Seated 50th-percentile male mannequin with a 2015 helmet; optional, off by default |
 
-2.83 MB in all, against 12.0 MB of STL. **The geometry is lossless**: the
-build welds each STL's triangle soup into shared vertices and 16-bit
-indices, which is where the size goes, and every vertex is the export's
-own float32 value. It drops only zero-area and repeated triangles (3,753
-in the body). No normals are stored, so Foxglove shades the parts flat.
-`test/test_parts.py` holds the total under 4 MB, `orion.stl`'s size,
-because the whole set goes out in one latched message and into every
-recording that shows the car.
+3.54 MB in all: 2.83 MB for the first nine, 0.54 MB for the 28 links and
+dampers and 0.17 MB for the driver, against 14.9 MB of STL. **The build is
+lossless**: it welds each STL's triangle soup into shared vertices and
+16-bit indices, which is where the size goes, and every vertex is the
+export's own float32 value. It drops only zero-area and repeated triangles
+(3,753 in the body). The add-on's meshes were already reduced by the
+export itself (its README gives 1.85 mm as the largest change in any
+part's bounds), so they are exact copies of simplified meshes. No normals
+are stored, so Foxglove shades the parts flat. `test/test_parts.py` holds
+the total under 4 MB, `orion.stl`'s size, because the whole set goes out
+in one latched message and into every recording that shows the car.
+
+Each damper is one mesh in the export, split here so it can telescope. Its
+connected components that reach the rocker eye (the shaft and the eye's
+ball) become `damper_shaft_*`, and the rest (body, reservoir, spring and
+perch, chassis eye) `damper_*`. The spring stays rigid with the body, so
+it does not compress with the stroke.
 
 The vertices keep the export's frame: metres, x forward, y left, **z up**,
 front axle at x = 0 and ground at z = 0, the same frame as `orion.stl`. A
@@ -172,20 +192,24 @@ CAD's 1.0 degree of static camber, which `vehicle_scene` spins about.
 
 ### Building them
 
-`build_parts.py` builds `parts/` from the export and is the only thing that
-should. The export is not in git. Download
+`build_parts.py` builds `parts/` from the two exports and is the only
+thing that should. Neither is in git. Download both from SharePoint
+(_VMS_ > Autonomous > CAD Exports),
 [`2026-12-07-orion-viewer-meshes-r13248.zip`](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/CAD%20Exports/2026-12-07-orion-viewer-meshes-r13248.zip)
-from SharePoint (_VMS_ > Autonomous > CAD Exports) and unzip it into a
-directory of its own; its files sit at the top level. The build needs numpy:
+and
+[`2026-12-07-orion-suspension-driver-addon.zip`](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/CAD%20Exports/2026-12-07-orion-suspension-driver-addon.zip),
+and unzip each into a directory of its own; their files sit at the top
+level. The build needs numpy:
 
 ```bash
-uv run --with numpy python build_parts.py <unzipped export>
-uv run --with numpy python build_parts.py <unzipped export> --check
+uv run --with numpy python build_parts.py <unzipped export> <unzipped add-on>
+uv run --with numpy python build_parts.py <unzipped export> <unzipped add-on> --check
 ```
 
 `--check` rebuilds in memory and compares bytes with the committed files.
-`parts.json` records the sha256 of every file the build reads, and the
-zip's is below, so a copy can be checked against both. It also records the
+`parts.json` records the sha256 of every file the build reads (the
+add-on's under `addon/`, since both have a `suspension_hardpoints_m.csv`),
+and the zips' are below, so a copy can be checked against both. It also records the
 sha256 of `build_parts.py`, so `test_parts.py` fails if the script changes
 and the parts are not rebuilt, or if a part is edited by hand.
 
@@ -220,6 +244,23 @@ steer axis is the line through `upper_outboard` and `lower_outboard`. Three
 assembly wheel centres differ from the hardpoint sketch's by about 0.064
 mm; the parts use the assembly's, which is where the wheel meshes are.
 
+The add-on, `2026-12-07-orion-suspension-driver-addon.zip` on SharePoint
+(above), 1.7 MB, sha256
+`b33817a1fa50efb5ff3a8e034b6f3faac74f1ad527cd8b98245444c824b96436`, was
+first passed around as `Orion_suspension_driver_addon.zip`. It came from
+the same saved placements and triangle cache as the first export, so the
+two share a frame; HEAD was not rechecked for it. It has 25 STLs and three
+CSVs. `link_endpoints_m.csv` gives every link's joint centres: the A-arm
+ends from the hardpoint sketch, which the build checks against the first
+export's CSV, and the rod ends, pushrod, damper and rocker joints from the
+saved hardware. `rocker_axes_m.csv` gives each rocker's bore axis. These
+are the same joints as the FMU's car in
+[`vehicle/vehicle.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/vehicle.yml)
+to a micrometre, which `test_parts.py` checks, so the drawn linkage is the
+one the FMU solves. Each corner's `linkage` in `parts.json` comes from
+these two files; the pushrod rides on the arm whose ball joint is nearer,
+the lower at the front and the upper at the rear.
+
 ### What they are not
 
 **They are display meshes.** The export simplified each part and dropped
@@ -228,12 +269,14 @@ parts and 200 ambiguous parts), so do not measure clearances off them. One
 HV connector whose geometry landed 25 m from the car was left out, not
 moved.
 
-**The suspension links are not here yet.** A-arms, push and pull rods, tie
-rods and halfshafts are not in the export, and neither is the hardware
-shared between sprung and unsprung assemblies. When an export has them,
-each link becomes another part with its own kind in
-[`articulation.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/lhr_vehicle/articulation.py);
-the hardpoints it needs are already in `parts.json`.
+**Not every moving part is here.** The anti-roll bars, halfshafts,
+shock-pot assemblies, rocker bearing stacks, chassis tabs and fasteners
+are in neither export. The dampers' springs do not compress (above).
+
+**The driver is a mannequin.** It is the assembly's seated 50th-percentile
+male with the 2015 helmet part, not a measured driver's posture or helmet,
+and the add-on's README says not to use it as a validated LiDAR occlusion
+model.
 
 **The tyres dip below the ground.** The wheel centre sits at the model's
 0.1999 m, but the unloaded tyre is 0.2033 m in radius and cambered, so it
