@@ -4,14 +4,16 @@ import time
 from types import SimpleNamespace
 
 from foxglove_msgs.msg import SceneUpdate
+from lhr_vehicle import record_qos_path
 from lhr_vehicle.articulation import frame_poses, joint_values, load_parts
 from lhr_vehicle.vehicle_scene_node import (
     JOINTS_TOPIC, MEDIA_TYPE, SCENE_TOPIC, scene_update, VehicleSceneNode)
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
+import yaml
 
 
 @pytest.fixture
@@ -103,4 +105,50 @@ def test_a_late_subscriber_still_gets_the_latched_scene(node):
     finally:
         listener.destroy_node()
     assert received, 'no latched SceneUpdate'
+    assert len(received[0].entities) == 9
+
+
+def _record_qos():
+    """Return the QoS the gate, fault and mvs_demo recorders ask for on the scene."""
+    raw = yaml.safe_load(record_qos_path().read_text(encoding='utf-8'))
+    wanted = raw[SCENE_TOPIC]
+    return QoSProfile(history=HistoryPolicy[wanted['history'].upper()],
+                      depth=wanted['depth'],
+                      reliability=ReliabilityPolicy[wanted['reliability'].upper()],
+                      durability=DurabilityPolicy[wanted['durability'].upper()])
+
+
+def test_the_recorders_override_asks_for_what_the_scene_offers(node):
+    """A recorder asking for volatile, or for more than is offered, gets no scene."""
+    offered = [info.qos_profile for info in node.get_publishers_info_by_topic(SCENE_TOPIC)]
+    assert len(offered) == 1
+    wanted = _record_qos()
+    assert offered[0].durability == wanted.durability == DurabilityPolicy.TRANSIENT_LOCAL
+    assert offered[0].reliability == wanted.reliability == ReliabilityPolicy.RELIABLE
+    assert wanted.history == HistoryPolicy.KEEP_LAST and wanted.depth == 1
+
+
+def test_a_recorder_that_subscribes_first_still_gets_the_scene():
+    """The runners start the recorder before the launch; the scene is sent once."""
+    received = []
+    rclpy.init()
+    try:
+        recorder = rclpy.create_node('scene_recorder')
+        recorder.create_subscription(SceneUpdate, SCENE_TOPIC, received.append, _record_qos())
+        scene = VehicleSceneNode()
+        executor = SingleThreadedExecutor()
+        executor.add_node(recorder)
+        executor.add_node(scene)
+        deadline = time.monotonic() + 20.0
+        while not received and time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=0.1)
+        # A little longer, to catch a second copy.
+        for _ in range(5):
+            executor.spin_once(timeout_sec=0.1)
+        executor.shutdown()
+        scene.destroy_node()
+        recorder.destroy_node()
+    finally:
+        rclpy.shutdown()
+    assert len(received) == 1
     assert len(received[0].entities) == 9

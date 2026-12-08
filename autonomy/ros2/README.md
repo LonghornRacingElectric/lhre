@@ -613,7 +613,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
 | `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack, and Gazebo `foxglove:=true` on its own plant) |
 | `/lhr/vehicle/joint_states` | `sensor_msgs/JointState` | FMU body heave, roll and pitch, front steer, wheel spin and spring travel at every accepted step, at true scale. See [body and wheel motion](src/lhr_sim_fmu/README.md#body-and-wheel-motion) |
-| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (Gazebo `plant:=fmu foxglove:=true`). See [moving parts](src/lhr_vehicle/README.md#moving-parts-in-foxglove) |
+| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle/README.md#moving-parts-in-foxglove) |
 | `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
 | `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
 | `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status, one record per rendered frame; the gate records and scores it |

@@ -54,13 +54,15 @@ To add or change a tab:
 
 ### The moving car
 
-With `plant:=fmu foxglove:=true`, the three 3D panels draw Orion from
+With `plant:=fmu`, the three 3D panels draw Orion from
 `/lhr/vehicle/scene`: the CAD body, uprights and wheels, moved by one
 `orion_*` TF frame each from the FMU's joints. The body rolls, pitches and
 heaves at true scale, the front wheels steer to the FMU's road-wheel
 angles, and every wheel spins, with one white stripe so the spin cannot
 alias. The meshes are inside the recording, so an MCAP replays the moving
-car in Foxglove desktop with no stack and no checkout. On the other plants
+car in Foxglove desktop with no stack and no checkout. `vehicle_scene` runs
+on every FMU launch, so that includes the gate and fault runners' bags and
+`mvs_demo record:=true`. On the other plants
 the panels draw `/lhr/vehicle/body` as before; the layout enables both and
 only one is ever published. The part frames' axes are hidden. Keep the
 panels' mesh up-axis at Z-up, or the car lies on its side. Details are in

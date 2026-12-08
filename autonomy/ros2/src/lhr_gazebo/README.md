@@ -412,7 +412,9 @@ car markers; no mesh server is needed. RViz is optional. With `plant:=fmu`,
 `vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
 the body, steering and wheels from the FMU's joints, with the meshes inside
 its message, so no mesh server is needed there either
-([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)).
+([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It runs
+on every FMU launch, `foxglove:=false` included, so the gate and fault
+runners' bags hold the car too.
 
 With `foxglove:=true`, `world_viz` reads the selected rendered world and
 publishes translucent nominal cone envelopes on `/lhr/viewer/cones_truth`

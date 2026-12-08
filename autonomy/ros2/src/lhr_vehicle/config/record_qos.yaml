@@ -1,0 +1,15 @@
+# QoS overrides for `ros2 bag record --qos-profile-overrides-path`, used by
+# the gate and fault runners and by mvs_demo's recorder.
+#
+# vehicle_scene publishes /lhr/vehicle/scene once, latched (#454). Without an
+# override the recorder copies the QoS of the publishers it can see when it
+# subscribes. If it first sees the topic through a subscriber, such as a
+# viewer, it has no publisher to copy, asks for volatile and never gets the
+# one message. Pinned here, the bag gets the scene whichever starts first.
+# Must stay compatible with the publisher in vehicle_scene_node.py;
+# test_vehicle_scene.py checks that.
+/lhr/vehicle/scene:
+  history: keep_last
+  depth: 1
+  reliability: reliable
+  durability: transient_local

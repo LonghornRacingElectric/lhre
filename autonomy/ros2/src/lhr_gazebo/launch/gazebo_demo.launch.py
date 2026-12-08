@@ -814,8 +814,20 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
 
-    # ----- Optional Foxglove viewer -----
+    # ----- Viewers: the FMU car always, Foxglove when asked -----
     viewer_nodes = []
+    if external_plant:
+        # The FMU publishes the body and wheel joints, so draw the moving CAD
+        # parts (#454). Their meshes travel inside the message, so a recording
+        # replays them with no asset server. On with or without Foxglove: the
+        # gate and fault runners record the car but never open a viewer.
+        viewer_nodes.append(Node(
+            package='lhr_vehicle',
+            executable='vehicle_scene',
+            name='vehicle_scene',
+            parameters=[{'use_sim_time': True}],
+            output='screen',
+        ))
     if context.launch_configurations.get('foxglove', 'false').lower() == 'true':
         viewer_nodes.append(Node(
             package='foxglove_bridge',
@@ -827,18 +839,7 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
-        if external_plant:
-            # The FMU publishes the body and wheel joints, so draw the moving
-            # CAD parts instead (#454). Their meshes travel inside the
-            # message, so a recording replays them with no asset server.
-            viewer_nodes.append(Node(
-                package='lhr_vehicle',
-                executable='vehicle_scene',
-                name='vehicle_scene',
-                parameters=[{'use_sim_time': True}],
-                output='screen',
-            ))
-        else:
+        if not external_plant:
             viewer_nodes.append(Node(
                 package='lhr_vehicle',
                 executable='vehicle_viz',

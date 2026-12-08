@@ -239,6 +239,8 @@ def test_foxglove_only_adds_viewer_nodes(monkeypatch, perception, source):
     assert set(selected) - set(baseline) == {'foxglove_bridge', 'vehicle_viz', 'world_viz'}
     assert all(selected[name] == config for name, config in baseline.items())
     assert selected['vehicle_viz']['parameters'][0]['use_mesh'] is False
+    # The Gazebo plant publishes no joints, so there is nothing to move.
+    assert 'vehicle_scene' not in selected
     assert selected['world_viz']['parameters'][0]['world_sdf'] == str(WORLD)
     assert 'publish_cones' not in selected or perception == 'sim'
 
@@ -246,14 +248,15 @@ def test_foxglove_only_adds_viewer_nodes(monkeypatch, perception, source):
 @pytest.mark.parametrize('perception, estimator', [
     ('sim', 'truth'), ('lidar', 'truth'), ('lidar', 'ekf'),
 ])
-def test_foxglove_on_the_fmu_plant_draws_the_moving_parts(monkeypatch, perception, estimator):
-    """The FMU publishes the joints, so vehicle_scene replaces the static car (#454)."""
+def test_the_fmu_plant_always_draws_the_moving_parts(monkeypatch, perception, estimator):
+    """vehicle_scene runs on every FMU run, so the runners' bags hold the car (#454)."""
     options = {'plant': 'fmu', 'perception': perception, 'estimator': estimator}
     baseline = launch_nodes(monkeypatch, **options)
     selected = launch_nodes(monkeypatch, foxglove='true', **options)
-    assert set(selected) - set(baseline) == {'foxglove_bridge', 'vehicle_scene', 'world_viz'}
+    # Foxglove adds only its bridge and the world; the FMU replaces the static car.
+    assert set(selected) - set(baseline) == {'foxglove_bridge', 'world_viz'}
     assert all(selected[name] == config for name, config in baseline.items())
-    scene = selected['vehicle_scene']
+    scene = baseline['vehicle_scene']
     assert (scene['package'], scene['executable']) == ('lhr_vehicle', 'vehicle_scene')
     # No parameters of its own: the sim clock is all that reaches it.
     assert list(scene['parameters']) == [{'use_sim_time': True}]

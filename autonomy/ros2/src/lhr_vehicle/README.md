@@ -286,8 +286,10 @@ one body in it that is reconstructed rather than extracted.
 `vehicle_scene` draws Orion as nine CAD parts (body, four uprights, four
 wheels) and moves them from the FMU plant's joints: the body rolls,
 pitches and heaves, the front wheels steer and every wheel spins, all at
-true scale. The Gazebo launch runs it instead of `vehicle_viz` with
-`plant:=fmu foxglove:=true`.
+true scale. The Gazebo launch and `mvs_demo` start it on every FMU run
+(`plant:=fmu`), with Foxglove or without, and leave out `vehicle_viz`. The
+gate and fault runners never open a viewer, but their bags still replay
+the car.
 
 ```bash
 ros2 run lhr_vehicle vehicle_scene --ros-args -p use_sim_time:=true
@@ -302,6 +304,18 @@ ros2 run lhr_vehicle vehicle_scene --ros-args -p use_sim_time:=true
 It has no parameters of its own. A joint state that lacks a joint moves
 the rest; one with a value that is not finite is dropped and logged.
 
+**Recording it.** Record all three topics: `/tf` carries the part frames.
+The scene is sent once, so a recorder has to ask for it as transient
+local. Left alone, `ros2 bag record` copies the QoS of the publishers it
+sees when it subscribes. One that first sees the topic through a
+subscriber, such as a viewer, has nothing to copy, asks for volatile and
+misses the only message. `config/record_qos.yaml` pins the scene to
+reliable, transient local, depth 1. The gate and fault runners and
+`mvs_demo` pass it with `--qos-profile-overrides-path`, and
+`record_qos_path()` finds it the way `config_path()` finds `vehicle.yaml`.
+`test_vehicle_scene.py` checks it against the publisher, and that a
+recorder subscribed before the node starts still gets the scene once.
+
 **Why a scene with the meshes in it, and not a URDF.** A replay has to
 show the moving car from the MCAP alone: no stack, no checkout and no asset
 server. A URDF on `/robot_description` with joint states would get the
@@ -310,8 +324,8 @@ viewer has to fetch, which is the same problem `use_mesh:=false` exists
 for. The `SceneUpdate` carries the meshes' bytes,
 2.83 MB once per recording, and the parts move by plain TF, which every
 viewer and `tf2` understand. The cost is that the scene is Foxglove-only:
-RViz does not read `foxglove_msgs`, so RViz and the kinematic stack keep
-`vehicle_viz`. The plant's joints are on their own topic rather than its
+RViz does not read `foxglove_msgs`, and the kinematic and BobSim plants,
+which publish no joints, keep `vehicle_viz`. The plant's joints are on their own topic rather than its
 TF because the FMU node's `/tf` becomes `/tf_truth` in EKF mode, which
 recordings drop.
 

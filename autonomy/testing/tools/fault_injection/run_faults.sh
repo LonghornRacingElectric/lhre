@@ -52,8 +52,9 @@ TOPICS="/clock /lhr/safety/status /lhr/safety/heartbeat /lhr/mission/status
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/vehicle/cmd /lhr/sim/fault
 /lhr/vehicle/steering_measured /lhr/metrics/lap_complete /lhr/sim/ebs
 /lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
-/lhr/sim/fmu_pose_lag"
+/lhr/sim/fmu_pose_lag /tf /lhr/vehicle/joint_states /lhr/vehicle/scene"
 TOPICS=$(recorded_topics "$TOPICS") || exit 2
+RECORD_QOS=$(record_qos) || exit 2
 mkdir -p "$OUT/bags"
 failed=''
 
@@ -108,8 +109,8 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
         return
     fi
     rm -rf "$bag"
-    ros2 bag record -s mcap -o "$bag" --topics $TOPICS \
-        > "$OUT/bags/$id.record.log" 2>&1 &
+    ros2 bag record -s mcap -o "$bag" --qos-profile-overrides-path "$RECORD_QOS" \
+        --topics $TOPICS > "$OUT/bags/$id.record.log" 2>&1 &
     local rec=$!
     # Only clean runs need metrics. During fault trials the mission must
     # stay armed after the first lap so delayed faults still take effect.

@@ -5,12 +5,15 @@ import json
 from pathlib import Path
 
 from launch import LaunchContext
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.utilities import perform_substitutions
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_sim_fmu.sim_node import SimFmu
+from lhr_vehicle import record_qos_path
 import pytest
 import rclpy
+import yaml
 
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
@@ -64,3 +67,37 @@ def test_fmu_launch_startup_types_and_estimator_remapping(
         if node is not None:
             node.destroy_node()
         rclpy.shutdown()
+
+
+@pytest.mark.parametrize('plant', ['kinematic', 'bobsim', 'fmu'])
+def test_the_fmu_plant_draws_and_records_the_moving_car(plant):
+    """On the FMU, vehicle_scene replaces the static car and the bag keeps it (#454)."""
+    spec = importlib.util.spec_from_file_location(
+        'fmu_car', Path(__file__).parents[1]/'launch/mvs_demo.launch.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    entities = module.generate_launch_description().entities
+    context = LaunchContext()
+    for action in entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    context.launch_configurations.update(plant=plant, record='true')
+    fmu = plant == 'fmu'
+    (viz,) = [a for a in entities if isinstance(a, Node) and a.node_executable == 'vehicle_viz']
+    assert viz.condition.evaluate(context) is not fmu
+    scene = [a for a in module._launch_sim(context)
+             if isinstance(a, Node) and a.node_executable == 'vehicle_scene']
+    assert len(scene) == fmu
+    if fmu:
+        assert scene[0].node_package == 'lhr_vehicle'
+        params = evaluate_parameters(context, scene[0]._Node__parameters)[0]
+        assert params == {'use_sim_time': True}
+    assert {'/tf', '/lhr/vehicle/joint_states', '/lhr/vehicle/scene'} <= set(
+        module.RECORDED_TOPICS)
+    (recorder,) = [a for a in entities if isinstance(a, ExecuteProcess)
+                   and a.condition is not None and a.condition.evaluate(context)]
+    cmd = [perform_substitutions(context, part) for part in recorder.cmd]
+    path = Path(cmd[cmd.index('--qos-profile-overrides-path') + 1])
+    assert path == record_qos_path()
+    assert yaml.safe_load(path.read_text())['/lhr/vehicle/scene']['durability'] == \
+        'transient_local'
