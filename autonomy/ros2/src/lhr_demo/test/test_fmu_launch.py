@@ -94,7 +94,9 @@ def test_the_fmu_plant_draws_and_records_the_moving_car(plant):
         assert params == {'use_sim_time': True}
     assert {'/tf', '/lhr/vehicle/joint_states', '/lhr/vehicle/scene'} <= set(
         module.RECORDED_TOPICS)
-    (recorder,) = [a for a in entities if isinstance(a, ExecuteProcess)
+    # A Node is an ExecuteProcess too; the recorders are the bare ones.
+    (recorder,) = [a for a in entities
+                   if isinstance(a, ExecuteProcess) and not isinstance(a, Node)
                    and a.condition is not None and a.condition.evaluate(context)]
     cmd = [perform_substitutions(context, part) for part in recorder.cmd]
     path = Path(cmd[cmd.index('--qos-profile-overrides-path') + 1])
