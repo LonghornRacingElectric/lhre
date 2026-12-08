@@ -4,6 +4,27 @@ Scripts the jobs in
 [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml)
 run. They live here, not inline in the workflow, so they can be tested.
 
+## `init_bobsim.sh`: fetch BobSim in CI
+
+Simulation fast checks, FourPost and Autonomy (colcon) need the BobSim
+submodule, and BobLib inside it. They fetch it with `init_bobsim.sh`, not
+with `actions/checkout`'s `submodules` input.
+
+On 2026-12-08 GitHub hid the BobDyn organization from signed-out users, so
+an anonymous clone of `github.com/BobDyn` fails. The script uses the
+`BOBDYN_READ_TOKEN` repository secret when it is set:
+
+- Git sends the token only for `github.com/BobDyn` URLs, and only for this
+  one command. The script writes no git config file, so the token does not
+  stay on a runner.
+- Without the secret, the clone is anonymous. Pull requests from forks get
+  no secrets, so they fail while BobDyn is hidden.
+
+The token needs read access to the contents of `BobDyn/BobSim` and
+`BobDyn/BobLib`, and nothing else. Use a fine-grained token or a GitHub App
+token. When BobDyn is visible again, delete the secret. The script then
+clones anonymously with no change to the workflow.
+
 ## `changes.py`: which jobs a change runs
 
 The `Changes` job lists the files a PR or push touches (renamed files' old
