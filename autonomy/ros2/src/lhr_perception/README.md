@@ -22,7 +22,9 @@ is at ground level. `ground_z_min` now means height above that origin,
 instead; its thresholds are not interchangeable with base-frame values, and it
 is wrong for a flipped or pitched mount.
 Changing sensor roll, pitch, yaw, or height therefore changes visibility
-without changing the ground threshold. Each filtered scan is transformed into `map` at its own timestamp, including
+without changing the ground threshold. Body roll and pitch over the ground
+still move it: `ground_model:=plane` measures heights above the ground fitted
+to each scan instead (see [ground model](#ground-model)). Each filtered scan is transformed into `map` at its own timestamp, including
 all three rotation axes, before clustering the accumulated points.
 
 If TF arrives after a cloud, processing retries without blocking ROS
@@ -40,7 +42,8 @@ reliable publishers.
 
 ## Pipeline and contract
 
-Base-frame height filter → car exclusion → horizontal sensor-range filter →
+Base-frame height filter (fixed band or fitted plane) → car exclusion →
+horizontal sensor-range filter →
 scan-time map registration → bounded cloud history → XY connected-component
 clustering → cone-size checks → persistent map.
 
@@ -62,6 +65,7 @@ switch to `classified` when sides are on.
 | `height_filter_frame` | `base_link` | Frame for the height band: `base_link` or `sensor` |
 | `ground_z_min` | `0.05` | Minimum height in the selected filter frame, metres |
 | `ground_z_max` | `0.55` | Maximum height in the selected filter frame, metres |
+| `ground_model` | `band` | `band` cuts heights above the `base_link` origin, `plane` above the ground fitted to each scan ([ground model](#ground-model)) |
 | `min_range` | `0.9` | Minimum horizontal distance from sensor, metres |
 | `max_range` | `20.0` | Maximum horizontal distance from sensor, metres |
 | `cluster_radius` | `0.35` | XY neighbourhood radius, metres |
@@ -78,10 +82,138 @@ Use `ros2 launch lhr_demo mvs_demo.launch.py perception:=lidar` to exercise
 this path without Gazebo. See [demo launch](../lhr_demo/README.md) and
 [tests](test/README.md).
 
+## Ground model
+
+`ground_model` picks the ground that `ground_z_min` and `ground_z_max` are
+measured from:
+
+- `band`, the default, measures heights from the `base_link` origin.
+- `plane` fits a plane to the ground in each scan and measures heights
+  from that plane.
+
+The detector moves each scan into `base_link` through the fixed sensor mount,
+so the scan rolls and pitches with the body. TF is planar: `base_link` does
+not roll or pitch over the ground. When the body tilts, the ground in the
+scan tilts with it. On one side it rises into the band and clusters into
+false cones. At 1° of roll,
+ground more than about 8.6 m to the side passes Gazebo's 0.15 m cut. Braking
+pitch near 1.5° does the same about 5.7 m ahead. One gate run on draft
+[#462](https://github.com/LonghornRacingElectric/lhre/pull/462), which tilts
+the Gazebo sensors with the FMU body pose, logged 991 false cones at about 1°
+of roll ([#463](https://github.com/LonghornRacingElectric/lhre/issues/463)).
+The plane also follows a road grade and a small mount error, and it needs no
+IMU.
+
+The fit is in [`ground_plane.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_perception/lhr_perception/ground_plane.py),
+with no ROS dependency. For each scan, in `base_link`:
+
+1. Take every k-th point, so that at most `ground_fit_max_points` remain.
+2. Pick candidates: points from `ground_fit_min_range` to
+   `ground_fit_max_range` of horizontal distance from the sensor, outside
+   the car exclusion box, and at most `ground_fit_window` above or below
+   z = 0.
+3. Fit `z = a x + b y + c` to the candidates by least squares.
+4. Keep the candidates within `ground_fit_inlier_threshold` of the plane,
+   and fit again. Do this `ground_fit_trim_passes` times. The trims remove
+   cone and clutter returns that the window let in.
+5. Reject the plane if any of these is true:
+   - There are fewer than `ground_fit_min_inliers` candidates, or inliers
+     after the trims.
+   - The inliers lie in a strip narrower than `ground_fit_min_spread`, so
+     they cannot fix the tilt across it.
+   - The plane tilts more than `ground_fit_max_tilt_deg` from the `base_link`
+     x-y plane.
+   - The plane is more than `ground_fit_max_offset` from the `base_link`
+     origin.
+6. Keep the returns whose distance above the plane is between `ground_z_min`
+   and `ground_z_max`. After a rejected fit, use the band for that scan. The
+   next scan fits again.
+
+The fit uses no random sampling, so the same scan always gives the same
+plane. It runs on each scan before stacking, so its cost does not grow with
+`stack_window_sec`. `plane` needs `height_filter_frame:=base_link`, because
+only `base_link` has its nominal ground at z = 0. Startup fails otherwise.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `ground_fit_max_points` | `5000` | Most points the fit uses. It takes every k-th point of a larger scan |
+| `ground_fit_min_range` | `1.0` | Inner radius of the candidate ring, horizontal distance from the sensor, metres |
+| `ground_fit_max_range` | `15.0` | Outer radius of the candidate ring, metres |
+| `ground_fit_window` | `0.3` | Largest candidate distance above or below `base_link` z = 0, metres |
+| `ground_fit_inlier_threshold` | `0.08` | Largest distance from the plane that a trim keeps, metres |
+| `ground_fit_trim_passes` | `2` | Trims and refits after the first fit |
+| `ground_fit_min_inliers` | `200` | Fewest candidates, and fewest inliers after the trims, of the points the fit uses |
+| `ground_fit_min_spread` | `1.0` | Smallest standard deviation of the inliers across their narrowest horizontal direction, metres |
+| `ground_fit_max_tilt_deg` | `5.0` | Largest tilt of the plane from the `base_link` x-y plane, degrees |
+| `ground_fit_max_offset` | `0.15` | Largest distance from the `base_link` origin to the plane, metres |
+
+The window holds ground out to about 17 m at 1° of tilt. The inlier
+threshold is about five times the height spread that 2 cm of along-beam range
+noise gives near the car. The cases in
+[#463](https://github.com/LonghornRacingElectric/lhre/issues/463) tilt the
+ground by 1° to 1.5°, well inside the 5° limit. The offset limit allows for
+suspension travel and mount error. On synthetic scans the fit finds roll and
+pitch within 0.02° and the offset within 3 mm.
+
+Cost, measured on 12/8 with 300 frames of `lhr_lidar_sim`'s Mid-360 model
+(16,700 points each) at the node defaults:
+
+| | jet-sone (Orin, MAXN, stock clocks) | red-mesa |
+| --- | --- | --- |
+| Fit and heights, median CPU per scan | 0.69 ms | 0.26 ms |
+| Whole scan, `band`, median CPU | 12.4 ms | 4.2 ms |
+| Whole scan, `plane`, median CPU | 13.6 ms | 4.6 ms |
+
+Most of the rest of the difference is the record and its publication, about
+0.2 ms on red-mesa. The fit takes every k-th point, so its cost stays bounded
+on a larger scan. With 1° of roll and 1.5° of pitch, the band maps about 5,000
+false cones in 30 s of driving, and its scan time on jet-sone grows to 656 ms.
+The plane maps none and stays at 13 ms.
+
+With `plane`, the detector publishes one JSON object per scan on
+`/lhr/perception/ground_plane` (`std_msgs/String`, depth 100):
+
+| Field | Meaning |
+| --- | --- |
+| `stamp_ns` | Scan timestamp |
+| `reason` | `ok`, or why the detector used the band: `too_few_points`, `too_few_inliers`, `degenerate`, `tilt` or `offset` |
+| `roll_rad`, `pitch_rad` | Body roll and pitch over the fitted ground, ROS convention: positive roll lifts the left side, positive pitch puts the nose down |
+| `offset_m` | Signed distance from the `base_link` origin up to the plane |
+| `candidates`, `inliers` | Counts of the points the fit uses |
+| `frames`, `fallbacks` | Scans fitted, and scans that used the band, since startup |
+
+Roll, pitch and offset are `null` after `too_few_points`. Rejected planes keep
+them, so the record shows why the detector rejected the plane. The detector
+also logs the latest fit at most every 5 s, and a rejected fit as a warning.
+`band` publishes nothing on this topic. To keep the records in a gate run's
+bags, add `RECORD_TOPICS=/lhr/perception/ground_plane` to the
+[gate runner](../../../testing/tools/gate/README.md#running), with
+`EXTRA="lidar_ground_model:=plane"`.
+
+The default stays `band` for now. The C++ port
+([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
+`lhr_lidar_cone_detector`) checks parity with this node at its default
+parameters. The default changes to `plane` after that core fits the same
+plane. For parity, the core must keep this order and these details:
+
+- Fit on the scan in `base_link`, before car exclusion and the range filter.
+- Centre the candidate ring on the sensor's `base_link` x-y position.
+- Use the car exclusion box to drop candidates.
+- Take the sums about the means, in double precision.
+- Count a candidate as an inlier when its distance to the last fit is at
+  most the threshold (`<=`).
+- Use the perpendicular distance above the plane as the height.
+
+Gazebo exposes every parameter in this section as a `lidar_`-prefixed launch
+argument with the same default ([LiDAR coordinates](../lhr_gazebo/README.md#lidar-coordinates)).
+`mvs_demo` does not expose them: its kinematic plant does not roll or pitch,
+so it runs the node default.
+
 ## Limits
 
-Height filtering assumes a locally flat ground plane in the vehicle frame;
-it is not terrain estimation. Three-point clusters can still mistake compact clutter for cones. A 5 cm
+The band assumes flat ground in the vehicle frame. `plane` follows one tilted
+plane per scan. It does not follow a crest, a dip, a crown or a kerb edge, so
+it is not terrain estimation either. Three-point clusters can still mistake compact clutter for cones. A 5 cm
 cutoff retains more low returns but also admits more ground noise; this is
 not a validated terrain filter. Persistent mapping has no aging or correction for localization
 drift. Boundary planning is heuristic, particularly on complex autocross
@@ -217,7 +349,8 @@ The setting is read at startup; restart the node to change it.
 
 ## Verification
 
-Unit tests cover pose interpolation through angle wrap, simulation clock
+Unit tests cover the ground fit on synthetic tilted scans and its
+fallbacks, pose interpolation through angle wrap, simulation clock
 resets, sharp-turn reprojection, nearest-cone selection, one-to-one scan
 association, motion-gated side voting, correction hysteresis, namespace
 replacement and rejection of cross-track links. The Gazebo package retains
