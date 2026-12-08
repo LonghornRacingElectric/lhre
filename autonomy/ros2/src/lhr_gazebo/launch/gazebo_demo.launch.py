@@ -846,6 +846,14 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
+        # Compressed copies of whichever images this launch publishes, so the
+        # master layout's image panels work live as they do on the car.
+        if enable_stereo:
+            from lhr_gazebo.stereo_camera import compressed_image_actions
+            viewer_nodes.extend(compressed_image_actions([
+                '/lhr/sensor/zed2i/left/image_rect', '/lhr/sensor/zed2i/right/image_rect',
+                *(['/lhr/perception/cone_colors/debug_image'] if enable_color else []),
+            ]))
 
     return [
         *notices,
