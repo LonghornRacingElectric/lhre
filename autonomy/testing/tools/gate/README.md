@@ -56,11 +56,12 @@ each CAD part's frame and the car's pose. Every bag then opens in the
 [master layout](../../../ros2/foxglove/README.md#the-moving-car) as Orion
 rolling, pitching, steering and spinning its wheels, with no stack or
 checkout. That costs about 2.8 MB of meshes plus 70 kB per sim second, 9 MB
-for an 80 s autocross. The scene is sent once at startup and the recorder
-starts before the launch, so both runners pass lhr_vehicle's
-`config/record_qos.yaml` to `ros2 bag record`, which pins the scene to
-transient local; the [moving parts](../../../ros2/src/lhr_vehicle/README.md#moving-parts-in-foxglove)
-section says why. A missing file stops the runner before any run.
+for an 80 s autocross. The scene is sent once at startup, so both runners
+pass lhr_vehicle's `config/record_qos.yaml` to `ros2 bag record`, which
+then asks for it as transient local instead of inferring the QoS from
+whoever publishes; the [moving parts](../../../ros2/src/lhr_vehicle/README.md#moving-parts-in-foxglove)
+section says when inferring loses it. A missing file stops the runner
+before any run.
 Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
 in the tree ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114));
 a checkout without it writes skidpad to `waived.txt`, and the summary names

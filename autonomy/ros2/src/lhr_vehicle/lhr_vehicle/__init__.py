@@ -196,9 +196,9 @@ def record_qos_path() -> Path:
     """
     Locate record_qos.yaml, the QoS overrides for ``ros2 bag record``.
 
-    It pins the latched car scene to transient local, so a bag gets it
-    whether the recorder or ``vehicle_scene`` starts first. Found the same
-    way as vehicle.yaml.
+    It pins the latched car scene to transient local, so a recorder asks
+    for it rather than inferring the QoS from whoever publishes. Found the
+    same way as vehicle.yaml.
     """
     return _config_file(RECORD_QOS_NAME)
 

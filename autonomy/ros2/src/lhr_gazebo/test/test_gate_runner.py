@@ -102,8 +102,8 @@ def test_every_bag_records_the_moving_car(tmp_path, runner):
 
 
 @pytest.mark.parametrize('runner', ['gate', 'faults'])
-def test_every_bag_gets_the_latched_scene_whoever_starts_first(tmp_path, runner):
-    """The recorder starts before the launch, so it pins the scene's QoS itself."""
+def test_every_bag_asks_for_the_latched_scene(tmp_path, runner):
+    """The scene is sent once, so the recorder asks for transient local, not by inference."""
     prefix = runner_prefix() if runner == 'gate' else fault_prefix()
     result = subprocess.run(['bash', '-c', prefix + '\necho "$RECORD_QOS"'],
                             env=dict(os.environ, OUT=str(tmp_path)),

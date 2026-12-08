@@ -40,9 +40,10 @@ recorded_topics() {  # print the runner's topics ($1) plus RECORD_TOPICS, once e
 }
 
 record_qos() {  # print the QoS overrides file both runners give ros2 bag record
-    # It pins the latched car scene, so every bag gets it whichever of the
-    # recorder and vehicle_scene starts first. lhr_vehicle owns the file,
-    # beside the publisher it must match; mvs_demo reads the installed copy.
+    # It pins the latched car scene to transient local rather than leaving
+    # the recorder to infer it (the file says when inferring loses it).
+    # lhr_vehicle owns it, beside the publisher it must match; mvs_demo
+    # reads the installed copy.
     local dir
     if ! dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../ros2/src/lhr_vehicle/config" \
             2>/dev/null && pwd) || ! [ -r "$dir/record_qos.yaml" ]; then

@@ -670,8 +670,8 @@ def generate_launch_description():
         ]
         if sim_time:
             cmd.append('--use-sim-time')
-        # Pins the latched scene's QoS, so the bag gets it whichever of
-        # the recorder and vehicle_scene starts first (the file says why).
+        # Pins the latched scene to transient local rather than leaving
+        # the recorder to infer it (the file says when inferring loses it).
         cmd += ['--qos-profile-overrides-path', str(record_qos_path())]
         cmd += ['--topics', *RECORDED_TOPICS]
         return ExecuteProcess(

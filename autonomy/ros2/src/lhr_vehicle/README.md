@@ -306,10 +306,14 @@ the rest; one with a value that is not finite is dropped and logged.
 
 **Recording it.** Record all three topics: `/tf` carries the part frames.
 The scene is sent once, so a recorder has to ask for it as transient
-local. Left alone, `ros2 bag record` copies the QoS of the publishers it
-sees when it subscribes. One that first sees the topic through a
-subscriber, such as a viewer, has nothing to copy, asks for volatile and
-misses the only message. `config/record_qos.yaml` pins the scene to
+local. `ros2 bag record` infers each topic's QoS from its publishers and
+asks for transient local only if every one of them offers it. With
+`vehicle_scene` alone that works whichever starts first. One volatile
+publisher on the topic makes it ask for volatile, though, and a recorder
+that starts after the one publish then gets nothing. On hil on 12/7, every
+start order recorded the scene with `vehicle_scene` alone; with a second,
+volatile publisher and the recorder last, the bag had no scene without the
+override and one with it. `config/record_qos.yaml` pins the scene to
 reliable, transient local, depth 1. The gate and fault runners and
 `mvs_demo` pass it with `--qos-profile-overrides-path`, and
 `record_qos_path()` finds it the way `config_path()` finds `vehicle.yaml`.

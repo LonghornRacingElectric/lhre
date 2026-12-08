@@ -69,8 +69,8 @@ and the CAD parts they move, whose frames ride on `/tf`. On the FMU this
 launch starts `vehicle_scene` in place of `vehicle_viz`, as the Gazebo
 launch does, so the bag replays the moving car
 ([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). The
-scene is sent once, so the recorder pins its QoS with `lhr_vehicle`'s
-`config/record_qos.yaml` and gets it even if it subscribes first.
+scene is sent once, so the recorder asks for it as transient local with
+`lhr_vehicle`'s `config/record_qos.yaml` instead of inferring its QoS.
 
 Expect roughly 6 MiB per 17 s lap, dominated by the cone `MarkerArray`
 topics. That is why `record` is off by default: the gate runs many seeds.
