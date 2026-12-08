@@ -160,15 +160,16 @@ Cost, measured on 12/8 with 300 frames of `lhr_lidar_sim`'s Mid-360 model
 
 | | jet-sone (Orin, MAXN, stock clocks) | red-mesa |
 | --- | --- | --- |
-| Fit and heights, median CPU per scan | 0.69 ms | 0.26 ms |
-| Whole scan, `band`, median CPU | 12.4 ms | 4.2 ms |
-| Whole scan, `plane`, median CPU | 13.6 ms | 4.6 ms |
+| Fit and heights, median CPU per scan | 0.69 ms | 0.27 ms |
+| Whole scan, `band`, median CPU | 12.4 ms | 5.8 ms |
+| Whole scan, `plane`, median CPU | 13.6 ms | 5.9 ms |
 
-Most of the rest of the difference is the record and its publication, about
-0.2 ms on red-mesa. The fit takes every k-th point, so its cost stays bounded
-on a larger scan. With 1° of roll and 1.5° of pitch, the band maps about 5,000
-false cones in 30 s of driving, and its scan time on jet-sone grows to 656 ms.
-The plane maps none and stays at 13 ms.
+The fit alone is the stable number. Two runs of the band on jet-sone gave
+medians 0.6 ms apart, so the whole-scan difference is rough. The fit takes
+every k-th point, so its cost stays bounded on a larger scan. With 1° of roll
+and 1.5° of pitch, the band maps about 5,000 false cones in 30 s of driving,
+and its median scan time grows to 656 ms on jet-sone and 330 ms on red-mesa.
+The plane maps none and stays at 13 ms and 6 ms.
 
 With `plane`, the detector publishes one JSON object per scan on
 `/lhr/perception/ground_plane` (`std_msgs/String`, depth 100):
