@@ -139,4 +139,3 @@ def test_launch_camera_actions(perception, estimator, enabled, monkeypatch):
             action.event_handler.handle(Shutdown(reason='test complete'), context)
     # The default noise-free model uses a launch-local overlay in either camera mode.
     assert not Path(resource_path).exists()
-
