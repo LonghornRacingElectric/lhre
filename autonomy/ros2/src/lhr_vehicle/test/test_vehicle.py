@@ -50,6 +50,22 @@ def test_steering_limit_is_physical():
     assert veh.max_steer_rate_rad_s > 0.0
 
 
+def test_the_body_box_is_orions_sprung_body_from_the_cad():
+    # sprung_body.stl from the 12/7 CAD export (SVN r13248), in base_link: the
+    # nose, the rearmost point, the widest point and the main hoop's top.
+    veh = load_vehicle()
+    assert veh.body_front_x_m == pytest.approx(2.5544, abs=1e-4)
+    assert veh.body_rear_x_m == pytest.approx(-0.3664, abs=1e-4)
+    assert veh.body_width_m / 2.0 == pytest.approx(0.6976, abs=1e-4)
+    assert veh.body_center_z_m + veh.body_height_m / 2.0 == pytest.approx(1.1149, abs=1e-4)
+    # The box is not centred on the chassis link origin, half the wheelbase.
+    assert veh.body_center_x_m > veh.chassis_center_x_m + 0.3
+
+
+def test_the_chassis_inertia_is_bobsims_sprung_inertia():
+    assert load_vehicle().chassis_inertia_kg_m2 == (10.39, 55.98, 56.75)
+
+
 def test_lidar_sits_on_the_car():
     veh = load_vehicle()
     lx, ly, lz = veh.lidar_position_m
@@ -99,7 +115,8 @@ NUMBER_FIELDS = [
     ('geometry', 'wheelbase_m'), ('geometry', 'track_m'),
     ('geometry', 'wheel_radius_m'), ('geometry', 'wheel_width_m'),
     ('geometry', 'body_length_m'), ('geometry', 'body_width_m'),
-    ('geometry', 'body_height_m'), ('geometry', 'chassis_z_m'),
+    ('geometry', 'body_height_m'), ('geometry', 'body_center_x_m'),
+    ('geometry', 'body_center_z_m'), ('geometry', 'chassis_z_m'),
     ('mass', 'chassis_kg'), ('mass', 'wheel_kg'),
     ('steering', 'max_angle_rad'), ('steering', 'max_rate_rad_s'),
     ('limits', 'max_speed_mps'),
@@ -173,6 +190,18 @@ def test_lidar_position_must_be_three_finite_numbers(tmp_path, position):
     else:
         raw['sensors']['lidar']['position_m'] = position
     with pytest.raises(ValueError, match='^lidar.position_m: require three finite numbers$'):
+        load_vehicle(_write(tmp_path, raw))
+
+
+@pytest.mark.parametrize('inertia', [MISSING, None, [10.0, 50.0], [10.0, 50.0, 'x'], 56.75])
+def test_chassis_inertia_must_be_three_finite_numbers(tmp_path, inertia):
+    raw = yaml.safe_load(config_path().read_text())
+    if inertia is MISSING:
+        del raw['mass']['chassis_inertia_kg_m2']
+    else:
+        raw['mass']['chassis_inertia_kg_m2'] = inertia
+    with pytest.raises(
+            ValueError, match='^mass.chassis_inertia_kg_m2: require three finite numbers$'):
         load_vehicle(_write(tmp_path, raw))
 
 

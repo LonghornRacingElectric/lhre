@@ -6,9 +6,9 @@
       <inertial>
         <mass>160.6</mass>
         <inertia>
-          <ixx>14.2198</ixx>
-          <iyy>65.6118</iyy>
-          <izz>78.1587</izz>
+          <ixx>10.39</ixx>
+          <iyy>55.98</iyy>
+          <izz>56.75</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>

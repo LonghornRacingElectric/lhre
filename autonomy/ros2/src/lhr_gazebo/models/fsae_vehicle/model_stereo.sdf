@@ -18,11 +18,11 @@
       <pose>0.7747 0 0.35 0 0 0</pose>
       <inertial>
         <mass>160.6</mass>
-        <!-- solid box of the collision dimensions -->
+        <!-- BobSim's sprung inertia from vehicle.yaml, principal moments only -->
         <inertia>
-          <ixx>14.2198</ixx>
-          <iyy>65.6118</iyy>
-          <izz>78.1587</izz>
+          <ixx>10.39</ixx>
+          <iyy>55.98</iyy>
+          <izz>56.75</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -40,9 +40,12 @@
           <diffuse>0.8 0.3 0.0 1</diffuse>
         </material>
       </visual>
+      <!-- vehicle.yaml's CAD body box above the wheel centres, so the rigid
+           chassis cannot touch the ground; cones still meet it -->
       <collision name="body_collision">
+        <pose>0.3193 0 0.3097 0 0 0</pose>
         <geometry>
-          <box><size>2.2 1 0.25</size></box>
+          <box><size>2.9208 1.3952 0.9104</size></box>
         </geometry>
       </collision>
 
