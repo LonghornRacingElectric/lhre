@@ -39,7 +39,7 @@ nav:
       - ADR-029 Artemis Native Observations: docs/architecture/029-artemis-native-observations.md
       - ADR-030 Coordinated Schema Releases: docs/architecture/030-coordinated-schema-releases.md
       - ADR-031 Shared Query Gateway: docs/architecture/031-shared-query-gateway.md
-      - ADR-032 CI Runner on hil: docs/architecture/032-hil-ci-runner.md
+      - ADR-035 CI Runner on hil: docs/architecture/035-hil-ci-runner.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md

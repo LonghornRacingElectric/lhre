@@ -4,7 +4,7 @@ The `Autonomy (colcon)` job runs on a self-hosted GitHub Actions runner on
 hil, the team's 48-thread HIL box, instead of GitHub's 4-vCPU runner. The
 job took 8 to 20 minutes there and grows with every C++ port. Everything
 here sets up and runs that runner
-([ADR-032](../../../docs/architecture/032-hil-ci-runner.md) records why).
+([ADR-035](../../../docs/architecture/035-hil-ci-runner.md) records why).
 
 ## Where the job runs
 

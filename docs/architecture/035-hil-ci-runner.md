@@ -1,4 +1,4 @@
-# ADR-032: The autonomy CI job runs on a self-hosted runner on hil
+# ADR-035: The autonomy CI job runs on a self-hosted runner on hil
 
 - **Status:** Accepted
 - **Date:** 2026-12
