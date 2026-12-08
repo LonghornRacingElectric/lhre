@@ -418,6 +418,8 @@ runs one replay (`headroom.sh <label> <bag> <gazebo_demo args>`);
 `CAP_KHZ` pins every CPU core at that clock for it and puts the old limits
 back afterwards. That writes the cpufreq limits with sudo, so the sweep
 needs passwordless sudo (jet-sone has it).
+The report shows a dash for scans processed when the detector provides no
+Python callback trace. The dash means the count is unavailable.
 Change the power mode with `sudo nvpmodel -m 0` (MAXN) or `-m 2` (30 W) and
 a reboot, then check that `nvpmodel -q --verbose` shows `REAL_VAL` equal to
 `CONF_VAL` ([12/2 writeup](../2026-12-02-jetson-orin-benchmark/README.md#power-modes)).
