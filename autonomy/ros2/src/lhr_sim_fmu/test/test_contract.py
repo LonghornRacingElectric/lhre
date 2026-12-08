@@ -287,6 +287,61 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         rclpy.shutdown()
 
 
+@pytest.mark.parametrize('visual, enabled, moves', [
+    ({'roll': .02, 'pitch': .03, 'heave': .004}, True, True),   # rebuilt for #458
+    ({'roll': .02, 'pitch': .03, 'heave': .004}, False, False),  # body_motion:=false
+    ({'roll': .02}, True, False),                                # the 11/29 artifact
+])
+def test_the_body_pose_goes_out_with_every_odometry_stamp(monkeypatch, visual, enabled, moves):
+    """Gazebo's rig and the caster ride the body, or stay planar on an older FMU (#460)."""
+    from rosgraph_msgs.msg import Clock
+    from rclpy.time import Time
+
+    class Plant:
+        def __init__(self, *args, **kwargs):
+            self.time, self.provenance, self.steering = 0., {}, 0.
+            self.sensors = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
+            self.visual = dict(visual)
+
+        def step(self, dt, *args):
+            self.time += dt
+            if 'heave' in self.visual:
+                self.visual['heave'] += .001  # rises a millimetre a step
+            return (2. + self.time, -1., .5, 1., 0., 0.)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', Plant)
+    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true',
+                     '-p', f'body_motion:={str(enabled).lower()}'])
+    node = SimFmu()
+    odom, body = [], []
+    node._odom_pub = SimpleNamespace(publish=odom.append)
+    node._body_pub = SimpleNamespace(publish=body.append)
+    try:
+        for ns in (1000000000, 1020000000, 1040000000):
+            node._clock_cb(Clock(clock=Time(nanoseconds=ns).to_msg()))
+        assert [m.header.stamp for m in body] == [m.header.stamp for m in odom]
+        assert all(m.header.frame_id == 'map' and m.child_frame_id == 'body' for m in body)
+        last, planar = body[-1].pose.pose, odom[-1].pose.pose
+        assert (last.position.x, last.position.y) != pytest.approx((0., 0.))
+        if not moves:
+            assert last == planar
+            return
+        # Roll and pitch as the FMU gives them; heave from the car at rest.
+        from lhr_sim_fmu.body_pose import body_pose
+        expected = body_pose(planar.position.x, planar.position.y, .5, .02, .03, .002,
+                             load_vehicle().wheel_radius_m)
+        q = last.orientation
+        assert (last.position.x, last.position.y, last.position.z) == pytest.approx(
+            expected.translation)
+        assert (q.x, q.y, q.z, q.w) == pytest.approx(expected.rotation)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
 def test_failed_external_clock_step_cannot_publish_a_new_stamp(monkeypatch):
     from types import SimpleNamespace
     from rosgraph_msgs.msg import Clock

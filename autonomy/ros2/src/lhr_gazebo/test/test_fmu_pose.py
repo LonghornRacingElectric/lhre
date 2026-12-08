@@ -1,6 +1,7 @@
 """Check pose queuing and lag against observed Gazebo poses, not service ACKs."""
 
 import json
+import math
 from types import SimpleNamespace
 
 from geometry_msgs.msg import TransformStamped
@@ -184,6 +185,46 @@ def test_pose_no_fmu_state_explains_cannot_borrow_an_older_match(node, records):
     assert node._unmatched['cloud'] == 1
     assert records == [{'topic': 'cloud', 'sensor_stamp_sec': pytest.approx(.045),
                         'matched': False, 'lockstep': False}]
+
+
+def pitched(x, z, pitch):
+    """An FMU body pose, nose down by ``pitch`` and lifted by ``z``."""
+    state = Odometry()
+    state.pose.pose.position.x, state.pose.pose.position.z = x, z
+    state.pose.pose.orientation.y = math.sin(pitch/2)
+    state.pose.pose.orientation.w = math.cos(pitch/2)
+    return state
+
+
+def test_the_pose_request_carries_the_body_roll_pitch_and_heave(node):
+    client = node._client = Client()
+    state = pitched(1., .012, .025)
+    state.header.stamp = stamp(1)
+    node._truth(state)
+    sent = client.requests[0].pose
+    assert (sent.position.x, sent.position.z) == (1., .012)
+    assert (sent.orientation.y, sent.orientation.w) == (math.sin(.0125), math.cos(.0125))
+
+
+def test_a_rendered_pose_matches_an_fmu_state_only_in_all_six_degrees(node, records):
+    # The body rolls, pitches and heaves (#460): a level render of a pitched
+    # state is a pose the FMU never had, not a match.
+    state = pitched(1., .012, .025)
+    state.header.stamp = stamp(1)
+    node._truth(state)
+    level = render(20, 1.)
+    node._render_pose(level)
+    node._sensor(frame(25), 'cloud')
+    node._render_pose(render(40, 1.))
+    assert records[-1]['matched'] is False
+    shown = render(60, 1.)
+    shown.transforms[0].transform.translation.z = .012
+    shown.transforms[0].transform.rotation = state.pose.pose.orientation
+    node._render_pose(shown)
+    node._sensor(frame(65), 'cloud')
+    node._render_pose(render(80, 1.))
+    assert records[-1]['matched'] is True
+    assert records[-1]['state_stamp_sec'] == pytest.approx(.001)
 
 
 def test_pose_samples_are_kept_in_render_order(node, records):

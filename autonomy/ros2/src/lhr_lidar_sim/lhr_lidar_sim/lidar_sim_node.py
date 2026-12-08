@@ -3,6 +3,7 @@
 
 from collections import deque
 import math
+import time
 
 from geometry_msgs.msg import TransformStamped
 from lhr_lidar_sim.mid360 import Mid360Config
@@ -152,7 +153,11 @@ class LidarSimNode(Node):
                 raise ValueError('World input requires snapshot scans and no synthetic clutter')
             # That one mount's self-occlusion mask is cast here, so no frame
             # of the run pays for it.
+            started = time.monotonic()
             self._sensor.warm_self_occlusion()
+            if occlusion != 'none':
+                self.get_logger().info(
+                    f'Self-occlusion mask cast in {time.monotonic() - started:.1f} s')
 
         latch_qos = QoSProfile(
             depth=1,
