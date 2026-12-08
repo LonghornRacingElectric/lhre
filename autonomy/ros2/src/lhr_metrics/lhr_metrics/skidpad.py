@@ -17,7 +17,8 @@ import math
 import xml.etree.ElementTree as ET
 
 from lhr_metrics.course import (
-    bounds, CourseEnvelope, FOOTPRINT_MODEL, overlap, rectangle, rectangles_touch, SWEEP_STEP_M)
+    bounds, CourseEnvelope, footprint_extent, FOOTPRINT_MODEL, overlap, rectangle,
+    rectangles_touch, SWEEP_STEP_M, vehicle_boxes)
 from lhr_trackgen.cone_geometry import CONE_SPECS
 from lhr_trackgen.skidpad_geometry import (
     circle_center, ENTRY_LANE_M, EXIT_LANE_M, INNER_RADIUS, LANE_HALF_WIDTH, LAP_SEQUENCE,
@@ -71,12 +72,9 @@ class SkidpadCourse(CourseEnvelope):
     """Score the car's padded swept box against the figure eight's drivable area."""
 
     def __init__(self, cones, vehicle):
-        # The same conservative box as every other course.
-        wheel_extent = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m/2)
-        self.rear = min(vehicle.body_rear_x_m, -wheel_extent)
-        self.front = max(vehicle.body_front_x_m, vehicle.wheelbase_m + wheel_extent)
-        self.half_width = max(vehicle.body_width_m/2, vehicle.half_track_m + wheel_extent)
-        self.radius = math.hypot(max(abs(self.rear), abs(self.front)), self.half_width)
+        # The same conservative boxes as every other course.
+        self.boxes = vehicle_boxes(vehicle)
+        self.rear, self.front, self.half_width, self.radius = footprint_extent(self.boxes)
         self.cones = []
         identities = set()
         for identity, x, y, yaw, kind in cones:
@@ -89,7 +87,7 @@ class SkidpadCourse(CourseEnvelope):
         self.sha256 = hashlib.sha256(json.dumps(
             {'course': 'skidpad', 'radii': [INNER_RADIUS, OUTER_RADIUS],
              'lane': [LANE_HALF_WIDTH, -ENTRY_LANE_M, EXIT_LANE_M], 'cones': cones,
-             'footprint': [self.rear, self.front, self.half_width],
+             'footprint': [list(box) for box in self.boxes],
              'cone_base_widths': {kind: spec.base_width_m for kind, spec in CONE_SPECS.items()},
              'model': FOOTPRINT_MODEL, 'sweep_step_m': SWEEP_STEP_M},
             separators=(',', ':')).encode()).hexdigest()
@@ -108,22 +106,22 @@ class SkidpadCourse(CourseEnvelope):
         """
         Return off-course status and touched nominal cone identities.
 
-        The box is off course if any point of its outline leaves the area.
-        The area's holes and outside are metres across, far bigger than the
-        box, so no part of them can sit inside the box with its outline clear.
+        The car is off course if any point of either box's outline leaves the
+        area. The area's holes and outside are metres across, far bigger than
+        a box, so no part of them can sit inside one with its outline clear.
         """
-        rear, front, half = self.rear-padding, self.front+padding, self.half_width+padding
-        polygon = rectangle(x, y, yaw, rear, front, half)
-        outside = False
-        for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]):
-            steps = max(1, math.ceil(math.hypot(bx-ax, by-ay) / SWEEP_STEP_M))
-            if not all(self.contains(ax + (bx-ax)*i/steps, ay + (by-ay)*i/steps)
-                       for i in range(steps)):
-                outside = True
-                break
-        box = bounds(polygon)
-        hits = {identity for identity, cone, cone_box in self.cones
-                if overlap(box, cone_box) and rectangles_touch(polygon, cone)}
+        outside, hits = False, set()
+        for rear, front, half in self.boxes:
+            polygon = rectangle(x, y, yaw, rear-padding, front+padding, half+padding)
+            for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]):
+                steps = max(1, math.ceil(math.hypot(bx-ax, by-ay) / SWEEP_STEP_M))
+                if not all(self.contains(ax + (bx-ax)*i/steps, ay + (by-ay)*i/steps)
+                           for i in range(steps)):
+                    outside = True
+                    break
+            box = bounds(polygon)
+            hits |= {identity for identity, cone, cone_box in self.cones
+                     if overlap(box, cone_box) and rectangles_touch(polygon, cone)}
         return outside, hits
 
 
