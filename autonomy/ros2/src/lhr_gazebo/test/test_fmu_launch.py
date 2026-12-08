@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import xml.etree.ElementTree as ET
 
 from launch import LaunchContext
@@ -252,7 +253,10 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
     kind = FAULTS[fault]
     assert remaps('fault_injector')[PLANT_ODOM] == truth
     if kind.process:
-        assert any(node.node_executable == Path(kind.process).name for node in nodes.values())
+        # pkill -f matches the pattern anywhere in the installed command line, so
+        # mission_kill finds mission_manager_cpp, the launch default (#379), too.
+        assert any(re.search(kind.process, f'lib/{node.node_package}/{node.node_executable}')
+                   for node in nodes.values())
     elif fault == 'steer_freeze':
         assert remaps('sim_fmu')['/lhr/vehicle/cmd'] == '/lhr/vehicle/cmd_actuated'
         assert 'joint_cmd_adapter' not in nodes

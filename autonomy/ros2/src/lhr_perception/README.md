@@ -27,8 +27,14 @@ all three rotation axes, before clustering the accumulated points.
 
 If TF arrives after a cloud, processing retries without blocking ROS
 callbacks. After `transform_wait_sec` the cloud is discarded with a warning;
-there is no fallback to the latest vehicle pose. Newer clouds replace pending
-ones. Nonfinite returns and clouds without a frame or timestamp are rejected.
+there is no fallback to the latest vehicle pose. Up to five clouds wait for
+their TF, and each tick processes the newest one whose TF has arrived and
+drops it and every older one. A newer cloud never replaces a pending one
+outright: the timer runs apart from the scans, and when it fired just after
+each scan, before that scan's pose, a single pending slot dropped every scan
+([#402](https://github.com/LonghornRacingElectric/lhre/issues/402)). With
+that timing each cloud is now processed one tick late. Nonfinite returns and
+clouds without a frame or timestamp are rejected.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
 
@@ -288,10 +294,10 @@ From `autonomy/ros2`, after building:
 
 The classifier is opt-in, default `false`, under either perception mode and
 either estimator. Enabling it without `enable_stereo_camera:=true` fails
-launch. The stereo RViz configuration includes the debug Image display. In
-a custom configuration, add `/lhr/perception/cone_colors/debug_image` with
-Reliability **Best Effort** to inspect the labels. For example, increase
-the area cutoff and adjust blue bounds:
+launch. The master Foxglove layout's Perception tab shows the labels
+through the image's `/compressed` copy, which `foxglove:=true` publishes. A
+raw subscriber to `/lhr/perception/cone_colors/debug_image` needs Reliability
+**Best Effort**. For example, increase the area cutoff and adjust blue bounds:
 
 ```bash
 ./scripts/run_gazebo_demo.sh enable_stereo_camera:=true \
@@ -330,8 +336,9 @@ From `autonomy/ros2`, after rebuilding:
   enable_stereo_camera:=true enable_camera_lidar_fusion:=true
 ```
 
-Enable **CameraFusedCones** in the stereo RViz configuration and hide the
-original cone display to inspect colors without overlapping markers. Add
+The master Foxglove layout's Drive and Perception tabs show
+`/lhr/perception/cones_fused`; hide the original cone topic in the 3D panel to
+inspect colors without overlapping markers. Add
 `enable_camera_color_classifier:=true` for the independent debug-image view;
 fusion works with that view disabled. Both truth and EKF estimation are
 supported. Enabling fusion without stereo or with `perception:=sim` fails
@@ -459,8 +466,9 @@ Gazebo enables LiDAR side inference automatically in fusion mode, even with
   enable_stereo_camera:=true enable_camera_lidar_fusion:=true
 ```
 
-Enable **ClassifiedCones** in stereo RViz to inspect the planner's input; hide
-other cone displays when comparing it with **CameraFusedCones**. Gazebo selects
+The same tabs show `/lhr/perception/cones_classified`, the planner's input;
+hide the other cone topics when comparing it with `/lhr/perception/cones_fused`.
+Gazebo selects
 color-aware `boundary` pairing on this output, preserving geometry for unknown
 and orange cones. Without fusion, the original planner topic and
 explicit side-classifier switch keep their existing behavior. The geometry

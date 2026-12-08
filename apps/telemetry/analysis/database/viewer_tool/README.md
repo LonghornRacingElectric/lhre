@@ -2,6 +2,89 @@
 
 Next.js viewer for live telemetry and replay workflows.
 
+## Run Artemis on your computer
+
+The viewer reads all Artemis data through the query gateway. The gateway is
+a Go service in the telemetry Docker stack, and `npm run dev` does not start
+it. Without the gateway, Trackside shows `QUERY_API_TOKEN is not configured`
+or `The query gateway ... does not answer`. Artemis is the default car, so
+these errors are the first thing a new checkout shows.
+
+You need these on your computer:
+
+- Linux or macOS. On Windows, use WSL 2 (Windows Subsystem for Linux). The
+  telemetry targets do not build on native Windows
+  (see [BAZEL_BUILD.md](../../../BAZEL_BUILD.md)).
+- Docker with Compose v2. Start Docker before you continue.
+- Bazelisk, installed as `bazel` on your `PATH`.
+- Node.js 22.
+
+Do these steps from the repo root:
+
+1. Optional: to create a viewer login during step 3, add
+   `VIEWER_USERNAME`, `VIEWER_PASSWORD` and `VIEWER_ADMIN=1` to `.env`.
+   If `.env` does not exist yet, copy `.env.example` to `.env` first.
+2. Build and start the stack. The first build can take many minutes.
+
+   ```bash
+   bash apps/telemetry/stack/server_devtool.sh build
+   curl -fsS http://127.0.0.1:8090/healthz
+   ```
+
+   If `curl` fails, the gateway may still be starting. Wait a short time
+   and run it again. If it still fails, run
+   `bash apps/telemetry/stack/server_devtool.sh logs ingest`.
+
+   If `.env` does not exist, `server_devtool.sh` creates it from
+   `.env.example`. If `.env` does not have a key that `.env.example` has, the
+   tool adds that key with its local value. It does not change your values,
+   and it does not fill an empty value. On the production server
+   (`TELEMETRY_STORAGE_ROOT` set), it does not create or change `.env`. It
+   only lists the missing keys.
+   The core stack is Kafka, ingest (Mosquitto, TimescaleDB, Grafana and the
+   database writer), the query gateway and the field enricher.
+3. Install and start the viewer:
+
+   ```bash
+   cd apps/telemetry/analysis/database/viewer_tool
+   npm ci
+   npm run dev
+   ```
+
+   `npm ci` also runs Bazel to generate the Prisma clients. If you did not
+   create a login in step 1, run
+   `npm run prisma-auth-seed -- <username> <password> admin`.
+4. Open <http://localhost:3001/trackside-live> and sign in.
+5. In a second terminal, from the repo root, send 30 seconds of synthetic
+   Artemis data:
+
+   ```bash
+   bazel run --config=local //apps/telemetry/analysis:publish_demo -- --duration 30 --seed 42
+   ```
+
+   For a recorded drive, use `-- --replay` instead. The
+   [demo guide](../README.md) gives all the sender modes.
+
+`npm run dev` checks the gateway before it starts Next.js. If Artemis is not
+ready, it prints the cause and the fix. The viewer still starts, because Orion
+work does not need the gateway.
+
+Troubleshooting:
+
+| Message | Cause | Fix |
+| ------- | ----- | --- |
+| `QUERY_API_TOKEN is not configured` | `.env` has no token, or `QUERY_API_TOKEN=` has no value. | Do step 2. For an empty value, set any value, then run `server_devtool.sh up`. Restart `npm run dev`. |
+| `The query gateway at ... does not answer` | The gateway is not running. | Do step 2. Then run `server_devtool.sh status`. |
+| `The query gateway refused the viewer's QUERY_API_TOKEN` | The viewer and the gateway read different tokens. | Use one repo-root `.env`. Run `server_devtool.sh up`, then restart `npm run dev`. |
+
+The token is not a password that someone gives you. Any value works on your
+computer, because the viewer and the gateway read the same `.env`. A value
+that you make up only fails when no gateway uses it.
+
+To work on Orion only, set `NEXT_PUBLIC_DEFAULT_LIVE_CAR=orion` in `.env`.
+The browser remembers the last car that you picked. Use the car picker to
+change it.
+
 ## Artemis applications
 
 Artemis history, discovery and live reads use the query gateway. Set
@@ -206,6 +289,11 @@ Trackside Retro includes the current LAPDOG video/track/analysis workspace,
 wheel-zoom timeline, route-matched cross-file comparisons, GPS-quality checks
 and driving debrief tools. Drive days load only from the database; Trackside
 event notes come with them. See [the retro guide](src/lib/driveday/README.md).
+
+The welcome card shows a Trackside Live link when no run is open. The Tires
+panel follows the timeline by default. Select Before or After to hold readings
+while playback moves. The sample-data badge stays visible in full-screen mode.
+Multi-course sessions show only tire runs that overlap the open course.
 
 Video playback copies are made locally using `ffmpeg-static`.
 `npm run dev` and `npm start` launch the loopback helper; remote users run

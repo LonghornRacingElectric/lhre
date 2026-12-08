@@ -1,0 +1,14 @@
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "docs_check",
+    srcs = ["docs_check.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "docs_check_test",
+    size = "small",
+    srcs = ["docs_check_test.py"],
+    deps = [":docs_check"],
+)

@@ -1,0 +1,835 @@
+// MissionCore: the cases of test_state_machine.py, test_mission_complete.py,
+// test_safety_settle.py and test_skidpad_completion.py, ported, plus the
+// edges. test_cpp_core.py also runs those Python files on this core through
+// the binding.
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "lhr_mission_manager/mission_core.hpp"
+
+namespace lhr_mission_manager
+{
+namespace
+{
+
+constexpr double kPi = std::numbers::pi;
+constexpr std::int64_t kS = 1'000'000'000;
+
+MissionCore make(std::string mission = "autocross", double ready_hold_sec = 0.0)
+{
+  MissionConfig config;
+  config.mission = std::move(mission);
+  config.ready_hold_sec = ready_hold_sec;
+  return MissionCore(config);
+}
+
+std::vector<Note> odom(MissionCore & core, double x, double y, double yaw = 0.0, double speed = 0.0)
+{
+  return core.on_odom(x, y, 0.0, 0.0, std::sin(yaw / 2.0), std::cos(yaw / 2.0), speed, 0.0);
+}
+
+// OFF -> READY -> DRIVING, with no hold in READY.
+void drive(MissionCore & core)
+{
+  core.on_centerline(1);
+  core.tick(0);
+  ASSERT_EQ(core.state(), State::READY);
+  core.tick(0);
+  ASSERT_EQ(core.state(), State::DRIVING);
+}
+
+std::vector<std::pair<Note::Level, std::string>> texts(const std::vector<Note> & notes)
+{
+  std::vector<std::pair<Note::Level, std::string>> out;
+  for (const auto & note : notes) {
+    out.emplace_back(note.level, note.text);
+  }
+  return out;
+}
+
+// ----- test_state_machine.py -----
+
+TEST(StateMachine, EmergencyInDriving)
+{
+  MissionCore mm = make();
+  drive(mm);
+  mm.on_emergency(true);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::EMERGENCY);
+}
+
+TEST(StateMachine, RunAfterResetIsNotStoppedByTheOldEmergency)
+{
+  // safety_node repeats the emergency every tick until it is reset too, so
+  // some of those land after the mission has already gone to OFF.
+  MissionCore mm = make();
+  drive(mm);
+  mm.on_emergency(true);
+  mm.tick(0);
+  mm.on_emergency(true);
+  mm.on_reset(true);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::OFF);
+  mm.on_emergency(true);
+  drive(mm);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+TEST(StateMachine, EmergencyInReadySkipsDriving)
+{
+  MissionCore mm = make();
+  mm.on_centerline(1);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::READY);
+  mm.on_emergency(true);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::EMERGENCY);
+}
+
+TEST(StateMachine, SupervisorStillTrippedAfterResetTripsReadyAgain)
+{
+  MissionCore mm = make();
+  drive(mm);
+  mm.on_emergency(true);
+  mm.tick(0);
+  mm.on_reset(true);
+  mm.tick(0);
+  mm.on_centerline(1);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::READY);
+  mm.on_emergency(true);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::EMERGENCY);
+}
+
+TEST(StateMachine, ResetOutsideEmergencyIsIgnored)
+{
+  MissionCore mm = make();
+  drive(mm);
+  mm.on_reset(true);
+  mm.tick(0);
+  mm.on_emergency(true);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::EMERGENCY);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::EMERGENCY);
+}
+
+TEST(StateMachine, FalseMessagesChangeNothing)
+{
+  MissionCore mm = make();
+  mm.on_go(false);
+  mm.on_emergency(false);
+  mm.on_lap_complete(false);
+  mm.on_centerline(0);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::OFF);
+  drive(mm);
+  mm.on_emergency(false);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+TEST(StateMachine, AnEmptyCenterlineTakesThePathAwayAgain)
+{
+  MissionCore mm = make();
+  mm.on_centerline(3);
+  EXPECT_TRUE(mm.path_available());
+  mm.on_centerline(0);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::OFF);
+}
+
+TEST(StateMachine, ReadyWaitsForGoWithoutAutoGo)
+{
+  MissionConfig config;
+  config.auto_go = false;
+  config.ready_hold_sec = 0.0;
+  MissionCore mm(config);
+  mm.on_centerline(1);
+  mm.tick(0);
+  for (std::int64_t t = 1; t < 50; ++t) {
+    mm.tick(t * 100'000'000);
+  }
+  EXPECT_EQ(mm.state(), State::READY);
+  mm.on_go(true);
+  mm.tick(5 * kS);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+TEST(StateMachine, GoSkipsTheHold)
+{
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  mm.tick(0);
+  mm.on_go(true);
+  mm.tick(1);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+TEST(StateMachine, AutoGoHoldsReadyForTheHoldTime)
+{
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  mm.tick(1 * kS);
+  ASSERT_EQ(mm.state(), State::READY);
+  mm.tick(6 * kS - 1);
+  EXPECT_EQ(mm.state(), State::READY);
+  mm.tick(6 * kS);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+TEST(StateMachine, AClockThatGoesBackHoldsReady)
+{
+  // Sim time restarting reads as a negative wait, never as the hold passed.
+  MissionCore mm = make("autocross", 5.0);
+  mm.on_centerline(1);
+  mm.tick(100 * kS);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::READY);
+}
+
+TEST(StateMachine, TicksReportStateCompletionAndNotes)
+{
+  MissionCore mm = make();
+  Tick tick = mm.tick(0);
+  EXPECT_EQ(tick.state, State::OFF);
+  EXPECT_FALSE(tick.complete);
+  EXPECT_EQ(tick.state_num, 0.0);
+  EXPECT_TRUE(tick.notes.empty());
+  mm.on_centerline(1);
+  tick = mm.tick(0);
+  EXPECT_EQ(tick.state, State::READY);
+  EXPECT_EQ(tick.state_num, 1.0);
+  EXPECT_EQ(
+    texts(tick.notes),
+    (std::vector<std::pair<Note::Level, std::string>>{{Note::Level::INFO, "State: OFF -> READY"}}));
+  mm.on_emergency(true);
+  tick = mm.tick(0);
+  EXPECT_EQ(tick.state, State::EMERGENCY);
+  EXPECT_EQ(tick.state_num, 4.0);
+}
+
+TEST(StateMachine, StateNamesAndNumbersMatchThePythonNode)
+{
+  const std::vector<std::pair<State, std::pair<std::string, double>>> expected = {
+    {State::OFF, {"OFF", 0.0}},
+    {State::READY, {"READY", 1.0}},
+    {State::DRIVING, {"DRIVING", 2.0}},
+    {State::FINISHED, {"FINISHED", 3.0}},
+    {State::EMERGENCY, {"EMERGENCY", 4.0}},
+  };
+  for (const auto & [state, name_number] : expected) {
+    EXPECT_EQ(state_name(state), name_number.first);
+    EXPECT_EQ(state_number(state), name_number.second);
+  }
+}
+
+TEST(StateMachine, UnknownMissionRunsButNeverCompletes)
+{
+  MissionCore mm = make("rally");
+  EXPECT_FALSE(mm.known_mission());
+  EXPECT_TRUE(make("skidpad").known_mission());
+  drive(mm);
+  mm.on_lap_complete(true);
+  odom(mm, 0.0, 0.0);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  EXPECT_FALSE(mm.complete());
+}
+
+// ----- test_mission_complete.py -----
+
+TEST(MissionComplete, AccelerationBrakesAtTheFinishThenFinishesStopped)
+{
+  MissionCore mm = make("acceleration");
+  odom(mm, -2.0, 0.0);
+  drive(mm);
+  odom(mm, -2.0 + kAccelFinishM - 0.1, 0.3, 0.0, 20.0);
+  mm.tick(0);
+  EXPECT_FALSE(mm.complete());
+  odom(mm, -2.0 + kAccelFinishM + 0.1, -0.3, 0.0, 20.0);
+  const Tick tick = mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+  EXPECT_EQ(mm.state(), State::DRIVING);  // still moving, so not FINISHED yet
+  EXPECT_EQ(
+    texts(tick.notes), (std::vector<std::pair<Note::Level, std::string>>{
+                         {Note::Level::INFO, "Mission complete, braking"}}));
+  odom(mm, -2.0 + kAccelFinishM + 30.0, 0.0, 0.0, 0.2);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+}
+
+TEST(MissionComplete, AccelerationDistanceIsAlongTheStartHeading)
+{
+  MissionCore mm = make("acceleration");
+  odom(mm, 10.0, 5.0, kPi / 2);
+  drive(mm);
+  odom(mm, 10.0 + kAccelFinishM, 5.0, kPi / 2, 20.0);
+  mm.tick(0);
+  EXPECT_FALSE(mm.complete());  // sideways is not down the course
+  odom(mm, 10.0, 5.0 + kAccelFinishM, kPi / 2, 20.0);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+}
+
+TEST(MissionComplete, AccelerationWithOdometryAfterTheGo)
+{
+  MissionCore mm = make("acceleration");
+  drive(mm);
+  EXPECT_EQ(mm.distance_driven(), 0.0);  // no pose yet
+  odom(mm, 3.0, 0.0);
+  mm.tick(0);
+  odom(mm, 3.0 + kAccelFinishM, 0.0, 0.0, 20.0);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+}
+
+TEST(MissionComplete, AccelerationBackwardsIsNegativeDistance)
+{
+  MissionCore mm = make("acceleration");
+  odom(mm, 0.0, 0.0);
+  drive(mm);
+  odom(mm, -kAccelFinishM * 2.0, 0.0, 0.0, 5.0);
+  mm.tick(0);
+  EXPECT_LT(mm.distance_driven(), 0.0);
+  EXPECT_FALSE(mm.complete());
+}
+
+TEST(MissionComplete, AutocrossLapBrakesBeforeFinished)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  odom(mm, 0.0, 0.0, 0.0, 5.0);
+  mm.on_lap_complete(true);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  odom(mm, 1.0, 0.0);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+}
+
+TEST(MissionComplete, AccelerationFinishStaysPutAfterAnEmergencyRestart)
+{
+  MissionCore mm = make("acceleration");
+  odom(mm, -2.0, 0.0);
+  drive(mm);
+  odom(mm, 40.0, 0.0, 0.0, 10.0);
+  mm.on_emergency(true);
+  mm.tick(0);
+  mm.on_reset(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::OFF);
+  drive(mm);  // re-armed with the car stopped mid-course
+  odom(mm, -2.0 + kAccelFinishM - 0.1, 0.0, 0.0, 10.0);
+  mm.tick(0);
+  EXPECT_FALSE(mm.complete());
+  odom(mm, -2.0 + kAccelFinishM + 0.1, 0.0, 0.0, 10.0);
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());  // the physical finish, not 75 m past x = 40
+}
+
+TEST(MissionComplete, ResetClearsCompletion)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  odom(mm, 0.0, 0.0, 0.0, 5.0);
+  mm.on_lap_complete(true);
+  mm.tick(0);
+  mm.on_emergency(true);
+  mm.tick(0);
+  mm.on_reset(true);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::OFF);
+  EXPECT_FALSE(mm.complete());
+  EXPECT_FALSE(mm.lap_complete());
+  EXPECT_FALSE(mm.path_available());
+}
+
+TEST(MissionComplete, InspectionCompletesAfter28Seconds)
+{
+  MissionCore mm = make("inspection");
+  mm.on_centerline(1);
+  mm.tick(1 * kS);
+  mm.tick(2 * kS);
+  ASSERT_EQ(mm.state(), State::DRIVING);
+  mm.tick(30 * kS - 1);
+  EXPECT_FALSE(mm.complete());
+  mm.tick(30 * kS);
+  EXPECT_TRUE(mm.complete());
+  EXPECT_EQ(mm.state(), State::FINISHED);  // standing still all along
+}
+
+TEST(MissionComplete, EbsTestAndManualNeverComplete)
+{
+  for (const char * mission : {"ebs_test", "manual"}) {
+    MissionCore mm = make(mission);
+    drive(mm);
+    mm.on_lap_complete(true);
+    odom(mm, kAccelFinishM + 1.0, 0.0);
+    mm.tick(100 * kS);
+    EXPECT_FALSE(mm.complete()) << mission;
+    EXPECT_EQ(mm.state(), State::DRIVING) << mission;
+  }
+}
+
+TEST(MissionComplete, FinishedIsTerminal)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  mm.on_lap_complete(true);
+  mm.tick(0);
+  ASSERT_EQ(mm.state(), State::FINISHED);
+  mm.on_emergency(true);
+  mm.on_reset(true);
+  mm.on_go(true);
+  const Tick tick = mm.tick(0);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+  EXPECT_TRUE(tick.complete);
+  EXPECT_EQ(tick.state_num, 3.0);
+  EXPECT_TRUE(tick.notes.empty());
+}
+
+TEST(MissionComplete, SpeedCountsBothComponents)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  mm.on_lap_complete(true);
+  mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.4, 0.4);  // 0.57 m/s, though each is 0.4
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  mm.on_odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.3, 0.3);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+}
+
+TEST(MissionComplete, StoppedMeansBelowHalfAMetrePerSecond)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  mm.on_lap_complete(true);
+  odom(mm, 0.0, 0.0, 0.0, kStoppedMps);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::DRIVING);
+  odom(mm, 0.0, 0.0, 0.0, -0.2);  // reversing slowly is stopped enough
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::FINISHED);
+}
+
+TEST(MissionComplete, ANanSpeedNeverFinishes)
+{
+  MissionCore mm = make("autocross");
+  drive(mm);
+  mm.on_lap_complete(true);
+  odom(mm, 0.0, 0.0, 0.0, std::numeric_limits<double>::quiet_NaN());
+  mm.tick(0);
+  EXPECT_TRUE(mm.complete());
+  EXPECT_EQ(mm.state(), State::DRIVING);
+}
+
+TEST(MissionComplete, YawComesFromTheWholeQuaternion)
+{
+  // A quaternion with x and y set (a pitched car) still reads its yaw.
+  EXPECT_NEAR(yaw_from_quaternion(0.0, 0.0, std::sin(0.4), std::cos(0.4)), 0.8, 1e-15);
+  EXPECT_EQ(yaw_from_quaternion(0.0, 0.0, 0.0, 1.0), 0.0);
+  EXPECT_NEAR(yaw_from_quaternion(0.0, 0.0, 1.0, 0.0), kPi, 1e-15);
+}
+
+// ----- test_safety_settle.py -----
+
+class SafetySettle : public ::testing::Test
+{
+protected:
+  static MissionCore make_settle(bool require)
+  {
+    MissionConfig config;
+    config.require_safety_heartbeat = require;
+    config.safety_settle_s = 2.0;
+    return MissionCore(config);
+  }
+
+  void beat(MissionCore & core, double until_s, std::int64_t step_ns = 50'000'000)
+  {
+    while (clock_ < std::llround(until_s * kS)) {
+      clock_ += step_ns;
+      core.on_heartbeat(clock_);
+    }
+  }
+
+  std::int64_t clock_ = 100 * kS;
+};
+
+TEST_F(SafetySettle, WithoutSafetyReadyFollowsThePath)
+{
+  MissionCore mm = make_settle(false);
+  mm.on_centerline(1);
+  mm.tick(0);
+  EXPECT_EQ(mm.state(), State::READY);
+}
+
+TEST_F(SafetySettle, NoHeartbeatKeepsTheCarOff)
+{
+  // A safety check that never passes must hold OFF, never arm and trip.
+  MissionCore mm = make_settle(true);
+  mm.on_centerline(1);
+  for (int i = 0; i < 50; ++i) {
+    clock_ += kS / 10;
+    mm.tick(clock_);
+  }
+  EXPECT_EQ(mm.state(), State::OFF);
+}
+
+TEST_F(SafetySettle, ReadyOnlyAfterTheSettleTime)
+{
+  MissionCore mm = make_settle(true);
+  mm.on_centerline(1);
+  beat(mm, 101.5);
+  mm.tick(clock_);
+  EXPECT_EQ(mm.state(), State::OFF);
+  beat(mm, 102.1);
+  mm.tick(clock_);
+  EXPECT_EQ(mm.state(), State::READY);
+}
+
+TEST_F(SafetySettle, AGapRestartsTheSettleTime)
+{
+  // A sensor that drops out during startup stops the heartbeat; the wait
+  // starts over rather than arming into the next dropout.
+  MissionCore mm = make_settle(true);
+  mm.on_centerline(1);
+  beat(mm, 101.9);
+  clock_ += std::llround((kHeartbeatGapS + 0.1) * kS);
+  mm.on_heartbeat(clock_);
+  beat(mm, static_cast<double>(clock_) / kS + 1.5);
+  mm.tick(clock_);
+  EXPECT_EQ(mm.state(), State::OFF);
+  beat(mm, static_cast<double>(clock_) / kS + 0.6);
+  mm.tick(clock_);
+  EXPECT_EQ(mm.state(), State::READY);
+}
+
+TEST_F(SafetySettle, AStaleHeartbeatDoesNotCount)
+{
+  // Settled once, then silent: the check is live, not a memory.
+  MissionCore mm = make_settle(true);
+  mm.on_centerline(1);
+  beat(mm, 102.5);
+  clock_ += std::llround((kHeartbeatGapS + 0.1) * kS);
+  mm.tick(clock_);
+  EXPECT_EQ(mm.state(), State::OFF);
+}
+
+TEST_F(SafetySettle, WaitingIsLoggedOnce)
+{
+  MissionCore mm = make_settle(true);
+  mm.on_centerline(1);
+  std::vector<std::pair<Note::Level, std::string>> notes;
+  for (int i = 0; i < 5; ++i) {
+    clock_ += kS / 10;
+    for (auto & note : texts(mm.tick(clock_).notes)) {
+      notes.push_back(std::move(note));
+    }
+  }
+  EXPECT_EQ(
+    notes, (std::vector<std::pair<Note::Level, std::string>>{
+             {Note::Level::INFO, "Waiting for a steady safety heartbeat before READY"}}));
+}
+
+TEST_F(SafetySettle, SettledWithoutAPathStaysOff)
+{
+  MissionCore mm = make_settle(true);
+  beat(mm, 103.0);
+  mm.tick(clock_);
+  EXPECT_EQ(mm.state(), State::OFF);
+  mm.on_centerline(1);
+  mm.tick(clock_);
+  EXPECT_EQ(mm.state(), State::READY);
+}
+
+TEST_F(SafetySettle, TheGapAndSettleLimitsAreInclusive)
+{
+  // A beat exactly the gap after the last one keeps the run going, and the
+  // run counts from exactly the settle time.
+  MissionCore mm = make_settle(true);
+  mm.on_heartbeat(0);
+  mm.on_heartbeat(250'000'000);
+  EXPECT_FALSE(mm.safety_settled(250'000'000));
+  for (std::int64_t t = 500'000'000; t <= 2 * kS; t += 250'000'000) {
+    mm.on_heartbeat(t);
+  }
+  EXPECT_TRUE(mm.safety_settled(2 * kS));
+  EXPECT_TRUE(mm.safety_settled(2 * kS + 250'000'000));
+  EXPECT_FALSE(mm.safety_settled(2 * kS + 250'000'001));
+}
+
+TEST_F(SafetySettle, WaitingIsLoggedAgainAfterAReset)
+{
+  MissionCore mm = make_settle(true);
+  mm.on_centerline(1);
+  EXPECT_EQ(mm.tick(clock_).notes.size(), 1U);
+  beat(mm, 103.0);
+  mm.tick(clock_);
+  ASSERT_EQ(mm.state(), State::READY);
+  mm.on_emergency(true);
+  mm.tick(clock_);
+  mm.on_reset(true);
+  mm.tick(clock_);
+  ASSERT_EQ(mm.state(), State::OFF);
+  // Silent since: the next wait is logged again.
+  mm.on_centerline(1);
+  clock_ += kS;
+  EXPECT_EQ(
+    texts(mm.tick(clock_).notes),
+    (std::vector<std::pair<Note::Level, std::string>>{
+      {Note::Level::INFO, "Waiting for a steady safety heartbeat before READY"}}));
+}
+
+// ----- test_skidpad_completion.py -----
+
+constexpr double kCenterSeparation = 18.25;
+constexpr double kMidRadius = (kInnerRadius + kOuterRadius) / 2.0;
+const Pose kLayout{12.0, -40.0, 2.2};
+
+class Skidpad : public ::testing::Test
+{
+protected:
+  Skidpad() : mission_(make("skidpad")) {}
+
+  void layout()
+  {
+    mission_.on_layout(
+      kLayout.x, kLayout.y, 0.0, 0.0, std::sin(kLayout.yaw / 2), std::cos(kLayout.yaw / 2));
+  }
+
+  // Report a layout-frame pose, as the EKF would in the map frame; the
+  // stand-in route counts the same pose if there is one.
+  std::vector<Note> pose(double x, double y, double yaw, double speed = 5.0)
+  {
+    const double c = std::cos(kLayout.yaw);
+    const double s = std::sin(kLayout.yaw);
+    const double mx = kLayout.x + c * x - s * y;
+    const double my = kLayout.y + s * x + c * y;
+    const double heading = yaw + kLayout.yaw;
+    if (route_) {
+      const Pose local = to_layout(Pose{mx, my, heading}, kLayout);
+      route_->update(local.x, local.y, local.yaw);
+    }
+    return mission_.on_odom(
+      mx, my, 0.0, 0.0, std::sin(heading / 2), std::cos(heading / 2), speed, 0.0);
+  }
+
+  void drive_now()
+  {
+    mission_.on_centerline(1);
+    mission_.tick(0);
+    mission_.tick(0);
+    ASSERT_EQ(mission_.state(), State::DRIVING);
+  }
+
+  void entry()
+  {
+    for (const double y : {-3.0, -1.0, -0.1, 0.1, 1.0}) {
+      pose(0.0, y, kPi / 2);
+      mission_.tick(0);
+    }
+  }
+
+  // One circle from the line back over it, or steps first to last of it.
+  void lap(bool right, int first = 1, int last = 120, double speed = 5.0)
+  {
+    const double sign = right ? 1.0 : -1.0;
+    for (int i = first; i <= last; ++i) {
+      const double a = 2 * kPi * i / 120 + 0.02;
+      pose(
+        sign * (kCenterSeparation / 2 - kMidRadius * std::cos(a)), kMidRadius * std::sin(a),
+        kPi / 2 - sign * a, speed);
+      mission_.tick(0);
+    }
+  }
+
+  std::vector<std::string> laps() const
+  {
+    const auto & counted = mission_.skidpad_laps().laps();
+    return {counted.begin(), counted.end()};
+  }
+
+  MissionCore mission_;
+  std::optional<SkidpadLaps> route_;
+};
+
+TEST_F(Skidpad, CompletesOnTheCrossingThatEndsTheFourthLap)
+{
+  layout();
+  drive_now();
+  entry();
+  for (const bool right : {true, true, false, false}) {
+    EXPECT_FALSE(mission_.complete());
+    lap(right);
+  }
+  EXPECT_TRUE(mission_.complete());
+  EXPECT_EQ(mission_.state(), State::DRIVING);  // still moving: brake, then FINISHED
+  pose(0.0, 3.0, kPi / 2, 0.2);
+  mission_.tick(0);
+  EXPECT_EQ(mission_.state(), State::FINISHED);
+}
+
+TEST_F(Skidpad, WrongOrderNeverCompletes)
+{
+  layout();
+  drive_now();
+  entry();
+  for (const bool right : {true, false, true, false, false, false}) {
+    lap(right);
+  }
+  EXPECT_FALSE(mission_.skidpad_laps().failed().empty());
+  EXPECT_FALSE(mission_.complete());
+  pose(0.0, 3.0, kPi / 2, 0.0);
+  mission_.tick(0);
+  EXPECT_EQ(mission_.state(), State::DRIVING);
+}
+
+TEST_F(Skidpad, NoCountWithoutALayoutOrBeforeDriving)
+{
+  // Laps driven before the planner has a layout, or before DRIVING, count
+  // for nothing.
+  entry();
+  lap(true);
+  EXPECT_FALSE(mission_.skidpad_laps().started());
+  layout();
+  entry();
+  EXPECT_FALSE(mission_.skidpad_laps().started());
+  drive_now();
+  entry();
+  EXPECT_TRUE(mission_.skidpad_laps().started());
+  EXPECT_TRUE(laps().empty());
+}
+
+TEST_F(Skidpad, ALapCompleteFromMetricsDoesNotFinishSkidpad)
+{
+  layout();
+  drive_now();
+  mission_.on_lap_complete(true);
+  mission_.tick(0);
+  EXPECT_FALSE(mission_.complete());
+}
+
+TEST_F(Skidpad, ResetAfterAnEmergencyKeepsTheCount)
+{
+  // The planner keeps its place on the route across a reset, so the count
+  // does too.
+  layout();
+  drive_now();
+  entry();
+  lap(true);
+  ASSERT_EQ(laps(), std::vector<std::string>{"right"});
+  mission_.on_emergency(true);
+  mission_.tick(0);
+  ASSERT_EQ(mission_.state(), State::EMERGENCY);
+  mission_.on_reset(true);
+  mission_.tick(0);
+  EXPECT_EQ(mission_.state(), State::OFF);
+  EXPECT_EQ(laps(), std::vector<std::string>{"right"});
+  EXPECT_TRUE(mission_.skidpad_laps().started());
+}
+
+TEST_F(Skidpad, ATripAndResetMidSequenceFinishesWithThePlannerRoute)
+{
+  // The planner's route counts every pose with SkidpadLaps; stand one in.
+  route_.emplace();
+  layout();
+  drive_now();
+  entry();
+  lap(true);
+  lap(true, 1, 50);
+  // Safety trips half way round the second right lap; the car brakes on.
+  mission_.on_emergency(true);
+  mission_.tick(0);
+  ASSERT_EQ(mission_.state(), State::EMERGENCY);
+  lap(true, 51, 60, 1.0);
+  lap(true, 60, 60, 0.0);
+  mission_.on_reset(true);
+  mission_.tick(0);
+  ASSERT_EQ(mission_.state(), State::OFF);
+  drive_now();
+  // The car drives on along the route from where it stopped.
+  lap(true, 61);
+  EXPECT_EQ(laps(), (std::vector<std::string>{"right", "right"}));
+  EXPECT_EQ(route_->laps().size(), 2U);
+  for (const bool right : {false, false}) {
+    EXPECT_FALSE(mission_.complete());
+    lap(right);
+  }
+  EXPECT_TRUE(route_->complete());
+  EXPECT_TRUE(mission_.complete());
+  pose(0.0, 3.0, kPi / 2, 0.2);
+  mission_.tick(0);
+  EXPECT_EQ(mission_.state(), State::FINISHED);
+}
+
+TEST_F(Skidpad, NotesNameTheStartEachLapAndAFailure)
+{
+  layout();
+  drive_now();
+  std::vector<Note> notes;
+  const auto add = [&notes](std::vector<Note> more) {
+    for (auto & note : more) {
+      notes.push_back(std::move(note));
+    }
+  };
+  for (const double y : {-1.0, 1.0}) {
+    add(pose(0.0, y, kPi / 2));
+  }
+  for (const double sign : {1.0, -1.0}) {
+    for (int i = 1; i <= 120; ++i) {
+      const double a = 2 * kPi * i / 120 + 0.02;
+      add(pose(
+        sign * (kCenterSeparation / 2 - kMidRadius * std::cos(a)), kMidRadius * std::sin(a),
+        kPi / 2 - sign * a));
+    }
+  }
+  EXPECT_EQ(
+    texts(notes),
+    (std::vector<std::pair<Note::Level, std::string>>{
+      {Note::Level::INFO, "Skidpad: crossed the timing line, laps start"},
+      {Note::Level::INFO, "Skidpad: lap 1 done, right"},
+      {Note::Level::INFO, "Skidpad: lap 2 done, left"},
+      {Note::Level::ERROR,
+       "Skidpad: lap 2 went left, the sequence needs right; this run cannot complete"},
+    }));
+}
+
+TEST_F(Skidpad, LayoutReadsTheQuaternionYaw)
+{
+  layout();
+  ASSERT_TRUE(mission_.skidpad_layout());
+  EXPECT_EQ(mission_.skidpad_layout()->x, kLayout.x);
+  EXPECT_EQ(mission_.skidpad_layout()->y, kLayout.y);
+  EXPECT_NEAR(mission_.skidpad_layout()->yaw, kLayout.yaw, 1e-12);
+}
+
+TEST(SkidpadOtherMissions, OnlySkidpadCounts)
+{
+  // The same laps under autocross leave the counter untouched.
+  MissionCore mm = make("autocross");
+  mm.on_layout(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+  drive(mm);
+  EXPECT_TRUE(
+    mm.on_odom(0.0, -1.0, 0.0, 0.0, std::sin(kPi / 4), std::cos(kPi / 4), 5.0, 0.0).empty());
+  EXPECT_TRUE(
+    mm.on_odom(0.0, 1.0, 0.0, 0.0, std::sin(kPi / 4), std::cos(kPi / 4), 5.0, 0.0).empty());
+  EXPECT_FALSE(mm.skidpad_laps().started());
+}
+
+}  // namespace
+}  // namespace lhr_mission_manager

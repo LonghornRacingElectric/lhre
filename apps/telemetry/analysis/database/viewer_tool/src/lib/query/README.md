@@ -18,7 +18,10 @@ Artemis channel discovery and historical selection use deployed catalog metadata
 the generated local storage contract remains a default width hint, not discovery.
 
 Set `QUERY_GATEWAY_URL` (default `http://127.0.0.1:8090`) and `QUERY_API_TOKEN` in
-the viewer server environment. The public query routes require a signed-in
+the viewer server environment. `setup.ts` holds the error text for a missing
+token, a gateway that does not answer and a gateway that refuses the token. Each
+message gives the next step. A gateway 401 becomes a viewer 502 with code
+`gateway_token_mismatch`, because the browser cannot fix it by a new sign-in. The public query routes require a signed-in
 viewer session or a matching bearer token. Internal analysis calls attach that
 token on the server. Service credentials never reach browser bundles.
 

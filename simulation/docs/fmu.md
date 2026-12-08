@@ -34,7 +34,10 @@ It does not copy or reimplement upstream compiler/runtime corrections.
 
 The exporter uses OpenModelica 1.27.1, CMake and the container's C compiler.
 It produces FMI 2.0 co-simulation with CVODE, not fixed-step Euler. Each build
-stage has the upstream 3600 s timeout. Output includes:
+stage has the upstream 3600 s timeout. On a 4-vCPU x86 cloud VM, `make fmu`
+took 576 s after the image was built
+([FMU real-time test](../../autonomy/testing/2026-12-03-fmu-realtime/README.md)).
+Output includes:
 
 - `OrionFMI.fmu`, compiled for the build container's Linux CPU architecture.
 - `provenance.json`, schema `lhre.fmu.v1`, with artifact, canonical vehicle,
