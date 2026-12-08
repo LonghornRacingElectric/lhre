@@ -166,14 +166,16 @@ consecutive left/right pairs. Closed courses retain their inner island;
 open courses include start/end caps. This supports the ordered generated
 courses, not arbitrary SDF meshes or crossed/branching boundary layouts.
 
-A conservative rectangle encloses the YAML chassis box and all steering
-orientations of the YAML wheel envelopes. Its origin follows `base_link`
+A conservative rectangle encloses the YAML body box (Orion's sprung body
+from the CAD, see [lhr_vehicle](../lhr_vehicle/README.md#body-box)) and all
+steering orientations of the YAML wheel envelopes. Its origin follows `base_link`
 (the rear axle); its nose is not centered on the odometry position. Checking
 all corners plus boundary-segment intersections catches a side, nose or
 wheel extending outside even when the rear axle has low CTE. Space between
 collision solids is included, so this can reject a geometric near miss that
-separate 3D solids would allow. The YAML contains assumed dimensions; this
-is not a measured physical car envelope.
+separate 3D solids would allow. The body box is the car's bounding box,
+not its shape, so a cone near a corner of the box can count as a hit that
+the real body would miss.
 
 For continuous observations, the sweep interpolates XY and shortest-angle
 yaw. Translation plus maximum corner travel per step is bounded by 0.05 m.

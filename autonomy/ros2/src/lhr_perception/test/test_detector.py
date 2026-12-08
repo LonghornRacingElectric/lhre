@@ -192,3 +192,19 @@ def test_nonfinite_returns_do_not_poison_clustering(detector):
     detector._process()
     assert len(detector._cone_map) == 1
     assert np.isfinite(detector._cone_map).all()
+
+
+def test_orions_nose_and_front_wing_are_part_of_the_car(detector):
+    # A Mid-360 that sees its own car (lhr_lidar_sim's self-occlusion): returns
+    # on the nose and the front wing tips, 2.1 to 2.55 m ahead of base_link
+    # in the CAD, must not become cones. A cone farther out still must.
+    mount = mount_transform()
+    detector._tf_buffer.set_transform(mount, 'test')
+    detector._odom_cb(odometry())
+    car = [[2.50, 0.0, 0.30], [2.20, 0.0, 0.40], [2.15, 0.67, 0.20], [2.15, -0.67, 0.20]]
+    cone = [[5.0, 1.8, 0.25]]
+    detector._cloud_cb(cloud_in_sensor(car + cone, mount))
+    detector._process()
+    assert len(detector._cone_map) == 1
+    expected = Rotation.from_euler('z', 0.7).apply([5.0, 1.8, 0.25])[:2] + [3., -2.]
+    assert detector._cone_map[0][:2] == pytest.approx(expected, abs=1e-5)
