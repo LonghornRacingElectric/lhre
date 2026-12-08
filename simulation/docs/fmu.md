@@ -32,6 +32,25 @@ binding wrapper for driver commands, rear-axle state, chassis IMU and four hub s
 upstream `Tests/modelica_fmu_export.py` public `export_fmu` function.
 It does not copy or reimplement upstream compiler/runtime corrections.
 
+The wrapper also exports the values that the autonomy viewer needs to move
+the car body and wheels
+([#454](https://github.com/LonghornRacingElectric/lhre/issues/454)). They
+are read-only and do not change the model:
+
+| Output | Unit | Value |
+| --- | --- | --- |
+| `pitch` | rad | Body pitch, `-asin` of the forward axis's vertical component. Positive is nose down, as in ROS. It pairs with the existing `roll` output |
+| `heave` | m | Height of the rear-axle reference point minus its design height, `rearReferenceZ` |
+| `wheelSpinAngleFL` to `RR` | rad | Hub flange angle, the integral of `wheelSpeedFL` to `RR`. It increases when the wheel rolls forward |
+| `springLengthFL` to `RR` | m | Spring length at each corner, from the chassis signals |
+
+The wrapper exports spring length, not travel. Travel needs a reference
+length, and the length at rest depends on where the solver settles the car.
+The autonomy plant measures travel from the first accepted sample. Roll,
+pitch and heave together with the rear-axle pose give the body pose: roll
+and pitch turn the body about the rear-axle reference point, and heave
+lifts that point.
+
 The exporter uses OpenModelica 1.27.1, CMake and the container's C compiler.
 It produces FMI 2.0 co-simulation with CVODE, not fixed-step Euler. Each build
 stage has the upstream 3600 s timeout. On a 4-vCPU x86 cloud VM, `make fmu`
