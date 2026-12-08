@@ -332,6 +332,35 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     up_pm2_component viewer "$viewer_dir" 1
     [[ "$(cat "$next_dir/BUILD_ID")" == new && ! -e "$next_dir/static" && ! -e "$viewer_dir/.next.prev" ]]
 
+    # A signal during the build (Ctrl-C, a dropped SSH session) also puts the
+    # old build back. The model build deletes .next, then signals the shell
+    # that runs the deploy, the parent of the build's subshell.
+    for signal in INT TERM HUP; do
+        rm -rf "$next_dir" "$viewer_dir/.next.prev"
+        mkdir -p "$next_dir/static"
+        echo old > "$next_dir/BUILD_ID" && echo old > "$next_dir/static/chunk.js"
+        calls="$fixture/viewer calls after $signal"
+        npm() {
+            [[ "$*" == "run build" ]] || return 0
+            find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
+            echo new > "$next_dir/BUILD_ID"
+            local build_shell=$BASHPID
+            kill -s "$signal" "$(ps -o ppid= -p "$build_shell" | tr -d ' ')"
+            # The build itself succeeds, so only the trap can restore.
+            return 0
+        }
+        pm2() { echo "pm2 $1" >> "$calls"; }
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a $signal during the build must fail the viewer deploy" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Restored the previous viewer build"* && "$output" != *"build failed"* ]]
+        [[ "$(cat "$next_dir/BUILD_ID")" == old && "$(cat "$next_dir/static/chunk.js")" == old ]]
+        [[ ! -e "$viewer_dir/.next.prev" && ! -e "$calls" ]]
+    done
+    pm2() { echo "pm2 $1" >> "$calls"; }
+    echo new > "$next_dir/BUILD_ID"
+
     # A failed backup copy stops before the build and leaves .next as it was.
     calls="$fixture/viewer calls after copy"
     npm() { echo "npm $*" >> "$calls"; }

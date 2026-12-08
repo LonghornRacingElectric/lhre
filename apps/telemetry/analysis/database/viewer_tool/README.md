@@ -429,7 +429,8 @@ the running viewer uses. It runs `tsc` with `tsconfig.deploy-check.json`,
 which leaves out the live build's `.next/types`. Those files may name routes
 that the new code removed. It also copies the
 old build to `.next.prev` before `npm run build`. If the build fails for any
-other reason, it puts the old build back.
+other reason, or Ctrl-C or a dropped SSH session stops it, it puts the old
+build back.
 
 Do not commit a `.env` file in this directory. Next.js loads it before
 `next.config.ts` loads the repository-root `.env`, so its values replace the

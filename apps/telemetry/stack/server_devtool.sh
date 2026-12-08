@@ -413,18 +413,31 @@ build_keeping_previous() {  # build_keeping_previous <dir>
             cp -a "$entry" "$prev/" || { err "Cannot back up the viewer build"; rm -rf "$prev"; return 1; }
         done < <(find "$next" -mindepth 1 -maxdepth 1 ! -name cache -print0)
     fi
+    # Ctrl-C or a dropped SSH session stops this script before the failure
+    # branch below. `next build` has then already deleted the live build, so
+    # restore it from the trap too. The traps run while this function waits
+    # for the build, so they can read its local variables.
+    trap 'restore_previous_build "$next" "$prev"; exit 130' INT
+    trap 'restore_previous_build "$next" "$prev"; exit 143' TERM
+    trap 'restore_previous_build "$next" "$prev"; exit 129' HUP
     if ( cd "$dir" && npm run build ); then
+        trap - INT TERM HUP
         rm -rf "$prev"
         return 0
     fi
+    trap - INT TERM HUP
     err "viewer build failed"
-    if [[ -d "$prev" ]]; then
-        find "$next" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} + 2>/dev/null
-        mkdir -p "$next"
-        find "$prev" -mindepth 1 -maxdepth 1 -exec mv {} "$next/" \; && rmdir "$prev" \
-            && warn "Restored the previous viewer build. The running viewer is unchanged."
-    fi
+    restore_previous_build "$next" "$prev"
     return 1
+}
+
+restore_previous_build() {  # restore_previous_build <.next> <.next.prev>
+    local next="$1" prev="$2"
+    [[ -d "$prev" ]] || return 0
+    find "$next" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} + 2>/dev/null
+    mkdir -p "$next"
+    find "$prev" -mindepth 1 -maxdepth 1 -exec mv {} "$next/" \; && rmdir "$prev" \
+        && warn "Restored the previous viewer build. The running viewer is unchanged."
 }
 
 up_pm2_component() {  # up_pm2_component <name> <dir> <build>

@@ -38,10 +38,11 @@ and then `docker compose up --no-build`. Logsync and the PM2 viewer retain their
 existing non-Bazel workflows. `build viewer` runs `npm run lint` and
 `tsc --noEmit` before `npm run build`, because `next build` deletes the
 live build before its own checks. It also copies the old build to
-`.next.prev` and puts it back if `npm run build` fails. In both cases, the
-running viewer does not change. If `.next.prev` is left over from an
-interrupted build, `build viewer` stops and keeps it, because it may hold the
-last good build. The Linux devtool is authoritative for the new
+`.next.prev` and puts it back if `npm run build` fails, or if Ctrl-C or a
+dropped SSH session (INT, TERM or HUP) stops the build. In all these cases,
+the running viewer does not change. A `kill -9` or a power loss cannot run
+the restore. If `.next.prev` is left over from such a stop, `build viewer`
+stops and keeps it, because it may hold the last good build. The Linux devtool is authoritative for the new
 image path; the Windows script has not yet been ported to the Bazel loader.
 The devtool explicitly passes the repository-root `.env` to Compose for
 variable interpolation, including database passwords and Grafana URL settings;
