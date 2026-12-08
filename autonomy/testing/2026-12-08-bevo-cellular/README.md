@@ -121,7 +121,8 @@ The read-only checks are:
 
 None of them sends a CAN frame or changes the modem.
 
-Gray wrote the start and end of each run to `markers.txt` on hil. The flood
+The team at the car called the start and end of each run, and each time went
+into `markers.txt` on hil. The flood
 script writes its own markers. `mark.sh` does the same for later runs.
 `report.py` reads all of it and makes every table and figure below.
 
@@ -352,6 +353,12 @@ The ping log adds a second outage, from 15:51:47 to 15:56:04. The data does
 not show its cause. Its rejoin looks the same as the rejoin after the 15:18
 boot.
 
+BEVO lost power again at about 16:04 and did not come back. Tailscale last
+saw it then. The team confirmed that this was a failure of Orion's
+low-voltage (LV) system, which ended testing for the day. BEVO runs from LV,
+so each BEVO power loss is also an LV power loss. The cause of the LV
+failure was not known when this was written.
+
 The clock does not change these results. hil timestamps the ping log and
 the markers, and `netprobe.py` uses only time differences on BEVO. BEVO's
 own logger CSVs contain the clock step.
@@ -410,8 +417,8 @@ own logger CSVs contain the clock step.
 - Test a rate cap on BEVO (for example with `tc`) during a flood. Check that
   the ping RTT stays near 46 ms.
 - Try a Tailscale peer relay or a direct path, and repeat the TCP test.
-- Find the cause of the 15:51 outage and of the short boots. Check the power
-  feed to BEVO.
+- Find the cause of the 15:51 outage and of the short boots. Compare their
+  times with the 16:04 LV failure, and check the power feed to BEVO.
 - Check the CAN drops just after boot. Repeat the CPU check with the
   steering motor's frames on the bus.
 - Check the second antenna port and its SMA connector.
