@@ -166,16 +166,20 @@ consecutive left/right pairs. Closed courses retain their inner island;
 open courses include start/end caps. This supports the ordered generated
 courses, not arbitrary SDF meshes or crossed/branching boundary layouts.
 
-A conservative rectangle encloses the YAML body box (Orion's sprung body
-from the CAD, see [lhr_vehicle](../lhr_vehicle/README.md#body-box)) and all
-steering orientations of the YAML wheel envelopes. Its origin follows `base_link`
-(the rear axle); its nose is not centered on the odometry position. Checking
-all corners plus boundary-segment intersections catches a side, nose or
-wheel extending outside even when the rear axle has low CTE. Space between
-collision solids is included, so this can reject a geometric near miss that
-separate 3D solids would allow. The body box is the car's bounding box,
-not its shape, so a cone near a corner of the box can count as a hit that
-the real body would miss.
+The footprint is the union of two conservative rectangles
+(`footprint_model` `body_and_wheel_boxes_v2`). One is the YAML body box,
+Orion's sprung body from the CAD (see
+[lhr_vehicle](../lhr_vehicle/README.md#body-box)), from the rearmost point
+to the nose and 0.6976 m to each side. The other holds the YAML wheel
+envelopes at every steering angle, 0.824 m to each side. One rectangle
+around both would give the 2.55 m nose the wheels' width. Their origin
+follows `base_link` (the rear axle); the nose is not centered on the
+odometry position. Checking all corners plus boundary-segment intersections
+catches a side, nose or wheel extending outside even when the rear axle has
+low CTE. Space between collision solids is included, so this can reject a
+geometric near miss that separate 3D solids would allow. The body box is the
+car's bounding box, not its shape, so a cone near a corner of the box can
+count as a hit that the real body would miss.
 
 For continuous observations, the sweep interpolates XY and shortest-angle
 yaw. Translation plus maximum corner travel per step is bounded by 0.05 m.
@@ -199,7 +203,8 @@ Gazebo force-sensor events or a count of cones physically knocked down.
 closure, the vehicle envelope and sweep resolution. `footprint_model` and
 `sweep_step_m` record the scoring convention. Existing `reference_sha256`
 continues to identify only the CTE centerline. Historical off-track/contact
-rows must be rebaselined against this convention.
+rows must be rebaselined against this convention. Rows from
+`body_wheel_envelope_v1` used one rectangle with a 1.87 m nose.
 
 `off_track_count` counts scored samples/intervals with an envelope excursion.
 `off_track_dist_m` conservatively includes the entire odometry chord for each
