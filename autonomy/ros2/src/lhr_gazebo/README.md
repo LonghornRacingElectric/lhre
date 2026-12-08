@@ -55,7 +55,7 @@ never routed through a fault.
 
 An artifact built before
 [#458](https://github.com/LonghornRacingElectric/lhre/pull/458) has roll but
-no pitch or heave, and the rig then stays planar, as it was before; the
+no pitch or heave, and the rig then stays planar, as it was before. The
 plant logs that once. `fmu_body_motion:=false` keeps the rig planar on any
 artifact, for comparisons, and both perception branches forward it to
 `sim_fmu` as a bool.
@@ -111,7 +111,7 @@ tools still use their ROS domain.
 | `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |
 | `fmu_startup_timeout_sec` | 60.0 | Total wall seconds for readiness and the first applied pose |
 | `fmu_step_timeout_sec` | 30.0 | Wall seconds allowed for a coordinated FMU state after startup |
-| `fmu_body_motion` | true | Move the rig and the Mid-360 caster with the body's roll, pitch and heave; false keeps them planar |
+| `fmu_body_motion` | true | Move the rig and the Mid-360 caster with the body's roll, pitch and heave. False keeps them planar |
 
 The internal `world_name` and `physics_step_sec` pose-node parameters come
 from the selected world, and `truth_topic` is always `/lhr/sim/body_pose`. The internal
@@ -494,7 +494,7 @@ standalone sensor also validates them. Flat ground and nominal upright cone
 includes are supported, not arbitrary obstacles or terrain.
 An explicit missing `world:=...` fails instead of falling back to another track.
 On the Gazebo plant with truth-mode odometry faults the caster reads the
-bridge's clean `/lhr/vehicle/odom_raw`; with EKF it reads
+bridge's clean `/lhr/vehicle/odom_raw`. With EKF it reads
 `/lhr/vehicle/odom_truth`. On the FMU it always reads `/lhr/sim/body_pose`.
 Only the driving odometry passes through the fault injector, so an odometry
 fault cannot remove cones from the synthetic sensor's input scene.
@@ -520,8 +520,8 @@ The following typed startup arguments affect only `lidar_source:=mid360`:
 | `mid360_return_profile` | `baseline` (`acceptance_overcast` is an empirical profile) |
 | `mid360_mount_x_m`, `_y_m`, `_z_m` | vehicle YAML, currently `(0.609, 0, 1.06)` m in `base_link` |
 | `mid360_mount_roll_rad`, `_pitch_rad`, `_yaw_rad` | vehicle YAML, currently `(π, 0.1222, 0)`: upside down, 7° nose down |
-| `mid360_self_occlusion` | `surface`: a beam that meets the car returns the car's surface; `drop` returns nothing; `none` passes through the car |
-| `mid360_self_occlusion_driver` | `false`; `true` also occludes with the seated driver from `lhr_vehicle`'s parts |
+| `mid360_self_occlusion` | `surface`: a beam that meets the car returns the car's surface. `drop` returns nothing, and `none` passes through the car |
+| `mid360_self_occlusion_driver` | `false`. `true` also occludes with the seated driver from `lhr_vehicle`'s parts |
 
 For example, `mid360_range_noise_std_m:=0 mid360_max_range_m:=30` starts the
 caster with ideal ranges limited to 30 m. The noise default shares the GPU

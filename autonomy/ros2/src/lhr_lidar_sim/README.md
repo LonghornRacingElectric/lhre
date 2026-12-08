@@ -115,7 +115,7 @@ Its internal read-only `world_sdf` selects the actual loaded world; empty
 
 World mode accepts flat ground and upright nominal cone includes. Unsupported
 obstacles, frames, transforms and scaling fail explicitly. Cone envelopes are
-ideal surfaces; terrain and real reflectivity are not modeled. The car's own
+ideal surfaces. Terrain and real reflectivity are not modeled. The car's own
 body is ([self-occlusion](#self-occlusion)).
 Gazebo launch preflights the same loader before starting processes. The caster
 always receives clean plant pose, including under injected driving-odometry faults.
@@ -125,7 +125,7 @@ Cloud and mount TF share the truth acquisition stamp. Duplicate stamps suppress
 extra scans and repeated mount TFs; a backward-time reset resumes both. The
 pose's height, roll and pitch are applied with the mount. On the FMU plant
 the launch feeds the caster the body pose (`/lhr/sim/body_pose`), so the
-cloud rolls, pitches and heaves with the body; Gazebo's own odometry is
+cloud rolls, pitches and heaves with the body. Gazebo's own odometry is
 planar. The mount TF stays at the design mount either way, as the real
 car's would.
 
@@ -164,9 +164,9 @@ car and the scene win.
 - `none` lets the beams through the car, the model before #460.
 
 At the autocross spawn, averaged over the whole table (40 frames, default
-noise): `none` gives 16,737 points per frame with 253 on cones; `surface`
-14,126 with 188 on cones and about 4,700 on the car; `drop` 9,474 with 188 on
-cones. The nose hides the ground and cones closer than 3 to 4 m straight
+noise), `none` gives 16,737 points per frame with 253 on cones. `surface`
+gives 14,126 with 188 on cones and about 4,700 on the car. `drop` gives 9,474
+with 188 on cones. The nose hides the ground and cones closer than 3 to 4 m straight
 ahead, and the hoop and rear bodywork hide the ground behind. About 91 car
 points per frame, the front wing and nose tip between 2.12 and 2.52 m ahead
 and 0.15 to 0.5 m up, lie inside the detector's height band but ahead of its
@@ -466,7 +466,7 @@ perception as cone labels. Material reflectivity is not modeled. Combine
 with `return_profile:=acceptance_overcast` to test the existing recording-
 informed cone dropout model; it is not a general weather simulation.
 
-Terrain remains flat and the kinematic stack's 3 DOF car stays level; only
+Terrain remains flat and the kinematic stack's 3 DOF car stays level. Only
 the Gazebo FMU stack rolls and pitches the caster with the body. Uneven
 ground, sensor vibration, sunlight interference and calibrated material
 intensity remain future work. These scenarios test robustness without

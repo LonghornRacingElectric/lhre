@@ -215,7 +215,7 @@ and the parts are not rebuilt, or if a part is edited by hand.
 
 Two other packages read `parts/`. `lhr_gazebo`'s FMU models draw every part
 but the driver on the sensor rig, so after a rebuild regenerate them
-([generated model](../../lhr_gazebo/README.md#generated-model)); its tests
+([generated model](../../lhr_gazebo/README.md#generated-model)). Its tests
 fail until then. `lhr_lidar_sim` casts its
 [self-occlusion](../../lhr_lidar_sim/README.md#self-occlusion) mask from
 them at startup.

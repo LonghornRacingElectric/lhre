@@ -464,13 +464,13 @@ the `body_roll`, `body_pitch` and `body_heave` values above
 (`body_pose.py`, which has no ROS). At rest it coincides with `base_link`, so
 a sensor mount from `vehicle.yaml` is also its mount on the body. Gazebo's
 sensor rig and the Mid-360 caster ride it
-([the sensor rig](../lhr_gazebo/README.md#the-sensor-rig)); odometry, TF and
+([the sensor rig](../lhr_gazebo/README.md#the-sensor-rig)). Odometry, TF and
 the estimator stay planar. Like the joints it is a topic, not TF.
 
 The body moves only when the artifact exports both `pitch` and `heave`.
 Without them, as on the 11/29 artifact, the pose stays planar even though
 `roll` is there, since a body that rolled but never pitched or heaved would
-be half a model; the node logs that once. `body_motion:=false` (launch
+be half a model. The node logs that once. `body_motion:=false` (launch
 argument `fmu_body_motion`) keeps it planar on any artifact. Provenance
 records the setting.
 
