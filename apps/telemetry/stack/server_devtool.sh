@@ -408,9 +408,14 @@ build_keeping_previous() {  # build_keeping_previous <dir>
         return 1
     fi
     if [[ -d "$next" ]]; then
-        mkdir -p "$prev" || return 1
+        # .next is still whole during the copy. A stop here must remove the
+        # partial backup, or the leftover guard blocks every later build.
+        trap 'rm -rf "$prev"; exit 130' INT
+        trap 'rm -rf "$prev"; exit 143' TERM
+        trap 'rm -rf "$prev"; exit 129' HUP
+        mkdir -p "$prev" || { trap - INT TERM HUP; return 1; }
         while IFS= read -r -d '' entry; do
-            cp -a "$entry" "$prev/" || { err "Cannot back up the viewer build"; rm -rf "$prev"; return 1; }
+            cp -a "$entry" "$prev/" || { err "Cannot back up the viewer build"; rm -rf "$prev"; trap - INT TERM HUP; return 1; }
         done < <(find "$next" -mindepth 1 -maxdepth 1 ! -name cache -print0)
     fi
     # Ctrl-C or a dropped SSH session stops this script before the failure

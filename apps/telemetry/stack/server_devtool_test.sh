@@ -361,6 +361,25 @@ printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
     pm2() { echo "pm2 $1" >> "$calls"; }
     echo new > "$next_dir/BUILD_ID"
 
+    # A signal during the backup copy removes the partial backup and leaves
+    # .next as it was, so the next build is not blocked.
+    for signal in INT TERM HUP; do
+        calls="$fixture/viewer calls after copy $signal"
+        npm() { echo "npm $*" >> "$calls"; }
+        cp() { command cp "$@"; kill -s "$signal" "$BASHPID"; }
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a $signal during the backup must fail the viewer deploy" >&2
+            exit 1
+        fi
+        unset -f cp
+        [[ ! -e "$viewer_dir/.next.prev" && "$(cat "$next_dir/BUILD_ID")" == new ]]
+        [[ "$(cat "$next_dir/static/chunk.js")" == old ]]
+        if grep -q -e "run build" -e "pm2" "$calls"; then
+            echo "a $signal during the backup must not build or reload" >&2
+            exit 1
+        fi
+    done
+
     # A failed backup copy stops before the build and leaves .next as it was.
     calls="$fixture/viewer calls after copy"
     npm() { echo "npm $*" >> "$calls"; }

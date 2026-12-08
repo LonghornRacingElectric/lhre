@@ -40,8 +40,8 @@ existing non-Bazel workflows. `build viewer` runs `npm run lint` and
 live build before its own checks. It also copies the old build to
 `.next.prev` and puts it back if `npm run build` fails, or if Ctrl-C or a
 dropped SSH session (INT, TERM or HUP) stops the build. In all these cases,
-the running viewer does not change. A `kill -9` or a power loss cannot run
-the restore. If `.next.prev` is left over from such a stop, `build viewer`
+the running viewer does not change. A stop during the backup copy deletes the
+partial `.next.prev`. A `kill -9` or a power loss cannot run the restore. If `.next.prev` is left over from such a stop, `build viewer`
 stops and keeps it, because it may hold the last good build. The Linux devtool is authoritative for the new
 image path; the Windows script has not yet been ported to the Bazel loader.
 The devtool explicitly passes the repository-root `.env` to Compose for
