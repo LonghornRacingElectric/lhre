@@ -11,6 +11,11 @@ asset server, which a ``package://`` mesh cannot do.
 ``show_driver`` (default false) adds the seated driver: whether the car runs
 with someone in the seat is open (#449). It is read once, at startup, since
 the scene is sent once.
+
+Run it without ``use_sim_time``. It reads no clock: the TF carries each joint
+state's own stamp and the scene's stamp is zero. On sim time rclpy processes
+every ``/clock`` tick, and a slowed FMU run publishes about 600 a second,
+which cost the node half a core.
 """
 
 from array import array

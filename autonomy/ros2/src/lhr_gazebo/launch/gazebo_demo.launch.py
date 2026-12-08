@@ -808,12 +808,13 @@ def _launch_setup(context: LaunchContext):
         # parts (#454). Their meshes travel inside the message, so a recording
         # replays them with no asset server. On with or without Foxglove: the
         # gate and fault runners record the car but never open a viewer.
+        # No use_sim_time: the node reads no clock (its TF carries the joint
+        # states' stamps), and /clock at a slowed run's 600 Hz cost it half a core.
         viewer_nodes.append(Node(
             package='lhr_vehicle',
             executable='vehicle_scene',
             name='vehicle_scene',
             parameters=[{
-                'use_sim_time': True,
                 'show_driver': ParameterValue(LaunchConfiguration('show_driver'),
                                               value_type=bool),
             }],

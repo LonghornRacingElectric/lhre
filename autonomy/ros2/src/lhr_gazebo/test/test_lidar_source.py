@@ -262,17 +262,17 @@ def test_the_fmu_plant_always_draws_the_moving_parts(
     assert all(selected[name] == config for name, config in baseline.items())
     scene = baseline['vehicle_scene']
     assert (scene['package'], scene['executable']) == ('lhr_vehicle', 'vehicle_scene')
-    # The sim clock, and the driver, off unless asked for (#449).
+    # The driver is off unless asked for (#449). No sim clock: the node reads
+    # no time, and processing /clock at 600 Hz cost it half a core.
     show = driver == 'true'
-    assert list(scene['parameters']) == [{'use_sim_time': True, 'show_driver': show}]
+    assert list(scene['parameters']) == [{'show_driver': show}]
     assert type(scene['parameters'][0]['show_driver']) is bool
     assert scene.get('remappings', []) == []
     from lhr_vehicle.vehicle_scene_node import VehicleSceneNode
-    rclpy.init(args=['--ros-args', '-p', 'use_sim_time:=true',
-                     '-p', f'show_driver:={str(show).lower()}'])
+    rclpy.init(args=['--ros-args', '-p', f'show_driver:={str(show).lower()}'])
     node = VehicleSceneNode()
     try:
-        assert node.get_parameter('use_sim_time').value is True
+        assert node.get_parameter('use_sim_time').value is False
         assert node.get_parameter('show_driver').value is show
         publishers = dict(node.get_publisher_names_and_types_by_node('vehicle_scene', '/'))
         assert publishers['/lhr/vehicle/scene'] == ['foxglove_msgs/msg/SceneUpdate']

@@ -294,9 +294,14 @@ without, and leave out `vehicle_viz`. The gate and fault runners never open
 a viewer, but their bags still replay the car.
 
 ```bash
-ros2 run lhr_vehicle vehicle_scene --ros-args -p use_sim_time:=true
+ros2 run lhr_vehicle vehicle_scene
 ros2 launch lhr_gazebo gazebo_demo.launch.py plant:=fmu foxglove:=true show_driver:=true
 ```
+
+It runs without `use_sim_time`, on purpose. It reads no clock: its TF
+carries each joint state's own stamp, and the scene's stamp is zero. On sim
+time rclpy processes every `/clock` tick, about 600 a second in a slowed FMU
+run, and that cost the node half a core on hil.
 
 | Topic | Direction | Type | What |
 | --- | --- | --- | --- |
