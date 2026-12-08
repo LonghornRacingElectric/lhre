@@ -13,7 +13,7 @@ image follow it:
 
 | Run | Runner | Image |
 | --- | ------ | ----- |
-| Push to `main`, weekly, manual, PR from a branch of this repo | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:1`, dependencies baked in |
+| Push to `main`, weekly, manual, PR from a branch of this repo | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:2`, dependencies baked in |
 | PR from a fork | `ubuntu-latest` | `ros:jazzy-ros-base`, pinned by digest |
 | Anything while the repo variable `AUTONOMY_RUNNER` is `github` | `ubuntu-latest` | the same |
 

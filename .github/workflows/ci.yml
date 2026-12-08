@@ -457,7 +457,7 @@ jobs:
     # in tools/ci/hil/ci.Dockerfile, which builds hil's image from the same
     # digest with the dependencies installed (//tools/ci/hil:hil_test checks).
     container:
-      image: ${{ needs.changes.outputs.autonomy_hil == 'true' && 'localhost:5000/lhr-autonomy-ci:1' || 'ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698' }}
+      image: ${{ needs.changes.outputs.autonomy_hil == 'true' && 'localhost:5000/lhr-autonomy-ci:2' || 'ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698' }}
       # GCC 13's TSan runtime won't start under high mmap randomization
       # unless the tests run with ASLR off (setarch -R), and Docker's default
       # seccomp profile refuses that: TSan started 0 to 3 times in 10 on
