@@ -24,7 +24,7 @@ runner_version=2.338.2
 runner_sha256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
 registry_image=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
 # The job's image on hil. ci.yml names the same tag (hil_test checks).
-ci_image=localhost:5000/lhr-autonomy-ci:2
+ci_image=localhost:5000/lhr-autonomy-ci:3
 repo_url=https://github.com/LonghornRacingElectric/lhre
 
 if [ "$(id -u)" -ne 0 ]; then

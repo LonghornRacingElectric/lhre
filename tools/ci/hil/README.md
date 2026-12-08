@@ -14,7 +14,7 @@ makes the decision:
 
 | Run | Runner | Image |
 | --- | ------ | ----- |
-| Push to `main`, weekly, manual, PR from a branch of this repo, while hil's runner is online | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:2`, dependencies baked in |
+| Push to `main`, weekly, manual, PR from a branch of this repo, while hil's runner is online | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:3`, dependencies baked in |
 | The same, while hil's runner is offline or `Changes` can't read its status | `ubuntu-latest` | `ros:jazzy-ros-base`, pinned by digest |
 | PR from a fork | `ubuntu-latest` | the same |
 | Anything while the repo variable `AUTONOMY_RUNNER` is `github` | `ubuntu-latest` | the same |
