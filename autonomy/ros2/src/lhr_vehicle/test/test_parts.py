@@ -260,8 +260,13 @@ def test_each_damper_splits_into_a_body_on_the_chassis_and_a_shaft_on_the_rocker
 
 def test_the_linkage_is_the_fmus_own_geometry(manifest):
     """The FMU's car (vehicle/vehicle.yml) has the same joints, so its spring lengths fit."""
+    import os
     import yaml
-    vehicle = Path(__file__).resolve().parents[5] / 'vehicle' / 'vehicle.yml'
+    # Where the FMU plant finds it (BOBSIM_VEHICLE, as CI sets it), else the checkout's.
+    candidates = [Path(os.environ.get('BOBSIM_VEHICLE', '/opt/lhr/vehicle/vehicle.yml')),
+                  Path(__file__).resolve().parents[5] / 'vehicle' / 'vehicle.yml']
+    vehicle = next((path for path in candidates if path.is_file()), None)
+    assert vehicle is not None, f'vehicle.yml not found in {candidates}'
     raw = yaml.safe_load(vehicle.read_text())
     for axle, corner in (('front', 'fl'), ('rear', 'rl')):
         link = manifest['corners'][corner]['linkage']
