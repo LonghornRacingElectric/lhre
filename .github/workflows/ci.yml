@@ -601,6 +601,16 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+      # `next build` fails on any ESLint error. Run lint here so a lint
+      # error fails the PR and does not break the production build later.
+      - name: Lint
+        run: npm run lint
+
+      # The production server runs this same build. Build here so that a PR
+      # that cannot build fails CI, not the next deploy.
+      - name: Build
+        run: npm run build
+
       - name: Run the vitest suite
         run: npm run test:driveday
 

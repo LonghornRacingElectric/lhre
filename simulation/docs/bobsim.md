@@ -41,7 +41,7 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
   `BOBSIM_OUT` when they are set, and both of its Modelica builds compile
   a staged copy of BobLib that holds that car's records. Nothing about our
   car lives in BobSim. See
-  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/1d8536b392883d95b60707e9ec17de30573859b3/docs/workflows.md#bring-your-own-car-and-output-folder)
+  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/57907bd23990cd144e1611ee60f9ee8a9de080fd/docs/workflows.md#bring-your-own-car-and-output-folder)
   in BobSim's workflows doc.
 - compose sets `BOBSIM_VEHICLE` to our car for our tools. `make bobsim T=...`
   empties it, so that target runs BobSim's own `vehicle.yml`. To run a
@@ -218,13 +218,28 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
-### BobSim `1d8536b` (draft)
+### BobSim `57907bd` (draft)
 
-This draft pins BobSim `1d8536b`, one commit on `999dc84` from
-[BobSim #176](https://github.com/BobDyn/BobSim/pull/176). It adds
-`BOBSIM_VEHICLE`, `BOBSIM_OUT` and the staged BobLib build that `make car`
-needs, and changes no physics, numerics or model inputs. Re-pin to BobSim
-main once #176 merges.
+This draft pins BobSim `57907bd`, the branch of
+[BobSim #176](https://github.com/BobDyn/BobSim/pull/176) with BobSim main
+`eed0aba` merged in. #176 adds `BOBSIM_VEHICLE`, `BOBSIM_OUT` and the
+staged BobLib build that `make car` needs. It changes no physics, numerics
+or model inputs. Re-pin to BobSim main after #176 merges.
+
+### BobSim `eed0aba` and BobLib `f3d2ccb`
+
+This PR moves the pin from `999dc84` to `eed0aba`, the merge of
+[BobSim #189](https://github.com/BobDyn/BobSim/pull/189). BobSim's only
+change is its BobLib pin, from `2935955` to `f3d2ccb` (BobLib main). These
+BobLib commits change physics, numerics or model inputs for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| BobLib `282cffd` (#71) | Model input | Toe, camber, frame mass, CG and aero mount become run-time parameters. BobSim's TransientEval metrics move a little, for example step lateral-acceleration overshoot from 20.6 % to 19.4 %. |
+| BobLib `f3d2ccb` (#89) | Numerics | The FMU exporter reuses LU factors in torn linear systems and keeps CVODE's Jacobian for up to 500 steps. The [FMU real-time test](../../autonomy/testing/2026-12-03-fmu-realtime/README.md) measured the Orion FMU 3.25 times faster on a cloud x86 machine, and 2.3 times faster on hil. |
+
+BobLib `c3a8bf4` (#73) changes only BobLib's CI. The FMU exporter pin moves
+with this pin, because `test_fmu_source.py` requires both to match.
 
 ### BobSim `999dc84` and BobLib `2935955`
 
