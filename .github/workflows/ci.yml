@@ -43,16 +43,45 @@ jobs:
       telemetry: ${{ steps.check.outputs.telemetry }}
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
-      # Whether the autonomy job runs on hil's self-hosted runner: for pushes,
-      # schedules, manual runs and PRs from branches of this repo. Fork PRs,
-      # whose code nobody here has reviewed yet, and any run while the
-      # AUTONOMY_RUNNER variable is "github" (hil down) use GitHub's runner.
-      # See tools/ci/hil/README.md.
-      autonomy_hil: ${{ vars.AUTONOMY_RUNNER != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      # Whether the autonomy job runs on hil's self-hosted runner: when hil's
+      # runner is online, for pushes, schedules, manual runs and PRs from
+      # branches of this repo. Fork PRs, whose code nobody here has reviewed
+      # yet, never run there. The AUTONOMY_RUNNER variable overrides the
+      # check. Any doubt means GitHub's runner. tools/ci/hil/route.py
+      # decides, and tools/ci/hil/README.md explains.
+      autonomy_hil: ${{ steps.runner.outputs.autonomy_hil }}
     steps:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: tools/ci
+
+      # Runner status needs Administration: read, which GITHUB_TOKEN can't
+      # have, so a GitHub App mints a one-hour token with only that, revoked
+      # when the job ends. Without the app's variable and secret (forks and
+      # Dependabot never get the secret) there's no token and the job goes to
+      # GitHub's runner. A failure here must not fail Changes, which would
+      # run every job and fail all-checks.
+      - name: Get a token to read hil's runner status
+        id: runner-token
+        if: ${{ vars.HIL_RUNNER_APP_CLIENT_ID != '' && vars.AUTONOMY_RUNNER == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.HIL_RUNNER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HIL_RUNNER_APP_KEY }}
+          permission-administration: read
+
+      - name: Choose the autonomy job's runner
+        id: runner
+        continue-on-error: true
+        shell: bash
+        env:
+          OVERRIDE: ${{ vars.AUTONOMY_RUNNER }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          RUNNER_TOKEN: ${{ steps.runner-token.outputs.token }}
+        run: python3 tools/ci/hil/route.py || echo "autonomy_hil=false" >> "$GITHUB_OUTPUT"
 
       - name: Find the areas this change touches
         id: check

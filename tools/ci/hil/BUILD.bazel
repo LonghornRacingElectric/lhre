@@ -8,6 +8,13 @@ py_library(
     visibility = ["//visibility:private"],
 )
 
+# route.py runs in CI's Changes job with the runner's python3, outside Bazel.
+py_library(
+    name = "route",
+    srcs = ["route.py"],
+    visibility = ["//visibility:private"],
+)
+
 py_test(
     name = "hil_test",
     size = "small",
@@ -23,6 +30,7 @@ py_test(
     ],
     deps = [
         ":hil_mode",
+        ":route",
         "@lhre_pypi//bazel_runfiles",
     ],
 )

@@ -4,7 +4,9 @@ Scripts the jobs in
 [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml)
 run. They live here, not inline in the workflow, so they can be tested.
 The self-hosted runner on hil that runs the autonomy job has its own
-runbook: [hil/README.md](hil/README.md).
+runbook: [hil/README.md](hil/README.md). `Changes` also runs
+`hil/route.py`, which sets its `autonomy_hil` output: whether that runner
+takes the job (runbook, "Automatic fallback").
 
 ## `changes.py`: which jobs a change runs
 

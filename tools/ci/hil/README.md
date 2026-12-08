@@ -9,13 +9,20 @@ here sets up and runs that runner
 ## Where the job runs
 
 `Changes` decides, in its `autonomy_hil` output, and the job's `runs-on` and
-image follow it:
+image follow it. [`route.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/route.py)
+makes the decision:
 
 | Run | Runner | Image |
 | --- | ------ | ----- |
-| Push to `main`, weekly, manual, PR from a branch of this repo | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:2`, dependencies baked in |
-| PR from a fork | `ubuntu-latest` | `ros:jazzy-ros-base`, pinned by digest |
+| Push to `main`, weekly, manual, PR from a branch of this repo, while hil's runner is online | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:2`, dependencies baked in |
+| The same, while hil's runner is offline or `Changes` can't read its status | `ubuntu-latest` | `ros:jazzy-ros-base`, pinned by digest |
+| PR from a fork | `ubuntu-latest` | the same |
 | Anything while the repo variable `AUTONOMY_RUNNER` is `github` | `ubuntu-latest` | the same |
+| Anything but a fork PR while `AUTONOMY_RUNNER` is `hil` | hil, without the status check | as for hil above |
+
+Until the GitHub App below exists, `Changes` can't read the runner's
+status, so every job runs on GitHub's runner unless `AUTONOMY_RUNNER` is
+`hil`.
 
 Fork PRs never reach hil: their workflow file is the fork's own, so a fork
 could change what runs. The repo also requires approval before any outside
@@ -118,15 +125,95 @@ sudo tools/ci/hil/setup.sh start
 sudo tools/ci/hil/setup.sh host     # (re)install everything after changing files here
 ```
 
-While hil is down or stopped, send the job to GitHub's runner, or it queues
-until hil returns (and fails after a day):
+While hil is down or stopped, new jobs go to GitHub's runner by themselves
+([Automatic fallback](#automatic-fallback)). A job that was already waiting
+for hil keeps waiting until hil returns, and fails after a day. Cancel it
+and use "Re-run all jobs", so that `Changes` checks again. "Re-run failed
+jobs" keeps the old decision.
+
+To choose the runner by hand, set the repo variable `AUTONOMY_RUNNER`. This
+needs repo admin:
 
 ```bash
-gh variable set AUTONOMY_RUNNER --body github -R LonghornRacingElectric/lhre
-gh variable delete AUTONOMY_RUNNER -R LonghornRacingElectric/lhre   # back to hil
+gh variable set AUTONOMY_RUNNER --body github -R LonghornRacingElectric/lhre  # always GitHub's runner
+gh variable set AUTONOMY_RUNNER --body hil -R LonghornRacingElectric/lhre     # always hil, no status check
+gh variable delete AUTONOMY_RUNNER -R LonghornRacingElectric/lhre             # back to the status check
 ```
 
-Then re-run the queued jobs. Setting variables needs repo admin.
+Use `github` when hil's runner is online but jobs fail or hang there. Use
+`hil` when the status check is broken but hil is fine. Any other value means
+GitHub's runner. Fork PRs never go to hil, whatever the variable says.
+
+## Automatic fallback
+
+A job sent to an offline runner waits in GitHub's queue for up to a day. So
+`Changes` asks GitHub's API whether a runner with the `hil` label is
+online, and sends the job to GitHub's runner if none is. That endpoint
+needs the Administration (read) permission, and `GITHUB_TOKEN` can't have
+it. A GitHub App mints the token instead: each run gets a one-hour token
+with only that permission, revoked when the job ends.
+
+Every doubt means GitHub's runner, which always works:
+
+| Case | Runner |
+| ---- | ------ |
+| The app's variable or secret is missing: not created yet, a fork PR, a Dependabot PR | GitHub |
+| The token, or the API call, fails or times out (10 s), or the answer is malformed | GitHub |
+| No runner with the `hil` label is online | GitHub |
+| A runner with the label is online, busy or not | hil |
+
+When the job goes to GitHub's runner for any reason but a fork, `Changes`
+adds a notice with the reason to the run's summary page. Neither failure
+fails `Changes`, since a failed `Changes` runs every job and fails
+`All checks passed`.
+
+What the check can't see:
+
+- **A runner that is online but broken.** GitHub still sees it online, so
+  jobs go there. A hung job ends at the 40-minute timeout. If jobs keep
+  failing on hil, set `AUTONOMY_RUNNER=github` and fix hil.
+- **hil going offline after the check.** The job then waits for hil. Cancel
+  it and re-run all jobs.
+- **How fast GitHub notices.** `setup.sh stop` signs the runner off at once.
+  After a power cut or a lost network, GitHub marks the runner offline only
+  when its connection times out. We did not measure how long that takes.
+
+### Creating the app
+
+A repo admin does this once. Creating an app owned by the organization
+also needs an organization owner or a GitHub App manager.
+
+1. Open the organization's Settings > Developer settings > GitHub Apps, and
+   select New GitHub App.
+   - GitHub App name: `lhre-hil-runner-status`, or any free name.
+   - Homepage URL: `https://github.com/LonghornRacingElectric/lhre`.
+   - Webhook: clear Active.
+   - Repository permissions: Administration, Read-only. Leave every other
+     permission at No access. GitHub adds Metadata, Read-only, by itself.
+   - Where can this GitHub App be installed: Only on this account.
+2. On the new app's page, copy the Client ID. Under Private keys, select
+   Generate a private key. A `.pem` file downloads.
+3. Select Install App, then the organization, then Only select
+   repositories, and pick `lhre`.
+4. Store the Client ID as a variable and the key as a secret:
+
+   ```bash
+   gh variable set HIL_RUNNER_APP_CLIENT_ID --body '<Client ID>' -R LonghornRacingElectric/lhre
+   gh secret set HIL_RUNNER_APP_KEY -R LonghornRacingElectric/lhre < <downloaded>.pem
+   ```
+
+5. Delete the downloaded `.pem`.
+6. Re-run all jobs of a run. The `Changes` log must show
+   `Autonomy (colcon) runs on hil: runner hil is online`.
+
+Runs that Dependabot starts get only Dependabot secrets, not Actions
+secrets, so its PRs use GitHub's runner.
+
+Anyone with write access can read the key, as with every Actions secret, by
+pushing a workflow that prints it. The key only mints tokens with
+Administration (read) on `lhre`: they show the repo's settings, collaborators
+and runners, and change nothing. To rotate it, generate a new key, update
+the secret, then delete the old key on the app's page.
 
 ### Registering or removing the runner
 

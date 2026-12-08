@@ -5,12 +5,15 @@ sends every job back to GitHub's slower runner, so each check is deliberate."""
 import contextlib
 import io
 import json
+import os
 import re
+import tempfile
 import unittest
+import urllib.error
 
 from runfiles import Runfiles
 
-from tools.ci.hil import hil_mode
+from tools.ci.hil import hil_mode, route
 
 _RUNFILES = Runfiles.Create()
 
@@ -47,18 +50,158 @@ def digest(text):
     return match.group(1)
 
 
-class RoutingTest(unittest.TestCase):
-    def setUp(self):
-        self.hil = value(job("changes"), "autonomy_hil")
-        self.autonomy = job("autonomy")
+def step(block, name):
+    """One step of a job block, from its `- name:` line to the next step."""
+    lines = block.splitlines()
+    start = lines.index(f"      - name: {name}")
+    end = next(
+        (i for i in range(start + 1, len(lines)) if re.match(r"      - |  \S", lines[i])),
+        len(lines),
+    )
+    return "\n".join(lines[start:end])
+
+
+REPO = "LonghornRacingElectric/lhre"
+FORK = "someone/lhre"
+
+
+def runners(*entries):
+    """A runners API answer: (name, status, labels) per runner."""
+    return lambda: {
+        "total_count": len(entries),
+        "runners": [
+            {"name": name, "status": status, "busy": False, "labels": [{"name": label} for label in labels]}
+            for name, status, labels in entries
+        ],
+    }
+
+
+ONLINE = runners(("hil", "online", ["self-hosted", "Linux", "X64", "hil"]))
+
+
+def fails(error):
+    def fetch():
+        raise error
+
+    return fetch
+
+
+def decide(override="", event="pull_request", head_repo=REPO, fetch=ONLINE):
+    return route.route(override=override, event=event, head_repo=head_repo, repo=REPO, runners=fetch)[0]
+
+
+class RouteTest(unittest.TestCase):
+    """route.py: hil only when nothing argues against it."""
+
+    def test_online_hil_runner_means_hil(self):
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            self.assertTrue(decide(event=event, head_repo=REPO if event == "pull_request" else ""), event)
 
     def test_fork_prs_never_run_on_hil(self):
-        # A PR runs on hil only when its head branch is in this repo.
-        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", self.hil)
-        self.assertIn("github.event_name != 'pull_request' ||", self.hil)
+        # Not even when the variable asks for hil: a fork's workflow is its own.
+        self.assertFalse(decide(head_repo=FORK))
+        self.assertFalse(decide(head_repo=FORK, override="hil"))
+        # A PR whose head repo was deleted has no name; treat it as a fork.
+        self.assertFalse(decide(head_repo="", override="hil"))
 
-    def test_the_variable_sends_every_run_to_github(self):
-        self.assertTrue(self.hil.startswith("${{ vars.AUTONOMY_RUNNER != 'github' && ("), self.hil)
+    def test_the_variable_overrides_the_check(self):
+        self.assertFalse(decide(override="github"))
+        self.assertTrue(decide(override="hil", fetch=None))
+        self.assertTrue(decide(override="hil", fetch=fails(OSError("down"))))
+        # A typo is not a reason to use hil.
+        self.assertFalse(decide(override="Hil"))
+
+    def test_no_token_means_github(self):
+        self.assertFalse(decide(fetch=None))
+
+    def test_a_failed_check_means_github(self):
+        for error in (
+            urllib.error.HTTPError("https://api.github.com", 403, "Forbidden", {}, None),
+            urllib.error.URLError("timed out"),
+            TimeoutError(),
+            json.JSONDecodeError("bad", "", 0),
+        ):
+            self.assertFalse(decide(fetch=fails(error)), error)
+
+    def test_an_odd_answer_means_github(self):
+        for answer in ({}, {"runners": None}, {"runners": [{"name": "hil"}]}, []):
+            self.assertFalse(decide(fetch=lambda answer=answer: answer), answer)
+
+    def test_only_an_online_runner_with_the_label_counts(self):
+        self.assertFalse(decide(fetch=runners()))
+        self.assertFalse(decide(fetch=runners(("hil", "offline", ["self-hosted", "hil"]))))
+        self.assertFalse(decide(fetch=runners(("hil", "online", ["self-hosted", "Linux"]))))
+        self.assertTrue(
+            decide(fetch=runners(("old", "offline", ["hil"]), ("hil-2", "online", ["self-hosted", "hil"])))
+        )
+
+    def test_main_writes_the_output_and_never_fails(self):
+        env = {"EVENT": "push", "REPO": REPO, "RUNNER_TOKEN": "t0ken"}
+        seen = []
+
+        def online(repo, token):
+            seen.append((repo, token))
+            return ONLINE()
+
+        def broken(repo, token):
+            raise RuntimeError("boom")
+
+        cases = [
+            (env, online, "autonomy_hil=true\n"),
+            (env, broken, "autonomy_hil=false\n"),
+            ({**env, "RUNNER_TOKEN": ""}, online, "autonomy_hil=false\n"),
+        ]
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as tmp:
+            for case_env, fetch, expected in cases:
+                path = os.path.join(tmp, "output")
+                with open(path, "w", encoding="utf-8") as output:
+                    output.write("autonomy=true\n")
+                with contextlib.redirect_stdout(io.StringIO()) as log:
+                    self.assertEqual(route.main({**case_env, "GITHUB_OUTPUT": path}, fetch), 0)
+                with open(path, encoding="utf-8") as output:
+                    self.assertEqual(output.read(), "autonomy=true\n" + expected)
+                if expected.endswith("false\n"):
+                    self.assertIn("::notice title=Autonomy runner::", log.getvalue())
+        self.assertEqual(seen, [(REPO, "t0ken")])
+
+
+class RoutingTest(unittest.TestCase):
+    """How ci.yml wires route.py in."""
+
+    def setUp(self):
+        self.changes = job("changes")
+        self.autonomy = job("autonomy")
+        self.token = step(self.changes, "Get a token to read hil's runner status")
+        self.choose = step(self.changes, "Choose the autonomy job's runner")
+
+    def test_changes_takes_the_decision_from_route(self):
+        self.assertEqual(value(self.changes, "autonomy_hil"), "${{ steps.runner.outputs.autonomy_hil }}")
+        self.assertIn("id: runner\n", self.choose)
+        self.assertEqual(value(self.choose, "OVERRIDE"), "${{ vars.AUTONOMY_RUNNER }}")
+        self.assertEqual(value(self.choose, "HEAD_REPO"), "${{ github.event.pull_request.head.repo.full_name }}")
+        self.assertEqual(value(self.choose, "RUNNER_TOKEN"), "${{ steps.runner-token.outputs.token }}")
+
+    def test_routing_cannot_fail_changes(self):
+        # A failed Changes runs every job and fails all-checks.
+        for block in (self.token, self.choose):
+            self.assertEqual(value(block, "continue-on-error"), "true")
+        self.assertEqual(
+            value(self.choose, "run"),
+            'python3 tools/ci/hil/route.py || echo "autonomy_hil=false" >> "$GITHUB_OUTPUT"',
+        )
+
+    def test_forks_never_get_a_token(self):
+        condition = value(self.token, "if")
+        self.assertIn(
+            "github.event_name != 'pull_request' || "
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            condition,
+        )
+        self.assertIn("vars.AUTONOMY_RUNNER == ''", condition)
+
+    def test_the_token_can_only_read_runner_status(self):
+        self.assertEqual(re.findall(r"permission-[\w-]+: \w+", self.token), ["permission-administration: read"])
+        self.assertNotIn("skip-token-revoke", self.token)
 
     def test_runs_on_hil_only_when_changes_says_so(self):
         # A missing output (Changes failed) falls back to GitHub's runner.
