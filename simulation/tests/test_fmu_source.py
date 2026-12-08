@@ -24,8 +24,9 @@ def test_orion_exports_body_pitch_heave_wheel_spin_and_spring_lengths():
     assert '  output Real heave(unit="m");' in model
     assert 'pitch = -Modelica.Math.asin(forwardAxis[3]);' in model
     assert 'heave = rearPosition[3] - rearReferenceZ;' in model
-    sides = ('frontLeft', 'frontRight', 'rearLeft', 'rearRight')
-    for hub, (corner, side) in enumerate(zip(('FL', 'FR', 'RL', 'RR'), sides), start=1):
+    corners = zip(('FL', 'FR', 'RL', 'RR'),
+                  ('frontLeft', 'frontRight', 'rearLeft', 'rearRight'), strict=True)
+    for hub, (corner, side) in enumerate(corners, start=1):
         assert f'  output Real wheelSpinAngle{corner}(unit="rad");' in model
         assert f'wheelSpinAngle{corner} = chassis.wheelHub_{hub}.flange.phi;' in model
         assert f'  output Real springLength{corner}(unit="m");' in model
