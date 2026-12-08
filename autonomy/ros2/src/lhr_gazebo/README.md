@@ -53,6 +53,16 @@ or fusion how the body has moved, so ground removal and projection see the
 tilt. Odometry, `base_link` and the estimator stay planar. The pose topic is
 never routed through a fault.
 
+The detector does not correct for that tilt yet. Its height band is fixed in
+`base_link`, so 1 degree of roll lifts flat ground more than 8.6 m to the
+side above the band's 0.15 m floor. In the 12/8 gate, one autocross run
+(`autocross_s5_r1`) had a step to 1.0 degree of roll and later 0.75 degrees
+of nose-up pitch in the FMU's body states. The states stayed at the new values
+at standstill, so they may be solver jumps. The detector then mapped about
+990 false cones 10 to 12 m from the nearest real cone, and the lap still
+passed. Every
+other run stayed within 0.3 degrees.
+
 An artifact built before
 [#458](https://github.com/LonghornRacingElectric/lhre/pull/458) has roll but
 no pitch or heave, and the rig then stays planar, as it was before. The
