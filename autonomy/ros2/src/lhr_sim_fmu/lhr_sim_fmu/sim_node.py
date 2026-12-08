@@ -8,6 +8,7 @@ import time
 
 from geometry_msgs.msg import TransformStamped
 from lhr_sim_bobsim.plant import dependency_paths
+from lhr_sim_fmu.body_pose import BODY_OUTPUTS, body_motion, body_pose
 from lhr_sim_fmu.brakes import ShutdownLoop
 from lhr_sim_fmu.joints import JointTracker
 from lhr_sim_fmu.plant import FmuPlant, VISUAL
@@ -15,6 +16,7 @@ from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
 from lhr_vehicle.articulation import JOINTS
+from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
@@ -24,6 +26,8 @@ from std_msgs.msg import Bool, String, UInt32
 from tf2_ros import StaticTransformBroadcaster
 
 JOINTS_TOPIC = '/lhr/vehicle/joint_states'
+BODY_POSE_TOPIC = '/lhr/sim/body_pose'
+BODY_FRAME = 'body'
 
 
 class SimFmu(SimKinematic):
@@ -56,6 +60,9 @@ class SimFmu(SimKinematic):
         self.declare_parameter('command_timeout_sec', .5)
         # mission_manager's arming gap: five missed 20 Hz beats.
         self.declare_parameter('ebs_heartbeat_timeout_s', .25)
+        # Gazebo's sensor rig and the Mid-360 caster follow the body's roll,
+        # pitch and heave (#460); false keeps them planar for comparisons.
+        self.declare_parameter('body_motion', True)
         self._loop = ShutdownLoop(self.get_parameter('ebs_heartbeat_timeout_s').value)
         self._ebs_reason = None
         self._clock_origin_ns = None
@@ -78,7 +85,7 @@ class SimFmu(SimKinematic):
             self._wheel_pub = self.create_publisher(JointState, '/lhr/sensor/wheel_speeds', 50)
             # The reading is taken at the chassis mount, so it names that
             # frame. The pose is the design mount; body roll and pitch stay
-            # inside the model, as for the rendered sensors.
+            # inside the model's own IMU.
             forward, up = imu_mount_m(vehicle)
             mount = TransformStamped()
             mount.header.stamp = self.get_clock().now().to_msg()
@@ -101,6 +108,12 @@ class SimFmu(SimKinematic):
         # which recordings drop. lhr_vehicle's vehicle_scene turns it into TF.
         self._joint_pub = self.create_publisher(JointState, JOINTS_TOPIC, 10)
         self._joints, self._joints_checked = JointTracker(), False
+        # Also never TF, for the same reason. Pose only: the twist is unset.
+        self._body_pub = self.create_publisher(Odometry, BODY_POSE_TOPIC, 10)
+        self._body_motion = self.get_parameter('body_motion').value
+        # The FMU turns the body about the rear-axle reference point, which
+        # is at its wheel centre height.
+        self._body_pivot_z = vehicle.wheel_radius_m
         root, _ = dependency_paths()
         artifact = self.get_parameter('fmu_path').value or root.parent/'out/fmu/OrionFMI.fmu'
         self._plant = FmuPlant(vehicle, (self._x, self._y, self._yaw), Path(artifact),
@@ -120,6 +133,7 @@ class SimFmu(SimKinematic):
                       'gyro_bias': gyro_bias if self._publish_sensors else 0.,
                       'wheel_speed_noise_std': wheel_noise if self._publish_sensors else 0.,
                       'external_clock': self.get_parameter('external_clock').value,
+                      'body_motion': self._body_motion,
                       'gazebo_partition': os.environ.get('GZ_PARTITION', ''),
                       'step_sec': self._dt}
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -207,7 +221,7 @@ class SimFmu(SimKinematic):
         self._wheel_pub.publish(wheels)
 
     def _publish_joints(self, now):
-        """Publish the body and wheel joints the viewer moves the car with (#454)."""
+        """Publish the viewer's joints (#454) and the body pose the sensors ride on (#460)."""
         plant = self._plant
         if not self._joints_checked:
             self._joints_checked = True
@@ -216,10 +230,25 @@ class SimFmu(SimKinematic):
                 self.get_logger().warning(
                     f'FMU lacks {", ".join(missing)}; the viewer draws those joints from '
                     'stand-ins (lhr_sim_fmu README). Run make -C simulation fmu to add them.')
-        joints = JointState(name=list(JOINTS), position=self._joints.update(
-            plant.time, plant.visual, plant.sensors.wheel_speed, plant.steering))
+            if self._body_motion and any(name not in plant.visual for name in BODY_OUTPUTS):
+                self.get_logger().warning(
+                    'FMU lacks body pitch and heave; the Gazebo sensor rig and the Mid-360 '
+                    'caster stay planar (lhr_sim_fmu README).')
+        positions = self._joints.update(
+            plant.time, plant.visual, plant.sensors.wheel_speed, plant.steering)
+        joints = JointState(name=list(JOINTS), position=positions)
         joints.header.stamp = now
         self._joint_pub.publish(joints)
+        roll, pitch, heave = body_motion(
+            dict(zip(JOINTS, positions)), plant.visual, self._body_motion)
+        pose = body_pose(self._x, self._y, self._yaw, roll, pitch, heave, self._body_pivot_z)
+        body = Odometry()
+        body.header.stamp = now
+        body.header.frame_id, body.child_frame_id = self._frame_id, BODY_FRAME
+        position, orientation = body.pose.pose.position, body.pose.pose.orientation
+        position.x, position.y, position.z = pose.translation
+        orientation.x, orientation.y, orientation.z, orientation.w = pose.rotation
+        self._body_pub.publish(body)
 
     def _cmd_cb(self, message):
         if not all(math.isfinite(v) for v in (message.drive.speed, message.drive.steering_angle)):

@@ -6,7 +6,8 @@ import math
 
 from geometry_msgs.msg import TransformStamped
 from lhr_lidar_sim.mid360 import Mid360Config
-from lhr_lidar_sim.sensor import Mid360Sensor, MountPose
+from lhr_lidar_sim.self_occlusion import car_triangles
+from lhr_lidar_sim.sensor import Mid360Sensor, MountPose, SELF_OCCLUSION_MODES
 from lhr_lidar_sim.world import load_world_cones
 from lhr_trackgen.cone_geometry import CONE_SPECS
 from lhr_vehicle import load_vehicle
@@ -101,6 +102,11 @@ class LidarSimNode(Node):
         self.declare_parameter('return_profile', 'baseline')
         self.declare_parameter('motion_distortion', False)
         self.declare_parameter('clutter_profile', 'none')
+        # Orion's own body in the beams (#460): 'surface' returns it, as the
+        # real sensor does, 'drop' returns nothing, 'none' passes through.
+        self.declare_parameter('self_occlusion', 'surface')
+        # Seat occupancy is open (#449), so the driver is opt-in.
+        self.declare_parameter('self_occlusion_driver', False)
         self.declare_parameter('world_sdf', '',
                                ParameterDescriptor(read_only=True))
 
@@ -118,8 +124,14 @@ class LidarSimNode(Node):
             return_profile=str(param('return_profile')),
         )
         mount = self._mount_from_params()
+        occlusion = str(param('self_occlusion'))
+        if occlusion not in SELF_OCCLUSION_MODES:
+            raise ValueError(f'self_occlusion must be one of {", ".join(SELF_OCCLUSION_MODES)}')
+        car = (car_triangles(include_driver=bool(param('self_occlusion_driver')))
+               if occlusion != 'none' else None)
         self._sensor = Mid360Sensor(
-            config=config, mount=mount, seed=int(param('seed')))
+            config=config, mount=mount, seed=int(param('seed')),
+            self_occlusion=occlusion, car_triangles=car)
 
         self._history = deque(maxlen=100)
         self._boxes = np.empty((0, 6))
@@ -138,6 +150,9 @@ class LidarSimNode(Node):
             # so every frame of a scored run comes from one mount.
             if param('motion_distortion') or param('clutter_profile') != 'none':
                 raise ValueError('World input requires snapshot scans and no synthetic clutter')
+            # That one mount's self-occlusion mask is cast here, so no frame
+            # of the run pays for it.
+            self._sensor.warm_self_occlusion()
 
         latch_qos = QoSProfile(
             depth=1,
@@ -182,7 +197,10 @@ class LidarSimNode(Node):
             f'Mid-360 sim ready: {config.points_per_frame()} beams at '
             f'{frame_rate:.0f} Hz, pitch '
             f'{math.degrees(mount.pitch_rad):.1f} deg, '
-            f'profile {config.elevation_profile}')
+            f'profile {config.elevation_profile}, self-occlusion {occlusion}'
+            + (f' ({len(car)} triangles'
+               f'{", driver included" if param("self_occlusion_driver") else ""})'
+               if car is not None else ''))
 
     def _mount_from_params(self, overrides=None) -> MountPose:
         """Build the mount pose from the parameters, plus any overrides."""
@@ -212,6 +230,10 @@ class LidarSimNode(Node):
         overrides = {}
         world_options = {'motion_distortion': False, 'clutter_profile': 'none'}
         for param in params:
+            if (param.name in ('self_occlusion', 'self_occlusion_driver')
+                    and param.value != self.get_parameter(param.name).value):
+                return SetParametersResult(
+                    successful=False, reason=f'{param.name} is fixed at startup')
             if (self._world_sdf and param.name in world_options
                     and param.value != world_options[param.name]):
                 return SetParametersResult(

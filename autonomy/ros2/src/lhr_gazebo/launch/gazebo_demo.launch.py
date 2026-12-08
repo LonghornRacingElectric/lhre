@@ -474,6 +474,8 @@ def _launch_setup(context: LaunchContext):
         ))
     elif perception == 'lidar':
         if lidar_source == 'mid360':
+            # On the FMU the caster rides the body like Gazebo's rig does (#460).
+            from lhr_gazebo.fmu_launch import BODY_POSE_TOPIC
             perception_nodes.append(Node(
                 package='lhr_lidar_sim',
                 executable='lidar_sim',
@@ -487,10 +489,13 @@ def _launch_setup(context: LaunchContext):
                     **{f'mount_{name}': _float(f'mid360_mount_{name}') for name in MID360_MOUNT},
                     **{name: ParameterValue(LaunchConfiguration(f'mid360_{name}'),
                                             value_type=str)
-                       for name in ('elevation_profile', 'return_profile')},
+                       for name in ('elevation_profile', 'return_profile', 'self_occlusion')},
+                    'self_occlusion_driver': ParameterValue(
+                        LaunchConfiguration('mid360_self_occlusion_driver'), value_type=bool),
                     'use_sim_time': True,
                 }],
-                remappings=[('/lhr/vehicle/odom', caster_odom),
+                remappings=[('/lhr/vehicle/odom',
+                             BODY_POSE_TOPIC if external_plant else caster_odom),
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
@@ -907,6 +912,10 @@ def generate_launch_description():
         DeclareLaunchArgument('fmu_startup_timeout_sec', default_value='60.0'),
         DeclareLaunchArgument('fmu_step_timeout_sec', default_value='30.0'),
         DeclareLaunchArgument(
+            'fmu_body_motion', default_value='true', choices=['true', 'false'],
+            description=("Move Gazebo's sensor rig and the Mid-360 caster with the FMU "
+                         "body's roll, pitch and heave; false keeps them planar")),
+        DeclareLaunchArgument(
             'world', default_value='',
             description='Override: absolute path to world SDF file'),
         DeclareLaunchArgument(
@@ -930,6 +939,13 @@ def generate_launch_description():
                               choices=['livox', 'rosette', 'uniform']),
         DeclareLaunchArgument('mid360_return_profile', default_value='baseline',
                               choices=['baseline', 'acceptance_overcast']),
+        DeclareLaunchArgument(
+            'mid360_self_occlusion', default_value='surface', choices=['surface', 'drop', 'none'],
+            description=('Beams that meet the car: return its surface, return nothing, '
+                         'or pass through it')),
+        DeclareLaunchArgument(
+            'mid360_self_occlusion_driver', default_value='false', choices=['true', 'false'],
+            description='Also occlude with the seated driver (seat occupancy is open, #449)'),
         # The mount study's six numbers, in base_link; roll pi is upside down.
         *[DeclareLaunchArgument(f'mid360_mount_{name}', default_value=str(value))
           for name, value in _mid360_mount_default().items()],

@@ -10,6 +10,10 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+# sim_fmu's full body pose (#460). Never routed through a fault: Gazebo's rig
+# and the Mid-360 caster always render the clean plant.
+BODY_POSE_TOPIC = '/lhr/sim/body_pose'
+
 
 def world_spawn(world_path):
     """Read the rendered model origin, rather than recomputing a track spawn."""
@@ -26,8 +30,10 @@ def world_spawn(world_path):
     values = [float(value) for value in (pose.text if pose is not None else '0 '*6).split()]
     if len(values) != 6 or not all(math.isfinite(value) for value in values):
         raise ValueError('Invalid FMU vehicle spawn')
+    # The FMU starts level on flat ground and takes only x, y and yaw; the
+    # body pose then moves the rig off z = 0 as the body rolls, pitches and heaves.
     if any(abs(value) > 1e-9 for value in values[2:5]):
-        raise ValueError('The planar FMU bridge requires spawn z, roll and pitch zero')
+        raise ValueError('The FMU starts from a planar spawn: z, roll and pitch must be zero')
     return world.attrib['name'], (values[0], values[1], values[5])
 
 
@@ -63,6 +69,7 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
                 LaunchConfiguration('fmu_command_timeout_sec'), value_type=float),
             'ebs_heartbeat_timeout_s': ParameterValue(
                 LaunchConfiguration('fmu_ebs_heartbeat_timeout_s'), value_type=float),
+            'body_motion': ParameterValue(LaunchConfiguration('fmu_body_motion'), value_type=bool),
         }], remappings=[('/lhr/vehicle/odom', truth_topic),
                         *([('/tf', '/tf_truth')] if use_ekf else []),
                         *[remap for remap in fault_remaps.get('sim_fmu', [])
@@ -75,7 +82,7 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
     pose = Node(
         package='lhr_gazebo', executable='fmu_pose', name='fmu_pose',
         parameters=[{
-            'world_name': world, 'truth_topic': truth_topic, 'use_sim_time': True,
+            'world_name': world, 'truth_topic': BODY_POSE_TOPIC, 'use_sim_time': True,
             'lockstep': ParameterValue(LaunchConfiguration('fmu_lockstep'), value_type=bool),
             'step_sec': ParameterValue(LaunchConfiguration('fmu_step_sec'), value_type=float),
             'physics_step_sec': physics_sec,
