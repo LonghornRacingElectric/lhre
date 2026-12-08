@@ -196,6 +196,7 @@ nav:
           - Multi-Car Viewer Plan: apps/telemetry/VIEWER_MULTI_CAR_PLAN.md
           - Field Pipeline: apps/telemetry/TELEMETRY_FIELD_PIPELINE.md
           - Car Status: apps/telemetry/docs/car_status_design.md
+          - LAPDOG Prod Rollout: apps/telemetry/docs/lapdog-prod-rollout-plan.md
           - Grafana Dashboards: apps/telemetry/GRAFANA.md
           - Dashboard Proposals: apps/telemetry/scripts/docs/DASHBOARD_PROPOSALS.md
           - Schema Driven Development: apps/telemetry/scripts/docs/SCHEMA_DRIVEN_DEV.md
