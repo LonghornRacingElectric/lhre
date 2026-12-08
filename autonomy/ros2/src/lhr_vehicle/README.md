@@ -394,7 +394,8 @@ Compared every 20 ms with the hub frames inside the FMU, after one constant
 offset common to all four corners (the two models' frame origins), the
 drawn wheel centres stayed within 0.03 mm at the front and 0.94 mm at the
 rear, and the uprights' rotation within 0.007 and 0.09 degrees. So the
-plant needs no hub-pose outputs for this.
+plant needs no hub-pose outputs for this. The 12/8 rebuild on BobSim
+`eed0aba` and BobLib `f3d2ccb` (#418) gave the same numbers.
 
 [`articulation.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/lhr_vehicle/articulation.py)
 holds all of this as plain Python, so `test/test_articulation.py` checks
