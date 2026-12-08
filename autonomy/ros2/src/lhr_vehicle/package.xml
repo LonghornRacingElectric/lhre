@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_vehicle</name>
   <version>0.0.0</version>
-  <description>Orion's physical parameters (vehicle.yaml), their Python and C++ loaders, and a marker view of them.</description>
+  <description>Orion's physical parameters (vehicle.yaml), their Python and C++ loaders, a marker view of them, and the moving CAD parts for Foxglove.</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 
@@ -19,6 +19,12 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <!-- vehicle_scene: the parts as a Foxglove scene, moved over /tf. -->
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>foxglove_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
 
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>

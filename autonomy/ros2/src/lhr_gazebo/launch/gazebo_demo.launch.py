@@ -807,8 +807,25 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
 
-    # ----- Optional Foxglove viewer -----
+    # ----- Viewers: the FMU car always, Foxglove when asked -----
     viewer_nodes = []
+    if external_plant:
+        # The FMU publishes the body and wheel joints, so draw the moving CAD
+        # parts (#454). Their meshes travel inside the message, so a recording
+        # replays them with no asset server. On with or without Foxglove: the
+        # gate and fault runners record the car but never open a viewer.
+        # No use_sim_time: the node reads no clock (its TF carries the joint
+        # states' stamps), and /clock at a slowed run's 600 Hz cost it half a core.
+        viewer_nodes.append(Node(
+            package='lhr_vehicle',
+            executable='vehicle_scene',
+            name='vehicle_scene',
+            parameters=[{
+                'show_driver': ParameterValue(LaunchConfiguration('show_driver'),
+                                              value_type=bool),
+            }],
+            output='screen',
+        ))
     if context.launch_configurations.get('foxglove', 'false').lower() == 'true':
         viewer_nodes.append(Node(
             package='foxglove_bridge',
@@ -820,13 +837,14 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
-        viewer_nodes.append(Node(
-            package='lhr_vehicle',
-            executable='vehicle_viz',
-            name='vehicle_viz',
-            parameters=[{'use_mesh': False, 'use_sim_time': True}],
-            output='screen',
-        ))
+        if not external_plant:
+            viewer_nodes.append(Node(
+                package='lhr_vehicle',
+                executable='vehicle_viz',
+                name='vehicle_viz',
+                parameters=[{'use_mesh': False, 'use_sim_time': True}],
+                output='screen',
+            ))
         viewer_nodes.append(Node(
             package='lhr_gazebo',
             executable='world_viz',
@@ -899,6 +917,10 @@ def generate_launch_description():
             description='Raw cloud source; mid360 requires perception:=lidar'),
         DeclareLaunchArgument('foxglove', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('foxglove_port', default_value='8765'),
+        DeclareLaunchArgument(
+            'show_driver', default_value='false', choices=['true', 'false'],
+            description='Draw the seated driver in the FMU car (vehicle_scene); seat '
+                        'occupancy for autonomous runs is open (#449)'),
         DeclareLaunchArgument('mid360_frame_rate_hz', default_value='10.0'),
         DeclareLaunchArgument('mid360_point_rate_hz', default_value='200000.0'),
         DeclareLaunchArgument('mid360_max_range_m', default_value='40.0'),

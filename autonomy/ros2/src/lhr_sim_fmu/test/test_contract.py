@@ -13,6 +13,7 @@ from lhr_sim_fmu.plant import (
     interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
+from lhr_vehicle.articulation import JOINTS, TRAVEL
 import numpy as np
 import pytest
 import rclpy
@@ -227,6 +228,8 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
             self.time, self.provenance = 0., {}
             self.steering = 0.
             self.sensors = SensorState((1., 2., 3.), (4., 5., 6.), (7., 8., 9., 10.))
+            # An artifact from before #454: VehicleFMI's roll, none of the wrapper's.
+            self.visual = {'roll': .02}
 
         def step(self, dt, *args):
             self.time += dt
@@ -242,11 +245,12 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         '-p', 'publish_sensors:=true', '-p', 'wheel_scale_error:=1.1',
         '-p', 'wheel_speed_noise_std:=0.0'])
     node = SimFmu()
-    odom, steering, imu, wheels = [], [], [], []
+    odom, steering, imu, wheels, joints = [], [], [], [], []
     node._odom_pub = SimpleNamespace(publish=odom.append)
     node._steering_pub = SimpleNamespace(publish=steering.append)
     node._imu_pub = SimpleNamespace(publish=imu.append)
     node._wheel_pub = SimpleNamespace(publish=wheels.append)
+    node._joint_pub = SimpleNamespace(publish=joints.append)
     try:
         assert node._timer.is_canceled()
         for ns in (0, 1000000000, 1001000000, 1061000000, 1061000000):
@@ -254,6 +258,16 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         assert node._plant.time == pytest.approx(.06)
         expected = [1000000000, 1020000000, 1040000000, 1060000000]
         assert [Time.from_msg(m.header.stamp).nanoseconds for m in odom] == expected
+        # The viewer's joints go out with every odometry stamp, the start included.
+        assert [Time.from_msg(m.header.stamp).nanoseconds for m in joints] == expected
+        # This plant has no spring lengths, so travel is left for the viewer.
+        assert all(list(m.name) == [n for n in JOINTS if n not in TRAVEL] for m in joints)
+        last = dict(zip(joints[-1].name, joints[-1].position))
+        assert last['body_roll'] == .02
+        assert last['steer_fl'] == last['steer_fr'] == pytest.approx(.03)
+        # Spin integrates the raw hub speeds, before the published noise and scale.
+        assert last['spin_fl'] == pytest.approx(7. * .06)
+        assert last['body_pitch'] == last['body_heave'] == 0.
         for messages in (steering, imu, wheels):
             assert [Time.from_msg(m.header.stamp).nanoseconds for m in messages] == expected[1:]
         # The IMU reads at the chassis mount; the wheel speeds are body speeds.
@@ -314,7 +328,7 @@ def test_modeled_imu_noise_is_seeded_and_uses_the_actual_sample_rate(monkeypatch
 
     zero = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
     monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
-        time=.02, provenance={}, sensors=zero, close=lambda: None))
+        time=.02, provenance={}, sensors=zero, steering=0., visual={}, close=lambda: None))
 
     def sample(seed, noise, count):
         args = ['--ros-args', '-p', 'publish_sensors:=true', '-p', 'update_hz:=50.0',
@@ -411,7 +425,8 @@ def test_wheel_noise_reaches_the_published_speeds_from_imu_seed(monkeypatch):
 
     turning = SensorState((0., 0., 9.81), (0., 0., .5), (24., 26., 23.9, 25.9))
     monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
-        time=.02, provenance={}, sensors=turning, close=lambda: None))
+        time=.02, provenance={}, sensors=turning, steering=0., visual={},
+        close=lambda: None))
 
     def speeds(*settings):
         args = ['--ros-args', '-p', 'publish_sensors:=true']

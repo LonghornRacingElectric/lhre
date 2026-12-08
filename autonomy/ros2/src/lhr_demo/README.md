@@ -36,6 +36,7 @@ Beyond the node parameters listed in
 | `foxglove` | `false` | Serve the live graph over websocket |
 | `foxglove_port` | `8765` | Bridge port |
 | `vehicle_mesh` | `true` | Draw the CAD car; `false` draws primitives a bag can render |
+| `show_driver` | `false` | With `plant:=fmu`, add the seated driver to `vehicle_scene`'s car ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)) |
 | `scenario` | `mvs_demo` | Name recorded on the row |
 | `mission_impl` | `cpp` | Which `mission_manager` runs: the C++ port (#379) or `python`. Same node name, topics and parameters, and the parity harness holds their decisions identical, so it is not on the metrics row |
 
@@ -62,6 +63,17 @@ is. `/clock` is in it because a sim-time bag without it has no timeline a
 viewer can read. `/lhr/lidar/points` is in it because `lidar_sim`
 publishes it under `lidar:=true` or `perception:=lidar`, and so do Gazebo
 and the car; in a run where nothing publishes it, it costs nothing.
+`/lhr/vehicle/joint_states` and `/lhr/vehicle/scene` are in it for
+`plant:=fmu`: the FMU's body roll, pitch and heave, steer, wheel spin and
+spring travel ([lhr_sim_fmu](../lhr_sim_fmu/README.md#body-and-wheel-motion)),
+and the CAD parts they move, whose frames ride on `/tf`. On the FMU this
+launch starts `vehicle_scene` in place of `vehicle_viz`, as the Gazebo
+launch does, so the bag replays the moving car
+([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). The
+scene is sent once, so the recorder asks for it as transient local with
+`lhr_vehicle`'s `config/record_qos.yaml` instead of inferring its QoS.
+`show_driver:=true` adds the seated driver there, as in the Gazebo launch;
+it is off by default and does nothing on the other plants.
 
 Expect roughly 6 MiB per 17 s lap, dominated by the cone `MarkerArray`
 topics. That is why `record` is off by default: the gate runs many seeds.
@@ -196,10 +208,12 @@ re-export over the file.
 
 Note that `lidar:=true` (or `perception:=lidar`) is what publishes the
 `base_link -> lidar` transform. Without it a recorded cloud has no frame
-to sit in. The car itself comes from `vehicle_viz`, which always runs,
-whether or not the lidar was on.
+to sit in. The car itself comes from `vehicle_viz`, which runs whether or
+not the lidar was on, except with `plant:=fmu`, where `vehicle_scene`
+draws the moving CAD parts instead.
 
-What the car looks like depends on `vehicle_mesh`, and it matters more
+On the kinematic and BobSim plants, what the car looks like depends on
+`vehicle_mesh`, and it matters more
 for a bag than for a live run. The default, `true`, draws Orion's CAD as
 a `MESH_RESOURCE` marker, which names an asset the viewer **fetches**:
 4.2 MB once per session, which a live `foxglove_bridge` serves and a bag

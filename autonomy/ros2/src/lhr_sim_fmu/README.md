@@ -226,7 +226,9 @@ is clamped to zero at rest, so settling and small creep remain observable.
 The wrapper uses the rear axle midpoint (y=0 at the nominal wheel-center
 height), projected into XY. It exports heading and twist from the chassis
 frame. The loader checks that reference against the canonical vehicle.
-Roll, pitch and suspension remain internal; the ROS interface is planar. One fixed map transform places the native start at the requested
+Odometry and TF stay planar. Roll, pitch, heave, steer, wheel spin and
+spring travel go out separately, for the viewer only
+([body and wheel motion](#body-and-wheel-motion)). One fixed map transform places the native start at the requested
 ROS pose. The adapter does not integrate yaw rate or velocity to invent pose.
 In MVS mode the simulation clock starts at ROS time 1 s, while the FMU starts at 0 s;
 accepted step increments are identical.
@@ -399,6 +401,61 @@ a seed's IMU draws. The noise and bias model is
 which has no ROS dependency, so `test_sensors.py` pins it without a ROS
 graph or the native FMU.
 Metrics record the IMU settings; FMU provenance records those and the wheel noise.
+
+## Body and wheel motion
+
+The node publishes `/lhr/vehicle/joint_states` (`sensor_msgs/JointState`)
+at every accepted step and at the initial state, stamped like odometry, in
+every mode. `vehicle_scene` turns it into one TF frame per CAD part, so
+Foxglove shows the body roll, pitch and heave, the suspension follow the
+springs, and the wheels steer and spin
+([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It is
+its own topic, not TF, because this node's `/tf` becomes `/tf_truth` in EKF
+mode, and recordings drop `/tf_truth`. Every value is at true scale.
+Nothing in the driving stack reads it.
+
+| Joint | Unit | From the FMU | Stand-in when the artifact lacks it |
+| --- | --- | --- | --- |
+| `body_heave` | m | `heave` minus its first sample | 0 |
+| `body_roll` | rad | `roll` | 0 |
+| `body_pitch` | rad | `pitch`, positive nose down | 0 |
+| `steer_fl`, `steer_fr` | rad | `leftSteerAngle`, `rightSteerAngle`: each wheel's heading relative to the body, positive left | The applied bicycle angle, on both |
+| `spin_fl` to `spin_rr` | rad | `wheelSpinAngleFL` to `RR`, unwrapped, growing when rolling forward | The trapezoidal integral of `wheelSpeedFL` to `RR` |
+| `travel_fl` to `travel_rr` | m | First sample of `springLengthFL` to `RR` minus the current one, positive in bump | None: left out of the message, and `vehicle_scene` derives it from the body |
+
+`roll` and the steer angles come from BobLib's `VehicleFMI`, so every
+artifact has them. `pitch`, `heave`, the spin angles and the spring lengths
+come from the wrapper since the #454 rebuild
+([FMU build](../../../../simulation/docs/fmu.md)). The plant reads whichever
+of these outputs the artifact has, refuses one with the wrong unit, and logs
+the missing ones once, so the two changes can land in either order. The
+wrapper defines roll and pitch as REP-103 angles of the chassis frame and
+heave as the rise of the rear-axle reference point, so roll and pitch turn
+the body about that point.
+
+Heave and travel are measured from the first sample, the car at rest, so
+the drawn car at rest is the CAD's design pose rather than the FMU's
+settled one. Travel is the one joint with no stand-in: a zero would hold
+the springs still while the body rolled, so the corners would tilt with
+the body and lift the wheels off the road. The node publishes a corner's
+`travel_*` only when the artifact has its spring length, and the viewer
+then solves the travel that keeps the wheel at its design height. The integrated spin drifts: on a 10 s drive of the 12/7 artifact it
+was 0.84 rad off the exported angle after braking, which is why the
+artifact exports the angle. Either way a wheel turns up to about 84 degrees
+per 20 ms step at 15 m/s, so the wheel meshes carry one stripe that cannot
+alias.
+
+On the 12/7 artifact through settle, launch, a steady 1.6 rad handwheel
+turn and braking (BobSim `999dc84`, vehicle `06295995`), roll reached 1.85
+degrees, braking pitch 1.46 degrees and heave -11 to +24 mm, and a spring
+length spanned up to 26 mm. In the left turn the left (inside) wheel
+steered 0.388 rad and the right 0.423 rad. The same drive on the 11/29
+artifact gave the same roll and steer, so the new outputs leave the model
+unchanged. The 12/8 rebuild on BobSim `eed0aba` and BobLib `f3d2ccb`
+(#418) has the same outputs. On the same 14 s of inputs its viewer outputs
+moved by at most 0.19 mm of spring length and heave and 0.03 degrees of
+roll, all under braking, where the front-left wheel locked at a slightly
+different time. It ran 2.2 times faster.
 
 ## Verify wheel slip and sensor routing
 

@@ -50,6 +50,19 @@ output (`/lhr/sensor/cones_detected`, `/lhr/perception/cones_classified`,
 `/lhr/track/centerline`) and the FMU plant's `/lhr/sim/fmu_pose_lag`, so a
 run that stops on a stale cone map can be traced from its own bag. Sim v2's
 `odom_nan_v8_r2` could not be: its planner input froze and nothing recorded it.
+They also record the moving car ([#454](https://github.com/LonghornRacingElectric/lhre/issues/454)):
+`/lhr/vehicle/scene`, `/lhr/vehicle/joint_states` and `/tf`, which carries
+each CAD part's frame and the car's pose. Every bag then opens in the
+[master layout](../../../ros2/foxglove/README.md#the-moving-car) as Orion
+rolling, pitching, steering and spinning its wheels, its suspension links
+following the springs, with no stack or checkout. That costs about 3.4 MB
+of meshes plus 220 kB per sim second (37 part frames at 50 Hz), 21 MB for
+an 80 s autocross. The scene is sent once at startup, so both runners
+pass lhr_vehicle's `config/record_qos.yaml` to `ros2 bag record`, which
+then asks for it as transient local instead of inferring the QoS from
+whoever publishes; the [moving parts](../../../ros2/src/lhr_vehicle/README.md#moving-parts-in-foxglove)
+section says when inferring loses it. A missing file stops the runner
+before any run.
 Skidpad is in the matrix because `lhr_gazebo/worlds/skidpad_seed1.sdf` is
 in the tree ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114));
 a checkout without it writes skidpad to `waived.txt`, and the summary names
