@@ -8,9 +8,9 @@ lateral g estimates, data-quality checks and portable HTML debriefs.
 
 ## Open a session
 
-Use **From database** to load an Orion drive day. The database is the only
+Use **From database** to load an Orion or Artemis drive day. The database is the only
 source: the viewer does not import session JSON files or the Trackside Live
-session cache. The route returns at most one packet per 100 ms, and only inside
+session cache. The route returns at most session/time buckets widened to the slowest participating pool, and only inside
 lap windows; the displayed sample and GPS rates reflect that response rather
 than assuming a fixed rate. Missing or
 frozen GPS cannot supply a route and is reported instead of drawing a false
@@ -53,6 +53,26 @@ are in [the helper README](../../../tools/README.md).
 - `src/app/trackside-retro/`: route, fonts and styles scoped under `.ddv`.
 - `tests/driveday/`: synthetic regression fixtures; real exports stay local.
 
+Most of the suite runs on a synthetic drive day (`tests/driveday/fixtures/synth.ts`),
+so it needs no export, browser or database. Three kinds of test do the heavy lifting:
+
+- **Property tests** (fast-check, fixed seed so a failure reproduces). `player.test.ts`
+  drives the Player through random sequences of seeks, play, loops, rate changes, lap
+  steps and timeline zooms on a hand-cranked frame clock, and checks after every step
+  that the playhead stays on the session and the loop runs forwards. It also covers
+  playback end modes, the camera and what survives a reload.
+- **Recording canvas** (`fixtures/canvas.ts`). `draw.test.ts` paints the map, timeline,
+  every trace, every side-panel chart, the energy plot and the cell grid over random
+  viewer states into a fake 2D context. The test fails if a NaN reaches a path, a colour
+  or label is built from NaN or undefined, or `save()` and `restore()` don't pair up.
+  In the browser any of these just draws nothing, so nobody would see an error.
+- **Route tests**. `db-route.test.ts` runs the database route with the sign-in and
+  Postgres replaced. It checks that a bad day id never reaches SQL and that the response,
+  gzipped or not, opens in the viewer.
+
+A failing property prints its seed and the smallest counterexample it found. Paste
+them into a plain test to keep that case as a regression.
+
 ```bash
 npm run test:driveday
 npm run test:video-helper
@@ -66,6 +86,15 @@ server-cache loading, event notes and the host's authentication. Styles and
 canvas theme tokens are scoped to the retro wrapper so other pages keep
 their own palette.
 
+Controls are the site's shadcn/ui components (`src/components/ui/`).
+`DdvRoot` portals their popovers, selects and tooltips back inside `.ddv`, so
+they read LAPDOG's tokens rather than the site's. `driveday.css` maps those
+tokens onto shadcn's variable names, and `lapdog-skin.css`, loaded after it,
+holds page layout and spacing. How a control looks lives in the components
+themselves: `button.tsx` has the `tool` and `tab` variants and the `ctl`, `xs`
+and `icon-*` sizes, so restyle there rather than matching class names in CSS. `controls.tsx` holds the LAPDOG wrappers
+(`Pick`, `Seg`, `Chk`).
+
 ## Loading from the database
 
 `GET /api/driveday/db` lists the drive days that have laps. `GET
@@ -73,13 +102,17 @@ their own palette.
 trackside-live export (`src/lib/driveday/db.ts`), and the page converts it
 with the same review workflow above.
 
+Orion archive reads use a separate read-only database connection.
+Artemis reads use the query gateway and its aligned frequency pools.
+Exports keep the selected car in their source name and session identifier.
+
 - **Laps** are the day's `classifier` rows of type `lap`, the same lap
   presses trackside-live syncs. Rows over 15 minutes are the gaps between
   runs or a lap left open; they are not fetched. The importer then sorts the
   rest into timed runs and drives back as usual.
 - **Cones and flags** are the `event_flag` rows. `Hit Cone` becomes a cone
   on its lap; other notes become timeline marks.
-- **Samples** are one packet per 100 ms (10 Hz) inside the lap windows, from
+- **Samples** are session/time buckets widened to the slowest participating pool inside the lap windows, from
   `dynamics`, `controls`, `pack` and `thermal`. GPS prefers
   `dynamics.gps_precise` and falls back to `dynamics.gps`. The hottest cell
   comes from `pack.cells_temps`. `avg_cell_v_stat` is not in the database,
@@ -159,7 +192,7 @@ Analysis windows clip their contents and scroll independently, docked or floatin
 
 The header shows the session name once; Runs opens the session selector. Video, Track and Analysis can each be hidden or restored from the toolbar. On the map, the gray reference layout uses a neutral dashed centerline beneath the selected lap, rather than sector coloring. Fine dots show the selected ghost’s recorded path (hidden when Ghost is off or the same lap is selected); larger dashes at the lap boundary show an untimed continuation between manual presses. Layout-only mode still colors the reference by sector.
 
-Legacy “Manual N” lap names display as “Lap N”, preserving their logged numbers. Metric tooltips fit within the viewport and scroll when their content exceeds the available height.
+Timed laps are named Lap 1, Lap 2, Lap 3 in order, whatever the logger called them. Metric tooltips fit within the viewport and scroll when their content exceeds the available height.
 
 Docked analysis panels fill their workspace and divide its height equally whenever panels are opened, closed or docked. Manual resizing remains available until the next panel change. Pane headers retain drag and window controls without repeating Video/Track labels.
 
@@ -172,3 +205,20 @@ The map road band is 11.5 ft (3.5052 m) wide at the current map scale, centered 
 Video, track and analysis header rows share the same inset and minimum height. Runs sizes to its label so the session title has more room. Driver lap tables include an inset and reserved scrollbar space.
 
 Out laps are omitted from the lap table, ghost choices, timeline chapters and previous/next lap navigation. Source samples and lap indices remain intact, preserving notes and cone associations. The optional between-lap timeline view can still expose recording gaps.
+
+## GG diagram (acceleration at the CG)
+
+The **GG** panel plots longitudinal against lateral G at the car's centre of gravity, not at the sensor. Code is in `gg/`, tests in `tests/driveday/gg.test.ts`.
+
+**Conventions.** X forward, Y left, Z up, origin at the front axle on the ground, positive yaw counter-clockwise, SI units, g = 9.80665. Gx positive is accelerating, Gy positive is left.
+
+**Equations.** The LocusLock sits at `r = sensor - CG` from the CG (default `[-0.390, +0.100, +0.060]` m). For a rigid body, specific force transfers as `f_cg = f_sensor - alpha x r - omega x (omega x r)`. Gravity is removed once afterwards, `a = f_cg - g * up`, with `up` from the estimated roll and pitch. All three rotation axes are used. `alpha` is a timestamp-aware, low-passed derivative of `omega`.
+
+**Sources.**
+
+- *Accelerometer*: `dynamics.gps_imu[1..3]` (gravity included). No LocusLock gyro is logged, so `omega` is the mean of the four corner gyros (assumed aligned until their mounts are measured), or yaw from the GPS path if those are missing. The sensor orientation is detected by regression against GPS speed and yaw, or set by hand in Setup.
+- *GPS only*: no accelerometer needed. The antenna track is moved to the CG in position space and differentiated, and the result is rotated into the car's axes. Assumes no side slip, ignores roll and pitch, and is smoother and lower-peaked.
+
+The panel falls back to GPS only when a run has no inertial data. Reload the drive day **From database** to bring IMU channels in (older exported JSON does not carry them). The route takes `?hz=` (1-100, default 10); use 50 or more for useful angular acceleration.
+
+**Limitations.** The CG and sensor positions are estimates and labelled so. The brief says the sensor is near the rear-left wheel while Y = +0.10 is given, so check it. Corner-gyro mounts are assumed identity. Tilt is estimated, not measured. Compare is lap against lap within one loaded run.
