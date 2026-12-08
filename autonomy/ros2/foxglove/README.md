@@ -14,8 +14,9 @@ six tabs today and is expected to grow: if you have panels you use for your
 lane, add them here as a tab instead of keeping them in a personal layout.
 
 It was built against the Gazebo FMU stack (`foxglove:=true`, stereo, fusion,
-color classifier) and an MCAP recorded with `--use-sim-time`. Open it on a live
-connection or on a recording, the same way as the steps below.
+color classifier) and an MCAP recorded with `--use-sim-time`. Import it the
+same way as in the steps below; on a live Gazebo run, repoint the image panels
+first (see below).
 
 | Tab | What it shows |
 | --- | --- |
@@ -28,9 +29,17 @@ connection or on a recording, the same way as the steps below.
 
 Its user scripts publish derived topics under `/foxglove_script/*`: the
 estimate and truth trails, EKF error against truth, the run metrics as
-numbers, FMU step timing and sensor pose lag. The recording's camera topics
-are `<image>/compressed` JPEGs made beside the run. The stack itself publishes
-only raw `image_rect`, so point the Image panels there when live.
+numbers, FMU step timing and sensor pose lag.
+
+The image panels read `/compressed` topics: the ZED wrapper on the car publishes
+compressed images, and the recordings the layout was built on carry compressed copies. A
+live Gazebo run publishes raw images only, so until you repoint them the Drive
+and Perception images and the Sim tab's frame-interval plot are blank. Drop
+the `/compressed` suffix from these topics:
+
+- `/lhr/sensor/zed2i/left/image_rect/compressed` (Drive image, frame-interval plot)
+- `/lhr/sensor/zed2i/right/image_rect/compressed` (Drive image, frame-interval plot)
+- `/lhr/perception/cone_colors/debug_image/compressed` (Perception image)
 
 To add or change a tab:
 
