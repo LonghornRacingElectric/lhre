@@ -3,6 +3,7 @@
 // already set. A committed .env here therefore replaces the server's database
 // and sign-in settings on the next production build.
 import { execFileSync } from "node:child_process";
+import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
@@ -23,7 +24,12 @@ function ignored(cwd: string, path: string): boolean {
     input: `${path}\0`,
   }).split("\0");
   const [source, , pattern] = out;
-  return /(^|\/)\.gitignore$/.test(source) && !pattern.startsWith("!");
+  // A repository rule comes from a tracked .gitignore, named by a relative
+  // path. A global excludes file is named by an absolute path, and it is not
+  // tracked, even when it is also called .gitignore.
+  const fromRepo = /(^|\/)\.gitignore$/.test(source) && !isAbsolute(source)
+    && git(cwd, "ls-files", "--", `:(top)${source}`).trim() !== "";
+  return fromRepo && !pattern.startsWith("!");
 }
 
 it("ignores every dotenv file in the viewer directory, but not templates", () => {
