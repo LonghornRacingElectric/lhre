@@ -476,14 +476,18 @@ records the setting.
 
 ### Stuck tilt
 
-A car at rest sits level on its springs. In 40 healthy FMU gate runs on
+A car at rest sits level on its springs. In 41 healthy FMU gate runs on
 12/8, the body tilted at most 0.044 degrees while the car stood still and
-at most 0.29 degrees while it drove. Two runs did not settle:
+at most 0.30 degrees while it drove. Two runs did not settle:
 `autocross_s5_r1` of one campaign and `autocross_s1_r1` of the next. After a
 step in the FMU's suspension state, the body held about 0.69 degrees of
 pitch with the car stopped, and the Mid-360 saw the ground as cones
 ([#462](https://github.com/LonghornRacingElectric/lhre/pull/462)). The same
-course on the same artifact gave a level car in other runs.
+course on the same artifact gave a level car in other runs. Driven alone
+with one run's exact inputs, the FMU repeats the step. It comes when
+OpenModelica fails to solve the rear anti-roll bar's kinematic loop, and
+one extra output read at the start is enough to make it go away. So it
+depends on the solver's history, not on the driving.
 
 The node watches for this (`stuck_tilt.py`, which has no ROS). An episode
 starts when roll or pitch stays above `stuck_tilt_deg` while the FMU's speed

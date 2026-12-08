@@ -2,8 +2,8 @@
 
 import math
 
-# From the 12/8 gates (#462): in 40 healthy runs the body never tilted more
-# than 0.044 deg while the car stood still, and 0.29 deg while it drove.
+# From the 12/8 gates (#462): in 41 healthy runs the body never tilted more
+# than 0.044 deg while the car stood still, and 0.30 deg while it drove.
 # Two runs held 0.69 deg at standstill after a step in the FMU's suspension
 # state. 0.25 deg sits well clear of both.
 TILT_DEG = 0.25
