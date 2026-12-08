@@ -110,6 +110,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
         assert node._timer.is_canceled()
         publishers = dict(node.get_publisher_names_and_types_by_node('sim_fmu', '/'))
         assert publishers['/lhr/vehicle/steering_measured'] == ['sensor_msgs/msg/JointState']
+        # The viewer's joints, in both estimator modes, on their own topic (#454).
+        assert publishers['/lhr/vehicle/joint_states'] == ['sensor_msgs/msg/JointState']
         assert publishers.get('/lhr/imu/data') == (
             ['sensor_msgs/msg/Imu'] if estimator == 'ekf' else None)
         assert publishers.get('/lhr/sensor/wheel_speeds') == (

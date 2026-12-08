@@ -827,13 +827,25 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
-        viewer_nodes.append(Node(
-            package='lhr_vehicle',
-            executable='vehicle_viz',
-            name='vehicle_viz',
-            parameters=[{'use_mesh': False, 'use_sim_time': True}],
-            output='screen',
-        ))
+        if external_plant:
+            # The FMU publishes the body and wheel joints, so draw the moving
+            # CAD parts instead (#454). Their meshes travel inside the
+            # message, so a recording replays them with no asset server.
+            viewer_nodes.append(Node(
+                package='lhr_vehicle',
+                executable='vehicle_scene',
+                name='vehicle_scene',
+                parameters=[{'use_sim_time': True}],
+                output='screen',
+            ))
+        else:
+            viewer_nodes.append(Node(
+                package='lhr_vehicle',
+                executable='vehicle_viz',
+                name='vehicle_viz',
+                parameters=[{'use_mesh': False, 'use_sim_time': True}],
+                output='screen',
+            ))
         viewer_nodes.append(Node(
             package='lhr_gazebo',
             executable='world_viz',

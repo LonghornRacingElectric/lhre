@@ -36,6 +36,33 @@
         },
         "frame:zed2i_right_camera_optical_frame": {
           "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
         }
       },
       "cameraState": {
@@ -102,6 +129,9 @@
           "visible": true
         },
         "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
           "visible": true
         },
         "/lhr/lidar/sensor": {
@@ -364,6 +394,33 @@
         },
         "frame:zed2i_right_camera_optical_frame": {
           "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
         }
       },
       "cameraState": {
@@ -406,6 +463,9 @@
           "visible": true
         },
         "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
           "visible": true
         },
         "/lhr/lidar/sensor": {
@@ -849,6 +909,33 @@
         },
         "frame:zed2i_right_camera_optical_frame": {
           "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
         }
       },
       "cameraState": {
@@ -891,6 +978,9 @@
           "visible": true
         },
         "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
           "visible": true
         },
         "/lhr/vehicle/odom": {
@@ -982,7 +1072,7 @@
       "xAxisVal": "timestamp"
     },
     "Plot!ctrlsteer": {
-      "foxglovePanelTitle": "Steering angle, command vs measured (rad)",
+      "foxglovePanelTitle": "Steering angle: command, measured and FMU road wheels (rad)",
       "paths": [
         {
           "value": "/lhr/vehicle/cmd.drive.steering_angle",
@@ -997,6 +1087,20 @@
           "enabled": true,
           "timestampMethod": "receiveTime",
           "color": "#7cfc00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[3]",
+          "label": "FMU left wheel",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#4fc3f7"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[4]",
+          "label": "FMU right wheel",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ba68c8"
         }
       ],
       "showLegend": true,
@@ -1616,16 +1720,97 @@
               "splitPercentage": 25.0
             },
             "second": {
-              "first": "RawMessages!simprov",
-              "second": "RawMessages!simtiming",
+              "first": {
+                "first": "Plot!simbody",
+                "second": "Plot!simheave",
+                "direction": "column",
+                "splitPercentage": 50
+              },
+              "second": {
+                "first": "RawMessages!simprov",
+                "second": "RawMessages!simtiming",
+                "direction": "column",
+                "splitPercentage": 70
+              },
               "direction": "column",
-              "splitPercentage": 70
+              "splitPercentage": 45
             },
             "direction": "row",
             "splitPercentage": 60
           }
         }
       ]
+    },
+    "Plot!simbody": {
+      "foxglovePanelTitle": "FMU body roll and pitch, true scale (deg; pitch + is nose down)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/joint_states.position[1].@degrees",
+          "label": "roll",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[2].@degrees",
+          "label": "pitch",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!simheave": {
+      "foxglovePanelTitle": "FMU heave and spring travel from rest (mm; travel + is bump)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/joint_states.position[0].@mul(1000)",
+          "label": "heave",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffffff"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[9].@mul(1000)",
+          "label": "travel FL",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[10].@mul(1000)",
+          "label": "travel FR",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#7cfc00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[11].@mul(1000)",
+          "label": "travel RL",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#4fc3f7"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[12].@mul(1000)",
+          "label": "travel RR",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ba68c8"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
     }
   },
   "globalVariables": {},

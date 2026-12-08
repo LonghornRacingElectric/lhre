@@ -1,0 +1,412 @@
+{
+  "build_script_sha256": "ac6e9e6abd9368ebd5ff0c91f782a5314f247c48118e9ade7db78a76182427a0",
+  "corners": {
+    "fl": {
+      "axle": [
+        -8.0246e-05,
+        0.999847587,
+        0.017458394
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -0.0762,
+          0.226314,
+          0.08001
+        ],
+        "lower_inboard_fore": [
+          0.1016,
+          0.226314,
+          0.08001
+        ],
+        "lower_outboard": [
+          0.0029972,
+          0.562991,
+          0.1139952
+        ],
+        "tie_inboard": [
+          0.05715,
+          0.2260092,
+          0.1137158
+        ],
+        "tie_outboard": [
+          0.0569976,
+          0.546989,
+          0.1522222
+        ],
+        "upper_inboard_aft": [
+          -0.0680974,
+          0.2356358,
+          0.215138
+        ],
+        "upper_inboard_fore": [
+          0.1016,
+          0.237744,
+          0.2143252
+        ],
+        "upper_outboard": [
+          -0.0092964,
+          0.5420106,
+          0.2679954
+        ],
+        "wheel_center": [
+          0.0,
+          0.606110767,
+          0.199898
+        ],
+        "wheel_center_skeleton": [
+          0.0,
+          0.606110767,
+          0.199898
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          0.0029972,
+          0.562991,
+          0.1139952
+        ],
+        "upper": [
+          -0.0092964,
+          0.5420106,
+          0.2679954
+        ]
+      },
+      "wheel_center_m": [
+        0.0,
+        0.606110767,
+        0.199898
+      ]
+    },
+    "fr": {
+      "axle": [
+        -8.0238e-05,
+        0.999847587,
+        -0.017458396
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -0.0762,
+          -0.226314,
+          0.08001
+        ],
+        "lower_inboard_fore": [
+          0.1016,
+          -0.226314,
+          0.08001
+        ],
+        "lower_outboard": [
+          0.0029972,
+          -0.562991,
+          0.1139952
+        ],
+        "tie_inboard": [
+          0.05715,
+          -0.2260092,
+          0.1137158
+        ],
+        "tie_outboard": [
+          0.0569976,
+          -0.546989,
+          0.1522222
+        ],
+        "upper_inboard_aft": [
+          -0.0680974,
+          -0.2356358,
+          0.215138
+        ],
+        "upper_inboard_fore": [
+          0.1016,
+          -0.237744,
+          0.2143252
+        ],
+        "upper_outboard": [
+          -0.0092964,
+          -0.5420106,
+          0.2679954
+        ],
+        "wheel_center": [
+          0.0,
+          -0.606046526,
+          0.199896879
+        ],
+        "wheel_center_skeleton": [
+          0.0,
+          -0.606110767,
+          0.199898
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          0.0029972,
+          -0.562991,
+          0.1139952
+        ],
+        "upper": [
+          -0.0092964,
+          -0.5420106,
+          0.2679954
+        ]
+      },
+      "wheel_center_m": [
+        0.0,
+        -0.606046526,
+        0.199896879
+      ]
+    },
+    "rl": {
+      "axle": [
+        -0.000114612,
+        0.999846906,
+        0.017497164
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -1.4998192,
+          0.2835148,
+          0.0872236
+        ],
+        "lower_inboard_fore": [
+          -1.3142214,
+          0.283464,
+          0.086868
+        ],
+        "lower_outboard": [
+          -1.55448,
+          0.57658,
+          0.116078
+        ],
+        "tie_inboard": [
+          -1.3763498,
+          0.2897124,
+          0.1700022
+        ],
+        "tie_outboard": [
+          -1.45796,
+          0.5823966,
+          0.2143506
+        ],
+        "upper_inboard_aft": [
+          -1.4993874,
+          0.283845,
+          0.2434336
+        ],
+        "upper_inboard_fore": [
+          -1.279144,
+          0.2972308,
+          0.2482342
+        ],
+        "upper_outboard": [
+          -1.5540736,
+          0.5267706,
+          0.29464
+        ],
+        "wheel_center": [
+          -1.5494,
+          0.606046526,
+          0.199896879
+        ],
+        "wheel_center_skeleton": [
+          -1.5494,
+          0.606110767,
+          0.199898
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          -1.55448,
+          0.57658,
+          0.116078
+        ],
+        "upper": [
+          -1.5540736,
+          0.5267706,
+          0.29464
+        ]
+      },
+      "wheel_center_m": [
+        -1.5494,
+        0.606046526,
+        0.199896879
+      ]
+    },
+    "rr": {
+      "axle": [
+        -9.3391e-05,
+        0.999846273,
+        -0.017533468
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -1.4998192,
+          -0.2835148,
+          0.0872236
+        ],
+        "lower_inboard_fore": [
+          -1.3142214,
+          -0.283464,
+          0.086868
+        ],
+        "lower_outboard": [
+          -1.55448,
+          -0.57658,
+          0.116078
+        ],
+        "tie_inboard": [
+          -1.3763498,
+          -0.2897124,
+          0.1700022
+        ],
+        "tie_outboard": [
+          -1.45796,
+          -0.5823966,
+          0.2143506
+        ],
+        "upper_inboard_aft": [
+          -1.4993874,
+          -0.283845,
+          0.2434336
+        ],
+        "upper_inboard_fore": [
+          -1.279144,
+          -0.2972308,
+          0.2482342
+        ],
+        "upper_outboard": [
+          -1.5540736,
+          -0.5267706,
+          0.29464
+        ],
+        "wheel_center": [
+          -1.5494,
+          -0.606046526,
+          0.199896879
+        ],
+        "wheel_center_skeleton": [
+          -1.5494,
+          -0.606110767,
+          0.199898
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          -1.55448,
+          -0.57658,
+          0.116078
+        ],
+        "upper": [
+          -1.5540736,
+          -0.5267706,
+          0.29464
+        ]
+      },
+      "wheel_center_m": [
+        -1.5494,
+        -0.606046526,
+        0.199896879
+      ]
+    }
+  },
+  "frame": "CAD: x forward, y left, z up, metres; front axle at x = 0, ground at z = 0",
+  "inputs": {
+    "sprung_body.stl": "aa7f1f6896799d3ad6df68f547244e5411aecc4f0b11f7a554c96662c804b12f",
+    "suspension_hardpoints_m.csv": "4a4df64b98a958e663fab0ceeee38303f587947d56c2f46a78f18d34433175b2",
+    "upright_FL.stl": "b7c623dfe377e0db350930bb526160de36082540036d9317210759754b4ba1ed",
+    "upright_FR.stl": "187060feee541b6877f802bb1d35055c9e94ceb37ae0b38c5f89c13759a56b71",
+    "upright_RL.stl": "2f0bf2b4aba3ee4a803e7541eba0b135a682ad5353b573d97547aa9a2c763ac7",
+    "upright_RR.stl": "c35f4998c962a8d70754d149112af4661475d8bf6da1267f6e053395d18014df",
+    "wheel_FL.stl": "ad9f13336a481555a984ce1dd88439004eeff2a96b0305c2892b23812590d02b",
+    "wheel_FR.stl": "b4a3d5a8b3dba90431f95ae08bde94c7b94b2da97ae9bb14d586ade9e199f8c3",
+    "wheel_RL.stl": "469fa201abdcde99a4cbe53e86bcf37e7cfbbce141653f4b2d6daf8ef8dd3b22",
+    "wheel_RR.stl": "7efc0b35ddd53b2c63eb189293f40c83dfde33e1d156ba65792ef463ec58d424"
+  },
+  "parts": [
+    {
+      "corner": null,
+      "file": "body.glb",
+      "kind": "body",
+      "name": "body",
+      "sha256": "0aeeb16faaa87ccee9eff4335762be4d2d23ef4dd25ee0f9e36c627624f9ff48",
+      "triangles": 123820,
+      "vertices": 63291
+    },
+    {
+      "corner": "fl",
+      "file": "upright_fl.glb",
+      "kind": "upright",
+      "name": "upright_fl",
+      "sha256": "4673186c6f4f8b23bdbd8e15e506d45d19e565b8b29a331f4e69ea04ddfa0264",
+      "triangles": 9665,
+      "vertices": 3970
+    },
+    {
+      "corner": "fl",
+      "file": "wheel_fl.glb",
+      "kind": "wheel",
+      "name": "wheel_fl",
+      "sha256": "ac81773559de7a5e953b9113ff9cd02137b95505d16fac20b8ef6d9f42e7bc02",
+      "triangles": 17985,
+      "vertices": 8907
+    },
+    {
+      "corner": "fr",
+      "file": "upright_fr.glb",
+      "kind": "upright",
+      "name": "upright_fr",
+      "sha256": "b76ca936400876fc2077b12e2902fd27b0bc282138f43e50ab08f6e872183d55",
+      "triangles": 9630,
+      "vertices": 3883
+    },
+    {
+      "corner": "fr",
+      "file": "wheel_fr.glb",
+      "kind": "wheel",
+      "name": "wheel_fr",
+      "sha256": "11d87b65d177cea3ed43dd8882feaaaafa15f34f8b0ab78539c7db4d2f66f1d3",
+      "triangles": 17985,
+      "vertices": 8907
+    },
+    {
+      "corner": "rl",
+      "file": "upright_rl.glb",
+      "kind": "upright",
+      "name": "upright_rl",
+      "sha256": "651160dd6ee1750cccc8c86d09b834c912703ce0931e1259046c2fe07ee8c4cc",
+      "triangles": 9987,
+      "vertices": 4731
+    },
+    {
+      "corner": "rl",
+      "file": "wheel_rl.glb",
+      "kind": "wheel",
+      "name": "wheel_rl",
+      "sha256": "86f17daf9f69ee58e6cf97f74904052c945e60fb4d5ce098a39b007058e271f4",
+      "triangles": 17984,
+      "vertices": 8952
+    },
+    {
+      "corner": "rr",
+      "file": "upright_rr.glb",
+      "kind": "upright",
+      "name": "upright_rr",
+      "sha256": "e37ceeb59e4e36de8ee5c51d62cb078c46b727d5b13f53a0987a560362682093",
+      "triangles": 9985,
+      "vertices": 4732
+    },
+    {
+      "corner": "rr",
+      "file": "wheel_rr.glb",
+      "kind": "wheel",
+      "name": "wheel_rr",
+      "sha256": "d7d06ce7df4cbbd444d682d87f5ef5d1fd9c19e9f9c17245a9f8504ef61c8b81",
+      "triangles": 17984,
+      "vertices": 8952
+    }
+  ],
+  "rear_axle_x_m": -1.5494,
+  "schema": "lhr_vehicle.parts.v1",
+  "up_axis": "z",
+  "wheel_materials": {
+    "stripe_half_angle_deg": 10.0,
+    "tyre_inner_radius_m": 0.15
+  }
+}

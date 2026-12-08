@@ -9,10 +9,12 @@ import time
 from geometry_msgs.msg import TransformStamped
 from lhr_sim_bobsim.plant import dependency_paths
 from lhr_sim_fmu.brakes import ShutdownLoop
-from lhr_sim_fmu.plant import FmuPlant
+from lhr_sim_fmu.joints import JointTracker
+from lhr_sim_fmu.plant import FmuPlant, VISUAL
 from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
+from lhr_vehicle.articulation import JOINTS
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
@@ -20,6 +22,8 @@ from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Bool, String, UInt32
 from tf2_ros import StaticTransformBroadcaster
+
+JOINTS_TOPIC = '/lhr/vehicle/joint_states'
 
 
 class SimFmu(SimKinematic):
@@ -93,6 +97,10 @@ class SimFmu(SimKinematic):
                 JointState, '/lhr/vehicle/steering_measured', 10)
         self._target_speed, self._target_steer = 0., 0.
         self._command_time = -math.inf
+        # Its own topic, not TF: in EKF mode this node's /tf becomes /tf_truth,
+        # which recordings drop. lhr_vehicle's vehicle_scene turns it into TF.
+        self._joint_pub = self.create_publisher(JointState, JOINTS_TOPIC, 10)
+        self._joints, self._joints_checked = JointTracker(), False
         root, _ = dependency_paths()
         artifact = self.get_parameter('fmu_path').value or root.parent/'out/fmu/OrionFMI.fmu'
         self._plant = FmuPlant(vehicle, (self._x, self._y, self._yaw), Path(artifact),
@@ -175,6 +183,7 @@ class SimFmu(SimKinematic):
 
     def _publish_state(self, now):
         super()._publish_state(now)
+        self._publish_joints(now)
         if not self._publish_sensors or self._plant.time == 0.:
             return
         sensors, model = self._plant.sensors, self._sensor_model
@@ -196,6 +205,21 @@ class SimFmu(SimKinematic):
         wheels.name = ['fl', 'fr', 'rl', 'rr']
         wheels.velocity = model.wheels(sensors)
         self._wheel_pub.publish(wheels)
+
+    def _publish_joints(self, now):
+        """Publish the body and wheel joints the viewer moves the car with (#454)."""
+        plant = self._plant
+        if not self._joints_checked:
+            self._joints_checked = True
+            missing = [name for name in VISUAL if name not in plant.visual]
+            if missing:
+                self.get_logger().warning(
+                    f'FMU lacks {", ".join(missing)}; the viewer draws those joints from '
+                    'stand-ins (lhr_sim_fmu README). Run make -C simulation fmu to add them.')
+        joints = JointState(name=list(JOINTS), position=self._joints.update(
+            plant.time, plant.visual, plant.sensors.wheel_speed, plant.steering))
+        joints.header.stamp = now
+        self._joint_pub.publish(joints)
 
     def _cmd_cb(self, message):
         if not all(math.isfinite(v) for v in (message.drive.speed, message.drive.steering_angle)):

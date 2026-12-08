@@ -11,6 +11,10 @@ Binary STL, 84,101 triangles, 4.2 MB, sha256 `6e700c0cbbb6`. Units are
 `build_mesh.py` builds it from the two CAD exports and is the only thing
 that should. Re-run it rather than editing the mesh.
 
+`parts/` holds a newer export split into the parts that move: the sprung
+body, four uprights and four wheels with real tyres. `vehicle_scene` draws
+those; see [parts/](#parts-the-moving-parts) at the end.
+
 ## Frame
 
 The CAD origin is the **front axle centreline at ground level**, x
@@ -130,3 +134,106 @@ all of this: real surfaces rather than a tessellation, no suppressed
 wheels to paste back in, and no 20 mm grid. The useful ask of the chassis
 team is a STEP export of the configuration with the mounted-tyre
 instances unsuppressed and the stale references repaired.
+
+## parts/: the moving parts
+
+`parts/` is what [`vehicle_scene`](../README.md#moving-parts-in-foxglove)
+draws: nine GLBs, one per part that moves on its own, and `parts.json`,
+which says where each part's frame and pivots are. It comes from a 12/7
+viewer export made for this, which is a different export from `orion.stl`'s.
+
+| Part | Triangles | Holds |
+| --- | ---: | --- |
+| `body.glb` | 123,820 | The sprung body: frame, bodywork, aero, powertrain, driver controls |
+| `upright_fl.glb` to `rr` | 9,630 to 9,987 | Upright, caliper and enclosure |
+| `wheel_fl.glb` to `rr` | 17,984 to 17,985 | The real mounted tyre and rim, hub and brake rotor |
+
+2.83 MB in all, against 12.0 MB of STL. **The geometry is lossless**: the
+build welds each STL's triangle soup into shared vertices and 16-bit
+indices, which is where the size goes, and every vertex is the export's
+own float32 value. It drops only zero-area and repeated triangles (3,753
+in the body). No normals are stored, so Foxglove shades the parts flat.
+`test/test_parts.py` holds the total under 4 MB, `orion.stl`'s size,
+because the whole set goes out in one latched message and into every
+recording that shows the car.
+
+The vertices keep the export's frame: metres, x forward, y left, **z up**,
+front axle at x = 0 and ground at z = 0, the same frame as `orion.stl`. A
+GLB is Y-up by convention, but Foxglove only turns a model when the 3D
+panel's mesh up-axis is Y-up, and the layouts here already set Z-up for
+`orion.stl`, so one setting serves both.
+
+Each wheel has three materials: dark tyre, grey rim (everything closer to
+the axle than 0.15 m), and one white stripe, 20 degrees wide, across the
+tyre. At 15 m/s a wheel turns about 84 degrees per 50 Hz frame, so the
+rim's five spokes alias; a single mark is unambiguous up to 180 degrees
+per frame. The axle is fitted from the wheel's own surface and has the
+CAD's 1.0 degree of static camber, which `vehicle_scene` spins about.
+
+### Building them
+
+`build_parts.py` builds `parts/` from the export and is the only thing that
+should. It needs numpy:
+
+```bash
+uv run --with numpy python build_parts.py <export>/raw
+uv run --with numpy python build_parts.py <export>/raw --check
+```
+
+`--check` rebuilds in memory and compares bytes with the committed files.
+The export itself is not in git. `parts.json` records the sha256 of every
+input file and of the zip it came in (below), so a copy that turns up later
+can be checked. It also records the sha256 of `build_parts.py`, so
+`test_parts.py` fails if the script changes and the parts are not rebuilt,
+or if a part is edited by hand.
+
+### Where it came from
+
+A SOLIDWORKS export of the full-car assembly, `Orion_viewer_preview.zip`
+(5.1 MB, sha256 `7aef23b0b55b`), made on 12/7 against SVN HEAD r13248. The
+local working copy was r13154, and `svn status -u` found no newer 2026
+season files. Each part's saved placement was applied once; nothing was
+recentred, scaled or grounded, so all nine share one frame. The native
+documents were opened read-only and never saved.
+
+| | source | last changed | sha256 |
+| --- | --- | --- | --- |
+| assembly | `LHRe 2026 Season/_26-000.SLDASM` | r9480 | `9e59dc30bb61` |
+| hardpoints | `LHRe 2026 Season/26-HDPT-STATIC.SLDPRT` | | `7f4f4a8f6c10` |
+| tyres | `LHRe 2025 Season/25-DYN/25-DYN-2000 (Unsprung)/25-DYN-2300 (Wheels)/25-DYN-2300-03-R1 (Mounted Tires Multibody).SLDPRT` | r5946 | `11a01315675a` |
+
+The assembly still points at the 2025 mounted-tyre part, which is gone at
+HEAD, so it was recovered at r9480. Five more 2025 parts were recovered the
+same way (a steering wheel, its two switches, the centrelock hub and a
+brake fitting). These are the real tyres and rims, not the analysis
+wheels in `orion.stl`.
+
+The hardpoints are the 32 points in `26-HDPT-STATIC.SLDPRT` (four corners,
+inboard and outboard wishbone points and tie rod ends) plus each wheel's
+centre from the assembly. `parts.json` carries all of them per corner. The
+steer axis is the line through `upper_outboard` and `lower_outboard`. Three
+assembly wheel centres differ from the hardpoint sketch's by about 0.064
+mm; the parts use the assembly's, which is where the wheel meshes are.
+
+### What they are not
+
+**They are display meshes.** The export simplified each part and dropped
+small hardware for its own triangle budget (894 fasteners, 76 hub bearing
+parts and 200 ambiguous parts), so do not measure clearances off them. One
+HV connector whose geometry landed 25 m from the car was left out, not
+moved.
+
+**The suspension links are not here yet.** A-arms, push and pull rods, tie
+rods and halfshafts are not in the export, and neither is the hardware
+shared between sprung and unsprung assemblies. When an export has them,
+each link becomes another part with its own kind in
+[`articulation.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/lhr_vehicle/articulation.py);
+the hardpoints it needs are already in `parts.json`.
+
+**The tyres dip below the ground.** The wheel centre sits at the model's
+0.1999 m, but the unloaded tyre is 0.2033 m in radius and cambered, so it
+extends about 4 mm below z = 0. Nothing corrects it.
+
+**The assembly did not load clean.** It resolved with a missing-reference
+error, and some parts reported that they need a rebuild, as with
+`orion.stl`. A recognizable car is not proof that every part resolved.

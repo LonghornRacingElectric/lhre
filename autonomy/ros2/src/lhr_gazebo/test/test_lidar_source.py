@@ -243,6 +243,34 @@ def test_foxglove_only_adds_viewer_nodes(monkeypatch, perception, source):
     assert 'publish_cones' not in selected or perception == 'sim'
 
 
+@pytest.mark.parametrize('perception, estimator', [
+    ('sim', 'truth'), ('lidar', 'truth'), ('lidar', 'ekf'),
+])
+def test_foxglove_on_the_fmu_plant_draws_the_moving_parts(monkeypatch, perception, estimator):
+    """The FMU publishes the joints, so vehicle_scene replaces the static car (#454)."""
+    options = {'plant': 'fmu', 'perception': perception, 'estimator': estimator}
+    baseline = launch_nodes(monkeypatch, **options)
+    selected = launch_nodes(monkeypatch, foxglove='true', **options)
+    assert set(selected) - set(baseline) == {'foxglove_bridge', 'vehicle_scene', 'world_viz'}
+    assert all(selected[name] == config for name, config in baseline.items())
+    scene = selected['vehicle_scene']
+    assert (scene['package'], scene['executable']) == ('lhr_vehicle', 'vehicle_scene')
+    # No parameters of its own: the sim clock is all that reaches it.
+    assert scene['parameters'] == [{'use_sim_time': True}]
+    assert scene.get('remappings', []) == []
+    from lhr_vehicle.vehicle_scene_node import VehicleSceneNode
+    rclpy.init(args=['--ros-args', '-p', 'use_sim_time:=true'])
+    node = VehicleSceneNode()
+    try:
+        assert node.get_parameter('use_sim_time').value is True
+        publishers = dict(node.get_publisher_names_and_types_by_node('vehicle_scene', '/'))
+        assert publishers['/lhr/vehicle/scene'] == ['foxglove_msgs/msg/SceneUpdate']
+        assert publishers['/tf'] == ['tf2_msgs/msg/TFMessage']
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
 def test_foxglove_rejects_misspelled_boolean():
     path = Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py'
     spec = importlib.util.spec_from_file_location('viewer_choices', path)

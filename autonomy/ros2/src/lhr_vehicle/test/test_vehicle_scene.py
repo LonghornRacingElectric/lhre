@@ -1,0 +1,106 @@
+"""vehicle_scene: the latched meshes and the per-part TF it sends from joint states."""
+
+import time
+from types import SimpleNamespace
+
+from foxglove_msgs.msg import SceneUpdate
+from lhr_vehicle.articulation import frame_poses, joint_values, load_parts
+from lhr_vehicle.vehicle_scene_node import (
+    JOINTS_TOPIC, MEDIA_TYPE, SCENE_TOPIC, scene_update, VehicleSceneNode)
+import pytest
+import rclpy
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import JointState
+
+
+@pytest.fixture
+def node():
+    rclpy.init()
+    try:
+        scene = VehicleSceneNode()
+        scene.sent = []
+        scene._tf = SimpleNamespace(sendTransform=scene.sent.append)
+        yield scene
+        scene.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+def test_topics_are_the_documented_ones():
+    assert SCENE_TOPIC == '/lhr/vehicle/scene'
+    assert JOINTS_TOPIC == '/lhr/vehicle/joint_states'
+
+
+def test_scene_carries_every_part_in_its_own_frame_with_its_mesh_inside():
+    """A bag replays without an asset server only if the bytes are in the message."""
+    parts = load_parts()
+    update = scene_update(parts)
+    assert len(update.entities) == len(parts.parts) == 9
+    for entity, part in zip(update.entities, parts.parts):
+        assert entity.frame_id == part.frame
+        assert entity.id == 'orion/' + part.name
+        assert entity.frame_locked
+        assert (entity.lifetime.sec, entity.lifetime.nanosec) == (0, 0)
+        (model,) = entity.models
+        assert model.url == ''
+        assert model.media_type == MEDIA_TYPE
+        assert bytes(model.data) == part.file.read_bytes()
+        assert (model.scale.x, model.scale.y, model.scale.z) == (1.0, 1.0, 1.0)
+        assert not model.override_color
+        p = model.pose.position
+        assert (p.x, p.y, p.z) == part.mesh_offset
+        assert model.pose.orientation.w == 1.0
+
+
+def _joint_state(stamp_sec, **joints):
+    message = JointState(name=list(joints), position=list(joints.values()))
+    message.header.stamp.sec = stamp_sec
+    return message
+
+
+def test_joint_state_moves_every_part_frame_at_the_plant_stamp(node):
+    joints = {'body_roll': 0.03, 'body_pitch': 0.02, 'body_heave': -0.01,
+              'steer_fl': 0.3, 'steer_fr': 0.28, 'spin_fl': 5.0, 'spin_rr': 6.0}
+    node._joints_cb(_joint_state(42, **joints))
+    (sent,) = node.sent
+    expected = frame_poses(node._parts, joint_values(joints, joints.values()))
+    assert len(sent) == len(expected) == 9
+    for t, (parent, child, pose) in zip(sent, expected):
+        assert t.header.stamp.sec == 42
+        assert (t.header.frame_id, t.child_frame_id) == (parent, child)
+        tr, q = t.transform.translation, t.transform.rotation
+        assert (tr.x, tr.y, tr.z) == pytest.approx(pose.translation, abs=1e-12)
+        assert (q.x, q.y, q.z, q.w) == pytest.approx(pose.rotation, abs=1e-12)
+
+
+def test_a_nonfinite_joint_drops_the_sample(node):
+    node._joints_cb(_joint_state(1, spin_fl=float('nan')))
+    assert node.sent == []
+
+
+def test_an_older_plant_with_fewer_joints_still_moves_what_it_has(node):
+    node._joints_cb(_joint_state(1, steer_fl=0.2))
+    (sent,) = node.sent
+    assert len(sent) == 9
+
+
+def test_a_late_subscriber_still_gets_the_latched_scene(node):
+    """Recorders and viewers join after startup; the meshes are sent once."""
+    received = []
+    listener = rclpy.create_node('scene_listener')
+    try:
+        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        listener.create_subscription(SceneUpdate, SCENE_TOPIC, received.append, qos)
+        executor = SingleThreadedExecutor()
+        executor.add_node(node)
+        executor.add_node(listener)
+        deadline = time.monotonic() + 20.0
+        while not received and time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=0.1)
+        executor.shutdown()
+    finally:
+        listener.destroy_node()
+    assert received, 'no latched SceneUpdate'
+    assert len(received[0].entities) == 9

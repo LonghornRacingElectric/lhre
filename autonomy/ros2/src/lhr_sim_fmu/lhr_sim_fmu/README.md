@@ -14,10 +14,15 @@ imports: the seeded startup bias and white noise from `vehicle.yaml`, the
 wheel scale and noise, and the IMU mount that sets both the FMU's parameters
 and the `imu` frame.
 
+`joints.py` maps each accepted step's viewer outputs (body roll, pitch and
+heave, steer, wheel spin, spring length) onto the joints `vehicle_scene`
+draws, with stand-ins for an artifact that lacks some, without ROS imports.
+
 `sim_node.py` adapts that plant to the shared ROS clock/odometry/TF interface.
 It also accepts an external Gazebo clock without publishing another clock.
 In Gazebo EKF mode it publishes time-aligned IMU and wheel-speed readings
-and the static `base_link -> imu` transform.
+and the static `base_link -> imu` transform. In every mode it publishes the
+viewer's joints on `/lhr/vehicle/joint_states`.
 It applies command expiry, feeds the safety loop the stack's heartbeat,
 emergency and mission status, and publishes the build manifest. It does not
 implement another vehicle model. See the [package guide](../README.md) for

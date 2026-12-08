@@ -50,6 +50,9 @@ RECORDED_TOPICS = (
     # latched and published once, so they cost a bag almost nothing.
     '/lhr/vehicle/body',
     '/lhr/lidar/sensor',
+    # With plant:=fmu, the FMU's body roll, pitch and heave, steer, wheel
+    # spin and spring travel at 50 Hz (#454), so the bag keeps the motion.
+    '/lhr/vehicle/joint_states',
     # What the rest of the stack did with them.
     '/lhr/track/centerline',
     '/lhr/vehicle/odom',

@@ -19,6 +19,16 @@ IMU_MOUNT = ('imuForwardOfRear', 'imuHeightAboveRear')
 ACCELERATION = ('imuAccelerationX', 'imuAccelerationY', 'imuAccelerationZ')
 ANGULAR_RATE = ('imuAngularRateX', 'imuAngularRateY', 'imuAngularRateZ')
 WHEEL_SPEED = ('wheelSpeedFL', 'wheelSpeedFR', 'wheelSpeedRL', 'wheelSpeedRR')
+# What the viewer draws the body and wheels from (#454), with units. None is
+# needed to drive, so an artifact may lack some: roll and the steer angles
+# come from BobLib's VehicleFMI, the rest from the wrapper since the #454
+# rebuild. lhr_sim_fmu.joints stands in for any that are missing.
+VISUAL = {
+    'roll': 'rad', 'pitch': 'rad', 'heave': 'm',
+    'leftSteerAngle': 'rad', 'rightSteerAngle': 'rad',
+    **{f'wheelSpinAngle{corner}': 'rad' for corner in ('FL', 'FR', 'RL', 'RR')},
+    **{f'springLength{corner}': 'm' for corner in ('FL', 'FR', 'RL', 'RR')},
+}
 
 
 class SensorState(NamedTuple):
@@ -83,8 +93,26 @@ def interface_references(description):
     return references
 
 
+def visual_references(description):
+    """Return the viewer outputs this artifact has; one with the wrong unit is an error."""
+    variables = {v.name: v for v in description.modelVariables}
+    references = {}
+    for name, unit in VISUAL.items():
+        variable = variables.get(name)
+        if variable is None:
+            continue
+        if variable.type != 'Real' or variable.causality != 'output' or variable.unit != unit:
+            raise ValueError(f'FMU interface mismatch for {name}. '
+                             'Run make -C simulation fmu to rebuild the FMU.')
+        references[name] = variable.valueReference
+    return references
+
+
 class FmiSession:
     """Own an FMI 2.0 instance and fail rather than advance after a rejected step."""
+
+    # Defaults, so a session without viewer outputs reads as it did before #454.
+    visual_names, visual_outputs, visual = (), (), {}
 
     def __init__(self, path, *, imu_mount=(0., 0.)):
         from fmpy import extract, read_model_description
@@ -96,6 +124,8 @@ class FmiSession:
         self.outputs = [references[name] for name in OUTPUTS]
         self.sensor_outputs = [
             references[name] for name in (*ACCELERATION, *ANGULAR_RATE, *WHEEL_SPEED)]
+        visual = visual_references(description)
+        self.visual_names, self.visual_outputs = tuple(visual), tuple(visual.values())
         self.directory, self.slave, self.initialized = None, None, False
         self.time, self.instantiated = 0., False
         try:
@@ -122,11 +152,13 @@ class FmiSession:
 
     def state(self):
         """Read odometry and sensors at the same model time."""
-        readings = self.slave.getReal([*self.outputs, *self.sensor_outputs])
+        readings = self.slave.getReal(
+            [*self.outputs, *self.sensor_outputs, *self.visual_outputs])
         if not all(map(math.isfinite, readings)):
             raise RuntimeError('FMU returned nonfinite vehicle state')
         self.sensors = SensorState(tuple(readings[6:9]), tuple(readings[9:12]),
                                    tuple(readings[12:16]))
+        self.visual = dict(zip(self.visual_names, readings[16:]))
         return tuple(readings[:6])
 
     def step(self, dt, controls):
@@ -259,6 +291,16 @@ class FmuPlant:
     @property
     def sensors(self):
         return self.session.sensors
+
+    @property
+    def visual(self):
+        """The viewer outputs at the last accepted step, by FMU name."""
+        return self.session.visual
+
+    @property
+    def missing_visual(self):
+        """Viewer outputs this artifact lacks, in VISUAL's order."""
+        return [name for name in VISUAL if name not in self.session.visual_names]
 
     def close(self):
         """Release the native FMU instance."""

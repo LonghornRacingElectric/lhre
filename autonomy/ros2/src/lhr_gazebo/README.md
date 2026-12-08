@@ -408,7 +408,11 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py \
 Connect to `ws://localhost:8767` and import `autonomy/ros2/foxglove/lhr_gazebo.json`.
 See the [Gazebo layout guide](../../foxglove/README.md) for panel meanings,
 recording, validation and a visual checklist. The viewer includes primitive
-car markers; no mesh server is needed. RViz is optional.
+car markers; no mesh server is needed. RViz is optional. With `plant:=fmu`,
+`vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
+the body, steering and wheels from the FMU's joints, with the meshes inside
+its message, so no mesh server is needed there either
+([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)).
 
 With `foxglove:=true`, `world_viz` reads the selected rendered world and
 publishes translucent nominal cone envelopes on `/lhr/viewer/cones_truth`

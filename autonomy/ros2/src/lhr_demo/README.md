@@ -62,6 +62,11 @@ is. `/clock` is in it because a sim-time bag without it has no timeline a
 viewer can read. `/lhr/lidar/points` is in it because `lidar_sim`
 publishes it under `lidar:=true` or `perception:=lidar`, and so do Gazebo
 and the car; in a run where nothing publishes it, it costs nothing.
+`/lhr/vehicle/joint_states` is in it for `plant:=fmu`: the FMU's body
+roll, pitch and heave, steer, wheel spin and spring travel
+([lhr_sim_fmu](../lhr_sim_fmu/README.md#body-and-wheel-motion)). This
+launch draws the static `vehicle_viz` car, so the bag keeps the motion as
+data; the moving CAD parts are drawn by the Gazebo launch.
 
 Expect roughly 6 MiB per 17 s lap, dominated by the cone `MarkerArray`
 topics. That is why `record` is off by default: the gate runs many seeds.

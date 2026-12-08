@@ -181,7 +181,8 @@ through `ament_cmake_python` and `vehicle_viz` is the launcher in
 The tests: the `test_vehicle` gtest (also under `scripts/sanitize.sh`), the
 `consumer` test, which builds a package that links `lhr_vehicle::vehicle`
 against the install and runs it, the pytest folder (the Python loader, the
-mesh and the cross-language cases), and clang-format and clang-tidy.
+mesh, the moving parts and their transforms, `vehicle_scene`, and the
+cross-language cases), and clang-format and clang-tidy.
 
 ## Native Gazebo IMU
 
@@ -258,7 +259,9 @@ four cylinders. That fallback is kept deliberately: a mesh marker names an
 asset the viewer has to **fetch**, which works against a live
 `foxglove_bridge` but not when replaying a bag, because a bag has no asset
 server. If a recorded run has to open as a visible car, record it with
-`use_mesh:=false`.
+`use_mesh:=false`. On the FMU plant, `vehicle_scene` draws a moving car
+whose meshes travel inside the recording instead
+([moving parts](#moving-parts-in-foxglove)).
 
 Serving the mesh needs no bridge configuration. `foxglove_bridge`'s
 `asset_uri_allowlist` already defaults to a pattern that allows
@@ -277,6 +280,76 @@ are real: wheelbase, track and wheel radius all come from BobDyn (see
 placeholders. That gap is exactly what the mesh closes, and
 [`meshes/README.md`](meshes/README.md) records where it came from and the
 one body in it that is reconstructed rather than extracted.
+
+## Moving parts in Foxglove
+
+`vehicle_scene` draws Orion as nine CAD parts (body, four uprights, four
+wheels) and moves them from the FMU plant's joints: the body rolls,
+pitches and heaves, the front wheels steer and every wheel spins, all at
+true scale. The Gazebo launch runs it instead of `vehicle_viz` with
+`plant:=fmu foxglove:=true`.
+
+```bash
+ros2 run lhr_vehicle vehicle_scene --ros-args -p use_sim_time:=true
+```
+
+| Topic | Direction | Type | What |
+| --- | --- | --- | --- |
+| `/lhr/vehicle/joint_states` | in | `sensor_msgs/JointState` | The plant's joints ([table](../lhr_sim_fmu/README.md#body-and-wheel-motion)) |
+| `/lhr/vehicle/scene` | out | `foxglove_msgs/SceneUpdate` | Latched once: one frame-locked entity per part, its GLB inside the message |
+| `/tf` | out | `tf2_msgs/TFMessage` | One `orion_*` frame per part, stamped with the joint state |
+
+It has no parameters of its own. A joint state that lacks a joint moves
+the rest; one with a value that is not finite is dropped and logged.
+
+**Why a scene with the meshes in it, and not a URDF.** A replay has to
+show the moving car from the MCAP alone: no stack, no checkout and no asset
+server. A URDF on `/robot_description` with joint states would get the
+joints right, but its meshes are `package://` or URL references that the
+viewer has to fetch, which is the same problem `use_mesh:=false` exists
+for. The `SceneUpdate` carries the meshes' bytes,
+2.83 MB once per recording, and the parts move by plain TF, which every
+viewer and `tf2` understand. The cost is that the scene is Foxglove-only:
+RViz does not read `foxglove_msgs`, so RViz and the kinematic stack keep
+`vehicle_viz`. The plant's joints are on their own topic rather than its
+TF because the FMU node's `/tf` becomes `/tf_truth` in EKF mode, which
+recordings drop.
+
+**Frames.** Every part frame sits, at rest, at the part's origin with
+`base_link`'s axes, so each mesh needs only a translation into its frame:
+
+| Frame | Parent | Origin | Moves by |
+| --- | --- | --- | --- |
+| `orion_body` | `base_link` | Rear-axle reference point: rear axle centre at wheel-centre height | Roll and pitch about its origin, then heave up |
+| `orion_upright_<corner>` | `base_link` | Wheel centre | Front: turns about the steer axis through the upper and lower ball joints. Rear: fixed |
+| `orion_wheel_<corner>` | `orion_upright_<corner>` | Wheel centre | Spin about the wheel's own axle, which keeps the CAD's 1 degree of static camber |
+
+The uprights and wheels hang off `base_link`, not the body, because they
+are unsprung: the body moves over them, which is what makes the
+suspension visible. The FMU's steer angle is the wheel's heading relative
+to the body, so the upright turns about the steer axis, which leans 9
+degrees, by whatever angle gives that heading: 1.0 to 1.4% more. Body roll and pitch are
+the FMU wrapper's own definitions, which turn the body about the same
+point, so the drawn body sits where the FMU's does. The uprights stay at
+design height: the tyres' few millimetres of deflection are not drawn, which
+is why the plant measures heave from rest.
+
+[`articulation.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/lhr_vehicle/articulation.py)
+holds all of this as plain Python, so `test/test_articulation.py` checks
+each physical fact without ROS: a wheel spins about its own centre and
+rolls forward for a positive angle, a steered wheel points at the FMU's
+heading and its ball joints stay put, body motion moves only the body,
+1.85 degrees of roll draws as 1.85 degrees, and the rest pose is the CAD
+unmoved.
+
+**Adding the suspension links.** The `travel_*` joints are already
+published and recorded. Each link becomes another part in `parts.json` with
+a new kind, and one function in `articulation.py`'s `_POSE` that places it
+from the joints and the hardpoints that `parts.json` already carries. The
+frames, the node and the recordings need no change.
+
+In Foxglove, the 3D panel needs **Mesh up-axis → Z-up**, as for
+`orion.stl`; the master layout sets it and shows `/lhr/vehicle/scene`.
 
 ## Stereo camera
 
