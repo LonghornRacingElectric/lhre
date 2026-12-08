@@ -524,7 +524,7 @@ The following typed startup arguments affect only `lidar_source:=mid360`:
 | `mid360_return_profile` | `baseline` (`acceptance_overcast` is an empirical profile) |
 | `mid360_mount_x_m`, `_y_m`, `_z_m` | vehicle YAML, currently `(0.609, 0, 1.06)` m in `base_link` |
 | `mid360_mount_roll_rad`, `_pitch_rad`, `_yaw_rad` | vehicle YAML, currently `(π, 0.1222, 0)`: upside down, 7° nose down |
-| `mid360_self_occlusion` | `surface`: a beam that meets the car returns the car's surface. `drop` returns nothing, and `none` passes through the car |
+| `mid360_self_occlusion` | `drop`: a beam that meets the car returns nothing. `surface` returns the car's surface, as the real sensor does, and `none` passes through the car. See [self-occlusion](../lhr_lidar_sim/README.md#self-occlusion) for why `drop` is the default |
 | `mid360_self_occlusion_driver` | `false`. `true` also occludes with the seated driver from `lhr_vehicle`'s parts |
 
 For example, `mid360_range_noise_std_m:=0 mid360_max_range_m:=30` starts the
