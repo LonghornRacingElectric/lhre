@@ -74,7 +74,7 @@
     <include>
       <uri>model://fsae_vehicle</uri>
       <name>fsae_vehicle</name>
-      <pose>0.0000 -16.8747 0.0000 0 0 1.5708</pose>
+      <pose>0.0000 -17.5544 0.0000 0 0 1.5708</pose>
     </include>
 
     <!-- ===== Cones ===== -->
