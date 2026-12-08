@@ -962,8 +962,11 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 |-------|---------|-------------|
 | `max_range` | `20.0` | Max detection range (m) |
 | `min_range` | `0.9` | Min detection range, avoids vehicle self-hits (m) |
-| `ground_z_min` | `0.05` | Minimum height above base_link ground plane (m) |
-| `ground_z_max` | `0.55` | Maximum height above base_link ground plane (m) |
+| `sensor_transform_source` | `tf` | Scan-time mount TF, or `vehicle_config` for the vehicle YAML mount |
+| `height_filter_frame` | `base_link` | Frame for the height cut: `base_link` or `sensor` |
+| `ground_z_min` | `0.05` | Minimum height above the ground (m) |
+| `ground_z_max` | `0.55` | Maximum height above the ground (m) |
+| `ground_model` | `band` | Ground for the height cut: `band` is the base_link origin, `plane` is fitted to each scan. The `ground_fit_*` parameters are in the [perception README](src/lhr_perception/README.md#ground-model) |
 | `cluster_radius` | `0.35` | Euclidean clustering radius (m) |
 | `min_cluster_points` | `3` | Minimum points for a valid cluster |
 | `max_cluster_extent` | `0.5` | Maximum cluster bounding box extent (m) |
@@ -972,7 +975,7 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `stack_window_sec` | `0.5` | Scan history window (s); 0 disables stacking |
 | `stack_max_frames` | `10` | Maximum retained scans |
 | `publish_hz` | `10.0` | Output publish rate (Hz) |
-| `pose_history_sec` | `2.0` | Odometry history retained for pointcloud timestamp synchronization (s) |
+| `transform_wait_sec` | `0.5` | Longest wait for a cloud's scan-time transforms before it is dropped (s) |
 | `classify_sides` | `true` | Infer track sides; false publishes all cones in the unclassified `cones` namespace |
 | `side_vote_max_range` | `7.0` | Maximum range used for side evidence (m) |
 | `side_vote_max_forward` | `3.0` | Forward classification corridor (m) |

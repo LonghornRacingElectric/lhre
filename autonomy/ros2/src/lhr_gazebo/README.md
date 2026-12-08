@@ -305,9 +305,25 @@ in `perception:=sim`.
 | `lidar_transform_wait_sec` | `0.5` |
 | `lidar_sensor_transform_source` | `vehicle_config` |
 | `lidar_height_filter_frame` | `base_link` |
+| `lidar_ground_model` | `band` |
+| `lidar_ground_fit_max_points` | `5000` |
+| `lidar_ground_fit_min_range` | `1.0` |
+| `lidar_ground_fit_max_range` | `15.0` |
+| `lidar_ground_fit_window` | `0.3` |
+| `lidar_ground_fit_inlier_threshold` | `0.08` |
+| `lidar_ground_fit_trim_passes` | `2` |
+| `lidar_ground_fit_min_inliers` | `200` |
+| `lidar_ground_fit_min_spread` | `1.0` |
+| `lidar_ground_fit_max_tilt_deg` | `5.0` |
+| `lidar_ground_fit_max_offset` | `0.15` |
 
 For example, `perception:=lidar lidar_min_cluster_points:=2` overrides the
-cluster threshold. A mount other than vehicle YAML's requires
+cluster threshold. `lidar_ground_model:=plane` measures the height cut from
+the ground fitted to each scan, so body roll and pitch cannot lift the ground
+into it. The `lidar_ground_fit_*` arguments forward the detector's
+`ground_fit_*` parameters. The launch file reads their defaults from the
+detector's own table, so the two cannot differ. See the
+[ground model](../lhr_perception/README.md#ground-model). A mount other than vehicle YAML's requires
 `lidar_sensor_transform_source:=tf` and a published scan-time mount transform,
 which the Mid-360 caster provides.
 

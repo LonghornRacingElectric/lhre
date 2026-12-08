@@ -15,6 +15,21 @@ history. A transitive-neighbor check confirms clustering joins a chain of
 points, not only those within the seed point's radius. These tests
 establish registration behavior, not hardware recall.
 
+`test_ground_plane.py` checks the ground fit without ROS. `ground_scenes.py`
+builds seeded scans of cones on ground that the body tilts over: level,
+1.5° pitch, 1° roll, both together, and a 2 % grade with a 1 % cross slope.
+The fit must find the roll, pitch and offset, and its heights must drop the
+ground and keep the cones. On the same scans the fixed band lets thousands of
+ground returns through, which shows that the cases bite. Other checks cover
+each fallback (too few candidates or inliers, a strip of candidates, too much
+tilt or offset), low clutter inside the window, subsampling and parameter
+validation. `test_ground_model.py` runs the detector on those scans: with
+`ground_model:=plane` it maps every cone and no ground, and with the default
+band the tilted scans give false cones. It also checks the default (`band`,
+with no ground topic), the published fit record and the fallback to the band.
+Gazebo's `test_ground_model_launch.py` checks that each `lidar_ground_*`
+argument reaches the node with the node's default and type.
+
 `test_recording_evaluator.py` checks complete-frame boundaries, empty
 intervals, out-of-order timestamps and stationary gravity alignment.
 

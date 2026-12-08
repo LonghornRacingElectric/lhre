@@ -451,7 +451,11 @@ degrees, braking pitch 1.46 degrees and heave -11 to +24 mm, and a spring
 length spanned up to 26 mm. In the left turn the left (inside) wheel
 steered 0.388 rad and the right 0.423 rad. The same drive on the 11/29
 artifact gave the same roll and steer, so the new outputs leave the model
-unchanged.
+unchanged. The 12/8 rebuild on BobSim `eed0aba` and BobLib `f3d2ccb`
+(#418) has the same outputs. On the same 14 s of inputs its viewer outputs
+moved by at most 0.19 mm of spring length and heave and 0.03 degrees of
+roll, all under braking, where the front-left wheel locked at a slightly
+different time. It ran 2.2 times faster.
 
 ### Body pose for the sensors
 
