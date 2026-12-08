@@ -419,6 +419,8 @@ mode. World/acceleration selection is fixed by launch, not an independent
 viewer setting. Foxglove works in either perception mode and defaults to
 `foxglove:=false foxglove_port:=8765`. The pose comparison layout expects
 `estimator:=ekf`, and its metrics panel expects `enable_metrics:=true`.
+With stereo on, `foxglove:=true` also publishes compressed copies of the
+camera images ([compressed images](#compressed-images-for-foxglove)).
 
 Custom WebSocket clients should offer `foxglove.sdk.v1` as well as the legacy
 `foxglove.websocket.v1`. The installed SDK-based bridge accepted the former
@@ -762,7 +764,9 @@ Gazebo timestamps and optical frame IDs. Both views are ideal rectified RGB;
 `CameraInfo` describes those rendered intrinsics, with right `P[3] = -fx * B`.
 The static chain is `base_link -> zed2i_link -> left/right camera frames ->
 optical frames` (optical x right, y down, z forward). The mount transform
-continues to attach to the estimator-owned `base_link` in EKF mode.
+continues to attach to the estimator-owned `base_link` in EKF mode. With
+`foxglove:=true` each image also has a `/compressed` copy
+([compressed images](#compressed-images-for-foxglove)).
 
 The 30 Hz configured rate is in simulation time. Software rendering can
 reduce wall-clock throughput. The lazy bridges stop requesting images without
@@ -841,6 +845,43 @@ checks and synthetic image/TF/DDS-to-planner integration run in the isolated
 Docker environment. Manual camera-color and autocross/EKF visuals were also
 confirmed; the [validation record](#fusion-planner-validation-2026-11-01) states
 the remaining limits.
+
+### Compressed images for Foxglove
+
+With `foxglove:=true`, each image this launch publishes also gets a
+`sensor_msgs/msg/CompressedImage` copy at `<topic>/compressed`. Those are the
+names the car's ZED wrapper and the recordings use, so the
+[master layout](../../foxglove/README.md#master-layout) works live without
+editing topics. There is no separate argument; the copies follow `foxglove`.
+
+| Raw topic | Copied when |
+| --- | --- |
+| `/lhr/sensor/zed2i/{left,right}/image_rect` | `enable_stereo_camera:=true` |
+| `/lhr/perception/cone_colors/debug_image` | also `enable_camera_color_classifier:=true` |
+
+One `image_transport` `republish` node per topic does the JPEG compression with
+`compressed_image_transport`'s defaults. Jazzy's republish subscribes to its
+raw input only while the copy has a subscriber, and the stereo bridge is lazy
+too, so an image nobody watches costs nothing beyond rendering. On red-mesa
+(2026-12-07) an idle node used 0.1% of a core; with `ros2 topic hz` attached,
+encoding at the 11 to 13 Hz the cameras reached in wall time took 12% to 22%.
+The nodes leave `use_sim_time` off, since following `/clock` (about 900 Hz)
+cost each one 7% while idle. To do the same by hand:
+
+```bash
+ros2 run image_transport republish --ros-args \
+  -p in_transport:=raw -p out_transport:=compressed \
+  -p qos_overrides./lhr/sensor/zed2i/left/image_rect.subscription.reliability:=best_effort \
+  -r in:=/lhr/sensor/zed2i/left/image_rect \
+  -r out/compressed:=/lhr/sensor/zed2i/left/image_rect/compressed
+```
+
+Jazzy takes the transports as parameters, not Humble's positional arguments.
+The compressed plugin advertises `out/compressed`, so that is the name to
+remap. Both sources publish best effort and republish subscribes reliable by
+default, which matches no publisher, hence the QoS override.
+`test/test_foxglove_images.py` pins which branches start which copies and
+checks that every `/compressed` topic in `lhr_master.json` is among them.
 
 ## Stereo validation
 

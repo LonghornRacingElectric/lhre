@@ -8,6 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-jazzy-ackermann-msgs \
     ros-jazzy-tf2-ros \
     ros-jazzy-foxglove-bridge \
+    ros-jazzy-image-transport \
+    ros-jazzy-compressed-image-transport \
     ros-jazzy-plotjuggler-ros \
     ros-jazzy-ament-cmake-clang-format \
     ros-jazzy-ament-cmake-clang-tidy \
