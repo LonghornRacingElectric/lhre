@@ -8,13 +8,13 @@ The output stays in ignored `out/fmu/`.
 ## Source and build
 
 `make fmu-source` clones BobLib into `out/fmu/boblib-source` and checks out
-`293595542a62746cd38881e1e937895757a11b05`, the reviewed VehicleFMI exporter pin.
+`f3d2ccbd57b7a932ed9676400c482429e6b28973`, the reviewed VehicleFMI exporter pin.
 This step needs GitHub access. It refuses local source changes. The subsequent
 container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The exporter and BobSim `999dc84` use the same BobLib `2935955` model
+The exporter and BobSim `eed0aba` use the same BobLib `f3d2ccb` model
 tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
 canonical vehicle configuration in the generated record. The wrapper reads
 the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's
@@ -34,7 +34,10 @@ It does not copy or reimplement upstream compiler/runtime corrections.
 
 The exporter uses OpenModelica 1.27.1, CMake and the container's C compiler.
 It produces FMI 2.0 co-simulation with CVODE, not fixed-step Euler. Each build
-stage has the upstream 3600 s timeout. Output includes:
+stage has the upstream 3600 s timeout. On a 4-vCPU x86 cloud VM, `make fmu`
+took 576 s after the image was built
+([FMU real-time test](../../autonomy/testing/2026-12-03-fmu-realtime/README.md)).
+Output includes:
 
 - `OrionFMI.fmu`, compiled for the build container's Linux CPU architecture.
 - `provenance.json`, schema `lhre.fmu.v1`, with artifact, canonical vehicle,

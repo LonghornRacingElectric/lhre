@@ -8,6 +8,7 @@ The upper stack (track_builder, control, mission_manager, metrics) is unchanged.
 Usage:
     ros2 launch lhr_gazebo gazebo_demo.launch.py
     ros2 launch lhr_gazebo gazebo_demo.launch.py gui:=false
+    ros2 launch lhr_gazebo gazebo_demo.launch.py foxglove:=true
     ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar
     ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=oval
     ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=oval perception:=lidar
@@ -704,25 +705,14 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
 
-    # ----- RViz -----
-    rviz_nodes = []
-    if context.launch_configurations.get('rviz', 'true').lower() == 'true':
-        rviz_nodes.append(Node(
-            package='rviz2',
-            executable='rviz2',
-            name='rviz2',
-            additional_env=qt_env,
-            arguments=['-d', os.path.join(
-                config_dir, 'stereo.rviz' if enable_stereo else 'default.rviz')],
-            parameters=[{'use_sim_time': True}],
-            output='screen',
-        ))
-
     # ----- Mission manager -----
     safety_on = context.launch_configurations.get('safety', 'false').lower() == 'true'
+    # lhr_cpp's switch (#379), picked here like safety_node's below so the
+    # executable stays a plain name. Both perception branches share this node.
+    mission_impl = context.launch_configurations.get('mission_impl', 'cpp')
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable='mission_manager',
+        executable='mission_manager_cpp' if mission_impl == 'cpp' else 'mission_manager',
         name='mission_manager',
         parameters=[{
             'mission': mission,
@@ -843,6 +833,14 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
+        # Compressed copies of whichever images this launch publishes, so the
+        # master layout's image panels work live as they do on the car.
+        if enable_stereo:
+            from lhr_gazebo.stereo_camera import compressed_image_actions
+            viewer_nodes.extend(compressed_image_actions([
+                '/lhr/sensor/zed2i/left/image_rect', '/lhr/sensor/zed2i/right/image_rect',
+                *(['/lhr/perception/cone_colors/debug_image'] if enable_color else []),
+            ]))
 
     return [
         *notices,
@@ -862,7 +860,6 @@ def _launch_setup(context: LaunchContext):
         *metrics_nodes,
         *safety_nodes,
         *fault_nodes,
-        *rviz_nodes,
         *viewer_nodes,
     ]
 
@@ -1023,8 +1020,7 @@ def generate_launch_description():
         DeclareLaunchArgument('v_max', default_value='5.0'),
         DeclareLaunchArgument('max_accel', default_value='1.0'),
         DeclareLaunchArgument('max_decel', default_value='2.0'),
-        # RViz / metrics
-        DeclareLaunchArgument('rviz', default_value='true'),
+        # Metrics
         DeclareLaunchArgument('enable_metrics', default_value='true'),
         DeclareLaunchArgument('output_csv', default_value='data/metrics.csv'),
         DeclareLaunchArgument('reference_world', default_value=''),
@@ -1045,6 +1041,8 @@ def generate_launch_description():
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
+        # The C++ port (#379) by default; python runs the node it replaced.
+        impl_argument('mission', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         # Fault injection for safety testing (#117). Empty = no injector.

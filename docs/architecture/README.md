@@ -40,6 +40,7 @@ three years after everyone who made the decision graduated.
 | [030](030-coordinated-schema-releases.md) | Coordinate server schema releases and BEVO startup updates | Accepted |
 | [031](031-shared-query-gateway.md) | Shared Artemis queries, Kafka live coverage and disposable Arrow caches | Accepted |
 | [033](033-vcu-sil-fmu-host.md) | VCU SIL steps the firmware as a library beside a car-model FMU | Accepted |
+| [036](036-foxglove-only-viewer.md) | Foxglove is the autonomy stack's only viewer | Accepted |
 
 ## ADRs vs. READMEs
 

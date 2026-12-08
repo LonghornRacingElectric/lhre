@@ -43,6 +43,9 @@ work, not an afterthought:
   gets a new ADR that supersedes the old one, not an edit.
 - Verify docs before finishing: `uv run --group docs mkdocs build --strict`
   must pass. Broken links between `.md` files fail the build.
+  `python3 tools/docs_check/docs_check.py` must also pass. It fails on a
+  path, a link or a `make` target that a doc names but that does not exist.
+  When you move or rename code, fix the docs that name it in the same PR.
 - Linking rules: between markdown files use relative links
   (`../tools/firmware/README.md`). To *code or config files* use full
   GitHub URLs (`https://github.com/LonghornRacingElectric/lhre/blob/main/...`)
@@ -173,7 +176,8 @@ input takes one language per job.
   `changes.py` and add a case to its test.
 - `Lint` always runs: ruff for Python and shellcheck for scripts outside
   `autonomy/`, and actionlint for the workflows (see
-  [tools/lint/README.md](tools/lint/README.md)). Fix a new violation. A
+  [tools/lint/README.md](tools/lint/README.md)). It also runs the skill stub
+  check and the [docs check](tools/docs_check/README.md). Fix a new violation. A
   suppression (`# noqa: <code>`, `# shellcheck disable=<code>`) needs a
   reason after it.
 - `All checks passed` is the only required check. It fails if any job failed or

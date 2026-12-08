@@ -99,7 +99,7 @@ def test_the_skidpad_track_runs_the_skidpad_mission(monkeypatch, branch, configs
     # which now use inspection: mission:=skidpad starts this planner instead
     # of track_builder, and needs the skidpad track.
     context, nodes = _launch(monkeypatch, **BRANCHES[branch], **configs)
-    assert _params(context, nodes, 'mission_manager')['mission'] == 'skidpad'
+    assert _params(context, nodes, 'mission_manager_cpp')['mission'] == 'skidpad'
     metrics = _params(context, nodes, 'metrics_node')
     assert metrics['mission'] == 'skidpad' and metrics['reference_closed'] is False
     assert metrics['reference_world'] == str(WORLD)

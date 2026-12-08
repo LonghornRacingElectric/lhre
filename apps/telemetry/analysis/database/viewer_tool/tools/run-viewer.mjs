@@ -1,9 +1,15 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createVideoHelper, HELPER_PORT } from './video-helper.mjs';
+import { gatewayProblem, PROBLEMS, readEnv } from './gateway-preflight.mjs';
 
 const require = createRequire(import.meta.url);
 const mode = process.argv[2] === 'start' ? 'start' : 'dev';
+// Warn early in development. A deployed viewer reports gateway errors per request.
+if (mode === 'dev') {
+  const problem = await gatewayProblem(readEnv());
+  if (problem) console.warn(`\nArtemis is not ready: ${PROBLEMS[problem]}\n`);
+}
 const helper = createVideoHelper();
 helper.server.on('error', error => console.log(error.code === 'EADDRINUSE' ? 'Using the existing local video helper.' : `Video helper: ${error.message}`));
 helper.server.listen(HELPER_PORT, '127.0.0.1');

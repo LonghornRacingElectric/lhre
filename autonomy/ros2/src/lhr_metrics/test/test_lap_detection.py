@@ -119,7 +119,7 @@ def test_full_square_with_rolling_planner_and_mission_agreement(metrics):
         mission._tick()
         mission._go_cb(Bool(data=True))
         mission._tick()
-        assert mission._state == 'DRIVING'
+        assert mission._core.state == 'DRIVING'
         metrics._status_cb(String(data='DRIVING'))
         deadline = time.monotonic() + 3.
         while metrics._lap_pub.get_subscription_count() == 0 and time.monotonic() < deadline:
@@ -134,12 +134,12 @@ def test_full_square_with_rolling_planner_and_mission_agreement(metrics):
             metrics._odom_cb(message)
             if index < 40:
                 assert not metrics._lap_completed
-                assert not mission._lap_complete
+                assert not mission._core.lap_complete
         deadline = time.monotonic() + 3.
-        while not mission._lap_complete and time.monotonic() < deadline:
+        while not mission._core.lap_complete and time.monotonic() < deadline:
             rclpy.spin_once(mission, timeout_sec=.01)
-        assert metrics._lap_completed and mission._lap_complete
-        assert mission._state == 'DRIVING'
+        assert metrics._lap_completed and mission._core.lap_complete
+        assert mission._core.state == 'DRIVING'
         assert metrics._cte.max_cte == pytest.approx(0., abs=1e-10)
         row = metrics._build_row()
         assert float(row['lap_time_s']) == pytest.approx(8.)
@@ -152,7 +152,7 @@ def test_full_square_with_rolling_planner_and_mission_agreement(metrics):
         # A verified flag may finish the mission only after it stops.
         mission._odom_cb(odom(0., 0., 18.2, speed=0.))
         mission._tick()
-        assert mission._state == 'FINISHED'
+        assert mission._core.state == 'FINISHED'
     finally:
         metrics.destroy_publisher(planner)
         mission.destroy_node()

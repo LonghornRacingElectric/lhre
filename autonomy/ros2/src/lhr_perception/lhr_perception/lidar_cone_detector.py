@@ -51,6 +51,10 @@ from visualization_msgs.msg import Marker, MarkerArray
 # Height above the ground plane below which returns are treated as ground.
 GROUND_CLEARANCE_M = 0.05
 
+# Scans waiting for their scan-time TF: the default transform_wait_sec of
+# 0.5 s at the Mid-360's 10 Hz. Older ones expire before this bound matters.
+PENDING_SCANS = 5
+
 
 def transform_points(points: np.ndarray, transform) -> np.ndarray:
     """Apply a full rigid transform to an Nx3 array."""
@@ -158,8 +162,8 @@ class LidarConeDetector(Node):
         self._last_scan_ns = None
 
         # --- State ---
-        self._latest_cloud: PointCloud2 | None = None
-        self._cloud_received_at = None
+        # (cloud, received_at), oldest first.
+        self._pending: deque[tuple[PointCloud2, Time]] = deque(maxlen=PENDING_SCANS)
         self._tf_buffer = Buffer(node=self)
         self._tf_listener = TransformListener(self._tf_buffer, self)
 
@@ -202,8 +206,7 @@ class LidarConeDetector(Node):
     # Callbacks
     # ------------------------------------------------------------------
     def _cloud_cb(self, msg: PointCloud2):
-        self._latest_cloud = msg
-        self._cloud_received_at = self.get_clock().now()
+        self._pending.append((msg, self.get_clock().now()))
 
     def _odom_cb(self, msg: Odometry):
         # Buffer the stamped full pose, including roll/pitch. Gazebo's
@@ -220,35 +223,57 @@ class LidarConeDetector(Node):
     # ------------------------------------------------------------------
     # Main processing loop
     # ------------------------------------------------------------------
-    def _process(self):
-        if self._latest_cloud is None:
-            return
+    def _next_scan(self):
+        """
+        Pop the newest pending scan whose scan-time TF has arrived.
 
-        cloud = self._latest_cloud
-        if not cloud.header.frame_id or (
-                cloud.header.stamp.sec == 0 and cloud.header.stamp.nanosec == 0):
-            self.get_logger().warning('Dropping cloud with missing frame or timestamp')
-            self._latest_cloud = None
-            return
-        stamp = Time.from_msg(cloud.header.stamp)
-        try:
-            if self._sensor_transform_source == 'vehicle_config':
-                sensor_to_base = self._configured_mount
-            else:
-                sensor_to_base = self._tf_buffer.lookup_transform(
-                    'base_link', cloud.header.frame_id, stamp)
-            base_to_map = self._tf_buffer.lookup_transform('map', 'base_link', stamp)
-        except TransformException as error:
+        The timer runs apart from the scans. With one pending slot, a timer
+        that fired just after each scan, before that scan's pose, let every
+        new scan replace one whose pose was about to arrive, and the detector
+        stopped (#402). So older scans wait too: the newest one that resolves
+        is processed, and it and everything older leave the queue.
+        """
+        error = None
+        for index in range(len(self._pending) - 1, -1, -1):
+            cloud = self._pending[index][0]
+            if not cloud.header.frame_id or (
+                    cloud.header.stamp.sec == 0 and cloud.header.stamp.nanosec == 0):
+                self.get_logger().warning('Dropping cloud with missing frame or timestamp')
+                del self._pending[index]
+                continue
+            stamp = Time.from_msg(cloud.header.stamp)
+            try:
+                if self._sensor_transform_source == 'vehicle_config':
+                    sensor_to_base = self._configured_mount
+                else:
+                    sensor_to_base = self._tf_buffer.lookup_transform(
+                        'base_link', cloud.header.frame_id, stamp)
+                base_to_map = self._tf_buffer.lookup_transform('map', 'base_link', stamp)
+            except TransformException as caught:
+                error = caught
+                continue
+            for _ in range(index + 1):
+                self._pending.popleft()
+            return cloud, sensor_to_base, base_to_map
+
+        if error is not None:
             self.get_logger().warning(
                 f'Waiting for scan-time TF: {error}', throttle_duration_sec=5.0)
-            # TF can arrive after the cloud. Retry without blocking the executor,
-            # but never fall back to a newer pose or keep an unusable scan forever.
-            age = (self.get_clock().now() - self._cloud_received_at).nanoseconds * 1e-9
-            if age > self._transform_wait_sec:
-                self.get_logger().warning(f'Dropping cloud without scan-time TF: {error}')
-                self._latest_cloud = None
+        # TF can arrive after the cloud. Retry without blocking the executor,
+        # but never fall back to a newer pose or keep an unusable scan forever.
+        now = self.get_clock().now()
+        while self._pending and (
+                now - self._pending[0][1]).nanoseconds * 1e-9 > self._transform_wait_sec:
+            self._pending.popleft()
+            self.get_logger().warning(f'Dropping cloud without scan-time TF: {error}')
+        return None
+
+    def _process(self):
+        selected = self._next_scan()
+        if selected is None:
             return
-        self._latest_cloud = None
+        cloud, sensor_to_base, base_to_map = selected
+        stamp = Time.from_msg(cloud.header.stamp)
 
         points = point_cloud2.read_points_numpy(
             cloud, field_names=('x', 'y', 'z'), skip_nans=True).reshape(-1, 3)
@@ -460,7 +485,7 @@ class LidarConeDetector(Node):
 
     @staticmethod
     def _side_marker_style(side: int) -> tuple[str, ColorRGBA]:
-        """Return the output namespace and RViz colour for one side."""
+        """Return the output namespace and marker colour for one side."""
         if side == LEFT:
             return 'left_cones', ColorRGBA(r=0.0, g=0.3, b=1.0, a=1.0)
         if side == RIGHT:
