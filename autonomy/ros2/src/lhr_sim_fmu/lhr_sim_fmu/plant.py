@@ -294,12 +294,12 @@ class FmuPlant:
 
     @property
     def visual(self):
-        """The viewer outputs at the last accepted step, by FMU name."""
+        """Return the viewer outputs at the last accepted step, by FMU name."""
         return self.session.visual
 
     @property
     def missing_visual(self):
-        """Viewer outputs this artifact lacks, in VISUAL's order."""
+        """List the viewer outputs this artifact lacks, in VISUAL's order."""
         return [name for name in VISUAL if name not in self.session.visual_names]
 
     def close(self):

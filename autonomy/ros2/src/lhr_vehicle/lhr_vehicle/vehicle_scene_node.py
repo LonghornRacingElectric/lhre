@@ -30,7 +30,7 @@ FALLBACK_RGBA = (0.75, 0.34, 0.0, 1.0)
 
 
 def scene_update(parts) -> SceneUpdate:
-    """One frame-locked entity per part, each carrying its own GLB."""
+    """Build one frame-locked entity per part, each carrying its own GLB."""
     update = SceneUpdate()
     for part in parts.parts:
         model = ModelPrimitive()

@@ -65,7 +65,7 @@ def quat_axis_angle(axis: Vec3, angle: float) -> Quat:
 
 
 def quat_mul(a: Quat, b: Quat) -> Quat:
-    """Hamilton product: apply ``b`` first, then ``a``."""
+    """Multiply quaternions (Hamilton product): apply ``b`` first, then ``a``."""
     ax, ay, az, aw = a
     bx, by, bz, bw = b
     return (aw * bx + ax * bw + ay * bz - az * by,
@@ -87,7 +87,7 @@ def quat_rotate(q: Quat, v: Vec3) -> Vec3:
 
 
 def quat_from_roll_pitch(roll: float, pitch: float) -> Quat:
-    """REP-103 roll then pitch, no yaw: Ry(pitch) Rx(roll)."""
+    """Compose REP-103 roll then pitch, with no yaw: Ry(pitch) Rx(roll)."""
     return quat_mul(quat_axis_angle((0.0, 1.0, 0.0), pitch),
                     quat_axis_angle((1.0, 0.0, 0.0), roll))
 
@@ -134,7 +134,7 @@ class Corner:
 
     @property
     def steer_axis(self) -> Vec3:
-        """Unit vector up the steer axis, lower ball joint to upper."""
+        """Return the unit vector up the steer axis, lower ball joint to upper."""
         d = _sub(self.steer_upper, self.steer_lower)
         n = math.sqrt(sum(c * c for c in d))
         return (d[0] / n, d[1] / n, d[2] / n)

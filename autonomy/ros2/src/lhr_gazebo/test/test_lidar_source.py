@@ -256,7 +256,7 @@ def test_foxglove_on_the_fmu_plant_draws_the_moving_parts(monkeypatch, perceptio
     scene = selected['vehicle_scene']
     assert (scene['package'], scene['executable']) == ('lhr_vehicle', 'vehicle_scene')
     # No parameters of its own: the sim clock is all that reaches it.
-    assert scene['parameters'] == [{'use_sim_time': True}]
+    assert list(scene['parameters']) == [{'use_sim_time': True}]
     assert scene.get('remappings', []) == []
     from lhr_vehicle.vehicle_scene_node import VehicleSceneNode
     rclpy.init(args=['--ros-args', '-p', 'use_sim_time:=true'])
