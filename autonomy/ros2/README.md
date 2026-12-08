@@ -370,7 +370,9 @@ Use best-effort sensor-data QoS. Model optics are idealized, initially
 mount/calibration still need measurement. Change camera geometry/settings
 in `lhr_vehicle`'s YAML and regenerate/rebuild the model.
 See [Gazebo stereo usage](src/lhr_gazebo/README.md#stereo-images-in-rosrviz)
-for the topic and frame contract.
+for the topic and frame contract. With `foxglove:=true` the images, and the
+classifier's debug image below, also get `/compressed` copies so the master
+[Foxglove layout](foxglove/README.md#master-layout) works live.
 
 To label blue/yellow/orange candidate regions in the left image, also pass
 `enable_camera_color_classifier:=true`. The stereo RViz configuration includes
@@ -617,6 +619,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
 | `/lhr/perception/cone_colors/debug_image` | `sensor_msgs/Image` | Color-region labels on the left ZED image (`enable_camera_color_classifier:=true`) |
+| `<image topic>/compressed` | `sensor_msgs/CompressedImage` | JPEG copy of each of the three images above when `foxglove:=true` too (Gazebo), for the master Foxglove layout; compressed only while subscribed. See [compressed images](src/lhr_gazebo/README.md#compressed-images-for-foxglove) |
 | `/lhr/perception/cones_fused` | `visualization_msgs/MarkerArray` | Camera-colored LiDAR inspection map (`enable_camera_lidar_fusion:=true`), reliable/transient-local; visualization of remembered physical colors |
 | `/lhr/perception/cones_classified` | `visualization_msgs/MarkerArray` | Camera-priority side labels with LiDAR fallback; same QoS and enablement as the inspection map; planner input in Gazebo fusion mode |
 | `/clock` | `rosgraph_msgs/Clock` | Sim time, from the kinematic stack's plant or bridged from Gazebo. See [Simulation clock](#simulation-clock) |
