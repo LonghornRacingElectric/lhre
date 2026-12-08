@@ -20,11 +20,11 @@ Ground removal and vehicle exclusion operate in `base_link`, whose origin
 is at ground level. `ground_z_min` now means height above that origin,
 **not sensor-frame z**. `height_filter_frame=sensor` cuts in the sensor frame
 instead; its thresholds are not interchangeable with base-frame values, and it
-is wrong for a flipped or pitched mount.
+is wrong for a flipped or pitched mount. It also needs `ground_model:=band`.
 Changing sensor roll, pitch, yaw, or height therefore changes visibility
-without changing the ground threshold. Body roll and pitch over the ground
-still move it: `ground_model:=plane` measures heights above the ground fitted
-to each scan instead (see [ground model](#ground-model)). Each filtered scan is transformed into `map` at its own timestamp, including
+without changing the ground threshold. So that body roll and pitch over the
+ground cannot move it either, the default `ground_model:=plane` measures
+heights above the ground fitted to each scan (see [ground model](#ground-model)). Each filtered scan is transformed into `map` at its own timestamp, including
 all three rotation axes, before clustering the accumulated points.
 
 If TF arrives after a cloud, processing retries without blocking ROS
@@ -71,7 +71,7 @@ switch to `classified` when sides are on.
 | `height_filter_frame` | `base_link` | Frame for the height band: `base_link` or `sensor` |
 | `ground_z_min` | `0.05` | Minimum height in the selected filter frame, metres |
 | `ground_z_max` | `0.55` | Maximum height in the selected filter frame, metres |
-| `ground_model` | `band` | `band` cuts heights above the `base_link` origin, `plane` above the ground fitted to each scan ([ground model](#ground-model)) |
+| `ground_model` | `plane` | `plane` cuts heights above the ground fitted to each scan, `band` above the `base_link` origin ([ground model](#ground-model)) |
 | `min_range` | `0.9` | Minimum horizontal distance from sensor, metres |
 | `max_range` | `20.0` | Maximum horizontal distance from sensor, metres |
 | `cluster_radius` | `0.35` | XY neighbourhood radius, metres |
@@ -93,9 +93,9 @@ this path without Gazebo. See [demo launch](../lhr_demo/README.md) and
 `ground_model` picks the ground that `ground_z_min` and `ground_z_max` are
 measured from:
 
-- `band`, the default, measures heights from the `base_link` origin.
-- `plane` fits a plane to the ground in each scan and measures heights
-  from that plane.
+- `plane`, the default, fits a plane to the ground in each scan and
+  measures heights from that plane.
+- `band` measures heights from the `base_link` origin.
 
 The detector moves each scan into `base_link` through the fixed sensor mount,
 so the scan rolls and pitches with the body. TF is planar: `base_link` does
@@ -139,6 +139,7 @@ The fit uses no random sampling, so the same scan always gives the same
 plane. It runs on each scan before stacking, so its cost does not grow with
 `stack_window_sec`. `plane` needs `height_filter_frame:=base_link`, because
 only `base_link` has its nominal ground at z = 0. Startup fails otherwise.
+To cut in the sensor frame, set `ground_model:=band` too.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -194,14 +195,15 @@ them, so the record shows why the detector rejected the plane. The detector
 also logs the latest fit at most every 5 s, and a rejected fit as a warning.
 `band` publishes nothing on this topic. To keep the records in a gate run's
 bags, add `RECORD_TOPICS=/lhr/perception/ground_plane` to the
-[gate runner](../../../testing/tools/gate/README.md#running), with
-`EXTRA="lidar_ground_model:=plane"`.
+[gate runner](../../../testing/tools/gate/README.md#running).
 
-The default stays `band` for now. The C++ port
-([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
-`lhr_lidar_cone_detector`) checks parity with this node at its default
-parameters. The default changes to `plane` after that core fits the same
-plane. For parity, the core must keep this order and these details:
+`plane` became the default after a gate on main with `plane` passed 7 of 7
+runs, with the same cone maps as `band` and no false cones
+([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The C++
+port ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
+`lhr_lidar_cone_detector`) checks parity with this node. Until its core fits
+the same plane, its parity check must set `ground_model: band` on the Python
+node. When the core fits the plane, it must keep this order and these details:
 
 - Fit on the scan in `base_link`, before car exclusion and the range filter.
 - Centre the candidate ring on the sensor's `base_link` x-y position.
@@ -292,6 +294,8 @@ the outdoor reference in 100% of frames through 7.7 m, 93% at 9.0 m,
 2.5% at 17.9 m. These are per-window reference-match rates in the recorded
 scenes, not persistent-map coverage. Captures without a measured reference
 centroid (including the blind 1.4 m small cone) are excluded from this table.
+These rates were measured with the fixed band, before `plane` became the
+default.
 
 ## Optional side inference
 
