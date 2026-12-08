@@ -188,7 +188,7 @@ def test_pose_no_fmu_state_explains_cannot_borrow_an_older_match(node, records):
 
 
 def pitched(x, z, pitch):
-    """An FMU body pose, nose down by ``pitch`` and lifted by ``z``."""
+    """Build an FMU body pose, nose down by ``pitch`` and lifted by ``z``."""
     state = Odometry()
     state.pose.pose.position.x, state.pose.pose.position.z = x, z
     state.pose.pose.orientation.y = math.sin(pitch/2)

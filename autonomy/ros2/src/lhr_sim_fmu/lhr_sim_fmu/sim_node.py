@@ -8,7 +8,7 @@ import time
 
 from geometry_msgs.msg import TransformStamped
 from lhr_sim_bobsim.plant import dependency_paths
-from lhr_sim_fmu.body_pose import BODY_OUTPUTS, body_motion, body_pose
+from lhr_sim_fmu.body_pose import body_motion, BODY_OUTPUTS, body_pose
 from lhr_sim_fmu.brakes import ShutdownLoop
 from lhr_sim_fmu.joints import JointTracker
 from lhr_sim_fmu.plant import FmuPlant, VISUAL

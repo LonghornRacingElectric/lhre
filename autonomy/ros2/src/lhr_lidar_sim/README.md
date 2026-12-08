@@ -17,6 +17,7 @@ Gazebo demo with `lidar_source:=mid360` (see below).
 | --- | --- |
 | `mid360.py` | Beam pattern and range model. No ROS. |
 | `scene.py` | Ray casting against ground and cones. No ROS. |
+| `self_occlusion.py` | Orion's own body as a per-beam mask, from `lhr_vehicle`'s CAD parts. No ROS. |
 | `sensor.py` | Mount pose and the per-frame pipeline. No ROS. |
 | `return_profile.py` | Recorded small-cone return-density profile. No ROS. |
 | `acceptance.py` | `compare_acceptance` entry point. No ROS. |
@@ -114,14 +115,19 @@ Its internal read-only `world_sdf` selects the actual loaded world; empty
 
 World mode accepts flat ground and upright nominal cone includes. Unsupported
 obstacles, frames, transforms and scaling fail explicitly. Cone envelopes are
-ideal surfaces; terrain, self-occlusion and real reflectivity are not modeled.
+ideal surfaces; terrain and real reflectivity are not modeled. The car's own
+body is ([self-occlusion](#self-occlusion)).
 Gazebo launch preflights the same loader before starting processes. The caster
 always receives clean plant pose, including under injected driving-odometry faults.
 Conservative azimuth culling speeds up casting without changing geometric hits.
 
 Cloud and mount TF share the truth acquisition stamp. Duplicate stamps suppress
-extra scans and repeated mount TFs; a backward-time reset resumes both. Vehicle height/attitude and
-the shared mount are applied, although current Gazebo odometry is planar.
+extra scans and repeated mount TFs; a backward-time reset resumes both. The
+pose's height, roll and pitch are applied with the mount. On the FMU plant
+the launch feeds the caster the body pose (`/lhr/sim/body_pose`), so the
+cloud rolls, pitches and heaves with the body; Gazebo's own odometry is
+planar. The mount TF stays at the design mount either way, as the real
+car's would.
 
 World mode takes its mount at startup and keeps it for the run, so a scored
 run never mixes mounts; runtime mount edits are rejected. The Gazebo launch sets
@@ -131,6 +137,54 @@ startup values. Motion and clutter studies remain available in marker mode.
 Gazebo exposes the supported startup rate, range, noise, dropout and profile
 settings as `mid360_*` launch arguments; its [argument table](../lhr_gazebo/README.md#mid-360-cloud-source-and-foxglove)
 also documents the fixed world-mode exceptions.
+
+## Self-occlusion
+
+Mounted upside down inside the main hoop, the Mid-360 looks down at most of
+the car: at the design mount 42% of the vendor table's beams meet the body,
+the uprights or the wheels within 2.2 m. The car never moves relative to the
+sensor apart from suspension travel and steer, so each table row meets it at
+one fixed range or never. `self_occlusion.py` casts every row once against
+`lhr_vehicle`'s CAD parts at rest (`meshes/parts`, the parts the Foxglove
+scene draws), and each frame looks its rows up and lets the nearer of the
+car and the scene win.
+
+`self_occlusion` says what a beam that meets the car does:
+
+- `surface` (the default) returns the car's surface, with the same range
+  noise and dropout as any return. The real Mid-360 reports its own car: its
+  minimum range is 0.1 m and the bodywork in view is 0.3 to 2.2 m away. That
+  is why the detector crops a car-sized box around `base_link`, and this mode
+  is what puts that crop to the test. Surfaces nearer than 0.1 m (the hoop
+  and light right at the sensor) block their beams and return nothing, as on
+  the device.
+- `drop` returns nothing, which keeps the lost field of view without the car
+  points, for telling the two effects apart.
+- `none` lets the beams through the car, the model before #460.
+
+At the autocross spawn, averaged over the whole table (40 frames, default
+noise): `none` gives 16,737 points per frame with 253 on cones; `surface`
+14,126 with 188 on cones and about 4,700 on the car; `drop` 9,519 with 188 on
+cones. The nose hides the ground and cones closer than 3 to 4 m straight
+ahead, and the hoop and rear bodywork hide the ground behind. About 91 car
+points per frame, the front wing and nose tip between 2.12 and 2.52 m ahead
+and 0.15 to 0.5 m up, lie inside the detector's height band but ahead of its
+car box, which ends at 2.12 m because `vehicle.yaml`'s assumed body length
+is shorter than Orion's.
+
+`self_occlusion_driver` (false) adds the seated driver, for when the seat is
+occupied ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)).
+It needs a part of kind `driver` in the parts manifest and fails at startup
+without one rather than casting an empty seat. Both settings are fixed at
+startup.
+
+In world mode the mount is fixed for the run, so the node casts the whole
+table at startup, about 5 s on hil and 10 s on a laptop, and no frame pays
+for it. In marker mode each row is cast the first frame it appears in, so
+the first four seconds of frames are slower, and moving the mount starts a
+new mask. A synthetic `elevation_profile` has no fixed rows and is cast
+beam by beam every frame. The mask is the car at rest: the wheels do not
+steer in it, and suspension travel does not move them.
 
 ## Moving the sensor without restarting
 
@@ -236,6 +290,8 @@ height. To check flatness, transform into `base_link` first.
 | `return_profile` | `baseline` | `acceptance_overcast` thins small-cone returns by range |
 | `motion_distortion` | `false` | Cast each frame from interpolated poses |
 | `clutter_profile` | `none` | `trackside` adds solid boxes beside the boundaries |
+| `self_occlusion` | `surface` | A beam that meets the car: `surface` returns it, `drop` returns nothing, `none` passes through. Fixed at startup |
+| `self_occlusion_driver` | `false` | Also occlude with the seated driver part. Fixed at startup |
 
 `range_noise_std_m` is a node parameter here, not read from `vehicle.yaml`
 like Gazebo's range noise (#161), so change both together.
@@ -401,8 +457,9 @@ perception as cone labels. Material reflectivity is not modeled. Combine
 with `return_profile:=acceptance_overcast` to test the existing recording-
 informed cone dropout model; it is not a general weather simulation.
 
-Terrain remains flat and the 3 DOF car stays level. Uneven ground, vehicle
-roll/pitch, sensor vibration, sunlight interference and calibrated material
+Terrain remains flat and the kinematic stack's 3 DOF car stays level; only
+the Gazebo FMU stack rolls and pitches the caster with the body. Uneven
+ground, sensor vibration, sunlight interference and calibrated material
 intensity remain future work. These scenarios test robustness without
 claiming the unavailable car has been physically validated.
 

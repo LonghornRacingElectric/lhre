@@ -194,8 +194,8 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None)
     # Orion's own body, so the sensors see the nose, bodywork and wheels the
     # real ones will (#460), in place of the placeholder body and tyre meshes.
     chassis = model.find("link[@name='chassis']")
-    for link in [chassis, *model.findall("link[@name]")]:
-        if link is chassis or link.get('name').endswith('_wheel'):
+    for link in model.findall('link'):
+        if link is chassis or link.get('name', '').endswith('_wheel'):
             for visual in list(link.findall('visual')):
                 link.remove(visual)
     after = list(chassis).index(chassis.find('inertial')) + 1

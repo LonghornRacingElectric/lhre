@@ -189,6 +189,13 @@ zip's is below, so a copy can be checked against both. It also records the
 sha256 of `build_parts.py`, so `test_parts.py` fails if the script changes
 and the parts are not rebuilt, or if a part is edited by hand.
 
+Two other packages read `parts/`. `lhr_gazebo`'s FMU models draw every part
+but the driver on the sensor rig, so after a rebuild regenerate them
+([generated model](../../lhr_gazebo/README.md#generated-model)); its tests
+fail until then. `lhr_lidar_sim` casts its
+[self-occlusion](../../lhr_lidar_sim/README.md#self-occlusion) mask from
+them at startup.
+
 ### Where it came from
 
 A SOLIDWORKS export of the full-car assembly, made on 12/7 against SVN HEAD

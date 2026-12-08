@@ -186,3 +186,50 @@ def test_fmu_model_is_sensor_only(stereo):
     assert all(joint.get('type') == 'fixed' for joint in root.findall('model/joint'))
     assert [p.get('name') for p in root.findall('model/plugin')] == [
         'gz::sim::systems::PosePublisher']
+
+
+@pytest.mark.parametrize('stereo', [False, True])
+def test_fmu_models_draw_orions_cad_parts_where_they_sit_on_the_car(stereo):
+    """The sensors see Orion's body (#460): every part but the driver, at rest."""
+    gen = _generator()
+    veh, parts = gen.load_source_vehicle(), gen.load_source_parts()
+    root = ET.fromstring(gen.render(veh, enable_stereo_camera=stereo, external_plant=True))
+    chassis = root.find("./model/link[@name='chassis']")
+    visuals = {v.get('name'): v for v in chassis.findall('visual')}
+    assert set(visuals) == {f'orion_{part.name}' for part in parts.parts}
+    link = [float(v) for v in chassis.findtext('pose').split()]
+    for part in parts.parts:
+        visual = visuals[f'orion_{part.name}']
+        assert visual.findtext('geometry/mesh/uri') == (
+            f'model://fsae_vehicle/orion/{part.file.name}')
+        assert visual.find('geometry/mesh/scale') is None  # metres, no fitting
+        pose = [float(v) for v in visual.findtext('pose').split()]
+        # The CAD origin, the front axle on the ground, lands at the front axle.
+        assert [a + b for a, b in zip(link[:3], pose[:3])] == pytest.approx(
+            [veh.wheelbase_m, 0., 0.], abs=1e-4)
+        assert pose[3:] == [0., 0., 0.]
+    # The placeholder meshes are gone from the rig; the wheel links draw nothing.
+    assert 'carBody.stl' not in ET.tostring(root, encoding='unicode')
+    assert 'carTire.stl' not in ET.tostring(root, encoding='unicode')
+    for link in root.findall('./model/link'):
+        if link.get('name').endswith('_wheel'):
+            assert link.find('visual') is None
+
+
+def test_the_physics_models_keep_their_placeholder_meshes():
+    gen = _generator()
+    for stereo in (False, True):
+        text = gen.render(gen.load_source_vehicle(), enable_stereo_camera=stereo)
+        assert 'carBody.stl' in text and 'orion/' not in text
+
+
+def test_the_rig_never_draws_the_seated_driver():
+    gen = _generator()
+    parts = gen.load_source_parts()
+    body = next(part for part in parts.parts if part.kind == 'body')
+    driver = replace(body, name='driver', kind='driver', file=body.file.with_name('driver.glb'))
+    seated = replace(parts, parts=(*parts.parts, driver))
+    root = ET.fromstring(gen.render(gen.load_source_vehicle(), external_plant=True,
+                                    parts=seated))
+    names = [v.get('name') for v in root.findall('.//visual')]
+    assert 'orion_body' in names and 'orion_driver' not in names

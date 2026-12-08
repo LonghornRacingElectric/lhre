@@ -195,7 +195,8 @@ class TriangleCaster:
                 # Scaled by det's sign, so the barycentric tests need no division.
                 sign = np.where(det < 0.0, -1.0, 1.0)
                 u, v, t_det, size = u * sign, v * sign, self._t_det[tri] * sign, det * sign
-                hit = (size > 1e-14) & (u >= 0) & (v >= 0) & (u + v <= size) & (t_det > 1e-9 * size)
+                hit = ((size > 1e-14) & (u >= 0) & (v >= 0) & (u + v <= size)
+                       & (t_det > 1e-9 * size))
                 np.minimum.at(best, ray[hit], t_det[hit] / size[hit])
             lo = hi
         return best

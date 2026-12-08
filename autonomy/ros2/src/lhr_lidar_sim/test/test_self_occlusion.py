@@ -92,7 +92,7 @@ def _sensor_frame(mount, base_directions):
 
 @pytest.fixture(scope='module')
 def orion():
-    """The default mount's mask against the real car, cast once for these checks."""
+    """Cast the default mount's mask against the real car, once for these checks."""
     mount = MountPose()
     return mount, SelfOcclusion(car_triangles(), mount.rotation(),
                                 (mount.x_m, mount.y_m, mount.z_m))
@@ -138,9 +138,9 @@ def test_the_car_hides_the_ground_close_ahead_and_behind(orion, target, within):
 
 def test_the_table_cache_matches_casting_each_row(orion):
     mount, _ = orion
-    occlusion = SelfOcclusion(car_triangles(), mount.rotation(),
-                              (mount.x_m, mount.y_m, mount.z_m), table_rows=len(table_directions()))
     directions = table_directions()
+    occlusion = SelfOcclusion(car_triangles(), mount.rotation(),
+                              (mount.x_m, mount.y_m, mount.z_m), table_rows=len(directions))
     rows = table_rows(NO_NOISE, 1.234)
     cached = occlusion.table_ranges(rows, directions[rows])
     assert np.array_equal(cached, occlusion.ranges(directions[rows]), equal_nan=True)
@@ -264,7 +264,8 @@ def _glb(path, triangles):
 
 def _manifest(tmp_path, with_driver):
     body = [[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]]
-    driver = [[[0., 0., 1.], [1., 0., 1.], [0., 1., 1.]], [[0., 0., 2.], [1., 0., 2.], [0., 1., 2.]]]
+    driver = [[[0., 0., 1.], [1., 0., 1.], [0., 1., 1.]],
+              [[0., 0., 2.], [1., 0., 2.], [0., 1., 2.]]]
     _glb(tmp_path / 'body.glb', body)
     parts = [{'name': 'body', 'kind': 'body', 'corner': None, 'file': 'body.glb'}]
     if with_driver:

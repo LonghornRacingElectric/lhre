@@ -449,6 +449,27 @@ steered 0.388 rad and the right 0.423 rad. The same drive on the 11/29
 artifact gave the same roll and steer, so the new outputs leave the model
 unchanged.
 
+### Body pose for the sensors
+
+The node also publishes `/lhr/sim/body_pose` (`nav_msgs/Odometry`, `map` to
+`body`, pose only, twist unset) at every accepted step and the initial
+state, stamped like odometry. It is the planar truth pose carried by the
+body: roll and pitch turn it about the rear-axle reference point, at
+`vehicle.yaml`'s wheel radius above the rear axle, and heave lifts it, with
+the `body_roll`, `body_pitch` and `body_heave` values above
+(`body_pose.py`, which has no ROS). At rest it coincides with `base_link`, so
+a sensor mount from `vehicle.yaml` is also its mount on the body. Gazebo's
+sensor rig and the Mid-360 caster ride it
+([the sensor rig](../lhr_gazebo/README.md#the-sensor-rig)); odometry, TF and
+the estimator stay planar. Like the joints it is a topic, not TF.
+
+The body moves only when the artifact exports both `pitch` and `heave`.
+Without them, as on the 11/29 artifact, the pose stays planar even though
+`roll` is there, since a body that rolled but never pitched or heaved would
+be half a model; the node logs that once. `body_motion:=false` (launch
+argument `fmu_body_motion`) keeps it planar on any artifact. Provenance
+records the setting.
+
 ## Verify wheel slip and sensor routing
 
 Build the Orion FMU and source the ROS workspace. From `autonomy/ros2`, run:
