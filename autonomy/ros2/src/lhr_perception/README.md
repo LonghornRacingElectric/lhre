@@ -47,6 +47,12 @@ horizontal sensor-range filter →
 scan-time map registration → bounded cloud history → XY connected-component
 clustering → cone-size checks → persistent map.
 
+The car exclusion drops every point in a box around `base_link`: from
+0.3 m behind the rear wheels to 0.25 m past the nose of the
+[body box](../lhr_vehicle/README.md#body-box) (2.80 m ahead), and 0.12 m
+past the outside of the wheels on each side. The Mid-360 sees most of the
+car, nose and front wing included, so the box must reach the real nose.
+
 `/lhr/sensor/cones_detected` is a reliable, transient-local `MarkerArray`.
 Markers use frame `map` and IDs assigned by the detector. LiDAR measures no
 colour, so with `classify_sides:=false` every cone stays in namespace

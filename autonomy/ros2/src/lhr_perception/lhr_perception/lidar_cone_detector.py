@@ -88,10 +88,10 @@ class LidarConeDetector(Node):
         super().__init__('lidar_cone_detector')
 
         # Exclude the car in base_link, independent of sensor mount pose.
+        # The front is the body box's nose from the CAD (vehicle.yaml).
         veh = load_vehicle()
-        body_front_x = veh.chassis_center_x_m + veh.body_length_m / 2.0
         self._car_x_min = -(veh.wheel_radius_m + 0.3)
-        self._car_x_max = body_front_x + 0.25
+        self._car_x_max = veh.body_front_x_m + 0.25
         self._car_half_width = (veh.half_track_m + veh.wheel_width_m / 2.0
                                 + 0.12)
 

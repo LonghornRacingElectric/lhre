@@ -565,7 +565,9 @@ mission and pairing width.
 the cones trackgen publishes for its style and seed, so regenerate after
 changing a generator. The acceleration course is a fixed rules layout with
 4.9 m clear between cone bases, staged with the nose 0.30 m behind the
-start line. `track_style:=acceleration` always runs the acceleration
+start line. The nose is the front of `vehicle.yaml`'s
+[body box](../lhr_vehicle/README.md#body-box), so regenerate the
+acceleration and skidpad worlds after the box changes. `track_style:=acceleration` always runs the acceleration
 mission, whatever `mission:=` says, and `mission:=acceleration` on another
 track fails the launch: the course only completes under its own mission.
 It pairs cones at the course's 5.13 m center spacing, and the mission

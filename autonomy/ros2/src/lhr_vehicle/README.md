@@ -72,10 +72,44 @@ every row.
 
 Each value carries a tag in the YAML: `BobSim` for numbers derived from
 VMOD's [BobDyn/BobSim](https://github.com/BobDyn/BobSim) `vehicle.yml` for
-Orion, `ASSUMED` for simulation placeholders that still need measuring on
-the car, and `REQUIRED` for a requirement that the car's design must meet
-but that nobody has measured yet. When you measure one, replace the number
-and drop the tag.
+Orion, `CAD` for numbers measured on the team's CAD of Orion (see
+[Body box](#body-box)), `ASSUMED` for simulation placeholders that still
+need measuring on the car, and `REQUIRED` for a requirement that the car's
+design must meet but that nobody has measured yet. When you measure one,
+replace the number and drop the tag.
+
+## Body box
+
+`body_length_m`, `body_width_m`, `body_height_m`, `body_center_x_m` and
+`body_center_z_m` are the bounding box of Orion's sprung body in
+`base_link`, main hoop included. They come from `sprung_body.stl` in the
+12/7 CAD export of the 2026 season assembly (SVN r13248). That export keeps
+the assembly frame (front axle at x = 0, ground at z = 0), so base_link x
+is the CAD x plus the 1.5494 m wheelbase. The box runs from the rearmost
+point at x = -0.3664 m to the nose at 2.5544 m, and from z = -0.0059 m to
+the top of the main hoop at 1.1149 m. The body reaches 8.5 mm farther to
+the right than to the left, so `body_width_m` is twice the widest point
+(0.6976 m), and a centred box covers both sides. The export leaves out small hardware, wiring and
+some aero parts, so the box can be a few millimetres small in places.
+
+The box centre is not the chassis link origin. `chassis_center_x_m` stays
+at half the wheelbase, because the Gazebo chassis mass and the IMU sit
+there. Use `body_front_x_m` and `body_rear_x_m` (Python and C++) for the
+ends of the box. These read the box:
+
+- the LiDAR detector's own-car crop, whose front is the nose plus 0.25 m;
+- the course footprint in `lhr_metrics`, which scores cone hits and
+  excursions;
+- the staging distance of the acceleration and skidpad worlds and the
+  skidpad planner, which measure to the foremost point;
+- the Gazebo dynamics model's collision box (above the wheel centres only,
+  see [Regenerating the Gazebo model](#regenerating-the-gazebo-model));
+- the `vehicle_viz` chassis box.
+
+`mass.chassis_inertia_kg_m2` holds BobSim's sprung-mass inertia about its
+CG, principal moments only. The Gazebo model used to take the inertia of a
+solid box of the collision size. With the CAD box that would be 2.5 times
+BobSim's yaw inertia, so the model now takes BobSim's numbers.
 
 ## Brakes
 
@@ -225,7 +259,10 @@ python3 src/lhr_gazebo/scripts/generate_vehicle_model.py
 
 Regenerate all four models after editing the YAML. Both the Gazebo dynamics
 and FMU variants have a stereo and a camera-free model. Commit the changed
-SDFs alongside the YAML. The generator's `--check` flag and the
+SDFs alongside the YAML. The dynamics models' chassis collision is the body
+box cut off at the wheel centres. The CAD box reaches the ground, and a
+rigid chassis that touches it would hold the car off its wheels. The cut
+box still meets a 0.325 m cone. The generator's `--check` flag and the
 `lhr_gazebo` tests check all four against the source YAML and templates.
 
 ## Seeing the car
@@ -272,9 +309,9 @@ every bag for no information.
 The primitives are still worth understanding, because `use_mesh:=false`
 draws them and their two halves differ in provenance. The wheels and axles
 are real: wheelbase, track and wheel radius all come from BobDyn (see
-[Provenance](#provenance)). The chassis box is not, since
-`body_length_m`, `body_width_m` and `body_height_m` are `ASSUMED`
-placeholders. That gap is exactly what the mesh closes, and
+[Provenance](#provenance)). The chassis box is the CAD
+[body box](#body-box), so it shows the space the car takes, main hoop
+included, not its shape. The mesh shows the shape, and
 [`meshes/README.md`](meshes/README.md) records where it came from and the
 one body in it that is reconstructed rather than extracted.
 
