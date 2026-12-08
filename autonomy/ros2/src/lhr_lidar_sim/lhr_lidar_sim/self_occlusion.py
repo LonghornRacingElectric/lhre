@@ -10,9 +10,9 @@ per-beam mask. The caster then lets the nearer of the car and the scene
 win, like any other surface.
 
 The car is the CAD parts ``lhr_vehicle`` ships for the viewer
-(``meshes/parts``), at rest: the body, uprights and wheels, and later the
-suspension links. The seated driver stays out unless asked for, because
-whether the seat is occupied is still open (#449).
+(``meshes/parts``), at rest: the body, suspension links, uprights and
+wheels. The seated driver stays out unless asked for, because whether the
+seat is occupied is still open (#449).
 
 Ray casting follows the 12/7 LiDAR self-occlusion study
 (lhr-test-data/2026-12-07-lidar-occlusion): every beam starts at one
