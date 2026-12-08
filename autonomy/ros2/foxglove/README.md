@@ -15,8 +15,7 @@ lane, add them here as a tab instead of keeping them in a personal layout.
 
 It was built against the Gazebo FMU stack (`foxglove:=true`, stereo, fusion,
 color classifier) and an MCAP recorded with `--use-sim-time`. Import it the
-same way as in the steps below; on a live Gazebo run, repoint the image panels
-first (see below).
+same way as in the steps below; it works on a live Gazebo run unchanged.
 
 | Tab | What it shows |
 | --- | --- |
@@ -32,10 +31,13 @@ estimate and truth trails, EKF error against truth, the run metrics as
 numbers, FMU step timing and sensor pose lag.
 
 The image panels read `/compressed` topics: the ZED wrapper on the car publishes
-compressed images, and the recordings the layout was built on carry compressed copies. A
-live Gazebo run publishes raw images only, so until you repoint them the Drive
-and Perception images and the Sim tab's frame-interval plot are blank. Drop
-the `/compressed` suffix from these topics:
+compressed images, and the recordings the layout was built on carry compressed copies.
+A live Gazebo run with `foxglove:=true` publishes them too, compressing each
+raw image only while something subscribes to the copy
+([how](../src/lhr_gazebo/README.md#compressed-images-for-foxglove)). A panel
+is blank only when its source is off: the ZED images need
+`enable_stereo_camera:=true` and the Perception image also needs
+`enable_camera_color_classifier:=true`.
 
 - `/lhr/sensor/zed2i/left/image_rect/compressed` (Drive image, frame-interval plot)
 - `/lhr/sensor/zed2i/right/image_rect/compressed` (Drive image, frame-interval plot)
@@ -73,7 +75,8 @@ subtle. That is the real motion; nothing scales it.
 ## Live Gazebo run
 
 Build and source the workspace as described in [Getting started](../GETTING-STARTED.md).
-Install `ros-jazzy-foxglove-bridge` for native ROS. From `autonomy/ros2`:
+Its `rosdep install` step brings `foxglove_bridge` and, for the camera images,
+`compressed_image_transport`. From `autonomy/ros2`:
 
 ```bash
 ./scripts/run_gazebo_demo.sh \
