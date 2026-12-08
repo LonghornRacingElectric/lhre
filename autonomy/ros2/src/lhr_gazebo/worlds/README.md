@@ -48,7 +48,7 @@ From `autonomy/ros2`, in the ROS environment:
 ```bash
 python3 src/lhr_gazebo/scripts/generate_world.py --style extreme_hairpin
 ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=extreme_hairpin \
-  seed:=1 perception:=lidar estimator:=ekf gui:=false rviz:=false
+  seed:=1 perception:=lidar estimator:=ekf gui:=false
 ```
 
 Repeat the generator command for each style in the table to regenerate the

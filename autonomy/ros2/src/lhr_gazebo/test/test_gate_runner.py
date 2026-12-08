@@ -278,8 +278,11 @@ one_run "$RUN_ID" track_style:="$1" seed:=9
     saved = (out / 'runs' / f'{style}_s9_r1' / 'args.txt').read_text().splitlines()
     assert saved == (out / 'executed.txt').read_text().splitlines()
     assert saved[:4] == ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
-    assert {'gui:=false', 'rviz:=false',
+    assert {'gui:=false',
             f'output_csv:={out}/runs/{style}_s9_r1/metrics.csv'} <= set(saved)
+    # RViz is gone (ADR-036) and the launch leaves Foxglove off, so the gate
+    # names neither viewer.
+    assert not [arg for arg in saved if arg.startswith(('rviz:=', 'foxglove:='))]
     assert {f'{name}:={value}' for name, value in gate_stack().items()} <= set(saved)
     if extra:
         assert extra in saved

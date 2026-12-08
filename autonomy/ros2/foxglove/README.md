@@ -2,9 +2,44 @@
 
 | Layout | What it shows |
 | --- | --- |
-| `lhr_gazebo.json` | A Gazebo run without RViz: truth and detected cones, the fixed reference centerline, planned path, vehicle pose against truth, mission state and live metrics. It adapts the Gazebo layout from PR #119 to the current launch. |
+| `lhr_gazebo.json` | A single-page Gazebo layout: truth and detected cones, the fixed reference centerline, planned path, vehicle pose against truth, mission state and live metrics. It adapts the Gazebo layout from PR #119 to the current launch. |
 | `lhr_sim.json` | The kinematic demo. |
 | `lhr_master.json` | The team's master layout, one tab per area: Drive, Perception, State estimation, Control, Mission and safety, Sim. Built for the Gazebo FMU stack; see [Master layout](#master-layout). |
+
+## Viewing a run
+
+Foxglove is the stack's only viewer
+([ADR-036](../../../docs/architecture/036-foxglove-only-viewer.md)). Once per
+computer:
+
+1. Install the Foxglove desktop app from
+   [foxglove.dev/download](https://foxglove.dev/download). It runs natively on
+   Ubuntu, macOS and Windows, so a Mac connects to the
+   [Docker container](../docker/README.md) without its noVNC desktop.
+2. Sign in with your utexas.edu email. Foxglove's Academic plan is free with
+   it and has no limit on users, so the whole team can use it.
+3. Open the **Layouts** menu, choose **Import from file...** (some versions
+   show **Add > Import Personal Layout**) and select
+   `autonomy/ros2/foxglove/lhr_master.json` from this checkout. In Ubuntu's
+   file picker, Ctrl-L accepts a pasted absolute path. Import it again after
+   pulling a change to it.
+
+Then, for each run:
+
+1. Start the stack with `foxglove_bridge`. `./scripts/run_gazebo_demo.sh`
+   starts it by default. The kinematic demo needs
+   `./scripts/run_demo.sh foxglove:=true`, and so does a bare `ros2 launch`
+   of either launch file.
+2. Click **Open connection**, select **Foxglove WebSocket**, enter
+   `ws://localhost:8765` (or the port you gave `foxglove_port:=`) and click
+   **Open**. From another computer, use the host's address instead of
+   `localhost`: a team machine's tailnet name, or the Orin's address on the
+   car's Ethernet.
+3. Select the master layout. A live connection updates on its own; there is
+   no play button to press.
+
+A recorded MCAP opens directly (**Open local file**) with the same layout,
+with no bridge and no ROS install.
 
 ## Master layout
 
@@ -15,8 +50,7 @@ lane, add them here as a tab instead of keeping them in a personal layout.
 
 It was built against the Gazebo FMU stack (`foxglove:=true`, stereo, fusion,
 color classifier) and an MCAP recorded with `--use-sim-time`. Import it the
-same way as in the steps below; on a live Gazebo run, repoint the image panels
-first (see below).
+same way as in the steps below; it works on a live Gazebo run unchanged.
 
 | Tab | What it shows |
 | --- | --- |
@@ -32,10 +66,13 @@ estimate and truth trails, EKF error against truth, the run metrics as
 numbers, FMU step timing and sensor pose lag.
 
 The image panels read `/compressed` topics: the ZED wrapper on the car publishes
-compressed images, and the recordings the layout was built on carry compressed copies. A
-live Gazebo run publishes raw images only, so until you repoint them the Drive
-and Perception images and the Sim tab's frame-interval plot are blank. Drop
-the `/compressed` suffix from these topics:
+compressed images, and the recordings the layout was built on carry compressed copies.
+A live Gazebo run with `foxglove:=true` publishes them too, compressing each
+raw image only while something subscribes to the copy
+([how](../src/lhr_gazebo/README.md#compressed-images-for-foxglove)). A panel
+is blank only when its source is off: the ZED images need
+`enable_stereo_camera:=true` and the Perception image also needs
+`enable_camera_color_classifier:=true`.
 
 - `/lhr/sensor/zed2i/left/image_rect/compressed` (Drive image, frame-interval plot)
 - `/lhr/sensor/zed2i/right/image_rect/compressed` (Drive image, frame-interval plot)
@@ -53,13 +90,14 @@ To add or change a tab:
 ## Live Gazebo run
 
 Build and source the workspace as described in [Getting started](../GETTING-STARTED.md).
-Install `ros-jazzy-foxglove-bridge` for native ROS. From `autonomy/ros2`:
+Its `rosdep install` step brings `foxglove_bridge` and, for the camera images,
+`compressed_image_transport`. From `autonomy/ros2`:
 
 ```bash
 ./scripts/run_gazebo_demo.sh \
   track_style:=autocross seed:=1 perception:=lidar estimator:=ekf \
   lidar_source:=mid360 foxglove:=true foxglove_port:=8767 \
-  gui:=false rviz:=false auto_go:=true safety:=true
+  gui:=false auto_go:=true safety:=true
 ```
 
 1. Open Foxglove on the same computer as the simulator.
@@ -134,7 +172,7 @@ Check both `gazebo` and `mid360` sources with LiDAR perception and EKF:
 3. Follow a driving vehicle; distinguish the fixed truth centerline from the updating planned path.
 4. Confirm estimated/truth poses and X/Y/orientation plots populate and agree reasonably.
 5. Confirm live metrics and mission state populate, then watch speed reach zero.
-6. Confirm the run is understandable with `rviz:=false` throughout.
+6. Confirm the run is understandable from Foxglove alone, with no other viewer open.
 
 Record the tested revision, source, launch arguments and any diagnostic timeout
 with the result. Protocol/topic checks alone are insufficient to close #107;

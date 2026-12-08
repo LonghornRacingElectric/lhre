@@ -394,6 +394,62 @@ free_db_port() {
 }
 
 # ----------------------------------------------------------------------------- lifecycle
+# `next build` deletes .next (all but .next/cache) before it compiles, while
+# pm2 still serves from it. Copy the old build aside and put it back if the
+# build fails, so a failed deploy leaves the running viewer as it was.
+# .next/cache is not copied: it is large, and next build keeps it.
+build_keeping_previous() {  # build_keeping_previous <dir>
+    local dir="$1" next="$1/.next" prev="$1/.next.prev" entry
+    # A leftover backup means an earlier build or restore stopped part way.
+    # It may hold the only good build, so never delete it here.
+    if [[ -e "$prev" ]]; then
+        err "$prev exists from an interrupted viewer build. It may hold the last good build."
+        err "Check it. Move its contents back into .next, or delete it, then run the build again."
+        return 1
+    fi
+    if [[ -d "$next" ]]; then
+        # .next is still whole during the copy. A stop here must remove the
+        # partial backup, or the leftover guard blocks every later build.
+        trap 'rm -rf "$prev"; exit 130' INT
+        trap 'rm -rf "$prev"; exit 143' TERM
+        trap 'rm -rf "$prev"; exit 129' HUP
+        mkdir -p "$prev" || { trap - INT TERM HUP; return 1; }
+        while IFS= read -r -d '' entry; do
+            cp -a "$entry" "$prev/" || { err "Cannot back up the viewer build"; rm -rf "$prev"; trap - INT TERM HUP; return 1; }
+        done < <(find "$next" -mindepth 1 -maxdepth 1 ! -name cache -print0)
+    fi
+    # Ctrl-C or a dropped SSH session stops this script before the failure
+    # branch below. `next build` has then already deleted the live build, so
+    # restore it from the trap too. The traps run while this function waits
+    # for the build, so they can read its local variables. A second signal
+    # during the restore would start it again and delete the files that it
+    # already moved back, so the restore ignores more signals.
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 130' INT
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 143' TERM
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 129' HUP
+    if ( cd "$dir" && npm run build ); then
+        trap - INT TERM HUP
+        rm -rf "$prev"
+        return 0
+    fi
+    # A signal during the restore would leave files in .next.prev, so
+    # ignore signals until it is done.
+    trap '' INT TERM HUP
+    err "viewer build failed"
+    restore_previous_build "$next" "$prev"
+    trap - INT TERM HUP
+    return 1
+}
+
+restore_previous_build() {  # restore_previous_build <.next> <.next.prev>
+    local next="$1" prev="$2"
+    [[ -d "$prev" ]] || return 0
+    find "$next" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} + 2>/dev/null
+    mkdir -p "$next"
+    find "$prev" -mindepth 1 -maxdepth 1 -exec mv {} "$next/" \; && rmdir "$prev" \
+        && warn "Restored the previous viewer build. The running viewer is unchanged."
+}
+
 up_pm2_component() {  # up_pm2_component <name> <dir> <build>
     local name="$1" dir="$2" build="$3" app
     app="$(comp_pm2name "$name")"; app="${app:-$name}"
@@ -404,8 +460,26 @@ up_pm2_component() {  # up_pm2_component <name> <dir> <build>
             info "Installing $name dependencies (npm ci) ..."
             ( cd "$dir" && { npm ci || npm install; } ) || { err "$name dependency install failed"; return 1; }
         fi
+        # `next build` deletes the live build before it runs lint and the type
+        # check. A failure there would leave the running viewer with no files.
+        # So run both checks first, while the old build is still in place.
+        if [[ "$name" == "viewer" ]]; then
+            # tsc, not `npm run typecheck`: that script regenerates the Prisma
+            # clients that the running viewer loads. The build uses the same
+            # clients, so check types against them as they are.
+            # tsconfig.deploy-check.json leaves out the live build's
+            # .next/types, which may name routes that this change removed.
+            info "Checking $name (npm run lint, tsc --noEmit) ..."
+            ( cd "$dir" && npm run lint \
+                && npm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json ) \
+                || { err "$name checks failed. The running $name is unchanged."; return 1; }
+        fi
         info "Building $name (npm run build) ..."
-        ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
+        if [[ "$name" == "viewer" ]]; then
+            build_keeping_previous "$dir" || return 1
+        else
+            ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
+        fi
     fi
     info "Starting/reloading $name (pm2: $app) ..."
     ( cd "$dir" && pm2 startOrReload ecosystem.config.js --update-env ) || return 1

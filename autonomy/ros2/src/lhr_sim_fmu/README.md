@@ -95,7 +95,7 @@ ros2 run lhr_sim_fmu timing_report --seconds 135 \
 # Other terminal, with a display available to the renderer:
 timeout -s INT -k 15 130 ros2 launch lhr_gazebo gazebo_demo.launch.py \
   plant:=fmu perception:=lidar estimator:=ekf safety:=true \
-  safety_lidar_timeout_s:=1.5 gui:=false rviz:=false enable_metrics:=false
+  safety_lidar_timeout_s:=1.5 gui:=false enable_metrics:=false
 ```
 
 The 1.5 s LiDAR watchdog is the existing CPU-rendering diagnostic setting;
@@ -443,9 +443,11 @@ measured where that time goes and what makes it faster:
   The ramp needs a runtime edit that BobLib's exporter does not have, and
   the rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
-  runtime sources inside the FMU. The edits reach this plant when
-  `FMU_BOBLIB_SHA` in `simulation/Makefile` moves to a BobLib commit that has
-  them. See the study for the measured speedups and their accuracy cost.
+  runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
+  is BobLib `f3d2ccb`, which has the edits (BobLib #89). Run `make fmu` again
+  to get them. See the study for the measured speedups and their accuracy
+  cost. The study measured them on BobLib `2935955`. BobLib `f3d2ccb` also
+  has #71, so measure again on this model before you rely on the ratios.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team
   closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),
