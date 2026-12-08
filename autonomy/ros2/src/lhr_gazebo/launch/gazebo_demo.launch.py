@@ -33,6 +33,7 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from lhr_cpp.impl_switch import impl_argument
+from lhr_perception.ground_plane import DEFAULT_GROUND_MODEL, GROUND_FIT_DEFAULTS, GROUND_MODELS
 from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
 import yaml
@@ -524,6 +525,11 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('lidar_sensor_transform_source'), value_type=str),
                 'height_filter_frame': ParameterValue(
                     LaunchConfiguration('lidar_height_filter_frame'), value_type=str),
+                'ground_model': ParameterValue(
+                    LaunchConfiguration('lidar_ground_model'), value_type=str),
+                **{name: ParameterValue(LaunchConfiguration(f'lidar_{name}'),
+                                        value_type=type(default))
+                   for name, default in GROUND_FIT_DEFAULTS.items()},
                 'classify_sides': classify_sides,
             }],
             output='screen',
@@ -994,6 +1000,15 @@ def generate_launch_description():
         DeclareLaunchArgument('lidar_transform_wait_sec', default_value='0.5'),
         DeclareLaunchArgument('lidar_sensor_transform_source', default_value='vehicle_config'),
         DeclareLaunchArgument('lidar_height_filter_frame', default_value='base_link'),
+        # band cuts heights above base_link's origin. plane cuts them above
+        # the ground fitted to each scan, which follows body roll and pitch.
+        DeclareLaunchArgument(
+            'lidar_ground_model', default_value=DEFAULT_GROUND_MODEL,
+            choices=list(GROUND_MODELS),
+            description='Detector ground model: band (fixed base_link band) or plane'),
+        # The detector's own defaults, from the same table it declares them from.
+        *[DeclareLaunchArgument(f'lidar_{name}', default_value=str(default))
+          for name, default in GROUND_FIT_DEFAULTS.items()],
         # Track builder chaining (both perception modes)
         DeclareLaunchArgument('chaining_alg', default_value='constrained_greedy'),
         DeclareLaunchArgument('min_step_m', default_value='0.3'),
