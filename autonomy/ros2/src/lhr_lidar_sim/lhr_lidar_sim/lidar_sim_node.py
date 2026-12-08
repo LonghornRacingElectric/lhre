@@ -189,7 +189,7 @@ class LidarSimNode(Node):
         # Without this the cloud is unviewable. It is stamped in the
         # 'lidar' frame, and the kinematic stack's whole tf tree is one
         # transform, map -> base_link, so nothing could place it: not
-        # Foxglove, not RViz, not any tf2 consumer. Published here
+        # Foxglove, not any tf2 consumer. Published here
         # rather than from a URDF because this node already owns the
         # mount pose, and a second copy of it would drift.
         #

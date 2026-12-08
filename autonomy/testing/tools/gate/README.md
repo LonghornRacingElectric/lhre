@@ -54,9 +54,10 @@ They also record the moving car ([#454](https://github.com/LonghornRacingElectri
 `/lhr/vehicle/scene`, `/lhr/vehicle/joint_states` and `/tf`, which carries
 each CAD part's frame and the car's pose. Every bag then opens in the
 [master layout](../../../ros2/foxglove/README.md#the-moving-car) as Orion
-rolling, pitching, steering and spinning its wheels, with no stack or
-checkout. That costs about 2.8 MB of meshes plus 70 kB per sim second, 9 MB
-for an 80 s autocross. The scene is sent once at startup, so both runners
+rolling, pitching, steering and spinning its wheels, its suspension links
+following the springs, with no stack or checkout. That costs about 3.4 MB
+of meshes plus 220 kB per sim second (37 part frames at 50 Hz), 21 MB for
+an 80 s autocross. The scene is sent once at startup, so both runners
 pass lhr_vehicle's `config/record_qos.yaml` to `ros2 bag record`, which
 then asks for it as transient local instead of inferring the QoS from
 whoever publishes; the [moving parts](../../../ros2/src/lhr_vehicle/README.md#moving-parts-in-foxglove)

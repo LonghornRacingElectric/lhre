@@ -229,7 +229,7 @@ The node publishes the `base_link -> lidar` transform from its own mount
 pose, and that is not optional bookkeeping. Clouds are stamped in the
 `lidar` frame, and the kinematic stack's entire tf tree is one
 transform, `map -> base_link`. Without this one, nothing can place the
-cloud: Foxglove, RViz and every tf2 consumer simply draw nothing, with
+cloud: Foxglove and every tf2 consumer simply draw nothing, with
 no error to explain why.
 
 It is published here rather than from a URDF because this node already

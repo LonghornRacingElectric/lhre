@@ -151,7 +151,7 @@ one_run() {  # id [launch args...]
     fi
     mkdir -p "$dir"
     local launch_cmd=(ros2 launch lhr_gazebo gazebo_demo.launch.py
-        gui:=false rviz:=false output_csv:="$dir/metrics.csv"
+        gui:=false output_csv:="$dir/metrics.csv"
         ${world:+"world:=$world"} $EXTRA "$@")
     ros2 bag record -s mcap -o "$dir/bag" --qos-profile-overrides-path "$RECORD_QOS" \
         --topics $TOPICS > "$dir/record.log" 2>&1 &

@@ -5,7 +5,11 @@ external/
 .idea
 *.tools*
 .bazelrc.user
-/.env
+# Dotenv files hold local or server secrets in every folder. Commit only
+# .env.example templates.
+.env
+.env.*
+!.env.example
 **/__pycache__/
 *.pyc
 

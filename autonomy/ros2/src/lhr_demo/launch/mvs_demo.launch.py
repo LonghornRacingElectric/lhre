@@ -208,10 +208,10 @@ def _launch_sim(context):
                      'init_x': x, 'init_y': y, 'init_yaw': yaw}], output='screen'),
         ]
     # The FMU publishes the body and wheel joints, so the moving CAD parts
-    # replace vehicle_viz's static car, as in the Gazebo launch (#454).
+    # replace vehicle_viz's static car, as in the Gazebo launch (#454). No
+    # use_sim_time there either: it reads no clock, and /clock costs it CPU.
     viewers = [Node(package='lhr_vehicle', executable='vehicle_scene', name='vehicle_scene',
-                    parameters=[{'use_sim_time': sim_time,
-                                 'show_driver': coerce_to_type(value('show_driver'), bool)}],
+                    parameters=[{'show_driver': coerce_to_type(value('show_driver'), bool)}],
                     output='screen')
                ] if plant == 'fmu' else []
     return [simulator, *estimators, *viewers, RegisterEventHandler(OnProcessExit(

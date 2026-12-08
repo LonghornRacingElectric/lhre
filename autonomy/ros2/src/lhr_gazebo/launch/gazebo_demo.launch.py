@@ -8,6 +8,7 @@ The upper stack (track_builder, control, mission_manager, metrics) is unchanged.
 Usage:
     ros2 launch lhr_gazebo gazebo_demo.launch.py
     ros2 launch lhr_gazebo gazebo_demo.launch.py gui:=false
+    ros2 launch lhr_gazebo gazebo_demo.launch.py foxglove:=true
     ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar
     ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=oval
     ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=oval perception:=lidar
@@ -709,20 +710,6 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
 
-    # ----- RViz -----
-    rviz_nodes = []
-    if context.launch_configurations.get('rviz', 'true').lower() == 'true':
-        rviz_nodes.append(Node(
-            package='rviz2',
-            executable='rviz2',
-            name='rviz2',
-            additional_env=qt_env,
-            arguments=['-d', os.path.join(
-                config_dir, 'stereo.rviz' if enable_stereo else 'default.rviz')],
-            parameters=[{'use_sim_time': True}],
-            output='screen',
-        ))
-
     # ----- Mission manager -----
     safety_on = context.launch_configurations.get('safety', 'false').lower() == 'true'
     # lhr_cpp's switch (#379), picked here like safety_node's below so the
@@ -826,12 +813,13 @@ def _launch_setup(context: LaunchContext):
         # parts (#454). Their meshes travel inside the message, so a recording
         # replays them with no asset server. On with or without Foxglove: the
         # gate and fault runners record the car but never open a viewer.
+        # No use_sim_time: the node reads no clock (its TF carries the joint
+        # states' stamps), and /clock at a slowed run's 600 Hz cost it half a core.
         viewer_nodes.append(Node(
             package='lhr_vehicle',
             executable='vehicle_scene',
             name='vehicle_scene',
             parameters=[{
-                'use_sim_time': True,
                 'show_driver': ParameterValue(LaunchConfiguration('show_driver'),
                                               value_type=bool),
             }],
@@ -895,7 +883,6 @@ def _launch_setup(context: LaunchContext):
         *metrics_nodes,
         *safety_nodes,
         *fault_nodes,
-        *rviz_nodes,
         *viewer_nodes,
     ]
 
@@ -1071,8 +1058,7 @@ def generate_launch_description():
         DeclareLaunchArgument('v_max', default_value='5.0'),
         DeclareLaunchArgument('max_accel', default_value='1.0'),
         DeclareLaunchArgument('max_decel', default_value='2.0'),
-        # RViz / metrics
-        DeclareLaunchArgument('rviz', default_value='true'),
+        # Metrics
         DeclareLaunchArgument('enable_metrics', default_value='true'),
         DeclareLaunchArgument('output_csv', default_value='data/metrics.csv'),
         DeclareLaunchArgument('reference_world', default_value=''),
