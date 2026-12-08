@@ -55,6 +55,16 @@ def model_text(record, front_brake_bias):
   output Real wheelSpeedFR(unit="rad/s");
   output Real wheelSpeedRL(unit="rad/s");
   output Real wheelSpeedRR(unit="rad/s");
+  output Real pitch(unit="rad");
+  output Real heave(unit="m");
+  output Real wheelSpinAngleFL(unit="rad");
+  output Real wheelSpinAngleFR(unit="rad");
+  output Real wheelSpinAngleRL(unit="rad");
+  output Real wheelSpinAngleRR(unit="rad");
+  output Real springLengthFL(unit="m");
+  output Real springLengthFR(unit="m");
+  output Real springLengthRL(unit="m");
+  output Real springLengthRR(unit="m");
 protected
   Real rearPosition[3];
   Real forwardAxis[3];
@@ -94,6 +104,16 @@ equation
   wheelSpeedFR = der(chassis.wheelHub_2.flange.phi);
   wheelSpeedRL = der(chassis.wheelHub_3.flange.phi);
   wheelSpeedRR = der(chassis.wheelHub_4.flange.phi);
+  pitch = -Modelica.Math.asin(forwardAxis[3]);
+  heave = rearPosition[3] - rearReferenceZ;
+  wheelSpinAngleFL = chassis.wheelHub_1.flange.phi;
+  wheelSpinAngleFR = chassis.wheelHub_2.flange.phi;
+  wheelSpinAngleRL = chassis.wheelHub_3.flange.phi;
+  wheelSpinAngleRR = chassis.wheelHub_4.flange.phi;
+  springLengthFL = chassis.frontLeftSpringLength;
+  springLengthFR = chassis.frontRightSpringLength;
+  springLengthRL = chassis.rearLeftSpringLength;
+  springLengthRR = chassis.rearRightSpringLength;
 end OrionFMI;
 '''
 
