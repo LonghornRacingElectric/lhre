@@ -40,8 +40,9 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 - BobSim reads its car from `BOBSIM_VEHICLE` and writes its outputs under
   `BOBSIM_OUT` when they are set, and both of its Modelica builds compile
   a staged copy of BobLib that holds that car's records. Nothing about our
-  car lives in BobSim. See BobSim's `docs/workflows.md`, "Bring your own
-  car and output folder".
+  car lives in BobSim. See
+  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/1d8536b392883d95b60707e9ec17de30573859b3/docs/workflows.md#bring-your-own-car-and-output-folder)
+  in BobSim's workflows doc.
 - compose sets `BOBSIM_VEHICLE` to our car for our tools. `make bobsim T=...`
   empties it, so that target runs BobSim's own `vehicle.yml`. To run a
   BobSim target on our car, use `make car T=...`. See
