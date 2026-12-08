@@ -14,7 +14,7 @@ container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The exporter and BobSim `446bc70` use the same BobLib `f3d2ccb` model
+The exporter and BobSim `eed0aba` use the same BobLib `f3d2ccb` model
 tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
 canonical vehicle configuration in the generated record. The wrapper reads
 the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's

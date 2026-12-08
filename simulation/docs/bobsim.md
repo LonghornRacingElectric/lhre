@@ -224,9 +224,9 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
-### BobSim `446bc70` and BobLib `f3d2ccb`
+### BobSim `eed0aba` and BobLib `f3d2ccb`
 
-This PR moves the pin from `999dc84` to `446bc70`, the head of
+This PR moves the pin from `999dc84` to `eed0aba`, the merge of
 [BobSim #189](https://github.com/BobDyn/BobSim/pull/189). BobSim's only
 change is its BobLib pin, from `2935955` to `f3d2ccb` (BobLib main). These
 BobLib commits change physics, numerics or model inputs for our car:
