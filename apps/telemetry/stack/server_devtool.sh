@@ -432,9 +432,12 @@ build_keeping_previous() {  # build_keeping_previous <dir>
         rm -rf "$prev"
         return 0
     fi
-    trap - INT TERM HUP
+    # A signal during the restore would leave files in .next.prev, so
+    # ignore signals until it is done.
+    trap '' INT TERM HUP
     err "viewer build failed"
     restore_previous_build "$next" "$prev"
+    trap - INT TERM HUP
     return 1
 }
 

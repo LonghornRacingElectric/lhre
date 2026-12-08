@@ -68,6 +68,19 @@ it("does not count a rule from a global excludes file", () => {
   }
 });
 
+it("does not count a rule from .git/info/exclude", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dotenv-test-"));
+  try {
+    execFileSync("git", ["init", "-q", dir]);
+    writeFileSync(join(dir, ".git", "info", "exclude"), "only-this-clone-ignores-this\n");
+    const [source] = checkIgnore(dir, "only-this-clone-ignores-this", process.env).split("\0");
+    expect(source).toBe(".git/info/exclude");
+    expect(ignored(dir, "only-this-clone-ignores-this")).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("ignores every dotenv file in the viewer directory, but not templates", () => {
   for (const name of [".env", ".env.local", ".env.production", "config/.env"]) expect(ignored(viewerDir, name), name).toBe(true);
   expect(ignored(viewerDir, ".env.example")).toBe(false);

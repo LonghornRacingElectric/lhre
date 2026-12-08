@@ -375,6 +375,25 @@ FAKE_MV
         [[ ! -e "$viewer_dir/.next.prev" && ! -e "$calls" ]]
     done
     pm2() { echo "pm2 $1" >> "$calls"; }
+
+    # A signal during the restore after a failed build does not stop it.
+    rm -rf "$next_dir" "$viewer_dir/.next.prev" "$fixture/second signal sent"
+    mkdir -p "$next_dir/static"
+    echo old > "$next_dir/BUILD_ID" && echo old > "$next_dir/static/chunk.js"
+    npm() {
+        [[ "$*" == "run build" ]] || return 0
+        find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
+        return 1
+    }
+    if output="$(PATH="$fake_bin:$PATH" SECOND_SIGNAL=TERM \
+            SECOND_SIGNAL_SENT="$fixture/second signal sent" \
+            up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a failed build must fail the viewer deploy" >&2
+        exit 1
+    fi
+    [[ -e "$fixture/second signal sent" && "$output" == *"Restored the previous viewer build"* ]]
+    [[ "$(cat "$next_dir/BUILD_ID")" == old && "$(cat "$next_dir/static/chunk.js")" == old ]]
+    [[ ! -e "$viewer_dir/.next.prev" ]]
     echo new > "$next_dir/BUILD_ID"
 
     # A signal during the backup copy removes the partial backup and leaves
