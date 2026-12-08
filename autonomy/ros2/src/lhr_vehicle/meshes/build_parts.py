@@ -8,14 +8,21 @@ can correct, and ``parts/parts.json`` records the hash of this script, so
 ``test/test_parts.py`` fails when the script changes and the committed
 assets do not.
 
-Needs numpy, which the ROS packages do not depend on:
+The export is not in git. It is on SharePoint under _VMS_ > Autonomous >
+CAD Exports, as ``2026-12-07-orion-viewer-meshes-r13248.zip`` (sha256
+``7aef23b0b55b62a30981de69ad041dcdf73d27306fd948cf311b43267c1a0c6d``):
 
-    uv run --with numpy python build_parts.py <export>/raw
-    uv run --with numpy python build_parts.py <export>/raw --check
+https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/CAD%20Exports/2026-12-07-orion-viewer-meshes-r13248.zip
+
+Unzip it into a directory of its own; its files sit at the top level. Needs
+numpy, which the ROS packages do not depend on:
+
+    uv run --with numpy python build_parts.py <unzipped export>
+    uv run --with numpy python build_parts.py <unzipped export> --check
 
 ``--check`` rebuilds in memory and compares bytes with the committed files.
 
-The export is nine binary STLs in one shared CAD frame (x forward, y left,
+The export holds nine binary STLs in one shared CAD frame (x forward, y left,
 z up, front axle at x = 0, ground at z = 0, metres) and a hardpoint CSV.
 Each part becomes one indexed GLB with the CAD vertices unchanged, so the
 build is lossless: welding the STL's triangle soup into shared vertices and
@@ -245,7 +252,7 @@ def build(raw):
 def main():
     """Write the parts, or with --check compare a rebuild against them."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    ap.add_argument('raw', help="the export's raw/ directory")
+    ap.add_argument('raw', help='the directory the export was unzipped into')
     ap.add_argument('--out', type=Path, default=OUT, help='where the parts go')
     ap.add_argument('--check', action='store_true',
                     help='compare a rebuild with the committed files, write nothing')

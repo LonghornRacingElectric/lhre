@@ -173,24 +173,29 @@ CAD's 1.0 degree of static camber, which `vehicle_scene` spins about.
 ### Building them
 
 `build_parts.py` builds `parts/` from the export and is the only thing that
-should. It needs numpy:
+should. The export is not in git. Download
+[`2026-12-07-orion-viewer-meshes-r13248.zip`](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/CAD%20Exports/2026-12-07-orion-viewer-meshes-r13248.zip)
+from SharePoint (_VMS_ > Autonomous > CAD Exports) and unzip it into a
+directory of its own; its files sit at the top level. The build needs numpy:
 
 ```bash
-uv run --with numpy python build_parts.py <export>/raw
-uv run --with numpy python build_parts.py <export>/raw --check
+uv run --with numpy python build_parts.py <unzipped export>
+uv run --with numpy python build_parts.py <unzipped export> --check
 ```
 
 `--check` rebuilds in memory and compares bytes with the committed files.
-The export itself is not in git. `parts.json` records the sha256 of every
-input file and of the zip it came in (below), so a copy that turns up later
-can be checked. It also records the sha256 of `build_parts.py`, so
-`test_parts.py` fails if the script changes and the parts are not rebuilt,
-or if a part is edited by hand.
+`parts.json` records the sha256 of every file the build reads, and the
+zip's is below, so a copy can be checked against both. It also records the
+sha256 of `build_parts.py`, so `test_parts.py` fails if the script changes
+and the parts are not rebuilt, or if a part is edited by hand.
 
 ### Where it came from
 
-A SOLIDWORKS export of the full-car assembly, `Orion_viewer_preview.zip`
-(5.1 MB, sha256 `7aef23b0b55b`), made on 12/7 against SVN HEAD r13248. The
+A SOLIDWORKS export of the full-car assembly, made on 12/7 against SVN HEAD
+r13248: `2026-12-07-orion-viewer-meshes-r13248.zip` on SharePoint (above),
+5.1 MB, sha256
+`7aef23b0b55b62a30981de69ad041dcdf73d27306fd948cf311b43267c1a0c6d`. It was
+first passed around as `Orion_viewer_preview.zip`, the same bytes. The
 local working copy was r13154, and `svn status -u` found no newer 2026
 season files. Each part's saved placement was applied once; nothing was
 recentred, scaled or grounded, so all nine share one frame. The native
