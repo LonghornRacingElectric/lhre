@@ -188,12 +188,13 @@ of kind `driver` in the parts manifest and fails at startup without one
 rather than casting an empty seat. Both settings are fixed at startup.
 
 In world mode the mount is fixed for the run, so the node casts the whole
-table at startup, about 5 s on hil and 10 s on a laptop, and no frame pays
-for it. In marker mode each row is cast the first frame it appears in, so
+table at startup, and no frame pays for it. The cast took 6 s on a
+32-thread Windows workstation by itself, and 14 to 24 s on hil while seven
+other Gazebo stacks ran. In marker mode each row is cast the first frame it appears in, so
 the first four seconds of frames are slower, and moving the mount starts a
 new mask. A synthetic `elevation_profile` has no fixed rows and is cast
 beam by beam every frame. The mask is the car at rest: the wheels do not
-steer in it, and suspension travel does not move them.
+steer in it, and suspension travel does not move them or the links.
 
 ## Moving the sensor without restarting
 
