@@ -1,6 +1,6 @@
 """Turn accepted FMU samples into the viewer's joint values, free of ROS."""
 
-from lhr_vehicle.articulation import JOINTS
+from lhr_vehicle.articulation import JOINTS, TRAVEL
 
 CORNERS = ('FL', 'FR', 'RL', 'RR')
 SPIN = tuple(f'wheelSpinAngle{corner}' for corner in CORNERS)
@@ -16,8 +16,9 @@ class JointTracker:
     still steers and spins its wheels:
 
     - heave and spring travel are measured from the first sample, the car at
-      rest. The drawn wheels stay at the CAD's design height, so an absolute
-      heave would sink the body by the tyres' static deflection;
+      rest, so the drawn car at rest is the CAD's design pose. Travel has no
+      stand-in: ``published`` leaves it out, and the viewer derives it from
+      the body's motion;
     - roll and pitch are the FMU's own angles, zero when absent;
     - steer falls back to the applied bicycle angle on both wheels;
     - spin falls back to the trapezoidal integral of the hub speeds.
@@ -54,3 +55,11 @@ class JointTracker:
             **{f'travel_{c.lower()}': v for c, v in zip(CORNERS, travel)},
         }
         return [float(values[name]) for name in JOINTS]
+
+    @staticmethod
+    def published(visual, positions):
+        """Return the names and positions to publish: a corner's travel only if measured."""
+        measured = {travel for travel, spring in zip(TRAVEL, SPRING) if spring in visual}
+        pairs = [(name, value) for name, value in zip(JOINTS, positions)
+                 if name not in TRAVEL or name in measured]
+        return [name for name, _ in pairs], [value for _, value in pairs]

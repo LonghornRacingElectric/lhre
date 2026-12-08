@@ -14,7 +14,6 @@ from lhr_sim_fmu.plant import FmuPlant, VISUAL
 from lhr_sim_fmu.sensors import IMU_FRAME, imu_mount_m, SensorModel
 from lhr_sim_kinematic.sim_node import SimKinematic
 from lhr_vehicle import load_vehicle, vehicle_sha256
-from lhr_vehicle.articulation import JOINTS
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
@@ -216,8 +215,9 @@ class SimFmu(SimKinematic):
                 self.get_logger().warning(
                     f'FMU lacks {", ".join(missing)}; the viewer draws those joints from '
                     'stand-ins (lhr_sim_fmu README). Run make -C simulation fmu to add them.')
-        joints = JointState(name=list(JOINTS), position=self._joints.update(
+        names, positions = JointTracker.published(plant.visual, self._joints.update(
             plant.time, plant.visual, plant.sensors.wheel_speed, plant.steering))
+        joints = JointState(name=names, position=positions)
         joints.header.stamp = now
         self._joint_pub.publish(joints)
 

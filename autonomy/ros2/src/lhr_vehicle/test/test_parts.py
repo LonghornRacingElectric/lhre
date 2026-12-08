@@ -100,13 +100,30 @@ def test_assets_were_built_by_the_committed_script(manifest):
         '(meshes/README.md)')
 
 
+LINK_KINDS = ('upper_arm', 'lower_arm', 'pushrod', 'rocker', 'damper')
+
+
+def _steer(corner):
+    return 'tie_rod' if corner in ('fl', 'fr') else 'toe_link'
+
+
 def test_manifest_names_its_inputs_and_parts(manifest):
     expected = {'sprung_body.stl', 'suspension_hardpoints_m.csv'} | {
         f'{kind}_{c.upper()}.stl' for kind in ('wheel', 'upright') for c in CORNERS}
+    # The add-on export, kept apart because its hardpoint CSV has the same name.
+    expected |= {f'addon/{name}' for name in (
+        'suspension_hardpoints_m.csv', 'link_endpoints_m.csv', 'rocker_axes_m.csv',
+        'driver_seated.stl')}
+    expected |= {f'addon/{kind}_{c.upper()}.stl' for kind in LINK_KINDS for c in CORNERS}
+    expected |= {f'addon/{_steer(c)}_{c.upper()}.stl' for c in CORNERS}
     assert set(manifest['inputs']) == expected
     assert all(len(d) == 64 for d in manifest['inputs'].values())
-    assert sorted(p['name'] for p in manifest['parts']) == sorted(
-        ['body', *(f'{k}_{c}' for k in ('upright', 'wheel') for c in CORNERS)])
+    kinds = ('upright', 'wheel', *LINK_KINDS, 'damper_shaft')
+    names = ['body', 'driver', *(f'{k}_{c}' for k in kinds for c in CORNERS)]
+    names += [f'{_steer(c)}_{c}' for c in CORNERS]
+    assert sorted(p['name'] for p in manifest['parts']) == sorted(names)
+    # Only the driver is optional.
+    assert [p['name'] for p in manifest['parts'] if p.get('optional')] == ['driver']
 
 
 def test_parts_stay_inside_the_size_budget(manifest):
@@ -188,9 +205,113 @@ def test_each_wheel_carries_one_stripe_on_the_tyre(manifest, meshes, corner):
         assert math.degrees(math.acos(min(1.0, cos))) <= limits['stripe_half_angle_deg'] + 1e-6
 
 
-def test_loader_reads_every_part_and_corner():
+def test_loader_reads_every_part_and_corner(manifest):
     parts = load_parts(MANIFEST)
-    assert {p.frame for p in parts.parts} == {
-        'orion_body', *(f'orion_{k}_{c}' for k in ('upright', 'wheel') for c in CORNERS)}
+    assert {p.frame for p in parts.parts} == {'orion_' + p['name'] for p in manifest['parts']}
     for part in parts.parts:
         assert part.file.is_file() and _sha(part.file) == part.sha256
+
+
+def _ends(manifest, corner, kind):
+    """Return the joint centres a link's mesh must hold."""
+    link = manifest['corners'][corner]['linkage']
+    if kind in ('upper_arm', 'lower_arm'):
+        arm = kind.split('_')[0]
+        return [link[f'{arm}_{p}_m'] for p in ('inboard_fore', 'inboard_aft', 'outboard')]
+    if kind == 'pushrod':
+        return [link['pushrod_arm_end_m'], link['pushrod_rocker_end_m']]
+    if kind == 'rocker':
+        return [link['pushrod_rocker_end_m'], link['damper_rocker_end_m'],
+                link['rocker_axis_point_m']]
+    if kind == 'damper':
+        return [link['damper_chassis_end_m']]
+    if kind == 'damper_shaft':
+        return [link['damper_rocker_end_m']]
+    return [link['steer_link_inboard_m'], link['steer_link_outboard_m']]
+
+
+@pytest.mark.parametrize('corner', CORNERS)
+@pytest.mark.parametrize('kind', (*LINK_KINDS, 'damper_shaft', 'steer'))
+def test_each_link_mesh_holds_its_joints(manifest, meshes, corner, kind):
+    """A link pivots on its joint centres, so they must lie on the mesh, give or take 15 mm."""
+    kind = _steer(corner) if kind == 'steer' else kind
+    positions, _ = meshes[f'{kind}_{corner}']
+    lo = [min(p[i] for p in positions) - 0.015 for i in range(3)]
+    hi = [max(p[i] for p in positions) + 0.015 for i in range(3)]
+    for point in _ends(manifest, corner, kind):
+        assert all(lo[i] <= point[i] <= hi[i] for i in range(3)), point
+        assert min(math.dist(point, p) for p in positions) < 0.03, point
+
+
+@pytest.mark.parametrize('corner', CORNERS)
+def test_each_damper_splits_into_a_body_on_the_chassis_and_a_shaft_on_the_rocker(
+        manifest, meshes, corner):
+    link = manifest['corners'][corner]['linkage']
+    chassis, eye = link['damper_chassis_end_m'], link['damper_rocker_end_m']
+    length = math.dist(chassis, eye)
+    body, _ = meshes[f'damper_{corner}']
+    shaft, _ = meshes[f'damper_shaft_{corner}']
+    assert min(math.dist(chassis, p) for p in body) < 0.01
+    assert min(math.dist(eye, p) for p in shaft) < 0.01
+    # The shaft side starts well up the damper, clear of the chassis eye.
+    assert min(math.dist(chassis, p) for p in shaft) > 0.3 * length
+    assert len(shaft) < len(body)
+
+
+def test_the_linkage_is_the_fmus_own_geometry(manifest):
+    """The FMU's car (vehicle/vehicle.yml) has the same joints, so its spring lengths fit."""
+    import yaml
+    vehicle = Path(__file__).resolve().parents[5] / 'vehicle' / 'vehicle.yml'
+    raw = yaml.safe_load(vehicle.read_text())
+    for axle, corner in (('front', 'fl'), ('rear', 'rl')):
+        link = manifest['corners'][corner]['linkage']
+        sus, act = raw[axle]['suspension'], raw[axle]['actuation']
+        pairs = {
+            'upper_inboard_fore_m': sus['upper_fore_i_m'],
+            'upper_inboard_aft_m': sus['upper_aft_i_m'],
+            'lower_inboard_fore_m': sus['lower_fore_i_m'],
+            'lower_inboard_aft_m': sus['lower_aft_i_m'],
+            'upper_outboard_m': sus['upper_o_m'], 'lower_outboard_m': sus['lower_o_m'],
+            'steer_link_outboard_m': sus['tie_o_m'],
+            'steer_link_inboard_m': raw[axle]['steering']['rack_pickup_m'],
+            'pushrod_arm_end_m': act['rod_mount_m'],
+            'pushrod_rocker_end_m': act['bellcrank']['pickups_m']['rod'],
+            'damper_rocker_end_m': act['bellcrank']['pickups_m']['shock'],
+            'damper_chassis_end_m': act['shock']['mount_m'],
+        }
+        for key, expected in pairs.items():
+            assert math.dist(link[key], expected) < 1e-6, (corner, key)
+        assert link['rod_arm'] == act['rod_to']
+        # Same bore axis, whichever way it points and wherever on it the point sits.
+        axis, pivot = act['bellcrank']['axis'], act['bellcrank']['pivot_m']
+        norm = math.sqrt(sum(a * a for a in axis))
+        assert abs(sum(a * b for a, b in zip(axis, link['rocker_axis']))) / norm > 1 - 1e-6
+        offset = [p - q for p, q in zip(pivot, link['rocker_axis_point_m'])]
+        along = sum(o * a for o, a in zip(offset, link['rocker_axis']))
+        assert math.dist(offset, [along * a for a in link['rocker_axis']]) < 1e-6
+
+
+def test_the_driver_sits_in_the_cockpit(meshes):
+    positions, _ = meshes['driver']
+    lo = [min(p[i] for p in positions) for i in range(3)]
+    hi = [max(p[i] for p in positions) for i in range(3)]
+    body, _ = meshes['body']
+    body_lo = [min(p[i] for p in body) for i in range(3)]
+    body_hi = [max(p[i] for p in body) for i in range(3)]
+    # Inside the body, ahead of the rear axle, on the centreline, seated height.
+    assert all(body_lo[i] < lo[i] < hi[i] < body_hi[i] for i in range(3))
+    assert -1.5494 < lo[0]
+    assert abs((lo[1] + hi[1]) / 2) < 0.05
+    assert 0.0 < lo[2] and 0.8 < hi[2] < 1.4
+
+
+def test_the_master_layout_draws_the_scene_and_hides_every_part_frame(manifest):
+    """Thirty-odd frame axes would bury the car; a new part needs its frame hidden too."""
+    layout = Path(__file__).resolve().parents[3] / 'foxglove' / 'lhr_master.json'
+    panels = [config for config in json.loads(layout.read_text())['configById'].values()
+              if '/lhr/vehicle/scene' in config.get('topics', {})]
+    assert len(panels) == 3
+    for config in panels:
+        assert config['topics']['/lhr/vehicle/scene']['visible'] is True
+        for part in manifest['parts']:
+            assert config['transforms'][f'frame:orion_{part["name"]}'] == {'visible': False}

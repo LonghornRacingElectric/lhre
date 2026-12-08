@@ -7,6 +7,10 @@ with every mesh embedded in the message, and moves each part's TF frame
 from the plant's ``/lhr/vehicle/joint_states``. A recording of the two
 topics and ``/tf`` replays as a moving car with no stack, no checkout and no
 asset server, which a ``package://`` mesh cannot do.
+
+``show_driver`` (default false) adds the seated driver: whether the car runs
+with someone in the seat is open (#449). It is read once, at startup, since
+the scene is sent once.
 """
 
 from array import array
@@ -14,7 +18,7 @@ from array import array
 from builtin_interfaces.msg import Duration, Time
 from foxglove_msgs.msg import Color, ModelPrimitive, SceneEntity, SceneUpdate
 from geometry_msgs.msg import TransformStamped
-from lhr_vehicle.articulation import frame_poses, joint_values, load_parts
+from lhr_vehicle.articulation import frame_poses, joint_values, load_parts, TRAVEL
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -29,10 +33,12 @@ MEDIA_TYPE = 'model/gltf-binary'
 FALLBACK_RGBA = (0.75, 0.34, 0.0, 1.0)
 
 
-def scene_update(parts) -> SceneUpdate:
+def scene_update(parts, include_optional: bool = False) -> SceneUpdate:
     """Build one frame-locked entity per part, each carrying its own GLB."""
     update = SceneUpdate()
     for part in parts.parts:
+        if part.optional and not include_optional:
+            continue
         model = ModelPrimitive()
         model.pose.position.x, model.pose.position.y, model.pose.position.z = part.mesh_offset
         model.pose.orientation.w = 1.0
@@ -63,13 +69,15 @@ class VehicleSceneNode(Node):
 
     def __init__(self):
         super().__init__('vehicle_scene')
+        self._show_driver = self.declare_parameter('show_driver', False).value
         self._parts = load_parts()
+        self._travel_warned = False
         # Latched and sent once, like vehicle_viz's markers: the meshes never
         # change, and a late viewer or a recorder still gets them.
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._scene_pub = self.create_publisher(SceneUpdate, SCENE_TOPIC, qos)
-        update = scene_update(self._parts)
+        update = scene_update(self._parts, include_optional=self._show_driver)
         self._scene_pub.publish(update)
         # Its own broadcaster on /tf. The FMU plant's /tf becomes /tf_truth in
         # EKF mode, which recordings drop, so the parts can't ride on it.
@@ -77,8 +85,8 @@ class VehicleSceneNode(Node):
         self.create_subscription(JointState, JOINTS_TOPIC, self._joints_cb, 10)
         size = sum(len(e.models[0].data) for e in update.entities)
         self.get_logger().info(
-            f'{len(update.entities)} parts, {size / 1e6:.2f} MB of meshes on {SCENE_TOPIC}; '
-            f'moving them from {JOINTS_TOPIC}')
+            f'{len(update.entities)} parts{" with the driver" if self._show_driver else ""}, '
+            f'{size / 1e6:.2f} MB of meshes on {SCENE_TOPIC}; moving them from {JOINTS_TOPIC}')
 
     def _joints_cb(self, message: JointState):
         try:
@@ -87,8 +95,17 @@ class VehicleSceneNode(Node):
             self.get_logger().warning(f'Dropped a joint state: {error}',
                                       throttle_duration_sec=5.0)
             return
+        # A plant that cannot measure its springs leaves travel out; the
+        # suspension then follows the body as if the tyres were rigid.
+        travel_known = all(name in message.name for name in TRAVEL)
+        if not travel_known and not self._travel_warned:
+            self._travel_warned = True
+            self.get_logger().warning(
+                'No spring travel on the joint states; the suspension follows the body '
+                'with the wheels held at their design height')
         out = []
-        for parent, child, pose in frame_poses(self._parts, joints):
+        for parent, child, pose in frame_poses(self._parts, joints, travel_known,
+                                               include_optional=self._show_driver):
             t = TransformStamped()
             # The plant's step time, so the parts line up with its odometry.
             t.header.stamp = message.header.stamp

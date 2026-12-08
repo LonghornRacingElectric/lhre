@@ -210,7 +210,9 @@ def _launch_sim(context):
     # The FMU publishes the body and wheel joints, so the moving CAD parts
     # replace vehicle_viz's static car, as in the Gazebo launch (#454).
     viewers = [Node(package='lhr_vehicle', executable='vehicle_scene', name='vehicle_scene',
-                    parameters=[{'use_sim_time': sim_time}], output='screen')
+                    parameters=[{'use_sim_time': sim_time,
+                                 'show_driver': coerce_to_type(value('show_driver'), bool)}],
+                    output='screen')
                ] if plant == 'fmu' else []
     return [simulator, *estimators, *viewers, RegisterEventHandler(OnProcessExit(
         target_action=simulator,
@@ -315,6 +317,11 @@ def generate_launch_description():
         description="Draw Orion's CAD mesh. false falls back to the box "
                     'and cylinders, which need no asset server and so '
                     'still render when replaying a bag')
+    # Only with plant:=fmu, where vehicle_scene draws the CAD parts.
+    show_driver_arg = DeclareLaunchArgument(
+        'show_driver', default_value='false', choices=['true', 'false'],
+        description='Draw the seated driver in the FMU car; seat occupancy '
+                    'for autonomous runs is open (#449)')
 
     perception_arg = DeclareLaunchArgument(
         'perception', default_value='sim', choices=['sim', 'lidar'],
@@ -434,6 +441,7 @@ def generate_launch_description():
         foxglove_arg,
         foxglove_port_arg,
         vehicle_mesh_arg,
+        show_driver_arg,
         lidar_arg,
         lidar_pitch_arg,
         lidar_profile_arg,

@@ -13,7 +13,7 @@ from lhr_sim_fmu.plant import (
     interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
-from lhr_vehicle.articulation import JOINTS
+from lhr_vehicle.articulation import JOINTS, TRAVEL
 import numpy as np
 import pytest
 import rclpy
@@ -260,13 +260,14 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         assert [Time.from_msg(m.header.stamp).nanoseconds for m in odom] == expected
         # The viewer's joints go out with every odometry stamp, the start included.
         assert [Time.from_msg(m.header.stamp).nanoseconds for m in joints] == expected
-        assert all(list(m.name) == list(JOINTS) for m in joints)
+        # This plant has no spring lengths, so travel is left for the viewer.
+        assert all(list(m.name) == [n for n in JOINTS if n not in TRAVEL] for m in joints)
         last = dict(zip(joints[-1].name, joints[-1].position))
         assert last['body_roll'] == .02
         assert last['steer_fl'] == last['steer_fr'] == pytest.approx(.03)
         # Spin integrates the raw hub speeds, before the published noise and scale.
         assert last['spin_fl'] == pytest.approx(7. * .06)
-        assert last['body_pitch'] == last['body_heave'] == last['travel_rr'] == 0.
+        assert last['body_pitch'] == last['body_heave'] == 0.
         for messages in (steering, imu, wheels):
             assert [Time.from_msg(m.header.stamp).nanoseconds for m in messages] == expected[1:]
         # The IMU reads at the chassis mount; the wheel speeds are body speeds.
