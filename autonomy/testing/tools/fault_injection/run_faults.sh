@@ -114,7 +114,7 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
     # Only clean runs need metrics. During fault trials the mission must
     # stay armed after the first lap so delayed faults still take effect.
     local launch_args=(
-        gui:=false rviz:=false track_style:="$track" seed:="$seed" \
+        gui:=false track_style:="$track" seed:="$seed" \
         v_max:="$vmax" ${world:+"$world"} $EXTRA "$@" enable_metrics:="$metrics" \
         output_csv:="$bag.metrics.csv")
     printf '%s\n' "${launch_args[@]}" > "$bag.args.txt"

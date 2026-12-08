@@ -485,7 +485,7 @@ class LidarConeDetector(Node):
 
     @staticmethod
     def _side_marker_style(side: int) -> tuple[str, ColorRGBA]:
-        """Return the output namespace and RViz colour for one side."""
+        """Return the output namespace and marker colour for one side."""
         if side == LEFT:
             return 'left_cones', ColorRGBA(r=0.0, g=0.3, b=1.0, a=1.0)
         if side == RIGHT:

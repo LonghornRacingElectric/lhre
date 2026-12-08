@@ -19,7 +19,7 @@ in [lhr_sim_fmu](../lhr_sim_fmu/README.md), then run:
 ```bash
 ros2 launch lhr_gazebo gazebo_demo.launch.py plant:=fmu \
   track_style:=autocross seed:=1 perception:=lidar estimator:=ekf \
-  gui:=false rviz:=false
+  gui:=false
 ```
 
 The FMU advances in 20 ms accepted steps up to Gazebo's `/clock`; pauses do
@@ -371,7 +371,7 @@ To opt into left/right inference while keeping geometry-only `boundary` pairing,
 ./scripts/run_gazebo_demo.sh track_style:=autocross perception:=lidar lidar_classify_sides:=true estimator:=truth
 ```
 
-By default, mapped cones appear orange in RViz. The unclassified `boundary`
+By default, mapped cones appear orange in Foxglove. The unclassified `boundary`
 strategy can produce incorrect centerlines on sharp autocross turns; the
 classifier remains opt-in while its sparse-map failures are investigated.
 
@@ -385,8 +385,12 @@ The old live sparse-map failure is retained as historical evidence;
 partial-map and marker-recovery regressions cover its mechanisms, while
 physical sensing and occlusions still require driving validation.
 
-The launch starts graphical Gazebo and RViz by default. Use `gui:=false` or
-`rviz:=false` for a headless run. See the workspace
+The launch starts graphical Gazebo by default; use `gui:=false` for a
+headless run. Foxglove is the only viewer
+([ADR-036](../../../../docs/architecture/036-foxglove-only-viewer.md)):
+`foxglove:=true` starts its bridge, and `run_gazebo_demo.sh` passes that
+unless told `foxglove:=false`. The launch file's own default stays `false`,
+so the gate and fault runners stay off the bridge. See the workspace
 [README](../../README.md) for all launch arguments and topic diagrams.
 
 `mission_impl` picks the mission manager's implementation in both perception
@@ -402,13 +406,13 @@ world with vendor-pattern casting and an optional viewer:
 ```bash
 ros2 launch lhr_gazebo gazebo_demo.launch.py \
   track_style:=autocross perception:=lidar estimator:=ekf \
-  lidar_source:=mid360 gui:=false rviz:=false foxglove:=true foxglove_port:=8767
+  lidar_source:=mid360 gui:=false foxglove:=true foxglove_port:=8767
 ```
 
 Connect to `ws://localhost:8767` and import `autonomy/ros2/foxglove/lhr_gazebo.json`.
 See the [Gazebo layout guide](../../foxglove/README.md) for panel meanings,
 recording, validation and a visual checklist. The viewer includes primitive
-car markers; no mesh server is needed. RViz is optional.
+car markers; no mesh server is needed.
 
 With `foxglove:=true`, `world_viz` reads the selected rendered world and
 publishes translucent nominal cone envelopes on `/lhr/viewer/cones_truth`
@@ -493,7 +497,7 @@ World mode exposes no motion-distortion or clutter launch controls: scans are
 snapshots with no synthetic clutter. The internal world path follows `world`; the
 0.1 m sensor minimum is fixed. Study those alternatives in marker mode instead.
 
-On Wayland with X11 available, Gazebo/RViz select `xcb` unless another backend
+On Wayland with X11 available, Gazebo selects `xcb` unless another backend
 is explicitly chosen. Gazebo uses the packaged Fontconfig configuration;
 an explicit `FONTCONFIG_FILE` takes precedence. These overrides are scoped
 to the launched processes. The packaged font configuration caches under the
@@ -673,7 +677,7 @@ than being its own argument: without `safety_node` there is no heartbeat.
 
 ## Visual check
 
-In RViz, inferred left cones are blue, inferred right cones are yellow, and
+In Foxglove, inferred left cones are blue, inferred right cones are yellow, and
 cones awaiting evidence are orange. During a sharp turn:
 
 1. each physical cone should have one marker;
@@ -731,7 +735,7 @@ simulation pose, above the main hoop at (0.625, 0, 1.150) m in `base_link`
 and 5° nose down. The LiDAR remains at (0.609, 0, 1.06) m; mount and
 optics still await measurement and physical device calibration.
 
-## Stereo images in ROS/RViz
+## Stereo images in ROS and Foxglove
 
 Enable the camera independently of perception and state estimation:
 
@@ -741,9 +745,9 @@ Enable the camera independently of perception and state estimation:
 ```
 
 `enable_stereo_camera` defaults to `false`. Enabling it selects the stereo
-model, starts a separate lazy image/calibration bridge, publishes the rig's
-static optical transforms, and selects an RViz configuration with left/right
-Image panels. The option
+model, starts a separate lazy image/calibration bridge, and publishes the
+rig's static optical transforms. The master Foxglove layout's Drive tab shows
+both images. The option
 works with both `perception:=sim` / `lidar` and `estimator:=truth` / `ekf`.
 The launch prepends a temporary model resource directory that maps the existing
 `model://fsae_vehicle` URI to `model_stereo.sdf` and the shared meshes. It removes
@@ -787,10 +791,10 @@ Opt into labeled blue/yellow/orange candidate regions:
 `enable_camera_color_classifier` defaults to `false` and requires
 `enable_stereo_camera:=true`. It starts `lhr_perception`'s
 `camera_color_classifier` in either perception mode and with either estimator.
-The stereo RViz configuration includes an Image display for
-`/lhr/perception/cone_colors/debug_image`, using Best Effort reliability.
-It receives no frames until classification is enabled. The existing left/right
-camera panels stay available. Add the same display when using a custom config.
+The master Foxglove layout's Perception tab shows
+`/lhr/perception/cone_colors/debug_image` through its `/compressed` copy,
+which `foxglove:=true` publishes. It receives no frames until classification
+is enabled.
 
 All classifier settings are forwarded through launch: `cone_color_min_region_area`
 (integer, default `25`), `cone_color_blue_hsv` (default
@@ -817,10 +821,10 @@ After rebuilding, run:
 `enable_camera_lidar_fusion` defaults to `false`. It requires stereo and
 `perception:=lidar`, works with truth or EKF estimation, and independently
 consumes raw left images, matching CameraInfo, stamped TF, and LiDAR maps.
-It does not require the debug classifier. Enable **CameraFusedCones** in the
-stereo RViz config to display `/lhr/perception/cones_fused`; its default is
-hidden, with reliable/transient-local QoS. Hide the original cone display
-when inspecting the colored markers. In fusion mode the planner reads
+It does not require the debug classifier. The master Foxglove layout's Drive
+and Perception tabs show `/lhr/perception/cones_fused` (reliable,
+transient-local QoS). Hide the original cone topic in the 3D panel when
+inspecting the colored markers. In fusion mode the planner reads
 `/lhr/perception/cones_classified` with color-aware boundary pairing. This
 output prioritizes fresh confirmed camera observations and falls back to
 the current LiDAR side.
