@@ -395,7 +395,7 @@ function Setup({ cfg, setCfg, detected, onReset }: { cfg: GGConfig; setCfg: (p: 
           <Field label="Z" k="gg-sz" value={cfg.sensor.position[2]} onValue={vec("sensor", 2)} />
         </fieldset>
       </div>
-      <p className="gg-arm">Lever arm, CG to sensor: <b>[{r.map((v) => (v >= 0 ? "+" : "") + v.toFixed(3)).join(", ")}] m</b>. A sensor listed "slightly forward of the rear-left wheel" would have Y near +0.5; the default Y of +0.10 is the value you supplied.</p>
+      <p className="gg-arm">Lever arm, CG to sensor: <b>[{r.map((v) => (v >= 0 ? "+" : "") + v.toFixed(3)).join(", ")}] m</b>. A sensor listed &ldquo;slightly forward of the rear-left wheel&rdquo; would have Y near +0.5; the default Y of +0.10 is the value you supplied.</p>
 
       <div className="gg-grid">
         <fieldset><legend>Sensor orientation <Prov value={cfg.mount.provenance} onChange={(v) => setCfg({ mount: { provenance: v } })} /></legend>

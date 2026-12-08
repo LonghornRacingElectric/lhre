@@ -68,3 +68,33 @@ def stereo_actions(camera: StereoCamera, config_dir: str) -> list:
             ], parameters=[{'use_sim_time': True}], output='screen',
         ))
     return actions
+
+
+def compressed_image_actions(topics) -> list:
+    """
+    Republish each raw image topic as ``<topic>/compressed`` for Foxglove.
+
+    The master layout reads the compressed topics the car's ZED wrapper and
+    the recordings carry; the Gazebo bridge and the color classifier publish
+    raw only. Jazzy's republish subscribes to its input only while something
+    subscribes to its output, so an unwatched topic costs nothing.
+    """
+    from launch_ros.actions import Node
+
+    return [Node(
+        package='image_transport', executable='republish',
+        name=topic.strip('/').replace('/', '_') + '_compressor',
+        # No use_sim_time: the copy keeps the input's stamp, and following
+        # /clock alone cost each node about 7% of a core.
+        parameters=[{
+            'in_transport': 'raw',
+            'out_transport': 'compressed',
+            # Both sources publish best effort, which republish's default
+            # reliable subscription never matches.
+            f'qos_overrides.{topic}.subscription.reliability': 'best_effort',
+        }],
+        # The compressed plugin advertises out/compressed, so that is the
+        # name to remap; remapping out alone would not move it.
+        remappings=[('in', topic), ('out/compressed', f'{topic}/compressed')],
+        output='screen',
+    ) for topic in topics]

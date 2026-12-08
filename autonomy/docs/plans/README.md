@@ -8,7 +8,7 @@ Working documents: integration plans, change logs, the year roadmap. Written as 
 | [camera-fusion.md](camera-fusion.md) | Phase 3 roadmap: Camera fusion, LiDAR fallback and planner wiring ([#100](https://github.com/LonghornRacingElectric/lhre/issues/100)) implemented; ROS checks pass and manual autocross/EKF visuals confirmed |
 | [camera-lidar-fusion-design.md](camera-lidar-fusion-design.md) | Fusion contracts, side fallback, planner wiring and validation limits |
 | [zed2i-stereo.md](zed2i-stereo.md) | Implemented first camera milestone: one ZED 2i, 2.1 mm lens, stereo images and calibration |
-| [zed2i-stereo-implementation.md](zed2i-stereo-implementation.md) | Implementation plan for stereo geometry, ROS/RViz integration, and runtime validation |
+| [zed2i-stereo-implementation.md](zed2i-stereo-implementation.md) | Implementation plan (done) for stereo geometry, ROS integration, and runtime validation |
 | [on-car-architecture.md](on-car-architecture.md) | Target stack on the retrofit car: sensors, nodes, CAN, safety loop, and what swaps versus sim |
 | [cpp-port.md](cpp-port.md) | How every node is ported to a C++ core and component shell: the rules, where the code goes, the steps (ADR-020) |
 | [gazebo-change-notes.md](gazebo-change-notes.md) | Chronological change log (historical) |

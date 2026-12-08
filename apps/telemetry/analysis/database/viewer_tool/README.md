@@ -406,3 +406,33 @@ Video, track and analysis header rows share the same inset and minimum height. R
 Out laps are omitted from the lap table, ghost choices, timeline chapters and previous/next lap navigation. Source samples and lap indices remain intact, preserving notes and cone associations. The optional between-lap timeline view can still expose recording gaps.
 
 The compact top toolbar leaves more space for session metadata, which wraps instead of truncating.
+
+## Checks before you push
+
+CI runs these in the `Telemetry viewer` job:
+
+```bash
+npm run typecheck
+npm run lint
+npm run build
+npm run test:driveday
+npm run test:video-helper
+```
+
+`npm run build` (`next build`) stops on any ESLint or type error. It deletes
+the old `.next` build before it runs these checks. On the server, a failed
+build therefore leaves the running viewer with no files. For this reason,
+`server_devtool.sh build viewer` runs `npm run lint` and `tsc --noEmit`
+first, and stops before `npm run build` if either fails. It does not run
+`npm run typecheck`, because that script regenerates the Prisma clients that
+the running viewer uses. It runs `tsc` with `tsconfig.deploy-check.json`,
+which leaves out the live build's `.next/types`. Those files may name routes
+that the new code removed. It also copies the
+old build to `.next.prev` before `npm run build`. If the build fails for any
+other reason, or Ctrl-C or a dropped SSH session stops it, it puts the old
+build back.
+
+Do not commit a `.env` file in this directory. Next.js loads it before
+`next.config.ts` loads the repository-root `.env`, so its values replace the
+server values. `.gitignore` ignores it, and `tests/config/dotenv.test.ts`
+fails if one is tracked.
