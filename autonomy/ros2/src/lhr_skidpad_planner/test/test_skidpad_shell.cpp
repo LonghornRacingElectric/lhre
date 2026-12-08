@@ -74,6 +74,11 @@ TEST_F(SkidpadShellTest, UsesTopicAndLimitOverrides)
   EXPECT_EQ(
     shell.subscribed_topics(),
     (std::vector<std::string>{"/lhr/vehicle/odom", "/cones", "/colors"}));
+}
+
+TEST_F(SkidpadShellTest, RejectsInvalidRefitGainOverride)
+{
+  rclcpp::NodeOptions options;
   options.append_parameter_override("refit_gain", 1.01);
   EXPECT_THROW(SkidpadShell invalid(options), std::invalid_argument);
 }
