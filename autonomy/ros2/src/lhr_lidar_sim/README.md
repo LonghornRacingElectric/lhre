@@ -153,11 +153,12 @@ car and the scene win.
 
 - `surface` (the default) returns the car's surface, with the same range
   noise and dropout as any return. The real Mid-360 reports its own car: its
-  minimum range is 0.1 m and the bodywork in view is 0.3 to 2.2 m away. That
+  minimum range is 0.1 m and most bodywork in view is 0.1 to 2.2 m away. That
   is why the detector crops a car-sized box around `base_link`, and this mode
-  is what puts that crop to the test. Surfaces nearer than 0.1 m (the hoop
-  and light right at the sensor) block their beams and return nothing, as on
-  the device.
+  is what puts that crop to the test. Surfaces nearer than 0.1 m block their
+  beams and return nothing, as on the device: the main hoop structure
+  starts 3 cm behind the optical centre and stops 20% of the table that way,
+  and another 22% comes back off the car.
 - `drop` returns nothing, which keeps the lost field of view without the car
   points, for telling the two effects apart.
 - `none` lets the beams through the car, the model before #460.
@@ -171,6 +172,14 @@ points per frame, the front wing and nose tip between 2.12 and 2.52 m ahead
 and 0.15 to 0.5 m up, lie inside the detector's height band but ahead of its
 car box, which ends at 2.12 m because `vehicle.yaml`'s assumed body length
 is shorter than Orion's.
+
+The sensor's own housing blocks none of its beams, and the CAD has no
+model of it near the optical centre. The `/lhr/lidar/sensor` marker draws it
+from Livox's manual (p. 19): the optical centre is 47.0 mm above the
+mounting face, the 65 mm square body reaches 39.5 mm up, the dome, about
+45 mm across, 60.0 mm, and the M12 connector stands 8 mm off the -x side.
+Upside down in the hoop, the body is above the optical centre and the dome
+below it.
 
 `self_occlusion_driver` (false) adds the seated driver, for when the seat is
 occupied ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)).

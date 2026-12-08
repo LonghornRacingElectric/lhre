@@ -40,10 +40,20 @@ MOUNT_PARAMS = (
     'mount_yaw_rad',
 )
 
-# A Mid-360 is a 65 mm puck, 60 mm tall. Drawn only so the sensor is
-# visible on the car when a lever moves it.
-SENSOR_DIAMETER_M = 0.065
-SENSOR_HEIGHT_M = 0.060
+# The Mid-360's housing from Livox's user manual (p. 19), in the sensor
+# frame, whose origin is the optical centre, 47.0 mm above the mounting
+# face: a 65 mm square body from the face to 39.5 mm up, then the ring and
+# dome, about 45 mm across, to 60.0 mm, and the M12 connector on the -x
+# side 14.3 mm up, standing 8 mm proud. Drawn only so the sensor is visible
+# on the car when a lever moves it. It blocks none of its own beams.
+FACE_Z_M = -0.047
+BODY_SIDE_M = 0.065
+BODY_HEIGHT_M = 0.0395
+DOME_DIAMETER_M = 0.045
+DOME_TOP_M = 0.060
+CONNECTOR_Z_M = 0.0143
+CONNECTOR_LENGTH_M = 0.008
+CONNECTOR_DIAMETER_M = 0.012
 
 
 def yaw_pitch_roll_to_quat(roll: float, pitch: float, yaw: float):
@@ -275,23 +285,38 @@ class LidarSimNode(Node):
         return SetParametersResult(successful=True)
 
     def _sensor_marker(self) -> MarkerArray:
-        """Draw the sensor puck at the origin of its own frame."""
-        m = Marker()
-        # In the lidar frame, so a lever that moves the mount moves this
-        # with it and no second copy of the pose has to be kept.
-        m.header.frame_id = LIDAR_FRAME
-        m.ns = 'lidar'
-        m.id = 0
-        m.type = Marker.CYLINDER
-        m.action = Marker.ADD
-        m.pose.orientation.w = 1.0
-        m.frame_locked = True
-        m.scale.x = SENSOR_DIAMETER_M
-        m.scale.y = SENSOR_DIAMETER_M
-        m.scale.z = SENSOR_HEIGHT_M
-        m.color.r, m.color.g, m.color.b, m.color.a = (0.9, 0.9, 0.95, 1.0)
+        """Draw the sensor's housing around the optical centre, its frame's origin."""
+        top = FACE_Z_M + BODY_HEIGHT_M
+        parts = (
+            # (type, centre, size, rotation as (x, y, z, w))
+            (Marker.CUBE, (0.0, 0.0, FACE_Z_M + BODY_HEIGHT_M / 2.0),
+             (BODY_SIDE_M, BODY_SIDE_M, BODY_HEIGHT_M), (0.0, 0.0, 0.0, 1.0)),
+            (Marker.CYLINDER, (0.0, 0.0, (top + FACE_Z_M + DOME_TOP_M) / 2.0),
+             (DOME_DIAMETER_M, DOME_DIAMETER_M, FACE_Z_M + DOME_TOP_M - top),
+             (0.0, 0.0, 0.0, 1.0)),
+            # A cylinder's axis is its z; turn it onto x.
+            (Marker.CYLINDER,
+             (-(BODY_SIDE_M + CONNECTOR_LENGTH_M) / 2.0, 0.0, FACE_Z_M + CONNECTOR_Z_M),
+             (CONNECTOR_DIAMETER_M, CONNECTOR_DIAMETER_M, CONNECTOR_LENGTH_M),
+             (0.0, math.sqrt(0.5), 0.0, math.sqrt(0.5))),
+        )
         out = MarkerArray()
-        out.markers.append(m)
+        for index, (kind, centre, size, rotation) in enumerate(parts):
+            m = Marker()
+            # In the lidar frame, so a lever that moves the mount moves this
+            # with it and no second copy of the pose has to be kept.
+            m.header.frame_id = LIDAR_FRAME
+            m.ns = 'lidar'
+            m.id = index
+            m.type = kind
+            m.action = Marker.ADD
+            m.pose.position.x, m.pose.position.y, m.pose.position.z = centre
+            (m.pose.orientation.x, m.pose.orientation.y, m.pose.orientation.z,
+             m.pose.orientation.w) = rotation
+            m.frame_locked = True
+            m.scale.x, m.scale.y, m.scale.z = size
+            m.color.r, m.color.g, m.color.b, m.color.a = (0.9, 0.9, 0.95, 1.0)
+            out.markers.append(m)
         return out
 
     def _mount_transform(self, stamp) -> TransformStamped:
