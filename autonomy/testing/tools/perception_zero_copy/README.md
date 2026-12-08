@@ -117,6 +117,8 @@ lttng destroy "$session"
 Use `--mode inter` for the middleware path. Use `--start-ns` and
 `--end-ns` to select a steady interval in the trace clock. Cut between
 deliveries so both events for each selected message remain in the interval.
+Start the interval after discovery. Stop it before either process exits.
+Keep the process sampler running on both sides of the interval.
 
 The report measures the time from the ROS publication tracepoint to the
 named subscription's callback start. It verifies the selected transport.
@@ -148,3 +150,10 @@ Run the tests without ROS or a trace session:
 ```sh
 python3 -m unittest discover -s autonomy/testing/tools/perception_zero_copy
 ```
+
+Local Jazzy checks used the ROS demo talker and listener. The report
+identified intra-process delivery in one container and middleware delivery
+across two processes. The cross-process check excluded the first publication,
+which occurred before discovery finished. The process sampler covered both
+endpoints. Its 10 ms CPU counter resolution can produce zero CPU time in a
+short demo. Collect longer samples for sensor measurements.
