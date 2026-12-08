@@ -95,7 +95,7 @@ ros2 run lhr_sim_fmu timing_report --seconds 135 \
 # Other terminal, with a display available to the renderer:
 timeout -s INT -k 15 130 ros2 launch lhr_gazebo gazebo_demo.launch.py \
   plant:=fmu perception:=lidar estimator:=ekf safety:=true \
-  safety_lidar_timeout_s:=1.5 gui:=false rviz:=false enable_metrics:=false
+  safety_lidar_timeout_s:=1.5 gui:=false enable_metrics:=false
 ```
 
 The 1.5 s LiDAR watchdog is the existing CPU-rendering diagnostic setting;

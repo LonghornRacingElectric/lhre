@@ -1,6 +1,6 @@
 # Getting Started
 
-Goal: fresh machine to a simulated car lapping in RViz, in about 30 minutes.
+Goal: fresh machine to a simulated car lapping in Foxglove, in about 30 minutes.
 
 ## Supported platform
 
@@ -39,7 +39,7 @@ sudo apt install -y ros-jazzy-ros-gz
 # Optional: signal plotting
 sudo apt install -y ros-jazzy-plotjuggler-ros
 
-# Optional: Foxglove WebSocket viewer (foxglove:=true)
+# Foxglove bridge: how the Foxglove viewer connects to a run (foxglove:=true)
 sudo apt install -y ros-jazzy-foxglove-bridge
 ```
 
@@ -58,27 +58,30 @@ rosdep install --from-paths src --ignore-src -y --rosdistro jazzy
 ./scripts/build.sh
 ```
 
-## 4. Run the demo
+## 4. Install Foxglove
+
+Foxglove is the stack's only viewer. Install the desktop app, sign in with your utexas.edu email (Foxglove's Academic plan is free with it, with no limit on users), and import the team's master layout, `foxglove/lhr_master.json`. The steps are in [Viewing a run](foxglove/README.md#viewing-a-run).
+
+## 5. Run the demo
 
 ```bash
-# Terminal 1: full autonomy stack (kinematic sim)
-./scripts/run_demo.sh
-
-# Terminal 2: visualization
-./scripts/rviz_demo.sh
+# Full autonomy stack (kinematic sim), serving Foxglove on ws://localhost:8765
+./scripts/run_demo.sh foxglove:=true enable_metrics:=false
 ```
+
+In Foxglove, click **Open connection**, select **Foxglove WebSocket**, enter `ws://localhost:8765` and select the master layout.
+
+`enable_metrics:=false` keeps the car lapping until you press Ctrl-C, which gives you time to connect. Without it, metrics ends the run on the first lap, writes its row to `data/metrics.csv`, and its exit stops the rest of the launch. That is the run ending, not a crash.
 
 ## You are done when
 
-RViz shows a cone track and the car drives itself around it and completes a lap. That is the whole pipeline working: track generation, simulated perception, path building, control, mission management.
+Foxglove's Drive tab shows the car driving itself along the cones it detects, lap after lap. That is the whole pipeline working: track generation, simulated perception, path building, control, mission management.
 
 If you see that, your setup is correct.
 
-The launch then shuts itself down. That is the run ending, not a crash: metrics ends the run on the lap, writes its row to `data/metrics.csv`, and its exit stops the rest of the launch. To keep the car lapping, start it with `./scripts/run_demo.sh enable_metrics:=false`.
-
 ## Next steps
 
-1. **Gazebo physics demo**, same upper stack but real physics and LiDAR perception:
+1. **Gazebo physics demo**, same upper stack but real physics and LiDAR perception. It opens the Gazebo window and serves Foxglove on the same port (`gui:=false` for no window):
    ```bash
    ./scripts/run_gazebo_demo.sh track_style:=oval perception:=lidar
    ```

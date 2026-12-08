@@ -64,7 +64,7 @@ OVERRIDES = {
 }
 
 ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node',
-          'mission_manager_cpp', 'metrics_node', 'rviz2']
+          'mission_manager_cpp', 'metrics_node']
 EKF = ['inertial_sim', 'ekf_node']
 # safety_node's C++ shell is the default (#380); safety_impl:=python runs safety_node.
 SAFETY = ['safety_node_cpp', 'fault_injector']
