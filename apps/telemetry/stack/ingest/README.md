@@ -19,3 +19,13 @@ alias of `ingest_load` for one migration cycle.
 `docker-compose.yml` also defines Mosquitto, PostgreSQL, and Grafana. Their
 local tags come from the root `_load` targets, so Compose must be run with
 `--no-build` after `bazel run //apps/telemetry:load_core_images`.
+
+For an existing database with `public.drive_day`, apply
+[`tire_set_migration.sql`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/stack/ingest/tire_set_migration.sql)
+once with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tire_set_migration.sql`
+from this directory. It adds physical tire sets with unique trackside codes,
+an optional tire-set reference on each drive day, and nullable pre/post tire
+temperatures in Celsius for all four corners. Existing rows keep NULL for
+these new fields; referenced tire sets cannot be deleted. The script runs in
+one transaction and must not be reapplied. It is a manual migration and is
+not run by the ingest service or included in `common_schema.sql`.
