@@ -13,7 +13,10 @@ import pytest
 import rclpy
 from std_msgs.msg import String
 
-NOSE = 1.8747
+# Staged where the world stages Orion: the foremost point, the body box's
+# nose or the front tyres (generate_world.py), from vehicle.yaml.
+_VEHICLE = load_vehicle()
+NOSE = max(_VEHICLE.body_front_x_m, _VEHICLE.wheelbase_m + _VEHICLE.wheel_radius_m)
 
 
 def write_world(path, move=None):

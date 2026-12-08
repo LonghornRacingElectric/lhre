@@ -9,7 +9,31 @@ from lhr_trackgen.cone_geometry import CONE_SPECS
 # Bound the motion of every footprint point between sampled sweep poses.
 # Each sample is padded by half this bound, covering intermediate poses too.
 SWEEP_STEP_M = .05
-FOOTPRINT_MODEL = 'body_wheel_envelope_v1'
+FOOTPRINT_MODEL = 'body_and_wheel_boxes_v2'
+
+
+def vehicle_boxes(vehicle):
+    """
+    Return the car's footprint as (rear, front, half_width) boxes in base_link.
+
+    One box is the body box from the CAD, nose and main hoop included. The
+    other holds the wheels at every steering angle. The footprint is their
+    union: the nose is narrower than the wheels, so a single box around both
+    would put the wheels' width at the nose and score near misses as hits.
+    """
+    wheel_extent = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m/2)
+    return ((vehicle.body_rear_x_m, vehicle.body_front_x_m, vehicle.body_width_m/2),
+            (-wheel_extent, vehicle.wheelbase_m + wheel_extent,
+             vehicle.half_track_m + wheel_extent))
+
+
+def footprint_extent(boxes):
+    """Return the rearmost, foremost and widest extents and the farthest corner."""
+    rear = min(box[0] for box in boxes)
+    front = max(box[1] for box in boxes)
+    half_width = max(box[2] for box in boxes)
+    radius = max(math.hypot(max(abs(r), abs(f)), h) for r, f, h in boxes)
+    return rear, front, half_width, radius
 
 
 def rectangle(x, y, yaw, rear, front, half_width):
@@ -81,13 +105,10 @@ class CourseEnvelope:
             raise ValueError('course needs matching ordered boundary pairs')
         if not all(math.isfinite(v) for side in (left, right) for point in side for v in point):
             raise ValueError('course coordinates must be finite')
-        # A single conservative box includes the chassis and all wheel steering
-        # angles. It deliberately includes the space between collision solids.
-        wheel_extent = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m/2)
-        self.rear = min(vehicle.body_rear_x_m, -wheel_extent)
-        self.front = max(vehicle.body_front_x_m, vehicle.wheelbase_m + wheel_extent)
-        self.half_width = max(vehicle.body_width_m/2, vehicle.half_track_m + wheel_extent)
-        self.radius = math.hypot(max(abs(self.rear), abs(self.front)), self.half_width)
+        # Two conservative boxes: the body, and the wheels at all steering
+        # angles. They deliberately include the space between collision solids.
+        self.boxes = vehicle_boxes(vehicle)
+        self.rear, self.front, self.half_width, self.radius = footprint_extent(self.boxes)
         self.quads, self.edges = [], []
         count = len(left) if closed else len(left)-1
         for i in range(count):
@@ -111,7 +132,7 @@ class CourseEnvelope:
             self.cones.append((identity, polygon, bounds(polygon)))
         self.sha256 = hashlib.sha256(json.dumps(
             {'left': left, 'right': right, 'closed': closed, 'cones': cones,
-             'footprint': [self.rear, self.front, self.half_width],
+             'footprint': [list(box) for box in self.boxes],
              'cone_base_widths': {kind: spec.base_width_m for kind, spec in CONE_SPECS.items()},
              'model': FOOTPRINT_MODEL, 'sweep_step_m': SWEEP_STEP_M},
             separators=(',', ':')).encode()).hexdigest()
@@ -125,14 +146,17 @@ class CourseEnvelope:
 
     def pose_check(self, x, y, yaw, padding=0.):
         """Return off-course status and touched nominal cone identities."""
-        rear, front, half = self.rear-padding, self.front+padding, self.half_width+padding
-        polygon = rectangle(x, y, yaw, rear, front, half)
-        box = bounds(polygon)
-        outside = (not all(self.contains(*point) for point in polygon)
-                   or any(overlap(box, edge_box) and segment_hits_rectangle(
-                       a, b, x, y, yaw, rear, front, half) for a, b, edge_box in self.edges))
-        hits = {identity for identity, cone, cone_box in self.cones
-                if overlap(box, cone_box) and rectangles_touch(polygon, cone)}
+        outside, hits = False, set()
+        for rear, front, half in self.boxes:
+            rear, front, half = rear-padding, front+padding, half+padding
+            polygon = rectangle(x, y, yaw, rear, front, half)
+            box = bounds(polygon)
+            outside = outside or (
+                not all(self.contains(*point) for point in polygon)
+                or any(overlap(box, edge_box) and segment_hits_rectangle(
+                    a, b, x, y, yaw, rear, front, half) for a, b, edge_box in self.edges))
+            hits |= {identity for identity, cone, cone_box in self.cones
+                     if overlap(box, cone_box) and rectangles_touch(polygon, cone)}
         return outside, hits
 
     def observe(self, x, y, yaw, continuous=True):
