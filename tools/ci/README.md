@@ -6,17 +6,21 @@ run. They live here, not inline in the workflow, so they can be tested.
 
 ## `init_bobsim.sh`: fetch BobSim in CI
 
-Simulation fast checks, FourPost and Autonomy (colcon) need the BobSim
-submodule, and BobLib inside it. They fetch it with `init_bobsim.sh`, not
-with `actions/checkout`'s `submodules` input.
+Simulation fast checks, FourPost and Autonomy (colcon) in `ci.yml` need the
+BobSim submodule, and BobLib inside it. So do the scheduled `simulation.yml`
+and `simulation-next.yml`. They fetch it with `init_bobsim.sh`, not with
+`actions/checkout`'s `submodules` input. `init_bobsim.sh CMD [ARG...]` runs
+another command with the same access. `simulation-next.yml` uses it for
+`git fetch` and `make bump-bobsim`.
 
 On 2026-12-08 GitHub hid the BobDyn organization from signed-out users, so
 an anonymous clone of `github.com/BobDyn` fails. The script uses the
 `BOBDYN_READ_TOKEN` repository secret when it is set:
 
-- Git sends the token only for `github.com/BobDyn` URLs, and only for this
-  one command. The script writes no git config file, so the token does not
-  stay on a runner.
+- Git sends the token only for `github.com/BobDyn` URLs, and only in the
+  process that the script starts. The script sets git's configuration in
+  environment variables and writes no git config file, so the token does
+  not stay on a runner.
 - Without the secret, the clone is anonymous. Pull requests from forks get
   no secrets, so they fail while BobDyn is hidden.
 
