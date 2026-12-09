@@ -289,7 +289,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | `run_plotjuggler.sh` | Opens PlotJuggler for plotting debug signals (curvature, speed, steering). |
 | `run_headless.sh` | Runs the kinematic stack with no display and exits non-zero unless the run finished cleanly. Use it for any scripted kinematic run. The MVP gate is not one: it runs the Gazebo stack through `testing/tools/gate/run_gate.sh` (see [gate tools](../testing/tools/gate/README.md)). |
 | `check_stability.sh` | Repeats one run `RUNS` times at one `SEED` and fails if the gated metrics drift outside their per-metric bands. Answers whether the gate is trustworthy before you trust a result from it. |
-| `check_layout.sh` | Checks the committed Foxglove layout against a recorded bag and fails if it names a topic or frame the bag lacks. A renamed topic otherwise shows up as empty panels, which reads as a broken sim. |
+| `check_layout.sh` | Checks the master Foxglove layout against a recorded bag. It marks each topic and frame that the bag lacks, and fails when a panel on the tabs you name has no topic in the bag. A renamed topic otherwise shows up as empty panels, which reads as a broken sim. See [Record and check the layout](foxglove/README.md#record-and-check-the-layout). |
 | `generate_gazebo_world.sh` | Generates a Gazebo world SDF from the track generator. Accepts `--seed`, `--style`, `--num-waypoints`, etc. |
 | `run_gazebo_demo.sh` | Launches the Gazebo-based stack (physics sim + adapters + upper stack) with `foxglove_bridge` on unless you pass `foxglove:=false`. Takes its own launch args, typed the same way as `run_demo.sh`'s; see [Gazebo simulation](#gazebo-simulation). |
 | `src/lhr_gazebo/scripts/generate_vehicle_model.py` | Regenerates the default `model.sdf` and `model_stereo.sdf` from `lhr_vehicle/config/vehicle.yaml`. Run after editing the YAML; commit both SDFs. |
@@ -548,24 +548,29 @@ itself carries `run_id`, `git_sha`, `scenario` and `seed` as rosbag2
 `custom_data`. Recording is off by default: a lap is roughly 6 MiB and
 the gate runs many seeds.
 
-For Gazebo, use the [Gazebo layout and recording steps](foxglove/README.md).
-That layout includes viewer-only truth cones, estimated versus true pose,
-and live run metrics. It expects `estimator:=ekf foxglove:=true`.
+Every stack uses the [master Foxglove layout](foxglove/README.md#master-layout),
+`foxglove/lhr_master.json`, so everyone looks at the same panels. For
+Gazebo, the [Gazebo steps](foxglove/README.md#live-gazebo-run) cover the
+viewer-only truth cones, estimated versus true pose, live run metrics and
+recording. Those panels expect `estimator:=ekf foxglove:=true`.
 
-For the kinematic demo, load [`foxglove/lhr_sim.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/foxglove/lhr_sim.json)
-as the layout so everyone is looking at the same panels: a 3D view of
-the track and cloud, command against actual speed, steering, and
-mission state.
+For the kinematic demo, the Drive tab shows the track, the cloud, command
+against actual speed, steering and mission state. The Perception tab adds
+the detected cones and the parameter panel that moves the lidar mount
+([kinematic demo](foxglove/README.md#the-kinematic-demo)).
 
 The layout sets **Scene → Mesh up-axis → Z-up** to match Orion's CAD.
 For an existing layout, change that setting manually or import the updated
 file; Y-up rolls the STL car onto its side.
 
-Its structure is checked against a real Foxglove export, and
-`./scripts/check_layout.sh <bag>` confirms every topic and frame it
-names is present. That check validates topic and frame names, not mesh
-orientation or rendering; verify those in the app. After changing the
-mesh up-axis, reload the Foxglove tab if the latched car marker disappears.
+`./scripts/check_layout.sh <bag> Drive Perception` lists the topics and
+frames of each panel on those tabs that the bag does not have. It fails
+when a panel has no topic at all in the bag. On a kinematic bag, four
+panels always fail: the two ZED images, the color classifier labels and
+Safety ([why](src/lhr_demo/README.md#running-until-you-stop-it)). The
+check validates topic and frame names, not mesh orientation or rendering.
+Verify those in the app. After changing the mesh up-axis, reload the
+Foxglove tab if the latched car marker disappears.
 
 Which topics get recorded, why the list is explicit rather than `--all`,
 and the YAML trap in `run_id` are all in

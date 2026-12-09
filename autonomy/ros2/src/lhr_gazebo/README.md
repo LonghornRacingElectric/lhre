@@ -485,8 +485,9 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py \
   lidar_source:=mid360 gui:=false foxglove:=true foxglove_port:=8767
 ```
 
-Connect to `ws://localhost:8767` and import `autonomy/ros2/foxglove/lhr_gazebo.json`.
-See the [Gazebo layout guide](../../foxglove/README.md) for panel meanings,
+Connect to `ws://localhost:8767` and select the master layout,
+`autonomy/ros2/foxglove/lhr_master.json`.
+See the [Gazebo steps](../../foxglove/README.md#live-gazebo-run) for panel meanings,
 recording, validation and a visual checklist. The viewer includes primitive
 car markers; no mesh server is needed. With `plant:=fmu`,
 `vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
@@ -507,8 +508,8 @@ These are viewer-only topics: LiDAR perception and planning still use
 `/lhr/sensor/cones_detected`, and `/lhr/track/cones` remains absent in LiDAR
 mode. World/acceleration selection is fixed by launch, not an independent
 viewer setting. Foxglove works in either perception mode and defaults to
-`foxglove:=false foxglove_port:=8765`. The pose comparison layout expects
-`estimator:=ekf`, and its metrics panel expects `enable_metrics:=true`.
+`foxglove:=false foxglove_port:=8765`. The layout's pose comparison expects
+`estimator:=ekf`, and its run metrics panel expects `enable_metrics:=true`.
 With stereo on, `foxglove:=true` also publishes compressed copies of the
 camera images ([compressed images](#compressed-images-for-foxglove)).
 

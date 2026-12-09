@@ -20,7 +20,7 @@ This publication has a fixed topic and rate rather than new launch knobs.
 It exists whenever the metrics node runs (`enable_metrics:=true` in Gazebo).
 The node exits at the scored outcome, so the viewer's final summary can precede
 the vehicle reaching `FINISHED`; continue watching mission state and speed.
-See the [Gazebo layout guide](../../foxglove/README.md).
+See the [Gazebo steps for the master Foxglove layout](../../foxglove/README.md#live-gazebo-run).
 
 ## What a row holds
 
