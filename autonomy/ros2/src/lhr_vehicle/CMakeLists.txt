@@ -52,16 +52,19 @@ install(TARGETS vehicle EXPORT ${PROJECT_NAME}Targets
   RUNTIME DESTINATION bin)
 ament_export_targets(${PROJECT_NAME}Targets HAS_LIBRARY_TARGET)
 
-# The Python loader and vehicle_viz, installed as setup.py did before.
+# The Python loader and the viewer nodes, installed as setup.py did before.
 ament_python_install_package(${PROJECT_NAME})
 install(PROGRAMS scripts/vehicle_viz.py
   DESTINATION lib/${PROJECT_NAME} RENAME vehicle_viz)
+install(PROGRAMS scripts/vehicle_scene.py
+  DESTINATION lib/${PROJECT_NAME} RENAME vehicle_scene)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME}
   FILES_MATCHING PATTERN "*.yaml")
 # In share/ because that is where a package:// URI resolves, which is how
-# the viewer fetches the car.
+# the viewer fetches orion.stl. vehicle_scene reads the parts from here and
+# sends them inside its message instead.
 install(DIRECTORY meshes DESTINATION share/${PROJECT_NAME}
-  FILES_MATCHING PATTERN "*.stl")
+  FILES_MATCHING PATTERN "*.stl" PATTERN "*.glb" PATTERN "parts.json")
 
 if(BUILD_TESTING)
   lhr_add_lint_tests()
