@@ -594,14 +594,15 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon build
 
-      # The sanitizer passes run in autonomy-sanitizers, and lhr_sim_bobsim's
-      # tests in autonomy-bobsim, both beside this job. The build above still
+      # The sanitizer passes run in autonomy-sanitizers, lhr_sim_bobsim's
+      # tests in autonomy-bobsim, and the tests labeled clang_tidy in
+      # autonomy-clang-tidy, all beside this job. The build above still
       # takes lhr_sim_bobsim, since lhr_sim_fmu and lhr_demo depend on it.
       - name: Test
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --packages-skip lhr_sim_bobsim \
+          colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
       - name: Report test results
@@ -618,7 +619,7 @@ jobs:
   # run waits only for the slowest autonomy job.
   #
   # Always GitHub's runner, never hil. hil's runner takes one job at a time,
-  # so four autonomy jobs from one run would wait in line there, behind each
+  # so five autonomy jobs from one run would wait in line there, behind each
   # other and in front of queue runs. This way each run still puts only the
   # autonomy job in hil's line (tools/ci/hil/README.md).
   autonomy-sanitizers:
@@ -751,6 +752,84 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon test --packages-select lhr_sim_bobsim \
+            --return-code-on-test-failure --event-handlers console_cohesion+
+
+      - name: Report test results
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: colcon test-result --verbose
+
+  # The autonomy C++ packages' clang-tidy tests, beside the autonomy job,
+  # which leaves out every test labeled clang_tidy. ament_clang_tidy gives
+  # its test that label, and lhr_cpp's lint_labels test checks it. The tests
+  # and their config are the ones a local colcon test runs, and any finding
+  # fails this job. On 12/8 (#493) clang-tidy took 73 to 188 s per package
+  # in the autonomy job, and most of its slowest chain: lhr_vehicle, then
+  # lhr_safety.
+  #
+  # Always GitHub's runner, never hil, for the reason the sanitizer jobs
+  # give. clang-tidy reads only the sources, the headers they include and
+  # each build's compile_commands.json. So this job needs no BobSim, no
+  # seccomp unconfined and no LHR_REQUIRE_SANITIZERS.
+  autonomy-clang-tidy:
+    name: Autonomy clang-tidy
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The autonomy job's image on GitHub's runner, by the same digest
+    # (//tools/ci/hil:hil_test checks).
+    container:
+      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ros2
+    steps:
+      - uses: actions/checkout@v7
+
+      # As in the autonomy job.
+      - name: Install dependencies
+        run: |
+          apt-get update
+          for attempt in 1 2 3; do
+            rosdep update --rosdistro jazzy && break
+            echo "rosdep update failed (attempt $attempt), retrying"
+            sleep 10
+          done
+          rosdep install --from-paths src --ignore-src -y \
+            --skip-keys "ros_gz_sim ros_gz_bridge"
+
+      # The C++ packages, as the sanitizer jobs select them: lhr_cpp and the
+      # CMake packages that depend on it directly, as sanitize.sh --list
+      # prints them. clang-tidy needs each package's compile_commands.json
+      # and every header that its sources include, so build the selection
+      # and everything it depends on.
+      - name: Build the C++ packages
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          selection=$(scripts/sanitize.sh --list)
+          mapfile -t packages <<< "$selection"
+          colcon build --packages-up-to "${packages[@]}"
+
+      # ctest passes a label filter that matches nothing, so count first: a
+      # run that tidied nothing must not look like one that found nothing.
+      - name: clang-tidy
+        id: test
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          selection=$(scripts/sanitize.sh --list)
+          mapfile -t packages <<< "$selection"
+          total=0
+          for package in "${packages[@]}"; do
+            n=$(ctest --test-dir "build/$package" -N -L clang_tidy | sed -n 's/^Total Tests: *//p')
+            echo "$package: ${n:-0} test(s) labeled clang_tidy"
+            total=$((total + ${n:-0}))
+          done
+          if [ "$total" -eq 0 ]; then
+            echo "::error::No test labeled clang_tidy in ${packages[*]}"
+            exit 1
+          fi
+          colcon test --packages-select "${packages[@]}" --ctest-args -L clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
       - name: Report test results
@@ -1037,7 +1116,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1115,7 +1194,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

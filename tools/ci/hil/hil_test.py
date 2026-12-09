@@ -1,5 +1,5 @@
-"""Pins how the autonomy job is routed to hil, that the sanitizer and BobSim
-jobs stay off it, and how hil's runner is fenced. A wrong condition here runs
+"""Pins how the autonomy job is routed to hil, that the sanitizer, BobSim and
+clang-tidy jobs stay off it, and how hil's runner is fenced. A wrong condition here runs
 an unreviewed fork's code on hil, or quietly sends every job back to GitHub's
 slower runner, so each check is deliberate."""
 
@@ -325,6 +325,49 @@ class BobSimJobTest(unittest.TestCase):
         self.assertIn("colcon build --packages-up-to lhr_sim_bobsim\n", step(self.bobsim, "Build"))
         self.assertIn("colcon test --packages-select lhr_sim_bobsim \\\n", step(self.bobsim, "Test"))
         self.assertIn("colcon test-result --verbose", step(self.bobsim, "Report test results"))
+
+
+class ClangTidyJobTest(unittest.TestCase):
+    """The clang-tidy job: the autonomy job's GitHub container, never hil."""
+
+    SELECT = 'selection=$(scripts/sanitize.sh --list)\n          mapfile -t packages <<< "$selection"\n'
+
+    def setUp(self):
+        self.autonomy = job("autonomy")
+        self.tidy = job("autonomy-clang-tidy")
+
+    def test_it_never_takes_hils_runner(self):
+        # As for the sanitizer jobs: hil's runner takes one job at a time.
+        self.assertEqual(value(self.tidy, "runs-on"), "ubuntu-latest")
+        self.assertNotIn("autonomy_hil", self.tidy)
+        self.assertNotIn("hil", value(self.tidy, "image"))
+
+    def test_it_uses_the_autonomy_jobs_fallback_image(self):
+        self.assertEqual(digest(value(self.tidy, "image")), digest(value(self.autonomy, "image")))
+
+    def test_it_skips_the_same_rosdep_keys(self):
+        skip = r'--skip-keys "([^"]+)"'
+        self.assertEqual(re.search(skip, self.tidy).group(1), re.search(skip, self.autonomy).group(1))
+
+    def test_it_builds_and_tidies_what_sanitize_sh_selects(self):
+        # The script owns the rule for the C++ packages, so a new port is
+        # tidied with no change here. lhr_cpp's test_sanitize_script.py
+        # checks that the rule takes every package with a clang-tidy test.
+        build = step(self.tidy, "Build the C++ packages")
+        self.assertIn(self.SELECT, build)
+        self.assertIn('colcon build --packages-up-to "${packages[@]}"\n', build)
+        tidy = step(self.tidy, "clang-tidy")
+        self.assertIn(self.SELECT, tidy)
+        self.assertIn('colcon test --packages-select "${packages[@]}" --ctest-args -L clang_tidy \\\n', tidy)
+        self.assertIn("--return-code-on-test-failure", tidy)
+        self.assertIn("colcon test-result --verbose", step(self.tidy, "Report test results"))
+
+    def test_a_run_that_selects_no_test_fails(self):
+        # ctest passes a label filter that matches nothing.
+        tidy = step(self.tidy, "clang-tidy")
+        self.assertIn('ctest --test-dir "build/$package" -N -L clang_tidy', tidy)
+        self.assertIn('if [ "$total" -eq 0 ]; then', tidy)
+        self.assertLess(tidy.index("exit 1"), tidy.index("colcon test "))
 
 
 class HilModeTest(unittest.TestCase):

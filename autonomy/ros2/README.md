@@ -234,9 +234,12 @@ nothing there launches a simulator.
 BobSim solver tests are the slowest in the workspace. A separate job,
 `Autonomy BobSim tests`, builds `lhr_sim_bobsim` and its dependencies and
 runs its tests. It runs at the same time as `Autonomy (colcon)`, always on
-GitHub's runner, and `All checks passed` needs it too.
-`tools/ci/changes_test.py` checks that each package's tests run in exactly
-one job ([tools/ci](../../tools/ci/README.md#the-autonomy-jobs)).
+GitHub's runner, and `All checks passed` needs it too. In the same way,
+`Autonomy (colcon)` leaves out the C++ packages' clang-tidy tests, and
+`Autonomy clang-tidy` runs them (see below).
+`tools/ci/changes_test.py` checks that each package's tests, and the
+clang-tidy tests, run in exactly one of these jobs
+([tools/ci](../../tools/ci/README.md#the-autonomy-jobs)).
 
 The job runs on a self-hosted runner on hil, in an image built from the
 same `ros:jazzy-ros-base` with the dependencies already installed and with
@@ -250,8 +253,8 @@ The image is pinned by digest, so an upstream rebuild of
 `ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
 newer image, read the current digest of the `jazzy-ros-base` tag on
 [Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
-replace the `@sha256:` in the `container:` lines of the autonomy job and
-the sanitizer jobs, and in
+replace the `@sha256:` in the `container:` lines of every autonomy job,
+and in
 [`tools/ci/hil/ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile)
 (a test checks they match), rebuild hil's image under a new tag (runbook),
 and land that alone so a break points at the image. `apt-get` and
@@ -276,8 +279,14 @@ C++ packages also run clang-format and clang-tidy 18 as tests, with the
 configs in `autonomy/ros2/`: ROS 2 style (100 columns, `int * p`) and the
 checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
 --config .clang-format src/<package>` fixes formatting; see
-[`lhr_cpp`](src/lhr_cpp/README.md#lint). CI also rebuilds them under ASan
-with UBSan and under TSan and runs their gtests again
+[`lhr_cpp`](src/lhr_cpp/README.md#lint). A local `colcon test` runs both.
+In CI, `Autonomy (colcon)` runs clang-format. `Autonomy clang-tidy` runs
+clang-tidy at the same time, always on GitHub's runner, in the packages
+that `scripts/sanitize.sh --list` prints (below). Any clang-tidy finding
+fails that job, and `All checks passed` needs it.
+
+CI also rebuilds the C++ packages under ASan with UBSan and under TSan and
+runs their gtests again
 (`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)). The
 script takes `lhr_cpp` and the CMake packages that depend on it directly,
 and no Python package. `scripts/sanitize.sh --list` prints them. Each
@@ -293,7 +302,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | Script | Description |
 |--------|-------------|
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
-| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. `--list` prints the packages it rebuilds. Run after a build with `install/setup.bash` sourced; CI runs each mode in its own job ([how](src/lhr_cpp/README.md#sanitizers)). |
+| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. `--list` prints the packages it rebuilds, which are also the packages CI's clang-tidy job tests. Run after a build with `install/setup.bash` sourced; CI runs each mode in its own job ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
 | `run_centerline.sh` | Runs only the centerline builder (`lhr_track_builder`). |
