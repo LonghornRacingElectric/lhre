@@ -1,8 +1,15 @@
 name: CI
 
-# Every check runs from here: on PRs, on pushes to main, weekly and by hand.
+# Every check runs from here: on PRs, in the merge queue, on pushes to main,
+# weekly and by hand.
 on:
   pull_request:
+  # The merge queue tests each queued PR on top of main and the PRs ahead
+  # of it, and merges it when All checks passed reports success there.
+  # Without this trigger nothing reports and the queue waits until its
+  # timeout (docs/architecture/037-merge-queue.md).
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main, vms/telemetry-pdr]
   schedule:
@@ -19,17 +26,20 @@ permissions:
   pull-requests: read
 
 # A new push to a PR cancels that PR's older run. Every other run gets its
-# own group, so no push, schedule or manual run is dropped.
+# own group, so no queue, push, schedule or manual run is dropped. A queue
+# run must not cancel another: each one reports for its own merge group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Jobs skip only when this job says their paths are untouched. Weekly and
-  # manual runs, and pushes too large to list, run everything, except that
-  # the weekly run leaves FourPost to simulation.yml's full regeneration. If this job
-  # fails, every job runs and all-checks still fails. Which paths gate which
-  # area is tools/ci/changes.py, tested by //tools/ci:changes_test.
+  # Jobs skip only when this job says their paths are untouched. A queue run
+  # lists the files between its merge group and the group's parent commit,
+  # as a push does between its before and after commits. Weekly and manual
+  # runs, and pushes or queue runs too large to list, run everything, except
+  # that the weekly run leaves FourPost to simulation.yml's full regeneration.
+  # If this job fails, every job runs and all-checks still fails. Which paths
+  # gate which area is tools/ci/changes.py, tested by //tools/ci:changes_test.
   changes:
     name: Changes
     runs-on: ubuntu-latest
@@ -44,9 +54,11 @@ jobs:
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
       # Whether the autonomy job runs on hil's self-hosted runner: when hil's
-      # runner is online, for pushes, schedules, manual runs and PRs from
-      # branches of this repo. Fork PRs, whose code nobody here has reviewed
-      # yet, never run there. The AUTONOMY_RUNNER variable overrides the
+      # runner is online, for pushes, schedules, manual runs, merge queue
+      # runs and PRs from branches of this repo. Fork PRs, whose code nobody
+      # here has reviewed yet, never run there. A queue run comes from a
+      # branch of this repo after its PR got an approval, so it can run
+      # there, a fork PR's too. The AUTONOMY_RUNNER variable overrides the
       # check. Any doubt means GitHub's runner. tools/ci/hil/route.py
       # decides, and tools/ci/hil/README.md explains.
       autonomy_hil: ${{ steps.runner.outputs.autonomy_hil }}
@@ -91,14 +103,18 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           everything=()
           case "$EVENT" in
             pull_request)
               files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
                 --jq '.[] | .filename, (.previous_filename // empty)') ;;
-            push)
-              compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA")
+            push|merge_group)
+              range="$BEFORE...$GITHUB_SHA"
+              [ "$EVENT" = push ] || range="$QUEUE_BASE...$QUEUE_HEAD"
+              compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$range")
               files=$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<< "$compare")
               [ "$(jq '.files | length' <<< "$compare")" -lt 300 ] || everything=(--everything) ;;
             *)
@@ -313,7 +329,8 @@ jobs:
       # Firmware line coverage from the host tests on the lines this PR
       # changes, reported on the summary page and never failing the build
       # (tools/coverage/README.md). The checkout is the PR merged into its
-      # base, so HEAD^1 is the base and the diff is exactly this PR.
+      # base, so HEAD^1 is the base and the diff is exactly this PR. PR runs
+      # only: the report gates nothing, and nobody reads a queue run's page.
       - name: Measure firmware line coverage
         if: ${{ !cancelled() && matrix.os == 'Linux' && github.event_name == 'pull_request' }}
         continue-on-error: true
@@ -394,11 +411,22 @@ jobs:
       - name: Check that BobSim loads the vehicle
         run: make smoke
 
+      # A PR compares with its base branch. A queue run compares with the
+      # merge group's parent commit, which has every PR merged since this
+      # PR's own run. So a bundle_id that one of them took fails here, not
+      # on main.
       - name: Check that a changed bundle member has a new bundle_id
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
-          make check-vehicle BASE="origin/$GITHUB_BASE_REF"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
+            make check-vehicle BASE="origin/$GITHUB_BASE_REF"
+          else
+            git fetch --no-tags --depth=1 origin "$QUEUE_BASE"
+            make check-vehicle BASE="$QUEUE_BASE"
+          fi
 
       # The container has no network, so the host fetches coverage.py,
       # pinned by hash. The report never fails the job.
@@ -756,10 +784,12 @@ jobs:
       - name: Build all telemetry images
         run: bazel build //apps/telemetry:all_images //apps/telemetry:new_car_schema_bundle
 
+      # The baseline is the PR's base, the merge group's parent commit, the
+      # push's before commit, or HEAD^ for a manual run.
       - name: Check deployed wire compatibility
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'HEAD^' }}
         run: |
           if [ "$BASE_SHA" = 0000000000000000000000000000000000000000 ]; then
             BASE_SHA=$(git merge-base HEAD origin/main)
@@ -789,7 +819,8 @@ jobs:
           --local_test_jobs=1 --nocache_test_results --test_output=errors
 
       # Fork PRs and Dependabot cannot receive repository secrets.
-      # Missing secrets fail runs from trusted sources.
+      # Missing secrets fail runs from trusted sources. A queue run is one:
+      # its merge group branch is in this repo, so FORK is empty there.
       - name: Check that the integration tests can run
         if: env.HAVE_SECRETS != 'true'
         env:
@@ -856,6 +887,8 @@ jobs:
           docker network rm telemetry_network || true
           rm -f .env
 
+  # Only a manual run with publish checked gets here, so a PR, queue or push
+  # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
     needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
@@ -931,7 +964,9 @@ jobs:
         run: rm -rf "$DOCKER_CONFIG"
 
   # The only required check, so the ruleset names one check, not ten.
-  # Jobs skip only on an untouched area, and run if Changes fails.
+  # Jobs skip only on an untouched area, and run if Changes fails. It also
+  # reports on queue runs, which the merge queue waits for. ADR-037 says how
+  # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
     needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]

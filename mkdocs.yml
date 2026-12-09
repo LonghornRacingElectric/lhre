@@ -41,6 +41,7 @@ nav:
       - ADR-031 Shared Query Gateway: docs/architecture/031-shared-query-gateway.md
       - ADR-035 CI Runner on hil: docs/architecture/035-hil-ci-runner.md
       - ADR-036 Foxglove Only Viewer: docs/architecture/036-foxglove-only-viewer.md
+      - ADR-037 Merge Queue: docs/architecture/037-merge-queue.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
