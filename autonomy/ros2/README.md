@@ -224,11 +224,10 @@ vehicle numbers through ([its README](src/lhr_vehicle/README.md#c)).
 
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
-on the `ros:jazzy-ros-base` image for every PR that touches `autonomy/`,
-`vehicle/` or the BobSim pin. It is part of the required `All checks passed` check.
-Dependencies are installed from each package's `package.xml` with `rosdep`,
-so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
-nothing there launches a simulator.
+for every PR that touches `autonomy/`, `vehicle/` or the BobSim pin. It is
+part of the required `All checks passed` check. Dependencies come from each
+package's `package.xml` through `rosdep`, so declare new ones there. Gazebo
+(`ros_gz_*`) is skipped in CI since nothing there launches a simulator.
 
 `Autonomy (colcon)` tests every package but `lhr_sim_bobsim`, whose three
 BobSim solver tests are the slowest in the workspace. A separate job,
@@ -241,25 +240,20 @@ GitHub's runner, and `All checks passed` needs it too. In the same way,
 clang-tidy tests, run in exactly one of these jobs
 ([tools/ci](../../tools/ci/README.md#the-autonomy-jobs)).
 
-The job runs on a self-hosted runner on hil, in an image built from the
-same `ros:jazzy-ros-base` with the dependencies already installed and with
-ccache, so most of a run is the tests themselves. Fork PRs, and every run
-while hil is down, use GitHub's runner and the plain image. A dependency
-you add is still installed at run time on hil until the image is rebuilt.
-The [runbook](../../tools/ci/hil/README.md) covers where a run goes, how to
-share hil with sims (`hil-mode`) and how to rebuild the image.
+Every autonomy job runs in the
+[autonomy CI image](../../tools/ci/autonomy_image/README.md):
+`ros:jazzy-ros-base` with every `rosdep` dependency of `src/` already
+installed. `ci.yml` pins it by digest, so a new image never changes a PR's
+result without a commit. A dependency that you add to a `package.xml` is
+still installed at run time in each job, until a PR moves the pin to a
+rebuilt image. That page says how to rebuild the image, move the pin and
+change the base image.
 
-The image is pinned by digest, so an upstream rebuild of
-`ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
-newer image, read the current digest of the `jazzy-ros-base` tag on
-[Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
-replace the `@sha256:` in the `container:` lines of every autonomy job,
-and in
-[`tools/ci/hil/ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile)
-(a test checks they match), rebuild hil's image under a new tag (runbook),
-and land that alone so a break points at the image. `apt-get` and
-`rosdep update` still fetch at run time, so the package versions inside the
-image can still move.
+`Autonomy (colcon)` runs on a self-hosted runner on hil when hil is up,
+with ccache, so most of a run is the tests themselves. Fork PRs, and every
+run while hil is down, use GitHub's runner. The
+[runbook](../../tools/ci/hil/README.md) covers where a run goes and how to
+share hil with sims (`hil-mode`).
 
 The ament linters are stricter than plain flake8. What trips people up:
 

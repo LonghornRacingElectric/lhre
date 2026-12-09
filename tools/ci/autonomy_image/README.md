@@ -41,15 +41,17 @@ It does not have BobSim, which each job fetches, or the workspace's source
 code. The build context has only the install script and the `package.xml`
 files, so no other file in the repo changes the image.
 
-The first image, built on 2026-12-09, is 1,120 MB to download.
+The first image, built on 2026-12-09, is 1,120 MB to download and
+3,530 MB unpacked. A job took 38 to 51 s to pull it and start it, against
+10 to 15 s for the plain ROS image (one run, in #497).
 
 ## How the jobs use it
 
 Each job's `Install dependencies` step runs `install_deps.sh src`. The
 script first runs `rosdep check` against the cache in the image:
 
-- If nothing is missing, it stops. It uses no network and takes less than
-  1 s.
+- If nothing is missing, it stops. It uses no network. `rosdep check`
+  took 0.24 s, and the whole step 0 to 1 s.
 - If a `package.xml` names a dependency that the image does not have, it
   runs `apt-get update` and `rosdep update`, and installs only what is
   missing. This is the safety net for a dependency that a PR adds before
@@ -74,8 +76,9 @@ gives the token that access. hil's runner pulls the same image
 
 A PR run needs no secret, so it works for fork and Dependabot PRs. Every
 run checks the built image as a job sees it: `install_deps.sh --check`
-with `HOME=/github/home` fails if anything is missing. The weekly run picks
-up Ubuntu's and ROS's package updates and new `rosdep` keys.
+with `HOME=/github/home` fails if anything is missing. A run takes about
+4 minutes. The weekly run picks up Ubuntu's and ROS's package updates and
+new `rosdep` keys.
 
 ## Moving the pin
 
