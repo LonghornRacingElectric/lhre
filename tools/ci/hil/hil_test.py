@@ -1,6 +1,7 @@
-"""Pins how the autonomy job is routed to hil and how hil's runner is fenced.
-A wrong condition here runs an unreviewed fork's code on hil, or quietly
-sends every job back to GitHub's slower runner, so each check is deliberate."""
+"""Pins how the autonomy job is routed to hil, that the sanitizer and BobSim
+jobs stay off it, and how hil's runner is fenced. A wrong condition here runs
+an unreviewed fork's code on hil, or quietly sends every job back to GitHub's
+slower runner, so each check is deliberate."""
 
 import contextlib
 import io
@@ -94,8 +95,18 @@ class RouteTest(unittest.TestCase):
     """route.py: hil only when nothing argues against it."""
 
     def test_online_hil_runner_means_hil(self):
-        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+        for event in ("pull_request", "merge_group", "push", "schedule", "workflow_dispatch"):
             self.assertTrue(decide(event=event, head_repo=REPO if event == "pull_request" else ""), event)
+
+    def test_merge_queue_runs_follow_the_runner_like_a_branch_pr(self):
+        # A queue run has no pull_request, so HEAD_REPO is empty. It comes
+        # from a branch of this repo after an approval, even for a fork PR,
+        # so an empty head repo must not read as a fork here.
+        self.assertTrue(decide(event="merge_group", head_repo=""))
+        self.assertTrue(decide(event="merge_group", head_repo="", override="hil", fetch=None))
+        self.assertFalse(decide(event="merge_group", head_repo="", override="github"))
+        self.assertFalse(decide(event="merge_group", head_repo="", fetch=None))
+        self.assertFalse(decide(event="merge_group", head_repo="", fetch=runners(("hil", "offline", ["hil"]))))
 
     def test_fork_prs_never_run_on_hil(self):
         # Not even when the variable asks for hil: a fork's workflow is its own.
@@ -231,6 +242,89 @@ class RoutingTest(unittest.TestCase):
 
     def test_tsan_can_still_turn_aslr_off(self):
         self.assertEqual(value(self.autonomy, "options"), "--security-opt seccomp=unconfined")
+
+
+class SanitizerJobsTest(unittest.TestCase):
+    """The sanitizer jobs: the autonomy job's GitHub container, never hil."""
+
+    def setUp(self):
+        self.autonomy = job("autonomy")
+        self.sanitizers = job("autonomy-sanitizers")
+
+    def test_they_never_take_hils_runner(self):
+        # hil's runner takes one job at a time. Three autonomy jobs from one
+        # run would queue behind each other there, and queue runs wait in
+        # the same line.
+        self.assertEqual(value(self.sanitizers, "runs-on"), "ubuntu-latest")
+        self.assertNotIn("autonomy_hil", self.sanitizers)
+        self.assertNotIn("hil", value(self.sanitizers, "image"))
+
+    def test_they_use_the_autonomy_jobs_fallback_image(self):
+        self.assertEqual(digest(value(self.sanitizers, "image")), digest(value(self.autonomy, "image")))
+
+    def test_they_skip_the_same_rosdep_keys(self):
+        skip = r'--skip-keys "([^"]+)"'
+        self.assertEqual(re.search(skip, self.sanitizers).group(1), re.search(skip, self.autonomy).group(1))
+
+    def test_tsan_can_turn_aslr_off(self):
+        self.assertEqual(value(self.sanitizers, "options"), "--security-opt seccomp=unconfined")
+
+    def test_a_runtime_that_cannot_start_fails_the_job(self):
+        self.assertEqual(value(self.sanitizers, "LHR_REQUIRE_SANITIZERS"), '"1"')
+
+    def test_both_modes_run_and_neither_hides_the_other(self):
+        self.assertEqual(value(self.sanitizers, "mode"), '["address,undefined", thread]')
+        self.assertEqual(value(self.sanitizers, "fail-fast"), "false")
+        self.assertIn('scripts/sanitize.sh "$MODE"', self.sanitizers)
+        self.assertEqual(value(self.sanitizers, "MODE"), "${{ matrix.mode }}")
+
+    def test_the_autonomy_job_no_longer_runs_them(self):
+        self.assertNotIn("sanitize.sh", self.autonomy)
+
+    def test_they_build_what_sanitize_sh_rebuilds(self):
+        # The script owns the selection (C++ packages only), so CI asks it
+        # instead of keeping a second copy of the rule here.
+        build = step(self.sanitizers, "Build what sanitize.sh needs")
+        self.assertIn("selection=$(scripts/sanitize.sh --list)\n", build)
+        self.assertIn('mapfile -t packages <<< "$selection"\n', build)
+        self.assertIn('colcon build --packages-up-to "${packages[@]}"', build)
+
+
+def without_comments(block):
+    return "\n".join(line for line in block.splitlines() if not line.strip().startswith("#"))
+
+
+class BobSimJobTest(unittest.TestCase):
+    """The lhr_sim_bobsim job: the autonomy job's GitHub container and BobSim, never hil."""
+
+    def setUp(self):
+        self.autonomy = job("autonomy")
+        self.bobsim = job("autonomy-bobsim")
+
+    def test_it_never_takes_hils_runner(self):
+        # As for the sanitizer jobs: hil's runner takes one job at a time.
+        self.assertEqual(value(self.bobsim, "runs-on"), "ubuntu-latest")
+        self.assertNotIn("autonomy_hil", self.bobsim)
+        self.assertNotIn("hil", value(self.bobsim, "image"))
+
+    def test_it_uses_the_autonomy_jobs_fallback_image(self):
+        self.assertEqual(digest(value(self.bobsim, "image")), digest(value(self.autonomy, "image")))
+
+    def test_it_skips_the_same_rosdep_keys(self):
+        skip = r'--skip-keys "([^"]+)"'
+        self.assertEqual(re.search(skip, self.bobsim).group(1), re.search(skip, self.autonomy).group(1))
+
+    def test_it_fetches_bobsim_like_the_autonomy_job(self):
+        # The solver tests read BOBSIM_ROOT and BOBSIM_VEHICLE.
+        name = "Initialize dynamics dependency"
+        self.assertEqual(without_comments(step(self.bobsim, name)), without_comments(step(self.autonomy, name)))
+        self.assertIn("BOBSIM_ROOT=", step(self.bobsim, name))
+        self.assertIn("BOBSIM_VEHICLE=", step(self.bobsim, name))
+
+    def test_it_builds_what_it_tests(self):
+        self.assertIn("colcon build --packages-up-to lhr_sim_bobsim\n", step(self.bobsim, "Build"))
+        self.assertIn("colcon test --packages-select lhr_sim_bobsim \\\n", step(self.bobsim, "Test"))
+        self.assertIn("colcon test-result --verbose", step(self.bobsim, "Report test results"))
 
 
 class HilModeTest(unittest.TestCase):

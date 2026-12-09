@@ -100,7 +100,8 @@ works in a worktree too.
 ## CI
 
 The repo's `.github/workflows/ci.yml` runs the simulation checks on pull
-requests, on pushes to `main`, every Monday and by hand. Its `Changes` job
+requests, in the merge queue, on pushes to `main`, every Monday and by
+hand. Its `Changes` job
 decides which jobs run. Both jobs are part of the required `All checks passed`
 check. The full run of every standard evaluation is in
 `.github/workflows/simulation.yml`.
@@ -115,14 +116,19 @@ The `Simulation fast checks` job runs when a change touches
    Only then does CI download from the OpenModelica servers, so an
    OpenModelica outage blocks only a run that changes the image.
 2. Check that BobSim loads the vehicle: `make smoke`.
-3. On a pull request only, check that a changed bundle member has a new
-   `bundle_id`. The step fetches the base branch, then runs
-   `make check-vehicle BASE=origin/<base branch>`.
+3. On a pull request and in the merge queue, check that a changed bundle
+   member has a new `bundle_id`. On a pull request, the step fetches the
+   base branch, then runs `make check-vehicle BASE=origin/<base branch>`.
+   In the merge queue, it fetches the merge group's parent commit
+   (`merge_group.base_sha`) and compares with that. The parent commit has
+   every PR merged since the PR's own run, so a `bundle_id` that one of
+   them took fails in the queue, not on `main`.
 4. Run the unit and contract tests: `make unit`.
 
 The job runs no Modelica target and no study. `test_ci_contract.py` fails
 if the job runs a `make` target other than `build`, `smoke`, `unit` or
-`check-vehicle`. It also fails if pull requests do not run the step 4 check.
+`check-vehicle`. It also fails if pull requests or the merge queue do not
+run the step 3 check.
 
 ### four-post
 
@@ -132,7 +138,7 @@ the one that writes the cache. It then runs FourPost on our car:
 `make car T=standard-eval-four-post`, then `make four-post-acceptance`. See
 [bobsim.md](bobsim.md#run-a-bobsim-target-on-our-car).
 
-It runs when a pull request or a push changes `vehicle/`, the BobSim pin,
+It runs when a pull request, a merge queue run or a push changes `vehicle/`, the BobSim pin,
 `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`,
 `ci.yml` or `tools/ci/changes.py`. If the `Changes` job fails, it runs anyway and `All checks passed`
 fails. A manual run of `ci.yml` always runs it. The weekly run does not,

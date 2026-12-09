@@ -69,19 +69,19 @@ Foxglove is the stack's only viewer. Install the desktop app, sign in with your 
 ./scripts/run_demo.sh foxglove:=true enable_metrics:=false
 ```
 
-In Foxglove, click **Open connection**, select **Foxglove WebSocket**, enter `ws://localhost:8765`, then import [`lhr_sim.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/foxglove/lhr_sim.json), the layout for the kinematic demo. The master layout is for the Gazebo stack below, so several of its panels stay empty here.
+In Foxglove, click **Open connection**, select **Foxglove WebSocket**, enter `ws://localhost:8765`, then select the master layout, `lhr_master.json`. The kinematic demo feeds its Drive and Perception tabs. Panels for sources that only Gazebo has, such as the camera images, stay empty here ([details](foxglove/README.md#the-kinematic-demo)).
 
 `enable_metrics:=false` keeps the car lapping until you press Ctrl-C, which gives you time to connect. Without it, metrics ends the run on the first lap, writes its row to `data/metrics.csv`, and its exit stops the rest of the launch. That is the run ending, not a crash.
 
 ## You are done when
 
-Foxglove's 3D panel shows the car driving itself along the cones it detects, lap after lap. That is the whole pipeline working: track generation, simulated perception, path building, control, mission management.
+Foxglove's Drive tab shows the car driving itself along the cones, lap after lap, and the Perception tab shows the cones it detects. That is the whole pipeline working: track generation, simulated perception, path building, control, mission management.
 
 If you see that, your setup is correct.
 
 ## Next steps
 
-1. **Gazebo physics demo**, same upper stack but real physics and LiDAR perception. It opens the Gazebo window and serves Foxglove on the same port (`gui:=false` for no window); use the master layout, `lhr_master.json`, here:
+1. **Gazebo physics demo**, same upper stack but real physics and LiDAR perception. It opens the Gazebo window and serves Foxglove on the same port (`gui:=false` for no window); the same master layout shows it:
    ```bash
    ./scripts/run_gazebo_demo.sh track_style:=oval perception:=lidar
    ```

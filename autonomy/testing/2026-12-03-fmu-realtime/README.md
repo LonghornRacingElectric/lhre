@@ -1,3 +1,15 @@
+---
+campaign:
+  question: >-
+    What makes the FMU plant run at real time on x86 with no loss of fidelity?
+  status: >-
+    Two runtime edits in BobLib's exporter (LU reuse, Jacobian age 500) make
+    it 3.25x faster within the solver's own error: 140.9 to 43.3 ms per 20 ms
+    step, 0.46x real time. Tolerance 1e-5 gives 3.94x at a cost, so a person
+    decides. The steering ramp buys no speed. BobLib #80 and #81 are slower
+    with the same output
+  table: simulator-validation
+---
 # FMU real time, 2026-12-03
 
 ## Question

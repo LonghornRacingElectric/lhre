@@ -13,6 +13,12 @@ import sys
 # runs every path-gated job and shows the whole effect on its own PR.
 _SELF = r"\.github/workflows/ci\.yml$|tools/ci/changes\.py$"
 
+# Events whose file list can skip a job. Any other event runs every area,
+# even with a list, so a new trigger in ci.yml must be added here with a
+# test. In the merge queue (merge_group) a wrong skip puts unchecked code
+# on main with nobody watching, so this list is explicit.
+PATH_GATED_EVENTS = {"pull_request", "push", "merge_group"}
+
 # Area -> paths that make its jobs run, matched from the start of the path.
 AREAS = {
     "sim": r"simulation/|vehicle/|\.gitmodules$",
@@ -20,7 +26,7 @@ AREAS = {
     "car": r"vehicle/|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$",
     "autonomy": r"autonomy/|simulation/bobsim$|vehicle/",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
-    "docs": r".*\.md$|docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
+    "docs": r".*\.md$|docs/|tools/docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
     "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
     "viewer": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
 }
@@ -29,8 +35,8 @@ AREAS = {
 _BAZEL_AREAS = {"bazel", "telemetry"}
 
 # Bazel ignores these (.bazelignore); every other path is a Bazel input,
-# except the root mkdocs.yml, which no target reads. Every new docs page
-# adds a nav line there, so that line alone must not run the Bazel jobs.
+# except the root mkdocs.yml, which no target reads. Many new docs pages
+# add a nav line there, so that line alone must not run the Bazel jobs.
 _OUTSIDE_BAZEL = re.compile(r"(autonomy|simulation)/|mkdocs\.yml$")
 
 _VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
@@ -49,7 +55,7 @@ def classify(paths, event, everything=False):
     """Returns {area: bool}. `event` is the GitHub event name."""
     paths = [p for p in paths if p]
     # No list means the API answer was odd, not that nothing changed.
-    everything = everything or not paths
+    everything = everything or not paths or event not in PATH_GATED_EVENTS
     bazel_paths = [p for p in paths if not viewer_only(p)]
     out = {"bazel": everything or any(not _OUTSIDE_BAZEL.match(p) for p in bazel_paths)}
     for area, pattern in AREAS.items():

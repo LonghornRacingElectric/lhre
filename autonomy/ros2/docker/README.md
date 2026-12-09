@@ -47,7 +47,7 @@ Foxglove runs on the **Mac**, not in the container, so it needs neither noVNC
 nor software OpenGL. That makes it the cheapest way to look at a run here, and
 the only viewer that renders at native speed.
 
-Once per Mac, import `foxglove/lhr_sim.json` into Foxglove and save the
+Once per Mac, import `foxglove/lhr_master.json` into Foxglove and save the
 layout. It sets **Scene → Mesh up-axis → Z-up** for Orion's CAD. Copy the
 `layoutId` from the layout's share link and create `foxglove.local.env`
 beside `foxglove.sh`:

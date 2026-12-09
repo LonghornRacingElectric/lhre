@@ -14,7 +14,7 @@ makes the decision:
 
 | Run | Runner | Image |
 | --- | ------ | ----- |
-| Push to `main`, weekly, manual, PR from a branch of this repo, while hil's runner is online | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:3`, dependencies baked in |
+| Push to `main`, weekly, manual, merge queue, PR from a branch of this repo, while hil's runner is online | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:3`, dependencies baked in |
 | The same, while hil's runner is offline or `Changes` can't read its status | `ubuntu-latest` | `ros:jazzy-ros-base`, pinned by digest |
 | PR from a fork | `ubuntu-latest` | the same |
 | Anything while the repo variable `AUTONOMY_RUNNER` is `github` | `ubuntu-latest` | the same |
@@ -30,8 +30,42 @@ contributor's workflow runs at all (Settings > Actions > General, "Require
 approval for all external contributors"). Read a fork PR's changes to
 `.github/` before approving its run.
 
+A merge queue run is different
+([ADR-037](../../../docs/architecture/037-merge-queue.md)). It comes from a
+branch of this repo, and its PR has an approval, so it can run on hil. That
+includes a fork PR's code and its `ci.yml`. Review every file that CI
+builds or runs in a fork PR before you approve it.
+
 The runner takes one job at a time. GitHub is the queue: a second push waits
 for the first job, and a newer push to the same PR cancels the older run.
+Merge queue runs wait in the same line as PR and push runs. Each run puts
+one job in that line, because the sanitizer and BobSim jobs never use hil
+(below). A warm job took about 11.5 minutes with the sanitizers and
+`lhr_sim_bobsim`'s tests in it. Without the sanitizers it should take about
+8.5 minutes, the 11.5 less the 183 s sanitizer step. Without
+`lhr_sim_bobsim`'s tests it may take less again. We did not measure
+either. At 8.5 minutes, if more than about 14 autonomy jobs wait ahead of a
+queue run, the queue's 120-minute timeout can remove its PR.
+
+### The sanitizer and BobSim jobs never use hil
+
+`Autonomy sanitizers (address,undefined)`, `Autonomy sanitizers (thread)`
+and `Autonomy BobSim tests` always run on `ubuntu-latest`, whatever
+`autonomy_hil` says. They use the same pinned `ros:jazzy-ros-base` image as
+the fallback.
+
+- hil's runner takes one job at a time. If these jobs followed the
+  autonomy job there, each run would put four jobs in hil's line. They
+  would run one after the other, and each repeats the install and the
+  build, so a run would take longer than the single job did.
+- Queue runs would wait behind four jobs for each run ahead of them, not
+  one.
+- On GitHub's runner these jobs start at once, beside the autonomy job.
+  They need no fork rule, since they never run on hil.
+
+The cost is hil's ccache. Each of these jobs builds from nothing. On 12/7
+the Sanitizers step, both modes, took 356 s on GitHub's runner and 183 s on
+hil with a warm ccache.
 
 ## How long it takes
 
@@ -48,6 +82,12 @@ Measured 12/7, one run each, on idle hil and on GitHub's runner, with
 
 With those tests serial (12/5 and 12/6), the whole job took 22.9 min on hil
 with an empty ccache, 15.5 min warm, and 16.3 to 18.1 min on GitHub.
+
+These times are from before the sanitizers and `lhr_sim_bobsim`'s tests
+left the job. The Sanitizers row is now the two sanitizer jobs, and
+`lhr_sim_bobsim`'s part of the Test row is now Autonomy BobSim tests. All
+three run on GitHub's runner only
+([above](#the-sanitizer-and-bobsim-jobs-never-use-hil)).
 
 The baked image and ccache take most of install, build and sanitizers off
 the job, and ccache stays warm from job to job. The tests are the rest.
