@@ -1,6 +1,6 @@
 # ADR-022: Reconcile each BEVO release against the deployed server
 
-- **Status:** Accepted
+- **Status:** Accepted; extends [ADR-021](021-schema-release-metadata.md)
 - **Date:** 2026-11
 
 ## Context

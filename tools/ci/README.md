@@ -65,7 +65,7 @@ set of events than `PATH_GATED_EVENTS`.
 | `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
 | `autonomy` | Autonomy (colcon) | `autonomy/`, the BobSim pin, `vehicle/` |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
-| `docs` | Docs | any `.md`, `docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
+| `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |
 
 VCU changes also select the Telemetry job. Its native integration test runs
