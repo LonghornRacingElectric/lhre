@@ -224,8 +224,8 @@ class RoutingTest(unittest.TestCase):
         # hil pulls the GHCR image by the same digest. Its old local registry
         # image could differ from GitHub's, and only hil could read it.
         image = value(self.autonomy, "image")
-        self.assertTrue(image.startswith("ghcr.io/"), image)
         self.assertNotIn("${{", image)
+        self.assertEqual(image, value(job("autonomy-sanitizers"), "image"))
         self.assertNotIn("localhost:5000", read(".github/workflows/ci.yml"))
 
     def test_only_hil_turns_ccache_on(self):
