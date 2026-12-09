@@ -39,6 +39,8 @@ three years after everyone who made the decision graduated.
 | [029](029-artemis-native-observations.md) | Fresh Artemis observations, explicit presence and nanosecond receipt identity | Accepted |
 | [030](030-coordinated-schema-releases.md) | Coordinate server schema releases and BEVO startup updates | Accepted |
 | [031](031-shared-query-gateway.md) | Shared Artemis queries, Kafka live coverage and disposable Arrow caches | Accepted |
+| [035](035-hil-ci-runner.md) | The autonomy CI job runs on a self-hosted runner on hil | Accepted |
+| [036](036-foxglove-only-viewer.md) | Foxglove is the autonomy stack's only viewer | Accepted |
 
 ## ADRs vs. READMEs
 

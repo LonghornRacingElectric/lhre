@@ -1,7 +1,8 @@
 # Running the stack in Docker
 
-The container runs Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic. It serves
-the desktop (RViz and the Gazebo GUI) through noVNC on macOS and runs
+The container runs Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic. On macOS
+you watch runs in Foxglove on the Mac ([below](#foxglove-which-needs-no-desktop)),
+and the container's noVNC desktop is only for the Gazebo GUI. It runs
 headless with NVIDIA rendering on the [HIL host](#headless-gpu-runs-on-hil).
 For native Ubuntu 24.04, see [GETTING-STARTED](../GETTING-STARTED.md).
 
@@ -31,12 +32,14 @@ docker compose up -d --build
 ```bash
 cd ~/autonomy/ros2
 ./scripts/build.sh
-./scripts/run_demo.sh                                  # kinematic demo
+./scripts/run_demo.sh foxglove:=true                   # kinematic demo
 ./scripts/run_gazebo_demo.sh track_style:=oval perception:=lidar
-DISPLAY=:1 LIBGL_ALWAYS_SOFTWARE=1 ./scripts/rviz_demo.sh
 ```
 
-(In a terminal opened inside the noVNC desktop, `DISPLAY` is already set.)
+Both serve Foxglove on `ws://localhost:8765`, which the Mac reaches through
+the published port. The Gazebo demo also opens the Gazebo GUI, which needs the
+noVNC desktop: run it from a terminal opened inside that desktop, where
+`DISPLAY` is already set, or pass `gui:=false`.
 
 ## Foxglove, which needs no desktop
 
@@ -44,7 +47,7 @@ Foxglove runs on the **Mac**, not in the container, so it needs neither noVNC
 nor software OpenGL. That makes it the cheapest way to look at a run here, and
 the only viewer that renders at native speed.
 
-Once per Mac, import `foxglove/lhr_sim.json` into Foxglove and save the
+Once per Mac, import `foxglove/lhr_master.json` into Foxglove and save the
 layout. It sets **Scene → Mesh up-axis → Z-up** for Orion's CAD. Copy the
 `layoutId` from the layout's share link and create `foxglove.local.env`
 beside `foxglove.sh`:

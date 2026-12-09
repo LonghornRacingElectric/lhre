@@ -1,0 +1,2326 @@
+{
+  "configById": {
+    "3D!drive3d": {
+      "foxglovePanelTitle": "Drive: cloud, fused cones, truth, planned path, trails",
+      "followTf": "base_link",
+      "followMode": "follow-heading",
+      "scene": {
+        "backgroundColor": "#15151a",
+        "meshUpAxis": "z_up",
+        "labelScaleFactor": 0.24
+      },
+      "transforms": {
+        "frame:map": {
+          "visible": true
+        },
+        "frame:base_link": {
+          "visible": true
+        },
+        "frame:lidar": {
+          "visible": true
+        },
+        "frame:zed2i_link": {
+          "visible": true
+        },
+        "frame:imu": {
+          "visible": false
+        },
+        "frame:zed2i_left_camera_frame": {
+          "visible": false
+        },
+        "frame:zed2i_right_camera_frame": {
+          "visible": false
+        },
+        "frame:zed2i_left_camera_optical_frame": {
+          "visible": false
+        },
+        "frame:zed2i_right_camera_optical_frame": {
+          "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
+          "visible": false
+        }
+      },
+      "cameraState": {
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "thetaOffset": 90,
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000,
+        "perspective": true,
+        "distance": 30,
+        "phi": 60
+      },
+      "topics": {
+        "/lhr/lidar/points": {
+          "visible": true,
+          "colorMode": "colormap",
+          "colorField": "z",
+          "colorMap": "turbo",
+          "pointSize": 2.5,
+          "pointShape": "circle",
+          "decayTime": 0
+        },
+        "/lhr/perception/cones_fused": {
+          "visible": true
+        },
+        "/lhr/perception/cones_classified": {
+          "visible": false
+        },
+        "/lhr/sensor/cones_detected": {
+          "visible": false
+        },
+        "/lhr/perception/debug": {
+          "visible": false
+        },
+        "/lhr/track/cones": {
+          "visible": true
+        },
+        "/lhr/viewer/cones_truth": {
+          "visible": true
+        },
+        "/lhr/viewer/centerline_truth": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.08,
+          "gradient": [
+            "#bb88ffff",
+            "#bb88ffff"
+          ]
+        },
+        "/lhr/track/centerline": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.15,
+          "gradient": [
+            "#44ff44ff",
+            "#44ff44ff"
+          ]
+        },
+        "/lhr/track/centerline_markers": {
+          "visible": false
+        },
+        "/lhr/control/lookahead": {
+          "visible": true
+        },
+        "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
+          "visible": true
+        },
+        "/lhr/lidar/sensor": {
+          "visible": true
+        },
+        "/lhr/vehicle/odom": {
+          "visible": true,
+          "type": "arrow",
+          "arrowScale": [
+            2,
+            0.3,
+            0.3
+          ],
+          "color": "#ff8c00ff",
+          "showCovariance": false
+        },
+        "/lhr/vehicle/odom_truth": {
+          "visible": true,
+          "type": "arrow",
+          "arrowScale": [
+            2,
+            0.3,
+            0.3
+          ],
+          "color": "#00e5ffff",
+          "showCovariance": false
+        },
+        "/foxglove_script/trail_estimate": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.08,
+          "gradient": [
+            "#ff8c00ff",
+            "#ff8c00ff"
+          ]
+        },
+        "/foxglove_script/trail_truth": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.08,
+          "gradient": [
+            "#00e5ffff",
+            "#00e5ffff"
+          ]
+        }
+      },
+      "layers": {
+        "grid-map": {
+          "layerId": "foxglove.Grid",
+          "instanceId": "grid-map",
+          "label": "Grid (2 m, map)",
+          "visible": true,
+          "frameLocked": true,
+          "frameId": "map",
+          "size": 160,
+          "divisions": 80,
+          "lineWidth": 1,
+          "color": "#3a3a44ff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {}
+    },
+    "Plot!drivespeed": {
+      "foxglovePanelTitle": "Speed (m/s)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/cmd.drive.speed",
+          "label": "command",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/vehicle/odom.twist.twist.linear.x",
+          "label": "estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.twist.twist.linear.x",
+          "label": "truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!drivesteer": {
+      "foxglovePanelTitle": "Steering angle (rad)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/cmd.drive.steering_angle",
+          "label": "command",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/vehicle/steering_measured.position[0]",
+          "label": "measured",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#7cfc00"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Indicator!drivemission": {
+      "foxglovePanelTitle": "Mission",
+      "path": "/lhr/mission/status.data",
+      "style": "background",
+      "fontSize": 20,
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "DRIVING",
+          "color": "#2ca02c",
+          "label": "DRIVING"
+        },
+        {
+          "operator": "=",
+          "rawValue": "READY",
+          "color": "#1f77b4",
+          "label": "READY"
+        },
+        {
+          "operator": "=",
+          "rawValue": "FINISHED",
+          "color": "#9467bd",
+          "label": "FINISHED"
+        },
+        {
+          "operator": "=",
+          "rawValue": "EMERGENCY",
+          "color": "#d62728",
+          "label": "EMERGENCY"
+        },
+        {
+          "operator": "=",
+          "rawValue": "OFF",
+          "color": "#555555",
+          "label": "OFF"
+        }
+      ],
+      "fallbackColor": "#3a3a44",
+      "fallbackLabel": "no mission status"
+    },
+    "Indicator!drivesafety": {
+      "foxglovePanelTitle": "Safety",
+      "path": "/lhr/safety/status.level",
+      "style": "background",
+      "fontSize": 20,
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "0",
+          "color": "#2ca02c",
+          "label": "SAFETY OK"
+        },
+        {
+          "operator": ">",
+          "rawValue": "0",
+          "color": "#d62728",
+          "label": "SAFETY TRIP"
+        }
+      ],
+      "fallbackColor": "#3a3a44",
+      "fallbackLabel": "no safety status"
+    },
+    "Image!driveleft": {
+      "foxglovePanelTitle": "ZED left, fused cones projected",
+      "imageMode": {
+        "imageTopic": "/lhr/sensor/zed2i/left/image_rect/compressed",
+        "calibrationTopic": "/lhr/sensor/zed2i/left/camera_info",
+        "rotation": 0,
+        "flipHorizontal": false,
+        "flipVertical": false
+      },
+      "topics": {
+        "/lhr/perception/cones_fused": {
+          "visible": true
+        }
+      },
+      "scene": {
+        "labelScaleFactor": 0.24
+      },
+      "synchronize": false
+    },
+    "Image!driveright": {
+      "foxglovePanelTitle": "ZED right",
+      "imageMode": {
+        "imageTopic": "/lhr/sensor/zed2i/right/image_rect/compressed",
+        "calibrationTopic": "/lhr/sensor/zed2i/right/camera_info",
+        "rotation": 0,
+        "flipHorizontal": false,
+        "flipVertical": false
+      },
+      "topics": {},
+      "scene": {
+        "labelScaleFactor": 0.24
+      },
+      "synchronize": false
+    },
+    "3D!perc3d": {
+      "foxglovePanelTitle": "Perception, top down: cloud, LiDAR detections, classified sides, truth",
+      "followTf": "base_link",
+      "followMode": "follow-heading",
+      "scene": {
+        "backgroundColor": "#15151a",
+        "meshUpAxis": "z_up",
+        "labelScaleFactor": 0.24
+      },
+      "transforms": {
+        "frame:map": {
+          "visible": true
+        },
+        "frame:base_link": {
+          "visible": true
+        },
+        "frame:lidar": {
+          "visible": true
+        },
+        "frame:zed2i_link": {
+          "visible": true
+        },
+        "frame:imu": {
+          "visible": false
+        },
+        "frame:zed2i_left_camera_frame": {
+          "visible": false
+        },
+        "frame:zed2i_right_camera_frame": {
+          "visible": false
+        },
+        "frame:zed2i_left_camera_optical_frame": {
+          "visible": false
+        },
+        "frame:zed2i_right_camera_optical_frame": {
+          "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
+          "visible": false
+        }
+      },
+      "cameraState": {
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "thetaOffset": 90,
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000,
+        "perspective": false,
+        "distance": 40,
+        "phi": 0
+      },
+      "topics": {
+        "/lhr/lidar/points": {
+          "visible": true,
+          "colorMode": "colormap",
+          "colorField": "z",
+          "colorMap": "turbo",
+          "pointSize": 2.5,
+          "pointShape": "circle",
+          "decayTime": 0
+        },
+        "/lhr/sensor/cones_detected": {
+          "visible": true
+        },
+        "/lhr/perception/cones_classified": {
+          "visible": true
+        },
+        "/lhr/perception/cones_fused": {
+          "visible": false
+        },
+        "/lhr/perception/debug": {
+          "visible": false
+        },
+        "/lhr/track/cones": {
+          "visible": true
+        },
+        "/lhr/viewer/cones_truth": {
+          "visible": true
+        },
+        "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
+          "visible": true
+        },
+        "/lhr/lidar/sensor": {
+          "visible": true
+        },
+        "/lhr/track/centerline": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.1,
+          "gradient": [
+            "#44ff44ff",
+            "#44ff44ff"
+          ]
+        }
+      },
+      "layers": {
+        "grid-map": {
+          "layerId": "foxglove.Grid",
+          "instanceId": "grid-map",
+          "label": "Grid (2 m, map)",
+          "visible": true,
+          "frameLocked": true,
+          "frameId": "map",
+          "size": 160,
+          "divisions": 80,
+          "lineWidth": 1,
+          "color": "#3a3a44ff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {}
+    },
+    "Image!perccolors": {
+      "foxglovePanelTitle": "Camera color classifier labels (left)",
+      "imageMode": {
+        "imageTopic": "/lhr/perception/cone_colors/debug_image/compressed",
+        "calibrationTopic": "/lhr/sensor/zed2i/left/camera_info",
+        "rotation": 0,
+        "flipHorizontal": false,
+        "flipVertical": false
+      },
+      "topics": {},
+      "scene": {
+        "labelScaleFactor": 0.24
+      },
+      "synchronize": false
+    },
+    "Plot!perccounts": {
+      "foxglovePanelTitle": "Cones per map message",
+      "paths": [
+        {
+          "value": "/lhr/sensor/cones_detected.markers.@length",
+          "label": "LiDAR detections",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/perception/cones_fused.markers.@length.@sub(1)",
+          "label": "fused (camera colors)",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/perception/cones_classified.markers.@length.@sub(1)",
+          "label": "classified sides",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/perception/debug.markers.@length",
+          "label": "perception debug",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!percpoints": {
+      "foxglovePanelTitle": "Mid-360 points per frame",
+      "paths": [
+        {
+          "value": "/lhr/lidar/points.width",
+          "label": "points",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!sex": {
+      "foxglovePanelTitle": "X in map (m)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/odom.pose.pose.position.x",
+          "label": "estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.pose.pose.position.x",
+          "label": "truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!sey": {
+      "foxglovePanelTitle": "Y in map (m)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/odom.pose.pose.position.y",
+          "label": "estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.pose.pose.position.y",
+          "label": "truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!seyaw": {
+      "foxglovePanelTitle": "Yaw (rad)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/odom.pose.pose.orientation.@rpy.yaw",
+          "label": "estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.pose.pose.orientation.@rpy.yaw",
+          "label": "truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!seposerr": {
+      "foxglovePanelTitle": "Position error, estimate minus truth (m)",
+      "paths": [
+        {
+          "value": "/foxglove_script/ekf_error.x_err",
+          "label": "x",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/foxglove_script/ekf_error.y_err",
+          "label": "y",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/foxglove_script/ekf_error.pos_err",
+          "label": "distance",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff4d4d"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!seyawerr": {
+      "foxglovePanelTitle": "Heading error (rad)",
+      "paths": [
+        {
+          "value": "/foxglove_script/ekf_error.yaw_err",
+          "label": "yaw error",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!sespeederr": {
+      "foxglovePanelTitle": "Speed error (m/s)",
+      "paths": [
+        {
+          "value": "/foxglove_script/ekf_error.speed_err",
+          "label": "vx error",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!sesigma": {
+      "foxglovePanelTitle": "EKF 1-sigma from covariance (m, rad)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/odom.pose.covariance[0].@sqrt",
+          "label": "sigma x (m)",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/vehicle/odom.pose.covariance[7].@sqrt",
+          "label": "sigma y (m)",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/vehicle/odom.pose.covariance[35].@sqrt",
+          "label": "sigma yaw (rad)",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!sespeed": {
+      "foxglovePanelTitle": "Body velocity (m/s)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/odom.twist.twist.linear.x",
+          "label": "vx estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.twist.twist.linear.x",
+          "label": "vx truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        },
+        {
+          "value": "/lhr/vehicle/odom.twist.twist.linear.y",
+          "label": "vy estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.twist.twist.linear.y",
+          "label": "vy truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!seyawrate": {
+      "foxglovePanelTitle": "Yaw rate (rad/s)",
+      "paths": [
+        {
+          "value": "/lhr/imu/data.angular_velocity.z",
+          "label": "IMU gyro z",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/vehicle/odom.twist.twist.angular.z",
+          "label": "estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.twist.twist.angular.z",
+          "label": "truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!seaccel": {
+      "foxglovePanelTitle": "IMU acceleration (m/s^2)",
+      "paths": [
+        {
+          "value": "/lhr/imu/data.linear_acceleration.x",
+          "label": "ax",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/imu/data.linear_acceleration.y",
+          "label": "ay",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!sewheels": {
+      "foxglovePanelTitle": "Wheel speeds (rad/s)",
+      "paths": [
+        {
+          "value": "/lhr/sensor/wheel_speeds.velocity[0]",
+          "label": "fl",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#e377c2"
+        },
+        {
+          "value": "/lhr/sensor/wheel_speeds.velocity[1]",
+          "label": "fr",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#9467bd"
+        },
+        {
+          "value": "/lhr/sensor/wheel_speeds.velocity[2]",
+          "label": "rl",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#17becf"
+        },
+        {
+          "value": "/lhr/sensor/wheel_speeds.velocity[3]",
+          "label": "rr",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#bcbd22"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "3D!ctrl3d": {
+      "foxglovePanelTitle": "Control, top down: planned path, lookahead, classified cones",
+      "followTf": "base_link",
+      "followMode": "follow-heading",
+      "scene": {
+        "backgroundColor": "#15151a",
+        "meshUpAxis": "z_up",
+        "labelScaleFactor": 0.24
+      },
+      "transforms": {
+        "frame:map": {
+          "visible": true
+        },
+        "frame:base_link": {
+          "visible": true
+        },
+        "frame:lidar": {
+          "visible": true
+        },
+        "frame:zed2i_link": {
+          "visible": true
+        },
+        "frame:imu": {
+          "visible": false
+        },
+        "frame:zed2i_left_camera_frame": {
+          "visible": false
+        },
+        "frame:zed2i_right_camera_frame": {
+          "visible": false
+        },
+        "frame:zed2i_left_camera_optical_frame": {
+          "visible": false
+        },
+        "frame:zed2i_right_camera_optical_frame": {
+          "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
+          "visible": false
+        }
+      },
+      "cameraState": {
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "thetaOffset": 90,
+        "fovy": 45,
+        "near": 0.5,
+        "far": 5000,
+        "perspective": false,
+        "distance": 25,
+        "phi": 0
+      },
+      "topics": {
+        "/lhr/track/centerline": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.12,
+          "gradient": [
+            "#44ff44ff",
+            "#44ff44ff"
+          ]
+        },
+        "/lhr/viewer/centerline_truth": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.06,
+          "gradient": [
+            "#bb88ffff",
+            "#bb88ffff"
+          ]
+        },
+        "/lhr/control/lookahead": {
+          "visible": true
+        },
+        "/lhr/perception/cones_classified": {
+          "visible": true
+        },
+        "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
+          "visible": true
+        },
+        "/lhr/vehicle/odom": {
+          "visible": true,
+          "type": "arrow",
+          "arrowScale": [
+            2,
+            0.3,
+            0.3
+          ],
+          "color": "#ff8c00ff",
+          "showCovariance": false
+        },
+        "/lhr/vehicle/odom_truth": {
+          "visible": true,
+          "type": "arrow",
+          "arrowScale": [
+            2,
+            0.3,
+            0.3
+          ],
+          "color": "#00e5ffff",
+          "showCovariance": false
+        },
+        "/foxglove_script/trail_estimate": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.06,
+          "gradient": [
+            "#ff8c00ff",
+            "#ff8c00ff"
+          ]
+        },
+        "/foxglove_script/trail_truth": {
+          "visible": true,
+          "type": "line",
+          "lineWidth": 0.06,
+          "gradient": [
+            "#00e5ffff",
+            "#00e5ffff"
+          ]
+        },
+        "/lhr/lidar/points": {
+          "visible": false
+        }
+      },
+      "layers": {
+        "grid-map": {
+          "layerId": "foxglove.Grid",
+          "instanceId": "grid-map",
+          "label": "Grid (2 m, map)",
+          "visible": true,
+          "frameLocked": true,
+          "frameId": "map",
+          "size": 160,
+          "divisions": 80,
+          "lineWidth": 1,
+          "color": "#3a3a44ff",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {}
+    },
+    "Plot!ctrlcurv": {
+      "foxglovePanelTitle": "Path curvature at lookahead (1/m)",
+      "paths": [
+        {
+          "value": "/lhr/debug/curvature.data",
+          "label": "curvature",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!ctrlsteer": {
+      "foxglovePanelTitle": "Steering angle: command, measured and FMU road wheels (rad)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/cmd.drive.steering_angle",
+          "label": "command",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/vehicle/steering_measured.position[0]",
+          "label": "measured",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#7cfc00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[3]",
+          "label": "FMU left wheel",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#4fc3f7"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[4]",
+          "label": "FMU right wheel",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ba68c8"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!ctrlsteerrate": {
+      "foxglovePanelTitle": "Steering rate (rad/s)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/cmd.drive.steering_angle.@derivative",
+          "label": "command",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/vehicle/steering_measured.position[0].@derivative",
+          "label": "measured",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#7cfc00"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!ctrlspeed": {
+      "foxglovePanelTitle": "Speed, command vs measured (m/s)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/cmd.drive.speed",
+          "label": "command",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/debug/v_cmd.data",
+          "label": "v_cmd after accel limit",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/vehicle/odom.twist.twist.linear.x",
+          "label": "estimate",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.twist.twist.linear.x",
+          "label": "truth",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!ctrlcte": {
+      "foxglovePanelTitle": "Cross-track error, scored (m)",
+      "paths": [
+        {
+          "value": "/foxglove_script/metrics.mean_cte",
+          "label": "mean",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/foxglove_script/metrics.max_cte",
+          "label": "max",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff4d4d"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Indicator!msmission": {
+      "foxglovePanelTitle": "Mission",
+      "path": "/lhr/mission/status.data",
+      "style": "background",
+      "fontSize": 20,
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "DRIVING",
+          "color": "#2ca02c",
+          "label": "DRIVING"
+        },
+        {
+          "operator": "=",
+          "rawValue": "READY",
+          "color": "#1f77b4",
+          "label": "READY"
+        },
+        {
+          "operator": "=",
+          "rawValue": "FINISHED",
+          "color": "#9467bd",
+          "label": "FINISHED"
+        },
+        {
+          "operator": "=",
+          "rawValue": "EMERGENCY",
+          "color": "#d62728",
+          "label": "EMERGENCY"
+        },
+        {
+          "operator": "=",
+          "rawValue": "OFF",
+          "color": "#555555",
+          "label": "OFF"
+        }
+      ],
+      "fallbackColor": "#3a3a44",
+      "fallbackLabel": "no mission status"
+    },
+    "Indicator!mssafety": {
+      "foxglovePanelTitle": "Safety",
+      "path": "/lhr/safety/status.level",
+      "style": "background",
+      "fontSize": 20,
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "0",
+          "color": "#2ca02c",
+          "label": "SAFETY OK"
+        },
+        {
+          "operator": ">",
+          "rawValue": "0",
+          "color": "#d62728",
+          "label": "SAFETY TRIP"
+        }
+      ],
+      "fallbackColor": "#3a3a44",
+      "fallbackLabel": "no safety status"
+    },
+    "Indicator!mslap": {
+      "foxglovePanelTitle": "Lap",
+      "path": "/lhr/metrics/lap_complete.data",
+      "style": "background",
+      "fontSize": 20,
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "true",
+          "color": "#2ca02c",
+          "label": "LAP COMPLETE"
+        }
+      ],
+      "fallbackColor": "#3a3a44",
+      "fallbackLabel": "lap not complete"
+    },
+    "StateTransitions!ms": {
+      "foxglovePanelTitle": "Mission and safety states",
+      "paths": [
+        {
+          "value": "/lhr/mission/status.data",
+          "label": "mission",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "customStates": {
+            "type": "discrete",
+            "states": [
+              {
+                "value": "DRIVING",
+                "label": "DRIVING",
+                "color": "#2ca02c"
+              },
+              {
+                "value": "READY",
+                "label": "READY",
+                "color": "#1f77b4"
+              },
+              {
+                "value": "FINISHED",
+                "label": "FINISHED",
+                "color": "#9467bd"
+              },
+              {
+                "value": "EMERGENCY",
+                "label": "EMERGENCY",
+                "color": "#d62728"
+              },
+              {
+                "value": "OFF",
+                "label": "OFF",
+                "color": "#555555"
+              }
+            ]
+          }
+        },
+        {
+          "value": "/lhr/safety/status.message",
+          "label": "safety fault",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "customStates": {
+            "type": "discrete",
+            "states": [
+              {
+                "value": "NONE",
+                "label": "none",
+                "color": "#2ca02c"
+              }
+            ]
+          }
+        },
+        {
+          "value": "/lhr/safety/status.values[1].value",
+          "label": "safety latched",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/safety/status.values[2].value",
+          "label": "safety live check",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/mission/complete.data",
+          "label": "mission complete",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/metrics/live.status[0].message",
+          "label": "metrics state",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "isSynced": true,
+      "timeWindowMode": "automatic",
+      "showPoints": false
+    },
+    "Plot!msprogress": {
+      "foxglovePanelTitle": "Lap progress (m)",
+      "paths": [
+        {
+          "value": "/foxglove_script/metrics.lap_progress_m",
+          "label": "progress",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!msheartbeat": {
+      "foxglovePanelTitle": "Safety heartbeat (advances while every check passes)",
+      "paths": [
+        {
+          "value": "/lhr/safety/heartbeat.data",
+          "label": "heartbeat",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Table!mssafety": {
+      "foxglovePanelTitle": "Safety status values",
+      "topicPath": "/lhr/safety/status.values"
+    },
+    "Table!msmetrics": {
+      "foxglovePanelTitle": "Run metrics (m, s, rad; blank = unavailable)",
+      "topicPath": "/lhr/metrics/live.status[0].values"
+    },
+    "RosOut!mslog": {
+      "foxglovePanelTitle": "Log (/rosout, info and above)",
+      "topicToRender": "/rosout",
+      "minLogLevel": 2,
+      "searchTerms": [],
+      "nameFilter": {}
+    },
+    "Plot!simsolve": {
+      "foxglovePanelTitle": "FMU solve per 20 ms step (s)",
+      "paths": [
+        {
+          "value": "/foxglove_script/fmu_timing.solve_s",
+          "label": "solve",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!simlag": {
+      "foxglovePanelTitle": "Rendered sensor pose lag (s)",
+      "paths": [
+        {
+          "value": "/foxglove_script/pose_lag.lidar_lag_s",
+          "label": "Gazebo LiDAR",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/foxglove_script/pose_lag.left_lag_s",
+          "label": "ZED left",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/foxglove_script/pose_lag.right_lag_s",
+          "label": "ZED right",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!siminterval": {
+      "foxglovePanelTitle": "Recorded frame interval (s; spikes are dropped frames)",
+      "paths": [
+        {
+          "value": "/lhr/sensor/zed2i/left/image_rect/compressed.header.stamp.@timedelta",
+          "label": "ZED left",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/sensor/zed2i/right/image_rect/compressed.header.stamp.@timedelta",
+          "label": "ZED right",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/lhr/lidar/points.header.stamp.@timedelta",
+          "label": "Mid-360",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!simspeed": {
+      "foxglovePanelTitle": "FMU speed vs truth odometry (m/s)",
+      "paths": [
+        {
+          "value": "/foxglove_script/fmu_timing.speed_mps",
+          "label": "FMU",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#7cfc00"
+        },
+        {
+          "value": "/lhr/vehicle/odom_truth.twist.twist.linear.x",
+          "label": "truth odometry",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "RawMessages!simprov": {
+      "foxglovePanelTitle": "Sim provenance (BobSim, FMU, vehicle)",
+      "topicPath": "/lhr/sim/provenance",
+      "expansion": "all"
+    },
+    "RawMessages!simtiming": {
+      "foxglovePanelTitle": "Latest FMU step timing",
+      "topicPath": "/lhr/sim/fmu_step_timing"
+    },
+    "Tab!lhrmaster": {
+      "activeTabIdx": 0,
+      "tabs": [
+        {
+          "title": "Drive",
+          "layout": {
+            "first": {
+              "first": "3D!drive3d",
+              "second": {
+                "first": "Plot!drivespeed",
+                "second": "Plot!drivesteer",
+                "direction": "row",
+                "splitPercentage": 50
+              },
+              "direction": "column",
+              "splitPercentage": 72
+            },
+            "second": {
+              "first": {
+                "first": "Indicator!drivemission",
+                "second": "Indicator!drivesafety",
+                "direction": "row",
+                "splitPercentage": 50
+              },
+              "second": {
+                "first": "Image!driveleft",
+                "second": "Image!driveright",
+                "direction": "column",
+                "splitPercentage": 50
+              },
+              "direction": "column",
+              "splitPercentage": 9
+            },
+            "direction": "row",
+            "splitPercentage": 62
+          }
+        },
+        {
+          "title": "Perception",
+          "layout": {
+            "first": "3D!perc3d",
+            "second": {
+              "first": "Image!perccolors",
+              "second": {
+                "first": "Plot!perccounts",
+                "second": {
+                  "first": "Plot!percpoints",
+                  "second": "Parameters!percparams",
+                  "direction": "column",
+                  "splitPercentage": 50.0
+                },
+                "direction": "column",
+                "splitPercentage": 33.3
+              },
+              "direction": "column",
+              "splitPercentage": 40
+            },
+            "direction": "row",
+            "splitPercentage": 58
+          }
+        },
+        {
+          "title": "State estimation",
+          "layout": {
+            "first": {
+              "first": "Plot!sex",
+              "second": {
+                "first": "Plot!sey",
+                "second": "Plot!seyaw",
+                "direction": "column",
+                "splitPercentage": 50.0
+              },
+              "direction": "column",
+              "splitPercentage": 33.3
+            },
+            "second": {
+              "first": {
+                "first": "Plot!seposerr",
+                "second": {
+                  "first": "Plot!seyawerr",
+                  "second": {
+                    "first": "Plot!sespeederr",
+                    "second": "Plot!sesigma",
+                    "direction": "column",
+                    "splitPercentage": 50.0
+                  },
+                  "direction": "column",
+                  "splitPercentage": 33.3
+                },
+                "direction": "column",
+                "splitPercentage": 25.0
+              },
+              "second": {
+                "first": "Plot!sespeed",
+                "second": {
+                  "first": "Plot!seyawrate",
+                  "second": {
+                    "first": "Plot!seaccel",
+                    "second": "Plot!sewheels",
+                    "direction": "column",
+                    "splitPercentage": 50.0
+                  },
+                  "direction": "column",
+                  "splitPercentage": 33.3
+                },
+                "direction": "column",
+                "splitPercentage": 25.0
+              },
+              "direction": "row",
+              "splitPercentage": 50
+            },
+            "direction": "row",
+            "splitPercentage": 33
+          }
+        },
+        {
+          "title": "Control",
+          "layout": {
+            "first": {
+              "first": "3D!ctrl3d",
+              "second": "Plot!ctrlcurv",
+              "direction": "column",
+              "splitPercentage": 65
+            },
+            "second": {
+              "first": "Plot!ctrlsteer",
+              "second": {
+                "first": "Plot!ctrlsteerrate",
+                "second": {
+                  "first": "Plot!ctrlspeed",
+                  "second": "Plot!ctrlcte",
+                  "direction": "column",
+                  "splitPercentage": 50.0
+                },
+                "direction": "column",
+                "splitPercentage": 33.3
+              },
+              "direction": "column",
+              "splitPercentage": 25.0
+            },
+            "direction": "row",
+            "splitPercentage": 38
+          }
+        },
+        {
+          "title": "Mission and safety",
+          "layout": {
+            "first": {
+              "first": "Indicator!msmission",
+              "second": {
+                "first": "Indicator!mssafety",
+                "second": "Indicator!mslap",
+                "direction": "row",
+                "splitPercentage": 50.0
+              },
+              "direction": "row",
+              "splitPercentage": 33.3
+            },
+            "second": {
+              "first": {
+                "first": "StateTransitions!ms",
+                "second": {
+                  "first": "Plot!msprogress",
+                  "second": "Plot!msheartbeat",
+                  "direction": "column",
+                  "splitPercentage": 50.0
+                },
+                "direction": "column",
+                "splitPercentage": 33.3
+              },
+              "second": {
+                "first": "Table!mssafety",
+                "second": {
+                  "first": "Table!msmetrics",
+                  "second": "RosOut!mslog",
+                  "direction": "column",
+                  "splitPercentage": 50.0
+                },
+                "direction": "column",
+                "splitPercentage": 33.3
+              },
+              "direction": "row",
+              "splitPercentage": 55
+            },
+            "direction": "column",
+            "splitPercentage": 10
+          }
+        },
+        {
+          "title": "Sim",
+          "layout": {
+            "first": {
+              "first": "Plot!simsolve",
+              "second": {
+                "first": "Plot!simlag",
+                "second": {
+                  "first": "Plot!siminterval",
+                  "second": "Plot!simspeed",
+                  "direction": "column",
+                  "splitPercentage": 50.0
+                },
+                "direction": "column",
+                "splitPercentage": 33.3
+              },
+              "direction": "column",
+              "splitPercentage": 25.0
+            },
+            "second": {
+              "first": {
+                "first": "Plot!simbody",
+                "second": "Plot!simheave",
+                "direction": "column",
+                "splitPercentage": 50
+              },
+              "second": {
+                "first": "RawMessages!simprov",
+                "second": "RawMessages!simtiming",
+                "direction": "column",
+                "splitPercentage": 70
+              },
+              "direction": "column",
+              "splitPercentage": 45
+            },
+            "direction": "row",
+            "splitPercentage": 60
+          }
+        },
+        {
+          "title": "Mid-360 bench",
+          "layout": {
+            "first": "3D!benchcloud",
+            "second": {
+              "first": {
+                "first": "Plot!benchgyro",
+                "second": "Plot!benchaccel",
+                "direction": "column"
+              },
+              "second": {
+                "first": "Plot!benchlost",
+                "second": "RawMessages!benchhealth",
+                "direction": "row"
+              },
+              "direction": "column",
+              "splitPercentage": 66
+            },
+            "direction": "row",
+            "splitPercentage": 62
+          }
+        }
+      ]
+    },
+    "Plot!simbody": {
+      "foxglovePanelTitle": "FMU body roll and pitch, true scale (deg; pitch + is nose down)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/joint_states.position[1].@degrees",
+          "label": "roll",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[2].@degrees",
+          "label": "pitch",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!simheave": {
+      "foxglovePanelTitle": "FMU heave and spring travel from rest (mm; travel + is bump)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/joint_states.position[0].@mul(1000)",
+          "label": "heave",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffffff"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[9].@mul(1000)",
+          "label": "travel FL",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[10].@mul(1000)",
+          "label": "travel FR",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#7cfc00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[11].@mul(1000)",
+          "label": "travel RL",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#4fc3f7"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[12].@mul(1000)",
+          "label": "travel RR",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ba68c8"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Parameters!percparams": {
+      "foxglovePanelTitle": "Node parameters, live only (/lidar_sim mount_* moves the kinematic Mid-360)"
+    },
+    "3D!benchcloud": {
+      "foxglovePanelTitle": "Mid-360 cloud in livox_frame (intensity)",
+      "followTf": "livox_frame",
+      "followMode": "follow-pose",
+      "scene": {
+        "enableStats": false,
+        "backgroundColor": "#11161d"
+      },
+      "cameraState": {
+        "distance": 18,
+        "perspective": true,
+        "phi": 50,
+        "thetaOffset": 45,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.01,
+        "far": 5000
+      },
+      "transforms": {
+        "frame:world": {
+          "visible": false
+        },
+        "frame:livox_frame": {
+          "visible": true
+        }
+      },
+      "topics": {
+        "/livox/points": {
+          "visible": true,
+          "colorField": "intensity",
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "pointSize": 2,
+          "pointShape": "circle",
+          "decayTime": 0
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "layerId": "foxglove.Grid",
+          "frameLocked": true,
+          "frameId": "livox_frame",
+          "size": 40,
+          "divisions": 40,
+          "lineWidth": 1,
+          "color": "#4b5563",
+          "position": [
+            0,
+            0,
+            -0.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "Plot!benchgyro": {
+      "foxglovePanelTitle": "Mid-360 gyro (deg/s)",
+      "title": "Gyro (deg/s)",
+      "paths": [
+        {
+          "value": "/livox/imu.gyro_dps.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/livox/imu.gyro_dps.y",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/livox/imu.gyro_dps.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30
+    },
+    "Plot!benchaccel": {
+      "foxglovePanelTitle": "Mid-360 accel (g)",
+      "title": "Accel (g)",
+      "paths": [
+        {
+          "value": "/livox/imu.accel_g.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/livox/imu.accel_g.y",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/livox/imu.accel_g.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30
+    },
+    "Plot!benchlost": {
+      "foxglovePanelTitle": "Mid-360 lost packets per second",
+      "title": "Lost packets per second",
+      "paths": [
+        {
+          "value": "/livox/health.lost_1s",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "lost/s"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 300
+    },
+    "RawMessages!benchhealth": {
+      "foxglovePanelTitle": "Mid-360 health (1 Hz)",
+      "topicPath": "/livox/health",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "expansion": "all"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {
+    "lhr-trail-estimate": {
+      "name": "Trail: EKF estimate",
+      "sourceCode": "import { Input, Message } from \"./types\";\n\n// The EKF estimate's trail as a nav_msgs Path, one pose every 0.2 m, so the\n// 3D panel can draw it next to the truth trail.\nexport const inputs = [\"/lhr/vehicle/odom\"];\nexport const output = \"/foxglove_script/trail_estimate\";\n\ntype Path = Message<\"nav_msgs/msg/Path\">;\nlet poses: Path[\"poses\"] = [];\nlet last: { x: number; y: number; t: number } | undefined;\n\nexport default function script(event: Input<\"/lhr/vehicle/odom\">): Path | undefined {\n  const { header, pose } = event.message;\n  const p = pose.pose.position;\n  // Any step back in time (a seek, or a loop restarting) restarts the trail\n  // instead of mixing two passes. Compare the full stamp, not just seconds.\n  const t = header.stamp.sec + header.stamp.nanosec * 1e-9;\n  if (last && t < last.t) {\n    poses = [];\n    last = undefined;\n  }\n  if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.2) {\n    return undefined;\n  }\n  last = { x: p.x, y: p.y, t };\n  poses.push({ header, pose: pose.pose });\n  if (poses.length > 5000) {\n    poses.shift();\n  }\n  return { header, poses: [...poses] };\n}\n"
+    },
+    "lhr-trail-truth": {
+      "name": "Trail: truth",
+      "sourceCode": "import { Input, Message } from \"./types\";\n\n// The truth trail as a nav_msgs Path, one pose every 0.2 m, so the\n// 3D panel can draw it next to the estimate trail.\nexport const inputs = [\"/lhr/vehicle/odom_truth\"];\nexport const output = \"/foxglove_script/trail_truth\";\n\ntype Path = Message<\"nav_msgs/msg/Path\">;\nlet poses: Path[\"poses\"] = [];\nlet last: { x: number; y: number; t: number } | undefined;\n\nexport default function script(event: Input<\"/lhr/vehicle/odom_truth\">): Path | undefined {\n  const { header, pose } = event.message;\n  const p = pose.pose.position;\n  // Any step back in time (a seek, or a loop restarting) restarts the trail\n  // instead of mixing two passes. Compare the full stamp, not just seconds.\n  const t = header.stamp.sec + header.stamp.nanosec * 1e-9;\n  if (last && t < last.t) {\n    poses = [];\n    last = undefined;\n  }\n  if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.2) {\n    return undefined;\n  }\n  last = { x: p.x, y: p.y, t };\n  poses.push({ header, pose: pose.pose });\n  if (poses.length > 5000) {\n    poses.shift();\n  }\n  return { header, poses: [...poses] };\n}\n"
+    },
+    "lhr-ekf-error": {
+      "name": "EKF error vs truth",
+      "sourceCode": "import { Input } from \"./types\";\n\n// EKF estimate minus truth, each estimate paired with the truth sample\n// nearest its stamp (truth is stamped 1 ms later in FMU runs), plus the\n// estimate's own 1-sigma so error can be read against covariance.\nexport const inputs = [\"/lhr/vehicle/odom\", \"/lhr/vehicle/odom_truth\"];\nexport const output = \"/foxglove_script/ekf_error\";\n\ntype EkfError = {\n  x_err: number;\n  y_err: number;\n  pos_err: number;\n  yaw_err: number;\n  speed_err: number;\n  sigma_x: number;\n  sigma_y: number;\n  sigma_yaw: number;\n  pair_dt: number;\n};\ntype Sample = { t: number; x: number; y: number; yaw: number; vx: number };\ntype Estimate = Sample & { sx: number; sy: number; syaw: number };\n\nconst truths: Sample[] = [];\nconst estimates: Estimate[] = [];\n\n// ROS 2 stamps may arrive as {sec, nanosec} or {sec, nsec}.\nfunction seconds(stamp: unknown): number {\n  const s = stamp as { sec: number; nsec?: number; nanosec?: number };\n  return s.sec + (s.nanosec ?? s.nsec ?? 0) / 1e9;\n}\n\nfunction yawOf(q: { x: number; y: number; z: number; w: number }): number {\n  return Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));\n}\n\nfunction wrap(a: number): number {\n  return Math.atan2(Math.sin(a), Math.cos(a));\n}\n\nexport default function script(\n  event: Input<\"/lhr/vehicle/odom\"> | Input<\"/lhr/vehicle/odom_truth\">,\n): EkfError | undefined {\n  const m = event.message;\n  const s: Sample = {\n    t: seconds(m.header.stamp),\n    x: m.pose.pose.position.x,\n    y: m.pose.pose.position.y,\n    yaw: yawOf(m.pose.pose.orientation),\n    vx: m.twist.twist.linear.x,\n  };\n  const newest = Math.max(\n    truths.length > 0 ? truths[truths.length - 1]!.t : -Infinity,\n    estimates.length > 0 ? estimates[estimates.length - 1]!.t : -Infinity,\n  );\n  // Seeking backwards drops both buffers.\n  if (s.t < newest - 0.5) {\n    truths.length = 0;\n    estimates.length = 0;\n  }\n  if (event.topic === \"/lhr/vehicle/odom_truth\") {\n    truths.push(s);\n    if (truths.length > 200) truths.shift();\n  } else {\n    const c = m.pose.covariance;\n    estimates.push({\n      ...s,\n      sx: Math.sqrt(Number(c[0])),\n      sy: Math.sqrt(Number(c[7])),\n      syaw: Math.sqrt(Number(c[35])),\n    });\n    if (estimates.length > 200) estimates.shift();\n  }\n  const e = estimates[0];\n  if (e === undefined || truths.length === 0) return undefined;\n  let best: Sample | undefined;\n  for (const tr of truths) {\n    if (best === undefined || Math.abs(tr.t - e.t) < Math.abs(best.t - e.t)) best = tr;\n  }\n  if (best === undefined) return undefined;\n  const dt = best.t - e.t;\n  if (Math.abs(dt) > 0.011) {\n    // No truth near this estimate yet; give up on it once truth has moved past.\n    if (truths[truths.length - 1]!.t > e.t + 0.05) estimates.shift();\n    return undefined;\n  }\n  estimates.shift();\n  const xErr = e.x - best.x;\n  const yErr = e.y - best.y;\n  return {\n    x_err: xErr,\n    y_err: yErr,\n    pos_err: Math.hypot(xErr, yErr),\n    yaw_err: wrap(e.yaw - best.yaw),\n    speed_err: e.vx - best.vx,\n    sigma_x: e.sx,\n    sigma_y: e.sy,\n    sigma_yaw: e.syaw,\n    pair_dt: dt,\n  };\n}\n"
+    },
+    "lhr-metrics": {
+      "name": "Run metrics as numbers",
+      "sourceCode": "import { Input } from \"./types\";\n\n// /lhr/metrics/live carries its values as strings; this parses them so Plot\n// can draw them. Blank values (unavailable) become NaN, not zero.\nexport const inputs = [\"/lhr/metrics/live\"];\nexport const output = \"/foxglove_script/metrics\";\n\ntype Metrics = {\n  duration_s: number;\n  mean_cte: number;\n  max_cte: number;\n  off_track_dist_m: number;\n  cones_hit: number;\n  lap_progress_m: number;\n  lap_completed: number;\n  mean_pos_error: number;\n  max_pos_error: number;\n  mean_yaw_error: number;\n};\n\nexport default function script(event: Input<\"/lhr/metrics/live\">): Metrics | undefined {\n  const status = event.message.status[0];\n  if (status === undefined) return undefined;\n  const values: Record<string, string> = {};\n  for (const kv of status.values) values[kv.key] = kv.value;\n  const num = (key: string): number => {\n    const v = values[key];\n    return v === undefined || v === \"\" ? NaN : Number(v);\n  };\n  return {\n    duration_s: num(\"duration_s\"),\n    mean_cte: num(\"mean_cte\"),\n    max_cte: num(\"max_cte\"),\n    off_track_dist_m: num(\"off_track_dist_m\"),\n    cones_hit: num(\"cones_hit\"),\n    lap_progress_m: num(\"lap_progress_m\"),\n    lap_completed: values[\"lap_completed\"] === \"true\" ? 1 : 0,\n    mean_pos_error: num(\"mean_pos_error\"),\n    max_pos_error: num(\"max_pos_error\"),\n    mean_yaw_error: num(\"mean_yaw_error\"),\n  };\n}\n"
+    },
+    "lhr-fmu-timing": {
+      "name": "FMU step timing",
+      "sourceCode": "import { Input } from \"./types\";\n\n// /lhr/sim/fmu_step_timing is JSON text; this exposes its numbers for Plot.\n// solve_s is the accepted FMU call's wall time for one step_sec of sim.\nexport const inputs = [\"/lhr/sim/fmu_step_timing\"];\nexport const output = \"/foxglove_script/fmu_timing\";\n\ntype FmuTiming = {\n  fmu_time_sec: number;\n  step_sec: number;\n  solve_s: number;\n  solve_rtf: number;\n  speed_mps: number;\n};\n\nexport default function script(event: Input<\"/lhr/sim/fmu_step_timing\">): FmuTiming | undefined {\n  let d: Record<string, unknown>;\n  try {\n    d = JSON.parse(event.message.data) as Record<string, unknown>;\n  } catch {\n    return undefined;\n  }\n  const n = (key: string): number => {\n    const v = d[key];\n    return typeof v === \"number\" ? v : NaN;\n  };\n  const solve = n(\"wall_sec\");\n  const step = n(\"step_sec\");\n  return {\n    fmu_time_sec: n(\"fmu_time_sec\"),\n    step_sec: step,\n    solve_s: solve,\n    solve_rtf: solve > 0 ? step / solve : NaN,\n    speed_mps: n(\"speed_mps\"),\n  };\n}\n"
+    },
+    "lhr-pose-lag": {
+      "name": "Sensor pose lag",
+      "sourceCode": "import { Input } from \"./types\";\n\n// /lhr/sim/fmu_pose_lag is JSON text, one record per rendered sensor frame.\n// Each sensor's latest lag is carried forward so every series stays a line.\nexport const inputs = [\"/lhr/sim/fmu_pose_lag\"];\nexport const output = \"/foxglove_script/pose_lag\";\n\ntype PoseLag = {\n  lidar_lag_s: number;\n  left_lag_s: number;\n  right_lag_s: number;\n  late_samples: number;\n  unmatched: number;\n};\n\nconst latest: Record<string, number> = {};\nlet unmatched = 0;\nlet late = 0;\n\nexport default function script(event: Input<\"/lhr/sim/fmu_pose_lag\">): PoseLag | undefined {\n  let d: Record<string, unknown>;\n  try {\n    d = JSON.parse(event.message.data) as Record<string, unknown>;\n  } catch {\n    return undefined;\n  }\n  const topic = typeof d[\"topic\"] === \"string\" ? d[\"topic\"] : \"\";\n  if (typeof d[\"lag_sec\"] === \"number\") latest[topic] = d[\"lag_sec\"];\n  if (d[\"matched\"] === false) unmatched += 1;\n  if (typeof d[\"late_samples\"] === \"number\") late = d[\"late_samples\"];\n  const lag = (t: string): number => latest[t] ?? NaN;\n  return {\n    lidar_lag_s: lag(\"/lhr/lidar/gazebo_points\"),\n    left_lag_s: lag(\"/lhr/sensor/zed2i/left/image_rect\"),\n    right_lag_s: lag(\"/lhr/sensor/zed2i/right/image_rect\"),\n    late_samples: late,\n    unmatched,\n  };\n}\n"
+    }
+  },
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": "Tab!lhrmaster"
+}

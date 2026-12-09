@@ -42,6 +42,8 @@ def run_python(path):
     derived = {
         'chassis_center_x_m': veh.chassis_center_x_m,
         'half_track_m': veh.half_track_m,
+        'body_front_x_m': veh.body_front_x_m,
+        'body_rear_x_m': veh.body_rear_x_m,
         'stereo_camera': {
             'fx_px': veh.stereo_camera.fx_px, 'fy_px': veh.stereo_camera.fy_px,
             'cx_px': veh.stereo_camera.cx_px, 'cy_px': veh.stereo_camera.cy_px,
@@ -166,7 +168,8 @@ NUMBER_FIELDS = [
     ('geometry', 'wheelbase_m'), ('geometry', 'track_m'),
     ('geometry', 'wheel_radius_m'), ('geometry', 'wheel_width_m'),
     ('geometry', 'body_length_m'), ('geometry', 'body_width_m'),
-    ('geometry', 'body_height_m'), ('geometry', 'chassis_z_m'),
+    ('geometry', 'body_height_m'), ('geometry', 'body_center_x_m'),
+    ('geometry', 'body_center_z_m'), ('geometry', 'chassis_z_m'),
     ('mass', 'chassis_kg'), ('mass', 'wheel_kg'),
     ('steering', 'max_angle_rad'), ('steering', 'max_rate_rad_s'),
     ('limits', 'max_speed_mps'),
@@ -205,6 +208,8 @@ REFUSED_ALIKE = (
         None, '[1, 2]', '[1, 2, x]', '[1, 2, .nan]', '1.0', '[1, 2, 3, 4]')]
     + [[(LIDAR + ('rpy_rad',), text)] for text in (
         None, '[0, 0.1]', '[0, .nan, 0]', '[0, "0.1", 0]')]
+    + [[(('mass', 'chassis_inertia_kg_m2'), text)] for text in (
+        None, '[10, 50]', '[10, .nan, 50]', '56.75')]
     + [[(LIDAR + ('range_noise_std_m',), text)] for text in (
         None, '-0.01', '.nan', '.inf', 'true', '"0.02"')]
     + [[(IMU + (field,), text)] for field in IMU_FIELDS

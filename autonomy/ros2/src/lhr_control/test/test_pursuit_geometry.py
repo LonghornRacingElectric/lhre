@@ -208,13 +208,13 @@ def test_minimum_radius_turns_keep_the_footprint_inside_a_minimum_width_course(
     points += [(-radius * math.sin(math.pi * k / arc),
                 radius * math.cos(math.pi * k / arc)) for k in range(arc)]
     set_path(controller, [(x, direction * y) for x, y in points])
-    # The scorer's body-and-wheel box (lhr_metrics course.py), from vehicle.yaml.
+    # The scorer's body and wheel boxes (lhr_metrics course.py), from vehicle.yaml.
     vehicle = load_vehicle()
     wheel = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m / 2.)
-    rear = min(vehicle.chassis_center_x_m - vehicle.body_length_m / 2., -wheel)
-    front = max(vehicle.chassis_center_x_m + vehicle.body_length_m / 2.,
-                vehicle.wheelbase_m + wheel)
-    side = max(vehicle.body_width_m / 2., vehicle.half_track_m + wheel)
+    boxes = ((vehicle.body_rear_x_m, vehicle.body_front_x_m, vehicle.body_width_m / 2.),
+             (-wheel, vehicle.wheelbase_m + wheel, vehicle.half_track_m + wheel))
+    corners = [(u, v) for rear, front, side in boxes
+               for u, v in ((rear, -side), (front, -side), (front, side), (rear, side))]
     x, y, yaw, travelled, worst = 5., -direction * radius, 0., 0., 0.
     lap = 2. * straight + 2. * math.pi * radius
     while travelled < 1.2 * lap:
@@ -225,7 +225,7 @@ def test_minimum_radius_turns_keep_the_footprint_inside_a_minimum_width_course(
         y += step * math.sin(yaw)
         yaw += step * math.tan(drive.steering_angle) / controller._L
         travelled += step
-        for u, v in ((rear, -side), (front, -side), (front, side), (rear, side)):
+        for u, v in corners:
             worst = max(worst, stadium_offset(
                 x + u * math.cos(yaw) - v * math.sin(yaw),
                 y + u * math.sin(yaw) + v * math.cos(yaw), radius, straight))

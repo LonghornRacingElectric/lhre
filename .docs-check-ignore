@@ -1,0 +1,24 @@
+# Paths that docs name on purpose, and docs that the check skips.
+# See tools/docs_check/README.md. Give each entry a reason.
+
+# ADRs do not change after they merge. They name paths as they were then.
+doc: docs/architecture/0*.md
+# Dated test reports name the paths of the day they ran.
+doc: autonomy/testing/20*
+# Vendored third-party plugin. Its docs come from upstream.
+doc: apps/telemetry/stack/ingest/grafana-kafka-datasource/*
+
+# A placeholder in the ADR format.
+docs/architecture/NNN-short-slug.md
+# Run outputs that a tool makes.
+*/discarded
+# A generated header. The path is its include path.
+lhre/build_info.hpp
+# The doc says not to make this folder.
+vehicle/candidates
+# Old BobSim paths in the migration table of simulation/docs/bobsim.md.
+_3_StandardSim/*
+
+# Known stale. The CAN source moved from drivers/longhorn-lib/ to lib/spec/.
+# Fix the telemetry design docs, then delete this entry.
+drivers/longhorn-lib/*

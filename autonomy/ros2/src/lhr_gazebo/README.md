@@ -19,22 +19,72 @@ in [lhr_sim_fmu](../lhr_sim_fmu/README.md), then run:
 ```bash
 ros2 launch lhr_gazebo gazebo_demo.launch.py plant:=fmu \
   track_style:=autocross seed:=1 perception:=lidar estimator:=ekf \
-  gui:=false rviz:=false
+  gui:=false
 ```
 
 The FMU advances in 20 ms accepted steps up to Gazebo's `/clock`; pauses do
 not integrate and a backward clock jump requires restarting the run. Its
 odometry and TF own truth. With EKF selected they go to `odom_truth` and
 `tf_truth`; the estimate still owns the driving topics. The spawn is read
-from the saved world's vehicle include. This bridge requires a planar,
-world-relative spawn at z=0.
+from the saved world's vehicle include, which must be world-relative and
+level (z, roll and pitch zero): the FMU starts on flat ground and takes only
+x, y and yaw. The rig leaves z = 0 once the body moves, below.
 
-The launch selects generated `model_fmu.sdf` or `model_fmu_stereo.sdf` through
-a temporary resource overlay. These share the normal model's template and
-YAML geometry and current LiDAR mount, have fixed joints and no collisions, IMU, drive controllers or
-Gazebo odometry. Gazebo therefore renders a rigid, planar sensor rig; suspension
-travel, roll/pitch and wheel articulation are not rendered yet. Cone contacts
-remain geometric metrics, not modeled impact forces.
+### The sensor rig
+
+Gazebo's car in FMU mode is a sensor rig: the generated `model_fmu.sdf` or
+`model_fmu_stereo.sdf`, selected through a temporary resource overlay. These
+share the normal model's template, YAML geometry and sensor mounts, and have
+fixed joints and no collisions, IMU, drive controllers or Gazebo odometry.
+Cone contacts remain geometric metrics, not modeled impact forces.
+
+The rig rides the sprung body
+([#460](https://github.com/LonghornRacingElectric/lhre/issues/460)).
+`sim_fmu` publishes `/lhr/sim/body_pose` at every accepted step: the planar
+truth pose carried by the body's roll, pitch and heave, the same values
+Foxglove draws from `/lhr/vehicle/joint_states`
+([body pose](../lhr_sim_fmu/README.md#body-pose-for-the-sensors)).
+`fmu_pose` sends that pose through `set_pose`, so the cameras and Gazebo's
+LiDAR roll, pitch and heave with the body, and the Mid-360 caster casts from
+it too. The mounts in `vehicle.yaml` are given in `base_link` at design ride
+height, which makes them the mounts in the body frame as well. The sensors'
+TF stays at those design mounts: as on the car, nothing tells the detector
+or fusion how the body has moved, so ground removal and projection see the
+tilt. Odometry, `base_link` and the estimator stay planar. The pose topic is
+never routed through a fault.
+
+The detector does not correct for that tilt yet. Its height band is fixed in
+`base_link`, so 1 degree of roll lifts flat ground more than 8.6 m to the
+side above the band's 0.15 m floor. In the 12/8 gate, one autocross run
+(`autocross_s5_r1`) had a step to 1.0 degree of roll and later 0.75 degrees
+of nose-up pitch in the FMU's body states. The states stayed at the new values
+at standstill, so they may be solver jumps. The detector then mapped about
+990 false cones 10 to 12 m from the nearest real cone, and the lap still
+passed. Every other run stayed within 0.3 degrees.
+
+An artifact built before
+[#458](https://github.com/LonghornRacingElectric/lhre/pull/458) has roll but
+no pitch or heave, and the rig then stays planar, as it was before. The
+plant logs that once. `fmu_body_motion:=false` keeps the rig planar on any
+artifact, for comparisons, and both perception branches forward it to
+`sim_fmu` as a bool.
+
+The rig carries Orion's CAD parts from `lhr_vehicle/meshes/parts`
+([#459](https://github.com/LonghornRacingElectric/lhre/pull/459)) as
+visuals on its chassis link: the body, the suspension links, the uprights
+and the wheels at rest, without the driver, whose seat is still open
+([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)). The
+overlay links that directory in as `fsae_vehicle/orion`, so the generated
+models name `model://fsae_vehicle/orion/<part>.glb`. The left ZED image now
+shows the nose, the front hoop, the front wing and both front wheels, and
+Gazebo's GPU LiDAR (`lidar_source:=gazebo`) hits the body too. Nothing on
+the rig articulates: the wheels neither steer nor spin, the links do not
+follow travel, and the wheels ride with the body instead of staying on the
+ground. Gazebo moves a static model as one piece, and articulating the parts
+would cost a pose request per part on every FMU step. At 1.5 degrees of
+braking pitch the front wheels drop about 4 cm. The parts keep their GLB
+colours, so the body is burnt orange. Regenerate the models whenever the
+parts change ([generated model](#generated-model)).
 
 `fmu_lockstep:=true` starts Gazebo paused. The coordinator advances a small
 batch of physics steps, waits for the corresponding accepted FMU state, sends
@@ -70,9 +120,13 @@ tools still use their ROS domain.
 | `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |
 | `fmu_startup_timeout_sec` | 60.0 | Total wall seconds for readiness and the first applied pose |
 | `fmu_step_timeout_sec` | 30.0 | Wall seconds allowed for a coordinated FMU state after startup |
+| `fmu_body_motion` | true | Move the rig and the Mid-360 caster with the body's roll, pitch and heave. False keeps them planar |
+| `fmu_stuck_tilt_deg` | 0.25 | Degrees of roll or pitch that count as a [stuck tilt](../lhr_sim_fmu/README.md#stuck-tilt) when held with the car stopped |
+| `fmu_stuck_tilt_speed_mps` | 0.1 | Speed in m/s below which the stuck-tilt watch counts the car as stopped |
+| `fmu_stuck_tilt_hold_s` | 2.0 | Seconds of FMU time a tilt at standstill lasts before it is a stuck tilt |
 
-The internal `world_name`, `physics_step_sec` and `truth_topic` pose-node
-parameters come from the selected world and estimator/fault routing. The internal
+The internal `world_name` and `physics_step_sec` pose-node parameters come
+from the selected world, and `truth_topic` is always `/lhr/sim/body_pose`. The internal
 `lidar_topic` follows the bridge's rendered-cloud remapping: `/lhr/lidar/gazebo_points`
 with Mid-360, `/lhr/lidar/points` otherwise. All timeouts must be finite and positive. The
 plant update rate is the inverse of `fmu_step_sec`. `external_clock` and
@@ -113,7 +167,8 @@ Both sensor dropout faults intercept `sim_fmu` in this mode.
 
 `/lhr/sim/render_pose` reports Gazebo's model pose, sampled by the model's
 pose publisher at 50 Hz of sim time. The follower matches each sample to an
-accepted FMU pose, scores each LiDAR/stereo frame against the latest sample
+accepted FMU body pose in all six degrees of freedom, so a render that kept
+the position but not the pitch is unmatched. It scores each LiDAR/stereo frame against the latest sample
 at or before its stamp, and logs cumulative mean/max `FMU pose lag` per
 topic. `observation_age_s` is the gap from that sample to the sensor stamp.
 Thus this is a sampled age diagnostic, not an exact per-ray/per-pixel pose
@@ -250,9 +305,27 @@ in `perception:=sim`.
 | `lidar_transform_wait_sec` | `0.5` |
 | `lidar_sensor_transform_source` | `vehicle_config` |
 | `lidar_height_filter_frame` | `base_link` |
+| `lidar_ground_model` | `plane` |
+| `lidar_ground_fit_max_points` | `5000` |
+| `lidar_ground_fit_min_range` | `1.0` |
+| `lidar_ground_fit_max_range` | `15.0` |
+| `lidar_ground_fit_window` | `0.3` |
+| `lidar_ground_fit_inlier_threshold` | `0.08` |
+| `lidar_ground_fit_trim_passes` | `2` |
+| `lidar_ground_fit_min_inliers` | `200` |
+| `lidar_ground_fit_min_spread` | `1.0` |
+| `lidar_ground_fit_max_tilt_deg` | `5.0` |
+| `lidar_ground_fit_max_offset` | `0.15` |
 
 For example, `perception:=lidar lidar_min_cluster_points:=2` overrides the
-cluster threshold. A mount other than vehicle YAML's requires
+cluster threshold. The default `lidar_ground_model:=plane` measures the
+height cut from the ground fitted to each scan, so body roll and pitch cannot
+lift the ground into it. `lidar_ground_model:=band` cuts from the `base_link`
+origin, and `lidar_height_filter_frame:=sensor` needs it. The
+`lidar_ground_fit_*` arguments forward the detector's
+`ground_fit_*` parameters. The launch file reads their defaults from the
+detector's own table, so the two cannot differ. See the
+[ground model](../lhr_perception/README.md#ground-model). A mount other than vehicle YAML's requires
 `lidar_sensor_transform_source:=tf` and a published scan-time mount transform,
 which the Mid-360 caster provides.
 
@@ -328,7 +401,10 @@ Edit the template or vehicle YAML, then run
 `python3 src/lhr_gazebo/scripts/generate_vehicle_model.py` from the ROS workspace.
 Commit all four regenerated models (`model.sdf`, `model_stereo.sdf`,
 `model_fmu.sdf` and `model_fmu_stereo.sdf`) alongside
-the source. The model consistency tests
+the source. The two FMU models also take every CAD part in
+`lhr_vehicle/meshes/parts/parts.json` except the driver, one visual each from
+`templates/orion_part.sdf.in`, so a rebuilt or added part needs the same
+regeneration. The model consistency tests
 run with `colcon test --packages-select lhr_gazebo` and need no GUI.
 
 ## Competition cone assets
@@ -371,7 +447,7 @@ To opt into left/right inference while keeping geometry-only `boundary` pairing,
 ./scripts/run_gazebo_demo.sh track_style:=autocross perception:=lidar lidar_classify_sides:=true estimator:=truth
 ```
 
-By default, mapped cones appear orange in RViz. The unclassified `boundary`
+By default, mapped cones appear orange in Foxglove. The unclassified `boundary`
 strategy can produce incorrect centerlines on sharp autocross turns; the
 classifier remains opt-in while its sparse-map failures are investigated.
 
@@ -385,8 +461,12 @@ The old live sparse-map failure is retained as historical evidence;
 partial-map and marker-recovery regressions cover its mechanisms, while
 physical sensing and occlusions still require driving validation.
 
-The launch starts graphical Gazebo and RViz by default. Use `gui:=false` or
-`rviz:=false` for a headless run. See the workspace
+The launch starts graphical Gazebo by default; use `gui:=false` for a
+headless run. Foxglove is the only viewer
+([ADR-036](../../../../docs/architecture/036-foxglove-only-viewer.md)):
+`foxglove:=true` starts its bridge, and `run_gazebo_demo.sh` passes that
+unless told `foxglove:=false`. The launch file's own default stays `false`,
+so the gate and fault runners stay off the bridge. See the workspace
 [README](../../README.md) for all launch arguments and topic diagrams.
 
 `mission_impl` picks the mission manager's implementation in both perception
@@ -402,13 +482,24 @@ world with vendor-pattern casting and an optional viewer:
 ```bash
 ros2 launch lhr_gazebo gazebo_demo.launch.py \
   track_style:=autocross perception:=lidar estimator:=ekf \
-  lidar_source:=mid360 gui:=false rviz:=false foxglove:=true foxglove_port:=8767
+  lidar_source:=mid360 gui:=false foxglove:=true foxglove_port:=8767
 ```
 
-Connect to `ws://localhost:8767` and import `autonomy/ros2/foxglove/lhr_gazebo.json`.
-See the [Gazebo layout guide](../../foxglove/README.md) for panel meanings,
+Connect to `ws://localhost:8767` and select the master layout,
+`autonomy/ros2/foxglove/lhr_master.json`.
+See the [Gazebo steps](../../foxglove/README.md#live-gazebo-run) for panel meanings,
 recording, validation and a visual checklist. The viewer includes primitive
-car markers; no mesh server is needed. RViz is optional.
+car markers; no mesh server is needed. With `plant:=fmu`,
+`vehicle_scene` replaces those markers: it draws Orion's CAD parts and moves
+the body, suspension links, steering and wheels from the FMU's joints, with
+the meshes inside its message, so no mesh server is needed there either
+([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It runs
+on every FMU launch, `foxglove:=false` included, so the gate and fault
+runners' bags hold the car too. `show_driver:=true` (default `false`) adds
+the seated driver; whether autonomous runs carry one is open
+([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)). It
+reaches the node as a bool, and the launch test checks the default, the
+override and the node's startup on the sim and LiDAR stacks.
 
 With `foxglove:=true`, `world_viz` reads the selected rendered world and
 publishes translucent nominal cone envelopes on `/lhr/viewer/cones_truth`
@@ -417,8 +508,10 @@ These are viewer-only topics: LiDAR perception and planning still use
 `/lhr/sensor/cones_detected`, and `/lhr/track/cones` remains absent in LiDAR
 mode. World/acceleration selection is fixed by launch, not an independent
 viewer setting. Foxglove works in either perception mode and defaults to
-`foxglove:=false foxglove_port:=8765`. The pose comparison layout expects
-`estimator:=ekf`, and its metrics panel expects `enable_metrics:=true`.
+`foxglove:=false foxglove_port:=8765`. The layout's pose comparison expects
+`estimator:=ekf`, and its run metrics panel expects `enable_metrics:=true`.
+With stereo on, `foxglove:=true` also publishes compressed copies of the
+camera images ([compressed images](#compressed-images-for-foxglove)).
 
 Custom WebSocket clients should offer `foxglove.sdk.v1` as well as the legacy
 `foxglove.websocket.v1`. The installed SDK-based bridge accepted the former
@@ -428,13 +521,16 @@ rejects clients without a supported subprotocol. This protocol check does not
 verify the graphical layout.
 
 `mid360` requires `perception:=lidar`. The caster reads the resolved SDF and
-Gazebo truth pose; perception still receives estimated odometry under EKF.
+the plant's truth pose: Gazebo's odometry, or on the FMU the body pose the
+rig rides ([the sensor rig](#the-sensor-rig)), so its cloud tilts with the
+body. Perception still receives estimated odometry under EKF.
 Unsupported caster worlds fail in launch setup before processes start; the
 standalone sensor also validates them. Flat ground and nominal upright cone
 includes are supported, not arbitrary obstacles or terrain.
 An explicit missing `world:=...` fails instead of falling back to another track.
-With truth-mode odometry faults the caster reads the bridge's clean
-`/lhr/vehicle/odom_raw`; with EKF it reads `/lhr/vehicle/odom_truth`.
+On the Gazebo plant with truth-mode odometry faults the caster reads the
+bridge's clean `/lhr/vehicle/odom_raw`. With EKF it reads
+`/lhr/vehicle/odom_truth`. On the FMU it always reads `/lhr/sim/body_pose`.
 Only the driving odometry passes through the fault injector, so an odometry
 fault cannot remove cones from the synthetic sensor's input scene.
 Only the selected cloud owns `/lhr/lidar/points`; the GPU comparison moves to
@@ -459,6 +555,8 @@ The following typed startup arguments affect only `lidar_source:=mid360`:
 | `mid360_return_profile` | `baseline` (`acceptance_overcast` is an empirical profile) |
 | `mid360_mount_x_m`, `_y_m`, `_z_m` | vehicle YAML, currently `(0.609, 0, 1.06)` m in `base_link` |
 | `mid360_mount_roll_rad`, `_pitch_rad`, `_yaw_rad` | vehicle YAML, currently `(π, 0.1222, 0)`: upside down, 7° nose down |
+| `mid360_self_occlusion` | `surface`: a beam that meets the car returns the car's surface, as the real sensor does. `drop` returns nothing, and `none` passes through the car. See [self-occlusion](../lhr_lidar_sim/README.md#self-occlusion) |
+| `mid360_self_occlusion_driver` | `false`. `true` also occludes with the seated driver from `lhr_vehicle`'s parts |
 
 For example, `mid360_range_noise_std_m:=0 mid360_max_range_m:=30` starts the
 caster with ideal ranges limited to 30 m. The noise default shares the GPU
@@ -484,14 +582,16 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar lidar_source:=mid
 ```
 
 These arguments are for mount studies. The as-built mount goes in
-`vehicle.yaml` once the bracket exists. The caster does not model the car's own
-body, so a mount behind the nose sees the near field the real car hides.
+`vehicle.yaml` once the bracket exists. The caster models the car's own body
+with a per-beam mask cast from the CAD parts at startup
+([self-occlusion](../lhr_lidar_sim/README.md#self-occlusion)), and a moved
+mount gets its own mask.
 
 World mode exposes no motion-distortion or clutter launch controls: scans are
 snapshots with no synthetic clutter. The internal world path follows `world`; the
 0.1 m sensor minimum is fixed. Study those alternatives in marker mode instead.
 
-On Wayland with X11 available, Gazebo/RViz select `xcb` unless another backend
+On Wayland with X11 available, Gazebo selects `xcb` unless another backend
 is explicitly chosen. Gazebo uses the packaged Fontconfig configuration;
 an explicit `FONTCONFIG_FILE` takes precedence. These overrides are scoped
 to the launched processes. The packaged font configuration caches under the
@@ -543,7 +643,9 @@ mission and pairing width.
 the cones trackgen publishes for its style and seed, so regenerate after
 changing a generator. The acceleration course is a fixed rules layout with
 4.9 m clear between cone bases, staged with the nose 0.30 m behind the
-start line. `track_style:=acceleration` always runs the acceleration
+start line. The nose is the front of `vehicle.yaml`'s
+[body box](../lhr_vehicle/README.md#body-box), so regenerate the
+acceleration and skidpad worlds after the box changes. `track_style:=acceleration` always runs the acceleration
 mission, whatever `mission:=` says, and `mission:=acceleration` on another
 track fails the launch: the course only completes under its own mission.
 It pairs cones at the course's 5.13 m center spacing, and the mission
@@ -671,7 +773,7 @@ than being its own argument: without `safety_node` there is no heartbeat.
 
 ## Visual check
 
-In RViz, inferred left cones are blue, inferred right cones are yellow, and
+In Foxglove, inferred left cones are blue, inferred right cones are yellow, and
 cones awaiting evidence are orange. During a sharp turn:
 
 1. each physical cone should have one marker;
@@ -729,7 +831,7 @@ simulation pose, above the main hoop at (0.625, 0, 1.150) m in `base_link`
 and 5° nose down. The LiDAR remains at (0.609, 0, 1.06) m; mount and
 optics still await measurement and physical device calibration.
 
-## Stereo images in ROS/RViz
+## Stereo images in ROS and Foxglove
 
 Enable the camera independently of perception and state estimation:
 
@@ -739,9 +841,9 @@ Enable the camera independently of perception and state estimation:
 ```
 
 `enable_stereo_camera` defaults to `false`. Enabling it selects the stereo
-model, starts a separate lazy image/calibration bridge, publishes the rig's
-static optical transforms, and selects an RViz configuration with left/right
-Image panels. The option
+model, starts a separate lazy image/calibration bridge, and publishes the
+rig's static optical transforms. The master Foxglove layout's Drive tab shows
+both images. The option
 works with both `perception:=sim` / `lidar` and `estimator:=truth` / `ekf`.
 The launch prepends a temporary model resource directory that maps the existing
 `model://fsae_vehicle` URI to `model_stereo.sdf` and the shared meshes. It removes
@@ -762,7 +864,9 @@ Gazebo timestamps and optical frame IDs. Both views are ideal rectified RGB;
 `CameraInfo` describes those rendered intrinsics, with right `P[3] = -fx * B`.
 The static chain is `base_link -> zed2i_link -> left/right camera frames ->
 optical frames` (optical x right, y down, z forward). The mount transform
-continues to attach to the estimator-owned `base_link` in EKF mode.
+continues to attach to the estimator-owned `base_link` in EKF mode. With
+`foxglove:=true` each image also has a `/compressed` copy
+([compressed images](#compressed-images-for-foxglove)).
 
 The 30 Hz configured rate is in simulation time. Software rendering can
 reduce wall-clock throughput. The lazy bridges stop requesting images without
@@ -783,10 +887,10 @@ Opt into labeled blue/yellow/orange candidate regions:
 `enable_camera_color_classifier` defaults to `false` and requires
 `enable_stereo_camera:=true`. It starts `lhr_perception`'s
 `camera_color_classifier` in either perception mode and with either estimator.
-The stereo RViz configuration includes an Image display for
-`/lhr/perception/cone_colors/debug_image`, using Best Effort reliability.
-It receives no frames until classification is enabled. The existing left/right
-camera panels stay available. Add the same display when using a custom config.
+The master Foxglove layout's Perception tab shows
+`/lhr/perception/cone_colors/debug_image` through its `/compressed` copy,
+which `foxglove:=true` publishes. It receives no frames until classification
+is enabled.
 
 All classifier settings are forwarded through launch: `cone_color_min_region_area`
 (integer, default `25`), `cone_color_blue_hsv` (default
@@ -813,10 +917,10 @@ After rebuilding, run:
 `enable_camera_lidar_fusion` defaults to `false`. It requires stereo and
 `perception:=lidar`, works with truth or EKF estimation, and independently
 consumes raw left images, matching CameraInfo, stamped TF, and LiDAR maps.
-It does not require the debug classifier. Enable **CameraFusedCones** in the
-stereo RViz config to display `/lhr/perception/cones_fused`; its default is
-hidden, with reliable/transient-local QoS. Hide the original cone display
-when inspecting the colored markers. In fusion mode the planner reads
+It does not require the debug classifier. The master Foxglove layout's Drive
+and Perception tabs show `/lhr/perception/cones_fused` (reliable,
+transient-local QoS). Hide the original cone topic in the 3D panel when
+inspecting the colored markers. In fusion mode the planner reads
 `/lhr/perception/cones_classified` with color-aware boundary pairing. This
 output prioritizes fresh confirmed camera observations and falls back to
 the current LiDAR side.
@@ -841,6 +945,43 @@ checks and synthetic image/TF/DDS-to-planner integration run in the isolated
 Docker environment. Manual camera-color and autocross/EKF visuals were also
 confirmed; the [validation record](#fusion-planner-validation-2026-11-01) states
 the remaining limits.
+
+### Compressed images for Foxglove
+
+With `foxglove:=true`, each image this launch publishes also gets a
+`sensor_msgs/msg/CompressedImage` copy at `<topic>/compressed`. Those are the
+names the car's ZED wrapper and the recordings use, so the
+[master layout](../../foxglove/README.md#master-layout) works live without
+editing topics. There is no separate argument; the copies follow `foxglove`.
+
+| Raw topic | Copied when |
+| --- | --- |
+| `/lhr/sensor/zed2i/{left,right}/image_rect` | `enable_stereo_camera:=true` |
+| `/lhr/perception/cone_colors/debug_image` | also `enable_camera_color_classifier:=true` |
+
+One `image_transport` `republish` node per topic does the JPEG compression with
+`compressed_image_transport`'s defaults. Jazzy's republish subscribes to its
+raw input only while the copy has a subscriber, and the stereo bridge is lazy
+too, so an image nobody watches costs nothing beyond rendering. On red-mesa
+(2026-12-07) an idle node used 0.1% of a core; with `ros2 topic hz` attached,
+encoding at the 11 to 13 Hz the cameras reached in wall time took 12% to 22%.
+The nodes leave `use_sim_time` off, since following `/clock` (about 900 Hz)
+cost each one 7% while idle. To do the same by hand:
+
+```bash
+ros2 run image_transport republish --ros-args \
+  -p in_transport:=raw -p out_transport:=compressed \
+  -p qos_overrides./lhr/sensor/zed2i/left/image_rect.subscription.reliability:=best_effort \
+  -r in:=/lhr/sensor/zed2i/left/image_rect \
+  -r out/compressed:=/lhr/sensor/zed2i/left/image_rect/compressed
+```
+
+Jazzy takes the transports as parameters, not Humble's positional arguments.
+The compressed plugin advertises `out/compressed`, so that is the name to
+remap. Both sources publish best effort and republish subscribes reliable by
+default, which matches no publisher, hence the QoS override.
+`test/test_foxglove_images.py` pins which branches start which copies and
+checks that every `/compressed` topic in `lhr_master.json` is among them.
 
 ## Stereo validation
 

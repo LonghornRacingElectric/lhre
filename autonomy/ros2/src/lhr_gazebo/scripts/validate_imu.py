@@ -37,7 +37,7 @@ def measure(out, label, enabled, bias, seconds):
 
     node.create_subscription(Imu, '/lhr/imu/data', receive, qos_profile_sensor_data)
     args = ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py',
-            'gui:=false', 'rviz:=false', 'auto_go:=false', 'enable_metrics:=false',
+            'gui:=false', 'auto_go:=false', 'enable_metrics:=false',
             'perception:=sim', 'estimator:=ekf', 'seed:=1',
             f'imu_noise:={str(enabled).lower()}', f'gyro_bias:={bias}']
     (out / f'{label}-args.json').write_text(json.dumps(args, indent=2) + '\n')

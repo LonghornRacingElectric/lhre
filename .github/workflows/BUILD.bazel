@@ -1,0 +1,5 @@
+# Workflows aren't built; tests that pin what they do read them as data.
+exports_files(
+    ["ci.yml"],
+    visibility = ["//tools/ci:__subpackages__"],
+)

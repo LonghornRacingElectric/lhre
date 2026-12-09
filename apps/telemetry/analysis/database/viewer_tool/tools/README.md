@@ -34,3 +34,12 @@ In viewer_tool, the development viewer uses port 3001. Production retains
 Next.js's normal `PORT`/`--port` selection. Hosted users must run this helper
 on their own computer with the viewer origin explicitly allowed; the helper
 running beside a remote server cannot access their local files.
+
+## Gateway preflight
+
+`npm run dev` runs `gateway-preflight.mjs` before it starts Next.js. When the
+default car is Artemis, it reads the repo-root `.env` and calls the query
+gateway's `/v1/signals` with `QUERY_API_TOKEN`. That call needs the token and
+reads no database. If the call fails, the preflight prints the cause and the
+fix. It never stops the viewer. `npm start` does not run it. See
+[Run Artemis on your computer](../README.md#run-artemis-on-your-computer).

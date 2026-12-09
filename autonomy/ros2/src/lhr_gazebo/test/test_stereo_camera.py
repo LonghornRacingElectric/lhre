@@ -82,10 +82,25 @@ def test_stereo_resource_overlay_preserves_model_and_mesh_lookup():
     assert not Path(resource_path).exists()
 
 
+@pytest.mark.parametrize('stereo', [False, True])
+def test_fmu_overlay_serves_every_orion_part_the_rig_draws(stereo):
+    """The FMU models name lhr_vehicle's CAD parts through the overlay (#460)."""
+    from lhr_vehicle.articulation import parts_path
+    with _camera_module().stereo_model_resources(
+            PKG / 'models', external_plant=True, stereo=stereo) as resource_path:
+        model = Path(resource_path) / 'fsae_vehicle'
+        sdf = ET.parse(model / 'model.sdf')
+        uris = [mesh.text for mesh in sdf.findall('.//mesh/uri')]
+        assert any(uri == 'model://fsae_vehicle/orion/body.glb' for uri in uris)
+        for uri in uris:
+            assert (Path(resource_path) / uri.removeprefix('model://')).is_file()
+        assert (model / 'orion').resolve() == parts_path().parent.resolve()
+
+
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('estimator', ['truth', 'ekf'])
 @pytest.mark.parametrize('enabled', [None, 'false', 'true'])
-def test_launch_camera_actions_and_rviz(perception, estimator, enabled, monkeypatch):
+def test_launch_camera_actions(perception, estimator, enabled, monkeypatch):
     """Stereo is independently opt-in and never redirects its TF to truth TF."""
     pytest.importorskip('launch_ros')
     launch = pytest.importorskip('launch')
@@ -93,7 +108,7 @@ def test_launch_camera_actions_and_rviz(perception, estimator, enabled, monkeypa
         DeclareLaunchArgument, ExecuteProcess, RegisterEventHandler, SetEnvironmentVariable,
     )
     from launch.events import Shutdown
-    from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
+    from launch.utilities import perform_substitutions
     from launch_ros.actions import Node
     from launch_ros.utilities import evaluate_parameters
     spec = importlib.util.spec_from_file_location(
@@ -134,37 +149,8 @@ def test_launch_camera_actions_and_rviz(perception, estimator, enabled, monkeypa
         assert params['config_file'] == str(PKG / 'config' / 'ros_gz_stereo_bridge.yaml')
         assert params['use_sim_time'] is True
         assert all(not n._Node__remappings for n in tf_nodes)
-    rviz = next(n for n in nodes if n.node_package == 'rviz2')
-    arguments = [
-        perform_substitutions(context, normalize_to_list_of_substitutions(arg))
-        for arg in rviz._Node__arguments
-    ]
-    assert arguments[-1] == str(PKG / 'config' / (
-        'stereo.rviz' if enabled == 'true' else 'default.rviz'))
     for action in actions:
         if isinstance(action, RegisterEventHandler):
             action.event_handler.handle(Shutdown(reason='test complete'), context)
     # The default noise-free model uses a launch-local overlay in either camera mode.
     assert not Path(resource_path).exists()
-
-
-def test_stereo_rviz_preserves_existing_displays():
-    """Adding image panels must preserve the existing driving visualizations."""
-    path = PKG / 'config' / 'stereo.rviz'
-    assert path.exists()
-    stereo = yaml.safe_load(path.read_text())['Visualization Manager']['Displays']
-    original = yaml.safe_load((PKG / 'config' / 'default.rviz').read_text())
-    images = [d for d in stereo if d['Class'] == 'rviz_default_plugins/Image']
-    fusion_topics = {'/lhr/perception/cones_fused', '/lhr/perception/cones_classified'}
-    fusion_displays = [d for d in stereo if d.get('Topic', {}).get('Value') in fusion_topics]
-    driving = [d for d in stereo if d['Class'] != 'rviz_default_plugins/Image'
-               and d not in fusion_displays]
-    assert {d['Topic']['Value'] for d in fusion_displays} == fusion_topics
-    assert all(d['Enabled'] is False and d['Value'] is False for d in fusion_displays)
-    assert all(d['Topic']['Durability Policy'] == 'Transient Local'
-               and d['Topic']['Reliability Policy'] == 'Reliable' for d in fusion_displays)
-    assert driving == original['Visualization Manager']['Displays']
-    assert [d['Topic']['Value'] for d in images] == [
-        '/lhr/sensor/zed2i/left/image_rect', '/lhr/sensor/zed2i/right/image_rect',
-        '/lhr/perception/cone_colors/debug_image']
-    assert all(d['Topic']['Reliability Policy'] == 'Best Effort' for d in images)

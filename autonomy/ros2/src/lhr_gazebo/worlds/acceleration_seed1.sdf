@@ -46,7 +46,7 @@
           <geometry>
             <plane>
               <normal>0 0 1</normal>
-              <size>200 200</size>
+              <size>320 320</size>
             </plane>
           </geometry>
           <surface>
@@ -59,7 +59,7 @@
           <geometry>
             <plane>
               <normal>0 0 1</normal>
-              <size>200 200</size>
+              <size>320 320</size>
             </plane>
           </geometry>
           <material>
@@ -74,7 +74,7 @@
     <include>
       <uri>model://fsae_vehicle</uri>
       <name>fsae_vehicle</name>
-      <pose>-2.1747 0.0000 0.0000 0 0 0.0000</pose>
+      <pose>-2.8544 0.0000 0.0000 0 0 0.0000</pose>
     </include>
 
     <!-- ===== Cones ===== -->

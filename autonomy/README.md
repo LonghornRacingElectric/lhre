@@ -9,6 +9,7 @@ FSAE driverless stack for Longhorn Racing Electric. The goal: retrofit Orion (th
 | Path | What it is |
 |------|-----------|
 | `ros2/` | The ROS 2 stack. [Setup guide](ros2/GETTING-STARTED.md), [full reference](ros2/README.md) |
+| `ros2/foxglove/` | The team's one Foxglove layout, `lhr_master.json`. Foxglove is the stack's only viewer ([ADR-036](../docs/architecture/036-foxglove-only-viewer.md)); [connect and import the master layout](ros2/foxglove/README.md#viewing-a-run) |
 | `docs/plans/` | Working docs: plans, change logs, roadmap. Context for contributors and AI agents, not onboarding material |
 | `docs/rules/` | FSAE 2026 rules breakdowns relevant to driverless |
 | `testing/` | [Hardware test results](testing/README.md) and the tools that recorded them. Raw data lives in [SharePoint, _VMS_ > Autonomous > Test Data](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data), not git |
