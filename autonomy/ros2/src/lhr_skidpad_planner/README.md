@@ -64,25 +64,16 @@ Phase, lap order, support counts, and fault strings must match exactly.
 
 ## Gate results
 
-The December 6, 2026 skidpad gate ran on HIL with a Quadro M4000.
-The gate used the FMU plant, default safety settings, Mid-360 and stereo fusion.
-The vehicle bundle was `orion-baseline-3` and the BobSim commit was `999dc843`.
+The December 6, 2026 hardware-in-the-loop (HIL) Gazebo gate passed all
+three runs with each planner. The
+[gate and replay report](../../../testing/2026-12-06-skidpad-cpp-port/README.md)
+lists the configuration, per-run scores, parity results, and rerun instructions.
 
-Both planners passed all three runs on the same source revision and seed
-sequence. All six runs stopped 4.60 m past the finish. No run hit a cone
-or left the course.
-
-| Inertial measurement unit seed | C++ max cross-track error (m) | Python max cross-track error (m) |
-| --- | --- | --- |
-| 19 | 0.3461 | 0.3464 |
-| 20 | 0.3500 | 0.3502 |
-| 21 | 0.3490 | 0.3484 |
-
-The worst sensor pose lag was 38 ms for both planners.
-All six gate recordings included the fused cones topic.
-The replay compared 11,492 outputs with zero differences outside tolerance.
-The maximum path coordinate difference was 1.68 nm.
-Orin timing is pending.
+The crossing cone on each side lies on its own inner ring and the opposite
+outer ring. With noise-free cones, floating-point rounding can select a
+different ring and change the support counts. See
+[#476](https://github.com/LonghornRacingElectric/lhre/issues/476) for the shared
+tie-break follow-up.
 
 ## Measure execution time
 

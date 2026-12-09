@@ -1,0 +1,7 @@
+planner,imu_seed,passed,stop_after_finish_m,off_course_events,cone_hits,max_cross_track_error_m,max_ekf_error_m,max_pose_lag_s,finish_gap_m
+cpp,19,true,4.60,0,0,0.3461,0.1009,0.038,0.29
+cpp,20,true,4.60,0,0,0.3500,0.1104,0.038,0.29
+cpp,21,true,4.60,0,0,0.3490,0.1033,0.038,0.29
+python,19,true,4.60,0,0,0.3464,0.1009,0.038,0.29
+python,20,true,4.60,0,0,0.3502,0.1105,0.038,0.29
+python,21,true,4.60,0,0,0.3484,0.1044,0.037,0.29

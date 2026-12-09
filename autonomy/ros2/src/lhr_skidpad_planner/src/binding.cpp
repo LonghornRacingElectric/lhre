@@ -89,6 +89,26 @@ PlannerConfig config_from(const py::dict & values)
 PYBIND11_MODULE(lhr_skidpad_planner_core, module)
 {
   using namespace lhr_skidpad_planner;
+  py::module_::import("lhr_mission_manager_core");
+  py::class_<SkidpadRoute>(module, "SkidpadRoute")
+    .def(
+      py::init<double, double, double, double>(), py::arg("start_y"), py::arg("exit_y"),
+      py::arg("max_cte"), py::arg("spacing") = 0.2)
+    .def(
+      "update",
+      [](SkidpadRoute & self, double x, double y, double yaw) { self.update({x, y, yaw}); })
+    .def(
+      "window",
+      [](const SkidpadRoute & self, double ahead, double behind) {
+        return points_array(self.window(ahead, behind));
+      },
+      py::arg("ahead"), py::arg("behind") = 0.5)
+    .def_property_readonly("label", &SkidpadRoute::label)
+    .def_property_readonly("done", &SkidpadRoute::done)
+    .def_property_readonly("laps", &SkidpadRoute::laps, py::return_value_policy::reference_internal)
+    .def_property_readonly("cte", &SkidpadRoute::cte)
+    .def_property_readonly("fault", &SkidpadRoute::fault);
+
   py::class_<SkidpadCore>(module, "SkidpadCore")
     .def(py::init([](const py::dict & values) { return SkidpadCore(config_from(values)); }))
     .def(
