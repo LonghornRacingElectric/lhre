@@ -15,12 +15,9 @@ table inet gha_egress {
 		meta skuid != @UID@ accept
 		# Replies on connections that were allowed when they opened.
 		ct state established,related accept
-		# Its only local services: systemd-resolved's stub, and the CI image
-		# registry (setup.sh), which rootless Docker's daemon pulls from over
-		# hil's loopback (the daemon keeps the host's network; its containers
-		# don't).
+		# Its only local service: systemd-resolved's stub. The job's image
+		# comes from GHCR, over the internet.
 		oifname "lo" ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
-		oifname "lo" ip daddr 127.0.0.1 tcp dport 5000 accept
 		oifname "lo" reject with icmpx admin-prohibited
 		oifname "tailscale0" reject with icmpx admin-prohibited
 		meta nfproto ipv6 reject with icmpx admin-prohibited

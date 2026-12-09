@@ -50,6 +50,7 @@ nav:
       - Prebuilt protoc: tools/protoc/README.md
       - CI Helpers: tools/ci/README.md
       - CI Runner on hil: tools/ci/hil/README.md
+      - Autonomy CI Image: tools/ci/autonomy_image/README.md
       - Docs Check: tools/docs_check/README.md
       - Docs Nav Hook: tools/docs/README.md
   - Autonomy:

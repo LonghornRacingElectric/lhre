@@ -165,7 +165,9 @@ It runs on every PR, in the merge queue, on every push to `main`, weekly,
 and by hand. The
 other workflows do not gate merges: `docs.yml` publishes the site,
 `simulation.yml` and `simulation-next.yml` run scheduled simulation jobs,
-and `pr-conflicts.yml` labels conflicted PRs. `codeql.yml` runs CodeQL
+`pr-conflicts.yml` labels conflicted PRs, and `autonomy-image.yml` builds
+the image that the autonomy jobs run in
+([tools/ci/autonomy_image](tools/ci/autonomy_image/README.md)). `codeql.yml` runs CodeQL
 code scanning on every PR in two jobs, `CodeQL scan` and
 `CodeQL scan (C/C++)`. Its alerts show on the PR in the `CodeQL` check.
 C/C++ needs its own job because it uses `build-mode: none`, and that

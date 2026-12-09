@@ -7,14 +7,17 @@ The self-hosted runner on hil that runs the autonomy job has its own
 runbook: [hil/README.md](hil/README.md). `Changes` also runs
 `hil/route.py`, which sets its `autonomy_hil` output: whether that runner
 takes the job (runbook, "Automatic fallback"). The other four autonomy
-jobs never use hil.
+jobs never use hil. The image that all five autonomy jobs run in has its
+own page: [autonomy_image/README.md](autonomy_image/README.md).
 
 ## The autonomy jobs
 
-An autonomy change runs five jobs at the same time. Each job installs the
-dependencies with `rosdep`, and each job except Autonomy clang-tidy
-fetches BobSim. On GitHub's runner, all five use the same pinned
-`ros:jazzy-ros-base` image.
+An autonomy change runs five jobs at the same time. All five run in the
+[autonomy CI image](autonomy_image/README.md), on either runner. `ci.yml`
+pins it by digest, and the image already has every `rosdep` dependency. Each job still runs its install step,
+`autonomy_image/install_deps.sh`, which installs only what a PR added
+since the image was built. Each job except Autonomy clang-tidy fetches
+BobSim.
 
 | Job | Runner | Steps |
 | --- | ------ | ----- |
@@ -146,10 +149,14 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
 | `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/` |
+| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh` |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |
+
+Every autonomy job runs `install_deps.sh`, so a change to it runs them.
+The image's other files change no job until a PR moves the pin in
+`ci.yml`, and that PR runs every area.
 
 VCU changes also select the Telemetry job. Its native integration test runs
 actual VCU firmware output through BEVO and the server stack.

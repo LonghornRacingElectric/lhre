@@ -24,7 +24,8 @@ AREAS = {
     "sim": r"simulation/|vehicle/|\.gitmodules$",
     "runner": r"apps/job_runner/",
     "car": r"vehicle/|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$",
-    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/",
+    # Every autonomy job runs the image's install script.
+    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
     "docs": r".*\.md$|docs/|tools/docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
     "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",

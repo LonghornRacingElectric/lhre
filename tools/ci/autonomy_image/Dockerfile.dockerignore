@@ -1,0 +1,10 @@
+# The build context of the autonomy CI image: the install script and the
+# workspace's package.xml files, and nothing else. rosdep also obeys the
+# ignore markers, so they come too, and the image sees the packages that
+# colcon and the jobs see.
+*
+!tools/ci/autonomy_image/install_deps.sh
+!autonomy/ros2/src/**/package.xml
+!autonomy/ros2/src/**/COLCON_IGNORE
+!autonomy/ros2/src/**/AMENT_IGNORE
+!autonomy/ros2/src/**/CATKIN_IGNORE

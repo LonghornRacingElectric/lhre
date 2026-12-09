@@ -24,6 +24,9 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  # The autonomy jobs pull their image from GHCR with this token, which also
+  # works while the package is private (tools/ci/autonomy_image/README.md).
+  packages: read
 
 # A new push to a PR cancels that PR's older run. Every other run gets its
 # own group, so no queue, push, schedule or manual run is dropped. A queue
@@ -520,13 +523,17 @@ jobs:
     # Twice the slowest run seen on GitHub's runner; a hung job shouldn't hold
     # hil's runner longer than that.
     timeout-minutes: 40
-    # Pinned by digest so a new upstream image can't change a PR's result
-    # without a commit here. To update, take the jazzy-ros-base digest from
-    # Docker Hub and bump it in its own PR (autonomy/ros2/README.md), here and
-    # in tools/ci/hil/ci.Dockerfile, which builds hil's image from the same
-    # digest with the dependencies installed (//tools/ci/hil:hil_test checks).
+    # The autonomy CI image: ros:jazzy-ros-base with every rosdep dependency
+    # installed, on hil and on GitHub's runner. Pinned by digest, so only a
+    # commit here changes what a job starts from. Every autonomy job pins the
+    # same digest (//tools/ci/autonomy_image:image_test checks).
+    # tools/ci/autonomy_image/README.md says how to rebuild it and move the
+    # pin.
     container:
-      image: ${{ needs.changes.outputs.autonomy_hil == 'true' && 'localhost:5000/lhr-autonomy-ci:3' || 'ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698' }}
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
       # GCC 13's TSan runtime won't start under high mmap randomization
       # unless the tests run with ASLR off (setarch -R), and Docker's default
       # seccomp profile refuses that: TSan started 0 to 3 times in 10 on
@@ -559,35 +566,26 @@ jobs:
           echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
           echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
 
-      # hil's image has ccache; the plain ROS image doesn't, so this is a no-op
-      # on GitHub's runner. Paths are the same every job, so hits carry over.
-      - name: Use ccache if the image has it
+      # The image has ccache everywhere, but only hil keeps its store between
+      # jobs. On GitHub's runner the store starts empty, and ccache would only
+      # add its hashing time. Paths are the same every job, so hits carry over.
+      - name: Use ccache on hil
+        if: ${{ needs.changes.outputs.autonomy_hil == 'true' }}
         run: |
-          if command -v ccache > /dev/null; then
-            {
-              echo "CCACHE_DIR=/ccache"
-              echo "CCACHE_MAXSIZE=10G"
-              echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
-              echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
-            } >> "$GITHUB_ENV"
-            ccache --zero-stats > /dev/null
-          fi
+          {
+            echo "CCACHE_DIR=/ccache"
+            echo "CCACHE_MAXSIZE=10G"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          ccache --zero-stats > /dev/null
 
       # Dependencies come from each package.xml, so declaring one there is
-      # enough. Skip Gazebo runtime packages; CI does not launch a simulator.
-      # The pose-follower tests need ros_gz_interfaces messages and services.
-      # `rosdep update` pulls half a dozen YAML files from GitHub and fails
-      # the whole command on one reset connection, hence the retries.
+      # enough. The image has all of them, so in a current image this finds
+      # nothing to install, uses no network and takes about 1 s. A dependency
+      # that a PR adds before the image is rebuilt is installed here.
       - name: Install dependencies
-        run: |
-          apt-get update
-          for attempt in 1 2 3; do
-            rosdep update --rosdistro jazzy && break
-            echo "rosdep update failed (attempt $attempt), retrying"
-            sleep 10
-          done
-          rosdep install --from-paths src --ignore-src -y \
-            --skip-keys "ros_gz_sim ros_gz_bridge"
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
 
       - name: Build
         run: |
@@ -609,7 +607,7 @@ jobs:
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: |
           colcon test-result --verbose
-          if command -v ccache > /dev/null; then ccache --show-stats; fi
+          if [ -n "${CCACHE_DIR:-}" ]; then ccache --show-stats; fi
 
   # The autonomy C++ packages again, under ASan with UBSan and under TSan,
   # which can't share a build with ASan. Same script as locally
@@ -634,11 +632,14 @@ jobs:
     runs-on: ubuntu-latest
     # Install, build and the old two-mode step took up to 19 minutes together.
     timeout-minutes: 30
-    # The autonomy job's image on GitHub's runner, by the same digest
-    # (//tools/ci/hil:hil_test checks). seccomp is unconfined for the same
-    # reason as there: TSan needs the tests to run with ASLR off.
+    # The autonomy job's image, by the same digest
+    # (//tools/ci/autonomy_image:image_test checks). seccomp is unconfined for
+    # the same reason as there: TSan needs the tests to run with ASLR off.
     container:
-      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
       options: --security-opt seccomp=unconfined
     defaults:
       run:
@@ -662,15 +663,7 @@ jobs:
 
       # As in the autonomy job.
       - name: Install dependencies
-        run: |
-          apt-get update
-          for attempt in 1 2 3; do
-            rosdep update --rosdistro jazzy && break
-            echo "rosdep update failed (attempt $attempt), retrying"
-            sleep 10
-          done
-          rosdep install --from-paths src --ignore-src -y \
-            --skip-keys "ros_gz_sim ros_gz_bridge"
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
 
       # sanitize.sh rebuilds the packages it selects on top of a normal
       # install, and tests them there: lhr_cpp and the CMake packages that
@@ -708,10 +701,13 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The autonomy job's image on GitHub's runner, by the same digest
-    # (//tools/ci/hil:hil_test checks).
+    # The autonomy job's image, by the same digest
+    # (//tools/ci/autonomy_image:image_test checks).
     container:
-      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
         shell: bash
@@ -732,15 +728,7 @@ jobs:
 
       # As in the autonomy job.
       - name: Install dependencies
-        run: |
-          apt-get update
-          for attempt in 1 2 3; do
-            rosdep update --rosdistro jazzy && break
-            echo "rosdep update failed (attempt $attempt), retrying"
-            sleep 10
-          done
-          rosdep install --from-paths src --ignore-src -y \
-            --skip-keys "ros_gz_sim ros_gz_bridge"
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
 
       - name: Build
         run: |
@@ -776,10 +764,13 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The autonomy job's image on GitHub's runner, by the same digest
-    # (//tools/ci/hil:hil_test checks).
+    # The autonomy job's image, by the same digest
+    # (//tools/ci/autonomy_image:image_test checks).
     container:
-      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
         shell: bash
@@ -789,15 +780,7 @@ jobs:
 
       # As in the autonomy job.
       - name: Install dependencies
-        run: |
-          apt-get update
-          for attempt in 1 2 3; do
-            rosdep update --rosdistro jazzy && break
-            echo "rosdep update failed (attempt $attempt), retrying"
-            sleep 10
-          done
-          rosdep install --from-paths src --ignore-src -y \
-            --skip-keys "ros_gz_sim ros_gz_bridge"
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
 
       # The C++ packages, as the sanitizer jobs select them: lhr_cpp and the
       # CMake packages that depend on it directly, as sanitize.sh --list
