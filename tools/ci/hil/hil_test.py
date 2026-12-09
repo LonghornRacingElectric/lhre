@@ -94,8 +94,18 @@ class RouteTest(unittest.TestCase):
     """route.py: hil only when nothing argues against it."""
 
     def test_online_hil_runner_means_hil(self):
-        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+        for event in ("pull_request", "merge_group", "push", "schedule", "workflow_dispatch"):
             self.assertTrue(decide(event=event, head_repo=REPO if event == "pull_request" else ""), event)
+
+    def test_merge_queue_runs_follow_the_runner_like_a_branch_pr(self):
+        # A queue run has no pull_request, so HEAD_REPO is empty. It comes
+        # from a branch of this repo after an approval, even for a fork PR,
+        # so an empty head repo must not read as a fork here.
+        self.assertTrue(decide(event="merge_group", head_repo=""))
+        self.assertTrue(decide(event="merge_group", head_repo="", override="hil", fetch=None))
+        self.assertFalse(decide(event="merge_group", head_repo="", override="github"))
+        self.assertFalse(decide(event="merge_group", head_repo="", fetch=None))
+        self.assertFalse(decide(event="merge_group", head_repo="", fetch=runners(("hil", "offline", ["hil"]))))
 
     def test_fork_prs_never_run_on_hil(self):
         # Not even when the variable asks for hil: a fork's workflow is its own.

@@ -25,7 +25,9 @@ TIMEOUT_S = 10
 def route(*, override, event, head_repo, repo, runners):
     """(on_hil, reason). `runners` returns the runners API's JSON, or is None without a token."""
     # A fork's workflow file is the fork's own, so its code never reaches hil,
-    # whatever the variable says.
+    # whatever the variable says. Only a pull_request run can be a fork's. A
+    # merge queue run (merge_group) has no head repo: it comes from a branch
+    # of this repo after its PR got an approval, a fork PR's too.
     if event == "pull_request" and head_repo != repo:
         return False, "fork PR"
     if override == "hil":
