@@ -73,9 +73,9 @@ jobs:
         run: |
           docker run --rm -e HOME=/github/home -v "$PWD/autonomy/ros2/src:/src:ro" \
             "$IMAGE:sha-$REVISION" bash -c 'time lhr-install-deps --check /src && ccache --version | head -n 1'
-          size=$(docker image inspect --format '{{.Size}}' "$IMAGE:sha-$REVISION")
-          echo "IMAGE_SIZE=$size" >> "$GITHUB_ENV"
-          echo "Unpacked size: $((size / 1000000)) MB"
+          unpacked=$(docker run --rm "$IMAGE:sha-$REVISION" du -smx / | cut -f1)
+          echo "UNPACKED_MB=$unpacked" >> "$GITHUB_ENV"
+          echo "Unpacked size: $unpacked MB"
 
       - name: Push the image
         if: github.event_name != 'pull_request'
@@ -115,7 +115,7 @@ jobs:
             echo "### Autonomy CI image"
             echo
             echo "Pushed \`$IMAGE@$DIGEST\`, built from $REVISION."
-            echo "Size: $((IMAGE_SIZE / 1000000)) MB unpacked, $((COMPRESSED_SIZE / 1000000)) MB to download."
+            echo "Size: $((COMPRESSED_SIZE / 1000000)) MB to download, $UNPACKED_MB MB unpacked."
             echo
             if [ "$pinned" = "$DIGEST" ]; then
               echo "ci.yml already pins this image."

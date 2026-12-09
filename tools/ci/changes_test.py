@@ -104,6 +104,13 @@ class AreasTest(unittest.TestCase):
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
 
+    def test_image_install_script_runs_the_autonomy_jobs(self):
+        # Every autonomy job runs it. The image's other files change no job
+        # until ci.yml's pin moves, and a change to ci.yml runs everything.
+        self.assertEqual(on(["tools/ci/autonomy_image/install_deps.sh"]), {"bazel", "autonomy"})
+        self.assertEqual(on(["tools/ci/autonomy_image/Dockerfile"]), {"bazel"})
+        self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
+
     def test_vehicle_runs_sim_car_and_autonomy(self):
         self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
 
