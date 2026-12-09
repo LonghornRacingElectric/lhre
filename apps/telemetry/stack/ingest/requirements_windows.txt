@@ -24,7 +24,7 @@ psycopg2-binary==2.9.9
     # via -r telemetry/stack/ingest/requirements.txt
 python-dateutil==2.9.0.post0
     # via pandas
-python-dotenv==1.1.1
+python-dotenv==1.2.2
     # via -r telemetry/stack/ingest/requirements.txt
 pytz==2025.2
     # via pandas
