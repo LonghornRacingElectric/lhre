@@ -1,3 +1,15 @@
+---
+campaign:
+  question: >-
+    Does the perception stack run on the live Mid-360 and ZED 2i on jet-sone
+    and meet the #358 and #359 Bench Prep lines?
+  status: >-
+    Kit for live sessions (launch, recorder, scorer). 12/6: both sensors and
+    the stack ran live on jet-sone, nothing recorded or scored. Dry run on a
+    10/4 recording: the LiDAR path works, and the latency p95 line reads
+    UNSURE until the detector tags its scan
+  data: Upload pending
+---
 # Bench session: live Mid-360 and ZED 2i on the Orin
 
 **Owner: Celina (perception).** This folder is the kit for a live sensor

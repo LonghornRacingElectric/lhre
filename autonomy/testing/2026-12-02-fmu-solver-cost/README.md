@@ -1,3 +1,16 @@
+---
+campaign:
+  question: >-
+    Where does the FMU plant's solve time go: input jumps, CVODE's Jacobian,
+    compile flags, the CPU?
+  status: >-
+    Commands that change every step make CVODE crawl (88 internal steps per 20
+    ms step); holding them cuts the solve 4.3x, about half of it the jumps.
+    The Jacobian is hard-coded dense in OpenModelica 1.27.1, compile flags
+    change nothing, and half the CPU goes to one linear system. Same solver
+    work on x86 and ARM; the solve is instruction-fetch bound
+  table: simulator-validation
+---
 # FMU solver cost, 2026-12-02
 
 ## Question

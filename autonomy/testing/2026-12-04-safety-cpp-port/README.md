@@ -1,3 +1,15 @@
+---
+campaign:
+  question: >-
+    Does the C++ `safety_node` decide exactly what Python does on recordings,
+    pass the gate and trip every fault case, and what does it cost on the
+    Orin?
+  status: >-
+    Identical decisions on every recording (184 runs on x86, 14 on the Orin, 0
+    ticks differ). C++ and Python both pass the gate 21 of 21 and the fault
+    matrix 71 of 71. On the Orin the C++ node uses 12x less CPU per input
+  table: simulator-validation
+---
 # safety_node C++ port: parity, gate, faults and timing (2026-12-04)
 
 ## Question

@@ -1,3 +1,16 @@
+---
+campaign:
+  question: >-
+    Does the C++ `mission_manager` decide exactly what Python does on
+    recordings, pass the gate and the fault matrix, and what does it cost on
+    the Orin?
+  status: >-
+    Identical decisions on every recording (113 runs on x86, 11 on the Orin, 0
+    ticks differ). C++: gate 21 of 21, fault matrix 71 of 71. Python on the
+    same commit: gate 21 of 21. On the Orin the C++ node uses 10 to 11x less
+    CPU per input
+  table: simulator-validation
+---
 # mission_manager C++ port: parity, gate, faults and timing (2026-12-05)
 
 PR [#398](https://github.com/LonghornRacingElectric/lhre/pull/398) ports
