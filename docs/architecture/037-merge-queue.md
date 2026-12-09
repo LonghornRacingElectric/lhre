@@ -43,6 +43,7 @@ the new event:
 | `Changes` job | Lists the files from `merge_group.base_sha` (the merge group's parent commit) to `merge_group.head_sha` through the compare API, as a push does. 300 files or more runs everything. |
 | Bundle check in `Simulation fast checks` | Runs `make check-vehicle` against `merge_group.base_sha`. That commit has every PR merged since this PR's own run, so a `bundle_id` that one of them took fails in the queue, not on main. |
 | Wire compatibility in `Telemetry` | The baseline is `merge_group.base_sha`. |
+| Autonomy runner (`autonomy_hil`, `tools/ci/hil/route.py`) | As for a push: hil's runner when it is online, else GitHub's. `HEAD_REPO` is empty, and only a `pull_request` run can be a fork's. A fork PR's queue run can run on hil too, because it has an approval. |
 | Telemetry secrets check (`FORK`) | Empty. The merge group branch is in this repo, so the run gets the secrets, and a missing secret fails it. |
 | Changed-line coverage | PR runs only. It gates nothing. |
 | `Publish telemetry releases to GHCR` | Never runs: it needs a manual run with `publish` checked. Promotion also needs `github.ref_name` to be the deploy branch, and a queue ref is `gh-readonly-queue/main/...`. |
@@ -223,7 +224,8 @@ only its own PR, because the entries ahead have their own runs.
   merge group branch is in this repo. Every file that CI builds or runs
   comes from the PR, `ci.yml` included, so it can change the job
   permissions. The BuildBuddy key in that run can also write the remote
-  cache that main reads. Review every such file in a fork PR before you
+  cache that main reads, and the autonomy job can run on hil's
+  self-hosted runner. Review every such file in a fork PR before you
   approve it. The PR gets the same secrets on main after it merges, so the
   queue adds little new exposure.
 - An unapproved PR cannot use the queue. Admins merge it directly, without

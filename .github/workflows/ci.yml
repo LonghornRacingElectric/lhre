@@ -54,9 +54,11 @@ jobs:
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
       # Whether the autonomy job runs on hil's self-hosted runner: when hil's
-      # runner is online, for pushes, schedules, manual runs and PRs from
-      # branches of this repo. Fork PRs, whose code nobody here has reviewed
-      # yet, never run there. The AUTONOMY_RUNNER variable overrides the
+      # runner is online, for pushes, schedules, manual runs, merge queue
+      # runs and PRs from branches of this repo. Fork PRs, whose code nobody
+      # here has reviewed yet, never run there. A queue run comes from a
+      # branch of this repo after its PR got an approval, so it can run
+      # there, a fork PR's too. The AUTONOMY_RUNNER variable overrides the
       # check. Any doubt means GitHub's runner. tools/ci/hil/route.py
       # decides, and tools/ci/hil/README.md explains.
       autonomy_hil: ${{ steps.runner.outputs.autonomy_hil }}

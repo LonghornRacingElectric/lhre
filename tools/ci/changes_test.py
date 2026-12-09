@@ -3,13 +3,31 @@ that should have caught something, so each skip here is deliberate."""
 
 import contextlib
 import io
+import pathlib
+import re
 import unittest
 from unittest import mock
 
 from tools.ci import changes
 
+try:
+    from runfiles import Runfiles
+except ImportError:  # python3 -m unittest from the repo root, without Bazel
+    Runfiles = None
+
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
 ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "bevo", "docs", "telemetry", "viewer"}
+# Triggers whose Changes run passes --everything, so they skip no job.
+EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
+
+
+def ci_yml():
+    """ci.yml as text (no YAML parser in this Bazel env)."""
+    if Runfiles is None:
+        path = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    else:
+        path = Runfiles.Create().Rlocation("_main/.github/workflows/ci.yml")
+    return pathlib.Path(path).read_text(encoding="utf-8")
 
 
 def on(paths, event="pull_request", everything=False):
@@ -134,6 +152,29 @@ class EventTest(unittest.TestCase):
 
     def test_schedule_with_a_list_still_leaves_four_post_out(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"], event="schedule"), ALL_AREAS - {"car"})
+
+
+class WorkflowTest(unittest.TestCase):
+    """How ci.yml's triggers and its Changes job match PATH_GATED_EVENTS."""
+
+    def setUp(self):
+        text = ci_yml()
+        triggers = re.search(r"^on:\n(.*?)^\S", text, re.MULTILINE | re.DOTALL).group(1)
+        self.triggers = set(re.findall(r"^  ([a-z_]+):", triggers, re.MULTILINE))
+        case = re.search(r'case "\$EVENT" in\n(.*?)\n\s*esac', text, re.DOTALL).group(1)
+        self.listed = {e for branch in re.findall(r"^\s*([a-z_|]+)\)", case, re.MULTILINE) for e in branch.split("|")}
+
+    def test_merge_queue_trigger_is_on(self):
+        # Without it the required check never reports in the queue, and the
+        # queue drops every PR at its timeout.
+        self.assertIn("merge_group", self.triggers)
+
+    def test_every_trigger_is_path_gated_or_runs_everything(self):
+        # A new trigger needs a decision: list its files or run everything.
+        self.assertEqual(self.triggers - changes.PATH_GATED_EVENTS - EVERYTHING_EVENTS, set())
+
+    def test_changes_lists_files_for_exactly_the_path_gated_events(self):
+        self.assertEqual(self.listed, changes.PATH_GATED_EVENTS)
 
 
 class MainTest(unittest.TestCase):

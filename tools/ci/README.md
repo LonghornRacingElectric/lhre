@@ -50,7 +50,11 @@ path-gated job skips only when its area is `false`.
 Only the events in `PATH_GATED_EVENTS` (`pull_request`, `push`,
 `merge_group`) can skip a job. Any other event runs every area, even with
 a file list. A new trigger in `ci.yml` skips nothing until you add it there
-and add a case to `changes_test.py`.
+and add a case to `changes_test.py`. That test also reads `ci.yml`. It
+fails if the `merge_group` trigger is gone, if a trigger is neither
+path-gated nor in its run-everything list (`schedule`,
+`workflow_dispatch`), or if the `Changes` job lists files for a different
+set of events than `PATH_GATED_EVENTS`.
 
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
