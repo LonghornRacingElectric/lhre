@@ -230,6 +230,14 @@ Dependencies are installed from each package's `package.xml` with `rosdep`,
 so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
 nothing there launches a simulator.
 
+`Autonomy (colcon)` tests every package but `lhr_sim_bobsim`, whose three
+BobSim solver tests are the slowest in the workspace. A separate job,
+`Autonomy BobSim tests`, builds `lhr_sim_bobsim` and its dependencies and
+runs its tests. It runs at the same time as `Autonomy (colcon)`, always on
+GitHub's runner, and `All checks passed` needs it too.
+`tools/ci/changes_test.py` checks that each package's tests run in exactly
+one job ([tools/ci](../../tools/ci/README.md#the-autonomy-jobs)).
+
 The job runs on a self-hosted runner on hil, in an image built from the
 same `ros:jazzy-ros-base` with the dependencies already installed and with
 ccache, so most of a run is the tests themselves. Fork PRs, and every run
@@ -270,7 +278,9 @@ checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
 --config .clang-format src/<package>` fixes formatting; see
 [`lhr_cpp`](src/lhr_cpp/README.md#lint). CI also rebuilds them under ASan
 with UBSan and under TSan and runs their gtests again
-(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)). Each
+(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)). The
+script takes `lhr_cpp` and the CMake packages that depend on it directly,
+and no Python package. `scripts/sanitize.sh --list` prints them. Each
 mode is its own job, `Autonomy sanitizers (address,undefined)` and
 `Autonomy sanitizers (thread)`. Both run at the same time as
 `Autonomy (colcon)`, always on GitHub's runner, and `All checks passed`
@@ -283,7 +293,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | Script | Description |
 |--------|-------------|
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
-| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs each mode in its own job ([how](src/lhr_cpp/README.md#sanitizers)). |
+| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. `--list` prints the packages it rebuilds. Run after a build with `install/setup.bash` sourced; CI runs each mode in its own job ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
 | `run_centerline.sh` | Runs only the centerline builder (`lhr_track_builder`). |
@@ -1121,7 +1131,8 @@ The three `boundary_graph` path limits do not apply to its current planners. See
 
 The MVS launcher also accepts `plant:=bobsim` for the optional
 [BobSim 3 DOF plant](src/lhr_sim_bobsim/README.md). CI initializes the pinned
-BobSim submodule and exercises its acceleration, braking and frame conversion.
+BobSim submodule and exercises its acceleration, braking and frame conversion,
+in the `Autonomy BobSim tests` job.
 
 Use the [driving study runner](src/lhr_demo/README.md#repeatable-driving-studies)
 to compare vehicle plants and perception conditions across seeds and speeds.

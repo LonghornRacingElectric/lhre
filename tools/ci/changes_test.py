@@ -42,6 +42,15 @@ def needs(block):
     return {n.strip() for n in line.strip("[]").split(",")}
 
 
+def colcon_tests(block):
+    """The `--packages-*` options of each `colcon test` in a block, as sets."""
+    joined = re.sub(r"\\\n\s*", " ", block)
+    return [
+        {flag: set(names.split()) for flag, names in re.findall(r"(--packages-[a-z-]+)((?: [^-\s]\S*)*)", line)}
+        for line in re.findall(r"colcon test (.+)", joined)
+    ]
+
+
 def on(paths, event="pull_request", everything=False):
     """The areas that run, as a set."""
     return {a for a, v in changes.classify(paths, event, everything).items() if v}
@@ -203,14 +212,37 @@ class JobsTest(unittest.TestCase):
     def test_publish_waits_for_every_check(self):
         self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
 
-    def test_sanitizers_run_exactly_when_the_autonomy_job_runs(self):
-        # They moved out of the autonomy job. A different gate would skip
-        # them on a change that runs it.
-        autonomy, sanitizers = self.jobs["autonomy"], self.jobs["autonomy-sanitizers"]
-        self.assertEqual(needs(sanitizers), {"changes"})
+    def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
+        # The sanitizers and lhr_sim_bobsim's tests moved out of the autonomy
+        # job. A different gate would skip them on a change that runs it.
+        autonomy = self.jobs["autonomy"]
         gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
-        self.assertEqual(gate.search(sanitizers).group(1), gate.search(autonomy).group(1))
-        self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(sanitizers).group(1))
+        for name in ("autonomy-sanitizers", "autonomy-bobsim"):
+            with self.subTest(name):
+                split = self.jobs[name]
+                self.assertEqual(needs(split), {"changes"})
+                self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
+                self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
+
+    def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
+        self.assertEqual(colcon_tests(self.jobs["autonomy"]), [{"--packages-skip": {"lhr_sim_bobsim"}}])
+        self.assertEqual(colcon_tests(self.jobs["autonomy-bobsim"]), [{"--packages-select": {"lhr_sim_bobsim"}}])
+
+    def test_each_autonomy_package_is_tested_by_exactly_one_job(self):
+        # The autonomy job tests the workspace less what it skips. Each other
+        # colcon test selects its packages. Together they must take every
+        # package once: none dropped, none run twice.
+        runs = {name: found for name, block in self.jobs.items() if (found := colcon_tests(block))}
+        (whole,) = runs.pop("autonomy")
+        self.assertLessEqual(set(whole), {"--packages-skip"})
+        selected = []
+        for name, found in runs.items():
+            for options in found:
+                self.assertEqual(set(options), {"--packages-select"}, name)
+                selected.append(options["--packages-select"])
+        skipped = whole.get("--packages-skip", set())
+        self.assertEqual(set().union(*selected), skipped)
+        self.assertEqual(sum(map(len, selected)), len(skipped))
 
 
 class MainTest(unittest.TestCase):
