@@ -242,7 +242,8 @@ The image is pinned by digest, so an upstream rebuild of
 `ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
 newer image, read the current digest of the `jazzy-ros-base` tag on
 [Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
-replace the `@sha256:` in the job's `container:` line and in
+replace the `@sha256:` in the `container:` lines of the autonomy job and
+the sanitizer jobs, and in
 [`tools/ci/hil/ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile)
 (a test checks they match), rebuild hil's image under a new tag (runbook),
 and land that alone so a break points at the image. `apt-get` and
@@ -267,9 +268,13 @@ C++ packages also run clang-format and clang-tidy 18 as tests, with the
 configs in `autonomy/ros2/`: ROS 2 style (100 columns, `int * p`) and the
 checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
 --config .clang-format src/<package>` fixes formatting; see
-[`lhr_cpp`](src/lhr_cpp/README.md#lint). CI then rebuilds them under ASan
+[`lhr_cpp`](src/lhr_cpp/README.md#lint). CI also rebuilds them under ASan
 with UBSan and under TSan and runs their gtests again
-(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)).
+(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)). Each
+mode is its own job, `Autonomy sanitizers (address,undefined)` and
+`Autonomy sanitizers (thread)`. Both run at the same time as
+`Autonomy (colcon)`, always on GitHub's runner, and `All checks passed`
+needs them too.
 
 ## Scripts reference
 
@@ -278,7 +283,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | Script | Description |
 |--------|-------------|
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
-| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs both ([how](src/lhr_cpp/README.md#sanitizers)). |
+| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs each mode in its own job ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
 | `run_centerline.sh` | Runs only the centerline builder (`lhr_track_builder`). |

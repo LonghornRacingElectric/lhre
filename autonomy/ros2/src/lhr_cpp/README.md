@@ -120,8 +120,20 @@ scripts/sanitize.sh thread              # TSan: tests labeled core
 The script counts the tests its label selects before running them and fails
 on zero, so a broken label can't pass a mode that tested nothing.
 
-Only gtests run. The bindings can't load a sanitizer runtime into Python, so
-no pytest runs here. TSan runs only the gtests `lhr_add_gtest` labels `core`,
+CI runs each mode in its own job, `Autonomy sanitizers (address,undefined)`
+and `Autonomy sanitizers (thread)`, at the same time as `Autonomy (colcon)`.
+Each job first builds the script's selection and everything it depends on,
+in place of the full `colcon build` (see
+[tools/ci](../../../../tools/ci/README.md#the-autonomy-jobs)).
+
+The script selects `lhr_cpp` and every package that depends on it directly.
+That includes two Python packages, `lhr_demo` and `lhr_gazebo`, which name
+`lhr_cpp` as an `exec_depend`. colcon runs their pytest suites in each pass
+too, outside any sanitizer. On 12/8 `lhr_gazebo`'s took 77 s per pass on
+GitHub's runner.
+
+Only gtests run under a sanitizer. The bindings can't load a sanitizer
+runtime into Python. TSan runs only the gtests `lhr_add_gtest` labels `core`,
 the ones that reach no ROS through what they link: rclcpp and DDS aren't
 built with TSan, so a shell test would show races inside them that aren't
 ours. A core that starts threads is therefore exactly what the TSan pass
@@ -171,10 +183,11 @@ its bug and pass a clean run, so the flags can't silently stop working.
   starting. jet-sone is at 18 and unaffected. For TSan in Docker, start the
   container with `--security-opt seccomp=unconfined`: with it, 5 of 5 runs
   passed in the hil image.
-- **CI's autonomy container runs with seccomp unconfined** for that reason.
-  GitHub's runner randomizes mmap highly, and with the default profile the
-  start check got TSan running only 0 to 3 times in 10 (12/3). The job
-  already has root on a throwaway VM, so the profile protected little there.
+- **CI's autonomy containers run with seccomp unconfined** for that reason:
+  `Autonomy (colcon)`, whose `sanitize_*` tests need it, and both sanitizer
+  jobs. GitHub's runner randomizes mmap highly, and with the default profile
+  the start check got TSan running only 0 to 3 times in 10 (12/3). The jobs
+  already have root on a throwaway VM, so the profile protected little there.
 
 ## Launch switch
 

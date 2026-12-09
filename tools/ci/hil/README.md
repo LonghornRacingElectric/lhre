@@ -38,9 +38,31 @@ builds or runs in a fork PR before you approve it.
 
 The runner takes one job at a time. GitHub is the queue: a second push waits
 for the first job, and a newer push to the same PR cancels the older run.
-Merge queue runs wait in the same line as PR and push runs. A warm job takes
-about 11.5 minutes. So if more than about 9 autonomy jobs wait ahead of a
-queue run, the queue's 120-minute timeout can remove its PR.
+Merge queue runs wait in the same line as PR and push runs. Each run puts
+one job in that line, because the sanitizer jobs never use hil (below). A
+warm job took about 11.5 minutes with the sanitizers in it. Without them it
+should take about 8.5 minutes, the 11.5 less the 183 s sanitizer step. We
+did not measure that. At that rate, if more than about 14 autonomy jobs
+wait ahead of a queue run, the queue's 120-minute timeout can remove its PR.
+
+### The sanitizer jobs never use hil
+
+`Autonomy sanitizers (address,undefined)` and `Autonomy sanitizers
+(thread)` always run on `ubuntu-latest`, whatever `autonomy_hil` says. They
+use the same pinned `ros:jazzy-ros-base` image as the fallback.
+
+- hil's runner takes one job at a time. If the sanitizer jobs followed the
+  autonomy job there, each run would put three jobs in hil's line. They
+  would run one after the other, and each repeats the install and the
+  build, so a run would take longer than the single job did.
+- Queue runs would wait behind three jobs for each run ahead of them, not
+  one.
+- On GitHub's runner the sanitizer jobs start at once, beside the autonomy
+  job. They need no fork rule, since they never run on hil.
+
+The cost is hil's ccache. Each sanitizer job builds from nothing. On 12/7
+the Sanitizers step, both modes, took 356 s on GitHub's runner and 183 s on
+hil with a warm ccache.
 
 ## How long it takes
 
@@ -57,6 +79,10 @@ Measured 12/7, one run each, on idle hil and on GitHub's runner, with
 
 With those tests serial (12/5 and 12/6), the whole job took 22.9 min on hil
 with an empty ccache, 15.5 min warm, and 16.3 to 18.1 min on GitHub.
+
+These times are from before the sanitizers left the job. The Sanitizers row
+is now the two sanitizer jobs, on GitHub's runner only
+([above](#the-sanitizer-jobs-never-use-hil)).
 
 The baked image and ccache take most of install, build and sanitizers off
 the job, and ccache stays warm from job to job. The tests are the rest.
