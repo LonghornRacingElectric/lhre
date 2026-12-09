@@ -57,7 +57,7 @@ Python node) in a built ROS workspace.
 | `mission` | `autocross` | Mission selection |
 | `auto_go` | `true` | Start after the READY hold without an explicit go command |
 | `ready_hold_sec` | `5.0` | Time to hold READY |
-| `status_hz` | `10.0` | Status update rate. The C++ node refuses zero or less, infinity, NaN and rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds (the Python node dies dividing by zero) |
+| `status_hz` | `10.0` | Status update rate. The C++ node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back (the Python node dies dividing by zero) |
 | `require_safety_heartbeat` | `false` | Also wait for `/lhr/safety/heartbeat` before READY |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
 

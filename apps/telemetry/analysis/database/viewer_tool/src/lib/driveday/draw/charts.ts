@@ -39,6 +39,17 @@ export function axisY(g: CanvasRenderingContext2D, pal: Palette, w: number, h: n
   return py;
 }
 
+/** Axis titles, outside the tick labels: vertical on the left, horizontal at the bottom. Text comes from data-y / data-x on the canvas. */
+export function axisTitles(g: CanvasRenderingContext2D, pal: Palette, w: number, h: number, pl: number, pr: number, pt: number, pb: number, xTitle?: string, yTitle?: string) {
+  g.save();
+  g.fillStyle = pal.mute;
+  g.font = "600 10px " + pal.fBody;
+  g.textBaseline = "middle";
+  if (xTitle) { g.textAlign = "center"; g.fillText(xTitle, pl + (w - pl - pr) / 2, h - 7); }
+  if (yTitle) { g.translate(10, pt + (h - pt - pb) / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillText(yTitle, 0, 0); }
+  g.restore();
+}
+
 export interface BarOpts {
   n: number;
   labels?: string[];
@@ -54,7 +65,7 @@ export function barChart(canvas: HTMLCanvasElement, o: BarOpts) {
   if (!c) return;
   const { g, w, h } = c;
   const pal = palette();
-  const pl = 42, pr = 8, pt = 10, pb = 22;
+  const pl = 54, pr = 8, pt = 10, pb = 34;
   const pw = w - pl - pr;
   const up = Array(o.n).fill(0) as number[];
   const dn = Array(o.n).fill(0) as number[];
@@ -115,7 +126,8 @@ export function barChart(canvas: HTMLCanvasElement, o: BarOpts) {
   g.textAlign = "center";
   g.textBaseline = "alphabetic";
   const every = slot < 20 ? 2 : 1;
-  for (let i = 0; i < o.n; i++) if (i % every === 0) g.fillText(o.labels?.[i] ?? String(i + 1), pl + i * slot + slot / 2, h - 6, Math.max(10, slot - 4));
+  for (let i = 0; i < o.n; i++) if (i % every === 0) g.fillText(o.labels?.[i] ?? String(i + 1), pl + i * slot + slot / 2, h - 19, Math.max(10, slot - 4));
+  axisTitles(g, pal, w, h, pl, pr, pt, pb, canvas.dataset.x, canvas.dataset.y);
   chartGeo.set(canvas, { pl, pw, slot, n: o.n });
 }
 
@@ -133,7 +145,7 @@ export function lineTime(p: Player, canvas: HTMLCanvasElement, o: { series: Line
   const { g, w, h } = c;
   const pal = palette();
   const { runs, T0, laps } = p.session;
-  const pl = 42, pr = 8, pt = 10, pb = 22;
+  const pl = 54, pr = 8, pt = 10, pb = 34;
   const pw = w - pl - pr;
   const Tl0 = runs[0].t0;
   const Tl1 = runs[runs.length - 1].t1;
@@ -162,7 +174,7 @@ export function lineTime(p: Player, canvas: HTMLCanvasElement, o: { series: Line
   runs.forEach((l, i) => {
     if (i % 5 === 0) {
       const x = px((l.t0 - Tl0) / 1000);
-      g.fillText(l.name, x, h - 6);
+      g.fillText(l.name, x, h - 19);
       g.strokeStyle = pal.line;
       g.beginPath();
       g.moveTo(x, pt);
@@ -198,6 +210,7 @@ export function lineTime(p: Player, canvas: HTMLCanvasElement, o: { series: Line
     g.lineTo(px(ph), h - pb);
     g.stroke();
   }
+  axisTitles(g, pal, w, h, pl, pr, pt, pb, canvas.dataset.x, canvas.dataset.y);
   chartGeo.set(canvas, { pl, pw, span, t0: Tl0 });
 }
 
@@ -208,7 +221,7 @@ export function drawEnergy(p: Player, canvas: HTMLCanvasElement, m: EnergyModel)
   const { g, w, h } = c;
   const pal = palette();
   const { runs } = p.session;
-  const pl = 42, pr = 10, pt = 14, pb = 24;
+  const pl = 54, pr = 10, pt = 14, pb = 36;
   const pw = w - pl - pr;
   const per = m.perLap;
   const endLap = per ? Math.min(70, runs.length + Math.ceil((m.socNow - m.reserve) / per)) : runs.length;
@@ -222,8 +235,9 @@ export function drawEnergy(p: Player, canvas: HTMLCanvasElement, m: EnergyModel)
   g.textAlign = "center";
   g.textBaseline = "alphabetic";
   g.fillStyle = pal.mute;
-  for (let n = 5; n <= xmax; n += 5) g.fillText(String(n), px(n), h - 7);
-  g.fillText("lap", px(1), h - 7);
+  for (let n = 5; n <= xmax; n += 5) g.fillText(String(n), px(n), h - 20);
+  g.fillText("1", px(1), h - 20);
+  axisTitles(g, pal, w, h, pl, pr, pt, pb, "Lap number", "State of charge (%)");
   g.setLineDash([5, 4]);
   g.lineWidth = 1.2;
   g.strokeStyle = pal.red;

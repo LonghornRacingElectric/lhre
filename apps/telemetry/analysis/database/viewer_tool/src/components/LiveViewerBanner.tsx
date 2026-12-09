@@ -15,6 +15,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useKafkaJSON } from '@/hooks/useKafkaStream';
 import { LiveCar, liveCarLabel, SUPPORTED_LIVE_CARS } from '@/lib/car';
 import { useCarSelection } from '@/lib/carSelection';
+import { NAV_ITEMS } from '@/components/navItems';
 
 
 const LiveViewerBanner = () => {
@@ -100,10 +101,9 @@ const LiveViewerBanner = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className="z-[1001]">
-              <DropdownMenuItem asChild><Link href="/">Home</Link></DropdownMenuItem>
+              {NAV_ITEMS.map((item) => <DropdownMenuItem key={item.label} asChild><Link href={item.href}>{item.label}</Link></DropdownMenuItem>)}
               <DropdownMenuItem asChild><Link href="/driveday">Driveday Page</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href="/tune">Texas Tune</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link href="/dashboards">Grafana</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href="/live-viewer">Live Viewer</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link href="/replay">Replay</Link></DropdownMenuItem>
               <DropdownMenuItem onClick={handleSignOut}>Logout</DropdownMenuItem>

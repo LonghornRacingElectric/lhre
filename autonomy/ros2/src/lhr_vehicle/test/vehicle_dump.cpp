@@ -92,8 +92,11 @@ std::string dump(const lhr_vehicle::Vehicle & v)
                               field("body_length_m", number(v.body_length_m)) + ", " +
                               field("body_width_m", number(v.body_width_m)) + ", " +
                               field("body_height_m", number(v.body_height_m)) + ", " +
+                              field("body_center_x_m", number(v.body_center_x_m)) + ", " +
+                              field("body_center_z_m", number(v.body_center_z_m)) + ", " +
                               field("chassis_z_m", number(v.chassis_z_m)) + ", " +
                               field("chassis_mass_kg", number(v.chassis_mass_kg)) + ", " +
+                              field("chassis_inertia_kg_m2", vec3(v.chassis_inertia_kg_m2)) + ", " +
                               field("wheel_mass_kg", number(v.wheel_mass_kg)) + ", " +
                               field("max_steer_rad", number(v.max_steer_rad)) + ", " +
                               field("max_steer_rate_rad_s", number(v.max_steer_rate_rad_s)) + ", " +
@@ -106,6 +109,8 @@ std::string dump(const lhr_vehicle::Vehicle & v)
   const std::string derived =
     "{" + field("chassis_center_x_m", number(v.chassis_center_x_m())) + ", " +
     field("half_track_m", number(v.half_track_m())) + ", " +
+    field("body_front_x_m", number(v.body_front_x_m())) + ", " +
+    field("body_rear_x_m", number(v.body_rear_x_m())) + ", " +
     field(
       "stereo_camera",
       "{" + field("fx_px", number(c.fx_px())) + ", " + field("fy_px", number(c.fy_px())) + ", " +

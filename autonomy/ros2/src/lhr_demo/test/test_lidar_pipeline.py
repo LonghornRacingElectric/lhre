@@ -187,6 +187,7 @@ def test_estimator_starts_at_resolved_plant_pose(plant):
         assert plant_params[name] == estimator_params[name]
     assert '/lhr/vehicle/odom_truth' in module.RECORDED_TOPICS
     assert '/lhr/sensor/wheel_speeds' in module.RECORDED_TOPICS
+    assert '/lhr/vehicle/joint_states' in module.RECORDED_TOPICS
 
 
 def test_provenance_uses_repository_mount_when_autonomy_mount_has_no_git(tmp_path, monkeypatch):

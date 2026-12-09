@@ -51,8 +51,7 @@ def _vehicle_nose_m() -> float:
     # The source-tree YAML, like generate_vehicle_model.py: an installed
     # copy can predate the edit.
     veh = load_vehicle(os.path.join(vehicle_pkg, 'config', 'vehicle.yaml'))
-    return max(veh.chassis_center_x_m + veh.body_length_m / 2.0,
-               veh.wheelbase_m + veh.wheel_radius_m)
+    return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
 
 
 def _cone_include(model_name: str, instance_name: str,

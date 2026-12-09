@@ -14,5 +14,5 @@ services:
       # ros2/log) land on the host but are Linux-only, so don't use them natively.
       - ../..:/home/ubuntu/autonomy
       - ../../..:/opt/lhr:ro
-    shm_size: "2gb" # RViz/Gazebo rendering needs more than the 64MB default
+    shm_size: "2gb" # Gazebo rendering needs more than the 64MB default
     restart: unless-stopped

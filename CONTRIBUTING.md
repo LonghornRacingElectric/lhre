@@ -21,9 +21,20 @@ everywhere.
   automatically requests the `@LonghornRacingElectric/autonomous` team,
   and the approving review must come from one of its members (code-owner
   review is required). The CI gates and the testing contract (workflows,
-  lint and coverage tooling, `.bazelrc`, `AGENTS.md`, `docs/testing.md`)
-  are owned by `@LonghornRacingElectric/ci-owners`. Paths without an owner
-  can be approved by anyone with write access.
+  lint and coverage tooling, `.bazelrc`, `docs/testing.md`) are owned by
+  `@LonghornRacingElectric/ci-owners`. Paths without an owner can be
+  approved by anyone with write access.
+- GitHub requests code owners from the PR's diff at the time of the
+  request. A stale diff requests teams for files that the PR does not
+  change. Two cases cause most of these false requests:
+  - A stacked PR. The PR below it is squash-merged, and GitHub moves the
+    stacked PR's base to `main`. Its diff then holds the commits of the
+    merged PR again. Open a stacked PR as a draft, because GitHub requests
+    no owners for a draft. When the PR below it merges, run
+    `git rebase --onto origin/main <old-base-branch>` and force-push. Then
+    mark the PR ready for review.
+  - A branch that is far behind its base. Merge or rebase its base in
+    before you open the PR or mark it ready.
 - Repository admins can bypass these rules (the ruleset lists the admin
   role as a bypass actor); every bypass is logged and shown on the PR, so
   use it for stalled reviews, not as the normal path.

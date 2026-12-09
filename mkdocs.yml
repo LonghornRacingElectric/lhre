@@ -39,6 +39,8 @@ nav:
       - ADR-029 Artemis Native Observations: docs/architecture/029-artemis-native-observations.md
       - ADR-030 Coordinated Schema Releases: docs/architecture/030-coordinated-schema-releases.md
       - ADR-031 Shared Query Gateway: docs/architecture/031-shared-query-gateway.md
+      - ADR-035 CI Runner on hil: docs/architecture/035-hil-ci-runner.md
+      - ADR-036 Foxglove Only Viewer: docs/architecture/036-foxglove-only-viewer.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
@@ -77,6 +79,7 @@ nav:
       - Coverage: tools/coverage/README.md
       - Prebuilt protoc: tools/protoc/README.md
       - CI Helpers: tools/ci/README.md
+      - CI Runner on hil: tools/ci/hil/README.md
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
@@ -147,9 +150,11 @@ nav:
           - Jetson Orin Benchmark 2026-12-02: autonomy/testing/2026-12-02-jetson-orin-benchmark/README.md
           - FMU Gate Speed on hil 2026-12-02: autonomy/testing/2026-12-02-fmu-speed-hil/README.md
           - FMU Solver Cost 2026-12-02: autonomy/testing/2026-12-02-fmu-solver-cost/README.md
+          - FMU Real Time 2026-12-03: autonomy/testing/2026-12-03-fmu-realtime/README.md
           - safety_node C++ Port 2026-12-04: autonomy/testing/2026-12-04-safety-cpp-port/README.md
           - mission_manager C++ Port 2026-12-05: autonomy/testing/2026-12-05-mission-cpp-port/README.md
           - Orin Compute Headroom 2026-12-05: autonomy/testing/2026-12-05-orin-headroom/README.md
+          - BEVO Cellular Link 2026-12-08: autonomy/testing/2026-12-08-bevo-cellular/README.md
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md

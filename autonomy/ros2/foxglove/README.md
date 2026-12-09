@@ -1,20 +1,126 @@
 # Foxglove layouts
 
-`lhr_gazebo.json` follows a Gazebo run without RViz: truth and detected cones,
-the fixed reference centerline, planned path, vehicle pose against truth,
-mission state and live metrics. It adapts the Gazebo layout from PR #119
-to the current launch. `lhr_sim.json` remains the kinematic demo's layout.
+| Layout | What it shows |
+| --- | --- |
+| `lhr_gazebo.json` | A single-page Gazebo layout: truth and detected cones, the fixed reference centerline, planned path, vehicle pose against truth, mission state and live metrics. It adapts the Gazebo layout from PR #119 to the current launch. |
+| `lhr_sim.json` | The kinematic demo. |
+| `lhr_master.json` | The team's master layout, one tab per area: Drive, Perception, State estimation, Control, Mission and safety, Sim. Built for the Gazebo FMU stack; see [Master layout](#master-layout). |
+
+## Viewing a run
+
+Foxglove is the stack's only viewer
+([ADR-036](../../../docs/architecture/036-foxglove-only-viewer.md)). Once per
+computer:
+
+1. Install the Foxglove desktop app from
+   [foxglove.dev/download](https://foxglove.dev/download). It runs natively on
+   Ubuntu, macOS and Windows, so a Mac connects to the
+   [Docker container](../docker/README.md) without its noVNC desktop.
+2. Sign in with your utexas.edu email. Foxglove's Academic plan is free with
+   it and has no limit on users, so the whole team can use it.
+3. Open the **Layouts** menu, choose **Import from file...** (some versions
+   show **Add > Import Personal Layout**) and select
+   `autonomy/ros2/foxglove/lhr_master.json` from this checkout. In Ubuntu's
+   file picker, Ctrl-L accepts a pasted absolute path. Import it again after
+   pulling a change to it.
+
+Then, for each run:
+
+1. Start the stack with `foxglove_bridge`. `./scripts/run_gazebo_demo.sh`
+   starts it by default. The kinematic demo needs
+   `./scripts/run_demo.sh foxglove:=true`, and so does a bare `ros2 launch`
+   of either launch file.
+2. Click **Open connection**, select **Foxglove WebSocket**, enter
+   `ws://localhost:8765` (or the port you gave `foxglove_port:=`) and click
+   **Open**. From another computer, use the host's address instead of
+   `localhost`: a team machine's tailnet name, or the Orin's address on the
+   car's Ethernet.
+3. Select the master layout. A live connection updates on its own; there is
+   no play button to press.
+
+A recorded MCAP opens directly (**Open local file**) with the same layout,
+with no bridge and no ROS install.
+
+## Master layout
+
+`lhr_master.json` is meant to be the one viewer everyone uses, so a run looks
+the same on every laptop and nobody keeps a private layout for long. It has
+six tabs today and is expected to grow: if you have panels you use for your
+lane, add them here as a tab instead of keeping them in a personal layout.
+
+It was built against the Gazebo FMU stack (`foxglove:=true`, stereo, fusion,
+color classifier) and an MCAP recorded with `--use-sim-time`. Import it the
+same way as in the steps below; it works on a live Gazebo run unchanged.
+
+| Tab | What it shows |
+| --- | --- |
+| Drive | The car on the course: cloud, fused cones, truth, planned path, lookahead and trails; speed, steering, mission and safety; both ZED images, with fused cones projected on the left. On the FMU plant the car is the moving CAD model (see [The moving car](#the-moving-car)). |
+| Perception | Top down: cloud, LiDAR detections, classified sides and truth; the color classifier's labels; cones per map and points per frame. |
+| State estimation | X, Y and yaw against truth, position, heading and speed error, EKF 1-sigma, body velocity, yaw rate, IMU acceleration and wheel speeds. |
+| Control | Top down path and lookahead; curvature, steering (command against measured, and the FMU's left and right road-wheel angles), steering rate, speed and scored cross-track error. |
+| Mission and safety | Mission, safety and lap indicators, state transitions, lap progress, safety heartbeat, safety status and run metrics tables, and `/rosout`. |
+| Sim | FMU solve time per step, sensor pose lag, recorded frame interval, FMU speed against truth, body roll and pitch, heave and spring travel, and sim provenance. |
+
+Its user scripts publish derived topics under `/foxglove_script/*`: the
+estimate and truth trails, EKF error against truth, the run metrics as
+numbers, FMU step timing and sensor pose lag.
+
+The image panels read `/compressed` topics: the ZED wrapper on the car publishes
+compressed images, and the recordings the layout was built on carry compressed copies.
+A live Gazebo run with `foxglove:=true` publishes them too, compressing each
+raw image only while something subscribes to the copy
+([how](../src/lhr_gazebo/README.md#compressed-images-for-foxglove)). A panel
+is blank only when its source is off: the ZED images need
+`enable_stereo_camera:=true` and the Perception image also needs
+`enable_camera_color_classifier:=true`.
+
+- `/lhr/sensor/zed2i/left/image_rect/compressed` (Drive image, frame-interval plot)
+- `/lhr/sensor/zed2i/right/image_rect/compressed` (Drive image, frame-interval plot)
+- `/lhr/perception/cone_colors/debug_image/compressed` (Perception image)
+
+To add or change a tab:
+
+1. Import `lhr_master.json` and make your changes in Foxglove. Keep one tab per
+   area, and name panels after what they show.
+2. Use the stack's topic names (the [topic reference](../README.md)), not ones
+   remapped for your machine, so the tab works for everyone.
+3. Export the layout over `lhr_master.json` and open a PR. Say in it which tab
+   you added or changed and what you checked it against (live run or recording).
+
+### The moving car
+
+With `plant:=fmu`, the three 3D panels draw Orion from
+`/lhr/vehicle/scene`: the CAD body, uprights, wheels and suspension links,
+moved by one `orion_*` TF frame each from the FMU's joints. The body rolls,
+pitches and heaves at true scale, the A-arms, pushrods, rockers and
+dampers follow the FMU's spring lengths, the front wheels steer to the
+FMU's road-wheel angles, and every wheel spins, with one white stripe so
+the spin cannot alias. `show_driver:=true` adds the seated driver. The meshes are inside the recording, so an MCAP replays the moving
+car in Foxglove desktop with no stack and no checkout. `vehicle_scene` runs
+on every FMU launch, so that includes the gate and fault runners' bags and
+`mvs_demo record:=true`. On the other plants
+the panels draw `/lhr/vehicle/body` as before; the layout enables both and
+only one is ever published. All 38 part frames' axes are hidden. Keep the
+panels' mesh up-axis at Z-up, or the car lies on its side. Details are in
+[lhr_vehicle](../src/lhr_vehicle/README.md#moving-parts-in-foxglove).
+
+The Sim tab plots the same joints: roll and pitch in degrees, and heave
+and spring travel in millimetres from the car at rest. Body motion on
+Orion is small: on the 12/7 FMU, roll peaked near 1.9 degrees in a steady
+turn and pitch near 1.5 degrees under braking, so in the 3D view it is
+subtle. That is the real motion; nothing scales it.
 
 ## Live Gazebo run
 
 Build and source the workspace as described in [Getting started](../GETTING-STARTED.md).
-Install `ros-jazzy-foxglove-bridge` for native ROS. From `autonomy/ros2`:
+Its `rosdep install` step brings `foxglove_bridge` and, for the camera images,
+`compressed_image_transport`. From `autonomy/ros2`:
 
 ```bash
 ./scripts/run_gazebo_demo.sh \
   track_style:=autocross seed:=1 perception:=lidar estimator:=ekf \
   lidar_source:=mid360 foxglove:=true foxglove_port:=8767 \
-  gui:=false rviz:=false auto_go:=true safety:=true
+  gui:=false auto_go:=true safety:=true
 ```
 
 1. Open Foxglove on the same computer as the simulator.
@@ -89,7 +195,7 @@ Check both `gazebo` and `mid360` sources with LiDAR perception and EKF:
 3. Follow a driving vehicle; distinguish the fixed truth centerline from the updating planned path.
 4. Confirm estimated/truth poses and X/Y/orientation plots populate and agree reasonably.
 5. Confirm live metrics and mission state populate, then watch speed reach zero.
-6. Confirm the run is understandable with `rviz:=false` throughout.
+6. Confirm the run is understandable from Foxglove alone, with no other viewer open.
 
 Record the tested revision, source, launch arguments and any diagnostic timeout
 with the result. Protocol/topic checks alone are insufficient to close #107;

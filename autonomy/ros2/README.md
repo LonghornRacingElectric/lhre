@@ -20,7 +20,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). C++ (`mission_manager_cpp`, the default) and Python (`mission_impl:=python`). See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
-| `lhr_gazebo` | Gazebo Harmonic physics simulation — vehicle with direct joint control, ground-truth odometry, LiDAR sensor, RViz integration |
+| `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
 | `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
@@ -157,15 +157,16 @@ Machine setup lives in [GETTING-STARTED.md](GETTING-STARTED.md): Ubuntu 24.04 na
 # Build once
 ./scripts/build.sh
 
-# Terminal 1: start the full stack
-./scripts/run_demo.sh
+# Terminal 1: start the full stack, serving Foxglove on ws://localhost:8765
+./scripts/run_demo.sh foxglove:=true
 
-# Terminal 2: open RViz (pre-configured displays + fixed frame = map)
-./scripts/rviz_demo.sh
-
-# Terminal 3 (optional): open PlotJuggler for debug signals
+# Terminal 2 (optional): open PlotJuggler for debug signals
 ./scripts/run_plotjuggler.sh
 ```
+
+Watch the run in Foxglove, the stack's only viewer: connect to
+`ws://localhost:8765` and use the master layout
+([Viewing a run](foxglove/README.md#viewing-a-run)).
 
 In PlotJuggler: click **Streaming** → **ROS2 Topic Subscriber** → **Start**, select topics, then drag them onto the plot area. Useful topics: `/lhr/debug/curvature`, `/lhr/debug/v_cmd`, `/lhr/debug/mission_state`, `/lhr/vehicle/cmd`.
 
@@ -229,13 +230,24 @@ Dependencies are installed from each package's `package.xml` with `rosdep`,
 so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
 nothing there launches a simulator.
 
+The job runs on a self-hosted runner on hil, in an image built from the
+same `ros:jazzy-ros-base` with the dependencies already installed and with
+ccache, so most of a run is the tests themselves. Fork PRs, and every run
+while hil is down, use GitHub's runner and the plain image. A dependency
+you add is still installed at run time on hil until the image is rebuilt.
+The [runbook](../../tools/ci/hil/README.md) covers where a run goes, how to
+share hil with sims (`hil-mode`) and how to rebuild the image.
+
 The image is pinned by digest, so an upstream rebuild of
 `ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
 newer image, read the current digest of the `jazzy-ros-base` tag on
 [Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
-replace the `@sha256:` in the job's `container:` line, and land that alone
-so a break points at the image. `apt-get` and `rosdep update` still fetch
-at run time, so the package versions inside the image can still move.
+replace the `@sha256:` in the job's `container:` line and in
+[`tools/ci/hil/ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile)
+(a test checks they match), rebuild hil's image under a new tag (runbook),
+and land that alone so a break points at the image. `apt-get` and
+`rosdep update` still fetch at run time, so the package versions inside the
+image can still move.
 
 The ament linters are stricter than plain flake8. What trips people up:
 
@@ -268,7 +280,6 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
 | `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs both ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
-| `rviz_demo.sh` | Opens RViz with the pre-configured `rviz/default.rviz` config (all displays + fixed frame already set). |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
 | `run_centerline.sh` | Runs only the centerline builder (`lhr_track_builder`). |
 | `run_sim.sh` | Runs only the kinematic vehicle simulator (`lhr_sim_kinematic`). |
@@ -280,10 +291,10 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | `check_stability.sh` | Repeats one run `RUNS` times at one `SEED` and fails if the gated metrics drift outside their per-metric bands. Answers whether the gate is trustworthy before you trust a result from it. |
 | `check_layout.sh` | Checks the committed Foxglove layout against a recorded bag and fails if it names a topic or frame the bag lacks. A renamed topic otherwise shows up as empty panels, which reads as a broken sim. |
 | `generate_gazebo_world.sh` | Generates a Gazebo world SDF from the track generator. Accepts `--seed`, `--style`, `--num-waypoints`, etc. |
-| `run_gazebo_demo.sh` | Launches the Gazebo-based stack (physics sim + adapters + upper stack). Takes its own launch args, typed the same way as `run_demo.sh`'s; see [Gazebo simulation](#gazebo-simulation). |
+| `run_gazebo_demo.sh` | Launches the Gazebo-based stack (physics sim + adapters + upper stack) with `foxglove_bridge` on unless you pass `foxglove:=false`. Takes its own launch args, typed the same way as `run_demo.sh`'s; see [Gazebo simulation](#gazebo-simulation). |
 | `src/lhr_gazebo/scripts/generate_vehicle_model.py` | Regenerates the default `model.sdf` and `model_stereo.sdf` from `lhr_vehicle/config/vehicle.yaml`. Run after editing the YAML; commit both SDFs. |
 
-The individual `run_*.sh` scripts are useful for debugging a single node. For normal use, prefer the two-terminal workflow (`run_demo.sh` + `rviz_demo.sh`).
+The individual `run_*.sh` scripts are useful for debugging a single node. For normal use, run the whole stack with `run_demo.sh foxglove:=true` and watch it in Foxglove.
 
 ## Gazebo simulation
 
@@ -301,14 +312,18 @@ The `lhr_gazebo` package provides an alternative simulation backend using Gazebo
 ### Running
 
 ```bash
-# Single command: launches Gazebo + RViz + full autonomy stack
+# Single command: launches Gazebo + the full autonomy stack + foxglove_bridge
 ./scripts/run_gazebo_demo.sh
 ```
 
-RViz launches automatically alongside Gazebo (disable with `rviz:=false`). The RViz config shows centerline, cones, odometry trail, lookahead point, and FOV visualization.
+The script starts `foxglove_bridge` on `ws://localhost:8765`, so Foxglove
+with the master layout is the viewer
+([Viewing a run](foxglove/README.md#viewing-a-run)). Pass `foxglove:=false`
+to leave it off. The launch file on its own defaults to `foxglove:=false`,
+which is what the gate and fault runners rely on.
 
-Gazebo also supports `perception:=lidar lidar_source:=mid360` and optional
-`foxglove:=true`. See [source selection and viewer setup](src/lhr_gazebo/README.md#mid-360-cloud-source-and-foxglove)
+Gazebo also supports `perception:=lidar lidar_source:=mid360`. See
+[source selection and viewer setup](src/lhr_gazebo/README.md#mid-360-cloud-source-and-foxglove)
 for defaults, headless usage and model limits.
 
 Launch arguments pass through and are typed the same way as `run_demo.sh`'s,
@@ -319,7 +334,7 @@ launch lists what it takes:
 ```bash
 ./scripts/run_gazebo_demo.sh seed:=42 lookahead_dist:=6.0
 ./scripts/run_gazebo_demo.sh gui:=false          # headless Gazebo (no Gazebo GUI)
-./scripts/run_gazebo_demo.sh rviz:=false         # disable RViz
+./scripts/run_gazebo_demo.sh foxglove:=false     # no foxglove_bridge
 ./scripts/run_gazebo_demo.sh perception:=lidar   # LiDAR-based cone detection
 ./scripts/run_gazebo_demo.sh perception:=lidar lidar_classify_sides:=true  # side inference with boundary pairing
 ./scripts/run_gazebo_demo.sh track_style:=oval   # oval track (also: autocross, simple)
@@ -355,7 +370,7 @@ modes by `lhr_gazebo/test/test_chaining_parameters.py`.
 ### ZED 2i stereo camera
 
 The default vehicle model has no cameras. Enable one ZED 2i with the 2.1 mm
-wide lens and a 0.12 m baseline, its ROS streams, and RViz image panels:
+wide lens and a 0.12 m baseline, and its ROS streams:
 
 ```bash
 ./scripts/run_gazebo_demo.sh enable_stereo_camera:=true
@@ -369,13 +384,15 @@ Use best-effort sensor-data QoS. Model optics are idealized, initially
 1280x720 at 30 simulation Hz with 110-degree horizontal FOV; the physical
 mount/calibration still need measurement. Change camera geometry/settings
 in `lhr_vehicle`'s YAML and regenerate/rebuild the model.
-See [Gazebo stereo usage](src/lhr_gazebo/README.md#stereo-images-in-rosrviz)
-for the topic and frame contract.
+See [Gazebo stereo usage](src/lhr_gazebo/README.md#stereo-images-in-ros-and-foxglove)
+for the topic and frame contract. With `foxglove:=true` the images, and the
+classifier's debug image below, also get `/compressed` copies so the master
+[Foxglove layout](foxglove/README.md#master-layout) works live.
 
 To label blue/yellow/orange candidate regions in the left image, also pass
-`enable_camera_color_classifier:=true`. The stereo RViz configuration includes
-`/lhr/perception/cone_colors/debug_image` with Best Effort reliability; add an
-Image display for that topic if using a custom RViz configuration.
+`enable_camera_color_classifier:=true`. The master Foxglove layout's
+Perception tab shows `/lhr/perception/cone_colors/debug_image` through its
+`/compressed` copy.
 This opt-in debug classifier does not yet attach colors to the LiDAR map.
 See [camera classification](src/lhr_perception/README.md#camera-color-classification)
 for HSV thresholds, area filtering, and launch overrides.
@@ -390,11 +407,11 @@ LiDAR map. After rebuilding, run from this workspace:
   enable_camera_lidar_fusion:=true
 ```
 
-Fusion defaults off and supports truth/EKF estimation. Enable
-**CameraFusedCones** in stereo RViz to inspect `/lhr/perception/cones_fused`.
+Fusion defaults off and supports truth/EKF estimation. The master Foxglove
+layout's Drive and Perception tabs show `/lhr/perception/cones_fused`.
 Cone positions/IDs come from LiDAR; unknown cones remain gray. A second output,
 `/lhr/perception/cones_classified`, uses fresh confirmed camera labels with
-LiDAR side fallback. Enable **ClassifiedCones** to inspect the planner input.
+LiDAR side fallback; it is the planner input, and the same tabs show it.
 Fusion mode automatically enables LiDAR side inference for fallback.
 `fusion_camera_max_age_sec` (default `0.5`) bounds boundary-color freshness.
 The planner reads the classified output with color-aware boundary pairing;
@@ -600,7 +617,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
 | `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
-| `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for RViz |
+| `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for Foxglove |
 | `/lhr/debug/curvature` | `std_msgs/Float32` | Debug: estimated path curvature at lookahead |
 | `/lhr/debug/v_cmd` | `std_msgs/Float32` | Debug: commanded speed after accel limiting |
 | `/lhr/debug/mission_state` | `std_msgs/Float32` | Debug: numeric state for PlotJuggler (0=Off, 1=Ready, 2=Driving, 3=Finished, 4=Emergency) |
@@ -609,14 +626,19 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/perception/debug` | `visualization_msgs/MarkerArray` | LiDAR perception debug visualization |
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
-| `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack) |
+| `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack, and Gazebo `foxglove:=true` on its own plant) |
+| `/lhr/vehicle/joint_states` | `sensor_msgs/JointState` | FMU body heave, roll and pitch, front steer, wheel spin and spring travel at every accepted step, at true scale; travel only when the artifact has spring lengths. See [body and wheel motion](src/lhr_sim_fmu/README.md#body-and-wheel-motion) |
+| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts (body, uprights, wheels, suspension links; the driver with `show_driver:=true`) with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle/README.md#moving-parts-in-foxglove) |
+| `/lhr/sim/body_pose` | `nav_msgs/Odometry` | FMU truth pose carried by the body's roll, pitch and heave, at every accepted step. Gazebo's sensor rig and the Mid-360 caster ride it. See [body pose](src/lhr_sim_fmu/README.md#body-pose-for-the-sensors) |
 | `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
 | `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
 | `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status, one record per rendered frame; the gate records and scores it |
+| `/lhr/sim/stuck_tilt` | `std_msgs/String` | Latched count of body tilts the FMU held with the car stopped, and the worst one; the gate records and scores it. See [stuck tilt](src/lhr_sim_fmu/README.md#stuck-tilt) |
 | `/lhr/sim/fault` | `std_msgs/String` | Latched fault start and end events (`<edge> <kind> <expect>`) from `fault_injector` (Gazebo, `fault:=<kind>`) |
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
 | `/lhr/perception/cone_colors/debug_image` | `sensor_msgs/Image` | Color-region labels on the left ZED image (`enable_camera_color_classifier:=true`) |
+| `<image topic>/compressed` | `sensor_msgs/CompressedImage` | JPEG copy of each of the three images above when `foxglove:=true` too (Gazebo), for the master Foxglove layout; compressed only while subscribed. See [compressed images](src/lhr_gazebo/README.md#compressed-images-for-foxglove) |
 | `/lhr/perception/cones_fused` | `visualization_msgs/MarkerArray` | Camera-colored LiDAR inspection map (`enable_camera_lidar_fusion:=true`), reliable/transient-local; visualization of remembered physical colors |
 | `/lhr/perception/cones_classified` | `visualization_msgs/MarkerArray` | Camera-priority side labels with LiDAR fallback; same QoS and enablement as the inspection map; planner input in Gazebo fusion mode |
 | `/clock` | `rosgraph_msgs/Clock` | Sim time, from the kinematic stack's plant or bridged from Gazebo. See [Simulation clock](#simulation-clock) |
@@ -643,7 +665,7 @@ disagreeing poses for one frame.
 purpose: the mount is a live parameter (the mount study moves it from
 Foxglove's parameter panel), and a static broadcaster would keep
 republishing the first pose. It has to exist: a `PointCloud2` stamped in
-the `lidar` frame cannot be placed by Foxglove, RViz or any tf2 consumer
+the `lidar` frame cannot be placed by Foxglove or any tf2 consumer
 without it, and the cloud silently fails to draw rather than erroring.
 Gazebo publishes no such transform; its detector takes the mount from
 `vehicle.yaml` (`lidar_sensor_transform_source:=vehicle_config`).
@@ -951,8 +973,11 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 |-------|---------|-------------|
 | `max_range` | `20.0` | Max detection range (m) |
 | `min_range` | `0.9` | Min detection range, avoids vehicle self-hits (m) |
-| `ground_z_min` | `0.05` | Minimum height above base_link ground plane (m) |
-| `ground_z_max` | `0.55` | Maximum height above base_link ground plane (m) |
+| `sensor_transform_source` | `tf` | Scan-time mount TF, or `vehicle_config` for the vehicle YAML mount |
+| `height_filter_frame` | `base_link` | Frame for the height cut: `base_link`, or `sensor` with `ground_model` `band` |
+| `ground_z_min` | `0.05` | Minimum height above the ground (m) |
+| `ground_z_max` | `0.55` | Maximum height above the ground (m) |
+| `ground_model` | `plane` | Ground for the height cut: `plane` is fitted to each scan, `band` is the base_link origin. The `ground_fit_*` parameters are in the [perception README](src/lhr_perception/README.md#ground-model) |
 | `cluster_radius` | `0.35` | Euclidean clustering radius (m) |
 | `min_cluster_points` | `3` | Minimum points for a valid cluster |
 | `max_cluster_extent` | `0.5` | Maximum cluster bounding box extent (m) |
@@ -961,7 +986,7 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `stack_window_sec` | `0.5` | Scan history window (s); 0 disables stacking |
 | `stack_max_frames` | `10` | Maximum retained scans |
 | `publish_hz` | `10.0` | Output publish rate (Hz) |
-| `pose_history_sec` | `2.0` | Odometry history retained for pointcloud timestamp synchronization (s) |
+| `transform_wait_sec` | `0.5` | Longest wait for a cloud's scan-time transforms before it is dropped (s) |
 | `classify_sides` | `true` | Infer track sides; false publishes all cones in the unclassified `cones` namespace |
 | `side_vote_max_range` | `7.0` | Maximum range used for side evidence (m) |
 | `side_vote_max_forward` | `3.0` | Forward classification corridor (m) |
@@ -1147,7 +1172,9 @@ The MVS launcher also accepts `plant:=fmu` for the optional
 [full BobLib vehicle](src/lhr_sim_fmu/README.md). Build its identified artifact
 with `make -C simulation fmu`. `fmu_path` selects the artifact and
 `fmu_pedal_gain` (0.1) sets the proportional driver gain. The Gazebo launcher
-also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors.
+also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors
+on a rig that rolls, pitches and heaves with the FMU's body and carries
+Orion's CAD body ([the sensor rig](src/lhr_gazebo/README.md#the-sensor-rig)).
 `fmu_lockstep:=true` (default in FMU mode) holds Gazebo between accepted
 20 ms plant steps. See the [timing setting and Mac measurements](src/lhr_sim_fmu/README.md#gazebo-timing-report).
 Startup waits for the world's clock and FMU readiness for at most

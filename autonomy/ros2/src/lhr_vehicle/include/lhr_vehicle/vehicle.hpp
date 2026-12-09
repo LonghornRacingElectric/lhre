@@ -69,8 +69,11 @@ struct Vehicle
   double body_length_m = 0.0;
   double body_width_m = 0.0;
   double body_height_m = 0.0;
+  double body_center_x_m = 0.0;
+  double body_center_z_m = 0.0;
   double chassis_z_m = 0.0;
   double chassis_mass_kg = 0.0;
+  Vec3 chassis_inertia_kg_m2{};
   double wheel_mass_kg = 0.0;
   double max_steer_rad = 0.0;
   double max_steer_rate_rad_s = 0.0;
@@ -85,6 +88,9 @@ struct Vehicle
   // Chassis link origin, halfway along the wheelbase.
   double chassis_center_x_m() const;
   double half_track_m() const;
+  // Foremost and rearmost points of the body box, in base_link x.
+  double body_front_x_m() const;
+  double body_rear_x_m() const;
 };
 
 // The installed vehicle.yaml, found through the ament index. Throws

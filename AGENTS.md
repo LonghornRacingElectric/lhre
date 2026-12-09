@@ -43,6 +43,9 @@ work, not an afterthought:
   gets a new ADR that supersedes the old one, not an edit.
 - Verify docs before finishing: `uv run --group docs mkdocs build --strict`
   must pass. Broken links between `.md` files fail the build.
+  `python3 tools/docs_check/docs_check.py` must also pass. It fails on a
+  path, a link or a `make` target that a doc names but that does not exist.
+  When you move or rename code, fix the docs that name it in the same PR.
 - Linking rules: between markdown files use relative links
   (`../tools/firmware/README.md`). To *code or config files* use full
   GitHub URLs (`https://github.com/LonghornRacingElectric/lhre/blob/main/...`)
@@ -173,7 +176,8 @@ input takes one language per job.
   `changes.py` and add a case to its test.
 - `Lint` always runs: ruff for Python and shellcheck for scripts outside
   `autonomy/`, and actionlint for the workflows (see
-  [tools/lint/README.md](tools/lint/README.md)). Fix a new violation. A
+  [tools/lint/README.md](tools/lint/README.md)). It also runs the skill stub
+  check and the [docs check](tools/docs_check/README.md). Fix a new violation. A
   suppression (`# noqa: <code>`, `# shellcheck disable=<code>`) needs a
   reason after it.
 - `All checks passed` is the only required check. It fails if any job failed or
@@ -192,6 +196,13 @@ input takes one language per job.
   runs the integration tests against Docker Compose. Without the repo
   secrets it fails. Fork PRs and Dependabot cannot get the secrets, so
   they skip the integration tests with a warning.
+- The autonomy job runs on a self-hosted runner on hil for pushes and for
+  PRs from branches of this repo, while that runner is online. `Changes`
+  checks its status. If hil is offline or the check fails, the job uses
+  GitHub's runner. Fork PRs always use GitHub's runner. The repo variable
+  `AUTONOMY_RUNNER` (`github` or `hil`) overrides the check. An outside
+  contributor's workflow runs only after a maintainer approves it.
+  Runbook: [tools/ci/hil/README.md](tools/ci/hil/README.md).
 - GitHub runs no CI at all on a PR that conflicts with its base. Such a PR
   shows no checks rather than red ones.
   [`pr-conflicts.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/pr-conflicts.yml)
