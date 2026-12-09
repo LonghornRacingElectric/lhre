@@ -4,8 +4,8 @@ Workflow behavior, BEVO's manual GHCR publication button/command, schema
 change gating and required package permissions are documented in the
 [CI runbook](../../docs/ci.md).
 
-Executable builds and release packaging use Bazel. PR and push checks validate
-without publishing. **Run workflow → publish** explicitly enables publication
+Executable builds and release packaging use Bazel. PR, merge queue and push
+checks validate without publishing. **Run workflow → publish** explicitly enables publication
 after verification. Only a manual run on the configured deployment branch can
 promote the discovery channel.
 

@@ -21,6 +21,11 @@ nothing here. Do not add `BUILD.bazel` files.
   Fork PRs, and every run while hil is offline, use GitHub's runner
   ([runbook](../tools/ci/hil/README.md)). [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
   rules that the job enforces. Run them locally before you push, if you can.
+- The autonomy jobs run in a prebuilt image with every `rosdep` dependency,
+  pinned by digest in `ci.yml`. A dependency that you add to a
+  `package.xml` still installs at run time, but costs every job time until
+  a PR moves the pin
+  ([tools/ci/autonomy_image](../tools/ci/autonomy_image/README.md#when-a-new-dependency-lands)).
 - PRs that touch `autonomy/` need an approving review from a member of the
   `autonomous` GitHub team. `.github/CODEOWNERS` requests them, and the
   `main` ruleset requires the code-owner approval.
@@ -85,7 +90,10 @@ nothing here. Do not add `BUILD.bazel` files.
   [`docs/plans/`](docs/plans/README.md) are working docs for contributors
   and agents, not onboarding material.
 - These pages are on the published site with the rest of the repo. A new
-  page needs a `nav` entry in the root `mkdocs.yml`. From the repo root,
+  page needs a `nav` entry in the root `mkdocs.yml`, except a testing
+  campaign. The docs build adds each campaign to the nav and to the index
+  tables. Give its README the `campaign:` front matter that
+  [testing/README.md](testing/README.md#index-fields) describes. From the repo root,
   `uv run --group docs mkdocs build --strict` must pass. It fails on broken
   links.
 - When you add or rename a node parameter that the Gazebo stack uses,

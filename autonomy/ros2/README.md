@@ -225,30 +225,36 @@ vehicle numbers through ([its README](src/lhr_vehicle/README.md#c)).
 
 CI runs the same build and test (the `Autonomy (colcon)` job in
 [`.github/workflows/ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml))
-on the `ros:jazzy-ros-base` image for every PR that touches `autonomy/`,
-`vehicle/` or the BobSim pin. It is part of the required `All checks passed` check.
-Dependencies are installed from each package's `package.xml` with `rosdep`,
-so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
-nothing there launches a simulator.
+for every PR that touches `autonomy/`, `vehicle/` or the BobSim pin. It is
+part of the required `All checks passed` check. Dependencies come from each
+package's `package.xml` through `rosdep`, so declare new ones there. Gazebo
+(`ros_gz_*`) is skipped in CI since nothing there launches a simulator.
 
-The job runs on a self-hosted runner on hil, in an image built from the
-same `ros:jazzy-ros-base` with the dependencies already installed and with
-ccache, so most of a run is the tests themselves. Fork PRs, and every run
-while hil is down, use GitHub's runner and the plain image. A dependency
-you add is still installed at run time on hil until the image is rebuilt.
-The [runbook](../../tools/ci/hil/README.md) covers where a run goes, how to
-share hil with sims (`hil-mode`) and how to rebuild the image.
+`Autonomy (colcon)` tests every package but `lhr_sim_bobsim`, whose three
+BobSim solver tests are the slowest in the workspace. A separate job,
+`Autonomy BobSim tests`, builds `lhr_sim_bobsim` and its dependencies and
+runs its tests. It runs at the same time as `Autonomy (colcon)`, always on
+GitHub's runner, and `All checks passed` needs it too. In the same way,
+`Autonomy (colcon)` leaves out the C++ packages' clang-tidy tests, and
+`Autonomy clang-tidy` runs them (see below).
+`tools/ci/changes_test.py` checks that each package's tests, and the
+clang-tidy tests, run in exactly one of these jobs
+([tools/ci](../../tools/ci/README.md#the-autonomy-jobs)).
 
-The image is pinned by digest, so an upstream rebuild of
-`ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
-newer image, read the current digest of the `jazzy-ros-base` tag on
-[Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
-replace the `@sha256:` in the job's `container:` line and in
-[`tools/ci/hil/ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile)
-(a test checks they match), rebuild hil's image under a new tag (runbook),
-and land that alone so a break points at the image. `apt-get` and
-`rosdep update` still fetch at run time, so the package versions inside the
-image can still move.
+Every autonomy job runs in the
+[autonomy CI image](../../tools/ci/autonomy_image/README.md):
+`ros:jazzy-ros-base` with every `rosdep` dependency of `src/` already
+installed. `ci.yml` pins it by digest, so a new image never changes a PR's
+result without a commit. A dependency that you add to a `package.xml` is
+still installed at run time in each job, until a PR moves the pin to a
+rebuilt image. That page says how to rebuild the image, move the pin and
+change the base image.
+
+`Autonomy (colcon)` runs on a self-hosted runner on hil when hil is up,
+with ccache, so most of a run is the tests themselves. Fork PRs, and every
+run while hil is down, use GitHub's runner. The
+[runbook](../../tools/ci/hil/README.md) covers where a run goes and how to
+share hil with sims (`hil-mode`).
 
 The ament linters are stricter than plain flake8. What trips people up:
 
@@ -268,9 +274,21 @@ C++ packages also run clang-format and clang-tidy 18 as tests, with the
 configs in `autonomy/ros2/`: ROS 2 style (100 columns, `int * p`) and the
 checks listed in `.clang-tidy`. From `ros2/`, `ament_clang_format --reformat
 --config .clang-format src/<package>` fixes formatting; see
-[`lhr_cpp`](src/lhr_cpp/README.md#lint). CI then rebuilds them under ASan
-with UBSan and under TSan and runs their gtests again
-(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)).
+[`lhr_cpp`](src/lhr_cpp/README.md#lint). A local `colcon test` runs both.
+In CI, `Autonomy (colcon)` runs clang-format. `Autonomy clang-tidy` runs
+clang-tidy at the same time, always on GitHub's runner, in the packages
+that `scripts/sanitize.sh --list` prints (below). Any clang-tidy finding
+fails that job, and `All checks passed` needs it.
+
+CI also rebuilds the C++ packages under ASan with UBSan and under TSan and
+runs their gtests again
+(`scripts/sanitize.sh`, [how](src/lhr_cpp/README.md#sanitizers)). The
+script takes `lhr_cpp` and the CMake packages that depend on it directly,
+and no Python package. `scripts/sanitize.sh --list` prints them. Each
+mode is its own job, `Autonomy sanitizers (address,undefined)` and
+`Autonomy sanitizers (thread)`. Both run at the same time as
+`Autonomy (colcon)`, always on GitHub's runner, and `All checks passed`
+needs them too.
 
 ## Scripts reference
 
@@ -279,7 +297,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | Script | Description |
 |--------|-------------|
 | `build.sh` | Builds all packages with `colcon build --symlink-install`. Run after any code change. |
-| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. Run after a build with `install/setup.bash` sourced; CI runs both ([how](src/lhr_cpp/README.md#sanitizers)). |
+| `sanitize.sh` | Rebuilds the C++ packages under sanitizers and runs their gtests: `address,undefined` or `thread`. `--list` prints the packages it rebuilds, which are also the packages CI's clang-tidy job tests. Run after a build with `install/setup.bash` sourced; CI runs each mode in its own job ([how](src/lhr_cpp/README.md#sanitizers)). |
 | `run_demo.sh` | Launches the full kinematic stack (cones + centerline + sim + control + mission manager + metrics) via `ros2 launch`. Accepts launch args, e.g. `./scripts/run_demo.sh seed:=42`. |
 | `run_cones.sh` | Runs only the cone publisher (`lhr_trackgen`). |
 | `run_centerline.sh` | Runs only the centerline builder (`lhr_track_builder`). |
@@ -290,7 +308,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | `run_plotjuggler.sh` | Opens PlotJuggler for plotting debug signals (curvature, speed, steering). |
 | `run_headless.sh` | Runs the kinematic stack with no display and exits non-zero unless the run finished cleanly. Use it for any scripted kinematic run. The MVP gate is not one: it runs the Gazebo stack through `testing/tools/gate/run_gate.sh` (see [gate tools](../testing/tools/gate/README.md)). |
 | `check_stability.sh` | Repeats one run `RUNS` times at one `SEED` and fails if the gated metrics drift outside their per-metric bands. Answers whether the gate is trustworthy before you trust a result from it. |
-| `check_layout.sh` | Checks the committed Foxglove layout against a recorded bag and fails if it names a topic or frame the bag lacks. A renamed topic otherwise shows up as empty panels, which reads as a broken sim. |
+| `check_layout.sh` | Checks the master Foxglove layout against a recorded bag. It marks each topic and frame that the bag lacks, and fails when a panel on the tabs you name has no topic in the bag. A renamed topic otherwise shows up as empty panels, which reads as a broken sim. See [Record and check the layout](foxglove/README.md#record-and-check-the-layout). |
 | `generate_gazebo_world.sh` | Generates a Gazebo world SDF from the track generator. Accepts `--seed`, `--style`, `--num-waypoints`, etc. |
 | `run_gazebo_demo.sh` | Launches the Gazebo-based stack (physics sim + adapters + upper stack) with `foxglove_bridge` on unless you pass `foxglove:=false`. Takes its own launch args, typed the same way as `run_demo.sh`'s; see [Gazebo simulation](#gazebo-simulation). |
 | `src/lhr_gazebo/scripts/generate_vehicle_model.py` | Regenerates the default `model.sdf` and `model_stereo.sdf` from `lhr_vehicle/config/vehicle.yaml`. Run after editing the YAML; commit both SDFs. |
@@ -549,24 +567,29 @@ itself carries `run_id`, `git_sha`, `scenario` and `seed` as rosbag2
 `custom_data`. Recording is off by default: a lap is roughly 6 MiB and
 the gate runs many seeds.
 
-For Gazebo, use the [Gazebo layout and recording steps](foxglove/README.md).
-That layout includes viewer-only truth cones, estimated versus true pose,
-and live run metrics. It expects `estimator:=ekf foxglove:=true`.
+Every stack uses the [master Foxglove layout](foxglove/README.md#master-layout),
+`foxglove/lhr_master.json`, so everyone looks at the same panels. For
+Gazebo, the [Gazebo steps](foxglove/README.md#live-gazebo-run) cover the
+viewer-only truth cones, estimated versus true pose, live run metrics and
+recording. Those panels expect `estimator:=ekf foxglove:=true`.
 
-For the kinematic demo, load [`foxglove/lhr_sim.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/foxglove/lhr_sim.json)
-as the layout so everyone is looking at the same panels: a 3D view of
-the track and cloud, command against actual speed, steering, and
-mission state.
+For the kinematic demo, the Drive tab shows the track, the cloud, command
+against actual speed, steering and mission state. The Perception tab adds
+the detected cones and the parameter panel that moves the lidar mount
+([kinematic demo](foxglove/README.md#the-kinematic-demo)).
 
 The layout sets **Scene → Mesh up-axis → Z-up** to match Orion's CAD.
 For an existing layout, change that setting manually or import the updated
 file; Y-up rolls the STL car onto its side.
 
-Its structure is checked against a real Foxglove export, and
-`./scripts/check_layout.sh <bag>` confirms every topic and frame it
-names is present. That check validates topic and frame names, not mesh
-orientation or rendering; verify those in the app. After changing the
-mesh up-axis, reload the Foxglove tab if the latched car marker disappears.
+`./scripts/check_layout.sh <bag> Drive Perception` lists the topics and
+frames of each panel on those tabs that the bag does not have. It fails
+when a panel has no topic at all in the bag. On a kinematic bag, four
+panels always fail: the two ZED images, the color classifier labels and
+Safety ([why](src/lhr_demo/README.md#running-until-you-stop-it)). The
+check validates topic and frame names, not mesh orientation or rendering.
+Verify those in the app. After changing the mesh up-axis, reload the
+Foxglove tab if the latched car marker disappears.
 
 Which topics get recorded, why the list is explicit rather than `--all`,
 and the YAML trap in `run_id` are all in
@@ -1112,7 +1135,8 @@ The three `boundary_graph` path limits do not apply to its current planners. See
 
 The MVS launcher also accepts `plant:=bobsim` for the optional
 [BobSim 3 DOF plant](src/lhr_sim_bobsim/README.md). CI initializes the pinned
-BobSim submodule and exercises its acceleration, braking and frame conversion.
+BobSim submodule and exercises its acceleration, braking and frame conversion,
+in the `Autonomy BobSim tests` job.
 
 Use the [driving study runner](src/lhr_demo/README.md#repeatable-driving-studies)
 to compare vehicle plants and perception conditions across seeds and speeds.

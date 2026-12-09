@@ -1,3 +1,12 @@
+---
+campaign:
+  question: >-
+    How does the default stack handle all seven fixed courses?
+  status: >-
+    Four of seven pass in the first campaign; decreasing-radius passes on
+    repeat
+  table: simulator-validation
+---
 # Extreme autocross on HIL, 2026-11-19
 
 Ran all seven fixed worlds at `dea7f991` with the Gazebo plant, Mid-360,

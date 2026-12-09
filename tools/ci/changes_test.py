@@ -3,13 +3,56 @@ that should have caught something, so each skip here is deliberate."""
 
 import contextlib
 import io
+import pathlib
+import re
 import unittest
 from unittest import mock
 
 from tools.ci import changes
 
+try:
+    from runfiles import Runfiles
+except ImportError:  # python3 -m unittest from the repo root, without Bazel
+    Runfiles = None
+
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
 ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "bevo", "docs", "telemetry", "viewer"}
+# Triggers whose Changes run passes --everything, so they skip no job.
+EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
+
+
+def ci_yml():
+    """ci.yml as text (no YAML parser in this Bazel env)."""
+    if Runfiles is None:
+        path = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    else:
+        path = Runfiles.Create().Rlocation("_main/.github/workflows/ci.yml")
+    return pathlib.Path(path).read_text(encoding="utf-8")
+
+
+def jobs(text):
+    """Each job's id and block of ci.yml, as text."""
+    body = text[re.search(r"^jobs:\n", text, re.MULTILINE).end() :]
+    return dict(re.findall(r"^  ([A-Za-z0-9_-]+):[ \t]*\n(.*?)(?=^  \S|\Z)", body, re.MULTILINE | re.DOTALL))
+
+
+def needs(block):
+    """The job ids in a block's `needs:` line."""
+    line = re.search(r"^    needs: (.+)$", block, re.MULTILINE).group(1)
+    return {n.strip() for n in line.strip("[]").split(",")}
+
+
+def colcon_tests(block):
+    """Each `colcon test` in a block: its `--packages-*` options, and the ctest
+    label it runs alone (`-L`) or leaves out (`-LE`), as sets."""
+    joined = re.sub(r"\\\n\s*", " ", block)
+    return [
+        {
+            flag: set(values.split())
+            for flag, values in re.findall(r"(--packages-[a-z-]+|(?<= )-LE?)((?: [^-\s]\S*)*)", line)
+        }
+        for line in re.findall(r"colcon test (.+)", joined)
+    ]
 
 
 def on(paths, event="pull_request", everything=False):
@@ -61,11 +104,22 @@ class AreasTest(unittest.TestCase):
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
 
+    def test_image_install_script_runs_the_autonomy_jobs(self):
+        # Every autonomy job runs it. The image's other files change no job
+        # until ci.yml's pin moves, and a change to ci.yml runs everything.
+        self.assertEqual(on(["tools/ci/autonomy_image/install_deps.sh"]), {"bazel", "autonomy"})
+        self.assertEqual(on(["tools/ci/autonomy_image/Dockerfile"]), {"bazel"})
+        self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
+
     def test_vehicle_runs_sim_car_and_autonomy(self):
         self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
 
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
+
+    def test_docs_hook_runs_docs(self):
+        # The hook and its tests run only in the Docs job (tools/docs/README.md).
+        self.assertIn("docs", on(["tools/docs/nav_hook.py"]))
 
     def test_mkdocs_nav_runs_docs_only(self):
         # No Bazel target reads it; a nav line alone ran both Bazel legs (#365).
@@ -117,6 +171,119 @@ class EventTest(unittest.TestCase):
     def test_empty_list_runs_everything(self):
         self.assertEqual(on(["", ""]), ALL_AREAS)
 
+    def test_merge_queue_skips_like_a_pull_request(self):
+        # The Changes job lists the files between the merge group and its
+        # parent commit. An area outside that list is the same as in the
+        # parent, and the parent (main or the entry ahead) has its own run.
+        for path in ("autonomy/ros2/src/x.py", VIEWER + "src/app/page.tsx", "mkdocs.yml", "vehicle/vehicle.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path], event="merge_group"), on([path]))
+        self.assertEqual(on(["autonomy/ros2/src/x.py"], event="merge_group"), {"autonomy"})
+
+    def test_unlisted_event_runs_everything_even_with_a_list(self):
+        # A new trigger skips nothing until PATH_GATED_EVENTS names it.
+        for event in ("workflow_dispatch", "pull_request_target", "merge_queue"):
+            with self.subTest(event=event):
+                self.assertEqual(on(["autonomy/ros2/src/x.py"], event=event), ALL_AREAS)
+
+    def test_schedule_with_a_list_still_leaves_four_post_out(self):
+        self.assertEqual(on(["autonomy/ros2/src/x.py"], event="schedule"), ALL_AREAS - {"car"})
+
+
+class WorkflowTest(unittest.TestCase):
+    """How ci.yml's triggers and its Changes job match PATH_GATED_EVENTS."""
+
+    def setUp(self):
+        text = ci_yml()
+        triggers = re.search(r"^on:\n(.*?)^\S", text, re.MULTILINE | re.DOTALL).group(1)
+        self.triggers = set(re.findall(r"^  ([a-z_]+):", triggers, re.MULTILINE))
+        case = re.search(r'case "\$EVENT" in\n(.*?)\n\s*esac', text, re.DOTALL).group(1)
+        self.listed = {e for branch in re.findall(r"^\s*([a-z_|]+)\)", case, re.MULTILINE) for e in branch.split("|")}
+
+    def test_merge_queue_trigger_is_on(self):
+        # Without it the required check never reports in the queue, and the
+        # queue drops every PR at its timeout.
+        self.assertIn("merge_group", self.triggers)
+
+    def test_every_trigger_is_path_gated_or_runs_everything(self):
+        # A new trigger needs a decision: list its files or run everything.
+        self.assertEqual(self.triggers - changes.PATH_GATED_EVENTS - EVERYTHING_EVENTS, set())
+
+    def test_changes_lists_files_for_exactly_the_path_gated_events(self):
+        self.assertEqual(self.listed, changes.PATH_GATED_EVENTS)
+
+
+class JobsTest(unittest.TestCase):
+    """How ci.yml's jobs feed All checks passed."""
+
+    def setUp(self):
+        self.jobs = jobs(ci_yml())
+
+    def test_all_checks_needs_every_job(self):
+        # A job missing here can fail and still merge. all-checks also
+        # catches this at run time, but only after a full run.
+        self.assertEqual(needs(self.jobs["all-checks"]), set(self.jobs) - {"all-checks"})
+
+    def test_publish_waits_for_every_check(self):
+        self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
+
+    def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
+        # The sanitizers, lhr_sim_bobsim's tests and clang-tidy moved out of
+        # the autonomy job. A different gate would skip them on a change that
+        # runs it.
+        autonomy = self.jobs["autonomy"]
+        gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
+        for name in ("autonomy-sanitizers", "autonomy-bobsim", "autonomy-clang-tidy"):
+            with self.subTest(name):
+                split = self.jobs[name]
+                self.assertEqual(needs(split), {"changes"})
+                self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
+                self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
+
+    def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
+        (whole,) = colcon_tests(self.jobs["autonomy"])
+        self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})
+        self.assertEqual(colcon_tests(self.jobs["autonomy-bobsim"]), [{"--packages-select": {"lhr_sim_bobsim"}}])
+
+    def test_clang_tidy_runs_in_its_own_job(self):
+        # ament_clang_tidy labels its test clang_tidy (lhr_cpp's lint_labels
+        # test checks it). The autonomy job leaves that label out, and the
+        # clang-tidy job runs it alone in the C++ packages, which it takes
+        # from sanitize.sh --list (//tools/ci/hil:hil_test checks).
+        self.assertEqual(
+            colcon_tests(self.jobs["autonomy"]),
+            [{"--packages-skip": {"lhr_sim_bobsim"}, "-LE": {"clang_tidy"}}],
+        )
+        self.assertEqual(
+            colcon_tests(self.jobs["autonomy-clang-tidy"]),
+            [{"--packages-select": {'"${packages[@]}"'}, "-L": {"clang_tidy"}}],
+        )
+
+    def test_each_autonomy_test_runs_in_exactly_one_job(self):
+        # The autonomy job tests the workspace less the packages it skips and
+        # less the labels it leaves out. Each other colcon test selects whole
+        # packages, or runs one label alone. Together they must take every
+        # skipped package and every left-out label once: none dropped, none
+        # run twice.
+        runs = {name: found for name, block in self.jobs.items() if (found := colcon_tests(block))}
+        (whole,) = runs.pop("autonomy")
+        self.assertLessEqual(set(whole), {"--packages-skip", "-LE"})
+        packages, labels = [], []
+        for name, found in runs.items():
+            for options in found:
+                if "-L" in options:
+                    self.assertEqual(set(options), {"--packages-select", "-L"}, name)
+                    labels.append(options["-L"])
+                else:
+                    self.assertEqual(set(options), {"--packages-select"}, name)
+                    packages.append(options["--packages-select"])
+        skipped = whole.get("--packages-skip", set())
+        self.assertEqual(set().union(*packages), skipped)
+        self.assertEqual(sum(map(len, packages)), len(skipped))
+        left_out = whole.get("-LE", set())
+        self.assertEqual(set().union(*labels), left_out)
+        self.assertEqual(sum(map(len, labels)), len(left_out))
+
 
 class MainTest(unittest.TestCase):
     def run_main(self, stdin, *args):
@@ -135,6 +302,11 @@ class MainTest(unittest.TestCase):
     def test_everything_flag(self):
         lines = self.run_main("", "--event", "push", "--everything")
         self.assertEqual(sorted(lines), sorted(f"{a}=true" for a in ALL_AREAS))
+
+    def test_merge_group_prints_gated_lines(self):
+        lines = self.run_main("autonomy/ros2/src/x.py\n", "--event", "merge_group")
+        self.assertIn("autonomy=true", lines)
+        self.assertIn("bazel=false", lines)
 
 
 if __name__ == "__main__":

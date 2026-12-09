@@ -1,3 +1,12 @@
+---
+campaign:
+  question: >-
+    Does the C++ skidpad planner match Python and pass the Gazebo gate?
+  status: >-
+    Both planners passed all 3 runs. Replay found zero differences outside
+    tolerance across 11,492 outputs. Orin timing is pending.
+  table: simulator-validation
+---
 # Skidpad planner C++ port (2026-12-06)
 
 The [C++ planner](../../ros2/src/lhr_skidpad_planner/README.md) and the Python

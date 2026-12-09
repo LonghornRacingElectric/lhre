@@ -1,0 +1,130 @@
+name: Autonomy CI image
+
+# Builds the image that the autonomy jobs in ci.yml run in
+# (tools/ci/autonomy_image/README.md). A PR run builds and checks the image
+# and pushes nothing, so fork and Dependabot PRs need no secret. A push to
+# main, the weekly run and a manual run also push it to GHCR, and the run's
+# summary gives the command that moves ci.yml's pin to it.
+#
+# This workflow gates no merge. The jobs pin a digest and still run rosdep,
+# so an old or a failed image costs time, never a wrong result
+# (docs/architecture/039-autonomy-ci-image.md).
+on:
+  pull_request:
+    paths:
+      - tools/ci/autonomy_image/**
+      - autonomy/ros2/src/**/package.xml
+      - .github/workflows/autonomy-image.yml
+  push:
+    branches: [main]
+    paths:
+      - tools/ci/autonomy_image/**
+      - autonomy/ros2/src/**/package.xml
+      - .github/workflows/autonomy-image.yml
+  # For apt's security updates and rosdep's new keys. ci.yml's weekly run
+  # starts at 07:23 UTC.
+  schedule:
+    - cron: "17 6 * * 1"
+  # From any branch: a PR that adds a dependency can push an image from its
+  # own branch and pin it in the same PR.
+  workflow_dispatch:
+
+# A new push to a PR cancels that PR's older run. Other runs queue per
+# branch, so an older push to main cannot move the main tag after a newer one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/longhornracingelectric/autonomy-ci
+
+jobs:
+  image:
+    name: Autonomy CI image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # packages: write is for the push. The push steps never run on a PR, and
+    # a fork PR's token is read-only anyway.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/workflows
+            autonomy/ros2/src
+            tools/ci/autonomy_image
+
+      - name: Build the image
+        run: |
+          docker build --file tools/ci/autonomy_image/Dockerfile \
+            --build-arg "REVISION=$REVISION" --tag "$IMAGE:sha-$REVISION" .
+
+      # As a job runs it: GitHub sets HOME to /github/home in a job container.
+      # --check fails if a job's install step would still have to install
+      # something.
+      - name: Check that the image has every dependency
+        run: |
+          docker run --rm -e HOME=/github/home -v "$PWD/autonomy/ros2/src:/src:ro" \
+            "$IMAGE:sha-$REVISION" bash -c 'time lhr-install-deps --check /src && ccache --version | head -n 1'
+          unpacked=$(docker run --rm "$IMAGE:sha-$REVISION" du -smx / | cut -f1)
+          echo "UNPACKED_MB=$unpacked" >> "$GITHUB_ENV"
+          echo "Unpacked size: $unpacked MB"
+
+      - name: Push the image
+        if: github.event_name != 'pull_request'
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKER_CONFIG: ${{ runner.temp }}/ghcr-auth
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+          docker push "$IMAGE:sha-$REVISION"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            docker tag "$IMAGE:sha-$REVISION" "$IMAGE:main"
+            docker push "$IMAGE:main"
+          fi
+          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:sha-$REVISION" |
+            sed -n "s|^$IMAGE@||p" | head -n 1)
+          if [ -z "$digest" ]; then
+            echo "::error::The push left no $IMAGE digest"
+            exit 1
+          fi
+          # Only for the summary, so a failure here must not fail the run.
+          compressed=$(python3 tools/ci/autonomy_image/compressed_size.py "$IMAGE@$digest" || echo 0)
+          rm -rf "$DOCKER_CONFIG"
+          {
+            echo "DIGEST=$digest"
+            echo "COMPRESSED_SIZE=$compressed"
+          } >> "$GITHUB_ENV"
+
+      # GITHUB_TOKEN cannot change a workflow file, so the run cannot open the
+      # PR that moves the pin. It prints the command instead.
+      - name: Say how to pin the new image
+        if: github.event_name != 'pull_request'
+        run: |
+          pinned=$(grep -o "$IMAGE@sha256:[0-9a-f]\{64\}" .github/workflows/ci.yml | sed "s|^$IMAGE@||" | sort -u | paste -sd ' ')
+          echo "::notice title=Autonomy CI image::Pushed $IMAGE@$DIGEST"
+          {
+            echo "### Autonomy CI image"
+            echo
+            echo "Pushed \`$IMAGE@$DIGEST\`, built from $REVISION."
+            echo "Size: $((COMPRESSED_SIZE / 1000000)) MB to download, $UNPACKED_MB MB unpacked."
+            echo
+            if [ "$pinned" = "$DIGEST" ]; then
+              echo "ci.yml already pins this image."
+            else
+              echo "ci.yml pins \`${pinned:-nothing}\`. To move the autonomy jobs to the new image, run this"
+              echo "from the repo root on a new branch, and open a PR with that change alone:"
+              echo
+              echo '```bash'
+              echo "sed -i 's/autonomy-ci@sha256:[0-9a-f]\\{64\\}/autonomy-ci@$DIGEST/' .github/workflows/ci.yml"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

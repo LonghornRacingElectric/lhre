@@ -82,6 +82,18 @@ def transform_points(points: np.ndarray, transform) -> np.ndarray:
     return points @ matrix[:3, :3].T + matrix[:3, 3]
 
 
+def car_box(vehicle) -> tuple[float, float, float]:
+    """
+    Return the car's own box that the detector drops, in base_link, metres.
+
+    The tuple is (x_min, x_max, half_width). The front is the body box's
+    nose from the CAD (vehicle.yaml). The box does not depend on the sensor
+    mount, and tools that score the detector read it from here.
+    """
+    return (-(vehicle.wheel_radius_m + 0.3), vehicle.body_front_x_m + 0.25,
+            vehicle.half_track_m + vehicle.wheel_width_m / 2.0 + 0.12)
+
+
 def _quat_to_yaw(q) -> float:
     """Extract yaw from a quaternion (assumes near-zero roll/pitch)."""
     siny = 2.0 * (q.w * q.z + q.x * q.y)
@@ -98,12 +110,8 @@ class LidarConeDetector(Node):
         super().__init__('lidar_cone_detector', **node_options)
 
         # Exclude the car in base_link, independent of sensor mount pose.
-        # The front is the body box's nose from the CAD (vehicle.yaml).
         veh = load_vehicle()
-        self._car_x_min = -(veh.wheel_radius_m + 0.3)
-        self._car_x_max = veh.body_front_x_m + 0.25
-        self._car_half_width = (veh.half_track_m + veh.wheel_width_m / 2.0
-                                + 0.12)
+        self._car_x_min, self._car_x_max, self._car_half_width = car_box(veh)
 
         # --- Parameters ---
         self.declare_parameter('sensor_transform_source', 'tf')

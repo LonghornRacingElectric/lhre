@@ -8,17 +8,20 @@ here sets up and runs that runner
 
 ## Where the job runs
 
-`Changes` decides, in its `autonomy_hil` output, and the job's `runs-on` and
-image follow it. [`route.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/route.py)
+`Changes` decides, in its `autonomy_hil` output, and the job's `runs-on`
+follows it. [`route.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/route.py)
 makes the decision:
 
-| Run | Runner | Image |
-| --- | ------ | ----- |
-| Push to `main`, weekly, manual, PR from a branch of this repo, while hil's runner is online | hil (`self-hosted`, `hil`) | `localhost:5000/lhr-autonomy-ci:3`, dependencies baked in |
-| The same, while hil's runner is offline or `Changes` can't read its status | `ubuntu-latest` | `ros:jazzy-ros-base`, pinned by digest |
-| PR from a fork | `ubuntu-latest` | the same |
-| Anything while the repo variable `AUTONOMY_RUNNER` is `github` | `ubuntu-latest` | the same |
-| Anything but a fork PR while `AUTONOMY_RUNNER` is `hil` | hil, without the status check | as for hil above |
+| Run | Runner |
+| --- | ------ |
+| Push to `main`, weekly, manual, merge queue, PR from a branch of this repo, while hil's runner is online | hil (`self-hosted`, `hil`) |
+| The same, while hil's runner is offline or `Changes` can't read its status | `ubuntu-latest` |
+| PR from a fork | `ubuntu-latest` |
+| Anything while the repo variable `AUTONOMY_RUNNER` is `github` | `ubuntu-latest` |
+| Anything but a fork PR while `AUTONOMY_RUNNER` is `hil` | hil, without the status check |
+
+On either runner the job runs in the same
+[autonomy CI image](../autonomy_image/README.md), by the same digest.
 
 Until the GitHub App below exists, `Changes` can't read the runner's
 status, so every job runs on GitHub's runner unless `AUTONOMY_RUNNER` is
@@ -30,8 +33,43 @@ contributor's workflow runs at all (Settings > Actions > General, "Require
 approval for all external contributors"). Read a fork PR's changes to
 `.github/` before approving its run.
 
+A merge queue run is different
+([ADR-037](../../../docs/architecture/037-merge-queue.md)). It comes from a
+branch of this repo, and its PR has an approval, so it can run on hil. That
+includes a fork PR's code and its `ci.yml`. Review every file that CI
+builds or runs in a fork PR before you approve it.
+
 The runner takes one job at a time. GitHub is the queue: a second push waits
 for the first job, and a newer push to the same PR cancels the older run.
+Merge queue runs wait in the same line as PR and push runs. Each run puts
+one job in that line, because the sanitizer, BobSim and clang-tidy jobs
+never use hil (below). A warm job took about 11.5 minutes with the
+sanitizers and `lhr_sim_bobsim`'s tests in it. Without the sanitizers it
+should take about 8.5 minutes, the 11.5 less the 183 s sanitizer step.
+Without `lhr_sim_bobsim`'s tests and clang-tidy it may take less again. We
+did not measure either. At 8.5 minutes, if more than about 14 autonomy
+jobs wait ahead of a queue run, the queue's 120-minute timeout can remove
+its PR.
+
+### The sanitizer, BobSim and clang-tidy jobs never use hil
+
+`Autonomy sanitizers (address,undefined)`, `Autonomy sanitizers (thread)`,
+`Autonomy BobSim tests` and `Autonomy clang-tidy` always run on
+`ubuntu-latest`, whatever `autonomy_hil` says. They use the same image as
+the autonomy job.
+
+- hil's runner takes one job at a time. If these jobs followed the
+  autonomy job there, each run would put five jobs in hil's line. They
+  would run one after the other, and each repeats the install and the
+  build, so a run would take longer than the single job did.
+- Queue runs would wait behind five jobs for each run ahead of them, not
+  one.
+- On GitHub's runner these jobs start at once, beside the autonomy job.
+  They need no fork rule, since they never run on hil.
+
+The cost is hil's ccache. Each of these jobs builds from nothing. On 12/7
+the Sanitizers step, both modes, took 356 s on GitHub's runner and 183 s on
+hil with a warm ccache.
 
 ## How long it takes
 
@@ -49,8 +87,18 @@ Measured 12/7, one run each, on idle hil and on GitHub's runner, with
 With those tests serial (12/5 and 12/6), the whole job took 22.9 min on hil
 with an empty ccache, 15.5 min warm, and 16.3 to 18.1 min on GitHub.
 
-The baked image and ccache take most of install, build and sanitizers off
-the job, and ccache stays warm from job to job. The tests are the rest.
+These times are from before the sanitizers, `lhr_sim_bobsim`'s tests and
+clang-tidy left the job. The Sanitizers row is now the two sanitizer jobs.
+In the Test row, `lhr_sim_bobsim`'s part is now Autonomy BobSim tests, and
+the clang-tidy part is now Autonomy clang-tidy. All four run on GitHub's
+runner only ([above](#the-sanitizer-bobsim-and-clang-tidy-jobs-never-use-hil)).
+They are also from before GitHub's runner used the prebuilt image. Now the
+install step takes about 1 s there while the image is current. We did not
+measure it on hil.
+
+On hil, the prebuilt image and ccache took most of install, build and
+sanitizers off the job, and ccache stays warm from job to job. The tests
+are the rest.
 `lhr_sim_bobsim` runs its three BobSim solver tests at once
 ([its README](../../../autonomy/ros2/src/lhr_sim_bobsim/README.md)): 293 s on
 hil instead of 560 s, 178 s on GitHub instead of 339 s. The slowest of them
@@ -70,8 +118,7 @@ installed copies.
 | Rootless Docker | the user's `docker.service` (systemd user unit), data in `~/.local/share/docker` | A job's root is `gha-runner`, not hil's root. The system Docker that campaigns use is untouched. |
 | `ci.slice` | [`ci.slice`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.slice), [`runner-manager.conf`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/runner-manager.conf) | The user's whole systemd manager (runner, Docker, job containers) runs here, beside `system.slice` where campaign containers run: CPU weight 12 against their 100, 16 GB memory cap, no swap. |
 | Egress firewall | [`egress.nft`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/egress.nft) as `/etc/gha-runner/egress.nft`, loaded by `gha-runner-egress.service` | The user, and so every job, reaches the internet only: no tailnet, no LAN, no IPv6, no hil service but DNS. The runner's manager won't start without it. |
-| Local registry | container `ci-registry`, `127.0.0.1:5000` | The runner always pulls a job's image, so hil's image has to come from a registry. |
-| CI image | [`ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile) | The fallback's ROS image with every rosdep dependency and ccache installed. |
+| CI image | pulled from GHCR, by the digest in `ci.yml` | The [autonomy CI image](../autonomy_image/README.md), with every rosdep dependency and ccache installed. The cleanup hook keeps the newest one ([below](#the-ci-image)). |
 | ccache | Docker volume `lhr-autonomy-ccache`, mounted at `/ccache` | Warm compiles between jobs. |
 | Runner | `~/actions-runner`, user unit `actions-runner.service` | Persistent, labels `self-hosted, Linux, X64, hil`, name `hil`. It updates itself. |
 | Cleanup hook | [`job-completed.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/job-completed.sh) | Wipes the checkout and prunes Docker after every job, so nothing reaches the next one. |
@@ -236,22 +283,25 @@ gh api -X POST repos/LonghornRacingElectric/lhre/actions/runners/registration-to
 for good, do the same with `.../actions/runners/remove-token` and
 `setup.sh remove`.
 
-### Rebuilding the CI image
+### The CI image
 
-The job's install step still runs `rosdep install`, so a dependency added
-since the image was built is installed at run time and only costs time.
-Rebuild when that time adds up, or after changing `ci.Dockerfile`:
+hil pulls the same [autonomy CI image](../autonomy_image/README.md) as
+GitHub's runner, from GHCR, by the digest in `ci.yml`. That page says how
+to rebuild the image and move the pin. hil has nothing to rebuild.
 
-```bash
-sudo tools/ci/hil/setup.sh image
-```
+The runner pulls a job's image before every job. When the image is
+already on hil, the pull only checks the digest with GHCR. An image pulled
+by digest has no tag. With Docker's classic image store,
+`docker image prune` deletes such an image. So the cleanup hook tags the
+newest autonomy CI image as `kept-on-hil` before it prunes. The next job
+most likely pins the same digest, and then it downloads nothing. The tag
+moves to each newer image, so an older one goes at the next prune. We did
+not measure a pull on hil.
 
-It builds from this checkout's `package.xml` files and pushes to the local
-registry under the tag in `setup.sh`. After changing `ci.Dockerfile`, bump
-that tag and the one in `ci.yml` together, and push the new image before the
-PR runs. `//tools/ci/hil:hil_test` checks the tags match, that the image
-starts from the fallback's ROS digest and that both skip the same rosdep
-keys.
+Until December 2026, `setup.sh image` built hil's own image into a
+registry on hil, at `127.0.0.1:5000`. After this change, run
+`sudo tools/ci/hil/setup.sh host` once on hil. It removes that registry
+and its volume, and it reloads the firewall without the registry's port.
 
 ## Gotchas
 

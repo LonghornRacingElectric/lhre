@@ -1,3 +1,12 @@
+---
+campaign:
+  question: >-
+    Do narrow boundaries stay separate and bad initial labels recover?
+  status: >-
+    Regressions pass; combined stack passes 15/15 autocross and 3/3
+    acceleration repeats at the Mac diagnostic timeout
+  data: In the Mac container, upload pending
+---
 # LiDAR side classifier fixes, 2026-11-08
 
 ## Question

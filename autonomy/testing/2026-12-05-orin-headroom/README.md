@@ -1,3 +1,19 @@
+---
+campaign:
+  question: >-
+    How much compute headroom does the car-side stack have on the Orin alone,
+    on the wall clock, at MAXN and 30 W, and which nodes need porting or GPU
+    offload?
+  status: >-
+    2.7 of 12 cores (MAXN) and 2.6 of 8 (30 W), about 11 / 9 W, no GPU, but no
+    whole-stack headroom: `camera_lidar_fusion`'s thread saturates as the cone
+    map grows and skips 11 to 22% of its autocross ticks. 1 / main-thread
+    load: detector and track builder about 2x (detector deadline 1.1 to 1.2x),
+    skidpad planner 1.8x, EKF 3.3 to 4x, pursuit and mission manager 5 to 6x,
+    C++ `safety_node` 13x. Fusion first (port, image work to the GPU). A
+    detector timer/pose race stalled 2 of 12 runs, fixed in #403
+  table: simulator-validation
+---
 # Orin compute headroom, 2026-12-05
 
 ## Question

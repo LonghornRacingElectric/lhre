@@ -1,0 +1,22 @@
+# ZED wrapper overrides for the bench (bench.launch.py zed_params). Fusion
+# reads only the rectified left image, so depth and positional tracking are
+# off: they cost GPU and CPU the stack does not use, and tracking would
+# publish its own odometry frames. 15 Hz is the #359 pass line's floor and
+# halves the image deserializing fusion does at 30 Hz (12/5 headroom test).
+# If the wrapper refuses a key, launch with zed_params:='' and set these in
+# its own config instead.
+/**:
+  ros__parameters:
+    general:
+      grab_resolution: 'HD720'
+      grab_frame_rate: 30
+      pub_frame_rate: 15.0
+    video:
+      # Fusion reads left/color/rect/image, which wrapper 5.6 advertises
+      # only with this on (its default publishes just rgb/). Right comes
+      # along, for viewing the pair.
+      publish_left_right: true
+    depth:
+      depth_mode: 'NONE'
+    pos_tracking:
+      pos_tracking_enabled: false
