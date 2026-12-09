@@ -18,7 +18,7 @@ Replace the kinematic vehicle simulator (`lhr_sim_kinematic`) with a full Gazebo
 - Oval track (`track_style:=oval`) — LiDAR pipeline completes laps reliably
 - Autocross seeds 1 to 5 and acceleration: the LiDAR + EKF stack passed all 18 runs in [gate dry runs](../../testing/2026-10-28-mvp-gate/README.md) 2 and 3
 - `OpaqueFunction`-based launch file auto-resolves world SDF from `track_style` + `seed`
-- RViz runs alongside Gazebo with centerline, cones, and odometry visualization
+- Foxglove shows the centerline, cones and odometry of a Gazebo run (`foxglove:=true`, the default in `run_gazebo_demo.sh`)
 
 ## Known Issues
 
@@ -30,7 +30,7 @@ Replace the kinematic vehicle simulator (`lhr_sim_kinematic`) with a full Gazebo
 
 4. **No measured cone colour** — LiDAR infers the track side from vehicle-relative observations and boundary continuity. A camera is still needed to measure blue/yellow colour and independently validate the inference.
 
-5. **Backwards path wrapping** — the chain starts from the vehicle and goes forward, then wraps backwards through midpoints behind the vehicle. Cosmetic only (pure pursuit ignores the backwards portion) but messy in RViz.
+5. **Backwards path wrapping**: the chain starts from the vehicle and goes forward, then wraps backwards through midpoints behind the vehicle. Cosmetic only (pure pursuit ignores the backwards portion) but messy in the viewer.
 
 ---
 

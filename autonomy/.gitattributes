@@ -12,3 +12,8 @@ Makefile text eol=lf
 Dockerfile text eol=lf
 *.sdf text eol=lf
 *.sdf.in text eol=lf
+
+# Binary meshes, and the parts manifest that build_parts.py --check compares
+# byte for byte.
+*.glb binary
+ros2/src/lhr_vehicle/meshes/parts/*.json text eol=lf

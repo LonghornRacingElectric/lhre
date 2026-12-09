@@ -2,9 +2,10 @@
 
 import math
 
-from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, SkidpadPlanner
+from lhr_track_builder.skidpad_planner import nose_m, PLANNER_DEFAULTS, SkidpadPlanner
 from lhr_trackgen.skidpad_geometry import (
     from_layout, route_points, skidpad_cones, staging_y)
+from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
@@ -12,7 +13,8 @@ import rclpy
 from visualization_msgs.msg import Marker, MarkerArray
 
 LAYOUT = (30.0, -12.0, 0.6)
-NOSE = 1.8747
+# Staged where the world stages Orion, from vehicle.yaml's body box.
+NOSE = nose_m(load_vehicle())
 
 
 @pytest.fixture

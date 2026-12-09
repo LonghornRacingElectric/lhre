@@ -9,6 +9,9 @@
 # Provenance tags:
 #   BobSim:    derived from VMOD's BobDyn/BobSim vehicle.yml for Orion
 #              (schema boblib.vehicle.v1), via dyn_py's parameter helpers
+#   CAD:       measured on Orion's sprung-body mesh from the 2026 season
+#              assembly (SVN r13248, sprung_body.stl, 12/7 export; frame and
+#              omissions in lhr_vehicle/README.md, "Body box")
 #   ASSUMED:   sim placeholder; measure on the car and replace
 #   REQUIRED:  a requirement the car's design must meet, not a measurement
 schema: lhr.vehicle.v1
@@ -20,13 +23,21 @@ geometry:
   track_m: 1.2122           # BobSim (front and rear are equal on Orion)
   wheel_radius_m: 0.2045    # BobSim
   wheel_width_m: 0.15       # ASSUMED (Gazebo collision cylinder)
-  body_length_m: 2.2        # ASSUMED (Gazebo collision box)
-  body_width_m: 1.0         # ASSUMED (Gazebo collision box)
-  body_height_m: 0.25       # ASSUMED (Gazebo collision box)
+  # The sprung body's bounding box in base_link, main hoop included. Its
+  # centre is not the chassis link origin (chassis_center_x_m, half the
+  # wheelbase), so it is given here.
+  body_length_m: 2.9208     # CAD: x -0.3664 to 2.5544 m in base_link
+  body_width_m: 1.3952      # CAD: twice the widest point, |y| <= 0.6976 m
+  body_height_m: 1.1208     # CAD: z -0.0059 to 1.1149 m
+  body_center_x_m: 1.0940   # CAD: box centre ahead of base_link
+  body_center_z_m: 0.5545   # CAD: box centre above the ground
   chassis_z_m: 0.35         # ASSUMED (Gazebo chassis link height above ground)
 
 mass:
   chassis_kg: 160.6         # BobSim sprung mass, no driver
+  # Principal moments (Ixx, Iyy, Izz) of the sprung mass about its CG. The
+  # small products of inertia (at most 0.93 kg m^2) are left out.
+  chassis_inertia_kg_m2: [10.39, 55.98, 56.75]  # BobSim
   wheel_kg: 8.5             # BobSim unsprung mass per corner, rounded
 
 steering:

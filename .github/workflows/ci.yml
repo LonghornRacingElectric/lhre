@@ -335,8 +335,14 @@ jobs:
         working-directory: simulation
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
+      # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
 
       - uses: docker/setup-buildx-action@v3
 
@@ -393,8 +399,14 @@ jobs:
         working-directory: simulation
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
+      # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
 
       # The same image and layer cache as Simulation fast checks, which runs
       # on every change this job runs on and so keeps the cache warm. Only
@@ -463,9 +475,11 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Initialize dynamics dependency
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive simulation/bobsim
+          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
           echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
           echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
 
@@ -600,6 +614,16 @@ jobs:
       # them; generating needs no database.
       - name: Type-check
         run: npm run typecheck
+
+      # `next build` fails on any ESLint error. Run lint here so a lint
+      # error fails the PR and does not break the production build later.
+      - name: Lint
+        run: npm run lint
+
+      # The production server runs this same build. Build here so that a PR
+      # that cannot build fails CI, not the next deploy.
+      - name: Build
+        run: npm run build
 
       - name: Run the vitest suite
         run: npm run test:driveday
