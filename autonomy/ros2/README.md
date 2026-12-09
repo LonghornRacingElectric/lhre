@@ -615,10 +615,14 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/perception/debug` | `visualization_msgs/MarkerArray` | LiDAR perception debug visualization |
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
-| `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack) |
+| `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack, and Gazebo `foxglove:=true` on its own plant) |
+| `/lhr/vehicle/joint_states` | `sensor_msgs/JointState` | FMU body heave, roll and pitch, front steer, wheel spin and spring travel at every accepted step, at true scale; travel only when the artifact has spring lengths. See [body and wheel motion](src/lhr_sim_fmu/README.md#body-and-wheel-motion) |
+| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts (body, uprights, wheels, suspension links; the driver with `show_driver:=true`) with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle/README.md#moving-parts-in-foxglove) |
+| `/lhr/sim/body_pose` | `nav_msgs/Odometry` | FMU truth pose carried by the body's roll, pitch and heave, at every accepted step. Gazebo's sensor rig and the Mid-360 caster ride it. See [body pose](src/lhr_sim_fmu/README.md#body-pose-for-the-sensors) |
 | `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
 | `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
 | `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status, one record per rendered frame; the gate records and scores it |
+| `/lhr/sim/stuck_tilt` | `std_msgs/String` | Latched count of body tilts the FMU held with the car stopped, and the worst one; the gate records and scores it. See [stuck tilt](src/lhr_sim_fmu/README.md#stuck-tilt) |
 | `/lhr/sim/fault` | `std_msgs/String` | Latched fault start and end events (`<edge> <kind> <expect>`) from `fault_injector` (Gazebo, `fault:=<kind>`) |
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
@@ -1157,7 +1161,9 @@ The MVS launcher also accepts `plant:=fmu` for the optional
 [full BobLib vehicle](src/lhr_sim_fmu/README.md). Build its identified artifact
 with `make -C simulation fmu`. `fmu_path` selects the artifact and
 `fmu_pedal_gain` (0.1) sets the proportional driver gain. The Gazebo launcher
-also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors.
+also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors
+on a rig that rolls, pitches and heaves with the FMU's body and carries
+Orion's CAD body ([the sensor rig](src/lhr_gazebo/README.md#the-sensor-rig)).
 `fmu_lockstep:=true` (default in FMU mode) holds Gazebo between accepted
 20 ms plant steps. See the [timing setting and Mac measurements](src/lhr_sim_fmu/README.md#gazebo-timing-report).
 Startup waits for the world's clock and FMU readiness for at most

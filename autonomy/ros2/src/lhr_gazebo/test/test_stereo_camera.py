@@ -82,6 +82,21 @@ def test_stereo_resource_overlay_preserves_model_and_mesh_lookup():
     assert not Path(resource_path).exists()
 
 
+@pytest.mark.parametrize('stereo', [False, True])
+def test_fmu_overlay_serves_every_orion_part_the_rig_draws(stereo):
+    """The FMU models name lhr_vehicle's CAD parts through the overlay (#460)."""
+    from lhr_vehicle.articulation import parts_path
+    with _camera_module().stereo_model_resources(
+            PKG / 'models', external_plant=True, stereo=stereo) as resource_path:
+        model = Path(resource_path) / 'fsae_vehicle'
+        sdf = ET.parse(model / 'model.sdf')
+        uris = [mesh.text for mesh in sdf.findall('.//mesh/uri')]
+        assert any(uri == 'model://fsae_vehicle/orion/body.glb' for uri in uris)
+        for uri in uris:
+            assert (Path(resource_path) / uri.removeprefix('model://')).is_file()
+        assert (model / 'orion').resolve() == parts_path().parent.resolve()
+
+
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('estimator', ['truth', 'ekf'])
 @pytest.mark.parametrize('enabled', [None, 'false', 'true'])

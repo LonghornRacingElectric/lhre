@@ -8,15 +8,23 @@ The default mount pose, position and orientation, comes from
 nose down) until the bracket is built and measured.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
+from typing import Optional
 
 from lhr_lidar_sim.mid360 import (
-    apply_range_model, beam_angles, Mid360Config, unit_directions)
+    apply_range_model, beam_angles, Mid360Config, table_directions, table_length, table_rows,
+    unit_directions)
 from lhr_lidar_sim.return_profile import thin_small_cones
 from lhr_lidar_sim.scene import cast
+from lhr_lidar_sim.self_occlusion import SelfOcclusion
 from lhr_vehicle import load_vehicle
 import numpy as np
+
+# What a beam that meets the car does first: comes back off the car's
+# surface, as on the real sensor; comes back with nothing; or passes
+# through, as if the car were not there (the model before #460).
+SELF_OCCLUSION_MODES = ('surface', 'drop', 'none')
 
 
 def rotation_zyx(roll: float, pitch: float, yaw: float) -> np.ndarray:
@@ -62,11 +70,50 @@ class Mid360Sensor:
     config: Mid360Config = field(default_factory=Mid360Config)
     mount: MountPose = field(default_factory=MountPose)
     seed: int = 1
+    self_occlusion: str = 'none'
+    # The car at rest in base_link, (N, 3, 3) triangles, unless the mode is none.
+    car_triangles: Optional[np.ndarray] = field(default=None, repr=False)
 
     def __post_init__(self):
+        if self.self_occlusion not in SELF_OCCLUSION_MODES:
+            raise ValueError(f'self_occlusion must be one of {", ".join(SELF_OCCLUSION_MODES)}')
+        if self.self_occlusion != 'none' and self.car_triangles is None:
+            raise ValueError('self_occlusion needs the car_triangles to occlude with')
         # Node-local, like the sensor sim's: drawing from the process
         # global stream means no run ever repeats.
         self._rng = np.random.default_rng(self.seed)
+        self._occluder = self._occluder_mount = None
+
+    def _occluder_for_mount(self):
+        # The mask belongs to one mount; a marker-mode slider starts a new one.
+        if self._occluder is None or self._occluder_mount != self.mount:
+            livox = self.config.elevation_profile == 'livox'
+            self._occluder = SelfOcclusion(
+                self.car_triangles, self.mount.rotation(),
+                (self.mount.x_m, self.mount.y_m, self.mount.z_m),
+                table_rows=table_length() if livox else 0)
+            self._occluder_mount = replace(self.mount)
+        return self._occluder
+
+    def warm_self_occlusion(self):
+        """
+        Cast the whole mask now, for a run that keeps its mount.
+
+        Otherwise each vendor-table row is cast the first frame it appears
+        in, about four seconds of frames at 200 kHz, which suits a mount
+        that a slider keeps moving.
+        """
+        if self.self_occlusion != 'none' and self.config.elevation_profile == 'livox':
+            self._occluder_for_mount().fill_table(table_directions())
+
+    def _car_ranges(self, rows, dirs_sensor):
+        """Return the car's range along each beam, or None when the car is not modeled."""
+        if self.self_occlusion == 'none':
+            return None
+        occluder = self._occluder_for_mount()
+        if rows is None:
+            return occluder.ranges(dirs_sensor)
+        return occluder.table_ranges(rows, dirs_sensor)
 
     def frame(self, t: float, vehicle_x: float, vehicle_y: float,
               vehicle_yaw: float, cones_xy: np.ndarray) -> np.ndarray:
@@ -90,22 +137,25 @@ class Mid360Sensor:
         """
         az, el = beam_angles(self.config, t)
         dirs_sensor = unit_directions(az, el)
+        car = self._car_ranges(table_rows(self.config, t), dirs_sensor)
         attitude = {'vehicle_z': vehicle_z, 'vehicle_roll': vehicle_roll,
                     'vehicle_pitch': vehicle_pitch}
 
         if poses is None:
             return self._cast_beams(dirs_sensor, vehicle_x, vehicle_y, vehicle_yaw,
-                                    cones_xy, boxes, **attitude)
+                                    cones_xy, boxes, car_ranges=car, **attitude)
         chunks, labels = [], []
-        for directions, pose in zip(np.array_split(dirs_sensor, len(poses)), poses):
+        cars = np.array_split(car, len(poses)) if car is not None else [None] * len(poses)
+        for directions, pose, car_chunk in zip(
+                np.array_split(dirs_sensor, len(poses)), poses, cars):
             points, on_cone = self._cast_beams(
-                directions, *pose, cones_xy, boxes, **attitude)
+                directions, *pose, cones_xy, boxes, car_ranges=car_chunk, **attitude)
             chunks.append(points)
             labels.append(on_cone)
         return np.concatenate(chunks), np.concatenate(labels)
 
     def _cast_beams(self, dirs_sensor, vehicle_x, vehicle_y, vehicle_yaw, cones_xy, boxes,
-                    *, vehicle_z=0.0, vehicle_roll=0.0, vehicle_pitch=0.0):
+                    *, vehicle_z=0.0, vehicle_roll=0.0, vehicle_pitch=0.0, car_ranges=None):
         """Cast a chronological beam chunk from its acquisition pose."""
         # Each chunk returns coordinates in the sensor frame at acquisition time.
         world_from_vehicle = rotation_zyx(vehicle_roll, vehicle_pitch, vehicle_yaw)
@@ -131,6 +181,16 @@ class Mid360Sensor:
             local_boxes[:, [1, 4]] -= origin[1]
         ranges, hit, on_cone = cast(dirs_world, cones, float(origin[2]),
                                     max_range=self.config.max_range_m, boxes=local_boxes)
+        if car_ranges is not None:
+            # The car rides with the sensor, so its range along a beam is fixed;
+            # whichever of the car and the scene is nearer wins.
+            car = car_ranges < ranges
+            on_cone = on_cone & ~car
+            if self.self_occlusion == 'surface':
+                ranges = np.where(car, car_ranges, ranges)
+                hit = hit | car
+            else:
+                hit = hit & ~car
         # cast leaves misses at infinity, which would poison the noise
         # draw and the comparisons in the range model.
         ranges = np.where(hit, ranges, 0.0)

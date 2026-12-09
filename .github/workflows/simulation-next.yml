@@ -22,13 +22,21 @@ jobs:
         working-directory: simulation
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
+      # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
 
       - name: Move BobSim to its main branch
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
         run: |
-          git -C bobsim fetch --no-tags origin main
-          make bump-bobsim REF="$(git -C bobsim rev-parse FETCH_HEAD)"
+          ../tools/ci/init_bobsim.sh git -C bobsim fetch --no-tags origin main
+          ../tools/ci/init_bobsim.sh make bump-bobsim REF="$(git -C bobsim rev-parse FETCH_HEAD)"
           {
             echo "BobSim pin: $(git rev-parse HEAD:simulation/bobsim)"
             echo "BobSim main: $(git -C bobsim rev-parse HEAD)"

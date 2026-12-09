@@ -18,7 +18,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from lhr_cpp.impl_switch import impl_argument, impl_executable
 from lhr_trackgen.publish_cones import GENERATORS
-from lhr_vehicle import load_vehicle
+from lhr_vehicle import load_vehicle, record_qos_path
 import numpy as np
 
 
@@ -50,6 +50,12 @@ RECORDED_TOPICS = (
     # latched and published once, so they cost a bag almost nothing.
     '/lhr/vehicle/body',
     '/lhr/lidar/sensor',
+    # With plant:=fmu, the FMU's body roll, pitch and heave, steer, wheel
+    # spin and spring travel at 50 Hz (#454), and the CAD parts they move,
+    # latched with their meshes inside (each part's frame rides on /tf), so
+    # the bag replays the moving car.
+    '/lhr/vehicle/joint_states',
+    '/lhr/vehicle/scene',
     # What the rest of the stack did with them.
     '/lhr/track/centerline',
     '/lhr/vehicle/odom',
@@ -201,7 +207,14 @@ def _launch_sim(context):
                      'use_sim_time': sim_time,
                      'init_x': x, 'init_y': y, 'init_yaw': yaw}], output='screen'),
         ]
-    return [simulator, *estimators, RegisterEventHandler(OnProcessExit(
+    # The FMU publishes the body and wheel joints, so the moving CAD parts
+    # replace vehicle_viz's static car, as in the Gazebo launch (#454). No
+    # use_sim_time there either: it reads no clock, and /clock costs it CPU.
+    viewers = [Node(package='lhr_vehicle', executable='vehicle_scene', name='vehicle_scene',
+                    parameters=[{'show_driver': coerce_to_type(value('show_driver'), bool)}],
+                    output='screen')
+               ] if plant == 'fmu' else []
+    return [simulator, *estimators, *viewers, RegisterEventHandler(OnProcessExit(
         target_action=simulator,
         on_exit=[EmitEvent(event=Shutdown(reason='Vehicle plant exited'))]))]
 
@@ -304,6 +317,11 @@ def generate_launch_description():
         description="Draw Orion's CAD mesh. false falls back to the box "
                     'and cylinders, which need no asset server and so '
                     'still render when replaying a bag')
+    # Only with plant:=fmu, where vehicle_scene draws the CAD parts.
+    show_driver_arg = DeclareLaunchArgument(
+        'show_driver', default_value='false', choices=['true', 'false'],
+        description='Draw the seated driver in the FMU car; seat occupancy '
+                    'for autonomous runs is open (#449)')
 
     perception_arg = DeclareLaunchArgument(
         'perception', default_value='sim', choices=['sim', 'lidar'],
@@ -423,6 +441,7 @@ def generate_launch_description():
         foxglove_arg,
         foxglove_port_arg,
         vehicle_mesh_arg,
+        show_driver_arg,
         lidar_arg,
         lidar_pitch_arg,
         lidar_profile_arg,
@@ -439,6 +458,9 @@ def generate_launch_description():
             'use_mesh': _b('vehicle_mesh'),
         }],
         output='screen',
+        # On the FMU plant _launch_sim starts vehicle_scene instead.
+        condition=UnlessCondition(PythonExpression(
+            ["'", LaunchConfiguration('plant'), "' == 'fmu'"])),
     )
 
     cones = Node(
@@ -656,6 +678,9 @@ def generate_launch_description():
         ]
         if sim_time:
             cmd.append('--use-sim-time')
+        # Pins the latched scene to transient local rather than leaving
+        # the recorder to infer it (the file says when inferring loses it).
+        cmd += ['--qos-profile-overrides-path', str(record_qos_path())]
         cmd += ['--topics', *RECORDED_TOPICS]
         return ExecuteProcess(
             cmd=cmd,
