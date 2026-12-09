@@ -68,5 +68,5 @@ typing-extensions==4.15.0
     #   sqlalchemy
 tzdata==2024.1
     # via pandas
-urllib3==2.5.0
+urllib3==2.8.0
     # via requests
