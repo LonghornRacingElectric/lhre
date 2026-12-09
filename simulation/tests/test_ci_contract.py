@@ -249,6 +249,12 @@ def test_merge_queue_checks_bundle_immutability_against_the_merge_group_parent(f
     assert check, "In the merge queue, make check-vehicle needs BASE set to the merge group's parent commit."
     fetch = re.search(r'\bgit fetch\b[^\n]*"\$QUEUE_BASE"', run)
     assert fetch and fetch.start() < check.start(), "The step must fetch the merge group's parent commit first."
+    # The pull request commands go under the pull_request test and the queue
+    # commands under its else, so an inverted test fails here.
+    branch = re.search(r'if \[ "\$GITHUB_EVENT_NAME" = pull_request \]; then\n(.*?)\n\s*else\n(.*?)\n\s*fi', run, re.S)
+    assert branch, 'The step must choose the base with if [ "$GITHUB_EVENT_NAME" = pull_request ].'
+    assert "GITHUB_BASE_REF" in branch.group(1) and "QUEUE_BASE" not in branch.group(1)
+    assert "QUEUE_BASE" in branch.group(2) and "GITHUB_BASE_REF" not in branch.group(2)
 
 
 def test_make_car_and_the_acceptance_have_targets():

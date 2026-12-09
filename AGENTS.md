@@ -188,8 +188,8 @@ input takes one language per job.
   was cancelled, or if `Changes` failed. A job skips only when `Changes`
   says its paths are untouched. If `Changes` fails, every job runs.
 - PRs to `main` merge through GitHub's merge queue
-  ([ADR-037](docs/architecture/037-merge-queue.md)). Do not wait for CI to
-  click merge.
+  ([ADR-037](docs/architecture/037-merge-queue.md)). Do not watch CI and
+  then click merge.
   - To queue a PR, run `gh pr merge <number> --squash --auto`, or click
     **Merge when ready**. GitHub queues it when it has its approval and a
     green `All checks passed`.
@@ -201,7 +201,7 @@ input takes one language per job.
   - To leave the queue, click **Remove from queue** on the PR.
   - An unapproved PR cannot enter the queue, even with a bypass. An admin
     can merge it with `gh pr merge <number> --squash --admin`. That skips
-    the queue and its CI run, so use it only when a review is stalled or
+    the queue and its CI run. Use it only when a review is stalled or
     `main` is broken.
 - To read a failure, open the run's summary page. `All checks passed`
   lists every job's result. A failed Bazel job lists each failed test with

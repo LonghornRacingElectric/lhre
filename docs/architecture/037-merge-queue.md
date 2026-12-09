@@ -11,14 +11,14 @@ green `All checks passed`. A person watched CI and then clicked merge. The
 (`strict_required_status_checks_policy: false`). So a PR's result came
 from main as it was at the time of the PR's last run, not from the main it
 merged into. Two PRs could each pass and break main together. From
-2026-11-24 to 2026-12-08, 82 PRs merged to main: about 5 a day, with 15 on
+2026-11-24 to 2026-12-08, 73 PRs merged to main: about 5 a day, with 15 on
 2026-11-29.
 
 GitHub's merge queue fixes both problems. A person adds a PR that meets
 the rules to the queue. GitHub then makes a merge group commit: main, plus
 the PRs ahead in the queue, plus this PR. It runs the required checks on
 that commit through the `merge_group` event, and merges the PR when they
-pass. Nobody waits for CI to click merge.
+pass. Nobody watches CI and then clicks merge.
 
 The queue only works if CI reports on `merge_group` events. If the
 required check never reports there, the queue waits until its timeout and
@@ -40,7 +40,7 @@ the new event:
 | Where | In a queue run |
 | ----- | -------------- |
 | `concurrency` | `pull_request.number` is empty, so each queue run gets its own group and cancels nothing. Each queue run reports for a different merge group. |
-| `Changes` job | Lists the files from `merge_group.base_sha` (the merge group's parent commit) to `merge_group.head_sha` through the compare API, as a push does. More than 300 files runs everything. |
+| `Changes` job | Lists the files from `merge_group.base_sha` (the merge group's parent commit) to `merge_group.head_sha` through the compare API, as a push does. 300 files or more runs everything. |
 | Bundle check in `Simulation fast checks` | Runs `make check-vehicle` against `merge_group.base_sha`. That commit has every PR merged since this PR's own run, so a `bundle_id` that one of them took fails in the queue, not on main. |
 | Wire compatibility in `Telemetry` | The baseline is `merge_group.base_sha`. |
 | Telemetry secrets check (`FORK`) | Empty. The merge group branch is in this repo, so the run gets the secrets, and a missing secret fails it. |
@@ -92,8 +92,8 @@ the 120-minute timeout is their limit. In the last 100 CI runs before this
 ADR, the slowest passing job took 28 minutes (`Autonomy (colcon)`) and the
 slowest passing run took 29 minutes.
 
-The command that adds the rule. `PUT` takes the whole `rules` list, so it
-sends the current rules plus the new one:
+This command adds the rule. `PUT` takes the whole `rules` list, so the
+command sends the current rules plus the new one:
 
 ```bash
 gh api repos/LonghornRacingElectric/lhre/rulesets/20625509 \
@@ -192,8 +192,8 @@ To make the queue wait for Ultron later:
 
 This keeps one required check. PR runs do not depend on Ultron, which
 matters because a PR's `All checks passed` does not run again when Ultron
-posts later. An admin can set the variable to `off` when Ultron is down,
-with no PR and no ruleset change. With `ALLGREEN`, each queue run checks
+posts later. An admin can set the variable to `off` when Ultron is not
+running, with no PR and no ruleset change. With `ALLGREEN`, each queue run checks
 only its own PR, because the entries ahead have their own runs.
 
 ## Alternatives considered
@@ -208,8 +208,8 @@ only its own PR, because the entries ahead have their own runs.
   `ALLGREEN`.
 - **Ultron posts its check on each merge group commit** (it handles the
   `merge_group` webhook), and the ruleset requires `Ultron` pinned to its
-  app ID. lhre then needs no code. But every merge depends on Ultron being
-  up, and the only off switch is a ruleset change.
+  app ID. lhre then needs no code. But no PR can merge while Ultron is not
+  running, and the only off switch is a ruleset change.
 
 ## Consequences
 
@@ -220,9 +220,13 @@ only its own PR, because the entries ahead have their own runs.
   (median) and 24 minutes (90th percentile). That is the wait from queue
   to merge when the queue is empty.
 - A queue run of a PR from a fork has the repository secrets, because the
-  merge group branch is in this repo. Review a fork PR's workflow and test
-  changes before you approve it.
+  merge group branch is in this repo. Every file that CI builds or runs
+  comes from the PR, `ci.yml` included, so it can change the job
+  permissions. The BuildBuddy key in that run can also write the remote
+  cache that main reads. Review every such file in a fork PR before you
+  approve it. The PR gets the same secrets on main after it merges, so the
+  queue adds little new exposure.
 - An unapproved PR cannot use the queue. Admins merge it directly, without
   the queue's run. Non-admin `autonomous` members cannot merge it.
-- The ruleset change goes on after this ADR's PR is on main. Before that,
-  the queue would wait for a check that `ci.yml` does not send.
+- Add the `merge_queue` rule only after this ADR's PR is on main. Before
+  that, the queue would wait for a check that `ci.yml` does not send.

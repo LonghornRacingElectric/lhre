@@ -95,7 +95,7 @@ ruleset settings and who can queue a PR.
 
 - **Queue a PR.** Run `gh pr merge <number> --squash --auto`, or click
   **Merge when ready**. Before the PR has its approval and a green
-  `All checks passed`, this turns on auto-merge, and GitHub queues the PR
+  `All checks passed`, this enables auto-merge, and GitHub queues the PR
   when it is ready. The queue always squashes.
 - **What runs.** GitHub makes a merge group commit: `main`, the PRs ahead
   in the queue, and this PR. `ci.yml` runs on it through the
