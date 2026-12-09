@@ -476,6 +476,8 @@ def _launch_setup(context: LaunchContext):
         ))
     elif perception == 'lidar':
         if lidar_source == 'mid360':
+            # On the FMU the caster rides the body like Gazebo's rig does (#460).
+            from lhr_gazebo.fmu_launch import BODY_POSE_TOPIC
             perception_nodes.append(Node(
                 package='lhr_lidar_sim',
                 executable='lidar_sim',
@@ -489,10 +491,13 @@ def _launch_setup(context: LaunchContext):
                     **{f'mount_{name}': _float(f'mid360_mount_{name}') for name in MID360_MOUNT},
                     **{name: ParameterValue(LaunchConfiguration(f'mid360_{name}'),
                                             value_type=str)
-                       for name in ('elevation_profile', 'return_profile')},
+                       for name in ('elevation_profile', 'return_profile', 'self_occlusion')},
+                    'self_occlusion_driver': ParameterValue(
+                        LaunchConfiguration('mid360_self_occlusion_driver'), value_type=bool),
                     'use_sim_time': True,
                 }],
-                remappings=[('/lhr/vehicle/odom', caster_odom),
+                remappings=[('/lhr/vehicle/odom',
+                             BODY_POSE_TOPIC if external_plant else caster_odom),
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
@@ -807,8 +812,25 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
 
-    # ----- Optional Foxglove viewer -----
+    # ----- Viewers: the FMU car always, Foxglove when asked -----
     viewer_nodes = []
+    if external_plant:
+        # The FMU publishes the body and wheel joints, so draw the moving CAD
+        # parts (#454). Their meshes travel inside the message, so a recording
+        # replays them with no asset server. On with or without Foxglove: the
+        # gate and fault runners record the car but never open a viewer.
+        # No use_sim_time: the node reads no clock (its TF carries the joint
+        # states' stamps), and /clock at a slowed run's 600 Hz cost it half a core.
+        viewer_nodes.append(Node(
+            package='lhr_vehicle',
+            executable='vehicle_scene',
+            name='vehicle_scene',
+            parameters=[{
+                'show_driver': ParameterValue(LaunchConfiguration('show_driver'),
+                                              value_type=bool),
+            }],
+            output='screen',
+        ))
     if context.launch_configurations.get('foxglove', 'false').lower() == 'true':
         viewer_nodes.append(Node(
             package='foxglove_bridge',
@@ -820,13 +842,14 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
-        viewer_nodes.append(Node(
-            package='lhr_vehicle',
-            executable='vehicle_viz',
-            name='vehicle_viz',
-            parameters=[{'use_mesh': False, 'use_sim_time': True}],
-            output='screen',
-        ))
+        if not external_plant:
+            viewer_nodes.append(Node(
+                package='lhr_vehicle',
+                executable='vehicle_viz',
+                name='vehicle_viz',
+                parameters=[{'use_mesh': False, 'use_sim_time': True}],
+                output='screen',
+            ))
         viewer_nodes.append(Node(
             package='lhr_gazebo',
             executable='world_viz',
@@ -886,6 +909,19 @@ def generate_launch_description():
         DeclareLaunchArgument('fmu_startup_timeout_sec', default_value='60.0'),
         DeclareLaunchArgument('fmu_step_timeout_sec', default_value='30.0'),
         DeclareLaunchArgument(
+            'fmu_body_motion', default_value='true', choices=['true', 'false'],
+            description=("Move Gazebo's sensor rig and the Mid-360 caster with the FMU "
+                         "body's roll, pitch and heave; false keeps them planar")),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_deg', default_value='0.25',
+            description='Roll or pitch above this, held with the car stopped, is a stuck tilt'),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_speed_mps', default_value='0.1',
+            description='Below this speed the car counts as stopped for the stuck-tilt watch'),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_hold_s', default_value='2.0',
+            description='How long a tilt at standstill lasts before it is a stuck tilt'),
+        DeclareLaunchArgument(
             'world', default_value='',
             description='Override: absolute path to world SDF file'),
         DeclareLaunchArgument(
@@ -899,6 +935,10 @@ def generate_launch_description():
             description='Raw cloud source; mid360 requires perception:=lidar'),
         DeclareLaunchArgument('foxglove', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('foxglove_port', default_value='8765'),
+        DeclareLaunchArgument(
+            'show_driver', default_value='false', choices=['true', 'false'],
+            description='Draw the seated driver in the FMU car (vehicle_scene); seat '
+                        'occupancy for autonomous runs is open (#449)'),
         DeclareLaunchArgument('mid360_frame_rate_hz', default_value='10.0'),
         DeclareLaunchArgument('mid360_point_rate_hz', default_value='200000.0'),
         DeclareLaunchArgument('mid360_max_range_m', default_value='40.0'),
@@ -909,6 +949,13 @@ def generate_launch_description():
                               choices=['livox', 'rosette', 'uniform']),
         DeclareLaunchArgument('mid360_return_profile', default_value='baseline',
                               choices=['baseline', 'acceptance_overcast']),
+        DeclareLaunchArgument(
+            'mid360_self_occlusion', default_value='surface', choices=['surface', 'drop', 'none'],
+            description=('Beams that meet the car: return its surface, return nothing, '
+                         'or pass through it')),
+        DeclareLaunchArgument(
+            'mid360_self_occlusion_driver', default_value='false', choices=['true', 'false'],
+            description='Also occlude with the seated driver (seat occupancy is open, #449)'),
         # The mount study's six numbers, in base_link; roll pi is upside down.
         *[DeclareLaunchArgument(f'mid360_mount_{name}', default_value=str(value))
           for name, value in _mid360_mount_default().items()],
