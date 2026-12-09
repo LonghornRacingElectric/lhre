@@ -19,6 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-scipy \
     python3-opencv \
     python3-pandas \
+    python3-pytest-xdist \
     && rm -rf /var/lib/apt/lists/*
 
 # The base image ships a pip numpy 2.x in /usr/local that shadows apt's numpy,

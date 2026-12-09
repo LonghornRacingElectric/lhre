@@ -216,6 +216,13 @@ input takes one language per job.
   runs the integration tests against Docker Compose. Without the repo
   secrets it fails. Fork PRs and Dependabot cannot get the secrets, so
   they skip the integration tests with a warning.
+- The autonomy job runs on a self-hosted runner on hil for pushes and for
+  PRs from branches of this repo, while that runner is online. `Changes`
+  checks its status. If hil is offline or the check fails, the job uses
+  GitHub's runner. Fork PRs always use GitHub's runner. The repo variable
+  `AUTONOMY_RUNNER` (`github` or `hil`) overrides the check. An outside
+  contributor's workflow runs only after a maintainer approves it.
+  Runbook: [tools/ci/hil/README.md](tools/ci/hil/README.md).
 - GitHub runs no CI at all on a PR that conflicts with its base. Such a PR
   shows no checks rather than red ones.
   [`pr-conflicts.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/pr-conflicts.yml)
