@@ -38,7 +38,7 @@ paho-mqtt==1.6.1
     # via -r apps/telemetry/stack/requirements.txt
 pandas==2.2.2
     # via -r apps/telemetry/stack/requirements.txt
-pillow==12.0.0
+pillow==13.0.0
     # via matplotlib
 protobuf==7.35.1
     # via -r apps/telemetry/stack/requirements.txt
