@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# Check the committed Foxglove layout against a recorded bag.
+# Check the master Foxglove layout against a recorded bag.
 #
 # A layout references topics and frames by name, and nothing rebuilds it
 # when one is renamed: it just comes up with empty panels, which reads
 # as "the sim is broken" rather than "the layout is stale". This answers
 # which it is before anyone opens the app.
 #
-#   ./scripts/check_layout.sh data/bags/<run_id>
+#   ./scripts/check_layout.sh data/bags/<run_id> [tab ...]
 #
-# Exit 0 only when every topic and frame the layout names is in the bag.
+# The master layout serves every stack and the Mid-360 bench, so no one
+# bag feeds all of it. Name the tabs your run feeds. With no tab named,
+# it checks every tab. Exit 0 only when every checked panel has at least
+# one of its topics in the bag. A MISS in a panel that has data is a topic
+# this run did not publish or record, or a renamed one.
 set -e
 cd "$(dirname "$0")/.."
 
@@ -16,26 +20,28 @@ source "$(dirname "$0")/_ros_env.sh"
 source install/setup.bash || true
 
 BAG="${1:-}"
-LAYOUT="${LAYOUT:-foxglove/lhr_sim.json}"
+LAYOUT="${LAYOUT:-foxglove/lhr_master.json}"
 
 if [ -z "$BAG" ]; then
-    echo "usage: $0 <bag directory>" >&2
+    echo "usage: $0 <bag directory> [tab ...]" >&2
     echo "  record one with: ros2 launch lhr_demo mvs_demo.launch.py \\" >&2
     echo "                     record:=true lidar:=true" >&2
     exit 2
 fi
+shift
 
-python3 - "$BAG" "$LAYOUT" <<'PY'
+python3 - "$BAG" "$LAYOUT" "$@" <<'PY'
 import glob
 import json
 import os
+import re
 import sys
 
 from rclpy.serialization import deserialize_message
 from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
 from rosidl_runtime_py.utilities import get_message
 
-bag_arg, layout_path = sys.argv[1], sys.argv[2]
+bag_arg, layout_path, wanted = sys.argv[1], sys.argv[2], sys.argv[3:]
 
 # Accept the bag directory, or anything inside it, since tab completion
 # lands on the .mcap file about as often as on its parent.
@@ -49,6 +55,28 @@ if not found:
 bag_dir = os.path.dirname(found[0])
 
 layout = json.load(open(layout_path))
+configs = layout['configById']
+
+
+def leaves(node):
+    if isinstance(node, str):
+        yield node
+    elif node:
+        yield from leaves(node.get('first'))
+        yield from leaves(node.get('second'))
+
+
+root = layout['layout']
+if isinstance(root, str) and root.startswith('Tab!'):
+    tabs = {tab['title']: list(leaves(tab['layout']))
+            for tab in configs[root]['tabs']}
+else:
+    tabs = {os.path.basename(layout_path): list(leaves(root))}
+unknown = [name for name in wanted if name not in tabs]
+if unknown:
+    print(f'FAIL: no tab named {", ".join(unknown)}. The tabs are: '
+          f'{", ".join(tabs)}', file=sys.stderr)
+    sys.exit(2)
 
 reader = SequentialReader()
 reader.open(StorageOptions(uri=bag_dir, storage_id='mcap'),
@@ -66,39 +94,59 @@ while reader.has_next():
             frames.add(tf.header.frame_id)
             frames.add(tf.child_frame_id)
 
-missing = []
 
-
-def check(kind: str, name: str, present: bool):
-    print(f'  {"ok  " if present else "MISS"}  {kind:<6} {name}')
-    if not present:
-        missing.append(f'{kind} {name}')
+def names(panel):
+    """Yield (kind, name) for each topic and frame a panel reads."""
+    for topic in panel.get('topics', {}):
+        yield 'topic', topic
+    for key, config in panel.get('transforms', {}).items():
+        # Hidden frames only hide axes, so a missing one blanks nothing.
+        # Keys are written 'frame:<name>' in an exported layout.
+        if config.get('visible', True):
+            yield 'frame', key.split(':', 1)[-1]
+    if panel.get('followTf'):
+        yield 'frame', panel['followTf']
+    paths = [series['value'] for series in panel.get('paths', [])]
+    paths += [panel[key] for key in ('topicPath', 'path', 'topicToRender')
+              if panel.get(key)]
+    paths.append(panel.get('imageMode', {}).get('imageTopic'))
+    for path in filter(None, paths):
+        yield 'topic', re.split(r'[.{\[]', path, maxsplit=1)[0]
 
 
 print(f'{os.path.basename(bag_dir)}: {len(types)} topics, '
       f'{len(frames)} frames')
-for panel in layout['configById'].values():
-    for topic in panel.get('topics', {}):
-        check('topic', topic, topic in types)
-    for frame in panel.get('transforms', {}):
-        # Keys are written 'frame:<name>' in an exported layout.
-        name = frame.split(':', 1)[-1]
-        check('frame', name, name in frames)
-    for series in panel.get('paths', []):
-        value = series['value']
-        check('topic', value, value.split('.')[0] in types)
-    if 'topicPath' in panel:
-        value = panel['topicPath']
-        check('topic', value, value.split('.')[0] in types)
-    follow = panel.get('followTf')
-    if follow:
-        check('frame', follow, follow in frames)
+blank = []
+missing = 0
+for tab, panel_ids in tabs.items():
+    if wanted and tab not in wanted:
+        continue
+    print(f'\n{tab}')
+    for panel_id in panel_ids:
+        panel = configs[panel_id]
+        title = panel.get('foxglovePanelTitle') or panel.get('title') or panel_id
+        print(f'  {title}')
+        has_data = checked = False
+        for kind, name in dict.fromkeys(names(panel)):
+            # The layout's own user scripts make these inside Foxglove.
+            if name.startswith('/foxglove_script/'):
+                print(f'    skip  {kind:<6} {name}')
+                continue
+            present = name in (types if kind == 'topic' else frames)
+            print(f'    {"ok  " if present else "MISS"}  {kind:<6} {name}')
+            missing += not present
+            if kind == 'topic':
+                checked = True
+                has_data = has_data or present
+        if checked and not has_data:
+            blank.append(f'{tab}: {title}')
 
-if missing:
-    print(f'\nFAIL: the layout names {len(missing)} thing(s) this bag '
-          f'does not have:', file=sys.stderr)
-    for item in missing:
+if blank:
+    print(f'\nFAIL: {len(blank)} panel(s) have no topic in this bag:',
+          file=sys.stderr)
+    for item in blank:
         print(f'  {item}', file=sys.stderr)
     sys.exit(1)
-print('\nPASS: every topic and frame the layout names is in the bag')
+print(f'\nPASS: every checked panel has data in this bag '
+      f'({missing} name(s) marked MISS)')
 PY

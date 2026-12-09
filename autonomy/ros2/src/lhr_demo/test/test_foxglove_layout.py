@@ -1,0 +1,76 @@
+"""The master Foxglove layout is the only layout, so it covers every way a run is viewed."""
+
+import json
+from pathlib import Path
+import re
+
+AUTONOMY = Path(__file__).resolve().parents[4]
+LAYOUT = json.loads((AUTONOMY / 'ros2' / 'foxglove' / 'lhr_master.json').read_text())
+PANELS = LAYOUT['configById']
+STREAMER = AUTONOMY / 'testing' / 'tools' / 'livox' / 'livox_live.py'
+
+
+def _leaves(node):
+    if isinstance(node, str):
+        return [node]
+    return _leaves(node['first']) + _leaves(node['second'])
+
+
+def _tabs():
+    return {tab['title']: _leaves(tab['layout'])
+            for tab in PANELS[LAYOUT['layout']]['tabs']}
+
+
+def _visible(panel_id):
+    return {topic for topic, config in PANELS[panel_id]['topics'].items()
+            if config.get('visible', True)}
+
+
+def _topics(panel):
+    """Every topic a panel reads, without the message path."""
+    paths = list(panel.get('topics', {}))
+    paths += [series['value'] for series in panel.get('paths', [])]
+    paths += [panel[key] for key in ('topicPath', 'path') if key in panel]
+    return {re.split(r'[.{\[]', path, maxsplit=1)[0] for path in paths}
+
+
+def test_every_panel_sits_in_exactly_one_tab():
+    """A hand edit can orphan a panel or point a tab at a panel that is gone."""
+    placed = [panel for panels in _tabs().values() for panel in panels]
+    assert len(placed) == len(set(placed))
+    assert set(placed) == set(PANELS) - {LAYOUT['layout']}
+
+
+def test_the_kinematic_demo_draws_its_truth_and_detected_cones():
+    """The kinematic demo's truth cones are /lhr/track/cones, not the Gazebo viewer copy."""
+    tabs = _tabs()
+    drive = next(p for p in tabs['Drive'] if p.startswith('3D!'))
+    perception = next(p for p in tabs['Perception'] if p.startswith('3D!'))
+    kinematic = {'/lhr/track/cones', '/lhr/track/centerline', '/lhr/vehicle/body',
+                 '/lhr/lidar/points', '/lhr/lidar/sensor'}
+    assert kinematic <= _visible(drive)
+    assert kinematic | {'/lhr/sensor/cones_detected'} <= _visible(perception)
+    plotted = {series['value'] for panel in tabs['Drive']
+               for series in PANELS[panel].get('paths', [])}
+    assert {'/lhr/vehicle/cmd.drive.speed', '/lhr/vehicle/odom.twist.twist.linear.x',
+            '/lhr/vehicle/cmd.drive.steering_angle'} <= plotted
+
+
+def test_the_lidar_mount_moves_from_the_perception_tab():
+    """lhr_lidar_sim's mount study sets mount_* in a parameter panel beside the cloud."""
+    panels = _tabs()['Perception']
+    assert any(panel.startswith('Parameters!') for panel in panels)
+
+
+def test_the_bench_tab_reads_what_the_mid360_streamer_sends():
+    """A renamed topic or field in livox_live.py would blank the bench tab."""
+    source = STREAMER.read_text()
+    sent = set(re.findall(r'"(/livox/\w+)"', source))
+    panels = [PANELS[panel] for panel in _tabs()['Mid-360 bench']]
+    assert set().union(*map(_topics, panels)) == sent
+    for panel in panels:
+        for series in panel.get('paths', []):
+            field = series['value'].split('.')[1]
+            assert f'"{field}"' in source, series['value']
+        if 'followTf' in panel:
+            assert f'child_frame_id="{panel["followTf"]}"' in source
