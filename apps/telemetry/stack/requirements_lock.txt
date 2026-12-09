@@ -4,7 +4,7 @@
 #
 #    bazel run //apps/telemetry/stack:requirements.update
 #
-certifi==2025.11.12
+certifi==2026.10.18
     # via requests
 charset-normalizer==3.4.4
     # via requests
@@ -12,15 +12,15 @@ contourpy==1.3.3
     # via matplotlib
 cycler==0.12.1
     # via matplotlib
-fonttools==4.60.1
+fonttools==4.60.2
     # via matplotlib
 greenlet==3.2.4
     # via -r apps/telemetry/stack/requirements.txt
 grpcio==1.76.0
     # via -r apps/telemetry/stack/requirements.txt
-idna==3.11
+idna==3.15
     # via requests
-kafka-python==2.2.15
+kafka-python==2.3.2
     # via -r apps/telemetry/stack/requirements.txt
 kiwisolver==1.4.9
     # via matplotlib
@@ -38,7 +38,7 @@ paho-mqtt==1.6.1
     # via -r apps/telemetry/stack/requirements.txt
 pandas==2.2.2
     # via -r apps/telemetry/stack/requirements.txt
-pillow==12.0.0
+pillow==13.0.0
     # via matplotlib
 protobuf==7.35.1
     # via -r apps/telemetry/stack/requirements.txt
@@ -50,13 +50,13 @@ python-dateutil==2.9.0.post0
     # via
     #   matplotlib
     #   pandas
-python-dotenv==1.1.1
+python-dotenv==1.2.2
     # via -r apps/telemetry/stack/requirements.txt
 pytz==2024.1
     # via pandas
 pyyaml==6.0.3
     # via -r apps/telemetry/stack/requirements.txt
-requests==2.31.0
+requests==2.33.0
     # via -r apps/telemetry/stack/requirements.txt
 six==1.17.0
     # via python-dateutil
@@ -68,5 +68,5 @@ typing-extensions==4.15.0
     #   sqlalchemy
 tzdata==2024.1
     # via pandas
-urllib3==2.5.0
+urllib3==2.8.0
     # via requests
