@@ -223,15 +223,32 @@ def test_fast_job_fails_when_git_checks_cannot_run(fast_job):
     assert str(fast_job.get("env", {}).get("LHRE_REQUIRE_GIT")) == "1"
 
 
-def test_pull_requests_check_bundle_immutability_against_the_base_branch(fast_job):
+def _check_vehicle_step(fast_job):
     steps = [step for step in fast_job["steps"] if re.search(r"\bmake\s+check-vehicle\b", step.get("run", ""))]
     assert len(steps) == 1, "The fast job does not run make check-vehicle, so CI never checks bundle_id immutability."
-    step = steps[0]
+    return steps[0]
+
+
+def test_pull_requests_check_bundle_immutability_against_the_base_branch(fast_job):
+    step = _check_vehicle_step(fast_job)
     assert "github.event_name == 'pull_request'" in str(step.get("if", ""))
     run = step["run"]
     assert re.search(r"\bBASE=\S*GITHUB_BASE_REF", run), "make check-vehicle needs BASE set to the base branch."
     fetch = re.search(r"\bgit fetch\b.*GITHUB_BASE_REF", run)
     assert fetch and fetch.start() < run.index("make check-vehicle"), "The step must fetch the base branch first."
+
+
+def test_merge_queue_checks_bundle_immutability_against_the_merge_group_parent(fast_job):
+    # The parent commit has every PR merged since this PR's own run, so a
+    # bundle_id that one of them took fails in the queue, not on main.
+    step = _check_vehicle_step(fast_job)
+    assert "github.event_name == 'merge_group'" in str(step.get("if", "")), "The merge queue skips the bundle check."
+    assert step.get("env", {}).get("QUEUE_BASE") == "${{ github.event.merge_group.base_sha }}"
+    run = step["run"]
+    check = re.search(r'\bmake\s+check-vehicle\s+BASE="\$QUEUE_BASE"', run)
+    assert check, "In the merge queue, make check-vehicle needs BASE set to the merge group's parent commit."
+    fetch = re.search(r'\bgit fetch\b[^\n]*"\$QUEUE_BASE"', run)
+    assert fetch and fetch.start() < check.start(), "The step must fetch the merge group's parent commit first."
 
 
 def test_make_car_and_the_acceptance_have_targets():

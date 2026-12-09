@@ -1,8 +1,9 @@
 # CI workflows
 
-The unified `ci.yml` checks pull requests, pushes to `main` and
-`vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates the
-path-gated jobs. PR and push checks never publish artifacts.
+The unified `ci.yml` checks pull requests, merge queue runs, pushes to `main`
+and `vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates
+the path-gated jobs. PR, merge queue and push checks never publish artifacts
+([ADR-037](architecture/037-merge-queue.md)).
 
 ## Deployment releases
 
@@ -10,7 +11,8 @@ Publication requires an explicit **Run workflow → publish** selection. After
 verification, that manual run publishes the Bazel-built ARM64 BEVO core and a
 matching server contract bundle. Generated artifacts come from the tested revision, including
 executable-only fixes; publication is not conditional on a schema-hash change.
-Wire compatibility is checked against the PR base or previous push revision.
+Wire compatibility is checked against the PR base, the merge group's parent
+commit in the merge queue, or the previous push revision.
 
 The bundle binds the source revision, protobuf descriptor/semantic manifest,
 CAN definitions, storage contract, generated additive SQL, wire lock and BEVO

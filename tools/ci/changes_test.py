@@ -117,6 +117,24 @@ class EventTest(unittest.TestCase):
     def test_empty_list_runs_everything(self):
         self.assertEqual(on(["", ""]), ALL_AREAS)
 
+    def test_merge_queue_skips_like_a_pull_request(self):
+        # The Changes job lists the files between the merge group and its
+        # parent commit. An area outside that list is the same as in the
+        # parent, and the parent (main or the entry ahead) has its own run.
+        for path in ("autonomy/ros2/src/x.py", VIEWER + "src/app/page.tsx", "mkdocs.yml", "vehicle/vehicle.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path], event="merge_group"), on([path]))
+        self.assertEqual(on(["autonomy/ros2/src/x.py"], event="merge_group"), {"autonomy"})
+
+    def test_unlisted_event_runs_everything_even_with_a_list(self):
+        # A new trigger skips nothing until PATH_GATED_EVENTS names it.
+        for event in ("workflow_dispatch", "pull_request_target", "merge_queue"):
+            with self.subTest(event=event):
+                self.assertEqual(on(["autonomy/ros2/src/x.py"], event=event), ALL_AREAS)
+
+    def test_schedule_with_a_list_still_leaves_four_post_out(self):
+        self.assertEqual(on(["autonomy/ros2/src/x.py"], event="schedule"), ALL_AREAS - {"car"})
+
 
 class MainTest(unittest.TestCase):
     def run_main(self, stdin, *args):
@@ -135,6 +153,11 @@ class MainTest(unittest.TestCase):
     def test_everything_flag(self):
         lines = self.run_main("", "--event", "push", "--everything")
         self.assertEqual(sorted(lines), sorted(f"{a}=true" for a in ALL_AREAS))
+
+    def test_merge_group_prints_gated_lines(self):
+        lines = self.run_main("autonomy/ros2/src/x.py\n", "--event", "merge_group")
+        self.assertIn("autonomy=true", lines)
+        self.assertIn("bazel=false", lines)
 
 
 if __name__ == "__main__":
