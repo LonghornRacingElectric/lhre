@@ -40,7 +40,10 @@ Then, for each run:
 
 A recorded MCAP opens directly (**Open local file**) with the same layout,
 with no bridge and no ROS install. A bare Mid-360 on the bench connects
-differently: see [The Mid-360 bench tab](#the-mid-360-bench-tab).
+differently: see [The Mid-360 bench tab](#the-mid-360-bench-tab). A bench
+session that runs the stack on the live Mid-360 and ZED 2i
+([bench kit](../../testing/2026-12-06-bench-session/README.md#watch-it-in-foxglove))
+publishes the stack's topic names, so the Drive and Perception tabs draw it.
 
 ## Master layout
 
@@ -121,7 +124,8 @@ Connect to `127.0.0.1`, not `localhost`, and select the Mid-360 bench tab.
 - The streamer's MCAP recordings open with the same tab.
 
 The bench sends none of the stack's topics, so the other tabs stay blank. A
-stack run leaves this tab blank.
+stack run leaves this tab blank. That includes a live sensor bench session
+with `bench.launch.py`, which uses the Drive and Perception tabs.
 
 ### The moving car
 

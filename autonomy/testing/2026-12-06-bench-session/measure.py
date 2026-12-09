@@ -28,10 +28,17 @@ receive time from the recording, all on one machine. Things to know:
 - "Ticks" are cone maps: the detector publishes one per scan it processes.
 - Taped cones the detector cannot count are excluded and listed: outside
   its 0.8 to 20 m range, or inside the car box (the car's own body around
-  base_link, x -0.50 to 2.12 m, |y| under 0.80 m, which it drops).
+  base_link, which it drops). The box comes from vehicle.yaml through the
+  detector's own car_box(); with the CAD body it is x -0.50 to 2.80 m and
+  |y| under 0.80 m.
+- With the plane ground model the detector publishes one ground fit record
+  per scan. The report says how many scans used the fitted floor and gives
+  its median roll, pitch and offset. On a still bench with a level floor
+  they are near zero when the taped mount is right. They are not pass lines.
 """
 import argparse
 import bisect
+from collections import Counter
 import csv
 import json
 import math
@@ -39,6 +46,9 @@ import os
 import statistics
 import struct
 
+from lhr_perception.camera_lidar_geometry import FUSION_DEFAULTS
+from lhr_perception.lidar_cone_detector import car_box
+from lhr_vehicle import load_vehicle
 import numpy as np
 from rclpy.serialization import deserialize_message
 from rosbag2_py import ConverterOptions, SequentialReader, StorageFilter, StorageOptions
@@ -48,16 +58,17 @@ CLOUD = '/lhr/lidar/points'
 MAP = '/lhr/sensor/cones_detected'
 FUSED = '/lhr/perception/cones_fused'
 STATUS = '/lhr/safety/status'
+GROUND = '/lhr/perception/ground_plane'
 IMAGE = '/lhr/sensor/zed2i/left/image_rect'
 INFO = '/lhr/sensor/zed2i/left/camera_info'
 MAP_NS = ('cones', 'left_cones', 'right_cones')
 FUSED_COLOUR = {'blue_cones': 'blue', 'yellow_cones': 'yellow', 'orange_cones': 'orange',
                 'unknown_cones': None}
-# The gate's detector range and the car box it drops, from lidar_cone_detector
-# with vehicle.yaml (see the module docstring).
+# The gate's detector range (gazebo_demo.launch.py), and the car box the
+# detector drops (see the module docstring).
 MIN_RANGE, MAX_RANGE = 0.8, 20.0
-CAR_BOX = (-0.5045, 2.1247, 0.8011)
-SAMPLE_HEIGHT = 0.1625  # fusion's sample_height_m: where it projects a cone
+CAR_BOX = car_box(load_vehicle())
+SAMPLE_HEIGHT = FUSION_DEFAULTS['sample_height_m']  # where fusion projects a cone
 
 
 def stamp_ns(raw):
@@ -74,7 +85,7 @@ def read_bag(path, image, info):
     reader = SequentialReader()
     reader.open(StorageOptions(uri=path, storage_id=storage), ConverterOptions('cdr', 'cdr'))
     types = {t.name: t.type for t in reader.get_all_topics_and_types()}
-    wanted = [CLOUD, MAP, FUSED, STATUS, image, info, '/tf_static']
+    wanted = [CLOUD, MAP, FUSED, STATUS, GROUND, image, info, '/tf_static']
     reader.set_filter(StorageFilter(topics=[t for t in wanted if t in types]))
     out = {t: [] for t in wanted}
     while reader.has_next():
@@ -180,11 +191,14 @@ class Report:
 def lidar_lines(bag, cones, rep, args):
     scans = bag[CLOUD]
     maps = [(recv, msg) for recv, msg in bag[MAP] if map_cones(msg, MAP_NS)]
+    # Start at the first map with a recorded scan before it. The recorder can
+    # subscribe to the cloud seconds after the maps, and a map whose scan is
+    # not in the bag would raise the processed share.
+    t0 = max(maps[0][0], scans[0][0]) + int(args.skip_s * 1e9) if scans and maps else 0
+    maps = [m for m in maps if m[0] >= t0]
     if not scans or not maps:
         rep.check('#358', 'scans and cone maps', f'{len(scans)} scans, {len(maps)} maps', False)
         return
-    t0 = maps[0][0] + int(args.skip_s * 1e9)
-    maps = [m for m in maps if m[0] >= t0]
     # From the scan behind the first map to the last map.
     first = bisect.bisect_right([s[0] for s in scans], t0) - 1
     window = [s for s in scans[max(0, first):] if s[0] <= maps[-1][0]]
@@ -274,6 +288,29 @@ def lidar_lines(bag, cones, rep, args):
               stale == 0)
 
 
+def ground_lines(bag, rep):
+    """Report the detector's ground fit: which scans used it, and the floor it found."""
+    records = [json.loads(msg.data) for _, msg in bag[GROUND]]
+    if not records:
+        print('no ground fit records: the detector ran ground_model band, '
+              f'or the recording has no {GROUND}')
+        return
+    fitted = [r for r in records if r['reason'] == 'ok']
+    rejected = Counter(r['reason'] for r in records if r['reason'] != 'ok')
+    numbers = {'scans': len(records), 'fitted': len(fitted), 'rejected': dict(rejected)}
+    print(f'ground fit: {len(fitted)} of {len(records)} scans on the fitted floor'
+          + (f', the rest on the band {dict(rejected)}' if rejected else ''))
+    if fitted:
+        roll, pitch, offset = (statistics.median(r[key] for r in fitted)
+                               for key in ('roll_rad', 'pitch_rad', 'offset_m'))
+        numbers.update(roll_deg=math.degrees(roll), pitch_deg=math.degrees(pitch),
+                       offset_m=offset)
+        print(f'fitted floor, median: roll {math.degrees(roll):.2f} deg, '
+              f'pitch {math.degrees(pitch):.2f} deg, offset {offset:.3f} m '
+              '(near zero when the taped mount is right and the floor is level)')
+    rep.numbers['ground_fit'] = numbers
+
+
 def camera_lines(bag, cones, rep, args):
     images = bag[args.image]
     if not images:
@@ -350,6 +387,7 @@ def main():
     bag = read_bag(bag_path, args.image, args.info)
     rep = Report()
     lidar_lines(bag, cones, rep, args)
+    ground_lines(bag, rep)
     camera_lines(bag, cones, rep, args)
     print()
     rep.show()

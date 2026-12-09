@@ -6,8 +6,8 @@
 # Run it while bench.launch.py is up. Writes $OUT/<name>/ (default OUT is
 # ~/lhr-test-data/2026-12-06-bench-session):
 #   bag/            the MCAP recording: cloud, LiDAR IMU, camera image and
-#                   info, cone maps, debug markers, /tf, /tf_static, safety
-#                   status, /rosout
+#                   info, cone maps, debug markers, ground fit records, /tf,
+#                   /tf_static, safety status, /rosout
 #   layout.csv      the taped cone layout, copied
 #   launch.txt      bench.launch.py's resolved arguments ($BENCH_STATE)
 #   detector.yaml   the detector's live parameters (ros2 param dump)
@@ -43,14 +43,15 @@ else echo "warning: no $state; is bench.launch.py running?" >&2; fi
   done
   echo "--- ros2 node list"; timeout 10 ros2 node list --no-daemon --spin-time 2 2>&1
 } > "$dir/machine.txt"
-timeout 10 ros2 param dump /lidar_cone_detector > "$dir/detector.yaml" 2>&1 \
-  || echo "warning: could not dump the detector's parameters" >&2
+# --no-daemon: a daemon that started just now may not see the nodes yet.
+timeout 20 ros2 param dump --no-daemon --timeout 10 /lidar_cone_detector \
+  > "$dir/detector.yaml" 2>&1 || echo "warning: could not dump the detector's parameters" >&2
 
 topics=(
   /lhr/lidar/points /livox/imu
   "${CAMERA_IMAGE:-/lhr/sensor/zed2i/left/image_rect}"
   "${CAMERA_INFO:-/lhr/sensor/zed2i/left/camera_info}"
-  /lhr/sensor/cones_detected /lhr/perception/debug
+  /lhr/sensor/cones_detected /lhr/perception/debug /lhr/perception/ground_plane
   /lhr/perception/cones_fused /lhr/perception/cones_classified
   /tf /tf_static /lhr/safety/status /rosout
 )

@@ -6,18 +6,23 @@ Run the perception stack on the live Mid-360 and ZED 2i, sensors on a table.
     ros2 launch ./bench.launch.py replay:=<bag> [camera:=true] [same mount arguments]
 
 Starts livox_ros_driver2 (lidar:=true) and the ZED ROS 2 wrapper
-(camera:=true), remapped to the topics the stack reads, or, with
-replay:=<bag>, replay.py in place of both drivers. The sensors sit still and
-there is no EKF, so every transform is fixed: map to base_link is identity
-(the car at the origin, never moving), and base_link is the floor directly
-under the LiDAR. base_link to the LiDAR and to the camera come from the
-tape-measured arguments below.
+(camera:=true), remapped to the stack's topic names, or, with
+replay:=<bag>, replay.py in place of both drivers. The names include both
+ZED images and their compressed copies, so the master Foxglove layout's
+Drive tab draws a bench session as it draws a Gazebo run. The sensors sit
+still and there is no EKF, so every transform is fixed: map to base_link is
+identity (the car at the origin, never moving), and base_link is the floor
+directly under the LiDAR. base_link to the LiDAR and to the camera come from
+the tape-measured arguments below.
 
 The detector and camera_lidar_fusion are taken from gazebo_demo.launch.py
 evaluated with the gate stack's arguments (../tools/gate/stack.args), so they
-get exactly the gate's settings (no scan stacking, 1-point clusters, 0.15 m
-ground cut in base_link and the rest), with use_sim_time off and
+get exactly the gate's settings (no scan stacking, 1-point clusters, a 0.15
+to 1.05 m height band and the rest), with use_sim_time off and
 lidar_sensor_transform_source:=tf so the detector reads the taped mount.
+lidar_ground_model is the gate's plane: the detector measures heights above
+the floor it fits in each scan, so a small error in the taped height or
+pitch does not move the band. A rejected fit uses base_link for that scan.
 
 safety_node (safety:=true) runs with its LiDAR check at the gate's 0.3 s.
 The bench has no odometry, controller, wheel speeds or car IMU, and
@@ -46,8 +51,12 @@ from launch_ros.actions import Node, SetRemap
 HERE = os.path.dirname(os.path.abspath(__file__))
 STACK_ARGS = os.path.join(HERE, '..', 'tools', 'gate', 'stack.args')
 GATE_NODES = ('lidar_cone_detector', 'camera_lidar_fusion')
+# The stack's camera names (gazebo_demo's ZED bridge), which fusion and the
+# master Foxglove layout read.
 FUSION_IMAGE = '/lhr/sensor/zed2i/left/image_rect'
 FUSION_INFO = '/lhr/sensor/zed2i/left/camera_info'
+RIGHT_IMAGE = '/lhr/sensor/zed2i/right/image_rect'
+RIGHT_INFO = '/lhr/sensor/zed2i/right/camera_info'
 
 ARGS = [
     ('lidar', 'true', 'Start livox_ros_driver2 (ignored with replay)'),
@@ -64,6 +73,9 @@ ARGS = [
     ('camera_z', '1.0', 'Floor to the ZED mounting point (underside), metres'),
     ('camera_pitch_deg', '0.0', 'ZED pitch, degrees, positive nose down'),
     ('camera_yaw_deg', '0.0', 'ZED yaw from the layout x axis, degrees, positive left'),
+    ('lidar_ground_model', 'plane',
+     'Detector ground model: plane (the gate) fits the floor in each scan, band cuts at '
+     'base_link'),
     ('lidar_config', os.path.join(HERE, 'mid360_config.json'),
      'livox_ros_driver2 network config (host and sensor addresses)'),
     ('zed_params', os.path.join(HERE, 'zed_params.yaml'),
@@ -72,6 +84,10 @@ ARGS = [
     ('zed_image_src', '/zed/zed_node/left/color/rect/image',
      'Rectified left image as the wrapper names it'),
     ('zed_info_src', '/zed/zed_node/left/color/rect/camera_info',
+     'Its camera_info as the wrapper names it'),
+    ('zed_right_image_src', '/zed/zed_node/right/color/rect/image',
+     'Rectified right image as the wrapper names it (viewing only)'),
+    ('zed_right_info_src', '/zed/zed_node/right/color/rect/camera_info',
      'Its camera_info as the wrapper names it'),
     ('camera_image_topic', FUSION_IMAGE, 'Image topic fusion reads (and record.sh records)'),
     ('camera_info_topic', FUSION_INFO, 'camera_info topic fusion reads'),
@@ -197,9 +213,15 @@ def _setup(context):
             zed_args['ros_params_override_path'] = c['zed_params']
         launch_file = os.path.join(get_package_share_directory('zed_wrapper'), 'launch',
                                    'zed_camera.launch.py')
+        images = [(c['zed_image_src'], c['camera_image_topic']),
+                  (c['zed_right_image_src'], RIGHT_IMAGE)]
+        remaps = [*images, (c['zed_info_src'], c['camera_info_topic']),
+                  (c['zed_right_info_src'], RIGHT_INFO),
+                  # image_transport advertises <image>/compressed itself, and a
+                  # remap matches whole names only, so each copy needs its own.
+                  *[(f'{src}/compressed', f'{dst}/compressed') for src, dst in images]]
         actions.append(GroupAction([
-            SetRemap(src=c['zed_image_src'], dst=c['camera_image_topic']),
-            SetRemap(src=c['zed_info_src'], dst=c['camera_info_topic']),
+            *[SetRemap(src=src, dst=dst) for src, dst in remaps],
             IncludeLaunchDescription(PythonLaunchDescriptionSource(launch_file),
                                      launch_arguments=zed_args.items()),
         ]))

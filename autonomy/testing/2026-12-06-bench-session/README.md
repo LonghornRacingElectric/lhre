@@ -1,7 +1,9 @@
-# Bench session: live Mid-360 and ZED 2i on the Orin, 2026-12-06
+# Bench session: live Mid-360 and ZED 2i on the Orin
 
-**Owner: Celina (perception).** This folder is the kit for the first live
-sensor session and a starting point to build on, not a finished tool.
+**Owner: Celina (perception).** This folder is the kit for a live sensor
+session on the bench: a launch file, a recorder and a scorer. It is a
+starting point to build on, not a finished tool. The first session was on
+2026-12-06.
 
 ## Question
 
@@ -14,30 +16,35 @@ live and fused)? The lines are in the
 [Bench Prep pass criteria](../../docs/plans/bench-prep-pass-criteria.md#sensors-on-the-orin).
 `record.sh` is the first piece of
 [#362](https://github.com/LonghornRacingElectric/lhre/issues/362) (record
-bench sessions); the replay comparison it asks for is not here yet.
+bench sessions). The replay comparison that #362 asks for is not here yet.
 
 ## Answer
 
-Pending: fill in after the session. Nothing here has run on a live sensor
-yet. The [dry run](#dry-run) replayed a 10/4 Mid-360 recording through the
-launch, recorder and scorer on red-mesa: the LiDAR path works end to end,
-and it showed that this kit cannot settle the #358 latency p95 line until
-the detector tags which scan each cone map came from.
+Pending: fill in after the first scored session. The 12/6 session ran every
+piece live on jet-sone but recorded nothing (see the last section). The
+[dry run](#dry-run) replayed a 10/4 Mid-360 recording through the launch,
+recorder and scorer. The LiDAR path works end to end. The dry run also
+showed that this kit cannot settle the #358 latency p95 line until the
+detector tags which scan each cone map came from.
 
 ## What is here
 
 | File | What it does |
 | --- | --- |
-| [`bench.launch.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/bench.launch.py) | The Livox driver and the ZED wrapper (each optional), fixed transforms from the taped mount, the detector and `camera_lidar_fusion` with the gate stack's settings, `safety_node` optional; `replay:=<bag>` plays a recording instead of the drivers |
+| [`bench.launch.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/bench.launch.py) | The Livox driver and the ZED wrapper (each optional) on the stack's topic names, fixed transforms from the taped mount, the detector and `camera_lidar_fusion` with the gate stack's settings, and `safety_node` (optional). `replay:=<bag>` plays a recording instead of the drivers |
 | [`record.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/record.sh) | Records the bench topics to MCAP, plus a sidecar: commit, launch arguments, the detector's parameters, `jetperf status`, `nvpmodel -q`, the layout, tegrastats |
 | [`measure.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/measure.py) | Scores a recording against the #358 and #359 lines and prints PASS, FAIL, UNSURE or SKIP for each |
 | [`replay.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/replay.py) | The replay mode's player: sensor topics only, restamped to the wall clock |
 | [`mid360_config.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/mid360_config.json) | livox_ros_driver2's network config: host 192.168.1.50, sensor 192.168.1.134 |
 | [`zed_params.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/zed_params.yaml) | ZED wrapper overrides: HD720, 15 Hz published, depth and tracking off |
 | [`layout.example.csv`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/layout.example.csv) | The layout file's format, with a suggested layout |
-| [`bench_foxglove.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/bench_foxglove.json) | Foxglove layout for watching a session: the cloud and fused cones in 3D, and the ZED's left and right compressed images (raw ones swamp a slow link). Import it from Foxglove's layout menu, then connect to `ws://<jet-sone>:8765` (`foxglove_bridge`, started separately) |
 
-**Why the stack is set up this way.**
+The kit has no Foxglove layout of its own. The team's master layout draws a
+bench session (see [Watch it in Foxglove](#watch-it-in-foxglove)).
+`lhr_gazebo`'s `test_bench_launch.py` and `test_bench_measure.py` test the
+launch file and the scorer in `colcon test`.
+
+**Why the stack runs this way.**
 
 - The sensors sit still and there is no EKF, so every transform is fixed:
   `map` to `base_link` is identity (the car at the origin, never moving),
@@ -48,30 +55,56 @@ the detector tags which scan each cone map came from.
   ([`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args)),
   the way the [12/5 headroom test](../2026-12-05-orin-headroom/README.md)
   took them, so they cannot drift from the gate: no scan stacking, 1-point
-  clusters, a 0.15 to 1.05 m height band in `base_link` and the rest. The
-  one change is `lidar_sensor_transform_source:=tf`, so the detector reads
-  the taped mount instead of `vehicle.yaml`'s.
+  clusters, a 0.15 to 1.05 m height band and the rest. The one change is
+  `lidar_sensor_transform_source:=tf`, so the detector reads the taped
+  mount instead of `vehicle.yaml`'s. `test_bench_launch.py` fails if the
+  bench's detector or fusion parameters differ from a gated run's in any
+  other way.
+- **Ground model: `plane`, as in the gate.** The detector fits the floor in
+  each scan and measures heights above it
+  ([ground model](../../ros2/src/lhr_perception/README.md#ground-model)).
+  A Mid-360 on a stand sees a real, flat floor, so the fit has the ground it
+  needs. With `band`, heights come from `base_link`, which is only as good
+  as the tape and the phone. A pitch error of 1 degree lifts the floor
+  0.15 m at about 8.6 m, and the floor there becomes cones. The fit accepts
+  a floor up to 5 degrees and 0.15 m away from `base_link`, so it absorbs a
+  mount error of that size. Its records, on `/lhr/perception/ground_plane`,
+  also show the mount error: on a still bench with a level floor, the
+  fitted roll, pitch and offset are near zero when the taped mount is
+  right.
+- A scan uses the `base_link` band when its fit fails. That happens when
+  the floor is past those limits, or when there is too little floor 1 to
+  15 m from the sensor. An upright Mid-360 on a 0.92 m table sees the floor
+  only from about 7.5 m out, so a small room gives no fit. Hang it upside
+  down to see the floor from about 1 m. `lidar_ground_model:=band` runs the
+  band on every scan, for a comparison.
+- **Camera topics.** `bench.launch.py` remaps the ZED wrapper's rectified
+  left and right images, their `camera_info` and their compressed copies to
+  the stack's names, `/lhr/sensor/zed2i/left/...` and `.../right/...`.
+  Fusion reads the left image and its `camera_info`. The master Foxglove
+  layout reads all of them. A remap matches whole topic names only, so each
+  compressed copy needs its own remap.
 - The Mid-360's IMU stays on `/livox/imu` and is only recorded. The driver
   reports acceleration in g, not the m/s^2 the EKF's `/lhr/imu/data`
   expects, and nothing on the bench reads it.
 - **`safety_node` reads only `LIDAR_STALE` here.** The bench has no
   odometry, controller, wheel speeds or car IMU, so it would trip on all of
   them. Worse, `ODOM_STALE` and `CMD_STALE` rank above `LIDAR_STALE`, so its
-  status would never show a stale LiDAR. `bench.launch.py` puts those two
-  timeouts out of reach and turns the IMU and wheel checks off; the LiDAR
-  check keeps the gate's 0.3 s. It still shows `STEER_TRACKING` (no
-  steering measurement) and never arms, so it never latches. `measure.py`
-  counts the ticks whose live fault is `LIDAR_STALE`.
+  status would never show a stale LiDAR. `bench.launch.py` sets those two
+  timeouts to 10^6 s, so they never trip, and disables the IMU and wheel
+  checks. The LiDAR check keeps the gate's 0.3 s. It still shows
+  `STEER_TRACKING` (no steering measurement) and never arms, so it never
+  latches. `measure.py` counts the ticks whose live fault is `LIDAR_STALE`.
 
 ## Equipment and power
 
-- jet-sone, its power supply, and a monitor or a laptop on the tailnet for
-  RViz.
+- jet-sone, its power supply, and a laptop with Foxglove on the tailnet.
 - Livox Mid-360 on its split cable: power leads to a bench supply, RJ45 to
-  the switch. The Mid-360 takes 9 to 27 V and draws about 18 W at startup;
-  set 12 V with the current limit at 2 A or more. It needs about 7 s from power to data.
-- ZED 2i on its 3 m locking USB cable, into a USB 3 port on the Orin (blue
-  port; a USB 2 port drops frames).
+  the switch. The Mid-360 takes 9 to 27 V and draws about 18 W at startup.
+  Set 12 V with the current limit at 2 A or more. It needs about 7 s from
+  power to data.
+- ZED 2i on its 3 m locking USB cable, into a USB 3 port (blue) on the
+  Orin. A USB 2 port drops frames.
 - The switch, with jet-sone's wired port on it.
 - Tape measure (5 m or more), masking tape, marker, a phone inclinometer
   for pitch, a plumb bob or level for the floor mark, and cones: blue,
@@ -79,9 +112,9 @@ the detector tags which scan each cone map came from.
 
 ## Network
 
-The Mid-360 has a static address, 192.168.1.134 (set on the sensor; the 10/4
-acceptance test used it), and sends to 192.168.1.50, which
-`mid360_config.json` tells it on every driver start. jet-sone needs
+The Mid-360 has a static address, 192.168.1.134. It is set on the sensor,
+and the 10/4 acceptance test used it. The sensor sends to 192.168.1.50,
+which `mid360_config.json` tells it on every driver start. jet-sone needs
 192.168.1.50/24 on its wired interface.
 
 jet-sone (JetPack 7.2) names its wired port `end0`, and since 12/6 it has a
@@ -97,8 +130,8 @@ ping -c 3 192.168.1.134         # the sensor answers once powered for about 10 s
 
 On another Orin, add the same profile:
 `sudo nmcli con add type ethernet ifname end0 con-name bench-lidar ipv4.method manual ipv4.addresses 192.168.1.50/24 ipv4.never-default yes`.
-If the switch is also on a network that uses 192.168.1.0/24, take it off
-that network so only the Mid-360 and jet-sone share it.
+If the switch is also on a network that uses 192.168.1.0/24, disconnect it
+from that network, so that only the Mid-360 and jet-sone share it.
 
 ## Install checks on jet-sone
 
@@ -109,6 +142,7 @@ source /opt/ros/jazzy/setup.bash
 ros2 pkg prefix livox_ros_driver2 || echo 'no livox_ros_driver2'
 grep -h PACKAGE_VERSION /usr/local/zed/zed-config-version.cmake || echo 'no ZED SDK'
 ros2 pkg prefix zed_wrapper || echo 'no zed_wrapper'
+ros2 pkg prefix foxglove_bridge || echo 'no foxglove_bridge'   # the stack's rosdep step installs it
 ls ~/livox_ws ~/zed_ws 2> /dev/null   # overlays from an earlier install
 ```
 
@@ -125,7 +159,7 @@ cd livox_ros_driver2 && source /opt/ros/jazzy/setup.bash && ./build.sh humble   
 **ZED SDK 5.6**, if missing or older: download the Jetson installer that
 matches `cat /etc/nv_tegra_release` (JetPack 7.2) from
 [Stereolabs](https://www.stereolabs.com/developers/release), then
-`chmod +x ZED_SDK_*.run && ./ZED_SDK_*.run -- silent`. Plug the camera in
+`chmod +x ZED_SDK_*.run && ./ZED_SDK_*.run -- silent`. Connect the camera
 and check it with `/usr/local/zed/tools/ZED_Explorer` (needs a display) or
 `ZED_Diagnostic`.
 
@@ -139,11 +173,10 @@ rosdep install --from-paths src --ignore-src -r -y
 colcon build --symlink-install --cmake-args=-DCMAKE_BUILD_TYPE=Release
 ```
 
-**The stack**: in the repo checkout (`~/lhre`), check out this branch
-(`main` once it is merged), then `cd autonomy/ros2 && ./scripts/build.sh`.
-The bench changes no package, so a build of `main` is fine too. jet-sone's
-checkout has no GitHub remote (it has no GitHub login), so push the branch to
-it from a machine that does: `git push car@jet-sone:lhre <branch>`.
+**The stack**: in the repo checkout (`~/lhre`), check out `main`, then
+`cd autonomy/ros2 && ./scripts/build.sh`. jet-sone's checkout has no GitHub
+remote, because jet-sone has no GitHub login. To run a branch, push it from
+a machine that has one: `git push car@jet-sone:lhre <branch>`.
 
 **Getting jet-sone online at Pickle**: the building has no live wired drop,
 so use a phone hotspot. From its USB-C serial console (`screen
@@ -166,9 +199,9 @@ cd ../testing/2026-12-06-bench-session
    (plumb bob). That point is `base_link` and the map origin.
 2. **x axis.** Tape a line from the mark along the Mid-360's forward
    direction, out past the farthest cone. x is forward along it, y to the
-   left. Confirm forward in RViz later: a cone straight ahead must show up
-   at +x with `base_link` as the fixed frame. If it shows behind, the sensor
-   faces the other way: `lidar_yaw_deg:=180`.
+   left. Confirm forward in Foxglove later: in the Drive tab's 3D panel, a
+   cone straight ahead must appear on the +x axis of `base_link`. If it
+   appears behind, the sensor faces the other way: `lidar_yaw_deg:=180`.
 3. **LiDAR mount.** `lidar_height`: floor to the middle of the Mid-360's
    window band, to the centimetre. `lidar_upside_down:=true` if it hangs
    as on the car (recommended: see below). `lidar_pitch_deg`: phone on the
@@ -182,16 +215,18 @@ cd ../testing/2026-12-06-bench-session
    across the x tape. `camera_z`: floor to the ZED's underside.
    `camera_pitch_deg` (phone on the camera's top, positive nose down) and
    `camera_yaw_deg`. The wrapper's URDF hangs its frames off
-   `zed_camera_link`, which should sit at that screw; check it in RViz with
-   the TF display before trusting the numbers.
+   `zed_camera_link`, which should sit at that screw. Before you trust the
+   numbers, check it in the Drive tab's 3D panel, which draws the axes of
+   each TF frame.
 5. **Cones.** Place them with the tape and write each one's x, y (metres,
    to the centimetre) and colour into a CSV like
    [`layout.example.csv`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-06-bench-session/layout.example.csv).
-   The #358 accuracy line assumes about 5 cm tape accuracy; measure to the
+   The #358 accuracy line assumes about 5 cm tape accuracy. Measure to the
    middle of each cone's base. Three rules:
    - **Outside the car box.** The detector drops everything with x between
-     -0.50 and 2.12 m and |y| under 0.80 m: that is the car's own body
-     around `base_link`, and on the bench `base_link` is under the Mid-360.
+     -0.50 and 2.80 m and |y| under 0.80 m. That is the car's own body
+     around `base_link`, from `vehicle.yaml`'s CAD body. On the bench,
+     `base_link` is under the Mid-360.
    - **Inside the detector's range**, 0.8 to 20 m, and in the field of
      view. Upright, the Mid-360 sees 7 degrees below level (plus any nose
      down pitch), so a 0.33 m cone vanishes closer than about 8 x (height -
@@ -220,13 +255,17 @@ Terminal 2, checks before recording:
 ros2 topic hz /lhr/lidar/points                 # about 10 Hz
 ros2 topic echo --once /lhr/sensor/cones_detected | grep -c 'x:'   # cones in the map
 ros2 topic echo --once /lhr/safety/status       # live: not LIDAR_STALE
+ros2 topic echo --once /lhr/perception/ground_plane   # reason ok, small roll, pitch and offset
 jetperf status; nvpmodel -q                     # MAXN, clocks stock (pass criteria)
 ```
 
-Look at the map in RViz (fixed frame `map`; `/lhr/lidar/points`,
-`/lhr/sensor/cones_detected`, TF). Each taped cone should be one marker
-on its spot. If cones sit off by a constant angle, fix `lidar_yaw_deg`; if
-the floor shows as points, fix `lidar_height` or `lidar_pitch_deg`.
+Look at the map in Foxglove (see [Watch it in Foxglove](#watch-it-in-foxglove)).
+Each taped cone should be one marker on its spot. If cones sit off by a
+constant angle, fix `lidar_yaw_deg`. Check `lidar_pitch_deg` and
+`lidar_height` if the ground fit's roll, pitch or offset is not near zero,
+or if its `reason` is `tilt` or `offset`. Then the taped mount is off, or
+the floor is not level. A scan whose fit fails uses the `base_link` band,
+and the floor can then appear as cones.
 
 Record 10 minutes (the #358 line asks for a 10-minute session), then score:
 
@@ -250,26 +289,52 @@ python3 measure.py ~/lhr-test-data/2026-12-06-bench-session/fused-1
 
 If `/lhr/sensor/zed2i/left/image_rect` has no publisher, check what the
 wrapper publishes (`ros2 topic list | grep left`). If it uses other names,
-pass them as `zed_image_src:=` and `zed_info_src:=`. If the remap does not
+pass them as `zed_image_src:=` and `zed_info_src:=`, and the right pair as
+`zed_right_image_src:=` and `zed_right_info_src:=`. If the remap does not
 reach the wrapper's container at all, point fusion at the wrapper's own
-topics instead with `camera_image_topic:=` and `camera_info_topic:=`, and
-record with `CAMERA_IMAGE=... CAMERA_INFO=... ./record.sh ...` and score
-with `--image ... --info ...`. Fusion needs the rectified left image with a
-distortion-free `camera_info` of the same stamp; it warns and colours
-nothing otherwise.
+topics instead with `camera_image_topic:=` and `camera_info_topic:=`.
+Then record with `CAMERA_IMAGE=... CAMERA_INFO=... ./record.sh ...` and
+score with `--image ... --info ...`. Fusion needs the rectified left image
+with a distortion-free `camera_info` of the same stamp. Otherwise it warns
+and colours nothing.
 
 **Scan stamps and PTP.** Without time sync the Mid-360 stamps scans on its
 own clock (time since power-on). The stack copes: the transforms are
 static, and the detector and `safety_node` use receive times. But the
 pass line's latency is from the scan's stamp, which needs the Mid-360 on
-the host clock: `sudo ptp4l -i eth0 -S -m` (package `linuxptp`) makes
-jet-sone a PTP master the sensor follows. Untested; without it,
+the host clock: `sudo ptp4l -i end0 -S -m` (package `linuxptp`) makes
+jet-sone a PTP master the sensor follows. This is untested. Without it,
 `measure.py` measures receive to receive and says so.
 
 **Replay.** Any recording, a bench one or a 10/4 one, plays through the
 same stack with `replay:=<bag>` (and `camera:=true` if it has images),
 with the same mount arguments as when it was recorded (`launch.txt` in its
 folder). Record and score the replay like a live run.
+
+## Watch it in Foxglove
+
+The team's master layout,
+[`lhr_master.json`](../../ros2/foxglove/README.md#master-layout), draws a
+bench session, because `bench.launch.py` publishes the stack's topic names.
+
+1. On jet-sone, in another terminal with the environment above, start the
+   bridge: `ros2 run foxglove_bridge foxglove_bridge`. It serves
+   `ws://<jet-sone>:8765`.
+2. On the laptop, import the master layout once
+   ([how](../../ros2/foxglove/README.md#viewing-a-run)).
+3. Open a Foxglove WebSocket connection to `ws://jet-sone:8765` and select
+   the master layout.
+
+| Tab | What it shows on the bench |
+| --- | --- |
+| Drive | The cloud, the fused cones and the TF axes in 3D. The ZED left image with the fused cones projected on it, and the right image |
+| Perception | The cloud and the detector's cones from above, cones per map and points per frame |
+| Mission and safety | `safety_node`'s status and the log, with `safety:=true` |
+
+The panels for the car, the path and the truth stay blank. The image panels
+read the compressed copies, which a slow link can carry. `record.sh`
+records only the raw left image, for `measure.py`. A recording that you
+open in Foxglove shows no images, but its 3D panels and plots work.
 
 ## Read the results
 
@@ -291,16 +356,20 @@ score it (no camera, no safety status).
   first version did, caps the reading near 100 ms while scans keep coming,
   so the 300 ms line could never fail. To settle `UNSURE` the detector has
   to say which scan it used, for example in its map's stamp or a debug
-  topic; that is a perception change, not part of this kit.
+  topic. That is a perception change, not part of this kit.
 - **Per cone**: in how many maps (ticks) a map cone sits within 0.5 m of
   the taped cone, and the median distance. Cones it cannot count are listed
   with the reason (range, car box).
 - **Far map cones**: every map cone ever more than 0.5 m from all taped
   cones, with its position, so you can tell clutter from a ghost.
 - **`safety_node`**: ticks whose live fault is `LIDAR_STALE`.
-- **Camera**: image rate and dropped frames from the image stamps; each
+- **Ground fit**, a report and not a pass line: how many scans used the
+  fitted floor, why the others used the band, and the fitted floor's median
+  roll, pitch and offset. On a still bench with a level floor they are near
+  zero when the taped mount is right.
+- **Camera**: image rate and dropped frames from the image stamps. Each
   coloured cone in the camera's view (projected through `/tf_static` and
-  `camera_info`) and the colour fusion gave it in the final map; any
+  `camera_info`) and the colour that fusion gave it in the final map. Any
   coloured fused cone more than 0.5 m from all taped cones.
 
 Not scored here: the ZED's own CPU, GPU and power for
@@ -309,8 +378,9 @@ Not scored here: the ZED's own CPU, GPU and power for
 
 ## Dry run
 
-On red-mesa (x86, not the Orin), before any hardware, on branch commit
-b5127587 with the fixes in this PR's later commits. The input was the 10/4
+On red-mesa (x86, not the Orin) on 12/6, before any hardware, on commit
+b5127587 with the fixes in the later commits of PR #411. The detector ran
+the `band` ground model, the default then. The input was the 10/4
 recording `cone_05m_level`: the Mid-360 upright on a tripod at 0.58 m in the
 LHR garage, a large orange cone 5.18 m behind it (bearing 179.1 degrees,
 from that run's row in the 10/4 `runs.csv`), 10 s long. The made-up layout
@@ -325,8 +395,8 @@ with `record.sh` and scored with `measure.py`.
 | replay-2 | replay-1's own recording, replayed again | 475 / 476 | 45-145, 97-197 (UNSURE), 104-223 | 100%, 0.005 m | 37 | 0 of 956 ticks |
 
 - **The LiDAR path works end to end**: the replay, fixed transforms, the
-  gate-settings detector with TF mounts and `safety_node` run; `record.sh`
-  writes the bag and sidecar; `measure.py` reads a single MCAP and a
+  gate-settings detector with TF mounts and `safety_node` run. `record.sh`
+  writes the bag and sidecar. `measure.py` reads a single MCAP and a
   recorded rosbag2 folder. The `fake` cone fails both of its lines, the
   session-length line fails (under a minute), and the camera lines skip.
 - **The 0.005 m error checks plumbing, not accuracy**: the "taped" position
@@ -346,9 +416,9 @@ with `record.sh` and scored with `measure.py`.
   colours, the camera lines of `measure.py` and everything about the ZED
   wrapper wait for the bench.
 - On red-mesa the ros2 CLI's daemon did not see nodes started with
-  `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`; `record.sh` lists nodes with
-  `--no-daemon`. If a `ros2 topic` check sees nothing at the bench,
-  `ros2 daemon stop` and retry.
+  `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`. `record.sh` lists nodes and
+  dumps parameters with `--no-daemon`. If a `ros2 topic` check sees nothing
+  at the bench, run `ros2 daemon stop` and try again.
 - A script that starts `ros2 launch` in the background needs `set -m`
   first: without job control the shell starts background jobs with SIGINT
   ignored, the launch's children ignore the shutdown signal, and they
@@ -358,6 +428,40 @@ The dry run's folders are on red-mesa under
 `~/lhr-test-data/2026-12-06-bench-dryrun/` (a 10/4 input, so nothing new to
 upload).
 
+### Replay with each ground model, 12/8
+
+The same 10/4 input and made-up layout, on hil (x86, in Docker), on main
+3fa1111e with this kit's 12/8 changes. One run for each ground model:
+`bench.launch.py replay:=<bag> replay_loops:=8 lidar_height:=0.58
+safety:=true lidar_ground_model:=<model>`, 60 s recorded with `record.sh`
+and scored with `measure.py`.
+
+| Run | Scans / maps | Latency p50, p95, max (ms) | `real` in ticks, median error | Far map cones | `LIDAR_STALE` | Ground fit |
+| --- | --- | --- | --- | --- | --- | --- |
+| plane | 577 / 576 | 35-135, 90-190 (UNSURE), 109-222 | 100%, 0.005 m | 39 | 0 of 1177 ticks | 0 of 586 scans fitted, all `too_few_points` |
+| band | 577 / 575 | 33-133, 90-190 (UNSURE), 108-221 | 100%, 0.005 m | 38 | 0 of 1165 ticks | none, band only |
+
+- **The plane never fitted on this recording.** The Mid-360 stood upright
+  at 0.58 m, so its lowest beams reach the floor only from about 4.7 m out,
+  at a grazing angle. Each scan held about 300 points within 0.3 m of
+  `base_link`'s floor and 1 to 15 m out. That is about 100 after the fit's
+  sampling, and the fit needs 200. Every scan used the band, so the two
+  runs differ only as much as two replays of one recording do. At the
+  bench, hang the sensor upside down so that the fit sees the floor, as it
+  will on the car.
+- **The recorder can subscribe to the cloud late.** In a first attempt,
+  while `colcon test` loaded the machine, it subscribed to the cloud about
+  3 s after the cone maps. `measure.py` counted the early maps against
+  scans that were not in the bag and reported 104% of scans handled. It
+  now starts at the first map that has a recorded scan before it.
+- **`ros2 param dump` did not find the detector** through a daemon that
+  had just started, so `detector.yaml` held only "Node not found".
+  `record.sh` now dumps the parameters with `--no-daemon`.
+
+The scores, sidecars and logs, without the bags, are on hil under
+`~/lhr-test-data/2026-12-08-bench-replay/`. The bags are replays of a 10/4
+input, so nothing new to upload.
+
 ## First live session (12/6)
 
 On jet-sone at Pickle, indoors, then outdoors in the asphalt alley. Nothing
@@ -366,11 +470,11 @@ the first time every piece ran live on the Orin.
 
 | Check | Result |
 | --- | --- |
-| Mid-360 into jet-sone (through the switch) | 10.0 Hz clouds, frames 98 to 101 ms apart; IMU 200 Hz |
+| Mid-360 into jet-sone (through the switch) | 10.0 Hz clouds, frames 98 to 101 ms apart. IMU 200 Hz |
 | ZED 2i | SDK 5.6.0 (`l4t39.2_trt11`) and wrapper, left and right at 15 Hz |
 | Bench stack, camera on | detector 10 Hz, fusion running, one copy of each node |
 | One 12 in orange cone, about 4 m straight ahead | in the map at (4.25, 0.15) and fused `orange_cones` |
-| Mount | Mid-360 upright at 0.46 m, `lidar_yaw_deg:=-90`; ZED beside it, pose estimated, not measured |
+| Mount | Mid-360 upright at 0.46 m, `lidar_yaw_deg:=-90`. ZED beside it, pose estimated, not measured |
 
 - **Clutter.** The map held 90 to 250 cones outdoors: bins, bushes, the
   building edge and the people behind the setup. Fusion coloured four of
@@ -380,7 +484,7 @@ the first time every piece ran live on the Orin.
   (`lsusb -t`), and the wrapper timed out ("Camera detection timeout").
   Another port gave 5000M. Check the link speed before blaming the SDK.
 - **Fusion's image.** Wrapper 5.6 advertises `left/color/rect/image` only
-  with `video.publish_left_right` on; `zed_params.yaml` sets it now.
+  with `video.publish_left_right` on. `zed_params.yaml` sets it now.
 - **Power.** jet-sone was on the switch's power strip and rebooted every
   time the switch went off. Give it its own outlet, and shut it down
   (`sudo poweroff`) before pulling power.
