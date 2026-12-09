@@ -142,6 +142,8 @@ for tab, panel_ids in tabs.items():
             blank.append(f'{tab}: {title}')
 
 if blank:
+    # Keep the verdict after the listing when both streams share a log.
+    sys.stdout.flush()
     print(f'\nFAIL: {len(blank)} panel(s) have no topic in this bag:',
           file=sys.stderr)
     for item in blank:

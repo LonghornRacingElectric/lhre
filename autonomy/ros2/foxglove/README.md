@@ -1,10 +1,10 @@
-# Foxglove layouts
+# Foxglove layout
 
-| Layout | What it shows |
-| --- | --- |
-| `lhr_gazebo.json` | A single-page Gazebo layout: truth and detected cones, the fixed reference centerline, planned path, vehicle pose against truth, mission state and live metrics. It adapts the Gazebo layout from PR #119 to the current launch. |
-| `lhr_sim.json` | The kinematic demo. |
-| `lhr_master.json` | The team's master layout, one tab per area: Drive, Perception, State estimation, Control, Mission and safety, Sim. Built for the Gazebo FMU stack; see [Master layout](#master-layout). |
+`lhr_master.json` is the team's only Foxglove layout. It has one tab per
+area: Drive, Perception, State estimation, Control, Mission and safety,
+Sim, and Mid-360 bench. The same file serves the Gazebo stack, the
+kinematic demo and the bare Mid-360 bench tools. See
+[Master layout](#master-layout).
 
 ## Viewing a run
 
@@ -39,14 +39,16 @@ Then, for each run:
    no play button to press.
 
 A recorded MCAP opens directly (**Open local file**) with the same layout,
-with no bridge and no ROS install.
+with no bridge and no ROS install. A bare Mid-360 on the bench connects
+differently: see [The Mid-360 bench tab](#the-mid-360-bench-tab).
 
 ## Master layout
 
 `lhr_master.json` is meant to be the one viewer everyone uses, so a run looks
 the same on every laptop and nobody keeps a private layout for long. It has
-six tabs today and is expected to grow: if you have panels you use for your
+seven tabs today and is expected to grow: if you have panels you use for your
 lane, add them here as a tab instead of keeping them in a personal layout.
+Do not commit a second layout file. Add a tab here instead.
 
 It was built against the Gazebo FMU stack (`foxglove:=true`, stereo, fusion,
 color classifier) and an MCAP recorded with `--use-sim-time`. Import it the
@@ -55,11 +57,12 @@ same way as in the steps below; it works on a live Gazebo run unchanged.
 | Tab | What it shows |
 | --- | --- |
 | Drive | The car on the course: cloud, fused cones, truth, planned path, lookahead and trails; speed, steering, mission and safety; both ZED images, with fused cones projected on the left. On the FMU plant the car is the moving CAD model (see [The moving car](#the-moving-car)). |
-| Perception | Top down: cloud, LiDAR detections, classified sides and truth; the color classifier's labels; cones per map and points per frame. |
+| Perception | Top down: cloud, LiDAR detections, classified sides and truth; the color classifier's labels; cones per map and points per frame; live node parameters, which move the [kinematic Mid-360](#the-kinematic-demo). |
 | State estimation | X, Y and yaw against truth, position, heading and speed error, EKF 1-sigma, body velocity, yaw rate, IMU acceleration and wheel speeds. |
 | Control | Top down path and lookahead; curvature, steering (command against measured, and the FMU's left and right road-wheel angles), steering rate, speed and scored cross-track error. |
 | Mission and safety | Mission, safety and lap indicators, state transitions, lap progress, safety heartbeat, safety status and run metrics tables, and `/rosout`. |
 | Sim | FMU solve time per step, sensor pose lag, recorded frame interval, FMU speed against truth, body roll and pitch, heave and spring travel, and sim provenance. |
+| Mid-360 bench | A bare Mid-360 with no ROS: the cloud in `livox_frame` colored by intensity, gyro, accel, lost packets per second and the health record. See [The Mid-360 bench tab](#the-mid-360-bench-tab). |
 
 Its user scripts publish derived topics under `/foxglove_script/*`: the
 estimate and truth trails, EKF error against truth, the run metrics as
@@ -86,6 +89,39 @@ To add or change a tab:
    remapped for your machine, so the tab works for everyone.
 3. Export the layout over `lhr_master.json` and open a PR. Say in it which tab
    you added or changed and what you checked it against (live run or recording).
+
+### The kinematic demo
+
+`./scripts/run_demo.sh foxglove:=true` feeds the Drive and Perception tabs.
+Its truth cones are on `/lhr/track/cones`, and both tabs draw them beside the
+Gazebo viewer truth, `/lhr/viewer/cones_truth`. Perception also draws the
+cones that the demo detects, `/lhr/sensor/cones_detected`. The cloud and the
+Mid-360 marker need `lidar:=true` or `perception:=lidar`.
+
+The parameter panel on the Perception tab edits node parameters over a live
+connection. Set the `mount_*` parameters of `/lidar_sim` there to move the
+kinematic Mid-360. The next cloud frame comes from the new pose
+([how](../src/lhr_lidar_sim/README.md#moving-the-sensor-without-restarting)).
+
+Panels for sources that the demo does not have stay blank: the ZED images,
+the fused and classified cones and most of the Sim tab. In Gazebo with
+`perception:=sim`, both truth topics exist, so the truth cones draw twice in
+the same place.
+
+### The Mid-360 bench tab
+
+The [Livox bench tools](../../testing/tools/livox/README.md) talk to a bare
+Mid-360 with no ROS. `livox_live.py` serves Foxglove at `ws://127.0.0.1:8765`.
+Connect to `127.0.0.1`, not `localhost`, and select the Mid-360 bench tab.
+
+- The 3D panel follows `livox_frame`. The frame appears after the
+  streamer's first `/tf`.
+- The plots read `/livox/imu` (gyro in deg/s, accel in g) and
+  `/livox/health` (lost packets per second).
+- The streamer's MCAP recordings open with the same tab.
+
+The bench sends none of the stack's topics, so the other tabs stay blank. A
+stack run leaves this tab blank.
 
 ### The moving car
 
@@ -126,35 +162,32 @@ Its `rosdep install` step brings `foxglove_bridge` and, for the camera images,
 1. Open Foxglove on the same computer as the simulator.
 2. Click **Open connection**, select **Foxglove WebSocket**, enter
    `ws://localhost:8767`, then click **Open**.
-3. Open the **Layouts** menu and choose **Import from file...** (some versions
-   show **Add > Import Personal Layout**).
-4. Select `autonomy/ros2/foxglove/lhr_gazebo.json` inside this checkout.
-   In Ubuntu's file picker, Ctrl-L accepts a pasted absolute path.
-5. Live data updates automatically. Wait for startup and `DRIVING`; no playback
+3. Select the master layout. If this computer does not have it, import it
+   first, as in [Viewing a run](#viewing-a-run).
+4. Live data updates automatically. Wait for startup and `DRIVING`; no playback
    button is needed for a live connection.
 
-The layout file is also available in the repository as
-[`lhr_gazebo.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/foxglove/lhr_gazebo.json).
 Keep metrics enabled (the default). Run one simulator at a time. To inspect
 the GPU source, stop the first run and repeat with `lidar_source:=gazebo`.
 If local GPU delivery trips the unchanged freshness gate,
 `safety_lidar_timeout_s:=1.5` is a diagnostic override, not default-timeout
 acceptance; see the [retained timing limitation](../src/lhr_gazebo/README.md#gpu-grid-rollback).
 
-| Panel | What to check |
+| Tab and panel | What to check |
 | --- | --- |
-| 3D | Translucent blue/yellow/orange cylinders are nominal truth cone envelopes read from the selected SDF. Bright orange spheres are unclassified detections; optional side classification changes their colors. Purple is the fixed truth centerline; green is the planner's changing path. |
-| Pose | Orange estimated odometry and cyan truth odometry should follow the course. X/Y plots compare their map-frame positions. Quaternion Z/W plots compare orientation without Euler-angle wrapping; the 3D pose arrows show heading. |
-| Speed | Command, estimated and truth longitudinal speeds update while driving and fall to zero after completion. |
-| Steering | Commanded steering angle in radians. |
-| Mission | Shows the current state, including `DRIVING`, `FINISHED` or `EMERGENCY`. |
-| Run metrics | Expand `status[0]` and `values` to inspect named CTE, off-track distance, contacts, progress, duration and estimator errors. Units are metres, seconds and radians; blank errors mean unavailable, not zero. |
+| Drive, 3D | Translucent blue, yellow and orange cylinders are nominal truth cone envelopes read from the selected SDF. Purple is the fixed truth centerline. Green is the planner's changing path. Orange arrows and trails are the estimate, and cyan ones are truth. With fusion on, the fused cones show their camera colors. |
+| Perception, 3D | Bright orange spheres are unclassified LiDAR detections. Optional side classification changes their colors. |
+| Drive, Speed | Command, estimated and truth longitudinal speeds update while driving and fall to zero after completion. |
+| Drive, Steering angle | Command and measured steering angle, in radians. |
+| State estimation, X, Y and yaw | Estimated and true position and heading in the map frame. Yaw wraps at ±π rad. |
+| Mission and safety, Mission | The current state, including `DRIVING`, `FINISHED` or `EMERGENCY`. |
+| Mission and safety, Run metrics | Named CTE, off-track distance, contacts, progress, duration and estimator errors. Units are metres, seconds and radians. A blank error means unavailable, not zero. |
 
-Raw LiDAR is included but hidden by default to keep cones readable. Enable
-`/lhr/lidar/points` in the 3D topic settings for inspection. A source's cloud
-frame must have a valid transform; if it does not, inspect the header and TF
-ownership rather than adding a competing static transform. The layout itself
-requires only `map` and `base_link` transforms.
+The Drive and Perception 3D panels show the raw cloud, `/lhr/lidar/points`.
+The Control 3D panel hides it. A source's cloud frame must have a valid
+transform. If it does not, inspect the header and TF ownership. Do not add a
+competing static transform. The stack's 3D panels need only the `map` and
+`base_link` transforms.
 
 The pose comparison expects `estimator:=ekf`: truth mode has no separate
 `/lhr/vehicle/odom_truth` stream. The metrics summary stops updating when the
@@ -168,25 +201,36 @@ Gazebo has no `record:=true` argument. While it runs, use another sourced
 terminal to record all layout inputs (MCAP stays under ignored `data/`):
 
 ```bash
-ros2 bag record -s mcap -o data/bags/gazebo-layout \
-  /clock /tf /tf_static /lhr/vehicle/body \
-  /lhr/viewer/cones_truth /lhr/viewer/centerline_truth \
-  /lhr/sensor/cones_detected /lhr/track/centerline /lhr/lidar/points \
-  /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/vehicle/cmd \
-  /lhr/mission/status /lhr/metrics/live
+ros2 bag record -s mcap -o data/bags/gazebo-layout --all-topics \
+  --exclude-regex '(/image_rect$|/debug_image$)'
 ```
 
-Stop the recorder with Ctrl-C after driving and stopping, then run:
+The image panels read the `/compressed` copies, so the exclusion drops only
+the raw images. Stop the recorder with Ctrl-C after driving and stopping,
+then run:
 
 ```bash
-LAYOUT=foxglove/lhr_gazebo.json ./scripts/check_layout.sh data/bags/gazebo-layout
+./scripts/check_layout.sh data/bags/gazebo-layout \
+  Drive Perception "State estimation" Control "Mission and safety"
 ```
 
-Use a new output directory for each run. Open the recorded `.mcap` in Foxglove
-and import the same layout. `check_layout.sh` checks topic/frame availability;
-it does not prove that fields update or that panels render correctly.
+The script prints each panel's topics and frames, with `MISS` on each one
+that the bag does not have. It fails when a panel has no topic at all in the
+bag. Such a panel is blank in Foxglove. Its source was off in that run (for
+example the ZED images without `enable_stereo_camera:=true`), or a topic was
+renamed. Add `Sim` for a `plant:=fmu` run. With no tab named, it checks
+every tab.
+
+Use a new output directory for each run. Open the recorded `.mcap` in
+Foxglove with the master layout. `check_layout.sh` checks topic and frame
+names. It does not prove that fields update or that panels render correctly.
+It reads ROS 2 bags only, so it cannot check a bench streamer recording.
 
 ## Visual acceptance for #107
+
+#107 is closed. This checklist used the former single-page Gazebo layout,
+`lhr_gazebo.json`, which the master layout replaced. In the master layout,
+the detected cones are on the Perception tab.
 
 Check both `gazebo` and `mid360` sources with LiDAR perception and EKF:
 
@@ -222,8 +266,8 @@ was not counted as a pass; updating metrics and the terminal summary were
 present in the recording. Live SDK subscriptions received the new viewer data.
 
 These are historical bounded simulator results, not a full acceptance gate.
-The old `/tmp` recordings no longer exist. The restored layout matches its
-previous SHA-256: `49abcb0f8b7a2cbfc91754ce3e3e02fa2791e1f9760d4435849dfef061ecc7d6`.
+The old `/tmp` recordings no longer exist. The restored layout (the former
+`lhr_gazebo.json`) matched its previous SHA-256: `49abcb0f8b7a2cbfc91754ce3e3e02fa2791e1f9760d4435849dfef061ecc7d6`.
 **Graphical acceptance remains pending the user's checklist above.**
 
 After restoration in the persistent worktree, the 12-package build and all
