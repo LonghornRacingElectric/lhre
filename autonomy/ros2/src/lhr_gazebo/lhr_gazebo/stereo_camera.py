@@ -20,6 +20,11 @@ def stereo_model_resources(models_dir, *, external_plant=False, stereo=True) -> 
     for name, target in (('model.config', 'model.config'),
                          ('model.sdf', variant), ('meshes', 'meshes')):
         (model / name).symlink_to(source / target, target_is_directory=name == 'meshes')
+    if external_plant:
+        # The FMU models draw Orion's CAD parts (#460) from lhr_vehicle,
+        # which owns them, as model://fsae_vehicle/orion/<part>.glb.
+        from lhr_vehicle.articulation import parts_path
+        (model / 'orion').symlink_to(parts_path().parent, target_is_directory=True)
     return resources
 
 

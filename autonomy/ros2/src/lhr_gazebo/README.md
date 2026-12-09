@@ -26,15 +26,65 @@ The FMU advances in 20 ms accepted steps up to Gazebo's `/clock`; pauses do
 not integrate and a backward clock jump requires restarting the run. Its
 odometry and TF own truth. With EKF selected they go to `odom_truth` and
 `tf_truth`; the estimate still owns the driving topics. The spawn is read
-from the saved world's vehicle include. This bridge requires a planar,
-world-relative spawn at z=0.
+from the saved world's vehicle include, which must be world-relative and
+level (z, roll and pitch zero): the FMU starts on flat ground and takes only
+x, y and yaw. The rig leaves z = 0 once the body moves, below.
 
-The launch selects generated `model_fmu.sdf` or `model_fmu_stereo.sdf` through
-a temporary resource overlay. These share the normal model's template and
-YAML geometry and current LiDAR mount, have fixed joints and no collisions, IMU, drive controllers or
-Gazebo odometry. Gazebo therefore renders a rigid, planar sensor rig; suspension
-travel, roll/pitch and wheel articulation are not rendered yet. Cone contacts
-remain geometric metrics, not modeled impact forces.
+### The sensor rig
+
+Gazebo's car in FMU mode is a sensor rig: the generated `model_fmu.sdf` or
+`model_fmu_stereo.sdf`, selected through a temporary resource overlay. These
+share the normal model's template, YAML geometry and sensor mounts, and have
+fixed joints and no collisions, IMU, drive controllers or Gazebo odometry.
+Cone contacts remain geometric metrics, not modeled impact forces.
+
+The rig rides the sprung body
+([#460](https://github.com/LonghornRacingElectric/lhre/issues/460)).
+`sim_fmu` publishes `/lhr/sim/body_pose` at every accepted step: the planar
+truth pose carried by the body's roll, pitch and heave, the same values
+Foxglove draws from `/lhr/vehicle/joint_states`
+([body pose](../lhr_sim_fmu/README.md#body-pose-for-the-sensors)).
+`fmu_pose` sends that pose through `set_pose`, so the cameras and Gazebo's
+LiDAR roll, pitch and heave with the body, and the Mid-360 caster casts from
+it too. The mounts in `vehicle.yaml` are given in `base_link` at design ride
+height, which makes them the mounts in the body frame as well. The sensors'
+TF stays at those design mounts: as on the car, nothing tells the detector
+or fusion how the body has moved, so ground removal and projection see the
+tilt. Odometry, `base_link` and the estimator stay planar. The pose topic is
+never routed through a fault.
+
+The detector does not correct for that tilt yet. Its height band is fixed in
+`base_link`, so 1 degree of roll lifts flat ground more than 8.6 m to the
+side above the band's 0.15 m floor. In the 12/8 gate, one autocross run
+(`autocross_s5_r1`) had a step to 1.0 degree of roll and later 0.75 degrees
+of nose-up pitch in the FMU's body states. The states stayed at the new values
+at standstill, so they may be solver jumps. The detector then mapped about
+990 false cones 10 to 12 m from the nearest real cone, and the lap still
+passed. Every other run stayed within 0.3 degrees.
+
+An artifact built before
+[#458](https://github.com/LonghornRacingElectric/lhre/pull/458) has roll but
+no pitch or heave, and the rig then stays planar, as it was before. The
+plant logs that once. `fmu_body_motion:=false` keeps the rig planar on any
+artifact, for comparisons, and both perception branches forward it to
+`sim_fmu` as a bool.
+
+The rig carries Orion's CAD parts from `lhr_vehicle/meshes/parts`
+([#459](https://github.com/LonghornRacingElectric/lhre/pull/459)) as
+visuals on its chassis link: the body, the suspension links, the uprights
+and the wheels at rest, without the driver, whose seat is still open
+([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)). The
+overlay links that directory in as `fsae_vehicle/orion`, so the generated
+models name `model://fsae_vehicle/orion/<part>.glb`. The left ZED image now
+shows the nose, the front hoop, the front wing and both front wheels, and
+Gazebo's GPU LiDAR (`lidar_source:=gazebo`) hits the body too. Nothing on
+the rig articulates: the wheels neither steer nor spin, the links do not
+follow travel, and the wheels ride with the body instead of staying on the
+ground. Gazebo moves a static model as one piece, and articulating the parts
+would cost a pose request per part on every FMU step. At 1.5 degrees of
+braking pitch the front wheels drop about 4 cm. The parts keep their GLB
+colours, so the body is burnt orange. Regenerate the models whenever the
+parts change ([generated model](#generated-model)).
 
 `fmu_lockstep:=true` starts Gazebo paused. The coordinator advances a small
 batch of physics steps, waits for the corresponding accepted FMU state, sends
@@ -70,9 +120,13 @@ tools still use their ROS domain.
 | `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |
 | `fmu_startup_timeout_sec` | 60.0 | Total wall seconds for readiness and the first applied pose |
 | `fmu_step_timeout_sec` | 30.0 | Wall seconds allowed for a coordinated FMU state after startup |
+| `fmu_body_motion` | true | Move the rig and the Mid-360 caster with the body's roll, pitch and heave. False keeps them planar |
+| `fmu_stuck_tilt_deg` | 0.25 | Degrees of roll or pitch that count as a [stuck tilt](../lhr_sim_fmu/README.md#stuck-tilt) when held with the car stopped |
+| `fmu_stuck_tilt_speed_mps` | 0.1 | Speed in m/s below which the stuck-tilt watch counts the car as stopped |
+| `fmu_stuck_tilt_hold_s` | 2.0 | Seconds of FMU time a tilt at standstill lasts before it is a stuck tilt |
 
-The internal `world_name`, `physics_step_sec` and `truth_topic` pose-node
-parameters come from the selected world and estimator/fault routing. The internal
+The internal `world_name` and `physics_step_sec` pose-node parameters come
+from the selected world, and `truth_topic` is always `/lhr/sim/body_pose`. The internal
 `lidar_topic` follows the bridge's rendered-cloud remapping: `/lhr/lidar/gazebo_points`
 with Mid-360, `/lhr/lidar/points` otherwise. All timeouts must be finite and positive. The
 plant update rate is the inverse of `fmu_step_sec`. `external_clock` and
@@ -113,7 +167,8 @@ Both sensor dropout faults intercept `sim_fmu` in this mode.
 
 `/lhr/sim/render_pose` reports Gazebo's model pose, sampled by the model's
 pose publisher at 50 Hz of sim time. The follower matches each sample to an
-accepted FMU pose, scores each LiDAR/stereo frame against the latest sample
+accepted FMU body pose in all six degrees of freedom, so a render that kept
+the position but not the pitch is unmatched. It scores each LiDAR/stereo frame against the latest sample
 at or before its stamp, and logs cumulative mean/max `FMU pose lag` per
 topic. `observation_age_s` is the gap from that sample to the sensor stamp.
 Thus this is a sampled age diagnostic, not an exact per-ray/per-pixel pose
@@ -344,7 +399,10 @@ Edit the template or vehicle YAML, then run
 `python3 src/lhr_gazebo/scripts/generate_vehicle_model.py` from the ROS workspace.
 Commit all four regenerated models (`model.sdf`, `model_stereo.sdf`,
 `model_fmu.sdf` and `model_fmu_stereo.sdf`) alongside
-the source. The model consistency tests
+the source. The two FMU models also take every CAD part in
+`lhr_vehicle/meshes/parts/parts.json` except the driver, one visual each from
+`templates/orion_part.sdf.in`, so a rebuilt or added part needs the same
+regeneration. The model consistency tests
 run with `colcon test --packages-select lhr_gazebo` and need no GUI.
 
 ## Competition cone assets
@@ -460,13 +518,16 @@ rejects clients without a supported subprotocol. This protocol check does not
 verify the graphical layout.
 
 `mid360` requires `perception:=lidar`. The caster reads the resolved SDF and
-Gazebo truth pose; perception still receives estimated odometry under EKF.
+the plant's truth pose: Gazebo's odometry, or on the FMU the body pose the
+rig rides ([the sensor rig](#the-sensor-rig)), so its cloud tilts with the
+body. Perception still receives estimated odometry under EKF.
 Unsupported caster worlds fail in launch setup before processes start; the
 standalone sensor also validates them. Flat ground and nominal upright cone
 includes are supported, not arbitrary obstacles or terrain.
 An explicit missing `world:=...` fails instead of falling back to another track.
-With truth-mode odometry faults the caster reads the bridge's clean
-`/lhr/vehicle/odom_raw`; with EKF it reads `/lhr/vehicle/odom_truth`.
+On the Gazebo plant with truth-mode odometry faults the caster reads the
+bridge's clean `/lhr/vehicle/odom_raw`. With EKF it reads
+`/lhr/vehicle/odom_truth`. On the FMU it always reads `/lhr/sim/body_pose`.
 Only the driving odometry passes through the fault injector, so an odometry
 fault cannot remove cones from the synthetic sensor's input scene.
 Only the selected cloud owns `/lhr/lidar/points`; the GPU comparison moves to
@@ -491,6 +552,8 @@ The following typed startup arguments affect only `lidar_source:=mid360`:
 | `mid360_return_profile` | `baseline` (`acceptance_overcast` is an empirical profile) |
 | `mid360_mount_x_m`, `_y_m`, `_z_m` | vehicle YAML, currently `(0.609, 0, 1.06)` m in `base_link` |
 | `mid360_mount_roll_rad`, `_pitch_rad`, `_yaw_rad` | vehicle YAML, currently `(π, 0.1222, 0)`: upside down, 7° nose down |
+| `mid360_self_occlusion` | `surface`: a beam that meets the car returns the car's surface, as the real sensor does. `drop` returns nothing, and `none` passes through the car. See [self-occlusion](../lhr_lidar_sim/README.md#self-occlusion) |
+| `mid360_self_occlusion_driver` | `false`. `true` also occludes with the seated driver from `lhr_vehicle`'s parts |
 
 For example, `mid360_range_noise_std_m:=0 mid360_max_range_m:=30` starts the
 caster with ideal ranges limited to 30 m. The noise default shares the GPU
@@ -516,8 +579,10 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar lidar_source:=mid
 ```
 
 These arguments are for mount studies. The as-built mount goes in
-`vehicle.yaml` once the bracket exists. The caster does not model the car's own
-body, so a mount behind the nose sees the near field the real car hides.
+`vehicle.yaml` once the bracket exists. The caster models the car's own body
+with a per-beam mask cast from the CAD parts at startup
+([self-occlusion](../lhr_lidar_sim/README.md#self-occlusion)), and a moved
+mount gets its own mask.
 
 World mode exposes no motion-distortion or clutter launch controls: scans are
 snapshots with no synthetic clutter. The internal world path follows `world`; the

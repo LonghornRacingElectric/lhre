@@ -309,6 +309,7 @@ Each gate run gets a pass or fail per check:
 | `lap_time` | at most 1.5 times the course's reference lap; always passes for acceleration and skidpad | metrics, world |
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang. The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
 | `pose_lag` | on the FMU plant, no rendered LiDAR or camera frame more than 100 ms behind its FMU pose, and none after the first matched frame that matched no FMU pose. `n/a` on another plant | bag, else launch log; `args.txt` |
+| `stuck_tilt` | on the FMU plant, `sim_fmu` counted no stuck-tilt episode: roll or pitch above 0.25 degrees held for 2 s with the car below 0.1 m/s. `n/a` on another plant | bag (`/lhr/sim/stuck_tilt`, else the body joints); `args.txt` |
 
 The finish is judged on truth. For autocross it is the reference gate
 (`/lhr/metrics/lap_complete`, which metrics scores on truth). For
@@ -348,6 +349,20 @@ running totals once a sim second per sensor, so they miss the last second.
 `args.txt` gives the plant; a run on another plant has no lag to score, and
 an FMU run with neither records nor log lines fails. `test_gate_pose_lag.py`
 in `lhr_gazebo` pins this.
+
+### Stuck tilt
+
+On 12/8 two FMU runs held about 0.69 degrees of pitch with the car stopped,
+after a step in the FMU's suspension state. The Mid-360 saw the ground as
+cones, and both runs passed every other check. `sim_fmu` now counts such
+episodes on `/lhr/sim/stuck_tilt`
+([stuck tilt](../../../ros2/src/lhr_sim_fmu/README.md#stuck-tilt)). The bag
+records the topic, and `results.csv` gives the count
+(`stuck_tilt_episodes`), the worst tilt in an episode in degrees
+(`stuck_tilt_max_deg`) and where they came from (`stuck_tilt_source`). A
+bag recorded before the topic is scored from `/lhr/vehicle/joint_states`
+and the truth speed, with `sim_fmu`'s default limits. An FMU run with
+neither fails. `test_gate_stuck_tilt.py` in `lhr_gazebo` pins this.
 
 In lockstep the Mid-360 cloud reads 19 ms and the cameras up to 38 ms. The
 11/30 gate logged isolated frames at 103 to 167 ms in 3 of 35 runs and one
