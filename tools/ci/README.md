@@ -13,9 +13,8 @@ own page: [autonomy_image/README.md](autonomy_image/README.md).
 ## The autonomy jobs
 
 An autonomy change runs five jobs at the same time. All five run in the
-[autonomy CI image](autonomy_image/README.md), on hil and on GitHub's
-runner. `ci.yml` pins it by digest, and the image already has every
-`rosdep` dependency. Each job still runs its install step,
+[autonomy CI image](autonomy_image/README.md), on either runner. `ci.yml`
+pins it by digest, and the image already has every `rosdep` dependency. Each job still runs its install step,
 `autonomy_image/install_deps.sh`, which installs only what a PR added
 since the image was built. Each job except Autonomy clang-tidy fetches
 BobSim.

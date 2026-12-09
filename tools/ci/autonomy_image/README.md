@@ -57,10 +57,10 @@ script first runs `rosdep check` against the cache in the image:
   missing. This is the safety net for a dependency that a PR adds before
   the image is rebuilt.
 
-The package is private, so each job pulls the image with its own
-`GITHUB_TOKEN`. The workflow-level `packages: read` permission in `ci.yml`
-gives the token that access. hil's runner pulls the same image
-([runbook](../hil/README.md#whats-on-hil)).
+Each job pulls the image with its own `GITHUB_TOKEN`, so the pull works
+while the package is private. The workflow-level `packages: read`
+permission in `ci.yml` gives the token that access. hil's runner pulls the
+same image ([runbook](../hil/README.md#whats-on-hil)).
 
 ## How it is rebuilt
 
@@ -121,18 +121,19 @@ dependency, so a dependency that `rosdep` cannot install shows there.
 
 ## Gotchas
 
-- **The package is private.** GitHub creates a package that a workflow
-  pushes as private. A repo admin can make it public under the package's
-  settings, in **Danger Zone**, with **Change visibility**. A public
-  package does not count against the organization's package storage, and
-  anyone can pull it without a login. The jobs work either way.
+- **GitHub created the package as private.** That is GitHub's default for
+  a new package. An admin of the package can make it public: open its
+  **Package settings**, then select **Change visibility** in
+  **Danger Zone**. A public package uses none of the organization's
+  package storage, and anyone can pull it without a login. The jobs work
+  either way.
 - **The digest is an index.** GitHub's runner builds with containerd's
   image store, so the push makes an index with the image and an
   attestation. Pin the index digest that the summary gives. Docker picks
   the `linux/amd64` image from it.
-- **The `sha-<commit>` tag can move.** The weekly run builds the same
-  commit again and moves that tag to the new image. Only the digest is
-  fixed.
+- **The `sha-<commit>` tag can move.** When the weekly run builds a
+  commit that already has an image, it moves that tag to the new image.
+  Only the digest is fixed.
 - **A branch image names a branch commit.** Its revision label is a commit
   that may never reach `main`. After a squash merge, the PR still shows
   that commit.

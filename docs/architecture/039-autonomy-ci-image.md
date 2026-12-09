@@ -47,9 +47,9 @@ rest of ADR-035 does not change.
 - **A job in `ci.yml`.** AGENTS.md keeps every merge gate in `ci.yml`. But
   the image is a cache of the dependencies, not a check of a PR's code.
   The jobs pin a digest and keep the install step, so an old image or a
-  failed build costs time and never gives a wrong result. In `ci.yml`, a
-  change to the workflow file would rebuild the image on every PR, and a
-  manual rebuild would run every job. `workflow_dispatch` from a branch
+  failed build costs time and never gives a wrong result. In `ci.yml`,
+  every PR that changes `ci.yml` would rebuild the image, and a manual
+  rebuild would run every job. `workflow_dispatch` from a branch
   also lets a PR push its own image.
 - **Pin a tag, such as `main`.** A push to GHCR would then change the
   result of a PR with no commit. That breaks the rule that pinned inputs
@@ -57,7 +57,7 @@ rest of ADR-035 does not change.
 - **Let the workflow open the PR that moves the pin.** `GITHUB_TOKEN` cannot
   change a workflow file, and a PR that it opens does not start CI. A
   GitHub App or a personal token could do both. That is a new credential
-  for a change that happens about once a week, with one `sed` command.
+  for a one-line change.
 - **Keep the pin outside `ci.yml`, in a file that a job reads.** The bot
   could change that file. But the image would be an output of the
   `Changes` job, and a failed `Changes` would leave every autonomy job with
@@ -81,10 +81,12 @@ rest of ADR-035 does not change.
   The weekly run keeps the image near what a fresh install gives.
 - GitHub makes the package private when a workflow first pushes it. The
   jobs pull it with their own `GITHUB_TOKEN`, and `ci.yml` grants
-  `packages: read` for that. A repo admin can make the package public in
+  `packages: read` for that. An admin of the package can make it public in
   its settings. Then it uses none of the organization's package storage,
   and anyone can pull it.
 - hil pulls the image from GHCR, not from its own registry. `setup.sh host`
   removes the old registry, and the firewall no longer opens its port.
-  hil's cleanup hook tags the newest image, so the next job does not
-  download it again.
+  hil's cleanup hook tags the newest image, so that the next job finds it
+  on hil. We did not test this on hil. Until the GitHub App from ADR-035
+  exists, every run goes to GitHub's runner unless `AUTONOMY_RUNNER` is
+  `hil`.

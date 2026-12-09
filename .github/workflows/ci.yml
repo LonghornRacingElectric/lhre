@@ -582,7 +582,7 @@ jobs:
 
       # Dependencies come from each package.xml, so declaring one there is
       # enough. The image has all of them, so in a current image this finds
-      # nothing to install, uses no network and takes seconds. A dependency
+      # nothing to install, uses no network and takes about 1 s. A dependency
       # that a PR adds before the image is rebuilt is installed here.
       - name: Install dependencies
         run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
