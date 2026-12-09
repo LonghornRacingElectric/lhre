@@ -261,7 +261,10 @@ ros2 run lhr_perception evaluate_recordings \
 ```
 
 Use repeatable `--run` arguments to select captures, or `--setting stack_3`
-to evaluate only the current defaults. The comparison settings are:
+to evaluate only the current defaults. `--ground-model band` or
+`--ground-model plane` picks the detector's ground model. Without it, the
+tool uses the detector's default. Each evaluation records the model it used.
+The comparison settings are:
 
 | Name | Ground cutoff | Minimum points | History |
 | --- | --- | --- | --- |
@@ -275,7 +278,9 @@ is not a replay of an old software revision. Dense recorded clutter is
 clustered using a sparse neighbor graph to avoid per-point Python queries.
 
 The evaluator counts matches within 35 cm of the published reference cone
-centroid **before persistent-map merging**. Empty frames and startup remain
+centroid **before persistent-map merging**. It reads each scan's detections
+from the detector's `last_scan`, and sets each setting through the detector's
+parameters. Empty frames and startup remain
 in the denominator. It reports reference-match rates and centroid errors,
 plus unmatched candidates. Other objects are not exhaustively annotated;
 unmatched candidates must not be called proven false positives. Hashes of
