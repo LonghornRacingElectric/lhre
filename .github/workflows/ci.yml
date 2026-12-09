@@ -594,27 +594,99 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon build
 
+      # The sanitizer passes run in autonomy-sanitizers, beside this job.
       - name: Test
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon test --return-code-on-test-failure --event-handlers console_cohesion+
 
-      # The C++ packages again, under ASan with UBSan and then under TSan,
-      # which can't share a build with ASan. Same script as locally
-      # (autonomy/ros2/src/lhr_cpp/README.md#sanitizers).
-      - name: Sanitizers
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          source install/setup.bash
-          scripts/sanitize.sh address,undefined
-          scripts/sanitize.sh thread
-
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: |
           colcon test-result --verbose
           if command -v ccache > /dev/null; then ccache --show-stats; fi
+
+  # The autonomy C++ packages again, under ASan with UBSan and under TSan,
+  # which can't share a build with ASan. Same script as locally
+  # (autonomy/ros2/src/lhr_cpp/README.md#sanitizers). Both modes were the
+  # last step of the autonomy job: a median 7.5 of its 19.6 minutes in the 38
+  # passing runs of 12/7 and 12/8. Now one job per mode runs beside it, and a
+  # run waits only for the slowest of the three.
+  #
+  # Always GitHub's runner, never hil. hil's runner takes one job at a time,
+  # so three autonomy jobs from one run would wait in line there, behind each
+  # other and in front of queue runs. This way each run still puts only the
+  # autonomy job in hil's line (tools/ci/hil/README.md).
+  autonomy-sanitizers:
+    name: Autonomy sanitizers (${{ matrix.mode }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
+    strategy:
+      # A TSan failure still shows the ASan result, and the reverse.
+      fail-fast: false
+      matrix:
+        mode: ["address,undefined", thread]
+    runs-on: ubuntu-latest
+    # Install, build and the old two-mode step took up to 19 minutes together.
+    timeout-minutes: 30
+    # The autonomy job's image on GitHub's runner, by the same digest
+    # (//tools/ci/hil:hil_test checks). seccomp is unconfined for the same
+    # reason as there: TSan needs the tests to run with ASLR off.
+    container:
+      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+      options: --security-opt seccomp=unconfined
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ros2
+    env:
+      # sanitize.sh fails instead of warning when the runtime can't start.
+      LHR_REQUIRE_SANITIZERS: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # As in the autonomy job, so the tests here see the same environment.
+      - name: Initialize dynamics dependency
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
+          echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
+          echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
+
+      # As in the autonomy job.
+      - name: Install dependencies
+        run: |
+          apt-get update
+          for attempt in 1 2 3; do
+            rosdep update --rosdistro jazzy && break
+            echo "rosdep update failed (attempt $attempt), retrying"
+            sleep 10
+          done
+          rosdep install --from-paths src --ignore-src -y \
+            --skip-keys "ros_gz_sim ros_gz_bridge"
+
+      # sanitize.sh rebuilds the packages it selects on top of a normal
+      # install, and tests them there. Build that selection and everything it
+      # depends on. lhr_demo and lhr_gazebo are in it (exec_depend on
+      # lhr_cpp), and colcon runs their pytest too, so today this is every
+      # package but lhr_jetson.
+      - name: Build what sanitize.sh needs
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          selection=$(colcon list --names-only --packages-above-depth 1 lhr_cpp)
+          mapfile -t packages <<< "$selection"
+          colcon build --packages-up-to "${packages[@]}"
+
+      - name: Sanitizers
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          scripts/sanitize.sh "$MODE"
 
   bevo:
     name: BEVO Pi binaries
@@ -891,7 +963,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -969,7 +1041,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:
