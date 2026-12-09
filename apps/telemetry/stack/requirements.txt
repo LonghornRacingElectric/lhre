@@ -9,5 +9,5 @@ protobuf==7.35.1
 psycopg2-binary==2.9.9
 python-dotenv==1.1.1
 PyYAML==6.0.3
-requests==2.31.0
+requests==2.33.0
 SQLAlchemy==2.0.0
