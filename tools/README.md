@@ -17,6 +17,7 @@ Build and dev tooling. Each package documents itself:
 | [asan/](asan/README.md) | `--config=asan`: host tests under AddressSanitizer, with its canary. |
 | [ci/](ci/README.md) | Scripts CI runs: which jobs a change runs (`changes.py`) and the failed-test summary. |
 | [docs_check/](docs_check/README.md) | Fails CI when a doc names a path, a link or a `make` target that does not exist: `python3 tools/docs_check/docs_check.py`. |
+| [docs/](docs/README.md) | MkDocs hook that generates the ADR and testing campaign lists in the nav and the index tables. |
 
 `new_board.py` (`bazel run //tools:new_board -- boards/<Name>/<Name>.ioc`)
 scaffolds a whole working board from its CubeMX `.ioc`, so new boards

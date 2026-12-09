@@ -85,7 +85,10 @@ nothing here. Do not add `BUILD.bazel` files.
   [`docs/plans/`](docs/plans/README.md) are working docs for contributors
   and agents, not onboarding material.
 - These pages are on the published site with the rest of the repo. A new
-  page needs a `nav` entry in the root `mkdocs.yml`. From the repo root,
+  page needs a `nav` entry in the root `mkdocs.yml`, except a testing
+  campaign. The docs build adds each campaign to the nav and to the index
+  tables. Give its README the `campaign:` front matter that
+  [testing/README.md](testing/README.md#index-fields) describes. From the repo root,
   `uv run --group docs mkdocs build --strict` must pass. It fails on broken
   links.
 - When you add or rename a node parameter that the Gazebo stack uses,

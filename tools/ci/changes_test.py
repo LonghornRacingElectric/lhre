@@ -97,6 +97,10 @@ class AreasTest(unittest.TestCase):
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
 
+    def test_docs_hook_runs_docs(self):
+        # The hook and its tests run only in the Docs job (tools/docs/README.md).
+        self.assertIn("docs", on(["tools/docs/nav_hook.py"]))
+
     def test_mkdocs_nav_runs_docs_only(self):
         # No Bazel target reads it; a nav line alone ran both Bazel legs (#365).
         self.assertEqual(on(["mkdocs.yml"]), {"docs"})

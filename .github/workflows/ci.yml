@@ -822,6 +822,11 @@ jobs:
       - name: Build site
         run: uv run --group docs mkdocs build --strict
 
+      # The nav hook's tests need PyYAML from the docs group, so they run here, not in Bazel.
+      - name: Test the docs nav hook
+        if: ${{ !cancelled() }}
+        run: uv run --group docs python -m unittest tools.docs.nav_hook_test
+
   # The server stack's integration tests need Kafka, Postgres and MQTT next
   # to them, which the remote executors cannot provide, so they are tagged
   # `manual` + `local` and run here against Docker Compose. Telemetry's

@@ -1,3 +1,12 @@
+---
+campaign:
+  question: >-
+    Does the gate select both sensors and preserve baselines?
+  status: >-
+    Automated checks pass; Mac default timeout fails. At 1.5 s seed 1 passes,
+    acceleration fails stay-stopped. Official machine evidence pending
+  data: In the Mac container, upload pending
+---
 # Mid-360 and camera fusion development checks, 2026-11-08
 
 ## Question

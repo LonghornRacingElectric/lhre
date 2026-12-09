@@ -6,42 +6,11 @@ three years after everyone who made the decision graduated.
 
 ## Index
 
-| ADR | Decision | Status |
-| --- | -------- | ------ |
-| [001](001-monorepo.md) | One monorepo; `main` is always the current car | Accepted |
-| [002](002-bazel.md) | Bazel with hermetic toolchains, not CMake | Accepted |
-| [003](003-lhal.md) | App code depends on LHAL interfaces, never ST HAL | Accepted |
-| [004](004-docs-next-to-code.md) | Docs live next to code, published as one site | Accepted |
-| [005](005-telemetry-in-monorepo.md) | Telemetry migrates into this repo, Rust via rules_rust | Accepted |
-| [006](006-pi-binary-deploys.md) | The Pi gets static binary bundles, not the repo | Accepted |
-| [007](007-can-schema-in-repo.md) | CAN schema source in-repo; generated files never checked in | Accepted |
-| [008](008-can-spec-pipeline.md) | One CAN spec in textproto; all derived artifacts generated | Accepted; ADR-026 replaces rate tiers |
-| [009](009-autonomy-outside-bazel.md) | Autonomy (ROS 2) builds with colcon, outside Bazel | Accepted |
-| [010](010-telemetry-stack-in-bazel.md) | Telemetry server stack builds in Bazel, its tests run beside Docker | Superseded by ADR-011 |
-| [011](011-bazel-owned-telemetry-images.md) | Bazel owns every telemetry stack image; Compose only runs loaded tags | Accepted |
-| [012](012-simulation-outside-bazel.md) | Simulation runs BobSim in Docker, outside Bazel | Accepted. ADR-015 replaces its study layout line. |
-| [013](013-driveday-viewer-outside-bazel.md) | The drive day viewer is a local Next.js app, outside Bazel | Superseded |
-| [014](014-deployed-telemetry-schema.md) | Generate server artifacts while preserving the deployed telemetry schema | Accepted |
-| [015](015-study-layout.md) | A study is a README, a study.yml and a run.py | Accepted |
-| [016](016-fmu-artifact-boundary.md) | Identified full-vehicle FMU artifact for autonomy | Accepted |
-| [017](017-tests-gate-merges.md) | Tests and linters gate merges; reviews check intent | Accepted |
-| [018](018-windows-shell-free.md) | Windows builds are shell-free; no MSYS2 or Git Bash | Accepted |
-| [019](019-hil-job-service.md) | PM2 dashboard and restricted SSH runner for HIL jobs | Accepted |
-| [020](020-cpp-node-packages.md) | On-car autonomy nodes are C++ cores in component shells, one package per node | Accepted |
-| [021](021-schema-release-metadata.md) | Generate schema compatibility metadata without changing telemetry transport | Accepted |
-| [022](022-bevo-release-intersection.md) | BEVO projects its installed release against the authoritative deployed server | Accepted; extends ADR-021 |
-| [023](023-running-server-schema-authority.md) | Read the authoritative schema from matching running server images | Accepted |
-| [024](024-frequency-pool-telemetry.md) | Generated Timescale frequency pools, session/time identity, explicit additive schema updates | Superseded by ADR-025 |
-| [025](025-artemis-storage-scope.md) | Preserve Orion; scope frequency pools to Artemis; retire old-car runtime paths | Accepted |
-| [026](026-explicit-native-rates.md) | CAN timing uses explicit native rates instead of tiers | Accepted |
-| [027](027-per-car-signal-catalogs.md) | Immutable per-car signal catalogs with explicit current selection | Accepted |
-| [028](028-artemis-query-gateway.md) | Current Artemis catalog and session/time query gateway; preserve Orion legacy paths | Accepted |
-| [029](029-artemis-native-observations.md) | Fresh Artemis observations, explicit presence and nanosecond receipt identity | Accepted |
-| [030](030-coordinated-schema-releases.md) | Coordinate server schema releases and BEVO startup updates | Accepted |
-| [031](031-shared-query-gateway.md) | Shared Artemis queries, Kafka live coverage and disposable Arrow caches | Accepted |
-| [035](035-hil-ci-runner.md) | The autonomy CI job runs on a self-hosted runner on hil | Accepted |
-| [036](036-foxglove-only-viewer.md) | Foxglove is the autonomy stack's only viewer | Accepted |
-| [037](037-merge-queue.md) | PRs merge through GitHub's merge queue | Accepted |
+<!-- generated: adr-index -->
+The docs build generates this table from the ADR files, so it shows only on
+the [published site](https://docs.lhre.org/docs/architecture/#index). On
+GitHub, open the numbered files in this folder.
+<!-- end generated: adr-index -->
 
 ## ADRs vs. READMEs
 
@@ -70,8 +39,10 @@ choices — those belong in the adjacent README or a comment.
 
 ## Format
 
-Create `docs/architecture/NNN-short-slug.md` (next free number), add it to
-the index above, and follow this skeleton:
+Create `docs/architecture/NNN-short-slug.md` with the next free number.
+Do not edit `mkdocs.yml` or the index. The docs build adds the ADR to the
+site nav and to the index table
+([tools/docs](../../tools/docs/README.md)). Follow this skeleton:
 
 ```markdown
 # ADR-NNN: Title stating the decision
@@ -95,3 +66,21 @@ Each option that was on the table, and why it lost.
 
 What this makes easy, what it costs, what it commits us to.
 ```
+
+The docs build reads three things from each ADR, and it fails if one is
+missing:
+
+1. The number, from the file name. The name is three digits, a dash and
+   a lowercase slug.
+2. The title, from the first line, `# ADR-NNN: Title`. The number in the
+   heading must match the file name. The nav shows the title up to its
+   first colon or semicolon.
+3. The status, from the `- **Status:**` line before the first `##`
+   section. The index shows the first sentence of that line. Put
+   everything that the index must show, such as `Superseded by ADR-MMM`,
+   in that sentence.
+
+Two ADRs cannot share a number. Two open PRs can take the same next free
+number. The build of the second one to merge then fails and names both
+files. Give your ADR the next free number again: rename the file and the
+heading.
