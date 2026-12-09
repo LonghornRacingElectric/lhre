@@ -139,15 +139,6 @@ def test_maps_from_before_the_first_recorded_scan_are_not_counted(measure):
         '100.0% (570 maps / 570 scans)', 'PASS')
 
 
-def test_maps_from_before_the_first_recorded_scan_are_not_counted(measure):
-    """The recorder can subscribe to the cloud late. Those maps have no scan in the bag."""
-    bag = _bag(measure)
-    del bag[measure.CLOUD][:30]
-    _, lines = _lidar(measure, bag, {'c1': (5.0, 0.0)})
-    assert lines['detector handles >= 99% of scans'] == (
-        '100.0% (570 maps / 570 scans)', 'PASS')
-
-
 def test_missed_scans_short_sessions_and_missing_cones_fail(measure):
     bag = _bag(measure, scans=100, cones=((5.0, 0.0), (8.0, 4.0)))
     del bag[measure.MAP][::10]  # every tenth scan gets no map
