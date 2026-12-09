@@ -72,7 +72,7 @@ except coverage, which is reported, not enforced.
 | BEVO dash frontend | The kiosk UI's jest tests (driver messages from the trackside site, first render) | `cd apps/BEVO/dashd/frontend && npm ci --ignore-scripts && CI=true npm test` |
 | Telemetry viewer | A type-check of the app, the drive-day viewer's vitest suite (session conversion, timeline, laps, sectors) and the video helper | see the [viewer README](../apps/telemetry/analysis/database/viewer_tool/README.md#tests) |
 | HIL dashboard | API, SSH transport, browser state and resource bounds; Python worker/workload tests run in Linux Bazel | `node --test apps/job_runner/*.test.mjs`; `bazel test //apps/job_runner:runner_test` |
-| Docs | Broken links, missing nav entries | `uv run --group docs mkdocs build --strict` |
+| Docs | Broken links and nav entries to missing files. The [nav hook](../tools/docs/README.md) and its tests catch a shared ADR number, a broken ADR or campaign format, and a missing placeholder. A page in no nav entry is only logged. | `uv run --group docs mkdocs build --strict`; `uv run --group docs python -m unittest tools.docs.nav_hook_test` |
 
 ## No baselines
 

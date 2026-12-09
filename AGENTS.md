@@ -41,6 +41,11 @@ work, not an afterthought:
   [docs/architecture/](docs/architecture/README.md). That README gives the
   format and says when to write one. ADRs are immutable. A changed decision
   gets a new ADR that supersedes the old one, not an edit.
+- A new page needs a `nav` entry in `mkdocs.yml`, except an ADR or an
+  autonomy testing campaign. Do not add those to `mkdocs.yml` or to an
+  index table. The docs build generates both lists from the files
+  ([tools/docs](tools/docs/README.md)). It fails if two ADRs share a
+  number.
 - Verify docs before finishing: `uv run --group docs mkdocs build --strict`
   must pass. Broken links between `.md` files fail the build.
   `python3 tools/docs_check/docs_check.py` must also pass. It fails on a
