@@ -30,6 +30,18 @@ def ci_yml():
     return pathlib.Path(path).read_text(encoding="utf-8")
 
 
+def jobs(text):
+    """Each job's id and block of ci.yml, as text."""
+    body = text[re.search(r"^jobs:\n", text, re.MULTILINE).end() :]
+    return dict(re.findall(r"^  ([A-Za-z0-9_-]+):[ \t]*\n(.*?)(?=^  \S|\Z)", body, re.MULTILINE | re.DOTALL))
+
+
+def needs(block):
+    """The job ids in a block's `needs:` line."""
+    line = re.search(r"^    needs: (.+)$", block, re.MULTILINE).group(1)
+    return {n.strip() for n in line.strip("[]").split(",")}
+
+
 def on(paths, event="pull_request", everything=False):
     """The areas that run, as a set."""
     return {a for a, v in changes.classify(paths, event, everything).items() if v}
@@ -179,6 +191,30 @@ class WorkflowTest(unittest.TestCase):
 
     def test_changes_lists_files_for_exactly_the_path_gated_events(self):
         self.assertEqual(self.listed, changes.PATH_GATED_EVENTS)
+
+
+class JobsTest(unittest.TestCase):
+    """How ci.yml's jobs feed All checks passed."""
+
+    def setUp(self):
+        self.jobs = jobs(ci_yml())
+
+    def test_all_checks_needs_every_job(self):
+        # A job missing here can fail and still merge. all-checks also
+        # catches this at run time, but only after a full run.
+        self.assertEqual(needs(self.jobs["all-checks"]), set(self.jobs) - {"all-checks"})
+
+    def test_publish_waits_for_every_check(self):
+        self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
+
+    def test_sanitizers_run_exactly_when_the_autonomy_job_runs(self):
+        # They moved out of the autonomy job. A different gate would skip
+        # them on a change that runs it.
+        autonomy, sanitizers = self.jobs["autonomy"], self.jobs["autonomy-sanitizers"]
+        self.assertEqual(needs(sanitizers), {"changes"})
+        gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
+        self.assertEqual(gate.search(sanitizers).group(1), gate.search(autonomy).group(1))
+        self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(sanitizers).group(1))
 
 
 class MainTest(unittest.TestCase):
