@@ -24,11 +24,12 @@ fetches BobSim. On GitHub's runner, all five use the same pinned
 | Autonomy sanitizers (thread) | `ubuntu-latest` | the same, with `scripts/sanitize.sh thread` |
 | Autonomy clang-tidy | `ubuntu-latest` | builds what `sanitize.sh` needs, then runs only the tests labeled `clang_tidy` in the packages that `sanitize.sh --list` prints |
 
-A run waits only for the slowest of the five jobs. Each test runs in
-exactly one job. Autonomy (colcon) skips the packages that another job
-selects, and leaves out the `clang_tidy` label that Autonomy clang-tidy
-runs alone. `changes_test.py` checks that no package or label is dropped
-and none runs twice.
+A run waits only for the slowest of the five jobs. Each test that a plain
+`colcon test` runs is in exactly one job. Autonomy (colcon) skips the
+packages that another job selects, and leaves out the `clang_tidy` label
+that Autonomy clang-tidy runs alone. `changes_test.py` checks that no
+package or label is dropped and none runs twice. The sanitizer jobs run
+the gtests again, in their own builds.
 
 Until December 2026 the sanitizers were the last step of Autonomy (colcon).
 In the 38 passing runs on GitHub's runner on 12/7 and 12/8, that step took
@@ -86,8 +87,8 @@ hil.
 ## `init_bobsim.sh`: fetch BobSim in CI
 
 Simulation fast checks, FourPost and the autonomy jobs other than
-Autonomy clang-tidy need the BobSim submodule, and BobLib inside it. So do the scheduled
-`simulation.yml` and `simulation-next.yml`. They
+Autonomy clang-tidy need the BobSim submodule, and BobLib inside it. So do
+the scheduled `simulation.yml` and `simulation-next.yml`. They
 fetch it with `init_bobsim.sh`, not with
 `actions/checkout`'s `submodules` input. `init_bobsim.sh CMD [ARG...]` runs
 another command with the same access. `simulation-next.yml` uses it for

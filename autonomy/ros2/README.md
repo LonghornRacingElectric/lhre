@@ -237,7 +237,8 @@ runs its tests. It runs at the same time as `Autonomy (colcon)`, always on
 GitHub's runner, and `All checks passed` needs it too. In the same way,
 `Autonomy (colcon)` leaves out the C++ packages' clang-tidy tests, and
 `Autonomy clang-tidy` runs them (see below).
-`tools/ci/changes_test.py` checks that each test runs in exactly one job
+`tools/ci/changes_test.py` checks that each package's tests, and the
+clang-tidy tests, run in exactly one of these jobs
 ([tools/ci](../../tools/ci/README.md#the-autonomy-jobs)).
 
 The job runs on a self-hosted runner on hil, in an image built from the
