@@ -1,3 +1,15 @@
+---
+campaign:
+  question: >-
+    What do Gazebo's pacing and the CVODE tolerance cost, how close can one
+    FMU run get to real time, and how many runs fit on hil at once?
+  status: >-
+    Tolerance 1e-5 is 1.32x faster with no change in driving; pacing made no
+    clear difference (its cap never binds at 0.1x); real time is out of reach
+    (205 ms per 20 ms step, 177 ms of it in the solver). 8 runs at once is the
+    best throughput (26 runs an hour against 7), all isolated
+  table: simulator-validation
+---
 # FMU gate speed on hil (2026-12-02)
 
 ## Question

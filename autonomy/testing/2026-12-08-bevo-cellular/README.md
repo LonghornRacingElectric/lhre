@@ -1,3 +1,16 @@
+---
+campaign:
+  question: >-
+    What can Orion's BEVO cellular link carry for autonomy while the car
+    drives, and what e-stop heartbeat timeout does it allow?
+  status: >-
+    UDP at 2 to 8 Mbit/s lost 0 of 87,500 packets. The Tailscale relay path
+    caps TCP at 22.8 Mbit/s (raw cellular 63 up, 150 down). A TCP flood raised
+    the ping RTT p50 from 46 to 195 ms. No reply gap was longer than 260 ms
+    while BEVO answered, so a 0.5 to 1 s timeout would not have tripped
+    falsely (limited data)
+  data: Upload pending
+---
 # BEVO cellular link on Orion, 2026-12-08
 
 ## Question

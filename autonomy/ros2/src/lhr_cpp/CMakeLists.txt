@@ -91,6 +91,20 @@ if(BUILD_TESTING)
   set_tests_properties(cmake_gtest_labels PROPERTIES PASS_REGULAR_EXPRESSION
     "gtest plain: core\n-- gtest direct_ros: not core\n-- gtest indirect_ros: not core\n-- gtest named_ros: not core\n")
 
+  # CI runs clang-tidy in its own job, by the label ament_clang_tidy gives its
+  # test, and leaves that label out of the autonomy job (tools/ci/README.md).
+  # So the label must select the clang-tidy test of lhr_add_lint_tests() and
+  # nothing else, and a finding must fail that test. The case loads the
+  # installed extras, which find the installed configs.
+  add_test(NAME lint_labels
+    COMMAND ${CMAKE_COMMAND}
+      -DPREFIX_FILE=${_cases}/prefix.cmake
+      -DEXTRAS=${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME}/cmake/lhr_cpp-extras.cmake
+      -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/lint_labels
+      -DBINARY=${_cases}/lint_labels
+      -DCTEST=${CMAKE_CTEST_COMMAND}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/test/cmake/run_lint_labels_case.cmake)
+
   # TSan skips shells because their code runs on one thread, so the check
   # behind that has to fail a shell that starts a thread, makes a callback
   # group (here two headers down) or picks a multi-threaded executor, even

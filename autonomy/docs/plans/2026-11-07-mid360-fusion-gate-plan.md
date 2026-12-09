@@ -118,7 +118,7 @@ Expected: integration checks pass; pre-existing #85/#86 failures remain identifi
 
 ## Task 3: Run the course matrix and record sensor rates
 
-**Create when testing actually happens:** `autonomy/testing/<actual-date>-mid360-fusion-gate/README.md`, `results.csv` and `log.md`. Update `autonomy/testing/README.md` and root `mkdocs.yml` to index the campaign. Raw bags and rate logs remain with the campaign data outside git.
+**Create when testing actually happens:** `autonomy/testing/<actual-date>-mid360-fusion-gate/README.md`, `results.csv` and `log.md`. Give the README the `campaign:` front matter from `autonomy/testing/README.md`. The docs build then indexes the campaign. Raw bags and rate logs remain with the campaign data outside git.
 
 **Interface:** Each result identifies its run, commit, machine, actual launch arguments, plant, course/seed and measured outcomes. Rate evidence names its topic, observation interval and time basis. Missing samples are reported as missing, never zero or a nominal configured rate.
 

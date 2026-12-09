@@ -1,3 +1,15 @@
+---
+campaign:
+  question: >-
+    Which machines can run the gate, how fast, and does the result depend on
+    the machine?
+  status: >-
+    All five finished machines pass 18/18 at 0.3 s with matching lap times;
+    0.24x to 0.81x real time; WSL works on NVIDIA, not Intel. Four at once:
+    hil 2.7x gates per hour, all pass; black-ridge 1.8x, one stays-stopped
+    flake
+  data: On each machine, upload pending
+---
 # Machine benchmark, 2026-11-16
 
 ## Question

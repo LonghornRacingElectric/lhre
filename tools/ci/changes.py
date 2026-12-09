@@ -24,9 +24,10 @@ AREAS = {
     "sim": r"simulation/|vehicle/|\.gitmodules$",
     "runner": r"apps/job_runner/",
     "car": r"vehicle/|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$",
-    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/",
+    # Every autonomy job runs the image's install script.
+    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
-    "docs": r".*\.md$|docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
+    "docs": r".*\.md$|docs/|tools/docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
     "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
     "viewer": r"apps/telemetry/|apps/BEVO/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",
 }
@@ -35,8 +36,8 @@ AREAS = {
 _BAZEL_AREAS = {"bazel", "telemetry"}
 
 # Bazel ignores these (.bazelignore); every other path is a Bazel input,
-# except the root mkdocs.yml, which no target reads. Every new docs page
-# adds a nav line there, so that line alone must not run the Bazel jobs.
+# except the root mkdocs.yml, which no target reads. Many new docs pages
+# add a nav line there, so that line alone must not run the Bazel jobs.
 _OUTSIDE_BAZEL = re.compile(r"(autonomy|simulation)/|mkdocs\.yml$")
 
 _VIEWER = "apps/telemetry/analysis/database/viewer_tool/"

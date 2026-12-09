@@ -1,6 +1,8 @@
-"""Pins how the autonomy job is routed to hil and how hil's runner is fenced.
-A wrong condition here runs an unreviewed fork's code on hil, or quietly
-sends every job back to GitHub's slower runner, so each check is deliberate."""
+"""Pins how the autonomy job is routed to hil, that the sanitizer, BobSim and
+clang-tidy jobs stay off it, and how hil's runner is fenced. A wrong condition here runs
+an unreviewed fork's code on hil, or quietly sends every job back to GitHub's
+slower runner, so each check is deliberate. //tools/ci/autonomy_image:image_test
+pins the image that all of these jobs run in."""
 
 import contextlib
 import io
@@ -43,13 +45,6 @@ def value(block, key):
     return match.group(1).strip()
 
 
-def digest(text):
-    match = re.search(r"ros:jazzy-ros-base@(sha256:[0-9a-f]{64})", text)
-    if not match:
-        raise AssertionError("no pinned ros:jazzy-ros-base digest")
-    return match.group(1)
-
-
 def step(block, name):
     """One step of a job block, from its `- name:` line to the next step."""
     lines = block.splitlines()
@@ -59,6 +54,10 @@ def step(block, name):
         len(lines),
     )
     return "\n".join(lines[start:end])
+
+
+def without_comments(block):
+    return "\n".join(line for line in block.splitlines() if not line.strip().startswith("#"))
 
 
 REPO = "LonghornRacingElectric/lhre"
@@ -221,26 +220,148 @@ class RoutingTest(unittest.TestCase):
             "fromJSON('[\"self-hosted\", \"hil\"]') || 'ubuntu-latest' }}",
         )
 
-    def test_hil_image_is_the_one_setup_builds(self):
+    def test_hil_and_githubs_runner_use_the_same_image(self):
+        # hil pulls the GHCR image by the same digest. Its old local registry
+        # image could differ from GitHub's, and only hil could read it.
         image = value(self.autonomy, "image")
-        built = re.search(r"^ci_image=(\S+)$", read("tools/ci/hil/setup.sh"), re.MULTILINE).group(1)
-        self.assertIn(f"autonomy_hil == 'true' && '{built}' ||", image)
+        self.assertNotIn("${{", image)
+        self.assertEqual(image, value(job("autonomy-sanitizers"), "image"))
+        self.assertNotIn("localhost:5000", read(".github/workflows/ci.yml"))
 
-    def test_hil_image_starts_from_the_fallback_digest(self):
-        self.assertEqual(digest(value(self.autonomy, "image")), digest(read("tools/ci/hil/ci.Dockerfile")))
-
-    def test_image_and_job_skip_the_same_rosdep_keys(self):
-        skip = r'--skip-keys "([^"]+)"'
-        self.assertEqual(
-            re.search(skip, self.autonomy).group(1),
-            re.search(skip, read("tools/ci/hil/ci.Dockerfile")).group(1),
-        )
+    def test_only_hil_turns_ccache_on(self):
+        # Only hil keeps ccache's store between jobs. On GitHub's runner an
+        # empty store only adds ccache's hashing time to the build.
+        ccache = step(self.autonomy, "Use ccache on hil")
+        self.assertEqual(value(ccache, "if"), "${{ needs.changes.outputs.autonomy_hil == 'true' }}")
+        self.assertIn('if [ -n "${CCACHE_DIR:-}" ]; then ccache --show-stats; fi', self.autonomy)
 
     def test_a_hung_job_cannot_hold_the_runner(self):
         self.assertLessEqual(int(value(self.autonomy, "timeout-minutes")), 60)
 
     def test_tsan_can_still_turn_aslr_off(self):
         self.assertEqual(value(self.autonomy, "options"), "--security-opt seccomp=unconfined")
+
+
+class SanitizerJobsTest(unittest.TestCase):
+    """The sanitizer jobs: the autonomy job's GitHub container, never hil."""
+
+    def setUp(self):
+        self.autonomy = job("autonomy")
+        self.sanitizers = job("autonomy-sanitizers")
+
+    def test_they_never_take_hils_runner(self):
+        # hil's runner takes one job at a time. Three autonomy jobs from one
+        # run would queue behind each other there, and queue runs wait in
+        # the same line.
+        self.assertEqual(value(self.sanitizers, "runs-on"), "ubuntu-latest")
+        self.assertNotIn("autonomy_hil", self.sanitizers)
+        self.assertNotIn("hil", value(self.sanitizers, "image"))
+
+    def test_they_use_the_autonomy_jobs_image(self):
+        self.assertEqual(value(self.sanitizers, "image"), value(self.autonomy, "image"))
+
+    def test_they_install_like_the_autonomy_job(self):
+        name = "Install dependencies"
+        self.assertEqual(value(step(self.sanitizers, name), "run"), value(step(self.autonomy, name), "run"))
+
+    def test_tsan_can_turn_aslr_off(self):
+        self.assertEqual(value(self.sanitizers, "options"), "--security-opt seccomp=unconfined")
+
+    def test_a_runtime_that_cannot_start_fails_the_job(self):
+        self.assertEqual(value(self.sanitizers, "LHR_REQUIRE_SANITIZERS"), '"1"')
+
+    def test_both_modes_run_and_neither_hides_the_other(self):
+        self.assertEqual(value(self.sanitizers, "mode"), '["address,undefined", thread]')
+        self.assertEqual(value(self.sanitizers, "fail-fast"), "false")
+        self.assertIn('scripts/sanitize.sh "$MODE"', self.sanitizers)
+        self.assertEqual(value(self.sanitizers, "MODE"), "${{ matrix.mode }}")
+
+    def test_the_autonomy_job_no_longer_runs_them(self):
+        self.assertNotIn("sanitize.sh", self.autonomy)
+
+    def test_they_build_what_sanitize_sh_rebuilds(self):
+        # The script owns the selection (C++ packages only), so CI asks it
+        # instead of keeping a second copy of the rule here.
+        build = step(self.sanitizers, "Build what sanitize.sh needs")
+        self.assertIn("selection=$(scripts/sanitize.sh --list)\n", build)
+        self.assertIn('mapfile -t packages <<< "$selection"\n', build)
+        self.assertIn('colcon build --packages-up-to "${packages[@]}"', build)
+
+
+class BobSimJobTest(unittest.TestCase):
+    """The lhr_sim_bobsim job: the autonomy job's GitHub container and BobSim, never hil."""
+
+    def setUp(self):
+        self.autonomy = job("autonomy")
+        self.bobsim = job("autonomy-bobsim")
+
+    def test_it_never_takes_hils_runner(self):
+        # As for the sanitizer jobs: hil's runner takes one job at a time.
+        self.assertEqual(value(self.bobsim, "runs-on"), "ubuntu-latest")
+        self.assertNotIn("autonomy_hil", self.bobsim)
+        self.assertNotIn("hil", value(self.bobsim, "image"))
+
+    def test_it_uses_the_autonomy_jobs_image(self):
+        self.assertEqual(value(self.bobsim, "image"), value(self.autonomy, "image"))
+
+    def test_it_installs_like_the_autonomy_job(self):
+        name = "Install dependencies"
+        self.assertEqual(value(step(self.bobsim, name), "run"), value(step(self.autonomy, name), "run"))
+
+    def test_it_fetches_bobsim_like_the_autonomy_job(self):
+        # The solver tests read BOBSIM_ROOT and BOBSIM_VEHICLE.
+        name = "Initialize dynamics dependency"
+        self.assertEqual(without_comments(step(self.bobsim, name)), without_comments(step(self.autonomy, name)))
+        self.assertIn("BOBSIM_ROOT=", step(self.bobsim, name))
+        self.assertIn("BOBSIM_VEHICLE=", step(self.bobsim, name))
+
+    def test_it_builds_what_it_tests(self):
+        self.assertIn("colcon build --packages-up-to lhr_sim_bobsim\n", step(self.bobsim, "Build"))
+        self.assertIn("colcon test --packages-select lhr_sim_bobsim \\\n", step(self.bobsim, "Test"))
+        self.assertIn("colcon test-result --verbose", step(self.bobsim, "Report test results"))
+
+
+class ClangTidyJobTest(unittest.TestCase):
+    """The clang-tidy job: the autonomy job's GitHub container, never hil."""
+
+    SELECT = 'selection=$(scripts/sanitize.sh --list)\n          mapfile -t packages <<< "$selection"\n'
+
+    def setUp(self):
+        self.autonomy = job("autonomy")
+        self.tidy = job("autonomy-clang-tidy")
+
+    def test_it_never_takes_hils_runner(self):
+        # As for the sanitizer jobs: hil's runner takes one job at a time.
+        self.assertEqual(value(self.tidy, "runs-on"), "ubuntu-latest")
+        self.assertNotIn("autonomy_hil", self.tidy)
+        self.assertNotIn("hil", value(self.tidy, "image"))
+
+    def test_it_uses_the_autonomy_jobs_image(self):
+        self.assertEqual(value(self.tidy, "image"), value(self.autonomy, "image"))
+
+    def test_it_installs_like_the_autonomy_job(self):
+        name = "Install dependencies"
+        self.assertEqual(value(step(self.tidy, name), "run"), value(step(self.autonomy, name), "run"))
+
+    def test_it_builds_and_tidies_what_sanitize_sh_selects(self):
+        # The script owns the rule for the C++ packages, so a new port is
+        # tidied with no change here. lhr_cpp's test_sanitize_script.py
+        # checks that the rule takes every package with a clang-tidy test.
+        build = step(self.tidy, "Build the C++ packages")
+        self.assertIn(self.SELECT, build)
+        self.assertIn('colcon build --packages-up-to "${packages[@]}"\n', build)
+        tidy = step(self.tidy, "clang-tidy")
+        self.assertIn(self.SELECT, tidy)
+        self.assertIn('colcon test --packages-select "${packages[@]}" --ctest-args -L clang_tidy \\\n', tidy)
+        self.assertIn("--return-code-on-test-failure", tidy)
+        self.assertIn("colcon test-result --verbose", step(self.tidy, "Report test results"))
+
+    def test_a_run_that_selects_no_test_fails(self):
+        # ctest passes a label filter that matches nothing.
+        tidy = step(self.tidy, "clang-tidy")
+        self.assertIn('ctest --test-dir "build/$package" -N -L clang_tidy', tidy)
+        self.assertIn('if [ "$total" -eq 0 ]; then', tidy)
+        self.assertLess(tidy.index("exit 1"), tidy.index("colcon test "))
 
 
 class HilModeTest(unittest.TestCase):
@@ -291,8 +412,10 @@ class HostFenceTest(unittest.TestCase):
             self.assertIn(net, rules)
         self.assertIn('oifname "tailscale0" reject', rules)
         self.assertIn("meta nfproto ipv6 reject", rules)
-        # hil's own services are off limits but DNS and the CI image registry.
-        self.assertIn('oifname "lo" ip daddr 127.0.0.1 tcp dport 5000 accept', rules)
+        # hil's own services are off limits but DNS. The job's image comes
+        # from GHCR, so the old local registry's port stays closed too.
+        self.assertIn('oifname "lo" ip daddr 127.0.0.53', rules)
+        self.assertNotIn("dport 5000", rules)
         self.assertIn('oifname "lo" reject', rules)
 
     def test_runner_runs_in_ci_slice_and_only_behind_the_firewall(self):

@@ -41,6 +41,11 @@ work, not an afterthought:
   [docs/architecture/](docs/architecture/README.md). That README gives the
   format and says when to write one. ADRs are immutable. A changed decision
   gets a new ADR that supersedes the old one, not an edit.
+- A new page needs a `nav` entry in `mkdocs.yml`, except an ADR or an
+  autonomy testing campaign. Do not add those to `mkdocs.yml` or to an
+  index table. The docs build generates both lists from the files
+  ([tools/docs](tools/docs/README.md)). It fails if two ADRs share a
+  number.
 - Verify docs before finishing: `uv run --group docs mkdocs build --strict`
   must pass. Broken links between `.md` files fail the build.
   `python3 tools/docs_check/docs_check.py` must also pass. It fails on a
@@ -160,7 +165,9 @@ It runs on every PR, in the merge queue, on every push to `main`, weekly,
 and by hand. The
 other workflows do not gate merges: `docs.yml` publishes the site,
 `simulation.yml` and `simulation-next.yml` run scheduled simulation jobs,
-and `pr-conflicts.yml` labels conflicted PRs. `codeql.yml` runs CodeQL
+`pr-conflicts.yml` labels conflicted PRs, and `autonomy-image.yml` builds
+the image that the autonomy jobs run in
+([tools/ci/autonomy_image](tools/ci/autonomy_image/README.md)). `codeql.yml` runs CodeQL
 code scanning on every PR in two jobs, `CodeQL scan` and
 `CodeQL scan (C/C++)`. Its alerts show on the PR in the `CodeQL` check.
 C/C++ needs its own job because it uses `build-mode: none`, and that

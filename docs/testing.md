@@ -61,7 +61,9 @@ except coverage, which is reported, not enforced.
 | ASan | Memory errors in host C++ (out of bounds, use after free, leaks) | `bazel test --config=asan //boards/... //drivers/... //lib/codegen/cpp/... //tools/asan:overflow_test` |
 | Firmware warnings as errors | Shadowed variables, `float` silently widened to `double` (slow on the M4F), unchecked format strings, fallthrough, `#if` on undefined macros, in app and longhorn code ([list](../tools/firmware/README.md#warnings)) | part of `bazel build //...` |
 | Format | Unformatted C/C++ outside `autonomy/` (autonomy's runs in `colcon test`, [how](../autonomy/ros2/src/lhr_cpp/README.md#lint)) | `bazel run //tools/format:check` |
-| Autonomy sanitizers | Memory errors and undefined behavior in autonomy C++ gtests, and data races in its core gtests | from `autonomy/ros2/`: `scripts/sanitize.sh address,undefined`, then `thread` ([how](../autonomy/ros2/src/lhr_cpp/README.md#sanitizers)) |
+| Autonomy build + test (`Autonomy (colcon)`, and `Autonomy BobSim tests` for `lhr_sim_bobsim` alone) | Broken autonomy builds, ament lint and clang-format failures, failing unit and regression tests. Each package's tests run in exactly one of the two jobs. | from `autonomy/ros2/`: `colcon build`, then `colcon test` ([how](../autonomy/ros2/README.md#tests-and-ci)) |
+| Autonomy clang-tidy | clang-tidy findings in the autonomy C++ packages. `Autonomy (colcon)` leaves these tests out. | from `autonomy/ros2/`, after `colcon build`: `colcon test --packages-select $(scripts/sanitize.sh --list) --ctest-args -L clang_tidy` (a plain `colcon test` runs them too, [how](../autonomy/ros2/src/lhr_cpp/README.md#lint)) |
+| Autonomy sanitizers (`address,undefined`, `thread`: one job each) | Memory errors and undefined behavior in autonomy C++ gtests, and data races in its core gtests | from `autonomy/ros2/`, after `colcon build` and `source install/setup.bash`: `scripts/sanitize.sh address,undefined`, then `thread` ([how](../autonomy/ros2/src/lhr_cpp/README.md#sanitizers)) |
 | Lint: Python (ruff) | Undefined names, unused imports, swallowed exceptions, unchecked subprocesses, unsafe calls. Stale `noqa` fails. | `uv run --group lint ruff check` |
 | Lint: shell (shellcheck) | Word splitting, unused variables, masked failures in scripts | see [tools/lint](../tools/lint/README.md) |
 | No switched-off tests | `flaky = True` or `enable_tests = False` in BUILD files, `DISABLED_` or `GTEST_SKIP` in C++, unconditional skips in Python | see [tools/lint](../tools/lint/README.md) |
@@ -72,7 +74,7 @@ except coverage, which is reported, not enforced.
 | BEVO dash frontend | The kiosk UI's jest tests (driver messages from the trackside site, first render) | `cd apps/BEVO/dashd/frontend && npm ci --ignore-scripts && CI=true npm test` |
 | Telemetry viewer | A type-check of the app, the drive-day viewer's vitest suite (session conversion, timeline, laps, sectors) and the video helper | see the [viewer README](../apps/telemetry/analysis/database/viewer_tool/README.md#tests) |
 | HIL dashboard | API, SSH transport, browser state and resource bounds; Python worker/workload tests run in Linux Bazel | `node --test apps/job_runner/*.test.mjs`; `bazel test //apps/job_runner:runner_test` |
-| Docs | Broken links, missing nav entries | `uv run --group docs mkdocs build --strict` |
+| Docs | Broken links and nav entries to missing files. The [nav hook](../tools/docs/README.md) and its tests catch a shared ADR number, a broken ADR or campaign format, and a missing placeholder. A page in no nav entry is only logged. | `uv run --group docs mkdocs build --strict`; `uv run --group docs python -m unittest tools.docs.nav_hook_test` |
 
 ## No baselines
 

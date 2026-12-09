@@ -73,6 +73,14 @@ Without it, pytest stops with `unrecognized arguments: -n`. Add
 `--pytest-args -n 0` to run the tests in one process, for example under a
 debugger.
 
+CI runs these tests in their own job, `Autonomy BobSim tests`, beside
+`Autonomy (colcon)`, which skips this package. When they ran in
+`Autonomy (colcon)`, `lhr_sim_fmu`, `lhr_demo` and `lhr_gazebo` waited for
+them, because colcon tests a package only after the packages it depends on.
+`Autonomy BobSim tests` builds this
+package and its dependencies, then runs `colcon test --packages-select
+lhr_sim_bobsim` ([tools/ci](../../../../tools/ci/README.md#the-autonomy-jobs)).
+
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Upstream compatibility
@@ -83,7 +91,8 @@ load/torque closure unchanged. Solver failures end the run. Old benchmark
 and lap results at `4da577a` are historical; they do not validate this pin.
 The latest upstream model may reject commands outside its tire-force support.
 
-Autonomy CI runs when the BobSim pin or canonical vehicle changes. It marks
+Autonomy CI, this package's job included, runs when the BobSim pin or
+canonical vehicle changes. It marks
 the checked-out repository safe before initializing the dynamics submodule
 inside the ROS container.
 
