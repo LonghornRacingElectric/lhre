@@ -16,7 +16,10 @@ Optional side inference estimates track sides from geometry, not colour.
 """
 
 from collections import deque
+import json
 import math
+import time
+from typing import NamedTuple
 
 from geometry_msgs.msg import TransformStamped
 from lhr_perception.cone_map import update_cone_map
@@ -27,6 +30,13 @@ from lhr_perception.cone_side_classifier import (
     StableSideLabels,
     UNKNOWN,
     vehicle_relative_side_vote,
+)
+from lhr_perception.ground_plane import (
+    DEFAULT_GROUND_MODEL,
+    fit_ground_plane,
+    GROUND_FIT_DEFAULTS,
+    GROUND_MODELS,
+    GroundFitConfig,
 )
 from lhr_perception.pose_history import Pose2D
 from lhr_perception.transforms import rigid_transform_matrix, rpy_quaternion
@@ -43,7 +53,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import ColorRGBA
+from std_msgs.msg import ColorRGBA, String
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -54,6 +64,16 @@ GROUND_CLEARANCE_M = 0.05
 # Scans waiting for their scan-time TF: the default transform_wait_sec of
 # 0.5 s at the Mid-360's 10 Hz. Older ones expire before this bound matters.
 PENDING_SCANS = 5
+
+# Seconds between ground fit log lines of one kind.
+GROUND_LOG_PERIOD_SEC = 5.0
+
+
+class ScanDetections(NamedTuple):
+    """One processed scan's cone detections in map, before map association."""
+
+    stamp_ns: int
+    positions: list[tuple[float, float]]
 
 
 def transform_points(points: np.ndarray, transform) -> np.ndarray:
@@ -72,14 +92,16 @@ def _quat_to_yaw(q) -> float:
 class LidarConeDetector(Node):
     """Detect cone clusters with explicit mount and height-frame conventions."""
 
-    def __init__(self):
-        super().__init__('lidar_cone_detector')
+    def __init__(self, **node_options):
+        # node_options pass to rclpy's Node, for example parameter_overrides,
+        # so tools set parameters through their declared, validated path.
+        super().__init__('lidar_cone_detector', **node_options)
 
         # Exclude the car in base_link, independent of sensor mount pose.
+        # The front is the body box's nose from the CAD (vehicle.yaml).
         veh = load_vehicle()
-        body_front_x = veh.chassis_center_x_m + veh.body_length_m / 2.0
         self._car_x_min = -(veh.wheel_radius_m + 0.3)
-        self._car_x_max = body_front_x + 0.25
+        self._car_x_max = veh.body_front_x_m + 0.25
         self._car_half_width = (veh.half_track_m + veh.wheel_width_m / 2.0
                                 + 0.12)
 
@@ -91,6 +113,12 @@ class LidarConeDetector(Node):
         # base_link is at ground level; sensor pitch cannot change this band.
         self.declare_parameter('ground_z_min', GROUND_CLEARANCE_M)
         self.declare_parameter('ground_z_max', 0.55)
+        # 'plane' cuts the band above a plane fitted to each scan instead of
+        # above base_link's origin, so body roll and pitch cannot lift the
+        # ground into it (#463). See ground_plane.py.
+        self.declare_parameter('ground_model', DEFAULT_GROUND_MODEL)
+        for name, default in GROUND_FIT_DEFAULTS.items():
+            self.declare_parameter(name, default)
         self.declare_parameter('stack_window_sec', 0.5)
         self.declare_parameter('stack_max_frames', 10)
         self.declare_parameter('transform_wait_sec', 0.5)
@@ -118,6 +146,20 @@ class LidarConeDetector(Node):
             raise ValueError('sensor_transform_source must be tf or vehicle_config')
         if self._height_filter_frame not in ('base_link', 'sensor'):
             raise ValueError('height_filter_frame must be base_link or sensor')
+        self._ground_model = self.get_parameter('ground_model').value
+        if self._ground_model not in GROUND_MODELS:
+            raise ValueError('ground_model must be band or plane')
+        if self._ground_model == 'plane' and self._height_filter_frame != 'base_link':
+            # The fit looks for the ground near z = 0, which only base_link has.
+            raise ValueError('ground_model plane, the default, needs height_filter_frame '
+                             'base_link. Set ground_model band to cut in the sensor frame')
+        self._ground_fit = GroundFitConfig.from_parameters(
+            {name: self.get_parameter(name).value for name in GROUND_FIT_DEFAULTS})
+        self._ground_frames = 0
+        self._ground_fallbacks = 0
+        self._ground_record = None
+        # Next steady-clock time for each kind of ground fit log line.
+        self._ground_log_due = {True: 0.0, False: 0.0}
         self._configured_mount = TransformStamped()
         position = self._configured_mount.transform.translation
         position.x, position.y, position.z = veh.lidar_position_m
@@ -160,6 +202,9 @@ class LidarConeDetector(Node):
             raise ValueError('Stack window must be nonnegative and frame limit positive')
         self._scan_history = deque(maxlen=self._stack_max_frames)
         self._last_scan_ns = None
+        # Public result for offline tools (evaluate_recordings): the newest
+        # processed scan's detections, before the persistent map merges them.
+        self.last_scan: ScanDetections | None = None
 
         # --- State ---
         # (cloud, received_at), oldest first.
@@ -195,12 +240,17 @@ class LidarConeDetector(Node):
             MarkerArray, '/lhr/sensor/cones_detected', latch_qos)
         self._debug_pub = self.create_publisher(
             MarkerArray, '/lhr/perception/debug', 10)
+        # One JSON record per scan, for gate bags and Foxglove. Band mode fits
+        # nothing, so it publishes nothing and its graph stays as it was.
+        self._ground_pub = (self.create_publisher(String, '/lhr/perception/ground_plane', 100)
+                            if self._ground_model == 'plane' else None)
 
         # --- Timer ---
         self.create_timer(1.0 / publish_hz, self._process)
         self.get_logger().info(
             f'LidarConeDetector ready  (range=[{self._min_range}, '
-            f'{self._max_range}]m, cluster_r={self._cluster_radius}m)')
+            f'{self._max_range}]m, cluster_r={self._cluster_radius}m, '
+            f'ground_model={self._ground_model})')
 
     # ------------------------------------------------------------------
     # Callbacks
@@ -285,8 +335,10 @@ class LidarConeDetector(Node):
             z = points[:, 2]
             points = points[(z > self._ground_z_min) & (z < self._ground_z_max)]
         points = transform_points(points, sensor_to_base.transform)
+        origin = sensor_to_base.transform.translation
         if self._height_filter_frame == 'base_link':
-            z = points[:, 2]
+            z = (self._plane_heights(points, (origin.x, origin.y), stamp)
+                 if self._ground_model == 'plane' else points[:, 2])
             points = points[(z > self._ground_z_min) & (z < self._ground_z_max)]
 
         # Step 3: Vehicle exclusion zone (filter out the car's own body)
@@ -299,7 +351,6 @@ class LidarConeDetector(Node):
         points = points[car_mask]
 
         # Step 4: Range filter (2D distance from sensor)
-        origin = sensor_to_base.transform.translation
         ranges = np.linalg.norm(points[:, :2] - [origin.x, origin.y], axis=1)
         range_mask = (ranges > self._min_range) & (ranges < self._max_range)
         points = points[range_mask]
@@ -316,6 +367,7 @@ class LidarConeDetector(Node):
             if self._is_cone(cluster[:, :2]):
                 centroid = cluster.mean(axis=0)
                 detections.append((float(centroid[0]), float(centroid[1])))
+        self.last_scan = ScanDetections(stamp.nanoseconds, list(detections))
         new_cones = update_cone_map(detections, self._cone_map, self._dedup_radius)
         transform = base_to_map.transform
         self._update_side_classification(Pose2D(
@@ -328,6 +380,47 @@ class LidarConeDetector(Node):
 
         self._publish_accumulated()
         self._publish_debug()
+
+    def _plane_heights(self, points, sensor_xy, stamp):
+        """Return heights above this scan's ground plane, or base_link z on a fallback."""
+        plane = fit_ground_plane(
+            points, sensor_xy, self._ground_fit,
+            (self._car_x_min, self._car_x_max, self._car_half_width))
+        self._ground_frames += 1
+        if not plane.valid:
+            self._ground_fallbacks += 1
+
+        def finite(value):
+            return value if math.isfinite(value) else None
+
+        self._ground_record = {
+            'stamp_ns': stamp.nanoseconds,
+            'reason': plane.reason,
+            'roll_rad': finite(plane.roll),
+            'pitch_rad': finite(plane.pitch),
+            'offset_m': finite(plane.offset),
+            'candidates': plane.candidates,
+            'inliers': plane.inliers,
+            'frames': self._ground_frames,
+            'fallbacks': self._ground_fallbacks,
+        }
+        self._ground_pub.publish(String(data=json.dumps(self._ground_record)))
+        # Throttle here, not with throttle_duration_sec: rclpy inspects the
+        # call stack on every throttled call, which costs more than the fit.
+        now = time.monotonic()
+        if now >= self._ground_log_due[plane.valid]:
+            self._ground_log_due[plane.valid] = now + GROUND_LOG_PERIOD_SEC
+            summary = (f'roll {math.degrees(plane.roll):.2f} deg, '
+                       f'pitch {math.degrees(plane.pitch):.2f} deg, '
+                       f'offset {plane.offset:.3f} m, '
+                       f'{plane.inliers} of {plane.candidates} inliers, '
+                       f'{self._ground_fallbacks} of {self._ground_frames} scans on the band')
+            if plane.valid:
+                self.get_logger().info(f'Ground plane: {summary}')
+            else:
+                self.get_logger().warning(
+                    f'Ground fit rejected ({plane.reason}), using the fixed band: {summary}')
+        return plane.heights(points) if plane.valid else points[:, 2]
 
     # ------------------------------------------------------------------
     # Clustering

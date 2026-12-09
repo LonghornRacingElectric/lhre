@@ -17,7 +17,9 @@ nothing here. Do not add `BUILD.bazel` files.
   runs the same build and `colcon test`. It runs when a PR touches
   `autonomy/`, `vehicle/` or the BobSim pin. If it fails, the required
   `All checks passed` check fails. PRs that touch only `autonomy/` skip the
-  Bazel jobs. [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
+  Bazel jobs. The job runs on hil's self-hosted runner while it is online.
+  Fork PRs, and every run while hil is offline, use GitHub's runner
+  ([runbook](../tools/ci/hil/README.md)). [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
   rules that the job enforces. Run them locally before you push, if you can.
 - PRs that touch `autonomy/` need an approving review from a member of the
   `autonomous` GitHub team. `.github/CODEOWNERS` requests them, and the

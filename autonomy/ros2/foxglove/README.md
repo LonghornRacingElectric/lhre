@@ -54,12 +54,12 @@ same way as in the steps below; it works on a live Gazebo run unchanged.
 
 | Tab | What it shows |
 | --- | --- |
-| Drive | The car on the course: cloud, fused cones, truth, planned path, lookahead and trails; speed, steering, mission and safety; both ZED images, with fused cones projected on the left. |
+| Drive | The car on the course: cloud, fused cones, truth, planned path, lookahead and trails; speed, steering, mission and safety; both ZED images, with fused cones projected on the left. On the FMU plant the car is the moving CAD model (see [The moving car](#the-moving-car)). |
 | Perception | Top down: cloud, LiDAR detections, classified sides and truth; the color classifier's labels; cones per map and points per frame. |
 | State estimation | X, Y and yaw against truth, position, heading and speed error, EKF 1-sigma, body velocity, yaw rate, IMU acceleration and wheel speeds. |
-| Control | Top down path and lookahead; curvature, steering (command against measured), steering rate, speed and scored cross-track error. |
+| Control | Top down path and lookahead; curvature, steering (command against measured, and the FMU's left and right road-wheel angles), steering rate, speed and scored cross-track error. |
 | Mission and safety | Mission, safety and lap indicators, state transitions, lap progress, safety heartbeat, safety status and run metrics tables, and `/rosout`. |
-| Sim | FMU solve time per step, sensor pose lag, recorded frame interval, FMU speed against truth, and sim provenance. |
+| Sim | FMU solve time per step, sensor pose lag, recorded frame interval, FMU speed against truth, body roll and pitch, heave and spring travel, and sim provenance. |
 
 Its user scripts publish derived topics under `/foxglove_script/*`: the
 estimate and truth trails, EKF error against truth, the run metrics as
@@ -86,6 +86,29 @@ To add or change a tab:
    remapped for your machine, so the tab works for everyone.
 3. Export the layout over `lhr_master.json` and open a PR. Say in it which tab
    you added or changed and what you checked it against (live run or recording).
+
+### The moving car
+
+With `plant:=fmu`, the three 3D panels draw Orion from
+`/lhr/vehicle/scene`: the CAD body, uprights, wheels and suspension links,
+moved by one `orion_*` TF frame each from the FMU's joints. The body rolls,
+pitches and heaves at true scale, the A-arms, pushrods, rockers and
+dampers follow the FMU's spring lengths, the front wheels steer to the
+FMU's road-wheel angles, and every wheel spins, with one white stripe so
+the spin cannot alias. `show_driver:=true` adds the seated driver. The meshes are inside the recording, so an MCAP replays the moving
+car in Foxglove desktop with no stack and no checkout. `vehicle_scene` runs
+on every FMU launch, so that includes the gate and fault runners' bags and
+`mvs_demo record:=true`. On the other plants
+the panels draw `/lhr/vehicle/body` as before; the layout enables both and
+only one is ever published. All 38 part frames' axes are hidden. Keep the
+panels' mesh up-axis at Z-up, or the car lies on its side. Details are in
+[lhr_vehicle](../src/lhr_vehicle/README.md#moving-parts-in-foxglove).
+
+The Sim tab plots the same joints: roll and pitch in degrees, and heave
+and spring travel in millimetres from the car at rest. Body motion on
+Orion is small: on the 12/7 FMU, roll peaked near 1.9 degrees in a steady
+turn and pitch near 1.5 degrees under braking, so in the 3D view it is
+subtle. That is the real motion; nothing scales it.
 
 ## Live Gazebo run
 

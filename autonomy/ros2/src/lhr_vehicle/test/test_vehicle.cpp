@@ -32,9 +32,12 @@ geometry:
   body_length_m: 2.2
   body_width_m: 1.0
   body_height_m: 0.25
+  body_center_x_m: 0.9
+  body_center_z_m: 0.3
   chassis_z_m: 0.35
 mass:
   chassis_kg: 160.0
+  chassis_inertia_kg_m2: [10.0, 50.0, 55.0]
   wheel_kg: 8.5
 steering:
   max_angle_rad: 0.5
@@ -145,6 +148,9 @@ TEST_F(VehicleFile, LoadsEveryField)
   EXPECT_EQ(v.name, "test_car");
   EXPECT_EQ(v.wheelbase_m, 1.5);
   EXPECT_EQ(v.chassis_z_m, 0.35);
+  EXPECT_EQ(v.body_center_x_m, 0.9);
+  EXPECT_EQ(v.body_center_z_m, 0.3);
+  EXPECT_EQ(v.chassis_inertia_kg_m2, (Vec3{10.0, 50.0, 55.0}));
   EXPECT_EQ(v.wheel_mass_kg, 8.5);
   EXPECT_EQ(v.max_steer_rate_rad_s, 10.0);
   EXPECT_EQ(v.max_speed_mps, 15.0);
@@ -185,6 +191,10 @@ TEST(Derived, MatchThePythonProperties)
   vehicle.track_m = 1.25;
   EXPECT_EQ(vehicle.chassis_center_x_m(), 0.75);
   EXPECT_EQ(vehicle.half_track_m(), 0.625);
+  vehicle.body_center_x_m = 1.0;
+  vehicle.body_length_m = 3.0;
+  EXPECT_EQ(vehicle.body_front_x_m(), 2.5);
+  EXPECT_EQ(vehicle.body_rear_x_m(), -0.5);
 }
 
 TEST(SourceFile, LoadsOrion)

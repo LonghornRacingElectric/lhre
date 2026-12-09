@@ -64,6 +64,15 @@ validation and full-lap regression studies remain required.
 Run `colcon test --packages-select lhr_sim_bobsim lhr_sim_kinematic lhr_demo`.
 Functional BobSim tests need the mounted checkout and vehicle file.
 
+Each of the three solver tests in `test_plant.py` takes minutes, longer than
+any other package's whole suite in CI, so `pytest.ini` runs them at once in
+three pytest-xdist workers. Each worker is its own process, so the ROS test's
+`rclpy.init` touches no other test. `rosdep install` installs
+`python3-pytest-xdist` from `package.xml`, and the Docker dev image has it.
+Without it, pytest stops with `unrecognized arguments: -n`. Add
+`--pytest-args -n 0` to run the tests in one process, for example under a
+debugger.
+
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Upstream compatibility

@@ -230,13 +230,24 @@ Dependencies are installed from each package's `package.xml` with `rosdep`,
 so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
 nothing there launches a simulator.
 
+The job runs on a self-hosted runner on hil, in an image built from the
+same `ros:jazzy-ros-base` with the dependencies already installed and with
+ccache, so most of a run is the tests themselves. Fork PRs, and every run
+while hil is down, use GitHub's runner and the plain image. A dependency
+you add is still installed at run time on hil until the image is rebuilt.
+The [runbook](../../tools/ci/hil/README.md) covers where a run goes, how to
+share hil with sims (`hil-mode`) and how to rebuild the image.
+
 The image is pinned by digest, so an upstream rebuild of
 `ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
 newer image, read the current digest of the `jazzy-ros-base` tag on
 [Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
-replace the `@sha256:` in the job's `container:` line, and land that alone
-so a break points at the image. `apt-get` and `rosdep update` still fetch
-at run time, so the package versions inside the image can still move.
+replace the `@sha256:` in the job's `container:` line and in
+[`tools/ci/hil/ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile)
+(a test checks they match), rebuild hil's image under a new tag (runbook),
+and land that alone so a break points at the image. `apt-get` and
+`rosdep update` still fetch at run time, so the package versions inside the
+image can still move.
 
 The ament linters are stricter than plain flake8. What trips people up:
 
@@ -615,10 +626,14 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/perception/debug` | `visualization_msgs/MarkerArray` | LiDAR perception debug visualization |
 | `/lhr/lidar/sensor` | `visualization_msgs/MarkerArray` | Latched Mid-360 marker, from `lhr_lidar_sim` |
 | `/lhr/scene/clutter` | `visualization_msgs/MarkerArray` | Latched trackside clutter boxes the caster hits, from `lhr_lidar_sim` with `clutter_profile:=trackside` |
-| `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack) |
+| `/lhr/vehicle/body` | `visualization_msgs/MarkerArray` | Latched car body for viewers, from `vehicle_viz` (kinematic stack, and Gazebo `foxglove:=true` on its own plant) |
+| `/lhr/vehicle/joint_states` | `sensor_msgs/JointState` | FMU body heave, roll and pitch, front steer, wheel spin and spring travel at every accepted step, at true scale; travel only when the artifact has spring lengths. See [body and wheel motion](src/lhr_sim_fmu/README.md#body-and-wheel-motion) |
+| `/lhr/vehicle/scene` | `foxglove_msgs/SceneUpdate` | Latched CAD parts (body, uprights, wheels, suspension links; the driver with `show_driver:=true`) with their meshes embedded, one `orion_*` TF frame each, from `vehicle_scene` (every `plant:=fmu` run, so the gate and fault bags hold it). See [moving parts](src/lhr_vehicle/README.md#moving-parts-in-foxglove) |
+| `/lhr/sim/body_pose` | `nav_msgs/Odometry` | FMU truth pose carried by the body's roll, pitch and heave, at every accepted step. Gazebo's sensor rig and the Mid-360 caster ride it. See [body pose](src/lhr_sim_fmu/README.md#body-pose-for-the-sensors) |
 | `/lhr/sim/provenance` | `std_msgs/String` | Latched BobSim/vehicle identity; FMU mode also records the artifact manifest |
 | `/lhr/sim/fmu_step_timing` | `std_msgs/String` | Accepted FMU call duration, simulation interval and speed |
 | `/lhr/sim/fmu_pose_lag` | `std_msgs/String` | Observed Gazebo sensor pose age and match status, one record per rendered frame; the gate records and scores it |
+| `/lhr/sim/stuck_tilt` | `std_msgs/String` | Latched count of body tilts the FMU held with the car stopped, and the worst one; the gate records and scores it. See [stuck tilt](src/lhr_sim_fmu/README.md#stuck-tilt) |
 | `/lhr/sim/fault` | `std_msgs/String` | Latched fault start and end events (`<edge> <kind> <expect>`) from `fault_injector` (Gazebo, `fault:=<kind>`) |
 | `/lhr/sensor/zed2i/{left,right}/image_rect` | `sensor_msgs/Image` | ZED 2i rectified images, best-effort (Gazebo, `enable_stereo_camera:=true`) |
 | `/lhr/sensor/zed2i/{left,right}/camera_info` | `sensor_msgs/CameraInfo` | Their calibration, under the same conditions |
@@ -958,8 +973,11 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 |-------|---------|-------------|
 | `max_range` | `20.0` | Max detection range (m) |
 | `min_range` | `0.9` | Min detection range, avoids vehicle self-hits (m) |
-| `ground_z_min` | `0.05` | Minimum height above base_link ground plane (m) |
-| `ground_z_max` | `0.55` | Maximum height above base_link ground plane (m) |
+| `sensor_transform_source` | `tf` | Scan-time mount TF, or `vehicle_config` for the vehicle YAML mount |
+| `height_filter_frame` | `base_link` | Frame for the height cut: `base_link`, or `sensor` with `ground_model` `band` |
+| `ground_z_min` | `0.05` | Minimum height above the ground (m) |
+| `ground_z_max` | `0.55` | Maximum height above the ground (m) |
+| `ground_model` | `plane` | Ground for the height cut: `plane` is fitted to each scan, `band` is the base_link origin. The `ground_fit_*` parameters are in the [perception README](src/lhr_perception/README.md#ground-model) |
 | `cluster_radius` | `0.35` | Euclidean clustering radius (m) |
 | `min_cluster_points` | `3` | Minimum points for a valid cluster |
 | `max_cluster_extent` | `0.5` | Maximum cluster bounding box extent (m) |
@@ -968,7 +986,7 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `stack_window_sec` | `0.5` | Scan history window (s); 0 disables stacking |
 | `stack_max_frames` | `10` | Maximum retained scans |
 | `publish_hz` | `10.0` | Output publish rate (Hz) |
-| `pose_history_sec` | `2.0` | Odometry history retained for pointcloud timestamp synchronization (s) |
+| `transform_wait_sec` | `0.5` | Longest wait for a cloud's scan-time transforms before it is dropped (s) |
 | `classify_sides` | `true` | Infer track sides; false publishes all cones in the unclassified `cones` namespace |
 | `side_vote_max_range` | `7.0` | Maximum range used for side evidence (m) |
 | `side_vote_max_forward` | `3.0` | Forward classification corridor (m) |
@@ -1154,7 +1172,9 @@ The MVS launcher also accepts `plant:=fmu` for the optional
 [full BobLib vehicle](src/lhr_sim_fmu/README.md). Build its identified artifact
 with `make -C simulation fmu`. `fmu_path` selects the artifact and
 `fmu_pedal_gain` (0.1) sets the proportional driver gain. The Gazebo launcher
-also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors.
+also accepts `plant:=fmu`: the FMU owns motion and Gazebo renders sensors
+on a rig that rolls, pitches and heaves with the FMU's body and carries
+Orion's CAD body ([the sensor rig](src/lhr_gazebo/README.md#the-sensor-rig)).
 `fmu_lockstep:=true` (default in FMU mode) holds Gazebo between accepted
 20 ms plant steps. See the [timing setting and Mac measurements](src/lhr_sim_fmu/README.md#gazebo-timing-report).
 Startup waits for the world's clock and FMU readiness for at most

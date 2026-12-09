@@ -226,7 +226,9 @@ is clamped to zero at rest, so settling and small creep remain observable.
 The wrapper uses the rear axle midpoint (y=0 at the nominal wheel-center
 height), projected into XY. It exports heading and twist from the chassis
 frame. The loader checks that reference against the canonical vehicle.
-Roll, pitch and suspension remain internal; the ROS interface is planar. One fixed map transform places the native start at the requested
+Odometry and TF stay planar. Roll, pitch, heave, steer, wheel spin and
+spring travel go out separately, for the viewer only
+([body and wheel motion](#body-and-wheel-motion)). One fixed map transform places the native start at the requested
 ROS pose. The adapter does not integrate yaw rate or velocity to invent pose.
 In MVS mode the simulation clock starts at ROS time 1 s, while the FMU starts at 0 s;
 accepted step increments are identical.
@@ -399,6 +401,121 @@ a seed's IMU draws. The noise and bias model is
 which has no ROS dependency, so `test_sensors.py` pins it without a ROS
 graph or the native FMU.
 Metrics record the IMU settings; FMU provenance records those and the wheel noise.
+
+## Body and wheel motion
+
+The node publishes `/lhr/vehicle/joint_states` (`sensor_msgs/JointState`)
+at every accepted step and at the initial state, stamped like odometry, in
+every mode. `vehicle_scene` turns it into one TF frame per CAD part, so
+Foxglove shows the body roll, pitch and heave, the suspension follow the
+springs, and the wheels steer and spin
+([moving parts](../lhr_vehicle/README.md#moving-parts-in-foxglove)). It is
+its own topic, not TF, because this node's `/tf` becomes `/tf_truth` in EKF
+mode, and recordings drop `/tf_truth`. Every value is at true scale.
+Nothing in the driving stack reads it.
+
+| Joint | Unit | From the FMU | Stand-in when the artifact lacks it |
+| --- | --- | --- | --- |
+| `body_heave` | m | `heave` minus its first sample | 0 |
+| `body_roll` | rad | `roll` | 0 |
+| `body_pitch` | rad | `pitch`, positive nose down | 0 |
+| `steer_fl`, `steer_fr` | rad | `leftSteerAngle`, `rightSteerAngle`: each wheel's heading relative to the body, positive left | The applied bicycle angle, on both |
+| `spin_fl` to `spin_rr` | rad | `wheelSpinAngleFL` to `RR`, unwrapped, growing when rolling forward | The trapezoidal integral of `wheelSpeedFL` to `RR` |
+| `travel_fl` to `travel_rr` | m | First sample of `springLengthFL` to `RR` minus the current one, positive in bump | None: left out of the message, and `vehicle_scene` derives it from the body |
+
+`roll` and the steer angles come from BobLib's `VehicleFMI`, so every
+artifact has them. `pitch`, `heave`, the spin angles and the spring lengths
+come from the wrapper since the #454 rebuild
+([FMU build](../../../../simulation/docs/fmu.md)). The plant reads whichever
+of these outputs the artifact has, refuses one with the wrong unit, and logs
+the missing ones once, so the two changes can land in either order. The
+wrapper defines roll and pitch as REP-103 angles of the chassis frame and
+heave as the rise of the rear-axle reference point, so roll and pitch turn
+the body about that point.
+
+Heave and travel are measured from the first sample, the car at rest, so
+the drawn car at rest is the CAD's design pose rather than the FMU's
+settled one. Travel is the one joint with no stand-in: a zero would hold
+the springs still while the body rolled, so the corners would tilt with
+the body and lift the wheels off the road. The node publishes a corner's
+`travel_*` only when the artifact has its spring length, and the viewer
+then solves the travel that keeps the wheel at its design height. The integrated spin drifts: on a 10 s drive of the 12/7 artifact it
+was 0.84 rad off the exported angle after braking, which is why the
+artifact exports the angle. Either way a wheel turns up to about 84 degrees
+per 20 ms step at 15 m/s, so the wheel meshes carry one stripe that cannot
+alias.
+
+On the 12/7 artifact through settle, launch, a steady 1.6 rad handwheel
+turn and braking (BobSim `999dc84`, vehicle `06295995`), roll reached 1.85
+degrees, braking pitch 1.46 degrees and heave -11 to +24 mm, and a spring
+length spanned up to 26 mm. In the left turn the left (inside) wheel
+steered 0.388 rad and the right 0.423 rad. The same drive on the 11/29
+artifact gave the same roll and steer, so the new outputs leave the model
+unchanged. The 12/8 rebuild on BobSim `eed0aba` and BobLib `f3d2ccb`
+(#418) has the same outputs. On the same 14 s of inputs its viewer outputs
+moved by at most 0.19 mm of spring length and heave and 0.03 degrees of
+roll, all under braking, where the front-left wheel locked at a slightly
+different time. It ran 2.2 times faster.
+
+### Body pose for the sensors
+
+The node also publishes `/lhr/sim/body_pose` (`nav_msgs/Odometry`, `map` to
+`body`, pose only, twist unset) at every accepted step and the initial
+state, stamped like odometry. It is the planar truth pose carried by the
+body: roll and pitch turn it about the rear-axle reference point, at
+`vehicle.yaml`'s wheel radius above the rear axle, and heave lifts it, with
+the `body_roll`, `body_pitch` and `body_heave` values above
+(`body_pose.py`, which has no ROS). At rest it coincides with `base_link`, so
+a sensor mount from `vehicle.yaml` is also its mount on the body. Gazebo's
+sensor rig and the Mid-360 caster ride it
+([the sensor rig](../lhr_gazebo/README.md#the-sensor-rig)). Odometry, TF and
+the estimator stay planar. Like the joints it is a topic, not TF.
+
+The body moves only when the artifact exports both `pitch` and `heave`.
+Without them, as on the 11/29 artifact, the pose stays planar even though
+`roll` is there, since a body that rolled but never pitched or heaved would
+be half a model. The node logs that once. `body_motion:=false` (launch
+argument `fmu_body_motion`) keeps it planar on any artifact. Provenance
+records the setting.
+
+### Stuck tilt
+
+A car at rest sits level on its springs. In 41 healthy FMU gate runs on
+12/8, the body tilted at most 0.044 degrees while the car stood still and
+at most 0.30 degrees while it drove. Two runs did not settle:
+`autocross_s5_r1` of one campaign and `autocross_s1_r1` of the next. After a
+step in the FMU's suspension state, the body held about 0.69 degrees of
+pitch with the car stopped, and the Mid-360 saw the ground as cones
+([#462](https://github.com/LonghornRacingElectric/lhre/pull/462)). The same
+course on the same artifact gave a level car in other runs. Driven alone
+with one run's exact inputs, the FMU repeats the step. It comes when
+OpenModelica fails to solve the rear anti-roll bar's kinematic loop, and
+one extra output read at the start is enough to make it go away. So it
+depends on the solver's history, not on the driving.
+
+The node watches for this (`stuck_tilt.py`, which has no ROS). An episode
+starts when roll or pitch stays above `stuck_tilt_deg` while the FMU's speed
+stays below `stuck_tilt_speed_mps` for `stuck_tilt_hold_s`. The node logs
+one warning for each episode. The episode ends when the car moves or the
+tilt drops to the limit. The node does not change the tilt. The sensors and
+perception still see what the FMU gives.
+
+| Parameter | Launch argument | Default |
+| --- | --- | --- |
+| `stuck_tilt_deg` | `fmu_stuck_tilt_deg` | 0.25 degrees |
+| `stuck_tilt_speed_mps` | `fmu_stuck_tilt_speed_mps` | 0.1 m/s |
+| `stuck_tilt_hold_s` | `fmu_stuck_tilt_hold_s` | 2.0 s of FMU time |
+
+0.25 degrees is more than five times the healthy tilt at rest and about a
+third of the stuck tilt. 0.1 m/s is the gate's own standstill speed. The
+hold keeps a single sample from counting.
+
+`/lhr/sim/stuck_tilt` (`std_msgs/String`, latched) carries the count as
+JSON: `episodes`, `worst_deg` (the largest tilt in any episode, in degrees),
+the current roll and pitch, and the limits. The node publishes it at
+startup, at each change and once each FMU second. The gate records it and
+fails a run with an episode
+([gate](../../../testing/tools/gate/README.md#stuck-tilt)).
 
 ## Verify wheel slip and sensor routing
 
