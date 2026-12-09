@@ -8,7 +8,7 @@ greenlet==3.0.3
     # via sqlalchemy
 grpcio==1.76.0
     # via -r telemetry/stack/ingest/requirements.txt
-kafka-python==2.2.15
+kafka-python==2.3.2
     # via -r telemetry/stack/ingest/requirements.txt
 numpy==2.0.1
     # via

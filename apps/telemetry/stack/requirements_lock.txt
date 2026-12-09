@@ -20,7 +20,7 @@ grpcio==1.76.0
     # via -r apps/telemetry/stack/requirements.txt
 idna==3.11
     # via requests
-kafka-python==2.2.15
+kafka-python==2.3.2
     # via -r apps/telemetry/stack/requirements.txt
 kiwisolver==1.4.9
     # via matplotlib
