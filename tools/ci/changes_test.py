@@ -43,10 +43,14 @@ def needs(block):
 
 
 def colcon_tests(block):
-    """The `--packages-*` options of each `colcon test` in a block, as sets."""
+    """Each `colcon test` in a block: its `--packages-*` options, and the ctest
+    label it runs alone (`-L`) or leaves out (`-LE`), as sets."""
     joined = re.sub(r"\\\n\s*", " ", block)
     return [
-        {flag: set(names.split()) for flag, names in re.findall(r"(--packages-[a-z-]+)((?: [^-\s]\S*)*)", line)}
+        {
+            flag: set(values.split())
+            for flag, values in re.findall(r"(--packages-[a-z-]+|(?<= )-LE?)((?: [^-\s]\S*)*)", line)
+        }
         for line in re.findall(r"colcon test (.+)", joined)
     ]
 
@@ -217,11 +221,12 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
 
     def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
-        # The sanitizers and lhr_sim_bobsim's tests moved out of the autonomy
-        # job. A different gate would skip them on a change that runs it.
+        # The sanitizers, lhr_sim_bobsim's tests and clang-tidy moved out of
+        # the autonomy job. A different gate would skip them on a change that
+        # runs it.
         autonomy = self.jobs["autonomy"]
         gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
-        for name in ("autonomy-sanitizers", "autonomy-bobsim"):
+        for name in ("autonomy-sanitizers", "autonomy-bobsim", "autonomy-clang-tidy"):
             with self.subTest(name):
                 split = self.jobs[name]
                 self.assertEqual(needs(split), {"changes"})
@@ -229,24 +234,48 @@ class JobsTest(unittest.TestCase):
                 self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
 
     def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
-        self.assertEqual(colcon_tests(self.jobs["autonomy"]), [{"--packages-skip": {"lhr_sim_bobsim"}}])
+        (whole,) = colcon_tests(self.jobs["autonomy"])
+        self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})
         self.assertEqual(colcon_tests(self.jobs["autonomy-bobsim"]), [{"--packages-select": {"lhr_sim_bobsim"}}])
 
-    def test_each_autonomy_package_is_tested_by_exactly_one_job(self):
-        # The autonomy job tests the workspace less what it skips. Each other
-        # colcon test selects its packages. Together they must take every
-        # package once: none dropped, none run twice.
+    def test_clang_tidy_runs_in_its_own_job(self):
+        # ament_clang_tidy labels its test clang_tidy (lhr_cpp's lint_labels
+        # test checks it). The autonomy job leaves that label out, and the
+        # clang-tidy job runs it alone in the C++ packages, which it takes
+        # from sanitize.sh --list (//tools/ci/hil:hil_test checks).
+        self.assertEqual(
+            colcon_tests(self.jobs["autonomy"]),
+            [{"--packages-skip": {"lhr_sim_bobsim"}, "-LE": {"clang_tidy"}}],
+        )
+        self.assertEqual(
+            colcon_tests(self.jobs["autonomy-clang-tidy"]),
+            [{"--packages-select": {'"${packages[@]}"'}, "-L": {"clang_tidy"}}],
+        )
+
+    def test_each_autonomy_test_runs_in_exactly_one_job(self):
+        # The autonomy job tests the workspace less the packages it skips and
+        # less the labels it leaves out. Each other colcon test selects whole
+        # packages, or runs one label alone. Together they must take every
+        # skipped package and every left-out label once: none dropped, none
+        # run twice.
         runs = {name: found for name, block in self.jobs.items() if (found := colcon_tests(block))}
         (whole,) = runs.pop("autonomy")
-        self.assertLessEqual(set(whole), {"--packages-skip"})
-        selected = []
+        self.assertLessEqual(set(whole), {"--packages-skip", "-LE"})
+        packages, labels = [], []
         for name, found in runs.items():
             for options in found:
-                self.assertEqual(set(options), {"--packages-select"}, name)
-                selected.append(options["--packages-select"])
+                if "-L" in options:
+                    self.assertEqual(set(options), {"--packages-select", "-L"}, name)
+                    labels.append(options["-L"])
+                else:
+                    self.assertEqual(set(options), {"--packages-select"}, name)
+                    packages.append(options["--packages-select"])
         skipped = whole.get("--packages-skip", set())
-        self.assertEqual(set().union(*selected), skipped)
-        self.assertEqual(sum(map(len, selected)), len(skipped))
+        self.assertEqual(set().union(*packages), skipped)
+        self.assertEqual(sum(map(len, packages)), len(skipped))
+        left_out = whole.get("-LE", set())
+        self.assertEqual(set().union(*labels), left_out)
+        self.assertEqual(sum(map(len, labels)), len(left_out))
 
 
 class MainTest(unittest.TestCase):

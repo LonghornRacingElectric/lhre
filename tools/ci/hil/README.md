@@ -39,26 +39,27 @@ builds or runs in a fork PR before you approve it.
 The runner takes one job at a time. GitHub is the queue: a second push waits
 for the first job, and a newer push to the same PR cancels the older run.
 Merge queue runs wait in the same line as PR and push runs. Each run puts
-one job in that line, because the sanitizer and BobSim jobs never use hil
-(below). A warm job took about 11.5 minutes with the sanitizers and
-`lhr_sim_bobsim`'s tests in it. Without the sanitizers it should take about
-8.5 minutes, the 11.5 less the 183 s sanitizer step. Without
-`lhr_sim_bobsim`'s tests it may take less again. We did not measure
-either. At 8.5 minutes, if more than about 14 autonomy jobs wait ahead of a
-queue run, the queue's 120-minute timeout can remove its PR.
+one job in that line, because the sanitizer, BobSim and clang-tidy jobs
+never use hil (below). A warm job took about 11.5 minutes with the
+sanitizers and `lhr_sim_bobsim`'s tests in it. Without the sanitizers it
+should take about 8.5 minutes, the 11.5 less the 183 s sanitizer step.
+Without `lhr_sim_bobsim`'s tests and clang-tidy it may take less again. We
+did not measure either. At 8.5 minutes, if more than about 14 autonomy
+jobs wait ahead of a queue run, the queue's 120-minute timeout can remove
+its PR.
 
-### The sanitizer and BobSim jobs never use hil
+### The sanitizer, BobSim and clang-tidy jobs never use hil
 
-`Autonomy sanitizers (address,undefined)`, `Autonomy sanitizers (thread)`
-and `Autonomy BobSim tests` always run on `ubuntu-latest`, whatever
-`autonomy_hil` says. They use the same pinned `ros:jazzy-ros-base` image as
-the fallback.
+`Autonomy sanitizers (address,undefined)`, `Autonomy sanitizers (thread)`,
+`Autonomy BobSim tests` and `Autonomy clang-tidy` always run on
+`ubuntu-latest`, whatever `autonomy_hil` says. They use the same pinned
+`ros:jazzy-ros-base` image as the fallback.
 
 - hil's runner takes one job at a time. If these jobs followed the
-  autonomy job there, each run would put four jobs in hil's line. They
+  autonomy job there, each run would put five jobs in hil's line. They
   would run one after the other, and each repeats the install and the
   build, so a run would take longer than the single job did.
-- Queue runs would wait behind four jobs for each run ahead of them, not
+- Queue runs would wait behind five jobs for each run ahead of them, not
   one.
 - On GitHub's runner these jobs start at once, beside the autonomy job.
   They need no fork rule, since they never run on hil.
@@ -83,11 +84,11 @@ Measured 12/7, one run each, on idle hil and on GitHub's runner, with
 With those tests serial (12/5 and 12/6), the whole job took 22.9 min on hil
 with an empty ccache, 15.5 min warm, and 16.3 to 18.1 min on GitHub.
 
-These times are from before the sanitizers and `lhr_sim_bobsim`'s tests
-left the job. The Sanitizers row is now the two sanitizer jobs, and
-`lhr_sim_bobsim`'s part of the Test row is now Autonomy BobSim tests. All
-three run on GitHub's runner only
-([above](#the-sanitizer-and-bobsim-jobs-never-use-hil)).
+These times are from before the sanitizers, `lhr_sim_bobsim`'s tests and
+clang-tidy left the job. The Sanitizers row is now the two sanitizer jobs.
+In the Test row, `lhr_sim_bobsim`'s part is now Autonomy BobSim tests, and
+the clang-tidy part is now Autonomy clang-tidy. All four run on GitHub's
+runner only ([above](#the-sanitizer-bobsim-and-clang-tidy-jobs-never-use-hil)).
 
 The baked image and ccache take most of install, build and sanitizers off
 the job, and ccache stays warm from job to job. The tests are the rest.
