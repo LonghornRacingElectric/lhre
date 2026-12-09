@@ -8,6 +8,7 @@ AUTONOMY = Path(__file__).resolve().parents[4]
 LAYOUT = json.loads((AUTONOMY / 'ros2' / 'foxglove' / 'lhr_master.json').read_text())
 PANELS = LAYOUT['configById']
 STREAMER = AUTONOMY / 'testing' / 'tools' / 'livox' / 'livox_live.py'
+BENCH = AUTONOMY / 'testing' / '2026-12-06-bench-session' / 'bench.launch.py'
 
 
 def _leaves(node):
@@ -74,3 +75,21 @@ def test_the_bench_tab_reads_what_the_mid360_streamer_sends():
             assert f'"{field}"' in source, series['value']
         if 'followTf' in panel:
             assert f'child_frame_id="{panel["followTf"]}"' in source
+
+
+def test_the_drive_tab_draws_a_live_sensor_bench_session():
+    """bench.launch.py publishes the stack's names, so the bench has no layout of its own."""
+    source = BENCH.read_text()
+    published = set(re.findall(r"'(/lhr/[\w/]+)'", source))
+    tabs = _tabs()
+    drive = next(p for p in tabs['Drive'] if p.startswith('3D!'))
+    assert {'/lhr/lidar/points', '/lhr/perception/cones_fused'} <= _visible(drive)
+    assert '/lhr/lidar/points' in published
+    images = [PANELS[p]['imageMode'] for p in tabs['Drive'] if p.startswith('Image!')]
+    assert {mode['imageTopic'] for mode in images} >= {
+        '/lhr/sensor/zed2i/left/image_rect/compressed',
+        '/lhr/sensor/zed2i/right/image_rect/compressed'}
+    # Every image the Drive tab draws comes out of the bench, with its calibration.
+    for mode in images:
+        assert mode['imageTopic'].removesuffix('/compressed') in published, mode
+        assert mode['calibrationTopic'] in published, mode
