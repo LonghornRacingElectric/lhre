@@ -15,8 +15,29 @@ history. A transitive-neighbor check confirms clustering joins a chain of
 points, not only those within the seed point's radius. These tests
 establish registration behavior, not hardware recall.
 
+`test_ground_plane.py` checks the ground fit without ROS. `ground_scenes.py`
+builds seeded scans of cones on ground that the body tilts over: level,
+1.5° pitch, 1° roll, both together, and a 2 % grade with a 1 % cross slope.
+The fit must find the roll, pitch and offset, and its heights must drop the
+ground and keep the cones. On the same scans the fixed band lets thousands of
+ground returns through, which shows that the cases bite. Other checks cover
+each fallback (too few candidates or inliers, a strip of candidates, too much
+tilt or offset), low clutter inside the window, subsampling and parameter
+validation. `test_ground_model.py` runs the detector on those scans: with
+`ground_model:=plane`, the default, it maps every cone and no ground, and
+with `ground_model:=band` the tilted scans give false cones. It also checks
+the default (`plane`, with its ground topic), the published fit record, the
+fallback to the band, and that a sensor-frame cut needs the band.
+Gazebo's `test_ground_model_launch.py` checks that each `lidar_ground_*`
+argument reaches the node with the node's default and type.
+
 `test_recording_evaluator.py` checks complete-frame boundaries, empty
-intervals, out-of-order timestamps and stationary gravity alignment.
+intervals, out-of-order timestamps and stationary gravity alignment. It also
+runs the scoring path end to end on a synthetic stationary capture. The
+capture holds a cone at the reference, one clutter object and an empty frame.
+The test runs it through `evaluate` with each ground model and through the
+command line. `test_detector.py` checks the
+`last_scan` result that the evaluator reads.
 
 `test_pose_history.py` covers scan-time pose interpolation through angle
 wrap, simulation clock resets and sharp-turn reprojection.

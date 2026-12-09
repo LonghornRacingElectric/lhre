@@ -46,6 +46,8 @@
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <!-- The live sensor bench's measure.py reads bags (test_bench_measure.py). -->
+  <test_depend>rosbag2_py</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

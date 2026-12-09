@@ -36,6 +36,120 @@
         },
         "frame:zed2i_right_camera_optical_frame": {
           "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
+          "visible": false
         }
       },
       "cameraState": {
@@ -74,6 +188,9 @@
         "/lhr/perception/debug": {
           "visible": false
         },
+        "/lhr/track/cones": {
+          "visible": true
+        },
         "/lhr/viewer/cones_truth": {
           "visible": true
         },
@@ -102,6 +219,9 @@
           "visible": true
         },
         "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
           "visible": true
         },
         "/lhr/lidar/sensor": {
@@ -364,6 +484,120 @@
         },
         "frame:zed2i_right_camera_optical_frame": {
           "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
+          "visible": false
         }
       },
       "cameraState": {
@@ -402,10 +636,16 @@
         "/lhr/perception/debug": {
           "visible": false
         },
+        "/lhr/track/cones": {
+          "visible": true
+        },
         "/lhr/viewer/cones_truth": {
           "visible": true
         },
         "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
           "visible": true
         },
         "/lhr/lidar/sensor": {
@@ -849,6 +1089,120 @@
         },
         "frame:zed2i_right_camera_optical_frame": {
           "visible": false
+        },
+        "frame:orion_body": {
+          "visible": false
+        },
+        "frame:orion_upright_fl": {
+          "visible": false
+        },
+        "frame:orion_upright_fr": {
+          "visible": false
+        },
+        "frame:orion_upright_rl": {
+          "visible": false
+        },
+        "frame:orion_upright_rr": {
+          "visible": false
+        },
+        "frame:orion_wheel_fl": {
+          "visible": false
+        },
+        "frame:orion_wheel_fr": {
+          "visible": false
+        },
+        "frame:orion_wheel_rl": {
+          "visible": false
+        },
+        "frame:orion_wheel_rr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fl": {
+          "visible": false
+        },
+        "frame:orion_rocker_fl": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_fl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_fr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_fr": {
+          "visible": false
+        },
+        "frame:orion_rocker_fr": {
+          "visible": false
+        },
+        "frame:orion_tie_rod_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_fr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_fr": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rl": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rl": {
+          "visible": false
+        },
+        "frame:orion_rocker_rl": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_rl": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rl": {
+          "visible": false
+        },
+        "frame:orion_upper_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_lower_arm_rr": {
+          "visible": false
+        },
+        "frame:orion_pushrod_rr": {
+          "visible": false
+        },
+        "frame:orion_rocker_rr": {
+          "visible": false
+        },
+        "frame:orion_toe_link_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_rr": {
+          "visible": false
+        },
+        "frame:orion_damper_shaft_rr": {
+          "visible": false
+        },
+        "frame:orion_driver": {
+          "visible": false
         }
       },
       "cameraState": {
@@ -891,6 +1245,9 @@
           "visible": true
         },
         "/lhr/vehicle/body": {
+          "visible": true
+        },
+        "/lhr/vehicle/scene": {
           "visible": true
         },
         "/lhr/vehicle/odom": {
@@ -982,7 +1339,7 @@
       "xAxisVal": "timestamp"
     },
     "Plot!ctrlsteer": {
-      "foxglovePanelTitle": "Steering angle, command vs measured (rad)",
+      "foxglovePanelTitle": "Steering angle: command, measured and FMU road wheels (rad)",
       "paths": [
         {
           "value": "/lhr/vehicle/cmd.drive.steering_angle",
@@ -997,6 +1354,20 @@
           "enabled": true,
           "timestampMethod": "receiveTime",
           "color": "#7cfc00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[3]",
+          "label": "FMU left wheel",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#4fc3f7"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[4]",
+          "label": "FMU right wheel",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ba68c8"
         }
       ],
       "showLegend": true,
@@ -1458,12 +1829,17 @@
               "first": "Image!perccolors",
               "second": {
                 "first": "Plot!perccounts",
-                "second": "Plot!percpoints",
+                "second": {
+                  "first": "Plot!percpoints",
+                  "second": "Parameters!percparams",
+                  "direction": "column",
+                  "splitPercentage": 50.0
+                },
                 "direction": "column",
-                "splitPercentage": 50
+                "splitPercentage": 33.3
               },
               "direction": "column",
-              "splitPercentage": 45
+              "splitPercentage": 40
             },
             "direction": "row",
             "splitPercentage": 58
@@ -1616,16 +1992,304 @@
               "splitPercentage": 25.0
             },
             "second": {
-              "first": "RawMessages!simprov",
-              "second": "RawMessages!simtiming",
+              "first": {
+                "first": "Plot!simbody",
+                "second": "Plot!simheave",
+                "direction": "column",
+                "splitPercentage": 50
+              },
+              "second": {
+                "first": "RawMessages!simprov",
+                "second": "RawMessages!simtiming",
+                "direction": "column",
+                "splitPercentage": 70
+              },
               "direction": "column",
-              "splitPercentage": 70
+              "splitPercentage": 45
             },
             "direction": "row",
             "splitPercentage": 60
           }
+        },
+        {
+          "title": "Mid-360 bench",
+          "layout": {
+            "first": "3D!benchcloud",
+            "second": {
+              "first": {
+                "first": "Plot!benchgyro",
+                "second": "Plot!benchaccel",
+                "direction": "column"
+              },
+              "second": {
+                "first": "Plot!benchlost",
+                "second": "RawMessages!benchhealth",
+                "direction": "row"
+              },
+              "direction": "column",
+              "splitPercentage": 66
+            },
+            "direction": "row",
+            "splitPercentage": 62
+          }
         }
       ]
+    },
+    "Plot!simbody": {
+      "foxglovePanelTitle": "FMU body roll and pitch, true scale (deg; pitch + is nose down)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/joint_states.position[1].@degrees",
+          "label": "roll",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ff8c00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[2].@degrees",
+          "label": "pitch",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#00e5ff"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Plot!simheave": {
+      "foxglovePanelTitle": "FMU heave and spring travel from rest (mm; travel + is bump)",
+      "paths": [
+        {
+          "value": "/lhr/vehicle/joint_states.position[0].@mul(1000)",
+          "label": "heave",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffffff"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[9].@mul(1000)",
+          "label": "travel FL",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ffd54f"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[10].@mul(1000)",
+          "label": "travel FR",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#7cfc00"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[11].@mul(1000)",
+          "label": "travel RL",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#4fc3f7"
+        },
+        {
+          "value": "/lhr/vehicle/joint_states.position[12].@mul(1000)",
+          "label": "travel RR",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "color": "#ba68c8"
+        }
+      ],
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp"
+    },
+    "Parameters!percparams": {
+      "foxglovePanelTitle": "Node parameters, live only (/lidar_sim mount_* moves the kinematic Mid-360)"
+    },
+    "3D!benchcloud": {
+      "foxglovePanelTitle": "Mid-360 cloud in livox_frame (intensity)",
+      "followTf": "livox_frame",
+      "followMode": "follow-pose",
+      "scene": {
+        "enableStats": false,
+        "backgroundColor": "#11161d"
+      },
+      "cameraState": {
+        "distance": 18,
+        "perspective": true,
+        "phi": 50,
+        "thetaOffset": 45,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.01,
+        "far": 5000
+      },
+      "transforms": {
+        "frame:world": {
+          "visible": false
+        },
+        "frame:livox_frame": {
+          "visible": true
+        }
+      },
+      "topics": {
+        "/livox/points": {
+          "visible": true,
+          "colorField": "intensity",
+          "colorMode": "colormap",
+          "colorMap": "turbo",
+          "pointSize": 2,
+          "pointShape": "circle",
+          "decayTime": 0
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "layerId": "foxglove.Grid",
+          "frameLocked": true,
+          "frameId": "livox_frame",
+          "size": 40,
+          "divisions": 40,
+          "lineWidth": 1,
+          "color": "#4b5563",
+          "position": [
+            0,
+            0,
+            -0.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    },
+    "Plot!benchgyro": {
+      "foxglovePanelTitle": "Mid-360 gyro (deg/s)",
+      "title": "Gyro (deg/s)",
+      "paths": [
+        {
+          "value": "/livox/imu.gyro_dps.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/livox/imu.gyro_dps.y",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/livox/imu.gyro_dps.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30
+    },
+    "Plot!benchaccel": {
+      "foxglovePanelTitle": "Mid-360 accel (g)",
+      "title": "Accel (g)",
+      "paths": [
+        {
+          "value": "/livox/imu.accel_g.x",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "x"
+        },
+        {
+          "value": "/livox/imu.accel_g.y",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "y"
+        },
+        {
+          "value": "/livox/imu.accel_g.z",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "z"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 30
+    },
+    "Plot!benchlost": {
+      "foxglovePanelTitle": "Mid-360 lost packets per second",
+      "title": "Lost packets per second",
+      "paths": [
+        {
+          "value": "/livox/health.lost_1s",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "lost/s"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 300
+    },
+    "RawMessages!benchhealth": {
+      "foxglovePanelTitle": "Mid-360 health (1 Hz)",
+      "topicPath": "/livox/health",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false,
+      "expansion": "all"
     }
   },
   "globalVariables": {},

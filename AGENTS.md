@@ -156,7 +156,8 @@ bazel coverage //boards/... //drivers/...  # then diff-cover (tools/coverage/REA
 
 Every check that gates a merge lives in one workflow,
 [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
-It runs on every PR, on every push to `main`, weekly, and by hand. The
+It runs on every PR, in the merge queue, on every push to `main`, weekly,
+and by hand. The
 other workflows do not gate merges: `docs.yml` publishes the site,
 `simulation.yml` and `simulation-next.yml` run scheduled simulation jobs,
 and `pr-conflicts.yml` labels conflicted PRs. `codeql.yml` runs CodeQL
@@ -173,7 +174,10 @@ input takes one language per job.
   dashboard.
   A change to the viewer's npm app alone runs only the viewer's job.
   `Format` always runs. To change which paths run what, edit `AREAS` in
-  `changes.py` and add a case to its test.
+  `changes.py` and add a case to its test. In the merge queue, `Changes`
+  lists the files between the merge group and its parent commit. Only the
+  events in `PATH_GATED_EVENTS` in `changes.py` can skip a job. Add a new
+  `ci.yml` trigger there, with a test, before it skips anything.
 - `Lint` always runs: ruff for Python and shellcheck for scripts outside
   `autonomy/`, and actionlint for the workflows (see
   [tools/lint/README.md](tools/lint/README.md)). It also runs the skill stub
@@ -183,6 +187,22 @@ input takes one language per job.
 - `All checks passed` is the only required check. It fails if any job failed or
   was cancelled, or if `Changes` failed. A job skips only when `Changes`
   says its paths are untouched. If `Changes` fails, every job runs.
+- PRs to `main` merge through GitHub's merge queue
+  ([ADR-037](docs/architecture/037-merge-queue.md)). Do not watch CI and
+  then click merge.
+  - To queue a PR, run `gh pr merge <number> --squash --auto`, or click
+    **Merge when ready**. GitHub queues it when it has its approval and a
+    green `All checks passed`.
+  - The queue tests the PR on top of `main` and the PRs ahead of it.
+    `ci.yml` runs on the `merge_group` event, path-gated like a PR run.
+    When `All checks passed` succeeds there, GitHub squash-merges the PR.
+  - If the queue run fails, or reports nothing in 120 minutes, GitHub
+    removes the PR from the queue. Fix it, then queue it again.
+  - To leave the queue, click **Remove from queue** on the PR.
+  - An unapproved PR cannot enter the queue, even with a bypass. An admin
+    can merge it with `gh pr merge <number> --squash --admin`. That skips
+    the queue and its CI run. Use it only when a review is stalled or
+    `main` is broken.
 - To read a failure, open the run's summary page. `All checks passed`
   lists every job's result. A failed Bazel job lists each failed test with
   the end of its log.
@@ -196,6 +216,13 @@ input takes one language per job.
   runs the integration tests against Docker Compose. Without the repo
   secrets it fails. Fork PRs and Dependabot cannot get the secrets, so
   they skip the integration tests with a warning.
+- The autonomy job runs on a self-hosted runner on hil for pushes and for
+  PRs from branches of this repo, while that runner is online. `Changes`
+  checks its status. If hil is offline or the check fails, the job uses
+  GitHub's runner. Fork PRs always use GitHub's runner. The repo variable
+  `AUTONOMY_RUNNER` (`github` or `hil`) overrides the check. An outside
+  contributor's workflow runs only after a maintainer approves it.
+  Runbook: [tools/ci/hil/README.md](tools/ci/hil/README.md).
 - GitHub runs no CI at all on a PR that conflicts with its base. Such a PR
   shows no checks rather than red ones.
   [`pr-conflicts.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/pr-conflicts.yml)

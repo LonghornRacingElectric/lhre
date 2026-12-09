@@ -2,13 +2,19 @@
 """
 Render the Gazebo/FMU and stereo vehicle SDFs from lhr_vehicle's vehicle.yaml.
 
-Run after editing vehicle.yaml and commit all four regenerated SDFs:
+Run after editing vehicle.yaml, or after lhr_vehicle's CAD parts change,
+and commit all four regenerated SDFs:
 
     python3 src/lhr_gazebo/scripts/generate_vehicle_model.py
 
 ``--check`` renders without writing and fails if any committed SDF is
 out of date; lhr_gazebo's tests run the same comparison so CI catches a
 YAML edit that forgot the regenerate step.
+
+The two FMU-mode models carry Orion's CAD parts from
+``lhr_vehicle/meshes/parts`` as visuals, so the camera and the GPU LiDAR
+see the car's own body (#460). The launch's model overlay links that
+directory in as ``fsae_vehicle/orion``.
 """
 
 import argparse
@@ -22,10 +28,14 @@ PKG_DIR = Path(__file__).resolve().parents[1]
 SRC_DIR = PKG_DIR.parent
 TEMPLATE = PKG_DIR / 'templates' / 'model.sdf.in'
 STEREO_TEMPLATE = TEMPLATE.with_name('stereo_camera.sdf.in')
+ORION_TEMPLATE = TEMPLATE.with_name('orion_part.sdf.in')
 OUTPUT = PKG_DIR / 'models' / 'fsae_vehicle' / 'model.sdf'
 STEREO_OUTPUT = OUTPUT.with_name('model_stereo.sdf')
 # Always the source-tree YAML: an installed copy can predate the edit.
 VEHICLE_YAML = SRC_DIR / 'lhr_vehicle' / 'config' / 'vehicle.yaml'
+PARTS_JSON = SRC_DIR / 'lhr_vehicle' / 'meshes' / 'parts' / 'parts.json'
+# Seat occupancy is open (#449); the driver is never drawn into the rig.
+DRIVER_KIND = 'driver'
 
 # The STL meshes were fitted by eye to the original placeholder geometry;
 # their scale and offset move with the real dimensions relative to these.
@@ -46,6 +56,13 @@ def load_source_vehicle():
     return load_vehicle(VEHICLE_YAML)
 
 
+def load_source_parts():
+    """Read the source tree's parts manifest: an installed copy can predate a rebuild."""
+    load_source_vehicle()  # makes lhr_vehicle importable
+    from lhr_vehicle.articulation import load_parts
+    return load_parts(PARTS_JSON)
+
+
 def inner_steer_limit(veh) -> float:
     """
     Inner-wheel angle at full lock.
@@ -58,17 +75,49 @@ def inner_steer_limit(veh) -> float:
     return math.atan(veh.wheelbase_m / (turn_radius - veh.half_track_m))
 
 
+def collision_span_z(veh) -> tuple:
+    """
+    Bottom and top of the chassis collision box above the ground.
+
+    The CAD body box reaches the ground (its floor is at about 0 m), and the
+    Gazebo chassis is rigid, so a box that low would hold the car off its
+    wheels. The collision starts at the wheel centres instead, which still
+    meets a 0.325 m cone.
+    """
+    top = veh.body_center_z_m + veh.body_height_m / 2.0
+    bottom = max(veh.body_center_z_m - veh.body_height_m / 2.0, veh.wheel_radius_m)
+    return bottom, top
+
+
 def _fmt(value: float) -> str:
     return f'{value:.4f}'.rstrip('0').rstrip('.')
 
 
-def render(veh, *, enable_stereo_camera=False, external_plant=False) -> str:
+def orion_visuals(veh, parts):
+    """
+    Render every CAD part as a visual on the chassis link, at rest.
+
+    The meshes are in CAD coordinates (front axle on the ground), so one
+    translation per part puts it in place; no part moves relative to the
+    rig. The wheels therefore neither steer nor spin, and they ride with
+    the body: a static model can only be moved whole, and articulating
+    them would cost a pose request per part per FMU step.
+    """
+    template = Template(ORION_TEMPLATE.read_text(encoding='utf-8'))
+    dx = parts.cad_to_base_link_x - veh.chassis_center_x_m
+    return [ET.fromstring(template.substitute(
+        name=part.name, file=part.file.name, dx=_fmt(dx), dy='0',
+        dz=_fmt(-veh.chassis_z_m))) for part in parts.parts if part.kind != DRIVER_KIND]
+
+
+def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None) -> str:
     body_ratio = veh.wheelbase_m / MESH_REF_WHEELBASE_M
     tire_ratio = veh.wheel_radius_m / MESH_REF_WHEEL_RADIUS_M
-    m, L, W, H = (veh.chassis_mass_kg, veh.body_length_m,
-                  veh.body_width_m, veh.body_height_m)
+    m = veh.chassis_mass_kg
     mw, r, w = veh.wheel_mass_kg, veh.wheel_radius_m, veh.wheel_width_m
     cx, cz = veh.chassis_center_x_m, veh.chassis_z_m
+    ixx, iyy, izz = veh.chassis_inertia_kg_m2
+    bottom, top = collision_span_z(veh)
     lx, ly, lz = veh.lidar_position_m
 
     values = {
@@ -80,12 +129,14 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False) -> str:
         'chassis_x': cx,
         'chassis_z': cz,
         'chassis_mass': m,
-        'chassis_ixx': m / 12.0 * (W * W + H * H),
-        'chassis_iyy': m / 12.0 * (L * L + H * H),
-        'chassis_izz': m / 12.0 * (L * L + W * W),
-        'body_length': L,
-        'body_width': W,
-        'body_height': H,
+        'chassis_ixx': ixx,
+        'chassis_iyy': iyy,
+        'chassis_izz': izz,
+        'body_length': veh.body_length_m,
+        'body_width': veh.body_width_m,
+        'collision_height': top - bottom,
+        'collision_dx': veh.body_center_x_m - cx,
+        'collision_dz': (top + bottom) / 2.0 - cz,
         'body_mesh_scale': BODY_MESH_REF_SCALE * body_ratio,
         'body_mesh_dx': BODY_MESH_REF_OFFSET[0] * body_ratio,
         'body_mesh_dy': BODY_MESH_REF_OFFSET[1] * body_ratio,
@@ -157,6 +208,16 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False) -> str:
         joint.set('type', 'fixed')
         for axis in list(joint.findall('axis')):
             joint.remove(axis)
+    # Orion's own body, so the sensors see the nose, bodywork and wheels the
+    # real ones will (#460), in place of the placeholder body and tyre meshes.
+    chassis = model.find("link[@name='chassis']")
+    for link in model.findall('link'):
+        if link is chassis or link.get('name', '').endswith('_wheel'):
+            for visual in list(link.findall('visual')):
+                link.remove(visual)
+    after = list(chassis).index(chassis.find('inertial')) + 1
+    for index, visual in enumerate(orion_visuals(veh, parts or load_source_parts())):
+        chassis.insert(after + index, visual)
     plugin = ET.SubElement(model, 'plugin', {
         'filename': 'gz-sim-pose-publisher-system', 'name': 'gz::sim::systems::PosePublisher'})
     for tag, value in (('publish_model_pose', 'true'), ('publish_link_pose', 'false'),

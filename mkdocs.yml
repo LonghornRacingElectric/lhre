@@ -40,7 +40,9 @@ nav:
       - ADR-030 Coordinated Schema Releases: docs/architecture/030-coordinated-schema-releases.md
       - ADR-031 Shared Query Gateway: docs/architecture/031-shared-query-gateway.md
       - ADR-033 VCU SIL FMU Host: docs/architecture/033-vcu-sil-fmu-host.md
+      - ADR-035 CI Runner on hil: docs/architecture/035-hil-ci-runner.md
       - ADR-036 Foxglove Only Viewer: docs/architecture/036-foxglove-only-viewer.md
+      - ADR-037 Merge Queue: docs/architecture/037-merge-queue.md
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
@@ -81,11 +83,12 @@ nav:
       - Coverage: tools/coverage/README.md
       - Prebuilt protoc: tools/protoc/README.md
       - CI Helpers: tools/ci/README.md
+      - CI Runner on hil: tools/ci/hil/README.md
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
       - ROS 2 Workspace: autonomy/ros2/README.md
-      - Foxglove Layouts: autonomy/ros2/foxglove/README.md
+      - Foxglove Layout: autonomy/ros2/foxglove/README.md
       - Docker (macOS): autonomy/ros2/docker/README.md
       - Vehicle Parameters: autonomy/ros2/src/lhr_vehicle/README.md
       - Vehicle Mesh: autonomy/ros2/src/lhr_vehicle/meshes/README.md
@@ -154,6 +157,8 @@ nav:
           - safety_node C++ Port 2026-12-04: autonomy/testing/2026-12-04-safety-cpp-port/README.md
           - mission_manager C++ Port 2026-12-05: autonomy/testing/2026-12-05-mission-cpp-port/README.md
           - Orin Compute Headroom 2026-12-05: autonomy/testing/2026-12-05-orin-headroom/README.md
+          - Bench Session 2026-12-06: autonomy/testing/2026-12-06-bench-session/README.md
+          - BEVO Cellular Link 2026-12-08: autonomy/testing/2026-12-08-bevo-cellular/README.md
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md

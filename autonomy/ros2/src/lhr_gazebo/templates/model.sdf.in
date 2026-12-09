@@ -18,7 +18,7 @@
       <pose>${chassis_x} 0 ${chassis_z} 0 0 0</pose>
       <inertial>
         <mass>${chassis_mass}</mass>
-        <!-- solid box of the collision dimensions -->
+        <!-- BobSim's sprung inertia from vehicle.yaml, principal moments only -->
         <inertia>
           <ixx>${chassis_ixx}</ixx>
           <iyy>${chassis_iyy}</iyy>
@@ -40,9 +40,12 @@
           <diffuse>0.8 0.3 0.0 1</diffuse>
         </material>
       </visual>
+      <!-- vehicle.yaml's CAD body box above the wheel centres, so the rigid
+           chassis cannot touch the ground; cones still meet it -->
       <collision name="body_collision">
+        <pose>${collision_dx} 0 ${collision_dz} 0 0 0</pose>
         <geometry>
-          <box><size>${body_length} ${body_width} ${body_height}</size></box>
+          <box><size>${body_length} ${body_width} ${collision_height}</size></box>
         </geometry>
       </collision>
 

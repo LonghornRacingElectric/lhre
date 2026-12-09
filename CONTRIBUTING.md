@@ -17,6 +17,15 @@ everywhere.
 - Open a PR; the `main` ruleset requires one approving review from someone
   other than the author and a green `All checks passed` check before merge. No direct
   pushes to `main`.
+- PRs merge through GitHub's merge queue
+  ([ADR-037](docs/architecture/037-merge-queue.md)). Run
+  `gh pr merge <number> --squash --auto`, or click **Merge when ready**.
+  You can do this before the approval and the checks are done. GitHub
+  queues the PR when they are. The queue then tests the PR on top of
+  `main` and the PRs ahead of it, and merges it when `All checks passed`
+  succeeds there. You do not need to watch CI. If the queue run fails,
+  GitHub removes the PR from the queue. Fix it, then queue it again. To
+  leave the queue, click **Remove from queue**.
 - Reviews are routed by `.github/CODEOWNERS`: a PR touching `autonomy/`
   automatically requests the `@LonghornRacingElectric/autonomous` team,
   and the approving review must come from one of its members (code-owner
@@ -37,13 +46,18 @@ everywhere.
     before you open the PR or mark it ready.
 - Repository admins can bypass these rules (the ruleset lists the admin
   role as a bypass actor); every bypass is logged and shown on the PR, so
-  use it for stalled reviews, not as the normal path.
+  use it for stalled reviews, not as the normal path. A bypass cannot put
+  an unapproved PR in the merge queue. An admin merges it directly with
+  `gh pr merge <number> --squash --admin`, which skips the queue and its
+  CI run. Members of the `autonomous` team can bypass the review rule, but
+  not the queue, so they cannot merge an unapproved PR.
 - CodeRabbit reviews every PR automatically, except autonomy's: PRs whose
   title contains `Autonomous:` are skipped, and `autonomy/` files are left
   out of every review. Its repo settings live in
   [`.coderabbit.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.coderabbit.yaml);
   everything else follows the org's CodeRabbit settings.
-- Every PR, pushes to `main` and `vms/telemetry-pdr`, and a weekly run use
+- Every PR, every merge queue run, pushes to `main` and `vms/telemetry-pdr`,
+  and a weekly run use
   [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
   Its `Changes` job finds which areas the change touches. Each area's job
   runs only when its paths changed: Bazel build and test on Linux and
