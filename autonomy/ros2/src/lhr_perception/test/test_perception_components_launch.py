@@ -7,6 +7,7 @@ from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch.utilities import perform_substitutions
 from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.actions.load_composable_nodes import get_composable_node_load_request
 from launch_ros.utilities import evaluate_parameters
 import pytest
 
@@ -65,12 +66,10 @@ def test_driver_and_consumer_share_only_their_own_container(
     """Both ends receive the same IPC setting and share their input topics."""
     _register(tmp_path, monkeypatch, detector='DemoDetector', fusion='DemoFusion',
               lidar_driver='DemoLidar', camera_driver='DemoCamera')
-    settings = tmp_path / 'lidar.yaml'
-    settings.write_text('/**:\n  ros__parameters: {}\n')
     context, actions = perception_launch(
         lidar_impl='cpp', lidar_package='detector', lidar_plugin='DemoDetector',
         fusion_impl='cpp', fusion_package='fusion', fusion_plugin='DemoFusion',
-        livox_package='lidar_driver', livox_plugin='DemoLidar', livox_params=str(settings),
+        livox_package='lidar_driver', livox_plugin='DemoLidar',
         zed_package='camera_driver', zed_plugin='DemoCamera',
         livox_points_source='/livox/lidar', lidar_points_topic='/bench/cloud',
         zed_image_source='~/image_rect', zed_info_source='~/camera_info',
@@ -78,12 +77,13 @@ def test_driver_and_consumer_share_only_their_own_container(
         zed_name='zed_node', zed_namespace='/zed', intra_process=enabled)
     assert len(actions) == 2
     assert all(isinstance(action, ComposableNodeContainer) for action in actions)
+    assert [action.node_executable for action in actions] == ['component_container'] * 2
     lidar_driver, detector = _components(actions[0])
     camera_driver, fusion = _components(actions[1])
     assert [perform_substitutions(context, node.node_plugin)
             for node in (lidar_driver, detector, camera_driver, fusion)] == [
                 'DemoLidar', 'DemoDetector', 'DemoCamera', 'DemoFusion']
-    assert evaluate_parameters(context, lidar_driver.parameters)[0] == settings
+    assert lidar_driver.node_name is None
     assert perform_substitutions(context, camera_driver.node_name) == 'zed_node'
     assert perform_substitutions(context, camera_driver.node_namespace) == '/zed'
     assert _remappings(context, lidar_driver) == [('/livox/lidar', '/bench/cloud')]
@@ -104,8 +104,10 @@ def test_external_bag_input_needs_no_driver_component(
     _register(tmp_path, monkeypatch, detector='DemoDetector')
     context, actions = perception_launch(
         lidar_impl='cpp', lidar_package='detector', lidar_plugin='DemoDetector',
-        fusion_impl='off', lidar_points_topic='/recorded/points', use_sim_time='true')
+        fusion_impl='off', lidar_points_topic='/recorded/points', use_sim_time='true',
+        container_executable='component_container_mt')
     container, = actions
+    assert container.node_executable == 'component_container_mt'
     detector, = _components(container)
     assert _remappings(context, detector) == [('/lhr/lidar/points', '/recorded/points')]
     assert evaluate_parameters(context, detector.parameters)[0] == {'use_sim_time': True}
@@ -133,3 +135,25 @@ def test_missing_parameter_file_fails_before_launch(perception_launch, tmp_path,
     """Refuse a configuration whose optional file does not exist."""
     with pytest.raises(RuntimeError, match=f'{prefix}_params does not name a file'):
         perception_launch(**{f'{prefix}_params': str(tmp_path / 'missing.yaml')})
+
+
+@pytest.mark.parametrize(('prefix', 'yaml_node'), [('livox', '/vendor/driver'), ('zed', '/**')])
+def test_driver_parameter_file_reaches_load_request(
+        perception_launch, tmp_path, monkeypatch, prefix, yaml_node):
+    """Read the effective service request for node-specific and wildcard parameter files."""
+    _register(tmp_path, monkeypatch, sensor_driver='DemoDriver')
+    settings = tmp_path / 'driver.yaml'
+    settings.write_text(f'{yaml_node}:\n  ros__parameters:\n    fixture_value: expected\n')
+    driver_args = {f'{prefix}_package': 'sensor_driver', f'{prefix}_plugin': 'DemoDriver',
+                   f'{prefix}_params': str(settings), f'{prefix}_namespace': '/vendor'}
+    with pytest.raises(RuntimeError, match=f'Set {prefix}_name'):
+        perception_launch(lidar_impl='off', fusion_impl='off', **driver_args)
+    context, actions = perception_launch(
+        lidar_impl='off', fusion_impl='off', **driver_args, **{f'{prefix}_name': 'driver'})
+    container, = actions
+    driver, = _components(container)
+    request = get_composable_node_load_request(driver, context)
+    assert request.node_name == 'driver'
+    assert request.node_namespace == '/vendor'
+    assert {param.name: param.value.string_value for param in request.parameters}[
+        'fixture_value'] == 'expected'

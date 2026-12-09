@@ -572,6 +572,11 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon test --return-code-on-test-failure --event-handlers console_cohesion+
 
+      - name: Test perception benchmark tools
+        run: |
+          python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
+            ../testing/2026-12-05-orin-headroom/test_report.py
+
       # The C++ packages again, under ASan with UBSan and then under TSan,
       # which can't share a build with ASan. Same script as locally
       # (autonomy/ros2/src/lhr_cpp/README.md#sanitizers).

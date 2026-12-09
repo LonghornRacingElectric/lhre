@@ -33,10 +33,13 @@ def _component(value, prefix, *, required, extra_arguments, **kwargs):
         package=package, plugin=plugin, extra_arguments=extra_arguments, **kwargs)
 
 
-def _parameters(value, prefix):
+def _parameters(value, prefix, *, node_name):
     parameter_file = value(f'{prefix}_params')
-    if parameter_file and not Path(parameter_file).is_file():
-        raise RuntimeError(f'{prefix}_params does not name a file.')
+    if parameter_file:
+        if not Path(parameter_file).is_file():
+            raise RuntimeError(f'{prefix}_params does not name a file.')
+        if not node_name:
+            raise RuntimeError(f'Set {prefix}_name when you use {prefix}_params.')
     params = [parameter_file] if parameter_file else []
     return [*params, {'use_sim_time': value('use_sim_time') == 'true'}]
 
@@ -52,18 +55,19 @@ def _path(context, *, consumer, publisher, executable, topics):
     extra_arguments = [{'use_intra_process_comms': value('intra_process') == 'true'}]
     targets = [(canonical, source, value(topic)) for canonical, source, topic in topics]
     components = []
+    driver_name = value(f'{publisher}_name')
     driver = _component(
         value, publisher, required=False, extra_arguments=extra_arguments,
-        name=value(f'{publisher}_name') or None,
+        name=driver_name or None,
         namespace=value(f'{publisher}_namespace') or None,
-        parameters=_parameters(value, publisher),
+        parameters=_parameters(value, publisher, node_name=driver_name),
         remappings=_remaps((value(source), target) for _, source, target in targets))
     if driver is not None:
         components.append(driver)
 
     actions = []
     impl = value(f'{consumer}_impl')
-    params = _parameters(value, consumer)
+    params = _parameters(value, consumer, node_name=executable)
     remaps = _remaps((canonical, target) for canonical, _, target in targets)
     if impl == 'python':
         actions.append(Node(
@@ -75,7 +79,7 @@ def _path(context, *, consumer, publisher, executable, topics):
             name=executable, parameters=params, remappings=remaps))
     if components:
         actions.append(ComposableNodeContainer(
-            package='rclcpp_components', executable='component_container',
+            package='rclcpp_components', executable=value('container_executable'),
             name=f'{consumer}_components', namespace='', output='screen',
             composable_node_descriptions=components))
     return actions
@@ -97,6 +101,10 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'intra_process', default_value='true', choices=['true', 'false'],
             description='Use ROS intra-process communication for loaded components.'),
+        DeclareLaunchArgument(
+            'container_executable', default_value='component_container',
+            choices=['component_container', 'component_container_mt'],
+            description='Select the executable for both component containers.'),
         DeclareLaunchArgument(
             'use_sim_time', default_value='false', choices=['true', 'false'],
             description='Read time from the replay clock.'),

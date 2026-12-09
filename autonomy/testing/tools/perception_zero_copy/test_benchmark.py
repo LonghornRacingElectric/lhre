@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from edge_trace import Event, samples, summarize
-from whole_stack import INPUTS, LAUNCH, check_run, plan
+from whole_stack import INPUTS, LAUNCH, check_executables, check_run, plan
 
 
 TOPIC = '/test/points'
@@ -125,13 +125,13 @@ class WholeStackTest(unittest.TestCase):
             bag.mkdir()
             (bag / 'metadata.yaml').touch()
             recorded = ['output_csv:=/old/path', 'world:=/path with spaces/world.sdf',
-                        'detector_impl:=python']
+                        'detector_impl:=python', 'lidar_ground_model:=plane']
             (run / 'args.txt').write_text('\n'.join(LAUNCH + recorded))
             commands = plan(run, 'MAXN', ['detector_impl:=python'], ['detector_impl:=cpp'])
             self.assertEqual(commands[0][2:4], [str(bag), recorded[1]])
             self.assertEqual(commands[0][2:4], commands[1][2:4])
-            self.assertEqual(commands[0][-1], 'detector_impl:=python')
-            self.assertEqual(commands[1][-1], 'detector_impl:=cpp')
+            self.assertEqual(commands[0][-2:], ['detector_impl:=python', 'lidar_ground_model:=band'])
+            self.assertEqual(commands[1][-2:], ['detector_impl:=cpp', 'lidar_ground_model:=band'])
             self.assertNotIn('detector_impl:=python', commands[1])
 
     def test_refuses_the_same_effective_settings(self):
@@ -159,6 +159,28 @@ class WholeStackTest(unittest.TestCase):
             (run / 'player.json').write_text(json.dumps(player))
             with self.assertRaisesRegex(ValueError, 'Missing replay inputs'):
                 check_run(run, '30W')
+
+    def test_checks_the_executables_started_by_each_launch(self):
+        expected_python = {'lidar_cone_detector'}
+        expected_cpp = {'lidar_cone_detector_cpp'}
+        with TemporaryDirectory() as temp:
+            run = Path(temp)
+            launch = run / 'launch.log'
+            launch.write_text('[INFO] [lidar_cone_detector-1]: process started with pid [42]\n')
+            (run / 'proc.csv').write_text(
+                'pid,name\n'
+                '42,lidar_cone_detector[lidar_cone_detector]\n'
+                '43,lidar_cone_detector_cpp[lidar_cone_detector]\n'
+            )
+            check_executables(run, expected_python, expected_cpp)
+            with self.assertRaisesRegex(ValueError, 'Missing executables.*lidar_cone_detector_cpp'):
+                check_executables(run, expected_cpp, expected_python)
+            with launch.open('a') as stream:
+                stream.write('[INFO] [lidar_cone_detector_cpp-2]: process started with pid [43]\n')
+            with self.assertRaisesRegex(ValueError, 'Unexpected executables.*lidar_cone_detector'):
+                check_executables(run, expected_cpp, expected_python)
+            launch.write_text('[INFO] [lidar_cone_detector_cpp-2]: process started with pid [43]\n')
+            check_executables(run, expected_cpp, expected_python)
 
 
 if __name__ == '__main__':

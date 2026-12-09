@@ -32,12 +32,14 @@ Record a real bench session separately if the comparison needs real sensor data.
 Run from the repository root. This example selects the LiDAR implementation
 after the C++ detector port installs that switch. Add one argument per
 ported node to select the Python and C++ versions for an entire-stack
-comparison.
+comparison. Give the expected Python and C++ executable names for each
+port. Use the names installed by the versions under test.
 
 ```sh
 tools=autonomy/testing/tools/perception_zero_copy
 python3 "$tools/whole_stack.py" --run-dir "$recorded_run" --out "$results" \
-    --mode MAXN --python-arg detector_impl:=python --cpp-arg detector_impl:=cpp
+    --mode MAXN --python-arg detector_impl:=python --cpp-arg detector_impl:=cpp \
+    --expect-executable lidar_cone_detector,lidar_cone_detector_cpp
 ```
 
 1. Check that the printed commands select the intended node versions.
@@ -46,11 +48,16 @@ python3 "$tools/whole_stack.py" --run-dir "$recorded_run" --out "$results" \
 
 The wrapper reuses the gate's launch arguments and the same bag for both
 versions. Each explicit override replaces its recorded value once. The
-wrapper checks the power mode, input counts, and process failures. It
-writes the existing headroom report to `headroom.csv` and `headroom.md`.
+wrapper uses `lidar_ground_model:=band` for both runs because the C++
+detector currently supports the band model. The wrapper checks the power
+mode, input counts, and process failures. It matches the launch's process
+IDs against the executable samples in `proc.csv`. If a launch ignores
+an implementation switch, the wrapper rejects the result before it writes
+`headroom.csv` or `headroom.md`.
 
-The report samples the central processing unit (CPU) for each standalone
-node process. Components in a shared process have one combined CPU count.
+The whole-stack replay uses standalone executables for per-node central
+processing unit (CPU) samples. Use the per-edge test below for components.
+Components in a shared process have one combined CPU count.
 The Python callback logs give scan-to-command age and scans processed.
 A dash means that the report lacks the callback data for that metric.
 Use C++ callback or message tracing to report equivalent C++ scan-to-command
@@ -145,10 +152,12 @@ and the [Babeltrace 2 Python interface](https://babeltrace.org/docs/v2.0/python/
 
 ## Verify the tools
 
-Run the tests without ROS or a trace session:
+The Autonomy CI job runs the benchmark and headroom report tests. Run them
+locally without ROS or a trace session:
 
 ```sh
-python3 -m unittest discover -s autonomy/testing/tools/perception_zero_copy
+python3 -m pytest -q autonomy/testing/tools/perception_zero_copy/test_benchmark.py \
+    autonomy/testing/2026-12-05-orin-headroom/test_report.py
 ```
 
 Local Jazzy checks used the ROS demo talker and listener. The report

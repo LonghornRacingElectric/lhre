@@ -31,6 +31,11 @@ fallback to the band, and that a sensor-frame cut needs the band.
 Gazebo's `test_ground_model_launch.py` checks that each `lidar_ground_*`
 argument reaches the node with the node's default and type.
 
+`test_perception_components_launch.py` checks the Python defaults, container
+selection, topic remaps and component options. It verifies the parameter
+values in the component load request for both node-specific and wildcard
+driver files. The tests use a local component registry without hardware.
+
 `test_recording_evaluator.py` checks complete-frame boundaries, empty
 intervals, out-of-order timestamps and stationary gravity alignment. It also
 runs the scoring path end to end on a synthetic stationary capture. The

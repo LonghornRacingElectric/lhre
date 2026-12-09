@@ -2,6 +2,7 @@
 """Plan or run matched Orin replays with the existing car-side stack harness."""
 
 import argparse
+import csv
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import sys
 HEADROOM = Path(__file__).resolve().parents[2] / '2026-12-05-orin-headroom'
 LAUNCH = ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
 POWER_MODES = {'MAXN': 'MAXN', '30W': 'MODE_30W'}
+STARTED = re.compile(r'^\[INFO\] \[([^\]]+)-\d+\]: process started with pid \[(\d+)\]$')
 INPUTS = (
     '/lhr/lidar/points',
     '/lhr/imu/data',
@@ -34,6 +36,15 @@ def launch_args(values):
     return values
 
 
+def executable_pair(value):
+    """Parse the expected standalone executables for one port."""
+    names = value.split(',')
+    if (len(names) != 2 or names[0] == names[1]
+            or any(not re.fullmatch(r'[\w.-]+', name, re.ASCII) for name in names)):
+        raise argparse.ArgumentTypeError('Use two distinct executable names: PYTHON,CPP.')
+    return tuple(names)
+
+
 def plan(run_dir, mode, py_args, cpp_args):
     """Use one bag and one recorded launch configuration for both versions."""
     bag = run_dir / 'bag'
@@ -45,6 +56,8 @@ def plan(run_dir, mode, py_args, cpp_args):
     base = launch_args([arg for arg in args[len(LAUNCH):] if not arg.startswith('output_csv:=')])
     variants = {label: dict(arg.split(':=', 1) for arg in base + launch_args(extra))
                 for label, extra in [('python', py_args), ('cpp', cpp_args)]}
+    for parameters in variants.values():
+        parameters['lidar_ground_model'] = 'band'
     if variants['python'] == variants['cpp']:
         raise ValueError('Select different Python and C++ launch settings.')
     return [
@@ -75,6 +88,21 @@ def check_run(path, mode):
     return sent
 
 
+def check_executables(path, expected, excluded):
+    """Verify executable names against the sampler and this launch's process IDs."""
+    launched = {match[2]: match[1] for line in (path / 'launch.log').read_text().splitlines()
+                if (match := STARTED.fullmatch(line))}
+    with (path / 'proc.csv').open(newline='') as stream:
+        sampled = {name for row in csv.DictReader(stream)
+                   if (name := row['name'].partition('[')[0]) == launched.get(row['pid'])}
+    missing = expected - sampled
+    unexpected = excluded & sampled
+    if missing or unexpected:
+        raise ValueError(f'Cannot verify implementation in {path}. '
+                         f'Missing executables: {sorted(missing)}. '
+                         f'Unexpected executables: {sorted(unexpected)}.')
+
+
 def main():
     """Print the plan or run and report both variants."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -83,10 +111,16 @@ def main():
     parser.add_argument('--mode', choices=POWER_MODES, required=True)
     parser.add_argument('--python-arg', action='append', default=[])
     parser.add_argument('--cpp-arg', action='append', default=[])
+    parser.add_argument('--expect-executable', action='append', type=executable_pair,
+                        required=True, metavar='PYTHON,CPP',
+                        help='Expected standalone executables. Repeat for each selected port.')
     parser.add_argument('--execute', action='store_true')
     args = parser.parse_args()
     out = args.out.resolve()
     try:
+        python_exes, cpp_exes = map(set, zip(*args.expect_executable, strict=True))
+        if python_exes & cpp_exes:
+            raise ValueError('Python and C++ executable names must be distinct.')
         commands = plan(args.run_dir.resolve(), args.mode, args.python_arg, args.cpp_arg)
         env = dict(os.environ, OUT_ROOT=str(out), STACK='car', CAR_STACK_ONLY='',
                    CAP_KHZ='', PLAYER_ARGS='')
@@ -104,9 +138,12 @@ def main():
             raise ValueError(f'Set the Orin to {args.mode} before starting this replay.')
         out.mkdir(parents=True)
         counts = []
-        for command, run in zip(commands, runs, strict=True):
+        for command, run, expected, excluded in zip(
+            commands, runs, (python_exes, cpp_exes), (cpp_exes, python_exes), strict=True,
+        ):
             subprocess.run(command, env=env, check=True)
             counts.append(check_run(run, args.mode))
+            check_executables(run, expected, excluded)
         if counts[0] != counts[1]:
             raise ValueError('The Python and C++ runs sent different input counts.')
         with (out / 'headroom.md').open('w') as summary:

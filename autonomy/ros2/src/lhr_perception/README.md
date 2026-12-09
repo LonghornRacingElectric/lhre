@@ -651,9 +651,10 @@ An optional `lidar_params` or `fusion_params` file configures either version.
 Set both `livox_package` and `livox_plugin` to load the LiDAR driver in the
 LiDAR container. Set both `zed_package` and `zed_plugin` to load the camera
 driver in the separate fusion container. Use `livox_params` and `zed_params`
-for their ROS parameter files. Set `livox_name`, `livox_namespace`,
-`zed_name`, or `zed_namespace` if the driver configuration requires them.
-The launch uses the driver's names when those values are empty.
+for their ROS parameter files. Set `livox_name` or `zed_name` when you
+supply the corresponding file. Match the name and namespace in the file's
+node key. With no file, an empty name keeps the driver's default name.
+Use `livox_namespace` and `zed_namespace` to set the driver namespaces.
 
 The detector port in [pull request 412](https://github.com/LonghornRacingElectric/lhre/pull/412)
 registers `lhr_lidar_cone_detector::DetectorShell`. This recipe requires an
@@ -664,7 +665,8 @@ ros2 launch lhr_perception perception_components.launch.py \
   lidar_impl:=cpp lidar_package:=lhr_lidar_cone_detector \
   lidar_plugin:=lhr_lidar_cone_detector::DetectorShell fusion_impl:=off \
   livox_package:=livox_ros_driver2 livox_plugin:=livox_ros::DriverNode \
-  livox_params:="$LIVOX_PARAMS" livox_points_source:=/livox/lidar
+  livox_params:="$LIVOX_PARAMS" livox_name:="$LIVOX_NODE_NAME" \
+  livox_points_source:=/livox/lidar
 ```
 
 Use the driver configuration that publishes `sensor_msgs/msg/PointCloud2`
@@ -687,9 +689,16 @@ process measures cross-process delivery.
 
 Use `intra_process:=true` or `intra_process:=false` with the same components
 and input for both measurements. This flag sets ROS intra-process delivery
-for each loaded component. Verify the delivery with a trace before claiming
-zero-copy. A separate driver and a Python consumer always use cross-process
-delivery with this launch.
+for each loaded component. Both containers use `component_container` by
+default. Set `container_executable:=component_container_mt` to use a
+multi-threaded executor. Keep this setting fixed between measurements.
+
+A separate driver and a Python consumer use cross-process delivery with
+this launch. The per-edge trace report requires a C++ consumer because the
+Python client does not emit the callback start event. The Livox driver
+publishes by const reference, so ROS copies the cloud once before
+intra-process delivery. An intra-process trace event confirms the transport
+path. It does not measure copies inside the publisher.
 
 See the [benchmark procedure](../../../testing/tools/perception_zero_copy/README.md)
 for trace capture and the matched whole-stack replay.
