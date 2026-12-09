@@ -6,40 +6,56 @@ run. They live here, not inline in the workflow, so they can be tested.
 The self-hosted runner on hil that runs the autonomy job has its own
 runbook: [hil/README.md](hil/README.md). `Changes` also runs
 `hil/route.py`, which sets its `autonomy_hil` output: whether that runner
-takes the job (runbook, "Automatic fallback"). The two autonomy sanitizer
+takes the job (runbook, "Automatic fallback"). The other three autonomy
 jobs never use hil.
 
 ## The autonomy jobs
 
-An autonomy change runs three jobs at the same time. Each job fetches
+An autonomy change runs four jobs at the same time. Each job fetches
 BobSim and installs the dependencies with `rosdep`. On GitHub's runner,
-all three use the same pinned `ros:jazzy-ros-base` image.
+all four use the same pinned `ros:jazzy-ros-base` image.
 
 | Job | Runner | Steps |
 | --- | ------ | ----- |
-| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` |
+| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` of every package but `lhr_sim_bobsim` |
+| Autonomy BobSim tests | `ubuntu-latest` | `colcon build --packages-up-to lhr_sim_bobsim`, then `colcon test` of `lhr_sim_bobsim` only |
 | Autonomy sanitizers (address,undefined) | `ubuntu-latest` | builds what `sanitize.sh` needs, then runs `scripts/sanitize.sh address,undefined` |
 | Autonomy sanitizers (thread) | `ubuntu-latest` | the same, with `scripts/sanitize.sh thread` |
+
+A run waits only for the slowest of the four jobs. Each package's
+`colcon test` runs in exactly one job: Autonomy (colcon) skips the
+packages that another job selects. `changes_test.py` checks that no
+package is dropped and none runs twice.
 
 Until December 2026 the sanitizers were the last step of Autonomy (colcon).
 In the 38 passing runs on GitHub's runner on 12/7 and 12/8, that step took
 5.7 to 10 minutes (median 7.5) of the job's 14.9 to 28.1 minutes (median
-19.6). Now they run beside the build and test, and a run waits only for
-the slowest of the three jobs. The sanitizer jobs set `fail-fast: false`,
-so a failure in one mode does not cancel the other.
+19.6). Now they run beside the build and test. The sanitizer jobs set
+`fail-fast: false`, so a failure in one mode does not cancel the other.
 
-`sanitize.sh` rebuilds `lhr_cpp` and the packages that depend on it
-directly, on top of a normal install. So each sanitizer job first builds
-that selection and all of its dependencies (`colcon build
---packages-up-to`). The selection includes `lhr_demo` and `lhr_gazebo`,
-which depend on almost every package, so this build is every package but
-`lhr_jetson`. The runbook says why the sanitizer jobs never use hil.
+`lhr_sim_bobsim` has the slowest tests in the workspace, its three BobSim
+solver tests. On 12/8 they took 315 s of the 537 s Test step of
+Autonomy (colcon) on GitHub's runner. colcon tests a package only after
+the packages it depends on, so `lhr_sim_fmu`, `lhr_demo` and `lhr_gazebo`
+waited for them. Now Autonomy BobSim tests runs them. It builds only
+`lhr_sim_bobsim` and its dependencies, 4 packages. The package is Python
+and runs no sanitizer, so this job does not need `seccomp=unconfined` or
+`LHR_REQUIRE_SANITIZERS`.
+
+`sanitize.sh` rebuilds `lhr_cpp` and the CMake packages that depend on it
+directly, on top of a normal install. `scripts/sanitize.sh --list` prints
+them. Each sanitizer job first builds that selection and all of its
+dependencies (`colcon build --packages-up-to`), 6 of the 19 packages.
+Until December 2026 the selection also took the Python packages `lhr_demo`
+and `lhr_gazebo`. Then each sanitizer job built 18 packages, and each pass
+ran their pytest suites outside any sanitizer. The runbook says why these
+three jobs never use hil.
 
 ## `init_bobsim.sh`: fetch BobSim in CI
 
-Simulation fast checks, FourPost, Autonomy (colcon) and the two autonomy
-sanitizer jobs in `ci.yml` need the BobSim submodule, and BobLib inside
-it. So do the scheduled `simulation.yml` and `simulation-next.yml`. They
+Simulation fast checks, FourPost and the four autonomy jobs in `ci.yml`
+need the BobSim submodule, and BobLib inside it. So do the scheduled
+`simulation.yml` and `simulation-next.yml`. They
 fetch it with `init_bobsim.sh`, not with
 `actions/checkout`'s `submodules` input. `init_bobsim.sh CMD [ARG...]` runs
 another command with the same access. `simulation-next.yml` uses it for
@@ -82,9 +98,12 @@ and add a case to `changes_test.py`. That test also reads `ci.yml`. It
 fails if the `merge_group` trigger is gone, if a trigger is neither
 path-gated nor in its run-everything list (`schedule`,
 `workflow_dispatch`), or if the `Changes` job lists files for a different
-set of events than `PATH_GATED_EVENTS`. It also fails if a job is missing
-from the `needs` of `all-checks` or `publish`, or if the sanitizer jobs
-gate on a different condition than Autonomy (colcon).
+set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
+
+- A job is missing from the `needs` of `all-checks` or `publish`.
+- The sanitizer jobs or Autonomy BobSim tests gate on a different
+  condition than Autonomy (colcon).
+- An autonomy package's `colcon test` runs in no job, or in two jobs.
 
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
@@ -93,7 +112,7 @@ gate on a different condition than Autonomy (colcon).
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
 | `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread) | `autonomy/`, the BobSim pin, `vehicle/` |
+| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread) | `autonomy/`, the BobSim pin, `vehicle/` |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |

@@ -594,12 +594,15 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon build
 
-      # The sanitizer passes run in autonomy-sanitizers, beside this job.
+      # The sanitizer passes run in autonomy-sanitizers, and lhr_sim_bobsim's
+      # tests in autonomy-bobsim, both beside this job. The build above still
+      # takes lhr_sim_bobsim, since lhr_sim_fmu and lhr_demo depend on it.
       - name: Test
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --return-code-on-test-failure --event-handlers console_cohesion+
+          colcon test --packages-skip lhr_sim_bobsim \
+            --return-code-on-test-failure --event-handlers console_cohesion+
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
@@ -612,10 +615,10 @@ jobs:
   # (autonomy/ros2/src/lhr_cpp/README.md#sanitizers). Both modes were the
   # last step of the autonomy job: a median 7.5 of its 19.6 minutes in the 38
   # passing runs of 12/7 and 12/8. Now one job per mode runs beside it, and a
-  # run waits only for the slowest of the three.
+  # run waits only for the slowest autonomy job.
   #
   # Always GitHub's runner, never hil. hil's runner takes one job at a time,
-  # so three autonomy jobs from one run would wait in line there, behind each
+  # so four autonomy jobs from one run would wait in line there, behind each
   # other and in front of queue runs. This way each run still puts only the
   # autonomy job in hil's line (tools/ci/hil/README.md).
   autonomy-sanitizers:
@@ -669,14 +672,13 @@ jobs:
             --skip-keys "ros_gz_sim ros_gz_bridge"
 
       # sanitize.sh rebuilds the packages it selects on top of a normal
-      # install, and tests them there. Build that selection and everything it
-      # depends on. lhr_demo and lhr_gazebo are in it (exec_depend on
-      # lhr_cpp), and colcon runs their pytest too, so today this is every
-      # package but lhr_jetson.
+      # install, and tests them there: lhr_cpp and the CMake packages that
+      # depend on it directly, as --list prints them. Build that selection and
+      # everything it depends on.
       - name: Build what sanitize.sh needs
         run: |
           source /opt/ros/jazzy/setup.bash
-          selection=$(colcon list --names-only --packages-above-depth 1 lhr_cpp)
+          selection=$(scripts/sanitize.sh --list)
           mapfile -t packages <<< "$selection"
           colcon build --packages-up-to "${packages[@]}"
 
@@ -687,6 +689,73 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
           scripts/sanitize.sh "$MODE"
+
+  # lhr_sim_bobsim's tests, beside the autonomy job, which skips them. Its
+  # three BobSim solver tests are the slowest suite in the workspace: 315 s of
+  # that job's 537 s Test step on 12/8 (#477, GitHub's runner).
+  # colcon tests a package only after the packages it depends on, so
+  # lhr_sim_fmu, lhr_demo and lhr_gazebo waited for them there. A missing
+  # lhr_sim_bobsim fails the build here: --packages-up-to refuses an unknown
+  # package.
+  #
+  # Always GitHub's runner, never hil, for the reason the sanitizer jobs
+  # give. The package is Python and runs no sanitizer, so it needs neither
+  # seccomp unconfined nor LHR_REQUIRE_SANITIZERS.
+  autonomy-bobsim:
+    name: Autonomy BobSim tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The autonomy job's image on GitHub's runner, by the same digest
+    # (//tools/ci/hil:hil_test checks).
+    container:
+      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ros2
+    steps:
+      - uses: actions/checkout@v7
+
+      # As in the autonomy job. The tests run the BobSim solver from this
+      # checkout (BOBSIM_ROOT) on the canonical vehicle file (BOBSIM_VEHICLE).
+      - name: Initialize dynamics dependency
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
+          echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
+          echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
+
+      # As in the autonomy job.
+      - name: Install dependencies
+        run: |
+          apt-get update
+          for attempt in 1 2 3; do
+            rosdep update --rosdistro jazzy && break
+            echo "rosdep update failed (attempt $attempt), retrying"
+            sleep 10
+          done
+          rosdep install --from-paths src --ignore-src -y \
+            --skip-keys "ros_gz_sim ros_gz_bridge"
+
+      - name: Build
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --packages-up-to lhr_sim_bobsim
+
+      - name: Test
+        id: test
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon test --packages-select lhr_sim_bobsim \
+            --return-code-on-test-failure --event-handlers console_cohesion+
+
+      - name: Report test results
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: colcon test-result --verbose
 
   bevo:
     name: BEVO Pi binaries
@@ -968,7 +1037,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1046,7 +1115,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

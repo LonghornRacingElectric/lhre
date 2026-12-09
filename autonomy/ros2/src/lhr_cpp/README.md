@@ -108,29 +108,35 @@ this code.
 `lhr_cpp` target with those sanitizers: no recovery, so the first report
 fails the test, and frame pointers for readable stacks. ASan and TSan can't
 share a build. `scripts/sanitize.sh` does both the way CI does: it rebuilds
-`lhr_cpp` and the packages that use it into `build-san-<mode>/` on top of
-the normal install, then runs their gtests.
+`lhr_cpp` and the C++ packages that use it into `build-san-<mode>/` on top
+of the normal install, then runs their gtests.
 
 ```bash
 # from ros2/, after colcon build and source install/setup.bash
 scripts/sanitize.sh address,undefined   # ASan + UBSan: every gtest
 scripts/sanitize.sh thread              # TSan: tests labeled core
+scripts/sanitize.sh --list              # the packages both modes rebuild
 ```
+
+The script selects `lhr_cpp` and every CMake package that depends on it
+directly. colcon gives each package's build type, so a new C++ port that
+declares `lhr_cpp` in its `package.xml` is in the selection with no change
+here. Python packages are not selected, even when they depend on
+`lhr_cpp`. `lhr_demo` and `lhr_gazebo` name it as an `exec_depend`, for the
+launch switch. They compile nothing, and colcon would run their whole
+pytest suites in each pass, outside any sanitizer. Those suites run once,
+in the normal `colcon test`. `test/test_sanitize_script.py` checks the
+selection on this workspace: no Python package, and every package whose
+CMake finds `lhr_cpp` or calls `lhr_add_gtest`.
 
 The script counts the tests its label selects before running them and fails
 on zero, so a broken label can't pass a mode that tested nothing.
 
 CI runs each mode in its own job, `Autonomy sanitizers (address,undefined)`
 and `Autonomy sanitizers (thread)`, at the same time as `Autonomy (colcon)`.
-Each job first builds the script's selection and everything it depends on,
+Each job first builds what `--list` prints and everything it depends on,
 in place of the full `colcon build` (see
 [tools/ci](../../../../tools/ci/README.md#the-autonomy-jobs)).
-
-The script selects `lhr_cpp` and every package that depends on it directly.
-That includes two Python packages, `lhr_demo` and `lhr_gazebo`, which name
-`lhr_cpp` as an `exec_depend`. colcon runs their pytest suites in each pass
-too, outside any sanitizer. On 12/8 `lhr_gazebo`'s took 77 s per pass on
-GitHub's runner.
 
 Only gtests run under a sanitizer. The bindings can't load a sanitizer
 runtime into Python. TSan runs only the gtests `lhr_add_gtest` labels `core`,
@@ -188,6 +194,7 @@ its bug and pass a clean run, so the flags can't silently stop working.
   jobs. GitHub's runner randomizes mmap highly, and with the default profile
   the start check got TSan running only 0 to 3 times in 10 (12/3). The jobs
   already have root on a throwaway VM, so the profile protected little there.
+  `Autonomy BobSim tests` runs no sanitizer, so it keeps the default profile.
 
 ## Launch switch
 
