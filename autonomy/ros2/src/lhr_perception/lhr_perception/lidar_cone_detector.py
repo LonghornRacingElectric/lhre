@@ -141,7 +141,8 @@ class LidarConeDetector(Node):
             raise ValueError('ground_model must be band or plane')
         if self._ground_model == 'plane' and self._height_filter_frame != 'base_link':
             # The fit looks for the ground near z = 0, which only base_link has.
-            raise ValueError('ground_model plane needs height_filter_frame base_link')
+            raise ValueError('ground_model plane, the default, needs height_filter_frame '
+                             'base_link. Set ground_model band to cut in the sensor frame')
         self._ground_fit = GroundFitConfig.from_parameters(
             {name: self.get_parameter(name).value for name in GROUND_FIT_DEFAULTS})
         self._ground_frames = 0

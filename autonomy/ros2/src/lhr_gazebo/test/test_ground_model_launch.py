@@ -16,7 +16,7 @@ import rclpy
 # Each value differs from the default, and every double is a whole number on
 # the command line, which an untyped argument would turn into an integer.
 OVERRIDES = {
-    'ground_model': ('plane', 'plane'),
+    'ground_model': ('band', 'band'),
     'ground_fit_max_points': ('8000', 8000),
     'ground_fit_min_range': ('2', 2.0),
     'ground_fit_max_range': ('12', 12.0),
@@ -75,7 +75,7 @@ def _node_defaults():
 @pytest.mark.parametrize('override', [False, True])
 def test_ground_arguments_reach_the_detector(monkeypatch, perception, override):
     defaults = _node_defaults()
-    assert defaults['ground_model'] == 'band'
+    assert defaults['ground_model'] == 'plane'
     context, detectors = _launch(monkeypatch, perception, OVERRIDES if override else {})
     if perception == 'sim':
         # sensor_sim stands in for the detector, so nothing reads these.
@@ -93,14 +93,14 @@ def test_ground_arguments_reach_the_detector(monkeypatch, perception, override):
             assert detector.get_parameter(name).value == value, name
         assert detector._ground_model == expected['ground_model']
         assert detector._ground_fit.window == expected['ground_fit_window']
-        assert (detector._ground_pub is not None) == override
+        assert (detector._ground_pub is not None) == (expected['ground_model'] == 'plane')
     finally:
         detector.destroy_node()
         rclpy.shutdown()
 
 
 def test_every_override_differs_from_the_default():
-    defaults = dict(GROUND_FIT_DEFAULTS, ground_model='band')
+    defaults = dict(GROUND_FIT_DEFAULTS, ground_model='plane')
     assert set(OVERRIDES) == set(defaults)
     for name, (_, value) in OVERRIDES.items():
         assert value != defaults[name], name

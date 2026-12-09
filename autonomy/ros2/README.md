@@ -963,10 +963,10 @@ Side inference remains opt-in through `lidar_classify_sides:=true`. It uses geom
 | `max_range` | `20.0` | Max detection range (m) |
 | `min_range` | `0.9` | Min detection range, avoids vehicle self-hits (m) |
 | `sensor_transform_source` | `tf` | Scan-time mount TF, or `vehicle_config` for the vehicle YAML mount |
-| `height_filter_frame` | `base_link` | Frame for the height cut: `base_link` or `sensor` |
+| `height_filter_frame` | `base_link` | Frame for the height cut: `base_link`, or `sensor` with `ground_model` `band` |
 | `ground_z_min` | `0.05` | Minimum height above the ground (m) |
 | `ground_z_max` | `0.55` | Maximum height above the ground (m) |
-| `ground_model` | `band` | Ground for the height cut: `band` is the base_link origin, `plane` is fitted to each scan. The `ground_fit_*` parameters are in the [perception README](src/lhr_perception/README.md#ground-model) |
+| `ground_model` | `plane` | Ground for the height cut: `plane` is fitted to each scan, `band` is the base_link origin. The `ground_fit_*` parameters are in the [perception README](src/lhr_perception/README.md#ground-model) |
 | `cluster_radius` | `0.35` | Euclidean clustering radius (m) |
 | `min_cluster_points` | `3` | Minimum points for a valid cluster |
 | `max_cluster_extent` | `0.5` | Maximum cluster bounding box extent (m) |

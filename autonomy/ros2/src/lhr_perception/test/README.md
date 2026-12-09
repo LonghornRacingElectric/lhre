@@ -24,9 +24,10 @@ ground returns through, which shows that the cases bite. Other checks cover
 each fallback (too few candidates or inliers, a strip of candidates, too much
 tilt or offset), low clutter inside the window, subsampling and parameter
 validation. `test_ground_model.py` runs the detector on those scans: with
-`ground_model:=plane` it maps every cone and no ground, and with the default
-band the tilted scans give false cones. It also checks the default (`band`,
-with no ground topic), the published fit record and the fallback to the band.
+`ground_model:=plane`, the default, it maps every cone and no ground, and
+with `ground_model:=band` the tilted scans give false cones. It also checks
+the default (`plane`, with its ground topic), the published fit record, the
+fallback to the band, and that a sensor-frame cut needs the band.
 Gazebo's `test_ground_model_launch.py` checks that each `lidar_ground_*`
 argument reaches the node with the node's default and type.
 

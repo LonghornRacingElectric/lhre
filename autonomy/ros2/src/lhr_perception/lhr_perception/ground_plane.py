@@ -39,9 +39,9 @@ import numpy as np
 # the plane fitted to each scan.
 GROUND_MODELS = ('band', 'plane')
 
-# The C++ port checks parity with this node at its default parameters
-# (#372), so the default stays 'band' until that core fits the plane too.
-DEFAULT_GROUND_MODEL = 'band'
+# 'plane' since #463. The C++ port (#372) checks parity with this node, so
+# its check pins 'band' until its core fits the same plane.
+DEFAULT_GROUND_MODEL = 'plane'
 
 # Node parameter name -> default. The node declares these, and the Gazebo
 # launch file declares its lidar_<name> arguments from the same table, so
