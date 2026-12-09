@@ -41,7 +41,6 @@ def test_lidar_side_mode_configures_detector_and_builder(
         'perception': 'lidar',
         'estimator': 'truth',
         'gui': 'false',
-        'rviz': 'false',
         'enable_metrics': 'false',
     })
     if setting is not None:

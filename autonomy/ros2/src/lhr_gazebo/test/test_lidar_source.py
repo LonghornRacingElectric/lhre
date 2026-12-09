@@ -11,6 +11,7 @@ from launch_ros.utilities import evaluate_parameters, normalize_parameters
 from lhr_lidar_sim.lidar_sim_node import LidarSimNode
 from lhr_lidar_sim.sensor import MountPose
 from lhr_vehicle import load_vehicle
+import numpy as np
 import pytest
 import rclpy
 from rclpy.parameter import Parameter
@@ -213,6 +214,55 @@ def test_caster_launch_defaults_and_overrides_reach_startup(monkeypatch, estimat
         rclpy.shutdown()
 
 
+@pytest.mark.parametrize('plant', ['gazebo', 'fmu'])
+@pytest.mark.parametrize('estimator', ['truth', 'ekf'])
+@pytest.mark.parametrize('override', [False, True])
+def test_self_occlusion_defaults_and_overrides_reach_the_caster(
+        monkeypatch, plant, estimator, override):
+    options = ({'mid360_self_occlusion': 'drop', 'mid360_self_occlusion_driver': 'true'}
+               if override else {})
+    nodes = launch_nodes(monkeypatch, plant=plant, perception='lidar', estimator=estimator,
+                         lidar_source='mid360', **options)
+    params = nodes['lidar_sim']['parameters'][0]
+    assert type(params['self_occlusion']) is str
+    assert type(params['self_occlusion_driver']) is bool
+    # On the FMU the caster rides the body pose, as Gazebo's rig does (#460).
+    if plant == 'fmu':
+        assert ('/lhr/vehicle/odom', '/lhr/sim/body_pose') in nodes['lidar_sim']['remappings']
+    asked = []
+
+    def car(include_driver=False):
+        # Record the ask instead of reading the CAD.
+        asked.append(include_driver)
+        return np.array([[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]])
+
+    monkeypatch.setattr('lhr_lidar_sim.lidar_sim_node.car_triangles', car)
+    args = ['--ros-args']
+    for key, value in params.items():
+        args += ['-p', f'{key}:={json.dumps(value)}']
+    rclpy.init(args=args)
+    sensor = LidarSimNode()
+    try:
+        assert sensor._sensor.self_occlusion == ('drop' if override else 'surface')
+        assert asked == [override]
+        assert sensor.get_parameter('self_occlusion_driver').value is override
+        # Fixed for the run, like the mount.
+        assert not sensor.set_parameters(
+            [Parameter('self_occlusion', value='none')])[0].successful
+    finally:
+        sensor.destroy_node()
+        rclpy.shutdown()
+
+
+def test_self_occlusion_settings_do_not_change_other_sources(monkeypatch):
+    for perception in ('sim', 'lidar'):
+        baseline = launch_nodes(monkeypatch, perception=perception)
+        overridden = launch_nodes(monkeypatch, perception=perception,
+                                  mid360_self_occlusion='none',
+                                  mid360_self_occlusion_driver='true')
+        assert baseline == overridden
+
+
 @pytest.mark.parametrize('source', ['gazebo', 'mid360'])
 @pytest.mark.parametrize('estimator', ['truth', 'ekf'])
 def test_lidar_drop_intercepts_the_selected_source(monkeypatch, source, estimator):
@@ -239,8 +289,47 @@ def test_foxglove_only_adds_viewer_nodes(monkeypatch, perception, source):
     assert set(selected) - set(baseline) == {'foxglove_bridge', 'vehicle_viz', 'world_viz'}
     assert all(selected[name] == config for name, config in baseline.items())
     assert selected['vehicle_viz']['parameters'][0]['use_mesh'] is False
+    # The Gazebo plant publishes no joints, so there is nothing to move.
+    assert 'vehicle_scene' not in selected
     assert selected['world_viz']['parameters'][0]['world_sdf'] == str(WORLD)
     assert 'publish_cones' not in selected or perception == 'sim'
+
+
+@pytest.mark.parametrize('perception, estimator', [
+    ('sim', 'truth'), ('lidar', 'truth'), ('lidar', 'ekf'),
+])
+@pytest.mark.parametrize('driver', [None, 'true', 'false'])
+def test_the_fmu_plant_always_draws_the_moving_parts(
+        monkeypatch, perception, estimator, driver):
+    """vehicle_scene runs on every FMU run, so the runners' bags hold the car (#454)."""
+    options = {'plant': 'fmu', 'perception': perception, 'estimator': estimator}
+    if driver is not None:
+        options['show_driver'] = driver
+    baseline = launch_nodes(monkeypatch, **options)
+    selected = launch_nodes(monkeypatch, foxglove='true', **options)
+    # Foxglove adds only its bridge and the world; the FMU replaces the static car.
+    assert set(selected) - set(baseline) == {'foxglove_bridge', 'world_viz'}
+    assert all(selected[name] == config for name, config in baseline.items())
+    scene = baseline['vehicle_scene']
+    assert (scene['package'], scene['executable']) == ('lhr_vehicle', 'vehicle_scene')
+    # The driver is off unless asked for (#449). No sim clock: the node reads
+    # no time, and processing /clock at 600 Hz cost it half a core.
+    show = driver == 'true'
+    assert list(scene['parameters']) == [{'show_driver': show}]
+    assert type(scene['parameters'][0]['show_driver']) is bool
+    assert scene.get('remappings', []) == []
+    from lhr_vehicle.vehicle_scene_node import VehicleSceneNode
+    rclpy.init(args=['--ros-args', '-p', f'show_driver:={str(show).lower()}'])
+    node = VehicleSceneNode()
+    try:
+        assert node.get_parameter('use_sim_time').value is False
+        assert node.get_parameter('show_driver').value is show
+        publishers = dict(node.get_publisher_names_and_types_by_node('vehicle_scene', '/'))
+        assert publishers['/lhr/vehicle/scene'] == ['foxglove_msgs/msg/SceneUpdate']
+        assert publishers['/tf'] == ['tf2_msgs/msg/TFMessage']
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
 
 def test_foxglove_rejects_misspelled_boolean():

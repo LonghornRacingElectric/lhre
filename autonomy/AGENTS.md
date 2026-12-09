@@ -28,12 +28,17 @@ nothing here. Do not add `BUILD.bazel` files.
   teams which PRs are ours. It also makes CodeRabbit skip the PR.
   `.coderabbit.yaml` at the repo root sets this, and it also ignores
   `autonomy/` files.
-- Every demo script needs a ROS install. `rviz_demo.sh` and a default
-  `run_gazebo_demo.sh` (Gazebo GUI plus RViz) also need a display. Do not
-  run those in CI or from a headless agent. `run_demo.sh` opens no window.
-  Headless runs use `scripts/run_headless.sh` (kinematic) or
-  `run_gazebo_demo.sh gui:=false rviz:=false`. The second needs Gazebo,
-  which CI does not install.
+- Every demo script needs a ROS install. A default `run_gazebo_demo.sh`
+  opens the Gazebo GUI, which needs a display. Do not run it that way in CI
+  or from a headless agent. `run_demo.sh` opens no window. Headless runs use
+  `scripts/run_headless.sh` (kinematic) or `run_gazebo_demo.sh gui:=false`.
+  The second needs Gazebo, which CI does not install.
+- Foxglove is the only viewer
+  ([ADR-036](../docs/architecture/036-foxglove-only-viewer.md)). Do not add
+  RViz configs, nodes or arguments. Put new panels in the master layout
+  ([ros2/foxglove](ros2/foxglove/README.md#master-layout)).
+  `run_gazebo_demo.sh` starts `foxglove_bridge` by default, which needs no
+  display; the launch files leave it off unless `foxglove:=true`.
 - Without a ROS install (any Windows machine, most agents) you can edit and
   reason about the code but cannot build or run it. Say so instead of
   claiming a change was verified.

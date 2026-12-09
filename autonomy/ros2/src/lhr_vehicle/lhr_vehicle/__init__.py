@@ -17,6 +17,7 @@ from typing import Optional, Tuple
 import yaml
 
 CONFIG_NAME = 'vehicle.yaml'
+RECORD_QOS_NAME = 'record_qos.yaml'
 SCHEMA = 'lhr.vehicle.v1'
 
 Vec3 = Tuple[float, float, float]
@@ -129,8 +130,11 @@ class Vehicle:
     body_length_m: float
     body_width_m: float
     body_height_m: float
+    body_center_x_m: float
+    body_center_z_m: float
     chassis_z_m: float
     chassis_mass_kg: float
+    chassis_inertia_kg_m2: Vec3
     wheel_mass_kg: float
     max_steer_rad: float
     max_steer_rate_rad_s: float
@@ -151,19 +155,22 @@ class Vehicle:
     def half_track_m(self) -> float:
         return self.track_m / 2.0
 
+    @property
+    def body_front_x_m(self) -> float:
+        """Foremost point of the body box, ahead of base_link."""
+        return self.body_center_x_m + self.body_length_m / 2.0
 
-def _source_tree_config() -> Path:
-    return Path(__file__).resolve().parents[1] / 'config' / CONFIG_NAME
+    @property
+    def body_rear_x_m(self) -> float:
+        """Rearmost point of the body box, negative behind base_link."""
+        return self.body_center_x_m - self.body_length_m / 2.0
 
 
-def config_path() -> Path:
-    """
-    Locate vehicle.yaml.
+def _source_tree_config(name: str = CONFIG_NAME) -> Path:
+    return Path(__file__).resolve().parents[1] / 'config' / name
 
-    The installed copy when the package is built; the source-tree copy when
-    this module is imported straight from the checkout (the model generator
-    does that). Anything else is an error worth seeing, not a guess.
-    """
+
+def _config_file(name: str) -> Path:
     try:
         from ament_index_python.packages import (
             PackageNotFoundError, get_package_share_directory)
@@ -177,14 +184,36 @@ def config_path() -> Path:
 
     candidates = []
     if installed is not None:
-        candidates.append(installed / 'config' / CONFIG_NAME)
-    candidates.append(_source_tree_config())
+        candidates.append(installed / 'config' / name)
+    candidates.append(_source_tree_config(name))
     for candidate in candidates:
         if candidate.exists():
             return candidate
     raise FileNotFoundError(
-        f'{CONFIG_NAME} not found; looked in: '
+        f'{name} not found; looked in: '
         + ', '.join(str(c) for c in candidates))
+
+
+def config_path() -> Path:
+    """
+    Locate vehicle.yaml.
+
+    The installed copy when the package is built; the source-tree copy when
+    this module is imported straight from the checkout (the model generator
+    does that). Anything else is an error worth seeing, not a guess.
+    """
+    return _config_file(CONFIG_NAME)
+
+
+def record_qos_path() -> Path:
+    """
+    Locate record_qos.yaml, the QoS overrides for ``ros2 bag record``.
+
+    It pins the latched car scene to transient local, so a recorder asks
+    for it rather than inferring the QoS from whoever publishes. Found the
+    same way as vehicle.yaml.
+    """
+    return _config_file(RECORD_QOS_NAME)
 
 
 def vehicle_sha256(path: Optional[Path] = None) -> str:
@@ -300,8 +329,11 @@ def load_vehicle(path: Optional[Path] = None) -> Vehicle:
         body_length_m=_number(geometry, 'geometry', 'body_length_m'),
         body_width_m=_number(geometry, 'geometry', 'body_width_m'),
         body_height_m=_number(geometry, 'geometry', 'body_height_m'),
+        body_center_x_m=_number(geometry, 'geometry', 'body_center_x_m'),
+        body_center_z_m=_number(geometry, 'geometry', 'body_center_z_m'),
         chassis_z_m=_number(geometry, 'geometry', 'chassis_z_m'),
         chassis_mass_kg=_number(mass, 'mass', 'chassis_kg'),
+        chassis_inertia_kg_m2=_three_numbers(mass, 'mass', 'chassis_inertia_kg_m2'),
         wheel_mass_kg=_number(mass, 'mass', 'wheel_kg'),
         max_steer_rad=_number(steering, 'steering', 'max_angle_rad'),
         max_steer_rate_rad_s=_number(steering, 'steering', 'max_rate_rad_s'),

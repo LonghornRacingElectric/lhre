@@ -61,8 +61,7 @@ def _yaw(q):
 
 def nose_m(vehicle):
     """Return how far the car's foremost point is ahead of base_link, as the world uses."""
-    return max(vehicle.chassis_center_x_m + vehicle.body_length_m / 2.0,
-               vehicle.wheelbase_m + vehicle.wheel_radius_m)
+    return max(vehicle.body_front_x_m, vehicle.wheelbase_m + vehicle.wheel_radius_m)
 
 
 class SkidpadPlanner(Node):

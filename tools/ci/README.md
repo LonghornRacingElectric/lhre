@@ -8,6 +8,31 @@ runbook: [hil/README.md](hil/README.md). `Changes` also runs
 `hil/route.py`, which sets its `autonomy_hil` output: whether that runner
 takes the job (runbook, "Automatic fallback").
 
+## `init_bobsim.sh`: fetch BobSim in CI
+
+Simulation fast checks, FourPost and Autonomy (colcon) in `ci.yml` need the
+BobSim submodule, and BobLib inside it. So do the scheduled `simulation.yml`
+and `simulation-next.yml`. They fetch it with `init_bobsim.sh`, not with
+`actions/checkout`'s `submodules` input. `init_bobsim.sh CMD [ARG...]` runs
+another command with the same access. `simulation-next.yml` uses it for
+`git fetch` and `make bump-bobsim`.
+
+On 2026-12-08 GitHub hid the BobDyn organization from signed-out users, so
+an anonymous clone of `github.com/BobDyn` fails. The script uses the
+`BOBDYN_READ_TOKEN` repository secret when it is set:
+
+- Git sends the token only for `github.com/BobDyn` URLs, and only in the
+  process that the script starts. The script sets git's configuration in
+  environment variables and writes no git config file, so the token does
+  not stay on a runner.
+- Without the secret, the clone is anonymous. Pull requests from forks get
+  no secrets, so they fail while BobDyn is hidden.
+
+The token needs read access to the contents of `BobDyn/BobSim` and
+`BobDyn/BobLib`, and nothing else. Use a fine-grained token or a GitHub App
+token. When BobDyn is visible again, delete the secret. The script then
+clones anonymously with no change to the workflow.
+
 ## `changes.py`: which jobs a change runs
 
 The `Changes` job lists the files a PR or push touches (renamed files' old

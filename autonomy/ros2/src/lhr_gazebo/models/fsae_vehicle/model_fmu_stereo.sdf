@@ -6,26 +6,309 @@
       <inertial>
         <mass>160.6</mass>
         <inertia>
-          <ixx>14.2198</ixx>
-          <iyy>65.6118</iyy>
-          <izz>78.1587</izz>
+          <ixx>10.39</ixx>
+          <iyy>55.98</iyy>
+          <izz>56.75</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>
         </inertia>
       </inertial>
-      <visual name="body_visual">
-        <pose>-0.0678 -0.0194 0.0 0 0 0</pose>
+      <visual name="orion_body">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
         <geometry>
           <mesh>
-            <uri>model://fsae_vehicle/meshes/carBody.stl</uri>
-            <scale>1.6462 1.6462 1.6462</scale>
+            <uri>model://fsae_vehicle/orion/body.glb</uri>
           </mesh>
         </geometry>
-        <material>
-          <ambient>0.8 0.3 0.0 1</ambient>
-          <diffuse>0.8 0.3 0.0 1</diffuse>
-        </material>
+      </visual>
+      <visual name="orion_upright_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upright_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_wheel_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/wheel_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upright_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upright_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_wheel_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/wheel_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upright_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upright_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_wheel_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/wheel_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upright_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upright_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_wheel_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/wheel_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upper_arm_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_tie_rod_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/tie_rod_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_fl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_fl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upper_arm_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_tie_rod_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/tie_rod_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_fr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_fr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upper_arm_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_toe_link_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/toe_link_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_rl">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_rl.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_upper_arm_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/upper_arm_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_lower_arm_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/lower_arm_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_pushrod_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/pushrod_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_rocker_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/rocker_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_toe_link_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/toe_link_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_rr.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="orion_damper_shaft_rr">
+        <pose>0.7747 0 -0.35 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://fsae_vehicle/orion/damper_shaft_rr.glb</uri>
+          </mesh>
+        </geometry>
       </visual>
       <sensor name="lidar" type="gpu_lidar">
         <pose>-0.1657 0 0.71 3.14159265359 0.1221730476 0</pose>
@@ -165,19 +448,6 @@
           <iyz>0</iyz>
         </inertia>
       </inertial>
-      <visual name="visual">
-        <pose>-0.6033 -0.2045 -0.6237 1.5708 0 0</pose>
-        <geometry>
-          <mesh>
-            <uri>model://fsae_vehicle/meshes/carTire.stl</uri>
-            <scale>2.2188 2.2188 2.2188</scale>
-          </mesh>
-        </geometry>
-        <material>
-          <ambient>0.15 0.15 0.15 1</ambient>
-          <diffuse>0.15 0.15 0.15 1</diffuse>
-        </material>
-      </visual>
     </link>
     <joint name="front_left_wheel_joint" type="fixed">
       <parent>front_left_steering</parent>
@@ -214,19 +484,6 @@
           <iyz>0</iyz>
         </inertia>
       </inertial>
-      <visual name="visual">
-        <pose>-0.6033 -0.2045 -0.6237 1.5708 0 0</pose>
-        <geometry>
-          <mesh>
-            <uri>model://fsae_vehicle/meshes/carTire.stl</uri>
-            <scale>2.2188 2.2188 2.2188</scale>
-          </mesh>
-        </geometry>
-        <material>
-          <ambient>0.15 0.15 0.15 1</ambient>
-          <diffuse>0.15 0.15 0.15 1</diffuse>
-        </material>
-      </visual>
     </link>
     <joint name="front_right_wheel_joint" type="fixed">
       <parent>front_right_steering</parent>
@@ -245,19 +502,6 @@
           <iyz>0</iyz>
         </inertia>
       </inertial>
-      <visual name="visual">
-        <pose>-0.6033 -0.2045 -0.6237 1.5708 0 0</pose>
-        <geometry>
-          <mesh>
-            <uri>model://fsae_vehicle/meshes/carTire.stl</uri>
-            <scale>2.2188 2.2188 2.2188</scale>
-          </mesh>
-        </geometry>
-        <material>
-          <ambient>0.15 0.15 0.15 1</ambient>
-          <diffuse>0.15 0.15 0.15 1</diffuse>
-        </material>
-      </visual>
     </link>
     <joint name="rear_left_wheel_joint" type="fixed">
       <parent>chassis</parent>
@@ -276,19 +520,6 @@
           <iyz>0</iyz>
         </inertia>
       </inertial>
-      <visual name="visual">
-        <pose>-0.6033 -0.2045 -0.6237 1.5708 0 0</pose>
-        <geometry>
-          <mesh>
-            <uri>model://fsae_vehicle/meshes/carTire.stl</uri>
-            <scale>2.2188 2.2188 2.2188</scale>
-          </mesh>
-        </geometry>
-        <material>
-          <ambient>0.15 0.15 0.15 1</ambient>
-          <diffuse>0.15 0.15 0.15 1</diffuse>
-        </material>
-      </visual>
     </link>
     <joint name="rear_right_wheel_joint" type="fixed">
       <parent>chassis</parent>
