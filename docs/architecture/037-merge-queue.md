@@ -34,8 +34,8 @@ queue squashes every PR, whatever method the PR names.
 ### CI in the queue
 
 `ci.yml` runs on `merge_group` (`types: [checks_requested]`). A queue run
-is path-gated like a PR run. These expressions changed or were checked for
-the new event:
+is path-gated like a PR run. This table gives what each event-dependent
+part of `ci.yml` does in a queue run:
 
 | Where | In a queue run |
 | ----- | -------------- |
@@ -62,7 +62,9 @@ checks a direct merge by an admin, which skips the queue.
 `tools/ci/changes.py` names the events that can skip a job:
 `PATH_GATED_EVENTS = {"pull_request", "push", "merge_group"}`. Any other
 event runs every area, even when it gets a file list. A new trigger in
-`ci.yml` skips nothing until it is added there, with a test.
+`ci.yml` skips nothing until someone adds it there, with a test.
+`changes_test.py` reads `ci.yml` and fails on a trigger that is neither
+path-gated nor in its run-everything list.
 
 Path gating in the queue is safe only with the `ALLGREEN` grouping. An area
 outside the file list is the same as in the merge group's parent commit.
