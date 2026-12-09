@@ -1,0 +1,36 @@
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+
+# hil-mode runs on hil with the host's python3 (setup.sh installs it); this
+# library is only here so the test can import it.
+py_library(
+    name = "hil_mode",
+    srcs = ["hil_mode.py"],
+    visibility = ["//visibility:private"],
+)
+
+# route.py runs in CI's Changes job with the runner's python3, outside Bazel.
+py_library(
+    name = "route",
+    srcs = ["route.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "hil_test",
+    size = "small",
+    srcs = ["hil_test.py"],
+    data = [
+        "ci.Dockerfile",
+        "ci.slice",
+        "daemon.json",
+        "egress.nft",
+        "runner-manager.conf",
+        "setup.sh",
+        "//.github/workflows:ci.yml",
+    ],
+    deps = [
+        ":hil_mode",
+        ":route",
+        "@lhre_pypi//bazel_runfiles",
+    ],
+)

@@ -230,13 +230,24 @@ Dependencies are installed from each package's `package.xml` with `rosdep`,
 so declare new ones there. Gazebo (`ros_gz_*`) is skipped in CI since
 nothing there launches a simulator.
 
+The job runs on a self-hosted runner on hil, in an image built from the
+same `ros:jazzy-ros-base` with the dependencies already installed and with
+ccache, so most of a run is the tests themselves. Fork PRs, and every run
+while hil is down, use GitHub's runner and the plain image. A dependency
+you add is still installed at run time on hil until the image is rebuilt.
+The [runbook](../../tools/ci/hil/README.md) covers where a run goes, how to
+share hil with sims (`hil-mode`) and how to rebuild the image.
+
 The image is pinned by digest, so an upstream rebuild of
 `ros:jazzy-ros-base` never changes a PR's result on its own. To move to a
 newer image, read the current digest of the `jazzy-ros-base` tag on
 [Docker Hub](https://hub.docker.com/_/ros/tags?name=jazzy-ros-base),
-replace the `@sha256:` in the job's `container:` line, and land that alone
-so a break points at the image. `apt-get` and `rosdep update` still fetch
-at run time, so the package versions inside the image can still move.
+replace the `@sha256:` in the job's `container:` line and in
+[`tools/ci/hil/ci.Dockerfile`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/ci.Dockerfile)
+(a test checks they match), rebuild hil's image under a new tag (runbook),
+and land that alone so a break points at the image. `apt-get` and
+`rosdep update` still fetch at run time, so the package versions inside the
+image can still move.
 
 The ament linters are stricter than plain flake8. What trips people up:
 
