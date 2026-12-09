@@ -211,8 +211,8 @@ ros2 param set /lidar_sim mount_z_m 1.20
 ```
 
 The next frame is cast from the new pose and the `lidar` frame moves
-with it. In Foxglove the parameter panel in
-[`foxglove/lhr_sim.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/foxglove/lhr_sim.json)
+with it. In Foxglove, the parameter panel on the
+[master layout's Perception tab](../../foxglove/README.md#the-kinematic-demo)
 does the same thing with a text box, against a live stack
 (`foxglove:=true`), which is the point: no bag, no relaunch.
 

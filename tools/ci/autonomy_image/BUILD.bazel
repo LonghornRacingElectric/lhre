@@ -1,0 +1,27 @@
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+
+# autonomy-image.yml runs compressed_size.py with the runner's python3,
+# outside Bazel. This library is only here so the test can import it.
+py_library(
+    name = "compressed_size",
+    srcs = ["compressed_size.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "image_test",
+    size = "small",
+    srcs = ["image_test.py"],
+    data = [
+        "Dockerfile",
+        "Dockerfile.dockerignore",
+        "README.md",
+        "install_deps.sh",
+        "//.github/workflows:autonomy-image.yml",
+        "//.github/workflows:ci.yml",
+    ],
+    deps = [
+        ":compressed_size",
+        "@lhre_pypi//bazel_runfiles",
+    ],
+)

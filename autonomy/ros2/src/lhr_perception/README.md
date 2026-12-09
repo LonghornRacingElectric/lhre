@@ -52,6 +52,10 @@ The car exclusion drops every point in a box around `base_link`: from
 [body box](../lhr_vehicle/README.md#body-box) (2.80 m ahead), and 0.12 m
 past the outside of the wheels on each side. The Mid-360 sees most of the
 car, nose and front wing included, so the box must reach the real nose.
+`car_box()` in `lidar_cone_detector.py` computes the box from
+`vehicle.yaml`. The live sensor bench's scorer
+([bench kit](../../../testing/2026-12-06-bench-session/README.md)) reads the
+same function, so it skips the taped cones that the detector drops.
 
 `/lhr/sensor/cones_detected` is a reliable, transient-local `MarkerArray`.
 Markers use frame `map` and IDs assigned by the detector. LiDAR measures no

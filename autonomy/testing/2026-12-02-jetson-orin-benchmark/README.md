@@ -1,3 +1,15 @@
+---
+campaign:
+  question: >-
+    Does the gate pass on the car computer with the ARM FMU, and what do 30 W
+    and the Python LiDAR detector cost?
+  status: >-
+    Gate 21/21 with the FMU at MAXN (0.10x) and with Gazebo at MAXN (0.47x)
+    and 30 W (0.29x). The Python detector keeps 81 to 99% of Mid-360 scans at
+    MAXN, 69 to 83% at 30 W. 30 W needed a boot-order fix after the JetPack
+    install
+  data: On jet-sone, upload pending
+---
 # Jetson AGX Orin benchmark, 2026-12-02
 
 ## Question

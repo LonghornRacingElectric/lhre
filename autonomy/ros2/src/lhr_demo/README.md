@@ -193,18 +193,23 @@ ros2 launch lhr_demo mvs_demo.launch.py foxglove:=true enable_metrics:=false
 The cost is that no metrics row is written, so an indefinite run tells
 you nothing comparable. That is the trade: watch the car, or score it.
 
-Either way, load the shared layout from
-[`foxglove/lhr_sim.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/foxglove/lhr_sim.json)
-so everyone is looking at the same panels. A layout kept only in a
-personal Foxglove install means two people debugging the same bag see
-different things.
+Either way, load the shared
+[master layout](../../foxglove/README.md#the-kinematic-demo),
+`foxglove/lhr_master.json`, so everyone is looking at the same panels. A
+layout kept only in a personal Foxglove install means two people
+debugging the same bag see different things. The demo feeds its Drive and
+Perception tabs, and the parameter panel on the Perception tab moves the
+mount.
 
-Its structure is checked against a real Foxglove export, and
-`./scripts/check_layout.sh <bag>` verifies that every topic and frame it
-names exists in a recording. How the app *renders* it is still
-unconfirmed, because that cannot be tested from here. If a panel is
-empty after `check_layout.sh` passes, fix the layout in the app and
-re-export over the file.
+`./scripts/check_layout.sh <bag> Drive Perception` lists the topics and
+frames of each panel on those tabs that a recording does not have, and
+fails when a panel has no topic at all. On a `record:=true lidar:=true`
+bag it names four panels that the demo never feeds: the two ZED images,
+the color classifier labels and Safety, which the demo does not record.
+Any other panel in that list has lost its topic. How the app *renders* the layout
+is still unconfirmed, because that cannot be tested from here. If a panel
+is empty but `check_layout.sh` finds its topics, fix the layout in the
+app and re-export over the file.
 
 Note that `lidar:=true` (or `perception:=lidar`) is what publishes the
 `base_link -> lidar` transform. Without it a recorded cloud has no frame

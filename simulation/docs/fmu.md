@@ -62,6 +62,39 @@ Output includes:
 - `provenance.json`, schema `lhre.fmu.v1`, with artifact, canonical vehicle,
   tire, generated-record and wrapper hashes plus BobSim and BobLib commits.
 
+### Build for ARM (the Orin)
+
+`make fmu` builds for the CPU of the machine that runs it. Docker runs the
+image for the host's architecture, so on an aarch64 host such as the Jetson
+AGX Orin (jet-sone) the same command gives an aarch64 FMU. There is no cross
+build. To get the Orin's artifact, run the build on the Orin or another arm64
+Linux host:
+
+```bash
+make -C simulation fmu
+```
+
+An x86 and an aarch64 artifact with the same pins differ only in the native
+library. FMI 2.0 has no platform name for 64-bit ARM, so both keep it at
+`binaries/linux64/OrionFMI.so`, and `provenance.json` does not record the
+architecture. Keep the two in directories named for their architecture, for
+example `fmu-artifacts/<date>-aarch64` and `fmu-artifacts/<date>-x86_64`.
+Check the library before you use an artifact:
+
+```bash
+unzip -p simulation/out/fmu/OrionFMI.fmu binaries/linux64/OrionFMI.so > /tmp/OrionFMI.so
+file /tmp/OrionFMI.so   # "ARM aarch64" on the Orin, "x86-64" on a PC
+```
+
+A library for the wrong CPU fails when the plant opens it.
+
+The first aarch64 build was on 12/2 at main `1bda4219` (BobSim `999dc84`,
+BobLib `2935955`). It passed 109 of 110 `lhr_sim_fmu` tests. The one failure
+is the known pull-away failure, the same as on x86. The gate with
+`plant:=fmu` passed 21 of 21 runs on the Orin at MAXN, at 0.10x real time
+([Orin benchmark](../../autonomy/testing/2026-12-02-jetson-orin-benchmark/README.md)).
+After a pin change, rebuild the Orin's artifact on the Orin, as on x86.
+
 The loader checks identities before executing native code. An old
 `VehicleSim.fmu` cannot be substituted: it has a different public interface
 and may retain the built-in controller. Rebuild after vehicle, tire or

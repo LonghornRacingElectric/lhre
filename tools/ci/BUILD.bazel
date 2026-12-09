@@ -12,5 +12,9 @@ py_test(
     name = "changes_test",
     size = "small",
     srcs = ["changes_test.py"],
-    deps = [":changes"],
+    data = ["//.github/workflows:ci.yml"],
+    deps = [
+        ":changes",
+        "@lhre_pypi//bazel_runfiles",
+    ],
 )
