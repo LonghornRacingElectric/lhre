@@ -91,9 +91,9 @@ def test_read_table_parses_csvlib_output(tmp_path):
 
 def test_read_table_parses_openmodelica_quoted_headers(tmp_path):
     path = tmp_path / "BobLib.Experiments.Standards.VehicleSim_res.csv"
-    path.write_text('"time","accY","vcu.driveTorqueCmd"\n0,0,1\n0.5,2.5,3\n', encoding="utf-8")
+    path.write_text('"time","accY","chassis.vx"\n0,0,1\n0.5,2.5,3\n', encoding="utf-8")
     table = read_table(path)
-    assert list(table) == ["time", "accY", "vcu.driveTorqueCmd"]
+    assert list(table) == ["time", "accY", "chassis.vx"]
     assert table["accY"][1] == 2.5
 
 
