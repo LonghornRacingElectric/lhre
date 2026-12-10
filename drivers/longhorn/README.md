@@ -41,8 +41,10 @@ Each module is its own target so boards pull in only what they use:
   one console for that token through the stream's RX observer or the
   shell's byte hook, and raises a bootloader request flag.
 - `//drivers/longhorn:can_inbox` — `longhorn::CanInbox`, an ISR-to-task
-  queue for classic CAN frames. `longhorn::RxSlot<Message>` holds the
-  latest decoded message with its age.
+  queue for classic CAN frames. `CanInbox::Attach` takes an optional
+  `AcceptFn` predicate (`bool (*)(uint32_t)`) that discards unsubscribed
+  and extended frames before queueing without incrementing `dropped()`.
+  `longhorn::RxSlot<Message>` holds the latest decoded message with its age.
 - `//drivers/longhorn:period` — `longhorn::PeriodMs<Message>()`, a spec
   message's transmit period in ms.
 - `//drivers/longhorn:debounce` — `Debouncer`, `EdgeButton` (no press edge
