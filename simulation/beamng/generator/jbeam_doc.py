@@ -73,6 +73,11 @@ def _beam_row(beam):
                 "beamLimitSpring": beam.spring, "beamLimitDamp": 2 * 0.3 * math.sqrt(beam.spring * 1.0),
                 "longBoundRange": travel, "shortBoundRange": travel, "boundZone": 0.01,
                 "beamLimitDampRebound": 0, "dampCutoffHz": 500, **common}
+    elif k == "steerstop":
+        opts = {"beamType": "|BOUNDED", "beamLongBound": 1, "beamShortBound": 1, "beamSpring": 0, "beamDamp": 0,
+                "beamLimitSpring": beam.spring, "beamLimitDamp": beam.options["limit_damp"],
+                "longBoundRange": beam.options["long_range"], "shortBoundRange": beam.options["short_range"],
+                "boundZone": b.STEER_STOP_ZONE, "beamLimitDampRebound": 0, "dampCutoffHz": b.DAMPER_CUTOFF_HZ, **common}
     else:
         raise ValueError(k)
     return [beam.a, beam.b, clean(opts)]
@@ -104,8 +109,7 @@ def _torsionbars(derived):
 
 
 def _brake_torques(car, derived):
-    mu = max(t["mu_nominal"] for t in derived["tire"].values())
-    total = mu * derived["frame"]["total_mass"] * b.GRAVITY * car.axles["front"].wheel_radius * b.BRAKE_MU_MARGIN
+    total = b.BRAKE_TORQUE_TOTAL
     return {"front": total * car.brake_front_bias / 2, "rear": total * (1 - car.brake_front_bias) / 2}
 
 
@@ -160,23 +164,35 @@ def _wheels_section(car, derived):
     rows += [{k: clean(v)} for k, v in wheel_options(derived).items()]
     brakes = _brake_torques(car, derived)
     for c, (axle, side) in CORNERS.items():
+        # The brake torque reacts on the arm node and the axle nodes. The back node lies in the wheel's centre
+        # plane at axle height, so the reaction is a vertical couple. On the tie-rod end, 10 mm inboard of the
+        # kingpin and 59 mm inboard of the axle centre, the same couple twisted the upright about the kingpin.
         rows.append([WHEEL_NAMES[c], f"lhr_orion_hub_{c}", f"lhr_orion_tire_{c}", f"ax1_{c}", f"ax2_{c}", 9999,
-                     f"to_{c}", 1 if side < 0 else -1,
+                     f"ub_{c}", 1 if side < 0 else -1,
                      clean({"brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
+                            "brakeSpring": b.BRAKE_SPRING,
                             "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}"})])
     return rows
 
 
-def _torque_curve(car):
-    pt = car.data["powertrain"]
-    peak = min(float(pt["pMotor"]["T_peak"]), float(pt["pVCU"]["tau_max"]))
-    power = min(float(pt["pVCU"]["P_max_mot"]), float(pt["pInverter"]["P_max_mot"]), float(pt["pMotor"]["P_mech_peak"]))
-    rpm_max = float(pt["pMotor"]["rpm_max_peak"])
-    rows = [["rpm", "torque"]]
-    for rpm in range(0, int(rpm_max) + 1, 250):
+def torque_curve():
+    """The motor torque limit against rpm: the VCU torque map, the VCU power limit and the inverter speed clamp."""
+    vcu = json.loads(b.VCU_FILE.read_text(encoding="utf-8"))
+    tmap, clamp_ = vcu["torque_map"], vcu["inverter_speed_clamp"]
+    power = float(vcu["power_limit"]["watts"])
+    points = []
+    for rpm in range(0, int(tmap["rpm"][-1]) + 1, 100):
+        torque = float(np.interp(rpm, tmap["rpm"], tmap["torque_nm"]))
         w = rpm * 2 * math.pi / 60
-        rows.append([rpm, sig(min(peak, power / w) if w > 0 else peak)])
-    return rows, peak, power, rpm_max
+        points.append((rpm, min(torque, power / w) if w > 0 else torque))
+    points += [(float(r), float(t)) for r, t in zip(clamp_["rpm"][1:], clamp_["torque_nm"][1:], strict=True)]
+    return points, power
+
+
+def _torque_curve(car):
+    points, power = torque_curve()
+    rows = [["rpm", "torque"]] + [[int(rpm), sig(t)] for rpm, t in points]
+    return rows, max(t for _, t in points), power, points[-1][0]
 
 
 def _powertrain(car, nodes, derived):
@@ -185,6 +201,7 @@ def _powertrain(car, nodes, derived):
         raise ValueError(f"powertrain {pt['implementation']!r} is not supported")
     dl = pt["pDriveline"]
     curve, peak, power, rpm_max = _torque_curve(car)
+    regen = json.loads(b.VCU_FILE.read_text(encoding="utf-8"))["regen"]["enabled"]
     mounts = derived["frame"]["mount_nodes"]
     near = [n for kind in ("motor", "differential") for n in mounts.get(kind, [])]
     centre = np.mean([nodes[n].pos for n in near], axis=0)
@@ -192,8 +209,10 @@ def _powertrain(car, nodes, derived):
     diff = {"diffType": "lsd" if dl["diff_use_lsd"] else "open", "gearRatio": dl["finalDriveRatio"],
             "uiName": "Rear Differential", "defaultVirtualInertia": 0.25, "friction": 0.5}
     if dl["diff_use_lsd"]:
-        diff.update(lsdPreload=dl["diff_T_preload"], lsdLockCoef=dl["diff_lockFractionAccel"],
-                    lsdRevLockCoef=dl["diff_lockFractionDecel"])
+        # BobLib's clutch holds preload + fraction * |input torque| / 2. The game's LSD holds
+        # preload + lsdLockCoef * |input torque|, so the coefficient is half the vehicle.yml fraction.
+        diff.update(lsdPreload=dl["diff_T_preload"], lsdLockCoef=dl["diff_lockFractionAccel"] / 2,
+                    lsdRevLockCoef=dl["diff_lockFractionDecel"] / 2)
     section = {
         "powertrain": [
             ["type", "name", "inputName", "inputIndex"],
@@ -206,7 +225,10 @@ def _powertrain(car, nodes, derived):
         ],
         "mainMotor": clean({
             "torque": curve, "maxRPM": rpm_max,
-            "maxRegenPower": power / 1000.0, "maxRegenTorque": float(pt["pVCU"]["regenTorqueLimit"]),
+            # Competition Orion had regen off. The game blends regen into the brake pedal on the rear axle,
+            # which moves brake torque to the rear.
+            "maxRegenPower": 0.0 if not regen else float(pt["pVCU"]["P_max_mot"]) / 1000.0,
+            "maxRegenTorque": 0.0 if not regen else float(pt["pVCU"]["regenTorqueLimit"]),
             "inertia": float(pt["pMotor"]["rotorJ"]), "friction": 0.5, "dynamicFriction": 0.0002,
             "electricalEfficiency": float(pt["pMotor"]["eta_mot"]),
             "torqueReactionNodes:": reaction, "energyStorage": "mainBattery", "uiName": "Motor",
@@ -234,7 +256,9 @@ def _triangles(nodes, frame_names):
     p = np.array([nodes[n].pos for n in frame_names])
     hull = ConvexHull(p)
     centre = p.mean(axis=0)
-    rows = [["id1:", "id2:", "id3:"], {"dragCoef": 0}, {"triangleType": "NORMALTYPE"}]
+    # The aero map supplies all drag and lift. The game gives each triangle drag and lift of its own unless they are
+    # zero. liftCoef defaults to dragCoef, but a bodywork shell may set dragCoef later, so all three stay explicit.
+    rows = [["id1:", "id2:", "id3:"], {"dragCoef": 0, "liftCoef": 0, "skinDragCoef": 0}, {"triangleType": "NORMALTYPE"}]
     out = []
     for simplex in hull.simplices:
         i, j, k = (int(x) for x in simplex)

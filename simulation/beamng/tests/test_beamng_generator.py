@@ -551,3 +551,206 @@ def test_chassis_option_puts_the_body_on_the_frame(tmp_path, frame_model):
     assert cli.main(["--out", str(tmp_path / "mod"), "--no-meshes", "--chassis", "frame"]) == 0
     doc = json.loads((tmp_path / "mod" / JBEAM).read_text(encoding="utf-8"))[VEHICLE]
     assert _groups(doc)[b.CHASSIS_GROUP] == set(frame_model.derived["frame_nodes"])
+
+
+# Round 4: driver abuse. Each test pins one fix for what a driver saw in the game.
+
+
+def _vcu():
+    return json.loads(b.VCU_FILE.read_text(encoding="utf-8"))
+
+
+def test_motor_curve_is_the_competition_vcu_map_with_the_power_limit(doc):
+    vcu = _vcu()
+    assert vcu["source"]["commit"] == "b513a5a"
+    tmap, power = vcu["torque_map"], vcu["power_limit"]["watts"]
+    assert power == 70000
+    motor = doc["mainMotor"]
+    curve = {int(r): t for r, t in motor["torque"][1:]}
+    for rpm, torque in zip(tmap["rpm"], tmap["torque_nm"], strict=True):
+        w = rpm * 2 * math.pi / 60
+        assert curve[rpm] == pytest.approx(min(torque, power / w) if w else torque, rel=1e-3)
+    assert max(t * r * 2 * math.pi / 60 for r, t in curve.items()) <= power * (1 + 1e-6)
+    assert curve[6000] == pytest.approx(103.0)
+
+
+def test_inverter_clamps_motor_speed_just_past_6000_rpm(doc):
+    motor = doc["mainMotor"]
+    curve = {int(r): t for r, t in motor["torque"][1:]}
+    assert max(curve) == motor["maxRPM"] <= 6200
+    assert curve[6100] <= 0.15 * curve[6000]
+    assert curve[max(curve)] == 0
+
+
+def test_regen_is_off_as_on_competition_orion(doc):
+    assert _vcu()["regen"]["enabled"] is False
+    assert doc["mainMotor"]["maxRegenTorque"] == 0 and doc["mainMotor"]["maxRegenPower"] == 0
+
+
+def test_brake_torque_is_bobsims_limit_split_by_the_bias(model, doc):
+    # BobLib's VCURecord.mechanicalBrakeTorqueLimit, as BobSim uses it when vehicle.yml gives none.
+    torque = {row["name"]: opts["brakeTorque"] for row, opts in _rows(doc["pressureWheels"])}
+    bias = model.car.brake_front_bias
+    assert torque["FL"] == torque["FR"] == pytest.approx(1500.0 * bias / 2)
+    assert torque["RL"] == torque["RR"] == pytest.approx(1500.0 * (1 - bias) / 2)
+    assert sum(torque.values()) == pytest.approx(1500.0)
+
+
+def test_brake_reaction_is_a_pure_couple_about_the_axle(model, doc):
+    # The game reacts the brake torque as a force on the arm node and half the opposite force on each axle node.
+    # With the arm node off the wheel's centre plane, the forces also made a yaw couple. On the tie-rod end that
+    # was about 320 N m about the kingpin under full front braking.
+    nodes = model.nodes
+    for row, opts in _rows(doc["pressureWheels"]):
+        a1, a2, arm = (nodes[row[k]].pos for k in ("node1:", "node2:", "nodeArm:"))
+        axis = (a2 - a1) / np.linalg.norm(a2 - a1)
+        mid = 0.5 * (a1 + a2)
+        r = (arm - mid) - axis * float(axis @ (arm - mid))
+        d = float(np.linalg.norm(r))
+        force = np.cross(axis, r / d) * opts["brakeTorque"] / d
+        couple = np.cross(arm - mid, force)
+        assert float(couple @ axis) == pytest.approx(opts["brakeTorque"], rel=1e-6)
+        off_axis = couple - axis * float(couple @ axis)
+        assert float(np.linalg.norm(off_axis)) < 0.01 * opts["brakeTorque"], row["name"]
+
+
+def test_lsd_matches_the_boblib_clutch_law(model, doc):
+    # BobLib holds preload + fraction * |T_in| / 2. The game holds lsdPreload + lsdLockCoef * |T_in|.
+    dl = model.car.data["powertrain"]["pDriveline"]
+    (diff,) = [r[4] for r in doc["powertrain"][1:] if r[0] == "differential"]
+    assert diff["diffType"] == "lsd"
+    assert diff["lsdPreload"] == dl["diff_T_preload"]
+    assert diff["lsdLockCoef"] == pytest.approx(dl["diff_lockFractionAccel"] / 2)
+    assert diff["lsdRevLockCoef"] == pytest.approx(dl["diff_lockFractionDecel"] / 2)
+
+
+def test_collision_triangles_add_no_drag_or_lift(doc):
+    # The aero map gives all of it. The game gives a triangle drag and lift unless both are zero.
+    rows = _rows(doc["triangles"])
+    assert rows
+    for _, opts in rows:
+        assert opts["dragCoef"] == 0 and opts["liftCoef"] == 0 and opts["skinDragCoef"] == 0
+
+
+def _steer_stops(model):
+    return {x.a.split("_")[1]: x for x in model.beams if x.kind == "steerstop"}
+
+
+def test_each_front_wheel_has_a_steer_stop_just_past_the_lock(model, doc):
+    stops = _steer_stops(model)
+    assert set(stops) == {c for c, (axle, _) in CORNERS.items() if axle == "front"}
+    steer = model.derived["steering"]
+    margin = math.radians(b.STEER_STOP_MARGIN_DEG)
+    for c, stop in stops.items():
+        side = CORNERS[c][1]
+        left, right = (steer["inner_angle"], steer["outer_angle"]) if side > 0 else (steer["outer_angle"], steer["inner_angle"])
+        d0 = b.steer_stop_length(model.nodes, c, 0.0)
+        angles = np.linspace(-(right + 2 * margin), left + 2 * margin, 200)
+        lengths = [b.steer_stop_length(model.nodes, c, a) for a in angles]
+        steps = np.diff(lengths)
+        assert np.all(steps > 0) or np.all(steps < 0), c
+        free = (d0 - stop.options["short_range"], d0 + stop.options["long_range"])
+        for a in (left, -right):
+            assert free[0] < b.steer_stop_length(model.nodes, c, a) < free[1], c
+        for a in (left + 2 * margin, -(right + 2 * margin)):
+            assert not free[0] < b.steer_stop_length(model.nodes, c, a) < free[1], c
+    beams = [o for r, o in _rows(doc["beams"]) if o.get("beamLimitSpring") == b.STEER_STOP_SPRING]
+    assert len(beams) == 2 and all(o["beamType"] == "|BOUNDED" and o["beamSpring"] == 0 for o in beams)
+
+
+def test_an_engaged_steer_stop_keeps_the_model_stable(model):
+    # The model ran at 3540 rad/s and exploded at 3849 rad/s.
+    from beamng.generator import statics
+    names = sorted(model.nodes)
+    kinds = tuple(sorted({x.kind for x in model.beams} - {"damper", "bumpstop"}))
+    k, index = statics._assemble(model.nodes, model.beams, names, kinds)
+    for n in names:
+        i = 3 * index[n]
+        k[i:i + 3, i:i + 3] += np.eye(3) * b._external_load(n)
+    m = np.repeat([model.nodes[n].mass for n in names], 3)
+    omega = math.sqrt(np.linalg.eigvalsh(k / np.sqrt(np.outer(m, m)))[-1])
+    assert omega < 3600
+
+
+def test_steer_stop_holds_the_peak_kingpin_moment_inside_lock_plus_3_deg(model):
+    # The peak moment about the kingpin: the tire's peak force at the contact patch on the larger of the scrub
+    # and the mechanical trail, plus a 25 mm pneumatic trail. The tie rod alone let the outer wheel run past the
+    # lock to the point where the steering arm lines up with the tie rod.
+    car, nodes = model.car, model.nodes
+    corner = b._suspension(car)["front"]["corner"]
+    steer = model.derived["steering"]
+    mu = max(t["mu_nominal"] for t in model.derived["tire"].values())
+    fz = 1.5 * model.derived["frame"]["total_mass"] * GRAVITY / 4
+    wc = corner_point(car, "fl", "wc")
+    patch = np.asarray(wc) - np.array([0.0, 0.0, car.axles["front"].wheel_radius])
+    up, down = nodes["uo_fl"].pos, nodes["lo_fl"].pos
+    k = (up - down) / np.linalg.norm(up - down)
+    arms = [abs(float(np.cross(patch - down, f) @ k)) for f in (np.array([1.0, 0, 0]), np.array([0, 1.0, 0]))]
+    moment = mu * fz * (max(arms) + 0.025)
+    hydro = next(x for x in model.beams if x.kind == "hydro" and x.b == "to_fl")
+    stop = _steer_stops(model)["fl"]
+    worst = 0.0
+    for lock, sign in ((steer["outer_angle"], -1), (steer["inner_angle"], 1)):
+        a = sign * (lock + math.radians(b.STEER_STOP_MARGIN_DEG))
+        h = 1e-4
+        lever_stop = abs(b.steer_stop_length(nodes, "fl", a + h) - b.steer_stop_length(nodes, "fl", a - h)) / (2 * h)
+        e = steer["tie_rod_extent"]
+        gain = abs(corner.steer_angle(sign * e + 1e-4) - corner.steer_angle(sign * e - 1e-4)) / 2e-4
+        stiffness = stop.spring * lever_stop ** 2 + hydro.spring / gain ** 2
+        worst = max(worst, b.STEER_STOP_MARGIN_DEG + math.degrees(moment / stiffness))
+    assert worst < 3.0
+
+
+def test_uprights_are_rigid_bodies_that_cannot_fold(model):
+    # Six nodes with a beam between each pair. At least four quadruples span half the largest volume, so no
+    # node lies near the plane of three others.
+    import itertools
+    names = ("uo", "lo", "to", "ub", "ax1", "ax2")
+    pairs = {frozenset((x.a, x.b)) for x in model.beams if x.kind == "upright"}
+    for c in CORNERS:
+        nodes = [f"{n}_{c}" for n in names]
+        assert all(frozenset(p) in pairs for p in itertools.combinations(nodes, 2)), c
+        vols = []
+        for q in itertools.combinations(nodes, 4):
+            p = [model.nodes[n].pos for n in q]
+            vols.append(abs(float(np.dot(p[1] - p[0], np.cross(p[2] - p[0], p[3] - p[0])))))
+        assert sum(v >= 0.5 * max(vols) for v in vols) >= 4, c
+
+
+def _rotate(p, a, axis, theta):
+    k = axis / np.linalg.norm(axis)
+    v = p - a
+    return a + v * math.cos(theta) + np.cross(k, v) * math.sin(theta) + k * float(k @ v) * (1 - math.cos(theta))
+
+
+def test_wishbone_pivot_links_keep_the_suspension_kinematics(model):
+    # The pivot points lie on the line through the inner pickups, so a ball joint that swings about that line
+    # keeps its distance to them.
+    nodes = model.nodes
+    links = {frozenset((x.a, x.b)) for x in model.beams if x.kind == "link"}
+    for c in CORNERS:
+        for arm, (fi, ai), joint in b.WISHBONES:
+            front, back, ball = nodes[f"{fi}_{c}"].pos, nodes[f"{ai}_{c}"].pos, nodes[f"{joint}_{c}"].pos
+            axis = front - back
+            for tag in ("fv", "av"):
+                pivot = nodes[f"{arm}{tag}_{c}"].pos
+                off = np.cross(pivot - back, axis / np.linalg.norm(axis))
+                assert float(np.linalg.norm(off)) < 1e-9, (c, arm, tag)
+                assert frozenset((f"{arm}{tag}_{c}", f"{joint}_{c}")) in links
+                for theta in (-0.15, 0.15):
+                    moved = _rotate(ball, back, axis, theta)
+                    assert np.linalg.norm(moved - pivot) == pytest.approx(np.linalg.norm(ball - pivot), abs=1e-12)
+            for k in (fi, ai):
+                assert frozenset((f"{k}_{c}", f"{joint}_{c}")) in links
+
+
+def test_ball_joints_are_stiff_fore_and_aft(model):
+    # With links to the pickups alone the ball joints moved 6.5 to 9.3 mm per kN fore and aft, and the front
+    # uprights pitched 30 to 40 deg under full braking in the game.
+    from beamng.generator import statics
+    chassis = {n for n, node in model.nodes.items() if node.role == "chassis"}
+    for c in CORNERS:
+        for joint in ("uo", "lo"):
+            name = f"{joint}_{c}"
+            u = statics.solve(model.nodes, model.beams, {name: np.array([1000.0, 0.0, 0.0])}, chassis)
+            assert abs(u[name][0]) * 1000 < 1.6, name

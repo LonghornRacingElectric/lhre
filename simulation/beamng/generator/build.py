@@ -10,6 +10,7 @@ from beamng.generator.kinematics import Corner, dihedral, unit
 from beamng.generator.model import CORNERS, GRAVITY, TIRE_DIR, corner_point, load_car, mirror, to_beamng
 from beamng.paths import BEAMNG, SIMULATION, VEHICLE
 
+VCU_FILE = BEAMNG / "generator" / "data" / "orion_vcu.json"
 MESH_SPEC = BEAMNG / "mesh" / "meshes.json"
 # Only the frame nodes carry the body meshes. The pickups move on their tabs, and a mesh mapped to them
 # bends: the rear wing ribs came through its skins.
@@ -30,15 +31,37 @@ TIRE_NODE_WEIGHT = 0.1
 HUB_NODE_WEIGHT = 0.055
 AXLE_HALF_SPAN = 0.09
 UPRIGHT_ARM = 0.07
+# Each wishbone pivots about the line through its two inner pickups. Besides its links to the pickups, each ball
+# joint has links to two points on that line, PIVOT_SPAN m ahead of and behind its foot on the line. A ball joint
+# keeps its distance to every point on the line, so the kinematics do not change. The pickups lie only 80 to
+# 100 mm from the foot, so the pickup links alone held the ball joint fore and aft at about 110 to 150 kN/m.
+# Under full braking that let the upright pitch 30 to 40 deg in the game. With the pivot links it is 5 to 7
+# times stiffer.
+PIVOT_SPAN = 0.3
+# The pivot points are light chassis nodes. Each hangs on its nearer pickup and PIVOT_MOUNTS carrier nodes. More
+# mass, more mounts or ties to all four pickups took budget from the core and pickup beams and cut the torsion.
+PIVOT_WEIGHT = 0.2
+PIVOT_MOUNTS = 3
+WISHBONES = (("u", ("ufi", "uai"), "uo"), ("l", ("lfi", "lai"), "lo"))
+PIVOT_NAMES = tuple(f"{arm}{tag}" for arm, _, _ in WISHBONES for tag in ("fv", "av"))
 # At the front, most of the upright and caliper mass sits on the steering arm and the back node, where the
 # steer path needs a stiffer budget. The same split at the rear made the rear toe move 1.1 deg per kN of side
 # force instead of 0.71, and the car spun under full throttle on a straight in 4 of 4 runs.
-UPRIGHT_SHARE = {"front": {"uo": 0.15, "lo": 0.15, "to": 0.40, "ub": 0.30},
+UPRIGHT_SHARE = {"front": {"uo": 0.15, "lo": 0.20, "to": 0.45, "ub": 0.20},
                  "rear": {"uo": 0.25, "lo": 0.25, "to": 0.25, "ub": 0.25}}
 ARB_LEVER_X = 0.25
 ARB_INSET_Y = 0.15
 WHEEL_TRAVEL = 0.045
 BUMP_STOP_FACTOR = 10.0
+# A rack has end stops. Without one, a front wheel pushed past the lock reached the point where the steering arm
+# and the tie rod line up, and turned round. The stop is a bounded beam from the tie-rod end to the lower rear
+# inner pickup. Its length changes 0.8 to 0.9 mm per deg at the locks, the most of any upright and pickup pair.
+STEER_STOP_NODES = ("to", "lai")
+STEER_STOP_MARGIN_DEG = 0.5
+STEER_STOP_SPRING = 2.0e6
+# The stop's spring builds up over this length in m. Stock cars use 0.01 to 0.05 m on suspension stops, but at
+# 0.85 mm per deg a 10 mm zone let the wheel turn 12 deg into the stop before it held.
+STEER_STOP_ZONE = 0.001
 # Frame nodes closer than this merge into one. It joins the bend pieces of the hoops.
 FRAME_MERGE = 0.05
 # A joint between two tubes that meet at less than this angle gets a beam across it.
@@ -62,7 +85,12 @@ CHASSIS_VARIANTS = {
 CHASSIS = "core"
 CORE_MOUNTS = 8
 TAB_MOUNTS = 4
-BRAKE_MU_MARGIN = 1.3
+# vehicle.yml sets only the brake bias. BobSim then takes the brake torque from BobLib's VCURecord default,
+# mechanicalBrakeTorqueLimit, for both axles together.
+BRAKE_TORQUE_TOTAL = 1500.0
+# The brake holds a stopped wheel with a torsion spring of brakeTorque * brakeSpring. The game's default of 10 let a
+# braked wheel wind 0.1 rad. Stock cars use 100 to 150.
+BRAKE_SPRING = 100.0
 PARKING_TORQUE = 150.0
 TIRE_PRESSURE_PSI = 12.0
 BATTERY_KWH = 6.0
@@ -201,6 +229,15 @@ def _add(nodes, name, pos, mass, groups, collision=True, role="chassis"):
     nodes[name] = Node(name, np.asarray(pos, float), float(mass), list(groups), collision, role)
 
 
+def pivot_points(front, back, joint):
+    """Two points on the wishbone pivot line, PIVOT_SPAN m ahead of and behind the ball joint's foot on it."""
+    axis = unit(front - back)
+    if axis[0] < 0:
+        axis = -axis
+    foot = back + axis * float(axis @ (joint - back))
+    return foot + axis * PIVOT_SPAN, foot - axis * PIVOT_SPAN
+
+
 def _corner_nodes(car, susp, nodes, pickup_weight):
     wheel_mass = _wheel_mass()
     for c, (axle_name, side) in CORNERS.items():
@@ -231,6 +268,9 @@ def _corner_nodes(car, susp, nodes, pickup_weight):
         _add(nodes, f"spr_{c}", p["bc_rod"], pickup_weight, [body])
         arb = susp[axle_name]["arb_axis"]
         _add(nodes, f"arb_{c}", arb if side > 0 else mirror(arb), pickup_weight, [body], collision=False)
+        for arm, (fi, ai), joint in WISHBONES:
+            for tag, point in zip(("fv", "av"), pivot_points(p[fi], p[ai], p[joint]), strict=True):
+                _add(nodes, f"{arm}{tag}_{c}", point, PIVOT_WEIGHT, [body], collision=False)
         _add(nodes, f"uo_{c}", p["uo"], masses["uo"], [up, uca], role="unsprung")
         _add(nodes, f"lo_{c}", p["lo"], masses["lo"], [up, lca], role="unsprung")
         _add(nodes, f"to_{c}", p["to"], masses["to"], [up, tie], role="unsprung")
@@ -351,8 +391,11 @@ def _structure(nodes, beams, frame_names, frame_info, chassis):
             continue
         # Each pickup sits on a tab about 30 mm off the tube centrelines. Its beams to the nearest frame
         # nodes stand in for the tab.
-        kind = "tab" if n.split("_")[0] in ("ufi", "uai", "lfi", "lai", "tri", "spr") else "mount"
-        for b in _nearest(nodes, n, carrier, count):
+        kind = "tab" if n.split("_")[0] in ("ufi", "uai", "lfi", "lai", "tri", "spr", *PIVOT_NAMES) else "mount"
+        # A pivot point hangs on the wishbone pickups. Its tabs only hold it across their plane, and more of
+        # them took budget from the core beams.
+        mounts = PIVOT_MOUNTS if n.split("_")[0] in PIVOT_NAMES else count
+        for b in _nearest(nodes, n, carrier, mounts):
             _beam(beams, n, b, kind)
     for left, right in (("fl", "fr"), ("rl", "rr")):
         # The bulkhead plates, the tabs and the rack housing tie the pickups of one axle together.
@@ -363,6 +406,11 @@ def _structure(nodes, beams, frame_names, frame_info, chassis):
     for c in CORNERS:
         for a, b in (("ufi", "uo"), ("uai", "uo"), ("lfi", "lo"), ("lai", "lo")):
             _beam(beams, f"{a}_{c}", f"{b}_{c}", "link")
+        for arm, (front, back), joint in WISHBONES:
+            for tag, near in (("fv", front), ("av", back)):
+                pivot = f"{arm}{tag}_{c}"
+                _beam(beams, pivot, f"{joint}_{c}", "link")
+                _beam(beams, pivot, f"{near}_{c}", "section")
         if c.startswith("r"):
             _beam(beams, f"tri_{c}", f"to_{c}", "link")
         up = [f"{k}_{c}" for k in ("uo", "lo", "to", "ub", "ax1", "ax2")]
@@ -412,11 +460,12 @@ def _apply_budget(nodes, beams, passes=60):
 def structure_frequency(nodes, beams):
     """Highest natural frequency of the node and beam model in rad/s, with its mode shape by node.
 
-    The tire beams enter as the fixed hub load on the axle nodes. Dampers and bump stops carry no load at rest.
+    The tire beams enter as the fixed hub load on the axle nodes. Dampers, bump stops and steer stops carry no
+    load at rest.
     """
     from beamng.generator import statics
     names = sorted(nodes)
-    kinds = tuple(sorted({b.kind for b in beams} - {"damper", "bumpstop"}))
+    kinds = tuple(sorted({b.kind for b in beams} - {"damper", "bumpstop", "steerstop"}))
     k, index = statics._assemble(nodes, beams, names, kinds)
     for n in names:
         i = 3 * index[n]
@@ -537,6 +586,35 @@ def _suspension_beams(car, susp, nodes, beams, steer):
                   inRate=steer["rate"], outRate=steer["rate"])
 
 
+def _rotate(p, a, b, theta):
+    k = unit(b - a)
+    v = p - a
+    return a + v * math.cos(theta) + np.cross(k, v) * math.sin(theta) + k * float(k @ v) * (1 - math.cos(theta))
+
+
+def steer_stop_length(nodes, corner, theta):
+    """Length of the steer stop beam with the upright turned by theta about its kingpin, left turn positive."""
+    up, ch = STEER_STOP_NODES
+    lo, uo = nodes[f"lo_{corner}"].pos, nodes[f"uo_{corner}"].pos
+    return float(np.linalg.norm(_rotate(nodes[f"{up}_{corner}"].pos, lo, uo, theta) - nodes[f"{ch}_{corner}"].pos))
+
+
+def _steer_stops(nodes, beams, steer):
+    margin = math.radians(STEER_STOP_MARGIN_DEG)
+    for c, (axle_name, side) in CORNERS.items():
+        if axle_name != "front":
+            continue
+        # A left turn makes the left wheel the inner one.
+        left, right = (steer["inner_angle"], steer["outer_angle"]) if side > 0 else (steer["outer_angle"], steer["inner_angle"])
+        d0 = steer_stop_length(nodes, c, 0.0)
+        ends = [steer_stop_length(nodes, c, left + margin), steer_stop_length(nodes, c, -(right + margin))]
+        up, ch = STEER_STOP_NODES
+        m = min(nodes[f"{up}_{c}"].mass, nodes[f"{ch}_{c}"].mass)
+        _beam(beams, f"{up}_{c}", f"{ch}_{c}", "steerstop", STEER_STOP_SPRING, 0.0,
+              short_range=d0 - min(ends), long_range=max(ends) - d0,
+              limit_damp=2 * 0.3 * math.sqrt(STEER_STOP_SPRING * m))
+
+
 def _hydro_spring(nodes, beams):
     for b in beams:
         if b.kind == "hydro":
@@ -573,6 +651,8 @@ def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC,
     _apply_budget(nodes, beams, variant["budget_passes"])
     _cap_frequency(nodes, beams)
     _set_damping(nodes, beams)
+    # The stops carry load only past the lock, so they take no share of the budget at rest.
+    _steer_stops(nodes, beams, steer)
     tir = {}
     for axle_name, axle in car.axles.items():
         tir[axle_name] = tire.read_tir(TIRE_DIR / f"{axle.tire_template}.tir")
