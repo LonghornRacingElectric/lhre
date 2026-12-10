@@ -824,6 +824,8 @@ lists the panels.
 - A panel projects its faces along its view onto its artwork, at true
   size. `anchor_m` is the position of the top-left artwork pixel. A
   sloped panel, for example a front wing flap, gives its own `axes`.
+- The nose underside artwork uses a projection tilted 45 deg. So it also
+  covers the lower front of the nose, as on the car.
 - A face on no panel samples a clear square in the corner of the atlas,
   so it stays plain carbon.
 - All panels share one 4096 px atlas, at 0.47 atlas px for each artwork
@@ -870,7 +872,7 @@ changes on the artwork. Positions and sizes are in mm on the panel.
 | Car number 150 mm tall, with at least 18 mm of background around it | Tech inspection notes, 2026-05-13 | "97" in Impact, 150 mm tall, on a white 330 by 210 mm ellipse. The gap is at least 20 mm. On the nose and both rear wing endplates |
 | Sticker area of 250 by 200 mm on the nose | Tech inspection notes and rules VE.1.1 to VE.1.4 | A white 250 by 200 mm patch behind the star, with the Santander logo in front of it |
 | School name | Comp photos IMG_2884 to IMG_2888 | "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
-| TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the top of the rear wing |
+| TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the front face of the top rear wing element |
 | SAE logo on the nose | Comp photo IMG_2899 | `SAE_NOSECONE.png` on the front of the nose |
 | Front wing flap logos | Comp photos IMG_2889 to IMG_2893 | `FW_Panel_1.png` on the upper flaps, `FW_Panel_2.png` and `FW_Panel_3.png` on the lower flaps |
 
@@ -883,13 +885,28 @@ nearest condensed block sans-serif font on the build machine.
 - Each panel is one planar projection, not the flat pattern. Artwork on a
   curved panel stretches where the surface turns away from the view. The
   nose sides and the side panels show this most.
-- The silhouette fit gives an intersection over union of 0.22 to 0.53.
+- The silhouette fit gives an intersection over union of 0.26 to 0.53.
   A panel may sit some millimetres away from its place on the car.
 - The numbers and the school name are drawn again with a local font. They
   are not the team's decal files.
 - `RW_Panel_2.png`, `RW_Panel_4.png` (the longhorn) and the side wing
   artwork are not on the car. No photo shows clearly where the first two
   go, and the side wings did not run.
+
+#### Livery checks in the game
+
+On 2026-12-10 the comp config loaded in the game with the skin on and no
+material errors. Every panel reads the right way round. The car numbers,
+TEXAS and "@ORION ON STRAVA" are legible, and the layout matches the
+competition photos from the front, the side, the rear and above. The
+frame looks near black, as in the photos. The side wings still show,
+because the mesh has not been built again yet.
+
+- The skin needs the flexbodies. A mod made with `--no-meshes` shows no
+  car.
+- With the game open, a new skin texture did not show until we deleted
+  the cooked textures in `<userpath>/current/temp/vehicles/lhr_orion/`
+  and spawned the car again.
 
 #### Frame colour
 
