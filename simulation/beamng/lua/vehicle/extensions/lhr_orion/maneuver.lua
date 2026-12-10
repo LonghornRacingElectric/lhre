@@ -18,6 +18,13 @@ local COLUMNS = {
   "x_m", "y_m", "z_m", "heading_rad", "roll_rad", "wheelbase_m",
 }
 
+local WHEELS = {"FL", "FR", "RL", "RR"}
+local UPRIGHT = {"uo", "lo", "to", "ub", "ax1", "ax2"}
+-- Per-wheel columns for the abuse runs: upright steer angle (interval mean and largest magnitude), hub toe and
+-- camber against the axle line, the highest wheel-centre height in the interval, and an upright inversion flag.
+local WHEEL_COLUMNS = {"steer_%s_deg", "steer_%s_absmax_deg", "hubtoe_%s_deg", "camber_%s_deg", "wcz_%s_m", "inv_%s"}
+local INPUT_FILTERS = {direct = FILTER_DIRECT or 2, keyboard = FILTER_KBD or 0, gamepad = FILTER_PAD or 1}
+
 local run = nil
 local lastStatus = {state = "idle"}
 
@@ -101,6 +108,104 @@ end
 local function resetWindow()
   run.acc = {n = 0, v = 0, vy = 0, r = 0, hw = 0, fl = 0, fr = 0, t0 = run.t,
     h = {{n = 0, x = 0, y = 0, z = 0}, {n = 0, x = 0, y = 0, z = 0}}}
+  for _, w in ipairs(run.wheelLog or {}) do
+    w.sum, w.absmax, w.zmax, w.inv = 0, 0, -math.huge, 0
+  end
+end
+
+local function nodeCids()
+  local out = {}
+  for _, n in pairs(v.data.nodes) do
+    if n.name then out[n.name] = n.cid end
+  end
+  return out
+end
+
+local function tetraVolume(q)
+  local a, b, c, d = obj:getNodePosition(q[1]), obj:getNodePosition(q[2]), obj:getNodePosition(q[3]), obj:getNodePosition(q[4])
+  return (b - a):dot((c - a):cross(d - a))
+end
+
+-- Each wheel's upright nodes and the node quadruples whose signed volume must keep its sign. A flipped sign
+-- means the upright has turned inside out, which beams that carry axial load only cannot resist.
+local function wheelLogSetup()
+  local cids, out = nodeCids(), {}
+  for _, name in ipairs(WHEELS) do
+    local wd = findWheel(name)
+    local corner = name:lower()
+    local up = {}
+    for _, k in ipairs(UPRIGHT) do up[#up + 1] = cids[k .. "_" .. corner] end
+    local entry = {name = name, w = wd, tetras = {}, sum = 0, absmax = 0, zmax = -math.huge, inv = 0}
+    if wd and #up == #UPRIGHT then
+      local p1, p2 = obj:getNodePosition(wd.node1), obj:getNodePosition(wd.node2)
+      local ax, mid = (p2 - p1):normalized(), (p1 + p2) * 0.5
+      entry.inner, entry.outer = {}, {}
+      local data = nil
+      for _, d in pairs(v.data.wheels or {}) do
+        if d.name == name then data = d end
+      end
+      for _, cid in pairs(data and data.nodes or {}) do
+        if (obj:getNodePosition(cid) - mid):dot(ax) < 0 then table.insert(entry.inner, cid) else table.insert(entry.outer, cid) end
+      end
+      -- A thin quadruple flips under a few mm of elastic strain, so keep the ones with half the largest volume.
+      local quads, largest = {}, 0
+      for i = 1, 3 do for j = i + 1, 4 do for k = j + 1, 5 do for l = k + 1, 6 do
+        local q = {up[i], up[j], up[k], up[l]}
+        local vol = tetraVolume(q)
+        quads[#quads + 1] = {q = q, vol = vol}
+        largest = max(largest, abs(vol))
+      end end end end
+      for _, t in ipairs(quads) do
+        if abs(t.vol) >= 0.5 * largest then entry.tetras[#entry.tetras + 1] = {q = t.q, sign = t.vol > 0 and 1 or -1} end
+      end
+    end
+    out[#out + 1] = entry
+  end
+  return out
+end
+
+local function centroid(list)
+  local c = vec3()
+  for _, cid in ipairs(list) do c = c + obj:getNodePosition(cid) end
+  return c / math.max(#list, 1)
+end
+
+local function wheelStep(fx, fy, fz, lx, ly, lz)
+  for _, e in ipairs(run.wheelLog) do
+    if e.w then
+      local a = wheelAngleDeg(e.w, fx, fy, fz, lx, ly, lz)
+      e.sum = e.sum + a
+      e.absmax = max(e.absmax, abs(a))
+      local p1, p2 = obj:getNodePosition(e.w.node1), obj:getNodePosition(e.w.node2)
+      local px, py, pz = obj:getPositionXYZ()
+      e.zmax = max(e.zmax, 0.5 * (p1.z + p2.z) + pz)
+      for _, t in ipairs(e.tetras) do
+        if tetraVolume(t.q) * t.sign <= 0 then e.inv = 1 end
+      end
+    end
+  end
+end
+
+local function wheelColumns(n, ux, uy, uz, fx, fy, fz)
+  local out = {}
+  for _, e in ipairs(run.wheelLog) do
+    if e.w and n > 0 then
+      local p1, p2 = obj:getNodePosition(e.w.node1), obj:getNodePosition(e.w.node2)
+      local ax = (p2 - p1):normalized()
+      local hax = (centroid(e.outer) - centroid(e.inner)):normalized()
+      if hax:dot(ax) < 0 then hax = -hax end
+      local d = hax - ax
+      out[#out + 1] = e.sum / n
+      out[#out + 1] = e.absmax
+      out[#out + 1] = math.deg(d.x * fx + d.y * fy + d.z * fz)
+      out[#out + 1] = math.deg(math.asin(clamp(ax.x * ux + ax.y * uy + ax.z * uz, -1, 1)))
+      out[#out + 1] = e.zmax
+      out[#out + 1] = e.inv
+    else
+      for _ = 1, #WHEEL_COLUMNS do out[#out + 1] = "" end
+    end
+  end
+  return out
 end
 
 local function accumulate(fx, fy, fz, lx, ly, lz)
@@ -258,7 +363,9 @@ local function steerProfile(tm, dt, v, r)
   if mode == "step" then
     local ts, rise = st.start_s or 0, max(st.rise_s or 0, 1e-6)
     if tm < ts then return 0 end
-    return st.amplitude_deg * min((tm - ts) / rise, 1)
+    -- lock_fraction gives the step as a share of the handwheel lock, for the abuse runs.
+    local amplitude = st.amplitude_deg or (st.lock_fraction or 0) * run.lock
+    return amplitude * min((tm - ts) / rise, 1)
   end
   if mode == "sine" then
     local ts = st.start_s or 0
@@ -305,14 +412,19 @@ local function logRow(tm)
     ax = (dx * fx + dy * fy + dz * fz) / span
     ay = (dx * lx + dy * ly + dz * lz) / span
   end
-  run.csv:add(
+  local row = {
     tm, run.phase, run.holdIndex, run.recording and 1 or 0,
     v, vy, ax, ay, r,
     hw, run.hwCmd, ev.steering_input,
     fl, fr,
     ev.throttle, ev.brake, rpm, torque, ev.wheelspeed,
     px, py, pz, atan2(fy, fx), roll, run.wheelbase
-  )
+  }
+  if run.wheelLog then
+    local ux, uy, uz = obj:getDirectionVectorUpXYZ()
+    for _, x in ipairs(wheelColumns(a.n, ux, uy, uz, fx, fy, fz)) do row[#row + 1] = x end
+  end
+  run.csv:add(unpack(row))
   run.rows = run.rows + 1
   resetWindow()
 end
@@ -373,16 +485,25 @@ local function step(dt)
   local tm = run.t - run.tZero
   if run.phase == "maneuver" then
     run.hwCmd = steerProfile(tm, dt, v, r)
+    -- Pedal events take over from the speed hold from their time on. The latest event wins.
+    local pedal = nil
+    for _, e in ipairs(p.pedals or {}) do
+      if tm >= (e.t_s or 0) then pedal = e end
+    end
+    if pedal then
+      run.throttle, run.brake = pedal.throttle or 0, pedal.brake or 0
+    end
   else
     run.hwCmd = 0
   end
   if run.state ~= "running" then return end
 
-  input.event("steering", clamp(-run.hwCmd / run.lock, -1, 1), FILTER_DIRECT)
+  input.event("steering", clamp(-run.hwCmd / run.lock, -1, 1), run.steerFilter)
   input.event("throttle", run.throttle, FILTER_DIRECT)
   input.event("brake", run.brake, FILTER_DIRECT)
 
   if run.phase ~= "approach" then
+    if run.wheelLog then wheelStep(fx, fy, fz, lx, ly, lz) end
     accumulate(fx, fy, fz, lx, ly, lz)
     while run.t >= run.nextLog do
       logRow(tm)
@@ -426,7 +547,7 @@ local function start(params)
     state = "running", phase = "approach", message = "",
     t = 0, tPhase = 0, tZero = 0, rows = 0,
     logDt = 1 / (params.log_hz or 100), nextLog = 0,
-    csv = csvlib.newCSV(unpack(COLUMNS)),
+    csv = nil,
     speedI = 0, speedRef = 0, throttle = 0, brake = 0, hwCmd = 0,
     steerI = 0, kappaRef = 0, ayF = 0, rF = 0, rDotF = 0,
     holds = {}, holdIndex = 0, recording = false, settledTime = 0, recordStart = 0,
@@ -442,7 +563,21 @@ local function start(params)
     return "error: missing parameter " .. missing
   end
 
+  local columns = {unpack(COLUMNS)}
+  if params.wheel_log then
+    for _, name in ipairs(WHEELS) do
+      for _, c in ipairs(WHEEL_COLUMNS) do columns[#columns + 1] = string.format(c, name) end
+    end
+  end
+  run.csv = csvlib.newCSV(unpack(columns))
+  run.steerFilter = INPUT_FILTERS[params.input_filter or "direct"]
+  if not run.steerFilter then
+    finish("failed", "unknown input filter " .. tostring(params.input_filter))
+    writeStatus()
+    return "error: unknown input filter " .. tostring(params.input_filter)
+  end
   run.fl, run.fr = findWheel("FL"), findWheel("FR")
+  if params.wheel_log then run.wheelLog = wheelLogSetup() end
   local rr = findWheel("RR")
   if run.fr and rr then run.wheelbase = obj:nodeLength(run.fr.node1, rr.node1) end
   run.lock = (v.data.input and v.data.input.steeringWheelLock) or params.steer_lock_deg
@@ -477,6 +612,8 @@ local function start(params)
     enterPhase("settle")
     run.tZero = params.settle_s or 1
   end
+  -- A full-throttle run starts in its settle phase, which logs from the first step.
+  resetWindow()
   if params.arcade ~= false and controller.mainController and controller.mainController.setGearboxMode then
     controller.mainController.setGearboxMode('arcade')
   end

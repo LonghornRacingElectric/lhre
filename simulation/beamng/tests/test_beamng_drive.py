@@ -10,7 +10,7 @@ import yaml
 
 from beamng import paths
 from beamng.drive import backend as be
-from beamng.drive import cli, maneuvers
+from beamng.drive import abuse, cli, maneuvers
 from beamng.drive.mcp import McpClient, McpError, McpToolError, lua_string
 
 
@@ -282,14 +282,15 @@ def test_run_maneuver_waits_for_the_written_status_and_copies_the_csv(tmp_path):
     assert game.calls.count("delete_file") == 2
 
 
-def test_run_maneuver_raises_on_a_failed_run_and_keeps_the_sidecar(tmp_path):
+def test_run_maneuver_raises_on_a_failed_run_and_keeps_the_sidecar_and_rows(tmp_path):
+    # The abuse check reads the rows of a run that broke the car.
     clock = FakeClock()
     game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(2, state="failed"))
     params = step_params()
     with pytest.raises(be.DriveError, match="failed: m"):
         be.run_maneuver(make_backend(game, clock), params, tmp_path, {}, clock=clock, sleep=clock.sleep)
     assert (tmp_path / f"{params['id']}.json").is_file()
-    assert not (tmp_path / f"{params['id']}.csv").exists()
+    assert (tmp_path / f"{params['id']}.csv").read_text(encoding="utf-8") == CSV_TEXT + "\n"
 
 
 def test_run_maneuver_restarts_once_then_names_the_extension(tmp_path):
@@ -492,3 +493,145 @@ def test_cli_reports_backend_errors(tmp_path, capsys):
 def test_cli_rejects_radius_outside_steady_state():
     with pytest.raises(SystemExit):
         cli.parse_args(["step-steer", "--radius", "20"])
+
+
+# Abuse runs
+
+
+def test_abuse_suite_covers_braking_lock_steps_power_in_a_corner_and_launch():
+    runs = maneuvers.abuse()
+    ids = [r.id for r in runs]
+    assert len(ids) == len(set(ids)) == 14
+    for speed in ("27", "37"):
+        for pct in (0, 30, 100):
+            assert f"abuse-brake-{speed}mps-steer{pct}" in ids
+    assert {"abuse-lock-22mps-throttle0", "abuse-lock-22mps-throttle100", "abuse-corner-power-22mps",
+            "abuse-launch-lock"} <= set(ids)
+    assert sum(r.params["input_filter"] == "keyboard" for r in runs) == 4
+    for r in runs:
+        p = r.params
+        assert p["wheel_log"] is True and p["maneuver"] == "abuse"
+        assert p["csv"].endswith(f"{r.id}.csv") and p["status"].endswith(f"{r.id}.status.json")
+    brake = next(r for r in runs if r.id == "abuse-brake-27mps-steer100").params
+    assert brake["pedals"] == [{"t_s": 0.5, "throttle": 0.0, "brake": 1.0}]
+    assert brake["steer"] == {"mode": "step", "lock_fraction": 1.0, "start_s": 0.5, "rise_s": 0.1}
+    assert brake["speed"]["target_mps"] == 27.0
+    corner = next(r for r in runs if r.id == "abuse-corner-power-22mps").params
+    assert corner["yaw_check"] is True and corner["pedals"][0]["t_s"] == maneuvers.ABUSE_CORNER_POWER_S
+    launch = next(r for r in runs if r.id == "abuse-launch-lock").params
+    assert launch["throttle_mode"] == "full" and launch["steer"]["lock_fraction"] == 1.0
+
+
+def test_abuse_only_picks_runs_and_rejects_unknown_ids():
+    assert [r.id for r in maneuvers.abuse(only=["abuse-launch-lock"])] == ["abuse-launch-lock"]
+    with pytest.raises(ValueError):
+        maneuvers.abuse(only=["abuse-nope"])
+
+
+def test_lua_runner_knows_the_abuse_parameters():
+    lua = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "maneuver.lua").read_text(encoding="utf-8")
+    for key in ("p.pedals", "params.input_filter", "params.wheel_log", "st.lock_fraction"):
+        assert key in lua, key
+    for name in ("direct", "keyboard"):
+        assert f"{name} = FILTER_" in lua, name
+
+
+def test_top_speed_run_is_full_throttle_in_a_straight_line():
+    (run,) = maneuvers.top_speed()
+    p = run.params
+    assert p["throttle_mode"] == "full" and p["steer"] == {"mode": "none"}
+    assert p["duration_s"] == maneuvers.TOP_SPEED_DURATION_S and "end_speed_mps" not in p
+
+
+ABUSE_COLUMNS = ["t_s", "phase", "speed_mps", "yaw_rate_radps", "handwheel_deg", "heading_rad"]
+for _w in abuse.WHEELS:
+    ABUSE_COLUMNS += [f"steer_{_w}_deg", f"steer_{_w}_absmax_deg", f"hubtoe_{_w}_deg", f"wcz_{_w}_m", f"inv_{_w}"]
+
+
+def abuse_rows(n=300, dt=0.01, steer=lambda t, w: 0.0, z=lambda t, w: 0.2, inv=lambda t, w: 0, yaw=lambda t: 0.0):
+    rows = []
+    for i in range(n):
+        t = i * dt
+        row = {"t_s": t, "phase": "maneuver", "speed_mps": 20.0, "yaw_rate_radps": yaw(t), "handwheel_deg": 0.0,
+               "heading_rad": 0.0}
+        for w in abuse.WHEELS:
+            a = steer(t, w)
+            row.update({f"steer_{w}_deg": a, f"steer_{w}_absmax_deg": abs(a), f"hubtoe_{w}_deg": 0.0,
+                        f"wcz_{w}_m": z(t, w), f"inv_{w}": inv(t, w)})
+        rows.append(row)
+    return rows
+
+
+def abuse_record(**params):
+    return {"id": "abuse-x", "status": {"state": "done"}, "instability_events": 0,
+            "params": dict({"event_s": 0.5}, **params)}
+
+
+def test_abuse_check_passes_a_quiet_run():
+    res = abuse.evaluate(abuse_rows(), abuse_record(), 33.6)
+    assert res["pass"] and res["failures"] == []
+
+
+@pytest.mark.parametrize(("rows", "record", "words"), [
+    (abuse_rows(steer=lambda t, w: 40.0 if w == "FL" and t > 1 else 0.0), abuse_record(), "FL turned 40.0 deg"),
+    (abuse_rows(steer=lambda t, w: 4.0 if w == "RR" and t > 1 else 0.0), abuse_record(), "RR turned 4.0 deg"),
+    (abuse_rows(steer=lambda t, w: 5.0 * math.sin(2 * math.pi * 20 * t) if w == "FR" and t > 1 else 0.0),
+     abuse_record(), "FR shook"),
+    (abuse_rows(z=lambda t, w: 0.23 if w == "RL" and t > 1 else 0.2), abuse_record(), "RL lifted 30 mm"),
+    (abuse_rows(inv=lambda t, w: 1 if w == "FL" and t > 2 else 0), abuse_record(), "FL upright turned inside out"),
+    (abuse_rows(), dict(abuse_record(), instability_events=3), "3 instability events"),
+    (abuse_rows(), dict(abuse_record(), status={"state": "failed"}), "run failed"),
+])
+def test_abuse_check_names_each_failure(rows, record, words):
+    res = abuse.evaluate(rows, record, 33.6)
+    assert not res["pass"]
+    assert any(words in f for f in res["failures"]), res["failures"]
+
+
+def test_abuse_check_ignores_shake_while_the_handwheel_moves():
+    rows = abuse_rows(steer=lambda t, w: 30.0 * min(max(t - 1.0, 0.0) / 0.1, 1.0) if w.startswith("F") else 0.0)
+    for r in rows:
+        r["handwheel_deg"] = 120.0 * min(max(r["t_s"] - 1.0, 0.0) / 0.1, 1.0)
+    assert abuse.evaluate(rows, abuse_record(), 33.6)["pass"]
+
+
+def test_power_on_yaw_check_wants_the_swing_to_die_in_one_cycle():
+    pedals = [{"t_s": 1.0, "throttle": 1.0, "brake": 0.0}]
+
+    def ringing(decay):
+        return lambda t: 0.3 + (0.2 * math.exp(-decay * (t - 1.0)) * math.sin(2 * math.pi * 2.0 * (t - 1.0)) if t > 1.0 else 0.0)
+    calm = abuse.evaluate(abuse_rows(yaw=ringing(8.0)), abuse_record(pedals=pedals, yaw_check=True), 33.6)
+    wild = abuse.evaluate(abuse_rows(yaw=ringing(0.2)), abuse_record(pedals=pedals, yaw_check=True), 33.6)
+    assert calm["pass"], calm["failures"]
+    assert any("yaw swing" in f for f in wild["failures"])
+
+
+def test_run_maneuver_records_the_instability_count(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(1))
+    backend = make_backend(game, clock)
+    calls = []
+    backend.instability = lambda clear: calls.append(clear) or (None if clear else 2)
+    params = maneuvers.abuse(only=["abuse-launch-lock"])[0].params
+    be.run_maneuver(backend, params, tmp_path, {"maneuver": "abuse"}, clock=clock, sleep=clock.sleep)
+    record = json.loads((tmp_path / "abuse-launch-lock.json").read_text(encoding="utf-8"))
+    assert calls == [True, False] and record["instability_events"] == 2
+
+
+def test_cli_abuse_keeps_going_after_a_failed_run(tmp_path, monkeypatch):
+    seen = []
+
+    def run(backend, params, out, sidecar, **kwargs):
+        seen.append(params["id"])
+        if len(seen) == 1:
+            raise be.DriveError("car broke")
+        return out / f"{params['id']}.csv"
+
+    class Backend:
+        def prepare(self, *args):
+            pass
+
+    monkeypatch.setattr(cli, "run_maneuver", run)
+    code = cli.main(["abuse", "--only", "abuse-launch-lock", "--only", "abuse-brake-27mps-steer0", "--out", str(tmp_path)],
+                    backend_factory=lambda args: Backend(), stdout=io.StringIO())
+    assert code == 1 and len(seen) == 2

@@ -101,6 +101,13 @@ class McpBackend(Backend):
     def fetch(self, path):
         return self._ge(f"return readFile({lua_string(path)}) or ''")
 
+    def instability(self, clear):
+        """The game's count of instability events since the last clear."""
+        try:
+            return int(json.loads(self.client.call("get_instability", clear=clear)).get("count", 0))
+        except (ValueError, TypeError, AttributeError):
+            return None
+
 
 class BeamngpyBackend(Backend):
     def __init__(self, host="localhost", port=25252):
@@ -130,6 +137,9 @@ class BeamngpyBackend(Backend):
 
 def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5, start_timeout_s=20.0,
                  clock=time.monotonic, sleep=time.sleep):
+    counter = getattr(backend, "instability", None)
+    if counter:
+        counter(True)
     backend.start(params)
     t0 = last_start = clock()
     restarted = False
@@ -156,12 +166,17 @@ def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     record = dict(sidecar, id=params["id"], params=params, status=status)
+    if counter:
+        record["instability_events"] = counter(False)
     (out_dir / f"{params['id']}.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
-    if status.get("state") != "done":
+    done = status.get("state") == "done"
+    # A failed run keeps the rows it logged, so the abuse check can show what broke.
+    text = backend.fetch(params["csv"]) if done or status.get("rows") else ""
+    csv_path = out_dir / f"{params['id']}.csv"
+    if text.startswith("t_s,"):
+        csv_path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8", newline="\n")
+    if not done:
         raise DriveError(f"{params['id']} {status.get('state')}: {status.get('message')}")
-    text = backend.fetch(params["csv"])
     if not text.startswith("t_s,"):
         raise DriveError(f"{params['id']}: {params['csv']} is missing or has no header.")
-    csv_path = out_dir / f"{params['id']}.csv"
-    csv_path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8", newline="\n")
     return csv_path

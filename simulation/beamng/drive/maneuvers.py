@@ -219,3 +219,73 @@ def accel_0_60(log_hz=100.0, settle_s=1.0):
     params["steer"] = {"mode": "none"}
     source = {"bobsim_file": None, "note": "lhre definition. BobSim has no 0 to 60 km/h run."}
     return [Run(run_id, params, source)]
+
+
+TOP_SPEED_DURATION_S = 25.0
+
+
+def top_speed(log_hz=100.0, settle_s=1.0):
+    """Full throttle from rest in a straight line for 25 s, long enough to reach the motor speed limit."""
+    run_id = "top-speed"
+    params = _base(run_id, "top-speed", log_hz, settle_s)
+    params["throttle_mode"] = "full"
+    params["duration_s"] = TOP_SPEED_DURATION_S
+    params["steer"] = {"mode": "none"}
+    source = {"bobsim_file": None, "note": "lhre definition. Checks the inverter speed clamp at about 6000 rpm."}
+    return [Run(run_id, params, source)]
+
+
+# Driver-like abuse that the BobSim evaluations do not cover. Times are from the start of the maneuver phase.
+ABUSE_EVENT_S = 0.5
+ABUSE_STEER_RISE_S = 0.1
+ABUSE_CORNER_SPEED_MPS = 22.0
+ABUSE_CORNER_LOCK_FRACTION = 0.1
+ABUSE_CORNER_POWER_S = 4.0
+
+
+def _abuse_run(run_id, speed, lock_fraction, pedals, duration_s, log_hz, settle_s, input_filter="direct",
+               steer_start_s=ABUSE_EVENT_S, rise_s=ABUSE_STEER_RISE_S, full_throttle=False, yaw_check=False):
+    params = _base(run_id, "abuse", log_hz, settle_s)
+    params["speed"]["target_mps"] = speed
+    params["steer"] = {"mode": "step", "lock_fraction": lock_fraction, "start_s": steer_start_s, "rise_s": rise_s}
+    params["pedals"] = pedals
+    params["duration_s"] = duration_s
+    params["input_filter"] = input_filter
+    params["wheel_log"] = True
+    params["event_s"] = steer_start_s if not pedals else min([steer_start_s] + [p["t_s"] for p in pedals])
+    params["yaw_check"] = yaw_check
+    if full_throttle:
+        params["throttle_mode"] = "full"
+    return Run(run_id, params, {"bobsim_file": None, "note": "lhre abuse run. BobSim has no such case."})
+
+
+def abuse(log_hz=100.0, settle_s=1.0, only=()):
+    """Hard braking, fast steering to full lock and power in a corner, with direct and keyboard steering."""
+    brake = [{"t_s": ABUSE_EVENT_S, "throttle": 0.0, "brake": 1.0}]
+    runs = []
+    for speed in (27.0, 37.0):
+        for pct in (0, 30, 100):
+            runs.append(_abuse_run(f"abuse-brake-{speed:g}mps-steer{pct}", speed, pct / 100, brake, 4.5, log_hz, settle_s))
+    for throttle in (0, 100):
+        runs.append(_abuse_run(f"abuse-lock-{ABUSE_CORNER_SPEED_MPS:g}mps-throttle{throttle}", ABUSE_CORNER_SPEED_MPS, 1.0,
+                               [{"t_s": ABUSE_EVENT_S, "throttle": throttle / 100, "brake": 0.0}], 3.0, log_hz, settle_s))
+    power = [{"t_s": ABUSE_CORNER_POWER_S, "throttle": 1.0, "brake": 0.0}]
+    runs.append(_abuse_run(f"abuse-corner-power-{ABUSE_CORNER_SPEED_MPS:g}mps", ABUSE_CORNER_SPEED_MPS,
+                           ABUSE_CORNER_LOCK_FRACTION, power, ABUSE_CORNER_POWER_S + 3.0, log_hz, settle_s,
+                           steer_start_s=0.0, rise_s=1.0, yaw_check=True))
+    runs.append(_abuse_run("abuse-launch-lock", 0.0, 1.0, [], 4.0, log_hz, settle_s, steer_start_s=0.0,
+                           full_throttle=True))
+    # The game's keyboard filter limits the steering rate and the lock at speed, as a player on keys has it.
+    for run in list(runs):
+        if run.id in ("abuse-brake-27mps-steer100", "abuse-lock-22mps-throttle0", "abuse-lock-22mps-throttle100",
+                      "abuse-corner-power-22mps"):
+            params = dict(run.params, input_filter="keyboard")
+            kid = f"{run.id}-kbd"
+            params.update(id=kid, csv=f"{MANEUVER_DIR}/{kid}.csv", status=f"{MANEUVER_DIR}/{kid}.status.json")
+            runs.append(Run(kid, params, run.source))
+    if only:
+        unknown = sorted(set(only) - {r.id for r in runs})
+        if unknown:
+            raise ValueError(f"no abuse run named {unknown}")
+        runs = [r for r in runs if r.id in only]
+    return runs
