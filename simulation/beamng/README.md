@@ -796,6 +796,19 @@ mod. The camera is in `mesh/blend/thumbnail_views.json`. Generate the mod
 first, and run the command again after you add a config. The tiles stay
 out of git.
 
+These renders have no livery and the same parts for every config. For
+tiles that show each config as the game draws it, use the game:
+
+```text
+python -m beamng.thumbnails --mod <mod root>
+```
+
+It loads `smallgrid`, spawns each `.pc` config of the mod, turns the orbit
+camera to a front three-quarter view and copies a screenshot to
+`<config>.png`. The default config of `info.json` also gives
+`default.png`. `--config <name>` takes only that config. The game must
+run with the MCP server on, and the game lock applies.
+
 #### Source: the April scene plus 5 parts from SVN
 
 The meshes use Pranav's April scene for the geometry and the materials.
@@ -1037,6 +1050,60 @@ gloss units. Prismatic gives no colour values.
   build uses the new colour. Pranav's scene had linear (0.0037, 0.0015,
   0.0059), fully metallic, which reads more purple than the car.
 
+### Parts from SOLIDWORKS exports
+
+Some cockpit parts come from SOLIDWORKS exports of the comp car, not from
+the render scene. `mesh/cad_parts.json` names each export, its transform
+to the vehicle frame and the rules that put its bodies in mesh groups with
+materials. `python -m beamng.mesh.cad` writes one part GLB for each group.
+Run it from `simulation/`:
+
+```text
+python -m beamng.mesh.cad --source-dir <export folder> --out <scratch folder>/parts --source 25-BDY-1700-R3
+```
+
+The exports are team CAD. Keep them, and every file made from them, out
+of git.
+
+- The 3MF files have the component names and no colours. The VRML files
+  have only default greys. So the materials come from the comp photos.
+- 25-BDY-1700-R3 and 26-DYN-1110 are in the car frame, with no shift to
+  positive space. The 26-DYN-1110 export matches computa's GLB within
+  0.014 mm with no transform. The R3 export has no steering assembly, so
+  that check uses 26-DYN-1110 from the same run.
+- _26-BDY-1700-R2 is not in the car frame. Its 26-DYN-1100 steering
+  assembly matches computa's at a shift of (-1.61377, -1.35768, -1.81145)
+  m, with a median error of 0.011 mm.
+- The Roll Hoop Light is in its part frame. A rotation and a shift put
+  its 33 bodies on computa's within 0.008 mm. That is the same geometry
+  as the light in the scene, so the cockpit keeps the scene's light and
+  its LED colours. The `roll_hoop_light` source records the transform.
+
+#### Export again from SOLIDWORKS
+
+`mesh/solidworks/` has the scripts that made the exports. They drive the
+SOLIDWORKS session that is open on white-canyon through its COM
+interface. Ask Gray for a new export. Do not run the scripts from an
+agent.
+
+1. Copy the scripts to C:\lhr-setup\sw on white-canyon.
+2. In `batch.ps1`, set the output folder and the job list. Each job is a
+   .SLDASM or .SLDPRT path in the SVN checkout.
+3. Run `run_batch.ps1`. It starts `batch.ps1` as a scheduled task in the
+   desktop session, waits for up to 25 min and prints `export.log`.
+4. Copy the output folder to the machine that builds the mod.
+
+- `SwTools.cs` opens each document read-only and silent, resolves the
+  lightweight components and saves .3mf, .step and .wrl files. PowerShell
+  late binding fails on the SOLIDWORKS type library, so the casts are in
+  C#.
+- `run_probe.ps1` and `probe.ps1` open one document from `job.txt` and
+  list its components, the missing files and the suppressed parts. They
+  also try the other export formats.
+- `run_batch.ps1` also prints the free RAM and the state of the lsr-web
+  virtual machine on white-canyon. Do not let an export starve that
+  machine.
+
 ### Frame graph
 
 `generator/data/orion_frame.json` holds the tube graph of the Orion frame,
@@ -1096,8 +1163,13 @@ is `mesh/cockpit_meshes.json`.
 ### Steering wheel
 
 - The Blender build puts the 2025 Longhorn wheel (25-BDY-1300-00, under
-  26-DYN-1110) in its own mesh, `lhr_orion_steering_wheel`. The rim, the
-  grips, the switches and the badge are in it.
+  26-DYN-1110) in its own mesh, `lhr_orion_steering_wheel`. The carbon
+  plate, the black grips, the 4 toggle switches, the 2 push buttons and
+  the Longhorn are in it. The Longhorn is white, as in comp photo
+  IMG_2882. The scene has it in orange. The REGEN label is not in the CAD.
+- The SOLIDWORKS export of 26-DYN-1110 has only the wedge, 3 studs and 3
+  screws. 25-BDY-1300-00 is not in SVN at r10391. So the wheel comes from
+  the scene.
 - The wheel is a BeamNG `steering` prop. It turns about the column axis
   that computa's GLB gives: through (-0.322, 0, 0.508) m in the car frame
   (x forward, y left, z up), 42.2 deg from vertical. The quick disconnect
@@ -1125,13 +1197,24 @@ is `mesh/cockpit_meshes.json`.
 
 - The dash is the variant group `dash` in `part_rules.json`. Each
   candidate has a part number. A `scene` candidate takes its parts from
-  the scene. An `svn` candidate imports a GLB and drops the scene dash.
-  `python -m beamng.mesh.blend run --dash <part number>` selects one. The
-  default is 26-BDY-1700-R2 from the April scene.
-- The screen is one quad on the active area of the Riverdi 5 in display,
-  115 x 69 mm. The CAD puts the active area behind the glass. The build
-  casts rays along the screen normal and puts the quad 0.5 mm in front of
-  the dash glass.
+  the scene. An `svn` candidate imports a GLB and drops the scene dash. A
+  `cad` candidate names a source of `mesh/cad_parts.json`. It drops the
+  scene dash, and `python -m beamng.mesh.cad` writes `dash.glb` and
+  `dash_screen.glb` after the Blender build. `python -m beamng.mesh.blend
+  run --dash <part number> --cad-dir <export folder>` selects one.
+- The default is 25-BDY-1700-R3, the Dash Respin, from the SOLIDWORKS
+  export of r10391. It went into the car on 2026-04-16, and comp photo
+  IMG_2882 shows it: the e-stop is to the right of the display, and the
+  IMD lamp is at its upper left. 26-BDY-1700-R2 in the April scene has the
+  e-stop to the left of the display. `dash_candidates_vs_photo.png` in the
+  test data shows the photo and both dashes from about the same view.
+- The R3 dash keeps 149,000 of 517,000 triangles. The rules drop the HDMI
+  board of the display and the DUI (driver user interface) board, which
+  are inside the dash body.
+- The screen is one quad on the active area of the RVT50 display, the
+  DST body, 110.9 x 65.0 mm. The CAD puts the active area behind the
+  glass. The build casts rays along the screen normal and puts the quad
+  0.5 mm in front of the dash glass.
 - `extract.py closeup` renders close-ups of the scene from cameras in a
   JSON file. `--hide-chain` hides parts, for example the current dash when
   you render a candidate.
@@ -1209,8 +1292,9 @@ model use the same table.
 | Brake pressure | Brake input times 1000 psi, an assumption | Pressure sensor |
 | Temperatures on the dash | The air temperature | Cell, motor, inverter and coolant sensors |
 | Cell voltage | Linear in the state of charge, 2.8 V to 4.2 V | BMS |
-| BMS and IMD lamps | The upper BIVAR lamp (-1) is BMS and the lower (-2) is IMD, a guess | The CAD does not name them |
-| TSSI red | The yellow LEDs of the scene's roll hoop light | Red LEDs |
+| BMS and IMD lamps | On the R3 dash, the upper left lamp is IMD, from the label in IMG_2882, and the lower right lamp is BMS | The CAD does not name them |
+| TSSI colours | Green LEDs on the front face and red ones on the rear face, from the scene's roll hoop light | The SOLIDWORKS export has no LED colours |
+| Dash colours | Black body, red e-stop cap, metal switch, from IMG_2882 | The e-stop base is yellow. The exports have only default greys |
 
 ### Checks in the game
 

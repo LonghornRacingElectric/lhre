@@ -45,6 +45,7 @@ class Rules:
     replaces: list = field(default_factory=list)
     by_part: list = field(default_factory=list)
     by_object: list = field(default_factory=list)
+    cad: dict = field(default_factory=dict)
 
     def group_for(self, template, corner):
         if "{corner}" not in template:
@@ -119,7 +120,8 @@ def expand_group(template, aliases):
 
 
 def expand_variants(data, choices=None):
-    # Each variant, for example the dash, has candidates by part number. The chosen one becomes rules or an svn import.
+    # Each variant, for example the dash, has candidates by part number. The chosen one becomes rules, an svn import
+    # or a cad source, which `python -m beamng.mesh.cad` makes after the Blender build.
     data = copy.deepcopy(data)
     rules = data.setdefault("rules", [])
     imports = data.setdefault("svn", {}).setdefault("imports", [])
@@ -129,8 +131,8 @@ def expand_variants(data, choices=None):
         if use not in cands:
             raise RulesError(f"variant {name}: no candidate {use!r}. The candidates are {sorted(cands)}")
         c = cands[use]
-        if not c.get("scene") and not c.get("svn"):
-            raise RulesError(f"variant {name} candidate {use}: give 'scene' or 'svn'")
+        if sum(bool(c.get(k)) for k in ("scene", "svn", "cad")) != 1:
+            raise RulesError(f"variant {name} candidate {use}: give one of 'scene', 'svn' and 'cad'")
         scene = [x["scene"] for x in cands.values() if x.get("scene")]
         others = [x["scene"] for k, x in cands.items() if k != use and x.get("scene")]
         reason = f"{name} {use}: {c['reason']}"
@@ -149,6 +151,9 @@ def expand_variants(data, choices=None):
                 raise RulesError(f"variant {name}: 'before' names no rule: {v['before']!r}")
             rules.insert(at, {"id": name, "match": {"chain": c["scene"]}, "group": v["group"],
                               "detail": v.get("detail", 1.0), "reason": reason})
+        elif c.get("cad"):
+            data.setdefault("cad", {})[name] = {"source": c["cad"], "groups": [v["group"], v["screen_group"]],
+                                                "reason": reason}
         else:
             imp = {"id": name, "node": c["svn"], "group": v["group"], "material": c.get("material", "black"),
                    "detail": v.get("detail", 1.0), "reason": reason}
@@ -180,9 +185,14 @@ def load_rules(path, template, choices=None):
         hints.append((compile_rule({**h, "group": DROP}, groups, aliases, -1), h["expect"]))
     materials = data.get("materials", {})
     imports, replaces = compile_imports(data.get("svn", {}).get("imports", []), groups, aliases, materials)
+    cad = data.get("cad", {})
+    for name, c in cad.items():
+        unknown = sorted(set(c["groups"]) - groups)
+        if unknown:
+            raise RulesError(f"variant {name}: the cad groups {unknown} are not in the template")
     return Rules(rules, unmatched, aliases, set(excl.get("names", [])), set(excl.get("types", [])),
                  materials, frame, groups, hints, imports, replaces, compile_by_part(materials, groups, aliases),
-                 compile_by_object(materials, groups, aliases))
+                 compile_by_object(materials, groups, aliases), cad)
 
 
 def compile_imports(raw, groups, aliases, materials):
@@ -484,6 +494,7 @@ def plan(inventory, rules, wheel_centres, budget):
         "objects": objects,
         "materials": {t: {w: int(n) for w, n in sorted(v.items())} for t, v in sorted(summary.items())},
         "targets": targets,
+        "cad": rules.cad,
     }
 
 

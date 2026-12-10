@@ -216,13 +216,17 @@
   ],
   "variants": {
     "dash": {
-      "why": "Gray has seen the real dash, and 26-BDY-1700-R2 in Pranav's scene is not it. SVN has 25-BDY-1700-R3 (Dash Assembly), _26-BDY-1700-R1 (Dash Assembly) and a dash spaceclaim part, all suppressed, so computa's GLB of 2026-12-09 does not have them. When computa exports one, add it here as a candidate with 'svn' (a node regex), then choose it with 'use' or with --dash.",
-      "use": "26-BDY-1700-R2",
+      "why": "26-BDY-1700-R2 in Pranav's scene is not the comp dash. 25-BDY-1700-R3, the Dash Respin, matches comp photo IMG_2882: the e-stop is to the right of the display and the IMD lamp is at its upper left. SVN suppressed R3 after comp, so it comes from a SOLIDWORKS export of r10391 through mesh/cad_parts.json. A 'scene' candidate takes scene parts, an 'svn' candidate a node regex of computa's GLB and a 'cad' candidate a source of mesh/cad_parts.json. Choose one with 'use' or with --dash.",
+      "use": "25-BDY-1700-R3",
       "group": "dash",
       "screen_group": "dash_screen",
       "before": "cockpit",
       "detail": 1.5,
       "candidates": {
+        "25-BDY-1700-R3": {
+          "cad": "25-BDY-1700-R3",
+          "reason": "The comp dash: the Dash Respin went into the car on 2026-04-16. dash_candidates_vs_photo.png compares it with R2 and IMG_2882."
+        },
         "26-BDY-1700-R2": {
           "scene": "_26-BDY-1700-R2 \\(Dash Assembly\\)",
           "screen": "DST\\.stp-1$",
@@ -286,6 +290,7 @@
         "metallic": 0.0,
         "roughness": 0.75
       },
+      "white": {"from": "comp photo IMG_2882", "base_color": [0.8, 0.8, 0.8, 1.0], "metallic": 0.0, "roughness": 0.5},
       "copper": {"from": "Copper", "base_color": [0.8392, 0.4667, 0.3686, 1.0], "metallic": 1.0, "roughness": 0.4221},
       "gold": {"from": "Gold Type", "base_color": [0.5176, 0.4118, 0.0, 1.0], "metallic": 1.0, "roughness": 0.35},
       "orange": {
@@ -361,6 +366,12 @@
       "accents": ["red", "orange", "yellow", "green", "blue"]
     },
     "by_object": [
+      {
+        "id": "wheel_longhorn",
+        "match": {"name": "^25-BDY-1300-02-R1 \\(Longhorn\\)-1"},
+        "target": "white",
+        "reason": "The Longhorn on the comp wheel is white in IMG_2882. The scene has it in orange."
+      },
       {
         "id": "dash_lamp_bms",
         "match": {"name": "BIVAR__INC_Part20\\^PM5-KNXXXWXX\\.X_A-1$"},

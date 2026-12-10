@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from beamng.mesh import cad
 from beamng.mesh.blend import rules as R
 from beamng.mesh.blend import svn
 from beamng.paths import REPO, SIMULATION
@@ -83,7 +84,9 @@ def cmd_plan(args):
     plan = R.plan(inventory, rules, R.vehicle_wheel_centres(args.vehicle), args.budget)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    groups = sorted({o["group"] for o in plan["objects"].values()})
+    # A cad variant's groups come from `python -m beamng.mesh.cad` after the Blender build.
+    groups = {o["group"] for o in plan["objects"].values()}
+    groups = sorted(groups | {g for c in plan["cad"].values() for g in c["groups"]})
     spec = R.write_spec(template, groups, (out / "parts").resolve(), REPO / template["source_dir"])
     cockpit_spec = R.write_spec(cockpit, groups, (out / "parts").resolve())
     plan["meshes"] = {Path(m["source"]).stem: m["mesh"] for m in spec["meshes"] + cockpit_spec["meshes"]}
@@ -143,6 +146,12 @@ def blender(exe, source, min_free_gb, *script_args):
     subprocess.run(cmd, check=True)
 
 
+def cad_parts(plan, cad_dir, parts):
+    for name, c in plan["cad"].items():
+        counts = cad.convert(cad_dir, c["source"], parts)
+        print(f"{name}: {c['source']} from {cad_dir}: {counts}")
+
+
 def cmd_run(args):
     exe = find_blender(args.blender)
     out = Path(args.out).resolve()
@@ -152,8 +161,11 @@ def cmd_run(args):
     if args.fresh or not (out / "inventory.json").exists():
         blender(exe, args.source, args.min_free_gb, "inventory", "--out", out, *extra)
     args.inventory = out / "inventory.json"
-    cmd_plan(args)
+    plan = cmd_plan(args)
+    if plan["cad"] and not args.cad_dir:
+        raise SystemExit(f"the variants {sorted(plan['cad'])} come from SOLIDWORKS exports. Pass --cad-dir.")
     blender(exe, args.source, args.min_free_gb, "build", "--out", out, "--plan", out / "plan.json", *extra)
+    cad_parts(plan, args.cad_dir, out / "parts")
     if args.mod:
         converter = SIMULATION / "beamng" / "mesh" / "__main__.py"
         if not converter.exists():
@@ -237,6 +249,7 @@ def main(argv=None):
     run.add_argument("--min-free-gb", type=float, default=10.0,
                      help="free RAM that each Blender run needs before it loads the scene (default: 10)")
     run.add_argument("--mod", help="mod root for the converter. Without it, the run stops after the GLBs")
+    run.add_argument("--cad-dir", help="folder of the SOLIDWORKS exports, for a variant with a 'cad' candidate")
     thumb = sub.add_parser("thumbnail", help="render the vehicle selector tiles into a generated mod")
     thumb.add_argument("--out", required=True, help="the scratch folder of a run, with its part GLBs")
     thumb.add_argument("--mod", required=True, help="the generated mod root")

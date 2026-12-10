@@ -11,7 +11,7 @@ from beamng.dash.__main__ import inject
 from beamng.generator import build as b
 from beamng.generator import cockpit as C
 from beamng.generator import cockpit_logic as L
-from beamng.mesh import vehicle
+from beamng.mesh import cad, vehicle
 from beamng.mesh.blend import rules as R
 from beamng.paths import BEAMNG, REPO
 
@@ -369,7 +369,8 @@ def variant_data(**cand):
         "use": "A", "group": "dash", "screen_group": "dash_screen", "before": "cockpit", "candidates": {
             "A": {"scene": "A \\(Dash\\)", "screen": "DST", "reason": "r"},
             "B": {"scene": "B \\(Dash\\)", "reason": "r"},
-            "C": {"svn": "C \\(Dash\\)-1$", "reason": "r", **cand}}}}}
+            "C": {"svn": "C \\(Dash\\)-1$", "reason": "r", **cand},
+            "D": {"cad": "D-source", "reason": "r"}}}}}
 
 
 def test_dash_variant_from_the_scene_drops_the_other_scene_dashes():
@@ -388,9 +389,18 @@ def test_dash_variant_from_svn_replaces_every_scene_dash():
     assert [r["id"] for r in data["rules"]] == ["dash_unused", "fasteners", "cockpit"]
 
 
+def test_dash_variant_from_cad_drops_every_scene_dash_and_names_its_source():
+    data = R.expand_variants(variant_data(), {"dash": "D"})
+    assert data["cad"] == {"dash": {"source": "D-source", "groups": ["dash", "dash_screen"], "reason": "dash D: r"}}
+    assert [r["id"] for r in data["rules"]] == ["dash_unused", "fasteners", "cockpit"]
+    assert data["rules"][0]["match"]["chain"] == "(?:A \\(Dash\\))|(?:B \\(Dash\\))"
+    assert data["svn"]["imports"] == []
+
+
 @pytest.mark.parametrize("choice,extra,message", [
     ("Z", {}, "no candidate 'Z'"),
     ("C", {"screen": "DST"}, "'screen' works only"),
+    ("C", {"cad": "x"}, "give one of"),
 ])
 def test_dash_variant_errors(choice, extra, message):
     with pytest.raises(R.RulesError, match=message):
@@ -401,11 +411,20 @@ def test_committed_dash_variant_and_cockpit_groups_load():
     from beamng.mesh.blend.__main__ import COCKPIT, RULES, TEMPLATE
     template = R.merged_template(json.loads(TEMPLATE.read_text()), json.loads(COCKPIT.read_text()))
     rules = R.load_rules(RULES, template)
+    # The comp dash comes from the SOLIDWORKS export, so every scene dash is dropped.
+    assert rules.cad["dash"]["source"] == "25-BDY-1700-R3" and rules.cad["dash"]["groups"] == ["dash", "dash_screen"]
+    assert "25-BDY-1700-R3" in json.loads(cad.SPEC.read_text(encoding="utf-8"))["sources"]
+    scene_dash = {"name": "x", "parents": ["_26-BDY-1700-R2 (Dash Assembly)-1"], "materials": []}
+    assert R.classify(scene_dash, rules).group == "drop"
     groups = {r.id: r.group for r in rules.rules}
-    assert groups["dash"] == "dash" and groups["dash_screen"] == "dash_screen"
     assert groups["steering_wheel"] == "steering_wheel" and groups["lamps"] == "lamps"
+    longhorn = {"name": "25-BDY-1300-02-R1 (Longhorn)-1 - Part", "parents": [], "materials": ["Orange Plastic"]}
+    assert R.object_targets(longhorn, {}, rules) == [("white", "object")]
+    r2 = R.load_rules(RULES, template, {"dash": "26-BDY-1700-R2"})
+    groups = {r.id: r.group for r in r2.rules}
+    assert groups["dash"] == "dash" and groups["dash_screen"] == "dash_screen" and r2.cad == {}
     lamp = {"name": "BIVAR__INC_Part20^PM5-KNXXXWXX.X_A-2", "parents": [], "materials": ["Orange Plastic"]}
-    assert R.object_targets(lamp, {}, rules) == [("lamp_imd", "object")]
+    assert R.object_targets(lamp, {}, r2) == [("lamp_imd", "object")]
     led = {"name": "led", "parents": ["Roll Hoop Light-1"], "materials": ["green emission"]}
     assert R.object_targets(led, {}, rules) == [("lamp_tssi_green", "lamp_tssi_green")]
     assert R.classify(led, rules).group == "lamps"
