@@ -77,12 +77,14 @@ ground under the front axle. BeamNG uses x left, y backward and z up. So
 the generator writes BeamNG (x, y, z) = (y, -x, z).
 
 - **Nodes.** Each suspension pickup is a node at its `vehicle.yml` point.
-  The uprights are cages of the ball joints, the tie-rod end and two axle
-  nodes.
+  The pickups of one axle and the bellcrank rod pickups form one frame
+  section: each is tied to all the others. Each upright is a cage of the
+  ball joints, the tie-rod end, a back node 70 mm behind the axle and two
+  axle nodes 180 mm apart.
 - **Mass.** Eight box nodes carry the sprung mass and the driver. Their
   places match the whole-car mass and CG exactly, and the sprung inertia
   tensor of `vehicle.yml`. Link masses go to their end nodes, split by the
-  link CG.
+  link CG. The body and driver meshes ride only on the box nodes.
 - **Springs and dampers.** One equivalent beam at each corner runs from a
   ball joint to the bellcrank rod pickup. Its rate gives the
   `vehicle.yml` wheel rate through the bellcrank motion ratio. Its preload
@@ -92,16 +94,28 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   `vehicle.yml` roll stiffness.
 - **Steering.** The front tie rods are hydros. Full input gives a mean
   road-wheel angle of 0.55 rad, the lock in the autonomy vehicle file. The
-  handwheel lock of 120.8 deg comes from the rack travel per turn.
+  handwheel lock of 120.8 deg comes from the rack travel per turn. The
+  steering ratio near centre is 4.1 to 1, as in BobSim.
+- **Ackermann.** Orion's front geometry is anti-Ackermann: 0.513 rad inner
+  and 0.587 rad outer at lock. BobSim's rack kinematics (kinpy, a sliding
+  rack with fixed tie rods) give the same angles to 0.001 rad. This is the
+  car's geometry, not a generator error. The tie-rod outer point is 57 mm
+  ahead of the axle and about 10 mm inboard of the kingpin.
 - **Tires.** BeamNG pressure wheels with 16 rays. The friction comes from
   the PAC2002 `.tir` peak (PDY1) at nominal load. Load sensitivity is a
-  fit to the same file.
+  fit to the same file. The tread nodes are 0.1 kg and the hub nodes
+  0.055 kg, so a wheel is 4.96 kg with a spin inertia of 0.16 kg m^2.
 - **Powertrain.** An electric motor with the `vehicle.yml` torque curve and
   power cap, a limited-slip differential with the `vehicle.yml` preload
   and lock, and two half shafts. Regen uses the same power cap.
 - **Aero.** Constant drag and lift coefficients from the BobSim aero map at
-  the design pose. A Lua controller puts the forces on four nodes. The
+  the design pose. A Lua controller puts the forces on four box nodes. The
   four forces give the total lift and the pitch moment of the map.
+  BobLib does the same: it applies the map loads at `aero_ref_m`, with
+  positive pitching moment nose-down, and it clamps a ride height outside
+  the grid to the edge. At 15 m/s both give 304 N of downforce: -17 N on
+  the front axle and 322 N on the rear. The centre of pressure is at
+  x = -1.638 m, 89 mm behind the rear axle. See "Data questions" below.
 
 ## Stability rules
 
@@ -110,32 +124,54 @@ beam on a light node explodes the car on the first frame. Then the camera
 follows the nodes to infinity, and you see the map from below.
 
 - The sum of beam rates at a node stays below `m * 3500^2` N/m. The
-  generator scales structural beams to fit. A test checks every node.
+  generator scales structural beams to fit. A test checks every node. At
+  3750 rad/s the car went unstable under wheelspin, and at 4000 rad/s on
+  spawn.
 - Damper beams use a 60 Hz damping cutoff. At 500 Hz the car exploded on
   spawn.
 - Hub beams scale with the hub node mass, to a 2400 rad/s target.
 - The tire sidewall rate comes from a calibration in the game: sidewall
   rate against measured vertical stiffness. It stays at or below 55 kN/m.
   Stiffer sidewalls made the tread unstable under wheelspin.
+- The tread and sidewall rates stay at the calibrated values when the node
+  weights change. Tread nodes of 0.075 kg went unstable under
+  full-throttle wheelspin on `smallgrid`. At 0.1 kg the car passed five
+  wheelspin and cornering stress runs.
 
 ## Approximations
 
 | Item | Model | Car |
 | ---- | ----- | --- |
 | Spring and damper | One equivalent beam per corner, no pushrod or bellcrank | Pushrod, bellcrank and coilover |
-| Tire vertical stiffness | 90.1 kN/m (sidewall cap) | 98.9 kN/m |
-| Wheel spin inertia | about 0.13 kg m^2 from the tire and hub nodes | 0.02 kg m^2 |
-| Chassis torsional stiffness | about 197 kN m/rad (linear statics of the beams) | 300 kN m/rad |
+| Tire vertical stiffness | about 94 kN/m in the game (sidewall cap) | 98.9 kN/m |
+| Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
+| Chassis torsional stiffness | 206 kN m/rad (linear statics of the beams) | 300 kN m/rad |
+| Steering compliance | 58 mdeg/(N m) at the front wheel, 22 mdeg/(N m) at the rear (linear statics) | Much stiffer |
+| Tire aligning moment | About 6 N m per m/s^2 of lateral acceleration on each front wheel, measured from the tie-rod force | About 3 N m from the PAC2002 trail of 31 mm plus the 12 mm mechanical trail |
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
 | Brake torque | 1.3 times the friction limit, split by the brake bias: 687 N m front, 131 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
 | Driver camera | 0.45 m behind the front axle, 0.85 m high, an assumption | Not in `vehicle.yml` |
 | Wheel meshes | Turned onto the axle | The CAD wheels have about 1.0 deg of camber. `vehicle.yml` has 0 deg |
 
-The aero map at the clipped design pose puts the centre of pressure behind
-the rear axle: about -17 N front and 321 N rear at 15 m/s. The front
-steering is anti-Ackermann: 0.513 rad inner and 0.587 rad outer at full
-lock.
+### Data questions for vehicle modeling
+
+The generator matches BobSim on these points. They may still be wrong in
+`vehicle.yml`. We did not change `vehicle.yml`.
+
+- **Aero balance.** The aero map puts the centre of pressure at or behind
+  the rear axle in every grid cell. So the front axle gets lift. Ask the
+  aero owner how the pitching moment export was defined: its sign and its
+  reference point.
+- **Aero ride heights.** `vehicle.yml` gives the ride-height points at the
+  wheel centres, z = 0.200 m. The map grid ends at 0.107 m front and
+  0.126 m rear, so BobLib always clamps to the grid edge. BobSim's own
+  example vehicle uses 80 mm and 87 mm, inside the grid.
+- **Wheel spin inertia.** `vehicle.yml` gives 0.02 kg m^2 for each wheel.
+  A 16x7.5-10 tire of about 4 kg on a 10 in rim is about 0.12 to
+  0.17 kg m^2. The tread alone, at about 0.19 m, gives about 0.09 kg m^2.
+  The unsprung `Iyy` in `vehicle.yml` is 0.16 kg m^2 front. The model uses
+  0.16 kg m^2, from its tire and hub node masses.
 
 ## Control the game from scripts
 
@@ -302,13 +338,13 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   `"decimate": false`. The carbon skins are 0.2 mm thick, and
   decimation can fold them over. The carbon parts are about 55,000
   triangles. The other parts share the rest of the budget.
-- The rear wing is about 1.2 m from the nearest body node. When the car
-  settles, the flexbody moves the wing vertices by some millimetres, and
-  not all by the same amount. The ribs and spars inside the wing then
-  show through the skins as pale patches. The patches are not there
-  before the physics starts. The rule `rear_wing_internals` removes
-  these parts. Rigid nodes for the wing in the jbeam can remove the
-  cause.
+- The rear wing ribs and spars once showed through the skins as pale
+  patches. The body mesh rode on pickup nodes that move on their mounts,
+  so the flexbody moved the wing vertices by some millimetres, and not all
+  by the same amount. The body mesh now rides only on the box nodes. The
+  wing and nose then move less than 0.1 mm against a rigid chassis, at
+  rest and at 27 m/s. The rule `rear_wing_internals` still removes the
+  hidden parts, because they cost triangles and show nothing.
 
 - The rules file holds everything that depends on the source: the part
   patterns, the frame hints, the exclusions and the material patterns. A
@@ -322,8 +358,11 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
 - One Blender run needs about 9 GB of RAM. Each run checks for 10 GB of
   free RAM before it loads the scene. `--min-free-gb` changes the limit.
 - BeamNG vehicle DAEs have no LODs, so the build makes none.
-- The scene has no driver. With these meshes the game logs one error for
-  the missing `lhr_orion_driver` mesh.
+- The scene has no driver. The driver entry in `mesh/meshes.json` has
+  `"fallback": true`, so the spec of a scene build keeps it and points it
+  at the autonomy model's `driver.glb`. The DAE then has every mesh that
+  the JBeam names. `python -m beamng.generator --mesh-spec <spec>` writes
+  flexbodies for another spec.
 
 The build with the SVN parts gives 1,516,006 triangles and a DAE of
 270 MB. It has 26 materials: 15 targets and 11 two-sided copies. The car
@@ -332,37 +371,82 @@ loads, rests and drives in the game.
 ## Phase 1 results
 
 We ran these checks in BeamNG.drive 0.40.6 on `gridmap_v2` and
-`smallgrid`, with the mod from this folder.
+`smallgrid`, with the mod from this folder. "Before" is commit `a4389238`.
+BobSim is `eed0aba`, with the vehicle bundle `orion-baseline-3`.
 
-- The car spawns and stays stable. The game logged 0 instability events at
-  rest, under full-throttle wheelspin and in turns at 34 m/s.
-- The reference node rests 0.145 m above the ground. The design value is
-  0.150 m. The tires deflect 7.1 mm under the static load.
+| Check | Before | Now | BobSim |
+| ----- | ------ | --- | ------ |
+| Mean road-wheel angle, 5 deg handwheel at 14 to 15 m/s | 0.43 deg | 0.60 deg | 1.22 deg |
+| Road-wheel angle at rest, input 0.25, as a share of the kinematic angle | about 40% | 48% | 100% |
+| Step steer at 15 m/s, yaw rate per handwheel angle | 0.79 1/s | 1.06 1/s | 1.72 1/s |
+| Step steer at 20 m/s, yaw rate per handwheel angle | 0.76 1/s | 1.13 1/s | 1.94 1/s |
+| Step steer at 15 m/s, lateral acceleration per handwheel angle | 12.3 m/s^2 | 15.6 m/s^2 | 25.8 m/s^2 |
+| Steady state at 15 m/s, understeer gradient (road wheel) | did not settle | -0.18 deg/g | 0.38 deg/g |
+| Steady state at 15 m/s, road-wheel angle gradient | did not settle | 3.66 deg/g | 4.25 deg/g |
+| Steady state at 15 m/s, handwheel angle gradient | did not settle | 33.0 deg/g | 17.4 deg/g |
+| Steady state at 15 m/s, highest lateral acceleration | did not settle | 10.0 m/s^2 | 9.9 m/s^2 |
+| Front steer compliance (linear statics) | 82.6 mdeg/(N m) | 58.5 mdeg/(N m) | - |
+| Tie-rod pickup, side movement per kN | 1.27 mm | 0.47 mm | - |
+| Chassis torsion (linear statics) | 197 kN m/rad | 206 kN m/rad | 300 kN m/rad |
+| Rear toe swing at 5 m/s, throttle and brake switched every physics step | 21 deg | 0.08 deg | - |
+| Rear wing against the chassis, at rest and at 27 m/s | some mm | under 0.1 mm | - |
+| Hub runout at 30 m/s, side to side | 0.3 mm | 0.2 mm | - |
+| Reference node above the ground | 0.145 m | 0.144 m | 0.150 m design |
+
+- The car spawns and stays stable. It passed five stress runs on
+  `smallgrid`: 6 s of full throttle from rest, twice, and full throttle
+  into turns at 3, 4 and 5 m/s. The committed model failed the same
+  wheelspin runs on `smallgrid` about half the time.
 - At 53% throttle the car reaches 34 m/s in about 6 s. Steering input +1
   turns right, as in stock BeamNG cars.
-- A 5 deg left handwheel step at 15 m/s gives a positive yaw rate and
-  lateral acceleration, so the signs are correct.
-- Wheel runout at a steady 15 m/s and 30 m/s: the hub centre moves 0.3 mm
-  or less from side to side. The hub tilts 0.2 deg or less on its axle.
-  The upright toe changes by 0.3 deg or less.
+- The BobSim step-steer gains are the settled yaw rate and lateral
+  acceleration over the handwheel angle, from BobSim's runs. The metrics
+  CSV's `yaw_gain_dc` holds a 0.5 Hz sine gain. The BobSim road-wheel
+  gradient is a fit of BobSim's settled points.
+- BobSim's handwheel to road-wheel ratio is 4.10. The BeamNG handwheel
+  gradient is about twice BobSim's because the road wheels turn less than
+  the rack commands. The road-wheel gradient is within 14% of BobSim's.
+
+### Why the steering response is low
+
+The tie rod follows its command. The road wheel turns less because the
+tire aligning moment bends the steering path, which is soft in a node
+model of an FSAE corner.
+
+1. **The tie-rod pickup hung on the box nodes.** Its six mounts pointed
+   back along the car, so it moved 1.27 mm per kN across the car. The
+   pickups of each axle are now one frame section. The pickup moves
+   0.47 mm per kN.
+2. **The upright could twist.** The ball joints and the two axle nodes
+   lie in one plane, and only the tie-rod end was out of it. The upright
+   now has a back node 70 mm behind the axle, and the axle nodes are
+   180 mm apart instead of 120 mm. This also removed the rear toe swing.
+3. **Light nodes limit every beam.** At 2000 Hz the sum of beam rates at a
+   node must stay below `m * 3500^2`. The upright nodes are 0.35 to 0.9 kg,
+   so their beams are near 1 MN/m. A real aluminium upright is about 100
+   times stiffer. The front steer compliance is still 58 mdeg/(N m).
+4. **The node tire makes too much aligning moment.** The tie-rod force
+   gives about 6 to 7 N m on each front wheel at 1.1 m/s^2. The PAC2002
+   trail of 31 mm plus the 12 mm mechanical trail give about 3 N m. More
+   rays would make the tire contact smoother, but the lighter tread nodes
+   went unstable at once.
+
+At rest the tire scrub moment is 60 to 75 N m on each front wheel, so the
+wheels turn about half the commanded angle. A real car's steering is stiff
+enough to hold that moment.
 
 ## Open problems for phase 2
 
-- **Steering gain.** At 15 m/s a 5 deg handwheel step gives a 0.43 deg
-  mean road-wheel angle. The kinematics give 1.27 deg. The tie rod follows
-  its command. The tie-rod pickup and the upright yield under the tire
-  moment. Extra beams between the corner pickups did not change it. At
-  full lock the angle is correct.
-- **Torsional stiffness** is about 2/3 of the `vehicle.yml` value. Heavier
-  pickup nodes would allow stiffer beams, but they move the box out of its
-  inertia solution.
-- **Wheel spin inertia** is about 6 times the car's value, because the tire
-  and hub nodes carry the wheel mass on the rim.
-- **Throttle and brake switching at physics rate** made the rear uprights
-  swing 21 deg in toe at 5 m/s. A smooth throttle gives 0.6 deg or less.
-  Keyboard driving may excite the same mode.
-- **No BobSim comparison yet.** The drive and compare tools work, but we
-  did not run the full set against `make car`.
+- **Steering gain** is about half the kinematic value at speed and at
+  rest. The causes are 3 and 4 above. Options: heavier upright nodes, if
+  vehicle modeling confirms a heavier unsprung mass, or a tire with more
+  rays and heavier tread nodes.
+- **Torsional stiffness** is about 2/3 of the `vehicle.yml` value. The
+  pickup nodes carry the frame. Heavier pickups would allow stiffer
+  beams, but they leave the box no positive lateral inertia.
+- **Yaw after a step steer** keeps rising for seconds, so the BeamNG yaw
+  overshoot and peak time do not compare with BobSim's. We did not find
+  the cause. The speed controller of the maneuver may add to it.
 - **BeamNG.tech licence** for BeamNGpy, cameras and LiDAR.
 
 ## Diagnostics
@@ -388,6 +472,10 @@ tests. They need no game. To run only these tests on the host, run
   are consistent. The JBeam names only nodes and groups that exist. The
   output is byte-identical between runs. Every node is inside the
   stability budget. The damper cutoff and the sidewall cap stay in place.
+  Linear statics (`generator/statics.py`) check the steer compliance, the
+  tie-rod pickup stiffness and the chassis torsion. The aero split and the
+  Ackermann angles equal BobLib's. The body meshes ride only on the box
+  nodes.
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
   alignment.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
