@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -15,7 +16,9 @@ def blender_args():
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--plan", type=Path, help="plan.json from `python -m beamng.mesh.blend plan` (build mode)")
     p.add_argument("--frame", type=int, default=0)
-    p.add_argument("--import", dest="import_path", type=Path, help="a .glb or .gltf to import into an empty scene")
+    p.add_argument("--import", dest="import_path", type=Path, nargs="+",
+                   help="one or more .glb or .gltf files to import into an empty scene")
+    p.add_argument("--zup", action="store_true", help="the imported files are Z-up, as the build exports its parts")
     p.add_argument("--svn", type=Path, help="svn_parts.glb from `python -m beamng.mesh.blend svn`, added to the scene")
     p.add_argument("--renders", type=Path, help="folder for render mode PNGs (default: <out>/renders)")
     p.add_argument("--hide", nargs="*", default=["Plane", "Plane.002"], help="objects to keep hidden in render mode")
@@ -202,7 +205,7 @@ def inventory(args):
         rows = []
         layer_collections(vl.layer_collection, [], rows)
         layers[vl.name] = {"use": vl.use, "collections": rows}
-    out = {"source": bpy.data.filepath or str(args.import_path), "frame": args.frame, "samples": samples, "blender": bpy.app.version_string,
+    out = {"source": bpy.data.filepath or ", ".join(map(str, args.import_path or [])), "frame": args.frame, "samples": samples, "blender": bpy.app.version_string,
            "unit_scale": scene.unit_settings.scale_length, "frame_range": [scene.frame_start, scene.frame_end],
            "scenes": {s.name: len(s.objects) for s in bpy.data.scenes},
            "libraries": [{"path": lib.filepath, "exists": Path(bpy.path.abspath(lib.filepath)).exists()}
@@ -445,6 +448,14 @@ def closeup(args):
         bg.inputs["Strength"].default_value = spec.get("world_strength", 1.0)
         world.color = spec["world"]
         scene.world = world
+    if "sun" in spec:
+        # elevation and azimuth in deg (azimuth from +x toward +y), strength in W/m^2
+        el, az, strength = (math.radians(spec["sun"][0]), math.radians(spec["sun"][1]), spec["sun"][2])
+        sun = bpy.data.objects.new("lhr_closeup_sun", bpy.data.lights.new("lhr_closeup_sun", "SUN"))
+        sun.data.energy = strength
+        towards = Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)))
+        sun.rotation_euler = towards.to_track_quat("Z", "Y").to_euler()
+        scene.collection.objects.link(sun)
     cam = bpy.data.objects.new("lhr_closeup_cam", bpy.data.cameras.new("lhr_closeup_cam"))
     scene.collection.objects.link(cam)
     scene.camera = cam
@@ -930,16 +941,24 @@ def build(args):
     (args.out / "build_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 
 
-def import_scene(path):
+def import_scene(paths, zup=False):
+    from mathutils import Matrix
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(path))
-    log(f"imported {path}: {len(bpy.data.objects)} objects, {len(bpy.data.materials)} materials")
+    for path in paths:
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(path))
+        if zup:
+            # The importer turns glTF's Y-up into Z-up. The build writes Z-up files, so turn them back.
+            for obj in set(bpy.data.objects) - before:
+                if obj.parent is None:
+                    obj.matrix_world = Matrix.Rotation(-math.pi / 2, 4, "X") @ obj.matrix_world
+    log(f"imported {len(paths)} files: {len(bpy.data.objects)} objects, {len(bpy.data.materials)} materials")
 
 
 def main():
     args = blender_args()
     if args.import_path:
-        import_scene(args.import_path)
+        import_scene(args.import_path, args.zup)
     if args.svn:
         import_svn(args.svn)
     for mode in args.modes:

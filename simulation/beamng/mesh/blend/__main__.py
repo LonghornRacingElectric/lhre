@@ -18,6 +18,7 @@ TEMPLATE = HERE.parent / "meshes.json"
 COCKPIT = HERE.parent / "cockpit_meshes.json"
 VEHICLE = REPO / "vehicle" / "vehicle.yml"
 EXTRACT = HERE / "extract.py"
+THUMBNAIL = HERE / "thumbnail_views.json"
 
 
 def report(plan, rules):
@@ -165,6 +166,51 @@ def cmd_run(args):
                                cwd=SIMULATION, check=True)
 
 
+def thumbnail_cameras(views):
+    # The part GLBs are in the vehicle frame, so the views need no scene offset.
+    return {**{k: v for k, v in views.items() if k != "why"}, "scene_offset": [0.0, 0.0, 0.0]}
+
+
+def part_files(out):
+    # The GLBs that the two DAEs of a run were made from: the meshes of the car in the game.
+    files = []
+    for name in ("meshes.json", "cockpit_meshes.json"):
+        spec = json.loads((out / name).read_text(encoding="utf-8"))
+        files += [Path(spec["source_dir"]) / m["source"] for m in spec["meshes"] if "screen" not in m]
+    missing = [str(f) for f in files if not f.exists()]
+    if missing:
+        raise SystemExit(f"part GLBs missing: {missing}. Run `python -m beamng.mesh.blend run` first.")
+    return files
+
+
+def install_thumbnails(png, mod):
+    # One picture for the model tile and for each config tile, until the configs look different.
+    folder = Path(mod) / "vehicles" / "lhr_orion"
+    if not folder.is_dir():
+        raise SystemExit(f"{folder} does not exist. Generate the mod first.")
+    names = ["default", *sorted(pc.stem for pc in folder.glob("*.pc"))]
+    for name in names:
+        shutil.copyfile(png, folder / f"{name}.png")
+    return names
+
+
+def cmd_thumbnail(args):
+    out = Path(args.out).resolve()
+    cameras = out / "thumbnail_cameras.json"
+    views = json.loads(Path(args.views).read_text(encoding="utf-8"))
+    cameras.write_text(json.dumps(thumbnail_cameras(views), indent=2) + "\n", encoding="utf-8")
+    renders = out / "thumbnails"
+    free = free_ram_gb()
+    if free < args.min_free_gb:
+        raise SystemExit(f"Only {free:.1f} GB of RAM is free. The render needs {args.min_free_gb} GB.")
+    cmd = [find_blender(args.blender), "-b", "--factory-startup", "--disable-autoexec", "--python", str(EXTRACT), "--",
+           "closeup", "--out", str(out), "--cameras", str(cameras), "--renders", str(renders), "--zup",
+           "--import", *map(str, part_files(out))]
+    subprocess.run(cmd, check=True)
+    names = install_thumbnails(renders / "default.png", args.mod)
+    print(f"wrote {', '.join(n + '.png' for n in names)} in {Path(args.mod) / 'vehicles' / 'lhr_orion'}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python -m beamng.mesh.blend")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -188,8 +234,14 @@ def main(argv=None):
     run.add_argument("--min-free-gb", type=float, default=10.0,
                      help="free RAM that each Blender run needs before it loads the scene (default: 10)")
     run.add_argument("--mod", help="mod root for the converter. Without it, the run stops after the GLBs")
+    thumb = sub.add_parser("thumbnail", help="render the vehicle selector tiles into a generated mod")
+    thumb.add_argument("--out", required=True, help="the scratch folder of a run, with its part GLBs")
+    thumb.add_argument("--mod", required=True, help="the generated mod root")
+    thumb.add_argument("--views", default=THUMBNAIL, help="camera views in the vehicle frame")
+    thumb.add_argument("--blender", help="blender.exe (default: $BLENDER or blender on PATH)")
+    thumb.add_argument("--min-free-gb", type=float, default=10.0)
     args = p.parse_args(argv)
-    {"plan": cmd_plan, "run": cmd_run, "svn": cmd_svn}[args.cmd](args)
+    {"plan": cmd_plan, "run": cmd_run, "svn": cmd_svn, "thumbnail": cmd_thumbnail}[args.cmd](args)
 
 
 if __name__ == "__main__":

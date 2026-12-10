@@ -676,6 +676,14 @@ made from it stay outside the repo. Do not commit them.
 `python -m beamng.mesh.blend run --source <scene> --out <scratch folder> --blender <blender.exe> --mod <scratch mod root>`
 does all four steps. Run it from `simulation/`.
 
+`python -m beamng.mesh.blend thumbnail --out <scratch folder> --mod <mod root> --blender <blender.exe>`
+renders the vehicle selector tiles. Blender imports the part GLBs of the
+run into an empty scene, so the tiles show the meshes of the game. The
+command writes `default.png` and one PNG for each `.pc` config of the
+mod. The camera is in `mesh/blend/thumbnail_views.json`. Generate the mod
+first, and run the command again after you add a config. The tiles stay
+out of git.
+
 #### Source: the April scene plus 5 parts from SVN
 
 The meshes use Pranav's April scene for the geometry and the materials.

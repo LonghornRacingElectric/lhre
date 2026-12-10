@@ -1,0 +1,34 @@
+{
+  "why": "The vehicle selector tiles: a front three-quarter view of the car on a plain grey backdrop. Eye and target are in the vehicle frame (x forward from the front axle, y left, z up, m). 800 x 448 px is the size of the stock tiles. sun is the elevation and the azimuth in deg (azimuth from +x toward +y) and the strength in W/m^2.",
+  "size": [
+    800,
+    448
+  ],
+  "world": [
+    0.78,
+    0.79,
+    0.81
+  ],
+  "world_strength": 0.7,
+  "views": {
+    "default": {
+      "eye": [
+        3.0,
+        2.3,
+        1.2
+      ],
+      "target": [
+        -0.45,
+        0.0,
+        0.3
+      ],
+      "lens": 30,
+      "fill_w": 0.0
+    }
+  },
+  "sun": [
+    50,
+    70,
+    3.0
+  ]
+}
