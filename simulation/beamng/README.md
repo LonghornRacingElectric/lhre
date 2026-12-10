@@ -209,11 +209,13 @@ edge moved up to 3.6 mm to each side on each turn.
 ### Meshes from the Blender scene
 
 `mesh/blend/` makes the car meshes from the Orion render scene
-`000_Render.blend` by Pranav Joshi. The scene and every file made from it
-stay outside the repo. Do not commit them.
+`000_Render.blend` by Pranav Joshi. It also takes a `.glb` or `.gltf`
+scene, which Blender imports into an empty scene. The scene and every file
+made from it stay outside the repo. Do not commit them.
 
-1. `extract.py inventory` runs in Blender. It writes the objects, materials
-   and visibility of the scene to `inventory.json`.
+1. `extract.py inventory` runs in Blender on the `.blend` file, or on an
+   imported `.glb` or `.gltf` file. It writes the objects, materials and
+   visibility of the scene to `inventory.json`.
 2. `python -m beamng.mesh.blend plan` applies `part_rules.json`. It puts
    each part in a group of `mesh/meshes.json` or drops it. It fits the
    scene axes to the wheel centres in `vehicle/vehicle.yml`. It gives each
@@ -223,17 +225,20 @@ stay outside the repo. Do not commit them.
 4. `python -m beamng.mesh vehicle --input-up z` converts the GLBs to the
    DAE.
 
-`python -m beamng.mesh.blend run --blend <scene> --out <scratch folder> --blender <blender.exe> --mod <scratch mod root>`
+`python -m beamng.mesh.blend run --source <scene> --out <scratch folder> --blender <blender.exe> --mod <scratch mod root>`
 does all four steps. Run it from `simulation/`.
 
+- The rules file holds everything that depends on the source: the part
+  patterns, the frame hints, the exclusions and the material patterns. A
+  new source needs its own rules file, given with `--rules`.
 - The first rule that matches a part wins, and each rule gives its reason.
 - Four wheel centres fit 8 rotations equally well, so three named hints
   pick one.
 - The build turns off the Boolean modifiers that cut with the hidden
   cutaway box `Plane.002`. Without that, half of each wing and of the
   nosecone is missing.
-- One Blender run needs about 9 GB of RAM. Close BeamNG first, or keep
-  10 GB free.
+- One Blender run needs about 9 GB of RAM. Each run checks for 10 GB of
+  free RAM before it loads the scene. `--min-free-gb` changes the limit.
 - BeamNG vehicle DAEs have no LODs, so the build makes none.
 - The scene has no driver. With these meshes the game logs one error for
   the missing `lhr_orion_driver` mesh.
