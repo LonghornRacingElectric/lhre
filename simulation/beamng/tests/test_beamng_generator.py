@@ -920,10 +920,63 @@ def test_grip_is_a_tuning_variable_with_a_road_config(model, doc):
 def test_main_part_has_the_cockpit_paint_and_side_wing_slots(doc):
     slots = {row[0]: row[1] for row in doc["slots"][1:]}
     assert slots["lhr_orion_cockpit"] == "lhr_orion_cockpit"
-    # An empty paint default keeps the plain carbon. The livery part fills the slot.
+    # A build with no skin keeps the plain carbon: a default that names a missing part is an error in the game.
     assert slots[jbeam_doc.PAINT_SLOT] == ""
-    # The default car shows the side wings. The competition config leaves the slot empty.
-    assert slots[jbeam_doc.SIDE_WINGS_SLOT] == jbeam_doc.SIDE_WINGS_SLOT
+    # The side wings did not run at competition, so the default car has none. The part stays for a config.
+    assert slots[jbeam_doc.SIDE_WINGS_SLOT] == ""
+
+
+def test_competition_skin_is_the_default_paint_when_it_is_built():
+    from beamng.mesh import livery
+    spec = json.loads(livery.SPEC.read_text(encoding="utf-8"))
+    assert jbeam_doc.COMP_SKIN in spec["skins"]
+    assert jbeam_doc.COMP_SKIN_PART == livery.skin_part(spec, jbeam_doc.COMP_SKIN)
+    model = b.build(with_meshes=False, skin=True)
+    slots = {row[0]: row[1] for row in json.loads(model.files[JBEAM])[VEHICLE]["slots"][1:]}
+    assert slots[jbeam_doc.PAINT_SLOT] == jbeam_doc.COMP_SKIN_PART
+    assert slots[jbeam_doc.SIDE_WINGS_SLOT] == ""
+    # The base config sets no parts, so it is the competition car that the slot defaults give.
+    base = f"vehicles/{b.VEHICLE}"
+    assert json.loads(model.files[f"{base}/base.pc"])["parts"] == {}
+    assert json.loads(model.files[f"{base}/info_base.json"])["Configuration"] == "FSAE Electric 2026"
+    assert json.loads(model.files[f"{base}/info.json"])["default_pc"] == "base"
+
+
+def _put_skin(mod, names):
+    from beamng.mesh import livery
+    folder = mod / "vehicles" / b.VEHICLE
+    folder.mkdir(parents=True, exist_ok=True)
+    spec = json.loads(livery.SPEC.read_text(encoding="utf-8"))
+    part = livery.skin_part(spec, jbeam_doc.COMP_SKIN)
+    files = {"jbeam": f"{part}.jbeam", "materials": f"{part}.materials.json"}
+    files.update(zip(("color", "opacity"), livery.texture_names(spec, jbeam_doc.COMP_SKIN), strict=True))
+    for key in names:
+        (folder / files[key]).write_bytes(b"x")
+
+
+@pytest.mark.parametrize("names, built", [
+    ((), False),
+    (("jbeam", "materials"), False),
+    (("jbeam", "materials", "color"), False),
+    (("jbeam", "materials", "color", "opacity"), True),
+])
+def test_skin_counts_as_built_only_with_its_part_and_both_textures(tmp_path, names, built):
+    _put_skin(tmp_path, names)
+    assert jbeam_doc.skin_in_mod(tmp_path) is built
+
+
+@pytest.mark.parametrize("built", [False, True])
+def test_cli_makes_the_skin_the_default_paint_only_when_the_mod_has_it(tmp_path, built):
+    mod = tmp_path / "mod"
+    if built:
+        _put_skin(mod, ("jbeam", "materials", "color", "opacity"))
+    assert cli.main(["--out", str(mod), "--no-meshes"]) == 0
+    doc = json.loads((mod / "vehicles" / b.VEHICLE / f"{b.VEHICLE}.jbeam").read_text(encoding="utf-8"))
+    slots = {row[0]: row[1] for row in doc[b.VEHICLE]["slots"][1:]}
+    assert slots[jbeam_doc.PAINT_SLOT] == (jbeam_doc.COMP_SKIN_PART if built else "")
+    assert slots[jbeam_doc.SIDE_WINGS_SLOT] == ""
+    # The side wings part stays, so a config can put the wings on.
+    assert jbeam_doc.SIDE_WINGS_SLOT in doc
 
 
 def _spec_with_side_wings(tmp_path, present):

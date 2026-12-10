@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 from beamng.generator import build as b
-from beamng.generator.jbeam_doc import clean
+from beamng.generator.jbeam_doc import clean, skin_in_mod
 from beamng.paths import MOD_NAME, default_mod_dir
 
 ZIP_DATE = (2020, 1, 1, 0, 0, 0)
@@ -71,14 +71,16 @@ def main(argv=None):
         count = pack(out, dest)
         print(f"packed {count} files into {dest}")
         return 0
+    # The competition skin is the default paint only when the livery build has already put it in this mod folder.
+    skin = skin_in_mod(out)
     model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=not args.no_meshes, mesh_spec=args.mesh_spec,
-                    chassis=args.chassis)
+                    chassis=args.chassis, skin=skin)
     write(model, out)
     s = summary(model)
     if args.report:
         args.report.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {len(model.files)} files to {out}: {s['nodes']} nodes, {s['beams']} beams, "
-          f"{s['total_mass_kg']:.2f} kg")
+          f"{s['total_mass_kg']:.2f} kg, default paint {'competition livery' if skin else 'plain carbon'}")
     return 0
 
 

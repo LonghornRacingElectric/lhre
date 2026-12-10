@@ -284,10 +284,22 @@ def _powertrain(car, nodes, derived):
     return section, {"peak_torque": peak, "power_cap": power, "max_rpm": rpm_max}
 
 
-# Side wings did not run at competition, so they are a part of their own that a configuration can leave empty.
+# Side wings did not run at competition. They are a part of their own, off by default, that a configuration can put on.
 SIDE_WINGS_SLOT = f"{VEHICLE}_side_wings"
 SIDE_WINGS_MESH = f"{VEHICLE}_side_wings"
 PAINT_SLOT = "paint_design"
+# The default car is Orion as it ran at competition, so the competition livery skin is the default paint. Its textures
+# come from team artwork that stays out of git (mesh/livery_art.py). A mod without them gets plain carbon.
+COMP_SKIN = "orion_comp"
+COMP_SKIN_PART = f"{VEHICLE}_skin_{COMP_SKIN}"
+BASE_CONFIG_NAME = "FSAE Electric 2026"
+
+
+def skin_in_mod(mod_dir, part=COMP_SKIN_PART):
+    """True when the mod folder has the skin part, its materials and both its textures, as the livery build writes."""
+    folder = Path(mod_dir) / "vehicles" / VEHICLE
+    names = [f"{part}.jbeam", f"{part}.materials.json", f"{part}.color.png", f"{part}_o.data.png"]
+    return all((folder / name).is_file() for name in names)
 
 
 def _mesh_present(spec, entry):
@@ -307,8 +319,10 @@ def _flexbodies(spec_path, meshes=None):
     return rows
 
 
-def _slots():
-    return [*cockpit.slots(), [PAINT_SLOT, "", "Paint Design"], [SIDE_WINGS_SLOT, SIDE_WINGS_SLOT, "Side Wings"]]
+def _slots(skin=False):
+    # A default that names a missing part is an error in the game, so the skin is the default only when it is built.
+    return [*cockpit.slots(), [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
+            [SIDE_WINGS_SLOT, "", "Side Wings"]]
 
 
 def _side_wings_part(with_meshes, mesh_spec):
@@ -340,7 +354,7 @@ def _triangles(nodes, frame_names, shell=()):
     return rows + sorted(out) + [list(t) for t in shell]
 
 
-def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
+def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
     pt, pt_info = _powertrain(car, nodes, derived)
     derived["powertrain"] = pt_info
     derived["brakes"] = _brake_torques(car, derived)
@@ -350,7 +364,7 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion (generated from vehicle.yml)",
                         "value": 0},
         "slotType": "main",
-        "slots": _slots(),
+        "slots": _slots(skin),
         "variables": _variables(),
         "refNodes": [["ref:", "back:", "left:", "up:"], ["ref", "refb", "refl", "refu"]],
         "cameraExternal": {"distance": 4.0, "distanceMin": 2.0, "offset": {"x": 0, "y": 0, "z": 0.45}, "fov": 65},
@@ -414,8 +428,9 @@ def files(car, doc, derived):
         }, indent=2) + "\n",
         f"{base}/base.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {}, "vars": {}}, indent=2) + "\n",
         f"{base}/info_base.json": json.dumps({
-            "Configuration": "Base", "Config Type": "Factory",
-            "Description": f"Generated from vehicle.yml sha256 {car.sha256[:12]}.",
+            "Configuration": BASE_CONFIG_NAME, "Config Type": "Factory",
+            "Description": "Orion as it ran at FSAE Electric 2026: the competition livery if the mod has the skin, "
+                           f"and no side wings. Generated from vehicle.yml sha256 {car.sha256[:12]}.",
         }, indent=2) + "\n",
         f"{base}/{ROAD_GRIP_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {},
                                                      "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE}}, indent=2) + "\n",

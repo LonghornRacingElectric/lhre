@@ -744,7 +744,9 @@ def _hydro_spring(nodes, beams):
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m / 2)
 
 
-def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None):
+def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None, skin=False):
+    """The model and its mod files. skin makes the competition livery skin the default paint: give it only when the
+    mod folder has the skin (jbeam_doc.skin_in_mod)."""
     chassis = chassis or CHASSIS
     mu_scale = GRIP_SCALE if mu_scale is None else mu_scale
     variant = CHASSIS_VARIANTS[chassis]
@@ -808,7 +810,7 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
         "shell_triangles": shell_triangles(nodes),
     }
     from beamng.generator import jbeam_doc
-    doc = jbeam_doc.assemble(car, nodes, beams, derived, with_meshes, mesh_spec)
+    doc = jbeam_doc.assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin)
     files = jbeam_doc.files(car, doc, derived)
     from beamng.generator import cockpit
     files.update(cockpit.files(car, nodes, beams, derived, with_meshes))

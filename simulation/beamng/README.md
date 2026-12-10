@@ -76,6 +76,30 @@ In the game, open the vehicle selector and pick
 "Longhorn Racing Electric Orion". A flat map such as `smallgrid` or
 `gridmap_v2` is best for checks.
 
+### Configurations
+
+The default car is Orion as it ran at FSAE Electric 2026: the
+competition livery and no side wings. The livery textures come from team
+artwork that stays out of git (see [Livery skins](#livery-skins)). So
+the generator makes the skin the default paint only when the `--out`
+mod folder already has the skin part and both skin textures. Build the
+skin first, or run the generator again after the skin build. A mod with
+no skin gets plain carbon and no error. The side wings part stays in the
+mod, so a config can put the wings on. Until a Blender build splits the
+side wings out of the body mesh (the `side_wings` rule), they show in
+every config.
+
+| Config | File | Paint | Side wings | Other |
+| ------ | ---- | ----- | ---------- | ----- |
+| FSAE Electric 2026 (default) | `base.pc` | Competition livery, or plain carbon with no skin | Off | |
+| Road grip (0.623) | `road_grip.pc` | As the default | Off | Tire grip scale 62.3% |
+| Quick test | `quick.pc` | As the default | Off | Armed at spawn, no RTD sequence |
+| Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
+| Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
+
+The generator writes the first three. The livery build writes the last
+two.
+
 To keep tests away from your own game settings, start the game with its
 own user folder: `BeamNG.drive.exe -userpath <folder>`.
 Then the mod goes into `<userpath>/current/mods/unpacked/lhr_orion`.
@@ -880,8 +904,9 @@ loads, rests and drives in the game.
 
 ### Livery skins
 
-The competition livery of Orion is a skin. Plain carbon stays the
-default. The config "FSAE Electric 2026" (`comp.pc`) puts the livery on.
+The competition livery of Orion is a skin. It is the default paint when
+the mod has the skin, and the "Plain carbon" config takes it off (see
+[Configurations](#configurations)).
 The skin uses the game's own skin mechanism:
 
 - The main part has the slot `paint_design`. The part
@@ -1931,7 +1956,9 @@ tests. They need no game. To run only these tests on the host, run
   The default grip is the BobSim comparison grip, the friction follows the
   `.tir` `LMUY`, and the grip is a tuning variable with a road grip
   configuration. The main part has the cockpit, paint and side wing
-  slots, and the side wings are a part of their own. Mass moved into the
+  slots, and the side wings are a part of their own, off by default. The
+  competition skin is the default paint only when the mod has its part
+  and both textures. Mass moved into the
   uprights keeps the total mass and CG.
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
   alignment. A missing optional part, such as the side wings, is skipped
