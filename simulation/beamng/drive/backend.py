@@ -8,6 +8,9 @@ from beamng.drive.mcp import lua_string
 EXTENSION_PATH = "lhr_orion/maneuver"
 # extensions.lua maps "_" in a name to "/", so the folder lhr_orion needs "__".
 EXTENSION_NAME = "lhr__orion_maneuver"
+# The game engine extension that watches the cone. A double underscore in the name is an underscore in the path.
+CONEWATCH_PATH = "lhr_orion/conewatch"
+CONEWATCH_NAME = "lhr__orion_conewatch"
 MANEUVER_DIR = "lhr_orion/maneuvers"
 VEHICLE_CONE = "lhr_fsae_cone"
 VEHICLE_CONE_CONFIG_DIR = "vehicles/lhr_fsae_cone/"
@@ -115,6 +118,9 @@ class McpBackend(Backend):
             "rot = quatFromDir(d, vec3(0, 0, 1)), autoEnterVehicle = false, "
             f"config = {lua_string(VEHICLE_CONE_CONFIG_DIR + cone['config'] + '.pc')}}}) "
             "be:enterVehicle(0, v) "
+            # The game engine side compares the cone and car positions in each frame. See conewatch.lua.
+            f"extensions.load({lua_string(CONEWATCH_PATH)}) "
+            f"extensions.{CONEWATCH_NAME}.start(c:getID(), v:getID(), d.x, d.y) "
             "return string.format('%d|%.4f|%.4f|%.4f|%.6f|%.6f', c:getID(), pos.x, pos.y, pos.z, d.x, d.y)"
         )
         parts = text.split("|")
@@ -124,14 +130,20 @@ class McpBackend(Backend):
         return {"id": int(cid), "start": [float(x), float(y), float(z)], "forward": [float(fx), float(fy)]}
 
     def remove_cone(self, cone):
-        """Deletes the cone and returns where it ended."""
+        """Deletes the cone. Returns where it ended and the watcher's first-motion record, or None for each."""
         text = self._ge(
-            f"local c = be:getObjectByID({int(cone['id'])}) if not c then return '' end "
+            f"local w = extensions.{CONEWATCH_NAME} and extensions.{CONEWATCH_NAME}.result() or '' "
+            f"local c = be:getObjectByID({int(cone['id'])}) if not c then return '#' .. w end "
             "local p = c:getPosition() c:delete() "
-            "return string.format('%.4f|%.4f|%.4f', p.x, p.y, p.z)"
+            "return string.format('%.4f|%.4f|%.4f', p.x, p.y, p.z) .. '#' .. w"
         )
-        parts = text.split("|")
-        return [float(x) for x in parts] if len(parts) == 3 else None
+        where, _, watched = text.partition("#")
+        parts = where.split("|")
+        try:
+            motion = json.loads(watched) if watched.strip() else None
+        except json.JSONDecodeError:
+            motion = None
+        return ([float(x) for x in parts] if len(parts) == 3 else None), motion
 
     def instability(self, clear):
         """The game's count of instability events since the last clear."""
@@ -179,7 +191,7 @@ def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5,
                     start_timeout_s, clock, sleep)
     finally:
         if cone:
-            cone["end"] = backend.remove_cone(cone)
+            cone["end"], cone["first_motion"] = backend.remove_cone(cone)
             _record_cone(Path(out_dir) / f"{params['id']}.json", cone)
 
 

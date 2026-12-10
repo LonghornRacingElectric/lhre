@@ -189,7 +189,8 @@ class FakeGame:
                 return "42|10.0000|0.0000|0.0100|1.000000|0.000000"
             if "getObjectByID(42)" in code:
                 self.cone_removed = True
-                return "35.0000|1.0000|0.0000"
+                self.cone_remove_code = code
+                return '35.0000|1.0000|0.0000#{"gap_m": 1.85, "gap_before_m": 1.93, "moved_m": 0.03}'
             path = decode_long_string(re.search(r"readFile\((.*)\) or ''", code).group(1))
             if path.endswith(".status.json"):
                 self.polls += 1
@@ -537,7 +538,7 @@ def test_abuse_suite_covers_braking_lock_steps_power_in_a_corner_and_launch():
         assert st["rate_lock_fraction"] * maneuvers.ABUSE_TIGHTEN_RAMP_S == pytest.approx(0.5)
         assert tighten["duration_s"] > maneuvers.ABUSE_TIGHTEN_RAMP_S + st["start_s"]
     cone = next(r for r in runs if r.id == "abuse-cone-nose").params
-    assert cone["steer"] == {"mode": "none"} and cone["contact_log"] is True
+    assert cone["steer"] == {"mode": "none"} and "contact_log" not in cone
     assert cone["cone"] == {"ahead_m": maneuvers.ABUSE_CONE_AHEAD_M, "config": "orange_small"}
     # The car reaches the cone inside the run at the held speed.
     assert cone["speed"]["target_mps"] * cone["duration_s"] > maneuvers.ABUSE_CONE_AHEAD_M
@@ -552,7 +553,7 @@ def test_abuse_only_picks_runs_and_rejects_unknown_ids():
 def test_lua_runner_knows_the_abuse_parameters():
     lua = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "maneuver.lua").read_text(encoding="utf-8")
     for key in ("p.pedals", "params.input_filter", "params.wheel_log", "st.lock_fraction", "st.rate_lock_fraction",
-                "st.max_lock_fraction", "params.contact_log", "getObjectCollisionIds", "lhr_orion_rtd"):
+                "st.max_lock_fraction", "lhr_orion_rtd"):
         assert key in lua, key
     for name in ("direct", "keyboard"):
         assert f"{name} = FILTER_" in lua, name
@@ -672,28 +673,24 @@ def test_abuse_check_counts_shake_during_a_smooth_ramp():
     assert abuse.evaluate(calm, abuse_record(), 33.6)["pass"]
 
 
-def cone_rows(contact_x):
-    rows = abuse_rows()
-    for r in rows:
-        r["x_m"], r["y_m"] = 15.0 * r["t_s"], 0.0
-        r["contacts"] = 1 if r["x_m"] >= contact_x else 0
-    return rows
-
-
-def cone_record(**cone):
-    record = abuse_record(cone={"ahead_m": 60.0, "config": "orange_small"})
-    record["cone"] = dict({"start": [30.0, 0.0, 0.0], "forward": [1.0, 0.0], "end": [40.0, 0.0, 0.0]}, **cone)
+def cone_record(gap_m):
+    record = abuse_record(cone={"ahead_m": 30.0, "config": "orange_small"})
+    motion = None if gap_m is None else {"gap_m": gap_m, "gap_before_m": gap_m + 0.08, "moved_m": 0.03}
+    record["cone"] = {"start": [30.0, 0.0, 0.0], "forward": [1.0, 0.0], "end": [40.0, 0.0, 0.0],
+                      "first_motion": motion}
     record["nose_reach_m"] = 1.8
     return record
 
 
 def test_cone_check_wants_the_nose_to_touch_the_cone_first():
-    good = abuse.evaluate(cone_rows(28.1), cone_record(), 33.6)
+    good = abuse.evaluate(abuse_rows(), cone_record(1.85), 33.6)
     assert good["pass"], good["failures"]
-    assert good["cone_gap_m"] == pytest.approx(1.8, abs=0.01) and good["cone_moved_m"] == pytest.approx(10.0)
-    late = abuse.evaluate(cone_rows(29.0), cone_record(), 33.6)
+    assert good["cone_gap_m"] == pytest.approx(1.85) and good["cone_moved_m"] == pytest.approx(10.0)
+    # The cone may sit up to 0.1 m inside the shell outline at the first touch.
+    assert abuse.evaluate(abuse_rows(), cone_record(1.75), 33.6)["pass"]
+    late = abuse.evaluate(abuse_rows(), cone_record(1.4), 33.6)
     assert any("inside the nose" in f for f in late["failures"]), late["failures"]
-    missed = abuse.evaluate(cone_rows(99.0), cone_record(), 33.6)
+    missed = abuse.evaluate(abuse_rows(), cone_record(None), 33.6)
     assert any("never touched" in f for f in missed["failures"])
 
 
@@ -710,10 +707,26 @@ def test_run_maneuver_places_the_cone_and_records_where_it_ended(tmp_path):
     backend = make_backend(game, clock)
     params = maneuvers.abuse(only=["abuse-cone-nose"])[0].params
     be.run_maneuver(backend, params, tmp_path, {"maneuver": "abuse"}, clock=clock, sleep=clock.sleep)
-    assert "lhr_fsae_cone" in game.cone_code and "orange_small.pc" in game.cone_code and "* 60.0" in game.cone_code
+    assert "lhr_fsae_cone" in game.cone_code and "orange_small.pc" in game.cone_code and "* 30.0" in game.cone_code
+    # The game engine watcher starts with the cone and the car, and the record keeps its first-motion gap.
+    from beamng.drive.mcp import lua_string
+    assert f"extensions.load({lua_string('lhr_orion/conewatch')})" in game.cone_code
+    assert "extensions.lhr__orion_conewatch.start(c:getID(), v:getID(), d.x, d.y)" in game.cone_code
+    assert "extensions.lhr__orion_conewatch.result()" in game.cone_remove_code
     assert game.cone_removed
     record = json.loads((tmp_path / "abuse-cone-nose.json").read_text(encoding="utf-8"))
-    assert record["cone"] == {"id": 42, "start": [10.0, 0.0, 0.01], "forward": [1.0, 0.0], "end": [35.0, 1.0, 0.0]}
+    assert record["cone"] == {"id": 42, "start": [10.0, 0.0, 0.01], "forward": [1.0, 0.0], "end": [35.0, 1.0, 0.0],
+                              "first_motion": {"gap_m": 1.85, "gap_before_m": 1.93, "moved_m": 0.03}}
+
+
+def test_cone_watcher_is_a_game_engine_extension_that_records_the_first_motion():
+    lua = (paths.BEAMNG / "lua" / "ge" / "extensions" / "lhr_orion" / "conewatch.lua").read_text(encoding="utf-8")
+    for key in ("M.onUpdate = onUpdate", "M.start = start", "M.result = result", "getObjectOOBBCenterXYZ",
+                "moved > watch.threshold", "gap_m = gap"):
+        assert key in lua, key
+    # The generator copies it into the mod with the vehicle Lua.
+    from beamng.generator import build as b
+    assert "lua/ge/extensions/lhr_orion/conewatch.lua" in b.build(with_meshes=False).files
 
 
 def test_run_maneuver_removes_the_cone_after_a_failed_run(tmp_path):

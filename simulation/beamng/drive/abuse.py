@@ -37,15 +37,6 @@ def nose_reach_m():
     return front - float(car.sprung.cg[0])
 
 
-def cone_contact(rows, cone):
-    """Distance along the run from the vehicle position to the cone at the first contact, or None."""
-    fx, fy = cone["forward"]
-    for r in rows:
-        if (_num(r, "contacts") or 0) > 0:
-            return (cone["start"][0] - r["x_m"]) * fx + (cone["start"][1] - r["y_m"]) * fy
-    return None
-
-
 def road_wheel_lock_deg():
     from beamng.generator import build as b
     from beamng.generator.model import load_car
@@ -190,7 +181,8 @@ def evaluate(rows, record, lock_deg):
     res["ay_max_mps2"] = max(abs(_num(r, "ay_mps2") or 0.0) for r in rows)
     if params.get("cone"):
         cone = record.get("cone") or {}
-        gap = cone_contact(rows, cone) if cone.get("start") else None
+        # The game engine side logs the gap from the car to the cone in the first frame that the cone moved.
+        gap = (cone.get("first_motion") or {}).get("gap_m")
         res["cone_gap_m"] = gap
         if cone.get("start") and cone.get("end"):
             res["cone_moved_m"] = math.dist(cone["start"][:2], cone["end"][:2])

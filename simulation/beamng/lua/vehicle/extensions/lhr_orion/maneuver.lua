@@ -105,10 +105,8 @@ end
 
 -- Each log row holds means over its interval, so content above half the log rate cannot alias.
 -- The steer angles are means too, so the step-response timing compares like with like.
-local contactIds = {}
-
 local function resetWindow()
-  run.acc = {n = 0, v = 0, vy = 0, r = 0, hw = 0, fl = 0, fr = 0, t0 = run.t, contacts = 0,
+  run.acc = {n = 0, v = 0, vy = 0, r = 0, hw = 0, fl = 0, fr = 0, t0 = run.t,
     h = {{n = 0, x = 0, y = 0, z = 0}, {n = 0, x = 0, y = 0, z = 0}}}
   for _, w in ipairs(run.wheelLog or {}) do
     w.sum, w.absmax, w.zmax, w.inv = 0, 0, -math.huge, 0
@@ -219,12 +217,6 @@ local function accumulate(fx, fy, fz, lx, ly, lz)
   -- Velocity means over the two halves give an acceleration with a triangle filter.
   local h = a.h[(run.t - a.t0) * 2 <= run.logDt and 1 or 2]
   h.n, h.x, h.y, h.z = h.n + 1, h.x + c.wx, h.y + c.wy, h.z + c.wz
-  if run.p.contact_log then
-    -- The objects that touch this vehicle in any step of the window. Other vehicles, such as cones, count.
-    table.clear(contactIds)
-    obj:getObjectCollisionIds(contactIds)
-    a.contacts = max(a.contacts, #contactIds)
-  end
 end
 
 local function motorState()
@@ -432,7 +424,6 @@ local function logRow(tm)
     local ux, uy, uz = obj:getDirectionVectorUpXYZ()
     for _, x in ipairs(wheelColumns(a.n, ux, uy, uz, fx, fy, fz)) do row[#row + 1] = x end
   end
-  if run.p.contact_log then row[#row + 1] = a.contacts end
   run.csv:add(unpack(row))
   run.rows = run.rows + 1
   resetWindow()
@@ -578,7 +569,6 @@ local function start(params)
       for _, c in ipairs(WHEEL_COLUMNS) do columns[#columns + 1] = string.format(c, name) end
     end
   end
-  if params.contact_log then columns[#columns + 1] = "contacts" end
   run.csv = csvlib.newCSV(unpack(columns))
   run.steerFilter = INPUT_FILTERS[params.input_filter or "direct"]
   if not run.steerFilter then

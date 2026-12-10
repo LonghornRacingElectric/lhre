@@ -245,9 +245,10 @@ ABUSE_CORNER_POWER_S = 4.0
 ABUSE_TIGHTEN_SPEEDS_MPS = (22.0, 27.0)
 ABUSE_TIGHTEN_LOCK_FRACTION = 0.5
 ABUSE_TIGHTEN_RAMP_S = 8.0
-# A cone on the centre line, far enough ahead that the car hits it at the held speed.
-ABUSE_CONE_SPEED_MPS = 15.0
-ABUSE_CONE_AHEAD_M = 60.0
+# A cone on the centre line, far enough ahead that the car hits it at the held speed. The game engine watcher sees the
+# cone once per frame, so the run is slow: at 5 m/s the car moves 1.5 cm in a 3 ms frame and 17 cm in a 33 ms frame.
+ABUSE_CONE_SPEED_MPS = 5.0
+ABUSE_CONE_AHEAD_M = 30.0
 ABUSE_CONE_CONFIG = "orange_small"
 
 
@@ -294,10 +295,9 @@ def abuse(log_hz=100.0, settle_s=1.0, only=()):
                                "rate_lock_fraction": ABUSE_TIGHTEN_LOCK_FRACTION / ABUSE_TIGHTEN_RAMP_S,
                                "max_lock_fraction": ABUSE_TIGHTEN_LOCK_FRACTION}
         runs.append(run)
-    cone = _abuse_run("abuse-cone-nose", ABUSE_CONE_SPEED_MPS, 0.0, [], 6.0, log_hz, settle_s)
+    cone = _abuse_run("abuse-cone-nose", ABUSE_CONE_SPEED_MPS, 0.0, [], 8.0, log_hz, settle_s)
     cone.params["steer"] = {"mode": "none"}
     cone.params["cone"] = {"ahead_m": ABUSE_CONE_AHEAD_M, "config": ABUSE_CONE_CONFIG}
-    cone.params["contact_log"] = True
     runs.append(cone)
     # The game's keyboard filter limits the steering rate and the lock at speed, as a player on keys has it.
     for run in list(runs):
