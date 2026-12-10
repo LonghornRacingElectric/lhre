@@ -3,12 +3,14 @@
 Run from simulation/:
 
     python -m beamng.mesh.livery_art fit --glb <body.glb> --art <art folder> --out <debug folder>
-    python -m beamng.mesh.livery_art build --art <art folder> --mod <mod root> [--skin orion_comp]
+    python -m beamng.mesh.livery_art build [--art <art folder>] --mod <mod root> [--skin orion_comp]
 
-The artwork and the textures made from it stay outside the repo.
+`python -m beamng.mesh vehicle` also runs `build` when it writes the livery car and the artwork is there.
+The artwork and the textures made from it stay outside git.
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -18,6 +20,9 @@ from PIL import Image, ImageDraw, ImageFont
 from beamng.mesh import livery
 
 FONT_DIRS = [Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts")]
+# The artwork stays out of git: in this ignored folder, or in the folder that LHR_LIVERY_ART names.
+ART_DIR = livery.LIVERY_DIR / "art"
+ART_ENV = "LHR_LIVERY_ART"
 
 
 def rgba(colour):
@@ -156,6 +161,39 @@ def write_skin(spec, skin, art_dir, mod_root, fonts=None):
     return written
 
 
+def art_folder(given=None, spec=None):
+    """The artwork folder: given, else $LHR_LIVERY_ART, else livery/art. None if it lacks a file the skins use."""
+    spec = spec or livery.load_spec()
+    folder = Path(given or os.environ.get(ART_ENV) or ART_DIR)
+    needed = {spec["panels"][name]["art"] for skin in spec["skins"].values() for name in skin["panels"]
+              if spec["panels"][name].get("art")}
+    needed |= {e["file"] for skin in spec["skins"].values() for edits in skin.get("edits", {}).values()
+               for e in edits if e["op"] == "image"}
+    return folder if all((folder / name).is_file() for name in needed) else None
+
+
+def build_with_mesh(mod_root, vehicle, prefix, art=None, fonts=None):
+    """Write every skin after a mesh build of the livery car, when the artwork is there.
+
+    Returns the skins written and the problems. Other mesh builds, such as the cockpit, write no skin.
+    """
+    spec = livery.load_spec()
+    if (vehicle, prefix) != (spec["vehicle"], spec.get("material_prefix", spec["vehicle"])):
+        return [], []
+    folder = art_folder(art, spec)
+    if folder is None:
+        return [], [f"livery: no artwork in {art or os.environ.get(ART_ENV) or ART_DIR}, so the mod has no skin. "
+                    "See Livery skins in simulation/beamng/README.md."]
+    written, problems = [], []
+    for skin in spec["skins"]:
+        try:
+            write_skin(spec, skin, folder, mod_root, fonts)
+            written.append(skin)
+        except (OSError, ValueError) as error:
+            problems.append(f"livery: skin {skin} not written: {error}")
+    return written, problems
+
+
 def silhouette(points, spec, panel, shape, step):
     """Mask of the projected faces on the artwork grid, every `step` artwork pixels."""
     px = livery.art_pixels(points, spec, panel) / step
@@ -279,16 +317,22 @@ def main(argv=None):
     fit.add_argument("--out", type=Path, help="folder for debug overlays")
     fit.add_argument("--panels", nargs="*", help="panels to fit (default: all)")
     fit.add_argument("--write", action="store_true", help="write the anchors into panels.json")
-    build = sub.add_parser("build", help="write a skin's textures, materials, jbeam part and config into a mod")
-    build.add_argument("--art", type=Path, required=True, help="folder of the panel artwork PNGs")
+    build = sub.add_parser("build", help="write a skin's textures, materials, jbeam part and configs into a mod")
+    build.add_argument("--art", type=Path, help=f"folder of the panel artwork PNGs (default: ${ART_ENV}, "
+                                                "else simulation/beamng/livery/art)")
     build.add_argument("--mod", type=Path, required=True, help="mod root that already holds the built meshes")
     build.add_argument("--skin", default=None, help="skin name (default: every skin in panels.json)")
     build.add_argument("--fonts", type=Path, nargs="*", help="folders to look in for the fonts of the edits")
     args = parser.parse_args(argv)
     spec = livery.load_spec()
     if args.command == "build":
+        art = art_folder(args.art, spec)
+        if art is None:
+            print(f"error: {args.art or os.environ.get(ART_ENV) or ART_DIR} lacks artwork that the skins use",
+                  file=sys.stderr)
+            return 1
         for skin in [args.skin] if args.skin else spec["skins"]:
-            for path in write_skin(spec, skin, args.art, args.mod, args.fonts):
+            for path in write_skin(spec, skin, art, args.mod, args.fonts):
                 print(path)
         return 0
     points, names = livery.glb_faces(args.glb)

@@ -2,7 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from beamng.mesh import cones, vehicle
+from beamng.mesh import cones, livery, vehicle
 from beamng.paths import default_mod_dir
 
 
@@ -20,12 +20,15 @@ def main(argv=None):
                              "y: true glTF Y-up (default: z)")
     parser.add_argument("--crease-deg", type=float, default=vehicle.DEFAULT_CREASE_DEG,
                         help="angle in degrees above which computed normals keep an edge sharp")
+    parser.add_argument("--livery-art", type=Path, help="livery artwork folder for the skins (default: "
+                        "$LHR_LIVERY_ART, else simulation/beamng/livery/art)")
     args = parser.parse_args(argv)
     out = args.out or default_mod_dir()
     results = []
     try:
         if args.target in ("all", "vehicle"):
             results.append(vehicle.build_vehicle(args.spec, out, args.parts, args.input_up, args.crease_deg))
+            skins = livery.skins_after_mesh(args.spec, out, args.livery_art, results[-1].warnings)
         if args.target in ("all", "cones"):
             results.append(cones.build_cones(out))
     except (ValueError, OSError) as error:
@@ -35,6 +38,9 @@ def main(argv=None):
         for warning in result.warnings:
             print(f"warning: {warning}", file=sys.stderr)
         print(result.summary())
+    if args.target in ("all", "vehicle"):
+        for skin in skins:
+            print(f"livery: wrote skin {skin}")
     return 0
 
 

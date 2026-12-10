@@ -10,6 +10,7 @@ from test_beamng_mesh import make_glb
 
 from beamng.generator import jbeam_doc
 from beamng.mesh import dae, livery, livery_art, vehicle
+from beamng.mesh.__main__ import main as mesh_main
 
 RULES = Path(livery.__file__).parent / "blend" / "part_rules.json"
 NS = {"c": "http://www.collada.org/2005/11/COLLADASchema"}
@@ -27,8 +28,9 @@ def small_spec(**panel):
     return {"vehicle": "lhr_test", "materials": ["carbon"], "art_mm_per_px": 1.0,
             "atlas": {"size": 512, "max_px_per_art_px": 1.0}, "vinyl_roughness": 0.3, "panels": {"side": side},
             "skins": {"race": {"name": "Race", "panels": ["side"],
-                               "config": {"file": "race", "name": "Race", "description": "A test skin.",
-                                          "parts": {"lhr_test_side_wings": ""}}}}}
+                               "configs": [{"file": "race", "name": "Race", "description": "A test skin.",
+                                            "parts": {"paint_design": "lhr_test_skin_race",
+                                                      "lhr_test_side_wings": ""}}]}}}
 
 
 def left_triangle(y=0.5):
@@ -232,10 +234,16 @@ def test_skin_materials_resolve_and_the_comp_config_uses_the_generator_slots():
         assert layer["diffuseMapUseUV"] == layer["opacityMapUseUV"] == 1
     part = json.loads(files[f"vehicles/lhr_orion/{part_name}.jbeam"])[part_name]
     assert (part["slotType"], part["globalSkin"]) == (jbeam_doc.PAINT_SLOT, "orion_comp")
-    assert [jbeam_doc.PAINT_SLOT, "", "Paint Design"] in jbeam_doc._slots()
-    config = json.loads(files["vehicles/lhr_orion/comp.pc"])
-    assert config["parts"] == {jbeam_doc.PAINT_SLOT: part_name, jbeam_doc.SIDE_WINGS_SLOT: ""}
-    assert json.loads(files["vehicles/lhr_orion/info_comp.json"])["Configuration"]
+    # base.pc is the generator's: no parts, so the slot defaults give the comp skin and no side wings.
+    assert "vehicles/lhr_orion/comp.pc" not in files and "vehicles/lhr_orion/base.pc" not in files
+    plain = json.loads(files["vehicles/lhr_orion/plain_carbon.pc"])
+    assert plain["parts"] == {jbeam_doc.PAINT_SLOT: "", jbeam_doc.SIDE_WINGS_SLOT: ""}
+    unveiling = json.loads(files["vehicles/lhr_orion/unveiling.pc"])
+    assert unveiling["parts"] == {jbeam_doc.PAINT_SLOT: part_name,
+                                  jbeam_doc.SIDE_WINGS_SLOT: jbeam_doc.SIDE_WINGS_SLOT}
+    assert json.loads(files["vehicles/lhr_orion/info_plain_carbon.json"])["Configuration"] == "Plain carbon"
+    info = json.loads(files["vehicles/lhr_orion/info_unveiling.json"])
+    assert info["Configuration"] == "Unveiling" and "competition livery" in info["Description"]
 
 
 def test_text_ink_is_exactly_the_asked_height():
@@ -370,3 +378,54 @@ def test_comp_numbers_follow_the_tech_inspection_sheet():
         ellipse = next(e for e in edits[name] if e["op"] == "ellipse" and e["centre_mm"] == number["centre_mm"])
         assert (ellipse["size_mm"][1] - 150) / 2 >= 18
     assert {"op": "rect", "centre_mm": [183.5, 775.0], "size_mm": [250, 200], "fill": "#ffffff"} in edits["nose_top"]
+
+
+def test_art_folder_needs_every_file_the_skins_use(tmp_path, monkeypatch):
+    spec = small_spec()
+    spec["skins"]["race"]["edits"] = {"side": [{"op": "image", "file": "logo.png", "centre_mm": [0, 0]}]}
+    write_art(tmp_path / "a", "side.png", (200, 100))
+    assert livery_art.art_folder(tmp_path / "a", spec) is None
+    write_art(tmp_path / "a", "logo.png", (10, 10))
+    assert livery_art.art_folder(tmp_path / "a", spec) == tmp_path / "a"
+    monkeypatch.setenv(livery_art.ART_ENV, str(tmp_path / "a"))
+    assert livery_art.art_folder(None, spec) == tmp_path / "a"
+
+
+def test_mesh_build_writes_the_skin_when_the_artwork_is_there(tmp_path, monkeypatch, capsys):
+    spec = small_spec()
+    monkeypatch.setattr(livery, "load_spec", lambda path=None: json.loads(json.dumps(spec)))
+    monkeypatch.delenv(livery_art.ART_ENV, raising=False)
+    monkeypatch.setattr(livery_art, "ART_DIR", tmp_path / "no_art")
+    make_glb(tmp_path / "parts" / "body.glb", quad(-0.46, -0.34, -0.38, -0.32).reshape(-1, 3),
+             [([[0, 1, 2], [3, 4, 5]], 0)],
+             materials=[{"name": "carbon", "pbrMetallicRoughness": {"baseColorFactor": [0.1, 0.1, 0.1, 1.0]}}])
+    mesh_spec = tmp_path / "meshes.json"
+    mesh_spec.write_text(json.dumps({"vehicle": "lhr_test", "source_dir": "unused",
+                                     "meshes": [{"source": "body.glb", "mesh": "lhr_test_body", "groups": ["g"]}]}))
+    args = ["vehicle", "--spec", str(mesh_spec), "--parts", str(tmp_path / "parts"), "--out", str(tmp_path / "mod")]
+    assert mesh_main(args) == 0
+    assert "livery: no artwork" in capsys.readouterr().err
+    folder = tmp_path / "mod" / "vehicles" / "lhr_test"
+    skin_files = ["lhr_test_skin_race.jbeam", *livery.texture_names(spec, "race"), "race.pc"]
+    assert not any((folder / name).exists() for name in skin_files)
+    write_art(tmp_path / "art", "side.png", (200, 100), (0, 0, 200, 50))
+    assert mesh_main([*args, "--livery-art", str(tmp_path / "art")]) == 0
+    assert "livery: wrote skin race" in capsys.readouterr().out
+    assert all((folder / name).is_file() for name in skin_files)
+
+
+def test_other_mesh_builds_write_no_skin(tmp_path):
+    assert livery_art.build_with_mesh(tmp_path, "lhr_orion", "lhr_orion_cockpit") == ([], [])
+
+
+def test_a_skin_that_fails_is_reported_and_the_rest_continue(tmp_path, monkeypatch):
+    spec = small_spec()
+    spec["skins"]["race"]["edits"] = {"side": [{"op": "text", "text": "97", "font": "NoSuchFont.ttf",
+                                                "height_mm": 10, "fill": "#000000", "centre_mm": [5, 5]}]}
+    monkeypatch.setattr(livery, "load_spec", lambda path=None: spec)
+    write_art(tmp_path / "art", "side.png", (200, 100))
+    folder = tmp_path / "mod" / "vehicles" / "lhr_test"
+    folder.mkdir(parents=True)
+    (folder / "main.materials.json").write_text(json.dumps({"lhr_test_mat_carbon": {"Stages": [{}, {}, {}, {}]}}))
+    written, problems = livery_art.build_with_mesh(tmp_path / "mod", "lhr_test", "lhr_test", tmp_path / "art")
+    assert written == [] and "NoSuchFont.ttf" in problems[0]

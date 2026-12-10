@@ -966,15 +966,6 @@
         "rw_strava",
         "rw_texas"
       ],
-      "config": {
-        "file": "comp",
-        "name": "FSAE Electric 2026",
-        "description": "Orion as it ran at FSAE Electric 2026 in Michigan: the competition livery, no side wings.",
-        "parts": {
-          "lhr_orion_side_wings": ""
-        },
-        "why_parts": "The side wings did not run at competition: comp photos IMG_2857 to IMG_2859, and Slack #livery-committee-25-26 on 2026-06-01."
-      },
       "edits": {
         "nose_top": [
           {
@@ -1191,7 +1182,27 @@
             "scale": 1.3
           }
         ]
-      }
+      },
+      "configs": [
+        {
+          "file": "plain_carbon",
+          "name": "Plain carbon",
+          "description": "Orion with no livery and no side wings: bare carbon bodywork.",
+          "parts": {
+            "paint_design": "",
+            "lhr_orion_side_wings": ""
+          }
+        },
+        {
+          "file": "unveiling",
+          "name": "Unveiling",
+          "description": "Orion as shown at the unveiling on 2026-04-20, with the side wings. It uses the competition livery until an unveiling skin exists.",
+          "parts": {
+            "paint_design": "lhr_orion_skin_orion_comp",
+            "lhr_orion_side_wings": "lhr_orion_side_wings"
+          }
+        }
+      ]
     }
   }
 }

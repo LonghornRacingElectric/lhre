@@ -220,11 +220,10 @@ def skin_files(spec, skin, base_materials, prefix):
     files = {f"{folder}/{skin_part(spec, skin)}.materials.json": json.dumps(materials, indent=2, sort_keys=True)
              + "\n",
              f"{folder}/{skin_part(spec, skin)}.jbeam": json.dumps(part, indent=2) + "\n"}
-    config = meta.get("config")
-    if config:
-        parts = {"paint_design": skin_part(spec, skin), **config.get("parts", {})}
-        files[f"{folder}/{config['file']}.pc"] = json.dumps({"format": 2, "model": vehicle, "parts": parts},
-                                                           indent=2) + "\n"
+    # The default config is the generator's base.pc. These are the other looks of the car.
+    for config in meta.get("configs", []):
+        files[f"{folder}/{config['file']}.pc"] = json.dumps(
+            {"format": 2, "model": vehicle, "parts": config["parts"]}, indent=2) + "\n"
         files[f"{folder}/info_{config['file']}.json"] = json.dumps(
             {"Configuration": config["name"], "Config Type": "Factory", "Description": config["description"]},
             indent=2) + "\n"
@@ -254,3 +253,21 @@ def panel_faces(points, names, spec, name):
         _, owner = livery_uvs(faces, spec, material, placements, 1.0)
         out.append(faces[owner == index])
     return np.vstack(out)
+
+
+def skins_after_mesh(spec_path, out, art, warnings):
+    """Write the skins after a mesh build, and return their names. Problems go to warnings.
+
+    The skins need the materials of this build, and the generator makes the default skin the paint, so the skin
+    build runs here, before the generator. It needs Pillow, which the converter itself does not.
+    """
+    mesh_spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    try:
+        from beamng.mesh import livery_art
+    except ImportError as error:
+        warnings.append(f"livery: no skin, because {error}")
+        return []
+    written, problems = livery_art.build_with_mesh(
+        out, mesh_spec["vehicle"], mesh_spec.get("material_prefix", mesh_spec["vehicle"]), art)
+    warnings += problems
+    return written

@@ -930,11 +930,14 @@ The skin uses the game's own skin mechanism:
   material keeps the carbon layer and adds a vinyl layer. The vinyl layer
   takes its colour and its opacity from the skin textures through UV set
   1 (UV1).
-- `comp.pc` also empties the slot `lhr_orion_side_wings`, because the
-  side wings did not run at competition (comp photos IMG_2857 to
-  IMG_2859). The current body mesh still holds the side wings, so they
-  still show. The comp config removes them once the mesh is built again
-  with the `side_wings` rule.
+- The side wings did not run at competition (comp photos IMG_2857 to
+  IMG_2859), so the slot `lhr_orion_side_wings` is empty by default. The
+  current body mesh still holds the side wings, so they still show. They
+  go once the mesh is built again with the `side_wings` rule.
+- The skin build also writes two configs. "Plain carbon"
+  (`plain_carbon.pc`) takes the skin off. "Unveiling" (`unveiling.pc`)
+  puts the side wings on. It uses the competition skin until an unveiling
+  skin exists.
 
 #### UV1
 
@@ -964,14 +967,26 @@ panel, from 2026-04-07 (`PNG_TEST.zip` in Slack #livery-committee-25-26).
 The exports are at 72 px per inch, so 1 px is 0.3528 mm on the car. For
 the nosecone sides and the rear wing endplates, their sizes agree with
 the DXF cut files of the same panels to within 2 mm. The artwork and the
-textures stay outside the repo. Do not commit them.
+textures stay out of git. Do not commit them.
 
-Make the skin after the meshes, because `build` reads
-`main.materials.json` from the mod. Run from `simulation/`:
+Put the PNG exports in `simulation/beamng/livery/art/`, which git
+ignores. You can also name their folder in `LHR_LIVERY_ART` or with
+`--livery-art`. Then `python -m beamng.mesh vehicle` writes the skins and
+the two configs after the meshes. `python -m beamng.mesh.blend run --mod`
+runs that step too. Without the artwork, the mesh build gives a warning
+and the car stays plain carbon.
+
+Run the mesh build before the generator. The generator makes the skin
+the default paint only when the mod already has
+`lhr_orion_skin_orion_comp.jbeam`, `lhr_orion_skin_orion_comp.color.png`
+and `lhr_orion_skin_orion_comp_o.data.png`.
+
+To fit or make the skin by hand, run from `simulation/`. `build` reads
+`main.materials.json` from the mod, so build the meshes first:
 
 ```text
-python -m beamng.mesh.livery_art fit --glb <parts>/body.glb --art <PNG_TEST folder> --out <debug folder> [--write]
-python -m beamng.mesh.livery_art build --art <PNG_TEST folder> --mod <mod root>
+python -m beamng.mesh.livery_art fit --glb <parts>/body.glb --art <artwork folder> --out <debug folder> [--write]
+python -m beamng.mesh.livery_art build [--art <artwork folder>] --mod <mod root>
 ```
 
 - `fit` places each panel by its `fit` value. `silhouette` searches for
@@ -980,8 +995,8 @@ python -m beamng.mesh.livery_art build --art <PNG_TEST folder> --mod <mod root>
   artwork of its own. `manual` keeps the anchor. `fit` also writes an
   overlay of each artwork on its faces to `--out`. `--write` stores the
   anchors in `panels.json`.
-- `build` writes the skin materials, the skin part, `comp.pc` and two
-  textures: `<part>.color.png` and the opacity map `<part>_o.data.png`.
+- `build` writes the skin materials, the skin part, the two configs and
+  two textures: `<part>.color.png` and the opacity map `<part>_o.data.png`.
 - The fonts of the edits come from `C:/Windows/Fonts` or
   `/usr/share/fonts`. `--fonts` adds folders.
 
@@ -1019,8 +1034,8 @@ nearest condensed block sans-serif font on the build machine.
 
 #### Livery checks in the game
 
-On 2026-12-10 the comp config loaded in the game with the skin on and no
-material errors. Every panel reads the right way round. The car numbers,
+On 2026-12-10 the car loaded in the game with the competition skin on
+and no material errors. Every panel reads the right way round. The car numbers,
 TEXAS and "@ORION ON STRAVA" are legible, and the layout matches the
 competition photos from the front, the side, the rear and above. The
 frame looks near black, as in the photos. The side wings still show,
@@ -2052,8 +2067,9 @@ tests. They need no game. To run only these tests on the host, run
   `livery/frame_colour.json`. A panel takes faces by box, normal and
   material. A face on no panel gets the clear square. The DAE has UV1 as
   TEXCOORD set 1 only on meshes with a livery material. The skin
-  material names resolve to the base materials. The comp config uses the
-  generator's paint and side wing slots. A text edit has the asked ink
+  material names resolve to the base materials. The Plain carbon and
+  Unveiling configs use the generator's paint and side wing slots. The
+  mesh build writes the skins only when the artwork is there. A text edit has the asked ink
   height, the fit finds a known anchor, and the comp numbers follow the
   tech inspection notes.
 - `test_beamng_drive.py` and `test_beamng_compare.py`: the maneuver
