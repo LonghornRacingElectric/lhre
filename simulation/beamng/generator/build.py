@@ -74,6 +74,9 @@ PIVOT_NAMES = tuple(f"{arm}{tag}" for arm, _, _ in WISHBONES for tag in ("fv", "
 # At the front, most of the upright and caliper mass sits on the steering arm and the back node, where the
 # steer path needs a stiffer budget. The same split at the rear made the rear toe move 1.1 deg per kN of side
 # force instead of 0.71, and the car spun under full throttle on a straight in 4 of 4 runs.
+# Mass moved from the sprung body into each upright. More upright mass gives the upright beams and the steering
+# dampers more of the explicit-step budget. The unsprung mass then reads higher than vehicle.yml by this much.
+UPRIGHT_EXTRA_KG = {"front": 0.0, "rear": 0.0}
 UPRIGHT_SHARE = {"front": {"uo": 0.15, "lo": 0.20, "to": 0.45, "ub": 0.20},
                  "rear": {"uo": 0.25, "lo": 0.25, "to": 0.25, "ub": 0.25}}
 ARB_LEVER_X = 0.25
@@ -280,7 +283,7 @@ def _corner_nodes(car, susp, nodes, pickup_weight):
         uca, lca, tie, up = (f"lhr_orion_{g}_{c}" for g in ("uca", "lca", "tierod", "upright"))
         p = {k: corner_point(car, c, k) for k in ("ufi", "uai", "lfi", "lai", "tri", "uo", "lo", "to", "wc", "bc_rod")}
         share = UPRIGHT_SHARE[axle_name]
-        upright = axle.unsprung.mass - wheel_mass - 2 * AXLE_NODE_WEIGHT[axle_name]
+        upright = axle.unsprung.mass - wheel_mass - 2 * AXLE_NODE_WEIGHT[axle_name] + UPRIGHT_EXTRA_KG[axle_name]
         if upright * min(share.values()) < 0.15:
             raise ValueError(f"{c}: unsprung mass leaves {upright:.3f} kg for the upright nodes")
         masses = {k: pickup_weight for k in ("ufi", "uai", "lfi", "lai", "tri")}
@@ -364,7 +367,8 @@ def _solve_payload(car, nodes, wheel_points, pickup_weight, groups):
                      else n.mass) for n in chassis}
     fixed_moment = sum(n.mass * n.pos for n in nodes.values())
     fixed_moment = fixed_moment + sum(_wheel_mass() * w for w in wheel_points)
-    box_mass = sd_mass - sum(base.values())
+    # Mass moved from the sprung body into the uprights leaves the total mass and CG as they were.
+    box_mass = sd_mass - sum(base.values()) - 2 * sum(UPRIGHT_EXTRA_KG.values())
     if box_mass <= 0:
         raise ValueError("the frame and the pickups take more than the sprung mass")
     box_cg = (total_mass * total_cg - fixed_moment) / box_mass

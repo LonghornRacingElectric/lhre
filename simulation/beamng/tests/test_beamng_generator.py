@@ -785,16 +785,16 @@ def test_motor_takes_its_torque_fraction_from_the_vcu_controller(doc):
     motor = next(r for r in doc["powertrain"][1:] if r[1] == "mainMotor")
     assert motor[0] == "electricMotor"
     assert doc["mainMotor"]["electricsThrottleName"] == "lhr_vcu_throttle"
-    assert ["lhr_orion/vcu", {"name": "lhr_orion_vcu"}] in doc["controller"]
+    assert ["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}] in doc["controller"]
     section = doc["lhr_orion_vcu"]
     pedal = _vcu()["pedal"]
     assert section["emaAlpha"] == pedal["ema_alpha"] and section["curveExponent"] == pedal["curve_exponent"]
     assert section["loopPeriod"] == pedal["loop_period_s"] and section["travelDeadzone"] == pedal["travel_deadzone"]
-    assert "lua/vehicle/controller/lhr_orion/vcu.lua" in b.build(with_meshes=False).files
+    assert "lua/vehicle/controller/lhr_orion/vcu_pedal.lua" in b.build(with_meshes=False).files
 
 
 def test_vcu_controller_writes_the_torque_fraction_the_motor_reads():
-    lua = (b.BEAMNG / "lua" / "vehicle" / "controller" / "lhr_orion" / "vcu.lua").read_text(encoding="utf-8")
+    lua = (b.BEAMNG / "lua" / "vehicle" / "controller" / "lhr_orion" / "vcu_pedal.lua").read_text(encoding="utf-8")
     assert "motor.torqueCoef = f" in lua
     assert "electrics.values.lhr_vcu_throttle" in lua
     # The filter runs once per VCU loop, not once per physics step.
@@ -952,3 +952,19 @@ def test_side_wings_are_a_part_of_their_own(tmp_path, present):
     else:
         # The current Blender build has no side wing mesh. The wings stay in the body mesh and the part is empty.
         assert "flexbodies" not in wings
+
+
+def test_mass_moved_into_the_uprights_keeps_the_total_mass_and_cg(monkeypatch):
+    from beamng.generator import statics
+    base = b.build(with_meshes=False)
+    monkeypatch.setattr(b, "UPRIGHT_EXTRA_KG", {"front": 1.0, "rear": 1.0})
+    heavy = b.build(with_meshes=False)
+    mass, cg = _mass_and_cg(heavy)
+    want_mass, want_cg = _vehicle_mass_and_cg(heavy.car)
+    assert mass == pytest.approx(want_mass, abs=1e-6)
+    assert np.allclose(cg, want_cg, atol=1e-6)
+    for c in CORNERS:
+        moved = sum(heavy.nodes[f"{k}_{c}"].mass - base.nodes[f"{k}_{c}"].mass for k in ("uo", "lo", "to", "ub"))
+        assert moved == pytest.approx(1.0)
+    # The heavier nodes get more of the stability budget, so the steering path is stiffer.
+    assert statics.steer_compliance(heavy, "fl") < 0.9 * statics.steer_compliance(base, "fl")

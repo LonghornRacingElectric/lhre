@@ -226,7 +226,7 @@ def vcu_pedal_section():
 
 
 def vcu_torque_fraction(travel, pedal=None):
-    """The VCU's pedal fraction of the available torque for a steady pedal travel. vcu.lua does the same."""
+    """The VCU's pedal fraction of the available torque for a steady pedal travel. vcu_pedal.lua does the same."""
     pedal = pedal or json.loads(b.VCU_FILE.read_text(encoding="utf-8"))["pedal"]
     lo, hi = pedal["travel_deadzone"]
     x = 0.0 if travel <= lo else 1.0 if travel >= hi else (travel - lo) / (hi - lo)
@@ -263,7 +263,7 @@ def _powertrain(car, nodes, derived):
         ],
         "mainMotor": clean({
             "torque": curve, "maxRPM": rpm_max,
-            # The VCU controller sets the torque fraction from the pedal. See lua/vehicle/controller/lhr_orion/vcu.lua.
+            # The VCU controller sets the torque fraction from the pedal. See lua/vehicle/controller/lhr_orion/vcu_pedal.lua.
             "electricsThrottleName": "lhr_vcu_throttle" if b.USE_VCU_PEDAL else "throttle",
             # Competition Orion had regen off. The game blends regen into the brake pedal on the rear axle,
             # which moves brake torque to the rear.
@@ -363,7 +363,7 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
             ["driver", *pos(b.CAMERA_POSITION), 70, *cam_mounts, {"isInside": True}],
         ],
         "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}],
-                       *([["lhr_orion/vcu", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else [])],
+                       *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else [])],
         "lhr_orion_vcu": vcu_pedal_section(),
         "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
                                  "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]}),
