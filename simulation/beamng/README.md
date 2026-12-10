@@ -27,6 +27,8 @@ The rest of lhre is MIT
 | `generator/cockpit.py` | The cockpit part: steering wheel prop, dash screen, lights and the RTD sequence. `generator/cockpit_logic.py` is its firmware reference model |
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
+| `mesh/livery.py`, `mesh/livery_art.py` | The livery UV set, the skin files and the skin textures. See [Livery skins](#livery-skins) |
+| `livery/` | The livery panel map `panels.json` and the frame powder coat source `frame_colour.json` |
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout, tire rig, cockpit |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
@@ -790,6 +792,123 @@ The build with the SVN parts gives 1,516,006 triangles and a DAE of
 270 MB. It has 26 materials: 15 targets and 11 two-sided copies. The car
 loads, rests and drives in the game.
 
+### Livery skins
+
+The competition livery of Orion is a skin. Plain carbon stays the
+default. The config "FSAE Electric 2026" (`comp.pc`) puts the livery on.
+The skin uses the game's own skin mechanism:
+
+- The main part has the slot `paint_design`. The part
+  `lhr_orion_skin_orion_comp` fits it and sets `globalSkin` to
+  `orion_comp`.
+- With the skin on, the game uses the material
+  `<material>.skin.orion_comp` in place of `<material>`. Each skin
+  material keeps the carbon layer and adds a vinyl layer. The vinyl layer
+  takes its colour and its opacity from the skin textures through UV set
+  1 (UV1).
+- `comp.pc` also empties the slot `lhr_orion_side_wings`, because the
+  side wings did not run at competition (comp photos IMG_2857 to
+  IMG_2859). The current body mesh still holds the side wings, so they
+  still show. The comp config removes them once the mesh is built again
+  with the `side_wings` rule.
+
+#### UV1
+
+`mesh/livery.py` gives UV1 to every face with a livery material
+(`carbon` and `carbon_2s`) when it writes the DAE. `livery/panels.json`
+lists the panels.
+
+- A panel takes the faces of its materials with their centre in its box
+  (vehicle frame, m) and their normal within `acos(min_dot)` of its
+  normal. The first panel in the file that takes a face keeps it.
+- A panel projects its faces along its view onto its artwork, at true
+  size. `anchor_m` is the position of the top-left artwork pixel. A
+  sloped panel, for example a front wing flap, gives its own `axes`.
+- A face on no panel samples a clear square in the corner of the atlas,
+  so it stays plain carbon.
+- All panels share one 4096 px atlas, at 0.47 atlas px for each artwork
+  px. One texel is about 0.75 mm on the car. Every skin uses the same
+  UV1, so a second skin, for example the unveiling livery, needs only
+  its artwork and its edits.
+
+#### Artwork
+
+The artwork is Diya Jayachandran's set of PNG exports, one for each
+panel, from 2026-04-07 (`PNG_TEST.zip` in Slack #livery-committee-25-26).
+The exports are at 72 px per inch, so 1 px is 0.3528 mm on the car. For
+the nosecone sides and the rear wing endplates, their sizes agree with
+the DXF cut files of the same panels to within 2 mm. The artwork and the
+textures stay outside the repo. Do not commit them.
+
+Make the skin after the meshes, because `build` reads
+`main.materials.json` from the mod. Run from `simulation/`:
+
+```text
+python -m beamng.mesh.livery_art fit --glb <parts>/body.glb --art <PNG_TEST folder> --out <debug folder> [--write]
+python -m beamng.mesh.livery_art build --art <PNG_TEST folder> --mod <mod root>
+```
+
+- `fit` places each panel by its `fit` value. `silhouette` searches for
+  the anchor where the artwork's ink covers the most faces. `centre` and
+  `bbox` centre the artwork on the faces. `canvas` is for a panel with no
+  artwork of its own. `manual` keeps the anchor. `fit` also writes an
+  overlay of each artwork on its faces to `--out`. `--write` stores the
+  anchors in `panels.json`.
+- `build` writes the skin materials, the skin part, `comp.pc` and two
+  textures: `<part>.color.png` and the opacity map `<part>_o.data.png`.
+- The fonts of the edits come from `C:/Windows/Fonts` or
+  `/usr/share/fonts`. `--fonts` adds folders.
+
+#### Competition changes
+
+The exports are the April design. The team changed the livery for tech
+inspection before competition. The `edits` of the skin draw these
+changes on the artwork. Positions and sizes are in mm on the panel.
+
+| Change | Source | Edit |
+| ------ | ------ | ---- |
+| Car number 150 mm tall, with at least 18 mm of background around it | Tech inspection notes, 2026-05-13 | "97" in Impact, 150 mm tall, on a white 330 by 210 mm ellipse. The gap is at least 20 mm. On the nose and both rear wing endplates |
+| Sticker area of 250 by 200 mm on the nose | Tech inspection notes and rules VE.1.1 to VE.1.4 | A white 250 by 200 mm patch behind the star, with the Santander logo in front of it |
+| School name | Comp photos IMG_2884 to IMG_2888 | "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
+| TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the top of the rear wing |
+| SAE logo on the nose | Comp photo IMG_2899 | `SAE_NOSECONE.png` on the front of the nose |
+| Front wing flap logos | Comp photos IMG_2889 to IMG_2893 | `FW_Panel_1.png` on the upper flaps, `FW_Panel_2.png` and `FW_Panel_3.png` on the lower flaps |
+
+The team picked a condensed bold sans-serif font for the numbers (Slack,
+2026-05-19). The downloads do not have its font file. Impact is the
+nearest condensed block sans-serif font on the build machine.
+
+#### Livery approximations
+
+- Each panel is one planar projection, not the flat pattern. Artwork on a
+  curved panel stretches where the surface turns away from the view. The
+  nose sides and the side panels show this most.
+- The silhouette fit gives an intersection over union of 0.22 to 0.53.
+  A panel may sit some millimetres away from its place on the car.
+- The numbers and the school name are drawn again with a local font. They
+  are not the team's decal files.
+- `RW_Panel_2.png`, `RW_Panel_4.png` (the longhorn) and the side wing
+  artwork are not on the car. No photo shows clearly where the first two
+  go, and the side wings did not run.
+
+#### Frame colour
+
+The frame is powder coated in Prismatic Powders PMB-4253 Sable Purple.
+The team picked it in a vote in Slack #general-group on 2026-01-22. The
+part number is in #livery-committee-25-26 on 2026-01-23. Prismatic calls
+it an ink dark purple metallic polyester with a high gloss finish, 85+
+gloss units. Prismatic gives no colour values.
+
+- `livery/frame_colour.json` holds sRGB (28, 28, 35). That is the mean in
+  linear light of the panel in Prismatic's own swatch photo.
+- Comp photo IMG_2854 shows the main hoop in sun at sRGB (28, 30, 38).
+- The materials have no clear coat layer. So metallic 0.3 and roughness
+  0.2 stand in for the clear top coat over the metal flake.
+- The `frame` target in `mesh/blend/part_rules.json` holds the linear
+  value. A test checks that it matches the JSON file. The next Blender
+  build uses the new colour. Pranav's scene had linear (0.0037, 0.0015,
+  0.0059), fully metallic, which reads more purple than the car.
+
 ### Frame graph
 
 `generator/data/orion_frame.json` holds the tube graph of the Orion frame,
@@ -1483,6 +1602,14 @@ tests. They need no game. To run only these tests on the host, run
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
   alignment.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
+- `test_beamng_livery.py`: the frame colour in `part_rules.json` matches
+  `livery/frame_colour.json`. A panel takes faces by box, normal and
+  material. A face on no panel gets the clear square. The DAE has UV1 as
+  TEXCOORD set 1 only on meshes with a livery material. The skin
+  material names resolve to the base materials. The comp config uses the
+  generator's paint and side wing slots. A text edit has the asked ink
+  height, the fit finds a known anchor, and the comp numbers follow the
+  tech inspection notes.
 - `test_beamng_drive.py` and `test_beamng_compare.py`: the maneuver
   parameters, the MCP client with a fake transport, and the metrics. The
   runner reads the chassis section and logs interval means. The sine steer

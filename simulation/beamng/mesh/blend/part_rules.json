@@ -248,9 +248,10 @@
       "dark_metal": {"from": "Darker Metal", "base_color": [0.072, 0.072, 0.072, 1.0], "metallic": 1.0, "roughness": 0.3},
       "frame": {
         "from": "Frame Color",
-        "base_color": [0.0037, 0.0015, 0.0059, 1.0],
-        "metallic": 1.0,
-        "roughness": 0.2509
+        "source": "livery/frame_colour.json",
+        "base_color": [0.0116, 0.0116, 0.0168, 1.0],
+        "metallic": 0.3,
+        "roughness": 0.2
       },
       "carbon": {
         "from": "Carbon Fibre",

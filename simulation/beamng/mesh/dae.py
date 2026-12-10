@@ -31,6 +31,7 @@ class DaeMesh:
     normals: np.ndarray
     uvs: np.ndarray
     groups: list
+    uvs1: np.ndarray | None = None  # UV set 1 (the livery), indexed like uvs
 
     @property
     def triangle_count(self):
@@ -195,6 +196,8 @@ def _geometry(mesh):
     lines += _source(mesh_id, "positions", mesh.positions, 7, "XYZ")
     lines += _source(mesh_id, "normals", mesh.normals, NORMAL_DECIMALS + 1, "XYZ")
     lines += _source(mesh_id, "map-0", mesh.uvs, 6, "ST")
+    if mesh.uvs1 is not None:
+        lines += _source(mesh_id, "map-1", mesh.uvs1, 6, "ST")
     lines += [f'        <vertices id="{mesh_id}-vertices">',
               f'          <input semantic="POSITION" source="#{mesh_id}-positions"/>',
               "        </vertices>"]
@@ -203,6 +206,8 @@ def _geometry(mesh):
                   f'          <input semantic="VERTEX" source="#{mesh_id}-vertices" offset="0"/>',
                   f'          <input semantic="NORMAL" source="#{mesh_id}-normals" offset="1"/>',
                   f'          <input semantic="TEXCOORD" source="#{mesh_id}-map-0" offset="2" set="0"/>',
+                  *([f'          <input semantic="TEXCOORD" source="#{mesh_id}-map-1" offset="2" set="1"/>']
+                    if mesh.uvs1 is not None else []),
                   f"          <p>{_ints(corners)}</p>",
                   "        </triangles>"]
     lines += ["      </mesh>", "    </geometry>"]
@@ -217,6 +222,8 @@ def _node(mesh):
     for material, _ in mesh.groups:
         lines += [f'              <instance_material symbol="{material}-material" target="#{material}-material">',
                   f'                <bind_vertex_input semantic="{UV_SET}" input_semantic="TEXCOORD" input_set="0"/>',
+                  *(['                <bind_vertex_input semantic="UV2" input_semantic="TEXCOORD" input_set="1"/>']
+                    if mesh.uvs1 is not None else []),
                   "              </instance_material>"]
     lines += ["            </technique_common>", "          </bind_material>",
               "        </instance_geometry>", "      </node>"]

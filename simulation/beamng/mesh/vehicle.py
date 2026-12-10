@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from beamng.mesh import dae, gltf
+from beamng.mesh import dae, gltf, livery
 from beamng.paths import REPO
 
 VEHICLE_TO_BEAMNG = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
@@ -239,6 +239,8 @@ def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=
     names = [mesh.name for mesh in meshes]
     if len(set(names)) != len(names):
         raise ValueError("The spec gives the same mesh name twice. Each mesh name must be unique.")
+    # Faces with a livery material get UV1, the UV set of the skins (livery/panels.json).
+    meshes = [livery.add_mesh_uvs(mesh, registry.prefix) for mesh in meshes]
     materials, textures = registry.materials()
     # The screen material comes from the cockpit generator, which gives it the HTML texture.
     materials += [dae.DaeMaterial(name, (0.0, 0.0, 0.0, 1.0), 0.0, 0.3) for name, _ in screens]

@@ -1,0 +1,1175 @@
+{
+  "about": "Livery panels of Orion. Each panel takes the faces of its materials inside its box (vehicle frame: x forward, y left, z up, m) whose normal is within acos(min_dot) of its normal, and projects them along its view onto its artwork. anchor_m is where the artwork's top-left pixel sits, in metres along the view's image x and image y. scale multiplies art_mm_per_px. `python -m beamng.mesh.livery_art fit` fits anchor_m and scale.",
+  "vehicle": "lhr_orion",
+  "material_prefix": "lhr_orion",
+  "materials": [
+    "carbon",
+    "carbon_2s"
+  ],
+  "art_source": "Diya Jayachandran's per-panel PNG exports of 2026-04-07, PNG_TEST.zip in Slack #livery-committee-25-26 (file F0ASAFSAC7J). Illustrator artboards at 72 px per inch, so 1 px is 0.3528 mm on the car.",
+  "art_mm_per_px": 0.352778,
+  "atlas": {
+    "size": 4096,
+    "max_px_per_art_px": 0.8
+  },
+  "vinyl_roughness": 0.3,
+  "panels": {
+    "nose_top": {
+      "art": "NOSECONE_AP.png",
+      "size_px": [
+        1040,
+        2106
+      ],
+      "view": "top_front",
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          -0.3,
+          0.3
+        ],
+        [
+          0.25,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "min_dot": 0.7,
+      "fit": "manual",
+      "anchor_m": [
+        -0.1835,
+        -0.0015
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        -96,
+        -76,
+        1144,
+        2702
+      ]
+    },
+    "nose_underside": {
+      "art": "NOSECONE_Underside.png",
+      "size_px": [
+        1052,
+        919
+      ],
+      "view": "bottom",
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          -0.3,
+          0.3
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        0,
+        -1
+      ],
+      "min_dot": 0.5,
+      "fit": "silhouette",
+      "anchor_m": [
+        -0.1857,
+        -0.7807
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        -77,
+        -352,
+        1129,
+        2461
+      ]
+    },
+    "nose_front": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "view": "front",
+      "box": [
+        [
+          0.5,
+          1.0
+        ],
+        [
+          -0.3,
+          0.3
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        1,
+        0,
+        0
+      ],
+      "min_dot": 0.6,
+      "fit": "canvas",
+      "anchor_m": [
+        -0.1679,
+        -0.4532
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        -1,
+        -1,
+        954,
+        748
+      ]
+    },
+    "nose_left": {
+      "art": "NOSECONE_LEFT.png",
+      "size_px": [
+        3285,
+        1574
+      ],
+      "view": "left",
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          0.0,
+          0.3
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.0,
+      "fit": "silhouette",
+      "anchor_m": [
+        -0.9722,
+        -0.5841
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        0,
+        3285,
+        1574
+      ]
+    },
+    "nose_right": {
+      "art": "NOSECONE_RIGHT.png",
+      "size_px": [
+        3284,
+        1583
+      ],
+      "view": "right",
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          -0.3,
+          0.0
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.0,
+      "fit": "silhouette",
+      "anchor_m": [
+        -0.1875,
+        -0.59
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        0,
+        3284,
+        1583
+      ]
+    },
+    "midbody_left": {
+      "art": "MIDBODY_LEFT.png",
+      "size_px": [
+        3233,
+        1121
+      ],
+      "view": "left",
+      "box": [
+        [
+          -1.0,
+          -0.06
+        ],
+        [
+          0.1,
+          0.45
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.2,
+      "fit": "silhouette",
+      "anchor_m": [
+        -0.2804,
+        -0.5346
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        -125,
+        3411,
+        1327
+      ]
+    },
+    "midbody_right": {
+      "art": "MIDBODY_RIGHT.png",
+      "size_px": [
+        3231,
+        1106
+      ],
+      "view": "right",
+      "box": [
+        [
+          -1.0,
+          -0.06
+        ],
+        [
+          -0.45,
+          -0.1
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.2,
+      "fit": "silhouette",
+      "anchor_m": [
+        -0.8592,
+        -0.5262
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        -180,
+        -148,
+        3231,
+        1303
+      ]
+    },
+    "rw_endplate_left": {
+      "art": "RW_EP_LEFT.png",
+      "size_px": [
+        1924,
+        1738
+      ],
+      "view": "left",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          0.44,
+          0.47
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "bbox",
+      "anchor_m": [
+        1.2336,
+        -1.0668
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -11,
+        -59,
+        1934,
+        1797
+      ]
+    },
+    "rw_endplate_right": {
+      "art": "RW_EP_RIGHT.png",
+      "size_px": [
+        1924,
+        1739
+      ],
+      "view": "right",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          -0.47,
+          -0.44
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "bbox",
+      "anchor_m": [
+        -1.9123,
+        -1.067
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -11,
+        -59,
+        1934,
+        1798
+      ]
+    },
+    "rw_endplate_left_inside": {
+      "art": "RW_EP_NAMES_LEFT.png",
+      "size_px": [
+        1002,
+        995
+      ],
+      "view": "right",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          0.44,
+          0.47
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "centre",
+      "anchor_m": [
+        -1.7682,
+        -0.9587
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -419,
+        -353,
+        1526,
+        1491
+      ]
+    },
+    "rw_endplate_right_inside": {
+      "art": "RW_EP_NAMES_RIGHT.png",
+      "size_px": [
+        988,
+        895
+      ],
+      "view": "left",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          -0.47,
+          -0.44
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "centre",
+      "anchor_m": [
+        1.4172,
+        -0.9411
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -531,
+        -403,
+        1414,
+        1441
+      ]
+    },
+    "fw_endplate_left": {
+      "art": "FW_EP_LEFT.png",
+      "size_px": [
+        1509,
+        591
+      ],
+      "view": "left",
+      "box": [
+        [
+          0.33,
+          0.95
+        ],
+        [
+          0.66,
+          0.7
+        ],
+        [
+          0.0,
+          0.3
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.8,
+      "fit": "bbox",
+      "anchor_m": [
+        -0.891,
+        -0.261
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -18,
+        0,
+        1527,
+        591
+      ]
+    },
+    "fw_endplate_right": {
+      "art": "FW_EP_RIGHT.png",
+      "size_px": [
+        1509,
+        592
+      ],
+      "view": "right",
+      "box": [
+        [
+          0.33,
+          0.95
+        ],
+        [
+          -0.7,
+          -0.66
+        ],
+        [
+          0.0,
+          0.3
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.8,
+      "fit": "bbox",
+      "anchor_m": [
+        0.3587,
+        -0.2611
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -18,
+        0,
+        1527,
+        592
+      ]
+    },
+    "fw_main": {
+      "art": "FW_Main.png",
+      "size_px": [
+        2678,
+        725
+      ],
+      "view": "top_front",
+      "box": [
+        [
+          0.5,
+          0.95
+        ],
+        [
+          -0.7,
+          0.7
+        ],
+        [
+          0.0,
+          0.16
+        ]
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "min_dot": 0.5,
+      "fit": "centre",
+      "anchor_m": [
+        -0.4709,
+        0.5777
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -587,
+        -213,
+        3257,
+        904
+      ]
+    },
+    "fw_flap_upper_left": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.696,
+          0,
+          -0.718
+        ]
+      ],
+      "box": [
+        [
+          0.25,
+          0.42
+        ],
+        [
+          0.23,
+          0.49
+        ],
+        [
+          0.24,
+          0.41
+        ]
+      ],
+      "normal": [
+        0.718,
+        0,
+        0.696
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        0.2368,
+        -0.126
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -1,
+        0,
+        1237,
+        681
+      ]
+    },
+    "fw_flap_upper_right": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.696,
+          0,
+          -0.718
+        ]
+      ],
+      "box": [
+        [
+          0.25,
+          0.42
+        ],
+        [
+          -0.49,
+          -0.23
+        ],
+        [
+          0.24,
+          0.41
+        ]
+      ],
+      "normal": [
+        0.718,
+        0,
+        0.696
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        -0.6731,
+        -0.126
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -1,
+        0,
+        1237,
+        681
+      ]
+    },
+    "fw_flap_lower_left": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.9,
+          0,
+          -0.437
+        ]
+      ],
+      "box": [
+        [
+          0.34,
+          0.58
+        ],
+        [
+          0.23,
+          0.69
+        ],
+        [
+          0.12,
+          0.25
+        ]
+      ],
+      "normal": [
+        0.437,
+        0,
+        0.9
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        0.2368,
+        0.2096
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -1,
+        0,
+        1250,
+        1108
+      ]
+    },
+    "fw_flap_lower_right": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.9,
+          0,
+          -0.437
+        ]
+      ],
+      "box": [
+        [
+          0.34,
+          0.58
+        ],
+        [
+          -0.69,
+          -0.23
+        ],
+        [
+          0.12,
+          0.25
+        ]
+      ],
+      "normal": [
+        0.437,
+        0,
+        0.9
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        -0.6778,
+        0.2096
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        0,
+        0,
+        1251,
+        1108
+      ]
+    },
+    "rw_strava": {
+      "art": "RW_Panel_3.png",
+      "size_px": [
+        1779,
+        153
+      ],
+      "view": "rear",
+      "box": [
+        [
+          -1.9,
+          -1.7
+        ],
+        [
+          -0.46,
+          0.46
+        ],
+        [
+          0.85,
+          1.1
+        ]
+      ],
+      "normal": [
+        -1,
+        0,
+        0
+      ],
+      "min_dot": 0.3,
+      "fit": "centre",
+      "anchor_m": [
+        -0.3168,
+        -0.9762
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -394,
+        -298,
+        2190,
+        379
+      ]
+    },
+    "rw_texas": {
+      "art": "RW_Panel_1.png",
+      "size_px": [
+        1858,
+        421
+      ],
+      "view": "top_front",
+      "box": [
+        [
+          -1.6,
+          -1.35
+        ],
+        [
+          -0.46,
+          0.46
+        ],
+        [
+          0.94,
+          1.02
+        ]
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "min_dot": 0.5,
+      "fit": "centre",
+      "anchor_m": [
+        -0.3277,
+        -1.5546
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -363,
+        -110,
+        2221,
+        510
+      ]
+    }
+  },
+  "skins": {
+    "orion_comp": {
+      "name": "Orion FSAE Electric 2026 livery",
+      "panels": [
+        "nose_top",
+        "nose_underside",
+        "nose_front",
+        "nose_left",
+        "nose_right",
+        "midbody_left",
+        "midbody_right",
+        "rw_endplate_left",
+        "rw_endplate_right",
+        "rw_endplate_left_inside",
+        "rw_endplate_right_inside",
+        "fw_endplate_left",
+        "fw_endplate_right",
+        "fw_main",
+        "fw_flap_upper_left",
+        "fw_flap_upper_right",
+        "fw_flap_lower_left",
+        "fw_flap_lower_right",
+        "rw_strava",
+        "rw_texas"
+      ],
+      "config": {
+        "file": "comp",
+        "name": "FSAE Electric 2026",
+        "description": "Orion as it ran at FSAE Electric 2026 in Michigan: the competition livery, no side wings.",
+        "parts": {
+          "lhr_orion_side_wings": ""
+        },
+        "why_parts": "The side wings did not run at competition: comp photos IMG_2857 to IMG_2859, and Slack #livery-committee-25-26 on 2026-06-01."
+      },
+      "edits": {
+        "nose_top": [
+          {
+            "op": "ellipse",
+            "centre_mm": [
+              183.5,
+              128.0
+            ],
+            "size_mm": [
+              330,
+              210
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "text",
+            "text": "97",
+            "font": "impact.ttf",
+            "height_mm": 150,
+            "fill": "#111111",
+            "centre_mm": [
+              183.5,
+              128.0
+            ]
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              183.5,
+              775.0
+            ],
+            "size_mm": [
+              250,
+              200
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "SANTANDAR_NOSECONE.png",
+            "centre_mm": [
+              183.5,
+              905.0
+            ],
+            "scale": 0.75
+          }
+        ],
+        "rw_endplate_left": [
+          {
+            "op": "ellipse",
+            "centre_mm": [
+              515.4,
+              515.6
+            ],
+            "size_mm": [
+              330,
+              210
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "text",
+            "text": "97",
+            "font": "impact.ttf",
+            "height_mm": 150,
+            "fill": "#111111",
+            "centre_mm": [
+              515.4,
+              515.6
+            ]
+          }
+        ],
+        "rw_endplate_right": [
+          {
+            "op": "ellipse",
+            "centre_mm": [
+              168.9,
+              515.1
+            ],
+            "size_mm": [
+              330,
+              210
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "text",
+            "text": "97",
+            "font": "impact.ttf",
+            "height_mm": 150,
+            "fill": "#111111",
+            "centre_mm": [
+              168.9,
+              515.1
+            ]
+          }
+        ],
+        "fw_endplate_left": [
+          {
+            "op": "rect",
+            "centre_mm": [
+              170.0,
+              167.5
+            ],
+            "size_mm": [
+              330,
+              75
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "text",
+            "text": "UT AUSTIN",
+            "font": "impact.ttf",
+            "height_mm": 55,
+            "fill": "#111111",
+            "centre_mm": [
+              170.0,
+              167.5
+            ],
+            "max_width_mm": 310
+          }
+        ],
+        "fw_endplate_right": [
+          {
+            "op": "rect",
+            "centre_mm": [
+              362.0,
+              167.5
+            ],
+            "size_mm": [
+              330,
+              75
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "text",
+            "text": "UT AUSTIN",
+            "font": "impact.ttf",
+            "height_mm": 55,
+            "fill": "#111111",
+            "centre_mm": [
+              362.0,
+              167.5
+            ],
+            "max_width_mm": 310
+          }
+        ],
+        "fw_flap_upper_left": [
+          {
+            "op": "image",
+            "file": "FW_Panel_1.png",
+            "centre_mm": [
+              118.9,
+              119.4
+            ]
+          }
+        ],
+        "fw_flap_lower_left": [
+          {
+            "op": "image",
+            "file": "FW_Panel_2.png",
+            "centre_mm": [
+              158.3,
+              99.4
+            ]
+          },
+          {
+            "op": "image",
+            "file": "FW_Panel_3.png",
+            "centre_mm": [
+              338.3,
+              99.4
+            ]
+          }
+        ],
+        "fw_flap_upper_right": [
+          {
+            "op": "image",
+            "file": "FW_Panel_1.png",
+            "centre_mm": [
+              317.3,
+              119.5
+            ]
+          }
+        ],
+        "fw_flap_lower_right": [
+          {
+            "op": "image",
+            "file": "FW_Panel_2.png",
+            "centre_mm": [
+              280.8,
+              101.4
+            ]
+          },
+          {
+            "op": "image",
+            "file": "FW_Panel_3.png",
+            "centre_mm": [
+              100.80000000000001,
+              101.4
+            ]
+          }
+        ],
+        "nose_front": [
+          {
+            "op": "image",
+            "file": "SAE_NOSECONE.png",
+            "centre_mm": [
+              168.5,
+              110.0
+            ],
+            "scale": 1.6
+          }
+        ]
+      }
+    }
+  }
+}
