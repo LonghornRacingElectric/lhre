@@ -97,6 +97,19 @@ def test_read_table_parses_openmodelica_quoted_headers(tmp_path):
     assert table["accY"][1] == 2.5
 
 
+def test_lua_runner_logs_interval_means_of_the_chassis_motion():
+    # Point samples of the game's yaw rate aliased the 189 Hz tread-pass ringing of the ref nodes to
+    # 11 Hz, which read as 96% yaw overshoot. The runner must read the chassis section that the
+    # generator writes, and log means over each interval.
+    lua = LUA.read_text(encoding="utf-8")
+    assert "v.data.lhr_orion_chassis" in lua and "chassisNodes_nodes" in lua
+    log_row = re.search(r"local function logRow\(tm\)(.*?)\nend\n", lua, re.S).group(1)
+    assert "getYawAngularVelocity" not in log_row and "sensor" not in log_row
+    assert "a.r / a.n" in log_row
+    step = re.search(r"local function step\(dt\)(.*?)\nend\n", lua, re.S).group(1)
+    assert "accumulate(" in step and "chassisMotion(" in step
+
+
 def test_read_metrics_with_and_without_a_group_column(tmp_path):
     steady = tmp_path / "steady_state_eval_report_metrics.csv"
     steady.write_text("standard,metric,value,units,description\n"

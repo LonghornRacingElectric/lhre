@@ -185,6 +185,18 @@ def test_aero_controller_arrays_have_one_value_per_force_node(doc):
     assert sum(aero["dragShare"]) == pytest.approx(1.0)
 
 
+def test_chassis_section_lists_the_nodes_that_carry_the_sprung_mass(model, doc):
+    # The maneuver takes yaw rate and acceleration from these nodes. The 0.5 kg ref nodes ring at the
+    # tread-pass frequency (189 Hz at 15 m/s), so their yaw rate aliased into the 100 Hz log.
+    names = doc["lhr_orion_chassis"]["chassisNodes:"]
+    assert names == model.derived["chassis_nodes"]
+    assert not {"ref", "refb", "refl", "refu", "cam"} & set(names)
+    sprung = sum(n.mass for n in model.nodes.values() if n.role == "chassis")
+    listed = sum(model.nodes[n].mass for n in names)
+    assert listed > 0.75 * sprung
+    assert min(model.nodes[n].mass for n in names) > 10 * b.REF_WEIGHT
+
+
 def test_aero_matches_the_bobsim_map_at_the_reference_speed(model):
     a = model.derived["aero"]
     v = a["reference_speed"]

@@ -137,3 +137,17 @@ def test_mirror_cluster_merges_both_sides_the_same_way():
     assert labels[0] == labels[1] and labels[2] == labels[3] and labels[4] == labels[5]
     assert nodes[labels[0]] == pytest.approx(nodes[labels[2]] * [1, -1, 1])
     assert nodes[labels[4]][1] == 0.0
+
+
+def test_tubes_coped_onto_a_third_tube_are_not_a_bend():
+    # Two tubes end 15 mm short of a shared point, as they do where both are coped onto a third tube.
+    a = tube([0.015, 0, 0], [0.3, 0, 0])
+    u = np.array([np.cos(np.radians(60)), 0, np.sin(np.radians(60))])
+    b = tube(0.015 * u, 0.3 * u)
+    assert F.bends([a, b]) == []
+    r = 0.0826
+    # A 90 deg bend of radius r: each straight piece ends r short of the vertex.
+    c = tube([-0.3, 0, 0], [-r, 0, 0])
+    d = tube([0, 0, r], [0, 0, 0.3])
+    found = F.bends([c, d])
+    assert len(found) == 1 and found[0]["radius"] == pytest.approx(r, rel=1e-6)

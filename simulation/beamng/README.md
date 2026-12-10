@@ -212,6 +212,21 @@ BobSim file and SHA. BobSim has no 0 to 60 km/h run, so `accel-0-60` is an
 lhre definition. Add `--dry-run` to print the parameters without the game.
 The default level is `smallgrid`, which has no walls to hit.
 
+The runner logs the motion of the chassis, not the game's yaw rate and
+accelerometer. The `lhr_orion_chassis` section of the JBeam lists the
+chassis nodes. The runner treats them as one rigid body and takes its
+speed, side velocity and yaw rate at physics rate. Each CSV row holds the
+means over its log interval. The handwheel and road-wheel angles are means
+too, so the step timing compares like with like. The accelerations come
+from the mean chassis velocity in the two halves of each interval.
+
+The game's yaw rate and accelerometer follow the ref nodes, which weigh
+0.5 kg and sit 0.25 m apart. The 16 rays of each tire hit the ground 16
+times per wheel turn, which is 189 Hz at 15 m/s. That makes the ref nodes
+ring with a yaw rate of 0.11 rad/s. A 100 Hz point sample folds 189 Hz
+to 11 Hz. Other vehicles have no chassis section, so the runner uses the
+game's values for them.
+
 ## Compare with BobSim
 
 1. From `simulation/`, run `make car T=standard-eval-steady-state` and
@@ -397,7 +412,9 @@ the top and the front.
   one side only.
 - Two straight pieces whose axes cross beyond both ends, at the same
   distance, are one bent tube. The file splits each bend into pieces of
-  45 deg or less.
+  45 deg or less. Coped tubes at a joint can also meet this test. So a
+  bend radius of less than two tube diameters counts as a joint. All 6
+  bends in the frame have a radius of 82.6 mm.
 - The file gives the suspension pickups of `vehicle.yml`, the mounts of
   the wings, the accumulator, the differential, the motor and the
   headrest, and the top of each hoop. Each mount names its nearest node
@@ -411,7 +428,7 @@ the top and the front.
   pickup moves in `vehicle.yml`, run the script again.
 
 The graph has 54 nodes and 97 tubes, 30.8 m in total. At 7,850 kg/m3 the
-tubes weigh 27.3 kg. That counts the coped ends twice. The whole CAD
+tubes weigh 27.4 kg. That counts the coped ends twice. The whole CAD
 part, tabs included, is 28.0 kg.
 
 ## Phase 1 results
@@ -481,6 +498,46 @@ At rest the tire scrub moment is 60 to 75 N m on each front wheel, so the
 wheels turn about half the commanded angle. A real car's steering is stiff
 enough to hold that moment.
 
+### Yaw after a step steer
+
+In the round 2 runs, the logged yaw rate seemed to rise for seconds after a
+5 deg handwheel step. The comparison read 96% yaw overshoot and a peak
+3.9 s after the step at 15 m/s. We ran 10 s step steers at 15 m/s and
+20 m/s and checked each cause in turn. The model is the round 2 model.
+
+| Possible cause | Finding |
+| -------------- | ------- |
+| Speed drift | The speed hold keeps the speed within 0.05 m/s of the target for 9 s. |
+| Tire heat and tire pressure | The JBeam gives the tire no heat capacity, so the game computes no tire heat. The tread stayed at 288.15 K. No input changes the pressure. |
+| Suspension or aero settling | Ride height and roll do not change from 0.4 s after the step. |
+| Differential and driveline | Motor torque and wheel slip do not change (22 N m, -0.74%). |
+| Aero map clamp | The aero controller applies fixed coefficients times the speed squared, so the clamp cannot change in a run. |
+| Logged yaw rate | The cause. A 100 Hz point sample of the game's yaw rate folds the 189 Hz ringing of the ref nodes to 11 Hz. |
+
+We sampled two yaw rates at the 2000 Hz physics rate in one run at
+15 m/s. The ref-node pair had a ripple of 0.11 rad/s at 189 Hz, 16 times
+the wheel speed. The heavy box nodes had 0.003 rad/s. The runner now logs
+the chassis motion as interval means (see [Drive scripts](#drive-scripts)).
+
+| Step steer at 15 m/s | Round 2 log | New log | BobSim |
+| -------------------- | ----------- | ------- | ------ |
+| Yaw-rate scatter, 1 s to 9 s after the step | 0.056 rad/s | 0.0009 rad/s | - |
+| Yaw overshoot | 96% | 43% | 11.7% |
+| Yaw peak time | 3.93 s | 0.17 s | 0.093 s |
+| Yaw rise time | 0.078 s | 0.063 s | 0.053 s |
+| Yaw rate per handwheel angle | 1.06 1/s | 1.04 1/s | 1.70 1/s |
+
+- At 15 m/s the yaw rate stays within 0.5% of its mean from 0.4 s to 9 s
+  after the step.
+- At 20 m/s it is 6% low from 0.4 s to 1.1 s, while the road-wheel angle
+  is low by about the same amount. After that it stays within 5% of its
+  mean, with a chassis oscillation near 5 Hz.
+- The overshoot that remains is in the model. The road wheels reach
+  0.77 deg 30 ms after the step, before the tires make force. Then the
+  aligning moment bends the steering back to 0.58 deg at 15 m/s. Causes
+  3 and 4 of [Why the steering response is low](#why-the-steering-response-is-low)
+  apply.
+
 ## Open problems for phase 2
 
 - **Steering gain** is about half the kinematic value at speed and at
@@ -490,9 +547,8 @@ enough to hold that moment.
 - **Torsional stiffness** is about 2/3 of the `vehicle.yml` value. The
   pickup nodes carry the frame. Heavier pickups would allow stiffer
   beams, but they leave the box no positive lateral inertia.
-- **Yaw after a step steer** keeps rising for seconds, so the BeamNG yaw
-  overshoot and peak time do not compare with BobSim's. We did not find
-  the cause. The speed controller of the maneuver may add to it.
+- **Yaw after a step steer** did not rise for seconds. The log was wrong.
+  See [Yaw after a step steer](#yaw-after-a-step-steer).
 - **BeamNG.tech licence** for BeamNGpy, cameras and LiDAR.
 
 ## Diagnostics
@@ -521,9 +577,11 @@ tests. They need no game. To run only these tests on the host, run
   Linear statics (`generator/statics.py`) check the steer compliance, the
   tie-rod pickup stiffness and the chassis torsion. The aero split and the
   Ackermann angles equal BobLib's. The body meshes ride only on the box
-  nodes.
+  nodes. The chassis section lists the heavy nodes that carry the sprung
+  mass.
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
   alignment.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
 - `test_beamng_drive.py` and `test_beamng_compare.py`: the maneuver
-  parameters, the MCP client with a fake transport, and the metrics.
+  parameters, the MCP client with a fake transport, and the metrics. The
+  runner reads the chassis section and logs interval means.

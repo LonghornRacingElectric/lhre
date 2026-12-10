@@ -254,6 +254,9 @@ def bends(tubes):
             ub = b["axis"] * (1 if kb else -1)
             theta = np.pi - np.arccos(np.clip(ua @ ub, -1, 1))
             radius = (da + db) / 2 / np.tan(theta / 2)
+            # Tubes coped onto a third tube also have axes that meet beyond their ends. A bend die is wider.
+            if radius < 2 * a["size_m"]:
+                continue
             found.append({"tubes": (i, j), "ends": (ka, kb), "vertex": v, "angle": float(theta), "radius": float(radius)})
     return found
 
@@ -510,6 +513,8 @@ def extract(glb, vehicle_yml, revision):
     nodes, edges = prune(nodes, edges)
     nodes, edges = split_hoop_tops(nodes, edges)
     pts, side, _ = symmetrize(nodes)
+    # Work from the rounded coordinates that the file stores, so that its distances agree with its nodes.
+    pts = np.round(pts, 4) + 0.0
     names = name_nodes(pts, side)
     tube_rows, total_len, total_mass = [], 0.0, 0.0
     for k, (a, b, ti, kind) in enumerate(edges):

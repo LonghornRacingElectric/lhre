@@ -445,6 +445,8 @@ def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC)
         "suspension": {k: {kk: vv for kk, vv in v.items() if kk != "corner"} for k, v in susp.items()},
         "steering": steer,
         "box": box_info,
+        # The maneuver logs the motion of these heavy nodes. The light ref nodes ring at the tread-pass frequency.
+        "chassis_nodes": sorted(box),
         "aero": aero_info,
         "tire": {k: tire.tire_settings(v, car.axles[k].wheel_radius, car.axles[k].tire_vertical_stiffness, mu_scale)
                  for k, v in tir.items()},

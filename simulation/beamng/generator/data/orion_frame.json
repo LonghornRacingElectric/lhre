@@ -10,10 +10,10 @@
   "frame": "vehicle.yml frame: x forward from the front axle, y left, z up from the ground. Metres.",
   "material": {"cad": "Alloy Steel", "density_kg_m3": 7850.0},
   "nodes": {
-    "f00l": [0.6278, 0.1904, 0.4779],
-    "f00r": [0.6278, -0.1904, 0.4779],
-    "f01l": [0.6266, 0.1893, 0.1553],
-    "f01r": [0.6266, -0.1893, 0.1553],
+    "f00l": [0.6277, 0.1905, 0.1542],
+    "f00r": [0.6277, -0.1905, 0.1542],
+    "f01l": [0.6278, 0.1904, 0.4779],
+    "f01r": [0.6278, -0.1904, 0.4779],
     "f02l": [0.1145, 0.2024, 0.2081],
     "f02r": [0.1145, -0.2024, 0.2081],
     "f03l": [0.111, 0.1969, 0.08],
@@ -33,8 +33,8 @@
     "f10r": [-0.0523, -0.214, 0.37],
     "f11l": [-0.0713, 0.2042, 0.204],
     "f11r": [-0.0713, -0.2042, 0.204],
-    "f12l": [-0.0838, 0.197, 0.0824],
-    "f12r": [-0.0838, -0.197, 0.0824],
+    "f12l": [-0.0854, 0.1968, 0.08],
+    "f12r": [-0.0854, -0.1968, 0.08],
     "f13l": [-0.8784, 0.3056, 0.08],
     "f13r": [-0.8784, -0.3056, 0.08],
     "f14l": [-0.9924, 0.3708, 0.3398],
@@ -54,9 +54,9 @@
     "f21c": [-1.0053, 0.0, 1.0963],
     "f22l": [-1.2509, 0.2686, 0.2433],
     "f22r": [-1.2509, -0.2686, 0.2433],
-    "f23r": [-1.2909, -0.0454, 0.08],
-    "f24l": [-1.2916, 0.2536, 0.0832],
-    "f24r": [-1.2916, -0.2536, 0.0832],
+    "f23l": [-1.2909, 0.2537, 0.08],
+    "f23r": [-1.2909, -0.2537, 0.08],
+    "f24r": [-1.2909, -0.0454, 0.08],
     "f25l": [-1.4941, 0.2532, 0.08],
     "f25r": [-1.4941, -0.2532, 0.08],
     "f26l": [-1.4941, 0.2532, 0.2379],
@@ -88,7 +88,7 @@
       "id": "t002",
       "nodes": ["f27r", "f27l"],
       "kind": "straight",
-      "length_m": 0.5065,
+      "length_m": 0.5064,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00125
@@ -115,7 +115,7 @@
       "id": "t005",
       "nodes": ["f12r", "f02r"],
       "kind": "straight",
-      "length_m": 0.2348,
+      "length_m": 0.2375,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00125
@@ -124,7 +124,7 @@
       "id": "t006",
       "nodes": ["f11l", "f02l"],
       "kind": "straight",
-      "length_m": 0.1858,
+      "length_m": 0.1859,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00125
@@ -133,23 +133,23 @@
       "id": "t007",
       "nodes": ["f10l", "f02l"],
       "kind": "straight",
-      "length_m": 0.2328,
+      "length_m": 0.2327,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00125
     },
     {
       "id": "t008",
-      "nodes": ["f02r", "f01r"],
+      "nodes": ["f02r", "f00r"],
       "kind": "straight",
-      "length_m": 0.515,
+      "length_m": 0.5162,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t009",
-      "nodes": ["f02r", "f00r"],
+      "nodes": ["f02r", "f01r"],
       "kind": "straight",
       "length_m": 0.58,
       "profile": "round",
@@ -158,7 +158,7 @@
     },
     {
       "id": "t010",
-      "nodes": ["f02l", "f00l"],
+      "nodes": ["f02l", "f01l"],
       "kind": "straight",
       "length_m": 0.58,
       "profile": "round",
@@ -169,25 +169,25 @@
       "id": "t011",
       "nodes": ["f12r", "f12l"],
       "kind": "straight",
-      "length_m": 0.394,
+      "length_m": 0.3936,
       "profile": "round",
       "size_m": 0.019,
       "wall_m": 0.00089
     },
     {
       "id": "t012",
-      "nodes": ["f02l", "f01l"],
+      "nodes": ["f02l", "f00l"],
       "kind": "straight",
-      "length_m": 0.515,
+      "length_m": 0.5162,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t013",
-      "nodes": ["f01r", "f00l"],
+      "nodes": ["f00r", "f01l"],
       "kind": "straight",
-      "length_m": 0.4983,
+      "length_m": 0.4999,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -196,7 +196,7 @@
       "id": "t014",
       "nodes": ["f12l", "f02l"],
       "kind": "straight",
-      "length_m": 0.2348,
+      "length_m": 0.2375,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -223,7 +223,7 @@
       "id": "t017",
       "nodes": ["f12l", "f11l"],
       "kind": "straight",
-      "length_m": 0.1224,
+      "length_m": 0.125,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00239
@@ -241,7 +241,7 @@
       "id": "t019",
       "nodes": ["f10l", "f09l"],
       "kind": "straight",
-      "length_m": 0.1396,
+      "length_m": 0.1395,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00239
@@ -250,7 +250,7 @@
       "id": "t020",
       "nodes": ["f12r", "f11r"],
       "kind": "straight",
-      "length_m": 0.1224,
+      "length_m": 0.125,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00241
@@ -268,7 +268,7 @@
       "id": "t022",
       "nodes": ["f10r", "f09r"],
       "kind": "straight",
-      "length_m": 0.1396,
+      "length_m": 0.1395,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00241
@@ -295,7 +295,7 @@
       "id": "t025",
       "nodes": ["f03r", "f03l"],
       "kind": "straight",
-      "length_m": 0.3937,
+      "length_m": 0.3938,
       "profile": "round",
       "size_m": 0.0191,
       "wall_m": 0.00089
@@ -304,7 +304,7 @@
       "id": "t026",
       "nodes": ["f11r", "f02r"],
       "kind": "straight",
-      "length_m": 0.1858,
+      "length_m": 0.1859,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -313,7 +313,7 @@
       "id": "t027",
       "nodes": ["f15r", "f16r"],
       "kind": "straight",
-      "length_m": 0.0309,
+      "length_m": 0.0308,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00241
@@ -367,7 +367,7 @@
       "id": "t033",
       "nodes": ["f15l", "f16l"],
       "kind": "straight",
-      "length_m": 0.0309,
+      "length_m": 0.0308,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00239
@@ -421,43 +421,43 @@
       "id": "t039",
       "nodes": ["f17r", "f17l"],
       "kind": "straight",
-      "length_m": 0.5927,
+      "length_m": 0.5926,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00241
     },
     {
       "id": "t040",
-      "nodes": ["f25r", "f24r"],
+      "nodes": ["f25r", "f23r"],
       "kind": "straight",
-      "length_m": 0.2025,
+      "length_m": 0.2032,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t041",
-      "nodes": ["f25l", "f24l"],
+      "nodes": ["f25l", "f23l"],
       "kind": "straight",
-      "length_m": 0.2025,
+      "length_m": 0.2032,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t042",
-      "nodes": ["f24l", "f15l"],
+      "nodes": ["f23l", "f15l"],
       "kind": "straight",
-      "length_m": 0.4239,
+      "length_m": 0.4256,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00165
     },
     {
       "id": "t043",
-      "nodes": ["f24r", "f22r"],
+      "nodes": ["f23r", "f22r"],
       "kind": "straight",
-      "length_m": 0.1659,
+      "length_m": 0.1688,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -509,9 +509,9 @@
     },
     {
       "id": "t049",
-      "nodes": ["f24l", "f22l"],
+      "nodes": ["f23l", "f22l"],
       "kind": "straight",
-      "length_m": 0.1659,
+      "length_m": 0.1688,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -520,7 +520,7 @@
       "id": "t050",
       "nodes": ["f25r", "f22r"],
       "kind": "straight",
-      "length_m": 0.2934,
+      "length_m": 0.2933,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -529,7 +529,7 @@
       "id": "t051",
       "nodes": ["f25l", "f22l"],
       "kind": "straight",
-      "length_m": 0.2934,
+      "length_m": 0.2933,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -563,9 +563,9 @@
     },
     {
       "id": "t055",
-      "nodes": ["f24r", "f15r"],
+      "nodes": ["f23r", "f15r"],
       "kind": "straight",
-      "length_m": 0.4239,
+      "length_m": 0.4256,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00165
@@ -583,7 +583,7 @@
       "id": "t057",
       "nodes": ["f10r", "f02r"],
       "kind": "straight",
-      "length_m": 0.2328,
+      "length_m": 0.2327,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -601,7 +601,7 @@
       "id": "t059",
       "nodes": ["f25r", "f28r"],
       "kind": "straight",
-      "length_m": 0.2055,
+      "length_m": 0.2054,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -617,16 +617,16 @@
     },
     {
       "id": "t061",
-      "nodes": ["f28r", "f24r"],
+      "nodes": ["f28r", "f23r"],
       "kind": "straight",
-      "length_m": 0.2905,
+      "length_m": 0.291,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t062",
-      "nodes": ["f28r", "f23r"],
+      "nodes": ["f28r", "f24r"],
       "kind": "straight",
       "length_m": 0.2056,
       "profile": "round",
@@ -635,18 +635,18 @@
     },
     {
       "id": "t063",
-      "nodes": ["f24l", "f13l"],
+      "nodes": ["f23l", "f13l"],
       "kind": "straight",
-      "length_m": 0.4165,
+      "length_m": 0.4158,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t064",
-      "nodes": ["f24r", "f13r"],
+      "nodes": ["f23r", "f13r"],
       "kind": "straight",
-      "length_m": 0.4165,
+      "length_m": 0.4158,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -673,7 +673,7 @@
       "id": "t067",
       "nodes": ["f13l", "f12l"],
       "kind": "straight",
-      "length_m": 0.8019,
+      "length_m": 0.8004,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -682,7 +682,7 @@
       "id": "t068",
       "nodes": ["f13r", "f12r"],
       "kind": "straight",
-      "length_m": 0.8019,
+      "length_m": 0.8004,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -691,7 +691,7 @@
       "id": "t069",
       "nodes": ["f13r", "f10r"],
       "kind": "straight",
-      "length_m": 0.8802,
+      "length_m": 0.8803,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -700,7 +700,7 @@
       "id": "t070",
       "nodes": ["f13l", "f10l"],
       "kind": "straight",
-      "length_m": 0.8802,
+      "length_m": 0.8803,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -725,16 +725,16 @@
     },
     {
       "id": "t073",
-      "nodes": ["f24r", "f23r"],
+      "nodes": ["f23r", "f24r"],
       "kind": "straight",
-      "length_m": 0.2082,
+      "length_m": 0.2083,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t074",
-      "nodes": ["f23r", "f24l"],
+      "nodes": ["f24r", "f23l"],
       "kind": "straight",
       "length_m": 0.2991,
       "profile": "square",
@@ -743,16 +743,16 @@
     },
     {
       "id": "t075",
-      "nodes": ["f01r", "f01l"],
+      "nodes": ["f00r", "f00l"],
       "kind": "straight",
-      "length_m": 0.3787,
+      "length_m": 0.381,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t076",
-      "nodes": ["f00r", "f00l"],
+      "nodes": ["f01r", "f01l"],
       "kind": "straight",
       "length_m": 0.3808,
       "profile": "square",
@@ -761,7 +761,7 @@
     },
     {
       "id": "t077",
-      "nodes": ["f07r", "f00r"],
+      "nodes": ["f07r", "f01r"],
       "kind": "straight",
       "length_m": 0.6638,
       "profile": "square",
@@ -770,7 +770,7 @@
     },
     {
       "id": "t078",
-      "nodes": ["f07l", "f00l"],
+      "nodes": ["f07l", "f01l"],
       "kind": "straight",
       "length_m": 0.6638,
       "profile": "square",
@@ -781,7 +781,7 @@
       "id": "t079",
       "nodes": ["f12r", "f03r"],
       "kind": "straight",
-      "length_m": 0.1948,
+      "length_m": 0.1964,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -790,43 +790,43 @@
       "id": "t080",
       "nodes": ["f12l", "f03l"],
       "kind": "straight",
-      "length_m": 0.1948,
+      "length_m": 0.1964,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t081",
-      "nodes": ["f03r", "f01r"],
+      "nodes": ["f03r", "f00r"],
       "kind": "straight",
-      "length_m": 0.5212,
+      "length_m": 0.522,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t082",
-      "nodes": ["f03l", "f01l"],
+      "nodes": ["f03l", "f00l"],
       "kind": "straight",
-      "length_m": 0.5212,
+      "length_m": 0.522,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t083",
-      "nodes": ["f01r", "f00r"],
+      "nodes": ["f00r", "f01r"],
       "kind": "straight",
-      "length_m": 0.3226,
+      "length_m": 0.3237,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
     },
     {
       "id": "t084",
-      "nodes": ["f01l", "f00l"],
+      "nodes": ["f00l", "f01l"],
       "kind": "straight",
-      "length_m": 0.3226,
+      "length_m": 0.3237,
       "profile": "square",
       "size_m": 0.0254,
       "wall_m": 0.00124
@@ -844,7 +844,7 @@
       "id": "t086",
       "nodes": ["f08l", "f06l"],
       "kind": "bend",
-      "length_m": 0.0432,
+      "length_m": 0.0431,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00239
@@ -871,7 +871,7 @@
       "id": "t089",
       "nodes": ["f08r", "f06r"],
       "kind": "bend",
-      "length_m": 0.0432,
+      "length_m": 0.0431,
       "profile": "round",
       "size_m": 0.0254,
       "wall_m": 0.00241
@@ -997,7 +997,7 @@
       "node": "f03l",
       "distance_m": 0.0309,
       "tube": "t080",
-      "tube_distance_m": 0.0295,
+      "tube_distance_m": 0.0294,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1009,7 +1009,7 @@
       "node": "f03r",
       "distance_m": 0.0309,
       "tube": "t079",
-      "tube_distance_m": 0.0295,
+      "tube_distance_m": 0.0294,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1019,9 +1019,9 @@
       "source": "vehicle.yml front.suspension.lower_aft_i_m",
       "pos": [-0.0762, 0.2263, 0.08],
       "node": "f12l",
-      "distance_m": 0.0304,
+      "distance_m": 0.0309,
       "tube": "t080",
-      "tube_distance_m": 0.0294,
+      "tube_distance_m": 0.0295,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1031,9 +1031,9 @@
       "source": "vehicle.yml front.suspension.lower_aft_i_m mirrored",
       "pos": [-0.0762, -0.2263, 0.08],
       "node": "f12r",
-      "distance_m": 0.0304,
+      "distance_m": 0.0309,
       "tube": "t079",
-      "tube_distance_m": 0.0294,
+      "tube_distance_m": 0.0295,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1045,7 +1045,7 @@
       "node": "f03l",
       "distance_m": 0.0699,
       "tube": "t080",
-      "tube_distance_m": 0.044,
+      "tube_distance_m": 0.0446,
       "surface_m": 0.0441,
       "flag": true
     },
@@ -1057,7 +1057,7 @@
       "node": "f03r",
       "distance_m": 0.0699,
       "tube": "t079",
-      "tube_distance_m": 0.044,
+      "tube_distance_m": 0.0446,
       "surface_m": 0.0441,
       "flag": true
     },
@@ -1067,9 +1067,9 @@
       "source": "vehicle.yml front.actuation.shock.mount_m",
       "pos": [-0.0207, 0.2478, 0.5615],
       "node": "f08l",
-      "distance_m": 0.0378,
+      "distance_m": 0.0379,
       "tube": "t085",
-      "tube_distance_m": 0.0378,
+      "tube_distance_m": 0.0379,
       "surface_m": 0.0254,
       "flag": true
     },
@@ -1079,9 +1079,9 @@
       "source": "vehicle.yml front.actuation.shock.mount_m mirrored",
       "pos": [-0.0207, -0.2478, 0.5615],
       "node": "f08r",
-      "distance_m": 0.0378,
+      "distance_m": 0.0379,
       "tube": "t088",
-      "tube_distance_m": 0.0378,
+      "tube_distance_m": 0.0379,
       "surface_m": 0.0254,
       "flag": true
     },
@@ -1115,9 +1115,9 @@
       "source": "vehicle.yml front.actuation.stabar.bar_end_m",
       "pos": [-0.1066, 0.2667, 0.1181],
       "node": "f12l",
-      "distance_m": 0.0816,
+      "distance_m": 0.0824,
       "tube": "t017",
-      "tube_distance_m": 0.0726,
+      "tube_distance_m": 0.0723,
       "surface_m": 0.0527,
       "flag": true
     },
@@ -1127,9 +1127,9 @@
       "source": "vehicle.yml front.actuation.stabar.bar_end_m mirrored",
       "pos": [-0.1066, -0.2667, 0.1181],
       "node": "f12r",
-      "distance_m": 0.0816,
+      "distance_m": 0.0824,
       "tube": "t020",
-      "tube_distance_m": 0.0726,
+      "tube_distance_m": 0.0723,
       "surface_m": 0.0527,
       "flag": true
     },
@@ -1163,9 +1163,9 @@
       "source": "vehicle.yml rear.suspension.upper_aft_i_m",
       "pos": [-1.4994, 0.2838, 0.2434],
       "node": "f26l",
-      "distance_m": 0.0315,
+      "distance_m": 0.0316,
       "tube": "t001",
-      "tube_distance_m": 0.031,
+      "tube_distance_m": 0.0311,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1175,9 +1175,9 @@
       "source": "vehicle.yml rear.suspension.upper_aft_i_m mirrored",
       "pos": [-1.4994, -0.2838, 0.2434],
       "node": "f26r",
-      "distance_m": 0.0315,
+      "distance_m": 0.0316,
       "tube": "t004",
-      "tube_distance_m": 0.031,
+      "tube_distance_m": 0.0311,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1186,10 +1186,10 @@
       "kind": "suspension",
       "source": "vehicle.yml rear.suspension.lower_fore_i_m",
       "pos": [-1.3142, 0.2835, 0.0869],
-      "node": "f24l",
-      "distance_m": 0.0376,
+      "node": "f23l",
+      "distance_m": 0.0384,
       "tube": "t041",
-      "tube_distance_m": 0.0301,
+      "tube_distance_m": 0.0306,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1198,10 +1198,10 @@
       "kind": "suspension",
       "source": "vehicle.yml rear.suspension.lower_fore_i_m mirrored",
       "pos": [-1.3142, -0.2835, 0.0869],
-      "node": "f24r",
-      "distance_m": 0.0376,
+      "node": "f23r",
+      "distance_m": 0.0384,
       "tube": "t040",
-      "tube_distance_m": 0.0301,
+      "tube_distance_m": 0.0306,
       "surface_m": 0.0057,
       "flag": true
     },
@@ -1211,7 +1211,7 @@
       "source": "vehicle.yml rear.suspension.lower_aft_i_m",
       "pos": [-1.4998, 0.2835, 0.0872],
       "node": "f25l",
-      "distance_m": 0.0316,
+      "distance_m": 0.0317,
       "tube": "t000",
       "tube_distance_m": 0.0308,
       "surface_m": 0.0057,
@@ -1223,7 +1223,7 @@
       "source": "vehicle.yml rear.suspension.lower_aft_i_m mirrored",
       "pos": [-1.4998, -0.2835, 0.0872],
       "node": "f25r",
-      "distance_m": 0.0316,
+      "distance_m": 0.0317,
       "tube": "t003",
       "tube_distance_m": 0.0308,
       "surface_m": 0.0057,
@@ -1234,8 +1234,8 @@
       "kind": "suspension",
       "source": "vehicle.yml rear.steering.rack_pickup_m",
       "pos": [-1.3763, 0.2897, 0.17],
-      "node": "f24l",
-      "distance_m": 0.1266,
+      "node": "f23l",
+      "distance_m": 0.1292,
       "tube": "t051",
       "tube_distance_m": 0.0301,
       "surface_m": 0.0057,
@@ -1246,8 +1246,8 @@
       "kind": "suspension",
       "source": "vehicle.yml rear.steering.rack_pickup_m mirrored",
       "pos": [-1.3763, -0.2897, 0.17],
-      "node": "f24r",
-      "distance_m": 0.1266,
+      "node": "f23r",
+      "distance_m": 0.1292,
       "tube": "t050",
       "tube_distance_m": 0.0301,
       "surface_m": 0.0057,
@@ -1261,7 +1261,7 @@
       "node": "f27l",
       "distance_m": 0.0381,
       "tube": "t001",
-      "tube_distance_m": 0.0364,
+      "tube_distance_m": 0.0365,
       "surface_m": 0.0255,
       "flag": true
     },
@@ -1273,7 +1273,7 @@
       "node": "f27r",
       "distance_m": 0.0381,
       "tube": "t004",
-      "tube_distance_m": 0.0364,
+      "tube_distance_m": 0.0365,
       "surface_m": 0.0255,
       "flag": true
     },
@@ -1285,7 +1285,7 @@
       "node": "f25l",
       "distance_m": 0.1052,
       "tube": "t041",
-      "tube_distance_m": 0.0438,
+      "tube_distance_m": 0.0445,
       "surface_m": 0.0639,
       "flag": true
     },
@@ -1297,7 +1297,7 @@
       "node": "f25r",
       "distance_m": 0.1052,
       "tube": "t040",
-      "tube_distance_m": 0.0438,
+      "tube_distance_m": 0.0445,
       "surface_m": 0.0639,
       "flag": true
     },
@@ -1309,7 +1309,7 @@
       "node": "f27l",
       "distance_m": 0.1177,
       "tube": "t047",
-      "tube_distance_m": 0.0421,
+      "tube_distance_m": 0.0422,
       "surface_m": 0.0826,
       "flag": true
     },
@@ -1321,7 +1321,7 @@
       "node": "f27r",
       "distance_m": 0.1177,
       "tube": "t054",
-      "tube_distance_m": 0.0421,
+      "tube_distance_m": 0.0422,
       "surface_m": 0.0825,
       "flag": true
     },
@@ -1330,7 +1330,7 @@
       "kind": "front_wing",
       "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
       "pos": [0.547, 0.2233, 0.4884],
-      "node": "f00l",
+      "node": "f01l",
       "distance_m": 0.0879,
       "tube": "t078",
       "tube_distance_m": 0.0317,
@@ -1341,7 +1341,7 @@
       "kind": "front_wing",
       "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
       "pos": [0.547, -0.2233, 0.4884],
-      "node": "f00r",
+      "node": "f01r",
       "distance_m": 0.0879,
       "tube": "t077",
       "tube_distance_m": 0.0317,
@@ -1352,10 +1352,10 @@
       "kind": "front_wing",
       "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
       "pos": [0.6175, 0.2184, 0.1656],
-      "node": "f01l",
-      "distance_m": 0.0321,
+      "node": "f00l",
+      "distance_m": 0.0318,
       "tube": "t012",
-      "tube_distance_m": 0.0303,
+      "tube_distance_m": 0.0295,
       "surface_m": 0.0072
     },
     {
@@ -1363,10 +1363,10 @@
       "kind": "front_wing",
       "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
       "pos": [0.6175, -0.2184, 0.1656],
-      "node": "f01r",
-      "distance_m": 0.0321,
+      "node": "f00r",
+      "distance_m": 0.0318,
       "tube": "t008",
-      "tube_distance_m": 0.0303,
+      "tube_distance_m": 0.0295,
       "surface_m": 0.0072
     },
     {
@@ -1377,7 +1377,7 @@
       "node": "f27l",
       "distance_m": 0.0398,
       "tube": "t072",
-      "tube_distance_m": 0.0326,
+      "tube_distance_m": 0.0327,
       "surface_m": 0.005
     },
     {
@@ -1388,7 +1388,7 @@
       "node": "f27r",
       "distance_m": 0.0398,
       "tube": "t071",
-      "tube_distance_m": 0.0326,
+      "tube_distance_m": 0.0327,
       "surface_m": 0.005
     },
     {
@@ -1399,7 +1399,7 @@
       "node": "f18l",
       "distance_m": 0.0465,
       "tube": "t072",
-      "tube_distance_m": 0.0397,
+      "tube_distance_m": 0.0398,
       "surface_m": 0.0048
     },
     {
@@ -1410,7 +1410,7 @@
       "node": "f18r",
       "distance_m": 0.0465,
       "tube": "t071",
-      "tube_distance_m": 0.0397,
+      "tube_distance_m": 0.0398,
       "surface_m": 0.0048
     },
     {
@@ -1419,7 +1419,7 @@
       "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
       "pos": [-0.8779, 0.3318, 0.0844],
       "node": "f13l",
-      "distance_m": 0.0266,
+      "distance_m": 0.0265,
       "tube": "t037",
       "tube_distance_m": 0.0248,
       "surface_m": 0.004
@@ -1430,7 +1430,7 @@
       "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
       "pos": [-0.8779, -0.3318, 0.0844],
       "node": "f13r",
-      "distance_m": 0.0266,
+      "distance_m": 0.0265,
       "tube": "t031",
       "tube_distance_m": 0.0248,
       "surface_m": 0.004
@@ -1440,10 +1440,10 @@
       "kind": "side_wing",
       "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
       "pos": [-1.2737, 0.2854, 0.0993],
-      "node": "f24l",
-      "distance_m": 0.0398,
+      "node": "f23l",
+      "distance_m": 0.0408,
       "tube": "t042",
-      "tube_distance_m": 0.0237,
+      "tube_distance_m": 0.0231,
       "surface_m": 0.0026
     },
     {
@@ -1451,10 +1451,10 @@
       "kind": "side_wing",
       "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
       "pos": [-1.2737, -0.2854, 0.0993],
-      "node": "f24r",
-      "distance_m": 0.0398,
+      "node": "f23r",
+      "distance_m": 0.0408,
       "tube": "t055",
-      "tube_distance_m": 0.0237,
+      "tube_distance_m": 0.0231,
       "surface_m": 0.0026
     },
     {
@@ -1463,7 +1463,7 @@
       "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
       "pos": [-1.013, 0.3817, 0.3732],
       "node": "f15l",
-      "distance_m": 0.0127,
+      "distance_m": 0.0128,
       "tube": "t047",
       "tube_distance_m": 0.0103,
       "surface_m": 0.0011
@@ -1474,7 +1474,7 @@
       "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
       "pos": [-1.013, -0.3817, 0.3732],
       "node": "f15r",
-      "distance_m": 0.0127,
+      "distance_m": 0.0128,
       "tube": "t054",
       "tube_distance_m": 0.0103,
       "surface_m": 0.0011
@@ -1485,7 +1485,7 @@
       "source": "GLB vertices of \\(Chasses Side Mounts\\) within 6 mm of the frame",
       "pos": [-0.8733, 0.2921, 0.09],
       "node": "f13l",
-      "distance_m": 0.0175,
+      "distance_m": 0.0176,
       "tube": "t070",
       "tube_distance_m": 0.0148,
       "surface_m": 0.0051
@@ -1496,7 +1496,7 @@
       "source": "GLB vertices of \\(Chasses Side Mounts\\) within 6 mm of the frame",
       "pos": [-0.8733, -0.2921, 0.09],
       "node": "f13r",
-      "distance_m": 0.0175,
+      "distance_m": 0.0176,
       "tube": "t069",
       "tube_distance_m": 0.0148,
       "surface_m": 0.0051
@@ -1509,7 +1509,7 @@
       "node": "f28r",
       "distance_m": 0.0032,
       "tube": "t059",
-      "tube_distance_m": 0.0028,
+      "tube_distance_m": 0.0027,
       "surface_m": 0.0092
     },
     {
@@ -1582,10 +1582,10 @@
   "summary": {
     "nodes": 54,
     "tubes": 97,
-    "bends": 18,
+    "bends": 6,
     "straight_pieces": 69,
-    "total_length_m": 30.777,
-    "tube_mass_kg": 27.34,
+    "total_length_m": 30.807,
+    "tube_mass_kg": 27.37,
     "frame_part_mass_kg": 27.95,
     "pickup_tolerance_m": 0.015,
     "node_merge_m": 0.01,

@@ -29,21 +29,61 @@ local function findWheel(name)
   return nil
 end
 
--- ISO 8855 frame: forward, left (up x forward), both unit vectors in world coordinates.
-local function forwardLeft()
+-- ISO 8855 frame: forward, left (up x forward) and up, all unit vectors in world coordinates.
+local function frame()
   local fx, fy, fz = obj:getDirectionVectorXYZ()
   local ux, uy, uz = obj:getDirectionVectorUpXYZ()
-  return fx, fy, fz, uy * fz - uz * fy, uz * fx - ux * fz, ux * fy - uy * fx
+  return fx, fy, fz, uy * fz - uz * fy, uz * fx - ux * fz, ux * fy - uy * fx, ux, uy, uz
 end
 
-local function bodyVelocity()
-  local vx, vy, vz = obj:getVelocityXYZ()
-  local fx, fy, fz, lx, ly, lz = forwardLeft()
-  return vx * fx + vy * fy + vz * fz, vx * lx + vy * ly + vz * lz
+local function forwardLeft()
+  local fx, fy, fz, lx, ly, lz = frame()
+  return fx, fy, fz, lx, ly, lz
 end
 
-local function yawRate()
-  return -obj:getYawAngularVelocity()
+-- The chassis nodes that the generator lists in the lhr_orion_chassis section, with their masses.
+-- The ref nodes are light and ring at the tread-pass frequency (16 times the wheel speed), so the
+-- game's yaw rate and accelerometer, which follow them, alias into a 100 Hz log.
+local function chassisNodes()
+  local sec = v.data.lhr_orion_chassis
+  local out = {}
+  for _, n in ipairs(sec and sec.chassisNodes_nodes or {}) do
+    local cid = type(n) == "table" and n.cid or n
+    local m = v.data.nodes[cid] and v.data.nodes[cid].nodeWeight or 0
+    if m > 0 then out[#out + 1] = {cid, m} end
+  end
+  return out
+end
+
+-- Velocity and yaw rate (about up, left turn positive) of the chassis nodes as one rigid body.
+-- Other vehicles have no chassis section and use the game's values.
+local function chassisMotion(ux, uy, uz)
+  local ch = run.chassis
+  if #ch == 0 then
+    local vx, vy, vz = obj:getVelocityXYZ()
+    return vx, vy, vz, -obj:getYawAngularVelocity()
+  end
+  local pos, vel = run.chPos, run.chVel
+  local mt, px, py, pz, vx, vy, vz = 0, 0, 0, 0, 0, 0, 0
+  for i = 1, #ch do
+    local cid, m = ch[i][1], ch[i][2]
+    local p, w = obj:getNodePosition(cid), obj:getNodeVelocityVector(cid)
+    pos[i], vel[i] = p, w
+    mt = mt + m
+    px, py, pz = px + m * p.x, py + m * p.y, pz + m * p.z
+    vx, vy, vz = vx + m * w.x, vy + m * w.y, vz + m * w.z
+  end
+  px, py, pz, vx, vy, vz = px / mt, py / mt, pz / mt, vx / mt, vy / mt, vz / mt
+  local h, j = 0, 0
+  for i = 1, #ch do
+    local m = ch[i][2]
+    local rx, ry, rz = pos[i].x - px, pos[i].y - py, pos[i].z - pz
+    local dx, dy, dz = vel[i].x - vx, vel[i].y - vy, vel[i].z - vz
+    local ru = rx * ux + ry * uy + rz * uz
+    h = h + m * ((ry * dz - rz * dy) * ux + (rz * dx - rx * dz) * uy + (rx * dy - ry * dx) * uz)
+    j = j + m * (rx * rx + ry * ry + rz * rz - ru * ru)
+  end
+  return vx, vy, vz, j > 0 and h / j or 0
 end
 
 -- Signed steer angle of one wheel, left positive, from its axle nodes.
@@ -54,6 +94,24 @@ local function wheelAngleDeg(w, fx, fy, fz, lx, ly, lz)
   local al = a.x * lx + a.y * ly + a.z * lz
   if al < 0 then af, al = -af, -al end
   return atan2(-af, al) * DEG
+end
+
+-- Each log row holds means over its interval, so content above half the log rate cannot alias.
+-- The steer angles are means too, so the step-response timing compares like with like.
+local function resetWindow()
+  run.acc = {n = 0, v = 0, vy = 0, r = 0, hw = 0, fl = 0, fr = 0, t0 = run.t,
+    h = {{n = 0, x = 0, y = 0, z = 0}, {n = 0, x = 0, y = 0, z = 0}}}
+end
+
+local function accumulate(fx, fy, fz, lx, ly, lz)
+  local a, c = run.acc, run.now
+  a.n, a.v, a.vy, a.r = a.n + 1, a.v + c.v, a.vy + c.vy, a.r + c.r
+  a.hw = a.hw + (electrics.values.steering or 0)
+  a.fl = a.fl + (wheelAngleDeg(run.fl, fx, fy, fz, lx, ly, lz) or 0)
+  a.fr = a.fr + (wheelAngleDeg(run.fr, fx, fy, fz, lx, ly, lz) or 0)
+  -- Velocity means over the two halves give an acceleration with a triangle filter.
+  local h = a.h[(run.t - a.t0) * 2 <= run.logDt and 1 or 2]
+  h.n, h.x, h.y, h.z = h.n + 1, h.x + c.wx, h.y + c.wy, h.z + c.wz
 end
 
 local function motorState()
@@ -222,30 +280,46 @@ end
 
 local function logRow(tm)
   local fx, fy, fz, lx, ly, lz = forwardLeft()
-  local vx, vy, vz = obj:getVelocityXYZ()
   local px, py, pz = obj:getPositionXYZ()
-  local s = sensors.ffiSensors
   local ev = electrics.values
   local roll = obj:getRollPitchYawRad()
   local rpm, torque = motorState()
+  local a, c = run.acc, run.now
+  local v, vy, r, hw = c.v, c.vy, c.r, ev.steering
+  local fl, fr = wheelAngleDeg(run.fl, fx, fy, fz, lx, ly, lz), wheelAngleDeg(run.fr, fx, fy, fz, lx, ly, lz)
+  if a.n > 0 then
+    v, vy, r, hw = a.v / a.n, a.vy / a.n, a.r / a.n, a.hw / a.n
+    if run.fl then fl = a.fl / a.n end
+    if run.fr then fr = a.fr / a.n end
+  end
+  local ax, ay = 0, 0
+  local h1, h2 = a.h[1], a.h[2]
+  if h1.n > 0 and h2.n > 0 then
+    local span = 0.5 * (h1.n + h2.n) * (run.t - a.t0) / a.n
+    local dx, dy, dz = h2.x / h2.n - h1.x / h1.n, h2.y / h2.n - h1.y / h1.n, h2.z / h2.n - h1.z / h1.n
+    ax = (dx * fx + dy * fy + dz * fz) / span
+    ay = (dx * lx + dy * ly + dz * lz) / span
+  end
   run.csv:add(
     tm, run.phase, run.holdIndex, run.recording and 1 or 0,
-    vx * fx + vy * fy + vz * fz, vx * lx + vy * ly + vz * lz,
-    -s.sensorY, s.sensorX, yawRate(),
-    ev.steering, run.hwCmd, ev.steering_input,
-    wheelAngleDeg(run.fl, fx, fy, fz, lx, ly, lz), wheelAngleDeg(run.fr, fx, fy, fz, lx, ly, lz),
+    v, vy, ax, ay, r,
+    hw, run.hwCmd, ev.steering_input,
+    fl, fr,
     ev.throttle, ev.brake, rpm, torque, ev.wheelspeed,
     px, py, pz, atan2(fy, fx), roll, run.wheelbase
   )
   run.rows = run.rows + 1
+  resetWindow()
 end
 
 local function step(dt)
   run.t = run.t + dt
   run.tPhase = run.tPhase + dt
   local p = run.p
-  local v, vy = bodyVelocity()
-  local r = yawRate()
+  local fx, fy, fz, lx, ly, lz, ux, uy, uz = frame()
+  local wx, wy, wz, r = chassisMotion(ux, uy, uz)
+  local v, vy = wx * fx + wy * fy + wz * fz, wx * lx + wy * ly + wz * lz
+  run.now = {v = v, vy = vy, r = r, wx = wx, wy = wy, wz = wz}
   local full = p.throttle_mode == "full"
 
   if run.phase == "approach" then
@@ -304,12 +378,14 @@ local function step(dt)
   input.event("brake", run.brake, FILTER_DIRECT)
 
   if run.phase ~= "approach" then
+    accumulate(fx, fy, fz, lx, ly, lz)
     while run.t >= run.nextLog do
       logRow(tm)
       run.nextLog = run.nextLog + run.logDt
     end
   else
     run.nextLog = run.t
+    resetWindow()
   end
 end
 
@@ -387,8 +463,10 @@ local function start(params)
   else
     run.speedTarget = params.speed.target_mps or 0
   end
-  local vx0 = bodyVelocity()
-  run.speedRef = max(vx0, 0)
+  run.chassis, run.chPos, run.chVel = chassisNodes(), {}, {}
+  local fx, fy, fz, _, _, _, ux, uy, uz = frame()
+  local wx, wy, wz = chassisMotion(ux, uy, uz)
+  run.speedRef = max(wx * fx + wy * fy + wz * fz, 0)
 
   if params.throttle_mode == "full" then
     enterPhase("settle")

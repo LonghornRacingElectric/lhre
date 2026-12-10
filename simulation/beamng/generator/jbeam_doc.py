@@ -260,6 +260,7 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
         "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}]],
         "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
                                  "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]}),
+        "lhr_orion_chassis": {"chassisNodes:": list(derived["chassis_nodes"])},
         **pt,
         "nodes": _nodes_section(nodes),
         "beams": _beams_section(beams),
