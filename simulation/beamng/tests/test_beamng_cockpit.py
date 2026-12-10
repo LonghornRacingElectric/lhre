@@ -276,6 +276,21 @@ def test_screen_quad_faces_the_driver_with_the_page_upright(tmp_path):
     assert p[np.argmax(uv[:, 1])] @ top > p[np.argmin(uv[:, 1])] @ top, "v = 1 is the top of the page"
 
 
+def test_screen_quad_stays_in_front_of_glass_that_leans_toward_the_driver(tmp_path):
+    # On the RVT50 of dash 25-BDY-1700-R3 the glass is 0.1 mm to 2.9 mm in front of the active area.
+    plate = np.array([[x, y, z] for x in (0.0, 0.002) for y in (-0.05, 0.05) for z in (-0.03, 0.03)])
+    make_glb(tmp_path / "s.glb", positions=plate)
+
+    def glass_x(z):
+        return -0.001 - 0.005 * (np.asarray(z) + 0.04) / 0.08
+    glass = np.array([[glass_x(z), y, z] for y, z in ((-0.06, -0.04), (0.06, -0.04), (0.06, 0.04), (-0.06, 0.04))])
+    make_glb(tmp_path / "g.glb", positions=glass, primitives=[([[0, 1, 2], [0, 2, 3]], 0)])
+    mesh, _ = vehicle.screen_quad(tmp_path / "s.glb", vehicle.FRAMES["z"], [-1, 0, 0], "lhr_test_screen",
+                                  "lhr_test_screen", [tmp_path / "g.glb"])
+    v = mesh.positions @ vehicle.FRAMES["z"]
+    assert (v[:, 0] < glass_x(v[:, 2])).all(), "every corner of the quad is on the driver's side of the glass"
+
+
 def test_cockpit_spec_writes_its_own_dae_and_leaves_the_screen_material_to_the_generator(tmp_path):
     make_glb(tmp_path / "parts" / "dash.glb")
     make_glb(tmp_path / "parts" / "dash_screen.glb", positions=np.array(

@@ -9,8 +9,10 @@ from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient
 from beamng.paths import VEHICLE
 
 LEVEL = "smallgrid"
-# The orbit camera around the car: a front three-quarter view from the left, a little above the car.
-VIEW = {"yaw": 145.0, "pitch": -12.0, "distance": 4.2}
+# The orbit camera around the car: a front three-quarter view, a little above the car.
+VIEW = {"yaw": 145.0, "pitch": -14.0, "distance": 3.3}
+# smallgrid draws its axes at the origin, so the car moves off it.
+PLACE = {"x": 25.0, "y": 25.0, "z": 0.3}
 SETTLE_S = 4.0
 
 
@@ -36,10 +38,17 @@ def tiles(mod, only=None):
 
 def capture(client, config, view=VIEW, settle_s=SETTLE_S, sleep=time.sleep):
     client.call("spawn", model=VEHICLE, config=f"vehicles/{VEHICLE}/{config}.pc")
+    client.call("set_position", pos=PLACE)
     sleep(settle_s)
     client.call("orbit_camera", **view)
     sleep(1.0)
-    return Path(client.call("screenshot", jpg=False).strip().splitlines()[-1])
+    shot = Path(client.call("screenshot", jpg=False).strip().splitlines()[-1])
+    # The game writes the file a few frames after it returns the path.
+    for _ in range(20):
+        if shot.exists():
+            return shot
+        sleep(0.5)
+    raise SystemExit(f"the game did not write {shot}")
 
 
 def load_level(client, level, timeout_s=120.0, sleep=time.sleep):

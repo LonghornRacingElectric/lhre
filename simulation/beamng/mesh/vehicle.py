@@ -172,8 +172,9 @@ def screen_quad(path, frame, toward, material, mesh_name, clear=()):
     half_h = np.abs((p - centre) @ height).max()
     front = ((p - centre) @ normal).max()
     # The CAD puts the active area behind the glass, so the quad goes in front of the meshes in `clear`.
-    samples = [centre + normal * front + f * (a * half_w * width + c * half_h * height)
-               for f in (0.0, 0.5) for a, c in ((1, 1), (1, -1), (-1, 1), (-1, -1))]
+    # A dense grid, because the glass need not be parallel to the active area.
+    samples = [centre + normal * front + a * half_w * width + c * half_h * height
+               for a in np.linspace(-0.95, 0.95, 9) for c in np.linspace(-0.95, 0.95, 7)]
     for other in clear:
         glass = gltf.read_glb(other)
         for prim in glass.primitives:

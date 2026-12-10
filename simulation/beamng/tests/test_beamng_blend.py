@@ -158,7 +158,7 @@ def committed_templates():
 def test_committed_rules_load_against_committed_template():
     rules = R.load_rules(RULES, committed_templates())
     assert [r.id for r in rules.rules if r.anchor] == ["tire"]
-    assert {"Plane", "Plane.002"} <= rules.exclude_names
+    assert {"Plane", "Plane.001", "Plane.002"} <= rules.exclude_names
     targets = rules.materials["targets"]
     left = rules.materials["leftovers"]
     assert {r["target"] for r in rules.materials["rules"]} | {left["dark"], left["light"], *left["accents"]} <= set(targets)

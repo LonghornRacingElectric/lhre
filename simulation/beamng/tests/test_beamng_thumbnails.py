@@ -45,8 +45,8 @@ def test_run_spawns_each_config_and_copies_its_screenshot(tmp_path):
     game = FakeGame(shot)
     T.run(game, tmp_path, T.tiles(tmp_path), sleep=lambda s: None)
     tools = [t for t, _ in game.calls if t not in ("run_lua",)]
-    assert tools == ["load_level", "toggle_ui", "spawn", "orbit_camera", "screenshot", "spawn", "orbit_camera",
-                     "screenshot", "toggle_ui"]
+    assert tools == ["load_level", "toggle_ui", "spawn", "set_position", "orbit_camera", "screenshot", "spawn",
+                     "set_position", "orbit_camera", "screenshot", "toggle_ui"]
     assert next(a for t, a in game.calls if t == "spawn") == {"model": "lhr_orion", "config": "vehicles/lhr_orion/base.pc"}
     assert (folder / "default.png").read_bytes() == b"\x89PNG" and (folder / "unveiling.png").exists()
 
@@ -61,3 +61,8 @@ def test_a_loaded_level_is_kept_and_a_stuck_load_fails(tmp_path):
             return "" if tool == "run_lua" else "ok"
     with pytest.raises(SystemExit, match="did not load"):
         T.load_level(Stuck(None), "smallgrid", timeout_s=3, sleep=lambda s: None)
+
+
+def test_a_screenshot_that_never_appears_fails(tmp_path):
+    with pytest.raises(SystemExit, match="did not write"):
+        T.capture(FakeGame(tmp_path / "missing.png"), "base", sleep=lambda s: None)

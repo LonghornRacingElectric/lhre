@@ -29,8 +29,8 @@
     "found": "Scene axes are x forward, y left, z up, in metres. The front axle is at x = 0 and the ground is at z = 0. Only the centreline is off: it is at scene y = 0.713 m. The rear upright at scene y = +1.30 m sits under an empty named 'Rear Left', so +y is left and the fit needs no mirror."
   },
   "exclude": {
-    "names": ["Plane", "Plane.002"],
-    "reason": "Plane is the 275 m backdrop. Plane.002 is a 12-triangle cutaway box with no material that covers the low-y half of the car. Cameras, lights and empties are never exported."
+    "names": ["Plane", "Plane.001", "Plane.002"],
+    "reason": "Plane is the 275 m backdrop. Plane.001 is a 2-triangle render placeholder in front of the R2 display. With the R3 dash it covers the top of the dash app screen. Plane.002 is a 12-triangle cutaway box with no material that covers the low-y half of the car. Cameras, lights and empties are never exported."
   },
   "aliases": {"tie_rod_rl": "toe_link_rl", "tie_rod_rr": "toe_link_rr"},
   "rules": [

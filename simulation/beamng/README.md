@@ -808,9 +808,10 @@ tiles that show each config as the game draws it, use the game:
 python -m beamng.thumbnails --mod <mod root>
 ```
 
-It loads `smallgrid`, spawns each `.pc` config of the mod, turns the orbit
-camera to a front three-quarter view and copies a screenshot to
-`<config>.png`. The default config of `info.json` also gives
+It loads `smallgrid`, spawns each `.pc` config of the mod and moves it to
+(25, 25) m, off the axes that the level draws at its origin. It turns the
+orbit camera to a front three-quarter view 3.3 m from the car and copies a
+screenshot to `<config>.png`. The default config of `info.json` also gives
 `default.png`. `--config <name>` takes only that config. The game must
 run with the MCP server on, and the game lock applies.
 
@@ -1243,8 +1244,10 @@ is `mesh/cockpit_meshes.json`.
   are inside the dash body.
 - The screen is one quad on the active area of the RVT50 display, the
   DST body, 110.9 x 65.0 mm. The CAD puts the active area behind the
-  glass. The build casts rays along the screen normal and puts the quad
-  0.5 mm in front of the dash glass.
+  glass. The build casts rays along the screen normal from a grid of 9 x 7
+  points on the active area. It puts the quad 0.5 mm in front of the
+  farthest hit on the dash glass. The RVT50 glass is not parallel to the
+  active area: it is 0.1 mm to 2.9 mm in front of it.
 - `extract.py closeup` renders close-ups of the scene from cameras in a
   JSON file. `--hide-chain` hides parts, for example the current dash when
   you render a candidate.
@@ -1340,8 +1343,19 @@ On 2026-12-10 in BeamNG.drive 0.40.6, with `gridmap_v2`:
   active faults.
 - The wheel turned about the column, 120 deg at full steering input.
 
-Not checked yet: the lamp glow after the `_2s` fix and the sound of the
-buzzer.
+Later on 2026-12-10, with the R3 dash, the competition skin and
+`smallgrid`:
+
+- The R3 dash showed the dash app on the RVT50 display. The e-stop is to
+  the right of the display, as in IMG_2882.
+- An IMD fault lit the IMD lamp at the upper left of the display. The red
+  TSSI LEDs on the rear face of the roll hoop light came on.
+- `python -m beamng.thumbnails` wrote a tile for each of the 5 configs.
+  "Plain carbon" has no skin, and "Unveiling" has the side wings.
+- A 2-triangle placeholder plane of the render scene, `Plane.001`, covered
+  the top of the screen. The Blender build now excludes it.
+
+Not checked yet: the sound of the buzzer.
 
 On a newly loaded `gridmap_v2`, the MCP `spawn` tool puts the car at the
 camera, about 1 m above the origin. The ground there is at 100 m, so the
