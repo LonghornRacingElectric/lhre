@@ -8,7 +8,7 @@ from beamng.drive import maneuvers
 from beamng.drive.backend import BeamngpyBackend, DriveError, McpBackend, run_maneuver
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
-MANEUVERS = ("steady-state", "step-steer", "ramp-steer", "accel-0-60")
+MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60")
 
 
 def parse_args(argv):
@@ -53,6 +53,8 @@ def build_runs(args, configs):
         return maneuvers.steady_state(configs["steady-state"], args.speed, args.radius, steer_gains=gains, **common)
     if args.maneuver == "step-steer":
         return maneuvers.step_steer(configs["step-steer"], args.speed, **common)
+    if args.maneuver == "sine-steer":
+        return maneuvers.sine_steer(configs["step-steer"], args.speed, **common)
     return maneuvers.ramp_steer(configs["ramp-steer"], args.speed, **common)
 
 

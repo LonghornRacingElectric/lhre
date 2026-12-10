@@ -260,6 +260,11 @@ local function steerProfile(tm, dt, v, r)
     if tm < ts then return 0 end
     return st.amplitude_deg * min((tm - ts) / rise, 1)
   end
+  if mode == "sine" then
+    local ts = st.start_s or 0
+    if tm < ts then return 0 end
+    return st.amplitude_deg * math.sin(2 * math.pi * st.freq_hz * (tm - ts))
+  end
   if mode == "ramp" then
     local ts = st.start_s or 0
     if tm < ts then return 0 end

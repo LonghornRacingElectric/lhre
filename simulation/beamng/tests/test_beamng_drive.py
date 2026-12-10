@@ -340,7 +340,9 @@ STEADY_CFG = {
     "fit": {"ay_linear_max": 4.0, "ay_min_magnitude": 1.0},
 }
 TRANSIENT_CFG = {"test": {"testVel": [15.0, 20.0], "stepTime": 1.0, "steerStep_deg": [5.0],
-                          "stepDuration": 0.02, "directions": ["left", "right"]}}
+                          "stepDuration": 0.02, "directions": ["left", "right"], "sweep_freq_hz": [0.5, 0.75, 1.0],
+                          "sweep_amp_deg": [5.0], "n_cycles": 4, "analyze_cycles_after": 1,
+                          "representative_cont_direction": "left"}}
 RAMP_CFG = {
     "simulation": {"stop_time": 45, "init_parameters": {"steerStart": 2.0, "handwheelRampRate": 0.06}},
     "sweep": {"testVels": [12.5, 15], "maxAy": 18},
@@ -390,6 +392,24 @@ def test_step_steer_runs_match_transient_eval():
     assert right["steer"]["amplitude_deg"] == -5.0
     assert left["duration_s"] == 6.0
     assert left["csv"] == "lhr_orion/maneuvers/step-steer-15mps-left-5deg.csv"
+
+
+def test_sine_steer_runs_match_the_bobsim_sweep():
+    runs = maneuvers.sine_steer(TRANSIENT_CFG, speeds=[15.0])
+    assert [r.id for r in runs] == ["sine-steer-15mps-0.5hz-5deg", "sine-steer-15mps-0.75hz-5deg",
+                                    "sine-steer-15mps-1hz-5deg"]
+    p = runs[2].params
+    assert p["steer"] == {"mode": "sine", "amplitude_deg": 5.0, "start_s": 1.0, "freq_hz": 1.0, "cycles": 4,
+                          "analyze_after_cycles": 1}
+    assert p["duration_s"] == pytest.approx(5.2)
+
+
+def test_lua_runner_knows_every_steer_mode_the_maneuvers_use():
+    lua = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "maneuver.lua").read_text(encoding="utf-8")
+    runs = (maneuvers.step_steer(TRANSIENT_CFG) + maneuvers.sine_steer(TRANSIENT_CFG)
+            + maneuvers.ramp_steer(RAMP_CFG) + maneuvers.steady_state(STEADY_CFG))
+    for mode in {r.params["steer"]["mode"] for r in runs}:
+        assert f'mode == "{mode}"' in lua, mode
 
 
 def test_ramp_steer_converts_the_rate_to_degrees():

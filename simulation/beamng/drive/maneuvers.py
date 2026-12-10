@@ -157,6 +157,34 @@ def step_steer(cfg, speeds=(), log_hz=100.0, settle_s=3.0):
     return runs
 
 
+def sine_steer(cfg, speeds=(), log_hz=100.0, settle_s=3.0):
+    """BobSim's continuous sine steer: a slalom at each sweep frequency, from the transient config."""
+    test = cfg["test"]
+    start = float(test["stepTime"])
+    cycles = int(test.get("n_cycles", 5))
+    skip = int(test.get("analyze_cycles_after", 1))
+    signs = {"left": 1.0, "right": -1.0}
+    direction = test.get("representative_cont_direction", "left")
+    source = {
+        "bobsim_file": CONFIGS["step-steer"],
+        "keys": ["test.testVel", "test.stepTime", "test.sweep_freq_hz", "test.sweep_amp_deg", "test.n_cycles",
+                 "test.analyze_cycles_after", "test.representative_cont_direction"],
+        "code": f"{TRANSIENT_CODE} TransientEvalSim._continuous_metrics",
+    }
+    runs = []
+    for v in _select(_floats(test["testVel"]), speeds):
+        for freq in _floats(test["sweep_freq_hz"]):
+            for amp in _floats(test["sweep_amp_deg"]):
+                run_id = f"sine-steer-{v:g}mps-{freq:g}hz-{amp:g}deg"
+                params = _base(run_id, "sine-steer", log_hz, settle_s)
+                params["speed"]["target_mps"] = v
+                params["duration_s"] = start + cycles / freq + 0.2
+                params["steer"] = {"mode": "sine", "amplitude_deg": signs[direction] * amp, "start_s": start,
+                                   "freq_hz": freq, "cycles": cycles, "analyze_after_cycles": skip}
+                runs.append(Run(run_id, params, source))
+    return runs
+
+
 def ramp_steer(cfg, speeds=(), log_hz=100.0, settle_s=3.0):
     sim = cfg["simulation"]
     init = sim["init_parameters"]

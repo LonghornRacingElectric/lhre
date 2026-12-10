@@ -208,3 +208,29 @@ def distance(t, speed, t0, t1):
 def accel_metrics(t, speed, target):
     elapsed = time_to_speed(t, speed, target)
     return {"time_0_60_s": elapsed, "distance_0_60_m": distance(t, speed, 0.0, elapsed)}
+
+
+def sine_fit(t, x, freq):
+    """Amplitude and phase in deg of the sine at freq, with an offset, as BobSim's _continuous_metrics fits it."""
+    w = 2.0 * np.pi * freq
+    t = _arr(t)
+    a, b, _ = np.linalg.lstsq(np.vstack([np.sin(w * t), np.cos(w * t), np.ones_like(t)]).T, _arr(x), rcond=None)[0]
+    return float(np.hypot(a, b)), float(np.degrees(np.arctan2(b, a)))
+
+
+def sine_metrics(t, steer, ay, yaw_rate, freq, start_s, skip_cycles=1, use_cycles=2):
+    """Gain and phase of ay and yaw rate against the handwheel over use_cycles after skip_cycles.
+
+    Phases are wrapped to [-180, 180) deg. A lag is negative.
+    """
+    t = _arr(t)
+    begin = start_s + skip_cycles / freq
+    mask = (t >= begin) & (t <= begin + use_cycles / freq)
+    tt = t[mask] - t[mask][0]
+    s_amp, s_phase = sine_fit(tt, _arr(steer)[mask], freq)
+    out = {}
+    for name, x in (("ay", ay), ("yaw", yaw_rate)):
+        amp, phase = sine_fit(tt, _arr(x)[mask], freq)
+        out[f"{name}_gain"] = amp / s_amp if s_amp > 1e-12 else math.nan
+        out[f"{name}_phase_deg"] = (phase - s_phase + 180.0) % 360.0 - 180.0
+    return out

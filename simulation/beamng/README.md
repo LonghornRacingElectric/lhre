@@ -212,13 +212,16 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
 
 1. Turn on the MCP server and start the game.
 2. From `simulation/`, run `python -m beamng.drive steady-state`. The other
-   maneuvers are `step-steer`, `ramp-steer` and `accel-0-60`.
+   maneuvers are `step-steer`, `sine-steer`, `ramp-steer` and `accel-0-60`.
 3. Find the results in `out/beamng/drive/`.
 
 The maneuvers read their speeds, steer amplitudes and timing from BobSim's
 standard evaluation configs at the pin. The JSON of each run names the
 BobSim file and SHA. BobSim has no 0 to 60 km/h run, so `accel-0-60` is an
 lhre definition. Add `--dry-run` to print the parameters without the game.
+`sine-steer` is the sine sweep of BobSim's transient evaluation: a 5 deg
+handwheel sine at 0.5, 0.75 and 1 Hz for 4 cycles. It is a slalom that
+tests the transient response.
 The default level is `smallgrid`, which has no walls to hit.
 
 The runner logs the motion of the chassis, not the game's yaw rate and
@@ -246,7 +249,11 @@ game's values for them.
 
 The same code computes the understeer gradient, the steer gradients, the
 step-steer rise time and overshoot, and the 0 to 60 km/h time for both
-simulators. It uses BobSim's run CSVs when `make car` copied them, and
+simulators. For the sine steer it fits a sine at the steer frequency to
+the yaw rate and the lateral acceleration. It skips the first cycle and
+uses the next two, as BobSim does. The gain is per radian of handwheel,
+and a lag is a negative phase. BobSim's metrics CSV gives its gains at the
+peak frequency and its phases at 0.5 Hz and 1 Hz. It uses BobSim's run CSVs when `make car` copied them, and
 BobSim's metrics CSV when it did not. The `BobSim source` column says
 which. `make car` does not copy a run CSV of 1 MiB or more, so a step-steer
 value at 20 m/s may be missing. Plots appear only when matplotlib is

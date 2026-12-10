@@ -110,6 +110,20 @@ def test_lua_runner_logs_interval_means_of_the_chassis_motion():
     assert "accumulate(" in step and "chassisMotion(" in step
 
 
+def test_sine_metrics_recover_gain_and_lag():
+    t = np.arange(0.0, 6.0, 0.01)
+    f, start = 1.0, 1.0
+    steer = np.where(t >= start, 0.087 * np.sin(2 * np.pi * f * (t - start)), 0.0)
+    lag = 0.024
+    yaw = np.where(t >= start + lag, 1.7 * 0.087 * np.sin(2 * np.pi * f * (t - start - lag)), 0.0) + 0.01
+    ay = np.where(t >= start, 27.0 * 0.087 * np.sin(2 * np.pi * f * (t - start)), 0.0)
+    out = m.sine_metrics(t, steer, ay, yaw, f, start)
+    assert out["yaw_gain"] == pytest.approx(1.7, rel=1e-3)
+    assert out["yaw_phase_deg"] == pytest.approx(-360.0 * f * lag, abs=0.05)
+    assert out["ay_gain"] == pytest.approx(27.0, rel=1e-3)
+    assert out["ay_phase_deg"] == pytest.approx(0.0, abs=0.05)
+
+
 def test_read_metrics_with_and_without_a_group_column(tmp_path):
     steady = tmp_path / "steady_state_eval_report_metrics.csv"
     steady.write_text("standard,metric,value,units,description\n"

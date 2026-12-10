@@ -125,6 +125,37 @@ def compare_step(runs, target, smooth_s):
     return rows, plot
 
 
+SINE_UNITS = {"ay_gain": "(m/s^2)/rad", "yaw_gain": "(rad/s)/rad", "ay_phase_deg": "deg", "yaw_phase_deg": "deg"}
+
+
+def _bobsim_sine(target, speed, freq):
+    """BobSim's metrics CSV keeps the gains at the peak frequency and the phases at 0.5 Hz and 1 Hz."""
+    out = {}
+    tag = {0.5: "0p5hz", 1.0: "1hz"}.get(round(freq, 3))
+    if tag:
+        out["ay_phase_deg"] = _csv_value(target, f"ay_phase_{tag}", speed, "frequency")
+        out["yaw_phase_deg"] = _csv_value(target, f"yaw_phase_{tag}", speed, "frequency")
+    for name in ("ay", "yaw"):
+        if abs(_csv_value(target, f"{name}_gain_peak_freq", speed, "frequency") - freq) < 1e-6:
+            out[f"{name}_gain"] = _csv_value(target, f"{name}_gain_peak", speed, "frequency")
+    return out
+
+
+def compare_sine(runs, target, smooth_s):
+    rows = []
+    for run in runs:
+        st = run.params["steer"]
+        speed = float(run.params["speed"]["target_mps"])
+        t = run.table["t_s"]
+        ay = m.smooth_by_time(t, run.table["ay_mps2"], smooth_s)
+        steer = np.radians(run.table["handwheel_deg"])
+        ours = m.sine_metrics(t, steer, ay, run.table["yaw_rate_radps"], float(st["freq_hz"]), float(st["start_s"]),
+                              int(st.get("analyze_after_cycles", 1)))
+        theirs = _bobsim_sine(target, speed, float(st["freq_hz"]))
+        rows += _rows("sine-steer", run.id, speed, SINE_UNITS, ours, theirs, "metrics csv")
+    return rows
+
+
 def _ramp_metrics(t, ay, handwheel_rad, steer_excess, start_s, ay_min, ay_max):
     mask = np.asarray(t) >= start_s
     unused = np.full(int(mask.sum()), math.nan)
@@ -178,6 +209,8 @@ def compare_all(beamng_runs, bobsim_root, smooth_s=0.05, include_unsettled=False
     if "step-steer" in by:
         r, plots["step-steer"] = compare_step(by["step-steer"], targets["step-steer"], smooth_s)
         rows += r
+    if "sine-steer" in by:
+        rows += compare_sine(by["sine-steer"], targets["step-steer"], smooth_s)
     if "ramp-steer" in by:
         rows += compare_ramp(by["ramp-steer"], targets["ramp-steer"], smooth_s)
     if "accel-0-60" in by:
