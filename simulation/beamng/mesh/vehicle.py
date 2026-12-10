@@ -81,13 +81,31 @@ def spin_alignment(positions, triangles):
     return centroid, rotation, float(np.degrees(np.arccos(min(1.0, axis[0]))))
 
 
-def convert_glb(path, mesh_name, frame, registry, crease_deg=DEFAULT_CREASE_DEG, align_spin=False):
+def prop_basis(column):
+    # A prop turns about local z of the frame of its nodes: idRef at the pivot, idX on local x, idY on local z.
+    # Here local z is the axis and local x points left, and the mesh is written in that frame.
+    ez = np.asarray(column["axis"], dtype=float)
+    ez /= np.linalg.norm(ez)
+    left = np.array([0.0, 1.0, 0.0]) - ez[1] * ez
+    if np.linalg.norm(left) < 1e-6:
+        raise ValueError("a prop axis along y has no left direction")
+    ex = left / np.linalg.norm(left)
+    return np.asarray(column["point_m"], dtype=float), np.stack([ex, np.cross(ez, ex), ez])
+
+
+def convert_glb(path, mesh_name, frame, registry, crease_deg=DEFAULT_CREASE_DEG, align_spin=False, prop=None):
     source = gltf.read_glb(path)
     if not source.primitives:
         raise gltf.GltfError(f"{Path(path).name} has no triangle meshes in its scene.")
     blocks = source.blocks
     offsets = np.cumsum([0] + [len(block.positions) for block in blocks])
-    placed = [block.positions @ frame.T for block in blocks]
+    shift = np.zeros(3)
+    if prop is not None:
+        # The prop mesh is in its node frame, with the pivot at the origin.
+        point, basis = prop_basis(prop)
+        frame = basis @ VEHICLE_TO_BEAMNG.T @ frame
+        shift = -basis @ point
+    placed = [block.positions @ frame.T + shift for block in blocks]
     positions = np.vstack(placed)
     normals = None
     if any(block.normals is not None for block in blocks):
@@ -115,11 +133,73 @@ def convert_glb(path, mesh_name, frame, registry, crease_deg=DEFAULT_CREASE_DEG,
     return mesh, notes
 
 
-def write_vehicle(out_root, vehicle, meshes, materials, textures):
+SCREEN_LIFT = 0.0005
+SCREEN_MAX_LIFT = 0.015
+
+
+def _ray_hits(origins, direction, positions, triangles):
+    # Distances along `direction` from each origin to every triangle it crosses (Moller-Trumbore).
+    a, b, c = (positions[triangles[:, i]] for i in range(3))
+    e1, e2 = b - a, c - a
+    q = np.cross(direction, e2)
+    det = np.einsum("ij,ij->i", e1, q)
+    ok = np.abs(det) > 1e-12
+    e1, e2, a, q, det = e1[ok], e2[ok], a[ok], q[ok], det[ok]
+    hits = []
+    for o in origins:
+        s = o - a
+        u = np.einsum("ij,ij->i", s, q) / det
+        r = np.cross(s, e1)
+        v = (r @ direction) / det
+        t = np.einsum("ij,ij->i", e2, r) / det
+        hits.append(t[(u >= 0) & (v >= 0) & (u + v <= 1)])
+    return np.concatenate(hits) if hits else np.zeros(0)
+
+
+def screen_quad(path, frame, toward, material, mesh_name, clear=()):
+    # A display face becomes one quad with UVs over the whole page, so an HTML texture fills it.
+    source = gltf.read_glb(path)
+    p = np.vstack([b.positions for b in source.blocks]) @ frame.T
+    centre = (p.min(axis=0) + p.max(axis=0)) / 2
+    _, _, axes = np.linalg.svd(p - centre, full_matrices=False)
+    width, height, normal = axes
+    toward = np.asarray(toward, dtype=float) @ frame.T
+    normal = normal if normal @ toward > 0 else -normal
+    up = np.array([0.0, 0.0, 1.0])
+    height = height if height @ up > 0 else -height
+    width = np.cross(height, normal)
+    half_w = np.abs((p - centre) @ width).max()
+    half_h = np.abs((p - centre) @ height).max()
+    front = ((p - centre) @ normal).max()
+    # The CAD puts the active area behind the glass, so the quad goes in front of the meshes in `clear`.
+    samples = [centre + normal * front + f * (a * half_w * width + c * half_h * height)
+               for f in (0.0, 0.5) for a, c in ((1, 1), (1, -1), (-1, 1), (-1, -1))]
+    for other in clear:
+        glass = gltf.read_glb(other)
+        for prim in glass.primitives:
+            t = _ray_hits(np.array(samples), normal, glass.blocks[prim.block].positions @ frame.T, prim.triangles)
+            t = t[(t > 0) & (t <= SCREEN_MAX_LIFT)]
+            if len(t):
+                front = max(front, float(((p - centre) @ normal).max() + t.max()))
+    face = centre + normal * (front + SCREEN_LIFT)
+    corners = np.array([face - half_w * width - half_h * height, face + half_w * width - half_h * height,
+                        face + half_w * width + half_h * height, face - half_w * width + half_h * height])
+    # COLLADA puts v = 0 at the bottom of the image.
+    uvs = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
+    triangles = np.array([[0, 1, 2], [0, 2, 3]])
+    normals = np.tile(normal, (4, 1))
+    mesh = dae.build_mesh(mesh_name, corners, triangles, [material, material], vertex_normals=normals, uvs=uvs)
+    return mesh, {"width_m": float(2 * half_w), "height_m": float(2 * half_h)}
+
+
+def write_vehicle(out_root, vehicle, meshes, materials, textures, dae_name=None, materials_file=MATERIALS_FILE,
+                  screens=()):
     directory = Path(out_root) / "vehicles" / vehicle
     directory.mkdir(parents=True, exist_ok=True)
-    files = {f"{vehicle}.dae": dae.write_dae(meshes, materials).encode("utf-8"),
-             MATERIALS_FILE: dae.materials_json(materials, vehicle).encode("utf-8")}
+    # A screen material has no entry here: the cockpit generator writes it with the HTML texture.
+    files = {f"{dae_name or vehicle}.dae": dae.write_dae(meshes, materials).encode("utf-8"),
+             materials_file: dae.materials_json([m for m in materials if m.name not in screens], vehicle)
+             .encode("utf-8")}
     files.update(textures)
     written = []
     for name, data in sorted(files.items()):
@@ -134,20 +214,31 @@ def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     vehicle = spec["vehicle"]
     parts = Path(parts_dir) if parts_dir else REPO / spec["source_dir"]
-    registry = MaterialRegistry(vehicle)
-    meshes, warnings = [], []
+    registry = MaterialRegistry(spec.get("material_prefix", vehicle))
+    meshes, warnings, screens = [], [], []
     for entry in spec["meshes"]:
         source = parts / entry["source"]
         if not source.is_file():
             raise FileNotFoundError(f"{source} does not exist. The spec names it for mesh {entry['mesh']}.")
-        mesh, notes = convert_glb(source, entry["mesh"], FRAMES[input_up], registry, crease_deg,
-                                  align_spin=entry.get("spin", False))
+        if "screen" in entry:
+            screen = entry["screen"]
+            mesh, size = screen_quad(source, FRAMES[input_up], screen["toward"], screen["material"], entry["mesh"],
+                                     [parts / c for c in screen.get("clear", [])])
+            screens.append((screen["material"], size))
+            notes = [f"{entry['mesh']}: screen {size['width_m'] * 1000:.0f} x {size['height_m'] * 1000:.0f} mm"]
+        else:
+            mesh, notes = convert_glb(source, entry["mesh"], FRAMES[input_up], registry, crease_deg,
+                                      align_spin=entry.get("spin", False),
+                                      prop=spec[entry["prop"]] if "prop" in entry else None)
         meshes.append(mesh)
         warnings += notes
     names = [mesh.name for mesh in meshes]
     if len(set(names)) != len(names):
         raise ValueError("The spec gives the same mesh name twice. Each mesh name must be unique.")
     materials, textures = registry.materials()
-    result = write_vehicle(out_root, vehicle, meshes, materials, textures)
+    # The screen material comes from the cockpit generator, which gives it the HTML texture.
+    materials += [dae.DaeMaterial(name, (0.0, 0.0, 0.0, 1.0), 0.0, 0.3) for name, _ in screens]
+    result = write_vehicle(out_root, vehicle, meshes, materials, textures, spec.get("dae"),
+                           spec.get("materials_file", MATERIALS_FILE), {name for name, _ in screens})
     result.warnings = warnings
     return result

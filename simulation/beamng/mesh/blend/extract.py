@@ -11,7 +11,7 @@ import numpy as np
 def blender_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     p = argparse.ArgumentParser(prog="extract.py")
-    p.add_argument("modes", nargs="+", choices=["inventory", "cutaway", "render", "build"])
+    p.add_argument("modes", nargs="+", choices=["inventory", "cutaway", "render", "build", "closeup"])
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--plan", type=Path, help="plan.json from `python -m beamng.mesh.blend plan` (build mode)")
     p.add_argument("--frame", type=int, default=0)
@@ -22,6 +22,9 @@ def blender_args():
     p.add_argument("--views", nargs="*", help="render only these views (default: all, plus the hidden-objects image)")
     p.add_argument("--suffix", default="", help="text added to render file names")
     p.add_argument("--centre-y", type=float, default=0.712675, help="scene y of the car centreline (cutaway mode)")
+    p.add_argument("--cameras", type=Path, help="closeup mode: JSON of named views in the vehicle frame")
+    p.add_argument("--hide-chain", help="closeup mode: hide the objects whose name or parent chain matches this regex")
+    p.add_argument("--engine", choices=["eevee", "workbench", "cycles"], default="eevee", help="closeup mode renderer")
     return p.parse_args(argv)
 
 
@@ -386,6 +389,92 @@ def render(args):
         log(f"rendered {path}")
     if hidden and not args.views:
         paths.append(render_hidden(scene, cam, centre, radius, next(iter(views.values())), hidden, outdir))
+    return paths
+
+
+def render_engine(name):
+    items = {e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}
+    for ident in {"eevee": ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"), "workbench": ("BLENDER_WORKBENCH",),
+                  "cycles": ("CYCLES",)}[name]:
+        if ident in items:
+            return ident
+    raise SystemExit(f"this Blender has no {name} renderer: {sorted(items)}")
+
+
+def closeup(args):
+    import re
+
+    from mathutils import Matrix, Vector
+    spec = json.loads(args.cameras.read_text(encoding="utf-8"))
+    scene = bpy.context.scene
+    view_layer = bpy.context.view_layer
+    scene.frame_set(args.frame)
+    unhide_all(scene, view_layer)
+    hide = set(args.hide)
+    rx = re.compile(args.hide_chain) if args.hide_chain else None
+    for obj in scene.objects:
+        if obj.name in hide or (rx and obj.type == "MESH" and any(rx.search(x) for x in [obj.name, *parent_chain(obj)])):
+            obj.hide_render = True
+            obj.hide_viewport = True
+    for obj in scene.objects:
+        disable_cutters(obj, hide)
+    scene.frame_set(args.frame)
+    # The views are in the vehicle frame. The scene is the vehicle frame moved by scene_offset.
+    offset = np.asarray(spec["scene_offset"], dtype=float)
+    r = scene.render
+    r.engine = render_engine(args.engine)
+    r.resolution_x, r.resolution_y, r.resolution_percentage = spec.get("size", [1600, 1000]) + [100]
+    if hasattr(r.image_settings, "media_type"):
+        r.image_settings.media_type = "IMAGE"
+    r.image_settings.file_format = "PNG"
+    r.film_transparent = False
+    if args.engine == "cycles":
+        scene.cycles.samples = 96
+        scene.cycles.use_denoising = True
+    elif args.engine == "workbench":
+        scene.display.shading.light = "STUDIO"
+        scene.display.shading.color_type = "MATERIAL"
+        scene.display.shading.show_cavity = True
+        material_colors()
+    if "world" in spec:
+        # The render scene's world is a coloured backdrop that tints every surface.
+        world = bpy.data.worlds.new("lhr_closeup_world")
+        world.use_nodes = True
+        bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
+        bg.inputs["Color"].default_value = (*spec["world"], 1.0)
+        bg.inputs["Strength"].default_value = spec.get("world_strength", 1.0)
+        world.color = spec["world"]
+        scene.world = world
+    cam = bpy.data.objects.new("lhr_closeup_cam", bpy.data.cameras.new("lhr_closeup_cam"))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    fill = bpy.data.objects.new("lhr_closeup_fill", bpy.data.lights.new("lhr_closeup_fill", "AREA"))
+    scene.collection.objects.link(fill)
+    fill.data.size = 0.6
+    outdir = args.renders or args.out / "renders"
+    outdir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for name, v in spec["views"].items():
+        eye = np.asarray(v["eye"], dtype=float) + offset
+        target = np.asarray(v["target"], dtype=float) + offset
+        d = eye - target
+        d /= np.linalg.norm(d)
+        y = np.array([0.0, 0.0, 1.0]) - d * d[2]
+        y /= np.linalg.norm(y)
+        x = np.cross(y, d)
+        rot = Matrix(np.column_stack([x, y, d]).tolist()).to_4x4()
+        cam.matrix_world = Matrix.Translation(Vector(eye.tolist())) @ rot
+        cam.data.lens = v.get("lens", 45)
+        cam.data.clip_start = 0.01
+        cam.data.clip_end = 50
+        # A soft light just above the camera, so the black cockpit parts show their shape.
+        fill.matrix_world = Matrix.Translation(Vector((eye + [0, 0, 0.25]).tolist())) @ rot
+        fill.data.energy = v.get("fill_w", 40.0)
+        path = outdir / f"{spec.get('prefix', '')}{name}.png"
+        r.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+        paths.append(path)
+        log(f"rendered {path}")
     return paths
 
 
@@ -854,7 +943,7 @@ def main():
     if args.svn:
         import_svn(args.svn)
     for mode in args.modes:
-        {"inventory": inventory, "cutaway": cutaway, "render": render, "build": build}[mode](args)
+        {"inventory": inventory, "cutaway": cutaway, "render": render, "build": build, "closeup": closeup}[mode](args)
 
 
 if __name__ == "__main__":

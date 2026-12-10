@@ -1,0 +1,23 @@
+{
+  "vehicle": "lhr_orion",
+  "dae": "lhr_orion_cockpit",
+  "materials_file": "lhr_orion_cockpit.materials.json",
+  "material_prefix": "lhr_orion_cockpit",
+  "source_dir": "simulation/beamng/mesh",
+  "steering_column": {
+    "point_m": [-0.322, 0.0, 0.508],
+    "axis": [-0.6715, 0.0, 0.741],
+    "source": "Cylinder fits of the quick disconnect, the upper and lower column sheathes and the sheathe of 26-DYN-1100 in computa's GLB of the SVN car at r13272. All four are on one axis, 42.2 deg from vertical. The point is where the axis passes the centre of the 25-BDY-1300-00 wheel."
+  },
+  "meshes": [
+    {"source": "steering_wheel.glb", "mesh": "lhr_orion_steering_wheel", "prop": "steering_column"},
+    {"source": "dash.glb", "mesh": "lhr_orion_dash", "groups": ["lhr_orion_chassis"]},
+    {"source": "lamps.glb", "mesh": "lhr_orion_lamps", "groups": ["lhr_orion_chassis"]},
+    {
+      "source": "dash_screen.glb",
+      "mesh": "lhr_orion_dash_screen",
+      "groups": ["lhr_orion_chassis"],
+      "screen": {"toward": [-1.0, 0.0, 0.0], "material": "lhr_orion_dash_screen", "clear": ["dash.glb"]}
+    }
+  ]
+}

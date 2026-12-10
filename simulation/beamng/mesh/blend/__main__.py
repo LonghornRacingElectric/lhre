@@ -15,6 +15,7 @@ from beamng.paths import REPO, SIMULATION
 HERE = Path(__file__).resolve().parent
 RULES = HERE / "part_rules.json"
 TEMPLATE = HERE.parent / "meshes.json"
+COCKPIT = HERE.parent / "cockpit_meshes.json"
 VEHICLE = REPO / "vehicle" / "vehicle.yml"
 EXTRACT = HERE / "extract.py"
 
@@ -54,8 +55,12 @@ def report(plan, rules):
     return "\n".join(lines)
 
 
+def choices(args):
+    return {"dash": args.dash} if getattr(args, "dash", None) else {}
+
+
 def cmd_svn(args):
-    data = json.loads(Path(args.rules).read_text(encoding="utf-8"))
+    data = R.expand_variants(json.loads(Path(args.rules).read_text(encoding="utf-8")), choices(args))
     frame = data["frame"]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -71,21 +76,24 @@ def cmd_svn(args):
 
 def cmd_plan(args):
     template = json.loads(Path(args.template).read_text(encoding="utf-8"))
-    rules = R.load_rules(args.rules, template)
+    cockpit = json.loads(Path(args.cockpit).read_text(encoding="utf-8"))
+    rules = R.load_rules(args.rules, R.merged_template(template, cockpit), choices(args))
     inventory = json.loads(Path(args.inventory).read_text(encoding="utf-8"))
     plan = R.plan(inventory, rules, R.vehicle_wheel_centres(args.vehicle), args.budget)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     groups = sorted({o["group"] for o in plan["objects"].values()})
     spec = R.write_spec(template, groups, (out / "parts").resolve(), REPO / template["source_dir"])
-    plan["meshes"] = {Path(m["source"]).stem: m["mesh"] for m in spec["meshes"]}
+    cockpit_spec = R.write_spec(cockpit, groups, (out / "parts").resolve())
+    plan["meshes"] = {Path(m["source"]).stem: m["mesh"] for m in spec["meshes"] + cockpit_spec["meshes"]}
     (out / "plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
     (out / "meshes.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    (out / "cockpit_meshes.json").write_text(json.dumps(cockpit_spec, indent=2) + "\n", encoding="utf-8")
     print(report(plan, rules))
-    missing = sorted(R.template_groups(template) - set(groups))
+    missing = sorted(R.template_groups(R.merged_template(template, cockpit)) - set(groups))
     if missing:
         print(f"\ntemplate groups with no parts in the scene: {missing}")
-    print(f"\nwrote {out / 'plan.json'} and {out / 'meshes.json'}")
+    print(f"\nwrote {out / 'plan.json'}, {out / 'meshes.json'} and {out / 'cockpit_meshes.json'}")
     return plan
 
 
@@ -150,9 +158,11 @@ def cmd_run(args):
         if not converter.exists():
             print(f"converter {converter} is not there yet: stopping after the GLBs")
             return
-        subprocess.run([sys.executable, "-m", "beamng.mesh", "vehicle", "--spec", str(out / "meshes.json"),
-                        "--parts", str(out / "parts"), "--out", str(args.mod), "--input-up", "z"],
-                       cwd=SIMULATION, check=True)
+        for spec in ("meshes.json", "cockpit_meshes.json"):
+            if json.loads((out / spec).read_text(encoding="utf-8"))["meshes"]:
+                subprocess.run([sys.executable, "-m", "beamng.mesh", "vehicle", "--spec", str(out / spec),
+                                "--parts", str(out / "parts"), "--out", str(args.mod), "--input-up", "z"],
+                               cwd=SIMULATION, check=True)
 
 
 def main(argv=None):
@@ -163,6 +173,8 @@ def main(argv=None):
         s.add_argument("--out", required=True, help="scratch folder outside the repo")
         s.add_argument("--rules", default=RULES)
         s.add_argument("--template", default=TEMPLATE, help="meshes.json that names the groups")
+        s.add_argument("--cockpit", default=COCKPIT, help="cockpit_meshes.json: the cockpit groups, in their own DAE")
+        s.add_argument("--dash", help="dash part number, from the dash candidates in the rules (default: their 'use')")
         s.add_argument("--vehicle", default=VEHICLE)
         s.add_argument("--budget", type=int, default=1_500_000, help="triangles kept in total")
     sub.choices["plan"].add_argument("--inventory", required=True)

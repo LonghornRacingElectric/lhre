@@ -1,3 +1,4 @@
+import copy
 import itertools
 import json
 import re
@@ -43,6 +44,7 @@ class Rules:
     imports: dict = field(default_factory=dict)
     replaces: list = field(default_factory=list)
     by_part: list = field(default_factory=list)
+    by_object: list = field(default_factory=list)
 
     def group_for(self, template, corner):
         if "{corner}" not in template:
@@ -78,6 +80,11 @@ def template_groups(template):
     return {Path(m["source"]).stem for m in template["meshes"]}
 
 
+def merged_template(main, *others):
+    # Rules may name the groups of any template. Each template still writes its own spec and DAE.
+    return {**main, "meshes": [m for t in (main, *others) for m in t["meshes"]]}
+
+
 def compile_rule(raw, groups, aliases, index):
     rid = raw.get("id") or f"#{index}"
     for key in ("id", "group", "reason"):
@@ -111,8 +118,49 @@ def expand_group(template, aliases):
     return [aliases.get(template.format(corner=c), template.format(corner=c)) for c in CORNERS]
 
 
-def load_rules(path, template):
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+def expand_variants(data, choices=None):
+    # Each variant, for example the dash, has candidates by part number. The chosen one becomes rules or an svn import.
+    data = copy.deepcopy(data)
+    rules = data.setdefault("rules", [])
+    imports = data.setdefault("svn", {}).setdefault("imports", [])
+    for name, v in data.get("variants", {}).items():
+        cands = v["candidates"]
+        use = (choices or {}).get(name) or v["use"]
+        if use not in cands:
+            raise RulesError(f"variant {name}: no candidate {use!r}. The candidates are {sorted(cands)}")
+        c = cands[use]
+        if not c.get("scene") and not c.get("svn"):
+            raise RulesError(f"variant {name} candidate {use}: give 'scene' or 'svn'")
+        scene = [x["scene"] for x in cands.values() if x.get("scene")]
+        others = [x["scene"] for k, x in cands.items() if k != use and x.get("scene")]
+        reason = f"{name} {use}: {c['reason']}"
+        head = []
+        if others:
+            head.append({"id": f"{name}_unused", "match": {"chain": "|".join(f"(?:{x})" for x in others)},
+                         "group": DROP, "reason": f"The {name} candidates other than {use}."})
+        if c.get("screen"):
+            if not c.get("scene"):
+                raise RulesError(f"variant {name} candidate {use}: 'screen' works only with a 'scene' candidate")
+            head.append({"id": f"{name}_screen", "match": {"chain": c["scene"], "name": c["screen"]},
+                         "group": v["screen_group"], "reason": f"The display face of {name} {use}."})
+        if c.get("scene"):
+            at = next((i for i, r in enumerate(rules) if r.get("id") == v["before"]), None)
+            if at is None:
+                raise RulesError(f"variant {name}: 'before' names no rule: {v['before']!r}")
+            rules.insert(at, {"id": name, "match": {"chain": c["scene"]}, "group": v["group"],
+                              "detail": v.get("detail", 1.0), "reason": reason})
+        else:
+            imp = {"id": name, "node": c["svn"], "group": v["group"], "material": c.get("material", "black"),
+                   "detail": v.get("detail", 1.0), "reason": reason}
+            if scene:
+                imp["replaces"] = "|".join(f"(?:{x})" for x in scene)
+            imports.append(imp)
+        rules[0:0] = head
+    return data
+
+
+def load_rules(path, template, choices=None):
+    data = expand_variants(json.loads(Path(path).read_text(encoding="utf-8")), choices)
     groups = template_groups(template)
     aliases = data.get("aliases", {})
     ids = [r.get("id") for r in data.get("rules", [])]
@@ -133,7 +181,8 @@ def load_rules(path, template):
     materials = data.get("materials", {})
     imports, replaces = compile_imports(data.get("svn", {}).get("imports", []), groups, aliases, materials)
     return Rules(rules, unmatched, aliases, set(excl.get("names", [])), set(excl.get("types", [])),
-                 materials, frame, groups, hints, imports, replaces, compile_by_part(materials, groups, aliases))
+                 materials, frame, groups, hints, imports, replaces, compile_by_part(materials, groups, aliases),
+                 compile_by_object(materials, groups, aliases))
 
 
 def compile_imports(raw, groups, aliases, materials):
@@ -171,6 +220,18 @@ def compile_by_part(materials, groups, aliases):
     return out
 
 
+def compile_by_object(materials, groups, aliases):
+    # A whole object takes one target, whatever its materials, for example a panel lamp that shares Yellow Plastic.
+    out = []
+    targets = set(materials.get("targets", {}))
+    for i, raw in enumerate(materials.get("by_object", [])):
+        rule = compile_rule({**raw, "group": DROP}, groups, aliases, i)
+        if raw.get("target") not in targets:
+            raise RulesError(f"material rule {rule.id}: target {raw.get('target')!r} is not a target")
+        out.append((rule, raw["target"]))
+    return out
+
+
 def svn_import(name):
     parts = name.split(":")
     return parts[1] if len(parts) >= 3 and parts[0] == SVN_PREFIX else None
@@ -189,6 +250,9 @@ def assign(obj, rules):
 
 
 def object_targets(obj, inventory_materials, rules):
+    whole = next((t for rule, t in rules.by_object if rule.matches(obj)), None)
+    if whole is not None:
+        return [(whole, "object")] * len(obj.get("materials") or [""])
     part = next((t for rule, t in rules.by_part if rule.matches(obj)), None)
     out = []
     for m in obj.get("materials") or [""]:
@@ -441,4 +505,4 @@ def write_spec(template, groups, parts_dir, template_parts=None):
         elif m.get("fallback") and template_parts is not None:
             # The scene has no such part, for example no driver, so the template's own GLB stands in.
             meshes.append({**m, "source": str((Path(template_parts) / m["source"]).resolve())})
-    return {"vehicle": template["vehicle"], "source_dir": str(parts_dir), "meshes": meshes}
+    return {**{k: v for k, v in template.items() if k != "meshes"}, "source_dir": str(parts_dir), "meshes": meshes}

@@ -127,6 +127,13 @@
       "reason": "Damper body, spring and preload nut of each Ohlins TTX25."
     },
     {
+      "id": "lamps",
+      "match": {"chain": "^(Roll Hoop Light|Brake Light)-1$"},
+      "group": "lamps",
+      "detail": 1.0,
+      "reason": "The roll hoop light (the TSSI) and the brake light. They are in the cockpit DAE so that the cockpit part switches their lamp materials. The rule comes before the fasteners and electrical rules, which would drop parts of their boards."
+    },
+    {
       "id": "fasteners",
       "match": {
         "chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End"
@@ -169,6 +176,13 @@
       "reason": "Space frame tubes and tabs. They are visible because the scene has no side panels."
     },
     {
+      "id": "steering_wheel",
+      "match": {"chain": "26-DYN-1110 \\(Steering Wheel\\)"},
+      "group": "steering_wheel",
+      "detail": 2.0,
+      "reason": "The 2025 Longhorn wheel 25-BDY-1300-00 with its grips, switches and badge, the quick disconnect, the wedge and the studs. They turn with the column, so the cockpit part turns them as one mesh."
+    },
+    {
       "id": "cockpit",
       "match": {"chain": "\\((Ergonomics Assembly|Steering Wheel|Seat|Steering Wheel Assembly)\\)"},
       "group": "body",
@@ -178,11 +192,11 @@
     {
       "id": "hidden_bulk",
       "match": {
-        "chain": "Adjustable Drexler|\\((Fuse Box|Thermal Sensor Enclosure Assembly|LVB Assembly|Dash Assembly)\\)|Radiator and Fans"
+        "chain": "Adjustable Drexler|\\((Fuse Box|Thermal Sensor Enclosure Assembly|LVB Assembly)\\)|Radiator and Fans"
       },
       "group": "body",
       "detail": 0.4,
-      "reason": "Differential, fuse box, sensor enclosure, LV battery, dash electronics and radiator core. They have dense detail that is hard to see, so they get fewer triangles."
+      "reason": "Differential, fuse box, sensor enclosure, LV battery and radiator core. They have dense detail that is hard to see, so they get fewer triangles."
     },
     {
       "id": "chassis_systems",
@@ -193,6 +207,23 @@
       "reason": "Remaining parts of the suspension, steering, pedal box, drivetrain, thermals and accumulator case. They are fixed to the frame."
     }
   ],
+  "variants": {
+    "dash": {
+      "why": "Gray has seen the real dash, and 26-BDY-1700-R2 in Pranav's scene is not it. SVN has 25-BDY-1700-R3 (Dash Assembly), _26-BDY-1700-R1 (Dash Assembly) and a dash spaceclaim part, all suppressed, so computa's GLB of 2026-12-09 does not have them. When computa exports one, add it here as a candidate with 'svn' (a node regex), then choose it with 'use' or with --dash.",
+      "use": "26-BDY-1700-R2",
+      "group": "dash",
+      "screen_group": "dash_screen",
+      "before": "cockpit",
+      "detail": 1.5,
+      "candidates": {
+        "26-BDY-1700-R2": {
+          "scene": "_26-BDY-1700-R2 \\(Dash Assembly\\)",
+          "screen": "DST\\.stp-1$",
+          "reason": "The dash in Pranav's April scene: a Riverdi 5 inch display, the e-stop, the RTD switch under its cover, a speaker and two panel lamps. DST is the 115 x 68 mm active area of the display."
+        }
+      }
+    }
+  },
   "unmatched": {
     "group": "body",
     "detail": 1.0,
@@ -223,6 +254,17 @@
         "bake": {"from": "Carbon Fibre", "checker_scale": 8, "px": 256, "tile_m": 0.036},
         "decimate": false
       },
+      "lamp_tssi_green": {"from": "green emission", "base_color": [0.02, 0.1, 0.03, 1.0], "metallic": 0.0, "roughness": 0.3},
+      "lamp_tssi_red": {
+        "from": "Yellow Emission",
+        "base_color": [0.12, 0.02, 0.02, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.3,
+        "note": "The scene draws these 12 LEDs of the roll hoop light yellow. The PDU firmware drives only a green and a red TSSI channel, so they are the red channel."
+      },
+      "lamp_brake": {"from": "Red Emission", "base_color": [0.12, 0.01, 0.01, 1.0], "metallic": 0.0, "roughness": 0.3},
+      "lamp_bms": {"from": "Yellow Plastic", "base_color": [0.2, 0.16, 0.02, 1.0], "metallic": 0.0, "roughness": 0.4},
+      "lamp_imd": {"from": "Orange Plastic", "base_color": [0.2, 0.08, 0.01, 1.0], "metallic": 0.0, "roughness": 0.4},
       "tire": {"from": "Tire", "base_color": [0.0161, 0.0161, 0.0161, 1.0], "metallic": 0.0, "roughness": 0.45},
       "black": {
         "from": "Black Plastic",
@@ -275,6 +317,9 @@
       }
     },
     "rules": [
+      {"id": "lamp_tssi_green", "match": "^green emission$", "target": "lamp_tssi_green"},
+      {"id": "lamp_tssi_red", "match": "^Yellow Emission$", "target": "lamp_tssi_red"},
+      {"id": "lamp_brake", "match": "^Red Emission$", "target": "lamp_brake"},
       {"id": "tire", "match": "^Tire$", "target": "tire"},
       {"id": "carbon", "match": "^Carbon Fibre$", "target": "carbon"},
       {"id": "frame", "match": "^Frame Color$", "target": "frame"},
@@ -289,7 +334,7 @@
       {"id": "gold", "match": "(?i)brass|bronze|^Gold Type$", "target": "gold"},
       {"id": "black", "match": "(?i)black|dark grey|^Tubing$", "target": "black"},
       {"id": "orange", "match": "(?i)orange", "target": "orange"},
-      {"id": "red", "match": "(?i)\\bred\\b|^Red Emission$", "target": "red"},
+      {"id": "red", "match": "(?i)\\bred\\b", "target": "red"},
       {"id": "yellow", "match": "(?i)yellow", "target": "yellow"},
       {"id": "green", "match": "(?i)green", "target": "green"},
       {"id": "blue", "match": "(?i)blue", "target": "blue"},
@@ -307,6 +352,20 @@
       "light": "grey",
       "accents": ["red", "orange", "yellow", "green", "blue"]
     },
+    "by_object": [
+      {
+        "id": "dash_lamp_bms",
+        "match": {"name": "BIVAR__INC_Part20\\^PM5-KNXXXWXX\\.X_A-1$"},
+        "target": "lamp_bms",
+        "reason": "The upper panel lamp of dash 26-BDY-1700-R2. The DUI drives a BMS lamp and an IMD lamp. Which lamp is which is not in the CAD, so this is a guess until the real dash is in."
+      },
+      {
+        "id": "dash_lamp_imd",
+        "match": {"name": "BIVAR__INC_Part20\\^PM5-KNXXXWXX\\.X_A-2$"},
+        "target": "lamp_imd",
+        "reason": "The lower panel lamp of dash 26-BDY-1700-R2. See dash_lamp_bms."
+      }
+    ],
     "by_part": [
       {
         "id": "dash",

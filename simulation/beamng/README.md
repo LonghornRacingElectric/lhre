@@ -24,10 +24,12 @@ The rest of lhre is MIT
 | Path | What it does |
 | ---- | ------------ |
 | `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder. `generator/data/orion_vcu.json` has the competition motor limits |
+| `generator/cockpit.py` | The cockpit part: steering wheel prop, dash screen, lights and the RTD sequence. `generator/cockpit_logic.py` is its firmware reference model |
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
-| `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout, tire rig |
+| `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout, tire rig, cockpit |
+| `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
 | `drive/` | Scripted maneuvers through the game's MCP server. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
@@ -826,6 +828,156 @@ the top and the front.
 The graph has 54 nodes and 97 tubes, 30.8 m in total. At 7,850 kg/m3 the
 tubes weigh 27.4 kg. That counts the coped ends twice. The whole CAD
 part, tabs included, is 28.0 kg.
+
+## Cockpit
+
+`generator/cockpit.py` makes the slot part `lhr_orion_cockpit`. It adds
+the steering wheel, the dash screen, the roll hoop and brake lights and
+the RTD (ready-to-drive) sequence. `cockpit.slots()` gives the slot row
+for the main part. `cockpit.files()` gives the files of the part. The
+cockpit meshes go in their own DAE, `lhr_orion_cockpit.dae`. The template
+is `mesh/cockpit_meshes.json`.
+
+### Steering wheel
+
+- The Blender build puts the 2025 Longhorn wheel (25-BDY-1300-00, under
+  26-DYN-1110) in its own mesh, `lhr_orion_steering_wheel`. The rim, the
+  grips, the switches and the badge are in it.
+- The wheel is a BeamNG `steering` prop. It turns about the column axis
+  that computa's GLB gives: through (-0.322, 0, 0.508) m in the car frame
+  (x forward, y left, z up), 42.2 deg from vertical. The quick disconnect
+  and the column sheathes are on the same axis.
+- A prop turns about the local z axis of a frame of 3 nodes. No chassis
+  nodes are on the column, so the part adds 3 nodes of 0.05 kg on the
+  column. Each node hangs on its 3 nearest carrier nodes with beams of
+  20 kN/m. The part uses only carrier nodes with room in the stability
+  budget. With the `frame` chassis, the nearest frame nodes are full.
+  `test_cockpit_nodes_keep_the_car_inside_the_stability_rules` checks the
+  node budget and the top frequency with both chassis variants.
+- The node frame sets only the axes of the prop. `baseTranslationGlobal`
+  puts the mesh on the pivot. Without it, BeamNG.drive 0.40.6 draws the
+  wheel at the vehicle origin.
+- The prop shows `electrics.values.steering`, the handwheel angle in
+  degrees. The lock is the rack travel over the rack travel per turn,
+  120.8 deg. At lock the road wheels turn 31.5 deg (29.4 deg inner,
+  33.6 deg outer). So the handwheel turns 4.10 times the road wheel near
+  centre and 3.83 times at lock. The steering arms turn the road wheels
+  faster per rack millimetre near lock. 4.1 x 31.5 deg = 129 deg at lock
+  does not agree with the rack. BobSim's steering is also linear in the
+  rack.
+
+### Dash
+
+- The dash is the variant group `dash` in `part_rules.json`. Each
+  candidate has a part number. A `scene` candidate takes its parts from
+  the scene. An `svn` candidate imports a GLB and drops the scene dash.
+  `python -m beamng.mesh.blend run --dash <part number>` selects one. The
+  default is 26-BDY-1700-R2 from the April scene.
+- The screen is one quad on the active area of the Riverdi 5 in display,
+  115 x 69 mm. The CAD puts the active area behind the glass. The build
+  casts rays along the screen normal and puts the quad 0.5 mm in front of
+  the dash glass.
+- `extract.py closeup` renders close-ups of the scene from cameras in a
+  JSON file. `--hide-chain` hides parts, for example the current dash when
+  you render a candidate.
+
+### Dash screen
+
+The screen shows the real dash app, `apps/BEVO/dashd/frontend`, through a
+BeamNG HTML texture of 800 x 480 px at 30 frames per second. The app is
+not changed.
+
+1. Run `npm ci` in `apps/BEVO/dashd/frontend`. It needs no install
+   scripts, so `npm ci --ignore-scripts` is sufficient.
+2. Run `python -m beamng.dash --build --out <mod>` from `simulation/`. It
+   runs `npm run build` with `PUBLIC_URL=.`, copies the build into
+   `<mod>/vehicles/lhr_orion/dash/` and adds the shim to `index.html`.
+   Without `--build` it copies the last build.
+
+Never commit `node_modules` or the build. The frontend `.gitignore` keeps
+both out of git.
+
+- `dash/lhr_dash_shim.js` replaces `window.WebSocket` for the dashd URL
+  only. The Lua controller `lua/vehicle/controller/lhr_orion_cockpit/dash.lua`
+  sends one frame for each screen frame. A frame has the same keys as the
+  dashd message, `{seq, can, mqtt, pacing}`. A value that the game does
+  not have is null, as in dashd.
+- Speed comes from the motor speed and power from the motor. The state of
+  charge comes from the battery. The energy is the integral of the power.
+  A lap ends when the car crosses a gate at the spawn point, with the
+  same crossing test as dashd. The faults and the contactors come from
+  the RTD controller.
+
+### Lights and RTD sequence
+
+`lua/vehicle/controller/lhr_orion_cockpit/rtd.lua` copies the HVC and VCU
+firmware in lhre-2026 at b513a5a. `generator/cockpit_logic.py` is the
+reference model. It has the firmware numbers and their source files. The
+JBeam section `lhr_orion_rtd` holds the transitions, so the Lua and the
+model use the same table.
+
+1. LV on (ignition on). The HVC boots for 8 s.
+2. TS switch on. After a 0.3 s debounce, precharge takes 5 s.
+3. The car is in park. Press the brake to 30 psi or more, keep the
+   throttle at 0 and turn on the RTD switch.
+4. The car goes to drive. The buzzer sounds for 1.2 s at 991 Hz.
+
+- Only drive has torque. Outside drive, the controller sets
+  `electrics.values.throttleFactor` to 0. It never writes `torqueCoef`,
+  because the VCU controller `lhr_orion_vcu` owns it.
+- TS switch off or an open shutdown circuit goes to TS off. RTD switch
+  off goes back to park.
+- The TSSI (tractive system status indicator) is green with no BMS or IMD
+  fault. With a fault, green goes off and red flashes at 2.5 Hz. The BMS
+  and IMD dash lamps are steady. A fault latches until LV goes off.
+- The brake light is on at 30 psi or more.
+- The buzzer is a WAV that the generator writes: a 991 Hz square wave of
+  1.2 s. It is not a downloaded sound.
+- The lamps are `glowMap` entries on custom electrics values. The Blender
+  build adds `_2s` to a double-sided material, so the glow map switches
+  both names.
+- The config variable `$lhr_rtd_skip` set to 1 starts the car in drive.
+  The `quick` config sets it for scripted runs.
+
+| Key | Action |
+| --- | ------ |
+| Ctrl+F6 | TS switch on or off |
+| Ctrl+F7 | RTD switch on or off |
+| Ctrl+F8 | Emergency stop button |
+| Ctrl+F9 | Inject an IMD fault |
+| Ctrl+F10 | Inject a BMS fault |
+
+### Cockpit approximations
+
+| Item | Model | Car |
+| ---- | ----- | --- |
+| Brake pressure | Brake input times 1000 psi, an assumption | Pressure sensor |
+| Temperatures on the dash | The air temperature | Cell, motor, inverter and coolant sensors |
+| Cell voltage | Linear in the state of charge, 2.8 V to 4.2 V | BMS |
+| BMS and IMD lamps | The upper BIVAR lamp (-1) is BMS and the lower (-2) is IMD, a guess | The CAD does not name them |
+| TSSI red | The yellow LEDs of the scene's roll hoop light | Red LEDs |
+
+### Checks in the game
+
+On 2026-12-10 in BeamNG.drive 0.40.6, with `gridmap_v2`:
+
+- The car rested at the level spawn point with and without the cockpit
+  part. It had no damage and no instability.
+- With the throttle at 0.4 for 3 s, the car did not move in TS off or in
+  park. In drive it reached 3.5 m/s.
+- The sequence went TS off, precharge, park, drive. An IMD fault turned
+  the TSSI green off and flashed the red.
+- The screen showed the dash app with "SYSTEM OK", then "IMD" in the
+  active faults.
+- The wheel turned about the column, 120 deg at full steering input.
+
+Not checked yet: the lamp glow after the `_2s` fix and the sound of the
+buzzer.
+
+On a newly loaded `gridmap_v2`, the MCP `spawn` tool puts the car at the
+camera, about 1 m above the origin. The ground there is at 100 m, so the
+car is under the level and falls with no damage. Move it to the
+`spawn_middle` spawn sphere.
 
 ## Phase 1 results
 

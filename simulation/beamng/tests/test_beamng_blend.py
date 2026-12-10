@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from beamng.mesh.blend import rules as R
-from beamng.mesh.blend.__main__ import EXTRACT, RULES, TEMPLATE, VEHICLE, blender_command, main
+from beamng.mesh.blend.__main__ import COCKPIT, EXTRACT, RULES, TEMPLATE, VEHICLE, blender_command, main
 
 TARGETS = {
     "fl": np.array([0.0, 0.606, 0.2]),
@@ -138,9 +138,13 @@ def test_rule_file_errors_name_the_problem(tmp_path, change, message):
         load(tmp_path, data)
 
 
+def committed_templates():
+    return R.merged_template(json.loads(TEMPLATE.read_text(encoding="utf-8")),
+                             json.loads(COCKPIT.read_text(encoding="utf-8")))
+
+
 def test_committed_rules_load_against_committed_template():
-    template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
-    rules = R.load_rules(RULES, template)
+    rules = R.load_rules(RULES, committed_templates())
     assert [r.id for r in rules.rules if r.anchor] == ["tire"]
     assert {"Plane", "Plane.002"} <= rules.exclude_names
     targets = rules.materials["targets"]
@@ -494,8 +498,7 @@ def test_box_uvs_project_on_the_dominant_axis_in_tiles():
 
 
 def test_committed_rules_swap_the_svn_parts_and_bake_carbon():
-    template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
-    rules = R.load_rules(RULES, template)
+    rules = R.load_rules(RULES, committed_templates())
     assert set(rules.imports) == {"rw_4th_shell", "rw_4th_rib", "rw_4th_core", "heel_rest", "catch_can",
                                   "chain_guard", "vcu_enclosure"}
     assert rules.imports["rw_4th_shell"]["material"] == "carbon"
