@@ -105,7 +105,7 @@ def _torsionbars(derived):
 
 def _brake_torques(car, derived):
     mu = max(t["mu_nominal"] for t in derived["tire"].values())
-    total = mu * derived["box"]["total_mass"] * b.GRAVITY * car.axles["front"].wheel_radius * b.BRAKE_MU_MARGIN
+    total = mu * derived["frame"]["total_mass"] * b.GRAVITY * car.axles["front"].wheel_radius * b.BRAKE_MU_MARGIN
     return {"front": total * car.brake_front_bias / 2, "rear": total * (1 - car.brake_front_bias) / 2}
 
 
@@ -179,13 +179,16 @@ def _torque_curve(car):
     return rows, peak, power, rpm_max
 
 
-def _powertrain(car, nodes):
+def _powertrain(car, nodes, derived):
     pt = car.data["powertrain"]
     if pt["implementation"] != "EVBatInvMotDiff":
         raise ValueError(f"powertrain {pt['implementation']!r} is not supported")
     dl = pt["pDriveline"]
     curve, peak, power, rpm_max = _torque_curve(car)
-    rear_box = sorted((n for n in nodes if n.startswith("box")), key=lambda n: (nodes[n].pos[0], n))[:3]
+    mounts = derived["frame"]["mount_nodes"]
+    near = [n for kind in ("motor", "differential") for n in mounts.get(kind, [])]
+    centre = np.mean([nodes[n].pos for n in near], axis=0)
+    reaction = sorted(derived["carrier_nodes"], key=lambda n: (float(np.linalg.norm(nodes[n].pos - centre)), n))[:3]
     diff = {"diffType": "lsd" if dl["diff_use_lsd"] else "open", "gearRatio": dl["finalDriveRatio"],
             "uiName": "Rear Differential", "defaultVirtualInertia": 0.25, "friction": 0.5}
     if dl["diff_use_lsd"]:
@@ -206,7 +209,7 @@ def _powertrain(car, nodes):
             "maxRegenPower": power / 1000.0, "maxRegenTorque": float(pt["pVCU"]["regenTorqueLimit"]),
             "inertia": float(pt["pMotor"]["rotorJ"]), "friction": 0.5, "dynamicFriction": 0.0002,
             "electricalEfficiency": float(pt["pMotor"]["eta_mot"]),
-            "torqueReactionNodes:": rear_box, "energyStorage": "mainBattery", "uiName": "Motor",
+            "torqueReactionNodes:": reaction, "energyStorage": "mainBattery", "uiName": "Motor",
             "soundConfig": "soundConfigMotor",
         }),
         "soundConfigMotor": {"sampleName": "ElectricMotor", "mainGain": -6},
@@ -226,30 +229,28 @@ def _flexbodies(spec_path):
     return rows
 
 
-def _triangles(nodes, box_info):
-    box = sorted(n for n in nodes if n.startswith("box"))
-    p = {n: nodes[n].pos for n in box}
-    center = box_info["box_cg"]
+def _triangles(nodes, frame_names):
+    from scipy.spatial import ConvexHull
+    p = np.array([nodes[n].pos for n in frame_names])
+    hull = ConvexHull(p)
+    centre = p.mean(axis=0)
     rows = [["id1:", "id2:", "id3:"], {"dragCoef": 0}, {"triangleType": "NORMALTYPE"}]
-    hull = []
-    for axis in range(3):
-        for sign in (1, -1):
-            face = [n for n in box if (p[n][axis] - center[axis]) * sign > 0]
-            face.sort(key=lambda n: math.atan2(*np.delete(p[n] - center, axis)[::-1]))
-            for tri in ((face[0], face[1], face[2]), (face[0], face[2], face[3])):
-                normal = np.cross(p[tri[1]] - p[tri[0]], p[tri[2]] - p[tri[0]])
-                if normal[axis] * sign < 0:
-                    tri = (tri[0], tri[2], tri[1])
-                hull.append(list(tri))
-    return rows + hull
+    out = []
+    for simplex in hull.simplices:
+        i, j, k = (int(x) for x in simplex)
+        normal = np.cross(p[j] - p[i], p[k] - p[i])
+        if normal @ (p[i] - centre) < 0:
+            j, k = k, j
+        out.append([frame_names[i], frame_names[j], frame_names[k]])
+    return rows + sorted(out)
 
 
 def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
-    pt, pt_info = _powertrain(car, nodes)
+    pt, pt_info = _powertrain(car, nodes, derived)
     derived["powertrain"] = pt_info
     derived["brakes"] = _brake_torques(car, derived)
     aero = derived["aero"]
-    cam_mounts = b._nearest(nodes, "cam", sorted(n for n in nodes if n.startswith("box")), 6)
+    cam_mounts = b._nearest(nodes, "cam", derived["carrier_nodes"], 6)
     part = {
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion (generated from vehicle.yml)",
                         "value": 0},
@@ -274,7 +275,7 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
         "hydros": _hydros_section(beams),
         "torsionbars": _torsionbars(derived),
         "pressureWheels": _wheels_section(car, derived),
-        "triangles": _triangles(nodes, derived["box"]),
+        "triangles": _triangles(nodes, derived["frame_nodes"]),
     }
     if with_meshes:
         part["flexbodies"] = _flexbodies(mesh_spec)

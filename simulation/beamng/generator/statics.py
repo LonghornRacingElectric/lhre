@@ -1,7 +1,8 @@
 import numpy as np
 
 # Beam kinds that carry load in the linear statics. Dampers, bump stops and torsion bars do not.
-LOAD_PATH = ("box", "mount", "frame", "link", "upright", "hydro", "spring")
+LOAD_PATH = ("tube", "joint", "tab", "section", "mount", "core", "link", "upright", "hydro", "spring")
+CHASSIS_PATH = ("tube", "joint", "tab", "section", "mount", "core")
 
 
 def _assemble(nodes, beams, names, kinds):
@@ -42,7 +43,7 @@ def torsional_stiffness(model, couple=1000.0):
     half_track = abs(nodes["lfi_fl"].pos[1])
     force = couple / (2 * half_track) / 2
     loads = {f"{p}_{c}": np.array([0.0, 0.0, s * force]) for c, s in (("fl", 1.0), ("fr", -1.0)) for p in ("lfi", "lai")}
-    u = solve(nodes, model.beams, loads, fixed, kinds=("box", "mount", "frame"), names=chassis)
+    u = solve(nodes, model.beams, loads, fixed, kinds=CHASSIS_PATH, names=chassis)
     zl = np.mean([u[f"{p}_fl"][2] for p in ("lfi", "lai")])
     zr = np.mean([u[f"{p}_fr"][2] for p in ("lfi", "lai")])
     return couple / ((zl - zr) / (2 * half_track))
@@ -55,24 +56,24 @@ def _axle_yaw(nodes, u, corner):
 
 
 def steer_compliance(model, corner="fl", moment=10.0):
-    """Wheel yaw per N m of aligning moment at the wheel, in rad/(N m), with the box nodes held."""
+    """Wheel yaw per N m of aligning moment at the wheel, in rad/(N m), with the chassis nodes held."""
     nodes = model.nodes
-    box = {n for n in nodes if n.startswith("box")}
+    held = set(model.derived["chassis_nodes"])
     a = nodes[f"ax1_{corner}"].pos - nodes[f"ax2_{corner}"].pos
     span = np.linalg.norm(a[:2])
     side = np.array([-a[1], a[0], 0.0]) / span
     f = moment / span
     loads = {f"ax1_{corner}": f * side, f"ax2_{corner}": -f * side}
-    u = solve(nodes, model.beams, loads, box)
+    u = solve(nodes, model.beams, loads, held)
     return _axle_yaw(nodes, u, corner) / moment
 
 
 def steer_per_tie_rod_length(model, corner="fl", stretch=1e-4):
     """Wheel yaw per metre of tie-rod length change with no other load, in rad/m."""
     nodes = model.nodes
-    box = {n for n in nodes if n.startswith("box")}
+    held = set(model.derived["chassis_nodes"])
     tie = next(b for b in model.beams if {b.a, b.b} == {f"tri_{corner}", f"to_{corner}"})
     d = nodes[tie.b].pos - nodes[tie.a].pos
     pull = tie.spring * stretch * d / np.linalg.norm(d)
-    u = solve(nodes, model.beams, {tie.b: pull, tie.a: -pull}, box)
+    u = solve(nodes, model.beams, {tie.b: pull, tie.a: -pull}, held)
     return _axle_yaw(nodes, u, corner) / stretch

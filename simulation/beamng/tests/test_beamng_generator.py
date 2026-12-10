@@ -21,6 +21,11 @@ def model():
 
 
 @pytest.fixture(scope="module")
+def frame_model():
+    return b.build(with_meshes=False, chassis="frame")
+
+
+@pytest.fixture(scope="module")
 def doc(model):
     return json.loads(model.files[JBEAM])[VEHICLE]
 
@@ -91,7 +96,7 @@ def test_sprung_inertia_matches_vehicle_yml(model):
     _, _, sd_mass, _, sd_inertia = b._targets(model.car)
     pickups = ("ufi", "uai", "lfi", "lai", "tri", "spr", "arb")
     chassis = [n for n in model.nodes.values() if n.role == "chassis"]
-    masses = [b.PICKUP_WEIGHT if n.name.split("_")[0] in pickups else n.mass for n in chassis]
+    masses = [model.derived["pickup_weight"] if n.name.split("_")[0] in pickups else n.mass for n in chassis]
     assert sum(masses) == pytest.approx(sd_mass, rel=1e-9)
     cg = sum(m * n.pos for m, n in zip(masses, chassis, strict=True)) / sd_mass
     second = sum(m * np.outer(n.pos - cg, n.pos - cg) for m, n in zip(masses, chassis, strict=True))
@@ -195,6 +200,7 @@ def test_chassis_section_lists_the_nodes_that_carry_the_sprung_mass(model, doc):
     listed = sum(model.nodes[n].mass for n in names)
     assert listed > 0.75 * sprung
     assert min(model.nodes[n].mass for n in names) > 10 * b.REF_WEIGHT
+    assert set(model.derived["carrier_nodes"]) <= set(names)
 
 
 def test_aero_matches_the_bobsim_map_at_the_reference_speed(model):
@@ -222,9 +228,20 @@ def test_files_use_lf_line_endings(model):
         assert "\r" not in text, rel
 
 
-def test_every_node_stays_inside_the_explicit_stability_budget(model):
-    load = b.node_spring_load(model.nodes, model.beams)
-    for name, node in model.nodes.items():
+@pytest.mark.parametrize("chassis", ["core", "frame"])
+def test_whole_model_rings_below_the_stable_frequency(model, frame_model, chassis):
+    # Light nodes beamed to each other ring above the node budget. At 3849 rad/s both variants exploded on
+    # spawn. The model at d61b4e61 rang at 3539 rad/s and was stable.
+    m = model if chassis == "core" else frame_model
+    omega, _ = b.structure_frequency(m.nodes, m.beams)
+    assert omega <= b.OMEGA_STRUCT * (1 + 1e-9)
+
+
+@pytest.mark.parametrize("chassis", ["core", "frame"])
+def test_every_node_stays_inside_the_explicit_stability_budget(model, frame_model, chassis):
+    m = model if chassis == "core" else frame_model
+    load = b.node_spring_load(m.nodes, m.beams)
+    for name, node in m.nodes.items():
         assert load[name] <= node.mass * b.OMEGA_MAX ** 2 * (1 + 1e-9), name
 
 
@@ -311,11 +328,48 @@ def test_mit_code_does_not_import_the_gpl_folder():
     assert found == []
 
 
-def test_steer_compliance_is_inside_the_budget_limit(model):
-    # The front was 82.6 mdeg/(N m) before the axle frame sections and the upright back node.
+@pytest.mark.parametrize("chassis", ["core", "frame"])
+def test_steer_compliance_is_inside_the_budget_limit(model, frame_model, chassis):
+    # The front was 82.6 mdeg/(N m) before the axle frame sections and the upright back node. With the upright
+    # mass split evenly it is 58.7 mdeg/(N m) on the core and 53.7 mdeg/(N m) on the frame.
     from beamng.generator import statics
-    assert math.degrees(statics.steer_compliance(model, "fl")) * 1000 < 65
-    assert math.degrees(statics.steer_compliance(model, "rl")) * 1000 < 23
+    m = model if chassis == "core" else frame_model
+    assert math.degrees(statics.steer_compliance(m, "fl")) * 1000 < 53
+    assert math.degrees(statics.steer_compliance(m, "rl")) * 1000 < 22
+
+
+def test_corner_mass_sits_where_the_parts_are(model):
+    # At the front, the hub, disc and bearings are on the axle nodes, and the rest of the upright and caliper
+    # mostly on the steering arm and the back node.
+    for c, (axle_name, _) in CORNERS.items():
+        n = model.nodes
+        unsprung = model.car.axles[axle_name].unsprung.mass
+        upright = sum(n[f"{k}_{c}"].mass for k in ("uo", "lo", "to", "ub", "ax1", "ax2"))
+        links = sum(model.car.axles[axle_name].links[k].mass for k in ("upper_control_arm", "lower_control_arm", "tie_rod"))
+        assert upright + model.derived["wheel_mass"] < unsprung + links
+        assert n[f"ax1_{c}"].mass == n[f"ax2_{c}"].mass == b.AXLE_NODE_WEIGHT[axle_name]
+    assert b.AXLE_NODE_WEIGHT["front"] >= 0.65
+    for share in b.UPRIGHT_SHARE.values():
+        assert sum(share.values()) == pytest.approx(1.0)
+    assert b.UPRIGHT_SHARE["front"]["to"] + b.UPRIGHT_SHARE["front"]["ub"] >= 0.7
+
+
+def _toe_per_force(m, corner, force):
+    # Toe change of the axle line, in deg, under a force split over the two axle nodes, with the chassis held.
+    from beamng.generator import statics
+    loads = {f"ax1_{corner}": np.asarray(force) / 2, f"ax2_{corner}": np.asarray(force) / 2}
+    u = statics.solve(m.nodes, m.beams, loads, set(m.derived["chassis_nodes"]))
+    a, c = m.nodes[f"ax1_{corner}"].pos, m.nodes[f"ax2_{corner}"].pos
+    before, after = c - a, (c + u[f"ax2_{corner}"]) - (a + u[f"ax1_{corner}"])
+    return math.degrees(math.atan2(after[0], abs(after[1])) - math.atan2(before[0], abs(before[1])))
+
+
+@pytest.mark.parametrize("chassis", ["core", "frame"])
+def test_rear_toe_stays_stiff_under_side_force(model, frame_model, chassis):
+    # With the front mass split at the rear, the rear toe moved 1.1 deg per kN of side force, and the car spun
+    # under full throttle on a straight. The even split gives 0.8 deg per kN.
+    m = model if chassis == "core" else frame_model
+    assert abs(_toe_per_force(m, "rl", [0.0, 1000.0, 0.0])) < 0.9
 
 
 def test_tie_rod_length_change_steers_by_the_kinematic_gain(model):
@@ -329,8 +383,8 @@ def test_tie_rod_length_change_steers_by_the_kinematic_gain(model):
 def test_tie_rod_pickup_is_held_across_the_car(model):
     # On its box mounts alone the pickup moved 1.27 mm per kN across the car.
     from beamng.generator import statics
-    box = {n for n in model.nodes if n.startswith("box")}
-    u = statics.solve(model.nodes, model.beams, {"tri_fl": np.array([0.0, 1000.0, 0.0])}, box)
+    held = set(model.derived["chassis_nodes"])
+    u = statics.solve(model.nodes, model.beams, {"tri_fl": np.array([0.0, 1000.0, 0.0])}, held)
     assert u["tri_fl"][1] < 0.6e-3
 
 
@@ -343,22 +397,101 @@ def test_upright_cage_has_nodes_on_both_sides_of_the_ball_joint_plane(model, cor
     assert min(sides) < -0.03 < 0.03 < max(sides)
 
 
-def test_chassis_torsion_is_stiffer_than_before(model):
+def test_frame_torsion_reaches_the_budget_limit(frame_model):
+    # The budget hands the rate that light nodes cannot use back to their heavy neighbours. With one
+    # pass, as before, the frame gave 54 kN m/rad. 300 kN m/rad needs about 4 times the frame mass.
     from beamng.generator import statics
-    assert statics.torsional_stiffness(model) > 200e3
+    assert statics.torsional_stiffness(frame_model) > 58e3
 
 
-def test_body_meshes_ride_only_on_the_box_nodes(model, doc):
+def test_default_core_keeps_the_stiff_core(model):
+    # With 0.5 kg frame nodes the core was narrower and gave 155 kN m/rad.
+    from beamng.generator import statics
+    assert b.CHASSIS == "core"
+    assert statics.torsional_stiffness(model) > 185e3
+    assert model.derived["carrier_nodes"] == model.derived["frame"]["payload_nodes"]
+
+
+def _groups(doc):
     groups = {}
     for row, opts in _rows(doc["nodes"]):
         g = opts.get("group", [])
         for name in [g] if isinstance(g, str) else g:
             groups.setdefault(name, set()).add(row["id"])
-    assert groups[b.CHASSIS_GROUP] == {n for n in model.nodes if n.startswith("box")}
+    return groups
+
+
+def test_body_meshes_ride_only_on_the_load_carrying_nodes(model, doc):
+    groups = _groups(doc)
+    assert groups[b.CHASSIS_GROUP] == set(model.derived["carrier_nodes"]) == set(model.derived["frame"]["payload_nodes"])
     flex = {row["mesh"]: row["[group]:"] for row, _ in _rows(doc["flexbodies"])}
     assert flex["lhr_orion_body"] == [b.CHASSIS_GROUP]
     assert flex["lhr_orion_driver"] == [b.CHASSIS_GROUP]
-    assert set(doc["lhr_orion_aero"]["forceNodes:"]) <= groups[b.CHASSIS_GROUP]
+
+
+def test_frame_nodes_are_the_merged_frame_graph(model):
+    from beamng.generator import frame
+    pos, tubes, members = frame.merge(frame.load(), b.FRAME_MERGE)
+    assert set(model.derived["frame_nodes"]) == set(pos)
+    for n, p in pos.items():
+        assert np.allclose(model.nodes[n].pos, p)
+    # Only the bend pieces of the hoops merge, so every tube longer than the merge distance stays.
+    assert all(length > b.FRAME_MERGE for _, _, _, length in tubes)
+    assert {n for n, group in members.items() if len(group) > 1} == {"f07l", "f07r", "f15l", "f15r", "f21c"}
+    # The LiDAR goes on the main hoop top.
+    assert np.allclose(model.nodes["f21c"].pos, frame.load()["nodes"]["f21c"], atol=1e-9)
+
+
+def test_frame_has_no_mechanism():
+    from beamng.generator import frame
+    pos, tubes, _ = frame.merge(frame.load(), b.FRAME_MERGE)
+    pairs = [(a, c) for a, c, _, _ in tubes] + frame.joint_pairs(pos, tubes, b.FRAME_JOINT_DEG)
+    braces = frame.brace_mechanisms(pos, pairs)
+    k, _ = frame.stiffness(pos, pairs + braces)
+    w = np.linalg.eigvalsh(k)
+    assert int((w < 1e-9 * w[-1]).sum()) == 6
+    # Without the braces the main hoop top swings out of the hoop plane.
+    k, _ = frame.stiffness(pos, pairs)
+    w = np.linalg.eigvalsh(k)
+    assert int((w < 1e-9 * w[-1]).sum()) > 6
+
+
+@pytest.mark.parametrize("prefix", ["ufi", "uai", "lfi", "lai", "tri", "spr"])
+def test_pickups_hang_on_frame_nodes_on_all_sides(frame_model, prefix):
+    frame_nodes = set(frame_model.derived["frame_nodes"])
+    for c in CORNERS:
+        n = f"{prefix}_{c}"
+        ends = [bm.b if bm.a == n else bm.a for bm in frame_model.beams if bm.kind == "tab" and n in (bm.a, bm.b)]
+        assert len(ends) == b.TAB_MOUNTS and set(ends) <= frame_nodes
+        d = np.array([frame_model.nodes[e].pos - frame_model.nodes[n].pos for e in ends])
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        assert np.linalg.svd(d, compute_uv=False)[-1] > 0.1
+
+
+def test_wings_load_the_frame_at_their_mounts(frame_model):
+    mounts = frame_model.derived["frame"]["mount_nodes"]
+    want = set(mounts["front_wing"]) | set(mounts["rear_wing"])
+    assert set(frame_model.derived["aero"]["nodes"]) == want <= set(frame_model.derived["frame_nodes"])
+
+
+def test_core_takes_the_wing_load(model, doc):
+    # On the light frame nodes of the core variant the wing mounts moved 1.1 mm against the core at 27 m/s.
+    from beamng.generator import statics
+    nodes = model.derived["aero"]["nodes"]
+    assert set(nodes) <= set(model.derived["carrier_nodes"])
+    assert set(doc["lhr_orion_aero"]["forceNodes:"]) <= _groups(doc)[b.CHASSIS_GROUP]
+    loads = {n: np.array([0.0, 0.0, -c * 27.0 ** 2]) for n, c in zip(nodes, model.derived["aero"]["lift_coef"], strict=True)}
+    u = statics.solve(model.nodes, model.beams, loads, set(model.derived["carrier_nodes"]))
+    assert max(float(np.linalg.norm(u[n])) for n in nodes) < 0.5e-3
+
+
+def test_payload_box_stays_inside_the_frame(model, frame_model):
+    # The frame is wider than the sprung mass. The payload box takes what the frame nodes cannot.
+    for m in (model, frame_model):
+        half = m.derived["frame"]["payload_half_size"]
+        assert half.min() > 0.03
+        frame_y = max(abs(m.nodes[n].pos[1]) for n in m.derived["frame_nodes"])
+        assert half[1] < frame_y
 
 
 def test_aero_split_matches_boblib(model):
@@ -412,3 +545,9 @@ def test_mesh_spec_option_chooses_the_flexbodies(tmp_path):
     doc = json.loads((tmp_path / "mod" / JBEAM).read_text(encoding="utf-8"))[VEHICLE]
     meshes = {row["mesh"] for row, _ in _rows(doc["flexbodies"])}
     assert "lhr_orion_driver" not in meshes and "lhr_orion_body" in meshes
+
+
+def test_chassis_option_puts_the_body_on_the_frame(tmp_path, frame_model):
+    assert cli.main(["--out", str(tmp_path / "mod"), "--no-meshes", "--chassis", "frame"]) == 0
+    doc = json.loads((tmp_path / "mod" / JBEAM).read_text(encoding="utf-8"))[VEHICLE]
+    assert _groups(doc)[b.CHASSIS_GROUP] == set(frame_model.derived["frame_nodes"])

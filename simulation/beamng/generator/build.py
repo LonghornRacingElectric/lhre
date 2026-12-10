@@ -5,38 +5,71 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from beamng.generator import aero, tire
+from beamng.generator import aero, frame, tire
 from beamng.generator.kinematics import Corner, dihedral, unit
 from beamng.generator.model import CORNERS, GRAVITY, TIRE_DIR, corner_point, load_car, mirror, to_beamng
 from beamng.paths import BEAMNG, SIMULATION, VEHICLE
 
 MESH_SPEC = BEAMNG / "mesh" / "meshes.json"
-# Only the box nodes carry the rigid body meshes. The pickups move on their mounts, and a mesh mapped to
-# them bends: the rear wing ribs came through its skins.
+# Only the frame nodes carry the body meshes. The pickups move on their tabs, and a mesh mapped to them
+# bends: the rear wing ribs came through its skins.
 CHASSIS_GROUP = "lhr_orion_chassis"
 
 OMEGA_MAX = 3500.0
+# The highest natural frequency of the whole model. The model at commit d61b4e61 rang at 3539 rad/s and passed
+# the wheelspin runs. Both chassis variants rang at 3849 rad/s and exploded on spawn.
+OMEGA_STRUCT = 3540.0
 STRUCT_ZETA = 0.05
-PICKUP_WEIGHT = 1.5
 REF_WEIGHT = 0.5
 CAMERA_WEIGHT = 0.5
-AXLE_NODE_WEIGHT = 0.5
+# The hub, the disc and the bearings sit on the axle nodes. The rear keeps the round 2 masses: see UPRIGHT_SHARE.
+AXLE_NODE_WEIGHT = {"front": 0.65, "rear": 0.5}
 NUM_RAYS = 16
 TIRE_NODE_WEIGHT = 0.1
+# At 0.03 kg the car exploded under full-throttle wheelspin on smallgrid, 2 of 2 runs.
 HUB_NODE_WEIGHT = 0.055
 AXLE_HALF_SPAN = 0.09
 UPRIGHT_ARM = 0.07
+# At the front, most of the upright and caliper mass sits on the steering arm and the back node, where the
+# steer path needs a stiffer budget. The same split at the rear made the rear toe move 1.1 deg per kN of side
+# force instead of 0.71, and the car spun under full throttle on a straight in 4 of 4 runs.
+UPRIGHT_SHARE = {"front": {"uo": 0.15, "lo": 0.15, "to": 0.40, "ub": 0.30},
+                 "rear": {"uo": 0.25, "lo": 0.25, "to": 0.25, "ub": 0.25}}
 ARB_LEVER_X = 0.25
 ARB_INSET_Y = 0.15
 WHEEL_TRAVEL = 0.045
 BUMP_STOP_FACTOR = 10.0
-BOX_MOUNTS = 8
-BOX_CORNER_SHARE = 1.0
+# Frame nodes closer than this merge into one. It joins the bend pieces of the hoops.
+FRAME_MERGE = 0.05
+# A joint between two tubes that meet at less than this angle gets a beam across it.
+FRAME_JOINT_DEG = 150.0
+# Two ways to carry the sprung mass at a 2000 Hz physics step:
+# - "frame": the tubes of the frame graph carry the load. Each frame node holds its tube mass times
+#   frame_mass_scale, and at least frame_node_min. The frame is wider than the mass inside it, so the sprung
+#   roll inertia caps that scale, and the stability budget caps the torsional stiffness near 60 kN m/rad.
+# - "core": 8 heavy payload nodes form a stiff core, and the pickups mount on it, as in the old box model.
+#   The meshes and the wing loads go on the core too. The frame nodes hang on it and carry no load. Light frame
+#   nodes leave the inertia to a wide core: at 0.5 kg each the core gave 155 kN m/rad, at 0.1 kg 193 kN m/rad.
+# budget_passes: how often the budget hands unused rate back to heavy nodes. The core variant exploded on
+# spawn with the hand-back, at a top frequency of 3540 rad/s, so it keeps the single pass of the old box model.
+# Both variants gave the same transient response against BobSim, within the spread between runs. The core is
+# the default: its steady-state understeer and its torsion are closer, and the frame variant went unstable under
+# full braking from 37 m/s.
+CHASSIS_VARIANTS = {
+    "frame": {"pickup_weight": 1.0, "frame_mass_scale": 2.0, "frame_node_min": 0.5, "budget_passes": 60},
+    "core": {"pickup_weight": 1.5, "frame_mass_scale": 0.0, "frame_node_min": 0.1, "budget_passes": 0},
+}
+CHASSIS = "core"
+CORE_MOUNTS = 8
+TAB_MOUNTS = 4
 BRAKE_MU_MARGIN = 1.3
 PARKING_TORQUE = 150.0
 TIRE_PRESSURE_PSI = 12.0
 BATTERY_KWH = 6.0
-DESIRED_SPRING = {"box": 4.0e7, "mount": 2.0e7, "frame": 5.0e6, "link": 3.0e7, "upright": 3.0e7}
+# Steel tubes are stiffer than any node can carry at 2000 Hz, so the budget sets their rate. The joint rate
+# is the one free number of the frame. It sets the torsional stiffness.
+DESIRED_SPRING = {"tube": 2.0e7, "joint": 2.0e7, "tab": 2.0e7, "section": 5.0e6, "mount": 2.0e7,
+                  "core": 4.0e7, "link": 3.0e7, "upright": 3.0e7}
 STOCK_TIRE_NODE_WEIGHT = 0.115
 # The tread and sidewall rates at this scale of the stock values were calibrated and ran stable in 0.40.6.
 TREAD_SPRING_SCALE = 0.075 / STOCK_TIRE_NODE_WEIGHT
@@ -168,18 +201,19 @@ def _add(nodes, name, pos, mass, groups, collision=True, role="chassis"):
     nodes[name] = Node(name, np.asarray(pos, float), float(mass), list(groups), collision, role)
 
 
-def _corner_nodes(car, susp, nodes):
+def _corner_nodes(car, susp, nodes, pickup_weight):
     wheel_mass = _wheel_mass()
     for c, (axle_name, side) in CORNERS.items():
         axle = car.axles[axle_name]
         body = "lhr_orion_body"
         uca, lca, tie, up = (f"lhr_orion_{g}_{c}" for g in ("uca", "lca", "tierod", "upright"))
         p = {k: corner_point(car, c, k) for k in ("ufi", "uai", "lfi", "lai", "tri", "uo", "lo", "to", "wc", "bc_rod")}
-        upright_each = (axle.unsprung.mass - wheel_mass - 2 * AXLE_NODE_WEIGHT) / 4.0
-        if upright_each < 0.15:
-            raise ValueError(f"{c}: unsprung mass leaves {upright_each:.3f} kg per upright node")
-        masses = {k: PICKUP_WEIGHT for k in ("ufi", "uai", "lfi", "lai", "tri")}
-        masses.update(uo=upright_each, lo=upright_each, to=upright_each, ub=upright_each)
+        share = UPRIGHT_SHARE[axle_name]
+        upright = axle.unsprung.mass - wheel_mass - 2 * AXLE_NODE_WEIGHT[axle_name]
+        if upright * min(share.values()) < 0.15:
+            raise ValueError(f"{c}: unsprung mass leaves {upright:.3f} kg for the upright nodes")
+        masses = {k: pickup_weight for k in ("ufi", "uai", "lfi", "lai", "tri")}
+        masses.update({k: upright * f for k, f in share.items()})
         for link, inner, outer in (("upper_control_arm", ("ufi", "uai"), "uo"),
                                    ("lower_control_arm", ("lfi", "lai"), "lo"),
                                    ("tie_rod", ("tri",), "to")):
@@ -194,9 +228,9 @@ def _corner_nodes(car, susp, nodes):
         _add(nodes, f"lfi_{c}", p["lfi"], masses["lfi"], [body, lca])
         _add(nodes, f"lai_{c}", p["lai"], masses["lai"], [body, lca])
         _add(nodes, f"tri_{c}", p["tri"], masses["tri"], [body, tie])
-        _add(nodes, f"spr_{c}", p["bc_rod"], PICKUP_WEIGHT, [body])
+        _add(nodes, f"spr_{c}", p["bc_rod"], pickup_weight, [body])
         arb = susp[axle_name]["arb_axis"]
-        _add(nodes, f"arb_{c}", arb if side > 0 else mirror(arb), PICKUP_WEIGHT, [body], collision=False)
+        _add(nodes, f"arb_{c}", arb if side > 0 else mirror(arb), pickup_weight, [body], collision=False)
         _add(nodes, f"uo_{c}", p["uo"], masses["uo"], [up, uca], role="unsprung")
         _add(nodes, f"lo_{c}", p["lo"], masses["lo"], [up, lca], role="unsprung")
         _add(nodes, f"to_{c}", p["to"], masses["to"], [up, tie], role="unsprung")
@@ -205,8 +239,8 @@ def _corner_nodes(car, susp, nodes):
         ub = np.array([p["wc"][0] + back, p["wc"][1], p["wc"][2]])
         _add(nodes, f"ub_{c}", ub, masses["ub"], [up], collision=False, role="unsprung")
         out = np.array([0.0, side * AXLE_HALF_SPAN, 0.0])
-        _add(nodes, f"ax1_{c}", p["wc"] + out, AXLE_NODE_WEIGHT, [up], collision=False, role="unsprung")
-        _add(nodes, f"ax2_{c}", p["wc"] - out, AXLE_NODE_WEIGHT, [up], collision=False, role="unsprung")
+        _add(nodes, f"ax1_{c}", p["wc"] + out, AXLE_NODE_WEIGHT[axle_name], [up], collision=False, role="unsprung")
+        _add(nodes, f"ax2_{c}", p["wc"] - out, AXLE_NODE_WEIGHT[axle_name], [up], collision=False, role="unsprung")
 
 
 def _targets(car):
@@ -220,16 +254,45 @@ def _targets(car):
     return total_mass, total_cg, sd_mass, sd_cg, sd_inertia
 
 
-def _solve_box(car, nodes, wheel_points):
+def _solve_frame(nodes, mass_scale, node_min, groups):
+    """Adds the frame nodes. Each carries the mass of its half tubes times mass_scale, and at least node_min."""
+    data = frame.load()
+    pos, tubes, members = frame.merge(data, FRAME_MERGE)
+    names = sorted(pos)
+    joints = frame.joint_pairs(pos, tubes, FRAME_JOINT_DEG)
+    braces = frame.brace_mechanisms(pos, [(a, b) for a, b, _, _ in tubes] + joints)
+    density = float(data["material"]["density_kg_m3"])
+    lumped = dict.fromkeys(names, 0.0)
+    for a, b, area, length in tubes:
+        lumped[a] += 0.5 * density * area * length
+        lumped[b] += 0.5 * density * area * length
+    for n in names:
+        _add(nodes, n, pos[n], max(node_min, mass_scale * lumped[n]), groups)
+    rep = {m: n for n, group in members.items() for m in group}
+    mounts = {}
+    for mount in data["mounts"]:
+        mounts.setdefault(mount["kind"], []).append(rep[mount["node"]])
+    return names, {"tube_mass": sum(lumped.values()), "frame_mass": sum(nodes[n].mass for n in names),
+                   "tubes": tubes, "joints": joints, "braces": braces, "members": members,
+                   "mount_nodes": {k: sorted(set(v)) for k, v in mounts.items()}}
+
+
+def _solve_payload(car, nodes, wheel_points, pickup_weight, groups):
+    """Puts the sprung mass that the frame nodes do not carry on 8 payload nodes.
+
+    The payload nodes are the corners of a box with the remaining mass and inertia, so that mass, CG and
+    sprung inertia match vehicle.yml exactly. The frame is wider than the mass inside it, so the frame nodes
+    can carry only part of the sprung mass. The driver, the accumulator and the motor are the rest.
+    """
     total_mass, total_cg, sd_mass, _, sd_inertia = _targets(car)
     chassis = [n for n in nodes.values() if n.role == "chassis"]
-    base = {n.name: (PICKUP_WEIGHT if n.name.split("_")[0] in ("ufi", "uai", "lfi", "lai", "tri", "spr", "arb")
+    base = {n.name: (pickup_weight if n.name.split("_")[0] in ("ufi", "uai", "lfi", "lai", "tri", "spr", "arb")
                      else n.mass) for n in chassis}
     fixed_moment = sum(n.mass * n.pos for n in nodes.values())
     fixed_moment = fixed_moment + sum(_wheel_mass() * w for w in wheel_points)
     box_mass = sd_mass - sum(base.values())
     if box_mass <= 0:
-        raise ValueError("chassis pickups take more than the sprung mass")
+        raise ValueError("the frame and the pickups take more than the sprung mass")
     box_cg = (total_mass * total_cg - fixed_moment) / box_mass
     chassis_cg = (box_mass * box_cg + sum(base[n.name] * n.pos for n in chassis)) / sd_mass
     s_target = _second_moment(sd_inertia)
@@ -239,26 +302,20 @@ def _solve_box(car, nodes, wheel_points):
     vals, vecs = np.linalg.eigh(s_box)
     order = [int(np.argmax(np.abs(vecs[i, :]))) for i in range(3)]
     if sorted(order) != [0, 1, 2]:
-        raise ValueError("box principal axes are not close to the vehicle axes")
+        raise ValueError("payload principal axes are not close to the vehicle axes")
     vecs = vecs[:, order]
     vals = vals[order]
     vecs = vecs * np.sign(np.diag(vecs))
     if np.min(vals) <= 0:
-        raise ValueError(f"chassis pickups leave no positive second moment for the box: {vals}")
-    corner_mass = BOX_CORNER_SHARE * box_mass
-    half = np.sqrt(vals / corner_mass)
+        raise ValueError(f"the frame and the pickups leave no positive second moment for the payload: {vals}")
+    half = np.sqrt(vals / box_mass)
     names = []
     for i, signs in enumerate([(sx, sy, sz) for sx in (1, -1) for sy in (1, -1) for sz in (1, -1)]):
-        pos = box_cg + vecs @ (np.array(signs) * half)
-        name = f"box{i + 1}"
-        _add(nodes, name, pos, corner_mass / 8.0, ["lhr_orion_body", CHASSIS_GROUP])
+        name = f"pay{i + 1}"
+        _add(nodes, name, box_cg + vecs @ (np.array(signs) * half), box_mass / 8.0, groups)
         names.append(name)
-    if BOX_CORNER_SHARE < 1.0:
-        # A heavy centre node lets the corners sit wider for the same inertia. A wider box is stiffer in torsion.
-        _add(nodes, "box9", box_cg, box_mass - corner_mass, ["lhr_orion_body", CHASSIS_GROUP])
-        names.append("box9")
-    return names, {"box_mass": box_mass, "box_cg": box_cg, "box_half_size": half, "box_axes": vecs,
-                   "total_mass": total_mass, "total_cg": total_cg}
+    return names, {"payload_mass": box_mass, "payload_cg": box_cg, "payload_half_size": half,
+                   "payload_axes": vecs, "total_mass": total_mass, "total_cg": total_cg}
 
 
 def _beam(beams, a, b, kind, spring=0.0, damp=0.0, **options):
@@ -270,22 +327,39 @@ def _nearest(nodes, name, candidates, count):
     return sorted(candidates, key=lambda n: (float(np.linalg.norm(nodes[n].pos - p)), n))[:count]
 
 
-def _structure(nodes, beams, box):
-    for i, a in enumerate(box):
-        for b in box[i + 1:]:
-            _beam(beams, a, b, "box")
+def _structure(nodes, beams, frame_names, frame_info, chassis):
+    for a, b, _, _ in frame_info["tubes"]:
+        _beam(beams, a, b, "tube")
+    for a, b in frame_info["joints"] + frame_info["braces"]:
+        _beam(beams, a, b, "joint")
+    payload = frame_info["payload_nodes"]
+    if chassis == "core":
+        for i, a in enumerate(payload):
+            for b in payload[i + 1:]:
+                _beam(beams, a, b, "core")
+    carrier = payload if chassis == "core" else frame_names
+    count = CORE_MOUNTS if chassis == "core" else TAB_MOUNTS
+    skip = set(carrier) | {"cam"}
     for n in sorted(nodes):
         node = nodes[n]
-        if node.role == "chassis" and n not in box and n != "cam":
-            for b in _nearest(nodes, n, box, BOX_MOUNTS):
+        if node.role != "chassis" or n in skip:
+            continue
+        if chassis == "core" and n in frame_names:
+            # The frame hangs on the core and carries only meshes and mounts.
+            for b in _nearest(nodes, n, carrier, TAB_MOUNTS):
                 _beam(beams, n, b, "mount")
+            continue
+        # Each pickup sits on a tab about 30 mm off the tube centrelines. Its beams to the nearest frame
+        # nodes stand in for the tab.
+        kind = "tab" if n.split("_")[0] in ("ufi", "uai", "lfi", "lai", "tri", "spr") else "mount"
+        for b in _nearest(nodes, n, carrier, count):
+            _beam(beams, n, b, kind)
     for left, right in (("fl", "fr"), ("rl", "rr")):
-        # The pickups of one axle sit on one stiff frame section. Without these beams each pickup hangs
-        # on mounts to the box nodes behind it, which are soft across the car.
+        # The bulkhead plates, the tabs and the rack housing tie the pickups of one axle together.
         section = [f"{k}_{c}" for c in (left, right) for k in ("ufi", "uai", "lfi", "lai", "tri", "spr")]
         for i, a in enumerate(section):
             for b in section[i + 1:]:
-                _beam(beams, a, b, "frame")
+                _beam(beams, a, b, "section")
     for c in CORNERS:
         for a, b in (("ufi", "uo"), ("uai", "uo"), ("lfi", "lo"), ("lai", "lo")):
             _beam(beams, f"{a}_{c}", f"{b}_{c}", "link")
@@ -304,32 +378,76 @@ def _external_load(name):
     return 0.0
 
 
-def _apply_budget(nodes, beams):
-    load = {n: _external_load(n) for n in nodes}
-    desired = {}
-    for b in beams:
-        if b.kind in DESIRED_SPRING:
-            desired[id(b)] = DESIRED_SPRING[b.kind]
-            load[b.a] += DESIRED_SPRING[b.kind]
-            load[b.b] += DESIRED_SPRING[b.kind]
-        else:
-            load[b.a] += b.spring
-            load[b.b] += b.spring
+def _apply_budget(nodes, beams, passes=60):
+    """Sets each structural beam's rate as close to its desired rate as the stability budget allows.
+
+    A node's springs may sum to at most m * OMEGA_MAX^2. A light node limits its own beams only, so the
+    passes hand the rate it cannot use back to its heavy neighbours' other beams.
+    """
     fixed = {n: _external_load(n) for n in nodes}
     for b in beams:
         if b.kind not in DESIRED_SPRING:
             fixed[b.a] += b.spring
             fixed[b.b] += b.spring
-    scale = {}
+    room = {}
     for n, node in nodes.items():
-        free = load[n] - fixed[n]
-        room = node.mass * OMEGA_MAX ** 2 - fixed[n]
-        if room <= 0:
+        room[n] = node.mass * OMEGA_MAX ** 2 - fixed[n]
+        if room[n] <= 0:
             raise ValueError(f"node {n}: fixed springs alone exceed the stability budget")
-        scale[n] = 1.0 if free <= 0 else min(1.0, room / free)
+    free = [b for b in beams if b.kind in DESIRED_SPRING]
+    for b in free:
+        b.spring = DESIRED_SPRING[b.kind]
+    for i in range(passes + 1):
+        load = dict.fromkeys(nodes, 0.0)
+        for b in free:
+            load[b.a] += b.spring
+            load[b.b] += b.spring
+        scale = {n: room[n] / load[n] if load[n] > 0 else 1.0 for n in nodes}
+        if i == passes:
+            scale = {n: min(1.0, v) for n, v in scale.items()}
+        for b in free:
+            b.spring = min(DESIRED_SPRING[b.kind], b.spring * min(scale[b.a], scale[b.b]))
+
+
+def structure_frequency(nodes, beams):
+    """Highest natural frequency of the node and beam model in rad/s, with its mode shape by node.
+
+    The tire beams enter as the fixed hub load on the axle nodes. Dampers and bump stops carry no load at rest.
+    """
+    from beamng.generator import statics
+    names = sorted(nodes)
+    kinds = tuple(sorted({b.kind for b in beams} - {"damper", "bumpstop"}))
+    k, index = statics._assemble(nodes, beams, names, kinds)
+    for n in names:
+        i = 3 * index[n]
+        k[i:i + 3, i:i + 3] += np.eye(3) * _external_load(n)
+    m = np.repeat([nodes[n].mass for n in names], 3)
+    w, v = np.linalg.eigh(k / np.sqrt(np.outer(m, m)))
+    amp = np.linalg.norm(v[:, -1].reshape(-1, 3) / np.sqrt(m.reshape(-1, 3)), axis=1)
+    return float(np.sqrt(max(w[-1], 0.0))), dict(zip(names, amp / amp.max(), strict=True))
+
+
+def _cap_frequency(nodes, beams, passes=200):
+    """Softens the structural beams of the highest mode until the model's top frequency is OMEGA_STRUCT.
+
+    The node budget alone assumes heavy neighbours. Light nodes beamed to each other ring higher than that.
+    """
+    free = [b for b in beams if b.kind in DESIRED_SPRING]
+    for _ in range(passes):
+        omega, amp = structure_frequency(nodes, beams)
+        if omega <= OMEGA_STRUCT:
+            return omega
+        lead = {n for n, a in amp.items() if a > 0.3}
+        ratio = (OMEGA_STRUCT / omega) ** 2
+        for b in free:
+            if b.a in lead or b.b in lead:
+                b.spring *= ratio
+    raise ValueError(f"the structure still rings at {omega:.0f} rad/s")
+
+
+def _set_damping(nodes, beams):
     for b in beams:
-        if id(b) in desired:
-            b.spring = desired[id(b)] * min(scale[b.a], scale[b.b])
+        if b.kind in DESIRED_SPRING:
             m_red = nodes[b.a].mass * nodes[b.b].mass / (nodes[b.a].mass + nodes[b.b].mass)
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m_red)
 
@@ -427,36 +545,54 @@ def _hydro_spring(nodes, beams):
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m / 2)
 
 
-def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC):
+def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None):
+    chassis = chassis or CHASSIS
+    variant = CHASSIS_VARIANTS[chassis]
     car = load_car(vehicle_yml) if vehicle_yml else load_car()
     susp = _suspension(car)
     steer = _steering(car, susp)
     nodes = {}
-    _corner_nodes(car, susp, nodes)
+    _corner_nodes(car, susp, nodes, variant["pickup_weight"])
     ref_x = float(car.sprung.cg[0])
     for name, offset in (("ref", (0, 0, 0)), ("refb", (-REF_SPACING, 0, 0)),
                          ("refl", (0, REF_SPACING, 0)), ("refu", (0, 0, REF_SPACING))):
         _add(nodes, name, np.array([ref_x, 0.0, 0.15]) + offset, REF_WEIGHT, ["lhr_orion_body"], collision=False)
     _add(nodes, "cam", CAMERA_POSITION, CAMERA_WEIGHT, [], collision=False)
     wheel_points = [corner_point(car, c, "wc") for c in CORNERS]
-    box, box_info = _solve_box(car, nodes, wheel_points)
+    # Only the nodes that carry the chassis load carry the body meshes.
+    body = ["lhr_orion_body"]
+    frame_names, frame_info = _solve_frame(nodes, variant["frame_mass_scale"], variant["frame_node_min"],
+                                           body + ([CHASSIS_GROUP] if chassis == "frame" else []))
+    payload, payload_info = _solve_payload(car, nodes, wheel_points, variant["pickup_weight"],
+                                           body + ([CHASSIS_GROUP] if chassis == "core" else []))
+    frame_info.update(payload_info, payload_nodes=payload)
     beams = []
-    _structure(nodes, beams, box)
+    _structure(nodes, beams, frame_names, frame_info, chassis)
     _suspension_beams(car, susp, nodes, beams, steer)
     _hydro_spring(nodes, beams)
-    _apply_budget(nodes, beams)
+    _apply_budget(nodes, beams, variant["budget_passes"])
+    _cap_frequency(nodes, beams)
+    _set_damping(nodes, beams)
     tir = {}
     for axle_name, axle in car.axles.items():
         tir[axle_name] = tire.read_tir(TIRE_DIR / f"{axle.tire_template}.tir")
-    # Aero loads go into the rigid box, as the wing mounts take them into the frame.
-    low_box = sorted(box, key=lambda n: (nodes[n].pos[2], n))[:4]
-    aero_info = aero.coefficients(car, nodes, tuple(sorted(low_box)))
+    # The wings put their load into the frame at their mounts. On the 0.1 kg frame nodes of the core variant the
+    # mounts moved 1.1 mm against the core at 27 m/s, so there the four lowest core nodes take it, as the box did.
+    wing_nodes = frame_info["mount_nodes"]["front_wing"] + frame_info["mount_nodes"]["rear_wing"]
+    if chassis == "core":
+        wing_nodes = sorted(payload, key=lambda n: (nodes[n].pos[2], n))[:4]
+    aero_info = aero.coefficients(car, nodes, tuple(sorted(set(wing_nodes))))
     derived = {
         "suspension": {k: {kk: vv for kk, vv in v.items() if kk != "corner"} for k, v in susp.items()},
         "steering": steer,
-        "box": box_info,
+        "frame": frame_info,
         # The maneuver logs the motion of these heavy nodes. The light ref nodes ring at the tread-pass frequency.
-        "chassis_nodes": sorted(box),
+        # The nodes that carry the sprung mass. The light frame nodes of the core variant ring, so they stay out.
+        "chassis_nodes": sorted(payload if chassis == "core" else frame_names + payload),
+        "frame_nodes": sorted(frame_names),
+        "chassis": chassis,
+        "carrier_nodes": sorted(payload if chassis == "core" else frame_names),
+        "pickup_weight": variant["pickup_weight"],
         "aero": aero_info,
         "tire": {k: tire.tire_settings(v, car.axles[k].wheel_radius, car.axles[k].tire_vertical_stiffness, mu_scale)
                  for k, v in tir.items()},

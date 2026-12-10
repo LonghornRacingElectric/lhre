@@ -58,6 +58,9 @@ def main(argv=None):
     parser.add_argument("--report", type=Path, help="write the derived numbers as JSON")
     parser.add_argument("--mesh-spec", type=Path, default=b.MESH_SPEC,
                         help="mesh spec whose entries become flexbodies (default: mesh/meshes.json)")
+    parser.add_argument("--chassis", choices=sorted(b.CHASSIS_VARIANTS), default=b.CHASSIS,
+                        help=f"what carries the sprung mass and the pickups (default: {b.CHASSIS}). "
+                             "frame is for comparison: it went unstable under full braking")
     args = parser.parse_args(argv)
     out = args.out or default_mod_dir()
     if args.command == "pack":
@@ -65,7 +68,8 @@ def main(argv=None):
         count = pack(out, dest)
         print(f"packed {count} files into {dest}")
         return 0
-    model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=not args.no_meshes, mesh_spec=args.mesh_spec)
+    model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=not args.no_meshes, mesh_spec=args.mesh_spec,
+                    chassis=args.chassis)
     write(model, out)
     s = summary(model)
     if args.report:

@@ -63,6 +63,8 @@ The mod is generated. Do not commit it.
 - `--no-meshes` writes no flexbodies, for a physics-only car.
 - `--mu-scale` scales the tire friction.
 - `--report <file>` writes the derived numbers as JSON.
+- `--chassis core` (the default) or `--chassis frame` sets what carries
+  the sprung mass. See [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml).
 
 In the game, open the vehicle selector and pick
 "Longhorn Racing Electric Orion". A flat map such as `smallgrid` or
@@ -78,15 +80,41 @@ Then the mod goes into `<userpath>/current/mods/unpacked/lhr_orion`.
 ground under the front axle. BeamNG uses x left, y backward and z up. So
 the generator writes BeamNG (x, y, z) = (y, -x, z).
 
-- **Nodes.** Each suspension pickup is a node at its `vehicle.yml` point.
-  The pickups of one axle and the bellcrank rod pickups form one frame
-  section: each is tied to all the others. Each upright is a cage of the
-  ball joints, the tie-rod end, a back node 70 mm behind the axle and two
-  axle nodes 180 mm apart.
-- **Mass.** Eight box nodes carry the sprung mass and the driver. Their
-  places match the whole-car mass and CG exactly, and the sprung inertia
-  tensor of `vehicle.yml`. Link masses go to their end nodes, split by the
-  link CG. The body and driver meshes ride only on the box nodes.
+- **Frame.** The chassis holds the tube graph of the Orion frame, part
+  26-BDY-2100-01, from `generator/data/orion_frame.json` (see
+  [Frame graph](#frame-graph)). Frame nodes closer than 50 mm merge. That
+  joins the bend pieces of the hoops and leaves 40 nodes and 83 tubes.
+  The main hoop top is node `f21c`, for the LiDAR later.
+- **Chassis variants.** The `--chassis` option sets what carries the
+  sprung mass and the pickups. See [Frame stiffness](#frame-stiffness).
+    - `core`, the default: 8 payload nodes form a stiff core, as the box
+      did in round 2. The pickups, the meshes and the wing loads go on the
+      core. The frame nodes weigh 0.1 kg each and hang on the core.
+    - `frame`: the tubes carry the load. Each tube is a beam. BeamNG beams
+      carry axial load only, so one beam across each joint angle below
+      150 deg stands in for the bending stiffness of the welded joint. The
+      generator adds a brace beam where a node can still swing out of
+      plane. Each pickup sits on a tab about 30 mm off the tubes, so it
+      hangs on its 4 nearest frame nodes. The frame nodes carry twice
+      their tube mass, 56 kg in all.
+- **Pickups.** Each suspension pickup is a node at its `vehicle.yml` point.
+  The pickups of one axle and the bellcrank rod pickups also tie to each
+  other. These beams stand in for the bulkhead plates, the tabs and the
+  rack housing.
+- **Uprights.** Each upright is a cage of the ball joints, the tie-rod
+  end, a back node 70 mm behind the axle and two axle nodes 180 mm apart.
+  At the front, the hub, the disc and the bearings sit on the axle nodes,
+  0.65 kg each. The rest of the upright and caliper mass is split 15% to
+  each ball joint, 40% to the tie-rod end and 30% to the back node. The
+  steer path runs through those nodes, so it gets a stiffer budget. The
+  rear keeps 0.5 kg axle nodes and an even split. With the front split at
+  the rear, the rear toe moved 1.1 deg per kN of side force instead of
+  0.71 deg, and the car spun under full throttle on a straight.
+- **Mass.** Eight payload nodes inside the frame carry the rest of the
+  sprung mass and the driver. Their places match the whole-car mass and CG
+  exactly, and the sprung inertia tensor of `vehicle.yml`. Link masses go
+  to their end nodes, split by the link CG. The body and driver meshes
+  ride only on the nodes that carry the load: the core or the frame.
 - **Springs and dampers.** One equivalent beam at each corner runs from a
   ball joint to the bellcrank rod pickup. Its rate gives the
   `vehicle.yml` wheel rate through the bellcrank motion ratio. Its preload
@@ -108,13 +136,17 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   fit to the same file. Two constants from the tire rig convert them to
   node friction (see [Fit results](#fit-results)). The tread nodes are
   0.1 kg and the hub nodes 0.055 kg, so a wheel is 4.96 kg with a spin
-  inertia of 0.16 kg m^2.
+  inertia of 0.16 kg m^2. With 0.03 kg hub nodes the car exploded under
+  full-throttle wheelspin, so the hub mass stays.
 - **Powertrain.** An electric motor with the `vehicle.yml` torque curve and
   power cap, a limited-slip differential with the `vehicle.yml` preload
   and lock, and two half shafts. Regen uses the same power cap.
 - **Aero.** Constant drag and lift coefficients from the BobSim aero map at
-  the design pose. A Lua controller puts the forces on four box nodes. The
-  four forces give the total lift and the pitch moment of the map.
+  the design pose. A Lua controller puts the forces on the frame nodes at
+  the front and rear wing mounts. In the `core` variant those light frame
+  nodes moved 1.1 mm against the core at 27 m/s, so the forces go on the
+  four lowest core nodes, as on the round 2 box. The forces give the total
+  lift and the pitch moment of the map.
   BobLib does the same: it applies the map loads at `aero_ref_m`, with
   positive pitching moment nose-down, and it clamps a ride height outside
   the grid to the edge. At 15 m/s both give 304 N of downforce: -17 N on
@@ -131,6 +163,18 @@ follows the nodes to infinity, and you see the map from below.
   generator scales structural beams to fit. A test checks every node. At
   3750 rad/s the car went unstable under wheelspin, and at 4000 rad/s on
   spawn.
+- The highest natural frequency of the whole node and beam model stays at
+  or below 3540 rad/s. The node rule assumes heavy neighbours, and light
+  nodes beamed to each other ring higher. The model at commit `d61b4e61`
+  rang at 3539 rad/s and passed the wheelspin runs. Both chassis variants
+  first rang at 3849 rad/s and exploded on spawn. The generator softens
+  the beams of the highest mode until the model meets the limit. A test
+  checks both variants.
+- In the `frame` variant, a light node limits only its own beams. The
+  generator hands the rate that it cannot use back to the other beams of
+  its heavy neighbours. That raised the frame torsion from 54 to
+  62 kN m/rad. The `core` variant exploded on spawn with this hand-back,
+  so it keeps a single pass.
 - Damper beams use a 60 Hz damping cutoff. At 500 Hz the car exploded on
   spawn.
 - Hub beams scale with the hub node mass, to a 2400 rad/s target.
@@ -155,8 +199,9 @@ follows the nodes to infinity, and you see the map from below.
 | Tire cornering stiffness | 3% low at 300 N, 34% low at 650 N, 49% low at 1100 N (tire rig) | PAC2002 |
 | Tire pneumatic trail | 35 mm at 300 N to 59 mm at 1100 N (tire rig) | 16 mm to 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
-| Chassis torsional stiffness | 206 kN m/rad (linear statics of the beams) | 300 kN m/rad |
-| Steering compliance | 58 mdeg/(N m) at the front wheel, 22 mdeg/(N m) at the rear (linear statics) | Much stiffer |
+| Chassis torsional stiffness | 193 kN m/rad with the `core` chassis, 62 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
+| Steering compliance | 52 mdeg/(N m) at the front wheel, 22 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
+| Frame | 40 nodes and 83 axial beams, with beams across the joints for bending | Welded steel tubes |
 | Tire aligning moment | About 6 N m per m/s^2 of lateral acceleration on each front wheel, measured from the tie-rod force | About 3 N m from the PAC2002 trail of 31 mm plus the 12 mm mechanical trail |
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
 | Brake torque | 1.3 times the friction limit, split by the brake bias: 687 N m front, 131 N m rear, per wheel | Not in `vehicle.yml` |
@@ -575,9 +620,11 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
 - The rear wing ribs and spars once showed through the skins as pale
   patches. The body mesh rode on pickup nodes that move on their mounts,
   so the flexbody moved the wing vertices by some millimetres, and not all
-  by the same amount. The body mesh now rides only on the box nodes. The
-  wing and nose then move less than 0.1 mm against a rigid chassis, at
-  rest and at 27 m/s. The rule `rear_wing_internals` still removes the
+  by the same amount. The body mesh now rides only on the nodes that
+  carry the load: the core or the frame (see
+  [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml)). On
+  the round 2 box, the wing and nose moved less than 0.1 mm against a
+  rigid chassis, at rest and at 27 m/s. The rule `rear_wing_internals` still removes the
   hidden parts, because they cost triangles and show nothing.
 
 - The rules file holds everything that depends on the source: the part
@@ -756,18 +803,204 @@ the chassis motion as interval means (see [Drive scripts](#drive-scripts)).
   3 and 4 of [Why the steering response is low](#why-the-steering-response-is-low)
   apply.
 
+## Round 3 results
+
+We ran these checks in BeamNG.drive 0.40.6 on `smallgrid`. "Round 2" is
+the box model at commit `d61b4e61`, with its step steer from the new log.
+BobSim is `eed0aba`, with the vehicle bundle `orion-baseline-3`. The
+BobSim ramp steer ran on hil for this round. The flexbodies do not change
+the physics, so some runs used `--no-meshes`.
+
+### Changes and their results
+
+| Check | Round 2 | Now | Target |
+| ----- | ------- | --- | ------ |
+| Yaw overshoot after a 5 deg step at 15 m/s (item 4) | 96%, peak at 3.9 s (log) | 43% to 45%, peak at 0.15 s | No creep |
+| Tire Fy peak at 300, 650 and 1100 N (item 1) | -16%, -28%, -39% | +0.2%, +1.4%, +2.9% | Within 10% |
+| Tire cornering stiffness at 300, 650 and 1100 N | -7%, -34%, -49% | -3%, -34%, -49% | Within 10% |
+| Tire Mz peak at 300, 650 and 1100 N | +47%, +5%, -2% | +57%, +52%, +42% | Within 15% |
+| Tire trail at 300, 650 and 1100 N | +104%, +46%, +34% | +118%, +46%, +35% | Within 15% |
+| Tire vertical stiffness, rolling, 300 to 650 N | 96 kN/m | 96 kN/m | Near 98.9 kN/m |
+| Front steer compliance, linear statics (item 2) | 58.5 mdeg/(N m) | 52.2 mdeg/(N m) | - |
+| Road-wheel angle per handwheel angle at 15 m/s, share of the kinematic ratio | 47% | 49% | 90% to 110% |
+| The same at 20 m/s | 38% | 39% | 90% to 110% |
+| The same at rest, input 0.25 | 48% | 45% | 90% to 110% |
+| Wheel spin inertia | 0.16 kg m^2 | 0.16 kg m^2 | 0.12 to 0.17 kg m^2 |
+| Unsprung mass of each corner | `vehicle.yml` | `vehicle.yml` | `vehicle.yml` |
+| Chassis torsion, linear statics (item 3) | 206 kN m/rad | 193 kN m/rad | 270 to 330 kN m/rad |
+| Chassis torsion in the game, 1000 N m couple | - | 194 kN m/rad | 270 to 330 kN m/rad |
+| Wing load nodes against the chassis at 27 m/s | under 0.1 mm | 0.03 mm | under 0.5 mm |
+| Full-throttle stress runs | 5 of 5 | 5 of 5 | 5 of 5 |
+| Heading change in 4 s of full throttle on a straight | - | 1 deg or less, 4 of 4 | No spin |
+
+"Now" is the default `core` chassis. The kinematic ratio is BobSim's 4.10
+to 1. The `frame` variant is in [Chassis variants against BobSim](#chassis-variants-against-bobsim).
+
+- A stress run now also fails if the car spins. In the first version of
+  this round, the item 2 mass split was on all four uprights. With the
+  `core` chassis the car spun on a straight under full throttle in 4 of 4
+  runs, with no damage and no instability event. So the old checks passed
+  it. The front split made the rear toe move 1.1 deg per kN of side force
+  instead of 0.71 deg. With the round 2 masses at the rear, the car ran
+  straight in 4 of 4 runs, and a test pins the rear toe.
+- The front steer compliance improved by 11%, but the road-wheel angle at
+  speed did not change much. Round 2 measured a steering moment of about
+  6 to 7 N m on each front wheel at 1.1 m/s^2. At the 1.4 m/s^2 of this
+  step and 52 mdeg/(N m), that bends the steering by about 0.4 deg. The
+  loss is 0.63 deg. We did not find the rest.
+
+### Frame stiffness
+
+`vehicle.yml` gives a chassis torsional stiffness of 300 kN m/rad. Neither
+chassis variant reaches it with the exact mass, CG and inertia. The limit
+is BeamNG's fixed 2000 Hz physics step, not the frame geometry.
+
+- With no stability budget, the beams of the `frame` variant give
+  1.4 MN m/rad in linear statics. So the tube graph can carry the load.
+- The springs at a node may sum to at most `m * 3500^2` N/m. A frame node
+  holds about 1 kg of tube, so a tube beam gets about 1 to 3 MN/m. A
+  steel tube of the frame is 10 to 100 times stiffer along its axis.
+- The frame nodes cannot be heavier. The sprung mass and the driver,
+  226 kg, have a lateral second moment of 6.26 kg m^2 in `vehicle.yml`.
+  Most frame nodes are 0.19 to 0.30 m from the centreline, so the frame is
+  wider than the mass inside it. With twice the tube mass on the frame
+  nodes, the payload box is 93 mm wide. At 2.5 times there is no
+  solution.
+- About 4 times the frame mass would give 300 kN m/rad. Then the roll and
+  yaw inertia would be about twice the `vehicle.yml` values. We kept the
+  inertia exact.
+- The `core` variant puts the mass on 8 nodes inside the frame, as the
+  round 2 box did, and its beams can be stiffer. With 0.1 kg frame nodes
+  the core is 222 mm wide and gives 193 kN m/rad. With 0.5 kg frame nodes
+  it was 186 mm wide and gave 155 kN m/rad.
+- In the `frame` variant the payload hangs on light frame nodes. Linear
+  statics put its lowest modes at 12 to 17 Hz. In the game, the step
+  steer rang no more than with the core.
+
+| Linear statics | `core` (default) | `frame` | Box model at `d61b4e61` |
+| -------------- | ---------------- | ------- | ----------------------- |
+| Torsional stiffness | 193 kN m/rad | 62 kN m/rad | 206 kN m/rad |
+| Front steer compliance | 52.2 mdeg/(N m) | 49.9 mdeg/(N m) | 58.5 mdeg/(N m) |
+| Rear steer compliance | 21.6 mdeg/(N m) | 21.6 mdeg/(N m) | 21.6 mdeg/(N m) |
+| Rear toe per kN of side force at the axle | 0.71 deg | 0.64 deg | 0.71 deg |
+| Tie-rod pickup, side movement per kN | 0.49 mm | 0.33 mm | 0.47 mm |
+| Mass on the frame nodes | 4.0 kg | 55.8 kg | none |
+
+The front roll stiffness is 26.8 kN m/rad and the rear 32.2 kN m/rad.
+47.7% of the sprung weight is on the front axle, close to the roll
+stiffness split. So the frame carries little roll moment in steady state.
+A two-spring model of the chassis gives the front share of the elastic
+lateral load transfer:
+
+| Torsional stiffness | Front share |
+| ------------------- | ----------- |
+| Rigid | 45.48% |
+| 300 kN m/rad | 45.58% |
+| 193 kN m/rad (`core`) | 45.64% |
+| 62 kN m/rad (`frame`) | 45.90% |
+
+### Chassis variants against BobSim
+
+Each column is one run. The two `core` runs and the two `frame` runs show
+the spread between runs of the same model.
+
+| Metric | Round 2 | `core` | `core` again | `frame` | `frame` again | BobSim |
+| ------ | -----: | -----: | -----: | -----: | -----: | -----: |
+| Step 15 m/s, yaw rate per handwheel angle (1/s) | 1.04 | 1.05 | 1.05 | 1.05 | 1.06 | 1.7 |
+| Step 15 m/s, lateral acceleration per handwheel angle (m/s^2) | 15.3 | 15.8 | 15.5 | 15.8 | 16 | 25.8 |
+| Step 15 m/s, yaw rise time (s) | 0.0634 | 0.0656 | 0.0645 | 0.0644 | 0.0658 | 0.0527 |
+| Step 15 m/s, lateral acceleration rise time (s) | 0.125 | 0.126 | 0.128 | 0.137 | 0.14 | 0.0359 |
+| Step 15 m/s, yaw overshoot (%) | 43.3 | 44.6 | 43.2 | 41 | 44.6 | 11.7 |
+| Step 15 m/s, lateral acceleration overshoot (%) | 27.8 | 29.6 | 27.4 | 27.8 | 29.7 | 21.3 |
+| Step 15 m/s, yaw peak time (s) | 0.167 | 0.152 | 0.152 | 0.147 | 0.152 | 0.0925 |
+| Step 20 m/s, yaw rate per handwheel angle (1/s) | 1.09 | 1.08 | 1.08 | 1.08 | 1.08 | - |
+| Step 20 m/s, yaw overshoot (%) | 64.5 | 63.8 | 67 | 43.9 | 46.2 | - |
+| Sine 1 Hz, yaw gain (1/s) | - | 1.43 | 1.43 | 1.43 | 1.43 | 1.71 |
+| Sine 1 Hz, lateral acceleration gain (m/s^2) | - | 19 | 19 | 19.1 | 19.1 | 27.1 |
+| Sine 1 Hz, yaw phase (deg) | - | -10.4 | -10.4 | -9.25 | -9.82 | -8.77 |
+| Sine 1 Hz, lateral acceleration phase (deg) | - | -22.8 | -22.9 | -21.6 | -22.1 | -0.185 |
+| Sine 0.5 Hz, yaw phase (deg) | - | 0.239 | 0.171 | 0.325 | 0.0442 | -4.52 |
+| Sine 0.5 Hz, lateral acceleration phase (deg) | - | -5.54 | -5.81 | -5.44 | -5.92 | 0.445 |
+| Steady 15 m/s, understeer gradient (deg/g) | -0.178 | -0.305 | - | -0.72 | - | 0.38 |
+| Steady 15 m/s, road-wheel gradient (deg/g) | 3.66 | 3.57 | - | 3.14 | - | 4.25 |
+| Steady 15 m/s, handwheel gradient (deg/g) | 33 | 31.7 | - | 31.2 | - | 17.4 |
+| Steady 15 m/s, highest lateral acceleration (m/s^2) | 10 | 10 | - | 10 | - | 9.93 |
+| Ramp 15 m/s, understeer gradient (deg/g) | - | -0.153 | - | -0.538 | - | 0.423 |
+| Ramp 15 m/s, handwheel gradient (deg/g) | - | 33.3 | - | 33.2 | - | 17.9 |
+| Ramp 15 m/s, highest lateral acceleration (m/s^2) | - | 16.4 | - | 17 | - | 12.2 |
+
+- The step steer and the sine steer at 15 m/s do not separate the
+  variants. The differences between them are smaller than the spread
+  between two runs of one model.
+- At 20 m/s the `frame` variant overshoots less: 44% and 46% yaw
+  overshoot, against 64% and 67% for the core. BobSim has no 20 m/s value
+  in its metrics.
+- The `core` variant is closer in steady state. Its understeer gradient is
+  -0.31 deg/g, against -0.72 deg/g for the frame, and BobSim gives
+  +0.38 deg/g.
+- The `frame` variant went unstable under full braking from 37 m/s, in
+  1 of 1 direct runs. It also went unstable after the full braking at the
+  end of a stress run, 3 times in 2 game sessions, and twice the game
+  stopped answering. The `core` variant and the round 2 box were stable
+  in 2 of 2 direct runs each. We did not find the cause.
+- In the game the `frame` variant gave 70 kN m/rad of torsion, and the
+  `core` 194 kN m/rad. At 27 m/s the wing mounts of the `frame` variant
+  moved 1.2 mm against a rigid fit of the frame. The target is under
+  0.5 mm. The `core` carries the wing load and the meshes itself and moved
+  0.03 mm.
+- So the `core` variant is the default. Use `--chassis frame` only to
+  compare.
+
+### Limits of BeamNG
+
+These results reach their limits at two places in BeamNG. The fixed
+physics step and the point-based tire set them, not the input data.
+
+- **Fixed physics step (2000 Hz).** The springs at a node may sum to at
+  most `m * 3500^2` N/m. The model must keep the `vehicle.yml` mass,
+  CG and inertia, so the node masses are fixed. This caps three results:
+    - The chassis torsion stays at 193 kN m/rad, not 300 kN m/rad. See
+      [Frame stiffness](#frame-stiffness). The effect on the lateral load
+      transfer is less than 0.5 percentage points.
+    - The front steer compliance stays near 50 mdeg/(N m). The upright
+      nodes weigh 0.35 kg to 0.7 kg, so their beams are near 1 MN/m. A
+      real upright is about 100 times stiffer.
+    - Light hub, tread and frame nodes went unstable: hub nodes of
+      0.03 kg, tread nodes of 0.075 kg, stiffer tire L-beams, and the
+      first frame chassis at 3849 rad/s.
+- **Point-based tire.** The tire is 16 rays of tread nodes about 80 mm
+  apart. More rays need lighter tread nodes, which the physics step does
+  not allow.
+    - The cornering stiffness hardly grows above 650 N, so the outer tire
+      in a turn gains little. This may be why the car oversteers slightly
+      in steady state: -0.31 deg/g, where BobSim gives +0.38 deg/g.
+    - The trail is 35% to 118% too long, so the aligning moment bends the
+      soft steering path more. The step-steer gains are about 38% low.
+    - The lateral acceleration builds slower than in BobSim: a rise time
+      of 0.13 s against 0.036 s, and a lag of 23 deg against 0 deg at
+      1 Hz. The yaw rate is close. A long tire relaxation length may
+      cause this. We did not measure it.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
   L-beams fit them, but the rear tires failed under wheelspin. See
   [Fit results](#fit-results).
-- **Steering gain** is about half the kinematic value at speed and at
-  rest. The causes are 3 and 4 above. Options: heavier upright nodes, if
+- **Steering gain** is about half the kinematic value: 49% at 15 m/s and
+  45% at rest. The causes are 3 and 4 above, and about a third of the
+  loss at speed is not explained. Options: heavier upright nodes, if
   vehicle modeling confirms a heavier unsprung mass, or a tire with more
   rays and heavier tread nodes.
-- **Torsional stiffness** is about 2/3 of the `vehicle.yml` value. The
-  pickup nodes carry the frame. Heavier pickups would allow stiffer
-  beams, but they leave the box no positive lateral inertia.
+- **Torsional stiffness** is 193 kN m/rad, about 2/3 of the `vehicle.yml`
+  value. It is a limit of the fixed physics step. See
+  [Frame stiffness](#frame-stiffness).
+- **Steady-state oversteer.** The understeer gradient is -0.31 deg/g, and
+  BobSim gives +0.38 deg/g. The node tire's cornering stiffness hardly
+  grows above 650 N. See [Limits of BeamNG](#limits-of-beamng).
+- **Lateral acceleration lag** after a step and in the sine steer. See
+  [Limits of BeamNG](#limits-of-beamng).
+- **The `frame` variant under full braking.** See
+  [Chassis variants against BobSim](#chassis-variants-against-bobsim).
 - **Yaw after a step steer** did not rise for seconds. The log was wrong.
   See [Yaw after a step steer](#yaw-after-a-step-steer).
 - **BeamNG.tech licence** for BeamNGpy, cameras and LiDAR.
@@ -783,6 +1016,19 @@ the MCP tool `run_lua_vehicle`:
 `return extensions.lhr__orion_runout.summary()`. The summary gives the
 peak-to-peak value and a zero-crossing frequency of each signal.
 
+`lua/vehicle/extensions/lhr_orion/chassis.lua` measures the torsional
+stiffness of the chassis in the game. Load it with
+`extensions.load("lhr_orion/chassis")`. Set the parking brake. Then
+`extensions.lhr__orion_chassis.startTorsion(1000, 1, 1.5)` pushes the
+front lower pickups up on one side and down on the other, and the rear
+pickups the other way. The couple is 1000 N m, it ramps in over 1 s and
+it holds for 1.5 s. The forces balance, so the wheel loads do not change.
+After 3 s, `return extensions.lhr__orion_chassis.torsionSummary()` gives
+the twist between the axle sections and the stiffness.
+`extensions.lhr__orion_chassis.shape(names)` returns node positions in
+the car's forward, left and up axes. Fit a rigid body to them to find how
+far a node moves against the chassis.
+
 ## Tests
 
 `make unit` in `simulation/` runs `beamng/tests/` with the other unit
@@ -794,19 +1040,26 @@ tests. They need no game. To run only these tests on the host, run
   points in the BeamNG frame. The wheel rates, motion ratios and preload
   are consistent. The JBeam names only nodes and groups that exist. The
   output is byte-identical between runs. Every node is inside the
-  stability budget, and the tire beams keep the tread and hub nodes inside
-  it. The load sensitivity is 1 at the nominal load share. The damper
-  cutoff and the sidewall cap stay in place. Linear statics (`generator/statics.py`) check the steer compliance, the
-  tie-rod pickup stiffness and the chassis torsion. The aero split and the
-  Ackermann angles equal BobLib's. The body meshes ride only on the box
-  nodes. The chassis section lists the heavy nodes that carry the sprung
-  mass.
+  stability budget, and the whole model rings below 3540 rad/s, in both
+  chassis variants. The tire beams keep the tread and hub nodes inside
+  their budget. The load sensitivity is 1 at the nominal load share. The
+  damper cutoff and the sidewall cap stay in place. Linear statics
+  (`generator/statics.py`) check the steer compliance, the rear toe under
+  side force, the tie-rod pickup stiffness and the chassis torsion of both
+  variants. The frame nodes are the merged frame graph, with no mechanism.
+  The pickups hang on frame nodes on all sides, the wings load the frame
+  at their mounts, and the payload box stays inside the frame. The corner
+  masses sit where the parts are. The aero split and the Ackermann angles
+  equal BobLib's. The body meshes ride only on the nodes that carry the
+  load. The chassis section lists the nodes that carry the sprung mass.
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
   alignment.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
 - `test_beamng_drive.py` and `test_beamng_compare.py`: the maneuver
   parameters, the MCP client with a fake transport, and the metrics. The
-  runner reads the chassis section and logs interval means.
+  runner reads the chassis section and logs interval means. The sine steer
+  matches the BobSim sweep, the runner knows every steer mode, and the
+  sine fit recovers a known gain and lag.
 - `test_beamng_tirerig.py`: the PAC2002 reference values and signs, the
   metrics of synthetic sweeps, and the rig vehicle. The rig has Orion's
   wheel options and front-left upright, and every node is inside the
