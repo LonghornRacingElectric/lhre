@@ -9,6 +9,8 @@ EXTENSION_PATH = "lhr_orion/maneuver"
 # extensions.lua maps "_" in a name to "/", so the folder lhr_orion needs "__".
 EXTENSION_NAME = "lhr__orion_maneuver"
 MANEUVER_DIR = "lhr_orion/maneuvers"
+VEHICLE_CONE = "lhr_fsae_cone"
+VEHICLE_CONE_CONFIG_DIR = "vehicles/lhr_fsae_cone/"
 
 
 class DriveError(RuntimeError):
@@ -101,6 +103,36 @@ class McpBackend(Backend):
     def fetch(self, path):
         return self._ge(f"return readFile({lua_string(path)}) or ''")
 
+    def place_cone(self, cone):
+        """Spawns a cone on the player vehicle's centre line, cone["ahead_m"] ahead. Returns its id and pose."""
+        text = self._ge(
+            "local v = be:getPlayerVehicle(0) "
+            "local p = v:getPosition() local d = v:getDirectionVector() d.z = 0 d:normalize() "
+            f"local pos = p + d * {float(cone['ahead_m'])!r} "
+            "local h = be:getSurfaceHeightBelow(vec3(pos.x, pos.y, pos.z + 2)) "
+            "if h and h > -1e6 then pos.z = h + 0.01 end "
+            f"local c = core_vehicles.spawnNewVehicle({lua_string(VEHICLE_CONE)}, {{pos = pos, "
+            "rot = quatFromDir(d, vec3(0, 0, 1)), autoEnterVehicle = false, "
+            f"config = {lua_string(VEHICLE_CONE_CONFIG_DIR + cone['config'] + '.pc')}}}) "
+            "be:enterVehicle(0, v) "
+            "return string.format('%d|%.4f|%.4f|%.4f|%.6f|%.6f', c:getID(), pos.x, pos.y, pos.z, d.x, d.y)"
+        )
+        parts = text.split("|")
+        if len(parts) != 6:
+            raise DriveError(f"the cone did not spawn: {text}")
+        cid, x, y, z, fx, fy = parts
+        return {"id": int(cid), "start": [float(x), float(y), float(z)], "forward": [float(fx), float(fy)]}
+
+    def remove_cone(self, cone):
+        """Deletes the cone and returns where it ended."""
+        text = self._ge(
+            f"local c = be:getObjectByID({int(cone['id'])}) if not c then return '' end "
+            "local p = c:getPosition() c:delete() "
+            "return string.format('%.4f|%.4f|%.4f', p.x, p.y, p.z)"
+        )
+        parts = text.split("|")
+        return [float(x) for x in parts] if len(parts) == 3 else None
+
     def instability(self, clear):
         """The game's count of instability events since the last clear."""
         try:
@@ -137,6 +169,28 @@ class BeamngpyBackend(Backend):
 
 def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5, start_timeout_s=20.0,
                  clock=time.monotonic, sleep=time.sleep):
+    cone = None
+    if params.get("cone"):
+        if not hasattr(backend, "place_cone"):
+            raise DriveError(f"{params['id']}: this backend cannot place a cone")
+        cone = backend.place_cone(params["cone"])
+    try:
+        return _run(backend, params, out_dir, dict(sidecar, cone=cone) if cone else sidecar, timeout_s, poll_s,
+                    start_timeout_s, clock, sleep)
+    finally:
+        if cone:
+            cone["end"] = backend.remove_cone(cone)
+            _record_cone(Path(out_dir) / f"{params['id']}.json", cone)
+
+
+def _record_cone(path, cone):
+    if path.is_file():
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["cone"] = cone
+        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def _run(backend, params, out_dir, sidecar, timeout_s, poll_s, start_timeout_s, clock, sleep):
     counter = getattr(backend, "instability", None)
     if counter:
         counter(True)

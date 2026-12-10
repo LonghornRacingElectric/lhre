@@ -105,8 +105,10 @@ end
 
 -- Each log row holds means over its interval, so content above half the log rate cannot alias.
 -- The steer angles are means too, so the step-response timing compares like with like.
+local contactIds = {}
+
 local function resetWindow()
-  run.acc = {n = 0, v = 0, vy = 0, r = 0, hw = 0, fl = 0, fr = 0, t0 = run.t,
+  run.acc = {n = 0, v = 0, vy = 0, r = 0, hw = 0, fl = 0, fr = 0, t0 = run.t, contacts = 0,
     h = {{n = 0, x = 0, y = 0, z = 0}, {n = 0, x = 0, y = 0, z = 0}}}
   for _, w in ipairs(run.wheelLog or {}) do
     w.sum, w.absmax, w.zmax, w.inv = 0, 0, -math.huge, 0
@@ -217,6 +219,12 @@ local function accumulate(fx, fy, fz, lx, ly, lz)
   -- Velocity means over the two halves give an acceleration with a triangle filter.
   local h = a.h[(run.t - a.t0) * 2 <= run.logDt and 1 or 2]
   h.n, h.x, h.y, h.z = h.n + 1, h.x + c.wx, h.y + c.wy, h.z + c.wz
+  if run.p.contact_log then
+    -- The objects that touch this vehicle in any step of the window. Other vehicles, such as cones, count.
+    table.clear(contactIds)
+    obj:getObjectCollisionIds(contactIds)
+    a.contacts = max(a.contacts, #contactIds)
+  end
 end
 
 local function motorState()
@@ -375,8 +383,8 @@ local function steerProfile(tm, dt, v, r)
   if mode == "ramp" then
     local ts = st.start_s or 0
     if tm < ts then return 0 end
-    local hw = (st.rate_degps or 0) * (tm - ts)
-    local cap = min(st.max_deg or run.maxHw, run.maxHw)
+    local hw = (st.rate_degps or (st.rate_lock_fraction or 0) * run.lock) * (tm - ts)
+    local cap = min(st.max_deg or (st.max_lock_fraction and st.max_lock_fraction * run.lock) or run.maxHw, run.maxHw)
     if abs(hw) >= cap then
       finish("done", "ramp reached its handwheel limit")
       return cap * (hw < 0 and -1 or 1)
@@ -424,6 +432,7 @@ local function logRow(tm)
     local ux, uy, uz = obj:getDirectionVectorUpXYZ()
     for _, x in ipairs(wheelColumns(a.n, ux, uy, uz, fx, fy, fz)) do row[#row + 1] = x end
   end
+  if run.p.contact_log then row[#row + 1] = a.contacts end
   run.csv:add(unpack(row))
   run.rows = run.rows + 1
   resetWindow()
@@ -569,6 +578,7 @@ local function start(params)
       for _, c in ipairs(WHEEL_COLUMNS) do columns[#columns + 1] = string.format(c, name) end
     end
   end
+  if params.contact_log then columns[#columns + 1] = "contacts" end
   run.csv = csvlib.newCSV(unpack(columns))
   run.steerFilter = INPUT_FILTERS[params.input_filter or "direct"]
   if not run.steerFilter then
@@ -618,6 +628,9 @@ local function start(params)
     controller.mainController.setGearboxMode('arcade')
   end
   input.event("parkingbrake", 0, FILTER_DIRECT)
+  -- The cockpit part holds the motor off until the ready-to-drive sequence. A test run skips that sequence.
+  local rtd = controller.getController("lhr_orion_rtd")
+  if rtd and rtd.skip then rtd.skip() end
   writeStatus("started")
   log('I', TAG, "maneuver " .. tostring(run.id) .. " started")
   return "started " .. tostring(run.id)

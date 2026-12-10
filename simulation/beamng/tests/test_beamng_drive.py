@@ -184,6 +184,12 @@ class FakeGame:
             code = args["code"]
             if "getCurrentLevelIdentifier" in code:
                 return f"{self.level}|{self.vehicle}"
+            if "spawnNewVehicle" in code:
+                self.cone_code = code
+                return "42|10.0000|0.0000|0.0100|1.000000|0.000000"
+            if "getObjectByID(42)" in code:
+                self.cone_removed = True
+                return "35.0000|1.0000|0.0000"
             path = decode_long_string(re.search(r"readFile\((.*)\) or ''", code).group(1))
             if path.endswith(".status.json"):
                 self.polls += 1
@@ -501,7 +507,7 @@ def test_cli_rejects_radius_outside_steady_state():
 def test_abuse_suite_covers_braking_lock_steps_power_in_a_corner_and_launch():
     runs = maneuvers.abuse()
     ids = [r.id for r in runs]
-    assert len(ids) == len(set(ids)) == 14
+    assert len(ids) == len(set(ids)) == 18
     for speed in ("27", "37"):
         for pct in (0, 30, 100):
             assert f"abuse-brake-{speed}mps-steer{pct}" in ids
@@ -518,8 +524,23 @@ def test_abuse_suite_covers_braking_lock_steps_power_in_a_corner_and_launch():
     assert brake["speed"]["target_mps"] == 27.0
     corner = next(r for r in runs if r.id == "abuse-corner-power-22mps").params
     assert corner["yaw_check"] is True and corner["pedals"][0]["t_s"] == maneuvers.ABUSE_CORNER_POWER_S
+    half = next(r for r in runs if r.id == "abuse-corner-halfpower-22mps").params
+    assert half["yaw_check"] is True and half["pedals"] == [dict(corner["pedals"][0], throttle=0.5)]
+    assert half["steer"] == corner["steer"]
     launch = next(r for r in runs if r.id == "abuse-launch-lock").params
     assert launch["throttle_mode"] == "full" and launch["steer"]["lock_fraction"] == 1.0
+    for speed in ("22", "27"):
+        tighten = next(r for r in runs if r.id == f"abuse-tighten-{speed}mps").params
+        assert tighten["speed"]["target_mps"] == float(speed) and tighten["pedals"] == []
+        st = tighten["steer"]
+        assert st["mode"] == "ramp" and st["max_lock_fraction"] == 0.5
+        assert st["rate_lock_fraction"] * maneuvers.ABUSE_TIGHTEN_RAMP_S == pytest.approx(0.5)
+        assert tighten["duration_s"] > maneuvers.ABUSE_TIGHTEN_RAMP_S + st["start_s"]
+    cone = next(r for r in runs if r.id == "abuse-cone-nose").params
+    assert cone["steer"] == {"mode": "none"} and cone["contact_log"] is True
+    assert cone["cone"] == {"ahead_m": maneuvers.ABUSE_CONE_AHEAD_M, "config": "orange_small"}
+    # The car reaches the cone inside the run at the held speed.
+    assert cone["speed"]["target_mps"] * cone["duration_s"] > maneuvers.ABUSE_CONE_AHEAD_M
 
 
 def test_abuse_only_picks_runs_and_rejects_unknown_ids():
@@ -530,7 +551,8 @@ def test_abuse_only_picks_runs_and_rejects_unknown_ids():
 
 def test_lua_runner_knows_the_abuse_parameters():
     lua = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "maneuver.lua").read_text(encoding="utf-8")
-    for key in ("p.pedals", "params.input_filter", "params.wheel_log", "st.lock_fraction"):
+    for key in ("p.pedals", "params.input_filter", "params.wheel_log", "st.lock_fraction", "st.rate_lock_fraction",
+                "st.max_lock_fraction", "params.contact_log", "getObjectCollisionIds", "lhr_orion_rtd"):
         assert key in lua, key
     for name in ("direct", "keyboard"):
         assert f"{name} = FILTER_" in lua, name
@@ -635,3 +657,81 @@ def test_cli_abuse_keeps_going_after_a_failed_run(tmp_path, monkeypatch):
     code = cli.main(["abuse", "--only", "abuse-launch-lock", "--only", "abuse-brake-27mps-steer0", "--out", str(tmp_path)],
                     backend_factory=lambda args: Backend(), stdout=io.StringIO())
     assert code == 1 and len(seen) == 2
+
+
+def test_abuse_check_counts_shake_during_a_smooth_ramp():
+    # A tightening turn moves the handwheel all the time. The shake still counts because the handwheel is smooth.
+    rows = abuse_rows(steer=lambda t, w: 0.5 * t + (5.0 * math.sin(2 * math.pi * 15 * t) if w == "FL" and t > 2 else 0.0))
+    for r in rows:
+        r["handwheel_deg"] = 7.5 * r["t_s"]
+    res = abuse.evaluate(rows, abuse_record(), 33.6)
+    assert any("FL shook" in f for f in res["failures"]), res["failures"]
+    calm = abuse_rows(steer=lambda t, w: 0.5 * t)
+    for r in calm:
+        r["handwheel_deg"] = 7.5 * r["t_s"]
+    assert abuse.evaluate(calm, abuse_record(), 33.6)["pass"]
+
+
+def cone_rows(contact_x):
+    rows = abuse_rows()
+    for r in rows:
+        r["x_m"], r["y_m"] = 15.0 * r["t_s"], 0.0
+        r["contacts"] = 1 if r["x_m"] >= contact_x else 0
+    return rows
+
+
+def cone_record(**cone):
+    record = abuse_record(cone={"ahead_m": 60.0, "config": "orange_small"})
+    record["cone"] = dict({"start": [30.0, 0.0, 0.0], "forward": [1.0, 0.0], "end": [40.0, 0.0, 0.0]}, **cone)
+    record["nose_reach_m"] = 1.8
+    return record
+
+
+def test_cone_check_wants_the_nose_to_touch_the_cone_first():
+    good = abuse.evaluate(cone_rows(28.1), cone_record(), 33.6)
+    assert good["pass"], good["failures"]
+    assert good["cone_gap_m"] == pytest.approx(1.8, abs=0.01) and good["cone_moved_m"] == pytest.approx(10.0)
+    late = abuse.evaluate(cone_rows(29.0), cone_record(), 33.6)
+    assert any("inside the nose" in f for f in late["failures"]), late["failures"]
+    missed = abuse.evaluate(cone_rows(99.0), cone_record(), 33.6)
+    assert any("never touched" in f for f in missed["failures"])
+
+
+def test_nose_reach_is_the_shell_front_ahead_of_the_vehicle_position():
+    from beamng.generator import build as b
+    from beamng.generator.model import load_car
+    front = b.shell_boxes()["nose"]["max"][0]
+    assert abuse.nose_reach_m() == pytest.approx(front - float(load_car().sprung.cg[0]))
+
+
+def test_run_maneuver_places_the_cone_and_records_where_it_ended(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(1))
+    backend = make_backend(game, clock)
+    params = maneuvers.abuse(only=["abuse-cone-nose"])[0].params
+    be.run_maneuver(backend, params, tmp_path, {"maneuver": "abuse"}, clock=clock, sleep=clock.sleep)
+    assert "lhr_fsae_cone" in game.cone_code and "orange_small.pc" in game.cone_code and "* 60.0" in game.cone_code
+    assert game.cone_removed
+    record = json.loads((tmp_path / "abuse-cone-nose.json").read_text(encoding="utf-8"))
+    assert record["cone"] == {"id": 42, "start": [10.0, 0.0, 0.01], "forward": [1.0, 0.0], "end": [35.0, 1.0, 0.0]}
+
+
+def test_run_maneuver_removes_the_cone_after_a_failed_run(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(1, state="failed"))
+    backend = make_backend(game, clock)
+    params = maneuvers.abuse(only=["abuse-cone-nose"])[0].params
+    with pytest.raises(be.DriveError):
+        be.run_maneuver(backend, params, tmp_path, {"maneuver": "abuse"}, clock=clock, sleep=clock.sleep)
+    assert game.cone_removed
+    assert json.loads((tmp_path / "abuse-cone-nose.json").read_text(encoding="utf-8"))["cone"]["end"] == [35.0, 1.0, 0.0]
+
+
+def test_yaw_ripple_measures_a_steady_oscillation_under_power():
+    pedals = [{"t_s": 1.0, "throttle": 1.0, "brake": 0.0}]
+    ripple = abuse.evaluate(abuse_rows(yaw=lambda t: 0.3 + 0.02 * math.sin(2 * math.pi * 2.7 * t)),
+                            abuse_record(pedals=pedals, yaw_check=True), 33.6)
+    calm = abuse.evaluate(abuse_rows(yaw=lambda t: 0.3), abuse_record(pedals=pedals, yaw_check=True), 33.6)
+    # A sine of amplitude a has an RMS of a / sqrt(2). The 0.5 s mean takes a little of it.
+    assert ripple["yaw_ripple_radps"] == pytest.approx(0.02 / math.sqrt(2), rel=0.15)
+    assert calm["yaw_ripple_radps"] == pytest.approx(0.0, abs=1e-9)

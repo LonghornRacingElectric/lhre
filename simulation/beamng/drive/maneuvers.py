@@ -241,6 +241,14 @@ ABUSE_STEER_RISE_S = 0.1
 ABUSE_CORNER_SPEED_MPS = 22.0
 ABUSE_CORNER_LOCK_FRACTION = 0.1
 ABUSE_CORNER_POWER_S = 4.0
+# A tightening turn: the handwheel turns smoothly to half lock in 8 s at a held speed, past the grip limit.
+ABUSE_TIGHTEN_SPEEDS_MPS = (22.0, 27.0)
+ABUSE_TIGHTEN_LOCK_FRACTION = 0.5
+ABUSE_TIGHTEN_RAMP_S = 8.0
+# A cone on the centre line, far enough ahead that the car hits it at the held speed.
+ABUSE_CONE_SPEED_MPS = 15.0
+ABUSE_CONE_AHEAD_M = 60.0
+ABUSE_CONE_CONFIG = "orange_small"
 
 
 def _abuse_run(run_id, speed, lock_fraction, pedals, duration_s, log_hz, settle_s, input_filter="direct",
@@ -273,8 +281,24 @@ def abuse(log_hz=100.0, settle_s=1.0, only=()):
     runs.append(_abuse_run(f"abuse-corner-power-{ABUSE_CORNER_SPEED_MPS:g}mps", ABUSE_CORNER_SPEED_MPS,
                            ABUSE_CORNER_LOCK_FRACTION, power, ABUSE_CORNER_POWER_S + 3.0, log_hz, settle_s,
                            steer_start_s=0.0, rise_s=1.0, yaw_check=True))
+    # Half pedal, as a player on a pad or a pedal often gives. The VCU pedal curve matters here, not at full pedal.
+    half = [{"t_s": ABUSE_CORNER_POWER_S, "throttle": 0.5, "brake": 0.0}]
+    runs.append(_abuse_run(f"abuse-corner-halfpower-{ABUSE_CORNER_SPEED_MPS:g}mps", ABUSE_CORNER_SPEED_MPS,
+                           ABUSE_CORNER_LOCK_FRACTION, half, ABUSE_CORNER_POWER_S + 3.0, log_hz, settle_s,
+                           steer_start_s=0.0, rise_s=1.0, yaw_check=True))
     runs.append(_abuse_run("abuse-launch-lock", 0.0, 1.0, [], 4.0, log_hz, settle_s, steer_start_s=0.0,
                            full_throttle=True))
+    for speed in ABUSE_TIGHTEN_SPEEDS_MPS:
+        run = _abuse_run(f"abuse-tighten-{speed:g}mps", speed, 0.0, [], ABUSE_TIGHTEN_RAMP_S + 2.0, log_hz, settle_s)
+        run.params["steer"] = {"mode": "ramp", "start_s": ABUSE_EVENT_S,
+                               "rate_lock_fraction": ABUSE_TIGHTEN_LOCK_FRACTION / ABUSE_TIGHTEN_RAMP_S,
+                               "max_lock_fraction": ABUSE_TIGHTEN_LOCK_FRACTION}
+        runs.append(run)
+    cone = _abuse_run("abuse-cone-nose", ABUSE_CONE_SPEED_MPS, 0.0, [], 6.0, log_hz, settle_s)
+    cone.params["steer"] = {"mode": "none"}
+    cone.params["cone"] = {"ahead_m": ABUSE_CONE_AHEAD_M, "config": ABUSE_CONE_CONFIG}
+    cone.params["contact_log"] = True
+    runs.append(cone)
     # The game's keyboard filter limits the steering rate and the lock at speed, as a player on keys has it.
     for run in list(runs):
         if run.id in ("abuse-brake-27mps-steer100", "abuse-lock-22mps-throttle0", "abuse-lock-22mps-throttle100",
