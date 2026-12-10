@@ -1,7 +1,9 @@
 # coverage.py settings for `make unit COVERAGE=1` (CI's report, see
 # README.md). Measures lhre's own tools, not BobSim.
 [run]
-source = tools
+source =
+    tools
+    beamng
 parallel = true
 # The tests run most tools as subprocesses.
 patch = subprocess

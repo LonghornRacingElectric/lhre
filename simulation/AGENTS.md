@@ -47,6 +47,9 @@ outside the repo, write the rule and its reason in the study `README.md`.
   [BobDyn/BobSim](https://github.com/BobDyn/BobSim), then bump the pin.
 - Do not copy BobSim code into this repo. BobSim is GPL-3.0 and lhre is MIT.
   Import BobSim instead.
+- `beamng/` is the one GPL-3.0 folder
+  ([ADR-040](../docs/architecture/040-gpl-beamng-folder.md)). Code in it may
+  adapt BobSim code. Do not import `beamng` from code outside it.
 - Do not edit Modelica `.mo` files with regular expressions. Change
   `vehicle.yml`.
 - A study is `README.md`, `study.yml` and `run.py`. Make one with

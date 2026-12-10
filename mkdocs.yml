@@ -120,6 +120,7 @@ nav:
       - BobSim: simulation/docs/bobsim.md
       - FMU Artifact: simulation/docs/fmu.md
       - Simulation Tools: simulation/tools/README.md
+      - BeamNG Model: simulation/beamng/README.md
       - Skills:
           - Add a Study: simulation/docs/skills/add-study/SKILL.md
           - Run a BobSim Target: simulation/docs/skills/run-bobsim-target/SKILL.md

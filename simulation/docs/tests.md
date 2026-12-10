@@ -6,11 +6,12 @@ before you finish.
 | Target | What it checks | Time |
 | ------ | -------------- | ---- |
 | `make smoke` | BobSim loads `vehicle/vehicle.yml` and its tires. It checks loading only. It does not check physics. | about 6 s |
-| `make unit` | `pytest` runs the files in `tests/` and one BobSim test. Then the target checks that `bobsim/` has no local changes. | about 31 s |
+| `make unit` | `pytest` runs the files in `tests/` and `beamng/tests/`, and one BobSim test. Then the target checks that `bobsim/` has no local changes. | about 31 s |
 | `make test` | `make smoke`, then `make unit`. | about 40 s |
 
 The times are from a Windows laptop with Docker Desktop, BobSim `fe03bab`.
-The BobSim test takes about 6 s of `make unit`.
+The BobSim test takes about 6 s of `make unit`. The `beamng/tests/` files
+took about 7 s on the host. We did not time them in the container.
 
 ## What the tests check
 
@@ -54,6 +55,11 @@ The BobSim test takes about 6 s of `make unit`.
   sign fails.
 - `test_parallel.py`: `STUDY_WORKERS` and the CPU count set the worker
   count, and `map_cases` keeps the case order, serial or in a pool.
+- `beamng/tests/`: the BeamNG model of Orion. The generator keeps the mass,
+  CG, inertia and pickup points of `vehicle/vehicle.yml`, and the JBeam
+  names only nodes that exist. The mesh converter, the Blender-scene rules,
+  the drive scripts and the BobSim comparison run without the game. See
+  [the BeamNG README](../beamng/README.md#tests).
 
 The anti tests check a model against an oracle. They do not validate the
 car. See [anti-paths.md](anti-paths.md).
