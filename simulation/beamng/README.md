@@ -23,14 +23,14 @@ The rest of lhre is MIT
 
 | Path | What it does |
 | ---- | ------------ |
-| `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder. `generator/data/orion_vcu.json` has the competition motor limits |
+| `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder. `generator/data/orion_vcu.json` has the competition motor limits and pedal path. `generator/data/orion_shell.json` has the bodywork boxes |
 | `generator/cockpit.py` | The cockpit part: steering wheel prop, dash screen, lights and the RTD sequence. `generator/cockpit_logic.py` is its firmware reference model |
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
 | `mesh/livery.py`, `mesh/livery_art.py` | The livery UV set, the skin files and the skin textures. See [Livery skins](#livery-skins) |
 | `livery/` | The livery panel map `panels.json` and the frame powder coat source `frame_colour.json` |
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
-| `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout, tire rig, cockpit |
+| `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, wheel runout, tire rig, cockpit |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
 | `drive/` | Scripted maneuvers through the game's MCP server. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
@@ -65,7 +65,9 @@ python -m beamng.generator pack --out <mod>  # optional: a zip next to <mod>
 The mod is generated. Do not commit it.
 
 - `--no-meshes` writes no flexbodies, for a physics-only car.
-- `--mu-scale` scales the tire friction.
+- `--mu-scale` scales the tire friction. The default is 1.0, the grip of
+  the BobSim comparison. See **Tires** in
+  [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml).
 - `--report <file>` writes the derived numbers as JSON.
 - `--chassis core` (the default) or `--chassis frame` sets what carries
   the sprung mass. See [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml).
@@ -143,6 +145,17 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   road-wheel angle of 0.55 rad, the lock in the autonomy vehicle file. The
   handwheel lock of 120.8 deg comes from the rack travel per turn. The
   steering ratio near centre is 4.1 to 1, as in BobSim.
+- **Steering dampers.** A real rack, column and driver's hands damp the
+  steering. The game's beams have no friction, and the light upright nodes
+  cannot take much beam damping in the explicit step. So damping-only
+  torsion bars about each kingpin stand in for them, on all four
+  corners. Each bar runs from the tie-rod inner pickup across the kingpin
+  to one upright node: the two axle nodes, the tie-rod end and the back
+  node. Each bar adds 0.4 of m / dt of damping at its node, where m is
+  the node mass and dt the 0.5 ms step. That gives 15.2 N m s/rad about
+  each front kingpin and 13.3 N m s/rad about each rear one. A front wheel
+  in the air has a steer mode of about 14 Hz. The bars give it a damping
+  ratio of about 0.6. Without them, only the 5% beam damping held it.
 - **Steer stops.** A rack has end stops. A bounded beam from each front
   tie-rod end to the lower rear inner pickup stands in for them. It is
   slack from the outer lock to the inner lock, and it holds from 0.5 deg
@@ -166,8 +179,22 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   0.1 kg and the hub nodes 0.055 kg, so a wheel is 4.96 kg with a spin
   inertia of 0.16 kg m^2. With 0.03 kg hub nodes the car exploded under
   full-throttle wheelspin, so the hub mass stays.
+- **Grip level.** The default is the raw TTC fit: the `.tir` has
+  `LMUY = LMUX = 1`, and `--mu-scale` is 1.0. The BobSim comparison runs
+  at the same grip. BobSim copies `LMUY` and `LMUX` from the `.tir`, and
+  no comparison config, `vehicle.yml` or `bundle.yml` scales them. The
+  generator also multiplies the friction by the `.tir`'s `LMUY`, so the
+  two stay equal if the file changes.
+    - In the game, the tuning menu has a "Tire grip scale" under Wheels,
+      100% by default. It multiplies the tire friction without a rebuild.
+    - The "Road grip (0.623)" configuration sets it to 62.3%. That is the
+      team's road scale. Abishek Rathnakumar correlated 0.6225 to the
+      skidpad lap time, and `simulation/studies/front-ackermann/study.yml`
+      records it. It is unreviewed and not validated.
+    - Use 100% for any comparison with BobSim.
 - **Powertrain.** An electric motor, a limited-slip differential and two
-  half shafts. The motor limits are those of competition Orion, not the
+  half shafts. A controller, `lua/vehicle/controller/lhr_orion/vcu_pedal.lua`,
+  stands in for the VCU pedal path (see **Pedal** below). The motor limits are those of competition Orion, not the
   220 N m, 80 kW and 6500 rpm motor in `vehicle.yml`. They come from
   `generator/data/orion_vcu.json`, which names its sources:
     - The torque against motor speed is the default and autocross map of
@@ -197,6 +224,22 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
       turned 1 deg.
     - The 12/8 drive-day branch (half torque, linear pedal map) is a
       temporary setting for new drivers. The model does not use it.
+- **Pedal.** The game's electric motor reads its throttle as a power
+  request. At low speed, a part throttle then gives the full torque. The
+  VCU asks for the torque map times a pedal fraction instead. The `vcu_pedal`
+  controller copies the competition VCU (`lhre-2026` commit `b513a5a`).
+  It sets the motor's `torqueCoef` to that fraction every physics step.
+  The data is in `generator/data/orion_vcu.json`:
+    1. `APPS.c` filters the pedal travel with an exponential moving
+       average, `pedal_ema_alpha` = 0.35, once per VCU loop.
+    2. `app_freertos.c` sleeps `CONTROL_LOOP_PERIOD_MS` = 3 ms after each
+       loop, so the filter time constant is about 7 ms.
+    3. `apply_deadzone` maps a travel of 0.09 to 0.74 onto 0 to 1.
+    4. `TorqueMap.c` applies `pedal_map` (a straight line at competition)
+       and raises the result to `pedal_curve_exponent` = 1.5.
+  At 30% pedal the fraction is 0.18 of the map torque at any speed. From
+  74% pedal it is 1. Traction control is off at competition
+  (`traction_control.enabled = false`), so the model has none.
 - **Differential.** The `vehicle.yml` preload and lock fractions. BobLib's
   clutch holds `preload + fraction * |T_in| / 2`. The game's LSD holds
   `lsdPreload + lsdLockCoef * |T_in|`. So `lsdLockCoef` and
@@ -213,8 +256,27 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   wheel winds up 0.01 rad, not 0.1 rad.
 - **Collision triangles.** The frame triangles have zero `dragCoef`,
   `liftCoef` and `skinDragCoef`. The game gives each triangle drag and
-  lift unless they are zero, and the aero map already gives all of it. A
-  later bodywork shell needs the same zeros.
+  lift unless they are zero, and the aero map already gives all of it.
+- **Bodywork shell.** Six boxes stand in for the nose, the front wing, the
+  two sidepods, the undertray and the rear wing, so that cones and other
+  cars hit the bodywork and not only the frame.
+    - `generator/data/orion_shell.json` gives each box from the 1st to the
+      99th percentile of the body mesh vertices in its region. The mesh is
+      `body.glb` of the A+ Blender scene build, which stays outside the
+      repo.
+    - Each box corner is a 5 g node. Its 7 box beams and 3 mounts to the
+      nearest carrier nodes sum to m times (2400 rad/s)^2, well below
+      the stability cap. The shell is soft: a cone pushes it in by a few
+      cm.
+    - The payload box gives the shell's mass, so total mass, CG and sprung
+      inertia stay exact. The shell's 0.24 kg sits up to 1.9 m from the
+      CG. The payload box gives up that inertia, so the core's torsional
+      stiffness falls from 185 to 184 kN m/rad.
+    - The shell triangles have zero drag and lift, as the frame triangles
+      do. The shell nodes do not touch the ground.
+    - Only the `core` chassis has the shell. The `frame` variant's payload
+      box is 21 mm wide on each side of its CG. The shell's lateral
+      inertia out at the wing tips does not fit in it.
 - **Aero.** Constant drag and lift coefficients from the BobSim aero map at
   the design pose. A Lua controller puts the forces on the frame nodes at
   the front and rear wing mounts. In the `core` variant those light frame
@@ -273,9 +335,12 @@ follows the nodes to infinity, and you see the map from below.
 | Tire cornering stiffness | 3% low at 300 N, 34% low at 650 N, 49% low at 1100 N (tire rig) | PAC2002 |
 | Tire pneumatic trail | 35 mm at 300 N to 59 mm at 1100 N (tire rig) | 16 mm to 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
-| Chassis torsional stiffness | 185 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
+| Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
 | Steering compliance | 53 mdeg/(N m) at the front wheel, 22.5 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
 | Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
+| Steering damping and friction | Damping-only torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. No friction | Rack and column friction and damping, and the driver's hands |
+| Bodywork | Six soft boxes with 5 g corners, from the body mesh | Carbon nose, wings, sidepods and undertray |
+| Pedal | The competition VCU filter, deadzone and curve, in a Lua controller at physics rate | The VCU at a 3 ms loop |
 | Frame | 40 nodes and 83 axial beams, with beams across the joints for bending | Welded steel tubes |
 | Tire aligning moment | About 6 N m per m/s^2 of lateral acceleration on each front wheel, measured from the tie-rod force | About 3 N m from the PAC2002 trail of 31 mm plus the 12 mm mechanical trail |
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
@@ -387,14 +452,22 @@ That is long enough to reach the inverter speed clamp.
 
 `abuse` drives the car as a player does, which BobSim's evaluations do
 not. Run it after every change to the suspension, steering, brakes or
-powertrain of the generator, and put its summary in the PR. It has 14
+powertrain of the generator, and put its summary in the PR. It has 18
 runs:
 
 - Full brake from 27 m/s and 37 m/s, with a 0.1 s steer step to 0%, 30%
   and 100% of the lock at the same time.
 - A 0.1 s steer step to full lock at 22 m/s, at 0% and 100% throttle.
-- A steady corner at 22 m/s with 10% of the lock, then full throttle.
+- A steady corner at 22 m/s with 10% of the lock, then full throttle. A
+  second run gives half throttle, where the VCU pedal curve matters.
 - Full throttle from rest at full lock.
+- A tightening turn at 22 m/s and at 27 m/s. The speed holds, and the
+  handwheel turns smoothly to half lock in 8 s, past the grip limit.
+- A straight run at 5 m/s into a small orange cone 30 m ahead, which
+  the backend places on the car's centre line and removes after the run.
+  The cone watcher sees the cone once per game frame, so the run is
+  slow. At 5 m/s the car moves 1.5 cm in a 3 ms frame and 17 cm in a
+  33 ms frame.
 - Four of these again through the game's keyboard steering filter, as a
   player on keys has it: the full brake at 27 m/s with full lock, both
   lock steps and the corner with power.
@@ -412,12 +485,25 @@ It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
 - No front wheel turns more than the outer lock (33.6 deg) plus 3 deg,
   and no rear wheel more than 3 deg.
 - No wheel shakes more than 2 deg about its 0.25 s moving mean while the
-  handwheel holds still.
+  handwheel stays within 2 deg of its own 0.25 s moving mean. A hold and
+  a smooth ramp both count. A fast step does not, because the wheel
+  follows the step.
 - No upright turns inside out, and the game logs no instability.
 - No wheel centre rises more than 15 mm above its height before the
   event.
 - After the power step in the corner, the yaw-rate swing one cycle later
   is at most 30% of the first swing.
+- In the cone run, the car touches the cone before the cone is 0.1 m
+  inside the front of the shell. A game engine extension,
+  `lua/ge/extensions/lhr_orion/conewatch.lua`, compares the cone and car
+  positions in each frame. In the first frame in which the cone has moved
+  2 cm, the cone is against the car. The check takes the distance from
+  the vehicle position to the cone's axis in that frame, and compares it
+  with the shell's reach ahead of the vehicle position. The cone's axis
+  is the centre of its bounding box. Its ref node is a base corner, up to
+  0.16 m off the axis. The vehicle-side list of
+  touching objects (`obj:getObjectCollisionIds`) stayed empty for the
+  cone, so the runner does not use it.
 
 ## Compare with BobSim
 
@@ -1528,6 +1614,218 @@ has more steady-state oversteer than in round 3: -0.88 deg/g against
 steer compliance went from 21.6 to 22.5 mdeg/(N m), and a softer rear toe
 gives oversteer.
 
+## Round 5 results
+
+Gray drove the round 4 model and found it much better. Four problems
+remained, and Gray approved a bodywork shell:
+
+1. In a tightening turn at 22 to 27 m/s (50 to 60 mph), the inside front
+   wheel turned and shook violently first.
+2. From rest at full lock and full throttle, all four wheels flapped and
+   turned.
+3. Power through a turn, even a mild one, made the car yaw from side to
+   side.
+4. Round 4 gave more steady-state oversteer than round 3.
+
+We ran the [abuse runs](#abuse-runs) on `smallgrid` in BeamNG.drive
+0.40.6 with `--no-meshes`. "Before" is the round 4 model (`62c1cae0`),
+and the new runs ran on it with the round 5 runner.
+
+### Steering dampers
+
+The new tightening-turn runs showed the problem. At the grip limit the
+inside front wheel lifts by 30 mm. With no tire load, only the 5% beam
+damping holds its steer mode, which is about 14 Hz in the air. At 22 m/s
+the wheel turns at 17 Hz, above that mode. The wheel shook by 12 to 17
+deg before the change.
+
+- The damping-only torsion bars about each kingpin (see **Steering
+  dampers** above) give that mode a damping ratio of about 0.6.
+- 0.4 of m / dt at each arm node is the most that the explicit step
+  holds. With 0.6, the game logged an instability in each of 4 runs, and 3
+  of them broke the car.
+- Moving 1 kg from the sprung body into each upright (Gray's fallback)
+  made the steering 15% to 22% stiffer in statics. In the game the abuse
+  results moved by about as much as between two runs of one model, in
+  both directions. So the model keeps the `vehicle.yml` unsprung mass.
+  The knob, `UPRIGHT_EXTRA_KG` in `generator/build.py`, stays at 0. A
+  test checks that the knob keeps the total mass and CG.
+- The tie-rod hydro keeps its 5% damping. Only 14% of the front steer
+  compliance is in the tie rod, so more damping there does not reach the
+  steer mode.
+- The model has no steering friction. The JBeam beams, hydros and
+  torsion bars have damping but no friction setting.
+- The inside wheel's toe in statics: side force at the contact patch
+  turns a front wheel by 3.1 deg per kN (round 3: 3.0), and a rear wheel
+  by 0.39 deg per kN (round 3: 0.58). Drive force at the wheel centre
+  toes a front wheel in by 3.0 deg per kN and a rear wheel by 1.2 deg
+  per kN. Of the
+  front steer compliance, the upright beams hold 56% of the energy, the
+  frame section 14%, the tie-rod hydro 14% and the links 12%. The upright
+  beams are at the node budget, so the compliance cannot fall without
+  heavier upright nodes.
+
+### Power in a corner
+
+The VCU pedal path (see **Pedal** above) is now in the model. A yaw
+ripple of about 3 Hz stays under full power. We measured the RMS of the
+yaw rate about its 0.5 s mean, from 1 s to 3 s after the power step, in
+the 22 m/s corner:
+
+| Variant | Full throttle (rad/s) | Full throttle, keyboard (rad/s) | Half throttle (rad/s) |
+| ------- | ---: | ---: | ---: |
+| Round 4 | 0.017 | 0.021 | - |
+| Round 5, two runs | 0.017, 0.016 | 0.015, 0.017 | 0.003, 0.002 |
+| Round 5, open differential | 0.018 | 0.024 | 0.005 |
+| Round 5, no VCU pedal path | 0.013 | 0.022 | 0.004 |
+| Round 5, no rear steering dampers | 0.014 | 0.016 | 0.003 |
+| Round 5, 1 kg more in each upright | 0.013 | 0.018 | - |
+
+- The LSD does not cause the ripple. With an open differential it is the
+  same or larger, and the yaw swings by 0.30 rad/s after the power step.
+- The VCU pedal path does not cause the ripple. After a full-pedal step,
+  the filtered travel passes 74%, which is full torque, in 12 ms. Below
+  about half pedal the path gives less torque than the game's own
+  throttle, which asks for a fraction of the power. At 30% pedal it gives
+  18% of the available torque.
+- At half pedal the ripple is a fifth of that at full pedal, and the run
+  passes every limit.
+- The rear toe moves by 0.65 deg peak to peak under full power. Drive
+  force at the axle toes the rear wheel in by 1.2 deg per kN (statics),
+  and the steering path is limited by the node budget. We think this rear
+  compliance steer, with the rear tires near their combined grip limit,
+  makes the ripple. Neither the rear dampers nor 1 kg more in each
+  upright changed it.
+
+### The round 4 oversteer
+
+We ran the steady state at 15 m/s on the round 4 model, then changed one
+round 4 change back at a time. The road-wheel understeer gradient has a
+large spread from run to run: the same model gave -0.88 and -1.40 deg/g,
+with the same handwheel angle and lateral acceleration in each hold. The
+handwheel and sideslip gradients repeat within 0.2%, so the table uses
+them.
+
+| Variant | Handwheel gradient (deg/g) | Sideslip gradient (deg/g) |
+| ------- | ---: | ---: |
+| Round 3 | 31.7 | -1.62 |
+| Round 4, two runs | 27.6, 27.6 | -1.75, -1.73 |
+| Round 4 with the round 3 LSD coefficients | 32.2 | -1.50 |
+| Round 4 without the wishbone pivot links | 25.9 | -1.93 |
+| Round 4 with the brake and drive arm on the tie-rod end | 27.6 | -1.74 |
+| Round 4 with the round 3 upright split | 28.6 | -1.73 |
+| BobSim | 17.4 | 0.53 |
+
+- The LSD change caused it. Round 3 had twice BobLib's locking.
+- The round 4 LSD is right. BobLib's `Differential1D` puts a clutch of
+  capacity `preloadTorque + lockingFraction * |T_in| / 2` between the two
+  outputs, after the final drive. The game's LSD puts
+  `lsdPreload + lsdLockCoef * |T_in|` there, also after the final drive.
+  So the model keeps half the `vehicle.yml` fractions.
+- The extra locking hid part of the oversteer that the node tire gives.
+  The rear tires carry more load than the front, and the node tire's
+  cornering stiffness is 34% low at 650 N and 49% low at 1100 N (see
+  [Fit results](#fit-results)). That is the cause that remains.
+
+### Grip level
+
+BeamNG and the BobSim comparison run at the same grip, the raw TTC fit.
+See **Grip level** above. The ramp-steer row of 16.4 against 12.2 m/s^2
+in round 3 is not a grip difference. BobSim's 15 m/s ramp calls
+`terminate()` 7 s into the ramp, from its linearity check (20%
+nonlinearity) or its tire-lift check (75 N). Both are on in the config.
+The BeamNG ramp runs to 18 m/s^2.
+
+### Bodywork shell
+
+The shell is in **Bodywork shell** above. We ran the cone run twice at
+5 m/s, and the game logged no instability. The second run shows that the
+nose touched the cone first.
+
+- In the second run, the cone was at rest with its axis 1.84 m ahead of
+  the vehicle position. One frame later (33 ms), it had moved 0.11 m and
+  was 1.78 m ahead. So the first contact was 1.78 to 1.84 m ahead.
+- The nose front is 1.875 m ahead of the vehicle position. The frame's
+  front nodes are 1.55 m ahead, so the shell made the contact, not the
+  frame.
+- The run passes the 0.1 m limit by only 4 mm. The cone and the 5 g shell
+  nodes give a little before the cone slides, and a long frame adds to
+  the gap.
+- The first run logged the cone's ref node, which is a base corner, so
+  its gap (1.75 m) does not compare. The watcher now logs the axis.
+- The round 4 model also hit the cone, which moved 90 m. Its contact log
+  stayed empty, so the run gives no gap. With no shell, the first contact
+  can be no further forward than the frame's front nodes.
+
+### Abuse runs before and after
+
+Each cell is round 4 / round 5. The round 4 cells come from the round 4
+runs and the round 5 check, so both columns use the same check. The
+columns are as in [round 4](#round-4-results), with the rear shake added.
+The game logged no instability in any run, before or after.
+
+| Run | Front wheel max (deg) | Front shake (deg) | Rear wheel max (deg) | Rear shake (deg) | Lift max (mm) | Uprights inside out |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `brake-27mps-steer0` | 8 / 5 | 7 / 4 | 5 / 3 | 4 / 1 | 8 / 7 | 0 / 0 |
+| `brake-27mps-steer30` | 11 / 11 | 2 / 1 | 5 / 3 | 3 / 2 | 9 / 8 | 0 / 0 |
+| `brake-27mps-steer100` | 48 / 36 | 31 / 14 | 17 / 7 | 14 / 3 | 38 / 21 | 0 / 0 |
+| `brake-37mps-steer0` | 8 / 7 | 7 / 4 | 1 / 1 | 1 / 1 | 11 / 16 | 0 / 0 |
+| `brake-37mps-steer30` | 9 / 9 | 4 / 2 | 3 / 4 | 1 / 1 | 10 / 17 | 0 / 0 |
+| `brake-37mps-steer100` | 62 / 35 | 31 / 19 | 12 / 7 | 9 / 3 | 49 / 23 | 0 / 0 |
+| `lock-22mps-throttle0` | 53 / 36 | 29 / 6 | 6 / 6 | 5 / 4 | 34 / 16 | 0 / 0 |
+| `lock-22mps-throttle100` | 90 / 37 | 96 / 7 | 39 / 5 | 33 / 4 | 78 / 23 | 1 / 0 |
+| `tighten-22mps` | 26 / 17 | 16 / 9 | 5 / 4 | 3 / 3 | 35 / 31 | 0 / 0 |
+| `tighten-27mps` | 28 / 14 | 17 / 3 | 4 / 3 | 3 / 1 | 35 / 13 | 0 / 0 |
+| `corner-power-22mps` | 2 / 2 | 0 / 0 | 1 / 1 | 0 / 1 | - | 0 / 0 |
+| `corner-halfpower-22mps` | - / 1 | - / 0 | - / 1 | - / 0 | - | - / 0 |
+| `launch-lock` | 39 / 33 | 14 / 12 | 34 / 13 | 33 / 13 | - | 0 / 0 |
+| `brake-27mps-steer100-kbd` | 33 / 40 | 12 / 6 | 7 / 6 | 6 / 2 | 26 / 13 | 0 / 0 |
+| `lock-22mps-throttle0-kbd` | 43 / 20 | 23 / 8 | 5 / 7 | 4 / 3 | 32 / 19 | 0 / 0 |
+| `lock-22mps-throttle100-kbd` | 41 / 16 | 24 / 4 | 7 / 3 | 6 / 2 | 52 / 16 | 0 / 0 |
+| `corner-power-22mps-kbd` | 2 / 2 | 0 / 0 | 1 / 1 | 0 / 1 | - | 0 / 0 |
+
+- The fast steps to full lock improved the most. With full throttle, the
+  front wheels now stay within 37 deg (was 90 deg) and the rear within 5
+  deg (was 39 deg). No upright turns inside out.
+- In the tightening turn at 27 m/s, the front shake fell from 17 to 3
+  deg. It fails only on 2.7 deg of front-left shake against the 2 deg
+  limit. At 22 m/s the outside front wheel still shakes by 9 deg while
+  it slides.
+- In the full-lock launch, the rear wheels now turn by 13 deg (was 34
+  deg). They still shake while the car spins on the spot.
+- Braking with full lock still makes the outside front wheel shake by 14
+  to 19 deg. Braking with no steer and with 30% steer stays within 11 deg.
+- Only the half-throttle corner passes all the limits. The full-throttle
+  corner fails on the yaw swing (0.07 to 0.11 rad/s one cycle after the
+  first swing). Most other runs fail on 3 to 8 deg of shake, on rear toe
+  of 3 to 7 deg against the 3 deg limit, or on 16 to 31 mm of lift against
+  the 15 mm limit.
+
+### Round 4 checks again
+
+BobSim is `eed0aba`, bundle `orion-baseline-3`, at 15 m/s.
+
+| Check | Round 4 | Round 5 | BobSim |
+| ----- | ------: | ------: | -----: |
+| Understeer gradient, steady state (deg/g) | -0.88 | -1.50 | 0.38 |
+| Understeer gradient, ramp steer (deg/g) | -0.49 | -1.11 | 0.42 |
+| Handwheel angle gradient, steady state (deg/g) | 27.6 | 27.2 | 17.4 |
+| Handwheel angle gradient, ramp steer (deg/g) | 30.9 | 30.5 | 17.9 |
+| Sideslip gradient, steady state (deg/g) | -1.75 | -1.77 | 0.53 |
+| Maximum lateral acceleration, steady state (m/s^2) | 10.0 | 10.0 | 9.9 |
+| Step steer yaw gain (1/s) | 1.03 | 1.04 | 1.70 |
+| Step steer yaw overshoot (%) | 47 | 45 | 12 |
+| Step steer lateral acceleration rise time (s) | 0.126 | 0.119 | 0.036 |
+| Sine steer 1 Hz yaw gain (1/s) | 1.39 | 1.41 | 1.71 |
+| Sine steer 1 Hz yaw phase (deg) | -9.5 | -6.9 | -8.8 |
+| 0 to 60 km/h (s) | 1.48 | 1.49 | - |
+| Top speed (m/s) | 39.35 | 39.35 | - |
+
+The handwheel and sideslip gradients and the transient checks did not
+change beyond the run-to-run spread. The road-wheel understeer gradients
+moved, but they have the large spread that
+[The round 4 oversteer](#the-round-4-oversteer) describes.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
@@ -1538,24 +1836,32 @@ gives oversteer.
   loss at speed is not explained. Options: heavier upright nodes, if
   vehicle modeling confirms a heavier unsprung mass, or a tire with more
   rays and heavier tread nodes.
-- **Torsional stiffness** is 185 kN m/rad, about 2/3 of the `vehicle.yml`
+- **Torsional stiffness** is 184 kN m/rad, about 2/3 of the `vehicle.yml`
   value. It is a limit of the fixed physics step. See
   [Frame stiffness](#frame-stiffness).
-- **Steady-state oversteer.** The understeer gradient is -0.31 deg/g, and
-  BobSim gives +0.38 deg/g. The node tire's cornering stiffness hardly
-  grows above 650 N. See [Limits of BeamNG](#limits-of-beamng).
+- **Steady-state oversteer.** The sideslip gradient is -1.77 deg/g, and
+  BobSim gives +0.53 deg/g. The node tire's cornering stiffness hardly
+  grows above 650 N. Round 3 had less oversteer only because its LSD
+  locked twice as much as BobLib's. See
+  [The round 4 oversteer](#the-round-4-oversteer) and
+  [Limits of BeamNG](#limits-of-beamng).
 - **Lateral acceleration lag** after a step and in the sine steer. See
   [Limits of BeamNG](#limits-of-beamng).
 - **The `frame` variant under full braking.** See
   [Chassis variants against BobSim](#chassis-variants-against-bobsim).
-- **Full-lock steering at speed.** The front uprights twist and the
-  wheels flap after a fast step to full lock. See
-  [Round 4 results](#round-4-results). Options: heavier upright nodes, if
-  vehicle modeling confirms a heavier unsprung mass, or a stiffer
-  steering path through the axle nodes.
-- **Steady-state oversteer grew in round 4.** See
-  [Round 3 checks again](#round-3-checks-again).
-- **Rear toe under full-throttle wheelspin** at full lock, up to 34 deg.
+- **Wheel shake at the grip limit.** The steering dampers took the
+  flapping down a lot, but a sliding front wheel still shakes by 3 to 19
+  deg, and the rear wheels by up to 13 deg in a full-lock launch. Only
+  one abuse run passes all the limits. See
+  [Round 5 results](#round-5-results). The steering dampers are at the
+  limit of the explicit step. 1 kg more in each upright did not help in
+  the game. Options: a tire with more rays and heavier tread nodes, or a
+  shorter physics step, which BeamNG.drive does not allow.
+- **Yaw ripple under full power** in a corner, about 3 Hz. It is not the
+  LSD or the VCU pedal path. We think it is the rear compliance toe. See
+  [Power in a corner](#power-in-a-corner).
+- **Road-wheel understeer gradient** has a large spread from run to run.
+  Use the handwheel and sideslip gradients.
 - **Yaw after a step steer** did not rise for seconds. The log was wrong.
   See [Yaw after a step steer](#yaw-after-a-step-steer).
 - **BeamNG.tech licence** for BeamNGpy, cameras and LiDAR.
@@ -1616,8 +1922,20 @@ tests. They need no game. To run only these tests on the host, run
   of the lock and keeps the model stable when engaged. The uprights are
   fully beamed cages with no flat node quadruple. The wishbone pivot links
   keep the kinematics and hold the ball joints fore and aft.
+  Round 5 adds: the VCU pedal data and its fraction (deadzone, map and
+  exponent), and the motor reads its throttle from the VCU controller. The
+  kingpin dampers stay at 0.4 of m / dt and damp the front steer mode in
+  the air to a ratio above 0.4. The bodywork shell covers six regions,
+  faces out, has no aero, hangs on the carrier nodes, rings below the cap
+  and stays inside the damping limit. The `frame` variant has no shell.
+  The default grip is the BobSim comparison grip, the friction follows the
+  `.tir` `LMUY`, and the grip is a tuning variable with a road grip
+  configuration. The main part has the cockpit, paint and side wing
+  slots, and the side wings are a part of their own. Mass moved into the
+  uprights keeps the total mass and CG.
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
-  alignment.
+  alignment. A missing optional part, such as the side wings, is skipped
+  with a warning.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
 - `test_beamng_livery.py`: the frame colour in `part_rules.json` matches
   `livery/frame_colour.json`. A panel takes faces by box, normal and
@@ -1631,10 +1949,13 @@ tests. They need no game. To run only these tests on the host, run
   parameters, the MCP client with a fake transport, and the metrics. The
   runner reads the chassis section and logs interval means. The sine steer
   matches the BobSim sweep, the runner knows every steer mode, and the
-  sine fit recovers a known gain and lag. The abuse suite has its 14 runs,
+  sine fit recovers a known gain and lag. The abuse suite has its 18 runs,
   the runner knows their parameters, and the abuse check names each kind
   of failure on synthetic rows. A failed run keeps its rows and the
-  instability count.
+  instability count. Shake counts during a smooth ramp. The yaw ripple
+  measures a steady oscillation. The cone check wants the nose to touch
+  the cone first, and the backend places and removes the cone, also
+  after a failed run.
 - `test_beamng_tirerig.py`: the PAC2002 reference values and signs, the
   metrics of synthetic sweeps, and the rig vehicle. The rig has Orion's
   wheel options and front-left upright, and every node is inside the
