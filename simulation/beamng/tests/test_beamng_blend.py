@@ -1,5 +1,6 @@
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -515,3 +516,20 @@ def test_targets_with_decimate_false_stay_whole_and_the_rest_share_the_budget(tm
     assert all(o["ratio"] < 1.0 for o in rest.values())
     kept = sum(o["tris"] for o in whole.values()) + sum(o["tris"] * o["ratio"] for o in rest.values())
     assert kept == pytest.approx(5500, rel=0.01)
+
+
+def test_write_spec_falls_back_to_the_template_glb_for_a_missing_driver(tmp_path):
+    template = json.loads(json.dumps(TEMPLATE_DATA))
+    template["meshes"][1]["fallback"] = True
+    spec = R.write_spec(template, ["body", "wheel_fl"], tmp_path / "parts", tmp_path / "template")
+    sources = [m["source"] for m in spec["meshes"]]
+    assert sources[0] == "body.glb"
+    assert sources[1] == str((tmp_path / "template" / "driver.glb").resolve())
+    assert spec["meshes"][1]["mesh"] == "lhr_orion_driver"
+    assert len(sources) == 3
+    assert R.write_spec(template, ["body"], tmp_path / "parts")["meshes"][0]["source"] == "body.glb"
+
+
+def test_repo_template_marks_only_the_driver_as_a_fallback():
+    template = json.loads((Path(R.__file__).resolve().parents[1] / "meshes.json").read_text(encoding="utf-8"))
+    assert [m["source"] for m in template["meshes"] if m.get("fallback")] == ["driver.glb"]

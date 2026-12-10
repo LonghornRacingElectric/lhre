@@ -77,7 +77,7 @@ def cmd_plan(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     groups = sorted({o["group"] for o in plan["objects"].values()})
-    spec = R.write_spec(template, groups, (out / "parts").resolve())
+    spec = R.write_spec(template, groups, (out / "parts").resolve(), REPO / template["source_dir"])
     plan["meshes"] = {Path(m["source"]).stem: m["mesh"] for m in spec["meshes"]}
     (out / "plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
     (out / "meshes.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")

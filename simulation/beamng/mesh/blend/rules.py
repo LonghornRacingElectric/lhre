@@ -433,6 +433,12 @@ def group_table(plan_data):
     return {g: {**v, "planned": int(round(v["planned"]))} for g, v in sorted(rows.items())}
 
 
-def write_spec(template, groups, parts_dir):
-    meshes = [m for m in template["meshes"] if Path(m["source"]).stem in groups]
+def write_spec(template, groups, parts_dir, template_parts=None):
+    meshes = []
+    for m in template["meshes"]:
+        if Path(m["source"]).stem in groups:
+            meshes.append(m)
+        elif m.get("fallback") and template_parts is not None:
+            # The scene has no such part, for example no driver, so the template's own GLB stands in.
+            meshes.append({**m, "source": str((Path(template_parts) / m["source"]).resolve())})
     return {"vehicle": template["vehicle"], "source_dir": str(parts_dir), "meshes": meshes}
