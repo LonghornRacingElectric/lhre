@@ -273,7 +273,7 @@ def test_tire_friction_matches_the_pac2002_peak(model):
     for axle, t in model.derived["tire"].items():
         tir = tire.read_tir(b.TIRE_DIR / f"{model.car.axles[axle].tire_template}.tir")
         assert t["mu_nominal"] == pytest.approx(abs(tir["PDY1"]), rel=0.05)
-        assert t["frictionCoef"] * tire.ASPHALT_STATIC_FRICTION == pytest.approx(t["mu_nominal"], rel=1e-6)
+        assert t["frictionCoef"] * tire.PEAK_GROUND_FRICTION == pytest.approx(t["mu_nominal"], rel=1e-6)
 
 
 def test_mu_scale_scales_the_friction():
@@ -374,6 +374,19 @@ def test_ackermann_matches_the_boblib_rack_kinematics(model):
     s = model.derived["steering"]
     assert s["inner_angle"] == pytest.approx(0.5126, abs=0.001)
     assert s["outer_angle"] == pytest.approx(0.5874, abs=0.001)
+
+
+def test_tread_and_hub_nodes_stay_inside_the_stability_budget(model):
+    loads = b.tire_node_loads(jbeam_doc.wheel_options(model.derived))
+    assert loads["tread"] <= b.TIRE_NODE_WEIGHT * b.OMEGA_MAX ** 2
+    assert loads["hub"] <= b.HUB_NODE_WEIGHT * b.OMEGA_MAX ** 2
+
+
+def test_load_sensitivity_is_normalised_at_the_measured_load_share(model):
+    t = model.derived["tire"]["front"]
+    f0 = tire.read_tir(b.TIRE_DIR / f"{model.car.axles['front'].tire_template}.tir")["FNOMIN"] * tire.LOAD_SENSITIVITY_SHARE
+    coef = t["fullLoadCoef"] + (t["noLoadCoef"] - t["fullLoadCoef"]) * math.exp(-t["loadSensitivitySlope"] * f0)
+    assert coef == pytest.approx(1.0, rel=1e-9)
 
 
 def test_tread_rates_do_not_follow_the_node_weight(doc):

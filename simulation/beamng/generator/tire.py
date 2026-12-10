@@ -3,8 +3,10 @@ import re
 
 import numpy as np
 
-ASPHALT_STATIC_FRICTION = 0.98
-CONTACT_NODES = 4
+# Tire rig on smallgrid, 0.40.6: at the Fy peak the tread slides, and Stribeck lowers the static 0.98 to this.
+PEAK_GROUND_FRICTION = 0.95
+# Tire rig, 0.40.6: the node load sensitivity acts on this share of the wheel load, not on a quarter of it.
+LOAD_SENSITIVITY_SHARE = 0.79
 # Measured in BeamNG.drive 0.40.6: sidewall spring to static vertical stiffness, N/m, at 12 psi and 640 N.
 SIDEWALL_CALIBRATION = ((3060, 23100), (30000, 72300), (45000, 84200), (55000, 90100), (60000, 92800),
                         (75000, 98500), (90000, 101600))
@@ -35,7 +37,7 @@ def mu_longitudinal(tir, fz):
 
 
 def load_curve(tir):
-    f0 = tir["FNOMIN"] / CONTACT_NODES
+    f0 = tir["FNOMIN"] * LOAD_SENSITIVITY_SHARE
     targets = [(0.5, mu_lateral(tir, 0.5 * tir["FNOMIN"]) / mu_lateral(tir, tir["FNOMIN"])),
                (2.0, mu_lateral(tir, 2.0 * tir["FNOMIN"]) / mu_lateral(tir, tir["FNOMIN"]))]
 
@@ -69,7 +71,7 @@ def vertical_stiffness_of(sidewall):
 
 def tire_settings(tir, radius, vertical_stiffness, mu_scale=1.0):
     mu = mu_lateral(tir, tir["FNOMIN"]) * mu_scale
-    friction = mu / ASPHALT_STATIC_FRICTION
+    friction = mu / PEAK_GROUND_FRICTION
     return {
         "radius": radius,
         "tireWidth": tir["WIDTH"],

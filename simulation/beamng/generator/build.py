@@ -334,6 +334,16 @@ def _apply_budget(nodes, beams):
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m_red)
 
 
+def tire_node_loads(options):
+    side = max(options["wheelSideBeamSpring"], options["wheelSideBeamSpringExpansion"])
+    tread = (2 * (options["wheelTreadBeamSpring"] + options["wheelTreadReinfBeamSpring"]
+                  + options["wheelPeripheryBeamSpring"] + options["wheelPeripheryReinfBeamSpring"] + side)
+             + options["wheelReinfBeamSpring"])
+    hub = (2 * (options["hubTreadBeamSpring"] + options["hubPeripheryBeamSpring"] + side)
+           + options["hubSideBeamSpring"] + options["hubReinfBeamSpring"] + options["wheelReinfBeamSpring"])
+    return {"tread": tread, "hub": hub}
+
+
 HUB_SCALE = HUB_NODE_WEIGHT / STOCK_HUB_NODE_WEIGHT * (HUB_OMEGA / STOCK_HUB_OMEGA) ** 2
 DESIRED_HUB = {
     "hubSideBeamSpring": 901000 * HUB_SCALE,

@@ -109,12 +109,15 @@ def _brake_torques(car, derived):
     return {"front": total * car.brake_front_bias / 2, "rear": total * (1 - car.brake_front_bias) / 2}
 
 
-def _wheels_section(car, derived):
+WHEEL_HEADER = ["name", "hubGroup", "group", "node1:", "node2:", "nodeS", "nodeArm:", "wheelDir"]
+
+
+def wheel_options(derived):
     t = derived["tire"]["front"]
     if derived["tire"]["front"] != derived["tire"]["rear"]:
         raise ValueError("front and rear tires differ; per-axle tire settings are not written yet")
     stock = b.TREAD_SPRING_SCALE
-    mods = {
+    return {
         "numRays": b.NUM_RAYS, "radius": t["radius"], "tireWidth": t["tireWidth"],
         "hubRadius": t["hubRadius"], "hubWidth": t["hubWidth"], "hasTire": True,
         "nodeWeight": b.TIRE_NODE_WEIGHT, "hubNodeWeight": b.HUB_NODE_WEIGHT,
@@ -125,6 +128,7 @@ def _wheels_section(car, derived):
         "wheelSideBeamSpring": t["wheelSideBeamSpring"], "wheelSideBeamDamp": 25,
         "wheelSideBeamSpringExpansion": 261000 * stock, "wheelSideBeamDampExpansion": 30,
         "wheelSideTransitionZone": 0.1, "wheelSideBeamPrecompression": 0.99,
+        # L-beams 3 and 6 times stiffer fit the PAC2002 cornering stiffness, but under wheelspin the rear tires failed.
         "wheelReinfBeamSpring": 16000 * stock, "wheelReinfBeamDamp": 150 * stock,
         "wheelReinfBeamDampCutoffHz": 500, "wheelReinfBeamPrecompression": 0.99,
         "wheelTreadBeamSpring": 121000 * stock, "wheelTreadBeamDamp": 52 * stock,
@@ -149,8 +153,11 @@ def _wheels_section(car, derived):
         "stribeckExponent": 2, "treadCoef": 0, "softnessCoef": 1,
         "axleBeams": [], "enableBrakeThermals": False, "enableABS": False,
     }
-    rows = [["name", "hubGroup", "group", "node1:", "node2:", "nodeS", "nodeArm:", "wheelDir"]]
-    rows += [{k: clean(v)} for k, v in mods.items()]
+
+
+def _wheels_section(car, derived):
+    rows = [list(WHEEL_HEADER)]
+    rows += [{k: clean(v)} for k, v in wheel_options(derived).items()]
     brakes = _brake_torques(car, derived)
     for c, (axle, side) in CORNERS.items():
         rows.append([WHEEL_NAMES[c], f"lhr_orion_hub_{c}", f"lhr_orion_tire_{c}", f"ax1_{c}", f"ax2_{c}", 9999,

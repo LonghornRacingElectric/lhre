@@ -27,9 +27,10 @@ The rest of lhre is MIT
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
-| `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout |
+| `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout, tire rig |
 | `drive/` | Scripted maneuvers through the game's MCP server. Each run writes a CSV |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
+| `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `tests/` | Unit tests that run without the game, in `make unit` |
 | `paths.py` | The mod name and the default BeamNG user folder |
 
@@ -104,8 +105,10 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   ahead of the axle and about 10 mm inboard of the kingpin.
 - **Tires.** BeamNG pressure wheels with 16 rays. The friction comes from
   the PAC2002 `.tir` peak (PDY1) at nominal load. Load sensitivity is a
-  fit to the same file. The tread nodes are 0.1 kg and the hub nodes
-  0.055 kg, so a wheel is 4.96 kg with a spin inertia of 0.16 kg m^2.
+  fit to the same file. Two constants from the tire rig convert them to
+  node friction (see [Fit results](#fit-results)). The tread nodes are
+  0.1 kg and the hub nodes 0.055 kg, so a wheel is 4.96 kg with a spin
+  inertia of 0.16 kg m^2.
 - **Powertrain.** An electric motor with the `vehicle.yml` torque curve and
   power cap, a limited-slip differential with the `vehicle.yml` preload
   and lock, and two half shafts. Regen uses the same power cap.
@@ -138,13 +141,19 @@ follows the nodes to infinity, and you see the map from below.
   weights change. Tread nodes of 0.075 kg went unstable under
   full-throttle wheelspin on `smallgrid`. At 0.1 kg the car passed five
   wheelspin and cornering stress runs.
+- The tire L-beams (`wheelReinfBeamSpring`) stay at the calibrated rate.
+  At 3 and 6 times that rate the rear tires failed under full-throttle
+  wheelspin. A test checks the sum of the tire beam rates at the tread and
+  hub nodes. The hub nodes use 99% of their budget, the tread nodes 63%.
 
 ## Approximations
 
 | Item | Model | Car |
 | ---- | ----- | --- |
 | Spring and damper | One equivalent beam per corner, no pushrod or bellcrank | Pushrod, bellcrank and coilover |
-| Tire vertical stiffness | about 94 kN/m in the game (sidewall cap) | 98.9 kN/m |
+| Tire vertical stiffness | 96 kN/m from 300 to 650 N, rolling on the tire rig (sidewall cap) | 98.9 kN/m |
+| Tire cornering stiffness | 3% low at 300 N, 34% low at 650 N, 49% low at 1100 N (tire rig) | PAC2002 |
+| Tire pneumatic trail | 35 mm at 300 N to 59 mm at 1100 N (tire rig) | 16 mm to 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 206 kN m/rad (linear statics of the beams) | 300 kN m/rad |
 | Steering compliance | 58 mdeg/(N m) at the front wheel, 22 mdeg/(N m) at the rear (linear statics) | Much stiffer |
@@ -242,6 +251,208 @@ BobSim's metrics CSV when it did not. The `BobSim source` column says
 which. `make car` does not copy a run CSV of 1 MiB or more, so a step-steer
 value at 20 m/s may be missing. Plots appear only when matplotlib is
 installed.
+
+## Tire rig
+
+`tirerig/` measures the lateral force Fy and the aligning moment Mz of the
+BeamNG tire against slip angle. It compares them with the PAC2002 tire
+data that BobSim uses. Use it to fit the pressure-wheel options of the
+generator to the tire data.
+
+### Run the rig
+
+Run these from `simulation/`:
+
+1. Run `python -m beamng.tirerig reference`. It writes the PAC2002 curves
+   and metrics to `out/beamng/tirerig/reference.json`. It needs no game.
+2. Run `python -m beamng.generator --out <mod>`, then
+   `python -m beamng.tirerig generate --out <mod>`. The second command adds
+   the rig vehicle `lhr_tirerig` to the same mod. The first command copies
+   the Lua harness `lua/vehicle/extensions/lhr_orion/tirerig.lua`.
+3. Start the game with the MCP server on. Run
+   `python -m beamng.tirerig run`. The rig spawns again on `smallgrid` for
+   each load.
+4. Read `out/beamng/tirerig/summary.md`.
+
+Each load writes a raw CSV of 50 Hz means, a points CSV with one row for
+each slip angle, and a JSON summary. The points CSV also has the height of
+the wheel centre above the skids, which gives the rolling vertical
+stiffness. The summary has the four metrics, the
+PAC2002 values and the errors.
+
+- `generate --set KEY=VALUE` changes one pressure-wheel option of the rig
+  only, for a fit. The key must be an option that the generator writes.
+- `run --load`, `--speed` and `--alpha` change the sweep. The defaults are
+  300, 650 and 1100 N, the `.tir` test speed of 12 m/s, and 0 to 12 deg.
+  The static load on Orion is about 620 N for each front wheel and 660 N
+  for each rear wheel.
+- `run --control KEY=VALUE` changes one controller parameter.
+  `run --dry-run` prints the parameters of each load.
+- `run --position X Y Z` places the rig there after each spawn. A spawn
+  puts the new vehicle where the old one was. After a failed run that can
+  be far off the map. On `smallgrid` use `--position -148 -220 0.3`.
+
+### How the rig works
+
+- **Wheel.** The rig has one wheel with the pressure-wheel options of
+  Orion's wheels, from `jbeam_doc.wheel_options`. Its upright and axle
+  nodes copy Orion's front-left corner: the same positions from the wheel
+  centre, the same masses and the same upright beams. A change to the
+  generator's tire options or node weights changes the rig in the same
+  way.
+- **Sled.** Eight 40 kg nodes make a rigid box. The four bottom nodes are
+  skids with no friction. The harness pushes the sled with forces on its
+  nodes. It holds the speed and the heading, and it turns the direction of
+  travel by the slip angle. The wheel stays straight on the sled, so the
+  sled slides at an angle to its heading.
+- **Vertical slider.** Five level links of 0.6 m join the upright to
+  pivots on the sled: an A-arm at each ball joint and a tie rod. They hold
+  the upright in every direction except vertical. The upright moves up and
+  down as a parallelogram, with no camber change. The harness pushes down
+  on the upright nodes, in proportion to their mass, until the tire
+  carries the commanded load.
+- **Measurement.** In steady state the five link forces balance the
+  ground contact on the upright and the wheel. Gravity and the load are
+  vertical, so Fy and Mz come from the link forces alone. The harness
+  reads each link force with `obj:getBeamStress`. It takes Mz about the
+  vertical line through the wheel centre. The vertical link forces correct
+  the load, so Fz stays at the command.
+- **Camber.** Linear statics give an upright tilt of about 1.85 deg for
+  each kN of lateral force. A vertical couple on the two axle nodes holds
+  the wheel upright. It has no net force and no moment about the
+  vertical, so it does not change Fy or Mz.
+- **Slip angle.** The harness measures the slip angle at the axle nodes.
+  It is the angle between the wheel plane and the velocity of the wheel
+  centre. Linear statics give an upright yaw of about 55 mdeg/(N m), about
+  3 deg at 57 N m. An integral loop steers the sled until the measured
+  angle equals the command.
+- **Averages.** The tread passes the ground at about 300 Hz. At each slip
+  angle the harness waits 1 s, then averages every physics step for 1 s.
+
+The sign convention is BobLib's z-up wheel frame: x forward, y left, z up.
+The slip angle is `atan2(-vy, vx)` at the wheel centre. A positive slip
+angle gives a positive Fy. An aligning moment is a negative Mz. The
+metrics are magnitudes.
+
+### Metrics
+
+`tirerig/metrics.py` computes the same four metrics for the reference and
+for the game:
+
+- **Fy peak and Mz peak:** the largest value, refined with a parabola
+  through the three points around it.
+- **Cornering stiffness:** the slope at zero slip of a cubic fit to the
+  points from 0 to 2 deg. On the PAC2002 curves it is up to 0.5% above the
+  derivative.
+- **Pneumatic trail at small slip:** minus the Mz slope over the Fy slope
+  at zero slip, from the same fits. An offset in Mz does not change it.
+  PAC2002 has a residual torque of -0.8 N m at zero slip and 650 N.
+
+The fit targets at each load are in `TOLERANCE_PCT`: 10% for the Fy peak
+and the cornering stiffness, and 15% for the Mz peak and the trail.
+
+### PAC2002 reference
+
+The tire is `vehicle/tires/16x7p5_10_12psi.tir` at 12 m/s, with zero
+camber and zero longitudinal slip. BobSim `eed0aba` computes it with
+`engines/dynpy/tire.py`. The cornering stiffness and the trail are the
+derivatives at zero slip.
+
+| Load (N) | Fy peak (N) | Cornering stiffness (N/deg) | Mz peak (N m) | Trail at zero slip (mm) |
+| -------- | ----------- | --------------------------- | ------------- | ----------------------- |
+| 300 | 776 at 8.9 deg | 226 | 9.1 at 4.3 deg | 16.2 |
+| 650 | 1562 at 9.2 deg | 431 | 29.3 at 3.8 deg | 31.0 |
+| 1100 | 2381 at 10.3 deg | 570 | 57.4 at 4.0 deg | 43.4 |
+
+The PAC2002 curve is not odd at 300 N and 1100 N. At 1100 N, Fy at
+-4 deg is 1.7% larger than at +4 deg. The node tire is symmetric, so the
+rig sweeps only positive slip angles.
+
+### Fit results
+
+The rig ran in BeamNG.drive 0.40.6 on `smallgrid`. The tread nodes were
+0.1 kg, the hub nodes 0.055 kg and the axle nodes 0.65 kg. "Before" is the
+tire before the fit. The percentages are errors against PAC2002, from the
+same metrics.
+
+| Load (N) | Metric | Before | After | PAC2002 |
+| -------- | ------ | ------ | ----- | ------- |
+| 300 | Fy peak (N) | 651 (-16%) | 778 (+0.2%) | 776 |
+| 300 | Cornering stiffness (N/rad) | 12121 (-7%) | 12554 (-3%) | 12999 |
+| 300 | Mz peak (N m) | 13.4 (+47%) | 14.3 (+57%) | 9.1 |
+| 300 | Trail (mm) | 33.1 (+104%) | 35.4 (+118%) | 16.3 |
+| 650 | Fy peak (N) | 1132 (-28%) | 1583 (+1.4%) | 1562 |
+| 650 | Cornering stiffness (N/rad) | 16444 (-34%) | 16483 (-34%) | 24814 |
+| 650 | Mz peak (N m) | 30.7 (+5%) | 44.4 (+52%) | 29.3 |
+| 650 | Trail (mm) | 45.4 (+46%) | 45.6 (+46%) | 31.2 |
+| 1100 | Fy peak (N) | 1456 (-39%) | 2450 (+2.9%) | 2381 |
+| 1100 | Cornering stiffness (N/rad) | 16865 (-49%) | 16852 (-49%) | 32760 |
+| 1100 | Mz peak (N m) | 56.3 (-2%) | 81.4 (+42%) | 57.4 |
+| 1100 | Trail (mm) | 58.6 (+34%) | 58.7 (+35%) | 43.6 |
+
+The fit changed only the friction. Two constants in `generator/tire.py`
+replace two assumptions:
+
+- `PEAK_GROUND_FRICTION` is 0.95, not the static ground friction of 0.98.
+  With no load sensitivity, the rig peak was 0.95 times `frictionCoef` at
+  300 N and 650 N. The `smallgrid` ground (ASPHALT) has a static friction
+  of 0.98, a sliding friction of 0.70 and a Stribeck velocity of 4.5 m/s.
+  At the Fy peak the tread slides at about 1.7 m/s, which gives about 0.95.
+- `LOAD_SENSITIVITY_SHARE` is 0.79. BeamNG applies the load sensitivity to
+  the load of one node. The rig peaks fit a node load of 0.76 to 0.83
+  times the wheel load. The old code used a quarter of the wheel load, so
+  the friction fell too fast with load.
+
+The vertical stiffness did not change. Rolling at 12 m/s with no slip, the
+wheel centre is 0.19856 m, 0.19494 m and 0.19104 m above the skids at
+300 N, 650 N and 1100 N. That is 96 kN/m from 300 to 650 N and 115 kN/m
+from 650 to 1100 N. Orion at rest has its front wheel centres at
+0.19707 m before and after the fit.
+
+The cornering stiffness at 650 N and 1100 N, the trail and the Mz peak are
+outside the tolerances. These did not work:
+
+- **Stiffer L-beams.** L-beams 6 times stiffer brought the cornering
+  stiffness to within 3% at 650 N and 14% low at 1100 N, and the trail to
+  within 9% at both loads. But L-beams 3 and 6 times stiffer failed 9 of
+  10 full-throttle starts. The rear hub ring moved about 20 mm off the
+  axle, the rear wheels lost their load and the car sat on its body.
+  L-beams 6 times stiffer also put the hub nodes at 107% of their budget.
+- **Other options.** A pressure of 16 psi, `softnessCoef` 0.5, softer hub
+  ring beams, and softer or stiffer tread and periphery beams moved the
+  cornering stiffness and the trail less, or made one of them worse.
+- **The trail at 300 N.** No setting gave less than 23 mm. PAC2002 gives
+  16 mm. The tread nodes are about 80 mm apart, so few of them touch the
+  ground at 300 N.
+
+The Mz peak is now 42% to 57% high. The trail is too long, and Fy is now
+correct, so Mz is too large. Before the fit, a low Fy hid the long trail
+at 650 N and 1100 N.
+
+Which values depend on the node masses:
+
+- `PEAK_GROUND_FRICTION` depends on the ground model and on the slide
+  speed at the peak, not on the node masses.
+- `LOAD_SENSITIVITY_SHARE` depends on how the tread nodes share the
+  contact load. That depends on the ray count and the tread and sidewall
+  rates. Measure it again if one of them changes.
+- The tread rates do not follow the tread node mass. Below about 0.063 kg
+  the tread nodes go over their budget.
+- The hub rates follow the hub node mass. The hub nodes have no budget
+  left, so a stiffer sidewall or L-beam needs heavier hub nodes. With hub
+  nodes of 0.03 kg the hub beams are 34 kN/m, not 62 kN/m. Then the
+  rolling vertical stiffness fell to about 78 kN/m, and Orion exploded in
+  a full-throttle start from rest.
+
+#### Full-throttle stress runs
+
+Each run starts Orion from rest on `smallgrid` at full throttle for 3 s to
+6 s, then holds a quarter throttle and a steering input of 0 or 0.5 for
+4 s. A run passes with no instability event, no damage and the car
+upright. After the fit, 11 of 11 runs passed. Before the fit, 7 of 9 runs
+passed. The two failures were the same as with the stiff L-beams: the car
+sat about 40 mm low, with damage. The instability counter does not see
+this failure, so also check the damage.
 
 ## Meshes
 
@@ -540,6 +751,9 @@ the chassis motion as interval means (see [Drive scripts](#drive-scripts)).
 
 ## Open problems for phase 2
 
+- **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
+  L-beams fit them, but the rear tires failed under wheelspin. See
+  [Fit results](#fit-results).
 - **Steering gain** is about half the kinematic value at speed and at
   rest. The causes are 3 and 4 above. Options: heavier upright nodes, if
   vehicle modeling confirms a heavier unsprung mass, or a tire with more
@@ -573,8 +787,9 @@ tests. They need no game. To run only these tests on the host, run
   points in the BeamNG frame. The wheel rates, motion ratios and preload
   are consistent. The JBeam names only nodes and groups that exist. The
   output is byte-identical between runs. Every node is inside the
-  stability budget. The damper cutoff and the sidewall cap stay in place.
-  Linear statics (`generator/statics.py`) check the steer compliance, the
+  stability budget, and the tire beams keep the tread and hub nodes inside
+  it. The load sensitivity is 1 at the nominal load share. The damper
+  cutoff and the sidewall cap stay in place. Linear statics (`generator/statics.py`) check the steer compliance, the
   tie-rod pickup stiffness and the chassis torsion. The aero split and the
   Ackermann angles equal BobLib's. The body meshes ride only on the box
   nodes. The chassis section lists the heavy nodes that carry the sprung
@@ -585,3 +800,9 @@ tests. They need no game. To run only these tests on the host, run
 - `test_beamng_drive.py` and `test_beamng_compare.py`: the maneuver
   parameters, the MCP client with a fake transport, and the metrics. The
   runner reads the chassis section and logs interval means.
+- `test_beamng_tirerig.py`: the PAC2002 reference values and signs, the
+  metrics of synthetic sweeps, and the rig vehicle. The rig has Orion's
+  wheel options and front-left upright, and every node is inside the
+  stability budget. Linear statics show that the links leave only vertical
+  travel free. The harness and the runner agree on the parameters and the
+  columns. A fake backend runs the sweeps.
