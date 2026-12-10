@@ -1,0 +1,299 @@
+import io
+import json
+import math
+import zipfile
+
+import numpy as np
+import pytest
+
+from beamng.generator import __main__ as cli
+from beamng.generator import build as b
+from beamng.generator import jbeam_doc, tire
+from beamng.generator.model import CORNERS, GRAVITY, corner_point, mirror, to_beamng
+from beamng.paths import VEHICLE
+
+JBEAM = f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"
+
+
+@pytest.fixture(scope="module")
+def model():
+    return b.build()
+
+
+@pytest.fixture(scope="module")
+def doc(model):
+    return json.loads(model.files[JBEAM])[VEHICLE]
+
+
+def _rows(section):
+    header, out, mods = section[0], [], {}
+    for row in section[1:]:
+        if isinstance(row, dict):
+            mods.update(row)
+            continue
+        opts = dict(mods)
+        if len(row) > len(header) and isinstance(row[len(header)], dict):
+            opts.update(row[len(header)])
+        out.append((dict(zip(header, row[:len(header)], strict=False)), opts))
+    return out
+
+
+def _wheel_points(car):
+    return [corner_point(car, c, "wc") for c in CORNERS]
+
+
+def _mass_and_cg(model):
+    wheel = model.derived["wheel_mass"]
+    mass = sum(n.mass for n in model.nodes.values()) + 4 * wheel
+    moment = sum(n.mass * n.pos for n in model.nodes.values()) + sum(wheel * w for w in _wheel_points(model.car))
+    return mass, moment / mass
+
+
+def _vehicle_mass_and_cg(car):
+    bodies = [car.sprung, car.driver]
+    for _, (axle_name, side) in CORNERS.items():
+        axle = car.axles[axle_name]
+        for body in [axle.unsprung, *axle.links.values()]:
+            bodies.append((body.mass, body.cg if side > 0 else mirror(body.cg)))
+    pairs = [(x.mass, x.cg) if hasattr(x, "mass") else x for x in bodies]
+    mass = sum(m for m, _ in pairs)
+    return mass, sum(m * c for m, c in pairs) / mass
+
+
+def test_mass_and_cg_match_vehicle_yml(model):
+    mass, cg = _mass_and_cg(model)
+    want_mass, want_cg = _vehicle_mass_and_cg(model.car)
+    assert mass == pytest.approx(want_mass, abs=1e-6)
+    assert np.allclose(cg, want_cg, atol=1e-6)
+
+
+def test_axle_loads_match_vehicle_yml(model):
+    mass, cg = _mass_and_cg(model)
+    want_mass, want_cg = _vehicle_mass_and_cg(model.car)
+    front_x, rear_x = _wheel_points(model.car)[0][0], _wheel_points(model.car)[2][0]
+
+    def front_load(m, x):
+        return m * GRAVITY * (x - rear_x) / (front_x - rear_x)
+    assert front_load(mass, cg[0]) == pytest.approx(front_load(want_mass, want_cg[0]), rel=1e-6)
+    assert 0.4 < front_load(mass, cg[0]) / (mass * GRAVITY) < 0.6
+
+
+def test_jbeam_mass_matches_model(model, doc):
+    weights = {n["id"]: o["nodeWeight"] for n, o in _rows(doc["nodes"])}
+    wheels = [o for _, o in _rows(doc["pressureWheels"])]
+    tire_mass = sum(2 * o["numRays"] * (o["nodeWeight"] + o["hubNodeWeight"]) for o in wheels)
+    camera = doc["camerasInternal"][1]["nodeWeight"]
+    mass, _ = _mass_and_cg(model)
+    assert sum(weights.values()) + tire_mass + camera == pytest.approx(mass, rel=1e-6)
+
+
+def test_sprung_inertia_matches_vehicle_yml(model):
+    _, _, sd_mass, _, sd_inertia = b._targets(model.car)
+    pickups = ("ufi", "uai", "lfi", "lai", "tri", "spr", "arb")
+    chassis = [n for n in model.nodes.values() if n.role == "chassis"]
+    masses = [b.PICKUP_WEIGHT if n.name.split("_")[0] in pickups else n.mass for n in chassis]
+    assert sum(masses) == pytest.approx(sd_mass, rel=1e-9)
+    cg = sum(m * n.pos for m, n in zip(masses, chassis, strict=True)) / sd_mass
+    second = sum(m * np.outer(n.pos - cg, n.pos - cg) for m, n in zip(masses, chassis, strict=True))
+    inertia = np.trace(second) * np.eye(3) - second
+    assert np.allclose(inertia, sd_inertia, rtol=1e-6, atol=1e-6 * np.abs(sd_inertia).max())
+
+
+@pytest.mark.parametrize("corner", sorted(CORNERS))
+def test_nodes_sit_at_the_pickup_points(model, doc, corner):
+    pos = {n["id"]: np.array([n["posX"], n["posY"], n["posZ"]]) for n, _ in _rows(doc["nodes"])}
+    for key in ("ufi", "uai", "lfi", "lai", "tri", "uo", "lo", "to"):
+        want = to_beamng(corner_point(model.car, corner, key))
+        assert np.allclose(pos[f"{key}_{corner}"], want, atol=1e-4), key
+    centre = 0.5 * (pos[f"ax1_{corner}"] + pos[f"ax2_{corner}"])
+    assert np.allclose(centre, to_beamng(corner_point(model.car, corner, "wc")), atol=1e-4)
+
+
+def test_beamng_frame_puts_the_left_wheels_on_plus_x_and_the_front_on_minus_y(model, doc):
+    pos = {n["id"]: (n["posX"], n["posY"], n["posZ"]) for n, _ in _rows(doc["nodes"])}
+    assert pos["ax1_fl"][0] > 0 > pos["ax1_fr"][0]
+    assert pos["ax1_fl"][1] < pos["ax1_rl"][1]
+    assert all(p[2] > 0 for p in pos.values())
+
+
+@pytest.mark.parametrize("axle", ["front", "rear"])
+def test_equivalent_spring_gives_the_vehicle_yml_wheel_rate(model, axle):
+    s = model.derived["suspension"][axle]
+    a = model.car.axles[axle]
+    assert s["wheel_rate"] == pytest.approx(a.spring_rate * s["shock_motion_ratio"] ** 2, rel=1e-12)
+    assert s["beam_spring"] * s["beam_motion_ratio"] ** 2 == pytest.approx(s["wheel_rate"], rel=1e-9)
+    assert 0.3 < abs(s["shock_motion_ratio"]) < 1.5
+    assert 0.3 < abs(s["beam_motion_ratio"]) < 1.5
+
+
+@pytest.mark.parametrize("axle", ["front", "rear"])
+def test_motion_ratio_matches_a_finite_difference_of_the_rocker(model, axle):
+    s = model.derived["suspension"][axle]
+    corner = b.Corner(model.car.axles[axle])
+    h = 1e-3
+    up, down = corner.rocker(corner.pose(h)), corner.rocker(corner.pose(-h))
+    ratio = (up["shock_length"] - down["shock_length"]) / (2 * h)
+    assert ratio == pytest.approx(s["shock_motion_ratio"], rel=1e-3)
+
+
+@pytest.mark.parametrize("axle,corner", [("front", "fl"), ("rear", "rl")])
+def test_spring_preload_holds_the_car_at_the_design_ride_height(model, axle, corner):
+    mass, cg = _mass_and_cg(model)
+    front_x, rear_x = _wheel_points(model.car)[0][0], _wheel_points(model.car)[2][0]
+    front = mass * GRAVITY * (cg[0] - rear_x) / (front_x - rear_x)
+    axle_load = front if axle == "front" else mass * GRAVITY - front
+    unsprung = sum(n.mass for k, n in model.nodes.items() if n.role == "unsprung" and k.endswith(corner))
+    sprung_corner = axle_load / 2 - (unsprung + model.derived["wheel_mass"]) * GRAVITY
+    preload = abs(model.derived["suspension"][axle]["wheel_preload_force"])
+    assert preload == pytest.approx(sprung_corner, rel=0.02)
+
+
+def test_jbeam_references_only_existing_nodes(model, doc):
+    nodes = {n["id"] for n, _ in _rows(doc["nodes"])}
+    groups = set()
+    for _, o in _rows(doc["nodes"]):
+        g = o.get("group", [])
+        groups.update([g] if isinstance(g, str) else g)
+    for section, keys in (("beams", ("id1:", "id2:")), ("hydros", ("id1:", "id2:")),
+                          ("torsionbars", ("id1:", "id2:", "id3:", "id4:"))):
+        rows = _rows(doc[section])
+        assert rows, section
+        for row, _ in rows:
+            for k in keys:
+                assert row[k] in nodes, f"{section} {row}"
+    for row, opts in _rows(doc["pressureWheels"]):
+        for k in ("node1:", "node2:", "nodeArm:"):
+            assert row[k] in nodes
+        assert opts["steerAxisUp:"] in nodes and opts["steerAxisDown:"] in nodes
+        groups.update([row["hubGroup"], row["group"]])
+    for row, _ in _rows(doc["refNodes"]):
+        assert set(row.values()) <= nodes
+    assert set(doc["camerasInternal"][-1][5:11]) <= nodes
+    assert set(doc["lhr_orion_aero"]["forceNodes:"]) <= nodes
+    for row, _ in _rows(doc["triangles"]):
+        assert set(row.values()) <= nodes
+    flex = _rows(doc["flexbodies"])
+    assert flex
+    for row, _ in flex:
+        assert set(row["[group]:"]) <= groups, row["mesh"]
+
+
+def test_aero_controller_arrays_have_one_value_per_force_node(doc):
+    aero = doc["lhr_orion_aero"]
+    n = len(aero["forceNodes:"])
+    assert n == len(aero["dragShare"]) == len(aero["liftCoef"])
+    assert sum(aero["dragShare"]) == pytest.approx(1.0)
+
+
+def test_aero_matches_the_bobsim_map_at_the_reference_speed(model):
+    a = model.derived["aero"]
+    v = a["reference_speed"]
+    assert a["drag_coef"] * v * v == pytest.approx(a["loads_at_reference"]["drag_table_n"], rel=1e-6)
+    assert sum(a["lift_coef"]) * v * v == pytest.approx(a["loads_at_reference"]["downforce_table_n"], rel=1e-6)
+
+
+def test_output_is_deterministic(model, tmp_path):
+    again = b.build()
+    assert again.files == model.files
+    one, two = tmp_path / "one", tmp_path / "two"
+    cli.write(model, one)
+    cli.write(again, two)
+    cli.pack(one, tmp_path / "one.zip")
+    cli.pack(two, tmp_path / "two.zip")
+    assert (tmp_path / "one.zip").read_bytes() == (tmp_path / "two.zip").read_bytes()
+    names = zipfile.ZipFile(io.BytesIO((tmp_path / "one.zip").read_bytes())).namelist()
+    assert JBEAM in names and f"vehicles/{VEHICLE}/info.json" in names
+
+
+def test_files_use_lf_line_endings(model):
+    for rel, text in model.files.items():
+        assert "\r" not in text, rel
+
+
+def test_every_node_stays_inside_the_explicit_stability_budget(model):
+    load = b.node_spring_load(model.nodes, model.beams)
+    for name, node in model.nodes.items():
+        assert load[name] <= node.mass * b.OMEGA_MAX ** 2 * (1 + 1e-9), name
+
+
+def test_dampers_use_a_low_cutoff(doc):
+    # A 500 Hz cutoff made the car explode on spawn in BeamNG.drive 0.40.6.
+    dampers = [o for _, o in _rows(doc["beams"]) if o.get("beamType") == "|BOUNDED" and o.get("beamDamp", 0) > 0]
+    assert len(dampers) == 4
+    assert all(o["dampCutoffHz"] <= 100 for o in dampers)
+
+
+def test_tire_sidewall_spring_stays_below_the_stable_limit(doc):
+    # Stiffer sidewalls made the tread nodes go unstable under wheelspin in BeamNG.drive 0.40.6.
+    for _, o in _rows(doc["pressureWheels"]):
+        assert o["wheelSideBeamSpring"] <= 55000.0
+
+
+def test_hub_springs_follow_the_hub_node_weight():
+    stock = 901000 * b.HUB_NODE_WEIGHT / b.STOCK_HUB_NODE_WEIGHT
+    assert b.DESIRED_HUB["hubSideBeamSpring"] < stock
+    omega = math.sqrt(2 * b.DESIRED_HUB["hubSideBeamSpring"] / b.HUB_NODE_WEIGHT)
+    assert omega < b.OMEGA_MAX
+
+
+def test_steering_reaches_the_autonomy_lock_angle(model, doc):
+    s = model.derived["steering"]
+    assert 0.5 * (s["inner_angle"] + s["outer_angle"]) == pytest.approx(model.car.steer_max_angle, abs=1e-6)
+    hydros = [o for _, o in _rows(doc["hydros"])]
+    assert len(hydros) == 2
+    assert hydros[0]["extentFactor"] == pytest.approx(-hydros[1]["extentFactor"])
+    assert all(h["steeringWheelLock"] == pytest.approx(s["steering_wheel_lock_deg"], rel=1e-6) for h in hydros)
+    lock = s["rack_travel"] / model.car.axles["front"].rack_travel_per_rev * 360
+    assert s["steering_wheel_lock_deg"] == pytest.approx(lock)
+
+
+def test_sidewall_calibration_is_monotonic_and_capped():
+    side, vert = zip(*tire.SIDEWALL_CALIBRATION, strict=True)
+    assert list(side) == sorted(side) and list(vert) == sorted(vert)
+    assert tire.sidewall_spring(vert[0]) == pytest.approx(side[0])
+    assert tire.sidewall_spring(vert[-1]) == tire.SIDEWALL_MAX
+    assert tire.vertical_stiffness_of(tire.sidewall_spring(60000.0)) == pytest.approx(60000.0, rel=1e-6)
+    with pytest.raises(ValueError, match="outside the calibration"):
+        tire.sidewall_spring(vert[-1] * 2)
+
+
+def test_tire_friction_matches_the_pac2002_peak(model):
+    for axle, t in model.derived["tire"].items():
+        tir = tire.read_tir(b.TIRE_DIR / f"{model.car.axles[axle].tire_template}.tir")
+        assert t["mu_nominal"] == pytest.approx(abs(tir["PDY1"]), rel=0.05)
+        assert t["frictionCoef"] * tire.ASPHALT_STATIC_FRICTION == pytest.approx(t["mu_nominal"], rel=1e-6)
+
+
+def test_mu_scale_scales_the_friction():
+    half = b.build(mu_scale=0.5, with_meshes=False)
+    full = b.build(with_meshes=False)
+    for axle in ("front", "rear"):
+        assert half.derived["tire"][axle]["frictionCoef"] == pytest.approx(
+            0.5 * full.derived["tire"][axle]["frictionCoef"])
+
+
+def test_no_meshes_writes_no_flexbodies():
+    assert "flexbodies" not in b.build(with_meshes=False).jbeam[VEHICLE]
+
+
+def test_dumps_round_trips(doc):
+    assert json.loads(jbeam_doc.dumps({VEHICLE: doc}))[VEHICLE] == doc
+
+
+def test_wrong_vehicle_schema_fails_loudly(tmp_path):
+    bad = tmp_path / "vehicle.yml"
+    bad.write_text("schema: something.else\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        b.build(bad, with_meshes=False)
+
+
+def test_mit_code_does_not_import_the_gpl_folder():
+    # simulation/beamng is GPL-3.0 (ADR-040). Code outside it is MIT and must not import it.
+    root = b.SIMULATION.parent
+    found = []
+    for folder in ("simulation/tools", "simulation/studies", "simulation/tests", "tools", "apps", "vehicle"):
+        for path in (root / folder).rglob("*.py"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if any(line.lstrip().startswith(("import beamng", "from beamng")) for line in text.splitlines()):
+                found.append(str(path.relative_to(root)))
+    assert found == []

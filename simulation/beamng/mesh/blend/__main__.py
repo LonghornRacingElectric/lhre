@@ -1,0 +1,163 @@
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from beamng.mesh.blend import rules as R
+from beamng.paths import REPO, SIMULATION
+
+HERE = Path(__file__).resolve().parent
+RULES = HERE / "part_rules.json"
+TEMPLATE = HERE.parent / "meshes.json"
+VEHICLE = REPO / "vehicle" / "vehicle.yml"
+EXTRACT = HERE / "extract.py"
+
+
+def report(plan, rules):
+    total = plan["total_tris"]
+    t = plan["transform"]
+    lines = [f"frame fit: rotation {t['rotation']}, translation {t['translation']} m",
+             f"  wheel centre residual rms {t['rms_m'] * 1000:.1f} mm. {t['candidates']} axis-aligned fits are within "
+             f"5 mm. The hints chose this one: {t['hints']}"]
+    lines += [f"  {c}: {v * 1000:.1f} mm" for c, v in t["residuals_m"].items()]
+    exp = np.asarray(rules.frame.get("expected_translation", t["translation"]))
+    off = float(np.abs(exp - np.asarray(t["translation"])).max())
+    if np.asarray(rules.frame.get("expected_rotation", t["rotation"])).tolist() != t["rotation"] or \
+            off > rules.frame.get("tolerance_m", 0.01):
+        lines.append("  WARNING: the fit differs from expected_rotation/expected_translation in part_rules.json")
+    lines.append(f"\n{'group':18} {'objects':>8} {'before':>10} {'planned':>10}")
+    table = R.group_table(plan)
+    for g, row in table.items():
+        lines.append(f"{g:18} {row['objects']:8} {row['before']:10} {row['planned']:10}")
+    kept = sum(r["before"] for r in table.values())
+    planned = sum(r["planned"] for r in table.values())
+    lines.append(f"{'total kept':18} {sum(r['objects'] for r in table.values()):8} {kept:10} {planned:10}")
+    lines.append(f"\nscene total {total} triangles. Dropped by rule:")
+    for rid, d in plan["dropped"].items():
+        lines.append(f"  {rid:16} {d['objects']:6} objects {d['tris']:10} tris {100 * d['tris'] / total:5.1f} %")
+    un = plan["unmatched"]
+    lines.append(f"\nunmatched (sent to body): {len(un)} objects, {sum(n for _, n in un)} tris, "
+                 f"{100 * sum(n for _, n in un) / total:.2f} % of the scene")
+    lines += [f"  {n:8} {name}" for name, n in un[:15]]
+    by_target = {}
+    for m in plan["materials"].values():
+        by_target.setdefault(m["target"], {}).setdefault(m["why"], 0)
+        by_target[m["target"]][m["why"]] += 1
+    lines.append("\nmaterials: target <- source materials by reason")
+    lines += [f"  {k:22} {v}" for k, v in sorted(by_target.items())]
+    return "\n".join(lines)
+
+
+def cmd_plan(args):
+    template = json.loads(Path(args.template).read_text(encoding="utf-8"))
+    rules = R.load_rules(args.rules, template)
+    inventory = json.loads(Path(args.inventory).read_text(encoding="utf-8"))
+    plan = R.plan(inventory, rules, R.vehicle_wheel_centres(args.vehicle), args.budget)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    groups = sorted({o["group"] for o in plan["objects"].values()})
+    spec = R.write_spec(template, groups, (out / "parts").resolve())
+    plan["meshes"] = {Path(m["source"]).stem: m["mesh"] for m in spec["meshes"]}
+    (out / "plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
+    (out / "meshes.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    print(report(plan, rules))
+    missing = sorted(R.template_groups(template) - set(groups))
+    if missing:
+        print(f"\ntemplate groups with no parts in the scene: {missing}")
+    print(f"\nwrote {out / 'plan.json'} and {out / 'meshes.json'}")
+    return plan
+
+
+def free_ram_gb():
+    if os.name != "nt":
+        return float("inf")
+    import ctypes
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + \
+                   [(n, ctypes.c_ulonglong) for n in ("total", "avail", "page_total", "page_avail",
+                                                      "virtual_total", "virtual_avail", "extended")]
+
+    status = MemoryStatus()
+    status.length = ctypes.sizeof(status)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status.avail / 2 ** 30
+
+
+def find_blender(given):
+    exe = given or os.environ.get("BLENDER") or shutil.which("blender")
+    if not exe or not Path(exe).exists():
+        raise SystemExit("Blender not found. Pass --blender <path to blender.exe> or set BLENDER.")
+    return exe
+
+
+IMPORTED = (".glb", ".gltf")
+
+
+def blender_command(exe, source, script_args):
+    source = Path(source)
+    args = [*map(str, script_args)]
+    if source.suffix.lower() in IMPORTED:
+        return [exe, "-b", "--factory-startup", "--disable-autoexec", "--python", str(EXTRACT), "--", *args,
+                "--import", str(source)]
+    return [exe, "-b", "--disable-autoexec", str(source), "--python", str(EXTRACT), "--", *args]
+
+
+def blender(exe, source, min_free_gb, *script_args):
+    free = free_ram_gb()
+    if free < min_free_gb:
+        raise SystemExit(f"Only {free:.1f} GB of RAM is free. A Blender run of the scene needs "
+                         f"{min_free_gb} GB. Close BeamNG or other Blender sessions, or wait.")
+    cmd = blender_command(exe, source, script_args)
+    print("running:", " ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True)
+
+
+def cmd_run(args):
+    exe = find_blender(args.blender)
+    out = Path(args.out).resolve()
+    if args.fresh or not (out / "inventory.json").exists():
+        blender(exe, args.source, args.min_free_gb, "inventory", "--out", out)
+    args.inventory = out / "inventory.json"
+    cmd_plan(args)
+    blender(exe, args.source, args.min_free_gb, "build", "--out", out, "--plan", out / "plan.json")
+    if args.mod:
+        converter = SIMULATION / "beamng" / "mesh" / "__main__.py"
+        if not converter.exists():
+            print(f"converter {converter} is not there yet: stopping after the GLBs")
+            return
+        subprocess.run([sys.executable, "-m", "beamng.mesh", "vehicle", "--spec", str(out / "meshes.json"),
+                        "--parts", str(out / "parts"), "--out", str(args.mod), "--input-up", "z"],
+                       cwd=SIMULATION, check=True)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="python -m beamng.mesh.blend")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for name in ("plan", "run"):
+        s = sub.add_parser(name)
+        s.add_argument("--out", required=True, help="scratch folder outside the repo")
+        s.add_argument("--rules", default=RULES)
+        s.add_argument("--template", default=TEMPLATE, help="meshes.json that names the groups")
+        s.add_argument("--vehicle", default=VEHICLE)
+        s.add_argument("--budget", type=int, default=1_500_000, help="triangles kept in total")
+    sub.choices["plan"].add_argument("--inventory", required=True)
+    run = sub.choices["run"]
+    run.add_argument("--source", "--blend", dest="source", required=True,
+                     help="the source scene: a .blend, or a .glb or .gltf that Blender imports into an empty scene")
+    run.add_argument("--blender", help="blender.exe (default: $BLENDER or blender on PATH)")
+    run.add_argument("--fresh", action="store_true", help="write the inventory again")
+    run.add_argument("--min-free-gb", type=float, default=10.0,
+                     help="free RAM that each Blender run needs before it loads the scene (default: 10)")
+    run.add_argument("--mod", help="mod root for the converter. Without it, the run stops after the GLBs")
+    args = p.parse_args(argv)
+    {"plan": cmd_plan, "run": cmd_run}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

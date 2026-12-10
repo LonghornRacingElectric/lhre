@@ -1,0 +1,219 @@
+{
+  "source": "000_Render.blend, the Orion render scene by Pranav Joshi. It stays outside the repo.",
+  "frame": {
+    "evaluate_frame": 0,
+    "why": "Every part has location and rotation keys. The car is assembled at frames 0 and 3576 and exploded between them.",
+    "expected_rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    "expected_translation": [0.0, -0.712675, 0.0],
+    "tolerance_m": 0.01,
+    "hints": [
+      {"id": "front_wing_ahead", "match": {"chain": "\\(Front Wing Assembly\\)"}, "expect": "front", "reason": "The front wing is ahead of the wheelbase midpoint."},
+      {"id": "rear_wing_high", "match": {"chain": "\\(Rear Wing Assembly With Airfoils\\)"}, "expect": "up", "reason": "The rear wing is above the wheel centres."},
+      {"id": "rear_left_upright", "match": {"chain": "^Rear Left$"}, "expect": "left", "reason": "The CAD empty 'Rear Left' holds the left rear upright."}
+    ],
+    "found": "Scene axes are x forward, y left, z up, in metres. The front axle is at x = 0 and the ground is at z = 0. Only the centreline is off: it is at scene y = 0.713 m. The rear upright at scene y = +1.30 m sits under an empty named 'Rear Left', so +y is left and the fit needs no mirror."
+  },
+  "exclude": {
+    "names": ["Plane", "Plane.002"],
+    "reason": "Plane is the 275 m backdrop. Plane.002 is a 12-triangle cutaway box with no material that covers the low-y half of the car. Cameras, lights and empties are never exported."
+  },
+  "aliases": {
+    "tie_rod_rl": "toe_link_rl",
+    "tie_rod_rr": "toe_link_rr"
+  },
+  "rules": [
+    {
+      "id": "tire",
+      "match": {"material": "^Tire$"},
+      "group": "wheel_{corner}",
+      "detail": 3.0,
+      "anchor": true,
+      "reason": "The four tire carcasses. They are the only users of material Tire, and their bounding-box centres give the wheel centres for the frame fit."
+    },
+    {
+      "id": "rim",
+      "match": {"chain": "\\(Mounted Tires Multibody\\)"},
+      "group": "wheel_{corner}",
+      "detail": 3.0,
+      "reason": "Rims of the mounted tire assemblies. They spin with the hub."
+    },
+    {
+      "id": "cells",
+      "match": {"chain": "segment assembly|Molicel|\\(cell carriage"},
+      "group": "drop",
+      "reason": "Accumulator and LV battery cells and carriers. They are inside closed cases and are about 30 % of the scene."
+    },
+    {
+      "id": "acu",
+      "match": {"chain": "\\(ACU Assembly\\)"},
+      "group": "drop",
+      "reason": "Accumulator control unit boards inside the accumulator case."
+    },
+    {
+      "id": "bearings",
+      "match": {"chain": "(?i)bearing"},
+      "group": "drop",
+      "reason": "Bearings sit inside hubs, uprights, bell cranks and the differential."
+    },
+    {
+      "id": "hub",
+      "match": {"chain": "\\(Hub Assembly\\)"},
+      "group": "wheel_{corner}",
+      "detail": 2.0,
+      "reason": "Hub, brake rotor, centre-lock nut and wheel studs. They spin with the wheel."
+    },
+    {
+      "id": "upright",
+      "match": {"chain": "\\(Upright Assembly\\)"},
+      "group": "upright_{corner}",
+      "detail": 1.5,
+      "reason": "Upright, camber adjusters, spacers and caliper. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "lower_arm",
+      "match": {"chain": "\\((Front|Rear) Lower Apex\\)"},
+      "group": "lower_arm_{corner}",
+      "detail": 1.5,
+      "reason": "Lower wishbones. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "upper_arm",
+      "match": {"chain": "\\((Front|Rear) Upper Apex\\)"},
+      "group": "upper_arm_{corner}",
+      "detail": 1.5,
+      "reason": "Upper wishbones. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "steer_link",
+      "match": {"chain": "\\(Front Tie Rods\\)|\\(Rear Toe Rods\\)"},
+      "group": "tie_rod_{corner}",
+      "detail": 1.5,
+      "reason": "Front tie rods and rear toe links. The alias sends rear corners to toe_link_rl and toe_link_rr."
+    },
+    {
+      "id": "pushrod",
+      "match": {"chain": "\\((Front|Rear) Push Rod\\)"},
+      "group": "pushrod_{corner}",
+      "reason": "Push rods. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "rocker",
+      "match": {"chain": "\\((Front Bellcrank|Rear Bellcranks)\\)"},
+      "group": "rocker_{corner}",
+      "reason": "Bell cranks. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "damper_shaft",
+      "match": {"chain": "Ohlins TTX25", "name": "^(Piston|M8 ball-2)"},
+      "group": "damper_shaft_{corner}",
+      "reason": "Damper piston rod and its rod-end ball, at the bell crank end of each Ohlins TTX25."
+    },
+    {
+      "id": "damper",
+      "match": {"chain": "Ohlins TTX25"},
+      "group": "damper_{corner}",
+      "reason": "Damper body, spring and preload nut of each Ohlins TTX25."
+    },
+    {
+      "id": "fasteners",
+      "match": {"chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End"},
+      "group": "drop",
+      "reason": "Screws, nuts, washers, inserts and rod ends. They are small, numerous and about 22 % of the scene. Wheel and upright hardware is kept because those rules come first."
+    },
+    {
+      "id": "electrical",
+      "match": {"chain": "(?i)connector|amphenol|molex|deutsch|hirose|\\bheader\\b|terminal|d sub|xt90|harness|\\bpcb\\b|\\bboard\\b|stackup|insulation|emeter"},
+      "group": "drop",
+      "reason": "Connectors, terminals, boards and insulation, mostly inside the fuse box, accumulator and dash."
+    },
+    {
+      "id": "cores",
+      "match": {"material": "^(Foam Core|Nomex)$"},
+      "group": "drop",
+      "reason": "Foam and Nomex cores inside the composite wing elements and endplates."
+    },
+    {
+      "id": "aero",
+      "match": {"chain": "(?i)\\d\\d-AER-"},
+      "group": "body",
+      "detail": 2.0,
+      "reason": "Front wing, rear wing, side wings, swan necks and nosecone. They are large visible surfaces."
+    },
+    {
+      "id": "frame",
+      "match": {"chain": "\\((Frame Assembly|Frame)\\)"},
+      "group": "body",
+      "detail": 1.5,
+      "reason": "Space frame tubes and tabs. They are visible because the scene has no side panels."
+    },
+    {
+      "id": "cockpit",
+      "match": {"chain": "\\((Ergonomics Assembly|Steering Wheel|Seat|Steering Wheel Assembly)\\)"},
+      "group": "body",
+      "detail": 1.5,
+      "reason": "Seat, headrest and steering wheel, which the cockpit camera sees."
+    },
+    {
+      "id": "hidden_bulk",
+      "match": {"chain": "Adjustable Drexler|\\((Fuse Box|Thermal Sensor Enclosure Assembly|LVB Assembly|Dash Assembly)\\)|Radiator and Fans"},
+      "group": "body",
+      "detail": 0.4,
+      "reason": "Differential, fuse box, sensor enclosure, LV battery, dash electronics and radiator core. They have dense detail that is hard to see, so they get fewer triangles."
+    },
+    {
+      "id": "chassis_systems",
+      "match": {"chain": "\\((Suspension|Steering Assembly|Pedal Box Assembly|Drivetrain Assembly|Thermals Assembly|Case Assembly|Battery Assembly|Rideheight Sensor)\\)|_26-ELC-"},
+      "group": "body",
+      "reason": "Remaining parts of the suspension, steering, pedal box, drivetrain, thermals and accumulator case. They are fixed to the frame."
+    }
+  ],
+  "unmatched": {
+    "group": "body",
+    "detail": 1.0,
+    "reason": "Parts that no rule names go to the body. The plan lists them with their triangle share."
+  },
+  "materials": {
+    "targets": {
+      "aluminum": {"from": "Aluminum Type", "base_color": [0.4139, 0.4139, 0.4249, 1.0], "metallic": 1.0, "roughness": 0.375},
+      "steel": {"from": "Steel Type", "base_color": [0.2039, 0.2081, 0.2081, 1.0], "metallic": 1.0, "roughness": 0.4},
+      "dark_metal": {"from": "Darker Metal", "base_color": [0.072, 0.072, 0.072, 1.0], "metallic": 1.0, "roughness": 0.3},
+      "frame": {"from": "Frame Color", "base_color": [0.0037, 0.0015, 0.0059, 1.0], "metallic": 1.0, "roughness": 0.2509},
+      "carbon": {"from": "Carbon Fibre", "base_color": [0.02, 0.02, 0.022, 1.0], "metallic": 0.0, "roughness": 0.3, "note": "Flat colour. The weave texture 'carbon fiber eproxy.jpg' is not in the scene folder."},
+      "tire": {"from": "Tire", "base_color": [0.0161, 0.0161, 0.0161, 1.0], "metallic": 0.0, "roughness": 0.45},
+      "black": {"from": "Black Plastic", "base_color": [0.0102, 0.0102, 0.0102, 1.0], "metallic": 0.0, "roughness": 0.7602},
+      "grey": {"from": "Light Grey Plastic", "base_color": [0.3186, 0.3186, 0.3186, 1.0], "metallic": 0.0, "roughness": 0.75},
+      "copper": {"from": "Copper", "base_color": [0.8392, 0.4667, 0.3686, 1.0], "metallic": 1.0, "roughness": 0.4221},
+      "gold": {"from": "Gold Type", "base_color": [0.5176, 0.4118, 0.0, 1.0], "metallic": 1.0, "roughness": 0.35},
+      "orange": {"from": "Orange Plastic", "base_color": [0.4699, 0.1831, 0.0, 1.0], "metallic": 0.0, "roughness": 0.7516, "match_srgb": [0.95, 0.6, 0.1]},
+      "red": {"from": "red plastic", "base_color": [1.0, 0.0, 0.0036, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.85, 0.1, 0.1]},
+      "yellow": {"from": "Yellow Plastic", "base_color": [0.8003, 1.0, 0.0, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.95, 0.95, 0.1]},
+      "green": {"from": "Green Plastic", "base_color": [0.0, 0.0956, 0.0, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.3, 0.8, 0.4]},
+      "blue": {"from": "Blue Plastic", "base_color": [0.0, 0.0273, 0.2639, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.2, 0.4, 0.85]}
+    },
+    "rules": [
+      {"id": "tire", "match": "^Tire$", "target": "tire"},
+      {"id": "carbon", "match": "^Carbon Fibre$", "target": "carbon"},
+      {"id": "frame", "match": "^Frame Color$", "target": "frame"},
+      {"id": "dark_metal", "match": "^(Darker Metal|Dark Rough-ish Metal)$", "target": "dark_metal"},
+      {"id": "aluminum", "match": "(?i)alumin|^Reflective Metal$", "target": "aluminum"},
+      {"id": "steel", "match": "(?i)steel|nickel|chrome|zinc|^Grey Metal$|^Unsheathed Cell$", "target": "steel"},
+      {"id": "copper", "match": "(?i)copper", "target": "copper"},
+      {"id": "gold", "match": "(?i)brass|bronze|^Gold Type$", "target": "gold"},
+      {"id": "black", "match": "(?i)black|dark grey|^Tubing$", "target": "black"},
+      {"id": "orange", "match": "(?i)orange", "target": "orange"},
+      {"id": "red", "match": "(?i)\\bred\\b|^Red Emission$", "target": "red"},
+      {"id": "yellow", "match": "(?i)yellow", "target": "yellow"},
+      {"id": "green", "match": "(?i)green", "target": "green"},
+      {"id": "blue", "match": "(?i)blue", "target": "blue"},
+      {"id": "grey", "match": "(?i)light grey|white|polycarbonate|default plastic|^Foam Core$|^Nomex$", "target": "grey"}
+    ],
+    "leftovers": {
+      "why": "About 3,500 CAD leftovers (color-NNN and similar) have only a flat base colour. Low-saturation colours become black or grey by lightness. Coloured ones go to the accent with the nearest hue. Copper is not an accent, because RGB-near reds and greens went to it.",
+      "neutral_saturation": 0.25,
+      "dark_below": 0.35,
+      "dark": "black",
+      "light": "grey",
+      "accents": ["red", "orange", "yellow", "green", "blue"]
+    }
+  }
+}
