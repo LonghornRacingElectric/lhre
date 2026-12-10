@@ -1,0 +1,1599 @@
+{
+  "schema": 1,
+  "provenance": {
+    "source": "Orion_BeamNG.glb, computa's SOLIDWORKS export of the SVN car on 2026-12-09. It stays outside the repo.",
+    "part": "26-BDY-2100-01-R01 (Frame)",
+    "svn": {"repository_head": 13272, "part_working_copy": 13154, "part_last_changed": 10142},
+    "extracted": "2026-12-10",
+    "script": "simulation/beamng/mesh/frame_graph.py"
+  },
+  "frame": "vehicle.yml frame: x forward from the front axle, y left, z up from the ground. Metres.",
+  "material": {"cad": "Alloy Steel", "density_kg_m3": 7850.0},
+  "nodes": {
+    "f00l": [0.6278, 0.1904, 0.4779],
+    "f00r": [0.6278, -0.1904, 0.4779],
+    "f01l": [0.6266, 0.1893, 0.1553],
+    "f01r": [0.6266, -0.1893, 0.1553],
+    "f02l": [0.1145, 0.2024, 0.2081],
+    "f02r": [0.1145, -0.2024, 0.2081],
+    "f03l": [0.111, 0.1969, 0.08],
+    "f03r": [0.111, -0.1969, 0.08],
+    "f04c": [-0.026, 0.0, 0.6012],
+    "f05l": [-0.0266, 0.1434, 0.5952],
+    "f05r": [-0.0266, -0.1434, 0.5952],
+    "f06l": [-0.0281, 0.1845, 0.5822],
+    "f06r": [-0.0281, -0.1845, 0.5822],
+    "f07l": [-0.0296, 0.2003, 0.5691],
+    "f07r": [-0.0296, -0.2003, 0.5691],
+    "f08l": [-0.0318, 0.2134, 0.5504],
+    "f08r": [-0.0318, -0.2134, 0.5504],
+    "f09l": [-0.0365, 0.2222, 0.5084],
+    "f09r": [-0.0365, -0.2222, 0.5084],
+    "f10l": [-0.0523, 0.214, 0.37],
+    "f10r": [-0.0523, -0.214, 0.37],
+    "f11l": [-0.0713, 0.2042, 0.204],
+    "f11r": [-0.0713, -0.2042, 0.204],
+    "f12l": [-0.0838, 0.197, 0.0824],
+    "f12r": [-0.0838, -0.197, 0.0824],
+    "f13l": [-0.8784, 0.3056, 0.08],
+    "f13r": [-0.8784, -0.3056, 0.08],
+    "f14l": [-0.9924, 0.3708, 0.3398],
+    "f14r": [-0.9924, -0.3708, 0.3398],
+    "f15l": [-1.0034, 0.3739, 0.3699],
+    "f15r": [-1.0034, -0.3739, 0.3699],
+    "f16l": [-1.0053, 0.3648, 0.3993],
+    "f16r": [-1.0053, -0.3648, 0.3993],
+    "f17l": [-1.0053, 0.2963, 0.5541],
+    "f17r": [-1.0053, -0.2963, 0.5541],
+    "f18l": [-1.0053, 0.1155, 0.9628],
+    "f18r": [-1.0053, -0.1155, 0.9628],
+    "f19l": [-1.0053, 0.0755, 1.0532],
+    "f19r": [-1.0053, -0.0755, 1.0532],
+    "f20l": [-1.0053, 0.031, 1.0963],
+    "f20r": [-1.0053, -0.031, 1.0963],
+    "f21c": [-1.0053, 0.0, 1.0963],
+    "f22l": [-1.2509, 0.2686, 0.2433],
+    "f22r": [-1.2509, -0.2686, 0.2433],
+    "f23r": [-1.2909, -0.0454, 0.08],
+    "f24l": [-1.2916, 0.2536, 0.0832],
+    "f24r": [-1.2916, -0.2536, 0.0832],
+    "f25l": [-1.4941, 0.2532, 0.08],
+    "f25r": [-1.4941, -0.2532, 0.08],
+    "f26l": [-1.4941, 0.2532, 0.2379],
+    "f26r": [-1.4941, -0.2532, 0.2379],
+    "f27l": [-1.4941, 0.2532, 0.38],
+    "f27r": [-1.4941, -0.2532, 0.38],
+    "f28r": [-1.4965, -0.0478, 0.08]
+  },
+  "tubes": [
+    {
+      "id": "t000",
+      "nodes": ["f25l", "f26l"],
+      "kind": "straight",
+      "length_m": 0.1579,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t001",
+      "nodes": ["f26l", "f27l"],
+      "kind": "straight",
+      "length_m": 0.1421,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t002",
+      "nodes": ["f27r", "f27l"],
+      "kind": "straight",
+      "length_m": 0.5065,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t003",
+      "nodes": ["f25r", "f26r"],
+      "kind": "straight",
+      "length_m": 0.1579,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t004",
+      "nodes": ["f26r", "f27r"],
+      "kind": "straight",
+      "length_m": 0.1421,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t005",
+      "nodes": ["f12r", "f02r"],
+      "kind": "straight",
+      "length_m": 0.2348,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t006",
+      "nodes": ["f11l", "f02l"],
+      "kind": "straight",
+      "length_m": 0.1858,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t007",
+      "nodes": ["f10l", "f02l"],
+      "kind": "straight",
+      "length_m": 0.2328,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t008",
+      "nodes": ["f02r", "f01r"],
+      "kind": "straight",
+      "length_m": 0.515,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t009",
+      "nodes": ["f02r", "f00r"],
+      "kind": "straight",
+      "length_m": 0.58,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00123
+    },
+    {
+      "id": "t010",
+      "nodes": ["f02l", "f00l"],
+      "kind": "straight",
+      "length_m": 0.58,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00127
+    },
+    {
+      "id": "t011",
+      "nodes": ["f12r", "f12l"],
+      "kind": "straight",
+      "length_m": 0.394,
+      "profile": "round",
+      "size_m": 0.019,
+      "wall_m": 0.00089
+    },
+    {
+      "id": "t012",
+      "nodes": ["f02l", "f01l"],
+      "kind": "straight",
+      "length_m": 0.515,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t013",
+      "nodes": ["f01r", "f00l"],
+      "kind": "straight",
+      "length_m": 0.4983,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t014",
+      "nodes": ["f12l", "f02l"],
+      "kind": "straight",
+      "length_m": 0.2348,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t015",
+      "nodes": ["f03l", "f02l"],
+      "kind": "straight",
+      "length_m": 0.1283,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t016",
+      "nodes": ["f03r", "f02r"],
+      "kind": "straight",
+      "length_m": 0.1283,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t017",
+      "nodes": ["f12l", "f11l"],
+      "kind": "straight",
+      "length_m": 0.1224,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t018",
+      "nodes": ["f11l", "f10l"],
+      "kind": "straight",
+      "length_m": 0.1674,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t019",
+      "nodes": ["f10l", "f09l"],
+      "kind": "straight",
+      "length_m": 0.1396,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t020",
+      "nodes": ["f12r", "f11r"],
+      "kind": "straight",
+      "length_m": 0.1224,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t021",
+      "nodes": ["f11r", "f10r"],
+      "kind": "straight",
+      "length_m": 0.1674,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t022",
+      "nodes": ["f10r", "f09r"],
+      "kind": "straight",
+      "length_m": 0.1396,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t023",
+      "nodes": ["f05r", "f04c"],
+      "kind": "straight",
+      "length_m": 0.1435,
+      "profile": "round",
+      "size_m": 0.0253,
+      "wall_m": 0.00242
+    },
+    {
+      "id": "t024",
+      "nodes": ["f04c", "f05l"],
+      "kind": "straight",
+      "length_m": 0.1435,
+      "profile": "round",
+      "size_m": 0.0253,
+      "wall_m": 0.00242
+    },
+    {
+      "id": "t025",
+      "nodes": ["f03r", "f03l"],
+      "kind": "straight",
+      "length_m": 0.3937,
+      "profile": "round",
+      "size_m": 0.0191,
+      "wall_m": 0.00089
+    },
+    {
+      "id": "t026",
+      "nodes": ["f11r", "f02r"],
+      "kind": "straight",
+      "length_m": 0.1858,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t027",
+      "nodes": ["f15r", "f16r"],
+      "kind": "straight",
+      "length_m": 0.0309,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t028",
+      "nodes": ["f16r", "f17r"],
+      "kind": "straight",
+      "length_m": 0.1693,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t029",
+      "nodes": ["f17r", "f18r"],
+      "kind": "straight",
+      "length_m": 0.4469,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t030",
+      "nodes": ["f18r", "f19r"],
+      "kind": "straight",
+      "length_m": 0.0989,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t031",
+      "nodes": ["f13r", "f14r"],
+      "kind": "straight",
+      "length_m": 0.2911,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.0024
+    },
+    {
+      "id": "t032",
+      "nodes": ["f14r", "f15r"],
+      "kind": "straight",
+      "length_m": 0.0322,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.0024
+    },
+    {
+      "id": "t033",
+      "nodes": ["f15l", "f16l"],
+      "kind": "straight",
+      "length_m": 0.0309,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t034",
+      "nodes": ["f16l", "f17l"],
+      "kind": "straight",
+      "length_m": 0.1693,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t035",
+      "nodes": ["f17l", "f18l"],
+      "kind": "straight",
+      "length_m": 0.4469,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t036",
+      "nodes": ["f18l", "f19l"],
+      "kind": "straight",
+      "length_m": 0.0989,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t037",
+      "nodes": ["f13l", "f14l"],
+      "kind": "straight",
+      "length_m": 0.2911,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t038",
+      "nodes": ["f14l", "f15l"],
+      "kind": "straight",
+      "length_m": 0.0322,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t039",
+      "nodes": ["f17r", "f17l"],
+      "kind": "straight",
+      "length_m": 0.5927,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t040",
+      "nodes": ["f25r", "f24r"],
+      "kind": "straight",
+      "length_m": 0.2025,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t041",
+      "nodes": ["f25l", "f24l"],
+      "kind": "straight",
+      "length_m": 0.2025,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t042",
+      "nodes": ["f24l", "f15l"],
+      "kind": "straight",
+      "length_m": 0.4239,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00165
+    },
+    {
+      "id": "t043",
+      "nodes": ["f24r", "f22r"],
+      "kind": "straight",
+      "length_m": 0.1659,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t044",
+      "nodes": ["f26r", "f22r"],
+      "kind": "straight",
+      "length_m": 0.2437,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t045",
+      "nodes": ["f26l", "f22l"],
+      "kind": "straight",
+      "length_m": 0.2437,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t046",
+      "nodes": ["f27l", "f22l"],
+      "kind": "straight",
+      "length_m": 0.2794,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00122
+    },
+    {
+      "id": "t047",
+      "nodes": ["f27l", "f15l"],
+      "kind": "straight",
+      "length_m": 0.5054,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t048",
+      "nodes": ["f27r", "f22r"],
+      "kind": "straight",
+      "length_m": 0.2794,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00125
+    },
+    {
+      "id": "t049",
+      "nodes": ["f24l", "f22l"],
+      "kind": "straight",
+      "length_m": 0.1659,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t050",
+      "nodes": ["f25r", "f22r"],
+      "kind": "straight",
+      "length_m": 0.2934,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t051",
+      "nodes": ["f25l", "f22l"],
+      "kind": "straight",
+      "length_m": 0.2934,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t052",
+      "nodes": ["f22r", "f15r"],
+      "kind": "straight",
+      "length_m": 0.2973,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00165
+    },
+    {
+      "id": "t053",
+      "nodes": ["f22l", "f15l"],
+      "kind": "straight",
+      "length_m": 0.2973,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00165
+    },
+    {
+      "id": "t054",
+      "nodes": ["f27r", "f15r"],
+      "kind": "straight",
+      "length_m": 0.5054,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t055",
+      "nodes": ["f24r", "f15r"],
+      "kind": "straight",
+      "length_m": 0.4239,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00165
+    },
+    {
+      "id": "t056",
+      "nodes": ["f15l", "f07l"],
+      "kind": "straight",
+      "length_m": 1.009,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00088
+    },
+    {
+      "id": "t057",
+      "nodes": ["f10r", "f02r"],
+      "kind": "straight",
+      "length_m": 0.2328,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t058",
+      "nodes": ["f15r", "f07r"],
+      "kind": "straight",
+      "length_m": 1.009,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00088
+    },
+    {
+      "id": "t059",
+      "nodes": ["f25r", "f28r"],
+      "kind": "straight",
+      "length_m": 0.2055,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t060",
+      "nodes": ["f28r", "f25l"],
+      "kind": "straight",
+      "length_m": 0.301,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t061",
+      "nodes": ["f28r", "f24r"],
+      "kind": "straight",
+      "length_m": 0.2905,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t062",
+      "nodes": ["f28r", "f23r"],
+      "kind": "straight",
+      "length_m": 0.2056,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t063",
+      "nodes": ["f24l", "f13l"],
+      "kind": "straight",
+      "length_m": 0.4165,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t064",
+      "nodes": ["f24r", "f13r"],
+      "kind": "straight",
+      "length_m": 0.4165,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t065",
+      "nodes": ["f15r", "f10r"],
+      "kind": "straight",
+      "length_m": 0.9644,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t066",
+      "nodes": ["f15l", "f10l"],
+      "kind": "straight",
+      "length_m": 0.9644,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t067",
+      "nodes": ["f13l", "f12l"],
+      "kind": "straight",
+      "length_m": 0.8019,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t068",
+      "nodes": ["f13r", "f12r"],
+      "kind": "straight",
+      "length_m": 0.8019,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t069",
+      "nodes": ["f13r", "f10r"],
+      "kind": "straight",
+      "length_m": 0.8802,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t070",
+      "nodes": ["f13l", "f10l"],
+      "kind": "straight",
+      "length_m": 0.8802,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t071",
+      "nodes": ["f27r", "f18r"],
+      "kind": "straight",
+      "length_m": 0.773,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t072",
+      "nodes": ["f27l", "f18l"],
+      "kind": "straight",
+      "length_m": 0.773,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t073",
+      "nodes": ["f24r", "f23r"],
+      "kind": "straight",
+      "length_m": 0.2082,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t074",
+      "nodes": ["f23r", "f24l"],
+      "kind": "straight",
+      "length_m": 0.2991,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t075",
+      "nodes": ["f01r", "f01l"],
+      "kind": "straight",
+      "length_m": 0.3787,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t076",
+      "nodes": ["f00r", "f00l"],
+      "kind": "straight",
+      "length_m": 0.3808,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t077",
+      "nodes": ["f07r", "f00r"],
+      "kind": "straight",
+      "length_m": 0.6638,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t078",
+      "nodes": ["f07l", "f00l"],
+      "kind": "straight",
+      "length_m": 0.6638,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t079",
+      "nodes": ["f12r", "f03r"],
+      "kind": "straight",
+      "length_m": 0.1948,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t080",
+      "nodes": ["f12l", "f03l"],
+      "kind": "straight",
+      "length_m": 0.1948,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t081",
+      "nodes": ["f03r", "f01r"],
+      "kind": "straight",
+      "length_m": 0.5212,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t082",
+      "nodes": ["f03l", "f01l"],
+      "kind": "straight",
+      "length_m": 0.5212,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t083",
+      "nodes": ["f01r", "f00r"],
+      "kind": "straight",
+      "length_m": 0.3226,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t084",
+      "nodes": ["f01l", "f00l"],
+      "kind": "straight",
+      "length_m": 0.3226,
+      "profile": "square",
+      "size_m": 0.0254,
+      "wall_m": 0.00124
+    },
+    {
+      "id": "t085",
+      "nodes": ["f09l", "f08l"],
+      "kind": "bend",
+      "length_m": 0.0432,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t086",
+      "nodes": ["f08l", "f06l"],
+      "kind": "bend",
+      "length_m": 0.0432,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t087",
+      "nodes": ["f06l", "f05l"],
+      "kind": "bend",
+      "length_m": 0.0431,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t088",
+      "nodes": ["f09r", "f08r"],
+      "kind": "bend",
+      "length_m": 0.0432,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t089",
+      "nodes": ["f08r", "f06r"],
+      "kind": "bend",
+      "length_m": 0.0432,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t090",
+      "nodes": ["f06r", "f05r"],
+      "kind": "bend",
+      "length_m": 0.0431,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t091",
+      "nodes": ["f16r", "f14r"],
+      "kind": "bend",
+      "length_m": 0.0612,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t092",
+      "nodes": ["f19r", "f20r"],
+      "kind": "bend",
+      "length_m": 0.062,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t093",
+      "nodes": ["f20r", "f21c"],
+      "kind": "bend",
+      "length_m": 0.031,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t094",
+      "nodes": ["f20l", "f19l"],
+      "kind": "bend",
+      "length_m": 0.062,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    },
+    {
+      "id": "t095",
+      "nodes": ["f16l", "f14l"],
+      "kind": "bend",
+      "length_m": 0.0612,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00239
+    },
+    {
+      "id": "t096",
+      "nodes": ["f21c", "f20l"],
+      "kind": "bend",
+      "length_m": 0.031,
+      "profile": "round",
+      "size_m": 0.0254,
+      "wall_m": 0.00241
+    }
+  ],
+  "mounts": [
+    {
+      "id": "front.suspension.upper_fore_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.upper_fore_i_m",
+      "pos": [0.1016, 0.2377, 0.2143],
+      "node": "f02l",
+      "distance_m": 0.0381,
+      "tube": "t007",
+      "tube_distance_m": 0.0349,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.suspension.upper_fore_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.upper_fore_i_m mirrored",
+      "pos": [0.1016, -0.2377, 0.2143],
+      "node": "f02r",
+      "distance_m": 0.0381,
+      "tube": "t057",
+      "tube_distance_m": 0.0349,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.suspension.upper_aft_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.upper_aft_i_m",
+      "pos": [-0.0681, 0.2356, 0.2151],
+      "node": "f11l",
+      "distance_m": 0.0335,
+      "tube": "t018",
+      "tube_distance_m": 0.0308,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.suspension.upper_aft_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.upper_aft_i_m mirrored",
+      "pos": [-0.0681, -0.2356, 0.2151],
+      "node": "f11r",
+      "distance_m": 0.0335,
+      "tube": "t021",
+      "tube_distance_m": 0.0308,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.suspension.lower_fore_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.lower_fore_i_m",
+      "pos": [0.1016, 0.2263, 0.08],
+      "node": "f03l",
+      "distance_m": 0.0309,
+      "tube": "t080",
+      "tube_distance_m": 0.0295,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.suspension.lower_fore_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.lower_fore_i_m mirrored",
+      "pos": [0.1016, -0.2263, 0.08],
+      "node": "f03r",
+      "distance_m": 0.0309,
+      "tube": "t079",
+      "tube_distance_m": 0.0295,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.suspension.lower_aft_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.lower_aft_i_m",
+      "pos": [-0.0762, 0.2263, 0.08],
+      "node": "f12l",
+      "distance_m": 0.0304,
+      "tube": "t080",
+      "tube_distance_m": 0.0294,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.suspension.lower_aft_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.suspension.lower_aft_i_m mirrored",
+      "pos": [-0.0762, -0.2263, 0.08],
+      "node": "f12r",
+      "distance_m": 0.0304,
+      "tube": "t079",
+      "tube_distance_m": 0.0294,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "front.steering.rack_pickup_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.steering.rack_pickup_m",
+      "pos": [0.0571, 0.226, 0.1137],
+      "node": "f03l",
+      "distance_m": 0.0699,
+      "tube": "t080",
+      "tube_distance_m": 0.044,
+      "surface_m": 0.0441,
+      "flag": true
+    },
+    {
+      "id": "front.steering.rack_pickup_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.steering.rack_pickup_m mirrored",
+      "pos": [0.0571, -0.226, 0.1137],
+      "node": "f03r",
+      "distance_m": 0.0699,
+      "tube": "t079",
+      "tube_distance_m": 0.044,
+      "surface_m": 0.0441,
+      "flag": true
+    },
+    {
+      "id": "front.actuation.shock.mount_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.actuation.shock.mount_m",
+      "pos": [-0.0207, 0.2478, 0.5615],
+      "node": "f08l",
+      "distance_m": 0.0378,
+      "tube": "t085",
+      "tube_distance_m": 0.0378,
+      "surface_m": 0.0254,
+      "flag": true
+    },
+    {
+      "id": "front.actuation.shock.mount_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.actuation.shock.mount_m mirrored",
+      "pos": [-0.0207, -0.2478, 0.5615],
+      "node": "f08r",
+      "distance_m": 0.0378,
+      "tube": "t088",
+      "tube_distance_m": 0.0378,
+      "surface_m": 0.0254,
+      "flag": true
+    },
+    {
+      "id": "front.actuation.bellcrank.pivot_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.actuation.bellcrank.pivot_m",
+      "pos": [-0.0421, 0.2508, 0.37],
+      "node": "f10l",
+      "distance_m": 0.0381,
+      "tube": "t007",
+      "tube_distance_m": 0.0377,
+      "surface_m": 0.0254,
+      "flag": true
+    },
+    {
+      "id": "front.actuation.bellcrank.pivot_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.actuation.bellcrank.pivot_m mirrored",
+      "pos": [-0.0421, -0.2508, 0.37],
+      "node": "f10r",
+      "distance_m": 0.0381,
+      "tube": "t057",
+      "tube_distance_m": 0.0377,
+      "surface_m": 0.0252,
+      "flag": true
+    },
+    {
+      "id": "front.actuation.stabar.bar_end_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml front.actuation.stabar.bar_end_m",
+      "pos": [-0.1066, 0.2667, 0.1181],
+      "node": "f12l",
+      "distance_m": 0.0816,
+      "tube": "t017",
+      "tube_distance_m": 0.0726,
+      "surface_m": 0.0527,
+      "flag": true
+    },
+    {
+      "id": "front.actuation.stabar.bar_end_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml front.actuation.stabar.bar_end_m mirrored",
+      "pos": [-0.1066, -0.2667, 0.1181],
+      "node": "f12r",
+      "distance_m": 0.0816,
+      "tube": "t020",
+      "tube_distance_m": 0.0726,
+      "surface_m": 0.0527,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.upper_fore_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.upper_fore_i_m",
+      "pos": [-1.2791, 0.2972, 0.2482],
+      "node": "f22l",
+      "distance_m": 0.0405,
+      "tube": "t045",
+      "tube_distance_m": 0.0309,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.upper_fore_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.upper_fore_i_m mirrored",
+      "pos": [-1.2791, -0.2972, 0.2482],
+      "node": "f22r",
+      "distance_m": 0.0405,
+      "tube": "t044",
+      "tube_distance_m": 0.0309,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.upper_aft_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.upper_aft_i_m",
+      "pos": [-1.4994, 0.2838, 0.2434],
+      "node": "f26l",
+      "distance_m": 0.0315,
+      "tube": "t001",
+      "tube_distance_m": 0.031,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.upper_aft_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.upper_aft_i_m mirrored",
+      "pos": [-1.4994, -0.2838, 0.2434],
+      "node": "f26r",
+      "distance_m": 0.0315,
+      "tube": "t004",
+      "tube_distance_m": 0.031,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.lower_fore_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.lower_fore_i_m",
+      "pos": [-1.3142, 0.2835, 0.0869],
+      "node": "f24l",
+      "distance_m": 0.0376,
+      "tube": "t041",
+      "tube_distance_m": 0.0301,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.lower_fore_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.lower_fore_i_m mirrored",
+      "pos": [-1.3142, -0.2835, 0.0869],
+      "node": "f24r",
+      "distance_m": 0.0376,
+      "tube": "t040",
+      "tube_distance_m": 0.0301,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.lower_aft_i_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.lower_aft_i_m",
+      "pos": [-1.4998, 0.2835, 0.0872],
+      "node": "f25l",
+      "distance_m": 0.0316,
+      "tube": "t000",
+      "tube_distance_m": 0.0308,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.suspension.lower_aft_i_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.suspension.lower_aft_i_m mirrored",
+      "pos": [-1.4998, -0.2835, 0.0872],
+      "node": "f25r",
+      "distance_m": 0.0316,
+      "tube": "t003",
+      "tube_distance_m": 0.0308,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.steering.rack_pickup_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.steering.rack_pickup_m",
+      "pos": [-1.3763, 0.2897, 0.17],
+      "node": "f24l",
+      "distance_m": 0.1266,
+      "tube": "t051",
+      "tube_distance_m": 0.0301,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.steering.rack_pickup_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.steering.rack_pickup_m mirrored",
+      "pos": [-1.3763, -0.2897, 0.17],
+      "node": "f24r",
+      "distance_m": 0.1266,
+      "tube": "t050",
+      "tube_distance_m": 0.0301,
+      "surface_m": 0.0057,
+      "flag": true
+    },
+    {
+      "id": "rear.actuation.shock.mount_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.actuation.shock.mount_m",
+      "pos": [-1.5019, 0.2888, 0.3689],
+      "node": "f27l",
+      "distance_m": 0.0381,
+      "tube": "t001",
+      "tube_distance_m": 0.0364,
+      "surface_m": 0.0255,
+      "flag": true
+    },
+    {
+      "id": "rear.actuation.shock.mount_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.actuation.shock.mount_m mirrored",
+      "pos": [-1.5019, -0.2888, 0.3689],
+      "node": "f27r",
+      "distance_m": 0.0381,
+      "tube": "t004",
+      "tube_distance_m": 0.0364,
+      "surface_m": 0.0255,
+      "flag": true
+    },
+    {
+      "id": "rear.actuation.bellcrank.pivot_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.actuation.bellcrank.pivot_m",
+      "pos": [-1.3989, 0.2923, 0.1016],
+      "node": "f25l",
+      "distance_m": 0.1052,
+      "tube": "t041",
+      "tube_distance_m": 0.0438,
+      "surface_m": 0.0639,
+      "flag": true
+    },
+    {
+      "id": "rear.actuation.bellcrank.pivot_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.actuation.bellcrank.pivot_m mirrored",
+      "pos": [-1.3989, -0.2923, 0.1016],
+      "node": "f25r",
+      "distance_m": 0.1052,
+      "tube": "t040",
+      "tube_distance_m": 0.0438,
+      "surface_m": 0.0639,
+      "flag": true
+    },
+    {
+      "id": "rear.actuation.stabar.bar_end_m.left",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.actuation.stabar.bar_end_m",
+      "pos": [-1.3925, 0.3032, 0.4122],
+      "node": "f27l",
+      "distance_m": 0.1177,
+      "tube": "t047",
+      "tube_distance_m": 0.0421,
+      "surface_m": 0.0826,
+      "flag": true
+    },
+    {
+      "id": "rear.actuation.stabar.bar_end_m.right",
+      "kind": "suspension",
+      "source": "vehicle.yml rear.actuation.stabar.bar_end_m mirrored",
+      "pos": [-1.3925, -0.3032, 0.4122],
+      "node": "f27r",
+      "distance_m": 0.1177,
+      "tube": "t054",
+      "tube_distance_m": 0.0421,
+      "surface_m": 0.0825,
+      "flag": true
+    },
+    {
+      "id": "front_wing_0",
+      "kind": "front_wing",
+      "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
+      "pos": [0.547, 0.2233, 0.4884],
+      "node": "f00l",
+      "distance_m": 0.0879,
+      "tube": "t078",
+      "tube_distance_m": 0.0317,
+      "surface_m": 0.0037
+    },
+    {
+      "id": "front_wing_1",
+      "kind": "front_wing",
+      "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
+      "pos": [0.547, -0.2233, 0.4884],
+      "node": "f00r",
+      "distance_m": 0.0879,
+      "tube": "t077",
+      "tube_distance_m": 0.0317,
+      "surface_m": 0.0037
+    },
+    {
+      "id": "front_wing_2",
+      "kind": "front_wing",
+      "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
+      "pos": [0.6175, 0.2184, 0.1656],
+      "node": "f01l",
+      "distance_m": 0.0321,
+      "tube": "t012",
+      "tube_distance_m": 0.0303,
+      "surface_m": 0.0072
+    },
+    {
+      "id": "front_wing_3",
+      "kind": "front_wing",
+      "source": "GLB vertices of \\(Front Wing Assembly\\) within 3 mm of the frame",
+      "pos": [0.6175, -0.2184, 0.1656],
+      "node": "f01r",
+      "distance_m": 0.0321,
+      "tube": "t008",
+      "tube_distance_m": 0.0303,
+      "surface_m": 0.0072
+    },
+    {
+      "id": "rear_wing_0",
+      "kind": "rear_wing",
+      "source": "GLB vertices of \\(Rear Wing Assembly With Airfoils\\) within 3 mm of the frame",
+      "pos": [-1.4923, 0.2744, 0.4137],
+      "node": "f27l",
+      "distance_m": 0.0398,
+      "tube": "t072",
+      "tube_distance_m": 0.0326,
+      "surface_m": 0.005
+    },
+    {
+      "id": "rear_wing_1",
+      "kind": "rear_wing",
+      "source": "GLB vertices of \\(Rear Wing Assembly With Airfoils\\) within 3 mm of the frame",
+      "pos": [-1.4923, -0.2744, 0.4137],
+      "node": "f27r",
+      "distance_m": 0.0398,
+      "tube": "t071",
+      "tube_distance_m": 0.0326,
+      "surface_m": 0.005
+    },
+    {
+      "id": "rear_wing_2",
+      "kind": "rear_wing",
+      "source": "GLB vertices of \\(Rear Wing Assembly With Airfoils\\) within 3 mm of the frame",
+      "pos": [-1.051, 0.1082, 0.9674],
+      "node": "f18l",
+      "distance_m": 0.0465,
+      "tube": "t072",
+      "tube_distance_m": 0.0397,
+      "surface_m": 0.0048
+    },
+    {
+      "id": "rear_wing_3",
+      "kind": "rear_wing",
+      "source": "GLB vertices of \\(Rear Wing Assembly With Airfoils\\) within 3 mm of the frame",
+      "pos": [-1.051, -0.1082, 0.9674],
+      "node": "f18r",
+      "distance_m": 0.0465,
+      "tube": "t071",
+      "tube_distance_m": 0.0397,
+      "surface_m": 0.0048
+    },
+    {
+      "id": "side_wing_0",
+      "kind": "side_wing",
+      "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
+      "pos": [-0.8779, 0.3318, 0.0844],
+      "node": "f13l",
+      "distance_m": 0.0266,
+      "tube": "t037",
+      "tube_distance_m": 0.0248,
+      "surface_m": 0.004
+    },
+    {
+      "id": "side_wing_1",
+      "kind": "side_wing",
+      "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
+      "pos": [-0.8779, -0.3318, 0.0844],
+      "node": "f13r",
+      "distance_m": 0.0266,
+      "tube": "t031",
+      "tube_distance_m": 0.0248,
+      "surface_m": 0.004
+    },
+    {
+      "id": "side_wing_2",
+      "kind": "side_wing",
+      "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
+      "pos": [-1.2737, 0.2854, 0.0993],
+      "node": "f24l",
+      "distance_m": 0.0398,
+      "tube": "t042",
+      "tube_distance_m": 0.0237,
+      "surface_m": 0.0026
+    },
+    {
+      "id": "side_wing_3",
+      "kind": "side_wing",
+      "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
+      "pos": [-1.2737, -0.2854, 0.0993],
+      "node": "f24r",
+      "distance_m": 0.0398,
+      "tube": "t055",
+      "tube_distance_m": 0.0237,
+      "surface_m": 0.0026
+    },
+    {
+      "id": "side_wing_4",
+      "kind": "side_wing",
+      "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
+      "pos": [-1.013, 0.3817, 0.3732],
+      "node": "f15l",
+      "distance_m": 0.0127,
+      "tube": "t047",
+      "tube_distance_m": 0.0103,
+      "surface_m": 0.0011
+    },
+    {
+      "id": "side_wing_5",
+      "kind": "side_wing",
+      "source": "GLB vertices of \\(Side Wing Assem\\) within 3 mm of the frame",
+      "pos": [-1.013, -0.3817, 0.3732],
+      "node": "f15r",
+      "distance_m": 0.0127,
+      "tube": "t054",
+      "tube_distance_m": 0.0103,
+      "surface_m": 0.0011
+    },
+    {
+      "id": "accumulator_0",
+      "kind": "accumulator",
+      "source": "GLB vertices of \\(Chasses Side Mounts\\) within 6 mm of the frame",
+      "pos": [-0.8733, 0.2921, 0.09],
+      "node": "f13l",
+      "distance_m": 0.0175,
+      "tube": "t070",
+      "tube_distance_m": 0.0148,
+      "surface_m": 0.0051
+    },
+    {
+      "id": "accumulator_1",
+      "kind": "accumulator",
+      "source": "GLB vertices of \\(Chasses Side Mounts\\) within 6 mm of the frame",
+      "pos": [-0.8733, -0.2921, 0.09],
+      "node": "f13r",
+      "distance_m": 0.0175,
+      "tube": "t069",
+      "tube_distance_m": 0.0148,
+      "surface_m": 0.0051
+    },
+    {
+      "id": "differential_0",
+      "kind": "differential",
+      "source": "GLB vertices of 26-PTN-3200 \\(Differential Assembly\\) within 3 mm of the frame",
+      "pos": [-1.4992, -0.0494, 0.0796],
+      "node": "f28r",
+      "distance_m": 0.0032,
+      "tube": "t059",
+      "tube_distance_m": 0.0028,
+      "surface_m": 0.0092
+    },
+    {
+      "id": "motor_0",
+      "kind": "motor",
+      "source": "GLB vertices of \\((Lower|Upper) Motor Mount Tab\\) within 40 mm of the frame",
+      "pos": [-1.4796, 0.0539, 0.3785],
+      "node": "f27l",
+      "distance_m": 0.1999,
+      "tube": "t002",
+      "tube_distance_m": 0.0146,
+      "surface_m": 0.0391
+    },
+    {
+      "id": "motor_1",
+      "kind": "motor",
+      "source": "GLB vertices of \\((Lower|Upper) Motor Mount Tab\\) within 40 mm of the frame",
+      "pos": [-1.4803, -0.1128, 0.0938],
+      "node": "f28r",
+      "distance_m": 0.0684,
+      "tube": "t059",
+      "tube_distance_m": 0.0207,
+      "surface_m": 0.0325
+    },
+    {
+      "id": "headrest_0",
+      "kind": "headrest",
+      "source": "GLB vertices of 26-BDY-1600-R2 \\(Headrest Assembly\\) within 3 mm of the frame",
+      "pos": [-1.0617, 0.0889, 0.8666],
+      "node": "f18l",
+      "distance_m": 0.1146,
+      "tube": "t072",
+      "tube_distance_m": 0.0494,
+      "surface_m": 0.0014
+    },
+    {
+      "id": "headrest_1",
+      "kind": "headrest",
+      "source": "GLB vertices of 26-BDY-1600-R2 \\(Headrest Assembly\\) within 3 mm of the frame",
+      "pos": [-1.0617, -0.0889, 0.8666],
+      "node": "f18r",
+      "distance_m": 0.1146,
+      "tube": "t071",
+      "tube_distance_m": 0.0494,
+      "surface_m": 0.0004
+    },
+    {
+      "id": "main_hoop_top",
+      "kind": "hoop_top",
+      "source": "top of the hoop centreline",
+      "pos": [-1.0053, 0.0, 1.0963],
+      "node": "f21c",
+      "distance_m": 0.0,
+      "tube": "t093",
+      "tube_distance_m": 0.0,
+      "surface_m": 0.0062
+    },
+    {
+      "id": "front_hoop_top",
+      "kind": "hoop_top",
+      "source": "top of the hoop centreline",
+      "pos": [-0.026, 0.0, 0.6012],
+      "node": "f04c",
+      "distance_m": 0.0,
+      "tube": "t023",
+      "tube_distance_m": 0.0,
+      "surface_m": 0.0107
+    }
+  ],
+  "summary": {
+    "nodes": 54,
+    "tubes": 97,
+    "bends": 18,
+    "straight_pieces": 69,
+    "total_length_m": 30.777,
+    "tube_mass_kg": 27.34,
+    "frame_part_mass_kg": 27.95,
+    "pickup_tolerance_m": 0.015,
+    "node_merge_m": 0.01,
+    "notes": [
+      "Tube lengths run node to node, so tube_mass_kg counts the coped ends at each joint.",
+      "frame_part_mass_kg is the volume of the whole CAD part, tabs included, times the density.",
+      "Suspension pickups sit between frame tabs, about 30 mm from the tube centrelines. Each mount gives its nearest node, its nearest tube and its distance to the frame surface.",
+      "Bends are pieces of at most 45 deg between the tangent points of the straight tube pieces."
+    ]
+  }
+}

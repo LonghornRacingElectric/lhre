@@ -26,6 +26,7 @@ The rest of lhre is MIT
 | `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder |
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
+| `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout |
 | `drive/` | Scripted maneuvers through the game's MCP server. Each run writes a CSV |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
@@ -367,6 +368,51 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
 The build with the SVN parts gives 1,516,006 triangles and a DAE of
 270 MB. It has 26 materials: 15 targets and 11 two-sided copies. The car
 loads, rests and drives in the game.
+
+### Frame graph
+
+`generator/data/orion_frame.json` holds the tube graph of the Orion frame,
+part 26-BDY-2100-01. It is the input for a space-frame chassis in the
+JBeam. `mesh/frame_graph.py` makes it from computa's GLB of the SVN car.
+The GLB stays outside the repo. Run this from `simulation/`:
+
+```text
+python -m beamng.mesh.frame_graph --glb <Orion_BeamNG.glb> --renders <folder>
+```
+
+The folder of the GLB must also hold computa's `source_provenance.json`
+and `source_svn_revisions.csv`. The script writes the SVN revisions into
+the file. `--renders` draws the graph over the frame mesh from the side,
+the top and the front.
+
+- The GLB keeps the vertices of each CAD face apart, so the script fits a
+  cylinder to each face. Faces on one axis line with a radius of 12.7 mm
+  are one round tube. Four corner faces with a radius of 2.36 mm are one
+  square tube, 25.4 mm across. The wall comes from the bore, or from the
+  inner corners of a square tube.
+- A joint is where two tube axes pass within 20 mm of each other. Joints
+  closer than 10 mm become one node. The script clusters the two sides of
+  the car together, so a left node and its right node are mirror images.
+  Some tubes at the rear and one diagonal of the front bulkhead are on
+  one side only.
+- Two straight pieces whose axes cross beyond both ends, at the same
+  distance, are one bent tube. The file splits each bend into pieces of
+  45 deg or less.
+- The file gives the suspension pickups of `vehicle.yml`, the mounts of
+  the wings, the accumulator, the differential, the motor and the
+  headrest, and the top of each hoop. Each mount names its nearest node
+  and its nearest tube. The LiDAR goes on the node at the main hoop top.
+- The pickups sit between frame tabs, about 30 mm from a tube
+  centreline. So all of them are more than 15 mm from a node, and they
+  have `"flag": true`.
+- The SVN car has no seat, so the file has no seat mounts.
+- The tests check that the graph is connected, that no two nodes are
+  closer than 10 mm and that each pickup agrees with `vehicle.yml`. When a
+  pickup moves in `vehicle.yml`, run the script again.
+
+The graph has 54 nodes and 97 tubes, 30.8 m in total. At 7,850 kg/m3 the
+tubes weigh 27.3 kg. That counts the coped ends twice. The whole CAD
+part, tabs included, is 28.0 kg.
 
 ## Phase 1 results
 
