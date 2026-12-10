@@ -176,7 +176,10 @@ def part_files(out):
     files = []
     for name in ("meshes.json", "cockpit_meshes.json"):
         spec = json.loads((out / name).read_text(encoding="utf-8"))
-        files += [Path(spec["source_dir"]) / m["source"] for m in spec["meshes"] if "screen" not in m]
+        parts = Path(spec["source_dir"])
+        # An optional part, such as the side wings, may be missing from a run. build_vehicle skips it too.
+        files += [parts / m["source"] for m in spec["meshes"]
+                  if "screen" not in m and not (m.get("optional") and not (parts / m["source"]).exists())]
     missing = [str(f) for f in files if not f.exists()]
     if missing:
         raise SystemExit(f"part GLBs missing: {missing}. Run `python -m beamng.mesh.blend run` first.")

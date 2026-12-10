@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from beamng.generator import build as b
-from beamng.generator import statics
+from beamng.generator import jbeam_doc, statics
 from beamng.paths import BEAMNG, VEHICLE
 from beamng.tirerig import __main__ as cli
 from beamng.tirerig import metrics as mt
@@ -163,9 +163,19 @@ def test_compare_applies_the_tolerances():
 # The rig vehicle
 
 
+def _at_default_grip(options):
+    # Orion's friction is an expression of its tuning grip scale. The rig has no tuning menu, so it is the default.
+    out = dict(options)
+    for key in jbeam_doc.GRIP_KEYS:
+        value, var = out[key].removeprefix("$=").split("*")
+        assert var == jbeam_doc.GRIP_VARIABLE
+        out[key] = float(value)
+    return out
+
+
 def test_rig_writes_the_orion_pressure_wheel_options(model, jbeam):
     orion = json.loads(model.files[f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"])[VEHICLE]
-    assert _modifiers(jbeam["pressureWheels"]) == _modifiers(orion["pressureWheels"])
+    assert _modifiers(jbeam["pressureWheels"]) == _at_default_grip(_modifiers(orion["pressureWheels"]))
     assert jbeam["pressureWheels"][0] == orion["pressureWheels"][0]
 
 

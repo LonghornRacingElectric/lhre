@@ -162,6 +162,13 @@
       "reason": "Ribs, spars and spar plugs inside the rear wing shells and endplates. They do not show from outside. The rear wing is 1.2 m from the nearest body nodes, so the flexbody moves its vertices by some mm, and these parts then show through the skins as pale patches."
     },
     {
+      "id": "side_wings",
+      "match": {"chain": "\\(Side Wing Assem\\)|26-AER-24\\d\\d"},
+      "group": "side_wings",
+      "detail": 2.0,
+      "reason": "Side wings. They did not run at competition (photos IMG_2857 to IMG_2859, #livery-committee-25-26 on 2026-06-01), so they are a part of their own that a configuration can leave empty."
+    },
+    {
       "id": "aero",
       "match": {"chain": "(?i)\\d\\d-AER-"},
       "group": "body",

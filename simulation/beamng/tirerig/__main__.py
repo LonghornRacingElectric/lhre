@@ -42,7 +42,7 @@ def parse_args(argv):
     g = sub.add_parser("generate", help="write the rig vehicle into a mod folder")
     g.add_argument("--out", type=Path, help="mod folder (default: the BeamNG user folder's mods/unpacked/lhr_orion)")
     g.add_argument("--vehicle", type=Path, help="vehicle.yml (default: the repo's vehicle/vehicle.yml)")
-    g.add_argument("--mu-scale", type=float, default=1.0)
+    g.add_argument("--mu-scale", type=float, default=b.GRIP_SCALE, help="scale on the PAC2002 peak friction")
     g.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                    help="change one pressure-wheel option of the rig only. Repeat it")
     g.add_argument("--report", type=Path, help="write the rig wheel options and masses as JSON")

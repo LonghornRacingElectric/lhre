@@ -11,6 +11,7 @@ from beamng.generator.model import CORNERS, GRAVITY, TIRE_DIR, corner_point, loa
 from beamng.paths import BEAMNG, SIMULATION, VEHICLE
 
 VCU_FILE = BEAMNG / "generator" / "data" / "orion_vcu.json"
+SHELL_FILE = BEAMNG / "generator" / "data" / "orion_shell.json"
 MESH_SPEC = BEAMNG / "mesh" / "meshes.json"
 # Only the frame nodes carry the body meshes. The pickups move on their tabs, and a mesh mapped to them
 # bends: the rear wing ribs came through its skins.
@@ -38,6 +39,32 @@ UPRIGHT_ARM = 0.07
 # Under full braking that let the upright pitch 30 to 40 deg in the game. With the pivot links it is 5 to 7
 # times stiffer.
 PIVOT_SPAN = 0.3
+USE_PIVOTS = True
+# The bodywork collision shell: light boxes on the frame nodes, from generator/data/orion_shell.json. Cones and
+# other cars hit its triangles. It carries no aero, and its nodes do not touch the ground.
+SHELL_PREFIX = "sh_"
+SHELL_NODE_WEIGHT = 0.005
+SHELL_MOUNTS = 3
+# Only the core chassis has the shell. The frame variant's payload box is 21 mm wide on each side of its CG, and the
+# shell's 0.24 kg out at the wing tips needs more lateral inertia than that.
+SHELL_CHASSIS = ("core",)
+# The shell nodes ring at this frequency on their own beams, well below OMEGA_STRUCT, so that the shell takes no
+# share of the frequency cap. A cone that hits the shell at 10 m/s pushes it in by a few cm.
+SHELL_OMEGA = 2400.0
+# As for the structure: each beam gets 5% of critical damping, so a corner node with 10 beams gets about 15%.
+SHELL_ZETA = 0.05
+# Dampers about each kingpin. They stand in for the damping of the rack, the column and the driver's hands, which
+# the game's beams do not have. A torsion bar from the tie-rod inner pickup across the kingpin to each upright node
+# in KINGPIN_ARMS carries part of it. The explicit step limits each share: a bar may add at most
+# KINGPIN_DAMP_STEP_RATIO * m / dt of damping at its arm node, so every arm node gets the same ratio.
+KINGPIN_ARMS = ("ax1", "ax2", "to", "ub")
+KINGPIN_DAMP_STEP_RATIO = {"front": 0.4, "rear": 0.4}
+# BobLib's clutch holds preload + fraction * |T_in| / 2, the game's LSD preload + lsdLockCoef * |T_in|.
+LSD_LOCK_SCALE = 0.5
+# 1 keeps the vehicle.yml preload. The isolation runs set it and LSD_LOCK_SCALE to 0 for an open differential.
+LSD_PRELOAD_SCALE = 1.0
+USE_VCU_PEDAL = True
+PHYSICS_DT = 0.0005
 # The pivot points are light chassis nodes. Each hangs on its nearer pickup and PIVOT_MOUNTS carrier nodes. More
 # mass, more mounts or ties to all four pickups took budget from the core and pickup beams and cut the torsion.
 PIVOT_WEIGHT = 0.2
@@ -83,6 +110,11 @@ CHASSIS_VARIANTS = {
     "core": {"pickup_weight": 1.5, "frame_mass_scale": 0.0, "frame_node_min": 0.1, "budget_passes": 0},
 }
 CHASSIS = "core"
+# Scale on the .tir peak friction, on top of its LMUY. 1.0 is the raw TTC fit, the grip at which the BobSim
+# comparison runs (no BobSim config scales LMUY or LMUX). The team's road scale, 0.623, comes from the
+# front-ackermann study (simulation/studies/front-ackermann/study.yml) and is unreviewed.
+GRIP_SCALE = 1.0
+ROAD_GRIP_SCALE = 0.623
 CORE_MOUNTS = 8
 TAB_MOUNTS = 4
 # vehicle.yml sets only the brake bias. BobSim then takes the brake torque from BobLib's VCURecord default,
@@ -91,6 +123,8 @@ BRAKE_TORQUE_TOTAL = 1500.0
 # The brake holds a stopped wheel with a torsion spring of brakeTorque * brakeSpring. The game's default of 10 let a
 # braked wheel wind 0.1 rad. Stock cars use 100 to 150.
 BRAKE_SPRING = 100.0
+# The wheel's arm node takes the brake and drive torque reaction. ub lies in the wheel's centre plane.
+WHEEL_ARM_NODE = {"front": "ub", "rear": "ub"}
 PARKING_TORQUE = 150.0
 TIRE_PRESSURE_PSI = 12.0
 BATTERY_KWH = 6.0
@@ -268,7 +302,7 @@ def _corner_nodes(car, susp, nodes, pickup_weight):
         _add(nodes, f"spr_{c}", p["bc_rod"], pickup_weight, [body])
         arb = susp[axle_name]["arb_axis"]
         _add(nodes, f"arb_{c}", arb if side > 0 else mirror(arb), pickup_weight, [body], collision=False)
-        for arm, (fi, ai), joint in WISHBONES:
+        for arm, (fi, ai), joint in (WISHBONES if USE_PIVOTS else ()):
             for tag, point in zip(("fv", "av"), pivot_points(p[fi], p[ai], p[joint]), strict=True):
                 _add(nodes, f"{arm}{tag}_{c}", point, PIVOT_WEIGHT, [body], collision=False)
         _add(nodes, f"uo_{c}", p["uo"], masses["uo"], [up, uca], role="unsprung")
@@ -382,7 +416,7 @@ def _structure(nodes, beams, frame_names, frame_info, chassis):
     skip = set(carrier) | {"cam"}
     for n in sorted(nodes):
         node = nodes[n]
-        if node.role != "chassis" or n in skip:
+        if node.role != "chassis" or n in skip or n.startswith(SHELL_PREFIX):
             continue
         if chassis == "core" and n in frame_names:
             # The frame hangs on the core and carries only meshes and mounts.
@@ -406,7 +440,7 @@ def _structure(nodes, beams, frame_names, frame_info, chassis):
     for c in CORNERS:
         for a, b in (("ufi", "uo"), ("uai", "uo"), ("lfi", "lo"), ("lai", "lo")):
             _beam(beams, f"{a}_{c}", f"{b}_{c}", "link")
-        for arm, (front, back), joint in WISHBONES:
+        for arm, (front, back), joint in (WISHBONES if USE_PIVOTS else ()):
             for tag, near in (("fv", front), ("av", back)):
                 pivot = f"{arm}{tag}_{c}"
                 _beam(beams, pivot, f"{joint}_{c}", "link")
@@ -615,6 +649,89 @@ def _steer_stops(nodes, beams, steer):
               limit_damp=2 * 0.3 * math.sqrt(STEER_STOP_SPRING * m))
 
 
+def shell_boxes():
+    return json.loads(SHELL_FILE.read_text(encoding="utf-8"))["boxes"]
+
+
+def _shell_nodes(nodes):
+    """Adds the shell corners before the payload solve. The payload box gives their mass, so that total mass, CG
+    and sprung inertia stay exact."""
+    for name, box in sorted(shell_boxes().items()):
+        lo, hi = np.array(box["min"], float), np.array(box["max"], float)
+        for i in range(8):
+            corner = np.where([(i >> 2) & 1, (i >> 1) & 1, i & 1], hi, lo)
+            _add(nodes, f"{SHELL_PREFIX}{name}_{i}", corner, SHELL_NODE_WEIGHT, [], collision=False)
+
+
+def shell_nodes(nodes, name):
+    return [f"{SHELL_PREFIX}{name}_{i}" for i in range(8)]
+
+
+def _shell_beams(nodes, beams, carriers):
+    """Ties each shell box to itself and to its nearest carrier nodes with fixed soft beams.
+
+    Each corner has 7 box beams and SHELL_MOUNTS mounts. Their rates sum to m * SHELL_OMEGA^2 at the corner.
+    """
+    k = SHELL_NODE_WEIGHT * SHELL_OMEGA ** 2 / (7 + SHELL_MOUNTS)
+    for name in sorted(shell_boxes()):
+        corners = shell_nodes(nodes, name)
+        for i, a in enumerate(corners):
+            for b in corners[i + 1:]:
+                _beam(beams, a, b, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * SHELL_NODE_WEIGHT / 2))
+            for f in _nearest(nodes, a, carriers, SHELL_MOUNTS):
+                _beam(beams, a, f, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * SHELL_NODE_WEIGHT))
+
+
+def shell_triangles(nodes):
+    """The outward triangles of each shell box. A model without the shell has none."""
+    from scipy.spatial import ConvexHull
+    out = []
+    for name in sorted(shell_boxes()) if f"{SHELL_PREFIX}nose_0" in nodes else ():
+        corners = shell_nodes(nodes, name)
+        p = np.array([nodes[n].pos for n in corners])
+        centre = p.mean(axis=0)
+        for simplex in ConvexHull(p).simplices:
+            i, j, k = (int(x) for x in simplex)
+            if np.cross(p[j] - p[i], p[k] - p[i]) @ (p[i] - centre) < 0:
+                j, k = k, j
+            out.append([corners[i], corners[j], corners[k]])
+    return out
+
+
+def kingpin_arm(nodes, corner, name):
+    """Distance from the kingpin axis to a node, in m."""
+    lo, uo = nodes[f"lo_{corner}"].pos, nodes[f"uo_{corner}"].pos
+    axis = unit(uo - lo)
+    r = nodes[name].pos - lo
+    return float(np.linalg.norm(r - axis * float(axis @ r)))
+
+
+def kingpin_dampers(nodes):
+    """Damping-only torsion bars about each kingpin, with as much damping as the explicit step allows.
+
+    A bar's damping c acts at its arm node as a linear damping of c / r^2. Shares in proportion to m r^2 give
+    every arm node the same ratio of that damping to m / dt.
+    """
+    out = []
+    for c, (axle_name, _) in CORNERS.items():
+        ratio = KINGPIN_DAMP_STEP_RATIO[axle_name]
+        if ratio <= 0:
+            continue
+        arms = [f"{a}_{c}" for a in KINGPIN_ARMS]
+        mr2 = {a: nodes[a].mass * kingpin_arm(nodes, c, a) ** 2 for a in arms}
+        for a in arms:
+            out.append({"ids": (f"tri_{c}", f"lo_{c}", f"uo_{c}", a), "damp": ratio * mr2[a] / PHYSICS_DT,
+                        "axle": axle_name, "corner": c})
+    return out
+
+
+def kingpin_damper_step_ratio(nodes, damper):
+    """The largest damping rate that a bar puts on one of its outer nodes, as a share of m / dt."""
+    c = damper["corner"]
+    return max(damper["damp"] / kingpin_arm(nodes, c, name) ** 2 * PHYSICS_DT / nodes[name].mass
+               for name in (damper["ids"][0], damper["ids"][3]))
+
+
 def _hydro_spring(nodes, beams):
     for b in beams:
         if b.kind == "hydro":
@@ -623,8 +740,9 @@ def _hydro_spring(nodes, beams):
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m / 2)
 
 
-def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None):
+def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None):
     chassis = chassis or CHASSIS
+    mu_scale = GRIP_SCALE if mu_scale is None else mu_scale
     variant = CHASSIS_VARIANTS[chassis]
     car = load_car(vehicle_yml) if vehicle_yml else load_car()
     susp = _suspension(car)
@@ -641,11 +759,15 @@ def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC,
     body = ["lhr_orion_body"]
     frame_names, frame_info = _solve_frame(nodes, variant["frame_mass_scale"], variant["frame_node_min"],
                                            body + ([CHASSIS_GROUP] if chassis == "frame" else []))
+    if chassis in SHELL_CHASSIS:
+        _shell_nodes(nodes)
     payload, payload_info = _solve_payload(car, nodes, wheel_points, variant["pickup_weight"],
                                            body + ([CHASSIS_GROUP] if chassis == "core" else []))
     frame_info.update(payload_info, payload_nodes=payload)
     beams = []
     _structure(nodes, beams, frame_names, frame_info, chassis)
+    if chassis in SHELL_CHASSIS:
+        _shell_beams(nodes, beams, payload)
     _suspension_beams(car, susp, nodes, beams, steer)
     _hydro_spring(nodes, beams)
     _apply_budget(nodes, beams, variant["budget_passes"])
@@ -678,10 +800,14 @@ def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC,
                  for k, v in tir.items()},
         "wheel_mass": _wheel_mass(),
         "omega_max": OMEGA_MAX,
+        "kingpin_dampers": kingpin_dampers(nodes),
+        "shell_triangles": shell_triangles(nodes),
     }
     from beamng.generator import jbeam_doc
     doc = jbeam_doc.assemble(car, nodes, beams, derived, with_meshes, mesh_spec)
     files = jbeam_doc.files(car, doc, derived)
+    from beamng.generator import cockpit
+    files.update(cockpit.files(car, nodes, beams, derived, with_meshes))
     return Model(car, nodes, beams, derived, doc, files)
 
 

@@ -60,5 +60,36 @@
     "file": "VCU/firmware/Core/Inc/params/default_params.h",
     "name": "regen_linelock.disable",
     "note": "regen_linelock.disable = true, so the VCU asked for no regen torque. The rear brakes were mechanical only."
+  },
+  "pedal": {
+    "files": [
+      "VCU/model/components/APPS.c",
+      "VCU/model/components/TorqueMap.c",
+      "VCU/model/util/low_pass.c",
+      "VCU/firmware/Core/Inc/params/default_params.h",
+      "VCU/firmware/Core/Src/app_freertos.c"
+    ],
+    "note": "The pedal travel goes through an EMA filter once per VCU loop, then a deadzone that maps travel 0.09 to 0.74 onto 0 to 1, then pedal_map (the identity), then the power pedal_curve_exponent. The torque request is the torque map at the motor speed times that fraction. The loop sleeps CONTROL_LOOP_PERIOD_MS = 3 ms after each step, so a step takes at least 3 ms. Traction control is off (traction_control.enabled = false).",
+    "ema_alpha": 0.35,
+    "loop_period_s": 0.003,
+    "travel_deadzone": [
+      0.09,
+      0.74
+    ],
+    "pedal_map": [
+      0.0,
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "curve_exponent": 1.5,
+    "traction_control": false
   }
 }

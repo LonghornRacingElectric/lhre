@@ -219,6 +219,10 @@ def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=
     for entry in spec["meshes"]:
         source = parts / entry["source"]
         if not source.is_file():
+            if entry.get("optional"):
+                # An optional part, such as the side wings, needs a Blender build that splits it out.
+                warnings.append(f"{entry['mesh']}: optional, {source.name} is not in this build")
+                continue
             raise FileNotFoundError(f"{source} does not exist. The spec names it for mesh {entry['mesh']}.")
         if "screen" in entry:
             screen = entry["screen"]

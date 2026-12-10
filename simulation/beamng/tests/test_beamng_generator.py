@@ -224,8 +224,10 @@ def test_output_is_deterministic(model, tmp_path):
 
 
 def test_files_use_lf_line_endings(model):
+    # The cockpit's sound and glow map are binary files.
     for rel, text in model.files.items():
-        assert "\r" not in text, rel
+        if not isinstance(text, bytes):
+            assert "\r" not in text, rel
 
 
 @pytest.mark.parametrize("chassis", ["core", "frame"])
@@ -761,3 +763,191 @@ def test_ball_joints_are_stiff_fore_and_aft(model):
             name = f"{joint}_{c}"
             u = statics.solve(model.nodes, model.beams, {name: np.array([1000.0, 0.0, 0.0])}, chassis)
             assert abs(u[name][0]) * 1000 < 1.6, name
+
+
+def test_vcu_pedal_data_is_the_competition_firmware():
+    pedal = _vcu()["pedal"]
+    # lhre-2026 b513a5a: APPS.c filters the pedal with pedal_ema_alpha, TorqueMap.c raises it to
+    # pedal_curve_exponent, and app_freertos.c sleeps CONTROL_LOOP_PERIOD_MS between steps.
+    assert pedal["ema_alpha"] == 0.35 and pedal["curve_exponent"] == 1.5 and pedal["loop_period_s"] == 0.003
+    assert pedal["travel_deadzone"] == [0.09, 0.74]
+    assert pedal["pedal_map"] == pytest.approx(np.linspace(0, 1, 11).tolist())
+    assert pedal["traction_control"] is False
+
+
+@pytest.mark.parametrize("travel, fraction", [(0.0, 0.0), (0.09, 0.0), (0.415, 0.5 ** 1.5), (0.74, 1.0), (1.0, 1.0)])
+def test_vcu_pedal_fraction_has_the_deadzone_and_the_curve(travel, fraction):
+    assert jbeam_doc.vcu_torque_fraction(travel) == pytest.approx(fraction, abs=1e-9)
+
+
+def test_motor_takes_its_torque_fraction_from_the_vcu_controller(doc):
+    motor = next(r for r in doc["powertrain"][1:] if r[1] == "mainMotor")
+    assert motor[0] == "electricMotor"
+    assert doc["mainMotor"]["electricsThrottleName"] == "lhr_vcu_throttle"
+    assert ["lhr_orion/vcu", {"name": "lhr_orion_vcu"}] in doc["controller"]
+    section = doc["lhr_orion_vcu"]
+    pedal = _vcu()["pedal"]
+    assert section["emaAlpha"] == pedal["ema_alpha"] and section["curveExponent"] == pedal["curve_exponent"]
+    assert section["loopPeriod"] == pedal["loop_period_s"] and section["travelDeadzone"] == pedal["travel_deadzone"]
+    assert "lua/vehicle/controller/lhr_orion/vcu.lua" in b.build(with_meshes=False).files
+
+
+def test_vcu_controller_writes_the_torque_fraction_the_motor_reads():
+    lua = (b.BEAMNG / "lua" / "vehicle" / "controller" / "lhr_orion" / "vcu.lua").read_text(encoding="utf-8")
+    assert "motor.torqueCoef = f" in lua
+    assert "electrics.values.lhr_vcu_throttle" in lua
+    # The filter runs once per VCU loop, not once per physics step.
+    assert "while elapsed >= period do" in lua
+
+
+def test_kingpin_dampers_stay_inside_the_explicit_step(model):
+    bars = model.derived["kingpin_dampers"]
+    assert {d["corner"] for d in bars} == set(CORNERS)
+    for d in bars:
+        ratio = b.KINGPIN_DAMP_STEP_RATIO[d["axle"]]
+        assert b.kingpin_damper_step_ratio(model.nodes, d) == pytest.approx(ratio, rel=1e-6)
+        assert d["ids"][:3] == (f"tri_{d['corner']}", f"lo_{d['corner']}", f"uo_{d['corner']}")
+
+
+def test_kingpin_dampers_damp_the_unloaded_front_steer_mode(model):
+    from beamng.generator import statics
+    # A wheel in the air has no tire to damp its steer mode. Its yaw inertia about the kingpin is mostly the wheel.
+    t = model.derived["tire"]["front"]
+    inertia = b._wheel_mass() * (t["radius"] ** 2 / 2 + b.kingpin_arm(model.nodes, "fl", "ax1_fl") ** 2)
+    k = 1 / statics.steer_compliance(model, "fl")
+    damp = sum(d["damp"] for d in model.derived["kingpin_dampers"] if d["corner"] == "fl")
+    assert damp / (2 * math.sqrt(k * inertia)) > 0.4
+
+
+def test_kingpin_dampers_are_damping_only_torsion_bars(doc):
+    rows = [(r, o) for r, o in _rows(doc["torsionbars"]) if o.get("name", "").startswith("kingpin_")]
+    assert len(rows) == 4 * len(b.KINGPIN_ARMS)
+    for _, opts in rows:
+        assert opts["spring"] == 0 and opts["damp"] > 0
+
+
+def test_shell_boxes_cover_the_bodywork(model):
+    boxes = b.shell_boxes()
+    assert set(boxes) == {"nose", "front_wing", "sidepod_left", "sidepod_right", "undertray", "rear_wing"}
+    names = [n for n in model.nodes if n.startswith(b.SHELL_PREFIX)]
+    assert len(names) == 8 * len(boxes)
+    for n in names:
+        node = model.nodes[n]
+        assert node.mass == b.SHELL_NODE_WEIGHT and node.collision is False
+    # The nose reaches past the front of the frame, and the rear wing past its back.
+    frame_x = [model.nodes[n].pos[0] for n in model.derived["frame_nodes"]]
+    assert boxes["nose"]["max"][0] > max(frame_x) + 0.2
+    assert boxes["rear_wing"]["min"][0] < min(frame_x) - 0.1
+
+
+def test_shell_triangles_face_out_and_add_no_aero(model, doc):
+    tris = model.derived["shell_triangles"]
+    assert len(tris) == 12 * len(b.shell_boxes())
+    rows = _rows(doc["triangles"])
+    written = {tuple(r[k] for k in ("id1:", "id2:", "id3:")) for r, _ in rows}
+    assert {tuple(t) for t in tris} <= written
+    for _, opts in rows:
+        assert opts["dragCoef"] == 0 and opts["liftCoef"] == 0 and opts["skinDragCoef"] == 0
+    for name in b.shell_boxes():
+        corners = b.shell_nodes(model.nodes, name)
+        centre = np.mean([model.nodes[n].pos for n in corners], axis=0)
+        for t in tris:
+            if t[0] in corners:
+                p = [model.nodes[n].pos for n in t]
+                assert np.cross(p[1] - p[0], p[2] - p[0]) @ (p[0] - centre) > 0
+
+
+def test_shell_hangs_on_the_carriers_and_rings_below_the_cap(model):
+    carriers = set(model.derived["carrier_nodes"])
+    shell = [x for x in model.beams if x.kind == "shell"]
+    mounts = [x for x in shell if (x.a in carriers) != (x.b in carriers)]
+    assert len(mounts) == b.SHELL_MOUNTS * 8 * len(b.shell_boxes())
+    for n in (n for n in model.nodes if n.startswith(b.SHELL_PREFIX)):
+        load = sum(x.spring for x in shell if n in (x.a, x.b))
+        assert math.sqrt(load / model.nodes[n].mass) == pytest.approx(b.SHELL_OMEGA, rel=1e-6)
+    omega, _ = b.structure_frequency(model.nodes, model.beams)
+    assert omega <= b.OMEGA_STRUCT
+
+
+def test_shell_damping_stays_inside_the_explicit_step(model):
+    # With 30% of critical damping on each beam, a 5 g corner node took 1.8 m / dt of damping, which the explicit
+    # step cannot hold. Keep it below the 0.4 m / dt that the kingpin dampers use.
+    shell = [x for x in model.beams if x.kind == "shell"]
+    for n in (n for n in model.nodes if n.startswith(b.SHELL_PREFIX)):
+        damp = sum(x.damp for x in shell if n in (x.a, x.b))
+        assert damp * b.PHYSICS_DT / model.nodes[n].mass < 0.4
+
+
+def test_frame_variant_has_no_shell(frame_model):
+    assert not any(n.startswith(b.SHELL_PREFIX) for n in frame_model.nodes)
+    assert frame_model.derived["shell_triangles"] == []
+
+
+def test_grip_scale_is_the_bobsim_comparison_grip(model, doc):
+    # BobSim reads LMUY from the .tir and no comparison config scales it, so the game's default is the raw fit too.
+    assert b.GRIP_SCALE == 1.0
+    tir = tire.read_tir(b.TIRE_DIR / f"{model.car.axles['front'].tire_template}.tir")
+    assert tir["LMUY"] == 1.0
+    t = model.derived["tire"]["front"]
+    assert t["frictionCoef"] * tire.PEAK_GROUND_FRICTION == pytest.approx(tire.mu_lateral(tir, tir["FNOMIN"]))
+
+
+def test_tire_friction_follows_the_tir_lmuy():
+    tir = tire.read_tir(b.TIRE_DIR / "16x7p5_10_12psi.tir")
+    base = tire.tire_settings(tir, 0.2, 100000.0)
+    scaled = tire.tire_settings(dict(tir, LMUY=0.5), 0.2, 100000.0)
+    assert scaled["frictionCoef"] == pytest.approx(0.5 * base["frictionCoef"])
+
+
+def test_grip_is_a_tuning_variable_with_a_road_config(model, doc):
+    header, row = doc["variables"][0], doc["variables"][1]
+    var = dict(zip(header, row, strict=False))
+    assert var["name"] == jbeam_doc.GRIP_VARIABLE and var["type"] == "range" and var["default"] == 1.0
+    assert var["min"] <= b.ROAD_GRIP_SCALE < 1.0 <= var["max"]
+    friction = {k: v for r in doc["pressureWheels"][1:] if isinstance(r, dict) for k, v in r.items()}
+    t = model.derived["tire"]["front"]
+    for key in jbeam_doc.GRIP_KEYS:
+        assert friction[key] == f"$={float(jbeam_doc.clean(t[key]))!r}*{jbeam_doc.GRIP_VARIABLE}"
+    base = f"vehicles/{VEHICLE}"
+    road = json.loads(model.files[f"{base}/{jbeam_doc.ROAD_GRIP_CONFIG}.pc"])
+    assert road["vars"] == {jbeam_doc.GRIP_VARIABLE: b.ROAD_GRIP_SCALE} and b.ROAD_GRIP_SCALE == 0.623
+    info = json.loads(model.files[f"{base}/info_{jbeam_doc.ROAD_GRIP_CONFIG}.json"])
+    assert info["Configuration"] == "Road grip (0.623)" and "front-ackermann" in info["Description"]
+    assert json.loads(model.files[f"{base}/base.pc"])["vars"] == {}
+
+
+def test_main_part_has_the_cockpit_paint_and_side_wing_slots(doc):
+    slots = {row[0]: row[1] for row in doc["slots"][1:]}
+    assert slots["lhr_orion_cockpit"] == "lhr_orion_cockpit"
+    # An empty paint default keeps the plain carbon. The livery part fills the slot.
+    assert slots[jbeam_doc.PAINT_SLOT] == ""
+    # The default car shows the side wings. The competition config leaves the slot empty.
+    assert slots[jbeam_doc.SIDE_WINGS_SLOT] == jbeam_doc.SIDE_WINGS_SLOT
+
+
+def _spec_with_side_wings(tmp_path, present):
+    spec = json.loads(b.MESH_SPEC.read_text(encoding="utf-8"))
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    for m in spec["meshes"]:
+        if present or m["mesh"] != jbeam_doc.SIDE_WINGS_MESH:
+            (parts / m["source"]).write_bytes(b"")
+    spec["source_dir"] = str(parts)
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_side_wings_are_a_part_of_their_own(tmp_path, present):
+    model = b.build(mesh_spec=_spec_with_side_wings(tmp_path, present))
+    jbeam = json.loads(model.files[JBEAM])
+    wings = jbeam[jbeam_doc.SIDE_WINGS_SLOT]
+    assert wings["slotType"] == jbeam_doc.SIDE_WINGS_SLOT
+    main = [row[0] for row in jbeam[VEHICLE]["flexbodies"][1:]]
+    assert jbeam_doc.SIDE_WINGS_MESH not in main and "lhr_orion_body" in main
+    if present:
+        assert [row[0] for row in wings["flexbodies"][1:]] == [jbeam_doc.SIDE_WINGS_MESH]
+    else:
+        # The current Blender build has no side wing mesh. The wings stay in the body mesh and the part is empty.
+        assert "flexbodies" not in wings

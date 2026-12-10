@@ -1,11 +1,13 @@
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 
 from beamng.generator import build as b
+from beamng.generator import cockpit
 from beamng.generator.model import CORNERS, to_beamng
-from beamng.paths import BEAMNG, VEHICLE
+from beamng.paths import BEAMNG, REPO, VEHICLE
 
 LUA_DIR = BEAMNG / "lua"
 FLT_MAX = "FLT_MAX"
@@ -59,7 +61,7 @@ def _nodes_section(nodes):
 def _beam_row(beam):
     common = {"beamDeform": FLT_MAX, "beamStrength": FLT_MAX}
     k = beam.kind
-    if k in b.DESIRED_SPRING or k == "spring":
+    if k in b.DESIRED_SPRING or k in ("spring", "shell"):
         opts = {"beamSpring": beam.spring, "beamDamp": beam.damp, **common}
         if k == "spring":
             opts.update(beam.options)
@@ -105,6 +107,9 @@ def _torsionbars(derived):
         rows.append([f"lo_{left}", f"arb_{left}", f"arb_{right}", f"lo_{right}",
                      clean({"spring": k, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
                             "name": f"arb_{axle}"})])
+    for d in derived["kingpin_dampers"]:
+        rows.append([*d["ids"], clean({"spring": 0, "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
+                                       "name": f"kingpin_{d['ids'][3]}"})])
     return rows
 
 
@@ -159,16 +164,34 @@ def wheel_options(derived):
     }
 
 
+# The tuning menu's grip scale. It multiplies the tire friction in the game, on top of the generator's mu_scale.
+GRIP_VARIABLE = "$lhr_grip"
+GRIP_KEYS = ("frictionCoef", "slidingFrictionCoef")
+ROAD_GRIP_CONFIG = "road_grip"
+
+
+def grip_expression(value):
+    return f"$={float(clean(value))!r}*{GRIP_VARIABLE}"
+
+
+def _variables():
+    return [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
+            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.5, 1.2, "Tire grip scale",
+             f"Scale on the tire friction. 100% is the raw TTC fit, the grip of the BobSim comparison. "
+             f"{b.ROAD_GRIP_SCALE * 100:g}% is the team's road scale, which is unreviewed.",
+             {"minDis": 50, "maxDis": 120, "stepDis": 0.1}]]
+
+
 def _wheels_section(car, derived):
     rows = [list(WHEEL_HEADER)]
-    rows += [{k: clean(v)} for k, v in wheel_options(derived).items()]
+    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in wheel_options(derived).items()]
     brakes = _brake_torques(car, derived)
     for c, (axle, side) in CORNERS.items():
         # The brake torque reacts on the arm node and the axle nodes. The back node lies in the wheel's centre
         # plane at axle height, so the reaction is a vertical couple. On the tie-rod end, 10 mm inboard of the
         # kingpin and 59 mm inboard of the axle centre, the same couple twisted the upright about the kingpin.
         rows.append([WHEEL_NAMES[c], f"lhr_orion_hub_{c}", f"lhr_orion_tire_{c}", f"ax1_{c}", f"ax2_{c}", 9999,
-                     f"ub_{c}", 1 if side < 0 else -1,
+                     f"{b.WHEEL_ARM_NODE[axle]}_{c}", 1 if side < 0 else -1,
                      clean({"brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
                             "brakeSpring": b.BRAKE_SPRING,
                             "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}"})])
@@ -195,6 +218,21 @@ def _torque_curve(car):
     return rows, max(t for _, t in points), power, points[-1][0]
 
 
+def vcu_pedal_section():
+    pedal = json.loads(b.VCU_FILE.read_text(encoding="utf-8"))["pedal"]
+    return {"motorName": "mainMotor", "emaAlpha": pedal["ema_alpha"], "loopPeriod": pedal["loop_period_s"],
+            "travelDeadzone": pedal["travel_deadzone"], "pedalMap": pedal["pedal_map"],
+            "curveExponent": pedal["curve_exponent"]}
+
+
+def vcu_torque_fraction(travel, pedal=None):
+    """The VCU's pedal fraction of the available torque for a steady pedal travel. vcu.lua does the same."""
+    pedal = pedal or json.loads(b.VCU_FILE.read_text(encoding="utf-8"))["pedal"]
+    lo, hi = pedal["travel_deadzone"]
+    x = 0.0 if travel <= lo else 1.0 if travel >= hi else (travel - lo) / (hi - lo)
+    return float(np.interp(x, np.linspace(0.0, 1.0, len(pedal["pedal_map"])), pedal["pedal_map"])) ** pedal["curve_exponent"]
+
+
 def _powertrain(car, nodes, derived):
     pt = car.data["powertrain"]
     if pt["implementation"] != "EVBatInvMotDiff":
@@ -211,8 +249,8 @@ def _powertrain(car, nodes, derived):
     if dl["diff_use_lsd"]:
         # BobLib's clutch holds preload + fraction * |input torque| / 2. The game's LSD holds
         # preload + lsdLockCoef * |input torque|, so the coefficient is half the vehicle.yml fraction.
-        diff.update(lsdPreload=dl["diff_T_preload"], lsdLockCoef=dl["diff_lockFractionAccel"] / 2,
-                    lsdRevLockCoef=dl["diff_lockFractionDecel"] / 2)
+        diff.update(lsdPreload=dl["diff_T_preload"] * b.LSD_PRELOAD_SCALE, lsdLockCoef=dl["diff_lockFractionAccel"] * b.LSD_LOCK_SCALE,
+                    lsdRevLockCoef=dl["diff_lockFractionDecel"] * b.LSD_LOCK_SCALE)
     section = {
         "powertrain": [
             ["type", "name", "inputName", "inputIndex"],
@@ -225,6 +263,8 @@ def _powertrain(car, nodes, derived):
         ],
         "mainMotor": clean({
             "torque": curve, "maxRPM": rpm_max,
+            # The VCU controller sets the torque fraction from the pedal. See lua/vehicle/controller/lhr_orion/vcu.lua.
+            "electricsThrottleName": "lhr_vcu_throttle" if b.USE_VCU_PEDAL else "throttle",
             # Competition Orion had regen off. The game blends regen into the brake pedal on the rear axle,
             # which moves brake torque to the rear.
             "maxRegenPower": 0.0 if not regen else float(pt["pVCU"]["P_max_mot"]) / 1000.0,
@@ -244,14 +284,45 @@ def _powertrain(car, nodes, derived):
     return section, {"peak_torque": peak, "power_cap": power, "max_rpm": rpm_max}
 
 
-def _flexbodies(spec_path):
+# Side wings did not run at competition, so they are a part of their own that a configuration can leave empty.
+SIDE_WINGS_SLOT = f"{VEHICLE}_side_wings"
+SIDE_WINGS_MESH = f"{VEHICLE}_side_wings"
+PAINT_SLOT = "paint_design"
+
+
+def _mesh_present(spec, entry):
+    """The mesh build skips an optional entry whose GLB is missing, so its flexbody must go too."""
+    if not entry.get("optional"):
+        return True
+    parts = Path(spec["source_dir"])
+    return (parts if parts.is_absolute() else REPO / parts).joinpath(entry["source"]).is_file()
+
+
+def _flexbodies(spec_path, meshes=None):
+    """Flexbody rows for the meshes of the spec. meshes picks some by name. None takes all but the side wings."""
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     rows = [["mesh", "[group]:", "nonFlexMaterials"]]
-    rows += [[m["mesh"], m["groups"]] for m in spec["meshes"]]
+    rows += [[m["mesh"], m["groups"]] for m in spec["meshes"]
+             if (m["mesh"] != SIDE_WINGS_MESH if meshes is None else m["mesh"] in meshes) and _mesh_present(spec, m)]
     return rows
 
 
-def _triangles(nodes, frame_names):
+def _slots():
+    return [*cockpit.slots(), [PAINT_SLOT, "", "Paint Design"], [SIDE_WINGS_SLOT, SIDE_WINGS_SLOT, "Side Wings"]]
+
+
+def _side_wings_part(with_meshes, mesh_spec):
+    """The side wings part. A build without a side wing mesh gives it no flexbody, and the wings stay in the body."""
+    part = {"information": {"authors": "Longhorn Racing Electric", "name": "Side Wings", "value": 0},
+            "slotType": SIDE_WINGS_SLOT}
+    if with_meshes:
+        rows = _flexbodies(mesh_spec, {SIDE_WINGS_MESH})
+        if len(rows) > 1:
+            part["flexbodies"] = rows
+    return part
+
+
+def _triangles(nodes, frame_names, shell=()):
     from scipy.spatial import ConvexHull
     p = np.array([nodes[n].pos for n in frame_names])
     hull = ConvexHull(p)
@@ -266,7 +337,7 @@ def _triangles(nodes, frame_names):
         if normal @ (p[i] - centre) < 0:
             j, k = k, j
         out.append([frame_names[i], frame_names[j], frame_names[k]])
-    return rows + sorted(out)
+    return rows + sorted(out) + [list(t) for t in shell]
 
 
 def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
@@ -279,6 +350,8 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion (generated from vehicle.yml)",
                         "value": 0},
         "slotType": "main",
+        "slots": _slots(),
+        "variables": _variables(),
         "refNodes": [["ref:", "back:", "left:", "up:"], ["ref", "refb", "refl", "refu"]],
         "cameraExternal": {"distance": 4.0, "distanceMin": 2.0, "offset": {"x": 0, "y": 0, "z": 0.45}, "fov": 65},
         "cameraChase": {"distance": 4.0, "distanceMin": 2.0, "defaultRotation": {"x": 0, "y": -12, "z": 0},
@@ -289,7 +362,9 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
             {"beamSpring": 55000, "beamDamp": 250},
             ["driver", *pos(b.CAMERA_POSITION), 70, *cam_mounts, {"isInside": True}],
         ],
-        "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}]],
+        "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}],
+                       *([["lhr_orion/vcu", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else [])],
+        "lhr_orion_vcu": vcu_pedal_section(),
         "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
                                  "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]}),
         "lhr_orion_chassis": {"chassisNodes:": list(derived["chassis_nodes"])},
@@ -299,11 +374,11 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec):
         "hydros": _hydros_section(beams),
         "torsionbars": _torsionbars(derived),
         "pressureWheels": _wheels_section(car, derived),
-        "triangles": _triangles(nodes, derived["frame_nodes"]),
+        "triangles": _triangles(nodes, derived["frame_nodes"], derived["shell_triangles"]),
     }
     if with_meshes:
         part["flexbodies"] = _flexbodies(mesh_spec)
-    return {VEHICLE: part}
+    return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec)}
 
 
 def dumps(doc):
@@ -341,6 +416,13 @@ def files(car, doc, derived):
         f"{base}/info_base.json": json.dumps({
             "Configuration": "Base", "Config Type": "Factory",
             "Description": f"Generated from vehicle.yml sha256 {car.sha256[:12]}.",
+        }, indent=2) + "\n",
+        f"{base}/{ROAD_GRIP_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {},
+                                                     "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE}}, indent=2) + "\n",
+        f"{base}/info_{ROAD_GRIP_CONFIG}.json": json.dumps({
+            "Configuration": f"Road grip ({b.ROAD_GRIP_SCALE:g})", "Config Type": "Factory",
+            "Description": "The tire grip scaled to the team's road scale. The scale is unreviewed. It comes from the "
+                           "front-ackermann study, simulation/studies/front-ackermann/study.yml.",
         }, indent=2) + "\n",
     }
     for path in sorted(LUA_DIR.rglob("*.lua")):

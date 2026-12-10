@@ -70,7 +70,8 @@ def vertical_stiffness_of(sidewall):
 
 
 def tire_settings(tir, radius, vertical_stiffness, mu_scale=1.0):
-    mu = mu_lateral(tir, tir["FNOMIN"]) * mu_scale
+    # BobSim scales the peak friction by the .tir's LMUY, so the game does too. mu_scale comes on top.
+    mu = mu_lateral(tir, tir["FNOMIN"]) * tir.get("LMUY", 1.0) * mu_scale
     friction = mu / PEAK_GROUND_FRICTION
     return {
         "radius": radius,

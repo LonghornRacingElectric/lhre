@@ -15,7 +15,8 @@ def write(model, out):
     for rel, text in sorted(model.files.items()):
         path = out / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(text.encode("utf-8"))
+        # Most files are text. The cockpit's buzzer sound and glow map are bytes.
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
 
 
 def summary(model):
@@ -54,7 +55,9 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, help="mod folder (default: the BeamNG user folder's mods/unpacked)")
     parser.add_argument("--zip", type=Path, help=f"zip for pack (default: next to the mod folder, {MOD_NAME}.zip)")
     parser.add_argument("--no-meshes", action="store_true", help="write no flexbodies (physics only)")
-    parser.add_argument("--mu-scale", type=float, default=1.0, help="scale on the PAC2002 peak friction")
+    parser.add_argument("--mu-scale", type=float, default=b.GRIP_SCALE,
+                        help=f"scale on the PAC2002 peak friction (default: {b.GRIP_SCALE:g}, the grip of the BobSim "
+                             f"comparison; {b.ROAD_GRIP_SCALE:g} is the team's unreviewed road scale)")
     parser.add_argument("--report", type=Path, help="write the derived numbers as JSON")
     parser.add_argument("--mesh-spec", type=Path, default=b.MESH_SPEC,
                         help="mesh spec whose entries become flexbodies (default: mesh/meshes.json)")

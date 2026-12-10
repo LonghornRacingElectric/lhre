@@ -280,6 +280,14 @@
       "groups": [
         "lhr_orion_body"
       ]
+    },
+    {
+      "source": "side_wings.glb",
+      "mesh": "lhr_orion_side_wings",
+      "groups": [
+        "lhr_orion_chassis"
+      ],
+      "optional": true
     }
   ]
 }

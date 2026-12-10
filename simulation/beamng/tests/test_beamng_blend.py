@@ -578,7 +578,9 @@ def test_thumbnail_renders_the_part_glbs_but_not_the_screen(tmp_path):
         (parts / name).write_bytes(b"")
     driver = tmp_path / "driver.glb"
     driver.write_bytes(b"")
-    main_spec = {"source_dir": str(parts), "meshes": [{"source": "body.glb"}, {"source": str(driver)}]}
+    # A run without the optional side wings leaves them out instead of failing.
+    main_spec = {"source_dir": str(parts), "meshes": [{"source": "body.glb"}, {"source": str(driver)},
+                                                      {"source": "side_wings.glb", "optional": True}]}
     cockpit = {"source_dir": str(parts), "meshes": [{"source": "dash_screen.glb", "screen": {}}]}
     (tmp_path / "meshes.json").write_text(json.dumps(main_spec), encoding="utf-8")
     (tmp_path / "cockpit_meshes.json").write_text(json.dumps(cockpit), encoding="utf-8")

@@ -339,7 +339,9 @@ def test_real_parts_convert(tmp_path):
     result = vehicle.build_vehicle(vehicle.DEFAULT_SPEC, tmp_path)
     root = ET.parse(result.directory / f"{spec['vehicle']}.dae").getroot()
     nodes = [node.get("name") for node in root.iterfind(".//c:visual_scene/c:node", NS)]
-    assert nodes == [entry["mesh"] for entry in spec["meshes"]]
+    parts = vehicle.REPO / spec["source_dir"]
+    present = [e for e in spec["meshes"] if not e.get("optional") or (parts / e["source"]).is_file()]
+    assert nodes == [entry["mesh"] for entry in present]
     dae_materials = [m.get("name") for m in root.iterfind(".//c:library_materials/c:material", NS)]
     assert sorted(dae_materials) == sorted(json.loads((result.directory / "main.materials.json").read_text()))
     wheels = {g.get("name")[-2:]: g for g in root.iterfind(".//c:geometry", NS) if "_wheel_" in g.get("name")}
@@ -405,3 +407,21 @@ def test_spec_marks_every_wheel_for_spin_alignment():
     assert len(wheels) == 4
     assert all(m.get("spin") is True for m in wheels)
     assert not any(m.get("spin") for m in spec["meshes"] if m not in wheels)
+
+
+def test_a_missing_optional_part_is_skipped_with_a_warning(tmp_path):
+    # The side wings need a Blender build that splits them out of the body. Until then the template build skips them.
+    spec = json.loads(vehicle.DEFAULT_SPEC.read_text())
+    wings = [e for e in spec["meshes"] if e["mesh"] == "lhr_orion_side_wings"]
+    assert wings and wings[0].get("optional") is True
+    spec["meshes"] = [e for e in spec["meshes"] if e["mesh"] in ("lhr_orion_body", "lhr_orion_side_wings")]
+    spec["source_dir"] = str(vehicle.REPO / spec["source_dir"])
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    result = vehicle.build_vehicle(path, tmp_path / "out")
+    assert result.meshes == 1
+    assert any("lhr_orion_side_wings: optional" in w for w in result.warnings)
+    spec["meshes"][-1] = dict(wings[0], optional=False)
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(FileNotFoundError):
+        vehicle.build_vehicle(path, tmp_path / "out2")
