@@ -129,6 +129,70 @@ TEST(CanInbox, AttachingNoBusIsHarmless) {
   EXPECT_FALSE(inbox.Pop(&out));
 }
 
+bool AcceptTestIds(uint32_t id) { return id == 0x100u || id == 0x200u; }
+
+TEST(CanInbox, AcceptFilterDiscardsUnsubscribedAndExtendedWithoutDrop) {
+  lhal::host::Can bus;
+  CanInbox inbox;
+  inbox.Attach(&bus, &AcceptTestIds);
+
+  lhal::CanFrame ext_same_id = Frame(0x100, 4, 0x20);
+  ext_same_id.extended_id = true;
+  lhal::CanFrame ext_other = Frame(0x1ABCDEF0, 3, 0x30);
+  ext_other.extended_id = true;
+  lhal::CanFrame unsub_fd = Frame(0x7FF, 12);
+  unsub_fd.fd = true;
+
+  bus.Inject(Frame(0x100, 4, 0x10));
+  bus.Inject(Frame(0x101, 4, 0x50));
+  bus.Inject(ext_same_id);
+  bus.Inject(ext_other);
+  bus.Inject(unsub_fd);
+  bus.Inject(Frame(0x200, 2, 0xAA));
+
+  EXPECT_EQ(inbox.dropped(), 0u);
+
+  lhal::CanFrame out;
+  ASSERT_TRUE(inbox.Pop(&out));
+  EXPECT_EQ(out.id, 0x100u);
+  EXPECT_FALSE(out.extended_id);
+  EXPECT_EQ(out.len, 4);
+  EXPECT_EQ(out.data[0], 0x10);
+
+  ASSERT_TRUE(inbox.Pop(&out));
+  EXPECT_EQ(out.id, 0x200u);
+  EXPECT_FALSE(out.extended_id);
+  EXPECT_EQ(out.len, 2);
+  EXPECT_EQ(out.data[0], 0xAA);
+
+  EXPECT_FALSE(inbox.Pop(&out));
+  EXPECT_EQ(inbox.dropped(), 0u);
+}
+
+TEST(CanInbox, AcceptFilterIgnoresRejectedFramesWhenInboxIsFull) {
+  lhal::host::Can bus;
+  CanInbox inbox;
+  inbox.Attach(&bus, &AcceptTestIds);
+
+  for (size_t i = 0; i < CanInbox::kDepth; ++i) {
+    bus.Inject(Frame(0x100, 1, static_cast<uint8_t>(i)));
+  }
+  EXPECT_EQ(inbox.dropped(), 0u);
+
+  // Rejected standard and extended frames must not increment dropped_.
+  for (uint32_t id = 0x0D0; id < 0x0D0 + 56; ++id) {
+    if (id != 0x100) bus.Inject(Frame(id, 8));
+  }
+  lhal::CanFrame ext = Frame(0x100, 8);
+  ext.extended_id = true;
+  bus.Inject(ext);
+  EXPECT_EQ(inbox.dropped(), 0u);
+
+  // An accepted frame on a full inbox still increments dropped_.
+  bus.Inject(Frame(0x200, 1));
+  EXPECT_EQ(inbox.dropped(), 1u);
+}
+
 // A stand-in for a generated CAN message.
 template <int kHz100>
 struct FakeMessage {
