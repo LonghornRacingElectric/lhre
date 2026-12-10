@@ -228,6 +228,88 @@ made from it stay outside the repo. Do not commit them.
 `python -m beamng.mesh.blend run --source <scene> --out <scratch folder> --blender <blender.exe> --mod <scratch mod root>`
 does all four steps. Run it from `simulation/`.
 
+#### Source: the April scene plus 5 parts from SVN
+
+The meshes use Pranav's April scene for the geometry and the materials.
+Five parts changed in SVN after April. The build takes these parts from
+computa's SOLIDWORKS export of the SVN car, `Orion_BeamNG.glb`
+(2026-12-09). The GLB also stays outside the repo.
+
+| Part | Change in SVN |
+| ---- | ------------- |
+| Rear wing 4th element shell | The trailing edge is 12.3 mm higher and 14.8 mm further aft |
+| Heel rest 26-DYN-2100-18 | Revision R15 replaces R11 |
+| Catch can | 26 mm lower |
+| Chain guard | 16 mm lower |
+| VCU enclosure 26-BDY-2600-01-R2 | New. The April scene does not have it |
+
+The seat, the steering wheel and the dash come from the April scene,
+because the SVN car does not have them. The SVN driver mannequin is not
+used, because the mod has its own driver. The rib and the foam core of
+the 4th element are inside the wing. Neither version is used.
+
+To make the meshes again:
+
+```text
+python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.glb> --out <scratch folder> --blender <blender.exe> --mod <scratch mod root> --fresh
+```
+
+- The `svn` section of `part_rules.json` names each SVN part by its part
+  number. `node` selects the GLB node. `replaces` selects the scene
+  objects to remove. `material` is a target name, or `inherit` to use
+  the main material of the removed part.
+- `python -m beamng.mesh.blend svn` reads only the selected nodes from
+  the GLB and writes `svn_parts.glb` in the scratch folder. The `run`
+  command does this when you give `--svn`. Each Blender run then adds
+  `svn_parts.glb` to the scene.
+- The GLB holds the vehicle frame (x forward, y left, z up) in a Y-up
+  glTF container. The script moves the parts into the scene frame with
+  `expected_rotation` and `expected_translation` from the rules file.
+  Then it stores them Y-up, so that the Blender importer puts them back
+  Z-up.
+- A part number in `node` that the GLB does not have stops the run. A
+  `replaces` pattern that removes nothing stops the run when the part
+  uses `inherit`.
+
+#### Materials
+
+- Material name rules come first. Then the `by_part` rules give a
+  material to parts with no material or a plain CAD colour, by part
+  number or subsystem. For example, the differential parts become dark
+  metal and the suspension parts become aluminium. A plain CAD colour
+  with no `by_part` rule goes to black, grey or the nearest accent colour.
+- Pranav's `Carbon Fibre` is a Checker Texture of two dark greys. The
+  build bakes 8 by 8 squares to a 256 px PNG tile in the scratch folder.
+  It projects the tile on each face along the nearest axis, at 36 mm a
+  tile. Each square is then 4.5 mm, about the size on the rear wing in
+  the render. Each build makes the PNG again. Do not commit it.
+- Closed parts get single-sided materials. The carbon skins are solids
+  0.2 mm thick. A double-sided material also draws the inner face of a
+  skin, 0.2 mm behind the outer face, and the game lights it with a
+  normal that points away from the camera.
+- A single-sided material hides an inside-out part. So the build turns
+  each closed part that has a negative volume outward before it
+  decimates. `build_report.json` lists the parts that it turned and the
+  open surfaces.
+- Some panels are open surfaces, for example the nosecone and the side
+  panels, and they face into the car. A single-sided material then hides
+  the near panel, and the camera sees the inside of the far panel
+  through it. The small parts between them look like dark specks. So the
+  build turns each open surface to face away from the long axis of the
+  car. It also gives the surface a two-sided copy of its material, named
+  `<target>_2s`.
+- The build does not decimate a part with a target that has
+  `"decimate": false`. The carbon skins are 0.2 mm thick, and
+  decimation can fold them over. The carbon parts are about 55,000
+  triangles. The other parts share the rest of the budget.
+- The rear wing is about 1.2 m from the nearest body node. When the car
+  settles, the flexbody moves the wing vertices by some millimetres, and
+  not all by the same amount. The ribs and spars inside the wing then
+  show through the skins as pale patches. The patches are not there
+  before the physics starts. The rule `rear_wing_internals` removes
+  these parts. Rigid nodes for the wing in the jbeam can remove the
+  cause.
+
 - The rules file holds everything that depends on the source: the part
   patterns, the frame hints, the exclusions and the material patterns. A
   new source needs its own rules file, given with `--rules`.
@@ -243,8 +325,9 @@ does all four steps. Run it from `simulation/`.
 - The scene has no driver. With these meshes the game logs one error for
   the missing `lhr_orion_driver` mesh.
 
-The first build gave 1,515,676 triangles in 15 materials, a DAE of 266 MB.
-It loads in the game.
+The build with the SVN parts gives 1,516,006 triangles and a DAE of
+270 MB. It has 26 materials: 15 targets and 11 two-sided copies. The car
+loads, rests and drives in the game.
 
 ## Phase 1 results
 

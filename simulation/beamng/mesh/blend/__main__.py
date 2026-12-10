@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from beamng.mesh.blend import rules as R
+from beamng.mesh.blend import svn
 from beamng.paths import REPO, SIMULATION
 
 HERE = Path(__file__).resolve().parent
@@ -44,13 +45,28 @@ def report(plan, rules):
     lines.append(f"\nunmatched (sent to body): {len(un)} objects, {sum(n for _, n in un)} tris, "
                  f"{100 * sum(n for _, n in un) / total:.2f} % of the scene")
     lines += [f"  {n:8} {name}" for name, n in un[:15]]
-    by_target = {}
-    for m in plan["materials"].values():
-        by_target.setdefault(m["target"], {}).setdefault(m["why"], 0)
-        by_target[m["target"]][m["why"]] += 1
-    lines.append("\nmaterials: target <- source materials by reason")
-    lines += [f"  {k:22} {v}" for k, v in sorted(by_target.items())]
+    kept_tris = sum(o["tris"] for o in plan["objects"].values()) or 1
+    lines.append("\nmaterials: share of kept triangles by target, and why")
+    for target, whys in plan["materials"].items():
+        share = 100 * sum(whys.values()) / kept_tris
+        lines.append(f"  {target:12} {share:5.1f} %  " + ", ".join(f"{w} {100 * n / kept_tris:.1f} %"
+                                                          for w, n in whys.items()))
     return "\n".join(lines)
+
+
+def cmd_svn(args):
+    data = json.loads(Path(args.rules).read_text(encoding="utf-8"))
+    frame = data["frame"]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "svn_parts.glb"
+    summary = svn.extract(args.svn, data["svn"]["imports"], np.asarray(frame["expected_rotation"], dtype=float),
+                          np.asarray(frame["expected_translation"], dtype=float), path)
+    for imp, nodes in summary.items():
+        for n in nodes:
+            print(f"  {imp:14} {n['tris']:7} tris  {n['node'][-80:]}")
+    print(f"wrote {path}")
+    return path
 
 
 def cmd_plan(args):
@@ -121,11 +137,14 @@ def blender(exe, source, min_free_gb, *script_args):
 def cmd_run(args):
     exe = find_blender(args.blender)
     out = Path(args.out).resolve()
+    extra = []
+    if args.svn:
+        extra = ["--svn", cmd_svn(args)]
     if args.fresh or not (out / "inventory.json").exists():
-        blender(exe, args.source, args.min_free_gb, "inventory", "--out", out)
+        blender(exe, args.source, args.min_free_gb, "inventory", "--out", out, *extra)
     args.inventory = out / "inventory.json"
     cmd_plan(args)
-    blender(exe, args.source, args.min_free_gb, "build", "--out", out, "--plan", out / "plan.json")
+    blender(exe, args.source, args.min_free_gb, "build", "--out", out, "--plan", out / "plan.json", *extra)
     if args.mod:
         converter = SIMULATION / "beamng" / "mesh" / "__main__.py"
         if not converter.exists():
@@ -139,7 +158,7 @@ def cmd_run(args):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python -m beamng.mesh.blend")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("plan", "run"):
+    for name in ("plan", "run", "svn"):
         s = sub.add_parser(name)
         s.add_argument("--out", required=True, help="scratch folder outside the repo")
         s.add_argument("--rules", default=RULES)
@@ -147,7 +166,9 @@ def main(argv=None):
         s.add_argument("--vehicle", default=VEHICLE)
         s.add_argument("--budget", type=int, default=1_500_000, help="triangles kept in total")
     sub.choices["plan"].add_argument("--inventory", required=True)
+    sub.choices["svn"].add_argument("--svn", required=True, help="computa's GLB export of the SVN car")
     run = sub.choices["run"]
+    run.add_argument("--svn", help="computa's GLB export of the SVN car. The rules name the parts to take from it")
     run.add_argument("--source", "--blend", dest="source", required=True,
                      help="the source scene: a .blend, or a .glb or .gltf that Blender imports into an empty scene")
     run.add_argument("--blender", help="blender.exe (default: $BLENDER or blender on PATH)")
@@ -156,7 +177,7 @@ def main(argv=None):
                      help="free RAM that each Blender run needs before it loads the scene (default: 10)")
     run.add_argument("--mod", help="mod root for the converter. Without it, the run stops after the GLBs")
     args = p.parse_args(argv)
-    {"plan": cmd_plan, "run": cmd_run}[args.cmd](args)
+    {"plan": cmd_plan, "run": cmd_run, "svn": cmd_svn}[args.cmd](args)
 
 
 if __name__ == "__main__":

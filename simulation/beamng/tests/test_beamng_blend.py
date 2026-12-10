@@ -242,8 +242,9 @@ def test_plan_assigns_corners_drops_and_reports(tmp_path):
     assert plan["dropped"] == {"screws": {"objects": 1, "tris": 50}}
     assert plan["excluded"] == ["Empty", "Plane"]
     assert plan["unmatched"][0] == ["frame - Part", 5000]
-    assert plan["materials"]["color-9.1"]["target"] == "red"
-    assert plan["materials"]["Tire"]["target"] == "tire"
+    assert plan["objects"]["frame - Part"]["targets"] == ["red", "grey"]
+    assert plan["objects"]["tire_fl"]["targets"] == ["tire"]
+    assert set(plan["materials"]) == {"red", "grey", "tire"}
     table = R.group_table(plan)
     assert sum(r["planned"] for r in table.values()) == pytest.approx(2000, abs=5)
     assert table["wheel_fl"]["planned"] / table["wheel_fl"]["before"] == pytest.approx(
@@ -304,3 +305,213 @@ def test_blender_command_imports_gltf_into_an_empty_scene(source):
 
 def test_host_modules_do_not_import_bpy():
     assert "bpy" not in sys.modules
+
+
+def svn_rules(**changes):
+    imports = [
+        {"id": "shell", "node": r"\(RW 4th Element Composite Shell\)-\d+$", "replaces": r"\(RW 4th Element Composite Shell\)",
+         "group": "body", "material": "red", "reason": "r"},
+        {"id": "heel", "node": r"26-DYN-2100-18-R15 \(Heel Rest\)-\d+$", "replaces": r"26-DYN-2100-18-R11 \(Heel Rest\)",
+         "group": "body", "material": "inherit", "reason": "r"},
+        {"id": "core", "node": r"\(RW Fourth Element\)-\d+$", "replaces": r"\(RW Fourth Element\)", "group": "drop",
+         "reason": "r"},
+        {"id": "vcu", "node": r"26-BDY-2600-01-R2 \(VCU Enclosure\)-\d+$", "group": "body", "material": "grey",
+         "reason": "r"},
+    ]
+    data = rules_data(svn={"imports": imports})
+    data["materials"] = {**MATERIALS, "rules": MATERIALS["rules"] + [{"id": "paint", "match": "^Red Paint$",
+                                                                      "target": "red"}],
+                         "by_part": [{"id": "bellcranks", "match": {"chain": r"26-DYN-13\d{2}"}, "leftover": "blue",
+                                      "reason": "r"}]}
+    for key, value in changes.items():
+        data[key] = value
+    return data
+
+
+def svn_inventory():
+    inv = inventory(scene_to_ours(np.eye(3), np.zeros(3)))
+    inv["objects"] += [
+        mesh("Body 809 - Part", [0.45, 0.0, 0.2], tris=13370, parents=["26-DYN-2100-18-R11 (Heel Rest)-1"],
+             materials=["color-9.1"]),
+        mesh("Body 2278 - Part", [-1.47, 0.0, 0.98], tris=328,
+             parents=["26-AER-2200-01 (RW 4th Element Composite Shell)-1"], materials=["Carbon Fibre"]),
+        mesh("Body - Part 2979", [-1.47, 0.0, 0.98], tris=344, parents=["26-AER-2200-01 (RW Fourth Element)-1"]),
+        mesh("Body 77 - Part", [-0.03, 0.3, 0.38], tris=900, parents=["26-DYN-1300-01-R2 (Front Bellcrank)-1"],
+             materials=["color-1", "Red Paint"]),
+        mesh("computa:shell:0", [-1.48, 0.0, 0.99], tris=552, materials=["computa_shell"]),
+        mesh("computa:heel:0", [0.46, 0.0, 0.2], tris=20352, materials=["computa_heel"]),
+        mesh("computa:vcu:0", [0.38, -0.19, 0.45], tris=10502, materials=["computa_vcu"]),
+    ]
+    return inv
+
+
+def test_svn_parts_replace_old_parts_by_part_number(tmp_path):
+    plan = R.plan(svn_inventory(), load(tmp_path, svn_rules()), TARGETS, budget=100000)
+    objects = plan["objects"]
+    assert plan["dropped"]["svn:heel"] == {"objects": 1, "tris": 13370}
+    assert plan["dropped"]["svn:shell"] == {"objects": 1, "tris": 328}
+    assert plan["dropped"]["svn:core"] == {"objects": 1, "tris": 344}
+    assert "Body 809 - Part" not in objects and "Body 2278 - Part" not in objects
+    assert objects["computa:heel:0"]["group"] == "body"
+    assert objects["computa:heel:0"]["targets"] == ["red"]
+    assert objects["computa:shell:0"]["targets"] == ["red"]
+    assert objects["computa:vcu:0"]["targets"] == ["grey"]
+    assert objects["computa:vcu:0"]["rule"] == "svn:vcu"
+
+
+def test_part_number_rules_set_leftover_colours_only(tmp_path):
+    plan = R.plan(svn_inventory(), load(tmp_path, svn_rules()), TARGETS, budget=100000)
+    bellcrank = plan["objects"]["Body 77 - Part"]
+    assert bellcrank["targets"] == ["blue", "red"]
+    assert bellcrank["why"] == ["part", "paint"]
+    assert plan["objects"]["frame - Part"]["targets"] == ["red", "grey"]
+
+
+def test_svn_import_without_a_rule_is_an_error(tmp_path):
+    inv = svn_inventory()
+    inv["objects"].append(mesh("computa:mannequin:0", [-0.7, 0.0, 0.4]))
+    with pytest.raises(R.RulesError, match="computa:mannequin:0 comes from an svn import"):
+        R.plan(inv, load(tmp_path, svn_rules()), TARGETS, budget=100000)
+
+
+def test_inherit_needs_a_replaced_part(tmp_path):
+    inv = svn_inventory()
+    inv["objects"] = [o for o in inv["objects"] if o["name"] != "Body 809 - Part"]
+    with pytest.raises(R.RulesError, match="svn import heel: 'replaces' matched no object"):
+        R.plan(inv, load(tmp_path, svn_rules()), TARGETS, budget=100000)
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda i: i[0].update(material="carbon"), "material must be 'inherit' or a target"),
+    (lambda i: i[3].update(material="inherit"), "'inherit' needs 'replaces'"),
+    (lambda i: i[0].pop("node"), "'node' is missing"),
+    (lambda i: i.append(dict(i[0])), "the id is used twice"),
+])
+def test_svn_rule_errors_name_the_problem(tmp_path, change, message):
+    data = svn_rules()
+    change(data["svn"]["imports"])
+    with pytest.raises(R.RulesError, match=message):
+        load(tmp_path, data)
+
+
+def test_by_part_rule_needs_a_known_target(tmp_path):
+    data = svn_rules()
+    data["materials"]["by_part"][0]["leftover"] = "chrome"
+    with pytest.raises(R.RulesError, match="leftover target 'chrome'"):
+        load(tmp_path, data)
+
+
+def write_source_glb(path, nodes):
+    import struct
+    doc = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [], "meshes": [],
+           "accessors": [], "bufferViews": [], "buffers": []}
+    blob = bytearray()
+    cube = np.array([[x, y, z] for x in (0, 0.1) for y in (0, 0.1) for z in (0, 0.1)], dtype=np.float32)
+    faces = np.array([0, 1, 3, 0, 3, 2], dtype=np.uint32)
+    for array, kind, ctype in ((cube, "VEC3", 5126), (faces, "SCALAR", 5125)):
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": array.nbytes})
+        blob.extend(array.tobytes())
+        doc["accessors"].append({"bufferView": len(doc["bufferViews"]) - 1, "count": len(array), "type": kind,
+                                 "componentType": ctype})
+    doc["meshes"].append({"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]})
+    doc["nodes"].append({"name": "_26-000", "translation": [0.5, 0.0, 0.0], "children": list(range(1, len(nodes) + 1))})
+    for name, translation in nodes:
+        doc["nodes"].append({"name": name, "mesh": 0, "translation": translation})
+    doc["buffers"].append({"byteLength": len(blob)})
+    text = json.dumps(doc).encode()
+    text += b" " * (-len(text) % 4)
+    body = struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(blob), 0x004E4942) + bytes(blob)
+    path.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body)
+
+
+def test_svn_extract_maps_vehicle_frame_into_the_scene_for_a_y_up_import(tmp_path):
+    from beamng.mesh import gltf
+    from beamng.mesh.blend import svn
+    source = tmp_path / "computa.glb"
+    write_source_glb(source, [("_26-AER-1/26-AER-2200-01 (RW 4th Element Composite Shell)-1", [-2.0, 0.2, 0.9]),
+                              ("26-BDY-1200 (Design Table Driver)-1/25-BDY-1200-01-R1 ( Driver Torso)-2", [-1.0, 0, 0])])
+    imports = svn_rules()["svn"]["imports"][:1] + svn_rules()["svn"]["imports"][2:3]
+    out = tmp_path / "svn_parts.glb"
+    summary = svn.extract(source, imports, np.eye(3), np.array([0.0, -0.712675, 0.0]), out)
+    assert list(summary) == ["shell"]
+    assert summary["shell"][0]["tris"] == 2
+    read = gltf.read_glb(out)
+    stored = read.blocks[0].positions
+    blender_z_up = np.column_stack([stored[:, 0], -stored[:, 2], stored[:, 1]])
+    np.testing.assert_allclose(blender_z_up.min(axis=0), [-1.5, 0.2 + 0.712675, 0.9], atol=1e-6)
+    np.testing.assert_allclose(blender_z_up.max(axis=0), [-1.4, 0.3 + 0.712675, 1.0], atol=1e-6)
+    assert [m.name for m in read.materials] == ["computa_shell"]
+
+
+def test_svn_extract_fails_when_a_part_number_is_missing(tmp_path):
+    from beamng.mesh.blend import svn
+    source = tmp_path / "computa.glb"
+    write_source_glb(source, [("26-AER-2200-01 (RW Fourth Element Rib)-1", [0, 0, 0])])
+    with pytest.raises(svn.SvnError, match="import shell: no GLB node matches"):
+        svn.extract(source, svn_rules()["svn"]["imports"][:1], np.eye(3), np.zeros(3), tmp_path / "out.glb")
+
+
+def test_to_scene_inverts_the_plan_transform():
+    from beamng.mesh.blend import svn
+    rot = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1.0]])
+    t = np.array([0.1, -0.7, 0.0])
+    scene = np.array([[0.3, 1.2, 0.4]])
+    np.testing.assert_allclose(svn.to_scene(scene @ rot.T + t, rot, t), scene)
+
+
+CUBE = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], dtype=float)
+CUBE_OUT = np.array([[0, 3, 2], [0, 1, 3], [4, 7, 5], [4, 6, 7], [0, 5, 1], [0, 4, 5],
+                     [2, 7, 6], [2, 3, 7], [0, 6, 4], [0, 2, 6], [1, 7, 3], [1, 5, 7]])
+
+
+@pytest.mark.parametrize("offset", [0.0, 25.0])
+def test_orientation_tells_outward_inward_and_open_meshes_apart(offset):
+    from beamng.mesh.blend import geometry
+    volume, gap = geometry.orientation(CUBE + offset, CUBE_OUT)
+    assert volume == pytest.approx(1.0) and gap == pytest.approx(0.0, abs=1e-12)
+    volume, gap = geometry.orientation(CUBE + offset, CUBE_OUT[:, ::-1])
+    assert volume == pytest.approx(-1.0) and gap == pytest.approx(0.0, abs=1e-12)
+    _, gap = geometry.orientation(CUBE + offset, CUBE_OUT[:2])
+    assert gap == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("y, flip, away", [(0.3, False, False), (0.3, True, True), (-0.3, False, True),
+                                            (-0.3, True, False)])
+def test_faces_away_from_axis_tells_which_side_of_a_panel_is_out(y, flip, away):
+    from beamng.mesh.blend import geometry
+    panel = np.array([[0.0, y, 0.1], [1.0, y, 0.1], [1.0, y, 0.6], [0.0, y, 0.6]])
+    tris = np.array([[0, 1, 2], [0, 2, 3]])
+    tris = tris[:, ::-1] if flip else tris
+    assert geometry.faces_away_from_axis(panel, tris, 0.35) is away
+
+
+def test_box_uvs_project_on_the_dominant_axis_in_tiles():
+    from beamng.mesh.blend import geometry
+    pos = [[0.036, 0.072, 0.108]] * 3
+    normals = [[0.9, 0.1, 0.0], [0.0, -1.0, 0.0], [0.2, 0.3, 0.9]]
+    np.testing.assert_allclose(geometry.box_uvs(pos, normals, 0.036), [[2, 3], [1, 3], [1, 2]])
+
+
+def test_committed_rules_swap_the_svn_parts_and_bake_carbon():
+    template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+    rules = R.load_rules(RULES, template)
+    assert set(rules.imports) == {"rw_4th_shell", "rw_4th_rib", "rw_4th_core", "heel_rest", "catch_can",
+                                  "chain_guard", "vcu_enclosure"}
+    assert rules.imports["rw_4th_shell"]["material"] == "carbon"
+    assert not any("Driver" in i["node"] for i in rules.imports.values())
+    bake = rules.materials["targets"]["carbon"]["bake"]
+    assert bake["from"] == "Carbon Fibre" and bake["tile_m"] / bake["checker_scale"] == pytest.approx(0.0045)
+    assert {t for _, t in rules.by_part} <= set(rules.materials["targets"])
+
+
+def test_targets_with_decimate_false_stay_whole_and_the_rest_share_the_budget(tmp_path):
+    data = rules_data()
+    data["materials"] = json.loads(json.dumps(MATERIALS))
+    data["materials"]["targets"]["red"]["decimate"] = False
+    plan = R.plan(inventory(scene_to_ours(np.eye(3), np.zeros(3))), load(tmp_path, data), TARGETS, budget=5500)
+    whole = {n: o for n, o in plan["objects"].items() if "red" in o["targets"]}
+    rest = {n: o for n, o in plan["objects"].items() if n not in whole}
+    assert list(whole) == ["frame - Part"] and whole["frame - Part"]["ratio"] == 1.0
+    assert all(o["ratio"] < 1.0 for o in rest.values())
+    kept = sum(o["tris"] for o in whole.values()) + sum(o["tris"] * o["ratio"] for o in rest.values())
+    assert kept == pytest.approx(5500, rel=0.01)

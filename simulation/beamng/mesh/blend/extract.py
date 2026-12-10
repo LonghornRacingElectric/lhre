@@ -16,6 +16,7 @@ def blender_args():
     p.add_argument("--plan", type=Path, help="plan.json from `python -m beamng.mesh.blend plan` (build mode)")
     p.add_argument("--frame", type=int, default=0)
     p.add_argument("--import", dest="import_path", type=Path, help="a .glb or .gltf to import into an empty scene")
+    p.add_argument("--svn", type=Path, help="svn_parts.glb from `python -m beamng.mesh.blend svn`, added to the scene")
     p.add_argument("--renders", type=Path, help="folder for render mode PNGs (default: <out>/renders)")
     p.add_argument("--hide", nargs="*", default=["Plane", "Plane.002"], help="objects to keep hidden in render mode")
     p.add_argument("--views", nargs="*", help="render only these views (default: all, plus the hidden-objects image)")
@@ -440,7 +441,55 @@ def render_hidden(scene, cam, centre, radius, view, hidden, outdir):
     return path
 
 
-def target_materials(targets):
+def geometry():
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import geometry as g
+    return g
+
+
+def bake_texture(spec, path):
+    scene = bpy.context.scene
+    mat = bpy.data.materials[spec["from"]].copy()
+    uv = mat.node_tree.nodes.new("ShaderNodeTexCoord")
+    for node in [n for n in mat.node_tree.nodes if n.type == "TEX_CHECKER"]:
+        node.inputs["Scale"].default_value = spec["checker_scale"]
+        mat.node_tree.links.new(uv.outputs["UV"], node.inputs["Vector"])
+    img = bpy.data.images.new("lhr_bake", spec["px"], spec["px"], alpha=False)
+    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    mat.node_tree.nodes.active = tex
+    me = bpy.data.meshes.new("lhr_bake")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", [0, 0, 1, 0, 1, 1, 0, 1])
+    me.materials.append(mat)
+    obj = bpy.data.objects.new("lhr_bake", me)
+    scene.collection.objects.link(obj)
+    engine = scene.render.engine
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 4
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    with bpy.context.temp_override(active_object=obj, object=obj, selected_objects=[obj],
+                                   selected_editable_objects=[obj]):
+        bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=0, use_clear=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.filepath_raw = str(path)
+    img.file_format = "PNG"
+    img.save()
+    scene.render.engine = engine
+    bpy.data.objects.remove(obj)
+    bpy.data.meshes.remove(me)
+    bpy.data.materials.remove(mat)
+    bpy.data.images.remove(img)
+    log(f"baked {spec['from']} to {path}")
+
+
+def target_materials(targets, textures):
     out = {}
     for name, t in sorted(targets.items()):
         if name in bpy.data.materials:
@@ -453,8 +502,77 @@ def target_materials(targets):
         bsdf.inputs["Metallic"].default_value = t["metallic"]
         bsdf.inputs["Roughness"].default_value = t["roughness"]
         mat.diffuse_color = t["base_color"]
+        # CAD skins are thin solids. Back faces drawn double-sided z-fight with the front faces 0.2 mm away.
+        mat.use_backface_culling = True
+        if name in textures:
+            tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+            tex.image = bpy.data.images.load(str(textures[name]))
+            mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
         out[name] = mat
     return out
+
+
+TWO_SIDED = "_2s"
+AXIS_Z = 0.35
+
+
+def two_sided(mats, name):
+    # An open surface has no back to hide, so it keeps a material that draws both sides.
+    if name not in mats:
+        mat = mats[name.removesuffix(TWO_SIDED)].copy()
+        mat.name = name
+        mat.use_backface_culling = False
+        mats[name] = mat
+    return name
+
+
+def orient_outward(me):
+    me.calc_loop_triangles()
+    if not len(me.loop_triangles):
+        return None
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    tris = np.empty(len(me.loop_triangles) * 3, dtype=np.int32)
+    me.loop_triangles.foreach_get("vertices", tris)
+    volume, gap = geometry().orientation(co.reshape(-1, 3), tris.reshape(-1, 3))
+    if gap > 0.01:
+        # An open panel has no inside. Turn it to face away from the car, the side people look at.
+        if not geometry().faces_away_from_axis(co.reshape(-1, 3), tris.reshape(-1, 3), AXIS_Z):
+            me.flip_normals()
+        return "open"
+    if volume < 0:
+        me.flip_normals()
+        return "flipped"
+    return None
+
+
+def project_uvs(me, tile_m):
+    n_loops = len(me.loops)
+    if not n_loops:
+        return
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    vidx = np.empty(n_loops, dtype=np.int32)
+    me.loops.foreach_get("vertex_index", vidx)
+    normals = np.empty(len(me.polygons) * 3)
+    me.polygons.foreach_get("normal", normals)
+    sizes = np.empty(len(me.polygons), dtype=np.int32)
+    me.polygons.foreach_get("loop_total", sizes)
+    per_loop = np.repeat(normals.reshape(-1, 3), sizes, axis=0)
+    uv = geometry().box_uvs(co.reshape(-1, 3)[vidx], per_loop, tile_m)
+    layer = me.uv_layers[0] if me.uv_layers else me.uv_layers.new(name="UVMap")
+    layer.data.foreach_set("uv", uv.astype(np.float32).ravel())
+
+
+def import_svn(path):
+    coll = bpy.data.collections.new("svn")
+    bpy.context.scene.collection.children.link(coll)
+    bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children[coll.name]
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    new = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection
+    log(f"added {len(new)} SVN parts from {path}: {sorted(o.name for o in new)}")
 
 
 def disable_cutters(obj, excluded):
@@ -572,9 +690,7 @@ def baked_mesh(obj, dg, matrix):
     return me, fallback
 
 
-def assign_materials(me, obj, mapping, mats):
-    slots = [s.material.name if s.material else "" for s in obj.material_slots] or [""]
-    targets = [mapping.get(n, mapping[""])["target"] for n in slots]
+def assign_materials(me, targets, mats):
     unique = sorted(set(targets))
     me.materials.clear()
     for t in unique:
@@ -666,12 +782,18 @@ def build(args):
     dg = bpy.context.evaluated_depsgraph_get()
     t = plan["transform"]
     matrix = Matrix([list(r) + [v] for r, v in zip(t["rotation"], t["translation"], strict=True)] + [[0, 0, 0, 1]])
-    mats = target_materials(plan["targets"])
+    textures = {}
+    for name, spec in plan["targets"].items():
+        if spec.get("bake"):
+            textures[name] = args.out / "textures" / f"{name}.png"
+            bake_texture(spec["bake"], textures[name])
+    mats = target_materials(plan["targets"], textures)
+    tile_m = next((t["bake"]["tile_m"] for t in plan["targets"].values() if t.get("bake")), 1.0)
     work = bpy.data.collections.new("lhr_build")
     scene.collection.children.link(work)
     groups = {}
     names = sorted(plan["objects"])
-    fallbacks = []
+    fallbacks, oriented = [], {"flipped": [], "open": []}
     for start in range(0, len(names), 250):
         items = []
         for name in names[start:start + 250]:
@@ -679,7 +801,13 @@ def build(args):
             me, fallback = baked_mesh(obj, dg, matrix)
             if fallback:
                 fallbacks.append(name)
-            assign_materials(me, obj, plan["materials"], mats)
+            state = orient_outward(me)
+            targets = plan["objects"][name]["targets"]
+            if state:
+                oriented[state].append(name)
+            if state == "open":
+                targets = [two_sided(mats, t + TWO_SIDED) for t in targets]
+            assign_materials(me, targets, mats)
             tidy_layers(me)
             items.append((name, me, plan["objects"][name]["ratio"]))
         for (name, _, _), low in zip(items, decimate_chunk(items, dg, work), strict=True):
@@ -687,11 +815,14 @@ def build(args):
         log(f"baked and decimated {min(start + 250, len(names))}/{len(names)} objects")
     if fallbacks:
         log(f"modifiers gave empty meshes, so the base mesh is used for: {fallbacks}")
+    log(f"turned {len(oriented['flipped'])} inside-out objects outward. {len(oriented['open'])} objects are open "
+        f"surfaces, {sum(plan['objects'][n]['tris'] for n in oriented['open'])} triangles")
     parts = args.out / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     rows = {}
     for group in sorted(groups):
         obj = join_group(plan["meshes"][group], groups[group], work)
+        project_uvs(obj.data, tile_m)
         path = parts / f"{group}.glb"
         export_glb(obj, path)
         before = sum(o["tris"] for o in plan["objects"].values() if o["group"] == group)
@@ -705,7 +836,8 @@ def build(args):
         print(f"{g:18} {r['before']:10} {r['after']:10}")
     print(f"{'total':18} {total_before:10} {total_after:10}")
     report = {"groups": rows, "before": total_before, "after": total_after, "boolean_cutters_disabled": cut,
-              "base_mesh_fallbacks": fallbacks}
+              "base_mesh_fallbacks": fallbacks, "orientation": oriented,
+              "textures": {k: str(v) for k, v in textures.items()}}
     (args.out / "build_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 
 
@@ -719,6 +851,8 @@ def main():
     args = blender_args()
     if args.import_path:
         import_scene(args.import_path)
+    if args.svn:
+        import_svn(args.svn)
     for mode in args.modes:
         {"inventory": inventory, "cutaway": cutaway, "render": render, "build": build}[mode](args)
 

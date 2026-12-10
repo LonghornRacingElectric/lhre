@@ -7,9 +7,24 @@
     "expected_translation": [0.0, -0.712675, 0.0],
     "tolerance_m": 0.01,
     "hints": [
-      {"id": "front_wing_ahead", "match": {"chain": "\\(Front Wing Assembly\\)"}, "expect": "front", "reason": "The front wing is ahead of the wheelbase midpoint."},
-      {"id": "rear_wing_high", "match": {"chain": "\\(Rear Wing Assembly With Airfoils\\)"}, "expect": "up", "reason": "The rear wing is above the wheel centres."},
-      {"id": "rear_left_upright", "match": {"chain": "^Rear Left$"}, "expect": "left", "reason": "The CAD empty 'Rear Left' holds the left rear upright."}
+      {
+        "id": "front_wing_ahead",
+        "match": {"chain": "\\(Front Wing Assembly\\)"},
+        "expect": "front",
+        "reason": "The front wing is ahead of the wheelbase midpoint."
+      },
+      {
+        "id": "rear_wing_high",
+        "match": {"chain": "\\(Rear Wing Assembly With Airfoils\\)"},
+        "expect": "up",
+        "reason": "The rear wing is above the wheel centres."
+      },
+      {
+        "id": "rear_left_upright",
+        "match": {"chain": "^Rear Left$"},
+        "expect": "left",
+        "reason": "The CAD empty 'Rear Left' holds the left rear upright."
+      }
     ],
     "found": "Scene axes are x forward, y left, z up, in metres. The front axle is at x = 0 and the ground is at z = 0. Only the centreline is off: it is at scene y = 0.713 m. The rear upright at scene y = +1.30 m sits under an empty named 'Rear Left', so +y is left and the fit needs no mirror."
   },
@@ -17,10 +32,7 @@
     "names": ["Plane", "Plane.002"],
     "reason": "Plane is the 275 m backdrop. Plane.002 is a 12-triangle cutaway box with no material that covers the low-y half of the car. Cameras, lights and empties are never exported."
   },
-  "aliases": {
-    "tie_rod_rl": "toe_link_rl",
-    "tie_rod_rr": "toe_link_rr"
-  },
+  "aliases": {"tie_rod_rl": "toe_link_rl", "tie_rod_rr": "toe_link_rr"},
   "rules": [
     {
       "id": "tire",
@@ -116,13 +128,17 @@
     },
     {
       "id": "fasteners",
-      "match": {"chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End"},
+      "match": {
+        "chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End"
+      },
       "group": "drop",
       "reason": "Screws, nuts, washers, inserts and rod ends. They are small, numerous and about 22 % of the scene. Wheel and upright hardware is kept because those rules come first."
     },
     {
       "id": "electrical",
-      "match": {"chain": "(?i)connector|amphenol|molex|deutsch|hirose|\\bheader\\b|terminal|d sub|xt90|harness|\\bpcb\\b|\\bboard\\b|stackup|insulation|emeter"},
+      "match": {
+        "chain": "(?i)connector|amphenol|molex|deutsch|hirose|\\bheader\\b|terminal|d sub|xt90|harness|\\bpcb\\b|\\bboard\\b|stackup|insulation|emeter"
+      },
       "group": "drop",
       "reason": "Connectors, terminals, boards and insulation, mostly inside the fuse box, accumulator and dash."
     },
@@ -131,6 +147,12 @@
       "match": {"material": "^(Foam Core|Nomex)$"},
       "group": "drop",
       "reason": "Foam and Nomex cores inside the composite wing elements and endplates."
+    },
+    {
+      "id": "rear_wing_internals",
+      "match": {"chain": "\\(RW (Spars|(1st|Second|Third|Fourth|Fifth) Element Rib)\\)|\\(M6 Spar Plugs\\)"},
+      "group": "drop",
+      "reason": "Ribs, spars and spar plugs inside the rear wing shells and endplates. They do not show from outside. The rear wing is 1.2 m from the nearest body nodes, so the flexbody moves its vertices by some mm, and these parts then show through the skins as pale patches."
     },
     {
       "id": "aero",
@@ -155,14 +177,18 @@
     },
     {
       "id": "hidden_bulk",
-      "match": {"chain": "Adjustable Drexler|\\((Fuse Box|Thermal Sensor Enclosure Assembly|LVB Assembly|Dash Assembly)\\)|Radiator and Fans"},
+      "match": {
+        "chain": "Adjustable Drexler|\\((Fuse Box|Thermal Sensor Enclosure Assembly|LVB Assembly|Dash Assembly)\\)|Radiator and Fans"
+      },
       "group": "body",
       "detail": 0.4,
       "reason": "Differential, fuse box, sensor enclosure, LV battery, dash electronics and radiator core. They have dense detail that is hard to see, so they get fewer triangles."
     },
     {
       "id": "chassis_systems",
-      "match": {"chain": "\\((Suspension|Steering Assembly|Pedal Box Assembly|Drivetrain Assembly|Thermals Assembly|Case Assembly|Battery Assembly|Rideheight Sensor)\\)|_26-ELC-"},
+      "match": {
+        "chain": "\\((Suspension|Steering Assembly|Pedal Box Assembly|Drivetrain Assembly|Thermals Assembly|Case Assembly|Battery Assembly|Rideheight Sensor)\\)|_26-ELC-"
+      },
       "group": "body",
       "reason": "Remaining parts of the suspension, steering, pedal box, drivetrain, thermals and accumulator case. They are fixed to the frame."
     }
@@ -174,21 +200,79 @@
   },
   "materials": {
     "targets": {
-      "aluminum": {"from": "Aluminum Type", "base_color": [0.4139, 0.4139, 0.4249, 1.0], "metallic": 1.0, "roughness": 0.375},
+      "aluminum": {
+        "from": "Aluminum Type",
+        "base_color": [0.4139, 0.4139, 0.4249, 1.0],
+        "metallic": 1.0,
+        "roughness": 0.375
+      },
       "steel": {"from": "Steel Type", "base_color": [0.2039, 0.2081, 0.2081, 1.0], "metallic": 1.0, "roughness": 0.4},
       "dark_metal": {"from": "Darker Metal", "base_color": [0.072, 0.072, 0.072, 1.0], "metallic": 1.0, "roughness": 0.3},
-      "frame": {"from": "Frame Color", "base_color": [0.0037, 0.0015, 0.0059, 1.0], "metallic": 1.0, "roughness": 0.2509},
-      "carbon": {"from": "Carbon Fibre", "base_color": [0.02, 0.02, 0.022, 1.0], "metallic": 0.0, "roughness": 0.3, "note": "Flat colour. The weave texture 'carbon fiber eproxy.jpg' is not in the scene folder."},
+      "frame": {
+        "from": "Frame Color",
+        "base_color": [0.0037, 0.0015, 0.0059, 1.0],
+        "metallic": 1.0,
+        "roughness": 0.2509
+      },
+      "carbon": {
+        "from": "Carbon Fibre",
+        "base_color": [0.0461, 0.0461, 0.0461, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.3,
+        "note": "Pranav's Carbon Fibre is a Checker Texture of two dark greys at scale 200 on Generated coordinates. The build bakes 8 x 8 squares to a 256 px tile and box-projects it at 36 mm, so each square is 4.5 mm, the size on the 0.9 m rear wing span. The carbon skins are 0.2 mm thick. Decimation folds them over, so the build keeps them whole: about 50,000 triangles.",
+        "bake": {"from": "Carbon Fibre", "checker_scale": 8, "px": 256, "tile_m": 0.036},
+        "decimate": false
+      },
       "tire": {"from": "Tire", "base_color": [0.0161, 0.0161, 0.0161, 1.0], "metallic": 0.0, "roughness": 0.45},
-      "black": {"from": "Black Plastic", "base_color": [0.0102, 0.0102, 0.0102, 1.0], "metallic": 0.0, "roughness": 0.7602},
-      "grey": {"from": "Light Grey Plastic", "base_color": [0.3186, 0.3186, 0.3186, 1.0], "metallic": 0.0, "roughness": 0.75},
+      "black": {
+        "from": "Black Plastic",
+        "base_color": [0.0102, 0.0102, 0.0102, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.7602
+      },
+      "grey": {
+        "from": "Light Grey Plastic",
+        "base_color": [0.3186, 0.3186, 0.3186, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75
+      },
       "copper": {"from": "Copper", "base_color": [0.8392, 0.4667, 0.3686, 1.0], "metallic": 1.0, "roughness": 0.4221},
       "gold": {"from": "Gold Type", "base_color": [0.5176, 0.4118, 0.0, 1.0], "metallic": 1.0, "roughness": 0.35},
-      "orange": {"from": "Orange Plastic", "base_color": [0.4699, 0.1831, 0.0, 1.0], "metallic": 0.0, "roughness": 0.7516, "match_srgb": [0.95, 0.6, 0.1]},
-      "red": {"from": "red plastic", "base_color": [1.0, 0.0, 0.0036, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.85, 0.1, 0.1]},
-      "yellow": {"from": "Yellow Plastic", "base_color": [0.8003, 1.0, 0.0, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.95, 0.95, 0.1]},
-      "green": {"from": "Green Plastic", "base_color": [0.0, 0.0956, 0.0, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.3, 0.8, 0.4]},
-      "blue": {"from": "Blue Plastic", "base_color": [0.0, 0.0273, 0.2639, 1.0], "metallic": 0.0, "roughness": 0.75, "match_srgb": [0.2, 0.4, 0.85]}
+      "orange": {
+        "from": "Orange Plastic",
+        "base_color": [0.4699, 0.1831, 0.0, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.7516,
+        "match_srgb": [0.95, 0.6, 0.1]
+      },
+      "red": {
+        "from": "red plastic",
+        "base_color": [1.0, 0.0, 0.0036, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.85, 0.1, 0.1]
+      },
+      "yellow": {
+        "from": "Yellow Plastic",
+        "base_color": [0.8003, 1.0, 0.0, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.95, 0.95, 0.1]
+      },
+      "green": {
+        "from": "Green Plastic",
+        "base_color": [0.0, 0.0956, 0.0, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.3, 0.8, 0.4]
+      },
+      "blue": {
+        "from": "Blue Plastic",
+        "base_color": [0.0, 0.0273, 0.2639, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.2, 0.4, 0.85]
+      }
     },
     "rules": [
       {"id": "tire", "match": "^Tire$", "target": "tire"},
@@ -196,7 +280,11 @@
       {"id": "frame", "match": "^Frame Color$", "target": "frame"},
       {"id": "dark_metal", "match": "^(Darker Metal|Dark Rough-ish Metal)$", "target": "dark_metal"},
       {"id": "aluminum", "match": "(?i)alumin|^Reflective Metal$", "target": "aluminum"},
-      {"id": "steel", "match": "(?i)steel|nickel|chrome|zinc|^Grey Metal$|^Unsheathed Cell$", "target": "steel"},
+      {
+        "id": "steel",
+        "match": "(?i)steel|nickel|chrome|zinc|^Grey Metal$|^Unsheathed Cell$",
+        "target": "steel"
+      },
       {"id": "copper", "match": "(?i)copper", "target": "copper"},
       {"id": "gold", "match": "(?i)brass|bronze|^Gold Type$", "target": "gold"},
       {"id": "black", "match": "(?i)black|dark grey|^Tubing$", "target": "black"},
@@ -205,7 +293,11 @@
       {"id": "yellow", "match": "(?i)yellow", "target": "yellow"},
       {"id": "green", "match": "(?i)green", "target": "green"},
       {"id": "blue", "match": "(?i)blue", "target": "blue"},
-      {"id": "grey", "match": "(?i)light grey|white|polycarbonate|default plastic|^Foam Core$|^Nomex$", "target": "grey"}
+      {
+        "id": "grey",
+        "match": "(?i)light grey|white|polycarbonate|default plastic|^Foam Core$|^Nomex$",
+        "target": "grey"
+      }
     ],
     "leftovers": {
       "why": "About 3,500 CAD leftovers (color-NNN and similar) have only a flat base colour. Low-saturation colours become black or grey by lightness. Coloured ones go to the accent with the nearest hue. Copper is not an accent, because RGB-near reds and greens went to it.",
@@ -214,6 +306,116 @@
       "dark": "black",
       "light": "grey",
       "accents": ["red", "orange", "yellow", "green", "blue"]
-    }
+    },
+    "by_part": [
+      {
+        "id": "dash",
+        "match": {"chain": "\\(Dash Assembly\\)|^Dash"},
+        "leftover": "black",
+        "reason": "Dash electronics, screens and switch housings. Most have no material in the scene."
+      },
+      {
+        "id": "frame_parts",
+        "match": {"chain": "\\((Frame Assembly|Frame)\\)"},
+        "leftover": "frame",
+        "reason": "Tabs and brackets welded to the frame. They carry the frame paint."
+      },
+      {
+        "id": "thermals",
+        "match": {"chain": "26-PTN-2\\d{3}|\\(Thermals Assembly\\)|Radiator|Fans"},
+        "leftover": "black",
+        "reason": "Fans, shrouds and printed PA12 and PA12-CF parts in SVN."
+      },
+      {
+        "id": "differential",
+        "match": {"chain": "26-PTN-32\\d{2}|Drexler"},
+        "leftover": "dark_metal",
+        "reason": "Differential housing, mounts and sprockets: 4130 and 4340 steel and 6061 aluminium in SVN."
+      },
+      {
+        "id": "inverter_motor",
+        "match": {"chain": "26-PTN-3[13]\\d{2}"},
+        "leftover": "aluminum",
+        "reason": "Inverter and motor housings and plates: 6061 aluminium in SVN."
+      },
+      {
+        "id": "suspension_steering",
+        "match": {"chain": "26-DYN-(1[134]|2[01]|3[12])\\d{2}"},
+        "leftover": "aluminum",
+        "reason": "Bell cranks, steering, anti-roll bars, pedal box, uprights and hubs: 7075 and 6061 aluminium in SVN."
+      },
+      {
+        "id": "control_arms",
+        "match": {"chain": "26-DYN-12\\d{2}"},
+        "leftover": "steel",
+        "reason": "Control arm hardware: 1020 and 4130 steel in SVN."
+      },
+      {
+        "id": "aero_hardware",
+        "match": {"chain": "26-AER-"},
+        "leftover": "aluminum",
+        "reason": "Wing ribs, brackets and plugs: 6061 aluminium in SVN."
+      }
+    ]
+  },
+  "svn": {
+    "source": "Orion_BeamNG.glb, computa's SOLIDWORKS export of the SVN car at r13272, 2026-12-09. It stays outside the repo.",
+    "why": "Gray chose Pranav's April scene for geometry and materials, with the parts that changed since April taken from SVN. The comparison found 5 such parts. The GLB is in the vehicle frame with Z-up data in a Y-up glTF.",
+    "imports": [
+      {
+        "id": "rw_4th_shell",
+        "node": "\\(RW 4th Element Composite Shell\\)-\\d+$",
+        "replaces": "\\(RW 4th Element Composite Shell\\)",
+        "group": "body",
+        "material": "carbon",
+        "detail": 2.0,
+        "reason": "The SVN trailing edge is 12.3 mm higher and 14.8 mm further aft. It is the only change that shows from outside, so it uses the wing's carbon."
+      },
+      {
+        "id": "rw_4th_rib",
+        "node": "\\(RW Fourth Element Rib\\)-\\d+$",
+        "replaces": "\\(RW Fourth Element Rib\\)",
+        "group": "drop",
+        "reason": "The rib is inside the rear wing. Like the other rear wing ribs, both versions stay out (rule rear_wing_internals)."
+      },
+      {
+        "id": "rw_4th_core",
+        "node": "\\(RW Fourth Element\\)-\\d+$",
+        "replaces": "\\(RW Fourth Element\\)",
+        "group": "drop",
+        "reason": "The 4th element is its foam core. Both versions stay out, like every other foam core."
+      },
+      {
+        "id": "heel_rest",
+        "node": "26-DYN-2100-18-R15 \\(Heel Rest\\)-\\d+$",
+        "replaces": "26-DYN-2100-18-R11 \\(Heel Rest\\)",
+        "group": "body",
+        "material": "inherit",
+        "reason": "SVN has revision R15 of the heel rest. The scene has R11."
+      },
+      {
+        "id": "catch_can",
+        "node": "\\(Amazon Catch Can\\)-\\d+$",
+        "replaces": "\\(Amazon Catch Can\\)",
+        "group": "body",
+        "material": "inherit",
+        "reason": "The SVN catch can is 26 mm lower."
+      },
+      {
+        "id": "chain_guard",
+        "node": "26-PTN-3200-11-R1 \\(Chain Guard\\)-\\d+$",
+        "replaces": "26-PTN-3200-11-R1 \\(Chain Guard\\)",
+        "group": "body",
+        "material": "inherit",
+        "reason": "The SVN chain guard is 16 mm lower."
+      },
+      {
+        "id": "vcu_enclosure",
+        "node": "26-BDY-2600-01-R2 \\(VCU Enclosure\\)-\\d+$",
+        "group": "body",
+        "material": "grey",
+        "reason": "The VCU enclosure is new in SVN. It is ABS with the white plastic appearance White-PW-MT11050, which the scene's materials map to matte grey plastic."
+      }
+    ]
   }
 }

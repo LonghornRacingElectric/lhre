@@ -9,6 +9,7 @@ import numpy as np
 CORNERS = ("fl", "fr", "rl", "rr")
 MATCH_KEYS = ("name", "chain", "material", "collection")
 DROP = "drop"
+SVN_PREFIX = "computa"
 
 
 class RulesError(ValueError):
@@ -39,6 +40,9 @@ class Rules:
     frame: dict
     groups: set
     hints: list = field(default_factory=list)
+    imports: dict = field(default_factory=dict)
+    replaces: list = field(default_factory=list)
+    by_part: list = field(default_factory=list)
 
     def group_for(self, template, corner):
         if "{corner}" not in template:
@@ -126,8 +130,73 @@ def load_rules(path, template):
         if h.get("expect") not in HINT_TESTS:
             raise RulesError(f"frame hint {h.get('id')}: expect must be one of {sorted(HINT_TESTS)}")
         hints.append((compile_rule({**h, "group": DROP}, groups, aliases, -1), h["expect"]))
+    materials = data.get("materials", {})
+    imports, replaces = compile_imports(data.get("svn", {}).get("imports", []), groups, aliases, materials)
     return Rules(rules, unmatched, aliases, set(excl.get("names", [])), set(excl.get("types", [])),
-                 data.get("materials", {}), frame, groups, hints)
+                 materials, frame, groups, hints, imports, replaces, compile_by_part(materials, groups, aliases))
+
+
+def compile_imports(raw, groups, aliases, materials):
+    imports, replaces = {}, []
+    targets = set(materials.get("targets", {}))
+    for i, imp in enumerate(raw):
+        rid = imp.get("id") or f"#{i}"
+        for key in ("id", "node", "group", "reason"):
+            if not imp.get(key):
+                raise RulesError(f"svn import {rid}: '{key}' is missing")
+        if rid in imports:
+            raise RulesError(f"svn import {rid}: the id is used twice")
+        rule = compile_rule({"id": f"svn:{rid}", "match": {"name": imp["node"]}, "group": imp["group"],
+                             "reason": imp["reason"], "detail": imp.get("detail", 1.0)}, groups, aliases, i)
+        material = imp.get("material")
+        if imp["group"] != DROP and material != "inherit" and material not in targets:
+            raise RulesError(f"svn import {rid}: material must be 'inherit' or a target, not {material!r}")
+        if material == "inherit" and not imp.get("replaces"):
+            raise RulesError(f"svn import {rid}: 'inherit' needs 'replaces'")
+        imports[rid] = {**imp, "rule": rule}
+        if imp.get("replaces"):
+            replaces.append((rid, compile_rule({"id": f"svn:{rid}", "match": {"chain": imp["replaces"]},
+                                                "group": DROP, "reason": imp["reason"]}, groups, aliases, i)))
+    return imports, replaces
+
+
+def compile_by_part(materials, groups, aliases):
+    out = []
+    targets = set(materials.get("targets", {}))
+    for i, raw in enumerate(materials.get("by_part", [])):
+        rule = compile_rule({**raw, "group": DROP}, groups, aliases, i)
+        if raw.get("leftover") not in targets:
+            raise RulesError(f"material rule {rule.id}: leftover target {raw.get('leftover')!r} is not a target")
+        out.append((rule, raw["leftover"]))
+    return out
+
+
+def svn_import(name):
+    parts = name.split(":")
+    return parts[1] if len(parts) >= 3 and parts[0] == SVN_PREFIX else None
+
+
+def assign(obj, rules):
+    imp = svn_import(obj["name"])
+    if imp is not None:
+        if imp not in rules.imports:
+            raise RulesError(f"object {obj['name']} comes from an svn import that the rules do not name")
+        return rules.imports[imp]["rule"]
+    for _, rule in rules.replaces:
+        if rule.matches(obj):
+            return rule
+    return classify(obj, rules)
+
+
+def object_targets(obj, inventory_materials, rules):
+    part = next((t for rule, t in rules.by_part if rule.matches(obj)), None)
+    out = []
+    for m in obj.get("materials") or [""]:
+        target, why = map_material(m or "", inventory_materials.get(m or ""), rules.materials)
+        if why.startswith("leftover") and part is not None:
+            target, why = part, "part"
+        out.append((target, why))
+    return out
 
 
 def classify(obj, rules):
@@ -280,7 +349,7 @@ def plan(inventory, rules, wheel_centres, budget):
             excluded.append(o["name"])
         else:
             kept.append(o)
-    assigned = [(o, classify(o, rules)) for o in kept]
+    assigned = sorted(((o, assign(o, rules)) for o in kept), key=lambda a: svn_import(a[0]["name"]) is not None)
     clusters = cluster_wheels([o for o, r in assigned if r.anchor])
     hints = {}
     for rule, expect in rules.hints:
@@ -289,30 +358,53 @@ def plan(inventory, rules, wheel_centres, budget):
             raise RulesError(f"frame hint {rule.id} matches no object")
         hints[rule.id] = (np.mean(found, axis=0), expect)
     fit = solve_frame([c["centre"] for c in clusters], wheel_centres, hints)
-    objects, dropped, unmatched = {}, {}, []
+    objects, dropped, unmatched, inherited = {}, {}, [], {}
+    mats = inventory["materials"]
     for o, r in assigned:
         if r.group == DROP:
             d = dropped.setdefault(r.id, {"objects": 0, "tris": 0})
             d["objects"] += 1
             d["tris"] += o["tris"]
+            if r.id.startswith("svn:"):
+                slots = object_targets(o, mats, rules)
+                for target, _ in slots:
+                    votes = inherited.setdefault(r.id[4:], {})
+                    votes[target] = votes.get(target, 0) + o["tris"] / len(slots)
             continue
         corner = nearest_corner(fit.apply(centre(o)), wheel_centres) if "{corner}" in r.group else None
+        imp = svn_import(o["name"])
+        if imp is None:
+            slots = object_targets(o, mats, rules)
+        else:
+            forced = rules.imports[imp]["material"]
+            if forced == "inherit":
+                if imp not in inherited:
+                    raise RulesError(f"svn import {imp}: 'replaces' matched no object, so nothing to inherit")
+                forced = max(sorted(inherited[imp]), key=lambda t: inherited[imp][t])
+            slots = [(forced, "svn")] * len(o.get("materials") or [""])
         objects[o["name"]] = {"group": rules.group_for(r.group, corner), "rule": r.id, "tris": o["tris"],
                               "detail": r.detail, "by_geometry": corner is not None,
-                              "materials": o.get("materials", [])}
+                              "materials": o.get("materials", []), "targets": [t for t, _ in slots],
+                              "why": [w for _, w in slots]}
         if r is rules.unmatched:
             unmatched.append([o["name"], o["tris"]])
-    names = sorted(objects)
-    ratios = allocate([objects[n]["tris"] for n in names], [objects[n]["detail"] for n in names], budget)
+    targets = rules.materials["targets"]
+    # Decimation folds thin skins over, and the folds show as holes or dark specks.
+    whole = {n for n, o in objects.items() if any(targets.get(t, {}).get("decimate") is False for t in o["targets"])}
+    names = sorted(set(objects) - whole)
+    ratios = allocate([objects[n]["tris"] for n in names], [objects[n]["detail"] for n in names],
+                      max(0, budget - sum(objects[n]["tris"] for n in whole)))
     for n, ratio in zip(names, ratios, strict=True):
         objects[n]["ratio"] = round(float(ratio), 5)
-    mats = rules.materials
-    material_map = {}
-    for m in sorted({m or "" for o in objects.values() for m in (o["materials"] or [None])}):
-        target, why = map_material(m, inventory["materials"].get(m), mats)
-        if target not in mats["targets"]:
-            raise RulesError(f"material '{m}' maps to unknown target '{target}'")
-        material_map[m] = {"target": target, "why": why}
+    for n in whole:
+        objects[n]["ratio"] = 1.0
+    summary = {}
+    for o in objects.values():
+        for target, why in zip(o["targets"], o["why"], strict=True):
+            if target not in targets:
+                raise RulesError(f"object {o['rule']} maps to unknown material target '{target}'")
+            row = summary.setdefault(target, {})
+            row[why] = row.get(why, 0) + o["tris"] / len(o["targets"])
     return {
         "source": inventory.get("source"),
         "frame": inventory.get("frame", 0),
@@ -326,8 +418,8 @@ def plan(inventory, rules, wheel_centres, budget):
         "dropped": dict(sorted(dropped.items())),
         "unmatched": sorted(unmatched, key=lambda x: -x[1]),
         "objects": objects,
-        "materials": material_map,
-        "targets": mats["targets"],
+        "materials": {t: {w: int(n) for w, n in sorted(v.items())} for t, v in sorted(summary.items())},
+        "targets": targets,
     }
 
 
