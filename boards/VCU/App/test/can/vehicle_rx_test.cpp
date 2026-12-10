@@ -53,19 +53,19 @@ constexpr std::array<SpecMessage, 25> kCriticalSubscribed = {{
 }};
 
 constexpr std::array<SpecMessage, 13> kCriticalUnsubscribed = {{
-    {0x026, 1, 0, false},    // CSM_ENTER_BOOTLOADER
-    {0x027, 1, 0, false},    // HVC_ENTER_BOOTLOADER
-    {0x028, 1, 0, false},    // USM_ENTER_BOOTLOADER
-    {0x030, 1, 0, false},    // HVC_BOUNDS_PARAMETERS
-    {0x050, 1, 10, false},   // HVC_CHARGER_COMMAND
-    {0x051, 1, 10, false},   // CHARGER_STATUS
-    {0x0D0, 33, 1, false},   // CELL_VOLTAGES (0x0D0..0x0F0)
-    {0x100, 23, 1, false},   // CELL_TEMPERATURES (0x100..0x116)
-    {0x132, 1, 10, false},   // BATTERY_PACK_STATUS
-    {0x133, 1, 10, false},   // BATTERY_TEMPERATURE_STATUS
-    {0x181, 1, 10, false},   // BATTERY_COOLING
-    {0x182, 1, 10, false},   // TEMPS
-    {0x183, 1, 10, false},   // LV_BATTERY
+    {0x026, 1, 0, false},   // CSM_ENTER_BOOTLOADER
+    {0x027, 1, 0, false},   // HVC_ENTER_BOOTLOADER
+    {0x028, 1, 0, false},   // USM_ENTER_BOOTLOADER
+    {0x030, 1, 0, false},   // HVC_BOUNDS_PARAMETERS
+    {0x050, 1, 10, false},  // HVC_CHARGER_COMMAND
+    {0x051, 1, 10, false},  // CHARGER_STATUS
+    {0x0D0, 33, 1, false},  // CELL_VOLTAGES (0x0D0..0x0F0)
+    {0x100, 23, 1, false},  // CELL_TEMPERATURES (0x100..0x116)
+    {0x132, 1, 10, false},  // BATTERY_PACK_STATUS
+    {0x133, 1, 10, false},  // BATTERY_TEMPERATURE_STATUS
+    {0x181, 1, 10, false},  // BATTERY_COOLING
+    {0x182, 1, 10, false},  // TEMPS
+    {0x183, 1, 10, false},  // LV_BATTERY
 }};
 
 constexpr std::array<SpecMessage, 7> kDataAcqSubscribed = {{
@@ -106,8 +106,8 @@ TEST(VehicleRxTest, AcceptsAll25CriticalSubscribedAndRejectsAll67Unsubscribed) {
   for (const auto& m : kCriticalSubscribed) {
     for (uint8_t offset = 0; offset < m.quantity; ++offset) {
       const uint32_t id = m.can_id + offset;
-      EXPECT_TRUE(VehicleRx::Accepts(id)) << "expected accept for 0x"
-                                          << std::hex << id;
+      EXPECT_TRUE(VehicleRx::Accepts(id))
+          << "expected accept for 0x" << std::hex << id;
       ++accepted_ids;
     }
   }
@@ -117,8 +117,8 @@ TEST(VehicleRxTest, AcceptsAll25CriticalSubscribedAndRejectsAll67Unsubscribed) {
   for (const auto& m : kCriticalUnsubscribed) {
     for (uint8_t offset = 0; offset < m.quantity; ++offset) {
       const uint32_t id = m.can_id + offset;
-      EXPECT_FALSE(VehicleRx::Accepts(id)) << "expected reject for 0x"
-                                           << std::hex << id;
+      EXPECT_FALSE(VehicleRx::Accepts(id))
+          << "expected reject for 0x" << std::hex << id;
       ++rejected_ids;
     }
   }
@@ -130,8 +130,8 @@ TEST(VehicleRxTest, AcceptsAll7DataAcqSubscribedAndRejectsAll13Unsubscribed) {
   for (const auto& m : kDataAcqSubscribed) {
     for (uint8_t offset = 0; offset < m.quantity; ++offset) {
       const uint32_t id = m.can_id + offset;
-      EXPECT_TRUE(WheelRx::Accepts(id)) << "expected accept for 0x" << std::hex
-                                        << id;
+      EXPECT_TRUE(WheelRx::Accepts(id))
+          << "expected accept for 0x" << std::hex << id;
       ++accepted_ids;
     }
   }
@@ -141,8 +141,8 @@ TEST(VehicleRxTest, AcceptsAll7DataAcqSubscribedAndRejectsAll13Unsubscribed) {
   for (const auto& m : kDataAcqUnsubscribed) {
     for (uint8_t offset = 0; offset < m.quantity; ++offset) {
       const uint32_t id = m.can_id + offset;
-      EXPECT_FALSE(WheelRx::Accepts(id)) << "expected reject for 0x" << std::hex
-                                         << id;
+      EXPECT_FALSE(WheelRx::Accepts(id))
+          << "expected reject for 0x" << std::hex << id;
       ++rejected_ids;
     }
   }
