@@ -6,7 +6,7 @@ Run from simulation/:
     python -m beamng.mesh.livery_art build [--art <art folder>] --mod <mod root> [--skin orion_comp]
 
 `python -m beamng.mesh vehicle` also runs `build` when it writes the livery car and the artwork is there.
-The artwork and the textures made from it stay outside git.
+The competition artwork is in livery/orion_comp/. The textures made from it stay out of git.
 """
 import argparse
 import json
@@ -20,8 +20,8 @@ from PIL import Image, ImageDraw, ImageFont
 from beamng.mesh import livery
 
 FONT_DIRS = [Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts")]
-# The artwork stays out of git: in this ignored folder, or in the folder that LHR_LIVERY_ART names.
-ART_DIR = livery.LIVERY_DIR / "art"
+# The committed competition artwork (its own licence, see livery/orion_comp/LICENSE.md). LHR_LIVERY_ART names another.
+ART_DIR = livery.LIVERY_DIR / "orion_comp"
 ART_ENV = "LHR_LIVERY_ART"
 
 
@@ -162,7 +162,8 @@ def write_skin(spec, skin, art_dir, mod_root, fonts=None):
 
 
 def art_folder(given=None, spec=None):
-    """The artwork folder: given, else $LHR_LIVERY_ART, else livery/art. None if it lacks a file the skins use."""
+    """The artwork folder: given, else $LHR_LIVERY_ART, else livery/orion_comp. None if it lacks a file the skins
+    use."""
     spec = spec or livery.load_spec()
     folder = Path(given or os.environ.get(ART_ENV) or ART_DIR)
     needed = {spec["panels"][name]["art"] for skin in spec["skins"].values() for name in skin["panels"]
@@ -319,7 +320,7 @@ def main(argv=None):
     fit.add_argument("--write", action="store_true", help="write the anchors into panels.json")
     build = sub.add_parser("build", help="write a skin's textures, materials, jbeam part and configs into a mod")
     build.add_argument("--art", type=Path, help=f"folder of the panel artwork PNGs (default: ${ART_ENV}, "
-                                                "else simulation/beamng/livery/art)")
+                                                "else simulation/beamng/livery/orion_comp)")
     build.add_argument("--mod", type=Path, required=True, help="mod root that already holds the built meshes")
     build.add_argument("--skin", default=None, help="skin name (default: every skin in panels.json)")
     build.add_argument("--fonts", type=Path, nargs="*", help="folders to look in for the fonts of the edits")

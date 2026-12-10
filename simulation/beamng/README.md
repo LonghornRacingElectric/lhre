@@ -18,6 +18,11 @@ The rest of lhre is MIT
 - The generator writes friction numbers derived from the tire `.tir` files
   into the mod. The owners of the tire data must settle its repo-wide
   licence. This folder does not settle it.
+- The livery artwork in `livery/orion_comp/` is not GPL-3.0 and not
+  MIT. It is © Longhorn Racing Electric and its livery designers. The
+  sponsor logos in it are trademarks of their owners, used with the
+  team's permission for the car livery. See
+  [livery/orion_comp/LICENSE.md](livery/orion_comp/LICENSE.md).
 
 ## What is here
 
@@ -28,7 +33,7 @@ The rest of lhre is MIT
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
 | `mesh/livery.py`, `mesh/livery_art.py` | The livery UV set, the skin files and the skin textures. See [Livery skins](#livery-skins) |
-| `livery/` | The livery panel map `panels.json` and the frame powder coat source `frame_colour.json` |
+| `livery/` | The livery panel map `panels.json`, the frame powder coat source `frame_colour.json` and the competition artwork `orion_comp/`, which has its own licence |
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, wheel runout, tire rig, cockpit |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
@@ -966,15 +971,23 @@ The artwork is Diya Jayachandran's set of PNG exports, one for each
 panel, from 2026-04-07 (`PNG_TEST.zip` in Slack #livery-committee-25-26).
 The exports are at 72 px per inch, so 1 px is 0.3528 mm on the car. For
 the nosecone sides and the rear wing endplates, their sizes agree with
-the DXF cut files of the same panels to within 2 mm. The artwork and the
-textures stay out of git. Do not commit them.
+the DXF cut files of the same panels to within 2 mm.
 
-Put the PNG exports in `simulation/beamng/livery/art/`, which git
-ignores. You can also name their folder in `LHR_LIVERY_ART` or with
-`--livery-art`. Then `python -m beamng.mesh vehicle` writes the skins and
-the two configs after the meshes. `python -m beamng.mesh.blend run --mod`
-runs that step too. Without the artwork, the mesh build gives a warning
-and the car stays plain carbon.
+`livery/orion_comp/` holds the artwork that the skin build uses: 20
+exports and 2 text images, 2.5 MB in all, with a licence notice. The
+exports have lossless PNG compression and no other change. The text
+images are in [Competition changes](#competition-changes). The repo has
+no other livery files, because the build does not use them. The
+reference photos, the print PDFs, the Illustrator files and the DXF cut
+files stay out of git. The build makes the skin textures from the
+artwork, so the textures are not in git either.
+
+So `python -m beamng.mesh vehicle` writes the skins and the two configs
+after the meshes, also in a new checkout.
+`python -m beamng.mesh.blend run --mod` runs that step too. To use other
+artwork, name its folder in `LHR_LIVERY_ART` or with `--livery-art`. If
+the folder lacks a file that the skins use, the mesh build gives a
+warning and the car stays plain carbon.
 
 Run the mesh build before the generator. The generator makes the skin
 the default paint only when the mod already has
@@ -997,8 +1010,9 @@ python -m beamng.mesh.livery_art build [--art <artwork folder>] --mod <mod root>
   anchors in `panels.json`.
 - `build` writes the skin materials, the skin part, the two configs and
   two textures: `<part>.color.png` and the opacity map `<part>_o.data.png`.
-- The fonts of the edits come from `C:/Windows/Fonts` or
-  `/usr/share/fonts`. `--fonts` adds folders.
+- An edit can also draw text. Its font comes from `C:/Windows/Fonts`
+  or `/usr/share/fonts`, and `--fonts` adds folders. The comp skin uses
+  no text edits, so its build needs no fonts.
 
 #### Competition changes
 
@@ -1008,16 +1022,17 @@ changes on the artwork. Positions and sizes are in mm on the panel.
 
 | Change | Source | Edit |
 | ------ | ------ | ---- |
-| Car number 150 mm tall, with at least 18 mm of background around it | Tech inspection notes, 2026-05-13 | "97" in Impact, 150 mm tall, on a white 330 by 210 mm ellipse. The gap is at least 20 mm. On the nose and both rear wing endplates |
+| Car number 150 mm tall, with at least 18 mm of background around it | Tech inspection notes, 2026-05-13 | `text_97.png`, "97" in Impact, 150 mm tall, on a white 330 by 210 mm ellipse. The gap is at least 20 mm. On the nose and both rear wing endplates |
 | Sticker area of 250 by 200 mm on the nose | Tech inspection notes and rules VE.1.1 to VE.1.4 | A white 250 by 200 mm patch behind the star, with the Santander logo in front of it |
-| School name | Comp photos IMG_2884 to IMG_2888 | "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
+| School name | Comp photos IMG_2884 to IMG_2888 | `text_ut_austin.png`, "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
 | TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the front face of the top rear wing element |
 | SAE logo on the nose | Comp photo IMG_2899 | `SAE_NOSECONE.png` on the front of the nose |
 | Front wing flap logos | Comp photos IMG_2889 to IMG_2893 | `FW_Panel_1.png` on the upper flaps, `FW_Panel_2.png` and `FW_Panel_3.png` on the lower flaps |
 
 The team picked a condensed bold sans-serif font for the numbers (Slack,
 2026-05-19). The downloads do not have its font file. Impact is the
-nearest condensed block sans-serif font on the build machine.
+nearest condensed block sans-serif font on the build machine. We drew
+the two text images once with Impact, so the build needs no fonts.
 
 #### Livery approximations
 

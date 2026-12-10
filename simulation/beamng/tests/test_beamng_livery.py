@@ -368,16 +368,47 @@ def test_cli_fits_from_a_glb_and_builds_a_skin(tmp_path, monkeypatch, capsys):
     assert (folder / "race.pc").is_file()
 
 
+def ink_mm(path, spec):
+    alpha = np.asarray(Image.open(path).getchannel("A")) > 127
+    rows, cols = np.nonzero(alpha.max(axis=1))[0], np.nonzero(alpha.max(axis=0))[0]
+    return ((cols[-1] - cols[0] + 1) * spec["art_mm_per_px"], (rows[-1] - rows[0] + 1) * spec["art_mm_per_px"])
+
+
 def test_comp_numbers_follow_the_tech_inspection_sheet():
     """150 mm tall numbers with at least 18 mm of white around them, and a 250 x 200 mm sticker patch."""
-    edits = livery.load_spec()["skins"]["orion_comp"]["edits"]
-    numbers = [(name, e) for name, panel in edits.items() for e in panel if e.get("text") == "97"]
+    spec = livery.load_spec()
+    edits = spec["skins"]["orion_comp"]["edits"]
+    numbers = [(name, e) for name, panel in edits.items() for e in panel if e.get("file") == "text_97.png"]
     assert {name for name, _ in numbers} == {"nose_top", "rw_endplate_left", "rw_endplate_right"}
+    width, height = ink_mm(livery_art.ART_DIR / "text_97.png", spec)
+    assert height == pytest.approx(150, abs=1)
     for name, number in numbers:
-        assert number["height_mm"] == 150
         ellipse = next(e for e in edits[name] if e["op"] == "ellipse" and e["centre_mm"] == number["centre_mm"])
-        assert (ellipse["size_mm"][1] - 150) / 2 >= 18
+        a, b = (s / 2 for s in ellipse["size_mm"])
+        assert b - height / 2 >= 18
+        # The corners of the ink box are the closest points to the ellipse. 18 mm in from each corner stays inside.
+        assert ((width / 2 + 18 / 2**0.5) / a) ** 2 + ((height / 2 + 18 / 2**0.5) / b) ** 2 <= 1
     assert {"op": "rect", "centre_mm": [183.5, 775.0], "size_mm": [250, 200], "fill": "#ffffff"} in edits["nose_top"]
+    assert ink_mm(livery_art.ART_DIR / "text_ut_austin.png", spec)[1] >= 50
+
+
+def test_the_committed_artwork_builds_the_comp_skin_without_fonts(monkeypatch):
+    monkeypatch.delenv(livery_art.ART_ENV, raising=False)
+    spec = livery.load_spec()
+    assert livery_art.art_folder(None, spec) == livery_art.ART_DIR
+    used = {spec["panels"][n]["art"] for n in spec["skins"]["orion_comp"]["panels"] if spec["panels"][n].get("art")}
+    used |= {e["file"] for edits in spec["skins"]["orion_comp"]["edits"].values() for e in edits if e["op"] == "image"}
+    # The folder holds what the build uses and its licence notice, nothing else.
+    assert {f.name for f in livery_art.ART_DIR.iterdir()} == used | {"LICENSE.md"}
+    for name, panel in spec["panels"].items():
+        if panel.get("art"):
+            assert list(Image.open(livery_art.ART_DIR / panel["art"]).size) == panel["size_px"], name
+    assert not [e for edits in spec["skins"]["orion_comp"]["edits"].values() for e in edits if e["op"] == "text"]
+    colour, opacity = livery_art.build_atlas(spec, "orion_comp", livery_art.ART_DIR, fonts=[])
+    assert colour.size == opacity.size == (spec["atlas"]["size"],) * 2
+    assert np.asarray(opacity).mean() > 10
+    notice = (livery_art.ART_DIR / "LICENSE.md").read_text(encoding="utf-8")
+    assert "GPL-3.0" in notice and "trademarks" in notice
 
 
 def test_art_folder_needs_every_file_the_skins_use(tmp_path, monkeypatch):

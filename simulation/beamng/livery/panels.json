@@ -981,11 +981,8 @@
             "fill": "#ffffff"
           },
           {
-            "op": "text",
-            "text": "97",
-            "font": "impact.ttf",
-            "height_mm": 150,
-            "fill": "#111111",
+            "op": "image",
+            "file": "text_97.png",
             "centre_mm": [
               183.5,
               128.0
@@ -1027,11 +1024,8 @@
             "fill": "#ffffff"
           },
           {
-            "op": "text",
-            "text": "97",
-            "font": "impact.ttf",
-            "height_mm": 150,
-            "fill": "#111111",
+            "op": "image",
+            "file": "text_97.png",
             "centre_mm": [
               515.4,
               515.6
@@ -1052,11 +1046,8 @@
             "fill": "#ffffff"
           },
           {
-            "op": "text",
-            "text": "97",
-            "font": "impact.ttf",
-            "height_mm": 150,
-            "fill": "#111111",
+            "op": "image",
+            "file": "text_97.png",
             "centre_mm": [
               168.9,
               515.1
@@ -1077,16 +1068,12 @@
             "fill": "#ffffff"
           },
           {
-            "op": "text",
-            "text": "UT AUSTIN",
-            "font": "impact.ttf",
-            "height_mm": 55,
-            "fill": "#111111",
+            "op": "image",
+            "file": "text_ut_austin.png",
             "centre_mm": [
               170.0,
               167.5
-            ],
-            "max_width_mm": 310
+            ]
           }
         ],
         "fw_endplate_right": [
@@ -1103,16 +1090,12 @@
             "fill": "#ffffff"
           },
           {
-            "op": "text",
-            "text": "UT AUSTIN",
-            "font": "impact.ttf",
-            "height_mm": 55,
-            "fill": "#111111",
+            "op": "image",
+            "file": "text_ut_austin.png",
             "centre_mm": [
               362.0,
               167.5
-            ],
-            "max_width_mm": 310
+            ]
           }
         ],
         "fw_flap_upper_left": [
