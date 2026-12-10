@@ -23,12 +23,12 @@ The rest of lhre is MIT
 
 | Path | What it does |
 | ---- | ------------ |
-| `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder |
+| `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder. `generator/data/orion_vcu.json` has the competition motor limits |
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, maneuvers, wheel runout, tire rig |
-| `drive/` | Scripted maneuvers through the game's MCP server. Each run writes a CSV |
+| `drive/` | Scripted maneuvers through the game's MCP server. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `tests/` | Unit tests that run without the game, in `make unit` |
@@ -101,12 +101,25 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   The pickups of one axle and the bellcrank rod pickups also tie to each
   other. These beams stand in for the bulkhead plates, the tabs and the
   rack housing.
+- **Wishbones.** Each ball joint has a link to each of its two inner
+  pickups, as on the car. It also has links to two pivot points on the
+  line through those pickups, 0.3 m ahead of and behind the ball joint's
+  foot on that line. A ball joint keeps its distance to every point on
+  that line, so the pivot links do not change the kinematics. The pickups
+  are only 80 to 100 mm from the foot. So with the pickup links alone, the
+  light ball joint nodes moved 6.5 to 9.3 mm per kN fore and aft, and the
+  front uprights pitched 30 to 40 deg under full braking in the game. With
+  the pivot links it is 1.0 to 1.3 mm per kN. The pivot points are
+  0.2 kg chassis nodes. Each hangs on its nearer pickup and on the 3
+  nearest carrier nodes.
 - **Uprights.** Each upright is a cage of the ball joints, the tie-rod
   end, a back node 70 mm behind the axle and two axle nodes 180 mm apart.
   At the front, the hub, the disc and the bearings sit on the axle nodes,
   0.65 kg each. The rest of the upright and caliper mass is split 15% to
-  each ball joint, 40% to the tie-rod end and 30% to the back node. The
-  steer path runs through those nodes, so it gets a stiffer budget. The
+  the upper ball joint, 20% to the lower ball joint, 45% to the tie-rod
+  end and 20% to the back node. The steer path runs through those nodes,
+  so it gets a stiffer budget. The lower ball joint has the pivot links
+  too (see **Wishbones**), so it needs more budget than in round 3. The
   rear keeps 0.5 kg axle nodes and an even split. With the front split at
   the rear, the rear toe moved 1.1 deg per kN of side force instead of
   0.71 deg, and the car spun under full throttle on a straight.
@@ -126,6 +139,17 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   road-wheel angle of 0.55 rad, the lock in the autonomy vehicle file. The
   handwheel lock of 120.8 deg comes from the rack travel per turn. The
   steering ratio near centre is 4.1 to 1, as in BobSim.
+- **Steer stops.** A rack has end stops. A bounded beam from each front
+  tie-rod end to the lower rear inner pickup stands in for them. It is
+  slack from the outer lock to the inner lock, and it holds from 0.5 deg
+  past each lock, at 2 MN/m with a 1 mm build-up. Its length changes 0.8
+  to 0.9 mm per deg at the locks, the most of any upright and pickup pair.
+  Without the stop, a front wheel pushed past the lock could reach the
+  point where the steering arm and the tie rod line up, and turn round.
+  The stop carries no load inside the lock, so it is not in the node
+  budget. With the stops engaged, the top frequency of the `core` model
+  stays at 3478 rad/s. That of the `frame` model goes from 3540 to
+  3610 rad/s, which we did not try in the game.
 - **Ackermann.** Orion's front geometry is anti-Ackermann: 0.513 rad inner
   and 0.587 rad outer at lock. BobSim's rack kinematics (kinpy, a sliding
   rack with fixed tie rods) give the same angles to 0.001 rad. This is the
@@ -138,9 +162,55 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   0.1 kg and the hub nodes 0.055 kg, so a wheel is 4.96 kg with a spin
   inertia of 0.16 kg m^2. With 0.03 kg hub nodes the car exploded under
   full-throttle wheelspin, so the hub mass stays.
-- **Powertrain.** An electric motor with the `vehicle.yml` torque curve and
-  power cap, a limited-slip differential with the `vehicle.yml` preload
-  and lock, and two half shafts. Regen uses the same power cap.
+- **Powertrain.** An electric motor, a limited-slip differential and two
+  half shafts. The motor limits are those of competition Orion, not the
+  220 N m, 80 kW and 6500 rpm motor in `vehicle.yml`. They come from
+  `generator/data/orion_vcu.json`, which names its sources:
+    - The torque against motor speed is the default and autocross map of
+      the VCU, `power_limit_torque` in
+      `VCU/firmware/Core/Inc/params/default_params.h` of `lhre-2026` at
+      commit `b513a5a` (2026-06-13), the last `main` commit before
+      competition. It holds 210 N m to 2400 rpm and falls to 103 N m at
+      6000 rpm. That is about 65 kW at the shaft.
+    - The VCU power limit, `power_limit_w`, is 70 kW. With this map it
+      does not bind.
+    - The inverter clamps the motor speed at 6000 rpm. The torque falls
+      to 14 N m at 6100 rpm and to 0 at 6200 rpm. With the 3.31 to 1
+      drive and the 0.2045 m wheel, 6000 rpm is 38.8 m/s (86.8 mph), a
+      ceiling. This is from the team's records, not from the repo. The drive-day log
+      audit in #powertrain on 2026-07-23 found two bursts on 2026-06-07
+      that reached 6104 rpm. The VCU asked for about 105 N m, but the
+      inverter gave about 14 N m at 480 V and about 11 kW DC, so it was a
+      speed clamp, not the power limit. In #electronics on 2026-03-11 the
+      team gave the inverter speed limit as 5500 or 6000 rpm and the
+      field-weakening break speed as 6000 rpm. ELC has not confirmed the
+      inverter setting. Above 6000 rpm the VCU map itself keeps asking for
+      103 N m, because `TorqueMap.c` clamps its lookup speed there.
+    - Regen is off. `regen_linelock.disable` is true in the same file. The
+      game blends regen into the brake pedal on the rear axle, which moves
+      brake torque to the rear. In one straight full-brake run from
+      27 m/s with regen on, the car turned 54 deg. With regen off, it
+      turned 1 deg.
+    - The 12/8 drive-day branch (half torque, linear pedal map) is a
+      temporary setting for new drivers. The model does not use it.
+- **Differential.** The `vehicle.yml` preload and lock fractions. BobLib's
+  clutch holds `preload + fraction * |T_in| / 2`. The game's LSD holds
+  `lsdPreload + lsdLockCoef * |T_in|`. So `lsdLockCoef` and
+  `lsdRevLockCoef` are half the `vehicle.yml` fractions: 0.175 and 0.075.
+  Before this, the lock was twice BobSim's.
+- **Brakes.** 1500 N m for the four wheels, split by the `vehicle.yml`
+  bias of 0.84: 630 N m on each front wheel and 120 N m on each rear.
+  `vehicle.yml` gives only the bias. BobSim then takes BobLib's
+  `VCURecord.mechanicalBrakeTorqueLimit`, which is 1500 N m. The brake
+  reacts on the upright back node, which lies in the wheel's centre plane
+  at axle height. On the tie-rod end, 59 mm inboard of that plane, the
+  reaction also made a yaw couple of about 320 N m on each front upright
+  under full braking. `brakeSpring` is 100, as on stock cars, so a locked
+  wheel winds up 0.01 rad, not 0.1 rad.
+- **Collision triangles.** The frame triangles have zero `dragCoef`,
+  `liftCoef` and `skinDragCoef`. The game gives each triangle drag and
+  lift unless they are zero, and the aero map already gives all of it. A
+  later bodywork shell needs the same zeros.
 - **Aero.** Constant drag and lift coefficients from the BobSim aero map at
   the design pose. A Lua controller puts the forces on the frame nodes at
   the front and rear wing mounts. In the `core` variant those light frame
@@ -199,34 +269,55 @@ follows the nodes to infinity, and you see the map from below.
 | Tire cornering stiffness | 3% low at 300 N, 34% low at 650 N, 49% low at 1100 N (tire rig) | PAC2002 |
 | Tire pneumatic trail | 35 mm at 300 N to 59 mm at 1100 N (tire rig) | 16 mm to 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
-| Chassis torsional stiffness | 193 kN m/rad with the `core` chassis, 62 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
-| Steering compliance | 52 mdeg/(N m) at the front wheel, 22 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
+| Chassis torsional stiffness | 185 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
+| Steering compliance | 53 mdeg/(N m) at the front wheel, 22.5 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
+| Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
 | Frame | 40 nodes and 83 axial beams, with beams across the joints for bending | Welded steel tubes |
 | Tire aligning moment | About 6 N m per m/s^2 of lateral acceleration on each front wheel, measured from the tie-rod force | About 3 N m from the PAC2002 trail of 31 mm plus the 12 mm mechanical trail |
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
-| Brake torque | 1.3 times the friction limit, split by the brake bias: 687 N m front, 131 N m rear, per wheel | Not in `vehicle.yml` |
+| Brake torque | BobLib's 1500 N m limit, split by the brake bias: 630 N m front, 120 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
 | Driver camera | 0.45 m behind the front axle, 0.85 m high, an assumption | Not in `vehicle.yml` |
 | Wheel meshes | Turned onto the axle | The CAD wheels have about 1.0 deg of camber. `vehicle.yml` has 0 deg |
 
 ### Data questions for vehicle modeling
 
-The generator matches BobSim on these points. They may still be wrong in
-`vehicle.yml`. We did not change `vehicle.yml`.
+The generator matches BobSim on these points, except where it says so.
+They may still be wrong in `vehicle.yml`. We did not change
+`vehicle.yml`. The vehicle modeling team (Arjun, Arnav and computa's
+audit) checked them in December 2026. Most are known, and they do not
+matter at the speeds we drive. They are notes, and the model does not
+change for them.
 
-- **Aero balance.** The aero map puts the centre of pressure at or behind
-  the rear axle in every grid cell. So the front axle gets lift. Ask the
-  aero owner how the pitching moment export was defined: its sign and its
-  reference point.
+- **Aero balance.** The aero map puts the centre of pressure behind the
+  rear axle in all 25 grid cells. At 15 m/s that is -17 N on the front
+  axle and 322 N on the rear. Vehicle modeling confirmed the arithmetic.
+  Recover the CFD origin and axis convention before anyone changes `My`
+  or `aero_ref_m`. The map changes only with pitch and heave.
 - **Aero ride heights.** `vehicle.yml` gives the ride-height points at the
   wheel centres, z = 0.200 m. The map grid ends at 0.107 m front and
-  0.126 m rear, so BobLib always clamps to the grid edge. BobSim's own
-  example vehicle uses 80 mm and 87 mm, inside the grid.
-- **Wheel spin inertia.** `vehicle.yml` gives 0.02 kg m^2 for each wheel.
-  A 16x7.5-10 tire of about 4 kg on a 10 in rim is about 0.12 to
-  0.17 kg m^2. The tread alone, at about 0.19 m, gives about 0.09 kg m^2.
-  The unsprung `Iyy` in `vehicle.yml` is 0.16 kg m^2 front. The model uses
-  0.16 kg m^2, from its tire and hub node masses.
+  0.126 m rear, so BobLib always clamps to the grid edge. Vehicle modeling
+  confirmed this. BobSim's own example vehicle uses 80 mm and 87 mm,
+  inside the grid.
+- **Drag.** The clamped nominal cell of the map gives 175 N at 15 m/s,
+  which is a CdA of about 1.27 m^2. The map spans 1.12 to 1.31 m^2. The
+  drive-day log audit in #powertrain on 2026-07-23 measured an effective
+  CdA of 0.938 m^2 in a coastdown. The generator uses the map.
+- **Motor limits.** `vehicle.yml` gives a 220 N m, 80 kW motor to
+  6500 rpm. Competition Orion ran the VCU map: 210 N m to 2400 rpm, then
+  down to 103 N m at 6000 rpm (64.7 kW at the shaft), with a 70 kW limit.
+  The inverter held 6000 rpm (see **Powertrain** above). Vehicle modeling
+  confirmed these values. The generator uses the competition values. The
+  speeds at 6000 rpm (86.8 mph) and 6500 rpm (94.1 mph) are ceilings, not
+  speeds the car is sure to reach.
+- **Brake torque.** `vehicle.yml` gives only the bias. BobSim and the
+  generator use BobLib's default limit of 1500 N m.
+- **Wheel spin inertia.** `vehicle.yml` gives 0.02 kg m^2 for each wheel,
+  which looks too low. A 16x7.5-10 tire of about 4 kg on a 10 in rim is
+  about 0.12 to 0.17 kg m^2. The tread alone, at about 0.19 m, gives about
+  0.09 kg m^2. The model uses 0.16 kg m^2, from its tire and hub node
+  masses. A value measured or calculated from the rotating parts is
+  necessary.
 
 ## Control the game from scripts
 
@@ -257,7 +348,8 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
 
 1. Turn on the MCP server and start the game.
 2. From `simulation/`, run `python -m beamng.drive steady-state`. The other
-   maneuvers are `step-steer`, `sine-steer`, `ramp-steer` and `accel-0-60`.
+   maneuvers are `step-steer`, `sine-steer`, `ramp-steer`, `accel-0-60`,
+   `top-speed` and `abuse`.
 3. Find the results in `out/beamng/drive/`.
 
 The maneuvers read their speeds, steer amplitudes and timing from BobSim's
@@ -283,6 +375,45 @@ times per wheel turn, which is 189 Hz at 15 m/s. That makes the ref nodes
 ring with a yaw rate of 0.11 rad/s. A 100 Hz point sample folds 189 Hz
 to 11 Hz. Other vehicles have no chassis section, so the runner uses the
 game's values for them.
+
+`top-speed` holds full throttle from rest in a straight line for 25 s.
+That is long enough to reach the inverter speed clamp.
+
+### Abuse runs
+
+`abuse` drives the car as a player does, which BobSim's evaluations do
+not. Run it after every change to the suspension, steering, brakes or
+powertrain of the generator, and put its summary in the PR. It has 14
+runs:
+
+- Full brake from 27 m/s and 37 m/s, with a 0.1 s steer step to 0%, 30%
+  and 100% of the lock at the same time.
+- A 0.1 s steer step to full lock at 22 m/s, at 0% and 100% throttle.
+- A steady corner at 22 m/s with 10% of the lock, then full throttle.
+- Full throttle from rest at full lock.
+- Four of these again through the game's keyboard steering filter, as a
+  player on keys has it: the full brake at 27 m/s with full lock, both
+  lock steps and the corner with power.
+
+Each abuse run logs, for each wheel, the axle angle about the car's
+vertical axis, the hub toe, the camber, the highest wheel-centre height
+and an upright inversion flag. The flag is set when an upright node
+quadruple with at least half the largest volume changes the sign of its
+volume. The JSON also has the game's instability count for the run. A
+run that breaks the car keeps its rows.
+
+To judge a folder of runs, run `python -m beamng.drive.abuse <folder>`.
+It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
+
+- No front wheel turns more than the outer lock (33.6 deg) plus 3 deg,
+  and no rear wheel more than 3 deg.
+- No wheel shakes more than 2 deg about its 0.25 s moving mean while the
+  handwheel holds still.
+- No upright turns inside out, and the game logs no instability.
+- No wheel centre rises more than 15 mm above its height before the
+  event.
+- After the power step in the corner, the yaw-rate swing one cycle later
+  is at most 30% of the first swing.
 
 ## Compare with BobSim
 
@@ -981,6 +1112,126 @@ physics step and the point-based tire set them, not the input data.
       1 Hz. The yaw rate is close. A long tire relaxation length may
       cause this. We did not measure it.
 
+## Round 4 results
+
+Gray drove the round 3 model (`95133b29`, `core`) on Hirochi Raceway with
+a gamepad and keys. Full braking from 27 m/s made the front wheels wobble
+until some turned 180 deg. A fast steer at 22 m/s turned the front-left
+wheel to face backwards. Power in a steady corner made the nose yaw from
+side to side. Full throttle from rest was good. We ran the
+[abuse runs](#abuse-runs) on `smallgrid` in BeamNG.drive 0.40.6, before
+and after the changes, with `--no-meshes`.
+
+### What was wrong
+
+- **The wishbones were soft fore and aft.** We logged the upright nodes at
+  2000 Hz in two full-brake runs. Within 40 ms of the brake, the lower
+  ball joints moved 55 mm back and the upper ones 25 mm forward. Later
+  they moved up to 83 mm and 50 mm. The front uprights pitched 30 to
+  40 deg. The
+  inner pickups lie only 80 to 100 mm from the ball joint's foot on the
+  pivot line, and the light ball joints limit the links to about
+  0.8 MN/m. So the links held the ball joints at about 110 to 150 kN/m
+  fore and aft. The wishbone pivot links fix this (see **Wishbones**).
+- **The brake reaction steered the front wheels.** The reaction went to
+  the tie-rod end, 59 mm inboard of the wheel's centre plane. In linear
+  statics, 630 N m of brake torque then turned the front wheel 14.5 deg.
+  On the upright back node it turns it 0.06 deg.
+- **Regen braked the rear.** The game blends regen into the brake pedal
+  on the rear axle. Competition Orion had regen off.
+- **No steer stop.** Past the lock, a front wheel could run to the point
+  where the steering arm and the tie rod line up.
+- **The LSD locked twice as hard as BobSim's**, and the brake torque was
+  1634 N m against BobSim's 1500 N m.
+- **Uprights turned inside out.** A cage of axial beams has a mirror shape
+  with the same beam lengths. With the uprights pitching 30 deg, node
+  quadruples with 40% to 70% of the largest volume flipped, and the wheel
+  then sat 20 deg off. That was the wheel that faced the wrong way.
+
+### Abuse runs before and after
+
+Each cell is round 3 / round 4. "Front wheel max" is the largest road
+wheel angle about the car's vertical axis. The lock is 33.6 deg. "Shake"
+is the largest road wheel angle about its 0.25 s moving mean while the
+handwheel holds still. The round 3 runs used a looser inversion check,
+which also flagged thin quadruples. The round 3 launch run stopped on a
+runner error.
+
+| Run | Front wheel max (deg) | Front shake (deg) | Rear wheel max (deg) | Lift max (mm) | Uprights inside out |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `brake-27mps-steer0` | 19 / 8 | 19 / 7 | 8 / 5 | 48 / 8 | 2 / 0 |
+| `brake-27mps-steer30` | 34 / 11 | 40 / 2 | 9 / 5 | 76 / 9 | 2 / 0 |
+| `brake-27mps-steer100` | 94 / 48 | 113 / 31 | 12 / 17 | 293 / 38 | 2 / 0 |
+| `brake-37mps-steer0` | 25 / 8 | 19 / 7 | 11 / 1 | 87 / 11 | 2 / 0 |
+| `brake-37mps-steer30` | 38 / 9 | 35 / 4 | 19 / 3 | 87 / 10 | 2 / 0 |
+| `brake-37mps-steer100` | 88 / 62 | 124 / 31 | 19 / 12 | 767 / 49 | 2 / 0 |
+| `lock-22mps-throttle0` | 88 / 53 | 75 / 30 | 10 / 6 | 197 / 34 | 0 / 0 |
+| `lock-22mps-throttle100` | 90 / 90 | 130 / 96 | 13 / 39 | 304 / 78 | 1 / 1 |
+| `corner-power-22mps` | 2 / 2 | 1 / 0 | 2 / 1 | 0 / 0 | 0 / 0 |
+| `launch-lock` | failed / 39 | failed / 14 | failed / 34 | failed / 0 | - / 0 |
+| `brake-27mps-steer100-kbd` | 90 / 33 | 107 / 9 | 10 / 7 | 251 / 26 | 1 / 0 |
+| `lock-22mps-throttle0-kbd` | 90 / 43 | 14 / 22 | 9 / 5 | 180 / 32 | 0 / 0 |
+| `lock-22mps-throttle100-kbd` | 88 / 41 | 0 / 18 | 15 / 7 | 193 / 52 | 1 / 0 |
+| `corner-power-22mps-kbd` | 2 / 2 | 0 / 0 | 2 / 1 | 0 / 0 | 0 / 0 |
+
+In the corner with power, the first yaw-rate swing went from 0.22 rad/s
+to 0.11 rad/s. One cycle later it was 0.28 to 0.32 rad/s in round 3, so
+the swing grew. In round 4 it is 0.04 to 0.06 rad/s, 35% to 55% of the
+first swing. The pass limit is 30%.
+
+No run passes all the limits yet:
+
+- Straight braking and braking with 30% steer now keep the wheels within
+  11 deg and the wheel lift within 11 mm. The front wheels still shake by
+  about 7 deg under full braking. The light upright and the tie rod give
+  53 mdeg/(N m) of steer compliance, and the locked wheels chatter.
+- A 0.1 s step to full lock at 22 m/s still makes the front wheels flap.
+  In a 2000 Hz log before the pivot links, the tie-rod end stayed at the
+  stop. But the upright twisted up to 8 deg between the tie-rod end and
+  the axle, and the hydro stretched by up to 5 mm. With full throttle, one
+  front upright still turned inside out in round 4.
+- In the full-lock launch, the spinning rear wheels toe by up to 34 deg.
+- The game logged no instability in any round 4 run.
+
+The runner reads node positions that the game updated about every 30 ms
+in these runs, not every physics step. So the wheel columns are samples
+at about the frame rate, not true interval means.
+
+### Motor limits
+
+| Run | Result |
+| --- | ------ |
+| `accel-0-60` | 0 to 60 km/h in 1.48 s |
+| `top-speed` | 39.35 m/s (88.0 mph) after 8 s. The motor holds 6017 to 6023 rpm and peaks at 6036 rpm. The shaft power peaks at 68 kW. |
+
+At 6000 rpm the wheel speed is 38.8 m/s. The car ran about 0.5 m/s faster
+than the game's wheel speed at the top. We did not check why.
+
+### Round 3 checks again
+
+BobSim is `eed0aba`, bundle `orion-baseline-3`, at 15 m/s. Round 3 had
+two runs of each check. The steady-state understeer gradient was -0.31
+and -0.45 deg/g, and the ramp-steer gradient -0.15 and -0.22 deg/g.
+
+| Check | Round 3 | Round 4 | BobSim |
+| ----- | ------: | ------: | -----: |
+| Understeer gradient, steady state (deg/g) | -0.31 | -0.88 | 0.38 |
+| Understeer gradient, ramp steer (deg/g) | -0.15 | -0.49 | 0.42 |
+| Handwheel angle gradient, steady state (deg/g) | 31.7 | 27.6 | 17.4 |
+| Maximum lateral acceleration, steady state (m/s^2) | 10.0 | 10.0 | 9.9 |
+| Step steer yaw gain (1/s) | 1.05 | 1.03 | 1.70 |
+| Step steer yaw overshoot (%) | 45 | 47 | 12 |
+| Step steer lateral acceleration rise time (s) | 0.126 | 0.126 | 0.036 |
+| Sine steer 1 Hz yaw gain (1/s) | 1.43 | 1.39 | 1.71 |
+| Sine steer 1 Hz yaw phase (deg) | -10.4 | -9.5 | -8.8 |
+
+The transient checks did not change beyond the run-to-run spread. The
+step steer at 20 m/s now overshoots less (yaw 48% against 64%). The car
+has more steady-state oversteer than in round 3: -0.88 deg/g against
+-0.31 to -0.45 deg/g. We did not find which change caused it. The rear
+steer compliance went from 21.6 to 22.5 mdeg/(N m), and a softer rear toe
+gives oversteer.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
@@ -991,7 +1242,7 @@ physics step and the point-based tire set them, not the input data.
   loss at speed is not explained. Options: heavier upright nodes, if
   vehicle modeling confirms a heavier unsprung mass, or a tire with more
   rays and heavier tread nodes.
-- **Torsional stiffness** is 193 kN m/rad, about 2/3 of the `vehicle.yml`
+- **Torsional stiffness** is 185 kN m/rad, about 2/3 of the `vehicle.yml`
   value. It is a limit of the fixed physics step. See
   [Frame stiffness](#frame-stiffness).
 - **Steady-state oversteer.** The understeer gradient is -0.31 deg/g, and
@@ -1001,6 +1252,14 @@ physics step and the point-based tire set them, not the input data.
   [Limits of BeamNG](#limits-of-beamng).
 - **The `frame` variant under full braking.** See
   [Chassis variants against BobSim](#chassis-variants-against-bobsim).
+- **Full-lock steering at speed.** The front uprights twist and the
+  wheels flap after a fast step to full lock. See
+  [Round 4 results](#round-4-results). Options: heavier upright nodes, if
+  vehicle modeling confirms a heavier unsprung mass, or a stiffer
+  steering path through the axle nodes.
+- **Steady-state oversteer grew in round 4.** See
+  [Round 3 checks again](#round-3-checks-again).
+- **Rear toe under full-throttle wheelspin** at full lock, up to 34 deg.
 - **Yaw after a step steer** did not rise for seconds. The log was wrong.
   See [Yaw after a step steer](#yaw-after-a-step-steer).
 - **BeamNG.tech licence** for BeamNGpy, cameras and LiDAR.
@@ -1052,6 +1311,15 @@ tests. They need no game. To run only these tests on the host, run
   masses sit where the parts are. The aero split and the Ackermann angles
   equal BobLib's. The body meshes ride only on the nodes that carry the
   load. The chassis section lists the nodes that carry the sprung mass.
+  Round 4 adds: the motor curve is the competition VCU map under the 70 kW
+  limit, with the inverter clamp past 6000 rpm and no regen. The brake
+  torque is BobLib's 1500 N m split by the bias, and the brake reaction
+  is a pure couple about the axle. The LSD follows BobLib's clutch law.
+  The collision triangles have no aero. Each front wheel has a steer stop
+  just past each lock, which holds the peak kingpin moment within 3 deg
+  of the lock and keeps the model stable when engaged. The uprights are
+  fully beamed cages with no flat node quadruple. The wishbone pivot links
+  keep the kinematics and hold the ball joints fore and aft.
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
   alignment.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
@@ -1059,7 +1327,10 @@ tests. They need no game. To run only these tests on the host, run
   parameters, the MCP client with a fake transport, and the metrics. The
   runner reads the chassis section and logs interval means. The sine steer
   matches the BobSim sweep, the runner knows every steer mode, and the
-  sine fit recovers a known gain and lag.
+  sine fit recovers a known gain and lag. The abuse suite has its 14 runs,
+  the runner knows their parameters, and the abuse check names each kind
+  of failure on synthetic rows. A failed run keeps its rows and the
+  instability count.
 - `test_beamng_tirerig.py`: the PAC2002 reference values and signs, the
   metrics of synthetic sweeps, and the rig vehicle. The rig has Orion's
   wheel options and front-left upright, and every node is inside the
