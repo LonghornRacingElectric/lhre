@@ -38,6 +38,11 @@ def coefficients(car, nodes, force_nodes):
     b = np.array([lift, my + drag * (zbar - ref[2])])
     lf, lr = np.linalg.solve(a, b)
     per_node = [(lf / len(front) if k in front else lr / len(rear)) / v2 for k in range(len(force_nodes))]
+    x_front = float(car.axles["front"].points["wc"][0])
+    x_rear = float(car.axles["rear"].points["wc"][0])
+    # The map's moment is about aero_ref at ground level, so drag adds nothing there.
+    x_cp = float(ref[0] + my / lift)
+    front_axle = lift * (x_cp - x_rear) / (x_front - x_rear)
     return {
         "nodes": list(force_nodes),
         "drag_coef": drag / v2,
@@ -47,4 +52,7 @@ def coefficients(car, nodes, force_nodes):
         "reference_speed": float(data["reference_speed_m_per_s"]),
         "front_downforce": float(lf),
         "rear_downforce": float(lr),
+        "centre_of_pressure_x": x_cp,
+        "front_axle_downforce": float(front_axle),
+        "rear_axle_downforce": float(lift - front_axle),
     }

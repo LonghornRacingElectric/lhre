@@ -6,15 +6,16 @@
       "source": "body.glb",
       "mesh": "lhr_orion_body",
       "groups": [
-        "lhr_orion_body"
+        "lhr_orion_chassis"
       ]
     },
     {
       "source": "driver.glb",
       "mesh": "lhr_orion_driver",
       "groups": [
-        "lhr_orion_body"
-      ]
+        "lhr_orion_chassis"
+      ],
+      "fallback": true
     },
     {
       "source": "upright_fl.glb",

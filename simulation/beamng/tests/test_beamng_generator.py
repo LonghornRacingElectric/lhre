@@ -297,3 +297,93 @@ def test_mit_code_does_not_import_the_gpl_folder():
             if any(line.lstrip().startswith(("import beamng", "from beamng")) for line in text.splitlines()):
                 found.append(str(path.relative_to(root)))
     assert found == []
+
+
+def test_steer_compliance_is_inside_the_budget_limit(model):
+    # The front was 82.6 mdeg/(N m) before the axle frame sections and the upright back node.
+    from beamng.generator import statics
+    assert math.degrees(statics.steer_compliance(model, "fl")) * 1000 < 65
+    assert math.degrees(statics.steer_compliance(model, "rl")) * 1000 < 23
+
+
+def test_tie_rod_length_change_steers_by_the_kinematic_gain(model):
+    from beamng.generator import statics
+    corner = b.Corner(model.car.axles["front"])
+    h = 1e-4
+    kinematic = (corner.steer_angle(h) - corner.steer_angle(-h)) / (2 * h)
+    assert statics.steer_per_tie_rod_length(model) == pytest.approx(kinematic, rel=0.01)
+
+
+def test_tie_rod_pickup_is_held_across_the_car(model):
+    # On its box mounts alone the pickup moved 1.27 mm per kN across the car.
+    from beamng.generator import statics
+    box = {n for n in model.nodes if n.startswith("box")}
+    u = statics.solve(model.nodes, model.beams, {"tri_fl": np.array([0.0, 1000.0, 0.0])}, box)
+    assert u["tri_fl"][1] < 0.6e-3
+
+
+@pytest.mark.parametrize("corner", sorted(CORNERS))
+def test_upright_cage_has_nodes_on_both_sides_of_the_ball_joint_plane(model, corner):
+    n = model.nodes
+    normal = np.cross(n[f"uo_{corner}"].pos - n[f"lo_{corner}"].pos, n[f"ax1_{corner}"].pos - n[f"lo_{corner}"].pos)
+    normal /= np.linalg.norm(normal)
+    sides = [float((n[f"{k}_{corner}"].pos - n[f"lo_{corner}"].pos) @ normal) for k in ("to", "ub")]
+    assert min(sides) < -0.03 < 0.03 < max(sides)
+
+
+def test_chassis_torsion_is_stiffer_than_before(model):
+    from beamng.generator import statics
+    assert statics.torsional_stiffness(model) > 200e3
+
+
+def test_body_meshes_ride_only_on_the_box_nodes(model, doc):
+    groups = {}
+    for row, opts in _rows(doc["nodes"]):
+        g = opts.get("group", [])
+        for name in [g] if isinstance(g, str) else g:
+            groups.setdefault(name, set()).add(row["id"])
+    assert groups[b.CHASSIS_GROUP] == {n for n in model.nodes if n.startswith("box")}
+    flex = {row["mesh"]: row["[group]:"] for row, _ in _rows(doc["flexbodies"])}
+    assert flex["lhr_orion_body"] == [b.CHASSIS_GROUP]
+    assert flex["lhr_orion_driver"] == [b.CHASSIS_GROUP]
+    assert set(doc["lhr_orion_aero"]["forceNodes:"]) <= groups[b.CHASSIS_GROUP]
+
+
+def test_aero_split_matches_boblib(model):
+    # BobLib applies the map loads at aero_ref_m with positive My nose-down, clamped to the grid edge.
+    a = model.derived["aero"]
+    assert a["front_axle_downforce"] == pytest.approx(-17.4, abs=0.5)
+    assert a["rear_axle_downforce"] == pytest.approx(321.6, abs=0.5)
+    assert a["centre_of_pressure_x"] == pytest.approx(-1.638, abs=0.005)
+
+
+def test_ackermann_matches_the_boblib_rack_kinematics(model):
+    # kinpy with a sliding rack and fixed tie rods: Orion is anti-Ackermann at lock.
+    s = model.derived["steering"]
+    assert s["inner_angle"] == pytest.approx(0.5126, abs=0.001)
+    assert s["outer_angle"] == pytest.approx(0.5874, abs=0.001)
+
+
+def test_tread_rates_do_not_follow_the_node_weight(doc):
+    wheels = [o for _, o in _rows(doc["pressureWheels"])]
+    assert wheels[0]["wheelTreadBeamSpring"] == pytest.approx(121000 * 0.075 / 0.115)
+    # Tread nodes of 0.075 kg went unstable under full-throttle wheelspin on smallgrid.
+    assert wheels[0]["nodeWeight"] >= 0.1
+
+
+def test_wheel_spin_inertia_is_physical(model):
+    # A 16x7.5-10 tire on a 10 in rim is about 0.12 to 0.17 kg m^2. vehicle.yml gives 0.02.
+    t = model.derived["tire"]["front"]
+    inertia = 2 * b.NUM_RAYS * (b.TIRE_NODE_WEIGHT * t["radius"] ** 2 + b.HUB_NODE_WEIGHT * t["hubRadius"] ** 2)
+    assert 0.12 < inertia < 0.18
+
+
+def test_mesh_spec_option_chooses_the_flexbodies(tmp_path):
+    spec = json.loads(b.MESH_SPEC.read_text(encoding="utf-8"))
+    spec["meshes"] = [m for m in spec["meshes"] if m["mesh"] != "lhr_orion_driver"]
+    path = tmp_path / "meshes.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    assert cli.main(["--out", str(tmp_path / "mod"), "--mesh-spec", str(path)]) == 0
+    doc = json.loads((tmp_path / "mod" / JBEAM).read_text(encoding="utf-8"))[VEHICLE]
+    meshes = {row["mesh"] for row, _ in _rows(doc["flexbodies"])}
+    assert "lhr_orion_driver" not in meshes and "lhr_orion_body" in meshes

@@ -11,28 +11,35 @@ from beamng.generator.model import CORNERS, GRAVITY, TIRE_DIR, corner_point, loa
 from beamng.paths import BEAMNG, SIMULATION, VEHICLE
 
 MESH_SPEC = BEAMNG / "mesh" / "meshes.json"
+# Only the box nodes carry the rigid body meshes. The pickups move on their mounts, and a mesh mapped to
+# them bends: the rear wing ribs came through its skins.
+CHASSIS_GROUP = "lhr_orion_chassis"
 
 OMEGA_MAX = 3500.0
 STRUCT_ZETA = 0.05
 PICKUP_WEIGHT = 1.5
 REF_WEIGHT = 0.5
 CAMERA_WEIGHT = 0.5
-AXLE_NODE_WEIGHT = 1.0
+AXLE_NODE_WEIGHT = 0.5
 NUM_RAYS = 16
-TIRE_NODE_WEIGHT = 0.075
+TIRE_NODE_WEIGHT = 0.1
 HUB_NODE_WEIGHT = 0.055
-AXLE_HALF_SPAN = 0.06
+AXLE_HALF_SPAN = 0.09
+UPRIGHT_ARM = 0.07
 ARB_LEVER_X = 0.25
 ARB_INSET_Y = 0.15
 WHEEL_TRAVEL = 0.045
 BUMP_STOP_FACTOR = 10.0
-BOX_MOUNTS = 6
+BOX_MOUNTS = 8
+BOX_CORNER_SHARE = 1.0
 BRAKE_MU_MARGIN = 1.3
 PARKING_TORQUE = 150.0
 TIRE_PRESSURE_PSI = 12.0
 BATTERY_KWH = 6.0
-DESIRED_SPRING = {"box": 4.0e7, "mount": 2.0e7, "link": 1.2e7, "upright": 1.2e7}
+DESIRED_SPRING = {"box": 4.0e7, "mount": 2.0e7, "frame": 5.0e6, "link": 3.0e7, "upright": 3.0e7}
 STOCK_TIRE_NODE_WEIGHT = 0.115
+# The tread and sidewall rates at this scale of the stock values were calibrated and ran stable in 0.40.6.
+TREAD_SPRING_SCALE = 0.075 / STOCK_TIRE_NODE_WEIGHT
 STOCK_HUB_NODE_WEIGHT = 0.3
 STOCK_HUB_OMEGA = 3920.0
 HUB_OMEGA = 2400.0
@@ -168,11 +175,11 @@ def _corner_nodes(car, susp, nodes):
         body = "lhr_orion_body"
         uca, lca, tie, up = (f"lhr_orion_{g}_{c}" for g in ("uca", "lca", "tierod", "upright"))
         p = {k: corner_point(car, c, k) for k in ("ufi", "uai", "lfi", "lai", "tri", "uo", "lo", "to", "wc", "bc_rod")}
-        upright_each = (axle.unsprung.mass - wheel_mass - 2 * AXLE_NODE_WEIGHT) / 3.0
-        if upright_each < 0.3:
+        upright_each = (axle.unsprung.mass - wheel_mass - 2 * AXLE_NODE_WEIGHT) / 4.0
+        if upright_each < 0.15:
             raise ValueError(f"{c}: unsprung mass leaves {upright_each:.3f} kg per upright node")
         masses = {k: PICKUP_WEIGHT for k in ("ufi", "uai", "lfi", "lai", "tri")}
-        masses.update(uo=upright_each, lo=upright_each, to=upright_each)
+        masses.update(uo=upright_each, lo=upright_each, to=upright_each, ub=upright_each)
         for link, inner, outer in (("upper_control_arm", ("ufi", "uai"), "uo"),
                                    ("lower_control_arm", ("lfi", "lai"), "lo"),
                                    ("tie_rod", ("tri",), "to")):
@@ -193,6 +200,10 @@ def _corner_nodes(car, susp, nodes):
         _add(nodes, f"uo_{c}", p["uo"], masses["uo"], [up, uca], role="unsprung")
         _add(nodes, f"lo_{c}", p["lo"], masses["lo"], [up, lca], role="unsprung")
         _add(nodes, f"to_{c}", p["to"], masses["to"], [up, tie], role="unsprung")
+        # uo, lo and the axle nodes lie in one plane, so the upright needs a node on each side of it to resist steer.
+        back = -np.sign(p["to"][0] - p["wc"][0]) * UPRIGHT_ARM
+        ub = np.array([p["wc"][0] + back, p["wc"][1], p["wc"][2]])
+        _add(nodes, f"ub_{c}", ub, masses["ub"], [up], collision=False, role="unsprung")
         out = np.array([0.0, side * AXLE_HALF_SPAN, 0.0])
         _add(nodes, f"ax1_{c}", p["wc"] + out, AXLE_NODE_WEIGHT, [up], collision=False, role="unsprung")
         _add(nodes, f"ax2_{c}", p["wc"] - out, AXLE_NODE_WEIGHT, [up], collision=False, role="unsprung")
@@ -234,13 +245,18 @@ def _solve_box(car, nodes, wheel_points):
     vecs = vecs * np.sign(np.diag(vecs))
     if np.min(vals) <= 0:
         raise ValueError(f"chassis pickups leave no positive second moment for the box: {vals}")
-    half = np.sqrt(vals / box_mass)
+    corner_mass = BOX_CORNER_SHARE * box_mass
+    half = np.sqrt(vals / corner_mass)
     names = []
     for i, signs in enumerate([(sx, sy, sz) for sx in (1, -1) for sy in (1, -1) for sz in (1, -1)]):
         pos = box_cg + vecs @ (np.array(signs) * half)
         name = f"box{i + 1}"
-        _add(nodes, name, pos, box_mass / 8.0, ["lhr_orion_body"])
+        _add(nodes, name, pos, corner_mass / 8.0, ["lhr_orion_body", CHASSIS_GROUP])
         names.append(name)
+    if BOX_CORNER_SHARE < 1.0:
+        # A heavy centre node lets the corners sit wider for the same inertia. A wider box is stiffer in torsion.
+        _add(nodes, "box9", box_cg, box_mass - corner_mass, ["lhr_orion_body", CHASSIS_GROUP])
+        names.append("box9")
     return names, {"box_mass": box_mass, "box_cg": box_cg, "box_half_size": half, "box_axes": vecs,
                    "total_mass": total_mass, "total_cg": total_cg}
 
@@ -263,12 +279,19 @@ def _structure(nodes, beams, box):
         if node.role == "chassis" and n not in box and n != "cam":
             for b in _nearest(nodes, n, box, BOX_MOUNTS):
                 _beam(beams, n, b, "mount")
+    for left, right in (("fl", "fr"), ("rl", "rr")):
+        # The pickups of one axle sit on one stiff frame section. Without these beams each pickup hangs
+        # on mounts to the box nodes behind it, which are soft across the car.
+        section = [f"{k}_{c}" for c in (left, right) for k in ("ufi", "uai", "lfi", "lai", "tri", "spr")]
+        for i, a in enumerate(section):
+            for b in section[i + 1:]:
+                _beam(beams, a, b, "frame")
     for c in CORNERS:
         for a, b in (("ufi", "uo"), ("uai", "uo"), ("lfi", "lo"), ("lai", "lo")):
             _beam(beams, f"{a}_{c}", f"{b}_{c}", "link")
         if c.startswith("r"):
             _beam(beams, f"tri_{c}", f"to_{c}", "link")
-        up = [f"{k}_{c}" for k in ("uo", "lo", "to", "ax1", "ax2")]
+        up = [f"{k}_{c}" for k in ("uo", "lo", "to", "ub", "ax1", "ax2")]
         for i, a in enumerate(up):
             for b in up[i + 1:]:
                 _beam(beams, a, b, "upright")
@@ -390,7 +413,7 @@ def _hydro_spring(nodes, beams):
     for b in beams:
         if b.kind == "hydro":
             m = min(nodes[b.a].mass, nodes[b.b].mass)
-            b.spring = DESIRED_SPRING["link"] * min(1.0, m * OMEGA_MAX ** 2 / (8 * DESIRED_SPRING["link"]))
+            b.spring = DESIRED_SPRING["link"] * min(1.0, m * OMEGA_MAX ** 2 / (4 * DESIRED_SPRING["link"]))
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m / 2)
 
 
@@ -415,7 +438,9 @@ def build(vehicle_yml=None, mu_scale=1.0, with_meshes=True, mesh_spec=MESH_SPEC)
     tir = {}
     for axle_name, axle in car.axles.items():
         tir[axle_name] = tire.read_tir(TIRE_DIR / f"{axle.tire_template}.tir")
-    aero_info = aero.coefficients(car, nodes, ("lfi_fl", "lfi_fr", "lai_rl", "lai_rr"))
+    # Aero loads go into the rigid box, as the wing mounts take them into the frame.
+    low_box = sorted(box, key=lambda n: (nodes[n].pos[2], n))[:4]
+    aero_info = aero.coefficients(car, nodes, tuple(sorted(low_box)))
     derived = {
         "suspension": {k: {kk: vv for kk, vv in v.items() if kk != "corner"} for k, v in susp.items()},
         "steering": steer,

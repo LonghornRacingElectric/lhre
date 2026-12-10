@@ -9,7 +9,10 @@ local function centroid(list)
   return c / #list
 end
 
-local function setSpeed(v) hold = v end
+local function setSpeed(v)
+  hold = v
+  enablePhysicsStepHook()
+end
 
 local function start(seconds)
   rec = {t = 0, T = seconds or 4, k = 0, w = {}}

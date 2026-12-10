@@ -113,7 +113,7 @@ def _wheels_section(car, derived):
     t = derived["tire"]["front"]
     if derived["tire"]["front"] != derived["tire"]["rear"]:
         raise ValueError("front and rear tires differ; per-axle tire settings are not written yet")
-    stock = b.TIRE_NODE_WEIGHT / b.STOCK_TIRE_NODE_WEIGHT
+    stock = b.TREAD_SPRING_SCALE
     mods = {
         "numRays": b.NUM_RAYS, "radius": t["radius"], "tireWidth": t["tireWidth"],
         "hubRadius": t["hubRadius"], "hubWidth": t["hubWidth"], "hasTire": True,

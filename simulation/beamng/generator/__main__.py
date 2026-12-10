@@ -56,6 +56,8 @@ def main(argv=None):
     parser.add_argument("--no-meshes", action="store_true", help="write no flexbodies (physics only)")
     parser.add_argument("--mu-scale", type=float, default=1.0, help="scale on the PAC2002 peak friction")
     parser.add_argument("--report", type=Path, help="write the derived numbers as JSON")
+    parser.add_argument("--mesh-spec", type=Path, default=b.MESH_SPEC,
+                        help="mesh spec whose entries become flexbodies (default: mesh/meshes.json)")
     args = parser.parse_args(argv)
     out = args.out or default_mod_dir()
     if args.command == "pack":
@@ -63,7 +65,7 @@ def main(argv=None):
         count = pack(out, dest)
         print(f"packed {count} files into {dest}")
         return 0
-    model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=not args.no_meshes)
+    model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=not args.no_meshes, mesh_spec=args.mesh_spec)
     write(model, out)
     s = summary(model)
     if args.report:
