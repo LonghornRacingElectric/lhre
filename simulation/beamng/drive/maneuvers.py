@@ -1,0 +1,193 @@
+import math
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from beamng.drive.backend import MANEUVER_DIR
+
+CONFIGS = {
+    "steady-state": "simulations/response/mbd/steady_state/steady_state_eval_config.yml",
+    "step-steer": "simulations/response/mbd/transient/transient_eval_config.yml",
+    "ramp-steer": "simulations/response/mbd/ramp_steer/ramp_steer_eval_config.yml",
+}
+TRANSIENT_CODE = "simulations/response/mbd/transient/transient_eval_sim.py"
+# TransientEvalSim._step_stop_time ends a step case 5 s after stepTime.
+STEP_STOP_AFTER_S = 5.0
+ACCEL_METRIC_KMH = 60.0
+ACCEL_END_KMH = 65.0
+ACCEL_TIMEOUT_S = 20.0
+
+SPEED_DEFAULTS = {
+    "kp": 0.4, "ki": 0.2, "brake_gain": 1.0,
+    "accel_limit_mps2": 3.0, "tolerance_mps": 0.2, "approach_timeout_s": 60.0,
+}
+CURVATURE_DEFAULTS = {"kp_deg_m": 150.0, "ki_deg_m_s": 400.0, "record_s": 1.0, "filter_s": 0.3, "max_sideslip_ratio": 0.35}
+
+
+@dataclass
+class Run:
+    id: str
+    params: dict
+    source: dict
+
+
+def load_configs(bobsim_root):
+    root = Path(bobsim_root)
+    configs = {}
+    for name, rel in CONFIGS.items():
+        path = root / rel
+        if not path.is_file():
+            raise FileNotFoundError(f"{path} does not exist. Run make init in simulation/ to check out BobSim.")
+        configs[name] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return configs
+
+
+def bobsim_sha(bobsim_root):
+    try:
+        out = subprocess.run(["git", "-C", str(bobsim_root), "rev-parse", "HEAD"],
+                             check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return out.stdout.strip()
+
+
+def _base(run_id, maneuver, log_hz, settle_s):
+    return {
+        "id": run_id, "maneuver": maneuver,
+        "csv": f"{MANEUVER_DIR}/{run_id}.csv", "status": f"{MANEUVER_DIR}/{run_id}.status.json",
+        "log_hz": log_hz, "settle_s": settle_s, "throttle_mode": "pi", "speed": dict(SPEED_DEFAULTS),
+    }
+
+
+def _floats(value):
+    return [float(v) for v in (value if isinstance(value, (list, tuple)) else [value])]
+
+
+def _select(values, speeds):
+    if not speeds:
+        return values
+    picked = [v for v in values if any(abs(v - s) < 1e-9 for s in speeds)]
+    missing = [s for s in speeds if not any(abs(v - s) < 1e-9 for v in values)]
+    if missing:
+        raise ValueError(f"BobSim defines no case at {missing} m/s. It defines {values} m/s.")
+    return picked
+
+
+def velocity_caps(sweep):
+    raw = sweep.get("maxAyByVelocity") or {}
+    if isinstance(raw, dict):
+        return {float(v): float(cap) for v, cap in raw.items()}
+    if all(isinstance(item, (list, tuple)) and len(item) == 2 for item in raw):
+        return {float(v): float(cap) for v, cap in raw}
+    raise ValueError("sweep.maxAyByVelocity has a form that lhre does not read. Read BobSim's steady_state_eval_sim.py.")
+
+
+def ay_cap(sweep, velocity):
+    cap = next((c for v, c in velocity_caps(sweep).items() if abs(v - velocity) <= 1e-9), None)
+    return cap if cap is not None else max(abs(a) for a in _floats(sweep["targetAys"]))
+
+
+def target_ays(sweep, velocity):
+    cap = ay_cap(sweep, velocity)
+    return [abs(a) for a in _floats(sweep["targetAys"]) if a != 0.0 and abs(a) <= cap + 1e-9]
+
+
+def steady_state(cfg, speeds=(), radius=None, log_hz=100.0, settle_s=3.0, steer_gains=None):
+    sweep = cfg["sweep"]
+    init = cfg["simulation"]["init_parameters"]
+    steer = {
+        "mode": "curvature",
+        "ay_rate_mps3": float(init["steadyStateAyRampRate"]),
+        "ay_tolerance_mps2": float(init["steadyStateAyTolerance"]),
+        "speed_tolerance_mps": float(init["steadyStateSpeedTolerance"]),
+        "yaw_acc_tolerance_radps2": float(init["steadyStateYawRateDerivativeTolerance"]),
+        "hold_s": float(init["steadyHoldDuration"]),
+        "timeout_s": float(init["steadyStateSettleTimeout"]),
+        "max_handwheel_deg": math.degrees(float(init["steadyStateMaxHandwheel"])),
+        **CURVATURE_DEFAULTS,
+        **(steer_gains or {}),
+    }
+    source = {
+        "bobsim_file": CONFIGS["steady-state"],
+        "keys": ["sweep.testVels", "sweep.targetAys", "sweep.maxAyByVelocity", "simulation.init_parameters.steadyStateAyRampRate",
+                 "simulation.init_parameters.steadyStateAyTolerance", "simulation.init_parameters.steadyStateSpeedTolerance",
+                 "simulation.init_parameters.steadyStateYawRateDerivativeTolerance", "simulation.init_parameters.steadyHoldDuration",
+                 "simulation.init_parameters.steadyStateSettleTimeout", "simulation.init_parameters.steadyStateMaxHandwheel"],
+        "fit": {"ay_min_magnitude": float(cfg["fit"]["ay_min_magnitude"]), "ay_linear_max": float(cfg["fit"]["ay_linear_max"])},
+    }
+    velocities = _select(_floats(sweep["testVels"]), speeds)
+    if radius is None:
+        groups = [(f"steady-state-{v:g}mps", [(v, a) for a in target_ays(sweep, v)]) for v in velocities]
+    else:
+        holds = [(v, v * v / radius) for v in velocities if v * v / radius <= ay_cap(sweep, v) + 1e-9]
+        groups = [(f"steady-state-r{radius:g}m", holds)]
+    runs = []
+    for run_id, holds in groups:
+        if not holds:
+            raise ValueError(f"{run_id}: no hold is inside the BobSim lateral acceleration caps.")
+        params = _base(run_id, "steady-state", log_hz, settle_s)
+        params["speed"]["target_mps"] = holds[0][0]
+        params["steer"] = dict(steer, holds=[{"speed_mps": v, "curvature_inv_m": a / (v * v)} for v, a in holds])
+        runs.append(Run(run_id, params, source))
+    return runs
+
+
+def step_steer(cfg, speeds=(), log_hz=100.0, settle_s=3.0):
+    test = cfg["test"]
+    step_time = float(test["stepTime"])
+    rise = float(test["stepDuration"])
+    signs = {"left": 1.0, "right": -1.0}
+    source = {
+        "bobsim_file": CONFIGS["step-steer"],
+        "keys": ["test.testVel", "test.stepTime", "test.steerStep_deg", "test.stepDuration", "test.directions"],
+        "code": f"{TRANSIENT_CODE} TransientEvalSim._step_stop_time (stepTime + {STEP_STOP_AFTER_S:g} s)",
+    }
+    runs = []
+    for v in _select(_floats(test["testVel"]), speeds):
+        for amp in _floats(test["steerStep_deg"]):
+            for direction in test.get("directions", ["left"]):
+                run_id = f"step-steer-{v:g}mps-{direction}-{amp:g}deg"
+                params = _base(run_id, "step-steer", log_hz, settle_s)
+                params["speed"]["target_mps"] = v
+                params["duration_s"] = step_time + STEP_STOP_AFTER_S
+                params["steer"] = {"mode": "step", "amplitude_deg": signs[direction] * amp, "start_s": step_time, "rise_s": rise}
+                runs.append(Run(run_id, params, source))
+    return runs
+
+
+def ramp_steer(cfg, speeds=(), log_hz=100.0, settle_s=3.0):
+    sim = cfg["simulation"]
+    init = sim["init_parameters"]
+    source = {
+        "bobsim_file": CONFIGS["ramp-steer"],
+        "keys": ["sweep.testVels", "sweep.maxAy", "simulation.init_parameters.steerStart",
+                 "simulation.init_parameters.handwheelRampRate", "simulation.stop_time"],
+        "fit": {"ay_min_magnitude": float(cfg["fit"]["ay_min_magnitude"]), "ay_linear_max": float(cfg["fit"]["ay_linear_max"])},
+    }
+    runs = []
+    for v in _select(_floats(cfg["sweep"]["testVels"]), speeds):
+        run_id = f"ramp-steer-{v:g}mps"
+        params = _base(run_id, "ramp-steer", log_hz, settle_s)
+        params["speed"]["target_mps"] = v
+        params["duration_s"] = float(sim["stop_time"])
+        params["steer"] = {
+            "mode": "ramp", "start_s": float(init["steerStart"]),
+            "rate_degps": math.degrees(float(init["handwheelRampRate"])),
+            "max_ay_mps2": float(cfg["sweep"]["maxAy"]),
+        }
+        runs.append(Run(run_id, params, source))
+    return runs
+
+
+def accel_0_60(log_hz=100.0, settle_s=1.0):
+    run_id = "accel-0-60"
+    params = _base(run_id, "accel-0-60", log_hz, settle_s)
+    params["throttle_mode"] = "full"
+    params["end_speed_mps"] = ACCEL_END_KMH / 3.6
+    params["duration_s"] = ACCEL_TIMEOUT_S
+    params["metric_speed_mps"] = ACCEL_METRIC_KMH / 3.6
+    params["steer"] = {"mode": "none"}
+    source = {"bobsim_file": None, "note": "lhre definition. BobSim has no 0 to 60 km/h run."}
+    return [Run(run_id, params, source)]

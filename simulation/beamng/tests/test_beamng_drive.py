@@ -1,0 +1,474 @@
+import io
+import json
+import math
+import re
+import sys
+import types
+
+import pytest
+import yaml
+
+from beamng import paths
+from beamng.drive import backend as be
+from beamng.drive import cli, maneuvers
+from beamng.drive.mcp import McpClient, McpError, McpToolError, lua_string
+
+
+def reply_ok(result, headers=None):
+    def reply(msg):
+        body = json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}).encode("utf-8")
+        return 200, {"Content-Type": "application/json", **(headers or {})}, body
+    return reply
+
+
+ACCEPTED = (202, {}, b"")
+
+
+class ScriptedTransport:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+
+    def send(self, body, headers):
+        msg = json.loads(body.decode("utf-8"))
+        self.requests.append((msg, dict(headers)))
+        reply = self.replies.pop(0)
+        return reply(msg) if callable(reply) else reply
+
+
+def text_result(text, is_error=False):
+    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+
+
+def decode_long_string(literal):
+    match = re.match(r"\[(=*)\[", literal)
+    close = "]" + match.group(1) + "]"
+    end = literal.index(close, match.end())
+    assert end + len(close) == len(literal), "the literal closes early"
+    content = literal[match.end():end]
+    return content[1:] if content.startswith("\n") else content
+
+
+# JSON-RPC framing
+
+
+def test_initialize_sends_handshake_then_tool_call_frames():
+    transport = ScriptedTransport([
+        reply_ok({"protocolVersion": "2025-06-18", "serverInfo": {"name": "beamng-game"}}),
+        ACCEPTED,
+        reply_ok(text_result("hello")),
+    ])
+    client = McpClient(transport)
+    client.initialize()
+    assert client.call("run_lua", code="return 'hello'") == "hello"
+
+    (init, init_headers), (note, _), (call, call_headers) = transport.requests
+    assert init["jsonrpc"] == "2.0" and init["method"] == "initialize" and init["id"] == 1
+    assert init["params"]["protocolVersion"] == "2025-06-18"
+    assert init["params"]["clientInfo"]["name"] == "lhr-beamng-drive"
+    assert "MCP-Protocol-Version" not in init_headers
+    assert set(init_headers["Accept"].replace(" ", "").split(",")) == {"application/json", "text/event-stream"}
+    assert note == {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    assert call == {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "run_lua", "arguments": {"code": "return 'hello'"}}}
+    assert call_headers["MCP-Protocol-Version"] == "2025-06-18"
+    assert call_headers["Content-Type"] == "application/json"
+
+
+def test_session_id_from_server_is_sent_back():
+    transport = ScriptedTransport([
+        reply_ok({"protocolVersion": "2025-03-26"}, {"MCP-Session-Id": "abc"}),
+        ACCEPTED,
+        reply_ok(text_result("x")),
+    ])
+    client = McpClient(transport)
+    client.initialize()
+    client.call("get_status")
+    assert transport.requests[1][1]["Mcp-Session-Id"] == "abc"
+    assert transport.requests[2][1]["Mcp-Session-Id"] == "abc"
+    assert transport.requests[2][1]["MCP-Protocol-Version"] == "2025-03-26"
+
+
+def test_event_stream_reply_is_decoded():
+    def sse(msg):
+        other = json.dumps({"jsonrpc": "2.0", "method": "notifications/progress"})
+        mine = json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": text_result("streamed")})
+        body = f"event: message\ndata: {other}\n\nevent: message\ndata: {mine}\n\n".encode("utf-8")
+        return 200, {"content-type": "text/event-stream; charset=utf-8"}, body
+
+    client = McpClient(ScriptedTransport([sse]))
+    assert client.call("get_status") == "streamed"
+
+
+def test_tool_error_flag_raises_with_the_text():
+    client = McpClient(ScriptedTransport([reply_ok(text_result("no vehicle 7", is_error=True))]))
+    with pytest.raises(McpToolError, match="no vehicle 7") as err:
+        client.call("get_vehicle", id=7)
+    assert err.value.tool == "get_vehicle"
+
+
+@pytest.mark.parametrize("reply, message", [
+    (lambda m: (200, {"Content-Type": "application/json"},
+                json.dumps({"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32602, "message": "unknown tool: x"}}).encode()),
+     "unknown tool: x"),
+    ((405, {}, b"Method Not Allowed"), "HTTP 405"),
+    (lambda m: (200, {"Content-Type": "application/json"}, json.dumps({"jsonrpc": "2.0", "id": 99, "result": {}}).encode()),
+     "no reply with id 1"),
+])
+def test_protocol_failures_raise(reply, message):
+    client = McpClient(ScriptedTransport([reply]))
+    with pytest.raises(McpError, match=message):
+        client.call("x")
+
+
+def test_notification_rejected_by_server_raises():
+    client = McpClient(ScriptedTransport([reply_ok({"protocolVersion": "2025-06-18"}), (500, {}, b"boom")]))
+    with pytest.raises(McpError, match="HTTP 500"):
+        client.initialize()
+
+
+# Lua quoting
+
+
+@pytest.mark.parametrize("text", ["plain", "a]]b", "ends]", "ends]=", "x]=]y]==]", "", '{"k": [1, [2]]}', "\nlead"])
+def test_lua_string_round_trips(text):
+    literal = lua_string(text)
+    assert decode_long_string(literal) == text
+
+
+def test_lua_string_picks_a_level_that_does_not_appear():
+    assert lua_string("a]]b").startswith("[=[")
+    assert lua_string("plain") == "[[plain]]"
+
+
+def test_extension_name_resolves_to_the_shipped_file():
+    # Mirrors extNameToLuaPath in the game's lua/common/extensions.lua.
+    resolved = be.EXTENSION_NAME.replace("__", "#").replace("_", "/").replace("#", "_")
+    assert resolved == be.EXTENSION_PATH
+    assert (paths.BEAMNG / "lua" / "vehicle" / "extensions" / f"{be.EXTENSION_PATH}.lua").is_file()
+
+
+def test_vehicle_start_code_loads_the_extension_and_passes_the_parameters():
+    params = {"id": "r1", "steer": {"mode": "step", "amplitude_deg": 5.0}, "note": "a]]b"}
+    code = be.vehicle_start_code(params)
+    load, _, rest = code.partition(" return ")
+    assert decode_long_string(load.removeprefix("extensions.load(").removesuffix(")")) == "lhr_orion/maneuver"
+    prefix = "extensions.lhr__orion_maneuver.start(jsonDecode("
+    assert rest.startswith(prefix) and rest.endswith("))")
+    assert json.loads(decode_long_string(rest[len(prefix):-2])) == params
+
+
+# Backend against a fake game
+
+
+class FakeGame:
+    def __init__(self, level="", vehicle="", script=None):
+        self.level, self.vehicle, self.files = level, vehicle, {}
+        self.calls = []
+        self.script = script
+        self.started = []
+        self.polls = 0
+
+    def send(self, body, headers):
+        msg = json.loads(body.decode("utf-8"))
+        if "id" not in msg:
+            return ACCEPTED
+        if msg["method"] == "initialize":
+            return reply_ok({"protocolVersion": "2025-06-18"})(msg)
+        name, args = msg["params"]["name"], msg["params"]["arguments"]
+        self.calls.append(name)
+        return reply_ok(text_result(self.tool(name, args)))(msg)
+
+    def tool(self, name, args):
+        if name == "run_lua":
+            code = args["code"]
+            if "getCurrentLevelIdentifier" in code:
+                return f"{self.level}|{self.vehicle}"
+            path = decode_long_string(re.search(r"readFile\((.*)\) or ''", code).group(1))
+            if path.endswith(".status.json"):
+                self.polls += 1
+                if self.script:
+                    self.script(self)
+            return self.files.get(path, "")
+        if name == "load_level":
+            self.level, self.vehicle = args["name"], "pickup"
+            return "loading level"
+        if name == "spawn":
+            self.vehicle = args["model"]
+            return "replaced"
+        if name == "delete_file":
+            self.files.pop(args["path"], None)
+            return "deleted"
+        if name == "run_lua_vehicle":
+            payload = re.search(r"jsonDecode\((.*)\)\)$", args["code"]).group(1)
+            self.started.append(json.loads(decode_long_string(payload)))
+            return "queued in vehicle VM(s); call again in a moment for results"
+        return "ok"
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def make_backend(game, clock):
+    client = McpClient(game)
+    client.initialize()
+    return be.McpBackend(client, clock=clock, sleep=clock.sleep, ready_timeout_s=10.0, vehicle_wait_s=2.0, poll_s=0.5)
+
+
+def step_params():
+    return maneuvers.step_steer(TRANSIENT_CFG, speeds=[15.0])[0].params
+
+
+CSV_TEXT = "t_s,phase,hold\n-1,settle,0\n0,maneuver,0"
+
+
+def finish_after(polls, state="done"):
+    def script(game):
+        p = game.started[-1]
+        if game.polls >= polls:
+            game.files[p["status"]] = json.dumps({"id": p["id"], "state": state, "written": True, "rows": 2, "message": "m"})
+            game.files[p["csv"]] = CSV_TEXT
+        else:
+            game.files[p["status"]] = json.dumps({"id": p["id"], "state": "running", "phase": "approach", "written": False})
+    return script
+
+
+def test_prepare_loads_level_spawns_and_makes_the_output_folder():
+    clock = FakeClock()
+    game = FakeGame(level="italy", vehicle="pickup")
+    make_backend(game, clock).prepare("smallgrid", "lhr_orion", "base")
+    assert game.level == "smallgrid" and game.vehicle == "lhr_orion"
+    assert game.calls.index("load_level") < game.calls.index("spawn") < game.calls.index("make_dir")
+
+
+def test_prepare_skips_the_level_load_when_it_is_current():
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion")
+    make_backend(game, FakeClock()).prepare("smallgrid", "lhr_orion", "base")
+    assert "load_level" not in game.calls and "spawn" in game.calls
+
+
+class NoSpawnGame(FakeGame):
+    def tool(self, name, args):
+        return "replaced" if name == "spawn" else super().tool(name, args)
+
+
+def test_prepare_times_out_when_the_vehicle_never_spawns():
+    game = NoSpawnGame(level="smallgrid", vehicle="pickup")
+    with pytest.raises(be.DriveError, match="did not spawn"):
+        make_backend(game, FakeClock()).prepare("smallgrid", "lhr_orion", "base")
+
+
+def test_run_maneuver_waits_for_the_written_status_and_copies_the_csv(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(4))
+    backend = make_backend(game, clock)
+    params = step_params()
+    path = be.run_maneuver(backend, params, tmp_path, {"maneuver": "step-steer"}, clock=clock, sleep=clock.sleep)
+
+    assert path == tmp_path / f"{params['id']}.csv"
+    assert path.read_bytes() == (CSV_TEXT + "\n").encode("utf-8")
+    sidecar = json.loads((tmp_path / f"{params['id']}.json").read_text(encoding="utf-8"))
+    assert sidecar["maneuver"] == "step-steer" and sidecar["params"] == params
+    assert sidecar["status"]["state"] == "done"
+    assert game.started == [params]
+    assert game.calls.count("delete_file") == 2
+
+
+def test_run_maneuver_raises_on_a_failed_run_and_keeps_the_sidecar(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(2, state="failed"))
+    params = step_params()
+    with pytest.raises(be.DriveError, match="failed: m"):
+        be.run_maneuver(make_backend(game, clock), params, tmp_path, {}, clock=clock, sleep=clock.sleep)
+    assert (tmp_path / f"{params['id']}.json").is_file()
+    assert not (tmp_path / f"{params['id']}.csv").exists()
+
+
+def test_run_maneuver_restarts_once_then_names_the_extension(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion")
+    with pytest.raises(be.DriveError, match="lhr_orion/maneuver.lua"):
+        be.run_maneuver(make_backend(game, clock), step_params(), tmp_path, {}, start_timeout_s=5.0,
+                        clock=clock, sleep=clock.sleep)
+    assert len(game.started) == 2
+    assert clock.now < 12.0
+
+
+def test_run_maneuver_times_out_while_running(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(10**9))
+    with pytest.raises(be.DriveError, match="timed out after 30 s. Last phase: approach"):
+        be.run_maneuver(make_backend(game, clock), step_params(), tmp_path, {}, timeout_s=30.0,
+                        clock=clock, sleep=clock.sleep)
+
+
+def test_beamngpy_backend_needs_beamngpy(monkeypatch):
+    monkeypatch.setitem(sys.modules, "beamngpy", None)
+    with pytest.raises(be.DriveError, match="needs beamngpy"):
+        be.BeamngpyBackend()
+
+
+def test_beamngpy_backend_is_a_stub(monkeypatch):
+    monkeypatch.setitem(sys.modules, "beamngpy", types.ModuleType("beamngpy"))
+    backend = be.BeamngpyBackend()
+    with pytest.raises(NotImplementedError, match="stub"):
+        backend.prepare("smallgrid", "lhr_orion", "base")
+
+
+def test_drive_modules_do_not_import_beamngpy():
+    assert "beamngpy" not in sys.modules
+
+
+# Maneuvers from BobSim configs (same keys and shapes as BobSim's YAML)
+
+STEADY_CFG = {
+    "simulation": {"init_parameters": {
+        "steadyStateAyRampRate": 10.0, "steadyStateMaxHandwheel": math.pi, "steadyHoldDuration": 0.5,
+        "steadyStateAyTolerance": 0.10, "steadyStateSpeedTolerance": 0.20,
+        "steadyStateYawRateDerivativeTolerance": 0.01, "steadyStateSettleTimeout": 30.0,
+    }},
+    "sweep": {"testVels": [12.5, 15.0, 20.0], "targetAys": [2.0, 3.0, 4.0, 6.0, 8.0],
+              "maxAyByVelocity": {12.5: 16.0, 15.0: 6.0, 20.0: 4.0}},
+    "fit": {"ay_linear_max": 4.0, "ay_min_magnitude": 1.0},
+}
+TRANSIENT_CFG = {"test": {"testVel": [15.0, 20.0], "stepTime": 1.0, "steerStep_deg": [5.0],
+                          "stepDuration": 0.02, "directions": ["left", "right"]}}
+RAMP_CFG = {
+    "simulation": {"stop_time": 45, "init_parameters": {"steerStart": 2.0, "handwheelRampRate": 0.06}},
+    "sweep": {"testVels": [12.5, 15], "maxAy": 18},
+    "fit": {"ay_linear_max": 4, "ay_min_magnitude": 1.0},
+}
+
+
+def test_steady_state_holds_follow_the_bobsim_sweep_and_caps():
+    runs = maneuvers.steady_state(STEADY_CFG)
+    assert [r.id for r in runs] == ["steady-state-12.5mps", "steady-state-15mps", "steady-state-20mps"]
+    holds = {r.id: r.params["steer"]["holds"] for r in runs}
+    assert [h["curvature_inv_m"] * 15.0**2 for h in holds["steady-state-15mps"]] == pytest.approx([2, 3, 4, 6])
+    assert [h["curvature_inv_m"] * 20.0**2 for h in holds["steady-state-20mps"]] == pytest.approx([2, 3, 4])
+    assert len(holds["steady-state-12.5mps"]) == 5
+    steer = runs[0].params["steer"]
+    assert steer["mode"] == "curvature"
+    assert (steer["hold_s"], steer["ay_tolerance_mps2"], steer["speed_tolerance_mps"]) == (0.5, 0.1, 0.2)
+    assert (steer["yaw_acc_tolerance_radps2"], steer["timeout_s"], steer["ay_rate_mps3"]) == (0.01, 30.0, 10.0)
+    assert steer["max_handwheel_deg"] == pytest.approx(180.0)
+    assert runs[1].params["speed"]["target_mps"] == 15.0
+    assert runs[0].source["fit"] == {"ay_min_magnitude": 1.0, "ay_linear_max": 4.0}
+
+
+def test_steady_state_radius_mode_keeps_speeds_inside_the_caps():
+    (run,) = maneuvers.steady_state(STEADY_CFG, radius=50.0)
+    assert run.id == "steady-state-r50m"
+    # 20 m/s on 50 m is 8 m/s^2, above the 4 m/s^2 cap at 20 m/s.
+    assert [(h["speed_mps"], h["curvature_inv_m"]) for h in run.params["steer"]["holds"]] == [(12.5, 0.02), (15.0, 0.02)]
+
+
+def test_steady_state_rejects_a_speed_that_bobsim_does_not_define():
+    with pytest.raises(ValueError, match="no case at"):
+        maneuvers.steady_state(STEADY_CFG, speeds=[17.0])
+
+
+def test_steady_state_gain_override():
+    (run,) = maneuvers.steady_state(STEADY_CFG, speeds=[15.0], steer_gains={"kp_deg_m": 80.0})
+    assert run.params["steer"]["kp_deg_m"] == 80.0
+
+
+def test_step_steer_runs_match_transient_eval():
+    runs = maneuvers.step_steer(TRANSIENT_CFG)
+    assert [r.id for r in runs] == ["step-steer-15mps-left-5deg", "step-steer-15mps-right-5deg",
+                                    "step-steer-20mps-left-5deg", "step-steer-20mps-right-5deg"]
+    left, right = runs[0].params, runs[1].params
+    assert left["steer"] == {"mode": "step", "amplitude_deg": 5.0, "start_s": 1.0, "rise_s": 0.02}
+    assert right["steer"]["amplitude_deg"] == -5.0
+    assert left["duration_s"] == 6.0
+    assert left["csv"] == "lhr_orion/maneuvers/step-steer-15mps-left-5deg.csv"
+
+
+def test_ramp_steer_converts_the_rate_to_degrees():
+    (run,) = maneuvers.ramp_steer(RAMP_CFG, speeds=[15.0])
+    assert run.params["steer"]["rate_degps"] == pytest.approx(0.06 * 180.0 / math.pi)
+    assert (run.params["steer"]["start_s"], run.params["steer"]["max_ay_mps2"], run.params["duration_s"]) == (2.0, 18.0, 45.0)
+
+
+def test_accel_run_is_full_throttle_to_65_kmh():
+    (run,) = maneuvers.accel_0_60()
+    p = run.params
+    assert p["throttle_mode"] == "full" and p["steer"] == {"mode": "none"}
+    assert p["end_speed_mps"] == pytest.approx(65 / 3.6)
+    assert p["metric_speed_mps"] == pytest.approx(60 / 3.6)
+    assert run.source["bobsim_file"] is None
+
+
+BOBSIM_CONFIG_DIR = paths.SIMULATION / "bobsim"
+
+
+@pytest.mark.skipif(not (BOBSIM_CONFIG_DIR / maneuvers.CONFIGS["steady-state"]).is_file(),
+                    reason="simulation/bobsim is not checked out")
+def test_builders_accept_the_pinned_bobsim_configs():
+    configs = maneuvers.load_configs(BOBSIM_CONFIG_DIR)
+    for run in maneuvers.steady_state(configs["steady-state"]):
+        speed = run.params["speed"]["target_mps"]
+        cap = maneuvers.ay_cap(configs["steady-state"]["sweep"], speed)
+        assert all(h["curvature_inv_m"] * speed**2 <= cap + 1e-9 for h in run.params["steer"]["holds"])
+    assert maneuvers.step_steer(configs["step-steer"])
+    assert maneuvers.ramp_steer(configs["ramp-steer"])
+
+
+# CLI
+
+
+def write_bobsim_root(root):
+    for name, cfg in (("steady-state", STEADY_CFG), ("step-steer", TRANSIENT_CFG), ("ramp-steer", RAMP_CFG)):
+        path = root / maneuvers.CONFIGS[name]
+        path.parent.mkdir(parents=True)
+        path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+
+
+def test_cli_dry_run_prints_parameters_without_a_game(tmp_path):
+    write_bobsim_root(tmp_path)
+    out = io.StringIO()
+    code = cli.main(["step-steer", "--dry-run", "--speed", "20", "--bobsim-root", str(tmp_path)],
+                    backend_factory=lambda args: pytest.fail("dry run must not connect"), stdout=out)
+    assert code == 0
+    runs = json.loads(out.getvalue())
+    assert [r["id"] for r in runs] == ["step-steer-20mps-left-5deg", "step-steer-20mps-right-5deg"]
+    assert runs[0]["source"]["bobsim_file"] == maneuvers.CONFIGS["step-steer"]
+
+
+def test_cli_runs_each_maneuver_on_the_backend(tmp_path, monkeypatch):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(2))
+    backend = make_backend(game, clock)
+
+    def fast(*args, **kwargs):
+        return be.run_maneuver(*args, clock=clock, sleep=clock.sleep, **kwargs)
+
+    monkeypatch.setattr(cli, "run_maneuver", fast)
+    out = io.StringIO()
+    code = cli.main(["accel-0-60", "--out", str(tmp_path)], backend_factory=lambda args: backend, stdout=out)
+    assert code == 0
+    assert "accel-0-60: wrote" in out.getvalue()
+    sidecar = json.loads((tmp_path / "accel-0-60.json").read_text(encoding="utf-8"))
+    assert sidecar["level"] == "smallgrid" and sidecar["model"] == "lhr_orion" and sidecar["config"] == "base"
+    assert sidecar["source"]["bobsim_sha"] is None
+
+
+def test_cli_reports_backend_errors(tmp_path, capsys):
+    def broken(args):
+        raise McpError("Cannot reach the BeamNG MCP server")
+
+    assert cli.main(["accel-0-60", "--out", str(tmp_path)], backend_factory=broken) == 1
+    assert "Cannot reach" in capsys.readouterr().err
+
+
+def test_cli_rejects_radius_outside_steady_state():
+    with pytest.raises(SystemExit):
+        cli.parse_args(["step-steer", "--radius", "20"])

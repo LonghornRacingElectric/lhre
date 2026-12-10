@@ -1,0 +1,167 @@
+import abc
+import json
+import time
+from pathlib import Path
+
+from beamng.drive.mcp import lua_string
+
+EXTENSION_PATH = "lhr_orion/maneuver"
+# extensions.lua maps "_" in a name to "/", so the folder lhr_orion needs "__".
+EXTENSION_NAME = "lhr__orion_maneuver"
+MANEUVER_DIR = "lhr_orion/maneuvers"
+
+
+class DriveError(RuntimeError):
+    pass
+
+
+class Backend(abc.ABC):
+    @abc.abstractmethod
+    def prepare(self, level, model, config): ...
+
+    @abc.abstractmethod
+    def start(self, params): ...
+
+    @abc.abstractmethod
+    def status(self, params): ...
+
+    @abc.abstractmethod
+    def fetch(self, path): ...
+
+
+def vehicle_start_code(params):
+    payload = json.dumps(params, sort_keys=True)
+    return (
+        f"extensions.load({lua_string(EXTENSION_PATH)}) "
+        f"return extensions.{EXTENSION_NAME}.start(jsonDecode({lua_string(payload)}))"
+    )
+
+
+class McpBackend(Backend):
+    def __init__(self, client, clock=time.monotonic, sleep=time.sleep, ready_timeout_s=120.0,
+                 vehicle_wait_s=10.0, poll_s=0.5):
+        self.client = client
+        self.clock = clock
+        self.sleep = sleep
+        self.ready_timeout_s = ready_timeout_s
+        self.vehicle_wait_s = vehicle_wait_s
+        self.poll_s = poll_s
+
+    def _ge(self, code):
+        return self.client.call("run_lua", code=code)
+
+    def _scene(self):
+        text = self._ge(
+            "local l = getCurrentLevelIdentifier() or '' "
+            "local v = be:getPlayerVehicle(0) "
+            "return l .. '|' .. (v and v:getJBeamFilename() or '')"
+        )
+        level, _, model = text.partition("|")
+        return level, model
+
+    def _wait(self, timeout_s, done):
+        deadline = self.clock() + timeout_s
+        while True:
+            scene = self._scene()
+            if done(*scene):
+                return True, scene
+            if self.clock() > deadline:
+                return False, scene
+            self.sleep(self.poll_s)
+
+    def prepare(self, level, model, config):
+        current, _ = self._scene()
+        if current != level:
+            self.client.call("load_level", name=level)
+            ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: lvl == level)
+            if not ok:
+                raise DriveError(f"Level {level} did not load in {self.ready_timeout_s:g} s. Last scene: {scene}.")
+            # The default vehicle spawns when the level is ready. Some setups spawn none.
+            self._wait(self.vehicle_wait_s, lambda lvl, veh: veh != "")
+        self.client.call("spawn", model=model, config=config)
+        ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: veh == model)
+        if not ok:
+            raise DriveError(f"Vehicle {model} did not spawn in {self.ready_timeout_s:g} s. Last scene: {scene}.")
+        self.client.call("make_dir", path=MANEUVER_DIR)
+
+    def start(self, params):
+        for key in ("status", "csv"):
+            self.client.call("delete_file", path=params[key])
+        self.client.call("run_lua_vehicle", code=vehicle_start_code(params))
+
+    def status(self, params):
+        text = self.fetch(params["status"])
+        if not text.strip():
+            return None
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return None
+
+    def fetch(self, path):
+        return self._ge(f"return readFile({lua_string(path)}) or ''")
+
+
+class BeamngpyBackend(Backend):
+    def __init__(self, host="localhost", port=25252):
+        try:
+            import beamngpy
+        except ImportError as err:
+            raise DriveError("The beamngpy backend needs beamngpy and BeamNG.tech. Use --backend mcp.") from err
+        self.beamngpy = beamngpy
+        self.host = host
+        self.port = port
+
+    def _stub(self):
+        raise NotImplementedError("The beamngpy backend is a stub until the BeamNG.tech licence arrives. Use --backend mcp.")
+
+    def prepare(self, level, model, config):
+        self._stub()
+
+    def start(self, params):
+        self._stub()
+
+    def status(self, params):
+        self._stub()
+
+    def fetch(self, path):
+        self._stub()
+
+
+def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5, start_timeout_s=20.0,
+                 clock=time.monotonic, sleep=time.sleep):
+    backend.start(params)
+    t0 = last_start = clock()
+    restarted = False
+    while True:
+        sleep(poll_s)
+        status = backend.status(params)
+        now = clock()
+        mine = bool(status) and status.get("id") == params["id"]
+        if mine and status.get("written"):
+            break
+        if not mine and now - last_start > start_timeout_s:
+            if restarted:
+                raise DriveError(
+                    f"{params['id']}: the vehicle wrote no status in {start_timeout_s:g} s. Check that the mod has "
+                    f"lua/vehicle/extensions/{EXTENSION_PATH}.lua, then read beamng.log."
+                )
+            backend.start(params)
+            restarted = True
+            last_start = now
+        if now - t0 > timeout_s:
+            phase = status.get("phase") if mine else None
+            raise DriveError(f"{params['id']}: timed out after {timeout_s:g} s. Last phase: {phase}.")
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    record = dict(sidecar, id=params["id"], params=params, status=status)
+    (out_dir / f"{params['id']}.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+    if status.get("state") != "done":
+        raise DriveError(f"{params['id']} {status.get('state')}: {status.get('message')}")
+    text = backend.fetch(params["csv"])
+    if not text.startswith("t_s,"):
+        raise DriveError(f"{params['id']}: {params['csv']} is missing or has no header.")
+    csv_path = out_dir / f"{params['id']}.csv"
+    csv_path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8", newline="\n")
+    return csv_path
