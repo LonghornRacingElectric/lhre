@@ -23,7 +23,14 @@ OMEGA_MAX = 3500.0
 OMEGA_STRUCT = 3540.0
 STRUCT_ZETA = 0.05
 REF_WEIGHT = 0.5
-CAMERA_WEIGHT = 0.5
+# At 0.5 kg on the eye point, the frame variant's payload box was 19 mm wide. 0.25 kg keeps it at 21 mm.
+CAMERA_WEIGHT = 0.25
+# The camera beams. Their damping keeps the light camera node at a fifth of m / dt, inside the explicit step.
+CAMERA_BEAM_SPRING = 20000.0
+CAMERA_DAMP_STEP_RATIO = 0.2
+CAMERA_MOUNTS = 6
+# Light frame nodes have no spring or damping room left, so the camera rides only on nodes this heavy.
+CAMERA_MOUNT_MIN_KG = 1.0
 # The hub, the disc and the bearings sit on the axle nodes. The rear keeps the round 2 masses: see UPRIGHT_SHARE.
 AXLE_NODE_WEIGHT = {"front": 0.65, "rear": 0.5}
 NUM_RAYS = 16
@@ -153,7 +160,10 @@ STOCK_HUB_NODE_WEIGHT = 0.3
 STOCK_HUB_OMEGA = 3920.0
 HUB_OMEGA = 2400.0
 DAMPER_CUTOFF_HZ = 60
-CAMERA_POSITION = (-0.45, 0.0, 0.85)
+# The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
+# z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
+CAMERA_POSITION = (-0.83, 0.0, 0.80)
+CAMERA_FOV = 65
 REF_SPACING = 0.25
 
 
@@ -409,6 +419,23 @@ def _solve_payload(car, nodes, wheel_points, pickup_weight, groups):
 
 def _beam(beams, a, b, kind, spring=0.0, damp=0.0, **options):
     beams.append(Beam(a, b, kind, spring, damp, options))
+
+
+def camera_beam_damp():
+    return CAMERA_DAMP_STEP_RATIO * CAMERA_WEIGHT / PHYSICS_DT / CAMERA_MOUNTS
+
+
+def camera_mounts(nodes, beams, carriers):
+    """Heavy nodes with spring room for a camera beam: first those behind the eye, then the nearest others."""
+    load = node_spring_load(nodes, beams)
+    eye = np.asarray(CAMERA_POSITION, dtype=float)
+    pool = sorted(set(carriers) | {n for n in nodes if n.startswith("pay")})
+    ok = [n for n in pool if nodes[n].mass >= CAMERA_MOUNT_MIN_KG
+          and nodes[n].mass * OMEGA_MAX ** 2 - load.get(n, 0.0) >= CAMERA_BEAM_SPRING]
+    ranked = sorted(ok, key=lambda n: (nodes[n].pos[0] > eye[0] + 0.05, float(np.linalg.norm(nodes[n].pos - eye)), n))
+    if len(ranked) < CAMERA_MOUNTS:
+        raise ValueError(f"only {len(ranked)} nodes can carry the driver camera")
+    return ranked[:CAMERA_MOUNTS]
 
 
 def _nearest(nodes, name, candidates, count):

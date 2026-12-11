@@ -375,7 +375,7 @@ follows the nodes to infinity, and you see the map from below.
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
 | Brake torque | BobLib's 1500 N m limit, split by the brake bias: 630 N m front, 120 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
-| Driver camera | 0.45 m behind the front axle, 0.85 m high, an assumption | Not in `vehicle.yml` |
+| Driver camera | The eye of the driver model in computa's GLB: 0.83 m behind the front axle, 0.80 m high, 65 deg field of view, on six main hoop nodes | Not in `vehicle.yml` |
 | Wheel meshes | Turned onto the axle | The CAD wheels have about 1.0 deg of camber. `vehicle.yml` has 0 deg |
 
 ### Data questions for vehicle modeling
@@ -1272,6 +1272,24 @@ is `mesh/cockpit_meshes.json`.
   faster per rack millimetre near lock. 4.1 x 31.5 deg = 129 deg at lock
   does not agree with the rack. BobSim's steering is also linear in the
   rack.
+
+### Driver camera
+
+- The driver camera is at the eye of the driver model in computa's GLB,
+  (-0.83, 0, 0.80) m. The face of the 25-BDY-1200-07 head is at x =
+  -0.817 m and its crown at z = 0.916 m. The eye is 1.5 cm behind the face
+  and 12 cm below the crown. From there the dash is 18 deg below the
+  horizon and the road ahead is in view. The field of view is 65 deg.
+- Six main hoop nodes carry the camera: `f15l`, `f15r`, `f17l`, `f17r`,
+  `f18l` and `f18r`. Both chassis variants have them. Before, the camera
+  was 0.45 m behind the front axle and rode on the six nearest carriers,
+  four of them front payload nodes. So it moved with the front end.
+- The camera node weighs 0.25 kg. At 0.5 kg on the eye point, the frame
+  variant's payload box was 19 mm wide, below the 20 mm limit of
+  `test_payload_box_stays_inside_the_frame`.
+- `tests/test_beamng_camera.py` checks that the eye is inside the helmet
+  of the driver model and that the mounts are on the main hoop, with both
+  chassis variants.
 
 ### Dash
 

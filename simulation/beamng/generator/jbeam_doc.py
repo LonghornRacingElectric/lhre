@@ -392,7 +392,7 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
     derived["powertrain"] = pt_info
     derived["brakes"] = _brake_torques(car, derived)
     aero = derived["aero"]
-    cam_mounts = b._nearest(nodes, "cam", derived["carrier_nodes"], 6)
+    cam_mounts = b.camera_mounts(nodes, beams, derived["carrier_nodes"])
     part = {
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion (generated from vehicle.yml)",
                         "value": 0},
@@ -406,8 +406,8 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         "camerasInternal": [
             ["type", "x", "y", "z", "fov", "id1:", "id2:", "id3:", "id4:", "id5:", "id6:"],
             {"nodeWeight": b.CAMERA_WEIGHT}, {"selfCollision": False}, {"collision": False},
-            {"beamSpring": 55000, "beamDamp": 250},
-            ["driver", *pos(b.CAMERA_POSITION), 70, *cam_mounts, {"isInside": True}],
+            {"beamSpring": b.CAMERA_BEAM_SPRING, "beamDamp": round(b.camera_beam_damp(), 3)},
+            ["driver", *pos(b.CAMERA_POSITION), b.CAMERA_FOV, *cam_mounts, {"isInside": True}],
         ],
         "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}],
                        *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else []),
