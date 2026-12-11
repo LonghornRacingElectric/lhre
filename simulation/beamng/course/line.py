@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from beamng.course.geometry import car_geometry, cone_radii
 from beamng.course.layout import CourseError
 from beamng.course.place import rear_axle_pose
 from beamng.drive.mcp import lua_string
@@ -19,8 +20,16 @@ STEP_M = 0.25
 GATE_SPACING_M = 2.0
 # A gate end farther than this from the centre line is not on this part of the course.
 MAX_HALF_WIDTH_M = 8.0
-# The fallback line keeps the car's centre this far inside each gate end: half of Orion's 1.42 m width and 0.3 m.
+# Without cone clearance, fallback_xy() keeps the car's centre this far inside each gate end: half of Orion's 1.42 m
+# width and 0.3 m.
 EDGE_M = 1.01
+# The fallback line keeps the car's centre this far plus half the car's width plus the cone's base radius from every
+# cone centre, so the side of the car passes a cone with this much space.
+CONE_GAP_M = 0.25
+# The fallback line spreads a corner tighter than this radius over more of the course where the cones leave room.
+EASE_RADIUS_M = 5.0
+# Rounds of the clearance check: each round pushes the gates next to a cone that the smooth line passes too close.
+CLEARANCE_ROUNDS = 12
 LINE_COLUMNS = ("station_m", "x_m", "y_m", "curvature_per_m", "speed_mps", "ax_mps2", "ay_mps2", "dt_s")
 
 
@@ -91,22 +100,134 @@ def gates(course, spacing_m=GATE_SPACING_M):
     return np.array(pairs)
 
 
-def fallback_xy(pairs, edge_m=EDGE_M, iterations=3000):
-    """A minimum-curvature line through the gates: each point slides along its gate to the middle of its neighbours,
-    and stays edge_m inside both ends. This minimises the sum of squared second differences, which is the curvature
-    for evenly spaced gates."""
+def edge_bounds(pairs, edge_m=EDGE_M):
+    """The stretch of each gate, as distances from its right end, that stays edge_m inside both ends."""
+    width = np.hypot(*(pairs[:, :2] - pairs[:, 2:]).T)
+    return np.minimum(edge_m, width / 2), np.maximum(width - edge_m, width / 2)
+
+
+def clearance_bounds(pairs, cones, half_width, gap=CONE_GAP_M, extra=None):
+    """The stretch of each gate, as distances from its right end, where the car's centre keeps half_width, the cone's
+    radius and gap from every cone centre. cones holds rows of x, y and base radius. extra adds to the space at single
+    gates. Where cones leave more than one stretch, the longest one counts. Where they leave none, the gate's middle
+    counts, and the clearance check reports the cone."""
     right = pairs[:, 2:]
     across = pairs[:, :2] - right
     width = np.hypot(*across.T)
     unit = across / width[:, None]
-    lo = np.minimum(edge_m, width / 2)
-    hi = np.maximum(width - edge_m, width / 2)
-    s = width / 2
-    for _ in range(iterations):
+    extra = np.zeros(len(pairs)) if extra is None else extra
+    lo, hi = np.empty(len(pairs)), np.empty(len(pairs))
+    for g in range(len(pairs)):
+        need = half_width + cones[:, 2] + gap + extra[g]
+        rel = cones[:, :2] - right[g]
+        along = rel @ unit[g]
+        off = np.abs(rel[:, 0] * unit[g, 1] - rel[:, 1] * unit[g, 0])
+        near = off < need
+        half = np.sqrt(need[near] ** 2 - off[near] ** 2)
+        pieces, start = [], 0.0
+        for a, b in sorted(zip(along[near] - half, along[near] + half, strict=True)):
+            if a > start:
+                pieces.append((start, min(a, width[g])))
+            start = max(start, b)
+        if start < width[g]:
+            pieces.append((start, width[g]))
+        pieces = [p for p in pieces if p[1] > p[0]]
+        lo[g], hi[g] = max(pieces, key=lambda p: p[1] - p[0]) if pieces else (width[g] / 2, width[g] / 2)
+    return lo, hi
+
+
+def fallback_xy(pairs, bounds=None, ease_radius_m=EASE_RADIUS_M, iterations=6000, start=None):
+    """A minimum-curvature line through the gates. Each point slides along its gate, inside bounds (from edge_bounds()
+    or clearance_bounds()), to make the sum of squared second differences small. That sum is the curvature for evenly
+    spaced gates. Every 100 steps, a point that turns tighter than ease_radius_m gets more weight, so the turn spreads
+    over its neighbours where the bounds leave room. start gives the first positions along the gates."""
+    right = pairs[:, 2:]
+    across = pairs[:, :2] - right
+    width = np.hypot(*across.T)
+    unit = across / width[:, None]
+    lo, hi = edge_bounds(pairs) if bounds is None else bounds
+    s = np.clip(width / 2 if start is None else start, lo, hi)
+    w = np.ones(len(pairs))
+    for i in range(iterations):
         p = right + unit * s[:, None]
-        target = (np.roll(p, 1, axis=0) + np.roll(p, -1, axis=0)) / 2
-        s = np.clip(((target - right) * unit).sum(axis=1), lo, hi)
+        if ease_radius_m and i % 100 == 99:
+            tight = np.abs(curvature(p)) * ease_radius_m - 1.0
+            w = np.minimum(w * (1.0 + np.clip(tight, 0.0, 1.0)), 1e4)
+        d = np.roll(p, 1, axis=0) - 2 * p + np.roll(p, -1, axis=0)
+        wd = w[:, None] * d
+        grad = np.roll(wd, 1, axis=0) - 2 * wd + np.roll(wd, -1, axis=0)
+        diag = np.roll(w, 1) + 4 * w + np.roll(w, -1)
+        s = np.clip(s - 0.5 * (grad * unit).sum(axis=1) / diag, lo, hi)
     return right + unit * s[:, None]
+
+
+def _catmull_rom(points, step):
+    """A smooth closed curve through the points (centripetal Catmull-Rom), as a polyline with about step between
+    points."""
+    n = len(points)
+    out = []
+    for i in range(n):
+        p0, p1, p2, p3 = (points[(i + k) % n] for k in (-1, 0, 1, 2))
+        t0 = 0.0
+        t1 = t0 + max(np.hypot(*(p1 - p0)), 1e-9) ** 0.5
+        t2 = t1 + max(np.hypot(*(p2 - p1)), 1e-9) ** 0.5
+        t3 = t2 + max(np.hypot(*(p3 - p2)), 1e-9) ** 0.5
+        count = max(2, int(math.ceil(np.hypot(*(p2 - p1)) / step)))
+        t = np.linspace(t1, t2, count, endpoint=False)[:, None]
+        a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1
+        a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2
+        a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3
+        b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2
+        b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3
+        out.append((t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2)
+    return np.vstack(out)
+
+
+def course_cones(course):
+    """Rows of x, y and base radius in m for every cone of the course, in the course frame."""
+    radii = cone_radii()
+    return np.array([(c.x, c.y, radii[c.kind]) for c in course.cones])
+
+
+def cone_clearance(xy, cones, half_width):
+    """For each point of a line, the space in m between the car's side and the nearest cone's base, and that cone's
+    index. Negative space is an overlap."""
+    d = np.hypot(xy[:, None, 0] - cones[None, :, 0], xy[:, None, 1] - cones[None, :, 1]) - cones[None, :, 2]
+    nearest = np.argmin(d, axis=1)
+    return d[np.arange(len(xy)), nearest] - half_width, nearest
+
+
+def clear_fallback_xy(course, gap=CONE_GAP_M, ease_radius_m=EASE_RADIUS_M, step_m=1.0):
+    """The fallback line as a smooth curve every step_m, with the car's side at least gap from every cone and from
+    the boundary line between cones, where the gates leave room. Each round finds the points of the smooth curve that pass a cone with less space and widens the
+    space at the gates next to them. Returns the points and the least space in m."""
+    pairs = gates(course)
+    cones = course_cones(course)
+    half_width = car_geometry().half_width
+    extra = np.zeros(len(pairs))
+    s = None
+    across = pairs[:, :2] - pairs[:, 2:]
+    width = np.hypot(*across.T)
+    # The car also stays inside the boundary line between two cones, with the same gap.
+    edge_lo, edge_hi = edge_bounds(pairs, half_width + gap)
+    for _ in range(CLEARANCE_ROUNDS):
+        lo, hi = clearance_bounds(pairs, cones, half_width, gap, extra)
+        bounds = (np.maximum(lo, np.minimum(edge_lo, hi)), np.minimum(hi, np.maximum(edge_hi, lo)))
+        xy = fallback_xy(pairs, bounds, ease_radius_m, start=s)
+        s = ((xy - pairs[:, 2:]) * across).sum(axis=1) / width
+        # Check the line as it is used: straight steps of step_m along the smooth curve.
+        smooth = _resample(_catmull_rom(xy, STEP_M / 2), step_m)
+        dense = _resample(smooth, STEP_M / 2)
+        space, _ = cone_clearance(dense, cones, half_width)
+        short = space < gap - 1e-3
+        if not short.any():
+            break
+        more = np.zeros(len(pairs))
+        for p, need in zip(dense[short], gap - space[short], strict=True):
+            near = np.argsort(np.hypot(xy[:, 0] - p[0], xy[:, 1] - p[1]))[:2]
+            more[near] = np.maximum(more[near], need + 0.02)
+        extra += more
+    return smooth, float(space.min())
 
 
 def curvature(xy):
@@ -198,9 +319,10 @@ def line_rows(xy, speed):
 
 
 def fallback_line(course, **limits):
-    """The minimum-curvature line and its point-mass speed profile, in line file rows."""
-    xy = _resample(fallback_xy(gates(course)), 1.0)
-    return line_rows(xy, speed_profile(xy, **limits))
+    """The minimum-curvature line with cone clearance and its point-mass speed profile, in line file rows, and the
+    least space in m between the car's side and a cone."""
+    xy, space = clear_fallback_xy(course)
+    return line_rows(xy, speed_profile(xy, **limits)), space
 
 
 def write_line_csv(rows, path):

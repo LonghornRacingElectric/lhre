@@ -7,6 +7,7 @@ from pathlib import Path
 
 from beamng import paths
 from beamng.course import areas as course_areas
+from beamng.course import follow, ghost
 from beamng.course import line as course_line
 from beamng.course import place as course_place
 from beamng.course.layout import CourseError, load_course
@@ -15,6 +16,8 @@ from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
 SETTLE_S = 2.0
 OUT = paths.SIMULATION / "out" / "beamng" / "course"
+# A recorded drive stops when the car is this far from the line, in m: the driver has lost it.
+LOST_M = 10.0
 
 
 def parse_args(argv):
@@ -53,9 +56,19 @@ def parse_args(argv):
     p.add_argument("--quit", action="store_true", help="beamngpy only: close BeamNG.tech at the end")
     p.add_argument("--steps-per-second", type=int, default=STEPS_PER_SECOND, help="beamngpy only")
     p.add_argument("--ai-line",
-                   help="after placing, the game's AI drives a line: 'bobsim' for the qss_lap.csv that python -m "
+                   help="after placing, a driver drives a line: 'bobsim' for the qss_lap.csv that python -m "
                         "beamng.course.bobsim_lap wrote for this course, 'fallback' for a minimum-curvature line made "
                         "here, or a line CSV in the same columns")
+    p.add_argument("--driver", choices=("beamng-ai", "pp"), default="beamng-ai",
+                   help="--ai-line only: beamng-ai is the game's AI. pp is our pure pursuit follower with a speed "
+                        "loop, driven from Python each graphics step. pp needs --backend beamngpy")
+    p.add_argument("--ghost-cones", action="store_true",
+                   help="--ai-line only: put no cones in the game. Count virtual hits from the car's footprint at "
+                        "the cone positions, and measure the tracking error. Needs --backend beamngpy")
+    p.add_argument("--control-hz", type=float, default=100.0,
+                   help="--driver pp only: control steps per simulated second. A whole number of graphics steps")
+    p.add_argument("--sample-hz", type=float, default=20.0,
+                   help="--driver beamng-ai with --ghost-cones only: pose samples per simulated second")
     p.add_argument("--laps", type=int, default=3, help="--ai-line only: laps to drive")
     p.add_argument("--speed-scale", type=float, default=1.0, help="--ai-line only: multiply the line's speeds")
     p.add_argument("--grip", type=float,
@@ -71,9 +84,14 @@ def parse_args(argv):
     p.add_argument("--model", default=paths.VEHICLE)
     p.add_argument("--config", help="vehicle config. Default: base, or quick with --ai-line")
     args = p.parse_args(argv)
-    if args.ai_line and args.config not in (None, "quick"):
+    if args.ai_line and args.driver == "beamng-ai" and args.config not in (None, "quick"):
         p.error("--ai-line needs --config quick. The game resets the car when the AI puts it on the line, and the "
                 "base config then waits for the RTD sequence again, so the AI gets no torque")
+    if (args.driver == "pp" or args.ghost_cones) and not args.dry_run:
+        if not args.ai_line:
+            p.error("--driver pp and --ghost-cones need --ai-line")
+        if args.backend != "beamngpy":
+            p.error("--driver pp and --ghost-cones need --backend beamngpy: they step the game from Python")
     args.config = args.config or ("quick" if args.ai_line else "base")
     if args.course is None and not (args.clear or args.reset):
         p.error("give a course file, or --clear or --reset")
@@ -118,7 +136,7 @@ def grip_factors(args):
 def ai_line(args, course):
     """The line rows (x, y, speed in the course frame), where they came from, and the lap time their speeds give."""
     if args.ai_line == "fallback":
-        rows = course_line.fallback_line(course)
+        rows, _ = course_line.fallback_line(course)
         path = course_line.write_line_csv(rows, OUT / course.name / "fallback_line.csv")
     elif args.ai_line == "bobsim":
         path = OUT / course.name / "qss_lap.csv"
@@ -159,6 +177,60 @@ def drive_line(backend, args, line, placement, z, sleep=time.sleep):
     backend._ge(course_line.vehicle_code("ai.setMode('disabled')"))
     laps = stats.get("laps") if isinstance(stats.get("laps"), list) else []
     return {"laps": laps, "hits": stats.get("hits"), "waited_s": waited, "text": stats.get("text")}
+
+
+def record_drive(backend, args, line, placement, z, course):
+    """Drives the line with the chosen driver on a stepped game and records the car's pose. Stops when the laps are
+    done, at the time limit, or when the car is LOST_M from the line. Returns the lap times, the tracking error and the virtual hits from ghost.evaluate(),
+    and the game's own hit count when the course has physical cones."""
+    path = follow.Path(course_line.world_line(line, placement, step_m=0.5))
+    gate = ghost.world_gate(course_place.world_gate(course, placement))
+    limit_s = args.laps * max(60.0, 3 * course_line.lap_time(line)) + 30.0
+    backend._ge(course_place.reset_code())
+    samples, crossings, last_side, t, hint, lost = [], 0, None, 0.0, None, False
+    t0 = time.monotonic()
+    if args.driver == "pp":
+        dt = 1.0 / args.control_hz
+        backend._ge(course_line.vehicle_code(follow.start_code()))
+        follower = follow.Follower(path)
+        inputs = {"throttle": 0.0, "brake": 0.0, "steering": 0.0}
+    else:
+        dt = 1.0 / args.sample_hz
+        backend._ge(course_line.vehicle_code(course_line.ai_code(course_line.world_line(line, placement), z,
+                                                                  laps=args.laps)))
+    while t < limit_s and crossings <= args.laps:
+        if args.driver == "pp":
+            pose = follow.parse_pose(backend._ge(follow.control_code(**inputs)))
+            step = follower.step(*pose, dt)
+            inputs = {k: step[k] for k in ("throttle", "brake", "steering")}
+        else:
+            pose = follow.parse_pose(backend._ge(follow.pose_code()))
+        samples.append((t, *pose))
+        side = gate.side(pose[0], pose[1])
+        if last_side is not None and last_side < 0 <= side and gate.within(pose[0], pose[1]):
+            crossings += 1
+        last_side = side
+        hint, offset = path.locate(pose[0], pose[1], hint)
+        if abs(offset) > LOST_M:
+            hint, offset = path.locate(pose[0], pose[1])
+            if abs(offset) > LOST_M:
+                lost = True
+                break
+        backend.advance(dt)
+        t += dt
+    if args.driver == "pp":
+        backend._ge(follow.control_code(0.0, 0.5, 0.0))
+    else:
+        backend._ge(course_line.vehicle_code("ai.setMode('disabled')"))
+    cones = ghost.world_cones(course, placement)
+    out = ghost.evaluate(samples, gate, cones, path)
+    out.update(driver=args.driver, sim_s=round(t, 2), wall_s=round(time.monotonic() - t0, 1), lost=lost)
+    if args.ghost_cones:
+        out["virtual_hits"] = sum(lap["hits"] for lap in out["laps"])
+    else:
+        game = json.loads(backend._ge(course_place.stats_code(False)))
+        out["game"] = {"hits": game.get("hits"), "laps": game.get("laps")}
+    return out
 
 
 def make_backend(args):
@@ -202,7 +274,8 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         if args.ai_line:
             line, source, line_s = ai_line(args, course)
             summary["ai_line"] = {"source": source, "line_lap_time_s": line_s, "speed_scale": args.speed_scale,
-                                  "grip": grip_factors(args), "ggv": str(args.ggv) if args.ggv else None}
+                                  "grip": grip_factors(args), "ggv": str(args.ggv) if args.ggv else None,
+                                  "driver": args.driver, "ghost_cones": args.ghost_cones}
     except (CourseError, course_areas.AreaError) as err:
         sys.stderr.write(f"python -m beamng.course: {err}\n")
         return 2
@@ -229,12 +302,14 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         backend.prepare(args.level, args.model, args.config)
         t0 = time.monotonic()
         result = course_place.place(backend, course, placement, z, model=args.cone_model,
-                                    cones=args.cones == "physics")
+                                    cones=args.cones == "physics" and not args.ghost_cones)
         result["place_s"] = round(time.monotonic() - t0, 2)
         summary.update(result)
         if args.measure_s > 0:
             summary["measure"] = measure(backend, args.measure_s, sleep=sleep)
-        if line is not None:
+        if line is not None and (args.driver == "pp" or args.ghost_cones):
+            summary["ai_line"].update(record_drive(backend, args, line, placement, z, course))
+        elif line is not None:
             summary["ai_line"].update(drive_line(backend, args, line, placement, z, sleep=sleep))
         json.dump(summary, stdout, indent=2)
         stdout.write("\n")

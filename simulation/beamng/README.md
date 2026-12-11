@@ -904,9 +904,10 @@ The game's AI can drive a line with a speed profile. `--ai-line` takes:
   `docker compose run --rm -T sim python -m beamng.course.bobsim_lap <course> --scenario qss`.
   It writes `out/beamng/course/<course>/` with the gates (`boundary.csv`),
   the lap config, `qss_lap.csv`, `summary.json` and `identity.json`.
-- `fallback`: a minimum-curvature line through the gates and a
-  point-mass speed profile (1.2 g lateral, 0.8 g drive, 1.2 g braking,
-  30 m/s), made on the host. It needs no BobSim.
+- `fallback`: a minimum-curvature line through the gates, with cone
+  clearance, and a point-mass speed profile (1.2 g lateral, 0.8 g drive,
+  1.2 g braking, 30 m/s), made on the host. It needs no BobSim. See
+  [Fallback line](#fallback-line).
 - A CSV path with the columns of BobSim's `qss_lap.csv`.
 
 ```bash
@@ -914,14 +915,103 @@ python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
     --level hirochi_raceway --area paddock --ai-line fallback --laps 3
 ```
 
-The command calls the AI's `ai.driveUsingPath` in the vehicle Lua. That is
-what BeamNGpy's `ai.set_line` calls on BeamNG.tech, so the same code runs
-on both games. The AI sends its inputs with the filter `FILTER_AI`, a
-string, and the drive logger stopped the vehicle Lua on it. The logger
-now writes -1 for it. `--ai-line` needs `--config quick`: the game resets the car
-when the AI puts it on the line, and the base config then waits for the
-RTD sequence again. `--speed-scale` multiplies the speeds. The output
-gives the line's own lap time and the game's lap times and hits.
+`--driver` picks who drives the line:
+
+- `beamng-ai` (default): the game's AI. The command calls
+  `ai.driveUsingPath` in the vehicle Lua. That is what BeamNGpy's
+  `ai.set_line` calls on BeamNG.tech, so the same code runs on both games.
+- `pp`: our own path follower in `course/follow.py`. See
+  [Path follower](#path-follower). It needs `--backend beamngpy`.
+
+The AI sends its inputs with the filter `FILTER_AI`, a string, and the
+drive logger stopped the vehicle Lua on it. The logger now writes -1 for
+it. The game's AI needs `--config quick`: the game resets the car when the
+AI puts it on the line, and the base config then waits for the RTD
+sequence again. `pp` skips the RTD sequence itself, so it also drives the
+base config. `--speed-scale` multiplies the speeds. The output gives the
+line's own lap time and the game's lap times and hits.
+
+`--ghost-cones` puts no cones in the game. The command records the car's
+pose and scores the drive from it in `course/ghost.py`:
+
+- Lap times at the start gate, by the rules of `course/score.py`.
+- Virtual hits: a cone counts when its base touches the car's footprint.
+  The footprint is a rectangle from the tail to the nose, as wide as the
+  outside of the tires (1.40 m). A cone counts once in each lap.
+- The tracking error: the distance from the ref node to the line, as its
+  maximum and its RMS (root mean square) over the complete laps.
+
+A test with `--ghost-cones` does not depend on how the game's cones and
+car collide. It needs `--backend beamngpy`, because it steps the game
+from Python. The game's AI is sampled 20 times each simulated second
+(`--sample-hz`). The poses between two samples are interpolated every
+0.1 m, so a fast car does not jump over a cone. A drive stops when the car
+is 10 m from the line, and the output then says `"lost": true`.
+
+```bash
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --backend beamngpy \
+    --ai-line fallback --driver pp --ghost-cones --laps 3
+```
+
+### Fallback line
+
+The fallback line keeps the car's side at least 0.25 m (`CONE_GAP_M`) from
+the base of every cone. So the car's centre stays half the car's width
+(0.70 m), the cone's base radius (0.114 m, or 0.1425 m for a big orange
+cone) and 0.25 m from each cone centre. It also keeps the same space from
+the gate ends, which lie on the boundary line between two cones. `course/geometry.py` reads these
+sizes from the generator's inputs and from the cone sizes of
+lhr_trackgen.
+
+`course/line.py` makes the line in these steps:
+
+1. For each gate, find the stretch of the gate that keeps the space from
+   every cone near it.
+2. Minimise the curvature with each gate point inside its stretch. A point
+   that turns tighter than 5 m radius (`EASE_RADIUS_M`) gets more weight,
+   so the turn spreads over more of the course where the cones leave room.
+3. Draw a smooth curve through the gate points (centripetal Catmull-Rom),
+   in steps of 1 m.
+4. Check the space along that line every 0.125 m. Where it is too small,
+   widen the space at the two nearest gates and start again from step 1.
+
+The old line came within 0.70 m of a cone centre on FSG, so the side of
+the car touched the cone. It also had kinks at the gate points, so its
+1 m curvature was noisy and its speeds too low:
+
+| Course | Least space, old | Least space, new | Smallest radius over 4 m, old | New | Point-mass lap, old | New |
+| ------ | ---------------- | ---------------- | ----------------------------- | --- | ------------------- | --- |
+| FSG | -0.077 m | 0.250 m | 5.1 m | 5.4 m | 26.3 s | 19.7 s |
+| FSI | -0.055 m | 0.262 m | 3.4 m | 4.9 m | - | 15.6 s |
+| COTA | -0.113 m | 0.255 m | 5.0 m | 5.1 m | 33.5 s | 25.7 s |
+
+The radius is that of the circle through a point and the points 2 m
+before and after it. On the 1 m steps, the smallest radius is 4.5 m to
+4.8 m. The cones do not leave room for 5 m there.
+
+### Path follower
+
+`--driver pp` drives the car's inputs from Python, one control step for
+each graphics step (`--control-hz 100`). Each step is one game engine Lua
+call that sends the inputs and reads the pose, and then one game step. So
+the inputs act 10 ms after the pose that they come from.
+
+- Steering: pure pursuit at the rear axle. The target is the point on the
+  line 0.25 s of travel ahead, from 2.5 m to 8 m. The road-wheel angle
+  goes to the steering input through the generator's full lock: 0.55 rad
+  at the road wheel is input 1. That is 120.8 deg at the handwheel, a
+  ratio of 3.8.
+- Speed: the profile's speed 0.3 s ahead, with feedforward from the
+  profile's acceleration and PI feedback on the speed error. Full throttle
+  is 12 m/s^2 and each unit of brake pedal is 27.7 m/s^2, as measured. The
+  pedal stays at or below 0.7, because the wheels lock from 0.85. Below
+  1 m/s the follower does not brake, because the arcade gearbox then
+  reverses the car.
+
+`tests/test_beamng_follow.py` drives the follower on a kinematic car with
+the same input conventions, delay, steering rate and pedal gains. It needs
+no game. On FSG it holds the fallback line within 0.2 m.
 
 `--grip G` gives the line new speeds from a GGV. It scales the GGV's
 lateral, braking and traction limits by G, keeps its power limit, and runs
@@ -993,16 +1083,17 @@ First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
 - On BeamNG.drive, the AI on BobSim's FSG line at full speed reached
   21.9 m/s, hit 13 cones, had 1 instability event and finished no lap in
   150 s. Try `--speed-scale` or the fallback line next.
-- The fallback line gives 26.3 s on FSG and 33.5 s on COTA.
+- The fallback line before the cone clearance gave 26.3 s on FSG and
+  33.5 s on COTA.
 - On BeamNG.tech with lhre `0946254c`, the AI finished no lap of FSG at
   Hirochi. The fallback line at speed scale 1.0 and 0.6 and BobSim's line
   at 0.8 each ran until a cone contact made the car unstable (see
   [Knocked cones](#knocked-cones)). The car then stopped for the rest of
   the session, so the runs at 0.9 and with the measured GGV did not move.
 - The AI drove up to 1.3 m off the line in the first corners and hit cones
-  there. The fallback line keeps the car's centre only 1.01 m from the cone
-  centres. At the tight hairpin, the fallback line has a radius of about
-  4 m, near Orion's steering lock. There the AI ran wide at full lock, also
+  there. The fallback line then let the side of the car touch a cone. At
+  the tight hairpin, that line had a radius of about 4 m, near Orion's
+  steering lock. There the AI ran wide at full lock, also
   at speed scale 0.6, and then lost the line.
 
 ## Tire rig
