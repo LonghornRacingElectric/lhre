@@ -1,6 +1,8 @@
-"""Our own path follower for a course line, the `--driver pp` option of python -m beamng.course. Pure pursuit steers
-the rear axle at a point on the line ahead of it. A speed loop with feedforward from the speed profile and PI
-feedback sets the throttle or the brake. The follower drives the car's inputs from Python through BeamNGpy, one
+"""Our own path follower for a course line, the `--driver pp` option of python -m beamng.course. Pure pursuit gives
+the curvature that steers the rear axle at a point on the line ahead of it. A curvature loop turns that into the
+steering input: a feedforward from the curvature, and PI feedback on the curvature that the car drives, from its yaw
+rate. The feedback covers the car's understeer, which a kinematic model does not have. A speed loop with
+feedforward from the speed profile and PI feedback sets the throttle or the brake. The follower drives the car's inputs from Python through BeamNGpy, one
 control step per graphics step, so it needs the stepped BeamNG.tech backend.
 
 Everything here works on plain numbers, so the tests drive it with a kinematic car and need no game. control_code()
@@ -19,6 +21,20 @@ STEER_SIGN = -1.0
 LOOKAHEAD_S = 0.25
 LOOKAHEAD_MIN_M = 2.5
 LOOKAHEAD_MAX_M = 8.0
+# The follower asks for no more lateral acceleration than this, in m/s^2, so it does not steer a fast car into a
+# spin. The car held 16 m/s^2 to 19 m/s^2 in steady state (README, "AI line following").
+LATERAL_MAX = 18.0
+# Feedforward: extra road-wheel angle in rad for each m/s^2 of lateral acceleration. On BeamNG.tech the car needed
+# about 0.01 rad more for each m/s^2 than a kinematic car, at 14 m/s to 22 m/s.
+UNDERSTEER = 0.01
+# The curvature loop: steering input for each 1/m of curvature error, and for each 1/m s of it. The yaw rate gets a
+# first-order filter. Below CURVATURE_FROM_MPS the yaw rate says little, and only the feedforward steers.
+CURVATURE_KP = 1.2
+CURVATURE_KI = 10.0
+CURVATURE_FILTER_S = 0.06
+CURVATURE_FROM_MPS = 3.0
+# A speed above this in the first pose after a teleport is not real.
+SPEED_MAX = 80.0
 # The speed loop takes the profile's speed this far ahead in time, to cover the delay of the throttle and the brakes.
 SPEED_PREVIEW_S = 0.3
 # Measured on BeamNG.tech, base config of lhre 0946254c, on ASPHALT (README, "AI line following"): full throttle
@@ -102,12 +118,21 @@ def lookahead(v):
     return min(LOOKAHEAD_MAX_M, max(LOOKAHEAD_MIN_M, LOOKAHEAD_S * v))
 
 
+def pursuit_curvature(rear_x, rear_y, yaw, target):
+    """The curvature in 1/m (left is positive) of the circle from the rear axle, along its heading, to the target."""
+    dx, dy = target[0] - rear_x, target[1] - rear_y
+    return 2.0 * math.sin(math.atan2(dy, dx) - yaw) / max(math.hypot(dx, dy), 1e-6)
+
+
 def pure_pursuit(rear_x, rear_y, yaw, target, wheelbase):
     """The mean road-wheel angle in rad (left is positive) that puts the rear axle on a circle through the target."""
-    dx, dy = target[0] - rear_x, target[1] - rear_y
-    dist = math.hypot(dx, dy)
-    alpha = math.atan2(dy, dx) - yaw
-    return math.atan2(2.0 * wheelbase * math.sin(alpha), max(dist, 1e-6))
+    return math.atan(wheelbase * pursuit_curvature(rear_x, rear_y, yaw, target))
+
+
+def wheel_angle(curvature, v, geometry):
+    """The feedforward road-wheel angle in rad for a path curvature at speed v: the kinematic angle and the
+    understeer term."""
+    return math.atan(geometry.wheelbase * curvature) + UNDERSTEER * v * v * curvature
 
 
 def steer_input(angle, steer_max_rad):
@@ -142,21 +167,43 @@ class Follower:
     geometry: object = None
     speed: SpeedLoop = field(default_factory=SpeedLoop)
     s: float = None
+    yaw_rate: float = 0.0
+    steer_i: float = 0.0
+    last_yaw: float = None
 
     def __post_init__(self):
         self.geometry = self.geometry or car_geometry()
 
+    def steer(self, curvature, yaw, v, dt):
+        """The steering input (positive right) for the wanted curvature (positive left)."""
+        g = self.geometry
+        limit = min(math.tan(g.steer_max_rad) / g.wheelbase, LATERAL_MAX / max(v, 1.0) ** 2)
+        k = max(-limit, min(limit, curvature))
+        if self.last_yaw is not None:
+            rate = math.remainder(yaw - self.last_yaw, 2 * math.pi) / dt
+            self.yaw_rate += min(dt / CURVATURE_FILTER_S, 1.0) * (rate - self.yaw_rate)
+        self.last_yaw = yaw
+        u = wheel_angle(k, v, g) / g.steer_max_rad
+        if v < CURVATURE_FROM_MPS:
+            self.steer_i = 0.0
+            return max(-1.0, min(1.0, STEER_SIGN * u))
+        error = k - self.yaw_rate / v
+        out = u + CURVATURE_KP * error + self.steer_i
+        if abs(out) < 1.0 or out * error < 0:
+            self.steer_i = max(-1.0, min(1.0, self.steer_i + CURVATURE_KI * error * dt))
+        return max(-1.0, min(1.0, STEER_SIGN * (u + CURVATURE_KP * error + self.steer_i)))
+
     def step(self, x, y, yaw, v, dt):
         g = self.geometry
+        v = v if v < SPEED_MAX else 0.0
         rear_x, rear_y = x - g.ref_ahead * math.cos(yaw), y - g.ref_ahead * math.sin(yaw)
         self.s, offset = self.path.locate(rear_x, rear_y, self.s)
         target = self.path.point_at(self.s + lookahead(v))
-        angle = pure_pursuit(rear_x, rear_y, yaw, target, g.wheelbase)
+        steering = self.steer(pursuit_curvature(rear_x, rear_y, yaw, target), yaw, v, dt)
         ahead = self.s + v * SPEED_PREVIEW_S
         throttle, brake = self.speed.step(self.speed_scale * self.path.speed_at(ahead),
                                           self.speed_scale ** 2 * self.path.accel_at(ahead), v, dt)
-        return {"throttle": throttle, "brake": brake, "steering": steer_input(angle, g.steer_max_rad),
-                "s": self.s, "offset": offset}
+        return {"throttle": throttle, "brake": brake, "steering": steering, "s": self.s, "offset": offset}
 
 
 def control_code(throttle, brake, steering):

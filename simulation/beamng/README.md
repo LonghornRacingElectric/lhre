@@ -954,65 +954,6 @@ python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
     --ai-line fallback --driver pp --ghost-cones --laps 3
 ```
 
-### Fallback line
-
-The fallback line keeps the car's side at least 0.25 m (`CONE_GAP_M`) from
-the base of every cone. So the car's centre stays half the car's width
-(0.70 m), the cone's base radius (0.114 m, or 0.1425 m for a big orange
-cone) and 0.25 m from each cone centre. It also keeps the same space from
-the gate ends, which lie on the boundary line between two cones. `course/geometry.py` reads these
-sizes from the generator's inputs and from the cone sizes of
-lhr_trackgen.
-
-`course/line.py` makes the line in these steps:
-
-1. For each gate, find the stretch of the gate that keeps the space from
-   every cone near it.
-2. Minimise the curvature with each gate point inside its stretch. A point
-   that turns tighter than 5 m radius (`EASE_RADIUS_M`) gets more weight,
-   so the turn spreads over more of the course where the cones leave room.
-3. Draw a smooth curve through the gate points (centripetal Catmull-Rom),
-   in steps of 1 m.
-4. Check the space along that line every 0.125 m. Where it is too small,
-   widen the space at the two nearest gates and start again from step 1.
-
-The old line came within 0.70 m of a cone centre on FSG, so the side of
-the car touched the cone. It also had kinks at the gate points, so its
-1 m curvature was noisy and its speeds too low:
-
-| Course | Least space, old | Least space, new | Smallest radius over 4 m, old | New | Point-mass lap, old | New |
-| ------ | ---------------- | ---------------- | ----------------------------- | --- | ------------------- | --- |
-| FSG | -0.077 m | 0.250 m | 5.1 m | 5.4 m | 26.3 s | 19.7 s |
-| FSI | -0.055 m | 0.262 m | 3.4 m | 4.9 m | - | 15.6 s |
-| COTA | -0.113 m | 0.255 m | 5.0 m | 5.1 m | 33.5 s | 25.7 s |
-
-The radius is that of the circle through a point and the points 2 m
-before and after it. On the 1 m steps, the smallest radius is 4.5 m to
-4.8 m. The cones do not leave room for 5 m there.
-
-### Path follower
-
-`--driver pp` drives the car's inputs from Python, one control step for
-each graphics step (`--control-hz 100`). Each step is one game engine Lua
-call that sends the inputs and reads the pose, and then one game step. So
-the inputs act 10 ms after the pose that they come from.
-
-- Steering: pure pursuit at the rear axle. The target is the point on the
-  line 0.25 s of travel ahead, from 2.5 m to 8 m. The road-wheel angle
-  goes to the steering input through the generator's full lock: 0.55 rad
-  at the road wheel is input 1. That is 120.8 deg at the handwheel, a
-  ratio of 3.8.
-- Speed: the profile's speed 0.3 s ahead, with feedforward from the
-  profile's acceleration and PI feedback on the speed error. Full throttle
-  is 12 m/s^2 and each unit of brake pedal is 27.7 m/s^2, as measured. The
-  pedal stays at or below 0.7, because the wheels lock from 0.85. Below
-  1 m/s the follower does not brake, because the arcade gearbox then
-  reverses the car.
-
-`tests/test_beamng_follow.py` drives the follower on a kinematic car with
-the same input conventions, delay, steering rate and pedal gains. It needs
-no game. On FSG it holds the fallback line within 0.2 m.
-
 `--grip G` gives the line new speeds from a GGV. It scales the GGV's
 lateral, braking and traction limits by G, keeps its power limit, and runs
 a point-mass profile with a friction ellipse. Corner speeds go with the
@@ -1095,6 +1036,71 @@ First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
   the tight hairpin, that line had a radius of about 4 m, near Orion's
   steering lock. There the AI ran wide at full lock, also
   at speed scale 0.6, and then lost the line.
+
+### Fallback line
+
+The fallback line keeps the car's side at least 0.25 m (`CONE_GAP_M`) from
+the base of every cone. So the car's centre stays half the car's width
+(0.70 m), the cone's base radius (0.114 m, or 0.1425 m for a big orange
+cone) and 0.25 m from each cone centre. It also keeps the same space from
+the gate ends, which lie on the boundary line between two cones. `course/geometry.py` reads these
+sizes from the generator's inputs and from the cone sizes of
+lhr_trackgen.
+
+`course/line.py` makes the line in these steps:
+
+1. For each gate, find the stretch of the gate that keeps the space from
+   every cone near it.
+2. Minimise the curvature with each gate point inside its stretch. A point
+   that turns tighter than 5 m radius (`EASE_RADIUS_M`) gets more weight,
+   so the turn spreads over more of the course where the cones leave room.
+3. Draw a smooth curve through the gate points (centripetal Catmull-Rom),
+   in steps of 1 m.
+4. Check the space along that line every 0.125 m. Where it is too small,
+   widen the space at the two nearest gates and start again from step 1.
+
+The old line came within 0.70 m of a cone centre on FSG, so the side of
+the car touched the cone. It also had kinks at the gate points, so its
+1 m curvature was noisy and its speeds too low:
+
+| Course | Least space, old | Least space, new | Smallest radius over 4 m, old | New | Point-mass lap, old | New |
+| ------ | ---------------- | ---------------- | ----------------------------- | --- | ------------------- | --- |
+| FSG | -0.077 m | 0.250 m | 5.1 m | 5.4 m | 26.3 s | 19.7 s |
+| FSI | -0.055 m | 0.262 m | 3.4 m | 4.9 m | - | 15.6 s |
+| COTA | -0.113 m | 0.255 m | 5.0 m | 5.1 m | 33.5 s | 25.7 s |
+
+The radius is that of the circle through a point and the points 2 m
+before and after it. On the 1 m steps, the smallest radius is 4.5 m to
+4.8 m. The cones do not leave room for 5 m there.
+
+### Path follower
+
+`--driver pp` drives the car's inputs from Python, one control step for
+each graphics step (`--control-hz 100`). Each step is one game engine Lua
+call that sends the inputs and reads the pose, and then one game step. So
+the inputs act 10 ms after the pose that they come from.
+
+- Path: pure pursuit at the rear axle gives the curvature of the circle
+  to the point on the line 0.25 s of travel ahead, from 2.5 m to 8 m. The
+  follower asks for no more than 18 m/s^2 of lateral acceleration.
+- Steering: a curvature loop. The feedforward is the kinematic road-wheel
+  angle and 0.01 rad for each m/s^2 of lateral acceleration, for the car's
+  understeer. PI feedback acts on the difference between the wanted
+  curvature and the curvature that the car drives, which is its yaw rate
+  over its speed. The road-wheel angle goes to the steering input through
+  the generator's full lock: 0.55 rad at the road wheel is input 1. That
+  is 120.8 deg at the handwheel, a ratio of 3.8.
+- Speed: the profile's speed 0.3 s ahead, with feedforward from the
+  profile's acceleration and PI feedback on the speed error. Full throttle
+  is 12 m/s^2 and each unit of brake pedal is 27.7 m/s^2, as measured. The
+  pedal stays at or below 0.7, because the wheels lock from 0.85. Below
+  1 m/s the follower does not brake, because the arcade gearbox then
+  reverses the car.
+
+`tests/test_beamng_follow.py` drives the follower on a kinematic car with
+the same input conventions, delay, steering rate and pedal gains. It needs
+no game. On FSG it holds the fallback line within 0.45 m, also on a car
+with twice the understeer that the feedforward expects.
 
 ## Tire rig
 

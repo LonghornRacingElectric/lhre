@@ -187,7 +187,7 @@ def record_drive(backend, args, line, placement, z, course):
     gate = ghost.world_gate(course_place.world_gate(course, placement))
     limit_s = args.laps * max(60.0, 3 * course_line.lap_time(line)) + 30.0
     backend._ge(course_place.reset_code())
-    samples, crossings, last_side, t, hint, lost = [], 0, None, 0.0, None, False
+    samples, trace, crossings, last_side, t, hint, lost = [], [], 0, None, 0.0, None, False
     t0 = time.monotonic()
     if args.driver == "pp":
         dt = 1.0 / args.control_hz
@@ -206,11 +206,13 @@ def record_drive(backend, args, line, placement, z, course):
         else:
             pose = follow.parse_pose(backend._ge(follow.pose_code()))
         samples.append((t, *pose))
+        trace.append([t, *pose, *(inputs.values() if args.driver == "pp" else (None, None, None))])
         side = gate.side(pose[0], pose[1])
         if last_side is not None and last_side < 0 <= side and gate.within(pose[0], pose[1]):
             crossings += 1
         last_side = side
         hint, offset = path.locate(pose[0], pose[1], hint)
+        trace[-1] += [hint, offset]
         if abs(offset) > LOST_M:
             hint, offset = path.locate(pose[0], pose[1])
             if abs(offset) > LOST_M:
@@ -224,6 +226,8 @@ def record_drive(backend, args, line, placement, z, course):
         backend._ge(course_line.vehicle_code("ai.setMode('disabled')"))
     cones = ghost.world_cones(course, placement)
     out = ghost.evaluate(samples, gate, cones, path)
+    name = Path(args.ai_line).stem if args.ai_line not in ("bobsim", "fallback") else args.ai_line
+    out["trace"] = str(write_trace(trace, OUT / course.name / f"drive_{name}_{args.driver}.csv"))
     out.update(driver=args.driver, sim_s=round(t, 2), wall_s=round(time.monotonic() - t0, 1), lost=lost)
     if args.ghost_cones:
         out["virtual_hits"] = sum(lap["hits"] for lap in out["laps"])
@@ -231,6 +235,21 @@ def record_drive(backend, args, line, placement, z, course):
         game = json.loads(backend._ge(course_place.stats_code(False)))
         out["game"] = {"hits": game.get("hits"), "laps": game.get("laps")}
     return out
+
+
+TRACE_COLUMNS = ("t_s", "x_m", "y_m", "heading_rad", "speed_mps", "throttle", "brake", "steering", "station_m",
+                 "offset_m")
+
+
+def write_trace(rows, path):
+    """The recorded drive as a CSV: the pose, the follower's inputs (empty for the game's AI), and the station and
+    signed offset on the line, left positive."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        f.write(",".join(TRACE_COLUMNS) + "\n")
+        for row in rows:
+            f.write(",".join("" if v is None else f"{v:.5g}" for v in row) + "\n")
+    return path
 
 
 def make_backend(args):
