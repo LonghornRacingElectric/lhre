@@ -600,6 +600,25 @@ def test_committed_rules_drop_the_old_brake_light_board_and_give_the_chain_its_o
         assert R.object_targets(obj, {}, rules) == [(target, "object")]
 
 
+@pytest.mark.parametrize("name,parents,group", [
+    ("26-DYN-2210-02-R1 (Rear Rotor)-1 - Part", ["26-DYN-2210-02-R1 (Rear Rotor)-1", "26-DYN-2210-R1 (Rear Rotor Assembly)-1",
+                                                "_26-PTN-3200 (Differential Assembly)-1"], "anim_diff"),
+    ("DL - 98585A109 - McMaster (Heavy Duty External Retaining Ring)-5 - Part",
+     ["DL - 98585A109 - McMaster (Heavy Duty External Retaining Ring)-5", "LocalCirPattern1 4",
+      "26-DYN-2210-R1 (Rear Rotor Assembly)-1"], "anim_diff"),
+    ("Split12 - Part 3", ["Split12 3", "Brembo p2.34-1", "_26-PTN-3200 (Differential Assembly)-1"], "body"),
+    ("26-PTN-3100-01-R1 (Rotor Side Mount)-1 - Part", ["26-PTN-3100-01-R1 (Rotor Side Mount)-1",
+                                                      "_26-PTN-3100 (Motor Assembly)-2",
+                                                      "_26-PTN-3000 (Drivetrain Assembly)-1"], "body"),
+    ("26-DYN-2220-01-R1 (Front Rotor)-1 - Part", ["26-DYN-2220-01-R1 (Front Rotor)-1", "26-DYN-3200 (Hub Assembly)-1"],
+     "wheel_fl"),
+])
+def test_committed_rules_turn_the_rear_rotor_with_the_diff_and_the_front_rotors_with_the_wheels(name, parents, group):
+    rules = R.load_rules(RULES, committed_templates())
+    obj = {"name": name, "parents": parents, "materials": ["Steel Type"], "center": [0.0, 0.5, 0.0]}
+    assert R.classify(obj, rules).group.replace("{corner}", "fl") == group
+
+
 def test_committed_rules_keep_the_frame_and_the_tires_whole():
     rules = {r.id: r for r in R.load_rules(RULES, committed_templates()).rules}
     assert not rules["frame"].decimate and not rules["tire"].decimate and rules["rim"].decimate
@@ -639,3 +658,95 @@ def test_thumbnail_renders_the_part_glbs_but_not_the_screen(tmp_path):
     (parts / "body.glb").unlink()
     with pytest.raises(SystemExit, match="part GLBs missing"):
         part_files(tmp_path)
+
+
+def test_inside_matches_ancestors_only_and_attached_needs_no_template_group(tmp_path):
+    data = rules_data()
+    data["rules"].insert(1, {"id": "arm_screws", "match": {"chain": "Screw", "inside": r"\(Arms\)"},
+                             "group": "@attached", "detail": 0.3, "reason": "r"})
+    rules = load(tmp_path, data)
+    arm = {"name": "Screw-1", "parents": ["26-DYN-1200 (Arms)-1"], "materials": []}
+    case = {"name": "Screw-2", "parents": ["Case-1"], "materials": []}
+    named = {"name": "Bracket (Arms) Screw", "parents": ["Case-1"], "materials": []}
+    assert R.classify(arm, rules).group == "@attached"
+    assert R.classify(case, rules).id == R.classify(named, rules).id == "screws"
+    data["rules"][1]["group"] = "@nothing"
+    with pytest.raises(R.RulesError, match="not in the mesh template"):
+        load(tmp_path, data)
+
+
+def test_floating_allowances_need_an_id_a_regex_and_a_reason(tmp_path):
+    rules = load(tmp_path, rules_data(floating=[{"id": "hubs", "match": r"\(Hub\)", "reason": "bearings"}]))
+    assert [(f, rx.pattern, why) for f, rx, why in rules.floating] == [("hubs", r"\(Hub\)", "bearings")]
+    with pytest.raises(R.RulesError, match="floating hubs: 'reason' is missing"):
+        load(tmp_path, rules_data(floating=[{"id": "hubs", "match": "x"}]))
+    with pytest.raises(R.RulesError, match="floating hubs: bad regex"):
+        load(tmp_path, rules_data(floating=[{"id": "hubs", "match": "(", "reason": "r"}]))
+
+
+def boxes_of(centres, half):
+    c = np.asarray(centres, dtype=float)
+    return np.stack([c - half, c + half], axis=1)
+
+
+def test_clusters_join_parts_through_chains_of_contacts_largest_first():
+    from beamng.mesh.blend import geometry as G
+    # Spheres of radius 1 on the x axis: 0-1-2 touch in a chain, 3 stands 0.5 apart from 2, 4 is far away.
+    x = np.array([0.0, 2.0, 4.0, 6.5, 20.0])
+    calls = []
+
+    def touching(a, b):
+        calls.append((a, b))
+        return abs(x[a] - x[b]) - 2.0 <= 0.01
+    found = G.clusters(boxes_of(np.c_[x, np.zeros((5, 2))], 1.0), touching, 0.01)
+    assert found == [[0, 1, 2], [3], [4]]
+    assert (0, 2) not in calls and all(abs(a - b) == 1 for a, b in calls), "only near boxes, no joined pairs"
+
+
+def test_attach_follows_chains_and_prefers_the_lower_rank():
+    from beamng.mesh.blend import geometry as G
+    # 0 is the body, 1 an arm, 2 a rod end between them, 3 a nut on the rod end, 4 a loose washer far away.
+    x = np.array([0.0, 4.0, 2.0, 2.0, 30.0])
+    z = np.array([0.0, 0.0, 0.0, 2.0, 0.0])
+    fixed = np.array([True, True, False, False, False])
+
+    def distance(i, j, limit):
+        d = max(0.0, float(np.hypot(x[i] - x[j], z[i] - z[j])) - 2.0)
+        return d if d <= limit else np.inf
+    found = G.attach(boxes_of(np.c_[x, np.zeros(5), z], 1.0), fixed, distance, 0.01, rank=lambda j: j == 0)
+    assert found == {2: 1, 3: 2}
+    assert G.attach(boxes_of(np.c_[x, np.zeros(5), z], 1.0), fixed, distance, 0.01)[2] == 0, "a tie goes to 0"
+
+
+def test_check_floating_allows_a_group_only_with_a_matching_ancestor(capsys):
+    from beamng.mesh.blend import __main__ as cli
+    hub = {"objects": 24, "gap_m": 0.0031, "names": ["Hub - Part"], "groups": ["wheel_rl"], "box_m": [[0] * 3] * 2,
+           "ancestors": ["Hub - Part", "26-DYN-3200 (Hub Assembly)-1"]}
+    stay = {"objects": 3, "gap_m": 0.0134, "names": ["Rod - Part"], "groups": ["body"], "box_m": [[0] * 3] * 2,
+            "ancestors": ["Rod - Part", "26-AER-2200-01 (Mounting Rod 1 Assembly)-1"]}
+    allowed = [{"id": "hubs", "match": r"\(Hub Assembly\)", "reason": "r"}]
+    cli.check_floating({"floating": [hub]}, allowed)
+    assert "hubs" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match=r"Rod - Part \(3 objects"):
+        cli.check_floating({"floating": [hub, stay]}, allowed)
+
+
+@pytest.mark.parametrize("name,parents,rule", [
+    ("Copy of 4483T201_High-Load Ball Joint Rod End-Revolve1-Body - Part",
+     ["Copy of 4483T201_Flexible_Rod_End^26-D", "26-DYN-1200 (Control Arms)-1"], "visible_fasteners"),
+    ("Body - Part 2973", ["Body 2973", "26-AER-2200-01 (Fine-Thread Alloy Steel Socket Head Screw)-1",
+                          "26-AER-2200-01 (Mounting Rod 1 Assembly)-1"], "visible_fasteners"),
+    ("DL - 91166A250 - McMaster (M6 Washer)-1 3 - Part", ["26-PTN-1400-R2 (Fuse Box)-1"], "fasteners"),
+    ("Body - Part 1157", ["Body 1157", "91290A115 Screw", "26-PTN-1100-R1 (Case Assembly)-1"], "fasteners"),
+    ("26-AER-2300-01-R1 (Mount Rib)-1 - Part", ["26-AER-2300-01-R1 (Mount Rib)-1",
+                                                "_26-AER-2306-R1 (Mounting Rod Assembly)-1"], "aero"),
+])
+def test_committed_rules_keep_the_fasteners_that_show_and_attach_them(name, parents, rule):
+    rules = R.load_rules(RULES, committed_templates())
+    r = R.classify({"name": name, "parents": parents, "materials": ["Steel Type"]}, rules)
+    assert r.id == rule
+    if rule == "visible_fasteners":
+        assert r.group == "@attached" and r.detail < 1.0
+    by_id = {x.id: x for x in rules.rules}
+    assert by_id["visible_fasteners"].patterns["chain"].pattern == by_id["fasteners"].patterns["chain"].pattern
+    assert {"hubs_on_bearings", "frame_tab_bodies"} <= {f for f, _, _ in rules.floating}

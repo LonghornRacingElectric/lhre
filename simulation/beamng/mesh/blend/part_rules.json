@@ -183,6 +183,13 @@
       "reason": "The driven sprocket, the Drexler differential and its stub shafts. The cockpit turns them with the rear wheels. The differential is hidden bulk, so its detail stays low."
     },
     {
+      "id": "anim_rear_rotor",
+      "match": {"chain": "\\(Rear Rotor Assembly\\)"},
+      "group": "anim_diff",
+      "detail": 1.0,
+      "reason": "Orion has one inboard rear brake rotor. Its mount (26-DYN-2210-01) bolts to the differential, so the rotor, its buttons and their rings turn with the diff carrier. The rear caliper stays on the frame."
+    },
+    {
       "id": "anim_halfshaft_left",
       "match": {"name": "^26-PTN-3200-04-R1 \\(TRE Steel Shaft\\)-7 - Part$"},
       "group": "anim_halfshaft_left",
@@ -218,12 +225,20 @@
       "reason": "The turnbuckles of the two rear wing tethers on the top rear frame members (IMG_2876). The fasteners rule dropped them for their McMaster number. mesh/props.json adds the cables."
     },
     {
+      "id": "visible_fasteners",
+      "match": {"chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End",
+                "inside": "\\((Rear Wing Assembly With Airfoils|Mounting Rod 1 Assembly|Mounting Rod Assembly|Side Wing Assem|Control Arms|Front Bell Cranks|Rear Bell Crank Assembly|Front Anti Roll Bar|Rear Anti Roll Bar|Differential Assembly|Frame Assembly|Steering Wheel)\\)"},
+      "group": "@attached",
+      "detail": 0.3,
+      "reason": "The fasteners and rod ends of the assemblies that show from outside: the wing mounts and stays, the suspension rod ends, the bell crank and anti-roll bar joints, the differential mounts, the frame tabs and the steering wheel. Without them the stays, push rods and links stand apart from their mounts. Each joins the group of the part it touches, so a rod end moves with its arm. The fasteners of closed cases (the accumulator, the fuse box, the LV battery, the inverter) stay dropped."
+    },
+    {
       "id": "fasteners",
       "match": {
         "chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End"
       },
       "group": "drop",
-      "reason": "Screws, nuts, washers, inserts and rod ends. They are small, numerous and about 22 % of the scene. Wheel and upright hardware is kept because those rules come first."
+      "reason": "Screws, nuts, washers, inserts and rod ends. They are small, numerous and about 22 % of the scene. Wheel and upright hardware is kept because those rules come first, and visible_fasteners keeps those of the assemblies that show from outside."
     },
     {
       "id": "electrical",
@@ -326,6 +341,20 @@
     "detail": 1.0,
     "reason": "Parts that no rule names go to the body. The plan lists them with their triangle share."
   },
+  "floating": [
+    {"id": "hubs_on_bearings", "match": "\\(Hub Assembly\\)",
+     "reason": "The bearings rule drops the wheel bearings, so each hub stands 3 mm off its upright inside the bore, where it does not show."},
+    {"id": "halfshaft_tripods", "match": "\\(Halfshaft Assembly\\)",
+     "reason": "The bearings rule drops the tripod joints, so the half-shaft ends stand off the plunger housings, inside them."},
+    {"id": "thermal_sensor_boards", "match": "^ThermalSensorModule",
+     "reason": "The thermal sensor boards sit inside their closed enclosure. Their standoffs went with the enclosure fasteners."},
+    {"id": "lv_battery_strips", "match": "\\(LVB Assembly\\)",
+     "reason": "Nickel strips inside the closed LV battery enclosure."},
+    {"id": "shock_pot_slivers", "match": "^LPPS-12-075",
+     "reason": "Slivers of 2 to 48 triangles that the shock potentiometer CAD leaves beside its body."},
+    {"id": "frame_tab_bodies", "match": "^Body 8(65|67|68|69|70|76|77|78)$",
+     "reason": "Tab bodies of the frame part that the frame CAD places 5 to 11 mm off their tubes, in the nose and at the front hoop. The fix is in the frame CAD, not here."}
+  ],
   "materials": {
     "targets": {
       "aluminum": {

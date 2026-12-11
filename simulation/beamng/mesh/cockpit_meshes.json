@@ -112,7 +112,8 @@
       "mesh": "lhr_orion_chain",
       "groups": [
         "lhr_orion_chassis"
-      ]
+      ],
+      "uvs": "chain"
     }
   ],
   "frames": {
@@ -294,5 +295,24 @@
       "max": 360,
       "source": "The right half-shaft turns with the right rear wheel."
     }
+  },
+  "chain": {
+    "source": "Sprocket pitch circles fitted to the link centres of the CAD chain (52 links of 15.875 mm). The chain runs in the x-z plane of the vehicle frame.",
+    "rear": {
+      "centre_xz": [
+        -1.5609,
+        0.1998
+      ],
+      "radius_m": 0.1088
+    },
+    "front": {
+      "centre_xz": [
+        -1.3876,
+        0.2207
+      ],
+      "radius_m": 0.0331
+    },
+    "half_height_m": 0.008,
+    "texture_repeat_m": 0.2
   }
 }

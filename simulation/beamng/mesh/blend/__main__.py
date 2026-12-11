@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -183,6 +184,23 @@ def check_parts(parts):
                          "conflicting edges on culled materials")
 
 
+def check_floating(report, allowed):
+    # The build lists the groups of kept parts that stand apart from the car (extract.py floating_groups). Each must
+    # match an entry of "floating" in part_rules.json, which gives the reason.
+    rules = [(a["id"], re.compile(a["match"])) for a in allowed]
+    bad = []
+    print(f"\n{'parts apart from the car':44} {'objects':>7} {'gap mm':>7}  allowed by")
+    for f in report.get("floating", []):
+        ok = next((fid for fid, rx in rules if any(rx.search(x) for x in f["ancestors"])), None)
+        gap = "-" if f["gap_m"] is None else f"{f['gap_m'] * 1000:.1f}"
+        print(f"{f['names'][0][:44]:44} {f['objects']:7} {gap:>7}  {ok or 'NOT ALLOWED'}")
+        if ok is None:
+            bad.append(f"{f['names'][0]} ({f['objects']} objects, groups {f['groups']}, box {f['box_m']})")
+    if bad:
+        raise SystemExit("parts stand apart from the car with a gap over 3 mm. Keep the part that held them, or add "
+                         f"an entry with the reason to 'floating' in part_rules.json: {bad}")
+
+
 def cmd_run(args):
     exe = find_blender(args.blender)
     out = Path(args.out).resolve()
@@ -199,6 +217,7 @@ def cmd_run(args):
     cad_parts(plan, args.cad_dir, out / "parts")
     print(f"{props.OUT}: {props.write(out / 'parts')} triangles from mesh/props.json")
     check_parts(out / "parts")
+    check_floating(json.loads((out / "build_report.json").read_text(encoding="utf-8")), plan["floating"])
     if args.mod:
         converter = SIMULATION / "beamng" / "mesh" / "__main__.py"
         if not converter.exists():

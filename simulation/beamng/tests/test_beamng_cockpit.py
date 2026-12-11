@@ -1,7 +1,9 @@
 import io
 import json
 import re
+import struct
 import wave
+import zlib
 
 import numpy as np
 import pytest
@@ -338,6 +340,36 @@ def test_chain_swaps_to_one_blurred_material_above_its_speed(part):
     assert "ev.lhr_chain_blur = " in lua and "cfg.chainBlurOnMps" in lua and "cfg.chainBlurOffMps" in lua
     chain = next(m for m in C.spec()["meshes"] if m["source"] == "chain.glb")
     assert "prop" not in chain and chain["groups"] == ["lhr_orion_chassis"], "the chain geometry stays still"
+
+
+def read_png(data):
+    width, height = struct.unpack(">II", data[16:24])
+    pos, idat = 8, b""
+    while pos < len(data):
+        size, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if kind == b"IDAT":
+            idat += data[pos + 8:pos + 8 + size]
+        pos += 12 + size
+    rows = np.frombuffer(zlib.decompress(idat), dtype=np.uint8).reshape(height, 1 + 3 * width)
+    assert (rows[:, 0] == 0).all()
+    return rows[:, 1:].reshape(height, width, 3).astype(float)
+
+
+def test_chain_blur_is_a_dark_texture_streaked_along_the_chain(model):
+    mats = json.loads(C.materials_json())
+    prefix = C.spec()["material_prefix"]
+    files = C.files(model.car, model.nodes, model.beams, model.derived)
+    assert (read_png(files[C.CHAIN_BLUR_MAP]) == read_png(C.png_pixels(C.chain_blur_pixels()))).all()
+    for suffix in C.DOUBLE_SIDED:
+        assert mats[f"{prefix}_mat_{C.CHAIN_BLUR}{suffix}"]["Stages"][0]["baseColorMap"] == f"/{C.CHAIN_BLUR_MAP}"
+    px = read_png(C.png_pixels(C.chain_blur_pixels()))
+    assert px.shape == (C.CHAIN_BLUR_SIZE[1], C.CHAIN_BLUR_SIZE[0], 3)
+    along = np.abs(np.diff(px, axis=1)).mean()
+    across = np.abs(np.diff(px, axis=0)).mean()
+    assert along < across / 2, "the streaks run along the chain (u), not across it"
+    assert np.abs(px[:, 0] - px[:, -1]).mean() < 2 * along, "the texture tiles round the chain with no seam"
+    assert px.mean() < 0.33 * 255, "darker than the plain band it replaces"
+    assert px[:, :, 0].mean() > px[:, :, 2].mean(), "the brass outer links tint it warm"
 
 
 def test_prop_mesh_is_written_about_its_pivot(tmp_path):

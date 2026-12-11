@@ -1013,6 +1013,96 @@ def decimate_chunk(items, dg, work):
     return out
 
 
+class Shapes:
+    # The boxes, sample points and BVH trees of decimated meshes, in the vehicle frame.
+    def __init__(self, meshes):
+        from mathutils import Vector
+        from mathutils.bvhtree import BVHTree
+        self.points, self.trees, boxes = [], [], []
+        for me in meshes:
+            co = np.empty(len(me.vertices) * 3)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            self.trees.append(BVHTree.FromPolygons([Vector(v) for v in co], [tuple(f.vertices) for f in me.polygons]))
+            self.points.append([Vector(v) for v in co[::max(1, len(co) // 1500)]])
+            boxes.append([co.min(axis=0), co.max(axis=0)] if len(co) else [[np.inf] * 3, [-np.inf] * 3])
+        self.boxes = np.array(boxes, dtype=float)
+
+    def distance(self, a, b, limit, stop=0.0):
+        # The gap between meshes a and b, or infinity when it is more than limit.
+        best = math.inf
+        for src, dst in ((a, b), (b, a)):
+            tree = self.trees[dst]
+            for v in self.points[src]:
+                hit = tree.find_nearest(v, min(best, limit))
+                if hit[0] is not None and hit[3] < best:
+                    best = hit[3]
+                    if best <= stop:
+                        return best
+        return best
+
+
+def settle_attached(lows, group_of):
+    # A fastener that a rule keeps in group @attached joins the group of the part it touches. A part that moves wins
+    # over the body, so a rod end goes with its arm. A fastener that touches no kept part is dropped.
+    g = geometry()
+    names = sorted(lows)
+    loose = [n for n in names if group_of[n] == g.ATTACHED]
+    if not loose:
+        return {"kept": 0, "dropped": 0}
+    shapes = Shapes([lows[n] for n in names])
+    fixed = np.array([group_of[n] != g.ATTACHED for n in names])
+    found = g.attach(shapes.boxes, fixed, shapes.distance, g.TOUCH_M, rank=lambda j: group_of[names[j]] == "body")
+    for i in sorted(found):
+        group_of[names[i]] = group_of[names[found[i]]]
+    dropped = [n for n in loose if group_of[n] == g.ATTACHED]
+    for n in dropped:
+        bpy.data.meshes.remove(lows.pop(n))
+    log(f"attached {len(loose) - len(dropped)} fasteners to the parts they touch. Dropped {len(dropped)} that touch "
+        f"no kept part")
+    by_group = {}
+    for n in loose:
+        if n not in dropped:
+            by_group[group_of[n]] = by_group.get(group_of[n], 0) + 1
+    return {"kept": len(loose) - len(dropped), "dropped": len(dropped), "groups": dict(sorted(by_group.items()))}
+
+
+def ancestors(name):
+    out, obj = [name], bpy.data.objects.get(name)
+    while obj is not None and obj.parent is not None:
+        obj = obj.parent
+        out.append(obj.name)
+    return out
+
+
+def floating_groups(lows, group_of):
+    # Kept parts that touch nothing that leads to the rest of the car: a gap where a dropped part, such as a rod end,
+    # held them. check_floating in __main__.py fails the build on a group that part_rules.json does not allow.
+    g = geometry()
+    names = sorted(lows)
+    shapes = Shapes([lows[n] for n in names])
+    found = g.clusters(shapes.boxes, lambda a, b: shapes.distance(a, b, g.TOUCH_M, g.TOUCH_M) <= g.TOUCH_M, g.TOUCH_M)
+    out = []
+    for members in found[1:]:
+        inside = np.zeros(len(names), dtype=bool)
+        inside[members] = True
+        gap, nearest = g.FAR_M, None
+        for a in members:
+            for b in g.near_boxes(shapes.boxes, a, g.FAR_M, ~inside):
+                d = shapes.distance(a, int(b), gap)
+                if d < gap:
+                    gap, nearest = d, names[int(b)]
+        box = shapes.boxes[members]
+        out.append({"objects": len(members), "triangles": sum(mesh_triangles(lows[names[a]]) for a in members),
+                    "gap_m": round(gap, 4) if nearest else None, "nearest": nearest,
+                    "groups": sorted({group_of[names[a]] for a in members}),
+                    "box_m": [box[:, 0].min(axis=0).round(3).tolist(), box[:, 1].max(axis=0).round(3).tolist()],
+                    "names": [names[a] for a in members][:8],
+                    "ancestors": sorted({x for a in members for x in ancestors(names[a])})})
+    log(f"{len(found)} groups of touching parts. {len(out)} stand apart from the largest")
+    return out
+
+
 def join_group(name, meshes, work):
     objs = []
     for i, me in enumerate(meshes):
@@ -1067,7 +1157,7 @@ def build(args):
     tile_m = next((t["bake"]["tile_m"] for t in plan["targets"].values() if t.get("bake")), 1.0)
     work = bpy.data.collections.new("lhr_build")
     scene.collection.children.link(work)
-    groups = {}
+    lows = {}
     names = sorted(plan["objects"])
     fallbacks, oriented, welded, open_islands = [], {"flipped": [], "open": []}, 0, 0
     for start in range(0, len(names), 250):
@@ -1092,7 +1182,7 @@ def build(args):
             tidy_layers(me)
             items.append((name, me, plan["objects"][name]["ratio"]))
         for (name, _, _), low in zip(items, decimate_chunk(items, dg, work), strict=True):
-            groups.setdefault(plan["objects"][name]["group"], []).append(low)
+            lows[name] = low
         log(f"baked and decimated {min(start + 250, len(names))}/{len(names)} objects")
     if fallbacks:
         log(f"modifiers gave empty meshes, so the base mesh is used for: {fallbacks}")
@@ -1100,6 +1190,13 @@ def build(args):
         f"{len(oriented['open'])} objects are open surfaces, "
         f"{sum(plan['objects'][n]['tris'] for n in oriented['open'])} triangles. {open_islands} faces of other "
         f"objects are on open islands and draw both sides")
+    group_of = {n: plan["objects"][n]["group"] for n in names}
+    attached = settle_attached(lows, group_of)
+    groups = {}
+    for name in names:
+        if name in lows:
+            groups.setdefault(group_of[name], []).append(lows[name])
+    floating = floating_groups(lows, group_of)
     parts = args.out / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     rows = {}
@@ -1120,7 +1217,7 @@ def build(args):
     print(f"{'total':18} {total_before:10} {total_after:10}")
     report = {"groups": rows, "before": total_before, "after": total_after, "boolean_cutters_disabled": cut,
               "base_mesh_fallbacks": fallbacks, "orientation": oriented, "welded_vertices": welded,
-              "open_island_faces": open_islands,
+              "open_island_faces": open_islands, "attached": attached, "floating": floating,
               "textures": {k: str(v) for k, v in textures.items()}}
     (args.out / "build_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 

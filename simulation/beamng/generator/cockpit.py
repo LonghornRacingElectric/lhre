@@ -48,6 +48,8 @@ CHAIN_MATERIALS = ("chain_inner", "chain_outer")
 CHAIN_BLUR = "chain_blur"
 CHAIN_BLUR_ON_MPS = 1.0
 CHAIN_BLUR_OFF_MPS = 0.8
+CHAIN_BLUR_MAP = f"vehicles/{VEHICLE}/lhr_orion_chain_blur.color.png"
+CHAIN_BLUR_SIZE = (256, 64)        # pixels along and across the chain
 # The outside lamps glow far past a real LED, so that they show in full sun. The dash lamps keep 20000 nits.
 LAMP_NITS = {"lamp_tssi_green": 200000, "lamp_tssi_red": 200000, "lamp_brake_strip": 200000}
 # Light props that draw a lens flare round the outside lamps: electrics value, vehicle frame point, colour, the
@@ -285,12 +287,38 @@ def part(car, nodes, beams, derived, with_meshes=True):
 
 
 def png(width, height, rgb):
-    raw = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    return png_pixels(np.tile(np.asarray(rgb, dtype=np.uint8), (height, width, 1)))
+
+
+def png_pixels(pixels):
+    height, width, _ = pixels.shape
+    raw = b"".join(b"\x00" + row.tobytes() for row in np.ascontiguousarray(pixels, dtype=np.uint8))
 
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
     head = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def chain_blur_pixels():
+    # Rows run across the chain (v) and columns along it (u). The image tiles along u, so the chain has no seam.
+    width, height = CHAIN_BLUR_SIZE
+    v = (np.arange(height) + 0.5) / height
+    u = np.arange(width) / width
+    rng = np.random.default_rng(2210)
+    # The waisted link plates cover the centre of the chain all the time and its edges only part of the time.
+    cover = np.clip(1.0 - (np.abs(v - 0.5) / 0.5) ** 3, 0.0, 1.0)
+    base = np.array([0.30, 0.27, 0.19]) * (0.25 + 0.75 * cover[:, None])
+    # Pin heads and plate edges catch the light and draw bright lines along the chain.
+    lines = sum(a * np.exp(-((v - c) / 0.025) ** 2) for c, a in ((0.5, 0.55), (0.3, 0.25), (0.7, 0.25)))
+    streak = np.zeros((height, width))
+    for k in range(1, 9):
+        phase = rng.uniform(0, 2 * np.pi, height)
+        streak += rng.uniform(0.3, 1.0) / k ** 0.6 * np.cos(2 * np.pi * k * u[None, :] + phase[:, None])
+    streak = (streak + np.roll(streak, 1, axis=0) + np.roll(streak, -1, axis=0)) / 3
+    streak /= np.abs(streak).max()
+    light = (base[:, None, :] + lines[:, None, None] * np.array([0.55, 0.52, 0.42])) * (1 + 0.45 * streak[..., None])
+    return np.round(np.clip(light, 0.0, 1.0) * 255).astype(np.uint8)
 
 
 def materials_json():
@@ -308,9 +336,10 @@ def materials_json():
                                                           "emissiveMap": f"/{GLOW_MAP}", "metallicFactor": 0.0,
                                                           "roughnessFactor": 0.3}, **DOUBLE_SIDED[suffix])
     for suffix in DOUBLE_SIDED:
-        # A moving chain smears its steel inner links and brass outer links into one dull band.
-        entry(f"{material(CHAIN_BLUR, prefix)}{suffix}", {"baseColorFactor": [0.33, 0.29, 0.13, 1.0],
-                                                          "metallicFactor": 0.6, "roughnessFactor": 0.85},
+        # A moving chain smears its steel inner links and brass outer links into streaks along the chain.
+        entry(f"{material(CHAIN_BLUR, prefix)}{suffix}", {"baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+                                                          "baseColorMap": f"/{CHAIN_BLUR_MAP}",
+                                                          "metallicFactor": 0.6, "roughnessFactor": 0.6},
               **DOUBLE_SIDED[suffix])
     entry(SCREEN, {"baseColorFactor": [0.09, 0.09, 0.09, 1.0], "emissive": True, "emissiveFactor": [1, 1, 1],
                    "emissiveIntensityNits": 750, "emissiveMap": f"@{SCREEN}", "metallicFactor": 0.5,
@@ -359,4 +388,5 @@ def files(car, nodes, beams, derived, with_meshes=True):
         **quick_config(),
     }
     out[GLOW_MAP] = png(16, 16, (255, 255, 255))
+    out[CHAIN_BLUR_MAP] = png_pixels(chain_blur_pixels())
     return out

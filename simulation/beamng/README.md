@@ -1109,6 +1109,33 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   patterns, the frame hints, the exclusions and the material patterns. A
   new source needs its own rules file, given with `--rules`.
 - The first rule that matches a part wins, and each rule gives its reason.
+- A rule matches on `name` (the object), `chain` (the object or an
+  ancestor), `inside` (an ancestor only), `material` or `collection`.
+  Each key is a regex, and all the keys of a rule must match.
+- The fasteners rule drops screws, nuts, washers and rod ends, about 3.8
+  million triangles. Without them the rear wing stays stood 13 mm off
+  their brackets. The push rods, tie rods, toe links, droplinks and the
+  front and side wing mount rods stood 3.5 mm to 18 mm off their mounts
+  (a gap check of 2026-12-11 on the CAD meshes). So the rule
+  `visible_fasteners` comes first and keeps the fasteners inside the
+  assemblies that show from outside (its `inside` regex): the wing
+  mounts and stays, the control arm rod ends, the bell crank and
+  anti-roll bar joints, the differential mounts, the frame tabs and the
+  steering wheel. Their detail is 0.3. The fasteners of closed cases,
+  such as the accumulator and the fuse box, stay dropped.
+- These fasteners have the group `@attached`. The build puts each in the
+  group of the kept part that it touches (3 mm or less), so a rod end
+  moves with its arm. A part that moves wins over the body. A fastener
+  on a fastener, such as a nut on a bolt, attaches through it. The build
+  drops a fastener that touches no kept part. `build_report.json` gives
+  the counts in `attached`.
+- Then the build finds the groups of kept parts that touch each other.
+  `floating` in `build_report.json` lists each group that stands apart
+  from the largest one, with its gap. `run` prints them and stops on a
+  group that no entry of `floating` in `part_rules.json` allows. Each
+  entry gives a regex on the objects and their ancestors, and the reason.
+  For example, the wheel bearings are dropped, so each hub stands 3 mm
+  off its upright inside the bore, where it does not show.
 - Four wheel centres fit 8 rotations equally well, so three named hints
   pick one.
 - The build turns off the Boolean modifiers that cut with the hidden
@@ -1123,10 +1150,12 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   the JBeam names. `python -m beamng.generator --mesh-spec <spec>` writes
   flexbodies for another spec.
 
-The build of 2026-12-10 with the SVN parts gives 1,474,066 triangles in
-the part files of the scene. The car DAE is 172 MB and has 24 materials.
-It was 270 MB before the weld, which merged the duplicate seam vertices.
-The car loads, rests and drives in the game.
+The build of 2026-12-11 with the SVN parts gives 1,476,319 triangles in
+the part files of the scene. The 430 fasteners that `visible_fasteners`
+keeps have about 100,000 of them, so the other parts are 7 % coarser
+than before. The car DAE is 173 MB and has 24 materials. It was 270 MB
+before the weld, which merged the duplicate seam vertices. The car loads,
+rests and drives in the game.
 
 ### Livery skins
 
@@ -1807,7 +1836,7 @@ pivot, its node frame, its electrics value and its travel.
 | TS master switch key | `lhr_ts_switch` (Ctrl+F6) | 90 deg from OFF to ON |
 | E-stop cap | `lhr_estop` (Ctrl+F8) | 6 mm into the dash |
 | Motor shaft and drive sprocket | `lhr_spin_motor` | The motor angle |
-| Driven sprocket, differential and stub shafts | `lhr_spin_diff` | The mean angle of the rear wheels |
+| Driven sprocket, differential, stub shafts and rear brake rotor | `lhr_spin_diff` | The mean angle of the rear wheels |
 | Left and right half-shafts | `lhr_spin_left`, `lhr_spin_right` | The angle of each rear wheel |
 
 - The Blender build puts each moving part in its own group, `anim_<name>`
@@ -1830,6 +1859,13 @@ pivot, its node frame, its electrics value and its travel.
   angle in degrees, from 0 to 360. A prop turns 1 deg for each unit.
 - The keys are OFF in the CAD, with the paddle vertical. In IMG_2903, OFF
   is at the top and ON is toward the front of the car.
+- Orion has one inboard rear brake rotor (26-DYN-2210). Its mount bolts
+  to the differential, so the rule `anim_rear_rotor` puts the rotor, its
+  mount, its buttons and their rings in `anim_diff`. The rear caliper
+  stays on the frame. The front rotors are in the hub assemblies, so they
+  turn with the wheels. The part 26-PTN-3100-01 (Rotor Side Mount) is the
+  motor mount plate on the rotor side of the motor, not a brake part. It
+  stays still.
 - The chain geometry does not move. Its links are 15.9 mm apart. At 60
   frames per second, a chain speed above about 0.5 m/s moves the chain
   more than half a link in each frame. A moving chain then looks still or
@@ -1839,8 +1875,19 @@ pivot, its node frame, its electrics value and its travel.
   `chain_inner` (steel) and `chain_outer` (brass). `spin.lua` sets
   `lhr_chain_blur` to 1 when the rear wheels roll faster than 1.0 m/s,
   and to 0 below 0.8 m/s. The two limits stop the chain from flickering.
-  The glow map then swaps both chain materials for one dull, rough
-  material, `chain_blur`.
+  The glow map then swaps both chain materials for `chain_blur`.
+- An even band in place of the links did not read as motion (Gray's drive
+  of the round 7 build). So `chain_blur` has a texture,
+  `lhr_orion_chain_blur.color.png`: dark streaks along the chain, with
+  bright lines where the pin heads and plate edges catch the light. The
+  cockpit generator draws it (`chain_blur_pixels`).
+- The streaks must run along the chain round both sprockets. So the
+  converter gives the chain mesh its own UVs (`"uvs": "chain"` in
+  `mesh/cockpit_meshes.json`, `mesh/chain.py`): u is the distance along
+  the chain and v the height across the link plates. `chain` in the same
+  file gives the two pitch circles, fitted to the link centres of the CAD
+  chain. The fitted chain is 0.83 m long, 52 links of 5/8 in. The texture
+  repeats 4 times round the chain, with no seam.
 
 ### Cockpit approximations
 
@@ -1854,7 +1901,7 @@ pivot, its node frame, its electrics value and its travel.
 | Dash colours | Black body, red e-stop cap, yellow e-stop base, metal switch, from IMG_2882 | The exports have only default greys |
 | Pedal travel | 18 deg for the accelerator and 8 deg for the brake, assumptions | Not measured |
 | E-stop travel | 6 mm, an assumption | Not measured |
-| Chain | Still. Above 1.0 m/s, one blurred material | Moves with the sprockets |
+| Chain | Still. Above 1.0 m/s, a texture of streaks along the chain | Moves with the sprockets |
 
 ### Checks in the game
 
@@ -1924,6 +1971,19 @@ In round 7 on 2026-12-10, with `smallgrid` and the game UI hidden:
   the blurred material came on between 0.79 m/s and 1.16 m/s of car
   speed. The rear wheels slip a little, so it can come on below 1.0 m/s.
   When the car coasted, it went off between 0.92 m/s and 0.71 m/s.
+- Round 8 (2026-12-11), against the round 7 build: the rear wing stays,
+  the front control arms and the rear links met their brackets through
+  their rod ends. Before, they ended 4 mm to 18 mm short.
+- At 1.6 m/s to 3 m/s, the rear rotor turned with the diff between two
+  frames 0.15 s apart. Before, it stood still. The rear caliper stayed
+  still.
+- Above 1 m/s, the chain showed dark streaks along its run. Before, it
+  was an even gold band that looked like a still chain.
+- A test in the test folder gave the chain blur material a texture
+  scroll (`"animFlags": 1`, `scrollDir`, `scrollSpeed`). The streaks
+  moved between frames, so material version 1.5 supports it. The mod does
+  not use it: the scroll speed does not follow the car, and its direction
+  was not checked.
 
 Not checked yet: the sound of the buzzer.
 

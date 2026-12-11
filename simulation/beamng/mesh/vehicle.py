@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from beamng.mesh import dae, gltf, livery
+from beamng.mesh import chain, dae, gltf, livery
 from beamng.paths import REPO
 
 VEHICLE_TO_BEAMNG = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
@@ -102,12 +102,17 @@ def prop_spec(spec, key):
     return spec[key]
 
 
-def convert_glb(path, mesh_name, frame, registry, crease_deg=DEFAULT_CREASE_DEG, align_spin=False, prop=None):
+def convert_glb(path, mesh_name, frame, registry, crease_deg=DEFAULT_CREASE_DEG, align_spin=False, prop=None,
+                uv_map=None):
     source = gltf.read_glb(path)
     if not source.primitives:
         raise gltf.GltfError(f"{Path(path).name} has no triangle meshes in its scene.")
     blocks = source.blocks
     offsets = np.cumsum([0] + [len(block.positions) for block in blocks])
+    if uv_map is not None:
+        # uv_map takes positions in the vehicle frame.
+        to_vehicle = VEHICLE_TO_BEAMNG.T @ frame
+        blocks = [gltf.VertexBlock(b.positions, b.normals, uv_map(b.positions @ to_vehicle.T)) for b in blocks]
     shift = np.zeros(3)
     if prop is not None:
         # The prop mesh is in its node frame, with the pivot at the origin.
@@ -220,6 +225,14 @@ def write_vehicle(out_root, vehicle, meshes, materials, textures, dae_name=None,
     return Result(vehicle, directory, len(meshes), triangles, len(materials), written)
 
 
+def uv_map(spec, entry):
+    if "uvs" not in entry:
+        return None
+    if entry["uvs"] != "chain":
+        raise ValueError(f"{entry['mesh']}: unknown uvs '{entry['uvs']}'. The only one is 'chain'.")
+    return lambda positions: chain.uvs(positions, spec["chain"])
+
+
 def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=DEFAULT_CREASE_DEG):
     spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     vehicle = spec["vehicle"]
@@ -243,7 +256,8 @@ def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=
         else:
             mesh, notes = convert_glb(source, entry["mesh"], FRAMES[input_up], registry, crease_deg,
                                       align_spin=entry.get("spin", False),
-                                      prop=prop_spec(spec, entry["prop"]) if "prop" in entry else None)
+                                      prop=prop_spec(spec, entry["prop"]) if "prop" in entry else None,
+                                      uv_map=uv_map(spec, entry))
         meshes.append(mesh)
         warnings += notes
     names = [mesh.name for mesh in meshes]

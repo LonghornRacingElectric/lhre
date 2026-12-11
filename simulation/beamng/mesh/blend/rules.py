@@ -7,8 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
+from beamng.mesh.blend.geometry import ATTACHED
+
 CORNERS = ("fl", "fr", "rl", "rr")
-MATCH_KEYS = ("name", "chain", "material", "collection")
+MATCH_KEYS = ("name", "chain", "inside", "material", "collection")
 DROP = "drop"
 SVN_PREFIX = "computa"
 
@@ -47,6 +49,7 @@ class Rules:
     by_part: list = field(default_factory=list)
     by_object: list = field(default_factory=list)
     cad: dict = field(default_factory=dict)
+    floating: list = field(default_factory=list)
 
     def group_for(self, template, corner):
         if "{corner}" not in template:
@@ -73,6 +76,8 @@ def object_fields(obj, key):
         return [obj["name"]]
     if key == "chain":
         return [obj["name"], *obj.get("parents", [])]
+    if key == "inside":
+        return list(obj.get("parents", []))
     if key == "material":
         return [m for m in obj.get("materials", []) if m]
     return list(obj.get("collections", []))
@@ -110,7 +115,7 @@ def compile_rule(raw, groups, aliases, index):
                 raw.get("decimate", True))
     if rule.detail <= 0:
         raise RulesError(f"rule {rid}: detail must be above 0")
-    if rule.group != DROP:
+    if rule.group not in (DROP, ATTACHED):
         for g in expand_group(rule.group, aliases):
             if g not in groups:
                 raise RulesError(f"rule {rid}: group '{g}' is not in the mesh template")
@@ -198,7 +203,23 @@ def load_rules(path, template, choices=None):
             raise RulesError(f"variant {name}: the cad groups {unknown} are not in the template")
     return Rules(rules, unmatched, aliases, set(excl.get("names", [])), set(excl.get("types", [])),
                  materials, frame, groups, hints, imports, replaces, compile_by_part(materials, groups, aliases),
-                 compile_by_object(materials, groups, aliases), cad)
+                 compile_by_object(materials, groups, aliases), cad, compile_floating(data.get("floating", [])))
+
+
+def compile_floating(raw):
+    # Groups of parts that may stand apart from the car, each with the reason. check_floating allows a group when
+    # one of its objects or their ancestors matches.
+    out = []
+    for i, f in enumerate(raw):
+        fid = f.get("id") or f"#{i}"
+        for key in ("id", "match", "reason"):
+            if not f.get(key):
+                raise RulesError(f"floating {fid}: '{key}' is missing")
+        try:
+            out.append((fid, re.compile(f["match"]), f["reason"]))
+        except re.error as e:
+            raise RulesError(f"floating {fid}: bad regex: {e}") from e
+    return out
 
 
 def compile_imports(raw, groups, aliases, materials):
@@ -505,6 +526,7 @@ def plan(inventory, rules, wheel_centres, budget):
         "materials": {t: {w: int(n) for w, n in sorted(v.items())} for t, v in sorted(summary.items())},
         "targets": targets,
         "cad": rules.cad,
+        "floating": [{"id": fid, "match": rx.pattern, "reason": why} for fid, rx, why in rules.floating],
     }
 
 

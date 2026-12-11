@@ -1,5 +1,10 @@
 import numpy as np
 
+# The build puts an object of this group in the group of the kept part that it touches, or drops it.
+ATTACHED = "@attached"
+TOUCH_M = 0.003  # two parts closer than this touch
+FAR_M = 0.05     # how far the build looks for the part nearest to a group that touches nothing
+
 
 def orientation(positions, triangles):
     # Signed volume about the centroid, and how far the surface is from closed (0 = closed).
@@ -42,3 +47,55 @@ def topology(positions, triangles, weld_m=1e-5):
     edge, run = edge.reshape(-1), run.reshape(-1)
     conflicts = np.unique(edge[(same_way[run] > 1) & (uses[edge] == 2)])
     return {"edges": int(len(uses)), "open": int((uses == 1).sum()), "conflicts": int(len(conflicts))}
+
+
+def near_boxes(boxes, i, pad, mask=None):
+    # The other boxes that come within pad of box i. boxes is (n, 2, 3): the low and high corners.
+    b = np.asarray(boxes, dtype=float)
+    hit = np.all(b[:, 0] <= b[i, 1] + pad, axis=1) & np.all(b[:, 1] >= b[i, 0] - pad, axis=1)
+    hit[i] = False
+    if mask is not None:
+        hit &= mask
+    return np.flatnonzero(hit)
+
+
+def clusters(boxes, touching, pad):
+    # Groups of parts that touch, largest first. touching(a, b) runs only for boxes within pad of each other, and
+    # not for two parts that a chain of other contacts already joins.
+    parent = list(range(len(boxes)))
+
+    def root(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for a in range(len(boxes)):
+        for b in near_boxes(boxes, a, pad):
+            if b > a and root(a) != root(b) and touching(a, int(b)):
+                parent[root(int(b))] = root(a)
+    found = {}
+    for a in range(len(boxes)):
+        found.setdefault(root(a), []).append(a)
+    return sorted(found.values(), key=lambda c: (-len(c), c[0]))
+
+
+def attach(boxes, fixed, distance, limit, rank=lambda j: 0):
+    # Each loose part (fixed is False) attaches to the part it lies within limit of: a fixed part, or a loose part
+    # that attached in an earlier pass, so that a nut on a bolt on a bracket attaches too. Of several, the lowest
+    # (rank, distance) wins. distance(i, j, limit) returns the gap, or infinity when it is larger than limit.
+    settled = np.asarray(fixed, dtype=bool).copy()
+    out = {}
+    while True:
+        found = {}
+        for i in np.flatnonzero(~settled):
+            best = None
+            for j in near_boxes(boxes, i, limit, settled):
+                d = distance(int(i), int(j), limit)
+                if d <= limit and (best is None or (rank(int(j)), d) < best[:2]):
+                    best = (rank(int(j)), d, int(j))
+            if best:
+                found[int(i)] = best[2]
+        if not found:
+            return out
+        out.update(found)
+        settled[list(found)] = True
