@@ -9,7 +9,7 @@ from PIL import Image
 from test_beamng_mesh import make_glb
 
 from beamng.generator import jbeam_doc
-from beamng.mesh import dae, livery, livery_art, vehicle
+from beamng.mesh import dae, livery, livery_art, tire, vehicle
 from beamng.mesh.__main__ import main as mesh_main
 
 RULES = Path(livery.__file__).parent / "blend" / "part_rules.json"
@@ -606,8 +606,9 @@ def test_the_committed_artwork_builds_the_comp_skin_without_fonts(monkeypatch):
     assert livery_art.art_folder(None, spec) == livery_art.ART_DIR
     used = {spec["panels"][n]["art"] for n in spec["skins"]["orion_comp"]["panels"] if spec["panels"][n].get("art")}
     used |= {e["file"] for edits in spec["skins"]["orion_comp"]["edits"].values() for e in edits if e["op"] == "image"}
-    # The folder holds what the build uses and its licence notice, nothing else.
-    assert {f.name for f in livery_art.ART_DIR.iterdir()} == used | {"LICENSE.md"}
+    # The folder holds what the build uses and its licence notice, nothing else. The wheel markings are the finish
+    # layer's (mesh/tire.py).
+    assert {f.name for f in livery_art.ART_DIR.iterdir()} == used | {"LICENSE.md", tire.ART.name}
     for name, panel in spec["panels"].items():
         if panel.get("art"):
             assert list(Image.open(livery_art.ART_DIR / panel["art"]).size) == panel["size_px"], name

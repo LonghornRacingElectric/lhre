@@ -266,6 +266,10 @@ def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=
     # Faces with a livery material get UV1, the UV set of the skins (livery/panels.json).
     meshes = [livery.add_mesh_uvs(mesh, registry.prefix, materials=set(registry.found)) for mesh in meshes]
     materials, textures = registry.materials()
+    # The game look of the materials: maps, clear coat, photo colours and the wheel markings (mesh/finish.json).
+    from beamng.mesh import finish
+    meshes, materials, textures = finish.apply(meshes, materials, textures, vehicle, registry.prefix,
+                                                 VEHICLE_TO_BEAMNG)
     # The screen material comes from the cockpit generator, which gives it the HTML texture.
     materials += [dae.DaeMaterial(name, (0.0, 0.0, 0.0, 1.0), 0.0, 0.3) for name, _ in screens]
     result = write_vehicle(out_root, vehicle, meshes, materials, textures, spec.get("dae"),

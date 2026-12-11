@@ -22,6 +22,9 @@ class DaeMaterial:
     alpha_mode: str = "OPAQUE"
     alpha_cutoff: float = 0.5
     texture_file: str | None = None
+    # Stage 0 fields that the finish layer sets (mesh/finish.py), and the files of its maps by stage field.
+    stage: dict | None = None
+    maps: dict | None = None
 
 
 @dataclass
@@ -240,6 +243,8 @@ def materials_json(materials, vehicle):
                  "version": 1.5}
         if m.texture_file:
             stage["baseColorMap"] = f"/vehicles/{vehicle}/{m.texture_file}"
+        stage.update(m.stage or {})
+        stage.update({key: f"/vehicles/{vehicle}/{file}" for key, file in (m.maps or {}).items()})
         if m.double_sided:
             entry["doubleSided"] = True
         if m.alpha_mode == "BLEND":

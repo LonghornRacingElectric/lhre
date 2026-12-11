@@ -20,3 +20,11 @@ Longhorn Racing Electric. The BeamNG skin build
 - `text_97.png` and `text_ut_austin.png`: the car number and the school
   name of the competition livery, drawn in the Impact typeface for the
   skin build.
+- `TIRE_RIM_MARKINGS.png`: the sidewall markings of the car's tires and
+  rims, unwrapped from the team's competition photo IMG_2858. They are
+  the Hoosier wordmark on the tire and the O.Z RACING, MAGNESIUM and
+  Formula Student print on the rim lip. Hoosier is a trademark of Hoosier
+  Racing Tire Corp. OZ and O.Z RACING are trademarks of OZ S.p.A. The
+  markings are there only to show the real tires and rims of Orion. The
+  mesh converter (`simulation/beamng/mesh/tire.py`) reads this file. The
+  skin build does not.

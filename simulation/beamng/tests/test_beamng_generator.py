@@ -173,7 +173,8 @@ def test_jbeam_references_only_existing_nodes(model, doc):
         groups.update([row["hubGroup"], row["group"]])
     for row, _ in _rows(doc["refNodes"]):
         assert set(row.values()) <= nodes
-    assert set(doc["camerasInternal"][-1][5:11]) <= nodes
+    driver = next(row for row in doc["camerasInternal"] if isinstance(row, list) and row[0] == "driver")
+    assert set(driver[5:11]) <= nodes
     assert set(doc["lhr_orion_aero"]["forceNodes:"]) <= nodes
     for row, _ in _rows(doc["triangles"]):
         assert set(row.values()) <= nodes

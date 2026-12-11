@@ -392,6 +392,8 @@ follows the nodes to infinity, and you see the map from below.
 | Brake torque | BobLib's 1500 N m limit, split by the brake bias: 630 N m front, 120 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
 | Driver camera | The eye of the driver model in computa's GLB: 0.83 m behind the front axle, 0.80 m high, 65 deg field of view, on six heavy payload and frame nodes | Not in `vehicle.yml` |
+| Roll hoop camera | On the hoop top node with an offset. The look comes from the closest chassis nodes, 3.6 deg off in yaw | The GoPro on its clamp |
+| Tire and rim markings | One texture from IMG_2858 on all four wheels, twice a turn | Moulded Hoosier letters and the OZ print |
 | Wheel meshes | Turned onto the axle | The CAD wheels have about 1.0 deg of camber. `vehicle.yml` has 0 deg |
 
 ### Data questions for vehicle modeling
@@ -1051,7 +1053,9 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   build bakes 8 by 8 squares to a 256 px PNG tile in the scratch folder.
   It projects the tile on each face along the nearest axis, at 36 mm a
   tile. Each square is then 4.5 mm, about the size on the rear wing in
-  the render. Each build makes the PNG again. Do not commit it.
+  the render. Each build makes the PNG again. Do not commit it. The
+  converter puts a twill in its place in the game (see
+  [Game finish](#game-finish)).
 - Closed parts get single-sided materials. The carbon skins are solids
   0.2 mm thick. A double-sided material also draws the inner face of a
   skin, 0.2 mm behind the outer face, and the game lights it with a
@@ -1157,6 +1161,60 @@ than before. The car DAE is 173 MB and has 24 materials. It was 270 MB
 before the weld, which merged the duplicate seam vertices. The car loads,
 rests and drives in the game.
 
+#### Game finish
+
+The part GLBs carry the colours of the render scene. `mesh/finish.py`
+changes the look of some materials in the game. It runs in the mesh
+converter after the meshes, so a change needs no Blender build. Its data
+is `mesh/finish.json`. Only lhr_orion builds take it. A double-sided twin
+(`<name>_2s`) takes the entry of its material.
+
+| Material | Finish | Source |
+| -------- | ------ | ------ |
+| `carbon` | 2x2 twill colour and normal maps, roughness 0.42, clear coat 0.85 with a roughness of 0.06 | IMG_2858 and IMG_2886 |
+| `aluminum` | Bare machined aluminium, linear colour 0.62, roughness 0.3 | The rockers and brackets in IMG_2880 |
+| `steel` | Plated steel, linear colour 0.5, roughness 0.35 | Bolts, rod ends and rotors |
+| `dark_metal` | Hard anodized grey, metallic 0.5, roughness 0.45 | The sprocket and the differential in IMG_2880 |
+| `tire` | Matte rubber, roughness 0.62, with the sidewall markings | IMG_2858 |
+| `rim` | Satin black paint, metallic 0.3, roughness 0.48, with the rim lip print | Every comp photo |
+
+- The frame keeps the Sable Purple of the scene.
+- The twill tile is the 36 mm box-projection tile of the carbon bake in
+  `part_rules.json`. It holds 16 tows each way, so a tow is 2.25 mm wide.
+  The tows in IMG_2886 are about 2.2 mm wide, as in a 3K tow. A 2x2 twill
+  repeats every 4 tows, so the tow count must be a multiple of 4.
+- The scene gives the OZ magnesium rims aluminium. The `remap` entry
+  moves the aluminium of the four wheel meshes to the `rim` material.
+  The uprights and rockers stay bare aluminium.
+- `mesh/tire.py` gives the tire and rim faces polar UVs about the axle.
+  The angle runs clockwise as seen from outside each wheel. The radius
+  gives the row of the texture. The sidewalls on both sides take the
+  markings. The tread, the shoulder and the bead take plain rubber. Only
+  the outer face of the rim lip takes the rim print.
+- `livery/orion_comp/TIRE_RIM_MARKINGS.png` holds the markings,
+  unwrapped from IMG_2858. It covers half a turn, at 0.1 deg a column and
+  0.25 mm a row from a radius of 205 mm. The real tire has two wordmarks
+  half a turn apart, so the texture repeats twice a turn. The Hoosier
+  letters get a normal map, because they are moulded. The rim print is
+  flat. Its licence notice is in the same folder.
+- The handwritten team marks in the photos, such as "comp" and
+  "FR-6 C/17", are not on the model.
+- `tests/test_beamng_finish.py` checks the twill, the sidewall texture,
+  the wheel UVs, the remap and the material JSON. It also checks that no
+  material has a roughness below 0.25, and that only the carbon has a
+  clear coat.
+
+On 2026-12-11 the finish loaded in the game with no material errors. We
+compared the same views before and after, in a high sun (time of day
+0.9) and with the right side of the car in its own shade (time of day
+0.79). The weave shows on the nose and the side panels under the gloss
+clear coat. The rockers are bright silver, the rims black, and the
+Hoosier wordmark and the OZ print read the right way round on all four
+wheels. Nothing looked like a mirror in either light. The markings
+stayed on the sidewall while the car rolled and while it circled at
+full lock at 19 m/s. They followed the bulge of the tire with no visible
+stretch.
+
 ### Livery skins
 
 The competition livery of Orion is a skin. It is the default paint when
@@ -1242,7 +1300,8 @@ the nosecone sides and the rear wing endplates, their sizes agree with
 the DXF cut files of the same panels to within 2 mm.
 
 `livery/orion_comp/` holds the artwork that the skin build uses: 20
-exports and 2 text images, 2.5 MB in all, with a licence notice. The
+exports, 2 text images and the wheel markings of
+[Game finish](#game-finish), with a licence notice. The
 exports have lossless PNG compression and no other change. The text
 images are in [Competition changes](#competition-changes). The repo has
 no other livery files, because the build does not use them. The
@@ -1709,6 +1768,46 @@ is `mesh/cockpit_meshes.json`.
 - `tests/test_beamng_camera.py` checks the eye, the mounts, the damping
   step and the names in the driver view extension, with both chassis
   variants.
+
+### Roll hoop and chase cameras
+
+- The onboard camera `onboard.rollhoop` is the team's GoPro on top of the
+  main hoop. A PnP fit of 6 car points in a frame of the 12/08 COTA
+  footage (GX010162 at 150 s) gives its pose. PnP (perspective-n-point)
+  solves a camera pose from known 3D points and their pixels. The points
+  are 3 dash screen corners, the e-stop knob and the two front damper
+  tops. The fit has 7.3 px RMS.
+- The GoPro is a HERO10 Black with the Linear lens. Its metadata gives a
+  focal length of 1409 px at 2704 x 1520 px. With that focal length, the
+  fit put the horizon 14% of the frame height too low in the game.
+  HyperSmooth crops the frame. 1550 px, 1.1 times the metadata value,
+  puts the horizon where the frame shows it. So the vertical field of
+  view is 52 deg.
+- The lens is at (-1.032, 0.009, 1.180) m in the vehicle frame. That is
+  26 mm behind and 84 mm above the hoop top node `f21c`. The camera looks
+  20.9 deg down and 9.7 deg to the left, with 1.5 deg of roll.
+- The camera rides on `f21c` with an offset, so it adds no node and
+  changes no physics. The game takes the look direction from two nodes
+  and the up direction from a third. The closest triple is `refu` to
+  `f12l`, with `f21c` up. Its errors are 0.4 deg of pitch, 3.6 deg of
+  yaw and 0.2 deg of roll. No triple of chassis nodes is closer.
+- The game puts "onboard." before the name of each `camerasInternal`
+  row, so the row is `rollhoop`. A row with numbers for x, y and z gets
+  a new node and beams. This row has none. Its node links go in an
+  options row before it, because inline options must come after all the
+  header columns.
+- The fit assumes that the car was level on level ground. A slope of the
+  car park or the pitch of the car adds about 1 deg of error.
+- The driver camera stays the first onboard camera.
+- The orbit camera centres 0.3 m ahead of the ref node, 3.2 m away. The
+  chase camera follows 3.0 m back, 18 deg down, with a 60 deg field of
+  view. In the game it looks over the rear wing at the road ahead. At
+  3.6 m and 10 deg down, the car was small in the view. At 2.8 m and
+  14 deg, the wing hid the road.
+- `tests/test_beamng_camera.py` checks that the roll hoop camera adds no
+  node, that it is within 1 cm, 1 deg of pitch and 4 deg of the fitted
+  pose, and that the orbit and chase targets sit near the middle of the
+  car.
 
 ### Dash
 

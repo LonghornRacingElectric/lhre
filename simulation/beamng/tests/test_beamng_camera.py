@@ -1,9 +1,11 @@
 import json
 import math
 
+import numpy as np
 import pytest
 
 from beamng.generator import build as b
+from beamng.generator import jbeam_doc
 from beamng.paths import VEHICLE
 
 JBEAM = f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"
@@ -23,8 +25,12 @@ def cams(model):
     return json.loads(model.files[JBEAM])[VEHICLE]["camerasInternal"]
 
 
+def driver_row(cams):
+    return next(row for row in cams if isinstance(row, list) and row[0] == "driver")
+
+
 def test_driver_camera_sits_at_the_eye_inside_the_helmet(cams):
-    row = cams[-1]
+    row = driver_row(cams)
     bx, by, bz = row[1:4]
     eye = (-by, bx, bz)
     assert all(lo < c < hi for c, lo, hi in zip(eye, HELMET_MIN, HELMET_MAX, strict=True)), eye
@@ -33,7 +39,7 @@ def test_driver_camera_sits_at_the_eye_inside_the_helmet(cams):
 
 
 def test_driver_camera_rides_on_heavy_nodes_mostly_behind_the_eye(model, cams):
-    mounts = cams[-1][5:11]
+    mounts = driver_row(cams)[5:11]
     assert len(set(mounts)) == 6 and set(mounts) <= model.nodes.keys()
     assert all(model.nodes[n].mass >= b.CAMERA_MOUNT_MIN_KG for n in mounts)
     behind = [n for n in mounts if model.nodes[n].pos[0] <= b.CAMERA_POSITION[0] + 0.05]
@@ -44,7 +50,7 @@ def test_camera_beams_stay_inside_the_explicit_step_and_the_frequency_cap(model,
     # 6 beams of 250 N s/m on a 0.25 kg camera node gave 3.0 m / dt, and the car blew up 1 s after spawn.
     beams = cams[4]
     k, c = beams["beamSpring"], beams["beamDamp"]
-    mounts = cams[-1][5:11]
+    mounts = driver_row(cams)[5:11]
     assert len(mounts) * c * b.PHYSICS_DT / b.CAMERA_WEIGHT <= 0.4
     assert math.sqrt(len(mounts) * k / b.CAMERA_WEIGHT) <= b.OMEGA_MAX
     load = b.node_spring_load(model.nodes, model.beams)
@@ -67,9 +73,87 @@ def test_driver_model_is_hidden_only_in_the_driver_camera(model):
     meshes = json.loads((b.BEAMNG / "mesh" / "meshes.json").read_text(encoding="utf-8"))["meshes"]
     driver = next(m["mesh"] for m in meshes if m["source"] == "driver.glb")
     assert f'local MESH = "{driver}"' in view
-    camera = json.loads(model.files[JBEAM])[VEHICLE]["camerasInternal"][-1][0]
+    camera = driver_row(json.loads(model.files[JBEAM])[VEHICLE]["camerasInternal"])[0]
     assert f'local CAMERA = "{camera}"' in view
     assert "setMeshHiddenInRenderView(MESH, PLAYER, value)" in view
     assert 'getJBeamFilename() ~= "lhr_orion"' in view and VEHICLE == "lhr_orion"
     rtd = model.files["lua/vehicle/controller/lhr_orion_cockpit/rtd.lua"]
     assert "extensions.load('lhr_orion/driver_view')" in rtd
+
+
+# The GoPro pose solved from GX010162 at 150 s (12/08 COTA): a PnP fit of six car points, 7.3 px RMS, with the focal
+# length that puts the horizon where the frame shows it (1550 px at 2704 x 1520, the Linear lens after the HyperSmooth
+# crop). Vehicle frame: x forward, y left, z up, in m.
+GOPRO_POS = (-1.032, 0.009, 1.180)
+GOPRO_FWD = (0.921, 0.157, -0.356)
+GOPRO_UP = (0.346, 0.087, 0.934)
+GOPRO_VFOV_DEG = 52.2
+
+
+def unit(v):
+    v = np.asarray(v, float)
+    return v / np.linalg.norm(v)
+
+
+def deg(a, b):
+    return math.degrees(math.acos(np.clip(unit(a) @ unit(b), -1.0, 1.0)))
+
+
+def roll_hoop(cams):
+    row = next(r for r in cams if isinstance(r, list) and r[0] == jbeam_doc.ROLL_HOOP_CAMERA["name"])
+    options = cams[cams.index(row) - 1]
+    return row, options
+
+
+def camera_frame(model, options):
+    """Position, look and up of the camera as the game's onboard camera works them out from its nodes."""
+    pos = {k: model.nodes[options[k]].pos for k in ("idCam:", "idBack:", "idRef:", "idUp:")}
+    look = unit(pos["idRef:"] - pos["idBack:"])
+    right = unit(np.cross(look, pos["idUp:"] - pos["idRef:"]))  # the game calls it camLeft
+    up = unit(np.cross(right, look))
+    off = options["offset"]
+    eye = pos["idCam:"] + look * off["x"] - right * off["y"] + up * off["z"]
+    return eye, look, up
+
+
+def test_roll_hoop_camera_adds_no_node(cams):
+    row, options = roll_hoop(cams)
+    # A row with numbers for x, y and z makes the game add a node and beams. This one rides on idCam.
+    assert not any(isinstance(v, (int, float)) for v in row[1:4])
+    assert isinstance(options, dict) and not any(k.startswith("id") and k[2:3].isdigit() for k in options)
+
+
+def test_roll_hoop_camera_matches_the_gopro_pose(model, cams):
+    row, options = roll_hoop(cams)
+    assert set(options[k] for k in ("idCam:", "idBack:", "idRef:", "idUp:")) <= model.nodes.keys()
+    eye, look, up = camera_frame(model, options)
+    assert np.linalg.norm(eye - GOPRO_POS) < 0.01
+    assert deg(look, GOPRO_FWD) < 4.0
+    # Pitch matters most: it sets the horizon.
+    assert abs(math.degrees(math.asin(-look[2])) - math.degrees(math.asin(-GOPRO_FWD[2]))) < 1.0
+    assert deg(up, GOPRO_UP) < 4.0
+    # BeamNG's fov is the vertical one.
+    assert abs(row[4] - GOPRO_VFOV_DEG) < 1.0
+    # The camera is on the main hoop, above the helmet.
+    assert eye[2] > HELMET_MAX[2] + 0.15
+
+
+def test_driver_camera_stays_the_first_onboard_camera(cams):
+    rows = [r for r in cams if isinstance(r, list) and r[0] != "type"]
+    assert rows[0][0] == "driver"
+    assert [r[0] for r in rows] == ["driver", jbeam_doc.ROLL_HOOP_CAMERA["name"]]
+
+
+def test_orbit_and_chase_cameras_frame_the_whole_car(model):
+    doc = json.loads(model.files[JBEAM])[VEHICLE]
+    xs = [n.pos[0] for n in model.nodes.values()]
+    ref = model.nodes["ref"].pos
+    for name in ("cameraExternal", "cameraChase"):
+        cam = doc[name]
+        # The offset's y points to the rear of the car, so the target is ahead of the ref node.
+        target_x = ref[0] - cam["offset"]["y"]
+        assert min(xs) < target_x < max(xs), name
+        assert abs(target_x - (min(xs) + max(xs)) / 2) < 0.4, name
+        # Closer than a road car, and the minimum keeps the camera outside the body.
+        assert cam["distanceMin"] < cam["distance"] < 4.8, name
+        assert cam["distanceMin"] > (max(xs) - min(xs)) / 2, name

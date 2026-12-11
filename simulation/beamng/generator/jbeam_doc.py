@@ -387,6 +387,31 @@ def _triangles(nodes, frame_names, shell=()):
     return rows + sorted(out) + [list(t) for t in shell]
 
 
+# The orbit camera centres 0.3 m ahead of the ref node, near the middle of the 2.9 m car, and orbits closer than
+# for a road car. The offset's y points to the rear. The chase camera looks over the rear wing at the road ahead: at
+# 3.6 m and 10 deg down the car was small in the view, and at 2.8 m and 14 deg the wing hid the road.
+EXTERNAL_CAMERA = {"distance": 3.2, "distanceMin": 1.6, "offset": {"x": 0, "y": -0.3, "z": 0.35}, "fov": 65}
+CHASE_CAMERA = {"distance": 3.0, "distanceMin": 1.6, "defaultRotation": {"x": 0, "y": -18, "z": 0},
+                "offset": {"x": 0, "y": -0.3, "z": 0.6}, "fov": 60}
+# The team's GoPro on top of the main hoop, solved from a frame of the 12/08 COTA footage (GX010162 at 150 s): 26 mm
+# behind and 84 mm above the hoop top node f21c, 20.9 deg down, 9.7 deg to the left. The Linear lens has 1409 px of
+# focal length at 2704 x 1520 by its metadata, but HyperSmooth crops the frame by about 1.1 times. 1550 px puts the
+# horizon where the frame shows it, so the vertical field of view is 52 deg. The camera rides on chassis nodes and
+# adds no node. The look runs from refu to f12l and the up direction comes from f21c: the closest node triple, within
+# 0.4 deg of pitch, 3.6 deg of yaw and 0.2 deg of roll. The offset is along that look, left and up, in m.
+# The game names it "onboard.rollhoop": it puts "onboard." before the name of each camerasInternal row.
+ROLL_HOOP_CAMERA = {"name": "rollhoop", "fov": 52, "idCam:": "f21c", "idBack:": "refu", "idRef:": "f12l",
+                    "idUp:": "f21c", "offset": {"x": -0.0513, "y": 0.0128, "z": 0.0705}, "isInside": False}
+
+
+def roll_hoop_camera():
+    """Rows of camerasInternal for the roll hoop camera. A row with no number for x, y and z gets no new node in the
+    game: it rides on idCam. Row options must come after all the header columns, so the node links go in an
+    options row before it."""
+    options = {k: v for k, v in ROLL_HOOP_CAMERA.items() if k not in ("name", "fov")}
+    return [options, [ROLL_HOOP_CAMERA["name"], "", "", "", ROLL_HOOP_CAMERA["fov"]]]
+
+
 def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
     pt, pt_info = _powertrain(car, nodes, derived)
     derived["powertrain"] = pt_info
@@ -400,14 +425,14 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         "slots": _slots(skin),
         "variables": _variables(),
         "refNodes": [["ref:", "back:", "left:", "up:"], ["ref", "refb", "refl", "refu"]],
-        "cameraExternal": {"distance": 4.0, "distanceMin": 2.0, "offset": {"x": 0, "y": 0, "z": 0.45}, "fov": 65},
-        "cameraChase": {"distance": 4.0, "distanceMin": 2.0, "defaultRotation": {"x": 0, "y": -12, "z": 0},
-                        "offset": {"x": 0, "y": 0, "z": 0.8}, "fov": 65},
+        "cameraExternal": EXTERNAL_CAMERA,
+        "cameraChase": CHASE_CAMERA,
         "camerasInternal": [
             ["type", "x", "y", "z", "fov", "id1:", "id2:", "id3:", "id4:", "id5:", "id6:"],
             {"nodeWeight": b.CAMERA_WEIGHT}, {"selfCollision": False}, {"collision": False},
             {"beamSpring": b.CAMERA_BEAM_SPRING, "beamDamp": round(b.camera_beam_damp(), 3)},
             ["driver", *pos(b.CAMERA_POSITION), b.CAMERA_FOV, *cam_mounts, {"isInside": True}],
+            *roll_hoop_camera(),
         ],
         "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}],
                        *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else []),
