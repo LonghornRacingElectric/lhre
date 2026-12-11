@@ -410,15 +410,17 @@ def _triangles(nodes, frame_names, shell=()):
 EXTERNAL_CAMERA = {"distance": 3.2, "distanceMin": 1.6, "offset": {"x": 0, "y": -0.3, "z": 0.35}, "fov": 65}
 CHASE_CAMERA = {"distance": 3.0, "distanceMin": 1.6, "defaultRotation": {"x": 0, "y": -18, "z": 0},
                 "offset": {"x": 0, "y": -0.3, "z": 0.6}, "fov": 60}
-# The team's GoPro on top of the main hoop, solved from a frame of the 12/08 COTA footage (GX010162 at 150 s): 26 mm
-# behind and 84 mm above the hoop top node f21c, 20.9 deg down, 9.7 deg to the left. The Linear lens has 1409 px of
-# focal length at 2704 x 1520 by its metadata, but HyperSmooth crops the frame by about 1.1 times. 1550 px puts the
-# horizon where the frame shows it, so the vertical field of view is 52 deg. The camera rides on chassis nodes and
-# adds no node. The look runs from refu to f12l and the up direction comes from f21c: the closest node triple, within
-# 0.4 deg of pitch, 3.6 deg of yaw and 0.2 deg of roll. The offset is along that look, left and up, in m.
+# The team's GoPro on top of the main hoop, solved from the parked frame of the 12/08 COTA footage (GX010162 at
+# 100 s): 35 mm left of the centreline and 112 mm above the hoop top node f21c, 21.5 deg down and straight ahead.
+# A frame in a corner gives a wrong pose: HyperSmooth lags the car's turn and shifts the image, by 7 deg at 150 s.
+# The Linear lens has 1409 px of focal length at 2704 x 1520 by its metadata, but HyperSmooth crops the frame by
+# about 1.1 times. 1550 px puts the horizon where the frame shows it, so the vertical field of view is 52 deg.
+# The camera rides on chassis nodes and adds no node. The look runs from the frame tab ufi_rl to f13l and the up
+# direction comes from the tab spr_fl: the closest triple, within 1.2 deg of pitch, 1.1 deg of yaw and 0.3 deg of
+# roll. The offset is along that look, left and up, in m.
 # The game names it "onboard.rollhoop": it puts "onboard." before the name of each camerasInternal row.
-ROLL_HOOP_CAMERA = {"name": "rollhoop", "fov": 52, "idCam:": "f21c", "idBack:": "refu", "idRef:": "f12l",
-                    "idUp:": "f21c", "offset": {"x": -0.0513, "y": 0.0128, "z": 0.0705}, "isInside": False}
+ROLL_HOOP_CAMERA = {"name": "rollhoop", "fov": 52, "idCam:": "f21c", "idBack:": "ufi_rl", "idRef:": "f13l",
+                    "idUp:": "spr_fl", "offset": {"x": -0.0486, "y": 0.0306, "z": 0.1022}, "isInside": False}
 
 
 def roll_hoop_camera():

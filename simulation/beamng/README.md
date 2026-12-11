@@ -401,7 +401,7 @@ follows the nodes to infinity, and you see the map from below.
 | Brake torque | BobLib's 1500 N m limit, split by the brake bias: 630 N m front, 120 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
 | Driver camera | The eye of the driver model in computa's GLB: 0.83 m behind the front axle, 0.80 m high, 65 deg field of view, on six heavy payload and frame nodes | Not in `vehicle.yml` |
-| Roll hoop camera | On the hoop top node with an offset. The look comes from the closest chassis nodes, 3.6 deg off in yaw | The GoPro on its clamp |
+| Roll hoop camera | On the hoop top node with an offset. The look comes from the closest chassis nodes, 1.2 deg off in pitch and 1.1 deg in yaw | The GoPro on its clamp, with HyperSmooth |
 | Tire and rim markings | One texture from IMG_2858 on all four wheels, twice a turn | Moulded Hoosier letters and the OZ print |
 | Wheel meshes | Turned onto the axle | The CAD wheels have about 1.0 deg of camber. `vehicle.yml` has 0 deg |
 
@@ -1878,32 +1878,54 @@ is `mesh/cockpit_meshes.json`.
 ### Roll hoop and chase cameras
 
 - The onboard camera `onboard.rollhoop` is the team's GoPro on top of the
-  main hoop. A PnP fit of 6 car points in a frame of the 12/08 COTA
-  footage (GX010162 at 150 s) gives its pose. PnP (perspective-n-point)
-  solves a camera pose from known 3D points and their pixels. The points
-  are 3 dash screen corners, the e-stop knob and the two front damper
-  tops. The fit has 7.3 px RMS.
+  main hoop. A PnP fit of 7 car points in the parked frame of the 12/08
+  COTA footage (GX010162 at 100 s) gives its pose. PnP
+  (perspective-n-point) solves a camera pose from known 3D points and
+  their pixels. The points are the 4 dash screen corners, the e-stop knob
+  and the two front damper tops. The fit has 3.9 px RMS.
+- Use a frame with the car at rest. HyperSmooth stabilises the image
+  against the car's motion and lags in a turn. At 150 s the car turned
+  right at 0.88 rad/s, and the image moved by about 190 px, about 7 deg.
+  A fit of that frame gave 9.7 deg of yaw. The parked frame gives 0.1 deg.
 - The GoPro is a HERO10 Black with the Linear lens. Its metadata gives a
   focal length of 1409 px at 2704 x 1520 px. With that focal length, the
   fit put the horizon 14% of the frame height too low in the game.
   HyperSmooth crops the frame. 1550 px, 1.1 times the metadata value,
-  puts the horizon where the frame shows it. So the vertical field of
-  view is 52 deg.
-- The lens is at (-1.032, 0.009, 1.180) m in the vehicle frame. That is
-  26 mm behind and 84 mm above the hoop top node `f21c`. The camera looks
-  20.9 deg down and 9.7 deg to the left, with 1.5 deg of roll.
+  puts the horizon where the frame shows it, in the frames at 100 s and
+  at 150 s. So the vertical field of view is 52 deg.
+- The lens is at (-1.012, 0.035, 1.208) m in the vehicle frame. That is
+  35 mm left of the centreline and 112 mm above the hoop top node `f21c`.
+  The camera looks 21.5 deg down and straight ahead (0.1 deg), with
+  1.8 deg of roll.
 - The camera rides on `f21c` with an offset, so it adds no node and
   changes no physics. The game takes the look direction from two nodes
-  and the up direction from a third. The closest triple is `refu` to
-  `f12l`, with `f21c` up. Its errors are 0.4 deg of pitch, 3.6 deg of
-  yaw and 0.2 deg of roll. No triple of chassis nodes is closer.
+  and the up direction from a third. The closest triple of chassis nodes
+  in both chassis variants is the frame tab `ufi_rl` (the upper front
+  pickup of the rear left wishbone) to the frame node `f13l`, with the
+  spring pickup tab `spr_fl` up. Its errors are 1.2 deg of pitch,
+  1.1 deg of yaw and 0.3 deg of roll. All three are chassis nodes with
+  stiff beams to the frame, not suspension nodes.
 - The game puts "onboard." before the name of each `camerasInternal`
   row, so the row is `rollhoop`. A row with numbers for x, y and z gets
   a new node and beams. This row has none. Its node links go in an
   options row before it, because inline options must come after all the
   header columns.
 - The fit assumes that the car was level on level ground. A slope of the
-  car park or the pitch of the car adds about 1 deg of error.
+  car park adds about 1 deg of error. Part of the 1.8 deg of roll may be
+  a cross slope where the car stood.
+- On 2026-12-11 we compared six GoPro frames with `onboard.rollhoop`
+  in the Drive day config, at matched speed, ax and ay: parked, a
+  straight, a hard left and a hard right at about 10.5 m/s^2, braking at
+  about -8 m/s^2 and throttle out of a corner. Parked, the game cockpit
+  sits 15 px right of and 21 px above the GoPro cockpit in a 1280 x 720
+  frame. That is 1.2 deg and 1.6 deg, about the error of the node triple.
+  In the GoPro frames, HyperSmooth moves the cockpit by up to 97 px in the
+  corners and under braking. In the game the cockpit does not move,
+  because the game camera has no stabilisation.
+- The three camera nodes stay fixed to the chassis. A drop of the car
+  from 0.3 m turned the look direction by at most 0.09 deg and the up
+  direction by 0.16 deg against the ref nodes. A hard turn and a stop
+  turned them by 0.03 deg and 0.07 deg.
 - The driver camera stays the first onboard camera.
 - The `lhr_orion_rollhoop_camera` slot ("Roll Hoop Camera") holds the
   GoPro itself, the part `lhr_orion_gopro`. It is empty by default.
@@ -1919,10 +1941,7 @@ is `mesh/cockpit_meshes.json`.
   real camera and mount weigh about 0.15 kg.
 - On 2026-12-11 the game showed the GoPro on the hoop in Drive day and
   no GoPro in the default config. The roll hoop camera did not see the
-  GoPro body. The free camera at the fitted pose matched the COTA frame:
-  the nose, the dash, the front tires and the horizon line up. The
-  onboard camera shows the same view, turned by the 3.6 deg of yaw of
-  its node triple.
+  GoPro body.
 - The orbit camera centres 0.3 m ahead of the ref node, 3.2 m away. The
   chase camera follows 3.0 m back, 18 deg down, with a 60 deg field of
   view. In the game it looks over the rear wing at the road ahead. At
@@ -1932,9 +1951,9 @@ is `mesh/cockpit_meshes.json`.
   slot and the configs. It also checks that no GoPro vertex is in the
   view of the roll hoop camera.
 - `tests/test_beamng_camera.py` checks that the roll hoop camera adds no
-  node, that it is within 1 cm, 1 deg of pitch and 4 deg of the fitted
-  pose, and that the orbit and chase targets sit near the middle of the
-  car.
+  node, that it is within 1 cm, 1.5 deg of pitch, 1.5 deg of yaw and
+  2 deg of the fitted pose, and that the orbit and chase targets sit near
+  the middle of the car.
 
 ### Dash
 

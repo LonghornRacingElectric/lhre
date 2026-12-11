@@ -6,21 +6,21 @@
   "materials_file": "lhr_orion_gopro.materials.json",
   "pose": {
     "lens_m": [
-      -1.0317,
-      0.0092,
-      1.1799
+      -1.0118,
+      0.0346,
+      1.2082
     ],
     "forward": [
-      0.9213,
-      0.1566,
-      -0.356
+      0.9302,
+      0.0016,
+      -0.367
     ],
     "up": [
-      0.3463,
-      0.0866,
-      0.9341
+      0.3667,
+      0.0353,
+      0.9297
     ],
-    "source": "PnP fit of six car points in GX010162 at 150 s (12/08 COTA), with the 1550 px focal length that puts the horizon where the frame shows it. The roll hoop camera in generator/jbeam_doc.py uses the same pose."
+    "source": "PnP fit of seven car points in the parked frame of GX010162 at 100 s (12/08 COTA), 3.9 px RMS, with the 1550 px focal length that puts the horizon where the frame shows it. A frame in a corner is no use for the pose, because HyperSmooth shifts the image. The roll hoop camera in generator/jbeam_doc.py uses the same pose."
   },
   "body_mm": [
     71.8,

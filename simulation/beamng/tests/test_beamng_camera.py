@@ -81,12 +81,12 @@ def test_driver_model_is_hidden_only_in_the_driver_camera(model):
     assert "extensions.load('lhr_orion/driver_view')" in rtd
 
 
-# The GoPro pose solved from GX010162 at 150 s (12/08 COTA): a PnP fit of six car points, 7.3 px RMS, with the focal
-# length that puts the horizon where the frame shows it (1550 px at 2704 x 1520, the Linear lens after the HyperSmooth
-# crop). Vehicle frame: x forward, y left, z up, in m.
-GOPRO_POS = (-1.032, 0.009, 1.180)
-GOPRO_FWD = (0.921, 0.157, -0.356)
-GOPRO_UP = (0.346, 0.087, 0.934)
+# The GoPro pose solved from the parked frame of GX010162 at 100 s (12/08 COTA): a PnP fit of seven car points, 3.9 px
+# RMS, with the focal length that puts the horizon where the frame shows it (1550 px at 2704 x 1520, the Linear lens
+# after the HyperSmooth crop). Vehicle frame: x forward, y left, z up, in m.
+GOPRO_POS = (-1.0118, 0.0346, 1.2082)
+GOPRO_FWD = (0.9302, 0.0016, -0.367)
+GOPRO_UP = (0.3667, 0.0353, 0.9297)
 GOPRO_VFOV_DEG = 52.2
 
 
@@ -128,10 +128,11 @@ def test_roll_hoop_camera_matches_the_gopro_pose(model, cams):
     assert set(options[k] for k in ("idCam:", "idBack:", "idRef:", "idUp:")) <= model.nodes.keys()
     eye, look, up = camera_frame(model, options)
     assert np.linalg.norm(eye - GOPRO_POS) < 0.01
-    assert deg(look, GOPRO_FWD) < 4.0
-    # Pitch matters most: it sets the horizon.
-    assert abs(math.degrees(math.asin(-look[2])) - math.degrees(math.asin(-GOPRO_FWD[2]))) < 1.0
-    assert deg(up, GOPRO_UP) < 4.0
+    assert deg(look, GOPRO_FWD) < 2.0
+    # The horizon shows a pitch error, and the car's position in the view shows a yaw error.
+    assert abs(math.degrees(math.asin(-look[2])) - math.degrees(math.asin(-GOPRO_FWD[2]))) < 1.5
+    assert abs(math.degrees(math.atan2(look[1], look[0]) - math.atan2(GOPRO_FWD[1], GOPRO_FWD[0]))) < 1.5
+    assert deg(up, GOPRO_UP) < 2.0
     # BeamNG's fov is the vertical one.
     assert abs(row[4] - GOPRO_VFOV_DEG) < 1.0
     # The camera is on the main hoop, above the helmet.
