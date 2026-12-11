@@ -389,14 +389,18 @@ def _solve_payload(car, nodes, wheel_points, pickup_weight, groups):
                      else n.mass) for n in chassis}
     fixed_moment = sum(n.mass * n.pos for n in nodes.values())
     fixed_moment = fixed_moment + sum(_wheel_mass() * w for w in wheel_points)
-    # Mass moved from the sprung body into the uprights leaves the total mass and CG as they were.
-    box_mass = sd_mass - sum(base.values()) - 2 * sum(UPRIGHT_EXTRA_KG.values())
+    # Mass moved from the sprung body into the uprights. The box gives up that mass, and the sprung body with the
+    # moved mass still in it keeps the vehicle.yml mass, CG and inertia. So the whole car keeps them too.
+    moved = [(UPRIGHT_EXTRA_KG[axle] * f, nodes[f"{k}_{c}"].pos)
+             for c, (axle, _) in CORNERS.items() for k, f in UPRIGHT_SHARE[axle].items()]
+    box_mass = sd_mass - sum(base.values()) - sum(m for m, _ in moved)
     if box_mass <= 0:
         raise ValueError("the frame and the pickups take more than the sprung mass")
     box_cg = (total_mass * total_cg - fixed_moment) / box_mass
-    chassis_cg = (box_mass * box_cg + sum(base[n.name] * n.pos for n in chassis)) / sd_mass
+    chassis_cg = (box_mass * box_cg + sum(base[n.name] * n.pos for n in chassis) + sum(m * q for m, q in moved)) / sd_mass
     s_target = _second_moment(sd_inertia)
     s_rem = s_target - sum(base[n.name] * np.outer(n.pos - chassis_cg, n.pos - chassis_cg) for n in chassis)
+    s_rem = s_rem - sum(m * np.outer(q - chassis_cg, q - chassis_cg) for m, q in moved)
     d = box_cg - chassis_cg
     s_box = s_rem - box_mass * np.outer(d, d)
     vals, vecs = np.linalg.eigh(s_box)

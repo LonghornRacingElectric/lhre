@@ -1023,6 +1023,22 @@ def test_mass_moved_into_the_uprights_keeps_the_total_mass_and_cg(monkeypatch):
     assert statics.steer_compliance(heavy, "fl") < 0.9 * statics.steer_compliance(base, "fl")
 
 
+def _whole_car_second_moment(model):
+    wheel = model.derived["wheel_mass"]
+    points = [(n.mass, n.pos) for n in model.nodes.values()] + [(wheel, w) for w in _wheel_points(model.car)]
+    mass = sum(m for m, _ in points)
+    cg = sum(m * p for m, p in points) / mass
+    return sum(m * np.outer(p - cg, p - cg) for m, p in points)
+
+
+def test_mass_moved_into_the_uprights_keeps_the_whole_car_inertia(monkeypatch):
+    # The box gives up the moved mass with its second moment, so yaw, roll and pitch inertia do not change.
+    base = _whole_car_second_moment(b.build(with_meshes=False))
+    monkeypatch.setattr(b, "UPRIGHT_EXTRA_KG", {"front": 1.0, "rear": 1.0})
+    heavy = _whole_car_second_moment(b.build(with_meshes=False))
+    assert np.allclose(heavy, base, atol=1e-6 * np.abs(base).max())
+
+
 def test_drive_logger_is_a_controller_with_its_own_key_files(doc, model):
     assert [jbeam_doc.LOGGER_CONTROLLER, {"name": jbeam_doc.LOGGER_NAME}] in doc["controller"]
     section = doc[jbeam_doc.LOGGER_NAME]
