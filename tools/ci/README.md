@@ -144,7 +144,7 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
-| `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files and the root `mkdocs.yml` |
+| `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files, files in the root `docs/` and the root `mkdocs.yml` |
 | `telemetry` | Telemetry | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
@@ -172,6 +172,11 @@ viewer's own job (and Docs for its Markdown). Python there still counts
 for Bazel, because `//apps/telemetry/analysis:analysis_lib` globs
 `**/*.py` and so takes in `get_schema.py`, and so does a `BUILD` or `.bzl`
 file, which would change the package.
+
+The root `docs/` has no Bazel package, and no target reads a file in it.
+So an ADR or a repo-wide page alone runs only Docs, not the two Bazel
+jobs. A `BUILD` or `.bzl` file there still runs Bazel, because it would
+make a package. A `docs/` folder deeper in the tree is not affected.
 
 A change to `ci.yml` or `changes.py` itself runs every area, so the PR
 that changes what runs shows the full result. So do weekly and manual

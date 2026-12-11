@@ -40,6 +40,12 @@ _BAZEL_AREAS = {"bazel", "telemetry"}
 # add a nav line there, so that line alone must not run the Bazel jobs.
 _OUTSIDE_BAZEL = re.compile(r"(autonomy|simulation)/|mkdocs\.yml$")
 
+# The root docs/ has no Bazel package, and no target globs or names a file
+# in it. An ADR or a repo-wide page alone ran both Bazel legs. A BUILD or
+# .bzl file there would make a package, so it still counts.
+_DOCS = "docs/"
+_BAZEL_FILE = re.compile(r".*(/BUILD|/BUILD\.bazel|\.bzl)$")
+
 _VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
 # Inside the viewer, Bazel still reads Python (//apps/telemetry/analysis:
 # analysis_lib globs **/*.py, which takes in get_schema.py) and would read
@@ -52,12 +58,17 @@ def viewer_only(path):
     return path.startswith(_VIEWER) and not _VIEWER_BAZEL_INPUT.match(path)
 
 
+def docs_only(path):
+    """True for a file under the root docs/ that no Bazel target reads."""
+    return path.startswith(_DOCS) and not _BAZEL_FILE.match(path)
+
+
 def classify(paths, event, everything=False):
     """Returns {area: bool}. `event` is the GitHub event name."""
     paths = [p for p in paths if p]
     # No list means the API answer was odd, not that nothing changed.
     everything = everything or not paths or event not in PATH_GATED_EVENTS
-    bazel_paths = [p for p in paths if not viewer_only(p)]
+    bazel_paths = [p for p in paths if not viewer_only(p) and not docs_only(p)]
     out = {"bazel": everything or any(not _OUTSIDE_BAZEL.match(p) for p in bazel_paths)}
     for area, pattern in AREAS.items():
         regex = re.compile(f"(?:{pattern}|{_SELF})")
