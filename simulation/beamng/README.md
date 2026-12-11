@@ -499,6 +499,29 @@ python -m beamng.drive step-steer --backend beamngpy --home <BeamNG.tech folder>
   backend with a fake BeamNGpy, as it drives the MCP backend with a fake
   transport.
 
+Checks against BeamNG.drive, with the same mod on `smallgrid` (round 7):
+
+- **Repeatability.** Two runs of the same maneuver in stepped mode give
+  bit-identical CSVs and drive logs. We checked the step steer and the
+  full-trigger gamepad corner at 15 m/s. Each run takes about 20 s.
+  BeamNG.drive runs of the same model differ a little from run to run.
+- **The same results.** The 0 to 60 km/h time is 1.454 s (BeamNG.drive:
+  1.471 s). The steady-state ay max, the handwheel and sideslip
+  gradients, the step steer gains, the pitch and accelerations at the
+  trigger and the abuse results are inside the spread of three BeamNG.drive
+  runs. The tire rig gives the same fit as on BeamNG.drive.
+- **The graphics frame rate changes the results.** The vehicle input
+  path updates once in each graphics frame. Our unattended BeamNG.drive
+  runs ran at about 30 frames per second, which is likely the game's
+  background frame limit. BeamNG.tech steps at 100. The 15 m/s
+  understeer gradient is -1.07 deg/g on BeamNG.tech and -1.49 to
+  -1.52 deg/g on BeamNG.drive. The yaw rise time is 69 ms against 57 ms.
+  On BeamNG.tech at 40, 100 and 200 steps per second, the understeer
+  gradient is -1.35, -1.07 and -0.98 deg/g, and the yaw rise time is 64,
+  69 and 73 ms. So results from BeamNG.drive depend on how fast the
+  window draws. This is probably also the cause of the run-to-run spread
+  of the road-wheel understeer gradient.
+
 ### Maneuver sources
 
 The maneuvers read their speeds, steer amplitudes and timing from BobSim's
@@ -2454,7 +2477,8 @@ Options for Gray:
    jump larger.
 2. Move mass from the sprung body into the uprights, so the upright beams
    can be stiffer. In round 5, 1 kg in each upright made the steering 15%
-   to 22% stiffer in statics.
+   to 22% stiffer in statics. Round 7 tried it. It does not help on
+   balance. See [Upright mass](#upright-mass).
 3. A torque rate limit in the VCU model, if Orion's VCU has one. We did
    not add one, because the real VCU must give its value.
 
@@ -2587,6 +2611,61 @@ fell to 0.113 rad/s (drive: 0.103). The speed 3 s after the trigger was
 31.2 m/s (drive: 31.4), and the inside front load fell to 37 N (drive:
 40 N).
 
+## Round 7 results
+
+Round 7 moves the physics checks to BeamNG.tech (see
+[BeamNG.tech backend](#beamngtech-backend)) and works on the tire. It
+first tried option 2 of [The front at the trigger](#the-front-at-the-trigger).
+
+### Upright mass
+
+`UPRIGHT_EXTRA_KG` moves mass from the payload box into the upright nodes
+of each corner, so that the stiffness budget lets the upright beams and
+the tie-rod hydro be stiffer. The generator now keeps the mass, CG and
+inertia of the whole car exact when it moves mass: the box gives up the
+moved mass and its second moment.
+`test_mass_moved_into_the_uprights_keeps_the_whole_car_inertia` checks
+this. The cost is a narrower box:
+
+| Moved mass | Box half-width (m) | Core torsion (kN m/rad) | Front steer compliance (mdeg/(N m)) |
+| --- | ---: | ---: | ---: |
+| None | 0.105 | 186 | 52.8 |
+| 1 kg in each front upright | 0.086 | 174 | 45.1 |
+| 1 kg in each upright | 0.061 | 166 | 45.4 |
+
+The `frame` variant cannot take 1 kg in every upright, because its
+payload second moment would be negative.
+
+We ran the abuse suite, the steady state and the step steer at 15 m/s on
+BeamNG.drive, and the trigger corners again on BeamNG.tech. Three
+BeamNG.drive runs of the model without moved mass give the spread.
+
+| Gamepad corner, full trigger, 15 m/s | No moved mass | 1 kg front | 1 kg each corner |
+| --- | --- | --- | --- |
+| Inside front steer swing (deg), BeamNG.drive | 2.74 to 3.03 | 2.40 | 2.36 |
+| Inside front steer swing (deg), BeamNG.tech | 3.26 | 2.30 | - |
+| Side velocity 1 to 3 s after the trigger (m/s), BeamNG.drive | -2.72 to -2.73 | -3.52 | -4.39 |
+| Side velocity 1 to 3 s after the trigger (m/s), BeamNG.tech | -2.84 | -3.48 | - |
+| Yaw ripple 1 to 3 s after the trigger (rad/s), BeamNG.drive | 0.015 to 0.018 | 0.050 | 0.012 |
+| Yaw ripple 1 to 3 s after the trigger (rad/s), BeamNG.tech | 0.016 | 0.044 | - |
+
+- At the trigger, the inside front wheel turns 12% to 30% less at
+  15 m/s and 24% to 37% less at 10 m/s. This was the target.
+- The car slides more under power. With 1 kg in each upright, the
+  lateral acceleration 1 to 3 s after the trigger also falls from 7.8 to
+  6.7 m/s^2.
+- With 1 kg in the front uprights, the yaw ripple under power is about
+  three times larger at 15 m/s.
+- In the braking abuse runs the front wheels shake more. At 27 m/s with
+  30% steer, the shake goes from 1.9 to 5.6 deg and the lift from 12 to
+  33 mm. 3 of 22 abuse runs pass, against 4 of 22 without moved mass.
+
+So `UPRIGHT_EXTRA_KG` stays at 0, and the unsprung mass of the model
+stays equal to `vehicle.yml`. On BeamNG.drive the game's wheel load
+estimate read 17% low with moved mass. On BeamNG.tech it reads the same
+with and without moved mass, at rest and while driving. So that reading
+was not the cause.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
@@ -2623,11 +2702,14 @@ fell to 0.113 rad/s (drive: 0.103). The speed 3 s after the trigger was
   [The front at the trigger](#the-front-at-the-trigger). The 3 Hz yaw
   ripple under power of rounds 4 and 5 is fixed. See
   [The drive torque reaction](#the-drive-torque-reaction).
-- **Road-wheel understeer gradient** has a large spread from run to run.
-  Use the handwheel and sideslip gradients.
+- **Road-wheel understeer gradient** has a large spread from run to run
+  on BeamNG.drive. It depends on the graphics frame rate. See
+  [BeamNG.tech backend](#beamngtech-backend). Use the handwheel and
+  sideslip gradients, or BeamNG.tech.
 - **Yaw after a step steer** did not rise for seconds. The log was wrong.
   See [Yaw after a step steer](#yaw-after-a-step-steer).
-- **BeamNG.tech licence** for BeamNGpy, cameras and LiDAR.
+- **Sensors.** BeamNG.tech has cameras and LiDAR. They wait until the car
+  drives right.
 
 ## Diagnostics
 
