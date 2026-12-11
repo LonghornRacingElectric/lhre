@@ -22,7 +22,7 @@ module.exports = {
       env: {
         // logsync runs host-networked on the same box; the proxy route also
         // defaults to this, so it's just being explicit.
-        LOGSYNC_URL: 'http://localhost:8090',
+        LOGSYNC_URL: 'http://localhost:8095',
       },
     },
   ],
