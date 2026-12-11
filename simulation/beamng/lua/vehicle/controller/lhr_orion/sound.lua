@@ -9,6 +9,7 @@ local avToRpm = 30 / math.pi
 local cfg = {}
 local motor = nil
 local src = {}
+local playing = {}
 local last = {}
 local driveFor = 0
 local pump = 0
@@ -28,9 +29,11 @@ local function initSounds()
   for _, key in ipairs({"whine", "pumps", "hiss"}) do
     local s = obj:createSFXSource2(cfg[key .. "File"], "AudioDefaultLoop3D", "lhrSound_" .. key, node, 0)
     if s then
+      -- A source that starts to play at volume 0 stays silent in BeamNG.drive 0.38. So each source starts when its
+      -- volume first rises above 0, as the RTD buzzer does.
       obj:setVolume(s, 0)
-      obj:playSFX(s)
       src[key] = s
+      playing[key] = false
     else
       log("E", "lhr_orion_sound", "no sound source for " .. tostring(cfg[key .. "File"]))
     end
@@ -38,8 +41,10 @@ local function initSounds()
 end
 
 local function resetSounds()
-  for _, s in pairs(src) do
+  for key, s in pairs(src) do
     obj:setVolume(s, 0)
+    obj:stopSFX(s)
+    playing[key] = false
   end
 end
 
@@ -48,6 +53,13 @@ local function setSource(key, volume, pitch)
   last[key] = {volume = volume, pitch = pitch}
   if s then
     obj:setVolumePitchCT(s, volume, pitch, 0, 0)
+    if volume > 0 and not playing[key] then
+      obj:playSFX(s)
+      playing[key] = true
+    elseif volume <= 0 and playing[key] then
+      obj:stopSFX(s)
+      playing[key] = false
+    end
   end
 end
 
@@ -62,7 +74,8 @@ local function updateGFX(dt)
   local fade = clamp((rpm - cfg.whineFadeStartRpm) / (cfg.whineFadeEndRpm - cfg.whineFadeStartRpm), 0, 1)
   setSource("whine", cfg.whineVolume * fade, math.max(rpm, 1) / cfg.whineRpm)
   local hiss = 1 - math.exp(-math.max(torque - cfg.hissOffTorque, 0) / cfg.hissTorque)
-  setSource("hiss", cfg.hissVolume * math.sqrt(hiss), 1)
+  local floor = cfg.hissFloor * fade
+  setSource("hiss", cfg.hissVolume * math.sqrt(floor + (1 - floor) * hiss), 1)
   -- Without the cockpit part there is no lhr_drive, and the pumps run.
   local drive = electrics.values.lhr_drive == nil or electrics.values.lhr_drive > 0
   driveFor = drive and driveFor + dt or 0

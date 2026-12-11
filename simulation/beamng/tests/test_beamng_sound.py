@@ -128,3 +128,9 @@ def test_lua_reads_only_keys_that_the_generator_writes():
     assert used <= set(S.config())
     # The part stands in for the stock motor sound.
     assert "engineVolumeCoef = 0" in lua
+
+
+def test_hiss_rises_by_the_measured_band_step_while_rolling():
+    # The clip's 2.5 to 5.5 kHz band is 5.2 dB higher at 100 to 200 N m than when coasting.
+    cfg = S.config()
+    assert 10 * np.log10(1 / cfg["hissFloor"]) == pytest.approx(5.2, abs=0.05)

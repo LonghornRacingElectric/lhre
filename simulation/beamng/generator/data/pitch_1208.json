@@ -2,13 +2,13 @@
   "about": "Pitch per g of ax: the real car on the 12/08 COTA GoPro clip, and BeamNG.tech second-order step fits with the damper beams at damper_scale. See the README, Damper trim.",
   "real_car": {
     "clip": "GX010162",
-    "low_gain_deg_per_g": 1.01,
+    "low_gain_deg_per_g": 1.0,
     "peak_deg_per_g": 1.85,
     "peak_hz": 3.75,
-    "fit_gain_deg_per_g": 1.19,
-    "fit_fn_hz": 4.38,
-    "fit_zeta": 0.42,
-    "lever_arm_m": 0.9,
+    "fit_gain_deg_per_g": 1.18,
+    "fit_fn_hz": 4.22,
+    "fit_zeta": 0.4,
+    "lever_arm_m": 0.93,
     "halves": [
       {
         "clip_s": [
@@ -25,7 +25,7 @@
           240
         ],
         "low_gain_deg_per_g": 1.12,
-        "peak_deg_per_g": 1.98,
+        "peak_deg_per_g": 1.96,
         "peak_hz": 2.75
       }
     ],

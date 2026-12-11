@@ -47,10 +47,12 @@ HISS_SHAPE_DB = ((2250, -20.5), (2750, -4.0), (3250, 0.0), (3750, -2.1), (4250, 
                  (8250, -33.9))
 HISS_S = 1.0
 HISS_SEED = 1208
-# The hiss grows with torque as 1 - exp(-(torque - HISS_OFF_NM) / HISS_TORQUE_NM) in power, and it is 0 below
-# HISS_OFF_NM. The clip gives 34 %, 76 %, 87 % and 100 % of the full rise at 5-30, 30-60, 60-100 and 100-200 N m,
-# against torque below 5 N m. This curve gives 33 %, 74 %, 92 % and 99 % at their mid values.
+# The hiss power is floor + (1 - floor) * h, with h = 1 - exp(-(torque - HISS_OFF_NM) / HISS_TORQUE_NM) above
+# HISS_OFF_NM and 0 below it. The floor is HISS_FLOOR_DB while the car rolls and fades in with the whine. Against
+# coasting, the clip's band rises by 2.5, 4.4, 4.8 and 5.2 dB at 5-30, 30-60, 60-100 and 100-200 N m. This curve gives
+# 2.5, 4.4, 5.0 and 5.2 dB at their mid values.
 HISS_OFF_NM = 5.0
+HISS_FLOOR_DB = -5.2
 HISS_TORQUE_NM = 30.0
 
 # Pumps. Ready to drive starts the buzzer at clip time 106.85 s. The tone series starts to rise about 1.4 s later,
@@ -74,8 +76,13 @@ PUMP_LINE_GROW = 2
 # -31.6 dB FS there. The whine is its three orders together. The hiss is the power that torque above 60 N m adds,
 # -24.6 dB FS. The pumps are the lines of the parked cut, -37.9 dB FS.
 LEVEL_DB = {"whine": 0.7, "hiss": 7.0, "pumps": -6.3}
+# The game mix. In BeamNG.drive 0.38 the source volume is a linear gain, and it amplifies above 1 (6 dB for each
+# doubling, measured to 16). With this gain, recorded at the driver camera, the part plays a full-throttle pull at
+# about -35 dB FS, against -28 to -31 dB FS for the stock electric motor sound in the same run. The parked pumps play
+# at about -59 dB FS.
+GAME_GAIN_DB = 16.0
 # The loudest source plays at this volume. The others follow LEVEL_DB.
-MAX_VOLUME = 0.9
+MAX_VOLUME = 0.9 * 10 ** (GAME_GAIN_DB / 20)
 LOOP_RMS = 0.1
 
 
@@ -183,7 +190,7 @@ def config():
         "whineFile": FILES["whine"], "pumpsFile": FILES["pumps"], "hissFile": FILES["hiss"],
         "whineRpm": WHINE_RPM, "whineFadeStartRpm": WHINE_FADE_RPM[0], "whineFadeEndRpm": WHINE_FADE_RPM[1],
         "whineVolume": v["whine"], "hissVolume": v["hiss"], "pumpsVolume": v["pumps"],
-        "hissTorque": HISS_TORQUE_NM, "hissOffTorque": HISS_OFF_NM, "pumpDelay": PUMP_DELAY_S, "pumpTau": PUMP_TAU_S,
+        "hissTorque": HISS_TORQUE_NM, "hissOffTorque": HISS_OFF_NM, "hissFloor": 10 ** (HISS_FLOOR_DB / 10), "pumpDelay": PUMP_DELAY_S, "pumpTau": PUMP_TAU_S,
         "pumpStopTau": PUMP_STOP_TAU_S,
     }
 

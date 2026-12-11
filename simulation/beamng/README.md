@@ -726,6 +726,10 @@ BeamNG tire against slip angle. It compares them with the PAC2002 tire
 data that BobSim uses. Use it to fit the pressure-wheel options of the
 generator to the tire data.
 
+Every tire round up to round 7 ran with no air pressure in the tire. The
+pressure-wheel option `dragCoef` 0 turns the pressure off in the game. See
+[Tire air pressure](#tire-air-pressure).
+
 ### Run the rig
 
 Run these from `simulation/`:
@@ -890,9 +894,11 @@ outside the tolerances. These did not work:
   10 full-throttle starts. The rear hub ring moved about 20 mm off the
   axle, the rear wheels lost their load and the car sat on its body.
   L-beams 6 times stiffer also put the hub nodes at 107% of their budget.
-- **Other options.** A pressure of 16 psi, `softnessCoef` 0.5, softer hub
-  ring beams, and softer or stiffer tread and periphery beams moved the
-  cornering stiffness and the trail less, or made one of them worse.
+- **Other options.** `softnessCoef` 0.5, softer hub ring beams, and
+  softer or stiffer tread and periphery beams moved the cornering
+  stiffness and the trail less, or made one of them worse. A pressure of
+  16 psi did nothing, because the tire had no air pressure (see
+  [Tire air pressure](#tire-air-pressure)).
 - **The trail at 300 N.** No setting gave less than 23 mm. PAC2002 gives
   16 mm. The tread nodes are about 80 mm apart, so few of them touch the
   ground at 300 N.
@@ -2263,11 +2269,19 @@ The clip's audio was synced to the car's telemetry (see
 | --- | --- | --- |
 | Chain whine | Orders 13, 26 and 39 of motor speed, from the 13-tooth drive sprocket. Orders 26 and 39 are 9.5 dB and 13.3 dB below order 13. No motor electrical order shows | A synthesized 1.2 s loop at 2000 rpm. The pitch follows motor speed. It fades in from 150 to 600 rpm |
 | Pumps and fans | A tone series on 914 Hz, to its 7th harmonic. It spins up after ready to drive | A 1.5 s loop cut from the parked car, `sound/orion_1208/pumps.wav` |
-| Torque hiss | Broadband noise at 2.5 to 8 kHz that torque adds, strongest at 3 to 4 kHz. It does not change with motor speed | A synthesized 1 s loop with the measured spectrum. Its power follows 1 - exp(-(torque - 5 N m) / 30 N m), and it is silent below 5 N m |
+| Torque hiss | Broadband noise at 2.5 to 8 kHz that torque adds, strongest at 3 to 4 kHz. It does not change with motor speed | A synthesized 1 s loop with the measured spectrum. While the car rolls, it is 5.2 dB below full at zero torque. Its power rises as 1 - exp(-(torque - 5 N m) / 30 N m) above 5 N m. It is silent at rest |
 
 - The levels between the loops come from the clip at 1200 to 1800 rpm.
   At full torque, the hiss is 7 dB above order 13, and the pump lines
   are 6 dB below it.
+- `GAME_GAIN_DB` (16 dB) sets the level of the part in the game mix. In
+  BeamNG.drive 0.38 a source volume above 1 amplifies the source. With
+  this gain, at the driver camera, a full-throttle pull plays at about
+  -35 dB FS, and the stock electric motor sound plays at -28 to
+  -31 dB FS. The parked pumps play at about -59 dB FS.
+- A source that starts to play at volume 0 stays silent in BeamNG.drive
+  0.38. So the controller starts each source when its volume first rises
+  above 0, and stops it at 0, as the RTD buzzer does.
 - Telemetry shows that TS was active for the whole parked part of the
   clip. The pumps start at ready to drive, not at TS active. The buzzer
   starts at 106.85 s. The pump tones start to rise about 1.4 s later, and
@@ -2291,6 +2305,30 @@ The clip's audio was synced to the car's telemetry (see
 - The hiss may be inverter noise or rear tire noise under drive torque.
   The clip cannot tell them apart. If it is tire noise, the game's own
   tire sound adds to it.
+- The pump loop keeps more lines below 2 kHz than the clip shows. The
+  cut keeps each line 10 dB above the local median, and some of those
+  lines may be pit lane noise.
+
+### Record the game's sound
+
+BeamNG.drive 0.38 plays only on the Windows default output device. To
+record one game window and nothing else, route only its process to the
+VB-Audio Virtual Cable with NirSoft
+[svcl](https://www.nirsoft.net/utils/sound_volume_command_line.html), then
+record the cable:
+
+1. Start the game, load the level, and find the PID of the main
+   `BeamNG.drive.x64.exe` (its parent is `BeamNG.drive.exe`).
+2. Run `svcl /SetAppDefault "CABLE Input" all <pid>`.
+3. Run `ffmpeg -f dshow -i audio="CABLE Output (VB-Audio Virtual Cable)" out.wav`.
+4. Run `svcl /SetAppDefault DefaultRenderDevice all <pid>`, then close the
+   game. A new game window then uses the default device again.
+
+Put the camera at the driver (`core_camera.setByName(0, "driver")`). With
+the default camera far from the car, the parked car recorded as silence.
+For the RTD procedure, set the gearbox mode to `realistic` first. In
+`arcade` mode the brake input at rest drives the car backward, so
+`electrics.values.brake` stays 0 and RTD does not start.
 
 ## Phase 1 results
 
@@ -3442,31 +3480,32 @@ method:
    The GPS time gives the clip start, 17:28:15.77 UTC. A fit of the motor
    torque and the brake pressure to the camera's forward acceleration
    gives 1.265 s of logging lag, with r = 0.967.
-4. Move the acceleration to the CG. The camera is 0.90 m above it:
-   ax at the CG = ax at the camera - 0.90 m times the pitch acceleration.
+4. Move the acceleration to the CG. The camera is 0.93 m above it:
+   ax at the CG = ax at the camera - 0.93 m times the pitch acceleration.
 5. Take the pitch rate about the car's axes, with the roll angle from the
    roll rate, high-passed at 0.1 Hz.
 6. Estimate the frequency response from ax to pitch over the whole drive,
    120 s to 240 s of the clip: H1 = S(ax, pitch rate) / S(ax, ax) / (j 2
    pi f), with 4 s windows.
 
-The camera position comes from a photo match: (-1.032, 0.009, 1.180) m in
-the vehicle frame, 71 mm above the hoop tube. The CG is 0.28 m high, so
-the lever arm is 0.90 m. A regression on the data gave 0.80 m to 0.92 m.
-At 0.85 m and at 0.90 m the peak and the low-frequency gain are the same.
-The photo match puts the camera at 9.7 deg yaw to the left. The IMU axes
-do not agree with that. The analysis keeps the IMU axes, because they
-come from the car's own motion. The camera's image stabilisation crops
-and moves the image, so a photo match of its frames can be off in yaw.
+The camera pose comes from a photo match of a parked frame (clip 100 s,
+7 points, 3.9 px RMS): (-1.012, 0.035, 1.208) m in the vehicle frame,
+21.5 deg pitched down, 0.1 deg yaw and -1.8 deg roll. The IMU axes give
+the same pitch and less than 2 deg of yaw. A first match used a frame in
+a 0.7 g corner and gave 9.7 deg of yaw, because the image stabilisation
+lags and had moved that frame by about 7 deg. The CG is 0.28 m high, so
+the lever arm is 0.93 m. A regression on the data gave 0.80 m to 0.92 m.
+At 0.85 m, 0.90 m and 0.93 m the peak and the low-frequency gain are the
+same.
 
 | Real car, ax to pitch | Whole drive | 120 s to 180 s | 180 s to 240 s |
 | --- | ---: | ---: | ---: |
-| Gain at 0.5 Hz to 1.5 Hz (deg/g) | 1.01 | 0.96 | 1.12 |
-| Peak (deg/g) | 1.85 | 1.80 | 1.98 |
+| Gain at 0.5 Hz to 1.5 Hz (deg/g) | 1.00 | 0.96 | 1.12 |
+| Peak (deg/g) | 1.85 | 1.80 | 1.96 |
 | Peak frequency (Hz) | 3.75 | 4.00 | 2.75 |
 
-A second-order fit, weighted by the coherence, gives 1.19 deg/g, 4.4 Hz
-and a damping ratio of 0.42. The mean coherence from 0.5 Hz to 8 Hz is
+A second-order fit, weighted by the coherence, gives 1.18 deg/g, 4.2 Hz
+and a damping ratio of 0.40. The mean coherence from 0.5 Hz to 8 Hz is
 0.36: the drive has few large ax events, and the camera mount shakes.
 
 ![Pitch per g of ax: the real car against BeamNG at dampers x1.0 and x1.15 and against BobSim, with the coherence of the real car's estimate](pitch_frf_1208.png)
@@ -3535,13 +3574,23 @@ that a model must meet and the fits at 1.15.
 checks that the file is for the scale in the generator. A new scale needs
 new pitch runs.
 
-What this means for the damper curve (#321): the beams give about 40%
-(front) and 60% (rear) of the curve, times 1.15. With the motion ratio
-gap below, the real car's pitch matches about 0.4 times the curve's
-damping at the front wheels and about 0.55 times at the rear. So the
-curve in `vehicle.yml` may be too stiff against the car, or the car has
-compliance that the curve does not see. Vehicle modeling should check the
-damper settings of 12/08.
+What this means for the damper curve (#321): the real car has about half
+the pitch damping that the `vehicle.yml` curve gives. Two estimates agree:
+
+- At x1.15 the beams give about 40% (front) and 60% (rear) of the curve,
+  times 1.15. That is 0.45 times the curve at the front and 0.7 times at
+  the rear.
+- A second set of pitch runs had healthy dampers. The damper end nodes
+  `lo` and `uo` were 1.29 kg and 1.58 kg, on their old beams. Those beams
+  give 87% to 97% of the curve. The mean peak was 2.71 deg/g at x0.4,
+  2.06 deg/g at x0.5 and 1.62 deg/g at x0.6. The real car's 1.85 deg/g is
+  at about x0.55, which is 0.5 times the curve at the wheels.
+
+These runs are not the model: the heavier nodes add 0.7 kg (front) and
+1.0 kg (rear) of unsprung mass to each corner. So the curve in
+`vehicle.yml` may be too stiff against the car, or the car has compliance
+that the curve does not see. Vehicle modeling should check the damper
+settings of 12/08.
 
 ### Checks at x1.15
 
@@ -3587,6 +3636,124 @@ the node budget. The rest is between the kinematic model and the beam
 model, and we did not find it. The gap takes 10% (front) to 20% (rear)
 of the damping and of the wheel rate. The pitch trim absorbs it, because
 the scale was fitted to the measured response.
+
+### Tire air pressure
+
+The tires had no air pressure in any round up to round 8. The generator
+writes the pressure-wheel option `dragCoef` 0. With it, the game reads
+0 Pa in every tire pressure group (`obj:getGroupPressure`), and
+`pressurePSI` does nothing: 9 psi, 12 psi and 15 psi gave bit-identical
+car runs and rig sweeps. A stock pickup at 30 psi reads about 298 kPa.
+With `dragCoef` 0.01 the front tires read 161 kPa at 9 psi and the rear
+tires 179 kPa at 12 psi. The tire triangles then add almost no drag. The
+generator still writes 0, and round 7 fitted the tire beams without air.
+
+Round 8 measured air at 12 psi (`dragCoef` 0.01) against the model on
+the [tire rig](#tire-rig), at 12 m/s:
+
+| Load (N) | Metric | No air (model) | Air, 12 psi | PAC2002 |
+| --- | --- | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12515 (-4%) | 14591 (+12%) | 12999 |
+| 300 | Trail (mm) | 36.0 (+121%) | 37.0 (+127%) | 16.3 |
+| 650 | Cornering stiffness (N/rad) | 16315 (-34%) | 16967 (-32%) | 24814 |
+| 650 | Trail (mm) | 45.0 (+44%) | 44.0 (+41%) | 31.2 |
+| 650 | Mz peak (N m) | 40.6 (+38%) | 24.1 (-18%) | 29.3 |
+| 650 | Fy drop from the peak to 12 deg | 0.4% | 1.2% | 1.5% |
+| 1100 | Cornering stiffness (N/rad) | 16820 (-49%) | 21801 (-33%) | 32760 |
+| 1100 | Trail (mm) | 59.4 (+36%) | 45.9 (+5%) | 43.6 |
+| 1100 | Mz peak (N m) | 80.4 (+40%) | 74.5 (+30%) | 57.4 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 96 | 113 | 98.9 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 115 | 138 | 98.9 |
+| 650 | Wheel centre height (mm) | 194.9 | 199.4 | - |
+| 650 | Wheel centre rise from 5 to 30 m/s (mm) | 6.8 | 6.3 | - |
+
+- The Fy peak of both tires is within 3% of PAC2002 at every load. Both
+  are steady to 14 deg, except the tire with no air at 14 deg and 1100 N.
+- Air shortens the trail at 1100 N to within 5% and lifts the cornering
+  stiffness at 1100 N. At 650 N it changes the stiffness and the trail
+  by 2 to 3 points. So the stiffer carcass (S4r) is still needed for
+  650 N.
+- The tire grows about the same with speed with and without air. So
+  the growth is not an effect of the missing air. At 1100 N the rig did
+  not reach 30 m/s.
+- Air makes the tire 14% to 40% stiffer than the vertical stiffness of
+  the `.tir` file.
+
+The car with air in all four tires and the dampers at x1.15 ran the
+whole validation and the pitch steps. There was no instability event and
+no game crash, and each repeat was bit-identical.
+
+| Check (dampers x1.15) | No air (model) | Air, 12 psi | BobSim |
+| --- | ---: | ---: | ---: |
+| Abuse runs that pass (of 22) | 5 | 3 | - |
+| Front shake, brake at 27 m/s, full lock (deg) | 19 | 14 | - |
+| Front shake, lock at 22 m/s, no throttle, keyboard (deg) | 8 | 13 | - |
+| Yaw ripple after a full trigger, 10 m/s (rad/s) | 0.021 | 0.046 | - |
+| Yaw ripple after a full trigger, 15 m/s (rad/s) | 0.022 | 0.075 | - |
+| Mean deceleration, full brake from 25 m/s (g) | 1.15 | 1.11 | - |
+| Mean deceleration, full brake from 37 m/s, abuse run (g) | 1.30 | 1.24 | - |
+| Pitch peak, mean of 5 steps (deg/g) | 1.81 | 1.62 | - |
+| Understeer gradient, steady state (deg/g) | -1.10 | -0.96 | 0.38 |
+| Step steer yaw overshoot (%) | 45.5 | 53.7 | 11.7 |
+| Step steer yaw gain (1/s) | 1.03 | 0.87 | 1.70 |
+| 0 to 60 km/h (s) | 1.458 | 1.485 | - |
+
+Air does not fix the low braking. The car still stops at 1.1 to 1.3 g,
+against about 1.7 g in BobSim. Air also takes the pitch peak below the
+real car's band, and it doubles or triples the yaw ripple under power,
+as the stiffer S4r carcass did in round 7. The model keeps the tire with
+no air for now. To use air, fit the tire again with air on: bring the
+vertical stiffness back to 99 kN/m, fit the carcass at 650 N, then trim
+`DAMPER_SCALE` again.
+
+### Throttle scrub sensitivity
+
+Under a full trigger in a gamepad corner, the yaw rate of the trimmed car
+ripples at 2.5 Hz to 3 Hz. The ripple moves with the outside rear toe
+(correlation -0.4 to -0.6). Five variants changed one candidate each, on
+the car with the dampers at x1.15. Linear statics give the compliances.
+
+| Variant (full trigger) | Ripple, 10 m/s (rad/s) | Ripple, 15 m/s (rad/s) | Yaw swing in the first 1 s, 15 m/s (rad/s) | Inside front steer swing, 10 / 15 m/s (deg) | Rear toe swing, 15 m/s (deg) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Model | 0.021 | 0.022 | 0.36 | 2.11 / 3.08 | 0.53 |
+| Front upright beams x0.6: front steer compliance 52.8 to 72.4 mdeg/(N m) | 0.012 | 0.013 | 0.29 | 2.34 / 3.31 | 0.54 |
+| Rear link beams x0.6: rear toe 0.77 to 0.95 deg/kN | 0.030 | 0.024 | 0.50 | 2.21 / 3.33 | 0.79 |
+| Air in the front tires: front trail at 1100 N 59 to 46 mm | 0.025 | 0.027 | 0.39 | 2.13 / 3.35 | 0.52 |
+| Front L-beams x3: stiffer front carcass, shorter trail | 0.029 | 0.041 | 0.39 | 2.17 / 3.08 | 0.62 |
+| Air in all four tires | 0.046 | 0.075 | 0.49 | 1.95 / 3.39 | 1.09 |
+
+At half trigger the ripple is 0.006 to 0.007 rad/s on the model, 0.019
+with the softer rear toe and 0.022 to 0.028 with air in all four tires.
+
+- The ripple is a rear axle effect. It grows with the rear toe
+  compliance and with the rear tire stiffness. The most likely cause is
+  the rear toe compliance (0.77 deg/kN) under the rear tire's side force.
+- The front steer compliance does not cause the ripple. A softer front
+  lowers it, partly because the car then corners at 15% less lateral
+  acceleration.
+- A shorter front trail does not lower the ripple. The stiffer front
+  tires raise it, mostly through more lateral acceleration.
+- The steer swing of the inside front wheel in the first second changes
+  by 10% or less in every variant. That wheel's load falls to 10 N to
+  50 N, so the swing comes mostly from the load transfer, not from a
+  compliance.
+
+Measurements on Orion that would settle it:
+
+1. The rear toe against side force and against drive force. Put the
+   chassis on stands, pull the rear tire sideways at the contact patch
+   through a load cell, and read the toe with a laser on the rim. The
+   model gives 0.4 deg at 500 N. Then hold the wheel and let the motor
+   pull the chain at low torque, and read the toe again.
+2. The front steer compliance. Lock the steering wheel, apply a known
+   moment about the kingpin at the front tire, and read the road wheel
+   angle. The model gives 2 deg at 40 N m.
+3. A throttle step in a steady corner, with the yaw rate at 200 Hz and
+   the steering angle logged. It shows whether the real car has a 2.5 Hz
+   to 3 Hz yaw mode under power. The 12/08 clip has only 3.5 s of
+   throttle in corners, and the telemetry extract has no steering angle.
+   Its 2 Hz to 4 Hz yaw band is 0.05 to 0.10 rad/s there and 0.03 rad/s
+   on the straight, but driver input can cause that.
 
 ## Open problems for phase 2
 
@@ -3637,6 +3804,10 @@ the scale was fitted to the measured response.
   See [Yaw after a step steer](#yaw-after-a-step-steer).
 - **Sensors.** BeamNG.tech has cameras and LiDAR. They wait until the car
   drives right.
+- **The tires have no air.** The pressure-wheel option `dragCoef` 0 turns
+  the tire pressure off, so `pressurePSI` does nothing. Air at 12 psi
+  fixes the trail at 1100 N, but the tire then needs a new fit. See
+  [Tire air pressure](#tire-air-pressure).
 - **Damper beams alternate at 1000 Hz.** Their end nodes are too light for
   the damper rates at the 0.5 ms step. The 60 Hz cutoff holds that, but
   the beams then give only 40% to 60% of the curve and a static force.
