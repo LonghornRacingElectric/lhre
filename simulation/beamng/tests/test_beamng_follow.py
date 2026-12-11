@@ -161,7 +161,7 @@ def test_the_speed_loop_does_not_lock_the_wheels_or_reverse_at_a_standstill():
     assert throttle == 1.0 and brake == 0.0
 
 
-@pytest.mark.parametrize("understeer, max_error", [(0.0, 0.45), (0.02, 1.0)])
+@pytest.mark.parametrize("understeer, max_error", [(0.0, 0.45), (0.02, 0.6)])
 def test_the_follower_tracks_the_fsg_line_on_a_kinematic_car(understeer, max_error):
     # 0.02 rad for each m/s^2 is twice the understeer that the follower's feedforward expects. The curvature loop
     # makes up the rest.
@@ -184,7 +184,16 @@ def test_without_the_curvature_loop_an_understeering_car_leaves_the_line(monkeyp
     rows, _ = line.fallback_line(course)
     path = follow.Path(rows[:, [1, 2, 4]])
     samples = drive(path, 25.0, understeer=0.02)
-    assert path.errors(np.array([s[1:3] for s in samples])).max() > 2.0
+    # With the loop the same car stays within 0.6 m (the test above). Without it, it runs wide by more.
+    assert path.errors(np.array([s[1:3] for s in samples])).max() > 1.0
+
+
+def test_the_follower_slows_down_when_the_line_needs_more_than_the_lateral_limit():
+    # A circle of 10 m radius at 20 m/s needs 40 m/s^2. The follower brakes toward sqrt(18 * 10) = 13.4 m/s.
+    circle = [(10 * math.cos(a), 10 * math.sin(a), 20.0) for a in np.linspace(0, 2 * math.pi, 120, endpoint=False)]
+    f = follow.Follower(follow.Path(circle))
+    out = f.step(10.0 + car_geometry().ref_ahead * 0.0, 0.0, math.pi / 2, 20.0, 0.01)
+    assert out["brake"] > 0.0 and out["throttle"] == 0.0
 
 
 def test_control_code_sends_the_inputs_and_reads_the_pose():

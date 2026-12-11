@@ -208,10 +208,14 @@ class Follower:
         rear_x, rear_y = x - g.ref_ahead * math.cos(yaw), y - g.ref_ahead * math.sin(yaw)
         self.s, offset = self.path.locate(rear_x, rear_y, self.s)
         target = self.path.point_at(self.s + lookahead(v))
-        steering = self.steer(pursuit_curvature(rear_x, rear_y, yaw, target), yaw, v, dt)
+        curvature = pursuit_curvature(rear_x, rear_y, yaw, target)
+        steering = self.steer(curvature, yaw, v, dt)
         ahead = self.s + v * SPEED_PREVIEW_S
-        throttle, brake = self.speed.step(self.speed_scale * self.path.speed_at(ahead),
-                                          self.speed_scale ** 2 * self.path.accel_at(ahead), v, dt)
+        # When the car needs more curvature than LATERAL_MAX allows at its speed, for example off the line at the
+        # limit, the speed target drops to the speed that allows it.
+        target_v = min(self.speed_scale * self.path.speed_at(ahead),
+                       math.sqrt(LATERAL_MAX / max(abs(curvature), 1e-6)))
+        throttle, brake = self.speed.step(target_v, self.speed_scale ** 2 * self.path.accel_at(ahead), v, dt)
         return {"throttle": throttle, "brake": brake, "steering": steering, "s": self.s, "offset": offset}
 
 

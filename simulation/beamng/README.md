@@ -1141,16 +1141,24 @@ the inputs act 10 ms after the pose that they come from.
   the generator's full lock: 0.55 rad at the road wheel is input 1. That
   is 120.8 deg at the handwheel, a ratio of 3.8.
 - Speed: the profile's speed 0.3 s ahead, with feedforward from the
-  profile's acceleration and PI feedback on the speed error. Full throttle
-  is 12 m/s^2 and each unit of brake pedal is 27.7 m/s^2, as measured. The
-  pedal stays at or below 0.7, because the wheels lock from 0.85. Below
-  1 m/s the follower does not brake, because the arcade gearbox then
-  reverses the car.
+  profile's acceleration over 4 m and PI feedback on the speed error. Full
+  throttle is 12 m/s^2 and each unit of brake pedal is 27.7 m/s^2, as
+  measured. The pedal stays at or below 0.7, because the wheels lock from
+  0.85. Between 0 and 1.5 m/s^2 of slow-down the car coasts. Below 1 m/s
+  the follower does not brake, because the arcade gearbox then reverses
+  the car. When the pure pursuit curvature needs more than 18 m/s^2 at
+  the present speed, the speed target drops to the speed that allows it.
+
+The gains come from 1-lap runs on FSG on BeamNG.tech. An integral gain of
+10 on the curvature loop lost the line, and so did a 0.03 s filter on the
+steering output. A feedforward without the curvature loop left the line
+by up to 10 m.
 
 `tests/test_beamng_follow.py` drives the follower on a kinematic car with
 the same input conventions, delay, steering rate and pedal gains. It needs
-no game. On FSG it holds the fallback line within 0.45 m, also on a car
-with twice the understeer that the feedforward expects.
+no game. On FSG it holds the fallback line within 0.45 m. On a car with
+twice the understeer that the feedforward expects, it holds it within
+0.6 m, and without the curvature loop that car runs wider.
 
 ## Tire rig
 
