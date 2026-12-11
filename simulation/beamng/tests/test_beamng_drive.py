@@ -187,6 +187,10 @@ class FakeGame:
             if "spawnNewVehicle" in code:
                 self.cone_code = code
                 return "42|10.0000|0.0000|0.0100|1.000000|0.000000"
+            if code.startswith("return tostring(writeFile("):
+                m = re.match(r"return tostring\(writeFile\((.*?\]=*\]), (.*)\)\)$", code, re.S)
+                self.files[decode_long_string(m.group(1))] = decode_long_string(m.group(2))
+                return "true"
             if "getObjectByID(42)" in code:
                 self.cone_removed = True
                 self.cone_remove_code = code
@@ -508,7 +512,7 @@ def test_cli_rejects_radius_outside_steady_state():
 def test_abuse_suite_covers_braking_lock_steps_power_in_a_corner_and_launch():
     runs = maneuvers.abuse()
     ids = [r.id for r in runs]
-    assert len(ids) == len(set(ids)) == 18
+    assert len(ids) == len(set(ids)) == 22
     for speed in ("27", "37"):
         for pct in (0, 30, 100):
             assert f"abuse-brake-{speed}mps-steer{pct}" in ids
@@ -553,7 +557,8 @@ def test_abuse_only_picks_runs_and_rejects_unknown_ids():
 def test_lua_runner_knows_the_abuse_parameters():
     lua = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "maneuver.lua").read_text(encoding="utf-8")
     for key in ("p.pedals", "params.input_filter", "params.wheel_log", "st.lock_fraction", "st.rate_lock_fraction",
-                "st.max_lock_fraction", "lhr_orion_rtd"):
+                "st.max_lock_fraction", "lhr_orion_rtd", "params.pedal_filter", "pedal.ramp_s", "params.logger",
+                "lhr_orion_logger", "logger_csv"):
         assert key in lua, key
     for name in ("direct", "keyboard"):
         assert f"{name} = FILTER_" in lua, name
@@ -748,3 +753,112 @@ def test_yaw_ripple_measures_a_steady_oscillation_under_power():
     # A sine of amplitude a has an RMS of a / sqrt(2). The 0.5 s mean takes a little of it.
     assert ripple["yaw_ripple_radps"] == pytest.approx(0.02 / math.sqrt(2), rel=0.15)
     assert calm["yaw_ripple_radps"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_gamepad_corner_runs_use_the_gamepad_filter_a_fast_trigger_and_the_logger():
+    runs = {r.id: r.params for r in maneuvers.abuse()}
+    for speed in maneuvers.GAMEPAD_CORNER_SPEEDS_MPS:
+        for trigger in maneuvers.GAMEPAD_TRIGGERS:
+            rid = f"abuse-gamepad-corner-{speed:g}mps-thr{trigger * 100:.0f}"
+            p = runs[rid]
+            assert p["input_filter"] == "gamepad" and p["pedal_filter"] == "gamepad"
+            assert p["speed"]["target_mps"] == speed and p["yaw_check"] is True
+            assert p["steer"] == {"mode": "step", "lock_fraction": maneuvers.GAMEPAD_CORNER_LOCK_FRACTION,
+                                  "start_s": 0.0, "rise_s": maneuvers.GAMEPAD_STICK_RISE_S}
+            assert p["pedals"] == [{"t_s": maneuvers.GAMEPAD_TRIGGER_S, "throttle": trigger, "brake": 0.0,
+                                    "ramp_s": maneuvers.GAMEPAD_TRIGGER_RAMP_S}]
+            assert p["logger"] == f"{maneuvers.MANEUVER_DIR}/{rid}.log.csv"
+    # 36 to 54 km/h, the corner speeds Gray named.
+    assert [round(v * 3.6) for v in maneuvers.GAMEPAD_CORNER_SPEEDS_MPS] == [36, 54]
+
+
+def logger_script(polls, logger_csv, delay_polls=0):
+    def script(game):
+        p = game.started[-1]
+        if game.polls >= polls:
+            game.files[p["status"]] = json.dumps({"id": p["id"], "state": "done", "written": True, "rows": 2,
+                                                  "message": "m", "logger_csv": logger_csv})
+            game.files[p["csv"]] = CSV_TEXT
+        else:
+            game.files[p["status"]] = json.dumps({"id": p["id"], "state": "running", "written": False})
+    return script
+
+
+def test_run_maneuver_copies_the_drive_log_and_the_camera_log(tmp_path):
+    clock = FakeClock()
+    log_csv = "lhr_orion/maneuvers/x.log.csv"
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=logger_script(1, log_csv))
+    game.files[log_csv] = "t_s,view_yaw_deg\n0,0.1"
+    game.files["lhr_orion/maneuvers/x.log.camera.csv"] = "t_s,camera\n0,driver"
+    backend = make_backend(game, clock)
+    params = maneuvers.abuse(only=["abuse-gamepad-corner-10mps-thr100"])[0].params
+    be.run_maneuver(backend, params, tmp_path, {"maneuver": "abuse"}, clock=clock, sleep=clock.sleep)
+    rid = "abuse-gamepad-corner-10mps-thr100"
+    assert (tmp_path / f"{rid}.log.csv").read_text(encoding="utf-8") == "t_s,view_yaw_deg\n0,0.1\n"
+    assert (tmp_path / f"{rid}.camera.csv").read_text(encoding="utf-8") == "t_s,camera\n0,driver\n"
+
+
+def test_a_missing_drive_log_does_not_fail_the_run(tmp_path):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=logger_script(1, "lhr_orion/maneuvers/y.log.csv"))
+    backend = make_backend(game, clock)
+    params = maneuvers.abuse(only=["abuse-gamepad-corner-15mps-thr50"])[0].params
+    assert be.run_maneuver(backend, params, tmp_path, {"maneuver": "abuse"}, clock=clock, sleep=clock.sleep).is_file()
+    assert not (tmp_path / "abuse-gamepad-corner-15mps-thr50.log.csv").exists()
+
+
+DRIVE_LOG = ("t_s,recording,steering_raw,steering_filter,throttle_raw,throttle_filter,brake_raw,speed_mps,yaw_rate_radps\n"
+             "0.0,0,0,1,0,1,0,9.5,0\n0.004,0,-0.15,1,0.2,1,0,9.6,0.1\n0.008,1,-0.15,1,1,1,0,9.7,0.3\n"
+             "0.012,1,-0.1,1,1,1,0,9.8,0.2\n")
+
+
+def test_playback_inputs_keep_the_input_columns_in_the_window():
+    text, speed = maneuvers.playback_inputs(DRIVE_LOG, 0.004, 0.012)
+    lines = text.splitlines()
+    assert lines[0] == ",".join(maneuvers.PLAYBACK_COLUMNS)
+    assert lines[1:] == ["0.004,-0.15,1,0.2,1,0", "0.008,-0.15,1,1,1,0", "0.012,-0.1,1,1,1,0"]
+    assert speed == pytest.approx(9.6)
+    with pytest.raises(ValueError):
+        maneuvers.playback_inputs(DRIVE_LOG, 5.0, 6.0)
+    with pytest.raises(ValueError):
+        maneuvers.playback_inputs("t_s,speed_mps\n0,1\n1,1\n", 0.0, 1.0)
+
+
+def test_playback_run_drives_to_the_recorded_speed_and_replays_the_window():
+    run = maneuvers.playback("drive_x", 2.0, 5.0, 9.6)
+    p = run.params
+    assert run.id == "playback-drive_x" and p["steer"] == {"mode": "playback"}
+    assert p["speed"]["target_mps"] == 9.6 and p["duration_s"] == pytest.approx(3.0)
+    assert p["playback"] == {"csv": f"{maneuvers.MANEUVER_DIR}/inputs/drive_x.csv", "t_from_s": 2.0, "t_to_s": 5.0}
+    assert p["logger"] == f"{maneuvers.MANEUVER_DIR}/playback-drive_x.log.csv"
+
+
+def test_cli_playback_uploads_the_inputs_and_runs(tmp_path, monkeypatch):
+    log = tmp_path / "drive_x.csv"
+    log.write_text(DRIVE_LOG, encoding="utf-8")
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(1))
+    backend = make_backend(game, clock)
+    monkeypatch.setattr(cli, "run_maneuver",
+                        lambda *a, **k: be.run_maneuver(*a, clock=clock, sleep=clock.sleep, **k))
+    out = io.StringIO()
+    code = cli.main(["playback", "--log", str(log), "--from", "0.004", "--to", "0.012", "--out", str(tmp_path / "o")],
+                    backend_factory=lambda args: backend, stdout=out)
+    assert code == 0, out.getvalue()
+    uploaded = game.files[f"{maneuvers.MANEUVER_DIR}/inputs/drive_x.csv"]
+    assert uploaded.splitlines()[1] == "0.004,-0.15,1,0.2,1,0"
+    assert game.started[-1]["playback"]["t_from_s"] == pytest.approx(0.004)
+
+
+def test_cli_playback_needs_a_log_and_a_window():
+    for argv in (["playback"], ["playback", "--log", "x.csv", "--from", "1"],
+                 ["playback", "--log", "x.csv", "--from", "2", "--to", "1"]):
+        with pytest.raises(SystemExit):
+            cli.parse_args(argv)
+
+
+def test_lua_runner_replays_raw_inputs_through_their_recorded_filters():
+    lua = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "maneuver.lua").read_text(encoding="utf-8")
+    for key in ("loadPlayback", "playbackAt", '"steering_raw"', '"throttle_raw"', '"brake_raw"', "steering_filter",
+                'input.event("steering", st, stf)', 'mode == "playback"'):
+        assert key in lua, key

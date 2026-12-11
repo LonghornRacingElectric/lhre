@@ -8,8 +8,8 @@ from beamng.drive import maneuvers
 from beamng.drive.backend import BeamngpyBackend, DriveError, McpBackend, run_maneuver
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
-MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60", "top-speed", "abuse")
-NO_BOBSIM = ("accel-0-60", "top-speed", "abuse")
+MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60", "top-speed", "abuse", "playback")
+NO_BOBSIM = ("accel-0-60", "top-speed", "abuse", "playback")
 
 
 def parse_args(argv):
@@ -36,7 +36,14 @@ def parse_args(argv):
     p.add_argument("--bobsim-root", type=Path, default=paths.SIMULATION / "bobsim")
     p.add_argument("--dry-run", action="store_true", help="print the maneuver parameters and stop")
     p.add_argument("--only", action="append", default=[], help="abuse only: run this abuse run id. Repeat it to pick more")
+    p.add_argument("--log", type=Path, help="playback only: a drive log CSV from the logger (Ctrl+F5)")
+    p.add_argument("--from", dest="t_from", type=float, help="playback only: start time in the log, in s")
+    p.add_argument("--to", dest="t_to", type=float, help="playback only: end time in the log, in s")
     args = p.parse_args(argv)
+    if args.maneuver == "playback" and (args.log is None or args.t_from is None or args.t_to is None):
+        p.error("playback needs --log, --from and --to")
+    if args.maneuver == "playback" and args.t_to <= args.t_from:
+        p.error("--to must be after --from")
     if args.radius is not None and args.maneuver != "steady-state":
         p.error("--radius works only with steady-state")
     if args.radius is not None and args.radius <= 0:
@@ -54,6 +61,9 @@ def build_runs(args, configs):
         return maneuvers.top_speed(**common)
     if args.maneuver == "abuse":
         return maneuvers.abuse(only=args.only, **common)
+    if args.maneuver == "playback":
+        _, speed = maneuvers.playback_inputs(args.log.read_text(encoding="utf-8"), args.t_from, args.t_to)
+        return [maneuvers.playback(args.log.stem, args.t_from, args.t_to, speed, **common)]
     if args.maneuver == "steady-state":
         gains = {key: value for key, value in (("kp_deg_m", args.steer_kp), ("ki_deg_m_s", args.steer_ki)) if value is not None}
         return maneuvers.steady_state(configs["steady-state"], args.speed, args.radius, steer_gains=gains, **common)
@@ -85,6 +95,9 @@ def main(argv=None, backend_factory=make_backend, stdout=None):
     failed = False
     try:
         backend = backend_factory(args)
+        if args.maneuver == "playback":
+            text, _ = maneuvers.playback_inputs(args.log.read_text(encoding="utf-8"), args.t_from, args.t_to)
+            backend.upload(runs[0].params["playback"]["csv"], text)
         for run in runs:
             backend.prepare(args.level, args.model, args.config)
             sidecar = {

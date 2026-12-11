@@ -145,6 +145,12 @@ class McpBackend(Backend):
             motion = None
         return ([float(x) for x in parts] if len(parts) == 3 else None), motion
 
+    def upload(self, path, text):
+        """Writes a text file in the game's user folder."""
+        result = self._ge(f"return tostring(writeFile({lua_string(path)}, {lua_string(text)}))")
+        if result.strip() != "true":
+            raise DriveError(f"could not write {path} in the game: {result}")
+
     def instability(self, clear):
         """The game's count of instability events since the last clear."""
         try:
@@ -241,8 +247,27 @@ def _run(backend, params, out_dir, sidecar, timeout_s, poll_s, start_timeout_s, 
     csv_path = out_dir / f"{params['id']}.csv"
     if text.startswith("t_s,"):
         csv_path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8", newline="\n")
+    if status.get("logger_csv"):
+        _fetch_logs(backend, status["logger_csv"], out_dir / f"{params['id']}", clock, sleep)
     if not done:
         raise DriveError(f"{params['id']} {status.get('state')}: {status.get('message')}")
     if not text.startswith("t_s,"):
         raise DriveError(f"{params['id']}: {params['csv']} is missing or has no header.")
     return csv_path
+
+
+def _fetch_logs(backend, logger_csv, stem, clock, sleep, wait_s=10.0, poll_s=0.5):
+    """Copies the drive logger's CSV and its camera CSV next to the run. The game writes them a frame or two after
+    the run ends, so this waits for them. A missing log does not fail the run."""
+    sources = {".log.csv": logger_csv, ".camera.csv": logger_csv[:-len(".csv")] + ".camera.csv"}
+    for suffix, source in sources.items():
+        t0 = clock()
+        text = ""
+        while True:
+            text = backend.fetch(source)
+            if text.startswith("t_s,") or clock() - t0 > wait_s:
+                break
+            sleep(poll_s)
+        if text.startswith("t_s,"):
+            path = Path(str(stem) + suffix)
+            path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8", newline="\n")

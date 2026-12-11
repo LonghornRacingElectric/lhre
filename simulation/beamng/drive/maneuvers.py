@@ -250,6 +250,14 @@ ABUSE_TIGHTEN_RAMP_S = 8.0
 ABUSE_CONE_SPEED_MPS = 5.0
 ABUSE_CONE_AHEAD_M = 30.0
 ABUSE_CONE_CONFIG = "orange_small"
+# Power through a mild corner as Gray drives it, on a gamepad: the stick and the right trigger go through the game's
+# gamepad filter. The corner is 36 and 54 km/h with the stick at 15% of lock, and the trigger ramps in 0.15 s.
+GAMEPAD_CORNER_SPEEDS_MPS = (10.0, 15.0)
+GAMEPAD_CORNER_LOCK_FRACTION = 0.15
+GAMEPAD_STICK_RISE_S = 0.2
+GAMEPAD_TRIGGER_S = 3.0
+GAMEPAD_TRIGGER_RAMP_S = 0.15
+GAMEPAD_TRIGGERS = (0.5, 1.0)
 
 
 def _abuse_run(run_id, speed, lock_fraction, pedals, duration_s, log_hz, settle_s, input_filter="direct",
@@ -299,6 +307,17 @@ def abuse(log_hz=100.0, settle_s=1.0, only=()):
     cone.params["steer"] = {"mode": "none"}
     cone.params["cone"] = {"ahead_m": ABUSE_CONE_AHEAD_M, "config": ABUSE_CONE_CONFIG}
     runs.append(cone)
+    for speed in GAMEPAD_CORNER_SPEEDS_MPS:
+        for trigger in GAMEPAD_TRIGGERS:
+            rid = f"abuse-gamepad-corner-{speed:g}mps-thr{trigger * 100:.0f}"
+            pedals = [{"t_s": GAMEPAD_TRIGGER_S, "throttle": trigger, "brake": 0.0, "ramp_s": GAMEPAD_TRIGGER_RAMP_S}]
+            run = _abuse_run(rid, speed, GAMEPAD_CORNER_LOCK_FRACTION, pedals, GAMEPAD_TRIGGER_S + 3.0, log_hz,
+                             settle_s, input_filter="gamepad", steer_start_s=0.0, rise_s=GAMEPAD_STICK_RISE_S,
+                             yaw_check=True)
+            run.params["pedal_filter"] = "gamepad"
+            # The drive logger records the run, with the camera, as it would for Gray's key press.
+            run.params["logger"] = f"{MANEUVER_DIR}/{rid}.log.csv"
+            runs.append(run)
     # The game's keyboard filter limits the steering rate and the lock at speed, as a player on keys has it.
     for run in list(runs):
         if run.id in ("abuse-brake-27mps-steer100", "abuse-lock-22mps-throttle0", "abuse-lock-22mps-throttle100",
@@ -313,3 +332,38 @@ def abuse(log_hz=100.0, settle_s=1.0, only=()):
             raise ValueError(f"no abuse run named {unknown}")
         runs = [r for r in runs if r.id in only]
     return runs
+
+
+# The columns of a drive log that a playback needs.
+PLAYBACK_COLUMNS = ("t_s", "steering_raw", "steering_filter", "throttle_raw", "throttle_filter", "brake_raw")
+
+
+def playback_inputs(log_text, t_from, t_to):
+    """The rows of a drive log (the logger's CSV) between t_from and t_to, with only the input columns, and the speed
+    at t_from. The game replays them through the filters they were recorded with."""
+    lines = [line for line in log_text.splitlines() if line.strip()]
+    header = lines[0].split(",")
+    missing = [c for c in PLAYBACK_COLUMNS + ("speed_mps",) if c not in header]
+    if missing:
+        raise ValueError(f"the drive log has no column {', '.join(missing)}")
+    idx = {c: header.index(c) for c in PLAYBACK_COLUMNS + ("speed_mps",)}
+    rows = [line.split(",") for line in lines[1:]]
+    picked = [r for r in rows if t_from <= float(r[idx["t_s"]]) <= t_to]
+    if len(picked) < 2:
+        raise ValueError(f"the drive log has fewer than 2 rows from {t_from:g} s to {t_to:g} s")
+    speed = float(picked[0][idx["speed_mps"]])
+    out = [",".join(PLAYBACK_COLUMNS)] + [",".join(r[idx[c]] for c in PLAYBACK_COLUMNS) for r in picked]
+    return "\n".join(out) + "\n", speed
+
+
+def playback(name, t_from, t_to, speed, log_hz=100.0, settle_s=1.0):
+    """Drive straight at the recorded speed, then replay a drive log's raw inputs from t_from to t_to."""
+    rid = f"playback-{name}"
+    params = _base(rid, "playback", log_hz, settle_s)
+    params["speed"]["target_mps"] = max(speed, 0.0)
+    params["steer"] = {"mode": "playback"}
+    params["playback"] = {"csv": f"{MANEUVER_DIR}/inputs/{name}.csv", "t_from_s": t_from, "t_to_s": t_to}
+    params["duration_s"] = t_to - t_from
+    params["wheel_log"] = True
+    params["logger"] = f"{MANEUVER_DIR}/{rid}.log.csv"
+    return Run(rid, params, {"bobsim_file": None, "note": "lhre playback of a drive log."})

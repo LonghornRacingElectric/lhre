@@ -28,6 +28,45 @@ local INPUT_FILTERS = {direct = FILTER_DIRECT or 2, keyboard = FILTER_KBD or 0, 
 local run = nil
 local lastStatus = {state = "idle"}
 
+-- A drive log's raw inputs, for the playback mode: a time column and the raw value and filter of each input.
+local function loadPlayback(path)
+  local text = readFile(path)
+  if not text then return nil, "cannot read " .. tostring(path) end
+  local header, cols = nil, {}
+  for line in text:gmatch("[^\r\n]+") do
+    local cells = {}
+    for c in line:gmatch("[^,]+") do cells[#cells + 1] = c end
+    if not header then
+      header = {}
+      for i, name in ipairs(cells) do header[name] = i; cols[name] = {} end
+    else
+      for name, i in pairs(header) do cols[name][#cols[name] + 1] = tonumber(cells[i]) or 0 end
+    end
+  end
+  for _, name in ipairs({"t_s", "steering_raw", "throttle_raw", "brake_raw"}) do
+    if not cols[name] or #cols[name] < 2 then return nil, "the log has no column " .. name end
+  end
+  return cols
+end
+
+-- The recorded value at time t, with the filter of the nearest earlier row.
+local function playbackAt(pb, t)
+  local ts = pb.t_s
+  local i = pb.cursor or 1
+  while i < #ts - 1 and ts[i + 1] <= t do i = i + 1 end
+  pb.cursor = i
+  local f = ts[i + 1] > ts[i] and clamp((t - ts[i]) / (ts[i + 1] - ts[i]), 0, 1) or 0
+  local function at(name)
+    local c = pb[name]
+    return c and (c[i] + f * (c[i + 1] - c[i])) or 0
+  end
+  local function filt(name)
+    local c = pb[name]
+    return c and math.floor(c[i] + 0.5) or FILTER_DIRECT
+  end
+  return at("steering_raw"), filt("steering_filter"), at("throttle_raw"), filt("throttle_filter"), at("brake_raw")
+end
+
 local function findWheel(name)
   for i = 0, (wheels.wheelCount or 0) - 1 do
     local w = wheels.wheels[i]
@@ -248,7 +287,7 @@ local function writeStatus(message)
     id = run.id, maneuver = run.p.maneuver, state = run.state, phase = run.phase,
     t_s = run.t - run.tZero, message = message or run.message or "",
     csv = run.csvPath, rows = run.rows, written = run.written or false, holds = holdsSummary(),
-    wheelbase_m = run.wheelbase, steering_lock_deg = run.lock,
+    wheelbase_m = run.wheelbase, steering_lock_deg = run.lock, logger_csv = run.loggerCsv,
   }
   electrics.values.lhr_maneuver_state = STATE_CODES[run.state]
   if run.statusPath then
@@ -268,6 +307,7 @@ local function finish(state, message)
   run.message = message
   run.pendingWrite = true
   releaseInputs()
+  if run.loggerCsv then controller.getControllerSafe("lhr_orion_logger").stop("maneuver " .. state) end
   log(state == "done" and 'I' or 'E', TAG, string.format("maneuver %s %s: %s", run.id, state, message))
 end
 
@@ -387,6 +427,7 @@ local function steerProfile(tm, dt, v, r)
     return hw
   end
   if mode == "curvature" then return curvatureHold(dt, v, r) end
+  if mode == "playback" then return 0 end
   error("unknown steer mode " .. tostring(mode))
 end
 
@@ -485,22 +526,39 @@ local function step(dt)
   local tm = run.t - run.tZero
   if run.phase == "maneuver" then
     run.hwCmd = steerProfile(tm, dt, v, r)
-    -- Pedal events take over from the speed hold from their time on. The latest event wins.
-    local pedal = nil
-    for _, e in ipairs(p.pedals or {}) do
-      if tm >= (e.t_s or 0) then pedal = e end
+    -- Pedal events take over from the speed hold from their time on. The latest event wins. An event with ramp_s
+    -- moves the pedals linearly from where they were at its start, as a fast trigger or pedal press does.
+    local pedal, index = nil, nil
+    for i, e in ipairs(p.pedals or {}) do
+      if tm >= (e.t_s or 0) then pedal, index = e, i end
     end
     if pedal then
-      run.throttle, run.brake = pedal.throttle or 0, pedal.brake or 0
+      run.pedalStart = run.pedalStart or {}
+      local from = run.pedalStart[index]
+      if not from then
+        from = {throttle = run.throttle, brake = run.brake}
+        run.pedalStart[index] = from
+      end
+      local f = (pedal.ramp_s or 0) > 0 and min((tm - pedal.t_s) / pedal.ramp_s, 1) or 1
+      run.throttle = from.throttle + f * ((pedal.throttle or 0) - from.throttle)
+      run.brake = from.brake + f * ((pedal.brake or 0) - from.brake)
     end
   else
     run.hwCmd = 0
   end
   if run.state ~= "running" then return end
 
-  input.event("steering", clamp(-run.hwCmd / run.lock, -1, 1), run.steerFilter)
-  input.event("throttle", run.throttle, FILTER_DIRECT)
-  input.event("brake", run.brake, FILTER_DIRECT)
+  if run.playback and run.phase == "maneuver" then
+    -- Playback: the recorded raw inputs go through the filters they had when they were recorded.
+    local st, stf, th, thf, br = playbackAt(run.playback, (p.playback.t_from_s or 0) + tm)
+    input.event("steering", st, stf)
+    input.event("throttle", th, thf)
+    input.event("brake", br, thf)
+  else
+    input.event("steering", clamp(-run.hwCmd / run.lock, -1, 1), run.steerFilter)
+    input.event("throttle", run.throttle, run.pedalFilter)
+    input.event("brake", run.brake, run.pedalFilter)
+  end
 
   if run.phase ~= "approach" then
     if run.wheelLog then wheelStep(fx, fy, fz, lx, ly, lz) end
@@ -571,10 +629,11 @@ local function start(params)
   end
   run.csv = csvlib.newCSV(unpack(columns))
   run.steerFilter = INPUT_FILTERS[params.input_filter or "direct"]
-  if not run.steerFilter then
-    finish("failed", "unknown input filter " .. tostring(params.input_filter))
+  run.pedalFilter = INPUT_FILTERS[params.pedal_filter or "direct"]
+  if not run.steerFilter or not run.pedalFilter then
+    finish("failed", "unknown input filter " .. tostring(params.input_filter) .. " or " .. tostring(params.pedal_filter))
     writeStatus()
-    return "error: unknown input filter " .. tostring(params.input_filter)
+    return "error: unknown input filter"
   end
   run.fl, run.fr = findWheel("FL"), findWheel("FR")
   if params.wheel_log then run.wheelLog = wheelLogSetup() end
@@ -589,6 +648,15 @@ local function start(params)
   run.maxHw = min(run.lock, params.steer.max_handwheel_deg or run.lock)
   run.motors = powertrain.getDevicesByType("electricMotor")
 
+  if params.steer.mode == "playback" then
+    local pb, err = loadPlayback(params.playback and params.playback.csv)
+    if not pb then
+      finish("failed", err)
+      writeStatus()
+      return "error: " .. err
+    end
+    run.playback = pb
+  end
   if params.steer.mode == "curvature" then
     for i, h in ipairs(params.steer.holds or {}) do
       run.holds[i] = {speed_mps = h.speed_mps, curvature_inv_m = h.curvature_inv_m}
@@ -621,6 +689,9 @@ local function start(params)
   -- The cockpit part holds the motor off until the ready-to-drive sequence. A test run skips that sequence.
   local rtd = controller.getController("lhr_orion_rtd")
   if rtd and rtd.skip then rtd.skip() end
+  -- The drive logger records the run too, with the data from before it, when the run asks for it.
+  local logger = params.logger and controller.getController("lhr_orion_logger")
+  if logger and logger.start then run.loggerCsv = logger.start(params.logger) end
   writeStatus("started")
   log('I', TAG, "maneuver " .. tostring(run.id) .. " started")
   return "started " .. tostring(run.id)
