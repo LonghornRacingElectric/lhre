@@ -938,6 +938,13 @@ the lower ball joint node of a front wheel went first.
 `tests/test_beamng_mesh.py` checks the node mass, the beam rate and the
 stability rules.
 
+This fix is a trade-off. The FSAE cones weigh 0.45 kg (small) and 1.05 kg
+(large), so the game's cones are now 3 times heavier than real cones. We
+did not measure what that changes in a hit, other than the launch speed
+and the slide above. To go back to the real mass, set `MASS_SCALE` to 1 in
+`mesh/cones.py`. A tracking test that needs no cone contact can use
+`--ghost-cones` (see [AI line following](#ai-line-following)).
+
 ### AI line following
 
 The game's AI can drive a line with a speed profile. `--ai-line` takes:
