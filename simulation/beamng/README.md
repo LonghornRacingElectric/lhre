@@ -1160,6 +1160,37 @@ no game. On FSG it holds the fallback line within 0.45 m. On a car with
 twice the understeer that the feedforward expects, it holds it within
 0.6 m, and without the curvature loop that car runs wider.
 
+### Tracking test
+
+On BeamNG.tech on 2026-12-11, both drivers drove 3 laps of FSG on the
+Hirochi paddock with `--ghost-cones`, with the quick config of lhre
+`0946254c` (air tires). "BobSim, car GGV" is BobSim's line with speeds
+from the GGV measured on the car (`--ggv`, see
+[AI line following](#ai-line-following)). The errors cover the 3 laps.
+The hits are the virtual hits of the 3 laps.
+
+| Line | Driver | Line lap | Laps | Max error | RMS error | Hits |
+| ---- | ------ | -------- | ---- | --------- | --------- | ---- |
+| Fallback | `beamng-ai` | 19.7 s | 20.30 s, 20.26 s, 20.45 s | 1.60 m | 0.60 m | 100 |
+| Fallback | `pp` | 19.7 s | 20.59 s, 20.25 s, 20.27 s | 0.70 m | 0.23 m | 14 |
+| BobSim, car GGV | `beamng-ai` | 16.7 s | 18.59 s, 18.38 s, 18.41 s | 3.54 m | 1.13 m | 130 |
+| BobSim, car GGV | `pp` | 16.7 s | 18.57 s, 17.89 s, 18.76 s | 8.63 m | 1.91 m | 95 |
+
+- The fallback line driven exactly hits no cone. BobSim's line comes
+  0.15 m into the cones, so driven exactly it hits 14 in each lap.
+- On the fallback line, `pp` has less than half of the game AI's RMS
+  error and a seventh of its hits. Its 4 or 5 hits in each lap come from errors up to
+  0.7 m against 0.25 m of space.
+- On BobSim's line at the car's own limits, neither driver holds the line.
+  `pp` ran 8.6 m wide in a long fast right-hander at 22 m/s to 25 m/s.
+  There the line needs more than the 18 m/s^2 limit of the follower. The
+  follower now lowers its speed target in that case (see
+  [Path follower](#path-follower)). The row above is from before that
+  change.
+- `pp` runs at about 0.33 times real time, because each 10 ms step is two
+  calls to the game. The game AI with 20 samples a second runs at about
+  0.7 times real time.
+
 ## Tire rig
 
 `tirerig/` measures the lateral force Fy and the aligning moment Mz of the
