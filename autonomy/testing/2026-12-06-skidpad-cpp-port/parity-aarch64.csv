@@ -1,0 +1,7 @@
+campaign,run,messages,ticks,outputs,mismatched,skipped,max_path_error_m,passed
+gate-cpp,skidpad_r1,5484,1372,1914,0,0,2.1418565115949306e-09,True
+gate-cpp,skidpad_r2,5487,1373,1915,0,0,2.8106989329295534e-09,True
+gate-cpp,skidpad_r3,5485,1372,1914,0,0,1.9093346365767205e-09,True
+gate-python,skidpad_r1,5491,1374,1917,0,0,2.362479444278226e-09,True
+gate-python,skidpad_r2,5482,1372,1915,0,0,1.5887069437781065e-09,True
+gate-python,skidpad_r3,5487,1373,1917,0,0,1.7297535626070726e-09,True

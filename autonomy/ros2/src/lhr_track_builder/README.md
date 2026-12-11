@@ -2,9 +2,8 @@
 
 `lhr_track_builder` turns detected cone markers into an ordered centerline on
 `/lhr/track/centerline`. It also publishes green centerline visualization
-markers on `/lhr/track/centerline_markers`. The skidpad event uses this
-package's other planner, `skidpad_planner`, which follows the rules geometry
-instead ([skidpad planning](#skidpad-planning)).
+markers on `/lhr/track/centerline_markers`. The skidpad event uses the
+[C++ skidpad planner](../lhr_skidpad_planner/README.md).
 
 ## Pairing
 
@@ -300,6 +299,9 @@ chaining algorithms.
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Skidpad planning
+
+Gazebo uses [`lhr_skidpad_planner`](../lhr_skidpad_planner/README.md) by default.
+This section describes the Python reference and the shared planner behavior.
 
 The figure eight crosses itself, so a centerline built from live cones is
 ambiguous at the crossing. `mission:=skidpad` (with `track_style:=skidpad`)

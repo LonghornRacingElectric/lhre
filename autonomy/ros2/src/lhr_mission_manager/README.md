@@ -42,6 +42,10 @@ and reset mid-sequence against a stand-in for the planner's count, on both
 cores. The gtest `test_skidpad_laps` covers the C++ counter's laps and edges,
 and `test_cpp_skidpad.py` holds it to `lhr_trackgen`'s pose by pose.
 
+The [C++ skidpad planner](../lhr_skidpad_planner/README.md) links
+`lhr_mission_manager::skidpad_laps`. Both nodes use the same timing-line
+rules.
+
 ## Running
 
 Run it through [the demo launchers](../lhr_demo/README.md), or use

@@ -1,8 +1,5 @@
-// The skidpad's timed-lap count (D.10.1.8) in the layout frame: a
-// line-for-line port of lhr_trackgen.skidpad_geometry's SkidpadLaps and
-// to_layout, the parts the mission manager runs on every odometry pose
-// (#379). The Python module stays the one source for the layout itself; the
-// planner and the metrics still read it there.
+// The mission manager and skidpad planner share this timed-lap count.
+// It follows SkidpadLaps in lhr_trackgen.skidpad_geometry (D.10.1.8).
 #pragma once
 
 #include <array>

@@ -657,6 +657,9 @@ brakes the car in the exit lane once the nose crosses the finish:
 
 ## Skidpad
 
+The [C++ skidpad planner](../lhr_skidpad_planner/README.md) is the default.
+Select the Python planner with `skidpad_planner_impl:=python`.
+
 `worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
 generated with `generate_world.py --style skidpad`, with the car staged on
 the entry lane, its foremost part 15 m before the timing line. The gate
