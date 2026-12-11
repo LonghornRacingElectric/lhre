@@ -70,12 +70,118 @@ def select_faces(centres, normals, panel):
     return inside & facing
 
 
+def _lscm(verts, faces):
+    """Least squares conformal map (Levy et al. 2002) of one connected surface. Returns 2D vertex coordinates."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.linalg import lsqr
+    p0, p1, p2 = verts[faces[:, 0]], verts[faces[:, 1]], verts[faces[:, 2]]
+    e1, e2 = p1 - p0, p2 - p0
+    normal = np.cross(e1, e2)
+    double_area = np.linalg.norm(normal, axis=1)
+    keep = double_area > 1e-12
+    faces, e1, e2, normal, double_area = faces[keep], e1[keep], e2[keep], normal[keep], double_area[keep]
+    x_axis = e1 / np.linalg.norm(e1, axis=1, keepdims=True)
+    y_axis = np.cross(normal / double_area[:, None], x_axis)
+    # Local 2D coordinates of the three corners, then W_j = q_k - q_i for each corner j, as in the paper.
+    q = np.stack([np.zeros((len(faces), 2)), np.stack([np.linalg.norm(e1, axis=1), np.zeros(len(faces))], 1),
+                  np.stack([(e2 * x_axis).sum(1), (e2 * y_axis).sum(1)], 1)], axis=1)
+    w = np.stack([q[:, 2] - q[:, 1], q[:, 0] - q[:, 2], q[:, 1] - q[:, 0]], axis=1) / np.sqrt(double_area)[:, None, None]
+    n = len(verts)
+    # Pin the two vertices farthest apart along the main axis, at their true distance.
+    centred = verts - verts.mean(0)
+    axis = np.linalg.svd(centred, full_matrices=False)[2][0]
+    a, b = int(np.argmin(centred @ axis)), int(np.argmax(centred @ axis))
+    pinned = {a: (0.0, 0.0), b: (float(np.linalg.norm(verts[b] - verts[a])), 0.0)}
+    free = np.array([i for i in range(n) if i not in pinned])
+    column = np.full(n, -1)
+    column[free] = np.arange(len(free))
+    rows, cols, vals = [], [], []
+    rhs = np.zeros(2 * len(faces))
+    for corner in range(3):
+        vid = faces[:, corner]
+        wr, wi = w[:, corner, 0], w[:, corner, 1]
+        r = np.arange(len(faces))
+        for index, (ur, ui) in pinned.items():
+            hit = vid == index
+            # Real part: wr*u - wi*v, imaginary part: wi*u + wr*v.
+            rhs[r[hit]] -= wr[hit] * ur - wi[hit] * ui
+            rhs[len(faces) + r[hit]] -= wi[hit] * ur + wr[hit] * ui
+        ok = column[vid] >= 0
+        c = column[vid[ok]]
+        m = len(free)
+        rows += [r[ok], r[ok], len(faces) + r[ok], len(faces) + r[ok]]
+        cols += [c, m + c, c, m + c]
+        vals += [wr[ok], -wi[ok], wi[ok], wr[ok]]
+    matrix = coo_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
+                        shape=(2 * len(faces), 2 * len(free))).tocsr()
+    solution = lsqr(matrix, rhs, atol=1e-12, btol=1e-12, iter_lim=20000)[0]
+    out = np.zeros((n, 2))
+    out[free, 0], out[free, 1] = solution[:len(free)], solution[len(free):]
+    for index, uv in pinned.items():
+        out[index] = uv
+    return out
+
+
+def unwrap(points, panel):
+    """True-size flattening of a panel's faces (n, 3, 3), as a vinyl decal lies on the part.
+
+    Each connected surface gets a conformal map, scaled to its true area, then turned and moved to lie best on the
+    planar projection of the panel's view. So the artwork keeps the orientation of the view, without the
+    foreshortening of a planar projection on a curved panel.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    u, v = view_axes(panel)
+    verts, inverse = np.unique(np.round(points.reshape(-1, 3), 6), axis=0, return_inverse=True)
+    faces = inverse.reshape(-1, 3)
+    planar = np.stack([verts @ u, verts @ v], axis=1)
+    # Faces are connected when they share an edge. A face that hangs on one vertex is free to turn and scale in a
+    # conformal map, so it gets a surface of its own.
+    edges = np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1)
+    owner = np.tile(np.arange(len(faces)), 3)
+    _, edge_id = np.unique(edges, axis=0, return_inverse=True)
+    order = np.argsort(edge_id, kind="stable")
+    same = edge_id[order][1:] == edge_id[order][:-1]
+    a_face, b_face = owner[order][1:][same], owner[order][:-1][same]
+    graph = coo_matrix((np.ones(len(a_face)), (a_face, b_face)), shape=(len(faces),) * 2)
+    count, label = connected_components(graph, directed=False)
+    out = np.stack([planar[faces[:, k]] for k in range(3)], axis=1)
+    for component in range(count):
+        mask = label == component
+        if mask.sum() < 2:
+            continue
+        ids, local = np.unique(faces[mask], return_inverse=True)
+        sub = local.reshape(-1, 3)
+        flat = _lscm(verts[ids], sub)
+        area_3d = np.linalg.norm(np.cross(verts[ids][sub[:, 1]] - verts[ids][sub[:, 0]],
+                                          verts[ids][sub[:, 2]] - verts[ids][sub[:, 0]]), axis=1)
+        d1, d2 = flat[sub[:, 1]] - flat[sub[:, 0]], flat[sub[:, 2]] - flat[sub[:, 0]]
+        area_2d = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0])
+        good = (area_3d > 1e-9) & (area_2d > 1e-12)
+        flat *= np.sqrt(np.median(area_3d[good] / area_2d[good])) if good.any() else 1.0
+        # Orthogonal Procrustes onto the planar projection. A reflection is allowed: the face winding decides
+        # the side of the conformal map, and the view decides the side that the artwork reads from.
+        a, b = flat - flat.mean(0), planar[ids] - planar[ids].mean(0)
+        left, _, right = np.linalg.svd(a.T @ b)
+        placed = a @ (left @ right) + planar[ids].mean(0)
+        out[mask] = placed[sub]
+    return out
+
+
+def face_coords(points, panel):
+    """Metres along the panel's image x and image y (down) of each corner. points is (n, 3, 3), or any (..., 3)
+    for a planar panel."""
+    if panel.get("unwrap"):
+        return unwrap(np.asarray(points, dtype=float).reshape(-1, 3, 3), panel)
+    u, v = view_axes(panel)
+    return np.stack([points @ u, points @ v], axis=-1)
+
+
 def art_pixels(points, spec, panel):
     """Artwork pixel coordinates (x right, y down) of points in the vehicle frame."""
-    u, v = view_axes(panel)
     metres_per_px = spec["art_mm_per_px"] * panel.get("scale", 1.0) / 1000.0
-    anchor = np.asarray(panel["anchor_m"], dtype=float)
-    return np.stack([points @ u - anchor[0], points @ v - anchor[1]], axis=-1) / metres_per_px
+    stretch = np.asarray(panel.get("stretch", [1.0, 1.0]), dtype=float)
+    return (face_coords(points, panel) - np.asarray(panel["anchor_m"], dtype=float)) / (metres_per_px * stretch)
 
 
 def canvas(panel):

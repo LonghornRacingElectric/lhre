@@ -345,6 +345,109 @@ def test_centre_bbox_and_canvas_anchors():
     np.testing.assert_allclose(livery_art.canvas_of(faces, spec, panel), [-100, -100, 300, 100], atol=1)
 
 
+def arc_strip(radius=0.3, height=0.2, start=0.25, end=0.75, steps=30):
+    """Faces of a quarter cylinder around the z axis that faces +y, so the left view sees it."""
+    angles = np.linspace(np.pi * start, np.pi * end, steps)
+    heights = np.linspace(0.0, height, 6)
+    grid = np.array([[[radius * np.cos(a), radius * np.sin(a), z] for z in heights] for a in angles])
+    faces = []
+    for i in range(steps - 1):
+        for j in range(len(heights) - 1):
+            a, b, c, d = grid[i, j], grid[i + 1, j], grid[i, j + 1], grid[i + 1, j + 1]
+            faces += [[a, b, c], [b, d, c]]
+    return np.array(faces)
+
+
+def test_unwrap_lays_a_curved_panel_flat_at_true_size():
+    faces = arc_strip()
+    planar = livery.face_coords(faces, {"view": "left"}).reshape(-1, 2)
+    flat = livery.face_coords(faces, {"view": "left", "unwrap": True}).reshape(-1, 2)
+    # The quarter arc is 0.4712 m long, but its projection is only 0.4243 m wide.
+    assert np.ptp(flat[:, 0]) == pytest.approx(0.3 * np.pi / 2, abs=1e-3)
+    assert np.ptp(planar[:, 0]) == pytest.approx(0.3 * np.sqrt(2), abs=1e-3)
+    assert np.ptp(flat[:, 1]) == pytest.approx(0.2, abs=1e-4)
+    # The flat panel keeps the view's orientation and centre, so the artwork does not turn or move.
+    np.testing.assert_allclose(flat.mean(axis=0), planar.mean(axis=0), atol=2e-3)
+    assert np.corrcoef(flat[:, 0], planar[:, 0])[0, 1] > 0.99
+    assert np.corrcoef(flat[:, 1], planar[:, 1])[0, 1] > 0.99
+    edges_3d = np.linalg.norm(faces[:, 1] - faces[:, 0], axis=1)
+    edges_2d = np.linalg.norm(livery.face_coords(faces, {"view": "left", "unwrap": True})[:, 1]
+                              - livery.face_coords(faces, {"view": "left", "unwrap": True})[:, 0], axis=1)
+    np.testing.assert_allclose(edges_2d, edges_3d, rtol=0.01)
+
+
+def test_unwrap_keeps_a_flat_panel_and_a_face_that_touches_it_at_one_corner():
+    faces = quad(-0.46, -0.34, -0.38, -0.32)
+    # A thin face that shares one corner only. A conformal map could turn and scale it freely, so it keeps
+    # the planar projection.
+    corner = faces[0, 0]
+    sliver = np.array([[corner, corner + [0.0, 0.0, 0.1], corner + [0.001, 0.0, 0.05]]])
+    both = np.concatenate([faces, sliver])
+    np.testing.assert_allclose(livery.face_coords(both, {"view": "left", "unwrap": True}),
+                               livery.face_coords(both, {"view": "left"}), atol=1e-6)
+
+
+def test_stretch_and_the_edges_fit_put_the_artwork_on_the_face_edges():
+    spec = small_spec()
+    faces = quad(-0.6, -0.2, -0.5, -0.3)
+    result = livery_art.edges_panel(faces, spec, "side")
+    # The faces are 400 by 200 mm, and the artwork is 200 by 100 mm.
+    np.testing.assert_allclose(result["anchor_m"], [-0.6, -0.5])
+    np.testing.assert_allclose(result["stretch"], [2.0, 2.0])
+    panel = dict(spec["panels"]["side"], **result)
+    px = livery.art_pixels(faces, spec, panel).reshape(-1, 2)
+    np.testing.assert_allclose(px.min(axis=0), [0, 0], atol=1e-6)
+    np.testing.assert_allclose(px.max(axis=0), [200, 100], atol=1e-6)
+    assert livery_art.FITS["edges"](faces, spec, "side", None) == result
+
+
+def test_an_image_edit_can_take_one_part_of_an_export(tmp_path):
+    img = Image.new("RGBA", (20, 10), (255, 0, 0, 255))
+    img.paste((0, 0, 255, 255), (10, 0, 20, 10))
+    img.save(tmp_path / "words.png")
+    canvas = Image.new("RGBA", (40, 20), (0, 0, 0, 0))
+    edit = {"op": "image", "file": "words.png", "crop_px": [10, 0, 20, 10], "centre_mm": [20, 10]}
+    canvas = livery_art.apply_edit(canvas, edit, 1.0, art_dir=tmp_path)
+    assert canvas.getpixel((16, 10)) == (0, 0, 255, 255)
+    assert canvas.getpixel((24, 10)) == (0, 0, 255, 255)
+    assert canvas.getpixel((14, 10))[3] == 0 and canvas.getpixel((26, 10))[3] == 0
+
+
+def test_comp_layout_follows_gray_s_review_of_the_photos():
+    spec = livery.load_spec()
+    panels, edits = spec["panels"], spec["skins"]["orion_comp"]["edits"]
+
+    def car_u(panel, edit):
+        return panels[panel]["anchor_m"][0] + edit["centre_mm"][0] / 1000.0
+
+    # The LocusLock and rapidHARNESS logos sit centred under the eControls logo on each side (IMG_2861).
+    for side in ("left", "right"):
+        upper = next(e for e in edits[f"fw_flap_upper_{side}"] if e["file"] == "FW_Panel_1.png")
+        lower = next(e for e in edits[f"fw_flap_lower_{side}"] if e["file"] == "FW_Panel_2.png")
+        assert panels[f"fw_flap_upper_{side}"]["axes"][0] == panels[f"fw_flap_lower_{side}"]["axes"][0]
+        assert car_u(f"fw_flap_upper_{side}", upper) == pytest.approx(car_u(f"fw_flap_lower_{side}", lower),
+                                                                       abs=0.002)
+    # The white strip over the Santander logo is at most 1/8 of the old 200 mm height, and narrower than 250 mm.
+    nose = edits["nose_top"]
+    strip = next(e for e in nose if e["op"] == "rect" and e["size_mm"][1] < 50)
+    assert strip["size_mm"][1] <= 25 and strip["size_mm"][0] < 250
+    # The SAE logo is on the top face of the nose, in front of the Santander logo, which is in front of the strip.
+    order = [next(e["centre_mm"][1] for e in nose if e.get("file") == f) for f in
+             ("SANTANDAR_NOSECONE.png", "SAE_NOSECONE.png")]
+    assert strip["centre_mm"][1] < order[0] < order[1]
+    assert "nose_front" not in edits
+    # "@ORION ON STRAVA" spans about 87 % of the rear wing in IMG_2866, with its words cut apart and spaced.
+    words = edits["rw_strava"]
+    assert len(words) == 3 and all(w["file"] == "RW_Panel_3.png" and "crop_px" in w for w in words)
+    span_mm = (words[-1]["centre_mm"][0] - words[0]["centre_mm"][0]
+               + sum(w["crop_px"][2] - w["crop_px"][0] for w in (words[0], words[-1])) / 2
+               * spec["art_mm_per_px"] * words[0]["scale"])
+    wing_mm = 2 * 451.0
+    assert 0.8 < span_mm / wing_mm < 0.92
+    # The outer endplate artwork reaches the endplate edges.
+    assert panels["rw_endplate_left"]["fit"] == panels["rw_endplate_right"]["fit"] == "edges"
+
+
 def test_cli_fits_from_a_glb_and_builds_a_skin(tmp_path, monkeypatch, capsys):
     spec = small_spec(fit="silhouette")
     monkeypatch.setattr(livery, "load_spec", lambda: json.loads(json.dumps(spec)))

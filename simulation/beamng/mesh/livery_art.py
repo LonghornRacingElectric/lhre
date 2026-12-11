@@ -94,6 +94,9 @@ def apply_edit(art, edit, mm_per_px, fonts=None, origin=(0, 0), art_dir=None):
         layer.paste(img, (int(round(cx - img.width / 2)), int(round(cy - img.height / 2))), img)
     elif op == "image":
         img = Image.open(Path(art_dir) / edit["file"]).convert("RGBA")
+        if "crop_px" in edit:
+            # One part of an export, such as one word, so it can be moved apart from the rest.
+            img = img.crop(tuple(edit["crop_px"]))
         img = img.resize((max(1, round(img.width * edit.get("scale", 1.0))),
                           max(1, round(img.height * edit.get("scale", 1.0)))), Image.LANCZOS)
         if edit.get("angle_deg"):
@@ -214,13 +217,12 @@ def fit_panel(points, spec, name, art_dir, step=4, scales=(1.0,)):
     art = Image.open(Path(art_dir) / panel["art"]).convert("RGBA")
     w, h = art.size
     ink = np.asarray(art.getchannel("A").resize((w // step, h // step))) > 32
-    u, v = livery.view_axes(panel)
-    flat = points.reshape(-1, 3)
+    coords = livery.face_coords(points, panel).reshape(-1, 2)
     best = None
     for scale in scales:
-        panel.update(scale=scale, anchor_m=[float((flat @ u).min()), float((flat @ v).min())])
+        panel.update(scale=scale, anchor_m=[float(coords[:, 0].min()), float(coords[:, 1].min())])
         metres = spec["art_mm_per_px"] * scale / 1000.0
-        span = livery.art_pixels(flat, spec, panel).max(axis=0) / step
+        span = livery.art_pixels(points, spec, panel).reshape(-1, 2).max(axis=0) / step
         shape = (int(span[0]) + ink.shape[1] + 2, int(span[1]) + ink.shape[0] + 2)
         mask = silhouette(points, spec, panel, shape, step).astype(float)
         big = np.zeros_like(mask)
@@ -242,20 +244,19 @@ def fit_panel(points, spec, name, art_dir, step=4, scales=(1.0,)):
 def centre_panel(points, spec, name):
     """Anchor that puts the centre of the artwork on the area centre of the projected faces."""
     panel = spec["panels"][name]
-    u, v = livery.view_axes(panel)
     a, b, c = points[:, 0], points[:, 1], points[:, 2]
     area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
-    centre = (points.mean(axis=1) * area[:, None]).sum(0) / area.sum()
+    centre = (livery.face_coords(points, panel).mean(axis=1) * area[:, None]).sum(0) / area.sum()
     metres = spec["art_mm_per_px"] * panel.get("scale", 1.0) / 1000.0
     offset = panel.get("offset_m", [0.0, 0.0])
     w, h = panel["size_px"]
-    return {"anchor_m": [round(float(centre @ u - w * metres / 2 + offset[0]), 4),
-                         round(float(centre @ v - h * metres / 2 + offset[1]), 4)]}
+    return {"anchor_m": [round(float(centre[0] - w * metres / 2 + offset[0]), 4),
+                         round(float(centre[1] - h * metres / 2 + offset[1]), 4)]}
 
 
 def canvas_of(points, spec, panel):
     """Canvas that holds the artwork and every face of the panel, in whole artwork px."""
-    px = livery.art_pixels(points.reshape(-1, 3), spec, panel)
+    px = livery.art_pixels(points, spec, panel).reshape(-1, 2)
     w, h = panel["size_px"]
     return [int(min(0, np.floor(px[:, 0].min()))), int(min(0, np.floor(px[:, 1].min()))),
             int(max(w, np.ceil(px[:, 0].max()))), int(max(h, np.ceil(px[:, 1].max())))]
@@ -264,23 +265,31 @@ def canvas_of(points, spec, panel):
 def bbox_panel(points, spec, name):
     """Anchor that centres the artwork on the bounding box of the projected faces. For flat panels."""
     panel = spec["panels"][name]
-    u, v = livery.view_axes(panel)
-    flat = points.reshape(-1, 3)
+    coords = livery.face_coords(points, panel).reshape(-1, 2)
     metres = spec["art_mm_per_px"] * panel.get("scale", 1.0) / 1000.0
     offset = panel.get("offset_m", [0.0, 0.0])
     w, h = panel["size_px"]
-    cu = ((flat @ u).min() + (flat @ u).max()) / 2
-    cv = ((flat @ v).min() + (flat @ v).max()) / 2
+    cu = (coords[:, 0].min() + coords[:, 0].max()) / 2
+    cv = (coords[:, 1].min() + coords[:, 1].max()) / 2
     return {"anchor_m": [round(float(cu - w * metres / 2 + offset[0]), 4),
                          round(float(cv - h * metres / 2 + offset[1]), 4)]}
 
 
+def edges_panel(points, spec, name):
+    """Anchor and stretch that put the artwork's edges on the edges of the faces. For a flat part whose decal
+    covers it to its edges, such as a rear wing endplate."""
+    panel = spec["panels"][name]
+    coords = livery.face_coords(points, panel).reshape(-1, 2)
+    metres = spec["art_mm_per_px"] * panel.get("scale", 1.0) / 1000.0
+    lo, hi = coords.min(axis=0), coords.max(axis=0)
+    stretch = (hi - lo) / (np.asarray(panel["size_px"], dtype=float) * metres)
+    return {"anchor_m": [round(float(v), 4) for v in lo], "stretch": [round(float(v), 4) for v in stretch]}
+
+
 def canvas_panel(points, spec, name):
     """For a panel with no artwork of its own: the anchor at the corner of the projected faces."""
-    panel = spec["panels"][name]
-    u, v = livery.view_axes(panel)
-    flat = points.reshape(-1, 3)
-    return {"anchor_m": [round(float((flat @ u).min()), 4), round(float((flat @ v).min()), 4)]}
+    coords = livery.face_coords(points, spec["panels"][name]).reshape(-1, 2)
+    return {"anchor_m": [round(float(coords[:, 0].min()), 4), round(float(coords[:, 1].min()), 4)]}
 
 
 def overlay(points, spec, name, art_dir, out):
@@ -288,7 +297,7 @@ def overlay(points, spec, name, art_dir, out):
     panel = spec["panels"][name]
     art = Image.open(Path(art_dir) / panel["art"]).convert("RGBA") if panel.get("art") else \
         Image.new("RGBA", tuple(panel["size_px"]), (0, 0, 0, 0))
-    px = livery.art_pixels(points.reshape(-1, 3), spec, panel)
+    px = livery.art_pixels(points, spec, panel).reshape(-1, 2)
     lo = np.minimum(px.min(axis=0), 0) - 20
     hi = np.maximum(px.max(axis=0), art.size) + 20
     img = Image.new("RGBA", tuple((hi - lo).astype(int)), (40, 140, 60, 255))
@@ -306,7 +315,8 @@ def overlay(points, spec, name, art_dir, out):
 FITS = {"silhouette": fit_panel,
         "centre": lambda faces, spec, name, _art: centre_panel(faces, spec, name),
         "bbox": lambda faces, spec, name, _art: bbox_panel(faces, spec, name),
-        "canvas": lambda faces, spec, name, _art: canvas_panel(faces, spec, name)}
+        "canvas": lambda faces, spec, name, _art: canvas_panel(faces, spec, name),
+        "edges": lambda faces, spec, name, _art: edges_panel(faces, spec, name)}
 
 
 def main(argv=None):
@@ -314,7 +324,8 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     fit = sub.add_parser("fit", help="fit each panel's artwork to its faces in a part GLB and print the anchors")
     fit.add_argument("--glb", type=Path, required=True, help="part GLB in the vehicle frame, e.g. parts/body.glb")
-    fit.add_argument("--art", type=Path, required=True, help="folder of the panel artwork PNGs")
+    fit.add_argument("--art", type=Path, default=ART_DIR, help="folder of the panel artwork PNGs (default: "
+                     "simulation/beamng/livery/orion_comp)")
     fit.add_argument("--out", type=Path, help="folder for debug overlays")
     fit.add_argument("--panels", nargs="*", help="panels to fit (default: all)")
     fit.add_argument("--write", action="store_true", help="write the anchors into panels.json")

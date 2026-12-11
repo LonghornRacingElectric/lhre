@@ -957,8 +957,26 @@ lists the panels.
 - A panel projects its faces along its view onto its artwork, at true
   size. `anchor_m` is the position of the top-left artwork pixel. A
   sloped panel, for example a front wing flap, gives its own `axes`.
-- The nose underside artwork uses a projection tilted 45 deg. So it also
-  covers the lower front of the nose, as on the car.
+- A panel with `unwrap` lays its faces flat at true size before the
+  projection, as a vinyl decal lies on the part. Each connected surface
+  gets a least squares conformal map (LSCM). Then it turns and moves to
+  lie on the projection of the view. So the artwork keeps the direction
+  of the view, but a curved surface does not compress it. The nose and
+  the side panels use it. The side of the nose is about 20 mm longer
+  than its side view.
+- `stretch` scales the artwork along image x and image y. The rear wing
+  endplates use it, so that their artwork reaches the endplate edges.
+- The nose underside artwork covers the bottom of the nosecone, from its
+  front edge to 324 mm back. The flat pattern of the nosecone
+  (`Flat pattern - 26-AER-2100 (Nosecone).DXF`) has the bottom between
+  the two sides. The bottom slopes up to the nose tip. So from the front,
+  the black shield and its white outline show, as in comp photo IMG_2861.
+  At true size the artwork is 196 mm wide at the front edge and 371 mm
+  wide at its back edge. The bottom of the model nose is 194 mm and
+  392 mm wide at the same places.
+- The nose top comes first in `panels.json`, so it keeps the top
+  corners and the front face of the nose. The nose sides come before
+  the underside, so they keep the lower corners.
 - A face on no panel samples a clear square in the corner of the atlas,
   so it stays plain carbon.
 - All panels share one 4096 px atlas, at 0.47 atlas px for each artwork
@@ -999,18 +1017,22 @@ To fit or make the skin by hand, run from `simulation/`. `build` reads
 `main.materials.json` from the mod, so build the meshes first:
 
 ```text
-python -m beamng.mesh.livery_art fit --glb <parts>/body.glb --art <artwork folder> --out <debug folder> [--write]
+python -m beamng.mesh.livery_art fit --glb <parts>/body.glb [--art <artwork folder>] --out <debug folder> [--write]
 python -m beamng.mesh.livery_art build [--art <artwork folder>] --mod <mod root>
 ```
 
 - `fit` places each panel by its `fit` value. `silhouette` searches for
   the anchor where the artwork's ink covers the most faces. `centre` and
-  `bbox` centre the artwork on the faces. `canvas` is for a panel with no
-  artwork of its own. `manual` keeps the anchor. `fit` also writes an
+  `bbox` centre the artwork on the faces. `edges` puts the edges of the
+  artwork on the edges of the faces, with a `stretch`. `canvas` is for a
+  panel with no artwork of its own. `manual` keeps the anchor. Without
+  `--art`, `fit` uses `livery/orion_comp/`. `fit` also writes an
   overlay of each artwork on its faces to `--out`. `--write` stores the
   anchors in `panels.json`.
 - `build` writes the skin materials, the skin part, the two configs and
   two textures: `<part>.color.png` and the opacity map `<part>_o.data.png`.
+- An image edit can give `crop_px` to use one part of an export, for
+  example one word.
 - An edit can also draw text. Its font comes from `C:/Windows/Fonts`
   or `/usr/share/fonts`, and `--fonts` adds folders. The comp skin uses
   no text edits, so its build needs no fonts.
@@ -1024,22 +1046,49 @@ changes on the artwork. Positions and sizes are in mm on the panel.
 | Change | Source | Edit |
 | ------ | ------ | ---- |
 | Car number 150 mm tall, with at least 18 mm of background around it | Tech inspection notes, 2026-05-13 | `text_97.png`, "97" in Impact, 150 mm tall, on a white 330 by 210 mm ellipse. The gap is at least 20 mm. On the nose and both rear wing endplates |
-| Sticker area of 250 by 200 mm on the nose | Tech inspection notes and rules VE.1.1 to VE.1.4 | A white 250 by 200 mm patch behind the star, with the Santander logo in front of it |
+| Stickers on the top front of the nose | Comp photo IMG_2861. Gray's review on 2026-12-10 replaced the 250 by 200 mm patch from the tech inspection notes (rules VE.1.1 to VE.1.4) | From back to front: a white 200 by 25 mm strip, the Santander logo, and `SAE_NOSECONE.png` on a white 200 by 126 mm box. The SAE logo ends just above the black shield |
 | School name | Comp photos IMG_2884 to IMG_2888 | `text_ut_austin.png`, "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
 | TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the front face of the top rear wing element |
-| SAE logo on the nose | Comp photo IMG_2899 | `SAE_NOSECONE.png` on the front of the nose |
-| Front wing flap logos | Comp photos IMG_2889 to IMG_2893 | `FW_Panel_1.png` on the upper flaps, `FW_Panel_2.png` and `FW_Panel_3.png` on the lower flaps |
+| Front wing flap logos | Comp photos IMG_2861 and IMG_2889 to IMG_2893 | `FW_Panel_1.png` (eControls) on the upper flaps. On the lower flaps, `FW_Panel_2.png` (LocusLock and rapidHARNESS) is centred under it, and `FW_Panel_3.png` is outboard |
+| "@ORION ON STRAVA" on the rear wing | Comp photo IMG_2866 | The three words of `RW_Panel_3.png`, cut apart with `crop_px`. They are 1.4 times the export size, so the capitals are 42 mm tall. The gaps are 39 mm and 49 mm. The text spans 87 % of the wing, as in the photo |
 
 The team picked a condensed bold sans-serif font for the numbers (Slack,
 2026-05-19). The downloads do not have its font file. Impact is the
 nearest condensed block sans-serif font on the build machine. We drew
 the two text images once with Impact, so the build needs no fonts.
 
+The print PDF of the rear wing text (`Panel_3.pdf`) names its font:
+Termina Bold. Termina is a commercial font, and the build machine does
+not have it. The export `RW_Panel_3.png` already has the text in
+Termina Bold, so the skin uses the export and needs no font file.
+
+#### Placement from the photos
+
+Gray compared the first in-game screenshots with the comp photos on
+2026-12-10. These placements come from that review:
+
+- Nose sides: 60 mm further forward than before, so the names end in
+  front of the front damper, as in IMG_2858 and IMG_2886.
+- Side panels: the star is 0.53 m behind the front axle and 0.50 m
+  behind the front damper in IMG_2858. The first fit had it 0.12 m
+  further forward, so the logos ran under the front damper. The review
+  asked to move the artwork forward. The photo measurement put it 0.12 m
+  rearward, which clears the logos from the damper.
+- Nose sides and underside: the orange of the sides meets the orange of
+  the underside at the lower corners. The side artwork sits 25 mm lower
+  than before for this.
+- Rear wing endplates: the outer artwork reaches the endplate edges (the
+  `edges` fit). The names on the inside faces sit 30 mm from the bottom
+  and rear edges, below the wing elements.
+
 #### Livery approximations
 
-- Each panel is one planar projection, not the flat pattern. Artwork on a
-  curved panel stretches where the surface turns away from the view. The
-  nose sides and the side panels show this most.
+- The nose and the side panels are laid flat at true size, but their
+  positions come from the photos, not from the flat pattern. The other
+  panels are flat or nearly flat, so they use a projection.
+- The white swoosh at the top of each nose side is taller than the side
+  of the model nose. Its top part falls on the nose top panel, which
+  covers it.
 - The silhouette fit gives an intersection over union of 0.26 to 0.53.
   A panel may sit some millimetres away from its place on the car.
 - The numbers and the school name are drawn again with a local font. They
