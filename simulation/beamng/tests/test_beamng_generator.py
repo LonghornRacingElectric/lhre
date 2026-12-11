@@ -27,7 +27,8 @@ def frame_model():
 
 @pytest.fixture(scope="module")
 def doc(model):
-    return json.loads(model.files[JBEAM])[VEHICLE]
+    # The main part with the default tire part merged in, as the game builds the default car.
+    return jbeam_doc.car_part(json.loads(model.files[JBEAM]))
 
 
 def _rows(section):
@@ -1118,7 +1119,8 @@ def test_upright_drive_reaction_stays_available_for_comparison(monkeypatch):
     monkeypatch.setattr(b, "REAR_DRIVE_REACTION", "upright")
     m = b.build(with_meshes=False)
     assert b.DIFF_NODE not in m.nodes
-    doc = json.loads(m.files[JBEAM])[VEHICLE]
-    for r in doc["pressureWheels"][1:]:
-        if isinstance(r, list):
-            assert "torqueArm:" not in r[-1]
+    for variant in b.TIRE_VARIANTS:
+        doc = jbeam_doc.car_part(json.loads(m.files[JBEAM]), variant)
+        for r in doc["pressureWheels"][1:]:
+            if isinstance(r, list):
+                assert "torqueArm:" not in r[-1]

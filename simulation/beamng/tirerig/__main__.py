@@ -46,6 +46,8 @@ def parse_args(argv):
     g.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                    help="change one pressure-wheel option of the rig only. Repeat it")
     g.add_argument("--report", type=Path, help="write the rig wheel options and masses as JSON")
+    g.add_argument("--tire", choices=b.TIRE_VARIANTS, default=b.DEFAULT_TIRE,
+                   help=f"the tire part to put on the rig (default: {b.DEFAULT_TIRE})")
     u = sub.add_parser("run", help="run the sweeps in the game through its MCP server")
     u.add_argument("--load", type=float, action="append", help="vertical load in N. Repeat it. Default: 300, 650, 1100")
     u.add_argument("--speed", type=float, help="speed in m/s (default: LONGVL of the .tir file)")
@@ -90,7 +92,7 @@ def _reference(args, stdout):
 
 def _generate(args, stdout):
     model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=False)
-    r = rig.build_rig(model, _overrides(args.set))
+    r = rig.build_rig(model, _overrides(args.set), args.tire)
     out = args.out or paths.default_mod_dir()
     rig.write(r, out)
     if args.report:

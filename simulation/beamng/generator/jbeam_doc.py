@@ -85,10 +85,49 @@ def _beam_row(beam):
     return [beam.a, beam.b, clean(opts)]
 
 
+BEAMS_HEADER = [["id1:", "id2:"], {"beamType": "|NORMAL", "beamPrecompression": 1}]
+
+
 def _beams_section(beams):
-    rows = [["id1:", "id2:"], {"beamType": "|NORMAL", "beamPrecompression": 1}]
-    rows += [_beam_row(x) for x in beams if x.kind != "hydro"]
+    # The damper beams go in the tire parts, each at the damper scale of its tire.
+    return [*BEAMS_HEADER, *(_beam_row(x) for x in beams if x.kind not in ("hydro", "damper"))]
+
+
+def damper_scale(tire=None):
+    return {"air": b.DAMPER_SCALE_AIR, "airless": b.DAMPER_SCALE}[tire or b.DEFAULT_TIRE]
+
+
+def _damper_rows(beams, tire):
+    """The damper beam rows at the tire's damper scale. The model's beams carry b.DAMPER_SCALE."""
+    k = damper_scale(tire) / b.DAMPER_SCALE
+    rows = []
+    for x in beams:
+        if x.kind == "damper":
+            scaled = b.Beam(x.a, x.b, x.kind, x.spring, x.damp * k,
+                          {key: v * k if key in DAMPER_RATE_KEYS else v for key, v in x.options.items()})
+            rows.append(_beam_row(scaled))
     return rows
+
+
+DAMPER_RATE_KEYS = ("beamDampFast", "beamDampRebound", "beamDampReboundFast")
+
+
+def _tire_part(car, derived, beams, tire):
+    """A tire part: the pressure wheels and the damper beams that go with that tire."""
+    return {"information": {"authors": "Longhorn Racing Electric", "name": TIRE_PART_NAMES[tire], "value": 0},
+            "slotType": TIRE_SLOT,
+            "beams": [*BEAMS_HEADER, *_damper_rows(beams, tire)],
+            "pressureWheels": _wheels_section(car, derived, tire)}
+
+
+def car_part(jbeam, tire=None):
+    """The main part with the sections of a tire part merged in: the car as the game builds it with that tire."""
+    tire = tire or b.DEFAULT_TIRE
+    main = dict(jbeam[VEHICLE])
+    part = jbeam[TIRE_PARTS[tire]]
+    main["beams"] = main["beams"] + part["beams"][len(BEAMS_HEADER):]
+    main["pressureWheels"] = part["pressureWheels"]
+    return main
 
 
 def _hydros_section(beams):
@@ -121,12 +160,22 @@ def _brake_torques(car, derived):
 WHEEL_HEADER = ["name", "hubGroup", "group", "node1:", "node2:", "nodeS", "nodeArm:", "wheelDir"]
 
 
-def wheel_options(derived):
+TIRE_SLOT = f"{VEHICLE}_tires"
+TIRE_PARTS = {"air": f"{VEHICLE}_tires_air", "airless": f"{VEHICLE}_tires_airless"}
+TIRE_PART_NAMES = {"air": "Hoosier 16x7.5-10 (pressurized, 12 psi)", "airless": "Hoosier 16x7.5-10 (legacy airless)"}
+AIRLESS_CONFIG = "base_airless"
+
+
+def wheel_options(derived, tire=None):
+    """The pressure-wheel options of a tire part. tire is "air" or "airless" (default: the generator's default)."""
+    tire = tire or b.DEFAULT_TIRE
+    if tire not in b.TIRE_VARIANTS:
+        raise ValueError(f"tire must be one of {b.TIRE_VARIANTS}, not {tire!r}")
     t = derived["tire"]["front"]
     if derived["tire"]["front"] != derived["tire"]["rear"]:
         raise ValueError("front and rear tires differ; per-axle tire settings are not written yet")
     stock = b.TREAD_SPRING_SCALE
-    return {
+    options = {
         "numRays": b.NUM_RAYS, "radius": t["radius"], "tireWidth": t["tireWidth"],
         "hubRadius": t["hubRadius"], "hubWidth": t["hubWidth"], "hasTire": True,
         "nodeWeight": b.TIRE_NODE_WEIGHT, "hubNodeWeight": b.HUB_NODE_WEIGHT,
@@ -162,6 +211,12 @@ def wheel_options(derived):
         "stribeckExponent": 2, "treadCoef": 0, "softnessCoef": 1,
         "axleBeams": [], "enableBrakeThermals": False, "enableABS": False,
     }
+    if tire == "air":
+        # The airless keys keep their order. The side reinforcement rates come after them.
+        options.update({"pressurePSI": t["pressurePSI"] or b.TIRE_PRESSURE_PSI,
+                        "wheelSideBeamSpringExpansion": 261000 * stock * b.AIR_SIDE_EXPANSION_SCALE,
+                        "dragCoef": b.AIR_TIRE_DRAG_COEF, **b.AIR_SIDE_REINF})
+    return options
 
 
 # The tuning menu's grip scale. It multiplies the tire friction in the game, on top of the generator's mu_scale.
@@ -182,9 +237,9 @@ def _variables():
              {"minDis": 50, "maxDis": 120, "stepDis": 0.1}]]
 
 
-def _wheels_section(car, derived):
+def _wheels_section(car, derived, tire=None):
     rows = [list(WHEEL_HEADER)]
-    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in wheel_options(derived).items()]
+    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in wheel_options(derived, tire).items()]
     brakes = _brake_torques(car, derived)
     for c, (axle, side) in CORNERS.items():
         # The brake torque reacts on the arm node and the axle nodes. The back node lies in the wheel's centre
@@ -376,7 +431,8 @@ def _flexbodies(spec_path, meshes=None):
 
 def _slots(skin=False):
     # A default that names a missing part is an error in the game, so the skin is the default only when it is built.
-    return [*cockpit.slots(), *sound.slots(), [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
+    return [*cockpit.slots(), *sound.slots(), [TIRE_SLOT, TIRE_PARTS[b.DEFAULT_TIRE], "Tires"],
+            [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
             [SIDE_WINGS_SLOT, "", "Side Wings"], [GOPRO_SLOT, "", "Roll Hoop Camera"]]
 
 
@@ -480,13 +536,13 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         "beams": _beams_section(beams),
         "hydros": _hydros_section(beams),
         "torsionbars": _torsionbars(derived),
-        "pressureWheels": _wheels_section(car, derived),
         "triangles": _triangles(nodes, derived["frame_nodes"], derived["shell_triangles"]),
     }
     if with_meshes:
         part["flexbodies"] = _flexbodies(mesh_spec)
     return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec),
-            GOPRO_PART: _gopro_part(with_meshes)}
+            GOPRO_PART: _gopro_part(with_meshes),
+            **{TIRE_PARTS[t]: _tire_part(car, derived, beams, t) for t in b.TIRE_VARIANTS}}
 
 
 def dumps(doc):
@@ -524,7 +580,16 @@ def files(car, doc, derived):
         f"{base}/info_base.json": json.dumps({
             "Configuration": BASE_CONFIG_NAME, "Config Type": "Factory",
             "Description": "Orion as it ran at FSAE Electric 2026: the competition livery if the mod has the skin, "
-                           f"and no side wings. Generated from vehicle.yml sha256 {car.sha256[:12]}.",
+                           f"no side wings and pressurized tires. Generated from vehicle.yml sha256 "
+                           f"{car.sha256[:12]}.",
+        }, indent=2) + "\n",
+        f"{base}/{AIRLESS_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE,
+                                                   "parts": {TIRE_SLOT: TIRE_PARTS["airless"]}, "vars": {}},
+                                                  indent=2) + "\n",
+        f"{base}/info_{AIRLESS_CONFIG}.json": json.dumps({
+            "Configuration": f"{BASE_CONFIG_NAME} (legacy airless tires)", "Config Type": "Factory",
+            "Description": "The default car on the airless tires and the damper trim of release r10, for an A/B "
+                           "against the pressurized tires. Up to r10 the tires had no air.",
         }, indent=2) + "\n",
         f"{base}/{DRIVE_DAY_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {GOPRO_SLOT: GOPRO_PART},
                                                      "vars": {}}, indent=2) + "\n",

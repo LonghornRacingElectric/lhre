@@ -69,6 +69,9 @@ def vertical_stiffness_of(sidewall):
     return float(np.interp(sidewall, side, vert))
 
 
+PA_PER_PSI = 6894.757
+
+
 def tire_settings(tir, radius, vertical_stiffness, mu_scale=1.0):
     # BobSim scales the peak friction by the .tir's LMUY, so the game does too. mu_scale comes on top.
     mu = mu_lateral(tir, tir["FNOMIN"]) * tir.get("LMUY", 1.0) * mu_scale
@@ -81,6 +84,8 @@ def tire_settings(tir, radius, vertical_stiffness, mu_scale=1.0):
         "frictionCoef": friction,
         "slidingFrictionCoef": friction,
         "mu_nominal": mu,
+        # The inflation pressure of the TTC test, from the .tir file's IP in Pa.
+        "pressurePSI": round(tir["IP"] / PA_PER_PSI, 2) if "IP" in tir else None,
         "wheelSideBeamSpring": sidewall_spring(vertical_stiffness),
         "vertical_stiffness": vertical_stiffness_of(sidewall_spring(vertical_stiffness)),
         **load_curve(tir),

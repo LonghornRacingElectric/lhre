@@ -175,7 +175,8 @@ def _at_default_grip(options):
 
 
 def test_rig_writes_the_orion_pressure_wheel_options(model, jbeam):
-    orion = json.loads(model.files[f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"])[VEHICLE]
+    # The rig takes the default tire part.
+    orion = jbeam_doc.car_part(json.loads(model.files[f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"]))
     assert _modifiers(jbeam["pressureWheels"]) == _at_default_grip(_modifiers(orion["pressureWheels"]))
     assert jbeam["pressureWheels"][0] == orion["pressureWheels"][0]
 
@@ -510,6 +511,16 @@ def test_cli_generate_writes_the_rig_vehicle(tmp_path):
     assert _modifiers(jb["pressureWheels"])["pressurePSI"] == 14
     assert json.loads(report.read_text(encoding="utf-8"))["options"]["pressurePSI"] == 14
     assert (tmp_path / "mod" / f"vehicles/{rig.RIG}/info.json").exists()
+
+
+@pytest.mark.parametrize(("tire", "drag"), [(None, b.AIR_TIRE_DRAG_COEF), ("air", b.AIR_TIRE_DRAG_COEF),
+                                          ("airless", 0)])
+def test_cli_generate_puts_the_chosen_tire_part_on_the_rig(tmp_path, tire, drag):
+    args = ["generate", "--out", str(tmp_path / "mod")] + (["--tire", tire] if tire else [])
+    assert cli.main(args, stdout=io.StringIO()) == 0
+    jb = json.loads((tmp_path / "mod" / RIG_JBEAM).read_text(encoding="utf-8"))[rig.RIG]
+    # dragCoef 0 turns the tire air off in the game.
+    assert _modifiers(jb["pressureWheels"])["dragCoef"] == drag
 
 
 def test_cli_run_dry_run_prints_one_sweep_per_load():

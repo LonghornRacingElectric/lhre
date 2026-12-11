@@ -148,7 +148,27 @@ REAR_DRIVE_REACTION = "chassis"
 DIFF_NODE = "rdiff"
 DIFF_NODE_WEIGHT = 0.5
 PARKING_TORQUE = 150.0
+# The legacy airless tire part (r10) writes this pressure, but with the pressure-wheel dragCoef at 0 the game gives
+# its tire pressure groups 0 Pa, so the pressure does nothing. The pressurized part takes the .tir file's IP.
 TIRE_PRESSURE_PSI = 12.0
+# The tire parts. "air" is the pressurized tire, the default. "airless" is the tire of r10 and before.
+TIRE_VARIANTS = ("air", "airless")
+DEFAULT_TIRE = "air"
+# Any nonzero pressure-wheel dragCoef turns the tire pressure groups on in 0.40.6. 0.01 adds almost no drag.
+AIR_TIRE_DRAG_COEF = 0.01
+# With air the side beams are in tension, so their expansion rate, not the compression rate, sets the vertical
+# stiffness. Tire rig, 12 psi, 12 m/s: x1.0 gave 113 and 139 kN/m from 300 to 650 N and from 650 to 1100 N, x0.25 gave
+# 95 and 119 kN/m (the airless tire: 96 and 115 kN/m). x0.25 also lifts the cornering stiffness at 650 N by 19%.
+# See the README, Round 9 results.
+AIR_SIDE_EXPANSION_SCALE = 0.25
+# At x0.25 the tire went unsteady from 12 deg slip at 1100 N (x0.30 and x0.35 too). The damping of side reinforcement
+# beams holds it steady to 14 deg at 650 N and 1100 N: 5 kN/m with no damping did not. Their spring raises the car's
+# yaw ripple under power (5 kN/m: 0.029 and 0.037 rad/s, 1 kN/m: 0.008 and 0.014 rad/s at 10 and 15 m/s), so it is
+# low.
+AIR_SIDE_REINF = {"enableTireSideReinfBeams": True, "wheelSideReinfBeamSpring": 1000.0,
+                  "wheelSideReinfBeamSpringExpansion": 1000.0, "wheelSideReinfBeamDamp": 25.0,
+                  "wheelSideReinfBeamDampExpansion": 25.0, "wheelSideReinfTransitionZone": 0.1,
+                  "wheelSideReinfBeamPrecompression": 0.99}
 BATTERY_KWH = 6.0
 # Steel tubes are stiffer than any node can carry at 2000 Hz, so the budget sets their rate. The joint rate
 # is the one free number of the frame. It sets the torsional stiffness.
@@ -166,6 +186,9 @@ DAMPER_CUTOFF_HZ = 60
 # 60 Hz cutoff that holds that also cuts the slow damping force to about 40% of the curve at the front and 60% at the
 # rear. This scale sets the net damping, not the curve. See the README, Round 8 results.
 DAMPER_SCALE = 1.15
+# The same scale for the car on the pressurized tires, set to the same 12/08 pitch response: the mean pitch peak of the
+# five steps was 1.96 deg/g at x1.08 and 1.79 deg/g at x1.15, against 1.85 deg/g on the real car.
+DAMPER_SCALE_AIR = 1.13
 # The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
 # z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
 CAMERA_POSITION = (-0.83, 0.0, 0.80)
@@ -606,11 +629,14 @@ def _set_damping(nodes, beams):
 
 def tire_node_loads(options):
     side = max(options["wheelSideBeamSpring"], options["wheelSideBeamSpringExpansion"])
+    # The game gives each tread node and each hub node two side reinforcement beams (pressureWheels.lua, 0.40.6).
+    reinf = (2 * max(options.get("wheelSideReinfBeamSpring", 0), options.get("wheelSideReinfBeamSpringExpansion", 0))
+             if options.get("enableTireSideReinfBeams") else 0)
     tread = (2 * (options["wheelTreadBeamSpring"] + options["wheelTreadReinfBeamSpring"]
                   + options["wheelPeripheryBeamSpring"] + options["wheelPeripheryReinfBeamSpring"] + side)
-             + options["wheelReinfBeamSpring"])
+             + options["wheelReinfBeamSpring"] + reinf)
     hub = (2 * (options["hubTreadBeamSpring"] + options["hubPeripheryBeamSpring"] + side)
-           + options["hubSideBeamSpring"] + options["hubReinfBeamSpring"] + options["wheelReinfBeamSpring"])
+           + options["hubSideBeamSpring"] + options["hubReinfBeamSpring"] + options["wheelReinfBeamSpring"] + reinf)
     return {"tread": tread, "hub": hub}
 
 

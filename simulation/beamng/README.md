@@ -134,11 +134,27 @@ every config.
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
 | Drive day | `drive_day.pc` | As the default | Off | The team's GoPro on the main hoop |
+| FSAE Electric 2026 (legacy airless tires) | `base_airless.pc` | As the default | Off | The airless tires and damper trim of r10, for an A/B |
 
-The generator writes the first three and Drive day. The livery build
+The generator writes the first three, Drive day and the airless config.
+The livery build
 writes Plain carbon and Unveiling. Only Drive day has the GoPro. The
 comp photos have none, so the other configs leave the Roll Hoop Camera
 slot empty.
+
+The `lhr_orion_tires` slot ("Tires") holds the tires and the damper beams
+that go with them, so a tire always runs with its own damper trim:
+
+- `lhr_orion_tires_air`, "Hoosier 16x7.5-10 (pressurized, 12 psi)", is
+  the default. It has air at the `.tir` file's inflation pressure. See
+  [Round 9 results](#round-9-results).
+- `lhr_orion_tires_airless`, "Hoosier 16x7.5-10 (legacy airless)", is
+  the tire of r10 and before. It has no air.
+  `tests/test_beamng_tires.py` checks that it writes exactly the tire and
+  damper rows of r10, which `tests/data/r10_airless_tire.json` keeps.
+
+`jbeam_doc.car_part(jbeam, tire)` gives the main part with a tire part
+merged in, as the game builds the car.
 
 To keep tests away from your own game settings, start the game with its
 own user folder: `BeamNG.drive.exe -userpath <folder>`.
@@ -202,9 +218,12 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   ball joint to the bellcrank rod pickup. Its rate gives the
   `vehicle.yml` wheel rate through the bellcrank motion ratio. Its preload
   holds the car at the design ride height. The damper beam uses the BobSim
-  damper curve, scaled in the same way, and then by `DAMPER_SCALE`
-  (1.15). That scale makes the pitch response match the real car. See
-  [Damper trim](#damper-trim).
+  damper curve, scaled in the same way, and then by a trim scale. That
+  scale makes the pitch response match the real car. It depends on the
+  tire, so the damper beams are in the tire parts: `DAMPER_SCALE_AIR`
+  (1.13) with the pressurized tires and `DAMPER_SCALE` (1.15) with the
+  airless tires. See [Damper trim](#damper-trim) and
+  [Pitch trim with air](#pitch-trim-with-air).
 - **Anti-roll bars.** A torsion bar between the lower ball joints gives the
   `vehicle.yml` roll stiffness.
 - **Steering.** The front tie rods are hydros. Full input gives a mean
@@ -384,7 +403,10 @@ follows the nodes to infinity, and you see the map from below.
 - Hub beams scale with the hub node mass, to a 2400 rad/s target.
 - The tire sidewall rate comes from a calibration in the game: sidewall
   rate against measured vertical stiffness. It stays at or below 55 kN/m.
-  Stiffer sidewalls made the tread unstable under wheelspin.
+  Stiffer sidewalls made the tread unstable under wheelspin. The
+  calibration is for the airless tire. With air the side beams are in
+  tension, and the expansion rate sets the vertical stiffness. See
+  [Tire refit with air](#tire-refit-with-air).
 - The tread and sidewall rates stay at the calibrated values when the node
   weights change. Tread nodes of 0.075 kg went unstable under
   full-throttle wheelspin on `smallgrid`. At 0.1 kg the car passed five
@@ -399,9 +421,9 @@ follows the nodes to infinity, and you see the map from below.
 | Item | Model | Car |
 | ---- | ----- | --- |
 | Spring and damper | One equivalent beam per corner, no pushrod or bellcrank | Pushrod, bellcrank and coilover |
-| Tire vertical stiffness | 96 kN/m from 300 to 650 N, rolling on the tire rig (sidewall cap) | 98.9 kN/m |
-| Tire cornering stiffness | 3% low at 300 N, 34% low at 650 N, 49% low at 1100 N (tire rig) | PAC2002 |
-| Tire pneumatic trail | 35 mm at 300 N to 59 mm at 1100 N (tire rig) | 16 mm to 44 mm (PAC2002) |
+| Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 12 psi | 98.9 kN/m |
+| Tire cornering stiffness | 8% high at 300 N, 27% low at 650 N, 36% low at 1100 N (tire rig, air) | PAC2002 |
+| Tire pneumatic trail | 38 mm at 300 N, 47 mm at 650 N, 48 mm at 1100 N (tire rig, air) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
 | Steering compliance | 53 mdeg/(N m) at the front wheel, 22.5 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
@@ -740,9 +762,11 @@ BeamNG tire against slip angle. It compares them with the PAC2002 tire
 data that BobSim uses. Use it to fit the pressure-wheel options of the
 generator to the tire data.
 
-Every tire round up to round 7 ran with no air pressure in the tire. The
+Every tire round up to round 8 ran with no air pressure in the tire. The
 pressure-wheel option `dragCoef` 0 turns the pressure off in the game. See
-[Tire air pressure](#tire-air-pressure).
+[Tire air pressure](#tire-air-pressure). From round 9 the rig takes the
+pressurized tire part by default. `generate --tire airless` puts the
+legacy airless tire on the rig.
 
 ### Run the rig
 
@@ -767,6 +791,8 @@ PAC2002 values and the errors.
 
 - `generate --set KEY=VALUE` changes one pressure-wheel option of the rig
   only, for a fit. The key must be an option that the generator writes.
+- `generate --tire air|airless` picks the tire part. The default is the
+  car's default tire, `air`.
 - `run --load`, `--speed` and `--alpha` change the sweep. The defaults are
   300, 650 and 1100 N, the `.tir` test speed of 12 m/s, and 0 to 12 deg.
   The static load on Orion is about 620 N for each front wheel and 660 N
@@ -3655,14 +3681,15 @@ the scale was fitted to the measured response.
 
 ### Tire air pressure
 
-The tires had no air pressure in any round up to round 8. The generator
-writes the pressure-wheel option `dragCoef` 0. With it, the game reads
+The tires had no air pressure in any round up to round 8. Up to r10 the
+generator wrote the pressure-wheel option `dragCoef` 0. With it, the game reads
 0 Pa in every tire pressure group (`obj:getGroupPressure`), and
 `pressurePSI` does nothing: 9 psi, 12 psi and 15 psi gave bit-identical
 car runs and rig sweeps. A stock pickup at 30 psi reads about 298 kPa.
 With `dragCoef` 0.01 the front tires read 161 kPa at 9 psi and the rear
-tires 179 kPa at 12 psi. The tire triangles then add almost no drag. The
-generator still writes 0, and round 7 fitted the tire beams without air.
+tires 179 kPa at 12 psi. The tire triangles then add almost no drag.
+Round 7 fitted the tire beams without air. The legacy airless tire part
+still writes 0.
 
 Round 8 measured air at 12 psi (`dragCoef` 0.01) against the model on
 the [tire rig](#tire-rig), at 12 m/s:
@@ -3717,10 +3744,8 @@ no game crash, and each repeat was bit-identical.
 Air does not fix the low braking. The car still stops at 1.1 to 1.3 g,
 against about 1.7 g in BobSim. Air also takes the pitch peak below the
 real car's band, and it doubles or triples the yaw ripple under power,
-as the stiffer S4r carcass did in round 7. The model keeps the tire with
-no air for now. To use air, fit the tire again with air on: bring the
-vertical stiffness back to 99 kN/m, fit the carcass at 650 N, then trim
-`DAMPER_SCALE` again.
+as the stiffer S4r carcass did in round 7. Round 9 fitted the tire again
+with air on and made it the default. See [Round 9 results](#round-9-results).
 
 ### Throttle scrub sensitivity
 
@@ -3771,14 +3796,196 @@ Measurements on Orion that would settle it:
    Its 2 Hz to 4 Hz yaw band is 0.05 to 0.10 rad/s there and 0.03 rad/s
    on the straight, but driver input can cause that.
 
+## Round 9 results
+
+Round 9 put air in the tires and fitted the tire again with the air on.
+The mod has both tires as parts of the "Tires" slot, so the game can
+compare them: the pressurized tire (the default) and the legacy airless
+tire of r10 (config `base_airless`). All runs are on BeamNG.tech at 100
+steps per second, as in round 8.
+
+### Tire refit with air
+
+The air part has the pressure-wheel option `dragCoef` 0.01 and
+`pressurePSI` from the `.tir` file's inflation pressure, 82737 Pa
+(12.0 psi). With air the side beams are in tension, so their expansion
+rate (`wheelSideBeamSpringExpansion`) sets the vertical stiffness, not
+their compression rate. The sidewall rate from 55 kN/m down to 5 kN/m
+changed the stiffness by 2 kN/m or less. The fit changes two things on
+the air tire:
+
+- The side beam expansion rate is 0.25 of the model's rate, 42.6 kN/m.
+  That gives the vertical stiffness of the airless tire again and lifts
+  the cornering stiffness at 650 N.
+- Side reinforcement beams with 25 N s/m of damping and only 1 kN/m of
+  spring. At 0.25 alone the tire went unsteady from 12 deg slip at
+  1100 N. So did 0.30 and 0.35. The damping holds it steady to 14 deg:
+  1, 5, 7.5, 15 and 50 kN/m with damping all held it, and 5 kN/m with no
+  damping did not. The spring raises the car's yaw ripple (see
+  [Yaw ripple with air](#yaw-ripple-with-air)), so it is low.
+
+Tire rig, 12 m/s, against PAC2002:
+
+| Load (N) | Metric | Airless (r10) | Air, round 8 (no refit) | Air, expansion x0.25 | Air, x0.25 and reinforcement 50 kN/m | Air, x0.25 and reinforcement 1 kN/m (r11) | PAC2002 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12515 (-4%) | 14591 (+12%) | 14371 (+11%) | 13826 (+6%) | 14081 (+8%) | 12999 |
+| 300 | Trail (mm) | 36.0 | 37.0 | 37.9 | 40.0 | 38.0 | 16.3 |
+| 650 | Cornering stiffness (N/rad) | 16315 (-34%) | 16967 (-32%) | 20126 (-19%) | 15976 (-36%) | 18140 (-27%) | 24814 |
+| 650 | Trail (mm) | 45.0 (+44%) | 44.0 (+41%) | 39.8 (+28%) | 44.4 (+42%) | 46.5 (+49%) | 31.2 |
+| 650 | Mz peak (N m) | 40.6 (+38%) | 24.1 (-18%) | 37.1 (+27%) | 25.2 (-14%) | 32.0 (+9%) | 29.3 |
+| 1100 | Cornering stiffness (N/rad) | 16820 (-49%) | 21801 (-33%) | 21269 (-35%) | 20100 (-39%) | 20859 (-36%) | 32760 |
+| 1100 | Trail (mm) | 59.4 (+36%) | 45.9 (+5%) | 48.7 (+12%) | 52.2 (+20%) | 48.1 (+10%) | 43.6 |
+| 1100 | Mz peak (N m) | 80.4 (+40%) | 74.5 (+30%) | 79.5 (+38%) | 65.0 (+13%) | 74.7 (+30%) | 57.4 |
+| 300 | Steady to (deg) | 14 | 14 | 13 | 14 | 13 | - |
+| 1100 | Steady to (deg) | 13 | 14 | 11 | 14 | 14 | - |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 96 | 113 | 95 | 111 | 94 | 98.9 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 115 | 138 | 119 | 148 | 120 | 98.9 |
+| 650 | Wheel centre height (mm) | 194.9 | 199.4 | 199.1 | 198.4 | 199.2 | - |
+| 650 | Wheel centre rise from 5 to 30 m/s (mm) | 6.8 | 6.3 | 6.2 | - | 7.3 | - |
+
+"Steady to" is the last slip angle where the slip angle on the rig
+varies by less than 0.2 deg. Every tire is steady to 14 deg at 650 N, and
+every Fy peak is within 3% of PAC2002.
+
+- The r11 tire is nearer PAC2002 than the airless tire in the cornering
+  stiffness at 650 N (-34% to -27%) and at 1100 N (-49% to -36%), the
+  trail at 1100 N (+36% to +10%) and the Mz peak at 650 N (+38% to +9%).
+  Its trail at 650 N is about the same, 46.5 mm against 45.0 mm. The rig
+  repeats the trail to about 2 mm between sweeps. It is steady to 14 deg
+  at 650 N and 1100 N. At 300 N it is steady to 13 deg.
+- The cornering stiffness at 650 N is still 27% low and the trail 49%
+  long. The expansion rate alone gave -19% and +28%, but then the tire is
+  unsteady 1 deg past its peak at 1100 N, as the stiffer L-beams were in
+  round 7. The side reinforcement takes part of the 650 N gain back:
+  -26% to -28% at 1 kN/m to 7.5 kN/m, -36% at 50 kN/m. With L-beams at 4
+  times the calibrated rate on top of 50 kN/m of reinforcement, the rig
+  gave -19% at 650 N and -23% at 1100 N, steady to 14 deg. But that tire
+  is 149 kN/m stiff, and round 7 saw the rear tires fail under wheelspin
+  with L-beams at 3 and 6 times.
+- The side reinforcement beams load the tread and hub nodes. The lower
+  expansion rate frees more than they take, so the air tire stays inside
+  the node budget (`tire_node_loads` counts them).
+- The loaded radius at 650 N is 4.3 mm larger with air. The airless tire
+  deflected 9.6 mm under 650 N, the air tire 5.3 mm. The `.tir` vertical
+  stiffness gives 6.6 mm.
+
+### Yaw ripple with air
+
+Round 8 found that air at 12 psi doubled or tripled the yaw ripple under
+a full trigger. The question was whether the cause is the rear toe path
+or the rear tire. These variants change only the tires and the damper
+scale, so the toe path is the same in each:
+
+| Gamepad corner, full trigger | Airless (r10) | Air, round 8 | Air, x0.25 | Air, x0.25, rear tires only | Air, x0.25, reinforcement 5 kN/m | Air, x0.25, reinforcement 50 kN/m | Air, x0.25, reinforcement 1 kN/m (r11) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Damper scale | 1.15 | 1.15 | 1.15 | 1.15 | 1.08 | 1.15 | 1.13 |
+| Rear tire vertical stiffness, 650 to 1100 N (kN/m) | 115 | 138 | 119 | 119 | 124 | 148 | 120 |
+| Yaw ripple, 10 m/s (rad/s) | 0.021 | 0.046 | 0.012 | 0.013 | 0.029 | 0.045 | 0.009 |
+| Yaw ripple, 15 m/s (rad/s) | 0.022 | 0.075 | 0.016 | 0.015 | 0.037 | 0.078 | 0.017 |
+| Rear toe swing, 15 m/s (deg) | 0.53 | 1.09 | 0.49 | 0.51 | 0.76 | 1.05 | 0.56 |
+| Rear left slip swing (rms), 15 m/s (deg) | 0.12 | 0.41 | 0.09 | 0.07 | 0.19 | 0.43 | 0.09 |
+
+The cause is the stiffness of the rear tire's carcass between the tread
+and the hub, not the toe path:
+
+- The round 8 air tire puts its side beams in tension at the full
+  expansion rate. Side reinforcement springs of 5 kN/m and 50 kN/m add
+  stiffness on the same path. Each of these doubles or triples the
+  ripple, the rear toe swing and the rear slip swing.
+- The vertical stiffness shows only part of it. 5 kN/m of reinforcement
+  adds 5 kN/m of vertical stiffness and still more than doubles the
+  ripple.
+- Air in the rear tires alone gives the same ripple as air in all four.
+- The damper scale has little effect. With no reinforcement, x1.08 gave
+  0.011 and 0.015 rad/s, and x1.15 gave 0.012 and 0.016 rad/s.
+
+The rear toe compliance (0.77 deg/kN) lets the rear tire's side force
+steer the rear wheels, and a stiffer carcass drives that harder. The r11
+tire keeps the carcass soft: its ripple under a full trigger is 57% (10
+m/s) and 23% (15 m/s) below the airless tire's. Under a half trigger at
+15 m/s it is 0.013 rad/s, against 0.006 rad/s.
+
+### Pitch trim with air
+
+At the airless trim (x1.15) the round 8 air tire took the mean pitch
+peak of the five steps down from 1.81 to 1.62 deg/g. The r11 air tire
+gives 1.79 deg/g there, near the airless tire. The air part carries its
+own damper beams at `DAMPER_SCALE_AIR`. Steps at x1.08 and x1.15 gave
+1.96 and 1.79 deg/g, and x1.13 is the interpolation for the real car's
+1.85 deg/g:
+
+| Pitch steps, mean of 5 | Gain K (deg/g) | fn (Hz) | Damping ratio | FRF peak (deg/g) | Peak frequency (Hz) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Airless (r10), x1.15 | 1.10 | 4.20 | 0.33 | 1.81 | 3.69 |
+| Air (r11), x1.13 | 1.14 | 4.20 | 0.33 | 1.87 | 3.66 |
+| Real car, 12/08 GoPro, 0.93 m lever arm | 1.18 | 4.22 | 0.40 | 1.85 (halves 1.80 and 1.96) | 3.75 |
+
+### Air against airless on the car
+
+The A/B is the default config (air, r11) against `base_airless` (the r10
+car). The airless part writes the r10 tire and damper rows exactly. Its
+dampers now sit after the cockpit beams, so its runs are not
+bit-identical to r10. But its pitch steps (1.83 deg/g) and its gamepad
+corners (0.021 and 0.022 rad/s) match the r10 runs. So the airless
+column is the round 8 run at x1.15. The air car ran the whole validation
+and the pitch steps at x1.13. There was no instability event and no game
+crash, and each repeat was bit-identical. There was no GPU driver event
+in any round 9 session.
+
+| Check | Airless (r10) | Air (r11) | BobSim | Real car |
+| --- | ---: | ---: | ---: | ---: |
+| Abuse runs that pass (of 22) | 5 | 5 | - | - |
+| Yaw ripple after a full trigger, 10 / 15 m/s (rad/s) | 0.021 / 0.022 | 0.009 / 0.017 | - | - |
+| Yaw ripple after a half trigger, 10 / 15 m/s (rad/s) | 0.007 / 0.006 | 0.007 / 0.013 | - | - |
+| Rear toe swing after a full trigger, 10 / 15 m/s (deg) | 0.91 / 0.53 | 0.71 / 0.56 | - | - |
+| Front shake, brake at 27 m/s, full lock (deg) | 19 | 20 | - | - |
+| Front shake, lock at 22 m/s, full throttle (deg) | 14 | 9 | - | - |
+| Front wheel lift, brake at 27 m/s, full lock, keyboard (mm) | 26 | 48 | - | - |
+| Pitch FRF peak, mean of 5 steps (deg/g) | 1.81 at 3.69 Hz | 1.87 at 3.66 Hz | - | 1.85 at 3.75 Hz |
+| Mean deceleration, full brake from 25 m/s, pitch step (g) | 1.15 | 1.10 | about 1.7 | - |
+| Mean deceleration, full brake from 37 m/s, abuse run (g) | 1.30 | 1.26 | about 1.7 | - |
+| Understeer gradient, steady state (deg/g) | -1.10 | -1.07 | 0.38 | - |
+| Sideslip gradient, steady state (deg/g) | -1.82 | -1.59 | 0.53 | - |
+| Step steer yaw gain (1/s) | 1.03 | 0.96 | 1.70 | - |
+| Step steer yaw overshoot (%) | 45.5 | 48.7 | 11.7 | - |
+| Step steer lateral acceleration peak time (s) | 0.28 | 0.26 | 0.12 | - |
+| 0 to 60 km/h (s) | 1.458 | 1.501 | 1.379 | - |
+| Top speed (m/s) | 39.2 | 40.3 | - | - |
+
+BobSim's 0 to 60 km/h uses the `vehicle.yml` motor. See
+[0 to 60 km/h against BobSim](#0-to-60-kmh-against-bobsim).
+
+Air beats airless on the tire fit and on the yaw ripple, which were the
+reasons for the change. It matches the real car's pitch as closely, and
+it moves the sideslip gradient 0.23 deg/g toward BobSim. It loses a
+little in a straight line and in the step steer:
+
+- The loaded radius is 4.3 mm (2.2%) larger. That costs 2% to 3% of the
+  wheel force: 0 to 60 km/h is 0.043 s slower, and the braking is 0.04 to
+  0.05 g lower. The top speed at the motor's speed limit is 1.1 m/s
+  higher. The air radius is nearer the `.tir` deflection, so the airless
+  car may have been fast for the wrong reason.
+- The step steer yaw gain is 7% lower and its overshoot 3 points higher.
+  Both were already far from BobSim.
+- In the keyboard full-lock braking run, a front wheel lifted 48 mm,
+  against 26 mm. The other lift values moved by 3 mm or less.
+- The ripple under a half trigger at 15 m/s is higher, 0.013 rad/s
+  against 0.006 rad/s. Both are small against the full trigger values.
+
+So the default is air. `base_airless` keeps the r10 car for a back to
+back drive.
+
+
 ## Open problems for phase 2
 
-- **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
-  L-beams fit them at small slip, but the tire then becomes unsteady 1 to
-  2 deg past its peak. Side reinforcement beams make it steady to 14 deg.
-  But the car with that tire has more yaw ripple under power and more
-  front shake at the limit. See [Tire fit](#tire-fit) and
-  [Tire carcass](#tire-carcass).
+- **Tire cornering stiffness and trail** at 650 N. The air tire of round
+  9 has the trail at 1100 N within 3% and is steady to 14 deg. But at
+  650 N its cornering stiffness is 28% low and its trail 34% long.
+  Stiffer L-beams or a softer side expansion rate fit 650 N better, but
+  the tire then becomes unsteady 1 deg past its peak at 1100 N. Side
+  reinforcement beams make it steady again, and they take back part of
+  the gain. See [Tire refit with air](#tire-refit-with-air),
+  [Tire fit](#tire-fit) and [Tire carcass](#tire-carcass).
 - **Steering gain** is about half the kinematic value: 49% at 15 m/s and
   45% at rest. The causes are 3 and 4 above, and about a third of the
   loss at speed is not explained. Options: heavier upright nodes, if
@@ -3820,10 +4027,6 @@ Measurements on Orion that would settle it:
   See [Yaw after a step steer](#yaw-after-a-step-steer).
 - **Sensors.** BeamNG.tech has cameras and LiDAR. They wait until the car
   drives right.
-- **The tires have no air.** The pressure-wheel option `dragCoef` 0 turns
-  the tire pressure off, so `pressurePSI` does nothing. Air at 12 psi
-  fixes the trail at 1100 N, but the tire then needs a new fit. See
-  [Tire air pressure](#tire-air-pressure).
 - **Damper beams alternate at 1000 Hz.** Their end nodes are too light for
   the damper rates at the 0.5 ms step. The 60 Hz cutoff holds that, but
   the beams then give only 40% to 60% of the curve and a static force.
@@ -3941,3 +4144,10 @@ tests. They need no game. To run only these tests on the host, run
   stability budget. Linear statics show that the links leave only vertical
   travel free. The harness and the runner agree on the parameters and the
   columns. A fake backend runs the sweeps.
+- `test_beamng_tires.py`: the two tire parts. The airless part writes
+  exactly the tire and damper rows of r10 (`tests/data/r10_airless_tire.json`).
+  The air part changes only the air keys, takes its pressure from the
+  `.tir` file and its damper scale from `DAMPER_SCALE_AIR`. The slot
+  defaults to air, `base_airless` picks the airless part, and the main
+  part has no wheels or dampers of its own. Both tires stay inside the
+  node budget, with the side reinforcement beams counted.
