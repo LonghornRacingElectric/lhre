@@ -97,7 +97,8 @@ def test_volumes_carry_the_measured_levels():
     assert max(v.values()) == pytest.approx(S.MAX_VOLUME)
     for key, db in S.LEVEL_DB.items():
         assert 20 * np.log10(v[key] / v["whine"]) == pytest.approx(db - S.LEVEL_DB["whine"])
-    assert all(0 < x <= 1 for x in v.values())
+    # The game amplifies above a volume of 1, linearly to at least 16 (measured in BeamNG.drive 0.38).
+    assert all(0 < x <= 16 for x in v.values())
 
 
 @pytest.fixture(scope="module")
