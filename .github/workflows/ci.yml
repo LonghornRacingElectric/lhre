@@ -603,6 +603,11 @@ jobs:
           colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
 
+      - name: Test perception benchmark tools
+        run: |
+          python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
+            ../testing/2026-12-05-orin-headroom/test_report.py
+
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: |

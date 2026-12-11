@@ -1,0 +1,168 @@
+# Perception component benchmarks
+
+Measure the Mid-360 point cloud handoff to the LiDAR detector and the ZED
+left rectified image handoff to camera and LiDAR fusion on the Orin.
+Compare the Python and C++ car stacks with the same recording.
+See [#381](https://github.com/LonghornRacingElectric/lhre/issues/381).
+These tools prepare the measurement. This page contains no Orin results.
+
+## Before a run
+
+1. Build the ROS 2 Jazzy workspace with the node versions under test.
+2. Check that no teammate is using the Orin.
+3. Use MAXN or 30 W with stock clocks.
+4. Check that `jetperf status` reports stock clocks.
+5. Check that `nvpmodel -q --verbose` reports matching `REAL_VAL` and `CONF_VAL`.
+6. Record the commit, power mode, clock status, sensor firmware, and launch arguments with the results.
+
+See the [Orin power-mode notes](../../2026-12-02-jetson-orin-benchmark/README.md#power-modes).
+The [headroom harness](../../2026-12-05-orin-headroom/README.md#setup)
+holds the shared bench locks during a whole-stack replay.
+Hold the same locks for a standalone edge capture.
+Use a separate ROS domain with localhost-only discovery.
+
+## Whole-stack comparison
+
+Use a [headroom recording](../../2026-12-05-orin-headroom/README.md#data)
+that contains LiDAR, left stereo image and camera information, inertial data,
+wheel speeds, steering, and seed odometry. Keep its `bag/` and `args.txt`
+together. The original headroom recordings use a simulated sensor workload.
+Record a real bench session separately if the comparison needs real sensor data.
+
+Run from the repository root. This example selects the LiDAR implementation
+after the C++ detector port installs that switch. Add one argument per
+ported node to select the Python and C++ versions for an entire-stack
+comparison. Give the expected Python and C++ executable names for each
+port. Use the names installed by the versions under test.
+
+```sh
+tools=autonomy/testing/tools/perception_zero_copy
+python3 "$tools/whole_stack.py" --run-dir "$recorded_run" --out "$results" \
+    --mode MAXN --python-arg detector_impl:=python --cpp-arg detector_impl:=cpp \
+    --expect-executable lidar_cone_detector,lidar_cone_detector_cpp
+```
+
+1. Check that the printed commands select the intended node versions.
+2. Add `--execute` to run the commands.
+3. Repeat with `--mode 30W` and a fresh results directory.
+
+The wrapper reuses the gate's launch arguments and the same bag for both
+versions. Each explicit override replaces its recorded value once. The
+wrapper uses `lidar_ground_model:=band` for both runs because the C++
+detector currently supports the band model. The wrapper checks the power
+mode, input counts, and process failures. It matches the launch's process
+IDs against the executable samples in `proc.csv`. If a launch ignores
+an implementation switch, the wrapper rejects the result before it writes
+`headroom.csv` or `headroom.md`.
+
+The whole-stack replay uses standalone executables for per-node central
+processing unit (CPU) samples. Use the per-edge test below for components.
+Components in a shared process have one combined CPU count.
+The Python callback logs give scan-to-command age and scans processed.
+A dash means that the report lacks the callback data for that metric.
+Use C++ callback or message tracing to report equivalent C++ scan-to-command
+age and dropped scans. Use the [node timing harness](../../../ros2/src/lhr_cpp/README.md#timing-harness)
+for a standalone consumer CPU comparison. Its playback starts outside the
+consumer process, so its results cannot measure intra-process handoff.
+
+## Per-edge latency and CPU
+
+Use the [perception component launch](../../../ros2/src/lhr_perception/README.md).
+Use the same publisher, consumer, inputs, rate, and parameters for both
+captures. For the on run, place both components in the same container and
+set `intra_process:=true`. For the off run, set `intra_process:=false`.
+If a driver has no registered component, start it separately for the
+cross-process run and record that the intra-process mode is unavailable.
+
+| Edge | Topic | Consumer |
+| --- | --- | --- |
+| Mid-360 | `/lhr/lidar/points` | `/lidar_cone_detector` |
+| ZED left rectified image | `/lhr/sensor/zed2i/left/image_rect` | `/camera_lidar_fusion` |
+
+Use the driver's fully qualified publisher name. Verify the endpoint names
+and topic remaps before the capture. Keep other subscribers and recording
+processes off the measured topic. Additional subscribers can cause a
+middleware copy while the target receives the message within the process.
+
+For recorded inputs, a standalone player can measure the cross-process path
+with the recorded sensor payload. For the intra-process path, replay
+requires a typed publisher for the sensor message in the consumer's
+container. The standalone headroom player cannot measure that path.
+
+### Capture and report
+
+Use Linux Trace Toolkit Next Generation (LTTng) user-space tracing and the
+system `python3-bt2` package. Start tracing before the publishers and
+subscribers initialize. Isolate one edge per capture. Run the
+[headroom process sampler](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-05-orin-headroom/procsample.py)
+on the same host and in the same process ID namespace. Sample before the
+first measured publication and after the final callback.
+
+```sh
+session=lidar-intra
+events=ros2:rcl_node_init,ros2:rcl_publisher_init,ros2:rcl_subscription_init
+events=$events,ros2:rclcpp_subscription_init,ros2:rclcpp_subscription_callback_added
+events=$events,ros2:rcl_publish,ros2:rclcpp_intra_publish,ros2:callback_start
+
+lttng create "$session" --output="$capture/trace"
+lttng enable-event --session="$session" --userspace "$events"
+lttng add-context --session="$session" --userspace --type=vpid
+lttng start "$session"
+```
+
+Run the edge and the process sampler. Let the final callback finish.
+Stop the sampler and stop and destroy this trace session, then report:
+
+```sh
+lttng stop "$session"
+lttng destroy "$session"
+/usr/bin/python3 "$tools/edge_trace.py" "$capture/trace" \
+    --topic /lhr/lidar/points --publisher "$publisher" \
+    --subscriber /lidar_cone_detector --mode intra --proc "$capture/proc.csv"
+```
+
+Use `--mode inter` for the middleware path. Use `--start-ns` and
+`--end-ns` to select a steady interval in the trace clock. Cut between
+deliveries so both events for each selected message remain in the interval.
+Start the interval after discovery. Stop it before either process exits.
+Keep the process sampler running on both sides of the interval.
+
+The report measures the time from the ROS publication tracepoint to the
+named subscription's callback start. It verifies the selected transport.
+It reports latency in microseconds and the number of matched deliveries.
+The middleware path starts at `rcl_publish`. The intra-process path starts
+at `rclcpp_intra_publish`. Both end at `callback_start`. An intra-process
+callback verifies delivery mode. It does not detect copies inside the nodes.
+
+The Jazzy callback event has no message identifier. The tool requires one
+publication before each callback and rejects overlap, gaps, and trace loss.
+If frames overlap, reduce replay rate for a separate latency capture.
+Record that rate with the result. Keep the full-rate load test separate.
+The tool cannot compute dropped messages from an ambiguous trace.
+
+With `--proc`, the tool interpolates the cumulative process CPU counters
+over the measured interval. It counts a shared process once. This CPU
+measurement includes endpoint work and middleware threads. It does not
+isolate the CPU time of the transport itself. Use the same payload and rate
+on both paths so the reported CPU cost per delivery is comparable.
+
+See the upstream
+[Jazzy tracepoint definitions](https://github.com/ros2/ros2_tracing/blob/jazzy/tracetools/include/tracetools/tp_call.h)
+and the [Babeltrace 2 Python interface](https://babeltrace.org/docs/v2.0/python/bt2/examples.html).
+
+## Verify the tools
+
+The Autonomy CI job runs the benchmark and headroom report tests. Run them
+locally without ROS or a trace session:
+
+```sh
+python3 -m pytest -q autonomy/testing/tools/perception_zero_copy/test_benchmark.py \
+    autonomy/testing/2026-12-05-orin-headroom/test_report.py
+```
+
+Local Jazzy checks used the ROS demo talker and listener. The report
+identified intra-process delivery in one container and middleware delivery
+across two processes. The cross-process check excluded the first publication,
+which occurred before discovery finished. The process sampler covered both
+endpoints. Its 10 ms CPU counter resolution can produce zero CPU time in a
+short demo. Collect longer samples for sensor measurements.
