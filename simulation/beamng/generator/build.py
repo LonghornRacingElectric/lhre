@@ -143,7 +143,7 @@ WHEEL_ARM_NODE = {"front": "ub", "rear": "ub"}
 REAR_DRIVE_REACTION = "chassis"
 # The stock cars put torqueCoupling on the transaxle or differential node, on the centre line near the axle line, and
 # the torque arms on nodes off that line. The bolide uses its transaxle node tra1. rdiff copies that layout:
-# it stands in for the differential, on the rear axle line, with mounts to the carriers. At 1 kg the frame variant's
+# it represents the differential, on the rear axle line, with mounts to the carriers. At 1 kg the frame variant's
 # payload box fell to 19.9 mm on each side, so it is 0.5 kg.
 DIFF_NODE = "rdiff"
 DIFF_NODE_WEIGHT = 0.5

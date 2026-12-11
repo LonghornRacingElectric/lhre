@@ -63,7 +63,8 @@ def build_runs(args, configs):
         return maneuvers.abuse(only=args.only, **common)
     if args.maneuver == "playback":
         _, speed = maneuvers.playback_inputs(args.log.read_text(encoding="utf-8"), args.t_from, args.t_to)
-        return [maneuvers.playback(args.log.stem, args.t_from, args.t_to, speed, **common)]
+        # The logger's files end in .log.csv, so the name is the part before the first dot.
+        return [maneuvers.playback(args.log.name.split(".")[0], args.t_from, args.t_to, speed, **common)]
     if args.maneuver == "steady-state":
         gains = {key: value for key, value in (("kp_deg_m", args.steer_kp), ("ki_deg_m_s", args.steer_ki)) if value is not None}
         return maneuvers.steady_state(configs["steady-state"], args.speed, args.radius, steer_gains=gains, **common)

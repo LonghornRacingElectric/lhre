@@ -259,7 +259,7 @@ GAMEPAD_TRIGGER_S = 3.0
 GAMEPAD_TRIGGER_RAMP_S = 0.15
 GAMEPAD_TRIGGERS = (0.5, 1.0)
 # The game's steering assists act on the gamepad and keyboard filters only. These are Gray's settings: the oversteer
-# and understeer reduction are off. The runner sets them for each filtered run and then sets the old values back, so a
+# and understeer reduction are off. The runner sets them for each filtered run and then restores the old values, so a
 # run does not depend on the settings of the user folder. With the defaults, the oversteer reduction turned the stick
 # by up to 5% of the lock in the gamepad corner, and the yaw swing grew from 0.37 to 0.58 rad/s.
 FILTERED_RUN_SETTINGS = {"steeringStabilizationEnabled": False, "steeringUndersteerReductionEnabled": False}
@@ -368,7 +368,7 @@ def playback(name, t_from, t_to, speed, log_hz=100.0, settle_s=1.0):
     params = _base(rid, "playback", log_hz, settle_s)
     params["speed"]["target_mps"] = max(speed, 0.0)
     params["steer"] = {"mode": "playback"}
-    params["playback"] = {"csv": f"{MANEUVER_DIR}/inputs/{name}.csv", "t_from_s": t_from, "t_to_s": t_to}
+    params["playback"] = {"csv": f"{MANEUVER_DIR}/{rid}.inputs.csv", "t_from_s": t_from, "t_to_s": t_to}
     params["duration_s"] = t_to - t_from
     params["wheel_log"] = True
     params["logger"] = f"{MANEUVER_DIR}/{rid}.log.csv"

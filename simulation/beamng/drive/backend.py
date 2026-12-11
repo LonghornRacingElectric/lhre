@@ -146,7 +146,7 @@ class McpBackend(Backend):
         return ([float(x) for x in parts] if len(parts) == 3 else None), motion
 
     def game_settings(self, values):
-        """Sets game settings and returns their old values, to set back after the run."""
+        """Sets game settings and returns their old values, which the runner restores after the run."""
         code = (f"local new = jsonDecode({lua_string(json.dumps(values, sort_keys=True))}) local old = {{}} "
                 "for k, v in pairs(new) do old[k] = settings.getValue(k) settings.setValue(k, v) end "
                 "return jsonEncode(old)")

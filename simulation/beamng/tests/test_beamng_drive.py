@@ -836,12 +836,12 @@ def test_playback_run_drives_to_the_recorded_speed_and_replays_the_window():
     p = run.params
     assert run.id == "playback-drive_x" and p["steer"] == {"mode": "playback"}
     assert p["speed"]["target_mps"] == 9.6 and p["duration_s"] == pytest.approx(3.0)
-    assert p["playback"] == {"csv": f"{maneuvers.MANEUVER_DIR}/inputs/drive_x.csv", "t_from_s": 2.0, "t_to_s": 5.0}
+    assert p["playback"] == {"csv": f"{maneuvers.MANEUVER_DIR}/playback-drive_x.inputs.csv", "t_from_s": 2.0, "t_to_s": 5.0}
     assert p["logger"] == f"{maneuvers.MANEUVER_DIR}/playback-drive_x.log.csv"
 
 
 def test_cli_playback_uploads_the_inputs_and_runs(tmp_path, monkeypatch):
-    log = tmp_path / "drive_x.csv"
+    log = tmp_path / "drive_x.log.csv"
     log.write_text(DRIVE_LOG, encoding="utf-8")
     clock = FakeClock()
     game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(1))
@@ -852,7 +852,7 @@ def test_cli_playback_uploads_the_inputs_and_runs(tmp_path, monkeypatch):
     code = cli.main(["playback", "--log", str(log), "--from", "0.004", "--to", "0.012", "--out", str(tmp_path / "o")],
                     backend_factory=lambda args: backend, stdout=out)
     assert code == 0, out.getvalue()
-    uploaded = game.files[f"{maneuvers.MANEUVER_DIR}/inputs/drive_x.csv"]
+    uploaded = game.files[f"{maneuvers.MANEUVER_DIR}/playback-drive_x.inputs.csv"]
     assert uploaded.splitlines()[1] == "0.004,-0.15,1,0.2,1,0"
     assert game.started[-1]["playback"]["t_from_s"] == pytest.approx(0.004)
 
