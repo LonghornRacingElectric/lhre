@@ -1045,6 +1045,12 @@ lists the panels.
   the underside, so they keep the lower corners.
 - A face on no panel samples a clear square in the corner of the atlas,
   so it stays plain carbon.
+- The body panels are thin shells in a double-sided material
+  (`carbon_2s`), so a double-sided skin showed the livery on the inside
+  too, for example to the driver. So a face that a panel takes moves to
+  the single-sided `carbon`, and a copy with the other winding and the
+  clear square keeps the inside plain carbon. This needs `carbon` in the
+  DAE, which the build has. Faces that no panel takes stay double-sided.
 - All panels share one 4096 px atlas, at 0.47 atlas px for each artwork
   px. One texel is about 0.75 mm on the car. Every skin uses the same
   UV1, so a second skin, for example the unveiling livery, needs only
@@ -1099,6 +1105,7 @@ python -m beamng.mesh.livery_art build [--art <artwork folder>] --mod <mod root>
   two textures: `<part>.color.png` and the opacity map `<part>_o.data.png`.
 - An image edit can give `crop_px` to use one part of an export, for
   example one word.
+- An edit with `under` draws only where the canvas has no ink yet.
 - An edit can also draw text. Its font comes from `C:/Windows/Fonts`
   or `/usr/share/fonts`, and `--fonts` adds folders. The comp skin uses
   no text edits, so its build needs no fonts.
@@ -1112,7 +1119,7 @@ changes on the artwork. Positions and sizes are in mm on the panel.
 | Change | Source | Edit |
 | ------ | ------ | ---- |
 | Car number 150 mm tall, with at least 18 mm of background around it | Tech inspection notes, 2026-05-13 | `text_97.png`, "97" in Impact, 150 mm tall, on a white 330 by 210 mm ellipse. The gap is at least 20 mm. On the nose and both rear wing endplates |
-| Stickers on the top front of the nose | Comp photo IMG_2861. Gray's review on 2026-12-10 replaced the 250 by 200 mm patch from the tech inspection notes (rules VE.1.1 to VE.1.4) | From back to front: a white 200 by 25 mm strip, the Santander logo, and `SAE_NOSECONE.png` on a white 200 by 126 mm box. The SAE logo ends just above the black shield |
+| Stickers on the top front of the nose | Comp photos IMG_2861 and IMG_2895. Gray's review on 2026-12-10 replaced the 250 by 200 mm patch from the tech inspection notes (rules VE.1.1 to VE.1.4) | From back to front: a white 200 by 25 mm strip at the front point of the orange star, the Santander logo, and `SAE_NOSECONE.png` on a white 200 by 126 mm box. The SAE box ends about 25 mm above the black shield |
 | School name | Comp photos IMG_2884 to IMG_2888 | `text_ut_austin.png`, "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
 | TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the front face of the top rear wing element |
 | Front wing flap logos | Comp photos IMG_2861 and IMG_2889 to IMG_2893 | `FW_Panel_1.png` (eControls) on the upper flaps. On the lower flaps, `FW_Panel_2.png` (LocusLock and rapidHARNESS) is centred under it, and `FW_Panel_3.png` is outboard |
@@ -1133,13 +1140,22 @@ Termina Bold, so the skin uses the export and needs no font file.
 Gray compared the first in-game screenshots with the comp photos on
 2026-12-10. These placements come from that review:
 
-- Nose sides: 60 mm further forward than before, so the names end in
-  front of the front damper, as in IMG_2858 and IMG_2886.
-- Side panels: the star is 0.53 m behind the front axle and 0.50 m
-  behind the front damper in IMG_2858. The first fit had it 0.12 m
-  further forward, so the logos ran under the front damper. The review
-  asked to move the artwork forward. The photo measurement put it 0.12 m
-  rearward, which clears the logos from the damper.
+- Nose sides: the names end in front of the front damper, as in
+  IMG_2858 and IMG_2886.
+- Side panels: the star is 0.51 m behind the front axle of the mesh (0.50 m
+  on the left), and its lowest point is 13 mm above the lower edge of the
+  body side. In IMG_2858 it is 0.53 m behind the axle and nearly touches
+  that edge. So the top row of logos shows in full below the top edge of
+  the side.
+- Nose to side panel joint: the white line of the nose ends at the front
+  end of the side panel's white line, and the purple band continues. The
+  nose artwork has no line and no lower purple band behind that point.
+  So each nose panel draws the side panel artwork under its own artwork
+  (an `under` edit). A second edit draws the side panel's line over the
+  nose's purple for the first 230 mm. The two lines meet in position and
+  width. Their angles differ by 7 deg, because the artwork draws the nose
+  line at 10.5 deg and the side panel line at 3.2 deg. The photos show
+  about the same angles (IMG_2858, IMG_2884).
 - Nose sides and underside: the orange of the sides meets the orange of
   the underside at the lower corners. The side artwork sits 25 mm lower
   than before for this.

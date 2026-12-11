@@ -132,6 +132,41 @@ def test_mesh_gets_uv1_only_where_a_livery_material_is():
     assert livery.add_mesh_uvs(plain, "lhr_test", spec) is plain
 
 
+def test_a_taken_double_sided_face_shows_the_livery_outside_only():
+    spec = small_spec()
+    spec["materials"] = ["carbon", "carbon_2s"]
+    positions = np.vstack([left_triangle()[0], left_triangle(y=0.5)[0] + [0.0, 0.0, 0.5]]) @ R.T
+    taken = np.array([[[0, 0, 0], [1, 0, 0], [2, 0, 0]]])
+    # The second face is above the panel's artwork but in its box, so a panel takes it. Make it face -y instead,
+    # so no panel takes it and it stays double-sided.
+    free = np.array([[[3, 1, 0], [5, 1, 0], [4, 1, 0]]])
+    normals = np.array([[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]]) @ R.T
+    mesh = dae.DaeMesh("lhr_test_body", positions, normals, np.array([[0.25, 0.75]]),
+                       [("lhr_test_mat_carbon_2s", np.concatenate([taken, free]))])
+    names = {"lhr_test_mat_carbon", "lhr_test_mat_carbon_2s"}
+    # Without the single-sided twin in the DAE, nothing moves.
+    same = livery.add_mesh_uvs(mesh, "lhr_test", spec, materials={"lhr_test_mat_carbon_2s"})
+    assert [name for name, _ in same.groups] == ["lhr_test_mat_carbon_2s"]
+    out = livery.add_mesh_uvs(mesh, "lhr_test", spec, materials=names)
+    groups = dict(out.groups)
+    assert set(groups) == names
+    # The free face stays double-sided with the clear UV1.
+    np.testing.assert_array_equal(groups["lhr_test_mat_carbon_2s"][..., 0], free[..., 0])
+    np.testing.assert_allclose(out.uvs1[groups["lhr_test_mat_carbon_2s"][0, :, 2]],
+                               np.broadcast_to(livery.clear_uv(spec), (3, 2)))
+    outer, inner = groups["lhr_test_mat_carbon"]
+    np.testing.assert_array_equal(outer[:, 0], taken[0, :, 0])
+    np.testing.assert_array_equal(inner[:, 0], taken[0, ::-1, 0])
+    assert not np.allclose(out.uvs1[outer[:, 2]], livery.clear_uv(spec))
+    np.testing.assert_allclose(out.uvs1[inner[:, 2]], np.broadcast_to(livery.clear_uv(spec), (3, 2)))
+    # The inside copy winds the other way and its normals point the other way.
+    p = out.positions @ R
+    winding = [np.cross(p[c[1, 0]] - p[c[0, 0]], p[c[2, 0]] - p[c[0, 0]])[1] for c in (outer, inner)]
+    assert winding[0] > 0 > winding[1]
+    np.testing.assert_allclose(out.normals[inner[:, 1]] @ R, np.tile([0.0, -1.0, 0.0], (3, 1)), atol=1e-12)
+    np.testing.assert_allclose(out.normals[outer[:, 1]] @ R, np.tile([0.0, 1.0, 0.0], (3, 1)), atol=1e-12)
+
+
 def test_dae_writes_uv1_as_texcoord_set_1():
     positions = left_triangle()[0] @ R.T
     corners = np.array([[[0, 0, 0], [1, 0, 0], [2, 0, 0]]])
@@ -411,6 +446,31 @@ def test_an_image_edit_can_take_one_part_of_an_export(tmp_path):
     assert canvas.getpixel((16, 10)) == (0, 0, 255, 255)
     assert canvas.getpixel((24, 10)) == (0, 0, 255, 255)
     assert canvas.getpixel((14, 10))[3] == 0 and canvas.getpixel((26, 10))[3] == 0
+
+
+def test_an_under_edit_fills_only_where_the_canvas_has_no_ink():
+    canvas = Image.new("RGBA", (40, 20), (0, 0, 0, 0))
+    canvas.paste((255, 0, 0, 255), (0, 0, 20, 20))
+    edit = {"op": "rect", "centre_mm": [20, 10], "size_mm": [40, 20], "fill": "#0000ff", "under": True}
+    canvas = livery_art.apply_edit(canvas, edit, 1.0)
+    assert canvas.getpixel((5, 10)) == (255, 0, 0, 255)
+    assert canvas.getpixel((30, 10)) == (0, 0, 255, 255)
+
+
+def test_the_side_panel_artwork_continues_the_nose_artwork():
+    """The nose artwork's white line and lower purple band end where the side panel artwork takes over. So each
+    nose panel draws the side panel artwork under its own, at the place that the side panel's anchor gives."""
+    spec = livery.load_spec()
+    panels, edits = spec["panels"], spec["skins"]["orion_comp"]["edits"]
+    for side in ("right", "left"):
+        edit = edits[f"nose_{side}"][0]
+        assert edit["file"] == panels[f"midbody_{side}"]["art"] and edit["under"]
+        w, h = (v * spec["art_mm_per_px"] for v in panels[f"midbody_{side}"]["size_px"])
+        corner = (edit["centre_mm"][0] - w / 2, edit["centre_mm"][1] - h / 2)
+        nose, mid = panels[f"nose_{side}"]["anchor_m"], panels[f"midbody_{side}"]["anchor_m"]
+        # The panels' flat layouts differ by some millimetres from the side view near the joint.
+        assert corner[0] == pytest.approx((mid[0] - nose[0]) * 1000, abs=15)
+        assert corner[1] == pytest.approx((mid[1] - nose[1]) * 1000, abs=15)
 
 
 def test_comp_layout_follows_gray_s_review_of_the_photos():

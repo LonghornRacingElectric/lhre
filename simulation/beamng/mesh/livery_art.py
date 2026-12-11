@@ -106,6 +106,10 @@ def apply_edit(art, edit, mm_per_px, fonts=None, origin=(0, 0), art_dir=None):
         raise ValueError(f"Unknown livery edit '{op}'.")
     if edit.get("angle_deg") and op in ("ellipse", "rect"):
         layer = layer.rotate(edit["angle_deg"], center=(cx, cy), resample=Image.BICUBIC)
+    if edit.get("under"):
+        # The edit shows only where the canvas has no ink yet. The side panel artwork continues the nose artwork
+        # this way: the nose artwork ends where the side panel artwork must take over.
+        return Image.alpha_composite(layer, art)
     return Image.alpha_composite(art, layer)
 
 

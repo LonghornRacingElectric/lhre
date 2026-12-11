@@ -87,7 +87,7 @@
       "min_dot": 0.5,
       "fit": "manual",
       "anchor_m": [
-        -1.0322,
+        -1.0119,
         -0.5591
       ],
       "scale": 1.0,
@@ -131,7 +131,7 @@
       "min_dot": 0.5,
       "fit": "manual",
       "anchor_m": [
-        -0.1275,
+        -0.1525,
         -0.565
       ],
       "scale": 1.0,
@@ -273,8 +273,8 @@
       "min_dot": 0.2,
       "fit": "manual",
       "anchor_m": [
-        -0.151,
-        -0.5346
+        -0.181,
+        -0.3988
       ],
       "scale": 1.0,
       "materials": [
@@ -282,9 +282,9 @@
       ],
       "canvas_px": [
         0,
-        -138,
+        -523,
         3233,
-        1333
+        1121
       ],
       "unwrap": true
     },
@@ -317,8 +317,8 @@
       "min_dot": 0.2,
       "fit": "manual",
       "anchor_m": [
-        -0.991,
-        -0.5262
+        -0.9733,
+        -0.3974
       ],
       "scale": 1.0,
       "materials": [
@@ -326,9 +326,9 @@
       ],
       "canvas_px": [
         0,
-        -162,
+        -527,
         3231,
-        1310
+        1106
       ],
       "unwrap": true
     },
@@ -1006,7 +1006,7 @@
             "op": "rect",
             "centre_mm": [
               183.5,
-              782.0
+              710.0
             ],
             "size_mm": [
               200,
@@ -1019,7 +1019,7 @@
             "file": "SANTANDAR_NOSECONE.png",
             "centre_mm": [
               183.5,
-              828.0
+              770.0
             ],
             "scale": 0.65
           },
@@ -1027,7 +1027,7 @@
             "op": "rect",
             "centre_mm": [
               183.5,
-              928.0
+              900.0
             ],
             "size_mm": [
               200,
@@ -1040,7 +1040,7 @@
             "file": "SAE_NOSECONE.png",
             "centre_mm": [
               183.5,
-              928.0
+              900.0
             ],
             "scale": 1.3
           }
@@ -1234,6 +1234,56 @@
               133.4
             ],
             "scale": 1.4
+          }
+        ],
+        "nose_right": [
+          {
+            "op": "image",
+            "file": "MIDBODY_RIGHT.png",
+            "centre_mm": [
+              -262.1,
+              361.3
+            ],
+            "under": true
+          },
+          {
+            "op": "image",
+            "file": "MIDBODY_RIGHT.png",
+            "crop_px": [
+              2577,
+              669,
+              3231,
+              754
+            ],
+            "centre_mm": [
+              192.5,
+              417.2
+            ]
+          }
+        ],
+        "nose_left": [
+          {
+            "op": "image",
+            "file": "MIDBODY_LEFT.png",
+            "centre_mm": [
+              1413.3,
+              356.7
+            ],
+            "under": true
+          },
+          {
+            "op": "image",
+            "file": "MIDBODY_LEFT.png",
+            "crop_px": [
+              0,
+              680,
+              652,
+              771
+            ],
+            "centre_mm": [
+              958.0,
+              414.9
+            ]
           }
         ]
       },

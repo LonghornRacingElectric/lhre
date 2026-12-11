@@ -259,11 +259,16 @@ def livery_materials(spec, prefix):
     return {f"{prefix}_mat_{t}" for t in spec["materials"]}
 
 
-def add_mesh_uvs(mesh, prefix, spec=None):
+def add_mesh_uvs(mesh, prefix, spec=None, materials=None):
     """A copy of a DaeMesh with UV1, or the mesh itself when no face has a livery material.
 
     The UV index of each corner becomes an index into unique (UV0, UV1) pairs, so a vertex on a seam between
     two panels gets the UV1 of each panel.
+
+    A double-sided material shows the livery on both sides of a thin body panel, so the driver sees it from the
+    cockpit. So a face that a panel takes in a double-sided livery material ("<name>_2s") moves to the
+    single-sided twin "<name>", when `materials` (the names in the DAE) has it. A reversed copy of the face, with
+    the clear square of UV1, keeps the inside of the panel plain carbon.
     """
     spec = spec or load_spec()
     names = livery_materials(spec, prefix)
@@ -271,25 +276,53 @@ def add_mesh_uvs(mesh, prefix, spec=None):
         return mesh
     placements, k = layout(spec)
     vehicle = mesh.positions @ VEHICLE_TO_BEAMNG
-    uv0, uv1 = [], []
+    twins = {name: name.removesuffix("_2s") for name in names
+             if name.endswith("_2s") and materials is not None and name.removesuffix("_2s") in materials}
+    clear = clear_uv(spec)
+    pieces, inside_normals = {}, []
+
+    def add(name, corners, uv0, uv1):
+        pieces.setdefault(name, []).append((corners, uv0, uv1))
+
     for name, corners in mesh.groups:
-        uv0.append(mesh.uvs[corners[..., 2]].reshape(-1, 2))
-        if name in names:
-            second, _ = livery_uvs(vehicle[corners[..., 0]], spec, name.removeprefix(f"{prefix}_mat_"),
+        uv0 = mesh.uvs[corners[..., 2]]
+        if name not in names:
+            add(name, corners, uv0, np.broadcast_to(clear, (len(corners), 3, 2)))
+            continue
+        second, owner = livery_uvs(vehicle[corners[..., 0]], spec, name.removeprefix(f"{prefix}_mat_"),
                                    placements, k)
-        else:
-            second = np.broadcast_to(clear_uv(spec), (len(corners), 3, 2))
-        uv1.append(np.asarray(second).reshape(-1, 2))
-    pairs = np.round(np.hstack([np.vstack(uv0), np.vstack(uv1)]), 6) + 0.0
+        outside = owner >= 0
+        if name not in twins or not outside.any():
+            add(name, corners, uv0, second)
+            continue
+        add(name, corners[~outside], uv0[~outside], second[~outside])
+        add(twins[name], corners[outside], uv0[outside], second[outside])
+        # The same triangle with the other winding faces into the panel. Its normals point inward too.
+        offset = len(mesh.normals) + sum(len(n) for n in inside_normals)
+        flipped = corners[outside][:, ::-1]
+        inside_normals.append(-mesh.normals[flipped[..., 1]].reshape(-1, 3))
+        back = flipped.copy()
+        back[..., 1] = offset + np.arange(back.shape[0] * 3).reshape(-1, 3)
+        add(twins[name], back, uv0[outside][:, ::-1], np.broadcast_to(clear, back.shape[:2] + (2,)))
+    order = list(dict.fromkeys([name for name, _ in mesh.groups] + list(pieces)))
+    merged = []
+    for name in order:
+        parts = [part for part in pieces.get(name, []) if len(part[0])]
+        if parts:
+            merged.append((name, np.concatenate([part[0] for part in parts]),
+                           np.concatenate([part[1] for part in parts]), np.concatenate([part[2] for part in parts])))
+    pairs = np.round(np.hstack([np.vstack([m[2].reshape(-1, 2) for m in merged]),
+                                np.vstack([np.asarray(m[3]).reshape(-1, 2) for m in merged])]), 6) + 0.0
     unique, index = np.unique(pairs, axis=0, return_inverse=True)
     index = index.reshape(-1)
     groups, start = [], 0
-    for name, corners in mesh.groups:
+    for name, corners, _, _ in merged:
         fresh = corners.copy()
         fresh[..., 2] = index[start:start + corners.shape[0] * 3].reshape(-1, 3)
         groups.append((name, fresh))
         start += corners.shape[0] * 3
-    return replace(mesh, uvs=unique[:, :2], uvs1=unique[:, 2:], groups=groups)
+    normals = np.vstack([mesh.normals] + inside_normals) if inside_normals else mesh.normals
+    return replace(mesh, normals=normals, uvs=unique[:, :2], uvs1=unique[:, 2:], groups=groups)
 
 
 def skin_part(spec, skin):
