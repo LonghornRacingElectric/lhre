@@ -151,10 +151,6 @@ PARKING_TORQUE = 150.0
 # The legacy airless tire part (r10) writes this pressure, but with the pressure-wheel dragCoef at 0 the game gives
 # its tire pressure groups 0 Pa, so the pressure does nothing. The pressurized part takes the .tir file's IP.
 TIRE_PRESSURE_PSI = 12.0
-# The game sets the air pressure on the tire as it spawns. The tire then grows and the pressure falls. On the car at
-# rest, 12.0, 13.0 and 13.4 psi set gave 10.78, 11.57 and 11.89 psi gauge, so the air part sets the .tir file's IP plus
-# this offset, to hold the IP at rest. Rolling at 12 m/s reads 0.2 psi less.
-AIR_PRESSURE_OFFSET_PSI = 1.54
 # The tire parts. "air" is the pressurized tire, the default. "airless" is the tire of r10 and before.
 TIRE_VARIANTS = ("air", "airless")
 DEFAULT_TIRE = "air"

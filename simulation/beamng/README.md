@@ -146,8 +146,8 @@ The `lhr_orion_tires` slot ("Tires") holds the tires and the damper beams
 that go with them, so a tire always runs with its own damper trim:
 
 - `lhr_orion_tires_air`, "Hoosier 16x7.5-10 (pressurized, 12 psi)", is
-  the default. It sets the `.tir` file's inflation pressure (IP) plus
-  1.54 psi, so that the tire holds the IP at rest. See
+  the default. It sets the `.tir` file's inflation pressure (IP),
+  12.0 psi, and the game holds 10.8 psi of it at rest. See
   [Round 9 results](#round-9-results) and
   [Air pressure at rest](#air-pressure-at-rest).
 - `lhr_orion_tires_airless`, "Hoosier 16x7.5-10 (legacy airless)", is
@@ -4036,13 +4036,76 @@ car, with the same runs as above, shows it:
 
 - With `brakeSpring` 10, the locked front wheels stay locked and slide,
   at 82% to 89% slip. The car then brakes at 1.76 g to 1.86 g, near
-  BobSim's 1.7 g. Below the lock nothing changes.
+  BobSim's 1.7 g. Below the lock nothing changes. This A/B ran at
+  10.8 psi and from 25 m/s only.
 - With 30, pedal 0.8 brakes at 2.15 g, but full pedal still falls to
   1.28 g.
 - The game's ABS pulses the brakes and halves the deceleration.
-- The model keeps 100. At 10 a stopped wheel turned 0.1 rad against its
-  brake, which was the reason for 100. `brakeSpring` 10 needs the
-  validation and the pitch steps before it can be the default.
+
+A lower brake spring is not safe. A sweep on BeamNG.tech on 2026-12-11
+(r12 candidate, 12 psi at rest) braked from 20 m/s and 37 m/s with the
+`realistic` gearbox. The deceleration is the mean from 0.9 times the
+start speed down to 5 m/s, on the air car:
+
+| `brakeSpring` | Pedal 0.7 (g) | Pedal 0.75 (g) | Pedal 0.8 (g) | Full pedal (g) |
+| --- | ---: | ---: | ---: | ---: |
+| 100 (model) | 2.03 / 2.05 | - | - | 1.23 / 1.33 |
+| 30 | 2.03 / 2.05 | 1.94 / 2.14 | 1.10 / 1.52 | 1.30 / unstable |
+| 20 | 2.03 / 2.05 | 1.93 / 1.92 | 1.83 / 1.95 | 1.97 / unstable |
+| 15 | 2.03 / 2.05 | 1.93 / 1.91 | 1.81 / 1.93 | unstable / unstable |
+| 10 | 2.03 / 2.05 | 1.93 / 1.91 | 1.86 / 1.94 | unstable / unstable |
+
+Each cell is from 20 m/s / from 37 m/s.
+
+- "Unstable" means that the game logged an instability within 0.1 s of
+  full pedal, and the run ended. The airless car went unstable in the
+  same cells. With 15 and 10, a full stop from 10 m/s in the RTD check
+  also reset the car: its RTD state went back to boot.
+- With 20 and lower, the locked wheels slide and pedals 0.75 and 0.8
+  brake at 1.8 g to 2.0 g. But full pedal makes the car unstable.
+- With 100, full pedal brakes at only 1.2 g to 1.3 g, but the car stays
+  stable at every pedal and speed. So `brakeSpring` stays 100.
+
+A stopped car holds on its brakes with every spring. On flat ground each
+wheel turned 0.005 rad or less in 10 s. For a 10% slope, a test
+extension put m g sin(theta) on each node, along the heading of the car
+that faced uphill. In 10 s the wheels turned (the largest of the four)
+and the car moved:
+
+| `brakeSpring` | Park (P) | Brake 0.3 | Brake 1.0 | Parking brake |
+| --- | ---: | ---: | ---: | ---: |
+| 100 (model) | 0.024 rad, 5.3 mm | 0.024 rad, 5.3 mm | 0.018 rad, 5.0 mm | 0.024 rad, 5.1 mm |
+| 30 | 0.027 rad, 5.9 mm | 0.027 rad, 5.9 mm | 0.022 rad, 5.7 mm | 0.026 rad, 5.7 mm |
+| 20 | 0.012 rad, 3.3 mm | 0.012 rad, 3.3 mm | 0.012 rad, 3.3 mm | 0.027 rad, 5.9 mm |
+| 15 | 0.013 rad, 3.5 mm | 0.013 rad, 3.5 mm | 0.013 rad, 3.5 mm | 0.030 rad, 6.5 mm |
+| 10 | 0.015 rad, 3.9 mm | 0.015 rad, 3.9 mm | 0.014 rad, 3.9 mm | 0.034 rad, 7.3 mm |
+
+In P the game holds the brake at 0.3, so P and brake 0.3 are the same.
+
+### Brake torque below the lock
+
+A lower total brake torque keeps full pedal below the front lock. It is
+a proposal only: `vehicle.yml` and BobSim use BobLib's 1500 N m. Same
+sweep, air car, `brakeSpring` 100:
+
+| Total brake torque (N m) | Pedal 0.8 (g) | Full pedal (g) | Full pedal: front brake torque flips |
+| --- | ---: | ---: | --- |
+| 1500 (model) | - | 1.23 / 1.33 | yes |
+| 1150 | 1.74 / 1.81 | 0.41 / 1.10 | yes |
+| 1050 | 1.58 / 1.66 | 2.02 / 2.05 | no |
+
+Each cell is from 20 m/s / from 37 m/s. The airless car gave the same
+pattern. Its full pedal from 20 m/s at 1150 N m gave 0.74 g.
+
+- At 1050 N m, full pedal gives the torque of pedal 0.7 on the model,
+  the lock threshold. The car then brakes at 2.0 g at full pedal with no
+  instability. From 20 m/s the wheels lock for 0.06 s to 0.12 s near the
+  end of the stop, as at pedal 0.7 on the model.
+- At 1150 N m, full pedal already locks the fronts, and the car brakes
+  at only 0.4 g to 1.1 g.
+- The margin is small. On a surface with less grip, 1050 N m locks the
+  fronts again. Gray decides whether the game car should have less brake
+  torque than `vehicle.yml`.
 
 ### Air pressure at rest
 
@@ -4058,8 +4121,8 @@ pressure groups (`obj:getGroupPressure`) read the absolute pressure:
 
 So the r11 car ran at 10.8 psi, not at the `.tir` file's 12.0 psi. All
 the round 9 results are at 10.8 psi. The gauge pressure at rest rises
-0.79 psi for each psi set. So the air part now sets the IP plus 1.54 psi
-(`AIR_PRESSURE_OFFSET_PSI`), 13.54 psi, which gives 12.0 psi at rest.
+0.79 psi for each psi set. So 13.54 psi set (the IP plus 1.54 psi) gives
+12.0 psi at rest.
 
 Tire rig at 13.4 psi set (11.9 psi at rest), 12 m/s:
 
@@ -4078,8 +4141,33 @@ Tire rig at 13.4 psi set (11.9 psi at rest), 12 m/s:
 
 The higher pressure shortens the trail and raises the Mz peak. The
 vertical stiffness stays the same, and every Fy peak is within 2.4% of
-PAC2002. The car at 13.54 psi has not run the validation or the pitch
-steps. Run them before the next install.
+PAC2002.
+
+The car at 13.54 psi set ran the whole validation and the pitch steps on
+2026-12-11. There was no instability event and no game crash, and each
+repeat was bit-identical:
+
+| Check | r11, 10.8 psi | 12 psi (13.54 psi set) | BobSim | Real car |
+| --- | ---: | ---: | ---: | ---: |
+| Abuse runs that pass (of 22) | 5 | 4 | - | - |
+| Yaw ripple after a full trigger, 10 / 15 m/s (rad/s) | 0.009 / 0.017 | 0.017 / 0.019 | - | - |
+| Yaw ripple after a half trigger, 10 / 15 m/s (rad/s) | 0.007 / 0.013 | 0.005 / 0.015 | - | - |
+| Front shake, brake at 37 m/s, full lock (deg) | 22 | 28 | - | - |
+| Front wheel maximum, brake at 37 m/s, full lock (deg, limit 36.6) | 40 | 45 | - | - |
+| Pitch FRF peak, mean of 5 steps (deg/g) | 1.87 at 3.66 Hz | 1.83 at 3.64 Hz | - | 1.85 at 3.75 Hz |
+| Understeer gradient, steady state (deg/g) | -1.07 | -1.14 | 0.38 | - |
+| Sideslip gradient, steady state (deg/g) | -1.59 | -1.59 | 0.53 | - |
+| Step steer yaw gain (1/s) | 0.96 | 0.96 | 1.70 | - |
+| Step steer yaw overshoot (%) | 48.7 | 49.4 | 11.7 | - |
+| 0 to 60 km/h (s) | 1.501 | 1.505 | 1.379 | - |
+| Top speed (m/s) | 40.3 | 40.4 | - | - |
+
+The car at 12 psi loses one abuse run. The gamepad corner at 15 m/s with
+a half trigger fails, because its yaw swing grew from 0.034 rad/s to
+0.040 rad/s in one cycle. The yaw ripple at 10 m/s with a full trigger
+doubles, and the front wheel shakes more in the full-lock braking runs.
+So the air part still sets the IP, 12.0 psi, and the car runs at
+10.8 psi. Refit the tire at 12 psi before the pressure changes.
 
 
 ## Open problems for phase 2

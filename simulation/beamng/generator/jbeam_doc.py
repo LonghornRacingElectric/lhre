@@ -213,7 +213,7 @@ def wheel_options(derived, tire=None):
     }
     if tire == "air":
         # The airless keys keep their order. The side reinforcement rates come after them.
-        options.update({"pressurePSI": round((t["pressurePSI"] or b.TIRE_PRESSURE_PSI) + b.AIR_PRESSURE_OFFSET_PSI, 2),
+        options.update({"pressurePSI": t["pressurePSI"] or b.TIRE_PRESSURE_PSI,
                         "wheelSideBeamSpringExpansion": 261000 * stock * b.AIR_SIDE_EXPANSION_SCALE,
                         "dragCoef": b.AIR_TIRE_DRAG_COEF, **b.AIR_SIDE_REINF})
     return options
