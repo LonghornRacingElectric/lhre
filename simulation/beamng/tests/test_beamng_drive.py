@@ -902,7 +902,7 @@ def run_with_settings(tmp_path, script):
                                                timeout_s=30)
 
 
-def test_runner_sets_the_game_settings_for_the_run_and_sets_them_back(tmp_path):
+def test_runner_sets_the_game_settings_for_the_run_and_restores_them(tmp_path):
     game, seen, go = run_with_settings(tmp_path, finish_after(2))
     go()
     assert seen == {"steeringStabilizationEnabled": False, "steeringUndersteerReductionEnabled": False}
@@ -910,7 +910,7 @@ def test_runner_sets_the_game_settings_for_the_run_and_sets_them_back(tmp_path):
     assert len(game.settings_log) == 2
 
 
-def test_runner_sets_the_game_settings_back_after_a_failed_run(tmp_path):
+def test_runner_restores_the_game_settings_after_a_failed_run(tmp_path):
     game, seen, go = run_with_settings(tmp_path, finish_after(2, state="failed"))
     with pytest.raises(be.DriveError):
         go()
