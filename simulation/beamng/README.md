@@ -447,7 +447,7 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
 1. Turn on the MCP server and start the game.
 2. From `simulation/`, run `python -m beamng.drive steady-state`. The other
    maneuvers are `step-steer`, `sine-steer`, `ramp-steer`, `accel-0-60`,
-   `top-speed` and `abuse`.
+   `top-speed`, `abuse` and `playback` (see [Playback](#playback)).
 3. Find the results in `out/beamng/drive/`.
 
 The maneuvers read their speeds, steer amplitudes and timing from BobSim's
@@ -481,7 +481,7 @@ That is long enough to reach the inverter speed clamp.
 
 `abuse` drives the car as a player does, which BobSim's evaluations do
 not. Run it after every change to the suspension, steering, brakes or
-powertrain of the generator, and put its summary in the PR. It has 18
+powertrain of the generator, and put its summary in the PR. It has 22
 runs:
 
 - Full brake from 27 m/s and 37 m/s, with a 0.1 s steer step to 0%, 30%
@@ -500,6 +500,16 @@ runs:
 - Four of these again through the game's keyboard steering filter, as a
   player on keys has it: the full brake at 27 m/s with full lock, both
   lock steps and the corner with power.
+- A corner at 10 m/s and at 15 m/s (36 and 54 km/h) through the game's
+  gamepad filter, as Gray drives. The stick goes to 15% of the lock in
+  0.2 s. At 3 s the trigger goes to 50% or 100% in 0.15 s. The
+  [drive logger](#drive-logger) records each of these runs, and the
+  runner copies its two CSVs next to the run.
+
+The game's steering assists act only on the gamepad and keyboard
+filters. For those 8 runs the runner sets Gray's settings: the oversteer
+and understeer reduction are off. After the run it restores the old
+values. `FILTERED_RUN_SETTINGS` in `drive/maneuvers.py` holds them.
 
 Each abuse run logs, for each wheel, the axle angle about the car's
 vertical axis, the hub toe, the camber, the highest wheel-centre height
@@ -533,6 +543,62 @@ It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
   0.16 m off the axis. The vehicle-side list of
   touching objects (`obj:getObjectCollisionIds`) stayed empty for the
   cone, so the runner does not use it.
+
+### Drive logger
+
+The drive logger records what the car does while a person drives. It is
+the vehicle controller `lua/vehicle/controller/lhr_orion/logger.lua`, and
+it runs in every Orion config.
+
+1. Drive. The logger keeps the last 20 s in memory at 250 Hz.
+2. When something strange happens, press Ctrl+F5. A message on the screen
+   gives the file name. The log starts with the 20 s before the key press.
+3. Press Ctrl+F5 again to stop. A log stops by itself after 120 s.
+4. Find the CSV in `lhr_orion/logs/` in the game's user folder, under the
+   game version folder (for example `current/`). A game engine extension,
+   `lua/ge/extensions/lhr_orion/camlog.lua`, writes a second CSV with the
+   same name and `.camera.csv`. It holds the active camera's position and
+   direction in each game frame.
+
+Ctrl+F6 to Ctrl+F10 are the cockpit keys, and Ctrl+F11 opens the world
+editor in safe mode. So the logger uses Ctrl+F5. The key and the action
+are in `vehicles/lhr_orion/inputmaps/keyboard_lhr_logger.json` and
+`input_actions_lhr_logger.json`, which the generator writes. The
+gamepad corner runs test the logger, because they call the same start
+and stop functions as the key. The key press itself is not tested in the
+game yet.
+
+Each row holds the means over its 4 ms interval. The columns are:
+
+- The inputs: steering, throttle and brake, raw (as the player gives
+  them), with the input filter, and after the game's steering assists
+  (`steering_unassisted`, `steering_input`). Also the handwheel angle.
+- The VCU torque fraction, the motor torque and speed, and the torque and
+  speed of each differential output.
+- The chassis motion: speed, side velocity, ax, ay, yaw rate, pitch and
+  roll, from the chassis nodes as one rigid body. `yaw_rate_game_radps`
+  is the game's own yaw rate, from the ref nodes.
+- For each wheel: the road-wheel steer angle, the vertical load, the slip
+  angle and the slip ratio, and the wheel speed.
+- For each front tie rod: the commanded and actual length ratio of the
+  hydro, and its force.
+- The camera: the direction of the ref nodes against the chassis
+  (`view_yaw_deg`, `view_pitch_deg`), and the driver camera node's
+  movement against the chassis in mm. Two columns give the largest value
+  in each interval, because the camera reads its nodes in every frame.
+- The car's position and heading.
+
+### Playback
+
+`python -m beamng.drive playback --log <drive log> --from <s> --to <s>`
+drives the car straight at the logged speed, then plays the raw steering,
+throttle and brake of the log between the two times. Each input goes
+through the filter that it had in the log. The run copies the window of
+inputs into the user folder first. The game's steering assists act on
+the inputs again, as they did in the drive, with the settings of the
+user folder. A playback run also records a drive log, so the two logs
+can be compared. The car does not start in the same place or with the
+same yaw rate, so a playback reproduces the inputs, not the drive.
 
 ## Compare with BobSim
 
@@ -1999,7 +2065,8 @@ the 22 m/s corner:
   and the steering path is limited by the node budget. We think this rear
   compliance steer, with the rear tires near their combined grip limit,
   makes the ripple. Neither the rear dampers nor 1 kg more in each
-  upright changed it.
+  upright changed it. Round 6 found the real cause: see
+  [The drive torque reaction](#the-drive-torque-reaction).
 
 ### The round 4 oversteer
 
@@ -2130,11 +2197,249 @@ change beyond the run-to-run spread. The road-wheel understeer gradients
 moved, but they have the large spread that
 [The round 4 oversteer](#the-round-4-oversteer) describes.
 
+## Round 6 results
+
+Gray drove the round 5 model with a gamepad. It was "a tad better", but
+the front of the car yawed violently under power, and the car was still
+hard to drive. Gray thought that the front steering rack skipped or that
+the front tires lost contact. Our round 5 runs did not show it: they
+steered with no input filter at 22 m/s, and the yaw ripple was only
+0.016 rad/s RMS.
+
+### The gamepad corner
+
+The four [gamepad corner runs](#abuse-runs) drive as Gray does. The
+[drive logger](#drive-logger) records each of them. At full trigger they
+show the problem: after the trigger the yaw rate swung by up to 0.6 rad/s
+peak to peak at about 3 Hz for 3 s. The rear wheels toed by up to 3.8
+deg, and the rear slip ratio jumped with each swing. At half trigger the
+swing was a fifth of that.
+
+- The steering input stayed constant through each run, so the game's
+  assists did not cause the swing. With the default assists, the
+  oversteer reduction turned the stick by up to 5% of the lock, and the
+  swing grew to 0.58 rad/s high-pass peak to peak. The runner now sets
+  Gray's settings for each filtered run.
+- The steering rack did not skip. The tie-rod hydros held their
+  commanded length within 0.3 mm. Their largest force was 670 N. They
+  have no force limit and a rate of 18 lengths per second, so they cannot
+  saturate.
+- The driver camera did not shake. The camera node moved less than 1 mm
+  against the chassis. The ref nodes, which give the camera its
+  direction, turned by less than 0.03 deg against the chassis. This was
+  the same with the old camera, 0.45 m behind the front axle on the front
+  payload nodes, and with the new camera on the main hoop.
+
+### The drive torque reaction
+
+The model had no `torqueArm` on the rear wheels. Without it, almost none
+of the drive torque reaction reached the car. We compared the axle load
+transfer under full power with m ax h / L (261.1 kg, CG 0.28 m high,
+wheelbase 1.549 m), after we removed the aero load:
+
+| Time after the trigger | ax (m/s^2) | m ax h / L (N) | Round 5 front / rear (N) | Round 6 front / rear (N) |
+| --- | ---: | ---: | ---: | ---: |
+| 0.5 to 1 s | 10.0 | 473 | -103 / +161 | -517 / +555 |
+| 1 to 2 s | 7.0 | 332 | -50 / +94 | -368 / +414 |
+| 2 to 3 s | 4.6 | 218 | -1 / +26 | -268 / +296 |
+
+The values are from the 10 m/s full-trigger run. Round 5 got 0% to 35%
+of the load transfer, and round 6 gets 110% to 135%. The rest is the aero
+drag high on the car and the pitch motion.
+
+The fix puts the reaction on the chassis, as the stock cars do it.
+`REAR_DRIVE_REACTION` in `generator/build.py` selects it:
+
+- A new 0.5 kg node `rdiff` represents the differential. It is on the
+  rear axle line at the car's centre line, with beams to the eight
+  payload nodes. It is the `torqueCoupling` of both rear wheels.
+- The `torqueArm` of each rear wheel is the upper rearmost payload node on
+  its side, and the `torqueArm2` the same node on the other side. The
+  bolide does the same with its transaxle nodes.
+- `"upright"` writes the old rows, for comparison.
+- A first try had the `torqueCoupling` on a payload node 0.3 m off the
+  axle line. It gave the same results in the gamepad corner and the
+  full-lock launch. The model keeps `rdiff`, which copies the stock
+  layout.
+
+The gamepad corner before and after. Each cell is the old rows
+(`"upright"`) / round 6, with the round 6 runner and settings:
+
+| Run | Yaw ripple (rad/s) | Yaw swing in the first 1 s (rad/s) | Rear toe swing 1 to 3 s after (deg) | Inside front load, lowest (N) | Pitch peak in the first 1 s (deg) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 m/s, full trigger | 0.192 / 0.025 | 0.64 / 0.25 | 3.0 / 1.1 | 170 / 40 | 0.6 / 1.8 |
+| 15 m/s, full trigger | 0.084 / 0.017 | 0.56 / 0.34 | 1.1 / 0.5 | 176 / 23 | 0.6 / 1.7 |
+| 10 m/s, half trigger | 0.008 / 0.007 | 0.06 / 0.07 | 0.2 / 0.2 | 377 / 317 | 0.2 / 0.5 |
+| 15 m/s, half trigger | 0.010 / 0.007 | 0.12 / 0.13 | 0.3 / 0.2 | 332 / 299 | 0.2 / 0.4 |
+
+The yaw ripple is the RMS of the yaw rate about its 0.5 s moving mean,
+from 1 s to 3 s after the trigger, as in round 5. The sustained swing is
+gone. One swing stays at the trigger, and it is
+the next problem.
+
+### The front at the trigger
+
+With the correct load transfer, a full trigger in 0.15 s pitches the car
+by 1.8 deg in 0.1 s. Both front tires unload for about 0.1 s: the inside
+one to 20 to 40 N and the outside one to 140 to 180 N. The car then
+turns less for a moment, and the yaw rate swings once.
+
+- The geometric bump steer is small: less than 0.01 deg in 25 mm of front
+  wheel travel. So the front wheels do not steer from the travel.
+- But the inside front road-wheel angle jumps by 2 to 3 deg with a
+  constant stick. That is steer compliance. The front wheel yaws by 0.053
+  deg per N m of aligning moment (linear statics), and the aligning
+  moment falls to zero when the tire unloads. The node tire's pneumatic
+  trail is 33% to 120% too long (see [Tire fit](#tire-fit)), which makes
+  the aligning moment and this jump larger.
+- The front steer compliance is mostly in the upright beams, which are at
+  the node budget. See [Steering dampers](#steering-dampers). Nobody has
+  measured the steer compliance of Orion.
+
+Options for Gray:
+
+1. Accept it. The load transfer is correct, and the compliance makes the
+   jump larger.
+2. Move mass from the sprung body into the uprights, so the upright beams
+   can be stiffer. In round 5, 1 kg in each upright made the steering 15%
+   to 22% stiffer in statics.
+3. A torque rate limit in the VCU model, if Orion's VCU has one. We did
+   not add one, because the real VCU must give its value.
+
+### Tire fit
+
+The [tire rig](#tire-rig) ran the model's tire, which round 6 did not
+change, and stiffer L-beams against the PAC2002 `.tir` file, which BobSim
+uses. The stiffer L-beams
+need heavier hub nodes, so these runs have 0.07 kg hub nodes (was
+0.055 kg). The hub nodes are then at 88% to 94% of their budget. The
+percentages are errors against PAC2002.
+
+| Load (N) | Metric | Round 6 tire | L-beams x2 | L-beams x3 | L-beams x3, damping x1.7 | L-beams x6 | PAC2002 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12576 (-3%) | - | 16580 (+28%) | - | 17790 (+37%) | 12999 |
+| 300 | Fy peak (N) | 779 (+0%) | - | 788 (+2%) | - | 788 (+2%) | 776 |
+| 300 | Mz peak (N m) | 14.1 (+54%) | - | 12.9 (+41%) | - | 11.9 (+30%) | 9.1 |
+| 300 | Trail (mm) | 35.6 (+119%) | - | 29.2 (+80%) | - | 27.6 (+70%) | 16.3 |
+| 650 | Cornering stiffness (N/rad) | 17444 (-30%) | - | 22057 (-11%) | - | 24057 (-3%) | 24814 |
+| 650 | Fy peak (N) | 1584 (+1%) | - | 1588 (+2%) | - | 1584 (+1%) | 1562 |
+| 650 | Mz peak (N m) | 43.2 (+47%) | - | 31.6 (+8%) | - | 27.8 (-5%) | 29.3 |
+| 650 | Trail (mm) | 44.1 (+42%) | - | 38.1 (+22%) | - | 32.8 (+5%) | 31.2 |
+| 650 | Steady to (deg) | 12, the last point | - | 10 | - | 8 | - |
+| 1100 | Cornering stiffness (N/rad) | 16494 (-50%) | 22804 (-30%) | - | 25928 (-21%) | - | 32760 |
+| 1100 | Fy peak (N) | 2446 (+3%) | 2411 (+1%) | - | 2396 (+1%) | - | 2381 |
+| 1100 | Mz peak (N m) | 82.0 (+43%) | 76.4 (+33%) | - | 71.1 (+24%) | - | 57.4 |
+| 1100 | Trail (mm) | 57.9 (+33%) | 46.4 (+6%) | - | 41.5 (-5%) | - | 43.6 |
+| 1100 | Steady to (deg) | 12, the last point | 11 | - | 10 | - | - |
+
+"Steady to" is the largest slip angle at which the rig held the slip
+angle within 0.2 deg (one standard deviation). Past it, the standard
+deviation of Fy was 80 to 250 N, and the rig stopped the load. A dash is a load that did not run:
+the rig stops at the first failed load.
+
+- Stiffer L-beams fit the cornering stiffness, the Mz peak and the trail
+  at small slip. L-beams 6 times stiffer are within 5% at 650 N.
+- But each stiffer tire became unsteady 1 to 2 deg past its Fy peak. The
+  PAC2002 curve is flat there: it falls by only 1.5% from the peak to
+  12 deg at 650 N. The round 6 tire peaks later and stays steady to the
+  last point. A tire that loses grip or shakes just past its peak can
+  make the car snap at the limit, so the model keeps the round 6 tire.
+- More L-beam damping, 1.7 times the round 6 value so that the damping
+  ratio stays the same, did not make the tire steady past its peak.
+- At 300 N every stiffer tire is too stiff. The node tire's cornering
+  stiffness hardly grows with load, and PAC2002's grows by 2.5 times from
+  300 N to 1100 N. No L-beam rate fits all loads.
+- The `.tir` file has no relaxation length (PTY1 and PTY2 are 0), so the
+  reference has none. In the rig, Fy follows the measured slip angle within
+  one 20 ms sample, so the node tire's relaxation length is less than
+  0.24 m at 12 m/s.
+
+### Abuse runs before and after
+
+We ran all 22 abuse runs on the final round 6 model. Each cell is round 5
+/ round 6, with the same check. The round 5 cells of the gamepad runs come
+from the old rows (`"upright"`) on the round 6 tree, because round 5 had no
+gamepad runs. The round 5 keyboard runs had the game's default assists,
+and round 6 has Gray's settings, so the `-kbd` rows do not compare
+directly. The game logged no instability in any run.
+
+| Run | Front wheel max (deg) | Front shake (deg) | Rear wheel max (deg) | Rear shake (deg) | Lift max (mm) | Instability | Yaw ripple (rad/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `brake-27mps-steer0` | 5 / 4 | 4 / 3 | 3 / 3 | 1 / 2 | 7 / 12 | 0 / 0 | - / - |
+| `brake-27mps-steer100-kbd` | 40 / 36 | 6 / 7 | 6 / 7 | 2 / 3 | 13 / 30 | 0 / 0 | - / - |
+| `brake-27mps-steer100` | 36 / 40 | 14 / 17 | 7 / 8 | 3 / 5 | 21 / 30 | 0 / 0 | - / - |
+| `brake-27mps-steer30` | 11 / 11 | 1 / 2 | 3 / 4 | 2 / 2 | 8 / 13 | 0 / 0 | - / - |
+| `brake-37mps-steer0` | 7 / 7 | 4 / 4 | 1 / 2 | 1 / 1 | 16 / 18 | 0 / 0 | - / - |
+| `brake-37mps-steer100` | 35 / 34 | 19 / 16 | 7 / 7 | 3 / 3 | 23 / 37 | 0 / 0 | - / - |
+| `brake-37mps-steer30` | 9 / 9 | 2 / 2 | 4 / 4 | 1 / 1 | 17 / 18 | 0 / 0 | - / - |
+| `cone-nose` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 2 | 0 / 0 | - / - |
+| `corner-halfpower-22mps` | 1 / 1 | 0 / 0 | 1 / 1 | 0 / 0 | 0 / 0 | 0 / 0 | 0.002 / 0.002 |
+| `corner-power-22mps-kbd` | 2 / 2 | 0 / 1 | 1 / 1 | 1 / 1 | 0 / 0 | 0 / 0 | 0.017 / 0.013 |
+| `corner-power-22mps` | 2 / 3 | 0 / 1 | 1 / 1 | 1 / 1 | 0 / 0 | 0 / 0 | 0.016 / 0.010 |
+| `gamepad-corner-10mps-thr100` | 3 / 4 | 1 / 1 | 4 / 2 | 2 / 1 | 0 / 0 | 0 / 0 | 0.192 / 0.025 |
+| `gamepad-corner-10mps-thr50` | 3 / 3 | 0 / 0 | 2 / 2 | 0 / 0 | 0 / 0 | 0 / 0 | 0.008 / 0.007 |
+| `gamepad-corner-15mps-thr100` | 3 / 4 | 1 / 1 | 3 / 2 | 2 / 1 | 0 / 0 | 0 / 0 | 0.084 / 0.017 |
+| `gamepad-corner-15mps-thr50` | 3 / 3 | 0 / 0 | 2 / 2 | 1 / 0 | 0 / 0 | 0 / 0 | 0.010 / 0.007 |
+| `launch-lock` | 33 / 30 | 12 / 6 | 13 / 5 | 13 / 3 | 0 / 0 | 0 / 0 | - / - |
+| `lock-22mps-throttle0-kbd` | 20 / 34 | 8 / 10 | 7 / 7 | 3 / 4 | 19 / 16 | 0 / 0 | - / - |
+| `lock-22mps-throttle0` | 36 / 32 | 6 / 6 | 6 / 7 | 4 / 4 | 16 / 17 | 0 / 0 | - / - |
+| `lock-22mps-throttle100-kbd` | 16 / 32 | 4 / 7 | 3 / 2 | 2 / 1 | 16 / 14 | 0 / 0 | - / - |
+| `lock-22mps-throttle100` | 37 / 33 | 7 / 9 | 5 / 2 | 4 / 2 | 23 / 22 | 0 / 0 | - / - |
+| `tighten-22mps` | 17 / 15 | 9 / 4 | 4 / 3 | 3 / 2 | 31 / 12 | 0 / 0 | - / - |
+| `tighten-27mps` | 14 / 14 | 3 / 2 | 3 / 3 | 1 / 1 | 13 / 9 | 0 / 0 | - / - |
+
+- 4 runs pass all the limits: the cone run, the half-power corner, the
+  half-trigger gamepad corner at 10 m/s and the tightening turn at
+  27 m/s. In the round 5 runs only the half-power corner passed.
+- The full-lock launch improved the most. The rear wheels turn by 5 deg
+  (was 13 deg), and the shake fell from 12 to 6 deg at the front and from
+  13 to 3 deg at the rear.
+- In the tightening turn at 22 m/s, the front shake fell from 9 to 4 deg
+  and the lift from 31 to 12 mm.
+- The yaw ripple fell in every full-power run.
+- Full braking with full lock lifted a rear wheel by 30 to 37 mm (round 5:
+  21 to 23 mm). We ran the two runs again on the same tree, with round 6
+  and with the old rows (`"upright"`). Round 6 lifted 29 and 29 mm, and the
+  old rows 32 and 24 mm. So the drive reaction does not cause it. It came
+  with another change since round 5, or it is the spread between runs.
+  The front shake in these runs moved between 9 and 23 deg from run to
+  run.
+
+### Round 5 checks again
+
+BobSim is `eed0aba`, bundle `orion-baseline-3`, at 15 m/s. The drive
+torque reaction does not change the steady-state and transient checks
+beyond the run-to-run spread. The drive force in these runs is small.
+
+| Check | Round 5 | Round 6 | BobSim |
+| ----- | ------: | ------: | -----: |
+| Understeer gradient, steady state (deg/g) | -1.50 | -1.49 | 0.38 |
+| Understeer gradient, ramp steer (deg/g) | -1.11 | -1.10 | 0.42 |
+| Handwheel angle gradient, steady state (deg/g) | 27.2 | 26.6 | 17.4 |
+| Handwheel angle gradient, ramp steer (deg/g) | 30.5 | 30.6 | 17.9 |
+| Sideslip gradient, steady state (deg/g) | -1.77 | -1.76 | 0.53 |
+| Maximum lateral acceleration, steady state (m/s^2) | 10.0 | 10.0 | 9.9 |
+| Step steer yaw gain (1/s) | 1.04 | 1.02 | 1.70 |
+| Step steer yaw overshoot (%) | 45 | 43 | 12 |
+| Step steer lateral acceleration rise time (s) | 0.119 | 0.134 | 0.036 |
+| Sine steer 1 Hz yaw gain (1/s) | 1.41 | 1.42 | 1.71 |
+| Sine steer 1 Hz yaw phase (deg) | -6.9 | -6.8 | -8.8 |
+| 0 to 60 km/h (s) | 1.49 | 1.47 | - |
+| Top speed (m/s) | 39.35 | 39.23 | - |
+
+### Playback check
+
+`playback` replayed 5 s of the drive log of the 10 m/s full-trigger run.
+The yaw rate after the trigger peaked at 0.374 rad/s (drive: 0.372) and
+fell to 0.113 rad/s (drive: 0.103). The speed 3 s after the trigger was
+31.2 m/s (drive: 31.4), and the inside front load fell to 37 N (drive:
+40 N).
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
-  L-beams fit them, but the rear tires failed under wheelspin. See
-  [Fit results](#fit-results).
+  L-beams fit them at small slip, but the tire then becomes unsteady 1 to
+  2 deg past its peak. See [Tire fit](#tire-fit).
 - **Steering gain** is about half the kinematic value: 49% at 15 m/s and
   45% at rest. The causes are 3 and 4 above, and about a third of the
   loss at speed is not explained. Options: heavier upright nodes, if
@@ -2161,9 +2466,11 @@ moved, but they have the large spread that
   limit of the explicit step. 1 kg more in each upright did not help in
   the game. Options: a tire with more rays and heavier tread nodes, or a
   shorter physics step, which BeamNG.drive does not allow.
-- **Yaw ripple under full power** in a corner, about 3 Hz. It is not the
-  LSD or the VCU pedal path. We think it is the rear compliance toe. See
-  [Power in a corner](#power-in-a-corner).
+- **The front at a fast trigger.** The front tires unload for 0.1 s, and
+  the front steer compliance turns the inside wheel by 2 to 3 deg. See
+  [The front at the trigger](#the-front-at-the-trigger). The 3 Hz yaw
+  ripple under power of rounds 4 and 5 is fixed. See
+  [The drive torque reaction](#the-drive-torque-reaction).
 - **Road-wheel understeer gradient** has a large spread from run to run.
   Use the handwheel and sideslip gradients.
 - **Yaw after a step steer** did not rise for seconds. The log was wrong.
@@ -2239,6 +2546,11 @@ tests. They need no game. To run only these tests on the host, run
   competition skin is the default paint only when the mod has its part
   and both textures. Mass moved into the
   uprights keeps the total mass and CG.
+  Round 6 adds: the rear drive torque reacts on the differential node
+  `rdiff` on the axle line and on a payload node on each side, inside the
+  stability budget, and `"upright"` writes the old rows. The drive logger
+  is a controller with its own key files, and its Lua logs the columns
+  that round 6 needs.
 - `test_beamng_mesh.py`: the DAE writer, the materials and the wheel spin
   alignment. A missing optional part, such as the side wings, is skipped
   with a warning.
@@ -2256,9 +2568,15 @@ tests. They need no game. To run only these tests on the host, run
   parameters, the MCP client with a fake transport, and the metrics. The
   runner reads the chassis section and logs interval means. The sine steer
   matches the BobSim sweep, the runner knows every steer mode, and the
-  sine fit recovers a known gain and lag. The abuse suite has its 18 runs,
+  sine fit recovers a known gain and lag. The abuse suite has its 22 runs,
   the runner knows their parameters, and the abuse check names each kind
-  of failure on synthetic rows. A failed run keeps its rows and the
+  of failure on synthetic rows. The gamepad corner runs use the gamepad
+  filter, a fast trigger and the drive logger. The runner copies the drive
+  log and the camera log, and a missing log does not fail the run. The
+  filtered runs set Gray's assist settings, and the runner restores the
+  old values, also after a failed run. A playback keeps the input
+  columns of its window, uploads them and replays them through their
+  recorded filters. A failed run keeps its rows and the
   instability count. Shake counts during a smooth ramp. The yaw ripple
   measures a steady oscillation. The cone check wants the nose to touch
   the cone first, and the backend places and removes the cone, also
