@@ -141,13 +141,14 @@ def test_pure_pursuit_on_a_circle_gives_the_kinematic_angle():
 
 
 def test_the_path_gives_the_distance_along_and_the_side():
-    path = follow.Path([(0, 0, 5), (10, 0, 10), (10, 10, 5), (0, 10, 10)])
+    path = follow.Path([(0, 0, 5), (10, 0, 10), (10, 10, 15), (0, 10, 10)])
     s, offset = path.locate(4.0, 0.5)
     assert s == pytest.approx(4.0) and offset == pytest.approx(0.5)  # left of the line is positive
     s, offset = path.locate(4.0, -0.5, hint=3.0)
     assert offset == pytest.approx(-0.5)
     assert path.speed_at(5.0) == pytest.approx(7.5) and path.length == pytest.approx(40.0)
-    assert path.accel_at(1.0) == pytest.approx((10 ** 2 - 5 ** 2) / 20)
+    # The acceleration at a point comes from the speeds of its neighbours, here 10 m away on each side.
+    assert path.accel_at(10.5) == pytest.approx((15 ** 2 - 5 ** 2) / 40)
     assert np.allclose(path.point_at(45.0), (5.0, 0.0))
 
 
@@ -155,6 +156,7 @@ def test_the_speed_loop_does_not_lock_the_wheels_or_reverse_at_a_standstill():
     loop = follow.SpeedLoop()
     assert loop.step(5.0, 0.0, 30.0, 0.01) == (0.0, follow.BRAKE_MAX)
     assert follow.SpeedLoop().step(0.0, -20.0, 0.5, 0.01) == (0.0, 0.0)
+    assert follow.SpeedLoop().step(10.0, -1.0, 10.2, 0.01) == (0.0, 0.0)  # a small slow-down coasts
     throttle, brake = follow.SpeedLoop().step(20.0, 0.0, 10.0, 0.01)
     assert throttle == 1.0 and brake == 0.0
 

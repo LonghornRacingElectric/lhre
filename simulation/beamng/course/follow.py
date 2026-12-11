@@ -29,7 +29,7 @@ LATERAL_MAX = 18.0
 UNDERSTEER = 0.01
 # The curvature loop: steering input for each 1/m of curvature error, and for each 1/m s of it. The yaw rate gets a
 # first-order filter. Below CURVATURE_FROM_MPS the yaw rate says little, and only the feedforward steers.
-CURVATURE_KP = 1.2
+CURVATURE_KP = 0.6
 CURVATURE_KI = 10.0
 CURVATURE_FILTER_S = 0.06
 CURVATURE_FROM_MPS = 3.0
@@ -48,6 +48,12 @@ SPEED_KI = 0.5
 SPEED_I_LIMIT = 3.0
 # In arcade mode the game reverses the car when it brakes at a standstill, so the follower does not brake below this.
 NO_BRAKE_BELOW_MPS = 1.0
+# The speed loop coasts between this deceleration in m/s^2 and zero, so it does not hop between throttle and brake.
+COAST_DECEL = 1.5
+# The span in m over which the path takes the profile's acceleration.
+ACCEL_SPAN_M = 4.0
+# A first-order filter on the steering output, in s, against chatter.
+STEER_FILTER_S = 0.03
 # How far along the line the follower looks for the car's place, around the last one, in m.
 SEARCH_BACK_M = 5.0
 SEARCH_AHEAD_M = 25.0
@@ -64,9 +70,12 @@ class Path:
         self.s = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
         self.length = float(seg.sum())
         self.seg = seg
-        v_next = np.roll(self.speed, -1)
-        # The profile's acceleration along each segment, from v^2 = v0^2 + 2 a ds.
-        self.accel = (v_next ** 2 - self.speed ** 2) / np.maximum(2 * seg, 1e-9)
+        # The profile's acceleration at each point, from v^2 = v0^2 + 2 a ds across ACCEL_SPAN_M. A short span picks
+        # up the steps of a profile made on 1 m points, and the speed loop then hops between throttle and brake.
+        k = max(1, int(round(ACCEL_SPAN_M / 2 / max(float(np.median(seg)), 1e-3))))
+        ahead, back = np.roll(self.speed, -k), np.roll(self.speed, k)
+        span = np.array([seg[(np.arange(i - k, i + k)) % len(seg)].sum() for i in range(len(seg))])
+        self.accel = (ahead ** 2 - back ** 2) / np.maximum(2 * span, 1e-9)
 
     def wrap(self, s):
         return s % self.length
@@ -154,8 +163,9 @@ class SpeedLoop:
         want = accel_ff + self.kp * error + self.integral
         if want >= 0.0:
             return min(1.0, want / ACCEL_PER_THROTTLE), 0.0
-        brake = 0.0 if v < NO_BRAKE_BELOW_MPS else min(BRAKE_MAX, -want / DECEL_PER_BRAKE)
-        return 0.0, brake
+        if want > -COAST_DECEL or v < NO_BRAKE_BELOW_MPS:
+            return 0.0, 0.0
+        return 0.0, min(BRAKE_MAX, -want / DECEL_PER_BRAKE)
 
 
 @dataclass
@@ -170,6 +180,7 @@ class Follower:
     yaw_rate: float = 0.0
     steer_i: float = 0.0
     last_yaw: float = None
+    steer_out: float = 0.0
 
     def __post_init__(self):
         self.geometry = self.geometry or car_geometry()
@@ -200,6 +211,9 @@ class Follower:
         self.s, offset = self.path.locate(rear_x, rear_y, self.s)
         target = self.path.point_at(self.s + lookahead(v))
         steering = self.steer(pursuit_curvature(rear_x, rear_y, yaw, target), yaw, v, dt)
+        self.steer_out += min(dt / STEER_FILTER_S, 1.0) * (steering - self.steer_out) if STEER_FILTER_S > 0 else \
+            steering - self.steer_out
+        steering = self.steer_out
         ahead = self.s + v * SPEED_PREVIEW_S
         throttle, brake = self.speed.step(self.speed_scale * self.path.speed_at(ahead),
                                           self.speed_scale ** 2 * self.path.accel_at(ahead), v, dt)
