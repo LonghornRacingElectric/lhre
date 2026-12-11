@@ -25,6 +25,7 @@ class Rule:
     detail: float = 1.0
     anchor: bool = False
     patterns: dict = field(default_factory=dict)
+    decimate: bool = True
 
     def matches(self, obj):
         return all(any(rx.search(v) for v in object_fields(obj, key)) for key, rx in self.patterns.items())
@@ -103,7 +104,10 @@ def compile_rule(raw, groups, aliases, index):
             patterns[key] = re.compile(rx)
         except re.error as e:
             raise RulesError(f"rule {rid}: bad regex for '{key}': {e}") from e
-    rule = Rule(rid, raw["group"], raw["reason"], float(raw.get("detail", 1.0)), bool(raw.get("anchor")), patterns)
+    if raw.get("decimate", True) not in (True, False):
+        raise RulesError(f"rule {rid}: decimate must be true or false")
+    rule = Rule(rid, raw["group"], raw["reason"], float(raw.get("detail", 1.0)), bool(raw.get("anchor")), patterns,
+                raw.get("decimate", True))
     if rule.detail <= 0:
         raise RulesError(f"rule {rid}: detail must be above 0")
     if rule.group != DROP:
@@ -432,7 +436,7 @@ def plan(inventory, rules, wheel_centres, budget):
             raise RulesError(f"frame hint {rule.id} matches no object")
         hints[rule.id] = (np.mean(found, axis=0), expect)
     fit = solve_frame([c["centre"] for c in clusters], wheel_centres, hints)
-    objects, dropped, unmatched, inherited = {}, {}, [], {}
+    objects, dropped, unmatched, inherited, undecimated = {}, {}, [], {}, set()
     mats = inventory["materials"]
     for o, r in assigned:
         if r.group == DROP:
@@ -456,6 +460,8 @@ def plan(inventory, rules, wheel_centres, budget):
                     raise RulesError(f"svn import {imp}: 'replaces' matched no object, so nothing to inherit")
                 forced = max(sorted(inherited[imp]), key=lambda t: inherited[imp][t])
             slots = [(forced, "svn")] * len(o.get("materials") or [""])
+        if not r.decimate:
+            undecimated.add(o["name"])
         objects[o["name"]] = {"group": rules.group_for(r.group, corner), "rule": r.id, "tris": o["tris"],
                               "detail": r.detail, "by_geometry": corner is not None,
                               "materials": o.get("materials", []), "targets": [t for t, _ in slots],
@@ -463,8 +469,10 @@ def plan(inventory, rules, wheel_centres, budget):
         if r is rules.unmatched:
             unmatched.append([o["name"], o["tris"]])
     targets = rules.materials["targets"]
-    # Decimation folds thin skins over, and the folds show as holes or dark specks.
+    # Decimation folds thin skins over, and the folds show as holes or dark specks. On coarse curved parts, such as
+    # the frame tubes, it makes facets.
     whole = {n for n, o in objects.items() if any(targets.get(t, {}).get("decimate") is False for t in o["targets"])}
+    whole |= undecimated
     names = sorted(set(objects) - whole)
     ratios = allocate([objects[n]["tris"] for n in names], [objects[n]["detail"] for n in names],
                       max(0, budget - sum(objects[n]["tris"] for n in whole)))

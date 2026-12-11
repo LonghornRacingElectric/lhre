@@ -40,7 +40,8 @@
       "group": "wheel_{corner}",
       "detail": 3.0,
       "anchor": true,
-      "reason": "The four tire carcasses. They are the only users of material Tire, and their bounding-box centres give the wheel centres for the frame fit."
+      "decimate": false,
+      "reason": "The four tire carcasses. They are the only users of material Tire, and their bounding-box centres give the wheel centres for the frame fit. Decimated, the sidewalls showed facets. Whole, the four cost 43,000 triangles."
     },
     {
       "id": "rim",
@@ -194,7 +195,8 @@
       "match": {"chain": "\\((Frame Assembly|Frame)\\)"},
       "group": "body",
       "detail": 1.5,
-      "reason": "Space frame tubes and tabs. They are visible because the scene has no side panels."
+      "decimate": false,
+      "reason": "Space frame tubes and tabs. They are visible because the scene has no side panels. The CAD bends have a ring each 11 to 15 deg. Decimated to 28 %, the bends of the front hoop at the dash showed facets. Whole, the frame costs 69,000 triangles."
     },
     {
       "id": "steering_wheel",

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from beamng.mesh import cad, props
+from beamng.mesh import cad, gltf, props
+from beamng.mesh.blend import geometry
 from beamng.mesh.blend import rules as R
 from beamng.mesh.blend import svn
 from beamng.paths import REPO, SIMULATION
@@ -152,6 +153,36 @@ def cad_parts(plan, cad_dir, parts):
         print(f"{name}: {c['source']} from {cad_dir}: {counts}")
 
 
+# A culled face shows the inside of its part through an open edge next to it. A winding conflict shows as a dark
+# or missing face. The build fails above these fractions of the edges of the culled materials of a part file. The
+# 2026-12-10 build had none of either in all 43 part files.
+MAX_OPEN = 0.002
+MAX_CONFLICTS = 0.002
+
+
+def part_topology(path):
+    doc = gltf.read_glb(path)
+    out = {"edges": 0, "open": 0, "conflicts": 0}
+    for prim in doc.primitives:
+        if not doc.materials[prim.material].double_sided:
+            counts = geometry.topology(doc.blocks[prim.block].positions, prim.triangles)
+            out = {k: out[k] + counts[k] for k in out}
+    return out
+
+
+def check_parts(parts):
+    bad = []
+    print(f"\n{'part file':24} {'culled edges':>12} {'open':>8} {'conflicts':>10}")
+    for path in sorted(Path(parts).glob("*.glb")):
+        t = part_topology(path)
+        print(f"{path.name:24} {t['edges']:12} {t['open']:8} {t['conflicts']:10}")
+        if t["open"] > MAX_OPEN * t["edges"] or t["conflicts"] > MAX_CONFLICTS * t["edges"]:
+            bad.append(path.name)
+    if bad:
+        raise SystemExit(f"see-through risk: {bad} have more than {MAX_OPEN:.1%} open or {MAX_CONFLICTS:.1%} "
+                         "conflicting edges on culled materials")
+
+
 def cmd_run(args):
     exe = find_blender(args.blender)
     out = Path(args.out).resolve()
@@ -167,6 +198,7 @@ def cmd_run(args):
     blender(exe, args.source, args.min_free_gb, "build", "--out", out, "--plan", out / "plan.json", *extra)
     cad_parts(plan, args.cad_dir, out / "parts")
     print(f"{props.OUT}: {props.write(out / 'parts')} triangles from mesh/props.json")
+    check_parts(out / "parts")
     if args.mod:
         converter = SIMULATION / "beamng" / "mesh" / "__main__.py"
         if not converter.exists():

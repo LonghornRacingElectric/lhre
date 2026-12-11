@@ -614,6 +614,8 @@ def target_materials(targets, textures):
 
 TWO_SIDED = "_2s"
 AXIS_Z = 0.35
+# Seam copies of a vertex are less than 1 um apart. The thinnest CAD skins are 0.2 mm thick.
+WELD_M = 1e-5
 
 
 def two_sided(mats, name):
@@ -624,6 +626,50 @@ def two_sided(mats, name):
         mat.use_backface_culling = False
         mats[name] = mat
     return name
+
+
+def weld(me):
+    # A CAD part comes as one patch per CAD face, with copies of the seam vertices. Decimated apart, the patches
+    # pulled away from each other, and the seams opened into cracks that you could see through.
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    before = len(bm.verts)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=WELD_M)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    merged = before - len(bm.verts)
+    # The islands that still have holes after the weld.
+    bm.faces.index_update()
+    open_faces = set()
+    todo = [f for e in bm.edges if e.is_boundary for f in e.link_faces]
+    while todo:
+        f = todo.pop()
+        if f.index not in open_faces:
+            open_faces.add(f.index)
+            todo.extend(g for e in f.edges for g in e.link_faces if g.index not in open_faces)
+    bm.to_mesh(me)
+    bm.free()
+    return merged, np.array(sorted(open_faces), dtype=np.int64)
+
+
+def two_side_faces(me, faces, mats):
+    # Through the hole of an open island you see its back, so the island draws both sides. Closed islands keep
+    # back-face culling, which keeps thin solids from z-fighting.
+    if not len(faces):
+        return
+    idx = np.empty(len(me.polygons), dtype=np.int32)
+    me.polygons.foreach_get("material_index", idx)
+    names = [m.name for m in me.materials]
+    lut = np.arange(len(names))
+    for i, name in enumerate(list(names)):
+        if not name.endswith(TWO_SIDED):
+            twin = two_sided(mats, name + TWO_SIDED)
+            if twin not in names:
+                me.materials.append(mats[twin])
+                names.append(twin)
+            lut[i] = names.index(twin)
+    idx[faces] = lut[idx[faces]]
+    me.polygons.foreach_set("material_index", idx)
 
 
 def orient_outward(me):
@@ -893,7 +939,7 @@ def build(args):
     scene.collection.children.link(work)
     groups = {}
     names = sorted(plan["objects"])
-    fallbacks, oriented = [], {"flipped": [], "open": []}
+    fallbacks, oriented, welded, open_islands = [], {"flipped": [], "open": []}, 0, 0
     for start in range(0, len(names), 250):
         items = []
         for name in names[start:start + 250]:
@@ -901,6 +947,8 @@ def build(args):
             me, fallback = baked_mesh(obj, dg, matrix)
             if fallback:
                 fallbacks.append(name)
+            merged, open_faces = weld(me)
+            welded += merged
             state = orient_outward(me)
             targets = plan["objects"][name]["targets"]
             if state:
@@ -908,6 +956,9 @@ def build(args):
             if state == "open":
                 targets = [two_sided(mats, t + TWO_SIDED) for t in targets]
             assign_materials(me, targets, mats)
+            if state != "open":
+                two_side_faces(me, open_faces, mats)
+                open_islands += len(open_faces)
             tidy_layers(me)
             items.append((name, me, plan["objects"][name]["ratio"]))
         for (name, _, _), low in zip(items, decimate_chunk(items, dg, work), strict=True):
@@ -915,8 +966,10 @@ def build(args):
         log(f"baked and decimated {min(start + 250, len(names))}/{len(names)} objects")
     if fallbacks:
         log(f"modifiers gave empty meshes, so the base mesh is used for: {fallbacks}")
-    log(f"turned {len(oriented['flipped'])} inside-out objects outward. {len(oriented['open'])} objects are open "
-        f"surfaces, {sum(plan['objects'][n]['tris'] for n in oriented['open'])} triangles")
+    log(f"welded {welded} seam vertices. Turned {len(oriented['flipped'])} inside-out objects outward. "
+        f"{len(oriented['open'])} objects are open surfaces, "
+        f"{sum(plan['objects'][n]['tris'] for n in oriented['open'])} triangles. {open_islands} faces of other "
+        f"objects are on open islands and draw both sides")
     parts = args.out / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     rows = {}
@@ -936,7 +989,8 @@ def build(args):
         print(f"{g:18} {r['before']:10} {r['after']:10}")
     print(f"{'total':18} {total_before:10} {total_after:10}")
     report = {"groups": rows, "before": total_before, "after": total_after, "boolean_cutters_disabled": cut,
-              "base_mesh_fallbacks": fallbacks, "orientation": oriented,
+              "base_mesh_fallbacks": fallbacks, "orientation": oriented, "welded_vertices": welded,
+              "open_island_faces": open_islands,
               "textures": {k: str(v) for k, v in textures.items()}}
     (args.out / "build_report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 

@@ -495,6 +495,41 @@ def test_orientation_tells_outward_inward_and_open_meshes_apart(offset):
     assert gap == pytest.approx(1.0)
 
 
+def split_corners(positions, triangles):
+    # The exporter gives each triangle its own copies of the vertices at a hard edge or a UV seam.
+    t = np.asarray(triangles)
+    return np.asarray(positions)[t.ravel()], np.arange(t.size).reshape(-1, 3)
+
+
+def test_topology_finds_holes_and_flipped_faces_but_not_vertex_copies():
+    from beamng.mesh.blend import geometry
+    assert geometry.topology(*split_corners(CUBE, CUBE_OUT)) == {"edges": 18, "open": 0, "conflicts": 0}
+    assert geometry.topology(CUBE, CUBE_OUT[2:])["open"] == 4
+    flipped = CUBE_OUT.copy()
+    flipped[:2] = flipped[:2, ::-1]
+    assert geometry.topology(CUBE, flipped) == {"edges": 18, "open": 0, "conflicts": 4}
+    # Two cubes that share a face: the shared edges have four triangles, and they are no conflicts.
+    two = np.vstack([CUBE, CUBE + [1, 0, 0]])
+    assert geometry.topology(two, np.vstack([CUBE_OUT, CUBE_OUT + 8]))["conflicts"] == 0
+
+
+def write_part(path, triangles, double_sided):
+    from beamng.mesh import cad
+    body = cad.Body("cube", CUBE * 0.1, np.asarray(triangles))
+    cad.write_glb(path, {"m": [body]}, {"m": {"color": [0.5, 0.5, 0.5], "double_sided": double_sided}})
+
+
+def test_check_parts_fails_on_a_culled_part_with_a_hole(tmp_path, capsys):
+    from beamng.mesh.blend import __main__ as cli
+    write_part(tmp_path / "closed.glb", CUBE_OUT, False)
+    write_part(tmp_path / "open_both_sides.glb", CUBE_OUT[2:], True)
+    cli.check_parts(tmp_path)
+    assert "closed.glb" in capsys.readouterr().out
+    write_part(tmp_path / "open.glb", CUBE_OUT[2:], False)
+    with pytest.raises(SystemExit, match="open.glb"):
+        cli.check_parts(tmp_path)
+
+
 @pytest.mark.parametrize("y, flip, away", [(0.3, False, False), (0.3, True, True), (-0.3, False, True),
                                             (-0.3, True, False)])
 def test_faces_away_from_axis_tells_which_side_of_a_panel_is_out(y, flip, away):
@@ -534,6 +569,28 @@ def test_targets_with_decimate_false_stay_whole_and_the_rest_share_the_budget(tm
     assert all(o["ratio"] < 1.0 for o in rest.values())
     kept = sum(o["tris"] for o in whole.values()) + sum(o["tris"] * o["ratio"] for o in rest.values())
     assert kept == pytest.approx(5500, rel=0.01)
+
+
+def test_rules_with_decimate_false_keep_their_objects_whole(tmp_path):
+    data = rules_data()
+    scene = inventory(scene_to_ours(np.eye(3), np.zeros(3)))
+    before = R.plan(scene, load(tmp_path, data), TARGETS, budget=5500)["objects"]
+    upright = next(r for r in data["rules"] if r["id"] == "upright")
+    upright["decimate"] = False
+    after = R.plan(scene, load(tmp_path, data), TARGETS, budget=5500)["objects"]
+    whole = {n for n, o in after.items() if o["rule"] == "upright"}
+    assert whole and all(before[n]["ratio"] < 1.0 and after[n]["ratio"] == 1.0 for n in whole)
+    rest = set(after) - whole
+    kept = sum(after[n]["tris"] for n in whole) + sum(after[n]["tris"] * after[n]["ratio"] for n in rest)
+    assert kept == pytest.approx(5500, rel=0.01)
+    upright["decimate"] = "no"
+    with pytest.raises(R.RulesError, match="decimate must be true or false"):
+        load(tmp_path, data)
+
+
+def test_committed_rules_keep_the_frame_and_the_tires_whole():
+    rules = {r.id: r for r in R.load_rules(RULES, committed_templates()).rules}
+    assert not rules["frame"].decimate and not rules["tire"].decimate and rules["rim"].decimate
 
 
 def test_write_spec_falls_back_to_the_template_glb_for_a_missing_driver(tmp_path):

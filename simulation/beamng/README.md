@@ -996,10 +996,28 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   0.2 mm thick. A double-sided material also draws the inner face of a
   skin, 0.2 mm behind the outer face, and the game lights it with a
   normal that points away from the camera.
+- Each CAD part in the scene is one patch for each CAD face. Each patch
+  has its own copies of the vertices on its seams. Decimation pulled the
+  patches apart, and the seams opened into cracks. The camera saw
+  through them, most on the rear parts and the tire sidewalls. So the
+  build welds vertices less than 0.01 mm apart before it decimates. The
+  build of 2026-12-10 welded 6.1 million seam vertices. A welded tire is
+  one closed surface, and it stays closed after decimation.
 - A single-sided material hides an inside-out part. So the build turns
   each closed part that has a negative volume outward before it
   decimates. `build_report.json` lists the parts that it turned and the
   open surfaces.
+- After the weld, some closed parts still have open islands, for example
+  the open ends of the suspension tubes. Through the hole the camera sees
+  the back of the island. So the faces of an open island get the
+  two-sided copy of their material. The closed islands stay single-sided.
+  `build_report.json` gives the count in `open_island_faces`.
+- Before it writes the DAE, `run` checks each part GLB. It counts the
+  open edges and the winding conflicts on the single-sided materials. A
+  winding conflict is an edge that two triangles run in the same
+  direction, so one of them faces the wrong way. `run` prints a table and
+  stops if a part file has more than 0.2 % of either. The build of
+  2026-12-10 had none in its 43 part files.
 - Some panels are open surfaces, for example the nosecone and the side
   panels, and they face into the car. A single-sided material then hides
   the near panel, and the camera sees the inside of the far panel
@@ -1011,6 +1029,12 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   `"decimate": false`. The carbon skins are 0.2 mm thick, and
   decimation can fold them over. The carbon parts are about 55,000
   triangles. The other parts share the rest of the budget.
+- A rule with `"decimate": false` also keeps all its parts whole. The
+  rules `frame` and `tire` use it. The CAD bends of the frame tubes have
+  a ring each 11 deg to 15 deg. Decimated to 28 %, the bends of the front
+  hoop at the dash and the top of the main hoop showed facets. So did the
+  tire sidewalls. Whole, the frame costs about 69,000 triangles and the
+  four tires about 43,000 triangles.
 - The rear wing ribs and spars once showed through the skins as pale
   patches. The body mesh rode on pickup nodes that move on their mounts,
   so the flexbody moved the wing vertices by some millimetres, and not all
