@@ -307,7 +307,7 @@ def test_place_and_measure_on_a_stepped_game():
                       "--backend", "beamngpy", "--measure-s", "2"], factory=lambda args: game)
     data = json.loads(text)
     assert code == 0 and game.prepared == ("hirochi_raceway", "lhr_orion", "base")
-    assert data["cones"] == 158 and game.advanced == [2.0]
+    assert data["cones"] == 158 and game.advanced == [cli.SETTLE_S, 2.0]
     assert data["measure"]["max_drift_m"] == 0.001 and "steps_per_s" in data["measure"]
 
 

@@ -12,6 +12,8 @@ from beamng.course.layout import CourseError, load_course
 from beamng.drive.backend import STEPS_PER_SECOND, TECH_PORT, BeamngpyBackend, DriveError, McpBackend
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
+SETTLE_S = 2.0
+
 
 def parse_args(argv):
     p = argparse.ArgumentParser(
@@ -89,12 +91,12 @@ def make_backend(args):
 
 def measure(backend, seconds, clock=time.monotonic, sleep=time.sleep):
     """Frame rate and cone motion over this many seconds. A stepped backend steps that much simulated time and
-    times it, a real-time one waits that long."""
-    backend._ge(f"extensions.load({json.dumps(course_place.EXTENSION_PATH)}) "
-                f"return tostring(extensions.{course_place.EXTENSION_NAME}.settle())")
+    times it, a real-time one waits that long. The cones get SETTLE_S to come to rest first."""
+    advance = getattr(backend, "advance", None)
+    (advance or sleep)(SETTLE_S)
+    backend._ge(course_place.settle_code())
     json.loads(backend._ge(course_place.stats_code(True)))
     t0 = clock()
-    advance = getattr(backend, "advance", None)
     if advance:
         advance(seconds)
     else:

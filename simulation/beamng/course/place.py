@@ -104,6 +104,12 @@ def teleport_code(x, y, yaw, probe_z):
     )
 
 
+def settle_code():
+    """Takes the cones' present positions as their rest positions for the drift in stats_code."""
+    return (f"extensions.load({lua_string(EXTENSION_PATH)}) "
+            f"return tostring(extensions.{EXTENSION_NAME}.settle())")
+
+
 def stats_code(reset):
     return (f"extensions.load({lua_string(EXTENSION_PATH)}) "
             f"return extensions.{EXTENSION_NAME}.stats({'true' if reset else 'false'})")

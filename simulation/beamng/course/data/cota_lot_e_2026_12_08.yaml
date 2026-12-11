@@ -1,6 +1,7 @@
 # The 12/08 COTA Lot E autocross course, INFERRED from GNSS. Nobody surveyed the cones.
 # Format: AMZ fssim track YAML, as in autonomy/ros2/src/lhr_gazebo/worlds/competition. The Gazebo importer
 # (import_world.py --format fssim) and python -m beamng.course read it.
+# Licence: MIT, as the rest of lhre. This data file is not GPL-3.0, so the MIT autonomy stack may use it.
 #
 # How it was made (2026-12-11, one-off script, not in the repo):
 # 1. GNSS: gps_precise rows of the classifier lap windows of drive days 99 and 100 (2026-12-08).
@@ -13,11 +14,14 @@
 # 4. Cones: one every 4 m or less along each edge. Blue on the left, yellow on the right of the driving direction.
 # 5. Start and finish line: the mean place of the day 100 lap presses (they spread over 1.9 m). Big orange cones
 #    stand 1 m before and after it on each side. tk_device marks its two ends.
-# Frame: metres, x along the start direction, y to the left. The origin is starting_pose_front_wing, 6 m before
-# the line. Georeference of the origin: 30.1391189 N, -97.6345131 (WGS84 longitude, east positive). The x axis points 179.68 deg
-# clockwise from true north.
+# Frame: metres, x along the start direction, y to the left. The origin is on the centre line 6 m before the line.
+# Georeference of the origin: 30.1391189 N, -97.6345131 (WGS84 longitude, east positive). The x axis points 179.68 deg
+# clockwise from true north. starting_pose_front_wing is 3 m before the line, because the corridor bends farther back
+# and the car does not fit between the cones there.
 # Limits: the real course may be wider. Gates, slaloms and single cones inside the corridor are not in this file.
 # The Track Maker plan image in #drive-days (2026-12-07) was not used.
+# The Gazebo importer flags the course as outside the FSAE envelope: turn radius 3.1 m, clear width 2.9 m.
+# Import it with import_world.py --format fssim --allow-out-of-envelope.
 note: Inferred from the GNSS paths of days 99 and 100, not surveyed. See the comments at the top.
 lhr_georeference:
   origin_lat_deg: 30.1391189
@@ -442,7 +446,7 @@ cones_right:
 - - 2.030
   - -1.706
 starting_pose_front_wing:
-- 0.0
+- 3.0
 - 0.0
 - 0.0
 tk_device:

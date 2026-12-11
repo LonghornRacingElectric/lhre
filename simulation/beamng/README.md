@@ -18,6 +18,8 @@ The rest of lhre is MIT
 - The generator writes friction numbers derived from the tire `.tir` files
   into the mod. The owners of the tire data must settle its repo-wide
   licence. This folder does not settle it.
+- `course/data/cota_lot_e_2026_12_08.yaml` is MIT, not GPL-3.0. It is
+  team data from our own GNSS logs, and the MIT autonomy stack may use it.
 - The livery artwork in `livery/orion_comp/` is not GPL-3.0 and not
   MIT. It is © Longhorn Racing Electric and its livery designers. The
   sponsor logos in it are trademarks of their owners, used with the
@@ -810,7 +812,9 @@ each placement in the game.
 Nobody surveyed it. It is inferred from the GNSS paths of drive days 99
 and 100. The comments at the top of the file say how it was made, what it
 leaves out, and where it is on the ground. It is in the fssim format, so
-`import_world.py --format fssim` can make a Gazebo world from it.
+`import_world.py --format fssim` makes a Gazebo world from it. Add
+`--allow-out-of-envelope`: the course has a 3.1 m turn radius and a
+2.9 m clear width, below the FSAE limits that the importer checks.
 
 ## Tire rig
 
