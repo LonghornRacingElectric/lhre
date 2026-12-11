@@ -148,40 +148,41 @@ def read_ggv(path):
     return np.array(out)
 
 
-def grip_profile(xy, ggv, grip=1.0, v_max=40.0):
-    """Point-mass speeds in m/s around a closed line from GGV limits, with the tire grip scaled by grip. Lateral and
-    braking limits scale with the grip. Drive acceleration keeps the GGV's power limit and scales only its traction
-    limit, the most it reaches at any speed. A corner uses the friction ellipse of the two."""
+def grip_profile(xy, ggv, lateral=1.0, braking=1.0, traction=1.0, v_max=40.0):
+    """Point-mass speeds in m/s around a closed line from GGV limits. Each factor scales one limit of the GGV:
+    lateral the most lateral acceleration, braking the straight-line braking, and traction the most drive
+    acceleration that the tires give. Drive acceleration keeps the GGV's power limit. A corner uses the friction
+    ellipse of the lateral and the longitudinal limit. The factors are relative to the GGV in use, not to a car."""
     speeds, ay, accel, brake = ggv.T
-    traction = grip * accel.max()
+    traction_limit = traction * accel.max()
 
-    def lateral(v):
-        return grip * np.interp(v, speeds, ay)
+    def lateral_limit(v):
+        return lateral * np.interp(v, speeds, ay)
 
-    def drive(v):
-        return min(float(np.interp(v, speeds, accel)), traction)
+    def drive_limit(v):
+        return min(float(np.interp(v, speeds, accel)), traction_limit)
 
-    def braking(v):
-        return -grip * float(np.interp(v, speeds, brake))
+    def brake_limit(v):
+        return -braking * float(np.interp(v, speeds, brake))
 
     k = np.abs(curvature(xy))
     ds = np.hypot(*(np.roll(xy, -1, axis=0) - xy).T)
     v = np.full(len(xy), v_max)
     for _ in range(30):
-        v = np.minimum(v_max, np.sqrt(lateral(v) / np.maximum(k, 1e-9)))
+        v = np.minimum(v_max, np.sqrt(lateral_limit(v) / np.maximum(k, 1e-9)))
 
     def ellipse(i):
-        used = v[i] ** 2 * k[i] / max(float(lateral(v[i])), 1e-9)
+        used = v[i] ** 2 * k[i] / max(float(lateral_limit(v[i])), 1e-9)
         return math.sqrt(max(0.0, 1.0 - min(1.0, used) ** 2))
 
     n = len(v)
     for _ in range(2):
         for i in range(1, 2 * n):
             j, p = i % n, (i - 1) % n
-            v[j] = min(v[j], math.sqrt(v[p] ** 2 + 2 * max(drive(v[p]), 0.0) * ellipse(p) * ds[p]))
+            v[j] = min(v[j], math.sqrt(v[p] ** 2 + 2 * max(drive_limit(v[p]), 0.0) * ellipse(p) * ds[p]))
         for i in range(2 * n - 2, -1, -1):
             j, q = i % n, (i + 1) % n
-            v[j] = min(v[j], math.sqrt(v[q] ** 2 + 2 * braking(v[q]) * ellipse(q) * ds[j]))
+            v[j] = min(v[j], math.sqrt(v[q] ** 2 + 2 * brake_limit(v[q]) * ellipse(q) * ds[j]))
     return v
 
 

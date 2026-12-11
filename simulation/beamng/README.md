@@ -912,15 +912,22 @@ when the AI puts it on the line, and the base config then waits for the
 RTD sequence again. `--speed-scale` multiplies the speeds. The output
 gives the line's own lap time and the game's lap times and hits.
 
-`--grip G` gives the line new speeds for the grip of the car in the game.
-It takes the limits of BobSim's GGV, scales the lateral, braking and
-traction limits by G, keeps the power limit, and runs a point-mass
-profile with a friction ellipse. Lateral acceleration goes with the
-square of the speed, so the corner speeds go with the square root of G.
-For the base config, G is about 1.0: the tire rig puts its Fy peak within
-3 % of PAC2002 on `ASPHALT` (see [Fit results](#fit-results)), and the
-paddock and the drag block of Hirochi Raceway use `ASPHALT`. The
-`road_grip` config is 0.623. Measure G again when the tires change.
+`--grip G` gives the line new speeds from a GGV. It scales the GGV's
+lateral, braking and traction limits by G, keeps its power limit, and runs
+a point-mass profile with a friction ellipse. Corner speeds go with the
+square root of the lateral factor. `--grip-lateral`, `--grip-braking` and
+`--grip-traction` set one axis each and override `--grip`. The factors
+are relative to the GGV in use. BobSim's GGV for our car brakes at 2.2 g
+to 2.9 g in a straight line, so a car that brakes at 1.2 g needs
+`--grip-braking` of about 0.5. `--ggv` takes a GGV CSV in BobSim's
+columns instead, for example one measured on the BeamNG car, and then the
+factors default to 1.
+
+The tire rig puts the base config's Fy peak within 3 % of PAC2002 on
+`ASPHALT` (see [Fit results](#fit-results)), and the paddock and the drag
+block of Hirochi Raceway use `ASPHALT`. But the car brakes at 1.1 g to
+1.3 g in the game, so the lateral factor alone does not match the car.
+Measure the car's limits on its newest tires and use them per axis.
 
 Point-mass lap times on BobSim's line, with the GGV of BobSim `eed0aba`:
 

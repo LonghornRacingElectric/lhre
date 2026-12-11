@@ -59,9 +59,15 @@ def parse_args(argv):
     p.add_argument("--laps", type=int, default=3, help="--ai-line only: laps to drive")
     p.add_argument("--speed-scale", type=float, default=1.0, help="--ai-line only: multiply the line's speeds")
     p.add_argument("--grip", type=float,
-                   help="--ai-line only: give the line new point-mass speeds from BobSim's GGV with the tire grip "
-                        "scaled by this, for the grip of the BeamNG car. The base config on asphalt is about 1.0, "
-                        "road_grip is 0.623. Needs the GGV that python -m beamng.course.bobsim_lap writes")
+                   help="--ai-line only: give the line new point-mass speeds from a GGV, with all its tire limits "
+                        "scaled by this. The per-axis options below override it")
+    p.add_argument("--grip-lateral", type=float, help="--ai-line only: scale the GGV's lateral limit")
+    p.add_argument("--grip-braking", type=float, help="--ai-line only: scale the GGV's straight-line braking")
+    p.add_argument("--grip-traction", type=float, help="--ai-line only: scale the GGV's traction limit")
+    p.add_argument("--ggv", type=Path,
+                   help="--ai-line only: the GGV CSV for these speeds, in BobSim's columns. Default: the one that "
+                        "python -m beamng.course.bobsim_lap writes. Give a GGV measured on the BeamNG car to use its "
+                        "limits as they are")
     p.add_argument("--model", default=paths.VEHICLE)
     p.add_argument("--config", help="vehicle config. Default: base, or quick with --ai-line")
     args = p.parse_args(argv)
@@ -100,6 +106,15 @@ def plan(args):
     return course, placement, z, summary
 
 
+def grip_factors(args):
+    """The lateral, braking and traction factors for the GGV, or None when the line keeps its own speeds."""
+    axes = {"lateral": args.grip_lateral, "braking": args.grip_braking, "traction": args.grip_traction}
+    if args.grip is None and args.ggv is None and all(v is None for v in axes.values()):
+        return None
+    base = 1.0 if args.grip is None else args.grip
+    return {axis: base if value is None else value for axis, value in axes.items()}
+
+
 def ai_line(args, course):
     """The line rows (x, y, speed in the course frame), where they came from, and the lap time their speeds give."""
     if args.ai_line == "fallback":
@@ -115,12 +130,13 @@ def ai_line(args, course):
         if not path.is_file():
             raise CourseError(f"{path} does not exist")
     line = course_line.read_line(path)
-    if args.grip is not None:
-        ggv = OUT / "ggv" / "ggv_3dof.csv"
+    factors = grip_factors(args)
+    if factors is not None:
+        ggv = args.ggv or OUT / "ggv" / "ggv_3dof.csv"
         if not ggv.is_file():
-            raise CourseError(f"--grip needs {ggv}. Run python -m beamng.course.bobsim_lap in the simulation "
-                              "container first")
-        line[:, 2] = course_line.grip_profile(line[:, :2], course_line.read_ggv(ggv), args.grip)
+            raise CourseError(f"{ggv} does not exist. Run python -m beamng.course.bobsim_lap in the simulation "
+                              "container first, or give --ggv")
+        line[:, 2] = course_line.grip_profile(line[:, :2], course_line.read_ggv(ggv), **factors)
     line[:, 2] *= args.speed_scale
     return line, str(path), round(course_line.lap_time(line), 3)
 
@@ -186,7 +202,7 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         if args.ai_line:
             line, source, line_s = ai_line(args, course)
             summary["ai_line"] = {"source": source, "line_lap_time_s": line_s, "speed_scale": args.speed_scale,
-                                  "grip": args.grip}
+                                  "grip": grip_factors(args), "ggv": str(args.ggv) if args.ggv else None}
     except (CourseError, course_areas.AreaError) as err:
         sys.stderr.write(f"python -m beamng.course: {err}\n")
         return 2

@@ -613,8 +613,8 @@ def test_corner_speed_follows_the_square_root_of_the_grip(tmp_path):
     ggv = np.array([[5.0, 20.0, 12.0, -20.0], [30.0, 20.0, 6.0, -22.0]])
     t = np.linspace(0, 2 * math.pi, 300, endpoint=False)
     circle = np.column_stack([20 * np.cos(t), 20 * np.sin(t)])
-    full = line.grip_profile(circle, ggv, 1.0)
-    low = line.grip_profile(circle, ggv, 0.64)
+    full = line.grip_profile(circle, ggv)
+    low = line.grip_profile(circle, ggv, lateral=0.64)
     assert full == pytest.approx(np.full(300, math.sqrt(20.0 * 20)), rel=1e-3)
     assert low == pytest.approx(0.8 * full, rel=1e-3)
 
@@ -623,7 +623,7 @@ def test_less_grip_lowers_the_traction_limit_but_not_the_power_limit():
     ggv = np.array([[5.0, 20.0, 12.0, -20.0], [30.0, 20.0, 6.0, -22.0]])
     straight = np.column_stack([np.linspace(0, 2000, 2001), np.zeros(2001)])
     straight = np.vstack([straight, straight[::-1][1:-1] + [0, 0.001]])   # a long thin loop
-    v = line.grip_profile(straight, ggv, 0.5, v_max=60.0)
+    v = line.grip_profile(straight, ggv, traction=0.5, v_max=60.0)
     ds = 1.0
     gain = (v[1:400] ** 2 - v[:399] ** 2) / (2 * ds)
     # From the slow hairpin the car accelerates at no more than half the 12 m/s^2 traction limit, and at 30 m/s at
@@ -635,6 +635,8 @@ def test_grip_needs_the_ggv(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "OUT", tmp_path)
     code, _ = run([str(COTA), "--ai-line", "fallback", "--grip", "1.0", "--dry-run"])
     assert code == 2 and "ggv_3dof.csv" in capsys.readouterr().err
+    code, _ = run([str(COTA), "--ai-line", "fallback", "--ggv", str(tmp_path / "car.csv"), "--dry-run"])
+    assert code == 2
 
 
 def test_grip_replaces_the_line_speeds(tmp_path, monkeypatch):
@@ -648,3 +650,39 @@ def test_grip_replaces_the_line_speeds(tmp_path, monkeypatch):
     fast, _, fast_s = cli.ai_line(args, course)
     assert np.allclose(slow[:, :2], fast[:, :2]) and slow_s > fast_s
     assert slow[:, 2].max() < fast[:, 2].max()
+
+
+def test_less_braking_grip_brakes_earlier_and_slows_only_the_corner_entries():
+    ggv = np.array([[5.0, 20.0, 12.0, -20.0], [30.0, 20.0, 6.0, -20.0]])
+    t = np.linspace(0, 2 * math.pi, 600, endpoint=False)
+    stadium = line._resample(np.column_stack([np.where(np.cos(t) > 0, 80, -80) + 10 * np.cos(t), 10 * np.sin(t)]),
+                             1.0)
+    full = line.grip_profile(stadium, ggv)
+    weak = line.grip_profile(stadium, ggv, braking=0.5)
+    k = np.abs(line.curvature(stadium))
+    ds = np.hypot(*(np.roll(stadium, -1, axis=0) - stadium).T)
+    drop = weak ** 2 - np.roll(weak, -1) ** 2
+    assert np.all(drop <= 2 * 0.5 * 20.0 * ds + 1e-6)              # no deceleration above half the GGV braking
+    corners = k > 0.09
+    assert np.allclose(weak[corners], full[corners], rtol=1e-6)     # the corner speed is a lateral limit
+    assert weak.max() < full.max() and np.all(weak <= full + 1e-9)
+
+
+@pytest.mark.parametrize("argv, factors", [
+    ([], None),
+    (["--grip", "0.8"], {"lateral": 0.8, "braking": 0.8, "traction": 0.8}),
+    (["--grip-braking", "0.55"], {"lateral": 1.0, "braking": 0.55, "traction": 1.0}),
+    (["--grip", "0.9", "--grip-braking", "0.55", "--grip-traction", "0.7"],
+     {"lateral": 0.9, "braking": 0.55, "traction": 0.7}),
+    (["--ggv", "car.csv"], {"lateral": 1.0, "braking": 1.0, "traction": 1.0}),
+])
+def test_grip_factors_default_to_one_and_the_axes_override_grip(argv, factors):
+    assert cli.grip_factors(cli.parse_args([str(COTA), "--ai-line", "fallback", *argv])) == factors
+
+
+def test_a_measured_car_ggv_sets_the_speeds_as_it_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    car = ggv_file(tmp_path)
+    args = cli.parse_args([str(COTA), "--ai-line", "fallback", "--ggv", str(car)])
+    measured, _, _ = cli.ai_line(args, load_course(COTA))
+    assert np.allclose(measured[:, 2], line.grip_profile(measured[:, :2], line.read_ggv(car)))
