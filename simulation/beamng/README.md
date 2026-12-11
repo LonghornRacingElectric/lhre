@@ -947,7 +947,9 @@ First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
   tires for 1,400 N of braking each on top of nearly full cornering. The
   3 DOF model has no wheel spin states. It solves the wheel slips
   algebraically, so it raises an error when a torque is more than the tire
-  can take, instead of locking the wheel.
+  can take, instead of locking the wheel. With the QSS speeds scaled by
+  0.95, 0.9 and 0.8, the transient lap completes in 17.8 s, 18.4 s and
+  20.2 s, and the car is up to 0.98 m, 0.78 m and 0.69 m off the line.
 - On BeamNG.drive, the AI on BobSim's FSG line at full speed reached
   21.9 m/s, hit 13 cones, had 1 instability event and finished no lap in
   150 s. Try `--speed-scale` or the fallback line next.
