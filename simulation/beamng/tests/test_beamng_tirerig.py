@@ -2,6 +2,7 @@ import io
 import json
 import math
 import re
+import types
 
 import numpy as np
 import pytest
@@ -350,6 +351,81 @@ def test_rig_backend_places_the_rig_after_a_spawn():
     assert "set_position" not in [c[0] for c in client.calls]
 
 
+class TinyTech:
+    """A stand-in for an open BeamNGpy object, enough for the rig backend's calls."""
+
+    def __init__(self):
+        self.lua, self.steps, self.token = [], 0, None
+        self.control = types.SimpleNamespace(queue_lua_command=self.queue_lua_command, step=self.step,
+                                             pause=lambda: None)
+        self.settings = types.SimpleNamespace(get_physics_frequency=lambda: 2000.0, set_deterministic=lambda sps: None)
+
+    def queue_lua_command(self, code, response=False):
+        self.lua.append(code)
+        if "spawn.safeTeleport" in code:
+            return "0.000000|0.000000|0.150000|0.000000|-1.000000|0.000000"
+        if "getCurrentLevelIdentifier" in code:
+            return "smallgrid|lhr_tirerig"
+        if code == "return tostring(lhr_orion_ready)":
+            return str(self.token)
+        match = re.search(r"lhr_orion_ready = '(\w+)'", code)
+        if match:
+            self.token = match.group(1)
+        return "ok"
+
+    def step(self, count, wait=True):
+        self.steps += count
+
+
+def test_tech_rig_backend_makes_the_rig_folder_after_the_car_is_home():
+    tech = TinyTech()
+    runner.TechRigBackend(tech).prepare("smallgrid", rig.RIG, "base")
+    teleport = next(i for i, code in enumerate(tech.lua) if "spawn.safeTeleport" in code)
+    rig_dir = tech.lua.index(f"FS:directoryCreate({runner.lua_string(runner.RIG_DIR)}, true) return 'ok'")
+    assert teleport < rig_dir
+
+
+def test_tech_rig_backend_clears_the_points_and_starts_the_rig_lua(tirerig):
+    tech = TinyTech()
+    params = runner.sweep_params(rig.lua_params(tirerig.nodes), 650.0, 12.0)
+    runner.TechRigBackend(tech).start(params)
+    removed, queued = tech.lua[-2:]
+    for key in ("status", "csv", "points"):
+        assert f"FS:removeFile({runner.lua_string(params[key])})" in removed
+    assert runner.lua_string(runner.start_code(params)) in queued
+
+
+class SteppedRig:
+    """Wraps FakeRig with an advance method, as the stepped backend has."""
+
+    def __init__(self, rig_):
+        self.rig, self.advanced = rig_, []
+
+    def __getattr__(self, name):
+        return getattr(self.rig, name)
+
+    def advance(self, seconds):
+        self.advanced.append(seconds)
+
+
+def test_cli_run_on_tech_rejects_a_position(monkeypatch):
+    args = cli.parse_args(["run", "--backend", "beamngpy", "--position", "1", "2", "0.3"])
+    with pytest.raises(ValueError, match="--position works only with --backend mcp"):
+        cli._backend(args)
+
+
+def test_cli_run_opens_the_tech_rig_backend_with_its_flags(monkeypatch):
+    seen = {}
+
+    def fake_open(**kwargs):
+        seen.update(kwargs)
+        return "backend"
+    monkeypatch.setattr(runner.TechRigBackend, "open", staticmethod(fake_open))
+    args = cli.parse_args(["run", "--backend", "beamngpy", "--no-launch", "--port", "25300"])
+    assert cli._backend(args) == "backend"
+    assert seen == {"port": 25300, "home": None, "user": None, "launch": False, "steps_per_second": 100}
+
+
 class FakeRig:
     def __init__(self, curves):
         self.curves = curves
@@ -399,6 +475,15 @@ def test_run_loads_writes_a_summary_per_load(tmp_path, pac):
         assert (tmp_path / f"{s['id']}.points.csv").exists() and (tmp_path / f"{s['id']}.csv").exists()
     table = (tmp_path / "summary.md").read_text(encoding="utf-8")
     assert table.count("\n") == 2 + 4 * len(ref.LOADS_N)
+
+
+def test_run_loads_steps_a_stepped_backend_instead_of_sleeping(tmp_path, pac):
+    curves = {row["load_n"]: ref.sweep(ref.pac_tire(ref.tire_path())[0], row["load_n"], runner.SWEEP_DEG,
+                                       pac["speed_mps"]) for row in pac["loads"]}
+    backend = SteppedRig(FakeRig(curves))
+    runner.run_loads(backend, {}, ref.LOADS_N, 12.0, tmp_path, log=lambda text: None)
+    # One 0.5 s step before each load's first status read, and no real sleep.
+    assert backend.advanced == [0.5] * len(ref.LOADS_N)
 
 
 def test_read_points_names_missing_columns():

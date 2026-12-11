@@ -4,7 +4,7 @@ import json
 import time
 from pathlib import Path
 
-from beamng.drive.backend import DriveError, McpBackend, run_maneuver
+from beamng.drive.backend import BeamngpyBackend, DriveError, McpBackend, run_maneuver
 from beamng.drive.mcp import lua_string
 from beamng.tirerig.metrics import compare, metrics
 
@@ -74,6 +74,18 @@ class RigBackend(McpBackend):
         self.client.call("run_lua_vehicle", code=start_code(params))
 
 
+class TechRigBackend(BeamngpyBackend):
+    """The rig on BeamNG.tech, paused and stepped from Python. The backend puts the rig at the level's home pose
+    before each load, so it needs no position."""
+
+    def prepare(self, level, model, config):
+        super().prepare(level, model, config)
+        self._ge(f"FS:directoryCreate({lua_string(RIG_DIR)}, true) return 'ok'")
+
+    def start(self, params):
+        self._start_vehicle(params, start_code(params), ("status", "csv", "points"))
+
+
 def read_points(text):
     rows = list(csv.DictReader(io.StringIO(text)))
     if not rows:
@@ -112,7 +124,7 @@ def table(summaries):
 
 def run_loads(backend, rig_params, loads, speed_mps, out_dir, reference=None, alphas_deg=SWEEP_DEG, control=None,
               level="smallgrid", model="lhr_tirerig", config="base", sidecar=None, timeout_s=600.0, log=print,
-              clock=time.monotonic, sleep=time.sleep):
+              clock=time.monotonic, sleep=None):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     summaries = []

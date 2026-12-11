@@ -710,6 +710,11 @@ PAC2002 values and the errors.
 - `run --position X Y Z` places the rig there after each spawn. A spawn
   puts the new vehicle where the old one was. After a failed run that can
   be far off the map. On `smallgrid` use `--position -148 -220 0.3`.
+- `run --backend beamngpy` runs the sweeps on BeamNG.tech, paused and
+  stepped from Python, with the same flags as the drive scripts (see
+  [BeamNG.tech backend](#beamngtech-backend)). The backend puts the rig at
+  the level's home pose before each load, so `--position` is for the MCP
+  backend only.
 
 ### How the rig works
 

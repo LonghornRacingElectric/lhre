@@ -322,9 +322,13 @@ class BeamngpyBackend(GameLuaBackend):
         self._ge(f"FS:directoryCreate({lua_string(MANEUVER_DIR)}, true) return 'ok'")
 
     def start(self, params):
-        self._ge(" ".join(f"FS:removeFile({lua_string(params[key])})" for key in ("status", "csv")) + " return 'ok'")
+        self._start_vehicle(params, vehicle_start_code(params), ("status", "csv"))
+
+    def _start_vehicle(self, params, code, outputs):
+        """Deletes the old output files, then queues the start code in the player vehicle's Lua."""
+        self._ge(" ".join(f"FS:removeFile({lua_string(params[key])})" for key in outputs) + " return 'ok'")
         result = self._ge("local v = be:getPlayerVehicle(0) if not v then return 'no vehicle' end "
-                          f"v:queueLuaCommand({lua_string(vehicle_start_code(params))}) return 'ok'")
+                          f"v:queueLuaCommand({lua_string(code)}) return 'ok'")
         if result != "ok":
             raise DriveError(f"{params['id']}: could not start the maneuver: {result}")
 

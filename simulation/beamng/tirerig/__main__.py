@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from beamng import paths
-from beamng.drive.backend import DriveError
+from beamng.drive.backend import STEPS_PER_SECOND, TECH_PORT, DriveError
 from beamng.drive.maneuvers import bobsim_sha
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 from beamng.generator import build as b
@@ -54,6 +54,16 @@ def parse_args(argv):
                    help="change one controller parameter. Repeat it")
     u.add_argument("--out", type=Path, default=OUT)
     u.add_argument("--url", default=DEFAULT_URL)
+    u.add_argument("--backend", choices=("mcp", "beamngpy"), default="mcp",
+                   help="mcp: BeamNG.drive in real time. beamngpy: BeamNG.tech, paused and stepped from Python")
+    u.add_argument("--port", type=int, default=TECH_PORT, help="beamngpy only: the BeamNG.tech port")
+    u.add_argument("--home", help="beamngpy only: the BeamNG.tech install folder. Default: BeamNGpy's BNG_HOME")
+    u.add_argument("--user", help="beamngpy only: the BeamNG.tech user folder, for a game that this command starts")
+    u.add_argument("--no-launch", action="store_true",
+                   help="beamngpy only: connect to a running BeamNG.tech and never start one")
+    u.add_argument("--quit", action="store_true", help="beamngpy only: close BeamNG.tech at the end")
+    u.add_argument("--steps-per-second", type=int, default=STEPS_PER_SECOND,
+                   help="beamngpy only: graphics steps per simulated second. It must divide the 2000 Hz physics")
     u.add_argument("--level", default="smallgrid")
     u.add_argument("--position", type=float, nargs=3, metavar=("X", "Y", "Z"),
                    help="place the rig here after each spawn, in world metres")
@@ -102,20 +112,38 @@ def _run(args, stdout):
         json.dump(runs, stdout, indent=2)
         stdout.write("\n")
         return 0
-    sidecar = {"tir": data["tir"], "bobsim_sha": bobsim_sha(paths.SIMULATION / "bobsim")}
-    client = McpClient(HttpTransport(args.url))
+    sidecar = {"tir": data["tir"], "bobsim_sha": bobsim_sha(paths.SIMULATION / "bobsim"), "backend": args.backend}
+    backend = None
     try:
-        client.initialize()
+        backend = _backend(args)
         summaries = runner.run_loads(
-            runner.RigBackend(client, position=args.position), rig_params, loads, speed, args.out,
+            backend, rig_params, loads, speed, args.out,
             reference=lambda load: ref.metrics_at(data, load), alphas_deg=alphas, control=control,
             level=args.level, model=rig.RIG, sidecar=sidecar, timeout_s=args.timeout_s,
             log=lambda text: stdout.write(text + "\n"))
     except (DriveError, McpError, ValueError) as err:
         sys.stderr.write(f"python -m beamng.tirerig: {err}\n")
         return 1
+    finally:
+        close = getattr(backend, "close", None)
+        if close:
+            try:
+                close(quit=args.quit)
+            except DriveError as err:
+                sys.stderr.write(f"python -m beamng.tirerig: {err}\n")
     stdout.write(runner.table(summaries))
     return 0
+
+
+def _backend(args):
+    if args.backend == "beamngpy":
+        if args.position is not None:
+            raise ValueError("--position works only with --backend mcp. BeamNG.tech puts the rig at its home pose")
+        return runner.TechRigBackend.open(port=args.port, home=args.home, user=args.user, launch=not args.no_launch,
+                                          steps_per_second=args.steps_per_second)
+    client = McpClient(HttpTransport(args.url))
+    client.initialize()
+    return runner.RigBackend(client, position=args.position)
 
 
 def main(argv=None, stdout=None):
