@@ -22,6 +22,10 @@ def closed(triangles):
     (lambda: props.box([1, 2, 3], [0.2, 0.1, 0.05]), 0.2 * 0.1 * 0.05),
     (lambda: props.cable([0, 0, 0], [0, 0.3, 0.4], 0.01, sides=64), np.pi * 0.01 ** 2 * 0.5),
     (lambda: props.ring([0, 0, 0], [0, -1, 0], 0.01, 0.03, segments=128), np.pi * (0.03 ** 2 - 0.01 ** 2) * 0.0005),
+    (lambda: props.tube([[0, 0, 0], [0, 0.3, 0.4]], 0.01, sides=64), np.pi * 0.01 ** 2 * 0.5),
+    (lambda: props.tube([[0, 0, 0], [0, 0, 0.5]], 0.01, sides=64, radius_end=0.002),
+     np.pi * 0.5 * (0.01 ** 2 + 0.01 * 0.002 + 0.002 ** 2) / 3),
+    (lambda: props.strap([[0, 0, 0], [0.4, 0, 0]], 0.05, 0.003, [0, 0, 1])[:2], 0.4 * 0.05 * 0.003),
 ])
 def test_shapes_are_closed_with_outward_faces(shape, want):
     positions, triangles = shape()
@@ -34,6 +38,31 @@ def test_ring_lies_on_its_plane_round_its_centre():
     r = np.linalg.norm((p - [1, -0.3, 0.5])[:, [0, 2]], axis=1)
     assert r.min() == pytest.approx(0.014) and r.max() == pytest.approx(0.029)
     assert p[:, 1].min() == pytest.approx(-0.3005) and p[:, 1].max() == pytest.approx(-0.3)
+
+
+def test_tube_passes_through_its_points_with_a_round_section():
+    control = [[0, 0, 0], [0.1, 0.05, 0.02], [0.2, 0.0, 0.1], [0.25, -0.05, 0.2]]
+    centre = props.smooth(control, 4)
+    assert all(np.min(np.linalg.norm(centre - c, axis=1)) < 1e-9 for c in control)
+    positions, _ = props.tube(control, 0.005, sides=8, steps=4)
+    rings = positions[:-2].reshape(len(centre), 8, 3)
+    assert np.allclose(np.linalg.norm(rings - centre[:, None, :], axis=2), 0.005)
+
+
+def test_strap_faces_its_normal_and_maps_u_along_it():
+    positions, triangles, uvs = props.strap([[0, 0, 0], [0.2, 0, 0.05], [0.4, 0, 0]], 0.05, 0.004, [0, 0, 1])
+    assert len(uvs) == len(positions)
+    assert uvs[:, 0].min() == 0 and uvs[:, 0].max() == 1 and set(np.unique(uvs[:-2, 1])) == {0.0, 1.0}
+    side = positions[:-2].reshape(-1, 4, 3)
+    assert np.allclose(np.abs(side[:, 1, 1] - side[:, 0, 1]), 0.05), "the width lies across, along y"
+    assert np.all(side[:, 0, 2] > side[:, 3, 2]), "the top face is toward the normal"
+
+
+def test_belt_texture_is_black_webbing_with_a_yellow_label():
+    img = props.belt_pixels().astype(int)
+    yellow = (img[..., 0] > 180) & (img[..., 1] > 150) & (img[..., 2] < 60)
+    dark = img.max(axis=2) < 40
+    assert 0.1 < yellow.mean() < 0.3 and dark.mean() > 0.6
 
 
 def test_unknown_kind_fails():
@@ -51,6 +80,61 @@ def test_write_makes_one_mesh_for_each_material(tmp_path):
     doc = gltf.read_glb(tmp_path / props.OUT)
     assert sorted(m.name for m in doc.materials) == ["black", "steel"]
     assert count == sum(len(p.triangles) for p in doc.primitives) == 24 + 32
+
+
+def test_write_puts_each_part_in_its_own_glb_and_embeds_textures(tmp_path):
+    spec = {"materials": {"black": {"color": [0, 0, 0]}, "belt": {"color": [1, 1, 1], "texture": "belt"}},
+            "props": [{"id": "a", "kind": "box", "material": "black", "centre": [0, 0, 0], "size": [1, 1, 1]},
+                      {"id": "b", "kind": "strap", "material": "belt", "width_m": 0.05, "thickness_m": 0.003,
+                       "normal": [0, 0, 1], "points": [[0, 0, 0], [1, 0, 0]]},
+                      {"id": "c", "kind": "tube", "material": "black", "radius_m": 0.01, "part": "brake_fl",
+                       "points": [[0, 0, 0], [0, 1, 0]]}]}
+    assert props.stems(spec) == ["props", "props_brake_fl"]
+    count = props.write(tmp_path, spec)
+    main, part = gltf.read_glb(tmp_path / "props.glb"), gltf.read_glb(tmp_path / "props_brake_fl.glb")
+    assert count == sum(len(p.triangles) for d in (main, part) for p in d.primitives)
+    belt = next(m for m in main.materials if m.name == "belt")
+    assert belt.texture.startswith(b"\x89PNG") and next(m for m in main.materials if m.name == "black").texture is None
+    block = main.blocks[next(p.block for p in main.primitives if main.materials[p.material].name == "belt")]
+    assert block.uvs is not None and block.uvs[:, 0].max() == pytest.approx(1.0)
+    assert [m.name for m in part.materials] == ["black"]
+
+
+def committed_cockpit_meshes():
+    import json
+
+    from beamng.paths import BEAMNG
+    return json.loads((BEAMNG / "mesh" / "cockpit_meshes.json").read_text(encoding="utf-8"))["meshes"]
+
+
+def test_committed_prop_parts_have_cockpit_meshes_on_their_upright_and_the_frame():
+    spec = props.load_spec()
+    meshes = {m["source"]: m for m in committed_cockpit_meshes()}
+    stems = props.stems(spec)
+    assert {f"{s}.glb" for s in stems} <= set(meshes)
+    for stem in stems[1:]:
+        corner = stem.rsplit("_", 1)[1]
+        assert meshes[f"{stem}.glb"]["groups"] == [f"lhr_orion_upright_{corner}", "lhr_orion_body"]
+
+
+@pytest.mark.parametrize("corner,side", [("fl", 1), ("fr", -1)])
+def test_committed_brake_hoses_run_from_the_frame_to_the_caliper_and_move_with_the_upright(corner, side):
+    by_id = {p["id"]: p for p in props.load_spec()["props"]}
+    hose, line = by_id[f"brake_hose_{corner}"], by_id[f"brake_line_{corner}"]
+    assert hose["part"] == f"brake_{corner}" and "part" not in line, "the hard line is on the frame"
+    start, end = np.array(hose["points"][0]), np.array(hose["points"][-1])
+    # The front caliper (Brembo P2.34) on the upright: x -0.119 to -0.038 m, |y| 0.556 to 0.629 m, z 0.12 to 0.238 m.
+    assert side * start[1] < 0.3 and 0.55 < side * end[1] < 0.63 and -0.119 < end[0] < -0.038
+    assert np.linalg.norm(np.array(line["points"][-1]) - start) < 0.015, "the hose starts at the bulkhead"
+
+
+def test_committed_hv_cables_and_belts_use_their_materials():
+    spec = props.load_spec()
+    hv = [p for p in spec["props"] if p["id"].startswith("hv_")]
+    assert len(hv) == 5 and {p["material"] for p in hv} == {"hv_orange"}
+    belts = [p for p in spec["props"] if p["id"].split("_")[:2] in (["belt", "shoulder"], ["belt", "lap"], ["belt", "sub"])]
+    assert len(belts) == 6 and {p["material"] for p in belts} == {"belt"} and {p["kind"] for p in belts} == {"strap"}
+    assert spec["materials"]["belt"]["texture"] in props.TEXTURES
 
 
 def test_committed_props_face_the_right_way():

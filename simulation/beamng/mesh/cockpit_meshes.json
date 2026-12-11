@@ -45,6 +45,22 @@
       ]
     },
     {
+      "source": "props_brake_fl.glb",
+      "mesh": "lhr_orion_props_brake_fl",
+      "groups": [
+        "lhr_orion_upright_fl",
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "props_brake_fr.glb",
+      "mesh": "lhr_orion_props_brake_fr",
+      "groups": [
+        "lhr_orion_upright_fr",
+        "lhr_orion_body"
+      ]
+    },
+    {
       "source": "dash_screen.glb",
       "mesh": "lhr_orion_dash_screen",
       "groups": [

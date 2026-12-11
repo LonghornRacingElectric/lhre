@@ -5,6 +5,7 @@ import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +29,18 @@ class Body:
     path: str
     positions: np.ndarray
     triangles: np.ndarray
+    uvs: np.ndarray | None = None
+
+
+def png(pixels):
+    """An 8-bit RGB PNG of an array of shape (height, width, 3)."""
+    height, width, _ = pixels.shape
+    raw = b"".join(b"\x00" + row.tobytes() for row in np.ascontiguousarray(pixels, dtype=np.uint8))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    head = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
 
 def _matrix(text):
@@ -175,11 +188,14 @@ def write_glb(path, by_material, materials):
            "nodes": [], "meshes": [], "materials": [], "accessors": [], "bufferViews": [], "buffers": []}
     blob = bytearray()
 
-    def add(array, kind, target):
-        data = np.ascontiguousarray(array).tobytes()
-        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data), "target": target})
+    def view(data, target=None):
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data),
+                                   **({"target": target} if target else {})})
         blob.extend(data + b"\0" * (-len(data) % 4))
-        acc = {"bufferView": len(doc["bufferViews"]) - 1, "count": len(array), "type": kind,
+        return len(doc["bufferViews"]) - 1
+
+    def add(array, kind, target):
+        acc = {"bufferView": view(np.ascontiguousarray(array).tobytes(), target), "count": len(array), "type": kind,
                "componentType": 5125 if array.dtype == np.uint32 else 5126}
         if kind == "VEC3":
             acc["min"], acc["max"] = array.min(axis=0).tolist(), array.max(axis=0).tolist()
@@ -190,14 +206,23 @@ def write_glb(path, by_material, materials):
         if name not in materials:
             raise CadError(f"material {name!r} is not in the materials of the CAD spec")
         m = materials[name]
+        pbr = {"baseColorFactor": [*m["color"], 1.0], "metallicFactor": m.get("metallic", 0.0),
+               "roughnessFactor": m.get("roughness", 0.6)}
+        if m.get("texture_png"):
+            # A texture needs UVs: bodies without them get (0, 0).
+            doc.setdefault("images", []).append({"bufferView": view(m["texture_png"]), "mimeType": "image/png"})
+            doc.setdefault("textures", []).append({"source": len(doc["images"]) - 1})
+            pbr["baseColorTexture"] = {"index": len(doc["textures"]) - 1}
         doc["materials"].append({"name": name, "doubleSided": bool(m.get("double_sided", False)),
-                                 "pbrMetallicRoughness": {"baseColorFactor": [*m["color"], 1.0],
-                                                          "metallicFactor": m.get("metallic", 0.0),
-                                                          "roughnessFactor": m.get("roughness", 0.6)}})
+                                 "pbrMetallicRoughness": pbr})
         offsets = np.cumsum([0] + [len(b.positions) for b in bodies])
         pos = np.vstack([b.positions for b in bodies]).astype(np.float32)
         idx = np.concatenate([(b.triangles + o).ravel() for b, o in zip(bodies, offsets, strict=False)])
-        prim = {"attributes": {"POSITION": add(pos, "VEC3", 34962)},
+        attributes = {"POSITION": add(pos, "VEC3", 34962)}
+        if m.get("texture_png"):
+            uv = np.vstack([np.zeros((len(b.positions), 2)) if b.uvs is None else b.uvs for b in bodies])
+            attributes["TEXCOORD_0"] = add(uv.astype(np.float32), "VEC2", 34962)
+        prim = {"attributes": attributes,
                 "indices": add(idx.astype(np.uint32), "SCALAR", 34963), "material": len(doc["materials"]) - 1}
         doc["meshes"].append({"name": name, "primitives": [prim]})
         doc["nodes"].append({"name": name, "mesh": len(doc["meshes"]) - 1})

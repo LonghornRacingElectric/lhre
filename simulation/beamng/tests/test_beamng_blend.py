@@ -299,8 +299,8 @@ def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
     assert spec["source_dir"] == str((out / "parts").resolve())
     cockpit = json.loads((out / "cockpit_meshes.json").read_text(encoding="utf-8"))
     assert {m["source"] for m in spec["meshes"] + cockpit["meshes"]} == {f"{g}.glb" for g in plan["meshes"]}
-    # props.py writes props.glb in every run, so the cockpit spec keeps it with no scene part.
-    assert [m["source"] for m in cockpit["meshes"]] == ["props.glb"]
+    # props.py writes the props GLBs in every run, so the cockpit spec keeps them with no scene part.
+    assert [m["source"] for m in cockpit["meshes"]] == ["props.glb", "props_brake_fl.glb", "props_brake_fr.glb"]
     text = capsys.readouterr().out
     assert "wheel centre residual rms 0.0 mm" in text
     missing = next(line for line in text.splitlines() if line.startswith("template groups with no parts"))
@@ -740,6 +740,8 @@ def test_check_floating_allows_a_group_only_with_a_matching_ancestor(capsys):
     ("Body - Part 1157", ["Body 1157", "91290A115 Screw", "26-PTN-1100-R1 (Case Assembly)-1"], "fasteners"),
     ("26-AER-2300-01-R1 (Mount Rib)-1 - Part", ["26-AER-2300-01-R1 (Mount Rib)-1",
                                                 "_26-AER-2306-R1 (Mounting Rod Assembly)-1"], "aero"),
+    ("90117A115_Alloy Steel Wire-Lockable Socket Head Screw-1", ["SENSOR", "_26-DYN-2100-R1 (Pedal Box Assembly)-1"],
+     "visible_fasteners"),
 ])
 def test_committed_rules_keep_the_fasteners_that_show_and_attach_them(name, parents, rule):
     rules = R.load_rules(RULES, committed_templates())
@@ -750,3 +752,24 @@ def test_committed_rules_keep_the_fasteners_that_show_and_attach_them(name, pare
     by_id = {x.id: x for x in rules.rules}
     assert by_id["visible_fasteners"].patterns["chain"].pattern == by_id["fasteners"].patterns["chain"].pattern
     assert {"hubs_on_bearings", "frame_tab_bodies"} <= {f for f, _, _ in rules.floating}
+
+
+@pytest.mark.parametrize("name,parents,rule", [
+    ("Body - Part 2935", ["Body 2225", "MSDXLM000 (Emeter)-1", "HV Connectors", "Connectors",
+                          "26-PTN-1400-R2 (Fuse Box)-1"], "hv_connectors"),
+    ("Body - Part 2940", ["Body 2940", "MSDXLF000F (Emeter Receptical)-1", "HV Connectors"], "hv_connectors"),
+    ("Body - Part 3001", ["Body 3001", "DL-HVSL1000062A150-Amphenol (Straight Plug)-1", "HV Connectors",
+                          "26-PTN-1400-R2 (Fuse Box)-1"], "hv_connectors"),
+    ("Body - Part 1220", ["Body 1356", "DL-HVSL1000082A135-Amphenol (HV Plug)-1",
+                          "DL-HVSL1000022A-Amphenol (Plug and Header Assembly)-1", "26-PTN-1300-R1 (ACU Assembly)-1",
+                          "26-PTN-1000-R1 (Battery Assembly)-1"], "hv_connectors"),
+    ("Body - Part 900", ["Body 900", "26-PTN-1400-06-R1 (MSD to inverter HV connector)-1", "Busbars"], "electrical"),
+    ("Body - Part 901", ["Body 901", "Molex Micro-Fit (Header)-1", "LV Connectors"], "electrical"),
+    ("Body - Part 902", ["Body 902", "Gate Driver Board", "26-PTN-1300-R1 (ACU Assembly)-1"], "acu"),
+])
+def test_committed_rules_keep_the_hv_connectors_that_show_and_drop_the_rest(name, parents, rule):
+    rules = R.load_rules(RULES, committed_templates())
+    r = R.classify({"name": name, "parents": parents, "materials": ["Orange Plastic"]}, rules)
+    assert r.id == rule
+    if rule == "hv_connectors":
+        assert r.group == "body" and r.detail < 1.0

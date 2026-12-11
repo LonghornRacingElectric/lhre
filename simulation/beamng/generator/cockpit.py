@@ -1,11 +1,10 @@
 import itertools
 import json
-import struct
-import zlib
 
 import numpy as np
 
 from beamng.generator import cockpit_logic as L
+from beamng.mesh import cad
 from beamng.mesh.vehicle import prop_basis
 from beamng.paths import BEAMNG, VEHICLE
 
@@ -286,18 +285,11 @@ def part(car, nodes, beams, derived, with_meshes=True):
     return clean(doc)
 
 
+png_pixels = cad.png
+
+
 def png(width, height, rgb):
     return png_pixels(np.tile(np.asarray(rgb, dtype=np.uint8), (height, width, 1)))
-
-
-def png_pixels(pixels):
-    height, width, _ = pixels.shape
-    raw = b"".join(b"\x00" + row.tobytes() for row in np.ascontiguousarray(pixels, dtype=np.uint8))
-
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-    head = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
 
 def chain_blur_pixels():

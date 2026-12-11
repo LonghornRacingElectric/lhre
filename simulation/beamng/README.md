@@ -1135,15 +1135,22 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   `visible_fasteners` comes first and keeps the fasteners inside the
   assemblies that show from outside (its `inside` regex): the wing
   mounts and stays, the control arm rod ends, the bell crank and
-  anti-roll bar joints, the differential mounts, the frame tabs and the
-  steering wheel. Their detail is 0.3. The fasteners of closed cases,
-  such as the accumulator and the fuse box, stay dropped.
+  anti-roll bar joints, the differential mounts, the frame tabs, the
+  steering wheel and the pedal box, which shows in the footwell. Their
+  detail is 0.3. The fasteners of closed cases, such as the accumulator
+  and the fuse box, stay dropped.
 - These fasteners have the group `@attached`. The build puts each in the
   group of the kept part that it touches (3 mm or less), so a rod end
   moves with its arm. A part that moves wins over the body. A fastener
   on a fastener, such as a nut on a bolt, attaches through it. The build
   drops a fastener that touches no kept part. `build_report.json` gives
   the counts in `attached`.
+- The electrical rule drops connectors, and the `acu` rule drops the
+  accumulator control unit. The rule `hv_connectors` comes before both,
+  and it keeps the orange HV connectors at detail 0.1: the MSD plug and
+  receptacle (Amphenol MSDXL), the HVSL plugs and headers under the fuse
+  box and the HV plug on the rear step of the accumulator. They show in
+  IMG_2858, and the HV cables in `mesh/props.json` end at them.
 - Then the build finds the groups of kept parts that touch each other.
   `floating` in `build_report.json` lists each group that stands apart
   from the largest one, with its gap. `run` prints them and stops on a
@@ -1165,12 +1172,19 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   the JBeam names. `python -m beamng.generator --mesh-spec <spec>` writes
   flexbodies for another spec.
 
-The build of 2026-12-11 with the SVN parts gives 1,476,319 triangles in
-the part files of the scene. The 430 fasteners that `visible_fasteners`
-keeps have about 100,000 of them, so the other parts are 7 % coarser
-than before. The car DAE is 173 MB and has 24 materials. It was 270 MB
-before the weld, which merged the duplicate seam vertices. The car loads,
-rests and drives in the game.
+The round 9 build of 2026-12-11 with the SVN parts gives 1,480,539
+triangles in the part files of the scene. The 468 fasteners that
+`visible_fasteners` keeps have about 107,000 of them, and the HV
+connectors about 28,000. So the other parts are about 9 % coarser than
+in the round 7 build, which kept neither. The car DAE is 185 MB and has 28
+materials. It was 270 MB before the weld, which merged the duplicate seam
+vertices. The props add 63,948 triangles to the cockpit DAE, most of
+them in the cables. The car loads, rests and drives in the game.
+
+The body has 158 open edges, and 156 of them are on the HV connectors at
+detail 0.1. The part check allows that. The cracks are small and under
+the fuse box. At detail 0.3, the connectors had 33 open edges, but they
+cost about 80,000 triangles.
 
 #### Game finish
 
@@ -1624,9 +1638,20 @@ agent.
 ### Parts from the photos
 
 `mesh/props.json` holds parts that no CAD source has. `mesh/props.py`
-writes them to `props.glb`, and the blend run does this in each run.
-`python -m beamng.mesh.props --out <parts folder>` writes it alone. The
-cockpit DAE holds the mesh `lhr_orion_props`.
+writes them to `props.glb`, and the blend run does this in each run. A
+prop with a `part` goes to `props_<part>.glb` instead.
+`python -m beamng.mesh.props --out <parts folder>` writes them alone. The
+cockpit DAE holds the mesh `lhr_orion_props`, on the chassis nodes, and
+one mesh for each part, on the nodes that `cockpit_meshes.json` gives it.
+
+- A prop is a `box`, a `cable` (straight), a `ring`, a `tube` or a
+  `strap`. A tube follows a smooth curve (Catmull-Rom) through its
+  `points`, with `steps` segments between two points, and it can taper
+  to `radius_end_m`. A strap is a flat band with its face toward
+  `normal`. Its u coordinate runs from 0 to 1 along it.
+- A material with a `texture` gets that picture from `TEXTURES` in
+  `props.py`. `cad.write_glb` embeds it as a PNG, with the UVs of the
+  props that use it.
 
 - The brake light is a strip 0.22 m wide on the top rear frame member, as
   in comp photos IMG_2865 and IMG_2866. The lens is the lamp
@@ -1651,6 +1676,60 @@ cockpit DAE holds the mesh `lhr_orion_props`.
 - Two glow blocks cover the green and the red LED strips of the TSSI
   board. They are larger than the strips on purpose (see Lights and RTD
   sequence).
+- The CAD has the front wing tether cables (26-AER-2300-14), from an eye
+  on each side of the nose to the outer endplate. IMG_2884 and IMG_2895
+  show a carabiner and a turnbuckle on each cable. The props put the
+  carabiner 0.14 m down the cable from the eye, and the turnbuckle from
+  0.17 m to 0.26 m.
+- The black telemetry antenna stands on a bracket on the outboard face of
+  the right rear wing swan neck, about 0.12 m behind the main hoop
+  (IMG_2858). It leans back 31 deg and is about 0.4 m long. Both numbers
+  come from the scale of the fuse box in the photo.
+- The 6-point harness lies 6 mm off the driver mesh, the autonomy
+  model's `driver.glb`. The shoulder straps run from the harness bar on
+  the main hoop (z = 0.555 m) over the shoulders, with a steel adjuster
+  on each. The lap straps run from the lower frame rails through the
+  sides of the seat. The anti-submarine straps run from the floor
+  through the seat pan. The six straps meet at a cam-lock buckle on the
+  belly.
+- The straps are black webbing with a yellow label, as in IMG_2854. The
+  label text is a pattern of bars, not the real brand text
+  (`belt_pixels` in `props.py`).
+- Orion has two front calipers (Brembo P2.34) on the uprights and one
+  inboard rear caliper on the differential. It has no brakes at the rear
+  corners. The brake lines follow that layout:
+  - Steel hard lines, 4.8 mm across, leave the two master cylinders
+    (Tilton 78-625). The front circuit splits at a tee on the floor. Its
+    lines run along the inside of the lower frame rails and up the front
+    hoop to a bulkhead fitting on each side. The rear circuit runs along
+    the right lower rail and up the rear frame to a bulkhead fitting.
+  - Braided hoses, 7.2 mm across, run from the bulkheads to the
+    calipers. Each front hose crosses over the upper wishbone to the top
+    of its caliper. The rear hose goes over the driven sprocket and down
+    behind it to the inlet fitting (5487K47) of the rear caliper.
+  - The hard lines and the rear hose are in `props.glb`, on the chassis.
+    The front hoses have `"part": "brake_fl"` and `"brake_fr"`. The mesh
+    of each binds to the groups of its upright and of the frame
+    (`lhr_orion_body`). Each vertex follows its nearest nodes. So the
+    caliper end moves with the upright, the frame end stays on the
+    frame, and the hose bends between them with the suspension and the
+    steering.
+- Orange HV cables, 17 mm across, connect the connectors that the rule
+  `hv_connectors` keeps:
+  - One runs from the HV plug on the rear step of the accumulator back
+    along its right side and up into the plug at the rear of the fuse box
+    (IMG_2858).
+  - One loops from the straight plug under the fuse box up to the DC
+    input on top of the inverter (Cascadia CM200DZ).
+  - Three phase cables, 15 mm across, run from the rear of the inverter
+    down the left side to the terminals on the EMRAX 228 (IMG_2866,
+    IMG_2882).
+- The photos show only parts of the brake and HV routes. The rest of
+  each route is our choice, clear of the parts. A script outside the repo
+  pushed each centre line 2 mm clear of the built parts of the round 9
+  build. Then it kept the fewest points that give the same curve to
+  1 mm. To move a cable, edit its `points` and check the clearance in the
+  game.
 
 The R3 dash export has no lid. The tray 26-BDY-1700-01-R3 is open toward
 the driver, and the lamps, the RTD switch and the e-stop stand 2 cm to 3 cm
@@ -1705,6 +1784,22 @@ the top and the front.
 The graph has 54 nodes and 97 tubes, 30.8 m in total. At 7,850 kg/m3 the
 tubes weigh 27.4 kg. That counts the coped ends twice. The whole CAD
 part, tabs included, is 28.0 kg.
+
+### Visual backlog
+
+These visual items are still out of the model. Gray chose to track them
+and not to build them now (2026-12-11). Each cost is our estimate of the
+work, with one Blender build and one check in the game.
+
+| Item | What it needs | Cost |
+| ---- | ------------- | ---- |
+| LV wire looms | No CAD source has them. Route each loom as a `tube` prop from the photos, with its connectors | 1 to 3 days or more, from how many looms show |
+| Coolant hoses | Tube props from the radiator and the pumps to the motor and the inverter, from the photos | Half a day |
+| Driver gear | A helmet, a suit and gloves on the driver mesh, as props or a new driver model | Half a day |
+| Remaining fasteners | 629 fasteners stay dropped: 288 on the accumulator case, 142 on the fuse box, 113 in the thermals, 46 in the steering, 24 on the inverter, 8 on the headrest and 8 on the LV battery. Add their assemblies to the `inside` regex of `visible_fasteners` | 1 hour. About 1.6 million CAD triangles, so the other parts get coarser |
+| Frame tab offsets | Eight frame tabs (`frame_tab_bodies` in `floating`) stand 5 mm to 11 mm off their tubes in the CAD. Ask for a corrected frame export, or move them in the build | 1 hour with a new export |
+| Chain links that move, option A | Four chain props that turn by part of a link pitch and jump back, so the links seem to move. Each turns up to 55 deg | Half a day to 1 day |
+| Chain links that move, option B | A texture of chain links on the chain UVs that scrolls with the chain speed. The material scroll works (see the round 8 checks in the game), but its speed is fixed, so a Lua controller must change the material speed | About 1 day |
 
 ## Cockpit
 
@@ -2033,6 +2128,8 @@ pivot, its node frame, its electrics value and its travel.
 | Pedal travel | 18 deg for the accelerator and 8 deg for the brake, assumptions | Not measured |
 | E-stop travel | 6 mm, an assumption | Not measured |
 | Chain | Still. Above 1.0 m/s, a texture of streaks along the chain | Moves with the sprockets |
+| Seat belts | On the autonomy driver mesh, with a pattern for the label text | The team's harness on the real driver |
+| Brake lines and HV cables | From the photos where they show, else a route of our choice clear of the parts | Not measured |
 
 ### Checks in the game
 
@@ -2115,6 +2212,14 @@ In round 7 on 2026-12-10, with `smallgrid` and the game UI hidden:
   moved between frames, so material version 1.5 supports it. The mod does
   not use it: the scroll speed does not follow the car, and its direction
   was not checked.
+- Round 9 (2026-12-11), against the round 8 build: the harness lay on
+  the driver with its yellow labels, and the orange HV cables, the
+  connectors under the fuse box, the antenna and the front tether
+  hardware showed. The phase cables and the rear hose are mostly hidden
+  behind the dampers, the frame and the driven sprocket.
+- At full lock to each side, the front hoses stayed on their calipers
+  and bent smoothly between the caliper and the front hoop.
+- The car rested, then drove to 8.7 m/s, with no error in the game log.
 
 Not checked yet: the sound of the buzzer.
 

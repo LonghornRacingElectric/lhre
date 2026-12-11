@@ -57,6 +57,13 @@
       "reason": "Accumulator and LV battery cells and carriers. They are inside closed cases and are about 30 % of the scene."
     },
     {
+      "id": "hv_connectors",
+      "match": {"chain": "MSDXL|Amphenol \\((HV Plug|HV Header|Straight Plug)\\)"},
+      "group": "body",
+      "detail": 0.1,
+      "reason": "The orange HV connectors: the MSD plug and receptacle (Amphenol MSDXL) and the HVSL plugs and headers under the fuse box, and the HV plug on the rear step of the accumulator. They show in the comp photos (IMG_2858), and mesh/props.json routes the HV cables to them. The electrical and acu rules would drop them."
+    },
+    {
       "id": "acu",
       "match": {"chain": "\\(ACU Assembly\\)"},
       "group": "drop",
@@ -227,10 +234,10 @@
     {
       "id": "visible_fasteners",
       "match": {"chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End",
-                "inside": "\\((Rear Wing Assembly With Airfoils|Mounting Rod 1 Assembly|Mounting Rod Assembly|Side Wing Assem|Control Arms|Front Bell Cranks|Rear Bell Crank Assembly|Front Anti Roll Bar|Rear Anti Roll Bar|Differential Assembly|Frame Assembly|Steering Wheel)\\)"},
+                "inside": "\\((Rear Wing Assembly With Airfoils|Mounting Rod 1 Assembly|Mounting Rod Assembly|Side Wing Assem|Control Arms|Front Bell Cranks|Rear Bell Crank Assembly|Front Anti Roll Bar|Rear Anti Roll Bar|Differential Assembly|Frame Assembly|Steering Wheel|Pedal Box Assembly)\\)"},
       "group": "@attached",
       "detail": 0.3,
-      "reason": "The fasteners and rod ends of the assemblies that show from outside: the wing mounts and stays, the suspension rod ends, the bell crank and anti-roll bar joints, the differential mounts, the frame tabs and the steering wheel. Without them the stays, push rods and links stand apart from their mounts. Each joins the group of the part it touches, so a rod end moves with its arm. The fasteners of closed cases (the accumulator, the fuse box, the LV battery, the inverter) stay dropped."
+      "reason": "The fasteners and rod ends of the assemblies that show from outside: the wing mounts and stays, the suspension rod ends, the bell crank and anti-roll bar joints, the differential mounts, the frame tabs, the steering wheel and the pedal box, which shows in the footwell. Without them the stays, push rods and links stand apart from their mounts. Each joins the group of the part it touches, so a rod end moves with its arm. The fasteners of closed cases (the accumulator, the fuse box, the LV battery, the inverter) stay dropped."
     },
     {
       "id": "fasteners",

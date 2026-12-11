@@ -579,7 +579,8 @@ def test_committed_dash_variant_and_cockpit_groups_load():
     ("Body 9 - Part", ["Body 9", "30315T570_316 SS TURNBUCKLE-2", "Fittings"], "body", None),
     ("Body 9 - Part", ["Body 9", "26-AER-2400-01 (30315T570_316 SS TURNBUCKLE)-1", "26-AER-2400 (Side Wing Assem)-2"],
      "side_wings", None),
-    ("Body 9 - Part", ["Body 9", "DL-HVSL1000022A1H8-Amphenol (HV Header)-1", "HV Connectors"], "drop", None),
+    ("Body 9 - Part", ["Body 9", "DL-HVSL1000022A1H8-Amphenol (HV Header)-1", "HV Connectors"], "body", None),
+    ("Body 9 - Part", ["Body 9", "Molex Micro-Fit (Header)-1", "LV Connectors"], "drop", None),
 ])
 def test_master_switches_and_rear_turnbuckles_survive_the_drop_rules(name, parents, group, target):
     from beamng.mesh.blend.__main__ import COCKPIT, RULES, TEMPLATE
