@@ -1138,6 +1138,8 @@ lists the panels.
 - A panel takes the faces of its materials with their centre in its box
   (vehicle frame, m) and their normal within `acos(min_dot)` of its
   normal. The first panel in the file that takes a face keeps it.
+- A panel with `yield` leaves the faces in its yield box to the later
+  panels that it names, if they take them.
 - A panel projects its faces along its view onto its artwork, at true
   size. `anchor_m` is the position of the top-left artwork pixel. A
   sloped panel, for example a front wing flap, gives its own `axes`.
@@ -1158,8 +1160,13 @@ lists the panels.
   At true size the artwork is 196 mm wide at the front edge and 371 mm
   wide at its back edge. The bottom of the model nose is 194 mm and
   392 mm wide at the same places.
-- The nose top comes first in `panels.json`, so it keeps the top
-  corners and the front face of the nose. The nose sides come before
+- The nose top comes first in `panels.json`, so it keeps the front face
+  of the nose and the top corners in front of x = 0.68 m. Behind that
+  point it yields the shoulder to the nose sides. The side vinyl wraps over
+  the shoulder onto the top face, as the white line does in comp photo
+  IMG_2858. The top artwork has no ink on the shoulder behind that point,
+  so none of it moves. The band ends in front of the white strip, the first
+  sticker on the top face. The nose sides come before
   the underside, so they keep the lower corners.
 - A face on no panel samples a clear square in the corner of the atlas,
   so it stays plain carbon.
@@ -1260,23 +1267,34 @@ Gray compared the first in-game screenshots with the comp photos on
 
 - Nose sides: the names end in front of the front damper, as in
   IMG_2858 and IMG_2886.
-- Side panels: the star is 0.51 m behind the front axle of the mesh (0.50 m
-  on the left), and its lowest point is 13 mm above the lower edge of the
-  body side. In IMG_2858 it is 0.53 m behind the axle and nearly touches
-  that edge. So the top row of logos shows in full below the top edge of
-  the side.
+- Side panels: the star is 0.56 m behind the front axle of the mesh (0.55 m
+  on the left). The top row of logos is close below the top edge of the
+  side, and the purple shape at the rear reaches the top corner of the
+  side, as in IMG_2858. A render from the solved camera of IMG_2858 puts
+  the logos and the star within 1 cm of the photo (see
+  [Photo-matched comparisons](#photo-matched-comparisons)).
 - Nose to side panel joint: the white line of the nose ends at the front
   end of the side panel's white line, and the purple band continues. The
   nose artwork has no line and no lower purple band behind that point.
   So each nose panel draws the side panel artwork under its own artwork
-  (an `under` edit). A second edit draws the side panel's line over the
-  nose's purple for the first 230 mm. The two lines meet in position and
+  (an `under` edit), where the side panel's anchor puts it. The side panel
+  artwork sits 51 mm further rearward than the place where the two white
+  lines meet, because the photo-matched view of IMG_2858 puts it there.
+  So a second `under` copy at the meeting place fills the 51 mm between
+  them. A third edit draws the side panel's line over the nose's purple
+  for the first 230 mm. The two lines meet in position and
   width. Their angles differ by 7 deg, because the artwork draws the nose
   line at 10.5 deg and the side panel line at 3.2 deg. The photos show
   about the same angles (IMG_2858, IMG_2884).
+- Nose sides: the artwork sits 48 mm higher than in the round 4 build.
+  The names, the front star and the orange at the front then agree with the
+  photo-matched view of IMG_2858 to 1 cm. The white line at the rear runs
+  onto the shoulder (see the nose top bullet in [UV1](#uv1)).
 - Nose sides and underside: the orange of the sides meets the orange of
-  the underside at the lower corners. The side artwork sits 25 mm lower
-  than before for this.
+  the underside at the lower corners, as in IMG_2861. The higher artwork
+  leaves the lower front corners clear, so two orange rectangles under the
+  artwork (`under` edits, in the artwork's orange `#cd5928`) fill them. In
+  a front view the side stars are about 2 cm higher than in IMG_2861.
 - Rear wing endplates: the outer artwork reaches the endplate edges (the
   `edges` fit). The names on the inside faces sit 30 mm from the bottom
   and rear edges, below the wing elements.
@@ -1316,10 +1334,8 @@ show.
 - With the game open, a new skin texture did not show until we deleted
   the cooked textures in `<userpath>/current/temp/vehicles/lhr_orion/`
   and spawned the car again.
-- A DAE copied back with `cp -p` keeps its old file time. The game then
-  uses the newer cooked `lhr_orion.cdae` in the same temp folder, and the
-  old mesh shows with the new skin. Run `touch` on the DAE, then spawn the
-  car again.
+- After you swap a DAE, refresh the cooked mesh as
+  [Generate the mod](#generate-the-mod) says.
 
 #### Photo-matched comparisons
 
@@ -1388,11 +1404,17 @@ How it works, and its limits:
 | `IMG_2895.json` | Nose top from the front, 27 mm lens | 6 | 30 px | Nose stickers. The wings can be off by up to 2 cm |
 | `IMG_2884.json` | Left nose close-up, 39 mm lens | 6 | 47 px | Not reliable. The nose was about 50 px off in the game |
 
-Results on 2026-12-10, for the build of commit 3f1deb04:
+Results on 2026-12-10, for the build of commit 3f1deb04 (round 4):
 
-- Side: the side panel artwork is 2 to 4 cm forward of the photo, against
-  the nose artwork and the body. That is at the limit of the method. Its
-  height agrees to 1 cm.
+- Side, game screenshot: the side panel artwork is 2 to 4 cm forward of
+  the photo, against the nose artwork and the body. Its height agrees to
+  1 cm.
+- Side, Blender render of the same UV1 from the solved camera, at the
+  photo's full resolution: the side panel artwork is 5 cm forward and 4 cm
+  low, and the nose artwork is 5 cm low. The render has no ride height or
+  screenshot scale error, so it is the better measure. The next build
+  moved the artwork to match it (see
+  [Placement from the photos](#placement-from-the-photos)).
 - Nose top: the strip, the Santander logo and the SAE box are within 1 cm
   of the photo.
 - Rear: "@ORION ON STRAVA" was 3 cm too low. It is now 30 mm higher.

@@ -89,6 +89,20 @@ def test_first_panel_in_spec_order_wins():
     assert owner.tolist() == [0]
 
 
+def test_a_panel_yields_the_faces_in_its_yield_box_to_the_panels_it_names():
+    spec = small_spec()
+    spec["panels"]["second"] = dict(spec["panels"]["side"])
+    spec["panels"]["side"]["yield"] = {"to": ["second"], "box": [[0.25, 0.55], [0, 1], [0, 1]]}
+    rear = left_triangle() - [0.6, 0, 0]
+    _, owner = livery.livery_uvs(np.vstack([left_triangle(), rear]), spec, "carbon")
+    # Inside the box the second panel takes the face. Outside it the first panel keeps it.
+    assert owner.tolist() == [1, 0]
+    # A face that the named panel does not select stays with the first panel.
+    spec["panels"]["second"]["normal"] = [0, -1, 0]
+    _, owner = livery.livery_uvs(left_triangle(), spec, "carbon")
+    assert owner.tolist() == [0]
+
+
 def test_custom_axes_are_normalised_and_a_canvas_moves_the_faces():
     panel = small_spec(axes=[[0, 2, 0], [0, 0, -3]])["panels"]["side"]
     u, v = livery.view_axes(panel)
@@ -471,6 +485,34 @@ def test_the_side_panel_artwork_continues_the_nose_artwork():
         # The panels' flat layouts differ by some millimetres from the side view near the joint.
         assert corner[0] == pytest.approx((mid[0] - nose[0]) * 1000, abs=15)
         assert corner[1] == pytest.approx((mid[1] - nose[1]) * 1000, abs=15)
+
+
+def test_side_artwork_follows_the_photo_matched_view_of_img_2858():
+    spec = livery.load_spec()
+    panels, edits = spec["panels"], spec["skins"]["orion_comp"]["edits"]
+    # The side vinyl wraps over the nose shoulder, so the top panel leaves the shoulder to the side panels. The
+    # band ends behind the white strip, the first sticker on the top face, so no top artwork moves.
+    rule = panels["nose_top"]["yield"]
+    assert set(rule["to"]) == {"nose_left", "nose_right"}
+    strip = next(e for e in edits["nose_top"] if e["op"] == "rect" and e["size_mm"][1] < 50)
+    strip_rear_x = panels["nose_top"]["anchor_m"][1] + (strip["centre_mm"][1] - strip["size_mm"][1] / 2) / 1000
+    assert 0.5 < rule["box"][0][1] < strip_rear_x
+    # The side panel artwork sits 51 mm further rearward against the nose artwork than where the white lines
+    # meet. A second copy at the meeting place fills the joint, under the first copy and the nose artwork.
+    for side, rearward in (("right", -1), ("left", 1)):
+        first, fill = edits[f"nose_{side}"][:2]
+        assert fill["under"] and fill["file"] == first["file"]
+        assert fill["centre_mm"][1] == first["centre_mm"][1]
+        assert rearward * (first["centre_mm"][0] - fill["centre_mm"][0]) == pytest.approx(51.0)
+    # The higher artwork leaves the lower front corners clear. An orange fill under the artwork keeps the side
+    # orange meeting the underside orange there, as in IMG_2861. It is the orange of the nose artwork.
+    art = np.asarray(Image.open(livery_art.ART_DIR / "NOSECONE_RIGHT.png").convert("RGBA")).reshape(-1, 4)
+    colours, counts = np.unique(art[art[:, 3] == 255, :3], axis=0, return_counts=True)
+    reddish = (colours[:, 0] > 150) & (colours[:, 1] < 130) & (colours[:, 2] < 80)
+    orange = "#{:02x}{:02x}{:02x}".format(*colours[np.argmax(counts * reddish)])
+    for side in ("right", "left"):
+        fills = [e for e in edits[f"nose_{side}"] if e["op"] == "rect" and e.get("under")]
+        assert len(fills) == 2 and all(e["fill"] == orange for e in fills)
 
 
 def test_comp_layout_follows_gray_s_review_of_the_photos():

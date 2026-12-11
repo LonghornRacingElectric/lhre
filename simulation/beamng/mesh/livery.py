@@ -70,6 +70,25 @@ def select_faces(centres, normals, panel):
     return inside & facing
 
 
+def yielded(centres, normals, spec, panel, material):
+    """Faces that a panel leaves to later panels: inside its "yield" box, and selected by a panel that it names.
+
+    The nose side vinyl wraps over the shoulder onto the top face of the nose cone. So the top panel leaves the
+    shoulder to the side panels, but only near the rear, where the top artwork has no ink at the edges.
+    """
+    rule = panel.get("yield")
+    if not rule:
+        return np.zeros(len(centres), dtype=bool)
+    box = np.asarray(rule["box"], dtype=float)
+    inside = np.all((centres >= box[:, 0]) & (centres <= box[:, 1]), axis=1)
+    others = np.zeros(len(centres), dtype=bool)
+    for name in rule["to"]:
+        other = spec["panels"][name]
+        if material in other.get("materials", spec["materials"]):
+            others |= select_faces(centres, normals, other)
+    return inside & others
+
+
 def _lscm(verts, faces):
     """Least squares conformal map (Levy et al. 2002) of one connected surface. Returns 2D vertex coordinates."""
     from scipy.sparse import coo_matrix
@@ -232,7 +251,8 @@ def livery_uvs(points, spec, material, placements=None, k=None):
     """UV1 of each triangle corner, and which panel took each face (-1 for none).
 
     points is (n, 3, 3) in the vehicle frame, all with the material target `material`. The first panel in spec
-    order that selects a face takes it. A panel with "materials" takes only faces of those targets.
+    order that selects a face takes it. A panel with "materials" takes only faces of those targets. A panel with
+    "yield" leaves some faces to the later panels that it names (see `yielded`).
     """
     if placements is None:
         placements, k = layout(spec)
@@ -245,7 +265,7 @@ def livery_uvs(points, spec, material, placements=None, k=None):
     for index, (name, panel) in enumerate(spec["panels"].items()):
         if material not in panel.get("materials", spec["materials"]):
             continue
-        chosen = select_faces(centres, normals, panel) & (owner < 0)
+        chosen = select_faces(centres, normals, panel) & (owner < 0) & ~yielded(centres, normals, spec, panel, material)
         if not chosen.any():
             continue
         place = placements[name]

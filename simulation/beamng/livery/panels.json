@@ -41,6 +41,26 @@
         0.866
       ],
       "min_dot": 0.45,
+      "yield": {
+        "to": [
+          "nose_left",
+          "nose_right"
+        ],
+        "box": [
+          [
+            -0.06,
+            0.68
+          ],
+          [
+            -0.3,
+            0.3
+          ],
+          [
+            0.0,
+            0.8
+          ]
+        ]
+      },
       "fit": "manual",
       "anchor_m": [
         -0.1835,
@@ -51,10 +71,10 @@
         "carbon_2s"
       ],
       "canvas_px": [
-        -165,
-        -105,
-        1217,
-        2774
+        -82,
+        -107,
+        1105,
+        2771
       ],
       "unwrap": true
     },
@@ -88,7 +108,7 @@
       "fit": "manual",
       "anchor_m": [
         -1.0119,
-        -0.5591
+        -0.6071
       ],
       "scale": 1.0,
       "materials": [
@@ -96,7 +116,7 @@
       ],
       "canvas_px": [
         0,
-        -28,
+        -33,
         3285,
         1574
       ],
@@ -132,7 +152,7 @@
       "fit": "manual",
       "anchor_m": [
         -0.1525,
-        -0.565
+        -0.613
       ],
       "scale": 1.0,
       "materials": [
@@ -140,7 +160,7 @@
       ],
       "canvas_px": [
         0,
-        -24,
+        -27,
         3284,
         1583
       ],
@@ -273,8 +293,8 @@
       "min_dot": 0.2,
       "fit": "manual",
       "anchor_m": [
-        -0.181,
-        -0.3988
+        -0.13,
+        -0.4468
       ],
       "scale": 1.0,
       "materials": [
@@ -282,7 +302,7 @@
       ],
       "canvas_px": [
         0,
-        -523,
+        -387,
         3233,
         1121
       ],
@@ -317,8 +337,8 @@
       "min_dot": 0.2,
       "fit": "manual",
       "anchor_m": [
-        -0.9733,
-        -0.3974
+        -1.0243,
+        -0.4454
       ],
       "scale": 1.0,
       "materials": [
@@ -326,7 +346,7 @@
       ],
       "canvas_px": [
         0,
-        -527,
+        -391,
         3231,
         1106
       ],
@@ -1241,6 +1261,15 @@
             "op": "image",
             "file": "MIDBODY_RIGHT.png",
             "centre_mm": [
+              -313.1,
+              361.3
+            ],
+            "under": true
+          },
+          {
+            "op": "image",
+            "file": "MIDBODY_RIGHT.png",
+            "centre_mm": [
               -262.1,
               361.3
             ],
@@ -1259,9 +1288,46 @@
               192.5,
               417.2
             ]
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              846.7,
+              469.2
+            ],
+            "size_mm": [
+              246.9,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": 15.0,
+            "under": true
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              1016.0,
+              409.6
+            ],
+            "size_mm": [
+              141.1,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": 30.0,
+            "under": true
           }
         ],
         "nose_left": [
+          {
+            "op": "image",
+            "file": "MIDBODY_LEFT.png",
+            "centre_mm": [
+              1464.3,
+              356.7
+            ],
+            "under": true
+          },
           {
             "op": "image",
             "file": "MIDBODY_LEFT.png",
@@ -1284,6 +1350,34 @@
               958.0,
               414.9
             ]
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              312.2,
+              451.6
+            ],
+            "size_mm": [
+              246.9,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": -15.0,
+            "under": true
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              142.9,
+              391.9
+            ],
+            "size_mm": [
+              141.1,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": -30.0,
+            "under": true
           }
         ]
       },
