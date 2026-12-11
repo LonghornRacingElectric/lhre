@@ -58,6 +58,10 @@ def parse_args(argv):
                         "here, or a line CSV in the same columns")
     p.add_argument("--laps", type=int, default=3, help="--ai-line only: laps to drive")
     p.add_argument("--speed-scale", type=float, default=1.0, help="--ai-line only: multiply the line's speeds")
+    p.add_argument("--grip", type=float,
+                   help="--ai-line only: give the line new point-mass speeds from BobSim's GGV with the tire grip "
+                        "scaled by this, for the grip of the BeamNG car. The base config on asphalt is about 1.0, "
+                        "road_grip is 0.623. Needs the GGV that python -m beamng.course.bobsim_lap writes")
     p.add_argument("--model", default=paths.VEHICLE)
     p.add_argument("--config", help="vehicle config. Default: base, or quick with --ai-line")
     args = p.parse_args(argv)
@@ -111,6 +115,12 @@ def ai_line(args, course):
         if not path.is_file():
             raise CourseError(f"{path} does not exist")
     line = course_line.read_line(path)
+    if args.grip is not None:
+        ggv = OUT / "ggv" / "ggv_3dof.csv"
+        if not ggv.is_file():
+            raise CourseError(f"--grip needs {ggv}. Run python -m beamng.course.bobsim_lap in the simulation "
+                              "container first")
+        line[:, 2] = course_line.grip_profile(line[:, :2], course_line.read_ggv(ggv), args.grip)
     line[:, 2] *= args.speed_scale
     return line, str(path), round(course_line.lap_time(line), 3)
 
@@ -175,7 +185,8 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         line = None
         if args.ai_line:
             line, source, line_s = ai_line(args, course)
-            summary["ai_line"] = {"source": source, "line_lap_time_s": line_s, "speed_scale": args.speed_scale}
+            summary["ai_line"] = {"source": source, "line_lap_time_s": line_s, "speed_scale": args.speed_scale,
+                                  "grip": args.grip}
     except (CourseError, course_areas.AreaError) as err:
         sys.stderr.write(f"python -m beamng.course: {err}\n")
         return 2

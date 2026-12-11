@@ -588,3 +588,63 @@ def test_the_ai_drives_the_fallback_line_until_the_laps_are_done(tmp_path, monke
     assert len(drive) == 1 and "noOfLaps = 2" in drive[0] and "queueLuaCommand" in drive[0]
     assert ".reset()" in game.codes[game.codes.index(drive[0]) - 1]
     assert "ai.setMode('disabled')" in game.codes[-1]
+
+
+# Grip-matched speeds
+
+
+GGV_ROWS = "speed_mps,ay_mps2,ax_accel_mps2,ax_brake_mps2,accel_feasible,brake_feasible\n" + "".join(
+    f"{v},{ay},{acc},{brk},1,1\n" for v, ay, acc, brk in
+    [(5, 0.0, 12.0, -20.0), (5, 18.0, 4.0, -8.0), (5, -18.0, 4.0, -8.0),
+     (30, 0.0, 6.0, -22.0), (30, 20.0, 2.0, -9.0), (30, -20.0, 2.0, -9.0)])
+
+
+def ggv_file(tmp_path):
+    path = tmp_path / "ggv.csv"
+    path.write_text(GGV_ROWS, encoding="utf-8")
+    return path
+
+
+def test_read_ggv_takes_the_lateral_limit_and_the_straight_line_limits(tmp_path):
+    assert line.read_ggv(ggv_file(tmp_path)).tolist() == [[5.0, 18.0, 12.0, -20.0], [30.0, 20.0, 6.0, -22.0]]
+
+
+def test_corner_speed_follows_the_square_root_of_the_grip(tmp_path):
+    ggv = np.array([[5.0, 20.0, 12.0, -20.0], [30.0, 20.0, 6.0, -22.0]])
+    t = np.linspace(0, 2 * math.pi, 300, endpoint=False)
+    circle = np.column_stack([20 * np.cos(t), 20 * np.sin(t)])
+    full = line.grip_profile(circle, ggv, 1.0)
+    low = line.grip_profile(circle, ggv, 0.64)
+    assert full == pytest.approx(np.full(300, math.sqrt(20.0 * 20)), rel=1e-3)
+    assert low == pytest.approx(0.8 * full, rel=1e-3)
+
+
+def test_less_grip_lowers_the_traction_limit_but_not_the_power_limit():
+    ggv = np.array([[5.0, 20.0, 12.0, -20.0], [30.0, 20.0, 6.0, -22.0]])
+    straight = np.column_stack([np.linspace(0, 2000, 2001), np.zeros(2001)])
+    straight = np.vstack([straight, straight[::-1][1:-1] + [0, 0.001]])   # a long thin loop
+    v = line.grip_profile(straight, ggv, 0.5, v_max=60.0)
+    ds = 1.0
+    gain = (v[1:400] ** 2 - v[:399] ** 2) / (2 * ds)
+    # From the slow hairpin the car accelerates at no more than half the 12 m/s^2 traction limit, and at 30 m/s at
+    # no more than the 6 m/s^2 power limit, not half of it.
+    assert gain.max() <= 6.0 + 1e-6 and v.max() > 30.0
+
+
+def test_grip_needs_the_ggv(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    code, _ = run([str(COTA), "--ai-line", "fallback", "--grip", "1.0", "--dry-run"])
+    assert code == 2 and "ggv_3dof.csv" in capsys.readouterr().err
+
+
+def test_grip_replaces_the_line_speeds(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    (tmp_path / "ggv").mkdir()
+    (tmp_path / "ggv" / "ggv_3dof.csv").write_text(GGV_ROWS, encoding="utf-8")
+    args = cli.parse_args([str(COTA), "--ai-line", "fallback", "--grip", "0.5"])
+    course = load_course(COTA)
+    slow, _, slow_s = cli.ai_line(args, course)
+    args.grip = 1.0
+    fast, _, fast_s = cli.ai_line(args, course)
+    assert np.allclose(slow[:, :2], fast[:, :2]) and slow_s > fast_s
+    assert slow[:, 2].max() < fast[:, 2].max()

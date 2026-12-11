@@ -131,6 +131,60 @@ def speed_profile(xy, ay_max=12.0, ax_max=8.0, brake_max=12.0, v_max=30.0):
     return v
 
 
+def read_ggv(path):
+    """The limits of a BobSim GGV CSV against speed: the most lateral acceleration, and the drive and brake
+    acceleration with no lateral acceleration, all in m/s^2."""
+    with Path(path).open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        raise CourseError(f"{path} has no GGV rows")
+    speeds = sorted({float(r["speed_mps"]) for r in rows})
+    out = []
+    for v in speeds:
+        slice_ = [r for r in rows if float(r["speed_mps"]) == v]
+        straight = min(slice_, key=lambda r: abs(float(r["ay_mps2"])))
+        out.append((v, max(abs(float(r["ay_mps2"])) for r in slice_), float(straight["ax_accel_mps2"]),
+                    float(straight["ax_brake_mps2"])))
+    return np.array(out)
+
+
+def grip_profile(xy, ggv, grip=1.0, v_max=40.0):
+    """Point-mass speeds in m/s around a closed line from GGV limits, with the tire grip scaled by grip. Lateral and
+    braking limits scale with the grip. Drive acceleration keeps the GGV's power limit and scales only its traction
+    limit, the most it reaches at any speed. A corner uses the friction ellipse of the two."""
+    speeds, ay, accel, brake = ggv.T
+    traction = grip * accel.max()
+
+    def lateral(v):
+        return grip * np.interp(v, speeds, ay)
+
+    def drive(v):
+        return min(float(np.interp(v, speeds, accel)), traction)
+
+    def braking(v):
+        return -grip * float(np.interp(v, speeds, brake))
+
+    k = np.abs(curvature(xy))
+    ds = np.hypot(*(np.roll(xy, -1, axis=0) - xy).T)
+    v = np.full(len(xy), v_max)
+    for _ in range(30):
+        v = np.minimum(v_max, np.sqrt(lateral(v) / np.maximum(k, 1e-9)))
+
+    def ellipse(i):
+        used = v[i] ** 2 * k[i] / max(float(lateral(v[i])), 1e-9)
+        return math.sqrt(max(0.0, 1.0 - min(1.0, used) ** 2))
+
+    n = len(v)
+    for _ in range(2):
+        for i in range(1, 2 * n):
+            j, p = i % n, (i - 1) % n
+            v[j] = min(v[j], math.sqrt(v[p] ** 2 + 2 * max(drive(v[p]), 0.0) * ellipse(p) * ds[p]))
+        for i in range(2 * n - 2, -1, -1):
+            j, q = i % n, (i + 1) % n
+            v[j] = min(v[j], math.sqrt(v[q] ** 2 + 2 * braking(v[q]) * ellipse(q) * ds[j]))
+    return v
+
+
 def line_rows(xy, speed):
     """Rows in the line file columns. dt_s is the time to the next point at the mean speed of the two."""
     ds = np.hypot(*(np.roll(xy, -1, axis=0) - xy).T)

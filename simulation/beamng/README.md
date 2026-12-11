@@ -912,6 +912,23 @@ when the AI puts it on the line, and the base config then waits for the
 RTD sequence again. `--speed-scale` multiplies the speeds. The output
 gives the line's own lap time and the game's lap times and hits.
 
+`--grip G` gives the line new speeds for the grip of the car in the game.
+It takes the limits of BobSim's GGV, scales the lateral, braking and
+traction limits by G, keeps the power limit, and runs a point-mass
+profile with a friction ellipse. Lateral acceleration goes with the
+square of the speed, so the corner speeds go with the square root of G.
+For the base config, G is about 1.0: the tire rig puts its Fy peak within
+3 % of PAC2002 on `ASPHALT` (see [Fit results](#fit-results)), and the
+paddock and the drag block of Hirochi Raceway use `ASPHALT`. The
+`road_grip` config is 0.623. Measure G again when the tires change.
+
+Point-mass lap times on BobSim's line, with the GGV of BobSim `eed0aba`:
+
+| Course | BobSim QSS | `--speed-scale 0.8` | `--grip 1.0` | `--grip 0.8` | `--grip 0.623` |
+| ------ | ---------- | ------------------- | ------------ | ------------ | -------------- |
+| FSG | 15.6 s | 19.5 s | 15.0 s | 16.7 s | 19.1 s |
+| COTA | 19.6 s | 24.5 s | 18.9 s | 21.0 s | 24.0 s |
+
 First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
 `cee27a77`:
 
