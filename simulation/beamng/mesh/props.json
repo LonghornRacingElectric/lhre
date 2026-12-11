@@ -23,7 +23,7 @@
     {
       "id": "brake_light_housing", "kind": "box", "material": "black",
       "centre": [-1.503, 0.0, 0.402], "size": [0.012, 0.22, 0.022],
-      "source": "IMG_2865 and IMG_2866: a red strip about 0.22 m wide that sits on the top rear frame member. The top of that tube is at x = -1.495 m, z = 0.3927 m, and the scene has only a 40 mm board (Brake Light.step) on it there. The strip sits on the tube, behind the board. Its bottom is 1.7 mm below the top of the tube, so that no gap shows between them."
+      "source": "IMG_2865 and IMG_2866: a red strip about 0.22 m wide that sits on the top rear frame member. The top of that tube is at x = -1.495 m, z = 0.3927 m. The April scene has a 40 mm board (Brake Light.step) there instead, which the rule brake_light_board drops. The strip sits on the tube, behind the two frame tabs that held the board. Its bottom is 1.7 mm below the top of the tube, so that no gap shows between them."
     },
     {
       "id": "brake_light_lens", "kind": "box", "material": "lamp_brake_strip",

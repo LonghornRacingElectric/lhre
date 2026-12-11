@@ -37,13 +37,19 @@ DOUBLE_SIDED = {"": {}, "_2s": {"doubleSided": True}}
 LAMPS = (
     ("lamp_tssi_green", "lhr_tssi_green", (0.1, 1.0, 0.2)),
     ("lamp_tssi_red", "lhr_tssi_red", (1.0, 0.05, 0.02)),
-    ("lamp_brake", "lhr_brake_light", (1.0, 0.02, 0.01)),
     ("lamp_brake_strip", "lhr_brake_light", (1.0, 0.02, 0.01)),
     ("lamp_bms", "lhr_lamp_bms", (1.0, 0.8, 0.05)),
     ("lamp_imd", "lhr_lamp_imd", (1.0, 0.35, 0.02)),
 )
+# At 60 frames per second a moving chain looks still or runs backward above about 0.9 m/s of car speed (its links
+# are 15.9 mm apart), so above 1 m/s the cockpit swaps the chain materials for one blurred material. It swaps back
+# below 0.8 m/s, so that the chain does not flicker at the limit.
+CHAIN_MATERIALS = ("chain_inner", "chain_outer")
+CHAIN_BLUR = "chain_blur"
+CHAIN_BLUR_ON_MPS = 1.0
+CHAIN_BLUR_OFF_MPS = 0.8
 # The outside lamps glow far past a real LED, so that they show in full sun. The dash lamps keep 20000 nits.
-LAMP_NITS = {"lamp_tssi_green": 200000, "lamp_tssi_red": 200000, "lamp_brake": 200000, "lamp_brake_strip": 200000}
+LAMP_NITS = {"lamp_tssi_green": 200000, "lamp_tssi_red": 200000, "lamp_brake_strip": 200000}
 # Light props that draw a lens flare round the outside lamps: electrics value, vehicle frame point, colour, the
 # nodes that carry it, the way it shines and the flare scale. The stock brake light flare is 0.06. The TSSI must
 # show from all sides, so it is a point light. A short range keeps the light on the lamp and off the bodywork:
@@ -159,6 +165,9 @@ def _glow_map(prefix):
                                            "on": f"{material(t, prefix)}{s}_on"}
             for t, e, _ in LAMPS for s in DOUBLE_SIDED}
     glow[SCREEN] = {"simpleFunction": {"lhr_lv": 1}, "off": f"{SCREEN}_off", "on": SCREEN}
+    glow.update({f"{material(t, prefix)}{s}": {"simpleFunction": {"lhr_chain_blur": 1}, "off": f"{material(t, prefix)}{s}",
+                                               "on": f"{material(CHAIN_BLUR, prefix)}{s}"}
+                 for t in CHAIN_MATERIALS for s in DOUBLE_SIDED})
     return glow
 
 
@@ -255,6 +264,8 @@ def part(car, nodes, beams, derived, with_meshes=True):
                        ["lhr_orion_cockpit/dash", {"name": "lhr_orion_dash"}],
                        ["lhr_orion_cockpit/spin", {"name": "lhr_orion_spin"}]],
         "lhr_orion_rtd": rtd_config(),
+        "lhr_orion_spin": {"motorName": "mainMotor", "leftWheel": "RL", "rightWheel": "RR",
+                           "chainBlurOnMps": CHAIN_BLUR_ON_MPS, "chainBlurOffMps": CHAIN_BLUR_OFF_MPS},
         "lhr_orion_dash": clean(dash_config(car, derived)),
         "glowMap": _glow_map(s["material_prefix"]),
     }
@@ -296,6 +307,11 @@ def materials_json():
                                                           "emissiveIntensityNits": LAMP_NITS.get(target, 20000),
                                                           "emissiveMap": f"/{GLOW_MAP}", "metallicFactor": 0.0,
                                                           "roughnessFactor": 0.3}, **DOUBLE_SIDED[suffix])
+    for suffix in DOUBLE_SIDED:
+        # A moving chain smears its steel inner links and brass outer links into one dull band.
+        entry(f"{material(CHAIN_BLUR, prefix)}{suffix}", {"baseColorFactor": [0.33, 0.29, 0.13, 1.0],
+                                                          "metallicFactor": 0.6, "roughnessFactor": 0.85},
+              **DOUBLE_SIDED[suffix])
     entry(SCREEN, {"baseColorFactor": [0.09, 0.09, 0.09, 1.0], "emissive": True, "emissiveFactor": [1, 1, 1],
                    "emissiveIntensityNits": 750, "emissiveMap": f"@{SCREEN}", "metallicFactor": 0.5,
                    "roughnessFactor": 0.1}, castShadows=False)

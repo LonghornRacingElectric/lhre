@@ -128,11 +128,17 @@
       "reason": "Damper body, spring and preload nut of each Ohlins TTX25."
     },
     {
+      "id": "brake_light_board",
+      "match": {"chain": "^Brake Light-1$"},
+      "group": "drop",
+      "reason": "The 40 mm brake light board of the April scene. On the comp car the brake light strip (mesh/props.json) is in its place, and the board stood 48 mm above the strip. Gray approved its removal on 2026-12-10."
+    },
+    {
       "id": "lamps",
-      "match": {"chain": "^(Roll Hoop Light|Brake Light)-1$"},
+      "match": {"chain": "^Roll Hoop Light-1$"},
       "group": "lamps",
       "detail": 1.0,
-      "reason": "The roll hoop light (the TSSI) and the brake light. They are in the cockpit DAE so that the cockpit part switches their lamp materials. The rule comes before the fasteners and electrical rules, which would drop parts of their boards."
+      "reason": "The roll hoop light (the TSSI). It is in the cockpit DAE so that the cockpit part switches its lamp materials. The rule comes before the fasteners and electrical rules, which would drop parts of its board."
     },
     {
       "id": "anim_key_lv",
@@ -189,6 +195,13 @@
       "group": "anim_halfshaft_right",
       "detail": 1.0,
       "reason": "The right half-shaft."
+    },
+    {
+      "id": "chain",
+      "match": {"name": "^(Inner|Outer) Link-\\d+ - Part( 2)?$"},
+      "group": "chain",
+      "detail": 1.0,
+      "reason": "The 52 links of the drive chain. They stay still. Their own group and materials let the cockpit show a blurred chain above 1 m/s."
     },
     {
       "id": "master_switches",
@@ -366,6 +379,8 @@
       "white": {"from": "comp photo IMG_2882", "base_color": [0.8, 0.8, 0.8, 1.0], "metallic": 0.0, "roughness": 0.5},
       "copper": {"from": "Copper", "base_color": [0.8392, 0.4667, 0.3686, 1.0], "metallic": 1.0, "roughness": 0.4221},
       "gold": {"from": "Gold Type", "base_color": [0.5176, 0.4118, 0.0, 1.0], "metallic": 1.0, "roughness": 0.35},
+      "chain_inner": {"base_color": [0.2039, 0.2081, 0.2081, 1.0], "metallic": 1.0, "roughness": 0.4},
+      "chain_outer": {"base_color": [0.5176, 0.4118, 0.0, 1.0], "metallic": 1.0, "roughness": 0.35},
       "orange": {
         "from": "Orange Plastic",
         "base_color": [0.4699, 0.1831, 0.0, 1.0],
@@ -439,6 +454,18 @@
       "accents": ["red", "orange", "yellow", "green", "blue"]
     },
     "by_object": [
+      {
+        "id": "chain_inner_links",
+        "match": {"name": "^Inner Link-\\d+ - Part( 2)?$"},
+        "target": "chain_inner",
+        "reason": "The inner links of the chain, Steel Type in the scene. A material of their own lets the cockpit swap it for the blurred chain."
+      },
+      {
+        "id": "chain_outer_links",
+        "match": {"name": "^Outer Link-\\d+ - Part( 2)?$"},
+        "target": "chain_outer",
+        "reason": "The outer links of the chain, Brushed Brass (gold) in the scene. A material of their own, as for the inner links."
+      },
       {
         "id": "jacking_point",
         "match": {"name": "^26-PTN-3210-02 \\(Jacking Point\\)-1 - Part$"},

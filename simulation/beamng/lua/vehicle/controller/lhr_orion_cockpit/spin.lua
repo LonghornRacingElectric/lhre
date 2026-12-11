@@ -1,5 +1,6 @@
 -- Turn angles for the drivetrain props: the motor shaft with the drive sprocket, the driven sprocket with the
 -- differential, and the two half-shafts. A prop turns by its electrics value in degrees, so each angle wraps at 360.
+-- Also lhr_chain_blur, which swaps the still chain for a blurred one when the rear wheels roll fast.
 local M = {}
 M.type = "auxiliary"
 
@@ -9,6 +10,7 @@ local cfg = {}
 local motor = nil
 local rear = {}
 local angles = {motor = 0, diff = 0, left = 0, right = 0}
+local blur = false
 
 local function find()
   motor = motor or powertrain.getDevice(cfg.motorName or "mainMotor")
@@ -42,10 +44,20 @@ local function updateGFX(dt)
   ev.lhr_spin_diff = angles.diff
   ev.lhr_spin_left = angles.left
   ev.lhr_spin_right = angles.right
+  -- The rear wheels roll at about the car speed. The two limits keep the swap from flickering.
+  local radius = rear.left and rear.left.radius or 0.2
+  local speed = math.abs(0.5 * (left + right)) * radius
+  if blur and speed < (cfg.chainBlurOffMps or 0.8) then
+    blur = false
+  elseif not blur and speed > (cfg.chainBlurOnMps or 1.0) then
+    blur = true
+  end
+  ev.lhr_chain_blur = blur and 1 or 0
 end
 
 local function reset()
   angles.motor, angles.diff, angles.left, angles.right = 0, 0, 0, 0
+  blur = false
 end
 
 local function init(jbeamData)
@@ -55,7 +67,7 @@ local function init(jbeamData)
 end
 
 local function getState()
-  return {motor = angles.motor, diff = angles.diff, left = angles.left, right = angles.right,
+  return {motor = angles.motor, diff = angles.diff, left = angles.left, right = angles.right, blur = blur,
           hasMotor = motor ~= nil, hasWheels = rear.left ~= nil and rear.right ~= nil}
 end
 

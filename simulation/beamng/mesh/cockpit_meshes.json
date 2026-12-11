@@ -106,6 +106,13 @@
       "source": "anim_halfshaft_right.glb",
       "mesh": "lhr_orion_halfshaft_right",
       "prop": "halfshaft_right"
+    },
+    {
+      "source": "chain.glb",
+      "mesh": "lhr_orion_chain",
+      "groups": [
+        "lhr_orion_chassis"
+      ]
     }
   ],
   "frames": {

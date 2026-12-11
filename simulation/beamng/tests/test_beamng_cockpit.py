@@ -323,6 +323,23 @@ def test_animation_values_come_from_the_game_or_the_cockpit_lua(part):
     assert ["lhr_orion_cockpit/spin", {"name": "lhr_orion_spin"}] in part["controller"]
 
 
+def test_chain_swaps_to_one_blurred_material_above_its_speed(part):
+    mats = json.loads(C.materials_json())
+    prefix = C.spec()["material_prefix"]
+    for target in C.CHAIN_MATERIALS:
+        for suffix in C.DOUBLE_SIDED:
+            glow = part["glowMap"][f"{prefix}_mat_{target}{suffix}"]
+            assert glow == {"simpleFunction": {"lhr_chain_blur": 1}, "off": f"{prefix}_mat_{target}{suffix}",
+                            "on": f"{prefix}_mat_{C.CHAIN_BLUR}{suffix}"}
+            assert glow["on"] in mats
+    spin = part["lhr_orion_spin"]
+    assert spin["chainBlurOffMps"] < spin["chainBlurOnMps"] == C.CHAIN_BLUR_ON_MPS
+    lua = (LUA / "spin.lua").read_text(encoding="utf-8")
+    assert "ev.lhr_chain_blur = " in lua and "cfg.chainBlurOnMps" in lua and "cfg.chainBlurOffMps" in lua
+    chain = next(m for m in C.spec()["meshes"] if m["source"] == "chain.glb")
+    assert "prop" not in chain and chain["groups"] == ["lhr_orion_chassis"], "the chain geometry stays still"
+
+
 def test_prop_mesh_is_written_about_its_pivot(tmp_path):
     column = {"point_m": [-0.3, 0.0, 0.5], "axis": [-0.6, 0.0, 0.8]}
     tip = np.array(column["point_m"]) + 0.1 * np.array(column["axis"])
@@ -546,8 +563,10 @@ def test_outside_lamps_glow_for_daylight_and_draw_flares_on_main_hoop_and_rear_f
     from beamng.generator import build as b
     from beamng.generator.jbeam_doc import pos
     doc = json.loads(C.materials_json())
-    for target in ("lamp_tssi_green", "lamp_tssi_red", "lamp_brake", "lamp_brake_strip"):
+    for target in ("lamp_tssi_green", "lamp_tssi_red", "lamp_brake_strip"):
         assert doc[f"{C.material(target)}_on"]["Stages"][0]["emissiveIntensityNits"] >= 100000
+    # The board of the April scene, with lamp_brake, is dropped. The strip is the only brake lamp.
+    assert "lamp_brake" not in {t for t, _, _ in C.LAMPS}
     assert doc[f"{C.material('lamp_bms')}_on"]["Stages"][0]["emissiveIntensityNits"] == 20000
     glow = C._glow_map(C.spec()["material_prefix"])
     assert glow[C.material("lamp_brake_strip")]["simpleFunction"] == {"lhr_brake_light": 1}

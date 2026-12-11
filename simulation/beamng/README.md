@@ -1507,10 +1507,13 @@ writes them to `props.glb`, and the blend run does this in each run.
 cockpit DAE holds the mesh `lhr_orion_props`.
 
 - The brake light is a strip 0.22 m wide on the top rear frame member, as
-  in comp photos IMG_2865 and IMG_2866. The scene has only a 40 mm board.
-  The lens is the lamp `lamp_brake_strip`, which the brake light lights.
-  The strip sits behind the board, with its bottom 1.7 mm below the top
-  of the tube (z = 0.3927 m), so no gap shows between them.
+  in comp photos IMG_2865 and IMG_2866. The lens is the lamp
+  `lamp_brake_strip`, which the brake light lights. The strip sits on the
+  tube, behind the two frame tabs at x = -1.495 m. Its bottom is 1.7 mm
+  below the top of the tube (z = 0.3927 m), so no gap shows between them.
+- The April scene has a 40 mm brake light board in the place of the strip.
+  It stood 48 mm above the strip, and the comp photos do not show it. The
+  rule `brake_light_board` drops it.
 - Two steel tethers cross from the rear wing endplate brackets to the
   turnbuckles on the opposite top rear frame members (IMG_2876). The rule
   `rear_tethers` keeps the two turnbuckles, which the fasteners rule
@@ -1804,10 +1807,17 @@ pivot, its node frame, its electrics value and its travel.
   angle in degrees, from 0 to 360. A prop turns 1 deg for each unit.
 - The keys are OFF in the CAD, with the paddle vertical. In IMG_2903, OFF
   is at the top and ON is toward the front of the car.
-- The chain does not move. Its links are 15.9 mm apart. At 60 frames per
-  second, a chain speed above about 0.5 m/s moves the chain more than
-  half a link in each frame. A moving chain then looks still or runs
-  backward, as wheels do in a film. The car is at about 0.9 m/s then.
+- The chain geometry does not move. Its links are 15.9 mm apart. At 60
+  frames per second, a chain speed above about 0.5 m/s moves the chain
+  more than half a link in each frame. A moving chain then looks still or
+  runs backward, as wheels do in a film. The car is at about 0.9 m/s then.
+- So the chain shows motion blur instead. The rule `chain` puts the 52
+  links in the cockpit mesh `lhr_orion_chain`, with the materials
+  `chain_inner` (steel) and `chain_outer` (brass). `spin.lua` sets
+  `lhr_chain_blur` to 1 when the rear wheels roll faster than 1.0 m/s,
+  and to 0 below 0.8 m/s. The two limits stop the chain from flickering.
+  The glow map then swaps both chain materials for one dull, rough
+  material, `chain_blur`.
 
 ### Cockpit approximations
 
@@ -1821,7 +1831,7 @@ pivot, its node frame, its electrics value and its travel.
 | Dash colours | Black body, red e-stop cap, yellow e-stop base, metal switch, from IMG_2882 | The exports have only default greys |
 | Pedal travel | 18 deg for the accelerator and 8 deg for the brake, assumptions | Not measured |
 | E-stop travel | 6 mm, an assumption | Not measured |
-| Chain | Still | Moves with the sprockets |
+| Chain | Still. Above 1.0 m/s, one blurred material | Moves with the sprockets |
 
 ### Checks in the game
 

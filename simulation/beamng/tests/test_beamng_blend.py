@@ -588,6 +588,21 @@ def test_rules_with_decimate_false_keep_their_objects_whole(tmp_path):
         load(tmp_path, data)
 
 
+@pytest.mark.parametrize("name,parent,group,target", [
+    ("Brake Light_PCB.step-1 - Part", "Brake Light-1", "drop", None),
+    ("Roll Hoop Light_PCB - Part", "Roll Hoop Light-1", "lamps", None),
+    ("Inner Link-7 - Part 2", "Inner Link-7", "chain", "chain_inner"),
+    ("Outer Link-26 - Part", "Outer Link-26", "chain", "chain_outer"),
+])
+def test_committed_rules_drop_the_old_brake_light_board_and_give_the_chain_its_own_materials(name, parent, group,
+                                                                                            target):
+    rules = R.load_rules(RULES, committed_templates())
+    obj = {"name": name, "parents": [parent, "_26-PTN-3000 (Drivetrain Assembly)-1"], "materials": ["Steel Type"]}
+    assert R.classify(obj, rules).group == group
+    if target:
+        assert R.object_targets(obj, {}, rules) == [(target, "object")]
+
+
 def test_committed_rules_keep_the_frame_and_the_tires_whole():
     rules = {r.id: r for r in R.load_rules(RULES, committed_templates()).rules}
     assert not rules["frame"].decimate and not rules["tire"].decimate and rules["rim"].decimate
