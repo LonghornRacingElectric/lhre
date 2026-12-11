@@ -798,8 +798,41 @@ stock `cones` (`--cone-model cones`). The game engine extension
 course or `--clear` deletes them. `--measure-s` reports the frame rate,
 the simulated time against real time, and how far the cones moved.
 
-The extension also scores the run and shows it at the top left of the
-screen:
+| Area on `hirochi_raceway` | Size | Surface | Fits at 3 m clearance |
+| ------------------------- | ---- | ------- | --------------------- |
+| `paddock`: concrete paddock east of the pit lane | 10,800 m2 in a 158 m x 115 m box. 7,600 m2 is 3 m clear | z 24.99 m to 25.10 m, slope 0.2 % | FSG (186 cones), FSI |
+| `drag_block`: asphalt staging block at the start of the drag strip | 18,000 m2 in a 265 m x 120 m box. 12,600 m2 is 3 m clear | z 52.00 m to 52.02 m, flat | FSI. Not FSG. COTA only at 1 m clearance |
+
+The drag block has a building, gazebos, fences and bollards on its west
+half. Its 115 keep-outs hold the course away from them. The level has no
+flat paved area for COTA (about 175 m x 75 m) at 3 m clearance.
+
+Checks on BeamNG.tech, 2026-12-11, stepped at 100 graphics steps per
+second with 2000 Hz physics:
+
+- FSG on `paddock` (186 cones), FSI on `drag_block` and `paddock` (158
+  cones) and COTA on `drag_block` at 1 m clearance (207 cones) spawn with
+  no misses, all on the paved surface. A course takes 22 s to 29 s to
+  place, because each cone is a vehicle.
+- Physics cones are fast enough, so the tool has no static cones. With
+  the frame limit off, the game steps at 3.7 times real time with no
+  cones, 2.3 times with 93 cones and 1.6 times with 186 cones. With the
+  default 100 frames per second limit, 186 `lhr_fsae_cone` cones run at
+  real time. 186 stock `cones` ran at 0.92 to 0.99 times real time in two
+  runs, so they cost more.
+- The cones rest without drift for 20 s. A cone lifted 1 m falls back to
+  the ground, and a cone dropped on Orion stays on top of the car.
+
+`course/data/cota_lot_e_2026_12_08.yaml` is the 12/08 COTA Lot E course.
+Nobody surveyed it. It is inferred from the GNSS paths of drive days 99
+and 100. The comments at the top of the file say how it was made, what it
+leaves out, and where it is on the ground. It is in the fssim format, so
+`import_world.py --format fssim` makes a Gazebo world from it. Add
+`--allow-out-of-envelope`: the course has a 3.1 m turn radius and a
+2.9 m clear width, below the FSAE limits that the importer checks.
+
+The game engine extension `course.lua` also scores the run and shows it
+at the top left of the screen:
 
 - A cone counts as hit once it moves more than 0.1 m from where it
   settled or tips more than 30 deg, as an FSAE cone down or out. Each
@@ -883,47 +916,26 @@ First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
 `cee27a77`:
 
 - BobSim's QSS lap is 15.6 s on FSG (302 m) and 19.6 s on COTA (395 m).
-  Its transient lap did not converge. Treat these as invalid for now:
-  the aero map clamps at its corner for our car (see
-  [BobSim](../docs/bobsim.md)).
+  Treat these as invalid for now: the aero map clamps at its corner for
+  our car (see [BobSim](../docs/bobsim.md)).
+- The clamp is not what makes these laps fast. At the clamp the car has
+  304 N of downforce at 15 m/s, inside the map's 163 N to 351 N. A
+  point-mass lap on BobSim's line with the GGV gives 15.1 s on FSG. With
+  the grip held at its 9.3 m/s value, so with no gain from aero, it gives
+  15.5 s. The tires set the pace: the GGV has 2.0 g to 2.3 g lateral and
+  2.2 g to 2.9 g braking. At the road grip scale of 0.623, the same lap
+  takes 19.1 s on FSG and 24.0 s on COTA.
+- Its transient lap stops at 1.4 s on FSG, at the first right-hander
+  (21.8 m radius) at 20.4 m/s. There the speed controller asks the front
+  tires for 1,400 N of braking each on top of nearly full cornering. The
+  3 DOF model has no wheel spin states. It solves the wheel slips
+  algebraically, so it raises an error when a torque is more than the tire
+  can take, instead of locking the wheel.
 - On BeamNG.drive, the AI on BobSim's FSG line at full speed reached
   21.9 m/s, hit 13 cones, had 1 instability event and finished no lap in
   150 s. Try `--speed-scale` or the fallback line next.
 - The fallback line gives 26.3 s on FSG and 33.5 s on COTA. We did not
   run it in the game yet.
-
-| Area on `hirochi_raceway` | Size | Surface | Fits at 3 m clearance |
-| ------------------------- | ---- | ------- | --------------------- |
-| `paddock`: concrete paddock east of the pit lane | 10,800 m2 in a 158 m x 115 m box. 7,600 m2 is 3 m clear | z 24.99 m to 25.10 m, slope 0.2 % | FSG (186 cones), FSI |
-| `drag_block`: asphalt staging block at the start of the drag strip | 18,000 m2 in a 265 m x 120 m box. 12,600 m2 is 3 m clear | z 52.00 m to 52.02 m, flat | FSI. Not FSG. COTA only at 1 m clearance |
-
-The drag block has a building, gazebos, fences and bollards on its west
-half. Its 115 keep-outs hold the course away from them. The level has no
-flat paved area for COTA (about 175 m x 75 m) at 3 m clearance.
-
-Checks on BeamNG.tech, 2026-12-11, stepped at 100 graphics steps per
-second with 2000 Hz physics:
-
-- FSG on `paddock` (186 cones), FSI on `drag_block` and `paddock` (158
-  cones) and COTA on `drag_block` at 1 m clearance (207 cones) spawn with
-  no misses, all on the paved surface. A course takes 22 s to 29 s to
-  place, because each cone is a vehicle.
-- Physics cones are fast enough, so the tool has no static cones. With
-  the frame limit off, the game steps at 3.7 times real time with no
-  cones, 2.3 times with 93 cones and 1.6 times with 186 cones. With the
-  default 100 frames per second limit, 186 `lhr_fsae_cone` cones run at
-  real time. 186 stock `cones` ran at 0.92 to 0.99 times real time in two
-  runs, so they cost more.
-- The cones rest without drift for 20 s. A cone lifted 1 m falls back to
-  the ground, and a cone dropped on Orion stays on top of the car.
-
-`course/data/cota_lot_e_2026_12_08.yaml` is the 12/08 COTA Lot E course.
-Nobody surveyed it. It is inferred from the GNSS paths of drive days 99
-and 100. The comments at the top of the file say how it was made, what it
-leaves out, and where it is on the ground. It is in the fssim format, so
-`import_world.py --format fssim` makes a Gazebo world from it. Add
-`--allow-out-of-envelope`: the course has a 3.1 m turn radius and a
-2.9 m clear width, below the FSAE limits that the importer checks.
 
 ## Tire rig
 
