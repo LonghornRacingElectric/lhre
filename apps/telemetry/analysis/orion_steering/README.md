@@ -1,0 +1,167 @@
+# Orion steering decode
+
+This package turns Orion's logged steering column angle into a continuous,
+zeroed column angle in degrees. Positive is left (counterclockwise from the
+driver's seat), and 0 is straight ahead. Use it to read the steering in any
+Orion run in the telemetry database.
+
+- [`steering.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/steering.py):
+  the forward model, the unwrap and the zero and ratio fit.
+- [`cli.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/cli.py):
+  reads a CSV export and writes the unwrapped angle.
+- [`steering_test.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/steering_test.py):
+  hermetic tests on synthetic traces.
+
+## The signal
+
+The database column is `dynamics.steer_col_angle`. On the CAN bus it is
+`STEERING_COLUMN.steering_column_angle`: a signed 16-bit field with
+0.004 deg per count (see the [CAN matrix](../../../../docs/can-matrix.md)).
+The logger stores it at 20 Hz.
+
+## Why the logged value is garbled
+
+The VCU reads a single-turn sensor (0.5-4.5 V for one turn) and computes a
+firmware angle with the
+[`SteeringParams`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/App/config/params.hpp)
+values. Orion's firmware used the same values. The +72.53 deg wrap edge that
+they give is within 0.05 deg of the edge in the logged data. Three things
+garble the value:
+
+1. **Sensor-turn wrap.** The firmware wraps the sensor fraction above
+   `wrap_above` (0.8). The firmware angle jumps by one sensor turn,
+   230 / 0.62 = 370.97 deg. The logged value jumps between +72.53 deg and
+   -80.79 deg there.
+2. **int16 wrap.** Orion's VCU wrote the angle to the 16-bit field without a
+   clamp. Values past +/-131.072 deg wrap by 262.144 deg.
+3. **Clamp code.** When the sensor is outside 0.5-4.5 V, the firmware clamps
+   the sensor fraction to 0. The logger then stores exactly -115.416 deg. The
+   sensor's own wrap point is about 9 deg left of straight ahead on Orion. So
+   the clamp code shows on most passes through the centre, and it fills long
+   stretches while parked.
+
+On Orion the straight-ahead angle logs as about -125 deg, close to the int16
+wrap. One drive day can hold several hundred wraps. Rounding each step to the
+nearest 262.144 deg fails, because it does not know the sensor-turn wrap.
+
+## How it decodes
+
+`theta` is the firmware angle without the sensor-turn wrap. It moves
+continuously with the column. The forward model (`logged_from_theta`) maps
+`theta` to the logged value. Each logged value has two or three candidate
+`theta` values in one sensor turn. They are 108.8 deg or 262.1 deg apart.
+
+`unwrap` picks one candidate per sample by continuity. It finds the path with
+the smallest sum of squared steps. A sample whose candidates are all far
+from the path is left out as a glitch. Clamp samples have no candidates. The
+output keeps a `margin` per sample: the extra cost to choose another
+candidate there. A margin below about 5 means that the choice is unsure.
+
+`column_angle` subtracts the zero and scales to column degrees. It assumes
+that one sensor turn is one column turn (360 deg).
+
+## Zero and ratio (optional)
+
+`fit_reference` fits the zero, the steering ratio, an understeer gradient
+and a lag against a yaw-rate reference. The model is:
+
+```
+theta = theta0 + b1 * atan(L * r / v) + b2 * v * r
+```
+
+`L` is the wheelbase, `r` the yaw rate and `v` the speed. The model assumes
+that the tyres grip. Pass `use=` to leave slides out. A GoPro gyro or the GPS
+course rate can give `r`.
+
+Results on 12/08/2026 at COTA:
+
+| Drive day | Reference | Straight ahead logs as | Ratio | Median residual |
+| --------- | --------- | ---------------------- | ----- | --------------- |
+| 93 | GoPro gyro | -124.8 deg | 4.76 | 5.5 deg |
+| 99 | GPS course rate (13.8 m GPS accuracy that day) | -125.5 deg | 4.13 | 12.6 deg |
+| 100 | GPS course rate | -125.1 deg | 4.66 | 6.8 deg |
+
+The residuals are in column degrees, on samples with grip. Full lock showed
+at about +/-122 column deg, symmetric about the zero.
+[`vehicle/vehicle.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/vehicle.yml)
+gives a ratio of 4.10 on centre (rack travel per turn and steering arm). The
+fitted ratio is 14% to 16% higher on the two days with good GPS. The fit
+cannot separate the ratio well from the understeer term.
+
+On day 93 the unwrap and the reference disagreed by more than 54 deg in
+short stretches. The GoPro footage showed the driver countersteering in
+slides there, so the unwrap was right. The unwrap uses no reference for
+that reason.
+
+`ORION_THETA0_DEG` (246.2 deg) is the day 93 zero. It is valid while nobody
+moves the sensor on the column.
+
+## Run it
+
+Export one drive day from the Orion database. Ask the telemetry lead for
+database access. `car_id` 5 is Orion.
+
+```bash
+psql --csv -d orion -c "
+  SELECT p.time AS time_ms, d.steer_col_angle, d.gps_speed AS gps_speed_kn
+  FROM dynamics d
+  JOIN packet p USING (packet_id)
+  JOIN drive_day dd ON d.packet_id BETWEEN dd.packet_start AND dd.packet_end
+  WHERE dd.day_id = 93 AND dd.car_id = 5
+  ORDER BY p.time" > day93.csv
+```
+
+Add your own connection options. The query reads one drive day only.
+
+Then unwrap it:
+
+```bash
+bazel run //apps/telemetry/analysis/orion_steering:steer_unwrap -- $PWD/day93.csv $PWD/day93_steer.csv
+```
+
+Without Bazel, run it with numpy installed:
+
+```bash
+cd apps/telemetry/analysis
+python -m orion_steering.cli day93.csv day93_steer.csv
+```
+
+Input columns are `time_ms` and `steer_col_angle`. Optional columns are
+`speed_mps` or `gps_speed_kn`, and `yaw_rate_rad_s` (+ = left). Add `--fit` to
+fit the zero against the yaw rate and use it. Otherwise the CLI uses
+`ORION_THETA0_DEG`.
+
+The output has `time_ms`, `steer_col_angle`, `theta_deg`, `column_deg`,
+`status` and `margin`. `status` is `ok`, `clamp`, `glitch` or `missing`.
+`theta_deg` and `column_deg` are empty unless `status` is `ok`.
+
+## Limits
+
+- **Fast sweeps.** One step can be up to about 54 deg per sample
+  (1080 deg/s). A sustained sweep above about 35 deg per sample (700 deg/s)
+  can make it skip samples and choose the other candidate.
+  `test_faster_sweeps_can_pick_the_other_branch` pins this limit.
+- **Long clamp runs.** Continuity does not carry over a clamp run of several
+  seconds, which is common while parked. After the run, the tracker takes the
+  candidate nearest the last angle, and the margin is small. If the column
+  moved more than about 54 deg during the run, that choice may be wrong until
+  the next pass through a unique region. Check those stretches against a
+  reference.
+- **Glitches near the true angle.** A glitch within about 25 deg of the true
+  angle looks like real motion and stays in the output.
+- **Firmware.** The model uses the `SteeringParams` values above. Change the
+  constants in `steering.py` if Orion's VCU firmware or its sensor changes.
+- **Zero.** Refit the zero after any work that moves the sensor on the column.
+
+## Tests
+
+```bash
+bazel test //apps/telemetry/analysis/orion_steering:steering_test
+```
+
+The tests make seeded synthetic traces, pass them through the forward model,
+and check that the unwrap recovers them to 0.01 deg. They cover lock-to-lock
+drives with the clamp code at every pass of the sensor's wrap point, fast
+steps and sweeps, clamp runs, wraps at full lock, glitches and a long parked
+clamp run. They also check that the fit recovers a known zero, ratio and lag,
+and that the CLI round-trips a CSV file.
