@@ -53,7 +53,7 @@ LIGHT_RANGE_M = {"all": 0.4, "rearward": 1.0}
 LIGHTS = (
     ("lhr_tssi_green", (-0.985, 0.0, 1.057), (40, 255, 60), ("f21c", "f19l", "f19r"), "all", 0.6),
     ("lhr_tssi_red", (-1.023, 0.0, 1.057), (255, 25, 10), ("f21c", "f19l", "f19r"), "all", 0.6),
-    *(("lhr_brake_light", (-1.52, y, 0.452), (255, 15, 5), ("f27l", "f27r", "f26l"), "rearward", 0.35)
+    *(("lhr_brake_light", (-1.52, y, 0.402), (255, 15, 5), ("f27l", "f27r", "f26l"), "rearward", 0.35)
       for y in (-0.07, 0.0, 0.07)),
 )
 KEYS = (

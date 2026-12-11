@@ -1367,6 +1367,8 @@ cockpit DAE holds the mesh `lhr_orion_props`.
 - The brake light is a strip 0.22 m wide on the top rear frame member, as
   in comp photos IMG_2865 and IMG_2866. The scene has only a 40 mm board.
   The lens is the lamp `lamp_brake_strip`, which the brake light lights.
+  The strip sits behind the board, with its bottom 1.7 mm below the top
+  of the tube (z = 0.3927 m), so no gap shows between them.
 - Two steel tethers cross from the rear wing endplate brackets to the
   turnbuckles on the opposite top rear frame members (IMG_2876). The rule
   `rear_tethers` keeps the two turnbuckles, which the fasteners rule
@@ -1376,6 +1378,9 @@ cockpit DAE holds the mesh `lhr_orion_props`.
   rule `master_switches` keeps the two Hella switches, the MSD and the HV
   test jacks. They are under LV Connectors and HV Connectors, so the
   electrical rule dropped them.
+- Each ring lies flat on the box face, 1 mm out from a plane fitted to
+  ray hits round the switch. The flange of each switch stands 0.6 mm to
+  0.9 mm out of that plane.
 - Two glow blocks cover the green and the red LED strips of the TSSI
   board. They are larger than the strips on purpose (see Lights and RTD
   sequence).

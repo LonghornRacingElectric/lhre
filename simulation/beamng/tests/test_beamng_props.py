@@ -85,3 +85,30 @@ def test_tssi_glow_blocks_sit_on_the_board_faces_and_switch_with_the_tssi():
     assert rear - 0.001 < x_span(red)[1] < rear, "on the rear face"
     for block in (green, red):
         assert block["size"][1] <= 0.096 and block["centre"][1] == 0.0
+
+
+def test_brake_strip_sits_on_the_top_rear_frame_member():
+    # The top of the tube is at x = -1.495 m, z = 0.3927 m in the scene. The board on it has its rear face there.
+    by_id = {p["id"]: p for p in props.load_spec()["props"]}
+    housing, lens = by_id["brake_light_housing"], by_id["brake_light_lens"]
+    bottom = housing["centre"][2] - housing["size"][2] / 2
+    assert 0.3927 - 0.003 < bottom < 0.3927, "seated on the tube, not above it"
+    assert x_span(housing)[1] == pytest.approx(-1.497, abs=0.002), "against the board"
+    assert lens["centre"][2] == housing["centre"][2]
+    lights = [point for value, point, *_ in C.LIGHTS if value == "lhr_brake_light"]
+    assert lights and all(p[2] == housing["centre"][2] for p in lights)
+
+
+def test_master_switch_rings_lie_flush_on_the_fuse_box_face_round_their_keys():
+    # Each key turns about a point on the right face of the fuse box. That face was fitted to ray hits round the
+    # switch. The flange of each switch stands 0.6 mm to 0.9 mm out of it, so a ring 1 mm out lies on the flange.
+    keys = C.spec()["animations"]
+    normal = np.asarray(C.spec()["frames"]["fuse_box"]["axis"], dtype=float)
+    normal /= np.linalg.norm(normal)
+    by_id = {p["id"]: p for p in props.load_spec()["props"]}
+    for ring, key in (("lv_master_ring", "key_lv"), ("ts_master_ring", "key_ts")):
+        r = by_id[ring]
+        off = np.asarray(r["centre"]) - keys[key]["point_m"]
+        assert np.asarray(r["normal"]) / np.linalg.norm(r["normal"]) == pytest.approx(normal, abs=1e-3)
+        assert off @ normal == pytest.approx(0.001, abs=0.0002), ring
+        assert np.linalg.norm(off - (off @ normal) * normal) < 0.001, ring

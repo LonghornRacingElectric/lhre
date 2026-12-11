@@ -22,12 +22,12 @@
     },
     {
       "id": "brake_light_housing", "kind": "box", "material": "black",
-      "centre": [-1.503, 0.0, 0.452], "size": [0.012, 0.22, 0.022],
-      "source": "IMG_2865 and IMG_2866: a red strip about 0.22 m wide on the top rear frame member, 0.43 m above the ground. The scene has only a 40 mm board (Brake Light.step) at x = -1.497 m, z = 0.40 m to 0.46 m. The strip covers it."
+      "centre": [-1.503, 0.0, 0.402], "size": [0.012, 0.22, 0.022],
+      "source": "IMG_2865 and IMG_2866: a red strip about 0.22 m wide that sits on the top rear frame member. The top of that tube is at x = -1.495 m, z = 0.3927 m, and the scene has only a 40 mm board (Brake Light.step) on it there. The strip sits on the tube, behind the board. Its bottom is 1.7 mm below the top of the tube, so that no gap shows between them."
     },
     {
       "id": "brake_light_lens", "kind": "box", "material": "lamp_brake_strip",
-      "centre": [-1.5095, 0.0, 0.452], "size": [0.002, 0.205, 0.012],
+      "centre": [-1.5095, 0.0, 0.402], "size": [0.002, 0.205, 0.012],
       "source": "The lit face of the strip, toward the rear. The cockpit lights it with the brake light."
     },
     {
@@ -42,12 +42,12 @@
     },
     {
       "id": "lv_master_ring", "kind": "ring", "material": "ring_red",
-      "centre": [-1.1785, -0.3420, 0.580], "normal": [-0.193, -0.981, 0.0], "inner_m": 0.014, "outer_m": 0.029,
-      "source": "IMG_2903: a red ring with OFF and ON round the GLV master switch (LV) on the fuse box, the rear one of the two Hella switches (master switch assembly-2)."
+      "centre": [-1.1713, -0.3051, 0.5764], "normal": [-0.1959, -0.9754, 0.1011], "inner_m": 0.014, "outer_m": 0.029,
+      "source": "IMG_2903: a red ring with OFF and ON round the GLV master switch (LV) on the fuse box, the rear one of the two Hella switches (master switch assembly-2). Rays from the ring meet the flange of the switch 0.6 mm to 0.9 mm above the fitted plane of the box face, so the ring lies 1 mm above that plane."
     },
     {
       "id": "ts_master_ring", "kind": "ring", "material": "ring_orange",
-      "centre": [-1.115, -0.3550, 0.588], "normal": [-0.193, -0.981, 0.0], "inner_m": 0.014, "outer_m": 0.029,
+      "centre": [-1.1077, -0.3174, 0.5842], "normal": [-0.1959, -0.9754, 0.1011], "inner_m": 0.014, "outer_m": 0.029,
       "source": "IMG_2903: an orange ring round the TS master switch (TS), the front Hella switch (master switch assembly-1)."
     }
   ]
