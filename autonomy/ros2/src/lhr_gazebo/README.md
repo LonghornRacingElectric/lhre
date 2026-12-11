@@ -278,6 +278,20 @@ LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
+## Detector implementation
+
+`detector_impl:=python` remains the default. Select `detector_impl:=cpp` to run
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
+Both implementations use the same node name, parameters, topics and quality of service (QoS).
+The switch applies to both cloud sources in `perception:=lidar`.
+`perception:=sim` starts no detector.
+
+```bash
+ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=cpp
+```
+
+The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
+
 ## LiDAR coordinates
 
 The LiDAR sits where vehicle YAML puts it: the 11/8 study's design mount,

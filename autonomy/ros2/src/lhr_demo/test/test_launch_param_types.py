@@ -14,6 +14,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.utilities import evaluate_parameters
 from lhr_control.pursuit_node import PurePursuit
 from lhr_mission_manager.mission_manager_node import MissionManager
+from lhr_perception.lidar_cone_detector import LidarConeDetector
 from lhr_sensor_sim.inertial_sim_node import InertialSim
 from lhr_sensor_sim.sensor_sim_node import SensorSim
 from lhr_sim_kinematic.sim_node import SimKinematic
@@ -267,3 +268,63 @@ def test_skidpad_is_refused_and_pointed_at_gazebo(arg):
     # figure eight's rings and the mission would never get a layout.
     with pytest.raises(ValueError, match='Gazebo stack only'):
         _launch(**{arg: 'skidpad'})
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl, package, executable', [
+    (None, 'lhr_perception', 'lidar_cone_detector'),
+    ('python', 'lhr_perception', 'lidar_cone_detector'),
+    ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
+def test_detector_switch_preserves_contract(perception, impl, package, executable):
+    overrides = {'detector_impl': impl} if impl else {}
+    context, nodes = _launch(perception=perception, **overrides)
+    (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert _exe(context, node) == executable
+    assert perform_substitutions(
+        context, normalize_to_list_of_substitutions(node.node_package)) == package
+    assert node.condition.evaluate(context) is (perception == 'lidar')
+    assert not node._Node__remappings
+    py_context, py_nodes = _launch(perception=perception, detector_impl='python')
+    (python,) = [n for n in py_nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('impl', ['python', 'cpp'])
+@pytest.mark.parametrize('override', [False, True])
+def test_detector_defaults_and_typed_overrides(impl, override):
+    expected = {
+        'use_sim_time': True, 'max_range': 20.0, 'classify_sides': False,
+        'stack_window_sec': 0.5, 'min_cluster_points': 3, 'ground_z_min': 0.05,
+    }
+    overrides = {}
+    if override:
+        expected.update(use_sim_time=False, max_range=30.0, classify_sides=True,
+                        stack_window_sec=1.0, min_cluster_points=2, ground_z_min=0.15)
+        overrides = {
+            'use_sim_time': 'false', 'max_range_m': '30', 'lidar_classify_sides': 'true',
+            'stack_window_sec': '1', 'min_cluster_points': '2', 'ground_z_min': '0.15',
+        }
+    context, nodes = _launch(perception='lidar', detector_impl=impl, **overrides)
+    (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
+    params = evaluate_parameters(context, node._Node__parameters)[0]
+    assert params == expected
+    for name, value in expected.items():
+        assert type(params[name]) is type(value)
+    reached = _start(LidarConeDetector, params, expected)
+    assert reached == expected
+
+
+def test_detector_switch_rejects_unknown_implementation():
+    path = Path(__file__).parents[1] / 'launch/mvs_demo.launch.py'
+    spec = importlib.util.spec_from_file_location('mvs_detector_choices', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    (argument,) = [a for a in module.generate_launch_description().entities
+                   if isinstance(a, DeclareLaunchArgument) and a.name == 'detector_impl']
+    assert argument.choices == ['python', 'cpp']
+    assert argument.default_value[0].text == 'python'
+    context = LaunchContext()
+    context.launch_configurations['detector_impl'] = 'rust'
+    with pytest.raises(RuntimeError, match='detector_impl'):
+        argument.execute(context)
