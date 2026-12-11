@@ -152,7 +152,7 @@ TEST_F(CriticalTxTest, NoCriticalBusSendsNothingAndKeepsRunning) {
   EXPECT_TRUE(b_.vcu_critical.sent().empty());
   // Telemetry still runs, and the supervisor keeps feeding the watchdog.
   EXPECT_GT(b_.vcu_data.sent().size(), 0u);
-  EXPECT_GT(app->watchdog_refreshes(), 0u);
+  EXPECT_GT(b_.watchdog.refresh_count(), 0u);
 }
 
 }  // namespace
