@@ -72,9 +72,10 @@ container.
    as `spring_tables` next to `spring_table`, is taken as a new field and
    passes. Each shock must include `spring_table` and `free_length_m`.
    If either key is absent, the check reports `missing_key` with the full
-   path of the required key. For each shock damper it
-   calls BobSim's public `common.damper_curves.resolve_damper_curve` and
-   reports BobSim's error as `bobsim_rejects`.
+   path of the required key. The check uses BobSim to resolve each shock's
+   damper curves and reports its errors as `bobsim_rejects`. With corner
+   damper support, a candidate can add `damper_by_side` with a `left` and
+   `right` curve. Keep one shared `damper` or `damper_table` for that axle.
 4. BobSim loads `vehicle.yml`.
 5. A `draft` or `candidate` bundle can hold `assumed`, `guessed` and
    `unavailable` entries. The check lists them. A pass ends with
