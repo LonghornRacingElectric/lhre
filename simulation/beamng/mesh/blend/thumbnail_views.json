@@ -1,34 +1,90 @@
 {
-  "why": "The vehicle selector tiles: a front three-quarter view of the car on a plain grey backdrop. Eye and target are in the vehicle frame (x forward from the front axle, y left, z up, m). 800 x 448 px is the size of the stock tiles. sun is the elevation and the azimuth in deg (azimuth from +x toward +y) and the strength in W/m^2.",
+  "why": "The vehicle selector tiles, made to look like the stock tiles (for example vehicles/pickup/default.jpg in the game content). A stock tile is an 800 x 448 px JPEG of the car from the front right and a little above, 50 px from the left and the right edge, on a dark blue-grey studio backdrop with a light band at the horizon and a soft floor shadow. camera sets the view direction in the vehicle frame (x forward from the front axle, y left, z up, m). The command keeps the direction and moves the camera until the car of each config is margin_px from each side edge and centred. lens is in mm on Blender's 36 mm sensor. sun is the elevation and the azimuth in deg (azimuth from +x toward +y) and the strength in W/m^2. The backdrop colours are 0-255 sRGB values measured on five stock tiles. knots_px is the distance below the horizon row.",
   "size": [
     800,
     448
   ],
+  "camera": {
+    "eye": [
+      1.55,
+      -3.28,
+      1.0
+    ],
+    "target": [
+      -0.75,
+      0.0,
+      0.45
+    ],
+    "lens": 40,
+    "fill_w": 0.0
+  },
+  "margin_px": 50,
   "world": [
     0.78,
     0.79,
     0.81
   ],
-  "world_strength": 0.7,
-  "views": {
-    "default": {
-      "eye": [
-        3.0,
-        2.3,
-        1.2
-      ],
-      "target": [
-        -0.45,
-        0.0,
-        0.3
-      ],
-      "lens": 30,
-      "fill_w": 0.0
-    }
-  },
+  "world_strength": 0.8,
   "sun": [
-    50,
-    70,
+    55,
+    -20,
     3.0
-  ]
+  ],
+  "view_transform": "Standard",
+  "backdrop": {
+    "top_rgb": [
+      58,
+      58,
+      70
+    ],
+    "knots_px": [
+      -40,
+      -15,
+      0,
+      10,
+      25,
+      80,
+      300
+    ],
+    "knots_rgb": [
+      [
+        69,
+        69,
+        81
+      ],
+      [
+        75,
+        75,
+        87
+      ],
+      [
+        88,
+        87,
+        101
+      ],
+      [
+        70,
+        70,
+        82
+      ],
+      [
+        60,
+        60,
+        72
+      ],
+      [
+        66,
+        66,
+        76
+      ],
+      [
+        69,
+        69,
+        79
+      ]
+    ],
+    "vignette": 40,
+    "vignette_centre": 0.4
+  },
+  "jpeg_quality": 90
 }

@@ -953,15 +953,37 @@ made from it stay outside the repo. Do not commit them.
 does all four steps. Run it from `simulation/`.
 
 `python -m beamng.mesh.blend thumbnail --out <scratch folder> --mod <mod root> --blender <blender.exe>`
-renders the vehicle selector tiles. Blender imports the part GLBs of the
-run into an empty scene, so the tiles show the meshes of the game. The
-command writes `default.png` and one PNG for each `.pc` config of the
-mod. The camera is in `mesh/blend/thumbnail_views.json`. Generate the mod
-first, and run the command again after you add a config. The tiles stay
-out of git.
+renders the vehicle selector tiles in the style of the stock tiles. Run it
+from `simulation/`. Generate the mod first: the command reads the configs,
+the jbeam slots and the skin textures from the mod. Run it again after you
+add a config. The tiles stay out of git.
 
-These renders have no livery and the same parts for every config. For
-tiles that show each config as the game draws it, use the game:
+- Each `.pc` config gets a tile with its own skin and its own parts. The
+  default config of `info.json` also gives `default.jpg`. Configs that
+  look the same share one render. Now `base`, `quick` and `road_grip` show
+  the competition skin. `unveiling` adds the side wings. `plain_carbon`
+  has no skin and no side wings.
+- Blender imports the part GLBs of the run, so the tiles show the meshes
+  of the game. The skin uses the UV1 of the mesh build (`mesh/livery.py`)
+  and the skin textures of the mod. So the livery is at the same place as
+  in the game.
+- The tiles match the stock tiles, for example `vehicles/pickup/default.jpg`
+  in the game content. A tile is an 800 x 448 px JPEG. It shows the car
+  from the front right and a little above, 50 px from each side edge. The
+  backdrop is a dark blue-grey studio with a light band at the horizon.
+  Its colours are measured on five stock tiles. A Cycles shadow catcher
+  floor gives the soft shadow under the car.
+- `mesh/blend/thumbnail_views.json` holds the camera direction, the
+  margin, the lights and the backdrop. The command keeps the direction and
+  moves the camera until each car is 50 px from the side edges and centred.
+- The command writes `<config>.jpg` in `<scratch folder>/thumbnails/` and
+  in the mod. The game shows `<config>.png` in place of `<config>.jpg` when
+  both exist. So the command deletes a PNG tile of the same name.
+- `--config <name> ...` renders only those configs.
+- Blender must have 10 GB of free RAM (`--min-free-gb`).
+
+The game can also make the tiles. These tiles show the level behind the
+car:
 
 ```text
 python -m beamng.thumbnails --mod <mod root>
@@ -972,7 +994,8 @@ It loads `smallgrid`, spawns each `.pc` config of the mod and moves it to
 orbit camera to a front three-quarter view 3.3 m from the car and copies a
 screenshot to `<config>.png`. The default config of `info.json` also gives
 `default.png`. `--config <name>` takes only that config. The game must
-run with the MCP server on, and the game lock applies.
+run with the MCP server on, and the game lock applies. The game shows
+these PNG tiles in place of the JPEG tiles of the Blender command.
 
 #### Source: the April scene plus 5 parts from SVN
 

@@ -11,13 +11,10 @@ from beamng.mesh.blend.__main__ import (
     EXTRACT,
     RULES,
     TEMPLATE,
-    THUMBNAIL,
     VEHICLE,
     blender_command,
-    install_thumbnails,
     main,
     part_files,
-    thumbnail_cameras,
 )
 
 TARGETS = {
@@ -623,27 +620,6 @@ def test_write_spec_falls_back_to_the_template_glb_for_a_missing_driver(tmp_path
 def test_repo_template_marks_only_the_driver_as_a_fallback():
     template = json.loads((Path(R.__file__).resolve().parents[1] / "meshes.json").read_text(encoding="utf-8"))
     assert [m["source"] for m in template["meshes"] if m.get("fallback")] == ["driver.glb"]
-
-
-def test_thumbnail_views_are_stock_tile_size_in_the_vehicle_frame():
-    views = json.loads(THUMBNAIL.read_text(encoding="utf-8"))
-    spec = thumbnail_cameras(views)
-    assert spec["size"] == [800, 448] and spec["scene_offset"] == [0.0, 0.0, 0.0] and "why" not in spec
-    view = spec["views"]["default"]
-    assert view["eye"][0] > 0 and view["eye"][1] > 0, "a front three-quarter view from the left"
-
-
-def test_thumbnails_go_to_the_model_and_every_config(tmp_path):
-    folder = tmp_path / "vehicles" / "lhr_orion"
-    folder.mkdir(parents=True)
-    for pc in ("base.pc", "quick.pc"):
-        (folder / pc).write_text("{}", encoding="utf-8")
-    png = tmp_path / "default.png"
-    png.write_bytes(b"\x89PNG")
-    assert install_thumbnails(png, tmp_path) == ["default", "base", "quick"]
-    assert (folder / "quick.png").read_bytes() == b"\x89PNG"
-    with pytest.raises(SystemExit, match="Generate the mod first"):
-        install_thumbnails(png, tmp_path / "nothing")
 
 
 def test_thumbnail_renders_the_part_glbs_but_not_the_screen(tmp_path):

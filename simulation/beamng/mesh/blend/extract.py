@@ -28,6 +28,7 @@ def blender_args():
     p.add_argument("--cameras", type=Path, help="closeup mode: JSON of named views in the vehicle frame")
     p.add_argument("--hide-chain", help="closeup mode: hide the objects whose name or parent chain matches this regex")
     p.add_argument("--engine", choices=["eevee", "workbench", "cycles"], default="eevee", help="closeup mode renderer")
+    p.add_argument("--livery", type=Path, help="closeup mode: UV1 of the livery faces, from beamng.mesh.blend.thumbnail")
     return p.parse_args(argv)
 
 
@@ -396,12 +397,126 @@ def render(args):
 
 
 def render_engine(name):
-    items = {e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}
+    # Blender 5 lists only EEVEE in the static enum, though Cycles and Workbench work. So try each name.
+    r = bpy.context.scene.render
     for ident in {"eevee": ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"), "workbench": ("BLENDER_WORKBENCH",),
                   "cycles": ("CYCLES",)}[name]:
-        if ident in items:
+        try:
+            r.engine = ident
             return ident
-    raise SystemExit(f"this Blender has no {name} renderer: {sorted(items)}")
+        except TypeError:
+            continue
+    raise SystemExit(f"this Blender has no {name} renderer")
+
+
+def base_name(name):
+    # Each imported GLB brings its own copy of a material, so Blender names the copies carbon.001 and so on.
+    import re
+    return re.sub(r"\.\d{3}$", "", name)
+
+
+def livery_layers(path):
+    """UV1 on the livery faces, and a skin layer on the livery materials. Returns a function that shows a skin.
+
+    The UV1 file has the corners and UV1 of each livery face of each part GLB, as the mesh build gives them. Each
+    Blender face takes the UV1 of the face with the nearest centre, and each corner the UV of the nearest corner.
+    """
+    from mathutils import kdtree
+    data = np.load(path)
+    targets = {str(m) for m in data["materials"]}
+    clear = data["clear"].astype(np.float32)
+    misses, done = 0, set()
+    for obj in bpy.context.scene.objects:
+        slots = [i for i, s in enumerate(obj.material_slots) if s.material and base_name(s.material.name) in targets]
+        if obj.type != "MESH" or not slots or obj.data.name in done:
+            continue
+        done.add(obj.data.name)
+        me = obj.data
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        m = np.array(obj.matrix_world)
+        co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+        loops = np.empty(len(me.loops), dtype=np.int64)
+        me.loops.foreach_get("vertex_index", loops)
+        start, total, mat = (np.empty(len(me.polygons), dtype=np.int64) for _ in range(3))
+        me.polygons.foreach_get("loop_start", start)
+        me.polygons.foreach_get("loop_total", total)
+        me.polygons.foreach_get("material_index", mat)
+        uv = np.tile(clear, (len(me.loops), 1))
+        want = (total == 3) & np.isin(mat, slots)
+        key = f"corners__{obj.get('lhr_source')}"
+        if want.any() and key in data:
+            ref, ref_uv = data[key].astype(float), data[key.replace("corners__", "uv__")]
+            tree = kdtree.KDTree(len(ref))
+            for i, c in enumerate(ref.mean(axis=1)):
+                tree.insert(c, i)
+            tree.balance()
+            li = start[want][:, None] + np.arange(3)
+            corners = co[loops[li]]
+            found = [tree.find(c) for c in corners.mean(axis=1)]
+            index = np.array([f[1] for f in found])
+            ok = np.array([f[2] for f in found]) < 1e-4
+            near = np.linalg.norm(corners[:, :, None, :] - ref[index][:, None, :, :], axis=-1).argmin(axis=2)
+            uv[li[ok]] = np.take_along_axis(ref_uv[index], near[..., None], axis=1)[ok]
+            misses += int((~ok).sum())
+        render = [layer.active_render for layer in me.uv_layers]
+        me.uv_layers.new(name="UV1").data.foreach_set("uv", uv.ravel())
+        for layer, active in zip(me.uv_layers, render, strict=False):
+            layer.active_render = active
+    log(f"UV1 on {len(done)} meshes, {misses} livery faces without a match")
+    layers, images = [], {}
+    for mat in bpy.data.materials:
+        if base_name(mat.name) not in targets or not mat.use_nodes:
+            continue
+        nt = mat.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        base = bsdf.inputs["Base Color"]
+        uvmap = nt.nodes.new("ShaderNodeUVMap")
+        uvmap.uv_map = "UV1"
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.extension = "CLIP"
+        on = nt.nodes.new("ShaderNodeValue")
+        fac = nt.nodes.new("ShaderNodeMath")
+        fac.operation = "MULTIPLY"
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        sockets = {s.identifier: s for s in mix.inputs}
+        if base.is_linked:
+            nt.links.new(base.links[0].from_socket, sockets["A_Color"])
+        else:
+            sockets["A_Color"].default_value = base.default_value
+        nt.links.new(uvmap.outputs["UV"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Alpha"], fac.inputs[0])
+        nt.links.new(on.outputs[0], fac.inputs[1])
+        nt.links.new(fac.outputs[0], sockets["Factor_Float"])
+        nt.links.new(tex.outputs["Color"], sockets["B_Color"])
+        nt.links.new(next(s for s in mix.outputs if s.identifier == "Result_Color"), base)
+        layers.append((tex, on))
+
+    def show(skin):
+        # skin is the RGBA atlas of one skin, or None for plain carbon.
+        if skin and skin not in images:
+            images[skin] = bpy.data.images.load(skin)
+            images[skin].alpha_mode = "STRAIGHT"
+        for tex, on in layers:
+            tex.image = images.get(skin)
+            on.outputs[0].default_value = 1.0 if skin else 0.0
+    return show
+
+
+def shadow_floor(scene):
+    """A floor under the lowest visible mesh that shows only the shadows on it (Cycles)."""
+    from mathutils import Vector
+    lowest = min((obj.matrix_world @ Vector(c)).z for obj in scene.objects
+                 if obj.type == "MESH" and not obj.hide_render for c in obj.bound_box)
+    me = bpy.data.meshes.new("lhr_shadow_floor")
+    me.from_pydata([(-30, -30, lowest), (30, -30, lowest), (30, 30, lowest), (-30, 30, lowest)], [], [(0, 1, 2, 3)])
+    floor = bpy.data.objects.new("lhr_shadow_floor", me)
+    floor.is_shadow_catcher = True
+    scene.collection.objects.link(floor)
+    return floor
 
 
 def closeup(args):
@@ -456,12 +571,21 @@ def closeup(args):
         towards = Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)))
         sun.rotation_euler = towards.to_track_quat("Z", "Y").to_euler()
         scene.collection.objects.link(sun)
+    if "view_transform" in spec:
+        scene.view_settings.view_transform = spec["view_transform"]
+    if spec.get("transparent"):
+        # The vehicle selector tiles go on a backdrop later. The render keeps the car and its shadow on the floor.
+        r.film_transparent = True
+        r.image_settings.color_mode = "RGBA"
+        shadow_floor(scene)
+    show_skin = livery_layers(args.livery) if args.livery else None
     cam = bpy.data.objects.new("lhr_closeup_cam", bpy.data.cameras.new("lhr_closeup_cam"))
     scene.collection.objects.link(cam)
     scene.camera = cam
     fill = bpy.data.objects.new("lhr_closeup_fill", bpy.data.lights.new("lhr_closeup_fill", "AREA"))
     scene.collection.objects.link(fill)
     fill.data.size = 0.6
+    hidden = {obj.name: obj.hide_render for obj in scene.objects}
     outdir = args.renders or args.out / "renders"
     outdir.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -481,6 +605,12 @@ def closeup(args):
         # A soft light just above the camera, so the black cockpit parts show their shape.
         fill.matrix_world = Matrix.Translation(Vector((eye + [0, 0, 0.25]).tolist())) @ rot
         fill.data.energy = v.get("fill_w", 40.0)
+        # A config without a part leaves out the meshes of that part's GLBs, for example the side wings.
+        drop = set(v.get("hide_sources", []))
+        for obj in scene.objects:
+            obj.hide_render = hidden.get(obj.name, False) or obj.get("lhr_source") in drop
+        if show_skin:
+            show_skin(v.get("skin"))
         path = outdir / f"{spec.get('prefix', '')}{name}.png"
         r.filepath = str(path)
         bpy.ops.render.render(write_still=True)
@@ -1001,6 +1131,9 @@ def import_scene(paths, zup=False):
     for path in paths:
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(path))
+        for obj in set(bpy.data.objects) - before:
+            # closeup mode hides the GLBs of a part by this name, and finds the UV1 of their faces by it.
+            obj["lhr_source"] = Path(path).stem
         if zup:
             # The importer turns glTF's Y-up into Z-up. The build writes Z-up files, so turn them back.
             for obj in set(bpy.data.objects) - before:

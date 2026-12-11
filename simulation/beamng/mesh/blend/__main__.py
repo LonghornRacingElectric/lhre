@@ -11,7 +11,7 @@ import numpy as np
 from beamng.mesh import cad, gltf, props
 from beamng.mesh.blend import geometry
 from beamng.mesh.blend import rules as R
-from beamng.mesh.blend import svn
+from beamng.mesh.blend import svn, thumbnail
 from beamng.paths import REPO, SIMULATION
 
 HERE = Path(__file__).resolve().parent
@@ -211,11 +211,6 @@ def cmd_run(args):
                                cwd=SIMULATION, check=True)
 
 
-def thumbnail_cameras(views):
-    # The part GLBs are in the vehicle frame, so the views need no scene offset.
-    return {**{k: v for k, v in views.items() if k != "why"}, "scene_offset": [0.0, 0.0, 0.0]}
-
-
 def part_files(out):
     # The GLBs that the two DAEs of a run were made from: the meshes of the car in the game.
     files = []
@@ -231,32 +226,27 @@ def part_files(out):
     return files
 
 
-def install_thumbnails(png, mod):
-    # One picture for the model tile and for each config tile, until the configs look different.
-    folder = Path(mod) / "vehicles" / "lhr_orion"
-    if not folder.is_dir():
-        raise SystemExit(f"{folder} does not exist. Generate the mod first.")
-    names = ["default", *sorted(pc.stem for pc in folder.glob("*.pc"))]
-    for name in names:
-        shutil.copyfile(png, folder / f"{name}.png")
-    return names
+def thumbnail_command(blender_exe, out, cameras, renders, files, uv1=None):
+    # Cycles, for the shadow catcher floor. extract.py livery_layers puts each config's skin on the livery faces.
+    return [blender_exe, "-b", "--factory-startup", "--disable-autoexec", "--python", str(EXTRACT), "--",
+            "closeup", "--out", str(out), "--cameras", str(cameras), "--renders", str(renders), "--zup",
+            "--engine", "cycles", *(["--livery", str(uv1)] if uv1 else []), "--import", *map(str, files)]
 
 
 def cmd_thumbnail(args):
     out = Path(args.out).resolve()
-    cameras = out / "thumbnail_cameras.json"
     views = json.loads(Path(args.views).read_text(encoding="utf-8"))
-    cameras.write_text(json.dumps(thumbnail_cameras(views), indent=2) + "\n", encoding="utf-8")
-    renders = out / "thumbnails"
+    files = part_files(out)
+    spec, renders, uv1 = thumbnail.prepare(out, args.mod, files, views, args.config)
+    cameras = out / "thumbnail_cameras.json"
+    cameras.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    folder = out / "thumbnails"
     free = free_ram_gb()
     if free < args.min_free_gb:
         raise SystemExit(f"Only {free:.1f} GB of RAM is free. The render needs {args.min_free_gb} GB.")
-    cmd = [find_blender(args.blender), "-b", "--factory-startup", "--disable-autoexec", "--python", str(EXTRACT), "--",
-           "closeup", "--out", str(out), "--cameras", str(cameras), "--renders", str(renders), "--zup",
-           "--import", *map(str, part_files(out))]
-    subprocess.run(cmd, check=True)
-    names = install_thumbnails(renders / "default.png", args.mod)
-    print(f"wrote {', '.join(n + '.png' for n in names)} in {Path(args.mod) / 'vehicles' / 'lhr_orion'}")
+    subprocess.run(thumbnail_command(find_blender(args.blender), out, cameras, folder, files, uv1), check=True)
+    names = thumbnail.finish(spec, renders, folder, views, args.mod)
+    print(f"wrote {', '.join(names)} in {Path(args.mod) / 'vehicles' / 'lhr_orion'} and {folder}")
 
 
 def main(argv=None):
@@ -286,7 +276,8 @@ def main(argv=None):
     thumb = sub.add_parser("thumbnail", help="render the vehicle selector tiles into a generated mod")
     thumb.add_argument("--out", required=True, help="the scratch folder of a run, with its part GLBs")
     thumb.add_argument("--mod", required=True, help="the generated mod root")
-    thumb.add_argument("--views", default=THUMBNAIL, help="camera views in the vehicle frame")
+    thumb.add_argument("--views", default=THUMBNAIL, help="camera, backdrop and tile format of the tiles")
+    thumb.add_argument("--config", nargs="+", help="render only these configs (default: every .pc of the mod)")
     thumb.add_argument("--blender", help="blender.exe (default: $BLENDER or blender on PATH)")
     thumb.add_argument("--min-free-gb", type=float, default=10.0)
     args = p.parse_args(argv)
