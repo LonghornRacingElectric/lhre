@@ -884,6 +884,17 @@ slid 27 m. The car did not snag or lift: its ref node stayed within
 0.153 m of the ground and it did not roll. The game logged no instability.
 `--reset` put the cones back within 2 mm.
 
+On BeamNG.tech on 2026-12-11, with the air tires of lhre `0946254c`, Orion
+drove straight along the same blue line at 9.7 m/s with direct inputs. It
+hit 11 cones and tipped 10. The game logged no instability. The nose pushed
+some cones up to 33 m along the line. They piled up where the car stopped,
+and their meshes crumpled.
+
+The AI runs were different. In 4 sessions the car became unstable 6 times
+when it hit cones. Where we logged the speed, it was 3 m/s to 11 m/s. In 2
+of the 6, a cone became unstable first. The game then gave the car an
+infinite position, and the car stopped for the rest of the session.
+
 ### AI line following
 
 The game's AI can drive a line with a speed profile. `--ai-line` takes:
@@ -925,9 +936,31 @@ factors default to 1.
 
 The tire rig puts the base config's Fy peak within 3 % of PAC2002 on
 `ASPHALT` (see [Fit results](#fit-results)), and the paddock and the drag
-block of Hirochi Raceway use `ASPHALT`. But the car brakes at 1.1 g to
-1.3 g in the game, so the lateral factor alone does not match the car.
-Measure the car's limits on its newest tires and use them per axis.
+block of Hirochi Raceway use `ASPHALT`. The car's own limits are lower than
+BobSim's GGV. We measured them on BeamNG.tech on `smallgrid` (`ASPHALT`),
+with the base config of lhre `0946254c` (air tires):
+
+| Speed | Lateral | Traction | Braking, pedal 0.7 | BobSim GGV: lateral, traction, braking |
+| ----- | ------- | -------- | ------------------ | -------------------------------------- |
+| 5 m/s | - | 1.22 g | 1.95 g | 0.74 g, 1.38 g, 2.24 g |
+| 10 m/s | 1.94 g | 1.20 g | 1.98 g | 2.06 g, 1.36 g, 2.30 g |
+| 15 m/s | 1.75 g | 1.17 g | 2.09 g | 2.18 g, 1.32 g, 2.35 g |
+| 20 m/s | 1.67 g | 1.05 g | 2.16 g | 2.22 g, 1.24 g, 2.41 g |
+| 25 m/s | - | 0.81 g | 2.12 g | 2.24 g, 1.04 g, 2.48 g |
+
+- Lateral: a controller held the speed within 1 m/s and turned the
+  steering up by 0.05 each second. The values are at 9.3 m/s, 14.4 m/s
+  and 19.4 m/s.
+- Traction: full throttle from rest. Above 20 m/s the motor power sets it.
+- Braking: from pedal 0.4 to 0.7, the deceleration rises in proportion to
+  the pedal. At pedal 0.85 and 1.0 the wheels lock, and full pedal gives
+  only 1.4 g. The 1.1 g to 1.3 g of earlier full-pedal stops may be this
+  locked case. We did not try pedal values from 0.7 to 0.85.
+
+Against BobSim's GGV, these are factors of 0.75 to 0.94 lateral, 0.78 to
+0.88 traction and 0.85 to 0.90 braking. A GGV file in BobSim's columns with
+the measured rows gives 16.7 s on BobSim's FSG line. Below 10 m/s that file
+uses the 10 m/s lateral value, so it has no steering limit.
 
 Point-mass lap times on BobSim's line, with the GGV of BobSim `eed0aba`:
 
@@ -960,8 +993,17 @@ First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
 - On BeamNG.drive, the AI on BobSim's FSG line at full speed reached
   21.9 m/s, hit 13 cones, had 1 instability event and finished no lap in
   150 s. Try `--speed-scale` or the fallback line next.
-- The fallback line gives 26.3 s on FSG and 33.5 s on COTA. We did not
-  run it in the game yet.
+- The fallback line gives 26.3 s on FSG and 33.5 s on COTA.
+- On BeamNG.tech with lhre `0946254c`, the AI finished no lap of FSG at
+  Hirochi. The fallback line at speed scale 1.0 and 0.6 and BobSim's line
+  at 0.8 each ran until a cone contact made the car unstable (see
+  [Knocked cones](#knocked-cones)). The car then stopped for the rest of
+  the session, so the runs at 0.9 and with the measured GGV did not move.
+- The AI drove up to 1.3 m off the line in the first corners and hit cones
+  there. The fallback line keeps the car's centre only 1.01 m from the cone
+  centres. At the tight hairpin, the fallback line has a radius of about
+  4 m, near Orion's steering lock. There the AI ran wide at full lock, also
+  at speed scale 0.6, and then lost the line.
 
 ## Tire rig
 
