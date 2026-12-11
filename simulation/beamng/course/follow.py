@@ -28,9 +28,10 @@ LATERAL_MAX = 18.0
 # about 0.01 rad more for each m/s^2 than a kinematic car, at 14 m/s to 22 m/s.
 UNDERSTEER = 0.01
 # The curvature loop: steering input for each 1/m of curvature error, and for each 1/m s of it. The yaw rate gets a
-# first-order filter. Below CURVATURE_FROM_MPS the yaw rate says little, and only the feedforward steers.
+# first-order filter. Below CURVATURE_FROM_MPS the yaw rate says little, and only the feedforward steers. On
+# BeamNG.tech an integral gain of 10 lost the line, and a 0.03 s filter on the steering output did too.
 CURVATURE_KP = 0.6
-CURVATURE_KI = 10.0
+CURVATURE_KI = 5.0
 CURVATURE_FILTER_S = 0.06
 CURVATURE_FROM_MPS = 3.0
 # A speed above this in the first pose after a teleport is not real.
@@ -52,8 +53,6 @@ NO_BRAKE_BELOW_MPS = 1.0
 COAST_DECEL = 1.5
 # The span in m over which the path takes the profile's acceleration.
 ACCEL_SPAN_M = 4.0
-# A first-order filter on the steering output, in s, against chatter.
-STEER_FILTER_S = 0.03
 # How far along the line the follower looks for the car's place, around the last one, in m.
 SEARCH_BACK_M = 5.0
 SEARCH_AHEAD_M = 25.0
@@ -180,7 +179,6 @@ class Follower:
     yaw_rate: float = 0.0
     steer_i: float = 0.0
     last_yaw: float = None
-    steer_out: float = 0.0
 
     def __post_init__(self):
         self.geometry = self.geometry or car_geometry()
@@ -211,9 +209,6 @@ class Follower:
         self.s, offset = self.path.locate(rear_x, rear_y, self.s)
         target = self.path.point_at(self.s + lookahead(v))
         steering = self.steer(pursuit_curvature(rear_x, rear_y, yaw, target), yaw, v, dt)
-        self.steer_out += min(dt / STEER_FILTER_S, 1.0) * (steering - self.steer_out) if STEER_FILTER_S > 0 else \
-            steering - self.steer_out
-        steering = self.steer_out
         ahead = self.s + v * SPEED_PREVIEW_S
         throttle, brake = self.speed.step(self.speed_scale * self.path.speed_at(ahead),
                                           self.speed_scale ** 2 * self.path.accel_at(ahead), v, dt)
