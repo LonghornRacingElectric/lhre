@@ -146,8 +146,10 @@ The `lhr_orion_tires` slot ("Tires") holds the tires and the damper beams
 that go with them, so a tire always runs with its own damper trim:
 
 - `lhr_orion_tires_air`, "Hoosier 16x7.5-10 (pressurized, 12 psi)", is
-  the default. It has air at the `.tir` file's inflation pressure. See
-  [Round 9 results](#round-9-results).
+  the default. It sets the `.tir` file's inflation pressure (IP) plus
+  1.54 psi, so that the tire holds the IP at rest. See
+  [Round 9 results](#round-9-results) and
+  [Air pressure at rest](#air-pressure-at-rest).
 - `lhr_orion_tires_airless`, "Hoosier 16x7.5-10 (legacy airless)", is
   the tire of r10 and before. It has no air.
   `tests/test_beamng_tires.py` checks that it writes exactly the tire and
@@ -421,9 +423,9 @@ follows the nodes to infinity, and you see the map from below.
 | Item | Model | Car |
 | ---- | ----- | --- |
 | Spring and damper | One equivalent beam per corner, no pushrod or bellcrank | Pushrod, bellcrank and coilover |
-| Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 12 psi | 98.9 kN/m |
-| Tire cornering stiffness | 8% high at 300 N, 27% low at 650 N, 36% low at 1100 N (tire rig, air) | PAC2002 |
-| Tire pneumatic trail | 38 mm at 300 N, 47 mm at 650 N, 48 mm at 1100 N (tire rig, air) | 16 mm, 31 mm and 44 mm (PAC2002) |
+| Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 10.8 psi (r11) | 98.9 kN/m |
+| Tire cornering stiffness | 8% high at 300 N, 27% low at 650 N, 36% low at 1100 N (tire rig, air at 10.8 psi) | PAC2002 |
+| Tire pneumatic trail | 38 mm at 300 N, 47 mm at 650 N, 48 mm at 1100 N (tire rig, air at 10.8 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
 | Steering compliance | 53 mdeg/(N m) at the front wheel, 22.5 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
@@ -3741,11 +3743,13 @@ no game crash, and each repeat was bit-identical.
 | Step steer yaw gain (1/s) | 1.03 | 0.87 | 1.70 |
 | 0 to 60 km/h (s) | 1.458 | 1.485 | - |
 
-Air does not fix the low braking. The car still stops at 1.1 to 1.3 g,
-against about 1.7 g in BobSim. Air also takes the pitch peak below the
-real car's band, and it doubles or triples the yaw ripple under power,
-as the stiffer S4r carcass did in round 7. Round 9 fitted the tire again
-with air on and made it the default. See [Round 9 results](#round-9-results).
+The braking rows are at full pedal, where the front wheels lock first.
+They do not give the car's braking limit, which is 2.0 g. See
+[Braking against the pedal](#braking-against-the-pedal). Air takes the
+pitch peak below the real car's band, and it doubles or triples the yaw
+ripple under power, as the stiffer S4r carcass did in round 7. Round 9
+fitted the tire again with air on and made it the default. See
+[Round 9 results](#round-9-results).
 
 ### Throttle scrub sensitivity
 
@@ -3808,7 +3812,9 @@ steps per second, as in round 8.
 
 The air part has the pressure-wheel option `dragCoef` 0.01 and
 `pressurePSI` from the `.tir` file's inflation pressure, 82737 Pa
-(12.0 psi). With air the side beams are in tension, so their expansion
+(12.0 psi). The tire held only 10.8 psi of it at rest (see
+[Air pressure at rest](#air-pressure-at-rest)), so the fit below is at
+10.8 psi. With air the side beams are in tension, so their expansion
 rate (`wheelSideBeamSpringExpansion`) sets the vertical stiffness, not
 their compression rate. The sidewall rate from 55 kN/m down to 5 kN/m
 changed the stiffness by 2 kN/m or less. The fit changes two things on
@@ -3942,8 +3948,9 @@ in any round 9 session.
 | Front shake, lock at 22 m/s, full throttle (deg) | 14 | 9 | - | - |
 | Front wheel lift, brake at 27 m/s, full lock, keyboard (mm) | 26 | 48 | - | - |
 | Pitch FRF peak, mean of 5 steps (deg/g) | 1.81 at 3.69 Hz | 1.87 at 3.66 Hz | - | 1.85 at 3.75 Hz |
-| Mean deceleration, full brake from 25 m/s, pitch step (g) | 1.15 | 1.10 | about 1.7 | - |
-| Mean deceleration, full brake from 37 m/s, abuse run (g) | 1.30 | 1.26 | about 1.7 | - |
+| Mean deceleration, full pedal from 25 m/s, pitch step (g) | 1.15 | 1.10 | about 1.7 | - |
+| Mean deceleration, full pedal from 37 m/s, abuse run (g) | 1.30 | 1.26 | about 1.7 | - |
+| Mean deceleration from 20 to 10 m/s, pedal 0.7 (g) | 2.07 | 2.02 | about 1.7 | - |
 | Understeer gradient, steady state (deg/g) | -1.10 | -1.07 | 0.38 | - |
 | Sideslip gradient, steady state (deg/g) | -1.82 | -1.59 | 0.53 | - |
 | Step steer yaw gain (1/s) | 1.03 | 0.96 | 1.70 | - |
@@ -3961,8 +3968,8 @@ it moves the sideslip gradient 0.23 deg/g toward BobSim. It loses a
 little in a straight line and in the step steer:
 
 - The loaded radius is 4.3 mm (2.2%) larger. That costs 2% to 3% of the
-  wheel force: 0 to 60 km/h is 0.043 s slower, and the braking is 0.04 to
-  0.05 g lower. The top speed at the motor's speed limit is 1.1 m/s
+  wheel force: 0 to 60 km/h is 0.043 s slower, and the braking at pedal
+  0.7 is 0.05 g lower. The top speed at the motor's speed limit is 1.1 m/s
   higher. The air radius is nearer the `.tir` deflection, so the airless
   car may have been fast for the wrong reason.
 - The step steer yaw gain is 7% lower and its overshoot 3 points higher.
@@ -3974,6 +3981,105 @@ little in a straight line and in the step steer:
 
 So the default is air. `base_airless` keeps the r10 car for a back to
 back drive.
+
+### Braking against the pedal
+
+The A/B tables give the deceleration at full pedal. That is not the
+car's braking limit. A pedal sweep on BeamNG.tech on 2026-12-11 shows
+it. Each run brakes in a straight line from 25 m/s. The deceleration is
+the mean from 20 to 10 m/s. The brake torque is 1500 N m times the
+pedal, for the four wheels together.
+
+| Pedal | Brake torque (N m) | Air (g) | Airless (g) | Air, front wheel slip (%) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.6 | 900 | 1.72 | 1.74 | 7 |
+| 0.65 | 975 | 1.85 | 1.88 | 8 |
+| 0.7 | 1050 | 2.02 | 2.07 | 13 |
+| 0.75 | 1125 | 0.48 | 1.05 | 3 |
+| 0.8 | 1200 | 1.05 | 1.05 | 6 |
+| 0.85 | 1275 | 0.78 | 0.78 | -2 |
+| 0.9 | 1350 | 1.16 | 1.17 | 4 |
+| 1.0 | 1500 | 1.28 | 1.29 | 4 |
+
+- Up to pedal 0.7 the deceleration follows the brake torque. At 0.7 the
+  car brakes at 2.0 g, and the front wheels lock for 0.04 s to 0.08 s
+  near the end of the run.
+- From pedal 0.75 up, the front wheels lock in the first 0.1 s to 0.3 s.
+  After the lock, the game applies the front brake torque with the
+  opposite sign (`brakeTorqueApplied` of the wheel), and it stays so. The
+  front wheels then roll at 15% slip or less, and the car brakes at only
+  0.5 g to 1.3 g. The rear brake torque keeps its sign.
+- The gearbox mode does not change this. `arcade` and `realistic` gave
+  the same deceleration to 0.01 g. The brake input reaches the wheels:
+  `electrics.values.brake` is 1, and the game asks for 630 N m on each
+  front wheel and 120 N m on each rear wheel at full pedal.
+- The brake torque and the bias are not too high. The bias is the
+  `vehicle.yml` value, 0.84, and the torque is BobLib's 1500 N m. With
+  the model's static front share of 48.4%, its CG height of 0.280 m and
+  its wheelbase of 1.549 m, the ideal front bias is 0.79 at 1.7 g and
+  0.84 at 2.0 g. 1500 N m asks for about 2.9 g, more than the tires give.
+  A real brake system with this torque also locks the wheels at full
+  pedal.
+- So below the lock the car brakes harder than BobSim, 2.0 g against
+  about 1.7 g. The 1.1 g to 1.3 g of the A/B tables measure the game's
+  brake after a front lock, not the car.
+
+The brake spring (`BRAKE_SPRING`) causes the collapse. An A/B on the air
+car, with the same runs as above, shows it:
+
+| Variant | Pedal 0.7 (g) | Pedal 0.8 (g) | Pedal 1.0 (g) |
+| --- | ---: | ---: | ---: |
+| `brakeSpring` 100 (model) | 2.02 | 1.05 | 1.28 |
+| `brakeSpring` 30 | 2.03 | 2.15 | 1.28 |
+| `brakeSpring` 10, the game's default | 2.02 | 1.86 | 1.76 |
+| The game's ABS on (`enableABS`) | 0.67 | 0.72 | 0.80 |
+
+- With `brakeSpring` 10, the locked front wheels stay locked and slide,
+  at 82% to 89% slip. The car then brakes at 1.76 g to 1.86 g, near
+  BobSim's 1.7 g. Below the lock nothing changes.
+- With 30, pedal 0.8 brakes at 2.15 g, but full pedal still falls to
+  1.28 g.
+- The game's ABS pulses the brakes and halves the deceleration.
+- The model keeps 100. At 10 a stopped wheel turned 0.1 rad against its
+  brake, which was the reason for 100. `brakeSpring` 10 needs the
+  validation and the pitch steps before it can be the default.
+
+### Air pressure at rest
+
+The game sets the tire air pressure as the tire spawns. The tire then
+grows, and the pressure falls. On the car at rest, the four tire
+pressure groups (`obj:getGroupPressure`) read the absolute pressure:
+
+| `pressurePSI` set | At rest (kPa, absolute) | At rest (psi, gauge) | Rolling at 12 m/s (psi, gauge) |
+| ---: | ---: | ---: | ---: |
+| 12.0 (r11) | 175.6 | 10.78 | 10.59 |
+| 13.0 | 181.1 | 11.57 | 11.38 |
+| 13.4 | 183.3 | 11.89 | 11.69 |
+
+So the r11 car ran at 10.8 psi, not at the `.tir` file's 12.0 psi. All
+the round 9 results are at 10.8 psi. The gauge pressure at rest rises
+0.79 psi for each psi set. So the air part now sets the IP plus 1.54 psi
+(`AIR_PRESSURE_OFFSET_PSI`), 13.54 psi, which gives 12.0 psi at rest.
+
+Tire rig at 13.4 psi set (11.9 psi at rest), 12 m/s:
+
+| Load (N) | Metric | r11, 10.8 psi | 11.9 psi | PAC2002 |
+| --- | --- | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 14081 (+8%) | 14113 (+9%) | 12999 |
+| 300 | Trail (mm) | 38.0 | 38.3 | 16.3 |
+| 650 | Cornering stiffness (N/rad) | 18140 (-27%) | 18418 (-26%) | 24814 |
+| 650 | Trail (mm) | 46.5 (+49%) | 41.6 (+33%) | 31.2 |
+| 650 | Mz peak (N m) | 32.0 (+9%) | 37.1 (+27%) | 29.3 |
+| 1100 | Cornering stiffness (N/rad) | 20859 (-36%) | 21876 (-33%) | 32760 |
+| 1100 | Trail (mm) | 48.1 (+10%) | 43.3 (-1%) | 43.6 |
+| 1100 | Mz peak (N m) | 74.7 (+30%) | 82.9 (+44%) | 57.4 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 94 | 93 | 98.9 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 120 | 119 | 98.9 |
+
+The higher pressure shortens the trail and raises the Mz peak. The
+vertical stiffness stays the same, and every Fy peak is within 2.4% of
+PAC2002. The car at 13.54 psi has not run the validation or the pitch
+steps. Run them before the next install.
 
 
 ## Open problems for phase 2
