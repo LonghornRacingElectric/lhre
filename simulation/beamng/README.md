@@ -1172,21 +1172,21 @@ The hits are the virtual hits of the 3 laps.
 | Line | Driver | Line lap | Laps | Max error | RMS error | Hits |
 | ---- | ------ | -------- | ---- | --------- | --------- | ---- |
 | Fallback | `beamng-ai` | 19.7 s | 20.30 s, 20.26 s, 20.45 s | 1.60 m | 0.60 m | 100 |
-| Fallback | `pp` | 19.7 s | 20.59 s, 20.25 s, 20.27 s | 0.70 m | 0.23 m | 14 |
+| Fallback | `pp` | 19.7 s | 21.01 s, 20.60 s, 20.56 s | 0.54 m | 0.21 m | 13 |
 | BobSim, car GGV | `beamng-ai` | 16.7 s | 18.59 s, 18.38 s, 18.41 s | 3.54 m | 1.13 m | 130 |
-| BobSim, car GGV | `pp` | 16.7 s | 18.57 s, 17.89 s, 18.76 s | 8.63 m | 1.91 m | 95 |
+| BobSim, car GGV | `pp` | 16.7 s | 19.51 s, 19.02 s, 18.76 s | 0.96 m | 0.35 m | 85 |
 
 - The fallback line driven exactly hits no cone. BobSim's line comes
   0.15 m into the cones, so driven exactly it hits 14 in each lap.
-- On the fallback line, `pp` has less than half of the game AI's RMS
-  error and a seventh of its hits. Its 4 or 5 hits in each lap come from errors up to
-  0.7 m against 0.25 m of space.
-- On BobSim's line at the car's own limits, neither driver holds the line.
-  `pp` ran 8.6 m wide in a long fast right-hander at 22 m/s to 25 m/s.
-  There the line needs more than the 18 m/s^2 limit of the follower. The
-  follower now lowers its speed target in that case (see
-  [Path follower](#path-follower)). The row above is from before that
-  change.
+- On the fallback line, `pp` has about a third of the game AI's RMS error
+  and an eighth of its hits. Its 4 or 5 hits in each lap come from errors
+  up to 0.54 m against 0.25 m of space.
+- On BobSim's line, the game AI ran up to 3.5 m wide. `pp` held the line
+  within 1 m, but its laps were 0.4 s to 0.9 s slower. In a long
+  right-hander at 22 m/s to 25 m/s, the line needs more lateral
+  acceleration than the 18 m/s^2 limit of the follower, so the follower
+  slows down there. Before that speed limit, `pp` ran 8.6 m wide in that
+  corner.
 - `pp` runs at about 0.33 times real time, because each 10 ms step is two
   calls to the game. The game AI with 20 samples a second runs at about
   0.7 times real time.
