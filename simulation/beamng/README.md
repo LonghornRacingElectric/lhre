@@ -2123,6 +2123,51 @@ camera, about 1 m above the origin. The ground there is at 100 m, so the
 car is under the level and falls with no damage. Move it to the
 `spawn_middle` spawn sphere.
 
+## Drivetrain sound
+
+The part `lhr_orion_sound` (slot "Drivetrain sound", on by default) gives
+the car the sound of Orion from the team's GoPro clip GX010162 of the
+12/08 COTA test day. `generator/sound.py` builds it, and
+`lua/vehicle/controller/lhr_orion/sound.lua` plays it. With the part on,
+the stock electric motor sound is silent. With the slot empty, the car
+has the stock sound.
+
+The clip's audio was synced to the car's telemetry (see
+[Pitch on the real car](#pitch-on-the-real-car)). It has three sources:
+
+| Source | What the clip shows | How the part makes it |
+| --- | --- | --- |
+| Chain whine | Orders 13, 26 and 39 of motor speed, from the 13-tooth drive sprocket. Orders 26 and 39 are 9.5 dB and 13.3 dB below order 13. No motor electrical order shows | A synthesized 1.2 s loop at 2000 rpm. The pitch follows motor speed. It fades in from 150 to 600 rpm |
+| Pumps and fans | A tone series on 914 Hz, to its 7th harmonic. It spins up after ready to drive | A 1.5 s loop cut from the parked car, `sound/orion_1208/pumps.wav` |
+| Torque hiss | Broadband noise at 2.5 to 8 kHz that torque adds, strongest at 3 to 4 kHz. It does not change with motor speed | A synthesized 1 s loop with the measured spectrum. Its power follows 1 - exp(-(torque - 5 N m) / 30 N m), and it is silent below 5 N m |
+
+- The levels between the loops come from the clip at 1200 to 1800 rpm.
+  At full torque, the hiss is 7 dB above order 13, and the pump lines
+  are 6 dB below it.
+- Telemetry shows that TS was active for the whole parked part of the
+  clip. The pumps start at ready to drive, not at TS active. The buzzer
+  starts at 106.85 s. The pump tones start to rise about 1.4 s later, and
+  they reach 95% of their speed about 1.9 s after that. The part does the
+  same with the cockpit's drive state, `lhr_drive`. The pump pitch and
+  level follow a first-order rise with a 0.65 s time constant. The 1.5 s
+  coast-down after drive is off is an assumption.
+- The whine and the hiss are synthesized, because the clip has wind noise
+  under them and the game adds its own wind. In the clip, the orders are
+  only 4 to 7 dB above the noise below 2400 rpm and hidden above it.
+- The pump loop keeps only the spectral lines of the parked cut, so the
+  pit lane noise is not in it. It is the only file from the clip. Its
+  licence is in `sound/orion_1208/LICENSE.md`.
+- To cut the pump loop again from the clip's audio:
+  `python -m beamng.generator.sound <clip audio.wav> sound/orion_1208/pumps.wav`
+  from `simulation/`. The clip is not in the repo.
+- In the clip, the order-13 level falls by 13 dB from 900 to 3600 rpm,
+  while the total level stays at -18 dB FS. The GoPro's gain control
+  probably causes that. The part keeps the whine level constant with
+  speed.
+- The hiss may be inverter noise or rear tire noise under drive torque.
+  The clip cannot tell them apart. If it is tire noise, the game's own
+  tire sound adds to it.
+
 ## Phase 1 results
 
 We ran these checks in BeamNG.drive 0.40.6 on `gridmap_v2` and
@@ -3252,6 +3297,173 @@ With the `vehicle.yml` motor the model gives 1.385 s, against BobSim's
 1.379 s. So the 5% gap is 210 against 220 N m, and the late drop is the
 taper of the VCU map above 2400 rpm. The generator keeps the VCU map.
 
+## Round 8 results
+
+Round 8 matched the car's pitch to the real Orion. All runs are on
+BeamNG.tech at 100 steps per second, as in round 7.
+
+### Pitch on the real car
+
+The team's GoPro HERO10 clip GX010162 from the 12/08 COTA test day has
+the camera's own IMU data in it. The camera sat on the main hoop. The
+method:
+
+1. Read the GPMF (GoPro metadata) streams from the MP4: the accelerometer
+   and the gyro at 199 Hz, GPS at 10 Hz and the GPS time.
+2. Find the camera's axes in the car from the data. The car's up axis is
+   the accelerometer at rest with the driver in. Its yaw axis is the main
+   axis of the gyro while driving. Its forward axis comes from a fit of
+   the accelerometer to the GPS speed change.
+3. Sync the clip to the car's telemetry (`drive_day` 93, about 20 Hz).
+   The GPS time gives the clip start, 17:28:15.77 UTC. A fit of the motor
+   torque and the brake pressure to the camera's forward acceleration
+   gives 1.265 s of logging lag, with r = 0.967.
+4. Move the acceleration to the CG. The camera is 0.90 m above it:
+   ax at the CG = ax at the camera - 0.90 m times the pitch acceleration.
+5. Take the pitch rate about the car's axes, with the roll angle from the
+   roll rate, high-passed at 0.1 Hz.
+6. Estimate the frequency response from ax to pitch over the whole drive,
+   120 s to 240 s of the clip: H1 = S(ax, pitch rate) / S(ax, ax) / (j 2
+   pi f), with 4 s windows.
+
+The camera position comes from a photo match: (-1.032, 0.009, 1.180) m in
+the vehicle frame, 71 mm above the hoop tube. The CG is 0.28 m high, so
+the lever arm is 0.90 m. A regression on the data gave 0.80 m to 0.92 m.
+At 0.85 m and at 0.90 m the peak and the low-frequency gain are the same.
+The photo match puts the camera at 9.7 deg yaw to the left. The IMU axes
+do not agree with that. The analysis keeps the IMU axes, because they
+come from the car's own motion. The camera's image stabilisation crops
+and moves the image, so a photo match of its frames can be off in yaw.
+
+| Real car, ax to pitch | Whole drive | 120 s to 180 s | 180 s to 240 s |
+| --- | ---: | ---: | ---: |
+| Gain at 0.5 Hz to 1.5 Hz (deg/g) | 1.01 | 0.96 | 1.12 |
+| Peak (deg/g) | 1.85 | 1.80 | 1.98 |
+| Peak frequency (Hz) | 3.75 | 4.00 | 2.75 |
+
+A second-order fit, weighted by the coherence, gives 1.19 deg/g, 4.4 Hz
+and a damping ratio of 0.42. The mean coherence from 0.5 Hz to 8 Hz is
+0.36: the drive has few large ax events, and the camera mount shakes.
+
+![Pitch per g of ax: the real car against BeamNG at dampers x1.0 and x1.15 and against BobSim, with the coherence of the real car's estimate](pitch_frf_1208.png)
+
+BobSim with the same damper curve is more damped than the real car. Its
+step fits give damping ratios of 0.7 and more, and its response has no
+peak. Before round 8, BeamNG was less damped than the real car: a peak of
+2.2 deg/g.
+
+### Where the damping goes
+
+A shaker in the game (scratch Lua, not in the repo) pushed one corner's
+chassis pickups up and down with 150 N at 1 Hz to 16 Hz. The parked car
+stood on `smallgrid`. The Lua logged every 0.5 ms physics step. It read
+the damper beam's force with `obj:getBeamStressDamp`.
+
+- The damper beam's velocity flips sign on every physics step. That is a
+  1000 Hz alternation of 0.07 m/s at rest and 0.1 m/s to 0.3 m/s while
+  the corner moves. It is larger than the beam's real velocity at 2 Hz to
+  8 Hz.
+- The 60 Hz damping cutoff keeps the alternation bounded. But it also
+  cuts the slow damping force. At 2 Hz to 8 Hz the beam gives 37% to 39%
+  of the curve's force at the front and 55% to 64% at the rear.
+- The alternation also gives a static force: -24 N to -56 N at the
+  front damper while the corner moves.
+- With a 20 Hz cutoff the front gave 10% to 12%. With 500 Hz the car
+  exploded, as in [Stability rules](#stability-rules).
+- With the damper end nodes and the spring pickups at 3.5 kg on their
+  old beams, the alternation stopped. The beams then gave 90% to 98% of
+  the curve at both corners.
+
+The cause is the end nodes. The front damper ends on the lower ball joint
+`lo`, 0.59 kg on 9 stiff beams. It alternated even with the dampers at
+x0.3, so it is at the limit of the step on its own. The rear damper ends
+on `uo`, 0.54 kg. Its rebound rate is 4148 N s/m to 5320 N s/m on the
+beam, so one step's damping is up to 6.7 times the reduced mass of its
+two end nodes. The rear stopped alternating at x0.3.
+
+A structural fix gives the end nodes more mass and keeps their old beam
+rates. Inside the upright, that mass must come from the other upright
+nodes. Their beams then get softer in the node budget. That took
+the front steer compliance from 52.8 to 84.6 mdeg/(N m) and the rear from
+22.5 to 35.6 mdeg/(N m) in linear statics, and the rear still alternated.
+More unsprung mass than `vehicle.yml` is the other way, and round 7
+rejected it (see [Upright mass](#upright-mass)). So the model keeps the
+light end nodes and scales the dampers.
+
+### Damper trim
+
+`DAMPER_SCALE` in `generator/build.py` scales the four damper beams. The
+scale was chosen by the pitch response, not by the curve. Five pitch
+steps ran at each scale: full throttle from 0, 10 and 15 m/s, and full
+brake from 15 and 25 m/s. A second-order fit to each step gives the
+gain, the natural frequency and the damping ratio. The table gives the
+mean peak of the five fitted responses:
+
+| Damper scale | 1.0 | 1.1 | 1.15 | 1.2 | 1.3 | Real car |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Peak (deg/g) | 2.20 | 1.98 | 1.81 | 1.75 | 1.53 | 1.85 |
+
+The model uses 1.15: a peak of 1.81 deg/g at 3.69 Hz, a gain of
+1.10 deg/g and a mean damping ratio of 0.33.
+`generator/data/pitch_1208.json` keeps the real car's numbers, the band
+that a model must meet and the fits at 1.15.
+`tests/test_beamng_damper_trim.py` checks the fits against the band and
+checks that the file is for the scale in the generator. A new scale needs
+new pitch runs.
+
+What this means for the damper curve (#321): the beams give about 40%
+(front) and 60% (rear) of the curve, times 1.15. With the motion ratio
+gap below, the real car's pitch matches about 0.4 times the curve's
+damping at the front wheels and about 0.55 times at the rear. So the
+curve in `vehicle.yml` may be too stiff against the car, or the car has
+compliance that the curve does not see. Vehicle modeling should check the
+damper settings of 12/08.
+
+### Checks at x1.15
+
+The whole car validation ran again at x1.15: the 22 abuse runs, the
+BobSim checks at 15 m/s, 0 to 60 km/h and top speed, and the three
+harshest abuse runs and top speed a second time. There was no instability
+event and no game crash. Each repeat was bit-identical to its first run.
+
+- Abuse runs: 5 of 22 pass every limit, against 4 at x1.0. The front
+  shake rose by up to 3 deg (full lock at 22 m/s and full throttle: 11 to
+  14 deg) and fell by up to 2 deg in other runs. Under full braking at
+  full lock from 37 m/s, the front wheel lift fell from 32 mm to 22 mm.
+- The gamepad corners at full trigger changed in both directions, by up
+  to 0.006 rad/s of yaw ripple and 0.2 deg of steer swing:
+
+| Gamepad corner, full trigger | x1.0, 10 m/s | x1.15, 10 m/s | x1.0, 15 m/s | x1.15, 15 m/s |
+| --- | ---: | ---: | ---: | ---: |
+| Yaw ripple 1 to 3 s after (rad/s) | 0.023 | 0.021 | 0.016 | 0.022 |
+| Yaw swing in the first 1 s (rad/s) | 0.26 | 0.24 | 0.38 | 0.36 |
+| Inside front road-wheel swing in the first 1 s (deg) | 1.9 | 2.1 | 3.3 | 3.1 |
+| Pitch peak in the first 1 s (deg) | 1.83 | 1.78 | 1.76 | 1.71 |
+
+- The BobSim checks moved by 2% or less, except the step steer's lateral
+  acceleration peak time: 0.23 s at x1.0 and 0.28 s at x1.15. BobSim gives
+  0.12 s.
+- 0 to 60 km/h: 1.458 s, against 1.454 s at x1.0. Top speed: 39.2 m/s,
+  the same.
+
+### Motion ratio gap
+
+The damper beam's motion ratio in the game is lower than the kinematic
+value that the generator uses for the scaling:
+
+| Motion ratio of the damper beam | Front | Rear |
+| --- | ---: | ---: |
+| Kinematics (`beam_motion_ratio`) | 0.819 | 0.539 |
+| Game, shaker at 1 Hz to 10 Hz | 0.77 to 0.79 | 0.45 to 0.50 |
+| Linear statics of the model | 0.752 | 0.457 |
+| Linear statics, wishbone and upright beams x1000 | 0.789 | 0.506 |
+
+About half of the gap is in the wishbone and upright beams, which are at
+the node budget. The rest is between the kinematic model and the beam
+model, and we did not find it. The gap takes 10% (front) to 20% (rear)
+of the damping and of the wheel rate. The pitch trim absorbs it, because
+the scale was fitted to the measured response.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
@@ -3301,6 +3513,12 @@ taper of the VCU map above 2400 rpm. The generator keeps the VCU map.
   See [Yaw after a step steer](#yaw-after-a-step-steer).
 - **Sensors.** BeamNG.tech has cameras and LiDAR. They wait until the car
   drives right.
+- **Damper beams alternate at 1000 Hz.** Their end nodes are too light for
+  the damper rates at the 0.5 ms step. The 60 Hz cutoff holds that, but
+  the beams then give only 40% to 60% of the curve and a static force.
+  `DAMPER_SCALE` sets the net pitch damping to the real car. Heavier end
+  nodes fix it, but the upright mass budget cannot give them that mass.
+  See [Where the damping goes](#where-the-damping-goes).
 
 ## Diagnostics
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from beamng.generator import build as b
-from beamng.generator import cockpit
+from beamng.generator import cockpit, sound
 from beamng.generator.model import CORNERS, to_beamng
 from beamng.paths import BEAMNG, REPO, VEHICLE
 
@@ -362,7 +362,7 @@ def _flexbodies(spec_path, meshes=None):
 
 def _slots(skin=False):
     # A default that names a missing part is an error in the game, so the skin is the default only when it is built.
-    return [*cockpit.slots(), [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
+    return [*cockpit.slots(), *sound.slots(), [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
             [SIDE_WINGS_SLOT, "", "Side Wings"], [GOPRO_SLOT, "", "Roll Hoop Camera"]]
 
 

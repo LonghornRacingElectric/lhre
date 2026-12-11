@@ -1,0 +1,91 @@
+{
+  "about": "Pitch per g of ax: the real car on the 12/08 COTA GoPro clip, and BeamNG.tech second-order step fits with the damper beams at damper_scale. See the README, Damper trim.",
+  "real_car": {
+    "clip": "GX010162",
+    "low_gain_deg_per_g": 1.01,
+    "peak_deg_per_g": 1.85,
+    "peak_hz": 3.75,
+    "fit_gain_deg_per_g": 1.19,
+    "fit_fn_hz": 4.38,
+    "fit_zeta": 0.42,
+    "lever_arm_m": 0.9,
+    "halves": [
+      {
+        "clip_s": [
+          120,
+          180
+        ],
+        "low_gain_deg_per_g": 0.96,
+        "peak_deg_per_g": 1.8,
+        "peak_hz": 4.0
+      },
+      {
+        "clip_s": [
+          180,
+          240
+        ],
+        "low_gain_deg_per_g": 1.12,
+        "peak_deg_per_g": 1.98,
+        "peak_hz": 2.75
+      }
+    ],
+    "clip_s": [
+      120,
+      240
+    ]
+  },
+  "band": {
+    "peak_deg_per_g": [
+      1.7,
+      2.0
+    ],
+    "peak_hz": [
+      2.75,
+      4.25
+    ],
+    "gain_deg_per_g": [
+      0.9,
+      1.25
+    ]
+  },
+  "damper_scale": 1.15,
+  "beamng_fits": [
+    {
+      "run": "stab-0mps",
+      "gain_deg_per_g": 1.032,
+      "fn_hz": 4.338,
+      "zeta": 0.327
+    },
+    {
+      "run": "stab-10mps",
+      "gain_deg_per_g": 1.116,
+      "fn_hz": 4.183,
+      "zeta": 0.284
+    },
+    {
+      "run": "stab-15mps",
+      "gain_deg_per_g": 1.224,
+      "fn_hz": 4.327,
+      "zeta": 0.349
+    },
+    {
+      "run": "brake-15mps",
+      "gain_deg_per_g": 0.976,
+      "fn_hz": 3.852,
+      "zeta": 0.255
+    },
+    {
+      "run": "brake-25mps",
+      "gain_deg_per_g": 1.16,
+      "fn_hz": 4.311,
+      "zeta": 0.433
+    }
+  ],
+  "sweep_mean_peak_deg_per_g": {
+    "1.0": 2.205,
+    "1.1": 1.979,
+    "1.15": 1.811,
+    "1.2": 1.746,
+    "1.3": 1.527
+  }
+}

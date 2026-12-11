@@ -161,6 +161,11 @@ STOCK_HUB_NODE_WEIGHT = 0.3
 STOCK_HUB_OMEGA = 3920.0
 HUB_OMEGA = 2400.0
 DAMPER_CUTOFF_HZ = 60
+# Scale on all four damper beams, set so that the pitch response to ax matches the 12/08 COTA GoPro data. The damper
+# beam's end nodes are too light for its rate at the 0.5 ms step. Its velocity flips sign on each step, and the
+# 60 Hz cutoff that holds that also cuts the slow damping force to about 40% of the curve at the front and 60% at the
+# rear. This scale sets the net damping, not the curve. See the README, Round 8 results.
+DAMPER_SCALE = 1.15
 # The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
 # z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
 CAMERA_POSITION = (-0.83, 0.0, 0.80)
@@ -639,7 +644,7 @@ def _damper_options(curve, ratio, same_sense):
         return slow, fast, knee[0]
     c_slow, c_fast, knee = fit(comp)
     r_slow, r_fast, _ = fit(reb)
-    scale = ratio ** 2
+    scale = ratio ** 2 * DAMPER_SCALE
     if not same_sense:
         c_slow, c_fast, r_slow, r_fast = r_slow, r_fast, c_slow, c_fast
     return {
@@ -879,6 +884,8 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     files = jbeam_doc.files(car, doc, derived)
     from beamng.generator import cockpit
     files.update(cockpit.files(car, nodes, beams, derived, with_meshes))
+    from beamng.generator import sound
+    files.update(sound.files())
     return Model(car, nodes, beams, derived, doc, files)
 
 
