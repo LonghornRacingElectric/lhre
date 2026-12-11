@@ -895,6 +895,49 @@ when it hit cones. Where we logged the speed, it was 3 m/s to 11 m/s. In 2
 of the 6, a cone became unstable first. The game then gave the car an
 infinite position, and the car stopped for the rest of the session.
 
+The light, soft cone caused these events, together with Orion's wheels.
+The cone had 0.09 kg nodes on beams tuned to 30 Hz. On BeamNG.tech on
+2026-12-11, the AI drove Orion (lhre `0946254c`) on the `fallback` line
+of FSG on `paddock` for 70 s in each run. The test put the car back after
+each event, so a run can have more than one:
+
+| Cone | Lightest node (kg) | Beam rate (kN/m) | Tires | Runs | Runs with an event | Events | Cones hit |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| None | - | - | air | 3 | 0 | 0 | 0 |
+| FSG mass, 30 Hz (before) | 0.09 | 3.2 | air | 11 | 11 | 18 | 233 |
+| FSG mass, 30 Hz (before) | 0.09 | 3.2 | airless | 2 | 2 | 6 | 23 |
+| FSG mass, 30 Hz, tread triangles collide | 0.09 | 3.2 | air | 3 | 3 | 4 | 51 |
+| FSG mass, 75 Hz | 0.09 | 20.0 | air | 3 | 3 | 3 | 65 |
+| 2 times the mass, 30 Hz | 0.18 | 6.4 | air | 3 | 2 | 2 | 140 |
+| 3 times the mass, 30 Hz | 0.27 | 9.6 | air | 3 | 2 | 3 | 95 |
+| 3 times the mass, 30 Hz | 0.27 | 9.6 | airless | 3 | 1 | 2 | 124 |
+| 3 times the mass, 43 Hz (now) | 0.27 | 20.0 | air | 6 | 1 | 1 | 266 |
+| 3 times the mass, 43 Hz (now) | 0.27 | 20.0 | airless | 3 | 2 | 2 | 99 |
+
+- With no cones, the AI held its line within 1.7 m and nothing went
+  unstable. With cones, the hits pushed the car off the line, and the AI
+  often steered to full lock to return to it.
+- A ring buffer of node forces in every vehicle shows the order. In the
+  events that it could place, a cone was under the floor or in a wheel.
+  The hub, tire or ball joint nodes of that wheel, and the cone's nodes,
+  passed 250,000 m/s2 in the same 10 ms frame. The car diverged 10 ms to 20 ms later. No
+  bodywork shell node went first.
+- The cone passes the game's stability rules in every row: c dt / m is
+  0.37 or 0.38, and each node rings far below 3540 rad/s. The rules do
+  not cover the contact.
+- More mass alone or stiffer beams alone cut the events a little.
+  Collision on the tire tread triangles did not help.
+
+So the cone now has 3 times the FSG mass (`MASS_SCALE`), with beams at
+43.3 Hz and 34% of critical damping. A small cone weighs 1.35 kg and a
+large one 3.15 kg. Orion is about 200 times heavier than the new cone,
+so a knocked cone leaves at about the same speed and slides about as far.
+It cuts the events from 1.8 to 0.3 for each run, and from 1 in 11 cone
+hits to 1 in 120. It does not stop them. In the 3 events that are left,
+the lower ball joint node of a front wheel went first.
+`tests/test_beamng_mesh.py` checks the node mass, the beam rate and the
+stability rules.
+
 ### AI line following
 
 The game's AI can drive a line with a speed profile. `--ai-line` takes:
