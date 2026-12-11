@@ -194,8 +194,19 @@ def _wheels_section(car, derived):
                      f"{b.WHEEL_ARM_NODE[axle]}_{c}", 1 if side < 0 else -1,
                      clean({"brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
                             "brakeSpring": b.BRAKE_SPRING,
-                            "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}"})])
+                            "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}",
+                            **(_drive_reaction(derived, c) if axle == "rear" else {})})])
     return rows
+
+
+def _drive_reaction(derived, corner):
+    nodes = derived.get("drive_reaction", {}).get(corner)
+    if not nodes:
+        return {}
+    coupling, arm, arm2 = nodes
+    return {"torqueCoupling:": coupling, "torqueArm:": arm, "torqueArm2:": arm2}
+
+
 
 
 def torque_curve():
@@ -216,6 +227,28 @@ def _torque_curve(car):
     points, power = torque_curve()
     rows = [["rpm", "torque"]] + [[int(rpm), sig(t)] for rpm, t in points]
     return rows, max(t for _, t in points), power, points[-1][0]
+
+
+# The drive logger: a key press writes the last LOGGER_SECTION["preSeconds"] and what follows to a CSV in the user
+# folder. See lua/vehicle/controller/lhr_orion/logger.lua.
+LOGGER_CONTROLLER = "lhr_orion/logger"
+LOGGER_NAME = "lhr_orion_logger"
+LOGGER_SECTION = {"logHz": 250, "preSeconds": 20, "maxSeconds": 120, "folder": "lhr_orion/logs"}
+# Ctrl+F5 sits next to the cockpit keys (Ctrl+F6 to Ctrl+F10). Ctrl+F11 opens the world editor in safe mode.
+LOGGER_KEY = "ctrl f5"
+
+
+def logger_input_files():
+    """The logger's key, in files of its own: the game reads every input_actions*.json and inputmaps/keyboard*.json."""
+    actions = {"lhr_logger_toggle": {
+        "order": 20, "onDown": f"controller.getControllerSafe('{LOGGER_NAME}').toggle()",
+        "title": "Orion: drive logger", "cat": "vehicle_specific",
+        "desc": "Start a drive log that holds the last 20 s, or stop it and write it to lhr_orion/logs/."}}
+    keyboard = {"devicetype": "keyboard", "guid": "{6F1D2B61-D5A0-11CF-BFC7-444553540000}", "name": "Keyboard",
+                "version": 1, "vidpid": "6F1D2B61", "bindings": [{"control": LOGGER_KEY, "action": "lhr_logger_toggle"}]}
+    base = f"vehicles/{VEHICLE}"
+    return {f"{base}/input_actions_lhr_logger.json": json.dumps(actions, indent=2) + "\n",
+            f"{base}/inputmaps/keyboard_lhr_logger.json": json.dumps(keyboard, indent=2) + "\n"}
 
 
 def vcu_pedal_section():
@@ -377,8 +410,10 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
             ["driver", *pos(b.CAMERA_POSITION), 70, *cam_mounts, {"isInside": True}],
         ],
         "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}],
-                       *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else [])],
+                       *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else []),
+                       [LOGGER_CONTROLLER, {"name": LOGGER_NAME}]],
         "lhr_orion_vcu": vcu_pedal_section(),
+        LOGGER_NAME: LOGGER_SECTION,
         "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
                                  "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]}),
         "lhr_orion_chassis": {"chassisNodes:": list(derived["chassis_nodes"])},
@@ -442,4 +477,5 @@ def files(car, doc, derived):
     }
     for path in sorted(LUA_DIR.rglob("*.lua")):
         out["lua/" + path.relative_to(LUA_DIR).as_posix()] = path.read_text(encoding="utf-8")
+    out.update(logger_input_files())
     return out

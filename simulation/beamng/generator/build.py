@@ -126,8 +126,19 @@ BRAKE_TORQUE_TOTAL = 1500.0
 # The brake holds a stopped wheel with a torsion spring of brakeTorque * brakeSpring. The game's default of 10 let a
 # braked wheel wind 0.1 rad. Stock cars use 100 to 150.
 BRAKE_SPRING = 100.0
-# The wheel's arm node takes the brake and drive torque reaction. ub lies in the wheel's centre plane.
+# The wheel's arm node takes the brake torque reaction, as the brakes are outboard. ub lies in the wheel's centre plane.
 WHEEL_ARM_NODE = {"front": "ub", "rear": "ub"}
+# Where the rear drive torque reacts. Orion's motor and differential sit on the chassis and drive the rear wheels
+# through half shafts, so the reaction goes to the chassis, as the stock cars do it with torqueCoupling and torqueArm.
+# With no torqueArm the game reacts the drive torque on the wheel's arm node, as for a hub motor. The upright then
+# took the drive force at the contact patch, 3.3 deg of rear toe per kN, and the car yawed from side to side under
+# power. "upright" keeps that for comparison.
+REAR_DRIVE_REACTION = "chassis"
+# The game couples the wheel's torque to torqueCoupling along the wheel's axis, so that node sits on the axle line,
+# as the stock cars' differential node does. rdiff stands in for the differential, on the car's centre line, with
+# mounts to the carriers. At 1 kg the frame variant's payload box fell to 19.9 mm on each side, so it is 0.5 kg.
+DIFF_NODE = "rdiff"
+DIFF_NODE_WEIGHT = 0.5
 PARKING_TORQUE = 150.0
 TIRE_PRESSURE_PSI = 12.0
 BATTERY_KWH = 6.0
@@ -457,6 +468,23 @@ def _structure(nodes, beams, frame_names, frame_info, chassis):
                 _beam(beams, a, b, "upright")
 
 
+def drive_reaction_nodes(nodes, carriers, corner):
+    """Chassis nodes that take a rear wheel's drive torque reaction: torqueCoupling, torqueArm and torqueArm2.
+
+    The coupling is the differential node on the axle line. The arm is the upper of the two rearmost carriers on the
+    wheel's side, so the lever stands across the wheel's axis. The second arm is the same carrier on the other side,
+    as the stock cars use two transaxle nodes.
+    """
+    side = np.sign(nodes[f"ax1_{corner}"].pos[1] + nodes[f"ax2_{corner}"].pos[1])
+
+    def upper_rear(sign):
+        own = [n for n in carriers if np.sign(nodes[n].pos[1]) == sign]
+        rear = sorted(own, key=lambda n: nodes[n].pos[0])[:2]
+        return max(rear, key=lambda n: nodes[n].pos[2])
+
+    return DIFF_NODE, upper_rear(side), upper_rear(-side)
+
+
 def _external_load(name):
     if name.startswith(("ax1_", "ax2_")):
         hub = DESIRED_HUB["hubSideBeamSpring"]
@@ -761,6 +789,9 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
         _add(nodes, name, np.array([ref_x, 0.0, 0.15]) + offset, REF_WEIGHT, ["lhr_orion_body"], collision=False)
     _add(nodes, "cam", CAMERA_POSITION, CAMERA_WEIGHT, [], collision=False)
     wheel_points = [corner_point(car, c, "wc") for c in CORNERS]
+    if REAR_DRIVE_REACTION == "chassis":
+        rear = 0.5 * (corner_point(car, "rl", "wc") + corner_point(car, "rr", "wc"))
+        _add(nodes, DIFF_NODE, [rear[0], 0.0, rear[2]], DIFF_NODE_WEIGHT, [], collision=False)
     # Only the nodes that carry the chassis load carry the body meshes.
     body = ["lhr_orion_body"]
     frame_names, frame_info = _solve_frame(nodes, variant["frame_mass_scale"], variant["frame_node_min"],
@@ -808,6 +839,8 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
         "omega_max": OMEGA_MAX,
         "kingpin_dampers": kingpin_dampers(nodes),
         "shell_triangles": shell_triangles(nodes),
+        "drive_reaction": ({c: drive_reaction_nodes(nodes, payload, c) for c in ("rl", "rr")}
+                           if REAR_DRIVE_REACTION == "chassis" else {}),
     }
     from beamng.generator import jbeam_doc
     doc = jbeam_doc.assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin)

@@ -1021,3 +1021,74 @@ def test_mass_moved_into_the_uprights_keeps_the_total_mass_and_cg(monkeypatch):
         assert moved == pytest.approx(1.0)
     # The heavier nodes get more of the stability budget, so the steering path is stiffer.
     assert statics.steer_compliance(heavy, "fl") < 0.9 * statics.steer_compliance(base, "fl")
+
+
+def test_drive_logger_is_a_controller_with_its_own_key_files(doc, model):
+    assert [jbeam_doc.LOGGER_CONTROLLER, {"name": jbeam_doc.LOGGER_NAME}] in doc["controller"]
+    section = doc[jbeam_doc.LOGGER_NAME]
+    assert section["logHz"] >= 200 and section["preSeconds"] > 0 and section["maxSeconds"] > section["preSeconds"]
+    base = f"vehicles/{VEHICLE}"
+    actions = json.loads(model.files[f"{base}/input_actions_lhr_logger.json"])
+    keyboard = json.loads(model.files[f"{base}/inputmaps/keyboard_lhr_logger.json"])
+    assert actions["lhr_logger_toggle"]["onDown"] == "controller.getControllerSafe('lhr_orion_logger').toggle()"
+    assert keyboard["bindings"] == [{"control": "ctrl f5", "action": "lhr_logger_toggle"}]
+    # The cockpit owns Ctrl+F6 to Ctrl+F10, and Ctrl+F11 toggles the world editor in safe mode.
+    from beamng.generator import cockpit
+    assert jbeam_doc.LOGGER_KEY not in {key for _, key, *_ in cockpit.KEYS} | {"ctrl f11"}
+    # The game reads every input_actions*.json and inputmaps/keyboard*.json of a vehicle, so the cockpit's stay as they are.
+    assert f"{base}/input_actions.json" in model.files and f"{base}/inputmaps/keyboard.json" in model.files
+    assert "lua/vehicle/controller/lhr_orion/logger.lua" in model.files
+    assert "lua/ge/extensions/lhr_orion/camlog.lua" in model.files
+
+
+def test_drive_logger_lua_logs_what_round_6_asks_for():
+    lua = (b.BEAMNG / "lua" / "vehicle" / "controller" / "lhr_orion" / "logger.lua").read_text(encoding="utf-8")
+    for key in ("steering_raw", "steering_unassisted", "throttle_raw", "brake_raw", "yaw_rate_radps", "ay_mps2",
+                "ax_mps2", "speed_mps", "steer_%s_deg", "load_%s_n", "slip_angle_%s_deg", "slip_ratio_%s",
+                "tierod_%s_cmd", "tierod_%s_actual", "tierod_%s_force_n", "motor_torque_nm", "motor_rpm",
+                "diff_torque_l_nm", "view_yaw_deg", "cam_dy_mm", "colIndex.view_yaw_absmax_deg",
+                "colIndex.cam_dy_absmax_mm", "M.toggle = toggle", "M.update = update", "preSeconds"):
+        assert key in lua, key
+    camlog = (b.BEAMNG / "lua" / "ge" / "extensions" / "lhr_orion" / "camlog.lua").read_text(encoding="utf-8")
+    for key in ("core_camera.getActiveCamName()", "getDirectionVector()", "cam_minus_veh_deg", "M.onUpdate = onUpdate"):
+        assert key in camlog, key
+
+
+def test_rear_drive_torque_reacts_on_the_chassis_through_a_lever_across_the_axle(model, doc):
+    # The motor and differential sit on the chassis and drive the rear wheels through half shafts. With no torqueArm
+    # the game reacts the drive torque on the upright, as for a hub motor.
+    assert b.REAR_DRIVE_REACTION == "chassis"
+    rows = {r[0]: r[-1] for r in doc["pressureWheels"][1:] if isinstance(r, list)}
+    carriers = set(model.derived["carrier_nodes"])
+    for c, name in (("rl", "RL"), ("rr", "RR")):
+        coupling, arm, arm2 = model.derived["drive_reaction"][c]
+        assert rows[name]["torqueCoupling:"] == coupling and rows[name]["torqueArm:"] == arm
+        assert rows[name]["torqueArm2:"] == arm2
+        assert coupling == b.DIFF_NODE and {arm, arm2} <= carriers
+        # The game couples the wheel to torqueCoupling along the wheel's axis. Off that line the car blew up at spawn.
+        wc = 0.5 * (model.nodes[f"ax1_{c}"].pos + model.nodes[f"ax2_{c}"].pos)
+        axis = model.nodes[f"ax1_{c}"].pos - model.nodes[f"ax2_{c}"].pos
+        axis /= np.linalg.norm(axis)
+        off = model.nodes[coupling].pos - wc
+        assert np.linalg.norm(off - off.dot(axis) * axis) < 0.005
+        lever = model.nodes[arm].pos - model.nodes[coupling].pos
+        assert np.linalg.norm(lever - lever.dot(axis) * axis) > 0.2
+        # The arm is on the wheel's own side.
+        assert np.sign(model.nodes[arm].pos[1]) == np.sign(model.nodes[f"ax1_{c}"].pos[1])
+    # The differential node hangs on the carriers, inside the stability budget.
+    mounts = [x for x in model.beams if b.DIFF_NODE in (x.a, x.b)]
+    assert {x.a if x.b == b.DIFF_NODE else x.b for x in mounts} <= carriers and len(mounts) >= 4
+    assert sum(x.spring for x in mounts) <= model.nodes[b.DIFF_NODE].mass * b.OMEGA_MAX ** 2 * 1.0001
+    # The front wheels are not driven, and their brakes react on the upright.
+    for name in ("FL", "FR"):
+        assert not any(k.startswith("torque") for k in rows[name])
+
+
+def test_upright_drive_reaction_stays_available_for_comparison(monkeypatch):
+    monkeypatch.setattr(b, "REAR_DRIVE_REACTION", "upright")
+    m = b.build(with_meshes=False)
+    assert b.DIFF_NODE not in m.nodes
+    doc = json.loads(m.files[JBEAM])[VEHICLE]
+    for r in doc["pressureWheels"][1:]:
+        if isinstance(r, list):
+            assert "torqueArm:" not in r[-1]
