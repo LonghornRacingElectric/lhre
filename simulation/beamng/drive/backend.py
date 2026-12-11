@@ -1,5 +1,6 @@
 import abc
 import json
+import secrets
 import time
 from pathlib import Path
 
@@ -14,6 +15,13 @@ CONEWATCH_NAME = "lhr__orion_conewatch"
 MANEUVER_DIR = "lhr_orion/maneuvers"
 VEHICLE_CONE = "lhr_fsae_cone"
 VEHICLE_CONE_CONFIG_DIR = "vehicles/lhr_fsae_cone/"
+# The game engine extension that counts instability events for the BeamNG.tech backend.
+INSTABILITY_PATH = "lhr_orion/instability"
+INSTABILITY_NAME = "lhr__orion_instability"
+# BeamNG.tech listens on this port. BeamNG.drive's MCP server uses 29292, so both games can run at once.
+TECH_PORT = 25252
+# Graphics steps per simulated second in stepped mode. The game's 2000 Hz physics makes each one 20 physics steps.
+STEPS_PER_SECOND = 100
 
 
 class DriveError(RuntimeError):
@@ -42,18 +50,12 @@ def vehicle_start_code(params):
     )
 
 
-class McpBackend(Backend):
-    def __init__(self, client, clock=time.monotonic, sleep=time.sleep, ready_timeout_s=120.0,
-                 vehicle_wait_s=10.0, poll_s=0.5):
-        self.client = client
-        self.clock = clock
-        self.sleep = sleep
-        self.ready_timeout_s = ready_timeout_s
-        self.vehicle_wait_s = vehicle_wait_s
-        self.poll_s = poll_s
+class GameLuaBackend(Backend):
+    """The calls that both backends make through the game engine Lua. A subclass supplies _ge, which runs a chunk
+    there and returns its result as text."""
 
     def _ge(self, code):
-        return self.client.call("run_lua", code=code)
+        raise NotImplementedError
 
     def _scene(self):
         text = self._ge(
@@ -73,26 +75,6 @@ class McpBackend(Backend):
             if self.clock() > deadline:
                 return False, scene
             self.sleep(self.poll_s)
-
-    def prepare(self, level, model, config):
-        current, _ = self._scene()
-        if current != level:
-            self.client.call("load_level", name=level)
-            ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: lvl == level)
-            if not ok:
-                raise DriveError(f"Level {level} did not load in {self.ready_timeout_s:g} s. Last scene: {scene}.")
-            # The default vehicle spawns when the level is ready. Some setups spawn none.
-            self._wait(self.vehicle_wait_s, lambda lvl, veh: veh != "")
-        self.client.call("spawn", model=model, config=config)
-        ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: veh == model)
-        if not ok:
-            raise DriveError(f"Vehicle {model} did not spawn in {self.ready_timeout_s:g} s. Last scene: {scene}.")
-        self.client.call("make_dir", path=MANEUVER_DIR)
-
-    def start(self, params):
-        for key in ("status", "csv"):
-            self.client.call("delete_file", path=params[key])
-        self.client.call("run_lua_vehicle", code=vehicle_start_code(params))
 
     def status(self, params):
         text = self.fetch(params["status"])
@@ -162,6 +144,40 @@ class McpBackend(Backend):
         if result.strip() != "true":
             raise DriveError(f"could not write {path} in the game: {result}")
 
+
+class McpBackend(GameLuaBackend):
+    def __init__(self, client, clock=time.monotonic, sleep=time.sleep, ready_timeout_s=120.0,
+                 vehicle_wait_s=10.0, poll_s=0.5):
+        self.client = client
+        self.clock = clock
+        self.sleep = sleep
+        self.ready_timeout_s = ready_timeout_s
+        self.vehicle_wait_s = vehicle_wait_s
+        self.poll_s = poll_s
+
+    def _ge(self, code):
+        return self.client.call("run_lua", code=code)
+
+    def prepare(self, level, model, config):
+        current, _ = self._scene()
+        if current != level:
+            self.client.call("load_level", name=level)
+            ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: lvl == level)
+            if not ok:
+                raise DriveError(f"Level {level} did not load in {self.ready_timeout_s:g} s. Last scene: {scene}.")
+            # The default vehicle spawns when the level is ready. Some setups spawn none.
+            self._wait(self.vehicle_wait_s, lambda lvl, veh: veh != "")
+        self.client.call("spawn", model=model, config=config)
+        ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: veh == model)
+        if not ok:
+            raise DriveError(f"Vehicle {model} did not spawn in {self.ready_timeout_s:g} s. Last scene: {scene}.")
+        self.client.call("make_dir", path=MANEUVER_DIR)
+
+    def start(self, params):
+        for key in ("status", "csv"):
+            self.client.call("delete_file", path=params[key])
+        self.client.call("run_lua_vehicle", code=vehicle_start_code(params))
+
     def instability(self, clear):
         """The game's count of instability events since the last clear."""
         try:
@@ -170,34 +186,172 @@ class McpBackend(Backend):
             return None
 
 
-class BeamngpyBackend(Backend):
-    def __init__(self, host="localhost", port=25252):
-        try:
-            import beamngpy
-        except ImportError as err:
-            raise DriveError("The beamngpy backend needs beamngpy and BeamNG.tech. Use --backend mcp.") from err
-        self.beamngpy = beamngpy
-        self.host = host
-        self.port = port
+def level_load_code(level):
+    """Starts a level in free roam, as the MCP server's load_level does."""
+    name = lua_string(level)
+    return (
+        "local p = nil "
+        f"for _, l in ipairs(core_levels.getList() or {{}}) do if l.levelName == {name} then "
+        "p = l.fullfilename or l.misFilePath break end end "
+        f"if not p and path and path.getPathLevelMain then p = path.getPathLevelMain({name}) end "
+        f"if not p then return 'no level ' .. {name} end "
+        "core_levels.startLevel(p) return 'loading ' .. p"
+    )
 
-    def _stub(self):
-        raise NotImplementedError("The beamngpy backend is a stub until the BeamNG.tech licence arrives. Use --backend mcp.")
+
+class BeamngpyBackend(GameLuaBackend):
+    """Drives BeamNG.tech through BeamNGpy. The game stays paused, and the runner advances it in whole graphics steps
+    from Python. The maneuver Lua runs in each physics step, so it gets the same steps whatever the PC load. Each run
+    starts from the same pose, so the same maneuver can give the same result twice."""
+
+    def __init__(self, bng, errors=(), steps_per_second=STEPS_PER_SECOND, settle_s=0.5, clock=time.monotonic,
+                 sleep=time.sleep, ready_timeout_s=120.0, vehicle_wait_s=10.0, poll_s=0.5):
+        self.bng = bng
+        self.errors = tuple(errors) + (OSError,)
+        self.steps_per_second = int(steps_per_second)
+        self.settle_s = settle_s
+        self.clock = clock
+        self.sleep = sleep
+        self.ready_timeout_s = ready_timeout_s
+        self.vehicle_wait_s = vehicle_wait_s
+        self.poll_s = poll_s
+        self.home = None
+        self.steps = 0
+        self._token = 0
+        self.physics_hz = float(self._call(bng.settings.get_physics_frequency))
+        per_step = self.physics_hz / steps_per_second if steps_per_second > 0 else 0
+        if steps_per_second != self.steps_per_second or per_step < 1 or abs(per_step - round(per_step)) > 1e-9:
+            raise DriveError(f"{steps_per_second} steps per second does not split the {self.physics_hz:g} Hz "
+                             "physics into whole physics steps")
+        self._call(bng.settings.set_deterministic, self.steps_per_second)
+        self._call(bng.control.pause)
+
+    @classmethod
+    def open(cls, host="localhost", port=TECH_PORT, home=None, user=None, launch=True, module=None, **kwargs):
+        """Connects to BeamNG.tech on the port, or starts it there when launch is true and none answers."""
+        if module is None:
+            try:
+                import beamngpy as module
+            except ImportError as err:
+                raise DriveError("The beamngpy backend needs beamngpy and BeamNG.tech. Use --backend mcp.") from err
+        errors = tuple(getattr(module.logging, name) for name in ("BNGError", "BNGValueError", "BNGDisconnectedError"))
+        bng = module.BeamNGpy(host, port, home=home, user=user)
+        try:
+            bng.open(launch=launch)
+        except errors + (OSError,) as err:
+            raise DriveError(f"could not reach BeamNG.tech on {host}:{port}: {err}") from err
+        return cls(bng, errors, **kwargs)
+
+    def _call(self, fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except self.errors as err:
+            raise DriveError(f"BeamNG.tech: {err}") from err
+
+    def _ge(self, code):
+        result = self._call(self.bng.control.queue_lua_command, code, response=True)
+        return "" if result is None else str(result)
+
+    @property
+    def sim_time_s(self):
+        """Simulated time that this backend has stepped."""
+        return self.steps / self.steps_per_second
+
+    def advance(self, seconds):
+        """Steps the paused game by this much simulated time, in whole graphics steps. The runner calls it where the
+        MCP backend sleeps."""
+        steps = max(1, round(seconds * self.steps_per_second))
+        self._call(self.bng.control.step, steps, wait=True)
+        self.steps += steps
+
+    def _vehicle_ready(self):
+        """Steps one graphics step at a time until the player vehicle's Lua answers. The vehicle takes no physics steps
+        while it loads, so these steps do not change the run."""
+        # A new token for each wait, so an answer from an earlier command or process does not count.
+        token = f"{secrets.token_hex(4)}{self._token}"
+        self._token += 1
+        answer = f"obj:queueGameEngineLua(\"lhr_orion_ready = '{token}'\")"
+        ask = ("local v = be:getPlayerVehicle(0) if not v then return 'no vehicle' end "
+               f"v:queueLuaCommand({lua_string(answer)}) return 'asked'")
+        self._ge("lhr_orion_ready = nil return 'ok'")
+        deadline = self.clock() + self.ready_timeout_s
+        while True:
+            self._ge(ask)
+            self.advance(1 / self.steps_per_second)
+            if self._ge("return tostring(lhr_orion_ready)") == token:
+                return
+            if self.clock() > deadline:
+                raise DriveError(f"The vehicle Lua did not answer in {self.ready_timeout_s:g} s.")
+
+    def _teleport_home(self):
+        """Puts the car down at the home pose of the level with a reset, so every run starts alike. The home pose is
+        the car's pose at the first run on the level. It lives in the game engine Lua, so later commands use it too."""
+        text = self._ge(
+            "local lvl = getCurrentLevelIdentifier() or '' local v = be:getPlayerVehicle(0) "
+            "if not lhr_orion_home or lhr_orion_home.level ~= lvl then "
+            "local p = v:getPosition() local d = v:getDirectionVector() "
+            "lhr_orion_home = {level = lvl, x = p.x, y = p.y, z = p.z, dx = d.x, dy = d.y, dz = d.z} end "
+            "local h = lhr_orion_home "
+            "spawn.safeTeleport(v, vec3(h.x, h.y, h.z), quatFromDir(vec3(h.dx, h.dy, h.dz)), "
+            "nil, nil, nil, false, true, nil, true) "
+            "return string.format('%.6f|%.6f|%.6f|%.6f|%.6f|%.6f', h.x, h.y, h.z, h.dx, h.dy, h.dz)"
+        )
+        parts = text.split("|")
+        if len(parts) != 6:
+            raise DriveError(f"could not put the car at its home pose: {text}")
+        self.home = [float(x) for x in parts]
 
     def prepare(self, level, model, config):
-        self._stub()
+        current, _ = self._scene()
+        if current != level:
+            text = self._ge(level_load_code(level))
+            if not text.startswith("loading"):
+                raise DriveError(f"Level {level} did not start: {text}")
+            ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: lvl == level)
+            if not ok:
+                raise DriveError(f"Level {level} did not load in {self.ready_timeout_s:g} s. Last scene: {scene}.")
+            self._wait(self.vehicle_wait_s, lambda lvl, veh: veh != "")
+        self._ge(f"extensions.load({lua_string(INSTABILITY_PATH)}) "
+                 f"core_vehicles.replaceVehicle({lua_string(model)}, {{config = {lua_string(config)}}}) return 'ok'")
+        ok, scene = self._wait(self.ready_timeout_s, lambda lvl, veh: veh == model)
+        if not ok:
+            raise DriveError(f"Vehicle {model} did not spawn in {self.ready_timeout_s:g} s. Last scene: {scene}.")
+        self._vehicle_ready()
+        self._teleport_home()
+        self.advance(self.settle_s)
+        self._ge(f"FS:directoryCreate({lua_string(MANEUVER_DIR)}, true) return 'ok'")
 
     def start(self, params):
-        self._stub()
+        self._ge(" ".join(f"FS:removeFile({lua_string(params[key])})" for key in ("status", "csv")) + " return 'ok'")
+        result = self._ge("local v = be:getPlayerVehicle(0) if not v then return 'no vehicle' end "
+                          f"v:queueLuaCommand({lua_string(vehicle_start_code(params))}) return 'ok'")
+        if result != "ok":
+            raise DriveError(f"{params['id']}: could not start the maneuver: {result}")
 
-    def status(self, params):
-        self._stub()
+    def instability(self, clear):
+        """The count of instability events since the last clear, from instability.lua."""
+        text = self._ge(f"local e = extensions.{INSTABILITY_NAME} if not e then return '' end "
+                        f"return tostring(e.take({'true' if clear else 'false'}))")
+        try:
+            return int(text)
+        except ValueError:
+            return None
 
-    def fetch(self, path):
-        self._stub()
+    def close(self, quit=False):
+        """Gives the game back to real time and disconnects. The game keeps running for the next command unless
+        quit is true."""
+        if quit:
+            self._call(self.bng.close)
+            return
+        self._call(self.bng.control.resume)
+        self._call(self.bng.settings.set_nondeterministic)
+        self._call(self.bng.disconnect)
 
 
 def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5, start_timeout_s=20.0,
-                 clock=time.monotonic, sleep=time.sleep):
+                 clock=time.monotonic, sleep=None):
+    # A stepped backend advances the game where the MCP backend waits in real time.
+    sleep = sleep or getattr(backend, "advance", None) or time.sleep
     cone = None
     if params.get("cone"):
         if not hasattr(backend, "place_cone"):

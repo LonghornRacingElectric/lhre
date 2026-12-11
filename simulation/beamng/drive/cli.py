@@ -5,7 +5,7 @@ from pathlib import Path
 
 from beamng import paths
 from beamng.drive import maneuvers
-from beamng.drive.backend import BeamngpyBackend, DriveError, McpBackend, run_maneuver
+from beamng.drive.backend import STEPS_PER_SECOND, TECH_PORT, BeamngpyBackend, DriveError, McpBackend, run_maneuver
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
 MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60", "top-speed", "abuse", "playback")
@@ -24,7 +24,16 @@ def parse_args(argv):
                    help="speed in m/s from the BobSim list. Repeat it to pick more. Default: all BobSim speeds")
     p.add_argument("--radius", type=float, help="steady-state only: hold this radius in m at each BobSim speed")
     p.add_argument("--url", default=DEFAULT_URL, help="BeamNG MCP endpoint")
-    p.add_argument("--backend", choices=("mcp", "beamngpy"), default="mcp")
+    p.add_argument("--backend", choices=("mcp", "beamngpy"), default="mcp",
+                   help="mcp: BeamNG.drive in real time. beamngpy: BeamNG.tech, paused and stepped from Python")
+    p.add_argument("--port", type=int, default=TECH_PORT, help="beamngpy only: the BeamNG.tech port")
+    p.add_argument("--home", help="beamngpy only: the BeamNG.tech install folder. Default: BeamNGpy's BNG_HOME")
+    p.add_argument("--user", help="beamngpy only: the BeamNG.tech user folder, for a game that this command starts")
+    p.add_argument("--no-launch", action="store_true",
+                   help="beamngpy only: connect to a running BeamNG.tech and never start one")
+    p.add_argument("--quit", action="store_true", help="beamngpy only: close BeamNG.tech at the end")
+    p.add_argument("--steps-per-second", type=int, default=STEPS_PER_SECOND,
+                   help="beamngpy only: graphics steps per simulated second. It must divide the 2000 Hz physics")
     p.add_argument("--level", default="smallgrid")
     p.add_argument("--model", default=paths.VEHICLE)
     p.add_argument("--config", default="base")
@@ -77,7 +86,8 @@ def build_runs(args, configs):
 
 def make_backend(args):
     if args.backend == "beamngpy":
-        return BeamngpyBackend()
+        return BeamngpyBackend.open(port=args.port, home=args.home, user=args.user, launch=not args.no_launch,
+                                    steps_per_second=args.steps_per_second)
     client = McpClient(HttpTransport(args.url))
     client.initialize()
     return McpBackend(client)
@@ -94,6 +104,7 @@ def main(argv=None, backend_factory=make_backend, stdout=None):
         return 0
     sha = maneuvers.bobsim_sha(args.bobsim_root) if configs else None
     failed = False
+    backend = None
     try:
         backend = backend_factory(args)
         if args.maneuver == "playback":
@@ -115,7 +126,14 @@ def main(argv=None, backend_factory=make_backend, stdout=None):
                 failed = True
                 continue
             stdout.write(f"{run.id}: wrote {path}\n")
-    except (DriveError, McpError, NotImplementedError) as err:
+    except (DriveError, McpError) as err:
         sys.stderr.write(f"python -m beamng.drive: {err}\n")
         return 1
+    finally:
+        close = getattr(backend, "close", None)
+        if close:
+            try:
+                close(quit=args.quit)
+            except DriveError as err:
+                sys.stderr.write(f"python -m beamng.drive: {err}\n")
     return 1 if failed else 0

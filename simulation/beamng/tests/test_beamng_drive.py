@@ -329,17 +329,329 @@ def test_run_maneuver_times_out_while_running(tmp_path):
                         clock=clock, sleep=clock.sleep)
 
 
+# BeamNG.tech backend against a fake BeamNGpy
+
+
+class FakeBngError(Exception):
+    pass
+
+
+def fake_beamngpy_module(tech=None, open_error=None):
+    """A stand-in for the beamngpy module. Its BeamNGpy class returns the fake game and records how it was built."""
+    module = types.SimpleNamespace(built=[])
+    module.logging = types.SimpleNamespace(BNGError=FakeBngError, BNGValueError=ValueError,
+                                           BNGDisconnectedError=ConnectionError)
+
+    def beamngpy(host, port, home=None, user=None):
+        module.built.append({"host": host, "port": port, "home": home, "user": user})
+        game = tech or FakeTech()
+
+        def open_(launch=True):
+            game.launch = launch
+            if open_error:
+                raise open_error
+        game.open = open_
+        return game
+    module.BeamNGpy = beamngpy
+    return module
+
+
+class FakeTech:
+    """A stand-in for an open BeamNGpy object. Its game engine matches the backend's Lua by key phrases. Time moves
+    only in steps, 100 of them in each simulated second."""
+
+    def __init__(self, level="smallgrid", vehicle="lhr_orion", physics_hz=2000.0, load_steps=3, finish_s=None,
+                 state="done"):
+        self.level, self.vehicle, self.files = level, vehicle, {}
+        self.physics_hz, self.load_steps, self.finish_s, self.state = physics_hz, load_steps, finish_s, state
+        self.loading = 0
+        self.steps = 0
+        self.lua, self.events, self.started, self.teleports = [], [], [], []
+        self.pose = [10.0, -5.0, 0.35, 0.0, -1.0, 0.0]
+        self.home = None
+        self.asked = self.ready = None
+        self.instability_count = 0
+        self.settings_values, self.paused, self.deterministic = {}, False, None
+        self.control = types.SimpleNamespace(queue_lua_command=self.queue_lua_command, step=self.step,
+                                             pause=lambda: self._event("pause"), resume=lambda: self._event("resume"))
+        self.settings = types.SimpleNamespace(get_physics_frequency=lambda: self.physics_hz,
+                                              set_deterministic=lambda sps: self._event(("deterministic", sps)),
+                                              set_nondeterministic=lambda: self._event("nondeterministic"))
+
+    def _event(self, event):
+        self.events.append(event)
+
+    def disconnect(self):
+        self._event("disconnect")
+
+    def close(self):
+        self._event("close")
+
+    def step(self, count, wait=True):
+        assert wait
+        for _ in range(count):
+            self.steps += 1
+            if self.loading:
+                self.loading -= 1
+            elif self.asked is not None:
+                self.ready, self.asked = self.asked, None
+            if self.started and self.finish_s is not None:
+                p, t0 = self.started[-1]
+                done = self.steps - t0 >= round(self.finish_s * 100)
+                self.files[p["status"]] = json.dumps({"id": p["id"], "state": self.state if done else "running",
+                                                      "phase": "maneuver", "written": done, "rows": 2, "message": "m"})
+                if done:
+                    self.files[p["csv"]] = CSV_TEXT
+        self._event(("step", count))
+
+    def queue_lua_command(self, code, response=False):
+        assert response
+        self.lua.append(code)
+        if "spawn.safeTeleport" in code:
+            # The home pose lives in the game, per level.
+            if self.home is None or self.home[0] != self.level:
+                self.home = (self.level, list(self.pose))
+            self.teleports.append(self.home[1])
+            self._event("teleport")
+            return "|".join(f"{x:.6f}" for x in self.home[1])
+        if "getCurrentLevelIdentifier" in code:
+            return f"{self.level}|{self.vehicle}"
+        if "core_levels.startLevel" in code:
+            self.level, self.vehicle = re.search(r"l.levelName == (.*?\]=*\]) then", code).group(1)[2:-2], "pickup"
+            return "loading /levels/x/main/"
+        if "replaceVehicle" in code:
+            self.vehicle = re.search(r"replaceVehicle\((.*?\]=*\]),", code).group(1)[2:-2]
+            self.loading = self.load_steps
+            self._event("replace")
+            return "ok"
+        if code == "lhr_orion_ready = nil return 'ok'":
+            self.ready = None
+            return "ok"
+        if "lhr_orion_ready = " in code:
+            self.asked = re.search(r"lhr_orion_ready = '(\w+)'", code).group(1)
+            return "asked"
+        if code == "return tostring(lhr_orion_ready)":
+            return str(self.ready) if self.ready is not None else "nil"
+        if "FS:directoryCreate" in code:
+            self._event("mkdir")
+            return "ok"
+        if "FS:removeFile" in code:
+            for path in re.findall(r"FS:removeFile\((.*?\]=*\])\)", code):
+                self.files.pop(decode_long_string(path), None)
+            return "ok"
+        if "lhr__orion_maneuver.start" in code:
+            start = decode_long_string(re.search(r"queueLuaCommand\((.*)\) return 'ok'$", code).group(1))
+            payload = re.search(r"jsonDecode\((.*)\)\)$", start).group(1)
+            self.started.append((json.loads(decode_long_string(payload)), self.steps))
+            return "ok"
+        if "lhr__orion_instability" in code:
+            n = self.instability_count
+            if "take(true)" in code:
+                self.instability_count = 0
+            return str(n)
+        if "readFile" in code:
+            return self.files.get(decode_long_string(re.search(r"readFile\((.*)\) or ''", code).group(1)), "")
+        return "ok"
+
+
+def make_tech(tech, clock=None, **kwargs):
+    clock = clock or FakeClock()
+    return be.BeamngpyBackend(tech, (FakeBngError,), clock=clock, sleep=clock.sleep, **kwargs)
+
+
 def test_beamngpy_backend_needs_beamngpy(monkeypatch):
     monkeypatch.setitem(sys.modules, "beamngpy", None)
     with pytest.raises(be.DriveError, match="needs beamngpy"):
-        be.BeamngpyBackend()
+        be.BeamngpyBackend.open()
 
 
-def test_beamngpy_backend_is_a_stub(monkeypatch):
-    monkeypatch.setitem(sys.modules, "beamngpy", types.ModuleType("beamngpy"))
-    backend = be.BeamngpyBackend()
-    with pytest.raises(NotImplementedError, match="stub"):
+def test_beamngpy_open_connects_and_puts_the_game_in_stepped_mode():
+    tech = FakeTech()
+    module = fake_beamngpy_module(tech)
+    backend = be.BeamngpyBackend.open(port=25252, home="D:/tech", user="D:/user", launch=False, module=module)
+    assert module.built == [{"host": "localhost", "port": 25252, "home": "D:/tech", "user": "D:/user"}]
+    assert tech.launch is False
+    # 100 graphics steps per simulated second, then paused, so only the runner moves time on.
+    assert tech.events == [("deterministic", 100), "pause"]
+    assert backend.physics_hz == 2000.0
+
+
+def test_beamngpy_open_reports_a_game_that_does_not_answer():
+    module = fake_beamngpy_module(open_error=ConnectionError("Error connecting to BeamNG.tech."))
+    with pytest.raises(be.DriveError, match="could not reach BeamNG.tech on localhost:25252"):
+        be.BeamngpyBackend.open(module=module)
+
+
+@pytest.mark.parametrize("sps", [300, 3000, 0.5])
+def test_steps_per_second_must_split_the_physics_into_whole_steps(sps):
+    with pytest.raises(be.DriveError, match="whole physics steps"):
+        make_tech(FakeTech(), steps_per_second=sps)
+
+
+def test_beamngpy_errors_become_drive_errors():
+    tech = FakeTech()
+    backend = make_tech(tech)
+
+    def broken(code, response=False):
+        raise FakeBngError("Lua error")
+    tech.control.queue_lua_command = broken
+    with pytest.raises(be.DriveError, match="BeamNG.tech: Lua error"):
+        backend.fetch("x.csv")
+
+
+def test_advance_steps_whole_graphics_steps():
+    tech = FakeTech()
+    backend = make_tech(tech)
+    backend.advance(0.5)
+    backend.advance(0.001)
+    assert [e for e in tech.events if e[0] == "step"] == [("step", 50), ("step", 1)]
+    assert backend.sim_time_s == pytest.approx(0.51)
+
+
+def test_level_load_code_finds_the_level_by_name():
+    code = be.level_load_code("smallgrid")
+    assert "l.levelName == [[smallgrid]] then" in code
+    assert "core_levels.startLevel(p) return 'loading ' .. p" in code
+
+
+def test_prepare_loads_the_level_then_waits_for_the_vehicle_lua_and_puts_the_car_home():
+    tech = FakeTech(level="italy", vehicle="pickup", load_steps=3)
+    backend = make_tech(tech)
+    backend.prepare("smallgrid", "lhr_orion", "base")
+    assert tech.level == "smallgrid" and tech.vehicle == "lhr_orion"
+    assert any(f"extensions.load({lua_string('lhr_orion/instability')})" in code for code in tech.lua)
+    # Steps one at a time while the vehicle loads, then teleports home and settles for 0.5 s.
+    events = [e for e in tech.events if e not in ("pause",)][1:]
+    replace = events.index("replace")
+    assert events[replace + 1:replace + 5] == [("step", 1)] * 4
+    assert events[replace + 5:] == ["teleport", ("step", 50), "mkdir"]
+    assert backend.home == tech.pose
+    assert tech.teleports == [tech.pose]
+
+
+def test_every_run_on_a_level_starts_from_the_first_pose_also_from_a_new_command():
+    tech = FakeTech()
+    make_tech(tech).prepare("smallgrid", "lhr_orion", "base")
+    first = list(tech.pose)
+    tech.pose = [400.0, 80.0, 0.31, 1.0, 0.0, 0.0]
+    # A second command opens its own backend. The home pose is in the game, so it is the same.
+    make_tech(tech).prepare("smallgrid", "lhr_orion", "base")
+    assert tech.teleports == [first, first]
+    # A run on another level takes the pose there.
+    make_tech(tech).prepare("italy", "lhr_orion", "base")
+    assert tech.teleports[-1] == tech.pose
+
+
+def test_an_answer_from_an_earlier_wait_does_not_count_as_ready():
+    tech = FakeTech(load_steps=4)
+    backend = make_tech(tech)
+    tech.ready = "stale"
+    backend.prepare("smallgrid", "lhr_orion", "base")
+    # The wait clears the old answer, then steps until the vehicle answers with the new token.
+    assert [e for e in tech.events if e == ("step", 1)] == [("step", 1)] * 5
+    assert tech.ready != "stale"
+
+
+def test_prepare_raises_when_the_vehicle_lua_never_answers():
+    tech = FakeTech(load_steps=10**9)
+    clock = FakeClock()
+    backend = make_tech(tech, clock=clock, ready_timeout_s=5.0)
+    tech.control.step = lambda count, wait=True: clock.sleep(0.5)
+    with pytest.raises(be.DriveError, match="did not answer in 5 s"):
         backend.prepare("smallgrid", "lhr_orion", "base")
+
+
+def test_run_maneuver_steps_the_game_where_the_mcp_backend_sleeps(tmp_path):
+    tech = FakeTech(finish_s=3.0)
+    backend = make_tech(tech)
+    backend.prepare("smallgrid", "lhr_orion", "base")
+    before = backend.sim_time_s
+    tech.instability_count = 4
+    params = step_params()
+
+    def no_sleep(seconds):
+        pytest.fail("a stepped run must not sleep")
+    backend.sleep = no_sleep
+    path = be.run_maneuver(backend, params, tmp_path, {"maneuver": "step-steer"}, clock=FakeClock())
+    assert path.read_text(encoding="utf-8") == CSV_TEXT + "\n"
+    assert [p for p, _ in tech.started] == [params]
+    # The run ends in the first 0.5 s step chunk after 3 s.
+    assert backend.sim_time_s - before == pytest.approx(3.0)
+    sidecar = json.loads((tmp_path / f"{params['id']}.json").read_text(encoding="utf-8"))
+    # The count is cleared when the run starts.
+    assert sidecar["instability_events"] == 0
+
+
+def test_run_maneuver_on_tech_keeps_a_failed_run(tmp_path):
+    tech = FakeTech(finish_s=1.0, state="failed")
+    backend = make_tech(tech)
+    with pytest.raises(be.DriveError, match="failed: m"):
+        be.run_maneuver(backend, step_params(), tmp_path, {}, clock=FakeClock())
+
+
+def test_start_raises_without_a_vehicle():
+    tech = FakeTech()
+    backend = make_tech(tech)
+    tech.queue_lua_command = None
+    tech.control.queue_lua_command = lambda code, response=False: "no vehicle" if "queueLuaCommand" in code else "ok"
+    with pytest.raises(be.DriveError, match="could not start the maneuver: no vehicle"):
+        backend.start(step_params())
+
+
+def test_instability_reads_and_clears_the_game_engine_count():
+    tech = FakeTech()
+    backend = make_tech(tech)
+    tech.instability_count = 3
+    assert backend.instability(False) == 3
+    assert backend.instability(True) == 3
+    assert backend.instability(False) == 0
+    tech.control.queue_lua_command = lambda code, response=False: ""
+    assert backend.instability(False) is None
+
+
+def test_instability_counter_is_a_game_engine_extension():
+    lua = (paths.BEAMNG / "lua" / "ge" / "extensions" / "lhr_orion" / "instability.lua").read_text(encoding="utf-8")
+    for key in ("M.onInstabilityDetected = onInstabilityDetected", "M.take = take", "count = count + 1",
+                "if clear then count = 0 end"):
+        assert key in lua, key
+    from beamng.generator import build as b
+    assert "lua/ge/extensions/lhr_orion/instability.lua" in b.build(with_meshes=False).files
+
+
+@pytest.mark.parametrize("quit_game, events", [
+    (False, ["resume", "nondeterministic", "disconnect"]),
+    (True, ["close"]),
+])
+def test_close_gives_the_game_back_to_real_time_or_quits(quit_game, events):
+    tech = FakeTech()
+    backend = make_tech(tech)
+    tech.events.clear()
+    backend.close(quit=quit_game)
+    assert tech.events == events
+
+
+def test_cli_opens_the_tech_backend_with_its_flags(monkeypatch):
+    seen = {}
+
+    def fake_open(**kwargs):
+        seen.update(kwargs)
+        return "backend"
+    monkeypatch.setattr(be.BeamngpyBackend, "open", staticmethod(fake_open))
+    args = cli.parse_args(["accel-0-60", "--backend", "beamngpy", "--user", "D:/u", "--no-launch",
+                           "--steps-per-second", "200"])
+    assert cli.make_backend(args) == "backend"
+    assert seen == {"port": 25252, "home": None, "user": "D:/u", "launch": False, "steps_per_second": 200}
+
+
+def test_cli_closes_the_backend_and_passes_quit(tmp_path, monkeypatch):
+    tech = FakeTech(finish_s=1.0)
+    backend = make_tech(tech)
+    monkeypatch.setattr(cli, "run_maneuver",
+                        lambda *args, **kwargs: be.run_maneuver(*args, clock=FakeClock(), **kwargs))
+    code = cli.main(["accel-0-60", "--backend", "beamngpy", "--quit", "--out", str(tmp_path)],
+                    backend_factory=lambda args: backend, stdout=io.StringIO())
+    assert code == 0
+    assert tech.events[-1] == "close"
 
 
 def test_drive_modules_do_not_import_beamngpy():

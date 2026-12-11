@@ -37,7 +37,7 @@ The rest of lhre is MIT
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, wheel runout, tire rig, cockpit |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
-| `drive/` | Scripted maneuvers through the game's MCP server. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
+| `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `tests/` | Unit tests that run without the game, in `make unit` |
@@ -51,6 +51,8 @@ The rest of lhre is MIT
 - The BobSim submodule at `simulation/bobsim`. The generator imports
   BobSim's damper curve resolver. Run `make init` in `simulation/` once.
 - Blender 5.3 only for `mesh/blend/`.
+- BeamNG.tech 0.40.6 and BeamNGpy 1.37 only for the `beamngpy` drive
+  backend. See [BeamNG.tech backend](#beamngtech-backend).
 
 Read the game's `NOTE_FOR_MODDERS.md` before you mod. Do not change files
 in the game folder. Do not commit BeamNG's own files: stock parts,
@@ -433,8 +435,8 @@ read electrics, run vehicle Lua and take screenshots.
 BeamNGpy cannot control BeamNG.drive. Its `-tcom` start flag loads
 `tech/techCore`, and BeamNG.drive has no `tech` folder. We read this in
 the game's Lua. We did not try it. BeamNGpy and the sensors need a
-BeamNG.tech licence. The `beamngpy` backend in `drive/` is a stub until we
-have one.
+BeamNG.tech licence. The `beamngpy` backend in `drive/` drives BeamNG.tech
+(see [BeamNG.tech backend](#beamngtech-backend)).
 
 ## Drive scripts
 
@@ -449,6 +451,55 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
    maneuvers are `step-steer`, `sine-steer`, `ramp-steer`, `accel-0-60`,
    `top-speed`, `abuse` and `playback` (see [Playback](#playback)).
 3. Find the results in `out/beamng/drive/`.
+
+### BeamNG.tech backend
+
+`--backend beamngpy` runs the same maneuvers on BeamNG.tech through
+BeamNGpy. The MCP backend and BeamNG.drive stay the default.
+
+```text
+python -m beamng.drive step-steer --backend beamngpy --home <BeamNG.tech folder> --user <user folder>
+```
+
+- **Stepped mode.** The backend sets the game to deterministic mode with
+  100 graphics steps in each simulated second and pauses it. The physics
+  stays at 2000 Hz, so each graphics step is 20 physics steps. The runner
+  then advances the game from Python, 50 steps (0.5 s) between two status
+  reads. The maneuver Lua runs in each physics step. So a run gets the
+  same physics steps whatever the load on the PC, and the game moves only
+  when the runner steps it. `--steps-per-second` changes the step rate.
+  It must divide 2000 Hz into whole physics steps.
+- **The same start for each run.** The backend spawns the car again, waits
+  until the vehicle Lua answers, and then teleports the car with a reset
+  to the pose where the level first put it. It then settles the car for
+  0.5 s. Without this, each car would start where the run before it
+  ended.
+- **Instability events.** BeamNG.tech runs without the MCP server, so the
+  game engine extension `lua/ge/extensions/lhr_orion/instability.lua`
+  counts them. The JSON of each run has the count, as with the MCP backend.
+- **The game.** The command connects to BeamNG.tech on `--port` (default
+  25252). If no game answers, BeamNGpy starts one with `--home` and
+  `--user`. `--no-launch` stops the command instead. At the end the command
+  sets the game back to real time and leaves it open for the next command.
+  `--quit` closes it. Put the mod in the user folder that the game uses:
+  generate it with `--out <user folder>/current/mods/unpacked/lhr_orion`.
+- **Licence.** BeamNG.tech needs its own licence, which is personal. Gray
+  has an academic licence until about 2027-04-09. A teammate who wants to
+  use this backend must get their own licence from BeamNG. Do not share a
+  `tech.key`. Without BeamNG.tech, use the MCP backend.
+- **One game for each instance.** A game instance is one user folder and
+  one port. BeamNG.drive's MCP server uses port 29292 and BeamNG.tech uses
+  25252, so both games can run at once. On a shared PC, each instance has
+  its own lock file next to the user folders, for example `game.lock` for
+  BeamNG.drive and `game.tech.lock` for BeamNG.tech. Take the lock of an
+  instance before you start its game, and delete it when you close the
+  game. Start a second game only with 8 GB of free RAM or more, and not
+  while a Blender build runs.
+- **Tests.** CI has no BeamNG. `tests/test_beamng_drive.py` drives the
+  backend with a fake BeamNGpy, as it drives the MCP backend with a fake
+  transport.
+
+### Maneuver sources
 
 The maneuvers read their speeds, steer amplitudes and timing from BobSim's
 standard evaluation configs at the pin. The JSON of each run names the
