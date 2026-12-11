@@ -73,6 +73,18 @@ python -m beamng.generator pack --out <mod>  # optional: a zip next to <mod>
 `<mod>` defaults to `%LOCALAPPDATA%/BeamNG/BeamNG.drive/current/mods/unpacked/lhr_orion`.
 The mod is generated. Do not commit it.
 
+The game keeps a cooked copy of each mesh in
+`<user folder>/current/temp/vehicles/lhr_orion/`. Your own user folder is
+`%LOCALAPPDATA%/BeamNG/BeamNG.drive`. The game cooks a DAE again only if
+the DAE is newer than its `.cdae`. After you install or swap a DAE:
+
+1. Run `touch` on each installed DAE. A copy made with `cp -p`, or a
+   restore from a backup, keeps the old file time.
+2. Delete `<user folder>/current/temp/vehicles/lhr_orion/`.
+
+If you skip these steps, the game can show the old mesh with the new
+skin, and the livery looks scrambled.
+
 - `--no-meshes` writes no flexbodies, for a physics-only car.
 - `--mu-scale` scales the tire friction. The default is 1.0, the grip of
   the BobSim comparison. See **Tires** in
@@ -1088,9 +1100,10 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   the JBeam names. `python -m beamng.generator --mesh-spec <spec>` writes
   flexbodies for another spec.
 
-The build with the SVN parts gives 1,516,006 triangles and a DAE of
-270 MB. It has 26 materials: 15 targets and 11 two-sided copies. The car
-loads, rests and drives in the game.
+The build of 2026-12-10 with the SVN parts gives 1,474,066 triangles in
+the part files of the scene. The car DAE is 172 MB and has 24 materials.
+It was 270 MB before the weld, which merged the duplicate seam vertices.
+The car loads, rests and drives in the game.
 
 ### Livery skins
 
@@ -1830,6 +1843,26 @@ In round 6 on 2026-12-10, with `gridmap_v2` at noon:
 - The RTD controller went to drive and played its buzzer source for
   1.2 s. With its window in the background, the game played no sound at
   all, not even a stock UI sound, so no one heard the buzzer yet.
+
+In round 7 on 2026-12-10, with `smallgrid` and the game UI hidden:
+
+- The brake light strip sat on the top rear frame member. Before, it
+  floated 48 mm above it. The master switch rings lay flat on the fuse
+  box. Before, they were 39 mm out, at the end of the switch stems.
+- The tire sidewalls, the bends of the front hoop at the dash and the top
+  of the main hoop were smooth. The slivers and the dark specks on the
+  side panels were gone.
+- The LV key turned 90 deg with LV and the TS key with Ctrl+F6, from the
+  vertical OFF position to ON. The e-stop cap sank into its yellow base
+  on Ctrl+F8. Full throttle and full brake input turned the top of each
+  pedal forward.
+- When the car rolled forward, the spin angles grew: the rear wheels at
+  7.5 rad/s, the motor at 24.9 rad/s. In reverse they fell.
+- At rest, the axle nodes were within 1 mm of their design positions
+  along x, relative to `ref`.
+- The core and frame variants rested with the 15 new frame nodes. On the
+  frame variant, the new nodes moved by up to 0.09 m/s, as the nodes of
+  the frame itself did.
 
 Not checked yet: the sound of the buzzer.
 
