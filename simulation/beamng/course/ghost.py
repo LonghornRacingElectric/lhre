@@ -14,6 +14,55 @@ from beamng.course.geometry import car_geometry
 # Poses between two samples come from straight interpolation, at least every this many m, so a fast car does not
 # jump over a cone.
 DENSE_M = 0.1
+# How far along the line the search for the car's place goes, around the last place, in m.
+SEARCH_BACK_M = 5.0
+SEARCH_AHEAD_M = 25.0
+
+
+class Line:
+    """A closed line in level coordinates, from rows that start with x and y. s is the distance along it from
+    point 0."""
+
+    def __init__(self, points):
+        self.xy = np.asarray(points, dtype=float)[:, :2]
+        seg = np.hypot(*(np.roll(self.xy, -1, axis=0) - self.xy).T)
+        self.s = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+        self.length = float(seg.sum())
+        self.seg = seg
+
+    def locate(self, x, y, hint=None):
+        """The distance along the line of the point nearest to (x, y), and the signed distance to it in m (left of
+        the line is positive). With hint, the search covers only the line near that distance."""
+        n = len(self.xy)
+        if hint is None:
+            idx = np.arange(n)
+        else:
+            i0 = int(np.searchsorted(self.s, (hint - SEARCH_BACK_M) % self.length, side="right") - 1)
+            count = int((SEARCH_BACK_M + SEARCH_AHEAD_M) / max(float(np.median(self.seg)), 1e-3)) + 2
+            idx = (i0 + np.arange(min(count, n))) % n
+        a = self.xy[idx]
+        d = self.xy[(idx + 1) % n] - a
+        length2 = np.maximum((d ** 2).sum(axis=1), 1e-12)
+        f = np.clip(((np.array([x, y]) - a) * d).sum(axis=1) / length2, 0.0, 1.0)
+        foot = a + f[:, None] * d
+        dist = np.hypot(foot[:, 0] - x, foot[:, 1] - y)
+        k = int(np.argmin(dist))
+        i = int(idx[k])
+        side = d[k, 0] * (y - a[k, 1]) - d[k, 1] * (x - a[k, 0])
+        return float((self.s[i] + f[k] * self.seg[i]) % self.length), float(math.copysign(dist[k], side))
+
+
+def pose_code():
+    """Game engine Lua that returns the player vehicle's pose as 'x|y|vx|vy|dx|dy'."""
+    return ("local v = be:getPlayerVehicle(0) if not v then return 'no vehicle' end "
+            "local p = v:getPosition() local u = v:getVelocity() local d = v:getDirectionVector() "
+            "return string.format('%.4f|%.4f|%.4f|%.4f|%.5f|%.5f', p.x, p.y, u.x, u.y, d.x, d.y)")
+
+
+def parse_pose(text):
+    """x, y, heading in rad and speed in m/s from pose_code's answer."""
+    x, y, vx, vy, dx, dy = (float(t) for t in text.split("|"))
+    return x, y, math.atan2(dy, dx), math.hypot(vx, vy)
 
 
 def densify(samples, step_m=DENSE_M):
@@ -59,9 +108,9 @@ def lap_marks(samples, gate):
     return marks
 
 
-def evaluate(samples, gate, cones, path=None, geometry=None):
-    """Lap times with the virtual hits of each lap, and the tracking error. A cone counts once in each lap. The
-    tracking error covers the complete laps, or the whole drive when it has none."""
+def evaluate(samples, gate, cones, line=None, geometry=None):
+    """Lap times with the virtual hits of each lap, and the tracking error from a Line. A cone counts once in each
+    lap. The tracking error covers the complete laps, or the whole drive when it has none."""
     dense = densify(samples)
     marks = lap_marks(dense, gate)
     laps = []
@@ -71,11 +120,11 @@ def evaluate(samples, gate, cones, path=None, geometry=None):
             hit.update(np.flatnonzero(footprint_space(x, y, heading, cones, geometry) <= 0.0).tolist())
         laps.append({"t": round(float(t1 - t0), 3), "hits": len(hit)})
     out = {"laps": laps, "samples": len(samples)}
-    if path is not None and samples:
+    if line is not None and samples:
         lo, hi = (marks[0][0], marks[-1][0]) if len(marks) >= 2 else (0, len(dense))
         err, hint = [], None
         for _, x, y, _, _ in dense[lo:hi]:
-            hint, offset = path.locate(x, y, hint)
+            hint, offset = line.locate(x, y, hint)
             err.append(abs(offset))
         err = np.array(err)
         out.update(max_error_m=round(float(err.max()), 3), rms_error_m=round(float(np.sqrt((err ** 2).mean())), 3))

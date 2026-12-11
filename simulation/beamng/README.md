@@ -965,20 +965,15 @@ python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
     --level hirochi_raceway --area paddock --ai-line fallback --laps 3
 ```
 
-`--driver` picks who drives the line:
-
-- `beamng-ai` (default): the game's AI. The command calls
-  `ai.driveUsingPath` in the vehicle Lua. That is what BeamNGpy's
-  `ai.set_line` calls on BeamNG.tech, so the same code runs on both games.
-- `pp`: our own path follower in `course/follow.py`. See
-  [Path follower](#path-follower). It needs `--backend beamngpy`.
+The command calls `ai.driveUsingPath` in the vehicle Lua. That is what
+BeamNGpy's `ai.set_line` calls on BeamNG.tech, so the same code runs on
+both games.
 
 The AI sends its inputs with the filter `FILTER_AI`, a string, and the
 drive logger stopped the vehicle Lua on it. The logger now writes -1 for
 it. The game's AI needs `--config quick`: the game resets the car when the
 AI puts it on the line, and the base config then waits for the RTD
-sequence again. `pp` skips the RTD sequence itself, so it also drives the
-base config. `--speed-scale` multiplies the speeds. The output gives the
+sequence again. `--speed-scale` multiplies the speeds. The output gives the
 line's own lap time and the game's lap times and hits.
 
 `--ghost-cones` puts no cones in the game. The command records the car's
@@ -1001,7 +996,7 @@ is 10 m from the line, and the output then says `"lost": true`.
 ```bash
 python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
     --level hirochi_raceway --area paddock --backend beamngpy \
-    --ai-line fallback --driver pp --ghost-cones --laps 3
+    --ai-line fallback --ghost-cones --laps 3
 ```
 
 `--grip G` gives the line new speeds from a GGV. It scales the GGV's
@@ -1123,73 +1118,30 @@ The radius is that of the circle through a point and the points 2 m
 before and after it. On the 1 m steps, the smallest radius is 4.5 m to
 4.8 m. The cones do not leave room for 5 m there.
 
-### Path follower
-
-`--driver pp` drives the car's inputs from Python, one control step for
-each graphics step (`--control-hz 100`). Each step is one game engine Lua
-call that sends the inputs and reads the pose, and then one game step. So
-the inputs act 10 ms after the pose that they come from.
-
-- Path: pure pursuit at the rear axle gives the curvature of the circle
-  to the point on the line 0.25 s of travel ahead, from 2.5 m to 8 m. The
-  follower asks for no more than 18 m/s^2 of lateral acceleration.
-- Steering: a curvature loop. The feedforward is the kinematic road-wheel
-  angle and 0.01 rad for each m/s^2 of lateral acceleration, for the car's
-  understeer. PI feedback acts on the difference between the wanted
-  curvature and the curvature that the car drives, which is its yaw rate
-  over its speed. The road-wheel angle goes to the steering input through
-  the generator's full lock: 0.55 rad at the road wheel is input 1. That
-  is 120.8 deg at the handwheel, a ratio of 3.8.
-- Speed: the profile's speed 0.3 s ahead, with feedforward from the
-  profile's acceleration over 4 m and PI feedback on the speed error. Full
-  throttle is 12 m/s^2 and each unit of brake pedal is 27.7 m/s^2, as
-  measured. The pedal stays at or below 0.7, because the wheels lock from
-  0.85. Between 0 and 1.5 m/s^2 of slow-down the car coasts. Below 1 m/s
-  the follower does not brake, because the arcade gearbox then reverses
-  the car. When the pure pursuit curvature needs more than 18 m/s^2 at
-  the present speed, the speed target drops to the speed that allows it.
-
-The gains come from 1-lap runs on FSG on BeamNG.tech. An integral gain of
-10 on the curvature loop lost the line, and so did a 0.03 s filter on the
-steering output. A feedforward without the curvature loop left the line
-by up to 10 m.
-
-`tests/test_beamng_follow.py` drives the follower on a kinematic car with
-the same input conventions, delay, steering rate and pedal gains. It needs
-no game. On FSG it holds the fallback line within 0.45 m. On a car with
-twice the understeer that the feedforward expects, it holds it within
-0.6 m, and without the curvature loop that car runs wider.
+`tests/test_beamng_course_line.py` checks this space on FSG, FSI and
+COTA. It also checks the ghost-cone footprint, laps and tracking error,
+and a ghost-cone drive on a stand-in game. It needs no game.
 
 ### Tracking test
 
-On BeamNG.tech on 2026-12-11, both drivers drove 3 laps of FSG on the
+On BeamNG.tech on 2026-12-11, the game's AI drove 3 laps of FSG on the
 Hirochi paddock with `--ghost-cones`, with the quick config of lhre
 `0946254c` (air tires). "BobSim, car GGV" is BobSim's line with speeds
 from the GGV measured on the car (`--ggv`, see
 [AI line following](#ai-line-following)). The errors cover the 3 laps.
 The hits are the virtual hits of the 3 laps.
 
-| Line | Driver | Line lap | Laps | Max error | RMS error | Hits |
-| ---- | ------ | -------- | ---- | --------- | --------- | ---- |
-| Fallback | `beamng-ai` | 19.7 s | 20.30 s, 20.26 s, 20.45 s | 1.60 m | 0.60 m | 100 |
-| Fallback | `pp` | 19.7 s | 21.01 s, 20.60 s, 20.56 s | 0.54 m | 0.21 m | 13 |
-| BobSim, car GGV | `beamng-ai` | 16.7 s | 18.59 s, 18.38 s, 18.41 s | 3.54 m | 1.13 m | 130 |
-| BobSim, car GGV | `pp` | 16.7 s | 19.51 s, 19.02 s, 18.76 s | 0.96 m | 0.35 m | 85 |
+| Line | Line lap | Laps | Max error | RMS error | Hits |
+| ---- | -------- | ---- | --------- | --------- | ---- |
+| Fallback | 19.7 s | 20.30 s, 20.26 s, 20.45 s | 1.60 m | 0.60 m | 100 |
+| BobSim, car GGV | 16.7 s | 18.59 s, 18.38 s, 18.41 s | 3.54 m | 1.13 m | 130 |
 
-- The fallback line driven exactly hits no cone. BobSim's line comes
-  0.15 m into the cones, so driven exactly it hits 14 in each lap.
-- On the fallback line, `pp` has about a third of the game AI's RMS error
-  and an eighth of its hits. Its 4 or 5 hits in each lap come from errors
-  up to 0.54 m against 0.25 m of space.
-- On BobSim's line, the game AI ran up to 3.5 m wide. `pp` held the line
-  within 1 m, but its laps were 0.4 s to 0.9 s slower. In a long
-  right-hander at 22 m/s to 25 m/s, the line needs more lateral
-  acceleration than the 18 m/s^2 limit of the follower, so the follower
-  slows down there. Before that speed limit, `pp` ran 8.6 m wide in that
-  corner.
-- `pp` runs at about 0.33 times real time, because each 10 ms step is two
-  calls to the game. The game AI with 20 samples a second runs at about
-  0.7 times real time.
+- The fallback line driven exactly hits no cone. So the AI's hits on it
+  come from its tracking error, which is up to 1.6 m against 0.25 m of
+  space.
+- BobSim's line comes 0.15 m into the cones, so driven exactly it hits 14
+  in each lap.
+- With 20 samples a second, the drive ran at about 0.7 times real time.
 
 ## Tire rig
 
