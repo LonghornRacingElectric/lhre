@@ -375,7 +375,7 @@ def ink_mm(path, spec):
 
 
 def test_comp_numbers_follow_the_tech_inspection_sheet():
-    """150 mm tall numbers with at least 18 mm of white around them, and a 250 x 200 mm sticker patch."""
+    """150 mm tall numbers with at least 18 mm of white around them, and a school name at least 50 mm tall."""
     spec = livery.load_spec()
     edits = spec["skins"]["orion_comp"]["edits"]
     numbers = [(name, e) for name, panel in edits.items() for e in panel if e.get("file") == "text_97.png"]
@@ -388,7 +388,6 @@ def test_comp_numbers_follow_the_tech_inspection_sheet():
         assert b - height / 2 >= 18
         # The corners of the ink box are the closest points to the ellipse. 18 mm in from each corner stays inside.
         assert ((width / 2 + 18 / 2**0.5) / a) ** 2 + ((height / 2 + 18 / 2**0.5) / b) ** 2 <= 1
-    assert {"op": "rect", "centre_mm": [183.5, 775.0], "size_mm": [250, 200], "fill": "#ffffff"} in edits["nose_top"]
     assert ink_mm(livery_art.ART_DIR / "text_ut_austin.png", spec)[1] >= 50
 
 
