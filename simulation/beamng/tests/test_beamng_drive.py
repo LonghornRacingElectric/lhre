@@ -168,6 +168,7 @@ class FakeGame:
         self.script = script
         self.started = []
         self.polls = 0
+        self.settings, self.settings_log = {}, []
 
     def send(self, body, headers):
         msg = json.loads(body.decode("utf-8"))
@@ -187,6 +188,12 @@ class FakeGame:
             if "spawnNewVehicle" in code:
                 self.cone_code = code
                 return "42|10.0000|0.0000|0.0100|1.000000|0.000000"
+            if "settings.setValue" in code:
+                new = json.loads(decode_long_string(re.search(r"jsonDecode\((.*?\]=*\])\)", code).group(1)))
+                old = {k: self.settings.get(k, True) for k in new}
+                self.settings.update(new)
+                self.settings_log.append(dict(new))
+                return json.dumps(old)
             if code.startswith("return tostring(writeFile("):
                 m = re.match(r"return tostring\(writeFile\((.*?\]=*\]), (.*)\)\)$", code, re.S)
                 self.files[decode_long_string(m.group(1))] = decode_long_string(m.group(2))
@@ -862,3 +869,49 @@ def test_lua_runner_replays_raw_inputs_through_their_recorded_filters():
     for key in ("loadPlayback", "playbackAt", '"steering_raw"', '"throttle_raw"', '"brake_raw"', "steering_filter",
                 'input.event("steering", st, stf)', 'mode == "playback"'):
         assert key in lua, key
+
+
+def test_filtered_runs_set_grays_assist_settings_and_only_those():
+    runs = {r.id: r.params for r in maneuvers.abuse()}
+    filtered = [rid for rid, p in runs.items() if p["input_filter"] != "direct"]
+    assert len(filtered) == 8
+    for rid, p in runs.items():
+        if p["input_filter"] == "direct":
+            assert "game_settings" not in p, rid
+        else:
+            assert p["game_settings"] == {"steeringStabilizationEnabled": False,
+                                          "steeringUndersteerReductionEnabled": False}, rid
+
+
+def run_with_settings(tmp_path, script):
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=script)
+    backend = make_backend(game, clock)
+    params = maneuvers.abuse(only=["abuse-gamepad-corner-10mps-thr50"])[0].params
+    params.pop("logger")
+    seen = {}
+
+    def record(g):
+        seen.update(g.settings)
+
+    def both(g):
+        record(g)
+        script(g)
+    game.script = both
+    return game, seen, lambda: be.run_maneuver(backend, params, tmp_path, {}, clock=clock, sleep=clock.sleep,
+                                               timeout_s=30)
+
+
+def test_runner_sets_the_game_settings_for_the_run_and_sets_them_back(tmp_path):
+    game, seen, go = run_with_settings(tmp_path, finish_after(2))
+    go()
+    assert seen == {"steeringStabilizationEnabled": False, "steeringUndersteerReductionEnabled": False}
+    assert game.settings == {"steeringStabilizationEnabled": True, "steeringUndersteerReductionEnabled": True}
+    assert len(game.settings_log) == 2
+
+
+def test_runner_sets_the_game_settings_back_after_a_failed_run(tmp_path):
+    game, seen, go = run_with_settings(tmp_path, finish_after(2, state="failed"))
+    with pytest.raises(be.DriveError):
+        go()
+    assert game.settings == {"steeringStabilizationEnabled": True, "steeringUndersteerReductionEnabled": True}

@@ -137,13 +137,14 @@ BRAKE_SPRING = 100.0
 WHEEL_ARM_NODE = {"front": "ub", "rear": "ub"}
 # Where the rear drive torque reacts. Orion's motor and differential sit on the chassis and drive the rear wheels
 # through half shafts, so the reaction goes to the chassis, as the stock cars do it with torqueCoupling and torqueArm.
-# With no torqueArm the game reacts the drive torque on the wheel's arm node, as for a hub motor. The upright then
-# took the drive force at the contact patch, 3.3 deg of rear toe per kN, and the car yawed from side to side under
-# power. "upright" keeps that for comparison.
+# With no torqueArm, almost none of the reaction reached the car: under full power the axle load transfer was 0% to
+# 35% of m ax h / L, the rear toe swung by up to 3.8 deg, and the car yawed from side to side at 3 Hz. With the
+# reaction on the chassis the transfer is 110% to 135% of m ax h / L. "upright" keeps the old rows for comparison.
 REAR_DRIVE_REACTION = "chassis"
-# The game couples the wheel's torque to torqueCoupling along the wheel's axis, so that node sits on the axle line,
-# as the stock cars' differential node does. rdiff stands in for the differential, on the car's centre line, with
-# mounts to the carriers. At 1 kg the frame variant's payload box fell to 19.9 mm on each side, so it is 0.5 kg.
+# The stock cars put torqueCoupling on the transaxle or differential node, on the centre line near the axle line, and
+# the torque arms on nodes off that line. The bolide uses its transaxle node tra1. rdiff copies that layout:
+# it stands in for the differential, on the rear axle line, with mounts to the carriers. At 1 kg the frame variant's
+# payload box fell to 19.9 mm on each side, so it is 0.5 kg.
 DIFF_NODE = "rdiff"
 DIFF_NODE_WEIGHT = 0.5
 PARKING_TORQUE = 150.0

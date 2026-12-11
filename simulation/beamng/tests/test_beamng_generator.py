@@ -1056,7 +1056,7 @@ def test_drive_logger_lua_logs_what_round_6_asks_for():
 
 def test_rear_drive_torque_reacts_on_the_chassis_through_a_lever_across_the_axle(model, doc):
     # The motor and differential sit on the chassis and drive the rear wheels through half shafts. With no torqueArm
-    # the game reacts the drive torque on the upright, as for a hub motor.
+    # almost none of the drive torque reaction reached the car.
     assert b.REAR_DRIVE_REACTION == "chassis"
     rows = {r[0]: r[-1] for r in doc["pressureWheels"][1:] if isinstance(r, list)}
     carriers = set(model.derived["carrier_nodes"])
@@ -1065,7 +1065,7 @@ def test_rear_drive_torque_reacts_on_the_chassis_through_a_lever_across_the_axle
         assert rows[name]["torqueCoupling:"] == coupling and rows[name]["torqueArm:"] == arm
         assert rows[name]["torqueArm2:"] == arm2
         assert coupling == b.DIFF_NODE and {arm, arm2} <= carriers
-        # The game couples the wheel to torqueCoupling along the wheel's axis. Off that line the car blew up at spawn.
+        # The coupling is on the axle line, as the stock cars' transaxle and differential nodes are.
         wc = 0.5 * (model.nodes[f"ax1_{c}"].pos + model.nodes[f"ax2_{c}"].pos)
         axis = model.nodes[f"ax1_{c}"].pos - model.nodes[f"ax2_{c}"].pos
         axis /= np.linalg.norm(axis)

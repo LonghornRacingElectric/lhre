@@ -258,6 +258,11 @@ GAMEPAD_STICK_RISE_S = 0.2
 GAMEPAD_TRIGGER_S = 3.0
 GAMEPAD_TRIGGER_RAMP_S = 0.15
 GAMEPAD_TRIGGERS = (0.5, 1.0)
+# The game's steering assists act on the gamepad and keyboard filters only. These are Gray's settings: the oversteer
+# and understeer reduction are off. The runner sets them for each filtered run and then sets the old values back, so a
+# run does not depend on the settings of the user folder. With the defaults, the oversteer reduction turned the stick
+# by up to 5% of the lock in the gamepad corner, and the yaw swing grew from 0.37 to 0.58 rad/s.
+FILTERED_RUN_SETTINGS = {"steeringStabilizationEnabled": False, "steeringUndersteerReductionEnabled": False}
 
 
 def _abuse_run(run_id, speed, lock_fraction, pedals, duration_s, log_hz, settle_s, input_filter="direct",
@@ -315,6 +320,7 @@ def abuse(log_hz=100.0, settle_s=1.0, only=()):
                              settle_s, input_filter="gamepad", steer_start_s=0.0, rise_s=GAMEPAD_STICK_RISE_S,
                              yaw_check=True)
             run.params["pedal_filter"] = "gamepad"
+            run.params["game_settings"] = dict(FILTERED_RUN_SETTINGS)
             # The drive logger records the run, with the camera, as it would for Gray's key press.
             run.params["logger"] = f"{MANEUVER_DIR}/{rid}.log.csv"
             runs.append(run)
@@ -322,7 +328,7 @@ def abuse(log_hz=100.0, settle_s=1.0, only=()):
     for run in list(runs):
         if run.id in ("abuse-brake-27mps-steer100", "abuse-lock-22mps-throttle0", "abuse-lock-22mps-throttle100",
                       "abuse-corner-power-22mps"):
-            params = dict(run.params, input_filter="keyboard")
+            params = dict(run.params, input_filter="keyboard", game_settings=dict(FILTERED_RUN_SETTINGS))
             kid = f"{run.id}-kbd"
             params.update(id=kid, csv=f"{MANEUVER_DIR}/{kid}.csv", status=f"{MANEUVER_DIR}/{kid}.status.json")
             runs.append(Run(kid, params, run.source))
