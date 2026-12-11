@@ -95,15 +95,25 @@ def material(name, prefix=None):
     return f"{prefix or spec()['material_prefix']}_mat_{name}"
 
 
-def wheel_frame(column):
+def wheel_frame(column, prefix="lhr_sw"):
     point, basis = prop_basis(column)
-    return {"lhr_sw_ref": point, "lhr_sw_x": point + NODE_SPAN * basis[0], "lhr_sw_y": point + NODE_SPAN * basis[2]}
+    return {f"{prefix}_ref": point, f"{prefix}_x": point + NODE_SPAN * basis[0],
+            f"{prefix}_y": point + NODE_SPAN * basis[2]}
 
 
-def physics(nodes, beams, derived, column):
+def node_frames(s=None):
+    # Each node frame turns its props about its local z. The steering wheel has its own. The animated parts share
+    # a frame when their axes are the same.
+    s = s or spec()
+    return {"steering_column": ("lhr_sw", s["steering_column"]),
+            **{name: (f"lhr_{name}", f) for name, f in s.get("frames", {}).items()}}
+
+
+def physics(nodes, beams, derived, column, prefix="lhr_sw"):
     # The prop needs its own frame nodes on the column. They hang on the nearest carrier nodes with soft beams.
     from beamng.generator.build import OMEGA_MAX, Beam, Node, node_spring_load
-    own = {n: Node(n, p, NODE_WEIGHT, [PART], collision=False, role="cockpit") for n, p in wheel_frame(column).items()}
+    own = {n: Node(n, p, NODE_WEIGHT, [PART], collision=False, role="cockpit")
+           for n, p in wheel_frame(column, prefix).items()}
     names = list(own)
     out = [Beam(a, b, "cockpit", BEAM_SPRING, BEAM_DAMP) for i, a in enumerate(names) for b in names[i + 1:]]
     load = node_spring_load(nodes, [x for x in beams if x.kind != "steerstop"])
@@ -120,9 +130,19 @@ def physics(nodes, beams, derived, column):
     return own, out
 
 
-def _nodes_and_beams(nodes, beams, derived, column):
+def all_physics(nodes, beams, derived, s=None):
+    # One frame after the other, so that each one sees the carrier springs of the frames before it.
+    own, added = {}, []
+    for prefix, column in node_frames(s).values():
+        more, extra = physics({**nodes, **own}, beams + added, derived, column, prefix)
+        own.update(more)
+        added += extra
+    return own, added
+
+
+def _nodes_and_beams(nodes, beams, derived, s):
     from beamng.generator.jbeam_doc import pos
-    own, beams = physics(nodes, beams, derived, column)
+    own, beams = all_physics(nodes, beams, derived, s)
     rows = [["id", "posX", "posY", "posZ"], {"nodeWeight": NODE_WEIGHT}, {"collision": False},
             {"selfCollision": False}, {"group": PART}]
     rows += [[n.name, *pos(n.pos)] for n in own.values()]
@@ -156,6 +176,28 @@ def light_props():
                       "lightColor": {"r": colour[0], "g": colour[1], "b": colour[2], "a": 255},
                       "lightAttenuation": {"x": 0, "y": 1, "z": 1}, "lightCastShadows": False,
                       "flareName": FLARE, "flareScale": scale}])
+    return rows
+
+
+def animation_props(s=None):
+    # Parts that move with an electrics value. They turn about the axis of their node frame by turn_deg per unit,
+    # as the steering wheel does, or slide by move_m per unit. BeamNG puts move_m, given here in the vehicle frame,
+    # into the axes of the frame nodes (translationGlobal).
+    from beamng.generator.jbeam_doc import pos
+    s = s or spec()
+    frames = node_frames(s)
+    meshes = {m["prop"]: m["mesh"] for m in s["meshes"] if "prop" in m}
+    rows = []
+    for name, a in s.get("animations", {}).items():
+        if name not in meshes:
+            continue
+        prefix = frames[a["frame"]][0]
+        options = {"baseTranslationGlobal": dict(zip("xyz", pos(a["point_m"]), strict=True))}
+        if "move_m" in a:
+            options["translationGlobal"] = dict(zip("xyz", pos(a["move_m"]), strict=True))
+        rows.append([a["func"], meshes[name], f"{prefix}_ref", f"{prefix}_x", f"{prefix}_y", {"x": 0, "y": 0, "z": 0},
+                     {"x": 0, "y": 0, "z": a.get("turn_deg", 0)}, {"x": 0, "y": 0, "z": 0},
+                     a.get("min", 0), a.get("max", 1), 0, 1, options])
     return rows
 
 
@@ -199,7 +241,7 @@ def dash_config(car, derived):
 def part(car, nodes, beams, derived, with_meshes=True):
     from beamng.generator.jbeam_doc import clean
     s = spec()
-    rows, beam_rows = _nodes_and_beams(nodes, beams, derived, s["steering_column"])
+    rows, beam_rows = _nodes_and_beams(nodes, beams, derived, s)
     lock = float(derived["steering"]["steering_wheel_lock_deg"])
     doc = {
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion cockpit", "value": 0},
@@ -210,7 +252,8 @@ def part(car, nodes, beams, derived, with_meshes=True):
         "nodes": rows,
         "beams": beam_rows,
         "controller": [["fileName"], ["lhr_orion_cockpit/rtd", {"name": "lhr_orion_rtd"}],
-                       ["lhr_orion_cockpit/dash", {"name": "lhr_orion_dash"}]],
+                       ["lhr_orion_cockpit/dash", {"name": "lhr_orion_dash"}],
+                       ["lhr_orion_cockpit/spin", {"name": "lhr_orion_spin"}]],
         "lhr_orion_rtd": rtd_config(),
         "lhr_orion_dash": clean(dash_config(car, derived)),
         "glowMap": _glow_map(s["material_prefix"]),
@@ -224,7 +267,7 @@ def part(car, nodes, beams, derived, with_meshes=True):
                          "min", "max", "offset", "multiplier"],
                         ["steering", "lhr_orion_steering_wheel", "lhr_sw_ref", "lhr_sw_x", "lhr_sw_y",
                          {"x": 0, "y": 0, "z": 0}, {"x": 0, "y": 0, "z": 1}, {"x": 0, "y": 0, "z": 0},
-                         -lock, lock, 0, 1, {"baseTranslationGlobal": pivot}], *light_props()]
+                         -lock, lock, 0, 1, {"baseTranslationGlobal": pivot}], *light_props(), *animation_props(s)]
         doc["flexbodies"] = [["mesh", "[group]:", "nonFlexMaterials"]] + [
             [m["mesh"], m["groups"]] for m in s["meshes"] if "groups" in m]
     return clean(doc)

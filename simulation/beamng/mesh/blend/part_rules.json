@@ -135,6 +135,62 @@
       "reason": "The roll hoop light (the TSSI) and the brake light. They are in the cockpit DAE so that the cockpit part switches their lamp materials. The rule comes before the fasteners and electrical rules, which would drop parts of their boards."
     },
     {
+      "id": "anim_key_lv",
+      "match": {"name": "^hella master switch key-1 2 - Part$"},
+      "group": "anim_key_lv",
+      "detail": 1.0,
+      "reason": "The knob of the GLV master switch (the rear one, assembly-2). The cockpit turns it with LV."
+    },
+    {
+      "id": "anim_key_ts",
+      "match": {"name": "^hella master switch key-1 - Part$"},
+      "group": "anim_key_ts",
+      "detail": 1.0,
+      "reason": "The knob of the TS master switch (the front one, assembly-1). The cockpit turns it with the TS switch."
+    },
+    {
+      "id": "anim_pedal_throttle",
+      "match": {"name": "^26-DYN-2100-(05|07|14) \\(Accel Pedal (Arm|Face|Spacer)\\)"},
+      "group": "anim_pedal_throttle",
+      "detail": 1.0,
+      "reason": "The arm, face and spacers of the accelerator pedal. The cockpit turns them about the pedal shaft."
+    },
+    {
+      "id": "anim_pedal_brake",
+      "match": {"name": "^26-DYN-2100-(03-R3|04|13) \\(Brake Pedal (Arm|Face|Spacer)\\)"},
+      "group": "anim_pedal_brake",
+      "detail": 1.0,
+      "reason": "The arm, face and spacer of the brake pedal."
+    },
+    {
+      "id": "anim_drive",
+      "match": {"name": "\\((Motor Output Shaft|Drive Sprocket)\\)"},
+      "group": "anim_drive",
+      "detail": 1.0,
+      "reason": "The motor output shaft and the drive sprocket. The cockpit turns them with the motor."
+    },
+    {
+      "id": "anim_diff",
+      "match": {"chain": "Adjustable Drexler|\\((Driven Sprocket|Stub Shaft)\\)"},
+      "group": "anim_diff",
+      "detail": 0.4,
+      "reason": "The driven sprocket, the Drexler differential and its stub shafts. The cockpit turns them with the rear wheels. The differential is hidden bulk, so its detail stays low."
+    },
+    {
+      "id": "anim_halfshaft_left",
+      "match": {"name": "^26-PTN-3200-04-R1 \\(TRE Steel Shaft\\)-7 - Part$"},
+      "group": "anim_halfshaft_left",
+      "detail": 1.0,
+      "reason": "The left half-shaft (its centre is at y = +0.365 m)."
+    },
+    {
+      "id": "anim_halfshaft_right",
+      "match": {"name": "^26-PTN-3200-04-R1 \\(TRE Steel Shaft\\)-3 - Part$"},
+      "group": "anim_halfshaft_right",
+      "detail": 1.0,
+      "reason": "The right half-shaft."
+    },
+    {
       "id": "master_switches",
       "match": {"chain": "^master switch assembly-[12]$|\\(Hirose HVD\\)|\\(4mm Banana Jack\\)"},
       "group": "body",
@@ -241,6 +297,7 @@
       "candidates": {
         "25-BDY-1700-R3": {
           "cad": "25-BDY-1700-R3",
+          "groups": ["anim_estop"],
           "reason": "The comp dash: the Dash Respin went into the car on 2026-04-16. dash_candidates_vs_photo.png compares it with R2 and IMG_2882."
         },
         "26-BDY-1700-R2": {

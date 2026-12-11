@@ -5,20 +5,287 @@
   "material_prefix": "lhr_orion_cockpit",
   "source_dir": "simulation/beamng/mesh",
   "steering_column": {
-    "point_m": [-0.322, 0.0, 0.508],
-    "axis": [-0.6715, 0.0, 0.741],
+    "point_m": [
+      -0.322,
+      0.0,
+      0.508
+    ],
+    "axis": [
+      -0.6715,
+      0.0,
+      0.741
+    ],
     "source": "Cylinder fits of the quick disconnect, the upper and lower column sheathes and the sheathe of 26-DYN-1100 in computa's GLB of the SVN car at r13272. All four are on one axis, 42.2 deg from vertical. The point is where the axis passes the centre of the 25-BDY-1300-00 wheel."
   },
   "meshes": [
-    {"source": "steering_wheel.glb", "mesh": "lhr_orion_steering_wheel", "prop": "steering_column"},
-    {"source": "dash.glb", "mesh": "lhr_orion_dash", "groups": ["lhr_orion_chassis"]},
-    {"source": "lamps.glb", "mesh": "lhr_orion_lamps", "groups": ["lhr_orion_chassis"]},
-    {"source": "props.glb", "mesh": "lhr_orion_props", "groups": ["lhr_orion_chassis"]},
+    {
+      "source": "steering_wheel.glb",
+      "mesh": "lhr_orion_steering_wheel",
+      "prop": "steering_column"
+    },
+    {
+      "source": "dash.glb",
+      "mesh": "lhr_orion_dash",
+      "groups": [
+        "lhr_orion_chassis"
+      ]
+    },
+    {
+      "source": "lamps.glb",
+      "mesh": "lhr_orion_lamps",
+      "groups": [
+        "lhr_orion_chassis"
+      ]
+    },
+    {
+      "source": "props.glb",
+      "mesh": "lhr_orion_props",
+      "groups": [
+        "lhr_orion_chassis"
+      ]
+    },
     {
       "source": "dash_screen.glb",
       "mesh": "lhr_orion_dash_screen",
-      "groups": ["lhr_orion_chassis"],
-      "screen": {"toward": [-1.0, 0.0, 0.0], "material": "lhr_orion_dash_screen", "clear": ["dash.glb"]}
+      "groups": [
+        "lhr_orion_chassis"
+      ],
+      "screen": {
+        "toward": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "material": "lhr_orion_dash_screen",
+        "clear": [
+          "dash.glb"
+        ]
+      }
+    },
+    {
+      "source": "anim_pedal_throttle.glb",
+      "mesh": "lhr_orion_pedal_throttle",
+      "prop": "pedal_throttle"
+    },
+    {
+      "source": "anim_pedal_brake.glb",
+      "mesh": "lhr_orion_pedal_brake",
+      "prop": "pedal_brake"
+    },
+    {
+      "source": "anim_key_lv.glb",
+      "mesh": "lhr_orion_key_lv",
+      "prop": "key_lv"
+    },
+    {
+      "source": "anim_key_ts.glb",
+      "mesh": "lhr_orion_key_ts",
+      "prop": "key_ts"
+    },
+    {
+      "source": "anim_estop.glb",
+      "mesh": "lhr_orion_estop",
+      "prop": "estop_cap"
+    },
+    {
+      "source": "anim_drive.glb",
+      "mesh": "lhr_orion_drive",
+      "prop": "drive_sprocket"
+    },
+    {
+      "source": "anim_diff.glb",
+      "mesh": "lhr_orion_diff",
+      "prop": "diff"
+    },
+    {
+      "source": "anim_halfshaft_left.glb",
+      "mesh": "lhr_orion_halfshaft_left",
+      "prop": "halfshaft_left"
+    },
+    {
+      "source": "anim_halfshaft_right.glb",
+      "mesh": "lhr_orion_halfshaft_right",
+      "prop": "halfshaft_right"
     }
-  ]
+  ],
+  "frames": {
+    "pedals": {
+      "point_m": [
+        0.552,
+        0.0,
+        0.223
+      ],
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "source": "The shafts of the accelerator and brake pedals (26-DYN-2100-09 and -06) in the render scene: one lateral axis at x = 0.552 m, z = 0.223 m."
+    },
+    "drivetrain": {
+      "point_m": [
+        -1.475,
+        0.0,
+        0.21
+      ],
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "source": "The motor output shaft and the differential turn about lateral axes."
+    },
+    "halfshaft_left": {
+      "point_m": [
+        -1.5554,
+        0.365,
+        0.1997
+      ],
+      "axis": [
+        0.026,
+        1.0,
+        0.0
+      ],
+      "source": "Principal axis of the left TRE steel shaft (26-PTN-3200-04-R1, -7): the outer end is 1.5 deg forward of lateral."
+    },
+    "halfshaft_right": {
+      "point_m": [
+        -1.5555,
+        -0.3637,
+        0.1996
+      ],
+      "axis": [
+        -0.026,
+        1.0,
+        0.0
+      ],
+      "source": "Principal axis of the right TRE steel shaft (-3)."
+    },
+    "fuse_box": {
+      "point_m": [
+        -1.139,
+        -0.31,
+        0.58
+      ],
+      "axis": [
+        -0.1959,
+        -0.9754,
+        0.1011
+      ],
+      "source": "The normal of the right face of the fuse box, fitted to ray hits round the two master switches."
+    }
+  },
+  "animations": {
+    "pedal_throttle": {
+      "frame": "pedals",
+      "point_m": [
+        0.5518,
+        -0.0855,
+        0.2228
+      ],
+      "func": "throttle_input",
+      "turn_deg": 18,
+      "source": "Full throttle input turns the pedal 18 deg about its shaft, the face forward. An assumption."
+    },
+    "pedal_brake": {
+      "frame": "pedals",
+      "point_m": [
+        0.5522,
+        0.0793,
+        0.2234
+      ],
+      "func": "brake_input",
+      "turn_deg": 8,
+      "source": "Full brake input turns the pedal 8 deg. The pedal is stiff on the hydraulics. An assumption."
+    },
+    "key_lv": {
+      "frame": "fuse_box",
+      "point_m": [
+        -1.1711,
+        -0.3041,
+        0.5763
+      ],
+      "func": "lhr_lv",
+      "turn_deg": -90,
+      "source": "The GLV master switch turns 90 deg from OFF to ON, clockwise from outside (IMG_2903)."
+    },
+    "key_ts": {
+      "frame": "fuse_box",
+      "point_m": [
+        -1.1075,
+        -0.3164,
+        0.5841
+      ],
+      "func": "lhr_ts_switch",
+      "turn_deg": -90,
+      "source": "The TS master switch, the same way."
+    },
+    "estop_cap": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.1786,
+        -0.0834,
+        0.5946
+      ],
+      "func": "lhr_estop",
+      "move_m": [
+        0.005909,
+        -0.0,
+        -0.001044
+      ],
+      "source": "A pushed e-stop sinks 6 mm into the dash, along the dash normal. An assumption."
+    },
+    "drive_sprocket": {
+      "frame": "drivetrain",
+      "point_m": [
+        -1.3878,
+        -0.08,
+        0.22
+      ],
+      "func": "lhr_spin_motor",
+      "turn_deg": 1,
+      "min": 0,
+      "max": 360,
+      "source": "The motor output shaft and the drive sprocket turn with the motor."
+    },
+    "diff": {
+      "frame": "drivetrain",
+      "point_m": [
+        -1.5611,
+        0.0,
+        0.1997
+      ],
+      "func": "lhr_spin_diff",
+      "turn_deg": 1,
+      "min": 0,
+      "max": 360,
+      "source": "The driven sprocket, the Drexler differential and its stub shafts turn with the mean of the rear wheels."
+    },
+    "halfshaft_left": {
+      "frame": "halfshaft_left",
+      "point_m": [
+        -1.5554,
+        0.365,
+        0.1997
+      ],
+      "func": "lhr_spin_left",
+      "turn_deg": 1,
+      "min": 0,
+      "max": 360,
+      "source": "The left half-shaft turns with the left rear wheel."
+    },
+    "halfshaft_right": {
+      "frame": "halfshaft_right",
+      "point_m": [
+        -1.5555,
+        -0.3637,
+        0.1996
+      ],
+      "func": "lhr_spin_right",
+      "turn_deg": 1,
+      "min": 0,
+      "max": 360,
+      "source": "The right half-shaft turns with the right rear wheel."
+    }
+  }
 }

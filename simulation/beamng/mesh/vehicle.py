@@ -83,14 +83,23 @@ def spin_alignment(positions, triangles):
 
 def prop_basis(column):
     # A prop turns about local z of the frame of its nodes: idRef at the pivot, idX on local x, idY on local z.
-    # Here local z is the axis and local x points left, and the mesh is written in that frame.
+    # Here local z is the axis and local x points left, or forward for an axis across the car. The mesh is written
+    # in that frame.
     ez = np.asarray(column["axis"], dtype=float)
     ez /= np.linalg.norm(ez)
-    left = np.array([0.0, 1.0, 0.0]) - ez[1] * ez
-    if np.linalg.norm(left) < 1e-6:
-        raise ValueError("a prop axis along y has no left direction")
-    ex = left / np.linalg.norm(left)
+    ref = np.array([0.0, 1.0, 0.0]) if abs(ez[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    ex = ref - (ref @ ez) * ez
+    ex /= np.linalg.norm(ex)
     return np.asarray(column["point_m"], dtype=float), np.stack([ex, np.cross(ez, ex), ez])
+
+
+def prop_spec(spec, key):
+    # An animated part turns about its own pivot, in the node frame that it names. The frame gives the axis.
+    if key in spec.get("animations", {}):
+        anim = spec["animations"][key]
+        frame = spec[anim["frame"]] if anim["frame"] == "steering_column" else spec["frames"][anim["frame"]]
+        return {"point_m": anim["point_m"], "axis": frame["axis"]}
+    return spec[key]
 
 
 def convert_glb(path, mesh_name, frame, registry, crease_deg=DEFAULT_CREASE_DEG, align_spin=False, prop=None):
@@ -234,7 +243,7 @@ def build_vehicle(spec_path, out_root, parts_dir=None, input_up="z", crease_deg=
         else:
             mesh, notes = convert_glb(source, entry["mesh"], FRAMES[input_up], registry, crease_deg,
                                       align_spin=entry.get("spin", False),
-                                      prop=spec[entry["prop"]] if "prop" in entry else None)
+                                      prop=prop_spec(spec, entry["prop"]) if "prop" in entry else None)
         meshes.append(mesh)
         warnings += notes
     names = [mesh.name for mesh in meshes]

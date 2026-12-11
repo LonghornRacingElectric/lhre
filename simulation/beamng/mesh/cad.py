@@ -101,16 +101,71 @@ def _fits(rule, body):
     return not any(centre[AXES[a]] > v for a, v in rule.get("below", {}).items())
 
 
+def _edge_uses(triangles):
+    edges = np.sort(np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]]), axis=1)
+    keys, counts = np.unique(edges, axis=0, return_counts=True)
+    return {tuple(k): int(c) for k, c in zip(keys.tolist(), counts, strict=True)}
+
+
+def _close(positions, triangles, inner):
+    # Fills each hole that the cut opened with a fan from the centre of its rim, wound against the rim, so that the
+    # piece stays closed and a culled material shows no hole.
+    piece = _edge_uses(triangles)
+    rim = [(a, b) for t in triangles.tolist() for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))
+           if piece[tuple(sorted((a, b)))] == 1 and inner.get(tuple(sorted((a, b)))) == 2]
+    parent = {}
+
+    def root(v):
+        while parent.setdefault(v, v) != v:
+            v = parent[v]
+        return v
+    for a, b in rim:
+        parent[root(a)] = root(b)
+    loops = {}
+    for a, b in rim:
+        loops.setdefault(root(a), []).append((a, b))
+    positions, extra = list(positions), []
+    for edges in loops.values():
+        ring = sorted({v for e in edges for v in e})
+        positions.append(np.mean([positions[v] for v in ring], axis=0))
+        extra += [(b, a, len(positions) - 1) for a, b in edges]
+    triangles = np.concatenate([triangles, np.asarray(extra, dtype=triangles.dtype).reshape(-1, 3)])
+    used, triangles = np.unique(triangles, return_inverse=True)
+    return np.asarray(positions)[used], triangles.reshape(-1, 3)
+
+
+def _cut(body, cut):
+    # The triangles in front of the plane, and the rest of the body. Each piece is closed again over the cut.
+    n = np.asarray(cut["normal"], dtype=float)
+    n /= np.linalg.norm(n)
+    front = body.positions[body.triangles].mean(axis=1) @ n > cut["offset_m"]
+    inner = _edge_uses(body.triangles)
+    return (Body(f"{body.path} / front", *_close(body.positions, body.triangles[front], inner)),
+            Body(body.path, *_close(body.positions, body.triangles[~front], inner)))
+
+
 def classify(bodies, rules):
-    """Group name -> material name -> bodies. The first rule that matches a body decides. Every body needs a rule."""
+    """Group name -> material name -> bodies. The first rule that matches a body decides. Every body needs a rule.
+
+    A rule with a "cut" takes only the triangles in front of its plane. The later rules get the rest of the body.
+    """
     compiled = [(re.compile(r["match"]), r) for r in rules]
     out = {}
     for body in bodies:
-        rule = next((r for rx, r in compiled if rx.search(body.path) and _fits(r, body)), None)
-        if rule is None:
+        rest = body
+        for rx, rule in compiled:
+            if not (rx.search(rest.path) and _fits(rule, rest)):
+                continue
+            if "cut" in rule:
+                taken, rest = _cut(rest, rule["cut"])
+                if rule["group"] != DROP:
+                    out.setdefault(rule["group"], {}).setdefault(rule["material"], []).append(taken)
+                continue
+            if rule["group"] != DROP:
+                out.setdefault(rule["group"], {}).setdefault(rule["material"], []).append(rest)
+            break
+        else:
             raise CadError(f"no rule matches {body.path!r}. End the rules with a catch-all.")
-        if rule["group"] != DROP:
-            out.setdefault(rule["group"], {}).setdefault(rule["material"], []).append(body)
     return out
 
 

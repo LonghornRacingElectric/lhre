@@ -156,7 +156,9 @@ def expand_variants(data, choices=None):
             rules.insert(at, {"id": name, "match": {"chain": c["scene"]}, "group": v["group"],
                               "detail": v.get("detail", 1.0), "reason": reason})
         elif c.get("cad"):
-            data.setdefault("cad", {})[name] = {"source": c["cad"], "groups": [v["group"], v["screen_group"]],
+            # A cad source may write more groups than the dash and its screen, such as a part that moves.
+            data.setdefault("cad", {})[name] = {"source": c["cad"],
+                                                "groups": [v["group"], v["screen_group"], *c.get("groups", [])],
                                                 "reason": reason}
         else:
             imp = {"id": name, "node": c["svn"], "group": v["group"], "material": c.get("material", "black"),

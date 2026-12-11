@@ -85,6 +85,7 @@ local function setOutputs(lv, brakePsi)
   ev.lhr_air_pos = (state == "park" or state == "drive") and 1 or 0
   ev.lhr_precharge = state == "precharge" and 1 or 0
   ev.lhr_estop = switches.estop and 1 or 0
+  ev.lhr_ts_switch = switches.ts and 1 or 0
   ev.lhr_fault_bms = faults.bms and 1 or 0
   ev.lhr_fault_imd = faults.imd and 1 or 0
   local wantBuzz = state == "drive" and t < cfg.buzzerS and not quiet

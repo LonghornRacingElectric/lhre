@@ -123,11 +123,11 @@ def test_committed_cad_spec_is_consistent():
         assert s["rules"][-1]["match"] == ".", f"{key} ends with a catch-all"
         for rule in s["rules"]:
             assert rule["group"] == cad.DROP or rule["material"] in spec["materials"], (key, rule)
-            assert set(rule) <= {"match", "group", "material", "reason", "side", "above", "below"}, (key, rule)
+            assert set(rule) <= {"match", "group", "material", "reason", "side", "above", "below", "cut"}, (key, rule)
     # The cockpit glow map switches lamps by material name, so the lamp materials must keep the cockpit's names.
     assert {m for m in spec["materials"] if m.startswith("lamp_")} <= glow
     groups = {r["group"] for r in spec["sources"]["25-BDY-1700-R3"]["rules"]} - {cad.DROP}
-    assert groups == {"dash", "dash_screen"}
+    assert groups == {"dash", "dash_screen", "anim_estop"}
 
 
 def test_blend_run_converts_the_chosen_cad_variants(tmp_path, monkeypatch):
@@ -177,3 +177,43 @@ def test_committed_r3_lid_uses_bodies_of_its_own_rules():
     for key, name in names.items():
         assert re.search(lid[key], name), key
         assert cad.classify([cad.Body(name, np.zeros((3, 3)), np.array([[0, 1, 2]]))], s["rules"]), "a kept body"
+
+
+def test_cut_rule_takes_the_front_of_a_body_and_passes_the_rest_on():
+    pts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 2], [1, 0, 2], [0, 1, 2]], dtype=float)
+    body = cad.Body("part / knob", pts, np.array([[0, 1, 2], [3, 4, 5]]))
+    rules = [{"match": "knob", "cut": {"normal": [0, 0, 1], "offset_m": 1.0}, "group": "cap", "material": "red"},
+             {"match": "knob", "group": "dash", "material": "yellow"}]
+    out = cad.classify([body], rules)
+    for group, material, tri in (("cap", "red", [3, 4, 5]), ("dash", "yellow", [0, 1, 2])):
+        piece = out[group][material][0]
+        assert piece.positions[piece.triangles].tolist() == [pts[tri].tolist()]
+    dropped = cad.classify([body], [{**rules[0], "group": cad.DROP}, rules[1]])
+    assert set(dropped) == {"dash"}
+
+
+def test_cut_closes_both_pieces_over_the_cut():
+    from beamng.mesh import props
+    from beamng.mesh.blend import geometry
+    positions, triangles = props.cable([0, 0, 0], [0, 0, 2], 0.5, sides=16)
+    whole = cad.Body("part / knob", np.asarray(positions), np.asarray(triangles))
+    front, rest = cad._cut(whole, {"normal": [0, 0, 1], "offset_m": 1.0})
+
+    def volume(b):
+        p = b.positions[b.triangles]
+        return float(np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum() / 6)
+    for piece in (front, rest):
+        assert geometry.topology(piece.positions, piece.triangles) | {"edges": 0} == {"edges": 0, "open": 0,
+                                                                                      "conflicts": 0}
+        assert volume(piece) > 0
+    assert volume(front) + volume(rest) == pytest.approx(volume(whole))
+    assert all(np.unique(b.triangles).tolist() == list(range(len(b.positions))) for b in (front, rest))
+
+
+def test_r3_estop_cap_is_cut_from_its_base():
+    spec = cad.load_spec()
+    rules = spec["sources"]["25-BDY-1700-R3"]["rules"]
+    cap = next(r for r in rules if r.get("group") == "anim_estop")
+    base = rules[rules.index(cap) + 1]
+    assert cap["match"] == base["match"] == "Estop" and "cut" not in base
+    assert base["material"] == "cad_estop_yellow" and cap["material"] == "cad_estop_red"

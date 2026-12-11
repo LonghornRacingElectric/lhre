@@ -205,7 +205,23 @@ def test_wheel_nodes_put_local_z_on_the_column(model, part):
     assert x @ z == pytest.approx(0.0, abs=1e-6) and x[0] > 0, "local x is the car's left, BeamNG +x"
     carriers = set(model.derived["carrier_nodes"])
     tied = {a for a, c in (r for r in part["beams"] if isinstance(r, list) and len(r) == 2) if c in carriers}
-    assert tied == set(rows)
+    own = {r[0] for r in part["nodes"] if isinstance(r, list) and r[0].startswith(FRAME_PREFIXES)}
+    assert set(rows) <= own and tied == own
+
+
+FRAME_PREFIXES = tuple(f"{prefix}_" for prefix, _ in C.node_frames().values())
+
+
+@pytest.mark.parametrize("frame", sorted(C.node_frames()))
+def test_every_node_frame_puts_local_z_on_its_axis(part, frame):
+    from beamng.generator.model import to_beamng
+    prefix, f = C.node_frames()[frame]
+    rows = {r[0]: np.array(r[1:4]) for r in part["nodes"] if isinstance(r, list) and r[0].startswith(prefix + "_")}
+    z = rows[f"{prefix}_y"] - rows[f"{prefix}_ref"]
+    x = rows[f"{prefix}_x"] - rows[f"{prefix}_ref"]
+    axis = to_beamng(np.array(f["axis"], dtype=float) / np.linalg.norm(f["axis"]))
+    assert z / np.linalg.norm(z) == pytest.approx(axis, abs=1e-4)
+    assert x @ z == pytest.approx(0.0, abs=1e-6)
 
 
 def test_wheel_prop_sits_on_the_column_pivot(part):
@@ -248,6 +264,63 @@ def test_prop_basis_is_right_handed_with_z_on_the_axis():
     assert basis @ basis.T == pytest.approx(np.eye(3))
     assert np.cross(basis[0], basis[1]) == pytest.approx(basis[2])
     assert basis[0] == pytest.approx([0, 1, 0]) and point.tolist() == [1, 2, 3]
+
+
+def test_prop_basis_of_an_axis_across_the_car_points_local_x_forward():
+    for axis in ([0.0, 1.0, 0.0], [-0.196, -0.975, 0.101]):
+        _, basis = vehicle.prop_basis({"point_m": [0, 0, 0], "axis": axis})
+        assert basis @ basis.T == pytest.approx(np.eye(3))
+        assert np.cross(basis[0], basis[1]) == pytest.approx(basis[2])
+        assert basis[0][0] > 0.9
+
+
+def test_animated_part_is_written_about_its_own_pivot_on_the_axis_of_its_frame():
+    s = C.spec()
+    for name, a in s["animations"].items():
+        frame = s["steering_column"] if a["frame"] == "steering_column" else s["frames"][a["frame"]]
+        assert vehicle.prop_spec(s, name) == {"point_m": a["point_m"], "axis": frame["axis"]}
+    assert vehicle.prop_spec(s, "steering_column") is s["steering_column"]
+
+
+def animation_rows(part):
+    meshes = {m["mesh"]: m["prop"] for m in C.spec()["meshes"] if m.get("prop") in C.spec()["animations"]}
+    return {meshes[r[1]]: r for r in part["props"][1:] if r[1] in meshes}
+
+
+def test_every_animated_part_has_a_prop_on_its_frame_nodes(part):
+    from beamng.generator.jbeam_doc import pos
+    s = C.spec()
+    rows = animation_rows(part)
+    assert set(rows) == set(s["animations"])
+    nodes = {r[0] for r in part["nodes"] if isinstance(r, list)}
+    for name, row in rows.items():
+        a = s["animations"][name]
+        prefix = C.node_frames()[a["frame"]][0]
+        assert row[2:5] == [f"{prefix}_ref", f"{prefix}_x", f"{prefix}_y"] and set(row[2:5]) <= nodes
+        assert row[12]["baseTranslationGlobal"] == dict(zip("xyz", pos(a["point_m"]), strict=True))
+        assert row[0] == a["func"] and row[6]["z"] == a.get("turn_deg", 0)
+
+
+def test_spinning_parts_take_the_whole_turn_and_the_estop_sinks_into_the_dash(part):
+    from beamng.generator.model import to_beamng
+    rows = animation_rows(part)
+    for name in ("drive_sprocket", "diff", "halfshaft_left", "halfshaft_right"):
+        assert rows[name][6]["z"] == 1 and rows[name][8:10] == [0, 360], name
+    move = np.array([rows["estop_cap"][12]["translationGlobal"][k] for k in "xyz"])
+    normal = to_beamng(np.array([-0.985, 0.0, 0.174]))
+    assert np.linalg.norm(move) == pytest.approx(0.006, abs=1e-5)
+    assert move @ normal / np.linalg.norm(normal) == pytest.approx(-0.006, abs=1e-5)
+    # The pedals and keys turn by less than a full turn for their whole input.
+    for name in ("pedal_throttle", "pedal_brake", "key_lv", "key_ts"):
+        assert 0 < abs(rows[name][6]["z"]) <= 90 and rows[name][8:10] == [0, 1], name
+
+
+def test_animation_values_come_from_the_game_or_the_cockpit_lua(part):
+    lua = "".join((LUA / f).read_text(encoding="utf-8") for f in ("rtd.lua", "spin.lua"))
+    for name, row in animation_rows(part).items():
+        func = row[0]
+        assert func in {"throttle_input", "brake_input"} or re.search(rf"ev\.{func} = ", lua), (name, func)
+    assert ["lhr_orion_cockpit/spin", {"name": "lhr_orion_spin"}] in part["controller"]
 
 
 def test_prop_mesh_is_written_about_its_pivot(tmp_path):
@@ -429,7 +502,8 @@ def test_committed_dash_variant_and_cockpit_groups_load():
     template = R.merged_template(json.loads(TEMPLATE.read_text()), json.loads(COCKPIT.read_text()))
     rules = R.load_rules(RULES, template)
     # The comp dash comes from the SOLIDWORKS export, so every scene dash is dropped.
-    assert rules.cad["dash"]["source"] == "25-BDY-1700-R3" and rules.cad["dash"]["groups"] == ["dash", "dash_screen"]
+    assert rules.cad["dash"]["source"] == "25-BDY-1700-R3"
+    assert rules.cad["dash"]["groups"] == ["dash", "dash_screen", "anim_estop"]
     assert "25-BDY-1700-R3" in json.loads(cad.SPEC.read_text(encoding="utf-8"))["sources"]
     scene_dash = {"name": "x", "parents": ["_26-BDY-1700-R2 (Dash Assembly)-1"], "materials": []}
     assert R.classify(scene_dash, rules).group == "drop"
@@ -449,7 +523,7 @@ def test_committed_dash_variant_and_cockpit_groups_load():
 
 @pytest.mark.parametrize("name,parents,group,target", [
     ("hella master switch key-1 - Part", ["hella master switch key-1", "master switch assembly-1", "LV Connectors",
-                                          "Connectors", "26-PTN-1400-R2 (Fuse Box)-1"], "body", "black"),
+                                          "Connectors", "26-PTN-1400-R2 (Fuse Box)-1"], "anim_key_ts", "black"),
     ("Body-Move/Copy2 - Part", ["Body-Move/Copy2", "DL-EM30MSD-Mouser (Hirose HVD)-1", "HV Connectors"], "body", None),
     ("24-PTN-4300-08-R1 (4mm Banana Jack)-1 - Part", ["24-PTN-4300-08-R1 (4mm Banana Jack)-1", "HV Connectors"],
      "body", "red"),

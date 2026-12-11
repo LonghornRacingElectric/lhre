@@ -1325,6 +1325,12 @@ of git.
   its 33 bodies on computa's within 0.008 mm. That is the same geometry
   as the light in the scene, so the cockpit keeps the scene's light and
   its LED colours. The `roll_hoop_light` source records the transform.
+- A rule with a `cut` takes only the triangles of a body in front of a
+  plane. The later rules get the rest of the body. The R3 e-stop is one
+  body, so a cut 0.2692 m along the dash normal puts the red cap in the
+  group `anim_estop`. The body has no vertices from 0.2678 m to 0.2706 m,
+  the gap between the cap and the yellow base. A variant candidate lists
+  such extra groups in `groups`.
 
 #### Export again from SOLIDWORKS
 
@@ -1614,6 +1620,48 @@ model use the same table.
 | Ctrl+F9 | Inject an IMD fault |
 | Ctrl+F10 | Inject a BMS fault |
 
+### Moving parts
+
+Some parts move with an electrics value. Each is a prop, like the steering
+wheel. `mesh/cockpit_meshes.json` gives each one in `animations`: its
+pivot, its node frame, its electrics value and its travel.
+
+| Part | Electrics value | Travel |
+| ---- | --------------- | ------ |
+| Accelerator pedal | `throttle_input` | 18 deg about its shaft at full input |
+| Brake pedal | `brake_input` | 8 deg about its shaft at full input |
+| LV master switch key | `lhr_lv` | 90 deg from OFF to ON |
+| TS master switch key | `lhr_ts_switch` (Ctrl+F6) | 90 deg from OFF to ON |
+| E-stop cap | `lhr_estop` (Ctrl+F8) | 6 mm into the dash |
+| Motor shaft and drive sprocket | `lhr_spin_motor` | The motor angle |
+| Driven sprocket, differential and stub shafts | `lhr_spin_diff` | The mean angle of the rear wheels |
+| Left and right half-shafts | `lhr_spin_left`, `lhr_spin_right` | The angle of each rear wheel |
+
+- The Blender build puts each moving part in its own group, `anim_<name>`
+  (rules `anim_*` in `part_rules.json`). The e-stop cap comes from the R3
+  dash export (see Parts from SOLIDWORKS exports).
+- A prop turns about the local z axis of a frame of 3 nodes. `frames` in
+  `mesh/cockpit_meshes.json` gives one frame for each axis: the pedal
+  shafts, the drivetrain, each half-shaft and the right face of the fuse
+  box. The e-stop uses the frame of the steering wheel. Each frame adds 3
+  nodes of 0.05 kg, which hang on carrier nodes as the steering wheel
+  nodes do. `test_cockpit_nodes_keep_the_car_inside_the_stability_rules`
+  checks both chassis variants with all frames.
+- The converter writes each mesh about its own pivot, in the axes of its
+  frame. `baseTranslationGlobal` puts it on the pivot.
+- The e-stop slides. Its prop gives the slide in the vehicle frame
+  (`translationGlobal`), and BeamNG converts it to the axes of the frame
+  nodes.
+- `lua/vehicle/controller/lhr_orion_cockpit/spin.lua` adds the angular
+  speed of the motor and of each rear wheel over time. It writes each
+  angle in degrees, from 0 to 360. A prop turns 1 deg for each unit.
+- The keys are OFF in the CAD, with the paddle vertical. In IMG_2903, OFF
+  is at the top and ON is toward the front of the car.
+- The chain does not move. Its links are 15.9 mm apart. At 60 frames per
+  second, a chain speed above about 0.5 m/s moves the chain more than
+  half a link in each frame. A moving chain then looks still or runs
+  backward, as wheels do in a film. The car is at about 0.9 m/s then.
+
 ### Cockpit approximations
 
 | Item | Model | Car |
@@ -1623,7 +1671,10 @@ model use the same table.
 | Cell voltage | Linear in the state of charge, 2.8 V to 4.2 V | BMS |
 | BMS and IMD lamps | On the R3 dash, the upper left lamp is IMD, from the label in IMG_2882, and the lower right lamp is BMS | The CAD does not name them |
 | TSSI colours | Green LEDs on the front face and red ones on the rear face, from the scene's roll hoop light | The SOLIDWORKS export has no LED colours |
-| Dash colours | Black body, red e-stop cap, metal switch, from IMG_2882 | The e-stop base is yellow. The exports have only default greys |
+| Dash colours | Black body, red e-stop cap, yellow e-stop base, metal switch, from IMG_2882 | The exports have only default greys |
+| Pedal travel | 18 deg for the accelerator and 8 deg for the brake, assumptions | Not measured |
+| E-stop travel | 6 mm, an assumption | Not measured |
+| Chain | Still | Moves with the sprockets |
 
 ### Checks in the game
 

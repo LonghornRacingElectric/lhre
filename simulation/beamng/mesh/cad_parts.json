@@ -5,6 +5,7 @@
     "cad_dash": {"color": [0.018, 0.018, 0.02], "metallic": 0.0, "roughness": 0.55, "source": "Black printed dash body in comp photo IMG_2882"},
     "cad_display": {"color": [0.006, 0.006, 0.008], "metallic": 0.0, "roughness": 0.08, "source": "Display bezel and glass"},
     "cad_estop_red": {"color": [0.62, 0.02, 0.02], "metallic": 0.0, "roughness": 0.35, "source": "Red e-stop cap in IMG_2882"},
+    "cad_estop_yellow": {"color": [0.75, 0.52, 0.02], "metallic": 0.0, "roughness": 0.4, "source": "Yellow e-stop base in IMG_2882"},
     "cad_metal": {"color": [0.55, 0.56, 0.58], "metallic": 1.0, "roughness": 0.35, "source": "Switch levers and bushings"},
     "cad_screen": {"color": [0.02, 0.03, 0.05], "metallic": 0.0, "roughness": 0.1, "source": "Active area. The cockpit puts the dash app on a quad here"},
     "cad_pcb": {"color": [0.02, 0.09, 0.03], "metallic": 0.0, "roughness": 0.6, "source": "Green solder mask"},
@@ -30,7 +31,8 @@
         {"match": "/ DST\\.stp", "group": "dash_screen", "material": "cad_screen", "reason": "The 110.9 x 65.0 mm active area of the RVT50 display."},
         {"match": "BIVAR", "side": "left", "group": "dash", "material": "lamp_imd", "reason": "The upper left panel lamp. In IMG_2882 it has the IMD label."},
         {"match": "BIVAR", "side": "right", "group": "dash", "material": "lamp_bms", "reason": "The lower right panel lamp. The DUI drives two lamps, BMS and IMD."},
-        {"match": "Estop", "group": "dash", "material": "cad_estop_red", "reason": "One body for the cap and the yellow base."},
+        {"match": "Estop", "cut": {"normal": [-0.985, 0.0, 0.174], "offset_m": 0.2692}, "group": "anim_estop", "material": "cad_estop_red", "reason": "The cap: the triangles more than 0.2692 m along the dash normal. The body has no vertices from 0.2678 m to 0.2706 m, the gap between the cap and the base. The cockpit moves the cap in when the e-stop is pushed."},
+        {"match": "Estop", "group": "dash", "material": "cad_estop_yellow", "reason": "The base of the e-stop, yellow in IMG_2882."},
         {"match": "RTDS Switch", "group": "dash", "material": "cad_metal", "reason": "Toggle switch under its cover."},
         {"match": "RVT50", "group": "dash", "material": "cad_display", "reason": "Display panel and frame."},
         {"match": ".", "group": "dash", "material": "cad_dash", "reason": "Dash body, RTDS cover and connectors."}
