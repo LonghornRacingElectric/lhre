@@ -41,6 +41,7 @@ The rest of lhre is MIT
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
 | `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
+| `course/` | Places a cone course from `lhr_gazebo/worlds` in a level and puts Orion at its start. See [Cone courses](#cone-courses) |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `photomatch/` | Compares game screenshots with photos of the car from the same camera pose. See [Photo-matched comparisons](#photo-matched-comparisons) |
 | `tests/` | Unit tests that run without the game, in `make unit` |
@@ -754,6 +755,62 @@ BobSim's metrics CSV when it did not. The `BobSim source` column says
 which. `make car` does not copy a run CSV of 1 MiB or more, so a step-steer
 value at 20 m/s may be missing. Plots appear only when matplotlib is
 installed.
+
+## Cone courses
+
+`python -m beamng.course` reads a course file as it is, places its cones
+in a level, and puts Orion at the start pose. It reads two formats:
+
+- A Gazebo world `.sdf` from
+  [`lhr_gazebo/worlds`](../../autonomy/ros2/src/lhr_gazebo/worlds/README.md).
+  The start is the `fsae_vehicle` pose, which is the rear-axle centre.
+- An AMZ fssim track `.yaml`, as in `worlds/competition/`. The start is
+  `starting_pose_front_wing`, which is the front of the nose.
+
+`course/layout.py` holds both readers. An lhr_trackgen track becomes a
+world `.sdf` through `generate_world.py`, so the `.sdf` reader also reads
+trackgen output. Data and code go one way only: this GPL-3.0 code reads
+the MIT files, and the autonomy stack never imports this code.
+
+```bash
+cd simulation
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --dry-run
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --measure-s 30
+python -m beamng.course --clear
+```
+
+`--area` names an area of the level in
+[`course/data/areas.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/beamng/course/data/areas.json).
+An area is an outline of flat paved ground and keep-out circles for the
+props on it. The fit turns the course in 5 degree steps and keeps each
+cone and the car 3 m (`--clearance`) from the outline and the keep-outs.
+If the course does not fit, the command stops before it starts the game.
+`--force` places it anyway. Without `--area`, `--at X Y` and `--yaw-deg`
+put the course origin where you say.
+
+The cones are physics props: `lhr_fsae_cone` (default) or the game's
+stock `cones` (`--cone-model cones`). The game engine extension
+`lua/ge/extensions/lhr_orion/course.lua` keeps their ids, so the next
+course or `--clear` deletes them. `--measure-s` reports the frame rate,
+the simulated time against real time, and how far the cones moved.
+
+| Area on `hirochi_raceway` | Size | Surface | Fits at 3 m clearance |
+| ------------------------- | ---- | ------- | --------------------- |
+| `paddock`: concrete paddock east of the pit lane | 10,800 m2 in a 158 m x 115 m box. 7,600 m2 is 3 m clear | z 24.99 m to 25.10 m, slope 0.2 % | FSG (186 cones), FSI |
+| `drag_block`: asphalt staging block at the start of the drag strip | 18,000 m2 in a 265 m x 120 m box. 12,600 m2 is 3 m clear | z 52.00 m to 52.02 m, flat | FSI. Not FSG. COTA only at 1 m clearance |
+
+The drag block has a building, gazebos, fences and bollards on its west
+half. Its 115 keep-outs hold the course away from them. The level has no
+flat paved area for COTA (about 175 m x 75 m) at 3 m clearance. Check
+each placement in the game.
+
+`course/data/cota_lot_e_2026_12_08.yaml` is the 12/08 COTA Lot E course.
+Nobody surveyed it. It is inferred from the GNSS paths of drive days 99
+and 100. The comments at the top of the file say how it was made, what it
+leaves out, and where it is on the ground. It is in the fssim format, so
+`import_world.py --format fssim` can make a Gazebo world from it.
 
 ## Tire rig
 
