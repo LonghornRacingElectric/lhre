@@ -101,7 +101,7 @@ and may retain the built-in controller. Rebuild after vehicle, tire or
 calibration-pin changes. Rebuild older artifacts to add the modeled sensor outputs.
 See the [FMU sensor contract](../../autonomy/ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds).
 The source checkout and installed nested dependency
-remain clean; generated records need no `make records-undo` for this target.
+remain clean; generated records never reach the submodule for this target.
 
 ## Validation
 
