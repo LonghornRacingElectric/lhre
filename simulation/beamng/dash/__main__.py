@@ -40,9 +40,10 @@ def install(build, mod):
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(build, dest)
-    (dest / "index.html").write_text(inject((dest / "index.html").read_text(encoding="utf-8")), encoding="utf-8")
+    # Bytes, not text: write_text would give CRLF line ends on Windows.
+    (dest / "index.html").write_bytes(inject((dest / "index.html").read_text(encoding="utf-8")).encode("utf-8"))
     for rel, text in cockpit.dash_files().items():
-        (mod / rel).write_text(text, encoding="utf-8")
+        (mod / rel).write_bytes(text.encode("utf-8"))
     return dest
 
 

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from test_beamng_mesh import make_glb
 
-from beamng.dash.__main__ import inject
+from beamng.dash.__main__ import inject, install
 from beamng.generator import build as b
 from beamng.generator import cockpit as C
 from beamng.generator import cockpit_logic as L
@@ -620,3 +620,13 @@ def test_outside_lamps_glow_for_daylight_and_draw_flares_on_main_hoop_and_rear_f
         else:
             # In the game an unrotated spot light shines to the rear. Rotated by 180 deg it lit the motor bay red.
             assert row[1] == "SPOTLIGHT" and opts["baseRotationGlobal"]["z"] == 0 and opts["lightRange"] <= 1.0
+
+
+def test_dash_install_writes_lf_line_ends(tmp_path):
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "index.html").write_bytes(b"<html><head></head><body></body></html>")
+    dest = install(build, tmp_path / "mod")
+    written = [dest / "index.html", *(dest / name for name in ("lhr_dash_config.js", "lhr_dash_shim.js"))]
+    assert all(p.is_file() and b"\r\n" not in p.read_bytes() for p in written)
+    assert b"\n" in (dest / "lhr_dash_shim.js").read_bytes()

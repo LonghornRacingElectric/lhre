@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 from beamng.generator import build as b
-from beamng.generator.jbeam_doc import clean, skin_in_mod
+from beamng.generator.jbeam_doc import clean, meshes_without_flexbody, skin_in_mod
 from beamng.paths import MOD_NAME, default_mod_dir
 
 ZIP_DATE = (2020, 1, 1, 0, 0, 0)
@@ -81,6 +81,10 @@ def main(argv=None):
         args.report.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {len(model.files)} files to {out}: {s['nodes']} nodes, {s['beams']} beams, "
           f"{s['total_mass_kg']:.2f} kg, default paint {'competition livery' if skin else 'plain carbon'}")
+    if not args.no_meshes:
+        for name in meshes_without_flexbody(out, args.mesh_spec):
+            print(f"warning: the mesh {name} is in a DAE of the mod, but no part shows it. {args.mesh_spec} has no "
+                  "GLB for it. For a Blender build, pass --mesh-spec <build folder>/meshes.json.")
     return 0
 
 

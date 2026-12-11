@@ -351,6 +351,20 @@ def _mesh_present(spec, entry):
     return (parts if parts.is_absolute() else REPO / parts).joinpath(entry["source"]).is_file()
 
 
+def meshes_without_flexbody(mod_dir, spec_path):
+    """Meshes in a DAE of the mod that get no flexbody, because the spec finds no GLB for them.
+
+    This happens when the generator runs with the default mesh spec over the mod of a Blender build: the DAE has the
+    side wings, but no part shows them.
+    """
+    spec = json.loads(Path(spec_path).read_text(encoding="utf-8"))
+    skipped = [m["mesh"] for m in spec["meshes"] if not _mesh_present(spec, m)]
+    if not skipped:
+        return []
+    daes = [p.read_bytes() for p in sorted((Path(mod_dir) / "vehicles" / VEHICLE).glob("*.dae"))]
+    return [name for name in skipped if any(f'<node id="{name}" '.encode() in d for d in daes)]
+
+
 def _flexbodies(spec_path, meshes=None):
     """Flexbody rows for the meshes of the spec. meshes picks some by name. None takes all but the side wings."""
     spec = json.loads(spec_path.read_text(encoding="utf-8"))

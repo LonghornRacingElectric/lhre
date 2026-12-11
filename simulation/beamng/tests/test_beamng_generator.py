@@ -1008,6 +1008,19 @@ def test_side_wings_are_a_part_of_their_own(tmp_path, present):
         assert "flexbodies" not in wings
 
 
+@pytest.mark.parametrize("present,in_dae,warned", [(True, True, False), (False, True, True), (False, False, False)])
+def test_generator_warns_when_a_dae_mesh_gets_no_flexbody(tmp_path, capsys, present, in_dae, warned):
+    # The default spec over the mod of a Blender build: the DAE has the side wings, but the spec finds no GLB for them.
+    folder = tmp_path / "mod" / "vehicles" / VEHICLE
+    folder.mkdir(parents=True)
+    name = jbeam_doc.SIDE_WINGS_MESH if in_dae else "lhr_orion_body"
+    (folder / f"{VEHICLE}.dae").write_text(f'<node id="{name}" name="{name}" type="NODE">', encoding="utf-8")
+    spec = _spec_with_side_wings(tmp_path, present)
+    assert jbeam_doc.meshes_without_flexbody(tmp_path / "mod", spec) == ([jbeam_doc.SIDE_WINGS_MESH] if warned else [])
+    cli.main(["--out", str(tmp_path / "mod"), "--mesh-spec", str(spec)])
+    assert ("--mesh-spec <build folder>/meshes.json" in capsys.readouterr().out) == warned
+
+
 def test_mass_moved_into_the_uprights_keeps_the_total_mass_and_cg(monkeypatch):
     from beamng.generator import statics
     base = b.build(with_meshes=False)

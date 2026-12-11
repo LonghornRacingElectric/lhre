@@ -75,6 +75,20 @@ python -m beamng.generator pack --out <mod>  # optional: a zip next to <mod>
 `<mod>` defaults to `%LOCALAPPDATA%/BeamNG/BeamNG.drive/current/mods/unpacked/lhr_orion`.
 The mod is generated. Do not commit it.
 
+For a mod with the meshes of a Blender build (see
+[Meshes from the Blender scene](#meshes-from-the-blender-scene)), pass the
+mesh spec of that build to the generator:
+
+```bash
+python -m beamng.generator --out <mod> --mesh-spec <build folder>/meshes.json
+```
+
+The default spec, `mesh/meshes.json`, finds no GLB for the side wings. So
+the side wings part then gets no flexbody, and the Unveiling config shows
+no side wings. The generator prints a warning when a DAE of the mod has a
+mesh that no part shows. The stages of rounds 7 to 9 (2026-12-10 and
+2026-12-11) had this fault.
+
 The game keeps a cooked copy of each mesh in
 `<user folder>/current/temp/vehicles/lhr_orion/`. Your own user folder is
 `%LOCALAPPDATA%/BeamNG/BeamNG.drive`. The game cooks a DAE again only if
@@ -2000,7 +2014,9 @@ not changed.
 2. Run `python -m beamng.dash --build --out <mod>` from `simulation/`. It
    runs `npm run build` with `PUBLIC_URL=.`, copies the build into
    `<mod>/vehicles/lhr_orion/dash/` and adds the shim to `index.html`.
-   Without `--build` it copies the last build.
+   Without `--build` it copies the last build. It writes the shim, the
+   config and `index.html` with LF line ends. Before 2026-12-11 it wrote
+   CRLF on Windows, which the browser accepts.
 
 Never commit `node_modules` or the build. The frontend `.gitignore` keeps
 both out of git.
