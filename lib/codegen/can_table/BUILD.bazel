@@ -1,0 +1,35 @@
+"""Bit-level CAN decode table: every message in //lib/spec as JSON, for
+Python decoders (README.md)."""
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load(":can_table.bzl", "can_table")
+
+py_binary(
+    name = "gen_can_table",
+    srcs = ["gen_can_table.py"],
+    visibility = ["//visibility:private"],
+    deps = ["//lib/spec:ir"],
+)
+
+can_table(
+    name = "can_table",
+    out = "can_table.json",
+    spec = "//lib/spec:files",
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "gen_can_table_test",
+    size = "small",
+    srcs = [
+        "gen_can_table.py",
+        "gen_can_table_test.py",
+    ],
+    args = ["$(rlocationpaths //lib/spec:files)"],
+    data = ["//lib/spec:files"],
+    main = "gen_can_table_test.py",
+    deps = [
+        "//lib/spec:ir",
+        "@lhre_pypi//bazel_runfiles",
+    ],
+)
