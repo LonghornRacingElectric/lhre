@@ -196,7 +196,9 @@ local function sample(dt)
   local ev = electrics.values
   local st = input.state or {}
   local s = {}
-  local function put(x) s[#s + 1] = x or 0 end
+  -- The AI sends its inputs with the filter "FILTER_AI", a string. A string here stopped the vehicle Lua, so the
+  -- log writes -1 for it.
+  local function put(x) s[#s + 1] = type(x) == "number" and x or (x == nil and 0 or -1) end
   put(t)
   put(recording and 1 or 0)
   put(st.steering and st.steering.val)
