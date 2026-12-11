@@ -30,6 +30,8 @@ The rest of lhre is MIT
 | ---- | ------------ |
 | `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder. `generator/data/orion_vcu.json` has the competition motor limits and pedal path. `generator/data/orion_shell.json` has the bodywork boxes |
 | `generator/cockpit.py` | The cockpit part: steering wheel prop, dash screen, lights and the RTD sequence. `generator/cockpit_logic.py` is its firmware reference model |
+| `generator/sound.py` | The drivetrain sound part, from the 12/08 GoPro clip. See [Drivetrain sound](#drivetrain-sound) |
+| `sound/orion_1208/` | The pump sound loop cut from the clip. It has its own licence |
 | `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
 | `mesh/livery.py`, `mesh/livery_art.py` | The livery UV set, the skin files and the skin textures. See [Livery skins](#livery-skins) |
@@ -117,9 +119,12 @@ every config.
 | Quick test | `quick.pc` | As the default | Off | Armed at spawn, no RTD sequence |
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
+| Drive day | `drive_day.pc` | As the default | Off | The team's GoPro on the main hoop |
 
-The generator writes the first three. The livery build writes the last
-two.
+The generator writes the first three and Drive day. The livery build
+writes Plain carbon and Unveiling. Only Drive day has the GoPro. The
+comp photos have none, so the other configs leave the Roll Hoop Camera
+slot empty.
 
 To keep tests away from your own game settings, start the game with its
 own user folder: `BeamNG.drive.exe -userpath <folder>`.
@@ -183,7 +188,9 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   ball joint to the bellcrank rod pickup. Its rate gives the
   `vehicle.yml` wheel rate through the bellcrank motion ratio. Its preload
   holds the car at the design ride height. The damper beam uses the BobSim
-  damper curve, scaled in the same way.
+  damper curve, scaled in the same way, and then by `DAMPER_SCALE`
+  (1.15). That scale makes the pitch response match the real car. See
+  [Damper trim](#damper-trim).
 - **Anti-roll bars.** A torsion bar between the lower ball joints gives the
   `vehicle.yml` roll stiffness.
 - **Steering.** The front tie rods are hydros. Full input gives a mean
@@ -357,7 +364,9 @@ follows the nodes to infinity, and you see the map from below.
   62 kN m/rad. The `core` variant exploded on spawn with this hand-back,
   so it keeps a single pass.
 - Damper beams use a 60 Hz damping cutoff. At 500 Hz the car exploded on
-  spawn.
+  spawn. The cutoff also takes damping away: the damper end nodes are too
+  light for the damper rates, and the damper delivers only 37% to 64% of
+  its curve. See [Where the damping goes](#where-the-damping-goes).
 - Hub beams scale with the hub node mass, to a 2400 rad/s target.
 - The tire sidewall rate comes from a calibration in the game: sidewall
   rate against measured vertical stiffness. It stays at or below 55 kN/m.
@@ -969,6 +978,8 @@ add a config. The tiles stay out of git.
   of the game. The skin uses the UV1 of the mesh build (`mesh/livery.py`)
   and the skin textures of the mod. So the livery is at the same place as
   in the game.
+- The GoPro of `drive_day` is not a part GLB of the run, so its tile
+  shows no GoPro. It shares the render of `base`.
 - The tiles match the stock tiles, for example `vehicles/pickup/default.jpg`
   in the game content. A tile is an 800 x 448 px JPEG. It shows the car
   from the front right and a little above, 50 px from each side edge. The
@@ -1799,11 +1810,32 @@ is `mesh/cockpit_meshes.json`.
 - The fit assumes that the car was level on level ground. A slope of the
   car park or the pitch of the car adds about 1 deg of error.
 - The driver camera stays the first onboard camera.
+- The `lhr_orion_rollhoop_camera` slot ("Roll Hoop Camera") holds the
+  GoPro itself, the part `lhr_orion_gopro`. It is empty by default.
+  `mesh/gopro.py` builds a low-poly HERO10 Black from `mesh/gopro.json`:
+  the 71.8 x 50.8 x 33.6 mm body, the lens bezel and glass, the front
+  screen, two mount fingers, a buckle, and a band clamp on the hoop tube
+  with an arm to the buckle. It has 284 triangles. The lens is at the
+  camera pose. The main mesh build writes `lhr_orion_gopro.dae` and
+  `lhr_orion_gopro.materials.json`. The mount is not from CAD: SVN and
+  computa's export have no GoPro mount.
+- The GoPro is a flexbody on the `lhr_orion_body` group, which holds the
+  hoop nodes in both chassis variants. It has no node and no mass. The
+  real camera and mount weigh about 0.15 kg.
+- On 2026-12-11 the game showed the GoPro on the hoop in Drive day and
+  no GoPro in the default config. The roll hoop camera did not see the
+  GoPro body. The free camera at the fitted pose matched the COTA frame:
+  the nose, the dash, the front tires and the horizon line up. The
+  onboard camera shows the same view, turned by the 3.6 deg of yaw of
+  its node triple.
 - The orbit camera centres 0.3 m ahead of the ref node, 3.2 m away. The
   chase camera follows 3.0 m back, 18 deg down, with a 60 deg field of
   view. In the game it looks over the rear wing at the road ahead. At
   3.6 m and 10 deg down, the car was small in the view. At 2.8 m and
   14 deg, the wing hid the road.
+- `tests/test_beamng_gopro.py` checks the GoPro's size, its mount, the
+  slot and the configs. It also checks that no GoPro vertex is in the
+  view of the roll hoop camera.
 - `tests/test_beamng_camera.py` checks that the roll hoop camera adds no
   node, that it is within 1 cm, 1 deg of pitch and 4 deg of the fitted
   pose, and that the orbit and chase targets sit near the middle of the

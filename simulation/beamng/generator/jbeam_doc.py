@@ -326,6 +326,14 @@ PAINT_SLOT = "paint_design"
 COMP_SKIN = "orion_comp"
 COMP_SKIN_PART = f"{VEHICLE}_skin_{COMP_SKIN}"
 BASE_CONFIG_NAME = "FSAE Electric 2026"
+# The team's GoPro on the main hoop (mesh/gopro.py) is a visual part in a slot of its own. The comp photos have no
+# GoPro, so it is off by default. The Drive day config puts it on.
+GOPRO_SLOT = f"{VEHICLE}_rollhoop_camera"
+GOPRO_PART = f"{VEHICLE}_gopro"
+GOPRO_MESH = f"{VEHICLE}_gopro"
+# The hoop nodes are in this group with both chassis variants.
+GOPRO_GROUP = f"{VEHICLE}_body"
+DRIVE_DAY_CONFIG = "drive_day"
 
 
 def skin_in_mod(mod_dir, part=COMP_SKIN_PART):
@@ -355,7 +363,7 @@ def _flexbodies(spec_path, meshes=None):
 def _slots(skin=False):
     # A default that names a missing part is an error in the game, so the skin is the default only when it is built.
     return [*cockpit.slots(), [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
-            [SIDE_WINGS_SLOT, "", "Side Wings"]]
+            [SIDE_WINGS_SLOT, "", "Side Wings"], [GOPRO_SLOT, "", "Roll Hoop Camera"]]
 
 
 def _side_wings_part(with_meshes, mesh_spec):
@@ -366,6 +374,15 @@ def _side_wings_part(with_meshes, mesh_spec):
         rows = _flexbodies(mesh_spec, {SIDE_WINGS_MESH})
         if len(rows) > 1:
             part["flexbodies"] = rows
+    return part
+
+
+def _gopro_part(with_meshes):
+    """The GoPro part: a flexbody on the hoop nodes, with no node and no mass. A build without meshes gives it none."""
+    part = {"information": {"authors": "Longhorn Racing Electric", "name": "GoPro HERO10 on the main hoop", "value": 0},
+            "slotType": GOPRO_SLOT}
+    if with_meshes:
+        part["flexbodies"] = [["mesh", "[group]:", "nonFlexMaterials"], [GOPRO_MESH, [GOPRO_GROUP]]]
     return part
 
 
@@ -452,7 +469,8 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
     }
     if with_meshes:
         part["flexbodies"] = _flexbodies(mesh_spec)
-    return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec)}
+    return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec),
+            GOPRO_PART: _gopro_part(with_meshes)}
 
 
 def dumps(doc):
@@ -491,6 +509,13 @@ def files(car, doc, derived):
             "Configuration": BASE_CONFIG_NAME, "Config Type": "Factory",
             "Description": "Orion as it ran at FSAE Electric 2026: the competition livery if the mod has the skin, "
                            f"and no side wings. Generated from vehicle.yml sha256 {car.sha256[:12]}.",
+        }, indent=2) + "\n",
+        f"{base}/{DRIVE_DAY_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {GOPRO_SLOT: GOPRO_PART},
+                                                     "vars": {}}, indent=2) + "\n",
+        f"{base}/info_{DRIVE_DAY_CONFIG}.json": json.dumps({
+            "Configuration": "Drive day", "Config Type": "Factory",
+            "Description": "Orion as the team drives it on test days: the default car with the team's GoPro on the "
+                           "main hoop. The onboard.rollhoop camera shows the GoPro's view.",
         }, indent=2) + "\n",
         f"{base}/{ROAD_GRIP_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {},
                                                      "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE}}, indent=2) + "\n",

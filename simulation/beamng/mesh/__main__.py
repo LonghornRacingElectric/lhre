@@ -2,7 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from beamng.mesh import cones, livery, vehicle
+from beamng.mesh import cones, gopro, livery, vehicle
 from beamng.paths import default_mod_dir
 
 
@@ -29,6 +29,8 @@ def main(argv=None):
         if args.target in ("all", "vehicle"):
             results.append(vehicle.build_vehicle(args.spec, out, args.parts, args.input_up, args.crease_deg))
             skins = livery.skins_after_mesh(args.spec, out, args.livery_art, results[-1].warnings)
+            if gopro.goes_with(args.spec):
+                results.append(gopro.build(out))
         if args.target in ("all", "cones"):
             results.append(cones.build_cones(out))
     except (ValueError, OSError) as error:
