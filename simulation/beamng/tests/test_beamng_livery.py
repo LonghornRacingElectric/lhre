@@ -504,6 +504,10 @@ def test_comp_layout_follows_gray_s_review_of_the_photos():
                * spec["art_mm_per_px"] * words[0]["scale"])
     wing_mm = 2 * 451.0
     assert 0.8 < span_mm / wing_mm < 0.92
+    # A photo-matched game shot from the camera of IMG_2866 showed the words 3 cm too low at 133 mm under the top of
+    # the wing canvas. They are on one line, 30 mm higher.
+    heights_mm = {w["centre_mm"][1] for w in words}
+    assert len(heights_mm) == 1 and heights_mm.pop() == pytest.approx(103.4, abs=3.0)
     # The outer endplate artwork reaches the endplate edges.
     assert panels["rw_endplate_left"]["fit"] == panels["rw_endplate_right"]["fit"] == "edges"
 

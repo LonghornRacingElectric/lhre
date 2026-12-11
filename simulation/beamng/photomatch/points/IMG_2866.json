@@ -1,0 +1,27 @@
+{
+ "photo": "IMG_2866.JPG",
+ "camera": "Canon EOS REBEL SL1, 5184 x 3456 px APS-C sensor",
+ "note": "Rear. Tyre tops and outer edges are silhouette points, so they have about 1 cm of error.",
+ "focal_mm": 38,
+ "sensor_w_mm": 22.3,
+ "size": [
+  5184,
+  3456
+ ],
+ "points": [
+  [1517, 118, -1.9, 0.456, 1.083, "RW L endplate top"],
+  [4043, 171, -1.9, -0.456, 1.083, "RW R endplate top"],
+  [1503, 1807, -1.916, 0.456, 0.433, "RW L endplate bottom"],
+  [3990, 1863, -1.916, -0.456, 0.433, "RW R endplate bottom"],
+  [1200, 2920, -1.6, 0.606, 0.0, "RL tyre bottom"],
+  [4230, 2990, -1.6, -0.606, 0.0, "RR tyre bottom"],
+  [889, 2407, -1.7, 0.711, 0.2, "RL tyre outer edge"],
+  [4562, 2463, -1.7, -0.711, 0.2, "RR tyre outer edge"],
+  [1220, 1940, -1.535, 0.606, 0.403, "RL tyre top"],
+  [4240, 2010, -1.535, -0.606, 0.403, "RR tyre top"],
+  [1680, 1760, 0.01, 0.606, 0.404, "FL tyre top"],
+  [3795, 1810, 0.01, -0.606, 0.404, "FR tyre top"],
+  [2319, 2655, -1.68, 0.15, 0.12, "orange bar L end"],
+  [3131, 2655, -1.68, -0.15, 0.12, "orange bar R end"]
+ ]
+}

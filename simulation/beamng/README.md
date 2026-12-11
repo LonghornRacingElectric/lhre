@@ -40,6 +40,7 @@ The rest of lhre is MIT
 | `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
+| `photomatch/` | Compares game screenshots with photos of the car from the same camera pose. See [Photo-matched comparisons](#photo-matched-comparisons) |
 | `tests/` | Unit tests that run without the game, in `make unit` |
 | `paths.py` | The mod name and the default BeamNG user folder |
 
@@ -48,6 +49,7 @@ The rest of lhre is MIT
 - BeamNG.drive 0.40.6 on Windows. We tested only this version.
 - Python 3.11 or newer on the host, with `numpy` and `PyYAML`. The
   scripts run next to the game, not in the simulation container.
+- `photomatch/` also needs SciPy and Pillow. It does not need OpenCV.
 - The BobSim submodule at `simulation/bobsim`. The generator imports
   BobSim's damper curve resolver. Run `make init` in `simulation/` once.
 - Blender 5.3 only for `mesh/blend/`.
@@ -1226,7 +1228,7 @@ changes on the artwork. Positions and sizes are in mm on the panel.
 | School name | Comp photos IMG_2884 to IMG_2888 | `text_ut_austin.png`, "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
 | TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the front face of the top rear wing element |
 | Front wing flap logos | Comp photos IMG_2861 and IMG_2889 to IMG_2893 | `FW_Panel_1.png` (eControls) on the upper flaps. On the lower flaps, `FW_Panel_2.png` (LocusLock and rapidHARNESS) is centred under it, and `FW_Panel_3.png` is outboard |
-| "@ORION ON STRAVA" on the rear wing | Comp photo IMG_2866 | The three words of `RW_Panel_3.png`, cut apart with `crop_px`. They are 1.4 times the export size, so the capitals are 42 mm tall. The gaps are 39 mm and 49 mm. The text spans 87 % of the wing, as in the photo |
+| "@ORION ON STRAVA" on the rear wing | Comp photo IMG_2866 | The three words of `RW_Panel_3.png`, cut apart with `crop_px`. They are 1.4 times the export size, so the capitals are 42 mm tall. The gaps are 39 mm and 49 mm. The text spans 87 % of the wing, as in the photo. The words are on one line, with their centres 103 mm under the top of the wing artwork. A photo-matched shot from the camera of IMG_2866 showed them 30 mm too low on 2026-12-10 |
 
 The team picked a condensed bold sans-serif font for the numbers (Slack,
 2026-05-19). The downloads do not have its font file. Impact is the
@@ -1301,6 +1303,88 @@ show.
 - With the game open, a new skin texture did not show until we deleted
   the cooked textures in `<userpath>/current/temp/vehicles/lhr_orion/`
   and spawned the car again.
+- A DAE copied back with `cp -p` keeps its old file time. The game then
+  uses the newer cooked `lhr_orion.cdae` in the same temp folder, and the
+  old mesh shows with the new skin. Run `touch` on the DAE, then spawn the
+  car again.
+
+#### Photo-matched comparisons
+
+A game screenshot and a photo agree only when the two cameras have the
+same position, direction and lens. With a different camera, near parts
+move against far parts. On 2026-12-10 this made the wheels look 6 to 9 cm
+forward of the body in a side comparison. The meshes and the JBeam nodes
+agree to 0.2 mm.
+
+`photomatch/` puts the game camera where the photo's camera was. Run the
+commands from `simulation/`.
+
+1. Make a point file for the photo in `photomatch/points/`. Give the
+   photo's file name, the EXIF focal length in mm, the sensor width in mm
+   and the photo size in px.
+2. Add at least 6 points. Spread them over the car and not on one plane.
+   Each point is its pixel in the full photo and its position in the mesh
+   frame, in m.
+3. Solve the pose with
+   `python -m beamng.photomatch solve <points.json> --out <pose.json>`.
+   It prints the residual of each point. Check the points with the
+   largest residuals again.
+4. Spawn the car and hide the game's UI. Put the free camera at the pose
+   with `python -m beamng.photomatch camera <pose.json>`. It prints the
+   path of the game's screenshot.
+5. Check the pose with
+   `python -m beamng.photomatch overlay <points.json> <pose.json> <screenshot> <out.png>`.
+   It marks the points in the screenshot. Each mark must be on its car
+   feature.
+6. Compare with
+   `python -m beamng.photomatch blend <screenshot> <photo> <out.png>`. It
+   crops the screenshot to the photo's frame. It writes the screenshot, a
+   50 % blend and an edge overlay side by side.
+7. To measure an offset, run
+   `python -m beamng.photomatch shift <screenshot> <photo> <x0> <y0> <x1> <y1>`.
+   It gives the distance in px from a patch of the screenshot to the same
+   patch in the photo.
+
+Say in each comparison how you matched the camera.
+
+How it works, and its limits:
+
+- The solver fits the camera rotation and position to the points with
+  SciPy least squares. It starts from many positions around the car, so
+  it needs no first guess. With `--free` it also fits the focal length
+  and one radial distortion term. Use the EXIF focal length when the photo
+  has one.
+- The photos are not in git. They are with the other competition stills on
+  SharePoint. A point file gives only the photo's name.
+- The point positions come from the meshes of the Blender build
+  (`mesh/blend/`). Use corners and centres, for example hub centres, wing
+  endplate corners and the main hoop top. A silhouette point, for example
+  a tyre top, moves with the view. It has about 1 cm of error.
+- The game's field of view is vertical. A game screenshot is wider than a
+  3:2 photo, so `blend` crops its centre.
+- The game's vehicle position is the JBeam `ref` node, 0.92 m behind the
+  front axle. It is not the mesh origin. `camera` reads the ref node from
+  the mod's JBeam.
+- The free camera does not go below a vertical field of view of about
+  10 deg.
+
+| Point file | View | Points | RMS error | Use |
+| ---------- | ---- | ------ | --------- | --- |
+| `IMG_2858.json` | Right side, 27 mm lens, 4.1 m away | 12 | 32 px of 5184 px, about 2 cm at the car | Side panels, nose sides |
+| `IMG_2866.json` | Rear, 38 mm lens, 3.2 m from the rear wing | 14 | 39 px, about 1.5 cm | Rear wing |
+| `IMG_2895.json` | Nose top from the front, 27 mm lens | 6 | 30 px | Nose stickers. The wings can be off by up to 2 cm |
+| `IMG_2884.json` | Left nose close-up, 39 mm lens | 6 | 47 px | Not reliable. The nose was about 50 px off in the game |
+
+Results on 2026-12-10, for the build of commit 3f1deb04:
+
+- Side: the side panel artwork is 2 to 4 cm forward of the photo, against
+  the nose artwork and the body. That is at the limit of the method. Its
+  height agrees to 1 cm.
+- Nose top: the strip, the Santander logo and the SAE box are within 1 cm
+  of the photo.
+- Rear: "@ORION ON STRAVA" was 3 cm too low. It is now 30 mm higher.
+- The front of the game car may sit 4 to 6 cm lower than in the photo,
+  against the rear. This changed by about 2 cm between two spawns.
 
 #### Frame colour
 
