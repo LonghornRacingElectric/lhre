@@ -4107,6 +4107,27 @@ pattern. Its full pedal from 20 m/s at 1150 N m gave 0.74 g.
   fronts again. Gray decides whether the game car should have less brake
   torque than `vehicle.yml`.
 
+The usable pedal ends where the front wheels lock. A finer sweep (air
+car, 12 psi, `brakeSpring` 100) gives the deceleration at each pedal,
+from 20 m/s and from 37 m/s:
+
+| Total brake torque (N m), from | 0.6 | 0.65 | 0.7 | 0.75 | 0.8 | 0.85 | 0.9 | 0.95 | 1.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1500 (model), 20 m/s | 1.70 | 1.86 | 2.03 | 0.41 | 0.43 | 0.44 | 1.16 | 1.19 | 1.23 |
+| 1500 (model), 37 m/s | 1.77 | 1.91 | 2.05 | 1.09 | 1.13 | 1.20 | 1.21 | 1.27 | 1.33 |
+| 1150, 20 m/s | 1.30 | 1.41 | 1.52 | 1.62 | 1.74 | 1.86 | 1.99 | 0.49 | 0.41 |
+| 1150, 37 m/s | 1.38 | 1.49 | 1.59 | 1.70 | 1.80 | 1.91 | 2.02 | 2.14 | 1.10 |
+| 1050, 20 m/s | 1.19 | 1.29 | 1.39 | 1.48 | 1.58 | 1.68 | 1.79 | 1.90 | 2.02 |
+| 1050, 37 m/s | 1.27 | 1.37 | 1.47 | 1.56 | 1.66 | 1.75 | 1.85 | 1.95 | 2.05 |
+
+- On the model, the usable pedal ends at 0.7. From 0.75 up the fronts
+  lock and the deceleration falls by half or more.
+- At 1150 N m it ends at 0.9 from 20 m/s and at 0.95 from 37 m/s.
+- At 1050 N m the whole pedal is usable. The fronts lock only for a
+  moment at full pedal from 20 m/s, and the car still brakes at 2.0 g.
+- The 10.8 psi model brakes within 0.02 g of these values at pedal 0.6
+  and 0.7.
+
 ### Air pressure at rest
 
 The game sets the tire air pressure as the tire spawns. The tire then
