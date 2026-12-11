@@ -1103,8 +1103,13 @@ On 2026-12-10 the car loaded in the game with the competition skin on
 and no material errors. Every panel reads the right way round. The car numbers,
 TEXAS and "@ORION ON STRAVA" are legible, and the layout matches the
 competition photos from the front, the side, the rear and above. The
-frame looks near black, as in the photos. The side wings still show,
-because the mesh has not been built again yet.
+frame looks near black, as in the photos. The side wings still showed,
+because the mesh was not built again yet.
+
+Later on 2026-12-10, after the fixes from Gray's photo review, the skin
+loaded again with no material errors. The game screenshots agree with
+the Blender preview renders of the same UV1. The side wings no longer
+show.
 
 - The skin needs the flexbodies. A mod made with `--no-meshes` shows no
   car.
