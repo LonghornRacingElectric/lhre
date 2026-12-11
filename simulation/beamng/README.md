@@ -1895,6 +1895,12 @@ In round 7 on 2026-12-10, with `smallgrid` and the game UI hidden:
 - The core and frame variants rested with the 15 new frame nodes. On the
   frame variant, the new nodes moved by up to 0.09 m/s, as the nodes of
   the frame itself did.
+- Without the 40 mm board, the strip on the tube is the only brake light
+  at the rear.
+- The chain showed its steel and brass links up to 1 m/s. Under throttle,
+  the blurred material came on between 0.79 m/s and 1.16 m/s of car
+  speed. The rear wheels slip a little, so it can come on below 1.0 m/s.
+  When the car coasted, it went off between 0.92 m/s and 0.71 m/s.
 
 Not checked yet: the sound of the buzzer.
 
