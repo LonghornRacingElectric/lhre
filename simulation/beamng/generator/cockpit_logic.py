@@ -111,7 +111,7 @@ class Sequence:
         return inputs.get("clock", 0.0)
 
 
-def buzzer_wav(seconds=BUZZER_S, hz=BUZZER_HZ, rate=44100, amplitude=0.5):
+def buzzer_wav(seconds=BUZZER_S, hz=BUZZER_HZ, rate=44100, amplitude=0.95):
     # The DUI drives the speaker with a 50 % square wave. 1 ms ramps keep the start and end from clicking.
     n = int(round(seconds * rate))
     ramp = int(0.001 * rate)

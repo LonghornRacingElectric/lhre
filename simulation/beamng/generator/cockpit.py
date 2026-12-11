@@ -38,8 +38,23 @@ LAMPS = (
     ("lamp_tssi_green", "lhr_tssi_green", (0.1, 1.0, 0.2)),
     ("lamp_tssi_red", "lhr_tssi_red", (1.0, 0.05, 0.02)),
     ("lamp_brake", "lhr_brake_light", (1.0, 0.02, 0.01)),
+    ("lamp_brake_strip", "lhr_brake_light", (1.0, 0.02, 0.01)),
     ("lamp_bms", "lhr_lamp_bms", (1.0, 0.8, 0.05)),
     ("lamp_imd", "lhr_lamp_imd", (1.0, 0.35, 0.02)),
+)
+# The outside lamps glow far past a real LED, so that they show in full sun. The dash lamps keep 20000 nits.
+LAMP_NITS = {"lamp_tssi_green": 200000, "lamp_tssi_red": 200000, "lamp_brake": 200000, "lamp_brake_strip": 200000}
+# Light props that draw a lens flare round the outside lamps: electrics value, vehicle frame point, colour, the
+# nodes that carry it, the way it shines and the flare scale. The stock brake light flare is 0.06. The TSSI must
+# show from all sides, so it is a point light. A short range keeps the light on the lamp and off the bodywork:
+# at 2.5 m the green TSSI painted the whole car green.
+FLARE = "vehicleBrakeLightFlare"
+LIGHT_RANGE_M = {"all": 0.4, "rearward": 1.0}
+LIGHTS = (
+    ("lhr_tssi_green", (-0.985, 0.0, 1.057), (40, 255, 60), ("f21c", "f19l", "f19r"), "all", 0.6),
+    ("lhr_tssi_red", (-1.023, 0.0, 1.057), (255, 25, 10), ("f21c", "f19l", "f19r"), "all", 0.6),
+    *(("lhr_brake_light", (-1.52, y, 0.452), (255, 15, 5), ("f27l", "f27r", "f26l"), "rearward", 0.35)
+      for y in (-0.07, 0.0, 0.07)),
 )
 KEYS = (
     ("lhr_ts_toggle", "ctrl f6", "toggleTS()", "Orion: TS on or off",
@@ -127,6 +142,23 @@ def _glow_map(prefix):
     return glow
 
 
+def light_props():
+    from beamng.generator.jbeam_doc import pos
+    rows = []
+    for func, point, colour, (ref, x, y), facing, scale in LIGHTS:
+        # In game, an unrotated spot light shines along +y of BeamNG's frame, which is the car's rearward direction.
+        rotation = {"x": 0, "y": 0, "z": 0 if facing == "rearward" else 180}
+        place = dict(zip("xyz", pos(np.asarray(point, dtype=float)), strict=True))
+        rows.append([func, "POINTLIGHT" if facing == "all" else "SPOTLIGHT", ref, x, y, {"x": 0, "y": 0, "z": 0},
+                     {"x": 0, "y": 0, "z": 0}, {"x": 0, "y": 0, "z": 0}, 0, 0, 0, 1,
+                     {"baseTranslationGlobal": place, "baseRotationGlobal": rotation, "lightInnerAngle": 60,
+                      "lightOuterAngle": 170, "lightBrightness": 1.0, "lightRange": LIGHT_RANGE_M[facing],
+                      "lightColor": {"r": colour[0], "g": colour[1], "b": colour[2], "a": 255},
+                      "lightAttenuation": {"x": 0, "y": 1, "z": 1}, "lightCastShadows": False,
+                      "flareName": FLARE, "flareScale": scale}])
+    return rows
+
+
 def rtd_config(skip="$lhr_rtd_skip"):
     return {
         "firmware": L.FIRMWARE,
@@ -192,7 +224,7 @@ def part(car, nodes, beams, derived, with_meshes=True):
                          "min", "max", "offset", "multiplier"],
                         ["steering", "lhr_orion_steering_wheel", "lhr_sw_ref", "lhr_sw_x", "lhr_sw_y",
                          {"x": 0, "y": 0, "z": 0}, {"x": 0, "y": 0, "z": 1}, {"x": 0, "y": 0, "z": 0},
-                         -lock, lock, 0, 1, {"baseTranslationGlobal": pivot}]]
+                         -lock, lock, 0, 1, {"baseTranslationGlobal": pivot}], *light_props()]
         doc["flexbodies"] = [["mesh", "[group]:", "nonFlexMaterials"]] + [
             [m["mesh"], m["groups"]] for m in s["meshes"] if "groups" in m]
     return clean(doc)
@@ -217,7 +249,8 @@ def materials_json():
                      **extra}
     for (target, _, colour), suffix in itertools.product(LAMPS, DOUBLE_SIDED):
         entry(f"{material(target, prefix)}{suffix}_on", {"baseColorFactor": [*colour, 1.0], "emissive": True,
-                                                          "emissiveFactor": list(colour), "emissiveIntensityNits": 20000,
+                                                          "emissiveFactor": list(colour),
+                                                          "emissiveIntensityNits": LAMP_NITS.get(target, 20000),
                                                           "emissiveMap": f"/{GLOW_MAP}", "metallicFactor": 0.0,
                                                           "roughnessFactor": 0.3}, **DOUBLE_SIDED[suffix])
     entry(SCREEN, {"baseColorFactor": [0.09, 0.09, 0.09, 1.0], "emissive": True, "emissiveFactor": [1, 1, 1],

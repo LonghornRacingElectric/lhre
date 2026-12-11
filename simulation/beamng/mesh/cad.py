@@ -154,6 +154,53 @@ def write_glb(path, by_material, materials):
     Path(path).write_bytes(GLB_MAGIC + struct.pack("<II", 2, 12 + len(body)) + body)
 
 
+def _rounded_rect(lo, hi, radius, segments=6):
+    r = min(radius, (hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2)
+    corners = ((hi[0] - r, hi[1] - r, 0.0), (lo[0] + r, hi[1] - r, 0.5), (lo[0] + r, lo[1] + r, 1.0),
+               (hi[0] - r, lo[1] + r, 1.5))
+    return np.array([(cx + r * np.cos(np.pi * (q + k / (2 * segments))), cy + r * np.sin(np.pi * (q + k / (2 * segments))))
+                     for cx, cy, q in corners for k in range(segments + 1)])
+
+
+def cover(bodies, rule):
+    """A solid that closes an open housing whose lid is not in the export.
+
+    Its front face is in the plane of a reference body, just behind the front of a second one. Its back follows the
+    front rim of the housing at each height, so it fills the gap between the rim and the front face.
+    """
+    def pick(pattern):
+        found = [b.positions for b in bodies if re.search(pattern, b.path)]
+        if not found:
+            raise CadError(f"cover {rule['id']}: no body matches {pattern!r}")
+        return np.vstack(found)
+    ref = pick(rule["plane_of"])
+    normal = np.linalg.svd(ref - ref.mean(axis=0), full_matrices=False)[2][2]
+    if normal @ np.asarray(rule["toward"], dtype=float) < 0:
+        normal = -normal
+    u = np.array([0.0, 1.0, 0.0]) - normal[1] * normal
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    front = float((pick(rule.get("front_of", rule["plane_of"])) @ normal).max()) - rule["inset_m"]
+    rim = pick(rule["rim_of"])
+    a, c, d = rim @ u, rim @ v, rim @ normal
+    edges = np.linspace(c.min(), c.max(), rule.get("bins", 12) + 1)
+    centres, depths = [], []
+    for lo, hi in zip(edges[:-1], edges[1:], strict=True):
+        m = (c >= lo) & (c <= hi)
+        if m.any():
+            centres.append((lo + hi) / 2)
+            depths.append(d[m].max())
+    outline = _rounded_rect((a.min(), c.min()), (a.max(), c.max()), rule["corner_m"])
+    back = np.minimum(np.interp(outline[:, 1], centres, depths), front - rule["min_depth_m"])
+    n = len(outline)
+    positions = np.array([dd * normal + x * u + y * v for dd, (x, y) in
+                          [(bd, pt) for bd, pt in zip(back, outline, strict=True)] + [(front, pt) for pt in outline]])
+    back_fan = [(0, i + 1, i) for i in range(1, n - 1)]
+    face = [(n, n + i, n + i + 1) for i in range(1, n - 1)]
+    sides = [t for i in range(n) for t in ((i, (i + 1) % n, n + (i + 1) % n), (i, n + (i + 1) % n, n + i))]
+    return Body(f"cover / {rule['id']}", positions, np.array(back_fan + face + sides, dtype=np.int64))
+
+
 def load_spec(path=SPEC):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -171,7 +218,10 @@ def convert(source_dir, key, out_dir, spec=None):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     counts = {}
-    for group, by_material in classify(bodies, s["rules"]).items():
+    groups = classify(bodies, s["rules"])
+    for rule in s.get("covers", []):
+        groups.setdefault(rule["group"], {}).setdefault(rule["material"], []).append(cover(bodies, rule))
+    for group, by_material in groups.items():
         write_glb(out_dir / f"{group}.glb", by_material, spec["materials"])
         counts[group] = int(sum(len(b.triangles) for bs in by_material.values() for b in bs))
     return counts

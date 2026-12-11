@@ -161,7 +161,7 @@ local function skip()
 end
 
 local function getState()
-  return {state = state, t = t, switches = switches, faults = faults}
+  return {state = state, t = t, switches = switches, faults = faults, buzzing = buzzing, hasBuzzer = buzzer ~= nil}
 end
 
 local function reset()
@@ -180,11 +180,18 @@ local function init(jbeamData)
     stateIndex[name] = i - 1
   end
   reset()
+  -- The game engine side hides the driver model in the driver camera, which is inside the helmet.
+  obj:queueGameEngineLua("extensions.load('lhr_orion/driver_view')")
 end
 
 local function initSounds()
   local node = beamstate.nodeNameMap and beamstate.nodeNameMap["lhr_sw_ref"] or v.data.refNodes[0].ref
   buzzer = obj:createSFXSource2(cfg.buzzerFile, "AudioDefaultLoop3D", "lhrRtdBuzzer", node, 0)
+  if buzzer then
+    obj:setVolume(buzzer, cfg.buzzerVolume or 1)
+  else
+    log("E", "lhr_orion_rtd", "no sound source for " .. tostring(cfg.buzzerFile))
+  end
 end
 
 local function resetSounds()

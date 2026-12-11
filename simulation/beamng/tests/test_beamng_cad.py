@@ -1,3 +1,4 @@
+import re
 import json
 import zipfile
 
@@ -135,3 +136,44 @@ def test_blend_run_converts_the_chosen_cad_variants(tmp_path, monkeypatch):
     plan = {"cad": {"dash": {"source": "25-BDY-1700-R3", "groups": ["dash", "dash_screen"]}}}
     blend_main.cad_parts(plan, "exports", tmp_path)
     assert calls == [("exports", "25-BDY-1700-R3", tmp_path)]
+
+
+def lid_bodies():
+    from beamng.mesh import props
+    tray, tris = props.box([-0.125, 0.0, 0.05], [0.15, 0.1, 0.1])
+    tray[[1, 3], 0] = -0.15  # the rim slopes back toward the top
+    plate, ptris = props.box([-0.19, 0.0, 0.05], [0.002, 0.08, 0.06])
+    front, ftris = props.box([-0.205, 0.0, 0.05], [0.01, 0.08, 0.06])
+    return [cad.Body("a / Dash Body Respin", tray, tris), cad.Body("a / DST.stp", plate, ptris),
+            cad.Body("a / RVT50 / glass", front, ftris)]
+
+
+LID = {"id": "lid", "plane_of": "DST", "front_of": "RVT50", "rim_of": "Dash Body Respin", "toward": [-1, 0, 0],
+       "inset_m": 0.001, "min_depth_m": 0.002, "corner_m": 0.01, "bins": 10}
+
+
+def test_lid_closes_the_tray_from_its_sloped_rim_to_the_display_front():
+    body = cad.cover(lid_bodies(), LID)
+    p, t = body.positions, body.triangles
+    n = len(p) // 2
+    assert np.allclose(p[n:, 0], -0.209), "the front face is 1 mm behind the display front"
+    low, high = p[:n][p[:n, 2] < 0.002], p[:n][p[:n, 2] > 0.098]
+    assert np.allclose(low[:, 0], -0.2) and np.allclose(high[:, 0], -0.15), "the back follows the rim"
+    assert p[:, 1].min() == pytest.approx(-0.05) and p[:, 2].max() == pytest.approx(0.1)
+    vol = float(np.einsum("ij,ij->i", p[t[:, 0]], np.cross(p[t[:, 1]], p[t[:, 2]])).sum() / 6)
+    assert vol > 0, "outward faces"
+
+
+def test_lid_needs_its_bodies(tmp_path):
+    with pytest.raises(cad.CadError, match="no body matches 'nothing'"):
+        cad.cover(lid_bodies(), {**LID, "rim_of": "nothing"})
+
+
+def test_committed_r3_lid_uses_bodies_of_its_own_rules():
+    s = cad.load_spec()["sources"]["25-BDY-1700-R3"]
+    lid = s["covers"][0]
+    assert lid["group"] == "dash" and lid["material"] in cad.load_spec()["materials"]
+    names = {"plane_of": "a / FRAME_stp / DST.stp", "front_of": "a / 3D_RVT50 / FRAME_stp", "rim_of": "a / Dash Body Respin"}
+    for key, name in names.items():
+        assert re.search(lid[key], name), key
+        assert cad.classify([cad.Body(name, np.zeros((3, 3)), np.array([[0, 1, 2]]))], s["rules"]), "a kept body"

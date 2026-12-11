@@ -375,7 +375,7 @@ follows the nodes to infinity, and you see the map from below.
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
 | Brake torque | BobLib's 1500 N m limit, split by the brake bias: 630 N m front, 120 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
-| Driver camera | The eye of the driver model in computa's GLB: 0.83 m behind the front axle, 0.80 m high, 65 deg field of view, on six main hoop nodes | Not in `vehicle.yml` |
+| Driver camera | The eye of the driver model in computa's GLB: 0.83 m behind the front axle, 0.80 m high, 65 deg field of view, on six heavy payload and frame nodes | Not in `vehicle.yml` |
 | Wheel meshes | Turned onto the axle | The CAD wheels have about 1.0 deg of camber. `vehicle.yml` has 0 deg |
 
 ### Data questions for vehicle modeling
@@ -1184,6 +1184,36 @@ agent.
   virtual machine on white-canyon. Do not let an export starve that
   machine.
 
+### Parts from the photos
+
+`mesh/props.json` holds parts that no CAD source has. `mesh/props.py`
+writes them to `props.glb`, and the blend run does this in each run.
+`python -m beamng.mesh.props --out <parts folder>` writes it alone. The
+cockpit DAE holds the mesh `lhr_orion_props`.
+
+- The brake light is a strip 0.22 m wide on the top rear frame member, as
+  in comp photos IMG_2865 and IMG_2866. The scene has only a 40 mm board.
+  The lens is the lamp `lamp_brake_strip`, which the brake light lights.
+- Two steel tethers cross from the rear wing endplate brackets to the
+  turnbuckles on the opposite top rear frame members (IMG_2876). The rule
+  `rear_tethers` keeps the two turnbuckles, which the fasteners rule
+  dropped for their McMaster number.
+- A red ring marks the GLV master switch (LV) and an orange ring the TS
+  master switch (TS) on the right face of the fuse box (IMG_2903). The
+  rule `master_switches` keeps the two Hella switches, the MSD and the HV
+  test jacks. They are under LV Connectors and HV Connectors, so the
+  electrical rule dropped them.
+- Two glow blocks cover the green and the red LED strips of the TSSI
+  board. They are larger than the strips on purpose (see Lights and RTD
+  sequence).
+
+The R3 dash export has no lid. The tray 26-BDY-1700-01-R3 is open toward
+the driver, and the lamps, the RTD switch and the e-stop stand 2 cm to 3 cm
+in front of its sloped rim. `mesh/cad.py` adds a solid from the rim to
+1 mm behind the display front, from the `covers` entry of the R3 source in
+`cad_parts.json`. Comp photo IMG_2882 shows that closed box. Ask for an
+export of the lid, then replace the solid.
+
 ### Frame graph
 
 `generator/data/orion_frame.json` holds the tube graph of the Orion frame,
@@ -1280,16 +1310,30 @@ is `mesh/cockpit_meshes.json`.
   -0.817 m and its crown at z = 0.916 m. The eye is 1.5 cm behind the face
   and 12 cm below the crown. From there the dash is 18 deg below the
   horizon and the road ahead is in view. The field of view is 65 deg.
-- Six main hoop nodes carry the camera: `f15l`, `f15r`, `f17l`, `f17r`,
-  `f18l` and `f18r`. Both chassis variants have them. Before, the camera
-  was 0.45 m behind the front axle and rode on the six nearest carriers,
-  four of them front payload nodes. So it moved with the front end.
+- The eye is inside the helmet, and the helmet filled the view.
+  `lua/ge/extensions/lhr_orion/driver_view.lua` hides the mesh
+  `lhr_orion_driver` in the driver camera only. It uses the per-view flag
+  that the game uses for the head of its own seat occupants. The other
+  cameras still show the driver. The RTD controller loads the extension.
+- Six heavy nodes with spring room carry the camera. `camera_mounts` in
+  `generator/build.py` takes the nodes of 1 kg or more behind the eye
+  first, then the nearest others. The core variant uses `pay7`, `pay5`,
+  `pay8`, `pay6`, `pay3` and `pay1`. The frame variant uses `f18l`,
+  `f18r`, `pay7`, `pay5`, `pay8` and `pay6`. The main hoop nodes of the
+  core variant weigh 0.1 kg and have no spring or damping room left.
 - The camera node weighs 0.25 kg. At 0.5 kg on the eye point, the frame
   variant's payload box was 19 mm wide, below the 20 mm limit of
   `test_payload_box_stays_inside_the_frame`.
-- `tests/test_beamng_camera.py` checks that the eye is inside the helmet
-  of the driver model and that the mounts are on the main hoop, with both
-  chassis variants.
+- Each camera beam has a spring of 20000 N/m. The damping is 0.2 times
+  m / dt, shared by the six beams: 16.7 N s/m each. The stock 250 N s/m
+  on the 0.25 kg node gave c dt / m = 3.0, above the limit of 0.4, and the
+  car was unstable at spawn.
+- Before, the camera was 0.45 m behind the front axle and 0.85 m high. It
+  rode on the six nearest carriers, and four of them were front payload
+  nodes.
+- `tests/test_beamng_camera.py` checks the eye, the mounts, the damping
+  step and the names in the driver view extension, with both chassis
+  variants.
 
 ### Dash
 
@@ -1370,10 +1414,28 @@ model use the same table.
   and IMD dash lamps are steady. A fault latches until LV goes off.
 - The brake light is on at 30 psi or more.
 - The buzzer is a WAV that the generator writes: a 991 Hz square wave of
-  1.2 s. It is not a downloaded sound.
+  1.2 s at 95 % of full scale. It is not a downloaded sound.
+- In the arcade gearbox mode, the game holds the brake at 0.3 when the
+  car stands still. That is 300 psi here, so the RTD switch works with no
+  pedal. Do not press the brake pedal at a standstill: arcade mode makes
+  it a reverse throttle, and the car stays in park.
 - The lamps are `glowMap` entries on custom electrics values. The Blender
   build adds `_2s` to a double-sided material, so the glow map switches
   both names.
+- The TSSI LED strips are 42 mm by 6 mm, so in daylight a lit strip does
+  not show from outside the car. Glow blocks of 90 mm by 16 mm from
+  `mesh/props.json` cover the strips on both faces of the TSSI board, and
+  they switch with the strips. The outside lamps glow at 200000 nits, ten
+  times a stock tail light, and the dash lamps at 20000 nits. Light props
+  on the same electrics values draw the stock brake light lens flare at 6
+  to 10 times its stock scale: green in front of the TSSI board, red
+  behind it, and three along the brake light. This is on purpose and not
+  like the car: Gray asked for lamps that show in full sun.
+- The TSSI lights are point lights with a range of 0.4 m, because the
+  TSSI must show from all sides. With a range of 2.5 m, the green light
+  painted the whole car green. The brake light is three spot lights with
+  a range of 1 m. In the game, an unrotated spot light shines toward +y of
+  the BeamNG frame, which is the rear of the car.
 - The config variable `$lhr_rtd_skip` set to 1 starts the car in drive.
   The `quick` config sets it for scripted runs.
 
@@ -1421,6 +1483,23 @@ Later on 2026-12-10, with the R3 dash, the competition skin and
   "Plain carbon" has no skin, and "Unveiling" has the side wings.
 - A 2-triangle placeholder plane of the render scene, `Plane.001`, covered
   the top of the screen. The Blender build now excludes it.
+
+In round 6 on 2026-12-10, with `gridmap_v2` at noon:
+
+- Both chassis variants rested at the spawn point with no damage, with the
+  camera at the eye on its heavy-node mounts.
+- The driver camera showed the closed dash, the wheel and the road, with
+  the driver hidden. The free camera still showed the driver.
+- The green TSSI glowed from the front at 6 m. With an IMD fault, the red
+  TSSI flashed from the rear. The brake light strip glowed from the rear,
+  and the tethers and the master switch rings showed.
+- In a slalom at 7.7 m/s, with a 1 Hz sine steer of 0.25, the camera node
+  moved 0.18 mm RMS in the core variant and 1.4 mm RMS in the frame
+  variant, about the ref frame. The front payload nodes moved 0.02 mm and
+  1.1 mm. So the camera mounts do not make the view shake.
+- The RTD controller went to drive and played its buzzer source for
+  1.2 s. With its window in the background, the game played no sound at
+  all, not even a stock UI sound, so no one heard the buzzer yet.
 
 Not checked yet: the sound of the buzzer.
 

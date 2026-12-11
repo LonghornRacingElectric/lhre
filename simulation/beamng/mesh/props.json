@@ -1,0 +1,54 @@
+{
+  "why": "Parts of the comp car that neither the render scene nor a SOLIDWORKS export has. Each one is modelled from the comp photos in Car_Stills.zip (SharePoint, FSAE EV Comp 2026 Car Stills). Positions are in the vehicle frame: x forward from the front axle, y left, z up, in metres.",
+  "materials": {
+    "black": {"color": [0.0102, 0.0102, 0.0102], "metallic": 0.0, "roughness": 0.76},
+    "steel": {"color": [0.2039, 0.2081, 0.2081], "metallic": 1.0, "roughness": 0.4},
+    "lamp_brake_strip": {"color": [0.12, 0.01, 0.01], "metallic": 0.0, "roughness": 0.3},
+    "lamp_tssi_green": {"color": [0.01, 0.12, 0.02], "metallic": 0.0, "roughness": 0.3},
+    "lamp_tssi_red": {"color": [0.12, 0.01, 0.01], "metallic": 0.0, "roughness": 0.3},
+    "ring_red": {"color": [0.6, 0.02, 0.02], "metallic": 0.0, "roughness": 0.5, "source": "LV ring in IMG_2903"},
+    "ring_orange": {"color": [0.85, 0.25, 0.02], "metallic": 0.0, "roughness": 0.5, "source": "TS ring in IMG_2903"}
+  },
+  "props": [
+    {
+      "id": "tssi_green_glow", "kind": "box", "material": "lamp_tssi_green",
+      "centre": [-0.9955, 0.0, 1.060], "size": [0.012, 0.09, 0.016],
+      "source": "Not a real part. The green LED strip of the TSSI board on the main hoop is 42 mm by 6 mm, and in the game it does not show in full sun. This block on the front face of the board is larger on purpose. The cockpit lights it with the green TSSI."
+    },
+    {
+      "id": "tssi_red_glow", "kind": "box", "material": "lamp_tssi_red",
+      "centre": [-1.0115, 0.0, 1.060], "size": [0.012, 0.09, 0.016],
+      "source": "Not a real part. The same block on the rear face of the TSSI board, over the red LED strip. The cockpit lights it with the red TSSI."
+    },
+    {
+      "id": "brake_light_housing", "kind": "box", "material": "black",
+      "centre": [-1.503, 0.0, 0.452], "size": [0.012, 0.22, 0.022],
+      "source": "IMG_2865 and IMG_2866: a red strip about 0.22 m wide on the top rear frame member, 0.43 m above the ground. The scene has only a 40 mm board (Brake Light.step) at x = -1.497 m, z = 0.40 m to 0.46 m. The strip covers it."
+    },
+    {
+      "id": "brake_light_lens", "kind": "box", "material": "lamp_brake_strip",
+      "centre": [-1.5095, 0.0, 0.452], "size": [0.002, 0.205, 0.012],
+      "source": "The lit face of the strip, toward the rear. The cockpit lights it with the brake light."
+    },
+    {
+      "id": "tether_left_wing_to_right_frame", "kind": "cable", "material": "steel", "radius_m": 0.0015,
+      "from": [-1.499, 0.44, 0.643], "to": [-1.534, -0.043, 0.526],
+      "source": "IMG_2865 and IMG_2876: a steel cable from the left rear wing endplate bracket (26-AER-2200-01-R1, bracket -2) across to the turnbuckle on the right top rear frame member (30315T570 turnbuckle -2). The cables cross behind the fans."
+    },
+    {
+      "id": "tether_right_wing_to_left_frame", "kind": "cable", "material": "steel", "radius_m": 0.0015,
+      "from": [-1.499, -0.44, 0.643], "to": [-1.543, 0.018, 0.536],
+      "source": "The mirror cable, from the right endplate bracket (bracket -1) to the turnbuckle on the left (turnbuckle -1)."
+    },
+    {
+      "id": "lv_master_ring", "kind": "ring", "material": "ring_red",
+      "centre": [-1.1785, -0.3420, 0.580], "normal": [-0.193, -0.981, 0.0], "inner_m": 0.014, "outer_m": 0.029,
+      "source": "IMG_2903: a red ring with OFF and ON round the GLV master switch (LV) on the fuse box, the rear one of the two Hella switches (master switch assembly-2)."
+    },
+    {
+      "id": "ts_master_ring", "kind": "ring", "material": "ring_orange",
+      "centre": [-1.115, -0.3550, 0.588], "normal": [-0.193, -0.981, 0.0], "inner_m": 0.014, "outer_m": 0.029,
+      "source": "IMG_2903: an orange ring round the TS master switch (TS), the front Hella switch (master switch assembly-1)."
+    }
+  ]
+}

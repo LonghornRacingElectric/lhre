@@ -138,6 +138,8 @@ def test_buzzer_sound_is_the_dui_tone():
     rising = np.count_nonzero((samples[:-1] <= 0) & (samples[1:] > 0))
     assert rising / (n / rate) == pytest.approx(991, abs=2)
     assert L.BUZZER_HZ == pytest.approx(991.0, abs=0.5)
+    # Near full scale, so that the buzzer is clearly heard over the car.
+    assert 0.9 * 32767 <= np.abs(samples).max() <= 32767
 
 
 def test_rtd_section_carries_the_reference_transitions(part):
@@ -443,3 +445,52 @@ def test_committed_dash_variant_and_cockpit_groups_load():
     led = {"name": "led", "parents": ["Roll Hoop Light-1"], "materials": ["green emission"]}
     assert R.object_targets(led, {}, rules) == [("lamp_tssi_green", "lamp_tssi_green")]
     assert R.classify(led, rules).group == "lamps"
+
+
+@pytest.mark.parametrize("name,parents,group,target", [
+    ("hella master switch key-1 - Part", ["hella master switch key-1", "master switch assembly-1", "LV Connectors",
+                                          "Connectors", "26-PTN-1400-R2 (Fuse Box)-1"], "body", "black"),
+    ("Body-Move/Copy2 - Part", ["Body-Move/Copy2", "DL-EM30MSD-Mouser (Hirose HVD)-1", "HV Connectors"], "body", None),
+    ("24-PTN-4300-08-R1 (4mm Banana Jack)-1 - Part", ["24-PTN-4300-08-R1 (4mm Banana Jack)-1", "HV Connectors"],
+     "body", "red"),
+    ("Body 9 - Part", ["Body 9", "30315T570_316 SS TURNBUCKLE-2", "Fittings"], "body", None),
+    ("Body 9 - Part", ["Body 9", "26-AER-2400-01 (30315T570_316 SS TURNBUCKLE)-1", "26-AER-2400 (Side Wing Assem)-2"],
+     "side_wings", None),
+    ("Body 9 - Part", ["Body 9", "DL-HVSL1000022A1H8-Amphenol (HV Header)-1", "HV Connectors"], "drop", None),
+])
+def test_master_switches_and_rear_turnbuckles_survive_the_drop_rules(name, parents, group, target):
+    from beamng.mesh.blend.__main__ import COCKPIT, RULES, TEMPLATE
+    template = R.merged_template(json.loads(TEMPLATE.read_text()), json.loads(COCKPIT.read_text()))
+    rules = R.load_rules(RULES, template)
+    obj = {"name": name, "parents": parents, "materials": ["red plastic"]}
+    assert R.classify(obj, rules).group == group
+    if target:
+        assert R.object_targets(obj, {}, rules) == [(target, "object")]
+
+
+def test_outside_lamps_glow_for_daylight_and_draw_flares_on_main_hoop_and_rear_frame_nodes():
+    from beamng.generator import build as b
+    from beamng.generator.jbeam_doc import pos
+    doc = json.loads(C.materials_json())
+    for target in ("lamp_tssi_green", "lamp_tssi_red", "lamp_brake", "lamp_brake_strip"):
+        assert doc[f"{C.material(target)}_on"]["Stages"][0]["emissiveIntensityNits"] >= 100000
+    assert doc[f"{C.material('lamp_bms')}_on"]["Stages"][0]["emissiveIntensityNits"] == 20000
+    glow = C._glow_map(C.spec()["material_prefix"])
+    assert glow[C.material("lamp_brake_strip")]["simpleFunction"] == {"lhr_brake_light": 1}
+    rows = C.light_props()
+    assert {r[0] for r in rows} == {"lhr_tssi_green", "lhr_tssi_red", "lhr_brake_light"}
+    for chassis in ("core", "frame"):
+        names = set(b.build(with_meshes=False, chassis=chassis).nodes)
+        assert all(set(r[2:5]) <= names for r in rows), chassis
+    for row in rows:
+        opts = row[-1]
+        assert opts["flareName"] == C.FLARE and opts["flareScale"] >= 0.3
+        place = np.array([opts["baseTranslationGlobal"][k] for k in "xyz"])
+        point = next(p for f, p, *_ in C.LIGHTS if f == row[0] and np.allclose(pos(np.asarray(p, dtype=float)), place))
+        if row[0].startswith("lhr_tssi"):
+            # The TSSI shows from all sides. At 2.5 m of range the green light painted the whole car green.
+            assert row[1] == "POINTLIGHT" and opts["lightRange"] <= 0.5
+            assert (point[0] > -1.002) == (row[0] == "lhr_tssi_green"), "green in front of the board, red behind"
+        else:
+            # In the game an unrotated spot light shines to the rear. Rotated by 180 deg it lit the motor bay red.
+            assert row[1] == "SPOTLIGHT" and opts["baseRotationGlobal"]["z"] == 0 and opts["lightRange"] <= 1.0

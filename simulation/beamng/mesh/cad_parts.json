@@ -20,6 +20,11 @@
       "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
       "translation_m": [0.0, 0.0, 0.0],
       "frame": "The assembly is in the car frame, and the export has no shift to positive space: its x and y are negative. The 26-DYN-1110 export from the same run matches computa's GLB, which is in the vehicle frame, within 0.014 mm with no transform. The export has no 26-DYN-1100 steering assembly to check directly.",
+      "covers": [
+        {"id": "dash_lid", "group": "dash", "material": "cad_dash", "plane_of": "/ DST\\.stp", "front_of": "RVT50",
+         "rim_of": "Dash Body Respin", "toward": [-1.0, 0.0, 0.0], "inset_m": 0.001, "min_depth_m": 0.002, "corner_m": 0.012,
+         "reason": "The export has no lid. 26-BDY-1700-01-R3 is an open tray with a sloped rim, and the lamps, the RTD switch and the e-stop stand 2 cm to 3 cm in front of it, where a panel holds them. Comp photo IMG_2882 shows a closed black box with the display in its front face. This solid fills the tray from its rim to 1 mm behind the display front. Replace it with the CAD lid when an export has one."}
+      ],
       "rules": [
         {"match": "50HDMI_TFP401|Driver User Interface|GROUNDING_TAPE", "group": "drop", "reason": "The HDMI board of the display (274,000 triangles) and the DUI board are inside the dash body."},
         {"match": "/ DST\\.stp", "group": "dash_screen", "material": "cad_screen", "reason": "The 110.9 x 65.0 mm active area of the RVT50 display."},

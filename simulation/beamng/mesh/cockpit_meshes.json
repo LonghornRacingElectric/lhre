@@ -13,6 +13,7 @@
     {"source": "steering_wheel.glb", "mesh": "lhr_orion_steering_wheel", "prop": "steering_column"},
     {"source": "dash.glb", "mesh": "lhr_orion_dash", "groups": ["lhr_orion_chassis"]},
     {"source": "lamps.glb", "mesh": "lhr_orion_lamps", "groups": ["lhr_orion_chassis"]},
+    {"source": "props.glb", "mesh": "lhr_orion_props", "groups": ["lhr_orion_chassis"]},
     {
       "source": "dash_screen.glb",
       "mesh": "lhr_orion_dash_screen",

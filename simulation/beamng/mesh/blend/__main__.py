@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from beamng.mesh import cad
+from beamng.mesh import cad, props
 from beamng.mesh.blend import rules as R
 from beamng.mesh.blend import svn
 from beamng.paths import REPO, SIMULATION
@@ -84,8 +84,8 @@ def cmd_plan(args):
     plan = R.plan(inventory, rules, R.vehicle_wheel_centres(args.vehicle), args.budget)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    # A cad variant's groups come from `python -m beamng.mesh.cad` after the Blender build.
-    groups = {o["group"] for o in plan["objects"].values()}
+    # A cad variant's groups come from `python -m beamng.mesh.cad` after the Blender build, and props.glb from props.py.
+    groups = {o["group"] for o in plan["objects"].values()} | {Path(props.OUT).stem}
     groups = sorted(groups | {g for c in plan["cad"].values() for g in c["groups"]})
     spec = R.write_spec(template, groups, (out / "parts").resolve(), REPO / template["source_dir"])
     cockpit_spec = R.write_spec(cockpit, groups, (out / "parts").resolve())
@@ -166,6 +166,7 @@ def cmd_run(args):
         raise SystemExit(f"the variants {sorted(plan['cad'])} come from SOLIDWORKS exports. Pass --cad-dir.")
     blender(exe, args.source, args.min_free_gb, "build", "--out", out, "--plan", out / "plan.json", *extra)
     cad_parts(plan, args.cad_dir, out / "parts")
+    print(f"{props.OUT}: {props.write(out / 'parts')} triangles from mesh/props.json")
     if args.mod:
         converter = SIMULATION / "beamng" / "mesh" / "__main__.py"
         if not converter.exists():

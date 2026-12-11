@@ -134,6 +134,20 @@
       "reason": "The roll hoop light (the TSSI) and the brake light. They are in the cockpit DAE so that the cockpit part switches their lamp materials. The rule comes before the fasteners and electrical rules, which would drop parts of their boards."
     },
     {
+      "id": "master_switches",
+      "match": {"chain": "^master switch assembly-[12]$|\\(Hirose HVD\\)|\\(4mm Banana Jack\\)"},
+      "group": "body",
+      "detail": 0.5,
+      "reason": "The GLV and TS master switches, the MSD and the HV test jacks on the right face of the fuse box (comp photo IMG_2903). They are under LV Connectors and HV Connectors, so the electrical rule dropped them."
+    },
+    {
+      "id": "rear_tethers",
+      "match": {"chain": "^30315T570_316 SS TURNBUCKLE-[12]$"},
+      "group": "body",
+      "detail": 1.0,
+      "reason": "The turnbuckles of the two rear wing tethers on the top rear frame members (IMG_2876). The fasteners rule dropped them for their McMaster number. mesh/props.json adds the cables."
+    },
+    {
       "id": "fasteners",
       "match": {
         "chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End"
@@ -366,6 +380,30 @@
       "accents": ["red", "orange", "yellow", "green", "blue"]
     },
     "by_object": [
+      {
+        "id": "jacking_point",
+        "match": {"name": "^26-PTN-3210-02 \\(Jacking Point\\)-1 - Part$"},
+        "target": "orange",
+        "reason": "The jack point bar at the rear centre is orange in IMG_2866."
+      },
+      {
+        "id": "master_switch_keys",
+        "match": {"name": "^hella master switch key-1( 2)? - Part$"},
+        "target": "black",
+        "reason": "The switch knobs are black in IMG_2903. The scene has them in red plastic."
+      },
+      {
+        "id": "hv_test_jacks",
+        "match": {"name": "^24-PTN-4300-08-R1 \\(4mm Banana Jack\\)-[13] - Part$"},
+        "target": "red",
+        "reason": "The HV+ and HV- jacks are red in IMG_2903."
+      },
+      {
+        "id": "gnd_test_jacks",
+        "match": {"name": "^24-PTN-4300-08-R1 \\(4mm Banana Jack\\)-[56] - Part$"},
+        "target": "black",
+        "reason": "The GND jack is black in IMG_2903."
+      },
       {
         "id": "wheel_longhorn",
         "match": {"name": "^25-BDY-1300-02-R1 \\(Longhorn\\)-1"},
