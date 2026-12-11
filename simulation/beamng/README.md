@@ -2794,6 +2794,8 @@ fell to 0.113 rad/s (drive: 0.103). The speed 3 s after the trigger was
 Round 7 moves the physics checks to BeamNG.tech (see
 [BeamNG.tech backend](#beamngtech-backend)) and works on the tire. It
 first tried option 2 of [The front at the trigger](#the-front-at-the-trigger).
+All runs below are on BeamNG.tech at 100 steps per second, unless a
+table says otherwise.
 
 ### Upright mass
 
@@ -2844,11 +2846,229 @@ estimate read 17% low with moved mass. On BeamNG.tech it reads the same
 with and without moved mass, at rest and while driving. So that reading
 was not the cause.
 
+### Tire carcass
+
+The round 6 tire (see [Tire fit](#tire-fit)) has a cornering stiffness
+34% low at 650 N and 48% low at 1100 N. Its trail is 40% and 33% long.
+Stiffer L-beams fix both at small slip, but the tire then becomes
+unsteady 1 to 2 deg past its Fy peak. Round 7 looked for the cause in
+four steps on the [tire rig](#tire-rig), with slip angles to 14 deg. The
+percentages are errors against PAC2002. "Unsteady from" is the first slip
+angle at which the rig held the slip angle only to 0.2 deg or worse (one
+standard deviation).
+
+**Step 0, the rig.** The tire with L-beams 3 times stiffer and 0.07 kg hub
+nodes became unsteady from 11 deg at 650 N with the default rig
+controller. It did about the same with a 10 ms link filter (12 deg), with
+the same filter and stiffer speed gains (11 deg), and with a slower slip
+angle loop (11 deg). So the rig controller is not the cause.
+
+**Step 1, the friction transition.** Each change is on the same tire:
+
+| Change | Fy peak at 650 N (N) | Peak slip angle at 650 N (deg) | Unsteady from, 650 N / 1100 N (deg) |
+| --- | ---: | ---: | --- |
+| None | 1588 (+2%) | 8.8 | 11 / 11 |
+| Stribeck velocity 3 times longer (`stribeckVelMult` 3) | 1637 (+5%) | 11.0 | 12 / 12 |
+| Tire sliding friction 1.4 times higher, which cancels the asphalt drop from 0.98 to 0.70 | 1644 (+5%) | 11.0 | 12 / 12 |
+| `softnessCoef` 0.5 | 1588 (+2%) | 8.8 | 11 / 11 |
+| PAC2002 | 1562 | 9.2 | - |
+
+A smoother friction transition moves the peak and the onset by 1 deg.
+The cornering stiffness does not change.
+
+**Step 2, more rays.** A 24-ray tire with the same wheel mass and the same
+sums of tread, sidewall and L-beam rates (16/24 of each rate):
+
+| Load (N) | Metric | 24 rays | 24 rays, L-beams x3 |
+| --- | --- | ---: | ---: |
+| 650 | Cornering stiffness | -49% | -31% |
+| 650 | Trail | +101% | +88% |
+| 650 | Unsteady from (deg) | steady to 14 | 10 |
+| 1100 | Cornering stiffness | -61% | -42% |
+| 1100 | Trail | +66% | +36% |
+| 1100 | Unsteady from (deg) | 9 | 12 |
+
+More rays make the tire softer and do not fix the onset.
+
+**Step 3, side reinforcement beams.** `enableTireSideReinfBeams` adds four
+beams to each ray of the pressure wheel. They join each hub node to the
+tread nodes one and two rays along, on the same side. They ran at
+50 kN/m in both directions with 25 N s/m of damping, on 0.07 kg hub
+nodes:
+
+| Load (N) | Metric | L-beams x2 | x3 | x4 | x5 | PAC2002 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 650 | Cornering stiffness | -29% | -23% | -18% | -16% | 24814 N/rad |
+| 650 | Trail | +22% | +16% | +8% | +8% | 31.2 mm |
+| 650 | Mz peak | -15% | -22% | -26% | -29% | 29.3 N m |
+| 650 | Fy drop from the peak to 12 deg | 1.0% | 1.2% | 1.1% | 2.2% | 1.5% |
+| 1100 | Cornering stiffness | - | -26% | -20% | -16% | 32760 N/rad |
+| 1100 | Trail | - | +6% | +1% | -2% | 43.6 mm |
+| 1100 | Mz peak | - | -3% | -7% | -10% | 57.4 N m |
+| 1100 | Fy drop from the peak to 12 deg | - | 0.3% | 0.9% | 1.7% | 0.5% |
+| - | Hub node budget used | 101% | 102% | 103% | 104% | - |
+
+Each of these tires was steady to 14 deg at every load that it ran. The
+x2 tire did not run at 1100 N, because the game crashed (see
+[Game crash checks](#game-crash-checks)).
+The x5 tire falls faster than PAC2002 past its peak.
+
+**The hub node budget.** Each tread node and each hub node ends two side
+reinforcement beams (`pressureWheels.lua`). The first count left them out
+and gave 93% for the x4 tire. With them, all four tires exceed the hub
+node limit. 0.07 kg hub nodes also make the wheel 0.48 kg heavier. The
+generator takes that mass from the upright nodes, and that softens the
+steering path of the `core` variant:
+
+- The front steer compliance goes from 52.8 to 63.2 mdeg/(N m).
+  `test_steer_compliance_is_inside_the_budget_limit` allows 53.
+- The rear toe goes from 0.77 to 0.97 deg per kN of side force. The
+  round 2 car spun under full throttle at 1.1 deg/kN.
+- The mass cannot come from elsewhere. From the axle nodes, the front
+  compliance is 78.9 mdeg/(N m). From the sprung body, the payload has no
+  lateral second moment left for 1.9 kg at the wheel centres.
+- Two rig sweeps of the x4 tire on 0.07 kg hub nodes parted at 10.4 s at
+  650 N. Every other tire repeated bit-identically.
+
+**S4r.** S4r is the x4 carcass on 0.055 kg hub nodes. The hub ring beams
+(`hubTreadBeamSpring` and `hubPeripheryBeamSpring`, between hub nodes) use
+a 1400 rad/s target instead of 2400 rad/s. The hub-to-axle beams
+(`hubSideBeamSpring` and `hubReinfBeamSpring`) do not change. The hub
+nodes then use 99.7% of their budget, and the tread nodes 74%. The steer
+compliance and the rear toe equal the base car, on the `core` and the
+`frame` variant. Softer hub-to-axle beams (1800 rad/s) would make the
+rear compliance of the `frame` variant 24.6 mdeg/(N m) instead of 22.8.
+The test allows 23. S4r is not in the generator.
+
+| Load (N) | Metric | Base tire | S4r | PAC2002 |
+| --- | --- | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 12483 (-4%) | 15486 (+19%) | 12999 |
+| 300 | Trail | +122% | +137% | 16.3 mm |
+| 650 | Cornering stiffness (N/rad) | 16494 (-34%) | 17596 (-29%) | 24814 |
+| 650 | Trail | +40% | +25% | 31.2 mm |
+| 650 | Mz peak | +46% | -29% | 29.3 N m |
+| 650 | Peak slip angle (deg) | 10.2 | 8.3 | 9.2 |
+| 650 | Fy drop from the peak to 12 deg | 0.4% | 2.4% | 1.5% |
+| 1100 | Cornering stiffness (N/rad) | 16981 (-48%) | 24571 (-25%) | 32760 |
+| 1100 | Trail | +33% | -1% | 43.6 mm |
+| 1100 | Mz peak | +43% | +7% | 57.4 N m |
+| 1100 | Peak slip angle (deg) | 12.0 | 11.2 | 10.3 |
+
+The Fy peak of both tires is within 3% of PAC2002 at every load. S4r is
+steady to 14 deg at all three loads. Two sweeps in two game sessions gave
+bit-identical CSVs. The soft hub ring costs some stiffness: on 0.07 kg hub
+nodes the x4 tire was 18% and 20% low.
+
+We ran all 22 abuse runs, the gamepad corners, the steady state, the step
+steer and the ramp steer at 15 m/s, 0 to 60 km/h and the top speed. Both
+cars were on the same commit. BobSim is `eed0aba`, bundle
+`orion-baseline-3`. The three hardest abuse runs and the top speed ran
+twice, and each repeat was bit-identical.
+
+| Check | Base | S4r | BobSim |
+| --- | ---: | ---: | ---: |
+| Abuse runs that pass (of 22) | 4 | 3 | - |
+| Front shake, brake at 27 m/s, full lock (deg) | 20 | 13 | - |
+| Front shake, brake at 37 m/s, full lock (deg) | 21 | 23 | - |
+| Front wheel maximum, brake at 37 m/s, full lock (deg, limit 36.6) | 39 | 43 | - |
+| Front shake, `launch-lock` (deg) | 9 | 12 | - |
+| Front shake, lock at 22 m/s, no throttle, keyboard (deg) | 9 | 11 | - |
+| Front shake, lock at 22 m/s, full throttle (deg) | 11 | 11 | - |
+| Front shake, `tighten-22mps` (deg) | 3.4 | 3.9 | - |
+| Yaw ripple 1 to 3 s after a full trigger, 10 m/s (rad/s) | 0.023 | 0.112 | - |
+| Yaw ripple 1 to 3 s after a full trigger, 15 m/s (rad/s) | 0.016 | 0.117 | - |
+| Rear toe swing 1 to 3 s after a full trigger, 15 m/s (deg) | 0.59 | 1.36 | - |
+| Understeer gradient, steady state (deg/g) | -1.07 | -0.98 | 0.38 |
+| Sideslip gradient, steady state (deg/g) | -1.78 | -1.18 | 0.53 |
+| Handwheel angle gradient, steady state (deg/g) | 27.0 | 25.7 | 17.4 |
+| Understeer gradient, ramp steer (deg/g) | -0.66 | -0.72 | 0.42 |
+| Step steer lateral acceleration rise time (s) | 0.134 | 0.116 | 0.036 |
+| Step steer yaw overshoot (%) | 45.6 | 43.0 | 11.7 |
+| Step steer yaw gain (1/s) | 1.03 | 0.93 | 1.70 |
+| Step steer lateral acceleration gain ((m/s^2)/rad) | 15.4 | 14.1 | 25.8 |
+| 0 to 60 km/h (s) | 1.454 | 1.464 | - |
+
+- The steady state and the step timing move toward BobSim. The step
+  gains and the ramp gradient move away from it.
+- Past the limit, the front shakes more in four runs and less in one.
+- Under power in a corner, the yaw ripple is 5 to 7 times larger and the
+  rear toe swings twice as far.
+- The lost pass is `abuse-cone-nose`: "the cone was 0.80 m inside the
+  nose at the first contact". This is probably a contact artifact, not a
+  tire effect.
+
+A third car had the base carcass with only the soft hub ring. It ran the
+gamepad corners and the hardest abuse runs:
+
+| Check | Base | Soft hub ring only | S4r |
+| --- | ---: | ---: | ---: |
+| Front shake, brake at 37 m/s, full lock (deg) | 21 | 24 | 23 |
+| Front shake, `launch-lock` (deg) | 9 | 11 | 12 |
+| Front shake, lock at 22 m/s, no throttle, keyboard (deg) | 9 | 10 | 11 |
+| Yaw ripple 1 to 3 s after a full trigger, 10 m/s (rad/s) | 0.023 | 0.016 | 0.112 |
+| Yaw ripple 1 to 3 s after a full trigger, 15 m/s (rad/s) | 0.016 | 0.029 | 0.117 |
+| Rear toe swing 1 to 3 s after a full trigger, 15 m/s (deg) | 0.59 | 0.68 | 1.36 |
+
+So the soft hub ring makes the front shake more at the limit, and the
+stiffer carcass causes the yaw ripple under power. The stiffer tire
+probably drives the rear toe compliance harder under power. The model
+keeps the base tire. A stiffer carcass probably needs a stiffer rear toe
+path or more hub node budget first.
+
+### Game crash checks
+
+BeamNG.tech crashed once in C++, about 40 s into the 650 N sweep of the
+x2 tire. At the same time, Windows logged an NVIDIA driver reset: event
+153 of `nvlddmkm` three times, then event 4101 of `Display`. The reset
+blanked every screen of the PC. The same sweep, which is deterministic,
+then ran again with no crash. So the crash probably came from the driver
+reset, not from the physics.
+
+After that, we read the Windows System log for those events and counted
+the game's crash dumps after each game session. 13 sessions gave no new
+events and no new dumps. They include two rig sweeps of S4r, both
+car checks above and the second runs of the hardest abuse runs.
+
+Rendering does not change the physics. A step steer gave bit-identical
+CSVs at the default graphics, at the Lowest preset in a 640 x 480 window,
+and with no rendering (`-headless -gfx null`).
+
+### 0 to 60 km/h against BobSim
+
+BobSim's Orion FMU (BobSim `eed0aba8`, `vehicle.yml` at `06295995`) gives
+0 to 60 km/h in 1.379 s with a 0.1 s pedal ramp. With a 0.25 s ramp it
+gives 1.451 to 1.457 s. A true pedal step stops the FMU solver at about
+80 ms. The model's motor torque reaches 183 N m 0.1 s after a full pedal
+step, so the 0.1 s ramp is the closer comparison. The model gives
+1.454 s.
+
+The gap comes from the motor limits. The model uses the VCU torque map of
+competition Orion (see [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml)):
+210 N m to 2400 rpm, then less. `vehicle.yml` gives 220 N m to 3470 rpm,
+where its 80 kW limit starts. The logged motor torque is the VCU map less
+the motor's 0.5 N m friction, within 0.05 N m. No battery, inverter or
+pedal limit takes part. A diagnostic run gave the model the `vehicle.yml`
+motor instead:
+
+| Time after the pedal step (s) | 0.5 | 1.0 | 1.2 | 1.35 |
+| --- | ---: | ---: | ---: | ---: |
+| Model, VCU map: ax (m/s^2) | 12.1 | 12.1 | 11.8 | 11.5 |
+| Model, VCU map: motor torque (N m) | 209 | 209 | 209 | 204 |
+| Model, `vehicle.yml` motor: ax (m/s^2) | 12.7 | 12.6 | 12.5 | 12.1 |
+| BobSim: ax (m/s^2) | 12.2 | 12.6 | 12.4 | 12.2 (1.35 to 1.4 s) |
+
+With the `vehicle.yml` motor the model gives 1.385 s, against BobSim's
+1.379 s. So the 5% gap is 210 against 220 N m, and the late drop is the
+taper of the VCU map above 2400 rpm. The generator keeps the VCU map.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N and 1100 N. Stiffer
   L-beams fit them at small slip, but the tire then becomes unsteady 1 to
-  2 deg past its peak. See [Tire fit](#tire-fit).
+  2 deg past its peak. Side reinforcement beams make it steady to 14 deg.
+  But the car with that tire has more yaw ripple under power and more
+  front shake at the limit. See [Tire fit](#tire-fit) and
+  [Tire carcass](#tire-carcass).
 - **Steering gain** is about half the kinematic value: 49% at 15 m/s and
   45% at rest. The causes are 3 and 4 above, and about a third of the
   loss at speed is not explained. Options: heavier upright nodes, if
@@ -2873,8 +3093,10 @@ was not the cause.
   one abuse run passes all the limits. See
   [Round 5 results](#round-5-results). The steering dampers are at the
   limit of the explicit step. 1 kg more in each upright did not help in
-  the game. Options: a tire with more rays and heavier tread nodes, or a
-  shorter physics step, which BeamNG.drive does not allow.
+  the game. A 24-ray tire with the same wheel mass was softer, not
+  stiffer (see [Tire carcass](#tire-carcass)). Options: a tire with more
+  rays and heavier tread nodes, or a shorter physics step, which
+  BeamNG.drive does not allow.
 - **The front at a fast trigger.** The front tires unload for 0.1 s, and
   the front steer compliance turns the inside wheel by 2 to 3 deg. See
   [The front at the trigger](#the-front-at-the-trigger). The 3 Hz yaw
