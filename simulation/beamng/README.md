@@ -805,8 +805,23 @@ the simulated time against real time, and how far the cones moved.
 
 The drag block has a building, gazebos, fences and bollards on its west
 half. Its 115 keep-outs hold the course away from them. The level has no
-flat paved area for COTA (about 175 m x 75 m) at 3 m clearance. Check
-each placement in the game.
+flat paved area for COTA (about 175 m x 75 m) at 3 m clearance.
+
+Checks on BeamNG.tech, 2026-12-11, stepped at 100 graphics steps per
+second with 2000 Hz physics:
+
+- FSG on `paddock` (186 cones), FSI on `drag_block` and `paddock` (158
+  cones) and COTA on `drag_block` at 1 m clearance (207 cones) spawn with
+  no misses, all on the paved surface. A course takes 22 s to 29 s to
+  place, because each cone is a vehicle.
+- Physics cones are fast enough, so the tool has no static cones. With
+  the frame limit off, the game steps at 3.7 times real time with no
+  cones, 2.3 times with 93 cones and 1.6 times with 186 cones. With the
+  default 100 frames per second limit, 186 `lhr_fsae_cone` cones run at
+  real time. 186 stock `cones` ran at 0.92 to 0.99 times real time in two
+  runs, so they cost more.
+- The cones rest without drift for 20 s. A cone lifted 1 m falls back to
+  the ground, and a cone dropped on Orion stays on top of the car.
 
 `course/data/cota_lot_e_2026_12_08.yaml` is the 12/08 COTA Lot E course.
 Nobody surveyed it. It is inferred from the GNSS paths of drive days 99
