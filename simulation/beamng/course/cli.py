@@ -7,12 +7,14 @@ from pathlib import Path
 
 from beamng import paths
 from beamng.course import areas as course_areas
+from beamng.course import line as course_line
 from beamng.course import place as course_place
 from beamng.course.layout import CourseError, load_course
 from beamng.drive.backend import STEPS_PER_SECOND, TECH_PORT, BeamngpyBackend, DriveError, McpBackend
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
 SETTLE_S = 2.0
+OUT = paths.SIMULATION / "out" / "beamng" / "course"
 
 
 def parse_args(argv):
@@ -39,6 +41,8 @@ def parse_args(argv):
                    help="after placing, measure the frame rate and the cone motion for this many seconds")
     p.add_argument("--dry-run", action="store_true", help="print the fit and the placement and stop")
     p.add_argument("--clear", action="store_true", help="delete the cones of the last course and stop")
+    p.add_argument("--reset", action="store_true",
+                   help="put the cones of the last course back, set the hit count and the lap times to 0 and stop")
     p.add_argument("--url", default=DEFAULT_URL, help="BeamNG MCP endpoint")
     p.add_argument("--backend", choices=("mcp", "beamngpy"), default="mcp",
                    help="mcp: BeamNG.drive. beamngpy: BeamNG.tech, paused and stepped from Python")
@@ -48,11 +52,23 @@ def parse_args(argv):
     p.add_argument("--no-launch", action="store_true", help="beamngpy only: never start BeamNG.tech")
     p.add_argument("--quit", action="store_true", help="beamngpy only: close BeamNG.tech at the end")
     p.add_argument("--steps-per-second", type=int, default=STEPS_PER_SECOND, help="beamngpy only")
+    p.add_argument("--ai-line",
+                   help="after placing, the game's AI drives a line: 'bobsim' for the qss_lap.csv that python -m "
+                        "beamng.course.bobsim_lap wrote for this course, 'fallback' for a minimum-curvature line made "
+                        "here, or a line CSV in the same columns")
+    p.add_argument("--laps", type=int, default=3, help="--ai-line only: laps to drive")
+    p.add_argument("--speed-scale", type=float, default=1.0, help="--ai-line only: multiply the line's speeds")
     p.add_argument("--model", default=paths.VEHICLE)
-    p.add_argument("--config", default="base")
+    p.add_argument("--config", help="vehicle config. Default: base, or quick with --ai-line")
     args = p.parse_args(argv)
-    if args.course is None and not args.clear:
-        p.error("give a course file, or --clear")
+    if args.ai_line and args.config not in (None, "quick"):
+        p.error("--ai-line needs --config quick. The game resets the car when the AI puts it on the line, and the "
+                "base config then waits for the RTD sequence again, so the AI gets no torque")
+    args.config = args.config or ("quick" if args.ai_line else "base")
+    if args.course is None and not (args.clear or args.reset):
+        p.error("give a course file, or --clear or --reset")
+    if args.dry_run and args.course is None:
+        p.error("--dry-run needs a course file")
     return args
 
 
@@ -78,6 +94,45 @@ def plan(args):
         "origin": [round(placement.x, 3), round(placement.y, 3)], "yaw_deg": round(math.degrees(placement.yaw), 2),
     }
     return course, placement, z, summary
+
+
+def ai_line(args, course):
+    """The line rows (x, y, speed in the course frame), where they came from, and the lap time their speeds give."""
+    if args.ai_line == "fallback":
+        rows = course_line.fallback_line(course)
+        path = course_line.write_line_csv(rows, OUT / course.name / "fallback_line.csv")
+    elif args.ai_line == "bobsim":
+        path = OUT / course.name / "qss_lap.csv"
+        if not path.is_file():
+            raise CourseError(f"{path} does not exist. Run python -m beamng.course.bobsim_lap {args.course} in the "
+                              "simulation container first, or use --ai-line fallback")
+    else:
+        path = Path(args.ai_line)
+        if not path.is_file():
+            raise CourseError(f"{path} does not exist")
+    line = course_line.read_line(path)
+    line[:, 2] *= args.speed_scale
+    return line, str(path), round(course_line.lap_time(line), 3)
+
+
+def drive_line(backend, args, line, placement, z, sleep=time.sleep):
+    """Lets the AI drive the line and waits for the laps. Returns the lap times and the hits from the extension."""
+    points = course_line.world_line(line, placement)
+    backend._ge(course_place.reset_code())
+    backend._ge(course_line.vehicle_code(course_line.ai_code(points, z, laps=args.laps)))
+    wait = getattr(backend, "advance", None) or sleep
+    limit_s = args.laps * max(60.0, 3 * course_line.lap_time(line)) + 30.0
+    waited, stats = 0.0, {}
+    while waited < limit_s:
+        wait(1.0)
+        waited += 1.0
+        stats = json.loads(backend._ge(course_place.stats_code(False)))
+        laps = stats.get("laps") if isinstance(stats.get("laps"), list) else []
+        if len(laps) >= args.laps:
+            break
+    backend._ge(course_line.vehicle_code("ai.setMode('disabled')"))
+    laps = stats.get("laps") if isinstance(stats.get("laps"), list) else []
+    return {"laps": laps, "hits": stats.get("hits"), "waited_s": waited, "text": stats.get("text")}
 
 
 def make_backend(args):
@@ -116,7 +171,11 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
     stdout = stdout or sys.stdout
     args = parse_args(argv)
     try:
-        course, placement, z, summary = plan(args) if not args.clear else (None, None, None, {})
+        course, placement, z, summary = plan(args) if not (args.clear or args.reset) else (None, None, None, {})
+        line = None
+        if args.ai_line:
+            line, source, line_s = ai_line(args, course)
+            summary["ai_line"] = {"source": source, "line_lap_time_s": line_s, "speed_scale": args.speed_scale}
     except (CourseError, course_areas.AreaError) as err:
         sys.stderr.write(f"python -m beamng.course: {err}\n")
         return 2
@@ -126,7 +185,7 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         json.dump(summary, stdout, indent=2)
         stdout.write("\n")
         return 0
-    if not args.clear and not placement.fits and not args.force:
+    if not (args.clear or args.reset) and not placement.fits and not args.force:
         sys.stderr.write(f"python -m beamng.course: {course.name} does not fit {args.level}/{args.area}: "
                          f"{placement.cones_outside} points are off the area or closer than {args.clearance:g} m to "
                          "its edge or a keep-out. Use --force to place it anyway, or try another area.\n")
@@ -137,6 +196,9 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         if args.clear:
             stdout.write(f"deleted {backend._ge(course_place.clear_code())} cones\n")
             return 0
+        if args.reset:
+            stdout.write(f"put back {backend._ge(course_place.reset_code())} cones\n")
+            return 0
         backend.prepare(args.level, args.model, args.config)
         t0 = time.monotonic()
         result = course_place.place(backend, course, placement, z, model=args.cone_model,
@@ -145,6 +207,8 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         summary.update(result)
         if args.measure_s > 0:
             summary["measure"] = measure(backend, args.measure_s, sleep=sleep)
+        if line is not None:
+            summary["ai_line"].update(drive_line(backend, args, line, placement, z, sleep=sleep))
         json.dump(summary, stdout, indent=2)
         stdout.write("\n")
     except (DriveError, McpError) as err:

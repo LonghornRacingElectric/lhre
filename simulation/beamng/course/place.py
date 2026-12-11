@@ -4,6 +4,7 @@ import json
 import math
 from functools import lru_cache
 
+from beamng.course import score
 from beamng.course.layout import FRONT_WING, KINDS, REAR_AXLE
 from beamng.drive.backend import DriveError
 from beamng.drive.mcp import lua_string
@@ -23,6 +24,8 @@ BATCH = 25
 # The car's ref node is 0.15 m above the ground in the generator. Spawn it a little higher and let it settle.
 REF_HEIGHT_M = 0.15
 DROP_M = 0.05
+# Half the width of the start gate when the course has no big orange cones to mark it, in m.
+GATE_HALF_WIDTH_M = 3.0
 # A cone more than this above or below the area's height stands on something else, for example a kerb or a prop.
 HEIGHT_TOLERANCE_M = 0.3
 
@@ -68,6 +71,49 @@ def world_start(course, placement):
     return rx, ry, yaw + placement.yaw
 
 
+def course_gate(course):
+    """The start and finish gate in the course frame: its centre, its half width and the driving direction. The
+    centre is the middle of the big orange cones when the course has them. Otherwise it is the nose at the start."""
+    x, y, yaw = rear_axle_pose(course.start)
+    fx, fy = math.cos(yaw), math.sin(yaw)
+    big = [c for c in course.cones if c.kind == "orange_large"]
+    if big:
+        cx = sum(c.x for c in big) / len(big)
+        cy = sum(c.y for c in big) / len(big)
+        half = max(abs(-(c.x - cx) * fy + (c.y - cy) * fx) for c in big) + 0.5
+        return cx, cy, half, yaw
+    nose = orion_offsets()["nose"]
+    return x + nose * fx, y + nose * fy, GATE_HALF_WIDTH_M, yaw
+
+
+def world_gate(course, placement):
+    """The gate's two ends and the driving direction in level coordinates."""
+    cx, cy, half, yaw = course_gate(course)
+    lx, ly = -math.sin(yaw) * half, math.cos(yaw) * half
+    ax, ay = placement.apply(cx - lx, cy - ly)
+    bx, by = placement.apply(cx + lx, cy + ly)
+    heading = yaw + placement.yaw
+    return ax, ay, bx, by, math.cos(heading), math.sin(heading)
+
+
+def gate_code(gate):
+    args = ", ".join(repr(round(v, 4)) for v in gate)
+    return (f"extensions.load({lua_string(EXTENSION_PATH)}) "
+            f"extensions.{EXTENSION_NAME}.setGate({args}) return 'ok'")
+
+
+def rules_code():
+    """Sends the hit rules of course/score.py to the extension, so the game and the model use the same numbers."""
+    return (f"extensions.load({lua_string(EXTENSION_PATH)}) extensions.{EXTENSION_NAME}.setRules("
+            f"{score.HIT_MOVE_M!r}, {score.HIT_TILT_DEG!r}, {score.SETTLE_S!r}) return 'ok'")
+
+
+def reset_code():
+    """Puts every cone back where it was placed and starts the hit count and the lap times again."""
+    return (f"extensions.load({lua_string(EXTENSION_PATH)}) "
+            f"return tostring(extensions.{EXTENSION_NAME}.reset())")
+
+
 def clear_code():
     return (f"extensions.load({lua_string(EXTENSION_PATH)}) "
             f"return tostring(extensions.{EXTENSION_NAME}.clear())")
@@ -85,7 +131,7 @@ def spawn_code(batch, model, probe_z):
         f"local o = core_vehicles.spawnNewVehicle({lua_string(model)}, {{pos = vec3(c[1], c[2], h + 0.02), "
         "rot = quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1)), autoEnterVehicle = false, "
         f"config = 'vehicles/' .. {lua_string(model)} .. '/' .. c[3] .. '.pc'}}) "
-        "if o then e.add(o:getID()) end "
+        "if o then e.add(o:getID(), c[1], c[2], h + 0.02) end "
         "out[#out + 1] = (o and tostring(o:getID()) or '-1') .. '|' .. string.format('%.3f', h) end end "
         "if v then be:enterVehicle(0, v) end "
         "return table.concat(out, ',')"
@@ -130,6 +176,7 @@ def place(backend, course, placement, area_z, model="lhr_fsae_cone", cones=True,
     configs = CONE_MODELS[model]
     probe_z = area_z + probe_m
     backend._ge(clear_code())
+    backend._ge(rules_code())
     spawned, misses, off_height = 0, [], []
     if cones:
         items = [(configs[kind], x, y) for kind, x, y in world_cones(course, placement)]
@@ -148,5 +195,8 @@ def place(backend, course, placement, area_z, model="lhr_fsae_cone", cones=True,
                     off_height.append((round(x, 2), round(y, 2), round(h, 2)))
     x, y, yaw = world_start(course, placement)
     answer = backend._ge(teleport_code(x, y, yaw, probe_z))
+    gate = world_gate(course, placement)
+    backend._ge(gate_code(gate))
     return {"cones": spawned, "missed": misses, "off_height": off_height, "start": [round(x, 3), round(y, 3)],
-            "heading_deg": round(math.degrees(yaw) % 360, 2), "teleport": answer}
+            "heading_deg": round(math.degrees(yaw) % 360, 2), "teleport": answer,
+            "gate": [round(v, 3) for v in gate[:4]]}

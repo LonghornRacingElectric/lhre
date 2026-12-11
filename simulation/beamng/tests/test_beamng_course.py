@@ -2,13 +2,14 @@ import io
 import json
 import math
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
 
 from beamng import paths
-from beamng.course import areas, cli, place
+from beamng.course import areas, bobsim_lap, cli, line, place, score
 from beamng.course.layout import (FRONT_WING, REAR_AXLE, Cone, Course, CourseError, Pose, load_course, read_fssim,
                                   read_gazebo_world)
 
@@ -217,6 +218,11 @@ class FakeBackend:
                                "max_drift_m": 0.001, "lost": 0})
         if ".clear(" in code:
             return "0"
+        if ".setGate(" in code:
+            self.gate = [float(v) for v in re.search(r"setGate\((.*?)\)", code).group(1).split(",")]
+            return "ok"
+        if ".reset(" in code:
+            return "3"
         return "0"
 
 
@@ -229,7 +235,9 @@ def test_place_spawns_every_cone_in_batches_and_reports_misses_and_odd_heights()
     assert len(spawns) == 2 and result["cones"] == 29
     assert result["missed"] == [(3.0, 0.0)] and result["off_height"] == [(4.0, 0.0, 0.6)]
     assert "lhr_fsae_cone" in spawns[0] and "be:getSurfaceHeightBelow" in spawns[0]
-    assert ".clear()" in game.codes[0] and "safeTeleport" in game.codes[-1]
+    # The extension keeps each cone's spawn position, so reset() can put it back.
+    assert "e.add(o:getID(), c[1], c[2], h + 0.02)" in spawns[0]
+    assert ".clear()" in game.codes[0] and "safeTeleport" in game.codes[-2] and ".setGate(" in game.codes[-1]
 
 
 def test_a_short_answer_from_the_game_is_an_error():
@@ -264,7 +272,7 @@ def test_the_course_extension_ships_where_the_code_loads_it():
     assert lua.is_file()
     assert place.EXTENSION_NAME == place.EXTENSION_PATH.replace("_", "__").replace("/", "_")
     text = lua.read_text(encoding="utf-8")
-    for name in ("add", "clear", "settle", "stats", "onUpdate"):
+    for name in ("add", "setGate", "clear", "settle", "reset", "stats", "onUpdate"):
         assert f"M.{name} = {name}" in text
 
 
@@ -326,3 +334,257 @@ def test_clear_deletes_the_last_course_without_a_course_file():
 def test_a_course_file_is_needed_unless_clearing():
     with pytest.raises(SystemExit):
         cli.parse_args([])
+
+
+def test_the_gate_lies_between_the_big_orange_cones_across_the_start_heading():
+    course = load_course(WORLDS / "competition" / "amz_fsg.yaml")
+    big = [c for c in course.cones if c.kind == "orange_large"]
+    cx, cy, half, yaw = place.course_gate(course)
+    assert (cx, cy) == pytest.approx((sum(c.x for c in big) / 4, sum(c.y for c in big) / 4))
+    assert half == pytest.approx(max(abs(c.y - cy) for c in big) + 0.5) and yaw == 0.0
+
+
+def test_without_big_orange_cones_the_gate_is_at_the_nose():
+    course = Course("c", "", [Cone("blue", 0.0, 2.0)], Pose(0.0, 0.0, math.pi / 2, REAR_AXLE))
+    cx, cy, half, _ = place.course_gate(course)
+    assert (cx, cy, half) == pytest.approx((0.0, place.orion_offsets()["nose"], place.GATE_HALF_WIDTH_M))
+
+
+def test_the_world_gate_turns_with_the_course():
+    course = Course("c", "", [Cone("blue", 0.0, 2.0)], Pose(0.0, 0.0, 0.0, REAR_AXLE))
+    nose = place.orion_offsets()["nose"]
+    ax, ay, bx, by, fx, fy = place.world_gate(course, areas.Placement(10.0, 20.0, math.pi / 2, 3.0, True, 0))
+    # The nose is at (0, nose) after the quarter turn, and the gate runs along x, across the new heading +y.
+    assert (ax + bx) / 2 == pytest.approx(10.0) and (ay + by) / 2 == pytest.approx(20.0 + nose)
+    assert abs(ax - bx) == pytest.approx(2 * place.GATE_HALF_WIDTH_M) and ay == pytest.approx(by)
+    assert (fx, fy) == pytest.approx((0.0, 1.0))
+
+
+def test_place_sets_the_gate_in_the_game():
+    game = FakeBackend()
+    course = load_course(WORLDS / "amz_fsg.sdf")
+    result = place.place(game, course, areas.Placement(0.0, 0.0, 0.0, 3.0, True, 0), 0.0, cones=False)
+    assert game.gate == pytest.approx(list(place.world_gate(course, areas.Placement(0.0, 0.0, 0.0, 3.0, True, 0))),
+                                      abs=1e-3)
+    assert result["gate"] == pytest.approx(game.gate[:4], abs=1e-3)
+
+
+def test_reset_puts_the_cones_back_without_a_course_file():
+    game = FakeBackend()
+    code, text = run(["--reset"], factory=lambda args: game)
+    assert code == 0 and text == "put back 3 cones\n" and ".reset()" in game.codes[-1]
+
+
+def test_a_dry_run_needs_a_course_file():
+    with pytest.raises(SystemExit):
+        cli.parse_args(["--reset", "--dry-run"])
+
+
+# Racing lines
+
+
+@pytest.mark.parametrize("path", [WORLDS / "amz_fsg.sdf", WORLDS / "competition" / "amz_fsi.yaml", COTA])
+def test_gates_cross_the_course_with_blue_on_the_left_from_the_start(path):
+    course = load_course(path)
+    g = line.gates(course)
+    width = np.hypot(g[:, 0] - g[:, 2], g[:, 1] - g[:, 3])
+    assert len(g) > 50 and width.min() > 2.5 and width.max() < 2 * line.MAX_HALF_WIDTH_M
+    mid = (g[:, :2] + g[:, 2:]) / 2
+    ahead = np.roll(mid, -1, axis=0) - mid
+    # Left of the driving direction: the cross product of the travel and the step to the left end is positive.
+    assert np.mean(ahead[:, 0] * (g[:, 1] - mid[:, 1]) - ahead[:, 1] * (g[:, 0] - mid[:, 0]) > 0) > 0.95
+    x, y, yaw = place.rear_axle_pose(course.start)
+    assert math.hypot(mid[0, 0] - x, mid[0, 1] - y) < 6.0
+
+
+def test_gates_need_a_closed_course():
+    course = Course("c", "", [Cone("blue", float(i), 2.0) for i in range(4)], Pose(0.0, 0.0, 0.0, REAR_AXLE))
+    with pytest.raises(CourseError, match="closed course"):
+        line.gates(course)
+
+
+def test_the_boundary_csv_is_what_bobsim_reads(tmp_path):
+    path = line.write_boundary_csv(np.array([[0.0, 1.0, 0.0, -1.0], [1.0, 1.0, 1.0, -1.0]]), tmp_path / "b.csv")
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "left_x_m,left_y_m,right_x_m,right_y_m", "0.0000,1.0000,0.0000,-1.0000", "1.0000,1.0000,1.0000,-1.0000"]
+
+
+def test_the_line_moves_to_the_level_thinned_with_its_speeds(tmp_path):
+    csv_path = tmp_path / "qss_lap.csv"
+    csv_path.write_text("station_m,x_m,y_m,curvature_per_m,speed_mps,ax_mps2,ay_mps2,dt_s\n"
+                        + "".join(f"{i * 0.5},{i * 0.5},0,0,{10 + i},0,0,0.05\n" for i in range(5)), encoding="utf-8")
+    pts = line.world_line(line.read_line(csv_path), areas.Placement(100.0, 0.0, math.pi / 2, 3.0, True, 0))
+    assert np.allclose(pts, [(100.0, 0.0, 10.0), (100.0, 1.0, 12.0), (100.0, 2.0, 14.0)])
+
+
+def test_ai_code_closes_the_loop_and_sets_the_laps():
+    code = line.ai_code([(1.0, 2.0, 10.0), (3.0, 4.0, 12.0)], 25.0, laps=3)
+    nodes = json.loads(decode_long_string(re.search(r"jsonDecode\((.*?\]=*\])\)", code).group(1)))
+    assert nodes == [[1.0, 2.0, 10.0], [3.0, 4.0, 12.0], [1.0, 2.0, 10.0]]
+    assert "ai.driveUsingPath({script = s, noOfLaps = 3, aggression = 1.0})" in code and "z = 25.0" in code
+
+
+def test_the_lap_config_keeps_bobsim_defaults_and_drops_the_event_power_cap(tmp_path):
+    default = {"vehicle": "vehicle.yml", "model_dof": 3, "event": {"name": "endurance", "drive_power_limit_w": 32000},
+               "track": {"boundary_csv": "x.csv", "safety_margin_m": 0.15, "sample_step_m": 1.0},
+               "racing_line": {"mode": "minimum_curvature", "curvature_max_iterations": 10000},
+               "qss": {"ggv_csv": "g.csv", "speeds_mps": [5.0]}, "transient": {"lookahead_m": 5.0},
+               "output": {"directory": "results"}}
+    c = bobsim_lap.lap_config(default, Path("/v.yml"), Path("/o/b.csv"), Path("/o"), Path("/g"), "centerline", 6)
+    assert c["event"] == {"name": "autocross"} and c["model_dof"] == 6 and c["vehicle"] == str(Path("/v.yml"))
+    assert c["track"] == {"boundary_csv": str(Path("/o/b.csv")), "safety_margin_m": 0.15, "sample_step_m": 0.5}
+    assert c["racing_line"]["mode"] == "centerline" and c["racing_line"]["curvature_max_iterations"] == 10000
+    assert c["qss"]["speeds_mps"] == [5.0] and c["qss"]["ggv_csv"] == str(Path("/g") / "ggv_{model_dof}dof.csv")
+    assert c["transient"] == {"lookahead_m": 5.0} and default["event"]["drive_power_limit_w"] == 32000
+
+
+# Scoring: the reference model of course.lua
+
+
+LUA = paths.BEAMNG / "lua" / "ge" / "extensions" / "lhr_orion" / "course.lua"
+
+
+def test_the_extension_defaults_match_the_model_and_place_sends_the_model_rules():
+    text = LUA.read_text(encoding="utf-8")
+    assert f"local HIT_MOVE_M = {score.HIT_MOVE_M}" in text
+    assert f"local HIT_TILT_COS = math.cos(math.rad({score.HIT_TILT_DEG:g}))" in text
+    assert f"local SETTLE_S = {score.SETTLE_S}" in text
+    assert "setRules(0.1, 30.0, 2.0)" in place.rules_code()
+    game = FakeBackend()
+    place.place(game, Course("c", "", [Cone("blue", 0.0, 0.0)], Pose(-5.0, 0.0, 0.0, REAR_AXLE)),
+                areas.Placement(0.0, 0.0, 0.0, 3.0, True, 0), 0.0)
+    assert ".setRules(" in game.codes[1]
+
+
+def test_the_extension_formats_the_screen_text_as_the_model_does():
+    text = LUA.read_text(encoding="utf-8")
+    for fmt in ('"Cones hit: %d"', '"Lap: %.2f s"', '"Last: %.2f s, %d cones"', '"Best: %.2f s"', '"  |  "'):
+        assert fmt in text
+
+
+@pytest.mark.parametrize("now, up_z, hit", [
+    ((0.0, 0.0, 0.16), 1.0, False),               # at rest
+    ((0.09, 0.0, 0.16), 1.0, False),              # a nudge under 0.1 m
+    ((0.11, 0.0, 0.16), 1.0, True),               # moved out of its spot
+    ((0.0, 0.0, 0.16), math.cos(math.radians(29)), False),
+    ((0.0, 0.0, 0.16), math.cos(math.radians(31)), True),   # tipped
+    (None, 1.0, True),                            # gone
+])
+def test_a_cone_is_hit_when_it_moves_tips_or_goes(now, up_z, hit):
+    assert score.is_hit((0.0, 0.0, 0.16), now, up_z) is hit
+
+
+def gate_score():
+    return score.Score(score.Gate(10.0, -3.0, 10.0, 3.0, 1.0, 0.0))
+
+
+def test_a_lap_runs_between_forward_crossings_and_keeps_its_hits():
+    s = gate_score()
+    for x in (8.0, 9.0, 11.0):                    # first crossing starts the clock
+        s.step(1.0, x, 0.0)
+    assert s.lap_start == 3.0 and s.laps == []
+    s.step(10.0, 40.0, 0.0, new_hits=2)           # away round the course
+    s.step(10.0, 9.0, 0.0)                         # back before the line
+    s.step(1.0, 10.5, 0.0)                         # second crossing ends the lap
+    assert s.laps == [{"t": 21.0, "hits": 2}]
+    assert s.text() == "Cones hit: 2  |  Lap: 0.00 s  |  Last: 21.00 s, 2 cones  |  Best: 21.00 s"
+
+
+def test_crossing_backward_or_beside_the_gate_is_not_a_lap():
+    s = gate_score()
+    for x in (12.0, 11.0, 9.0, 8.0):              # backward
+        s.step(1.0, x, 0.0)
+    assert s.lap_start is None
+    for x in (9.0, 11.0):                          # forward, but 6 m to the side of the 6 m gate
+        s.step(1.0, x, 7.0)
+    assert s.lap_start is None and s.text() == "Cones hit: 0"
+
+
+# Fallback line
+
+
+def test_the_fallback_line_stays_inside_every_gate():
+    pairs = line.gates(load_course(WORLDS / "amz_fsg.sdf"))
+    xy = line.fallback_xy(pairs)
+    right, across = pairs[:, 2:], pairs[:, :2] - pairs[:, 2:]
+    width = np.hypot(*across.T)
+    along = ((xy - right) * across).sum(axis=1) / width
+    assert np.all(along >= np.minimum(line.EDGE_M, width / 2) - 1e-6)
+    assert np.all(along <= np.maximum(width - line.EDGE_M, width / 2) + 1e-6)
+    centre = (pairs[:, :2] + right) / 2
+    assert np.abs(line.curvature(xy)).sum() < np.abs(line.curvature(centre)).sum()
+
+
+def test_curvature_of_a_circle_is_one_over_its_radius():
+    t = np.linspace(0, 2 * math.pi, 200, endpoint=False)
+    k = line.curvature(np.column_stack([5 * np.cos(t), 5 * np.sin(t)]))
+    assert np.allclose(k, 0.2, rtol=1e-3)
+
+
+def test_the_speed_profile_holds_the_grip_and_the_acceleration_limits():
+    t = np.linspace(0, 2 * math.pi, 400, endpoint=False)
+    stadium = np.column_stack([np.where(np.cos(t) > 0, 60, -60) + 10 * np.cos(t), 10 * np.sin(t)])
+    xy = line._resample(stadium, 1.0)
+    v = line.speed_profile(xy, ay_max=10.0, ax_max=5.0, brake_max=8.0, v_max=40.0)
+    k = np.abs(line.curvature(xy))
+    assert np.all(v <= np.sqrt(10.0 / np.maximum(k, 1e-9)) + 1e-6) and v.max() <= 40.0
+    ds = np.hypot(*(np.roll(xy, -1, axis=0) - xy).T)
+    dv2 = np.roll(v, -1) ** 2 - v ** 2
+    assert np.all(dv2 <= 2 * 5.0 * ds + 1e-6) and np.all(-dv2 <= 2 * 8.0 * ds + 1e-6)
+
+
+def test_a_line_file_round_trips_and_gives_its_lap_time(tmp_path):
+    xy = np.array([[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]])
+    rows = line.line_rows(xy, np.full(4, 5.0))
+    path = line.write_line_csv(rows, tmp_path / "l.csv")
+    assert path.read_text(encoding="utf-8").splitlines()[0] == ",".join(line.LINE_COLUMNS)
+    back = line.read_line(path)
+    assert np.allclose(back[:, :2], xy) and line.lap_time(back) == pytest.approx(8.0)
+
+
+# AI line in the CLI
+
+
+def test_the_ai_line_needs_the_quick_config():
+    assert cli.parse_args([str(COTA), "--ai-line", "fallback"]).config == "quick"
+    assert cli.parse_args([str(COTA)]).config == "base"
+    with pytest.raises(SystemExit):
+        cli.parse_args([str(COTA), "--ai-line", "fallback", "--config", "base"])
+
+
+def test_a_missing_bobsim_line_names_the_command_that_makes_it(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    code, _ = run([str(COTA), "--ai-line", "bobsim", "--dry-run"])
+    assert code == 2 and "beamng.course.bobsim_lap" in capsys.readouterr().err
+
+
+class LapGame(FakeBackend):
+    """Answers the AI run: two laps after three polls."""
+
+    def __init__(self):
+        super().__init__(steps_per_second=100)
+        self.polls = 0
+
+    def _ge(self, code):
+        if ".stats(false)" in code:
+            self.polls += 1
+            laps = [{"t": 30.5, "hits": 1}, {"t": 29.9, "hits": 0}] if self.polls >= 3 else []
+            return json.dumps({"laps": laps, "hits": 1, "text": "Cones hit: 1"})
+        return super()._ge(code)
+
+
+def test_the_ai_drives_the_fallback_line_until_the_laps_are_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    game = LapGame()
+    code, text = run([str(COTA), "--level", "hirochi_raceway", "--area", "drag_block", "--clearance", "1",
+                      "--backend", "beamngpy", "--ai-line", "fallback", "--laps", "2", "--speed-scale", "0.8"],
+                     factory=lambda args: game)
+    data = json.loads(text)
+    assert code == 0 and game.prepared[2] == "quick" and (tmp_path / COTA.stem / "fallback_line.csv").is_file()
+    ai = data["ai_line"]
+    assert ai["laps"] == [{"t": 30.5, "hits": 1}, {"t": 29.9, "hits": 0}] and ai["waited_s"] == 3.0
+    assert ai["speed_scale"] == 0.8 and ai["line_lap_time_s"] > 0
+    drive = [c for c in game.codes if "driveUsingPath" in c]
+    assert len(drive) == 1 and "noOfLaps = 2" in drive[0] and "queueLuaCommand" in drive[0]
+    assert ".reset()" in game.codes[game.codes.index(drive[0]) - 1]
+    assert "ai.setMode('disabled')" in game.codes[-1]

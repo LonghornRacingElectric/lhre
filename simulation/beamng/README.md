@@ -798,6 +798,100 @@ stock `cones` (`--cone-model cones`). The game engine extension
 course or `--clear` deletes them. `--measure-s` reports the frame rate,
 the simulated time against real time, and how far the cones moved.
 
+The extension also scores the run and shows it at the top left of the
+screen:
+
+- A cone counts as hit once it moves more than 0.1 m from where it
+  settled or tips more than 30 deg, as an FSAE cone down or out. Each
+  cone counts once.
+- A lap runs from one forward crossing of the start gate to the next. The
+  gate lies between the big orange cones, or at the car's nose when the
+  course has none. The times are simulated time.
+- `python -m beamng.course --reset` puts every cone back and sets the hits
+  and the times to 0. In the game console, `extensions.lhr__orion_course.reset()`
+  does the same.
+
+[`course/score.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/beamng/course/score.py)
+is the reference model of these rules, and the tests check it. The command
+sends its numbers to the extension, so both use the same limits.
+
+### Drive a course in your own game
+
+1. Build the mod from this branch into your user folder, as in
+   [Generate the mod](#generate-the-mod). The course extension comes with
+   it.
+2. Turn on the MCP server once: start the game with
+   `BeamNG.drive.exe -lua "settings.setValue('enableMcp', true)"`. The
+   setting stays on (see [Control the game from scripts](#control-the-game-from-scripts)).
+3. Start the game as usual. Then, from `simulation/`, run:
+
+   ```bash
+   python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+       --level hirochi_raceway --area paddock
+   ```
+
+   The command loads Hirochi Raceway, spawns Orion in the base config,
+   places the 186 cones and puts the car at the start. This takes about
+   1 min. For the COTA course, use
+   `beamng/course/data/cota_lot_e_2026_12_08.yaml --area drag_block --clearance 1`.
+4. Arm the car: wait 8 s for the HVC boot, press Ctrl+F6 (TS on), wait
+   5 s for the precharge, then press Ctrl+F7 (RTD) with the throttle
+   released. To skip the sequence, add `--config quick` in step 3.
+5. Drive. Use `--reset` between runs and `--clear` at the end.
+
+We checked steps 3 to 5 on BeamNG.drive 0.40.6 with scripted inputs and
+the game's AI, not with a wheel. The car rendered, the RTD sequence went
+to drive, and 0.3 throttle gave 2.3 m/s in 2 s.
+
+### Knocked cones
+
+On BeamNG.drive on 2026-12-11, the AI drove Orion along the blue cone
+line of FSG at 9.9 m/s. It hit 9 cones. They tipped and slid, and one
+slid 27 m. The car did not snag or lift: its ref node stayed within
+0.153 m of the ground and it did not roll. The game logged no instability.
+`--reset` put the cones back within 2 mm.
+
+### AI line following
+
+The game's AI can drive a line with a speed profile. `--ai-line` takes:
+
+- `bobsim`: the line and speeds from BobSim's lap sim. Make them first in
+  the simulation container:
+  `docker compose run --rm -T sim python -m beamng.course.bobsim_lap <course> --scenario qss`.
+  It writes `out/beamng/course/<course>/` with the gates (`boundary.csv`),
+  the lap config, `qss_lap.csv`, `summary.json` and `identity.json`.
+- `fallback`: a minimum-curvature line through the gates and a
+  point-mass speed profile (1.2 g lateral, 0.8 g drive, 1.2 g braking,
+  30 m/s), made on the host. It needs no BobSim.
+- A CSV path with the columns of BobSim's `qss_lap.csv`.
+
+```bash
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --ai-line fallback --laps 3
+```
+
+The command calls the AI's `ai.driveUsingPath` in the vehicle Lua. That is
+what BeamNGpy's `ai.set_line` calls on BeamNG.tech, so the same code runs
+on both games. The AI sends its inputs with the filter `FILTER_AI`, a
+string, and the drive logger stopped the vehicle Lua on it. The logger
+now writes -1 for it. `--ai-line` needs `--config quick`: the game resets the car
+when the AI puts it on the line, and the base config then waits for the
+RTD sequence again. `--speed-scale` multiplies the speeds. The output
+gives the line's own lap time and the game's lap times and hits.
+
+First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
+`cee27a77`:
+
+- BobSim's QSS lap is 15.6 s on FSG (302 m) and 19.6 s on COTA (395 m).
+  Its transient lap did not converge. Treat these as invalid for now:
+  the aero map clamps at its corner for our car (see
+  [BobSim](../docs/bobsim.md)).
+- On BeamNG.drive, the AI on BobSim's FSG line at full speed reached
+  21.9 m/s, hit 13 cones, had 1 instability event and finished no lap in
+  150 s. Try `--speed-scale` or the fallback line next.
+- The fallback line gives 26.3 s on FSG and 33.5 s on COTA. We did not
+  run it in the game yet.
+
 | Area on `hirochi_raceway` | Size | Surface | Fits at 3 m clearance |
 | ------------------------- | ---- | ------- | --------------------- |
 | `paddock`: concrete paddock east of the pit lane | 10,800 m2 in a 158 m x 115 m box. 7,600 m2 is 3 m clear | z 24.99 m to 25.10 m, slope 0.2 % | FSG (186 cones), FSI |
