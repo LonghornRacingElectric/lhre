@@ -1176,10 +1176,30 @@ cones also need their shapes in the mod: run
 exist before the capture. The car's GPS antenna position is not known, so
 the tool puts the ref node on the GPS path.
 
-The car's pose at the window start comes out within a few centimetres of
-the prediction. The settle shows in the step where it starts, so the
-window time of the placement is known to within half a step (5 ms). The
-run's JSON gives the error (`start_error_m`).
+The settle shows in the step where it starts, so the window time of the
+placement is known to within half a step (5 ms). The run's JSON gives how
+far the car's pose at window time 0 was from the prediction
+(`start_error_m`).
+
+The session 93 videos of 2026-12-12 (runs `r14_capture`, the r14 car with
+the 6.0 N m motor friction, the Drive day 12/08 config, windows with
+`prepare --decel-per-psi 0.0215 --model-brake-decel 25.3 --regen`, the
+orange d93 cones of the unreviewed cone map file):
+
+| Window | Video frames | Start error (m) | Heading error (deg) | Cones hit |
+| --- | ---: | ---: | ---: | ---: |
+| w0174.62 | 304 | 0.006 | -0.004 | 1 |
+| w0127.74 | 242 | 0.019 | -0.002 | 4 |
+| w0162.04 | 333 | 0.018 | -0.005 | 7 |
+
+- The frames matched the run's positions with an rms error under
+  0.001 m.
+- The placement came 0.0955 s to 0.0975 s before the window start.
+- A run of the same window gives the same path to the last digit. The
+  build without meshes gives the same path as the build with meshes.
+- Each respawn of the car with its meshes took about 0.6 GB of memory that
+  the game did not give back. Run long headless batches on a build with
+  `--no-meshes`, and restart the game when free memory gets low.
 
 `--start state` is the earlier method. The car starts on the real path
 before the window with a start state and a warm-up, as `replay run` does,

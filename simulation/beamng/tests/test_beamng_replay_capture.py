@@ -353,3 +353,12 @@ def test_labeled_video_has_a_band_along_the_bottom_and_the_label_in_its_title(tm
     assert meta == ["title=BeamNG model replay, not real. w1",
                     "comment=Drive day 12/08 config. mod from lhre 0123abcd, run 2026-12-12"]
     assert (tmp_path / "w1.game.tag.camera.csv").exists()
+
+
+def test_model_start_is_the_pose_at_window_time_zero_between_rows():
+    model = {"t_s": np.array([-0.0005, 0.0095, 0.0195]), "x_m": np.array([0.0, 0.1, 0.2]),
+             "y_m": np.array([5.0, 5.0, 5.0]), "heading_rad": np.array([3.1, -3.1, -3.0])}
+    x, y, h = capture.model_start(model)
+    assert (x, y) == pytest.approx((0.005, 5.0))
+    assert math.atan2(math.sin(h), math.cos(h)) == pytest.approx(math.atan2(math.sin(3.1 + 0.05 * (2 * math.pi - 6.2)),
+                                                                             math.cos(3.1 + 0.05 * (2 * math.pi - 6.2))))

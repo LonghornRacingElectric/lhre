@@ -708,9 +708,11 @@ def place_course(backend, course, placement, z, mode, teleport=False):
 
 
 def model_start(model):
-    """The run's level pose at its first row from window time 0: x, y and yaw."""
-    k = int(np.argmax(np.asarray(model["t_s"], float) >= 0.0))
-    return float(model["x_m"][k]), float(model["y_m"][k]), float(model["heading_rad"][k])
+    """The run's level pose at window time 0: x, y and yaw, between the rows on each side of it. The first row of the
+    window comes up to one log step after time 0."""
+    t = np.asarray(model["t_s"], float)
+    h = np.unwrap(np.asarray(model["heading_rad"], float))
+    return tuple(float(np.interp(0.0, t, c)) for c in (model["x_m"], model["y_m"], h))
 
 
 def capture_cold_window(backend, bng, args, rig, georef, course, window, vehicle_colours, stdout, label=None):
