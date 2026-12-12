@@ -473,9 +473,8 @@ end
 -- each hub and tread node of the wheel for one physics step, m dv / dt with dv = w x r about the axle. The forces add to zero on each
 -- wheel, so the hub speed stays. The car must be at rest on its wheels before, as after a teleport. Returns the mean
 -- rear wheel speed in rad/s.
-local function spinWheels(s, dt, vx, vy, r, lx, ly, ux, uy, uz)
+local function spinWheels(s, dt, vx, vy, r, cx, cy, lx, ly, ux, uy, uz)
   local rearSum, rearN = 0, 0
-  local px, py = obj:getPositionXYZ()
   for i = 0, (wheels.wheelCount or 0) - 1 do
     local w = wheels.wheels[i]
     if w and w.node1 and w.node2 and w.nodes then
@@ -487,8 +486,8 @@ local function spinWheels(s, dt, vx, vy, r, lx, ly, ux, uy, uz)
       -- Turn the axle to point to the car's left, so a x up points forward along the wheel.
       if ax * lx + ay * ly < 0 then ax, ay, az = -ax, -ay, -az end
       local fwx, fwy = ay * uz - az * uy, az * ux - ax * uz
-      -- The hub's velocity after the start state: the body velocity plus r x (hub - ref).
-      local hvx, hvy = vx - r * (hy - py), vy + r * (hx - px)
+      -- The hub's velocity after the start state: the body velocity plus r x (hub - centre of mass).
+      local hvx, hvy = vx - r * (hy - cy), vy + r * (hx - cx)
       local forward = hvx * fwx + hvy * fwy
       local rear = w.name and w.name:sub(1, 1) == "R"
       local radius = w.radius or 0.2
@@ -512,26 +511,28 @@ end
 -- The start state: the window's speed, sideslip and yaw rate, set in one physics step as the game's thrusters set
 -- an acceleration, then the wheel spin and the motor speed that go with them. The tire loads and slip forces are
 -- node positions, so they need some simulated time to build. A warm-up or lead-in gives them that time.
--- Sets the body velocity (from the speed and sideslip, in the car's present frame) and the yaw rate in one physics
--- step: a force on every node, m dv / dt, with v = V + w x r about the chassis centre of mass. The game's cluster
--- acceleration reached only 93% of the speed, because it does not move every node.
-local function setBodyMotion(s, dt, fx, fy, lx, ly)
-  local beta = math.rad(s.sideslip_deg or 0)
-  local speed = s.speed_mps or 0
-  local forward, left = speed * math.cos(beta), -speed * math.sin(beta)
-  local wx, wy = forward * fx + left * lx, forward * fy + left * ly
-  local yawRate = s.yaw_rate_radps or 0
+-- The chassis centre of mass in the frame of obj:getNodePosition, which is relative to the car's position. Mix it
+-- with no world position: far from the level origin that breaks the start state.
+local function chassisCentre()
   local cx, cy, mt = 0, 0, 0
   for _, c in ipairs(run.chassis) do
     local pc = obj:getNodePosition(c[1])
     cx, cy, mt = cx + c[2] * pc.x, cy + c[2] * pc.y, mt + c[2]
   end
-  if mt > 0 then
-    cx, cy = cx / mt, cy / mt
-  else
-    local pr = obj:getNodePosition(v.data.refNodes[0].ref)
-    cx, cy = pr.x, pr.y
-  end
+  if mt > 0 then return cx / mt, cy / mt end
+  local pr = obj:getNodePosition(v.data.refNodes[0].ref)
+  return pr.x, pr.y
+end
+
+-- Sets the body velocity (from the speed and sideslip, in the car's present frame) and the yaw rate in one physics
+-- step: a force on every node, m dv / dt, with v = V + w x r about the chassis centre of mass. The game's cluster
+-- acceleration reached only 93% of the speed, because it does not move every node.
+local function setBodyMotion(s, dt, fx, fy, lx, ly, cx, cy)
+  local beta = math.rad(s.sideslip_deg or 0)
+  local speed = s.speed_mps or 0
+  local forward, left = speed * math.cos(beta), -speed * math.sin(beta)
+  local wx, wy = forward * fx + left * lx, forward * fy + left * ly
+  local yawRate = s.yaw_rate_radps or 0
   for cid in pairs(v.data.nodes) do
     local pn, vn = obj:getNodePosition(cid), obj:getNodeVelocityVector(cid)
     local m = obj:getNodeMass(cid)
@@ -544,10 +545,11 @@ end
 local function applyStartState(s, dt, fx, fy, lx, ly, ux, uy, uz)
   local speed = s.speed_mps or 0
   local yawRate = s.yaw_rate_radps or 0
-  local wx, wy = setBodyMotion(s, dt, fx, fy, lx, ly)
+  local cx, cy = chassisCentre()
+  local wx, wy = setBodyMotion(s, dt, fx, fy, lx, ly, cx, cy)
   local rearAV = nil
   if s.wheel_spin ~= false then
-    rearAV = spinWheels(s, dt, wx, wy, yawRate, lx, ly, ux, uy, uz)
+    rearAV = spinWheels(s, dt, wx, wy, yawRate, cx, cy, lx, ly, ux, uy, uz)
     -- The motor's speed is a state of its own. Set it to the rear wheel speed through the gear ratio.
     if rearAV then
       for _, m in ipairs(run.motors or {}) do

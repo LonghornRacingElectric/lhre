@@ -176,3 +176,9 @@ def test_ground_heights_code_asks_the_game_for_each_point():
 def test_load_georeference_reads_the_cota_block():
     g = capture.load_georeference(paths.BEAMNG / "course" / "data" / "cota_lot_e_2026_12_08.yaml")
     assert g == {"origin_lat_deg": 30.1391189, "origin_lon_deg": -97.6345131, "x_axis_bearing_deg": 179.68}
+
+
+def test_compose_video_needs_a_frame_at_window_time_zero(tmp_path):
+    with pytest.raises(ValueError, match="window time 0"):
+        capture.compose_video([], np.arange(5) / 100 - 0.5, 1.0, tmp_path, np.zeros((2, 3)), tmp_path / "v.mp4", 52.0,
+                              run_encoder=lambda cmd: None)

@@ -248,6 +248,8 @@ def compose_video(rows, window_t, t_end, frames_dir, path_xyz, out_mp4, fov_deg,
 
     frames_dir = Path(frames_dir)
     picks = output_frames(window_t, t_end)
+    if not picks:
+        raise ValueError("no captured frame is at window time 0: the run may have ended before the window start")
     for j, k in enumerate(picks):
         r = rows[k]
         img = Image.open(frames_dir / f"f_{k:05d}.png").convert("RGB")

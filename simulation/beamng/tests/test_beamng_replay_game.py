@@ -124,7 +124,13 @@ def test_lua_has_the_start_state_and_the_warmup():
     lua = MANEUVER_LUA.read_text(encoding="utf-8")
     for key in ("setBodyMotion", "spinWheels", "w.treadNodes", "applyForceVector", "getNodeMass", "outputAV1",
                 "cumulativeGearRatio", 'enterPhase("lead_in")', "leadInCommand", "loadLeadIn", "params.lead_in.csv",
-                "if not run.leadRef then return st, stf, th, thf, br end", "run.injectAt", "li.throttle_floor"):
+                "if not run.leadRef then return st, stf, th, thf, br end", "run.injectAt", "li.throttle_floor",
+                "chassisCentre()"):
+        assert key in lua, key
+    # Node positions are relative to the car. A world position in the same sum breaks far from the level origin.
+    start = lua.index("local function spinWheels")
+    assert "getPositionXYZ" not in lua[start:lua.index("local function leadInCommand")]
+    for key in ():
         assert key in lua, key
 
 
