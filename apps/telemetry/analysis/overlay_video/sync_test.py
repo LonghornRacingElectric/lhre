@@ -1,0 +1,122 @@
+"""Sync math on synthetic signals with a known offset."""
+
+import unittest
+
+import numpy as np
+
+from overlay_video import sync
+
+T0 = 1796750894.5          # packet-clock time of clip t = 0
+GPSU_ERROR = 1.25          # GoPro GPS time was 1.26 s off the car's clock on 12/08/2026
+
+
+def synthetic_drive(seconds=200.0, seed=3):
+    """A car path with changing curvature: (t, x, y, speed, yaw rate), 200 Hz."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(0, seconds, 0.005)
+    phases = rng.uniform(0, 2 * np.pi, 3)
+    r = 0.5 * np.sin(0.31 * t + phases[0]) + 0.3 * np.sin(0.83 * t + phases[1])
+    v = 10 + 3 * np.sin(0.07 * t + phases[2])
+    heading = np.cumsum(r) * 0.005
+    x = np.cumsum(v * np.cos(heading)) * 0.005
+    y = np.cumsum(v * np.sin(heading)) * 0.005
+    return t, x, y, v, r
+
+
+def to_latlon(x, y, lat0=30.139, lon0=-97.634):
+    lat = lat0 + np.degrees(y / sync.EARTH_R_M)
+    lon = lon0 + np.degrees(x / (sync.EARTH_R_M * np.cos(np.radians(lat0))))
+    return lat, lon
+
+
+def rotation(seed=1):
+    q, _ = np.linalg.qr(np.random.default_rng(seed).normal(size=(3, 3)))
+    return q if np.linalg.det(q) > 0 else -q
+
+
+class SyncMathTest(unittest.TestCase):
+    def test_gpsu_offset(self):
+        t = np.arange(10.0)
+        t0, spread = sync.clip_t0_from_gpsu(t, t + 100.0 + np.r_[0.0, 0.05, -0.05, 0, 0, 0, 0, 0, 0, 0])
+        self.assertAlmostEqual(t0, 100.0)
+        self.assertLess(spread, 0.11)
+        with self.assertRaises(ValueError):
+            sync.clip_t0_from_gpsu([], [])
+
+    def test_smoothing_does_not_shift(self):
+        x = np.zeros(101)
+        x[50] = 1.0
+        for n in (4, 5, 8):
+            y = sync.smooth(x, n)
+            self.assertEqual(int(np.argmax(y)), 50, n)
+            self.assertAlmostEqual(float(y.sum()), 1.0, places=9)
+
+    def test_xcorr_finds_a_known_lag(self):
+        t = np.arange(0, 60, 0.01)
+        sig = np.sin(1.3 * t) + 0.5 * np.sin(3.1 * t + 1)
+        lag, peak, _ = sync.xcorr_lag(t, sig, t, np.interp(t - 0.37, t, sig), np.arange(-1, 1.0001, 0.01))
+        self.assertAlmostEqual(lag, 0.37, places=6)
+        self.assertGreater(peak, 0.999)
+
+    def test_vertical_rate_in_a_tilted_frame(self):
+        R = rotation()
+        r = np.sin(np.linspace(0, 10, 500))
+        gyro = (R @ np.c_[0.1 * r, -0.2 * r, r].T).T          # roll and pitch leak in, yaw dominates
+        accel = (R @ np.c_[np.zeros(500), np.zeros(500), np.full(500, 9.81)].T).T
+        np.testing.assert_allclose(sync.vertical_rate(gyro, accel), r, atol=1e-9)
+
+    def test_course_rate_on_a_circle(self):
+        t = np.arange(0, 30, 0.05)
+        ang = 0.5 * t                                          # 10 m/s on a 20 m circle, CCW
+        lat, lon = to_latlon(20 * np.cos(ang), 20 * np.sin(ang))
+        g, rate, v = sync.course_rate(t, lat, lon)
+        mid = (g > 3) & (g < 27)
+        np.testing.assert_allclose(rate[mid], 0.5, atol=0.01)
+        np.testing.assert_allclose(v[mid], 10.0, atol=0.2)
+
+
+class FullSyncTest(unittest.TestCase):
+    def test_recovers_the_offset(self):
+        t, x, y, v, r = synthetic_drive()
+        # Telemetry: 20 Hz on the packet clock.
+        k = slice(None, None, 10)
+        lat, lon = to_latlon(x[k], y[k])
+        tel = {"t_logger_s": t[k] + T0, "lat": lat, "lon": lon, "speed_mps": v[k]}
+        # GoPro: GPS5 at 10 Hz with 0.25 s of latency, IMU at 200 Hz in a tilted frame.
+        R = rotation(2)
+        g5 = slice(None, None, 20)
+        lag = 0.25
+        lat5, lon5 = to_latlon(np.interp(t - lag, t, x), np.interp(t - lag, t, y))
+        v5 = np.interp(t - lag, t, v)
+        zero = np.zeros(len(t))
+        gp = {
+            "GPS5_t": t[g5], "GPS5": np.c_[lat5[g5], lon5[g5], zero[g5], v5[g5], v5[g5]],
+            "GYRO_t": t, "GYRO": (R @ np.c_[zero, zero, r].T).T,
+            "ACCL_t": t, "ACCL": (R @ np.c_[zero, v * r, np.full(len(t), 9.81)].T).T,
+            "GPSU_t": np.arange(0, 200.0), "GPSU_utc": np.arange(0, 200.0) + T0 + GPSU_ERROR,
+        }
+        res = sync.sync(gp, tel, window=(10, 190))
+        self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
+        self.assertAlmostEqual(res["gpsu_minus_logger_s"], GPSU_ERROR, delta=0.02)
+        self.assertTrue(res["ok"], res["checks"])
+        self.assertEqual(res["yaw_sign"], 1.0)
+
+    def test_flipped_gyro_is_detected(self):
+        t, x, y, v, r = synthetic_drive(seed=5)
+        k = slice(None, None, 10)
+        lat, lon = to_latlon(x[k], y[k])
+        tel = {"t_logger_s": t[k] + T0, "lat": lat, "lon": lon, "speed_mps": v[k]}
+        zero = np.zeros(len(t))
+        lat5, lon5 = to_latlon(x, y)
+        g5 = slice(None, None, 20)
+        gp = {"GPS5_t": t[g5], "GPS5": np.c_[lat5[g5], lon5[g5], zero[g5], v[g5], v[g5]],
+              "GYRO_t": t, "GYRO": np.c_[zero, zero, -r],          # left-handed or upside down
+              "ACCL_t": t, "ACCL": np.c_[zero, zero, np.full(len(t), 9.81)],
+              "GPSU_t": np.arange(0, 200.0), "GPSU_utc": np.arange(0, 200.0) + T0 + 0.5}
+        res = sync.sync(gp, tel, window=(10, 190))
+        self.assertEqual(res["yaw_sign"], -1.0)
+        self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
+
+
+if __name__ == "__main__":
+    unittest.main()

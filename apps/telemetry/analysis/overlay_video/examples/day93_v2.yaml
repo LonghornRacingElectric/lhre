@@ -1,0 +1,101 @@
+# Overlay config for the 12/08/2026 COTA steering video (v2): drive day 93,
+# GoPro GX010162.MP4, clip 140 to 230 s. Copy it into your work folder,
+# outside the repo, and edit the paths. Relative paths start at this file.
+
+video:
+  path: GX010162.MP4          # GoPro clip (keep it out of git)
+  start_s: 140                # clip time of the first frame
+  duration_s: 90
+  fps: 30000/1001             # half of the GoPro's 59.94 fps
+  size: [1920, 1080]
+
+inputs:
+  telemetry_csv: day93.csv    # python -m overlay_video.export sql --day 93
+  gopro_npz: work/gopro.npz   # python -m overlay_video.gopro GX010162.MP4 --out work
+  sync_json: work/sync.json   # python -m overlay_video.sync work/gopro.npz day93.csv --out work/sync.json
+  # clip_t0_logger_s: 1796750894.515   # instead of sync_json
+
+clock:                        # the clock shows packet time (car GPS time within 0.03 s)
+  utc_offset_h: -6
+  label: CST
+
+steering:
+  theta0_deg: 246.2           # orion_steering zero, fitted on day 93
+  yaw_model:                  # reference trace from the GoPro gyro (no-slip model)
+    ratio: 4.76               # column deg per road-wheel deg, fitted on day 93
+    understeer_deg_per_g: 2.35
+    lag_s: 0.075
+    min_speed_mps: 6
+    lock_deg: 122
+
+outputs:
+  full: {path: out/orion_steer_unwrap_day93_v2.mp4}
+  small: {path: out/orion_steer_unwrap_day93_v2_small.mp4, max_mb: 30}
+
+# Panels draw in this order. pos is the top-left pixel. A negative x or y
+# counts from the right or bottom edge to the panel's far side.
+panels:
+  - type: strip
+    pos: [20, 20]
+    size: [720, 430]
+    window_s: 6
+    title: "Steering column angle (deg, + = left)"
+    rows:
+      - height: 206
+        range: [-135, 135]
+        ticks: [-100, -50, 0, 50, 100]
+        ref_lines:
+          - {value: 131.07, label: "int16 wrap ±131.07"}
+          - {value: -131.07}
+        series:
+          - {channel: steer_col_angle, style: dots, color: "#afafaf", label: raw logged, x_where: steer_clamp}
+          - {channel: steer_yaw_model_deg, style: line, color: "#f47230", width: 2, label: yaw model}
+          - {channel: steer_column_deg, style: line, color: "#257de0", width: 3, label: unwrapped}
+      - height: 56
+        range: [0, 100]
+        label: throttle %
+        series:
+          - {channel: throttle_pct, style: fill, color: "#0aac23"}
+      - height: 56
+        range: [0, 1000]
+        label: brake F psi
+        series:
+          - {channel: brake_front_psi, style: fill, color: "#eb6263"}
+
+  - type: map
+    pos: [-20, 20]
+    size: [520, 300]
+    title: GPS, north up
+    trail_s: 8
+    scale_m: 50
+    tracks:
+      - {source: telemetry, color: "#257de0", width: 3, label: car telemetry GPS}
+      - {source: gopro, color: "#f47230", width: 2, label: GoPro GPS}
+
+  - type: bars
+    pos: [20, -216]
+    size: [400, 190]
+    bars:
+      - {label: Throttle, channel: throttle_pct, range: [0, 100], color: "#0aac23", format: "{:5.0f} %"}
+      - {label: Brake front, channel: brake_front_psi, range: [0, 1000], color: "#eb6263", format: "{:5.0f} psi"}
+      - {label: Brake rear, channel: brake_rear_psi, range: [0, 1000], color: "#aa3c3e", format: "{:5.0f} psi"}
+    readouts:
+      - {label: Motor torque, channel: motor_torque_nm, format: "{:+6.0f} Nm"}
+    caption: "bar scales: throttle 0-100 % pedal, brake 0-1000 psi"
+
+  - type: text
+    pos: [20, -20]
+    size: [400, 186]
+    lines:
+      - {text: "Orion, 12/08/2026 COTA, drive day 93", font: semibold, size: 16, advance: 26}
+      - {text: "{clock:%H:%M:%S}.{clock_ds}  {clock_label}", font: mono_bold, size: 34, advance: 46}
+      - {text: "{speed_kmh:5.1f} km/h", font: mono_bold, size: 34, advance: 52}
+      - {text: "logged now: {steer_logged}", font: mono, size: 15, color: "#a0a0a0", advance: 23}
+      - {text: "clip {clip_t:6.2f} s   zero: logged {steer_zero_logged:.1f}°", font: mono, size: 15, color: "#a0a0a0"}
+
+  - type: wheel
+    pos: [-20, -20]
+    size: [330, 400]
+    channel: steer_column_deg
+    title: Unwrapped, zeroed column angle
+    note: "+ = left (CCW), 0 = straight ahead"
