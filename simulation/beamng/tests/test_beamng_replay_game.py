@@ -228,12 +228,35 @@ def test_run_windows_uploads_the_inputs_and_the_reference_and_keeps_going_after_
     assert backend.files[params["playback"]["csv"]].splitlines()[1].startswith("8.4")
 
 
-def test_brake_dead_zone_and_regen_add_only_when_the_car_brakes():
-    pedal = core.brake_pedal([0.0, 3.0, 100.0, 100.0], 0.02, 20.0, dead_zone=0.03, extra_decel=[0.0, 0.0, 0.0, 1.0])
-    assert pedal == pytest.approx([0.0, 0.0, 0.03 + 0.1, 0.03 + 0.15])
-    assert core.brake_pedal([0.0], 0.02, 20.0, dead_zone=0.03, extra_decel=[2.0])[0] == pytest.approx(0.13)
-    assert core.brake_pedal([5000.0], 0.02, 20.0, dead_zone=0.03)[0] == 1.0
+def test_brake_pedal_ignores_pressure_noise_and_adds_the_regeneration():
+    pedal = core.brake_pedal([0.0, 3.0, 100.0, 100.0], 0.02, 20.0, extra_decel=[0.0, 0.0, 0.0, 1.0])
+    assert pedal == pytest.approx([0.0, 0.0, 0.1, 0.15])
+    assert core.brake_pedal([0.0], 0.02, 20.0, extra_decel=[2.0])[0] == pytest.approx(0.1)
+    assert core.brake_pedal([5000.0], 0.02, 20.0)[0] == 1.0
     assert core.regen_decel([-10.0, 5.0], 4.0, 0.2, 400.0) == pytest.approx([0.5, 0.0])
+
+
+def test_prepare_takes_the_measured_model_braking_and_pads_the_windows(tmp_path):
+    t = np.arange(0.0, 30.0, 0.04)
+    n = len(t)
+    table = tmp_path / "table.csv"
+    cols = {"t_s": t, "speed_mps": np.full(n, 10.0), "yaw_rate_radps": np.where((t > 12) & (t < 13), 1.5, 0.0),
+            "ay_mps2": np.zeros(n), "handwheel_deg": np.zeros(n), "motor_torque_nm": np.full(n, -10.0),
+            "brake_pressure_psi": np.full(n, 100.0), "motor_rpm": np.full(n, 1500.0),
+            "sideslip_deg": np.where((t > 12) & (t < 13), 15.0, 0.0)}
+    table.write_text(",".join(cols) + "\n" + "\n".join(",".join(f"{cols[k][i]:.4f}" for k in cols)
+                                                       for i in range(n)) + "\n", encoding="utf-8")
+    const = {"lock_deg": 120.0, "final_drive": 4.0, "wheel_radius_m": 0.2, "deadzone": [0.09, 0.74],
+             "pedal_map": [0.0, 1.0], "exponent": 1.0, "torque_curve": [[0, 200], [6000, 200]],
+             "full_pedal_decel": 28.0, "mass_kg": 400.0}
+    meta = cli.prepare(table, tmp_path / "out", const=const, decel_per_psi=0.02, model_brake_decel=25.0,
+                       regen=True, pad_s=2.0)
+    assert meta["constants"]["full_pedal_decel"] == 25.0 and const["full_pedal_decel"] == 28.0
+    w = meta["windows"][0]
+    log = (tmp_path / "out" / f"{w['name']}.log.csv").read_text(encoding="utf-8").splitlines()
+    assert float(log[1].split(",")[0]) == pytest.approx(w["start"] - 2.0, abs=0.04)
+    # 100 psi at 0.02 plus 0.5 m/s^2 of regeneration, over 25 m/s^2 per unit of brake input.
+    assert float(log[1].split(",")[5]) == pytest.approx((2.0 + 0.5) / 25.0, abs=1e-4)
 
 
 def test_throttle_floor_is_inside_the_vcu_dead_zone():

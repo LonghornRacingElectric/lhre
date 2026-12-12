@@ -41,17 +41,14 @@ def travel_for_torque(torque_nm, map_nm, deadzone, pedal_map, exponent):
     return np.where(frac > 0, lo + x * (hi - lo), 0.0)
 
 
-def brake_pedal(pressure_psi, decel_per_psi, full_pedal_decel, dead_zone=0.0, min_psi=5.0, extra_decel=0.0):
+def brake_pedal(pressure_psi, decel_per_psi, full_pedal_decel, min_psi=5.0, extra_decel=0.0):
     """The game's brake input for a line pressure: the car's measured deceleration per psi over the model's
-    deceleration at full pedal, without lock.
-
-    dead_zone is the model's brake input that gives no deceleration yet. It is added only when the car brakes: from
-    min_psi, or when extra_decel (for example the car's regeneration, in m/s^2) is above zero.
-    """
+    deceleration at full pedal, without lock. Pressure below min_psi counts as none. extra_decel (for example the
+    car's regeneration, in m/s^2) adds to the pressure's deceleration."""
     psi = np.maximum(np.asarray(pressure_psi, float), 0.0)
     extra = np.maximum(np.asarray(extra_decel, float), 0.0)
     want = np.where(psi >= min_psi, psi, 0.0) * decel_per_psi + extra
-    return np.clip(np.where(want > 0, dead_zone + want / full_pedal_decel, 0.0), 0.0, 1.0)
+    return np.clip(want / full_pedal_decel, 0.0, 1.0)
 
 
 def regen_decel(torque_nm, final_drive, wheel_radius_m, mass_kg):

@@ -62,7 +62,7 @@ def model_constants():
     }
 
 
-def inputs(table, const, decel_per_psi, dead_zone=0.0, regen=False):
+def inputs(table, const, decel_per_psi, regen=False):
     """The game inputs for each row: steering, throttle and brake. regen asks for the car's negative motor torque
     through the brake."""
     rpm, tq = np.array(const["torque_curve"]).T
@@ -74,7 +74,7 @@ def inputs(table, const, decel_per_psi, dead_zone=0.0, regen=False):
         "throttle": core.travel_for_torque(table["motor_torque_nm"], map_nm, const["deadzone"], const["pedal_map"],
                                            const["exponent"]),
         "brake": core.brake_pedal(table["brake_pressure_psi"], decel_per_psi, const["full_pedal_decel"],
-                                  dead_zone=dead_zone, extra_decel=extra),
+                                  extra_decel=extra),
     }
 
 
@@ -88,10 +88,12 @@ def write_window_log(path, table, inp, start, end, pad=0.5):
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECEL_PER_PSI, const=None, dead_zone=0.0,
-            regen=False, pad_s=0.5):
+def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECEL_PER_PSI, const=None,
+            model_brake_decel=None, regen=False, pad_s=0.5):
     table = read_table(table_path)
-    const = const or model_constants()
+    const = dict(const or model_constants())
+    if model_brake_decel:
+        const["full_pedal_decel"] = model_brake_decel
     table["rear_slip"] = core.rear_slip_ratio(table["motor_rpm"], table["speed_mps"], const["final_drive"],
                                               const["wheel_radius_m"])
     if events_path:
@@ -99,7 +101,7 @@ def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECE
     else:
         events = core.detect_events(table["t_s"], table["sideslip_deg"], table["speed_mps"], threshold=threshold)
     windows = core.pick_windows(table["t_s"], table["yaw_rate_radps"], table["handwheel_deg"], events)
-    inp = inputs(table, const, decel_per_psi, dead_zone, regen)
+    inp = inputs(table, const, decel_per_psi, regen)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     for w in windows:
@@ -110,7 +112,7 @@ def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECE
             zip(table["t_s"], table["speed_mps"], table["yaw_rate_radps"], table["sideslip_deg"], table["rear_slip"],
                 strict=True)]
     (out / "reference.csv").write_text("\n".join(ref) + "\n", encoding="utf-8", newline="\n")
-    meta = {"table": str(table_path), "decel_per_psi": decel_per_psi, "brake_dead_zone": dead_zone, "regen": regen,
+    meta = {"table": str(table_path), "decel_per_psi": decel_per_psi, "regen": regen,
             "pad_s": pad_s, "constants": const, "events": events, "windows": windows}
     (out / "windows.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
     return meta
@@ -224,8 +226,8 @@ def main(argv=None, stdout=None):
     pp.add_argument("--events", type=Path, help="JSON list of slides ({t0, dur}) instead of the sideslip detection")
     pp.add_argument("--threshold-deg", type=float, default=8.0, help="sideslip that marks a slide")
     pp.add_argument("--decel-per-psi", type=float, default=DECEL_PER_PSI, help="the car's braking in m/s^2 per psi")
-    pp.add_argument("--brake-dead-zone", type=float, default=0.0,
-                    help="the model's brake input that gives no deceleration yet, added when the car brakes")
+    pp.add_argument("--model-brake-decel", type=float,
+                    help="the model's measured braking in m/s^2 per unit of brake input. Default: from the brake torque")
     pp.add_argument("--regen", action="store_true", help="ask for the car's negative motor torque through the brake")
     pp.add_argument("--pad-s", type=float, default=0.5, help="inputs written before and after each window, in s")
     pc = sub.add_parser("compare", help="compare replay runs with the drive")
@@ -251,7 +253,7 @@ def main(argv=None, stdout=None):
     args = p.parse_args(argv)
     if args.cmd == "prepare":
         meta = prepare(args.table, args.out, args.events, args.threshold_deg, args.decel_per_psi,
-                       dead_zone=args.brake_dead_zone, regen=args.regen, pad_s=args.pad_s)
+                       model_brake_decel=args.model_brake_decel, regen=args.regen, pad_s=args.pad_s)
         stdout.write(f"{len(meta['events'])} slides, {len(meta['windows'])} windows in {args.out}\n")
         return 0
     if args.cmd == "run":
