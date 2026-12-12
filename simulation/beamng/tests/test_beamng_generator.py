@@ -252,7 +252,8 @@ def test_every_node_stays_inside_the_explicit_stability_budget(model, frame_mode
 
 def test_dampers_use_a_low_cutoff(doc):
     # A 500 Hz cutoff made the car explode on spawn in BeamNG.drive 0.40.6.
-    dampers = [o for _, o in _rows(doc["beams"]) if o.get("beamType") == "|BOUNDED" and o.get("beamDamp", 0) > 0]
+    # The air tires' damping rates are tuning expressions, so the damper beams are found by name.
+    dampers = [o for _, o in _rows(doc["beams"]) if o.get("name", "").startswith("damper_")]
     assert len(dampers) == 4
     assert all(o["dampCutoffHz"] <= 100 for o in dampers)
 
@@ -959,6 +960,23 @@ def test_front_anti_roll_bar_scales_its_spring_from_the_tuning_menu_and_keeps_it
     # At 2x with 2x damping the game reset the car. The damping stays at the 1x value.
     assert bars["arb_front"]["damp"] == pytest.approx(0.02 * front, rel=1e-6)
     assert bars["arb_rear"]["spring"] == pytest.approx(rear, rel=1e-6)
+
+
+def test_realistic_config_has_the_cfd_aero_the_road_grip_and_the_cfd_damper_trim(model, doc):
+    base = f"vehicles/{VEHICLE}"
+    pc = json.loads(model.files[f"{base}/{jbeam_doc.REALISTIC_CONFIG}.pc"])
+    assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd"]}
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: b.ROAD_GRIP_SCALE,
+                                        jbeam_doc.DAMPER_VARIABLE: b.CFD_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR}, abs=1e-4)
+    assert (b.CFD_DAMPER_SCALE_AIR, b.DAMPER_SCALE_AIR) == (1.35, 1.13)
+    info = json.loads(model.files[f"{base}/info_{jbeam_doc.REALISTIC_CONFIG}.json"])
+    assert info["Configuration"] == "Realistic (team CFD aero, road grip)" and "not validated" in info["Description"]
+    var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
+    damp = var[jbeam_doc.DAMPER_VARIABLE]
+    assert damp["type"] == "range" and damp["default"] == 1.0
+    assert damp["min"] <= 1.0 < pc["vars"][jbeam_doc.DAMPER_VARIABLE] <= damp["max"]
+    # The default car keeps the vehicle.yml balance and the default damper trim.
+    assert json.loads(model.files[f"{base}/base.pc"]) == {"format": 2, "model": VEHICLE, "parts": {}, "vars": {}}
 
 
 def test_main_part_has_the_cockpit_paint_and_side_wing_slots(doc):

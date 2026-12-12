@@ -223,6 +223,11 @@ DAMPER_SCALE = 1.15
 # The same scale for the car on the pressurized tires, set to the same 12/08 pitch response: the mean pitch peak of the
 # five steps was 1.96 deg/g at x1.08 and 1.79 deg/g at x1.15, against 1.85 deg/g on the real car.
 DAMPER_SCALE_AIR = 1.13
+# The air-tire damper scale for the team CFD aero balance. The vehicle.yml balance lifts the nose 0.16 deg per
+# 100 (m/s)^2, and that drift adds to the pitch steps. The CFD balance has almost none, so its steps ring more: the
+# mean pitch peak is 2.33 deg/g at x1.13. At x1.35 it is 1.85 deg/g, as on the real car. The Realistic config sets
+# it through the tuning menu's damper scale.
+CFD_DAMPER_SCALE_AIR = 1.35
 # The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
 # z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
 CAMERA_POSITION = (-0.83, 0.0, 0.80)

@@ -60,6 +60,24 @@ def test_the_scale_sits_where_the_sweep_crosses_the_real_peak():
     assert sweep[1.0] > PITCH["band"]["peak_deg_per_g"][1]
 
 
+def test_the_cfd_trim_puts_the_cfd_balance_at_the_real_peak():
+    # The team CFD balance has almost no aero pitch drift, so it needs more damping than the vehicle.yml balance.
+    # A new CFD_DAMPER_SCALE_AIR needs new BeamNG.tech pitch runs and a new cfd_air block.
+    cfd = PITCH["cfd_air"]
+    assert cfd["damper_scale"] == b.CFD_DAMPER_SCALE_AIR
+    band = PITCH["band"]
+    peaks = [peak(f["gain_deg_per_g"], f["fn_hz"], f["zeta"]) for f in cfd["beamng_fits"]]
+    assert band["peak_deg_per_g"][0] <= np.mean([p for p, _ in peaks]) <= band["peak_deg_per_g"][1]
+    assert band["peak_hz"][0] <= np.mean([a for _, a in peaks]) <= band["peak_hz"][1]
+    # The gain is 0.89 deg/g, under the band. The vehicle.yml fits carry that balance's nose-up drift in their gain.
+    sweep = {float(k): v for k, v in cfd["sweep_mean_peak_deg_per_g"].items()}
+    scales = sorted(sweep)
+    assert all(sweep[a] > sweep[c] for a, c in zip(scales[:-1], scales[1:], strict=True))
+    target = PITCH["real_car"]["peak_deg_per_g"]
+    assert min(scales, key=lambda k: abs(sweep[k] - target)) == pytest.approx(b.CFD_DAMPER_SCALE_AIR)
+    assert sweep[b.DAMPER_SCALE_AIR] > band["peak_deg_per_g"][1]
+
+
 @pytest.fixture(scope="module")
 def model():
     return b.build(with_meshes=False)

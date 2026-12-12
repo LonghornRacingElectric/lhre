@@ -87,5 +87,48 @@
     "1.15": 1.811,
     "1.2": 1.746,
     "1.3": 1.527
+  },
+  "cfd_air": {
+    "about": "The team CFD aero balance on the air tires with the rear split, at CFD_DAMPER_SCALE_AIR. The brake steps use 60% pedal, because at full pedal this balance lifts the rear wheels. Runs t66 (sweep) and t67 (fits), 2026-12-11. See the README, Aero balance.",
+    "damper_scale": 1.35,
+    "brake_pedal": 0.6,
+    "beamng_fits": [
+      {
+        "run": "stab-0mps",
+        "gain_deg_per_g": 0.962,
+        "fn_hz": 4.365,
+        "zeta": 0.347
+      },
+      {
+        "run": "stab-10mps",
+        "gain_deg_per_g": 0.977,
+        "fn_hz": 4.404,
+        "zeta": 0.213
+      },
+      {
+        "run": "stab-15mps",
+        "gain_deg_per_g": 0.93,
+        "fn_hz": 4.364,
+        "zeta": 0.225
+      },
+      {
+        "run": "brake-15mps",
+        "gain_deg_per_g": 0.785,
+        "fn_hz": 4.068,
+        "zeta": 0.233
+      },
+      {
+        "run": "brake-25mps",
+        "gain_deg_per_g": 0.8,
+        "fn_hz": 4.123,
+        "zeta": 0.267
+      }
+    ],
+    "sweep_mean_peak_deg_per_g": {
+      "1.13": 2.33,
+      "1.35": 1.84,
+      "1.45": 1.66,
+      "1.55": 1.51
+    }
   }
 }

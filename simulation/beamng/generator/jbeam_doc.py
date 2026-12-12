@@ -98,14 +98,21 @@ def damper_scale(tire=None):
 
 
 def _damper_rows(beams, tire):
-    """The damper beam rows at the tire's damper scale. The model's beams carry b.DAMPER_SCALE."""
+    """The damper beam rows at the tire's damper scale. The model's beams carry b.DAMPER_SCALE.
+
+    On the air tires each damping rate is a tuning expression on DAMPER_VARIABLE. The airless part keeps the r10 rows.
+    """
     k = damper_scale(tire) / b.DAMPER_SCALE
     rows = []
     for x in beams:
         if x.kind == "damper":
             scaled = b.Beam(x.a, x.b, x.kind, x.spring, x.damp * k,
                           {key: v * k if key in DAMPER_RATE_KEYS else v for key, v in x.options.items()})
-            rows.append(_beam_row(scaled))
+            row = _beam_row(scaled)
+            if tire == "air":
+                row[2] = {key: damper_expression(v) if key in ("beamDamp", *DAMPER_RATE_KEYS) else v
+                          for key, v in row[2].items()}
+            rows.append(row)
     return rows
 
 
@@ -247,6 +254,20 @@ def grip_expression(value):
     return f"$={float(clean(value))!r}*{GRIP_VARIABLE}"
 
 
+# The tuning menu's damper scale. It multiplies the damping rates of the four dampers on the air tires. 100% is
+# DAMPER_SCALE_AIR, the trim for the vehicle.yml aero balance.
+DAMPER_VARIABLE = "$lhr_damper"
+
+
+def damper_expression(value):
+    return f"$={float(clean(value))!r}*{DAMPER_VARIABLE}"
+
+
+def realistic_damper():
+    """The damper scale that the Realistic config sets: the CFD balance's trim over the default trim."""
+    return round(b.CFD_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR, 4)
+
+
 # The tuning menu's front anti-roll bar scale. It multiplies the front bar's spring and not its damping. A bar at 2x
 # with 2x damping made the game reset the car: the light lower ball joint is at the limit of the step for damping.
 FRONT_ARB_VARIABLE = "$lhr_arb_front"
@@ -260,7 +281,11 @@ def _variables():
              {"minDis": 50, "maxDis": 120, "stepDis": 0.1}],
             [FRONT_ARB_VARIABLE, "range", "", "Suspension", b.FRONT_ARB_SCALE, 1.0, 3.0, "Front anti-roll bar scale",
              "Scale on the front anti-roll bar's rate. 100% is the vehicle.yml bar. The bar's damping does not change.",
-             {"minDis": 100, "maxDis": 300, "stepDis": 5}]]
+             {"minDis": 100, "maxDis": 300, "stepDis": 5}],
+            [DAMPER_VARIABLE, "range", "", "Suspension", 1.0, 0.8, 1.6, "Damper scale",
+             f"Scale on the damping of the four dampers on the air tires. 100% is the trim for the vehicle.yml aero "
+             f"balance. The Realistic config sets {realistic_damper() * 100:.1f}%, the trim for the team CFD balance.",
+             {"minDis": 80, "maxDis": 160, "stepDis": 0.5}]]
 
 
 def _wheels_section(car, derived, tire=None):
@@ -415,6 +440,10 @@ GOPRO_MESH = f"{VEHICLE}_gopro"
 # The hoop nodes are in this group with both chassis variants.
 GOPRO_GROUP = f"{VEHICLE}_body"
 DRIVE_DAY_CONFIG = "drive_day"
+# The team CFD aero balance on the road grip scale, with the damper trim for that balance. Gray drives it to judge
+# whether it slides and catches as the real car did on 12/08.
+REALISTIC_CONFIG = "realistic"
+REALISTIC_CONFIG_NAME = "Realistic (team CFD aero, road grip)"
 
 
 def skin_in_mod(mod_dir, part=COMP_SKIN_PART):
@@ -623,6 +652,15 @@ def files(car, doc, derived):
             "Configuration": "Drive day", "Config Type": "Factory",
             "Description": "Orion as the team drives it on test days: the default car with the team's GoPro on the "
                            "main hoop. The onboard.rollhoop camera shows the GoPro's view.",
+        }, indent=2) + "\n",
+        f"{base}/{REALISTIC_CONFIG}.pc": json.dumps({
+            "format": 2, "model": VEHICLE, "parts": {AERO_SLOT: AERO_PARTS["cfd"]},
+            "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE, DAMPER_VARIABLE: realistic_damper()}}, indent=2) + "\n",
+        f"{base}/info_{REALISTIC_CONFIG}.json": json.dumps({
+            "Configuration": REALISTIC_CONFIG_NAME, "Config Type": "Factory",
+            "Description": "The team CFD aero balance (59% front), the team's road grip scale and the damper trim for "
+                           "that balance. The car slides under power. The grip scale is unreviewed, and the config is "
+                           "not validated against the real car.",
         }, indent=2) + "\n",
         f"{base}/{ROAD_GRIP_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {},
                                                      "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE}}, indent=2) + "\n",

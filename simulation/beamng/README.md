@@ -134,9 +134,11 @@ every config.
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
 | Drive day | `drive_day.pc` | As the default | Off | The team's GoPro on the main hoop |
+| Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
 | FSAE Electric 2026 (legacy airless tires) | `base_airless.pc` | As the default | Off | The airless tires and damper trim of r10, for an A/B |
 
-The generator writes the first three, Drive day and the airless config.
+The generator writes the first three, Drive day, Realistic and the
+airless config.
 The livery build
 writes Plain carbon and Unveiling. Only Drive day has the GoPro. The
 comp photos have none, so the other configs leave the Roll Hoop Camera
@@ -170,27 +172,48 @@ pose. Only the split between the axles differs:
   front axle. See the aero balance item in
   [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling).
 
-The team CFD balance makes the car worse in three checks on BeamNG.tech
-(2026-12-11, 9 psi, with the rear split, runs `t58_*`, `t59_*` and
-`t60_*`):
+The team CFD balance changes the car in these checks on BeamNG.tech
+(2026-12-11, 9 psi, rear split, runs `t58_*` to `t70_*`):
 
-- Under full throttle at full lock at 20 m/s to 30 m/s, the car spins in
-  2 or 3 of 9 scrub corners. With the `vehicle.yml` balance it spins in
-  none. On the road grip config (`lhr_grip` 0.623) the CFD car spins in 7
-  of 9, and the `vehicle.yml` car in none. The binder's driver feedback reports the same oversteer at high
-  speed on the real car, and the team tuned it out with the anti-roll
-  bars. A front bar 1.5 times stiffer did not stop the spin. A bar 2 times
-  stiffer made the game reset the car. So the model has no bar option.
-- In the gamepad corners under full throttle, the car snakes at 2 Hz to
-  3 Hz at 21 m/s to 33 m/s. The yaw ripple is 0.053 and 0.061 rad/s from
-  10 and 15 m/s, against 0.007 rad/s with the `vehicle.yml` balance.
-  Without the rear split it is 0.040 and 0.174 rad/s, and one more abuse
-  run fails.
-- The pitch steps move away from the real car. The mean FRF peak of the
-  five steps is 2.18 deg/g, the gain 0.87 deg/g and the damping ratio
-  0.22. The `vehicle.yml` balance gives 1.85 deg/g, 1.11 deg/g and 0.35,
-  and the real car 1.85 deg/g, 1.18 deg/g and 0.40. `DAMPER_SCALE_AIR`
-  was tuned with the `vehicle.yml` balance.
+- **Pitch.** `aero.lua` has fixed coefficients and no ride-height term.
+  With the `vehicle.yml` balance the nose lifts 0.16 deg per
+  100 (m/s)^2 of speed squared, and the CFD balance has almost no drift.
+  `DAMPER_SCALE_AIR` was set with the `vehicle.yml` balance, and that
+  drift is part of its pitch steps. At the same scale the CFD car's mean
+  FRF peak is 2.33 deg/g. `CFD_DAMPER_SCALE_AIR` = 1.35 brings it to
+  1.85 deg/g, the real car's, with a gain of 0.89 deg/g and a damping
+  ratio of 0.26. The `cfd_air` block of `generator/data/pitch_1208.json`
+  keeps the fits, and `tests/test_beamng_damper_trim.py` checks them.
+  Its brake steps use 60% pedal, because of the next item.
+- **Stops at full pedal.** On the raw TTC grip the CFD car lifts its
+  rear wheels: 75 mm to 94 mm in the pitch-step stops, and about 0.42 m
+  in a straight stop from 27 m/s. The `vehicle.yml` balance puts about
+  900 N more on the rear axle at 25 m/s and holds it down. On the road
+  grip config the CFD car stops at 1.2 g to 1.3 g with 24 mm of lift.
+- **Full-throttle scrub corners at a fixed steer.** On the raw grip the
+  CFD car spins in 2 of 9 corners, at 25 and 30 m/s at a steer of 0.25.
+  On the road grip config it spins in 9 of 9, and in 8 of 9 with the
+  motor torque capped at 124 N m. The `vehicle.yml` car spins in none.
+  This test does not countersteer. On 12/08 the real car slid each time
+  the drivers pushed the throttle hard, and they caught it. So a spin
+  here is information, not a failure.
+- **Gamepad corners under full throttle.** The yaw ripple is 0.042 and
+  0.023 rad/s from 10 and 15 m/s, against 0.009 and 0.014 rad/s with
+  the `vehicle.yml` balance. With the torque capped at 124 N m it is
+  0.014 and 0.012 rad/s.
+- **Front anti-roll bar.** At 2 times (the tuning menu's front bar
+  scale) the yaw oscillation in corners above 12 m/s^2 drops from 0.125
+  to 0.014 rad/s, and the spin at 20 m/s goes. The full-lock spins at 25
+  and 30 m/s stay, and the gamepad ripple does not change.
+
+The Realistic config puts the CFD balance, the road grip and
+`CFD_DAMPER_SCALE_AIR` together, for a drive against the 12/08 day. It
+sets the CFD part in the Aero Balance slot, `lhr_grip` to 0.623 and
+`lhr_damper` to 119.5%. The tuning menu's "Damper scale" (Suspension,
+80% to 160%, 100% by default) multiplies the damping of the four
+dampers on the air tires. 100% is `DAMPER_SCALE_AIR`. The airless part
+keeps the r10 rows as numbers. The default stays the `vehicle.yml`
+balance.
 
 `jbeam_doc.car_part(jbeam, tire, aero)` gives the main part with a tire
 part and an aero part merged in, as the game builds the car.
@@ -357,8 +380,11 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
       brake torque to the rear. In one straight full-brake run from
       27 m/s with regen on, the car turned 54 deg. With regen off, it
       turned 1 deg.
-    - The 12/8 drive-day branch (half torque, linear pedal map) is a
-      temporary setting for new drivers. The model does not use it.
+    - The model does not use the settings of the 2026-12-08 drive day,
+      which changed from session to session. In session 93 (the GoPro
+      clip) the torque followed the full map: up to 205.6 N m, and
+      205.6 N m times `accel_pedal_travel` to the power 1.5. Sessions 99
+      and 100 peaked at about 124 N m.
 - **Pedal.** The game's electric motor reads its throttle as a power
   request. At low speed, a part throttle then gives the full torque. The
   VCU asks for the torque map times a pedal fraction instead. The `vcu_pedal`
@@ -375,6 +401,12 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   At 30% pedal the fraction is 0.18 of the map torque at any speed. From
   74% pedal it is 1. Traction control is off at competition
   (`traction_control.enabled = false`), so the model has none.
+    - The game's throttle is the pedal travel before the deadzone, as
+      `apps1_travel` and `apps2_travel` are on the car. The telemetry
+      channel `accel_pedal_travel` comes after the filter and the
+      deadzone (`APPS.c`). To replay a log, use the mean of the two
+      `apps` travels, not `accel_pedal_travel`. Otherwise the deadzone
+      applies twice and the car gets up to 1.5 times the torque.
 - **Differential.** The `vehicle.yml` preload and lock fractions. BobLib's
   clutch holds `preload + fraction * |T_in| / 2`. The game's LSD holds
   `lsdPreload + lsdLockCoef * |T_in|`. So `lsdLockCoef` and

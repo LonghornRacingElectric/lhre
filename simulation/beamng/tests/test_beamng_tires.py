@@ -92,7 +92,10 @@ def test_each_tire_part_carries_its_damper_scale(jbeam):
     for a, r in zip(air, R10["damperBeams"], strict=True):
         assert a[:2] == r[:2]
         for key in ("beamDamp", *jbeam_doc.DAMPER_RATE_KEYS):
-            assert a[2][key] == pytest.approx(r[2][key] * k, rel=1e-6)
+            # Each rate on the air tires is a tuning expression on the damper scale.
+            value, variable = a[2][key].removeprefix("$=").split("*")
+            assert variable == jbeam_doc.DAMPER_VARIABLE
+            assert float(value) == pytest.approx(r[2][key] * k, rel=1e-6)
         assert a[2]["beamDampVelocitySplit"] == r[2]["beamDampVelocitySplit"]
         assert {x: v for x, v in a[2].items() if x not in ("beamDamp", *jbeam_doc.DAMPER_RATE_KEYS)} == \
             {x: v for x, v in r[2].items() if x not in ("beamDamp", *jbeam_doc.DAMPER_RATE_KEYS)}
