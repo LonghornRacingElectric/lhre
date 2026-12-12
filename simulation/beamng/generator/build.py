@@ -232,6 +232,11 @@ DAMPER_SCALE_AIR = 1.13
 # mean pitch peak is 2.33 deg/g at x1.13. At x1.35 it is 1.85 deg/g, as on the real car. The Realistic config sets
 # it through the tuning menu's damper scale.
 CFD_DAMPER_SCALE_AIR = 1.35
+# The air-tire damper scale for the "cfd25" aero part. With the method of CFD_DAMPER_SCALE_AIR (the five pitch steps on
+# the raw grip, brake steps at 60% pedal) its mean pitch peak is 1.84 deg/g at x1.13, so it keeps the vehicle.yml trim.
+# Half-pedal steps give the same peak on grip 0.5 as on the raw grip, so the Drive day 12/08 config's grip does not move
+# the trim. That config sets it through the tuning menu's damper scale. See pitch_1208.json, cfd25_air.
+CFD25_DAMPER_SCALE_AIR = 1.13
 # The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
 # z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
 CAMERA_POSITION = (-0.83, 0.0, 0.80)

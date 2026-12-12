@@ -78,6 +78,29 @@ def test_the_cfd_trim_puts_the_cfd_balance_at_the_real_peak():
     assert sweep[b.DAMPER_SCALE_AIR] > band["peak_deg_per_g"][1]
 
 
+def test_the_25_percent_part_keeps_the_default_trim_on_the_drive_day_grip():
+    # With the CFD trim's method, the 25% part is at the real peak at the vehicle.yml trim. A new CFD25_DAMPER_SCALE_AIR
+    # needs new BeamNG.tech pitch runs and a new cfd25_air block.
+    mid = PITCH["cfd25_air"]
+    assert mid["damper_scale"] == b.CFD25_DAMPER_SCALE_AIR == b.DAMPER_SCALE_AIR
+    assert mid["brake_pedal"] == PITCH["cfd_air"]["brake_pedal"]
+    band = PITCH["band"]
+    peaks = [peak(f["gain_deg_per_g"], f["fn_hz"], f["zeta"]) for f in mid["beamng_fits"]]
+    assert band["peak_deg_per_g"][0] <= np.mean([p for p, _ in peaks]) <= band["peak_deg_per_g"][1]
+    assert band["peak_hz"][0] <= np.mean([a for _, a in peaks]) <= band["peak_hz"][1]
+    sweep = {float(k): v for k, v in mid["sweep_mean_peak_deg_per_g"].items()}
+    scales = sorted(sweep)
+    assert all(sweep[a] >= sweep[c] for a, c in zip(scales[:-1], scales[1:], strict=True))
+    target = PITCH["real_car"]["peak_deg_per_g"]
+    assert min(scales, key=lambda k: abs(sweep[k] - target)) == pytest.approx(b.CFD25_DAMPER_SCALE_AIR)
+    # In the tires' linear range the grip of the config does not move the peak, and the 25% part at its trim rings as
+    # the CFD part does at its own.
+    small = mid["small_steps_mean_peak_deg_per_g"]
+    trim = str(b.CFD25_DAMPER_SCALE_AIR)
+    assert small["grip_0.5"][trim] == pytest.approx(small["raw_grip"][trim], abs=0.1)
+    assert small["raw_grip"][trim] == pytest.approx(small["cfd_part_raw_grip"][str(b.CFD_DAMPER_SCALE_AIR)], abs=0.1)
+
+
 @pytest.fixture(scope="module")
 def model():
     return b.build(with_meshes=False)

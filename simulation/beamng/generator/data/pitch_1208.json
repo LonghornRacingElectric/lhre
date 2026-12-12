@@ -130,5 +130,64 @@
       "1.45": 1.66,
       "1.55": 1.51
     }
+  },
+  "cfd25_air": {
+    "about": "The aero part 25% of the way to the team CFD balance (cfd25) on the air tires with the rear split, at CFD25_DAMPER_SCALE_AIR, with the method of cfd_air: the raw grip and brake steps at 60% pedal. small_steps_mean_peak_deg_per_g: half throttle and 25% brake, on grip 0.5 and on the raw grip. On grip 0.5 the full-pedal steps spin and lock the tires (fit r2 down to 0.47), so the trim uses the raw grip. Runs t76, t76b and t76c, 2026-12-12. See the README, Drive day 12/08.",
+    "damper_scale": 1.13,
+    "brake_pedal": 0.6,
+    "beamng_fits": [
+      {
+        "run": "stab-0mps",
+        "gain_deg_per_g": 1.026,
+        "fn_hz": 4.345,
+        "zeta": 0.308
+      },
+      {
+        "run": "stab-10mps",
+        "gain_deg_per_g": 1.133,
+        "fn_hz": 4.299,
+        "zeta": 0.221
+      },
+      {
+        "run": "stab-15mps",
+        "gain_deg_per_g": 1.129,
+        "fn_hz": 4.298,
+        "zeta": 0.29
+      },
+      {
+        "run": "brake-15mps",
+        "gain_deg_per_g": 0.901,
+        "fn_hz": 4.302,
+        "zeta": 0.324
+      },
+      {
+        "run": "brake-25mps",
+        "gain_deg_per_g": 1.069,
+        "fn_hz": 4.68,
+        "zeta": 0.463
+      }
+    ],
+    "sweep_mean_peak_deg_per_g": {
+      "1.13": 1.84,
+      "1.2": 1.74,
+      "1.25": 1.53,
+      "1.3": 1.53,
+      "1.35": 1.47
+    },
+    "small_steps_mean_peak_deg_per_g": {
+      "grip_0.5": {
+        "1.13": 2.01,
+        "1.25": 1.89,
+        "1.35": 1.78
+      },
+      "raw_grip": {
+        "1.13": 2.05,
+        "1.25": 1.75,
+        "1.35": 1.65
+      },
+      "cfd_part_raw_grip": {
+        "1.35": 2.07
+      }
+    }
   }
 }
