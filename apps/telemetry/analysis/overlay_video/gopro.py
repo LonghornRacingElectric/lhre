@@ -1,4 +1,4 @@
-"""Extract and parse GoPro GPMF metadata (GPS5, GPSU, GYRO, ACCL).
+"""Extract and parse GoPro GPMF metadata (GPS5, GPSU, GYRO, ACCL, CORI, IORI).
 
     python -m overlay_video.gopro GX010162.MP4 --out work/
 
@@ -26,7 +26,7 @@ TYPES = {"b": ("b", 1), "B": ("B", 1), "s": ("h", 2), "S": ("H", 2), "l": ("i", 
 SCALED = {"GPS5", "GPS9", "GYRO", "ACCL", "GRAV", "CORI", "IORI", "MAGN"}
 NESTED = {"DEVC", "STRM"}
 # Streams that gopro.npz keeps, with one row per sample.
-KEEP = ("GPS5", "GYRO", "ACCL", "GRAV", "GPSF", "GPSP")
+KEEP = ("GPS5", "GYRO", "ACCL", "GRAV", "GPSF", "GPSP", "CORI", "IORI")
 
 
 def klv(buf, start=0, end=None):

@@ -1,0 +1,143 @@
+"""The builder on a small synthetic drive: the car drives east at 10 m/s, the model runs in its own game frame."""
+
+import csv
+import json
+import math
+import os
+import re
+import tempfile
+import unittest
+
+import numpy as np
+
+from replay_viewer import build
+
+T0 = 1796750894.5            # clip time 0 on the packet clock
+LAT0, LON0 = 30.139, -97.6345
+M_PER_DEG_LON = math.radians(1) * 6371000.0 * math.cos(math.radians(LAT0))
+
+
+def write_csv(path, cols):
+    keys = list(cols)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(keys)
+        for row in zip(*(cols[k] for k in keys), strict=True):
+            w.writerow(row)
+
+
+def make_drive(d, drift_mps=0.0):
+    """The windows folder, export, sync and one run folder. The model slides left at drift_mps."""
+    t = np.arange(0, 30, 0.01)
+    write_csv(os.path.join(d, "reference.csv"), {"t_s": t, "speed_mps": 10 + 0 * t, "yaw_rate_radps": 0 * t,
+                                                 "sideslip_deg": 0 * t, "rear_slip": 0.1 + 0 * t})
+    write_csv(os.path.join(d, "table.csv"), {"t_s": t, "handwheel_deg": 5 + 0 * t, "motor_torque_nm": 80 + 0 * t,
+                                             "brake_pressure_psi": 0 * t})
+    meta = {"table": os.path.join(d, "table.csv"), "decel_per_psi": 0.013,
+            "constants": {"final_drive": 3.31, "wheel_radius_m": 0.2045, "full_pedal_decel": 28.1},
+            "windows": [{"name": "w0010.00", "start": 10.0, "end": 14.0, "events": [12.0]}]}
+    with open(os.path.join(d, "windows.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f)
+    tg = np.arange(0, 30, 0.05)
+    write_csv(os.path.join(d, "day.csv"), {
+        "time_ms": np.round((tg + T0) * 1000).astype(int), "lat": [f"{LAT0:.9f}"] * len(tg),
+        "lon": [f"{LON0 + 10 * x / M_PER_DEG_LON:.9f}" for x in tg], "gps_fix_time_s": tg + T0,
+        "throttle_frac": 0.4 + 0 * tg, "gps_speed_kn": 19.4 + 0 * tg})
+    with open(os.path.join(d, "sync.json"), "w", encoding="utf-8") as f:
+        json.dump({"clip_t0_logger_s": T0}, f)
+    run = os.path.join(d, "run")
+    os.makedirs(run)
+    tm = np.arange(-1, 4.0, 0.01)
+    # The game frame: the car drives along -y with heading -90 deg. Left of -y is +x.
+    write_csv(os.path.join(run, "playback-w0010.00.csv"), {
+        "t_s": tm, "x_m": 3 + drift_mps * np.maximum(tm, 0), "y_m": -10 * tm, "heading_rad": -math.pi / 2 + 0 * tm,
+        "speed_mps": 10 + 0 * tm, "vy_mps": drift_mps + 0 * tm, "yaw_rate_radps": 0 * tm, "handwheel_deg": 4 + 0 * tm,
+        "motor_torque_nm": 70 + 0 * tm, "motor_rpm": 1650 + 0 * tm, "throttle": 0.3 + 0 * tm, "brake": 0 * tm})
+    return run
+
+
+class BuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR"))
+        self.d = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_build(self, runs, **kw):
+        out = os.path.join(self.d, "viewer")
+        summary = build.build(self.d, os.path.join(self.d, "day.csv"), build.clip_t0(os.path.join(self.d, "sync.json")),
+                              runs, out, **kw)
+        with open(os.path.join(out, "data", "w0010.00.json"), encoding="utf-8") as f:
+            return out, summary, json.load(f)
+
+    def test_model_path_starts_at_the_car_and_follows_it(self):
+        run = make_drive(self.d)
+        out, summary, w = self.run_build([("m", run)])
+        self.assertEqual(w["schema"], build.SCHEMA)
+        self.assertEqual(w["events_s"], [2.0])
+        m = w["models"][0]
+        self.assertEqual(m["path_source"], "game position")
+        self.assertAlmostEqual(w["start_pose"]["heading"], 0.0, places=2)      # east
+        self.assertAlmostEqual(m["heading_deg"][0], 0.0, places=0)
+        for s in ("1", "2", "3"):
+            self.assertLess(summary["w0010.00"]["m"][s], 0.15)
+        self.assertAlmostEqual(m["x"][50], 20.0, delta=0.2)                    # 2 s at 10 m/s, east
+        self.assertAlmostEqual(m["brake_psi"][0], 0)
+        self.assertAlmostEqual(m["throttle_pct"][0], 30)
+        self.assertAlmostEqual(m["rear_slip"][0], 1650 * 2 * math.pi / 60 / 3.31 * 0.2045 / 10 - 1, places=3)
+        real = w["real"]
+        self.assertAlmostEqual(real["t"][0], -1.0)
+        self.assertAlmostEqual(real["steer_deg"][30], 5)
+        self.assertAlmostEqual(real["throttle_pct"][30], 40)
+        self.assertFalse(w["videos"]["real"]["exists"])
+        self.assertEqual(w["videos"]["real"]["t0_s"], -1.0)
+        with open(os.path.join(out, "data", "replay_data.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertTrue(js.startswith("window.REPLAY_DATA = {"))
+        self.assertEqual(json.loads(js[len("window.REPLAY_DATA = "):].rstrip().rstrip(";"))["w0010.00"]["name"], "w0010.00")
+
+    def test_a_sliding_model_leaves_the_path(self):
+        run = make_drive(self.d, drift_mps=0.5)        # slides left at 0.5 m/s
+        _, summary, w = self.run_build([("m", run)])
+        np.testing.assert_allclose([summary["w0010.00"]["m"][s] for s in ("1", "2", "3")], [0.5, 1.0, 1.5], atol=0.15)
+        self.assertAlmostEqual(w["models"][0]["leaves_1m_s"], 2.0, delta=0.15)
+        self.assertAlmostEqual(w["models"][0]["y"][50], 1.0, delta=0.15)     # left of east is north
+        self.assertLess(w["models"][0]["sideslip_deg"][10], -2)
+
+    def test_dead_reckoning_without_game_position(self):
+        run = make_drive(self.d)
+        p = os.path.join(run, "playback-w0010.00.csv")
+        with open(p, encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        write_csv(p, {k: [r[k] for r in rows] for k in rows[0] if k not in ("x_m", "y_m", "heading_rad")})
+        _, summary, w = self.run_build([("m", run)])
+        self.assertEqual(w["models"][0]["path_source"], "dead reckoning")
+        self.assertLess(summary["w0010.00"]["m"]["3"], 0.15)
+
+    def test_missing_runs_videos_and_cones(self):
+        run = make_drive(self.d)
+        course = os.path.join(self.d, "course.yaml")
+        lat_start, lon_start = LAT0, LON0 + 100 / M_PER_DEG_LON
+        with open(course, "w", encoding="utf-8") as f:
+            f.write(f"lhr_georeference:\n  origin_lat_deg: {lat_start}\n  origin_lon_deg: {lon_start}\n"
+                    "  x_axis_bearing_deg: 90\ncones_left:\n- [10, 0]\ncones_right:\n- [0, -2]\n")
+        os.makedirs(os.path.join(self.d, "viewer", "video"))
+        open(os.path.join(self.d, "viewer", "video", "w0010.00.real.mp4"), "wb").close()
+        _, summary, w = self.run_build([("m", run), ("none", os.path.join(self.d, "nowhere"))], course_yaml=course)
+        self.assertEqual([m["name"] for m in w["models"]], ["m"])
+        self.assertTrue(w["videos"]["real"]["exists"])
+        self.assertFalse(w["videos"]["game"]["exists"])
+        np.testing.assert_allclose(w["cones"]["left"], [[10, 0]], atol=0.05)
+        np.testing.assert_allclose(w["cones"]["right"], [[0, -2]], atol=0.05)
+
+    def test_viewer_page_is_self_contained(self):
+        with open(build.VIEWER, encoding="utf-8") as f:
+            page = f.read()
+        self.assertIsNone(re.search(r"(src|href)\s*=\s*[\"']?https?:", page))
+        self.assertNotIn("import(", page)
+        self.assertIn('src="data/replay_data.js"', page)
+
+
+if __name__ == "__main__":
+    unittest.main()

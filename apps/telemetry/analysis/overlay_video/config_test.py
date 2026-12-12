@@ -36,6 +36,13 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(cfg["clock"]["label"], "UTC")
         self.assertEqual(cfg["panels"][0]["channel"], "steer_column_deg")
 
+    def test_stabilization(self):
+        self.assertEqual(config.check(minimal())["video"]["stabilization"], "keep")
+        c = minimal()
+        c["video"].update(stabilization="undo", focal_px=1550, source_width=2704)
+        c["inputs"]["gopro_npz"] = "work/gopro.npz"
+        self.assertEqual(config.check(c)["video"]["focal_px"], 1550)
+
     def test_colors(self):
         self.assertEqual(config.color("#ff8000", "x"), (255, 128, 0, 255))
         self.assertEqual(config.color("#ff800080", "x"), (255, 128, 0, 128))
@@ -52,6 +59,10 @@ class ConfigTest(unittest.TestCase):
             (lambda c: c["panels"][0].update(type="gauge"), "type must be"),
             (lambda c: c["panels"][0].update(pos=[1700, 0]), "does not fit"),
             (lambda c: c.update(outputs={"small": {"path": "s.mp4"}}), "small is made from full"),
+            (lambda c: c["video"].update(stabilization="smooth"), "stabilization must be"),
+            (lambda c: c["video"].update(stabilization="undo"), "focal_px must be"),
+            (lambda c: c["video"].update(stabilization="undo", focal_px=1550), "source_width must be"),
+            (lambda c: c["video"].update(stabilization="undo", focal_px=1550, source_width=2704), "gopro_npz is required"),
             (lambda c: c["panels"].append({"type": "strip", "pos": [0, 0], "size": [10, 10],
                                            "rows": [{"height": 5, "range": [0, 1],
                                                      "series": [{"channel": "x", "style": "bars"}]}]}), "style"),

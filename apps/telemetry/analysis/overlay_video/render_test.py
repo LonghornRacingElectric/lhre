@@ -30,7 +30,8 @@ def write_inputs(d):
                         0.5, 100, 113, 40])
     tg = np.arange(0, 60, 0.005)
     np.savez(os.path.join(d, "gopro.npz"), GPS5_t=t[::2], GPS5=np.c_[lat[::2], lon[::2], 0 * t[::2], 0 * t[::2] + 10, 0 * t[::2] + 10],
-             GYRO_t=tg, GYRO=np.c_[0 * tg, 0 * tg, 0.3 * np.sin(tg)], ACCL_t=tg, ACCL=np.c_[0 * tg, 0 * tg, 9.81 + 0 * tg])
+             GYRO_t=tg, GYRO=np.c_[0 * tg, 0 * tg, 0.3 * np.sin(tg)], ACCL_t=tg, ACCL=np.c_[0 * tg, 0 * tg, 9.81 + 0 * tg],
+             IORI_t=(np.arange(3600) + 0.5) / 60, IORI=np.tile([np.cos(np.radians(5)), 0, np.sin(np.radians(5)), 0], (3600, 1)))
     return t, col
 
 
@@ -76,6 +77,21 @@ class RenderTest(unittest.TestCase):
             f = r.fields(25.0)
             self.assertEqual(f["clock"].hour, 11)                              # 17:28 UTC is 11:28 CST
             self.assertIn("steer_logged", f)
+
+    def test_undo_stabilization_moves_the_view(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            cfg = cfg_for(d)
+            frame = np.zeros((720, 1280, 3), np.uint8)
+            frame[:, 700:] = 255                         # the right part of the stabilized frame is white
+            self.assertIs(render.Renderer(cfg).unstabilize(frame, 25.0), frame)
+            cfg["video"].update(stabilization="undo", focal_px=1468, source_width=2560)
+            out = render.Renderer(cfg).unstabilize(frame, 25.0)
+            # IORI turns the image 10 deg left, so the car-fixed view moves the content left by f * tan(10 deg).
+            edge = 700 - 734 * np.tan(np.radians(10))
+            row = out[360, :, 0]
+            self.assertLess(row[int(edge) - 3], 50)
+            self.assertGreater(row[int(edge) + 3], 200)
 
     def test_unknown_channel_names_the_known_ones(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:

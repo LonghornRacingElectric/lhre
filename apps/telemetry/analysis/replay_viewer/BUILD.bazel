@@ -1,0 +1,40 @@
+# Side-by-side replay viewer: the real car's GoPro video next to a BeamNG
+# model run of the same inputs. build.py writes one JSON file for each replay
+# window. viewer.html shows them with no server. See README.md.
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+
+py_library(
+    name = "replay_viewer",
+    srcs = [
+        "__init__.py",
+        "build.py",
+        "paths.py",
+    ],
+    data = ["viewer.html"],
+    imports = [".."],
+    deps = [
+        "//apps/telemetry/analysis/overlay_video",
+        requirement("numpy"),
+        requirement("pyyaml"),
+    ],
+)
+
+py_binary(
+    name = "build",
+    srcs = ["build.py"],
+    main = "build.py",
+    deps = [":replay_viewer"],
+)
+
+[py_test(
+    name = name,
+    size = "small",
+    srcs = [name + ".py"],
+    main = name + ".py",
+    deps = [":replay_viewer"],
+) for name in [
+    "build_test",
+    "paths_test",
+]]
