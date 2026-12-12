@@ -124,8 +124,8 @@ def _beams_section(beams):
     return rows
 
 
-def wheel_options(model, overrides=None, tire=None):
-    options = jbeam_doc.wheel_options(model.derived, tire)
+def wheel_options(model, overrides=None):
+    options = jbeam_doc.wheel_options(model.derived)
     for key, value in (overrides or {}).items():
         if key not in options:
             raise KeyError(f"{key} is not a pressure-wheel option of the generator")
@@ -166,10 +166,10 @@ def _ref_nodes(nodes):
              pick(SLED_X, right, SLED_HEIGHT)]]
 
 
-def build_rig(model=None, overrides=None, tire=None):
+def build_rig(model=None, overrides=None):
     model = model or b.build(with_meshes=False)
     nodes, beams, wheel_center = _layout(model)
-    options = wheel_options(model, overrides, tire)
+    options = wheel_options(model, overrides)
     part = {
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion tire rig (generated)", "value": 0},
         "slotType": "main",

@@ -229,7 +229,8 @@ def test_output_is_deterministic(model, tmp_path):
 def test_write_deletes_the_files_of_retired_configs_and_keeps_the_rest(model, tmp_path):
     folder = tmp_path / "vehicles" / VEHICLE
     folder.mkdir(parents=True)
-    stale = [folder / "road_grip.pc", folder / "info_road_grip.json", folder / "drive_day.jpg", folder / "drive_day.png"]
+    stale = [folder / "road_grip.pc", folder / "info_road_grip.json", folder / "drive_day.jpg", folder / "drive_day.png",
+             folder / "base_airless.pc", folder / "info_base_airless.json"]
     for path in stale:
         path.write_text("old", encoding="utf-8")
     (folder / "quick.jpg").write_text("tile", encoding="utf-8")
