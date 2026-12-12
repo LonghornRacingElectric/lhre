@@ -400,7 +400,7 @@ def _powertrain(car, nodes, derived):
             # which moves brake torque to the rear.
             "maxRegenPower": 0.0 if not regen else float(pt["pVCU"]["P_max_mot"]) / 1000.0,
             "maxRegenTorque": 0.0 if not regen else float(pt["pVCU"]["regenTorqueLimit"]),
-            "inertia": float(pt["pMotor"]["rotorJ"]), "friction": 0.5, "dynamicFriction": 0.0002,
+            "inertia": float(pt["pMotor"]["rotorJ"]), "friction": b.MOTOR_FRICTION_NM, "dynamicFriction": 0.0002,
             "electricalEfficiency": float(pt["pMotor"]["eta_mot"]),
             "torqueReactionNodes:": reaction, "energyStorage": "mainBattery", "uiName": "Motor",
             "soundConfig": "soundConfigMotor",
