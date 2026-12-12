@@ -60,7 +60,8 @@ The rest of lhre is MIT
   BobSim's damper curve resolver. Run `make init` in `simulation/` once.
 - Blender 5.3 only for `mesh/blend/`.
 - BeamNG.tech 0.40.6 and BeamNGpy 1.37 only for the `beamngpy` drive
-  backend. See [BeamNG.tech backend](#beamngtech-backend).
+  backend. See [BeamNG.tech backend](#beamngtech-backend). BeamNG.tech
+  also runs on Linux. See [BeamNG.tech on Linux](#beamngtech-on-linux).
 
 Read the game's `NOTE_FOR_MODDERS.md` before you mod. Do not change files
 in the game folder. Do not commit BeamNG's own files: stock parts,
@@ -808,6 +809,101 @@ Checks against BeamNG.drive, with the same mod on `smallgrid` (round 7):
   69 and 73 ms. So results from BeamNG.drive depend on how fast the
   window draws. This is probably also the cause of the run-to-run spread
   of the road-wheel understeer gradient.
+
+### BeamNG.tech on Linux
+
+BeamNG.tech 0.40.6 has a Linux build in its `BinLinux/` folder. It renders
+only with Vulkan. BeamNG calls Linux support experimental, for Ubuntu
+22.04 and 24.04. We ran it on two team machines on 2026-12-12: hil
+(Ubuntu 26.04, Xeon E5-2650 v4, Quadro M4000 8 GB, 60 GB of RAM) and
+red-mesa (Ubuntu 24.04, Ryzen 7 5800HS, RTX 3060 Laptop 6 GB, 16 GB of
+RAM).
+
+To install it:
+
+1. Copy the BeamNG.tech folder to the machine. Leave out `Bin64/`,
+   `BinArm64/`, `_CommonRedist/` and the `.exe` files. The rest is 55 GB.
+2. Put your own `tech.key` in that folder, with mode 600. The licence
+   rule of the [BeamNG.tech backend](#beamngtech-backend) applies.
+3. Make the files in `<BeamNG.tech folder>/BinLinux/` executable. A copy
+   from Windows may not keep the execute bit.
+4. Install the NVIDIA driver, which has the Vulkan driver, and
+   `python3-venv`. `ldd` found no missing library on either machine.
+5. Make a venv with `beamngpy==1.37`, `numpy` and `PyYAML`.
+6. Put the mod in `<user folder>/current/mods/unpacked/lhr_orion`. The
+   Linux build also uses the `current` folder.
+
+The drive scripts do not pass `-headless` when they start the game, and a
+remote machine has no display. So start the game yourself, then run the
+drive command with `--no-launch`:
+
+```bash
+cd <BeamNG.tech folder>
+export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json PULSE_SERVER=unix:/nonexistent
+BinLinux/BeamNG.tech.x64 -nosteam -tcom -tport 25252 -tcom-listen-ip 127.0.0.1 \
+  -headless -gfx null -userpath <user folder> &
+cd <lhre>/simulation
+python -m beamng.drive step-steer --backend beamngpy --no-launch --port 25252
+```
+
+- `-headless` opens no window and needs no display. The game then uses
+  no sound device.
+- `-gfx null` renders nothing and needs no GPU. A camera sensor needs
+  rendered frames, so leave `-gfx null` out for a camera run.
+- `VK_ICD_FILENAMES` lets the game see only the NVIDIA GPU. red-mesa also
+  has an AMD GPU in its processor.
+- `PULSE_SERVER` points the sound library at no sound server. Without it,
+  the game crashed at start on red-mesa, where a desktop session runs a
+  sound server.
+- Each instance needs its own port and user folder, as on Windows. To
+  close a game, add `--quit` to the last drive command.
+- From another PC, forward the port over SSH:
+  `ssh -N -L 25263:127.0.0.1:25252 <machine>`. Then run the drive command
+  with `--port 25263 --no-launch`. The game listens only on 127.0.0.1.
+  The backend uses only this one port.
+
+Checks with the r13 mod and the Base config on `smallgrid`:
+
+- The tests in `beamng/tests` pass on hil with Python 3.14.
+- Two runs of the 15 m/s step steer give bit-identical CSVs, with and
+  without `-gfx null`, on each machine. The same run from black-ridge
+  through an SSH tunnel to hil gives the CSV of the run on hil.
+- The CSVs of hil and red-mesa are not bit-identical. In the step steer,
+  the yaw rate differs by up to 0.0067 rad/s and ay by up to
+  0.26 m/s^2 from sample to sample. The means over the last 2 s agree
+  within 0.2%. The two machines have different processors, which may
+  cause this.
+- `replay` ran 3 windows of session 93 on hil, and
+  `python -m beamng.replay compare` read the runs.
+
+The speed of the stepped runner, as simulated time over wall time, for
+20 s of driving at 100 steps per second:
+
+| Machine | Instances at once | `-gfx null` | Rendered on the GPU |
+| --- | --- | ---: | ---: |
+| hil | 1 | 0.96 | 0.45 |
+| hil | 2 | 0.95 to 0.96 | 0.21 each |
+| hil | 3 | 0.85 to 0.96 | - |
+| hil | 4 | 0.89 to 0.96 | - |
+| red-mesa | 1 | 0.96 | 0.96 |
+| red-mesa | 2 | 0.96 | 0.52 each |
+| red-mesa | 3 | 0.96 | - |
+| red-mesa | 1 rendered and 2 `-gfx null` | 0.96 | 0.96 |
+
+- 0.96 is the limit of the stepped runner. BeamNG.tech on Windows also
+  steps at 0.96.
+- A rendered instance draws one frame in each step. hil's Quadro M4000
+  draws about 45 frames per second, so it steps at 0.45. A 640 x 360
+  window and Low quality did not change this (0.45 and 0.47). Two
+  rendered instances share the GPU, and each gets about half.
+- In real time, not stepped, one instance kept 0.99 of real time on each
+  machine, and two rendered instances on red-mesa kept 0.99 each.
+- A `-gfx null` instance uses about 1.5 GB of RAM and 0.6 to 1.2 cores. A
+  rendered instance uses 2.0 GB to 2.4 GB of RAM and about 1.4 GB of
+  VRAM.
+- The first start in a new user folder builds caches. It takes 20 s to
+  45 s longer, uses up to 9 cores for a short time and up to 3.3 GB of
+  RAM.
 
 ### Maneuver sources
 
