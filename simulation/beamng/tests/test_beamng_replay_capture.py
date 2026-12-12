@@ -310,6 +310,8 @@ def test_label_says_it_is_the_model_and_how_it_ran():
     assert parts[3:] == ["motor friction 6 N m", "level smallgrid", "course cota_video_d93, physics cones"]
     visual = capture.setup_parts(label_args(cones="visual"), meta, course, 6.0, None)[-1]
     assert visual == "course cota_video_d93, visual-only cones (no contact, hits from the car's footprint)"
+    orange = capture.setup_parts(label_args(cones="visual", orange=True), meta, course, 6.0, None)[-1]
+    assert orange.startswith("course cota_video_d93, orange visual-only cones")
     parts = capture.setup_parts(label_args(start="state", warmup_s=0.25), dict(meta, regen=False), course, None, None)
     assert parts[0] == "drive_day_1208 config (drive_day_1208)" and parts[1] == "start state, open warm-up of 0.25 s"
     assert parts[2].endswith("no regen") and parts[3] == "motor friction unknown"

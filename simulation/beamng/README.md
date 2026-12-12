@@ -1132,7 +1132,8 @@ level of the replay numbers. For each window it:
 3. Places the course with `course_place.place(..., teleport=False)`, so
    the car stays where it is. The default `--cones visual` gives static
    cones that the car drives through. The course extension counts a hit
-   when the car's footprint touches a cone.
+   when the car's footprint touches a cone. `--orange` makes every cone
+   orange in its own size, as on the drive day.
 4. Steps the game at 100 frames per second. After each step it sets a
    static BeamNGpy camera to the `onboard.rollhoop` pose and takes a
    1280x720 frame with a 52 deg vertical field of view. The GE extension
@@ -1165,7 +1166,7 @@ level of the replay numbers. For each window it:
 
 ```bash
 python -m beamng.replay.capture --viewer <viewer> --windows <folder> --runs <run folder> \
-    --frames <scratch folder> --course <cone map file> --sessions d93 \
+    --frames <scratch folder> --course <cone map file> --sessions d93 --orange \
     --tag r14_dd1208_cold_smallgrid --mod-commit <commit> --window w0174.62
 ```
 

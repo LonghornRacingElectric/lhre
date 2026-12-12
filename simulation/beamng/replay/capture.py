@@ -554,6 +554,8 @@ def parse_args(argv):
     p.add_argument("--cones", choices=("visual", "physics", "none"), default="visual",
                    help="visual: static cones that the car drives through, with hits from its footprint (default). "
                         "physics: light vehicles. none: the real path only")
+    p.add_argument("--orange", action="store_true",
+                   help="make every cone orange in its own size, as on the drive day. Each cone keeps its side")
     p.add_argument("--level", default="smallgrid")
     p.add_argument("--area", help="--start state: a named area of the level to fit the course in")
     p.add_argument("--at", nargs=2, type=float, default=(0.0, 0.0), metavar=("X", "Y"),
@@ -602,6 +604,8 @@ def setup_parts(args, meta, course, friction_nm, config_name):
     friction = "motor friction unknown" if friction_nm is None else f"motor friction {friction_nm:g} N m"
     cones = {"visual": "visual-only cones (no contact, hits from the car's footprint)", "physics": "physics cones",
              "none": "no cones"}[args.cones]
+    if getattr(args, "orange", False) and args.cones != "none":
+        cones = "orange " + cones
     # A course name ends in its sessions when --sessions picks them.
     return [f"{config_name or args.config} config ({args.config})", start, brakes, friction, f"level {args.level}",
             f"course {course.name}, {cones}"]
@@ -772,7 +776,7 @@ def window_label(label, window):
 def main(argv=None, stdout=None):
     from beamng.course import areas as course_areas
     from beamng.course import place as course_place
-    from beamng.course.layout import load_course
+    from beamng.course.layout import all_orange, load_course
     from beamng.drive.backend import BeamngpyBackend, DriveError
     from beamng.replay import game
 
@@ -781,6 +785,8 @@ def main(argv=None, stdout=None):
     rig = camera_rig()
     georef = load_georeference(args.course)
     course = load_course(args.course, args.sessions)
+    if args.orange:
+        course = all_orange(course)
     meta = json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))
     reference = game.read_columns(args.windows / "reference.csv")
     windows = [w for w in meta["windows"] if not args.window or w["name"] in args.window]
