@@ -65,9 +65,11 @@ With one `--run`, the title of the game pane shows that run's `--label`.
 Give the label the config, the start, the brake mapping, the motor
 friction, the level and the cones.
 
-Each video carries its own label along the bottom of its frames, so that
-it says what it shows when someone opens it alone. The game capture burns
-in its label. Label a real video with:
+Each video carries its own label at the bottom of its frames, so that it
+says what it shows when someone opens it alone. The game capture burns in
+its label as a band across the frame. Label a real video with the command
+below. Its band is only as wide as the text and sits at the bottom centre,
+clear of the overlay panels in the corners.
 
 ```bash
 python -m replay_viewer.label --video <window>.real.mp4 --out labeled/<window>.real.mp4 \

@@ -6,17 +6,21 @@ from replay_viewer import label
 
 
 class LabelTest(unittest.TestCase):
-    def test_band_is_as_wide_as_the_video_and_one_text_line_high_per_line(self):
-        img = label.band_image(["Real car, GoPro", "w0174.62"], 1280)
-        self.assertEqual(img.size, (1280, 2 * round(label.FONT_PX * 1.3) + 2 * label.PAD_PX))
+    def test_band_is_as_wide_as_its_longest_line_and_one_text_line_high_per_line(self):
+        img = label.band_image(["Real car, GoPro", "w0174.62"])
+        short = label.band_image(["w0174.62"])
+        self.assertLess(short.width, img.width)
+        self.assertLess(img.width, 300)
+        self.assertEqual(img.height, 2 * round(label.FONT_PX * 1.3) + 2 * label.PAD_PX)
         alpha = img.getchannel("A")
-        self.assertEqual(alpha.getpixel((1279, 0)), label.BAND_ALPHA)
+        self.assertEqual(alpha.getpixel((img.width - 1, 0)), label.BAND_ALPHA)
         # The text is white and opaque somewhere in the first line.
         self.assertEqual(alpha.crop((0, 0, 400, label.PAD_PX + label.FONT_PX)).getextrema()[1], 255)
 
     def test_command_overlays_the_band_at_the_bottom_and_sets_title_and_comment(self):
         cmd = label.ffmpeg_command("in.mp4", "band.png", "out.mp4", ["Real car", "day 93", "w0174.62"])
-        self.assertEqual(cmd[cmd.index("-filter_complex") + 1], "[0:v][1:v]overlay=0:main_h-overlay_h[v]")
+        self.assertEqual(cmd[cmd.index("-filter_complex") + 1],
+                         "[0:v][1:v]overlay=(main_w-overlay_w)/2:main_h-overlay_h[v]")
         self.assertIn("0:a?", cmd)
         self.assertEqual(cmd[cmd.index("-c:a") + 1], "copy")
         meta = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-metadata"]
