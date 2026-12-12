@@ -38,10 +38,13 @@ TIRE_NODE_WEIGHT = 0.1
 # At 0.03 kg the car exploded under full-throttle wheelspin on smallgrid, 2 of 2 runs.
 HUB_NODE_WEIGHT = 0.055
 AXLE_HALF_SPAN = 0.09
-# How far behind the axle the back node ub sits. It takes the brake reaction and stands for the caliper. At the rear,
-# 100 mm keeps the rear steer compliance at 22.7 mdeg/(N m) with REAR_UPRIGHT_RATE_SCALE. With 70 mm it was 23.8.
-# 100 mm is about the caliper radius and inside the upright: its ball joints are 94 to 124 mm from the wheel centre.
-UPRIGHT_ARM = {"front": 0.07, "rear": 0.10}
+# The back node ub carries the brake reaction, and it stands for the caliper. A locked wheel's brake spring pulls on
+# it with brakeTorque * brakeSpring / UPRIGHT_ARM^2 N/m. At 70 mm and a brake spring of 100 that was 3.4 times the
+# front ub's whole budget. The node rang, and after a front lock the brake torque chattered about zero. 100 mm is
+# about the caliper radius and inside the upright: its ball joints are 94 to 124 mm from the wheel centre. At the
+# front it costs 0.7 mdeg/(N m) of steer compliance. See the README, "The front lock: the fix". At the rear the
+# longer arm keeps the rear steer compliance at 22.7 mdeg/(N m) with REAR_UPRIGHT_RATE_SCALE. With 70 mm it was 23.8.
+UPRIGHT_ARM = {"front": 0.10, "rear": 0.10}
 # The rear upright's rate split for a stiffer toe, from toe_alloc.py on the core chassis: each factor scales the rate
 # that the budget gives a beam between two rear upright or link nodes. Every node keeps at most its rate sum. See the
 # README, "Rear toe compliance".
@@ -143,9 +146,12 @@ TAB_MOUNTS = 4
 # mechanicalBrakeTorqueLimit, for both axles together.
 BRAKE_TORQUE_TOTAL = 1500.0
 # The brake holds a stopped wheel with a torsion spring of brakeTorque * brakeSpring. The game's default of 10 let a
-# braked wheel wind 0.1 rad. Stock cars use 100 to 150. A front lock still makes the brake torque chatter, and no
-# softer spring or brakeDamp fixed it at full pedal: see the README, "The front lock: fix attempts".
+# braked wheel wind 0.1 rad. Stock cars use 100 to 150. The airless part keeps it, as it writes the wheel rows of
+# r10 exactly.
 BRAKE_SPRING = 100.0
+# The air part's brake spring. With the 100 mm brake arm, 50 keeps the brake torque of a locked front wheel from
+# chattering about zero, and the car holds on a slope as before. See the README, "The front lock: the fix".
+AIR_BRAKE_SPRING = 50.0
 # The wheel's arm node takes the brake torque reaction, as the brakes are outboard. ub lies in the wheel's centre plane.
 WHEEL_ARM_NODE = {"front": "ub", "rear": "ub"}
 # Where the rear drive torque reacts. Orion's motor and differential sit on the chassis and drive the rear wheels
@@ -577,6 +583,44 @@ def _external_load(name):
     return 0.0
 
 
+def brake_torques(car):
+    """Each wheel's brake torque at full pedal, N m. BobSim takes the total from BobLib and the bias from vehicle.yml."""
+    total = BRAKE_TORQUE_TOTAL
+    return {"front": total * car.brake_front_bias / 2, "rear": total * (1 - car.brake_front_bias) / 2}
+
+
+def brake_couples(car, nodes, spring=None):
+    """Each wheel's brake spring as a linear rate between its arm node and the midpoint of its axle nodes.
+
+    The game sets a torsion spring of max(brakeTorque, parkingTorque) * brakeSpring on a locked wheel. It reacts on
+    the arm node, so it acts there as that rate over the arm length squared, along the tangent of the wheel.
+    Returns (arm node, axle node 1, axle node 2, rate, tangent) for each corner.
+    """
+    spring = AIR_BRAKE_SPRING if spring is None else spring
+    torques = brake_torques(car)
+    out = []
+    for c, (axle, _) in CORNERS.items():
+        arm = f"{WHEEL_ARM_NODE[axle]}_{c}"
+        a1, a2 = nodes[f"ax1_{c}"].pos, nodes[f"ax2_{c}"].pos
+        axis = unit(a1 - a2)
+        r = nodes[arm].pos - 0.5 * (a1 + a2)
+        r = r - np.dot(r, axis) * axis
+        lever = float(np.linalg.norm(r))
+        k = max(torques[axle], PARKING_TORQUE if axle == "rear" else 0.0, 1.0) * spring
+        out.append((arm, f"ax1_{c}", f"ax2_{c}", k / lever ** 2, np.cross(axis, r / lever)))
+    return out
+
+
+def _couple_loads(couples):
+    # The diagonal of the couple's stiffness, as the budget counts a beam's rate once at each end.
+    load = {}
+    for arm, a1, a2, rate, _ in couples:
+        load[arm] = load.get(arm, 0.0) + rate
+        for n in (a1, a2):
+            load[n] = load.get(n, 0.0) + rate / 4
+    return load
+
+
 def _apply_budget(nodes, beams, passes=60):
     """Sets each structural beam's rate as close to its desired rate as the stability budget allows.
 
@@ -617,11 +661,11 @@ def _scale_rear_uprights(beams):
             x.spring *= REAR_UPRIGHT_RATE_SCALE.get(tuple(sorted((ka, kb))), 1.0)
 
 
-def structure_frequency(nodes, beams):
+def structure_frequency(nodes, beams, couples=()):
     """Highest natural frequency of the node and beam model in rad/s, with its mode shape by node.
 
     The tire beams enter as the fixed hub load on the axle nodes. Dampers, bump stops and steer stops carry no
-    load at rest.
+    load at rest. Brake couples give the model with every wheel locked.
     """
     from beamng.generator import statics
     names = sorted(nodes)
@@ -630,6 +674,12 @@ def structure_frequency(nodes, beams):
     for n in names:
         i = 3 * index[n]
         k[i:i + 3, i:i + 3] += np.eye(3) * _external_load(n)
+    for arm, a1, a2, rate, t in couples:
+        weights = {arm: 1.0, a1: -0.5, a2: -0.5}
+        for na, wa in weights.items():
+            for nb, wb in weights.items():
+                ia, ib = 3 * index[na], 3 * index[nb]
+                k[ia:ia + 3, ib:ib + 3] += rate * wa * wb * np.outer(t, t)
     m = np.repeat([nodes[n].mass for n in names], 3)
     w, v = np.linalg.eigh(k / np.sqrt(np.outer(m, m)))
     amp = np.linalg.norm(v[:, -1].reshape(-1, 3) / np.sqrt(m.reshape(-1, 3)), axis=1)
@@ -685,8 +735,9 @@ DESIRED_HUB = {
 }
 
 
-def node_spring_load(nodes, beams):
-    load = {n: _external_load(n) for n in nodes}
+def node_spring_load(nodes, beams, couples=()):
+    extra = _couple_loads(couples)
+    load = {n: _external_load(n) + extra.get(n, 0.0) for n in nodes}
     for b in beams:
         load[b.a] += b.spring
         load[b.b] += b.spring
@@ -938,6 +989,7 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
         "pickup_weight": variant["pickup_weight"],
         "aero": aero_info,
         "aero_variants": aero_variants,
+        "brake_couples": brake_couples(car, nodes),
         "tire": {k: tire.tire_settings(v, car.axles[k].wheel_radius, car.axles[k].tire_vertical_stiffness, mu_scale)
                  for k, v in tir.items()},
         "wheel_mass": _wheel_mass(),

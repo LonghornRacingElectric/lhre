@@ -53,9 +53,13 @@ def test_air_part_has_air_and_changes_only_the_air_keys(jbeam):
     assert air["pressurePSI"] == pytest.approx(9.75, abs=0.01)
     assert tir["IP"] / T.PA_PER_PSI == pytest.approx(12.0, abs=0.01)
     assert airless["pressurePSI"] == pytest.approx(12.0, abs=0.01)
-    # The wheel rows (brakes, drive reaction) are the same for both parts.
+    # The wheel rows (brakes, drive reaction) are those of r10, but the air part's brake spring is softer.
     rows = [r for r in jbeam[jbeam_doc.TIRE_PARTS["air"]]["pressureWheels"] if isinstance(r, list)]
-    assert rows == [r for r in R10["pressureWheels"] if isinstance(r, list)]
+    r10 = [r for r in R10["pressureWheels"] if isinstance(r, list)]
+    assert [r[-1]["brakeSpring"] for r in rows[1:]] == [b.AIR_BRAKE_SPRING] * 4
+    assert [r[-1]["brakeSpring"] for r in r10[1:]] == [b.BRAKE_SPRING] * 4
+    assert [r[:-1] + [{**r[-1], "brakeSpring": 0}] for r in rows[1:]] == \
+        [r[:-1] + [{**r[-1], "brakeSpring": 0}] for r in r10[1:]]
 
 
 def test_tire_slot_defaults_to_air_and_the_airless_config_picks_the_legacy_part(model, jbeam):

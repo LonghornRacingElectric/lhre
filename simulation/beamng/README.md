@@ -238,10 +238,11 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   0.2 kg chassis nodes. Each hangs on its nearer pickup and on the 3
   nearest carrier nodes.
 - **Uprights.** Each upright is a cage of the ball joints, the tie-rod
-  end, a back node behind the axle and two axle nodes 180 mm apart. The
-  back node stands for the caliper and takes the brake reaction. It is
-  70 mm behind the axle at the front and 100 mm at the rear (see
-  [Rear toe compliance](#rear-toe-compliance)).
+  end, a back node 100 mm behind the axle and two axle nodes 180 mm apart.
+  The back node stands for the caliper and takes the brake reaction (see
+  [The front lock: the fix](#the-front-lock-the-fix) and
+  [Rear toe compliance](#rear-toe-compliance)). It was 70 mm behind the
+  axle up to r11.
   At the front, the hub, the disc and the bearings sit on the axle nodes,
   0.65 kg each. The rest of the upright and caliper mass is split 15% to
   the upper ball joint, 20% to the lower ball joint, 45% to the tie-rod
@@ -381,8 +382,9 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   reacts on the upright back node, which lies in the wheel's centre plane
   at axle height. On the tie-rod end, 59 mm inboard of that plane, the
   reaction also made a yaw couple of about 320 N m on each front upright
-  under full braking. `brakeSpring` is 100, as on stock cars, so a locked
-  wheel winds up 0.01 rad, not 0.1 rad.
+  under full braking. `brakeSpring` is 50 on the air tire part and 100,
+  as on stock cars, on the airless part of r10. A locked wheel winds up
+  0.02 rad or 0.01 rad, not the 0.1 rad of the game's default of 10.
 - **Collision triangles.** The frame triangles have zero `dragCoef`,
   `liftCoef` and `skinDragCoef`. The game gives each triangle drag and
   lift unless they are zero, and the aero map already gives all of it.
@@ -473,7 +475,7 @@ follows the nodes to infinity, and you see the map from below.
 | Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
-| Steering compliance | 52.8 mdeg/(N m) at the front wheel, 22.7 mdeg/(N m) at the rear (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
+| Steering compliance | 53.5 mdeg/(N m) at the front wheel, 22.7 mdeg/(N m) at the rear (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
 | Rear toe compliance | 0.47 deg/kN under side force at the contact patch, 0.87 deg/kN under drive force (linear statics, `core` chassis) | About 0.1 deg/kN (team estimates, see [Rear toe compliance](#rear-toe-compliance)) |
 | Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
 | Steering damping and friction | Damping-only torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. No friction | Rack and column friction and damping, and the driver's hands |
@@ -4270,12 +4272,12 @@ from 20 m/s and from 37 m/s:
 
 ### The front lock: fix attempts
 
-Gray chose to fix the front lock if that is possible, and otherwise to
-keep 1500 N m and the brake spring. Tests on BeamNG.tech on 2026-12-11
-tried three fixes. None works at full pedal. So the model keeps
-`brakeSpring` 100 and 1500 N m. **Use the brake pedal up to about
-70%.** Above that the fronts lock, and the car brakes at only 0.4 g to
-1.3 g.
+Up to r11 the fronts locked above about 70% pedal, and the car then
+braked at only 0.4 g to 1.3 g. Gray chose to fix the front lock if that
+is possible, and otherwise to keep 1500 N m and the brake spring. The
+first round of tests on BeamNG.tech on 2026-12-11 tried three fixes on
+the 70 mm arm. None works at full pedal. The second round found the fix
+(see [The front lock: the fix](#the-front-lock-the-fix)).
 
 | Variant | Pedal 0.7 (g) | Pedal 0.8 (g) | Pedal 0.9 (g) | Full pedal (g) |
 | --- | ---: | ---: | ---: | ---: |
@@ -4306,9 +4308,8 @@ The finer sweep above gives the model at pedal 0.9.
   about zero. A softer spring loads the node less, but it may not
   hold the light wheel (0.162 kg m^2) when the full brake torque stops
   it.
-- A fix may need a heavier arm node or a longer brake arm. The first
-  moves mass off the chassis, and the second changes the upright. Gray
-  decides.
+- A fix may need a heavier arm node or a longer brake arm. The second
+  round tried both.
 
 The locked-front deceleration comes from the tire's sliding friction.
 The tire sets `slidingFrictionCoef` equal to `frictionCoef`, 2.53: the
@@ -4319,6 +4320,84 @@ to 0.15 slip ratio (`KPUMIN` and `KPUMAX`), so no test data gives the
 friction of a locked tire. When the brake spring holds, the locked
 fronts give 1.7 g to 1.9 g. Orion's telemetry cannot check this: it
 logs only one wheel speed, the rear left.
+
+### The front lock: the fix
+
+The second round, on BeamNG.tech on 2026-12-11, moved the arm node `ub`
+from 70 mm to 100 mm behind the axle and made it heavier. 100 mm is about
+the caliper radius and inside the upright: its ball joints are 94 mm to
+124 mm from the wheel centre. The heavier arm node took half of the
+front upright mass from the other upright nodes:
+
+| Variant | Pedal 0.8 (g) | Pedal 0.9 (g) | Full pedal (g) | Airless, full pedal (g) |
+| --- | ---: | ---: | ---: | ---: |
+| 100 mm arm | 2.05 / 2.11 | 1.82 / 1.95 | 1.43 / 1.96 | 1.61 / 1.96 |
+| Heavier `ub`, 70 mm arm | 2.03 / 1.95 | 1.94 / 1.92 | 1.62 / 1.89 | 1.55 / unstable |
+| 100 mm arm and heavier `ub` | 1.96 / 2.01 | 1.81 / 2.05 | 1.83 / 2.06 | 1.80 / 2.05 |
+| 100 mm arm, `brakeSpring` 50 on the air part (model) | 1.91 / 1.97 | 1.85 / 2.04 | 1.78 / 2.09 | 1.85 / 2.07 |
+
+Each cell is from 20 m/s / from 37 m/s, on the r11 air car at 12.0 psi
+set. Pedal 0.7 gave 2.02 g to 2.06 g on the air car in every variant.
+
+- The heavier `ub` starves the other upright nodes of budget. With the
+  100 mm arm it took the front steer compliance from 52.8 to
+  72.5 mdeg/(N m), so it is not in the model.
+- The 100 mm arm and a brake spring of 50 fix the lock with no mass
+  moved. On the front `ub` the locked brake spring is then 3.2 MN/m. With
+  every wheel locked the model rings at 3897 rad/s, against 7345 rad/s
+  before. The car stayed stable in every run.
+- The air part sets `brakeSpring` 50 (`AIR_BRAKE_SPRING`). The airless
+  part keeps the 100 of r10, so it still writes the wheel rows of r10.
+- The 100 mm arm adds 1.3% front steer compliance, from 52.8 to
+  53.5 mdeg/(N m). Gray approved this on 2026-12-11, and the test's
+  limit went from 53 to 53.6 mdeg/(N m).
+
+On r12 (9 psi, the rear split, the `vehicle.yml` aero balance), runs
+`t63_brakes_r12_yml`:
+
+| Tire part | Pedal 0.6 (g) | Pedal 0.7 (g) | Pedal 0.8 (g) | Pedal 0.9 (g) | Full pedal (g) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Air (r12) | 1.71 / 1.77 | 2.03 / 2.06 | 1.90 / 1.98 | 1.82 / 2.04 | 1.78 / 2.08 |
+| Airless | 1.73 / 1.79 | 2.01 / 2.08 | 2.09 / 2.13 | 1.90 / 1.89 | 1.45 / 1.97 |
+| Air (r11) | - | 2.03 / 2.06 | 0.43 / 1.13 | - | 1.25 / 1.33 |
+
+Each cell is from 20 m/s / from 37 m/s. No run was unstable. The
+airless part keeps `brakeSpring` 100 and brakes at only 1.45 g at full
+pedal from 20 m/s. The slope hold is the same as in r11: on a 10% grade the car creeps 4.3 mm in 10 s in park, with the
+brake at 0.3 or 1.0 and with the parking brake, against 5.0 mm to
+5.3 mm. RTD works as before.
+
+The brakes now hold the car at about 2 g, so a hard stop pitches more.
+The pitch-step stop from 25 m/s at full pedal gives 1.83 g, 4.7 deg nose
+down and 40 mm of rear lift, against 1.02 g, 2.5 deg and 21 mm in r11.
+The straight stop from 27 m/s in the abuse runs lifts the rear wheels
+51 mm, against 8 mm. So 4 abuse runs pass, against 5 in r11 and 7 with
+the rear split alone. The lost passes are braking runs past the lift and
+shake limits (15 mm and 2 deg). None is an instability.
+
+With the team CFD aero balance, a full-pedal stop lifts the rear wheels.
+From 25 m/s the pitch step gives 1.96 g, 16.8 deg nose down and 137 mm
+of rear lift. From 27 m/s the rear wheels rise about 0.3 m. The fronts
+do not lock there: they hold -0.05 to -0.09 slip at their peak friction,
+and the car brakes at 2.4 g to 2.5 g. Without aero the rear starts to
+lift at about 2.8 g: the model's centre of mass is 0.80 m behind the
+front axle and 0.29 m high. The CFD balance puts little aero load on the
+rear axle, and the pitch overshoots. The `vehicle.yml` balance puts
+about 900 N on the rear axle at 25 m/s and holds it down.
+
+The stoppie needs the raw TTC grip of `lhr_grip` 1.0. On the road grip
+config (`lhr_grip` 0.623) the same stop gives 1.30 g, 3.2 deg nose down
+and 27 mm of rear lift, near the `vehicle.yml` balance (1.28 g, 3.0 deg,
+25 mm).
+
+A lower `slidingFrictionCoef` is not the fix. It scales the ground's
+sliding friction, not the tire's peak. On `smallgrid` asphalt that is
+0.70, against 0.98 static (see [Fit results](#fit-results)). So at 1.0 a fully
+locked tire already slides at about 0.74 of the rig peak. At 0.7 it
+slides at about 0.52, and the Stribeck transition drops too, at the 1 m/s
+to 2 m/s of tread slide where the tire makes its peak. With the
+`vehicle.yml` balance, 0.7 locked the fronts at pedal 0.6 and 0.7 and cut
+the braking to 1.3 g to 1.6 g at every pedal from 0.6 up.
 
 ### Air pressure at rest
 

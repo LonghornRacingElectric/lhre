@@ -166,8 +166,7 @@ def _torsionbars(derived):
 
 
 def _brake_torques(car, derived):
-    total = b.BRAKE_TORQUE_TOTAL
-    return {"front": total * car.brake_front_bias / 2, "rear": total * (1 - car.brake_front_bias) / 2}
+    return b.brake_torques(car)
 
 
 WHEEL_HEADER = ["name", "hubGroup", "group", "node1:", "node2:", "nodeS", "nodeArm:", "wheelDir"]
@@ -265,7 +264,7 @@ def _wheels_section(car, derived, tire=None):
         rows.append([WHEEL_NAMES[c], f"lhr_orion_hub_{c}", f"lhr_orion_tire_{c}", f"ax1_{c}", f"ax2_{c}", 9999,
                      f"{b.WHEEL_ARM_NODE[axle]}_{c}", 1 if side < 0 else -1,
                      clean({"brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
-                            "brakeSpring": b.BRAKE_SPRING,
+                            "brakeSpring": b.AIR_BRAKE_SPRING if tire == "air" else b.BRAKE_SPRING,
                             "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}",
                             **(_drive_reaction(derived, c) if axle == "rear" else {})})])
     return rows

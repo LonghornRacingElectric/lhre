@@ -1155,3 +1155,19 @@ def test_upright_drive_reaction_stays_available_for_comparison(monkeypatch):
             if isinstance(r, list):
                 assert "torqueArm:" not in r[-1]
 
+
+def test_a_locked_front_wheel_keeps_its_brake_arm_node_inside_the_tested_limit(model):
+    # At 70 mm and brakeSpring 100 the locked front brake spring put 12.9 MN/m on the 0.31 kg arm node. The node
+    # rang at 7300 rad/s, and after a front lock the car braked at only 0.4 g to 1.3 g. With the 100 mm arm and the
+    # air part's spring of 50, full pedal from 20 and 37 m/s braked at 1.8 g to 2.1 g on BeamNG.tech, stable on both
+    # tire parts, with the model ringing at 3897 rad/s with every wheel locked.
+    couples = {c[0]: c for c in model.derived["brake_couples"]}
+    arm, _, _, rate, _ = couples["ub_fl"]
+    lever = np.linalg.norm((model.nodes[arm].pos - 0.5 * (model.nodes["ax1_fl"].pos + model.nodes["ax2_fl"].pos))[[0, 2]])
+    assert lever == pytest.approx(b.UPRIGHT_ARM["front"], abs=1e-6) and b.UPRIGHT_ARM["front"] == 0.10
+    assert rate == pytest.approx(630.0 * b.AIR_BRAKE_SPRING / 0.1 ** 2, rel=1e-6)
+    locked, _ = b.structure_frequency(model.nodes, model.beams, model.derived["brake_couples"])
+    assert locked < 3920
+    # The airless part keeps r10's spring. Its locked front gives the older, higher frequency.
+    stiff = b.brake_couples(model.car, model.nodes, b.BRAKE_SPRING)
+    assert b.structure_frequency(model.nodes, model.beams, stiff)[0] > 5000
