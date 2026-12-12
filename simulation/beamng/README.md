@@ -473,7 +473,7 @@ follows the nodes to infinity, and you see the map from below.
 | Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
-| Steering compliance | 52.8 mdeg/(N m) at the front wheel, 22.7 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
+| Steering compliance | 52.8 mdeg/(N m) at the front wheel, 22.7 mdeg/(N m) at the rear (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
 | Rear toe compliance | 0.47 deg/kN under side force at the contact patch, 0.87 deg/kN under drive force (linear statics, `core` chassis) | About 0.1 deg/kN (team estimates, see [Rear toe compliance](#rear-toe-compliance)) |
 | Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
 | Steering damping and friction | Damping-only torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. No friction | Rack and column friction and damping, and the driver's hands |

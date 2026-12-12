@@ -338,9 +338,11 @@ def test_steer_compliance_is_inside_the_budget_limit(model, frame_model, chassis
     # The front was 82.6 mdeg/(N m) before the axle frame sections and the upright back node. With the upright
     # mass split evenly it is 58.7 mdeg/(N m) on the core and 53.7 mdeg/(N m) on the frame. The wishbone pivot
     # links share the ball joint budget with the upright beams, so the rear went from 21.6 to 22.5 mdeg/(N m).
+    # The 100 mm front brake arm adds 1.3% front steer compliance, from 52.8 to 53.5 mdeg/(N m). It fixes the brake
+    # torque that chattered after a front lock. Gray approved the higher limit on 2026-12-11.
     from beamng.generator import statics
     m = model if chassis == "core" else frame_model
-    assert math.degrees(statics.steer_compliance(m, "fl")) * 1000 < 53
+    assert math.degrees(statics.steer_compliance(m, "fl")) * 1000 < 53.6
     assert math.degrees(statics.steer_compliance(m, "rl")) * 1000 < 23
 
 
