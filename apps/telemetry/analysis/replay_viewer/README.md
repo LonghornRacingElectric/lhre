@@ -57,6 +57,25 @@ file on its pane.
   window time -1 s (`videos.real.t0_s`).
 - `<window>.game.mp4`: the game's roll hoop camera from the window start
   (window time 0), at 59.94 fps. See [What the game side needs](#what-the-game-side-needs).
+  The game capture names its videos `<window>.game.<tag>.mp4`, so that the
+  name says what made them. Give the same tag to the builder with
+  `--game-tag <tag>`.
+
+With one `--run`, the title of the game pane shows that run's `--label`.
+Give the label the config, the start, the brake mapping, the motor
+friction, the level and the cones.
+
+Each video carries its own label along the bottom of its frames, so that
+it says what it shows when someone opens it alone. The game capture burns
+in its label. Label a real video with:
+
+```bash
+python -m replay_viewer.label --video <window>.real.mp4 --out labeled/<window>.real.mp4 \
+    --text "Real car, GoPro, day 93, HyperSmooth undone" --text "<window>, clip <from> s to <to> s"
+```
+
+The first `--text` also becomes the file's title, and the others its
+comment.
 
 The real video is the clock. The page moves the game video to the same time
 when it drifts by more than 1.5 frames. A paused page shows the frame that
@@ -74,6 +93,12 @@ holds the cursor time. The arrow keys step one frame.
    `x_m`, `y_m` and `heading_rad`, the builder integrates the forward
    speed, the side speed and the yaw rate. On day 93 the two agree within
    0.14 m at 3 s.
+   A run of the game capture is different. Its `playback-<window>.json`
+   keeps the map that put the course and the real path in the game
+   (`lhr_level_map`: the course YAML's georeference and the course
+   placement). The builder takes the model path back through that map, so
+   the map and the game video show the same thing. Its `path_source` says
+   so.
 4. The gap is the distance between the car and the model at the same
    window time. `gap_at_s` gives it at 1 s, 2 s and 3 s, and `leaves_1m_s`
    gives the first time it passes 1 m.
@@ -109,10 +134,11 @@ the playback runs. For the game video:
    ffmpeg.
 2. Write the camera pose for each frame. The `.camera.csv` of `camlog.lua`
    does this for the active camera.
-3. To show the game car on the real course, spawn it at the car's start
-   pose on the COTA course on Hirochi Raceway. The course YAML's
+3. To show the game car on the real course, put the course and the car's
+   GPS path down where they line up with the game car. The course YAML's
    `lhr_georeference` and the course placement give the map from GPS to
-   level coordinates. Draw the car's GPS path on the ground.
+   level coordinates. `python -m beamng.replay.capture` in
+   `simulation/beamng` does all of this.
 
 The playback logs already hold the position and the heading (`x_m`, `y_m`,
 `heading_rad`), so the logger needs no new columns for the map.

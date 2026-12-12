@@ -78,6 +78,15 @@ def read_cones(path, lat0, lon0):
     return out
 
 
+def read_level_map(folder, name):
+    """The map from the GPS to the game level that a game capture kept in the run's JSON, or None."""
+    p = os.path.join(folder, f"playback-{name}.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f).get("lhr_level_map")
+
+
 def read_run(folder, name):
     """A playback run of one window: {column: array} from its playback-<name>.csv, from the window start on."""
     p = os.path.join(folder, f"playback-{name}.csv")
@@ -132,10 +141,17 @@ def real_record(win, ref, table, export, t0, lead_s, origin):
     return rec, context, pose, (gt - start, gx, gy)
 
 
-def model_record(run, pose, const, decel_per_psi, label, real_path):
-    """A model run on the window clock, its path moved to the car's start pose, and its gap to the car."""
+def model_record(run, pose, const, decel_per_psi, label, real_path, level_map=None, origin=None):
+    """A model run on the window clock, its path on the car's path, and its gap to the car.
+
+    A run from a game capture has the map that put the course and the real path in the game (level_map). Its path
+    goes through that map, so it agrees with the game video. Other runs move and turn onto the car's start pose.
+    """
     t = run["t_s"]
-    if {"x_m", "y_m", "heading_rad"} <= run.keys():
+    if level_map and {"x_m", "y_m", "heading_rad"} <= run.keys():
+        x, y, h = paths.level_to_enu(run["x_m"], run["y_m"], np.unwrap(run["heading_rad"]), level_map, *origin)
+        source = "game position, through the game capture's map"
+    elif {"x_m", "y_m", "heading_rad"} <= run.keys():
         x, y, h = paths.rigid(run["x_m"], run["y_m"], np.unwrap(run["heading_rad"]), pose["x"], pose["y"],
                               pose["heading"])
         source = "game position"
@@ -175,8 +191,9 @@ def model_record(run, pose, const, decel_per_psi, label, real_path):
 
 
 def build(windows_dir, export_csv, t0, runs, out, table_csv=None, course_yaml=None, lead_s=1.0, labels=None,
-          video_t0_s=None):
-    """Write the viewer folder. runs: [(name, folder)]. Returns {window: {run: gap_at_s}}."""
+          video_t0_s=None, game_tag=None):
+    """Write the viewer folder. runs: [(name, folder)]. game_tag: the game video is video/<window>.game.<tag>.mp4.
+    With one run, the game pane's title shows that run's label. Returns {window: {run: gap_at_s}}."""
     with open(os.path.join(windows_dir, "windows.json"), encoding="utf-8") as f:
         meta = json.load(f)
     ref = read_columns(os.path.join(windows_dir, "reference.csv"))
@@ -202,12 +219,15 @@ def build(windows_dir, export_csv, t0, runs, out, table_csv=None, course_yaml=No
             if run is None:
                 print(f"{name}: no run in {folder}", file=sys.stderr)
                 continue
-            m = model_record(run, pose, const, decel, (labels or {}).get(run_name, run_name), real_path)
+            m = model_record(run, pose, const, decel, (labels or {}).get(run_name, run_name), real_path,
+                             read_level_map(folder, name), (lat0, lon0))
             models.append({"name": run_name, **m})
         videos = {}
         for kind, t0_s in (("real", -lead_s if video_t0_s is None else video_t0_s), ("game", 0.0)):
-            rel = f"video/{name}.{kind}.mp4"
+            rel = f"video/{name}.game.{game_tag}.mp4" if kind == "game" and game_tag else f"video/{name}.{kind}.mp4"
             videos[kind] = {"path": rel, "t0_s": t0_s, "exists": os.path.exists(os.path.join(out, rel))}
+        if len(runs) == 1:
+            videos["game"]["variant"] = (labels or {}).get(runs[0][0], runs[0][0])
         rec = {
             "schema": SCHEMA, "name": name, "start_clip_s": win["start"], "end_clip_s": win["end"],
             "lead_s": lead_s, "events_s": [round(e - win["start"], 2) for e in win.get("events", [])],
@@ -246,12 +266,14 @@ def main(argv=None):
     p.add_argument("--label", action="append", type=_pair, default=[], metavar="NAME=TEXT", help="a run's legend text")
     p.add_argument("--course", help="an fssim course YAML with lhr_georeference, to draw its cones")
     p.add_argument("--lead-s", type=float, default=1.0, help="real data shown before the window start, in s")
+    p.add_argument("--game-tag", help="the game videos are video/<window>.game.<tag>.mp4, as the game capture names "
+                                      "them with --tag. Default: video/<window>.game.mp4")
     p.add_argument("--out", required=True, help="the viewer folder")
     a = p.parse_args(argv)
     if a.sync is None and a.clip_t0 is None:
         p.error("give --sync or --clip-t0")
     summary = build(a.windows, a.export, clip_t0(a.sync, a.clip_t0), a.run, a.out, a.table, a.course, a.lead_s,
-                    dict(a.label))
+                    dict(a.label), game_tag=a.game_tag)
     names = [n for n, _ in a.run]
     print("gap to the car's path in m at " + ", ".join(f"{s:g} s" for s in GAP_TIMES_S))
     for w, by_run in summary.items():

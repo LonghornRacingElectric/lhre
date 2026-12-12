@@ -7,7 +7,7 @@ is the direction of travel. Sideslip is heading minus course.
 
 import numpy as np
 
-from overlay_video.sync import enu  # noqa: F401  (re-exported for build.py)
+from overlay_video.sync import EARTH_R_M, enu
 
 
 def unique_fixes(fix_t, lat, lon):
@@ -97,3 +97,28 @@ def course_frame_to_enu(xc, yc, x_axis_bearing_deg):
     ey, ny = -nx, ex                           # the y axis: the x axis turned 90 deg counterclockwise
     xc, yc = np.asarray(xc, float), np.asarray(yc, float)
     return xc * ex + yc * ey, xc * nx + yc * ny
+
+
+def latlon(east, north, lat0, lon0):
+    """The inverse of enu: metres east and north of (lat0, lon0) to latitude and longitude, flat earth."""
+    lat = lat0 + np.degrees(np.asarray(north, float) / EARTH_R_M)
+    lon = lon0 + np.degrees(np.asarray(east, float) / (EARTH_R_M * np.cos(np.radians(lat0))))
+    return lat, lon
+
+
+def level_to_enu(x, y, heading, level_map, lat0, lon0):
+    """A model path in game level coordinates to metres east and north of (lat0, lon0).
+
+    level_map is the map that the game capture (python -m beamng.replay.capture) put the course and the real path
+    down with: a course YAML's georeference and the course tool's placement, which puts a course point p at
+    (x, y) + R(yaw) p. This is its exact inverse, so the model path here and the game video agree. Returns x, y and
+    the heading.
+    """
+    g, p = level_map["georeference"], level_map["placement"]
+    x, y, heading = (np.asarray(a, float) for a in (x, y, heading))
+    c, s = np.cos(p["yaw"]), np.sin(p["yaw"])
+    dx, dy = x - p["x"], y - p["y"]
+    e, n = course_frame_to_enu(c * dx + s * dy, -s * dx + c * dy, g["x_axis_bearing_deg"])
+    lat, lon = latlon(e, n, g["origin_lat_deg"], g["origin_lon_deg"])
+    east, north = enu(lat, lon, lat0, lon0)
+    return east, north, heading - p["yaw"] + np.pi / 2 - np.radians(g["x_axis_bearing_deg"])

@@ -131,6 +131,47 @@ class BuildTest(unittest.TestCase):
         np.testing.assert_allclose(w["cones"]["left"], [[10, 0]], atol=0.05)
         np.testing.assert_allclose(w["cones"]["right"], [[0, -2]], atol=0.05)
 
+    def test_a_game_capture_run_goes_through_its_map_not_onto_the_start_pose(self):
+        # The capture put the real path down 1 m to the right of where the model drove: the model drives 1 m north
+        # of the car. Its JSON keeps that map, so the viewer shows the 1 m. A move onto the start pose would hide it.
+        run = make_drive(self.d)
+        lat_w, lon_w = LAT0, LON0 + 100 / M_PER_DEG_LON          # the car's GPS position at the window start
+        geo = {"origin_lat_deg": LAT0 + 0.0003, "origin_lon_deg": LON0 + 0.0002, "x_axis_bearing_deg": 90.0}
+        place = {"x": 5.0, "y": -3.0, "yaw": math.pi / 2}
+        tm = np.arange(-1, 4.0, 0.01)
+        lat, lon = build.paths.latlon(10 * tm, 1.0 + 0 * tm, lat_w, lon_w)
+        cx, cy = build.paths.enu(lat, lon, geo["origin_lat_deg"], geo["origin_lon_deg"])   # bearing 90: x east
+        c, s = math.cos(place["yaw"]), math.sin(place["yaw"])
+        rows = {"t_s": tm, "x_m": place["x"] + c * cx - s * cy, "y_m": place["y"] + s * cx + c * cy,
+                "heading_rad": place["yaw"] + 0 * tm, "speed_mps": 10 + 0 * tm, "vy_mps": 0 * tm,
+                "yaw_rate_radps": 0 * tm, "handwheel_deg": 4 + 0 * tm, "motor_torque_nm": 70 + 0 * tm,
+                "motor_rpm": 1650 + 0 * tm, "throttle": 0.3 + 0 * tm, "brake": 0 * tm}
+        write_csv(os.path.join(run, "playback-w0010.00.csv"), rows)
+        with open(os.path.join(run, "playback-w0010.00.json"), "w", encoding="utf-8") as f:
+            json.dump({"lhr_level_map": {"georeference": geo, "placement": place}}, f)
+        _, summary, w = self.run_build([("m", run)])
+        m = w["models"][0]
+        self.assertIn("capture", m["path_source"])
+        np.testing.assert_allclose(m["y"][:300], 1.0, atol=0.02)
+        np.testing.assert_allclose(m["x"][50], 20.0, atol=0.05)
+        np.testing.assert_allclose(m["heading_deg"][:300], 0.0, atol=0.1)
+        np.testing.assert_allclose([summary["w0010.00"]["m"][s] for s in ("1", "2", "3")], [1.0] * 3, atol=0.05)
+        os.remove(os.path.join(run, "playback-w0010.00.json"))
+        _, summary, _ = self.run_build([("m", run)])
+        self.assertLess(summary["w0010.00"]["m"]["3"], 0.05)
+
+    def test_game_tag_names_the_game_video_and_one_run_titles_its_pane(self):
+        run = make_drive(self.d)
+        os.makedirs(os.path.join(self.d, "viewer", "video"))
+        open(os.path.join(self.d, "viewer", "video", "w0010.00.game.r14_cold.mp4"), "wb").close()
+        _, _, w = self.run_build([("m", run)], labels={"m": "Drive day, cold start"}, game_tag="r14_cold")
+        self.assertEqual(w["videos"]["game"]["path"], "video/w0010.00.game.r14_cold.mp4")
+        self.assertTrue(w["videos"]["game"]["exists"])
+        self.assertEqual(w["videos"]["game"]["variant"], "Drive day, cold start")
+        _, _, w = self.run_build([("m", run), ("n", run)])
+        self.assertEqual(w["videos"]["game"]["path"], "video/w0010.00.game.mp4")
+        self.assertNotIn("variant", w["videos"]["game"])
+
     def test_viewer_page_is_self_contained(self):
         with open(build.VIEWER, encoding="utf-8") as f:
             page = f.read()

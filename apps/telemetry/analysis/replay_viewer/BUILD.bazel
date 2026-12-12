@@ -10,6 +10,7 @@ py_library(
     srcs = [
         "__init__.py",
         "build.py",
+        "label.py",
         "paths.py",
     ],
     data = ["viewer.html"],
@@ -17,6 +18,7 @@ py_library(
     deps = [
         "//apps/telemetry/analysis/overlay_video",
         requirement("numpy"),
+        requirement("pillow"),
         requirement("pyyaml"),
     ],
 )
@@ -36,5 +38,6 @@ py_binary(
     deps = [":replay_viewer"],
 ) for name in [
     "build_test",
+    "label_test",
     "paths_test",
 ]]
