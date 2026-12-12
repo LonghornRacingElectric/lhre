@@ -18,6 +18,8 @@ The rest of lhre is MIT
 - The generator writes friction numbers derived from the tire `.tir` files
   into the mod. The owners of the tire data must settle its repo-wide
   licence. This folder does not settle it.
+- `course/data/cota_lot_e_2026_12_08.yaml` is MIT, not GPL-3.0. It is
+  team data from our own GNSS logs, and the MIT autonomy stack may use it.
 - The livery artwork in `livery/orion_comp/` is not GPL-3.0 and not
   MIT. It is © Longhorn Racing Electric and its livery designers. The
   sponsor logos in it are trademarks of their owners, used with the
@@ -42,6 +44,7 @@ The rest of lhre is MIT
 | `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
 | `replay/` | Replays a drive day's measured inputs open loop and compares the yaw, sideslip and rear wheelspin with the car. See [Replay a drive day](#replay-a-drive-day) |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
+| `course/` | Places a cone course from `lhr_gazebo/worlds` in a level and puts Orion at its start. See [Cone courses](#cone-courses) |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `photomatch/` | Compares game screenshots with photos of the car from the same camera pose. See [Photo-matched comparisons](#photo-matched-comparisons) |
 | `tests/` | Unit tests that run without the game, in `make unit` |
@@ -1068,6 +1071,391 @@ BobSim's metrics CSV when it did not. The `BobSim source` column says
 which. `make car` does not copy a run CSV of 1 MiB or more, so a step-steer
 value at 20 m/s may be missing. Plots appear only when matplotlib is
 installed.
+
+## Cone courses
+
+`python -m beamng.course` reads a course file as it is, places its cones
+in a level, and puts Orion at the start pose. It reads two formats:
+
+- A Gazebo world `.sdf` from
+  [`lhr_gazebo/worlds`](../../autonomy/ros2/src/lhr_gazebo/worlds/README.md).
+  The start is the `fsae_vehicle` pose, which is the rear-axle centre.
+- An AMZ fssim track `.yaml`, as in `worlds/competition/`. The start is
+  `starting_pose_front_wing`, which is the front of the nose.
+
+`course/layout.py` holds both readers. An lhr_trackgen track becomes a
+world `.sdf` through `generate_world.py`, so the `.sdf` reader also reads
+trackgen output. Data and code go one way only: this GPL-3.0 code reads
+the MIT files, and the autonomy stack never imports this code.
+
+```bash
+cd simulation
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --dry-run
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --measure-s 30
+python -m beamng.course --clear
+```
+
+`--area` names an area of the level in
+[`course/data/areas.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/beamng/course/data/areas.json).
+An area is an outline of flat paved ground and keep-out circles for the
+props on it. The fit turns the course in 5 degree steps and keeps each
+cone and the car 3 m (`--clearance`) from the outline and the keep-outs.
+If the course does not fit, the command stops before it starts the game.
+`--force` places it anyway. Without `--area`, `--at X Y` and `--yaw-deg`
+put the course origin where you say.
+
+The cones are physics props: `lhr_fsae_cone` (default) or the game's
+stock `cones` (`--cone-model cones`). The game engine extension
+`lua/ge/extensions/lhr_orion/course.lua` keeps their ids, so the next
+course or `--clear` deletes them. `--measure-s` reports the frame rate,
+the simulated time against real time, and how far the cones moved.
+
+| Area on `hirochi_raceway` | Size | Surface | Fits at 3 m clearance |
+| ------------------------- | ---- | ------- | --------------------- |
+| `paddock`: concrete paddock east of the pit lane | 10,800 m2 in a 158 m x 115 m box. 7,600 m2 is 3 m clear | z 24.99 m to 25.10 m, slope 0.2 % | FSG (186 cones), FSI |
+| `drag_block`: asphalt staging block at the start of the drag strip | 18,000 m2 in a 265 m x 120 m box. 12,600 m2 is 3 m clear | z 52.00 m to 52.02 m, flat | FSI. Not FSG. COTA only at 1 m clearance |
+
+The drag block has a building, gazebos, fences and bollards on its west
+half. Its 115 keep-outs hold the course away from them. The level has no
+flat paved area for COTA (about 175 m x 75 m) at 3 m clearance.
+
+Checks on BeamNG.tech, 2026-12-11, stepped at 100 graphics steps per
+second with 2000 Hz physics:
+
+- FSG on `paddock` (186 cones), FSI on `drag_block` and `paddock` (158
+  cones) and COTA on `drag_block` at 1 m clearance (207 cones) spawn with
+  no misses, all on the paved surface. A course takes 22 s to 29 s to
+  place, because each cone is a vehicle.
+- Physics cones are fast enough, so the tool has no static cones. With
+  the frame limit off, the game steps at 3.7 times real time with no
+  cones, 2.3 times with 93 cones and 1.6 times with 186 cones. With the
+  default 100 frames per second limit, 186 `lhr_fsae_cone` cones run at
+  real time. 186 stock `cones` ran at 0.92 to 0.99 times real time in two
+  runs, so they cost more.
+- The cones rest without drift for 20 s. A cone lifted 1 m falls back to
+  the ground, and a cone dropped on Orion stays on top of the car.
+
+`course/data/cota_lot_e_2026_12_08.yaml` is the 12/08 COTA Lot E course.
+Nobody surveyed it. It is inferred from the GNSS paths of drive days 99
+and 100. The comments at the top of the file say how it was made, what it
+leaves out, and where it is on the ground. It is in the fssim format, so
+`import_world.py --format fssim` makes a Gazebo world from it. Add
+`--allow-out-of-envelope`: the course has a 3.1 m turn radius and a
+2.9 m clear width, below the FSAE limits that the importer checks.
+
+The game engine extension `course.lua` also scores the run and shows it
+at the top left of the screen:
+
+- A cone counts as hit once it moves more than 0.1 m from where it
+  settled or tips more than 30 deg, as an FSAE cone down or out. Each
+  cone counts once.
+- A lap runs from one forward crossing of the start gate to the next. The
+  gate lies between the big orange cones, or at the car's nose when the
+  course has none. The times are simulated time.
+- `python -m beamng.course --reset` puts every cone back and sets the hits
+  and the times to 0. In the game console, `extensions.lhr__orion_course.reset()`
+  does the same.
+
+[`course/score.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/beamng/course/score.py)
+is the reference model of these rules, and the tests check it. The command
+sends its numbers to the extension, so both use the same limits.
+
+### Drive a course in your own game
+
+1. Build the mod from this branch into your user folder, as in
+   [Generate the mod](#generate-the-mod). The course extension comes with
+   it.
+2. Turn on the MCP server once: start the game with
+   `BeamNG.drive.exe -lua "settings.setValue('enableMcp', true)"`. The
+   setting stays on (see [Control the game from scripts](#control-the-game-from-scripts)).
+3. Start the game as usual. Then, from `simulation/`, run:
+
+   ```bash
+   python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+       --level hirochi_raceway --area paddock
+   ```
+
+   The command loads Hirochi Raceway, spawns Orion in the base config,
+   places the 186 cones and puts the car at the start. This takes about
+   1 min. For the COTA course, use
+   `beamng/course/data/cota_lot_e_2026_12_08.yaml --area drag_block --clearance 1`.
+4. Arm the car: wait 8 s for the HVC boot, press Ctrl+F6 (TS on), wait
+   5 s for the precharge, then press Ctrl+F7 (RTD) with the throttle
+   released. To skip the sequence, add `--config quick` in step 3.
+5. Drive. Use `--reset` between runs and `--clear` at the end.
+
+We checked steps 3 to 5 on BeamNG.drive 0.40.6 with scripted inputs and
+the game's AI, not with a wheel. The car rendered, the RTD sequence went
+to drive, and 0.3 throttle gave 2.3 m/s in 2 s.
+
+### Knocked cones
+
+On BeamNG.drive on 2026-12-11, the AI drove Orion along the blue cone
+line of FSG at 9.9 m/s. It hit 9 cones. They tipped and slid, and one
+slid 27 m. The car did not snag or lift: its ref node stayed within
+0.153 m of the ground and it did not roll. The game logged no instability.
+`--reset` put the cones back within 2 mm.
+
+On BeamNG.tech on 2026-12-11, with the air tires of lhre `0946254c`, Orion
+drove straight along the same blue line at 9.7 m/s with direct inputs. It
+hit 11 cones and tipped 10. The game logged no instability. The nose pushed
+some cones up to 33 m along the line. They piled up where the car stopped,
+and their meshes crumpled.
+
+The AI runs were different. In 4 sessions the car became unstable 6 times
+when it hit cones. Where we logged the speed, it was 3 m/s to 11 m/s. In 2
+of the 6, a cone became unstable first. The game then gave the car an
+infinite position, and the car stopped for the rest of the session.
+
+The light, soft cone caused these events, together with Orion's wheels.
+The cone had 0.09 kg nodes on beams tuned to 30 Hz. On BeamNG.tech on
+2026-12-11, the AI drove Orion (lhre `0946254c`) on the `fallback` line
+of FSG on `paddock` for 70 s in each run. The test put the car back after
+each event, so a run can have more than one:
+
+| Cone | Lightest node (kg) | Beam rate (kN/m) | Tires | Runs | Runs with an event | Events | Cones hit |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| None | - | - | air | 3 | 0 | 0 | 0 |
+| FSG mass, 30 Hz (before) | 0.09 | 3.2 | air | 11 | 11 | 18 | 233 |
+| FSG mass, 30 Hz (before) | 0.09 | 3.2 | airless | 2 | 2 | 6 | 23 |
+| FSG mass, 30 Hz, tread triangles collide | 0.09 | 3.2 | air | 3 | 3 | 4 | 51 |
+| FSG mass, 75 Hz | 0.09 | 20.0 | air | 3 | 3 | 3 | 65 |
+| 2 times the mass, 30 Hz | 0.18 | 6.4 | air | 3 | 2 | 2 | 140 |
+| 3 times the mass, 30 Hz | 0.27 | 9.6 | air | 3 | 2 | 3 | 95 |
+| 3 times the mass, 30 Hz | 0.27 | 9.6 | airless | 3 | 1 | 2 | 124 |
+| 3 times the mass, 43 Hz (now) | 0.27 | 20.0 | air | 6 | 1 | 1 | 266 |
+| 3 times the mass, 43 Hz (now) | 0.27 | 20.0 | airless | 3 | 2 | 2 | 99 |
+
+- With no cones, the AI held its line within 1.7 m and nothing went
+  unstable. With cones, the hits pushed the car off the line, and the AI
+  often steered to full lock to return to it.
+- A ring buffer of node forces in every vehicle shows the order. In the
+  events that it could place, a cone was under the floor or in a wheel.
+  The hub, tire or ball joint nodes of that wheel, and the cone's nodes,
+  passed 250,000 m/s2 in the same 10 ms frame. The car diverged 10 ms to 20 ms later. No
+  bodywork shell node went first.
+- The cone passes the game's stability rules in every row: c dt / m is
+  0.37 or 0.38, and each node rings far below 3540 rad/s. The rules do
+  not cover the contact.
+- More mass alone or stiffer beams alone cut the events a little.
+  Collision on the tire tread triangles did not help.
+
+So the cone now has 3 times the FSG mass (`MASS_SCALE`), with beams at
+43.3 Hz and 34% of critical damping. A small cone weighs 1.35 kg and a
+large one 3.15 kg. Orion is about 200 times heavier than the new cone,
+so a knocked cone leaves at about the same speed and slides about as far.
+It cuts the events from 1.8 to 0.3 for each run, and from 1 in 11 cone
+hits to 1 in 120. It does not stop them. In the 3 events that are left,
+the lower ball joint node of a front wheel went first.
+`tests/test_beamng_mesh.py` checks the node mass, the beam rate and the
+stability rules.
+
+This fix is a trade-off. The FSAE cones weigh 0.45 kg (small) and 1.05 kg
+(large), so the game's cones are now 3 times heavier than real cones. We
+did not measure what that changes in a hit, other than the launch speed
+and the slide above. To go back to the real mass, set `MASS_SCALE` to 1 in
+`mesh/cones.py`. A tracking test that needs no cone contact can use
+`--ghost-cones` (see [AI line following](#ai-line-following)).
+
+### AI line following
+
+The game's AI can drive a line with a speed profile. `--ai-line` takes:
+
+- `bobsim`: the line and speeds from BobSim's lap sim. Make them first in
+  the simulation container:
+  `docker compose run --rm -T sim python -m beamng.course.bobsim_lap <course> --scenario qss`.
+  It writes `out/beamng/course/<course>/` with the gates (`boundary.csv`),
+  the lap config, `qss_lap.csv`, `summary.json` and `identity.json`.
+- `fallback`: a minimum-curvature line through the gates, with cone
+  clearance, and a point-mass speed profile (1.2 g lateral, 0.8 g drive,
+  1.2 g braking, 30 m/s), made on the host. It needs no BobSim. See
+  [Fallback line](#fallback-line).
+- A CSV path with the columns of BobSim's `qss_lap.csv`.
+
+```bash
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --ai-line fallback --laps 3
+```
+
+The command calls `ai.driveUsingPath` in the vehicle Lua. That is what
+BeamNGpy's `ai.set_line` calls on BeamNG.tech, so the same code runs on
+both games.
+
+The AI sends its inputs with the filter `FILTER_AI`, a string, and the
+drive logger stopped the vehicle Lua on it. The logger now writes -1 for
+it. The game's AI needs `--config quick`: the game resets the car when the
+AI puts it on the line, and the base config then waits for the RTD
+sequence again. `--speed-scale` multiplies the speeds. The output gives the
+line's own lap time and the game's lap times and hits.
+
+`--ghost-cones` puts no cones in the game. The command records the car's
+pose and scores the drive from it in `course/ghost.py`:
+
+- Lap times at the start gate, by the rules of `course/score.py`.
+- Virtual hits: a cone counts when its base touches the car's footprint.
+  The footprint is a rectangle from the tail to the nose, as wide as the
+  outside of the tires (1.40 m). A cone counts once in each lap.
+- The tracking error: the distance from the ref node to the line, as its
+  maximum and its RMS (root mean square) over the complete laps.
+
+A test with `--ghost-cones` does not depend on how the game's cones and
+car collide. It needs `--backend beamngpy`, because it steps the game
+from Python. The game's AI is sampled 20 times each simulated second
+(`--sample-hz`). The poses between two samples are interpolated every
+0.1 m, so a fast car does not jump over a cone. A drive stops when the car
+is 10 m from the line, and the output then says `"lost": true`.
+
+```bash
+python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
+    --level hirochi_raceway --area paddock --backend beamngpy \
+    --ai-line fallback --ghost-cones --laps 3
+```
+
+`--grip G` gives the line new speeds from a GGV. It scales the GGV's
+lateral, braking and traction limits by G, keeps its power limit, and runs
+a point-mass profile with a friction ellipse. Corner speeds go with the
+square root of the lateral factor. `--grip-lateral`, `--grip-braking` and
+`--grip-traction` set one axis each and override `--grip`. The factors
+are relative to the GGV in use. BobSim's GGV for our car brakes at 2.2 g
+to 2.9 g in a straight line, so a car that brakes at 1.2 g needs
+`--grip-braking` of about 0.5. `--ggv` takes a GGV CSV in BobSim's
+columns instead, for example one measured on the BeamNG car, and then the
+factors default to 1.
+
+The tire rig puts the base config's Fy peak within 3 % of PAC2002 on
+`ASPHALT` (see [Fit results](#fit-results)), and the paddock and the drag
+block of Hirochi Raceway use `ASPHALT`. The car's own limits are lower than
+BobSim's GGV. We measured them on BeamNG.tech on `smallgrid` (`ASPHALT`),
+with the base config of lhre `0946254c` (air tires):
+
+| Speed | Lateral | Traction | Braking, pedal 0.7 | BobSim GGV: lateral, traction, braking |
+| ----- | ------- | -------- | ------------------ | -------------------------------------- |
+| 5 m/s | - | 1.22 g | 1.95 g | 0.74 g, 1.38 g, 2.24 g |
+| 10 m/s | 1.94 g | 1.20 g | 1.98 g | 2.06 g, 1.36 g, 2.30 g |
+| 15 m/s | 1.75 g | 1.17 g | 2.09 g | 2.18 g, 1.32 g, 2.35 g |
+| 20 m/s | 1.67 g | 1.05 g | 2.16 g | 2.22 g, 1.24 g, 2.41 g |
+| 25 m/s | - | 0.81 g | 2.12 g | 2.24 g, 1.04 g, 2.48 g |
+
+- Lateral: a controller held the speed within 1 m/s and turned the
+  steering up by 0.05 each second. The values are at 9.3 m/s, 14.4 m/s
+  and 19.4 m/s.
+- Traction: full throttle from rest. Above 20 m/s the motor power sets it.
+- Braking: from pedal 0.4 to 0.7, the deceleration rises in proportion to
+  the pedal. At pedal 0.85 and 1.0 the wheels lock, and full pedal gives
+  only 1.4 g. The 1.1 g to 1.3 g of earlier full-pedal stops may be this
+  locked case. We did not try pedal values from 0.7 to 0.85.
+
+Against BobSim's GGV, these are factors of 0.75 to 0.94 lateral, 0.78 to
+0.88 traction and 0.85 to 0.90 braking. A GGV file in BobSim's columns with
+the measured rows gives 16.7 s on BobSim's FSG line. Below 10 m/s that file
+uses the 10 m/s lateral value, so it has no steering limit.
+
+Point-mass lap times on BobSim's line, with the GGV of BobSim `eed0aba`:
+
+| Course | BobSim QSS | `--speed-scale 0.8` | `--grip 1.0` | `--grip 0.8` | `--grip 0.623` |
+| ------ | ---------- | ------------------- | ------------ | ------------ | -------------- |
+| FSG | 15.6 s | 19.5 s | 15.0 s | 16.7 s | 19.1 s |
+| COTA | 19.6 s | 24.5 s | 18.9 s | 21.0 s | 24.0 s |
+
+First results, 2026-12-11, BobSim `eed0aba`, `vehicle.yml` of lhre
+`cee27a77`:
+
+- BobSim's QSS lap is 15.6 s on FSG (302 m) and 19.6 s on COTA (395 m).
+  Treat these as invalid for now: the aero map clamps at its corner for
+  our car (see [BobSim](../docs/bobsim.md)).
+- The clamp is not what makes these laps fast. At the clamp the car has
+  304 N of downforce at 15 m/s, inside the map's 163 N to 351 N. A
+  point-mass lap on BobSim's line with the GGV gives 15.1 s on FSG. With
+  the grip held at its 9.3 m/s value, so with no gain from aero, it gives
+  15.5 s. The tires set the pace: the GGV has 2.0 g to 2.3 g lateral and
+  2.2 g to 2.9 g braking. At the road grip scale of 0.623, the same lap
+  takes 19.1 s on FSG and 24.0 s on COTA.
+- Its transient lap stops at 1.4 s on FSG, at the first right-hander
+  (21.8 m radius) at 20.4 m/s. There the speed controller asks the front
+  tires for 1,400 N of braking each on top of nearly full cornering. The
+  3 DOF model has no wheel spin states. It solves the wheel slips
+  algebraically, so it raises an error when a torque is more than the tire
+  can take, instead of locking the wheel. With the QSS speeds scaled by
+  0.95, 0.9 and 0.8, the transient lap completes in 17.8 s, 18.4 s and
+  20.2 s, and the car is up to 0.98 m, 0.78 m and 0.69 m off the line.
+- On BeamNG.drive, the AI on BobSim's FSG line at full speed reached
+  21.9 m/s, hit 13 cones, had 1 instability event and finished no lap in
+  150 s. Try `--speed-scale` or the fallback line next.
+- The fallback line before the cone clearance gave 26.3 s on FSG and
+  33.5 s on COTA.
+- On BeamNG.tech with lhre `0946254c`, the AI finished no lap of FSG at
+  Hirochi. The fallback line at speed scale 1.0 and 0.6 and BobSim's line
+  at 0.8 each ran until a cone contact made the car unstable (see
+  [Knocked cones](#knocked-cones)). The car then stopped for the rest of
+  the session, so the runs at 0.9 and with the measured GGV did not move.
+- The AI drove up to 1.3 m off the line in the first corners and hit cones
+  there. The fallback line then let the side of the car touch a cone. At
+  the tight hairpin, that line had a radius of about 4 m, near Orion's
+  steering lock. There the AI ran wide at full lock, also
+  at speed scale 0.6, and then lost the line.
+
+### Fallback line
+
+The fallback line keeps the car's side at least 0.25 m (`CONE_GAP_M`) from
+the base of every cone. So the car's centre stays half the car's width
+(0.70 m), the cone's base radius (0.114 m, or 0.1425 m for a big orange
+cone) and 0.25 m from each cone centre. It also keeps the same space from
+the gate ends, which lie on the boundary line between two cones. `course/geometry.py` reads these
+sizes from the generator's inputs and from the cone sizes of
+lhr_trackgen.
+
+`course/line.py` makes the line in these steps:
+
+1. For each gate, find the stretch of the gate that keeps the space from
+   every cone near it.
+2. Minimise the curvature with each gate point inside its stretch. A point
+   that turns tighter than 5 m radius (`EASE_RADIUS_M`) gets more weight,
+   so the turn spreads over more of the course where the cones leave room.
+3. Draw a smooth curve through the gate points (centripetal Catmull-Rom),
+   in steps of 1 m.
+4. Check the space along that line every 0.125 m. Where it is too small,
+   widen the space at the two nearest gates and start again from step 1.
+
+The old line came within 0.70 m of a cone centre on FSG, so the side of
+the car touched the cone. It also had kinks at the gate points, so its
+1 m curvature was noisy and its speeds too low:
+
+| Course | Least space, old | Least space, new | Smallest radius over 4 m, old | New | Point-mass lap, old | New |
+| ------ | ---------------- | ---------------- | ----------------------------- | --- | ------------------- | --- |
+| FSG | -0.077 m | 0.250 m | 5.1 m | 5.4 m | 26.3 s | 19.7 s |
+| FSI | -0.055 m | 0.262 m | 3.4 m | 4.9 m | - | 15.6 s |
+| COTA | -0.113 m | 0.255 m | 5.0 m | 5.1 m | 33.5 s | 25.7 s |
+
+The radius is that of the circle through a point and the points 2 m
+before and after it. On the 1 m steps, the smallest radius is 4.5 m to
+4.8 m. The cones do not leave room for 5 m there.
+
+`tests/test_beamng_course_line.py` checks this space on FSG, FSI and
+COTA. It also checks the ghost-cone footprint, laps and tracking error,
+and a ghost-cone drive on a stand-in game. It needs no game.
+
+### Tracking test
+
+On BeamNG.tech on 2026-12-11, the game's AI drove 3 laps of FSG on the
+Hirochi paddock with `--ghost-cones`, with the quick config of lhre
+`0946254c` (air tires). "BobSim, car GGV" is BobSim's line with speeds
+from the GGV measured on the car (`--ggv`, see
+[AI line following](#ai-line-following)). The errors cover the 3 laps.
+The hits are the virtual hits of the 3 laps.
+
+| Line | Line lap | Laps | Max error | RMS error | Hits |
+| ---- | -------- | ---- | --------- | --------- | ---- |
+| Fallback | 19.7 s | 20.30 s, 20.26 s, 20.45 s | 1.60 m | 0.60 m | 100 |
+| BobSim, car GGV | 16.7 s | 18.59 s, 18.38 s, 18.41 s | 3.54 m | 1.13 m | 130 |
+
+- The fallback line driven exactly hits no cone. So the AI's hits on it
+  come from its tracking error, which is up to 1.6 m against 0.25 m of
+  space.
+- BobSim's line comes 0.15 m into the cones, so driven exactly it hits 14
+  in each lap.
+- With 20 samples a second, the drive ran at about 0.7 times real time.
 
 ## Tire rig
 

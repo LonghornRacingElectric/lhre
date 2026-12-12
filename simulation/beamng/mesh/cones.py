@@ -15,8 +15,14 @@ NODE_GROUP = VEHICLE
 AUTHOR = "Longhorn Racing Electric"
 CONE_GEOMETRY = REPO / "autonomy" / "ros2" / "src" / "lhr_trackgen" / "lhr_trackgen" / "cone_geometry.py"
 TIP_MASS_SHARE = 0.2
-FREQUENCY_HZ = 30.0
-DAMPING_RATIO = 0.5
+# A cone at the FSG mass with 30 Hz beams made the game unstable when Orion ran over it. A cone of 3 times the mass with
+# stiffer beams did not (see the README). Orion is about 200 times heavier than the cone, so a knocked cone leaves at
+# about the same speed and slides about as far.
+MASS_SCALE = 3.0
+FREQUENCY_HZ = 43.3
+DAMPING_RATIO = 0.34
+# Each node has 4 beams. Their damping must keep c dt / m below 0.4 at the game's physics step.
+PHYSICS_DT = 0.0005
 FRICTION = 1.0
 ROUGHNESS = 0.5
 CREASE_DEG = 30.0
@@ -59,14 +65,15 @@ def cone_mesh(config, spec, geometry):
 
 def cone_part(config, spec):
     half = spec.base_width_m / 2.0
-    base_mass = spec.mass_kg * (1.0 - TIP_MASS_SHARE) / len(BASE_NODES)
+    mass = spec.mass_kg * MASS_SCALE
+    base_mass = mass * (1.0 - TIP_MASS_SHARE) / len(BASE_NODES)
     spring = base_mass * (2.0 * math.pi * FREQUENCY_HZ) ** 2
     damp = 2.0 * DAMPING_RATIO * math.sqrt(spring * base_mass)
     nodes = [["id", "posX", "posY", "posZ"], {"group": NODE_GROUP}, {"nodeMaterial": "|NM_PLASTIC"},
              {"frictionCoef": FRICTION}, {"collision": True}, {"selfCollision": False},
              {"nodeWeight": round(base_mass, 6)}]
     nodes += [[name, round(sx * half, 6), round(sy * half, 6), 0.0] for name, (sx, sy) in BASE_NODES.items()]
-    nodes += [{"nodeWeight": round(spec.mass_kg * TIP_MASS_SHARE, 6)},
+    nodes += [{"nodeWeight": round(mass * TIP_MASS_SHARE, 6)},
               ["tip", 0.0, 0.0, round(spec.height_m, 6)], {"group": ""}]
     beams = [["id1:", "id2:"], {"beamType": "|NORMAL", "beamSpring": round(spring, 1), "beamDamp": round(damp, 3),
                                 "beamDeform": "FLT_MAX", "beamStrength": "FLT_MAX"}]

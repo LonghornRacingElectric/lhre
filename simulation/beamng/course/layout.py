@@ -1,0 +1,136 @@
+"""Cone courses from the files that the autonomy stack already runs. Each reader returns a Course in the file's own
+frame: x and y in metres, yaw in rad from +x toward +y. The readers do not convert or rewrite the files."""
+import math
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+KINDS = ("blue", "yellow", "orange_small", "orange_large")
+# The Gazebo cone models, from lhr_gazebo/models. generate_world.py writes these names.
+SDF_MODELS = {f"model://cone_{kind}": kind for kind in KINDS}
+SDF_VEHICLE = "model://fsae_vehicle"
+# The AMZ fssim keys. Left is blue and right is yellow in our driving direction, as in lhr_gazebo's importer.
+FSSIM_KEYS = {"cones_left": "blue", "cones_right": "yellow", "cones_orange": "orange_small",
+              "cones_orange_big": "orange_large"}
+# Gazebo's base_link is the rear-axle centre on the ground. fssim gives the front wing.
+REAR_AXLE = "rear_axle"
+FRONT_WING = "front_wing"
+
+
+class CourseError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Cone:
+    kind: str
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
+class Pose:
+    x: float
+    y: float
+    yaw: float
+    point: str
+
+
+@dataclass
+class Course:
+    name: str
+    source: str
+    cones: list
+    start: Pose
+    note: str = ""
+
+    def counts(self):
+        return {kind: sum(c.kind == kind for c in self.cones) for kind in KINDS if any(c.kind == kind for c in self.cones)}
+
+
+def _finite(values, where):
+    out = [float(v) for v in values]
+    if not all(math.isfinite(v) for v in out):
+        raise CourseError(f"{where}: a coordinate is not finite")
+    return out
+
+
+def _dedupe(cones):
+    """Drops a cone that repeats an earlier one at the same place. AMZ's closed sides repeat their first cone at the
+    end, and two cones in one place push each other away in the game."""
+    seen, out = set(), []
+    for cone in cones:
+        key = (round(cone.x, 6), round(cone.y, 6))
+        if key not in seen:
+            seen.add(key)
+            out.append(cone)
+    return out
+
+
+def read_gazebo_world(path):
+    """A Gazebo world SDF from lhr_gazebo: the imported FSG and FSI worlds and every world that lhr_trackgen's
+    generate_world.py writes. Cones are the cone_* includes. The start is the fsae_vehicle include, at the rear
+    axle."""
+    path = Path(path)
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as err:
+        raise CourseError(f"{path}: not an SDF file: {err}") from err
+    cones, start = [], None
+    for include in root.iter("include"):
+        uri = (include.findtext("uri") or "").strip()
+        pose = (include.findtext("pose") or "0 0 0 0 0 0").split()
+        if len(pose) != 6:
+            raise CourseError(f"{path}: {uri} has a pose with {len(pose)} numbers, not 6")
+        x, y, _, _, _, yaw = _finite(pose, f"{path}: {uri}")
+        if uri in SDF_MODELS:
+            cones.append(Cone(SDF_MODELS[uri], x, y))
+        elif uri == SDF_VEHICLE:
+            start = Pose(x, y, yaw, REAR_AXLE)
+    if not cones:
+        raise CourseError(f"{path}: no cone_* includes")
+    if start is None:
+        raise CourseError(f"{path}: no {SDF_VEHICLE} include, so no start pose")
+    return Course(path.stem, str(path), _dedupe(cones), start)
+
+
+def read_fssim(path):
+    """An AMZ fssim track YAML, as kept in lhr_gazebo/worlds/competition: cone lists by side and the front wing start
+    pose."""
+    path = Path(path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or "starting_pose_front_wing" not in data:
+        raise CourseError(f"{path}: not an fssim track (no starting_pose_front_wing)")
+    cones = []
+    for key, kind in FSSIM_KEYS.items():
+        for point in data.get(key) or []:
+            if len(point) < 2:
+                raise CourseError(f"{path}: {key} has a point with fewer than 2 numbers")
+            x, y = _finite(point[:2], f"{path}: {key}")
+            cones.append(Cone(kind, x, y))
+    if not cones:
+        raise CourseError(f"{path}: no cones")
+    pose = data["starting_pose_front_wing"]
+    if len(pose) != 3:
+        raise CourseError(f"{path}: starting_pose_front_wing needs x, y and yaw")
+    x, y, yaw = _finite(pose, f"{path}: starting_pose_front_wing")
+    note = data.get("note", "") if isinstance(data.get("note", ""), str) else ""
+    return Course(path.stem, str(path), _dedupe(cones), Pose(x, y, yaw, FRONT_WING), note)
+
+
+# One reader for each file type. lhr_trackgen writes Gazebo worlds today. When its rebuild writes another file type,
+# add its reader here.
+READERS = {".sdf": read_gazebo_world, ".world": read_gazebo_world, ".yaml": read_fssim, ".yml": read_fssim}
+
+
+def load_course(path):
+    path = Path(path)
+    reader = READERS.get(path.suffix.lower())
+    if reader is None:
+        raise CourseError(f"{path}: no reader for {path.suffix or 'a file with no suffix'}. "
+                          f"Known: {', '.join(sorted(READERS))}")
+    if not path.is_file():
+        raise CourseError(f"{path} does not exist")
+    return reader(path)
