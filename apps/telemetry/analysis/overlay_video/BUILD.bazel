@@ -1,0 +1,74 @@
+# Drive-day overlay videos: telemetry export SQL, GoPro GPMF parsing, sync,
+# config-driven rendering and encoding presets. See README.md.
+# Rendering runs ffmpeg from PATH. The tests need neither ffmpeg nor video.
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+load("//apps/telemetry:compatibility.bzl", "NOT_WINDOWS")
+
+py_library(
+    name = "overlay_video",
+    srcs = [
+        "__init__.py",
+        "channels.py",
+        "config.py",
+        "encode.py",
+        "export.py",
+        "gopro.py",
+        "render.py",
+        "sync.py",
+    ],
+    data = ["examples/day93_v2.yaml"],
+    imports = [".."],
+    deps = [
+        "//apps/telemetry/analysis/orion_steering:steering",
+        requirement("numpy"),
+        requirement("pillow"),
+        requirement("pyyaml"),
+    ],
+)
+
+[py_binary(
+    name = name,
+    srcs = [name + ".py"],
+    main = name + ".py",
+    deps = [":overlay_video"],
+) for name in [
+    "export",
+    "gopro",
+    "sync",
+]]
+
+[py_test(
+    name = name,
+    size = "small",
+    srcs = [name + ".py"],
+    main = name + ".py",
+    deps = [":overlay_video"],
+) for name in [
+    "channels_test",
+    "config_test",
+    "encode_test",
+    "gopro_test",
+    "sync_test",
+]]
+
+# Pillow's DLL path inside Bazel's runfiles tree is longer than Windows
+# allows, so Pillow fails to load there. On Windows, run the renderer with
+# plain Python (see README.md). Linux CI runs render_test.
+py_binary(
+    name = "render",
+    srcs = ["render.py"],
+    main = "render.py",
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":overlay_video"],
+)
+
+py_test(
+    name = "render_test",
+    size = "small",
+    srcs = ["render_test.py"],
+    main = "render_test.py",
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":overlay_video"],
+)

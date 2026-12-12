@@ -1,0 +1,85 @@
+"""GPMF parsing on a tiny synthetic payload built in the test."""
+
+import struct
+import unittest
+
+import numpy as np
+
+from overlay_video import gopro
+
+
+def entry(key, typ, size, repeat, payload):
+    head = key.encode() + typ.encode("latin-1") + bytes([size]) + struct.pack(">H", repeat)
+    return head + payload + b"\0" * (-len(payload) % 4)
+
+
+def nest(key, *children):
+    body = b"".join(children)
+    return entry(key, "\0", 4, len(body) // 4, body)
+
+
+def gps_stream(lat, lon, fix=3, gpsu=b"261208172825.800"):
+    scal = struct.pack(">5i", 10_000_000, 10_000_000, 1000, 1000, 100)
+    rows = b"".join(struct.pack(">5i", int(la * 1e7), int(lo * 1e7), 150_000, 11_000, 1_100)
+                    for la, lo in zip(lat, lon, strict=True))
+    return nest("STRM",
+                entry("STNM", "c", 1, 5, b"GPS 5"),
+                entry("GPSF", "L", 4, 1, struct.pack(">I", fix)),
+                entry("GPSU", "U", 16, 1, gpsu),
+                entry("GPSP", "S", 2, 1, struct.pack(">H", 150)),
+                entry("SCAL", "l", 4, 5, scal),
+                entry("GPS5", "l", 20, len(lat), rows))
+
+
+def imu_stream(key, rows, scal):
+    data = b"".join(struct.pack(">3h", *r) for r in rows)
+    return nest("STRM", entry("SCAL", "s", 2, 1, struct.pack(">h", scal)), entry(key, "s", 6, len(rows), data))
+
+
+class GpmfTest(unittest.TestCase):
+    def payloads(self):
+        p1 = nest("DEVC", gps_stream([30.1, 30.2], [-97.6, -97.7]),
+                  imu_stream("GYRO", [(939, 0, -939), (0, 0, 0), (1, 2, 3), (4, 5, 6)], 939))
+        p2 = nest("DEVC", gps_stream([30.3, 30.4], [-97.8, -97.9], gpsu=b"261208172826.801"),
+                  imu_stream("GYRO", [(0, 939, 0)] * 4, 939))
+        return p1 + p2, [(0.0, 1.0, len(p1)), (1.0, 1.0, len(p2))]
+
+    def test_padding_and_strings(self):
+        buf = entry("STNM", "c", 1, 5, b"GPS 5") + entry("TSMP", "L", 4, 1, struct.pack(">I", 7))
+        keys = [k[0] for k in gopro.klv(buf)]
+        self.assertEqual(keys, ["STNM", "TSMP"])
+        self.assertEqual(gopro.parse_payload(buf)["STNM"], ["GPS 5"])
+
+    def test_scaled_streams_and_times(self):
+        buf, packets = self.payloads()
+        d = gopro.parse(buf, packets)
+        np.testing.assert_allclose(d["GPS5"][:, 0], [30.1, 30.2, 30.3, 30.4], atol=1e-7)
+        np.testing.assert_allclose(d["GPS5"][:, 3], [11.0] * 4)          # 2D speed, m/s
+        np.testing.assert_allclose(d["GPS5_t"], [0.25, 0.75, 1.25, 1.75])
+        np.testing.assert_allclose(d["GYRO"][0], [1.0, 0.0, -1.0])
+        np.testing.assert_allclose(d["GYRO_t"][:4], [0.125, 0.375, 0.625, 0.875])
+        self.assertEqual(len(d["GYRO"]), 8)
+
+    def test_gps_fix_and_dop_are_not_scaled(self):
+        buf, packets = self.payloads()
+        d = gopro.parse(buf, packets)
+        np.testing.assert_array_equal(d["GPSF"].ravel(), [3, 3])
+        np.testing.assert_array_equal(d["GPSP"].ravel(), [150, 150])
+
+    def test_gpsu(self):
+        self.assertAlmostEqual(gopro.gpsu_to_unix("261208172825.800"), 1796750905.8, places=3)
+        buf, packets = self.payloads()
+        d = gopro.parse(buf, packets)
+        np.testing.assert_allclose(d["GPSU_t"], [0.0, 1.0])
+        np.testing.assert_allclose(d["GPSU_utc"] - d["GPSU_t"], [1796750905.8, 1796750905.801], atol=1e-3)
+        with self.assertRaises(ValueError):
+            gopro.gpsu_to_unix("nonsense")
+
+    def test_placeholder_gpsu_before_lock_is_skipped(self):
+        p = nest("DEVC", gps_stream([30.1], [-97.6], fix=0, gpsu=b"151018000001.499"))
+        d = gopro.parse(p, [(0.0, 1.0, len(p))])
+        self.assertEqual(len(d["GPSU_utc"]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

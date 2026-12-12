@@ -30,6 +30,8 @@ See [SQL utilities](sql_utils/README.md) and
 
 [Orion steering decode](orion_steering/README.md) unwraps and zeroes Orion's
 logged steering column angle (`dynamics.steer_col_angle`).
+[Drive-day overlay videos](overlay_video/README.md) draws Orion telemetry on
+GoPro video from a config file.
 
 ## Board health demo
 

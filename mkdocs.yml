@@ -149,6 +149,8 @@ nav:
           - Multi-Car Viewer Plan: apps/telemetry/VIEWER_MULTI_CAR_PLAN.md
           - Field Pipeline: apps/telemetry/TELEMETRY_FIELD_PIPELINE.md
           - Orion Steering Decode: apps/telemetry/analysis/orion_steering/README.md
+          - Drive-Day Overlay Videos: apps/telemetry/analysis/overlay_video/README.md
+          - Overlay Video Skill: apps/telemetry/docs/skills/drive-day-overlay-video/SKILL.md
           - Car Status: apps/telemetry/docs/car_status_design.md
           - Grafana Dashboards: apps/telemetry/GRAFANA.md
           - Dashboard Proposals: apps/telemetry/scripts/docs/DASHBOARD_PROPOSALS.md
