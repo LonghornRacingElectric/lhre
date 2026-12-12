@@ -10,7 +10,7 @@ from beamng.course import areas as course_areas
 from beamng.course import ghost
 from beamng.course import line as course_line
 from beamng.course import place as course_place
-from beamng.course.layout import CourseError, load_course
+from beamng.course.layout import CourseError, all_orange, load_course
 from beamng.drive.backend import STEPS_PER_SECOND, TECH_PORT, BeamngpyBackend, DriveError, McpBackend
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
@@ -40,6 +40,12 @@ def parse_args(argv):
     p.add_argument("--cones", choices=("physics", "none"), default="physics",
                    help="physics: each cone is a light vehicle. none: only put the car at the start")
     p.add_argument("--cone-model", choices=sorted(course_place.CONE_MODELS), default="lhr_fsae_cone")
+    p.add_argument("--orange", action="store_true",
+                   help="make every cone orange in its own size, as on a drive day with traffic cones. Cones with no "
+                        "size of their own, such as the fssim side cones, are small")
+    p.add_argument("--sessions", type=lambda v: [s for s in v.split(",") if s],
+                   help="cone map files only: keep the cones that these drive sessions saw, as a comma list, for "
+                        "example d93 for the morning of 2026-12-08")
     p.add_argument("--measure-s", type=float, default=0.0,
                    help="after placing, measure the frame rate and the cone motion for this many seconds")
     p.add_argument("--dry-run", action="store_true", help="print the fit and the placement and stop")
@@ -97,7 +103,9 @@ def parse_args(argv):
 
 def plan(args):
     """The course, its level placement, the area height and a summary. Needs no game."""
-    course = load_course(args.course)
+    course = load_course(args.course, args.sessions)
+    if args.orange:
+        course = all_orange(course)
     if args.area:
         area = course_areas.get_area(args.level, args.area)
         points = course_areas.course_points(course, course_place.start_points(course.start))
@@ -111,11 +119,14 @@ def plan(args):
     xs, ys = [c[1] for c in cones], [c[2] for c in cones]
     summary = {
         "course": course.name, "source": course.source, "note": course.note, "level": args.level,
-        "area": args.area, "counts": course.counts(),
+        "area": args.area, "counts": course.counts(), "lying": sum(c.lying for c in course.cones),
         "extent_m": [round(max(xs) - min(xs), 1), round(max(ys) - min(ys), 1)],
         "fits": placement.fits, "cones_outside": placement.cones_outside, "clearance_m": placement.clearance_m,
         "origin": [round(placement.x, 3), round(placement.y, 3)], "yaw_deg": round(math.degrees(placement.yaw), 2),
     }
+    if course.info:
+        summary["left_out"] = {"low_confidence": course.info["low"], "other_sessions": course.info["other_sessions"],
+                               "tipped": course.info["tipped"], "pointers_without_yaw": course.info["no_yaw"]}
     return course, placement, z, summary
 
 

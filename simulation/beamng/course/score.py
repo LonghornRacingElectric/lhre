@@ -1,21 +1,23 @@
 """The reference model of the scoring in lua/ge/extensions/lhr_orion/course.lua, so tests can check the rules without
 the game. The numbers here go to the game through rules_code(). FSAE counts a cone as down or out when it is knocked
-over or moved out of its box; the game counts a hit at 0.1 m of travel or 30 deg of tilt."""
+over or moved out of its box; the game counts a hit at 0.1 m of travel or 30 deg of tilt from the settled pose."""
 import math
 from dataclasses import dataclass, field
 
 HIT_MOVE_M = 0.1
 HIT_TILT_DEG = 30.0
 SETTLE_S = 2.0
+UPRIGHT = (0.0, 0.0, 1.0)
 
 
-def is_hit(rest, now, up_z, move_m=HIT_MOVE_M, tilt_deg=HIT_TILT_DEG):
-    """A cone is hit when its centre moved more than move_m from rest, it is gone (now is None), or its axis tips more
-    than tilt_deg from vertical. up_z is the z part of its unit up vector."""
+def is_hit(rest, now, up, rest_up=UPRIGHT, move_m=HIT_MOVE_M, tilt_deg=HIT_TILT_DEG):
+    """A cone is hit when its centre moved more than move_m from rest, it is gone (now is None), or its axis turned
+    more than tilt_deg from the way it settled. up and rest_up are its unit up vectors now and when it settled. A cone
+    that settled on its side, as a pointer does, is not hit for lying there."""
     if now is None:
         return True
     moved = sum((a - b) ** 2 for a, b in zip(now, rest, strict=True)) > move_m ** 2
-    return moved or up_z < math.cos(math.radians(tilt_deg))
+    return moved or sum(a * b for a, b in zip(up, rest_up, strict=True)) < math.cos(math.radians(tilt_deg))
 
 
 @dataclass

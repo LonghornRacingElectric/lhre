@@ -235,8 +235,11 @@ def test_place_spawns_every_cone_in_batches_and_reports_misses_and_odd_heights()
     assert len(spawns) == 2 and result["cones"] == 29
     assert result["missed"] == [(3.0, 0.0)] and result["off_height"] == [(4.0, 0.0, 0.6)]
     assert "lhr_fsae_cone" in spawns[0] and "be:getSurfaceHeightBelow" in spawns[0]
-    # The extension keeps each cone's spawn position, so reset() can put it back.
-    assert "e.add(o:getID(), c[1], c[2], h + 0.02)" in spawns[0]
+    # The game puts the ref node (a base corner) at the spawn position. The cone moves so that its base centre is
+    # there, and the extension keeps that pose, so reset() can put it back.
+    assert "local p = vec3(c[1], c[2], z) + q * o:getInitialNodePosition(o:getRefNodeId())" in spawns[0]
+    assert "o:setPosRot(p.x, p.y, p.z, q.x, q.y, q.z, q.w) e.add(o:getID(), p.x, p.y, p.z, q)" in spawns[0]
+    assert "rot = quat(0, 0, 1, 0) * q, cling = false, safeSpawn = false" in spawns[0]
     assert ".clear()" in game.codes[0] and "safeTeleport" in game.codes[-2] and ".setGate(" in game.codes[-1]
 
 
@@ -462,16 +465,37 @@ def test_the_extension_formats_the_screen_text_as_the_model_does():
         assert fmt in text
 
 
-@pytest.mark.parametrize("now, up_z, hit", [
-    ((0.0, 0.0, 0.16), 1.0, False),               # at rest
-    ((0.09, 0.0, 0.16), 1.0, False),              # a nudge under 0.1 m
-    ((0.11, 0.0, 0.16), 1.0, True),               # moved out of its spot
-    ((0.0, 0.0, 0.16), math.cos(math.radians(29)), False),
-    ((0.0, 0.0, 0.16), math.cos(math.radians(31)), True),   # tipped
-    (None, 1.0, True),                            # gone
+def tilted(deg, about_x=True):
+    """A unit up vector tipped deg from vertical."""
+    s, c = math.sin(math.radians(deg)), math.cos(math.radians(deg))
+    return (0.0, s, c) if about_x else (s, 0.0, c)
+
+
+@pytest.mark.parametrize("now, up, hit", [
+    ((0.0, 0.0, 0.16), tilted(0), False),         # at rest
+    ((0.09, 0.0, 0.16), tilted(0), False),        # a nudge under 0.1 m
+    ((0.11, 0.0, 0.16), tilted(0), True),         # moved out of its spot
+    ((0.0, 0.0, 0.16), tilted(29), False),
+    ((0.0, 0.0, 0.16), tilted(31), True),         # tipped
+    (None, tilted(0), True),                      # gone
 ])
-def test_a_cone_is_hit_when_it_moves_tips_or_goes(now, up_z, hit):
-    assert score.is_hit((0.0, 0.0, 0.16), now, up_z) is hit
+def test_a_cone_is_hit_when_it_moves_tips_or_goes(now, up, hit):
+    assert score.is_hit((0.0, 0.0, 0.16), now, up) is hit
+
+
+@pytest.mark.parametrize("up, hit", [
+    (tilted(71), False),                          # as it settled, on its side
+    (tilted(71 - 29), False),                     # turned 29 deg back toward upright
+    (tilted(71 + 31), True),                      # rolled 31 deg past where it settled
+    (tilted(71 - 31), True),
+    (tilted(0), True),                            # stood up
+])
+def test_a_cone_that_settled_on_its_side_is_hit_only_when_it_turns_from_that_pose(up, hit):
+    # A pointer's lying cone settles with its axis 71 deg from vertical. Measured from upright, it would be hit
+    # before the car came near it.
+    rest = (0.0, 0.0, 0.11)
+    assert score.is_hit(rest, rest, up, rest_up=tilted(71)) is hit
+    assert score.is_hit(rest, rest, tilted(71)) is True
 
 
 def gate_score():

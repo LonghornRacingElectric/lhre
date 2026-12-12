@@ -36,6 +36,8 @@ def lap_config(default, vehicle, boundary, out_dir, ggv_dir, mode, dof):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python -m beamng.course.bobsim_lap", description=__doc__)
     p.add_argument("course", type=Path)
+    p.add_argument("--sessions", type=lambda v: [s for s in v.split(",") if s],
+                   help="cone map files only: keep the cones that these drive sessions saw, as a comma list")
     p.add_argument("--out", type=Path, help=f"default: {OUT}/<course name>")
     p.add_argument("--vehicle", type=Path, default=VEHICLE)
     p.add_argument("--mode", default="minimum_curvature", choices=("centerline", "minimum_curvature",
@@ -44,7 +46,7 @@ def main(argv=None):
     p.add_argument("--scenario", default="both", choices=("qss", "transient", "both"))
     args = p.parse_args(argv)
     try:
-        course = load_course(args.course)
+        course = load_course(args.course, args.sessions)
         pairs = line.gates(course)
     except CourseError as err:
         sys.stderr.write(f"python -m beamng.course.bobsim_lap: {err}\n")

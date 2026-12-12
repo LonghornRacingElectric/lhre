@@ -831,12 +831,102 @@ leaves out, and where it is on the ground. It is in the fssim format, so
 `--allow-out-of-envelope`: the course has a 3.1 m turn radius and a
 2.9 m clear width, below the FSAE limits that the importer checks.
 
+### Drive day courses from the cone map
+
+The cone map
+(`apps/telemetry/analysis/cone_map`, on branch `gray/cone-map`) rebuilds
+a drive day's course from the roll hoop GoPro video. It writes an fssim
+`.yaml` with one more list, `lhr_cones`. When a file has `lhr_cones`,
+the reader takes the cones from that list and not from the fssim keys:
+
+- Each record gives the cone's size (small 12 in or large 18 in), its
+  side (where the car passed it), its role (boundary, slalom or single),
+  its confidence and the sessions that saw it. The list is in lap order.
+  The corridors below need that order.
+- A low-confidence cone is likely a copy of a nearby cone. It stays out
+  until someone confirms it on the cone map's review page (`review` is
+  `confirmed` or `fixed`).
+- A pointer gives two cones: the standing cone, and a cone that lies on
+  its side with its tip at the edge of the standing cone's base, along
+  `yaw_deg`. A pointer with no `yaw_deg` gives only its standing cone.
+- A `tipped` record with no standing cone next to it is most likely a
+  knocked cone. It stays out, as in the fssim keys.
+- `--sessions d93` keeps only the cones that those sessions saw. The
+  course changed during the day, so a replay of one session takes the
+  cones of that session. The course name then ends in the sessions, so
+  its lines and BobSim laps get their own folder.
+  `python -m beamng.course.bobsim_lap` takes `--sessions` too.
+- `--orange` makes every cone orange in its own size, as on the day. The
+  tool has the FSAE cone sizes: 0.325 m high for small and 0.505 m for
+  large. Without `--orange`, the cones are blue on the left and yellow on
+  the right, as with the fssim keys. Each cone keeps its side, so the
+  line and the gate do not change.
+
+The summary lists what the reader left out (`left_out`). The output of
+the cone map stays outside the repo, so give the file by its path:
+
+```bash
+python -m beamng.course D:/lhr-beamng/cones/out/cota_lot_e_2026_12_08_video.yaml \
+    --level hirochi_raceway --area drag_block --clearance 1.5 --orange --sessions d93
+```
+
+A lying cone rests on one side face of the cone prop: the tip node and
+two base nodes touch the ground, and the axis tips 19 deg (small) or
+16 deg (large) down toward the tip. The tool spawns it in that pose
+(`geometry.LyingCone`), so it does not fall when the game starts. For
+virtual hits and for the line's space to the cones, its plan view is a
+row of circles that covers the triangle from its base to its tip
+(`geometry.cone_circles`).
+
+The game turns a new vehicle by 180 deg about z, sets it upright on the
+ground (`cling`) and moves it clear of other vehicles (`safeSpawn`). It
+also puts the vehicle's ref node at the spawn position, and the cone's
+ref node is a base corner. So the tool spawns each cone with `cling` and
+`safeSpawn` off, and then moves it so that its base centre is on the
+course point. Before this, every cone stood 0.16 m (small) or 0.20 m
+(large) from its point, and a lying cone stood up.
+
+Checks on BeamNG.tech, 2026-12-12, headless (`-headless -gfx null`),
+with the morning COTA course (`--orange --sessions d93`) on `drag_block`
+at 1.5 m clearance:
+
+- 147 cones spawn with no misses in 17 s. The base centre of each
+  standing cone is on its course point to 1 mm. The tip of the lying cone
+  is on the ground (0 mm high) and on its point to 1 mm. Two base nodes
+  touch the ground and two stand 0.215 m high.
+- No cone moves after the spawn: the drift over 6 s is 0 m and no cone
+  counts as hit. Measured from upright, the lying cone would count as hit
+  at once.
+- A lying cone moved 0.3 m counts as hit. `reset()` puts it back on its
+  side, on its point to 1 mm, and the hit count goes back to 0.
+
+COTA Lot E on 2026-12-08 (`cota_lot_e_2026_12_08_video.yaml`, not
+reviewed yet):
+
+| Cones | Standing | Lying | Fallback line: least space | Point-mass lap |
+| ----- | -------- | ----- | -------------------------- | -------------- |
+| All sessions | 153 | 1 | -0.80 m | 36.7 s |
+| `--sessions d93` (morning) | 146 | 1 | 0.25 m | 35.5 s |
+| `--sessions d99,d100a,d100b,d101` (afternoon) | 142 | 1 | -0.32 m | 34.9 s |
+
+- Use `--sessions d93` for a replay of the morning. It keeps 146 standing
+  cones: 11 that only the morning saw, and none of the 7 that only the
+  afternoon saw (cones 3, 18, 40, 41, 95, 112 and 145).
+- All sessions together are not one course. Afternoon cones stand where
+  the morning line ran, so the line cannot keep its space.
+- The afternoon has no clean set yet. Cone 40 was seen only on day 99,
+  whose GPS was poor, and cone 80 (seen in the morning and on day 99)
+  was not seen on days 100 and 101. The review page decides these.
+- 28 low-confidence cones stay out. Pointer 115 has no `yaw_deg`, so it
+  has no lying cone.
+
 The game engine extension `course.lua` also scores the run and shows it
 at the top left of the screen:
 
 - A cone counts as hit once it moves more than 0.1 m from where it
-  settled or tips more than 30 deg, as an FSAE cone down or out. Each
-  cone counts once.
+  settled or tips more than 30 deg from the way it settled, as an FSAE
+  cone down or out. A lying cone is not a hit for lying there. Each cone
+  counts once. `reset()` puts a lying cone back on its side.
 - A lap runs from one forward crossing of the start gate to the next. The
   gate lies between the big orange cones, or at the car's nose when the
   course has none. The times are simulated time.
@@ -982,7 +1072,8 @@ pose and scores the drive from it in `course/ghost.py`:
 - Lap times at the start gate, by the rules of `course/score.py`.
 - Virtual hits: a cone counts when its base touches the car's footprint.
   The footprint is a rectangle from the tail to the nose, as wide as the
-  outside of the tires (1.40 m). A cone counts once in each lap.
+  outside of the tires (1.40 m). A lying cone counts when any of its
+  circles touches it. A cone counts once in each lap.
 - The tracking error: the distance from the ref node to the line, as its
   maximum and its RMS (root mean square) over the complete laps.
 
@@ -1092,6 +1183,17 @@ the gate ends, which lie on the boundary line between two cones. `course/geometr
 sizes from the generator's inputs and from the cone sizes of
 lhr_trackgen.
 
+The gates run across the corridor between a left and a right boundary.
+A cone is on the boundary of the side where the car passes it: blue and
+yellow in an fssim file, `side` in a cone map file. A slalom or a single
+cone has no cone across the lane, so it also gives a boundary point
+3.5 m (`LANE_WIDTH_M`) past it on the other side, at right angles to the
+course. A cone on that side within 2 m of the point takes its place. So
+a slalom is a corridor that the car weaves through, with each cone on
+its own side. `line.side_points()` makes both boundaries. The direction
+at a cone comes from the 4 cones before and after it in the file, so
+this needs the cones in lap order.
+
 `course/line.py` makes the line in these steps:
 
 1. For each gate, find the stretch of the gate that keeps the space from
@@ -1121,6 +1223,8 @@ before and after it. On the 1 m steps, the smallest radius is 4.5 m to
 `tests/test_beamng_course_line.py` checks this space on FSG, FSI and
 COTA. It also checks the ghost-cone footprint, laps and tracking error,
 and a ghost-cone drive on a stand-in game. It needs no game.
+`tests/test_beamng_course_cone_map.py` checks the cone map reader, the
+lying cones and a line through a slalom, on courses that it makes.
 
 ### Tracking test
 

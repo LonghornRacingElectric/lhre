@@ -1,6 +1,7 @@
 -- Keeps the cones that python -m beamng.course placed, so the next course can delete them or put them back. It counts
 -- hit cones as FSAE scores them: a cone counts once it moves more than 0.1 m from where it settled or tips more than
--- 30 deg. It times the laps at the start gate in simulated time and shows both on screen. It also counts frames and
+-- 30 deg from the way it settled. A cone that starts on its side, as a pointer does, is not a hit for lying there.
+-- It times the laps at the start gate in simulated time and shows both on screen. It also counts frames and
 -- cone motion for the cone performance check. course/score.py is the reference model of these rules, and
 -- python -m beamng.course sends its numbers with setRules().
 local M = {}
@@ -24,9 +25,9 @@ local function resetScore()
   for _, c in ipairs(cones) do c.hit = false end
 end
 
--- x, y, z is the spawn position, so reset() can put the cone back.
-local function add(id, x, y, z)
-  cones[#cones + 1] = {id = id, x = x, y = y, z = z, hit = false}
+-- x, y, z (the ref node) and rot are the spawn pose, so reset() can put the cone back in it.
+local function add(id, x, y, z, rot)
+  cones[#cones + 1] = {id = id, x = x, y = y, z = z, rot = rot, hit = false}
   settleLeft = SETTLE_S
 end
 
@@ -55,7 +56,12 @@ end
 local function settle()
   for _, c in ipairs(cones) do
     local x, y, z = be:getObjectOOBBCenterXYZ(c.id)
+    local o = be:getObjectByID(c.id)
     if x then c.rest = {x, y, z} end
+    if o then
+      local up = o:getDirectionVectorUp()
+      c.restUp = {up.x, up.y, up.z}
+    end
     c.hit = false
   end
   settleLeft = nil
@@ -64,11 +70,12 @@ end
 
 -- Puts every cone back where it was placed and starts the score again.
 local function reset()
-  local q = quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1))
+  local upright = quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1))
   for _, c in ipairs(cones) do
     local o = be:getObjectByID(c.id)
+    local q = c.rot or upright
     if o then o:setPosRot(c.x, c.y, c.z, q.x, q.y, q.z, q.w) end
-    c.rest = nil
+    c.rest, c.restUp = nil, nil
   end
   resetScore()
   settleLeft = SETTLE_S
@@ -81,7 +88,8 @@ local function checkHits()
       local x, y, z = be:getObjectOOBBCenterXYZ(c.id)
       local o = be:getObjectByID(c.id)
       local moved = not x or (x - c.rest[1]) ^ 2 + (y - c.rest[2]) ^ 2 + (z - c.rest[3]) ^ 2 > HIT_MOVE_M ^ 2
-      local tipped = o and o:getDirectionVectorUp().z < HIT_TILT_COS
+      local up, r = o and o:getDirectionVectorUp(), c.restUp or {0, 0, 1}
+      local tipped = up and up.x * r[1] + up.y * r[2] + up.z * r[3] < HIT_TILT_COS
       if moved or tipped then
         c.hit = true
         hits = hits + 1

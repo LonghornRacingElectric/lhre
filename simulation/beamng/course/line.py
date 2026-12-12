@@ -11,8 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from beamng.course.geometry import car_geometry, cone_radii
-from beamng.course.layout import CourseError
+from beamng.course.geometry import car_geometry, cone_circles
+from beamng.course.layout import CourseError, cone_side
 from beamng.course.place import rear_axle_pose
 from beamng.drive.mcp import lua_string
 
@@ -30,6 +30,14 @@ CONE_GAP_M = 0.25
 EASE_RADIUS_M = 5.0
 # Rounds of the clearance check: each round pushes the gates next to a cone that the smooth line passes too close.
 CLEARANCE_ROUNDS = 12
+# A slalom or single cone has no cone across the lane. Its corridor then reaches this far past it, on the side where
+# the car passes it, in m: about the lane width of an autocross course.
+LANE_WIDTH_M = 3.5
+# A cone of the other side within this distance of that far point already closes the corridor there, in m.
+PARTNER_M = 2.0
+# The direction of the course at a slalom or single cone comes from this many cones before and after it, in the
+# file's lap order.
+TANGENT_CONES = 4
 LINE_COLUMNS = ("station_m", "x_m", "y_m", "curvature_per_m", "speed_mps", "ax_mps2", "ay_mps2", "dt_s")
 
 
@@ -66,13 +74,43 @@ def _ray_hit(loop, origin, direction):
     return float(t[ok].min()) if ok.any() else None
 
 
+def side_points(course):
+    """The left and right boundary points, each in the order of the course's cones. A cone's side is where the car
+    passes it (layout.cone_side), so blue is left and yellow is right in the fssim files. A slalom or single cone
+    also gives a point LANE_WIDTH_M past it on the other side, at right angles to the course, unless a cone of that
+    side is near that point. So a slalom gives a corridor that the car weaves through, with each cone on its own
+    side. Lying cones give no boundary point: the standing cone of a pointer does.
+
+    The far points need the cones in lap order, as the cone map writes lhr_cones."""
+    standing = [c for c in course.cones if not c.lying]
+    xy = np.array([(c.x, c.y) for c in standing])
+    sides = [cone_side(c) for c in standing]
+    out = {"left": [], "right": []}
+    for i, (c, side) in enumerate(zip(standing, sides, strict=True)):
+        if side not in out:
+            continue
+        out[side].append(xy[i])
+        if c.role not in ("slalom", "single"):
+            continue
+        n = len(xy)
+        ahead = xy[[(i + j) % n for j in range(1, TANGENT_CONES + 1)]].mean(axis=0)
+        behind = xy[[(i - j) % n for j in range(1, TANGENT_CONES + 1)]].mean(axis=0)
+        t = (ahead - behind) / max(float(np.hypot(*(ahead - behind))), 1e-9)
+        other = "right" if side == "left" else "left"
+        # A left cone: the car passes on its right, so the corridor reaches to the right.
+        far = xy[i] + (1.0 if side == "right" else -1.0) * LANE_WIDTH_M * np.array([-t[1], t[0]])
+        partners = [xy[j] for j in range(n) if sides[j] == other]
+        if not partners or np.hypot(*(np.array(partners) - far).T).min() > PARTNER_M:
+            out[other].append(far)
+    return np.array(out["left"]).reshape(-1, 2), np.array(out["right"]).reshape(-1, 2)
+
+
 def gates(course, spacing_m=GATE_SPACING_M):
-    """Left (blue) and right (yellow) boundary points in pairs across the course, in driving order from the start.
+    """Left and right boundary points (side_points()) in pairs across the course, in driving order from the start.
     Each pair lies on the normal of a smoothed centre line. The course must be a closed loop."""
-    left = np.array([(c.x, c.y) for c in course.cones if c.kind == "blue"])
-    right = np.array([(c.x, c.y) for c in course.cones if c.kind == "yellow"])
+    left, right = side_points(course)
     if len(left) < 8 or len(right) < 8:
-        raise CourseError(f"{course.name}: a racing line needs a closed course with blue and yellow cones")
+        raise CourseError(f"{course.name}: a racing line needs a closed course with cones on the left and the right")
     x, y, yaw = rear_axle_pose(course.start)
     fx, fy = math.cos(yaw), math.sin(yaw)
     lpts = _resample(_from_start(left, x, y, fx, fy), STEP_M)
@@ -184,9 +222,9 @@ def _catmull_rom(points, step):
 
 
 def course_cones(course):
-    """Rows of x, y and base radius in m for every cone of the course, in the course frame."""
-    radii = cone_radii()
-    return np.array([(c.x, c.y, radii[c.kind]) for c in course.cones])
+    """Rows of x, y, radius in m and the cone's index for the footprint of every cone of the course, in the course
+    frame: the base of a standing cone, or the circles that cover a lying one (geometry.cone_circles)."""
+    return np.array([(x, y, r, i) for i, c in enumerate(course.cones) for x, y, r in cone_circles(c)])
 
 
 def cone_clearance(xy, cones, half_width):

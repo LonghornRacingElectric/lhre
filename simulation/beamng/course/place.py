@@ -5,7 +5,7 @@ import math
 from functools import lru_cache
 
 from beamng.course import score
-from beamng.course.layout import FRONT_WING, KINDS, REAR_AXLE
+from beamng.course.layout import FRONT_WING, KINDS, REAR_AXLE, is_gate
 from beamng.drive.backend import DriveError
 from beamng.drive.mcp import lua_string
 from beamng.generator.model import corner_point, load_car
@@ -63,6 +63,29 @@ def world_cones(course, placement):
     return [(c.kind, *placement.apply(c.x, c.y)) for c in course.cones]
 
 
+def spawn_items(course, placement, configs):
+    """One spawn entry for each cone: x, y and config in level coordinates. A lying cone also gets the height of its
+    base centre over the ground and its rotation as the level vectors of its z and y axes (geometry.LyingCone), and
+    its x and y are those of its base centre."""
+    from beamng.course.geometry import lying_cone
+
+    cs, sn = math.cos(placement.yaw), math.sin(placement.yaw)
+
+    def turn(v):
+        return tuple(round(a, 6) for a in (cs * v[0] - sn * v[1], sn * v[0] + cs * v[1], v[2]))
+
+    items = []
+    for c in course.cones:
+        if not c.lying:
+            items.append((configs[c.kind], *placement.apply(c.x, c.y)))
+            continue
+        cone = lying_cone(c)
+        z_axis, y_axis = cone.axes()
+        items.append((configs[c.kind], *placement.apply(*cone.base), round(cone.base_height, 4), *turn(z_axis),
+                      *turn(y_axis)))
+    return items
+
+
 def world_start(course, placement):
     """Level position of the car's ref node and the heading, for the teleport."""
     x, y, yaw = rear_axle_pose(course.start)
@@ -76,7 +99,7 @@ def course_gate(course):
     centre is the middle of the big orange cones when the course has them. Otherwise it is the nose at the start."""
     x, y, yaw = rear_axle_pose(course.start)
     fx, fy = math.cos(yaw), math.sin(yaw)
-    big = [c for c in course.cones if c.kind == "orange_large"]
+    big = [c for c in course.cones if is_gate(c) and not c.lying]
     if big:
         cx = sum(c.x for c in big) / len(big)
         cy = sum(c.y for c in big) / len(big)
@@ -120,18 +143,26 @@ def clear_code():
 
 
 def spawn_code(batch, model, probe_z):
-    """Spawns one batch of cones on the ground below probe_z. Returns 'id|height' for each, or '-1|' on a miss."""
-    payload = json.dumps([[round(x, 4), round(y, 4), config] for config, x, y in batch])
+    """Spawns one batch of cones on the ground below probe_z. Returns 'id|height' for each, or '-1|' on a miss. x and
+    y are the centre of the cone's base. An entry of spawn_items() with more than x, y and config is a lying cone: it
+    goes up by its base height and turns so that its z axis and its y axis point along the given vectors. The
+    extension keeps the pose that the spawn gave, so reset() puts the cone back in it."""
+    payload = json.dumps([[round(item[1], 4), round(item[2], 4), item[0], *item[3:]] for item in batch])
     return (
         f"local list = jsonDecode({lua_string(payload)}) local v = be:getPlayerVehicle(0) local out = {{}} "
         f"extensions.load({lua_string(EXTENSION_PATH)}) local e = extensions.{EXTENSION_NAME} "
         "for _, c in ipairs(list) do "
         f"local h = be:getSurfaceHeightBelow(vec3(c[1], c[2], {probe_z!r})) "
         "if not h or h < -1e6 then out[#out + 1] = '-1|' else "
-        f"local o = core_vehicles.spawnNewVehicle({lua_string(model)}, {{pos = vec3(c[1], c[2], h + 0.02), "
-        "rot = quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1)), autoEnterVehicle = false, "
+        "local z, q = h + 0.02, quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1)) "
+        "if c[4] then z = z + c[4] q = quatFromDir(vec3(c[8], c[9], c[10]), vec3(c[5], c[6], c[7])) end "
+        # The game turns a new vehicle by 180 deg about z, and it would set a lying cone upright (cling) and move it
+        # clear of the cone next to it (safeSpawn). It puts the ref node, a base corner, at pos.
+        f"local o = core_vehicles.spawnNewVehicle({lua_string(model)}, {{pos = vec3(c[1], c[2], z), "
+        "rot = quat(0, 0, 1, 0) * q, cling = false, safeSpawn = false, autoEnterVehicle = false, "
         f"config = 'vehicles/' .. {lua_string(model)} .. '/' .. c[3] .. '.pc'}}) "
-        "if o then e.add(o:getID(), c[1], c[2], h + 0.02) end "
+        "if o then local p = vec3(c[1], c[2], z) + q * o:getInitialNodePosition(o:getRefNodeId()) "
+        "o:setPosRot(p.x, p.y, p.z, q.x, q.y, q.z, q.w) e.add(o:getID(), p.x, p.y, p.z, q) end "
         "out[#out + 1] = (o and tostring(o:getID()) or '-1') .. '|' .. string.format('%.3f', h) end end "
         "if v then be:enterVehicle(0, v) end "
         "return table.concat(out, ',')"
@@ -179,14 +210,14 @@ def place(backend, course, placement, area_z, model="lhr_fsae_cone", cones=True,
     backend._ge(rules_code())
     spawned, misses, off_height = 0, [], []
     if cones:
-        items = [(configs[kind], x, y) for kind, x, y in world_cones(course, placement)]
+        items = spawn_items(course, placement, configs)
         for i in range(0, len(items), BATCH):
             batch = items[i:i + BATCH]
             text = backend._ge(spawn_code(batch, model, probe_z))
             answers = parse_spawned(text)
             if len(answers) != len(batch):
                 raise DriveError(f"the game answered {len(answers)} cones for a batch of {len(batch)}: {text[:200]}")
-            for (_, x, y), (cid, h) in zip(batch, answers, strict=True):
+            for (_, x, y, *_), (cid, h) in zip(batch, answers, strict=True):
                 if cid is None:
                     misses.append((round(x, 2), round(y, 2)))
                     continue
