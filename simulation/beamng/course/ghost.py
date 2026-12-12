@@ -81,8 +81,8 @@ def densify(samples, step_m=DENSE_M):
 
 
 def footprint_space(x, y, heading, cones, geometry=None):
-    """For a pose of the ref node, the space in m between the footprint and the base of each cone. cones holds rows
-    of x, y and base radius. Zero or less is a hit."""
+    """For a pose of the ref node, the space in m between the footprint and each cone circle. cones holds rows of x,
+    y and radius, and maybe the cone's index. Zero or less is a hit."""
     g = geometry or car_geometry()
     front = g.nose - g.ref_ahead
     back = -(g.tail + g.ref_ahead)
@@ -109,15 +109,17 @@ def lap_marks(samples, gate):
 
 
 def evaluate(samples, gate, cones, line=None, geometry=None):
-    """Lap times with the virtual hits of each lap, and the tracking error from a Line. A cone counts once in each
-    lap. The tracking error covers the complete laps, or the whole drive when it has none."""
+    """Lap times with the virtual hits of each lap, and the tracking error from a Line. cones holds rows of x, y,
+    radius and the cone's index, as world_cones() gives them. A cone counts once in each lap, also when it has more
+    than one circle. The tracking error covers the complete laps, or the whole drive when it has none."""
     dense = densify(samples)
     marks = lap_marks(dense, gate)
+    owner = cones[:, 3].astype(int) if cones.shape[1] > 3 else np.arange(len(cones))
     laps = []
     for (i0, t0), (i1, t1) in zip(marks, marks[1:], strict=False):
         hit = set()
         for _, x, y, heading, _ in dense[i0:i1]:
-            hit.update(np.flatnonzero(footprint_space(x, y, heading, cones, geometry) <= 0.0).tolist())
+            hit.update(owner[footprint_space(x, y, heading, cones, geometry) <= 0.0].tolist())
         laps.append({"t": round(float(t1 - t0), 3), "hits": len(hit)})
     out = {"laps": laps, "samples": len(samples)}
     if line is not None and samples:
@@ -132,11 +134,12 @@ def evaluate(samples, gate, cones, line=None, geometry=None):
 
 
 def world_cones(course, placement):
-    """Rows of x, y and base radius for the cones in level coordinates."""
-    from beamng.course.geometry import cone_radii
+    """Rows of x, y, radius and the cone's index in level coordinates: one row for a standing cone's base, and the
+    circles of geometry.cone_circles() for a lying cone."""
+    from beamng.course.geometry import cone_circles
 
-    radii = cone_radii()
-    return np.array([(*placement.apply(c.x, c.y), radii[c.kind]) for c in course.cones])
+    return np.array([(*placement.apply(x, y), r, i) for i, c in enumerate(course.cones)
+                     for x, y, r in cone_circles(c)])
 
 
 def world_gate(gate):
