@@ -114,6 +114,7 @@ def test_lead_in_run_carries_the_start_state_and_a_reference_only_when_it_follow
     open_run = game.lead_in_run(w, 0.5, state)
     assert open_run.params["lead_in"]["duration_s"] == 0.5 and "csv" not in open_run.params["lead_in"]
     assert open_run.params["start_state"] == state and open_run.params["steer"] == {"mode": "playback"}
+    assert open_run.params["lead_in"]["prime_s"] > 0 and open_run.params["lead_in"]["floor_s"] > 0
     follow = game.lead_in_run(w, 1.5, state, follow=True, lateral_gain=0.1)
     assert follow.params["lead_in"]["csv"].endswith("playback-w1.lead_in.csv")
     assert follow.params["lead_in"]["lateral_gain"] == 0.1 and follow.params["lead_in"]["heading_gain"] == 2.0
@@ -121,9 +122,9 @@ def test_lead_in_run_carries_the_start_state_and_a_reference_only_when_it_follow
 
 def test_lua_has_the_start_state_and_the_warmup():
     lua = MANEUVER_LUA.read_text(encoding="utf-8")
-    for key in ("applyClusterLinearAngularAccel", "spinWheels", "applyForceVector", "getNodeMass", "outputAV1",
+    for key in ("setBodyMotion", "spinWheels", "w.treadNodes", "applyForceVector", "getNodeMass", "outputAV1",
                 "cumulativeGearRatio", 'enterPhase("lead_in")', "leadInCommand", "loadLeadIn", "params.lead_in.csv",
-                "if not run.leadRef then return st, stf, th, thf, br end"):
+                "if not run.leadRef then return st, stf, th, thf, br end", "run.injectAt", "li.throttle_floor"):
         assert key in lua, key
 
 
@@ -198,7 +199,8 @@ def test_run_windows_uploads_the_inputs_and_the_reference_and_keeps_going_after_
     win = tmp_path / "win"
     win.mkdir()
     windows = [{"name": "w1", "start": 10.0, "end": 12.0}, {"name": "w2", "start": 14.0, "end": 16.0}]
-    (win / "windows.json").write_text(json.dumps({"windows": windows}), encoding="utf-8")
+    (win / "windows.json").write_text(json.dumps({"windows": windows, "constants": {"deadzone": [0.09, 0.74]}}),
+                                      encoding="utf-8")
     ref = _reference(t)
     lines = ["t_s,speed_mps,yaw_rate_radps,sideslip_deg,rear_slip"]
     lines += [f"{a:.3f},10,0.5,2,0.1" for a in t]
@@ -220,6 +222,7 @@ def test_run_windows_uploads_the_inputs_and_the_reference_and_keeps_going_after_
     params, sidecar = calls[0]
     assert params["start_state"]["speed_mps"] == pytest.approx(ref["speed_mps"][0])
     assert sidecar["config"] == "drive_day_1208" and sidecar["source"]["follow"] and backend.prepared == 2
+    assert params["lead_in"]["throttle_floor"] == 0.045
     reference = backend.files[params["lead_in"]["csv"]].splitlines()
     assert reference[1].startswith("-1.500,5.0000,6.0000,1.57080")
     assert backend.files[params["playback"]["csv"]].splitlines()[1].startswith("8.4")
@@ -231,3 +234,7 @@ def test_brake_dead_zone_and_regen_add_only_when_the_car_brakes():
     assert core.brake_pedal([0.0], 0.02, 20.0, dead_zone=0.03, extra_decel=[2.0])[0] == pytest.approx(0.13)
     assert core.brake_pedal([5000.0], 0.02, 20.0, dead_zone=0.03)[0] == 1.0
     assert core.regen_decel([-10.0, 5.0], 4.0, 0.2, 400.0) == pytest.approx([0.5, 0.0])
+
+
+def test_throttle_floor_is_inside_the_vcu_dead_zone():
+    assert game.throttle_floor({"deadzone": [0.09, 0.74]}) == 0.045

@@ -470,7 +470,7 @@ local function steerProfile(tm, dt, v, r)
 end
 
 -- Spins each wheel to roll at its hub's forward speed, times 1 plus the slip ratio on the rear wheels: a force on
--- each wheel node for one physics step, m dv / dt with dv = w x r about the axle. The forces add to zero on each
+-- each hub and tread node of the wheel for one physics step, m dv / dt with dv = w x r about the axle. The forces add to zero on each
 -- wheel, so the hub speed stays. The car must be at rest on its wheels before, as after a teleport. Returns the mean
 -- rear wheel speed in rad/s.
 local function spinWheels(s, dt, vx, vy, r, lx, ly, ux, uy, uz)
@@ -493,12 +493,15 @@ local function spinWheels(s, dt, vx, vy, r, lx, ly, ux, uy, uz)
       local rear = w.name and w.name:sub(1, 1) == "R"
       local radius = w.radius or 0.2
       local omega = forward * (1 + (rear and (s.rear_slip or 0) or 0)) / radius
-      for _, n in pairs(w.nodes) do
-        local pn = obj:getNodePosition(n)
-        local rx, ry, rz = pn.x - hx, pn.y - hy, pn.z - hz
-        local m = obj:getNodeMass(n)
-        obj:applyForceVector(n, vec3(omega * (ay * rz - az * ry), omega * (az * rx - ax * rz),
-          omega * (ax * ry - ay * rx)) * (m / dt))
+      -- A pressure wheel keeps its rim ring in nodes and its tire in treadNodes. Both turn.
+      for _, list in ipairs({w.nodes, w.treadNodes or {}}) do
+        for _, n in pairs(list) do
+          local pn = obj:getNodePosition(n)
+          local rx, ry, rz = pn.x - hx, pn.y - hy, pn.z - hz
+          local m = obj:getNodeMass(n)
+          obj:applyForceVector(n, vec3(omega * (ay * rz - az * ry), omega * (az * rx - ax * rz),
+            omega * (ax * ry - ay * rx)) * (m / dt))
+        end
       end
       if rear then rearSum, rearN = rearSum + omega, rearN + 1 end
     end
@@ -509,16 +512,39 @@ end
 -- The start state: the window's speed, sideslip and yaw rate, set in one physics step as the game's thrusters set
 -- an acceleration, then the wheel spin and the motor speed that go with them. The tire loads and slip forces are
 -- node positions, so they need some simulated time to build. A warm-up or lead-in gives them that time.
-local function applyStartState(s, dt, fx, fy, lx, ly, ux, uy, uz)
+-- Sets the body velocity (from the speed and sideslip, in the car's present frame) and the yaw rate in one physics
+-- step: a force on every node, m dv / dt, with v = V + w x r about the chassis centre of mass. The game's cluster
+-- acceleration reached only 93% of the speed, because it does not move every node.
+local function setBodyMotion(s, dt, fx, fy, lx, ly)
   local beta = math.rad(s.sideslip_deg or 0)
   local speed = s.speed_mps or 0
   local forward, left = speed * math.cos(beta), -speed * math.sin(beta)
   local wx, wy = forward * fx + left * lx, forward * fy + left * ly
   local yawRate = s.yaw_rate_radps or 0
-  local c = run.now
-  local ref = v.data.refNodes[0].ref
-  obj:applyClusterLinearAngularAccel(ref, vec3((wx - c.wx) / dt, (wy - c.wy) / dt, -c.wz / dt),
-    vec3(0, 0, (yawRate - c.r) / dt))
+  local cx, cy, mt = 0, 0, 0
+  for _, c in ipairs(run.chassis) do
+    local pc = obj:getNodePosition(c[1])
+    cx, cy, mt = cx + c[2] * pc.x, cy + c[2] * pc.y, mt + c[2]
+  end
+  if mt > 0 then
+    cx, cy = cx / mt, cy / mt
+  else
+    local pr = obj:getNodePosition(v.data.refNodes[0].ref)
+    cx, cy = pr.x, pr.y
+  end
+  for cid in pairs(v.data.nodes) do
+    local pn, vn = obj:getNodePosition(cid), obj:getNodeVelocityVector(cid)
+    local m = obj:getNodeMass(cid)
+    local tx, ty = wx - yawRate * (pn.y - cy), wy + yawRate * (pn.x - cx)
+    obj:applyForceVector(cid, vec3(tx - vn.x, ty - vn.y, -vn.z) * (m / dt))
+  end
+  return wx, wy
+end
+
+local function applyStartState(s, dt, fx, fy, lx, ly, ux, uy, uz)
+  local speed = s.speed_mps or 0
+  local yawRate = s.yaw_rate_radps or 0
+  local wx, wy = setBodyMotion(s, dt, fx, fy, lx, ly)
   local rearAV = nil
   if s.wheel_spin ~= false then
     rearAV = spinWheels(s, dt, wx, wy, yawRate, lx, ly, ux, uy, uz)
@@ -539,7 +565,15 @@ end
 -- from the recorded inputs alone.
 local function leadInCommand(tm, dt, v, fx, fy, lx, ly)
   local li = run.p.lead_in
-  local st, stf, th, thf, br = playbackAt(run.playback, (run.p.playback.t_from_s or 0) + tm)
+  local t0 = run.p.playback.t_from_s or 0
+  -- The prime: the car stands still with a throttle inside the VCU dead zone, so the arcade gearbox selects drive
+  -- and does not hold the car with its auto brake. That brake would stop the wheels that the start state spins.
+  if run.t < run.injectAt then
+    local st, stf, _, thf = playbackAt(run.playback, t0 - (li.duration_s or 0))
+    return st, stf, li.throttle_floor or 0, thf, 0
+  end
+  local st, stf, th, thf, br = playbackAt(run.playback, t0 + tm)
+  if run.t < run.injectAt + (li.floor_s or 0.3) then th = max(th, li.throttle_floor or 0) end
   if not run.leadRef then return st, stf, th, thf, br end
   local rx, ry, rh, rv = columnsAt(run.leadRef, tm, {"x_m", "y_m", "heading_rad", "speed_mps"})
   local px, py = obj:getPositionXYZ()
@@ -607,7 +641,7 @@ local function step(dt)
   local full = p.throttle_mode == "full"
 
   if run.phase == "lead_in" then
-    if run.p.start_state and not run.startState then
+    if run.p.start_state and not run.startState and run.t >= run.injectAt then
       applyStartState(run.p.start_state, dt, fx, fy, lx, ly, ux, uy, uz)
     end
     if run.t >= run.tZero then
@@ -838,7 +872,8 @@ local function start(params)
     end
     run.leadRef, run.leadI = ref, 0
     enterPhase("lead_in")
-    run.tZero = params.lead_in.duration_s or 0
+    run.injectAt = params.lead_in.prime_s or 0
+    run.tZero = run.injectAt + (params.lead_in.duration_s or 0)
   end
   -- A full-throttle run starts in its settle phase, which logs from the first step.
   resetWindow()

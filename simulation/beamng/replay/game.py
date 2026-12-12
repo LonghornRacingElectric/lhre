@@ -25,7 +25,8 @@ from beamng.replay import geo
 
 # Steps of the lead-in reference, in s.
 REFERENCE_DT_S = 0.01
-LEAD_IN_DEFAULTS = {"fade_s": 0.5, "lateral_gain": 0.2, "heading_gain": 2.0, "speed_kp": 0.3, "speed_ki": 0.3}
+LEAD_IN_DEFAULTS = {"fade_s": 0.5, "lateral_gain": 0.2, "heading_gain": 2.0, "speed_kp": 0.3, "speed_ki": 0.3,
+                    "prime_s": 0.2, "floor_s": 0.3}
 # The rear slip ratio of the start state stays in these limits. The reference's ratio is noisy at low speed.
 REAR_SLIP_LIMITS = (-0.3, 1.0)
 GAP_TIMES_S = (1.0, 2.0, 3.0)
@@ -97,9 +98,15 @@ def window_inputs(log_text, window, warmup_s):
     return text
 
 
+def throttle_floor(constants):
+    """A throttle input inside the VCU pedal dead zone: half its low end. It gives no torque, but the arcade gearbox
+    sees a throttle, so it selects drive and keeps its auto brake off while the start state spins the wheels."""
+    return round(0.5 * float(constants["deadzone"][0]), 4)
+
+
 def lead_in_run(window, warmup_s, state, follow=False, **gains):
     """The playback run of one window with a start state and a warm-up. Its CSV rows start at window time
-    -warmup_s. follow adds a reference CSV and the correction toward it."""
+    -warmup_s - prime_s. follow adds a reference CSV and the correction toward it."""
     run = maneuvers.playback(window["name"], window["start"], window["end"], state["speed_mps"])
     p = run.params
     p["lead_in"] = {"duration_s": float(warmup_s), **LEAD_IN_DEFAULTS, **gains}
@@ -130,7 +137,8 @@ def run_windows(backend, windows_dir, warmup_s, out, follow=False, wheel_spin=Tr
         if only and w["name"] not in only:
             continue
         inputs = window_inputs((windows_dir / f"{w['name']}.log.csv").read_text(encoding="utf-8"), w, warmup_s)
-        run = lead_in_run(w, warmup_s, start_state(reference, w["start"] - warmup_s, wheel_spin), follow=follow)
+        run = lead_in_run(w, warmup_s, start_state(reference, w["start"] - warmup_s, wheel_spin), follow=follow,
+                          throttle_floor=throttle_floor(meta["constants"]))
         backend.prepare(level, model, config)
         backend.upload(run.params["playback"]["csv"], inputs)
         if follow:
