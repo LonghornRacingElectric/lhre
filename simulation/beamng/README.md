@@ -1352,6 +1352,34 @@ stock `cones` (`--cone-model cones`). The game engine extension
 course or `--clear` deletes them. `--measure-s` reports the frame rate,
 the simulated time against real time, and how far the cones moved.
 
+`--cones visual` makes visual-only cones, for replay videos. Each cone is
+a static shape (`TSStatic`) with no collision, so the car drives through
+it and nothing pushes it. A camera sensor renders it as usual. The shapes
+are our cone, one file for each kind, in the mod folder that
+`STATIC_DIR` in `mesh/cones.py` names. `python -m beamng.mesh cones`
+writes them. A pointer's lying cone
+gets its rest pose. The extension counts a hit when the car's footprint
+touches a cone's circles, with the same rectangle and circles as
+`--ghost-cones` (`ghost.footprint_space()`). It counts each cone once,
+like a physics cone. With `--ghost-cones`, visual-only cones still show.
+
+`place.place(..., visual=True, teleport=False)` adds the cones and leaves
+the car where it is, so a paused run can get its cones on the way. It
+still clears the last course and sets the gate.
+
+Checks on BeamNG.tech, 2026-12-12, with no rendering (`-headless -gfx
+null`), and the morning COTA course (`--orange --sessions d93`) as
+visual-only cones on `smallgrid` `origin`:
+
+- 147 cones placed in 2.5 s, against 17 s to 29 s for physics cones. The
+  lying cone is on its rest pose to 0.1 mm.
+- The car drove straight through a large cone at 3.1 m/s to 3.6 m/s. Its
+  speed did not drop, and the cone did not move. The extension counted 1
+  hit, in the same 0.05 s step in which `ghost.footprint_space()` first
+  touched the cone.
+- Placing the cones again with `teleport=False` moved the parked car by
+  less than 2 cm and set the hits back to 0.
+
 | Area on `hirochi_raceway` | Size | Surface | Fits at 3 m clearance |
 | ------------------------- | ---- | ------- | --------------------- |
 | `paddock`: concrete paddock east of the pit lane | 10,800 m2 in a 158 m x 115 m box. 7,600 m2 is 3 m clear | z 24.99 m to 25.10 m, slope 0.2 % | FSG (186 cones), FSI |
@@ -1463,7 +1491,9 @@ reviewed yet):
 | `--sessions d93` (morning) | 146 | 1 | 0.25 m | 35.5 s |
 | `--sessions d99,d100a,d100b,d101` (afternoon) | 142 | 1 | -0.32 m | 34.9 s |
 
-- Use `--sessions d93` for a replay of the morning. It keeps 146 standing
+- Use `--sessions d93` for a replay of the morning. On `smallgrid`, the
+  open grid with no barriers, `--area origin` fits it at 3 m clearance
+  (origin at 80.7 m, -13.0 m, turned 70 deg). It keeps 146 standing
   cones: 11 that only the morning saw, and none of the 7 that only the
   afternoon saw (cones 3, 18, 40, 41, 95, 112 and 145).
 - All sessions together are not one course. Afternoon cones stand where
