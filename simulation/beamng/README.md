@@ -380,6 +380,12 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
       brake torque to the rear. In one straight full-brake run from
       27 m/s with regen on, the car turned 54 deg. With regen off, it
       turned 1 deg.
+    - One-pedal driving is off too (`defaultRegenStrength` 0 in the
+      `vehicleController` section). The game's default, 3 of 3, took 15%
+      off the throttle above 2.5 m/s even with no regen torque: throttle =
+      (pedal - 0.15) / 0.85. At half pedal the car got 70% of the VCU's
+      torque. If you cycle the regen level in the game, the offset comes
+      back.
     - The model does not use the settings of the 2026-12-08 drive day,
       which changed from session to session. In session 93 (the GoPro
       clip) the torque followed the full map: up to 205.6 N m, and

@@ -979,6 +979,15 @@ def test_realistic_config_has_the_cfd_aero_the_road_grip_and_the_cfd_damper_trim
     assert json.loads(model.files[f"{base}/base.pc"]) == {"format": 2, "model": VEHICLE, "parts": {}, "vars": {}}
 
 
+def test_one_pedal_driving_is_off_so_the_pedal_reaches_the_vcu_controller(doc):
+    # The game's default one-pedal mode took 15% off the throttle above 2.5 m/s, even with no regen torque. The
+    # 12/08 replay showed 64% of the measured motor torque. Competition Orion had regen off.
+    vcu = json.loads(b.VCU_FILE.read_text(encoding="utf-8"))
+    assert vcu["regen"]["enabled"] is False
+    assert doc["vehicleController"]["defaultRegenStrength"] == 0
+    assert doc["mainMotor"]["maxRegenTorque"] == 0
+
+
 def test_main_part_has_the_cockpit_paint_and_side_wing_slots(doc):
     slots = {row[0]: row[1] for row in doc["slots"][1:]}
     assert slots["lhr_orion_cockpit"] == "lhr_orion_cockpit"

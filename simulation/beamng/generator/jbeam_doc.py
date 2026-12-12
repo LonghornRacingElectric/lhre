@@ -414,8 +414,11 @@ def _powertrain(car, nodes, derived):
             "soundConfig": "soundConfigMotor",
         }),
         "soundConfigMotor": {"sampleName": "ElectricMotor", "mainGain": -6},
+        # The game's electricMotor shift logic drives one-pedal by default (regen strength 3 of 3). With no regen torque
+        # that still takes 15% off the pedal at speed: throttle = (pedal - 0.15) / 0.85. Strength 0 turns it off, so
+        # vcu_pedal gets the pedal travel, as the VCU does.
         "vehicleController": {"shiftLogicName": "electricMotor", "motorNames": ["mainMotor"],
-                              "topSpeedLimitReverse": 5},
+                              "topSpeedLimitReverse": 5, **({} if regen else {"defaultRegenStrength": 0})},
         "energyStorage": [["type", "name"], ["electricBattery", "mainBattery"]],
         "mainBattery": {"energyType": "electricEnergy", "batteryCapacity": b.BATTERY_KWH,
                         "startingCapacity": b.BATTERY_KWH},
