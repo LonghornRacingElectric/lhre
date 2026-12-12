@@ -341,6 +341,28 @@ def test_cone_vehicle(tmp_path):
         assert math.sqrt(4 * beam["beamSpring"] / light) < 3540.0
 
 
+def test_static_cones_have_one_shape_for_each_kind_with_their_own_materials(tmp_path):
+    geometry = cones.load_cone_geometry()
+    result = cones.build_cones(tmp_path)
+    folder = tmp_path / cones.STATIC_DIR
+    materials = json.loads((folder / "main.materials.json").read_text())
+    vehicle_materials = json.loads((result.directory / "main.materials.json").read_text())
+    assert not set(materials) & set(vehicle_materials)          # no clash when both are loaded
+    used = set()
+    for config, spec in geometry.CONE_SPECS.items():
+        path = folder / f"{cones.STATIC_PREFIX}_{config}.dae"
+        assert path in result.files and cones.static_shape(config) == f"/{cones.STATIC_DIR}/{path.name}"
+        root, meshes, nodes, dae_materials = read_dae(path)
+        assert_references_resolve(root)
+        assert nodes == [f"{cones.STATIC_PREFIX}_{config}"] and len(dae_materials) == 2
+        positions = meshes[nodes[0]][0]["positions"]
+        # The base centre is the origin, so the course tool puts the shape where the cone stands.
+        assert positions[:, 2].min() == pytest.approx(0.0) and positions[:, 2].max() == pytest.approx(spec.height_m)
+        assert np.abs(positions[:, :2]).max() == pytest.approx(spec.base_width_m / 2)
+        used.update(dae_materials)
+    assert used == set(materials)
+
+
 def test_real_parts_convert(tmp_path):
     spec = json.loads(vehicle.DEFAULT_SPEC.read_text())
     result = vehicle.build_vehicle(vehicle.DEFAULT_SPEC, tmp_path)

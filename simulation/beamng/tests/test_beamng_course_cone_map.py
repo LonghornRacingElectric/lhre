@@ -198,6 +198,118 @@ def test_place_spawns_a_lying_cone_at_its_rest_pose_turned_with_the_course():
     assert "if c[4] then z = z + c[4] q = quatFromDir(vec3(c[8], c[9], c[10]), vec3(c[5], c[6], c[7])) end" in spawn
 
 
+class StaticGame(SpawnGame):
+    """Answers the visual-only cones' Lua with every shape placed."""
+
+    def _ge(self, code):
+        if "createObject('TSStatic')" in code:
+            self.codes.append(code)
+            batch = json.loads(decode_long_string(re.search(r"jsonDecode\((.*?\]=*\])\)", code).group(1)))
+            self.batches.append(batch)
+            out = [f"{self.next_id + i}|0.000" for i in range(len(batch))]
+            self.next_id += len(batch)
+            return ",".join(out)
+        return super()._ge(code)
+
+
+def test_visual_only_cones_are_static_shapes_with_no_collision_and_their_footprint():
+    lying = Cone("orange_small", 1.0, 0.0, lying=True, yaw=0.0)
+    course = Course("c", "", [Cone("orange_large", 1.2, 0.0), lying], Pose(-5.0, 0.0, 0.0, REAR_AXLE))
+    placement = areas.Placement(10.0, 20.0, math.pi / 2, 3.0, True, 0)
+    game = StaticGame()
+    result = place.place(game, course, placement, 0.0, visual=True)
+    assert result["cones"] == 2 and not any("spawnNewVehicle" in c for c in game.codes)
+    code = next(c for c in game.codes if "TSStatic" in c)
+    assert "o:setField('collisionType', 0, 'None')" in code and "o:setField('decalType', 0, 'None')" in code
+    assert "loadJsonMaterialsFile([[/art/shapes/lhr_course/main.materials.json]])" in code
+    assert "e.addStatic(o:getID(), c[11])" in code and "t:setPosition(vec3(c[1], c[2], h + c[4]))" in code
+    standing, flat = game.batches[0]
+    assert standing[:4] == [10.0, 21.2, "/art/shapes/lhr_course/lhr_cone_orange_large.dae", 0.0]
+    # Upright, with its base square turned with the course.
+    assert standing[4:10] == pytest.approx([0, 0, 1, -1, 0, 0], abs=1e-6) and standing[10] == [[10.0, 21.2, 0.1425]]
+    rest = lying_cone(lying)
+    assert flat[:2] == pytest.approx(list(placement.apply(*rest.base)), abs=1e-4)
+    assert flat[3] == pytest.approx(rest.base_height, abs=1e-4)
+    c, s = math.cos(rest.tilt), math.sin(rest.tilt)
+    assert flat[4:10] == pytest.approx([0.0, c, -s, 0.0, s, c], abs=1e-6)
+    # Its circles, turned with the course: the tip (course x = 1) is at level y = 21.
+    assert len(flat[10]) == len(cone_circles(lying)) and flat[10][-1] == pytest.approx([10.0, 21.0, 0.02], abs=1e-4)
+    g = ghost.car_geometry()
+    footprint = next(c for c in game.codes if ".setFootprint(" in c)
+    want = ", ".join(repr(round(v, 4)) for v in (g.nose - g.ref_ahead, g.tail + g.ref_ahead, g.half_width))
+    assert f".setFootprint({want})" in footprint
+
+
+def test_the_extension_counts_a_visual_only_cone_with_the_ghost_footprint():
+    text = LUA.read_text(encoding="utf-8")
+    assert "local function addStatic(id, circles)" in text and "M.addStatic = addStatic" in text
+    assert "local function setFootprint(front, back, halfWidth)" in text
+    # The same rectangle and space as ghost.footprint_space().
+    for rule in ("local along = rx * fx + ry * fy", "local across = -rx * fy + ry * fx",
+                 "local dx = math.max(-footBack - along, along - footFront, 0)",
+                 "local dy = math.max(math.abs(across) - footHalf, 0)", "return math.sqrt(dx * dx + dy * dy) - r",
+                 "and footprintSpace(p, fx, fy, k[1], k[2], k[3]) <= 0 then"):
+        assert rule in text
+    assert "checkStaticHits()\n  checkGate()" in text                      # every frame, settled or not
+    assert "local o = c.static and scenetree.findObjectById(c.id) or be:getObjectByID(c.id)" in text
+
+
+def test_the_ghost_model_and_the_extension_agree_on_a_car_beside_a_cone():
+    # The extension's rule in Python, as written in course.lua, against ghost.footprint_space().
+    g = ghost.car_geometry()
+    front, back, half = g.nose - g.ref_ahead, g.tail + g.ref_ahead, g.half_width
+
+    def lua_space(px, py, fx, fy, x, y, r):
+        rx, ry = x - px, y - py
+        along, across = rx * fx + ry * fy, -rx * fy + ry * fx
+        dx, dy = max(-back - along, along - front, 0.0), max(abs(across) - half, 0.0)
+        return math.hypot(dx, dy) - r
+
+    rng = np.random.default_rng(7)
+    for _ in range(200):
+        x, y, heading = rng.uniform(-3, 3), rng.uniform(-3, 3), rng.uniform(-math.pi, math.pi)
+        cone = np.array([[0.4, -0.2, 0.114]])
+        want = ghost.footprint_space(x, y, heading, cone)[0]
+        assert lua_space(x, y, math.cos(heading), math.sin(heading), 0.4, -0.2, 0.114) == pytest.approx(want)
+
+
+@pytest.mark.parametrize("argv, want", [
+    (["--cones", "visual"], (True, True)),
+    (["--cones", "visual", "--ghost-cones", "--ai-line", "fallback"], (True, True)),   # visible, no physics
+    (["--cones", "physics"], (True, False)),
+    (["--cones", "physics", "--ghost-cones", "--ai-line", "fallback"], (False, False)),
+    (["--cones", "none"], (False, False)),
+])
+def test_the_cone_mode_from_the_command_line(argv, want):
+    assert cli.cone_mode(cli.parse_args([str(WORLDS / "amz_fsg.sdf"), "--backend", "beamngpy", *argv])) == want
+
+
+def test_visual_cones_reach_place_from_the_command_line(tmp_path, monkeypatch):
+    calls = {}
+    monkeypatch.setattr(cli.course_place, "place", lambda *a, **kw: calls.update(kw) or {"cones": 0})
+    game = SpawnGame()
+    game.prepare = lambda *a: None
+    code = cli.main([str(small_map(tmp_path)), "--at", "0", "0", "--cones", "visual", "--backend", "beamngpy"],
+                    backend_factory=lambda args: game, stdout=io.StringIO(), sleep=lambda s: None)
+    assert code == 0 and calls["cones"] and calls["visual"]
+
+
+def test_place_can_add_cones_mid_run_without_moving_the_car():
+    course = Course("c", "", [Cone("orange_small", 1.0, 0.0), Cone("orange_small", 1.0, 0.0, lying=True, yaw=0.3)],
+                    Pose(-5.0, 0.0, 0.0, REAR_AXLE))
+    placement = areas.Placement(10.0, 20.0, 0.0, 3.0, True, 0)
+    game = StaticGame()
+    result = place.place(game, course, placement, 0.0, visual=True, teleport=False)
+    assert result["cones"] == 2 and result["teleport"] is None and result["start"] is None
+    assert not any("safeTeleport" in c for c in game.codes)
+    # The rest is as with the teleport: the old cones go, the rules, the footprint and the gate are set.
+    assert ".clear()" in game.codes[0] and any(".setFootprint(" in c for c in game.codes)
+    assert ".setGate(" in game.codes[-1]
+    moved = StaticGame()
+    place.place(moved, course, placement, 0.0, visual=True)
+    assert any("safeTeleport" in c for c in moved.codes)
+
+
 def test_the_gate_comes_from_gate_cones_and_not_from_big_cones_of_a_drive_day(tmp_path):
     course = all_orange(load_course(small_map(tmp_path)))
     assert any(c.kind == "orange_large" for c in course.cones)

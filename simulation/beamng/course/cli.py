@@ -37,8 +37,10 @@ def parse_args(argv):
     p.add_argument("--clearance", type=float, default=course_areas.CLEARANCE_M,
                    help="space in m between each cone and the area edge or a keep-out")
     p.add_argument("--force", action="store_true", help="place the course even if it does not fit the area")
-    p.add_argument("--cones", choices=("physics", "none"), default="physics",
-                   help="physics: each cone is a light vehicle. none: only put the car at the start")
+    p.add_argument("--cones", choices=("physics", "visual", "none"), default="physics",
+                   help="physics: each cone is a light vehicle. visual: each cone is a static shape that the car "
+                        "drives through, for videos, and a hit is the car's footprint touching it. none: only put "
+                        "the car at the start")
     p.add_argument("--cone-model", choices=sorted(course_place.CONE_MODELS), default="lhr_fsae_cone")
     p.add_argument("--orange", action="store_true",
                    help="make every cone orange in its own size, as on a drive day with traffic cones. Cones with no "
@@ -66,8 +68,9 @@ def parse_args(argv):
                         "beamng.course.bobsim_lap wrote for this course, 'fallback' for a minimum-curvature line made "
                         "here, or a line CSV in the same columns")
     p.add_argument("--ghost-cones", action="store_true",
-                   help="--ai-line only: put no cones in the game. Count virtual hits from the car's footprint at "
-                        "the cone positions, and measure the tracking error. Needs --backend beamngpy")
+                   help="--ai-line only: put no physics cones in the game (--cones visual still shows them). Count "
+                        "virtual hits from the car's footprint at the cone positions, and measure the tracking "
+                        "error. Needs --backend beamngpy")
     p.add_argument("--sample-hz", type=float, default=20.0,
                    help="--ghost-cones only: pose samples per simulated second")
     p.add_argument("--laps", type=int, default=3, help="--ai-line only: laps to drive")
@@ -99,6 +102,14 @@ def parse_args(argv):
     if args.dry_run and args.course is None:
         p.error("--dry-run needs a course file")
     return args
+
+
+def cone_mode(args):
+    """Whether to place cones and whether they are visual-only. --ghost-cones keeps physics cones out of the game,
+    but visual-only cones still show, since nothing touches them."""
+    if args.cones == "visual":
+        return True, True
+    return args.cones == "physics" and not args.ghost_cones, False
 
 
 def plan(args):
@@ -305,8 +316,9 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
             return 0
         backend.prepare(args.level, args.model, args.config)
         t0 = time.monotonic()
+        cones, visual = cone_mode(args)
         result = course_place.place(backend, course, placement, z, model=args.cone_model,
-                                    cones=args.cones == "physics" and not args.ghost_cones)
+                                    cones=cones, visual=visual)
         result["place_s"] = round(time.monotonic() - t0, 2)
         summary.update(result)
         if args.measure_s > 0:

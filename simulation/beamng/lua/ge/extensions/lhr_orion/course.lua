@@ -1,6 +1,8 @@
 -- Keeps the cones that python -m beamng.course placed, so the next course can delete them or put them back. It counts
 -- hit cones as FSAE scores them: a cone counts once it moves more than 0.1 m from where it settled or tips more than
 -- 30 deg from the way it settled. A cone that starts on its side, as a pointer does, is not a hit for lying there.
+-- A visual-only cone is a static shape that the car drives through. It counts once the car's footprint, a rectangle
+-- around the ref node (setFootprint), touches one of its circles. course/ghost.py footprint_space() is the reference.
 -- It times the laps at the start gate in simulated time and shows both on screen. It also counts frames and
 -- cone motion for the cone performance check. course/score.py is the reference model of these rules, and
 -- python -m beamng.course sends its numbers with setRules().
@@ -13,6 +15,8 @@ local SHOW_S = 0.25
 
 local cones = {}
 local gate = nil
+-- Ahead of and behind the ref node, and half the width, in m.
+local footFront, footBack, footHalf = nil, nil, nil
 local frames, realS, simS, worstS = 0, 0, 0, 0
 local settleLeft = nil
 local hits, simClock, lapStart, lapHits, lastSide = 0, 0, nil, 0, nil
@@ -38,6 +42,15 @@ local function setGate(ax, ay, bx, by, fx, fy)
   lastSide = nil
 end
 
+-- A visual-only cone: the id of its static shape and the circles {x, y, r} of its plan footprint.
+local function addStatic(id, circles)
+  cones[#cones + 1] = {id = id, static = true, circles = circles, hit = false}
+end
+
+local function setFootprint(front, back, halfWidth)
+  footFront, footBack, footHalf = front, back, halfWidth
+end
+
 local function setRules(moveM, tiltDeg, settleS)
   HIT_MOVE_M, HIT_TILT_COS, SETTLE_S = moveM, math.cos(math.rad(tiltDeg)), settleS
 end
@@ -45,7 +58,7 @@ end
 local function clear()
   local n = 0
   for _, c in ipairs(cones) do
-    local o = be:getObjectByID(c.id)
+    local o = c.static and scenetree.findObjectById(c.id) or be:getObjectByID(c.id)
     if o then o:delete() n = n + 1 end
   end
   cones, gate, settleLeft = {}, nil, nil
@@ -55,12 +68,14 @@ end
 
 local function settle()
   for _, c in ipairs(cones) do
-    local x, y, z = be:getObjectOOBBCenterXYZ(c.id)
-    local o = be:getObjectByID(c.id)
-    if x then c.rest = {x, y, z} end
-    if o then
-      local up = o:getDirectionVectorUp()
-      c.restUp = {up.x, up.y, up.z}
+    if not c.static then
+      local x, y, z = be:getObjectOOBBCenterXYZ(c.id)
+      local o = be:getObjectByID(c.id)
+      if x then c.rest = {x, y, z} end
+      if o then
+        local up = o:getDirectionVectorUp()
+        c.restUp = {up.x, up.y, up.z}
+      end
     end
     c.hit = false
   end
@@ -72,7 +87,7 @@ end
 local function reset()
   local upright = quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1))
   for _, c in ipairs(cones) do
-    local o = be:getObjectByID(c.id)
+    local o = not c.static and be:getObjectByID(c.id)
     local q = c.rot or upright
     if o then o:setPosRot(c.x, c.y, c.z, q.x, q.y, q.z, q.w) end
     c.rest, c.restUp = nil, nil
@@ -84,7 +99,7 @@ end
 
 local function checkHits()
   for _, c in ipairs(cones) do
-    if c.rest and not c.hit then
+    if not c.static and c.rest and not c.hit then
       local x, y, z = be:getObjectOOBBCenterXYZ(c.id)
       local o = be:getObjectByID(c.id)
       local moved = not x or (x - c.rest[1]) ^ 2 + (y - c.rest[2]) ^ 2 + (z - c.rest[3]) ^ 2 > HIT_MOVE_M ^ 2
@@ -93,6 +108,39 @@ local function checkHits()
       if moved or tipped then
         c.hit = true
         hits = hits + 1
+      end
+    end
+  end
+end
+
+-- The space between the car's footprint and a circle, as in ghost.footprint_space(). Zero or less is a hit.
+local function footprintSpace(p, fx, fy, x, y, r)
+  local rx, ry = x - p.x, y - p.y
+  local along = rx * fx + ry * fy
+  local across = -rx * fy + ry * fx
+  local dx = math.max(-footBack - along, along - footFront, 0)
+  local dy = math.max(math.abs(across) - footHalf, 0)
+  return math.sqrt(dx * dx + dy * dy) - r
+end
+
+local function checkStaticHits()
+  local v = be:getPlayerVehicle(0)
+  if not v or not footFront then return end
+  local p = v:getPosition()
+  local d = v:getDirectionVector()
+  local len = math.sqrt(d.x * d.x + d.y * d.y)
+  if len < 1e-6 then return end
+  local fx, fy = d.x / len, d.y / len
+  local reach = math.max(footFront, footBack) + footHalf + 1
+  for _, c in ipairs(cones) do
+    if c.static and not c.hit then
+      for _, k in ipairs(c.circles) do
+        if math.abs(k[1] - p.x) < reach and math.abs(k[2] - p.y) < reach
+            and footprintSpace(p, fx, fy, k[1], k[2], k[3]) <= 0 then
+          c.hit = true
+          hits = hits + 1
+          break
+        end
       end
     end
   end
@@ -136,6 +184,7 @@ local function onUpdate(dtReal, dtSim, dtRaw)
   elseif #cones > 0 then
     checkHits()
   end
+  checkStaticHits()
   checkGate()
   showLeft = showLeft - dtReal
   if showLeft <= 0 and (#cones > 0 or gate) then
@@ -148,7 +197,8 @@ local function stats(restart)
   local drift, lost = 0, 0
   for _, c in ipairs(cones) do
     local p = c.rest
-    local x, y, z = be:getObjectOOBBCenterXYZ(c.id)
+    local x, y, z
+    if not c.static then x, y, z = be:getObjectOOBBCenterXYZ(c.id) end
     if p and x then
       local d = math.sqrt((x - p[1]) ^ 2 + (y - p[2]) ^ 2 + (z - p[3]) ^ 2)
       if d > drift then drift = d end
@@ -164,6 +214,8 @@ end
 
 M.onUpdate = onUpdate
 M.add = add
+M.addStatic = addStatic
+M.setFootprint = setFootprint
 M.setGate = setGate
 M.setRules = setRules
 M.clear = clear

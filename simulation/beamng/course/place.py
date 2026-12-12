@@ -21,6 +21,8 @@ CONE_MODELS = {
               "orange_small": "small_orange_white_single", "orange_large": "large_orange_double"},
 }
 BATCH = 25
+# The scene group of the visual-only cones.
+STATIC_GROUP = "lhr_course_cones"
 # The car's ref node is 0.15 m above the ground in the generator. Spawn it a little higher and let it settle.
 REF_HEIGHT_M = 0.15
 DROP_M = 0.05
@@ -61,6 +63,60 @@ def start_points(start):
 
 def world_cones(course, placement):
     return [(c.kind, *placement.apply(c.x, c.y)) for c in course.cones]
+
+
+def static_items(course, placement):
+    """One entry for each visual-only cone: x and y of its base centre in level coordinates, its shape file, the
+    height of its base centre over the ground, the level vectors of its z and y axes, and the circles of its plan
+    footprint (geometry.cone_circles) in level coordinates."""
+    from beamng.course.geometry import cone_circles, lying_cone
+    from beamng.mesh.cones import static_shape
+
+    cs, sn = math.cos(placement.yaw), math.sin(placement.yaw)
+
+    def turn(v):
+        return [round(a, 6) for a in (cs * v[0] - sn * v[1], sn * v[0] + cs * v[1], v[2])]
+
+    items = []
+    for c in course.cones:
+        circles = [[round(v, 4) for v in (*placement.apply(x, y), r)] for x, y, r in cone_circles(c)]
+        if c.lying:
+            cone = lying_cone(c)
+            z_axis, y_axis = cone.axes()
+            base, lift = placement.apply(*cone.base), round(cone.base_height, 4)
+        else:
+            z_axis, y_axis, base, lift = (0.0, 0.0, 1.0), (0.0, 1.0, 0.0), placement.apply(c.x, c.y), 0.0
+        items.append([round(base[0], 4), round(base[1], 4), static_shape(c.kind), lift, *turn(z_axis), *turn(y_axis),
+                      circles])
+    return items
+
+
+def static_code(batch, probe_z):
+    """Places one batch of visual-only cones: static shapes with no collision, so the car drives through them and
+    nothing pushes them. The extension counts a hit when the car's footprint touches one. Returns 'id|height' for
+    each, or '-1|' on a miss."""
+    from beamng.mesh.cones import STATIC_DIR
+
+    payload = json.dumps(batch)
+    return (
+        f"local list = jsonDecode({lua_string(payload)}) local out = {{}} "
+        f"extensions.load({lua_string(EXTENSION_PATH)}) local e = extensions.{EXTENSION_NAME} "
+        f"loadJsonMaterialsFile({lua_string(f'/{STATIC_DIR}/main.materials.json')}) "
+        f"local g = scenetree.findObject({lua_string(STATIC_GROUP)}) "
+        f"if not g then g = createObject('SimGroup') g:registerObject({lua_string(STATIC_GROUP)}) g.canSave = false "
+        "scenetree.MissionGroup:addObject(g.obj) end "
+        "for _, c in ipairs(list) do "
+        f"local h = be:getSurfaceHeightBelow(vec3(c[1], c[2], {probe_z!r})) "
+        "if not h or h < -1e6 then out[#out + 1] = '-1|' else "
+        "local q = quatFromDir(vec3(c[8], c[9], c[10]), vec3(c[5], c[6], c[7])) "
+        "local o = createObject('TSStatic') o:setField('shapeName', 0, c[3]) "
+        "o:setField('collisionType', 0, 'None') o:setField('decalType', 0, 'None') o.canSave = false "
+        "o:registerObject(Sim.getUniqueName('lhr_cone')) "
+        "local t = QuatF(q.x, q.y, q.z, q.w):getMatrix() t:setPosition(vec3(c[1], c[2], h + c[4])) o:setTransform(t) "
+        "g:addObject(o.obj) e.addStatic(o:getID(), c[11]) "
+        "out[#out + 1] = tostring(o:getID()) .. '|' .. string.format('%.3f', h) end end "
+        "return table.concat(out, ',')"
+    )
 
 
 def spawn_items(course, placement, configs):
@@ -123,6 +179,17 @@ def gate_code(gate):
     args = ", ".join(repr(round(v, 4)) for v in gate)
     return (f"extensions.load({lua_string(EXTENSION_PATH)}) "
             f"extensions.{EXTENSION_NAME}.setGate({args}) return 'ok'")
+
+
+def footprint_code(geometry=None):
+    """Sends the car's footprint to the extension for the hits on visual-only cones: how far it reaches ahead of and
+    behind the ref node, and half its width, in m. ghost.footprint_space() is the reference model."""
+    from beamng.course.geometry import car_geometry
+
+    g = geometry or car_geometry()
+    args = ", ".join(repr(round(v, 4)) for v in (g.nose - g.ref_ahead, g.tail + g.ref_ahead, g.half_width))
+    return (f"extensions.load({lua_string(EXTENSION_PATH)}) extensions.{EXTENSION_NAME}.setFootprint({args}) "
+            "return 'ok'")
 
 
 def rules_code():
@@ -202,22 +269,28 @@ def parse_spawned(text):
     return out
 
 
-def place(backend, course, placement, area_z, model="lhr_fsae_cone", cones=True, probe_m=3.0):
-    """Clears the last course, spawns the cones and puts the car at the start. Returns a summary dict."""
+def place(backend, course, placement, area_z, model="lhr_fsae_cone", cones=True, probe_m=3.0, visual=False,
+          teleport=True):
+    """Clears the last course, spawns the cones and puts the car at the start. Returns a summary dict. With visual,
+    the cones are visual-only static shapes of our own cone (model does not count): the car drives through them,
+    and the extension counts the hits from the car's footprint. With teleport false, the car stays where it is, so
+    a paused run can get its cones on the way."""
     configs = CONE_MODELS[model]
     probe_z = area_z + probe_m
     backend._ge(clear_code())
     backend._ge(rules_code())
+    backend._ge(footprint_code())
     spawned, misses, off_height = 0, [], []
     if cones:
-        items = spawn_items(course, placement, configs)
+        items = static_items(course, placement) if visual else spawn_items(course, placement, configs)
         for i in range(0, len(items), BATCH):
             batch = items[i:i + BATCH]
-            text = backend._ge(spawn_code(batch, model, probe_z))
+            text = backend._ge(static_code(batch, probe_z) if visual else spawn_code(batch, model, probe_z))
             answers = parse_spawned(text)
             if len(answers) != len(batch):
                 raise DriveError(f"the game answered {len(answers)} cones for a batch of {len(batch)}: {text[:200]}")
-            for (_, x, y, *_), (cid, h) in zip(batch, answers, strict=True):
+            for item, (cid, h) in zip(batch, answers, strict=True):
+                x, y = item[:2] if visual else item[1:3]
                 if cid is None:
                     misses.append((round(x, 2), round(y, 2)))
                     continue
@@ -225,9 +298,10 @@ def place(backend, course, placement, area_z, model="lhr_fsae_cone", cones=True,
                 if h is not None and abs(h - area_z) > HEIGHT_TOLERANCE_M:
                     off_height.append((round(x, 2), round(y, 2), round(h, 2)))
     x, y, yaw = world_start(course, placement)
-    answer = backend._ge(teleport_code(x, y, yaw, probe_z))
+    answer = backend._ge(teleport_code(x, y, yaw, probe_z)) if teleport else None
     gate = world_gate(course, placement)
     backend._ge(gate_code(gate))
-    return {"cones": spawned, "missed": misses, "off_height": off_height, "start": [round(x, 3), round(y, 3)],
-            "heading_deg": round(math.degrees(yaw) % 360, 2), "teleport": answer,
+    return {"cones": spawned, "missed": misses, "off_height": off_height,
+            "start": [round(x, 3), round(y, 3)] if teleport else None,
+            "heading_deg": round(math.degrees(yaw) % 360, 2) if teleport else None, "teleport": answer,
             "gate": [round(v, 3) for v in gate[:4]]}
