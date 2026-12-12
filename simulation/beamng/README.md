@@ -133,35 +133,41 @@ every config.
 | Config | File | Paint | Side wings | Other |
 | ------ | ---- | ----- | ---------- | ----- |
 | FSAE Electric 2026 (default) | `base.pc` | Competition livery, or plain carbon with no skin | Off | |
-| Road grip (0.623) | `road_grip.pc` | As the default | Off | Tire grip scale 62.3% |
 | Quick test | `quick.pc` | As the default | Off | Armed at spawn, no RTD sequence |
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
-| Drive day | `drive_day.pc` | As the default | Off | The team's GoPro on the main hoop |
 | Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
 | Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 50%, damper scale 100% |
-| FSAE Electric 2026 (legacy airless tires) | `base_airless.pc` | As the default | Off | The airless tires and damper trim of r10, for an A/B |
 
-The generator writes the first three, Drive day, Drive day 12/08,
-Realistic and the airless config.
-The livery build
-writes Plain carbon and Unveiling. Only the two Drive day configs have
-the GoPro. The comp photos have none, so the other configs leave the
-Roll Hoop Camera slot empty.
+The generator writes the default, Quick test, Realistic and Drive day
+12/08. The livery build writes Plain carbon and Unveiling. Only Drive day 12/08 has the GoPro. The comp photos have none,
+so the other configs leave the Roll Hoop Camera slot empty.
 
-The `lhr_orion_tires` slot ("Tires") holds the tires and the damper beams
-that go with them, so a tire always runs with its own damper trim:
+On 2026-12-12 we removed three configs and one part:
 
-- `lhr_orion_tires_air`, "Hoosier 16x7.5-10 (pressurized, about 9 psi)",
-  is the default. It sets 9.75 psi, and the game holds 8.9 psi of it at
-  rest, the real car's pressure. The `.tir` fit stays at 12 psi. See
-  [Round 9 results](#round-9-results),
-  [Air pressure at rest](#air-pressure-at-rest) and
-  [The real car's pressure](#the-real-cars-pressure).
-- `lhr_orion_tires_airless`, "Hoosier 16x7.5-10 (legacy airless)", is
-  the tire of r10 and before. It has no air.
-  `tests/test_beamng_tires.py` checks that it writes exactly the tire and
-  damper rows of r10, which `tests/data/r10_airless_tire.json` keeps.
+- "Road grip (0.623)" (`road_grip.pc`) was the default car at a tire
+  grip scale of 62.3%. To get the same car, set the "Tire grip scale" in
+  the tuning menu.
+- "Drive day" (`drive_day.pc`) was the default car with the GoPro. To
+  get the same car, put the GoPro part on the default car.
+- "FSAE Electric 2026 (legacy airless tires)" (`base_airless.pc`) was
+  the car of release r10. It used the part `lhr_orion_tires_airless`,
+  the airless tire and damper trim of r10, which is also gone.
+  `tests/data/r10_airless_tire.json` keeps the r10 tire and damper rows,
+  and the tests compare the air part against them.
+
+Results below that name these configs or the airless part are records.
+The generator deletes the files of the three configs from an existing
+mod folder.
+
+The `lhr_orion_tires` slot ("Tires") holds the tire part and the damper
+beams that go with it, so the tire always runs with its own damper trim.
+Its one part, `lhr_orion_tires_air`, "Hoosier 16x7.5-10 (pressurized,
+about 9 psi)", sets 9.75 psi. The game holds 8.9 psi of it at rest, the
+real car's pressure. The `.tir` fit stays at 12 psi. See
+[Round 9 results](#round-9-results),
+[Air pressure at rest](#air-pressure-at-rest) and
+[The real car's pressure](#the-real-cars-pressure).
 
 The `lhr_orion_aero_balance` slot ("Aero Balance") holds the aero
 controller. All three parts give the map's downforce and drag at the
@@ -228,9 +234,8 @@ The Realistic config puts the CFD balance, the road grip and
 sets the CFD part in the Aero Balance slot, `lhr_grip` to 0.623 and
 `lhr_damper` to 119.5%. The tuning menu's "Damper scale" (Suspension,
 80% to 160%, 100% by default) multiplies the damping of the four
-dampers on the air tires. 100% is `DAMPER_SCALE_AIR`. The airless part
-keeps the r10 rows as numbers. The default stays the `vehicle.yml`
-balance.
+dampers on the air tires. 100% is `DAMPER_SCALE_AIR`. The default stays
+the `vehicle.yml` balance.
 
 The Drive day 12/08 config is the best match of the replay of the 12/08
 drive (see [Session 93 on 2026-12-08](#session-93-on-2026-12-08)). It
@@ -278,8 +283,8 @@ runs `t77_*` and `t78_*`):
   limit of 2.0 deg. The `vehicle.yml` car shakes there too, on grip 0.5
   and more on the raw grip.
 
-`jbeam_doc.car_part(jbeam, tire, aero)` gives the main part with a tire
-part and an aero part merged in, as the game builds the car.
+`jbeam_doc.car_part(jbeam, aero)` gives the main part with the tire part
+and an aero part merged in, as the game builds the car.
 
 To keep tests away from your own game settings, start the game with its
 own user folder: `BeamNG.drive.exe -userpath <folder>`.
@@ -351,9 +356,9 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   holds the car at the design ride height. The damper beam uses the BobSim
   damper curve, scaled in the same way, and then by a trim scale. That
   scale makes the pitch response match the real car. It depends on the
-  tire, so the damper beams are in the tire parts: `DAMPER_SCALE_AIR`
-  (1.13) with the pressurized tires and `DAMPER_SCALE` (1.15) with the
-  airless tires. See [Damper trim](#damper-trim) and
+  tire, so the damper beams are in the tire part: `DAMPER_SCALE_AIR`
+  (1.13) with the pressurized tires. The airless tires of r10 used
+  `DAMPER_SCALE` (1.15). See [Damper trim](#damper-trim) and
   [Pitch trim with air](#pitch-trim-with-air).
 - **Anti-roll bars.** A torsion bar between the lower ball joints gives the
   `vehicle.yml` roll stiffness. The tuning menu has a "Front anti-roll bar
@@ -408,7 +413,7 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   two stay equal if the file changes.
     - In the game, the tuning menu has a "Tire grip scale" under Wheels,
       100% by default. It multiplies the tire friction without a rebuild.
-    - The "Road grip (0.623)" configuration sets it to 62.3%. That is the
+    - The Realistic config sets it to 62.3%. That is the
       team's road scale. Abishek Rathnakumar correlated 0.6225 to the
       skidpad lap time, and `simulation/studies/front-ackermann/study.yml`
       records it. It is unreviewed and not validated.
@@ -488,8 +493,8 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   reacts on the upright back node, which lies in the wheel's centre plane
   at axle height. On the tie-rod end, 59 mm inboard of that plane, the
   reaction also made a yaw couple of about 320 N m on each front upright
-  under full braking. `brakeSpring` is 50 on the air tire part and 100,
-  as on stock cars, on the airless part of r10. A locked wheel winds up
+  under full braking. `brakeSpring` is 50 on the air tire part. It was
+  100, as on stock cars, on the airless part of r10. A locked wheel winds up
   0.02 rad or 0.01 rad, not the 0.1 rad of the game's default of 10.
 - **Collision triangles.** The frame triangles have zero `dragCoef`,
   `liftCoef` and `skinDragCoef`. The game gives each triangle drag and
@@ -1506,8 +1511,8 @@ generator to the tire data.
 Every tire round up to round 8 ran with no air pressure in the tire. The
 pressure-wheel option `dragCoef` 0 turns the pressure off in the game. See
 [Tire air pressure](#tire-air-pressure). From round 9 the rig takes the
-pressurized tire part by default. `generate --tire airless` puts the
-legacy airless tire on the rig.
+pressurized tire part. Until 2026-12-12, `generate --tire airless` put
+the legacy airless tire on the rig. That part and the option are gone.
 
 ### Run the rig
 
@@ -1532,8 +1537,6 @@ PAC2002 values and the errors.
 
 - `generate --set KEY=VALUE` changes one pressure-wheel option of the rig
   only, for a fit. The key must be an option that the generator writes.
-- `generate --tire air|airless` picks the tire part. The default is the
-  car's default tire, `air`.
 - `run --load`, `--speed` and `--alpha` change the sweep. The defaults are
   300, 650 and 1100 N, the `.tir` test speed of 12 m/s, and 0 to 12 deg.
   The static load on Orion is about 620 N for each front wheel and 660 N
@@ -1758,15 +1761,15 @@ add a config. The tiles stay out of git.
 
 - Each `.pc` config gets a tile with its own skin and its own parts. The
   default config of `info.json` also gives `default.jpg`. Configs that
-  look the same share one render. Now `base`, `quick` and `road_grip` show
-  the competition skin. `unveiling` adds the side wings. `plain_carbon`
+  look the same share one render. Now `base`, `quick`, `realistic` and
+  `drive_day_1208` show the competition skin. `unveiling` adds the side wings. `plain_carbon`
   has no skin and no side wings.
 - Blender imports the part GLBs of the run, so the tiles show the meshes
   of the game. The skin uses the UV1 of the mesh build (`mesh/livery.py`)
   and the skin textures of the mod. So the livery is at the same place as
   in the game.
-- The GoPro of `drive_day` is not a part GLB of the run, so its tile
-  shows no GoPro. It shares the render of `base`.
+- The GoPro of `drive_day_1208` is not a part GLB of the run, so its
+  tile shows no GoPro. It shares the render of `base`.
 - The tiles match the stock tiles, for example `vehicles/pickup/default.jpg`
   in the game content. A tile is an 800 x 448 px JPEG. It shows the car
   from the front right and a little above, 50 px from each side edge. The
@@ -4430,7 +4433,7 @@ car runs and rig sweeps. A stock pickup at 30 psi reads about 298 kPa.
 With `dragCoef` 0.01 the front tires read 161 kPa at 9 psi and the rear
 tires 179 kPa at 12 psi. The tire triangles then add almost no drag.
 Round 7 fitted the tire beams without air. The legacy airless tire part
-still writes 0.
+wrote 0 until we removed it on 2026-12-12.
 
 Round 8 measured air at 12 psi (`dragCoef` 0.01) against the model on
 the [tire rig](#tire-rig), at 12 m/s:
@@ -4770,7 +4773,7 @@ own damper beams at `DAMPER_SCALE_AIR`. Steps at x1.08 and x1.15 gave
 ### Air against airless on the car
 
 The A/B is the default config (air, r11) against `base_airless` (the r10
-car). The airless part writes the r10 tire and damper rows exactly. Its
+car). The airless part wrote the r10 tire and damper rows exactly. Its
 dampers now sit after the cockpit beams, so its runs are not
 bit-identical to r10. But its pitch steps (1.83 deg/g) and its gamepad
 corners (0.021 and 0.022 rad/s) match the r10 runs. So the airless
@@ -4820,8 +4823,8 @@ little in a straight line and in the step steer:
 - The ripple under a half trigger at 15 m/s is higher, 0.013 rad/s
   against 0.006 rad/s. Both are small against the full trigger values.
 
-So the default is air. `base_airless` keeps the r10 car for a back to
-back drive.
+So the default is air. `base_airless` kept the r10 car for a back to
+back drive until we removed it on 2026-12-12.
 
 ### Braking against the pedal
 
@@ -4865,7 +4868,7 @@ pedal, for the four wheels together.
   about 1.7 g. The 1.1 g to 1.3 g of the A/B tables measure the game's
   brake after a front lock, not the car.
 
-The brake spring (`BRAKE_SPRING`) causes the collapse. An A/B on the air
+The brake spring (`BRAKE_SPRING`, 100 then) causes the collapse. An A/B on the air
 car, with the same runs as above, shows it:
 
 | Variant | Pedal 0.7 (g) | Pedal 0.8 (g) | Pedal 1.0 (g) |
@@ -5046,7 +5049,7 @@ set. Pedal 0.7 gave 2.02 g to 2.06 g on the air car in every variant.
   every wheel locked the model rings at 3897 rad/s, against 7345 rad/s
   before. The car stayed stable in every run.
 - The air part sets `brakeSpring` 50 (`AIR_BRAKE_SPRING`). The airless
-  part keeps the 100 of r10, so it still writes the wheel rows of r10.
+  part kept the 100 of r10, so it wrote the wheel rows of r10.
 - The 100 mm arm adds 1.3% front steer compliance, from 52.8 to
   53.5 mdeg/(N m). Gray approved this on 2026-12-11, and the test's
   limit went from 53 to 53.6 mdeg/(N m).
@@ -5061,7 +5064,7 @@ On r12 (9 psi, the rear split, the `vehicle.yml` aero balance), runs
 | Air (r11) | - | 2.03 / 2.06 | 0.43 / 1.13 | - | 1.25 / 1.33 |
 
 Each cell is from 20 m/s / from 37 m/s. No run was unstable. The
-airless part keeps `brakeSpring` 100 and brakes at only 1.45 g at full
+airless part kept `brakeSpring` 100 and braked at only 1.45 g at full
 pedal from 20 m/s. The slope hold is the same as in r11: on a 10% grade the car creeps 4.3 mm in 10 s in park, with the
 brake at 0.3 or 1.0 and with the parking brake, against 5.0 mm to
 5.3 mm. RTD works as before.
@@ -5323,8 +5326,7 @@ tests. They need no game. To run only these tests on the host, run
   faces out, has no aero, hangs on the carrier nodes, rings below the cap
   and stays inside the damping limit. The `frame` variant has no shell.
   The default grip is the BobSim comparison grip, the friction follows the
-  `.tir` `LMUY`, and the grip is a tuning variable with a road grip
-  configuration. The main part has the cockpit, paint and side wing
+  `.tir` `LMUY`, and the grip is a tuning variable. The main part has the cockpit, paint and side wing
   slots, and the side wings are a part of their own, off by default. The
   competition skin is the default paint only when the mod has its part
   and both textures. Mass moved into the
@@ -5370,10 +5372,11 @@ tests. They need no game. To run only these tests on the host, run
   stability budget. Linear statics show that the links leave only vertical
   travel free. The harness and the runner agree on the parameters and the
   columns. A fake backend runs the sweeps.
-- `test_beamng_tires.py`: the two tire parts. The airless part writes
-  exactly the tire and damper rows of r10 (`tests/data/r10_airless_tire.json`).
-  The air part changes only the air keys, takes its pressure from the
-  `.tir` file and its damper scale from `DAMPER_SCALE_AIR`. The slot
-  defaults to air, `base_airless` picks the airless part, and the main
-  part has no wheels or dampers of its own. Both tires stay inside the
-  node budget, with the side reinforcement beams counted.
+- `test_beamng_tires.py`: the tire part. Against the r10 tire and damper
+  rows (`tests/data/r10_airless_tire.json`), the air part changes only
+  the air keys and scales the dampers by `DAMPER_SCALE_AIR` over
+  `DAMPER_SCALE`. It takes its pressure from the `.tir` file. The slot
+  holds only the air part, no config changes it, and the main part has
+  no wheels or dampers of its own. The air tire stays inside the node
+  budget and below the r10 tire's node loads, with the side
+  reinforcement beams counted.

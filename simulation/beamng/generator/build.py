@@ -152,11 +152,9 @@ TAB_MOUNTS = 4
 # mechanicalBrakeTorqueLimit, for both axles together.
 BRAKE_TORQUE_TOTAL = 1500.0
 # The brake holds a stopped wheel with a torsion spring of brakeTorque * brakeSpring. The game's default of 10 let a
-# braked wheel wind 0.1 rad. Stock cars use 100 to 150. The airless part keeps it, as it writes the wheel rows of
-# r10 exactly.
-BRAKE_SPRING = 100.0
-# The air part's brake spring. With the 100 mm brake arm, 50 keeps the brake torque of a locked front wheel from
-# chattering about zero, and the car holds on a slope as before. See the README, "The front lock: the fix".
+# braked wheel wind 0.1 rad. Stock cars use 100 to 150, and so did r10. With the 100 mm brake arm, 50 keeps the brake
+# torque of a locked front wheel from chattering about zero, and the car holds on a slope as before. See the README,
+# "The front lock: the fix".
 AIR_BRAKE_SPRING = 50.0
 # The wheel's arm node takes the brake torque reaction, as the brakes are outboard. ub lies in the wheel's centre plane.
 WHEEL_ARM_NODE = {"front": "ub", "rear": "ub"}
@@ -173,9 +171,6 @@ REAR_DRIVE_REACTION = "chassis"
 DIFF_NODE = "rdiff"
 DIFF_NODE_WEIGHT = 0.5
 PARKING_TORQUE = 150.0
-# The legacy airless tire part (r10) writes this pressure, but with the pressure-wheel dragCoef at 0 the game gives
-# its tire pressure groups 0 Pa, so the pressure does nothing. The pressurized part sets AIR_TIRE_SET_PSI.
-TIRE_PRESSURE_PSI = 12.0
 # The pressure that the air part sets, psi gauge. The tire grows after it spawns, so the car holds 8.9 psi of it at
 # rest. That is the real car's pressure: the COTA tire log of 2026-12-08 gave 8.0 to 8.7 psi cold and 8.0 to 9.5 psi
 # after runs. The .tir file's IP stays 12.0 psi, because the TTC fit is at 12 psi.
@@ -192,14 +187,11 @@ AERO_VARIANTS = ("cfd", "yml", "cfd25")
 DEFAULT_AERO = "yml"
 AERO_MOMENT_REF_X = {"cfd": 2.0, "yml": None}
 AERO_BLENDS = {"cfd25": ("yml", "cfd", 0.25)}
-# The tire parts. "air" is the pressurized tire, the default. "airless" is the tire of r10 and before.
-TIRE_VARIANTS = ("air", "airless")
-DEFAULT_TIRE = "air"
 # Any nonzero pressure-wheel dragCoef turns the tire pressure groups on in 0.40.6. 0.01 adds almost no drag.
 AIR_TIRE_DRAG_COEF = 0.01
 # With air the side beams are in tension, so their expansion rate, not the compression rate, sets the vertical
 # stiffness. Tire rig, 12 psi, 12 m/s: x1.0 gave 113 and 139 kN/m from 300 to 650 N and from 650 to 1100 N, x0.25 gave
-# 95 and 119 kN/m (the airless tire: 96 and 115 kN/m). x0.25 also lifts the cornering stiffness at 650 N by 19%.
+# 95 and 119 kN/m (the airless tire of r10: 96 and 115 kN/m). x0.25 also lifts the cornering stiffness at 650 N by 19%.
 # See the README, Round 9 results.
 AIR_SIDE_EXPANSION_SCALE = 0.25
 # At x0.25 the tire went unsteady from 12 deg slip at 1100 N (x0.30 and x0.35 too). The damping of side reinforcement
@@ -225,7 +217,8 @@ DAMPER_CUTOFF_HZ = 60
 # Scale on all four damper beams, set so that the pitch response to ax matches the 12/08 COTA GoPro data. The damper
 # beam's end nodes are too light for its rate at the 0.5 ms step. Its velocity flips sign on each step, and the
 # 60 Hz cutoff that holds that also cuts the slow damping force to about 40% of the curve at the front and 60% at the
-# rear. This scale sets the net damping, not the curve. See the README, Round 8 results.
+# rear. This scale sets the net damping, not the curve. See the README, Round 8 results. It was the trim of the airless
+# tire of r10. The model's damper beams carry it, and the tire part scales them to DAMPER_SCALE_AIR.
 DAMPER_SCALE = 1.15
 # The same scale for the car on the pressurized tires, set to the same 12/08 pitch response: the mean pitch peak of the
 # five steps was 1.96 deg/g at x1.08 and 1.79 deg/g at x1.15, against 1.85 deg/g on the real car.

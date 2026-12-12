@@ -513,14 +513,11 @@ def test_cli_generate_writes_the_rig_vehicle(tmp_path):
     assert (tmp_path / "mod" / f"vehicles/{rig.RIG}/info.json").exists()
 
 
-@pytest.mark.parametrize(("tire", "drag"), [(None, b.AIR_TIRE_DRAG_COEF), ("air", b.AIR_TIRE_DRAG_COEF),
-                                          ("airless", 0)])
-def test_cli_generate_puts_the_chosen_tire_part_on_the_rig(tmp_path, tire, drag):
-    args = ["generate", "--out", str(tmp_path / "mod")] + (["--tire", tire] if tire else [])
-    assert cli.main(args, stdout=io.StringIO()) == 0
+def test_cli_generate_puts_the_air_tire_part_on_the_rig(tmp_path):
+    assert cli.main(["generate", "--out", str(tmp_path / "mod")], stdout=io.StringIO()) == 0
     jb = json.loads((tmp_path / "mod" / RIG_JBEAM).read_text(encoding="utf-8"))[rig.RIG]
-    # dragCoef 0 turns the tire air off in the game.
-    assert _modifiers(jb["pressureWheels"])["dragCoef"] == drag
+    # A nonzero dragCoef turns the tire air on in the game.
+    assert _modifiers(jb["pressureWheels"])["dragCoef"] == b.AIR_TIRE_DRAG_COEF > 0
 
 
 def test_cli_run_dry_run_prints_one_sweep_per_load():
