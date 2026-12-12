@@ -105,14 +105,15 @@ def reallocate(nodes, beams, held, corner, iterations=60, step=0.1):
     for _ in range(iterations):
         grad = sum(v / ref[name] ** 2 * dv for name, v, dv in evaluate(nodes, beams, held, corner))
         benefit = np.maximum(-grad, 0.0) + 1e-9 * np.max(np.abs(grad))
-        k = k * (benefit / np.median(benefit)) ** step
+        k = np.maximum(k * (benefit / np.median(benefit)) ** step, FLOOR * start)
         for _ in range(300):
+            # The check comes after the floor, because the floor can lift a node's sum back over its cap.
             fit = {n: cap[n] / sum(k[j] for j, x in enumerate(free) if n in (x.a, x.b)) for n in ends}
+            if all(v >= 1 - 1e-6 for v in fit.values()):
+                break
             for j, x in enumerate(free):
                 k[j] *= min(fit[x.a], fit[x.b])
             k = np.maximum(k, FLOOR * start)
-            if all(v >= 0.999 for v in fit.values()):
-                break
         for j, x in enumerate(free):
             x.spring = float(k[j])
     return before, evaluate(nodes, beams, held, corner)
