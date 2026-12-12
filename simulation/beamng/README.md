@@ -926,10 +926,33 @@ git.
    finds the slides, picks one window before each and writes the inputs of
    each window as a drive log.
 3. Run `python -m beamng.drive replay --windows <folder> --backend beamngpy --config <config> --out <run folder>`
-   for each case. Each window becomes a `playback` run.
+   for each case. Each window becomes a `playback` run. For a run that
+   starts in the real car's state, use `python -m beamng.replay run`
+   instead. See [Start state](#start-state).
 4. Run `python -m beamng.replay compare --windows <folder> <name>=<run folder> ...`.
    It prints the table and writes `summary.md` and `summary.json` in the
    window folder.
+5. To compare the paths, run
+   `python -m beamng.replay gap --viewer-data <viewer>/data --windows <folder> <name>=<run folder> ...`.
+   It reads the real path of each window from the replay viewer's data and
+   prints the median distance between the model and the car at 1 s, 2 s
+   and 3 s. It moves and turns the real path onto the model's pose at the
+   window start first.
+
+`prepare` has these options:
+
+- `--decel-per-psi` is the car's braking per psi of front line pressure,
+  in m/s^2. The default is 0.013.
+- `--model-brake-decel` is the model's braking per unit of brake input, in
+  m/s^2. The default comes from the brake torque: 1500 N m on the
+  0.2045 m wheel and the model's mass, 28.1 m/s^2. Brake steps on the
+  Drive day 12/08 config measured 25.3 m/s^2. See
+  [Brakes and drag](#brakes-and-drag).
+- `--regen` asks for the car's negative motor torque through the brake.
+  The model has no regeneration with one-pedal driving off.
+- `--pad-s` is how much input each window log holds before and after the
+  window, in s. The default is 0.5 s. A start-state run needs at least its
+  warm-up.
 
 The table has these columns. Positive is to the left for the yaw rate,
 the lateral acceleration and the handwheel angle.
@@ -957,11 +980,11 @@ The inputs:
   the VCU deadzone, pedal map and exponent at the motor speed. Do not
   replay `accel_pedal_travel`. It comes after the deadzone, so the
   deadzone would apply twice.
-- **Brake.** The front pressure times 0.013 m/s^2 per psi, over the
-  model's deceleration at full pedal without lock (1500 N m on the 0.2045 m
-  wheel and the model's mass). 0.013 m/s^2 per psi is the 12/08
-  deceleration above coasting, binned from 0 psi to 600 psi. It may be
-  off by 25%.
+- **Brake.** The front pressure times `--decel-per-psi`, over
+  `--model-brake-decel`. Pressure under 5 psi counts as none. The default
+  0.013 m/s^2 per psi is the 12/08 deceleration above coasting, binned
+  from 0 psi to 600 psi. It is too low: the car gets about 0.0215 m/s^2
+  per psi in a straight line. See [Brakes and drag](#brakes-and-drag).
 - **Steering.** The handwheel angle over the model's lock of 120.8 deg.
   The car's handwheel reached about 128 deg, so the input clips at full
   lock.
@@ -997,6 +1020,117 @@ car's slide. If the model does not slide at the same time, the
 countersteer turns it the other way. So a run tells you most until its
 first real slide. A spin later in the window shows how close the rear is
 to letting go, not that the model is wrong.
+
+#### Start state
+
+A cold replay drives straight at the window's speed and then plays the
+inputs. The real car can already turn at the window start. In w0174.62
+the car yaws at 2.2 rad/s at full lock, and the cold model starts from
+0 rad/s. `python -m beamng.replay run --windows <folder> --warmup-s <s> --config <config> --out <run folder>`
+starts each window in the real car's state instead:
+
+1. The run puts the car at its home pose, at rest, and holds it there for
+   0.2 s with a throttle input of half the VCU dead zone. This input gives
+   no torque. But the arcade gearbox sees a throttle, so it selects drive
+   and does not hold the car with its auto brake. That brake (0.3 input
+   under 5 rad/s of wheel speed) stopped the spun wheels in the first
+   runs.
+2. In one physics step at `--warmup-s` before the window start, it sets
+   the real speed, sideslip and yaw rate. It puts a force m dv / dt on
+   every node, with v = V + w x r about the chassis centre of mass. The
+   game's cluster acceleration (`applyClusterLinearAngularAccel`) reached
+   only 93% of the speed, because it does not move every node.
+3. In the same step it spins each wheel to roll at its hub speed, and the
+   rear wheels at 1 plus the real rear slip ratio. The force on each hub
+   and tread node is m (w x r) / dt about the axle. It sets the motor
+   speed to the rear wheel speed through the gear ratio.
+4. Through the warm-up the run plays the recorded inputs. With `--follow`
+   it adds a correction toward the real path, which fades out over the
+   last 0.5 s. That is a lead-in. Without it, the warm-up is open loop.
+5. From the window start it plays the recorded inputs alone, as a cold
+   replay does.
+
+The loads (roll, pitch, tire deflection and slip forces) are node
+positions, so the run cannot set them. They build up during the warm-up.
+`--no-wheel-spin` sets the body motion only. The window logs must hold
+the warm-up: prepare them with `--pad-s` at least as long.
+
+Session 93 on the Drive day 12/08 config, on smallgrid (runs `t80_*`
+and `t81_*`, 2026-12-12). The windows come from
+`prepare --decel-per-psi 0.0215 --model-brake-decel 25.3 --pad-s 2`,
+except the first row, which has the old brake numbers (runs
+`t77_replay_pc`). The speed errors are medians of the windows without a
+spin. The path gaps are medians over all 15 windows.
+
+| Start | Spins | Speed error (m/s) | Speed error at 2 s (m/s) | Path gap at 1 s (m) | Path gap at 2 s (m) | Path gap at 3 s (m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold, old brake numbers | 8 | +1.8 | +0.8 | 0.64 | 1.98 | 5.23 |
+| Cold | 7 | +1.1 | +0.3 | 0.52 | 1.26 | 3.40 |
+| Cold, `--regen` | 9 | +1.0 | +0.1 | 0.58 | 1.12 | 3.06 |
+| Start state, 0.25 s open warm-up | 7 | +1.1 | +0.2 | 0.84 | 2.03 | 3.72 |
+| Start state, 0.5 s open warm-up | 6 | +1.4 | +0.8 | 0.84 | 2.62 | 5.39 |
+| Start state, 1.5 s open warm-up | 10 | +2.3 | +2.0 | 1.58 | 4.07 | 8.15 |
+| Start state, 0.5 s lead-in | 6 | +1.4 | +0.4 | 0.86 | 2.09 | 3.89 |
+| Start state, 1.5 s lead-in | 6 | +1.4 | +0.8 | 0.80 | 2.00 | 4.85 |
+
+- The new brake numbers cut the path gap at 2 s from 1.98 m to 1.26 m,
+  and the speed error at 2 s from +0.8 m/s to +0.3 m/s.
+- The start state itself works. 0.07 s after it, the median speed error
+  is 0.1 m/s to 0.15 m/s and the median yaw rate error is 0.15 rad/s to
+  0.19 rad/s.
+- But on these windows the cold start gives the smallest path gap. Each
+  window begins at a calm moment, so at the window start the real car is
+  near straight. The cold model's median yaw rate error there is
+  0.01 rad/s, and its speed error is +0.25 m/s.
+- The start state helps in the windows where the cold start does worst:
+  the gap at 2 s in w0132.82 goes from 3.48 m to 2.15 m (0.25 s warm-up),
+  and in w0174.62 from 4.80 m to 3.59 m (0.5 s warm-up). It hurts in calm
+  windows, for example w0197.01, from 0.59 m to 2.07 m. The loads may need
+  more time to build than the warm-up gives.
+- A longer open warm-up drifts: the model is still fast, so a 1.5 s
+  warm-up arrives at the window start 1.84 m/s too fast. The lead-in holds
+  the speed until its correction fades.
+
+#### Game video for the replay viewer
+
+`python -m beamng.replay.capture` writes the game side of the replay
+viewer (`apps/telemetry/analysis/replay_viewer` on the viewer branch). For
+each window it:
+
+1. Puts the COTA course of the drive day on Hirochi Raceway's drag block
+   with the course tool's placement (clearance 1 m), and spawns the cones.
+2. Maps the real GPS path to the level. It goes from metres east and
+   north to the course frame with the course YAML's `lhr_georeference`
+   block, then to the level with the placement. `replay/geo.py` holds the
+   transforms.
+3. Teleports the car to the real pose at the warm-up start and runs the
+   window with a start state, as `replay run` does.
+4. Steps the game at 100 frames per second. After each step it sets a
+   static BeamNGpy camera to the `onboard.rollhoop` pose and takes a
+   1280x720 frame with a 52 deg vertical field of view. The GE extension
+   `lhr_orion/replaycam.lua` computes the pose from the camera row's
+   nodes and offset, with the math of the game's onboard camera mode. The
+   pose is rigid on the chassis, with no smoothing. The real video has
+   HyperSmooth undone, so it needs none either.
+5. Finds the clock offset between the frames and the run's window time
+   from the car's positions. Then it picks the nearest frame for each frame
+   of a 59.94 fps video, with frame 0 at window time 0.
+6. Draws the real path on the ground, 0.02 m above the ground height
+   under each point. It hides the path where the camera's annotation image
+   shows a vehicle.
+7. Writes `<viewer>/video/<window>.game.mp4` (H.264) and
+   `<window>.game.camera.csv`, the camera pose and times of each video
+   frame. The encode runs at below-normal priority.
+
+```bash
+python -m beamng.replay.capture --viewer <viewer> --windows <folder> --runs <run folder> \
+    --frames <scratch folder> --warmup-s 0.5 --window w0174.62
+```
+
+It needs a running BeamNG.tech with the mod and its meshes, and the viewer
+data must start at least the warm-up before each window (the viewer's
+`--lead-s`). The car's GPS antenna position is not known, so the tool puts
+the ref node on the GPS path.
 
 #### Session 93 on 2026-12-08
 
@@ -1079,21 +1213,25 @@ corner is |ay| over 4 m/s^2.
 | About 370 psi | 6.79 | 4.84 | 6.48 | 5.52 |
 
 - Above coasting, the car gets about 0.019 m/s^2 for each psi from
-  100 psi to 250 psi, and 0.016 m/s^2 at 370 psi. The replay uses
-  0.013 m/s^2.
-- The model gets about 28 m/s^2 for each unit of brake pedal above
-  coasting, as `full_pedal_decel` says. But a straight line through the
-  three braking rows crosses zero at about 2.4% pedal. So the brake may
-  have a small dead zone. At 100 psi the replay asks for 4.7% pedal, and
-  the model gets half the deceleration that the map expects.
+  100 psi to 250 psi, and 0.016 m/s^2 at 370 psi. In a straight line with
+  |ay| under 3 m/s^2, a fit up to 230 psi gives 0.0215 m/s^2 per psi.
+  Above about 230 psi the car's deceleration stays near 6.2 m/s^2 to
+  6.9 m/s^2. The tires may limit it there.
+- Straight-line brake steps on the Drive day 12/08 config at 12 m/s (runs
+  `t79_brake_steps`, 2026-12-12) give 25.3 m/s^2 per unit of brake input
+  above coasting, from 0.01 to 0.3. The model has no brake dead zone: a
+  line through the steps crosses zero at 0.002. The replay assumed
+  28.1 m/s^2, from the brake torque.
+- So with the old numbers (0.013 m/s^2 per psi over 28.1 m/s^2), the
+  model braked at about 54% of the car's rate. That gave most of the speed
+  error.
 - The car's motor torque goes below zero in 9% of the samples, by
   10.7 N m on average. That is about 0.66 m/s^2 of deceleration. The
-  replay drops it, because it maps only positive torque to the pedal.
-- Coasting in corners, the model loses about 0.3 m/s^2 less than the
-  car at about 10.5 m/s.
+  replay drops it, unless `prepare --regen` asks for it through the brake.
+- Coasting in corners, the model loses about 0.3 m/s^2 less than the car
+  at about 10.5 m/s. We did not find the cause.
 
-We did not check the dead zone with brake steps in the game yet. The
-straight samples are few: 34 to 239 for the car and 17 to 52 for the
+The straight samples are few: 34 to 239 for the car and 17 to 52 for the
 model in each row.
 
 ## Compare with BobSim

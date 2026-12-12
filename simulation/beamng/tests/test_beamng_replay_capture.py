@@ -43,6 +43,8 @@ def test_replaycam_lua_uses_the_same_math_and_answers_twelve_numbers():
     assert lua.count("%.") == 12
     code = capture.replaycam_setup_code(capture.camera_rig())
     assert code.startswith("extensions.load('lhr_orion/replaycam')") and '["f21c", "ufi_rl", "f13l", "spr_fl"]' in code
+    # The game doubles the underscore of the folder name, as for the other lhr_orion extensions.
+    assert "extensions.lhr__orion_replaycam.setup(" in code and capture.POSE_CODE.endswith("lhr__orion_replaycam.pose()")
 
 
 def test_parse_pose_reads_the_twelve_numbers_and_rejects_others():

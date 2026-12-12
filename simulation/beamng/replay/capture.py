@@ -25,9 +25,9 @@ import numpy as np
 STEP_HZ = 100
 OUT_FPS = Fraction(60000, 1001)
 WIDTH, HEIGHT = 1280, 720
-# The game names the extension after its folder and file.
+# The game names the extension after its folder and file, with each underscore of the folder doubled.
 REPLAYCAM_PATH = "lhr_orion/replaycam"
-REPLAYCAM_NAME = "lhr_orion_replaycam"
+REPLAYCAM_NAME = "lhr__orion_replaycam"
 PATH_COLOUR = (255, 148, 4)
 PATH_WIDTH_PX = 5
 # Path points are this far apart after densify, in m. A point hides when the camera sees a vehicle there.
