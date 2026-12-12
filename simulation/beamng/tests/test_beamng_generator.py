@@ -1265,9 +1265,18 @@ def test_a_locked_front_wheel_keeps_its_brake_arm_node_inside_the_tested_limit(m
     assert b.structure_frequency(model.nodes, model.beams, stiff)[0] > 5000
 
 
-def test_motor_friction_gives_the_coasting_drag_of_the_12_08_drive(model, doc):
-    assert doc["mainMotor"]["friction"] == b.MOTOR_FRICTION_NM
+def test_hub_drag_gives_the_coasting_drag_of_the_12_08_drive_on_all_four_wheels(model, doc):
+    assert doc["mainMotor"]["friction"] == b.MOTOR_FRICTION_NM == 0.5
+    shafts = {row[4]["connectedWheel"]: row for row in doc["powertrain"][1:] if row[0] == "shaft"}
+    assert sorted(shafts) == ["FL", "FR", "RL", "RR"]
+    for wheel in ("FL", "FR"):
+        assert shafts[wheel][2] == "dummy" and shafts[wheel][4]["friction"] == b.HUB_DRAG_NM
+    for wheel in ("RL", "RR"):
+        assert shafts[wheel][2] == "differential_R"
+        assert shafts[wheel][4]["friction"] == pytest.approx(b.HALFSHAFT_FRICTION_NM + b.HUB_DRAG_NM)
     fd = float(model.car.data["powertrain"]["pDriveline"]["finalDriveRatio"])
     radius = float(model.car.axles["rear"].wheel_radius)
     # About 100 N at the tires. Less left the model's coasting drag 0.25 to 0.3 m/s^2 short of the car's on 12/08.
-    assert 85.0 <= b.MOTOR_FRICTION_NM * fd / radius <= 110.0
+    assert 85.0 <= (b.MOTOR_FRICTION_NM * fd + 4 * b.HUB_DRAG_NM) / radius <= 110.0
+    # A drag on the drive path holds back a spinning rear axle. Most of this drag is not on it.
+    assert b.MOTOR_FRICTION_NM * fd < b.HUB_DRAG_NM

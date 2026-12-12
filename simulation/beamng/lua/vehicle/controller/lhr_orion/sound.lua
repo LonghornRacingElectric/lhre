@@ -65,8 +65,8 @@ end
 
 -- The motor's drive torque without its friction. Without a clutch, electricMotor.lua sets outputTorque1 to the drive
 -- torque less the friction at lastOutputAV1, so this adds that friction back with the game's own stability cap. A
--- parked motor jitters by about 1 rad/s, and its friction (6 N m) flips sign with it. On outputTorque1 alone, that
--- friction is over hissOffTorque, and the parked car hisses.
+-- parked motor jitters by about 1 rad/s, and its friction flips sign with it. On outputTorque1 alone, a friction over
+-- hissOffTorque (the r14 build had 6 N m) makes the parked car hiss.
 local function driveTorque(m)
   local torque = m.outputTorque1 or 0
   if m.clutchChild then

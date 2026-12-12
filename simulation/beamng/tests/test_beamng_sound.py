@@ -132,9 +132,9 @@ def test_lua_reads_only_keys_that_the_generator_writes():
 
 def test_hiss_reads_the_drive_torque_without_the_motor_friction():
     # A parked motor jitters by about 1 rad/s, and its friction flips sign with it. On outputTorque1 alone, the 6 N m
-    # friction is over the 5 N m hiss threshold, and the parked car hissed. The controller must add the friction back
-    # as electricMotor.lua (BeamNG.tech 0.40.6) takes it off without a clutch: at lastOutputAV1, with its static and
-    # dynamic parts, capped at |av| * inertia * 2000.
+    # friction of the r14 build was over the 5 N m hiss threshold, and the parked car hissed. The controller must add
+    # the friction back as electricMotor.lua (BeamNG.tech 0.40.6) takes it off without a clutch: at lastOutputAV1,
+    # with its static and dynamic parts, capped at |av| * inertia * 2000.
     lua = LUA.read_text(encoding="utf-8")
     assert "local torque = math.abs(driveTorque(motor))" in lua
     assert "motor.outputTorque1" not in lua
