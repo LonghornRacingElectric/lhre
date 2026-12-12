@@ -143,7 +143,8 @@ COLUMNS = (("spins", "Spins", "d"), ("slides_without_spin", "Slides over 10 deg,
            ("onsets_followed", "Onsets followed by over 5 deg", "d"),
            ("yaw_rms_early", "Yaw rate rms, first 2 s (rad/s)", ".2f"),
            ("divergence_s", "Median time to yaw divergence (s)", ".1f"),
-           ("speed_error", "Mean speed error (m/s)", "+.1f"))
+           ("speed_error", "Median speed error, no spin (m/s)", "+.1f"),
+           ("speed_error_2s", "Median speed error at 2 s, no spin (m/s)", "+.1f"))
 
 
 def compare(windows_dir, runs):
@@ -170,7 +171,7 @@ def table_md(real, summary):
     lines.append(f"| Real car | {real['windows']} | {real['spins']} | {real['slides']} | "
                  f"{_cell(real['peak_sideslip'], '.1f')} | "
                  f"{_cell(real['peak_slip'], '.2f')} | {_cell(real['onset_growth'], '.1f')} | {real['onsets']} | "
-                 "- | - | - |")
+                 + " | ".join("-" * (len(COLUMNS) - 6)) + " |")
     for name, s in summary.items():
         lines.append(f"| {name} | {s['windows']} | " + " | ".join(_cell(s[k], f) for k, _, f in COLUMNS) + " |")
     return "\n".join(lines) + "\n"

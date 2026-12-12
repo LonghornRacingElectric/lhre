@@ -71,11 +71,13 @@ def sideslip_kinematic(t, ay, speed, yaw_rate, min_speed=3.0):
     return np.degrees(np.cumsum(rate * dt))
 
 
-def model_sideslip(speed, vy):
-    """Heading minus course of a model run: its lateral speed vy is positive to the left."""
-    speed, vy = np.asarray(speed, float), np.asarray(vy, float)
-    vx = np.sqrt(np.maximum(speed ** 2 - vy ** 2, 1e-4))
-    return -np.degrees(np.arctan2(vy, vx))
+def model_sideslip(vx, vy):
+    """Heading minus course of a model run, from -180 to 180 deg.
+
+    vx is the signed forward speed: speed_mps in a playback CSV goes below zero when the car spins. vy is positive to
+    the left.
+    """
+    return -np.degrees(np.arctan2(np.asarray(vy, float), np.asarray(vx, float)))
 
 
 def detect_events(t, sideslip_deg, speed, threshold=8.0, min_speed=6.0, gap_s=0.5):
@@ -198,6 +200,9 @@ def window_metrics(real, window, model, skip_s=0.5, spin_deg=45.0, slip_mask_deg
         "yaw_rms_early": float(np.sqrt(np.mean((r_m[early] - r_ref[early]) ** 2))),
         "divergence_s": divergence_time(tm, r_m, r_ref),
         "speed_error": float(np.mean(v_m[k] - v_ref[k])),
+        "speed_error_2s": (float(np.interp(2.0, tm, v_m) - np.interp(window["start"] + 2.0, real["t_s"],
+                                                                     real["speed_mps"]))
+                           if tm[-1] >= 2.0 else math.nan),
         "spin": bool(np.nanmax(np.abs(beta_m)) > spin_deg),
         "peak_sideslip_model": float(np.nanmax(np.abs(beta_m))),
         "peak_slip_model": float(np.nanmax(slip)) if np.isfinite(slip).any() else math.nan,
@@ -234,7 +239,9 @@ def summarize(results, slide_deg=10.0, onset_deg=5.0):
         "peak_slip_model": _median([r["peak_slip_model"] for r in rows]),
         "yaw_rms_early": float(np.mean([r["yaw_rms_early"] for r in rows])) if rows else math.nan,
         "divergence_s": _median([r["divergence_s"] for r in rows]),
-        "speed_error": float(np.mean([r["speed_error"] for r in rows])) if rows else math.nan,
+        # A spin stops the car, so its speed error says nothing about the drag or the brakes.
+        "speed_error": _median([r["speed_error"] for r in calm]),
+        "speed_error_2s": _median([r["speed_error_2s"] for r in calm]),
         "onset_growth_model": _median([o["model_deg"] for o in onsets]),
         "onsets_followed": sum(o["model_deg"] > onset_deg for o in onsets),
         "onsets": len(onsets),

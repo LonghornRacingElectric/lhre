@@ -219,7 +219,7 @@ The team CFD balance changes the car in these checks on BeamNG.tech
   and 30 m/s stay, and the gamepad ripple does not change.
 - **Replay of the 12/08 drive.** On the road grip, the `vehicle.yml`
   balance gets a third of the car's rear wheelspin. The CFD balance gets
-  nearly all of it, but spins in 10 of 15 windows. 25% of the way to the CFD
+  all of it, but spins in 10 of 15 windows. 25% of the way to the CFD
   balance, on a grip of 0.5, matches the car best. See
   [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
 
@@ -263,10 +263,10 @@ runs `t77_*` and `t78_*`):
 - The `.pc` gives the same car as a build with numbers (the 25% part as
   the default, a damper scale of 1.13 and grip 0.5 from a `.pc`). The
   five pitch step fits and two scrub corners agree in every digit.
-- Replay of session 93: 9 spins in 15 windows, a rear slip ratio of
-  0.69, 5.3 deg of sideslip growth at the car's slides, 2.7 s to yaw
-  divergence and a speed error of -0.3 m/s. That is the 25% row on
-  grip 0.5 in the session 93 table.
+- Replay of session 93: 8 spins in 15 windows, a rear slip ratio of
+  0.75, 5.3 deg of sideslip growth at the car's slides, 2.7 s to yaw
+  divergence and a speed error of +1.8 m/s without the spins. That is
+  close to the 25% row on grip 0.5 in the session 93 table.
 - Full-throttle scrub corners at a fixed steer: 4 of 9 spin, at 20 m/s
   and 25 m/s.
 - Gamepad corners: at half throttle the yaw ripple is 0.004 and
@@ -977,9 +977,15 @@ table reports:
 - Sideslip growth at each real slide: how far the sideslip moves in the
   real slide's direction from 0.3 s before the slide to the peak in the
   next 1 s.
-- The yaw rate rms in the first 2 s after 0.5 s, the time until the yaw
-  rates differ by more than 0.5 rad/s for 0.2 s, and the mean speed
-  error.
+- The yaw rate rms in the first 2 s after 0.5 s, and the time until the
+  yaw rates differ by more than 0.5 rad/s for 0.2 s.
+- The speed error, model less car: its mean over each window and its
+  value at 2 s. The table gives the median of the windows without a
+  spin, because a spin stops the car.
+
+The model's sideslip is -atan2(vy, vx), with vx the signed forward speed.
+`speed_mps` in a playback CSV goes below zero when the car spins, so the
+sideslip reaches 180 deg.
 
 The replay is open loop. The driver's countersteer belongs to the real
 car's slide. If the model does not slide at the same time, the
@@ -1001,38 +1007,37 @@ the front axle gets -6%, 10%, 27%, 43% and 59% of the downforce. The
 damper scale went from 1.13 to 1.35 in proportion. We did not check the
 pitch response at the middle balances. Grip 0.5 is a `lhr_grip` of 0.5.
 
-| Balance, grip | Spins | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Slides followed by more than 5 deg | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error (m/s) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Real car | 1 | 0.67 | 14.1 | 18 of 18 | - | - | - |
-| `vehicle.yml`, raw grip | 0 | 0.28 | 1.9 | 2 | 0.59 | 1.1 | +2.4 |
-| `vehicle.yml`, road grip | 0 | 0.21 | 1.5 | 1 | 0.47 | 1.5 | +2.7 |
-| 25%, road grip | 1 | 0.23 | 1.4 | 3 | 0.48 | 1.4 | +2.3 |
-| 50%, road grip | 6 | 0.30 | 1.9 | 5 | 0.49 | 1.3 | +0.6 |
-| 75%, road grip | 9 | 0.46 | 2.7 | 6 | 0.52 | 1.3 | -1.1 |
-| CFD, road grip | 10 | 0.63 | 1.8 | 5 | 0.59 | 1.2 | -1.7 |
-| CFD, raw grip | 9 | 0.64 | 1.8 | 4 | 0.71 | 1.1 | -0.3 |
-| `vehicle.yml`, grip 0.5 | 7 | 0.34 | 3.7 | 6 | 0.46 | 2.3 | +0.5 |
-| 25%, grip 0.5 | 9 | 0.66 | 5.5 | 9 | 0.46 | 2.7 | -0.2 |
-| 50%, grip 0.5 | 12 | 0.73 | 4.8 | 9 | 0.48 | 2.5 | -1.7 |
-| 75%, grip 0.5 | 14 | 0.90 | 9.6 | 10 | 0.59 | 2.5 | -2.8 |
-| CFD, grip 0.5 | 15 | 0.88 | 39.1 | 13 | 0.94 | 2.4 | -4.1 |
+| Balance, grip | Spins | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Slides followed by more than 5 deg | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error, no spin (m/s) | Speed error at 2 s, no spin (m/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Real car | 1 | 0.67 | 14.1 | 18 of 18 | - | - | - | - |
+| `vehicle.yml`, raw grip | 0 | 0.28 | 1.9 | 2 | 0.59 | 1.1 | +2.2 | +1.3 |
+| `vehicle.yml`, road grip | 0 | 0.21 | 1.5 | 1 | 0.47 | 1.5 | +2.3 | +1.7 |
+| 25%, road grip | 1 | 0.23 | 1.4 | 3 | 0.48 | 1.4 | +2.2 | +1.6 |
+| 50%, road grip | 6 | 0.30 | 1.9 | 5 | 0.49 | 1.3 | +2.0 | +0.9 |
+| 75%, road grip | 9 | 0.53 | 1.8 | 5 | 0.52 | 1.3 | +2.1 | +1.8 |
+| CFD, road grip | 10 | 0.68 | 1.6 | 4 | 0.59 | 1.2 | +1.8 | +1.5 |
+| CFD, raw grip | 9 | 0.71 | 1.8 | 4 | 0.71 | 1.1 | +2.6 | +2.1 |
+| `vehicle.yml`, grip 0.5 | 7 | 0.34 | 3.7 | 6 | 0.46 | 2.3 | +2.1 | +0.9 |
+| 25%, grip 0.5 | 8 | 0.66 | 5.5 | 9 | 0.46 | 2.7 | +1.8 | +0.8 |
+| 50%, grip 0.5 | 12 | 0.86 | 4.8 | 9 | 0.48 | 2.5 | +1.8 | +0.7 |
+| 75%, grip 0.5 | 14 | 0.90 | 15.4 | 11 | 0.59 | 2.5 | +1.6 | -0.4 |
+| CFD, grip 0.5 | 15 | 1.07 | 46.1 | 12 | 0.94 | 2.4 | - | - |
+| Drive day 12/08 config | 8 | 0.75 | 5.3 | 9 | 0.46 | 2.7 | +1.8 | +0.8 |
 
 - On the road grip, the `vehicle.yml` car does not slide. Its rear slip
   ratio peaks at 0.21, and its sideslip grows 1.5 deg at the car's
   slides.
 - More front downforce and less grip both let the rear slip. On the
-  road grip, the rear slip ratio stays at 0.46 or less up to 75% of the
-  way, and the CFD balance reaches 0.63. On grip 0.5 the ratio passes
+  road grip, the rear slip ratio stays at 0.53 or less up to 75% of the
+  way, and the CFD balance reaches 0.68. On grip 0.5 the ratio passes
   the car's 0.67 between 25% and 50% of the way.
 - 25% of the way on grip 0.5 matches the car best. Its rear slip ratio
-  is 0.66, its speed error is -0.2 m/s, and its yaw rate stays with the
-  car's for 2.7 s. It spins in 9 of 15 windows. 3 of those spins start
-  before the car's slide. The other 6 start after it, when the driver's
-  countersteer turns the model.
-- Grip 0.5 also matches the speed. With the `vehicle.yml` balance the
-  model is 2.4 m/s to 2.7 m/s too fast on the raw and road grip, and
-  0.5 m/s too fast on grip 0.5. So the 12/08 track may have had less
-  grip than the road grip scale.
+  is 0.66, and its yaw rate stays with the car's for 2.7 s. It spins in
+  8 of 15 windows. 3 of those spins start before the car's slide. The
+  other 5 start after it, when the driver's countersteer turns the model.
+- Every case runs faster than the car: by a median of 1.6 m/s to
+  2.6 m/s over the window, in the windows without a spin. The grip does
+  not change that much. See [Brakes and drag](#brakes-and-drag).
 - No case follows the car's slides fully. Up to 50% of the way, the
   sideslip grows 1.4 deg to 5.5 deg at the car's slides, against
   14.1 deg. The open-loop method may cause part of this gap, and the
@@ -1051,6 +1056,40 @@ At 25% of the way, closed loop, with one-pedal driving off (runs
 - Abuse runs: 6 of 22 pass, against 7 of 22 with the `vehicle.yml`
   balance. `tighten-27mps` fails on a front wheel shake of 2.3 deg, and
   its limit is 2.0 deg.
+
+#### Brakes and drag
+
+The model runs faster than the car at the same brake pressure. The
+table compares the car's GoPro accelerometer in session 93 with the
+replay runs of the Drive day 12/08 config (runs `t77_replay_pc`, the
+first 2.5 s of each window, sideslip under 10 deg). All samples have no
+motor torque and more than 5 m/s. Straight is |ay| under 2 m/s^2, and a
+corner is |ay| over 4 m/s^2.
+
+| Front line pressure | Car, straight (m/s^2) | Model, straight (m/s^2) | Car, corner (m/s^2) | Model, corner (m/s^2) |
+| --- | ---: | ---: | ---: | ---: |
+| 0 psi (coasting) | 0.88 | 0.65 | 1.86 | 1.54 |
+| About 100 psi | 2.85 | 1.29 | 3.66 | 2.77 |
+| About 240 psi | 5.94 | 3.32 | 5.12 | 3.80 |
+| About 370 psi | 6.79 | 4.84 | 6.48 | 5.52 |
+
+- Above coasting, the car gets about 0.019 m/s^2 for each psi from
+  100 psi to 250 psi, and 0.016 m/s^2 at 370 psi. The replay uses
+  0.013 m/s^2.
+- The model gets about 28 m/s^2 for each unit of brake pedal above
+  coasting, as `full_pedal_decel` says. But a straight line through the
+  three braking rows crosses zero at about 2.4% pedal. So the brake may
+  have a small dead zone. At 100 psi the replay asks for 4.7% pedal, and
+  the model gets half the deceleration that the map expects.
+- The car's motor torque goes below zero in 9% of the samples, by
+  10.7 N m on average. That is about 0.66 m/s^2 of deceleration. The
+  replay drops it, because it maps only positive torque to the pedal.
+- Coasting in corners, the model loses about 0.3 m/s^2 less than the
+  car at about 10.5 m/s.
+
+We did not check the dead zone with brake steps in the game yet. The
+straight samples are few: 34 to 239 for the car and 17 to 52 for the
+model in each row.
 
 ## Compare with BobSim
 

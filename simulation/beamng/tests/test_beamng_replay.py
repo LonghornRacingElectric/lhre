@@ -64,8 +64,12 @@ def test_kinematic_sideslip_stays_at_zero_in_a_steady_turn_and_grows_in_a_slide(
     assert beta[-1] == pytest.approx(math.degrees(0.2 * 1.0), abs=0.2)
 
 
-def test_model_sideslip_uses_the_left_lateral_speed():
-    assert core.model_sideslip([10.0], [-1.0])[0] == pytest.approx(math.degrees(math.atan2(1.0, math.sqrt(99.0))))
+def test_model_sideslip_uses_the_signed_forward_speed_and_reaches_180_deg_in_a_spin():
+    assert core.model_sideslip([10.0], [-1.0])[0] == pytest.approx(math.degrees(math.atan2(1.0, 10.0)))
+    # Sliding sideways, then backwards: the forward speed goes below zero.
+    assert core.model_sideslip([0.0, -10.0, -10.0], [-5.0, -1.0, 1.0]) == pytest.approx(
+        [90.0, 180.0 - math.degrees(math.atan2(1.0, 10.0)), -180.0 + math.degrees(math.atan2(1.0, 10.0))])
+    assert core.model_sideslip([0.0], [0.0])[0] == 0.0
 
 
 def test_detect_events_finds_each_slide_at_speed_and_joins_close_ones():
@@ -126,6 +130,8 @@ def test_window_metrics_of_a_perfect_model_and_of_a_spin():
     assert m["spin"] and m["peak_slip_model"] == pytest.approx(5.0)
     s = core.summarize([m, None])
     assert s["windows"] == 1 and s["spins"] == 1 and math.isnan(s["peak_sideslip_model"])
+    # A spin's speed error stays out of the median.
+    assert math.isnan(s["speed_error"]) and math.isnan(s["speed_error_2s"])
     r = core.summarize_real(real, [w, {"start": 12.0, "end": 15.0, "events": []}])
     assert r["windows"] == 2 and r["slides"] == 1 and r["onsets"] == 1 and r["spins"] == 0
     assert r["onset_growth"] == pytest.approx(15.0) and r["peak_slip"] == pytest.approx(0.1)
@@ -245,3 +251,23 @@ def test_main_prepare_writes_the_windows_and_compare_needs_named_folders(tmp_pat
                                                                                                           [25.0]]
     with pytest.raises(SystemExit):
         replay.main(["compare", "--windows", str(tmp_path / "o"), str(tmp_path)])
+
+
+def test_speed_errors_are_medians_of_the_windows_without_a_spin():
+    def row(err, spin):
+        return {"spin": spin, "peak_sideslip_model": 60.0 if spin else 3.0, "peak_slip_model": 0.1, "yaw_rms_early": 0.1,
+                "divergence_s": 1.0, "speed_error": err, "speed_error_2s": 2 * err, "onsets": []}
+    s = core.summarize([row(0.5, False), row(1.0, False), row(4.0, False), row(-9.0, True)])
+    assert s["speed_error"] == 1.0 and s["speed_error_2s"] == 2.0
+
+
+def test_window_metrics_give_the_speed_error_at_2_s():
+    t = np.arange(0.0, 10.0, 0.01)
+    real = _real(t, np.zeros_like(t))
+    w = {"start": 4.0, "end": 9.0, "events": []}
+    tm = np.arange(0.0, 5.0, 0.01)
+    model = {"t_s": tm, "speed_mps": 10.0 + 0.5 * tm, "yaw_rate_radps": np.sin(4.0 + tm),
+             "sideslip_deg": np.zeros_like(tm), "rear_slip": np.zeros_like(tm)}
+    assert core.window_metrics(real, w, model)["speed_error_2s"] == pytest.approx(1.0)
+    short = {k: v[:150] for k, v in model.items()}
+    assert math.isnan(core.window_metrics(real, w, short)["speed_error_2s"])
