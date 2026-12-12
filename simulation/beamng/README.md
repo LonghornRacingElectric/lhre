@@ -254,6 +254,27 @@ The `cfd25_air` block of `generator/data/pitch_1208.json` keeps the fits
 (runs `t76*`, 2026-12-12), and `tests/test_beamng_damper_trim.py` checks
 them.
 
+Checks of the config on BeamNG.tech, with its own `.pc` (2026-12-12,
+runs `t77_*` and `t78_*`):
+
+- The `.pc` gives the same car as a build with numbers (the 25% part as
+  the default, a damper scale of 1.13 and grip 0.5 from a `.pc`). The
+  five pitch step fits and two scrub corners agree in every digit.
+- Replay of session 93: 9 spins in 15 windows, a rear slip ratio of
+  0.69, 5.3 deg of sideslip growth at the car's slides, 2.7 s to yaw
+  divergence and a speed error of -0.3 m/s. That is the 25% row on
+  grip 0.5 in the session 93 table.
+- Full-throttle scrub corners at a fixed steer: 4 of 9 spin, at 20 m/s
+  and 25 m/s.
+- Gamepad corners: at half throttle the yaw ripple is 0.004 and
+  0.005 rad/s from 10 and 15 m/s. At full throttle the car spins. The
+  `vehicle.yml` car on grip 0.5 spins there too, and the 25% part on the
+  raw grip does not. So the grip makes these spins, not the aero part.
+- Abuse runs: 6 of 22 pass, against 7 of 22 for the default car. The
+  full-brake runs fail on front wheel shake, 2.5 deg to 3.5 deg against a
+  limit of 2.0 deg. The `vehicle.yml` car shakes there too, on grip 0.5
+  and more on the raw grip.
+
 `jbeam_doc.car_part(jbeam, tire, aero)` gives the main part with a tire
 part and an aero part merged in, as the game builds the car.
 
