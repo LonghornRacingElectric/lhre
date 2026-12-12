@@ -998,6 +998,26 @@ def test_realistic_config_has_the_cfd_aero_the_road_grip_and_the_cfd_damper_trim
     assert json.loads(model.files[f"{base}/base.pc"]) == {"format": 2, "model": VEHICLE, "parts": {}, "vars": {}}
 
 
+def test_drive_day_1208_config_has_the_25_percent_part_grip_and_its_damper_trim(model, doc):
+    base = f"vehicles/{VEHICLE}"
+    pc = json.loads(model.files[f"{base}/{jbeam_doc.DRIVE_DAY_1208_CONFIG}.pc"])
+    assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd25"],
+                           jbeam_doc.GOPRO_SLOT: jbeam_doc.GOPRO_PART}
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: 0.5,
+                                        jbeam_doc.DAMPER_VARIABLE: b.CFD25_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR},
+                                       abs=1e-4)
+    assert b.DRIVE_DAY_1208_GRIP_SCALE == 0.5
+    var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
+    for name, value in pc["vars"].items():
+        assert var[name]["min"] <= value <= var[name]["max"]
+    info = json.loads(model.files[f"{base}/info_{jbeam_doc.DRIVE_DAY_1208_CONFIG}.json"])
+    assert info["Configuration"] == "Drive day 12/08" and "not for the real aero balance" in info["Description"]
+    # The other configs keep their aero: the default is vehicle.yml, Realistic is the team CFD balance.
+    real = json.loads(model.files[f"{base}/{jbeam_doc.REALISTIC_CONFIG}.pc"])
+    assert real["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd"]}
+    assert real["vars"][jbeam_doc.GRIP_VARIABLE] == b.ROAD_GRIP_SCALE == 0.623 and b.DEFAULT_AERO == "yml"
+
+
 def test_one_pedal_driving_is_off_so_the_pedal_reaches_the_vcu_controller(doc):
     # The game's default one-pedal mode took 15% off the throttle above 2.5 m/s, even with no regen torque. The
     # 12/08 replay showed 64% of the measured motor torque. Competition Orion had regen off.

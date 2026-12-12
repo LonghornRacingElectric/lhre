@@ -136,14 +136,15 @@ every config.
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
 | Drive day | `drive_day.pc` | As the default | Off | The team's GoPro on the main hoop |
 | Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
+| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 50%, damper scale 100% |
 | FSAE Electric 2026 (legacy airless tires) | `base_airless.pc` | As the default | Off | The airless tires and damper trim of r10, for an A/B |
 
-The generator writes the first three, Drive day, Realistic and the
-airless config.
+The generator writes the first three, Drive day, Drive day 12/08,
+Realistic and the airless config.
 The livery build
-writes Plain carbon and Unveiling. Only Drive day has the GoPro. The
-comp photos have none, so the other configs leave the Roll Hoop Camera
-slot empty.
+writes Plain carbon and Unveiling. Only the two Drive day configs have
+the GoPro. The comp photos have none, so the other configs leave the
+Roll Hoop Camera slot empty.
 
 The `lhr_orion_tires` slot ("Tires") holds the tires and the damper beams
 that go with them, so a tire always runs with its own damper trim:
@@ -177,7 +178,8 @@ design pose. Only the split between the axles differs:
   node is 75% of its `vehicle.yml` lift and 25% of its CFD lift. That
   puts 10.4% of the downforce on the front axle. The replay of the 12/08
   drive matched the real car best with this part, on a grip scale of
-  0.5. See [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
+  0.5. The Drive day 12/08 config uses it. See
+  [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
 
 The team CFD balance changes the car in these checks on BeamNG.tech
 (2026-12-11, 9 psi, rear split, runs `t58_*` to `t70_*`):
@@ -226,6 +228,31 @@ sets the CFD part in the Aero Balance slot, `lhr_grip` to 0.623 and
 dampers on the air tires. 100% is `DAMPER_SCALE_AIR`. The airless part
 keeps the r10 rows as numbers. The default stays the `vehicle.yml`
 balance.
+
+The Drive day 12/08 config is the best match of the replay of the 12/08
+drive (see [Session 93 on 2026-12-08](#session-93-on-2026-12-08)). It
+puts the `lhr_orion_aero_cfd25` part in the Aero Balance slot, sets
+`lhr_grip` to 0.5 and `lhr_damper` to 100%, and adds the team's GoPro.
+Use it to drive against the 12/08 video. Do not read the 25% part as the
+car's real aero balance. It probably stands in for something else that
+the model gets wrong: the tire model, the LSD settings, which have no
+measured source, or the open-loop replay method.
+
+`CFD25_DAMPER_SCALE_AIR` is the damper trim for the 25% part:
+
+- With the method of the CFD trim (the five pitch steps on the raw
+  grip, brake steps at 60% pedal), the mean pitch peak is 1.84 deg/g at
+  1.13, the `vehicle.yml` trim. So the config keeps the damper scale at
+  100%.
+- On grip 0.5 the full-pedal steps spin and lock the tires, and the
+  step fits fail (R^2 down to 0.47).
+- With half-throttle and 25% brake steps, grip 0.5 and the raw grip give
+  2.01 and 2.05 deg/g at 1.13. The CFD part at its trim gives 2.07 deg/g.
+  So the grip of the config does not move the trim.
+
+The `cfd25_air` block of `generator/data/pitch_1208.json` keeps the fits
+(runs `t76*`, 2026-12-12), and `tests/test_beamng_damper_trim.py` checks
+them.
 
 `jbeam_doc.car_part(jbeam, tire, aero)` gives the main part with a tire
 part and an aero part merged in, as the game builds the car.

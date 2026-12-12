@@ -269,6 +269,11 @@ def realistic_damper():
     return round(b.CFD_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR, 4)
 
 
+def drive_day_1208_damper():
+    """The damper scale that the Drive day 12/08 config sets: the 25% part's trim over the default trim."""
+    return round(b.CFD25_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR, 4)
+
+
 # The tuning menu's front anti-roll bar scale. It multiplies the front bar's spring and not its damping. A bar at 2x
 # with 2x damping made the game reset the car: the light lower ball joint is at the limit of the step for damping.
 FRONT_ARB_VARIABLE = "$lhr_arb_front"
@@ -448,6 +453,11 @@ DRIVE_DAY_CONFIG = "drive_day"
 # whether it slides and catches as the real car did on 12/08.
 REALISTIC_CONFIG = "realistic"
 REALISTIC_CONFIG_NAME = "Realistic (team CFD aero, road grip)"
+# The best match of the 12/08 session 93 replay: the aero part 25% of the way to the team CFD balance, grip 0.5 and the
+# damper trim for that part, with the team's GoPro. The 25% part may stand in for an error elsewhere in the model, not
+# for the real balance. See the README, "Session 93 on 2026-12-08".
+DRIVE_DAY_1208_CONFIG = "drive_day_1208"
+DRIVE_DAY_1208_CONFIG_NAME = "Drive day 12/08"
 
 
 def skin_in_mod(mod_dir, part=COMP_SKIN_PART):
@@ -665,6 +675,17 @@ def files(car, doc, derived):
             "Description": "The team CFD aero balance (59% front), the team's road grip scale and the damper trim for "
                            "that balance. The car slides under power. The grip scale is unreviewed, and the config is "
                            "not validated against the real car.",
+        }, indent=2) + "\n",
+        f"{base}/{DRIVE_DAY_1208_CONFIG}.pc": json.dumps({
+            "format": 2, "model": VEHICLE, "parts": {AERO_SLOT: AERO_PARTS["cfd25"], GOPRO_SLOT: GOPRO_PART},
+            "vars": {GRIP_VARIABLE: b.DRIVE_DAY_1208_GRIP_SCALE, DAMPER_VARIABLE: drive_day_1208_damper()}},
+            indent=2) + "\n",
+        f"{base}/info_{DRIVE_DAY_1208_CONFIG}.json": json.dumps({
+            "Configuration": DRIVE_DAY_1208_CONFIG_NAME, "Config Type": "Factory",
+            "Description": "The best match of the 12/08 drive-day replay: aero 25% of the way to the team CFD balance "
+                           "(10% front), a grip scale of 0.5, the damper trim for that balance and the team's GoPro. "
+                           "The 25% balance may stand in for an error elsewhere in the model, such as the tire or the "
+                           "LSD, not for the real aero balance.",
         }, indent=2) + "\n",
         f"{base}/{ROAD_GRIP_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {},
                                                      "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE}}, indent=2) + "\n",

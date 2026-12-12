@@ -143,6 +143,9 @@ CHASSIS = "core"
 # front-ackermann study (simulation/studies/front-ackermann/study.yml) and is unreviewed.
 GRIP_SCALE = 1.0
 ROAD_GRIP_SCALE = 0.623
+# The grip scale of the Drive day 12/08 config. With it, the 12/08 replay matched the car's speed and rear wheelspin
+# best. It is an estimate of that day's track from the replay, not a measurement.
+DRIVE_DAY_1208_GRIP_SCALE = 0.5
 CORE_MOUNTS = 8
 TAB_MOUNTS = 4
 # vehicle.yml sets only the brake bias. BobSim then takes the brake torque from BobLib's VCURecord default,
