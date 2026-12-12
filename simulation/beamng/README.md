@@ -1148,6 +1148,11 @@ took about 2.7 frames per second of wall time, or about 4 min for a
 window. In the w0174.62 test the frames matched the run's positions with
 an rms error under 0.001 m.
 
+The COTA course ends 4.6 m to 5.3 m from a concrete barrier at the edge
+of the drag block. In w0201.92 and w0162.04 the model was 5.6 m to 7.1 m
+off the real path by 3.5 s to 4.0 s and hit that barrier. The game then
+resets the car, so the run and its video end there.
+
 #### Session 93 on 2026-12-08
 
 Session 93 (the GoPro clip) has 18 slides in 15 windows. The median of
