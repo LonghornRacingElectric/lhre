@@ -1,4 +1,4 @@
-"""python -m beamng.replay prepare|compare. See the README, "Replay a drive day"."""
+"""python -m beamng.replay prepare|compare|run|gap. See the README, "Replay a drive day"."""
 import argparse
 import csv
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from beamng import paths
-from beamng.replay import core
+from beamng.replay import core, game
 
 # The 2026-12-08 drive day: front line pressure against the car's deceleration at the pitch axis, binned from 0 to
 # 600 psi above the coasting deceleration. See the README, "Replay a drive day".
@@ -58,18 +58,23 @@ def model_constants():
         "exponent": float(vcu["curve_exponent"]),
         "torque_curve": [[float(r), float(t)] for r, t in points],
         "full_pedal_decel": b.BRAKE_TORQUE_TOTAL / radius / mass,
+        "mass_kg": mass,
     }
 
 
-def inputs(table, const, decel_per_psi):
-    """The game inputs for each row: steering, throttle and brake."""
+def inputs(table, const, decel_per_psi, dead_zone=0.0, regen=False):
+    """The game inputs for each row: steering, throttle and brake. regen asks for the car's negative motor torque
+    through the brake."""
     rpm, tq = np.array(const["torque_curve"]).T
     map_nm = np.interp(np.abs(table["motor_rpm"]), rpm, tq)
+    extra = (core.regen_decel(table["motor_torque_nm"], const["final_drive"], const["wheel_radius_m"],
+                              const["mass_kg"]) if regen else 0.0)
     return {
         "steering": core.steering_input(table["handwheel_deg"], const["lock_deg"]),
         "throttle": core.travel_for_torque(table["motor_torque_nm"], map_nm, const["deadzone"], const["pedal_map"],
                                            const["exponent"]),
-        "brake": core.brake_pedal(table["brake_pressure_psi"], decel_per_psi, const["full_pedal_decel"]),
+        "brake": core.brake_pedal(table["brake_pressure_psi"], decel_per_psi, const["full_pedal_decel"],
+                                  dead_zone=dead_zone, extra_decel=extra),
     }
 
 
@@ -83,7 +88,8 @@ def write_window_log(path, table, inp, start, end, pad=0.5):
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECEL_PER_PSI, const=None):
+def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECEL_PER_PSI, const=None, dead_zone=0.0,
+            regen=False, pad_s=0.5):
     table = read_table(table_path)
     const = const or model_constants()
     table["rear_slip"] = core.rear_slip_ratio(table["motor_rpm"], table["speed_mps"], const["final_drive"],
@@ -93,19 +99,19 @@ def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECE
     else:
         events = core.detect_events(table["t_s"], table["sideslip_deg"], table["speed_mps"], threshold=threshold)
     windows = core.pick_windows(table["t_s"], table["yaw_rate_radps"], table["handwheel_deg"], events)
-    inp = inputs(table, const, decel_per_psi)
+    inp = inputs(table, const, decel_per_psi, dead_zone, regen)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     for w in windows:
         w["speed_mps"] = round(float(np.interp(w["start"], table["t_s"], table["speed_mps"])), 3)
-        write_window_log(out / f"{w['name']}.log.csv", table, inp, w["start"], w["end"])
+        write_window_log(out / f"{w['name']}.log.csv", table, inp, w["start"], w["end"], pad=pad_s)
     ref = ["t_s,speed_mps,yaw_rate_radps,sideslip_deg,rear_slip"]
     ref += [f"{t:.3f},{v:.4f},{r:.5f},{b:.3f},{s:.4f}" for t, v, r, b, s in
             zip(table["t_s"], table["speed_mps"], table["yaw_rate_radps"], table["sideslip_deg"], table["rear_slip"],
                 strict=True)]
     (out / "reference.csv").write_text("\n".join(ref) + "\n", encoding="utf-8", newline="\n")
-    meta = {"table": str(table_path), "decel_per_psi": decel_per_psi, "constants": const, "events": events,
-            "windows": windows}
+    meta = {"table": str(table_path), "decel_per_psi": decel_per_psi, "brake_dead_zone": dead_zone, "regen": regen,
+            "pad_s": pad_s, "constants": const, "events": events, "windows": windows}
     (out / "windows.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
     return meta
 
@@ -177,6 +183,36 @@ def table_md(real, summary):
     return "\n".join(lines) + "\n"
 
 
+def gap_md(table):
+    times = game.GAP_TIMES_S
+    lines = ["| Case | Windows | " + " | ".join(f"Median path gap at {t:g} s (m)" for t in times) + " |",
+             "| --- | ---: |" + " ---: |" * len(times)]
+    for label, row in table.items():
+        lines.append(f"| {label} | {row['windows']} | " + " | ".join(_cell(row[t], ".2f") for t in times) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def run_command(args, stdout, backend_factory=None):
+    """The start-state runs on BeamNG.tech, stepped from Python."""
+    from beamng.drive.backend import BeamngpyBackend, DriveError
+
+    factory = backend_factory or (lambda: BeamngpyBackend.open(
+        **({"port": args.port} if args.port else {}), launch=not args.no_launch))
+    backend = None
+    try:
+        backend = factory()
+        paths_out = game.run_windows(backend, args.windows, args.warmup_s, args.out, follow=args.follow,
+                                     wheel_spin=not args.no_wheel_spin, level=args.level, model=args.model,
+                                     config=args.config, only=args.only, stdout=stdout)
+    except (DriveError, ValueError) as err:
+        sys.stderr.write(f"python -m beamng.replay: {err}\n")
+        return 1
+    finally:
+        if backend is not None:
+            backend.close()
+    return 0 if all(not v.startswith("error") for v in paths_out.values()) else 1
+
+
 def main(argv=None, stdout=None):
     stdout = stdout or sys.stdout
     p = argparse.ArgumentParser(prog="python -m beamng.replay",
@@ -188,19 +224,47 @@ def main(argv=None, stdout=None):
     pp.add_argument("--events", type=Path, help="JSON list of slides ({t0, dur}) instead of the sideslip detection")
     pp.add_argument("--threshold-deg", type=float, default=8.0, help="sideslip that marks a slide")
     pp.add_argument("--decel-per-psi", type=float, default=DECEL_PER_PSI, help="the car's braking in m/s^2 per psi")
+    pp.add_argument("--brake-dead-zone", type=float, default=0.0,
+                    help="the model's brake input that gives no deceleration yet, added when the car brakes")
+    pp.add_argument("--regen", action="store_true", help="ask for the car's negative motor torque through the brake")
+    pp.add_argument("--pad-s", type=float, default=0.5, help="inputs written before and after each window, in s")
     pc = sub.add_parser("compare", help="compare replay runs with the drive")
     pc.add_argument("--windows", type=Path, required=True, help="the prepare output folder")
     pc.add_argument("runs", nargs="+", help="name=run folder, one for each case")
+    pr = sub.add_parser("run", help="replay each window with a start state and a warm-up, on BeamNG.tech")
+    pr.add_argument("--windows", type=Path, required=True, help="the prepare output folder")
+    pr.add_argument("--out", type=Path, required=True, help="folder for the CSV and JSON of each run")
+    pr.add_argument("--warmup-s", type=float, required=True, help="time before the window start, in s")
+    pr.add_argument("--follow", action="store_true",
+                    help="correct toward the real path in the warm-up (a lead-in), not only the recorded inputs")
+    pr.add_argument("--no-wheel-spin", action="store_true", help="set the body velocity only, not the wheel spin")
+    pr.add_argument("--level", default="smallgrid")
+    pr.add_argument("--model", default=paths.VEHICLE)
+    pr.add_argument("--config", default="base")
+    pr.add_argument("--only", action="append", default=[], help="run only this window. Repeat it to pick more")
+    pr.add_argument("--port", type=int, help="the BeamNG.tech port")
+    pr.add_argument("--no-launch", action="store_true", help="connect to a running BeamNG.tech, never start one")
+    pg = sub.add_parser("gap", help="the path gap of replay runs at 1, 2 and 3 s, from the replay viewer's data")
+    pg.add_argument("--viewer-data", type=Path, required=True, help="the replay viewer's data folder")
+    pg.add_argument("--windows", type=Path, required=True, help="the prepare output folder")
+    pg.add_argument("runs", nargs="+", help="name=run folder, one for each case")
     args = p.parse_args(argv)
     if args.cmd == "prepare":
-        meta = prepare(args.table, args.out, args.events, args.threshold_deg, args.decel_per_psi)
+        meta = prepare(args.table, args.out, args.events, args.threshold_deg, args.decel_per_psi,
+                       dead_zone=args.brake_dead_zone, regen=args.regen, pad_s=args.pad_s)
         stdout.write(f"{len(meta['events'])} slides, {len(meta['windows'])} windows in {args.out}\n")
         return 0
+    if args.cmd == "run":
+        return run_command(args, stdout)
     runs = []
     for r in args.runs:
         if "=" not in r:
             p.error(f"{r!r} is not name=folder")
         runs.append(tuple(r.split("=", 1)))
+    if args.cmd == "gap":
+        names = [w["name"] for w in json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))["windows"]]
+        stdout.write(gap_md(game.gap_table(args.viewer_data, runs, names)))
+        return 0
     real, summary = compare(args.windows, runs)
     md = table_md(real, summary)
     (args.windows / "summary.md").write_text(md, encoding="utf-8", newline="\n")

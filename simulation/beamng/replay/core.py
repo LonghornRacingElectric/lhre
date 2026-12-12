@@ -41,10 +41,23 @@ def travel_for_torque(torque_nm, map_nm, deadzone, pedal_map, exponent):
     return np.where(frac > 0, lo + x * (hi - lo), 0.0)
 
 
-def brake_pedal(pressure_psi, decel_per_psi, full_pedal_decel):
+def brake_pedal(pressure_psi, decel_per_psi, full_pedal_decel, dead_zone=0.0, min_psi=5.0, extra_decel=0.0):
     """The game's brake input for a line pressure: the car's measured deceleration per psi over the model's
-    deceleration at full pedal, without lock."""
-    return np.clip(np.maximum(np.asarray(pressure_psi, float), 0.0) * decel_per_psi / full_pedal_decel, 0.0, 1.0)
+    deceleration at full pedal, without lock.
+
+    dead_zone is the model's brake input that gives no deceleration yet. It is added only when the car brakes: from
+    min_psi, or when extra_decel (for example the car's regeneration, in m/s^2) is above zero.
+    """
+    psi = np.maximum(np.asarray(pressure_psi, float), 0.0)
+    extra = np.maximum(np.asarray(extra_decel, float), 0.0)
+    want = np.where(psi >= min_psi, psi, 0.0) * decel_per_psi + extra
+    return np.clip(np.where(want > 0, dead_zone + want / full_pedal_decel, 0.0), 0.0, 1.0)
+
+
+def regen_decel(torque_nm, final_drive, wheel_radius_m, mass_kg):
+    """The deceleration of the car's negative motor torque, in m/s^2. The game car has no regeneration with
+    one-pedal driving off, so a replay can ask for it through the brake."""
+    return np.maximum(-np.asarray(torque_nm, float), 0.0) * final_drive / wheel_radius_m / mass_kg
 
 
 def steering_input(handwheel_deg, lock_deg):

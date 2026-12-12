@@ -28,8 +28,8 @@ local INPUT_FILTERS = {direct = FILTER_DIRECT or 2, keyboard = FILTER_KBD or 0, 
 local run = nil
 local lastStatus = {state = "idle"}
 
--- A drive log's raw inputs, for the playback mode: a time column and the raw value and filter of each input.
-local function loadPlayback(path)
+-- A CSV of numbers with a header row, as {column = {values}}. A cell that is not a number reads as 0.
+local function loadColumns(path, required)
   local text = readFile(path)
   if not text then return nil, "cannot read " .. tostring(path) end
   local header, cols = nil, {}
@@ -43,10 +43,47 @@ local function loadPlayback(path)
       for name, i in pairs(header) do cols[name][#cols[name] + 1] = tonumber(cells[i]) or 0 end
     end
   end
-  for _, name in ipairs({"t_s", "steering_raw", "throttle_raw", "brake_raw"}) do
-    if not cols[name] or #cols[name] < 2 then return nil, "the log has no column " .. name end
+  for _, name in ipairs(required) do
+    if not cols[name] or #cols[name] < 2 then return nil, "the file has no column " .. name end
   end
   return cols
+end
+
+-- A drive log's raw inputs, for the playback mode: a time column and the raw value and filter of each input.
+local function loadPlayback(path)
+  return loadColumns(path, {"t_s", "steering_raw", "throttle_raw", "brake_raw"})
+end
+
+-- The lead-in reference: the real car's path before the window start, in level coordinates, on the window clock.
+local function loadLeadIn(path)
+  return loadColumns(path, {"t_s", "x_m", "y_m", "heading_rad", "speed_mps"})
+end
+
+-- Linear interpolation of columns at time t, held at the ends. A heading column must be unwrapped.
+local function columnsAt(cols, t, names)
+  local ts = cols.t_s
+  local lo, hi = 1, #ts
+  if t <= ts[1] then
+    hi = 1
+  elseif t >= ts[#ts] then
+    lo = #ts
+  else
+    while hi - lo > 1 do
+      local mid = math.floor((lo + hi) / 2)
+      if ts[mid] <= t then lo = mid else hi = mid end
+    end
+  end
+  local f = (hi > lo and ts[hi] > ts[lo]) and (t - ts[lo]) / (ts[hi] - ts[lo]) or 0
+  local out = {}
+  for i, name in ipairs(names) do
+    local c = cols[name]
+    out[i] = c[lo] + f * (c[hi] - c[lo])
+  end
+  return unpack(out)
+end
+
+local function wrapPi(a)
+  return (a + math.pi) % (2 * math.pi) - math.pi
 end
 
 -- The recorded value at time t, with the filter of the nearest earlier row.
@@ -288,6 +325,7 @@ local function writeStatus(message)
     t_s = run.t - run.tZero, message = message or run.message or "",
     csv = run.csvPath, rows = run.rows, written = run.written or false, holds = holdsSummary(),
     wheelbase_m = run.wheelbase, steering_lock_deg = run.lock, logger_csv = run.loggerCsv,
+    start_state = run.startState, lead_in_error = run.leadErr,
   }
   electrics.values.lhr_maneuver_state = STATE_CODES[run.state]
   if run.statusPath then
@@ -431,6 +469,94 @@ local function steerProfile(tm, dt, v, r)
   error("unknown steer mode " .. tostring(mode))
 end
 
+-- Spins each wheel to roll at its hub's forward speed, times 1 plus the slip ratio on the rear wheels: a force on
+-- each wheel node for one physics step, m dv / dt with dv = w x r about the axle. The forces add to zero on each
+-- wheel, so the hub speed stays. The car must be at rest on its wheels before, as after a teleport. Returns the mean
+-- rear wheel speed in rad/s.
+local function spinWheels(s, dt, vx, vy, r, lx, ly, ux, uy, uz)
+  local rearSum, rearN = 0, 0
+  local px, py = obj:getPositionXYZ()
+  for i = 0, (wheels.wheelCount or 0) - 1 do
+    local w = wheels.wheels[i]
+    if w and w.node1 and w.node2 and w.nodes then
+      local p1, p2 = obj:getNodePosition(w.node1), obj:getNodePosition(w.node2)
+      local hx, hy, hz = (p1.x + p2.x) / 2, (p1.y + p2.y) / 2, (p1.z + p2.z) / 2
+      local ax, ay, az = p2.x - p1.x, p2.y - p1.y, p2.z - p1.z
+      local al = math.sqrt(ax * ax + ay * ay + az * az)
+      ax, ay, az = ax / al, ay / al, az / al
+      -- Turn the axle to point to the car's left, so a x up points forward along the wheel.
+      if ax * lx + ay * ly < 0 then ax, ay, az = -ax, -ay, -az end
+      local fwx, fwy = ay * uz - az * uy, az * ux - ax * uz
+      -- The hub's velocity after the start state: the body velocity plus r x (hub - ref).
+      local hvx, hvy = vx - r * (hy - py), vy + r * (hx - px)
+      local forward = hvx * fwx + hvy * fwy
+      local rear = w.name and w.name:sub(1, 1) == "R"
+      local radius = w.radius or 0.2
+      local omega = forward * (1 + (rear and (s.rear_slip or 0) or 0)) / radius
+      for _, n in pairs(w.nodes) do
+        local pn = obj:getNodePosition(n)
+        local rx, ry, rz = pn.x - hx, pn.y - hy, pn.z - hz
+        local m = obj:getNodeMass(n)
+        obj:applyForceVector(n, vec3(omega * (ay * rz - az * ry), omega * (az * rx - ax * rz),
+          omega * (ax * ry - ay * rx)) * (m / dt))
+      end
+      if rear then rearSum, rearN = rearSum + omega, rearN + 1 end
+    end
+  end
+  return rearN > 0 and rearSum / rearN or nil
+end
+
+-- The start state: the window's speed, sideslip and yaw rate, set in one physics step as the game's thrusters set
+-- an acceleration, then the wheel spin and the motor speed that go with them. The tire loads and slip forces are
+-- node positions, so they need some simulated time to build. A warm-up or lead-in gives them that time.
+local function applyStartState(s, dt, fx, fy, lx, ly, ux, uy, uz)
+  local beta = math.rad(s.sideslip_deg or 0)
+  local speed = s.speed_mps or 0
+  local forward, left = speed * math.cos(beta), -speed * math.sin(beta)
+  local wx, wy = forward * fx + left * lx, forward * fy + left * ly
+  local yawRate = s.yaw_rate_radps or 0
+  local c = run.now
+  local ref = v.data.refNodes[0].ref
+  obj:applyClusterLinearAngularAccel(ref, vec3((wx - c.wx) / dt, (wy - c.wy) / dt, -c.wz / dt),
+    vec3(0, 0, (yawRate - c.r) / dt))
+  local rearAV = nil
+  if s.wheel_spin ~= false then
+    rearAV = spinWheels(s, dt, wx, wy, yawRate, lx, ly, ux, uy, uz)
+    -- The motor's speed is a state of its own. Set it to the rear wheel speed through the gear ratio.
+    if rearAV then
+      for _, m in ipairs(run.motors or {}) do
+        if m.cumulativeGearRatio then m.outputAV1 = rearAV * m.cumulativeGearRatio end
+      end
+    end
+  end
+  run.startState = {speed_mps = speed, sideslip_deg = s.sideslip_deg or 0, yaw_rate_radps = yawRate,
+    rear_slip = s.rear_slip or 0, rear_wheel_radps = rearAV}
+end
+
+-- The lead-in follows the real car's path before the window start: the recorded steering plus a correction toward
+-- the reference pose at the same time, and the recorded pedals plus a speed correction. The recorded steering already
+-- holds the path's curvature. Both corrections fade out over the last fade_s, so the replay starts at the window start
+-- from the recorded inputs alone.
+local function leadInCommand(tm, dt, v, fx, fy, lx, ly)
+  local li = run.p.lead_in
+  local st, stf, th, thf, br = playbackAt(run.playback, (run.p.playback.t_from_s or 0) + tm)
+  if not run.leadRef then return st, stf, th, thf, br end
+  local rx, ry, rh, rv = columnsAt(run.leadRef, tm, {"x_m", "y_m", "heading_rad", "speed_mps"})
+  local px, py = obj:getPositionXYZ()
+  local eLat = (rx - px) * lx + (ry - py) * ly
+  local eHead = wrapPi(rh - atan2(fy, fx))
+  local fade = clamp(-tm / max(li.fade_s or 0.5, 1e-6), 0, 1)
+  -- A steering input of -1 is full left, and both errors are positive when the reference is to the left.
+  local correction = (li.lateral_gain or 0.2) * eLat + (li.heading_gain or 2.0) * eHead
+  st = clamp(st - fade * correction, -1, 1)
+  local e = rv - v
+  run.leadI = clamp(run.leadI + (li.speed_ki or 0.3) * e * dt, -0.5, 0.5)
+  local u = fade * clamp((li.speed_kp or 0.3) * e + run.leadI, -1, 1)
+  th, br = clamp(th + u, 0, 1), clamp(br - u, 0, 1)
+  run.leadErr = {lateral_m = eLat, heading_rad = eHead, speed_mps = e}
+  return st, stf, th, thf, br
+end
+
 local function logRow(tm)
   local fx, fy, fz, lx, ly, lz = forwardLeft()
   local px, py, pz = obj:getPositionXYZ()
@@ -480,7 +606,15 @@ local function step(dt)
   run.now = {v = v, vy = vy, r = r, wx = wx, wy = wy, wz = wz}
   local full = p.throttle_mode == "full"
 
-  if run.phase == "approach" then
+  if run.phase == "lead_in" then
+    if run.p.start_state and not run.startState then
+      applyStartState(run.p.start_state, dt, fx, fy, lx, ly, ux, uy, uz)
+    end
+    if run.t >= run.tZero then
+      enterPhase("maneuver")
+      writeStatus()
+    end
+  elseif run.phase == "approach" then
     speedCommand(run.speedTarget, v, dt)
     if abs(run.speedRef - run.speedTarget) < 1e-9 and abs(v - run.speedTarget) < (p.speed.tolerance_mps or 0.2) then
       enterPhase("settle")
@@ -548,7 +682,13 @@ local function step(dt)
   end
   if run.state ~= "running" then return end
 
-  if run.playback and run.phase == "maneuver" then
+  if run.phase == "lead_in" then
+    local st, stf, th, thf, br = leadInCommand(tm, dt, v, fx, fy, lx, ly)
+    run.hwCmd = -st * run.lock
+    input.event("steering", st, stf)
+    input.event("throttle", th, thf)
+    input.event("brake", br, thf)
+  elseif run.playback and run.phase == "maneuver" then
     -- Playback: the recorded raw inputs go through the filters they had when they were recorded.
     local st, stf, th, thf, br = playbackAt(run.playback, (p.playback.t_from_s or 0) + tm)
     input.event("steering", st, stf)
@@ -679,6 +819,26 @@ local function start(params)
   if params.throttle_mode == "full" then
     enterPhase("settle")
     run.tZero = params.settle_s or 1
+  end
+  if params.lead_in then
+    if not run.playback then
+      finish("failed", "a lead-in needs the playback steer mode")
+      writeStatus()
+      return "error: a lead-in needs the playback steer mode"
+    end
+    -- A lead-in with no reference CSV is an open warm-up: the recorded inputs alone from its start.
+    local ref, err = nil, nil
+    if params.lead_in.csv then
+      ref, err = loadLeadIn(params.lead_in.csv)
+      if not ref then
+        finish("failed", err)
+        writeStatus()
+        return "error: " .. err
+      end
+    end
+    run.leadRef, run.leadI = ref, 0
+    enterPhase("lead_in")
+    run.tZero = params.lead_in.duration_s or 0
   end
   -- A full-throttle run starts in its settle phase, which logs from the first step.
   resetWindow()
