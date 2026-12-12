@@ -2,6 +2,7 @@ import io
 import json
 import math
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -1237,11 +1238,10 @@ def test_upright_drive_reaction_stays_available_for_comparison(monkeypatch):
     monkeypatch.setattr(b, "REAR_DRIVE_REACTION", "upright")
     m = b.build(with_meshes=False)
     assert b.DIFF_NODE not in m.nodes
-    for variant in b.TIRE_VARIANTS:
-        doc = jbeam_doc.car_part(json.loads(m.files[JBEAM]), variant)
-        for r in doc["pressureWheels"][1:]:
-            if isinstance(r, list):
-                assert "torqueArm:" not in r[-1]
+    doc = jbeam_doc.car_part(json.loads(m.files[JBEAM]))
+    for r in doc["pressureWheels"][1:]:
+        if isinstance(r, list):
+            assert "torqueArm:" not in r[-1]
 
 
 def test_a_locked_front_wheel_keeps_its_brake_arm_node_inside_the_tested_limit(model):
@@ -1256,6 +1256,9 @@ def test_a_locked_front_wheel_keeps_its_brake_arm_node_inside_the_tested_limit(m
     assert rate == pytest.approx(630.0 * b.AIR_BRAKE_SPRING / 0.1 ** 2, rel=1e-6)
     locked, _ = b.structure_frequency(model.nodes, model.beams, model.derived["brake_couples"])
     assert locked < 3920
-    # The airless part keeps r10's spring. Its locked front gives the older, higher frequency.
-    stiff = b.brake_couples(model.car, model.nodes, b.BRAKE_SPRING)
+    # r10's brake spring of 100 (tests/data/r10_airless_tire.json) gives the older, higher frequency.
+    r10 = json.loads((Path(__file__).parent / "data" / "r10_airless_tire.json").read_text(encoding="utf-8"))
+    springs = {r[-1]["brakeSpring"] for r in r10["pressureWheels"][1:] if isinstance(r, list)}
+    assert springs == {100.0}
+    stiff = b.brake_couples(model.car, model.nodes, springs.pop())
     assert b.structure_frequency(model.nodes, model.beams, stiff)[0] > 5000
