@@ -54,6 +54,22 @@ def test_reallocation_keeps_each_node_inside_its_rate_sum_and_stiffens_the_toe()
     assert table and min(table.values()) >= T.FLOOR - 0.005
 
 
+def test_reallocation_with_budget_caps_keeps_each_node_inside_its_budget():
+    m = _model({})
+    others = [x for x in m.beams if x.kind != "steerstop"]
+    load = b.node_spring_load(m.nodes, others)
+    caps = T.budget_caps(m.nodes, m.beams, "rl", load, b.OMEGA_MAX)
+    # The inner pickups have headroom, so their caps are above the rate sum they have.
+    assert caps["uai_rl"] > sum(x.spring for x in T.free_beams(m.beams, "rl") if "uai_rl" in (x.a, x.b))
+    before, after = T.reallocate(m.nodes, m.beams, set(m.derived["chassis_nodes"]), "rl", iterations=3, caps=caps)
+    load = b.node_spring_load(m.nodes, others)
+    for n in caps:
+        assert load[n] <= m.nodes[n].mass * b.OMEGA_MAX ** 2 * (1 + 1e-6), n
+    for (name, v0, _), (_, v1, _) in zip(before, after, strict=True):
+        if name.startswith("toe"):
+            assert abs(v1) < abs(v0), name
+
+
 def test_rear_rate_split_makes_the_rear_toe_stiffer_and_keeps_the_wheel_centre(plain, model):
     # The real car is about 0.1 deg/kN. The node budget keeps the model well above that.
     deg = math.degrees(1.0)
@@ -61,8 +77,8 @@ def test_rear_rate_split_makes_the_rear_toe_stiffer_and_keeps_the_wheel_centre(p
     drive = "toe, drive force"
     assert abs(_response(plain, patch)) * deg == pytest.approx(1.161, abs=0.01)
     assert abs(_response(plain, drive)) * deg == pytest.approx(1.284, abs=0.01)
-    assert abs(_response(model, patch)) * deg < 0.5
-    assert abs(_response(model, drive)) * deg < 0.9
+    assert abs(_response(model, patch)) * deg < 0.45
+    assert abs(_response(model, drive)) * deg < 0.4
     # The wheel centre and the toe under a pure aligning moment do not get softer by more than 2%.
     for name in ("fore-aft, drive force", "side, side force at the wheel centre", "toe, aligning moment"):
         assert abs(_response(model, name)) < 1.02 * abs(_response(plain, name)), name

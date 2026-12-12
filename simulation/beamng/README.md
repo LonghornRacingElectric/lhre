@@ -475,8 +475,8 @@ follows the nodes to infinity, and you see the map from below.
 | Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
-| Steering compliance | 53.5 mdeg/(N m) at the front wheel, 22.7 mdeg/(N m) at the rear (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
-| Rear toe compliance | 0.47 deg/kN under side force at the contact patch, 0.87 deg/kN under drive force (linear statics, `core` chassis) | About 0.1 deg/kN (team estimates, see [Rear toe compliance](#rear-toe-compliance)) |
+| Steering compliance | 53.5 mdeg/(N m) at the front wheel, 20.2 mdeg/(N m) at the rear (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
+| Rear toe compliance | 0.42 deg/kN under side force at the contact patch, 0.35 deg/kN under drive force (linear statics, `core` chassis) | About 0.1 deg/kN (team estimates, see [Rear toe compliance](#rear-toe-compliance)) |
 | Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
 | Steering damping and friction | Damping-only torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. No friction | Rack and column friction and damping, and the driver's hands |
 | Bodywork | Six soft boxes with 5 g corners, from the body mesh | Carbon nose, wings, sidepods and undertray |
@@ -3888,28 +3888,51 @@ So the provisional target is 0.1 to 0.15 deg/kN under side force and
 under drive force. Every rear upright node already uses 90% to 100% of
 its stability budget, so no beam can simply get stiffer.
 [`toe_alloc.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/beamng/generator/toe_alloc.py)
-moves rate between the rear upright's own beams. Each node keeps at most
-its rate sum, so the budget still holds. An adjoint gives each beam's
-effect on the toe. The objective also holds the wheel centre's fore-aft
-and side compliance and the toe under a pure aligning moment, so the
-wheel does not get softer elsewhere. `build.REAR_UPRIGHT_RATE_SCALE` is
-its result. Run `python -m beamng.generator.toe_alloc` again after a
-change to the rear corner. The split stiffens the diagonals from the
-upper ball joint to the axle and from the lower ball joint to the
-tie-rod end, and it softens beams that carry little toe, to 0.3 times
-at the least.
+moves rate between the rear upright's beams and the links from the
+upright to the chassis: the wishbone legs and the toe link. An adjoint
+gives each beam's effect on the toe. The wishbone legs and the toe link
+carry most of it. Each node can use its whole budget, less the load of
+its other beams, so the inner pickups' headroom goes to their legs. The
+wishbone pivot links keep their rates, because they hold the ball
+joints fore and aft (see **Wishbones**). The objective also holds the
+wheel centre's fore-aft and side compliance and the toe under a pure
+aligning moment, so the wheel does not get softer elsewhere.
+`build.REAR_UPRIGHT_RATE_SCALE` is its result. Run
+`python -m beamng.generator.toe_alloc` again after a change to the rear
+corner. The split stiffens the upper and lower wishbone legs, the toe
+link and the diagonals from the ball joints to the axle, and it softens
+beams that carry little toe, to 0.3 times at the least.
 
-| Rear corner, linear statics | Without the split | With the split | +2 kg in each rear upright, with the split |
-| --- | ---: | ---: | ---: |
-| Toe, side force at the contact patch (deg/kN) | 1.16 | 0.47 | 0.15 |
-| Toe, side force at the wheel centre (deg/kN) | 0.78 | 0.52 | 0.32 |
-| Toe, drive force (deg/kN) | 1.28 | 0.87 | 0.48 |
-| Toe, aligning moment (mdeg/(N m)) | 22.4 | 22.7 | - |
-| Wheel centre, fore-aft under drive force (mm/kN) | 5.4 | 5.3 | 4.3 |
+| Rear corner, linear statics | Without the split | Split of r12 | The split | Upper ball joint mass, with its split |
+| --- | ---: | ---: | ---: | ---: |
+| Toe, side force at the contact patch (deg/kN) | 1.16 | 0.47 | 0.42 | 0.13 |
+| Toe, side force at the wheel centre (deg/kN) | 0.78 | 0.52 | 0.42 | 0.32 |
+| Toe, drive force (deg/kN) | 1.28 | 0.87 | 0.35 | 0.33 |
+| Toe, aligning moment (mdeg/(N m)) | 22.4 | 22.7 | 20.2 | 19.7 |
+| Wheel centre, fore-aft under drive force (mm/kN) | 5.4 | 5.3 | 5.3 | 5.0 |
+| Rear steer compliance, `core` (mdeg/(N m)) | 22.7 | 22.7 | 20.2 | 19.7 |
 
-The last column is from the 70 mm arm. The split applies to the
-default `core` chassis only. On the `frame` chassis it made the rear
-steer compliance worse.
+The split applies to the default `core` chassis only. On the `frame`
+chassis it made the rear steer compliance worse. The ball joints still
+move 1.0 mm/kN fore and aft.
+
+The last column moves mass inside the rear upright: the back node's
+share drops from 25% to 12%, and the upper ball joint gets most of it
+(0.76 kg against 0.54 kg). The unsprung total is the same, and the rear
+unsprung CG goes up 7 mm. That reaches the target at the contact patch.
+A larger shift breaks the 23 mdeg/(N m) rear steer limit of the `frame`
+chassis. On BeamNG.tech with the CFD balance (runs `t70_*`) it gave the
+same spins and oscillation in the scrub corners on both grips as the
+split alone. The gamepad full-throttle ripple was 0.026 and 0.020 rad/s
+from 10 and 15 m/s, against 0.042 and 0.023 rad/s, and one more abuse
+run failed. It is not in the model. Gray decides.
+
+The full validation with the split, on the `vehicle.yml` balance (runs
+`t67_val_yml_split3`): no spins in the 9 scrub corners on either grip,
+a gamepad full-throttle ripple of 0.009 and 0.014 rad/s from 10 and
+15 m/s, and 7 abuse runs pass. The split's tool fix (the cap check after
+the floor) moves single beams of the table by up to 5% and the toe by
+less than 1%.
 
 Full-throttle corners on BeamNG.tech on 2026-12-11 (runs `t54_*`), with
 the `vehicle.yml` aero balance and the 70 mm arm. These runs used an

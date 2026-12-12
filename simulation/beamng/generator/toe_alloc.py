@@ -1,11 +1,13 @@
 """The rate split of a rear upright's beams that makes its toe stiffer within the stability budget.
 
 Every rear upright node uses 90% to 100% of its budget, so no beam there can get stiffer alone. This moves rate
-between the corner's own upright and link beams. Each node keeps at most the rate sum it has after the budget, so the
-budget still holds. An adjoint gives the effect of each beam's rate on each response in one solve per response. The
+between the corner's own upright and link beams, the links to the chassis included. Each end node may use its whole
+budget: the inner pickups and the rear back node have headroom, so their links can get stiffer. An adjoint gives the
+effect of each beam's rate on each response in one solve per response. The
 objective is the sum of squares of the rear toe under a side force at the contact patch and at the wheel centre, under
 a drive force and under a pure aligning moment, and of the wheel centre's fore-aft and side compliance, each over its
-start value. The last two keep the wheel from moving more while its toe gets stiffer.
+start value. The last two keep the wheel from moving more while its toe gets stiffer. The wishbone pivot links keep
+their rates, so the ball joints stay as stiff fore and aft.
 
 Run `python -m beamng.generator.toe_alloc` to print the table for build.REAR_UPRIGHT_RATE_SCALE. Run it again when
 the rear corner's geometry, masses or budget change. See the README, "Rear toe compliance".
@@ -17,11 +19,16 @@ import numpy as np
 from beamng.generator import statics
 
 UPRIGHT_NODES = ("uo", "lo", "to", "ub", "ax1", "ax2")
+# The wishbone pivot links hold each ball joint fore and aft (see build.PIVOT_SPAN). They keep their rates.
+PIVOT_NODES = ("uav", "ufv", "lav", "lfv")
 FREE_KINDS = ("upright", "link")
 # The tire radius on which a side force at the contact patch acts.
 PATCH_RADIUS = 0.2
 FLOOR = 0.3
 TEST_FORCE = 1000.0
+# The share of each node's budget that the free beams may fill, with the rest of its load. The frequency cap of the
+# build trims the result afterwards.
+HEADROOM = 0.999
 
 
 def side_loads(nodes, corner, patch=True, force=TEST_FORCE):
@@ -70,7 +77,9 @@ def responses(nodes, corner):
 
 def free_beams(beams, corner):
     names = {f"{k}_{corner}" for k in UPRIGHT_NODES}
-    return [x for x in beams if x.kind in FREE_KINDS and (x.a in names or x.b in names)]
+    pivots = {f"{k}_{corner}" for k in PIVOT_NODES}
+    return [x for x in beams if x.kind in FREE_KINDS and (x.a in names or x.b in names)
+            and x.a not in pivots and x.b not in pivots]
 
 
 def _elongation(nodes, beams, u):
@@ -93,12 +102,28 @@ def evaluate(nodes, beams, held, corner):
     return out
 
 
-def reallocate(nodes, beams, held, corner, iterations=60, step=0.1):
-    """Moves rate between the corner's free beams in place. Returns the response values before and after."""
+def budget_caps(nodes, beams, corner, load, omega):
+    """Each free end node's largest rate sum on the free beams: its budget less the load of its other beams.
+
+    load is each node's spring load, as build.node_spring_load gives it. A node never gets less than it has.
+    """
+    free = free_beams(beams, corner)
+    caps = {}
+    for n in sorted({n for x in free for n in (x.a, x.b)}):
+        own = sum(x.spring for x in free if n in (x.a, x.b))
+        caps[n] = max(own, HEADROOM * nodes[n].mass * omega ** 2 - (load[n] - own))
+    return caps
+
+
+def reallocate(nodes, beams, held, corner, iterations=60, step=0.1, caps=None):
+    """Moves rate between the corner's free beams in place. Returns the response values before and after.
+
+    caps gives each end node's largest rate sum on the free beams. Without it a node keeps the sum it has.
+    """
     free = free_beams(beams, corner)
     start = np.array([x.spring for x in free])
     ends = sorted({n for x in free for n in (x.a, x.b)})
-    cap = {n: sum(x.spring for x in free if n in (x.a, x.b)) for n in ends}
+    cap = caps or {n: sum(x.spring for x in free if n in (x.a, x.b)) for n in ends}
     before = evaluate(nodes, beams, held, corner)
     ref = {name: abs(v) for name, v, _ in before}
     k = start.copy()
@@ -139,7 +164,9 @@ def main():
         b.REAR_UPRIGHT_RATE_SCALE = keep
     held = set(m.derived["chassis_nodes"])
     start = [x.spring for x in free_beams(m.beams, "rl")]
-    before, after = reallocate(m.nodes, m.beams, held, "rl")
+    load = b.node_spring_load(m.nodes, [x for x in m.beams if x.kind != "steerstop"])
+    caps = budget_caps(m.nodes, m.beams, "rl", load, b.OMEGA_MAX)
+    before, after = reallocate(m.nodes, m.beams, held, "rl", caps=caps)
     for (name, v0, _), (_, v1, _) in zip(before, after, strict=True):
         if "moment" in name:
             unit, scale = "mdeg/(N m)", math.degrees(1.0) * 1000 / (TEST_FORCE * PATCH_RADIUS)

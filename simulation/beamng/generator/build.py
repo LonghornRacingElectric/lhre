@@ -46,13 +46,14 @@ AXLE_HALF_SPAN = 0.09
 # longer arm keeps the rear steer compliance at 22.7 mdeg/(N m) with REAR_UPRIGHT_RATE_SCALE. With 70 mm it was 23.8.
 UPRIGHT_ARM = {"front": 0.10, "rear": 0.10}
 # The rear upright's rate split for a stiffer toe, from toe_alloc.py on the core chassis: each factor scales the rate
-# that the budget gives a beam between two rear upright or link nodes. Every node keeps at most its rate sum. See the
-# README, "Rear toe compliance".
+# that the budget gives a beam between two rear upright, link or inner pickup nodes. Each node stays inside its
+# budget. The wishbone legs and the toe link to the chassis take the headroom of the inner pickups. See the README,
+# "Rear toe compliance".
 REAR_UPRIGHT_RATE_SCALE = {
-    ("ax1", "ax2"): 0.3, ("ax1", "lo"): 0.78, ("ax1", "to"): 1.76, ("ax1", "ub"): 0.3, ("ax1", "uo"): 2.17,
-    ("ax2", "lo"): 1.45, ("ax2", "to"): 0.3, ("ax2", "ub"): 1.43, ("ax2", "uo"): 1.72, ("lav", "lo"): 0.8,
-    ("lfv", "lo"): 0.54, ("lo", "to"): 1.83, ("lo", "ub"): 1.05, ("lo", "uo"): 0.32, ("to", "ub"): 0.45,
-    ("to", "uo"): 0.33, ("uav", "uo"): 0.69, ("ub", "uo"): 1.3, ("ufv", "uo"): 0.33,
+    ("ax1", "ax2"): 0.31, ("ax1", "lo"): 0.93, ("ax1", "to"): 2.03, ("ax1", "ub"): 0.31, ("ax1", "uo"): 2.02,
+    ("ax2", "lo"): 1.12, ("ax2", "to"): 0.31, ("ax2", "ub"): 2.45, ("ax2", "uo"): 1.15, ("lai", "lo"): 2.18,
+    ("lfi", "lo"): 1.07, ("lo", "to"): 0.85, ("lo", "ub"): 0.63, ("lo", "uo"): 0.3, ("to", "tri"): 2.29,
+    ("to", "ub"): 0.31, ("to", "uo"): 0.3, ("uai", "uo"): 2.21, ("ub", "uo"): 0.59, ("ufi", "uo"): 0.43,
 }
 # Each wishbone pivots about the line through its two inner pickups. Besides its links to the pickups, each ball
 # joint has links to two points on that line, PIVOT_SPAN m ahead of and behind its foot on the line. A ball joint
