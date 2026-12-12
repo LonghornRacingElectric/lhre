@@ -1132,6 +1132,13 @@ data must start at least the warm-up before each window (the viewer's
 `--lead-s`). The car's GPS antenna position is not known, so the tool puts
 the ref node on the GPS path.
 
+A cold run-up does not fit a fixed course, so the capture uses the start
+state. On 2026-12-12 the session 93 videos used a 0.25 s open warm-up,
+the start state with the smallest path gap in the table above. BeamNG.tech
+took about 2.7 frames per second of wall time, or about 4 min for a
+window. In the w0174.62 test the frames matched the run's positions with
+an rms error under 0.001 m.
+
 #### Session 93 on 2026-12-08
 
 Session 93 (the GoPro clip) has 18 slides in 15 windows. The median of
@@ -1228,8 +1235,19 @@ corner is |ay| over 4 m/s^2.
 - The car's motor torque goes below zero in 9% of the samples, by
   10.7 N m on average. That is about 0.66 m/s^2 of deceleration. The
   replay drops it, unless `prepare --regen` asks for it through the brake.
-- Coasting in corners, the model loses about 0.3 m/s^2 less than the car
-  at about 10.5 m/s. We did not find the cause.
+- Coasting, the model loses about 0.25 m/s^2 to 0.3 m/s^2 less than the
+  car in a straight line at 7 m/s to 10 m/s. The car's control channels
+  rule out regeneration as the cause:
+  - The VCU's torque request never goes below 0 N m in the session.
+  - The linelock flag stays 0, so the rear brake regeneration was off.
+  - The inverter's torque feedback has a median of 0 N m while coasting.
+
+  So the rest is mechanical: rolling resistance, the chain, the
+  differential and bearings, the motor's iron and bearing losses, or brake
+  pad drag. The data cannot split them. The model's own drag besides aero
+  is about 0.24 m/s^2 at 11.6 m/s, and its aero drag 0.38 m/s^2. In
+  corners the car and the model both lose about 0.9 m/s^2 to 1.0 m/s^2
+  more than in a straight line.
 
 The straight samples are few: 34 to 239 for the car and 17 to 52 for the
 model in each row.
