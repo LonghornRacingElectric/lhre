@@ -120,14 +120,27 @@ def _tire_part(car, derived, beams, tire):
             "pressureWheels": _wheels_section(car, derived, tire)}
 
 
-def car_part(jbeam, tire=None):
-    """The main part with the sections of a tire part merged in: the car as the game builds it with that tire."""
+def car_part(jbeam, tire=None, aero=None):
+    """The main part with the sections of a tire part and an aero part merged in: the car as the game builds it."""
     tire = tire or b.DEFAULT_TIRE
     main = dict(jbeam[VEHICLE])
     part = jbeam[TIRE_PARTS[tire]]
     main["beams"] = main["beams"] + part["beams"][len(BEAMS_HEADER):]
     main["pressureWheels"] = part["pressureWheels"]
+    balance = jbeam[AERO_PARTS[aero or b.DEFAULT_AERO]]
+    main["controller"] = main["controller"] + balance["controller"][1:]
+    main["lhr_orion_aero"] = balance["lhr_orion_aero"]
     return main
+
+
+def _aero_part(aero):
+    """An aero balance part: the aero controller with the per-node coefficients of one centre of pressure."""
+    return {"information": {"authors": "Longhorn Racing Electric", "name": AERO_PART_NAMES[aero["variant"]],
+                            "value": 0},
+            "slotType": AERO_SLOT,
+            "controller": [["fileName"], AERO_CONTROLLER],
+            "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
+                                     "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]})}
 
 
 def _hydros_section(beams):
@@ -162,8 +175,12 @@ WHEEL_HEADER = ["name", "hubGroup", "group", "node1:", "node2:", "nodeS", "nodeA
 
 TIRE_SLOT = f"{VEHICLE}_tires"
 TIRE_PARTS = {"air": f"{VEHICLE}_tires_air", "airless": f"{VEHICLE}_tires_airless"}
-TIRE_PART_NAMES = {"air": "Hoosier 16x7.5-10 (pressurized, 12 psi)", "airless": "Hoosier 16x7.5-10 (legacy airless)"}
+TIRE_PART_NAMES = {"air": "Hoosier 16x7.5-10 (pressurized, about 9 psi)", "airless": "Hoosier 16x7.5-10 (legacy airless)"}
 AIRLESS_CONFIG = "base_airless"
+AERO_SLOT = f"{VEHICLE}_aero_balance"
+AERO_PARTS = {"cfd": f"{VEHICLE}_aero_cfd", "yml": f"{VEHICLE}_aero_yml"}
+AERO_PART_NAMES = {"cfd": "Team CFD (59% front)", "yml": "vehicle.yml as read (CoP behind rear axle)"}
+AERO_CONTROLLER = ["lhr_orion/aero", {"name": "lhr_orion_aero"}]
 
 
 def wheel_options(derived, tire=None):
@@ -213,7 +230,7 @@ def wheel_options(derived, tire=None):
     }
     if tire == "air":
         # The airless keys keep their order. The side reinforcement rates come after them.
-        options.update({"pressurePSI": t["pressurePSI"] or b.TIRE_PRESSURE_PSI,
+        options.update({"pressurePSI": b.AIR_TIRE_SET_PSI,
                         "wheelSideBeamSpringExpansion": 261000 * stock * b.AIR_SIDE_EXPANSION_SCALE,
                         "dragCoef": b.AIR_TIRE_DRAG_COEF, **b.AIR_SIDE_REINF})
     return options
@@ -432,6 +449,7 @@ def _flexbodies(spec_path, meshes=None):
 def _slots(skin=False):
     # A default that names a missing part is an error in the game, so the skin is the default only when it is built.
     return [*cockpit.slots(), *sound.slots(), [TIRE_SLOT, TIRE_PARTS[b.DEFAULT_TIRE], "Tires"],
+            [AERO_SLOT, AERO_PARTS[b.DEFAULT_AERO], "Aero Balance"],
             [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
             [SIDE_WINGS_SLOT, "", "Side Wings"], [GOPRO_SLOT, "", "Roll Hoop Camera"]]
 
@@ -505,7 +523,6 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
     pt, pt_info = _powertrain(car, nodes, derived)
     derived["powertrain"] = pt_info
     derived["brakes"] = _brake_torques(car, derived)
-    aero = derived["aero"]
     cam_mounts = b.camera_mounts(nodes, beams, derived["carrier_nodes"])
     part = {
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion (generated from vehicle.yml)",
@@ -523,13 +540,12 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
             ["driver", *pos(b.CAMERA_POSITION), b.CAMERA_FOV, *cam_mounts, {"isInside": True}],
             *roll_hoop_camera(),
         ],
-        "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}],
+        # The aero controller comes from the aero balance part.
+        "controller": [["fileName"], ["vehicleController", {}],
                        *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else []),
                        [LOGGER_CONTROLLER, {"name": LOGGER_NAME}]],
         "lhr_orion_vcu": vcu_pedal_section(),
         LOGGER_NAME: LOGGER_SECTION,
-        "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
-                                 "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]}),
         "lhr_orion_chassis": {"chassisNodes:": list(derived["chassis_nodes"])},
         **pt,
         "nodes": _nodes_section(nodes),
@@ -542,7 +558,8 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         part["flexbodies"] = _flexbodies(mesh_spec)
     return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec),
             GOPRO_PART: _gopro_part(with_meshes),
-            **{TIRE_PARTS[t]: _tire_part(car, derived, beams, t) for t in b.TIRE_VARIANTS}}
+            **{TIRE_PARTS[t]: _tire_part(car, derived, beams, t) for t in b.TIRE_VARIANTS},
+            **{AERO_PARTS[v]: _aero_part({**derived["aero_variants"][v], "variant": v}) for v in b.AERO_VARIANTS}}
 
 
 def dumps(doc):

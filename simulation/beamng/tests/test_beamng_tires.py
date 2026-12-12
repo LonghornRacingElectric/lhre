@@ -11,8 +11,8 @@ from beamng.paths import VEHICLE
 JBEAM = f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"
 R10 = json.loads((Path(__file__).parent / "data" / "r10_airless_tire.json").read_text(encoding="utf-8"))
 # The pressure-wheel options that the air part changes or adds. The refit is in the README, Round 9 results.
-# The pressure is the same 12 psi in both parts, but the airless part has dragCoef 0, which turns it off.
-AIR_KEYS = {"wheelSideBeamSpringExpansion", "dragCoef", *b.AIR_SIDE_REINF}
+# The airless part keeps the 12 psi of r10, but its dragCoef 0 turns the pressure off.
+AIR_KEYS = {"pressurePSI", "wheelSideBeamSpringExpansion", "dragCoef", *b.AIR_SIDE_REINF}
 
 
 @pytest.fixture(scope="module")
@@ -48,9 +48,11 @@ def test_air_part_has_air_and_changes_only_the_air_keys(jbeam):
     assert air["enableTireSideReinfBeams"] is True and airless["enableTireSideReinfBeams"] is False
     # dragCoef 0 turns the tire pressure groups off in the game.
     assert airless["dragCoef"] == 0 and 0 < air["dragCoef"] <= 0.1
+    # The air part sets 9.75 psi, so the car holds the real car's 8.9 psi at rest. The .tir fit stays at 12 psi.
     tir = T.read_tir(b.TIRE_DIR / "16x7p5_10_12psi.tir")
-    assert air["pressurePSI"] == pytest.approx(tir["IP"] / T.PA_PER_PSI, abs=0.005)
-    assert air["pressurePSI"] == pytest.approx(12.0, abs=0.01)
+    assert air["pressurePSI"] == pytest.approx(9.75, abs=0.01)
+    assert tir["IP"] / T.PA_PER_PSI == pytest.approx(12.0, abs=0.01)
+    assert airless["pressurePSI"] == pytest.approx(12.0, abs=0.01)
     # The wheel rows (brakes, drive reaction) are the same for both parts.
     rows = [r for r in jbeam[jbeam_doc.TIRE_PARTS["air"]]["pressureWheels"] if isinstance(r, list)]
     assert rows == [r for r in R10["pressureWheels"] if isinstance(r, list)]

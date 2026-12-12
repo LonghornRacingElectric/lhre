@@ -506,12 +506,40 @@ def test_payload_box_stays_inside_the_frame(model, frame_model):
         assert half[1] < frame_y
 
 
-def test_aero_split_matches_boblib(model):
+def test_aero_split_of_the_yml_part_matches_boblib(model):
     # BobLib applies the map loads at aero_ref_m with positive My nose-down, clamped to the grid edge.
-    a = model.derived["aero"]
+    a = model.derived["aero_variants"]["yml"]
     assert a["front_axle_downforce"] == pytest.approx(-17.4, abs=0.5)
     assert a["rear_axle_downforce"] == pytest.approx(321.6, abs=0.5)
     assert a["centre_of_pressure_x"] == pytest.approx(-1.638, abs=0.005)
+
+
+def test_team_cfd_aero_puts_59_percent_on_the_front_axle_and_yml_is_the_default(model):
+    # The aero team's design binder puts the centre of pressure at 41% of the wheelbase at the clamped map cell.
+    cfd, yml = model.derived["aero_variants"]["cfd"], model.derived["aero_variants"]["yml"]
+    assert model.derived["aero"] is yml and b.DEFAULT_AERO == "yml"
+    lift = cfd["front_axle_downforce"] + cfd["rear_axle_downforce"]
+    assert cfd["front_axle_downforce"] / lift == pytest.approx(0.588, abs=0.005)
+    assert cfd["centre_of_pressure_x"] == pytest.approx(-0.638, abs=0.005)
+    # Only the balance changes: the same total downforce and drag, on the same nodes.
+    assert sum(cfd["lift_coef"]) == pytest.approx(sum(yml["lift_coef"]), rel=1e-9)
+    assert cfd["drag_coef"] == yml["drag_coef"] and cfd["nodes"] == yml["nodes"]
+
+
+def test_aero_slot_holds_both_balances_and_only_one_aero_controller(model):
+    jbeam = json.loads(model.files[JBEAM])
+    main = jbeam[VEHICLE]
+    assert [jbeam_doc.AERO_SLOT, jbeam_doc.AERO_PARTS["yml"], "Aero Balance"] in main["slots"]
+    assert "lhr_orion_aero" not in main and jbeam_doc.AERO_CONTROLLER not in main["controller"]
+    for v in b.AERO_VARIANTS:
+        part = jbeam[jbeam_doc.AERO_PARTS[v]]
+        assert part["slotType"] == jbeam_doc.AERO_SLOT
+        assert part["controller"] == [["fileName"], jbeam_doc.AERO_CONTROLLER]
+        a = model.derived["aero_variants"][v]
+        assert part["lhr_orion_aero"]["liftCoef"] == pytest.approx(a["lift_coef"], rel=1e-6)
+    merged = jbeam_doc.car_part(jbeam, aero="cfd")
+    assert merged["controller"].count(jbeam_doc.AERO_CONTROLLER) == 1
+    assert merged["lhr_orion_aero"] == jbeam[jbeam_doc.AERO_PARTS["cfd"]]["lhr_orion_aero"]
 
 
 def test_ackermann_matches_the_boblib_rack_kinematics(model):
@@ -1124,3 +1152,4 @@ def test_upright_drive_reaction_stays_available_for_comparison(monkeypatch):
         for r in doc["pressureWheels"][1:]:
             if isinstance(r, list):
                 assert "torqueArm:" not in r[-1]
+
