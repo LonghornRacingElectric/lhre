@@ -156,8 +156,10 @@ def _torsionbars(derived):
     rows = [["id1:", "id2:", "id3:", "id4:"]]
     for axle, (left, right) in (("front", ("fl", "fr")), ("rear", ("rl", "rr"))):
         k = derived["suspension"][axle]["arb_spring"]
+        # The tuning menu scales the front bar's spring. Its damping stays at the 1x value (see FRONT_ARB_VARIABLE).
+        spring = f"$={float(clean(k))!r}*{FRONT_ARB_VARIABLE}" if axle == "front" else k
         rows.append([f"lo_{left}", f"arb_{left}", f"arb_{right}", f"lo_{right}",
-                     clean({"spring": k, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
+                     clean({"spring": spring, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
                             "name": f"arb_{axle}"})])
     for d in derived["kingpin_dampers"]:
         rows.append([*d["ids"], clean({"spring": 0, "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
@@ -245,12 +247,20 @@ def grip_expression(value):
     return f"$={float(clean(value))!r}*{GRIP_VARIABLE}"
 
 
+# The tuning menu's front anti-roll bar scale. It multiplies the front bar's spring and not its damping. A bar at 2x
+# with 2x damping made the game reset the car: the light lower ball joint is at the limit of the step for damping.
+FRONT_ARB_VARIABLE = "$lhr_arb_front"
+
+
 def _variables():
     return [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
             [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.5, 1.2, "Tire grip scale",
              f"Scale on the tire friction. 100% is the raw TTC fit, the grip of the BobSim comparison. "
              f"{b.ROAD_GRIP_SCALE * 100:g}% is the team's road scale, which is unreviewed.",
-             {"minDis": 50, "maxDis": 120, "stepDis": 0.1}]]
+             {"minDis": 50, "maxDis": 120, "stepDis": 0.1}],
+            [FRONT_ARB_VARIABLE, "range", "", "Suspension", b.FRONT_ARB_SCALE, 1.0, 3.0, "Front anti-roll bar scale",
+             "Scale on the front anti-roll bar's rate. 100% is the vehicle.yml bar. The bar's damping does not change.",
+             {"minDis": 100, "maxDis": 300, "stepDis": 5}]]
 
 
 def _wheels_section(car, derived, tire=None):

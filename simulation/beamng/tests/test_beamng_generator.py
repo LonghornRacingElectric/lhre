@@ -949,6 +949,18 @@ def test_grip_is_a_tuning_variable_with_a_road_config(model, doc):
     assert json.loads(model.files[f"{base}/base.pc"])["vars"] == {}
 
 
+def test_front_anti_roll_bar_scales_its_spring_from_the_tuning_menu_and_keeps_its_damping(model, doc):
+    var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
+    arb = var[jbeam_doc.FRONT_ARB_VARIABLE]
+    assert arb["type"] == "range" and arb["default"] == b.FRONT_ARB_SCALE == 1.0 and (arb["min"], arb["max"]) == (1.0, 3.0)
+    bars = {o["name"]: o for _, o in _rows(doc["torsionbars"]) if o.get("name", "").startswith("arb_")}
+    front, rear = (model.derived["suspension"][a]["arb_spring"] for a in ("front", "rear"))
+    assert bars["arb_front"]["spring"] == f"$={float(jbeam_doc.clean(front))!r}*{jbeam_doc.FRONT_ARB_VARIABLE}"
+    # At 2x with 2x damping the game reset the car. The damping stays at the 1x value.
+    assert bars["arb_front"]["damp"] == pytest.approx(0.02 * front, rel=1e-6)
+    assert bars["arb_rear"]["spring"] == pytest.approx(rear, rel=1e-6)
+
+
 def test_main_part_has_the_cockpit_paint_and_side_wing_slots(doc):
     slots = {row[0]: row[1] for row in doc["slots"][1:]}
     assert slots["lhr_orion_cockpit"] == "lhr_orion_cockpit"

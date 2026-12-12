@@ -104,6 +104,8 @@ UPRIGHT_SHARE = {"front": {"uo": 0.15, "lo": 0.20, "to": 0.45, "ub": 0.20},
                  "rear": {"uo": 0.25, "lo": 0.25, "to": 0.25, "ub": 0.25}}
 ARB_LEVER_X = 0.25
 ARB_INSET_Y = 0.15
+# The default of the tuning menu's front anti-roll bar scale (jbeam_doc.FRONT_ARB_VARIABLE).
+FRONT_ARB_SCALE = 1.0
 WHEEL_TRAVEL = 0.045
 BUMP_STOP_FACTOR = 10.0
 # A rack has end stops. Without one, a front wheel pushed past the lock reached the point where the steering arm

@@ -270,7 +270,12 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   airless tires. See [Damper trim](#damper-trim) and
   [Pitch trim with air](#pitch-trim-with-air).
 - **Anti-roll bars.** A torsion bar between the lower ball joints gives the
-  `vehicle.yml` roll stiffness.
+  `vehicle.yml` roll stiffness. The tuning menu has a "Front anti-roll bar
+  scale" under Suspension, from 100% to 300%, 100% by default. It
+  multiplies the front bar's rate. The bar's damping stays at the 100%
+  value. A bar at 2 times with 2 times the damping made the game reset
+  the car, because the light lower ball joint is at the explicit step's
+  limit for damping. With the damping held, 2 and 3 times are stable.
 - **Steering.** The front tie rods are hydros. Full input gives a mean
   road-wheel angle of 0.55 rad, the lock in the autonomy vehicle file. The
   handwheel lock of 120.8 deg comes from the rack travel per turn. The
