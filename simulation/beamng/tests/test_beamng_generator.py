@@ -952,7 +952,7 @@ def test_tire_friction_follows_the_tir_lmuy():
     assert scaled["frictionCoef"] == pytest.approx(0.5 * base["frictionCoef"])
 
 
-def test_grip_is_a_tuning_variable_with_a_road_config(model, doc):
+def test_grip_is_a_tuning_variable(model, doc):
     header, row = doc["variables"][0], doc["variables"][1]
     var = dict(zip(header, row, strict=False))
     assert var["name"] == jbeam_doc.GRIP_VARIABLE and var["type"] == "range" and var["default"] == 1.0
@@ -961,12 +961,7 @@ def test_grip_is_a_tuning_variable_with_a_road_config(model, doc):
     t = model.derived["tire"]["front"]
     for key in jbeam_doc.GRIP_KEYS:
         assert friction[key] == f"$={float(jbeam_doc.clean(t[key]))!r}*{jbeam_doc.GRIP_VARIABLE}"
-    base = f"vehicles/{VEHICLE}"
-    road = json.loads(model.files[f"{base}/{jbeam_doc.ROAD_GRIP_CONFIG}.pc"])
-    assert road["vars"] == {jbeam_doc.GRIP_VARIABLE: b.ROAD_GRIP_SCALE} and b.ROAD_GRIP_SCALE == 0.623
-    info = json.loads(model.files[f"{base}/info_{jbeam_doc.ROAD_GRIP_CONFIG}.json"])
-    assert info["Configuration"] == "Road grip (0.623)" and "front-ackermann" in info["Description"]
-    assert json.loads(model.files[f"{base}/base.pc"])["vars"] == {}
+    assert json.loads(model.files[f"vehicles/{VEHICLE}/base.pc"])["vars"] == {}
 
 
 def test_front_anti_roll_bar_scales_its_spring_from_the_tuning_menu_and_keeps_its_damping(model, doc):

@@ -95,13 +95,12 @@ def test_gopro_is_a_visual_part_in_its_own_slot(model, doc):
     assert slots[jbeam_doc.GOPRO_SLOT][1:] == ["", "Roll Hoop Camera"]
 
 
-def test_comp_configs_have_no_gopro_and_drive_day_has_it(model):
+def test_comp_configs_have_no_gopro_and_drive_day_1208_has_it(model):
     base = f"vehicles/{VEHICLE}"
-    for name in ("base", jbeam_doc.ROAD_GRIP_CONFIG):
+    for name in ("base", jbeam_doc.REALISTIC_CONFIG):
         assert jbeam_doc.GOPRO_SLOT not in json.loads(model.files[f"{base}/{name}.pc"])["parts"]
-    drive = json.loads(model.files[f"{base}/{jbeam_doc.DRIVE_DAY_CONFIG}.pc"])
-    assert drive["parts"] == {jbeam_doc.GOPRO_SLOT: jbeam_doc.GOPRO_PART}
-    assert json.loads(model.files[f"{base}/info_{jbeam_doc.DRIVE_DAY_CONFIG}.json"])["Configuration"] == "Drive day"
+    drive = json.loads(model.files[f"{base}/{jbeam_doc.DRIVE_DAY_1208_CONFIG}.pc"])
+    assert drive["parts"][jbeam_doc.GOPRO_SLOT] == jbeam_doc.GOPRO_PART
 
 
 def test_no_meshes_build_gives_the_part_no_flexbody():
