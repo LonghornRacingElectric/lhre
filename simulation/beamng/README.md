@@ -1008,6 +1008,13 @@ median of 14.1 deg at a slide, and it spins once, at 12 m/s. The runs
 used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
 9 psi, rear split).
 
+These runs, and every other replay result in this README up to runs
+`t78_*`, used the old motor friction of 0.5 N m. Every config now has
+6 N m, which matches the car's coasting drag (see the coasting drag
+item in
+[Data questions for vehicle modeling](#data-questions-for-vehicle-modeling)).
+We did not run the replay again after that change.
+
 The balance is a share of the way from the `vehicle.yml` aero part to
 the team CFD part. A test build blended the lift of each force node, so
 the front axle gets -6%, 10%, 27%, 43% and 59% of the downforce. The
@@ -3814,7 +3821,7 @@ The gap comes from the motor limits. The model uses the VCU torque map of
 competition Orion (see [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml)):
 210 N m to 2400 rpm, then less. `vehicle.yml` gives 220 N m to 3470 rpm,
 where its 80 kW limit starts. The logged motor torque is the VCU map less
-the motor's 0.5 N m friction, within 0.05 N m. No battery, inverter or
+the motor's friction (then 0.5 N m), within 0.05 N m. No battery, inverter or
 pedal limit takes part. A diagnostic run gave the model the `vehicle.yml`
 motor instead:
 
