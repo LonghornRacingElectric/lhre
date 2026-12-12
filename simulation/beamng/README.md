@@ -1114,17 +1114,25 @@ spin. The path gaps are medians over all 15 windows.
 #### Game video for the replay viewer
 
 `python -m beamng.replay.capture` writes the game side of the replay
-viewer (`apps/telemetry/analysis/replay_viewer` on the viewer branch). For
-each window it:
+viewer (`apps/telemetry/analysis/replay_viewer` on the viewer branch). The
+default is a cold start on `smallgrid`, which has no barriers and is the
+level of the replay numbers. For each window it:
 
-1. Puts the COTA course of the drive day on Hirochi Raceway's drag block
-   with the course tool's placement (clearance 1 m), and spawns the cones.
-2. Maps the real GPS path to the level. It goes from metres east and
-   north to the course frame with the course YAML's `lhr_georeference`
-   block, then to the level with the placement. `replay/geo.py` holds the
-   transforms.
-3. Teleports the car to the real pose at the warm-up start and runs the
-   window with a start state, as `replay run` does.
+1. Puts the car at the level's home pose and runs the cold replay of
+   `python -m beamng.drive replay`: a straight run-up to the window's
+   speed, 1 s of settle at that speed, then the recorded inputs from the
+   window start. It takes no frames in the run-up.
+2. In the settle, 0.1 s before the window start, it pauses the game. It
+   takes the car's pose at the window start from its pose and velocity:
+   the settle holds a straight line at a constant speed. It then places the
+   course and the real path where the real car's start pose lies on that
+   pose (`start_placement`). The map goes from metres east and north to
+   the course frame with the course YAML's `lhr_georeference` block, then
+   to the level with the placement. `replay/geo.py` holds the transforms.
+3. Places the course with `course_place.place(..., teleport=False)`, so
+   the car stays where it is. The default `--cones visual` gives static
+   cones that the car drives through. The course extension counts a hit
+   when the car's footprint touches a cone.
 4. Steps the game at 100 frames per second. After each step it sets a
    static BeamNGpy camera to the `onboard.rollhoop` pose and takes a
    1280x720 frame with a 52 deg vertical field of view. The GE extension
@@ -1138,31 +1146,54 @@ each window it:
 6. Draws the real path on the ground, 0.02 m above the ground height
    under each point. It hides the path where the camera's annotation image
    shows a vehicle.
-7. Writes `<viewer>/video/<window>.game.mp4` (H.264) and
-   `<window>.game.camera.csv`, the camera pose and times of each video
-   frame. The encode runs at below-normal priority.
+7. Burns a label into a band along the bottom of each frame: "BeamNG
+   model replay, not real", the window, the clip time, the cones hit so
+   far, the config, the start, the brake mapping, the motor friction, the
+   level, the course and its cones, the mod's commit and the run date. It
+   reads the motor friction and the config name from the installed mod.
+   The file gets the same text as its title and comment.
+8. Writes `<viewer>/video/<window>.game.<tag>.mp4` (H.264) and
+   `<window>.game.<tag>.camera.csv`, the camera pose and times of each
+   video frame. The encode runs at below-normal priority.
+9. Adds to the run's JSON the map from the GPS to the level
+   (`lhr_level_map`) and a `capture` record: the course, the cones placed
+   and hit, the label, and how far the predicted start was off. The replay
+   viewer takes the model path through that map, so its map and the video
+   agree.
+10. Writes `<course>.cones.yaml` to the run folder, the course's cones as
+    an fssim file, for the viewer's `--course`.
 
 ```bash
 python -m beamng.replay.capture --viewer <viewer> --windows <folder> --runs <run folder> \
-    --frames <scratch folder> --warmup-s 0.5 --window w0174.62
+    --frames <scratch folder> --course <cone map file> --sessions d93 \
+    --tag r14_dd1208_cold_smallgrid --mod-commit <commit> --window w0174.62
 ```
 
-It needs a running BeamNG.tech with the mod and its meshes, and the viewer
-data must start at least the warm-up before each window (the viewer's
-`--lead-s`). The car's GPS antenna position is not known, so the tool puts
-the ref node on the GPS path.
+It needs a running BeamNG.tech with the mod and its meshes. The visual
+cones also need their shapes in the mod: run
+`python -m beamng.mesh cones --out <mod folder>`. The viewer data must
+exist before the capture. The car's GPS antenna position is not known, so
+the tool puts the ref node on the GPS path.
 
-A cold run-up does not fit a fixed course, so the capture uses the start
-state. On 2026-12-12 the session 93 videos used a 0.25 s open warm-up,
-the start state with the smallest path gap in the table above. BeamNG.tech
-took about 2.7 frames per second of wall time, or about 4 min for a
-window. In the w0174.62 test the frames matched the run's positions with
-an rms error under 0.001 m.
+The car's pose at the window start comes out within a few centimetres of
+the prediction. The settle shows in the step where it starts, so the
+window time of the placement is known to within half a step (5 ms). The
+run's JSON gives the error (`start_error_m`).
 
-The COTA course ends 4.6 m to 5.3 m from a concrete barrier at the edge
-of the drag block. In w0201.92 and w0162.04 the model was 5.6 m to 7.1 m
-off the real path by 3.5 s to 4.0 s and hit that barrier. The game then
-resets the car, so the run and its video end there.
+`--start state` is the earlier method. The car starts on the real path
+before the window with a start state and a warm-up, as `replay run` does,
+on a course that the tool places before the run (`--area`, or `--at` on a
+level with no areas).
+
+The first videos, on 2026-12-12, used `--start state` with a 0.25 s open
+warm-up on Hirochi Raceway's drag block, with physics cones and the old
+0.5 N m motor friction. The COTA course ends 4.6 m to 5.3 m from a
+concrete barrier at the edge of the drag block. In w0201.92 and w0162.04
+the model was 5.6 m to 7.1 m off the real path by 3.5 s to 4.0 s and hit
+that barrier. The game then reset the car, so the run and its video ended
+there. BeamNG.tech took about 2.7 frames per second of wall time, or
+about 4 min for a window. In the w0174.62 test the frames matched the
+run's positions with an rms error under 0.001 m.
 
 #### Session 93 on 2026-12-08
 

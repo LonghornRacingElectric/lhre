@@ -182,3 +182,172 @@ def test_compose_video_needs_a_frame_at_window_time_zero(tmp_path):
     with pytest.raises(ValueError, match="window time 0"):
         capture.compose_video([], np.arange(5) / 100 - 0.5, 1.0, tmp_path, np.zeros((2, 3)), tmp_path / "v.mp4", 52.0,
                               run_encoder=lambda cmd: None)
+
+
+GEOREF = {"origin_lat_deg": 30.1391189, "origin_lon_deg": -97.6345131, "x_axis_bearing_deg": 179.68}
+
+
+def test_start_placement_puts_the_real_start_pose_on_the_car():
+    from beamng.replay import geo
+
+    origin = {"lat": 30.1395, "lon": -97.6350}
+    pose = {"x": 0.0, "y": 0.0, "heading": 0.7}
+    for level_pose in ((12.0, -40.0, 1.9), (-300.5, 88.25, -2.8)):
+        placement = capture.start_placement(GEOREF, origin, pose, level_pose)
+        m = geo.LevelMap(GEOREF, placement)
+        x, y = m.from_enu(np.array([pose["x"]]), np.array([pose["y"]]), origin["lat"], origin["lon"])
+        assert (x[0], y[0]) == pytest.approx(level_pose[:2], abs=1e-6)
+        turn = float(m.heading(pose["heading"])) - level_pose[2]
+        assert math.atan2(math.sin(turn), math.cos(turn)) == pytest.approx(0.0, abs=1e-9)
+        # A point 10 m ahead of the real car lands 10 m ahead of the game car.
+        ax, ay = m.from_enu(np.array([10 * math.cos(0.7)]), np.array([10 * math.sin(0.7)]), origin["lat"],
+                            origin["lon"])
+        assert (ax[0], ay[0]) == pytest.approx((level_pose[0] + 10 * math.cos(level_pose[2]),
+                                                level_pose[1] + 10 * math.sin(level_pose[2])), abs=1e-4)
+    record = capture.level_map_record(GEOREF, placement)
+    assert record["georeference"] == GEOREF and record["placement"]["yaw"] == pytest.approx(placement.yaw)
+
+
+def test_predict_start_runs_straight_at_the_present_velocity():
+    state = capture.parse_car_state("10.0,5.0,0.0,1.0,0.0,12.5")
+    assert capture.predict_start(state, -0.1) == pytest.approx((10.0, 6.25, math.pi / 2))
+    with pytest.raises(ValueError, match="6 numbers"):
+        capture.parse_car_state("no vehicle")
+
+
+class FakeStatusBackend:
+    def __init__(self, statuses):
+        self.statuses = list(statuses)
+        self.steps = 0
+        self.sim_time_s = 0.0
+
+    def advance(self, seconds):
+        self.steps += 1
+        self.sim_time_s += seconds
+
+    def status(self, params):
+        return self.statuses[min(self.steps, len(self.statuses)) - 1]
+
+    def _ge(self, code):
+        assert code == capture.HITS_CODE
+        return str(self.steps // 50)
+
+
+def cold_capturer(statuses, placed):
+    params = {"id": "playback-w1", "settle_s": 1.0}
+    cap = capture.ColdCapturer(FakeStatusBackend(statuses), None, "unused", params, placed.append)
+    cap.frames_dir.rmdir()
+    cap.frame = lambda: cap.rows.append({"step": cap.backend.steps})
+    return cap
+
+
+def test_cold_capturer_places_the_course_just_before_the_window_and_films_from_there(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    stale = {"id": "playback-w1", "state": "done", "phase": "maneuver"}
+    running = {"id": "playback-w1", "state": "running", "phase": "approach"}
+    settle = dict(running, phase="settle")
+    placed = []
+    cap = cold_capturer([stale] * 3 + [running] * 400 + [settle] * 1000, placed)
+    for _ in range(600):
+        cap.step(0.01)
+    # The settle phase shows after step 404. Its window time is then -0.995 s, and the course goes down 90 steps later.
+    assert placed == [pytest.approx(-0.095)]
+    assert cap.placed_at["window_t_s"] == pytest.approx(-0.095)
+    assert cap.rows[0] == {"step": 494, "hits": 9} and len(cap.rows) == 600 - 493
+    assert capture.parse_hits("none") is None and capture.parse_hits("3") == 3
+
+
+def test_cold_capturer_stops_if_the_window_starts_or_the_run_ends_first(tmp_path, monkeypatch):
+    from beamng.drive.backend import DriveError
+
+    monkeypatch.chdir(tmp_path)
+    running = {"id": "playback-w1", "state": "running", "phase": "approach"}
+    cap = cold_capturer([running, dict(running, phase="maneuver")], [])
+    cap.step(0.01)
+    with pytest.raises(DriveError, match="before the course was placed"):
+        cap.step(0.01)
+    cap = cold_capturer([running, dict(running, state="failed", message="speed target not reached")], [])
+    cap.step(0.01)
+    with pytest.raises(DriveError, match="speed target not reached"):
+        cap.step(0.01)
+
+
+def test_cones_yaml_keeps_the_course_frame_and_the_georeference(tmp_path):
+    from beamng.course.layout import Cone, Course, Pose, load_course
+
+    course = Course("c_d93", "x", [Cone("blue", 1.0, 2.0), Cone("yellow", 3.0, -2.0), Cone("orange_large", 9.0, 0.5),
+                                   Cone("orange_small", 5.0, 0.0, lying=True, yaw=0.3)], Pose(-1.0, 0.5, 0.1, "front_wing"))
+    path = tmp_path / "c.yaml"
+    path.write_text(capture.cones_yaml(course, GEOREF), encoding="utf-8")
+    assert capture.load_georeference(path) == GEOREF
+    again = load_course(path)
+    assert sorted((c.kind, c.x, c.y) for c in again.cones) == sorted((c.kind, c.x, c.y) for c in course.cones)
+    assert (again.start.x, again.start.y, again.start.yaw) == (-1.0, 0.5, 0.1)
+
+
+def test_update_record_adds_keys_to_the_run_json(tmp_path):
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps({"maneuver": "replay-capture"}), encoding="utf-8")
+    capture.update_record(path, {"lhr_level_map": {"a": 1}})
+    assert json.loads(path.read_text(encoding="utf-8")) == {"maneuver": "replay-capture", "lhr_level_map": {"a": 1}}
+
+
+def label_args(**kw):
+    import types
+
+    return types.SimpleNamespace(**{"start": "cold", "follow": False, "warmup_s": 0.5, "cones": "physics",
+                                    "level": "smallgrid", "config": "drive_day_1208", **kw})
+
+
+def test_label_says_it_is_the_model_and_how_it_ran():
+    import types
+
+    meta = {"decel_per_psi": 0.0215, "regen": True, "constants": {"full_pedal_decel": 25.3}}
+    course = types.SimpleNamespace(name="cota_video_d93")
+    parts = capture.setup_parts(label_args(), meta, course, 6.0, "Drive day 12/08")
+    assert parts[0] == "Drive day 12/08 config (drive_day_1208)" and parts[1].startswith("cold start")
+    assert parts[2] == "brakes 0.0215 m/s^2 per psi over 25.3 m/s^2, regen through the brake"
+    assert parts[3:] == ["motor friction 6 N m", "level smallgrid", "course cota_video_d93, physics cones"]
+    visual = capture.setup_parts(label_args(cones="visual"), meta, course, 6.0, None)[-1]
+    assert visual == "course cota_video_d93, visual-only cones (no contact, hits from the car's footprint)"
+    parts = capture.setup_parts(label_args(start="state", warmup_s=0.25), dict(meta, regen=False), course, None, None)
+    assert parts[0] == "drive_day_1208 config (drive_day_1208)" and parts[1] == "start state, open warm-up of 0.25 s"
+    assert parts[2].endswith("no regen") and parts[3] == "motor friction unknown"
+    info = {"setup": ["a, b", "c"], "build": ["mod from lhre 0123abcd, run 2026-12-12"], "window": "w0174.62",
+            "clip_start_s": 174.62}
+    lines = capture.frame_label(info, 1.234)
+    assert lines[0] == "BeamNG model replay, not real. w0174.62, clip 175.85 s (window +1.23 s)"
+    assert capture.frame_label(info, 0.5, 2)[0].endswith("(window +0.50 s), cones hit 2")
+    assert lines[1:] == ["a, b", "c", "mod from lhre 0123abcd, run 2026-12-12"]
+    assert capture.label_text(info)[0] == "BeamNG model replay, not real. w0174.62"
+    assert capture.wrap_label(["aaa", "bb", "cccc"], len, 8) == ["aaa, bb", "cccc"]
+
+
+def test_mod_info_reads_the_installed_motor_friction_and_config_name():
+    code = capture.mod_info_code("drive_day_1208")
+    assert "vehicles/lhr_orion/lhr_orion.jbeam" in code and "mainMotor" in code
+    assert '"vehicles/lhr_orion/info_drive_day_1208.json"' in code and "Configuration" in code
+    assert capture.parse_mod_info("6.0|Drive day 12/08") == (6.0, "Drive day 12/08")
+    assert capture.parse_mod_info("nil|nil") == (None, None)
+
+
+def test_labeled_video_has_a_band_along_the_bottom_and_the_label_in_its_title(tmp_path):
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    rows = []
+    for k in range(30):
+        Image.new("RGB", (640, 360), (200, 200, 200)).save(frames / f"f_{k:05d}.png")
+        rows.append({"frame": k, "sim_time_s": 10 + k / 100, "pos": np.array([0.0, 0, 1]),
+                     "fwd": np.array([1.0, 0, 0]), "up": np.array([0.0, 0, 1]), "car": np.array([0.0, 0, 0])})
+    info = {"setup": ["Drive day 12/08 config"], "build": ["mod from lhre 0123abcd, run 2026-12-12"],
+            "window": "w1", "clip_start_s": 100.0}
+    calls = []
+    capture.compose_video(rows, np.arange(30) / 100 - 0.05, 0.2, frames, np.zeros((2, 3)),
+                          tmp_path / "w1.game.tag.mp4", 52.0, run_encoder=calls.append, label=info)
+    out = Image.open(frames / "out_00000.png")
+    assert out.getpixel((630, 10)) == (200, 200, 200)
+    assert max(out.getpixel((630, 355))) < 100
+    meta = [calls[0][i + 1] for i, a in enumerate(calls[0]) if a == "-metadata"]
+    assert meta == ["title=BeamNG model replay, not real. w1",
+                    "comment=Drive day 12/08 config. mod from lhre 0123abcd, run 2026-12-12"]
+    assert (tmp_path / "w1.game.tag.camera.csv").exists()

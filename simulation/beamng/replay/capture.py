@@ -1,9 +1,17 @@
 """Game video of a replay window from the roll hoop camera, for the replay viewer.
 
-python -m beamng.replay.capture puts the COTA course of the drive day on a level area, puts the car on the real path
-before the window, and replays the window with a start state (see game.py). It steps the game at 100 frames per
-second. After each step it sets a static BeamNGpy camera to the onboard.rollhoop pose, rigid on the chassis nodes
-with no smoothing, and takes a frame. Then it:
+python -m beamng.replay.capture replays a window and films it. It has two starts:
+
+- cold (the default): the cold replay of `python -m beamng.drive replay`. The car drives straight at the window's
+  speed, holds it for the settle time and then plays the recorded inputs. Just before the window start, with the game
+  paused, the tool puts the drive day's course and the real path where they line up with the car's pose at the
+  window start. The run's JSON keeps that map from the GPS to the level, so the replay viewer draws the model path
+  through the same map.
+- state: the car starts on the real path before the window, with a start state and a warm-up (see game.py), on a
+  course that the tool places before the run.
+
+It steps the game at 100 frames per second. After each step it sets a static BeamNGpy camera to the
+onboard.rollhoop pose, rigid on the chassis nodes with no smoothing, and takes a frame. Then it:
 
 - aligns the frames to window time with the run's own positions,
 - picks the frame nearest to each frame of a 59.94 fps video, with frame 0 at window time 0,
@@ -13,6 +21,7 @@ with no smoothing, and takes a frame. Then it:
 See the README, "Game video for the replay viewer".
 """
 import argparse
+import datetime
 import json
 import math
 import subprocess
@@ -37,6 +46,20 @@ PATH_LIFT_M = 0.02
 SETTLE_S = 0.4
 # Windows priority class for the encode: below normal, so other work on the PC keeps its share.
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+# A cold capture puts the course down this long before the window start, in s of window time, and takes frames from
+# then on. The car holds a straight line at a constant speed in the settle phase, so its pose at the window start
+# comes from its pose and velocity then.
+PLACE_LEAD_S = 0.1
+# The label along the bottom of each video frame: font size and padding in px, and the band's opacity (0 to 255).
+LABEL_FONT_PX = 15
+LABEL_PAD_PX = 6
+LABEL_BAND_ALPHA = 170
+# The course extension's hit count. A visual-only cone counts as hit when the car's footprint touches it.
+HITS_CODE = ("local e = extensions.lhr__orion_course if not e then return 'none' end "
+             "return tostring(jsonDecode(e.stats(false)).hits)")
+CAR_STATE_CODE = ("local v = be:getPlayerVehicle(0) if not v then return 'no vehicle' end "
+                  "local p, d, u = v:getPosition(), v:getDirectionVector(), v:getVelocity() "
+                  "return string.format('%.5f,%.5f,%.6f,%.6f,%.5f,%.5f', p.x, p.y, d.x, d.y, u.x, u.y)")
 
 
 def camera_rig():
@@ -160,10 +183,64 @@ def output_frames(window_t, t_end, fps=OUT_FPS):
     return out
 
 
-def ffmpeg_command(pattern, out_path, fps=OUT_FPS):
+def ffmpeg_command(pattern, out_path, fps=OUT_FPS, metadata=None):
+    tags = [a for k, v in (metadata or {}).items() for a in ("-metadata", f"{k}={v}")]
     return ["ffmpeg", "-y", "-loglevel", "error", "-framerate", f"{fps.numerator}/{fps.denominator}", "-i",
             str(pattern), "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", str(out_path)]
+            "-movflags", "+faststart", *tags, str(out_path)]
+
+
+def label_text(info):
+    """The parts of a video's label that do not change from frame to frame: what the run is and what made it.
+
+    info: window, setup (the config, start, brakes, motor friction, level and cones) and build (the mod commit and
+    the run date)."""
+    return [f"BeamNG model replay, not real. {info['window']}", *info["setup"], *info["build"]]
+
+
+def frame_label(info, window_t, hits=None):
+    """The label of one frame: the window, its clip time and window time and the cones hit so far, then the setup
+    and the build."""
+    clip = info["clip_start_s"] + window_t
+    first = f"BeamNG model replay, not real. {info['window']}, clip {clip:.2f} s (window {window_t:+.2f} s)"
+    if hits is not None:
+        first += f", cones hit {hits}"
+    return [first, *info["setup"], *info["build"]]
+
+
+def wrap_label(parts, measure, width_px):
+    """Joins label parts with commas into lines no wider than width_px, where it can. measure(text) gives the
+    width of a text in px."""
+    lines = []
+    for part in parts:
+        if lines and measure(lines[-1] + ", " + part) <= width_px:
+            lines[-1] += ", " + part
+        else:
+            lines.append(part)
+    return lines
+
+
+def label_font(px=LABEL_FONT_PX):
+    from PIL import ImageFont
+
+    return ImageFont.load_default(size=px)
+
+
+def draw_label(img, lines, font=None):
+    """Draws the lines in white on a dark band along the bottom of the image. Returns the image."""
+    from PIL import Image, ImageDraw
+
+    font = font or label_font()
+    line_h = round(font.size * 1.3)
+    band_h = len(lines) * line_h + 2 * LABEL_PAD_PX
+    base = img.convert("RGBA")
+    band = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(band)
+    d.rectangle((0, base.height - band_h, base.width, base.height), fill=(0, 0, 0, LABEL_BAND_ALPHA))
+    for i, line in enumerate(lines):
+        d.text((LABEL_PAD_PX, base.height - band_h + LABEL_PAD_PX + i * line_h), line, font=font,
+               fill=(255, 255, 255, 255))
+    return Image.alpha_composite(base, band).convert("RGB")
 
 
 def vehicle_mask(annotation, colours):
@@ -231,6 +308,135 @@ class Capturer:
             self.frame()
 
 
+class ColdCapturer(Capturer):
+    """A Capturer for a cold run. It takes no frames while the car speeds up. When the run's status first shows the
+    settle phase, it counts the steps to PLACE_LEAD_S before the window start. Then it calls place(window_t), with
+    the game paused, and takes a frame after every step from then on.
+
+    The settle phase starts inside the step that shows it, so its window time is -settle_s plus half a step, to
+    within half a step (5 ms)."""
+
+    def __init__(self, backend, camera, frames_dir, params, place, lead_s=PLACE_LEAD_S, **kwargs):
+        super().__init__(backend, camera, frames_dir, **kwargs)
+        self.params = params
+        self.place = place
+        self.settle_s = float(params.get("settle_s") or 0.0)
+        self.lead_s = lead_s
+        self.running = False
+        self.countdown = None
+        self.window_t = None
+        self.placed_at = None
+
+    def step(self, seconds):
+        for _ in range(max(1, round(seconds * STEP_HZ))):
+            self.backend.advance(1.0 / STEP_HZ)
+            if self.placed_at is None:
+                self._wait()
+            if self.placed_at is not None:
+                self.frame()
+                self.rows[-1]["hits"] = parse_hits(self.backend._ge(HITS_CODE))
+
+    def _wait(self):
+        from beamng.drive.backend import DriveError
+
+        if self.countdown is None:
+            status = self.backend.status(self.params) or {}
+            if status.get("id") != self.params["id"]:
+                return
+            if status.get("state") != "running":
+                # A status from an earlier run of this window, or the end of this one.
+                if self.running:
+                    raise DriveError(f"{self.params['id']}: the run ended before the course was placed: "
+                                     f"{status.get('message', '')}")
+                return
+            self.running = True
+            if status.get("phase") == "maneuver":
+                raise DriveError(f"{self.params['id']}: the window started before the course was placed")
+            if status.get("phase") != "settle":
+                return
+            self.window_t = -self.settle_s + 0.5 / STEP_HZ
+            self.countdown = max(0, round((self.settle_s - 0.5 / STEP_HZ - self.lead_s) * STEP_HZ))
+        else:
+            self.countdown -= 1
+            self.window_t += 1.0 / STEP_HZ
+        if self.countdown <= 0:
+            self.place(self.window_t)
+            self.placed_at = {"window_t_s": self.window_t, "sim_time_s": self.backend.sim_time_s}
+
+
+def parse_hits(text):
+    """HITS_CODE's answer: the cones hit so far, or None without a course."""
+    return int(text) if text.strip().isdigit() else None
+
+
+def parse_car_state(text):
+    """CAR_STATE_CODE's answer: the ref node's x and y, the forward direction's x and y, and the velocity's x and y."""
+    parts = text.split(",")
+    if len(parts) != 6:
+        raise ValueError(f"expected 6 numbers for the car state, got {text[:80]!r}")
+    return [float(x) for x in parts]
+
+
+def predict_start(state, window_t):
+    """The car's level pose (x, y, yaw) at window time 0 from its state at window_t (< 0), on a straight line at a
+    constant velocity, as in the settle phase."""
+    x, y, dx, dy, vx, vy = state
+    ahead = -float(window_t)
+    return x + vx * ahead, y + vy * ahead, math.atan2(dy, dx)
+
+
+def start_placement(georef, origin, pose, level_pose):
+    """The course tool's placement that puts the real car at the window start on level_pose.
+
+    origin: the viewer data's origin, {"lat", "lon"}. pose: the viewer data's start_pose, with x and y in m east and
+    north of the origin and the heading in rad, counterclockwise from east. level_pose: (x, y, yaw) in the level.
+    geo.LevelMap(georef, placement) then maps the real start pose onto level_pose."""
+    from beamng.course.areas import Placement
+    from beamng.replay import geo
+
+    lat, lon = geo.latlon(pose["x"], pose["y"], origin["lat"], origin["lon"])
+    e, n = geo.enu(lat, lon, georef["origin_lat_deg"], georef["origin_lon_deg"])
+    cx, cy = (float(v) for v in geo.enu_to_course(e, n, georef["x_axis_bearing_deg"]))
+    yaw = float(level_pose[2]) - (float(pose["heading"]) - geo.x_axis_heading(georef["x_axis_bearing_deg"]))
+    yaw = math.atan2(math.sin(yaw), math.cos(yaw))
+    c, s = math.cos(yaw), math.sin(yaw)
+    return Placement(float(level_pose[0]) - (c * cx - s * cy), float(level_pose[1]) - (s * cx + c * cy), yaw,
+                     math.nan, True, 0)
+
+
+def level_map_record(georef, placement):
+    """The map from the GPS to the level, for a run's JSON: the georeference and the placement."""
+    return {"georeference": {k: float(georef[k]) for k in ("origin_lat_deg", "origin_lon_deg", "x_axis_bearing_deg")},
+            "placement": {"x": round(placement.x, 6), "y": round(placement.y, 6), "yaw": round(placement.yaw, 9)}}
+
+
+def cones_yaml(course, georef):
+    """An fssim course YAML of the course's cones in its course frame, with the georeference, for the replay
+    viewer's --course."""
+    import yaml
+
+    from beamng.course.layout import FSSIM_KEYS
+
+    out = {"note": f"The cones of {course.name}, written by python -m beamng.replay.capture.",
+           "lhr_georeference": {k: float(georef[k]) for k in ("origin_lat_deg", "origin_lon_deg",
+                                                              "x_axis_bearing_deg")}}
+    for key, kind in FSSIM_KEYS.items():
+        pts = [[round(c.x, 3), round(c.y, 3)] for c in course.cones if c.kind == kind]
+        if pts:
+            out[key] = pts
+    s = course.start
+    out["starting_pose_front_wing"] = [round(s.x, 3), round(s.y, 3), round(s.yaw, 6)]
+    return yaml.safe_dump(out, sort_keys=False)
+
+
+def update_record(json_path, extra):
+    """Adds keys to a run's JSON."""
+    path = Path(json_path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record.update(extra)
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 def camera_csv_rows(rows, picks, window_t):
     lines = ["video_frame,window_time_s,sim_time_s,cam_x,cam_y,cam_z,fwd_x,fwd_y,fwd_z,up_x,up_y,up_z,"
              "car_x,car_y,car_z"]
@@ -242,9 +448,14 @@ def camera_csv_rows(rows, picks, window_t):
 
 
 def compose_video(rows, window_t, t_end, frames_dir, path_xyz, out_mp4, fov_deg, vehicle_colours=(),
-                  run_encoder=None):
-    """Draws the path on the picked frames and encodes them. Returns the picked frame indices."""
+                  run_encoder=None, label=None):
+    """Draws the path on the picked frames and encodes them. Returns the picked frame indices.
+
+    label: the label info (see label_text). Each frame gets it along the bottom, and the file gets it as its title
+    and comment."""
     from PIL import Image
+
+    font = label_font() if label else None
 
     frames_dir = Path(frames_dir)
     picks = output_frames(window_t, t_end)
@@ -258,10 +469,17 @@ def compose_video(rows, window_t, t_end, frames_dir, path_xyz, out_mp4, fov_deg,
         if vehicle_colours and ann.exists():
             mask = vehicle_mask(np.asarray(Image.open(ann).convert("RGB")), vehicle_colours)
         u, v, _, ahead = project(path_xyz, r["pos"], r["fwd"], r["up"], img.width, img.height, fov_deg)
-        draw_path(img, u, v, visible(u, v, ahead, mask, img.width, img.height)).save(frames_dir / f"out_{j:05d}.png")
+        img = draw_path(img, u, v, visible(u, v, ahead, mask, img.width, img.height))
+        if label:
+            img = draw_label(img, frame_label(label, float(window_t[k]), r.get("hits")), font)
+        img.save(frames_dir / f"out_{j:05d}.png")
     out_mp4 = Path(out_mp4)
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ffmpeg_command(frames_dir / "out_%05d.png", out_mp4)
+    metadata = None
+    if label:
+        text = label_text(label)
+        metadata = {"title": text[0], "comment": ". ".join(text[1:])}
+    cmd = ffmpeg_command(frames_dir / "out_%05d.png", out_mp4, metadata=metadata)
     (run_encoder or _encode)(cmd)
     camera_csv = out_mp4.with_name(out_mp4.name.removesuffix(".mp4") + ".camera.csv")
     camera_csv.write_text(camera_csv_rows(rows, picks, window_t), encoding="utf-8", newline="\n")
@@ -325,30 +543,131 @@ def parse_args(argv):
     p.add_argument("--viewer", type=Path, required=True, help="the replay viewer folder (data/ and video/)")
     p.add_argument("--windows", type=Path, required=True, help="the prepare output folder (inputs and reference)")
     p.add_argument("--window", action="append", default=[], help="a window name. Repeat it. Default: all")
+    p.add_argument("--start", choices=("cold", "state"), default="cold",
+                   help="cold: the cold replay, with the course put on the car's pose at the window start (default). "
+                        "state: a start state and a warm-up on a course placed before the run")
     p.add_argument("--course", type=Path,
-                   default=paths.BEAMNG / "course" / "data" / "cota_lot_e_2026_12_08.yaml")
-    p.add_argument("--level", default="hirochi_raceway")
-    p.add_argument("--area", default="drag_block")
+                   default=paths.BEAMNG / "course" / "data" / "cota_lot_e_2026_12_08.yaml",
+                   help="a course YAML with an lhr_georeference block, such as a cone map file")
+    p.add_argument("--sessions", type=lambda v: [s for s in v.split(",") if s],
+                   help="cone map files only: keep the cones that these drive sessions saw, such as d93")
+    p.add_argument("--cones", choices=("visual", "physics", "none"), default="visual",
+                   help="visual: static cones that the car drives through, with hits from its footprint (default). "
+                        "physics: light vehicles. none: the real path only")
+    p.add_argument("--level", default="smallgrid")
+    p.add_argument("--area", help="--start state: a named area of the level to fit the course in")
+    p.add_argument("--at", nargs=2, type=float, default=(0.0, 0.0), metavar=("X", "Y"),
+                   help="--start state without --area: the level position of the course origin")
+    p.add_argument("--z", type=float, default=0.0, help="without --area: the ground height of the level, in m")
     p.add_argument("--clearance", type=float, default=1.0)
     p.add_argument("--config", default="drive_day_1208")
-    p.add_argument("--warmup-s", type=float, default=0.5)
-    p.add_argument("--follow", action="store_true", help="a lead-in on the real path instead of an open warm-up")
+    p.add_argument("--warmup-s", type=float, default=0.5, help="--start state: the warm-up before the window")
+    p.add_argument("--follow", action="store_true",
+                   help="--start state: a lead-in on the real path instead of an open warm-up")
     p.add_argument("--runs", type=Path, required=True, help="folder for each run's CSV and JSON")
     p.add_argument("--frames", type=Path, required=True, help="scratch folder for the frames")
-    p.add_argument("--no-cones", action="store_true")
+    p.add_argument("--tag", help="the video name is <window>.game.<tag>.mp4. Default: <config>_<start>_<level>")
+    p.add_argument("--mod-commit", default="not given", help="the lhre commit that the installed mod came from")
+    p.add_argument("--date", help="the run date for the label. Default: today")
     p.add_argument("--port", type=int)
     return p.parse_args(argv)
 
 
-def capture_window(backend, bng, args, rig, georef, placement, area, reference, constants, window, vehicle_colours,
-                   stdout):
-    from beamng.course import place as course_place
+def mod_info_code(config):
+    """Reads the installed mod's motor friction and the config's name, for the label."""
+    return ("local j = jsonReadFile('vehicles/lhr_orion/lhr_orion.jbeam') "
+            "local m = j and j.lhr_orion and j.lhr_orion.mainMotor "
+            f"local i = jsonReadFile({json.dumps(f'vehicles/lhr_orion/info_{config}.json')}) "
+            "return tostring(m and m.friction) .. '|' .. tostring(i and i.Configuration)")
+
+
+def parse_mod_info(text):
+    """mod_info_code's answer: the motor friction in N m (None if the mod has none) and the config name."""
+    friction, _, name = text.partition("|")
+    try:
+        value = float(friction)
+    except ValueError:
+        value = None
+    return value, (name if name and name != "nil" else None)
+
+
+def setup_parts(args, meta, course, friction_nm, config_name):
+    """The label parts that say how the model ran."""
+    if args.start == "cold":
+        start = "cold start (straight run-up, then the inputs from the window start)"
+    else:
+        start = f"start state, {'lead-in' if args.follow else 'open warm-up'} of {args.warmup_s:g} s"
+    brakes = (f"brakes {meta['decel_per_psi']:g} m/s^2 per psi over {meta['constants']['full_pedal_decel']:g} m/s^2"
+              f"{', regen through the brake' if meta.get('regen') else ', no regen'}")
+    friction = "motor friction unknown" if friction_nm is None else f"motor friction {friction_nm:g} N m"
+    cones = {"visual": "visual-only cones (no contact, hits from the car's footprint)", "physics": "physics cones",
+             "none": "no cones"}[args.cones]
+    # A course name ends in its sessions when --sessions picks them.
+    return [f"{config_name or args.config} config ({args.config})", start, brakes, friction, f"level {args.level}",
+            f"course {course.name}, {cones}"]
+
+
+def make_camera(backend, bng, rig, name, annotations):
+    """The static BeamNGpy camera, at the roll hoop camera's present pose."""
+    from beamng.drive.backend import DriveError
+
+    setup = backend._ge(replaycam_setup_code(rig))
+    if not setup.startswith("ok"):
+        raise DriveError(f"replaycam setup: {setup}")
+    from beamngpy.sensors import Camera
+
+    pose = parse_pose(backend._ge(POSE_CODE))
+    return Camera(f"lhr_replaycam_{name}", bng, None, requested_update_time=-1.0,
+                  pos=tuple(pose["pos"]), dir=tuple(pose["fwd"]), up=tuple(pose["up"]),
+                  resolution=(WIDTH, HEIGHT), field_of_view_y=rig["fov_deg"], near_far_planes=(0.05, 1000.0),
+                  is_render_annotations=annotations, is_render_depth=False, is_static=True, is_dir_world_space=True)
+
+
+def run_filmed(backend, run, args, cap, sidecar, stdout):
+    """Runs the window with the capturer as the runner's sleep. Returns the run's CSV path. A run that spins the car
+    still has its CSV."""
     from beamng.drive.backend import DriveError, run_maneuver
+
+    try:
+        try:
+            return run_maneuver(backend, run.params, args.runs, sidecar, poll_s=1.0 / STEP_HZ, sleep=cap.step)
+        except DriveError as err:
+            stdout.write(f"{run.id}: {err}\n")
+            return args.runs / f"{run.id}.csv"
+    finally:
+        cap.camera.remove()
+
+
+def film(backend, args, rig, plan, cap, csv_path, probe_z, vehicle_colours, name, stdout, label=None):
+    """Aligns the frames to the run, draws the real path and writes the video. Returns the frame count, the
+    alignment and the window time of each frame."""
+    from beamng.replay import game
+
+    model = game.read_columns(csv_path)
+    frame_t = np.array([r["sim_time_s"] for r in cap.rows])
+    frame_xy = np.array([r["car"][:2] for r in cap.rows])
+    offset, rms = align_offset(frame_t, frame_xy, model["t_s"], np.c_[model["x_m"], model["y_m"]])
+    window_t = frame_t - offset
+    px, py = densify(np.r_[plan["context_x"]], np.r_[plan["context_y"]])
+    pz = ground_heights(backend, px, py, probe_z) + PATH_LIFT_M
+    keep = ~np.isnan(pz)
+    out = args.viewer / "video" / f"{name}.game.{args.tag}.mp4"
+    picks = compose_video(cap.rows, window_t, min(plan["end_s"], float(window_t[-1])), args.frames / name,
+                          np.c_[px[keep], py[keep], pz[keep]], out, rig["fov_deg"], vehicle_colours, label=label)
+    stdout.write(f"{name}: {len(picks)} video frames, offset rms {rms:.3f} m, {out}\n")
+    return {"frames": len(picks), "align_rms_m": rms, "offset_s": offset, "model": model, "video": out.name}
+
+
+def capture_window(backend, bng, args, rig, georef, placement, z, reference, constants, window, vehicle_colours,
+                   stdout, label=None):
+    """--start state: the car starts on the real path warmup_s before the window, on the placed course."""
+    from beamng.course import place as course_place
+    from beamng.drive.backend import DriveError
     from beamng.replay import game
 
     plan = window_plan(args.viewer / "data" / f"{window['name']}.json", georef, placement, args.warmup_s)
     x, y, yaw = plan["start"]
-    answer = backend._ge(course_place.teleport_code(x, y, yaw, area.z_m + 3.0))
+    answer = backend._ge(course_place.teleport_code(x, y, yaw, z + 3.0))
     if not answer.startswith("ok"):
         raise DriveError(f"{window['name']}: teleport failed: {answer}")
     backend.advance(SETTLE_S)
@@ -362,43 +681,92 @@ def capture_window(backend, bng, args, rig, georef, placement, area, reference, 
         backend.upload(run.params["lead_in"]["csv"], game.reference_csv(
             plan["t"][k], plan["x"][k], plan["y"][k], plan["heading"][k],
             np.interp(window["start"] + plan["t"][k], reference["t_s"], reference["speed_mps"])))
-    setup = backend._ge(replaycam_setup_code(rig))
-    if not setup.startswith("ok"):
-        raise DriveError(f"replaycam setup: {setup}")
-    from beamngpy.sensors import Camera
+    camera = make_camera(backend, bng, rig, window["name"], bool(vehicle_colours))
+    cap = Capturer(backend, camera, args.frames / window["name"])
+    sidecar = {"maneuver": "replay-capture", "level": args.level, "model": "lhr_orion", "config": args.config,
+               "source": dict(run.source, start="state", warmup_s=args.warmup_s, follow=args.follow)}
+    csv_path = run_filmed(backend, run, args, cap, sidecar, stdout)
+    result = film(backend, args, rig, plan, cap, csv_path, z + 3.0, vehicle_colours, window["name"], stdout,
+                  window_label(label, window))
+    update_record(args.runs / f"{run.id}.json", {"lhr_level_map": level_map_record(georef, placement),
+                                                 "capture": {"start": "state", "video": result["video"],
+                                                             "label": label_text(window_label(label, window))}})
+    return {"frames": result["frames"], "align_rms_m": result["align_rms_m"]}
 
-    pose = parse_pose(backend._ge(POSE_CODE))
-    camera = Camera(f"lhr_replaycam_{window['name']}", bng, None, requested_update_time=-1.0,
-                    pos=tuple(pose["pos"]), dir=tuple(pose["fwd"]), up=tuple(pose["up"]),
-                    resolution=(WIDTH, HEIGHT), field_of_view_y=rig["fov_deg"], near_far_planes=(0.05, 1000.0),
-                    is_render_annotations=bool(vehicle_colours), is_render_depth=False, is_static=True,
-                    is_dir_world_space=True)
-    frames = args.frames / window["name"]
-    cap = Capturer(backend, camera, frames)
-    try:
-        sidecar = {"maneuver": "replay-capture", "level": args.level, "model": "lhr_orion", "config": args.config,
-                   "source": dict(run.source, warmup_s=args.warmup_s, follow=args.follow)}
-        try:
-            csv_path = run_maneuver(backend, run.params, args.runs, sidecar, poll_s=1.0 / STEP_HZ, sleep=cap.step)
-        except DriveError as err:
-            stdout.write(f"{window['name']}: {err}\n")
-            csv_path = args.runs / f"{run.id}.csv"
-    finally:
-        camera.remove()
-    model = game.read_columns(csv_path)
-    frame_t = np.array([r["sim_time_s"] for r in cap.rows])
-    frame_xy = np.array([r["car"][:2] for r in cap.rows])
-    offset, rms = align_offset(frame_t, frame_xy, model["t_s"], np.c_[model["x_m"], model["y_m"]])
-    window_t = frame_t - offset
-    px, py = densify(np.r_[plan["context_x"]], np.r_[plan["context_y"]])
-    pz = ground_heights(backend, px, py, area.z_m + 3.0) + PATH_LIFT_M
-    keep = ~np.isnan(pz)
-    picks = compose_video(cap.rows, window_t, min(plan["end_s"], float(window_t[-1])), frames,
-                          np.c_[px[keep], py[keep], pz[keep]],
-                          args.viewer / "video" / f"{window['name']}.game.mp4", rig["fov_deg"], vehicle_colours)
-    stdout.write(f"{window['name']}: {len(picks)} video frames, offset rms {rms:.3f} m, "
-                 f"{args.viewer / 'video' / (window['name'] + '.game.mp4')}\n")
-    return {"frames": len(picks), "align_rms_m": rms}
+
+def place_course(backend, course, placement, z, mode, teleport=False):
+    """Clears the last course and places this one, with the cones of mode. Without teleport the car stays where it
+    is, so a paused run can get its course on the way."""
+    from beamng.course import place as course_place
+
+    return course_place.place(backend, course, placement, z, cones=mode != "none", visual=mode == "visual",
+                              teleport=teleport)
+
+
+def model_start(model):
+    """The run's level pose at its first row from window time 0: x, y and yaw."""
+    k = int(np.argmax(np.asarray(model["t_s"], float) >= 0.0))
+    return float(model["x_m"][k]), float(model["y_m"][k]), float(model["heading_rad"][k])
+
+
+def capture_cold_window(backend, bng, args, rig, georef, course, window, vehicle_colours, stdout, label=None):
+    """--start cold: the cold replay. The course and the real path go down on the car's pose at the window start."""
+    from beamng.course import place as course_place
+    from beamng.drive import maneuvers
+    from beamng.drive.backend import DriveError
+
+    data_path = args.viewer / "data" / f"{window['name']}.json"
+    viewer = json.loads(data_path.read_text(encoding="utf-8"))
+    log = (args.windows / f"{window['name']}.log.csv").read_text(encoding="utf-8")
+    inputs, speed = maneuvers.playback_inputs(log, window["start"], window["end"])
+    run = maneuvers.playback(window["name"], window["start"], window["end"], speed)
+    backend.prepare(args.level, "lhr_orion", args.config)
+    backend._ge(course_place.clear_code())
+    backend.upload(run.params["playback"]["csv"], inputs)
+    placed = {}
+
+    def place(window_t):
+        car = parse_car_state(backend._ge(CAR_STATE_CODE))
+        start = predict_start(car, window_t)
+        placement = start_placement(georef, viewer["origin"], viewer["start_pose"], start)
+        placed.update(placement=placement, start=start, car=car,
+                      cones=place_course(backend, course, placement, args.z, args.cones))
+
+    camera = make_camera(backend, bng, rig, window["name"], bool(vehicle_colours))
+    cap = ColdCapturer(backend, camera, args.frames / window["name"], run.params, place)
+    sidecar = {"maneuver": "replay-capture", "level": args.level, "model": "lhr_orion", "config": args.config,
+               "source": dict(run.source, start="cold")}
+    csv_path = run_filmed(backend, run, args, cap, sidecar, stdout)
+    if "placement" not in placed:
+        raise DriveError(f"{window['name']}: the run ended before the course was placed")
+    plan = window_plan(data_path, georef, placed["placement"], 0.0)
+    result = film(backend, args, rig, plan, cap, csv_path, args.z + 3.0, vehicle_colours, window["name"], stdout,
+                  window_label(label, window))
+    # The exact window time of the placement, from the frame alignment, and how far the predicted start was off.
+    exact_t = cap.placed_at["sim_time_s"] - result["offset_s"]
+    hits = parse_hits(backend._ge(HITS_CODE))
+    x0, y0, h0 = model_start(result["model"])
+    px, py, ph = placed["start"]
+    err_m = math.hypot(x0 - px, y0 - py)
+    err_deg = math.degrees(math.atan2(math.sin(h0 - ph), math.cos(h0 - ph)))
+    update_record(args.runs / f"{run.id}.json", {
+        "lhr_level_map": level_map_record(georef, placed["placement"]),
+        "capture": {"start": "cold", "course": str(args.course), "course_name": course.name,
+                    "sessions": args.sessions, "cones": args.cones, "cones_placed": placed["cones"]["cones"],
+                    "cones_missed": placed["cones"]["missed"], "cones_hit": hits, "placed_window_t_s": round(cap.placed_at["window_t_s"], 4),
+                    "placed_window_t_exact_s": round(exact_t, 4), "predicted_start": [round(v, 4) for v in placed["start"]],
+                    "start_error_m": round(err_m, 4), "start_heading_error_deg": round(err_deg, 3),
+                    "align_rms_m": round(result["align_rms_m"], 4), "video_frames": result["frames"],
+                    "video": result["video"], "label": label_text(window_label(label, window))}})
+    stdout.write(f"{window['name']}: start {err_m:.3f} m and {err_deg:.2f} deg from the placed course, "
+                 f"{hits} cones hit\n")
+    return {"frames": result["frames"], "align_rms_m": result["align_rms_m"], "start_error_m": err_m,
+            "cones_hit": hits}
+
+
+def window_label(label, window):
+    """The label info of one window: the run's label parts plus the window's name and clip start."""
+    return dict(label, window=window["name"], clip_start_s=float(window["start"])) if label else None
 
 
 def main(argv=None, stdout=None):
@@ -412,21 +780,37 @@ def main(argv=None, stdout=None):
     args = parse_args(argv)
     rig = camera_rig()
     georef = load_georeference(args.course)
-    course = load_course(args.course)
-    area = course_areas.get_area(args.level, args.area)
-    points = course_areas.course_points(course, course_place.start_points(course.start))
-    placement = course_areas.fit(points, area, args.clearance, None)
+    course = load_course(args.course, args.sessions)
     meta = json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))
     reference = game.read_columns(args.windows / "reference.csv")
     windows = [w for w in meta["windows"] if not args.window or w["name"] in args.window]
+    args.runs.mkdir(parents=True, exist_ok=True)
+    # The viewer draws the same cones with --course.
+    (args.runs / f"{course.name}.cones.yaml").write_text(cones_yaml(course, georef), encoding="utf-8", newline="\n")
+    args.tag = args.tag or f"{args.config}_{args.start}_{args.level}"
+    date = args.date or datetime.date.today().isoformat()
     backend = BeamngpyBackend.open(**({"port": args.port} if args.port else {}), launch=False)
     try:
         backend.prepare(args.level, "lhr_orion", args.config)
-        course_place.place(backend, course, placement, area.z_m, cones=not args.no_cones)
         colours = vehicle_colours(backend._call(backend.bng.camera.get_annotations))
+        friction, config_name = parse_mod_info(backend._ge(mod_info_code(args.config)))
+        label = {"setup": wrap_label(setup_parts(args, meta, course, friction, config_name),
+                                     label_font().getlength, WIDTH - 2 * LABEL_PAD_PX),
+                 "build": [f"mod from lhre {args.mod_commit}, run {date}"]}
+        if args.start == "cold":
+            for w in windows:
+                capture_cold_window(backend, backend.bng, args, rig, georef, course, w, colours, stdout, label)
+            return 0
+        if args.area:
+            area = course_areas.get_area(args.level, args.area)
+            points = course_areas.course_points(course, course_place.start_points(course.start))
+            placement, z = course_areas.fit(points, area, args.clearance, None), area.z_m
+        else:
+            placement, z = course_areas.Placement(*args.at, 0.0, math.nan, True, 0), args.z
+        place_course(backend, course, placement, z, args.cones, teleport=True)
         for w in windows:
-            capture_window(backend, backend.bng, args, rig, georef, placement, area, reference, meta["constants"], w,
-                           colours, stdout)
+            capture_window(backend, backend.bng, args, rig, georef, placement, z, reference, meta["constants"], w,
+                           colours, stdout, label)
     except (DriveError, ValueError) as err:
         sys.stderr.write(f"python -m beamng.replay.capture: {err}\n")
         return 1
