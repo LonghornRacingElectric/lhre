@@ -342,8 +342,8 @@ def fake_beamngpy_module(tech=None, open_error=None):
     module.logging = types.SimpleNamespace(BNGError=FakeBngError, BNGValueError=ValueError,
                                            BNGDisconnectedError=ConnectionError)
 
-    def beamngpy(host, port, home=None, user=None):
-        module.built.append({"host": host, "port": port, "home": home, "user": user})
+    def beamngpy(host, port, home=None, user=None, **flags):
+        module.built.append({"host": host, "port": port, "home": home, "user": user, **flags})
         game = tech or FakeTech()
 
         def open_(launch=True):
@@ -640,7 +640,19 @@ def test_cli_opens_the_tech_backend_with_its_flags(monkeypatch):
     args = cli.parse_args(["accel-0-60", "--backend", "beamngpy", "--user", "D:/u", "--no-launch",
                            "--steps-per-second", "200"])
     assert cli.make_backend(args) == "backend"
-    assert seen == {"port": 25252, "home": None, "user": "D:/u", "launch": False, "steps_per_second": 200}
+    assert seen == {"port": 25252, "home": None, "user": "D:/u", "launch": False, "steps_per_second": 200,
+                    "nogpu": False}
+    args = cli.parse_args(["accel-0-60", "--backend", "beamngpy", "--no-gpu"])
+    cli.make_backend(args)
+    assert seen["nogpu"] is True
+
+
+def test_beamngpy_open_starts_a_game_without_gpu_only_when_asked():
+    module = fake_beamngpy_module()
+    be.BeamngpyBackend.open(module=module, nogpu=True)
+    be.BeamngpyBackend.open(module=module)
+    # BeamNGpy's nogpu adds -headless -gfx null to the game's command line.
+    assert module.built[0]["nogpu"] is True and "nogpu" not in module.built[1]
 
 
 def test_cli_closes_the_backend_and_passes_quit(tmp_path, monkeypatch):

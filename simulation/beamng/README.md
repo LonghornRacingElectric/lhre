@@ -721,6 +721,15 @@ python -m beamng.drive step-steer --backend beamngpy --home <BeamNG.tech folder>
   sets the game back to real time and leaves it open for the next command.
   `--quit` closes it. Put the mod in the user folder that the game uses:
   generate it with `--out <user folder>/current/mods/unpacked/lhr_orion`.
+- **No GPU.** `--no-gpu` (in `python -m beamng.drive`, `beamng.course`
+  and `beamng.replay run`) starts the game with `-headless -gfx null`,
+  through BeamNGpy's `nogpu`. Use it for every run without a camera:
+  maneuvers, validations, replays and coast-downs. On 2026-12-12 a run's
+  physics CSV was the same to the byte as a D3D12 run. The game used about
+  1.7 GB of RAM and one core, at about 0.96 times real time in stepped
+  mode. The three GPU resets on this PC from 2026-12-10 to 2026-12-12 all
+  came in rendered sessions. Only the video capture
+  (`python -m beamng.replay.capture`) needs rendering.
 - **Licence.** BeamNG.tech needs its own licence, which is personal. Gray
   has an academic licence until about 2027-04-09. A teammate who wants to
   use this backend must get their own licence from BeamNG. Do not share a

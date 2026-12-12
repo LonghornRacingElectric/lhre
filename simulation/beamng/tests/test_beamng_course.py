@@ -686,3 +686,11 @@ def test_a_measured_car_ggv_sets_the_speeds_as_it_is(tmp_path, monkeypatch):
     args = cli.parse_args([str(COTA), "--ai-line", "fallback", "--ggv", str(car)])
     measured, _, _ = cli.ai_line(args, load_course(COTA))
     assert np.allclose(measured[:, 2], line.grip_profile(measured[:, :2], line.read_ggv(car)))
+
+
+def test_cli_starts_the_tech_backend_without_gpu_only_when_asked(monkeypatch):
+    seen = []
+    monkeypatch.setattr(cli.BeamngpyBackend, "open", staticmethod(lambda **kwargs: seen.append(kwargs)))
+    cli.make_backend(cli.parse_args([str(COTA), "--backend", "beamngpy", "--no-gpu"]))
+    cli.make_backend(cli.parse_args([str(COTA), "--backend", "beamngpy"]))
+    assert [s["nogpu"] for s in seen] == [True, False]

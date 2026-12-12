@@ -199,7 +199,7 @@ def run_command(args, stdout, backend_factory=None):
     from beamng.drive.backend import BeamngpyBackend, DriveError
 
     factory = backend_factory or (lambda: BeamngpyBackend.open(
-        **({"port": args.port} if args.port else {}), launch=not args.no_launch))
+        **({"port": args.port} if args.port else {}), launch=not args.no_launch, nogpu=args.no_gpu))
     backend = None
     try:
         backend = factory()
@@ -246,6 +246,7 @@ def main(argv=None, stdout=None):
     pr.add_argument("--only", action="append", default=[], help="run only this window. Repeat it to pick more")
     pr.add_argument("--port", type=int, help="the BeamNG.tech port")
     pr.add_argument("--no-launch", action="store_true", help="connect to a running BeamNG.tech, never start one")
+    pr.add_argument("--no-gpu", action="store_true", help="start BeamNG.tech with -headless -gfx null")
     pg = sub.add_parser("gap", help="the path gap of replay runs at 1, 2 and 3 s, from the replay viewer's data")
     pg.add_argument("--viewer-data", type=Path, required=True, help="the replay viewer's data folder")
     pg.add_argument("--windows", type=Path, required=True, help="the prepare output folder")
