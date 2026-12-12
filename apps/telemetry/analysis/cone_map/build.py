@@ -1,0 +1,367 @@
+"""Join the sightings of all clips into one cone map: fit, align, cluster, classify and write the course YAML.
+
+    python -m cone_map.build --session d93=work/GX010162.det.npz --session d99=work/GX010169.det.npz:gopro \\
+        --old-course cota_lot_e_2026_12_08.yaml --out out/
+
+The command writes cones.json (every cone with its statistics), the course
+YAML, sessions.json (the fitted camera numbers and alignments) and
+sightings.npz (every sighting on the ground, for plots and the review page).
+See README.md.
+"""
+
+import argparse
+import json
+import math
+import os
+import sys
+
+import numpy as np
+import yaml
+
+from cone_map import calibrate, classify, cluster, course, detect, refine
+from cone_map import camera as cam
+
+NEAR_M = (2.5, 9.0)          # ranges used to place cones
+SHAPE_M = (2.5, 7.0)         # ranges used to measure a cone's height and width
+MIN_HEIGHT_M = 0.12          # lower sightings are noise or a cone's edge
+PEAK_MIN = 3.0               # weighted sightings under a cone, at least
+PEAK_SIGMA_M = 0.2
+PEAK_SEP_M = 0.8             # closer peaks are one cone: real cones stood farther apart, pointers aside
+ASSIGN_M = 0.8
+
+
+def load_session(path):
+    d = np.load(path)
+    sight = {k: d[k] for k in ("u", "v", "top_u", "top_v", "left_u", "left_v", "right_u", "right_v", "low_u", "low_v",
+                               "t", "px_w", "px_h")}
+    if "hue" in d:
+        # Leave out the red ground paint.
+        keep = ~detect.paint_like(d["hue"], d["val"])
+        sight = {k: v[keep] for k, v in sight.items()}
+    track = (d["track_t"], d["track_e"], d["track_n"], d["heading_t"], d["heading"])
+    camera = cam.Camera(up_cam=tuple(d["up_cam"]), size=(1352, 760), focal_px=float(d["focal_px"]),
+                        yaw_deg=float(d["yaw_deg"]))
+    sight["ax"], sight["ay"] = calibrate.motion(*track, sight["t"])
+    return sight, track, camera, d
+
+
+def measure(camera, sight, track, params):
+    """Ground position, range, height, base width and the base offset of each sighting, with params."""
+    car_pose = calibrate.poses(sight, track, params)
+    lh = calibrate.height(camera, params)
+    e, n, rng = calibrate.ground(camera, calibrate.rays(camera, sight, params), car_pose, lh)
+    top = calibrate.rays(camera, sight, params, "top_u", "top_v")
+    base = calibrate.rays(camera, sight, params)
+    hb, ht = np.hypot(base[:, 0], base[:, 1]), np.hypot(top[:, 0], top[:, 1])
+    height = lh + rng / np.maximum(ht, 1e-9) * top[:, 2]
+    le, ln, _ = calibrate.ground(camera, calibrate.rays(camera, sight, params, "left_u", "left_v"), car_pose, lh)
+    re_, rn, _ = calibrate.ground(camera, calibrate.rays(camera, sight, params, "right_u", "right_v"), car_pose, lh)
+    we, wn, _ = calibrate.ground(camera, calibrate.rays(camera, sight, params, "low_u", "low_v"), car_pose, lh)
+    # The foot of the top: the top's direction at the base's range. A tipped cone beside a standing one moves the
+    # low centroid away from it.
+    ph = car_pose[2]
+    fx, fy = top[:, 0] / np.maximum(ht, 1e-9) * rng, top[:, 1] / np.maximum(ht, 1e-9) * rng
+    le0, ln0 = camera.lens_world(car_pose)
+    foot_e = le0 + np.cos(ph) * fx - np.sin(ph) * fy
+    foot_n = ln0 + np.sin(ph) * fx + np.cos(ph) * fy
+    del hb
+    return {"e": e, "n": n, "range_m": rng, "height_m": height, "width_m": np.hypot(re_ - le, rn - ln),
+            "low_de": we - foot_e, "low_dn": wn - foot_n, "ant_e": car_pose[0], "ant_n": car_pose[1]}
+
+
+def shift_to(ref_e, ref_n, e, n, radius=(3.0, 2.0, 1.0, 0.7, 0.5)):
+    """The translation that moves cone set (e, n) onto the reference cones: nearest neighbours, median, repeated."""
+    de = dn = 0.0
+    for r in radius:
+        d = np.hypot((e + de)[:, None] - ref_e[None], (n + dn)[:, None] - ref_n[None])
+        k = np.argmin(d, axis=1)
+        ok = d[np.arange(len(e)), k] < r
+        if ok.sum() < 5:
+            break
+        de += float(np.median(ref_e[k[ok]] - (e + de)[ok]))
+        dn += float(np.median(ref_n[k[ok]] - (n + dn)[ok]))
+    return de, dn, int(ok.sum())
+
+
+def session_cones(m, w):
+    keep = (w > 0) & (m["height_m"] > MIN_HEIGHT_M)
+    pe, pn, _ = cluster.peaks(m["e"][keep], m["n"][keep], w[keep], sigma=PEAK_SIGMA_M, min_weight=PEAK_MIN,
+                              min_sep=PEAK_SEP_M)
+    return pe, pn
+
+
+def reference_lap(tracks, georef_bearing, gate_x=6.0, half_width=3.0):
+    """The path of one full lap, from the first two forward crossings of the start line x = gate_x (course frame)."""
+    for _, te, tn in tracks:
+        x, y = course.enu_to_course(te, tn, georef_bearing)
+        cross = np.flatnonzero((x[:-1] < gate_x) & (x[1:] >= gate_x) & (np.abs(y[1:]) < half_width))
+        if len(cross) >= 2:
+            a, b = cross[0], cross[1]
+            return te[a:b + 1], tn[a:b + 1]
+    _, te, tn = tracks[0]
+    return te, tn
+
+
+def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
+    with open(old_course, encoding="utf-8") as f:
+        old = yaml.safe_load(f)
+    geo = old["lhr_georeference"]
+    bearing = geo["x_axis_bearing_deg"]
+    os.makedirs(out, exist_ok=True)
+    cache_path = os.path.join(out, "fit_cache.json")
+    cache = json.load(open(cache_path, encoding="utf-8")) if os.path.exists(cache_path) else {}
+    per = {}
+    for name, path, gps in sessions:
+        sight, track, camera, raw = load_session(path)
+        params = calibrate.Params()
+        key = (f"{os.path.abspath(path)}|{os.path.getmtime(path):.0f}|{','.join(calibrate.PARAMS)}|"
+               f"fixed {','.join(calibrate.FIXED_IN_BUILD)}")
+        if fit and key in cache:
+            params = calibrate.Params(**cache[key])
+            log(f"{name}: fitted values from the cache: {params}")
+        elif fit:
+            params, _ = calibrate.fit(camera, sight, track, fixed=calibrate.FIXED_IN_BUILD,
+                                      log=lambda s, n=name: log(f"{n}: {s}"))
+            cache[key] = vars(params)
+        m = measure(camera, sight, track, params)
+        w = calibrate.weights_for(m["range_m"], NEAR_M)
+        per[name] = {"sight": sight, "track": track, "camera": camera, "params": params, "m": m, "w": w, "gps": gps,
+                     "shift": (0.0, 0.0)}
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(cache, f, indent=1)
+    # Align the sessions without good GPS onto the cones of the sessions with it.
+    good = [k for k, s in per.items() if s["gps"] == "car"]
+    if good:
+        ref = {k: np.concatenate([per[g]["m"][k] for g in good]) for k in ("e", "n", "height_m")}
+        rw = np.concatenate([per[g]["w"] for g in good])
+        re_, rn_ = session_cones(ref, rw)
+        for name, s in per.items():
+            pe, pn = session_cones(s["m"], s["w"])
+            de, dn, matched = shift_to(re_, rn_, pe, pn)
+            s["offset_to_reference"] = (de, dn, matched)
+            if s["gps"] != "car":
+                s["shift"] = (de, dn)
+                for k, v in (("e", de), ("n", dn), ("ant_e", de), ("ant_n", dn)):
+                    s["m"][k] = s["m"][k] + v
+                log(f"{name}: moved by {de:+.2f} m east, {dn:+.2f} m north onto the car-GPS sessions ({matched} cones)")
+            else:
+                log(f"{name}: {de:+.2f} m east, {dn:+.2f} m north from the joint car-GPS cones ({matched} cones)")
+    names = list(per)
+    allm = {k: np.concatenate([per[s]["m"][k] for s in names]) for k in per[names[0]]["m"]}
+    w = np.concatenate([per[s]["w"] for s in names])
+    t = np.concatenate([per[s]["sight"]["t"] + 1e5 * i for i, s in enumerate(names)])   # keeps passes apart
+    sess = np.concatenate([np.full(len(per[s]["w"]), i) for i, s in enumerate(names)])
+    keep = (w > 0) & (allm["height_m"] > MIN_HEIGHT_M)
+
+    def joint_peaks(e, n, weights):
+        pe_, pn_, _ = cluster.peaks(e, n, weights, sigma=PEAK_SIGMA_M, min_weight=PEAK_MIN, min_sep=PEAK_SEP_M)
+        return pe_, pn_
+
+    raw_e, raw_n = allm["e"].copy(), allm["n"].copy()
+    corr = np.zeros((len(w), 3))
+    if do_refine:
+        allm["e"], allm["n"], corr = refine.refine(raw_e, raw_n, allm["ant_e"], allm["ant_n"], t,
+                                                   np.where(keep, w, 0.0), min_weight=PEAK_MIN)
+        for i, s in enumerate(names):
+            x = corr[(sess == i) & keep]
+            if len(x):
+                per[s]["correction"] = {"shift_rms_m": float(np.sqrt(np.mean(x[:, 1] ** 2 + x[:, 2] ** 2))),
+                                        "turn_rms_deg": float(np.degrees(np.sqrt(np.mean(x[:, 0] ** 2))))}
+                log(f"{s}: pose corrections, RMS {per[s]['correction']['shift_rms_m']:.2f} m and "
+                    f"{per[s]['correction']['turn_rms_deg']:.2f} deg")
+    pe, pn = joint_peaks(allm["e"][keep], allm["n"][keep], w[keep])
+    lab = np.full(len(w), -1)
+    lab[keep] = cluster.assign(allm["e"][keep], allm["n"][keep], pe, pn, ASSIGN_M)
+    stats = cluster.summarize(allm["e"], allm["n"], t, lab, len(pe), np.where(keep, w, 0) + 1e-9)
+    # The same cones from the sightings before the pose correction: their spread does not depend on the correction.
+    stats_raw = cluster.summarize(raw_e, raw_n, t, lab, len(pe), np.where(keep, w, 0) + 1e-9)
+    shape_sel = (allm["range_m"] >= SHAPE_M[0]) & (allm["range_m"] <= SHAPE_M[1])
+    tracks = []
+    for s in names:
+        tt, te, tn, _, _ = per[s]["track"]
+        de, dn = per[s]["shift"]
+        tracks.append((tt + 1e5 * names.index(s), te + de, tn + dn))
+    path_t = np.concatenate([x[0] for x in tracks])
+    path_e = np.concatenate([x[1] for x in tracks])
+    path_n = np.concatenate([x[2] for x in tracks])
+    if do_refine and keep.any():
+        de_path, dn_path = refine.window_shift(t[keep], corr[keep], path_t)
+        path_e, path_n = path_e + de_path, path_n + dn_path
+    car_tracks = [tr for s, tr in zip(names, tracks, strict=True) if per[s]["gps"] == "car"]
+    lap_e, lap_n = reference_lap(car_tracks or tracks, bearing)
+    lap_s = classify.arc_length(lap_e, lap_n)
+    cones = []
+    for k, st in enumerate(stats):
+        if st is None:
+            continue
+        sel = (lab == k) & shape_sel
+        h = float(np.median(allm["height_m"][sel])) if sel.sum() >= 3 else float("nan")
+        wd = float(np.median(allm["width_m"][sel])) if sel.sum() >= 3 else float("nan")
+        lat = classify.path_sides(st["e"], st["n"], path_t, path_e, path_n)
+        side = int(np.sign(np.median(lat))) if len(lat) else 0
+        j = int(np.argmin(np.hypot(lap_e - st["e"], lap_n - st["n"])))
+        seen = sorted({names[i] for i in np.unique(sess[lab == k])})
+        low = (float(np.median(allm["low_de"][sel])), float(np.median(allm["low_dn"][sel]))) if sel.sum() >= 3 else (0, 0)
+        cones.append({"src": k, "e": st["e"], "n": st["n"], "sightings": st["sightings"], "passes": st["passes"],
+                      "spread_m": st["spread_m"], "spread_raw_m": stats_raw[k]["spread_m"] if stats_raw[k] else None,
+                      "height_m": h, "width_m": wd, "shape": classify.shape(h, wd),
+                      "size": classify.size(h) if np.isfinite(h) else None,
+                      "lateral_m": float(np.median(lat)) if len(lat) else float("nan"), "side": side,
+                      "s_m": float(lap_s[j]), "sessions": seen, "low_offset": low,
+                      "pass_medians": st["pass_medians"].tolist()})
+    for c, conf in zip(cones, classify.confidence([c["e"] for c in cones], [c["n"] for c in cones],
+                                                  [c["sessions"] for c in cones],
+                                                  strong_sessions=min(3, len(names))), strict=True):
+        c["confidence"] = conf
+    classify.pair_tipped(cones)
+    for c in cones:
+        if c["shape"] == "pointer" and "pointer_dir" not in c:
+            de, dn = c["low_offset"]
+            if math.hypot(de, dn) > 0.05:
+                # The low centroid leans toward the tipped cone. The tip points from there to the standing cone.
+                c["pointer_dir"] = math.atan2(-dn, -de)
+                c["pointer_source"] = "base offset of the merged blob"
+    stand = [i for i, c in enumerate(cones) if c["shape"] != "tipped"]
+    roles = classify.roles([cones[i]["s_m"] for i in stand], [cones[i]["side"] for i in stand],
+                           [cones[i]["lateral_m"] for i in stand])
+    for i, r in zip(stand, roles, strict=True):
+        cones[i]["role"] = r
+    order = sorted(range(len(cones)), key=lambda i: cones[i]["s_m"])
+    cones = [cones[i] for i in order]
+    for i, c in enumerate(cones):
+        c["id"] = i
+        c["x"], c["y"] = (float(v) for v in course.enu_to_course(c["e"], c["n"], bearing))
+    remap = {old_i: new_i for new_i, old_i in enumerate(order)}
+    for c in cones:
+        if "pointer_of" in c:
+            c["pointer_of"] = remap[c["pointer_of"]]
+    u = np.concatenate([per[s]["sight"]["u"] for s in names])
+    np.savez(os.path.join(out, "sightings.npz"), **allm, raw_e=raw_e, raw_n=raw_n, correction=corr, u=u, weight=w,
+             label=lab, session=sess, t=t,
+             names=np.array(names), lap_e=lap_e, lap_n=lap_n, path_t=path_t, path_e=path_e, path_n=path_n)
+    sessions_info = {s: {"params": vars(per[s]["params"]), "gps": per[s]["gps"], "shift_m": per[s]["shift"],
+                         "offset_to_reference_m": per[s].get("offset_to_reference"),
+                         "pose_correction": per[s].get("correction"),
+                         "sightings": int(len(per[s]["w"])), "up_cam": list(per[s]["camera"].up_cam)}
+                     for s in names}
+    with open(os.path.join(out, "sessions.json"), "w", encoding="utf-8") as f:
+        json.dump(sessions_info, f, indent=1)
+    with open(os.path.join(out, "cones.json"), "w", encoding="utf-8") as f:
+        json.dump({"georeference": geo, "cones": cones}, f, indent=1, default=float)
+    return cones, sessions_info, old
+
+
+def write_course(cones, old, path, sessions_info):
+    bearing = old["lhr_georeference"]["x_axis_bearing_deg"]
+    recs = []
+    for c in cones:
+        kind = "tipped" if c["shape"] == "tipped" else c["shape"]
+        r = {"id": c["id"], "x": c["x"], "y": c["y"], "type": kind, "size": c.get("size"),
+             "side": {1: "left", -1: "right"}.get(c["side"]),
+             "role": c.get("role"), "sigma_m": None if not np.isfinite(c["spread_m"]) else c["spread_m"],
+             "passes": c["passes"], "sessions": c["sessions"], "confidence": c.get("confidence"),
+             "review": c.get("review", "unreviewed")}
+        if c.get("pointer_dir") is not None:
+            yaw = course.course_yaw(c["pointer_dir"], bearing)
+            r["yaw_rad"] = yaw
+        if c.get("pointer_of") is not None:
+            r["points_at"] = c["pointer_of"]
+        recs.append(r)
+    header = [
+        "The 12/08/2026 COTA Lot E autocross course, rebuilt from the roll hoop GoPro video. NOT surveyed.",
+        "Made by apps/telemetry/analysis/cone_map (python -m cone_map.build). Sessions: "
+        + ", ".join(f"{k} ({v['gps']} GPS)" for k, v in sessions_info.items()) + ".",
+        "Each cone is the weighted median of its ground sightings. sigma_m is the RMS spread of its per-pass medians",
+        "after the pose correction. It shows how well the passes agree, not the error against a survey.",
+        "cones_left and cones_right hold the standing cones by the side on which the car passed them. The course",
+        "tool reads only those keys. lhr_cones holds every cone with its type: standing, pointer (a standing cone with",
+        "a tipped cone at its base) or tipped. A pointer record stands for both cones: the tipped cone lies on its",
+        "side with its tip at the standing cone's base. yaw_deg is the direction of that tip, counterclockwise from",
+        "the course x axis. review: unreviewed until someone checks it on the review page.",
+        "confidence: high (3 or more sessions saw it), low (fewer did, and a high cone is within 2 m: likely a copy",
+        "of it from a bad pose) or medium. The fssim keys leave out the low cones. A reviewed cone is always in them.",
+        "Same frame and georeference as the inferred file, so the two overlay.",
+    ]
+    text = course.to_yaml(recs, old["lhr_georeference"], old.get("starting_pose_front_wing", [0.0, 0.0, 0.0]),
+                          header, "Rebuilt from GoPro video of 12/08/2026, not surveyed. See the comments at the top.")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def apply_review(cones, review):
+    """Apply the answers of the review page (review.json 'cones') to the cones. Returns the cones that stay."""
+    from cone_map.review import relative_to_world
+    out = []
+    for c in cones:
+        r = review.get(str(c["id"]))
+        if not r:
+            out.append(c)
+            continue
+        if r.get("type") == "not a cone":
+            continue
+        c = dict(c)
+        changed = False
+        if r.get("type") and r["type"] != c["shape"]:
+            c["shape"], changed = r["type"], True
+        side = {"left": 1, "right": -1, "none": 0}.get(r.get("side"), c["side"])
+        changed |= side != c["side"]
+        c["side"] = side
+        if r.get("role") and r["role"] != c.get("role"):
+            c["role"], changed = r["role"], True
+        rel = r.get("pointer_rel")
+        if rel and rel != "none" and c.get("review_frame"):
+            f = c["review_frame"]
+            c["pointer_dir"] = relative_to_world(rel, c["e"], c["n"], f["lens_e"], f["lens_n"])
+            c["pointer_source"] = "review"
+        elif rel == "none" and c["shape"] != "pointer":
+            c.pop("pointer_dir", None)
+        c["review"] = ("fixed" if changed else "confirmed") if r.get("checked") else "unreviewed"
+        if r.get("note"):
+            c["review_note"] = r["note"]
+        out.append(c)
+    return out
+
+
+def _session(s):
+    name, _, rest = s.partition("=")
+    path, _, gps = rest.rpartition(":") if rest.endswith((":gopro", ":car")) else (rest, "", "car")
+    if not name or not path:
+        raise argparse.ArgumentTypeError(f"'{s}': use NAME=PATH or NAME=PATH:gopro")
+    return name, path, gps or "car"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--session", action="append", type=_session, default=[], metavar="NAME=PATH[:gopro]",
+                   help="a .det.npz of cone_map.process. Add :gopro when it used the GoPro GPS")
+    p.add_argument("--review", help="review.json from the review page: apply it to <out>/cones.json and write the "
+                                    "YAML, with no new fit")
+    p.add_argument("--old-course", required=True, help="the course YAML whose frame and georeference to use")
+    p.add_argument("--out", required=True)
+    p.add_argument("--yaml", help="the course YAML to write (default: <out>/cota_lot_e_2026_12_08_video.yaml)")
+    p.add_argument("--no-fit", action="store_true", help="keep the parked mount, with no pitch, roll or time fit")
+    p.add_argument("--no-refine", action="store_true", help="keep the GPS pose, with no correction from the cones")
+    a = p.parse_args(argv)
+    if a.review:
+        with open(os.path.join(a.out, "cones.json"), encoding="utf-8") as f:
+            cones = json.load(f)["cones"]
+        with open(os.path.join(a.out, "sessions.json"), encoding="utf-8") as f:
+            info = json.load(f)
+        with open(a.review, encoding="utf-8") as f:
+            cones = apply_review(cones, json.load(f)["cones"])
+        with open(a.old_course, encoding="utf-8") as f:
+            old = yaml.safe_load(f)
+    elif a.session:
+        cones, info, old = build(a.session, a.old_course, a.out, fit=not a.no_fit, do_refine=not a.no_refine)
+    else:
+        p.error("give --session, or --review")
+    write_course(cones, old, a.yaml or os.path.join(a.out, "cota_lot_e_2026_12_08_video.yaml"), info)
+    kinds = {}
+    for c in cones:
+        kinds[c["shape"]] = kinds.get(c["shape"], 0) + 1
+    print(f"{len(cones)} cones: " + ", ".join(f"{v} {k}" for k, v in sorted(kinds.items())))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
