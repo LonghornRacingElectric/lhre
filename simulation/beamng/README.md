@@ -637,17 +637,22 @@ change for them.
   which is a CdA of about 1.27 m^2. The map spans 1.12 to 1.31 m^2. The
   drive-day log audit in #powertrain on 2026-07-23 measured an effective
   CdA of 0.938 m^2 in a coastdown. The generator uses the map.
-- **Coasting drag.** The motor's constant friction is 6 N m
-  (`MOTOR_FRICTION_NM`), about 97 N at the tires. On 2026-12-08 the car
-  lost 0.70 m/s^2 to 0.80 m/s^2 coasting in a straight line at 7 m/s to
-  10 m/s (session 93: GoPro GPS and accelerometer, telemetry torque request
-  0 and no brake). The VCU asked for no regeneration. Coast-downs of the
-  Drive day 12/08 config on BeamNG.tech gave 0.202 + 0.00309 v^2 m/s^2
-  with the old 0.5 N m, and 0.534 + 0.00299 v^2 m/s^2 with 6 N m:
-  0.75 m/s^2 at 8.5 m/s. The friction stands in for rolling resistance, the
-  chain, the differential, the bearings and the motor's own losses, which
-  the data cannot split. It also takes about 20 N m at the wheels from
-  the drive torque, as those losses do.
+- **Coasting drag.** Each wheel hub has a constant drag of 4.55 N m
+  (`HUB_DRAG_NM`), about 89 N at the tires for the four. The motor's
+  0.5 N m friction adds about 8 N. On 2026-12-08 the car lost 0.70 m/s^2
+  to 0.80 m/s^2 coasting in a straight line at 7 m/s to 10 m/s (session
+  93: GoPro GPS and accelerometer, telemetry torque request 0 and no
+  brake). The VCU asked for no regeneration. Coast-downs of the Drive day
+  12/08 config on BeamNG.tech gave 0.202 + 0.00309 v^2 m/s^2 without the
+  hub drag. With it they gave 0.711, 0.860 and 1.060 m/s^2 at 7.8, 10.6
+  and 13.2 m/s. The drag stands in for rolling resistance, brake pad drag
+  and the bearings, which the data cannot split.
+  The r14 build put the same drag in the motor (6.0 N m). It matched the
+  coast too, but it held back the spinning rear axle with about 20 N m at
+  the wheels. In a straight line from 5 m/s at 0.6 throttle, the rear no
+  longer broke away. In the replay of session 93, the median peak rear
+  slip ratio fell from 0.71 to 0.39, against the car's 0.67. On the four
+  hubs, the rear axle carries half of the drag.
 - **Motor limits.** `vehicle.yml` gives a 220 N m, 80 kW motor to
   6500 rpm. Competition Orion ran the VCU map: 210 N m to 2400 rpm, then
   down to 103 N m at 6000 rpm (64.7 kW at the shaft), with a 70 kW limit.
@@ -1009,9 +1014,9 @@ used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
 9 psi, rear split).
 
 These runs, and every other replay result in this README up to runs
-`t78_*`, used the old motor friction of 0.5 N m. Every config now has
-6 N m, which matches the car's coasting drag (see the coasting drag
-item in
+`t78_*`, had no coasting drag besides aero and the driveline. Every
+config now has the hub drag, which matches the car's coasting drag (see
+the coasting drag item in
 [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling)).
 We did not run the replay again after that change.
 
@@ -2683,11 +2688,11 @@ The clip's audio was synced to the car's telemetry (see
   The clip cannot tell them apart. If it is tire noise, the game's own
   tire sound adds to it.
 - The hiss follows the motor's drive torque without its friction. The
-  game's `outputTorque1` is the drive torque less the friction (6 N m).
-  A parked motor jitters by about 1 rad/s, and the friction flips sign
-  with it. On `outputTorque1` alone, the parked car hissed. So the
-  controller adds the friction back, as the game's `electricMotor.lua`
-  takes it off.
+  game's `outputTorque1` is the drive torque less the motor friction. A
+  parked motor jitters by about 1 rad/s, and the friction flips sign with
+  it. With the 6 N m motor friction of the r14 build, the parked car
+  hissed on `outputTorque1` alone. So the controller adds the friction
+  back, as the game's `electricMotor.lua` takes it off.
 - The pump loop keeps more lines below 2 kHz than the clip shows. The
   cut keeps each line 10 dB above the local median, and some of those
   lines may be pit lane noise.

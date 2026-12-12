@@ -382,15 +382,21 @@ def _powertrain(car, nodes, derived):
         # preload + lsdLockCoef * |input torque|, so the coefficient is half the vehicle.yml fraction.
         diff.update(lsdPreload=dl["diff_T_preload"] * b.LSD_PRELOAD_SCALE, lsdLockCoef=dl["diff_lockFractionAccel"] * b.LSD_LOCK_SCALE,
                     lsdRevLockCoef=dl["diff_lockFractionDecel"] * b.LSD_LOCK_SCALE)
+    rear_friction = round(b.HALFSHAFT_FRICTION_NM + b.HUB_DRAG_NM, 6)
     section = {
         "powertrain": [
             ["type", "name", "inputName", "inputIndex"],
             ["electricMotor", "mainMotor", "dummy", 0],
             ["differential", "differential_R", "mainMotor", 1, clean(diff)],
             ["shaft", "wheelaxleRL", "differential_R", 1, {"connectedWheel": "RL", "uiName": "Rear Left Halfshaft",
-                                                            "friction": 0.2, "dynamicFriction": 0.0002}],
+                                                            "friction": rear_friction, "dynamicFriction": 0.0002}],
             ["shaft", "wheelaxleRR", "differential_R", 2, {"connectedWheel": "RR", "uiName": "Rear Right Halfshaft",
-                                                            "friction": 0.2, "dynamicFriction": 0.0002}],
+                                                            "friction": rear_friction, "dynamicFriction": 0.0002}],
+            # The front hubs have no drive. A shaft on the dummy input gives each its drag (HUB_DRAG_NM).
+            ["shaft", "wheelaxleFL", "dummy", 0, {"connectedWheel": "FL", "uiName": "Front Left Hub",
+                                                  "friction": b.HUB_DRAG_NM, "dynamicFriction": 0.0002}],
+            ["shaft", "wheelaxleFR", "dummy", 0, {"connectedWheel": "FR", "uiName": "Front Right Hub",
+                                                  "friction": b.HUB_DRAG_NM, "dynamicFriction": 0.0002}],
         ],
         "mainMotor": clean({
             "torque": curve, "maxRPM": rpm_max,

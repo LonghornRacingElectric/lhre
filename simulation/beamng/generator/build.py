@@ -146,12 +146,18 @@ ROAD_GRIP_SCALE = 0.623
 # The grip scale of the Drive day 12/08 config. With it, the 12/08 replay matched the car's speed and rear wheelspin
 # best. It is an estimate of that day's track from the replay, not a measurement.
 DRIVE_DAY_1208_GRIP_SCALE = 0.5
-# The motor's constant friction, in N m at the motor. It stands in for the drag that the car loses coasting besides
-# aero: rolling resistance, the chain, differential and bearings, and the motor's own losses. On 2026-12-08 (session
-# 93, GoPro GPS and accelerometer, telemetry torque request 0 and no brake) the car lost 0.70-0.80 m/s^2 in a straight
-# line at 7-10 m/s with no regeneration. BeamNG coast-downs of the Drive day 12/08 config gave 0.42 m/s^2 at 8.4 m/s
-# with 0.5 N m and 0.71 m/s^2 at 7.8 m/s with this value. The rest of the driveline keeps its small friction.
-MOTOR_FRICTION_NM = 6.0
+# The motor's constant friction, in N m at the motor.
+MOTOR_FRICTION_NM = 0.5
+# The constant friction of each rear halfshaft, in N m.
+HALFSHAFT_FRICTION_NM = 0.2
+# The drag at each of the four wheel hubs, in N m. It stands in for the drag that the car loses coasting besides aero
+# and the driveline: rolling resistance, brake pad drag and the bearings. On 2026-12-08 (session 93, GoPro GPS and
+# accelerometer, telemetry torque request 0 and no brake) the car lost 0.70-0.80 m/s^2 in a straight line at 7-10 m/s
+# with no regeneration. BeamNG coast-downs of the Drive day 12/08 config gave 0.42 m/s^2 at 8.4 m/s with no hub drag
+# and 0.71 m/s^2 at 7.8 m/s with this value. The same drag as a 6.0 N m motor friction held back the spinning rear
+# axle: the rear no longer broke away at 0.6 throttle, and the replay's rear wheelspin fell from 0.71 to 0.39. On four
+# hubs, the rear axle carries only half of it.
+HUB_DRAG_NM = 4.55
 CORE_MOUNTS = 8
 TAB_MOUNTS = 4
 # vehicle.yml sets only the brake bias. BobSim then takes the brake torque from BobLib's VCURecord default,
