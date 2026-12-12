@@ -182,9 +182,13 @@ AIR_TIRE_SET_PSI = 9.75
 # 2026 design binder (its Figure 4.5) to 3 to 4 mm rms. That puts 59% of the downforce on the front axle. "yml"
 # takes it about vehicle.yml's aero_ref_m, as BobLib does, which puts the centre of pressure behind the rear axle.
 # "yml" is the default, as before r12. See the README, "Aero Balance", for what "cfd" changes on the car.
-AERO_VARIANTS = ("cfd", "yml")
+# "cfd25" is 25% of the way from "yml" to "cfd": the lift of each force node blends, which puts 10% of the downforce on
+# the front axle. The 12/08 replay matched the real car best there, on a grip scale of 0.5 (see the README, "Session 93
+# on 2026-12-08"). It may stand in for an error elsewhere in the model, not for the real balance.
+AERO_VARIANTS = ("cfd", "yml", "cfd25")
 DEFAULT_AERO = "yml"
 AERO_MOMENT_REF_X = {"cfd": 2.0, "yml": None}
+AERO_BLENDS = {"cfd25": ("yml", "cfd", 0.25)}
 # The tire parts. "air" is the pressurized tire, the default. "airless" is the tire of r10 and before.
 TIRE_VARIANTS = ("air", "airless")
 DEFAULT_TIRE = "air"
@@ -981,8 +985,10 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     wing_nodes = frame_info["mount_nodes"]["front_wing"] + frame_info["mount_nodes"]["rear_wing"]
     if chassis == "core":
         wing_nodes = sorted(payload, key=lambda n: (nodes[n].pos[2], n))[:4]
-    aero_variants = {v: aero.coefficients(car, nodes, tuple(sorted(set(wing_nodes))), AERO_MOMENT_REF_X[v])
-                     for v in AERO_VARIANTS}
+    force_nodes = tuple(sorted(set(wing_nodes)))
+    aero_variants = {v: aero.coefficients(car, nodes, force_nodes, x) for v, x in AERO_MOMENT_REF_X.items()}
+    aero_variants.update({v: aero.blend(aero_variants[a], aero_variants[c], share)
+                          for v, (a, c, share) in AERO_BLENDS.items()})
     aero_info = aero_variants[DEFAULT_AERO]
     derived = {
         "suspension": {k: {kk: vv for kk, vv in v.items() if kk != "corner"} for k, v in susp.items()},

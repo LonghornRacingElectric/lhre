@@ -186,8 +186,9 @@ TIRE_PARTS = {"air": f"{VEHICLE}_tires_air", "airless": f"{VEHICLE}_tires_airles
 TIRE_PART_NAMES = {"air": "Hoosier 16x7.5-10 (pressurized, about 9 psi)", "airless": "Hoosier 16x7.5-10 (legacy airless)"}
 AIRLESS_CONFIG = "base_airless"
 AERO_SLOT = f"{VEHICLE}_aero_balance"
-AERO_PARTS = {"cfd": f"{VEHICLE}_aero_cfd", "yml": f"{VEHICLE}_aero_yml"}
-AERO_PART_NAMES = {"cfd": "Team CFD (59% front)", "yml": "vehicle.yml as read (CoP behind rear axle)"}
+AERO_PARTS = {"cfd": f"{VEHICLE}_aero_cfd", "yml": f"{VEHICLE}_aero_yml", "cfd25": f"{VEHICLE}_aero_cfd25"}
+AERO_PART_NAMES = {"cfd": "Team CFD (59% front)", "yml": "vehicle.yml as read (CoP behind rear axle)",
+                   "cfd25": "25% to team CFD (10% front)"}
 AERO_CONTROLLER = ["lhr_orion/aero", {"name": "lhr_orion_aero"}]
 
 

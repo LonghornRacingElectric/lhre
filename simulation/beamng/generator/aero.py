@@ -62,3 +62,23 @@ def coefficients(car, nodes, force_nodes, moment_ref_x=None):
         "front_axle_downforce": float(front_axle),
         "rear_axle_downforce": float(lift - front_axle),
     }
+
+
+def blend(a, b, share):
+    """The coefficients share of the way from balance a to balance b.
+
+    Each force node's lift blends, so the total downforce and the drag stay those of both balances. The axle loads
+    and the centre of pressure blend with it, because the total does not change.
+    """
+    if a["nodes"] != b["nodes"] or a["drag_coef"] != b["drag_coef"]:
+        raise ValueError("a blend needs two balances with the same force nodes and drag")
+
+    def mix(x, y):
+        return (1.0 - share) * x + share * y
+
+    out = dict(a)
+    out["lift_coef"] = [mix(x, y) for x, y in zip(a["lift_coef"], b["lift_coef"], strict=True)]
+    for key in ("front_downforce", "rear_downforce", "centre_of_pressure_x", "front_axle_downforce",
+                "rear_axle_downforce"):
+        out[key] = mix(a[key], b[key])
+    return out

@@ -8,7 +8,7 @@ import pytest
 
 from beamng.generator import __main__ as cli
 from beamng.generator import build as b
-from beamng.generator import jbeam_doc, tire
+from beamng.generator import aero, jbeam_doc, tire
 from beamng.generator.model import CORNERS, GRAVITY, corner_point, mirror, to_beamng
 from beamng.paths import VEHICLE
 
@@ -529,7 +529,26 @@ def test_team_cfd_aero_puts_59_percent_on_the_front_axle_and_yml_is_the_default(
     assert cfd["drag_coef"] == yml["drag_coef"] and cfd["nodes"] == yml["nodes"]
 
 
-def test_aero_slot_holds_both_balances_and_only_one_aero_controller(model):
+def test_the_25_percent_part_blends_the_lift_of_each_node(model):
+    v = model.derived["aero_variants"]
+    yml, cfd, mid = v["yml"], v["cfd"], v["cfd25"]
+    assert b.AERO_BLENDS == {"cfd25": ("yml", "cfd", 0.25)}
+    assert mid["lift_coef"] == pytest.approx([0.75 * y + 0.25 * c for y, c in zip(yml["lift_coef"], cfd["lift_coef"],
+                                                                                   strict=True)], rel=1e-12)
+    lift = mid["front_axle_downforce"] + mid["rear_axle_downforce"]
+    assert lift == pytest.approx(yml["front_axle_downforce"] + yml["rear_axle_downforce"], rel=1e-9)
+    assert mid["front_axle_downforce"] / lift == pytest.approx(0.104, abs=0.005)
+    assert mid["centre_of_pressure_x"] == pytest.approx(0.75 * yml["centre_of_pressure_x"]
+                                                         + 0.25 * cfd["centre_of_pressure_x"], rel=1e-9)
+    assert mid["drag_coef"] == yml["drag_coef"] and mid["nodes"] == yml["nodes"]
+    # The ends of a blend are the balances themselves.
+    assert aero.blend(yml, cfd, 0.0)["lift_coef"] == pytest.approx(yml["lift_coef"])
+    assert aero.blend(yml, cfd, 1.0)["front_axle_downforce"] == pytest.approx(cfd["front_axle_downforce"])
+    with pytest.raises(ValueError, match="same force nodes"):
+        aero.blend(yml, dict(cfd, nodes=cfd["nodes"][1:]), 0.5)
+
+
+def test_aero_slot_holds_every_balance_and_only_one_aero_controller(model):
     jbeam = json.loads(model.files[JBEAM])
     main = jbeam[VEHICLE]
     assert [jbeam_doc.AERO_SLOT, jbeam_doc.AERO_PARTS["yml"], "Aero Balance"] in main["slots"]

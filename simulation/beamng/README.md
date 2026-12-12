@@ -160,8 +160,8 @@ that go with them, so a tire always runs with its own damper trim:
   damper rows of r10, which `tests/data/r10_airless_tire.json` keeps.
 
 The `lhr_orion_aero_balance` slot ("Aero Balance") holds the aero
-controller. Both parts give the map's downforce and drag at the design
-pose. Only the split between the axles differs:
+controller. All three parts give the map's downforce and drag at the
+design pose. Only the split between the axles differs:
 
 - `lhr_orion_aero_yml`, "vehicle.yml as read (CoP behind rear axle)",
   is the default. It takes the moment about `aero_ref_m`, as BobLib does:
@@ -172,6 +172,12 @@ pose. Only the split between the axles differs:
   team's centre of pressure plot. That puts 58.8% of the downforce on the
   front axle. See the aero balance item in
   [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling).
+- `lhr_orion_aero_cfd25`, "25% to team CFD (10% front)", is 25% of the
+  way from the `vehicle.yml` part to the CFD part. The lift of each force
+  node is 75% of its `vehicle.yml` lift and 25% of its CFD lift. That
+  puts 10.4% of the downforce on the front axle. The replay of the 12/08
+  drive matched the real car best with this part, on a grip scale of
+  0.5. See [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
 
 The team CFD balance changes the car in these checks on BeamNG.tech
 (2026-12-11, 9 psi, rear split, runs `t58_*` to `t70_*`):
