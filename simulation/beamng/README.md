@@ -206,6 +206,11 @@ The team CFD balance changes the car in these checks on BeamNG.tech
   scale) the yaw oscillation in corners above 12 m/s^2 drops from 0.125
   to 0.014 rad/s, and the spin at 20 m/s goes. The full-lock spins at 25
   and 30 m/s stay, and the gamepad ripple does not change.
+- **Replay of the 12/08 drive.** On the road grip, the `vehicle.yml`
+  balance gets a third of the car's rear wheelspin. The CFD balance gets
+  nearly all of it, but spins in 10 of 15 windows. 25% of the way to the CFD
+  balance, on a grip of 0.5, matches the car best. See
+  [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
 
 The Realistic config puts the CFD balance, the road grip and
 `CFD_DAMPER_SCALE_AIR` together, for a drive against the 12/08 day. It
@@ -924,6 +929,71 @@ car's slide. If the model does not slide at the same time, the
 countersteer turns it the other way. So a run tells you most until its
 first real slide. A spin later in the window shows how close the rear is
 to letting go, not that the model is wrong.
+
+#### Session 93 on 2026-12-08
+
+Session 93 (the GoPro clip) has 18 slides in 15 windows. The median of
+the car's peak rear slip ratio in a window is 0.67. Its sideslip grows a
+median of 14.1 deg at a slide, and it spins once, at 12 m/s. The runs
+used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
+9 psi, rear split).
+
+The balance is a share of the way from the `vehicle.yml` aero part to
+the team CFD part. A test build blended the lift of each force node, so
+the front axle gets -6%, 10%, 27%, 43% and 59% of the downforce. The
+damper scale went from 1.13 to 1.35 in proportion. We did not check the
+pitch response at the middle balances. Grip 0.5 is a `lhr_grip` of 0.5.
+
+| Balance, grip | Spins | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Slides followed by more than 5 deg | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error (m/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Real car | 1 | 0.67 | 14.1 | 18 of 18 | - | - | - |
+| `vehicle.yml`, raw grip | 0 | 0.28 | 1.9 | 2 | 0.59 | 1.1 | +2.4 |
+| `vehicle.yml`, road grip | 0 | 0.21 | 1.5 | 1 | 0.47 | 1.5 | +2.7 |
+| 25%, road grip | 1 | 0.23 | 1.4 | 3 | 0.48 | 1.4 | +2.3 |
+| 50%, road grip | 6 | 0.30 | 1.9 | 5 | 0.49 | 1.3 | +0.6 |
+| 75%, road grip | 9 | 0.46 | 2.7 | 6 | 0.52 | 1.3 | -1.1 |
+| CFD, road grip | 10 | 0.63 | 1.8 | 5 | 0.59 | 1.2 | -1.7 |
+| CFD, raw grip | 9 | 0.64 | 1.8 | 4 | 0.71 | 1.1 | -0.3 |
+| `vehicle.yml`, grip 0.5 | 7 | 0.34 | 3.7 | 6 | 0.46 | 2.3 | +0.5 |
+| 25%, grip 0.5 | 9 | 0.66 | 5.5 | 9 | 0.46 | 2.7 | -0.2 |
+| 50%, grip 0.5 | 12 | 0.73 | 4.8 | 9 | 0.48 | 2.5 | -1.7 |
+| 75%, grip 0.5 | 14 | 0.90 | 9.6 | 10 | 0.59 | 2.5 | -2.8 |
+| CFD, grip 0.5 | 15 | 0.88 | 39.1 | 13 | 0.94 | 2.4 | -4.1 |
+
+- On the road grip, the `vehicle.yml` car does not slide. Its rear slip
+  ratio peaks at 0.21, and its sideslip grows 1.5 deg at the car's
+  slides.
+- More front downforce and less grip both let the rear slip. On the
+  road grip, the rear slip ratio stays at 0.46 or less up to 75% of the
+  way, and the CFD balance reaches 0.63. On grip 0.5 the ratio passes
+  the car's 0.67 between 25% and 50% of the way.
+- 25% of the way on grip 0.5 matches the car best. Its rear slip ratio
+  is 0.66, its speed error is -0.2 m/s, and its yaw rate stays with the
+  car's for 2.7 s. It spins in 9 of 15 windows. 3 of those spins start
+  before the car's slide. The other 6 start after it, when the driver's
+  countersteer turns the model.
+- Grip 0.5 also matches the speed. With the `vehicle.yml` balance the
+  model is 2.4 m/s to 2.7 m/s too fast on the raw and road grip, and
+  0.5 m/s too fast on grip 0.5. So the 12/08 track may have had less
+  grip than the road grip scale.
+- No case follows the car's slides fully. Up to 50% of the way, the
+  sideslip grows 1.4 deg to 5.5 deg at the car's slides, against
+  14.1 deg. The open-loop method may cause part of this gap, and the
+  tire model may cause part of it.
+
+At 25% of the way, closed loop, with one-pedal driving off (runs
+`t74_*`):
+
+- Full-throttle scrub corners at a fixed steer: no spins in 9 corners
+  on the raw grip, 2 of 9 on the road grip and 4 of 9 on grip 0.5. All
+  of these spins are at 20 m/s and 25 m/s. On the road grip the
+  `vehicle.yml` car spins in none of 9, and the CFD car in 9 of 9.
+- Gamepad corners under full throttle: the yaw ripple is 0.010 and
+  0.013 rad/s from 10 and 15 m/s, against 0.009 and 0.014 rad/s with
+  the `vehicle.yml` balance.
+- Abuse runs: 6 of 22 pass, against 7 of 22 with the `vehicle.yml`
+  balance. `tighten-27mps` fails on a front wheel shake of 2.3 deg, and
+  its limit is 2.0 deg.
 
 ## Compare with BobSim
 
