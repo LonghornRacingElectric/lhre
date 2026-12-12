@@ -130,6 +130,22 @@ def test_lua_reads_only_keys_that_the_generator_writes():
     assert "engineVolumeCoef = 0" in lua
 
 
+def test_hiss_reads_the_drive_torque_without_the_motor_friction():
+    # A parked motor jitters by about 1 rad/s, and its friction flips sign with it. On outputTorque1 alone, the 6 N m
+    # friction is over the 5 N m hiss threshold, and the parked car hissed. The controller must add the friction back
+    # as electricMotor.lua (BeamNG.tech 0.40.6) takes it off without a clutch: at lastOutputAV1, with its static and
+    # dynamic parts, capped at |av| * inertia * 2000.
+    lua = LUA.read_text(encoding="utf-8")
+    assert "local torque = math.abs(driveTorque(motor))" in lua
+    assert "motor.outputTorque1" not in lua
+    body = re.search(r"local function driveTorque\(m\)\n(.*?)\nend\n", lua, re.S).group(1)
+    assert "local av = m.lastOutputAV1 or 0" in body
+    assert "math.abs((m.friction or 0) * avSign + (m.dynamicFriction or 0) * av)" in body
+    assert "return torque + math.min(friction, math.abs(av) * (m.inertia or 0) * 2000) * avSign" in body
+    # With a clutch, outputTorque1 is the clutch torque and holds no motor friction.
+    assert "if m.clutchChild then\n    return torque\n  end" in body
+
+
 def test_hiss_rises_by_the_measured_band_step_while_rolling():
     # The clip's 2.5 to 5.5 kHz band is 5.2 dB higher at 100 to 200 N m than when coasting.
     cfg = S.config()

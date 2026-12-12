@@ -3251,7 +3251,7 @@ The clip's audio was synced to the car's telemetry (see
 | --- | --- | --- |
 | Chain whine | Orders 13, 26 and 39 of motor speed, from the 13-tooth drive sprocket. Orders 26 and 39 are 9.5 dB and 13.3 dB below order 13. No motor electrical order shows | A synthesized 1.2 s loop at 2000 rpm. The pitch follows motor speed. It fades in from 150 to 600 rpm |
 | Pumps and fans | A tone series on 914 Hz, to its 7th harmonic. It spins up after ready to drive | A 1.5 s loop cut from the parked car, `sound/orion_1208/pumps.wav` |
-| Torque hiss | Broadband noise at 2.5 to 8 kHz that torque adds, strongest at 3 to 4 kHz. It does not change with motor speed | A synthesized 1 s loop with the measured spectrum. While the car rolls, it is 5.2 dB below full at zero torque. Its power rises as 1 - exp(-(torque - 5 N m) / 30 N m) above 5 N m. It is silent at rest |
+| Torque hiss | Broadband noise at 2.5 to 8 kHz that torque adds, strongest at 3 to 4 kHz. It does not change with motor speed | A synthesized 1 s loop with the measured spectrum. While the car rolls, it is 5.2 dB below full at zero torque. Its power rises as 1 - exp(-(torque - 5 N m) / 30 N m) above 5 N m of drive torque. It is silent at rest |
 
 - The levels between the loops come from the clip at 1200 to 1800 rpm.
   At full torque, the hiss is 7 dB above order 13, and the pump lines
@@ -3287,6 +3287,12 @@ The clip's audio was synced to the car's telemetry (see
 - The hiss may be inverter noise or rear tire noise under drive torque.
   The clip cannot tell them apart. If it is tire noise, the game's own
   tire sound adds to it.
+- The hiss follows the motor's drive torque without its friction. The
+  game's `outputTorque1` is the drive torque less the friction (6 N m).
+  A parked motor jitters by about 1 rad/s, and the friction flips sign
+  with it. On `outputTorque1` alone, the parked car hissed. So the
+  controller adds the friction back, as the game's `electricMotor.lua`
+  takes it off.
 - The pump loop keeps more lines below 2 kHz than the clip shows. The
   cut keeps each line 10 dB above the local median, and some of those
   lines may be pit lane noise.
