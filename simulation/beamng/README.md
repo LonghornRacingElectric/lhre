@@ -40,6 +40,7 @@ The rest of lhre is MIT
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, wheel runout, tire rig, cockpit |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
 | `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
+| `replay/` | Replays a drive day's measured inputs open loop and compares the yaw, sideslip and rear wheelspin with the car. See [Replay a drive day](#replay-a-drive-day) |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `photomatch/` | Compares game screenshots with photos of the car from the same camera pose. See [Photo-matched comparisons](#photo-matched-comparisons) |
@@ -618,7 +619,8 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
 1. Turn on the MCP server and start the game.
 2. From `simulation/`, run `python -m beamng.drive steady-state`. The other
    maneuvers are `step-steer`, `sine-steer`, `ramp-steer`, `accel-0-60`,
-   `top-speed`, `abuse` and `playback` (see [Playback](#playback)).
+   `top-speed`, `abuse`, `playback` (see [Playback](#playback)) and
+   `replay` (see [Replay a drive day](#replay-a-drive-day)).
 3. Find the results in `out/beamng/drive/`.
 
 ### BeamNG.tech backend
@@ -842,6 +844,86 @@ the inputs again, as they did in the drive, with the settings of the
 user folder. A playback run also records a drive log, so the two logs
 can be compared. The car does not start in the same place or with the
 same yaw rate, so a playback reproduces the inputs, not the drive.
+
+### Replay a drive day
+
+`replay/` plays the measured inputs of a real drive on the model in short
+windows and compares the motion with the car. It is the check for whether
+the model slides under power as the real car does. The data stays out of
+git.
+
+1. Make the aligned table of the drive: one CSV row per sample, on one
+   clock, at about 100 Hz.
+2. From `simulation/`, run
+   `python -m beamng.replay prepare --table <table> --out <folder>`. It
+   finds the slides, picks one window before each and writes the inputs of
+   each window as a drive log.
+3. Run `python -m beamng.drive replay --windows <folder> --backend beamngpy --config <config> --out <run folder>`
+   for each case. Each window becomes a `playback` run.
+4. Run `python -m beamng.replay compare --windows <folder> <name>=<run folder> ...`.
+   It prints the table and writes `summary.md` and `summary.json` in the
+   window folder.
+
+The table has these columns. Positive is to the left for the yaw rate,
+the lateral acceleration and the handwheel angle.
+
+| Column | Unit | On 2026-12-08 it came from |
+| --- | --- | --- |
+| `t_s` | s | The GoPro clip time |
+| `speed_mps` | m/s | GoPro GPS speed |
+| `yaw_rate_radps` | rad/s | GoPro gyro in the car's axes |
+| `ay_mps2` | m/s^2 | GoPro accelerometer in the car's axes |
+| `handwheel_deg` | deg | Telemetry steering angle, unwrapped, with its zero from a fit to the yaw rate |
+| `motor_torque_nm` | N m | Telemetry `torque_feedback` |
+| `brake_pressure_psi` | psi | Telemetry `brake_pressure_f` |
+| `motor_rpm` | rpm | Telemetry `motor_speed` |
+| `sideslip_deg` (optional) | deg | GoPro yaw angle less the GPS course, heading minus course |
+
+Without `sideslip_deg`, the tool takes heading minus course from the
+columns `heading_rad` and `course_rad`. Without those, it integrates
+r - ay / v, which drifts. The telemetry clock is 1.265 s from the GoPro
+clock on 12/08.
+
+The inputs:
+
+- **Throttle.** The tool asks for the measured motor torque. It inverts
+  the VCU deadzone, pedal map and exponent at the motor speed. Do not
+  replay `accel_pedal_travel`. It comes after the deadzone, so the
+  deadzone would apply twice.
+- **Brake.** The front pressure times 0.013 m/s^2 per psi, over the
+  model's deceleration at full pedal without lock (1500 N m on the 0.2045 m
+  wheel and the model's mass). 0.013 m/s^2 per psi is the 12/08
+  deceleration above coasting, binned from 0 psi to 600 psi. It may be
+  off by 25%.
+- **Steering.** The handwheel angle over the model's lock of 120.8 deg.
+  The car's handwheel reached about 128 deg, so the input clips at full
+  lock.
+
+Each window begins at the calmest moment 4 s to 1.2 s before a slide:
+the smallest |yaw rate| + 0.004 |handwheel angle in deg|. The model starts
+each run driving straight at the car's speed, so it starts near the real
+state. The window ends 1.5 s after the slide. A slide is a time where
+|sideslip| passes 8 deg at 6 m/s or more, or one from `--events`. The
+table reports:
+
+- Spins: the window's |sideslip| passed 45 deg.
+- Slides over 10 deg without a spin, and the median of each window's peak
+  |sideslip| without the spins.
+- The median of each window's peak rear slip ratio. The tool computes it
+  for the car and the model the same way, from the motor speed and the
+  car's speed. It skips the model's samples past 30 deg of sideslip.
+- Sideslip growth at each real slide: how far the sideslip moves in the
+  real slide's direction from 0.3 s before the slide to the peak in the
+  next 1 s.
+- The yaw rate rms in the first 2 s after 0.5 s, the time until the yaw
+  rates differ by more than 0.5 rad/s for 0.2 s, and the mean speed
+  error.
+
+The replay is open loop. The driver's countersteer belongs to the real
+car's slide. If the model does not slide at the same time, the
+countersteer turns it the other way. So a run tells you most until its
+first real slide. A spin later in the window shows how close the rear is
+to letting go, not that the model is wrong.
 
 ## Compare with BobSim
 

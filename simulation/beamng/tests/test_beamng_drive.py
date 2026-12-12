@@ -1169,6 +1169,28 @@ def test_cli_playback_uploads_the_inputs_and_runs(tmp_path, monkeypatch):
     assert game.started[-1]["playback"]["t_from_s"] == pytest.approx(0.004)
 
 
+def test_cli_replay_uploads_each_window_and_runs_it(tmp_path, monkeypatch):
+    out_dir = tmp_path / "w"
+    out_dir.mkdir()
+    windows = [{"name": "w0002.00", "start": 0.004, "end": 0.008, "events": [0.006]},
+               {"name": "w0003.00", "start": 0.008, "end": 0.012, "events": [0.01]}]
+    (out_dir / "windows.json").write_text(json.dumps({"windows": windows}), encoding="utf-8")
+    for w in windows:
+        (out_dir / f"{w['name']}.log.csv").write_text(DRIVE_LOG, encoding="utf-8")
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(1))
+    backend = make_backend(game, clock)
+    monkeypatch.setattr(cli, "run_maneuver",
+                        lambda *a, **k: be.run_maneuver(*a, clock=clock, sleep=clock.sleep, **k))
+    out = io.StringIO()
+    code = cli.main(["replay", "--windows", str(out_dir), "--out", str(tmp_path / "o")],
+                    backend_factory=lambda args: backend, stdout=out)
+    assert code == 0, out.getvalue()
+    for w in windows:
+        assert f"{maneuvers.MANEUVER_DIR}/playback-{w['name']}.inputs.csv" in game.files
+    assert [s["playback"]["t_from_s"] for s in game.started[-2:]] == [0.004, 0.008]
+
+
 def test_cli_playback_needs_a_log_and_a_window():
     for argv in (["playback"], ["playback", "--log", "x.csv", "--from", "1"],
                  ["playback", "--log", "x.csv", "--from", "2", "--to", "1"]):
