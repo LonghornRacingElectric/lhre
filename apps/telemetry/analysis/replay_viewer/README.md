@@ -41,8 +41,8 @@ command writes:
   page read a JSON file from `file://`, but it runs a script from there.
 - A table of the gap between the paths at 1 s, 2 s and 3 s.
 
-Open `index.html`. Add `#<window>` to the address to open one window, and
-`?t=<s>` to start at a time. You can also drop window `.json` files on the
+Open `index.html`. Add `#<window>` to the address to open one window,
+`?t=<s>` to start at a time and `?play=1` to play at once. You can also drop window `.json` files on the
 page.
 
 ## Videos

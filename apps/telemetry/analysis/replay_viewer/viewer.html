@@ -482,13 +482,14 @@ document.addEventListener("drop", async (ev) => {
   if (last) { fillWindows(); select(last); }
 });
 
-// start: #<window> picks the window, ?t=<s> the time
+// start: #<window> picks the window, ?t=<s> the time, ?play=1 plays
 fillWindows();
 if (names().length) {
   const want = decodeURIComponent(location.hash.slice(1));
   select(S.data[want] ? want : names()[0]);
-  const qt = new URLSearchParams(location.search).get("t");
+  const q = new URLSearchParams(location.search), qt = q.get("t");
   if (qt != null && isFinite(+qt)) seek(+qt);
+  if (q.get("play") === "1") play();
 }
 </script>
 </body>
