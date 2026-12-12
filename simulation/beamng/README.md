@@ -1173,7 +1173,10 @@ used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
 9 psi, rear split).
 
 These runs, and every other replay result in this README up to runs
-`t78_*`, used the old motor friction of 0.5 N m. Every config now has
+`t81_*`, used the old motor friction of 0.5 N m. So did the game videos
+of 2026-12-12 (see
+[Game video for the replay viewer](#game-video-for-the-replay-viewer)).
+Every config now has
 6 N m, which matches the car's coasting drag (see the coasting drag
 item in
 [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling)).
@@ -1280,6 +1283,11 @@ corner is |ay| over 4 m/s^2.
   is about 0.24 m/s^2 at 11.6 m/s, and its aero drag 0.38 m/s^2. In
   corners the car and the model both lose about 0.9 m/s^2 to 1.0 m/s^2
   more than in a straight line.
+
+  These numbers are for the old motor friction of 0.5 N m. The motor
+  friction is now 6 N m, which gives the car's coasting drag. See the
+  coasting drag item in
+  [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling).
 
 The straight samples are few: 34 to 239 for the car and 17 to 52 for the
 model in each row.
