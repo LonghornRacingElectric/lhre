@@ -225,6 +225,21 @@ def test_output_is_deterministic(model, tmp_path):
     assert JBEAM in names and f"vehicles/{VEHICLE}/info.json" in names
 
 
+def test_write_deletes_the_files_of_retired_configs_and_keeps_the_rest(model, tmp_path):
+    folder = tmp_path / "vehicles" / VEHICLE
+    folder.mkdir(parents=True)
+    stale = [folder / "road_grip.pc", folder / "info_road_grip.json", folder / "drive_day.jpg", folder / "drive_day.png"]
+    for path in stale:
+        path.write_text("old", encoding="utf-8")
+    (folder / "quick.jpg").write_text("tile", encoding="utf-8")
+    cli.write(model, tmp_path)
+    assert not any(path.exists() for path in stale)
+    assert (folder / "quick.jpg").read_text(encoding="utf-8") == "tile"
+    assert (folder / "base.pc").is_file()
+    # A retired config must not come back in the build.
+    assert not set(jbeam_doc.retired_files()) & set(model.files)
+
+
 def test_files_use_lf_line_endings(model):
     # The cockpit's sound and glow map are binary files.
     for rel, text in model.files.items():

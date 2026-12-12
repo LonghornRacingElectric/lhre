@@ -248,7 +248,6 @@ def wheel_options(derived, tire=None):
 # The tuning menu's grip scale. It multiplies the tire friction in the game, on top of the generator's mu_scale.
 GRIP_VARIABLE = "$lhr_grip"
 GRIP_KEYS = ("frictionCoef", "slidingFrictionCoef")
-ROAD_GRIP_CONFIG = "road_grip"
 
 
 def grip_expression(value):
@@ -442,13 +441,12 @@ COMP_SKIN = "orion_comp"
 COMP_SKIN_PART = f"{VEHICLE}_skin_{COMP_SKIN}"
 BASE_CONFIG_NAME = "FSAE Electric 2026"
 # The team's GoPro on the main hoop (mesh/gopro.py) is a visual part in a slot of its own. The comp photos have no
-# GoPro, so it is off by default. The Drive day config puts it on.
+# GoPro, so it is off by default. The Drive day 12/08 config puts it on.
 GOPRO_SLOT = f"{VEHICLE}_rollhoop_camera"
 GOPRO_PART = f"{VEHICLE}_gopro"
 GOPRO_MESH = f"{VEHICLE}_gopro"
 # The hoop nodes are in this group with both chassis variants.
 GOPRO_GROUP = f"{VEHICLE}_body"
-DRIVE_DAY_CONFIG = "drive_day"
 # The team CFD aero balance on the road grip scale, with the damper trim for that balance. Gray drives it to judge
 # whether it slides and catches as the real car did on 12/08.
 REALISTIC_CONFIG = "realistic"
@@ -458,6 +456,16 @@ REALISTIC_CONFIG_NAME = "Realistic (team CFD aero, road grip)"
 # for the real balance. See the README, "Session 93 on 2026-12-08".
 DRIVE_DAY_1208_CONFIG = "drive_day_1208"
 DRIVE_DAY_1208_CONFIG_NAME = "Drive day 12/08"
+# Configs that earlier builds wrote and this one does not. An old mod folder still has their files, and a .pc that
+# names a removed part is an error in the game. So the generator deletes them, with their tiles.
+RETIRED_CONFIGS = ("road_grip", "drive_day")
+
+
+def retired_files():
+    """The mod paths of the retired configs: the .pc, its info file and its tiles."""
+    base = f"vehicles/{VEHICLE}"
+    return [f"{base}/{stem}" for name in RETIRED_CONFIGS
+            for stem in (f"{name}.pc", f"info_{name}.json", f"{name}.jpg", f"{name}.png")]
 
 
 def skin_in_mod(mod_dir, part=COMP_SKIN_PART):
@@ -660,13 +668,6 @@ def files(car, doc, derived):
             "Description": "The default car on the airless tires and the damper trim of release r10, for an A/B "
                            "against the pressurized tires. Up to r10 the tires had no air.",
         }, indent=2) + "\n",
-        f"{base}/{DRIVE_DAY_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {GOPRO_SLOT: GOPRO_PART},
-                                                     "vars": {}}, indent=2) + "\n",
-        f"{base}/info_{DRIVE_DAY_CONFIG}.json": json.dumps({
-            "Configuration": "Drive day", "Config Type": "Factory",
-            "Description": "Orion as the team drives it on test days: the default car with the team's GoPro on the "
-                           "main hoop. The onboard.rollhoop camera shows the GoPro's view.",
-        }, indent=2) + "\n",
         f"{base}/{REALISTIC_CONFIG}.pc": json.dumps({
             "format": 2, "model": VEHICLE, "parts": {AERO_SLOT: AERO_PARTS["cfd"]},
             "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE, DAMPER_VARIABLE: realistic_damper()}}, indent=2) + "\n",
@@ -686,13 +687,6 @@ def files(car, doc, derived):
                            "(10% front), a grip scale of 0.5, the damper trim for that balance and the team's GoPro. "
                            "The 25% balance may stand in for an error elsewhere in the model, such as the tire or the "
                            "LSD, not for the real aero balance.",
-        }, indent=2) + "\n",
-        f"{base}/{ROAD_GRIP_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {},
-                                                     "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE}}, indent=2) + "\n",
-        f"{base}/info_{ROAD_GRIP_CONFIG}.json": json.dumps({
-            "Configuration": f"Road grip ({b.ROAD_GRIP_SCALE:g})", "Config Type": "Factory",
-            "Description": "The tire grip scaled to the team's road scale. The scale is unreviewed. It comes from the "
-                           "front-ackermann study, simulation/studies/front-ackermann/study.yml.",
         }, indent=2) + "\n",
     }
     for path in sorted(LUA_DIR.rglob("*.lua")):

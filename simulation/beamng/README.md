@@ -130,21 +130,24 @@ every config.
 | Config | File | Paint | Side wings | Other |
 | ------ | ---- | ----- | ---------- | ----- |
 | FSAE Electric 2026 (default) | `base.pc` | Competition livery, or plain carbon with no skin | Off | |
-| Road grip (0.623) | `road_grip.pc` | As the default | Off | Tire grip scale 62.3% |
 | Quick test | `quick.pc` | As the default | Off | Armed at spawn, no RTD sequence |
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
-| Drive day | `drive_day.pc` | As the default | Off | The team's GoPro on the main hoop |
 | Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
 | Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 50%, damper scale 100% |
 | FSAE Electric 2026 (legacy airless tires) | `base_airless.pc` | As the default | Off | The airless tires and damper trim of r10, for an A/B |
 
-The generator writes the first three, Drive day, Drive day 12/08,
-Realistic and the airless config.
-The livery build
-writes Plain carbon and Unveiling. Only the two Drive day configs have
-the GoPro. The comp photos have none, so the other configs leave the
-Roll Hoop Camera slot empty.
+The generator writes the default, Quick test, Realistic, Drive day 12/08
+and the airless config. The livery build writes Plain carbon and
+Unveiling. Only Drive day 12/08 has the GoPro. The comp photos have none,
+so the other configs leave the Roll Hoop Camera slot empty.
+
+On 2026-12-12 we removed two configs. "Road grip (0.623)"
+(`road_grip.pc`) was the default car at a tire grip scale of 62.3%.
+"Drive day" (`drive_day.pc`) was the default car with the GoPro. Results
+below that name them are records. To get the same car, set the "Tire
+grip scale" in the tuning menu, or put the GoPro part on the default
+car. The generator deletes their files from an existing mod folder.
 
 The `lhr_orion_tires` slot ("Tires") holds the tires and the damper beams
 that go with them, so a tire always runs with its own damper trim:
@@ -405,7 +408,7 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   two stay equal if the file changes.
     - In the game, the tuning menu has a "Tire grip scale" under Wheels,
       100% by default. It multiplies the tire friction without a rebuild.
-    - The "Road grip (0.623)" configuration sets it to 62.3%. That is the
+    - The Realistic config sets it to 62.3%. That is the
       team's road scale. Abishek Rathnakumar correlated 0.6225 to the
       skidpad lap time, and `simulation/studies/front-ackermann/study.yml`
       records it. It is unreviewed and not validated.
@@ -1331,15 +1334,15 @@ add a config. The tiles stay out of git.
 
 - Each `.pc` config gets a tile with its own skin and its own parts. The
   default config of `info.json` also gives `default.jpg`. Configs that
-  look the same share one render. Now `base`, `quick` and `road_grip` show
-  the competition skin. `unveiling` adds the side wings. `plain_carbon`
+  look the same share one render. Now `base`, `quick`, `realistic` and
+  `drive_day_1208` show the competition skin. `unveiling` adds the side wings. `plain_carbon`
   has no skin and no side wings.
 - Blender imports the part GLBs of the run, so the tiles show the meshes
   of the game. The skin uses the UV1 of the mesh build (`mesh/livery.py`)
   and the skin textures of the mod. So the livery is at the same place as
   in the game.
-- The GoPro of `drive_day` is not a part GLB of the run, so its tile
-  shows no GoPro. It shares the render of `base`.
+- The GoPro of `drive_day_1208` is not a part GLB of the run, so its
+  tile shows no GoPro. It shares the render of `base`.
 - The tiles match the stock tiles, for example `vehicles/pickup/default.jpg`
   in the game content. A tile is an 800 x 448 px JPEG. It shows the car
   from the front right and a little above, 50 px from each side edge. The
@@ -4896,8 +4899,7 @@ tests. They need no game. To run only these tests on the host, run
   faces out, has no aero, hangs on the carrier nodes, rings below the cap
   and stays inside the damping limit. The `frame` variant has no shell.
   The default grip is the BobSim comparison grip, the friction follows the
-  `.tir` `LMUY`, and the grip is a tuning variable with a road grip
-  configuration. The main part has the cockpit, paint and side wing
+  `.tir` `LMUY`, and the grip is a tuning variable. The main part has the cockpit, paint and side wing
   slots, and the side wings are a part of their own, off by default. The
   competition skin is the default paint only when the mod has its part
   and both textures. Mass moved into the
