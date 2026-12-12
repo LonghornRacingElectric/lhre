@@ -320,7 +320,7 @@ def test_cone_vehicle(tmp_path):
         assert setup["mainPartName"] == "lhr_fsae_cone"
         part = jbeam[setup["parts"][cones.SLOT]]
         part_nodes = jbeam_nodes(part)
-        assert sum(weight for _, weight in part_nodes.values()) == pytest.approx(spec.mass_kg)
+        assert sum(weight for _, weight in part_nodes.values()) == pytest.approx(spec.mass_kg * cones.MASS_SCALE)
         assert part_nodes["tip"][0][2] == pytest.approx(spec.height_m)
         mesh = part["flexbodies"][1][0]
         assert mesh in nodes
@@ -332,6 +332,13 @@ def test_cone_vehicle(tmp_path):
             a, b, c = (part_nodes[name][0] for name in triangle)
             assert np.dot(np.cross(b - a, c - a), (a + b + c) / 3 - centre) > 0
         assert (folder / f"info_{config}.json").is_file()
+        # A light, soft cone made the game unstable under the car. Each node has 4 beams.
+        beam = next(row for row in part["beams"][1:] if isinstance(row, dict))
+        light = min(weight for _, weight in part_nodes.values())
+        assert light >= 0.25
+        assert beam["beamSpring"] >= 19000.0
+        assert 4 * beam["beamDamp"] * cones.PHYSICS_DT / light < 0.4
+        assert math.sqrt(4 * beam["beamSpring"] / light) < 3540.0
 
 
 def test_real_parts_convert(tmp_path):
