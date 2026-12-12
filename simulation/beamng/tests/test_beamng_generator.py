@@ -1263,3 +1263,11 @@ def test_a_locked_front_wheel_keeps_its_brake_arm_node_inside_the_tested_limit(m
     assert springs == {100.0}
     stiff = b.brake_couples(model.car, model.nodes, springs.pop())
     assert b.structure_frequency(model.nodes, model.beams, stiff)[0] > 5000
+
+
+def test_motor_friction_gives_the_coasting_drag_of_the_12_08_drive(model, doc):
+    assert doc["mainMotor"]["friction"] == b.MOTOR_FRICTION_NM
+    fd = float(model.car.data["powertrain"]["pDriveline"]["finalDriveRatio"])
+    radius = float(model.car.axles["rear"].wheel_radius)
+    # About 100 N at the tires. Less left the model's coasting drag 0.25 to 0.3 m/s^2 short of the car's on 12/08.
+    assert 85.0 <= b.MOTOR_FRICTION_NM * fd / radius <= 110.0

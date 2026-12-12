@@ -640,6 +640,17 @@ change for them.
   which is a CdA of about 1.27 m^2. The map spans 1.12 to 1.31 m^2. The
   drive-day log audit in #powertrain on 2026-07-23 measured an effective
   CdA of 0.938 m^2 in a coastdown. The generator uses the map.
+- **Coasting drag.** The motor's constant friction is 6 N m
+  (`MOTOR_FRICTION_NM`), about 97 N at the tires. On 2026-12-08 the car
+  lost 0.70 m/s^2 to 0.80 m/s^2 coasting in a straight line at 7 m/s to
+  10 m/s (session 93: GoPro GPS and accelerometer, telemetry torque request
+  0 and no brake). The VCU asked for no regeneration. Coast-downs of the
+  Drive day 12/08 config on BeamNG.tech gave 0.202 + 0.00309 v^2 m/s^2
+  with the old 0.5 N m, and 0.534 + 0.00299 v^2 m/s^2 with 6 N m:
+  0.75 m/s^2 at 8.5 m/s. The friction stands in for rolling resistance, the
+  chain, the differential, the bearings and the motor's own losses, which
+  the data cannot split. It also takes about 20 N m at the wheels from
+  the drive torque, as those losses do.
 - **Motor limits.** `vehicle.yml` gives a 220 N m, 80 kW motor to
   6500 rpm. Competition Orion ran the VCU map: 210 N m to 2400 rpm, then
   down to 103 N m at 6000 rpm (64.7 kW at the shaft), with a 70 kW limit.
@@ -1160,6 +1171,13 @@ the car's peak rear slip ratio in a window is 0.67. Its sideslip grows a
 median of 14.1 deg at a slide, and it spins once, at 12 m/s. The runs
 used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
 9 psi, rear split).
+
+These runs, and every other replay result in this README up to runs
+`t78_*`, used the old motor friction of 0.5 N m. Every config now has
+6 N m, which matches the car's coasting drag (see the coasting drag
+item in
+[Data questions for vehicle modeling](#data-questions-for-vehicle-modeling)).
+We did not run the replay again after that change.
 
 The balance is a share of the way from the `vehicle.yml` aero part to
 the team CFD part. A test build blended the lift of each force node, so
@@ -4400,7 +4418,7 @@ The gap comes from the motor limits. The model uses the VCU torque map of
 competition Orion (see [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml)):
 210 N m to 2400 rpm, then less. `vehicle.yml` gives 220 N m to 3470 rpm,
 where its 80 kW limit starts. The logged motor torque is the VCU map less
-the motor's 0.5 N m friction, within 0.05 N m. No battery, inverter or
+the motor's friction (then 0.5 N m), within 0.05 N m. No battery, inverter or
 pedal limit takes part. A diagnostic run gave the model the `vehicle.yml`
 motor instead:
 
