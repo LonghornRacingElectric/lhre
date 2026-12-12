@@ -1,0 +1,1406 @@
+{
+  "about": "Livery panels of Orion. Each panel takes the faces of its materials inside its box (vehicle frame: x forward, y left, z up, m) whose normal is within acos(min_dot) of its normal, and projects them along its view onto its artwork. anchor_m is where the artwork's top-left pixel sits, in metres along the view's image x and image y. scale multiplies art_mm_per_px. `python -m beamng.mesh.livery_art fit` fits anchor_m and scale.",
+  "vehicle": "lhr_orion",
+  "material_prefix": "lhr_orion",
+  "materials": [
+    "carbon",
+    "carbon_2s"
+  ],
+  "art_source": "Diya Jayachandran's per-panel PNG exports of 2026-04-07, PNG_TEST.zip in Slack #livery-committee-25-26 (file F0ASAFSAC7J). Illustrator artboards at 72 px per inch, so 1 px is 0.3528 mm on the car.",
+  "art_mm_per_px": 0.352778,
+  "atlas": {
+    "size": 4096,
+    "max_px_per_art_px": 0.8
+  },
+  "vinyl_roughness": 0.3,
+  "panels": {
+    "nose_top": {
+      "art": "NOSECONE_AP.png",
+      "size_px": [
+        1040,
+        2106
+      ],
+      "view": "top_front",
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          -0.3,
+          0.3
+        ],
+        [
+          0.25,
+          0.8
+        ]
+      ],
+      "normal": [
+        0.5,
+        0,
+        0.866
+      ],
+      "min_dot": 0.45,
+      "yield": {
+        "to": [
+          "nose_left",
+          "nose_right"
+        ],
+        "box": [
+          [
+            -0.06,
+            0.68
+          ],
+          [
+            -0.3,
+            0.3
+          ],
+          [
+            0.0,
+            0.8
+          ]
+        ]
+      },
+      "fit": "manual",
+      "anchor_m": [
+        -0.1835,
+        -0.0015
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        -82,
+        -107,
+        1105,
+        2771
+      ],
+      "unwrap": true
+    },
+    "nose_left": {
+      "art": "NOSECONE_LEFT.png",
+      "size_px": [
+        3285,
+        1574
+      ],
+      "view": "left",
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          0.0,
+          0.3
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.5,
+      "fit": "manual",
+      "anchor_m": [
+        -1.0119,
+        -0.6071
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        -33,
+        3285,
+        1574
+      ],
+      "unwrap": true
+    },
+    "nose_right": {
+      "art": "NOSECONE_RIGHT.png",
+      "size_px": [
+        3284,
+        1583
+      ],
+      "view": "right",
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          -0.3,
+          0.0
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.5,
+      "fit": "manual",
+      "anchor_m": [
+        -0.1525,
+        -0.613
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        -27,
+        3284,
+        1583
+      ],
+      "unwrap": true
+    },
+    "nose_underside": {
+      "art": "NOSECONE_Underside.png",
+      "size_px": [
+        1052,
+        919
+      ],
+      "box": [
+        [
+          -0.06,
+          1.0
+        ],
+        [
+          -0.3,
+          0.3
+        ],
+        [
+          0.0,
+          0.36
+        ]
+      ],
+      "normal": [
+        0.7071,
+        0,
+        -0.7071
+      ],
+      "min_dot": 0.3,
+      "fit": "manual",
+      "anchor_m": [
+        -0.1896,
+        -0.9568
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        -63,
+        -5,
+        1144,
+        3238
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -0.7071,
+          0,
+          -0.7071
+        ]
+      ],
+      "unwrap": true
+    },
+    "nose_front": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "view": "front",
+      "box": [
+        [
+          0.5,
+          1.0
+        ],
+        [
+          -0.3,
+          0.3
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        1,
+        0,
+        0
+      ],
+      "min_dot": 0.6,
+      "fit": "canvas",
+      "anchor_m": [
+        -0.1302,
+        -0.4532
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        0,
+        625,
+        306
+      ]
+    },
+    "midbody_left": {
+      "art": "MIDBODY_LEFT.png",
+      "size_px": [
+        3233,
+        1121
+      ],
+      "view": "left",
+      "box": [
+        [
+          -1.0,
+          -0.06
+        ],
+        [
+          0.1,
+          0.45
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.2,
+      "fit": "manual",
+      "anchor_m": [
+        -0.13,
+        -0.4468
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        -387,
+        3233,
+        1121
+      ],
+      "unwrap": true
+    },
+    "midbody_right": {
+      "art": "MIDBODY_RIGHT.png",
+      "size_px": [
+        3231,
+        1106
+      ],
+      "view": "right",
+      "box": [
+        [
+          -1.0,
+          -0.06
+        ],
+        [
+          -0.45,
+          -0.1
+        ],
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.2,
+      "fit": "manual",
+      "anchor_m": [
+        -1.0243,
+        -0.4454
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon_2s"
+      ],
+      "canvas_px": [
+        0,
+        -391,
+        3231,
+        1106
+      ],
+      "unwrap": true
+    },
+    "rw_endplate_left": {
+      "art": "RW_EP_LEFT.png",
+      "size_px": [
+        1924,
+        1738
+      ],
+      "view": "left",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          0.44,
+          0.47
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "edges",
+      "anchor_m": [
+        1.23,
+        -1.0875
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        0,
+        -1,
+        1925,
+        1738
+      ],
+      "stretch": [
+        1.0104,
+        1.0676
+      ]
+    },
+    "rw_endplate_right": {
+      "art": "RW_EP_RIGHT.png",
+      "size_px": [
+        1924,
+        1739
+      ],
+      "view": "right",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          -0.47,
+          -0.44
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "edges",
+      "anchor_m": [
+        -1.9158,
+        -1.0875
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -1,
+        -1,
+        1924,
+        1739
+      ],
+      "stretch": [
+        1.0104,
+        1.067
+      ]
+    },
+    "rw_endplate_left_inside": {
+      "art": "RW_EP_NAMES_LEFT.png",
+      "size_px": [
+        1002,
+        995
+      ],
+      "view": "right",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          0.44,
+          0.47
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "manual",
+      "anchor_m": [
+        -1.8858,
+        -0.8139
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -86,
+        -763,
+        1859,
+        1080
+      ]
+    },
+    "rw_endplate_right_inside": {
+      "art": "RW_EP_NAMES_RIGHT.png",
+      "size_px": [
+        988,
+        895
+      ],
+      "view": "left",
+      "box": [
+        [
+          -1.95,
+          -1.2
+        ],
+        [
+          -0.47,
+          -0.44
+        ],
+        [
+          0.4,
+          1.1
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.9,
+      "fit": "manual",
+      "anchor_m": [
+        1.5373,
+        -0.7787
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -871,
+        -863,
+        1074,
+        981
+      ]
+    },
+    "fw_endplate_left": {
+      "art": "FW_EP_LEFT.png",
+      "size_px": [
+        1509,
+        591
+      ],
+      "view": "left",
+      "box": [
+        [
+          0.33,
+          0.95
+        ],
+        [
+          0.66,
+          0.7
+        ],
+        [
+          0.0,
+          0.3
+        ]
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "min_dot": 0.8,
+      "fit": "bbox",
+      "anchor_m": [
+        -0.891,
+        -0.261
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -18,
+        0,
+        1527,
+        591
+      ]
+    },
+    "fw_endplate_right": {
+      "art": "FW_EP_RIGHT.png",
+      "size_px": [
+        1509,
+        592
+      ],
+      "view": "right",
+      "box": [
+        [
+          0.33,
+          0.95
+        ],
+        [
+          -0.7,
+          -0.66
+        ],
+        [
+          0.0,
+          0.3
+        ]
+      ],
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "min_dot": 0.8,
+      "fit": "bbox",
+      "anchor_m": [
+        0.3587,
+        -0.2611
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -18,
+        0,
+        1527,
+        592
+      ]
+    },
+    "fw_main": {
+      "art": "FW_Main.png",
+      "size_px": [
+        2678,
+        725
+      ],
+      "view": "top_front",
+      "box": [
+        [
+          0.5,
+          0.95
+        ],
+        [
+          -0.7,
+          0.7
+        ],
+        [
+          0.0,
+          0.16
+        ]
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "min_dot": 0.5,
+      "fit": "centre",
+      "anchor_m": [
+        -0.4709,
+        0.5777
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -587,
+        -213,
+        3257,
+        904
+      ]
+    },
+    "fw_flap_upper_left": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.696,
+          0,
+          -0.718
+        ]
+      ],
+      "box": [
+        [
+          0.25,
+          0.42
+        ],
+        [
+          0.23,
+          0.49
+        ],
+        [
+          0.24,
+          0.41
+        ]
+      ],
+      "normal": [
+        0.718,
+        0,
+        0.696
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        0.2368,
+        -0.126
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -1,
+        0,
+        1237,
+        681
+      ]
+    },
+    "fw_flap_upper_right": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.696,
+          0,
+          -0.718
+        ]
+      ],
+      "box": [
+        [
+          0.25,
+          0.42
+        ],
+        [
+          -0.49,
+          -0.23
+        ],
+        [
+          0.24,
+          0.41
+        ]
+      ],
+      "normal": [
+        0.718,
+        0,
+        0.696
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        -0.6731,
+        -0.126
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -1,
+        0,
+        1237,
+        681
+      ]
+    },
+    "fw_flap_lower_left": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.9,
+          0,
+          -0.437
+        ]
+      ],
+      "box": [
+        [
+          0.34,
+          0.58
+        ],
+        [
+          0.23,
+          0.69
+        ],
+        [
+          0.12,
+          0.25
+        ]
+      ],
+      "normal": [
+        0.437,
+        0,
+        0.9
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        0.2368,
+        0.2096
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -1,
+        0,
+        1250,
+        1108
+      ]
+    },
+    "fw_flap_lower_right": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.9,
+          0,
+          -0.437
+        ]
+      ],
+      "box": [
+        [
+          0.34,
+          0.58
+        ],
+        [
+          -0.69,
+          -0.23
+        ],
+        [
+          0.12,
+          0.25
+        ]
+      ],
+      "normal": [
+        0.437,
+        0,
+        0.9
+      ],
+      "min_dot": 0.8,
+      "fit": "canvas",
+      "anchor_m": [
+        -0.6778,
+        0.2096
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        0,
+        0,
+        1251,
+        1108
+      ]
+    },
+    "rw_strava": {
+      "art": null,
+      "size_px": [
+        0,
+        0
+      ],
+      "view": "rear",
+      "box": [
+        [
+          -1.9,
+          -1.7
+        ],
+        [
+          -0.46,
+          0.46
+        ],
+        [
+          0.85,
+          1.1
+        ]
+      ],
+      "normal": [
+        -1,
+        0,
+        0
+      ],
+      "min_dot": 0.3,
+      "fit": "canvas",
+      "anchor_m": [
+        -0.4555,
+        -1.0812
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        0,
+        0,
+        2583,
+        676
+      ]
+    },
+    "rw_texas": {
+      "art": "RW_Panel_1.png",
+      "size_px": [
+        1858,
+        421
+      ],
+      "box": [
+        [
+          -1.88,
+          -1.72
+        ],
+        [
+          -0.46,
+          0.46
+        ],
+        [
+          0.87,
+          1.08
+        ]
+      ],
+      "normal": [
+        0.846,
+        0,
+        0.534
+      ],
+      "min_dot": 0.8,
+      "fit": "centre",
+      "anchor_m": [
+        -0.3298,
+        -1.8537
+      ],
+      "scale": 1.0,
+      "materials": [
+        "carbon"
+      ],
+      "canvas_px": [
+        -357,
+        -112,
+        2226,
+        497
+      ],
+      "axes": [
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          0.534,
+          0,
+          -0.846
+        ]
+      ]
+    }
+  },
+  "skins": {
+    "orion_comp": {
+      "name": "Orion FSAE Electric 2026 livery",
+      "panels": [
+        "nose_top",
+        "nose_left",
+        "nose_right",
+        "nose_underside",
+        "nose_front",
+        "midbody_left",
+        "midbody_right",
+        "rw_endplate_left",
+        "rw_endplate_right",
+        "rw_endplate_left_inside",
+        "rw_endplate_right_inside",
+        "fw_endplate_left",
+        "fw_endplate_right",
+        "fw_main",
+        "fw_flap_upper_left",
+        "fw_flap_upper_right",
+        "fw_flap_lower_left",
+        "fw_flap_lower_right",
+        "rw_strava",
+        "rw_texas"
+      ],
+      "edits": {
+        "nose_top": [
+          {
+            "op": "ellipse",
+            "centre_mm": [
+              183.5,
+              128.0
+            ],
+            "size_mm": [
+              330,
+              210
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "text_97.png",
+            "centre_mm": [
+              183.5,
+              128.0
+            ]
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              183.5,
+              710.0
+            ],
+            "size_mm": [
+              200,
+              25
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "SANTANDAR_NOSECONE.png",
+            "centre_mm": [
+              183.5,
+              770.0
+            ],
+            "scale": 0.65
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              183.5,
+              900.0
+            ],
+            "size_mm": [
+              200,
+              126
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "SAE_NOSECONE.png",
+            "centre_mm": [
+              183.5,
+              900.0
+            ],
+            "scale": 1.3
+          }
+        ],
+        "rw_endplate_left": [
+          {
+            "op": "ellipse",
+            "centre_mm": [
+              515.4,
+              515.6
+            ],
+            "size_mm": [
+              330,
+              210
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "text_97.png",
+            "centre_mm": [
+              515.4,
+              515.6
+            ]
+          }
+        ],
+        "rw_endplate_right": [
+          {
+            "op": "ellipse",
+            "centre_mm": [
+              168.9,
+              515.1
+            ],
+            "size_mm": [
+              330,
+              210
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "text_97.png",
+            "centre_mm": [
+              168.9,
+              515.1
+            ]
+          }
+        ],
+        "fw_endplate_left": [
+          {
+            "op": "rect",
+            "centre_mm": [
+              170.0,
+              167.5
+            ],
+            "size_mm": [
+              330,
+              75
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "text_ut_austin.png",
+            "centre_mm": [
+              170.0,
+              167.5
+            ]
+          }
+        ],
+        "fw_endplate_right": [
+          {
+            "op": "rect",
+            "centre_mm": [
+              362.0,
+              167.5
+            ],
+            "size_mm": [
+              330,
+              75
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "text_ut_austin.png",
+            "centre_mm": [
+              362.0,
+              167.5
+            ]
+          }
+        ],
+        "fw_flap_upper_left": [
+          {
+            "op": "image",
+            "file": "FW_Panel_1.png",
+            "centre_mm": [
+              118.9,
+              119.4
+            ]
+          }
+        ],
+        "fw_flap_lower_left": [
+          {
+            "op": "image",
+            "file": "FW_Panel_2.png",
+            "centre_mm": [
+              118.9,
+              99.4
+            ]
+          },
+          {
+            "op": "image",
+            "file": "FW_Panel_3.png",
+            "centre_mm": [
+              338.3,
+              99.4
+            ]
+          }
+        ],
+        "fw_flap_upper_right": [
+          {
+            "op": "image",
+            "file": "FW_Panel_1.png",
+            "centre_mm": [
+              317.3,
+              119.5
+            ]
+          }
+        ],
+        "fw_flap_lower_right": [
+          {
+            "op": "image",
+            "file": "FW_Panel_2.png",
+            "centre_mm": [
+              322.0,
+              101.4
+            ]
+          },
+          {
+            "op": "image",
+            "file": "FW_Panel_3.png",
+            "centre_mm": [
+              100.80000000000001,
+              101.4
+            ]
+          }
+        ],
+        "rw_strava": [
+          {
+            "op": "image",
+            "file": "RW_Panel_3.png",
+            "crop_px": [
+              140,
+              0,
+              749,
+              153
+            ],
+            "centre_mm": [
+              191.5,
+              103.4
+            ],
+            "scale": 1.4
+          },
+          {
+            "op": "image",
+            "file": "RW_Panel_3.png",
+            "crop_px": [
+              793,
+              0,
+              1008,
+              153
+            ],
+            "centre_mm": [
+              434.0,
+              103.4
+            ],
+            "scale": 1.4
+          },
+          {
+            "op": "image",
+            "file": "RW_Panel_3.png",
+            "crop_px": [
+              1049,
+              0,
+              1644,
+              153
+            ],
+            "centre_mm": [
+              683.0,
+              103.4
+            ],
+            "scale": 1.4
+          }
+        ],
+        "nose_right": [
+          {
+            "op": "image",
+            "file": "MIDBODY_RIGHT.png",
+            "centre_mm": [
+              -313.1,
+              361.3
+            ],
+            "under": true
+          },
+          {
+            "op": "image",
+            "file": "MIDBODY_RIGHT.png",
+            "centre_mm": [
+              -262.1,
+              361.3
+            ],
+            "under": true
+          },
+          {
+            "op": "image",
+            "file": "MIDBODY_RIGHT.png",
+            "crop_px": [
+              2577,
+              669,
+              3231,
+              754
+            ],
+            "centre_mm": [
+              192.5,
+              417.2
+            ]
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              846.7,
+              469.2
+            ],
+            "size_mm": [
+              246.9,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": 15.0,
+            "under": true
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              1016.0,
+              409.6
+            ],
+            "size_mm": [
+              141.1,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": 30.0,
+            "under": true
+          }
+        ],
+        "nose_left": [
+          {
+            "op": "image",
+            "file": "MIDBODY_LEFT.png",
+            "centre_mm": [
+              1464.3,
+              356.7
+            ],
+            "under": true
+          },
+          {
+            "op": "image",
+            "file": "MIDBODY_LEFT.png",
+            "centre_mm": [
+              1413.3,
+              356.7
+            ],
+            "under": true
+          },
+          {
+            "op": "image",
+            "file": "MIDBODY_LEFT.png",
+            "crop_px": [
+              0,
+              680,
+              652,
+              771
+            ],
+            "centre_mm": [
+              958.0,
+              414.9
+            ]
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              312.2,
+              451.6
+            ],
+            "size_mm": [
+              246.9,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": -15.0,
+            "under": true
+          },
+          {
+            "op": "rect",
+            "centre_mm": [
+              142.9,
+              391.9
+            ],
+            "size_mm": [
+              141.1,
+              91.7
+            ],
+            "fill": "#cd5928",
+            "angle_deg": -30.0,
+            "under": true
+          }
+        ]
+      },
+      "configs": [
+        {
+          "file": "plain_carbon",
+          "name": "Plain carbon",
+          "description": "Orion with no livery and no side wings: bare carbon bodywork.",
+          "parts": {
+            "paint_design": "",
+            "lhr_orion_side_wings": ""
+          }
+        },
+        {
+          "file": "unveiling",
+          "name": "Unveiling",
+          "description": "Orion as shown at the unveiling on 2026-04-20, with the side wings. It uses the competition livery until an unveiling skin exists.",
+          "parts": {
+            "paint_design": "lhr_orion_skin_orion_comp",
+            "lhr_orion_side_wings": "lhr_orion_side_wings"
+          }
+        }
+      ]
+    }
+  }
+}

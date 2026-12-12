@@ -1,0 +1,293 @@
+{
+  "vehicle": "lhr_orion",
+  "source_dir": "autonomy/ros2/src/lhr_vehicle/meshes/parts",
+  "meshes": [
+    {
+      "source": "body.glb",
+      "mesh": "lhr_orion_body",
+      "groups": [
+        "lhr_orion_chassis"
+      ]
+    },
+    {
+      "source": "driver.glb",
+      "mesh": "lhr_orion_driver",
+      "groups": [
+        "lhr_orion_chassis"
+      ],
+      "fallback": true
+    },
+    {
+      "source": "upright_fl.glb",
+      "mesh": "lhr_orion_upright_fl",
+      "groups": [
+        "lhr_orion_upright_fl"
+      ]
+    },
+    {
+      "source": "wheel_fl.glb",
+      "mesh": "lhr_orion_wheel_fl",
+      "groups": [
+        "lhr_orion_hub_fl"
+      ],
+      "spin": true
+    },
+    {
+      "source": "upper_arm_fl.glb",
+      "mesh": "lhr_orion_upper_arm_fl",
+      "groups": [
+        "lhr_orion_uca_fl"
+      ]
+    },
+    {
+      "source": "lower_arm_fl.glb",
+      "mesh": "lhr_orion_lower_arm_fl",
+      "groups": [
+        "lhr_orion_lca_fl"
+      ]
+    },
+    {
+      "source": "tie_rod_fl.glb",
+      "mesh": "lhr_orion_tie_rod_fl",
+      "groups": [
+        "lhr_orion_tierod_fl",
+        "lhr_orion_upright_fl",
+        "lhr_orion_lca_fl"
+      ]
+    },
+    {
+      "source": "pushrod_fl.glb",
+      "mesh": "lhr_orion_pushrod_fl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "rocker_fl.glb",
+      "mesh": "lhr_orion_rocker_fl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_fl.glb",
+      "mesh": "lhr_orion_damper_fl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_shaft_fl.glb",
+      "mesh": "lhr_orion_damper_shaft_fl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "upright_fr.glb",
+      "mesh": "lhr_orion_upright_fr",
+      "groups": [
+        "lhr_orion_upright_fr"
+      ]
+    },
+    {
+      "source": "wheel_fr.glb",
+      "mesh": "lhr_orion_wheel_fr",
+      "groups": [
+        "lhr_orion_hub_fr"
+      ],
+      "spin": true
+    },
+    {
+      "source": "upper_arm_fr.glb",
+      "mesh": "lhr_orion_upper_arm_fr",
+      "groups": [
+        "lhr_orion_uca_fr"
+      ]
+    },
+    {
+      "source": "lower_arm_fr.glb",
+      "mesh": "lhr_orion_lower_arm_fr",
+      "groups": [
+        "lhr_orion_lca_fr"
+      ]
+    },
+    {
+      "source": "tie_rod_fr.glb",
+      "mesh": "lhr_orion_tie_rod_fr",
+      "groups": [
+        "lhr_orion_tierod_fr",
+        "lhr_orion_upright_fr",
+        "lhr_orion_lca_fr"
+      ]
+    },
+    {
+      "source": "pushrod_fr.glb",
+      "mesh": "lhr_orion_pushrod_fr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "rocker_fr.glb",
+      "mesh": "lhr_orion_rocker_fr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_fr.glb",
+      "mesh": "lhr_orion_damper_fr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_shaft_fr.glb",
+      "mesh": "lhr_orion_damper_shaft_fr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "upright_rl.glb",
+      "mesh": "lhr_orion_upright_rl",
+      "groups": [
+        "lhr_orion_upright_rl"
+      ]
+    },
+    {
+      "source": "wheel_rl.glb",
+      "mesh": "lhr_orion_wheel_rl",
+      "groups": [
+        "lhr_orion_hub_rl"
+      ],
+      "spin": true
+    },
+    {
+      "source": "upper_arm_rl.glb",
+      "mesh": "lhr_orion_upper_arm_rl",
+      "groups": [
+        "lhr_orion_uca_rl"
+      ]
+    },
+    {
+      "source": "lower_arm_rl.glb",
+      "mesh": "lhr_orion_lower_arm_rl",
+      "groups": [
+        "lhr_orion_lca_rl"
+      ]
+    },
+    {
+      "source": "toe_link_rl.glb",
+      "mesh": "lhr_orion_toe_link_rl",
+      "groups": [
+        "lhr_orion_tierod_rl",
+        "lhr_orion_upright_rl",
+        "lhr_orion_lca_rl"
+      ]
+    },
+    {
+      "source": "pushrod_rl.glb",
+      "mesh": "lhr_orion_pushrod_rl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "rocker_rl.glb",
+      "mesh": "lhr_orion_rocker_rl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_rl.glb",
+      "mesh": "lhr_orion_damper_rl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_shaft_rl.glb",
+      "mesh": "lhr_orion_damper_shaft_rl",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "upright_rr.glb",
+      "mesh": "lhr_orion_upright_rr",
+      "groups": [
+        "lhr_orion_upright_rr"
+      ]
+    },
+    {
+      "source": "wheel_rr.glb",
+      "mesh": "lhr_orion_wheel_rr",
+      "groups": [
+        "lhr_orion_hub_rr"
+      ],
+      "spin": true
+    },
+    {
+      "source": "upper_arm_rr.glb",
+      "mesh": "lhr_orion_upper_arm_rr",
+      "groups": [
+        "lhr_orion_uca_rr"
+      ]
+    },
+    {
+      "source": "lower_arm_rr.glb",
+      "mesh": "lhr_orion_lower_arm_rr",
+      "groups": [
+        "lhr_orion_lca_rr"
+      ]
+    },
+    {
+      "source": "toe_link_rr.glb",
+      "mesh": "lhr_orion_toe_link_rr",
+      "groups": [
+        "lhr_orion_tierod_rr",
+        "lhr_orion_upright_rr",
+        "lhr_orion_lca_rr"
+      ]
+    },
+    {
+      "source": "pushrod_rr.glb",
+      "mesh": "lhr_orion_pushrod_rr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "rocker_rr.glb",
+      "mesh": "lhr_orion_rocker_rr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_rr.glb",
+      "mesh": "lhr_orion_damper_rr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "damper_shaft_rr.glb",
+      "mesh": "lhr_orion_damper_shaft_rr",
+      "groups": [
+        "lhr_orion_body"
+      ]
+    },
+    {
+      "source": "side_wings.glb",
+      "mesh": "lhr_orion_side_wings",
+      "groups": [
+        "lhr_orion_chassis"
+      ],
+      "optional": true
+    }
+  ]
+}

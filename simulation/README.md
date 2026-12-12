@@ -59,6 +59,7 @@ simulation/
   studies/<name>/     # README.md + study.yml + run.py
   tools/              # smoke, car and FMU builds, vehicle and bundle checks, study helpers
   tests/              # make unit: fast unit and contract tests
+  beamng/             # GPL-3.0: the BeamNG model of Orion (beamng/README.md)
   docs/               # detail and agent skills
   out/                # gitignored outputs
 ```

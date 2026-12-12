@@ -54,7 +54,7 @@ test: smoke unit
 smoke:
 	$(RUN) sim python tools/check_vehicle.py
 
-PYTEST_ARGS = pytest -q -ra -p no:cacheprovider tests
+PYTEST_ARGS = pytest -q -ra -p no:cacheprovider tests beamng/tests
 PYTEST = python -m $(PYTEST_ARGS)
 # COVERAGE=1 (CI sets it) also writes out/coverage.md when coverage.py's
 # wheel is in out/wheels. It only reports: the tests' result is the exit

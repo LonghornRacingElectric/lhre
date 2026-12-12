@@ -1,0 +1,74 @@
+{
+  "why": "Cockpit parts from SOLIDWORKS exports of the comp car, for parts that the render scene does not have or has wrong. `python -m beamng.mesh.cad` turns each source into part GLBs in the vehicle frame (x forward from the front axle, y left, z up, metres). The exports are team CAD and stay outside the repo.",
+  "export": "SVN r10391 (2026-06-15, the comp state), saved as 3MF, STEP and VRML by tools/solidworks on white-canyon on 2026-12-10. The 3MF files have the component names and no colours. The VRML files have only default grey colours, so the materials below come from the comp photos.",
+  "materials": {
+    "cad_dash": {"color": [0.018, 0.018, 0.02], "metallic": 0.0, "roughness": 0.55, "source": "Black printed dash body in comp photo IMG_2882"},
+    "cad_display": {"color": [0.006, 0.006, 0.008], "metallic": 0.0, "roughness": 0.08, "source": "Display bezel and glass"},
+    "cad_estop_red": {"color": [0.62, 0.02, 0.02], "metallic": 0.0, "roughness": 0.35, "source": "Red e-stop cap in IMG_2882"},
+    "cad_estop_yellow": {"color": [0.75, 0.52, 0.02], "metallic": 0.0, "roughness": 0.4, "source": "Yellow e-stop base in IMG_2882"},
+    "cad_metal": {"color": [0.55, 0.56, 0.58], "metallic": 1.0, "roughness": 0.35, "source": "Switch levers and bushings"},
+    "cad_screen": {"color": [0.02, 0.03, 0.05], "metallic": 0.0, "roughness": 0.1, "source": "Active area. The cockpit puts the dash app on a quad here"},
+    "cad_pcb": {"color": [0.02, 0.09, 0.03], "metallic": 0.0, "roughness": 0.6, "source": "Green solder mask"},
+    "lamp_bms": {"color": [0.2, 0.16, 0.02], "metallic": 0.0, "roughness": 0.4, "source": "The cockpit glow map switches this material by name"},
+    "lamp_imd": {"color": [0.2, 0.08, 0.01], "metallic": 0.0, "roughness": 0.4, "source": "The cockpit glow map switches this material by name"},
+    "lamp_tssi_green": {"color": [0.02, 0.2, 0.02], "metallic": 0.0, "roughness": 0.4, "double_sided": true, "source": "The cockpit glow map switches this material by name"},
+    "lamp_tssi_red": {"color": [0.2, 0.02, 0.02], "metallic": 0.0, "roughness": 0.4, "double_sided": true, "source": "The cockpit glow map switches this material by name"}
+  },
+  "sources": {
+    "25-BDY-1700-R3": {
+      "file": "25-BDY-1700-R3 (Dash Assembly).3mf",
+      "what": "The Dash Respin, the comp dash. It went into the car on 2026-04-16. SVN suppressed it after comp, on 2026-09-20.",
+      "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      "translation_m": [0.0, 0.0, 0.0],
+      "frame": "The assembly is in the car frame, and the export has no shift to positive space: its x and y are negative. The 26-DYN-1110 export from the same run matches computa's GLB, which is in the vehicle frame, within 0.014 mm with no transform. The export has no 26-DYN-1100 steering assembly to check directly.",
+      "covers": [
+        {"id": "dash_lid", "group": "dash", "material": "cad_dash", "plane_of": "/ DST\\.stp", "front_of": "RVT50",
+         "rim_of": "Dash Body Respin", "toward": [-1.0, 0.0, 0.0], "inset_m": 0.001, "min_depth_m": 0.002, "corner_m": 0.012,
+         "reason": "The export has no lid. 26-BDY-1700-01-R3 is an open tray with a sloped rim, and the lamps, the RTD switch and the e-stop stand 2 cm to 3 cm in front of it, where a panel holds them. Comp photo IMG_2882 shows a closed black box with the display in its front face. This solid fills the tray from its rim to 1 mm behind the display front. Replace it with the CAD lid when an export has one."}
+      ],
+      "rules": [
+        {"match": "50HDMI_TFP401|Driver User Interface|GROUNDING_TAPE", "group": "drop", "reason": "The HDMI board of the display (274,000 triangles) and the DUI board are inside the dash body."},
+        {"match": "/ DST\\.stp", "group": "dash_screen", "material": "cad_screen", "reason": "The 110.9 x 65.0 mm active area of the RVT50 display."},
+        {"match": "BIVAR", "side": "left", "group": "dash", "material": "lamp_imd", "reason": "The upper left panel lamp. In IMG_2882 it has the IMD label."},
+        {"match": "BIVAR", "side": "right", "group": "dash", "material": "lamp_bms", "reason": "The lower right panel lamp. The DUI drives two lamps, BMS and IMD."},
+        {"match": "Estop", "cut": {"normal": [-0.985, 0.0, 0.174], "offset_m": 0.2692}, "group": "anim_estop", "material": "cad_estop_red", "reason": "The cap: the triangles more than 0.2692 m along the dash normal. The body has no vertices from 0.2678 m to 0.2706 m, the gap between the cap and the base. The cockpit moves the cap in when the e-stop is pushed."},
+        {"match": "Estop", "group": "dash", "material": "cad_estop_yellow", "reason": "The base of the e-stop, yellow in IMG_2882."},
+        {"match": "RTDS Switch", "group": "dash", "material": "cad_metal", "reason": "Toggle switch under its cover."},
+        {"match": "RVT50", "group": "dash", "material": "cad_display", "reason": "Display panel and frame."},
+        {"match": ".", "group": "dash", "material": "cad_dash", "reason": "Dash body, RTDS cover and connectors."}
+      ]
+    },
+    "26-BDY-1700-R2": {
+      "file": "_26-BDY-1700-R2 (Dash Assembly).3mf",
+      "what": "Kaelyn's earlier dash, the one in Pranav's April scene. For comparison only.",
+      "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      "translation_m": [-1.61377, -1.35768, -1.81145],
+      "frame": "Not the car frame. Its 26-DYN-1100 steering assembly matches computa's at this shift: the wedge within 0.1 mm, 26 of 40 bodies within 2 mm (median 0.011 mm), rotation within 1e-6.",
+      "rules": [
+        {"match": "26-DYN-1100", "group": "drop", "reason": "The steering assembly. The cockpit has its own wheel."},
+        {"match": "/ DST\\.stp", "group": "dash_screen", "material": "cad_screen", "reason": "The active area of the RVT50 display."},
+        {"match": "RVT50HQHFWN00_Rev_1_0_stp / (?!FRAME_stp|TFT_stp)", "group": "drop", "reason": "The boards behind the display."},
+        {"match": "BIVAR", "above": {"z": 0.586}, "group": "dash", "material": "lamp_bms", "reason": "The upper panel lamp, BMS as in the scene rules. A guess."},
+        {"match": "BIVAR", "group": "dash", "material": "lamp_imd", "reason": "The lower panel lamp."},
+        {"match": "Estop", "group": "dash", "material": "cad_estop_red", "reason": "E-stop."},
+        {"match": "RTDS Switch", "group": "dash", "material": "cad_metal", "reason": "Toggle switch."},
+        {"match": "RVT50", "group": "dash", "material": "cad_display", "reason": "Display panel and frame."},
+        {"match": ".", "group": "dash", "material": "cad_dash", "reason": "Dash body, speaker and switch cover."}
+      ]
+    },
+    "roll_hoop_light": {
+      "file": "Roll Hoop Light.3mf",
+      "what": "The TSSI board on the main hoop: 24 LEDs, 8 resistors and the PCB. The two Dialight lamps are not in the assembly.",
+      "rotation": [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+      "translation_m": [-1.00456, -0.1381, 1.15941],
+      "frame": "The part frame of the board. All 33 bodies match computa's Roll Hoop Light-1 within 0.008 mm at this transform. The render scene has the same geometry.",
+      "rules": [
+        {"match": "Roll Hoop Light_PCB", "group": "tssi", "material": "cad_pcb", "reason": "The board."},
+        {"match": "R_2512", "group": "tssi", "material": "cad_dash", "reason": "Resistors."},
+        {"match": "LED", "above": {"x": -1.0038}, "group": "tssi", "material": "lamp_tssi_green", "reason": "The 12 LEDs on the front face. The export has no LED colours. Pranav's scene has green LEDs on this face."},
+        {"match": "LED", "group": "tssi", "material": "lamp_tssi_red", "reason": "The 12 LEDs on the rear face, red in the scene (its 'Yellow Emission')."},
+        {"match": ".", "group": "tssi", "material": "cad_dash", "reason": "Other parts."}
+      ]
+    }
+  }
+}

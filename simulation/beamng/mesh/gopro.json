@@ -1,0 +1,122 @@
+{
+  "why": "The team's GoPro on the main hoop, a visual part in the Roll Hoop Camera slot (mesh/gopro.py). Positions are in the vehicle frame: x forward from the front axle, y left, z up, in metres. The camera axes are forward (along the lens), left and up. Sizes are in millimetres.",
+  "vehicle": "lhr_orion",
+  "mesh": "lhr_orion_gopro",
+  "dae": "lhr_orion_gopro",
+  "materials_file": "lhr_orion_gopro.materials.json",
+  "pose": {
+    "lens_m": [
+      -1.0118,
+      0.0346,
+      1.2082
+    ],
+    "forward": [
+      0.9302,
+      0.0016,
+      -0.367
+    ],
+    "up": [
+      0.3667,
+      0.0353,
+      0.9297
+    ],
+    "source": "PnP fit of seven car points in the parked frame of GX010162 at 100 s (12/08 COTA), 3.9 px RMS, with the 1550 px focal length that puts the horizon where the frame shows it. A frame in a corner is no use for the pose, because HyperSmooth shifts the image. The roll hoop camera in generator/jbeam_doc.py uses the same pose."
+  },
+  "body_mm": [
+    71.8,
+    50.8,
+    33.6
+  ],
+  "body_source": "HERO10 Black: 71.8 mm wide, 50.8 mm tall and 33.6 mm deep with the lens, from GoPro's specifications.",
+  "lens": {
+    "protrusion_mm": 6.0,
+    "left_mm": 16.5,
+    "up_mm": 4.0,
+    "bezel_radius_mm": 13.0,
+    "glass_radius_mm": 9.5,
+    "source": "Seen from the front, the lens is near the top of the right half of the front face, and the front screen is to its left. From the camera's view the lens is on the left."
+  },
+  "screen_mm": {
+    "size": [
+      24.0,
+      22.0
+    ],
+    "left_mm": -17.0,
+    "up_mm": 2.0
+  },
+  "fingers_mm": {
+    "count": 2,
+    "thickness": 3.0,
+    "gap": 3.2,
+    "length": 14.0,
+    "height": 12.0
+  },
+  "buckle_mm": [
+    24.0,
+    20.0,
+    10.0
+  ],
+  "hoop": {
+    "node": "f21c",
+    "centre_m": [
+      -1.0053,
+      0.0,
+      1.0963
+    ],
+    "tube_od_mm": 25.4,
+    "source": "The hoop top node is on the tube's centreline. The tube runs along y at the top of the hoop."
+  },
+  "clamp_mm": {
+    "wall": 4.0,
+    "width": 25.0,
+    "arm_radius": 6.0
+  },
+  "clamp_source": "No CAD of the mount is in SVN or computa's export. Kaelyn's tabs of 11/05 (Slack #electronics) have no shared geometry. This is a simple tube clamp and an arm to the GoPro buckle, at the solved pose.",
+  "materials": {
+    "body": {
+      "color": [
+        0.018,
+        0.018,
+        0.018
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6
+    },
+    "bezel": {
+      "color": [
+        0.05,
+        0.05,
+        0.05
+      ],
+      "metallic": 0.6,
+      "roughness": 0.35
+    },
+    "glass": {
+      "color": [
+        0.004,
+        0.004,
+        0.006
+      ],
+      "metallic": 0.0,
+      "roughness": 0.05
+    },
+    "screen": {
+      "color": [
+        0.008,
+        0.008,
+        0.01
+      ],
+      "metallic": 0.0,
+      "roughness": 0.12
+    },
+    "mount": {
+      "color": [
+        0.015,
+        0.015,
+        0.015
+      ],
+      "metallic": 0.0,
+      "roughness": 0.55
+    }
+  }
+}
