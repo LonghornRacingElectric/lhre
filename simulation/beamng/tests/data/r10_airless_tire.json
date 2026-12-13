@@ -1,5 +1,5 @@
 {
- "about": "The r10 tire and damper rows (generator at 716845d4). The airless tire part must write exactly these.",
+ "about": "The r10 tire and damper rows (generator at 716845d4), from the airless tire part that 2026-12-12 removed. The tests compare the air part against them.",
  "pressureWheels": [
   [
    "name",

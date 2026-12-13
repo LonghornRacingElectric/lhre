@@ -38,7 +38,23 @@ TIRE_NODE_WEIGHT = 0.1
 # At 0.03 kg the car exploded under full-throttle wheelspin on smallgrid, 2 of 2 runs.
 HUB_NODE_WEIGHT = 0.055
 AXLE_HALF_SPAN = 0.09
-UPRIGHT_ARM = 0.07
+# The back node ub carries the brake reaction, and it stands for the caliper. A locked wheel's brake spring pulls on
+# it with brakeTorque * brakeSpring / UPRIGHT_ARM^2 N/m. At 70 mm and a brake spring of 100 that was 3.4 times the
+# front ub's whole budget. The node rang, and after a front lock the brake torque chattered about zero. 100 mm is
+# about the caliper radius and inside the upright: its ball joints are 94 to 124 mm from the wheel centre. At the
+# front it costs 0.7 mdeg/(N m) of steer compliance. See the README, "The front lock: the fix". At the rear the
+# longer arm keeps the rear steer compliance at 22.7 mdeg/(N m) with REAR_UPRIGHT_RATE_SCALE. With 70 mm it was 23.8.
+UPRIGHT_ARM = {"front": 0.10, "rear": 0.10}
+# The rear upright's rate split for a stiffer toe, from toe_alloc.py on the core chassis: each factor scales the rate
+# that the budget gives a beam between two rear upright, link or inner pickup nodes. Each node stays inside its
+# budget. The wishbone legs and the toe link to the chassis take the headroom of the inner pickups. See the README,
+# "Rear toe compliance".
+REAR_UPRIGHT_RATE_SCALE = {
+    ("ax1", "ax2"): 0.31, ("ax1", "lo"): 0.93, ("ax1", "to"): 2.03, ("ax1", "ub"): 0.31, ("ax1", "uo"): 2.02,
+    ("ax2", "lo"): 1.12, ("ax2", "to"): 0.31, ("ax2", "ub"): 2.45, ("ax2", "uo"): 1.15, ("lai", "lo"): 2.18,
+    ("lfi", "lo"): 1.07, ("lo", "to"): 0.85, ("lo", "ub"): 0.63, ("lo", "uo"): 0.3, ("to", "tri"): 2.29,
+    ("to", "ub"): 0.31, ("to", "uo"): 0.3, ("uai", "uo"): 2.21, ("ub", "uo"): 0.59, ("ufi", "uo"): 0.43,
+}
 # Each wishbone pivots about the line through its two inner pickups. Besides its links to the pickups, each ball
 # joint has links to two points on that line, PIVOT_SPAN m ahead of and behind its foot on the line. A ball joint
 # keeps its distance to every point on the line, so the kinematics do not change. The pickups lie only 80 to
@@ -66,10 +82,22 @@ SHELL_ZETA = 0.05
 # KINGPIN_DAMP_STEP_RATIO * m / dt of damping at its arm node, so every arm node gets the same ratio.
 KINGPIN_ARMS = ("ax1", "ax2", "to", "ub")
 KINGPIN_DAMP_STEP_RATIO = {"front": 0.4, "rear": 0.4}
+# A spring in N m/rad on each rear kingpin bar to the outer axle node. It stiffens the rear toe, which the beams alone
+# cannot do because every rear upright node is at 90% to 100% of its budget. With it the rear toe moves 0.125 deg per
+# kN of drive force, inside the team's estimate of 0.1 to 0.15 deg/kN (see the README, "Rear toe compliance").
+REAR_TOE_BAR_RATE = 2354.0
+REAR_TOE_BAR_ARM = "ax1"
 # BobLib's clutch holds preload + fraction * |T_in| / 2, the game's LSD preload + lsdLockCoef * |T_in|.
 LSD_LOCK_SCALE = 0.5
-# 1 keeps the vehicle.yml preload. The isolation runs set it and LSD_LOCK_SCALE to 0 for an open differential.
+# 1 keeps the preload. The isolation runs set it and LSD_LOCK_SCALE to 0 for an open differential.
 LSD_PRELOAD_SCALE = 1.0
+# Orion's differential is a Drexler FS2017 adjustable clutch-pack LSD. These values replace the vehicle.yml preload
+# and lock fractions, which have no source. Vehicle modeling owns vehicle.yml, so the override lives here. The ramps
+# are in option 1: 40 deg on drive, 50 deg on coast and regen (Anshul Kanaparthi, 2026-12-13). Drexler's table gives
+# the locking value S = (T_high - T_low) / T_in: 0.60 at 40 deg, 0.42 at 50 deg. S is BobLib's lockingFraction. The
+# 16.5 N m preload is the 2026-12-08 value (Ava Barnhart), read as the breakaway torque of one wheel with the other
+# held. See the README, "Drexler differential". An empty dict uses vehicle.yml again.
+LSD_OVERRIDE = {"diff_T_preload": 16.5, "diff_lockFractionAccel": 0.60, "diff_lockFractionDecel": 0.42}
 USE_VCU_PEDAL = True
 PHYSICS_DT = 0.0005
 # The pivot points are light chassis nodes. Each hangs on its nearer pickup and PIVOT_MOUNTS carrier nodes. More
@@ -88,13 +116,20 @@ UPRIGHT_SHARE = {"front": {"uo": 0.15, "lo": 0.20, "to": 0.45, "ub": 0.20},
                  "rear": {"uo": 0.25, "lo": 0.25, "to": 0.25, "ub": 0.25}}
 ARB_LEVER_X = 0.25
 ARB_INSET_Y = 0.15
+# The default of the tuning menu's front anti-roll bar scale (jbeam_doc.FRONT_ARB_VARIABLE).
+FRONT_ARB_SCALE = 1.0
 WHEEL_TRAVEL = 0.045
 BUMP_STOP_FACTOR = 10.0
 # A rack has end stops. Without one, a front wheel pushed past the lock reached the point where the steering arm
 # and the tie rod line up, and turned round. The stop is a bounded beam from the tie-rod end to the lower rear
 # inner pickup. Its length changes 0.8 to 0.9 mm per deg at the locks, the most of any upright and pickup pair.
 STEER_STOP_NODES = ("to", "lai")
-STEER_STOP_MARGIN_DEG = 0.5
+# Past its peak the tire pushes the outer front wheel up to about 2.4 deg past the lock. With the stop 0.5 deg past
+# the lock, the wheel then bounced between the stop and the tie rod at 28 Hz in every full-lock replay window. At
+# 1.5 deg it still bounced in 2 of 5, and at 2.0 deg in 1 of 5 on two of three machines. The free range comes from
+# the upright turned about its kingpin at ride height, but wheel travel moves the stop about 1.1 deg per 10 mm.
+# Gray chose 3.0 deg on 2026-12-12. The tests hold the margin at 3.0 deg or less.
+STEER_STOP_MARGIN_DEG = 3.0
 STEER_STOP_SPRING = 2.0e6
 # The stop's spring builds up over this length in m. Stock cars use 0.01 to 0.05 m on suspension stops, but at
 # 0.85 mm per deg a 10 mm zone let the wheel turn 12 deg into the stop before it held.
@@ -125,14 +160,37 @@ CHASSIS = "core"
 # front-ackermann study (simulation/studies/front-ackermann/study.yml) and is unreviewed.
 GRIP_SCALE = 1.0
 ROAD_GRIP_SCALE = 0.623
+# The grip scale of the Drive day 12/08 config. It is an estimate of that day's track from the 12/08 replay, not a
+# measurement. With the rear tires' sliding friction at 1.4 times their peak, 0.45 gives the fewest spins and the most
+# held slides, and less grip spins more (see the README, "Rear sliding friction").
+DRIVE_DAY_1208_GRIP_SCALE = 0.45
+# The rear tires' sliding friction over their peak friction. The ground's sliding friction is 0.70 against 0.98 static,
+# so past the peak a sliding tire lost up to 12% of its force, and the rear spun where the car held a slide. 1.4 cancels
+# that drop at the rear. It is a deliberate compromise, not a tire measurement (see the README, "Rear sliding
+# friction"). The front tires keep the drop.
+REAR_SLIDING_FRICTION_SCALE = 1.4
+# The motor's constant friction, in N m at the motor.
+MOTOR_FRICTION_NM = 0.5
+# The constant friction of each rear halfshaft, in N m.
+HALFSHAFT_FRICTION_NM = 0.2
+# The drag at each of the four wheel hubs, in N m. It stands in for the drag that the car loses coasting besides aero
+# and the driveline: rolling resistance, brake pad drag and the bearings. On 2026-12-08 (session 93, GoPro GPS and
+# accelerometer, telemetry torque request 0 and no brake) the car lost 0.70-0.80 m/s^2 in a straight line at 7-10 m/s
+# with no regeneration. BeamNG coast-downs of the Drive day 12/08 config gave 0.42 m/s^2 at 8.4 m/s with no hub drag
+# and 0.71 m/s^2 at 7.8 m/s with this value. The same drag as a 6.0 N m motor friction held back the spinning rear
+# axle: the rear no longer broke away at 0.6 throttle, and the replay's rear wheelspin fell from 0.71 to 0.39. On four
+# hubs, the rear axle carries only half of it.
+HUB_DRAG_NM = 4.55
 CORE_MOUNTS = 8
 TAB_MOUNTS = 4
 # vehicle.yml sets only the brake bias. BobSim then takes the brake torque from BobLib's VCURecord default,
 # mechanicalBrakeTorqueLimit, for both axles together.
 BRAKE_TORQUE_TOTAL = 1500.0
 # The brake holds a stopped wheel with a torsion spring of brakeTorque * brakeSpring. The game's default of 10 let a
-# braked wheel wind 0.1 rad. Stock cars use 100 to 150.
-BRAKE_SPRING = 100.0
+# braked wheel wind 0.1 rad. Stock cars use 100 to 150, and so did r10. With the 100 mm brake arm, 50 keeps the brake
+# torque of a locked front wheel from chattering about zero, and the car holds on a slope as before. See the README,
+# "The front lock: the fix".
+AIR_BRAKE_SPRING = 50.0
 # The wheel's arm node takes the brake torque reaction, as the brakes are outboard. ub lies in the wheel's centre plane.
 WHEEL_ARM_NODE = {"front": "ub", "rear": "ub"}
 # Where the rear drive torque reacts. Orion's motor and differential sit on the chassis and drive the rear wheels
@@ -148,17 +206,27 @@ REAR_DRIVE_REACTION = "chassis"
 DIFF_NODE = "rdiff"
 DIFF_NODE_WEIGHT = 0.5
 PARKING_TORQUE = 150.0
-# The legacy airless tire part (r10) writes this pressure, but with the pressure-wheel dragCoef at 0 the game gives
-# its tire pressure groups 0 Pa, so the pressure does nothing. The pressurized part takes the .tir file's IP.
-TIRE_PRESSURE_PSI = 12.0
-# The tire parts. "air" is the pressurized tire, the default. "airless" is the tire of r10 and before.
-TIRE_VARIANTS = ("air", "airless")
-DEFAULT_TIRE = "air"
+# The pressure that the air part sets, psi gauge. The tire grows after it spawns, so the car holds 8.9 psi of it at
+# rest. That is the real car's pressure: the COTA tire log of 2026-12-08 gave 8.0 to 8.7 psi cold and 8.0 to 9.5 psi
+# after runs. The .tir file's IP stays 12.0 psi, because the TTC fit is at 12 psi.
+AIR_TIRE_SET_PSI = 9.75
+# The aero balance parts. Both keep the map's downforce and drag. "cfd" takes the map's pitching moment about
+# x = 2.0 m, 2.0 m ahead of the front axle: My / Fz + 2.0 m fits the centre of pressure plot of the aero team's
+# 2026 design binder (its Figure 4.5) to 3 to 4 mm rms. That puts 59% of the downforce on the front axle. "yml"
+# takes it about vehicle.yml's aero_ref_m, as BobLib does, which puts the centre of pressure behind the rear axle.
+# "yml" is the default, as before r12. See the README, "Aero Balance", for what "cfd" changes on the car.
+# "cfd25" is 25% of the way from "yml" to "cfd": the lift of each force node blends, which puts 10% of the downforce on
+# the front axle. The 12/08 replay matched the real car best there, on a grip scale of 0.5 (see the README, "Session 93
+# on 2026-12-08"). It may stand in for an error elsewhere in the model, not for the real balance.
+AERO_VARIANTS = ("cfd", "yml", "cfd25")
+DEFAULT_AERO = "yml"
+AERO_MOMENT_REF_X = {"cfd": 2.0, "yml": None}
+AERO_BLENDS = {"cfd25": ("yml", "cfd", 0.25)}
 # Any nonzero pressure-wheel dragCoef turns the tire pressure groups on in 0.40.6. 0.01 adds almost no drag.
 AIR_TIRE_DRAG_COEF = 0.01
 # With air the side beams are in tension, so their expansion rate, not the compression rate, sets the vertical
 # stiffness. Tire rig, 12 psi, 12 m/s: x1.0 gave 113 and 139 kN/m from 300 to 650 N and from 650 to 1100 N, x0.25 gave
-# 95 and 119 kN/m (the airless tire: 96 and 115 kN/m). x0.25 also lifts the cornering stiffness at 650 N by 19%.
+# 95 and 119 kN/m (the airless tire of r10: 96 and 115 kN/m). x0.25 also lifts the cornering stiffness at 650 N by 19%.
 # See the README, Round 9 results.
 AIR_SIDE_EXPANSION_SCALE = 0.25
 # At x0.25 the tire went unsteady from 12 deg slip at 1100 N (x0.30 and x0.35 too). The damping of side reinforcement
@@ -184,11 +252,22 @@ DAMPER_CUTOFF_HZ = 60
 # Scale on all four damper beams, set so that the pitch response to ax matches the 12/08 COTA GoPro data. The damper
 # beam's end nodes are too light for its rate at the 0.5 ms step. Its velocity flips sign on each step, and the
 # 60 Hz cutoff that holds that also cuts the slow damping force to about 40% of the curve at the front and 60% at the
-# rear. This scale sets the net damping, not the curve. See the README, Round 8 results.
+# rear. This scale sets the net damping, not the curve. See the README, Round 8 results. It was the trim of the airless
+# tire of r10. The model's damper beams carry it, and the tire part scales them to DAMPER_SCALE_AIR.
 DAMPER_SCALE = 1.15
 # The same scale for the car on the pressurized tires, set to the same 12/08 pitch response: the mean pitch peak of the
 # five steps was 1.96 deg/g at x1.08 and 1.79 deg/g at x1.15, against 1.85 deg/g on the real car.
 DAMPER_SCALE_AIR = 1.13
+# The air-tire damper scale for the team CFD aero balance. The vehicle.yml balance lifts the nose 0.16 deg per
+# 100 (m/s)^2, and that drift adds to the pitch steps. The CFD balance has almost none, so its steps ring more: the
+# mean pitch peak is 2.33 deg/g at x1.13. At x1.35 it is 1.85 deg/g, as on the real car. The Realistic config sets
+# it through the tuning menu's damper scale.
+CFD_DAMPER_SCALE_AIR = 1.35
+# The air-tire damper scale for the "cfd25" aero part. With the method of CFD_DAMPER_SCALE_AIR (the five pitch steps on
+# the raw grip, brake steps at 60% pedal) its mean pitch peak is 1.84 deg/g at x1.13, so it keeps the vehicle.yml trim.
+# Half-pedal steps give the same peak on grip 0.5 as on the raw grip, so the Drive day 12/08 config's grip does not move
+# the trim. That config sets it through the tuning menu's damper scale. See pitch_1208.json, cfd25_air.
+CFD25_DAMPER_SCALE_AIR = 1.13
 # The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
 # z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
 CAMERA_POSITION = (-0.83, 0.0, 0.80)
@@ -362,7 +441,7 @@ def _corner_nodes(car, susp, nodes, pickup_weight):
         _add(nodes, f"lo_{c}", p["lo"], masses["lo"], [up, lca], role="unsprung")
         _add(nodes, f"to_{c}", p["to"], masses["to"], [up, tie], role="unsprung")
         # uo, lo and the axle nodes lie in one plane, so the upright needs a node on each side of it to resist steer.
-        back = -np.sign(p["to"][0] - p["wc"][0]) * UPRIGHT_ARM
+        back = -np.sign(p["to"][0] - p["wc"][0]) * UPRIGHT_ARM[axle_name]
         ub = np.array([p["wc"][0] + back, p["wc"][1], p["wc"][2]])
         _add(nodes, f"ub_{c}", ub, masses["ub"], [up], collision=False, role="unsprung")
         out = np.array([0.0, side * AXLE_HALF_SPAN, 0.0])
@@ -552,6 +631,44 @@ def _external_load(name):
     return 0.0
 
 
+def brake_torques(car):
+    """Each wheel's brake torque at full pedal, N m. BobSim takes the total from BobLib and the bias from vehicle.yml."""
+    total = BRAKE_TORQUE_TOTAL
+    return {"front": total * car.brake_front_bias / 2, "rear": total * (1 - car.brake_front_bias) / 2}
+
+
+def brake_couples(car, nodes, spring=None):
+    """Each wheel's brake spring as a linear rate between its arm node and the midpoint of its axle nodes.
+
+    The game sets a torsion spring of max(brakeTorque, parkingTorque) * brakeSpring on a locked wheel. It reacts on
+    the arm node, so it acts there as that rate over the arm length squared, along the tangent of the wheel.
+    Returns (arm node, axle node 1, axle node 2, rate, tangent) for each corner.
+    """
+    spring = AIR_BRAKE_SPRING if spring is None else spring
+    torques = brake_torques(car)
+    out = []
+    for c, (axle, _) in CORNERS.items():
+        arm = f"{WHEEL_ARM_NODE[axle]}_{c}"
+        a1, a2 = nodes[f"ax1_{c}"].pos, nodes[f"ax2_{c}"].pos
+        axis = unit(a1 - a2)
+        r = nodes[arm].pos - 0.5 * (a1 + a2)
+        r = r - np.dot(r, axis) * axis
+        lever = float(np.linalg.norm(r))
+        k = max(torques[axle], PARKING_TORQUE if axle == "rear" else 0.0, 1.0) * spring
+        out.append((arm, f"ax1_{c}", f"ax2_{c}", k / lever ** 2, np.cross(axis, r / lever)))
+    return out
+
+
+def _couple_loads(couples):
+    # The diagonal of the couple's stiffness, as the budget counts a beam's rate once at each end.
+    load = {}
+    for arm, a1, a2, rate, _ in couples:
+        load[arm] = load.get(arm, 0.0) + rate
+        for n in (a1, a2):
+            load[n] = load.get(n, 0.0) + rate / 4
+    return load
+
+
 def _apply_budget(nodes, beams, passes=60):
     """Sets each structural beam's rate as close to its desired rate as the stability budget allows.
 
@@ -583,37 +700,56 @@ def _apply_budget(nodes, beams, passes=60):
             b.spring = min(DESIRED_SPRING[b.kind], b.spring * min(scale[b.a], scale[b.b]))
 
 
-def structure_frequency(nodes, beams):
+def _scale_rear_uprights(beams):
+    """Moves rate between the rear upright beams, after the budget, by REAR_UPRIGHT_RATE_SCALE."""
+    for x in beams:
+        ka, _, ca = x.a.rpartition("_")
+        kb, _, cb = x.b.rpartition("_")
+        if ca == cb and ca in ("rl", "rr") and x.kind in ("upright", "link"):
+            x.spring *= REAR_UPRIGHT_RATE_SCALE.get(tuple(sorted((ka, kb))), 1.0)
+
+
+def structure_frequency(nodes, beams, couples=(), bars=()):
     """Highest natural frequency of the node and beam model in rad/s, with its mode shape by node.
 
     The tire beams enter as the fixed hub load on the axle nodes. Dampers, bump stops and steer stops carry no
-    load at rest.
+    load at rest. Brake couples give the model with every wheel locked. Bars are (ids, spring) torsion bars.
     """
     from beamng.generator import statics
     names = sorted(nodes)
     kinds = tuple(sorted({b.kind for b in beams} - {"damper", "bumpstop", "steerstop"}))
     k, index = statics._assemble(nodes, beams, names, kinds)
+    statics.add_torsion(k, index, nodes, bars)
     for n in names:
         i = 3 * index[n]
         k[i:i + 3, i:i + 3] += np.eye(3) * _external_load(n)
+    for arm, a1, a2, rate, t in couples:
+        weights = {arm: 1.0, a1: -0.5, a2: -0.5}
+        for na, wa in weights.items():
+            for nb, wb in weights.items():
+                ia, ib = 3 * index[na], 3 * index[nb]
+                k[ia:ia + 3, ib:ib + 3] += rate * wa * wb * np.outer(t, t)
     m = np.repeat([nodes[n].mass for n in names], 3)
     w, v = np.linalg.eigh(k / np.sqrt(np.outer(m, m)))
     amp = np.linalg.norm(v[:, -1].reshape(-1, 3) / np.sqrt(m.reshape(-1, 3)), axis=1)
     return float(np.sqrt(max(w[-1], 0.0))), dict(zip(names, amp / amp.max(), strict=True))
 
 
-def _cap_frequency(nodes, beams, passes=200):
+def _cap_frequency(nodes, beams, passes=200, bars=()):
     """Softens the structural beams of the highest mode until the model's top frequency is OMEGA_STRUCT.
 
-    The node budget alone assumes heavy neighbours. Light nodes beamed to each other ring higher than that.
+    The node budget alone assumes heavy neighbours. Light nodes beamed to each other ring higher than that. Bars are
+    the (ids, spring) torsion bars with a spring, which ring with the beams.
     """
     free = [b for b in beams if b.kind in DESIRED_SPRING]
     for _ in range(passes):
-        omega, amp = structure_frequency(nodes, beams)
+        omega, amp = structure_frequency(nodes, beams, bars=bars)
         if omega <= OMEGA_STRUCT:
             return omega
         lead = {n for n, a in amp.items() if a > 0.3}
-        ratio = (OMEGA_STRUCT / omega) ** 2
+        # Aim 1 ppm under the limit. A mode that lands exactly on it rose above it by rounding when the cockpit
+        # nodes joined the model.
+        ratio = (OMEGA_STRUCT * (1 - 1e-6) / omega) ** 2
         for b in free:
             if b.a in lead or b.b in lead:
                 b.spring *= ratio
@@ -649,8 +785,9 @@ DESIRED_HUB = {
 }
 
 
-def node_spring_load(nodes, beams):
-    load = {n: _external_load(n) for n in nodes}
+def node_spring_load(nodes, beams, couples=()):
+    extra = _couple_loads(couples)
+    load = {n: _external_load(n) + extra.get(n, 0.0) for n in nodes}
     for b in beams:
         load[b.a] += b.spring
         load[b.b] += b.spring
@@ -815,9 +952,22 @@ def kingpin_dampers(nodes):
         arms = [f"{a}_{c}" for a in KINGPIN_ARMS]
         mr2 = {a: nodes[a].mass * kingpin_arm(nodes, c, a) ** 2 for a in arms}
         for a in arms:
+            spring = REAR_TOE_BAR_RATE if axle_name == "rear" and a == f"{REAR_TOE_BAR_ARM}_{c}" else 0.0
             out.append({"ids": (f"tri_{c}", f"lo_{c}", f"uo_{c}", a), "damp": ratio * mr2[a] / PHYSICS_DT,
-                        "axle": axle_name, "corner": c})
+                        "spring": spring, "axle": axle_name, "corner": c})
     return out
+
+
+def torsion_loads(nodes, dampers):
+    """Each node's share of the kingpin bar springs, as the budget counts a beam's rate at each end."""
+    from beamng.generator import statics
+    load = {}
+    for d in dampers:
+        if d["spring"] <= 0:
+            continue
+        for n, g in zip(d["ids"], statics.torsion_gradient(nodes, d["ids"]), strict=True):
+            load[n] = load.get(n, 0.0) + d["spring"] * float(g @ g)
+    return load
 
 
 def kingpin_damper_step_ratio(nodes, damper):
@@ -871,7 +1021,10 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     _suspension_beams(car, susp, nodes, beams, steer)
     _hydro_spring(nodes, beams)
     _apply_budget(nodes, beams, variant["budget_passes"])
-    _cap_frequency(nodes, beams)
+    if chassis == "core":
+        # The split comes from the core chassis. On the frame chassis it made the rear steer compliance worse.
+        _scale_rear_uprights(beams)
+    _cap_frequency(nodes, beams, bars=[(d["ids"], d["spring"]) for d in kingpin_dampers(nodes) if d["spring"] > 0])
     _set_damping(nodes, beams)
     # The stops carry load only past the lock, so they take no share of the budget at rest.
     _steer_stops(nodes, beams, steer)
@@ -883,7 +1036,11 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     wing_nodes = frame_info["mount_nodes"]["front_wing"] + frame_info["mount_nodes"]["rear_wing"]
     if chassis == "core":
         wing_nodes = sorted(payload, key=lambda n: (nodes[n].pos[2], n))[:4]
-    aero_info = aero.coefficients(car, nodes, tuple(sorted(set(wing_nodes))))
+    force_nodes = tuple(sorted(set(wing_nodes)))
+    aero_variants = {v: aero.coefficients(car, nodes, force_nodes, x) for v, x in AERO_MOMENT_REF_X.items()}
+    aero_variants.update({v: aero.blend(aero_variants[a], aero_variants[c], share)
+                          for v, (a, c, share) in AERO_BLENDS.items()})
+    aero_info = aero_variants[DEFAULT_AERO]
     derived = {
         "suspension": {k: {kk: vv for kk, vv in v.items() if kk != "corner"} for k, v in susp.items()},
         "steering": steer,
@@ -896,6 +1053,8 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
         "carrier_nodes": sorted(payload if chassis == "core" else frame_names),
         "pickup_weight": variant["pickup_weight"],
         "aero": aero_info,
+        "aero_variants": aero_variants,
+        "brake_couples": brake_couples(car, nodes),
         "tire": {k: tire.tire_settings(v, car.axles[k].wheel_radius, car.axles[k].tire_vertical_stiffness, mu_scale)
                  for k, v in tir.items()},
         "wheel_mass": _wheel_mass(),

@@ -2,13 +2,15 @@ import io
 import json
 import math
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+from beamng.drive import abuse
 from beamng.generator import __main__ as cli
 from beamng.generator import build as b
-from beamng.generator import jbeam_doc, tire
+from beamng.generator import aero, jbeam_doc, tire
 from beamng.generator.model import CORNERS, GRAVITY, corner_point, mirror, to_beamng
 from beamng.paths import VEHICLE
 
@@ -225,6 +227,22 @@ def test_output_is_deterministic(model, tmp_path):
     assert JBEAM in names and f"vehicles/{VEHICLE}/info.json" in names
 
 
+def test_write_deletes_the_files_of_retired_configs_and_keeps_the_rest(model, tmp_path):
+    folder = tmp_path / "vehicles" / VEHICLE
+    folder.mkdir(parents=True)
+    stale = [folder / "road_grip.pc", folder / "info_road_grip.json", folder / "drive_day.jpg", folder / "drive_day.png",
+             folder / "base_airless.pc", folder / "info_base_airless.json"]
+    for path in stale:
+        path.write_text("old", encoding="utf-8")
+    (folder / "quick.jpg").write_text("tile", encoding="utf-8")
+    cli.write(model, tmp_path)
+    assert not any(path.exists() for path in stale)
+    assert (folder / "quick.jpg").read_text(encoding="utf-8") == "tile"
+    assert (folder / "base.pc").is_file()
+    # A retired config must not come back in the build.
+    assert not set(jbeam_doc.retired_files()) & set(model.files)
+
+
 def test_files_use_lf_line_endings(model):
     # The cockpit's sound and glow map are binary files.
     for rel, text in model.files.items():
@@ -236,8 +254,9 @@ def test_files_use_lf_line_endings(model):
 def test_whole_model_rings_below_the_stable_frequency(model, frame_model, chassis):
     # Light nodes beamed to each other ring above the node budget. At 3849 rad/s both variants exploded on
     # spawn. The model at d61b4e61 rang at 3539 rad/s and was stable.
+    from beamng.generator import statics
     m = model if chassis == "core" else frame_model
-    omega, _ = b.structure_frequency(m.nodes, m.beams)
+    omega, _ = b.structure_frequency(m.nodes, m.beams, bars=statics.torsion_bars(m))
     assert omega <= b.OMEGA_STRUCT * (1 + 1e-9)
 
 
@@ -246,13 +265,16 @@ def test_every_node_stays_inside_the_explicit_stability_budget(model, frame_mode
     # The steer stops carry no load inside the lock. test_an_engaged_steer_stop_keeps_the_model_stable covers them.
     m = model if chassis == "core" else frame_model
     load = b.node_spring_load(m.nodes, [x for x in m.beams if x.kind != "steerstop"])
+    for name, extra in b.torsion_loads(m.nodes, m.derived["kingpin_dampers"]).items():
+        load[name] += extra
     for name, node in m.nodes.items():
         assert load[name] <= node.mass * b.OMEGA_MAX ** 2 * (1 + 1e-9), name
 
 
 def test_dampers_use_a_low_cutoff(doc):
     # A 500 Hz cutoff made the car explode on spawn in BeamNG.drive 0.40.6.
-    dampers = [o for _, o in _rows(doc["beams"]) if o.get("beamType") == "|BOUNDED" and o.get("beamDamp", 0) > 0]
+    # The air tires' damping rates are tuning expressions, so the damper beams are found by name.
+    dampers = [o for _, o in _rows(doc["beams"]) if o.get("name", "").startswith("damper_")]
     assert len(dampers) == 4
     assert all(o["dampCutoffHz"] <= 100 for o in dampers)
 
@@ -338,9 +360,11 @@ def test_steer_compliance_is_inside_the_budget_limit(model, frame_model, chassis
     # The front was 82.6 mdeg/(N m) before the axle frame sections and the upright back node. With the upright
     # mass split evenly it is 58.7 mdeg/(N m) on the core and 53.7 mdeg/(N m) on the frame. The wishbone pivot
     # links share the ball joint budget with the upright beams, so the rear went from 21.6 to 22.5 mdeg/(N m).
+    # The 100 mm front brake arm adds 1.3% front steer compliance, from 52.8 to 53.5 mdeg/(N m). It fixes the brake
+    # torque that chattered after a front lock. Gray approved the higher limit on 2026-12-11.
     from beamng.generator import statics
     m = model if chassis == "core" else frame_model
-    assert math.degrees(statics.steer_compliance(m, "fl")) * 1000 < 53
+    assert math.degrees(statics.steer_compliance(m, "fl")) * 1000 < 53.6
     assert math.degrees(statics.steer_compliance(m, "rl")) * 1000 < 23
 
 
@@ -506,12 +530,59 @@ def test_payload_box_stays_inside_the_frame(model, frame_model):
         assert half[1] < frame_y
 
 
-def test_aero_split_matches_boblib(model):
+def test_aero_split_of_the_yml_part_matches_boblib(model):
     # BobLib applies the map loads at aero_ref_m with positive My nose-down, clamped to the grid edge.
-    a = model.derived["aero"]
+    a = model.derived["aero_variants"]["yml"]
     assert a["front_axle_downforce"] == pytest.approx(-17.4, abs=0.5)
     assert a["rear_axle_downforce"] == pytest.approx(321.6, abs=0.5)
     assert a["centre_of_pressure_x"] == pytest.approx(-1.638, abs=0.005)
+
+
+def test_team_cfd_aero_puts_59_percent_on_the_front_axle_and_yml_is_the_default(model):
+    # The aero team's design binder puts the centre of pressure at 41% of the wheelbase at the clamped map cell.
+    cfd, yml = model.derived["aero_variants"]["cfd"], model.derived["aero_variants"]["yml"]
+    assert model.derived["aero"] is yml and b.DEFAULT_AERO == "yml"
+    lift = cfd["front_axle_downforce"] + cfd["rear_axle_downforce"]
+    assert cfd["front_axle_downforce"] / lift == pytest.approx(0.588, abs=0.005)
+    assert cfd["centre_of_pressure_x"] == pytest.approx(-0.638, abs=0.005)
+    # Only the balance changes: the same total downforce and drag, on the same nodes.
+    assert sum(cfd["lift_coef"]) == pytest.approx(sum(yml["lift_coef"]), rel=1e-9)
+    assert cfd["drag_coef"] == yml["drag_coef"] and cfd["nodes"] == yml["nodes"]
+
+
+def test_the_25_percent_part_blends_the_lift_of_each_node(model):
+    v = model.derived["aero_variants"]
+    yml, cfd, mid = v["yml"], v["cfd"], v["cfd25"]
+    assert b.AERO_BLENDS == {"cfd25": ("yml", "cfd", 0.25)}
+    assert mid["lift_coef"] == pytest.approx([0.75 * y + 0.25 * c for y, c in zip(yml["lift_coef"], cfd["lift_coef"],
+                                                                                   strict=True)], rel=1e-12)
+    lift = mid["front_axle_downforce"] + mid["rear_axle_downforce"]
+    assert lift == pytest.approx(yml["front_axle_downforce"] + yml["rear_axle_downforce"], rel=1e-9)
+    assert mid["front_axle_downforce"] / lift == pytest.approx(0.104, abs=0.005)
+    assert mid["centre_of_pressure_x"] == pytest.approx(0.75 * yml["centre_of_pressure_x"]
+                                                         + 0.25 * cfd["centre_of_pressure_x"], rel=1e-9)
+    assert mid["drag_coef"] == yml["drag_coef"] and mid["nodes"] == yml["nodes"]
+    # The ends of a blend are the balances themselves.
+    assert aero.blend(yml, cfd, 0.0)["lift_coef"] == pytest.approx(yml["lift_coef"])
+    assert aero.blend(yml, cfd, 1.0)["front_axle_downforce"] == pytest.approx(cfd["front_axle_downforce"])
+    with pytest.raises(ValueError, match="same force nodes"):
+        aero.blend(yml, dict(cfd, nodes=cfd["nodes"][1:]), 0.5)
+
+
+def test_aero_slot_holds_every_balance_and_only_one_aero_controller(model):
+    jbeam = json.loads(model.files[JBEAM])
+    main = jbeam[VEHICLE]
+    assert [jbeam_doc.AERO_SLOT, jbeam_doc.AERO_PARTS["yml"], "Aero Balance"] in main["slots"]
+    assert "lhr_orion_aero" not in main and jbeam_doc.AERO_CONTROLLER not in main["controller"]
+    for v in b.AERO_VARIANTS:
+        part = jbeam[jbeam_doc.AERO_PARTS[v]]
+        assert part["slotType"] == jbeam_doc.AERO_SLOT
+        assert part["controller"] == [["fileName"], jbeam_doc.AERO_CONTROLLER]
+        a = model.derived["aero_variants"][v]
+        assert part["lhr_orion_aero"]["liftCoef"] == pytest.approx(a["lift_coef"], rel=1e-6)
+    merged = jbeam_doc.car_part(jbeam, aero="cfd")
+    assert merged["controller"].count(jbeam_doc.AERO_CONTROLLER) == 1
+    assert merged["lhr_orion_aero"] == jbeam[jbeam_doc.AERO_PARTS["cfd"]]["lhr_orion_aero"]
 
 
 def test_ackermann_matches_the_boblib_rack_kinematics(model):
@@ -628,12 +699,21 @@ def test_brake_reaction_is_a_pure_couple_about_the_axle(model, doc):
 
 def test_lsd_matches_the_boblib_clutch_law(model, doc):
     # BobLib holds preload + fraction * |T_in| / 2. The game holds lsdPreload + lsdLockCoef * |T_in|.
-    dl = model.car.data["powertrain"]["pDriveline"]
+    dl = {**model.car.data["powertrain"]["pDriveline"], **b.LSD_OVERRIDE}
     (diff,) = [r[4] for r in doc["powertrain"][1:] if r[0] == "differential"]
     assert diff["diffType"] == "lsd"
     assert diff["lsdPreload"] == dl["diff_T_preload"]
     assert diff["lsdLockCoef"] == pytest.approx(dl["diff_lockFractionAccel"] / 2)
     assert diff["lsdRevLockCoef"] == pytest.approx(dl["diff_lockFractionDecel"] / 2)
+
+
+def test_lsd_is_orions_drexler_diff_in_ramp_option_1(doc):
+    # Drexler's table (manual p. 14): the locking value S = (T_high - T_low) / T_in is 0.60 at the 40 deg drive ramp
+    # and 0.42 at the 50 deg coast ramp. The game's coefficient is S / 2. The preload is the 16.5 N m of 2026-12-08.
+    (diff,) = [r[4] for r in doc["powertrain"][1:] if r[0] == "differential"]
+    assert diff["lsdPreload"] == pytest.approx(16.5)
+    assert diff["lsdLockCoef"] == pytest.approx(0.60 / 2)
+    assert diff["lsdRevLockCoef"] == pytest.approx(0.42 / 2)
 
 
 def test_collision_triangles_add_no_drag_or_lift(doc):
@@ -670,6 +750,22 @@ def test_each_front_wheel_has_a_steer_stop_just_past_the_lock(model, doc):
     assert len(beams) == 2 and all(o["beamType"] == "|BOUNDED" and o["beamSpring"] == 0 for o in beams)
 
 
+def test_steer_stop_stays_slack_while_the_tire_pushes_the_outer_wheel_past_the_lock(model):
+    # Past its peak the tire pushes the outer front wheel past the lock. With the stop 0.5 deg past the lock, the
+    # wheel bounced on it at 28 Hz in every full-lock window of the 12/08 replay. At 1.5 deg it still bounced in 2 of
+    # the 5 windows, and at 2.0 deg in 1 of 5 on two of three machines, so the stop must stay slack to at least
+    # 2.5 deg past each lock.
+    steer = model.derived["steering"]
+    push = math.radians(2.5)
+    for c, stop in _steer_stops(model).items():
+        side = CORNERS[c][1]
+        left, right = (steer["inner_angle"], steer["outer_angle"]) if side > 0 else (steer["outer_angle"], steer["inner_angle"])
+        d0 = b.steer_stop_length(model.nodes, c, 0.0)
+        free = (d0 - stop.options["short_range"], d0 + stop.options["long_range"])
+        for a in (left + push, -(right + push)):
+            assert free[0] < b.steer_stop_length(model.nodes, c, a) < free[1], c
+
+
 def test_an_engaged_steer_stop_keeps_the_model_stable(model):
     # The model ran at 3540 rad/s and exploded at 3849 rad/s.
     from beamng.generator import statics
@@ -684,10 +780,26 @@ def test_an_engaged_steer_stop_keeps_the_model_stable(model):
     assert omega < 3600
 
 
-def test_steer_stop_holds_the_peak_kingpin_moment_inside_lock_plus_3_deg(model):
+def _tie_rod_line_up(nodes, corner, rack, sign):
+    """The upright angle where the tie rod lines up with the steering arm, so its length stops changing.
+
+    Past it the tie rod no longer holds the wheel, and the wheel can turn round.
+    """
+    lo, uo = nodes[f"lo_{corner}"].pos, nodes[f"uo_{corner}"].pos
+    angles = sign * np.radians(np.arange(0.0, 180.0, 0.1))
+    lengths = [np.linalg.norm(b._rotate(nodes[f"to_{corner}"].pos, lo, uo, a) - nodes[rack].pos) for a in angles]
+    turns = np.nonzero(np.diff(np.sign(np.diff(lengths))))[0]
+    return abs(float(angles[turns[0] + 1])) if len(turns) else math.pi
+
+
+def test_steer_stop_holds_the_peak_kingpin_moment_near_the_stop_and_far_from_the_tie_rod_line_up(model):
     # The peak moment about the kingpin: the tire's peak force at the contact patch on the larger of the scrub
     # and the mechanical trail, plus a 25 mm pneumatic trail. The tie rod alone let the outer wheel run past the
-    # lock to the point where the steering arm lines up with the tie rod.
+    # lock to the point where the steering arm lines up with the tie rod. The stop must hold that moment within
+    # 1 deg of the angle where it engages, and well short of the line-up.
+    # Gray approved a 3.0 deg margin on 2026-12-12, so that the outer wheel stops bouncing on the stop at full lock.
+    # A wider margin lets the model turn further past the real lock, so it needs a new decision.
+    assert b.STEER_STOP_MARGIN_DEG <= 3.0
     car, nodes = model.car, model.nodes
     corner = b._suspension(car)["front"]["corner"]
     steer = model.derived["steering"]
@@ -701,7 +813,6 @@ def test_steer_stop_holds_the_peak_kingpin_moment_inside_lock_plus_3_deg(model):
     moment = mu * fz * (max(arms) + 0.025)
     hydro = next(x for x in model.beams if x.kind == "hydro" and x.b == "to_fl")
     stop = _steer_stops(model)["fl"]
-    worst = 0.0
     for lock, sign in ((steer["outer_angle"], -1), (steer["inner_angle"], 1)):
         a = sign * (lock + math.radians(b.STEER_STOP_MARGIN_DEG))
         h = 1e-4
@@ -709,8 +820,13 @@ def test_steer_stop_holds_the_peak_kingpin_moment_inside_lock_plus_3_deg(model):
         e = steer["tie_rod_extent"]
         gain = abs(corner.steer_angle(sign * e + 1e-4) - corner.steer_angle(sign * e - 1e-4)) / 2e-4
         stiffness = stop.spring * lever_stop ** 2 + hydro.spring / gain ** 2
-        worst = max(worst, b.STEER_STOP_MARGIN_DEG + math.degrees(moment / stiffness))
-    assert worst < 3.0
+        overshoot = math.degrees(moment / stiffness)
+        assert overshoot < 1.0
+        # The abuse runs fail a front wheel that turns further past its lock than this.
+        past_lock = b.STEER_STOP_MARGIN_DEG + overshoot
+        assert past_lock <= b.STEER_STOP_MARGIN_DEG + 1.0 == abuse.front_margin_deg()
+        reach = math.degrees(lock) + past_lock
+        assert reach < math.degrees(_tie_rod_line_up(nodes, "fl", hydro.a, sign)) - 30.0
 
 
 def test_uprights_are_rigid_bodies_that_cannot_fold(model):
@@ -822,11 +938,32 @@ def test_kingpin_dampers_damp_the_unloaded_front_steer_mode(model):
     assert damp / (2 * math.sqrt(k * inertia)) > 0.4
 
 
-def test_kingpin_dampers_are_damping_only_torsion_bars(doc):
+def test_kingpin_bars_damp_and_only_the_rear_toe_bars_have_a_spring(doc):
     rows = [(r, o) for r, o in _rows(doc["torsionbars"]) if o.get("name", "").startswith("kingpin_")]
     assert len(rows) == 4 * len(b.KINGPIN_ARMS)
-    for _, opts in rows:
-        assert opts["spring"] == 0 and opts["damp"] > 0
+    springs = {o["name"]: o["spring"] for _, o in rows if o["spring"] != 0}
+    assert springs == {f"kingpin_{b.REAR_TOE_BAR_ARM}_{c}": b.REAR_TOE_BAR_RATE for c in ("rl", "rr")}
+    assert all(o["damp"] > 0 for _, o in rows)
+
+
+def _rear_toe(model, loads, bars):
+    # The toe of the rear left axle line in deg, with the chassis held. Negative is toe-in.
+    from beamng.generator import statics, toe_alloc
+    g = toe_alloc._toe_functional(model.nodes, "rl")
+    u = statics.solve(model.nodes, model.beams, loads, set(model.derived["chassis_nodes"]), bars=bars)
+    return math.degrees(sum(float(np.dot(g[n], u[n])) for n in g))
+
+
+def test_rear_toe_bar_puts_the_toe_under_drive_inside_the_team_estimate(model):
+    # The team estimates 0.1 to 0.15 deg of rear toe per kN (see the README, "Rear toe compliance"). Inside the node
+    # budget the beams alone gave 0.35 deg/kN under drive and 0.42 deg/kN under side force at the contact patch.
+    from beamng.generator import statics, toe_alloc
+    bars = statics.torsion_bars(model)
+    assert len(bars) == 2
+    drive, side = toe_alloc.drive_loads(model.nodes, "rl"), toe_alloc.side_loads(model.nodes, "rl")
+    assert -0.15 <= _rear_toe(model, drive, bars) <= -0.10
+    assert abs(_rear_toe(model, side, bars)) < 0.2
+    assert abs(_rear_toe(model, drive, ())) > 0.3
 
 
 def test_shell_boxes_cover_the_bodywork(model):
@@ -902,7 +1039,7 @@ def test_tire_friction_follows_the_tir_lmuy():
     assert scaled["frictionCoef"] == pytest.approx(0.5 * base["frictionCoef"])
 
 
-def test_grip_is_a_tuning_variable_with_a_road_config(model, doc):
+def test_grip_is_a_tuning_variable(model, doc):
     header, row = doc["variables"][0], doc["variables"][1]
     var = dict(zip(header, row, strict=False))
     assert var["name"] == jbeam_doc.GRIP_VARIABLE and var["type"] == "range" and var["default"] == 1.0
@@ -911,12 +1048,81 @@ def test_grip_is_a_tuning_variable_with_a_road_config(model, doc):
     t = model.derived["tire"]["front"]
     for key in jbeam_doc.GRIP_KEYS:
         assert friction[key] == f"$={float(jbeam_doc.clean(t[key]))!r}*{jbeam_doc.GRIP_VARIABLE}"
+    assert json.loads(model.files[f"vehicles/{VEHICLE}/base.pc"])["vars"] == {}
+
+
+def test_rear_tires_slide_at_1_4_times_their_peak_friction_and_the_front_tires_do_not(model, doc):
+    # The ground's sliding friction (0.70 against 0.98 static) made a sliding rear tire lose up to 12% of its force,
+    # and the rear spun where the car held a slide. The rear wheel rows cancel that drop. The front rows keep it.
+    t = model.derived["tire"]["rear"]
+    assert t["slidingFrictionCoef"] == t["frictionCoef"]
+    want = f"$={float(jbeam_doc.clean(t['slidingFrictionCoef'] * 1.4))!r}*{jbeam_doc.GRIP_VARIABLE}"
+    assert b.REAR_SLIDING_FRICTION_SCALE == 1.4
+    rows = {r[0]: r[-1] for r in doc["pressureWheels"][1:] if isinstance(r, list)}
+    assert set(rows) == {"FL", "FR", "RL", "RR"}
+    for name, opts in rows.items():
+        if name.startswith("R"):
+            assert opts["slidingFrictionCoef"] == want
+        else:
+            assert "slidingFrictionCoef" not in opts
+
+
+def test_front_anti_roll_bar_scales_its_spring_from_the_tuning_menu_and_keeps_its_damping(model, doc):
+    var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
+    arb = var[jbeam_doc.FRONT_ARB_VARIABLE]
+    assert arb["type"] == "range" and arb["default"] == b.FRONT_ARB_SCALE == 1.0 and (arb["min"], arb["max"]) == (1.0, 3.0)
+    bars = {o["name"]: o for _, o in _rows(doc["torsionbars"]) if o.get("name", "").startswith("arb_")}
+    front, rear = (model.derived["suspension"][a]["arb_spring"] for a in ("front", "rear"))
+    assert bars["arb_front"]["spring"] == f"$={float(jbeam_doc.clean(front))!r}*{jbeam_doc.FRONT_ARB_VARIABLE}"
+    # At 2x with 2x damping the game reset the car. The damping stays at the 1x value.
+    assert bars["arb_front"]["damp"] == pytest.approx(0.02 * front, rel=1e-6)
+    assert bars["arb_rear"]["spring"] == pytest.approx(rear, rel=1e-6)
+
+
+def test_realistic_config_has_the_cfd_aero_the_road_grip_and_the_cfd_damper_trim(model, doc):
     base = f"vehicles/{VEHICLE}"
-    road = json.loads(model.files[f"{base}/{jbeam_doc.ROAD_GRIP_CONFIG}.pc"])
-    assert road["vars"] == {jbeam_doc.GRIP_VARIABLE: b.ROAD_GRIP_SCALE} and b.ROAD_GRIP_SCALE == 0.623
-    info = json.loads(model.files[f"{base}/info_{jbeam_doc.ROAD_GRIP_CONFIG}.json"])
-    assert info["Configuration"] == "Road grip (0.623)" and "front-ackermann" in info["Description"]
-    assert json.loads(model.files[f"{base}/base.pc"])["vars"] == {}
+    pc = json.loads(model.files[f"{base}/{jbeam_doc.REALISTIC_CONFIG}.pc"])
+    assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd"]}
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: b.ROAD_GRIP_SCALE,
+                                        jbeam_doc.DAMPER_VARIABLE: b.CFD_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR}, abs=1e-4)
+    assert (b.CFD_DAMPER_SCALE_AIR, b.DAMPER_SCALE_AIR) == (1.35, 1.13)
+    info = json.loads(model.files[f"{base}/info_{jbeam_doc.REALISTIC_CONFIG}.json"])
+    assert info["Configuration"] == "Realistic (team CFD aero, road grip)" and "not validated" in info["Description"]
+    var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
+    damp = var[jbeam_doc.DAMPER_VARIABLE]
+    assert damp["type"] == "range" and damp["default"] == 1.0
+    assert damp["min"] <= 1.0 < pc["vars"][jbeam_doc.DAMPER_VARIABLE] <= damp["max"]
+    # The default car keeps the vehicle.yml balance and the default damper trim.
+    assert json.loads(model.files[f"{base}/base.pc"]) == {"format": 2, "model": VEHICLE, "parts": {}, "vars": {}}
+
+
+def test_drive_day_1208_config_has_the_25_percent_part_grip_and_its_damper_trim(model, doc):
+    base = f"vehicles/{VEHICLE}"
+    pc = json.loads(model.files[f"{base}/{jbeam_doc.DRIVE_DAY_1208_CONFIG}.pc"])
+    assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd25"],
+                           jbeam_doc.GOPRO_SLOT: jbeam_doc.GOPRO_PART}
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: 0.45,
+                                        jbeam_doc.DAMPER_VARIABLE: b.CFD25_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR},
+                                       abs=1e-4)
+    assert b.DRIVE_DAY_1208_GRIP_SCALE == 0.45
+    var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
+    for name, value in pc["vars"].items():
+        assert var[name]["min"] <= value <= var[name]["max"]
+    info = json.loads(model.files[f"{base}/info_{jbeam_doc.DRIVE_DAY_1208_CONFIG}.json"])
+    assert info["Configuration"] == "Drive day 12/08" and "not for the real aero balance" in info["Description"]
+    # The other configs keep their aero: the default is vehicle.yml, Realistic is the team CFD balance.
+    real = json.loads(model.files[f"{base}/{jbeam_doc.REALISTIC_CONFIG}.pc"])
+    assert real["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd"]}
+    assert real["vars"][jbeam_doc.GRIP_VARIABLE] == b.ROAD_GRIP_SCALE == 0.623 and b.DEFAULT_AERO == "yml"
+
+
+def test_one_pedal_driving_is_off_so_the_pedal_reaches_the_vcu_controller(doc):
+    # The game's default one-pedal mode took 15% off the throttle above 2.5 m/s, even with no regen torque. The
+    # 12/08 replay showed 64% of the measured motor torque. Competition Orion had regen off.
+    vcu = json.loads(b.VCU_FILE.read_text(encoding="utf-8"))
+    assert vcu["regen"]["enabled"] is False
+    assert doc["vehicleController"]["defaultRegenStrength"] == 0
+    assert doc["mainMotor"]["maxRegenTorque"] == 0
 
 
 def test_main_part_has_the_cockpit_paint_and_side_wing_slots(doc):
@@ -1119,8 +1325,44 @@ def test_upright_drive_reaction_stays_available_for_comparison(monkeypatch):
     monkeypatch.setattr(b, "REAR_DRIVE_REACTION", "upright")
     m = b.build(with_meshes=False)
     assert b.DIFF_NODE not in m.nodes
-    for variant in b.TIRE_VARIANTS:
-        doc = jbeam_doc.car_part(json.loads(m.files[JBEAM]), variant)
-        for r in doc["pressureWheels"][1:]:
-            if isinstance(r, list):
-                assert "torqueArm:" not in r[-1]
+    doc = jbeam_doc.car_part(json.loads(m.files[JBEAM]))
+    for r in doc["pressureWheels"][1:]:
+        if isinstance(r, list):
+            assert "torqueArm:" not in r[-1]
+
+
+def test_a_locked_front_wheel_keeps_its_brake_arm_node_inside_the_tested_limit(model):
+    # At 70 mm and brakeSpring 100 the locked front brake spring put 12.9 MN/m on the 0.31 kg arm node. The node
+    # rang at 7300 rad/s, and after a front lock the car braked at only 0.4 g to 1.3 g. With the 100 mm arm and the
+    # air part's spring of 50, full pedal from 20 and 37 m/s braked at 1.8 g to 2.1 g on BeamNG.tech, stable on both
+    # tire parts, with the model ringing at 3897 rad/s with every wheel locked.
+    couples = {c[0]: c for c in model.derived["brake_couples"]}
+    arm, _, _, rate, _ = couples["ub_fl"]
+    lever = np.linalg.norm((model.nodes[arm].pos - 0.5 * (model.nodes["ax1_fl"].pos + model.nodes["ax2_fl"].pos))[[0, 2]])
+    assert lever == pytest.approx(b.UPRIGHT_ARM["front"], abs=1e-6) and b.UPRIGHT_ARM["front"] == 0.10
+    assert rate == pytest.approx(630.0 * b.AIR_BRAKE_SPRING / 0.1 ** 2, rel=1e-6)
+    locked, _ = b.structure_frequency(model.nodes, model.beams, model.derived["brake_couples"])
+    assert locked < 3920
+    # r10's brake spring of 100 (tests/data/r10_airless_tire.json) gives the older, higher frequency.
+    r10 = json.loads((Path(__file__).parent / "data" / "r10_airless_tire.json").read_text(encoding="utf-8"))
+    springs = {r[-1]["brakeSpring"] for r in r10["pressureWheels"][1:] if isinstance(r, list)}
+    assert springs == {100.0}
+    stiff = b.brake_couples(model.car, model.nodes, springs.pop())
+    assert b.structure_frequency(model.nodes, model.beams, stiff)[0] > 5000
+
+
+def test_hub_drag_gives_the_coasting_drag_of_the_12_08_drive_on_all_four_wheels(model, doc):
+    assert doc["mainMotor"]["friction"] == b.MOTOR_FRICTION_NM == 0.5
+    shafts = {row[4]["connectedWheel"]: row for row in doc["powertrain"][1:] if row[0] == "shaft"}
+    assert sorted(shafts) == ["FL", "FR", "RL", "RR"]
+    for wheel in ("FL", "FR"):
+        assert shafts[wheel][2] == "dummy" and shafts[wheel][4]["friction"] == b.HUB_DRAG_NM
+    for wheel in ("RL", "RR"):
+        assert shafts[wheel][2] == "differential_R"
+        assert shafts[wheel][4]["friction"] == pytest.approx(b.HALFSHAFT_FRICTION_NM + b.HUB_DRAG_NM)
+    fd = float(model.car.data["powertrain"]["pDriveline"]["finalDriveRatio"])
+    radius = float(model.car.axles["rear"].wheel_radius)
+    # About 100 N at the tires. Less left the model's coasting drag 0.25 to 0.3 m/s^2 short of the car's on 12/08.
+    assert 85.0 <= (b.MOTOR_FRICTION_NM * fd + 4 * b.HUB_DRAG_NM) / radius <= 110.0
+    # A drag on the drive path holds back a spinning rear axle. Most of this drag is not on it.
+    assert b.MOTOR_FRICTION_NM * fd < b.HUB_DRAG_NM

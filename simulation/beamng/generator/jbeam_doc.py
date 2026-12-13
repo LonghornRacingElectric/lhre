@@ -93,41 +93,55 @@ def _beams_section(beams):
     return [*BEAMS_HEADER, *(_beam_row(x) for x in beams if x.kind not in ("hydro", "damper"))]
 
 
-def damper_scale(tire=None):
-    return {"air": b.DAMPER_SCALE_AIR, "airless": b.DAMPER_SCALE}[tire or b.DEFAULT_TIRE]
+def _damper_rows(beams):
+    """The damper beam rows at the tire part's damper scale. The model's beams carry b.DAMPER_SCALE.
 
-
-def _damper_rows(beams, tire):
-    """The damper beam rows at the tire's damper scale. The model's beams carry b.DAMPER_SCALE."""
-    k = damper_scale(tire) / b.DAMPER_SCALE
+    Each damping rate is a tuning expression on DAMPER_VARIABLE.
+    """
+    k = b.DAMPER_SCALE_AIR / b.DAMPER_SCALE
     rows = []
     for x in beams:
         if x.kind == "damper":
             scaled = b.Beam(x.a, x.b, x.kind, x.spring, x.damp * k,
                           {key: v * k if key in DAMPER_RATE_KEYS else v for key, v in x.options.items()})
-            rows.append(_beam_row(scaled))
+            row = _beam_row(scaled)
+            row[2] = {key: damper_expression(v) if key in ("beamDamp", *DAMPER_RATE_KEYS) else v
+                      for key, v in row[2].items()}
+            rows.append(row)
     return rows
 
 
 DAMPER_RATE_KEYS = ("beamDampFast", "beamDampRebound", "beamDampReboundFast")
 
 
-def _tire_part(car, derived, beams, tire):
-    """A tire part: the pressure wheels and the damper beams that go with that tire."""
-    return {"information": {"authors": "Longhorn Racing Electric", "name": TIRE_PART_NAMES[tire], "value": 0},
+def _tire_part(car, derived, beams):
+    """The tire part: the pressure wheels and the damper beams that go with that tire."""
+    return {"information": {"authors": "Longhorn Racing Electric", "name": TIRE_PART_NAME, "value": 0},
             "slotType": TIRE_SLOT,
-            "beams": [*BEAMS_HEADER, *_damper_rows(beams, tire)],
-            "pressureWheels": _wheels_section(car, derived, tire)}
+            "beams": [*BEAMS_HEADER, *_damper_rows(beams)],
+            "pressureWheels": _wheels_section(car, derived)}
 
 
-def car_part(jbeam, tire=None):
-    """The main part with the sections of a tire part merged in: the car as the game builds it with that tire."""
-    tire = tire or b.DEFAULT_TIRE
+def car_part(jbeam, aero=None):
+    """The main part with the sections of the tire part and an aero part merged in: the car as the game builds it."""
     main = dict(jbeam[VEHICLE])
-    part = jbeam[TIRE_PARTS[tire]]
+    part = jbeam[TIRE_PART]
     main["beams"] = main["beams"] + part["beams"][len(BEAMS_HEADER):]
     main["pressureWheels"] = part["pressureWheels"]
+    balance = jbeam[AERO_PARTS[aero or b.DEFAULT_AERO]]
+    main["controller"] = main["controller"] + balance["controller"][1:]
+    main["lhr_orion_aero"] = balance["lhr_orion_aero"]
     return main
+
+
+def _aero_part(aero):
+    """An aero balance part: the aero controller with the per-node coefficients of one centre of pressure."""
+    return {"information": {"authors": "Longhorn Racing Electric", "name": AERO_PART_NAMES[aero["variant"]],
+                            "value": 0},
+            "slotType": AERO_SLOT,
+            "controller": [["fileName"], AERO_CONTROLLER],
+            "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
+                                     "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]})}
 
 
 def _hydros_section(beams):
@@ -143,34 +157,36 @@ def _torsionbars(derived):
     rows = [["id1:", "id2:", "id3:", "id4:"]]
     for axle, (left, right) in (("front", ("fl", "fr")), ("rear", ("rl", "rr"))):
         k = derived["suspension"][axle]["arb_spring"]
+        # The tuning menu scales the front bar's spring. Its damping stays at the 1x value (see FRONT_ARB_VARIABLE).
+        spring = f"$={float(clean(k))!r}*{FRONT_ARB_VARIABLE}" if axle == "front" else k
         rows.append([f"lo_{left}", f"arb_{left}", f"arb_{right}", f"lo_{right}",
-                     clean({"spring": k, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
+                     clean({"spring": spring, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
                             "name": f"arb_{axle}"})])
     for d in derived["kingpin_dampers"]:
-        rows.append([*d["ids"], clean({"spring": 0, "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
+        rows.append([*d["ids"], clean({"spring": d["spring"], "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
                                        "name": f"kingpin_{d['ids'][3]}"})])
     return rows
 
 
 def _brake_torques(car, derived):
-    total = b.BRAKE_TORQUE_TOTAL
-    return {"front": total * car.brake_front_bias / 2, "rear": total * (1 - car.brake_front_bias) / 2}
+    return b.brake_torques(car)
 
 
 WHEEL_HEADER = ["name", "hubGroup", "group", "node1:", "node2:", "nodeS", "nodeArm:", "wheelDir"]
 
 
 TIRE_SLOT = f"{VEHICLE}_tires"
-TIRE_PARTS = {"air": f"{VEHICLE}_tires_air", "airless": f"{VEHICLE}_tires_airless"}
-TIRE_PART_NAMES = {"air": "Hoosier 16x7.5-10 (pressurized, 12 psi)", "airless": "Hoosier 16x7.5-10 (legacy airless)"}
-AIRLESS_CONFIG = "base_airless"
+TIRE_PART = f"{VEHICLE}_tires_air"
+TIRE_PART_NAME = "Hoosier 16x7.5-10 (pressurized, about 9 psi)"
+AERO_SLOT = f"{VEHICLE}_aero_balance"
+AERO_PARTS = {"cfd": f"{VEHICLE}_aero_cfd", "yml": f"{VEHICLE}_aero_yml", "cfd25": f"{VEHICLE}_aero_cfd25"}
+AERO_PART_NAMES = {"cfd": "Team CFD (59% front)", "yml": "vehicle.yml as read (CoP behind rear axle)",
+                   "cfd25": "25% to team CFD (10% front)"}
+AERO_CONTROLLER = ["lhr_orion/aero", {"name": "lhr_orion_aero"}]
 
 
-def wheel_options(derived, tire=None):
-    """The pressure-wheel options of a tire part. tire is "air" or "airless" (default: the generator's default)."""
-    tire = tire or b.DEFAULT_TIRE
-    if tire not in b.TIRE_VARIANTS:
-        raise ValueError(f"tire must be one of {b.TIRE_VARIANTS}, not {tire!r}")
+def wheel_options(derived):
+    """The pressure-wheel options of the tire part."""
     t = derived["tire"]["front"]
     if derived["tire"]["front"] != derived["tire"]["rear"]:
         raise ValueError("front and rear tires differ; per-axle tire settings are not written yet")
@@ -179,12 +195,12 @@ def wheel_options(derived, tire=None):
         "numRays": b.NUM_RAYS, "radius": t["radius"], "tireWidth": t["tireWidth"],
         "hubRadius": t["hubRadius"], "hubWidth": t["hubWidth"], "hasTire": True,
         "nodeWeight": b.TIRE_NODE_WEIGHT, "hubNodeWeight": b.HUB_NODE_WEIGHT,
-        "pressurePSI": b.TIRE_PRESSURE_PSI,
+        "pressurePSI": b.AIR_TIRE_SET_PSI,
         "enableTireLbeams": True, "enableTreadReinfBeams": True, "enableTirePeripheryReinfBeams": True,
-        "enableTireReinfBeams": False, "enableTireSideReinfBeams": False, "enableHubcaps": False,
+        "enableTireReinfBeams": False, "enableTireSideReinfBeams": True, "enableHubcaps": False,
         "disableMeshBreaking": True, "disableHubMeshBreaking": True, "disableTriangleBreaking": True,
         "wheelSideBeamSpring": t["wheelSideBeamSpring"], "wheelSideBeamDamp": 25,
-        "wheelSideBeamSpringExpansion": 261000 * stock, "wheelSideBeamDampExpansion": 30,
+        "wheelSideBeamSpringExpansion": 261000 * stock * b.AIR_SIDE_EXPANSION_SCALE, "wheelSideBeamDampExpansion": 30,
         "wheelSideTransitionZone": 0.1, "wheelSideBeamPrecompression": 0.99,
         # L-beams 3 and 6 times stiffer fit the PAC2002 cornering stiffness, but under wheelspin the rear tires failed.
         "wheelReinfBeamSpring": 16000 * stock, "wheelReinfBeamDamp": 150 * stock,
@@ -204,42 +220,71 @@ def wheel_options(derived, tire=None):
         "wheelPeripheryBeamDeform": FLT_MAX, "wheelPeripheryBeamStrength": FLT_MAX,
         "hubBeamDeform": FLT_MAX, "hubBeamStrength": FLT_MAX,
         "nodeMaterial": "|NM_RUBBER", "hubNodeMaterial": "|NM_METAL", "triangleCollision": False,
-        "dragCoef": 0, "selfCollision": False, "collision": True,
+        "dragCoef": b.AIR_TIRE_DRAG_COEF, "selfCollision": False, "collision": True,
         "frictionCoef": t["frictionCoef"], "slidingFrictionCoef": t["slidingFrictionCoef"],
         "noLoadCoef": t["noLoadCoef"], "fullLoadCoef": t["fullLoadCoef"],
         "loadSensitivitySlope": t["loadSensitivitySlope"],
         "stribeckExponent": 2, "treadCoef": 0, "softnessCoef": 1,
         "axleBeams": [], "enableBrakeThermals": False, "enableABS": False,
+        # The keys keep the order of the airless tire of r10. The side reinforcement rates come after them.
+        **b.AIR_SIDE_REINF,
     }
-    if tire == "air":
-        # The airless keys keep their order. The side reinforcement rates come after them.
-        options.update({"pressurePSI": t["pressurePSI"] or b.TIRE_PRESSURE_PSI,
-                        "wheelSideBeamSpringExpansion": 261000 * stock * b.AIR_SIDE_EXPANSION_SCALE,
-                        "dragCoef": b.AIR_TIRE_DRAG_COEF, **b.AIR_SIDE_REINF})
     return options
 
 
 # The tuning menu's grip scale. It multiplies the tire friction in the game, on top of the generator's mu_scale.
 GRIP_VARIABLE = "$lhr_grip"
 GRIP_KEYS = ("frictionCoef", "slidingFrictionCoef")
-ROAD_GRIP_CONFIG = "road_grip"
 
 
 def grip_expression(value):
     return f"$={float(clean(value))!r}*{GRIP_VARIABLE}"
 
 
+# The tuning menu's damper scale. It multiplies the damping rates of the four dampers on the air tires. 100% is
+# DAMPER_SCALE_AIR, the trim for the vehicle.yml aero balance.
+DAMPER_VARIABLE = "$lhr_damper"
+
+
+def damper_expression(value):
+    return f"$={float(clean(value))!r}*{DAMPER_VARIABLE}"
+
+
+def realistic_damper():
+    """The damper scale that the Realistic config sets: the CFD balance's trim over the default trim."""
+    return round(b.CFD_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR, 4)
+
+
+def drive_day_1208_damper():
+    """The damper scale that the Drive day 12/08 config sets: the 25% part's trim over the default trim."""
+    return round(b.CFD25_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR, 4)
+
+
+# The tuning menu's front anti-roll bar scale. It multiplies the front bar's spring and not its damping. A bar at 2x
+# with 2x damping made the game reset the car: the light lower ball joint is at the limit of the step for damping.
+FRONT_ARB_VARIABLE = "$lhr_arb_front"
+
+
 def _variables():
     return [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
-            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.5, 1.2, "Tire grip scale",
+            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.4, 1.2, "Tire grip scale",
              f"Scale on the tire friction. 100% is the raw TTC fit, the grip of the BobSim comparison. "
              f"{b.ROAD_GRIP_SCALE * 100:g}% is the team's road scale, which is unreviewed.",
-             {"minDis": 50, "maxDis": 120, "stepDis": 0.1}]]
+             {"minDis": 40, "maxDis": 120, "stepDis": 0.1}],
+            [FRONT_ARB_VARIABLE, "range", "", "Suspension", b.FRONT_ARB_SCALE, 1.0, 3.0, "Front anti-roll bar scale",
+             "Scale on the front anti-roll bar's rate. 100% is the vehicle.yml bar. The bar's damping does not change.",
+             {"minDis": 100, "maxDis": 300, "stepDis": 5}],
+            [DAMPER_VARIABLE, "range", "", "Suspension", 1.0, 0.8, 1.6, "Damper scale",
+             f"Scale on the damping of the four dampers on the air tires. 100% is the trim for the vehicle.yml aero "
+             f"balance. The Realistic config sets {realistic_damper() * 100:.1f}%, the trim for the team CFD balance.",
+             {"minDis": 80, "maxDis": 160, "stepDis": 0.5}]]
 
 
-def _wheels_section(car, derived, tire=None):
+def _wheels_section(car, derived):
     rows = [list(WHEEL_HEADER)]
-    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in wheel_options(derived, tire).items()]
+    options = wheel_options(derived)
+    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in options.items()]
+    rear = {"slidingFrictionCoef": grip_expression(options["slidingFrictionCoef"] * b.REAR_SLIDING_FRICTION_SCALE)}
     brakes = _brake_torques(car, derived)
     for c, (axle, side) in CORNERS.items():
         # The brake torque reacts on the arm node and the axle nodes. The back node lies in the wheel's centre
@@ -247,8 +292,9 @@ def _wheels_section(car, derived, tire=None):
         # kingpin and 59 mm inboard of the axle centre, the same couple twisted the upright about the kingpin.
         rows.append([WHEEL_NAMES[c], f"lhr_orion_hub_{c}", f"lhr_orion_tire_{c}", f"ax1_{c}", f"ax2_{c}", 9999,
                      f"{b.WHEEL_ARM_NODE[axle]}_{c}", 1 if side < 0 else -1,
-                     clean({"brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
-                            "brakeSpring": b.BRAKE_SPRING,
+                     clean({**(rear if axle == "rear" else {}),
+                            "brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
+                            "brakeSpring": b.AIR_BRAKE_SPRING,
                             "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}",
                             **(_drive_reaction(derived, c) if axle == "rear" else {})})])
     return rows
@@ -336,18 +382,26 @@ def _powertrain(car, nodes, derived):
             "uiName": "Rear Differential", "defaultVirtualInertia": 0.25, "friction": 0.5}
     if dl["diff_use_lsd"]:
         # BobLib's clutch holds preload + fraction * |input torque| / 2. The game's LSD holds
-        # preload + lsdLockCoef * |input torque|, so the coefficient is half the vehicle.yml fraction.
-        diff.update(lsdPreload=dl["diff_T_preload"] * b.LSD_PRELOAD_SCALE, lsdLockCoef=dl["diff_lockFractionAccel"] * b.LSD_LOCK_SCALE,
-                    lsdRevLockCoef=dl["diff_lockFractionDecel"] * b.LSD_LOCK_SCALE)
+        # preload + lsdLockCoef * |input torque|, so the coefficient is half the fraction. LSD_OVERRIDE puts
+        # Orion's Drexler values in place of the vehicle.yml ones.
+        lsd = {**dl, **b.LSD_OVERRIDE}
+        diff.update(lsdPreload=lsd["diff_T_preload"] * b.LSD_PRELOAD_SCALE, lsdLockCoef=lsd["diff_lockFractionAccel"] * b.LSD_LOCK_SCALE,
+                    lsdRevLockCoef=lsd["diff_lockFractionDecel"] * b.LSD_LOCK_SCALE)
+    rear_friction = round(b.HALFSHAFT_FRICTION_NM + b.HUB_DRAG_NM, 6)
     section = {
         "powertrain": [
             ["type", "name", "inputName", "inputIndex"],
             ["electricMotor", "mainMotor", "dummy", 0],
             ["differential", "differential_R", "mainMotor", 1, clean(diff)],
             ["shaft", "wheelaxleRL", "differential_R", 1, {"connectedWheel": "RL", "uiName": "Rear Left Halfshaft",
-                                                            "friction": 0.2, "dynamicFriction": 0.0002}],
+                                                            "friction": rear_friction, "dynamicFriction": 0.0002}],
             ["shaft", "wheelaxleRR", "differential_R", 2, {"connectedWheel": "RR", "uiName": "Rear Right Halfshaft",
-                                                            "friction": 0.2, "dynamicFriction": 0.0002}],
+                                                            "friction": rear_friction, "dynamicFriction": 0.0002}],
+            # The front hubs have no drive. A shaft on the dummy input gives each its drag (HUB_DRAG_NM).
+            ["shaft", "wheelaxleFL", "dummy", 0, {"connectedWheel": "FL", "uiName": "Front Left Hub",
+                                                  "friction": b.HUB_DRAG_NM, "dynamicFriction": 0.0002}],
+            ["shaft", "wheelaxleFR", "dummy", 0, {"connectedWheel": "FR", "uiName": "Front Right Hub",
+                                                  "friction": b.HUB_DRAG_NM, "dynamicFriction": 0.0002}],
         ],
         "mainMotor": clean({
             "torque": curve, "maxRPM": rpm_max,
@@ -357,14 +411,17 @@ def _powertrain(car, nodes, derived):
             # which moves brake torque to the rear.
             "maxRegenPower": 0.0 if not regen else float(pt["pVCU"]["P_max_mot"]) / 1000.0,
             "maxRegenTorque": 0.0 if not regen else float(pt["pVCU"]["regenTorqueLimit"]),
-            "inertia": float(pt["pMotor"]["rotorJ"]), "friction": 0.5, "dynamicFriction": 0.0002,
+            "inertia": float(pt["pMotor"]["rotorJ"]), "friction": b.MOTOR_FRICTION_NM, "dynamicFriction": 0.0002,
             "electricalEfficiency": float(pt["pMotor"]["eta_mot"]),
             "torqueReactionNodes:": reaction, "energyStorage": "mainBattery", "uiName": "Motor",
             "soundConfig": "soundConfigMotor",
         }),
         "soundConfigMotor": {"sampleName": "ElectricMotor", "mainGain": -6},
+        # The game's electricMotor shift logic drives one-pedal by default (regen strength 3 of 3). With no regen torque
+        # that still takes 15% off the pedal at speed: throttle = (pedal - 0.15) / 0.85. Strength 0 turns it off, so
+        # vcu_pedal gets the pedal travel, as the VCU does.
         "vehicleController": {"shiftLogicName": "electricMotor", "motorNames": ["mainMotor"],
-                              "topSpeedLimitReverse": 5},
+                              "topSpeedLimitReverse": 5, **({} if regen else {"defaultRegenStrength": 0})},
         "energyStorage": [["type", "name"], ["electricBattery", "mainBattery"]],
         "mainBattery": {"energyType": "electricEnergy", "batteryCapacity": b.BATTERY_KWH,
                         "startingCapacity": b.BATTERY_KWH},
@@ -382,13 +439,31 @@ COMP_SKIN = "orion_comp"
 COMP_SKIN_PART = f"{VEHICLE}_skin_{COMP_SKIN}"
 BASE_CONFIG_NAME = "FSAE Electric 2026"
 # The team's GoPro on the main hoop (mesh/gopro.py) is a visual part in a slot of its own. The comp photos have no
-# GoPro, so it is off by default. The Drive day config puts it on.
+# GoPro, so it is off by default. The Drive day 12/08 config puts it on.
 GOPRO_SLOT = f"{VEHICLE}_rollhoop_camera"
 GOPRO_PART = f"{VEHICLE}_gopro"
 GOPRO_MESH = f"{VEHICLE}_gopro"
 # The hoop nodes are in this group with both chassis variants.
 GOPRO_GROUP = f"{VEHICLE}_body"
-DRIVE_DAY_CONFIG = "drive_day"
+# The team CFD aero balance on the road grip scale, with the damper trim for that balance. Gray drives it to judge
+# whether it slides and catches as the real car did on 12/08.
+REALISTIC_CONFIG = "realistic"
+REALISTIC_CONFIG_NAME = "Realistic (team CFD aero, road grip)"
+# The best match of the 12/08 session 93 replay: the aero part 25% of the way to the team CFD balance, grip 0.45 and the
+# damper trim for that part, with the team's GoPro. The 25% part may stand in for an error elsewhere in the model, not
+# for the real balance. See the README, "Session 93 on 2026-12-08".
+DRIVE_DAY_1208_CONFIG = "drive_day_1208"
+DRIVE_DAY_1208_CONFIG_NAME = "Drive day 12/08"
+# Configs that earlier builds wrote and this one does not. An old mod folder still has their files, and a .pc that
+# names a removed part is an error in the game. So the generator deletes them, with their tiles.
+RETIRED_CONFIGS = ("road_grip", "drive_day", "base_airless")
+
+
+def retired_files():
+    """The mod paths of the retired configs: the .pc, its info file and its tiles."""
+    base = f"vehicles/{VEHICLE}"
+    return [f"{base}/{stem}" for name in RETIRED_CONFIGS
+            for stem in (f"{name}.pc", f"info_{name}.json", f"{name}.jpg", f"{name}.png")]
 
 
 def skin_in_mod(mod_dir, part=COMP_SKIN_PART):
@@ -431,7 +506,8 @@ def _flexbodies(spec_path, meshes=None):
 
 def _slots(skin=False):
     # A default that names a missing part is an error in the game, so the skin is the default only when it is built.
-    return [*cockpit.slots(), *sound.slots(), [TIRE_SLOT, TIRE_PARTS[b.DEFAULT_TIRE], "Tires"],
+    return [*cockpit.slots(), *sound.slots(), [TIRE_SLOT, TIRE_PART, "Tires"],
+            [AERO_SLOT, AERO_PARTS[b.DEFAULT_AERO], "Aero Balance"],
             [PAINT_SLOT, COMP_SKIN_PART if skin else "", "Paint Design"],
             [SIDE_WINGS_SLOT, "", "Side Wings"], [GOPRO_SLOT, "", "Roll Hoop Camera"]]
 
@@ -505,7 +581,6 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
     pt, pt_info = _powertrain(car, nodes, derived)
     derived["powertrain"] = pt_info
     derived["brakes"] = _brake_torques(car, derived)
-    aero = derived["aero"]
     cam_mounts = b.camera_mounts(nodes, beams, derived["carrier_nodes"])
     part = {
         "information": {"authors": "Longhorn Racing Electric", "name": "Orion (generated from vehicle.yml)",
@@ -523,13 +598,12 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
             ["driver", *pos(b.CAMERA_POSITION), b.CAMERA_FOV, *cam_mounts, {"isInside": True}],
             *roll_hoop_camera(),
         ],
-        "controller": [["fileName"], ["vehicleController", {}], ["lhr_orion/aero", {"name": "lhr_orion_aero"}],
+        # The aero controller comes from the aero balance part.
+        "controller": [["fileName"], ["vehicleController", {}],
                        *([["lhr_orion/vcu_pedal", {"name": "lhr_orion_vcu"}]] if b.USE_VCU_PEDAL else []),
                        [LOGGER_CONTROLLER, {"name": LOGGER_NAME}]],
         "lhr_orion_vcu": vcu_pedal_section(),
         LOGGER_NAME: LOGGER_SECTION,
-        "lhr_orion_aero": clean({"forceNodes:": aero["nodes"], "dragCoef": aero["drag_coef"],
-                                 "dragShare": aero["drag_share"], "liftCoef": aero["lift_coef"]}),
         "lhr_orion_chassis": {"chassisNodes:": list(derived["chassis_nodes"])},
         **pt,
         "nodes": _nodes_section(nodes),
@@ -542,7 +616,8 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         part["flexbodies"] = _flexbodies(mesh_spec)
     return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec),
             GOPRO_PART: _gopro_part(with_meshes),
-            **{TIRE_PARTS[t]: _tire_part(car, derived, beams, t) for t in b.TIRE_VARIANTS}}
+            TIRE_PART: _tire_part(car, derived, beams),
+            **{AERO_PARTS[v]: _aero_part({**derived["aero_variants"][v], "variant": v}) for v in b.AERO_VARIANTS}}
 
 
 def dumps(doc):
@@ -583,27 +658,26 @@ def files(car, doc, derived):
                            f"no side wings and pressurized tires. Generated from vehicle.yml sha256 "
                            f"{car.sha256[:12]}.",
         }, indent=2) + "\n",
-        f"{base}/{AIRLESS_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE,
-                                                   "parts": {TIRE_SLOT: TIRE_PARTS["airless"]}, "vars": {}},
-                                                  indent=2) + "\n",
-        f"{base}/info_{AIRLESS_CONFIG}.json": json.dumps({
-            "Configuration": f"{BASE_CONFIG_NAME} (legacy airless tires)", "Config Type": "Factory",
-            "Description": "The default car on the airless tires and the damper trim of release r10, for an A/B "
-                           "against the pressurized tires. Up to r10 the tires had no air.",
+        f"{base}/{REALISTIC_CONFIG}.pc": json.dumps({
+            "format": 2, "model": VEHICLE, "parts": {AERO_SLOT: AERO_PARTS["cfd"]},
+            "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE, DAMPER_VARIABLE: realistic_damper()}}, indent=2) + "\n",
+        f"{base}/info_{REALISTIC_CONFIG}.json": json.dumps({
+            "Configuration": REALISTIC_CONFIG_NAME, "Config Type": "Factory",
+            "Description": "The team CFD aero balance (59% front), the team's road grip scale and the damper trim for "
+                           "that balance. The car slides under power. The grip scale is unreviewed, and the config is "
+                           "not validated against the real car.",
         }, indent=2) + "\n",
-        f"{base}/{DRIVE_DAY_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {GOPRO_SLOT: GOPRO_PART},
-                                                     "vars": {}}, indent=2) + "\n",
-        f"{base}/info_{DRIVE_DAY_CONFIG}.json": json.dumps({
-            "Configuration": "Drive day", "Config Type": "Factory",
-            "Description": "Orion as the team drives it on test days: the default car with the team's GoPro on the "
-                           "main hoop. The onboard.rollhoop camera shows the GoPro's view.",
-        }, indent=2) + "\n",
-        f"{base}/{ROAD_GRIP_CONFIG}.pc": json.dumps({"format": 2, "model": VEHICLE, "parts": {},
-                                                     "vars": {GRIP_VARIABLE: b.ROAD_GRIP_SCALE}}, indent=2) + "\n",
-        f"{base}/info_{ROAD_GRIP_CONFIG}.json": json.dumps({
-            "Configuration": f"Road grip ({b.ROAD_GRIP_SCALE:g})", "Config Type": "Factory",
-            "Description": "The tire grip scaled to the team's road scale. The scale is unreviewed. It comes from the "
-                           "front-ackermann study, simulation/studies/front-ackermann/study.yml.",
+        f"{base}/{DRIVE_DAY_1208_CONFIG}.pc": json.dumps({
+            "format": 2, "model": VEHICLE, "parts": {AERO_SLOT: AERO_PARTS["cfd25"], GOPRO_SLOT: GOPRO_PART},
+            "vars": {GRIP_VARIABLE: b.DRIVE_DAY_1208_GRIP_SCALE, DAMPER_VARIABLE: drive_day_1208_damper()}},
+            indent=2) + "\n",
+        f"{base}/info_{DRIVE_DAY_1208_CONFIG}.json": json.dumps({
+            "Configuration": DRIVE_DAY_1208_CONFIG_NAME, "Config Type": "Factory",
+            "Description": "The best match of the 12/08 drive-day replay: aero 25% of the way to the team CFD balance "
+                           f"(10% front), a grip scale of {b.DRIVE_DAY_1208_GRIP_SCALE:g}, the damper trim for that balance "
+                           "and the team's GoPro. "
+                           "The 25% balance may stand in for an error elsewhere in the model, such as the tire or the "
+                           "replay method, not for the real aero balance.",
         }, indent=2) + "\n",
     }
     for path in sorted(LUA_DIR.rglob("*.lua")):

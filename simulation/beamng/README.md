@@ -42,6 +42,7 @@ The rest of lhre is MIT
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, wheel runout, tire rig, cockpit |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
 | `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
+| `replay/` | Replays a drive day's measured inputs open loop and compares the yaw, sideslip and rear wheelspin with the car. See [Replay a drive day](#replay-a-drive-day) |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `course/` | Places a cone course from `lhr_gazebo/worlds` in a level and puts Orion at its start. See [Cone courses](#cone-courses) |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
@@ -132,32 +133,159 @@ every config.
 | Config | File | Paint | Side wings | Other |
 | ------ | ---- | ----- | ---------- | ----- |
 | FSAE Electric 2026 (default) | `base.pc` | Competition livery, or plain carbon with no skin | Off | |
-| Road grip (0.623) | `road_grip.pc` | As the default | Off | Tire grip scale 62.3% |
 | Quick test | `quick.pc` | As the default | Off | Armed at spawn, no RTD sequence |
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
-| Drive day | `drive_day.pc` | As the default | Off | The team's GoPro on the main hoop |
-| FSAE Electric 2026 (legacy airless tires) | `base_airless.pc` | As the default | Off | The airless tires and damper trim of r10, for an A/B |
+| Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
+| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 45%, damper scale 100% |
 
-The generator writes the first three, Drive day and the airless config.
-The livery build
-writes Plain carbon and Unveiling. Only Drive day has the GoPro. The
-comp photos have none, so the other configs leave the Roll Hoop Camera
-slot empty.
+The generator writes the default, Quick test, Realistic and Drive day
+12/08. The livery build writes Plain carbon and Unveiling. Only Drive day 12/08 has the GoPro. The comp photos have none,
+so the other configs leave the Roll Hoop Camera slot empty.
 
-The `lhr_orion_tires` slot ("Tires") holds the tires and the damper beams
-that go with them, so a tire always runs with its own damper trim:
+On 2026-12-12 we removed three configs and one part:
 
-- `lhr_orion_tires_air`, "Hoosier 16x7.5-10 (pressurized, 12 psi)", is
-  the default. It has air at the `.tir` file's inflation pressure. See
-  [Round 9 results](#round-9-results).
-- `lhr_orion_tires_airless`, "Hoosier 16x7.5-10 (legacy airless)", is
-  the tire of r10 and before. It has no air.
-  `tests/test_beamng_tires.py` checks that it writes exactly the tire and
-  damper rows of r10, which `tests/data/r10_airless_tire.json` keeps.
+- "Road grip (0.623)" (`road_grip.pc`) was the default car at a tire
+  grip scale of 62.3%. To get the same car, set the "Tire grip scale" in
+  the tuning menu.
+- "Drive day" (`drive_day.pc`) was the default car with the GoPro. To
+  get the same car, put the GoPro part on the default car.
+- "FSAE Electric 2026 (legacy airless tires)" (`base_airless.pc`) was
+  the car of release r10. It used the part `lhr_orion_tires_airless`,
+  the airless tire and damper trim of r10, which is also gone.
+  `tests/data/r10_airless_tire.json` keeps the r10 tire and damper rows,
+  and the tests compare the air part against them.
 
-`jbeam_doc.car_part(jbeam, tire)` gives the main part with a tire part
-merged in, as the game builds the car.
+Results below that name these configs or the airless part are records.
+The generator deletes the files of the three configs from an existing
+mod folder.
+
+The `lhr_orion_tires` slot ("Tires") holds the tire part and the damper
+beams that go with it, so the tire always runs with its own damper trim.
+Its one part, `lhr_orion_tires_air`, "Hoosier 16x7.5-10 (pressurized,
+about 9 psi)", sets 9.75 psi. The game holds 8.9 psi of it at rest, the
+real car's pressure. The `.tir` fit stays at 12 psi. See
+[Round 9 results](#round-9-results),
+[Air pressure at rest](#air-pressure-at-rest) and
+[The real car's pressure](#the-real-cars-pressure).
+
+The `lhr_orion_aero_balance` slot ("Aero Balance") holds the aero
+controller. All three parts give the map's downforce and drag at the
+design pose. Only the split between the axles differs:
+
+- `lhr_orion_aero_yml`, "vehicle.yml as read (CoP behind rear axle)",
+  is the default. It takes the moment about `aero_ref_m`, as BobLib does:
+  -17 N on the front axle and 322 N on the rear at 15 m/s. BobSim
+  comparisons use it.
+- `lhr_orion_aero_cfd`, "Team CFD (59% front)", takes the map's pitching
+  moment about a point 2.0 m ahead of the front axle, which fits the aero
+  team's centre of pressure plot. That puts 58.8% of the downforce on the
+  front axle. See the aero balance item in
+  [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling).
+- `lhr_orion_aero_cfd25`, "25% to team CFD (10% front)", is 25% of the
+  way from the `vehicle.yml` part to the CFD part. The lift of each force
+  node is 75% of its `vehicle.yml` lift and 25% of its CFD lift. That
+  puts 10.4% of the downforce on the front axle. The replay of the 12/08
+  drive matched the real car best with this part. The Drive day 12/08
+  config uses it, on a grip scale of 0.45. See
+  [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
+
+The team CFD balance changes the car in these checks on BeamNG.tech
+(2026-12-11, 9 psi, rear split, runs `t58_*` to `t70_*`):
+
+- **Pitch.** `aero.lua` has fixed coefficients and no ride-height term.
+  With the `vehicle.yml` balance the nose lifts 0.16 deg per
+  100 (m/s)^2 of speed squared, and the CFD balance has almost no drift.
+  `DAMPER_SCALE_AIR` was set with the `vehicle.yml` balance, and that
+  drift is part of its pitch steps. At the same scale the CFD car's mean
+  FRF peak is 2.33 deg/g. `CFD_DAMPER_SCALE_AIR` = 1.35 brings it to
+  1.85 deg/g, the real car's, with a gain of 0.89 deg/g and a damping
+  ratio of 0.26. The `cfd_air` block of `generator/data/pitch_1208.json`
+  keeps the fits, and `tests/test_beamng_damper_trim.py` checks them.
+  Its brake steps use 60% pedal, because of the next item.
+- **Stops at full pedal.** On the raw TTC grip the CFD car lifts its
+  rear wheels: 75 mm to 94 mm in the pitch-step stops, and about 0.42 m
+  in a straight stop from 27 m/s. The `vehicle.yml` balance puts about
+  900 N more on the rear axle at 25 m/s and holds it down. On the road
+  grip config the CFD car stops at 1.2 g to 1.3 g with 24 mm of lift.
+- **Full-throttle scrub corners at a fixed steer.** On the raw grip the
+  CFD car spins in 2 of 9 corners, at 25 and 30 m/s at a steer of 0.25.
+  On the road grip config it spins in 9 of 9, and in 8 of 9 with the
+  motor torque capped at 124 N m. The `vehicle.yml` car spins in none.
+  This test does not countersteer. On 12/08 the real car slid each time
+  the drivers pushed the throttle hard, and they caught it. So a spin
+  here is information, not a failure.
+- **Gamepad corners under full throttle.** The yaw ripple is 0.042 and
+  0.023 rad/s from 10 and 15 m/s, against 0.009 and 0.014 rad/s with
+  the `vehicle.yml` balance. With the torque capped at 124 N m it is
+  0.014 and 0.012 rad/s.
+- **Front anti-roll bar.** At 2 times (the tuning menu's front bar
+  scale) the yaw oscillation in corners above 12 m/s^2 drops from 0.125
+  to 0.014 rad/s, and the spin at 20 m/s goes. The full-lock spins at 25
+  and 30 m/s stay, and the gamepad ripple does not change.
+- **Replay of the 12/08 drive.** On the road grip, the `vehicle.yml`
+  balance gets a third of the car's rear wheelspin. The CFD balance gets
+  nearly all of it, but spins in 10 of 15 windows. 25% of the way to the CFD
+  balance, on a grip of 0.5, matches the car best. See
+  [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
+
+The Realistic config puts the CFD balance, the road grip and
+`CFD_DAMPER_SCALE_AIR` together, for a drive against the 12/08 day. It
+sets the CFD part in the Aero Balance slot, `lhr_grip` to 0.623 and
+`lhr_damper` to 119.5%. The tuning menu's "Damper scale" (Suspension,
+80% to 160%, 100% by default) multiplies the damping of the four
+dampers on the air tires. 100% is `DAMPER_SCALE_AIR`. The default stays
+the `vehicle.yml` balance.
+
+The Drive day 12/08 config is the best match of the replay of the 12/08
+drive (see [Session 93 on 2026-12-08](#session-93-on-2026-12-08)). It
+puts the `lhr_orion_aero_cfd25` part in the Aero Balance slot, sets
+`lhr_grip` to 0.45 and `lhr_damper` to 100%, and adds the team's GoPro.
+Use it to drive against the 12/08 video. Do not read the 25% part as the
+car's real aero balance. It probably stands in for something else that
+the model gets wrong: the tire model or the open-loop replay method.
+The LSD lock is not a likely cause. The replays do not change from the
+old lock to a spool (see [Drexler differential](#drexler-differential)).
+
+`CFD25_DAMPER_SCALE_AIR` is the damper trim for the 25% part:
+
+- With the method of the CFD trim (the five pitch steps on the raw
+  grip, brake steps at 60% pedal), the mean pitch peak is 1.84 deg/g at
+  1.13, the `vehicle.yml` trim. So the config keeps the damper scale at
+  100%.
+- On grip 0.5 the full-pedal steps spin and lock the tires, and the
+  step fits fail (R^2 down to 0.47).
+- With half-throttle and 25% brake steps, grip 0.5 and the raw grip give
+  2.01 and 2.05 deg/g at 1.13. The CFD part at its trim gives 2.07 deg/g.
+  So the grip of the config does not move the trim.
+
+The `cfd25_air` block of `generator/data/pitch_1208.json` keeps the fits
+(runs `t76*`, 2026-12-12), and `tests/test_beamng_damper_trim.py` checks
+them.
+
+Checks of the config on BeamNG.tech, with its own `.pc` (2026-12-12,
+runs `t77_*` and `t78_*`):
+
+- The `.pc` gives the same car as a build with numbers (the 25% part as
+  the default, a damper scale of 1.13 and grip 0.5 from a `.pc`). The
+  five pitch step fits and two scrub corners agree in every digit.
+- Replay of session 93: 9 spins in 15 windows, a rear slip ratio of
+  0.69, 5.3 deg of sideslip growth at the car's slides, 2.7 s to yaw
+  divergence and a speed error of -0.3 m/s. That is the 25% row on
+  grip 0.5 in the session 93 table.
+- Full-throttle scrub corners at a fixed steer: 4 of 9 spin, at 20 m/s
+  and 25 m/s.
+- Gamepad corners: at half throttle the yaw ripple is 0.004 and
+  0.005 rad/s from 10 and 15 m/s. At full throttle the car spins. The
+  `vehicle.yml` car on grip 0.5 spins there too, and the 25% part on the
+  raw grip does not. So the grip makes these spins, not the aero part.
+- Abuse runs: 6 of 22 pass, against 7 of 22 for the default car. The
+  full-brake runs fail on front wheel shake, 2.5 deg to 3.5 deg against a
+  limit of 2.0 deg. The `vehicle.yml` car shakes there too, on grip 0.5
+  and more on the raw grip.
+
+`jbeam_doc.car_part(jbeam, aero)` gives the main part with the tire part
+and an aero part merged in, as the game builds the car.
 
 To keep tests away from your own game settings, start the game with its
 own user folder: `BeamNG.drive.exe -userpath <folder>`.
@@ -202,7 +330,11 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   0.2 kg chassis nodes. Each hangs on its nearer pickup and on the 3
   nearest carrier nodes.
 - **Uprights.** Each upright is a cage of the ball joints, the tie-rod
-  end, a back node 70 mm behind the axle and two axle nodes 180 mm apart.
+  end, a back node 100 mm behind the axle and two axle nodes 180 mm apart.
+  The back node stands for the caliper and takes the brake reaction (see
+  [The front lock: the fix](#the-front-lock-the-fix) and
+  [Rear toe compliance](#rear-toe-compliance)). It was 70 mm behind the
+  axle up to r11.
   At the front, the hub, the disc and the bearings sit on the axle nodes,
   0.65 kg each. The rest of the upright and caliper mass is split 15% to
   the upper ball joint, 20% to the lower ball joint, 45% to the tie-rod
@@ -212,6 +344,8 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   rear keeps 0.5 kg axle nodes and an even split. With the front split at
   the rear, the rear toe moved 1.1 deg per kN of side force instead of
   0.71 deg, and the car spun under full throttle on a straight.
+  On the default `core` chassis, the rear upright's beam rates are split
+  for a stiffer toe (see [Rear toe compliance](#rear-toe-compliance)).
 - **Mass.** Eight payload nodes inside the frame carry the rest of the
   sprung mass and the driver. Their places match the whole-car mass and CG
   exactly, and the sprung inertia tensor of `vehicle.yml`. Link masses go
@@ -223,12 +357,17 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   holds the car at the design ride height. The damper beam uses the BobSim
   damper curve, scaled in the same way, and then by a trim scale. That
   scale makes the pitch response match the real car. It depends on the
-  tire, so the damper beams are in the tire parts: `DAMPER_SCALE_AIR`
-  (1.13) with the pressurized tires and `DAMPER_SCALE` (1.15) with the
-  airless tires. See [Damper trim](#damper-trim) and
+  tire, so the damper beams are in the tire part: `DAMPER_SCALE_AIR`
+  (1.13) with the pressurized tires. The airless tires of r10 used
+  `DAMPER_SCALE` (1.15). See [Damper trim](#damper-trim) and
   [Pitch trim with air](#pitch-trim-with-air).
 - **Anti-roll bars.** A torsion bar between the lower ball joints gives the
-  `vehicle.yml` roll stiffness.
+  `vehicle.yml` roll stiffness. The tuning menu has a "Front anti-roll bar
+  scale" under Suspension, from 100% to 300%, 100% by default. It
+  multiplies the front bar's rate. The bar's damping stays at the 100%
+  value. A bar at 2 times with 2 times the damping made the game reset
+  the car, because the light lower ball joint is at the explicit step's
+  limit for damping. With the damping held, 2 and 3 times are stable.
 - **Steering.** The front tie rods are hydros. Full input gives a mean
   road-wheel angle of 0.55 rad, the lock in the autonomy vehicle file. The
   handwheel lock of 120.8 deg comes from the rack travel per turn. The
@@ -244,13 +383,28 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   each front kingpin and 13.3 N m s/rad about each rear one. A front wheel
   in the air has a steer mode of about 14 Hz. The bars give it a damping
   ratio of about 0.6. Without them, only the 5% beam damping held it.
+  The rear bar to the outer axle node also has a spring, which stiffens
+  the rear toe (see [Rear toe compliance](#rear-toe-compliance)).
 - **Steer stops.** A rack has end stops. A bounded beam from each front
   tie-rod end to the lower rear inner pickup stands in for them. It is
-  slack from the outer lock to the inner lock, and it holds from 0.5 deg
+  slack from the outer lock to the inner lock, and it holds from 3.0 deg
   past each lock, at 2 MN/m with a 1 mm build-up. Its length changes 0.8
   to 0.9 mm per deg at the locks, the most of any upright and pickup pair.
   Without the stop, a front wheel pushed past the lock could reach the
   point where the steering arm and the tie rod line up, and turn round.
+  Past its peak, the tire pushes the outer wheel up to about 2.4 deg past
+  the lock. A stop 0.5 deg past the lock made the wheel bounce on it (see
+  [Front shake at full lock](#front-shake-at-full-lock)).
+  The generator sets the free range with the upright turned about its
+  kingpin at ride height. But the stop runs from the upright to a chassis
+  node, so wheel travel also changes its length, by about 0.1 mm for each
+  mm of travel at the locks. That moves the point where the stop engages
+  by about 1.1 deg for each 10 mm of wheel travel. So the margin must also
+  cover the roll and heave of the outer wheel in a full-lock corner.
+  A stop that does not move with wheel travel would need less margin.
+  One option is a stop on the tie-rod line, from the rack end to the
+  steering arm, as the rack's own end stops act. The tie rod holds that
+  length through wheel travel. It is not built or tested.
   The stop carries no load inside the lock, so it is not in the node
   budget. With the stops engaged, the top frequency of the `core` model
   stays at 3478 rad/s. That of the `frame` model goes from 3540 to
@@ -274,8 +428,9 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   generator also multiplies the friction by the `.tir`'s `LMUY`, so the
   two stay equal if the file changes.
     - In the game, the tuning menu has a "Tire grip scale" under Wheels,
-      100% by default. It multiplies the tire friction without a rebuild.
-    - The "Road grip (0.623)" configuration sets it to 62.3%. That is the
+      100% by default, from 40% to 120%. It multiplies the tire friction
+      without a rebuild. The Drive day 12/08 config sets 45%.
+    - The Realistic config sets it to 62.3%. That is the
       team's road scale. Abishek Rathnakumar correlated 0.6225 to the
       skidpad lap time, and `simulation/studies/front-ackermann/study.yml`
       records it. It is unreviewed and not validated.
@@ -310,8 +465,17 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
       brake torque to the rear. In one straight full-brake run from
       27 m/s with regen on, the car turned 54 deg. With regen off, it
       turned 1 deg.
-    - The 12/8 drive-day branch (half torque, linear pedal map) is a
-      temporary setting for new drivers. The model does not use it.
+    - One-pedal driving is off too (`defaultRegenStrength` 0 in the
+      `vehicleController` section). The game's default, 3 of 3, took 15%
+      off the throttle above 2.5 m/s even with no regen torque: throttle =
+      (pedal - 0.15) / 0.85. At half pedal the car got 70% of the VCU's
+      torque. If you cycle the regen level in the game, the offset comes
+      back.
+    - The model does not use the settings of the 2026-12-08 drive day,
+      which changed from session to session. In session 93 (the GoPro
+      clip) the torque followed the full map: up to 205.6 N m, and
+      205.6 N m times `accel_pedal_travel` to the power 1.5. Sessions 99
+      and 100 peaked at about 124 N m.
 - **Pedal.** The game's electric motor reads its throttle as a power
   request. At low speed, a part throttle then gives the full torque. The
   VCU asks for the torque map times a pedal fraction instead. The `vcu_pedal`
@@ -328,11 +492,21 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   At 30% pedal the fraction is 0.18 of the map torque at any speed. From
   74% pedal it is 1. Traction control is off at competition
   (`traction_control.enabled = false`), so the model has none.
-- **Differential.** The `vehicle.yml` preload and lock fractions. BobLib's
-  clutch holds `preload + fraction * |T_in| / 2`. The game's LSD holds
+    - The game's throttle is the pedal travel before the deadzone, as
+      `apps1_travel` and `apps2_travel` are on the car. The telemetry
+      channel `accel_pedal_travel` comes after the filter and the
+      deadzone (`APPS.c`). To replay a log, use the mean of the two
+      `apps` travels, not `accel_pedal_travel`. Otherwise the deadzone
+      applies twice and the car gets up to 1.5 times the torque.
+- **Differential.** Orion's Drexler FS2017 LSD in ramp option 1 (40 deg
+  on drive, 50 deg on coast), with a 16.5 N m preload. `LSD_OVERRIDE` in
+  `generator/build.py` sets these values in place of the `vehicle.yml`
+  preload and lock fractions, which have no source. BobLib's clutch holds
+  `preload + fraction * |T_in| / 2`. The game's LSD holds
   `lsdPreload + lsdLockCoef * |T_in|`. So `lsdLockCoef` and
-  `lsdRevLockCoef` are half the `vehicle.yml` fractions: 0.175 and 0.075.
-  Before this, the lock was twice BobSim's.
+  `lsdRevLockCoef` are half the fractions: 0.30 and 0.21. The sources,
+  the convention and the checks are in
+  [Drexler differential](#drexler-differential).
 - **Brakes.** 1500 N m for the four wheels, split by the `vehicle.yml`
   bias of 0.84: 630 N m on each front wheel and 120 N m on each rear.
   `vehicle.yml` gives only the bias. BobSim then takes BobLib's
@@ -340,8 +514,9 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   reacts on the upright back node, which lies in the wheel's centre plane
   at axle height. On the tie-rod end, 59 mm inboard of that plane, the
   reaction also made a yaw couple of about 320 N m on each front upright
-  under full braking. `brakeSpring` is 100, as on stock cars, so a locked
-  wheel winds up 0.01 rad, not 0.1 rad.
+  under full braking. `brakeSpring` is 50 on the air tire part. It was
+  100, as on stock cars, on the airless part of r10. A locked wheel winds up
+  0.02 rad or 0.01 rad, not the 0.1 rad of the game's default of 10.
 - **Collision triangles.** The frame triangles have zero `dragCoef`,
   `liftCoef` and `skinDragCoef`. The game gives each triangle drag and
   lift unless they are zero, and the aero map already gives all of it.
@@ -366,16 +541,19 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
       box is 21 mm wide on each side of its CG. The shell's lateral
       inertia out at the wing tips does not fit in it.
 - **Aero.** Constant drag and lift coefficients from the BobSim aero map at
-  the design pose. A Lua controller puts the forces on the frame nodes at
+  the design pose. The aero balance part sets the split between the axles
+  (see the Aero Balance slot above). A Lua controller puts the forces on the frame nodes at
   the front and rear wing mounts. In the `core` variant those light frame
   nodes moved 1.1 mm against the core at 27 m/s, so the forces go on the
   four lowest core nodes, as on the round 2 box. The forces give the total
   lift and the pitch moment of the map.
   BobLib does the same: it applies the map loads at `aero_ref_m`, with
   positive pitching moment nose-down, and it clamps a ride height outside
-  the grid to the edge. At 15 m/s both give 304 N of downforce: -17 N on
-  the front axle and 322 N on the rear. The centre of pressure is at
-  x = -1.638 m, 89 mm behind the rear axle. See "Data questions" below.
+  the grid to the edge. At 15 m/s both give 304 N of downforce. With the
+  `vehicle.yml` balance that is -17 N on the front axle and 322 N on the
+  rear, and the centre of pressure is at x = -1.638 m, 89 mm behind the
+  rear axle. The team CFD balance gives 179 N on the front axle and
+  125 N on the rear. See "Data questions" below.
 
 ## Stability rules
 
@@ -424,14 +602,17 @@ follows the nodes to infinity, and you see the map from below.
 | Item | Model | Car |
 | ---- | ----- | --- |
 | Spring and damper | One equivalent beam per corner, no pushrod or bellcrank | Pushrod, bellcrank and coilover |
-| Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 12 psi | 98.9 kN/m |
-| Tire cornering stiffness | 8% high at 300 N, 27% low at 650 N, 36% low at 1100 N (tire rig, air) | PAC2002 |
-| Tire pneumatic trail | 38 mm at 300 N, 47 mm at 650 N, 48 mm at 1100 N (tire rig, air) | 16 mm, 31 mm and 44 mm (PAC2002) |
+| Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 8.9 psi | 98.9 kN/m |
+| Tire cornering stiffness | 7% high at 300 N, 28% low at 650 N, 36% low at 1100 N (tire rig, air at 8.9 psi) | PAC2002 |
+| Rear tire sliding friction | 1.4 times the peak friction, so a sliding rear tire keeps its force (see [Rear sliding friction](#rear-sliding-friction)) | Falls past the peak, 18% to a slip ratio of 0.5 at 660 N in the `.tir` fit |
+| Differential lock and preload | Drexler ramp option 1 from the manual's theoretical table, and 16.5 N m read as the breakaway torque of one wheel with the other held (see [Drexler differential](#drexler-differential)) | Bias not measured. The ramp option is from memory, and the preload method is not known |
+| Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
-| Steering compliance | 53 mdeg/(N m) at the front wheel, 22.5 mdeg/(N m) at the rear (linear statics, `core` chassis) | Much stiffer |
+| Steering compliance | 53.5 mdeg/(N m) at the front wheel, 15.7 mdeg/(N m) at the rear with the rear toe bar (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
+| Rear toe compliance | 0.18 deg/kN under side force at the contact patch, 0.125 deg/kN under drive force, with the rear toe bar (linear statics, `core` chassis) | 0.1 to 0.15 deg/kN (team estimates, not a measurement, see [Rear toe compliance](#rear-toe-compliance)) |
 | Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
-| Steering damping and friction | Damping-only torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. No friction | Rack and column friction and damping, and the driver's hands |
+| Steering damping and friction | Torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. The rear bar to the outer axle node also has a 2354 N m/rad spring for the toe. No friction | Rack and column friction and damping, and the driver's hands |
 | Bodywork | Six soft boxes with 5 g corners, from the body mesh | Carbon nose, wings, sidepods and undertray |
 | Pedal | The competition VCU filter, deadzone and curve, in a Lua controller at physics rate | The VCU at a 3 ms loop |
 | Frame | 40 nodes and 83 axial beams, with beams across the joints for bending | Welded steel tubes |
@@ -458,6 +639,21 @@ change for them.
   axle and 322 N on the rear. Vehicle modeling confirmed the arithmetic.
   Recover the CFD origin and axis convention before anyone changes `My`
   or `aero_ref_m`. The map changes only with pitch and heave.
+  The aero team's Orion design binder ("Aerodynamics - 2026 Design
+  Binder", SharePoint, 2026 competition design binders) has the same
+  5 by 5 map (Fluent on TACC, 15 m/s) and a plot of the centre of
+  pressure against the front ride height (its Figure 4.5). That plot
+  puts the centre of pressure 36% to 50% of the wheelbase behind the
+  front axle. The map's `My / Fz` plus 2.00 m fits all 21 readable
+  points of the plot to 3 mm to 4 mm rms. So the map's moment reference
+  is probably 2.0 m ahead of the front axle, not the 1.0 m of
+  `aero_ref_m`. At the clamped cell that puts the centre of pressure at
+  41% of the wheelbase, with 59% of the downforce on the front axle. The
+  binder gives 183 N on the front wing, 134 N on the rear wing and 30 N
+  on the side wings, and its driver feedback reports oversteer at high
+  speed from the aero. `vehicle.yml` is unchanged. Vehicle modeling
+  should confirm the CFD origin. The game car has this balance as an
+  option (see the Aero Balance slot).
 - **Aero ride heights.** `vehicle.yml` gives the ride-height points at the
   wheel centres, z = 0.200 m. The map grid ends at 0.107 m front and
   0.126 m rear, so BobLib always clamps to the grid edge. Vehicle modeling
@@ -467,6 +663,22 @@ change for them.
   which is a CdA of about 1.27 m^2. The map spans 1.12 to 1.31 m^2. The
   drive-day log audit in #powertrain on 2026-07-23 measured an effective
   CdA of 0.938 m^2 in a coastdown. The generator uses the map.
+- **Coasting drag.** Each wheel hub has a constant drag of 4.55 N m
+  (`HUB_DRAG_NM`), about 89 N at the tires for the four. The motor's
+  0.5 N m friction adds about 8 N. On 2026-12-08 the car lost 0.70 m/s^2
+  to 0.80 m/s^2 coasting in a straight line at 7 m/s to 10 m/s (session
+  93: GoPro GPS and accelerometer, telemetry torque request 0 and no
+  brake). The VCU asked for no regeneration. Coast-downs of the Drive day
+  12/08 config on BeamNG.tech gave 0.202 + 0.00309 v^2 m/s^2 without the
+  hub drag. With it they gave 0.711, 0.860 and 1.060 m/s^2 at 7.8, 10.6
+  and 13.2 m/s. The drag stands in for rolling resistance, brake pad drag
+  and the bearings, which the data cannot split.
+  The r14 build put the same drag in the motor (6.0 N m). It matched the
+  coast too, but it held back the spinning rear axle with about 20 N m at
+  the wheels. In a straight line from 5 m/s at 0.6 throttle, the rear no
+  longer broke away. In the replay of session 93, the median peak rear
+  slip ratio fell from 0.71 to 0.39, against the car's 0.67. On the four
+  hubs, the rear axle carries half of the drag.
 - **Motor limits.** `vehicle.yml` gives a 220 N m, 80 kW motor to
   6500 rpm. Competition Orion ran the VCU map: 210 N m to 2400 rpm, then
   down to 103 N m at 6000 rpm (64.7 kW at the shaft), with a 70 kW limit.
@@ -513,7 +725,8 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
 1. Turn on the MCP server and start the game.
 2. From `simulation/`, run `python -m beamng.drive steady-state`. The other
    maneuvers are `step-steer`, `sine-steer`, `ramp-steer`, `accel-0-60`,
-   `top-speed`, `abuse` and `playback` (see [Playback](#playback)).
+   `top-speed`, `abuse`, `playback` (see [Playback](#playback)) and
+   `replay` (see [Replay a drive day](#replay-a-drive-day)).
 3. Find the results in `out/beamng/drive/`.
 
 ### BeamNG.tech backend
@@ -659,8 +872,10 @@ run that breaks the car keeps its rows.
 To judge a folder of runs, run `python -m beamng.drive.abuse <folder>`.
 It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
 
-- No front wheel turns more than the outer lock (33.6 deg) plus 3 deg,
-  and no rear wheel more than 3 deg.
+- No front wheel turns more than the outer lock (33.6 deg) plus the
+  steer stop margin plus 1 deg. The 1 deg is the give of the stop under
+  the peak kingpin moment, which a generator test holds. At the margin of
+  3.0 deg the limit is 37.6 deg. No rear wheel turns more than 3 deg.
 - No wheel shakes more than 2 deg about its 0.25 s moving mean while the
   handwheel stays within 2 deg of its own 0.25 s moving mean. A hold and
   a smooth ramp both count. A fast step does not, because the wheel
@@ -737,6 +952,181 @@ the inputs again, as they did in the drive, with the settings of the
 user folder. A playback run also records a drive log, so the two logs
 can be compared. The car does not start in the same place or with the
 same yaw rate, so a playback reproduces the inputs, not the drive.
+
+### Replay a drive day
+
+`replay/` plays the measured inputs of a real drive on the model in short
+windows and compares the motion with the car. It is the check for whether
+the model slides under power as the real car does. The data stays out of
+git.
+
+1. Make the aligned table of the drive: one CSV row per sample, on one
+   clock, at about 100 Hz.
+2. From `simulation/`, run
+   `python -m beamng.replay prepare --table <table> --out <folder>`. It
+   finds the slides, picks one window before each and writes the inputs of
+   each window as a drive log.
+3. Run `python -m beamng.drive replay --windows <folder> --backend beamngpy --config <config> --out <run folder>`
+   for each case. Each window becomes a `playback` run.
+4. Run `python -m beamng.replay compare --windows <folder> <name>=<run folder> ...`.
+   It prints the table and writes `summary.md` and `summary.json` in the
+   window folder.
+
+The table has these columns. Positive is to the left for the yaw rate,
+the lateral acceleration and the handwheel angle.
+
+| Column | Unit | On 2026-12-08 it came from |
+| --- | --- | --- |
+| `t_s` | s | The GoPro clip time |
+| `speed_mps` | m/s | GoPro GPS speed |
+| `yaw_rate_radps` | rad/s | GoPro gyro in the car's axes |
+| `ay_mps2` | m/s^2 | GoPro accelerometer in the car's axes |
+| `handwheel_deg` | deg | Telemetry steering angle, unwrapped, with its zero from a fit to the yaw rate |
+| `motor_torque_nm` | N m | Telemetry `torque_feedback` |
+| `brake_pressure_psi` | psi | Telemetry `brake_pressure_f` |
+| `motor_rpm` | rpm | Telemetry `motor_speed` |
+| `sideslip_deg` (optional) | deg | GoPro yaw angle less the GPS course, heading minus course |
+
+Without `sideslip_deg`, the tool takes heading minus course from the
+columns `heading_rad` and `course_rad`. Without those, it integrates
+r - ay / v, which drifts. The telemetry clock is 1.265 s from the GoPro
+clock on 12/08.
+
+The inputs:
+
+- **Throttle.** The tool asks for the measured motor torque. It inverts
+  the VCU deadzone, pedal map and exponent at the motor speed. Do not
+  replay `accel_pedal_travel`. It comes after the deadzone, so the
+  deadzone would apply twice.
+- **Brake.** The front pressure times 0.013 m/s^2 per psi, over the
+  model's deceleration at full pedal without lock (1500 N m on the 0.2045 m
+  wheel and the model's mass). 0.013 m/s^2 per psi is the 12/08
+  deceleration above coasting, binned from 0 psi to 600 psi. It may be
+  off by 25%.
+- **Steering.** The handwheel angle over the model's lock of 120.8 deg.
+  The car's handwheel reached about 128 deg, so the input clips at full
+  lock.
+
+Each window begins at the calmest moment 4 s to 1.2 s before a slide:
+the smallest |yaw rate| + 0.004 |handwheel angle in deg|. The model starts
+each run driving straight at the car's speed, so it starts near the real
+state. The window ends 1.5 s after the slide. A slide is a time where
+|sideslip| passes 8 deg at 6 m/s or more, or one from `--events`. The
+table reports:
+
+- Spins: the window's |sideslip| passed 45 deg.
+- Slides over 10 deg without a spin, and the median of each window's peak
+  |sideslip| without the spins.
+- The median of each window's peak rear slip ratio. The tool computes it
+  for the car and the model the same way, from the motor speed and the
+  car's speed. It skips the model's samples past 30 deg of sideslip.
+- Sideslip growth at each real slide: how far the sideslip moves in the
+  real slide's direction from 0.3 s before the slide to the peak in the
+  next 1 s.
+- The yaw rate rms in the first 2 s after 0.5 s, the time until the yaw
+  rates differ by more than 0.5 rad/s for 0.2 s, and the mean speed
+  error.
+
+The replay is open loop. The driver's countersteer belongs to the real
+car's slide. If the model does not slide at the same time, the
+countersteer turns it the other way. So a run tells you most until its
+first real slide. A spin later in the window shows how close the rear is
+to letting go, not that the model is wrong.
+
+#### Session 93 on 2026-12-08
+
+Session 93 (the GoPro clip) has 18 slides in 15 windows. The median of
+the car's peak rear slip ratio in a window is 0.67. Its sideslip grows a
+median of 14.1 deg at a slide, and it spins once, at 12 m/s. The runs
+used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
+9 psi, rear split).
+
+These runs, and every other replay result in this README up to runs
+`t78_*`, had no coasting drag besides aero and the driveline. Every
+config now has the hub drag, which matches the car's coasting drag (see
+the coasting drag item in
+[Data questions for vehicle modeling](#data-questions-for-vehicle-modeling)).
+On 2026-12-12, runs `r15_cold_m20_g*` ran the replay again on the hub
+drag car with the steer stops 2.0 deg past the lock (see
+[Front shake at full lock](#front-shake-at-full-lock)), at five grip
+scales. The path gap is the distance from the model's path to the car's
+GPS path in the replay viewer's data, as a median over the windows.
+
+| Grip | Spins | Slides over 10 deg, no spin | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error at 2 s (m/s) | Path gap at 1 / 2 / 3 s (m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Real car | 1 | 13 | 0.67 | 14.1 | - | - | - | - |
+| 0.48 | 8 | 3 | 1.00 | 4.9 | 0.42 | 2.7 | -0.1 | 0.68 / 1.61 / 3.23 |
+| 0.50 | 7 | 4 | 0.60 | 3.6 | 0.44 | 2.8 | -0.3 | 0.61 / 1.67 / 3.56 |
+| 0.52 | 5 | 3 | 0.42 | 3.1 | 0.43 | 3.1 | -0.2 | 0.57 / 1.89 / 4.41 |
+| 0.54 | 4 | 2 | 0.33 | 2.5 | 0.43 | 3.1 | -0.1 | 0.54 / 1.82 / 4.71 |
+| 0.56 | 4 | 1 | 0.27 | 2.7 | 0.43 | 2.3 | -0.1 | 0.51 / 1.84 / 4.82 |
+
+- No grip matches both the spins and the slides. With less grip the
+  rear slips as much as the car's, but the model then spins and does
+  not slide. With more grip the model spins less, but its rear slips
+  half as much as the car's.
+- The Drive day 12/08 config kept a grip of 0.5. Its rear slip ratio,
+  0.60, is the nearest to the car's 0.67, and it is in the middle of the
+  trade between spins and slides. Since 2026-12-12 the config uses 0.45,
+  with the rear sliding friction (see
+  [Rear sliding friction](#rear-sliding-friction)).
+
+The balance is a share of the way from the `vehicle.yml` aero part to
+the team CFD part. A test build blended the lift of each force node, so
+the front axle gets -6%, 10%, 27%, 43% and 59% of the downforce. The
+damper scale went from 1.13 to 1.35 in proportion. We did not check the
+pitch response at the middle balances. Grip 0.5 is a `lhr_grip` of 0.5.
+
+| Balance, grip | Spins | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Slides followed by more than 5 deg | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error (m/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Real car | 1 | 0.67 | 14.1 | 18 of 18 | - | - | - |
+| `vehicle.yml`, raw grip | 0 | 0.28 | 1.9 | 2 | 0.59 | 1.1 | +2.4 |
+| `vehicle.yml`, road grip | 0 | 0.21 | 1.5 | 1 | 0.47 | 1.5 | +2.7 |
+| 25%, road grip | 1 | 0.23 | 1.4 | 3 | 0.48 | 1.4 | +2.3 |
+| 50%, road grip | 6 | 0.30 | 1.9 | 5 | 0.49 | 1.3 | +0.6 |
+| 75%, road grip | 9 | 0.46 | 2.7 | 6 | 0.52 | 1.3 | -1.1 |
+| CFD, road grip | 10 | 0.63 | 1.8 | 5 | 0.59 | 1.2 | -1.7 |
+| CFD, raw grip | 9 | 0.64 | 1.8 | 4 | 0.71 | 1.1 | -0.3 |
+| `vehicle.yml`, grip 0.5 | 7 | 0.34 | 3.7 | 6 | 0.46 | 2.3 | +0.5 |
+| 25%, grip 0.5 | 9 | 0.66 | 5.5 | 9 | 0.46 | 2.7 | -0.2 |
+| 50%, grip 0.5 | 12 | 0.73 | 4.8 | 9 | 0.48 | 2.5 | -1.7 |
+| 75%, grip 0.5 | 14 | 0.90 | 9.6 | 10 | 0.59 | 2.5 | -2.8 |
+| CFD, grip 0.5 | 15 | 0.88 | 39.1 | 13 | 0.94 | 2.4 | -4.1 |
+
+- On the road grip, the `vehicle.yml` car does not slide. Its rear slip
+  ratio peaks at 0.21, and its sideslip grows 1.5 deg at the car's
+  slides.
+- More front downforce and less grip both let the rear slip. On the
+  road grip, the rear slip ratio stays at 0.46 or less up to 75% of the
+  way, and the CFD balance reaches 0.63. On grip 0.5 the ratio passes
+  the car's 0.67 between 25% and 50% of the way.
+- 25% of the way on grip 0.5 matches the car best. Its rear slip ratio
+  is 0.66, its speed error is -0.2 m/s, and its yaw rate stays with the
+  car's for 2.7 s. It spins in 9 of 15 windows. 3 of those spins start
+  before the car's slide. The other 6 start after it, when the driver's
+  countersteer turns the model.
+- Grip 0.5 also matches the speed. With the `vehicle.yml` balance the
+  model is 2.4 m/s to 2.7 m/s too fast on the raw and road grip, and
+  0.5 m/s too fast on grip 0.5. So the 12/08 track may have had less
+  grip than the road grip scale.
+- No case follows the car's slides fully. Up to 50% of the way, the
+  sideslip grows 1.4 deg to 5.5 deg at the car's slides, against
+  14.1 deg. The open-loop method may cause part of this gap, and the
+  tire model may cause part of it.
+
+At 25% of the way, closed loop, with one-pedal driving off (runs
+`t74_*`):
+
+- Full-throttle scrub corners at a fixed steer: no spins in 9 corners
+  on the raw grip, 2 of 9 on the road grip and 4 of 9 on grip 0.5. All
+  of these spins are at 20 m/s and 25 m/s. On the road grip the
+  `vehicle.yml` car spins in none of 9, and the CFD car in 9 of 9.
+- Gamepad corners under full throttle: the yaw ripple is 0.010 and
+  0.013 rad/s from 10 and 15 m/s, against 0.009 and 0.014 rad/s with
+  the `vehicle.yml` balance.
+- Abuse runs: 6 of 22 pass, against 7 of 22 with the `vehicle.yml`
+  balance. `tighten-27mps` fails on a front wheel shake of 2.3 deg, and
+  its limit is 2.0 deg.
 
 ## Compare with BobSim
 
@@ -1287,8 +1677,8 @@ generator to the tire data.
 Every tire round up to round 8 ran with no air pressure in the tire. The
 pressure-wheel option `dragCoef` 0 turns the pressure off in the game. See
 [Tire air pressure](#tire-air-pressure). From round 9 the rig takes the
-pressurized tire part by default. `generate --tire airless` puts the
-legacy airless tire on the rig.
+pressurized tire part. Until 2026-12-12, `generate --tire airless` put
+the legacy airless tire on the rig. That part and the option are gone.
 
 ### Run the rig
 
@@ -1313,8 +1703,6 @@ PAC2002 values and the errors.
 
 - `generate --set KEY=VALUE` changes one pressure-wheel option of the rig
   only, for a fit. The key must be an option that the generator writes.
-- `generate --tire air|airless` picks the tire part. The default is the
-  car's default tire, `air`.
 - `run --load`, `--speed` and `--alpha` change the sweep. The defaults are
   300, 650 and 1100 N, the `.tir` test speed of 12 m/s, and 0 to 12 deg.
   The static load on Orion is about 620 N for each front wheel and 660 N
@@ -1539,15 +1927,15 @@ add a config. The tiles stay out of git.
 
 - Each `.pc` config gets a tile with its own skin and its own parts. The
   default config of `info.json` also gives `default.jpg`. Configs that
-  look the same share one render. Now `base`, `quick` and `road_grip` show
-  the competition skin. `unveiling` adds the side wings. `plain_carbon`
+  look the same share one render. Now `base`, `quick`, `realistic` and
+  `drive_day_1208` show the competition skin. `unveiling` adds the side wings. `plain_carbon`
   has no skin and no side wings.
 - Blender imports the part GLBs of the run, so the tiles show the meshes
   of the game. The skin uses the UV1 of the mesh build (`mesh/livery.py`)
   and the skin textures of the mod. So the livery is at the same place as
   in the game.
-- The GoPro of `drive_day` is not a part GLB of the run, so its tile
-  shows no GoPro. It shares the render of `base`.
+- The GoPro of `drive_day_1208` is not a part GLB of the run, so its
+  tile shows no GoPro. It shares the render of `base`.
 - The tiles match the stock tiles, for example `vehicles/pickup/default.jpg`
   in the game content. A tile is an 800 x 448 px JPEG. It shows the car
   from the front right and a little above, 50 px from each side edge. The
@@ -2833,7 +3221,7 @@ The clip's audio was synced to the car's telemetry (see
 | --- | --- | --- |
 | Chain whine | Orders 13, 26 and 39 of motor speed, from the 13-tooth drive sprocket. Orders 26 and 39 are 9.5 dB and 13.3 dB below order 13. No motor electrical order shows | A synthesized 1.2 s loop at 2000 rpm. The pitch follows motor speed. It fades in from 150 to 600 rpm |
 | Pumps and fans | A tone series on 914 Hz, to its 7th harmonic. It spins up after ready to drive | A 1.5 s loop cut from the parked car, `sound/orion_1208/pumps.wav` |
-| Torque hiss | Broadband noise at 2.5 to 8 kHz that torque adds, strongest at 3 to 4 kHz. It does not change with motor speed | A synthesized 1 s loop with the measured spectrum. While the car rolls, it is 5.2 dB below full at zero torque. Its power rises as 1 - exp(-(torque - 5 N m) / 30 N m) above 5 N m. It is silent at rest |
+| Torque hiss | Broadband noise at 2.5 to 8 kHz that torque adds, strongest at 3 to 4 kHz. It does not change with motor speed | A synthesized 1 s loop with the measured spectrum. While the car rolls, it is 5.2 dB below full at zero torque. Its power rises as 1 - exp(-(torque - 5 N m) / 30 N m) above 5 N m of drive torque. It is silent at rest |
 
 - The levels between the loops come from the clip at 1200 to 1800 rpm.
   At full torque, the hiss is 7 dB above order 13, and the pump lines
@@ -2869,6 +3257,12 @@ The clip's audio was synced to the car's telemetry (see
 - The hiss may be inverter noise or rear tire noise under drive torque.
   The clip cannot tell them apart. If it is tire noise, the game's own
   tire sound adds to it.
+- The hiss follows the motor's drive torque without its friction. The
+  game's `outputTorque1` is the drive torque less the motor friction. A
+  parked motor jitters by about 1 rad/s, and the friction flips sign with
+  it. With the 6 N m motor friction of the r14 build, the parked car
+  hissed on `outputTorque1` alone. So the controller adds the friction
+  back, as the game's `electricMotor.lua` takes it off.
 - The pump loop keeps more lines below 2 kHz than the clip shows. The
   cut keeps each line 10 dB above the local median, and some of those
   lines may be pit lane noise.
@@ -4008,7 +4402,7 @@ The gap comes from the motor limits. The model uses the VCU torque map of
 competition Orion (see [How the model maps vehicle.yml](#how-the-model-maps-vehicleyml)):
 210 N m to 2400 rpm, then less. `vehicle.yml` gives 220 N m to 3470 rpm,
 where its 80 kW limit starts. The logged motor torque is the VCU map less
-the motor's 0.5 N m friction, within 0.05 N m. No battery, inverter or
+the motor's friction (then 0.5 N m), within 0.05 N m. No battery, inverter or
 pedal limit takes part. A diagnostic run gave the model the `vehicle.yml`
 motor instead:
 
@@ -4211,7 +4605,7 @@ car runs and rig sweeps. A stock pickup at 30 psi reads about 298 kPa.
 With `dragCoef` 0.01 the front tires read 161 kPa at 9 psi and the rear
 tires 179 kPa at 12 psi. The tire triangles then add almost no drag.
 Round 7 fitted the tire beams without air. The legacy airless tire part
-still writes 0.
+wrote 0 until we removed it on 2026-12-12.
 
 Round 8 measured air at 12 psi (`dragCoef` 0.01) against the model on
 the [tire rig](#tire-rig), at 12 m/s:
@@ -4263,11 +4657,13 @@ no game crash, and each repeat was bit-identical.
 | Step steer yaw gain (1/s) | 1.03 | 0.87 | 1.70 |
 | 0 to 60 km/h (s) | 1.458 | 1.485 | - |
 
-Air does not fix the low braking. The car still stops at 1.1 to 1.3 g,
-against about 1.7 g in BobSim. Air also takes the pitch peak below the
-real car's band, and it doubles or triples the yaw ripple under power,
-as the stiffer S4r carcass did in round 7. Round 9 fitted the tire again
-with air on and made it the default. See [Round 9 results](#round-9-results).
+The braking rows are at full pedal, where the front wheels lock first.
+They do not give the car's braking limit, which is 2.0 g. See
+[Braking against the pedal](#braking-against-the-pedal). Air takes the
+pitch peak below the real car's band, and it doubles or triples the yaw
+ripple under power, as the stiffer S4r carcass did in round 7. Round 9
+fitted the tire again with air on and made it the default. See
+[Round 9 results](#round-9-results).
 
 ### Throttle scrub sensitivity
 
@@ -4318,6 +4714,143 @@ Measurements on Orion that would settle it:
    Its 2 Hz to 4 Hz yaw band is 0.05 to 0.10 rad/s there and 0.03 rad/s
    on the straight, but driver input can cause that.
 
+### Rear toe compliance
+
+The rear toe moved 1.16 deg per kN of side force at the contact patch
+and 1.28 deg/kN under drive force (linear statics, 100 mm brake arm).
+The team's estimates for the real car are much stiffer. None is a
+measurement on Orion:
+
+- Orion's archived rear-assembly FEA gives 0.236 deg of toe and
+  0.203 deg of camber in the full combined case (R4), and 0.060 deg of
+  toe without the vertical load (R3). That is about 0.12 deg/g. The
+  review in #unsprung-minions found its bearing part wrong. See the
+  [Notion page](https://app.notion.com/p/28ae26707bba80c78053d5ab56d660cd).
+- An alumni measurement on an earlier car gave a rear toe stiffness of
+  about 0.1 deg per 1000 N, with the centre-lock joint as the weak point.
+- The control-arm FEA of the 2027 car, not Orion, gives +0.031 deg/g of
+  front toe and +0.0023 deg/g of rear toe per corner. It takes the
+  uprights as near rigid and leaves out the rack and the chassis. See the
+  [Notion page](https://app.notion.com/p/42de26707bba8196ae8ed23a248077f8).
+- A [steering and compliance test procedure](https://app.notion.com/p/319e26707bba80b58cb3e4d892bf90cf)
+  exists, with no results yet.
+
+So the provisional target is 0.1 to 0.15 deg/kN under side force and
+under drive force. Every rear upright node already uses 90% to 100% of
+its stability budget, so no beam can simply get stiffer.
+[`toe_alloc.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/beamng/generator/toe_alloc.py)
+moves rate between the rear upright's beams and the links from the
+upright to the chassis: the wishbone legs and the toe link. An adjoint
+gives each beam's effect on the toe. The wishbone legs and the toe link
+carry most of it. Each node can use its whole budget, less the load of
+its other beams, so the inner pickups' headroom goes to their legs. The
+wishbone pivot links keep their rates, because they hold the ball
+joints fore and aft (see **Wishbones**). The objective also holds the
+wheel centre's fore-aft and side compliance and the toe under a pure
+aligning moment, so the wheel does not get softer elsewhere.
+`build.REAR_UPRIGHT_RATE_SCALE` is its result. Run
+`python -m beamng.generator.toe_alloc` again after a change to the rear
+corner. The split stiffens the upper and lower wishbone legs, the toe
+link and the diagonals from the ball joints to the axle, and it softens
+beams that carry little toe, to 0.3 times at the least.
+
+| Rear corner, linear statics | Without the split | Split of r12 | The split | Upper ball joint mass, with its split |
+| --- | ---: | ---: | ---: | ---: |
+| Toe, side force at the contact patch (deg/kN) | 1.16 | 0.47 | 0.42 | 0.13 |
+| Toe, side force at the wheel centre (deg/kN) | 0.78 | 0.52 | 0.42 | 0.32 |
+| Toe, drive force (deg/kN) | 1.28 | 0.87 | 0.35 | 0.33 |
+| Toe, aligning moment (mdeg/(N m)) | 22.4 | 22.7 | 20.2 | 19.7 |
+| Wheel centre, fore-aft under drive force (mm/kN) | 5.4 | 5.3 | 5.3 | 5.0 |
+| Rear steer compliance, `core` (mdeg/(N m)) | 22.7 | 22.7 | 20.2 | 19.7 |
+
+The split applies to the default `core` chassis only. On the `frame`
+chassis it made the rear steer compliance worse. The ball joints still
+move 1.0 mm/kN fore and aft.
+
+The last column moves mass inside the rear upright: the back node's
+share drops from 25% to 12%, and the upper ball joint gets most of it
+(0.76 kg against 0.54 kg). The unsprung total is the same, and the rear
+unsprung CG goes up 7 mm. That reaches the target at the contact patch.
+A larger shift breaks the 23 mdeg/(N m) rear steer limit of the `frame`
+chassis. On BeamNG.tech with the CFD balance (runs `t70_*`) it gave the
+same spins and oscillation in the scrub corners on both grips as the
+split alone. The gamepad full-throttle ripple was 0.026 and 0.020 rad/s
+from 10 and 15 m/s, against 0.042 and 0.023 rad/s, and one more abuse
+run failed. It is not in the model. Gray decides.
+
+The full validation with the split, on the `vehicle.yml` balance (runs
+`t67_val_yml_split3`): no spins in the 9 scrub corners on either grip,
+a gamepad full-throttle ripple of 0.009 and 0.014 rad/s from 10 and
+15 m/s, and 7 abuse runs pass. The split's tool fix (the cap check after
+the floor) moves single beams of the table by up to 5% and the toe by
+less than 1%.
+
+Full-throttle corners on BeamNG.tech on 2026-12-11 (runs `t54_*`), with
+the `vehicle.yml` aero balance and the 70 mm arm. These runs used an
+earlier split from the same tool, without the aligning moment term, which
+gave 0.45 and 0.71 deg/kN. The car corners at 20, 25 and 30 m/s
+with a steer of 0.12, 0.18 and 0.25, then the throttle goes to 100%.
+"Osc" is the yaw rate's rms in the 1.5 Hz to 8 Hz band, 0.3 s to 3 s
+after the throttle step, averaged over the runs in each lateral
+acceleration band:
+
+| Variant | Osc, 6.5 to 9.5 m/s^2 (rad/s) | Osc, 9.5 to 12 m/s^2 (rad/s) | Highest lateral acceleration at a steer of 0.25 without a spin (m/s^2) |
+| --- | ---: | ---: | ---: |
+| r11 | 0.041 | 0.057 | 12.7 |
+| The split | 0.012 | 0.056 | 13.0 |
+| +2 kg in each rear upright | 0.017 | 0.035 | 10.4 |
+| The split and +2 kg | 0.011 | 0.010 | 10.7 |
+
+- The split cuts the oscillation in mid-speed corners by about 3 times
+  and keeps the grip.
+- The whole validation with the split, at 9 psi with the `vehicle.yml`
+  balance (runs `t60_val_B_yml`), is as good as r11 or better. 7 abuse
+  runs pass, against 5. The gamepad full-throttle ripple is 0.007 rad/s
+  from 10 and 15 m/s, against 0.013 and 0.021 rad/s. The other abuse
+  results are the same to 2 deg and 10 mm. The pitch steps do not
+  change.
+- 2 kg in each rear upright, moved from the sprung mass, reaches the toe
+  target under side force. But it costs about 2 m/s^2 of grip at full
+  lock, and it moves mass off the chassis. It is not in the model. Gray
+  decides.
+- The front stays as it was. No front number is trustworthy enough to
+  set a target.
+
+**The rear toe bar.** Since 2026-12-12 each rear kingpin bar from the
+tie-rod inner pickup to the outer axle node has a spring of
+2354 N m/rad (`REAR_TOE_BAR_RATE` in `generator/build.py`). Gray
+approved it. A torsion bar adds rate about the kingpin without a new
+beam on the upright, and its share of each node's budget is small. With
+it, the busiest node, the lower ball joint, uses 96% of its budget. The
+build's frequency cap counts the bar, and it softens the rear upright
+beams by about 0.14%. Linear statics, `core` chassis:
+
+| Rear corner | Without the bar | With the bar | Team estimate |
+| --- | ---: | ---: | ---: |
+| Toe, drive force (deg/kN) | 0.35 | 0.125 | 0.1 to 0.15 |
+| Toe, side force at the contact patch (deg/kN) | 0.42 | 0.18 | 0.1 to 0.15 |
+| Toe, side force at the wheel centre (deg/kN) | 0.42 | 0.27 | - |
+| Rear steer compliance (mdeg/(N m)) | 20.2 | 15.7 | - |
+
+- The toe under drive force is now inside the team's estimate. The
+  estimate is not a measurement. The toe under side force at the patch
+  is still a little above it. A bar of about 2800 N m/rad puts both at
+  the edges of the band (0.10 and 0.15 deg/kN). The checks ran with
+  2354 N m/rad.
+- Under drive force the rear wheels toe in. Under side force the outer
+  rear wheel toes out, which steers the car into oversteer. The bar
+  makes both smaller.
+- In the game, a throttle step in a straight line at 6 m/s gives
+  0.08 deg of toe-in per kN of drive force at each rear wheel, against
+  0.18 deg/kN without the bar. The statics put the drive force at the
+  wheel centre and the game at the contact patch, so the two differ.
+- In the replay (runs `d_*`, see
+  [Rear sliding friction](#rear-sliding-friction)), the bar alone
+  changes little: 6 spins and 5 slides, as without it. With the rear
+  sliding friction at 1.4 on grip 0.45, it gives 1 to 2 spins and 8 to
+  9 slides, against 2 spins and 7 slides without it. A bar that takes
+  the toe under drive to zero (6086 N m/rad) gives about the same.
+
 ## Round 9 results
 
 Round 9 put air in the tires and fitted the tire again with the air on.
@@ -4330,7 +4863,9 @@ steps per second, as in round 8.
 
 The air part has the pressure-wheel option `dragCoef` 0.01 and
 `pressurePSI` from the `.tir` file's inflation pressure, 82737 Pa
-(12.0 psi). With air the side beams are in tension, so their expansion
+(12.0 psi). The tire held only 10.8 psi of it at rest (see
+[Air pressure at rest](#air-pressure-at-rest)), so the fit below is at
+10.8 psi. With air the side beams are in tension, so their expansion
 rate (`wheelSideBeamSpringExpansion`) sets the vertical stiffness, not
 their compression rate. The sidewall rate from 55 kN/m down to 5 kN/m
 changed the stiffness by 2 kN/m or less. The fit changes two things on
@@ -4445,7 +4980,7 @@ own damper beams at `DAMPER_SCALE_AIR`. Steps at x1.08 and x1.15 gave
 ### Air against airless on the car
 
 The A/B is the default config (air, r11) against `base_airless` (the r10
-car). The airless part writes the r10 tire and damper rows exactly. Its
+car). The airless part wrote the r10 tire and damper rows exactly. Its
 dampers now sit after the cockpit beams, so its runs are not
 bit-identical to r10. But its pitch steps (1.83 deg/g) and its gamepad
 corners (0.021 and 0.022 rad/s) match the r10 runs. So the airless
@@ -4464,8 +4999,9 @@ in any round 9 session.
 | Front shake, lock at 22 m/s, full throttle (deg) | 14 | 9 | - | - |
 | Front wheel lift, brake at 27 m/s, full lock, keyboard (mm) | 26 | 48 | - | - |
 | Pitch FRF peak, mean of 5 steps (deg/g) | 1.81 at 3.69 Hz | 1.87 at 3.66 Hz | - | 1.85 at 3.75 Hz |
-| Mean deceleration, full brake from 25 m/s, pitch step (g) | 1.15 | 1.10 | about 1.7 | - |
-| Mean deceleration, full brake from 37 m/s, abuse run (g) | 1.30 | 1.26 | about 1.7 | - |
+| Mean deceleration, full pedal from 25 m/s, pitch step (g) | 1.15 | 1.10 | about 1.7 | - |
+| Mean deceleration, full pedal from 37 m/s, abuse run (g) | 1.30 | 1.26 | about 1.7 | - |
+| Mean deceleration from 20 to 10 m/s, pedal 0.7 (g) | 2.07 | 2.02 | about 1.7 | - |
 | Understeer gradient, steady state (deg/g) | -1.10 | -1.07 | 0.38 | - |
 | Sideslip gradient, steady state (deg/g) | -1.82 | -1.59 | 0.53 | - |
 | Step steer yaw gain (1/s) | 1.03 | 0.96 | 1.70 | - |
@@ -4483,8 +5019,8 @@ it moves the sideslip gradient 0.23 deg/g toward BobSim. It loses a
 little in a straight line and in the step steer:
 
 - The loaded radius is 4.3 mm (2.2%) larger. That costs 2% to 3% of the
-  wheel force: 0 to 60 km/h is 0.043 s slower, and the braking is 0.04 to
-  0.05 g lower. The top speed at the motor's speed limit is 1.1 m/s
+  wheel force: 0 to 60 km/h is 0.043 s slower, and the braking at pedal
+  0.7 is 0.05 g lower. The top speed at the motor's speed limit is 1.1 m/s
   higher. The air radius is nearer the `.tir` deflection, so the airless
   car may have been fast for the wrong reason.
 - The step steer yaw gain is 7% lower and its overshoot 3 points higher.
@@ -4494,9 +5030,724 @@ little in a straight line and in the step steer:
 - The ripple under a half trigger at 15 m/s is higher, 0.013 rad/s
   against 0.006 rad/s. Both are small against the full trigger values.
 
-So the default is air. `base_airless` keeps the r10 car for a back to
-back drive.
+So the default is air. `base_airless` kept the r10 car for a back to
+back drive until we removed it on 2026-12-12.
 
+### Braking against the pedal
+
+The A/B tables give the deceleration at full pedal. That is not the
+car's braking limit. A pedal sweep on BeamNG.tech on 2026-12-11 shows
+it. Each run brakes in a straight line from 25 m/s. The deceleration is
+the mean from 20 to 10 m/s. The brake torque is 1500 N m times the
+pedal, for the four wheels together.
+
+| Pedal | Brake torque (N m) | Air (g) | Airless (g) | Air, front wheel slip (%) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.6 | 900 | 1.72 | 1.74 | 7 |
+| 0.65 | 975 | 1.85 | 1.88 | 8 |
+| 0.7 | 1050 | 2.02 | 2.07 | 13 |
+| 0.75 | 1125 | 0.48 | 1.05 | 3 |
+| 0.8 | 1200 | 1.05 | 1.05 | 6 |
+| 0.85 | 1275 | 0.78 | 0.78 | -2 |
+| 0.9 | 1350 | 1.16 | 1.17 | 4 |
+| 1.0 | 1500 | 1.28 | 1.29 | 4 |
+
+- Up to pedal 0.7 the deceleration follows the brake torque. At 0.7 the
+  car brakes at 2.0 g, and the front wheels lock for 0.04 s to 0.08 s
+  near the end of the run.
+- From pedal 0.75 up, the front wheels lock in the first 0.1 s to 0.3 s.
+  After the lock, the game applies the front brake torque with the
+  opposite sign (`brakeTorqueApplied` of the wheel), and it stays so. The
+  front wheels then roll at 15% slip or less, and the car brakes at only
+  0.5 g to 1.3 g. The rear brake torque keeps its sign.
+- The gearbox mode does not change this. `arcade` and `realistic` gave
+  the same deceleration to 0.01 g. The brake input reaches the wheels:
+  `electrics.values.brake` is 1, and the game asks for 630 N m on each
+  front wheel and 120 N m on each rear wheel at full pedal.
+- The brake torque and the bias are not too high. The bias is the
+  `vehicle.yml` value, 0.84, and the torque is BobLib's 1500 N m. With
+  the model's static front share of 48.4%, its CG height of 0.280 m and
+  its wheelbase of 1.549 m, the ideal front bias is 0.79 at 1.7 g and
+  0.84 at 2.0 g. 1500 N m asks for about 2.9 g, more than the tires give.
+  A real brake system with this torque also locks the wheels at full
+  pedal.
+- So below the lock the car brakes harder than BobSim, 2.0 g against
+  about 1.7 g. The 1.1 g to 1.3 g of the A/B tables measure the game's
+  brake after a front lock, not the car.
+
+The brake spring (`BRAKE_SPRING`, 100 then) causes the collapse. An A/B on the air
+car, with the same runs as above, shows it:
+
+| Variant | Pedal 0.7 (g) | Pedal 0.8 (g) | Pedal 1.0 (g) |
+| --- | ---: | ---: | ---: |
+| `brakeSpring` 100 (model) | 2.02 | 1.05 | 1.28 |
+| `brakeSpring` 30 | 2.03 | 2.15 | 1.28 |
+| `brakeSpring` 10, the game's default | 2.02 | 1.86 | 1.76 |
+| The game's ABS on (`enableABS`) | 0.67 | 0.72 | 0.80 |
+
+- With `brakeSpring` 10, the locked front wheels stay locked and slide,
+  at 82% to 89% slip. The car then brakes at 1.76 g to 1.86 g, near
+  BobSim's 1.7 g. Below the lock nothing changes. This A/B ran at
+  10.8 psi and from 25 m/s only.
+- With 30, pedal 0.8 brakes at 2.15 g, but full pedal still falls to
+  1.28 g.
+- The game's ABS pulses the brakes and halves the deceleration.
+
+A lower brake spring is not safe. A sweep on BeamNG.tech on 2026-12-11
+(r12 candidate, 12 psi at rest) braked from 20 m/s and 37 m/s with the
+`realistic` gearbox. The deceleration is the mean from 0.9 times the
+start speed down to 5 m/s, on the air car:
+
+| `brakeSpring` | Pedal 0.7 (g) | Pedal 0.75 (g) | Pedal 0.8 (g) | Full pedal (g) |
+| --- | ---: | ---: | ---: | ---: |
+| 100 (model) | 2.03 / 2.05 | - | - | 1.23 / 1.33 |
+| 30 | 2.03 / 2.05 | 1.94 / 2.14 | 1.10 / 1.52 | 1.30 / unstable |
+| 20 | 2.03 / 2.05 | 1.93 / 1.92 | 1.83 / 1.95 | 1.97 / unstable |
+| 15 | 2.03 / 2.05 | 1.93 / 1.91 | 1.81 / 1.93 | unstable / unstable |
+| 10 | 2.03 / 2.05 | 1.93 / 1.91 | 1.86 / 1.94 | unstable / unstable |
+
+Each cell is from 20 m/s / from 37 m/s.
+
+- "Unstable" means that the game logged an instability within 0.1 s of
+  full pedal, and the run ended. The airless car went unstable in the
+  same cells. With 15 and 10, a full stop from 10 m/s in the RTD check
+  also reset the car: its RTD state went back to boot.
+- With 20 and lower, the locked wheels slide and pedals 0.75 and 0.8
+  brake at 1.8 g to 2.0 g. But full pedal makes the car unstable.
+- With 100, full pedal brakes at only 1.2 g to 1.3 g, but the car stays
+  stable at every pedal and speed. So `brakeSpring` stays 100.
+
+A stopped car holds on its brakes with every spring. On flat ground each
+wheel turned 0.005 rad or less in 10 s. For a 10% slope, a test
+extension put m g sin(theta) on each node, along the heading of the car
+that faced uphill. In 10 s the wheels turned (the largest of the four)
+and the car moved:
+
+| `brakeSpring` | Park (P) | Brake 0.3 | Brake 1.0 | Parking brake |
+| --- | ---: | ---: | ---: | ---: |
+| 100 (model) | 0.024 rad, 5.3 mm | 0.024 rad, 5.3 mm | 0.018 rad, 5.0 mm | 0.024 rad, 5.1 mm |
+| 30 | 0.027 rad, 5.9 mm | 0.027 rad, 5.9 mm | 0.022 rad, 5.7 mm | 0.026 rad, 5.7 mm |
+| 20 | 0.012 rad, 3.3 mm | 0.012 rad, 3.3 mm | 0.012 rad, 3.3 mm | 0.027 rad, 5.9 mm |
+| 15 | 0.013 rad, 3.5 mm | 0.013 rad, 3.5 mm | 0.013 rad, 3.5 mm | 0.030 rad, 6.5 mm |
+| 10 | 0.015 rad, 3.9 mm | 0.015 rad, 3.9 mm | 0.014 rad, 3.9 mm | 0.034 rad, 7.3 mm |
+
+In P the game holds the brake at 0.3, so P and brake 0.3 are the same.
+
+### Brake torque below the lock
+
+A lower total brake torque keeps full pedal below the front lock. It is
+a proposal only: `vehicle.yml` and BobSim use BobLib's 1500 N m. Same
+sweep, air car, `brakeSpring` 100:
+
+| Total brake torque (N m) | Pedal 0.8 (g) | Full pedal (g) | Full pedal: front brake torque flips |
+| --- | ---: | ---: | --- |
+| 1500 (model) | - | 1.23 / 1.33 | yes |
+| 1150 | 1.74 / 1.81 | 0.41 / 1.10 | yes |
+| 1050 | 1.58 / 1.66 | 2.02 / 2.05 | no |
+
+Each cell is from 20 m/s / from 37 m/s. The airless car gave the same
+pattern. Its full pedal from 20 m/s at 1150 N m gave 0.74 g.
+
+- At 1050 N m, full pedal gives the torque of pedal 0.7 on the model,
+  the lock threshold. The car then brakes at 2.0 g at full pedal with no
+  instability. From 20 m/s the wheels lock for 0.06 s to 0.12 s near the
+  end of the stop, as at pedal 0.7 on the model.
+- At 1150 N m, full pedal already locks the fronts, and the car brakes
+  at only 0.4 g to 1.1 g.
+- The margin is small. On a surface with less grip, 1050 N m locks the
+  fronts again. Gray decides whether the game car should have less brake
+  torque than `vehicle.yml`.
+
+The usable pedal ends where the front wheels lock. A finer sweep (air
+car, 12 psi, `brakeSpring` 100) gives the deceleration at each pedal,
+from 20 m/s and from 37 m/s:
+
+| Total brake torque (N m), from | 0.6 | 0.65 | 0.7 | 0.75 | 0.8 | 0.85 | 0.9 | 0.95 | 1.0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1500 (model), 20 m/s | 1.70 | 1.86 | 2.03 | 0.41 | 0.43 | 0.44 | 1.16 | 1.19 | 1.23 |
+| 1500 (model), 37 m/s | 1.77 | 1.91 | 2.05 | 1.09 | 1.13 | 1.20 | 1.21 | 1.27 | 1.33 |
+| 1150, 20 m/s | 1.30 | 1.41 | 1.52 | 1.62 | 1.74 | 1.86 | 1.99 | 0.49 | 0.41 |
+| 1150, 37 m/s | 1.38 | 1.49 | 1.59 | 1.70 | 1.80 | 1.91 | 2.02 | 2.14 | 1.10 |
+| 1050, 20 m/s | 1.19 | 1.29 | 1.39 | 1.48 | 1.58 | 1.68 | 1.79 | 1.90 | 2.02 |
+| 1050, 37 m/s | 1.27 | 1.37 | 1.47 | 1.56 | 1.66 | 1.75 | 1.85 | 1.95 | 2.05 |
+
+- On the model, the usable pedal ends at 0.7. From 0.75 up the fronts
+  lock and the deceleration falls by half or more.
+- At 1150 N m it ends at 0.9 from 20 m/s and at 0.95 from 37 m/s.
+- At 1050 N m the whole pedal is usable. The fronts lock only for a
+  moment at full pedal from 20 m/s, and the car still brakes at 2.0 g.
+- The 10.8 psi model brakes within 0.02 g of these values at pedal 0.6
+  and 0.7.
+
+### The front lock: fix attempts
+
+Up to r11 the fronts locked above about 70% pedal, and the car then
+braked at only 0.4 g to 1.3 g. Gray chose to fix the front lock if that
+is possible, and otherwise to keep 1500 N m and the brake spring. The
+first round of tests on BeamNG.tech on 2026-12-11 tried three fixes on
+the 70 mm arm. None works at full pedal. The second round found the fix
+(see [The front lock: the fix](#the-front-lock-the-fix)).
+
+| Variant | Pedal 0.7 (g) | Pedal 0.8 (g) | Pedal 0.9 (g) | Full pedal (g) |
+| --- | ---: | ---: | ---: | ---: |
+| `brakeSpring` 100 (model) | 2.03 / 2.06 | 0.43 / 1.13 | - | 1.25 / 1.33 |
+| `brakeSpring` 100, `brakeDamp` 30, 100 or 300 | 2.03 / 2.06 | 0.43 / 1.13 | - | 1.24 / 1.33 |
+| `brakeSpring` 10, `brakeDamp` 0, 30 or 100 | 2.01 to 2.03 / 2.06 | 1.77 to 1.80 / 1.93 to 1.94 | - | unstable |
+| Spring 3 while the car moves, 100 when it stops | 2.03 / 2.06 | 1.72 / 1.93 | 1.67 / unstable | unstable |
+
+Each cell is from 20 m/s / from 37 m/s, on the air car at 12.0 psi set.
+The airless car gave the same pattern, but with the third variant it
+also went unstable at pedal 0.9 from 20 m/s. "Unstable" means that the
+game found an instability within 0.1 s of the pedal and reset the car.
+The finer sweep above gives the model at pedal 0.9.
+
+- `brakeDamp` changes nothing. With `brakeSpring` 100 and `brakeDamp`
+  100 the airless car also lost its brake at pedal 0.7 from 20 m/s.
+- The third variant used a test controller that calls `setBrakeSpring`
+  on each wheel when the car starts to move and when it stops. At pedal
+  0.8 the locked fronts then slide at a median 73% to 87% slip, and the
+  car brakes at 1.7 g to 1.9 g. But at pedal 0.9 and above the car goes
+  unstable as the fronts lock.
+- The likely cause is the stability budget. The brake spring holds the
+  wheel against the arm node `ub`, 70 mm from the axle. On that arm,
+  the spring rate of `brakeTorque` times `brakeSpring` is a linear rate
+  of 12.9 MN/m at 100 on the front `ub`. That is 3.4 times the node's
+  budget of m 3500^2 = 3.8 MN/m, and the beams of `ub` already use
+  99.7% of it. The node then rings, and the brake torque may chatter
+  about zero. A softer spring loads the node less, but it may not
+  hold the light wheel (0.162 kg m^2) when the full brake torque stops
+  it.
+- A fix may need a heavier arm node or a longer brake arm. The second
+  round tried both.
+
+The locked-front deceleration comes from the tire's sliding friction.
+The tire sets `slidingFrictionCoef` equal to `frictionCoef`, 2.53: the
+`.tir` file's lateral peak friction at 650 N (`PDY1`, 2.403, times
+`LMUY` 1) divided by the 0.95 peak ground friction. The load curve then
+lowers it with the wheel load. The `.tir` fit is valid only from -0.15
+to 0.15 slip ratio (`KPUMIN` and `KPUMAX`), so no test data gives the
+friction of a locked tire. When the brake spring holds, the locked
+fronts give 1.7 g to 1.9 g. Orion's telemetry cannot check this: it
+logs only one wheel speed, the rear left.
+
+### The front lock: the fix
+
+The second round, on BeamNG.tech on 2026-12-11, moved the arm node `ub`
+from 70 mm to 100 mm behind the axle and made it heavier. 100 mm is about
+the caliper radius and inside the upright: its ball joints are 94 mm to
+124 mm from the wheel centre. The heavier arm node took half of the
+front upright mass from the other upright nodes:
+
+| Variant | Pedal 0.8 (g) | Pedal 0.9 (g) | Full pedal (g) | Airless, full pedal (g) |
+| --- | ---: | ---: | ---: | ---: |
+| 100 mm arm | 2.05 / 2.11 | 1.82 / 1.95 | 1.43 / 1.96 | 1.61 / 1.96 |
+| Heavier `ub`, 70 mm arm | 2.03 / 1.95 | 1.94 / 1.92 | 1.62 / 1.89 | 1.55 / unstable |
+| 100 mm arm and heavier `ub` | 1.96 / 2.01 | 1.81 / 2.05 | 1.83 / 2.06 | 1.80 / 2.05 |
+| 100 mm arm, `brakeSpring` 50 on the air part (model) | 1.91 / 1.97 | 1.85 / 2.04 | 1.78 / 2.09 | 1.85 / 2.07 |
+
+Each cell is from 20 m/s / from 37 m/s, on the r11 air car at 12.0 psi
+set. Pedal 0.7 gave 2.02 g to 2.06 g on the air car in every variant.
+
+- The heavier `ub` starves the other upright nodes of budget. With the
+  100 mm arm it took the front steer compliance from 52.8 to
+  72.5 mdeg/(N m), so it is not in the model.
+- The 100 mm arm and a brake spring of 50 fix the lock with no mass
+  moved. On the front `ub` the locked brake spring is then 3.2 MN/m. With
+  every wheel locked the model rings at 3897 rad/s, against 7345 rad/s
+  before. The car stayed stable in every run.
+- The air part sets `brakeSpring` 50 (`AIR_BRAKE_SPRING`). The airless
+  part kept the 100 of r10, so it wrote the wheel rows of r10.
+- The 100 mm arm adds 1.3% front steer compliance, from 52.8 to
+  53.5 mdeg/(N m). Gray approved this on 2026-12-11, and the test's
+  limit went from 53 to 53.6 mdeg/(N m).
+
+On r12 (9 psi, the rear split, the `vehicle.yml` aero balance), runs
+`t63_brakes_r12_yml`:
+
+| Tire part | Pedal 0.6 (g) | Pedal 0.7 (g) | Pedal 0.8 (g) | Pedal 0.9 (g) | Full pedal (g) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Air (r12) | 1.71 / 1.77 | 2.03 / 2.06 | 1.90 / 1.98 | 1.82 / 2.04 | 1.78 / 2.08 |
+| Airless | 1.73 / 1.79 | 2.01 / 2.08 | 2.09 / 2.13 | 1.90 / 1.89 | 1.45 / 1.97 |
+| Air (r11) | - | 2.03 / 2.06 | 0.43 / 1.13 | - | 1.25 / 1.33 |
+
+Each cell is from 20 m/s / from 37 m/s. No run was unstable. The
+airless part kept `brakeSpring` 100 and braked at only 1.45 g at full
+pedal from 20 m/s. The slope hold is the same as in r11: on a 10% grade the car creeps 4.3 mm in 10 s in park, with the
+brake at 0.3 or 1.0 and with the parking brake, against 5.0 mm to
+5.3 mm. RTD works as before.
+
+The brakes now hold the car at about 2 g, so a hard stop pitches more.
+The pitch-step stop from 25 m/s at full pedal gives 1.83 g, 4.7 deg nose
+down and 40 mm of rear lift, against 1.02 g, 2.5 deg and 21 mm in r11.
+The straight stop from 27 m/s in the abuse runs lifts the rear wheels
+51 mm, against 8 mm. So 4 abuse runs pass, against 5 in r11 and 7 with
+the rear split alone. The lost passes are braking runs past the lift and
+shake limits (15 mm and 2 deg). None is an instability.
+
+With the team CFD aero balance, a full-pedal stop lifts the rear wheels.
+From 25 m/s the pitch step gives 1.96 g, 16.8 deg nose down and 137 mm
+of rear lift. From 27 m/s the rear wheels rise about 0.3 m. The fronts
+do not lock there: they hold -0.05 to -0.09 slip at their peak friction,
+and the car brakes at 2.4 g to 2.5 g. Without aero the rear starts to
+lift at about 2.8 g: the model's centre of mass is 0.80 m behind the
+front axle and 0.29 m high. The CFD balance puts little aero load on the
+rear axle, and the pitch overshoots. The `vehicle.yml` balance puts
+about 900 N on the rear axle at 25 m/s and holds it down.
+
+The stoppie needs the raw TTC grip of `lhr_grip` 1.0. On the road grip
+config (`lhr_grip` 0.623) the same stop gives 1.30 g, 3.2 deg nose down
+and 27 mm of rear lift, near the `vehicle.yml` balance (1.28 g, 3.0 deg,
+25 mm).
+
+A lower `slidingFrictionCoef` is not the fix. It scales the ground's
+sliding friction, not the tire's peak. On `smallgrid` asphalt that is
+0.70, against 0.98 static (see [Fit results](#fit-results)). So at 1.0 a fully
+locked tire already slides at about 0.74 of the rig peak. At 0.7 it
+slides at about 0.52, and the Stribeck transition drops too, at the 1 m/s
+to 2 m/s of tread slide where the tire makes its peak. With the
+`vehicle.yml` balance, 0.7 locked the fronts at pedal 0.6 and 0.7 and cut
+the braking to 1.3 g to 1.6 g at every pedal from 0.6 up.
+
+### Air pressure at rest
+
+The game sets the tire air pressure as the tire spawns. The tire then
+grows, and the pressure falls. On the car at rest, the four tire
+pressure groups (`obj:getGroupPressure`) read the absolute pressure:
+
+| `pressurePSI` set | At rest (kPa, absolute) | At rest (psi, gauge) | Rolling at 12 m/s (psi, gauge) |
+| ---: | ---: | ---: | ---: |
+| 9.5 | 161.6 | 8.74 | 8.56 |
+| 9.75 (model) | 163.0 | 8.94 | 8.77 |
+| 10.0 | 164.4 | 9.15 | 8.97 |
+| 12.0 (r11) | 175.6 | 10.78 | 10.59 |
+| 13.0 | 181.1 | 11.57 | 11.38 |
+| 13.4 | 183.3 | 11.89 | 11.69 |
+
+So the r11 car ran at 10.8 psi, not at the `.tir` file's 12.0 psi. All
+the round 9 results are at 10.8 psi. The gauge pressure at rest rises
+0.79 psi for each psi set. So 13.54 psi set (the IP plus 1.54 psi) gives
+12.0 psi at rest.
+
+Tire rig at 13.4 psi set (11.9 psi at rest), 12 m/s:
+
+| Load (N) | Metric | r11, 10.8 psi | 11.9 psi | PAC2002 |
+| --- | --- | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 14081 (+8%) | 14113 (+9%) | 12999 |
+| 300 | Trail (mm) | 38.0 | 38.3 | 16.3 |
+| 650 | Cornering stiffness (N/rad) | 18140 (-27%) | 18418 (-26%) | 24814 |
+| 650 | Trail (mm) | 46.5 (+49%) | 41.6 (+33%) | 31.2 |
+| 650 | Mz peak (N m) | 32.0 (+9%) | 37.1 (+27%) | 29.3 |
+| 1100 | Cornering stiffness (N/rad) | 20859 (-36%) | 21876 (-33%) | 32760 |
+| 1100 | Trail (mm) | 48.1 (+10%) | 43.3 (-1%) | 43.6 |
+| 1100 | Mz peak (N m) | 74.7 (+30%) | 82.9 (+44%) | 57.4 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 94 | 93 | 98.9 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 120 | 119 | 98.9 |
+
+The higher pressure shortens the trail and raises the Mz peak. The
+vertical stiffness stays the same, and every Fy peak is within 2.4% of
+PAC2002.
+
+The car at 13.54 psi set ran the whole validation and the pitch steps on
+2026-12-11. There was no instability event and no game crash, and each
+repeat was bit-identical:
+
+| Check | r11, 10.8 psi | 12 psi (13.54 psi set) | BobSim | Real car |
+| --- | ---: | ---: | ---: | ---: |
+| Abuse runs that pass (of 22) | 5 | 4 | - | - |
+| Yaw ripple after a full trigger, 10 / 15 m/s (rad/s) | 0.009 / 0.017 | 0.017 / 0.019 | - | - |
+| Yaw ripple after a half trigger, 10 / 15 m/s (rad/s) | 0.007 / 0.013 | 0.005 / 0.015 | - | - |
+| Front shake, brake at 37 m/s, full lock (deg) | 22 | 28 | - | - |
+| Front wheel maximum, brake at 37 m/s, full lock (deg, limit 36.6) | 40 | 45 | - | - |
+| Pitch FRF peak, mean of 5 steps (deg/g) | 1.87 at 3.66 Hz | 1.83 at 3.64 Hz | - | 1.85 at 3.75 Hz |
+| Understeer gradient, steady state (deg/g) | -1.07 | -1.14 | 0.38 | - |
+| Sideslip gradient, steady state (deg/g) | -1.59 | -1.59 | 0.53 | - |
+| Step steer yaw gain (1/s) | 0.96 | 0.96 | 1.70 | - |
+| Step steer yaw overshoot (%) | 48.7 | 49.4 | 11.7 | - |
+| 0 to 60 km/h (s) | 1.501 | 1.505 | 1.379 | - |
+| Top speed (m/s) | 40.3 | 40.4 | - | - |
+
+The car at 12 psi loses one abuse run. The gamepad corner at 15 m/s with
+a half trigger fails, because its yaw swing grew from 0.034 rad/s to
+0.040 rad/s in one cycle. The yaw ripple at 10 m/s with a full trigger
+doubles, and the front wheel shakes more in the full-lock braking runs.
+So 12 psi did not become the model pressure.
+
+### The real car's pressure
+
+The COTA tire log of 2026-12-08 gives 8.0 to 8.7 psi cold and 8.0 to
+9.5 psi after runs. The 2026-11-11 drive day ran 10 psi. So the air part
+sets 9.75 psi, and the car holds 8.9 psi at rest. Tests on BeamNG.tech
+on 2026-12-11 compared it with r11 (10.8 psi) and a true 12 psi
+(13.54 psi set).
+
+In the game the pressure hardly changes the tire. The carcass beams
+carry the load, and the pressure groups add little. Tire rig, 12 m/s:
+
+| Load (N) | Metric | 8.9 psi | r11, 10.8 psi | 11.9 psi | PAC2002 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 300 | Cornering stiffness (N/rad) | 13908 | 14081 | 14113 | 12999 |
+| 650 | Cornering stiffness (N/rad) | 17847 | 18140 | 18418 | 24814 |
+| 650 | Trail (mm) | 42.5 | 46.5 | 41.6 | 31.2 |
+| 1100 | Cornering stiffness (N/rad) | 21104 | 20859 | 21876 | 32760 |
+| 1100 | Trail (mm) | 45.3 | 48.1 | 43.3 | 43.6 |
+| 300 to 650 | Vertical stiffness, rolling (kN/m) | 94 | 94 | 93 | 98.9 |
+| 650 to 1100 | Vertical stiffness, rolling (kN/m) | 120 | 120 | 119 | 98.9 |
+
+The Fy peaks at the three pressures are within 0.2% of each other. At
+8.9 psi no load became unsteady to 14 deg. A real tire at 9 psi is about 25% softer than at 12 psi. The
+model cannot show that until the carcass is refit for each pressure, and
+a fit at that pressure needs TTC data at 8 or 10 psi.
+
+On the car, 8.9 psi is not worse than 12 psi in any check:
+
+- Full-throttle corners at 20, 25 and 30 m/s: the yaw oscillation is
+  the same or lower. At the limit from 25 and 30 m/s it is 0.058 and
+  0.033 rad/s, against 0.138 and 0.073 rad/s at 12 psi.
+- Pitch FRF peak, mean of 5 steps: 1.82 deg/g at 3.58 Hz. 12 psi gives
+  1.83 deg/g, r11 1.87 deg/g, and the real car 1.85 deg/g.
+- Braking from 20 and 37 m/s: the same deceleration to 0.02 g up to
+  pedal 0.7. Above the front lock both pressures have the same low
+  deceleration (see [Braking against the pedal](#braking-against-the-pedal)).
+- Abuse runs and the gamepad corners, against r11: the same to 2 deg
+  and 2 mm. 5 abuse runs pass, as on r11. The repeats are bit-identical.
+
+
+### Front shake at full lock
+
+In the r14 replay clips w0174.62 and w0162.04, the outer front wheel
+shook and the car slid straight on. Runs `r15_*` on BeamNG.tech on
+2026-12-12 found the cause. They used the hub drag car and the Drive day
+12/08 config.
+
+- Of the 15 windows of session 93, the 5 where the real handwheel
+  reaches full lock shake: w0132.82, w0162.04, w0174.62, w0201.92 and
+  w0213.62. The outer front wheel bounces at 27 Hz to 29 Hz for 13% to
+  23% of the window, and the tie-rod force swings up to 15 kN. The other
+  10 windows do not shake. w0157.56 peaks at 115 deg and does not shake.
+- In steer-and-hold runs on `smallgrid` at 6, 8 and 10 m/s, at 40 and
+  860 deg/s, every hold at full lock shakes. Every hold at 87% and 83%
+  of the lock is steady. So the lock causes the shake, not the steer
+  rate.
+- Without the steer stop, no run shakes. Past its peak, the tire pushes
+  the outer wheel outward, and the wheel then stays 0.7 deg to 2.4 deg
+  past its lock. A stop 0.5 deg past the lock catches it, and the wheel
+  bounces between the stop and the tie rod.
+- 13 psi in the front tires changes nothing. Six times the tie-rod
+  damping makes the shake worse. Four times the tire carcass damping
+  makes the car unstable at spawn.
+
+| Stop past the lock | Holds at full lock that shake | Lock windows that shake | Abuse runs that pass |
+| --- | ---: | ---: | ---: |
+| 0.5 deg (r14) | 6 of 6 | 5 of 5 | 5 of 22 |
+| 1.5 deg | 0 of 6 | 2 of 5 | - |
+| 2.0 deg | 0 of 6 | 0 of 5 on black-ridge, 1 of 5 on hil | 5 of 22 on black-ridge and hil, 7 of 22 on red-mesa |
+| 3.0 deg (now) | 0 of 6 | 0 of 5 on hil and red-mesa | 5 of 22 on hil, 7 of 22 on red-mesa |
+| No stop | 0 of 6 | 0 of 2 | - |
+
+- The abuse runs used the default config. The same 5 runs pass at 0.5
+  and 2.0 deg. The full-lock steps at 22 m/s and the full-lock brake runs
+  fail at both margins. At 2.0 deg the outer wheel turns up to 2 deg
+  further in them, and shakes up to 5.6 deg more.
+- At 2.0 deg the lock window w0174.62 still shook on two of the three
+  machines that run the replay. On hil it shook for 18% of the window
+  with a tie-rod force of up to 15.2 kN, and on red-mesa for 13%. It
+  shook in all 21 repeat runs there (12 on hil, 9 on red-mesa), with the
+  window inputs of the ratio sweep at the `vehicle.yml` ratio, and on hil
+  with the older inputs too. Black-ridge did not shake. Each machine type
+  repeats its own result exactly. But the window is chaotic, so the small
+  float differences between the machine types change the outcome. The
+  cause is the wheel travel of the outer wheel, which moves the stop
+  closer (see **Steer stops** in
+  [How the model maps `vehicle.yml`](#how-the-model-maps-vehicleyml)).
+- So the stop now holds from 3.0 deg past each lock. Gray chose 3.0 deg
+  on 2026-12-12. Runs `m30chk_*` on 2026-12-12 checked it on hil and
+  red-mesa. No lock window shakes on either machine, with either set of
+  inputs. The holds at full lock do not reach the stop, so they are the
+  same at both margins.
+- The abuse runs at 2.0 and 3.0 deg on the same machines: each machine
+  passes the same runs at both margins, and no run logs an instability.
+  At 3.0 deg the outer wheel turns 1 deg to 3 deg further in most of the
+  full-lock steps and brake runs, and 6.3 deg further in one. It reaches
+  up to 42.5 deg, and shakes up to 5 deg more. These runs fail on shake
+  at both margins. The verdicts are the same under the old front limit
+  of 36.6 deg and the new one of 37.6 deg.
+- Under the peak kingpin moment the stop gives 0.76 deg at the worse
+  lock, so the wheel stops within 3.8 deg of the lock. Before 2026-12-12
+  a test held the margin plus the give below 3 deg. The margin moved by
+  decision, so the test now holds the give alone below 1 deg, which is
+  the same stiffness check, and holds the margin at 3.0 deg or less. The
+  same test keeps the wheel more than 30 deg short of the angle where the
+  tie rod lines up with the steering arm: 69.6 deg on the outer side and
+  110.4 deg on the inner side.
+- In w0174.62 the mean yaw rate in the 1 s after the real handwheel
+  reaches 118 deg is 0.63 rad/s with the shake and 0.77 rad/s without
+  the stop. The real car reaches 1.22 rad/s. The lock angle may cause
+  part of the rest. The 12/08 data puts the real lock at about 25 deg
+  of mean road-wheel angle, against 31.5 deg in the model. The steering
+  ratio is in `vehicle.yml`, which VMOD owns.
+
+### Rear sliding friction
+
+The rear tires slide at 1.4 times their peak friction
+(`REAR_SLIDING_FRICTION_SCALE` in `generator/build.py`). This is a
+deliberate compromise, not a tire measurement. It removes the drop of
+the rear tire force past its peak, which made the model spin where the
+real car held a slide. Gray approved it on 2026-12-12.
+
+- **Why there is a drop.** The `smallgrid` ground has a static friction
+  of 0.98 and a sliding friction of 0.70, with a Stribeck velocity of
+  4.5 m/s. The node tire's `slidingFrictionCoef` scales the ground's
+  sliding friction, and it was equal to `frictionCoef`. So a tire that
+  slides fast loses force. On the tire rig at 660 N and 8 m/s on grip
+  0.5, the drive force falls 12% from its peak at a slip ratio of 0.15
+  to a slip ratio of 0.5. At slip angles of 4 to 8 deg, the total force
+  at a slip ratio of 0.5 is 0.89 to 0.90 times the free-rolling side
+  force. With 1.4 it is 1.02 to 1.04 times.
+- **The cost.** The `.tir` fit also loses drive force past its peak:
+  18% at 660 N from a slip ratio of 0.1 to 0.5, but the fit holds only
+  to 0.15. So the rear of the model now keeps more force in deep
+  wheelspin than the fit says. That is the compromise: the replay
+  matches the car better with it.
+- **Why 1.4.** It about cancels the ground's 0.70 against 0.98. In the
+  rear-slide round on 2026-12-12, 1.15, 1.3 and 1.4 gave fewer spins in
+  that order, and a gentler Stribeck curve (`stribeckVelMult` 3) did
+  less than 1.4.
+- **Only the rear.** The rear spins came from the rear tires sliding
+  under power. The front tires keep the drop. The tire rig builds its
+  wheel from the shared tire options, so it shows the front tire.
+- **The combined slip is not the cause.** On the rig at grip 0.5 the
+  node tire loses side force with slip ratio about as the `.tir`
+  combined-slip terms say (RBY1 14.6, RBY2 10.4, RCY1 1.04, all RVY
+  zero). The `.tir` fit holds only to a slip ratio of 0.15:
+
+  | Slip angle | Slip ratio 0.05 | Slip ratio 0.10 | Slip ratio 0.15 |
+  | --- | --- | --- | --- |
+  | 2 deg | 0.85 (`.tir` 0.82) | 0.55 (0.57) | 0.38 (0.41) |
+  | 4 deg | 0.85 (0.87) | 0.61 (0.64) | 0.46 (0.47) |
+  | 8 deg | 0.95 (0.92) | 0.83 (0.76) | 0.70 (0.61) |
+
+  Each cell is the side force over the free-rolling side force at the
+  same slip angle. On the raw grip the node tire keeps more side force
+  than the `.tir` does: 0.96 against 0.65 at 4 deg and a slip ratio
+  of 0.10.
+
+Runs `d_*` on BeamNG.tech on 2026-12-12, with the steer stops 3.0 deg
+past the lock, ran the 15 cold windows of session 93 (inputs of the
+ratio sweep at the `vehicle.yml` ratio, scored at the GPS antenna) on
+hil and red-mesa. The two machines gave the same counts. The exits are
+power-on exits from about a 10 m radius at 6 m/s, with the throttle at
+4 s:
+
+| Case | Spins | Slides over 10 deg, no spin | Peak rear slip | Exit at 30% / 45% / 60% / 100% |
+| --- | ---: | ---: | ---: | --- |
+| Real car | 1 | 13 | 0.72 | - |
+| Grip 0.5 | 6 | 5 | 0.60 | grip / spin / spin / spin |
+| Grip 0.45, rear sliding friction 1.4 | 2 | 7 | 0.41 | grip / held slide of 30 deg / spin / spin |
+
+- With 1.4 the 45% exit slides and holds the slide to the end of the
+  run. Without it the car spins there.
+- No case reaches the car's 13 slides, and the slides stay smaller.
+  The sideslip grows about 6 deg at the car's slides, against 14 deg.
+
+**Drive day grip.** With the rear sliding friction and the rear toe bar
+(see [Rear toe compliance](#rear-toe-compliance)), the Drive day 12/08
+config uses a grip scale of 0.45. It is an estimate of that day's track
+from the replay, not a measurement. Runs `c17_*`, the same windows and
+exits:
+
+| Grip | Spins | Slides over 10 deg, no spin | Peak rear slip | Path gap at 1 / 2 / 3 s (m) | Exit at 30% / 45% / 60% / 100% |
+| --- | ---: | ---: | ---: | --- | --- |
+| Real car | 1 | 13 | 0.72 | - | - |
+| 0.5, before the rear changes | 6 | 5 | 0.60 | 0.69 / 1.66 / 3.57 | grip / spin / spin / spin |
+| 0.43 | 6 | 3 | 0.74 | 0.82 / 1.93 / 3.69 | grip / spin / spin / spin |
+| 0.45 | 1 | 9 | 0.40 | 0.77 / 1.61 / 3.31 | grip / held slide of 31 deg / spin / spin |
+| 0.47 | 1 | 5 | 0.31 | 0.74 / 1.64 / 3.17 | grip / held slide of 15 deg / spin / spin |
+
+- 0.45 gives the fewest spins and the most held slides. Less grip spins
+  more, and more grip slides less. hil and red-mesa give the same counts
+  at 0.45.
+- The path gap at 1 s grows from 0.69 m to 0.77 m, and the gap at 3 s
+  falls from 3.57 m to 3.31 m.
+
+**Checks of the rear changes** on BeamNG.tech, 2026-12-12, against the
+car with the steer stops at 3.0 deg and without the rear changes:
+
+- **Abuse runs** (default config, hil and red-mesa): no run logs an
+  instability. hil passes 6 of 22, against 5. red-mesa passes 5 of 22,
+  against 7. The two runs that red-mesa now fails are the power steps
+  in a corner at 22 m/s. Their first yaw swing falls from 0.105 to
+  0.080 rad/s and the next stays at 0.031 rad/s, so the swing ratio of
+  0.39 is above the 0.3 limit. The yaw ripple falls a little. The highest
+  rear wheel angle falls by up to 1.5 deg, and the front shake does not
+  change by more than 2.6 deg.
+- **BobSim comparison** (default config, raw grip, 15 m/s, hil):
+
+  | Metric | Before | After | BobSim |
+  | --- | ---: | ---: | ---: |
+  | Understeer gradient, steady state (deg/g) | -0.80 | -0.39 | 0.38 |
+  | Sideslip gradient, steady state (deg/g) | -1.46 | -1.07 | 0.53 |
+  | Handwheel gradient, steady state (deg/g) | 28.2 | 30.0 | 17.4 |
+  | Lateral acceleration, steady state maximum (m/s^2) | 9.97 | 9.99 | 9.93 |
+  | Understeer gradient, ramp steer (deg/g) | -0.03 | 0.22 | 0.42 |
+  | Step steer yaw gain (1/s) | 0.89 | 0.87 | 1.70 |
+  | Step steer yaw rise time (s) | 0.068 | 0.067 | 0.053 |
+  | Step steer lateral acceleration overshoot (%) | 39 | 43 | 21 |
+  | 0 to 60 km/h (s) | 1.533 | 1.534 | - |
+
+  The steady state moves toward BobSim: less oversteer. The rear toe bar
+  is the likely cause, because the outer rear wheel toes out less.
+- **Rear-lock braking** (hil, wheel speeds from the drive logger). A
+  straight stop from 15 m/s on the parking brake alone, a straight stop
+  on the foot and parking brakes, and a 10 m/s corner on a 50 deg
+  handwheel with the foot brake or the parking brake at 4 s:
+  - On the raw grip the parking brake does not lock the rear wheels.
+    The straight stops stay within 2.2 deg of heading in both cars.
+    With all four wheels locking, the peak sideslip falls from 7.5 deg
+    to 1.4 deg.
+  - On the Drive day grip the parking brake locks the rear wheels for
+    about half of the stop. At 0.45 the car turns 10.8 deg before it
+    stops, against 1.4 deg for the car before the changes at 0.5. At
+    0.5 with the rear changes it turns 0.6 deg, so the lower grip
+    causes this, not the sliding friction. With all four wheels locked
+    it turns 1.0 deg, against 6.0 deg.
+  - The foot brake in the corner does not spin either car. The parking
+    brake in the corner spins both, with a peak yaw rate of 3.3 rad/s
+    against 4.2 rad/s.
+
+### Drexler differential
+
+Orion has a Drexler FS2017 adjustable clutch-pack limited-slip
+differential (LSD). Since r17 the model uses ramp option 1, 40 deg on
+drive and 50 deg on coast, at a 16.5 N m preload (`LSD_OVERRIDE` in
+`generator/build.py`). Gray approved it on 2026-12-13. `vehicle.yml`
+still holds a 20 N m preload and lock fractions of 0.35 and 0.15.
+Vehicle modeling owns `vehicle.yml`, so the generator holds the
+override. The drivetrain team says that nobody has measured the bias,
+and that the 0.35 and 0.15 have no source.
+
+- **Sources.**
+  - Ramp option: Anshul Kanaparthi (drivetrain, 2026-12-13, in the VMS
+    steering thread). He last opened the diff in April or May 2026. He
+    believes that it was then in the default setting: 40 deg on
+    acceleration, 50 deg on braking and regen.
+  - Preload: 16.5 N m on 2026-12-08, the drive day (Ava Barnhart).
+    Before that, the last value was 20 N m (Will Schmitt).
+  - Lock: the table "Ramp angles and belonging theoretical lock-up
+    torques in percent" on page 14 of the Drexler manual,
+    `ASSEMBLY-DISASSEMBLY_INSTRUCTION_AdjustableFS2017.pdf`. It is on
+    SharePoint in LHR Electric, Design, `_PTN_`, Drivetrain,
+    Differential Resources, Drexler Differential, Manuals_Instructions.
+    The older `Service Manual.pdf` in the same folder has the same
+    table.
+  - Drive side: Drexler assembles every diff in the basic position,
+    40/50 with the drivetrain on the right of the car. In that position
+    the 40 deg ramp drives. If you reverse the ramp pack, the drive and
+    coast angles change places. Orion's chain is on the right: the
+    chain mesh from the team's CAD is 0.097 m right of the centre line.
+
+  | Ramp angle (deg) | 30 | 40 | 45 | 50 | 60 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Lock-up torque, Drexler table (%) | 88 | 60 | 51 | 42 | 29 |
+
+- **The convention.** The manual does not define "lock-up torque". The
+  model reads it as the locking value
+  `S = (T_high - T_low) / (T_high + T_low) = dT / T_in`. T_high and
+  T_low are the two output torques, and T_in is the torque into the
+  diff case. Two facts support this reading:
+  - The table is `S = 0.51 cot(ramp angle)` within 1%. That is the
+    ramp law: the ramps convert the input torque into a clutch force in
+    proportion to `cot(ramp angle)`.
+  - If the table gave the torque of one clutch pack, `dT / T_in` would
+    be twice the table. The 30, 40 and 45 deg ramps would then lock the
+    axle under drive, and the default option would be a spool.
+- **The mapping.**
+  - BobLib (`Differential1D`) puts a clutch between the two half
+    shafts. It holds `preloadTorque + lockingFraction * |T_in| / 2`. So
+    `dT <= 2 * preloadTorque + lockingFraction * |T_in|`, and
+    `lockingFraction = S`.
+  - The game (`lua/vehicle/powertrain/differential.lua`,
+    `LSDUpdateTorque`) gives the outputs `T_in / 2 - L` and
+    `T_in / 2 + L`, with `|L| <= lsdPreload + lsdLockCoef * |T_in|`. So
+    `dT = 2 * L`, and `lsdLockCoef = S / 2`.
+  - In both models T_in is the torque at the case, after the final
+    drive. The game uses `lsdRevLockCoef` when T_in is negative, which
+    includes regen.
+  - So the 40 deg ramp gives `lsdLockCoef` 0.30, and the 50 deg ramp
+    gives `lsdRevLockCoef` 0.21.
+- **The preload.** In both models the preload is the clutch torque L
+  at zero input. Hold one wheel, leave the case free and turn the other
+  wheel: the torque is L. The model reads the 16.5 N m as that
+  breakaway torque. This is an assumption. The manual does not say how
+  to measure the preload, and we do not know how the team measured it.
+  If the team held the case and turned one wheel with the other wheel
+  free, the reading is 2 L, and `lsdPreload` is 8.25 N m.
+- **The replays cannot tell the ramp options apart.** All six options
+  and the old lock give the same replay of session 93 (15 cold windows,
+  Drive day 12/08 config, 16.5 N m, hil and red-mesa):
+
+  | Diff | Spins | Slides without a spin | Peak rear slip ratio | Power-on exits at 30 / 45 / 60 / 100% |
+  | --- | ---: | ---: | ---: | --- |
+  | Real car | 1 | 13 | 0.72 | - |
+  | r16 (20 N m, 0.35 / 0.15) | 1, 1 | 9, 9 | 0.40 | grip / held 31 deg / spin / spin |
+  | 40 / 50 (r17) | 1, 1 | 9, 9 | 0.40 | the same |
+  | 45 / 60 | 1, 2 | 9, 8 | 0.40 | the same |
+  | 30 / 45 | 1, 1 | 9, 9 | 0.40 | the same |
+  | The three options reversed | 1 to 2 | 8 to 9 | 0.40 | the same |
+  | Spool (`lsdLockCoef` 1) | 1 | 9 | 0.39 | not run / held 31 deg / spin / spin |
+  | Open diff | 1 | 7 | 0.47 | not run / held 13 deg / spin / spin |
+
+  A probe on the diff's torque update counted the steps at the lock
+  limit. Under power the diff slips at its limit for about half of the
+  steps in every setting, from 0.35 to a spool. The rear slides when
+  the total drive force exceeds the grip of both rear tires. The lock
+  only splits that force between the two wheels. Only an open diff lets
+  the inner wheel spin alone, and only it changes the slides. So the
+  replays cannot pick the option. The rear sliding friction is still
+  needed: without it every option spins 14 times at grip 0.45, 5 or 6
+  times at 0.50 and 4 times at 0.55.
+- **What the diff changes is the steady state.** The BobSim standard set
+  (hil, default config, raw grip, 15 m/s). BobSim is `eed0aba` with the
+  vehicle bundle `orion-baseline-3`, and it still has the `vehicle.yml`
+  diff:
+
+  | Metric | r16 | 16.5 N m, old lock | 45 / 60 | 40 / 50 (r17) | 30 / 45 | BobSim |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Understeer gradient, steady state (deg/g) | -0.39 | -0.57 | -0.12 | 0.28 | 1.63 | 0.38 |
+  | Sideslip gradient, steady state (deg/g) | -1.07 | -1.15 | -0.91 | -0.70 | 0.05 | 0.53 |
+  | Handwheel gradient, steady state (deg/g) | 30.0 | 28.6 | 31.7 | 34.3 | 43.3 | 17.4 |
+  | Understeer gradient, ramp steer (deg/g) | 0.22 | 0.00 | 0.37 | 0.61 | 1.33 | 0.42 |
+
+  The step steer and 0 to 60 km/h do not change. In the 5 deg step the
+  diff does not slip, so its limit does not act. Before you compare the
+  balance with BobSim like for like, give BobSim the Drexler values:
+  `lockingFraction` 0.60 on drive and 0.42 on coast.
+- **Low-speed scrub.** At full lock the yaw-derived road-wheel angle,
+  `atan(L r / v)`, falls by 0.3 deg: from 24.8 to 24.5 deg at 2 m/s
+  with the 16.5 N m preload. The real car reads about 24 deg.
+
+**Checks of r17** on BeamNG.tech, 2026-12-13, against r16:
+
+- **Replay** (15 cold windows, Drive day 12/08 config, twice on hil and
+  twice on red-mesa): 1 spin and 9 slides without a spin in all four
+  runs, as r16. The rear slip ratio stays 0.40. The path gap at 3 s
+  falls from 3.34 m to 3.30 m on hil and from 3.28 m to 3.25 m on
+  red-mesa. The repeats on each machine are identical.
+- **Power-on exits** (6 m/s on a 50 deg handwheel): the same as r16.
+  30% grips, 45% holds a slide of 31 deg, 60% and 100% spin.
+- **Abuse runs** (default config): no run logs an instability. hil
+  passes 5 of 22, against 6. red-mesa passes 6 of 22, against 5. Only
+  the gamepad corner at 10 m/s and full throttle changes. It flips on
+  the yaw-decay ratio (0.03 rad/s after 0.06 rad/s on hil). The front
+  shake changes by 3.5 deg at most.
+- **Braking** (hil): the rear-lock straight stop does not change. On the
+  Drive day grip the car turns 10.9 deg before it stops, against
+  10.8 deg. With all four wheels locked it turns 2.8 deg, against
+  1.0 deg. The foot brake in the corner gives a peak sideslip of
+  22.5 deg on the raw grip, against 17.2 deg, and neither car spins.
+  The parking brake in the corner spins both cars on the Drive day grip.
+- **BobSim comparison:** the r17 column of the table above. The steady
+  state moves toward BobSim's understeer. The handwheel gradient moves
+  away from BobSim, from 30.0 to 34.3 deg/g against 17.4 deg/g.
 
 ## Open problems for phase 2
 
@@ -4606,7 +5857,8 @@ tests. They need no game. To run only these tests on the host, run
   Round 4 adds: the motor curve is the competition VCU map under the 70 kW
   limit, with the inverter clamp past 6000 rpm and no regen. The brake
   torque is BobLib's 1500 N m split by the bias, and the brake reaction
-  is a pure couple about the axle. The LSD follows BobLib's clutch law.
+  is a pure couple about the axle. The LSD follows BobLib's clutch law,
+  with Orion's Drexler values: ramp option 1 at 16.5 N m.
   The collision triangles have no aero. Each front wheel has a steer stop
   just past each lock, which holds the peak kingpin moment within 3 deg
   of the lock and keeps the model stable when engaged. The uprights are
@@ -4619,8 +5871,9 @@ tests. They need no game. To run only these tests on the host, run
   faces out, has no aero, hangs on the carrier nodes, rings below the cap
   and stays inside the damping limit. The `frame` variant has no shell.
   The default grip is the BobSim comparison grip, the friction follows the
-  `.tir` `LMUY`, and the grip is a tuning variable with a road grip
-  configuration. The main part has the cockpit, paint and side wing
+  `.tir` `LMUY`, and the grip is a tuning variable. The rear tires slide at 1.4 times their peak friction, and
+  the front tires do not. The rear toe bar keeps the rear toe under drive force inside the team's
+  estimate, and the nodes inside their budget. The main part has the cockpit, paint and side wing
   slots, and the side wings are a part of their own, off by default. The
   competition skin is the default paint only when the mod has its part
   and both textures. Mass moved into the
@@ -4666,10 +5919,11 @@ tests. They need no game. To run only these tests on the host, run
   stability budget. Linear statics show that the links leave only vertical
   travel free. The harness and the runner agree on the parameters and the
   columns. A fake backend runs the sweeps.
-- `test_beamng_tires.py`: the two tire parts. The airless part writes
-  exactly the tire and damper rows of r10 (`tests/data/r10_airless_tire.json`).
-  The air part changes only the air keys, takes its pressure from the
-  `.tir` file and its damper scale from `DAMPER_SCALE_AIR`. The slot
-  defaults to air, `base_airless` picks the airless part, and the main
-  part has no wheels or dampers of its own. Both tires stay inside the
-  node budget, with the side reinforcement beams counted.
+- `test_beamng_tires.py`: the tire part. Against the r10 tire and damper
+  rows (`tests/data/r10_airless_tire.json`), the air part changes only
+  the air keys and scales the dampers by `DAMPER_SCALE_AIR` over
+  `DAMPER_SCALE`. It takes its pressure from the `.tir` file. The slot
+  holds only the air part, no config changes it, and the main part has
+  no wheels or dampers of its own. The air tire stays inside the node
+  budget and below the r10 tire's node loads, with the side
+  reinforcement beams counted.

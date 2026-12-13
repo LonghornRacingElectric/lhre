@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 from beamng.generator import build as b
-from beamng.generator.jbeam_doc import clean, meshes_without_flexbody, skin_in_mod
+from beamng.generator.jbeam_doc import clean, meshes_without_flexbody, retired_files, skin_in_mod
 from beamng.paths import MOD_NAME, default_mod_dir
 
 ZIP_DATE = (2020, 1, 1, 0, 0, 0)
@@ -17,6 +17,8 @@ def write(model, out):
         path.parent.mkdir(parents=True, exist_ok=True)
         # Most files are text. The cockpit's buzzer sound and glow map are bytes.
         path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+    for rel in retired_files():
+        (out / rel).unlink(missing_ok=True)
 
 
 def summary(model):

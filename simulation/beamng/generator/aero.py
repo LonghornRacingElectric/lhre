@@ -20,12 +20,18 @@ def nominal_loads(data):
     return out
 
 
-def coefficients(car, nodes, force_nodes):
+def coefficients(car, nodes, force_nodes, moment_ref_x=None):
+    """Per-node drag and lift coefficients that give the map's total loads at the design pose.
+
+    moment_ref_x replaces the x of aero_ref_m as the point that the map's My is about.
+    """
     data = car.data["aero"]
     loads = nominal_loads(data)
     v2 = float(data["reference_speed_m_per_s"]) ** 2
     drag, lift, my = loads["drag_table_n"], loads["downforce_table_n"], loads["my_table_nm"]
     ref = np.asarray(data["aero_ref_m"], float)
+    if moment_ref_x is not None:
+        ref[0] = float(moment_ref_x)
     pos = np.array([nodes[n].pos for n in force_nodes])
     mid = 0.5 * (car.axles["front"].points["wc"][0] + car.axles["rear"].points["wc"][0])
     front = [k for k, n in enumerate(force_nodes) if nodes[n].pos[0] > mid]
@@ -56,3 +62,23 @@ def coefficients(car, nodes, force_nodes):
         "front_axle_downforce": float(front_axle),
         "rear_axle_downforce": float(lift - front_axle),
     }
+
+
+def blend(a, b, share):
+    """The coefficients share of the way from balance a to balance b.
+
+    Each force node's lift blends, so the total downforce and the drag stay those of both balances. The axle loads
+    and the centre of pressure blend with it, because the total does not change.
+    """
+    if a["nodes"] != b["nodes"] or a["drag_coef"] != b["drag_coef"]:
+        raise ValueError("a blend needs two balances with the same force nodes and drag")
+
+    def mix(x, y):
+        return (1.0 - share) * x + share * y
+
+    out = dict(a)
+    out["lift_coef"] = [mix(x, y) for x, y in zip(a["lift_coef"], b["lift_coef"], strict=True)]
+    for key in ("front_downforce", "rear_downforce", "centre_of_pressure_x", "front_axle_downforce",
+                "rear_axle_downforce"):
+        out[key] = mix(a[key], b[key])
+    return out

@@ -4,7 +4,7 @@
     "repo": "LonghornRacingElectric/lhre-2026",
     "commit": "b513a5a",
     "commit_date": "2026-06-13",
-    "note": "The last main commit before competition. The 12/8 drive-day branch (half torque, linear pedal map) is a temporary setting for new drivers and is not used."
+    "note": "The last main commit before competition. The model does not use the 2026-12-08 drive-day settings, which changed per session: session 93 ran the full map (up to 205.6 N m, torque = 205.6 N m x accel_pedal_travel^1.5) and sessions 99 and 100 peaked at about 124 N m."
   },
   "torque_map": {
     "file": "VCU/firmware/Core/Inc/params/default_params.h",

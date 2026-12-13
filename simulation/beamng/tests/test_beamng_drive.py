@@ -935,6 +935,18 @@ def test_abuse_check_names_each_failure(rows, record, words):
     assert any(words in f for f in res["failures"]), res["failures"]
 
 
+def test_abuse_front_limit_follows_the_steer_stop_margin(monkeypatch):
+    from beamng.generator import build as b
+    rows = abuse_rows(steer=lambda t, w: 37.2 if w == "FL" and t > 1 else 0.0)
+    monkeypatch.setattr(b, "STEER_STOP_MARGIN_DEG", 2.0)
+    assert abuse.front_margin_deg() == 3.0
+    assert "FL turned 37.2 deg, beyond 36.6 deg" in abuse.evaluate(rows, abuse_record(), 33.6)["failures"]
+    monkeypatch.setattr(b, "STEER_STOP_MARGIN_DEG", 3.0)
+    assert not any("FL turned" in f for f in abuse.evaluate(rows, abuse_record(), 33.6)["failures"])
+    rear = abuse_rows(steer=lambda t, w: 3.5 if w == "RL" and t > 1 else 0.0)
+    assert "RL turned 3.5 deg, beyond 3.0 deg" in abuse.evaluate(rear, abuse_record(), 33.6)["failures"]
+
+
 def test_abuse_check_ignores_shake_while_the_handwheel_moves():
     rows = abuse_rows(steer=lambda t, w: 30.0 * min(max(t - 1.0, 0.0) / 0.1, 1.0) if w.startswith("F") else 0.0)
     for r in rows:
@@ -1167,6 +1179,28 @@ def test_cli_playback_uploads_the_inputs_and_runs(tmp_path, monkeypatch):
     uploaded = game.files[f"{maneuvers.MANEUVER_DIR}/playback-drive_x.inputs.csv"]
     assert uploaded.splitlines()[1] == "0.004,-0.15,1,0.2,1,0"
     assert game.started[-1]["playback"]["t_from_s"] == pytest.approx(0.004)
+
+
+def test_cli_replay_uploads_each_window_and_runs_it(tmp_path, monkeypatch):
+    out_dir = tmp_path / "w"
+    out_dir.mkdir()
+    windows = [{"name": "w0002.00", "start": 0.004, "end": 0.008, "events": [0.006]},
+               {"name": "w0003.00", "start": 0.008, "end": 0.012, "events": [0.01]}]
+    (out_dir / "windows.json").write_text(json.dumps({"windows": windows}), encoding="utf-8")
+    for w in windows:
+        (out_dir / f"{w['name']}.log.csv").write_text(DRIVE_LOG, encoding="utf-8")
+    clock = FakeClock()
+    game = FakeGame(level="smallgrid", vehicle="lhr_orion", script=finish_after(1))
+    backend = make_backend(game, clock)
+    monkeypatch.setattr(cli, "run_maneuver",
+                        lambda *a, **k: be.run_maneuver(*a, clock=clock, sleep=clock.sleep, **k))
+    out = io.StringIO()
+    code = cli.main(["replay", "--windows", str(out_dir), "--out", str(tmp_path / "o")],
+                    backend_factory=lambda args: backend, stdout=out)
+    assert code == 0, out.getvalue()
+    for w in windows:
+        assert f"{maneuvers.MANEUVER_DIR}/playback-{w['name']}.inputs.csv" in game.files
+    assert [s["playback"]["t_from_s"] for s in game.started[-2:]] == [0.004, 0.008]
 
 
 def test_cli_playback_needs_a_log_and_a_window():

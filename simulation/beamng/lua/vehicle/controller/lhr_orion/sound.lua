@@ -63,6 +63,21 @@ local function setSource(key, volume, pitch)
   end
 end
 
+-- The motor's drive torque without its friction. Without a clutch, electricMotor.lua sets outputTorque1 to the drive
+-- torque less the friction at lastOutputAV1, so this adds that friction back with the game's own stability cap. A
+-- parked motor jitters by about 1 rad/s, and its friction flips sign with it. On outputTorque1 alone, a friction over
+-- hissOffTorque (the r14 build had 6 N m) makes the parked car hiss.
+local function driveTorque(m)
+  local torque = m.outputTorque1 or 0
+  if m.clutchChild then
+    return torque
+  end
+  local av = m.lastOutputAV1 or 0
+  local avSign = av > 0 and 1 or (av < 0 and -1 or 0)
+  local friction = math.abs((m.friction or 0) * avSign + (m.dynamicFriction or 0) * av)
+  return torque + math.min(friction, math.abs(av) * (m.inertia or 0) * 2000) * avSign
+end
+
 local function updateGFX(dt)
   if not motor then
     return
@@ -70,7 +85,7 @@ local function updateGFX(dt)
   -- This part stands in for the stock electric motor sound, which the clip does not have.
   motor.engineVolumeCoef = 0
   local rpm = math.abs(motor.outputAV1 or 0) * avToRpm
-  local torque = math.abs(motor.outputTorque1 or 0)
+  local torque = math.abs(driveTorque(motor))
   local fade = clamp((rpm - cfg.whineFadeStartRpm) / (cfg.whineFadeEndRpm - cfg.whineFadeStartRpm), 0, 1)
   setSource("whine", cfg.whineVolume * fade, math.max(rpm, 1) / cfg.whineRpm)
   local hiss = 1 - math.exp(-math.max(torque - cfg.hissOffTorque, 0) / cfg.hissTorque)

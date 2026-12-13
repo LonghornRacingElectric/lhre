@@ -8,8 +8,9 @@ from beamng.drive import maneuvers
 from beamng.drive.backend import STEPS_PER_SECOND, TECH_PORT, BeamngpyBackend, DriveError, McpBackend, run_maneuver
 from beamng.drive.mcp import DEFAULT_URL, HttpTransport, McpClient, McpError
 
-MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60", "top-speed", "abuse", "playback")
-NO_BOBSIM = ("accel-0-60", "top-speed", "abuse", "playback")
+MANEUVERS = ("steady-state", "step-steer", "sine-steer", "ramp-steer", "accel-0-60", "top-speed", "abuse", "playback",
+             "replay")
+NO_BOBSIM = ("accel-0-60", "top-speed", "abuse", "playback", "replay")
 
 
 def parse_args(argv):
@@ -48,16 +49,30 @@ def parse_args(argv):
     p.add_argument("--log", type=Path, help="playback only: a drive log CSV from the logger (Ctrl+F5)")
     p.add_argument("--from", dest="t_from", type=float, help="playback only: start time in the log, in s")
     p.add_argument("--to", dest="t_to", type=float, help="playback only: end time in the log, in s")
+    p.add_argument("--windows", type=Path,
+                   help="replay only: a `python -m beamng.replay prepare` folder. Each window becomes a playback run")
     args = p.parse_args(argv)
     if args.maneuver == "playback" and (args.log is None or args.t_from is None or args.t_to is None):
         p.error("playback needs --log, --from and --to")
     if args.maneuver == "playback" and args.t_to <= args.t_from:
         p.error("--to must be after --from")
+    if args.maneuver == "replay" and args.windows is None:
+        p.error("replay needs --windows")
     if args.radius is not None and args.maneuver != "steady-state":
         p.error("--radius works only with steady-state")
     if args.radius is not None and args.radius <= 0:
         p.error("--radius must be positive")
     return args
+
+
+def replay_windows(args):
+    return json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))["windows"]
+
+
+def replay_inputs(args, window):
+    """The window's inputs and the speed at its start, from its drive-log CSV in the replay folder."""
+    log = (args.windows / f"{window['name']}.log.csv").read_text(encoding="utf-8")
+    return maneuvers.playback_inputs(log, window["start"], window["end"])
 
 
 def build_runs(args, configs):
@@ -70,6 +85,9 @@ def build_runs(args, configs):
         return maneuvers.top_speed(**common)
     if args.maneuver == "abuse":
         return maneuvers.abuse(only=args.only, **common)
+    if args.maneuver == "replay":
+        return [maneuvers.playback(w["name"], w["start"], w["end"], replay_inputs(args, w)[1], **common)
+                for w in replay_windows(args)]
     if args.maneuver == "playback":
         _, speed = maneuvers.playback_inputs(args.log.read_text(encoding="utf-8"), args.t_from, args.t_to)
         # The logger's files end in .log.csv, so the name is the part before the first dot.
@@ -110,6 +128,9 @@ def main(argv=None, backend_factory=make_backend, stdout=None):
         if args.maneuver == "playback":
             text, _ = maneuvers.playback_inputs(args.log.read_text(encoding="utf-8"), args.t_from, args.t_to)
             backend.upload(runs[0].params["playback"]["csv"], text)
+        if args.maneuver == "replay":
+            for run, w in zip(runs, replay_windows(args), strict=True):
+                backend.upload(run.params["playback"]["csv"], replay_inputs(args, w)[0])
         for run in runs:
             backend.prepare(args.level, args.model, args.config)
             sidecar = {
@@ -119,8 +140,9 @@ def main(argv=None, backend_factory=make_backend, stdout=None):
             try:
                 path = run_maneuver(backend, run.params, args.out, sidecar, timeout_s=args.timeout_s)
             except DriveError as err:
-                # An abuse run that breaks the car still has its JSON. Keep going and judge it with the others.
-                if args.maneuver != "abuse":
+                # An abuse run that breaks the car still has its JSON. Keep going and judge it with the others. A
+                # replay window that spins the car is a result too.
+                if args.maneuver not in ("abuse", "replay"):
                     raise
                 sys.stderr.write(f"python -m beamng.drive: {err}\n")
                 failed = True
