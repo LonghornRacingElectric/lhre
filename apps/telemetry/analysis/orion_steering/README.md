@@ -91,7 +91,9 @@ Results on 12/08/2026 at COTA:
 | 99 | GPS course rate (13.8 m GPS accuracy that day) | -125.5 deg | 4.13 | 12.6 deg |
 | 100 | GPS course rate | -125.1 deg | 4.66 | 6.8 deg |
 
-The residuals are in column degrees, on samples with grip. Full lock showed
+The residuals are in column degrees, on samples with grip. They cover every
+sample in range, so samples that the 40 deg trim dropped count against the
+fit. `Fit.n` counts only the samples that the fit kept. Full lock showed
 at about +/-122 column deg, symmetric about the zero.
 [`vehicle/vehicle.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/vehicle.yml)
 gives a ratio of 4.10 on centre (rack travel per turn and steering arm). The

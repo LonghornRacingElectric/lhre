@@ -162,6 +162,15 @@ class FitTest(unittest.TestCase):
         self.assertAlmostEqual(f.lag_s, 0.1, delta=0.03)
         self.assertGreater(f.within_20_deg, 0.99)
 
+    def test_fit_counts_the_samples_it_kept(self):
+        t, th, r, v = self.synth()
+        off = np.random.default_rng(8).random(len(t)) < 0.2
+        th = th + np.where(off, 60.0, 0.0)                 # outliers past the 40 deg trim
+        f = st.fit_reference(t, th, r, v)
+        self.assertAlmostEqual(f.theta0, 246.2, delta=0.5)
+        self.assertAlmostEqual(f.n / f.n_in_range, 0.8, delta=0.03)
+        self.assertAlmostEqual(f.within_20_deg, 0.8, delta=0.03)   # the dropped samples count against it
+
     def test_fit_needs_samples(self):
         t = np.arange(0, 5, DT)
         with self.assertRaises(ValueError):
