@@ -168,7 +168,7 @@ bazel coverage //boards/... //drivers/...  # then diff-cover (tools/coverage/REA
 
 Every check that gates a merge lives in one workflow,
 [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
-It runs on every PR, on every push to `main`, weekly,
+It runs on every PR, in the merge queue, on every push to `main`, weekly,
 and by hand. The
 other workflows do not gate merges: `docs.yml` publishes the site,
 `simulation.yml` and `simulation-next.yml` run scheduled simulation jobs,
@@ -188,7 +188,8 @@ input takes one language per job.
   dashboard.
   A change to the viewer's npm app alone runs only the viewer's job.
   `Format` always runs. To change which paths run what, edit `AREAS` in
-  `changes.py` and add a case to its test. Only the
+  `changes.py` and add a case to its test. In the merge queue, `Changes`
+  lists the files between the merge group and its parent commit. Only the
   events in `PATH_GATED_EVENTS` in `changes.py` can skip a job. Add a new
   `ci.yml` trigger there, with a test, before it skips anything.
 - `Lint` always runs: ruff for Python and shellcheck for scripts outside
@@ -200,19 +201,25 @@ input takes one language per job.
 - `All checks passed` is the only required check. It fails if any job failed or
   was cancelled, or if `Changes` failed. A job skips only when `Changes`
   says its paths are untouched. If `Changes` fails, every job runs.
-- There is no merge queue
-  ([ADR-041](docs/architecture/041-no-merge-queue.md)). The author merges a
-  PR by hand, when they choose.
-  - Merge with `gh pr merge <number> --squash` after `All checks passed`
-    is green. GitHub blocks the merge before that. Only admins can bypass it.
-  - `gh pr merge <number> --squash --auto` is optional. It merges the PR
-    when it is ready.
-  - A branch does not need to be up to date with `main`. Merge `main` in
-    only to fix a git conflict.
-  - The push run on `main` catches a break from two PRs that each passed
-    alone. If `main` goes red, fix it before you merge more.
-  - `ci.yml` still answers `merge_group` events, but no ruleset sends
-    them. Do not remove that trigger without a new ADR.
+- PRs to `main` merge through GitHub's merge queue
+  ([ADR-037](docs/architecture/037-merge-queue.md)). Do not watch CI and
+  then click merge.
+  - To queue a PR, run `gh pr merge <number> --squash --auto`, or click
+    **Merge when ready**. GitHub queues it when it has its approval and a
+    green `All checks passed`.
+  - The queue tests the PR on top of `main` and the PRs ahead of it.
+    `ci.yml` runs on the `merge_group` event, path-gated like a PR run.
+    When `All checks passed` succeeds there, GitHub squash-merges the PR.
+  - If `main` did not move since the PR's last passed run, the merge group
+    has the same files. The queue run then skips every area
+    ([ADR-041](docs/architecture/041-skip-repeated-queue-runs.md)).
+  - If the queue run fails, or reports nothing in 120 minutes, GitHub
+    removes the PR from the queue. Fix it, then queue it again.
+  - To leave the queue, click **Remove from queue** on the PR.
+  - An unapproved PR cannot enter the queue, even with a bypass. An admin
+    can merge it with `gh pr merge <number> --squash --admin`. That skips
+    the queue and its CI run. Use it only when a review is stalled or
+    `main` is broken.
 - To read a failure, open the run's summary page. `All checks passed`
   lists every job's result. A failed Bazel job lists each failed test with
   the end of its log.

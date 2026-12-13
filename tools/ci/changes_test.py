@@ -8,7 +8,7 @@ import re
 import unittest
 from unittest import mock
 
-from tools.ci import changes
+from tools.ci import changes, tested_tree
 
 try:
     from runfiles import Runfiles
@@ -204,6 +204,21 @@ class EventTest(unittest.TestCase):
             with self.subTest(event=event):
                 self.assertEqual(on(["autonomy/ros2/src/x.py"], event=event), ALL_AREAS)
 
+    def test_already_tested_queue_run_skips_every_area(self):
+        # tested_tree.py found a passed PR run of this exact tree.
+        for paths, everything in ((["autonomy/ros2/src/x.py"], False), (["vehicle/vehicle.yml"], True), ([], False)):
+            with self.subTest(paths=paths, everything=everything):
+                areas = changes.classify(paths, "merge_group", everything, already_tested=True)
+                self.assertEqual(set(areas), ALL_AREAS)
+                self.assertFalse(any(areas.values()))
+
+    def test_already_tested_is_only_for_queue_runs(self):
+        # A PR or push run is the run that a queue run reuses, so it never
+        # skips on this flag.
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                changes.classify(["autonomy/ros2/src/x.py"], event, already_tested=True)
+
     def test_schedule_with_a_list_still_leaves_four_post_out(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"], event="schedule"), ALL_AREAS - {"car"})
 
@@ -229,6 +244,43 @@ class WorkflowTest(unittest.TestCase):
 
     def test_changes_lists_files_for_exactly_the_path_gated_events(self):
         self.assertEqual(self.listed, changes.PATH_GATED_EVENTS)
+
+
+class TestedTreeWorkflowTest(unittest.TestCase):
+    """How ci.yml records PR trees and reuses them in the queue."""
+
+    def setUp(self):
+        self.changes = jobs(ci_yml())["changes"]
+
+    def step(self, name):
+        match = re.search(rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - |\Z)", self.changes, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match, name)
+        return match.group(1)
+
+    def test_only_pr_runs_record_their_tree(self):
+        record = self.step("Record the tree that this PR run tests")
+        self.assertIn("if: github.event_name == 'pull_request'", record)
+        self.assertIn("name: tested-tree-${{ steps.tree.outputs.tree }}", record)
+        self.assertIn(f"name: {tested_tree.ARTIFACT_PREFIX}", record)
+
+    def test_only_queue_runs_look_for_a_tested_tree(self):
+        look = self.step("Look for a passed PR run of this exact tree")
+        self.assertIn("if: github.event_name == 'merge_group'", look)
+        self.assertIn("run: python3 tools/ci/tested_tree.py", look)
+
+    def test_shortcut_steps_cannot_fail_changes(self):
+        # A failed Changes job runs everything and fails All checks passed.
+        for name in ("Find the tree this run tests", "Record the tree that this PR run tests", "Look for a passed PR run of this exact tree"):
+            with self.subTest(name=name):
+                self.assertIn("continue-on-error: true", self.step(name))
+
+    def test_classifier_skips_only_on_the_lookup(self):
+        check = self.step("Find the areas this change touches")
+        self.assertIn("ALREADY_TESTED: ${{ steps.tested.outputs.already_tested }}", check)
+        self.assertIn('[ "$ALREADY_TESTED" != true ] || everything=(--already-tested)', check)
+
+    def test_changes_can_list_artifacts(self):
+        self.assertRegex(self.changes, r"permissions:\n(?:      .*\n)*?      actions: read\n")
 
 
 class JobsTest(unittest.TestCase):
@@ -320,6 +372,14 @@ class MainTest(unittest.TestCase):
     def test_everything_flag(self):
         lines = self.run_main("", "--event", "push", "--everything")
         self.assertEqual(sorted(lines), sorted(f"{a}=true" for a in ALL_AREAS))
+
+    def test_already_tested_flag(self):
+        lines = self.run_main("autonomy/ros2/src/x.py\n", "--event", "merge_group", "--already-tested")
+        self.assertEqual(sorted(lines), sorted(f"{a}=false" for a in ALL_AREAS))
+
+    def test_already_tested_flag_refuses_other_events(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_main("autonomy/ros2/src/x.py\n", "--event", "pull_request", "--already-tested")
 
     def test_merge_group_prints_gated_lines(self):
         lines = self.run_main("autonomy/ros2/src/x.py\n", "--event", "merge_group")

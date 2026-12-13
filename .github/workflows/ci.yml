@@ -1,13 +1,13 @@
 name: CI
 
-# Every check runs from here: on PRs, on pushes to main, weekly and by
-# hand.
+# Every check runs from here: on PRs, in the merge queue, on pushes to main,
+# weekly and by hand.
 on:
   pull_request:
-  # No ruleset uses the merge queue now (docs/architecture/041-no-merge-queue.md).
-  # This trigger stays so that the queue can come back with a ruleset
-  # change only. Without it, a queued PR waits until its timeout
-  # (docs/architecture/037-merge-queue.md).
+  # The merge queue tests each queued PR on top of main and the PRs ahead
+  # of it, and merges it when All checks passed reports success there.
+  # Without this trigger nothing reports and the queue waits until its
+  # timeout (docs/architecture/037-merge-queue.md).
   merge_group:
     types: [checks_requested]
   push:
@@ -41,12 +41,21 @@ jobs:
   # as a push does between its before and after commits. Weekly and manual
   # runs, and pushes or queue runs too large to list, run everything, except
   # that the weekly run leaves FourPost to simulation.yml's full regeneration.
+  # A queue run whose exact tree passed a PR run skips every area
+  # (docs/architecture/041-skip-repeated-queue-runs.md).
   # If this job fails, every job runs and all-checks still fails. Which paths
   # gate which area is tools/ci/changes.py, tested by //tools/ci:changes_test.
   changes:
     name: Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      # A queue run lists artifacts to find a PR run of its exact tree.
+      actions: read
     outputs:
+      # The PR run that a queue run reused, if any (tools/ci/tested_tree.py).
+      tested_run: ${{ steps.tested.outputs.tested_run }}
       bazel: ${{ steps.check.outputs.bazel }}
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
@@ -98,12 +107,48 @@ jobs:
           RUNNER_TOKEN: ${{ steps.runner-token.outputs.token }}
         run: python3 tools/ci/hil/route.py || echo "autonomy_hil=false" >> "$GITHUB_OUTPUT"
 
+      # The tree of the commit this run tests. In a PR run, that commit is
+      # the PR merged into its base. A queue run with the same tree has the
+      # same files, ci.yml included, so a passed PR run already did its work.
+      - name: Find the tree this run tests
+        id: tree
+        continue-on-error: true
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/tested-tree.txt"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      # A failed upload only loses the shortcut, so it must not fail Changes.
+      - name: Record the tree that this PR run tests
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree.txt
+          retention-days: 7
+          overwrite: true
+
+      # Most queued PRs were tested on the main they merge into, so their
+      # queue run only repeats the PR run. tested_tree.py finds a passed PR
+      # run with this exact tree. Any doubt means the touched areas run.
+      - name: Look for a passed PR run of this exact tree
+        id: tested
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+          REPO_ID: ${{ github.repository_id }}
+        run: python3 tools/ci/tested_tree.py
+
       - name: Find the areas this change touches
         id: check
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          ALREADY_TESTED: ${{ steps.tested.outputs.already_tested }}
           PR: ${{ github.event.pull_request.number }}
           BEFORE: ${{ github.event.before }}
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
@@ -124,6 +169,7 @@ jobs:
               files=""
               everything=(--everything) ;;
           esac
+          [ "$ALREADY_TESTED" != true ] || everything=(--already-tested)
           python3 tools/ci/changes.py --event "$EVENT" "${everything[@]}" <<< "$files" | tee -a "$GITHUB_OUTPUT"
 
   format:
@@ -415,9 +461,10 @@ jobs:
         run: make smoke
 
       # A PR compares with its base branch. A queue run compares with the
-      # merge group's parent commit. A push to main compares with the commit
-      # before it. With no merge queue (ADR-041), two PRs can each pass and take
-      # the same bundle_id. The push run of the second one fails here.
+      # merge group's parent commit, which has every PR merged since this
+      # PR's own run. So a bundle_id that one of them took fails here, not
+      # on main. A push to main compares with the commit before it, because
+      # an admin merge skips the queue.
       - name: Check that a changed bundle member has a new bundle_id
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
         env:
@@ -1179,7 +1226,8 @@ jobs:
 
   # The only required check, so the ruleset names one check, not ten.
   # Jobs skip only on an untouched area, and run if Changes fails. It also
-  # reports on queue runs, which a merge queue would wait for.
+  # reports on queue runs, which the merge queue waits for. ADR-037 says how
+  # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
     needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
@@ -1193,7 +1241,11 @@ jobs:
       - name: Fail unless every job passed or skipped an untouched area
         env:
           NEEDS: ${{ toJSON(needs) }}
+          TESTED_RUN: ${{ needs.changes.outputs.tested_run }}
         run: |
+          if [ -n "$TESTED_RUN" ]; then
+            echo "This queue run has the exact files of PR run $TESTED_RUN, which passed, so it skipped every area." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           {
             echo "| Job | Result |"
             echo "|---|---|"

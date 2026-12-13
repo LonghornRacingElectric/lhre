@@ -33,9 +33,7 @@ contributor's workflow runs at all (Settings > Actions > General, "Require
 approval for all external contributors"). Read a fork PR's changes to
 `.github/` before approving its run.
 
-lhre has no merge queue now
-([ADR-041](../../../docs/architecture/041-no-merge-queue.md)). If it comes
-back, a merge queue run is different
+A merge queue run is different
 ([ADR-037](../../../docs/architecture/037-merge-queue.md)). It comes from a
 branch of this repo, and its PR has an approval, so it can run on hil. That
 includes a fork PR's code and its `ci.yml`. Review every file that CI

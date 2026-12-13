@@ -1,11 +1,25 @@
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 
-# CI's `Changes` job runs changes.py with the runner's python3, outside
-# Bazel; this library is only here so the test can import it.
+# CI's `Changes` job runs changes.py and tested_tree.py with the runner's
+# python3, outside Bazel; these libraries are only here so the tests can
+# import them.
 py_library(
     name = "changes",
     srcs = ["changes.py"],
     visibility = ["//visibility:private"],
+)
+
+py_library(
+    name = "tested_tree",
+    srcs = ["tested_tree.py"],
+    visibility = ["//visibility:private"],
+)
+
+py_test(
+    name = "tested_tree_test",
+    size = "small",
+    srcs = ["tested_tree_test.py"],
+    deps = [":tested_tree"],
 )
 
 py_test(
@@ -15,6 +29,7 @@ py_test(
     data = ["//.github/workflows:ci.yml"],
     deps = [
         ":changes",
+        ":tested_tree",
         "@lhre_pypi//bazel_runfiles",
     ],
 )

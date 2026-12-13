@@ -1,6 +1,6 @@
 # ADR-037: PRs merge through GitHub's merge queue
 
-- **Status:** Superseded by [ADR-041](041-no-merge-queue.md)
+- **Status:** Accepted
 - **Date:** 2026-12
 
 ## Context
