@@ -98,6 +98,25 @@ class ReviewShapeTest(unittest.TestCase):
         self.assertNotIn("pointer_dir", out[1])
 
 
+    def test_a_pointer_whose_tipped_cone_was_rejected_or_made_standing_is_standing(self):
+        pointer = {"id": 0, "e": 10.0, "n": 0.0, "shape": "pointer", "side": 1, "role": "boundary", "passes": 3,
+                   "pointer_dir": 1.0, "pointer_source": "separate tipped cone",
+                   "review_frame": {"lens_e": 0.0, "lens_n": 0.0}}
+        tipped = {"id": 1, "e": 10.3, "n": 0.0, "shape": "tipped", "side": 1, "passes": 3, "pointer_of": 0,
+                  "pointer_dir": 1.0}
+        for answer in ({"1": {"type": "not a cone", "checked": True}},
+                       {"1": {"type": "standing", "side": "left", "role": "boundary", "pointer_rel": "none",
+                              "checked": True}}):
+            out = build.apply_review([pointer, tipped], answer)
+            self.assertEqual(out[0]["shape"], "standing")
+            self.assertNotIn("pointer_dir", out[0])
+            self.assertNotIn("pointer_source", out[0])
+        # A direction that the reviewer gave keeps the cone a pointer.
+        reviewed = dict(pointer, pointer_source="review")
+        out = build.apply_review([reviewed, tipped], {"1": {"type": "not a cone", "checked": True}})
+        self.assertEqual((out[0]["shape"], out[0]["pointer_dir"]), ("pointer", 1.0))
+
+
 class ReviewPointerTest(unittest.TestCase):
     def test_an_unchanged_pointer_side_keeps_the_measured_direction(self):
         # The page shows the side nearest to the measured 30 deg. Sending it back unchanged must not round the

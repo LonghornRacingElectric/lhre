@@ -372,6 +372,7 @@ def check_review_build(cones, review):
 
 def apply_review(cones, review):
     """Apply the answers of the review page (review.json 'cones') to the cones. Returns the cones that stay."""
+    paired = {c["pointer_of"] for c in cones if c["shape"] == "tipped" and c.get("pointer_of") is not None}
     out = []
     for c in cones:
         r = review.get(str(c["id"]))
@@ -418,6 +419,15 @@ def apply_review(cones, review):
         j = c.get("pointer_of")
         if j is not None and (j not in kept or kept[j]["shape"] != "pointer"):
             out[i] = {k: v for k, v in c.items() if k not in ("pointer_of", "pointer_dir", "pointer_source")}
+    # A pointer that only the tipped cone beside it made a pointer is a standing cone again when the reviewer
+    # rejected that tipped cone or made it standing. A direction from the review keeps it a pointer.
+    still = {c["pointer_of"] for c in out if c["shape"] == "tipped" and c.get("pointer_of") is not None}
+    for i, c in enumerate(out):
+        if (c["shape"] == "pointer" and c.get("pointer_source") == "separate tipped cone"
+                and c["id"] in paired and c["id"] not in still):
+            c = {k: v for k, v in c.items() if k not in ("pointer_dir", "pointer_source")}
+            c["shape"] = "standing"
+            out[i] = c
     return out
 
 
