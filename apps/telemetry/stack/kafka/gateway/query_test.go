@@ -727,7 +727,18 @@ func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
 			defer close(done)
 			engine.streamHTTP(httptest.NewRecorder(), req)
 		}()
-		got := <-periods
+		var got time.Duration
+		select {
+		case got = <-periods:
+		case <-done:
+			// streamHTTP returned without asking newStreamTicker for a ticker.
+		case <-time.After(5 * time.Second):
+			// Only a failing run reaches this bound. A passing run asks for the
+			// ticker before its first query.
+			cancel()
+			<-done
+			t.Fatalf("%s stream did not ask newStreamTicker for a ticker", c.name)
+		}
 		cancel()
 		<-done
 		if got != c.want {
