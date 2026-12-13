@@ -9,7 +9,6 @@ channels, and the outputs. See README.md for the panel types.
 
 import argparse
 import datetime as dt
-import json
 import os
 import subprocess
 import sys
