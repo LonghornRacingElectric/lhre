@@ -89,8 +89,15 @@ REAR_TOE_BAR_RATE = 2354.0
 REAR_TOE_BAR_ARM = "ax1"
 # BobLib's clutch holds preload + fraction * |T_in| / 2, the game's LSD preload + lsdLockCoef * |T_in|.
 LSD_LOCK_SCALE = 0.5
-# 1 keeps the vehicle.yml preload. The isolation runs set it and LSD_LOCK_SCALE to 0 for an open differential.
+# 1 keeps the preload. The isolation runs set it and LSD_LOCK_SCALE to 0 for an open differential.
 LSD_PRELOAD_SCALE = 1.0
+# Orion's differential is a Drexler FS2017 adjustable clutch-pack LSD. These values replace the vehicle.yml preload
+# and lock fractions, which have no source. Vehicle modeling owns vehicle.yml, so the override lives here. The ramps
+# are in option 1: 40 deg on drive, 50 deg on coast and regen (Anshul Kanaparthi, 2026-12-13). Drexler's table gives
+# the locking value S = (T_high - T_low) / T_in: 0.60 at 40 deg, 0.42 at 50 deg. S is BobLib's lockingFraction. The
+# 16.5 N m preload is the 2026-12-08 value (Ava Barnhart), read as the breakaway torque of one wheel with the other
+# held. See the README, "Drexler differential". An empty dict uses vehicle.yml again.
+LSD_OVERRIDE = {"diff_T_preload": 16.5, "diff_lockFractionAccel": 0.60, "diff_lockFractionDecel": 0.42}
 USE_VCU_PEDAL = True
 PHYSICS_DT = 0.0005
 # The pivot points are light chassis nodes. Each hangs on its nearer pickup and PIVOT_MOUNTS carrier nodes. More
