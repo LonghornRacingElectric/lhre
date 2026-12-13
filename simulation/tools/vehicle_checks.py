@@ -339,15 +339,19 @@ def _check_actuation(c: _Checks, side: Mapping[str, Any], axle: str, architectur
     _keep(points, "actuation.rod_mount_m", c.point(actuation, "rod_mount_m", path))
     shock = c.section(actuation, "shock", path)
     if shock is not None:
-        c.keys(shock, f"{path}.shock", SHOCK_KEYS)
+        shock_path = f"{path}.shock"
+        c.keys(shock, shock_path, SHOCK_KEYS)
+        for key in ("spring_table", "free_length_m"):
+            if key not in shock:
+                c.add(_join(shock_path, key), "missing_key", "is missing.")
         try:
             resolve_damper_curve(shock)
         # TypeError: BobSim sorts unknown damper keys, which fails on a YAML
         # node mixing int and string keys. A missing dataset file or a broken
         # BobSim checkout is not a vehicle error, so it still raises.
         except (ValueError, TypeError) as error:
-            c.add(f"{path}.shock", "bobsim_rejects", f"BobSim cannot read this damper: {error}")
-        _keep(points, "actuation.shock.mount_m", c.point(shock, "mount_m", f"{path}.shock"))
+            c.add(shock_path, "bobsim_rejects", f"BobSim cannot read this damper: {error}")
+        _keep(points, "actuation.shock.mount_m", c.point(shock, "mount_m", shock_path))
     if architecture == "direct":
         _coincident(c, points, axle, "shock", "actuation.rod_mount_m", "actuation.shock.mount_m")
         return

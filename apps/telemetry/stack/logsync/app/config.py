@@ -35,7 +35,7 @@ def _str(name: str, default: str) -> str:
 class Config:
     # --- HTTP server ---
     host: str = _str("LOGSYNC_HOST", "0.0.0.0")
-    port: int = _int("LOGSYNC_PORT", 8090)
+    port: int = _int("LOGSYNC_PORT", 8095)
 
     # --- Pi access (rsync over SSH over Tailscale) ---
     # user@host of the car Pi. Tailscale IP keeps it reachable on cellular.
