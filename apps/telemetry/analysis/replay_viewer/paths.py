@@ -72,7 +72,11 @@ def gyro_heading(t_rate, yaw_rate, t, course_rad, sideslip_deg):
     known = np.isfinite(want)
     if not known.any():
         return np.asarray(course_rad, float)
-    return psi + np.interp(t, t[known], (want - psi)[known])
+    # While the car is stopped, the course comes from GPS noise, and its unwrap can gain whole turns. The offset
+    # from the gyro drifts slowly, so wrap it and unwrap it over the known samples. Then no turns are swept
+    # across the gap.
+    off = np.unwrap(np.angle(np.exp(1j * (want - psi)[known])))
+    return psi + np.interp(t, t[known], off)
 
 
 def _cumtrapz(v, t):

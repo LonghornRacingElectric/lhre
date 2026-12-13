@@ -98,7 +98,7 @@ const ROWS = [
 ];
 
 const S = {data: window.REPLAY_DATA || {}, name: null, w: null, t: 0, playing: false, rate: 1,
-           a: null, b: null, loop: false, shown: new Set(), dropped: {}, last: null, drag: null};
+           a: null, b: null, loop: false, shown: new Set(), dropped: {}, last: null, drag: null, dragged: false};
 const $ = (id) => document.getElementById(id);
 const realV = document.createElement("video");
 const gameV = document.createElement("video");
@@ -433,14 +433,15 @@ $("loop").onclick = () => { S.loop = !S.loop; $("loop").classList.toggle("on", S
 $("clearAB").onclick = () => { S.a = S.b = null; S.loop = false; $("loop").classList.remove("on"); draw(); };
 $("scrub").oninput = (e) => { const w = S.w; if (w) seek(tmin(w) + e.target.value / 1000 * (tmax(w) - tmin(w))); };
 function stripTime(ev) { const r = stripC.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1; return clampT(stripG.T((ev.clientX - r.left) * dpr)); }
-stripC.onmousedown = (ev) => { if (!stripG) return; S.drag = stripTime(ev); seek(S.drag); };
+stripC.onmousedown = (ev) => { if (!stripG) return; S.drag = stripTime(ev); S.dragged = false; seek(S.drag); };
 window.addEventListener("mousemove", (ev) => {
   if (S.drag == null) return;
   const t = stripTime(ev);
-  if (Math.abs(t - S.drag) > 0.05) { S.a = Math.min(S.drag, t); S.b = Math.max(S.drag, t); }
+  if (Math.abs(t - S.drag) > 0.05) { S.a = Math.min(S.drag, t); S.b = Math.max(S.drag, t); S.dragged = true; }
   seek(t);
 });
-window.addEventListener("mouseup", () => { if (S.drag != null && S.a != null) seek(S.a); S.drag = null; });
+// Only a drag that set a new segment ends at its start. A plain click stays at the clicked time.
+window.addEventListener("mouseup", () => { if (S.drag != null && S.dragged) seek(S.a); S.drag = null; });
 window.addEventListener("keydown", (ev) => {
   if (ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT" && ev.target.type !== "range") return;
   const step = (ev.shiftKey ? 10 : 1) / FPS;

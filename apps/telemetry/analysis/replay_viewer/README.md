@@ -94,7 +94,10 @@ holds the cursor time. The arrow keys step one frame.
    `sideslip_deg` in an older folder). Sideslip is heading minus course.
    Under 6 m/s the sideslip is unknown. There the integrated yaw rate
    fills the gap, with its offset taken linearly from the known samples
-   on each side, so the gyro bias does not build up.
+   on each side, so the gyro bias does not build up. While the car is
+   stopped, the GPS course follows noise and can gain whole turns. The
+   offset is unwrapped over the known samples, so the heading does not spin
+   across a stop.
 3. The GPS fixes are the path of the point that the GPS reports (the GPS
    point), not of the model's ref node. On 12/08/2026 that point was about
    0.56 m ahead of Orion's rear axle and 0.11 m left. It is the reference
