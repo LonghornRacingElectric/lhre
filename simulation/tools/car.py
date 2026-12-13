@@ -32,6 +32,8 @@ KEEP_IN_CACHE = "BuildBobLib"
 FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
+# Seconds that an interrupted target gets to stop before SIGKILL.
+STOP_GRACE_S = 30
 # The container runs git as root on files that the host or CI runner owns.
 SAFE_DIRECTORY = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
 
@@ -113,12 +115,36 @@ def run_target(target, vehicle, out):
         f"BOBSIM_VEHICLE={vehicle.resolve()}", f"BOBSIM_OUT={(out / CACHE).resolve()}",
     ]
     with (out / "target.log").open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        # make runs in its own process group, so a signal sent to car.py alone
+        # (a CI cancel, docker stop) can still stop the whole target.
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+        )
         assert process.stdout is not None
-        for line in process.stdout:
-            sys.stdout.write(line)
-            log.write(line)
-        return process.wait()
+        try:
+            for line in process.stdout:
+                sys.stdout.write(line)
+                log.write(line)
+            return process.wait()
+        except BaseException:
+            # Stop the target before main copies outputs and writes identity.json.
+            stop_group(process)
+            raise
+
+
+def stop_group(process, grace=STOP_GRACE_S):
+    """Stop the process group of process: SIGTERM, then SIGKILL for what is left."""
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=grace)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        pass
+    # make can exit before its children do, and a child can ignore SIGTERM.
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.wait()
 
 
 def copy_outputs(out):

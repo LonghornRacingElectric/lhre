@@ -432,6 +432,64 @@ def test_make_car_writes_a_failed_identity_after_an_interrupt(lhre):
     assert "make car was interrupted." in identity["failures"]
 
 
+def _session_processes(sid):
+    """Return the command lines of the live processes in session sid."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if os.getsid(int(entry.name)) != sid:
+                continue
+            stat = (entry / "stat").read_text(encoding="utf-8")
+            cmdline = (entry / "cmdline").read_bytes()
+        except (OSError, ProcessLookupError):
+            continue
+        if stat.rsplit(")", 1)[1].split()[0] == "Z":
+            continue
+        found.append(cmdline.replace(b"\0", b" ").decode(errors="replace").strip())
+    return found
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="needs /proc to find the processes")
+def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
+    # A CI cancel or docker stop signals car.py alone, not its process group.
+    started = _out(lhre, "hang") / ".bobsim" / "generated_results" / "started"
+    process = subprocess.Popen(
+        ["make", "car", "T=hang", f"COMPOSE={_compose(lhre)}"],
+        cwd=lhre / "simulation",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env={**os.environ, **GIT_ENV},
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while not started.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert started.exists(), "The fake target did not start."
+        car = [
+            int(entry.name)
+            for entry in Path("/proc").iterdir()
+            if entry.name.isdigit()
+            and (entry / "cmdline").read_bytes().split(b"\0")[1:2] == [b"tools/car.py"]
+            and os.getsid(int(entry.name)) == process.pid
+        ]
+        assert len(car) == 1, car
+        os.kill(car[0], signal.SIGTERM)
+        output, _ = process.communicate(timeout=60)
+        assert process.returncode != 0, output
+        identity = _identity(lhre, "hang")
+        assert "make car was interrupted." in identity["failures"]
+        assert not [cmd for cmd in _session_processes(process.pid) if "sleep 60" in cmd], output
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def test_make_car_refuses_a_bobsim_with_local_changes(lhre):
     bobsim = lhre / "simulation" / "bobsim"
     (bobsim / "README.md").write_text("local edit\n", encoding="utf-8")

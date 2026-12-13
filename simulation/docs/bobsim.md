@@ -86,6 +86,9 @@ in the container. It does these steps:
    the lhre commit and dirty state, the BobSim and BobLib commits, the
    vehicle and tire sha256, the image id, the target, its exit status and
    the sha256 of each output. It does this also after a failure or Ctrl+C.
+   On Ctrl+C, SIGTERM or SIGHUP, it stops the whole target first: SIGTERM,
+   then SIGKILL after 30 s. The target runs in its own process group, so a
+   signal sent to `car.py` alone (a CI cancel, `docker stop`) also stops it.
 
 The container writes the run folder as root, so `car.py` opens it to
 everyone at the end and `make clean` works from a Linux host.
