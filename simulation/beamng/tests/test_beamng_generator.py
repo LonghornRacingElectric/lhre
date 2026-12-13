@@ -254,8 +254,9 @@ def test_files_use_lf_line_endings(model):
 def test_whole_model_rings_below_the_stable_frequency(model, frame_model, chassis):
     # Light nodes beamed to each other ring above the node budget. At 3849 rad/s both variants exploded on
     # spawn. The model at d61b4e61 rang at 3539 rad/s and was stable.
+    from beamng.generator import statics
     m = model if chassis == "core" else frame_model
-    omega, _ = b.structure_frequency(m.nodes, m.beams)
+    omega, _ = b.structure_frequency(m.nodes, m.beams, bars=statics.torsion_bars(m))
     assert omega <= b.OMEGA_STRUCT * (1 + 1e-9)
 
 
@@ -264,6 +265,8 @@ def test_every_node_stays_inside_the_explicit_stability_budget(model, frame_mode
     # The steer stops carry no load inside the lock. test_an_engaged_steer_stop_keeps_the_model_stable covers them.
     m = model if chassis == "core" else frame_model
     load = b.node_spring_load(m.nodes, [x for x in m.beams if x.kind != "steerstop"])
+    for name, extra in b.torsion_loads(m.nodes, m.derived["kingpin_dampers"]).items():
+        load[name] += extra
     for name, node in m.nodes.items():
         assert load[name] <= node.mass * b.OMEGA_MAX ** 2 * (1 + 1e-9), name
 
@@ -926,11 +929,32 @@ def test_kingpin_dampers_damp_the_unloaded_front_steer_mode(model):
     assert damp / (2 * math.sqrt(k * inertia)) > 0.4
 
 
-def test_kingpin_dampers_are_damping_only_torsion_bars(doc):
+def test_kingpin_bars_damp_and_only_the_rear_toe_bars_have_a_spring(doc):
     rows = [(r, o) for r, o in _rows(doc["torsionbars"]) if o.get("name", "").startswith("kingpin_")]
     assert len(rows) == 4 * len(b.KINGPIN_ARMS)
-    for _, opts in rows:
-        assert opts["spring"] == 0 and opts["damp"] > 0
+    springs = {o["name"]: o["spring"] for _, o in rows if o["spring"] != 0}
+    assert springs == {f"kingpin_{b.REAR_TOE_BAR_ARM}_{c}": b.REAR_TOE_BAR_RATE for c in ("rl", "rr")}
+    assert all(o["damp"] > 0 for _, o in rows)
+
+
+def _rear_toe(model, loads, bars):
+    # The toe of the rear left axle line in deg, with the chassis held. Negative is toe-in.
+    from beamng.generator import statics, toe_alloc
+    g = toe_alloc._toe_functional(model.nodes, "rl")
+    u = statics.solve(model.nodes, model.beams, loads, set(model.derived["chassis_nodes"]), bars=bars)
+    return math.degrees(sum(float(np.dot(g[n], u[n])) for n in g))
+
+
+def test_rear_toe_bar_puts_the_toe_under_drive_inside_the_team_estimate(model):
+    # The team estimates 0.1 to 0.15 deg of rear toe per kN (see the README, "Rear toe compliance"). Inside the node
+    # budget the beams alone gave 0.35 deg/kN under drive and 0.42 deg/kN under side force at the contact patch.
+    from beamng.generator import statics, toe_alloc
+    bars = statics.torsion_bars(model)
+    assert len(bars) == 2
+    drive, side = toe_alloc.drive_loads(model.nodes, "rl"), toe_alloc.side_loads(model.nodes, "rl")
+    assert -0.15 <= _rear_toe(model, drive, bars) <= -0.10
+    assert abs(_rear_toe(model, side, bars)) < 0.2
+    assert abs(_rear_toe(model, drive, ())) > 0.3
 
 
 def test_shell_boxes_cover_the_bodywork(model):
@@ -1018,6 +1042,22 @@ def test_grip_is_a_tuning_variable(model, doc):
     assert json.loads(model.files[f"vehicles/{VEHICLE}/base.pc"])["vars"] == {}
 
 
+def test_rear_tires_slide_at_1_4_times_their_peak_friction_and_the_front_tires_do_not(model, doc):
+    # The ground's sliding friction (0.70 against 0.98 static) made a sliding rear tire lose up to 12% of its force,
+    # and the rear spun where the car held a slide. The rear wheel rows cancel that drop. The front rows keep it.
+    t = model.derived["tire"]["rear"]
+    assert t["slidingFrictionCoef"] == t["frictionCoef"]
+    want = f"$={float(jbeam_doc.clean(t['slidingFrictionCoef'] * 1.4))!r}*{jbeam_doc.GRIP_VARIABLE}"
+    assert b.REAR_SLIDING_FRICTION_SCALE == 1.4
+    rows = {r[0]: r[-1] for r in doc["pressureWheels"][1:] if isinstance(r, list)}
+    assert set(rows) == {"FL", "FR", "RL", "RR"}
+    for name, opts in rows.items():
+        if name.startswith("R"):
+            assert opts["slidingFrictionCoef"] == want
+        else:
+            assert "slidingFrictionCoef" not in opts
+
+
 def test_front_anti_roll_bar_scales_its_spring_from_the_tuning_menu_and_keeps_its_damping(model, doc):
     var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
     arb = var[jbeam_doc.FRONT_ARB_VARIABLE]
@@ -1052,10 +1092,10 @@ def test_drive_day_1208_config_has_the_25_percent_part_grip_and_its_damper_trim(
     pc = json.loads(model.files[f"{base}/{jbeam_doc.DRIVE_DAY_1208_CONFIG}.pc"])
     assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd25"],
                            jbeam_doc.GOPRO_SLOT: jbeam_doc.GOPRO_PART}
-    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: 0.5,
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: 0.45,
                                         jbeam_doc.DAMPER_VARIABLE: b.CFD25_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR},
                                        abs=1e-4)
-    assert b.DRIVE_DAY_1208_GRIP_SCALE == 0.5
+    assert b.DRIVE_DAY_1208_GRIP_SCALE == 0.45
     var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
     for name, value in pc["vars"].items():
         assert var[name]["min"] <= value <= var[name]["max"]

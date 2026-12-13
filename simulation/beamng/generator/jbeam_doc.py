@@ -163,7 +163,7 @@ def _torsionbars(derived):
                      clean({"spring": spring, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
                             "name": f"arb_{axle}"})])
     for d in derived["kingpin_dampers"]:
-        rows.append([*d["ids"], clean({"spring": 0, "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
+        rows.append([*d["ids"], clean({"spring": d["spring"], "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
                                        "name": f"kingpin_{d['ids'][3]}"})])
     return rows
 
@@ -267,10 +267,10 @@ FRONT_ARB_VARIABLE = "$lhr_arb_front"
 
 def _variables():
     return [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
-            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.5, 1.2, "Tire grip scale",
+            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.4, 1.2, "Tire grip scale",
              f"Scale on the tire friction. 100% is the raw TTC fit, the grip of the BobSim comparison. "
              f"{b.ROAD_GRIP_SCALE * 100:g}% is the team's road scale, which is unreviewed.",
-             {"minDis": 50, "maxDis": 120, "stepDis": 0.1}],
+             {"minDis": 40, "maxDis": 120, "stepDis": 0.1}],
             [FRONT_ARB_VARIABLE, "range", "", "Suspension", b.FRONT_ARB_SCALE, 1.0, 3.0, "Front anti-roll bar scale",
              "Scale on the front anti-roll bar's rate. 100% is the vehicle.yml bar. The bar's damping does not change.",
              {"minDis": 100, "maxDis": 300, "stepDis": 5}],
@@ -282,7 +282,9 @@ def _variables():
 
 def _wheels_section(car, derived):
     rows = [list(WHEEL_HEADER)]
-    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in wheel_options(derived).items()]
+    options = wheel_options(derived)
+    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in options.items()]
+    rear = {"slidingFrictionCoef": grip_expression(options["slidingFrictionCoef"] * b.REAR_SLIDING_FRICTION_SCALE)}
     brakes = _brake_torques(car, derived)
     for c, (axle, side) in CORNERS.items():
         # The brake torque reacts on the arm node and the axle nodes. The back node lies in the wheel's centre
@@ -290,7 +292,8 @@ def _wheels_section(car, derived):
         # kingpin and 59 mm inboard of the axle centre, the same couple twisted the upright about the kingpin.
         rows.append([WHEEL_NAMES[c], f"lhr_orion_hub_{c}", f"lhr_orion_tire_{c}", f"ax1_{c}", f"ax2_{c}", 9999,
                      f"{b.WHEEL_ARM_NODE[axle]}_{c}", 1 if side < 0 else -1,
-                     clean({"brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
+                     clean({**(rear if axle == "rear" else {}),
+                            "brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
                             "brakeSpring": b.AIR_BRAKE_SPRING,
                             "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}",
                             **(_drive_reaction(derived, c) if axle == "rear" else {})})])
@@ -444,7 +447,7 @@ GOPRO_GROUP = f"{VEHICLE}_body"
 # whether it slides and catches as the real car did on 12/08.
 REALISTIC_CONFIG = "realistic"
 REALISTIC_CONFIG_NAME = "Realistic (team CFD aero, road grip)"
-# The best match of the 12/08 session 93 replay: the aero part 25% of the way to the team CFD balance, grip 0.5 and the
+# The best match of the 12/08 session 93 replay: the aero part 25% of the way to the team CFD balance, grip 0.45 and the
 # damper trim for that part, with the team's GoPro. The 25% part may stand in for an error elsewhere in the model, not
 # for the real balance. See the README, "Session 93 on 2026-12-08".
 DRIVE_DAY_1208_CONFIG = "drive_day_1208"
@@ -669,7 +672,8 @@ def files(car, doc, derived):
         f"{base}/info_{DRIVE_DAY_1208_CONFIG}.json": json.dumps({
             "Configuration": DRIVE_DAY_1208_CONFIG_NAME, "Config Type": "Factory",
             "Description": "The best match of the 12/08 drive-day replay: aero 25% of the way to the team CFD balance "
-                           "(10% front), a grip scale of 0.5, the damper trim for that balance and the team's GoPro. "
+                           f"(10% front), a grip scale of {b.DRIVE_DAY_1208_GRIP_SCALE:g}, the damper trim for that balance "
+                           "and the team's GoPro. "
                            "The 25% balance may stand in for an error elsewhere in the model, such as the tire or the "
                            "LSD, not for the real aero balance.",
         }, indent=2) + "\n",
