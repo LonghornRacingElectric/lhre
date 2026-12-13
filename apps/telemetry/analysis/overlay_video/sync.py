@@ -99,6 +99,10 @@ def xcorr_lag(ta, a, tb, b, lags, window=None):
         ok = np.isfinite(y)
         corrs.append(np.corrcoef(x[ok], y[ok])[0, 1] if ok.sum() > 10 else np.nan)
     corrs = np.array(corrs)
+    if not np.isfinite(corrs).any():
+        # Nothing overlaps (a window outside the data, or no GPS lock). The NaN
+        # peak fails the check, so the sync reports a failure, not a crash.
+        return float(lags[len(lags) // 2]), float("nan"), corrs
     k = int(np.nanargmax(corrs))
     return float(lags[k]), float(corrs[k]), corrs
 
@@ -190,8 +194,8 @@ def load_sync(path):
     with open(path) as f:
         res = json.load(f)
     if not res.get("ok", False):
-        failed = [k for k, v in res.get("checks", {}).items() if not v[1]]
-        raise SyncFailed(f"{path}: the sync checks failed ({', '.join(failed) or 'no ok key'}). Run the sync "
+        failed = [k for k, v in res.get("checks", {}).items() if not v[1]] or [res.get("error", "no ok key")]
+        raise SyncFailed(f"{path}: the sync checks failed ({', '.join(failed)}). Run the sync "
                          "again with a better --window, or give the clip time by hand")
     return float(res["clip_t0_logger_s"]), float(res.get("yaw_sign", 1.0))
 
@@ -206,12 +210,17 @@ def main(argv=None):
     p.add_argument("--search", type=float, default=3.0, help="coarse search +/- s (default: %(default)s)")
     a = p.parse_args(argv)
     gp = dict(np.load(a.gopro_npz))
-    res = sync(gp, load_export(a.telemetry_csv), a.search, window=a.window)
+    try:
+        res = sync(gp, load_export(a.telemetry_csv), a.search, window=a.window)
+    except ValueError as e:
+        # Write the failure, so that an older sync.json at --out cannot pass for this run.
+        res = {"ok": False, "error": str(e), "checks": {}}
     with open(a.out, "w") as f:
         json.dump(res, f, indent=1)
     print(json.dumps(res, indent=1))
     if not res["ok"]:
-        print("sync checks FAILED: see 'checks'. Narrow --window to the driving, or widen --search.", file=sys.stderr)
+        why = res.get("error", "see 'checks'")
+        print(f"sync FAILED: {why}. Narrow --window to the driving, or widen --search.", file=sys.stderr)
         return 1
     return 0
 
