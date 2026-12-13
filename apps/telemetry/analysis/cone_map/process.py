@@ -22,7 +22,8 @@ from cone_map import camera as cam
 from cone_map import detect, pose, register
 from overlay_video import stabilize
 from overlay_video.export import load_export
-from overlay_video.sync import enu, vertical_rate
+from overlay_video.gopro import gps5_locked
+from overlay_video.sync import SyncFailed, enu, load_sync, vertical_rate
 
 FPS = 60000 / 1001
 WORK_SIZE = (1352, 760)
@@ -36,10 +37,16 @@ MIN_PX_H = 6
 MIN_NOSE_SCORE = 0.5
 
 
+def gps5_speed(gp, t):
+    """GoPro GPS speed (m/s) at clip times t. NaN before GPS lock, where the GoPro logs zero speed."""
+    lk = gps5_locked(gp)
+    return np.interp(t, gp["GPS5_t"][lk], gp["GPS5"][lk, 3], left=np.nan, right=np.nan)
+
+
 def parked_up(gp):
     """The up direction in GoPro body axes: the mean GRAV vector while the GoPro GPS speed is below 0.3 m/s."""
     g, tg = gp["GRAV"], gp["GRAV_t"]
-    v = np.interp(tg, gp["GPS5_t"], gp["GPS5"][:, 3])
+    v = gps5_speed(gp, tg)
     sel = v < PARKED_SPEED_MPS
     if sel.sum() < 60:
         raise ValueError("fewer than 60 parked GRAV samples: give --up")
@@ -51,7 +58,7 @@ def parked_time(gp, before_s, min_s=2.0):
     """The clip time of the last parked moment before before_s (GPS5 speed under 0.3 m/s, IORI under 0.3 deg)."""
     t = gp["IORI_t"]
     ang = np.degrees(2 * np.arcsin(np.clip(np.linalg.norm(gp["IORI"][:, 1:], axis=1), 0, 1)))
-    v = np.interp(t, gp["GPS5_t"], gp["GPS5"][:, 3])
+    v = gps5_speed(gp, t)
     ok = (v < PARKED_SPEED_MPS) & (ang < 0.3)
     n = max(1, int(round(min_s / np.median(np.diff(t)))))
     steady = np.convolve(ok.astype(float), np.ones(n) / n, "same") > 0.999     # parked for min_s around the sample
@@ -64,10 +71,14 @@ def parked_time(gp, before_s, min_s=2.0):
 
 
 def car_track(export, t0, origin, gp=None, gopro_lag_s=0.0):
-    """GPS antenna track on the clip clock: (t, e, n). With gp, the GoPro GPS5 track instead of the car's."""
+    """Track of the GPS point on the clip clock: (t, e, n). With gp, the GoPro GPS5 track instead of the car's.
+
+    GPS5 samples from before GPS lock hold an old position, so they are left out.
+    """
     if gp is not None:
-        t = gp["GPS5_t"] - gopro_lag_s
-        e, n = enu(gp["GPS5"][:, 0], gp["GPS5"][:, 1], *origin)
+        lk = gps5_locked(gp)
+        t = gp["GPS5_t"][lk] - gopro_lag_s
+        e, n = enu(gp["GPS5"][lk, 0], gp["GPS5"][lk, 1], *origin)
         return t, e, n
     fix = export["gps_fix_time_s"]
     ok = np.isfinite(fix) & np.isfinite(export["lat"]) & np.isfinite(export["lon"])
@@ -160,17 +171,28 @@ def sightings(rgb, iori, camera, car_pose, shift=(0.0, 0.0), polygon=CAR_POLYGON
     return {k: np.asarray(v, float)[keep] for k, v in out.items()}
 
 
+def read_sync(path, allow_failed=False):
+    """(clip_t0_logger_s, yaw_sign) from a sync JSON. A sync whose checks failed needs allow_failed."""
+    try:
+        return load_sync(path)
+    except SyncFailed as e:
+        if not allow_failed:
+            raise SystemExit(f"{e} (or --allow-failed-sync)") from None
+        print(f"warning: {e}. Used anyway (--allow-failed-sync).", file=sys.stderr)
+    with open(path, encoding="utf-8") as f:
+        sync = json.load(f)
+    return float(sync["clip_t0_logger_s"]), float(sync.get("yaw_sign", 1.0))
+
+
 def run(a):
     gp = dict(np.load(a.gopro))
     export = load_export(a.export)
-    with open(a.sync, encoding="utf-8") as f:
-        sync = json.load(f)
-    t0 = float(sync["clip_t0_logger_s"])
+    t0, yaw_sign = read_sync(a.sync, a.allow_failed_sync)
     origin = tuple(a.origin)
     up = np.asarray(a.up, float) if a.up else parked_up(gp)
     camera = cam.Camera(up_cam=up, size=WORK_SIZE, yaw_deg=a.yaw_deg, focal_px=a.focal_px)
     tt, te, tn = car_track(export, t0, origin, gp if a.gps == "gopro" else None, a.gopro_lag_s)
-    rate = float(sync.get("yaw_sign", 1.0)) * vertical_rate(gp["GYRO"], gp["ACCL"])
+    rate = yaw_sign * vertical_rate(gp["GYRO"], gp["ACCL"])
     heading, heading_w = pose.fused_heading(gp["GYRO_t"], rate, tt, te, tn)
     t_ref = a.ref_time if a.ref_time is not None else parked_time(gp, a.window[0])
     t_r, rgb_r = next(frames(a.mp4, t_ref, t_ref + 0.2, 1, WORK_SIZE))
@@ -214,6 +236,8 @@ def main(argv=None):
     p.add_argument("--gopro", required=True, help="gopro.npz of overlay_video.gopro, with IORI and GRAV")
     p.add_argument("--export", required=True, help="the overlay_video export CSV of the drive day")
     p.add_argument("--sync", required=True, help="overlay_video sync.json of the clip")
+    p.add_argument("--allow-failed-sync", action="store_true",
+                   help="use a sync whose checks failed, with a warning (see README.md)")
     p.add_argument("--window", nargs=2, type=float, required=True, metavar=("START", "END"), help="clip times, s")
     p.add_argument("--origin", nargs=2, type=float, required=True, metavar=("LAT", "LON"),
                    help="the ground origin. Use the course origin, so that all clips share one frame")

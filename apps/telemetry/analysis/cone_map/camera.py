@@ -23,11 +23,11 @@ import numpy as np
 # The roll hoop GoPro on Orion, from the BeamNG PnP fit of the parked 12/08/2026 frame (simulation/beamng README,
 # "Roll hoop and chase cameras"): lens position in the car frame, in m.
 LENS_XYZ_M = (-1.012, 0.035, 1.208)
-# The car's GPS antenna on 12/08/2026: 0.56 m ahead of the rear axle (x = -1.549 m) and 0.11 m left, from the
-# motor against GPS speed fit in orion_steering (README, "Antenna position"). The team reports it on the main
-# roll hoop support brace, about 0.1 m left, and the frame CAD (GLB) puts the main hoop at x = -1.04 m. The
-# speed fit ruled out a puck by the dash in the GoPro video. The first value, (-1.2, 0.1), came from the
-# telemetry GG config.
+# The point that the car's GPS reported on 12/08/2026: 0.56 m ahead of the rear axle (x = -1.549 m) and 0.11 m
+# left, from the motor against GPS speed fit in orion_steering (README, "GPS reference point"). It is the
+# reference point that the LocusLock receiver reports. The antenna itself was the puck by the dash, at about
+# (-0.04, 0.17). The first value, (-1.2, 0.1), came from the telemetry GG config. "Antenna" in this package
+# means this GPS point.
 ANTENNA_XY_M = (-0.99, 0.11)
 # The GoPro's own GPS (GPS5) is in the camera body, at the lens.
 GOPRO_GPS_XY_M = LENS_XYZ_M[:2]

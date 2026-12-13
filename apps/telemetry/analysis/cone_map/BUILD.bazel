@@ -55,6 +55,7 @@ py_library(
     "course_test",
     "detect_test",
     "pose_test",
+    "process_test",
     "refine_test",
     "register_test",
 ]]

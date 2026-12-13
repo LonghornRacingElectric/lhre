@@ -31,11 +31,11 @@ parts) and 101 (afternoon), about 22 laps in all. Day 99 uses the GoPro GPS.
   pose correction, and to 0.92 m with the GPS pose alone. The sessions agree
   to 0.10 m median after the correction. The absolute error has no check: no
   survey exists. It is at least the mean GPS error.
-- The first map used the antenna at (-1.2, 0.1) m. It had 181 cones (137
+- The first map used the GPS point at (-1.2, 0.1) m. It had 181 cones (137
   high, 16 medium, 28 low), and its passes agreed to 0.16 m after the
   correction. The cones of this map are 0.10 m median (0.23 m for 90 %) from
   the high-confidence cones of the first map.
-- A comparison build (out_ant) put the antenna at a puck by the dash,
+- A comparison build (out_ant) put the GPS point at the antenna by the dash,
   (-0.04, 0.17) m. It moved the cones by 0.88 m median and made the passes
   agree worse: 0.20 m after the correction and 1.05 m with the GPS pose.
 - The old inferred file has 203 cones in even pairs. The real course had
@@ -53,12 +53,17 @@ PyYAML and Pillow, and with `ffmpeg` on `PATH`. Steps 1 to 3 are the
 | 1. Export the drive day | `python -m overlay_video.export sql --day 100`, then `psql --csv` | `day100.csv` |
 | 2. Read the GoPro metadata | `python -m overlay_video.gopro GX020169.MP4 --out work/GX020169` | `gopro.npz` with IORI and GRAV |
 | 3. Sync | `python -m overlay_video.sync work/GX020169/gopro.npz day100.csv --out work/GX020169/sync.json --window 204 411` | `clip_t0_logger_s` |
-| 4. Find the cones | `python -m cone_map.process GX020169.MP4 --gopro ... --export day100.csv --sync ... --window 200 415 --origin 30.1391189 -97.6345131 --out work/d100.det.npz` | Sightings, track and heading |
+| 4. Find the cones | `python -m cone_map.process GX020169.MP4 --gopro ... --export day100.csv --sync ... --allow-failed-sync --window 200 415 --origin 30.1391189 -97.6345131 --out work/d100.det.npz` | Sightings, track and heading |
 | 5. Join the clips | `python -m cone_map.build --session d100=work/d100.det.npz --session d99=work/d99.det.npz:gopro --old-course cota_lot_e_2026_12_08.yaml --out out` | `cones.json`, the course YAML |
 | 6. Review | `python -m cone_map.review --build out --session d100=GX020169.MP4,work/d100.det.npz,work/GX020169/gopro.npz --out out/review` | `out/review/index.html` |
 | 7. Apply the review | `python -m cone_map.build --review review.json --old-course ... --out out` | The reviewed course YAML |
 
 - Give `--origin` the course origin, so that all clips share one frame.
+- `process` refuses a `sync.json` whose checks failed, unless you give
+  `--allow-failed-sync`. Two of the three clips needed it. GX020169's GoPro
+  track was 3.43 m RMS from the car's track (limit 3 m). GX010170's yaw
+  correlation was 0.827 (limit 0.85). Their speed correlations were 0.998
+  and 0.997.
 - Give `:gopro` and `process --gps gopro` for a session whose car GPS was
   poor (day 99 had 13 m sigma). The build moves such a session onto the
   cones of the sessions with good GPS.
@@ -87,17 +92,18 @@ PyYAML and Pillow, and with `ffmpeg` on `PATH`. Steps 1 to 3 are the
 4. **Camera.** [`camera.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/cone_map/camera.py)
    holds the mount. The up direction comes from the GoPro GRAV vector while
    parked. The lens is at (-1.012, 0.035, 1.208) m from the front-axle centre
-   on the ground (the BeamNG PnP fit). The car's GPS antenna is at
-   (-0.99, 0.11) m: 0.56 m ahead of the rear axle and 0.11 m left. The motor
-   against GPS speed fit in
-   [orion_steering](../orion_steering/README.md) gives that position. The
-   team reports the antenna on the main roll hoop support brace, about
-   0.1 m left. The frame CAD (GLB) puts the main hoop at x = -1.04 m. The
-   first value, (-1.2, 0.1) m, came from the telemetry GG config. A session
-   on the GoPro GPS (`:gopro`) uses the lens position for its antenna. The
-   focal length is 1550 px at 2704 px width.
+   on the ground (the BeamNG PnP fit). The car's GPS reports a point (the
+   GPS point) at (-0.99, 0.11) m: 0.56 m ahead of the rear axle and 0.11 m
+   left. The motor against GPS speed fit in
+   [orion_steering](../orion_steering/README.md) gives that position. It is
+   the reference point that the LocusLock receiver reports, not the antenna
+   by the dash. The code calls it the antenna (`ANTENNA_XY_M`). The first
+   value, (-1.2, 0.1) m, came from the telemetry GG config. A session on the
+   GoPro GPS (`:gopro`) uses the lens position as its GPS point, and leaves
+   out GPS5 samples from before GPS lock. The focal length is 1550 px at
+   2704 px width.
 5. **Pose.** [`pose.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/cone_map/pose.py)
-   takes the antenna's GPS track and a heading from the GoPro gyro. A slow
+   takes the GPS track of the GPS point and a heading from the GoPro gyro. A slow
    offset ties the heading to the GPS course on calm samples, so a slide does
    not turn the heading with the course.
 6. **Ground.** The base ray meets the plane that the car stands on. The
@@ -245,12 +251,12 @@ position only. For the real course it needs:
   not record. Nose registration takes it out.
 - **The red ground paint.** Its edges pass the orange threshold. Without
   `paint_like`, each painted line makes a row of false tipped cones.
-- **The antenna position comes from the speed fit.** An error moves every
+- **The GPS point comes from the speed fit.** An error moves every
   cone along the car's heading. In turns it also smears the cone. The speed
   fit's 95 % interval on x is wide: -2.09 m to -0.63 m. The cone sightings
   alone do not pin x either:
   1. With yaw and time offset refitted, the sightings of each session are
-     sharpest with the antenna at x = -0.8 m to 0 m. At -1.2 m they are 3 %
+     sharpest with the GPS point at x = -0.8 m to 0 m. At -1.2 m they are 3 %
      to 9 % less sharp.
   2. The pass spread with the GPS pose is 0.93 m at x = -1.2 m, 0.92 m at
      -0.99 m and 1.05 m at -0.04 m.
@@ -267,8 +273,10 @@ bazel test //apps/telemetry/analysis/cone_map:all
 ```
 
 The tests are hermetic: no video, telemetry or ffmpeg. They cover the
-projection and its inverse, the antenna for each GPS source and the split
-that a wrong antenna gives a cone seen both ways, the cone detector and the paint rule on drawn
+projection and its inverse, the GPS point for each GPS source and the split
+that a wrong GPS point gives a cone seen both ways, the GoPro track and speed
+without the samples from before GPS lock, the refusal of a failed sync, the
+cone detector and the paint rule on drawn
 images, the nose registration, the clustering of close cones, the shape,
 side and role rules, the fit on a synthetic drive with a known pitch, yaw or
 height error, the pose correction on synthetic laps with a GPS jump, the
