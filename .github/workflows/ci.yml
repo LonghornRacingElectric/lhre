@@ -480,7 +480,12 @@ jobs:
           elif [ "$GITHUB_REF" = refs/heads/main ]; then
             # main blocks force-pushes, so the commit before a push exists.
             # Another branch can lose it to a force-push, and the fetch fails.
-            git fetch --no-tags --depth=1 origin "$PUSH_BEFORE"
+            # An admin can still force-push main. The PR run already checked
+            # the bundle, so a lost commit gives a warning, not a red main.
+            if ! git fetch --no-tags --depth=1 origin "$PUSH_BEFORE"; then
+              echo "::warning::Cannot fetch $PUSH_BEFORE, the commit before this push. The bundle check is skipped."
+              exit 0
+            fi
             make check-vehicle BASE="$PUSH_BEFORE"
           fi
 

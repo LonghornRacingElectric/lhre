@@ -243,7 +243,7 @@ def _check_vehicle_branches(run):
     branch = re.search(
         r'if \[ "\$GITHUB_EVENT_NAME" = pull_request \]; then\n(.*?)\n\s*'
         r'elif \[ "\$GITHUB_EVENT_NAME" = merge_group \]; then\n(.*?)\n\s*'
-        r'elif \[ "\$GITHUB_REF" = refs/heads/main \]; then\n(.*?)\n\s*fi',
+        r'elif \[ "\$GITHUB_REF" = refs/heads/main \]; then\n(.*)\n\s*fi\s*\Z',
         run,
         re.S,
     )
@@ -267,9 +267,10 @@ def test_merge_queue_checks_bundle_immutability_against_the_merge_group_parent(f
 
 
 def test_pushes_check_bundle_immutability_against_the_commit_before(fast_job):
-    # With no merge queue (ADR-041), two PRs can each pass and take the same
-    # bundle_id. The push run of the second one must fail on main. Only main
-    # blocks force-pushes, so only there does the commit before a push exist.
+    # An admin merge skips the merge queue, so two PRs can each pass and take
+    # the same bundle_id. The push run of the second one must fail on main.
+    # Only main blocks force-pushes, so only there does the commit before a
+    # push exist. If an admin force-push loses it, the step warns and skips.
     step = _check_vehicle_step(fast_job)
     assert "github.event_name == 'push'" in str(step.get("if", "")), "Pushes skip the bundle check."
     assert step.get("env", {}).get("PUSH_BEFORE") == "${{ github.event.before }}"
@@ -279,6 +280,10 @@ def test_pushes_check_bundle_immutability_against_the_commit_before(fast_job):
     fetch = re.search(r'\bgit fetch\b[^\n]*"\$PUSH_BEFORE"', push)
     assert fetch and fetch.start() < check.start(), "The step must fetch the commit before the push first."
     assert "GITHUB_BASE_REF" not in push and "QUEUE_BASE" not in push
+    lost = re.search(r'if ! git fetch\b[^\n]*"\$PUSH_BEFORE"; then\n(.*?)\n\s*fi', push, re.S)
+    assert lost and "::warning::" in lost.group(1) and "exit 0" in lost.group(1), (
+        "A lost commit before the push must give a warning, not fail main."
+    )
 
 
 def test_make_car_and_the_acceptance_have_targets():
