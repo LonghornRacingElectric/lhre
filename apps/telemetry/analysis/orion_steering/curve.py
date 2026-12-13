@@ -232,6 +232,9 @@ def fit_model(hand, wheel, weights, lash=LASH_GRID, ratio=RATIO_GRID, lock=LOCK_
         i, j = np.unravel_index(np.argmin(err), err.shape)
         if err[i, j] < best[0]:
             best = (float(err[i, j]), (float(la), float(ratio[i]), float(lock[j])))
+    if best[1] is None:
+        # A NaN bin or weight makes every error NaN, so no cell wins.
+        raise ValueError("fit_model got no finite error: a bin or a weight is not finite")
     return best[1]
 
 

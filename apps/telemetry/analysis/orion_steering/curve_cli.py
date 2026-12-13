@@ -207,7 +207,7 @@ def gps_samples(export, origin=(30.1391189, -97.6345131), half_s=0.4, max_sigma_
 
 
 def fit_side(hand, wheel, weights):
-    """curve.fit_model, or None with too few bins (for example, no right turns, or a short clip set)."""
+    """curve.fit_model, or None when it cannot fit: too few bins (no right turns, a short clip set) or a NaN bin."""
     try:
         return curve.fit_model(hand, wheel, weights)
     except ValueError:
@@ -337,7 +337,7 @@ def main(argv=None):
     m = result["gyro"]["model"]
     for side in ("both", "left", "right"):
         if m[side] is None:
-            print(f"{side}: too few bins for a fit")
+            print(f"{side}: no fit (fewer than 3 bins, or a bin that is not finite)")
             continue
         ci = (result["gyro"]["model_95ci"] or {}).get(side)
         extra = (f" (95 %: lash {ci['lash_deg'][0]}-{ci['lash_deg'][2]}, ratio {ci['ratio'][0]}-"

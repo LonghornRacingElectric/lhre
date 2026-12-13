@@ -122,6 +122,13 @@ class CurveTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 curve.fit_model(np.linspace(20, 100, n), np.linspace(4, 20, n), np.ones(n))
 
+    def test_fit_model_refuses_a_nan_bin(self):
+        h = np.linspace(20, 100, 9)
+        y = curve.model(h, 3.0, 4.5, 23.0)
+        y[4] = np.nan
+        with self.assertRaises(ValueError):
+            curve.fit_model(h, y, np.ones(len(h)))
+
     def test_orion_curve_by_side(self):
         self.assertAlmostEqual(float(curve.orion_wheel_angle(120.8)), curve.ORION_CURVE["left"][2], places=6)
         self.assertAlmostEqual(float(curve.orion_wheel_angle(-120.8)), -curve.ORION_CURVE["right"][2], places=6)
