@@ -167,6 +167,24 @@ class FitTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             st.fit_reference(t, np.full(len(t), 246.0), np.zeros(len(t)), np.zeros(len(t)))
 
+    def test_fit_needs_spread_in_speed_and_yaw_rate(self):
+        # One constant circle gives one equation for three unknowns. lstsq would
+        # return its minimum-norm answer (theta0 about 6 deg) as the zero.
+        t = np.arange(12) * DT
+        theta = 246.2 + 4.7 * st.SENSOR_TURN_DEG / 360 * (
+            np.degrees(np.arctan(st.ORION_WHEELBASE_M * 0.5 / 10)) + 2.0 / 9.81 * 10 * 0.5)
+        with self.assertRaises(ValueError):
+            st.fit_reference(t, np.full(12, theta), np.full(12, 0.5), np.full(12, 10.0), lags_s=[0.0])
+
+    def test_fit_rejects_a_lag_that_trims_every_sample(self):
+        # The first fit leaves every residual at +/-100 deg, so the 40 deg trim
+        # keeps nothing. That lag must not give a zero.
+        v, r = np.meshgrid([8.0, 12.0], [-0.5, 0.0, 0.5])
+        v, r = np.repeat(v.ravel(), 2), np.repeat(r.ravel(), 2)
+        theta = np.tile([150.0, 350.0], 6)
+        with self.assertRaises(ValueError):
+            st.fit_reference(np.arange(12) * DT, theta, r, v, lags_s=[0.0])
+
 
 class CliTest(unittest.TestCase):
     def test_round_trip_with_fit(self):
@@ -190,6 +208,46 @@ class CliTest(unittest.TestCase):
         got = np.array([float(rows[i]["theta_deg"]) for i in ok])
         np.testing.assert_allclose(got, th[ok], atol=TOL)
         self.assertTrue(all(rows[i]["status"] == "clamp" for i in range(len(rows)) if logged[i] == st.CLAMP_LOGGED))
+
+    def test_without_fit_the_column_angle_uses_the_zero(self):
+        t, th = drive_trace(seed=4, seconds=30.0)
+        logged = clamp_at_electrical_zero(th, st.logged_from_theta(th))
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            src = os.path.join(d, "in.csv")
+            with open(src, "w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["time_ms", "steer_col_angle"])
+                for row in zip(t * 1000, logged, strict=True):
+                    w.writerow([f"{x:.6f}" for x in row])
+            for args, theta0 in (([], st.ORION_THETA0_DEG), (["--theta0", "240"], 240.0)):
+                dst = os.path.join(d, "out.csv")
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main([src, dst, *args]), 0)
+                with open(dst, newline="") as f:
+                    rows = list(csv.DictReader(f))
+                ok = [i for i, row in enumerate(rows) if row["status"] == "ok"]
+                got = np.array([float(rows[i]["column_deg"]) for i in ok])
+                want = (th[ok] - theta0) * 360 / st.SENSOR_TURN_DEG
+                self.assertTrue((want > 30).any() and (want < -30).any())
+                np.testing.assert_allclose(got, want, atol=0.01)
+
+    def test_column_angle_sign_and_scale(self):
+        quarter = st.SENSOR_TURN_DEG / 4
+        np.testing.assert_allclose(st.column_angle([246.2 + quarter, 246.2 - quarter / 2, 246.2], 246.2),
+                                   [90.0, -45.0, 0.0])
+
+    def test_blank_time_is_an_error(self):
+        # A blank time sorts last and cuts the clean samples off from the end,
+        # so the unwrap would call them all glitches and still exit 0.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            src = os.path.join(d, "in.csv")
+            with open(src, "w") as f:
+                f.write("time_ms,steer_col_angle\n")
+                f.writelines(f"{50 * i},-125.0\n" for i in range(6))
+                f.writelines(",-125.0\n" for _ in range(6))
+            with self.assertRaises(SystemExit) as e:
+                cli.main([src, os.path.join(d, "out.csv")])
+            self.assertIn("line 8", str(e.exception))
 
     def test_missing_column_is_an_error(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:

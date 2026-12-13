@@ -221,14 +221,21 @@ def fit_reference(t_s, theta, yaw_rate_rad_s, speed_mps, wheelbase_m=ORION_WHEEL
         y = theta[m]
         w = np.ones(len(y), bool)
         for _ in range(20):
+            # Without spread in speed and yaw rate, lstsq returns an arbitrary
+            # minimum-norm zero. Trimming can also leave too few samples.
+            if w.sum() < 10 or np.linalg.matrix_rank(x[w]) < x.shape[1]:
+                break
             b = np.linalg.lstsq(x[w], y[w], rcond=None)[0]
             res = y - x @ b
             w = np.abs(res) < trim_deg
+        if w.sum() < 10 or np.linalg.matrix_rank(x[w]) < x.shape[1]:
+            continue
         rms = float(np.sqrt(np.mean(res[w] ** 2)))
-        if best is None or rms < best[0]:
+        if np.isfinite(rms) and (best is None or rms < best[0]):
             best = (rms, float(lag), b, res)
     if best is None:
-        raise ValueError("fewer than 10 samples qualify for the fit")
+        raise ValueError("no lag gives a fit: it needs 10 or more samples within the trim, "
+                         "with enough spread in speed and yaw rate to fit the zero, ratio and understeer")
     _, lag, b, res = best
     res_col = res * 360.0 / SENSOR_TURN_DEG
     scale = 360.0 / SENSOR_TURN_DEG
