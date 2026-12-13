@@ -115,10 +115,10 @@ in the container. It does these steps:
    signal sent to `car.py` alone (a CI cancel, `docker stop`) also stops it.
    A second signal, or a signal that comes after the target has stopped,
    does not stop the cleanup. Such a signal still marks the run as
-   interrupted, also when it comes while `identity.json` is written. A
-   failed output copy becomes a failure in `identity.json`. It opens the
-   run folder to the host (see below) also when it cannot write
-   `identity.json`.
+   interrupted, also when it comes while `identity.json` is written or
+   the run folder is opened. A failed output copy becomes a failure in
+   `identity.json`. It opens the run folder to the host (see below) also
+   when it cannot write `identity.json`.
 
 The container writes the run folder as root, so `car.py` opens it to
 everyone at the end and `make clean` works from a Linux host. It also

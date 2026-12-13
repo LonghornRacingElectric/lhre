@@ -326,17 +326,18 @@ def main(argv):
         if changes:
             failures.append("bobsim/ has local changes after the run.")
             print(f"make car: bobsim/ has local changes after the run:\n{changes}", file=sys.stderr)
-        try:
-            # Build again if a signal came while identity.json was written.
-            while True:
+        # Write again if a signal came while identity.json was written or the
+        # run folder was opened.
+        while True:
+            try:
                 if _signals.seen and INTERRUPTED not in failures:
                     failures.append(INTERRUPTED)
                 identity = car_identity.build_identity(out, Path(vehicle), facts, failures)
                 (out / "identity.json").write_text(car_identity.json_text(identity), encoding="utf-8")
-                if not _signals.seen or INTERRUPTED in identity["failures"]:
-                    break
-        finally:
-            open_run_folder(out)
+            finally:
+                open_run_folder(out)
+            if not _signals.seen or INTERRUPTED in identity["failures"]:
+                break
     print(f"\n{out / 'identity.json'}: status {identity['status']}")
     for failure in identity["failures"]:
         print(f"  {failure}")

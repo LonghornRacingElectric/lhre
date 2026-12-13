@@ -745,6 +745,35 @@ def test_make_car_marks_a_run_interrupted_by_a_signal_while_it_writes_its_identi
     assert _identity(lhre, "ok")["failures"].count("make car was interrupted.") == 1
 
 
+def test_make_car_marks_a_run_interrupted_by_a_signal_while_it_opens_the_run_folder(lhre, monkeypatch):
+    from tools import car
+
+    real_open = car.open_run_folder
+    calls = []
+
+    def open_with_a_signal(out):
+        calls.append(out)
+        if len(calls) == 1:
+            signal.raise_signal(signal.SIGTERM)
+        real_open(out)
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car, "clear_run_folder", lambda out: out.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(car, "run_target", lambda target, vehicle, out: 0)
+    monkeypatch.setattr(car, "open_run_folder", open_with_a_signal)
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        status = car.main(["car.py", "ok", "../vehicle/vehicle.yml", "out/car/ok"])
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    assert status == 1
+    assert len(calls) == 2
+    assert _identity(lhre, "ok")["failures"].count("make car was interrupted.") == 1
+
+
 def test_make_car_rebuilds_after_an_unfinished_run(lhre):
     # BobSim writes the staged records before its build stamp. A run that
     # stops between the two leaves a build that looks current.
