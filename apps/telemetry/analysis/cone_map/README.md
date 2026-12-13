@@ -280,5 +280,7 @@ video seek that keeps the first frame, the cone detector and the paint rule on d
 images, the nose registration, the clustering of close cones, the shape,
 side and role rules, the fit on a synthetic drive with a known pitch, yaw or
 height error, the pose correction on synthetic laps with a GPS jump, the
-YAML and the review page. `review` and `review_test` are Linux-only under
-Bazel, because Pillow does not load from Bazel's runfiles on Windows.
+YAML and the review page, and a review applied without `review.py` or
+Pillow. `review` and `review_test` are Linux-only under Bazel, because Pillow
+does not load from Bazel's runfiles on Windows. `build --review` needs
+neither, so step 7 runs everywhere.

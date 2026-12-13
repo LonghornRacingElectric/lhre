@@ -291,7 +291,6 @@ def write_course(cones, old, path, sessions_info):
 
 def apply_review(cones, review):
     """Apply the answers of the review page (review.json 'cones') to the cones. Returns the cones that stay."""
-    from cone_map.review import relative_to_world
     out = []
     for c in cones:
         r = review.get(str(c["id"]))
@@ -312,7 +311,7 @@ def apply_review(cones, review):
         rel = r.get("pointer_rel")
         if rel and rel != "none" and c.get("review_frame"):
             f = c["review_frame"]
-            c["pointer_dir"] = relative_to_world(rel, c["e"], c["n"], f["lens_e"], f["lens_n"])
+            c["pointer_dir"] = classify.relative_to_world(rel, c["e"], c["n"], f["lens_e"], f["lens_n"])
             c["pointer_source"] = "review"
         elif rel == "none" and c["shape"] != "pointer":
             c.pop("pointer_dir", None)

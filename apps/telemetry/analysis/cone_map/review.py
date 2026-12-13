@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw
 
 from cone_map import build as cbuild
 from cone_map import calibrate, process
+from cone_map.classify import relative_to_world
 from overlay_video import stabilize
 
 COLORS = {"standing": (244, 114, 48), "pointer": (235, 98, 99), "tipped": (230, 194, 41), "unknown": (160, 160, 160)}
@@ -42,20 +43,6 @@ def pick_sightings(sight, cones, names, car_sessions, near=(3.5, 6.5)):
                 + np.abs(sight["u"][sel] - 676) / 200)
         out[c["id"]] = int(sel[np.argmin(cost)])
     return out
-
-
-def relative_to_world(rel, cone_e, cone_n, lens_e, lens_n):
-    """The world angle (rad, counterclockwise from east) from the tipped cone to the standing cone.
-
-    rel says where the tipped cone lies in the picture: left, right, nearer or
-    farther than the standing cone. The tip points the other way, at the
-    standing cone.
-    """
-    sight = math.atan2(cone_n - lens_n, cone_e - lens_e)     # direction from the lens to the cone
-    lie = {"left": sight + math.pi / 2, "right": sight - math.pi / 2, "nearer": sight + math.pi,
-           "farther": sight}[rel]
-    a = lie + math.pi
-    return (a + math.pi) % (2 * math.pi) - math.pi
 
 
 def to_frame(e, n, x, car_pose, session_shift):

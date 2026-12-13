@@ -13,6 +13,8 @@ passes it, a boundary cone with a partner across the lane, and a slalom cone
 in a row of cones that the car passes on alternate sides.
 """
 
+import math
+
 import numpy as np
 
 TIPPED_MAX_M = 0.24         # median sighting height below which a cone lies on its side
@@ -20,6 +22,20 @@ LARGE_MIN_M = 0.40          # median sighting height of a large (18 in) cone, at
 BASE_WIDTH_M = {"small": 0.23, "large": 0.37}   # median base width in the 12/08 video
 POINTER_WIDTH_FACTOR = 1.7  # a base this many times wider than the size's base has a tipped cone beside it
 TIPPED_PAIR_M = 1.0         # a separate tipped cone this close to a standing cone makes a pointer
+
+
+def relative_to_world(rel, cone_e, cone_n, lens_e, lens_n):
+    """The world angle (rad, counterclockwise from east) from the tipped cone to the standing cone.
+
+    rel says where the tipped cone lies in the picture: left, right, nearer or
+    farther than the standing cone. The tip points the other way, at the
+    standing cone.
+    """
+    sight = math.atan2(cone_n - lens_n, cone_e - lens_e)     # direction from the lens to the cone
+    lie = {"left": sight + math.pi / 2, "right": sight - math.pi / 2, "nearer": sight + math.pi,
+           "farther": sight}[rel]
+    a = lie + math.pi
+    return (a + math.pi) % (2 * math.pi) - math.pi
 
 
 def size(height_m):

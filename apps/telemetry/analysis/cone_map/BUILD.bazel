@@ -48,6 +48,7 @@ py_library(
     main = name + ".py",
     deps = [":cone_map"],
 ) for name in [
+    "build_test",
     "calibrate_test",
     "camera_test",
     "classify_test",
