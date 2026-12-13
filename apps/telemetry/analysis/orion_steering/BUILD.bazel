@@ -33,7 +33,7 @@ py_test(
     deps = [":steering"],
 )
 
-# Steering curve: mean front road-wheel angle against the handwheel angle,
+# Steering curve: yaw-derived front wheel angle against the handwheel angle,
 # from low-speed driving with a GoPro gyro yaw rate. See README.md.
 py_library(
     name = "curve",

@@ -11,7 +11,7 @@ Orion run in the telemetry database.
   reads a CSV export and writes the unwrapped angle.
 - [`curve.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/curve.py)
   and [`curve_cli.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/curve_cli.py):
-  the steering curve, road-wheel angle against handwheel angle (see
+  the steering curve, yaw-derived wheel angle against handwheel angle (see
   [Steering curve](#steering-curve)).
 - [`steering_test.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/steering_test.py):
   hermetic tests on synthetic traces.
