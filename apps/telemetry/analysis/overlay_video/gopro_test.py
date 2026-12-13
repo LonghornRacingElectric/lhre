@@ -81,5 +81,19 @@ class GpmfTest(unittest.TestCase):
         self.assertEqual(len(d["GPSU_utc"]), 0)
 
 
+class LockTest(unittest.TestCase):
+    def test_samples_before_lock_are_dropped(self):
+        gp = {"GPS5_t": np.arange(0, 4, 0.1), "GPS5": np.tile([30.139, -97.634, 150, 10, 10], (40, 1)),
+              "GPSF_t": np.arange(0.5, 4, 1.0), "GPSF": np.array([[0], [2], [3], [3]])}
+        gp["GPS5"][35] = [0, 0, 0, 0, 0]                    # some models log 0, 0 without a fix
+        want = gp["GPS5_t"] > 1.0 + 1e-9
+        want[35] = False
+        np.testing.assert_array_equal(gopro.gps5_locked(gp), want)
+
+    def test_without_gpsf_only_zero_positions_are_dropped(self):
+        gp = {"GPS5_t": np.arange(3.0), "GPS5": np.array([[0.0, 0, 0, 0, 0], [30.1, -97.6, 0, 0, 0], [30.1, -97.6, 0, 0, 0]])}
+        np.testing.assert_array_equal(gopro.gps5_locked(gp), [False, True, True])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,7 @@ import sys
 import numpy as np
 
 from overlay_video.export import load_export
+from overlay_video.gopro import gps5_locked
 
 EARTH_R_M = 6378137.0
 
@@ -122,8 +123,10 @@ def sync(gp, tel, search_s=3.0, min_speed_mps=3.0, window=None,
     tt = tel["gps_fix_time_s"] if "gps_fix_time_s" in tel else tel["t_logger_s"]
     g, rate_c, _ = course_rate(tt, tel["lat"], tel["lon"])
     v_tel = np.interp(g, tel["t_logger_s"], tel["speed_mps"])
-    # 1-2: speed, GoPro clip clock vs packet clock
-    v_gp = gp["GPS5"][:, 3]
+    # 1-2: speed, GoPro clip clock vs packet clock. Samples before GPS lock
+    # hold an old position with zero speed, so they are left out.
+    locked = gps5_locked(gp)
+    v_gp = np.where(locked, gp["GPS5"][:, 3], np.nan)
     lags = np.arange(-search_s, search_s + 1e-9, 0.02)
     moving_window = window
     l_speed, c_speed, _ = xcorr_lag(gp["GPS5_t"] + t0_gpsu, v_gp, g, v_tel, lags,
@@ -146,11 +149,11 @@ def sync(gp, tel, search_s=3.0, min_speed_mps=3.0, window=None,
     # GPS5 track against the car's track, at the GoPro's own best position lag
     lat0, lon0 = np.nanmedian(tel["lat"]), np.nanmedian(tel["lon"])
     xc, yc = enu(tel["lat"], tel["lon"], lat0, lon0)
-    xg, yg = enu(gp["GPS5"][:, 0], gp["GPS5"][:, 1], lat0, lon0)
+    xg, yg = enu(gp["GPS5"][locked, 0], gp["GPS5"][locked, 1], lat0, lon0)
     fix = np.isfinite(tt)
     best = (np.inf, 0.0, np.nan)
     for lag in np.arange(-1.0, 1.0 + 1e-9, 0.05):
-        rms, off = track_rms(gp["GPS5_t"] + t0 + lag, xg, yg, tt[fix], xc[fix], yc[fix])
+        rms, off = track_rms(gp["GPS5_t"][locked] + t0 + lag, xg, yg, tt[fix], xc[fix], yc[fix])
         if rms < best[0]:
             best = (rms, float(lag), off)
     checks = {

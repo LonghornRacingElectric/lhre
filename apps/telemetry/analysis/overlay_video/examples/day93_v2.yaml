@@ -27,6 +27,7 @@ steering:
     lag_s: 0.075
     min_speed_mps: 6
     lock_deg: 122
+    # sign: -1                  # gyro sign. Default: yaw_sign from sync_json, else 1
 
 outputs:
   full: {path: out/orion_steer_unwrap_day93_v2.mp4}
