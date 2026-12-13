@@ -60,6 +60,7 @@ type Engine struct {
 	Store  Store
 	Cache  *Cache
 	Secret []byte
+	shared sharedStreams
 }
 type queryProblem struct {
 	Status  int
