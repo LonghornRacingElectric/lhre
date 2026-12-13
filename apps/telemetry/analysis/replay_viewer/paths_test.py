@@ -16,6 +16,12 @@ class PathsTest(unittest.TestCase):
         np.testing.assert_allclose(paths.resample([0, 1], [0, 10], [-1, 0.5, 2]), [np.nan, 5, np.nan])
         self.assertTrue(np.isnan(paths.resample([0, 1], [np.nan, 1], [0.5])).all())
 
+    def test_resample_known_keeps_an_unknown_stretch(self):
+        x = np.array([1.0, 2.0, np.nan, np.nan, 5.0, 6.0])
+        got = paths.resample_known(np.arange(6.0), x, [0.5, 1.5, 2.5, 3.0, 4.5, 6.5])
+        np.testing.assert_allclose(got[[0, 4]], [1.5, 5.5])
+        self.assertTrue(np.isnan(got[[1, 2, 3, 5]]).all())
+
     def test_course_of_a_circle(self):
         t = np.linspace(0, 6, 601)
         crs = paths.course(t, 10 * np.cos(t), 10 * np.sin(t))     # counterclockwise, 1 rad/s

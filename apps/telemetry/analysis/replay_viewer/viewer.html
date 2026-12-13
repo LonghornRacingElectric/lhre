@@ -121,6 +121,8 @@ function interpAngle(t, ts, ys) { return interp(t, ts, ys); }  // headings are u
 function color(i) { return PALETTE[i % PALETTE.length]; }
 function models(w) { return w.models.map((m, i) => ({m, i, c: color(i)})).filter((o) => S.shown.has(o.m.name)); }
 function fmt(v, d, unit) { return v == null || !isFinite(v) ? "-" : v.toFixed(d) + (unit || ""); }
+// Text from the data (labels, window names, file names) goes into HTML escaped. A dropped JSON is not trusted.
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]); }
 
 // ---------- window selection
 function names() { return Object.keys(S.data).sort((a, b) => S.data[a].start_clip_s - S.data[b].start_clip_s); }
@@ -190,9 +192,9 @@ function placeholder(kind, box, extra) {
   const d = document.createElement("div"); d.className = "placeholder";
   d.innerHTML = kind === "game"
     ? `<b>No game video for this window yet.</b><br>Record the roll hoop camera from the window start at 59.94 fps and ` +
-      `save it as <code>video/${S.name}.game.mp4</code>, or drop a video file here. The map and the charts show the model runs.`
-    : `<b>No GoPro video for this window.</b><br>Render <code>video/${S.name}.real.mp4</code> with overlay_video, or drop a video file here.`;
-  if (extra) d.innerHTML += "<br>" + extra;
+      `save it as <code>video/${esc(S.name)}.game.mp4</code>, or drop a video file here. The map and the charts show the model runs.`
+    : `<b>No GoPro video for this window.</b><br>Render <code>video/${esc(S.name)}.real.mp4</code> with overlay_video, or drop a video file here.`;
+  if (extra) d.innerHTML += "<br>" + esc(extra);
   box.appendChild(d);
 }
 function videoT0(kind) { return S.w.videos && S.w.videos[kind] ? S.w.videos[kind].t0_s : (kind === "real" ? -S.w.lead_s : 0); }
@@ -411,7 +413,7 @@ function draw() {
   const line = [`t <b>${fmt(t, 3, " s")}</b>   clip ${fmt(w.start_clip_s + t, 3, " s")}   car ${fmt(interp(t, w.real.t, w.real.speed_mps), 1, " m/s")}`];
   if (p) {
     const dr = interp(t, p.t, p.yaw_rate_radps), rr = interp(t, w.real.t, w.real.yaw_rate_radps);
-    line.push(`   ${p.label}: gap <b>${fmt(interp(t, p.t, p.gap_m), 2, " m")}</b>  yaw rate error ` +
+    line.push(`   ${esc(p.label)}: gap <b>${fmt(interp(t, p.t, p.gap_m), 2, " m")}</b>  yaw rate error ` +
               `${fmt(dr != null && rr != null ? dr - rr : null, 2, " rad/s")}  sideslip ${fmt(interp(t, p.t, p.sideslip_deg), 1)} ` +
               `vs ${fmt(interp(t, w.real.t, w.real.sideslip_deg), 1, " deg")}  leaves the path by 1 m at ${fmt(p.leaves_1m_s, 2, " s")}`);
   }
@@ -427,8 +429,9 @@ $("play").onclick = () => (S.playing ? pause() : play());
 $("back").onclick = () => { pause(); seek(S.t - 1 / FPS); };
 $("fwd").onclick = () => { pause(); seek(S.t + 1 / FPS); };
 $("rate").onchange = (e) => { S.rate = +e.target.value; for (const v of [realV, gameV]) v.playbackRate = S.rate; };
-$("setA").onclick = () => { S.a = S.t; draw(); };
-$("setB").onclick = () => { S.b = S.t; draw(); };
+// Keep A before B, as a drag does. Otherwise a loop from A to an earlier B never plays.
+$("setA").onclick = () => { S.a = S.t; if (S.b != null && S.b < S.a) [S.a, S.b] = [S.b, S.a]; draw(); };
+$("setB").onclick = () => { S.b = S.t; if (S.a != null && S.b < S.a) [S.a, S.b] = [S.b, S.a]; draw(); };
 $("loop").onclick = () => { S.loop = !S.loop; $("loop").classList.toggle("on", S.loop); draw(); };
 $("clearAB").onclick = () => { S.a = S.b = null; S.loop = false; $("loop").classList.remove("on"); draw(); };
 $("scrub").oninput = (e) => { const w = S.w; if (w) seek(tmin(w) + e.target.value / 1000 * (tmax(w) - tmin(w))); };
@@ -455,8 +458,13 @@ window.addEventListener("keydown", (ev) => {
   else if (ev.key === "End") seek(tmax(S.w));
 });
 window.addEventListener("resize", layout);
-realV.addEventListener("loadedmetadata", () => setVideo(realV, "real", S.t));
-gameV.addEventListener("loadedmetadata", () => setVideo(gameV, "game", S.t));
+// A video whose metadata arrives during playback (for example with ?play=1) joins the playback.
+for (const [v, k] of [[realV, "real"], [gameV, "game"]]) {
+  v.addEventListener("loadedmetadata", () => {
+    setVideo(v, k, S.t);
+    if (S.playing && usable(v)) { v.playbackRate = S.rate; v.play().catch(() => {}); }
+  });
+}
 
 // drop: .json windows anywhere, a video on a pane
 document.addEventListener("dragover", (ev) => ev.preventDefault());

@@ -30,6 +30,17 @@ def resample(t_src, x_src, t_new):
     return np.interp(t_new, t_src[ok], x_src[ok], left=np.nan, right=np.nan)
 
 
+def resample_known(t_src, x_src, t_new):
+    """Like resample, but NaN between two source samples when either is NaN. So an unknown stretch stays unknown.
+
+    resample drops NaN samples and interpolates across them. That fills a gap in the sideslip, which is unknown
+    under 6 m/s, with a straight line through the whole stop.
+    """
+    t_src, x_src = np.asarray(t_src, float), np.asarray(x_src, float)
+    known = np.interp(t_new, t_src, np.isfinite(x_src).astype(float), left=0.0, right=0.0)
+    return np.where(known > 1.0 - 1e-9, resample(t_src, x_src, t_new), np.nan)
+
+
 def course(t, x, y, half_s=0.15):
     """Direction of travel in rad (unwrapped), from the position change over +/- half_s."""
     t, x, y = (np.asarray(a, float) for a in (t, x, y))

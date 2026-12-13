@@ -1,5 +1,7 @@
 """The label band and the ffmpeg command that burns it in."""
 
+import os
+import tempfile
 import unittest
 
 from replay_viewer import label
@@ -30,6 +32,14 @@ class LabelTest(unittest.TestCase):
     def test_label_will_not_write_over_its_input(self):
         with self.assertRaises(ValueError):
             label.label("a.mp4", "a.mp4", ["x"])
+        # A hard link resolves to another path, but ffmpeg would still truncate the input through it.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            video, link = os.path.join(d, "a.mp4"), os.path.join(d, "b.mp4")
+            with open(video, "wb") as f:
+                f.write(b"video")
+            os.link(video, link)
+            with self.assertRaises(ValueError):
+                label.label(video, link, ["x"])
 
 
 if __name__ == "__main__":

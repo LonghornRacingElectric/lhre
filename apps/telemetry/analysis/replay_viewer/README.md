@@ -97,7 +97,8 @@ holds the cursor time. The arrow keys step one frame.
    on each side, so the gyro bias does not build up. While the car is
    stopped, the GPS course follows noise and can gain whole turns. The
    offset is unwrapped over the known samples, so the heading does not spin
-   across a stop.
+   across a stop. The sideslip stays unknown over a stop: the builder does
+   not interpolate it across the gap (`paths.resample_known`).
 3. The GPS fixes are the path of the point that the GPS reports (the GPS
    point), not of the model's ref node. On 12/08/2026 that point was about
    0.56 m ahead of Orion's rear axle and 0.11 m left. It is the reference
@@ -195,6 +196,8 @@ Each window file holds:
 
 ## Gotchas
 
+- **Dropped data is text.** The page shows labels and names from a dropped
+  JSON as text, never as HTML.
 - **Forward speed is signed.** `speed_mps` in a playback CSV is the forward
   speed. It goes below zero in a spin. The builder takes sideslip as
   -atan2(vy, vx), so it reaches 180 deg in a spin. The model's
@@ -215,8 +218,9 @@ bazel test //apps/telemetry/analysis/replay_viewer:all
 The tests build a small synthetic drive: the car drives east at 10 m/s, and
 the model drives in its own game frame. They check the path alignment, the
 gap of a model that slides, the dead reckoning, the cones and the video
-flags. They also check that the page loads nothing from the network.
-`label_test` is Linux-only under Bazel, because Pillow does not load from
+flags. They also check that the page loads nothing from the network, that
+an unknown sideslip stays unknown across a stop, and that the label tool does
+not write over its input through a hard link. `label_test` is Linux-only under Bazel, because Pillow does not load from
 Bazel's runfiles on Windows. Run it with plain Python there.
 
 ## Why it lives here

@@ -155,6 +155,21 @@ class BuildTest(unittest.TestCase):
             w = json.load(f, parse_constant=no_nan)
         self.assertIsNone(w["start_pose"]["sideslip_deg"])
 
+    def test_a_stop_inside_the_window_keeps_its_sideslip_unknown(self):
+        # The sideslip is unknown from 9 s to 12 s (a stop). It must not be filled in across the stop.
+        run = make_drive(self.d)
+        t = np.arange(0, 30, 0.01)
+        write_csv(os.path.join(self.d, "reference.csv"), {
+            "t_s": t, "speed_mps": 10 + 0 * t, "yaw_rate_radps": 0 * t,
+            "sideslip_deg": np.where((t > 9) & (t < 12), np.nan, 5.0), "rear_slip": 0.1 + 0 * t})
+        _, _, w = self.run_build([("m", run)])
+        self.assertIsNone(w["start_pose"]["sideslip_deg"])            # the window starts at 10 s
+        real = w["real"]
+        unknown = [s for tt, s in zip(real["t"], real["sideslip_deg"], strict=True) if 0.5 < tt < 1.5]
+        known = [s for tt, s in zip(real["t"], real["sideslip_deg"], strict=True) if 2.5 < tt < 3.5]
+        self.assertTrue(unknown and all(s is None for s in unknown))
+        self.assertTrue(known and all(s == 5.0 for s in known))
+
     def test_dead_reckoning_without_game_position(self):
         run = make_drive(self.d)
         p = os.path.join(run, "playback-w0010.00.csv")
