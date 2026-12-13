@@ -248,7 +248,7 @@ def build(windows_dir, export_csv, t0, runs, out, table_csv=None, course_yaml=No
         rec = {
             "schema": SCHEMA, "name": name, "start_clip_s": win["start"], "end_clip_s": win["end"],
             "lead_s": lead_s, "events_s": [round(e - win["start"], 2) for e in win.get("events", [])],
-            "origin": {"lat": lat0, "lon": lon0}, "start_pose": {k: round(v, 4) for k, v in pose.items()},
+            "origin": {"lat": lat0, "lon": lon0}, "start_pose": {k: _round([v], 4)[0] for k, v in pose.items()},
             "real": real, "context": context, "models": models, "videos": videos,
         }
         if course_yaml:

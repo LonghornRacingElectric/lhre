@@ -173,7 +173,8 @@ Each window file holds:
 - `name`, `start_clip_s`, `end_clip_s`, `lead_s`, `events_s` (slides, in
   window time) and `origin` (the latitude and longitude of the map origin).
 - `start_pose`: the car's `x`, `y`, `heading` (rad, counterclockwise from
-  east) and `sideslip_deg` at the window start.
+  east) and `sideslip_deg` at the window start. Like every other value, an
+  unknown one is `null`, for example the sideslip under 6 m/s.
 - `real` and each entry of `models`: `t` (s from the window start), `x`, `y`
   (m east and north), `heading_deg`, `speed_mps`, `steer_deg` (handwheel,
   + = left), `torque_nm`, `brake_psi`, `throttle_pct`, `yaw_rate_radps`,
