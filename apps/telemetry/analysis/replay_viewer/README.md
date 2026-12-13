@@ -31,7 +31,8 @@ python -m replay_viewer.build --windows <windows folder> --export day93.csv --sy
 ```
 
 Give `--run` once for each variant. The first two show at the start. The
-command writes:
+builder refuses a `sync.json` whose checks failed. Give `--clip-t0` to set
+the clip time by hand. The command writes:
 
 - `index.html`, a copy of
   [`viewer.html`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/replay_viewer/viewer.html).
@@ -94,16 +95,20 @@ holds the cursor time. The arrow keys step one frame.
    Under 6 m/s the sideslip is unknown. There the integrated yaw rate
    fills the gap, with its offset taken linearly from the known samples
    on each side, so the gyro bias does not build up.
-3. The GPS fixes are the path of the GPS antenna, not of the model's ref
-   node. `windows.json` gives the antenna's place from the ref node
+3. The GPS fixes are the path of the point that the GPS reports (the GPS
+   point), not of the model's ref node. On 12/08/2026 that point was about
+   0.56 m ahead of Orion's rear axle and 0.11 m left. It is the reference
+   point of the LocusLock receiver, not the antenna (see the
+   [orion_steering README](../orion_steering/README.md#zero-and-ratio-optional)).
+   `windows.json` gives the GPS point's place from the ref node
    (`sensors_from_ref_node_m`, see "Sensor positions" in the BeamNG
    README on the BeamNG branch). The model's path
-   is the path of its antenna point, so the map and the gap compare the
-   same point of the car. An older folder has no antenna, and the model's
+   is the path of its GPS point, so the map and the gap compare the
+   same point of the car. An older folder has no GPS point, and the model's
    path is its ref node. `--antenna forward,left` (m) sets another
-   antenna without a new prepare folder.
+   GPS point without a new prepare folder.
 4. The model's path is its game position, turned and moved so that its
-   antenna point starts at the car's start position and heading. Without
+   GPS point starts at the car's start position and heading. Without
    `x_m`, `y_m` and `heading_rad`, the builder integrates the forward
    speed, the side speed and the yaw rate. On day 93 the two agree within
    0.14 m at 3 s.

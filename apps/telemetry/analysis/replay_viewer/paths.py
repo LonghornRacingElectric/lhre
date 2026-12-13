@@ -51,7 +51,7 @@ def rigid(x, y, heading, x0, y0, heading0):
 
 
 def offset_point(x, y, heading, forward, left):
-    """A point fixed to the car, forward and left of the path point, in m: the GPS antenna of a ref node path."""
+    """A point fixed to the car, forward and left of the path point, in m: the GPS point of a ref node path."""
     x, y, heading = (np.asarray(a, float) for a in (x, y, heading))
     c, s = np.cos(heading), np.sin(heading)
     return x + forward * c - left * s, y + forward * s + left * c

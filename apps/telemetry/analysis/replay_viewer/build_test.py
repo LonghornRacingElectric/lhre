@@ -10,6 +10,7 @@ import unittest
 
 import numpy as np
 
+from overlay_video.sync import SyncFailed
 from replay_viewer import build
 
 T0 = 1796750894.5            # clip time 0 on the packet clock
@@ -44,7 +45,7 @@ def make_drive(d, drift_mps=0.0):
         "lon": [f"{LON0 + 10 * x / M_PER_DEG_LON:.9f}" for x in tg], "gps_fix_time_s": tg + T0,
         "throttle_frac": 0.4 + 0 * tg, "gps_speed_kn": 19.4 + 0 * tg})
     with open(os.path.join(d, "sync.json"), "w", encoding="utf-8") as f:
-        json.dump({"clip_t0_logger_s": T0}, f)
+        json.dump({"clip_t0_logger_s": T0, "ok": True, "checks": {}}, f)
     run = os.path.join(d, "run")
     os.makedirs(run)
     tm = np.arange(-1, 4.0, 0.01)
@@ -112,7 +113,7 @@ class BuildTest(unittest.TestCase):
         meta["sensors_from_ref_node_m"] = {"gps": [-0.1, 0.11], "speed": [-0.092, 0.035]}
         with open(os.path.join(self.d, "windows.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f)
-        # The ref node's sideslip is 5 deg, but the GPS antenna's course is the heading: its sideslip is 0.
+        # The ref node's sideslip is 5 deg, but the GPS point's course is the heading: its sideslip is 0.
         t = np.arange(0, 30, 0.01)
         write_csv(os.path.join(self.d, "reference.csv"), {
             "t_s": t, "speed_mps": 10 + 0 * t, "yaw_rate_radps": 0 * t, "sideslip_deg": 5 + 0 * t,
@@ -122,12 +123,21 @@ class BuildTest(unittest.TestCase):
         self.assertAlmostEqual(w["start_pose"]["heading"], 0.0, places=2)
         self.assertAlmostEqual(m["x"][0], w["start_pose"]["x"], places=2)
         self.assertAlmostEqual(m["y"][0], w["start_pose"]["y"], places=2)
-        self.assertIn("GPS antenna -0.1 m forward and 0.11 m left", m["path_source"])
+        self.assertIn("GPS point -0.1 m forward and 0.11 m left", m["path_source"])
         self.assertLess(summary["w0010.00"]["m"]["3"], 0.15)
         self.assertAlmostEqual(w["real"]["sideslip_deg"][30], 5.0)
-        # An antenna from the command line wins over windows.json.
+        # A GPS point from the command line wins over windows.json.
         _, _, w = self.run_build([("m", run)], antenna=(0.88, 0.17))
-        self.assertIn("GPS antenna 0.88 m forward and 0.17 m left", w["models"][0]["path_source"])
+        self.assertIn("GPS point 0.88 m forward and 0.17 m left", w["models"][0]["path_source"])
+
+    def test_a_failed_sync_is_refused(self):
+        make_drive(self.d)
+        path = os.path.join(self.d, "sync.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"clip_t0_logger_s": T0, "ok": False, "checks": {"yaw_corr": [0.5, False]}}, f)
+        with self.assertRaises(SyncFailed):
+            build.clip_t0(path)
+        self.assertEqual(build.clip_t0(path, T0 + 1), T0 + 1)          # --clip-t0 still works
 
     def test_dead_reckoning_without_game_position(self):
         run = make_drive(self.d)

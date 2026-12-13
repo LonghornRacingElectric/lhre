@@ -20,6 +20,7 @@ import numpy as np
 import yaml
 
 from overlay_video.export import load_export
+from overlay_video.sync import SyncFailed, load_sync
 from replay_viewer import paths
 
 SCHEMA = 1
@@ -45,10 +46,10 @@ def read_columns(path):
 
 
 def clip_t0(sync_json=None, value=None):
+    """clip_t0_logger_s: the value given, or the one in a sync JSON whose checks passed."""
     if value is not None:
         return float(value)
-    with open(sync_json, encoding="utf-8") as f:
-        return float(json.load(f)["clip_t0_logger_s"])
+    return load_sync(sync_json)[0]
 
 
 def real_gps(export, t0):
@@ -115,7 +116,7 @@ def real_record(win, ref, table, export, t0, lead_s, origin):
     near = (g_t > start - CONTEXT_S - 1) & (g_t < end + CONTEXT_S + 1)
     gt, gx, gy = g_t[near], gx[near], gy[near]
     crs = paths.course(gt, gx, gy)
-    # The measured sideslip belongs to the GPS antenna, as the course does. An older prepare folder has only
+    # The measured sideslip belongs to the GPS point, as the course does. An older prepare folder has only
     # sideslip_deg, which is then the measured one.
     beta = paths.resample(ref["t_s"], ref.get("sideslip_gps_deg", ref["sideslip_deg"]), gt)
     heading = paths.gyro_heading(ref["t_s"], ref["yaw_rate_radps"], gt, crs, beta)
@@ -147,10 +148,10 @@ def model_record(run, pose, const, decel_per_psi, label, real_path, level_map=No
                  antenna=(0.0, 0.0)):
     """A model run on the window clock, its path on the car's path, and its gap to the car.
 
-    The real path is the GPS antenna's, so the model's path is its antenna point: antenna (forward, left) from the
-    ref node, in m. A run from a game capture has the map that put the course and the real path in the game
-    (level_map). Its path goes through that map, so it agrees with the game video. Other runs move and turn so that
-    the antenna point starts on the car's start pose.
+    The real path is the path of the point that the GPS reports (the GPS point), so the model's path is its GPS
+    point: antenna (forward, left) from the ref node, in m. A run from a game capture has the map that put the
+    course and the real path in the game (level_map). Its path goes through that map, so it agrees with the game
+    video. Other runs move and turn so that the GPS point starts on the car's start pose.
     """
     t = run["t_s"]
     if level_map and {"x_m", "y_m", "heading_rad"} <= run.keys():
@@ -169,7 +170,7 @@ def model_record(run, pose, const, decel_per_psi, label, real_path, level_map=No
         x, y = paths.offset_point(x, y, h, *antenna)
         x, y = x - (x[0] - pose["x"]), y - (y[0] - pose["y"])
     if any(antenna):
-        source += f", at the GPS antenna {antenna[0]:g} m forward and {antenna[1]:g} m left of the ref node"
+        source += f", at the GPS point {antenna[0]:g} m forward and {antenna[1]:g} m left of the ref node"
     tw = np.arange(0.0, t[-1] + 1e-9, 1 / HZ)
     # The run's first sample comes up to one game step after the window start. It stands for time 0, as the
     # start pose does.
@@ -206,7 +207,7 @@ def model_record(run, pose, const, decel_per_psi, label, real_path, level_map=No
 def build(windows_dir, export_csv, t0, runs, out, table_csv=None, course_yaml=None, lead_s=1.0, labels=None,
           video_t0_s=None, game_tag=None, antenna=None):
     """Write the viewer folder. runs: [(name, folder)]. game_tag: the game video is video/<window>.game.<tag>.mp4.
-    With one run, the game pane's title shows that run's label. antenna: the GPS antenna (forward, left) from the
+    With one run, the game pane's title shows that run's label. antenna: the GPS point (forward, left) from the
     ref node, in m, in place of the one in windows.json. Returns {window: {run: gap_at_s}}."""
     with open(os.path.join(windows_dir, "windows.json"), encoding="utf-8") as f:
         meta = json.load(f)
@@ -214,7 +215,7 @@ def build(windows_dir, export_csv, t0, runs, out, table_csv=None, course_yaml=No
     table = read_columns(table_csv or meta["table"])
     export = load_export(export_csv)
     const, decel = meta["constants"], meta["decel_per_psi"]
-    # The GPS antenna from the ref node, from python -m beamng.replay prepare. An older folder has none.
+    # The GPS point from the ref node, from python -m beamng.replay prepare. An older folder has none.
     antenna = tuple(antenna or meta.get("sensors_from_ref_node_m", {}).get("gps", (0.0, 0.0)))
     os.makedirs(os.path.join(out, "data"), exist_ok=True)
     os.makedirs(os.path.join(out, "video"), exist_ok=True)
@@ -291,13 +292,17 @@ def main(argv=None):
     p.add_argument("--lead-s", type=float, default=1.0, help="real data shown before the window start, in s")
     p.add_argument("--game-tag", help="the game videos are video/<window>.game.<tag>.mp4, as the game capture names "
                                       "them with --tag. Default: video/<window>.game.mp4")
-    p.add_argument("--antenna", type=_point, help="the GPS antenna as forward,left from the ref node, in m. "
-                                                  "Default: from windows.json")
+    p.add_argument("--antenna", type=_point, help="the point that the GPS reports, as forward,left from the ref "
+                                                  "node, in m. Default: from windows.json")
     p.add_argument("--out", required=True, help="the viewer folder")
     a = p.parse_args(argv)
     if a.sync is None and a.clip_t0 is None:
         p.error("give --sync or --clip-t0")
-    summary = build(a.windows, a.export, clip_t0(a.sync, a.clip_t0), a.run, a.out, a.table, a.course, a.lead_s,
+    try:
+        t0 = clip_t0(a.sync, a.clip_t0)
+    except SyncFailed as e:
+        p.error(f"{e} (--clip-t0)")
+    summary = build(a.windows, a.export, t0, a.run, a.out, a.table, a.course, a.lead_s,
                     dict(a.label), game_tag=a.game_tag, antenna=a.antenna)
     names = [n for n, _ in a.run]
     print("gap to the car's path in m at " + ", ".join(f"{s:g} s" for s in GAP_TIMES_S))
