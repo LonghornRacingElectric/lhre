@@ -59,7 +59,8 @@ def label(video, out, lines):
     with tempfile.TemporaryDirectory() as tmp:
         band = Path(tmp) / "band.png"
         band_image(lines).save(band)
-        subprocess.run(ffmpeg_command(video, band, out, lines), check=True, creationflags=flags)
+        # An absolute path, so that an output named "-x.mp4" is not read as an ffmpeg option.
+        subprocess.run(ffmpeg_command(video, band, out.absolute(), lines), check=True, creationflags=flags)
 
 
 def main(argv=None):

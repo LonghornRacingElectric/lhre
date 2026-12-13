@@ -113,8 +113,11 @@ function interp(t, ts, ys) {
   let lo = 0, hi = ts.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ts[m] <= t) lo = m; else hi = m; }
   const a = ys[lo], b = ys[hi];
-  if (a == null || b == null) return a ?? b ?? null;
-  const f = ts[hi] === ts[lo] ? 0 : (t - ts[lo]) / (ts[hi] - ts[lo]);
+  // An unknown sample stays unknown (null sideslip in a stop). Between samples, both must be known.
+  if (t === ts[lo]) return a ?? null;
+  if (t === ts[hi]) return b ?? null;
+  if (a == null || b == null) return null;
+  const f = (t - ts[lo]) / (ts[hi] - ts[lo]);
   return a + (b - a) * f;
 }
 function interpAngle(t, ts, ys) { return interp(t, ts, ys); }  // headings are unwrapped in the data
@@ -125,6 +128,24 @@ function fmt(v, d, unit) { return v == null || !isFinite(v) ? "-" : v.toFixed(d)
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]); }
 
 // ---------- window selection
+// Window names are keys of S.data. Only its own keys count, so "#constructor" or "__proto__" selects nothing.
+function has(name) { return typeof name === "string" && Object.prototype.hasOwnProperty.call(S.data, name); }
+// A dropped JSON is not trusted. It must have every field that the page reads, or it does not replace anything.
+function validWindow(w) {
+  const num = (x) => typeof x === "number" && isFinite(x);
+  const arr = (x) => Array.isArray(x);
+  return !!w && typeof w === "object" && typeof w.name === "string" && w.name !== "" && w.name !== "__proto__" &&
+    num(w.start_clip_s) && num(w.end_clip_s) && num(w.lead_s) && arr(w.events_s) && w.events_s.every(num) &&
+    !!w.start_pose && typeof w.start_pose === "object" &&
+    !!w.real && arr(w.real.t) && arr(w.real.x) && arr(w.real.y) && !!w.context && arr(w.context.x) && arr(w.context.y) &&
+    arr(w.models) && w.models.every((m) => !!m && typeof m.name === "string" && arr(m.t) && arr(m.x) && arr(m.y));
+}
+// The window that "#<name>" picks: the first window when the hash is empty, not a window or not valid encoding.
+function windowFromHash(hash) {
+  let want = "";
+  try { want = decodeURIComponent(hash.replace(/^#/, "")); } catch (e) { want = ""; }
+  return has(want) ? want : names()[0];
+}
 function names() { return Object.keys(S.data).sort((a, b) => S.data[a].start_clip_s - S.data[b].start_clip_s); }
 function fillWindows() {
   const sel = $("win"); sel.innerHTML = "";
@@ -137,7 +158,7 @@ function fillWindows() {
   $("main").hidden = names().length === 0;
 }
 function select(name) {
-  if (!S.data[name]) return;
+  if (!has(name)) return;
   pause();
   S.name = name; S.w = S.data[name]; $("win").value = name;
   if (!S.shown.size || ![...S.shown].some((n) => S.w.models.some((m) => m.name === n))) {
@@ -190,10 +211,13 @@ function loadVideos() {
 function placeholder(kind, box, extra) {
   box.innerHTML = "";
   const d = document.createElement("div"); d.className = "placeholder";
+  // The builder names the file, for example with --game-tag. Data without that name gets the untagged name.
+  const v = S.w.videos && S.w.videos[kind];
+  const want = esc(v && typeof v.path === "string" ? v.path : `video/${S.name}.${kind}.mp4`);
   d.innerHTML = kind === "game"
     ? `<b>No game video for this window yet.</b><br>Record the roll hoop camera from the window start at 59.94 fps and ` +
-      `save it as <code>video/${esc(S.name)}.game.mp4</code>, or drop a video file here. The map and the charts show the model runs.`
-    : `<b>No GoPro video for this window.</b><br>Render <code>video/${esc(S.name)}.real.mp4</code> with overlay_video, or drop a video file here.`;
+      `save it as <code>${want}</code>, or drop a video file here. The map and the charts show the model runs.`
+    : `<b>No GoPro video for this window.</b><br>Render <code>${want}</code> with overlay_video, or drop a video file here.`;
   if (extra) d.innerHTML += "<br>" + esc(extra);
   box.appendChild(d);
 }
@@ -483,19 +507,22 @@ for (const [pane, kind] of [[$("realPane"), "real"], [$("gamePane"), "game"]]) {
 document.addEventListener("drop", async (ev) => {
   ev.preventDefault();
   let last = null;
+  const bad = [];
   for (const f of ev.dataTransfer.files) {
     if (!/\.json$/i.test(f.name)) continue;
-    try { const w = JSON.parse(await f.text()); if (w && w.name && w.real) { S.data[w.name] = w; last = w.name; } }
-    catch (e) { alert(`${f.name}: ${e}`); }
+    let w = null;
+    try { w = JSON.parse(await f.text()); } catch (e) { bad.push(`${f.name}: ${e}`); continue; }
+    if (!validWindow(w)) { bad.push(`${f.name}: not a replay window from replay_viewer.build`); continue; }
+    S.data[w.name] = w; last = w.name;
   }
+  if (bad.length) alert(bad.join("\n"));
   if (last) { fillWindows(); select(last); }
 });
 
 // start: #<window> picks the window, ?t=<s> the time, ?play=1 plays
 fillWindows();
 if (names().length) {
-  const want = decodeURIComponent(location.hash.slice(1));
-  select(S.data[want] ? want : names()[0]);
+  select(windowFromHash(location.hash));
   const q = new URLSearchParams(location.search), qt = q.get("t");
   if (qt != null && isFinite(+qt)) seek(+qt);
   if (q.get("play") === "1") play();

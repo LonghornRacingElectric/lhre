@@ -1,5 +1,6 @@
 """Load and check an overlay video config (YAML). See examples/ and README.md."""
 
+import math
 import os
 
 import yaml
@@ -76,8 +77,9 @@ def check(cfg, base="."):
         raise ConfigError(f"video.stabilization must be one of {', '.join(STABILIZATION)}")
     if v["stabilization"] == "undo":
         for k in ("focal_px", "source_width"):
-            if not isinstance(v.get(k), (int, float)) or v[k] <= 0:
-                raise ConfigError(f"video.{k} must be a number > 0 when video.stabilization is undo")
+            # YAML reads .inf and .nan as numbers. An infinite width gives a zero focal length.
+            if not isinstance(v.get(k), (int, float)) or not math.isfinite(v[k]) or v[k] <= 0:
+                raise ConfigError(f"video.{k} must be a finite number > 0 when video.stabilization is undo")
     ins = _need(cfg, "inputs", "config")
     ins["telemetry_csv"] = _path(base, _need(ins, "telemetry_csv", "inputs"))
     ins["gopro_npz"] = _path(base, ins.get("gopro_npz"))
