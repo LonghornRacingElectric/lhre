@@ -304,17 +304,24 @@ def test_label_says_it_is_the_model_and_how_it_ran():
 
     meta = {"decel_per_psi": 0.0215, "regen": True, "constants": {"full_pedal_decel": 25.3}}
     course = types.SimpleNamespace(name="cota_video_d93")
-    parts = capture.setup_parts(label_args(), meta, course, 6.0, "Drive day 12/08")
+    car = {"config": "Drive day 12/08", "motor_nm": 0.5, "hub_front_nm": 4.55, "hub_rear_nm": 4.75,
+           "stop_margin": (2.0, 2.0)}
+    parts = capture.setup_parts(label_args(), meta, course, car)
     assert parts[0] == "Drive day 12/08 config (drive_day_1208)" and parts[1].startswith("cold start")
     assert parts[2] == "brakes 0.0215 m/s^2 per psi over 25.3 m/s^2, regen through the brake"
-    assert parts[3:] == ["motor friction 6 N m", "level smallgrid", "course cota_video_d93, physics cones"]
-    visual = capture.setup_parts(label_args(cones="visual"), meta, course, 6.0, None)[-1]
+    assert parts[3:] == ["motor friction 0.5 N m", "hub drag 4.55 N m front, 4.75 N m rear with the halfshaft",
+                         "steer stops 2 deg past the lock", "level smallgrid", "course cota_video_d93, physics cones"]
+    visual = capture.setup_parts(label_args(cones="visual"), meta, course, car)[-1]
     assert visual == "course cota_video_d93, visual-only cones (no contact, hits from the car's footprint)"
-    orange = capture.setup_parts(label_args(cones="visual", orange=True), meta, course, 6.0, None)[-1]
+    orange = capture.setup_parts(label_args(cones="visual", orange=True), meta, course, car)[-1]
     assert orange.startswith("course cota_video_d93, orange visual-only cones")
-    parts = capture.setup_parts(label_args(start="state", warmup_s=0.25), dict(meta, regen=False), course, None, None)
+    # An older mod: no hub drag, a 6 N m motor friction and unequal stop margins.
+    old = capture.car_parts({"motor_nm": 6.0, "hub_front_nm": None, "hub_rear_nm": 0.2, "stop_margin": (0.5, 0.8)})
+    assert old == ["motor friction 6 N m", "steer stops 0.5 deg past the inner lock and 0.8 deg past the outer"]
+    none = {k: None for k in ("config", "motor_nm", "hub_front_nm", "hub_rear_nm", "stop_margin")}
+    parts = capture.setup_parts(label_args(start="state", warmup_s=0.25), dict(meta, regen=False), course, none)
     assert parts[0] == "drive_day_1208 config (drive_day_1208)" and parts[1] == "start state, open warm-up of 0.25 s"
-    assert parts[2].endswith("no regen") and parts[3] == "motor friction unknown"
+    assert parts[2].endswith("no regen") and parts[3] == "motor friction unknown" and parts[4] == "level smallgrid"
     info = {"setup": ["a, b", "c"], "build": ["mod from lhre 0123abcd, run 2026-12-12"], "window": "w0174.62",
             "clip_start_s": 174.62}
     lines = capture.frame_label(info, 1.234)
@@ -325,12 +332,28 @@ def test_label_says_it_is_the_model_and_how_it_ran():
     assert capture.wrap_label(["aaa", "bb", "cccc"], len, 8) == ["aaa, bb", "cccc"]
 
 
-def test_mod_info_reads_the_installed_motor_friction_and_config_name():
+def test_mod_info_reads_the_installed_drag_steer_stops_and_config_name():
     code = capture.mod_info_code("drive_day_1208")
     assert "vehicles/lhr_orion/lhr_orion.jbeam" in code and "mainMotor" in code
+    assert "wheelaxleFL" in code and "wheelaxleRL" in code and "'to_fl'" in code and "longBoundRange" in code
     assert '"vehicles/lhr_orion/info_drive_day_1208.json"' in code and "Configuration" in code
-    assert capture.parse_mod_info("6.0|Drive day 12/08") == (6.0, "Drive day 12/08")
-    assert capture.parse_mod_info("nil|nil") == (None, None)
+    info = capture.parse_mod_info('{"motor": 0.5, "hubFront": 4.55, "hubRear": 4.75, "stopLong": 0.028, '
+                                  '"stopShort": 0.035, "config": "Drive day 12/08"}')
+    assert info == {"motor_nm": 0.5, "hub_front_nm": 4.55, "hub_rear_nm": 4.75, "stop_long_m": 0.028,
+                    "stop_short_m": 0.035, "config": "Drive day 12/08"}
+    assert set(capture.parse_mod_info("{}").values()) == {None}
+    assert set(capture.parse_mod_info("not json").values()) == {None}
+
+
+def test_stop_margin_comes_back_from_the_generators_own_stop_ranges():
+    from beamng.generator import build
+
+    model = build.build(with_meshes=False)
+    stop = next(x for x in model.beams if x.kind == "steerstop" and x.a == "to_fl")
+    inner, outer = capture.stop_margin_deg(stop.options["long_range"], stop.options["short_range"])
+    assert inner == pytest.approx(build.STEER_STOP_MARGIN_DEG, abs=0.01)
+    assert outer == pytest.approx(build.STEER_STOP_MARGIN_DEG, abs=0.01)
+    assert capture.stop_margin_deg(None, 0.03) is None
 
 
 def test_labeled_video_has_a_band_along_the_bottom_and_the_label_in_its_title(tmp_path):

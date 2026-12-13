@@ -1157,10 +1157,14 @@ level of the replay numbers. For each window it:
    shows a vehicle.
 7. Burns a label into a band along the bottom of each frame: "BeamNG
    model replay, not real", the window, the clip time, the cones hit so
-   far, the config, the start, the brake mapping, the motor friction, the
-   level, the course and its cones, the mod's commit and the run date. It
-   reads the motor friction and the config name from the installed mod.
-   The file gets the same text as its title and comment.
+   far, the config, the start, the brake mapping, the drag, the steer
+   stops, the level, the course and its cones, the mod's commit and the
+   run date. It reads the motor friction, the hub drag on the front and
+   rear wheel shafts, the front steer stop's ranges and the config name
+   from the installed mod. The generator of the same commit turns the stop
+   ranges into the margin past each lock, in deg. The r15 clips came
+   before this and name only the motor friction. The file gets the same
+   text as its title and comment.
 8. Writes `<viewer>/video/<window>.game.<tag>.mp4` (H.264) and
    `<window>.game.<tag>.camera.csv`, the camera pose and times of each
    video frame. The encode runs at below-normal priority.

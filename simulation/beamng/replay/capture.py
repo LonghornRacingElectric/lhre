@@ -193,7 +193,7 @@ def ffmpeg_command(pattern, out_path, fps=OUT_FPS, metadata=None):
 def label_text(info):
     """The parts of a video's label that do not change from frame to frame: what the run is and what made it.
 
-    info: window, setup (the config, start, brakes, motor friction, level and cones) and build (the mod commit and
+    info: window, setup (the config, start, brakes, drag, steer stops, level and cones) and build (the mod commit and
     the run date)."""
     return [f"BeamNG model replay, not real. {info['window']}", *info["setup"], *info["build"]]
 
@@ -576,39 +576,103 @@ def parse_args(argv):
 
 
 def mod_info_code(config):
-    """Reads the installed mod's motor friction and the config's name, for the label."""
+    """Reads from the installed mod, for the label: the motor friction, the hub drag on the front and rear wheel
+    shafts, the front steer stop's ranges and the config's name. The answer is JSON."""
     return ("local j = jsonReadFile('vehicles/lhr_orion/lhr_orion.jbeam') "
-            "local m = j and j.lhr_orion and j.lhr_orion.mainMotor "
+            "local p = j and j.lhr_orion or {} "
+            "local o = {motor = p.mainMotor and p.mainMotor.friction} "
+            "for _, r in ipairs(p.powertrain or {}) do "
+            "if type(r) == 'table' and type(r[5]) == 'table' then "
+            "if r[2] == 'wheelaxleFL' then o.hubFront = r[5].friction end "
+            "if r[2] == 'wheelaxleRL' then o.hubRear = r[5].friction end end end "
+            "for _, r in ipairs(p.beams or {}) do "
+            "if type(r) == 'table' and r[1] == 'to_fl' and r[2] == 'lai_fl' and type(r[3]) == 'table' "
+            "and r[3].longBoundRange then o.stopLong = r[3].longBoundRange o.stopShort = r[3].shortBoundRange end end "
             f"local i = jsonReadFile({json.dumps(f'vehicles/lhr_orion/info_{config}.json')}) "
-            "return tostring(m and m.friction) .. '|' .. tostring(i and i.Configuration)")
+            "o.config = i and i.Configuration "
+            "return jsonEncode(o)")
 
 
 def parse_mod_info(text):
-    """mod_info_code's answer: the motor friction in N m (None if the mod has none) and the config name."""
-    friction, _, name = text.partition("|")
+    """mod_info_code's answer as a dict. A value that the mod does not have is None."""
     try:
-        value = float(friction)
+        raw = json.loads(text) if text else {}
     except ValueError:
-        value = None
-    return value, (name if name and name != "nil" else None)
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+
+    def num(key):
+        try:
+            return float(raw[key])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    return {"motor_nm": num("motor"), "hub_front_nm": num("hubFront"), "hub_rear_nm": num("hubRear"),
+            "stop_long_m": num("stopLong"), "stop_short_m": num("stopShort"),
+            "config": raw.get("config") if isinstance(raw.get("config"), str) else None}
 
 
-def setup_parts(args, meta, course, friction_nm, config_name):
-    """The label parts that say how the model ran."""
+_STOP_GEOMETRY = {}
+
+
+def stop_margin_deg(long_m, short_m):
+    """The front steer stops' margin past the inner and the outer lock, in deg, from their beam ranges and the
+    generator's geometry of the same commit. None if a range is missing."""
+    if long_m is None or short_m is None:
+        return None
+    if not _STOP_GEOMETRY:
+        from beamng.generator import build
+        model = build.build(with_meshes=False)
+        _STOP_GEOMETRY.update(nodes=model.nodes, steer=model.derived["steering"], length=build.steer_stop_length)
+    nodes, steer, length = _STOP_GEOMETRY["nodes"], _STOP_GEOMETRY["steer"], _STOP_GEOMETRY["length"]
+    d0 = length(nodes, "fl", 0.0)
+
+    def solve(target, sign):
+        # The stop length moves one way through the whole range (the generator's test checks it), so bisect.
+        lo, hi = 0.0, 1.2
+        for _ in range(60):
+            mid = 0.5 * (lo + hi)
+            if (length(nodes, "fl", sign * mid) - d0) * sign < target:
+                lo = mid
+            else:
+                hi = mid
+        return 0.5 * (lo + hi)
+
+    # On the left front wheel a left turn (positive) is the inner lock and makes the stop beam longer.
+    inner = solve(long_m, 1.0) - steer["inner_angle"]
+    outer = solve(short_m, -1.0) - steer["outer_angle"]
+    return math.degrees(inner), math.degrees(outer)
+
+
+def car_parts(car):
+    """The label parts that name the installed car's drag and steer stops. car: parse_mod_info's dict, with
+    stop_margin (stop_margin_deg's answer) added."""
+    parts = ["motor friction unknown" if car.get("motor_nm") is None else f"motor friction {car['motor_nm']:g} N m"]
+    if car.get("hub_front_nm") is not None and car.get("hub_rear_nm") is not None:
+        parts.append(f"hub drag {car['hub_front_nm']:g} N m front, {car['hub_rear_nm']:g} N m rear with the halfshaft")
+    margin = car.get("stop_margin")
+    if margin is not None:
+        inner, outer = (round(m, 1) for m in margin)
+        parts.append(f"steer stops {inner:g} deg past the lock" if inner == outer
+                     else f"steer stops {inner:g} deg past the inner lock and {outer:g} deg past the outer")
+    return parts
+
+
+def setup_parts(args, meta, course, car):
+    """The label parts that say how the model ran. car: as for car_parts."""
     if args.start == "cold":
         start = "cold start (straight run-up, then the inputs from the window start)"
     else:
         start = f"start state, {'lead-in' if args.follow else 'open warm-up'} of {args.warmup_s:g} s"
     brakes = (f"brakes {meta['decel_per_psi']:g} m/s^2 per psi over {meta['constants']['full_pedal_decel']:g} m/s^2"
               f"{', regen through the brake' if meta.get('regen') else ', no regen'}")
-    friction = "motor friction unknown" if friction_nm is None else f"motor friction {friction_nm:g} N m"
     cones = {"visual": "visual-only cones (no contact, hits from the car's footprint)", "physics": "physics cones",
              "none": "no cones"}[args.cones]
     if getattr(args, "orange", False) and args.cones != "none":
         cones = "orange " + cones
     # A course name ends in its sessions when --sessions picks them.
-    return [f"{config_name or args.config} config ({args.config})", start, brakes, friction, f"level {args.level}",
-            f"course {course.name}, {cones}"]
+    return [f"{car.get('config') or args.config} config ({args.config})", start, brakes, *car_parts(car),
+            f"level {args.level}", f"course {course.name}, {cones}"]
 
 
 def make_camera(backend, bng, rig, name, annotations):
@@ -801,8 +865,9 @@ def main(argv=None, stdout=None):
     try:
         backend.prepare(args.level, "lhr_orion", args.config)
         colours = vehicle_colours(backend._call(backend.bng.camera.get_annotations))
-        friction, config_name = parse_mod_info(backend._ge(mod_info_code(args.config)))
-        label = {"setup": wrap_label(setup_parts(args, meta, course, friction, config_name),
+        car = parse_mod_info(backend._ge(mod_info_code(args.config)))
+        car["stop_margin"] = stop_margin_deg(car["stop_long_m"], car["stop_short_m"])
+        label = {"setup": wrap_label(setup_parts(args, meta, course, car),
                                      label_font().getlength, WIDTH - 2 * LABEL_PAD_PX),
                  "build": [f"mod from lhre {args.mod_commit}, run {date}"]}
         if args.start == "cold":
