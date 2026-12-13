@@ -9,8 +9,9 @@ curve comes from these. --gps takes an export only. Its path curvature is a
 cross-check, not part of the curve.
 
 --speed motor (the default) takes the rear axle speed from the motor rpm and
-does not need the antenna position. It also fits the antenna position.
---speed gps uses the GPS speed and the antenna position in curve.py.
+does not need the position of the point that the GPS reports. It also fits
+that position. --speed gps uses the GPS speed and the position in curve.py
+(ANTENNA_AHEAD_M, ANTENNA_LEFT_M).
 """
 
 import argparse

@@ -1,16 +1,19 @@
-"""Orion's steering curve: the mean front road-wheel angle against the handwheel angle, from low-speed driving.
+"""Orion's steering curve: the yaw-derived front wheel angle against the handwheel angle, from low-speed driving.
 
-At low speed and low lateral acceleration the tyres barely slip. The car then
-turns about a point on the rear axle line, and the mean front road-wheel
-angle (the angle of one equivalent front wheel) is atan(L / R). L is the
-wheelbase and R the turn radius of the rear axle centre. Two references give R:
+The curve is atan(L / R). L is the wheelbase and R the turn radius of the rear
+axle centre. A car without tyre slip needs this mean front road-wheel angle
+for that radius. Near lock at low speed the tyres scrub, so the real mean
+road-wheel angle is larger. The curve is an effective angle, not a measured
+road-wheel angle (README.md, "What the curve is"). Two references give R:
 
 - the yaw rate r and the rear axle speed v: R = v / r. The GoPro gyro gives r.
-  The motor speed gives v with no antenna in the path: the diff carrier turns
+  The motor speed gives v with no GPS in the path: the diff carrier turns
   at the mean speed of the two rear wheels. The GPS speed gives v only with
-  the antenna position.
-- the GPS antenna's path curvature. It needs no speed, but it is noisy, and
+  the position of the point that the GPS reports.
+- the path curvature of that point. It needs no speed, but it is noisy, and
   its smoothing reads short, large steering inputs low.
+
+Here "antenna" means the point that the GPS reports, not the antenna itself.
 
 The handwheel angle is the zeroed column angle from steering.py. See README.md.
 """
@@ -20,16 +23,19 @@ import numpy as np
 from orion_steering.steering import ORION_WHEELBASE_M
 
 G = 9.81
-# The GPS antenna that logged on 12/08/2026, from the rear axle centre: 0.56 m forward and 0.11 m left.
-# fit_antenna (motor against GPS speed) gives these numbers (README.md, "Antenna position"). The team
-# reports the antenna on the main roll hoop support brace, about 0.1 m left. The frame CAD (GLB) puts the
-# main hoop 0.51 m ahead of the rear axle. The speed fit ruled out a puck by the dash in the GoPro video.
+# The point that the GPS reported on 12/08/2026, from the rear axle centre: 0.56 m forward and 0.11 m left.
+# fit_antenna (motor against GPS speed) gives these numbers (README.md, "GPS reference point"). The point is
+# the reference point that the LocusLock receiver reports. The antenna itself was the puck by the dash,
+# about 1.50 m ahead of the rear axle.
 ANTENNA_AHEAD_M = 0.56
 ANTENNA_LEFT_M = 0.11
 H_LOCK_DEG = 120.8                 # handwheel angle at the rack stop in vehicle/vehicle.yml
 
-# The curve measured on 12/08/2026 at COTA on motor speed (README.md): (lash deg, mid ratio, wheel angle at
-# H_LOCK_DEG).
+# The curve measured on 12/08/2026 at COTA on motor speed (README.md): (lash deg, mid ratio, yaw-derived
+# angle at H_LOCK_DEG). It is an effective angle that includes the low-speed tyre scrub, not the mean
+# road-wheel angle. Use it to compare a model measured the same way, or to map the handwheel angle to a
+# replay input in yaw terms. Do not compare it with the geometry in vehicle.yml. The lash describes the
+# shape of the curve near the centre. It is not a measured free play.
 ORION_CURVE = {"both": (3.75, 4.37, 24.2), "left": (4.0, 4.33, 24.3), "right": (2.75, 4.52, 24.1)}
 
 
@@ -194,7 +200,7 @@ def fit_cubic(hand, wheel, ay_g, session, trim=3.0):
 
 
 def model(hand, lash, ratio, lock, h_lock=H_LOCK_DEG):
-    """Mean front road-wheel angle (deg) for a handwheel angle (deg): lash, a mid ratio and the angle at h_lock.
+    """Front wheel angle (deg) for a handwheel angle (deg): lash, a mid ratio and the angle at h_lock.
 
     wheel = sign(h) max(|h| - lash, 0) / ratio / (1 + c (h / h_lock)^2), with c set so that h_lock gives lock.
     """
@@ -227,7 +233,10 @@ def fit_model(hand, wheel, weights, lash=LASH_GRID, ratio=RATIO_GRID, lock=LOCK_
 
 
 def orion_wheel_angle(hand_deg, by_side=True):
-    """Orion's mean front road-wheel angle (deg) for a handwheel angle (deg, + = left), from ORION_CURVE."""
+    """Orion's yaw-derived front wheel angle (deg) for a handwheel angle (deg, + = left), from ORION_CURVE.
+
+    This is the effective angle that ORION_CURVE describes, not the mean road-wheel angle.
+    """
     h = np.asarray(hand_deg, float)
     if not by_side:
         return model(h, *ORION_CURVE["both"])

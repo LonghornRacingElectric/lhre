@@ -116,21 +116,23 @@ moves the sensor on the column.
 
 ## Steering curve
 
-The steering curve is the mean front road-wheel angle against the handwheel
-angle, from centre to full lock. `curve.py` measures it at low speed and low
-lateral acceleration, where the tyres barely slip. There the car turns about
-a point on the rear axle line, and the mean road-wheel angle is
-`atan(L r / v)`. `r` is the yaw rate from the GoPro gyro, and `v` is the speed
-of the rear axle centre. Two sources give `v`:
+The steering curve is the yaw-derived front wheel angle against the
+handwheel angle, from centre to full lock. `curve.py` measures it at low speed
+and low lateral acceleration. For each sample it computes `atan(L r / v)`.
+`L` is the wheelbase, `r` the yaw rate from the GoPro gyro, and `v` the speed
+of the rear axle centre. This is the mean front road-wheel angle that a car
+without tyre slip needs for that yaw rate. The real car scrubs its tyres near
+lock, so read [What the curve is](#what-the-curve-is) before you use the
+numbers. Two sources give `v`:
 
 - **Motor speed** (`--speed motor`, the default). The diff carrier turns at
   the mean speed of the two rear wheels, so `v = k * rpm`. `motor_k` gets `k`
-  (m/s per rpm) for each clip from straight driving, where the antenna
-  position has no effect. This route does not need the antenna position.
-- **GPS speed** (`--speed gps`). `rear_speed` takes out the antenna's lever
-  arm with `ANTENNA_AHEAD_M` and `ANTENNA_LEFT_M` from `curve.py`. A wrong
-  antenna position bends the curve near lock (see
-  [Antenna position](#antenna-position)).
+  (m/s per rpm) for each clip from straight driving, where the position of
+  the GPS point has no effect. This route does not need the GPS point.
+- **GPS speed** (`--speed gps`). The GPS reports the speed of one point on
+  the car (the GPS point). `rear_speed` takes out its lever arm with
+  `ANTENNA_AHEAD_M` and `ANTENNA_LEFT_M` from `curve.py`. A wrong position
+  bends the curve near lock (see [GPS reference point](#gps-reference-point)).
 
 The samples must:
 
@@ -155,22 +157,53 @@ wheel = sign(h) * max(|h| - lash, 0) / ratio / (1 + c * (h / 120.8)^2)
 c = (120.8 - lash) / (ratio * lock) - 1
 ```
 
-### Antenna position
+### What the curve is
 
-`curve.py` puts the GPS antenna that logged on 12/08/2026 0.56 m ahead of the
-rear axle and 0.11 m left of the centre line. Three sources agree:
+The curve is an effective angle. It is the mean front road-wheel angle that a
+car without tyre slip needs for the measured yaw rate. At low speed near lock
+the tyres scrub, and the car yaws less than its road-wheel angle gives. So
+near lock the curve reads less than the mean road-wheel angle.
 
-1. `fit_antenna` gives these numbers from the data (below).
-2. The team reports the antenna on the main roll hoop support brace, about
-   0.1 m left of the centre line.
-3. The frame CAD (a GLB model) puts the main hoop 0.51 m ahead of the rear
-   axle.
+The as-built BeamNG model of Orion (PR #498), made from `vehicle.yml`, shows
+this. Measured the same way (1.5 m/s to 6 m/s, forward, under 0.3 g, 10 deg
+bins of handwheel), the model gives the car's curve within about 1 deg. Over
+25 bins the median difference is 0.5 deg, and the largest is 1.5 deg. At full
+lock in the same model, the mean road-wheel angle is 29.7 deg, but the
+yaw-derived angle is 23.9 deg.
 
-The first values, 0.35 m and 0.10 m, came from the telemetry viewer's GG
-config. The speed fit ruled out a puck by the dash in the day 93 GoPro video
-(1.50 m ahead).
+Here the scrub is the mean road-wheel angle minus the yaw-derived angle. At
+2 m/s and full lock, the model's scrub is 5.3 deg as built. It is 4.5 deg
+with an open diff, 3.5 deg with zero Ackermann and 2.7 deg with both.
 
-`fit_antenna` compares the GPS speed with the motor speed. The antenna moves
+Near the centre, the model's curve has the same shape as the car's. At
+10 deg of handwheel the model gives 1.3 deg to 1.5 deg, and the fitted curve
+gives 1.4 deg. In the model, compliance gives this shape. So the lash in the
+fit describes the shape of the curve. It is not a measured free play.
+
+Use the curve for these tasks:
+
+- Compare a model with the car. Measure the model the same way.
+- Map the car's handwheel angle to a replay input in yaw terms.
+
+Do not read the curve as the mean road-wheel angle. Do not compare it
+directly with the geometric angles in `vehicle.yml` (4.10 on centre, 31.5 deg
+at lock), because the scrub is in the curve and not in the geometry.
+
+### GPS reference point
+
+On 12/08/2026 the GPS reported a point about 0.56 m ahead of the rear axle
+and 0.11 m left of the centre line. That point is the reference point that
+the LocusLock receiver reports. It is not the antenna, which was the puck by
+the dash, about 1.50 m ahead of the rear axle. `curve.py` holds the point in
+`ANTENNA_AHEAD_M` and `ANTENNA_LEFT_M`, and `fit_antenna` measures it.
+
+All car GPS fields on 12/08/2026 come from the one receiver: `gps_speed`,
+`gps` and `gps_precise`. The mean offset between their positions is 0.00 m
+along and across the car. `gps_speed` and the positions change on the same
+fixes. The first
+values, 0.35 m and 0.10 m, came from the telemetry viewer's GG config.
+
+`fit_antenna` compares the GPS speed with the motor speed. The GPS point moves
 at `(v - r * left, r * ahead)` in the car frame. So the GPS speed over the
 motor speed depends on the path curvature `rho = r / v`:
 
@@ -188,13 +221,16 @@ motor speed depends on the path curvature `rho = r / v`:
 | Under 0.2 g, under 30 N m | 0.33 m (-0.67 m to 0.86 m) | 0.11 m (0.07 m to 0.16 m) |
 
 The intervals are 95 %, over 1 s blocks. A negative forward value means
-that the GPS speed falls in tight turns. No antenna position gives that. At
-0.20 1/m to 0.32 1/m of curvature and under 2.5 m/s (0.07 g), an antenna
-1.50 m ahead gives 7.5 % more GPS speed than motor speed, as the mean of left
-and right turns. The data give 0.4 %.
+that the GPS speed falls in tight turns. No position of the GPS point gives
+that. At 0.20 1/m to 0.32 1/m of curvature and under 2.5 m/s (0.07 g), a
+point 1.50 m ahead gives 7.5 % more GPS speed than motor speed, as the mean of
+left and right turns. The data give 0.4 %.
 
-The forward interval is wide. The motor speed route does not use the
-antenna position, so it stays the default.
+The forward interval is wide. On the GoPro's own GPS, whose position is
+known, the same fit read the forward offset about 0.7 m low. A fit with no
+motor speed, against the rear axle speed from the GoPro GPS, gives 0.73 m
+(-0.23 m to 1.02 m) ahead and 0.13 m left. It also excludes 1.50 m. The
+motor speed route does not use the GPS point, so it stays the default.
 
 ### Result on 12/08/2026
 
@@ -209,7 +245,7 @@ intervals are 95 %, from 200 bootstraps over 1 s blocks.
 
 `ORION_CURVE` and `orion_wheel_angle` hold these numbers.
 
-The same clips with the GPS speed and the antenna 0.56 m ahead and 0.11 m
+The same clips with the GPS speed and the GPS point 0.56 m ahead and 0.11 m
 left, as a check:
 
 | Side | Lash (handwheel deg) | Mid ratio | Wheel angle at 120.8 deg |
@@ -218,8 +254,8 @@ left, as a check:
 | Left | 4.25 (3.25 to 4.5) | 4.31 (4.24 to 4.50) | 24.2 deg (23.9 to 24.6) |
 | Right | 3.75 (3.0 to 4.25) | 4.23 (4.12 to 4.37) | 23.1 deg (22.4 to 23.5) |
 
-With the antenna at the first estimate (0.35 m, 0.10 m) the GPS speed gave
-23.7 deg at lock. At the dash puck (1.50 m, 0.17 m) it gave 25.5 deg.
+With the GPS point at the first estimate (0.35 m, 0.10 m) the GPS speed gave
+23.7 deg at lock. At the dash antenna (1.50 m, 0.17 m) it gave 25.5 deg.
 
 - The curve flattens near lock. At 120.8 deg, the motor speed curve is
   2.6 deg (10 %) under a straight line at its mid ratio. The local ratio
@@ -227,10 +263,8 @@ With the antenna at the first estimate (0.35 m, 0.10 m) the GPS speed gave
 - On motor speed the left and right lock angles agree within 0.2 deg. With
   the GPS speed the right lock is 1.1 deg less than the left. The motor speed
   gives the right side 1.0 deg more than the GPS speed.
-- The overall ratio (handwheel angle over wheel angle) is 4.8 to 5.0 from
-  30 deg to lock.
-- `vehicle.yml` gives 4.10 on centre and 31.5 deg at lock. That is about
-  23 % too much wheel angle at 30 deg and 30 % too much at lock.
+- The overall effective ratio (handwheel angle over the curve's angle) is
+  4.8 to 5.0 from 30 deg to lock.
 - The rack stops are 242 deg to 246 deg of handwheel apart on the four clips
   that reach both. `vehicle.yml` gives 241.6 deg. Relative to the zero of
   each clip, the left stop is at 121 deg to 129 deg.
@@ -250,20 +284,20 @@ With the antenna at the first estimate (0.35 m, 0.10 m) the GPS speed gave
   within 0.2 deg. The samples with less than 10 N m read 0.8 deg less
   (95 %: 1.9 deg less to 0.6 deg less). So more drive torque does not lower
   the reading. A scrub from the diff preload would act at every torque. This
-  test cannot find such a scrub.
+  test cannot find such a scrub. In the BeamNG model the diff gives 0.8 deg of
+  the 5.3 deg scrub at full lock and 2 m/s.
 - On eight clips the straight-ahead zero is 2 deg to 9 deg of handwheel to
   the right of `ORION_THETA0_DEG`. The two clips of day 95 differ by 2 deg.
   The day 93 clip has too little straight driving and keeps
   `ORION_THETA0_DEG`. The fit takes out the zero of each clip.
 - The steering-to-yaw lag is 0 s to 0.1 s on all nine clips.
-- GPS path curvature (`--gps`) is a cross-check only. It uses the antenna
-  position too. On days 91, 92 and 100 it gives 25.2 deg at lock.
+- GPS path curvature (`--gps`) is a cross-check only. It uses the GPS point
+  too. On days 91, 92 and 100 it gives 25.2 deg at lock.
 
 Run it:
 
 ```bash
-cd apps/telemetry/analysis
-python -m orion_steering.curve_cli --boot 200 \
+PYTHONPATH=apps/telemetry/analysis python -m orion_steering.curve_cli --boot 200 \
     --gyro d100=day99_100.csv,GX020169/gopro.npz,GX020169/sync.json \
     --gps d92=day92.csv --out out/
 ```
@@ -274,7 +308,8 @@ The exports come from `overlay_video.export`, the GoPro metadata from
 `motor_speed_rpm` and `motor_torque_nm` for the motor speed route. Add
 `--speed gps` for the GPS speed route. The output is `out/curve.json`: the
 bins, the fit for both sides and each side, the intervals, the lag and zero
-of each clip, and with motor speed the `k` of each clip and the antenna fit.
+of each clip, and with motor speed the `k` of each clip and the fit of the
+GPS point (`antenna_fit`).
 
 ## Run it
 
@@ -349,11 +384,11 @@ The CLI tests round-trip a CSV file with and without `--fit`, check the
 zeroed column angle, and check that a blank time is an error.
 
 `curve_test` checks the kinematic angle from the yaw rate and from the path
-curvature, the antenna lever arm, the motor speed scale, the antenna fit,
-the bins and their bootstrap, the session zeros and the understeer term,
-and that the model fit recovers known numbers. `curve_cli_test` runs the CLI
-on a synthetic drive with a known curve, a gyro bias, a pitched GoPro and a
-wheelspin window. On motor speed it recovers the curve and the antenna
-position for an antenna near the axle and one far forward. On GPS speed it
-recovers the curve when the antenna is where `curve.py` puts it, and misses
-the lock angle when it is not.
+curvature, the lever arm of the GPS point, the motor speed scale,
+`fit_antenna`, the bins and their bootstrap, the session zeros and the
+understeer term, and that the model fit recovers known numbers.
+`curve_cli_test` runs the CLI on a synthetic drive with a known curve, a gyro
+bias, a pitched GoPro and a wheelspin window. On motor speed it recovers the
+curve and the GPS point, for a point near the axle and one far forward. On
+GPS speed it recovers the curve when the GPS point is where `curve.py` puts
+it, and misses the lock angle when it is not.
