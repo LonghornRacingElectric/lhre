@@ -30,6 +30,12 @@ def read_csv(path):
         return np.array([float(r[name]) if r[name] not in ("", None) else np.nan for r in rows])
 
     data = {name: col(name) for name in ("time_ms", "steer_col_angle", "speed_mps", "gps_speed_kn", "yaw_rate_rad_s")}
+    # A blank time sorts last and breaks the continuity that the unwrap needs.
+    bad = np.flatnonzero(~np.isfinite(data["time_ms"]))
+    if len(bad):
+        more = f" and {len(bad) - 1} other line(s)" if len(bad) > 1 else ""
+        raise SystemExit(f"{path}: time_ms is blank or not finite on line {bad[0] + 2}{more}")
+    # dynamics.gps_speed is in knots: the gateway stores the NMEA speed as it comes.
     if data["speed_mps"] is None and data["gps_speed_kn"] is not None:
         data["speed_mps"] = data["gps_speed_kn"] * KNOT_MPS
     return data
