@@ -9,7 +9,6 @@ channels, and the outputs. See README.md for the panel types.
 
 import argparse
 import datetime as dt
-import json
 import os
 import subprocess
 import sys
@@ -22,7 +21,8 @@ from overlay_video import config as cfgmod
 from overlay_video import encode
 from overlay_video import stabilize
 from overlay_video.export import load_export
-from overlay_video.sync import enu, vertical_rate
+from overlay_video.gopro import gps5_locked
+from overlay_video.sync import SyncFailed, enu, load_sync, vertical_rate
 
 S = 2                         # supersampling for anti-aliased drawing
 WHITE, GRAY = (240, 240, 240, 255), (160, 160, 160, 255)
@@ -57,8 +57,12 @@ class Fonts:
         return self.cache[key]
 
 
-def build_channels(cfg, tel, gp, t0):
-    """All channels on the packet clock, including the decoded steering and the yaw model."""
+def build_channels(cfg, tel, gp, t0, yaw_sign=1.0):
+    """All channels on the packet clock, including the decoded steering and the yaw model.
+
+    `yaw_sign` is the gyro sign that the sync found. `steering.yaw_model.sign`
+    overrides it.
+    """
     ch = dict(tel)
     t = tel["t_logger_s"]
     st_cfg = cfg["steering"]
@@ -71,7 +75,7 @@ def build_channels(cfg, tel, gp, t0):
         ch["steer_theta0"] = theta0
     ym = st_cfg.get("yaw_model")
     if ym and gp is not None and "speed_mps" in tel:
-        r = ym.get("sign", 1.0) * vertical_rate(gp["GYRO"], gp["ACCL"])
+        r = ym.get("sign", yaw_sign) * vertical_rate(gp["GYRO"], gp["ACCL"])
         r_t = np.interp(t + ym.get("lag_s", 0.0) - t0, gp["GYRO_t"], r, left=np.nan, right=np.nan)
         v = tel["speed_mps"]
         wb = ym.get("wheelbase_m", steering.ORION_WHEELBASE_M)
@@ -87,14 +91,17 @@ class Renderer:
         self.cfg = cfg
         self.fonts = Fonts(cfg.get("fonts"))
         ins = cfg["inputs"]
+        yaw_sign = 1.0
         if ins.get("sync_json"):
-            with open(ins["sync_json"]) as f:
-                self.t0 = float(json.load(f)["clip_t0_logger_s"])
+            try:
+                self.t0, yaw_sign = load_sync(ins["sync_json"])
+            except SyncFailed as e:
+                raise cfgmod.ConfigError(f"{e} (inputs.clip_t0_logger_s instead of sync_json)") from None
         else:
             self.t0 = float(ins["clip_t0_logger_s"])
         self.tel = load_export(ins["telemetry_csv"])
         self.gp = dict(np.load(ins["gopro_npz"])) if ins.get("gopro_npz") else None
-        self.ch = build_channels(cfg, self.tel, self.gp, self.t0)
+        self.ch = build_channels(cfg, self.tel, self.gp, self.t0, yaw_sign)
         self.tc = self.tel["t_logger_s"] - self.t0          # telemetry sample clip times
         self._maps = {}
         v = cfg["video"]
@@ -253,8 +260,9 @@ class Renderer:
         ok = np.isfinite(xt) & np.isfinite(yt)
         tracks["telemetry"] = (self.tc[ok], xt[ok], yt[ok])
         if self.gp is not None:
-            xg, yg = enu(self.gp["GPS5"][:, 0], self.gp["GPS5"][:, 1], lat0, lon0)
-            tracks["gopro"] = (self.gp["GPS5_t"], xg, yg)
+            lk = gps5_locked(self.gp)
+            xg, yg = enu(self.gp["GPS5"][lk, 0], self.gp["GPS5"][lk, 1], lat0, lon0)
+            tracks["gopro"] = (self.gp["GPS5_t"][lk], xg, yg)
         else:
             tracks["gopro"] = (np.array([]), np.array([]), np.array([]))
         v = self.cfg["video"]

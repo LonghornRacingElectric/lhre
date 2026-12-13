@@ -1,6 +1,7 @@
 """Renderer smoke test: every panel type on a blank frame, from synthetic data. No video needed."""
 
 import csv
+import json
 import os
 import tempfile
 import unittest
@@ -35,12 +36,21 @@ def write_inputs(d):
     return t, col
 
 
-def cfg_for(d):
+def write_sync(d, ok=True, yaw_sign=1.0):
+    path = os.path.join(d, f"sync_{ok}_{yaw_sign}.json")
+    with open(path, "w") as f:
+        json.dump({"clip_t0_logger_s": T0, "yaw_sign": yaw_sign, "ok": ok,
+                   "checks": {"speed_corr": [0.99, True], "gps_track_rms_m": [48.6, ok]}}, f)
+    return path
+
+
+def cfg_for(d, sync_json=None, yaw_model=None):
+    t0 = {"sync_json": sync_json} if sync_json else {"clip_t0_logger_s": T0}
     return config.check({
         "video": {"path": "none.mp4", "start_s": 20, "duration_s": 10, "size": [1280, 720]},
-        "inputs": {"telemetry_csv": "day.csv", "gopro_npz": "gopro.npz", "clip_t0_logger_s": T0},
+        "inputs": {"telemetry_csv": "day.csv", "gopro_npz": "gopro.npz", **t0},
         "clock": {"utc_offset_h": -6, "label": "CST"},
-        "steering": {"yaw_model": {"ratio": 4.7, "understeer_deg_per_g": 2.0, "lag_s": 0.05}},
+        "steering": {"yaw_model": yaw_model or {"ratio": 4.7, "understeer_deg_per_g": 2.0, "lag_s": 0.05}},
         "panels": [
             {"type": "strip", "pos": [10, 10], "size": [600, 330], "title": "steer", "rows": [
                 {"height": 150, "range": [-135, 135], "ref_lines": [{"value": 131.07, "label": "wrap"}], "series": [
@@ -100,6 +110,44 @@ class RenderTest(unittest.TestCase):
             with self.assertRaises(KeyError) as e:
                 r.series("brake_pressure")
             self.assertIn("brake_front_psi", str(e.exception))
+
+    def test_failed_sync_is_refused(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            with self.assertRaises(config.ConfigError) as e:
+                render.Renderer(cfg_for(d, write_sync(d, ok=False)))
+            self.assertIn("gps_track_rms_m", str(e.exception))
+            self.assertIn("clip_t0_logger_s", str(e.exception))
+
+    def test_yaw_model_takes_the_gyro_sign_from_the_sync(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            plus = render.Renderer(cfg_for(d, write_sync(d))).series("steer_yaw_model_deg")
+            minus = render.Renderer(cfg_for(d, write_sync(d, yaw_sign=-1.0))).series("steer_yaw_model_deg")
+            ok = np.isfinite(plus)
+            self.assertGreater(np.abs(plus[ok]).max(), 10)
+            np.testing.assert_allclose(minus[ok], -plus[ok])
+            # A sign in the config wins over the sync.
+            ym = {"ratio": 4.7, "understeer_deg_per_g": 2.0, "lag_s": 0.05, "sign": 1.0}
+            kept = render.Renderer(cfg_for(d, write_sync(d, yaw_sign=-1.0), ym)).series("steer_yaw_model_deg")
+            np.testing.assert_allclose(kept[ok], plus[ok])
+
+    def test_map_leaves_out_gopro_gps_before_lock(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            gp = dict(np.load(os.path.join(d, "gopro.npz")))
+            # Before lock the camera holds an old position, here about 1 km north.
+            gp["GPS5"][:100, 0] += 0.01
+            gp["GPSF_t"] = np.arange(0.5, 60, 1.0)
+            gp["GPSF"] = np.where(gp["GPSF_t"] < 10, 0, 3)[:, None]
+            np.savez(os.path.join(d, "gopro.npz"), **gp)
+            cfg = cfg_for(d)
+            cfg["video"]["start_s"] = 0
+            r = render.Renderer(cfg)
+            _, _, tracks = r._map_base(next(p for p in r.cfg["panels"] if p["type"] == "map"))
+            t, x, y = tracks["gopro"]
+            self.assertGreater(t.min(), 10.0)
+            self.assertLess(np.hypot(x, y).max(), 50.0)      # the held position would set the map scale
 
 
 if __name__ == "__main__":

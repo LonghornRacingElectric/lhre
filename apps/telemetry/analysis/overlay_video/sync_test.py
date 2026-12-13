@@ -1,5 +1,8 @@
 """Sync math on synthetic signals with a known offset."""
 
+import json
+import os
+import tempfile
 import unittest
 
 import numpy as np
@@ -75,31 +78,51 @@ class SyncMathTest(unittest.TestCase):
         np.testing.assert_allclose(v[mid], 10.0, atol=0.2)
 
 
+def synthetic_clip():
+    """Telemetry at 20 Hz on the packet clock, and a GoPro record of the same drive.
+
+    GPS5 is at 10 Hz with 0.25 s of latency. The IMU is at 200 Hz in a tilted frame.
+    """
+    t, x, y, v, r = synthetic_drive()
+    k = slice(None, None, 10)
+    lat, lon = to_latlon(x[k], y[k])
+    tel = {"t_logger_s": t[k] + T0, "lat": lat, "lon": lon, "speed_mps": v[k]}
+    R = rotation(2)
+    g5 = slice(None, None, 20)
+    lag = 0.25
+    lat5, lon5 = to_latlon(np.interp(t - lag, t, x), np.interp(t - lag, t, y))
+    v5 = np.interp(t - lag, t, v)
+    zero = np.zeros(len(t))
+    gp = {
+        "GPS5_t": t[g5], "GPS5": np.c_[lat5[g5], lon5[g5], zero[g5], v5[g5], v5[g5]],
+        "GYRO_t": t, "GYRO": (R @ np.c_[zero, zero, r].T).T,
+        "ACCL_t": t, "ACCL": (R @ np.c_[zero, v * r, np.full(len(t), 9.81)].T).T,
+        "GPSU_t": np.arange(0, 200.0), "GPSU_utc": np.arange(0, 200.0) + T0 + GPSU_ERROR,
+    }
+    return tel, gp
+
+
 class FullSyncTest(unittest.TestCase):
     def test_recovers_the_offset(self):
-        t, x, y, v, r = synthetic_drive()
-        # Telemetry: 20 Hz on the packet clock.
-        k = slice(None, None, 10)
-        lat, lon = to_latlon(x[k], y[k])
-        tel = {"t_logger_s": t[k] + T0, "lat": lat, "lon": lon, "speed_mps": v[k]}
-        # GoPro: GPS5 at 10 Hz with 0.25 s of latency, IMU at 200 Hz in a tilted frame.
-        R = rotation(2)
-        g5 = slice(None, None, 20)
-        lag = 0.25
-        lat5, lon5 = to_latlon(np.interp(t - lag, t, x), np.interp(t - lag, t, y))
-        v5 = np.interp(t - lag, t, v)
-        zero = np.zeros(len(t))
-        gp = {
-            "GPS5_t": t[g5], "GPS5": np.c_[lat5[g5], lon5[g5], zero[g5], v5[g5], v5[g5]],
-            "GYRO_t": t, "GYRO": (R @ np.c_[zero, zero, r].T).T,
-            "ACCL_t": t, "ACCL": (R @ np.c_[zero, v * r, np.full(len(t), 9.81)].T).T,
-            "GPSU_t": np.arange(0, 200.0), "GPSU_utc": np.arange(0, 200.0) + T0 + GPSU_ERROR,
-        }
+        tel, gp = synthetic_clip()
         res = sync.sync(gp, tel, window=(10, 190))
         self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
         self.assertAlmostEqual(res["gpsu_minus_logger_s"], GPSU_ERROR, delta=0.02)
         self.assertTrue(res["ok"], res["checks"])
         self.assertEqual(res["yaw_sign"], 1.0)
+
+    def test_gps_before_lock_is_left_out(self):
+        # Before lock a HERO holds an old position with zero speed. On 12/08/2026
+        # that lasted up to 17.5 s. Here the held position is 126 m away.
+        tel, gp = synthetic_clip()
+        held = gp["GPS5_t"] < 15
+        gp["GPS5"][held, :2] = np.ravel(to_latlon(120.0, 40.0))
+        gp["GPS5"][held, 3:] = 0
+        gp["GPSF_t"] = np.arange(0.5, 200, 1.0)
+        gp["GPSF"] = np.where(gp["GPSF_t"] < 15, 0, 3)[:, None]
+        res = sync.sync(gp, tel, window=(10, 190))
+        self.assertTrue(res["ok"], res["checks"])
+        self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
 
     def test_flipped_gyro_is_detected(self):
         t, x, y, v, r = synthetic_drive(seed=5)
@@ -116,6 +139,28 @@ class FullSyncTest(unittest.TestCase):
         res = sync.sync(gp, tel, window=(10, 190))
         self.assertEqual(res["yaw_sign"], -1.0)
         self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
+
+
+class LoadSyncTest(unittest.TestCase):
+    def test_a_failed_sync_is_refused(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            path = os.path.join(d, "sync.json")
+            res = {"clip_t0_logger_s": T0, "yaw_sign": -1.0, "ok": True,
+                   "checks": {"speed_corr": [0.99, True], "gps_track_rms_m": [48.6, True]}}
+            with open(path, "w") as f:
+                json.dump(res, f)
+            self.assertEqual(sync.load_sync(path), (T0, -1.0))
+            res["ok"], res["checks"]["gps_track_rms_m"][1] = False, False
+            with open(path, "w") as f:
+                json.dump(res, f)
+            with self.assertRaises(sync.SyncFailed) as e:
+                sync.load_sync(path)
+            self.assertIn("gps_track_rms_m", str(e.exception))
+            del res["ok"]
+            with open(path, "w") as f:
+                json.dump(res, f)
+            with self.assertRaises(sync.SyncFailed):
+                sync.load_sync(path)
 
 
 if __name__ == "__main__":

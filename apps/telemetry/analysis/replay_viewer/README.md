@@ -31,7 +31,8 @@ python -m replay_viewer.build --windows <windows folder> --export day93.csv --sy
 ```
 
 Give `--run` once for each variant. The first two show at the start. The
-command writes:
+builder refuses a `sync.json` whose checks failed. Give `--clip-t0` to set
+the clip time by hand. The command writes:
 
 - `index.html`, a copy of
   [`viewer.html`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/replay_viewer/viewer.html).
@@ -57,6 +58,27 @@ file on its pane.
   window time -1 s (`videos.real.t0_s`).
 - `<window>.game.mp4`: the game's roll hoop camera from the window start
   (window time 0), at 59.94 fps. See [What the game side needs](#what-the-game-side-needs).
+  The game capture names its videos `<window>.game.<tag>.mp4`, so that the
+  name says what made them. Give the same tag to the builder with
+  `--game-tag <tag>`.
+
+With one `--run`, the title of the game pane shows that run's `--label`.
+Give the label the config, the start, the brake mapping, the motor
+friction, the level and the cones.
+
+Each video carries its own label at the bottom of its frames, so that it
+says what it shows when someone opens it alone. The game capture burns in
+its label as a band across the frame. Label a real video with the command
+below. Its band is only as wide as the text and sits at the bottom centre,
+clear of the overlay panels in the corners.
+
+```bash
+python -m replay_viewer.label --video <window>.real.mp4 --out labeled/<window>.real.mp4 \
+    --text "Real car, GoPro, day 93, HyperSmooth undone" --text "<window>, clip <from> s to <to> s"
+```
+
+The first `--text` also becomes the file's title, and the others its
+comment.
 
 The real video is the clock. The page moves the game video to the same time
 when it drifts by more than 1.5 frames. A paused page shows the frame that
@@ -67,14 +89,36 @@ holds the cursor time. The arrow keys step one frame.
 1. The car's path is its GPS fixes (`gps_precise`, 0.28 m sigma and about
    20 fixes per second on day 93) in metres east and north of the car's
    position at the window start.
-2. The car's heading is its GPS course plus its sideslip from
-   `reference.csv`. Sideslip is heading minus course.
-3. The model's path is its game position, turned and moved so that its
-   first sample sits at the car's start position and heading. Without
+2. The car's heading is its gyro heading: the GPS course plus the
+   measured sideslip (`sideslip_gps_deg` in `reference.csv`, or
+   `sideslip_deg` in an older folder). Sideslip is heading minus course.
+   Under 6 m/s the sideslip is unknown. There the integrated yaw rate
+   fills the gap, with its offset taken linearly from the known samples
+   on each side, so the gyro bias does not build up.
+3. The GPS fixes are the path of the point that the GPS reports (the GPS
+   point), not of the model's ref node. On 12/08/2026 that point was about
+   0.56 m ahead of Orion's rear axle and 0.11 m left. It is the reference
+   point of the LocusLock receiver, not the antenna (see the
+   [orion_steering README](../orion_steering/README.md#zero-and-ratio-optional)).
+   `windows.json` gives the GPS point's place from the ref node
+   (`sensors_from_ref_node_m`, see "Sensor positions" in the BeamNG
+   README on the BeamNG branch). The model's path
+   is the path of its GPS point, so the map and the gap compare the
+   same point of the car. An older folder has no GPS point, and the model's
+   path is its ref node. `--antenna forward,left` (m) sets another
+   GPS point without a new prepare folder.
+4. The model's path is its game position, turned and moved so that its
+   GPS point starts at the car's start position and heading. Without
    `x_m`, `y_m` and `heading_rad`, the builder integrates the forward
    speed, the side speed and the yaw rate. On day 93 the two agree within
    0.14 m at 3 s.
-4. The gap is the distance between the car and the model at the same
+   A run of the game capture is different. Its `playback-<window>.json`
+   keeps the map that put the course and the real path in the game
+   (`lhr_level_map`: the course YAML's georeference and the course
+   placement). The builder takes the model path back through that map, so
+   the map and the game video show the same thing. Its `path_source` says
+   so.
+5. The gap is the distance between the car and the model at the same
    window time. `gap_at_s` gives it at 1 s, 2 s and 3 s, and `leaves_1m_s`
    gives the first time it passes 1 m.
 
@@ -109,10 +153,11 @@ the playback runs. For the game video:
    ffmpeg.
 2. Write the camera pose for each frame. The `.camera.csv` of `camlog.lua`
    does this for the active camera.
-3. To show the game car on the real course, spawn it at the car's start
-   pose on the COTA course on Hirochi Raceway. The course YAML's
+3. To show the game car on the real course, put the course and the car's
+   GPS path down where they line up with the game car. The course YAML's
    `lhr_georeference` and the course placement give the map from GPS to
-   level coordinates. Draw the car's GPS path on the ground.
+   level coordinates. `python -m beamng.replay.capture` in
+   `simulation/beamng` does all of this.
 
 The playback logs already hold the position and the heading (`x_m`, `y_m`,
 `heading_rad`), so the logger needs no new columns for the map.
@@ -148,7 +193,9 @@ Each window file holds:
 
 - **Forward speed is signed.** `speed_mps` in a playback CSV is the forward
   speed. It goes below zero in a spin. The builder takes sideslip as
-  -atan2(vy, vx), so it reaches 180 deg in a spin.
+  -atan2(vy, vx), so it reaches 180 deg in a spin. The model's
+  `speed_mps` in the viewer data is the size of its velocity, with the
+  sign of the forward speed, as the car's speed is a size.
 - **The aligned table path.** `windows.json` holds the absolute path of the
   aligned table on the machine that ran `prepare`. Give `--table` on another
   machine.

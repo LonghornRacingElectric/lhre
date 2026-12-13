@@ -20,6 +20,7 @@ import numpy as np
 import yaml
 
 from overlay_video.export import load_export
+from overlay_video.sync import SyncFailed, load_sync
 from replay_viewer import paths
 
 SCHEMA = 1
@@ -45,10 +46,10 @@ def read_columns(path):
 
 
 def clip_t0(sync_json=None, value=None):
+    """clip_t0_logger_s: the value given, or the one in a sync JSON whose checks passed."""
     if value is not None:
         return float(value)
-    with open(sync_json, encoding="utf-8") as f:
-        return float(json.load(f)["clip_t0_logger_s"])
+    return load_sync(sync_json)[0]
 
 
 def real_gps(export, t0):
@@ -76,6 +77,15 @@ def read_cones(path, lat0, lon0):
             e, n = paths.course_frame_to_enu(pts[:, 0], pts[:, 1], geo["x_axis_bearing_deg"])
             out.setdefault(name, []).extend(_round(np.c_[e + ox, n + oy], 2))
     return out
+
+
+def read_level_map(folder, name):
+    """The map from the GPS to the game level that a game capture kept in the run's JSON, or None."""
+    p = os.path.join(folder, f"playback-{name}.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f).get("lhr_level_map")
 
 
 def read_run(folder, name):
@@ -106,8 +116,10 @@ def real_record(win, ref, table, export, t0, lead_s, origin):
     near = (g_t > start - CONTEXT_S - 1) & (g_t < end + CONTEXT_S + 1)
     gt, gx, gy = g_t[near], gx[near], gy[near]
     crs = paths.course(gt, gx, gy)
-    beta = np.nan_to_num(paths.resample(ref["t_s"], ref["sideslip_deg"], gt))
-    heading = crs + np.radians(beta)
+    # The measured sideslip belongs to the GPS point, as the course does. An older prepare folder has only
+    # sideslip_deg, which is then the measured one.
+    beta = paths.resample(ref["t_s"], ref.get("sideslip_gps_deg", ref["sideslip_deg"]), gt)
+    heading = paths.gyro_heading(ref["t_s"], ref["yaw_rate_radps"], gt, crs, beta)
     ctx = np.arange(start - CONTEXT_S, end + CONTEXT_S, 0.2)
     tel_t = export["t_logger_s"] - t0
     rec = {
@@ -132,22 +144,40 @@ def real_record(win, ref, table, export, t0, lead_s, origin):
     return rec, context, pose, (gt - start, gx, gy)
 
 
-def model_record(run, pose, const, decel_per_psi, label, real_path):
-    """A model run on the window clock, its path moved to the car's start pose, and its gap to the car."""
+def model_record(run, pose, const, decel_per_psi, label, real_path, level_map=None, origin=None,
+                 antenna=(0.0, 0.0)):
+    """A model run on the window clock, its path on the car's path, and its gap to the car.
+
+    The real path is the path of the point that the GPS reports (the GPS point), so the model's path is its GPS
+    point: antenna (forward, left) from the ref node, in m. A run from a game capture has the map that put the
+    course and the real path in the game (level_map). Its path goes through that map, so it agrees with the game
+    video. Other runs move and turn so that the GPS point starts on the car's start pose.
+    """
     t = run["t_s"]
-    if {"x_m", "y_m", "heading_rad"} <= run.keys():
-        x, y, h = paths.rigid(run["x_m"], run["y_m"], np.unwrap(run["heading_rad"]), pose["x"], pose["y"],
-                              pose["heading"])
-        source = "game position"
+    if level_map and {"x_m", "y_m", "heading_rad"} <= run.keys():
+        x, y, h = paths.level_to_enu(run["x_m"], run["y_m"], np.unwrap(run["heading_rad"]), level_map, *origin)
+        x, y = paths.offset_point(x, y, h, *antenna)
+        source = "game position, through the game capture's map"
     else:
-        x, y, h = paths.dead_reckon(t, run["speed_mps"], run["vy_mps"], run["yaw_rate_radps"], pose["x"], pose["y"],
-                                    pose["heading"])
-        source = "dead reckoning"
+        if {"x_m", "y_m", "heading_rad"} <= run.keys():
+            x, y, h = paths.rigid(run["x_m"], run["y_m"], np.unwrap(run["heading_rad"]), pose["x"], pose["y"],
+                                  pose["heading"])
+            source = "game position"
+        else:
+            x, y, h = paths.dead_reckon(t, run["speed_mps"], run["vy_mps"], run["yaw_rate_radps"], pose["x"],
+                                        pose["y"], pose["heading"])
+            source = "dead reckoning"
+        x, y = paths.offset_point(x, y, h, *antenna)
+        x, y = x - (x[0] - pose["x"]), y - (y[0] - pose["y"])
+    if any(antenna):
+        source += f", at the GPS point {antenna[0]:g} m forward and {antenna[1]:g} m left of the ref node"
     tw = np.arange(0.0, t[-1] + 1e-9, 1 / HZ)
     # The run's first sample comes up to one game step after the window start. It stands for time 0, as the
     # start pose does.
     t = np.where(np.arange(len(t)) == 0, min(t[0], 0.0), t)
     speed = run["speed_mps"]
+    # speed_mps in a playback CSV is the forward speed. The car's speed is the size of its velocity.
+    size = np.copysign(np.hypot(speed, run["vy_mps"]), speed) if "vy_mps" in run else speed
     wheel = run["motor_rpm"] * 2 * np.pi / 60 / const["final_drive"] * const["wheel_radius_m"]
     slip = np.where(np.abs(speed) > 0.5, wheel / np.maximum(np.abs(speed), 0.5) - 1.0, np.nan)
     rt, rx, ry = real_path
@@ -158,7 +188,7 @@ def model_record(run, pose, const, decel_per_psi, label, real_path):
         "x": _round(paths.resample(t, x, tw), 2),
         "y": _round(paths.resample(t, y, tw), 2),
         "heading_deg": _round(np.degrees(paths.resample(t, h, tw)), 1),
-        "speed_mps": _round(paths.resample(t, speed, tw), 2),
+        "speed_mps": _round(paths.resample(t, size, tw), 2),
         "steer_deg": _round(paths.resample(t, run["handwheel_deg"], tw), 1),
         "torque_nm": _round(paths.resample(t, run["motor_torque_nm"], tw), 1),
         "brake_psi": _round(paths.resample(t, run["brake"] * const["full_pedal_decel"] / decel_per_psi, tw), 0),
@@ -175,14 +205,18 @@ def model_record(run, pose, const, decel_per_psi, label, real_path):
 
 
 def build(windows_dir, export_csv, t0, runs, out, table_csv=None, course_yaml=None, lead_s=1.0, labels=None,
-          video_t0_s=None):
-    """Write the viewer folder. runs: [(name, folder)]. Returns {window: {run: gap_at_s}}."""
+          video_t0_s=None, game_tag=None, antenna=None):
+    """Write the viewer folder. runs: [(name, folder)]. game_tag: the game video is video/<window>.game.<tag>.mp4.
+    With one run, the game pane's title shows that run's label. antenna: the GPS point (forward, left) from the
+    ref node, in m, in place of the one in windows.json. Returns {window: {run: gap_at_s}}."""
     with open(os.path.join(windows_dir, "windows.json"), encoding="utf-8") as f:
         meta = json.load(f)
     ref = read_columns(os.path.join(windows_dir, "reference.csv"))
     table = read_columns(table_csv or meta["table"])
     export = load_export(export_csv)
     const, decel = meta["constants"], meta["decel_per_psi"]
+    # The GPS point from the ref node, from python -m beamng.replay prepare. An older folder has none.
+    antenna = tuple(antenna or meta.get("sensors_from_ref_node_m", {}).get("gps", (0.0, 0.0)))
     os.makedirs(os.path.join(out, "data"), exist_ok=True)
     os.makedirs(os.path.join(out, "video"), exist_ok=True)
     shutil.copyfile(VIEWER, os.path.join(out, "index.html"))
@@ -202,12 +236,15 @@ def build(windows_dir, export_csv, t0, runs, out, table_csv=None, course_yaml=No
             if run is None:
                 print(f"{name}: no run in {folder}", file=sys.stderr)
                 continue
-            m = model_record(run, pose, const, decel, (labels or {}).get(run_name, run_name), real_path)
+            m = model_record(run, pose, const, decel, (labels or {}).get(run_name, run_name), real_path,
+                             read_level_map(folder, name), (lat0, lon0), antenna)
             models.append({"name": run_name, **m})
         videos = {}
         for kind, t0_s in (("real", -lead_s if video_t0_s is None else video_t0_s), ("game", 0.0)):
-            rel = f"video/{name}.{kind}.mp4"
+            rel = f"video/{name}.game.{game_tag}.mp4" if kind == "game" and game_tag else f"video/{name}.{kind}.mp4"
             videos[kind] = {"path": rel, "t0_s": t0_s, "exists": os.path.exists(os.path.join(out, rel))}
+        if len(runs) == 1:
+            videos["game"]["variant"] = (labels or {}).get(runs[0][0], runs[0][0])
         rec = {
             "schema": SCHEMA, "name": name, "start_clip_s": win["start"], "end_clip_s": win["end"],
             "lead_s": lead_s, "events_s": [round(e - win["start"], 2) for e in win.get("events", [])],
@@ -234,6 +271,13 @@ def _pair(s):
     return name, value
 
 
+def _point(s):
+    parts = s.split(",")
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError(f"'{s}': use forward,left")
+    return tuple(float(x) for x in parts)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--windows", required=True, help="the folder of python -m beamng.replay prepare")
@@ -246,12 +290,20 @@ def main(argv=None):
     p.add_argument("--label", action="append", type=_pair, default=[], metavar="NAME=TEXT", help="a run's legend text")
     p.add_argument("--course", help="an fssim course YAML with lhr_georeference, to draw its cones")
     p.add_argument("--lead-s", type=float, default=1.0, help="real data shown before the window start, in s")
+    p.add_argument("--game-tag", help="the game videos are video/<window>.game.<tag>.mp4, as the game capture names "
+                                      "them with --tag. Default: video/<window>.game.mp4")
+    p.add_argument("--antenna", type=_point, help="the point that the GPS reports, as forward,left from the ref "
+                                                  "node, in m. Default: from windows.json")
     p.add_argument("--out", required=True, help="the viewer folder")
     a = p.parse_args(argv)
     if a.sync is None and a.clip_t0 is None:
         p.error("give --sync or --clip-t0")
-    summary = build(a.windows, a.export, clip_t0(a.sync, a.clip_t0), a.run, a.out, a.table, a.course, a.lead_s,
-                    dict(a.label))
+    try:
+        t0 = clip_t0(a.sync, a.clip_t0)
+    except SyncFailed as e:
+        p.error(f"{e} (--clip-t0)")
+    summary = build(a.windows, a.export, t0, a.run, a.out, a.table, a.course, a.lead_s,
+                    dict(a.label), game_tag=a.game_tag, antenna=a.antenna)
     names = [n for n, _ in a.run]
     print("gap to the car's path in m at " + ", ".join(f"{s:g} s" for s in GAP_TIMES_S))
     for w, by_run in summary.items():
