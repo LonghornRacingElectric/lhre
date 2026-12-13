@@ -185,9 +185,12 @@ class Fit:
     ratio: float           # column deg per road-wheel deg
     understeer_deg_per_g: float
     lag_s: float           # yaw rate lags the steering by this much
-    n: int                 # samples used
+    n: int                 # samples the fit kept after the trim
+    # The two residual statistics cover all n_in_range samples, so that the
+    # samples the trim dropped count against the fit.
     median_abs_residual_deg: float   # column deg
     within_20_deg: float   # fraction of residuals within +/-20 column deg
+    n_in_range: int        # samples that qualified before the trim
 
 
 def fit_reference(t_s, theta, yaw_rate_rad_s, speed_mps, wheelbase_m=ORION_WHEELBASE_M,
@@ -232,14 +235,14 @@ def fit_reference(t_s, theta, yaw_rate_rad_s, speed_mps, wheelbase_m=ORION_WHEEL
             continue
         rms = float(np.sqrt(np.mean(res[w] ** 2)))
         if np.isfinite(rms) and (best is None or rms < best[0]):
-            best = (rms, float(lag), b, res)
+            best = (rms, float(lag), b, res, int(w.sum()))
     if best is None:
         raise ValueError("no lag gives a fit: it needs 10 or more samples within the trim, "
                          "with enough spread in speed and yaw rate to fit the zero, ratio and understeer")
-    _, lag, b, res = best
+    _, lag, b, res, n_kept = best
     res_col = res * 360.0 / SENSOR_TURN_DEG
     scale = 360.0 / SENSOR_TURN_DEG
     return Fit(theta0=float(b[0]), ratio=float(b[1] * scale),
-               understeer_deg_per_g=float(b[2] / b[1] * 9.81), lag_s=lag, n=len(res),
+               understeer_deg_per_g=float(b[2] / b[1] * 9.81), lag_s=lag, n=n_kept,
                median_abs_residual_deg=float(np.median(np.abs(res_col))),
-               within_20_deg=float(np.mean(np.abs(res_col) < 20)))
+               within_20_deg=float(np.mean(np.abs(res_col) < 20)), n_in_range=len(res))

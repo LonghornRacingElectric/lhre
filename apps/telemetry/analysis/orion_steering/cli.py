@@ -65,8 +65,8 @@ def main(argv=None):
         theta0 = f.theta0
         print(f"fit: theta0 {f.theta0:.2f} deg (logs as {steering.logged_from_theta(f.theta0):.1f}), "
               f"ratio {f.ratio:.2f}, understeer {f.understeer_deg_per_g:.1f} deg/g, lag {f.lag_s:.3f} s, "
-              f"n {f.n}, median |residual| {f.median_abs_residual_deg:.1f} deg, "
-              f"{100 * f.within_20_deg:.0f}% within 20 deg")
+              f"{f.n} of {f.n_in_range} samples kept after the trim. Over all {f.n_in_range}: "
+              f"median |residual| {f.median_abs_residual_deg:.1f} deg, {100 * f.within_20_deg:.0f}% within 20 deg")
     col = steering.column_angle(u.theta, theta0)
     with open(a.output, "w", newline="") as f:
         w = csv.writer(f)
