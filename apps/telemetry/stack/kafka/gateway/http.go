@@ -133,8 +133,9 @@ func (e *Engine) queryHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, page)
 }
 
-// A live latest-value stream reads the ring's latest map on each tick, so it
-// can tick faster. A window stream runs a range query on each tick. The tick
+// An unbounded live latest-value stream reads the ring's latest map on each
+// tick, so it can tick faster. A bounded latest stream (t0 or drive_day) can
+// fall back to a Postgres query, so it keeps the window tick. A window stream runs a range query on each tick. The tick
 // adds up to one period of delay between ingest and the browser.
 const (
 	latestStreamTick = 100 * time.Millisecond
@@ -142,7 +143,7 @@ const (
 )
 
 func streamTick(query Request) time.Duration {
-	if query.Aggregate == "latest" {
+	if unboundedLatest(query) {
 		return latestStreamTick
 	}
 	return windowStreamTick

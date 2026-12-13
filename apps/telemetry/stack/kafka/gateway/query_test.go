@@ -599,4 +599,13 @@ func TestLatestStreamsTickFasterThanWindows(t *testing.T) {
 			t.Fatalf("%q tick = %v, want 250ms", agg, got)
 		}
 	}
+	day := int64(1)
+	for name, bounded := range map[string]Request{
+		"t0":        {Aggregate: "latest", T0: "2026-12-01T00:00:00Z", T1: "live"},
+		"drive_day": {Aggregate: "latest", DriveDay: &day, T1: "live"},
+	} {
+		if got := streamTick(bounded); got != 250*time.Millisecond {
+			t.Fatalf("latest with %s tick = %v, want 250ms", name, got)
+		}
+	}
 }

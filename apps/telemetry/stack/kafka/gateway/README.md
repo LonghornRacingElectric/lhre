@@ -201,8 +201,9 @@ when their sample timestamps are historical.
 `window_ms` select a moving window. Events replace that bounded window, including
 its changing final bucket; clients must not append repeated snapshots as fresh
 observations. Updates are coalesced at 250 ms for a window and at 100 ms
-for `agg: "latest"`. A latest stream reads the ring's latest map, and a window
-stream runs a range query, on each tick. A truncated window is reported as
+for an unbounded `agg: "latest"` (no `t0` and no `drive_day`). That stream
+reads the ring's latest map on each tick. A window stream or a bounded latest
+stream can run a Postgres query on each tick. A truncated window is reported as
 a gap, not silently presented as complete.
 Gap events use the same public error codes and messages as query failures;
 unexpected source errors are logged server-side and return `source_unavailable`.
