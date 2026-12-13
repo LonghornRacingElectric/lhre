@@ -204,7 +204,7 @@ input takes one language per job.
   ([ADR-041](docs/architecture/041-no-merge-queue.md)). The author merges a
   PR by hand, when they choose.
   - Merge with `gh pr merge <number> --squash` after `All checks passed`
-    is green. GitHub blocks the merge before that, for admins too.
+    is green. GitHub blocks the merge before that. Only admins can bypass it.
   - `gh pr merge <number> --squash --auto` is optional. It merges the PR
     when it is ready.
   - A branch does not need to be up to date with `main`. Merge `main` in

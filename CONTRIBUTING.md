@@ -44,8 +44,9 @@ everywhere.
     before you open the PR or mark it ready.
 - Repository admins and the `autonomous` team can bypass the review rule
   (the `Reviews` ruleset). Every bypass is logged and shown on the PR, so
-  use it for stalled reviews, not as the normal path. Nobody can bypass
-  `All checks passed`.
+  use it for stalled reviews, not as the normal path. Admins can also bypass
+  `All checks passed` (the `Presubmits` ruleset). The push run on `main`
+  shows a break that such a merge causes.
 - CodeRabbit reviews every PR automatically, except autonomy's: PRs whose
   title contains `Autonomous:` are skipped, and `autonomy/` files are left
   out of every review. Its repo settings live in

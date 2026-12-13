@@ -1,4 +1,4 @@
-# ADR-041: No merge queue, and no merge before `All checks passed`
+# ADR-041: No merge queue
 
 - **Status:** Accepted. Supersedes [ADR-037](037-merge-queue.md).
 - **Date:** 2026-12
@@ -37,7 +37,8 @@ took the time of the merge away from the author.
 
 Problem 2 did happen, but the queue did not fix it. The required check
 already stopped everyone but admins. Every early merge in the log used the
-admin bypass, and the queue keeps that bypass (`--admin` skips the queue).
+admin bypass, and the queue keeps that bypass. An admin merge with
+`--admin` goes straight to `main` and skips the queue.
 
 ## Decision
 
@@ -47,9 +48,10 @@ admin bypass, and the queue keeps that bypass (`--admin` skips the queue).
    `gh pr merge <number> --squash` or the **Squash and merge** button.
    GitHub's auto-merge (`--auto`) is optional, for a PR that the author
    wants to merge as soon as it is ready. It is not the default.
-3. `All checks passed` stays the only required check, and nobody bypasses
-   it. The admin role leaves the bypass list of `Presubmits`. Admins keep
-   their bypass on `Reviews`, so a stalled review can still go through.
+3. `All checks passed` stays the only required check. Admins keep their
+   bypass on `Presubmits` and on `Reviews`. An admin who merges before the
+   PR's own run is green takes the risk, and the push run on `main` shows
+   a break.
 4. `strict_required_status_checks_policy` stays `false`. "Require branches
    to be up to date" would make 30% of PRs update their branch and run CI
    again, to prevent a break that did not happen. An author does not need
@@ -61,22 +63,18 @@ admin bypass, and the queue keeps that bypass (`--admin` skips the queue).
    in the queue, so without this step two PRs could take the same
    `bundle_id` and nothing would fail.
 
-This command makes the ruleset change for items 1 and 3:
+This command makes the ruleset change for item 1:
 
 ```bash
 gh api repos/LonghornRacingElectric/lhre/rulesets/20625509 \
-  | jq '{rules: [.rules[] | select(.type != "merge_queue")], bypass_actors: []}' \
+  | jq '{rules: [.rules[] | select(.type != "merge_queue")]}' \
   | gh api --method PUT repos/LonghornRacingElectric/lhre/rulesets/20625509 --input -
 ```
 
 Check it with
-`gh api repos/LonghornRacingElectric/lhre/rulesets/20625509 --jq '[.rules[].type], .bypass_actors'`.
+`gh api repos/LonghornRacingElectric/lhre/rulesets/20625509 --jq '[.rules[].type]'`.
 It must list `deletion`, `non_fast_forward`, `pull_request` and
-`required_status_checks`, and an empty bypass list.
-
-If CI itself is broken and a fix cannot get a green run, an admin can put
-the bypass back for that one merge, then remove it again. GitHub logs
-both ruleset changes.
+`required_status_checks`, and not `merge_queue`.
 
 `ci.yml` keeps its `merge_group` trigger and the queue branches of its
 steps. They are tested, and they cost nothing while no ruleset sends
@@ -100,22 +98,22 @@ same reasons, and only if the queue is not an option.
 - **Keep the merge queue.** It prevents hidden conflicts, but none happened
   in 118 merges without it. It adds about 13 minutes and one more CI run to
   each PR, and the queue picks the time of the merge. It did not stop
-  early merges, because the admin bypass skips it.
+  early merges, because an admin merge skips it.
 - **Require branches to be up to date.** It prevents hidden conflicts too.
   It makes the author update the branch and wait for CI again each time
   `main` moves, which happened for 30% of PRs.
 - **Make auto-merge the default.** It stops a person from merging before
-  CI only if they use it. The authors want to choose when a PR merges, and
-  the required check with no bypass already stops an early merge.
-- **Keep the admin bypass on `Presubmits`.** This was the state before
-  ADR-037. It let 30 PRs merge before their own CI finished.
+  CI only if they use it. The authors want to choose when a PR merges.
+- **Remove the admin bypass from `Presubmits`.** It would stop every merge
+  before `All checks passed` is green. Admins use the bypass to merge
+  stacks and urgent fixes, and the push run on `main` catches a break.
 
 ## Consequences
 
 - A PR merges when its author clicks merge, after one CI run. There is no
   13-minute wait in a queue.
-- Nobody can merge a PR before `All checks passed` is green. An author who
-  stacks PRs waits for each PR's own run before merging it.
+- Admins can still merge a PR before its own run is green. 30 of 118 PRs
+  merged this way, and none of them broke `main`.
 - A hidden conflict, if one happens, breaks `main`. The push run shows it,
   and the next PR fixes it. A queue would have stopped it before the merge.
 - ADR-037's plan to make the queue wait for Ultron's verdict does not
