@@ -169,6 +169,24 @@ def session_cones(m, w):
     return pe, pn
 
 
+def set_base_offset_dir(c):
+    """Give a wide-base pointer the direction of its blob's low centroid, or no direction when the offset is small."""
+    c.pop("pointer_dir", None)
+    c.pop("pointer_source", None)
+    de, dn = c.get("low_offset", (0.0, 0.0))
+    if math.hypot(de, dn) > 0.05:
+        # The low centroid leans toward the tipped cone. The tip points from there to the standing cone.
+        c["pointer_dir"] = math.atan2(-dn, -de)
+        c["pointer_source"] = "base offset of the merged blob"
+
+
+def fit_cache_key(path, camera):
+    """The fit cache key. It holds everything that the fitted values depend on, the lens and the focal length too."""
+    return (f"{os.path.abspath(path)}|{os.path.getmtime(path):.0f}|{','.join(calibrate.PARAMS)}|"
+            f"fixed {','.join(calibrate.FIXED_IN_BUILD)}|antenna {camera.antenna_xy}|lens {camera.lens_xyz}|"
+            f"focal {camera.focal_px}")
+
+
 def reference_lap(tracks, georef_bearing, gate_x=6.0, half_width=3.0):
     """The path of one full lap, from the first two forward crossings of the start line x = gate_x (course frame).
 
@@ -217,8 +235,7 @@ def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
         sight, track, camera, raw = load_session(path, gps)
         check_origin(raw, geo, path)
         params = calibrate.Params()
-        key = (f"{os.path.abspath(path)}|{os.path.getmtime(path):.0f}|{','.join(calibrate.PARAMS)}|"
-               f"fixed {','.join(calibrate.FIXED_IN_BUILD)}|antenna {camera.antenna_xy}")
+        key = fit_cache_key(path, camera)
         if fit and key in cache:
             params = calibrate.Params(**cache[key])
             log(f"{name}: fitted values from the cache: {params}")
@@ -303,11 +320,7 @@ def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
     classify.pair_tipped(cones)
     for c in cones:
         if c["shape"] == "pointer" and "pointer_dir" not in c:
-            de, dn = c["low_offset"]
-            if math.hypot(de, dn) > 0.05:
-                # The low centroid leans toward the tipped cone. The tip points from there to the standing cone.
-                c["pointer_dir"] = math.atan2(-dn, -de)
-                c["pointer_source"] = "base offset of the merged blob"
+            set_base_offset_dir(c)
     stand = [i for i, c in enumerate(cones) if c["shape"] != "tipped"]
     roles = classify.roles([cones[i]["s_m"] for i in stand], [cones[i]["side"] for i in stand],
                            [cones[i]["lateral_m"] for i in stand])
@@ -452,6 +465,12 @@ def apply_review(cones, review):
                 and c["id"] in paired and c["id"] not in still):
             c = {k: v for k, v in c.items() if k not in ("pointer_dir", "pointer_source")}
             c["shape"] = "standing"
+            out[i] = c
+        elif (c["shape"] == "pointer" and c.get("pointer_source") == "wide base, direction from a separate tipped cone"
+                and c["id"] in paired and c["id"] not in still):
+            # A wide base keeps the pointer, but the rejected tipped cone no longer gives its direction.
+            c = dict(c)
+            set_base_offset_dir(c)
             out[i] = c
     return out
 

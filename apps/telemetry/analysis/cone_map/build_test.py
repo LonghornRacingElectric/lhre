@@ -160,6 +160,36 @@ class BuildInputTest(unittest.TestCase):
         self.assertLess(len(e), len(loop))
 
 
+class WideBaseReviewTest(unittest.TestCase):
+    def test_a_wide_base_pointer_drops_the_direction_of_a_rejected_tipped_cone(self):
+        pointer = {"id": 0, "e": 0.0, "n": 0.0, "shape": "pointer", "side": 1, "passes": 3,
+                   "pointer_dir": math.pi, "pointer_source": "wide base, direction from a separate tipped cone",
+                   "low_offset": (0.0, 0.0)}
+        tipped = {"id": 1, "e": 0.4, "n": 0.0, "shape": "tipped", "side": 1, "passes": 3, "pointer_of": 0,
+                  "pointer_dir": math.pi}
+        out = build.apply_review([pointer, tipped], {"1": {"type": "not a cone", "checked": True}})
+        self.assertEqual(out[0]["shape"], "pointer")
+        self.assertNotIn("pointer_dir", out[0])
+        # With a clear low-centroid offset, the blob gives the direction instead.
+        out = build.apply_review([dict(pointer, low_offset=(0.0, 0.2)), tipped],
+                                 {"1": {"type": "not a cone", "checked": True}})
+        self.assertAlmostEqual(out[0]["pointer_dir"], -math.pi / 2)    # from the low centroid north toward the cone
+        self.assertEqual(out[0]["pointer_source"], "base offset of the merged blob")
+
+
+class FitCacheKeyTest(unittest.TestCase):
+    def test_the_key_changes_with_the_lens_and_the_focal_length(self):
+        from cone_map import camera as cam
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.det.npz")
+            open(path, "wb").close()
+            base = cam.Camera(up_cam=(0.0, 1.0, 0.0))
+            moved = cam.Camera(up_cam=(0.0, 1.0, 0.0), lens_xyz=(0.0, 0.0, 1.5))
+            refocused = cam.Camera(up_cam=(0.0, 1.0, 0.0), focal_px=base.focal_px + 10)
+            keys = {build.fit_cache_key(path, c) for c in (base, moved, refocused)}
+        self.assertEqual(len(keys), 3)
+
+
 class WriteCourseTest(unittest.TestCase):
     def test_a_cone_of_unknown_shape_is_written_as_standing(self):
         import yaml
