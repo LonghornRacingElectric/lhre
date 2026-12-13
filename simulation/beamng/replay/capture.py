@@ -506,8 +506,12 @@ def ground_heights(backend, x, y, probe_z, batch=400):
     return np.array(out)
 
 
-def window_plan(viewer_json, georef, placement, warmup_s):
-    """The window's real path, its context path and the start pose, in level coordinates."""
+def window_plan(viewer_json, georef, placement, warmup_s, antenna=(0.0, 0.0)):
+    """The window's real path, its context path and the start pose, in level coordinates.
+
+    The real path is the GPS antenna's path. antenna: (forward, left) from the ref node, in m. ref_x and ref_y are
+    the ref node's path under it, and the start pose is the ref node's, so a car put there has its antenna on the GPS.
+    """
     from beamng.replay import geo
 
     d = json.loads(Path(viewer_json).read_text(encoding="utf-8"))
@@ -520,10 +524,11 @@ def window_plan(viewer_json, georef, placement, warmup_s):
     rx, ry = m.from_enu(np.asarray(real["x"]), np.asarray(real["y"]), origin["lat"], origin["lon"])
     cx, cy = m.from_enu(np.asarray(ctx["x"]), np.asarray(ctx["y"]), origin["lat"], origin["lon"])
     heading = m.heading(np.unwrap(np.radians(np.asarray(real["heading_deg"], float))))
+    ref_x, ref_y = geo.offset_point(rx, ry, heading, -antenna[0], -antenna[1])
     t0 = -warmup_s
-    start = (float(np.interp(t0, t, rx)), float(np.interp(t0, t, ry)), float(np.interp(t0, t, heading)))
-    return {"name": d["name"], "t": t, "x": rx, "y": ry, "heading": heading, "context_x": cx, "context_y": cy,
-            "start": start, "end_s": float(d["end_clip_s"] - d["start_clip_s"])}
+    start = (float(np.interp(t0, t, ref_x)), float(np.interp(t0, t, ref_y)), float(np.interp(t0, t, heading)))
+    return {"name": d["name"], "t": t, "x": rx, "y": ry, "ref_x": ref_x, "ref_y": ref_y, "heading": heading,
+            "context_x": cx, "context_y": cy, "start": start, "end_s": float(d["end_clip_s"] - d["start_clip_s"])}
 
 
 def load_georeference(course_yaml):
@@ -733,7 +738,8 @@ def capture_window(backend, bng, args, rig, georef, placement, z, reference, con
     from beamng.drive.backend import DriveError
     from beamng.replay import game
 
-    plan = window_plan(args.viewer / "data" / f"{window['name']}.json", georef, placement, args.warmup_s)
+    plan = window_plan(args.viewer / "data" / f"{window['name']}.json", georef, placement, args.warmup_s,
+                       gps_antenna(args))
     x, y, yaw = plan["start"]
     answer = backend._ge(course_place.teleport_code(x, y, yaw, z + 3.0))
     if not answer.startswith("ok"):
@@ -747,7 +753,7 @@ def capture_window(backend, bng, args, rig, georef, placement, z, reference, con
     if args.follow:
         k = plan["t"] <= 1e-9
         backend.upload(run.params["lead_in"]["csv"], game.reference_csv(
-            plan["t"][k], plan["x"][k], plan["y"][k], plan["heading"][k],
+            plan["t"][k], plan["ref_x"][k], plan["ref_y"][k], plan["heading"][k],
             np.interp(window["start"] + plan["t"][k], reference["t_s"], reference["speed_mps"])))
     camera = make_camera(backend, bng, rig, window["name"], bool(vehicle_colours))
     cap = Capturer(backend, camera, args.frames / window["name"])
@@ -779,8 +785,24 @@ def model_start(model):
     return tuple(float(np.interp(0.0, t, c)) for c in (model["x_m"], model["y_m"], h))
 
 
+def gps_antenna(args):
+    """The GPS antenna (forward, left) from the ref node, in m, from the prepare folder."""
+    from beamng.replay import game
+
+    return game.gps_antenna(json.loads((args.windows / "windows.json").read_text(encoding="utf-8")))
+
+
+def antenna_pose(pose, antenna):
+    """The level pose (x, y, yaw) of the GPS antenna on a car whose ref node has the level pose `pose`."""
+    from beamng.replay import geo
+
+    x, y = geo.offset_point(pose[0], pose[1], pose[2], *antenna)
+    return float(x), float(y), float(pose[2])
+
+
 def capture_cold_window(backend, bng, args, rig, georef, course, window, vehicle_colours, stdout, label=None):
-    """--start cold: the cold replay. The course and the real path go down on the car's pose at the window start."""
+    """--start cold: the cold replay. The course and the real path go down on the car's pose at the window start,
+    with the GPS position at the car's antenna."""
     from beamng.course import place as course_place
     from beamng.drive import maneuvers
     from beamng.drive.backend import DriveError
@@ -794,11 +816,12 @@ def capture_cold_window(backend, bng, args, rig, georef, course, window, vehicle
     backend._ge(course_place.clear_code())
     backend.upload(run.params["playback"]["csv"], inputs)
     placed = {}
+    antenna = gps_antenna(args)
 
     def place(window_t):
         car = parse_car_state(backend._ge(CAR_STATE_CODE))
         start = predict_start(car, window_t)
-        placement = start_placement(georef, viewer["origin"], viewer["start_pose"], start)
+        placement = start_placement(georef, viewer["origin"], viewer["start_pose"], antenna_pose(start, antenna))
         placed.update(placement=placement, start=start, car=car,
                       cones=place_course(backend, course, placement, args.z, args.cones))
 
@@ -809,7 +832,7 @@ def capture_cold_window(backend, bng, args, rig, georef, course, window, vehicle
     csv_path = run_filmed(backend, run, args, cap, sidecar, stdout)
     if "placement" not in placed:
         raise DriveError(f"{window['name']}: the run ended before the course was placed")
-    plan = window_plan(data_path, georef, placed["placement"], 0.0)
+    plan = window_plan(data_path, georef, placed["placement"], 0.0, antenna)
     result = film(backend, args, rig, plan, cap, csv_path, args.z + 3.0, vehicle_colours, window["name"], stdout,
                   window_label(label, window))
     # The exact window time of the placement, from the frame alignment, and how far the predicted start was off.

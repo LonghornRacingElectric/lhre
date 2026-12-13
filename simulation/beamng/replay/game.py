@@ -166,17 +166,21 @@ def read_model_path(path):
     return {"t_s": cols["t_s"], "x": cols["x_m"], "y": cols["y_m"], "heading": np.unwrap(cols["heading_rad"])}
 
 
-def path_gap(model, real, at=GAP_TIMES_S):
+def path_gap(model, real, at=GAP_TIMES_S, antenna=(0.0, 0.0)):
     """The distance between the model and the real car at each time in at, in m, with the real path moved and
     turned onto the model's pose at window time 0. nan where a path has no data.
 
-    model: t_s, x, y, heading (rad). real: t, x, y, heading (rad), as the replay viewer writes them.
+    model: t_s, x, y, heading (rad) of the ref node. real: t, x, y, heading (rad), as the replay viewer writes them:
+    the path of the GPS antenna and the car's heading. antenna: (forward, left) from the ref node, in m. The gap is
+    between the model's antenna point and the GPS, so a model that drives the real path has no gap.
     """
     model_t, real_t = np.asarray(model["t_s"], float), np.asarray(real["t"], float)
     if model_t[0] > 0 or real_t[0] > 0:
         return {t: math.nan for t in at}
     mh = np.unwrap(np.asarray(model["heading"], float))
-    x0, y0, h0 = (float(np.interp(0.0, model_t, c)) for c in (model["x"], model["y"], mh))
+    mx, my = geo.offset_point(model["x"], model["y"], mh, *antenna)
+    model = {"x": mx, "y": my}
+    x0, y0, h0 = (float(np.interp(0.0, model_t, c)) for c in (mx, my, mh))
     rh = np.unwrap(np.asarray(real["heading"], float))
     r0 = [float(np.interp(0.0, real_t, c)) for c in (real["x"], real["y"], rh)]
     rx, ry, _ = geo.rigid_to_pose(np.r_[r0[0], real["x"]], np.r_[r0[1], real["y"]], np.r_[r0[2], rh], x0, y0, h0)
@@ -199,10 +203,16 @@ def viewer_real(path):
             "heading": np.radians(np.asarray(real["heading_deg"], float))}
 
 
-def gap_table(viewer_data, cases, names, at=GAP_TIMES_S):
+def gps_antenna(windows_meta):
+    """The GPS antenna (forward, left) from the ref node, in m, from a prepare folder's windows.json. A folder from
+    before the sensor positions has none: then the antenna is at the ref node."""
+    return tuple(windows_meta.get("sensors_from_ref_node_m", {}).get("gps", (0.0, 0.0)))
+
+
+def gap_table(viewer_data, cases, names, at=GAP_TIMES_S, antenna=(0.0, 0.0)):
     """The median path gap of each case over the windows that have a run, in m.
 
-    cases: (label, run folder) pairs. Returns {label: {"windows": n, t: median gap}}.
+    cases: (label, run folder) pairs. antenna: as in path_gap. Returns {label: {"windows": n, t: median gap}}.
     """
     out = {}
     for label, folder in cases:
@@ -213,7 +223,7 @@ def gap_table(viewer_data, cases, names, at=GAP_TIMES_S):
             if model is None:
                 continue
             n += 1
-            for t, g in path_gap(model, viewer_real(Path(viewer_data) / f"{name}.json"), at).items():
+            for t, g in path_gap(model, viewer_real(Path(viewer_data) / f"{name}.json"), at, antenna).items():
                 if not math.isnan(g):
                     gaps[t].append(g)
         out[label] = {"windows": n, **{t: (float(np.median(v)) if v else math.nan) for t, v in gaps.items()}}

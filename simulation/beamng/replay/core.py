@@ -168,13 +168,17 @@ def _median(values):
     return float(np.median(values)) if values else math.nan
 
 
-def real_metrics(real, window):
+def real_metrics(real, window, slip_mask_deg=30.0):
     """The real car over one window: its peak |sideslip|, its peak rear slip ratio and each slide's growth.
 
-    real: the reference table as arrays (t_s, speed_mps, yaw_rate_radps, sideslip_deg, rear_slip).
+    real: the reference table as arrays (t_s, speed_mps, yaw_rate_radps, sideslip_deg, rear_slip). The rear slip
+    ratio skips samples past slip_mask_deg of sideslip or under 3 m/s, as window_metrics does for the model: there
+    the forward speed goes to zero and the ratio means nothing.
     """
     t, beta = real["t_s"], np.nan_to_num(real["sideslip_deg"])
     k = (t >= window["start"]) & (t <= window["end"])
+    slip = np.where((np.abs(beta) < slip_mask_deg) & (np.asarray(real["speed_mps"], float) > 3.0),
+                    np.asarray(real["rear_slip"], float), np.nan)
     onsets = []
     for t0 in window["events"]:
         kk = (t >= t0 - 0.3) & (t <= t0 + 1.0)
@@ -183,7 +187,7 @@ def real_metrics(real, window):
         onsets.append({"t0": t0, "direction": direction or 1.0,
                        "real_deg": onset_growth(t, beta, t0, direction or 1.0)})
     return {"peak_sideslip": float(np.max(np.abs(beta[k]))) if k.any() else math.nan,
-            "peak_slip": float(np.nanmax(real["rear_slip"][k])) if k.any() else math.nan,
+            "peak_slip": float(np.nanmax(slip[k])) if np.isfinite(slip[k]).any() else math.nan,
             "onsets": onsets}
 
 

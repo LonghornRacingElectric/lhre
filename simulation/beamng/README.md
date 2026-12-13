@@ -964,8 +964,11 @@ git.
    `python -m beamng.replay gap --viewer-data <viewer>/data --windows <folder> <name>=<run folder> ...`.
    It reads the real path of each window from the replay viewer's data and
    prints the median distance between the model and the car at 1 s, 2 s
-   and 3 s. It moves and turns the real path onto the model's pose at the
-   window start first.
+   and 3 s. The real path is the path of the GPS antenna, so the tool
+   compares it with the model's antenna point, not the ref node. It moves
+   and turns the real path onto the model's antenna point and heading at
+   the window start first. `--antenna forward,left` (m) overrides the
+   antenna of the prepare folder. See [Sensor positions](#sensor-positions).
 
 `prepare` has these options:
 
@@ -981,6 +984,10 @@ git.
 - `--pad-s` is how much input each window log holds before and after the
   window, in s. The default is 0.5 s. A start-state run needs at least its
   warm-up.
+- `--sensors` names where the GPS antenna and the speed sensor sat. The
+  tool moves the speed and the sideslip to the ref node with them. The
+  default is `drive_day_1208_main_hoop`. Use `none` for a table that
+  already belongs to the ref node. See [Sensor positions](#sensor-positions).
 
 The table has these columns. Positive is to the left for the yaw rate,
 the lateral acceleration and the handwheel angle.
@@ -988,19 +995,84 @@ the lateral acceleration and the handwheel angle.
 | Column | Unit | On 2026-12-08 it came from |
 | --- | --- | --- |
 | `t_s` | s | The GoPro clip time |
-| `speed_mps` | m/s | GoPro GPS speed |
+| `speed_mps` | m/s | GoPro GPS speed, at the GoPro on the main hoop |
 | `yaw_rate_radps` | rad/s | GoPro gyro in the car's axes |
 | `ay_mps2` | m/s^2 | GoPro accelerometer in the car's axes |
 | `handwheel_deg` | deg | Telemetry steering angle, unwrapped, with its zero from a fit to the yaw rate |
 | `motor_torque_nm` | N m | Telemetry `torque_feedback` |
 | `brake_pressure_psi` | psi | Telemetry `brake_pressure_f` |
 | `motor_rpm` | rpm | Telemetry `motor_speed` |
-| `sideslip_deg` (optional) | deg | GoPro yaw angle less the GPS course, heading minus course |
+| `sideslip_deg` (optional) | deg | GoPro yaw angle less the course of the car's GPS antenna, heading minus course |
 
 Without `sideslip_deg`, the tool takes heading minus course from the
 columns `heading_rad` and `course_rad`. Without those, it integrates
 r - ay / v, which drifts. The telemetry clock is 1.265 s from the GoPro
 clock on 12/08.
+
+#### Sensor positions
+
+The model's numbers belong to its ref node: the sprung centre of mass of
+`vehicle.yml`, on the centreline, 0.92 m behind the front axle. The real
+car's sensors sit elsewhere, so their readings belong to other points of
+the car. `replay/sensors.py` holds the positions of each drive day and
+the move to the ref node. On 2026-12-08:
+
+| Sensor | Telemetry field or file | Gives | Vehicle frame x, y (m) | From the ref node, forward and left (m) |
+| --- | --- | --- | --- | --- |
+| Car GPS antenna, main hoop (`drive_day_1208_main_hoop`, the default) | `dynamics.gps_precise` latitude and longitude | The real path, and the course in the sideslip | -1.02, 0.11 | -0.10, 0.11 |
+| Car GPS antenna, dash puck (`drive_day_1208_dash_puck`) | The same | The same | -0.04, 0.17 | 0.88, 0.17 |
+| GoPro on the main hoop | The GoPro's own GPS speed (GPMF `GPS5`, 2D) | `speed_mps` | -1.012, 0.035 | -0.092, 0.035 |
+
+The replay does not use the telemetry field `dynamics.gps_speed`. The
+gyro is the GoPro's.
+
+On 2026-12-12 it is still open which antenna gave `gps_precise` on 12/08:
+
+- The team says that the puck by the dash was the only antenna on. The
+  CAD puts it 0.04 m behind the front axle, 0.17 m left.
+- A fit of `dynamics.gps_speed` against the motor speed at low torque
+  puts its antenna 0.56 m ahead of the rear axle (95%: -0.54 m to
+  0.92 m) and 0.11 m left. An antenna 1.50 m ahead of the rear axle
+  would make that speed read 7.5% above the motor speed in tight turns
+  at low lateral acceleration. The data show 0.4%. That is the main
+  hoop (CAD x = -1.04 m). Roland put an antenna on the main hoop support
+  brace, about 0.1 m left.
+- Speed and position may come from different receivers.
+
+Until it is known, prepare the windows with each set
+(`prepare --sensors`), or give the path gap `--antenna forward,left`.
+The runs stay the same: only the scoring changes.
+
+The car is a rigid body here: a point p of the car moves at v + r x p,
+with v the ref node's velocity and r the yaw rate. The gyro gives the
+same yaw rate everywhere on the car. Take a right turn at 6 m/s and
+2.2 rad/s with no sideslip at the ref node. An antenna at the main hoop
+reads 4.1% more speed and -2.0 deg of sideslip. An antenna at the dash
+puck reads 11% more speed and 16.9 deg of sideslip.
+
+- `prepare` takes the direction of the antenna's velocity from the
+  sideslip, and the size of the GoPro's velocity from the speed. From the
+  two, it solves the ref node's velocity. `reference.csv` then holds the
+  ref node's speed and sideslip, and the rear slip ratio from the ref
+  node's forward speed. The rear axle centre is on the centreline, so the
+  rear wheels roll on the ground at that speed. Where the sideslip is
+  unknown (under 6 m/s), the ref node moves along the car.
+- `reference.csv` keeps the measured sideslip as `sideslip_gps_deg`. The
+  car's heading is the antenna's course plus that sideslip. The replay
+  viewer uses it for the real heading.
+- `windows.json` records the positions from the ref node in
+  `sensors_from_ref_node_m`. The path gap, the game capture and the
+  replay viewer read the antenna from there. A folder from before the
+  sensor positions has none, so the antenna is at the ref node.
+- The path gap compares the model's antenna point with the GPS. It puts
+  the GPS position at the window start on the model's antenna point, and
+  turns the real path by the heading, not by the course. With the ref
+  node on the GPS, a perfect model shows a gap of 2 d sin(dpsi / 2)
+  after a heading change dpsi, with d the antenna's distance from the
+  ref node. After 60 deg that is 0.15 m for the main hoop antenna and
+  0.90 m for the dash puck.
+- The model's speed in the metrics is the size of its velocity, as for
+  the car. `speed_mps` in a playback CSV is the forward speed.
 
 The inputs:
 
@@ -1029,7 +1101,9 @@ table reports:
   |sideslip| without the spins.
 - The median of each window's peak rear slip ratio. The tool computes it
   for the car and the model the same way, from the motor speed and the
-  car's speed. It skips the model's samples past 30 deg of sideslip.
+  forward speed of the ref node. It skips the samples past 30 deg of
+  sideslip or under 3 m/s, for the car and for the model. There the
+  forward speed goes to zero, and the ratio means nothing.
 - Sideslip growth at each real slide: how far the sideslip moves in the
   real slide's direction from 0.3 s before the slide to the peak in the
   next 1 s.
@@ -1133,8 +1207,9 @@ level of the replay numbers. For each window it:
 2. In the settle, 0.1 s before the window start, it pauses the game. It
    takes the car's pose at the window start from its pose and velocity:
    the settle holds a straight line at a constant speed. It then places the
-   course and the real path where the real car's start pose lies on that
-   pose (`start_placement`). The map goes from metres east and north to
+   course and the real path where the GPS position at the window start
+   lies on the car's GPS antenna point, with the real heading on the
+   car's heading (`start_placement`). The map goes from metres east and north to
    the course frame with the course YAML's `lhr_georeference` block, then
    to the level with the placement. `replay/geo.py` holds the transforms.
 3. Places the course with `course_place.place(..., teleport=False)`, so
@@ -1185,8 +1260,9 @@ python -m beamng.replay.capture --viewer <viewer> --windows <folder> --runs <run
 It needs a running BeamNG.tech with the mod and its meshes. The visual
 cones also need their shapes in the mod: run
 `python -m beamng.mesh cones --out <mod folder>`. The viewer data must
-exist before the capture. The car's GPS antenna position is not known, so
-the tool puts the ref node on the GPS path.
+exist before the capture. The tool reads the GPS antenna position from
+the prepare folder (see [Sensor positions](#sensor-positions)). The
+captures before 2026-12-12 at 20:00 put the ref node on the GPS path.
 
 The settle shows in the step where it starts, so the window time of the
 placement is known to within half a step (5 ms). The run's JSON gives how
@@ -1231,8 +1307,11 @@ run's positions with an rms error under 0.001 m.
 #### Session 93 on 2026-12-08
 
 Session 93 (the GoPro clip) has 18 slides in 15 windows. The median of
-the car's peak rear slip ratio in a window is 0.67. Its sideslip grows a
-median of 14.1 deg at a slide, and it spins once, at 12 m/s. The runs
+the car's peak rear slip ratio in a window is 0.72. Its sideslip grows a
+median of 14.4 deg at a slide, and it spins once, at 12 m/s. These
+numbers belong to the ref node (see [Sensor positions](#sensor-positions)).
+Before that move they were 0.67 and 14.1 deg. The older tables below
+keep the old numbers. The runs
 used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
 9 psi, rear split).
 
@@ -1246,25 +1325,28 @@ Every config now has the hub drag, which matches the car's coasting drag
 On 2026-12-12, runs `r15_cold_m20_g*` ran the replay again on the hub
 drag car with the steer stops 2.0 deg past the lock (see
 [Front shake at full lock](#front-shake-at-full-lock)), at five grip
-scales. The path gap is the distance from the model's path to the car's
-GPS path in the replay viewer's data, as a median over the windows.
+scales. The path gap is the distance from the model's GPS antenna point
+to the car's GPS path in the replay viewer's data, as a median over the
+windows. With the ref node on the GPS path, the gaps were within 0.09 m
+of these.
 
 | Grip | Spins | Slides over 10 deg, no spin | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error at 2 s (m/s) | Path gap at 1 / 2 / 3 s (m) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Real car | 1 | 13 | 0.67 | 14.1 | - | - | - | - |
-| 0.48 | 8 | 3 | 1.00 | 4.9 | 0.42 | 2.7 | -0.1 | 0.68 / 1.61 / 3.23 |
-| 0.50 | 7 | 4 | 0.60 | 3.6 | 0.44 | 2.8 | -0.3 | 0.61 / 1.67 / 3.56 |
-| 0.52 | 5 | 3 | 0.42 | 3.1 | 0.43 | 3.1 | -0.2 | 0.57 / 1.89 / 4.41 |
-| 0.54 | 4 | 2 | 0.33 | 2.5 | 0.43 | 3.1 | -0.1 | 0.54 / 1.82 / 4.71 |
-| 0.56 | 4 | 1 | 0.27 | 2.7 | 0.43 | 2.3 | -0.1 | 0.51 / 1.84 / 4.82 |
+| Real car | 1 | 13 | 0.72 | 14.4 | - | - | - | - |
+| 0.48 | 8 | 3 | 1.00 | 4.9 | 0.42 | 2.7 | -0.1 | 0.74 / 1.60 / 3.32 |
+| 0.50 | 7 | 4 | 0.60 | 3.6 | 0.44 | 2.8 | -0.3 | 0.69 / 1.66 / 3.57 |
+| 0.52 | 5 | 3 | 0.42 | 3.1 | 0.43 | 3.1 | -0.2 | 0.64 / 1.86 / 4.47 |
+| 0.54 | 4 | 2 | 0.33 | 2.5 | 0.43 | 3.1 | -0.1 | 0.61 / 1.83 / 4.67 |
+| 0.56 | 4 | 1 | 0.27 | 2.7 | 0.43 | 2.3 | -0.1 | 0.58 / 1.76 / 4.78 |
 
 - No grip matches both the spins and the slides. With less grip the
   rear slips as much as the car's, but the model then spins and does
   not slide. With more grip the model spins less, but its rear slips
   half as much as the car's.
 - The Drive day 12/08 config keeps a grip of 0.5. Its rear slip ratio,
-  0.60, is the nearest to the car's 0.67, and it is in the middle of the
-  trade between spins and slides.
+  0.60, is the nearest to the car's 0.72, and it is in the middle of the
+  trade between spins and slides. The move to the ref node changed no
+  choice here.
 
 The balance is a share of the way from the `vehicle.yml` aero part to
 the team CFD part. A test build blended the lift of each force node, so

@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from beamng import paths
-from beamng.replay import core, game
+from beamng.replay import core, game, sensors
 
 # The 2026-12-08 drive day: front line pressure against the car's deceleration at the pitch axis, binned from 0 to
 # 600 psi above the coasting deceleration. See the README, "Replay a drive day".
@@ -88,14 +88,28 @@ def write_window_log(path, table, inp, start, end, pad=0.5):
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
+def to_ref_node(table, points=None):
+    """Moves the table's speed and sideslip to the ref node, in place. points: {"gps": (forward, left), "speed":
+    (forward, left)} from the ref node, in m, for the point whose course the sideslip uses and the point whose speed
+    the speed column gives. None: both are at the ref node. Keeps the measured sideslip as sideslip_gps_deg, for the
+    heading (heading = course + sideslip at the same point). Returns the ref node's forward speed."""
+    points = points or {"gps": (0.0, 0.0), "speed": (0.0, 0.0)}
+    table["sideslip_gps_deg"] = table["sideslip_deg"]
+    table["speed_mps"], table["sideslip_deg"], vx = sensors.ref_node_motion(
+        table["speed_mps"], table["sideslip_deg"], table["yaw_rate_radps"], points["gps"], points["speed"])
+    return vx
+
+
 def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECEL_PER_PSI, const=None,
-            model_brake_decel=None, regen=False, pad_s=0.5):
+            model_brake_decel=None, regen=False, pad_s=0.5, points=None):
+    """Picks the windows and writes their inputs. points: the sensor points of to_ref_node."""
     table = read_table(table_path)
     const = dict(const or model_constants())
     if model_brake_decel:
         const["full_pedal_decel"] = model_brake_decel
-    table["rear_slip"] = core.rear_slip_ratio(table["motor_rpm"], table["speed_mps"], const["final_drive"],
-                                              const["wheel_radius_m"])
+    vx = to_ref_node(table, points)
+    # The rear wheels roll on the ground at the ref node's forward speed: the rear axle centre is on the centreline.
+    table["rear_slip"] = core.rear_slip_ratio(table["motor_rpm"], vx, const["final_drive"], const["wheel_radius_m"])
     if events_path:
         events = json.loads(Path(events_path).read_text(encoding="utf-8"))
     else:
@@ -107,13 +121,15 @@ def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECE
     for w in windows:
         w["speed_mps"] = round(float(np.interp(w["start"], table["t_s"], table["speed_mps"])), 3)
         write_window_log(out / f"{w['name']}.log.csv", table, inp, w["start"], w["end"], pad=pad_s)
-    ref = ["t_s,speed_mps,yaw_rate_radps,sideslip_deg,rear_slip"]
-    ref += [f"{t:.3f},{v:.4f},{r:.5f},{b:.3f},{s:.4f}" for t, v, r, b, s in
+    ref = ["t_s,speed_mps,yaw_rate_radps,sideslip_deg,rear_slip,sideslip_gps_deg"]
+    ref += [f"{t:.3f},{v:.4f},{r:.5f},{b:.3f},{s:.4f},{g:.3f}" for t, v, r, b, s, g in
             zip(table["t_s"], table["speed_mps"], table["yaw_rate_radps"], table["sideslip_deg"], table["rear_slip"],
-                strict=True)]
+                table["sideslip_gps_deg"], strict=True)]
     (out / "reference.csv").write_text("\n".join(ref) + "\n", encoding="utf-8", newline="\n")
+    pts = points or {"gps": (0.0, 0.0), "speed": (0.0, 0.0)}
     meta = {"table": str(table_path), "decel_per_psi": decel_per_psi, "regen": regen,
-            "pad_s": pad_s, "constants": const, "events": events, "windows": windows}
+            "pad_s": pad_s, "sensors_from_ref_node_m": {k: list(v) for k, v in pts.items()}, "constants": const,
+            "events": events, "windows": windows}
     (out / "windows.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
     return meta
 
@@ -131,9 +147,10 @@ def read_run(run_dir, name, const):
     def col(k):
         return np.array([float(r[k]) for r in rows])
 
-    speed = col("speed_mps")
-    return {"t_s": col("t_s"), "speed_mps": speed, "yaw_rate_radps": col("yaw_rate_radps"),
-            "sideslip_deg": core.model_sideslip(speed, col("vy_mps")),
+    speed, vy = col("speed_mps"), col("vy_mps")
+    # speed_mps in a playback CSV is the forward speed. The real car's speed is the size of the velocity.
+    return {"t_s": col("t_s"), "speed_mps": np.copysign(np.hypot(speed, vy), speed),
+            "yaw_rate_radps": col("yaw_rate_radps"), "sideslip_deg": core.model_sideslip(speed, vy),
             "rear_slip": core.rear_slip_ratio(col("motor_rpm"), speed, const["final_drive"],
                                               const["wheel_radius_m"])}
 
@@ -215,6 +232,14 @@ def run_command(args, stdout, backend_factory=None):
     return 0 if all(not v.startswith("error") for v in paths_out.values()) else 1
 
 
+def _point(text):
+    """forward,left in m."""
+    parts = text.split(",")
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError(f"{text!r} is not forward,left")
+    return tuple(float(x) for x in parts)
+
+
 def main(argv=None, stdout=None):
     stdout = stdout or sys.stdout
     p = argparse.ArgumentParser(prog="python -m beamng.replay",
@@ -230,6 +255,9 @@ def main(argv=None, stdout=None):
                     help="the model's measured braking in m/s^2 per unit of brake input. Default: from the brake torque")
     pp.add_argument("--regen", action="store_true", help="ask for the car's negative motor torque through the brake")
     pp.add_argument("--pad-s", type=float, default=0.5, help="inputs written before and after each window, in s")
+    pp.add_argument("--sensors", choices=(*sensors.SENSOR_SETS, "none"), default=next(iter(sensors.SENSOR_SETS)),
+                    help="where the GPS antenna and the speed sensor sat, to move the table to the ref node. "
+                         "none: the table already belongs to the ref node")
     pc = sub.add_parser("compare", help="compare replay runs with the drive")
     pc.add_argument("--windows", type=Path, required=True, help="the prepare output folder")
     pc.add_argument("runs", nargs="+", help="name=run folder, one for each case")
@@ -250,11 +278,15 @@ def main(argv=None, stdout=None):
     pg = sub.add_parser("gap", help="the path gap of replay runs at 1, 2 and 3 s, from the replay viewer's data")
     pg.add_argument("--viewer-data", type=Path, required=True, help="the replay viewer's data folder")
     pg.add_argument("--windows", type=Path, required=True, help="the prepare output folder")
+    pg.add_argument("--antenna", type=_point, help="the GPS antenna as forward,left from the ref node, in m. "
+                    "Default: from the prepare folder")
     pg.add_argument("runs", nargs="+", help="name=run folder, one for each case")
     args = p.parse_args(argv)
     if args.cmd == "prepare":
+        points = (None if args.sensors == "none"
+                  else sensors.from_ref_node(sensors.SENSOR_SETS[args.sensors], sensors.ref_node_x()))
         meta = prepare(args.table, args.out, args.events, args.threshold_deg, args.decel_per_psi,
-                       model_brake_decel=args.model_brake_decel, regen=args.regen, pad_s=args.pad_s)
+                       model_brake_decel=args.model_brake_decel, regen=args.regen, pad_s=args.pad_s, points=points)
         stdout.write(f"{len(meta['events'])} slides, {len(meta['windows'])} windows in {args.out}\n")
         return 0
     if args.cmd == "run":
@@ -265,8 +297,10 @@ def main(argv=None, stdout=None):
             p.error(f"{r!r} is not name=folder")
         runs.append(tuple(r.split("=", 1)))
     if args.cmd == "gap":
-        names = [w["name"] for w in json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))["windows"]]
-        stdout.write(gap_md(game.gap_table(args.viewer_data, runs, names)))
+        meta = json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))
+        names = [w["name"] for w in meta["windows"]]
+        antenna = args.antenna or game.gps_antenna(meta)
+        stdout.write(gap_md(game.gap_table(args.viewer_data, runs, names, antenna=antenna)))
         return 0
     real, summary = compare(args.windows, runs)
     md = table_md(real, summary)
