@@ -15,6 +15,9 @@ compose=(docker compose -p query-gateway-test -f "$QUERY_TEST_COMPOSE")
 benchmark=0
 demo=0
 native=0
+# --all runs the native BEVO flow test, then the gateway test, on one stack.
+# CI uses it so that it loads the images and starts the stack once.
+if [[ "${1:-}" == --all ]]; then native=2; shift; fi
 if [[ "${1:-}" == --native ]]; then native=1; shift; fi
 if [[ "${1:-}" == --demo ]]; then demo=1; shift; fi
 if [[ "${1:-}" == --benchmark || "${1:-}" == --compare ]]; then
@@ -26,13 +29,23 @@ fi
 cleanup() { "${compose[@]}" logs --tail=60 > /tmp/lhre-query-gateway-test.log; "${compose[@]}" down -v --remove-orphans; }
 trap cleanup EXIT
 "${compose[@]}" up -d --wait --wait-timeout 150
-if [[ "$native" == 1 ]]; then
+native_flow_test() {
     bazel test "${bazel_flags[@]}" //apps/telemetry/stack/tests:native_bevo_flow_test \
         --nocache_test_results --test_output=errors \
         --test_env=MQTT_HOST=127.0.0.1 --test_env=MQTT_PORT=31883 \
         --test_env=POSTGRES_HOST=127.0.0.1 --test_env=POSTGRES_PORT=35432 \
         --test_env=POSTGRES_USER=electric --test_env=POSTGRES_PASSWORD=gateway-test-password \
         --test_env=POSTGRES_DB=artemis "$@"
+}
+gateway_test() {
+    bazel test "${bazel_flags[@]}" //apps/telemetry/stack/tests:query_gateway_integration_test \
+        --nocache_test_results --test_env=QUERY_TEST_COMPOSE --test_env=ARTEMIS_DB_INIT_SQL --test_env=DOCKER_CONFIG --test_output=errors "$@"
+}
+if [[ "$native" == 2 ]]; then
+    native_flow_test "$@"
+    gateway_test "$@"
+elif [[ "$native" == 1 ]]; then
+    native_flow_test "$@"
 elif [[ "$demo" == 1 ]]; then
     echo "Grafana demo: http://localhost:33000/d/artemis-demo (admin / gateway-test-password); publishing for 60 seconds."
     QUERY_GATEWAY_URL=http://127.0.0.1:38090 QUERY_API_TOKEN=gateway-test-token \
@@ -42,6 +55,5 @@ elif [[ "$benchmark" == 2 ]]; then
 elif [[ "$benchmark" == 1 ]]; then
     bazel run "${bazel_flags[@]}" //apps/telemetry/stack/tests:query_gateway_benchmark -- "$@"
 else
-    bazel test "${bazel_flags[@]}" //apps/telemetry/stack/tests:query_gateway_integration_test \
-        --nocache_test_results --test_env=QUERY_TEST_COMPOSE --test_env=ARTEMIS_DB_INIT_SQL --test_env=DOCKER_CONFIG --test_output=errors "$@"
+    gateway_test "$@"
 fi

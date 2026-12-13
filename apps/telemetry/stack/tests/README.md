@@ -105,7 +105,8 @@ targets require a running disposable stack; unit tests alone do not prove it.
 ## Query gateway integration
 
 Run `bash apps/telemetry/stack/tests/run_query_gateway_test.sh` from the repo
-root. Set `QUERY_TEST_LOCAL=1` to build locally on macOS. The runner builds and
+root. Add `--all` to run the native BEVO flow test and then this test on one
+stack. CI does that, so it loads the images and starts the stack once. Set `QUERY_TEST_LOCAL=1` to build locally on macOS. The runner builds and
 loads the pinned images, starts an isolated `query-gateway-test` Compose project,
 runs `:query_gateway_integration_test`, and removes only that project's
 containers and volumes. Docker test results are never reused by this runner.

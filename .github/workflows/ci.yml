@@ -966,11 +966,15 @@ jobs:
   # ANALYSIS_PWD repo secrets. The init scripts create databases, not
   # roles, so POSTGRES_USER must be "electric" and ELECTRIC_PWD must equal
   # POSTGRES_PASSWORD.
+  # Telemetry and Telemetry stack tests run side by side. One job ran all of
+  # it in series in about 11 min, the slowest job in most PR runs.
   telemetry:
     name: Telemetry
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
     runs-on: ubuntu-latest
+    # About 6 min with BuildBuddy. A fork PR builds everything locally.
+    timeout-minutes: 45
     env:
       HAVE_SECRETS: ${{ secrets.POSTGRES_USER != '' && secrets.POSTGRES_PASSWORD != '' && secrets.ELECTRIC_PWD != '' && secrets.GRAFANA_PWD != '' && secrets.ANALYSIS_PWD != '' }}
     steps:
@@ -1012,19 +1016,6 @@ jobs:
         run: >-
           bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
-
-      - name: Exercise native BEVO firmware through Timescale
-        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh --native
-
-      - name: Exercise Artemis query gateway and Grafana
-        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh
-
-      - name: Exercise schema routing, fault processing and updater recovery
-        run: >-
-          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
-          //apps/telemetry/stack/processors/events_faults:kafka_integration_test
-          //apps/BEVO/updater:docker_updater_test
-          --local_test_jobs=1 --nocache_test_results --test_output=errors
 
       # Fork PRs and Dependabot cannot receive repository secrets.
       # Missing secrets fail runs from trusted sources. A queue run is one:
@@ -1095,11 +1086,45 @@ jobs:
           docker network rm telemetry_network || true
           rm -f .env
 
+  # The Docker tests that need no repository secrets, so fork and Dependabot
+  # PRs run them too. Each test loads the images it needs from BuildBuddy, so
+  # this job does not build all_images.
+  telemetry-stack:
+    name: Telemetry stack tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure BuildBuddy
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$BUILDBUDDY_API_KEY" ]; then
+            echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
+          else
+            echo "common --config=local" > .bazelrc.user
+          fi
+          echo "common --config=ci" >> .bazelrc.user
+
+      # --all starts the stack once for both tests.
+      - name: Exercise native BEVO firmware, Artemis query gateway and Grafana
+        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
+
+      - name: Exercise schema routing, fault processing and updater recovery
+        run: >-
+          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
+          //apps/telemetry/stack/processors/events_faults:kafka_integration_test
+          //apps/BEVO/updater:docker_updater_test
+          --local_test_jobs=1 --nocache_test_results --test_output=errors
+
   # Only a manual run with publish checked gets here, so a PR, queue or push
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1177,7 +1202,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

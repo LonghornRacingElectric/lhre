@@ -258,6 +258,40 @@ class JobsTest(unittest.TestCase):
                 self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
                 self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
 
+    def test_telemetry_stack_tests_run_exactly_when_telemetry_runs(self):
+        # The Docker tests moved out of the Telemetry job so the two run side
+        # by side. A different gate would skip them on a change that runs
+        # Telemetry. Branch rules and people read the job name "Telemetry",
+        # so it stays.
+        gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
+        telemetry, stack = self.jobs["telemetry"], self.jobs["telemetry-stack"]
+        self.assertIn("    name: Telemetry\n", telemetry)
+        self.assertEqual(needs(stack), {"changes"})
+        self.assertEqual(gate.search(stack).group(1), gate.search(telemetry).group(1))
+        self.assertIn("needs.changes.outputs.telemetry != 'false'", gate.search(stack).group(1))
+
+    def test_each_telemetry_docker_test_runs_in_one_job(self):
+        # One job ran each of these in series. A test left in both jobs runs
+        # twice, and a test left in neither does not run.
+        tests = (
+            "run_query_gateway_test.sh",
+            "decode_router_integration_test",
+            "kafka_integration_test",
+            "docker_updater_test",
+        )
+        for test in tests:
+            with self.subTest(test):
+                self.assertNotIn(test, self.jobs["telemetry"])
+                self.assertEqual(self.jobs["telemetry-stack"].count(test), 1)
+        self.assertIn("run_query_gateway_test.sh --all\n", self.jobs["telemetry-stack"])
+
+    def test_telemetry_jobs_have_a_timeout(self):
+        # A Docker Compose step that hangs holds a runner for GitHub's default
+        # 360 min without a timeout.
+        for name in ("telemetry", "telemetry-stack"):
+            with self.subTest(name):
+                self.assertRegex(self.jobs[name], r"(?m)^    timeout-minutes: \d+$")
+
     def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
         (whole,) = colcon_tests(self.jobs["autonomy"])
         self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})
