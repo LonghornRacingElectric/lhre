@@ -78,14 +78,14 @@ In the viewer, click any file in a job's file list to open the annotation modal.
    ```bash
    cd telemetry/stack
    ./server_devtool.sh enable logsync      # or `apps` for viewer + logsync
-   curl localhost:8090/health
+   curl localhost:8095/health
    ./server_devtool.sh status              # logsync shows in the health table
    ```
    With `TELEMETRY_STORAGE_ROOT=/mnt/server_ssd`, the dev tool points staging
    at `/mnt/server_ssd/logsync`; local runs default to `./data`.
 
 4. **Point the viewer at it.** The viewer reads `LOGSYNC_URL` (default
-   `http://localhost:8090`, set in its `ecosystem.config.js`). The viewer
+   `http://localhost:8095`, set in its `ecosystem.config.js`). The viewer
    exposes the UI at `/log-sync` and a tile on the splash page. Rebuild/restart
    it with `./server_devtool.sh build viewer`.
 
@@ -113,7 +113,15 @@ service (userspace or `/dev/net/tun` + `NET_ADMIN`) with a `TS_AUTHKEY`, attach
 The worker listens on `127.0.0.1` only (`LOGSYNC_HOST` in `docker-compose.yml`),
 so it is not reachable from the tailnet. Use it through the viewer at
 `/api/logsync/*`, which requires the same sign-in as the pages, or with
-`curl localhost:8090/...` on the server itself.
+`curl localhost:8095/...` on the server itself.
+
+The worker uses port 8095. Do not use 8090: the query gateway publishes
+`127.0.0.1:8090` on the same server, and host networking puts both on one
+port space. The service that starts second cannot bind, and the viewer can
+send log-sync requests to the gateway. If a `.env` from before this change
+has `LOGSYNC_URL=http://localhost:8090`, change it to port 8095.
+`host_ports_test.py` in `apps/telemetry/stack/` fails if the ports clash or
+the viewer and the worker disagree.
 
 Artemis CSV previews, column downloads, ZIPs, annotations and resumed transfers
 use the existing paths. Filename parsing includes the pool suffix. Presence is
