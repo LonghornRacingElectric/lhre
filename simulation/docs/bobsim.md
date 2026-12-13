@@ -54,8 +54,25 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 ### Run a BobSim target on our car
 
 `make car` runs one BobSim target on one car file and keeps what it made
-with a record of what ran. The Python and Modelica steps of the target
-read the same file, so a run cannot mix two cars.
+with a record of what ran. For the FourPost targets, the Python and
+Modelica steps read the same file and write only under `BOBSIM_OUT`, so a
+run cannot mix two cars. CI checks only those targets.
+
+At BobSim `f2073e6`, some other targets still use paths in the checkout,
+not `BOBSIM_OUT`. Do not trust their `make car` results yet:
+
+- `opt-standard`, `opt-solve`, `opt-trade` and
+  `reduced-suspension-correlation` read the FourPost metrics CSV from
+  `bobsim/simulations/mbd/generated_results/`. A CSV from an earlier
+  `make bobsim` run is BobSim's own car.
+- The lap-time sim, the optimization pipeline and the vehicle review read
+  `simulations/mbd/generated_results/` or `simulations/mbd/results/` in
+  the checkout.
+- `envelope-ggv` writes its reports to
+  `bobsim/simulations/envelope/results/`, so `make car` does not keep them.
+
+`.gitignore` hides these files, so the `bobsim/` clean check does not see
+them. The fix is in BobSim: send these paths through `BOBSIM_OUT`.
 
 ```bash
 make car T=standard-eval-four-post
