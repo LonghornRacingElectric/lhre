@@ -1,5 +1,7 @@
 """Sync math on synthetic signals with a known offset."""
 
+import contextlib
+import io
 import json
 import os
 import tempfile
@@ -124,6 +126,12 @@ class FullSyncTest(unittest.TestCase):
         self.assertTrue(res["ok"], res["checks"])
         self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
 
+    def test_a_window_outside_the_data_fails_the_checks(self):
+        tel, gp = synthetic_clip()
+        res = sync.sync(gp, tel, window=(500, 600))
+        self.assertFalse(res["ok"])
+        self.assertFalse(res["checks"]["speed_corr"][1])
+
     def test_flipped_gyro_is_detected(self):
         t, x, y, v, r = synthetic_drive(seed=5)
         k = slice(None, None, 10)
@@ -139,6 +147,28 @@ class FullSyncTest(unittest.TestCase):
         res = sync.sync(gp, tel, window=(10, 190))
         self.assertEqual(res["yaw_sign"], -1.0)
         self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
+
+
+class MainTest(unittest.TestCase):
+    def test_a_sync_that_cannot_run_still_writes_a_failed_result(self):
+        # Without GPS lock the clip has no GPSU time. An older, passing sync.json
+        # at --out must not survive the failed run.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            tel, gp = synthetic_clip()
+            gp["GPSU_t"], gp["GPSU_utc"] = np.array([]), np.array([])
+            npz, csv_path, out = (os.path.join(d, n) for n in ("gopro.npz", "day.csv", "sync.json"))
+            np.savez(npz, **gp)
+            with open(csv_path, "w") as f:
+                f.write("time_ms,lat,lon,gps_speed_kn\n")
+                for t, la, lo in zip(tel["t_logger_s"], tel["lat"], tel["lon"], strict=True):
+                    f.write(f"{t * 1000:.0f},{la:.9f},{lo:.9f},19.4\n")
+            with open(out, "w") as f:
+                json.dump({"clip_t0_logger_s": T0, "ok": True}, f)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(sync.main([npz, csv_path, "--out", out]), 1)
+            with self.assertRaises(sync.SyncFailed) as e:
+                sync.load_sync(out)
+            self.assertIn("GPSU", str(e.exception))
 
 
 class LoadSyncTest(unittest.TestCase):

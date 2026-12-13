@@ -57,8 +57,11 @@ gave a value 0.014 s from an earlier, independent measurement (+/-0.03 s).
 Give `--window` the clip times of the driving.
 
 The tool writes `sync.json` even when a check fails, so that you can read the
-checks. The renderer refuses a `sync.json` whose checks failed. To render
-anyway, remove `sync_json` from the config and set `clip_t0_logger_s` by hand.
+checks. It also writes a failed `sync.json` when it cannot sync at all, for
+example with no GPS time in the clip or a `--window` outside the data. So an
+older `sync.json` at the same path cannot pass for a failed run. The renderer
+refuses a `sync.json` whose checks failed. To render anyway, remove
+`sync_json` from the config and set `clip_t0_logger_s` by hand.
 
 The sync leaves out GPS5 samples from before GPS lock (`GPSF` below 2), and
 the map does too. Before lock, the HERO held its last position with zero
@@ -129,7 +132,8 @@ has two presets:
 
 Rendering 90 s at 1080p took about 4 min on the machine that made the
 example. Check that 4 GB of memory is free before you start. The encoder
-used about 2 GB.
+used about 2 GB. If the render stops on an error, the tool stops both
+ffmpeg processes and deletes the partial master.
 
 ## Gotchas
 
@@ -170,11 +174,13 @@ The tests are hermetic and need no video, telemetry or ffmpeg:
 
 - GPMF parsing of a tiny payload that the test builds.
 - The sync math on a synthetic drive with a known offset, a tilted camera,
-  a flipped gyro and GPS5 samples from before lock.
+  a flipped gyro and GPS5 samples from before lock. A window outside the data
+  fails the checks, and a sync that cannot run still writes a failed result.
 - The GPS lock mask, with and without `GPSF`.
 - The channel map and its SQL.
 - Config parsing and errors, including the shipped example.
 - The encoding budget and arguments.
 - A renderer smoke test that draws every panel type from synthetic data.
 - The renderer refuses a failed sync, takes the gyro sign from the sync and
-  leaves GPS5 samples from before lock off the map.
+  leaves GPS5 samples from before lock off the map. A render that fails
+  stops both processes and deletes the partial master.

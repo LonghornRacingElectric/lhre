@@ -3,8 +3,11 @@
 import csv
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -132,6 +135,38 @@ class RenderTest(unittest.TestCase):
             t, x, y = tracks["gopro"]
             self.assertGreater(t.min(), 10.0)
             self.assertLess(np.hypot(x, y).max(), 50.0)      # the held position would set the map scale
+
+    def test_a_failed_render_stops_both_processes_and_removes_the_master(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            cfg = cfg_for(d)
+            cfg["outputs"] = {"full": {"path": os.path.join(d, "out", "full.mp4")}}
+            r = render.Renderer(cfg)
+            w, h = cfg["video"]["size"]
+            # Stand-ins for ffmpeg: a decoder with 3 black frames, and an encoder that copies to the master.
+            r.decode_cmd = lambda start, dur: [sys.executable, "-c",
+                                               f"import sys; sys.stdout.buffer.write(bytes({w * h * 3 * 3}))"]
+
+            def enc_cmd(path, *a, **k):
+                return [sys.executable, "-c", f"import shutil, sys; shutil.copyfileobj(sys.stdin.buffer, open({path!r}, 'wb'))"]
+
+            made = []
+            real_popen = subprocess.Popen
+
+            def popen(*a, **k):
+                made.append(real_popen(*a, **k))
+                return made[-1]
+
+            def compose(frame, T):
+                raise RuntimeError("a panel failed")
+
+            r.compose = compose
+            with mock.patch.object(render.encode, "master_cmd", enc_cmd), \
+                    mock.patch.object(render.subprocess, "Popen", popen), self.assertRaises(RuntimeError):
+                r.run(log=lambda *a: None)
+            self.assertEqual(len(made), 2)
+            self.assertTrue(all(p.returncode is not None for p in made))      # both stopped and reaped
+            self.assertFalse(os.path.exists(cfg["outputs"]["full"]["path"]))
 
 
 if __name__ == "__main__":
