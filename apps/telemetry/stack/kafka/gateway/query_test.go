@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -607,5 +608,55 @@ func TestLatestStreamsTickFasterThanWindows(t *testing.T) {
 		if got := streamTick(bounded); got != 250*time.Millisecond {
 			t.Fatalf("latest with %s tick = %v, want 250ms", name, got)
 		}
+	}
+}
+
+type countingStore struct {
+	Store
+	snapshots atomic.Int64
+}
+
+func (s *countingStore) Snapshot(ctx context.Context, from, to int64) (Snapshot, error) {
+	s.snapshots.Add(1)
+	return s.Store.Snapshot(ctx, from, to)
+}
+
+func TestLatestStreamsShareOneQueryPerTick(t *testing.T) {
+	engine, store, _ := setup(t)
+	counting := &countingStore{Store: store}
+	engine.Store = counting
+	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
+	events := make([][]byte, 8)
+	var wg sync.WaitGroup
+	for i := range events {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			events[i] = engine.sharedEvent(query, time.Hour)
+		}()
+	}
+	wg.Wait()
+	// Callers that miss at the same time share one flight. Later callers read the stored result.
+	if got := counting.snapshots.Load(); got != 1 {
+		t.Fatalf("8 streams opened %d snapshots, want 1", got)
+	}
+	for _, event := range events {
+		if !strings.Contains(string(event), `"type":"data"`) {
+			t.Fatalf("shared event is not data: %s", event)
+		}
+	}
+	engine.sharedEvent(query, time.Hour)
+	if got := counting.snapshots.Load(); got != 1 {
+		t.Fatalf("a result inside maxAge ran the query again: %d snapshots", got)
+	}
+	engine.sharedEvent(query, 0)
+	if got := counting.snapshots.Load(); got != 2 {
+		t.Fatalf("an expired result was reused: %d snapshots", got)
+	}
+	other := query
+	other.Signals = []string{"pack.temp"}
+	engine.sharedEvent(other, time.Hour)
+	if got := counting.snapshots.Load(); got != 3 {
+		t.Fatalf("a different query reused another result: %d snapshots", got)
 	}
 }
