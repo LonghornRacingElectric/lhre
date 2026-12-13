@@ -457,7 +457,7 @@ def test_make_car_rejects_a_missing_candidate(lhre):
     assert not (lhre / "simulation/out/car").exists()
 
 
-@pytest.mark.parametrize("target", ["ok VEHICLE=x", "-B", "../ok", "ok--cand"])
+@pytest.mark.parametrize("target", ["ok VEHICLE=x", "-B", "../ok", "ok--cand", ".", "..", ".hidden"])
 def test_make_car_rejects_a_target_that_is_not_a_name(lhre, target):
     result = _make_car(lhre, target)
     assert result.returncode != 0

@@ -21,7 +21,9 @@ from tools import car_identity
 
 BOBSIM = Path("bobsim")
 COMMITTED_VEHICLE = "../vehicle/vehicle.yml"
-TARGET = re.compile(r"(?!-)(?!.*--)[A-Za-z0-9_.-]+")
+# A name, never "." or "..": the run folder is out/car/<target>, and the
+# run clears that folder.
+TARGET = re.compile(r"(?![.-])(?!.*--)[A-Za-z0-9_.-]+")
 CANDIDATE = re.compile(r"out/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 # BOBSIM_OUT under the run folder. Its builds outlive a run, so an unchanged
 # car does not recompile; its results are cleared before each run.

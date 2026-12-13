@@ -142,7 +142,8 @@ With it, `make car` changes these steps:
   folder under `out/`. A run on
   `vehicle/vehicle.yml` writes to `out/car/<target>/`. `make car` refuses
   a target name with `--`, so two cars never
-  share a folder.
+  share a folder. It also refuses a name that starts with `.` or `-`, so
+  `T=..` cannot clear `out/`.
 - `identity.json` names the candidate path and its sha256. It sets
   `vehicle.candidate` to `true`. The candidate is not the vehicle member
   of `vehicle/bundle.yml`. The `bundle` entry is `out/<name>/bundle.yml`.
