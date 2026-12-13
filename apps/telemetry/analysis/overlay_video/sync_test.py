@@ -1,5 +1,8 @@
 """Sync math on synthetic signals with a known offset."""
 
+import json
+import os
+import tempfile
 import unittest
 
 import numpy as np
@@ -136,6 +139,28 @@ class FullSyncTest(unittest.TestCase):
         res = sync.sync(gp, tel, window=(10, 190))
         self.assertEqual(res["yaw_sign"], -1.0)
         self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
+
+
+class LoadSyncTest(unittest.TestCase):
+    def test_a_failed_sync_is_refused(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            path = os.path.join(d, "sync.json")
+            res = {"clip_t0_logger_s": T0, "yaw_sign": -1.0, "ok": True,
+                   "checks": {"speed_corr": [0.99, True], "gps_track_rms_m": [48.6, True]}}
+            with open(path, "w") as f:
+                json.dump(res, f)
+            self.assertEqual(sync.load_sync(path), (T0, -1.0))
+            res["ok"], res["checks"]["gps_track_rms_m"][1] = False, False
+            with open(path, "w") as f:
+                json.dump(res, f)
+            with self.assertRaises(sync.SyncFailed) as e:
+                sync.load_sync(path)
+            self.assertIn("gps_track_rms_m", str(e.exception))
+            del res["ok"]
+            with open(path, "w") as f:
+                json.dump(res, f)
+            with self.assertRaises(sync.SyncFailed):
+                sync.load_sync(path)
 
 
 if __name__ == "__main__":

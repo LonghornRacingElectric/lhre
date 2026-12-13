@@ -177,6 +177,25 @@ def sync(gp, tel, search_s=3.0, min_speed_mps=3.0, window=None,
     }
 
 
+class SyncFailed(ValueError):
+    """A sync JSON whose checks failed."""
+
+
+def load_sync(path):
+    """(clip_t0_logger_s, yaw_sign) from a sync JSON. Refuse one whose checks failed.
+
+    main() writes the JSON even when a check fails, so that the user can read
+    the checks. A failed sync can shift every channel against the video.
+    """
+    with open(path) as f:
+        res = json.load(f)
+    if not res.get("ok", False):
+        failed = [k for k, v in res.get("checks", {}).items() if not v[1]]
+        raise SyncFailed(f"{path}: the sync checks failed ({', '.join(failed) or 'no ok key'}). Run the sync "
+                         "again with a better --window, or give the clip time by hand")
+    return float(res["clip_t0_logger_s"]), float(res.get("yaw_sign", 1.0))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("gopro_npz", help="gopro.npz from overlay_video.gopro")

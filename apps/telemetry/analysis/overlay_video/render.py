@@ -9,7 +9,6 @@ channels, and the outputs. See README.md for the panel types.
 
 import argparse
 import datetime as dt
-import json
 import os
 import subprocess
 import sys
@@ -22,7 +21,7 @@ from overlay_video import config as cfgmod
 from overlay_video import encode
 from overlay_video.export import load_export
 from overlay_video.gopro import gps5_locked
-from overlay_video.sync import enu, vertical_rate
+from overlay_video.sync import SyncFailed, enu, load_sync, vertical_rate
 
 S = 2                         # supersampling for anti-aliased drawing
 WHITE, GRAY = (240, 240, 240, 255), (160, 160, 160, 255)
@@ -86,22 +85,6 @@ def build_channels(cfg, tel, gp, t0, yaw_sign=1.0):
     return ch
 
 
-def load_sync(path):
-    """(clip_t0_logger_s, yaw_sign) from a sync JSON. Refuse one whose checks failed.
-
-    sync.py writes the JSON even when a check fails, so that the user can read
-    the checks. A failed sync can shift every channel against the video.
-    """
-    with open(path) as f:
-        res = json.load(f)
-    if not res.get("ok", False):
-        failed = [k for k, v in res.get("checks", {}).items() if not v[1]]
-        raise cfgmod.ConfigError(
-            f"{path}: the sync checks failed ({', '.join(failed) or 'no ok key'}). Run the sync again "
-            "with a better --window, or set inputs.clip_t0_logger_s by hand instead of sync_json")
-    return float(res["clip_t0_logger_s"]), float(res.get("yaw_sign", 1.0))
-
-
 class Renderer:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -109,7 +92,10 @@ class Renderer:
         ins = cfg["inputs"]
         yaw_sign = 1.0
         if ins.get("sync_json"):
-            self.t0, yaw_sign = load_sync(ins["sync_json"])
+            try:
+                self.t0, yaw_sign = load_sync(ins["sync_json"])
+            except SyncFailed as e:
+                raise cfgmod.ConfigError(f"{e} (inputs.clip_t0_logger_s instead of sync_json)") from None
         else:
             self.t0 = float(ins["clip_t0_logger_s"])
         self.tel = load_export(ins["telemetry_csv"])
