@@ -660,3 +660,25 @@ func TestLatestStreamsShareOneQueryPerTick(t *testing.T) {
 		t.Fatalf("a different query reused another result: %d snapshots", got)
 	}
 }
+
+func TestOnlyTickedLatestStreamsShareResults(t *testing.T) {
+	live := Request{Aggregate: "latest", T1: "live"}
+	if !sharesResult(live) {
+		t.Fatal("an unbounded live latest stream must share results")
+	}
+	unset := live
+	unset.T1 = ""
+	if sharesResult(unset) {
+		t.Fatal("a stream with t1 unset has no tick to replace a stale shared result")
+	}
+	bounded := live
+	bounded.T0 = "2026-01-01T00:00:00Z"
+	if sharesResult(bounded) {
+		t.Fatal("a bounded latest stream must not share results")
+	}
+	raw := live
+	raw.Aggregate = "raw"
+	if sharesResult(raw) {
+		t.Fatal("a window stream must not share results")
+	}
+}

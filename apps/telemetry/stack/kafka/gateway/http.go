@@ -171,6 +171,14 @@ func (e *Engine) streamEvent(ctx context.Context, query Request) []byte {
 	return data
 }
 
+// sharesResult reports whether a stream can use a shared result. A shared
+// result can be up to one tick old. A stream with t1 "live" runs again on the
+// next tick, so it corrects that delay. A stream with t1 empty runs again only
+// after new ingest, so it could keep an old value. It does not share.
+func sharesResult(query Request) bool {
+	return unboundedLatest(query) && query.T1 == "live"
+}
+
 // sharedStreams holds the last event of each unbounded latest query, so that
 // streams with the same query run it at most once per tick.
 type sharedStreams struct {
@@ -246,7 +254,7 @@ func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
 	for {
 		if dirty {
 			var data []byte
-			if unboundedLatest(query) {
+			if sharesResult(query) {
 				data = e.sharedEvent(query, latestStreamTick)
 			} else {
 				ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
