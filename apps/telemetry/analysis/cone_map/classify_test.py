@@ -33,6 +33,14 @@ class ClassifyTest(unittest.TestCase):
         self.assertNotEqual(cones[0]["pointer_source"], "separate tipped cone")
         self.assertEqual(cones[1]["pointer_of"], 0)
 
+    def test_two_tipped_cones_at_one_standing_cone_keep_the_pairing_source(self):
+        cones = [{"e": 0.0, "n": 0.0, "shape": "standing"}, {"e": 0.9, "n": 0.0, "shape": "tipped"},
+                 {"e": -0.9, "n": 0.0, "shape": "tipped"}]
+        classify.pair_tipped(cones)
+        self.assertEqual(cones[0]["shape"], "pointer")
+        self.assertEqual(cones[0]["pointer_source"], "separate tipped cone")
+        self.assertEqual((cones[1]["pointer_of"], cones[2]["pointer_of"]), (0, 0))
+
     def test_the_tangent_stays_in_its_own_track(self):
         # One track drives east and ends at e = 0. The next session's track starts 100 m west. The cone at (0, 1)
         # is left of the first track, whatever comes after it in the joined path.

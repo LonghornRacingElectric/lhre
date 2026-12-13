@@ -73,6 +73,9 @@ def pair_tipped(cones):
     'pointer_dir' (rad, from the tipped cone to the standing one) on both.
     """
     stand = [i for i, c in enumerate(cones) if c["shape"] in ("standing", "pointer")]
+    # The shape before any pairing. A second tipped cone at the same standing cone must not read the pointer
+    # that the first pairing made as a wide base.
+    wide_base = {i for i in stand if cones[i]["shape"] == "pointer"}
     for c in cones:
         if c["shape"] != "tipped" or not stand:
             continue
@@ -86,7 +89,7 @@ def pair_tipped(cones):
             s["pointer_dir"] = ang
             # Only a cone that the pairing made a pointer gets this source. A review that rejects the tipped cone
             # turns such a pointer back to standing (build.apply_review). A pointer from its wide base stays one.
-            if s["shape"] == "standing":
+            if j not in wide_base:
                 s["shape"] = "pointer"
                 s["pointer_source"] = "separate tipped cone"
             else:

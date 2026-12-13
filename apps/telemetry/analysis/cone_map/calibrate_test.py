@@ -84,6 +84,10 @@ class CalibrateTest(unittest.TestCase):
         self.assertTrue(np.isfinite(ax).all() and np.isfinite(ay).all())
         ax, ay = calibrate.motion([0.0], [0.0], [0.0], [0.0], [0.0], [0.0, 1.0])
         np.testing.assert_array_equal(ax, [0.0, 0.0])
+        # 3 fixes at a constant 10 m/s: the smoothing must keep the speed constant at both ends.
+        ax, ay = calibrate.motion([0.0, 0.1, 0.2], [0.0, 1.0, 2.0], [0.0] * 3, [0.0, 0.1, 0.2], [0.0] * 3,
+                                  [0.0, 0.1, 0.2])
+        np.testing.assert_allclose(ax, [0.0, 0.0, 0.0], atol=1e-9)
         # A long track: 1 m/s^2 east in a straight line.
         t = np.arange(0, 20, 0.1)
         ax, ay = calibrate.motion(t, 0.5 * t ** 2 + 5 * t, 0 * t, t, 0 * t, [10.0])

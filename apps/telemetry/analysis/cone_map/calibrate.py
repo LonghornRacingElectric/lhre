@@ -50,10 +50,17 @@ class Params:
 
 
 def _mean(x, n):
-    """Moving mean over n samples (odd). A short x gets a shorter window, so the output keeps the length of x."""
+    """Moving mean over n samples (odd). A short x gets a shorter window, so the output keeps the length of x.
+
+    Near each end the mean covers only the samples that exist, so a constant x stays constant there.
+    """
+    x = np.asarray(x, float)
     n = min(n, len(x))
     n -= 1 - n % 2
-    return np.convolve(x, np.ones(n) / n, "same") if n > 1 else np.asarray(x, float)
+    if n <= 1:
+        return x
+    k = np.ones(n)
+    return np.convolve(x, k, "same") / np.convolve(np.ones_like(x), k, "same")
 
 
 def motion(track_t, track_e, track_n, heading_t, heading, t):
