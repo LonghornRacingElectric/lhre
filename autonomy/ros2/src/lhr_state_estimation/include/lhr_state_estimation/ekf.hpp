@@ -4,6 +4,7 @@
 #include <Eigen/Core>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace lhr_state_estimation
@@ -50,7 +51,7 @@ struct EkfConfig
   double speed_variance = 0.01;
   double yaw_rate_variance = 0.0004;
   // The caller supplies the vehicle's wheel radius in metres.
-  double wheel_radius = 0.0;
+  double wheel_radius = std::numeric_limits<double>::quiet_NaN();
   double init_x = 0.0;
   double init_y = 0.0;
   double init_yaw = 0.0;
@@ -77,6 +78,9 @@ public:
   void imu(double accel_x, double yaw_rate);
   void wheels(double rear_left_rad_s, double rear_right_rad_s);
   std::optional<EkfEstimate> tick(std::int64_t stamp_ns);
+
+  const VehicleEkf::State & state() const { return filter_.state(); }
+  const VehicleEkf::Covariance & covariance() const { return filter_.covariance(); }
 
 private:
   EkfConfig config_;

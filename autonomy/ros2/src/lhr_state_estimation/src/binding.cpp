@@ -9,7 +9,8 @@ namespace lhr_state_estimation
 namespace
 {
 
-py::object state_array(const VehicleEkf & filter)
+template <typename Filter>
+py::object state_array(const Filter & filter)
 {
   // Copy the buffer before returning it so Python can keep a snapshot.
   const auto view =
@@ -17,7 +18,8 @@ py::object state_array(const VehicleEkf & filter)
   return py::module_::import("numpy").attr("array")(view, py::arg("copy") = true);
 }
 
-py::object covariance_array(const VehicleEkf & filter)
+template <typename Filter>
+py::object covariance_array(const Filter & filter)
 {
   constexpr auto kElementBytes = static_cast<py::ssize_t>(sizeof(double));
   const auto & covariance = filter.covariance();
@@ -49,8 +51,8 @@ PYBIND11_MODULE(lhr_state_estimation_core, m)
     .def("predict", &VehicleEkf::predict, py::arg("dt"), py::arg("accel_x") = 0.0)
     .def("update_speed", &VehicleEkf::update_speed, py::arg("speed"), py::arg("variance"))
     .def("update_yaw_rate", &VehicleEkf::update_yaw_rate, py::arg("yaw_rate"), py::arg("variance"))
-    .def_property_readonly("x", &state_array)
-    .def_property_readonly("P", &covariance_array)
+    .def_property_readonly("x", &state_array<VehicleEkf>)
+    .def_property_readonly("P", &covariance_array<VehicleEkf>)
     .def_property_readonly(
       "pose",
       [](const VehicleEkf & filter) {
@@ -87,7 +89,9 @@ PYBIND11_MODULE(lhr_state_estimation_core, m)
     .def("seed_pose", &EkfCore::seed_pose, py::arg("x"), py::arg("y"), py::arg("yaw"))
     .def("imu", &EkfCore::imu, py::arg("accel_x"), py::arg("yaw_rate"))
     .def("wheels", &EkfCore::wheels, py::arg("rear_left_rad_s"), py::arg("rear_right_rad_s"))
-    .def("tick", &EkfCore::tick, py::arg("stamp_ns"));
+    .def("tick", &EkfCore::tick, py::arg("stamp_ns"))
+    .def_property_readonly("x", &state_array<EkfCore>)
+    .def_property_readonly("P", &covariance_array<EkfCore>);
 }
 
 }  // namespace lhr_state_estimation

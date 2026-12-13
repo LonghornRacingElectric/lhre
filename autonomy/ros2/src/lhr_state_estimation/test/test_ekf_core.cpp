@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <random>
+#include <stdexcept>
 
 #include "lhr_state_estimation/ekf.hpp"
 
@@ -144,7 +146,7 @@ TEST(WheelOdometry, AveragesRearWheelRatesAndPreservesDirection)
 
 TEST(EkfCore, UsesConfiguredStartPoseWithoutASeedMessage)
 {
-  EkfCore core({.init_x = 4.0, .init_y = -2.0, .init_yaw = 3.0 * kPi}, 0);
+  EkfCore core({.wheel_radius = 0.25, .init_x = 4.0, .init_y = -2.0, .init_yaw = 3.0 * kPi}, 0);
   EXPECT_FALSE(core.seed_pose(0.0, 0.0, 0.0));
   const auto estimate = core.tick(0);
   if (!estimate.has_value()) {
@@ -178,7 +180,7 @@ TEST(EkfCore, FirstSeedResetsCorrectionsAndKeepsLatestAcceleration)
 
 TEST(EkfCore, ContinuesPredictionWithoutNewSensorsAndAfterClockRewind)
 {
-  EkfCore core({}, 0);
+  EkfCore core({.wheel_radius = 0.25}, 0);
   core.imu(2.0, 0.0);
   const auto first = core.tick(1'000'000'000);
   if (!first.has_value()) {
@@ -199,6 +201,16 @@ TEST(EkfCore, ContinuesPredictionWithoutNewSensorsAndAfterClockRewind)
   }
   EXPECT_DOUBLE_EQ(next->v, 4.0);
   EXPECT_DOUBLE_EQ(next->x, 2.0);
+}
+
+TEST(EkfCore, RequiresAPositiveFiniteWheelRadius)
+{
+  EXPECT_THROW(EkfCore(EkfConfig{}, 0), std::invalid_argument);
+  EXPECT_THROW(EkfCore(EkfConfig{.wheel_radius = 0.0}, 0), std::invalid_argument);
+  EXPECT_THROW(EkfCore(EkfConfig{.wheel_radius = -0.25}, 0), std::invalid_argument);
+  EXPECT_THROW(
+    EkfCore(EkfConfig{.wheel_radius = std::numeric_limits<double>::infinity()}, 0),
+    std::invalid_argument);
 }
 
 }  // namespace

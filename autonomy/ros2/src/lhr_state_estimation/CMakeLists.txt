@@ -34,9 +34,12 @@ install(PROGRAMS scripts/ekf_node.py
 install(FILES config/ekf_parity_tolerances.yaml DESTINATION share/${PROJECT_NAME}/config)
 
 if(BUILD_TESTING)
+  find_package(rosgraph_msgs REQUIRED)
+  find_package(tf2_msgs REQUIRED)
   lhr_add_lint_tests()
   lhr_add_gtest(test_ekf_core SOURCES test/test_ekf_core.cpp LINK ekf_core)
-  lhr_add_gtest(test_ekf_shell SOURCES test/test_ekf_shell.cpp LINK ekf_shell)
+  lhr_add_gtest(test_ekf_shell SOURCES test/test_ekf_shell.cpp
+    LINK ekf_shell ${rosgraph_msgs_TARGETS} ${tf2_msgs_TARGETS})
   find_package(ament_cmake_pytest REQUIRED)
   # The whole folder, so a new test file runs without a CMake change, and
   # from the package source as colcon ran it before: the flake8 and pep257

@@ -1,11 +1,15 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <numbers>
+#include <rosgraph_msgs/msg/clock.hpp>
 #include <stdexcept>
 #include <string>
+#include <tf2_msgs/msg/tf_message.hpp>
 #include <vector>
 
 #include "lhr_state_estimation/ekf_shell.hpp"
@@ -88,6 +92,187 @@ TEST_F(EkfShellTest, RejectsAnInvalidTimerRate)
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
   options.parameter_overrides({{"publish_hz", 1e-12}});
   EXPECT_THROW(EkfShell{options}, std::invalid_argument);
+}
+
+using nav_msgs::msg::Odometry;
+using rosgraph_msgs::msg::Clock;
+using sensor_msgs::msg::Imu;
+using sensor_msgs::msg::JointState;
+using tf2_msgs::msg::TFMessage;
+
+constexpr char kImuTopic[] = "/ekf_shell_test/imu";
+constexpr char kWheelTopic[] = "/ekf_shell_test/wheels";
+constexpr char kOdomTopic[] = "/ekf_shell_test/odom";
+constexpr char kSeedTopic[] = "/ekf_shell_test/seed";
+constexpr char kClockTopic[] = "/ekf_shell_test/clock";
+constexpr char kTfTopic[] = "/ekf_shell_test/tf";
+constexpr double kWheelRadius = 0.25;
+constexpr double kSpeedVariance = 0.04;
+constexpr double kYawRateVariance = 0.02;
+constexpr double kSigmaAccel = 1.5;
+constexpr double kSigmaYawAccel = 0.6;
+
+rclcpp::NodeOptions shell_options(bool use_seed, bool publish_tf)
+{
+  rclcpp::NodeOptions options;
+  options.use_global_arguments(false).use_intra_process_comms(true).use_clock_thread(false);
+  options.arguments(
+    {"--ros-args", "-r", std::string{"/clock:="} + kClockTopic, "-r",
+     std::string{"/tf:="} + kTfTopic});
+  options.parameter_overrides(
+    {{"use_sim_time", true},
+     {"imu_topic", kImuTopic},
+     {"wheel_topic", kWheelTopic},
+     {"odom_topic", kOdomTopic},
+     {"init_pose_topic", use_seed ? kSeedTopic : ""},
+     {"publish_hz", 20.0},
+     {"frame_id", "test_map"},
+     {"child_frame_id", "test_base"},
+     {"publish_tf", publish_tf},
+     {"rear_wheel_names", std::vector<std::string>{"back_l", "back_r"}},
+     {"wheel_radius", kWheelRadius},
+     {"speed_variance", kSpeedVariance},
+     {"yaw_rate_variance", kYawRateVariance},
+     {"sigma_accel", kSigmaAccel},
+     {"sigma_yaw_accel", kSigmaYawAccel},
+     {"init_x", -4.0},
+     {"init_y", 5.0},
+     {"init_yaw", -0.55}});
+  return options;
+}
+
+class EkfShellIo
+{
+public:
+  EkfShellIo(bool use_seed, bool publish_tf)
+  : shell_(std::make_shared<EkfShell>(shell_options(use_seed, publish_tf))),
+    peer_(std::make_shared<rclcpp::Node>(
+      "ekf_shell_test_peer",
+      rclcpp::NodeOptions{}.use_global_arguments(false).use_intra_process_comms(true)))
+  {
+    seed = peer_->create_publisher<Odometry>(kSeedTopic, 10);
+    imu = peer_->create_publisher<Imu>(kImuTopic, 50);
+    wheels = peer_->create_publisher<JointState>(kWheelTopic, 50);
+    clock_ = peer_->create_publisher<Clock>(kClockTopic, rclcpp::ClockQoS());
+    odom_sub_ = peer_->create_subscription<Odometry>(
+      kOdomTopic, 10, [this](const Odometry & msg) { odometry.push_back(msg); });
+    tf_sub_ = peer_->create_subscription<TFMessage>(
+      kTfTopic, 100, [this](const TFMessage & msg) { transforms.push_back(msg); });
+    executor_.add_node(shell_);
+    executor_.add_node(peer_);
+  }
+
+  void spin() { executor_.spin_all(std::chrono::nanoseconds{0}); }
+
+  void tick(std::uint32_t nanoseconds)
+  {
+    Clock msg;
+    msg.clock.nanosec = nanoseconds;
+    clock_->publish(msg);
+    spin();
+  }
+
+  rclcpp::Publisher<Odometry>::SharedPtr seed;
+  rclcpp::Publisher<Imu>::SharedPtr imu;
+  rclcpp::Publisher<JointState>::SharedPtr wheels;
+  std::vector<Odometry> odometry;
+  std::vector<TFMessage> transforms;
+
+private:
+  std::shared_ptr<EkfShell> shell_;
+  rclcpp::Node::SharedPtr peer_;
+  rclcpp::Publisher<Clock>::SharedPtr clock_;
+  rclcpp::Subscription<Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<TFMessage>::SharedPtr tf_sub_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+};
+
+TEST_F(EkfShellTest, ConvertsSensorMessagesToOdometryAndTf)
+{
+  EkfShellIo io(true, true);
+  ASSERT_EQ(io.seed->get_intra_process_subscription_count(), 1u);
+  io.tick(50'000'000);
+  EXPECT_TRUE(io.odometry.empty());
+  EXPECT_TRUE(io.transforms.empty());
+
+  Odometry seed;
+  seed.pose.pose.position.x = 3.0;
+  seed.pose.pose.position.y = -2.0;
+  const double quaternion_scale = 1.0 / std::sqrt(30.0);
+  seed.pose.pose.orientation.x = quaternion_scale;
+  seed.pose.pose.orientation.y = 2.0 * quaternion_scale;
+  seed.pose.pose.orientation.z = 3.0 * quaternion_scale;
+  seed.pose.pose.orientation.w = 4.0 * quaternion_scale;
+  io.seed->publish(seed);
+  io.spin();
+  EXPECT_EQ(io.seed->get_intra_process_subscription_count(), 0u);
+
+  Imu imu;
+  imu.linear_acceleration.x = 0.7;
+  imu.linear_acceleration.y = -1.5;
+  imu.linear_acceleration.z = 9.8;
+  imu.angular_velocity.x = 3.5;
+  imu.angular_velocity.y = -1.2;
+  imu.angular_velocity.z = 0.4;
+  JointState wheels;
+  wheels.name = {"back_r", "front_l", "back_l"};
+  wheels.velocity = {6.0, 42.0, 2.0};
+  io.imu->publish(imu);
+  io.wheels->publish(wheels);
+  io.spin();
+  EXPECT_TRUE(io.odometry.empty());
+  io.tick(100'000'000);
+
+  ASSERT_EQ(io.odometry.size(), 1u);
+  ASSERT_EQ(io.transforms.size(), 1u);
+  ASSERT_EQ(io.transforms.front().transforms.size(), 1u);
+  const auto & odom = io.odometry.front();
+  const auto & transform = io.transforms.front().transforms.front();
+  constexpr double dt = 0.05;
+  constexpr double initial_variance = 0.1;
+  constexpr double speed_gain = initial_variance / (initial_variance + kSpeedVariance);
+  constexpr double yaw_rate_gain = initial_variance / (initial_variance + kYawRateVariance);
+  constexpr double speed = speed_gain * 4.0 * kWheelRadius;
+  constexpr double yaw_rate = yaw_rate_gain * 0.4;
+  const double seed_yaw = std::atan(7.0);
+  const double yaw = seed_yaw + yaw_rate * dt;
+
+  EXPECT_EQ(odom.header.stamp.nanosec, 100'000'000u);
+  EXPECT_EQ(odom.header.frame_id, "test_map");
+  EXPECT_EQ(odom.child_frame_id, "test_base");
+  EXPECT_NEAR(odom.pose.pose.position.x, 3.0 + speed * std::cos(seed_yaw) * dt, 1e-12);
+  EXPECT_NEAR(odom.pose.pose.position.y, -2.0 + speed * std::sin(seed_yaw) * dt, 1e-12);
+  EXPECT_NEAR(odom.pose.pose.orientation.z, std::sin(yaw / 2.0), 1e-12);
+  EXPECT_NEAR(odom.pose.pose.orientation.w, std::cos(yaw / 2.0), 1e-12);
+  EXPECT_NEAR(odom.twist.twist.linear.x, speed + 0.7 * dt, 1e-12);
+  EXPECT_NEAR(odom.twist.twist.angular.z, yaw_rate, 1e-12);
+  EXPECT_NEAR(
+    odom.twist.covariance[0],
+    (1.0 - speed_gain) * initial_variance + kSigmaAccel * kSigmaAccel * dt * dt, 1e-12);
+  EXPECT_NEAR(
+    odom.twist.covariance[35],
+    (1.0 - yaw_rate_gain) * initial_variance + kSigmaYawAccel * kSigmaYawAccel * dt * dt, 1e-12);
+  EXPECT_EQ(transform.header, odom.header);
+  EXPECT_EQ(transform.child_frame_id, odom.child_frame_id);
+  EXPECT_DOUBLE_EQ(transform.transform.translation.x, odom.pose.pose.position.x);
+  EXPECT_DOUBLE_EQ(transform.transform.translation.y, odom.pose.pose.position.y);
+  EXPECT_DOUBLE_EQ(transform.transform.translation.z, odom.pose.pose.position.z);
+  EXPECT_EQ(transform.transform.rotation, odom.pose.pose.orientation);
+}
+
+TEST_F(EkfShellTest, UsesConfiguredPoseWithoutASeedSubscriptionOrTf)
+{
+  EkfShellIo io(false, false);
+  EXPECT_EQ(io.seed->get_intra_process_subscription_count(), 0u);
+  io.tick(50'000'000);
+
+  ASSERT_EQ(io.odometry.size(), 1u);
+  EXPECT_TRUE(io.transforms.empty());
+  const auto & pose = io.odometry.front().pose.pose;
+  EXPECT_DOUBLE_EQ(pose.position.x, -4.0);
+  EXPECT_DOUBLE_EQ(pose.position.y, 5.0);
+  EXPECT_NEAR(pose.orientation.z, std::sin(-0.55 / 2.0), 1e-12);
+  EXPECT_NEAR(pose.orientation.w, std::cos(-0.55 / 2.0), 1e-12);
 }
 
 TEST(WheelDecoding, UsesOrderedNamesAndTheFirstOccurrence)

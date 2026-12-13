@@ -123,6 +123,7 @@ void EkfShell::on_init_pose(const Odometry::ConstSharedPtr & msg)
   const auto & q = pose.orientation;
   const double yaw = std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z));
   if (core_->seed_pose(pose.position.x, pose.position.y, yaw)) {
+    init_sub_.reset();
     RCLCPP_INFO(
       get_logger(), "Initial pose is (%.2f m, %.2f m, %.3f rad).", pose.position.x, pose.position.y,
       yaw);

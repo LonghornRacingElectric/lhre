@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
 
 namespace lhr_state_estimation
 {
@@ -101,6 +102,9 @@ EkfCore::EkfCore(EkfConfig config, std::int64_t start_ns)
   last_predict_ns_(start_ns),
   awaiting_init_(config.await_initial_pose)
 {
+  if (!std::isfinite(config.wheel_radius) || config.wheel_radius <= 0.0) {
+    throw std::invalid_argument("Set wheel_radius to a finite positive radius in metres.");
+  }
   filter_.reset(config.init_x, config.init_y, config.init_yaw);
 }
 

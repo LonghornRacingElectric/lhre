@@ -57,7 +57,7 @@ covariance arrays and must not be interpreted as measured certainty.
 | `publish_hz` | `50.0` | Predict + publish rate (Hz) |
 | `frame_id` / `child_frame_id` | `map` / `base_link` | TF frames |
 | `publish_tf` | `true` | Broadcast `map → base_link` |
-| `wheel_radius` | from `vehicle.yaml` | Rolling radius (m) |
+| `wheel_radius` | from `vehicle.yaml` | Finite, positive rolling radius (m) |
 | `rear_wheel_names` | `['rl', 'rr']` | Joint names to read from the wheel message |
 | `init_x` / `init_y` / `init_yaw` | `0.0` | Start pose |
 | `init_pose_topic` | `''` | Seed the start pose from the first message here instead |
@@ -159,6 +159,15 @@ Replay uses the recorded `/clock` and seeds the filter from the first
 `/lhr/vehicle/odom_truth` message, as Gazebo does. For recordings with
 different settings, pass a ROS parameter file with `--params`.
 
+The Python node and replay use the same Python core. Replay compares the
+Python and C++ cores. The shell tests check message handling in the C++ ROS node.
+
+The replay decoder discards a wheel message when a configured name or its
+velocity is missing. The C++ node also skips the speed correction and warns.
+It still publishes odometry. With repeated invalid samples, its speed estimate
+depends on acceleration and can drift. The Python node can raise `IndexError`
+if a named joint lacks a velocity or if fewer than two names are configured.
+
 The absolute limits allow differences from floating-point matrix operations.
 Timestamps, frame names and fields outside the table must match exactly.
 The replay report lists the largest observed differences by field.
@@ -195,7 +204,9 @@ than the total number of sensor and clock inputs.
 ### Jetson results for #375
 
 Jet-sone ran both implementations from commit `ca61227` at MAXN with stock
-clocks. The recording was `cpp/runs/autocross_s1_r1/bag` from the paired
+clocks. That commit has the same estimator package as the rebased port commit
+[`d80b8bd`](https://github.com/LonghornRacingElectric/lhre/commit/d80b8bdc756f532de62c0326bb20542bcbf8840a).
+The recording was `cpp/runs/autocross_s1_r1/bag` from the paired
 noisy Gazebo gate. The vehicle bundle was `orion-baseline-3` and the BobSim
 commit was `999dc8438cfebbca277a4c1b231cd6517609f1d5`.
 
@@ -224,6 +235,10 @@ commit. The parity replay compared 105,020 outputs from the 42 bags with
 zero differences outside tolerance.
 
 ## Tests
+
+The core parity test compares all five state values and every entry in the
+5 by 5 covariance matrix across 1,000 ticks. It covers turns, yaw wrap,
+acceleration, repeated timestamps, a clock rewind, and a 3 s gap.
 
 The filter math is free of rclpy, so it runs under plain pytest with no ROS
 environment (an option [ADR-009](../../../../docs/architecture/009-autonomy-outside-bazel.md)

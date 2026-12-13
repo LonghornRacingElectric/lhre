@@ -1,58 +1,11 @@
 """Replay both EKF cores on the same odometry seed, IMU, wheels, and timer ticks."""
 
-from dataclasses import dataclass
 import math
 
-from lhr_state_estimation.ekf import IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE, VehicleEkf
+from lhr_state_estimation.ekf import EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE
 from lhr_state_estimation.ekf_node import quat_to_yaw
-from lhr_state_estimation.wheel_odometry import body_speed
 import lhr_state_estimation_core
 from lhr_vehicle import load_vehicle
-
-
-@dataclass
-class _Estimate:
-    x: float
-    y: float
-    yaw: float
-    v: float
-    yaw_rate: float
-    variance: tuple
-
-
-class _PythonCore:
-    """Drive VehicleEkf with the Python node's callback sequence."""
-
-    def __init__(self, config):
-        self._ekf = VehicleEkf(config['sigma_accel'], config['sigma_yaw_accel'])
-        self._ekf.reset(config['init_x'], config['init_y'], config['init_yaw'])
-        self._waiting = config['await_initial_pose']
-        self._wheel_radius = config['wheel_radius']
-        self._speed_variance = config['speed_variance']
-        self._yaw_rate_variance = config['yaw_rate_variance']
-        self._accel_x = 0.0
-        self._previous_ns = 0
-
-    def seed_pose(self, x, y, yaw):
-        if self._waiting:
-            self._ekf.reset(x, y, yaw)
-            self._waiting = False
-
-    def imu(self, accel_x, yaw_rate):
-        self._accel_x = accel_x
-        self._ekf.update_yaw_rate(yaw_rate, self._yaw_rate_variance)
-
-    def wheels(self, left, right):
-        self._ekf.update_speed(body_speed(left, right, self._wheel_radius),
-                               self._speed_variance)
-
-    def tick(self, stamp_ns):
-        dt = (stamp_ns - self._previous_ns) * 1e-9
-        self._previous_ns = stamp_ns
-        if self._waiting:
-            return None
-        self._ekf.predict(dt, self._accel_x)
-        return _Estimate(*self._ekf.pose, *self._ekf.twist, tuple(self._ekf.P.diagonal()))
 
 
 class _Replay:
@@ -169,7 +122,7 @@ class EkfAdapter:
 
     def python(self):
         """Start a Python replay with a fresh filter."""
-        return self._replay(_PythonCore(self._core_config))
+        return self._replay(EkfCore(self._core_config, 0))
 
     def cpp(self):
         """Start a C++ replay with a fresh filter."""
