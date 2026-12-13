@@ -35,7 +35,8 @@ def write_inputs(d):
                         0.5, 100, 113, 40])
     tg = np.arange(0, 60, 0.005)
     np.savez(os.path.join(d, "gopro.npz"), GPS5_t=t[::2], GPS5=np.c_[lat[::2], lon[::2], 0 * t[::2], 0 * t[::2] + 10, 0 * t[::2] + 10],
-             GYRO_t=tg, GYRO=np.c_[0 * tg, 0 * tg, 0.3 * np.sin(tg)], ACCL_t=tg, ACCL=np.c_[0 * tg, 0 * tg, 9.81 + 0 * tg])
+             GYRO_t=tg, GYRO=np.c_[0 * tg, 0 * tg, 0.3 * np.sin(tg)], ACCL_t=tg, ACCL=np.c_[0 * tg, 0 * tg, 9.81 + 0 * tg],
+             IORI_t=(np.arange(3600) + 0.5) / 60, IORI=np.tile([np.cos(np.radians(5)), 0, np.sin(np.radians(5)), 0], (3600, 1)))
     return t, col
 
 
@@ -73,16 +74,20 @@ def cfg_for(d, sync_json=None, yaw_model=None):
         ]}, base=d)
 
 
+def stand_ins_encoder():
+    """A Python stand-in for the ffmpeg encoder: it copies the frames to the master."""
+    def enc_cmd(path, *a, **k):
+        return [sys.executable, "-c", f"import shutil, sys; shutil.copyfileobj(sys.stdin.buffer, open({path!r}, 'wb'))"]
+
+    return mock.patch.object(render.encode, "master_cmd", enc_cmd)
+
+
 def stand_ins(r, frames=3, decoder_exit=0):
     """Python stand-ins for ffmpeg: a decoder with black frames, and an encoder that copies to the master."""
     w, h = r.cfg["video"]["size"]
     r.decode_cmd = lambda start, dur: [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes("
                                        f"{w * h * 3 * frames})); sys.exit({decoder_exit})"]
-
-    def enc_cmd(path, *a, **k):
-        return [sys.executable, "-c", f"import shutil, sys; shutil.copyfileobj(sys.stdin.buffer, open({path!r}, 'wb'))"]
-
-    return mock.patch.object(render.encode, "master_cmd", enc_cmd)
+    return stand_ins_encoder()
 
 
 class RenderTest(unittest.TestCase):
@@ -109,6 +114,79 @@ class RenderTest(unittest.TestCase):
             f = r.fields(25.0)
             self.assertEqual(f["clock"].hour, 11)                              # 17:28 UTC is 11:28 CST
             self.assertIn("steer_logged", f)
+
+    def test_undo_stabilization_moves_the_view(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            cfg = cfg_for(d)
+            frame = np.zeros((720, 1280, 3), np.uint8)
+            frame[:, 700:] = 255                         # the right part of the stabilized frame is white
+            self.assertIs(render.Renderer(cfg).unstabilize(frame, 25.0), frame)
+            cfg["video"].update(stabilization="undo", focal_px=1468, source_width=2560)
+            out = render.Renderer(cfg).unstabilize(frame, 25.0)
+            # IORI turns the image 10 deg left, so the car-fixed view moves the content left by f * tan(10 deg).
+            edge = 700 - 734 * np.tan(np.radians(10))
+            row = out[360, :, 0]
+            self.assertLess(row[int(edge) - 3], 50)
+            self.assertGreater(row[int(edge) + 3], 200)
+
+    def test_undo_goes_through_preview_and_render_at_each_frame_time(self):
+        # IORI is level until clip time 20.05 s and then turned 10 deg. Each frame must be turned back by the
+        # IORI sample of its own time, and the panels must be drawn on the turned-back frame.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            npz = os.path.join(d, "gopro.npz")
+            gp = dict(np.load(npz))
+            turned = np.array([np.cos(np.radians(5)), 0, np.sin(np.radians(5)), 0])
+            gp["IORI"] = np.where((gp["IORI_t"] >= 20.05)[:, None], turned, np.array([1.0, 0, 0, 0]))
+            np.savez(npz, **gp)
+            cfg = cfg_for(d)
+            cfg["video"].update(stabilization="undo", focal_px=1468, source_width=2560)
+            cfg["outputs"] = {"full": {"path": os.path.join(d, "full.mp4")}}
+            r = render.Renderer(cfg)
+            w, h = cfg["video"]["size"]
+            moved = int(700 - 734 * np.tan(np.radians(10)))
+
+            def edge(fr):                                # first white column in a row with no panel
+                return int(np.argmax(fr[360, :, 0] > 128))
+
+            seen = []
+            compose = r.compose
+            r.compose = lambda fr, T: seen.append((T, edge(fr))) or compose(fr, T)
+            frame = np.zeros((h, w, 3), np.uint8)
+            frame[:, 700:] = 255
+            png = os.path.join(d, "frame.png")
+            with mock.patch.object(render.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess([], 0, frame.tobytes())):
+                r.preview(25.0, png)
+            self.assertAlmostEqual(seen[-1][1], moved, delta=3)
+            with Image.open(png) as im:
+                self.assertAlmostEqual(edge(np.asarray(im.convert("RGB"))), moved, delta=3)
+
+            # Three frames at 20.000, 20.033 and 20.067 s: the third is after the turn.
+            seen.clear()
+            row = "bytes(700 * 3) + bytes([255]) * (580 * 3)"
+            r.decode_cmd = lambda start, dur: [sys.executable, "-c",
+                                               f"import sys; sys.stdout.buffer.write(({row}) * {h} * 3)"]
+            with stand_ins_encoder():
+                r.run(log=lambda *a: None)
+            self.assertEqual([round(t, 3) for t, _ in seen], [20.0, 20.033, 20.067])
+            self.assertEqual([e for _, e in seen][:2], [700, 700])
+            self.assertAlmostEqual(seen[2][1], moved, delta=3)
+
+    def test_undo_needs_an_iori_stream(self):
+        # A gopro.npz from before IORI was kept: keep mode still renders it, undo mode says what to run.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            npz = os.path.join(d, "gopro.npz")
+            gp = {k: v for k, v in np.load(npz).items() if not k.startswith("IORI")}
+            np.savez(npz, **gp)
+            render.Renderer(cfg_for(d))
+            cfg = cfg_for(d)
+            cfg["video"].update(stabilization="undo", focal_px=1468, source_width=2560)
+            with self.assertRaises(config.ConfigError) as e:
+                render.Renderer(cfg)
+            self.assertIn("no IORI", str(e.exception))
 
     def test_unknown_channel_names_the_known_ones(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:

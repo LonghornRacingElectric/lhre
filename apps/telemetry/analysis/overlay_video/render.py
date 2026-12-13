@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 from orion_steering import steering
 from overlay_video import config as cfgmod
 from overlay_video import encode
+from overlay_video import stabilize
 from overlay_video.export import load_export
 from overlay_video.gopro import gps5_locked
 from overlay_video.sync import SyncFailed, enu, load_sync, vertical_rate
@@ -106,6 +107,21 @@ class Renderer:
         self.ch = build_channels(cfg, self.tel, self.gp, self.t0, yaw_sign)
         self.tc = self.tel["t_logger_s"] - self.t0          # telemetry sample clip times
         self._maps = {}
+        v = cfg["video"]
+        if v.get("stabilization") == "undo" and "IORI" not in (self.gp or {}):
+            raise cfgmod.ConfigError(f"{ins['gopro_npz']} has no IORI stream. Run overlay_video.gopro again.")
+
+    def unstabilize(self, frame, T):
+        """The frame turned back by the IORI sample of clip time T, or the frame itself with stabilization: keep."""
+        v = self.cfg["video"]
+        if v.get("stabilization") != "undo":
+            return frame
+        h, w = frame.shape[:2]
+        q = self.gp["IORI"][stabilize.sample_index(self.gp["IORI_t"], T)]
+        m = stabilize.undo_homography(q, v["focal_px"] * w / v["source_width"], (w, h))
+        im = Image.fromarray(frame).transform((w, h), Image.Transform.PERSPECTIVE, stabilize.pil_coeffs(m),
+                                         Image.Resampling.BILINEAR)
+        return np.asarray(im).copy()
 
     # ---- channel access
     def series(self, name):
@@ -403,7 +419,7 @@ class Renderer:
         if len(raw) < w * h * 3:
             raise RuntimeError(f"ffmpeg gave no frame at clip time {T} s of {v['path']}")
         fr = np.frombuffer(raw[:w * h * 3], np.uint8).reshape(h, w, 3).copy()
-        Image.fromarray(self.compose(fr, T)).save(out)
+        Image.fromarray(self.compose(self.unstabilize(fr, T), T)).save(out)
 
     def run(self, log=print):
         v = self.cfg["video"]
@@ -429,7 +445,8 @@ class Renderer:
                 if len(buf) < w * h * 3:
                     break
                 fr = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
-                enc.stdin.write(self.compose(fr, v["start_s"] + k / v["fps_value"]).tobytes())
+                T = v["start_s"] + k / v["fps_value"]
+                enc.stdin.write(self.compose(self.unstabilize(fr, T), T).tobytes())
                 k += 1
                 if k % 300 == 0:
                     log(f"frame {k}")

@@ -81,6 +81,24 @@ class GpmfTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gopro.gpsu_to_unix("nonsense")
 
+    def test_orientation_quaternions_are_kept_and_scaled(self):
+        rows = [(32767, 0, 0, 0), (23170, 0, 23170, 0)]
+        data = b"".join(struct.pack(">4h", *r) for r in rows)
+        p = nest("DEVC", nest("STRM", entry("SCAL", "s", 2, 1, struct.pack(">h", 32767)),
+                              entry("IORI", "s", 8, 2, data)))
+        d = gopro.parse(p, [(10.0, 1.0, len(p))])
+        np.testing.assert_allclose(d["IORI"], [[1, 0, 0, 0], [0.7071, 0, 0.7071, 0]], atol=1e-4)
+        np.testing.assert_allclose(d["IORI_t"], [10.25, 10.75])
+        self.assertNotIn("CORI", d)                    # a payload without CORI gives no CORI key
+        cori = struct.pack(">4h", 23170, 23170, 0, 0) + struct.pack(">4h", 32767, 0, 0, 0)
+        p2 = nest("DEVC", nest("STRM", entry("SCAL", "s", 2, 1, struct.pack(">h", 32767)),
+                               entry("CORI", "s", 8, 2, cori)),
+                  nest("STRM", entry("SCAL", "s", 2, 1, struct.pack(">h", 32767)), entry("IORI", "s", 8, 2, data)))
+        d = gopro.parse(p2, [(20.0, 1.0, len(p2))])
+        np.testing.assert_allclose(d["CORI"], [[0.7071, 0.7071, 0, 0], [1, 0, 0, 0]], atol=1e-4)
+        np.testing.assert_allclose(d["CORI_t"], [20.25, 20.75])
+        np.testing.assert_allclose(d["IORI"][1], [0.7071, 0, 0.7071, 0], atol=1e-4)
+
     def test_placeholder_gpsu_before_lock_is_skipped(self):
         p = nest("DEVC", gps_stream([30.1], [-97.6], fix=0, gpsu=b"151018000001.499"))
         d = gopro.parse(p, [(0.0, 1.0, len(p))])
