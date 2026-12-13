@@ -139,6 +139,22 @@ class BuildTest(unittest.TestCase):
             build.clip_t0(path)
         self.assertEqual(build.clip_t0(path, T0 + 1), T0 + 1)          # --clip-t0 still works
 
+    def test_an_unknown_start_sideslip_is_null_in_strict_json(self):
+        # Under 6 m/s the measured sideslip is NaN. A bare NaN is not JSON, and the viewer's JSON.parse fails on it.
+        run = make_drive(self.d)
+        t = np.arange(0, 30, 0.01)
+        write_csv(os.path.join(self.d, "reference.csv"), {
+            "t_s": t, "speed_mps": 10 + 0 * t, "yaw_rate_radps": 0 * t, "sideslip_deg": np.nan + 0 * t,
+            "rear_slip": 0.1 + 0 * t})
+        out, _, _ = self.run_build([("m", run)])
+
+        def no_nan(token):
+            raise ValueError(f"{token} is not JSON")
+
+        with open(os.path.join(out, "data", "w0010.00.json"), encoding="utf-8") as f:
+            w = json.load(f, parse_constant=no_nan)
+        self.assertIsNone(w["start_pose"]["sideslip_deg"])
+
     def test_dead_reckoning_without_game_position(self):
         run = make_drive(self.d)
         p = os.path.join(run, "playback-w0010.00.csv")
