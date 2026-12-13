@@ -212,6 +212,8 @@ The tests build a small synthetic drive: the car drives east at 10 m/s, and
 the model drives in its own game frame. They check the path alignment, the
 gap of a model that slides, the dead reckoning, the cones and the video
 flags. They also check that the page loads nothing from the network.
+`label_test` is Linux-only under Bazel, because Pillow does not load from
+Bazel's runfiles on Windows. Run it with plain Python there.
 
 ## Why it lives here
 
