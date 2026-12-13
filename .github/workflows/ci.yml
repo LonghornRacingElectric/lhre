@@ -1109,7 +1109,7 @@ jobs:
           fi
           echo "common --config=ci" >> .bazelrc.user
 
-      # --all starts the stack once for both tests.
+      # --all loads the images once for both tests.
       - name: Exercise native BEVO firmware, Artemis query gateway and Grafana
         run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
 

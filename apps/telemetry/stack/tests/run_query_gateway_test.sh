@@ -15,8 +15,9 @@ compose=(docker compose -p query-gateway-test -f "$QUERY_TEST_COMPOSE")
 benchmark=0
 demo=0
 native=0
-# --all runs the native BEVO flow test, then the gateway test, on one stack.
-# CI uses it so that it loads the images and starts the stack once.
+# --all runs the native BEVO flow test, then the gateway test. It loads the
+# images once. It restarts the stack with empty volumes between the two tests,
+# because the gateway test counts rows and fails on the native test's data.
 if [[ "${1:-}" == --all ]]; then native=2; shift; fi
 if [[ "${1:-}" == --native ]]; then native=1; shift; fi
 if [[ "${1:-}" == --demo ]]; then demo=1; shift; fi
@@ -43,6 +44,8 @@ gateway_test() {
 }
 if [[ "$native" == 2 ]]; then
     native_flow_test "$@"
+    "${compose[@]}" down -v --remove-orphans
+    "${compose[@]}" up -d --wait --wait-timeout 150
     gateway_test "$@"
 elif [[ "$native" == 1 ]]; then
     native_flow_test "$@"
