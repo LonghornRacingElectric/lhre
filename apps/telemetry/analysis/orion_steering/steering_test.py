@@ -3,6 +3,7 @@
 import csv
 import io
 import os
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -257,6 +258,33 @@ class CliTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 cli.main([src, os.path.join(d, "out.csv")])
             self.assertIn("line 8", str(e.exception))
+            # DictReader skips a blank line, but the error still names the file line.
+            with open(src, "w") as f:
+                f.write("time_ms,steer_col_angle\n\n0,-125.0\n,-125.0\n")
+            with self.assertRaises(SystemExit) as e:
+                cli.main([src, os.path.join(d, "out.csv")])
+            self.assertIn("line 4", str(e.exception))
+
+    def test_fit_summary_counts_the_trimmed_samples(self):
+        t, th, r, v = FitTest().synth(seed=9)
+        # 40 s of countersteer: the steering sits 60 deg off the yaw rate, past the 40 deg trim.
+        th = np.clip(th + 60 * np.clip(np.minimum(t - 40, 80 - t), 0, 1), *st.ORION_LOCK_DEG)
+        logged = clamp_at_electrical_zero(th, st.logged_from_theta(th))
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            src = os.path.join(d, "in.csv")
+            with open(src, "w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["time_ms", "steer_col_angle", "speed_mps", "yaw_rate_rad_s"])
+                for row in zip(t * 1000, logged, v, r, strict=True):
+                    w.writerow([f"{x:.6f}" for x in row])
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(cli.main([src, os.path.join(d, "out.csv"), "--fit"]), 0)
+        m = re.search(r"(\d+) of (\d+) samples kept after the trim", out.getvalue())
+        self.assertIsNotNone(m, out.getvalue())
+        kept, total = int(m.group(1)), int(m.group(2))
+        self.assertLess(kept, 0.9 * total)
+        self.assertGreater(kept, 0.6 * total)
 
     def test_missing_column_is_an_error(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
