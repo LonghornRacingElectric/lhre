@@ -737,6 +737,21 @@ def test_each_front_wheel_has_a_steer_stop_just_past_the_lock(model, doc):
     assert len(beams) == 2 and all(o["beamType"] == "|BOUNDED" and o["beamSpring"] == 0 for o in beams)
 
 
+def test_steer_stop_stays_slack_while_the_tire_pushes_the_outer_wheel_past_the_lock(model):
+    # Past its peak the tire pushes the outer front wheel past the lock. With the stop 0.5 deg past the lock, the
+    # wheel bounced on it at 28 Hz in every full-lock window of the 12/08 replay. At 1.5 deg it still bounced in 2 of
+    # the 5 windows, so the stop must stay slack to at least 1.5 deg past each lock.
+    steer = model.derived["steering"]
+    push = math.radians(1.5)
+    for c, stop in _steer_stops(model).items():
+        side = CORNERS[c][1]
+        left, right = (steer["inner_angle"], steer["outer_angle"]) if side > 0 else (steer["outer_angle"], steer["inner_angle"])
+        d0 = b.steer_stop_length(model.nodes, c, 0.0)
+        free = (d0 - stop.options["short_range"], d0 + stop.options["long_range"])
+        for a in (left + push, -(right + push)):
+            assert free[0] < b.steer_stop_length(model.nodes, c, a) < free[1], c
+
+
 def test_an_engaged_steer_stop_keeps_the_model_stable(model):
     # The model ran at 3540 rad/s and exploded at 3849 rad/s.
     from beamng.generator import statics
