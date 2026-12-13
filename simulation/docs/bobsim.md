@@ -41,7 +41,7 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
   `BOBSIM_OUT` when they are set, and both of its Modelica builds compile
   a staged copy of BobLib that holds that car's records. Nothing about our
   car lives in BobSim. See
-  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/57907bd23990cd144e1611ee60f9ee8a9de080fd/docs/workflows.md#bring-your-own-car-and-output-folder)
+  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/f2073e62fe60dc707ebad5f330a619cfc5fc07fa/docs/workflows.md#bring-your-own-car-and-output-folder)
   in BobSim's workflows doc.
 - compose sets `BOBSIM_VEHICLE` to our car for our tools. `make bobsim T=...`
   empties it, so that target runs BobSim's own `vehicle.yml`. To run a
@@ -225,13 +225,13 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
-### BobSim `57907bd` (draft)
+### BobSim `f2073e6`
 
-This draft pins BobSim `57907bd`, the branch of
-[BobSim #176](https://github.com/BobDyn/BobSim/pull/176) with BobSim main
-`eed0aba` merged in. #176 adds `BOBSIM_VEHICLE`, `BOBSIM_OUT` and the
-staged BobLib build that `make car` needs. It changes no physics, numerics
-or model inputs. Re-pin to BobSim main after #176 merges.
+This PR moves the pin from `eed0aba` to `f2073e6`, the merge of
+[BobSim #176](https://github.com/BobDyn/BobSim/pull/176). #176 adds
+`BOBSIM_VEHICLE`, `BOBSIM_OUT` and the staged BobLib build that `make car`
+needs. It changes no physics, numerics or model inputs. BobLib stays at
+`f3d2ccb`.
 
 ### BobSim `eed0aba` and BobLib `f3d2ccb`
 
