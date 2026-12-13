@@ -201,41 +201,51 @@ type sharedResult struct {
 // the caller's context, so a client that disconnects does not fail the others.
 func (e *Engine) sharedEvent(query Request, maxAge time.Duration) []byte {
 	key, _ := json.Marshal(query)
-	s := &e.shared
-	s.mu.Lock()
-	if hit, ok := s.last[string(key)]; ok && time.Since(hit.at) < maxAge {
-		s.mu.Unlock()
-		return hit.data
+	if data, ok := e.shared.fresh(string(key), maxAge); ok {
+		return data
 	}
-	s.mu.Unlock()
-	data, _, _ := s.flight.Do(string(key), func() (any, error) {
-		// A caller can miss above and reach Do after another flight stored a
-		// result. Check again so that it does not run a second query.
-		s.mu.Lock()
-		if hit, ok := s.last[string(key)]; ok && time.Since(hit.at) < maxAge {
-			s.mu.Unlock()
-			return hit.data, nil
-		}
-		s.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		data := e.streamEvent(ctx, query)
-		now := time.Now()
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.last == nil {
-			s.last = map[string]sharedResult{}
-		}
-		// Drop results that no stream can use, so old queries do not stay in memory.
-		for k, v := range s.last {
-			if now.Sub(v.at) > time.Second {
-				delete(s.last, k)
-			}
-		}
-		s.last[string(key)] = sharedResult{now, data}
-		return data, nil
+	data, _, _ := e.shared.flight.Do(string(key), func() (any, error) {
+		return e.runShared(string(key), query, maxAge), nil
 	})
 	return data.([]byte)
+}
+
+// fresh returns the stored result for key if it is younger than maxAge.
+func (s *sharedStreams) fresh(key string, maxAge time.Duration) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hit, ok := s.last[key]
+	if !ok || time.Since(hit.at) >= maxAge {
+		return nil, false
+	}
+	return hit.data, true
+}
+
+// runShared runs inside the singleflight. A caller can miss in sharedEvent and
+// reach the flight after another flight stored a result. So runShared checks
+// again and does not run a second query.
+func (e *Engine) runShared(key string, query Request, maxAge time.Duration) []byte {
+	s := &e.shared
+	if data, ok := s.fresh(key, maxAge); ok {
+		return data
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	data := e.streamEvent(ctx, query)
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last == nil {
+		s.last = map[string]sharedResult{}
+	}
+	// Drop results that no stream can use, so old queries do not stay in memory.
+	for k, v := range s.last {
+		if now.Sub(v.at) > time.Second {
+			delete(s.last, k)
+		}
+	}
+	s.last[key] = sharedResult{now, data}
+	return data
 }
 
 // The existing SSE transport carries unified query results. No per-client

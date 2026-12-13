@@ -683,6 +683,24 @@ func TestOnlyTickedLatestStreamsShareResults(t *testing.T) {
 	}
 }
 
+func TestLateSharedCallerReusesTheStoredResult(t *testing.T) {
+	engine, store, _ := setup(t)
+	counting := &countingStore{Store: store}
+	engine.Store = counting
+	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
+	first := engine.sharedEvent(query, time.Hour)
+	// This is the flight of a caller that missed before the first result was
+	// stored. It must reuse that result, not open a second snapshot.
+	key, _ := json.Marshal(query)
+	late := engine.runShared(string(key), query, time.Hour)
+	if got := counting.snapshots.Load(); got != 1 {
+		t.Fatalf("a late caller opened %d snapshots, want 1", got)
+	}
+	if string(late) != string(first) {
+		t.Fatal("a late caller got a different result")
+	}
+}
+
 func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
 	engine, _, start := setup(t)
 	periods := make(chan time.Duration, 1)
@@ -693,8 +711,6 @@ func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
 		return time.NewTicker(time.Hour)
 	}
 	defer func() { newStreamTicker = restore }()
-	server := httptest.NewServer(engine.Handler("test-token"))
-	defer server.Close()
 	for _, c := range []struct {
 		name  string
 		query Request
@@ -704,20 +720,17 @@ func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
 		{"window", request(start, "controls.apps"), windowStreamTick},
 	} {
 		raw, _ := json.Marshal(c.query)
-		req, err := http.NewRequest("GET", server.URL+"/v1/stream?query="+url.QueryEscape(string(raw)), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer test-token")
-		response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := bufio.NewReader(response.Body).ReadString('\n'); err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		response.Body.Close()
-		if got := <-periods; got != c.want {
+		ctx, cancel := context.WithCancel(context.Background())
+		req := httptest.NewRequest("GET", "/v1/stream?query="+url.QueryEscape(string(raw)), nil).WithContext(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			engine.streamHTTP(httptest.NewRecorder(), req)
+		}()
+		got := <-periods
+		cancel()
+		<-done
+		if got != c.want {
 			t.Fatalf("%s stream ticks every %v, want %v", c.name, got, c.want)
 		}
 	}
