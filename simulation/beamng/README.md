@@ -384,11 +384,14 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   ratio of about 0.6. Without them, only the 5% beam damping held it.
 - **Steer stops.** A rack has end stops. A bounded beam from each front
   tie-rod end to the lower rear inner pickup stands in for them. It is
-  slack from the outer lock to the inner lock, and it holds from 0.5 deg
+  slack from the outer lock to the inner lock, and it holds from 2.0 deg
   past each lock, at 2 MN/m with a 1 mm build-up. Its length changes 0.8
   to 0.9 mm per deg at the locks, the most of any upright and pickup pair.
   Without the stop, a front wheel pushed past the lock could reach the
   point where the steering arm and the tie rod line up, and turn round.
+  Past its peak, the tire pushes the outer wheel up to about 2.4 deg past
+  the lock. A stop 0.5 deg past the lock made the wheel bounce on it (see
+  [Front shake at full lock](#front-shake-at-full-lock)).
   The stop carries no load inside the lock, so it is not in the node
   budget. With the stops engaged, the top frequency of the `core` model
   stays at 3478 rad/s. That of the `frame` model goes from 3540 to
@@ -1236,7 +1239,28 @@ the game videos before the r14 build (see
 Every config now has the hub drag, which matches the car's coasting drag
 (see the coasting drag item in
 [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling)).
-We did not run the replay again after that change.
+On 2026-12-12, runs `r15_cold_m20_g*` ran the replay again on the hub
+drag car with the steer stops 2.0 deg past the lock (see
+[Front shake at full lock](#front-shake-at-full-lock)), at five grip
+scales. The path gap is the distance from the model's path to the car's
+GPS path in the replay viewer's data, as a median over the windows.
+
+| Grip | Spins | Slides over 10 deg, no spin | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error at 2 s (m/s) | Path gap at 1 / 2 / 3 s (m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Real car | 1 | 13 | 0.67 | 14.1 | - | - | - | - |
+| 0.48 | 8 | 3 | 1.00 | 4.9 | 0.42 | 2.7 | -0.1 | 0.68 / 1.61 / 3.23 |
+| 0.50 | 7 | 4 | 0.60 | 3.6 | 0.44 | 2.8 | -0.3 | 0.61 / 1.67 / 3.56 |
+| 0.52 | 5 | 3 | 0.42 | 3.1 | 0.43 | 3.1 | -0.2 | 0.57 / 1.89 / 4.41 |
+| 0.54 | 4 | 2 | 0.33 | 2.5 | 0.43 | 3.1 | -0.1 | 0.54 / 1.82 / 4.71 |
+| 0.56 | 4 | 1 | 0.27 | 2.7 | 0.43 | 2.3 | -0.1 | 0.51 / 1.84 / 4.82 |
+
+- No grip matches both the spins and the slides. With less grip the
+  rear slips as much as the car's, but the model then spins and does
+  not slide. With more grip the model spins less, but its rear slips
+  half as much as the car's.
+- The Drive day 12/08 config keeps a grip of 0.5. Its rear slip ratio,
+  0.60, is the nearest to the car's 0.67, and it is in the middle of the
+  trade between spins and slides.
 
 The balance is a share of the way from the `vehicle.yml` aero part to
 the team CFD part. A test build blended the lift of each force node, so
@@ -5595,6 +5619,51 @@ On the car, 8.9 psi is not worse than 12 psi in any check:
 - Abuse runs and the gamepad corners, against r11: the same to 2 deg
   and 2 mm. 5 abuse runs pass, as on r11. The repeats are bit-identical.
 
+
+### Front shake at full lock
+
+In the r14 replay clips w0174.62 and w0162.04, the outer front wheel
+shook and the car slid straight on. Runs `r15_*` on BeamNG.tech on
+2026-12-12 found the cause. They used the hub drag car and the Drive day
+12/08 config.
+
+- Of the 15 windows of session 93, the 5 where the real handwheel
+  reaches full lock shake: w0132.82, w0162.04, w0174.62, w0201.92 and
+  w0213.62. The outer front wheel bounces at 27 Hz to 29 Hz for 13% to
+  23% of the window, and the tie-rod force swings up to 15 kN. The other
+  10 windows do not shake. w0157.56 peaks at 115 deg and does not shake.
+- In steer-and-hold runs on `smallgrid` at 6, 8 and 10 m/s, at 40 and
+  860 deg/s, every hold at full lock shakes. Every hold at 87% and 83%
+  of the lock is steady. So the lock causes the shake, not the steer
+  rate.
+- Without the steer stop, no run shakes. Past its peak, the tire pushes
+  the outer wheel outward, and the wheel then stays 0.7 deg to 2.4 deg
+  past its lock. A stop 0.5 deg past the lock catches it, and the wheel
+  bounces between the stop and the tie rod.
+- 13 psi in the front tires changes nothing. Six times the tie-rod
+  damping makes the shake worse. Four times the tire carcass damping
+  makes the car unstable at spawn.
+
+| Stop past the lock | Holds at full lock that shake | Lock windows that shake | Abuse runs that pass |
+| --- | ---: | ---: | ---: |
+| 0.5 deg (r14) | 6 of 6 | 5 of 5 | 5 of 22 |
+| 1.5 deg | 0 of 6 | 2 of 5 | - |
+| 2.0 deg | 0 of 6 | 0 of 5 | 5 of 22 |
+| No stop | 0 of 6 | 0 of 2 | - |
+
+- The stop now holds from 2.0 deg past each lock. The bound test still
+  holds the peak kingpin moment inside lock + 3 deg: 2.75 deg at the
+  worse lock.
+- The abuse runs used the default config. The same 5 runs pass at both
+  margins. The full-lock steps at 22 m/s and the full-lock brake runs
+  fail at both margins. At 2.0 deg the outer wheel turns up to 2 deg
+  further in them, and shakes up to 5.6 deg more.
+- In w0174.62 the mean yaw rate in the 1 s after the real handwheel
+  reaches 118 deg is 0.63 rad/s with the shake and 0.77 rad/s without
+  the stop. The real car reaches 1.22 rad/s. The lock angle may cause
+  part of the rest. The 12/08 data puts the real lock at about 25 deg
+  of mean road-wheel angle, against 31.5 deg in the model. The steering
+  ratio is in `vehicle.yml`, which VMOD owns.
 
 ## Open problems for phase 2
 

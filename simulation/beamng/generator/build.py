@@ -112,7 +112,10 @@ BUMP_STOP_FACTOR = 10.0
 # and the tie rod line up, and turned round. The stop is a bounded beam from the tie-rod end to the lower rear
 # inner pickup. Its length changes 0.8 to 0.9 mm per deg at the locks, the most of any upright and pickup pair.
 STEER_STOP_NODES = ("to", "lai")
-STEER_STOP_MARGIN_DEG = 0.5
+# Past its peak the tire pushes the outer front wheel up to about 2.4 deg past the lock. With the stop 0.5 deg past
+# the lock, the wheel then bounced between the stop and the tie rod at 28 Hz in every full-lock replay window. At
+# 1.5 deg it still bounced in 2 of 5. 2.0 deg keeps the peak kingpin moment inside lock + 3 deg.
+STEER_STOP_MARGIN_DEG = 2.0
 STEER_STOP_SPRING = 2.0e6
 # The stop's spring builds up over this length in m. Stock cars use 0.01 to 0.05 m on suspension stops, but at
 # 0.85 mm per deg a 10 mm zone let the wheel turn 12 deg into the stop before it held.
@@ -144,7 +147,9 @@ CHASSIS = "core"
 GRIP_SCALE = 1.0
 ROAD_GRIP_SCALE = 0.623
 # The grip scale of the Drive day 12/08 config. With it, the 12/08 replay matched the car's rear wheelspin and yaw
-# best. It is an estimate of that day's track from the replay, not a measurement.
+# best. A sweep from 0.48 to 0.56 on the hub drag car with the steer stops at 2.0 deg kept it: less grip spins more,
+# more grip slides less, and 0.5 is the nearest to the car's rear slip. It is an estimate of that day's track from the
+# replay, not a measurement.
 DRIVE_DAY_1208_GRIP_SCALE = 0.5
 # The motor's constant friction, in N m at the motor.
 MOTOR_FRICTION_NM = 0.5
