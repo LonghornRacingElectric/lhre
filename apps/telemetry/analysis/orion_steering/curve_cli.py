@@ -207,7 +207,7 @@ def gps_samples(export, origin=(30.1391189, -97.6345131), half_s=0.4, max_sigma_
 
 
 def fit_side(hand, wheel, weights):
-    """curve.fit_model, or None when the side has too few bins (for example, no right turns)."""
+    """curve.fit_model, or None with too few bins (for example, no right turns, or a short clip set)."""
     try:
         return curve.fit_model(hand, wheel, weights)
     except ValueError:
@@ -250,7 +250,7 @@ def summarize(sessions, understeer=True, n_boot=0):
     blocks = sid * 1e7 + np.floor(x[:, 4])
     b = curve.bins(x[:, 0], wheel, blocks, EDGES)
     ci = np.maximum((b[:, 3] - b[:, 2]) / 2, 0.1)
-    fits = {"both": curve.fit_model(b[:, 0], b[:, 1], 1 / ci ** 2)}
+    fits = {"both": fit_side(b[:, 0], b[:, 1], 1 / ci ** 2)}
     for side, sel in (("left", b[:, 0] > 0), ("right", b[:, 0] < 0)):
         fits[side] = fit_side(np.abs(b[sel, 0]), np.abs(b[sel, 1]), 1 / ci[sel] ** 2)
 

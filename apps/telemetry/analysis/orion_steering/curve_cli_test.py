@@ -118,6 +118,15 @@ class CurveCliTest(unittest.TestCase):
         self.assertAlmostEqual(res["model"]["left"]["lock_deg"], TRUE[2], delta=1.5)
         self.assertIsNotNone(res["model_95ci"]["left"])
 
+    def test_too_few_bins_give_no_fit_and_no_crash(self):
+        rng = np.random.default_rng(5)
+        hand = rng.uniform(16, 34, 300)                     # two 10 deg bins only
+        cols = np.c_[hand, curve.model(hand, *TRUE), rng.normal(0, 0.05, 300), np.full(300, 3.0),
+                     np.arange(300) * 0.05]
+        res = curve_cli.summarize([("a", cols)], n_boot=5)
+        self.assertEqual(res["model"], {"both": None, "left": None, "right": None})
+        self.assertEqual(res["model_95ci"], {"both": None, "left": None, "right": None})
+
     def test_needs_a_gyro_clip(self):
         with self.assertRaises(SystemExit):
             curve_cli.main(["--out", "unused"])
