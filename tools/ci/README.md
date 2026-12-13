@@ -190,35 +190,29 @@ To move a path between areas, change `AREAS` and add the case to
 `python3 -m unittest tools.ci.changes_test` from the repo root.
 `simulation/tests/test_ci_contract.py` also checks the `car` area.
 
-## The merge queue
+## Merging
 
-PRs to `main` merge through GitHub's merge queue.
-[ADR-037](../../docs/architecture/037-merge-queue.md) records why, the
-ruleset settings and who can queue a PR.
+PRs to `main` merge by GitHub's auto-merge. There is no merge queue.
+[ADR-041](../../docs/architecture/041-no-merge-queue.md) records why and
+when to look at the queue again.
 
-- **Queue a PR.** Run `gh pr merge <number> --squash --auto`, or click
-  **Merge when ready**. Before the PR has its approval and a green
-  `All checks passed`, this enables auto-merge, and GitHub queues the PR
-  when it is ready. The queue always squashes.
-- **What runs.** GitHub makes a merge group commit: `main`, the PRs ahead
-  in the queue, and this PR. `ci.yml` runs on it through the
-  `merge_group` event, path-gated as in the table above. The bundle check
-  and the wire compatibility check compare with the merge group's parent
-  commit. Coverage runs on PRs only, and nothing publishes. When
-  `All checks passed` succeeds, GitHub merges the PR. The push run on
-  `main` runs after that, as before.
-- **Failures.** If the queue run fails, or reports nothing in
-  120 minutes, GitHub removes the PR from the queue. The queue builds the
-  PRs behind it again without it.
-- **Leave the queue.** Click **Remove from queue** on the PR.
-- **Bypass.** An unapproved PR cannot enter the queue, even with a
-  bypass. An admin can merge it with
-  `gh pr merge <number> --squash --admin`. That skips the queue and its
-  CI run.
+- **Merge a PR.** Run `gh pr merge <number> --squash --auto`, or click
+  **Enable auto-merge**. GitHub merges the PR when it has its approval and
+  a green `All checks passed`. The branch does not need to be up to date
+  with `main`.
+- **After the merge.** The push run on `main` runs the areas that the
+  merge changed. It catches a break from two PRs that each passed alone.
+  The bundle check compares with the commit before the push. The weekly
+  run checks every area.
+- **Bypass.** An admin can merge with
+  `gh pr merge <number> --squash --admin`. That merges before a green
+  `All checks passed`. Use it only for a stalled review or a broken `main`.
 
-Ultron's verdict does not gate the queue yet. ADR-037 says how to add it.
-Do not add an Ultron check to the ruleset's required checks: it does not
-report on merge group commits, so every queued PR would time out.
+`ci.yml` keeps its `merge_group` trigger and the queue branches of its
+steps, and `changes_test.py` still requires the trigger. No ruleset sends
+`merge_group` events now, so these parts do nothing. They let ADR-037's
+command turn the queue on again with no change to `ci.yml`. Ultron's
+verdict gates nothing. It is a PR comment, not a check.
 
 ## `failed_tests_summary.sh`
 

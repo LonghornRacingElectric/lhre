@@ -238,23 +238,46 @@ def test_pull_requests_check_bundle_immutability_against_the_base_branch(fast_jo
     assert fetch and fetch.start() < run.index("make check-vehicle"), "The step must fetch the base branch first."
 
 
+def _check_vehicle_branches(run):
+    # One branch for each event, in this order, so a swapped test fails.
+    branch = re.search(
+        r'if \[ "\$GITHUB_EVENT_NAME" = pull_request \]; then\n(.*?)\n\s*'
+        r'elif \[ "\$GITHUB_EVENT_NAME" = merge_group \]; then\n(.*?)\n\s*'
+        r'elif \[ "\$PUSH_BEFORE" != 0{40} \]; then\n(.*?)\n\s*fi',
+        run,
+        re.S,
+    )
+    assert branch, "The step must choose the base by event: pull_request, then merge_group, then a push with a before commit."
+    return branch.group(1), branch.group(2), branch.group(3)
+
+
 def test_merge_queue_checks_bundle_immutability_against_the_merge_group_parent(fast_job):
     # The parent commit has every PR merged since this PR's own run, so a
     # bundle_id that one of them took fails in the queue, not on main.
     step = _check_vehicle_step(fast_job)
     assert "github.event_name == 'merge_group'" in str(step.get("if", "")), "The merge queue skips the bundle check."
     assert step.get("env", {}).get("QUEUE_BASE") == "${{ github.event.merge_group.base_sha }}"
-    run = step["run"]
-    check = re.search(r'\bmake\s+check-vehicle\s+BASE="\$QUEUE_BASE"', run)
+    pr, queue, push = _check_vehicle_branches(step["run"])
+    check = re.search(r'\bmake\s+check-vehicle\s+BASE="\$QUEUE_BASE"', queue)
     assert check, "In the merge queue, make check-vehicle needs BASE set to the merge group's parent commit."
-    fetch = re.search(r'\bgit fetch\b[^\n]*"\$QUEUE_BASE"', run)
+    fetch = re.search(r'\bgit fetch\b[^\n]*"\$QUEUE_BASE"', queue)
     assert fetch and fetch.start() < check.start(), "The step must fetch the merge group's parent commit first."
-    # The pull request commands go under the pull_request test and the queue
-    # commands under its else, so an inverted test fails here.
-    branch = re.search(r'if \[ "\$GITHUB_EVENT_NAME" = pull_request \]; then\n(.*?)\n\s*else\n(.*?)\n\s*fi', run, re.S)
-    assert branch, 'The step must choose the base with if [ "$GITHUB_EVENT_NAME" = pull_request ].'
-    assert "GITHUB_BASE_REF" in branch.group(1) and "QUEUE_BASE" not in branch.group(1)
-    assert "QUEUE_BASE" in branch.group(2) and "GITHUB_BASE_REF" not in branch.group(2)
+    assert "GITHUB_BASE_REF" in pr and "QUEUE_BASE" not in pr and "PUSH_BEFORE" not in pr
+    assert "GITHUB_BASE_REF" not in queue and "PUSH_BEFORE" not in queue
+
+
+def test_pushes_check_bundle_immutability_against_the_commit_before(fast_job):
+    # With no merge queue (ADR-041), two PRs can each pass and take the same
+    # bundle_id. The push run of the second one must fail on main.
+    step = _check_vehicle_step(fast_job)
+    assert "github.event_name == 'push'" in str(step.get("if", "")), "Pushes skip the bundle check."
+    assert step.get("env", {}).get("PUSH_BEFORE") == "${{ github.event.before }}"
+    _, _, push = _check_vehicle_branches(step["run"])
+    check = re.search(r'\bmake\s+check-vehicle\s+BASE="\$PUSH_BEFORE"', push)
+    assert check, "On a push, make check-vehicle needs BASE set to the commit before the push."
+    fetch = re.search(r'\bgit fetch\b[^\n]*"\$PUSH_BEFORE"', push)
+    assert fetch and fetch.start() < check.start(), "The step must fetch the commit before the push first."
+    assert "GITHUB_BASE_REF" not in push and "QUEUE_BASE" not in push
 
 
 def test_make_car_and_the_acceptance_have_targets():

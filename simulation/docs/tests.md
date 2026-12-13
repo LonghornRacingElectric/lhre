@@ -98,7 +98,7 @@ works in a worktree too.
 ## CI
 
 The repo's `.github/workflows/ci.yml` runs the simulation checks on pull
-requests, in the merge queue, on pushes to `main`, every Monday and by
+requests, on pushes to `main`, every Monday and by
 hand. Its `Changes` job
 decides which jobs run. Both jobs are part of the required `All checks passed`
 check. The full run of every standard evaluation is in
@@ -114,19 +114,21 @@ The `Simulation fast checks` job runs when a change touches
    Only then does CI download from the OpenModelica servers, so an
    OpenModelica outage blocks only a run that changes the image.
 2. Check that BobSim loads the vehicle: `make smoke`.
-3. On a pull request and in the merge queue, check that a changed bundle
-   member has a new `bundle_id`. On a pull request, the step fetches the
-   base branch, then runs `make check-vehicle BASE=origin/<base branch>`.
-   In the merge queue, it fetches the merge group's parent commit
-   (`merge_group.base_sha`) and compares with that. The parent commit has
-   every PR merged since the PR's own run, so a `bundle_id` that one of
-   them took fails in the queue, not on `main`.
+3. On a pull request, on a push and in a merge queue run, check that a
+   changed bundle member has a new `bundle_id`. On a pull request, the step
+   fetches the base branch, then runs
+   `make check-vehicle BASE=origin/<base branch>`. On a push, it compares
+   with the commit before the push (`github.event.before`). lhre has no
+   merge queue ([ADR-041](../../docs/architecture/041-no-merge-queue.md)),
+   so two PRs can each pass and take the same `bundle_id`. The push run of
+   the second one fails here. In a merge queue run, the step compares with
+   the merge group's parent commit (`merge_group.base_sha`).
 4. Run the unit and contract tests: `make unit`.
 
 The job runs no Modelica target and no study. `test_ci_contract.py` fails
 if the job runs a `make` target other than `build`, `smoke`, `unit` or
-`check-vehicle`. It also fails if pull requests or the merge queue do not
-run the step 3 check.
+`check-vehicle`. It also fails if pull requests, pushes or merge queue
+runs do not run the step 3 check.
 
 ### four-post
 

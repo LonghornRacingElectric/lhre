@@ -1,13 +1,13 @@
 name: CI
 
-# Every check runs from here: on PRs, in the merge queue, on pushes to main,
-# weekly and by hand.
+# Every check runs from here: on PRs, on pushes to main, weekly and by
+# hand.
 on:
   pull_request:
-  # The merge queue tests each queued PR on top of main and the PRs ahead
-  # of it, and merges it when All checks passed reports success there.
-  # Without this trigger nothing reports and the queue waits until its
-  # timeout (docs/architecture/037-merge-queue.md).
+  # No ruleset uses the merge queue now (docs/architecture/041-no-merge-queue.md).
+  # This trigger stays so that the queue can come back with a ruleset
+  # change only. Without it, a queued PR waits until its timeout
+  # (docs/architecture/037-merge-queue.md).
   merge_group:
     types: [checks_requested]
   push:
@@ -415,20 +415,25 @@ jobs:
         run: make smoke
 
       # A PR compares with its base branch. A queue run compares with the
-      # merge group's parent commit, which has every PR merged since this
-      # PR's own run. So a bundle_id that one of them took fails here, not
-      # on main.
+      # merge group's parent commit. A push compares with the commit before
+      # it. With no merge queue (ADR-041), two PRs can each pass and take
+      # the same bundle_id. The push run of the second one fails here.
       - name: Check that a changed bundle member has a new bundle_id
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
         env:
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
             make check-vehicle BASE="origin/$GITHUB_BASE_REF"
-          else
+          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             git fetch --no-tags --depth=1 origin "$QUEUE_BASE"
             make check-vehicle BASE="$QUEUE_BASE"
+          elif [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            # A push that makes a new branch has no commit before it.
+            git fetch --no-tags --depth=1 origin "$PUSH_BEFORE"
+            make check-vehicle BASE="$PUSH_BEFORE"
           fi
 
       # The container has no network, so the host fetches coverage.py,
@@ -1173,8 +1178,7 @@ jobs:
 
   # The only required check, so the ruleset names one check, not ten.
   # Jobs skip only on an untouched area, and run if Changes fails. It also
-  # reports on queue runs, which the merge queue waits for. ADR-037 says how
-  # to make the queue also wait for Ultron's verdict.
+  # reports on queue runs, which a merge queue would wait for.
   all-checks:
     name: All checks passed
     needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
