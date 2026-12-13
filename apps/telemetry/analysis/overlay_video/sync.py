@@ -209,12 +209,15 @@ def main(argv=None):
                    help="clip times (s) of the driving to correlate on")
     p.add_argument("--search", type=float, default=3.0, help="coarse search +/- s (default: %(default)s)")
     a = p.parse_args(argv)
-    gp = dict(np.load(a.gopro_npz))
+    # Mark --out as failed first, so that an older sync.json cannot pass for
+    # this run, whatever goes wrong below.
+    with open(a.out, "w") as f:
+        json.dump({"ok": False, "error": "the sync did not finish", "checks": {}}, f, indent=1)
     try:
-        res = sync(gp, load_export(a.telemetry_csv), a.search, window=a.window)
-    except ValueError as e:
-        # Write the failure, so that an older sync.json at --out cannot pass for this run.
-        res = {"ok": False, "error": str(e), "checks": {}}
+        res = sync(dict(np.load(a.gopro_npz)), load_export(a.telemetry_csv), a.search, window=a.window)
+    except (ValueError, KeyError, IndexError) as e:
+        # Bad inputs: no GPS time, no overlap, a missing column or stream.
+        res = {"ok": False, "error": f"{type(e).__name__}: {e}", "checks": {}}
     with open(a.out, "w") as f:
         json.dump(res, f, indent=1)
     print(json.dumps(res, indent=1))
