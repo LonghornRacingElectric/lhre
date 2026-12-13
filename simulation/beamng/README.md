@@ -379,6 +379,8 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   each front kingpin and 13.3 N m s/rad about each rear one. A front wheel
   in the air has a steer mode of about 14 Hz. The bars give it a damping
   ratio of about 0.6. Without them, only the 5% beam damping held it.
+  The rear bar to the outer axle node also has a spring, which stiffens
+  the rear toe (see [Rear toe compliance](#rear-toe-compliance)).
 - **Steer stops.** A rack has end stops. A bounded beam from each front
   tie-rod end to the lower rear inner pickup stands in for them. It is
   slack from the outer lock to the inner lock, and it holds from 3.0 deg
@@ -597,10 +599,10 @@ follows the nodes to infinity, and you see the map from below.
 | Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
-| Steering compliance | 53.5 mdeg/(N m) at the front wheel, 20.2 mdeg/(N m) at the rear (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
-| Rear toe compliance | 0.42 deg/kN under side force at the contact patch, 0.35 deg/kN under drive force (linear statics, `core` chassis) | About 0.1 deg/kN (team estimates, see [Rear toe compliance](#rear-toe-compliance)) |
+| Steering compliance | 53.5 mdeg/(N m) at the front wheel, 15.7 mdeg/(N m) at the rear with the rear toe bar (linear statics, `core` chassis). The test allows 53.6 mdeg/(N m) at the front: the 100 mm brake arm adds 1.3% front steer compliance, approved by Gray on 2026-12-11. | Much stiffer |
+| Rear toe compliance | 0.18 deg/kN under side force at the contact patch, 0.125 deg/kN under drive force, with the rear toe bar (linear statics, `core` chassis) | 0.1 to 0.15 deg/kN (team estimates, not a measurement, see [Rear toe compliance](#rear-toe-compliance)) |
 | Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
-| Steering damping and friction | Damping-only torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. No friction | Rack and column friction and damping, and the driver's hands |
+| Steering damping and friction | Torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. The rear bar to the outer axle node also has a 2354 N m/rad spring for the toe. No friction | Rack and column friction and damping, and the driver's hands |
 | Bodywork | Six soft boxes with 5 g corners, from the body mesh | Carbon nose, wings, sidepods and undertray |
 | Pedal | The competition VCU filter, deadzone and curve, in a Lua controller at physics rate | The VCU at a 3 ms loop |
 | Frame | 40 nodes and 83 axial beams, with beams across the joints for bending | Welded steel tubes |
@@ -4283,6 +4285,41 @@ acceleration band:
 - The front stays as it was. No front number is trustworthy enough to
   set a target.
 
+**The rear toe bar.** Since 2026-12-12 each rear kingpin bar from the
+tie-rod inner pickup to the outer axle node has a spring of
+2354 N m/rad (`REAR_TOE_BAR_RATE` in `generator/build.py`). Gray
+approved it. A torsion bar adds rate about the kingpin without a new
+beam on the upright, and its share of each node's budget is small. With
+it, the busiest node, the lower ball joint, uses 96% of its budget. The
+build's frequency cap counts the bar, and it softens the rear upright
+beams by about 0.14%. Linear statics, `core` chassis:
+
+| Rear corner | Without the bar | With the bar | Team estimate |
+| --- | ---: | ---: | ---: |
+| Toe, drive force (deg/kN) | 0.35 | 0.125 | 0.1 to 0.15 |
+| Toe, side force at the contact patch (deg/kN) | 0.42 | 0.18 | 0.1 to 0.15 |
+| Toe, side force at the wheel centre (deg/kN) | 0.42 | 0.27 | - |
+| Rear steer compliance (mdeg/(N m)) | 20.2 | 15.7 | - |
+
+- The toe under drive force is now inside the team's estimate. The
+  estimate is not a measurement. The toe under side force at the patch
+  is still a little above it. A bar of about 2800 N m/rad puts both at
+  the edges of the band (0.10 and 0.15 deg/kN). The checks ran with
+  2354 N m/rad.
+- Under drive force the rear wheels toe in. Under side force the outer
+  rear wheel toes out, which steers the car into oversteer. The bar
+  makes both smaller.
+- In the game, a throttle step in a straight line at 6 m/s gives
+  0.08 deg of toe-in per kN of drive force at each rear wheel, against
+  0.18 deg/kN without the bar. The statics put the drive force at the
+  wheel centre and the game at the contact patch, so the two differ.
+- In the replay (runs `d_*`, see
+  [Rear sliding friction](#rear-sliding-friction)), the bar alone
+  changes little: 6 spins and 5 slides, as without it. With the rear
+  sliding friction at 1.4 on grip 0.45, it gives 1 to 2 spins and 8 to
+  9 slides, against 2 spins and 7 slides without it. A bar that takes
+  the toe under drive to zero (6086 N m/rad) gives about the same.
+
 ## Round 9 results
 
 Round 9 put air in the tires and fitted the tire again with the air on.
@@ -5103,7 +5140,8 @@ tests. They need no game. To run only these tests on the host, run
   and stays inside the damping limit. The `frame` variant has no shell.
   The default grip is the BobSim comparison grip, the friction follows the
   `.tir` `LMUY`, and the grip is a tuning variable. The rear tires slide at 1.4 times their peak friction, and
-  the front tires do not. The main part has the cockpit, paint and side wing
+  the front tires do not. The rear toe bar keeps the rear toe under drive force inside the team's
+  estimate, and the nodes inside their budget. The main part has the cockpit, paint and side wing
   slots, and the side wings are a part of their own, off by default. The
   competition skin is the default paint only when the mod has its part
   and both textures. Mass moved into the

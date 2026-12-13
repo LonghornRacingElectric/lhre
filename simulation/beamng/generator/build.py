@@ -82,6 +82,11 @@ SHELL_ZETA = 0.05
 # KINGPIN_DAMP_STEP_RATIO * m / dt of damping at its arm node, so every arm node gets the same ratio.
 KINGPIN_ARMS = ("ax1", "ax2", "to", "ub")
 KINGPIN_DAMP_STEP_RATIO = {"front": 0.4, "rear": 0.4}
+# A spring in N m/rad on each rear kingpin bar to the outer axle node. It stiffens the rear toe, which the beams alone
+# cannot do because every rear upright node is at 90% to 100% of its budget. With it the rear toe moves 0.125 deg per
+# kN of drive force, inside the team's estimate of 0.1 to 0.15 deg/kN (see the README, "Rear toe compliance").
+REAR_TOE_BAR_RATE = 2354.0
+REAR_TOE_BAR_ARM = "ax1"
 # BobLib's clutch holds preload + fraction * |T_in| / 2, the game's LSD preload + lsdLockCoef * |T_in|.
 LSD_LOCK_SCALE = 0.5
 # 1 keeps the vehicle.yml preload. The isolation runs set it and LSD_LOCK_SCALE to 0 for an open differential.
@@ -698,16 +703,17 @@ def _scale_rear_uprights(beams):
             x.spring *= REAR_UPRIGHT_RATE_SCALE.get(tuple(sorted((ka, kb))), 1.0)
 
 
-def structure_frequency(nodes, beams, couples=()):
+def structure_frequency(nodes, beams, couples=(), bars=()):
     """Highest natural frequency of the node and beam model in rad/s, with its mode shape by node.
 
     The tire beams enter as the fixed hub load on the axle nodes. Dampers, bump stops and steer stops carry no
-    load at rest. Brake couples give the model with every wheel locked.
+    load at rest. Brake couples give the model with every wheel locked. Bars are (ids, spring) torsion bars.
     """
     from beamng.generator import statics
     names = sorted(nodes)
     kinds = tuple(sorted({b.kind for b in beams} - {"damper", "bumpstop", "steerstop"}))
     k, index = statics._assemble(nodes, beams, names, kinds)
+    statics.add_torsion(k, index, nodes, bars)
     for n in names:
         i = 3 * index[n]
         k[i:i + 3, i:i + 3] += np.eye(3) * _external_load(n)
@@ -723,14 +729,15 @@ def structure_frequency(nodes, beams, couples=()):
     return float(np.sqrt(max(w[-1], 0.0))), dict(zip(names, amp / amp.max(), strict=True))
 
 
-def _cap_frequency(nodes, beams, passes=200):
+def _cap_frequency(nodes, beams, passes=200, bars=()):
     """Softens the structural beams of the highest mode until the model's top frequency is OMEGA_STRUCT.
 
-    The node budget alone assumes heavy neighbours. Light nodes beamed to each other ring higher than that.
+    The node budget alone assumes heavy neighbours. Light nodes beamed to each other ring higher than that. Bars are
+    the (ids, spring) torsion bars with a spring, which ring with the beams.
     """
     free = [b for b in beams if b.kind in DESIRED_SPRING]
     for _ in range(passes):
-        omega, amp = structure_frequency(nodes, beams)
+        omega, amp = structure_frequency(nodes, beams, bars=bars)
         if omega <= OMEGA_STRUCT:
             return omega
         lead = {n for n, a in amp.items() if a > 0.3}
@@ -939,9 +946,22 @@ def kingpin_dampers(nodes):
         arms = [f"{a}_{c}" for a in KINGPIN_ARMS]
         mr2 = {a: nodes[a].mass * kingpin_arm(nodes, c, a) ** 2 for a in arms}
         for a in arms:
+            spring = REAR_TOE_BAR_RATE if axle_name == "rear" and a == f"{REAR_TOE_BAR_ARM}_{c}" else 0.0
             out.append({"ids": (f"tri_{c}", f"lo_{c}", f"uo_{c}", a), "damp": ratio * mr2[a] / PHYSICS_DT,
-                        "axle": axle_name, "corner": c})
+                        "spring": spring, "axle": axle_name, "corner": c})
     return out
+
+
+def torsion_loads(nodes, dampers):
+    """Each node's share of the kingpin bar springs, as the budget counts a beam's rate at each end."""
+    from beamng.generator import statics
+    load = {}
+    for d in dampers:
+        if d["spring"] <= 0:
+            continue
+        for n, g in zip(d["ids"], statics.torsion_gradient(nodes, d["ids"]), strict=True):
+            load[n] = load.get(n, 0.0) + d["spring"] * float(g @ g)
+    return load
 
 
 def kingpin_damper_step_ratio(nodes, damper):
@@ -998,7 +1018,7 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     if chassis == "core":
         # The split comes from the core chassis. On the frame chassis it made the rear steer compliance worse.
         _scale_rear_uprights(beams)
-    _cap_frequency(nodes, beams)
+    _cap_frequency(nodes, beams, bars=[(d["ids"], d["spring"]) for d in kingpin_dampers(nodes) if d["spring"] > 0])
     _set_damping(nodes, beams)
     # The stops carry load only past the lock, so they take no share of the budget at rest.
     _steer_stops(nodes, beams, steer)

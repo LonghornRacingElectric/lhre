@@ -163,7 +163,7 @@ def _torsionbars(derived):
                      clean({"spring": spring, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX,
                             "name": f"arb_{axle}"})])
     for d in derived["kingpin_dampers"]:
-        rows.append([*d["ids"], clean({"spring": 0, "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
+        rows.append([*d["ids"], clean({"spring": d["spring"], "damp": d["damp"], "deform": FLT_MAX, "strength": FLT_MAX,
                                        "name": f"kingpin_{d['ids'][3]}"})])
     return rows
 

@@ -1,6 +1,9 @@
+import math
+
 import numpy as np
 
-# Beam kinds that carry load in the linear statics. Dampers, bump stops and torsion bars do not.
+# Beam kinds that carry load in the linear statics. Dampers and bump stops do not. A torsion bar with a spring
+# enters through the bars argument of solve.
 LOAD_PATH = ("tube", "joint", "tab", "section", "mount", "core", "link", "upright", "hydro", "spring", "shell")
 CHASSIS_PATH = ("tube", "joint", "tab", "section", "mount", "core", "shell")
 
@@ -22,10 +25,48 @@ def _assemble(nodes, beams, names, kinds):
     return k_global, index
 
 
-def solve(nodes, beams, loads, fixed, kinds=LOAD_PATH, names=None):
+def dihedral(p1, p2, p3, p4):
+    """The angle in rad between the planes (p1, p2, p3) and (p2, p3, p4) about the axis p2-p3, as a torsion bar
+    measures it."""
+    b1, b2, b3 = p2 - p1, p3 - p2, p4 - p3
+    n1, n2 = np.cross(b1, b2), np.cross(b2, b3)
+    m1 = np.cross(n1, b2 / np.linalg.norm(b2))
+    return math.atan2(float(m1 @ n2), float(n1 @ n2))
+
+
+def torsion_gradient(nodes, ids, h=1e-7):
+    """The gradient of a torsion bar's angle by the positions of its four nodes, in rad/m, as a 4 x 3 array."""
+    pos = [np.asarray(nodes[n].pos, float) for n in ids]
+    g = np.zeros((4, 3))
+    for i in range(4):
+        for k in range(3):
+            plus, minus = [p.copy() for p in pos], [p.copy() for p in pos]
+            plus[i][k] += h
+            minus[i][k] -= h
+            g[i, k] = (dihedral(*plus) - dihedral(*minus)) / (2 * h)
+    return g
+
+
+def add_torsion(k_global, index, nodes, bars):
+    """Adds the linear stiffness of each (ids, spring) torsion bar whose four nodes are in the index."""
+    for ids, spring in bars:
+        if spring <= 0 or any(n not in index for n in ids):
+            continue
+        g = torsion_gradient(nodes, ids).reshape(-1)
+        idx = [3 * index[n] + c for n in ids for c in range(3)]
+        k_global[np.ix_(idx, idx)] += spring * np.outer(g, g)
+
+
+def torsion_bars(model):
+    """The kingpin bars with a spring, as (ids, spring) pairs for solve."""
+    return [(d["ids"], d["spring"]) for d in model.derived["kingpin_dampers"] if d.get("spring", 0) > 0]
+
+
+def solve(nodes, beams, loads, fixed, kinds=LOAD_PATH, names=None, bars=()):
     """Displacements under nodal loads, with the fixed nodes held. A mechanism raises LinAlgError."""
     names = names or sorted(n for n in nodes if n != "cam")
     k_global, index = _assemble(nodes, beams, names, kinds)
+    add_torsion(k_global, index, nodes, bars)
     force = np.zeros(3 * len(names))
     for name, f in loads.items():
         force[3 * index[name]:3 * index[name] + 3] += f
@@ -64,7 +105,7 @@ def steer_compliance(model, corner="fl", moment=10.0):
     side = np.array([-a[1], a[0], 0.0]) / span
     f = moment / span
     loads = {f"ax1_{corner}": f * side, f"ax2_{corner}": -f * side}
-    u = solve(nodes, model.beams, loads, held)
+    u = solve(nodes, model.beams, loads, held, bars=torsion_bars(model))
     return _axle_yaw(nodes, u, corner) / moment
 
 

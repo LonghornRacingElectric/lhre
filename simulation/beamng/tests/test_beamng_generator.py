@@ -254,8 +254,9 @@ def test_files_use_lf_line_endings(model):
 def test_whole_model_rings_below_the_stable_frequency(model, frame_model, chassis):
     # Light nodes beamed to each other ring above the node budget. At 3849 rad/s both variants exploded on
     # spawn. The model at d61b4e61 rang at 3539 rad/s and was stable.
+    from beamng.generator import statics
     m = model if chassis == "core" else frame_model
-    omega, _ = b.structure_frequency(m.nodes, m.beams)
+    omega, _ = b.structure_frequency(m.nodes, m.beams, bars=statics.torsion_bars(m))
     assert omega <= b.OMEGA_STRUCT * (1 + 1e-9)
 
 
@@ -264,6 +265,8 @@ def test_every_node_stays_inside_the_explicit_stability_budget(model, frame_mode
     # The steer stops carry no load inside the lock. test_an_engaged_steer_stop_keeps_the_model_stable covers them.
     m = model if chassis == "core" else frame_model
     load = b.node_spring_load(m.nodes, [x for x in m.beams if x.kind != "steerstop"])
+    for name, extra in b.torsion_loads(m.nodes, m.derived["kingpin_dampers"]).items():
+        load[name] += extra
     for name, node in m.nodes.items():
         assert load[name] <= node.mass * b.OMEGA_MAX ** 2 * (1 + 1e-9), name
 
@@ -926,11 +929,32 @@ def test_kingpin_dampers_damp_the_unloaded_front_steer_mode(model):
     assert damp / (2 * math.sqrt(k * inertia)) > 0.4
 
 
-def test_kingpin_dampers_are_damping_only_torsion_bars(doc):
+def test_kingpin_bars_damp_and_only_the_rear_toe_bars_have_a_spring(doc):
     rows = [(r, o) for r, o in _rows(doc["torsionbars"]) if o.get("name", "").startswith("kingpin_")]
     assert len(rows) == 4 * len(b.KINGPIN_ARMS)
-    for _, opts in rows:
-        assert opts["spring"] == 0 and opts["damp"] > 0
+    springs = {o["name"]: o["spring"] for _, o in rows if o["spring"] != 0}
+    assert springs == {f"kingpin_{b.REAR_TOE_BAR_ARM}_{c}": b.REAR_TOE_BAR_RATE for c in ("rl", "rr")}
+    assert all(o["damp"] > 0 for _, o in rows)
+
+
+def _rear_toe(model, loads, bars):
+    # The toe of the rear left axle line in deg, with the chassis held. Negative is toe-in.
+    from beamng.generator import statics, toe_alloc
+    g = toe_alloc._toe_functional(model.nodes, "rl")
+    u = statics.solve(model.nodes, model.beams, loads, set(model.derived["chassis_nodes"]), bars=bars)
+    return math.degrees(sum(float(np.dot(g[n], u[n])) for n in g))
+
+
+def test_rear_toe_bar_puts_the_toe_under_drive_inside_the_team_estimate(model):
+    # The team estimates 0.1 to 0.15 deg of rear toe per kN (see the README, "Rear toe compliance"). Inside the node
+    # budget the beams alone gave 0.35 deg/kN under drive and 0.42 deg/kN under side force at the contact patch.
+    from beamng.generator import statics, toe_alloc
+    bars = statics.torsion_bars(model)
+    assert len(bars) == 2
+    drive, side = toe_alloc.drive_loads(model.nodes, "rl"), toe_alloc.side_loads(model.nodes, "rl")
+    assert -0.15 <= _rear_toe(model, drive, bars) <= -0.10
+    assert abs(_rear_toe(model, side, bars)) < 0.2
+    assert abs(_rear_toe(model, drive, ())) > 0.3
 
 
 def test_shell_boxes_cover_the_bodywork(model):
