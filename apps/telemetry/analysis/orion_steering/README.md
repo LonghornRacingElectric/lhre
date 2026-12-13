@@ -73,9 +73,19 @@ and a lag against a yaw-rate reference. The model is:
 theta = theta0 + b1 * atan(L * r / v) + b2 * v * r
 ```
 
-`L` is the wheelbase, `r` the yaw rate and `v` the speed. The model assumes
-that the tyres grip. Pass `use=` to leave slides out. A GoPro gyro or the GPS
-course rate can give `r`.
+`L` is the wheelbase, `r` the yaw rate and `v` the rear-axle speed. The model
+assumes that the tyres grip. Pass `use=` to leave slides out. The fit needs
+spread in speed and yaw rate. Steady driving on one circle gives no fit. A
+GoPro gyro or the GPS course rate can give `r`.
+
+The table below used `dynamics.gps_speed` for `v`. That column is in knots.
+The gateway stores the NMEA ground speed as it comes, and the
+[CAN spec](../../../../lib/spec/README.md) gives the unit as knots. The CLI
+converts it to m/s. On 12/08/2026 the GPS reported a point about 0.56 m ahead
+of the rear axle and 0.11 m left. That point is the reference point that the
+LocusLock receiver reports, not the antenna by the dash. In the tightest turns
+above 6 m/s, it moves up to about 4 % faster or slower than the rear axle. The
+fit does not correct for this.
 
 Results on 12/08/2026 at COTA:
 
@@ -85,7 +95,9 @@ Results on 12/08/2026 at COTA:
 | 99 | GPS course rate (13.8 m GPS accuracy that day) | -125.5 deg | 4.13 | 12.6 deg |
 | 100 | GPS course rate | -125.1 deg | 4.66 | 6.8 deg |
 
-The residuals are in column degrees, on samples with grip. Full lock showed
+The residuals are in column degrees, on samples with grip. They cover every
+sample in range, so samples that the 40 deg trim dropped count against the
+fit. `Fit.n` counts only the samples that the fit kept. Full lock showed
 at about +/-122 column deg, symmetric about the zero.
 [`vehicle/vehicle.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/vehicle.yml)
 gives a ratio of 4.10 on centre (rack travel per turn and steering arm). The
@@ -287,15 +299,15 @@ Then unwrap it:
 bazel run //apps/telemetry/analysis/orion_steering:steer_unwrap -- $PWD/day93.csv $PWD/day93_steer.csv
 ```
 
-Without Bazel, run it with numpy installed:
+Without Bazel, run it from the repository root with numpy installed:
 
 ```bash
-cd apps/telemetry/analysis
-python -m orion_steering.cli day93.csv day93_steer.csv
+PYTHONPATH=apps/telemetry/analysis python -m orion_steering.cli day93.csv day93_steer.csv
 ```
 
-Input columns are `time_ms` and `steer_col_angle`. Optional columns are
-`speed_mps` or `gps_speed_kn`, and `yaw_rate_rad_s` (+ = left). Add `--fit` to
+Input columns are `time_ms` and `steer_col_angle`. A blank `time_ms` is an
+error. Optional columns are `speed_mps` or `gps_speed_kn`, and
+`yaw_rate_rad_s` (+ = left). Add `--fit` to
 fit the zero against the yaw rate and use it. Otherwise the CLI uses
 `ORION_THETA0_DEG`.
 
@@ -332,7 +344,9 @@ and check that the unwrap recovers them to 0.01 deg. They cover lock-to-lock
 drives with the clamp code at every pass of the sensor's wrap point, fast
 steps and sweeps, clamp runs, wraps at full lock, glitches and a long parked
 clamp run. They also check that the fit recovers a known zero, ratio and lag,
-and that the CLI round-trips a CSV file.
+and that it refuses data that cannot separate the zero, ratio and understeer.
+The CLI tests round-trip a CSV file with and without `--fit`, check the
+zeroed column angle, and check that a blank time is an error.
 
 `curve_test` checks the kinematic angle from the yaw rate and from the path
 curvature, the antenna lever arm, the motor speed scale, the antenna fit,

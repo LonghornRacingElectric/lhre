@@ -127,6 +127,26 @@ def parse(buf, packets):
     return out
 
 
+def gps5_locked(gp):
+    """True for each GPS5 sample that has a 2D or 3D fix (GPSF 2 or 3).
+
+    Before lock, GPSF is 0 and a HERO repeats its last known position with zero
+    speed. On 12/08/2026 that position was 1 m to 29 m from the car. Some
+    models may log 0, 0 instead, so those samples are dropped too. GPSF comes
+    once per payload, so each sample takes the GPSF nearest in time.
+    """
+    g, gt = np.asarray(gp["GPS5"], float), np.asarray(gp["GPS5_t"], float)
+    ok = (np.abs(g[:, 0]) > 1e-6) | (np.abs(g[:, 1]) > 1e-6)
+    fx = np.asarray(gp.get("GPSF", []), float).ravel()
+    if len(fx):
+        ft = np.asarray(gp["GPSF_t"], float)
+        k = np.searchsorted(ft, gt)
+        lo, hi = np.clip(k - 1, 0, len(ft) - 1), np.clip(k, 0, len(ft) - 1)
+        near = np.where(gt - ft[lo] <= ft[hi] - gt, lo, hi)
+        ok &= fx[near] >= 2
+    return ok
+
+
 def _run(cmd):
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
 
