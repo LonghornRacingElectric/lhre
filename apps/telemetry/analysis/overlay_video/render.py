@@ -414,19 +414,30 @@ class Renderer:
         enc = subprocess.Popen(encode.master_cmd(full["path"], (w, h), v["fps"], v["path"], v["start_s"],
                                                  v["duration_s"], **pr), stdin=subprocess.PIPE)
         k = 0
-        while True:
-            buf = dec.stdout.read(w * h * 3)
-            if len(buf) < w * h * 3:
-                break
-            fr = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
-            T = v["start_s"] + k / v["fps_value"]
-            enc.stdin.write(self.compose(self.unstabilize(fr, T), T).tobytes())
-            k += 1
-            if k % 300 == 0:
-                log(f"frame {k}")
-        enc.stdin.close()
-        if enc.wait() or dec.wait():
-            raise RuntimeError("ffmpeg failed")
+        try:
+            while True:
+                buf = dec.stdout.read(w * h * 3)
+                if len(buf) < w * h * 3:
+                    break
+                fr = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
+                T = v["start_s"] + k / v["fps_value"]
+                enc.stdin.write(self.compose(self.unstabilize(fr, T), T).tobytes())
+                k += 1
+                if k % 300 == 0:
+                    log(f"frame {k}")
+            enc.stdin.close()
+        except BaseException:
+            # A panel error, a dead encoder or Ctrl-C. Stop both processes, and do not
+            # leave a partial master that looks like a finished render.
+            for proc in (dec, enc):
+                proc.kill()
+                proc.wait()
+            if os.path.exists(full["path"]):
+                os.remove(full["path"])
+            raise
+        rc_enc, rc_dec = enc.wait(), dec.wait()
+        if rc_enc or rc_dec:
+            raise RuntimeError(f"ffmpeg failed: encoder exit {rc_enc}, decoder exit {rc_dec}")
         log(f"wrote {full['path']} ({k} frames, {os.path.getsize(full['path']) / 1e6:.1f} MB)")
         if "small" in outs:
             sm = outs["small"]
