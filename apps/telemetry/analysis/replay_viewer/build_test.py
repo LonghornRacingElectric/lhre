@@ -237,6 +237,26 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(w["videos"]["game"]["path"], "video/w0010.00.game.mp4")
         self.assertNotIn("variant", w["videos"]["game"])
 
+    def test_every_window_has_the_fields_that_the_page_checks(self):
+        # The page refuses a dropped window without these fields (validWindow in viewer.html). The builder's own
+        # windows must pass that check, or a dropped data/<window>.json would be refused.
+        _, _, w = self.run_build([("m", make_drive(self.d))])
+        self.assertIsInstance(w["name"], str)
+        for k in ("start_clip_s", "end_clip_s", "lead_s"):
+            self.assertTrue(math.isfinite(w[k]), k)
+        self.assertTrue(all(math.isfinite(e) for e in w["events_s"]))
+        self.assertIsInstance(w["start_pose"], dict)
+        for part, keys in (("real", ("t", "x", "y")), ("context", ("x", "y"))):
+            for k in keys:
+                self.assertIsInstance(w[part][k], list, f"{part}.{k}")
+        for m in w["models"]:
+            self.assertIsInstance(m["name"], str)
+            for k in ("t", "x", "y"):
+                self.assertIsInstance(m[k], list, k)
+        with open(build.VIEWER, encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("if (!validWindow(w))", page)
+
     def test_viewer_page_is_self_contained(self):
         with open(build.VIEWER, encoding="utf-8") as f:
             page = f.read()

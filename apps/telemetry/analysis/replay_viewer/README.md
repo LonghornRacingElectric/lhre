@@ -45,8 +45,10 @@ the clip time by hand. The command writes:
 - A table of the gap between the paths at 1 s, 2 s and 3 s.
 
 Open `index.html`. Add `#<window>` to the address to open one window,
-`?t=<s>` to start at a time and `?play=1` to play at once. You can also drop window `.json` files on the
-page.
+`?t=<s>` to start at a time and `?play=1` to play at once. A hash that is
+not a window, or that is not valid URL encoding, opens the first window. You
+can also drop window `.json` files on the page. The page refuses a file that
+does not have the fields it reads, says why, and keeps the windows it has.
 
 ## Videos
 
@@ -194,12 +196,19 @@ Each window file holds:
   `--course`.
 - `videos`: the `path`, `t0_s` and `exists` of the real and the game video.
 
-`null` marks a missing sample.
+`null` marks a missing sample. Between two samples the page shows a value
+only when both are known, and it shows a `null` sample as unknown.
 
 ## Gotchas
 
 - **Dropped data is text.** The page shows labels and names from a dropped
   JSON as text, never as HTML.
+- **No JavaScript tests yet.** The Bazel and Python jobs have no JavaScript
+  engine, so the page logic is not under test in CI. `build_test` checks only
+  that the builder writes every field that the page checks in a dropped
+  window. The plan: move the pure functions (interpolation, window choice,
+  the dropped-window check, segment order and escaping) into a script next
+  to the page, and test them with `node --test` in a small CI job.
 - **Forward speed is signed.** `speed_mps` in a playback CSV is the forward
   speed. It goes below zero in a spin. The builder takes sideslip as
   -atan2(vy, vx), so it reaches 180 deg in a spin. The model's
@@ -221,8 +230,10 @@ The tests build a small synthetic drive: the car drives east at 10 m/s, and
 the model drives in its own game frame. They check the path alignment, the
 gap of a model that slides, the dead reckoning, the cones and the video
 flags. They also check that the page loads nothing from the network, that
-an unknown sideslip stays unknown across a stop, and that the label tool does
-not write over its input through a hard link. `label_test` is Linux-only under Bazel, because Pillow does not load from
+an unknown sideslip stays unknown across a stop, that each window has the
+fields that the page checks, and that the label tool does not write over its
+input through a hard link and passes ffmpeg an output name that starts with
+a hyphen as a path. `label_test` is Linux-only under Bazel, because Pillow does not load from
 Bazel's runfiles on Windows. Run it with plain Python there.
 
 ## Why it lives here

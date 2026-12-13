@@ -123,7 +123,7 @@ All keys are in the example. The main ones:
 
 - `video`: the clip, `start_s`, `duration_s`, `fps` and `size`. Also
   `stabilization` (`keep` or `undo`), and for `undo` the `focal_px` and
-  `source_width`. See [Car-fixed view](#car-fixed-view).
+  `source_width`, both finite and above 0. See [Car-fixed view](#car-fixed-view).
 - `inputs`: the export CSV, `gopro.npz`, and `sync_json` or
   `clip_t0_logger_s`.
 - `clock`: `utc_offset_h` and `label`. The clock shows packet time.
@@ -246,8 +246,12 @@ bazel test //apps/telemetry/analysis/overlay_video:all
 
 The tests are hermetic and need no video, telemetry or ffmpeg:
 
-- GPMF parsing of a tiny payload that the test builds.
-- The map that turns a stabilized frame back by IORI, and its sign.
+- GPMF parsing of a tiny payload that the test builds, with and without
+  CORI.
+- The map that turns a stabilized frame back by IORI, and its sign. The undo
+  through a preview and a render, with the IORI sample of each frame's time
+  and the panels drawn after the turn. A `gopro.npz` without IORI fails in
+  undo mode and renders in keep mode.
 - The GoPro metadata extraction, with stand-ins for `ffprobe` and `ffmpeg`.
 - The sync math on a synthetic drive with a known offset, a tilted camera,
   a flipped gyro (also in steady weaving) and GPS5 samples from before lock. A window outside the data

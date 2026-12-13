@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from replay_viewer import label
 
@@ -40,6 +41,14 @@ class LabelTest(unittest.TestCase):
             os.link(video, link)
             with self.assertRaises(ValueError):
                 label.label(video, link, ["x"])
+
+    def test_an_output_name_that_starts_with_a_hyphen_is_not_an_option(self):
+        # Path("./-labeled.mp4") drops the "./". As the last argument, "-labeled.mp4" would be an ffmpeg option.
+        with mock.patch.object(label.subprocess, "run") as run:
+            label.label("in.mp4", "./-labeled.mp4", ["x"])
+        out = run.call_args[0][0][-1]
+        self.assertTrue(os.path.isabs(out), out)
+        self.assertEqual(os.path.basename(out), "-labeled.mp4")
 
 
 if __name__ == "__main__":
