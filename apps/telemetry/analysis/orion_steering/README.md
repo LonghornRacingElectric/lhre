@@ -145,16 +145,22 @@ c = (120.8 - lash) / (ratio * lock) - 1
 
 ### Antenna position
 
-On 12/08/2026 only the front GPS receiver logged. The day 93 GoPro video
-shows its antenna zip-tied to the upper left of the front hoop, the frame
-tube that holds the dash. The frame CAD (a GLB model) puts that point 1.50 m
-(+/-0.05 m) ahead of the rear axle and 0.15 m to 0.20 m left of the centre
-line. `curve.py` uses 1.50 m and 0.17 m. The old values, 0.35 m and 0.10 m,
-came from the telemetry viewer's GG config.
+`curve.py` puts the GPS antenna that logged on 12/08/2026 0.56 m ahead of the
+rear axle and 0.11 m left of the centre line. Three sources agree:
 
-`fit_antenna` gives a second estimate from the data. The antenna moves at
-`(v - r * left, r * ahead)` in the car frame. So the GPS speed over the motor
-speed depends on the path curvature `rho = r / v`:
+1. `fit_antenna` gives these numbers from the data (below).
+2. The team reports the antenna on the main roll hoop support brace, about
+   0.1 m left of the centre line.
+3. The frame CAD (a GLB model) puts the main hoop 0.51 m ahead of the rear
+   axle.
+
+The first values, 0.35 m and 0.10 m, came from the telemetry viewer's GG
+config. The speed fit ruled out a puck by the dash in the day 93 GoPro video
+(1.50 m ahead).
+
+`fit_antenna` compares the GPS speed with the motor speed. The antenna moves
+at `(v - r * left, r * ahead)` in the car frame. So the GPS speed over the
+motor speed depends on the path curvature `rho = r / v`:
 
 ```
 (v_gps / v_motor)^2 = c^2 - 2 * left * rho + (ahead^2 + left^2) * rho^2
@@ -170,22 +176,13 @@ speed depends on the path curvature `rho = r / v`:
 | Under 0.2 g, under 30 N m | 0.33 m (-0.67 m to 0.86 m) | 0.11 m (0.07 m to 0.16 m) |
 
 The intervals are 95 %, over 1 s blocks. A negative forward value means
-that the GPS speed falls in tight turns. No antenna position gives that.
+that the GPS speed falls in tight turns. No antenna position gives that. At
+0.20 1/m to 0.32 1/m of curvature and under 2.5 m/s (0.07 g), an antenna
+1.50 m ahead gives 7.5 % more GPS speed than motor speed, as the mean of left
+and right turns. The data give 0.4 %.
 
-The two estimates of the forward position do not agree. At 0.20 1/m to
-0.32 1/m of curvature and under 2.5 m/s (0.07 g), a 1.50 m antenna gives
-7.5 % more GPS speed than motor speed, as the mean of left and right turns.
-The data give 0.4 %. At that lateral
-acceleration the diff and the tyres should change the motor speed little.
-We do not know the cause. Possible causes are:
-
-1. The receiver reports the speed of a point other than the antenna.
-2. The antenna in the video is not the one that logged.
-3. The motor speed reads high in tight turns for a cause that we did not
-   find.
-
-The motor speed route does not use the antenna position, so it is the
-default.
+The forward interval is wide. The motor speed route does not use the
+antenna position, so it stays the default.
 
 ### Result on 12/08/2026
 
@@ -200,24 +197,24 @@ intervals are 95 %, from 200 bootstraps over 1 s blocks.
 
 `ORION_CURVE` and `orion_wheel_angle` hold these numbers.
 
-The same clips with the GPS speed:
+The same clips with the GPS speed and the antenna 0.56 m ahead and 0.11 m
+left, as a check:
 
-| Antenna in `curve.py` | Side | Lash (handwheel deg) | Mid ratio | Wheel angle at 120.8 deg |
-| --------------------- | ---- | -------------------- | --------- | ------------------------ |
-| 1.50 m ahead, 0.17 m left | Both | 4.0 (3.5 to 4.25) | 4.25 (4.20 to 4.34) | 25.5 deg (25.3 to 25.8) |
-| 1.50 m ahead, 0.17 m left | Left | 4.25 (3.75 to 4.5) | 4.23 (4.18 to 4.35) | 25.7 deg (25.5 to 26.1) |
-| 1.50 m ahead, 0.17 m left | Right | 3.5 (2.75 to 4.25) | 4.28 (4.15 to 4.40) | 25.2 deg (24.7 to 25.7) |
-| 0.35 m ahead, 0.10 m left | Both | 4.0 (3.25 to 4.25) | 4.31 (4.25 to 4.42) | 23.7 deg (23.4 to 23.9) |
-| 0.35 m ahead, 0.10 m left | Left | 4.5 (3.75 to 4.75) | 4.28 (4.23 to 4.46) | 24.1 deg (23.8 to 24.5) |
-| 0.35 m ahead, 0.10 m left | Right | 3.75 (3.0 to 4.25) | 4.24 (4.13 to 4.37) | 22.9 deg (22.3 to 23.3) |
+| Side | Lash (handwheel deg) | Mid ratio | Wheel angle at 120.8 deg |
+| ---- | -------------------- | --------- | ------------------------ |
+| Both | 4.0 (3.25 to 4.25) | 4.30 (4.23 to 4.43) | 23.8 deg (23.5 to 24.0) |
+| Left | 4.25 (3.25 to 4.5) | 4.31 (4.24 to 4.50) | 24.2 deg (23.9 to 24.6) |
+| Right | 3.75 (3.0 to 4.25) | 4.23 (4.12 to 4.37) | 23.1 deg (22.4 to 23.5) |
+
+With the antenna at the first estimate (0.35 m, 0.10 m) the GPS speed gave
+23.7 deg at lock. At the dash puck (1.50 m, 0.17 m) it gave 25.5 deg.
 
 - The curve flattens near lock. At 120.8 deg, the motor speed curve is
   2.6 deg (10 %) under a straight line at its mid ratio. The local ratio
-  there is 5.9. With the GPS speed the flattening is 2.0 deg (antenna at
-  1.50 m) or 3.4 deg (antenna at 0.35 m).
+  there is 5.9. With the GPS speed the flattening is 3.4 deg.
 - On motor speed the left and right lock angles agree within 0.2 deg. With
-  the GPS speed and the antenna at 0.35 m, the right lock read 1.2 deg less
-  than the left.
+  the GPS speed the right lock is 1.1 deg less than the left. The motor speed
+  gives the right side 1.0 deg more than the GPS speed.
 - The overall ratio (handwheel angle over wheel angle) is 4.8 to 5.0 from
   30 deg to lock.
 - `vehicle.yml` gives 4.10 on centre and 31.5 deg at lock. That is about
@@ -248,8 +245,7 @@ The same clips with the GPS speed:
   `ORION_THETA0_DEG`. The fit takes out the zero of each clip.
 - The steering-to-yaw lag is 0 s to 0.1 s on all nine clips.
 - GPS path curvature (`--gps`) is a cross-check only. It uses the antenna
-  position too. On days 91, 92 and 100 it gives 27.4 deg at lock with the
-  antenna at 1.50 m, and 25.0 deg with the antenna at 0.35 m.
+  position too. On days 91, 92 and 100 it gives 25.2 deg at lock.
 
 Run it:
 

@@ -19,7 +19,7 @@ class CurveTest(unittest.TestCase):
         # An antenna ahead of the rear axle and left of the centre line. Near the axle it moves slower than
         # the axle centre in a tight left turn. Far forward it moves faster in both directions.
         v_rear = 2.0
-        for ahead, left in ((curve.ANTENNA_AHEAD_M, curve.ANTENNA_LEFT_M), (0.35, 0.1)):
+        for ahead, left in ((curve.ANTENNA_AHEAD_M, curve.ANTENNA_LEFT_M), (0.35, 0.1), (1.5, 0.17)):
             for r in (0.8, -0.8):
                 v_ant = math.hypot(v_rear - left * r, ahead * r)
                 self.assertAlmostEqual(float(curve.rear_speed(v_ant, r, ahead, left)), v_rear, places=9)

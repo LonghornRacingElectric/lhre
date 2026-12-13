@@ -69,20 +69,20 @@ class CurveCliTest(unittest.TestCase):
         self.assertEqual(res["lags_s"]["a"], 0.0)
 
     def test_motor_speed_needs_no_antenna_position(self):
-        # The antenna is not where curve.py puts it. The motor speed does not see it, and the wheelspin
-        # window is dropped.
-        res = run(0.5, 0.1)
+        # The antenna is far forward, not where curve.py puts it. The motor speed does not see it, and the
+        # wheelspin window is dropped.
+        res = run(1.5, 0.17)
         self.assertEqual(res["speed"], "motor")
         self.assert_true_curve(res)
         self.assertAlmostEqual(res["motor_m_per_s_per_rpm"]["a"], K_MOTOR, delta=1e-5)
-        self.assertAlmostEqual(res["antenna_fit"]["ahead_m"], 0.5, delta=0.1)
-        self.assertAlmostEqual(res["antenna_fit"]["left_m"], 0.1, delta=0.02)
+        self.assertAlmostEqual(res["antenna_fit"]["ahead_m"], 1.5, delta=0.1)
+        self.assertAlmostEqual(res["antenna_fit"]["left_m"], 0.17, delta=0.02)
 
-    def test_antenna_fit_finds_a_far_forward_antenna(self):
-        res = run(1.4, 0.15)
+    def test_antenna_fit_finds_an_antenna_near_the_axle(self):
+        res = run(0.3, 0.05)
         self.assert_true_curve(res)
-        self.assertAlmostEqual(res["antenna_fit"]["ahead_m"], 1.4, delta=0.1)
-        self.assertAlmostEqual(res["antenna_fit"]["left_m"], 0.15, delta=0.02)
+        self.assertAlmostEqual(res["antenna_fit"]["ahead_m"], 0.3, delta=0.1)
+        self.assertAlmostEqual(res["antenna_fit"]["left_m"], 0.05, delta=0.02)
 
     def test_gps_speed_with_the_antenna_where_curve_py_puts_it(self):
         res = run(curve.ANTENNA_AHEAD_M, curve.ANTENNA_LEFT_M, "--speed", "gps")
@@ -91,7 +91,7 @@ class CurveCliTest(unittest.TestCase):
         self.assert_true_curve(res)
 
     def test_gps_speed_with_the_antenna_elsewhere_misses_the_lock(self):
-        res = run(0.5, 0.1, "--speed", "gps")
+        res = run(1.5, 0.17, "--speed", "gps")
         self.assertGreater(abs(res["gyro"]["model"]["both"]["lock_deg"] - TRUE[2]), 0.5)
 
     def test_needs_a_gyro_clip(self):

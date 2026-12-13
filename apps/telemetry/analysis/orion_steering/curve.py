@@ -20,13 +20,12 @@ import numpy as np
 from orion_steering.steering import ORION_WHEELBASE_M
 
 G = 9.81
-# The GPS antenna that logged on 12/08/2026 (only the front receiver was on), from the rear axle centre:
-# 1.50 m (+/-0.05 m) forward and 0.15 m to 0.20 m left. The day 93 GoPro video shows it zip-tied to the
-# upper left of the front hoop, the frame tube that holds the dash. The frame CAD (GLB) puts that point
-# 0.04 m behind the front axle. The old values (0.35 m, 0.1 m) came from the telemetry viewer's GG config.
-# fit_antenna on the 12/08 data does not agree with 1.50 m (README.md, "Antenna position").
-ANTENNA_AHEAD_M = 1.50
-ANTENNA_LEFT_M = 0.17
+# The GPS antenna that logged on 12/08/2026, from the rear axle centre: 0.56 m forward and 0.11 m left.
+# fit_antenna (motor against GPS speed) gives these numbers (README.md, "Antenna position"). The team
+# reports the antenna on the main roll hoop support brace, about 0.1 m left. The frame CAD (GLB) puts the
+# main hoop 0.51 m ahead of the rear axle. The speed fit ruled out a puck by the dash in the GoPro video.
+ANTENNA_AHEAD_M = 0.56
+ANTENNA_LEFT_M = 0.11
 H_LOCK_DEG = 120.8                 # handwheel angle at the rack stop in vehicle/vehicle.yml
 
 # The curve measured on 12/08/2026 at COTA on motor speed (README.md): (lash deg, mid ratio, wheel angle at
