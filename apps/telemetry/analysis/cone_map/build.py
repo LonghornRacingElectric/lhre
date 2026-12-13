@@ -298,7 +298,7 @@ def write_course(cones, old, path, sessions_info):
 def build_id(cones):
     """A short id of one build: its cone ids and positions. A rebuild renumbers the cones, so its id changes."""
     key = json.dumps([[c["id"], round(float(c["e"]), 3), round(float(c["n"]), 3)] for c in cones])
-    return hashlib.sha1(key.encode()).hexdigest()[:12]
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
 def check_review_build(cones, review):
