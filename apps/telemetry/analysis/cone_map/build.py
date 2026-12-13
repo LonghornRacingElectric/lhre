@@ -320,7 +320,9 @@ def write_course(cones, old, path, sessions_info):
     bearing = old["lhr_georeference"]["x_axis_bearing_deg"]
     recs = []
     for c in cones:
-        kind = "tipped" if c["shape"] == "tipped" else c["shape"]
+        # Only a measured height shows a tipped cone and only a measured width shows a pointer. A cone with too
+        # few sightings to measure (shape "unknown") is written as standing, the one type the course tool drives.
+        kind = c["shape"] if c["shape"] in ("pointer", "tipped") else "standing"
         r = {"id": c["id"], "x": c["x"], "y": c["y"], "type": kind, "size": c.get("size"),
              "side": {1: "left", -1: "right"}.get(c["side"]),
              "role": c.get("role"), "sigma_m": None if not np.isfinite(c["spread_m"]) else c["spread_m"],

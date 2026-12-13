@@ -185,7 +185,8 @@ gives each cone:
   large ones (about 0.48 m). A cone lower than 0.24 m is tipped. A standing
   cone 1.7 times wider than its size is a pointer, because a tipped cone
   lies against it. A separate tipped cone within 1 m of a standing cone
-  also makes a pointer.
+  also makes a pointer. A cone with fewer than 3 sightings in that range
+  has no size, and the course YAML gives it the type standing.
 - A side: where the car passed it, from all laps.
 - A role. A slalom is three or more cones in a row near the car's path that
   the car passes on alternate sides. Neighbours are 3 m to 20 m apart along

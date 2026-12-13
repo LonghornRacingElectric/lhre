@@ -117,6 +117,23 @@ class ReviewShapeTest(unittest.TestCase):
         self.assertEqual((out[0]["shape"], out[0]["pointer_dir"]), ("pointer", 1.0))
 
 
+class WriteCourseTest(unittest.TestCase):
+    def test_a_cone_of_unknown_shape_is_written_as_standing(self):
+        import yaml
+        old = {"lhr_georeference": {"origin_lat_deg": 30.0, "origin_lon_deg": -97.0, "x_axis_bearing_deg": 90.0}}
+        cone = {"id": 0, "x": 1.0, "y": 2.0, "e": 1.0, "n": 2.0, "shape": "unknown", "side": 1,
+                "spread_m": float("nan"), "passes": 2, "sessions": 1, "confidence": "medium"}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "course.yaml")
+            build.write_course([cone], old, path, {"s1": {"gps": "car"}})
+            with open(path, encoding="utf-8") as f:
+                data = yaml.safe_load(f)
+        rec = data["lhr_cones"][0]
+        self.assertEqual(rec["type"], "standing")
+        self.assertIsNone(rec.get("size"))
+        self.assertEqual(len(data["cones_left"]), 1)
+
+
 class ReviewPointerTest(unittest.TestCase):
     def test_an_unchanged_pointer_side_keeps_the_measured_direction(self):
         # The page shows the side nearest to the measured 30 deg. Sending it back unchanged must not round the
