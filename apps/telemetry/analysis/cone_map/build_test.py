@@ -131,6 +131,19 @@ class ReviewShapeTest(unittest.TestCase):
         self.assertEqual((out[0]["shape"], out[0]["review"]), ("pointer", "confirmed"))
 
 
+class AlignEmptyTest(unittest.TestCase):
+    def test_car_gps_sessions_with_no_cones_raise_a_clear_error(self):
+        m = {"e": np.array([1.0, 2.0]), "n": np.array([0.0, 0.0]), "height_m": np.array([0.3, 0.3]),
+             "ant_e": np.zeros(2), "ant_n": np.zeros(2)}
+        per = {"car1": {"gps": "car", "m": m, "w": np.zeros(2)},
+               "gopro1": {"gps": "gopro", "m": dict(m), "w": np.ones(2)}}
+        with self.assertRaisesRegex(ValueError, "give no cones"):
+            build.align_sessions(per, log=lambda *_: None)
+
+    def test_shift_to_an_empty_set_matches_nothing(self):
+        self.assertEqual(build.shift_to(np.array([]), np.array([]), np.array([1.0]), np.array([1.0])), (0.0, 0.0, 0))
+
+
 class WriteCourseTest(unittest.TestCase):
     def test_a_cone_of_unknown_shape_is_written_as_standing(self):
         import yaml

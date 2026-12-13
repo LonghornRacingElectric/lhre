@@ -42,6 +42,8 @@ def blur(grid, sigma_cells):
 
 def peaks(e, n, weights=None, cell=0.05, sigma=0.12, min_weight=3.0, min_sep=0.25):
     """Density peaks as arrays (e, n, weight). min_weight is in sightings (weights) under one peak."""
+    if len(e) == 0:
+        return np.array([]), np.array([]), np.array([])
     grid, e0, n0, cell = density(e, n, weights, cell, sigma)
     # A peak of one point has height 1 / (2 pi sigma^2) per m^2. Scale so that the threshold counts sightings.
     per_point = cell * cell / (2 * np.pi * sigma * sigma)

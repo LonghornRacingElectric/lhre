@@ -112,6 +112,8 @@ def shift_to(ref_e, ref_n, e, n, radius=(3.0, 2.0, 1.0, 0.7, 0.5)):
     more than about 1 m off the nearest neighbours are the wrong cones. The steps start from no shift and from
     each of coarse_shifts, and the result with the most matched cones wins.
     """
+    if len(e) == 0 or len(ref_e) == 0:
+        return 0.0, 0.0, 0
     best = None
     for de, dn in [(0.0, 0.0), *coarse_shifts(ref_e, ref_n, e, n)]:
         ok = np.zeros(len(e), bool)
@@ -139,6 +141,9 @@ def align_sessions(per, log=print):
         return
     ref = {k: np.concatenate([per[g]["m"][k] for g in good]) for k in ("e", "n", "height_m")}
     re_, rn_ = session_cones(ref, np.concatenate([per[g]["w"] for g in good]))
+    if len(re_) == 0:
+        raise ValueError(f"the car-GPS sessions ({', '.join(good)}) give no cones, so no session can be aligned. "
+                         "Check their sightings: each needs weight above 0 and a height above MIN_HEIGHT_M")
     for name, s in per.items():
         pe, pn = session_cones(s["m"], s["w"])
         de, dn, matched = shift_to(re_, rn_, pe, pn)

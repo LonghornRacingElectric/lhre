@@ -18,6 +18,10 @@ def sightings(rng, per_pass=20, passes=3, noise=0.07):
 
 
 class ClusterTest(unittest.TestCase):
+    def test_no_points_give_no_peaks(self):
+        pe, pn, pw = cluster.peaks(np.array([]), np.array([]), np.array([]))
+        self.assertEqual((len(pe), len(pn), len(pw)), (0, 0, 0))
+
     def test_peaks_split_close_cones(self):
         e, n, _ = sightings(np.random.default_rng(1))
         pe, pn, pw = cluster.peaks(e, n, min_weight=5)
