@@ -18,23 +18,26 @@ Keep all videos, exports and outputs outside the repo.
 Five sessions went into the map: day 93 (morning) and days 99, 100 (two
 parts) and 101 (afternoon), about 22 laps in all. Day 99 uses the GoPro GPS.
 
-- 188 cones. 142 have high confidence (3 or more sessions saw them), 17
-  medium and 29 low (likely copies). 159 go into the fssim keys.
-- 87 large cones (0.49 m median height in the video) and 101 small ones
-  (0.32 m). 4 pointers. The video shows the 2 in the slalom clearly. The
-  other 2 need the review page.
-- 166 boundary cones, 16 slalom cones and 6 single cones. One medium cone at
-  (2.3, -20.8) m, outside the course, comes from one pass of day 100.
+- 183 cones. 140 have high confidence (3 or more sessions saw them), 13
+  medium and 30 low (likely copies). 153 go into the fssim keys.
+- 85 large cones (0.49 m median height in the video) and 97 small ones
+  (0.32 m). 3 pointers. The video shows the 2 in the slalom clearly. The
+  third, at (-5.8, 99.3) m, needs the review page.
+- 163 boundary cones, 14 slalom cones and 6 single cones. One medium cone at
+  (1.4, -20.7) m, outside the course, comes from one pass of day 100.
 - The course changed during the day. 15 cones show in the morning session
   only, and 2 afternoon cones stand where the morning car drove.
-- The passes of one cone agree to 0.20 m median (0.32 m for 90 %) after the
-  pose correction, and to 1.05 m with the GPS pose alone. The sessions agree
+- The passes of one cone agree to 0.15 m median (0.26 m for 90 %) after the
+  pose correction, and to 0.92 m with the GPS pose alone. The sessions agree
   to 0.10 m median after the correction. The absolute error has no check: no
   survey exists. It is at least the mean GPS error.
-- With the old antenna position, (-1.2, 0.1) m, the map had 181 cones (137
-  high, 16 medium, 28 low). Its passes agreed to 0.16 m after the correction
-  and 0.93 m with the GPS pose. The move to (-0.04, 0.17) m moved the
-  matched cones by 0.88 m median (1.13 m for 90 %).
+- The first map used the antenna at (-1.2, 0.1) m. It had 181 cones (137
+  high, 16 medium, 28 low), and its passes agreed to 0.16 m after the
+  correction. The cones of this map are 0.10 m median (0.23 m for 90 %) from
+  the high-confidence cones of the first map.
+- A comparison build (out_ant) put the antenna at a puck by the dash,
+  (-0.04, 0.17) m. It moved the cones by 0.88 m median and made the passes
+  agree worse: 0.20 m after the correction and 1.05 m with the GPS pose.
 - The old inferred file has 203 cones in even pairs. The real course had
   wider gaps between boundary cones, slalom runs on the long left side and
   pointer cones.
@@ -85,12 +88,14 @@ PyYAML and Pillow, and with `ffmpeg` on `PATH`. Steps 1 to 3 are the
    holds the mount. The up direction comes from the GoPro GRAV vector while
    parked. The lens is at (-1.012, 0.035, 1.208) m from the front-axle centre
    on the ground (the BeamNG PnP fit). The car's GPS antenna is at
-   (-0.04, 0.17) m. The day 93 GoPro video shows it on the upper left of the
-   front hoop, the frame tube that holds the dash. The frame CAD (GLB) puts
-   that point at (-0.04, 0.15 to 0.20) m. The old value, (-1.2, 0.1) m, came
-   from the telemetry GG config. A session on the GoPro GPS (`:gopro`) uses
-   the lens position for its antenna. The focal length is 1550 px at 2704 px
-   width.
+   (-0.99, 0.11) m: 0.56 m ahead of the rear axle and 0.11 m left. The motor
+   against GPS speed fit in
+   [orion_steering](../orion_steering/README.md) gives that position. The
+   team reports the antenna on the main roll hoop support brace, about
+   0.1 m left. The frame CAD (GLB) puts the main hoop at x = -1.04 m. The
+   first value, (-1.2, 0.1) m, came from the telemetry GG config. A session
+   on the GoPro GPS (`:gopro`) uses the lens position for its antenna. The
+   focal length is 1550 px at 2704 px width.
 5. **Pose.** [`pose.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/cone_map/pose.py)
    takes the antenna's GPS track and a heading from the GoPro gyro. A slow
    offset ties the heading to the GPS course on calm samples, so a slide does
@@ -240,19 +245,15 @@ position only. For the real course it needs:
   not record. Nose registration takes it out.
 - **The red ground paint.** Its edges pass the orange threshold. Without
   `paint_like`, each painted line makes a row of false tipped cones.
-- **The data do not pin the antenna position.** An error moves every cone
-  along the car's heading. In turns it also smears the cone. Three checks on
-  the 12/08 data disagree:
+- **The antenna position comes from the speed fit.** An error moves every
+  cone along the car's heading. In turns it also smears the cone. The speed
+  fit's 95 % interval on x is wide: -2.09 m to -0.63 m. The cone sightings
+  alone do not pin x either:
   1. With yaw and time offset refitted, the sightings of each session are
      sharpest with the antenna at x = -0.8 m to 0 m. At -1.2 m they are 3 %
      to 9 % less sharp.
-  2. The pass spread of the full build is 0.93 m (GPS pose) at -1.2 m, and
-     1.05 m at -0.04 m.
-  3. The steering curve's speed check puts the GPS 0.56 m ahead of the rear
-     axle (x = -0.99 m). Its 95 % interval ends 0.92 m ahead (x = -0.63 m)
-     (see the [orion_steering README](../orion_steering/README.md)).
-
-  The video and the CAD give x = -0.04 m.
+  2. The pass spread with the GPS pose is 0.93 m at x = -1.2 m, 0.92 m at
+     -0.99 m and 1.05 m at -0.04 m.
 - **Day 99's car GPS had 13 m sigma.** That session uses GoPro GPS5 and a
   shift onto the other sessions.
 - **Cones that moved.** A cone hit and put back in another place shows as

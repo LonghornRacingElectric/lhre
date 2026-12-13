@@ -23,11 +23,12 @@ import numpy as np
 # The roll hoop GoPro on Orion, from the BeamNG PnP fit of the parked 12/08/2026 frame (simulation/beamng README,
 # "Roll hoop and chase cameras"): lens position in the car frame, in m.
 LENS_XYZ_M = (-1.012, 0.035, 1.208)
-# The car's GPS antenna on 12/08/2026 (only the front receiver logged). The day 93 GoPro video shows it
-# zip-tied to the upper left of the front hoop, the frame tube that holds the dash. The frame CAD (GLB) puts
-# that point at x = -0.04 m (+/-0.05 m), y = 0.15 m to 0.20 m. The old value, (-1.2, 0.1), came from the
+# The car's GPS antenna on 12/08/2026: 0.56 m ahead of the rear axle (x = -1.549 m) and 0.11 m left, from the
+# motor against GPS speed fit in orion_steering (README, "Antenna position"). The team reports it on the main
+# roll hoop support brace, about 0.1 m left, and the frame CAD (GLB) puts the main hoop at x = -1.04 m. The
+# speed fit ruled out a puck by the dash in the GoPro video. The first value, (-1.2, 0.1), came from the
 # telemetry GG config.
-ANTENNA_XY_M = (-0.04, 0.17)
+ANTENNA_XY_M = (-0.99, 0.11)
 # The GoPro's own GPS (GPS5) is in the camera body, at the lens.
 GOPRO_GPS_XY_M = LENS_XYZ_M[:2]
 # HERO10 Black, Linear lens, 2.7K: the focal length that fits the HyperSmooth crop (overlay_video README).

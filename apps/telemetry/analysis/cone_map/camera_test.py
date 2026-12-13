@@ -42,21 +42,21 @@ class CameraTest(unittest.TestCase):
             cam.antenna_xy("phone")
 
     def test_wrong_antenna_splits_a_cone_seen_both_ways(self):
-        # A GPS on the front hoop gives the track. The car passes a cone heading east, then heading west.
-        true_ant = (-0.04, 0.17)
+        # The main hoop GPS gives the track. The car passes a cone heading east, then heading west.
+        true_ant = cam.ANTENNA_XY_M
         cone = np.array([10.0, 0.0])
         for heading in (0.0, math.pi):
-            for ant, apart in ((true_ant, 0.0), ((-1.2, 0.17), 2 * 1.16)):
+            # An antenna assumed 0.95 m too far forward (the dash puck) puts the lens, and so the cone,
+            # 0.95 m too far back. The miss turns with the heading, so the two passes land 1.9 m apart.
+            for ant, miss_along in ((true_ant, 0.0), ((true_ant[0] + 0.95, true_ant[1]), -0.95)):
                 c, truth = make(antenna_xy=ant), make(antenna_xy=true_ant)
                 dirv = np.array([math.cos(heading), math.sin(heading)])
                 ant_en = cone - 8.0 * dirv                              # 8 m short of the cone
                 u, v, _ = truth.to_pixels(cone[0], cone[1], (*ant_en, heading))
                 e, n, _ = c.to_ground(u, v, (*ant_en, heading))
                 miss = np.array([float(e), float(n)]) - cone
-                # An antenna assumed 1.16 m too far back puts the lens, and so the cone, 1.16 m too far ahead.
-                # The miss turns with the heading, so the two passes land 2.32 m apart.
-                self.assertAlmostEqual(float(miss @ dirv), apart / 2, delta=1e-6)
-                self.assertAlmostEqual(float(np.linalg.norm(miss)), apart / 2, delta=1e-6)
+                self.assertAlmostEqual(float(miss @ dirv), miss_along, delta=1e-6)
+                self.assertAlmostEqual(float(np.linalg.norm(miss)), abs(miss_along), delta=1e-6)
 
     def test_pixels_and_ground_round_trip(self):
         c = make()
