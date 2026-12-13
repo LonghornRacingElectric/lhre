@@ -147,7 +147,9 @@ CHASSIS = "core"
 GRIP_SCALE = 1.0
 ROAD_GRIP_SCALE = 0.623
 # The grip scale of the Drive day 12/08 config. With it, the 12/08 replay matched the car's speed and rear wheelspin
-# best. It is an estimate of that day's track from the replay, not a measurement.
+# best. A sweep from 0.48 to 0.56 on the hub drag car with the steer stops at 2.0 deg kept it: less grip spins more,
+# more grip slides less, and 0.5 is the nearest to the car's rear slip. It is an estimate of that day's track from the
+# replay, not a measurement.
 DRIVE_DAY_1208_GRIP_SCALE = 0.5
 # The motor's constant friction, in N m at the motor.
 MOTOR_FRICTION_NM = 0.5
