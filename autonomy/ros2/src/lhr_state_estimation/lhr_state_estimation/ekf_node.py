@@ -4,8 +4,7 @@
 import math
 
 from geometry_msgs.msg import Quaternion, TransformStamped, Vector3
-from lhr_state_estimation.ekf import IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE, VehicleEkf
-from lhr_state_estimation.wheel_odometry import body_speed
+from lhr_state_estimation.ekf import EkfCore, IDX_V, IDX_X, IDX_Y, IDX_YAW, IDX_YAW_RATE
 from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import rclpy
@@ -72,26 +71,16 @@ class EkfNode(Node):
         self._child_frame_id = self._str_param('child_frame_id')
         self._publish_tf = self.get_parameter(
             'publish_tf').get_parameter_value().bool_value
-        self._wheel_radius = self._float_param('wheel_radius')
         self._rear_names = list(self.get_parameter(
             'rear_wheel_names').get_parameter_value().string_array_value)
-        self._speed_var = self._float_param('speed_variance')
-        self._yaw_rate_var = self._float_param('yaw_rate_variance')
-
-        self._ekf = VehicleEkf(
-            sigma_accel=self._float_param('sigma_accel'),
-            sigma_yaw_accel=self._float_param('sigma_yaw_accel'))
-        self._ekf.reset(
-            x=self._float_param('init_x'),
-            y=self._float_param('init_y'),
-            yaw=self._float_param('init_yaw'))
-
-        self._accel_x = 0.0
-        self._last_predict = self.get_clock().now()
         self._warned_wheels = False
 
         init_topic = self._str_param('init_pose_topic')
-        self._awaiting_init = bool(init_topic)
+        core_config = {name: self._float_param(name) for name in (
+            'sigma_accel', 'sigma_yaw_accel', 'speed_variance', 'yaw_rate_variance',
+            'wheel_radius', 'init_x', 'init_y', 'init_yaw')}
+        core_config['await_initial_pose'] = bool(init_topic)
+        self._core = EkfCore(core_config, self.get_clock().now().nanoseconds)
         if init_topic:
             self.create_subscription(
                 Odometry, init_topic, self._init_pose_cb, 10)
@@ -107,7 +96,7 @@ class EkfNode(Node):
         publish_hz = self._float_param('publish_hz')
         self.create_timer(1.0 / publish_hz, self._step)
         self.get_logger().info(
-            f'EKF ready  (hz={publish_hz}, r={self._wheel_radius:.4f}, '
+            f'EKF ready  (hz={publish_hz}, r={core_config["wheel_radius"]:.4f}, '
             f'rear={self._rear_names})')
 
     # ------------------------------------------------------------------
@@ -121,19 +110,17 @@ class EkfNode(Node):
     # Sensor callbacks
     # ------------------------------------------------------------------
     def _init_pose_cb(self, msg: Odometry):
-        if not self._awaiting_init:
+        if not self._core.awaiting_initial_pose:
             return
         x = msg.pose.pose.position.x
         y = msg.pose.pose.position.y
         yaw = quat_to_yaw(msg.pose.pose.orientation)
-        self._ekf.reset(x=x, y=y, yaw=yaw)
-        self._awaiting_init = False
+        self._core.seed_pose(x, y, yaw)
         self.get_logger().info(
             f'seeded pose: x={x:.2f} y={y:.2f} yaw={yaw:.3f}')
 
     def _imu_cb(self, msg: Imu):
-        self._accel_x = msg.linear_acceleration.x
-        self._ekf.update_yaw_rate(msg.angular_velocity.z, self._yaw_rate_var)
+        self._core.imu(msg.linear_acceleration.x, msg.angular_velocity.z)
 
     def _wheel_cb(self, msg: JointState):
         speeds = []
@@ -147,9 +134,7 @@ class EkfNode(Node):
                 return
             speeds.append(msg.velocity[msg.name.index(name)])
 
-        self._ekf.update_speed(
-            body_speed(speeds[0], speeds[1], self._wheel_radius),
-            self._speed_var)
+        self._core.wheels(speeds[0], speeds[1])
 
     # ------------------------------------------------------------------
     # Publish
@@ -157,14 +142,11 @@ class EkfNode(Node):
     def _step(self):
         """Predict to the current time and publish the estimate."""
         now = self.get_clock().now()
-        dt = (now - self._last_predict).nanoseconds * 1e-9
-        self._last_predict = now
-        if self._awaiting_init:
+        estimate = self._core.tick(now.nanoseconds)
+        if estimate is None:
             return
-        self._ekf.predict(dt, self._accel_x)
 
-        x, y, yaw = self._ekf.pose
-        v, yaw_rate = self._ekf.twist
+        x, y, yaw = estimate.x, estimate.y, estimate.yaw
         stamp = now.to_msg()
 
         odom = Odometry()
@@ -175,15 +157,15 @@ class EkfNode(Node):
         odom.pose.pose.position.y = y
         odom.pose.pose.orientation = yaw_to_quat(yaw)
         # Body frame, per REP-103: the sim publishes the same magnitude.
-        odom.twist.twist.linear = Vector3(x=v, y=0.0, z=0.0)
-        odom.twist.twist.angular = Vector3(x=0.0, y=0.0, z=yaw_rate)
+        odom.twist.twist.linear = Vector3(x=estimate.v, y=0.0, z=0.0)
+        odom.twist.twist.angular = Vector3(x=0.0, y=0.0, z=estimate.yaw_rate)
 
-        p = self._ekf.P
-        odom.pose.covariance[0] = p[IDX_X, IDX_X]
-        odom.pose.covariance[7] = p[IDX_Y, IDX_Y]
-        odom.pose.covariance[35] = p[IDX_YAW, IDX_YAW]
-        odom.twist.covariance[0] = p[IDX_V, IDX_V]
-        odom.twist.covariance[35] = p[IDX_YAW_RATE, IDX_YAW_RATE]
+        variance = estimate.variance
+        odom.pose.covariance[0] = variance[IDX_X]
+        odom.pose.covariance[7] = variance[IDX_Y]
+        odom.pose.covariance[35] = variance[IDX_YAW]
+        odom.twist.covariance[0] = variance[IDX_V]
+        odom.twist.covariance[35] = variance[IDX_YAW_RATE]
         self._odom_pub.publish(odom)
 
         if self._publish_tf:

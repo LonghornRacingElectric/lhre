@@ -11,8 +11,10 @@ environment (ADR-009 flags an EKF as the kind of code that earns real unit
 tests rather than lint alone).
 """
 
+from dataclasses import dataclass
 import math
 
+from lhr_state_estimation.wheel_odometry import body_speed
 import numpy as np
 
 IDX_X = 0
@@ -118,3 +120,74 @@ class VehicleEkf:
         I_KH = np.eye(STATE_DIM) - K @ H
         self.P = I_KH @ self.P @ I_KH.T + (K @ K.T) * variance
         self.P = 0.5 * (self.P + self.P.T)
+
+
+@dataclass(frozen=True)
+class EkfEstimate:
+    """State and covariance diagonal for one publication."""
+
+    x: float
+    y: float
+    yaw: float
+    v: float
+    yaw_rate: float
+    variance: tuple
+
+
+class EkfCore:
+    """Apply sensor updates and predict on the publication clock."""
+
+    def __init__(self, config: dict, start_ns: int) -> None:
+        self._wheel_radius = config['wheel_radius']
+        if not math.isfinite(self._wheel_radius) or self._wheel_radius <= 0.0:
+            raise ValueError('Set wheel_radius to a finite positive value in metres.')
+        self._filter = VehicleEkf(config['sigma_accel'], config['sigma_yaw_accel'])
+        self._filter.reset(config['init_x'], config['init_y'], config['init_yaw'])
+        self._awaiting_initial_pose = config['await_initial_pose']
+        self._speed_variance = config['speed_variance']
+        self._yaw_rate_variance = config['yaw_rate_variance']
+        self._accel_x = 0.0
+        self._last_predict_ns = start_ns
+
+    @property
+    def awaiting_initial_pose(self) -> bool:
+        """Return whether the core still needs a pose seed."""
+        return self._awaiting_initial_pose
+
+    @property
+    def x(self) -> np.ndarray:
+        """Return a copy of the full filter state."""
+        return self._filter.x.copy()
+
+    @property
+    def P(self) -> np.ndarray:
+        """Return a copy of the full filter covariance."""
+        return self._filter.P.copy()
+
+    def seed_pose(self, x: float, y: float, yaw: float) -> bool:
+        """Accept the first pose if the core needs a seed."""
+        if not self._awaiting_initial_pose:
+            return False
+        self._filter.reset(x, y, yaw)
+        self._awaiting_initial_pose = False
+        return True
+
+    def imu(self, accel_x: float, yaw_rate: float) -> None:
+        """Store longitudinal acceleration and correct yaw rate."""
+        self._accel_x = accel_x
+        self._filter.update_yaw_rate(yaw_rate, self._yaw_rate_variance)
+
+    def wheels(self, rear_left_rad_s: float, rear_right_rad_s: float) -> None:
+        """Correct longitudinal speed from the two rear wheel rates."""
+        speed = body_speed(rear_left_rad_s, rear_right_rad_s, self._wheel_radius)
+        self._filter.update_speed(speed, self._speed_variance)
+
+    def tick(self, stamp_ns: int) -> EkfEstimate | None:
+        """Advance the publication clock and predict after the pose is ready."""
+        dt = (stamp_ns - self._last_predict_ns) * 1e-9
+        self._last_predict_ns = stamp_ns
+        if self._awaiting_initial_pose:
+            return None
+        self._filter.predict(dt, self._accel_x)
+        return EkfEstimate(*self._filter.pose, *self._filter.twist,
+                           tuple(self._filter.P.diagonal()))
