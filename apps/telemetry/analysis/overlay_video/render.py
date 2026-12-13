@@ -437,6 +437,9 @@ class Renderer:
             raise
         rc_enc, rc_dec = enc.wait(), dec.wait()
         if rc_enc or rc_dec:
+            # A decoder that died early (a cut or broken clip) still lets the encoder finish a short file.
+            if os.path.exists(full["path"]):
+                os.remove(full["path"])
             raise RuntimeError(f"ffmpeg failed: encoder exit {rc_enc}, decoder exit {rc_dec}")
         log(f"wrote {full['path']} ({k} frames, {os.path.getsize(full['path']) / 1e6:.1f} MB)")
         if "small" in outs:

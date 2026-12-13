@@ -38,6 +38,18 @@ class PathsTest(unittest.TestCase):
         np.testing.assert_allclose(got, heading[::10], atol=1e-3)
         np.testing.assert_allclose(paths.gyro_heading(t, rate, t, crs, np.nan * t), crs)
 
+    def test_gyro_heading_does_not_spin_across_a_stop(self):
+        # While the car is stopped, the course comes from GPS noise, and its unwrap can gain whole turns. Here the
+        # course after the stop is 3 turns off. The heading must not sweep those turns across the stop.
+        t = np.linspace(0, 10, 1001)
+        heading = 0.4 + 0.3 * t + 0.2 * np.sin(t)
+        crs = heading - np.radians(5.0) + np.where(t >= 6, 6 * np.pi, 0.0)
+        beta = np.where((t > 3) & (t < 6), np.nan, 5.0)
+        rate = 0.3 + 0.2 * np.cos(t)
+        got = paths.gyro_heading(t, rate, t[::10], crs[::10], beta[::10])
+        np.testing.assert_allclose(np.angle(np.exp(1j * (got - heading[::10]))), 0.0, atol=1e-3)
+        self.assertLess(np.abs(np.diff(got)).max(), 0.1)
+
     def test_rigid_moves_the_start_to_the_pose(self):
         x, y, h = paths.rigid([5, 6, 7], [5, 5, 5], [0, 0, 0], 1.0, 2.0, math.pi / 2)
         np.testing.assert_allclose(x, [1, 1, 1], atol=1e-12)          # east turned to north
