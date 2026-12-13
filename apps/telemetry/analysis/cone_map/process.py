@@ -235,7 +235,7 @@ def run(a):
     np.savez(a.out, **out, track_t=tt, track_e=te, track_n=tn, heading_t=gp["GYRO_t"], heading=heading,
              heading_weight=heading_w, up_cam=up, origin=np.array(origin), window=np.array(a.window),
              focal_px=a.focal_px, yaw_deg=a.yaw_deg, clip_t0_logger_s=t0, nose=np.array(reg).reshape(-1, 4),
-             nose_ref_t=t_r)
+             nose_ref_t=t_r, gps=np.array(a.gps))
     print(f"wrote {a.out}: {nframes} frames, {len(out.get('t', []))} sightings")
 
 

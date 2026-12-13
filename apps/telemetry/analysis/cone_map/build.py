@@ -10,6 +10,7 @@ See README.md.
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -33,6 +34,11 @@ ASSIGN_M = 0.8
 def load_session(path, gps="car"):
     """Sightings, track, camera and raw arrays of one .det.npz. gps names the GPS that gave its track."""
     d = np.load(path)
+    # process.py records its --gps. An older file has none, and the :gopro suffix alone says it.
+    made = str(d["gps"]) if "gps" in d.files else None
+    if made is not None and made != gps:
+        raise ValueError(f"{path} was made with --gps {made}, but the session says {gps}. "
+                         f"Give it as NAME={path}{':gopro' if made == 'gopro' else ''}")
     sight = {k: d[k] for k in ("u", "v", "top_u", "top_v", "left_u", "left_v", "right_u", "right_v", "low_u", "low_v",
                                "t", "px_w", "px_h")}
     if "hue" in d:
@@ -248,7 +254,7 @@ def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
     with open(os.path.join(out, "sessions.json"), "w", encoding="utf-8") as f:
         json.dump(sessions_info, f, indent=1)
     with open(os.path.join(out, "cones.json"), "w", encoding="utf-8") as f:
-        json.dump({"georeference": geo, "cones": cones}, f, indent=1, default=float)
+        json.dump({"georeference": geo, "build_id": build_id(cones), "cones": cones}, f, indent=1, default=float)
     return cones, sessions_info, old
 
 
@@ -287,6 +293,23 @@ def write_course(cones, old, path, sessions_info):
                           header, "Rebuilt from GoPro video of 12/08/2026, not surveyed. See the comments at the top.")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
+
+
+def build_id(cones):
+    """A short id of one build: its cone ids and positions. A rebuild renumbers the cones, so its id changes."""
+    key = json.dumps([[c["id"], round(float(c["e"]), 3), round(float(c["n"]), 3)] for c in cones])
+    return hashlib.sha1(key.encode()).hexdigest()[:12]
+
+
+def check_review_build(cones, review):
+    """Raise ValueError when review.json came from the page of another build. Returns a warning or None."""
+    want, got = build_id(cones), review.get("build_id")
+    if got is None:
+        return "review.json has no build_id (an older review page). Check that it belongs to this build."
+    if got != want:
+        raise ValueError(f"review.json is for build {got}, but cones.json is build {want}. The cone ids changed: "
+                         "make the review page of this build and review it again")
+    return None
 
 
 def apply_review(cones, review):
@@ -348,7 +371,14 @@ def main(argv=None):
         with open(os.path.join(a.out, "sessions.json"), encoding="utf-8") as f:
             info = json.load(f)
         with open(a.review, encoding="utf-8") as f:
-            cones = apply_review(cones, json.load(f)["cones"])
+            review = json.load(f)
+        try:
+            warning = check_review_build(cones, review)
+        except ValueError as e:
+            p.error(str(e))
+        if warning:
+            print(f"warning: {warning}", file=sys.stderr)
+        cones = apply_review(cones, review["cones"])
         with open(a.old_course, encoding="utf-8") as f:
             old = yaml.safe_load(f)
     elif a.session:

@@ -66,7 +66,8 @@ PyYAML and Pillow, and with `ffmpeg` on `PATH`. Steps 1 to 3 are the
   and 0.997.
 - Give `:gopro` and `process --gps gopro` for a session whose car GPS was
   poor (day 99 had 13 m sigma). The build moves such a session onto the
-  cones of the sessions with good GPS.
+  cones of the sessions with good GPS. `process` records its `--gps` in the
+  `.det.npz`, and `build` stops when the session suffix does not agree.
 - Step 4 takes about 2 s of wall time for each 1 s of clip on a desktop CPU,
   at every fourth frame. Run it at below-normal priority on a shared PC.
 - Write the paths in `--session` of `review` with a drive letter on
@@ -202,8 +203,13 @@ a real cone. A white ring marks the cone of the card.
    cones, slaloms and cones seen in few sessions or passes.
 3. Set the type, side, role and pointer of a wrong cone. Mark a dot with no
    cone under it as "not a cone". Tick "checked" on each cone you looked at.
-   The page keeps the answers in the browser.
+   The page keeps the answers in the browser, for this build only.
 4. Click "Save review.json", then apply it with step 7.
+
+A rebuild renumbers the cones. So `cones.json`, the page and `review.json`
+carry a `build_id`, made from the cone ids and positions. `build --review`
+refuses a `review.json` of another build. A `review.json` from an older page
+has no `build_id`, and `build` only warns.
 
 ## Course YAML
 

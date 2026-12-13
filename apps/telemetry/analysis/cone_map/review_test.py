@@ -57,6 +57,7 @@ class ReviewTest(unittest.TestCase):
         text = review.page(cs, [{"summary": "s"}] * 3, {}, "")
         ids = [int(x) for x in re.findall(r'<section class="cone" id="c(\d+)"', text)]
         self.assertEqual(ids, [2, 0, 1])
+        self.assertIn(f'const BUILD = "{build.build_id(cs)}"', text)      # answers are kept for this build only
         self.assertEqual([review.priority(c) for c in cs], [3, 4, 1])
         self.assertEqual(review.priority(dict(cs[1], confidence="low")), 0)
 

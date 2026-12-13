@@ -153,7 +153,8 @@ svg circle {{ cursor: pointer; }}
  <label><input type="checkbox" id="weak"> only the cones that need a look</label> <span id="count"></span></header>
 <main><div id="map">{map_svg}</div><div>{''.join(rows)}</div></main>
 <script>
-const KEY = "cone_review_cota_2026_12_08";
+const BUILD = "{cbuild.build_id(cones)}";
+const KEY = "cone_review_" + BUILD;     // answers of one build only: a rebuild renumbers the cones
 function collect() {{
   const out = {{}};
   for (const s of document.querySelectorAll("section.cone")) {{
@@ -176,10 +177,15 @@ function count() {{ const r = collect(); document.getElementById("count").textCo
   `${{Object.values(r).filter((v) => v.checked).length}} of ${{Object.keys(r).length}} checked`; }}
 document.addEventListener("change", () => {{ localStorage.setItem(KEY, JSON.stringify(collect())); count(); }});
 document.getElementById("save").onclick = () => {{
-  const blob = new Blob([JSON.stringify({{georeference: {json.dumps(georef)}, cones: collect()}}, null, 1)], {{type: "application/json"}});
+  const blob = new Blob([JSON.stringify({{georeference: {json.dumps(georef)}, build_id: BUILD, cones: collect()}}, null, 1)], {{type: "application/json"}});
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "review.json"; a.click();
 }};
-document.getElementById("load").onchange = async (e) => {{ const f = e.target.files[0]; if (f) {{ apply(JSON.parse(await f.text()).cones); count(); }} }};
+document.getElementById("load").onchange = async (e) => {{
+  const f = e.target.files[0]; if (!f) return;
+  const r = JSON.parse(await f.text());
+  if (r.build_id && r.build_id !== BUILD) {{ alert(`This review.json is for build ${{r.build_id}}, not ${{BUILD}}. The cone ids differ.`); return; }}
+  apply(r.cones); count();
+}};
 for (const c of document.querySelectorAll("svg circle[data-id]")) c.onclick = () => document.getElementById("c" + c.dataset.id).scrollIntoView();
 document.getElementById("weak").onchange = (e) => {{
   for (const s of document.querySelectorAll("section.cone")) s.hidden = e.target.checked && s.dataset.priority === "4";
