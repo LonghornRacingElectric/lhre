@@ -150,6 +150,10 @@ const (
 	windowStreamTick = 250 * time.Millisecond
 )
 
+// newStreamTicker is a variable so that a test can record the tick period
+// that streamHTTP asks for.
+var newStreamTicker = time.NewTicker
+
 func streamTick(query Request) time.Duration {
 	if unboundedLatest(query) {
 		return latestStreamTick
@@ -205,6 +209,14 @@ func (e *Engine) sharedEvent(query Request, maxAge time.Duration) []byte {
 	}
 	s.mu.Unlock()
 	data, _, _ := s.flight.Do(string(key), func() (any, error) {
+		// A caller can miss above and reach Do after another flight stored a
+		// result. Check again so that it does not run a second query.
+		s.mu.Lock()
+		if hit, ok := s.last[string(key)]; ok && time.Since(hit.at) < maxAge {
+			s.mu.Unlock()
+			return hit.data, nil
+		}
+		s.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		data := e.streamEvent(ctx, query)
@@ -248,7 +260,7 @@ func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	changes, unsubscribe := e.Cache.Ring.Subscribe()
 	defer unsubscribe()
-	ticker := time.NewTicker(streamTick(query))
+	ticker := newStreamTicker(streamTick(query))
 	defer ticker.Stop()
 	dirty := true
 	for {

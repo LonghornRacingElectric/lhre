@@ -682,3 +682,43 @@ func TestOnlyTickedLatestStreamsShareResults(t *testing.T) {
 		t.Fatal("a window stream must not share results")
 	}
 }
+
+func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
+	engine, _, start := setup(t)
+	periods := make(chan time.Duration, 1)
+	restore := newStreamTicker
+	newStreamTicker = func(d time.Duration) *time.Ticker {
+		periods <- d
+		// A long period keeps the test free of wall-clock ticks.
+		return time.NewTicker(time.Hour)
+	}
+	defer func() { newStreamTicker = restore }()
+	server := httptest.NewServer(engine.Handler("test-token"))
+	defer server.Close()
+	for _, c := range []struct {
+		name  string
+		query Request
+		want  time.Duration
+	}{
+		{"unbounded latest", Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}, latestStreamTick},
+		{"window", request(start, "controls.apps"), windowStreamTick},
+	} {
+		raw, _ := json.Marshal(c.query)
+		req, err := http.NewRequest("GET", server.URL+"/v1/stream?query="+url.QueryEscape(string(raw)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer test-token")
+		response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bufio.NewReader(response.Body).ReadString('\n'); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		response.Body.Close()
+		if got := <-periods; got != c.want {
+			t.Fatalf("%s stream ticks every %v, want %v", c.name, got, c.want)
+		}
+	}
+}
