@@ -22,10 +22,12 @@ open it from a folder or a zip. Keep the data and the videos outside git.
 
 ## Build the viewer
 
-From `apps/telemetry/analysis`:
+Run it from the work folder with `py`, as the
+[overlay video README](../overlay_video/README.md#pipeline) shows. `py` runs
+Python with `-I`, because the videos and GoPro data come from downloads.
 
 ```bash
-python -m replay_viewer.build --windows <windows folder> --export day93.csv --sync work/sync.json \
+py replay_viewer.build --windows <windows folder> --export day93.csv --sync work/sync.json \
     --run t77=<run folder> --label "t77=Drive day 12/08 config" --run t75=<run folder> \
     --course cota_lot_e_2026_12_08.yaml --out <viewer folder>
 ```
@@ -73,7 +75,7 @@ below. Its band is only as wide as the text and sits at the bottom centre,
 clear of the overlay panels in the corners.
 
 ```bash
-python -m replay_viewer.label --video <window>.real.mp4 --out labeled/<window>.real.mp4 \
+py replay_viewer.label --video <window>.real.mp4 --out labeled/<window>.real.mp4 \
     --text "Real car, GoPro, day 93, HyperSmooth undone" --text "<window>, clip <from> s to <to> s"
 ```
 

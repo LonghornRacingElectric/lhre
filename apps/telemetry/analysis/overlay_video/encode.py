@@ -51,13 +51,18 @@ def small_cmds(master, out, duration_s, max_mb=30.0, margin=0.85, x264_preset="s
 
 
 def make_small(master, out, duration_s, **kw):
+    """Run both passes. Return the size of `out` (MB). Raise if a pass fails or `out` is over `max_mb`."""
     p1, p2 = small_cmds(master, out, duration_s, **kw)
-    subprocess.run(p1, check=True)
-    subprocess.run(p2, check=True)
+    # Pass 1 writes its log next to `out`, so the folder must exist before it starts.
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     passlog = p1[p1.index("-passlogfile") + 1]
-    for suffix in ("-0.log", "-0.log.mbtree"):
-        if os.path.exists(passlog + suffix):
-            os.remove(passlog + suffix)
+    try:
+        subprocess.run(p1, check=True)
+        subprocess.run(p2, check=True)
+    finally:
+        for suffix in ("-0.log", "-0.log.mbtree"):
+            if os.path.exists(passlog + suffix):
+                os.remove(passlog + suffix)
     size_mb = os.path.getsize(out) / 1e6
     limit = kw.get("max_mb", PRESETS["small"]["max_mb"])
     if size_mb > limit:

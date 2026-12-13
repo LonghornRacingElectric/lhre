@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import numpy as np
+from PIL import Image
 
 from orion_steering import steering
 from overlay_video import config, render
@@ -73,7 +74,26 @@ def cfg_for(d, sync_json=None, yaw_model=None):
         ]}, base=d)
 
 
+def stand_ins(r, frames=3, decoder_exit=0):
+    """Python stand-ins for ffmpeg: a decoder with black frames, and an encoder that copies to the master."""
+    w, h = r.cfg["video"]["size"]
+    r.decode_cmd = lambda start, dur: [sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes("
+                                       f"{w * h * 3 * frames})); sys.exit({decoder_exit})"]
+
+    def enc_cmd(path, *a, **k):
+        return [sys.executable, "-c", f"import shutil, sys; shutil.copyfileobj(sys.stdin.buffer, open({path!r}, 'wb'))"]
+
+    return mock.patch.object(render.encode, "master_cmd", enc_cmd)
+
+
 class RenderTest(unittest.TestCase):
+    def setUp(self):
+        # No host fonts: every panel uses Pillow's own font, so the test reads the same inputs on every machine.
+        for name, value in (("FONT_DIRS", ()), ("FONT_FILES", {k: () for k in render.FONT_FILES})):
+            patcher = mock.patch.object(render, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_every_panel_draws_and_steering_is_decoded(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
             t, col = write_inputs(d)
@@ -158,14 +178,6 @@ class RenderTest(unittest.TestCase):
             cfg = cfg_for(d)
             cfg["outputs"] = {"full": {"path": os.path.join(d, "out", "full.mp4")}}
             r = render.Renderer(cfg)
-            w, h = cfg["video"]["size"]
-            # Stand-ins for ffmpeg: a decoder with 3 black frames, and an encoder that copies to the master.
-            r.decode_cmd = lambda start, dur: [sys.executable, "-c",
-                                               f"import sys; sys.stdout.buffer.write(bytes({w * h * 3 * 3}))"]
-
-            def enc_cmd(path, *a, **k):
-                return [sys.executable, "-c", f"import shutil, sys; shutil.copyfileobj(sys.stdin.buffer, open({path!r}, 'wb'))"]
-
             made = []
             real_popen = subprocess.Popen
 
@@ -177,8 +189,7 @@ class RenderTest(unittest.TestCase):
                 raise RuntimeError("a panel failed")
 
             r.compose = compose
-            with mock.patch.object(render.encode, "master_cmd", enc_cmd), \
-                    mock.patch.object(render.subprocess, "Popen", popen), self.assertRaises(RuntimeError):
+            with stand_ins(r), mock.patch.object(render.subprocess, "Popen", popen), self.assertRaises(RuntimeError):
                 r.run(log=lambda *a: None)
             self.assertEqual(len(made), 2)
             self.assertTrue(all(p.returncode is not None for p in made))      # both stopped and reaped
@@ -186,13 +197,121 @@ class RenderTest(unittest.TestCase):
 
             # A decoder that dies after 2 frames: the encoder finishes a short master, which must not stay.
             del r.compose
-            r.decode_cmd = lambda start, dur: [sys.executable, "-c",
-                                               f"import sys; sys.stdout.buffer.write(bytes({w * h * 3 * 2})); sys.exit(1)"]
-            with mock.patch.object(render.encode, "master_cmd", enc_cmd), self.assertRaises(RuntimeError) as e:
+            with stand_ins(r, frames=2, decoder_exit=1), self.assertRaises(RuntimeError) as e:
                 r.run(log=lambda *a: None)
             self.assertIn("decoder exit 1", str(e.exception))
             self.assertFalse(os.path.exists(cfg["outputs"]["full"]["path"]))
 
+    def test_an_encoder_that_does_not_start_stops_the_decoder(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            cfg = cfg_for(d)
+            cfg["outputs"] = {"full": {"path": os.path.join(d, "full.mp4")}}
+            r = render.Renderer(cfg)
+            made = []
+            real_popen = subprocess.Popen
+
+            def popen(*a, **k):
+                if made:
+                    raise FileNotFoundError("ffmpeg")
+                made.append(real_popen(*a, **k))
+                return made[-1]
+
+            self.addCleanup(lambda: [p.kill() or p.wait() for p in made if p.returncode is None])
+            with stand_ins(r, frames=1000), mock.patch.object(render.subprocess, "Popen", popen), \
+                    self.assertRaises(FileNotFoundError):
+                r.run(log=lambda *a: None)
+            self.assertIsNotNone(made[0].returncode)                          # the decoder is stopped
+
+    def test_ctrl_c_while_waiting_removes_the_master(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            cfg = cfg_for(d)
+            cfg["outputs"] = {"full": {"path": os.path.join(d, "full.mp4")}}
+            r = render.Renderer(cfg)
+            r.compose = lambda frame, T: frame
+            made = []
+            real_popen = subprocess.Popen
+
+            def popen(*a, **k):
+                p = real_popen(*a, **k)
+                made.append(p)
+                if len(made) == 2:                     # the encoder: Ctrl-C during its first wait
+                    real_wait, calls = p.wait, []
+
+                    def wait(*aa, **kk):
+                        if not calls:
+                            calls.append(1)
+                            raise KeyboardInterrupt
+                        return real_wait(*aa, **kk)
+
+                    p.wait = wait
+                return p
+
+            with stand_ins(r), mock.patch.object(render.subprocess, "Popen", popen), \
+                    self.assertRaises(KeyboardInterrupt):
+                r.run(log=lambda *a: None)
+            self.assertTrue(all(p.returncode is not None for p in made))
+            self.assertFalse(os.path.exists(cfg["outputs"]["full"]["path"]))
+
+    def test_the_small_output_folder_is_made_before_the_render(self):
+        # A bad small path must fail before minutes of full render, not after.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            cfg = cfg_for(d)
+            cfg["outputs"] = {"full": {"path": os.path.join(d, "out", "full.mp4")},
+                              "small": {"path": os.path.join(d, "share", "small.mp4")}}
+            r = render.Renderer(cfg)
+            with stand_ins(r, frames=0, decoder_exit=1), self.assertRaises(RuntimeError):
+                r.run(log=lambda *a: None)
+            self.assertTrue(os.path.isdir(os.path.join(d, "share")))
+
+    def test_a_map_with_no_position_still_draws(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            r = render.Renderer(cfg_for(d))
+            p = next(p for p in r.cfg["panels"] if p["type"] == "map")
+            r.tel["lat"][:] = np.nan
+            r.tel["lon"][:] = np.nan
+            # The export has no position: the GoPro track sets the origin.
+            _, _, tracks = r._map_base(p)
+            self.assertEqual(len(tracks["telemetry"][0]), 0)
+            self.assertGreater(len(tracks["gopro"][0]), 100)
+            self.assertTrue(np.isfinite(tracks["gopro"][1]).all())
+            # No position from either source: a panel with a note, not an error.
+            r.gp = None
+            im = r._map_base(p)[0]
+            self.assertEqual(im.size, tuple(p["size"]))
+            r._maps.clear()
+            self.assertEqual(r.map(p, 25.0).size, tuple(p["size"]))
+
+    def test_preview_composes_one_frame(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            write_inputs(d)
+            r = render.Renderer(cfg_for(d))
+            w, h = r.cfg["video"]["size"]
+            png = os.path.join(d, "frame.png")
+            done = subprocess.CompletedProcess([], 0, stdout=bytes(w * h * 3))
+            with mock.patch.object(render.subprocess, "run", return_value=done) as run:
+                r.preview(25.0, png)
+            self.assertEqual(run.call_args[0][0][run.call_args[0][0].index("-ss") + 1], "25.000")
+            with Image.open(png) as im:
+                frame = np.asarray(im.convert("RGB"))
+            self.assertEqual(frame.shape, (h, w, 3))
+            x, y = r.cfg["panels"][0]["xy"]
+            self.assertGreater(frame[y:y + 100, x:x + 300].max(), 100)        # a panel on the black frame
+
+            # A clip time after the end of the clip gives no bytes. Say so, and write no file.
+            os.remove(png)
+            with mock.patch.object(render.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"")), \
+                    self.assertRaises(RuntimeError) as e:
+                r.preview(9999.0, png)
+            self.assertIn("none.mp4", str(e.exception))
+            failed = subprocess.CalledProcessError(1, ["ffmpeg"])
+            with mock.patch.object(render.subprocess, "run", side_effect=failed), \
+                    self.assertRaises(subprocess.CalledProcessError):
+                r.preview(25.0, png)
+            self.assertFalse(os.path.exists(png))
 
 if __name__ == "__main__":
     unittest.main()

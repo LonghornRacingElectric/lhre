@@ -10,9 +10,9 @@ video:
   size: [1920, 1080]
 
 inputs:
-  telemetry_csv: day93.csv    # python -m overlay_video.export sql --day 93
-  gopro_npz: work/gopro.npz   # python -m overlay_video.gopro GX010162.MP4 --out work
-  sync_json: work/sync.json   # python -m overlay_video.sync work/gopro.npz day93.csv --out work/sync.json
+  telemetry_csv: day93.csv    # py overlay_video.export sql --day 93
+  gopro_npz: work/gopro.npz   # py overlay_video.gopro GX010162.MP4 --out work
+  sync_json: work/sync.json   # py overlay_video.sync work/gopro.npz day93.csv --out work/sync.json
   # clip_t0_logger_s: 1796750894.515   # instead of sync_json
 
 clock:                        # the clock shows packet time (car GPS time within 0.03 s)
