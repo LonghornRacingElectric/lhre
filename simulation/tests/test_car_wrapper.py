@@ -153,6 +153,14 @@ while True:
         pass
 '''
 
+# Stands in for docker on the host: make car asks it for the id of the sim
+# image. FAKE_IMAGE_ID sets the id, and an empty value means docker cannot
+# name the image.
+FAKE_DOCKER = """\
+#!/bin/sh
+printf '%s\\n' "${FAKE_IMAGE_ID-sha256:image-one}"
+"""
+
 FAKE_BUNDLE_CHECK = '''\
 import hashlib
 import sys
@@ -204,6 +212,8 @@ def lhre(tmp_path):
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "fake lhre")
     _write(tmp_path / "compose.py", FAKE_COMPOSE)
+    _write(tmp_path / "bin" / "docker", FAKE_DOCKER)
+    (tmp_path / "bin" / "docker").chmod(0o755)
     return root
 
 
@@ -211,18 +221,23 @@ def _compose(lhre):
     return f"{sys.executable} {lhre.parent / 'compose.py'}"
 
 
-def _make(lhre, *args):
+def _env(lhre, **extra):
+    path = f"{lhre.parent / 'bin'}{os.pathsep}{os.environ['PATH']}"
+    return {**os.environ, **GIT_ENV, "PATH": path, **extra}
+
+
+def _make(lhre, *args, **env):
     return subprocess.run(  # noqa: PLW1510 the tests read returncode
         ["make", *args, f"COMPOSE={_compose(lhre)}"],
         cwd=lhre / "simulation",
         capture_output=True,
         text=True,
-        env={**os.environ, **GIT_ENV},
+        env=_env(lhre, **env),
     )
 
 
-def _make_car(lhre, target, *args):
-    return _make(lhre, "car", f"T={target}", *args)
+def _make_car(lhre, target, *args, **env):
+    return _make(lhre, "car", f"T={target}", *args, **env)
 
 
 def _bobsim_status(lhre):
@@ -313,6 +328,32 @@ def test_make_car_keeps_the_build_and_clears_the_last_results(lhre):
     assert {p.name for p in (out / "runs" / "FourPostSim").iterdir()} == {"run_new"}
     assert not (out / "generated_results" / "old_car_metrics.csv").exists()
     assert not (out / "left_over.txt").exists()
+
+
+def test_make_car_rebuilds_after_the_sim_image_changes(lhre):
+    build = _out(lhre, "ok") / ".bobsim" / "BuildBobLib"
+    marker = build / "from_an_older_build"
+    stamp = _out(lhre, "ok") / ".bobsim" / "image_id"
+
+    assert _make_car(lhre, "ok", FAKE_IMAGE_ID="sha256:image-one").returncode == 0
+    _write(marker, "kept\n")
+    assert _make_car(lhre, "ok", FAKE_IMAGE_ID="sha256:image-one").returncode == 0
+    assert marker.exists()
+    assert _identity(lhre, "ok")["image"]["id"] == "sha256:image-one"
+
+    result = _make_car(lhre, "ok", FAKE_IMAGE_ID="sha256:image-two")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not marker.exists()
+    assert (build / "FourPostSim" / "builds.log").read_text(encoding="utf-8") == "build\n"
+    assert stamp.read_text(encoding="utf-8") == "sha256:image-two"
+
+    # docker cannot name the image, so nothing shows that the build is current.
+    _write(marker, "kept\n")
+    result = _make_car(lhre, "ok", FAKE_IMAGE_ID="")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not marker.exists()
+    assert not stamp.exists()
+    assert _identity(lhre, "ok")["image"]["id"] is None
 
 
 def test_make_car_leaves_a_run_folder_the_host_can_delete(lhre):
@@ -420,7 +461,7 @@ def test_make_car_writes_a_failed_identity_after_an_interrupt(lhre):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
-        env={**os.environ, **GIT_ENV},
+        env=_env(lhre),
         start_new_session=True,
     )
     deadline = time.monotonic() + 30
@@ -550,7 +591,7 @@ def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
-        env={**os.environ, **GIT_ENV},
+        env=_env(lhre),
         start_new_session=True,
     )
     try:
@@ -571,6 +612,73 @@ def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def test_make_car_stops_the_target_when_a_signal_comes_as_it_starts(lhre, monkeypatch):
+    from tools import car
+
+    started = []
+
+    class SignalAfterStart(subprocess.Popen):
+        # The first read of stdout raises, as a signal that comes just after
+        # Popen returns does.
+        armed = False
+
+        @property
+        def stdout(self):
+            if self.armed:
+                self.armed = False
+                raise KeyboardInterrupt
+            return self._stdout
+
+        @stdout.setter
+        def stdout(self, value):
+            self._stdout = value
+
+    def popen(command, **kwargs):
+        process = SignalAfterStart(command, **kwargs)
+        process.armed = True
+        started.append(process)
+        return process
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car.subprocess, "Popen", popen)
+    out = Path("out/car/hang")
+    out.mkdir(parents=True)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            car.run_target("hang", Path("../vehicle/vehicle.yml"), out)
+        assert len(started) == 1
+        assert started[0].returncode is not None
+        assert not _session_processes(started[0].pid)
+    finally:
+        for process in started:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def test_make_car_opens_the_run_folder_when_it_cannot_write_its_identity(lhre, monkeypatch):
+    from tools import car
+
+    def broken_identity(*args):
+        raise RuntimeError("identity failed")
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car, "clear_run_folder", lambda out: out.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(car, "run_target", lambda target, vehicle, out: 0)
+    monkeypatch.setattr(car.car_identity, "build_identity", broken_identity)
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        with pytest.raises(RuntimeError):
+            car.main(["car.py", "ok", "../vehicle/vehicle.yml", "out/car/ok"])
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    assert _out(lhre, "ok").stat().st_mode & 0o777 == 0o777
 
 
 def test_make_car_refuses_a_bobsim_with_local_changes(lhre):

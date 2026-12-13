@@ -69,7 +69,10 @@ in the container. It does these steps:
    `bundle.py check`. Nothing is written then.
 2. It clears `out/car/<target>/`, except the Modelica builds in
    `out/car/<target>/.bobsim/BuildBobLib/`, so an unchanged car does not
-   recompile. It deletes the old run results in those builds and the old
+   recompile. It keeps those builds only for the same sim image. A new
+   image can have another OpenModelica, so `car.py` deletes the builds
+   when the image id differs from `.bobsim/image_id`, or when docker
+   cannot give the id. It deletes the old run results in those builds and the old
    metrics. At BobSim `fe03bab`, FourPost reads its spring free length from
    the metrics CSV of the previous run (`four_post_eval_sim.py`,
    `_metrics_csv_value`). A CSV from another car would change this run.
@@ -91,7 +94,9 @@ in the container. It does these steps:
    signal sent to `car.py` alone (a CI cancel, `docker stop`) also stops it.
    It ignores a second signal, and a signal that comes after the target has
    stopped, until it has written `identity.json`. A
-   failed output copy becomes a failure in `identity.json`.
+   failed output copy becomes a failure in `identity.json`. It opens the
+   run folder to the host (see below) also when it cannot write
+   `identity.json`.
 
 The container writes the run folder as root, so `car.py` opens it to
 everyone at the end and `make clean` works from a Linux host.

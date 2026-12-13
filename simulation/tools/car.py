@@ -29,6 +29,9 @@ CANDIDATE = re.compile(r"out/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 # car does not recompile; its results are cleared before each run.
 CACHE = ".bobsim"
 KEEP_IN_CACHE = "BuildBobLib"
+# The id of the sim image that made the build. A new image can have another
+# OpenModelica, so its builds are not reused.
+IMAGE_STAMP = "image_id"
 FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
@@ -97,10 +100,29 @@ def clear_run_folder(out):
     cache = out / CACHE
     if cache.is_dir():
         for path in cache.iterdir():
-            if path.name != KEEP_IN_CACHE:
+            if path.name not in (KEEP_IN_CACHE, IMAGE_STAMP):
                 _remove(path)
         for results in (cache / KEEP_IN_CACHE).glob("*/results"):
             _remove(results)
+
+
+def keep_build_only_for_image(out, image_id):
+    """Delete the build cache unless the same sim image made it.
+
+    If docker cannot name the image, the build is deleted, because nothing
+    shows that the image is the same.
+    """
+    cache = out / CACHE
+    stamp = cache / IMAGE_STAMP
+    if image_id and stamp.is_file() and stamp.read_text(encoding="utf-8") == image_id:
+        return
+    if (cache / KEEP_IN_CACHE).exists():
+        _remove(cache / KEEP_IN_CACHE)
+    if image_id:
+        cache.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(image_id, encoding="utf-8")
+    elif stamp.exists():
+        stamp.unlink()
 
 
 def _remove(path):
@@ -117,20 +139,22 @@ def run_target(target, vehicle, out):
         f"BOBSIM_VEHICLE={vehicle.resolve()}", f"BOBSIM_OUT={(out / CACHE).resolve()}",
     ]
     with (out / "target.log").open("w", encoding="utf-8") as log:
-        # make runs in its own process group, so a signal sent to car.py alone
-        # (a CI cancel, docker stop) can still stop the whole target.
-        process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
-        )
-        assert process.stdout is not None
+        process = None
         try:
+            # make runs in its own process group, so a signal sent to car.py
+            # alone (a CI cancel, docker stop) can still stop the whole target.
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+            )
+            assert process.stdout is not None
             for line in process.stdout:
                 sys.stdout.write(line)
                 log.write(line)
             return process.wait()
         except BaseException:
             # Stop the target before main copies outputs and writes identity.json.
-            stop_group(process)
+            if process is not None:
+                stop_group(process)
             raise
 
 
@@ -236,6 +260,7 @@ def main(argv):
         for sig in STOP_SIGNALS:
             signal.signal(sig, _interrupted)
         clear_run_folder(out)
+        keep_build_only_for_image(out, facts["image_id"])
         shutil.copy(vehicle, out / "vehicle.yml")
         print(f"\n== make car: Run make -C bobsim {target} on {vehicle}")
         facts["target_status"] = run_target(target, out / "vehicle.yml", out)
@@ -261,9 +286,11 @@ def main(argv):
             print(f"make car: bobsim/ has local changes after the run:\n{changes}", file=sys.stderr)
         if late and "make car was interrupted." not in failures:
             failures.append("make car was interrupted.")
-        identity = car_identity.build_identity(out, Path(vehicle), facts, failures)
-        (out / "identity.json").write_text(car_identity.json_text(identity), encoding="utf-8")
-        open_run_folder(out)
+        try:
+            identity = car_identity.build_identity(out, Path(vehicle), facts, failures)
+            (out / "identity.json").write_text(car_identity.json_text(identity), encoding="utf-8")
+        finally:
+            open_run_folder(out)
     print(f"\n{out / 'identity.json'}: status {identity['status']}")
     for failure in identity["failures"]:
         print(f"  {failure}")
