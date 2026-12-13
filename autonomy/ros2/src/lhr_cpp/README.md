@@ -94,8 +94,18 @@ minutes per package on the Orin, most of it parsing rclcpp.
 ```bash
 # from ros2/
 ament_clang_format --reformat --config .clang-format src/<package>   # fix formatting
-colcon test --packages-select <package> --ctest-args -R clang_tidy   # just clang-tidy
+colcon test --packages-select <package> --ctest-args -L clang_tidy   # just clang-tidy
+colcon test --ctest-args -LE clang_tidy                              # all but clang-tidy
 ```
+
+A plain `colcon test` runs both. CI splits them, so that clang-tidy does
+not hold up the other tests. `ament_clang_tidy` gives its test the ctest
+label `clang_tidy`. `Autonomy (colcon)` leaves that label out, and
+`Autonomy clang-tidy` runs only that label, at the same time, in the
+packages that `scripts/sanitize.sh --list` prints (see
+[tools/ci](../../../../tools/ci/README.md#the-autonomy-jobs)). Any finding
+fails that job. The `lint_labels` test checks the label that the split
+depends on (see [Tests](#tests)).
 
 Fix a clang-tidy finding rather than silencing it. Where a check is wrong
 for one line, `// NOLINT(check-name): reason` with the reason. The repo-wide
@@ -127,7 +137,9 @@ launch switch. They compile nothing, and colcon would run their whole
 pytest suites in each pass, outside any sanitizer. Those suites run once,
 in the normal `colcon test`. `test/test_sanitize_script.py` checks the
 selection on this workspace: no Python package, and every package whose
-CMake finds `lhr_cpp` or calls `lhr_add_gtest`.
+CMake finds `lhr_cpp` or calls `lhr_add_gtest`. CI's clang-tidy job tests
+the same selection, so the test also checks that it takes every package
+whose CMake calls `lhr_add_lint_tests` or `ament_clang_tidy`.
 
 The script counts the tests its label selects before running them and fails
 on zero, so a broken label can't pass a mode that tested nothing.
@@ -194,7 +206,8 @@ its bug and pass a clean run, so the flags can't silently stop working.
   jobs. GitHub's runner randomizes mmap highly, and with the default profile
   the start check got TSan running only 0 to 3 times in 10 (12/3). The jobs
   already have root on a throwaway VM, so the profile protected little there.
-  `Autonomy BobSim tests` runs no sanitizer, so it keeps the default profile.
+  `Autonomy BobSim tests` and `Autonomy clang-tidy` run no sanitizer, so
+  they keep the default profile.
 
 ## Launch switch
 
@@ -391,5 +404,9 @@ or uses a `MultiThreadedExecutor`, naming the file and line, and pass one
 that only includes a core that starts threads. The `sanitize_*` tests are the
 planted bugs, and
 `sanitizer_started` pins how they tell a run that started from one that
-didn't, on canned results. `clang_format` checks this package's own C++ test
-fixtures.
+didn't, on canned results. `lint_labels` configures a core with a planted
+clang-tidy finding through the installed extras, then runs its tests the
+two ways CI does. `-LE clang_tidy` must select `clang_format` alone, and
+`-L clang_tidy` must run `clang_tidy` alone and fail it on the finding. So
+CI's split can't silently drop clang-tidy or stop it from failing.
+`clang_format` checks this package's own C++ test fixtures.

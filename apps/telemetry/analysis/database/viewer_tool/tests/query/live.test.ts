@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { gatewayLive } from "../../src/lib/query/live";
+import { gatewayLive, LIVE_SAMPLE_WINDOW_MS } from "../../src/lib/query/live";
 import { gatewayRequest } from "../../src/lib/query/gateway";
 import { readingAges } from "../../src/lib/query/latest";
 
@@ -35,13 +35,12 @@ it("updates connection freshness without replaying unchanged samples", async () 
 it("ends the viewer subscription when an upstream disconnects", async () => {
   const cancelled = vi.fn();
   vi.mocked(gatewayRequest).mockImplementation(async (_req, path) => {
-    const query = JSON.parse(new URL(path, "http://gateway").searchParams.get("query")!);
     return new Response(new ReadableStream({
-      start(controller) { if (query.agg === "raw") controller.close(); },
+      start(controller) { if (path.startsWith("/v1/stream")) controller.close(); },
       cancel: cancelled,
     }));
   });
-  const events = await messages(await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec"));
+  const events = await messages(await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data,car_status"), "motec"));
   expect(events.at(-1)).toMatchObject({ type: "status", ok: false });
   expect(cancelled).toHaveBeenCalled();
 });
@@ -50,17 +49,11 @@ it("restores old readouts, preserves their age and resumes native observations a
   const apps = row("controls.apps1_travel", start, 0);
   const oldPack = row("pack.hv_pack_v", start - 30000, 420);
   const newPack = row("pack.hv_pack_v", start + 10000, 430);
-  vi.mocked(gatewayRequest).mockImplementation(async (_req, path) => {
-    const query = JSON.parse(new URL(path, "http://gateway").searchParams.get("query")!);
-    return feed(query.agg === "latest" ? [
-      { type: "data", page: { data: [apps, oldPack], evaluated_at_ms: start, coverage: "persisted_only" } },
-      { type: "data", page: { data: [apps, newPack], evaluated_at_ms: start + 10000, coverage: "merged" } },
-    ] : [
-      { type: "data", page: { data: [apps] } },
-      { type: "gap", message: "reconnecting" },
-      { type: "data", page: { data: [newPack, row("pack.hv_c", start + 10000, 50)] } },
-    ]);
-  });
+  vi.mocked(gatewayRequest).mockResolvedValue(feed([
+    { type: "data", page: { data: [apps, oldPack], evaluated_at_ms: start, coverage: "persisted_only" } },
+    { type: "gap", message: "reconnecting" },
+    { type: "data", page: { data: [apps, newPack, row("pack.hv_c", start + 10000, 50)], evaluated_at_ms: start + 10000, coverage: "merged" } },
+  ]));
   const events = await messages(await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec"));
   const restored = events.filter(event => event.type === "latest");
   expect(restored[0].sample).toMatchObject({ hv_pack_v: 420, t: start });
@@ -77,4 +70,29 @@ it("restores old readouts, preserves their age and resumes native observations a
   expect(samples[1]).toMatchObject({ t: start + 10000, hv_pack_v: 430, hv_c: 50, power_kw: 21.5 });
   expect(samples[1].values.controls_apps1_travel).toBeUndefined();
   expect(events.some(event => event.type === "status" && event.recoverable)).toBe(true);
+});
+
+it("asks the gateway for the latest value per signal, not a raw window", async () => {
+  vi.mocked(gatewayRequest).mockReset();
+  vi.mocked(gatewayRequest).mockResolvedValue(feed([]));
+  await (await gatewayLive(new NextRequest("http://localhost/api/motec/live/stream?topic=sensor_data"), "motec")).text();
+  const paths = vi.mocked(gatewayRequest).mock.calls.map(([, path]) => path);
+  // One upstream serves both the "latest" readouts and the live samples.
+  expect(paths).toHaveLength(1);
+  const query = JSON.parse(new URL(paths[0], "http://gateway").searchParams.get("query")!);
+  expect(query).toMatchObject({ agg: "latest", t0: "", t1: "live" });
+  expect(query.window_ms).toBeUndefined();
+});
+
+it("sends a value as a live sample only inside the live window", async () => {
+  const edge = row("controls.apps1_travel", start - LIVE_SAMPLE_WINDOW_MS, 5);
+  const old = row("pack.hv_pack_v", start - LIVE_SAMPLE_WINDOW_MS - 1, 420);
+  vi.mocked(gatewayRequest).mockResolvedValue(feed([
+    { type: "data", page: { data: [edge, old], evaluated_at_ms: start } },
+  ]));
+  const received = await messages(await gatewayLive(new NextRequest("http://localhost/api/kafka/stream?topics=sensor_data"), "kafka"));
+  const samples = received.filter(event => event.topic === "sensor_data").map(event => JSON.parse(event.payload));
+  expect(samples).toHaveLength(1);
+  expect(samples[0].controls.apps1_travel).toBe(5);
+  expect(samples[0].pack).toBeUndefined();
 });

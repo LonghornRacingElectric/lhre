@@ -4,8 +4,9 @@ scripts/sanitize.sh decides what to run and when to refuse, before any build.
 colcon, ctest, cc, setarch and uname are stubs that log their arguments, so
 this covers the script's own logic: the packages it picks, the label per
 mode, ASLR handling, the runtime start check, and the checks that keep a pass
-from going green without having tested anything. One test runs the real
-colcon on this workspace, to pin which packages the passes rebuild.
+from going green without having tested anything. Two tests run the real
+colcon on this workspace, to pin which packages the passes rebuild and CI's
+clang-tidy job tests.
 """
 
 import os
@@ -160,6 +161,21 @@ def test_this_workspace_sanitizes_every_cpp_user_of_lhr_cpp_and_no_python_packag
     assert builds_against <= selected
     uses = {name for name, (_, depends, _) in packages.items() if 'lhr_cpp' in depends}
     assert selected <= uses | {'lhr_cpp'}
+
+
+def test_every_package_with_a_clang_tidy_test_is_selected():
+    # CI's clang-tidy job runs the clang_tidy label in these packages only,
+    # and the autonomy job leaves that label out everywhere. A clang-tidy
+    # test in any other package would run in neither job.
+    done = subprocess.run(['bash', str(SCRIPT), '--list'], cwd=WORKSPACE,
+                          capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr
+    tidied = {
+        name for name, (_, _, folder) in _manifests().items()
+        if any(re.search(r'\b(lhr_add_lint_tests|ament_clang_tidy)\(', cmake.read_text())
+               for cmake in folder.rglob('CMakeLists.txt'))}
+    assert {'lhr_safety', 'lhr_vehicle'} <= tidied
+    assert tidied <= set(done.stdout.split())
 
 
 def test_unknown_mode_is_a_usage_error(sanitize):

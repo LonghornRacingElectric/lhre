@@ -20,12 +20,10 @@ py_test(
     size = "small",
     srcs = ["hil_test.py"],
     data = [
-        "ci.Dockerfile",
         "ci.slice",
         "daemon.json",
         "egress.nft",
         "runner-manager.conf",
-        "setup.sh",
         "//.github/workflows:ci.yml",
     ],
     deps = [

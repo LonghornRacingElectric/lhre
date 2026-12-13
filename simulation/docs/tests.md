@@ -117,19 +117,23 @@ The `Simulation fast checks` job runs when a change touches
    Only then does CI download from the OpenModelica servers, so an
    OpenModelica outage blocks only a run that changes the image.
 2. Check that BobSim loads the vehicle: `make smoke`.
-3. On a pull request and in the merge queue, check that a changed bundle
-   member has a new `bundle_id`. On a pull request, the step fetches the
-   base branch, then runs `make check-vehicle BASE=origin/<base branch>`.
-   In the merge queue, it fetches the merge group's parent commit
-   (`merge_group.base_sha`) and compares with that. The parent commit has
-   every PR merged since the PR's own run, so a `bundle_id` that one of
-   them took fails in the queue, not on `main`.
+3. On a pull request, in the merge queue and on a push to `main`, check
+   that a changed bundle member has a new `bundle_id`. On a pull request,
+   the step fetches the base branch, then runs
+   `make check-vehicle BASE=origin/<base branch>`. In the merge queue, it
+   fetches the merge group's parent commit (`merge_group.base_sha`) and
+   compares with that. The parent commit has every PR merged since the
+   PR's own run, so a `bundle_id` that one of them took fails in the
+   queue, not on `main`. On a push to `main`, it compares with the commit
+   before the push (`github.event.before`). An admin merge skips the
+   queue, so this catches its `bundle_id` clash. Other branches can lose
+   that commit to a force-push, so their pushes skip the check.
 4. Run the unit and contract tests: `make unit`.
 
 The job runs no Modelica target and no study. `test_ci_contract.py` fails
 if the job runs a `make` target other than `build`, `smoke`, `unit` or
-`check-vehicle`. It also fails if pull requests or the merge queue do not
-run the step 3 check.
+`check-vehicle`. It also fails if pull requests, the merge queue or pushes
+to `main` do not run the step 3 check.
 
 ### four-post
 

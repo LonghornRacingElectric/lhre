@@ -4,11 +4,9 @@
 # sudoer; README.md next to this file is the runbook.
 #
 #   sudo tools/ci/hil/setup.sh host       user, packages, slice, firewall,
-#                                         rootless Docker, registry, runner
+#                                         rootless Docker, runner
 #   sudo tools/ci/hil/setup.sh register   register with GitHub; reads a
 #                                         registration token on stdin
-#   sudo tools/ci/hil/setup.sh image      build the CI image, push it to
-#                                         hil's local registry
 #   sudo tools/ci/hil/setup.sh start|stop|status
 #   sudo tools/ci/hil/setup.sh remove     unregister; reads a removal token
 #                                         on stdin
@@ -18,13 +16,9 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-repo=$(cd "$here/../../.." && pwd)
 user=gha-runner
 runner_version=2.338.2
 runner_sha256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
-registry_image=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
-# The job's image on hil. ci.yml names the same tag (hil_test checks).
-ci_image=localhost:5000/lhr-autonomy-ci:3
 repo_url=https://github.com/LonghornRacingElectric/lhre
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -104,13 +98,11 @@ host() {
   fi
   as_user systemctl --user enable --now docker.service
 
-  # Job containers are pulled every time (the runner always pulls), so the CI
-  # image lives in a registry only this host can reach.
-  if ! as_user docker container inspect ci-registry > /dev/null 2>&1; then
-    as_user docker run -d --name ci-registry --restart always --label lhr.keep=1 \
-      -p 127.0.0.1:5000:5000 -v ci-registry:/var/lib/registry "$registry_image" > /dev/null
-  fi
-  as_user docker start ci-registry > /dev/null
+  # The job's image came from a registry on hil until December 2026. Now the
+  # job pulls the autonomy CI image from GHCR (tools/ci/autonomy_image), so
+  # remove the old registry and its images if they are still here.
+  as_user docker rm -f ci-registry > /dev/null 2>&1 || true
+  as_user docker volume rm ci-registry > /dev/null 2>&1 || true
 
   if [ ! -x "$home/actions-runner/config.sh" ]; then
     as_user bash -c "mkdir -p actions-runner && cd actions-runner &&
@@ -164,18 +156,6 @@ remove() {
     ACTIONS_RUNNER_INPUT_TOKEN=$t ./config.sh remove'
 }
 
-image() {
-  # The context is the Dockerfile and the workspace's package.xml files (and
-  # ignore markers, so rosdep sees the tree the job sees).
-  (cd "$repo" && {
-    printf '%s\0' tools/ci/hil/ci.Dockerfile
-    find autonomy/ros2/src \( -name package.xml -o -name COLCON_IGNORE \
-      -o -name AMENT_IGNORE -o -name CATKIN_IGNORE \) -print0
-  } | tar --null -cf - -T -) |
-    as_user docker build -f tools/ci/hil/ci.Dockerfile -t "$ci_image" -
-  as_user docker push "$ci_image"
-}
-
 status() {
   local u
   u=$(uid)
@@ -189,12 +169,11 @@ case "${1:-}" in
   host) host ;;
   register) register ;;
   remove) remove ;;
-  image) image ;;
   start) as_user systemctl --user start actions-runner.service ;;
   stop) as_user systemctl --user stop actions-runner.service ;;
   status) status ;;
   *)
-    sed -n '2,17p' "$0" >&2
+    sed -n '2,15p' "$0" >&2
     exit 2
     ;;
 esac

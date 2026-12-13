@@ -6,26 +6,33 @@ run. They live here, not inline in the workflow, so they can be tested.
 The self-hosted runner on hil that runs the autonomy job has its own
 runbook: [hil/README.md](hil/README.md). `Changes` also runs
 `hil/route.py`, which sets its `autonomy_hil` output: whether that runner
-takes the job (runbook, "Automatic fallback"). The other three autonomy
-jobs never use hil.
+takes the job (runbook, "Automatic fallback"). The other four autonomy
+jobs never use hil. The image that all five autonomy jobs run in has its
+own page: [autonomy_image/README.md](autonomy_image/README.md).
 
 ## The autonomy jobs
 
-An autonomy change runs four jobs at the same time. Each job fetches
-BobSim and installs the dependencies with `rosdep`. On GitHub's runner,
-all four use the same pinned `ros:jazzy-ros-base` image.
+An autonomy change runs five jobs at the same time. All five run in the
+[autonomy CI image](autonomy_image/README.md), on either runner. `ci.yml`
+pins it by digest, and the image already has every `rosdep` dependency. Each job still runs its install step,
+`autonomy_image/install_deps.sh`, which installs only what a PR added
+since the image was built. Each job except Autonomy clang-tidy fetches
+BobSim.
 
 | Job | Runner | Steps |
 | --- | ------ | ----- |
-| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` of every package but `lhr_sim_bobsim` |
+| Autonomy (colcon) | hil or `ubuntu-latest`, from `autonomy_hil` | `colcon build`, then `colcon test` of every package but `lhr_sim_bobsim`, less the tests labeled `clang_tidy` |
 | Autonomy BobSim tests | `ubuntu-latest` | `colcon build --packages-up-to lhr_sim_bobsim`, then `colcon test` of `lhr_sim_bobsim` only |
 | Autonomy sanitizers (address,undefined) | `ubuntu-latest` | builds what `sanitize.sh` needs, then runs `scripts/sanitize.sh address,undefined` |
 | Autonomy sanitizers (thread) | `ubuntu-latest` | the same, with `scripts/sanitize.sh thread` |
+| Autonomy clang-tidy | `ubuntu-latest` | builds what `sanitize.sh` needs, then runs only the tests labeled `clang_tidy` in the packages that `sanitize.sh --list` prints |
 
-A run waits only for the slowest of the four jobs. Each package's
-`colcon test` runs in exactly one job: Autonomy (colcon) skips the
-packages that another job selects. `changes_test.py` checks that no
-package is dropped and none runs twice.
+A run waits only for the slowest of the five jobs. Each test that a plain
+`colcon test` runs is in exactly one job. Autonomy (colcon) skips the
+packages that another job selects, and leaves out the `clang_tidy` label
+that Autonomy clang-tidy runs alone. `changes_test.py` checks that no
+package or label is dropped and none runs twice. The sanitizer jobs run
+the gtests again, in their own builds.
 
 Until December 2026 the sanitizers were the last step of Autonomy (colcon).
 In the 38 passing runs on GitHub's runner on 12/7 and 12/8, that step took
@@ -48,14 +55,43 @@ them. Each sanitizer job first builds that selection and all of its
 dependencies (`colcon build --packages-up-to`), 6 of the 19 packages.
 Until December 2026 the selection also took the Python packages `lhr_demo`
 and `lhr_gazebo`. Then each sanitizer job built 18 packages, and each pass
-ran their pytest suites outside any sanitizer. The runbook says why these
-three jobs never use hil.
+ran their pytest suites outside any sanitizer.
+
+Each C++ package runs clang-tidy as one of its `colcon test`s
+([`lhr_cpp`](../../autonomy/ros2/src/lhr_cpp/README.md#lint)). On 12/8,
+in the Test step of Autonomy (colcon) on GitHub's runner, clang-tidy took
+73 to 188 s per package. colcon tests a package only after the packages it
+depends on. So the slowest chain in that step was `lhr_cpp` (25 s), then
+`lhr_vehicle` (102 s, of which clang-tidy took 73 s), `lhr_safety` (132 s,
+of which clang-tidy took 128 s) and `lhr_gazebo` (94 s). Now Autonomy
+clang-tidy runs those tests:
+
+- `ament_clang_tidy` gives its test the ctest label `clang_tidy`. Autonomy
+  (colcon) passes `--ctest-args -LE clang_tidy`, which leaves that label
+  out. Autonomy clang-tidy passes `--ctest-args -L clang_tidy`, which runs
+  only that label.
+- The tests, their config and their failure rule do not change. Any
+  finding fails the job. A local `colcon test` still runs clang-tidy.
+- The job tests the packages that `scripts/sanitize.sh --list` prints, so
+  CI tidies a new C++ port with no change to `ci.yml`. clang-tidy reads
+  each package's `compile_commands.json` and every header that its sources
+  include. So the job builds that selection and its dependencies, as the
+  sanitizer jobs do. It does not need BobSim.
+- ctest passes a label filter that matches nothing. So the job first
+  counts the tests labeled `clang_tidy`, and fails if there are none.
+- `lhr_cpp`'s `lint_labels` test checks that the label selects the
+  clang-tidy test and nothing else, and that a finding fails that test.
+  Its `test_sanitize_script.py` checks that `--list` prints every package
+  with a clang-tidy test.
+
+The runbook says why the four jobs other than Autonomy (colcon) never use
+hil.
 
 ## `init_bobsim.sh`: fetch BobSim in CI
 
-Simulation fast checks, FourPost and the four autonomy jobs in `ci.yml`
-need the BobSim submodule, and BobLib inside it. So do the scheduled
-`simulation.yml` and `simulation-next.yml`. They
+Simulation fast checks, FourPost and the autonomy jobs other than
+Autonomy clang-tidy need the BobSim submodule, and BobLib inside it. So do
+the scheduled `simulation.yml` and `simulation-next.yml`. They
 fetch it with `init_bobsim.sh`, not with
 `actions/checkout`'s `submodules` input. `init_bobsim.sh CMD [ARG...]` runs
 another command with the same access. `simulation-next.yml` uses it for
@@ -101,24 +137,38 @@ path-gated nor in its run-everything list (`schedule`,
 set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 
 - A job is missing from the `needs` of `all-checks` or `publish`.
-- The sanitizer jobs or Autonomy BobSim tests gate on a different
-  condition than Autonomy (colcon).
+- The sanitizer jobs, Autonomy BobSim tests or Autonomy clang-tidy gate
+  on a different condition than Autonomy (colcon).
 - An autonomy package's `colcon test` runs in no job, or in two jobs.
+- The tests labeled `clang_tidy` run in no job, or in two jobs.
 
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
-| `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files and the root `mkdocs.yml` |
-| `telemetry` | Telemetry | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
+| `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files, files in the root `docs/` and the root `mkdocs.yml` |
+| `telemetry` | Telemetry, Telemetry stack tests | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
 | `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread) | `autonomy/`, the BobSim pin, `vehicle/` |
+| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh` |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |
 
-VCU changes also select the Telemetry job. Its native integration test runs
-actual VCU firmware output through BEVO and the server stack.
+Every autonomy job runs `install_deps.sh`, so a change to it runs them.
+The image's other files change no job until a PR moves the pin in
+`ci.yml`, and that PR runs every area.
+
+VCU changes also select the Telemetry jobs. The native integration test in
+Telemetry stack tests runs actual VCU firmware output through BEVO and the
+server stack.
+
+Telemetry and Telemetry stack tests run side by side. Before Dec 2026 one
+Telemetry job ran every step in series. It took a median of 11 min and was
+the slowest job in 36 of 60 PR runs. `changes_test.py` fails if:
+
+- Telemetry stack tests gates on a different condition than Telemetry.
+- A Docker test step runs in both jobs, or in neither.
+- Either job has no `timeout-minutes`.
 
 The Docs job also runs on pushes to `main` when documentation changes.
 [`docs.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/docs.yml)
@@ -131,6 +181,11 @@ viewer's own job (and Docs for its Markdown). Python there still counts
 for Bazel, because `//apps/telemetry/analysis:analysis_lib` globs
 `**/*.py` and so takes in `get_schema.py`, and so does a `BUILD` or `.bzl`
 file, which would change the package.
+
+The root `docs/` has no Bazel package, and no target reads a file in it.
+So an ADR or a repo-wide page alone runs only Docs, not the two Bazel
+jobs. A `BUILD` or `.bzl` file there still runs Bazel, because it would
+make a package. A `docs/` folder deeper in the tree is not affected.
 
 A change to `ci.yml` or `changes.py` itself runs every area, so the PR
 that changes what runs shows the full result. So do weekly and manual
@@ -161,6 +216,16 @@ ruleset settings and who can queue a PR.
   commit. Coverage runs on PRs only, and nothing publishes. When
   `All checks passed` succeeds, GitHub merges the PR. The push run on
   `main` runs after that, as before.
+- **Already tested.** Each PR run uploads an artifact named
+  `tested-tree-<tree>`, with the tree of the commit it tests: the PR
+  merged into its base. If `main` did not move since that run, the merge
+  group commit has the same tree. `Changes` then finds the artifact with
+  [`tested_tree.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/tested_tree.py).
+  If that PR run passed, came from this repo and was not Dependabot's,
+  `Changes` skips every area. The queue run then takes about as long as
+  `Format`. The run summary names the PR run that it reused.
+  [ADR-041](../../docs/architecture/041-skip-repeated-queue-runs.md) records
+  why this is safe.
 - **Failures.** If the queue run fails, or reports nothing in
   120 minutes, GitHub removes the PR from the queue. The queue builds the
   PRs behind it again without it.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -587,5 +588,179 @@ func TestLiveSessionContextIsUniqueAndDoesNotChangeQueryBounds(t *testing.T) {
 	result = mergeRows(nil, rows, sessions[:1])
 	if result[0].Session != 1 {
 		t.Fatalf("lagging recording was unresolved: %+v", result)
+	}
+}
+
+func TestLatestStreamsTickFasterThanWindows(t *testing.T) {
+	if got := streamTick(Request{Aggregate: "latest", T1: "live"}); got != 100*time.Millisecond {
+		t.Fatalf("latest tick = %v, want 100ms", got)
+	}
+	for _, agg := range []string{"", "raw", "mean", "last"} {
+		if got := streamTick(Request{Aggregate: agg, T1: "live", WindowMS: 2000}); got != 250*time.Millisecond {
+			t.Fatalf("%q tick = %v, want 250ms", agg, got)
+		}
+	}
+	day := int64(1)
+	for name, bounded := range map[string]Request{
+		"t0":        {Aggregate: "latest", T0: "2026-12-01T00:00:00Z", T1: "live"},
+		"drive_day": {Aggregate: "latest", DriveDay: &day, T1: "live"},
+	} {
+		if got := streamTick(bounded); got != 250*time.Millisecond {
+			t.Fatalf("latest with %s tick = %v, want 250ms", name, got)
+		}
+	}
+}
+
+type countingStore struct {
+	Store
+	snapshots atomic.Int64
+}
+
+func (s *countingStore) Snapshot(ctx context.Context, from, to int64) (Snapshot, error) {
+	s.snapshots.Add(1)
+	return s.Store.Snapshot(ctx, from, to)
+}
+
+func TestLatestStreamsShareOneQueryPerTick(t *testing.T) {
+	engine, store, _ := setup(t)
+	counting := &countingStore{Store: store}
+	engine.Store = counting
+	fixed := time.Unix(1_800_000_000, 0)
+	engine.shared.now = func() time.Time { return fixed }
+	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
+	events := make([][]byte, 8)
+	var wg sync.WaitGroup
+	for i := range events {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			events[i] = engine.sharedEvent(context.Background(), query, time.Hour)
+		}()
+	}
+	wg.Wait()
+	// Callers that miss at the same time share one flight. Later callers read the stored result.
+	if got := counting.snapshots.Load(); got != 1 {
+		t.Fatalf("8 streams opened %d snapshots, want 1", got)
+	}
+	for _, event := range events {
+		if !strings.Contains(string(event), `"type":"data"`) {
+			t.Fatalf("shared event is not data: %s", event)
+		}
+	}
+	engine.sharedEvent(context.Background(), query, time.Hour)
+	if got := counting.snapshots.Load(); got != 1 {
+		t.Fatalf("a result inside maxAge ran the query again: %d snapshots", got)
+	}
+	engine.sharedEvent(context.Background(), query, 0)
+	if got := counting.snapshots.Load(); got != 2 {
+		t.Fatalf("an expired result was reused: %d snapshots", got)
+	}
+	other := query
+	other.Signals = []string{"pack.temp"}
+	engine.sharedEvent(context.Background(), other, time.Hour)
+	if got := counting.snapshots.Load(); got != 3 {
+		t.Fatalf("a different query reused another result: %d snapshots", got)
+	}
+}
+
+func TestOnlyTickedLatestStreamsShareResults(t *testing.T) {
+	live := Request{Aggregate: "latest", T1: "live"}
+	if !sharesResult(live) {
+		t.Fatal("an unbounded live latest stream must share results")
+	}
+	unset := live
+	unset.T1 = ""
+	if sharesResult(unset) {
+		t.Fatal("a stream with t1 unset has no tick to replace a stale shared result")
+	}
+	bounded := live
+	bounded.T0 = "2026-01-01T00:00:00Z"
+	if sharesResult(bounded) {
+		t.Fatal("a bounded latest stream must not share results")
+	}
+	raw := live
+	raw.Aggregate = "raw"
+	if sharesResult(raw) {
+		t.Fatal("a window stream must not share results")
+	}
+}
+
+func TestLateSharedCallerReusesTheStoredResult(t *testing.T) {
+	engine, store, _ := setup(t)
+	counting := &countingStore{Store: store}
+	engine.Store = counting
+	fixed := time.Unix(1_800_000_000, 0)
+	engine.shared.now = func() time.Time { return fixed }
+	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
+	first := engine.sharedEvent(context.Background(), query, time.Hour)
+	// This is the flight of a caller that missed before the first result was
+	// stored. It must reuse that result, not open a second snapshot.
+	key, _ := json.Marshal(query)
+	late := engine.runShared(string(key), query, time.Hour)
+	if got := counting.snapshots.Load(); got != 1 {
+		t.Fatalf("a late caller opened %d snapshots, want 1", got)
+	}
+	if string(late) != string(first) {
+		t.Fatal("a late caller got a different result")
+	}
+}
+
+func TestSharedCallerLeavesWhenItsClientDisconnects(t *testing.T) {
+	engine, _, _ := setup(t)
+	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
+	key, _ := json.Marshal(query)
+	// Hold a flight open, like a slow Postgres query.
+	release := make(chan struct{})
+	started := make(chan struct{})
+	go engine.shared.flight.Do(string(key), func() (any, error) {
+		close(started)
+		<-release
+		return []byte("late"), nil
+	})
+	<-started
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	defer close(release)
+	// Without the context check this call blocks until the go test timeout,
+	// which names this test.
+	if data := engine.sharedEvent(ctx, query, time.Hour); data != nil {
+		t.Fatalf("a disconnected caller got %q, want nil", data)
+	}
+}
+
+func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
+	engine, _, start := setup(t)
+	periods := make(chan time.Duration, 1)
+	restore := newStreamTicker
+	newStreamTicker = func(d time.Duration) (<-chan time.Time, func()) {
+		periods <- d
+		// A channel that never ticks keeps the test free of wall-clock ticks.
+		return make(chan time.Time), func() {}
+	}
+	defer func() { newStreamTicker = restore }()
+	for _, c := range []struct {
+		name  string
+		query Request
+		want  time.Duration
+	}{
+		{"unbounded latest", Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}, latestStreamTick},
+		{"window", request(start, "controls.apps"), windowStreamTick},
+	} {
+		raw, _ := json.Marshal(c.query)
+		// A cancelled request makes streamHTTP return after its first pass, so
+		// the test needs no timer to stop it.
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		req := httptest.NewRequest("GET", "/v1/stream?query="+url.QueryEscape(string(raw)), nil).WithContext(ctx)
+		engine.streamHTTP(httptest.NewRecorder(), req)
+		var got time.Duration
+		select {
+		case got = <-periods:
+		default:
+			t.Fatalf("%s stream did not ask newStreamTicker for a ticker", c.name)
+		}
+		if got != c.want {
+			t.Fatalf("%s stream ticks every %v, want %v", c.name, got, c.want)
+		}
 	}
 }

@@ -70,7 +70,9 @@ container.
    known key that is itself missing, such as `spring_tabel` in place of
    `spring_table` (`unknown_key`). A similar key beside the known one, such
    as `spring_tables` next to `spring_table`, is taken as a new field and
-   passes. For each shock damper it
+   passes. Each shock must include `spring_table` and `free_length_m`.
+   If either key is absent, the check reports `missing_key` with the full
+   path of the required key. For each shock damper it
    calls BobSim's public `common.damper_curves.resolve_damper_curve` and
    reports BobSim's error as `bobsim_rejects`.
 4. BobSim loads `vehicle.yml`.

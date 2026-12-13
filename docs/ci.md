@@ -5,6 +5,14 @@ and `vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates
 the path-gated jobs. PR, merge queue and push checks never publish artifacts
 ([ADR-037](architecture/037-merge-queue.md)).
 
+## Autonomy CI image
+
+`autonomy-image.yml` builds the image that the autonomy jobs in `ci.yml`
+run in. It pushes the image to GHCR from `main`, every week and by hand,
+and it gates no merge. A PR moves the digest that `ci.yml` pins
+([tools/ci/autonomy_image](../tools/ci/autonomy_image/README.md),
+[ADR-039](architecture/039-autonomy-ci-image.md)).
+
 ## Deployment releases
 
 Publication requires an explicit **Run workflow → publish** selection. After
