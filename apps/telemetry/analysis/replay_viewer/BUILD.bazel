@@ -4,6 +4,7 @@
 
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+load("//apps/telemetry:compatibility.bzl", "NOT_WINDOWS")
 
 py_library(
     name = "replay_viewer",
@@ -38,6 +39,17 @@ py_binary(
     deps = [":replay_viewer"],
 ) for name in [
     "build_test",
-    "label_test",
     "paths_test",
 ]]
+
+# label.py draws its band with Pillow, which does not load from Bazel's
+# runfiles on Windows (see overlay_video). Run it with plain Python there.
+# Linux CI runs label_test.
+py_test(
+    name = "label_test",
+    size = "small",
+    srcs = ["label_test.py"],
+    main = "label_test.py",
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":replay_viewer"],
+)
