@@ -44,19 +44,21 @@ parts) and 101 (afternoon), about 22 laps in all. Day 99 uses the GoPro GPS.
 
 ## Pipeline
 
-Run the commands from `apps/telemetry/analysis` with Python 3.12, numpy,
-PyYAML and Pillow, and with `ffmpeg` on `PATH`. Steps 1 to 3 are the
-[overlay_video](../overlay_video/README.md) steps.
+You need Python 3.12, numpy, PyYAML and Pillow, and `ffmpeg` on `PATH`. Run
+the commands from a work folder outside the repo with `py`, as the
+[overlay_video README](../overlay_video/README.md#pipeline) shows. `py` runs
+Python with `-I`, because the clips are downloads. Steps 1 to 3 are the
+overlay_video steps.
 
 | Step | Command | Output |
 | ---- | ------- | ------ |
-| 1. Export the drive day | `python -m overlay_video.export sql --day 100`, then `psql --csv` | `day100.csv` |
-| 2. Read the GoPro metadata | `python -m overlay_video.gopro GX020169.MP4 --out work/GX020169` | `gopro.npz` with IORI and GRAV |
-| 3. Sync | `python -m overlay_video.sync work/GX020169/gopro.npz day100.csv --out work/GX020169/sync.json --window 204 411` | `clip_t0_logger_s` |
-| 4. Find the cones | `python -m cone_map.process GX020169.MP4 --gopro ... --export day100.csv --sync ... --allow-failed-sync --window 200 415 --origin 30.1391189 -97.6345131 --out work/d100.det.npz` | Sightings, track and heading |
-| 5. Join the clips | `python -m cone_map.build --session d100=work/d100.det.npz --session d99=work/d99.det.npz:gopro --old-course cota_lot_e_2026_12_08.yaml --out out` | `cones.json`, the course YAML |
-| 6. Review | `python -m cone_map.review --build out --session d100=GX020169.MP4,work/d100.det.npz,work/GX020169/gopro.npz --out out/review` | `out/review/index.html` |
-| 7. Apply the review | `python -m cone_map.build --review review.json --old-course ... --out out` | The reviewed course YAML |
+| 1. Export the drive day | `py overlay_video.export sql --day 100 > day100.sql`, then `psql --csv -f day100.sql > day100.csv` | `day100.csv` |
+| 2. Read the GoPro metadata | `py overlay_video.gopro GX020169.MP4 --out work/GX020169` | `gopro.npz` with IORI and GRAV |
+| 3. Sync | `py overlay_video.sync work/GX020169/gopro.npz day100.csv --out work/GX020169/sync.json --window 204 411` | `clip_t0_logger_s` |
+| 4. Find the cones | `py cone_map.process GX020169.MP4 --gopro ... --export day100.csv --sync ... --allow-failed-sync --window 200 415 --origin 30.1391189 -97.6345131 --out work/d100.det.npz` | Sightings, track and heading |
+| 5. Join the clips | `py cone_map.build --session d100=work/d100.det.npz --session d99=work/d99.det.npz:gopro --old-course cota_lot_e_2026_12_08.yaml --out out` | `cones.json`, the course YAML |
+| 6. Review | `py cone_map.review --build out --session d100=GX020169.MP4,work/d100.det.npz,work/GX020169/gopro.npz --out out/review` | `out/review/index.html` |
+| 7. Apply the review | `py cone_map.build --review review.json --old-course ... --out out` | The reviewed course YAML |
 
 - Give `--origin` the course origin, so that all clips share one frame.
   `build` stops on a `.det.npz` whose origin differs from the course
@@ -68,8 +70,15 @@ PyYAML and Pillow, and with `ffmpeg` on `PATH`. Steps 1 to 3 are the
   and 0.997.
 - Give `:gopro` and `process --gps gopro` for a session whose car GPS was
   poor (day 99 had 13 m sigma). The build moves such a session onto the
-  cones of the sessions with good GPS. `process` records its `--gps` in the
-  `.det.npz`, and `build` stops when the session suffix does not agree.
+  cones of the sessions with good GPS. Nearest-neighbour steps find the
+  shift. They start from no shift and from the 5 best shifts within 8 m in a
+  vote of all cone pairs, and the result that matches the most cones wins.
+  From one start alone, a session more than about 1 m off locks onto the
+  wrong cones, because the cones are 1 m to 2 m apart. `build` stops if
+  fewer than a third of the session's cones match. On 12/08/2026 day 99
+  matched 153 of 348 cones and moved 0.17 m east and 0.04 m north.
+  `process` records its `--gps` in the `.det.npz`, and `build` stops when
+  the session suffix does not agree.
 - Step 4 takes about 2 s of wall time for each 1 s of clip on a desktop CPU,
   at every fourth frame. Run it at below-normal priority on a shared PC.
 - Write the paths in `--session` of `review` with a drive letter on
@@ -289,6 +298,7 @@ video seek that keeps the first frame, the cone detector and the paint rule on d
 images, the nose registration, the clustering of close cones, the shape,
 side and role rules, the fit on a synthetic drive with a known pitch, yaw or
 height error, the pose correction on synthetic laps with a GPS jump, the
+alignment of a session that is 5 m off and the refusal of a weak match, the
 YAML and the review page, and a review applied without `review.py` or
 Pillow. `review` and `review_test` are Linux-only under Bazel, because Pillow
 does not load from Bazel's runfiles on Windows. `build --review` needs

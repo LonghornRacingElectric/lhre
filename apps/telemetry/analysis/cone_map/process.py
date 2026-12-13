@@ -1,6 +1,6 @@
 """Find cones in one GoPro clip and put each sighting on the ground.
 
-    python -m cone_map.process GX010162.MP4 --gopro work/gopro.npz --export day93.csv --sync work/sync.json \\
+    py cone_map.process GX010162.MP4 --gopro work/gopro.npz --export day93.csv --sync work/sync.json \\
         --window 117 262 --origin 30.1391189 -97.6345131 --out work/GX010162.det.npz
 
 The command decodes every few frames of the window at half size, finds the
@@ -8,6 +8,7 @@ orange blobs, turns each blob back by IORI into the car-fixed view, moves it
 by the nose's shift from a parked frame (register.py), and projects its base
 onto the ground. It writes the sightings, the car's track
 and its heading to one .npz file. See README.md.
+`py` runs Python with -I (overlay_video/README.md, "Pipeline").
 """
 
 import argparse

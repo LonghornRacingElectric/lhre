@@ -38,6 +38,58 @@ class ApplyReviewTest(unittest.TestCase):
         self.assertNotIn("pointer_of", out[0])
 
 
+def layout(count=80, seed=0, min_sep_m=1.3):
+    """Random cones in a 40 m x 25 m lot, at least min_sep_m apart."""
+    rng = np.random.default_rng(seed)
+    pts = []
+    while len(pts) < count:
+        p = rng.uniform((0, 0), (40, 25))
+        if all(np.hypot(*(p - q)) >= min_sep_m for q in pts):
+            pts.append(p)
+    return np.array(pts)
+
+
+def session(cones, gps, seed=1, per_cone=6):
+    """Sightings of each cone (6 each, 3 cm noise) as build.measure gives them, for align_sessions."""
+    rng = np.random.default_rng(seed)
+    xy = np.repeat(cones, per_cone, axis=0) + rng.normal(0, 0.03, (len(cones) * per_cone, 2))
+    m = {"e": xy[:, 0], "n": xy[:, 1], "height_m": np.full(len(xy), 0.3), "ant_e": xy[:, 0] - 5, "ant_n": xy[:, 1]}
+    return {"m": m, "w": np.ones(len(xy)), "gps": gps, "shift": (0.0, 0.0)}
+
+
+class AlignTest(unittest.TestCase):
+    def test_shift_to_finds_an_offset_of_several_metres(self):
+        # Cones stand 1.3 m or more apart. From 5 m off, nearest neighbours alone lock onto the wrong cones.
+        ref = layout()
+        moved = ref[10:] + (5.0, -2.0)
+        de, dn, matched = build.shift_to(ref[:, 0], ref[:, 1], moved[:, 0], moved[:, 1])
+        self.assertAlmostEqual(de, -5.0, delta=0.01)
+        self.assertAlmostEqual(dn, 2.0, delta=0.01)
+        self.assertEqual(matched, 70)
+        # No offset: the result stays where nearest neighbours put it.
+        self.assertEqual(build.shift_to(ref[:, 0], ref[:, 1], ref[:, 0], ref[:, 1]), (0.0, 0.0, 80))
+
+    def test_a_gopro_session_is_moved_onto_the_car_gps_cones(self):
+        ref = layout()
+        per = {"car": session(ref, "car"), "gopro": session(ref[5:] + (4.0, 3.0), "gopro", seed=2)}
+        build.align_sessions(per, log=lambda *a: None)
+        de, dn = per["gopro"]["shift"]
+        self.assertAlmostEqual(de, -4.0, delta=0.05)
+        self.assertAlmostEqual(dn, -3.0, delta=0.05)
+        self.assertAlmostEqual(float(np.median(per["gopro"]["m"]["e"])), float(np.median(np.repeat(ref[5:, 0], 6))),
+                               delta=0.05)
+        self.assertEqual(per["car"]["shift"], (0.0, 0.0))
+
+    def test_a_session_that_matches_too_few_cones_is_refused(self):
+        ref = layout()
+        other = layout(seed=7)                                  # another cone layout: few cones match by chance
+        per = {"car": session(ref, "car"), "gopro": session(other, "gopro", seed=2)}
+        with self.assertRaises(ValueError) as e:
+            build.align_sessions(per, log=lambda *a: None)
+        self.assertIn("gopro: only", str(e.exception))
+        self.assertEqual(per["gopro"]["shift"], (0.0, 0.0))
+
+
 class OriginTest(unittest.TestCase):
     def test_a_session_with_another_origin_is_refused(self):
         geo = {"origin_lat_deg": 30.1391189, "origin_lon_deg": -97.6345131}

@@ -1,12 +1,13 @@
 """Join the sightings of all clips into one cone map: fit, align, cluster, classify and write the course YAML.
 
-    python -m cone_map.build --session d93=work/GX010162.det.npz --session d99=work/GX010169.det.npz:gopro \\
+    py cone_map.build --session d93=work/GX010162.det.npz --session d99=work/GX010169.det.npz:gopro \\
         --old-course cota_lot_e_2026_12_08.yaml --out out/
 
 The command writes cones.json (every cone with its statistics), the course
 YAML, sessions.json (the fitted camera numbers and alignments) and
 sightings.npz (every sighting on the ground, for plots and the review page).
-See README.md.
+See README.md. `py` runs Python with -I (overlay_video/README.md,
+"Pipeline").
 """
 
 import argparse
@@ -29,6 +30,7 @@ PEAK_MIN = 3.0               # weighted sightings under a cone, at least
 PEAK_SIGMA_M = 0.2
 PEAK_SEP_M = 0.8             # closer peaks are one cone: real cones stood farther apart, pointers aside
 ASSIGN_M = 0.8
+MIN_MATCHED = 1 / 3            # of a moved session's cones. On 12/08/2026 the GoPro-GPS session matched 153 of 348
 
 
 def load_session(path, gps="car"):
@@ -76,18 +78,74 @@ def measure(camera, sight, track, params):
             "low_de": we - foot_e, "low_dn": wn - foot_n, "ant_e": car_pose[0], "ant_n": car_pose[1]}
 
 
+def coarse_shifts(ref_e, ref_n, e, n, reach_m=8.0, cell_m=0.25, count=5):
+    """Up to `count` translations within +/- reach_m that put the most cones of (e, n) on reference cones.
+
+    Each pair of a cone and a reference cone votes for the difference between them. The 0.5 m squares with the
+    most votes win, best first. Returns [] when no pair is within reach_m.
+    """
+    de = (ref_e[None] - e[:, None]).ravel()
+    dn = (ref_n[None] - n[:, None]).ravel()
+    ok = (np.abs(de) < reach_m) & (np.abs(dn) < reach_m)
+    if not ok.any():
+        return []
+    edges = np.arange(-reach_m, reach_m + cell_m / 2, cell_m)
+    h, _, _ = np.histogram2d(de[ok], dn[ok], bins=(edges, edges))
+    h2 = h[:-1, :-1] + h[1:, :-1] + h[:-1, 1:] + h[1:, 1:]        # 2 x 2 cells: a peak on an edge is not split
+    top = np.argsort(h2, axis=None)[::-1][:count]
+    return [(float(edges[i + 1]), float(edges[j + 1])) for i, j in zip(*np.unravel_index(top, h2.shape), strict=True)]
+
+
 def shift_to(ref_e, ref_n, e, n, radius=(3.0, 2.0, 1.0, 0.7, 0.5)):
-    """The translation that moves cone set (e, n) onto the reference cones: nearest neighbours, median, repeated."""
-    de = dn = 0.0
-    for r in radius:
-        d = np.hypot((e + de)[:, None] - ref_e[None], (n + dn)[:, None] - ref_n[None])
-        k = np.argmin(d, axis=1)
-        ok = d[np.arange(len(e)), k] < r
-        if ok.sum() < 5:
-            break
-        de += float(np.median(ref_e[k[ok]] - (e + de)[ok]))
-        dn += float(np.median(ref_n[k[ok]] - (n + dn)[ok]))
-    return de, dn, int(ok.sum())
+    """The translation that moves cone set (e, n) onto the reference cones, and the number of cones that match.
+
+    Nearest-neighbour medians, repeated with a smaller radius. The cones are 1 m to 2 m apart, so from a start
+    more than about 1 m off the nearest neighbours are the wrong cones. The steps start from no shift and from
+    each of coarse_shifts, and the result with the most matched cones wins.
+    """
+    best = None
+    for de, dn in [(0.0, 0.0), *coarse_shifts(ref_e, ref_n, e, n)]:
+        ok = np.zeros(len(e), bool)
+        for r in radius:
+            d = np.hypot((e + de)[:, None] - ref_e[None], (n + dn)[:, None] - ref_n[None])
+            k = np.argmin(d, axis=1)
+            ok = d[np.arange(len(e)), k] < r
+            if ok.sum() < 5:
+                break
+            de += float(np.median(ref_e[k[ok]] - (e + de)[ok]))
+            dn += float(np.median(ref_n[k[ok]] - (n + dn)[ok]))
+        if best is None or ok.sum() > best[2]:
+            best = (de, dn, int(ok.sum()))
+    return best
+
+
+def align_sessions(per, log=print):
+    """Move the sessions without car GPS onto the cones of the sessions with it. Changes `per` in place.
+
+    Refuses a session that would move but matches fewer than MIN_MATCHED of its cones: a weak match gives a
+    wrong shift, and then each cone of that session is in the map twice.
+    """
+    good = [k for k, s in per.items() if s["gps"] == "car"]
+    if not good:
+        return
+    ref = {k: np.concatenate([per[g]["m"][k] for g in good]) for k in ("e", "n", "height_m")}
+    re_, rn_ = session_cones(ref, np.concatenate([per[g]["w"] for g in good]))
+    for name, s in per.items():
+        pe, pn = session_cones(s["m"], s["w"])
+        de, dn, matched = shift_to(re_, rn_, pe, pn)
+        s["offset_to_reference"] = (de, dn, matched)
+        if s["gps"] == "car":
+            log(f"{name}: {de:+.2f} m east, {dn:+.2f} m north from the joint car-GPS cones ({matched} cones)")
+            continue
+        need = max(5, math.ceil(MIN_MATCHED * len(pe)))
+        if matched < need:
+            raise ValueError(f"{name}: only {matched} of its {len(pe)} cones match the car-GPS cones (need {need}), "
+                             "so it cannot be moved onto them. Check its sync and the --gopro-lag-s of cone_map.process")
+        s["shift"] = (de, dn)
+        for k, v in (("e", de), ("n", dn), ("ant_e", de), ("ant_n", dn)):
+            s["m"][k] = s["m"][k] + v
+        log(f"{name}: moved by {de:+.2f} m east, {dn:+.2f} m north onto the car-GPS sessions "
+            f"({matched} of {len(pe)} cones)")
 
 
 def session_cones(m, w):
@@ -152,23 +210,7 @@ def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
                      "shift": (0.0, 0.0)}
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump(cache, f, indent=1)
-    # Align the sessions without good GPS onto the cones of the sessions with it.
-    good = [k for k, s in per.items() if s["gps"] == "car"]
-    if good:
-        ref = {k: np.concatenate([per[g]["m"][k] for g in good]) for k in ("e", "n", "height_m")}
-        rw = np.concatenate([per[g]["w"] for g in good])
-        re_, rn_ = session_cones(ref, rw)
-        for name, s in per.items():
-            pe, pn = session_cones(s["m"], s["w"])
-            de, dn, matched = shift_to(re_, rn_, pe, pn)
-            s["offset_to_reference"] = (de, dn, matched)
-            if s["gps"] != "car":
-                s["shift"] = (de, dn)
-                for k, v in (("e", de), ("n", dn), ("ant_e", de), ("ant_n", dn)):
-                    s["m"][k] = s["m"][k] + v
-                log(f"{name}: moved by {de:+.2f} m east, {dn:+.2f} m north onto the car-GPS sessions ({matched} cones)")
-            else:
-                log(f"{name}: {de:+.2f} m east, {dn:+.2f} m north from the joint car-GPS cones ({matched} cones)")
+    align_sessions(per, log)
     names = list(per)
     allm = {k: np.concatenate([per[s]["m"][k] for s in names]) for k in per[names[0]]["m"]}
     w = np.concatenate([per[s]["w"] for s in names])

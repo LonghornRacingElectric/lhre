@@ -1,12 +1,13 @@
 """A review page for the cone map: one video frame per cone with every cone drawn on it, and a form to fix each cone.
 
-    python -m cone_map.review --build out/ --session d93=GX010162.MP4,work/GX010162.det.npz,work/gopro.npz ... \\
+    py cone_map.review --build out/ --session d93=GX010162.MP4,work/GX010162.det.npz,work/gopro.npz ... \\
         --out out/review
 
 The page is index.html with one JPEG per cone. It needs no server. The
 reviewer confirms or changes each cone's type, side, role and pointer, then
-saves the answers as review.json. python -m cone_map.build --review
-review.json applies them. See README.md.
+saves the answers as review.json. py cone_map.build --review
+review.json applies them. See README.md. `py` runs Python with -I
+(overlay_video/README.md, "Pipeline").
 """
 
 import argparse
