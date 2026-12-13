@@ -2,6 +2,7 @@
 
 import copy
 import os
+import tempfile
 import unittest
 
 from overlay_video import config
@@ -62,6 +63,28 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(config.ConfigError) as e:
                 config.check(c)
             self.assertIn(message, str(e.exception))
+
+    def test_an_output_may_not_be_the_source_video(self):
+        # A failed render deletes its master, so this would delete the clip.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            clip = os.path.join(d, "clip.mp4")
+            with open(clip, "wb") as f:
+                f.write(b"video")
+            link = os.path.join(d, "link.mp4")
+            os.link(clip, link)
+            for out in ("clip.mp4", "./sub/../clip.mp4", "link.mp4"):
+                c = copy.deepcopy(minimal())
+                c["outputs"] = {"full": {"path": out}}
+                with self.assertRaises(config.ConfigError, msg=out) as e:
+                    config.check(c, base=d)
+                self.assertIn("source video", str(e.exception))
+            c = copy.deepcopy(minimal())
+            c["outputs"] = {"full": {"path": "out/full.mp4"}, "small": {"path": "out/full.mp4"}}
+            with self.assertRaises(config.ConfigError):
+                config.check(c, base=d)
+            c = copy.deepcopy(minimal())
+            c["outputs"] = {"full": {"path": "out/full.mp4"}, "small": {"path": "out/small.mp4"}}
+            config.check(c, base=d)
 
 
 if __name__ == "__main__":
