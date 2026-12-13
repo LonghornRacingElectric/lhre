@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -81,6 +82,24 @@ class SyncTest(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(process.read_sync(path, allow_failed=True), (100.0, -1.0))
             self.assertIn("warning", err.getvalue())
+
+    def test_a_failed_sync_with_no_clip_time_stops_with_a_message(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            path = os.path.join(d, "sync.json")
+            with open(path, "w") as f:
+                json.dump({"ok": False, "error": "the sync did not finish", "checks": {}}, f)
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+                process.read_sync(path, allow_failed=True)
+            self.assertIn("no clip time", str(e.exception))
+
+
+class ArgsTest(unittest.TestCase):
+    def test_every_fourth_frame_by_default(self):
+        # PEAK_MIN counts sightings, so the default must be the step of the 12/08/2026 result.
+        with mock.patch.object(process, "run") as run:
+            process.main(["clip.MP4", "--gopro", "g.npz", "--export", "day.csv", "--sync", "sync.json",
+                          "--window", "0", "10", "--origin", "30.1", "-97.6", "--out", "x.det.npz"])
+        self.assertEqual(run.call_args[0][0].step, 4)
 
 
 if __name__ == "__main__":

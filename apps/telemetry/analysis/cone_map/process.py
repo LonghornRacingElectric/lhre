@@ -193,6 +193,8 @@ def read_sync(path, allow_failed=False):
         print(f"warning: {e}. Used anyway (--allow-failed-sync).", file=sys.stderr)
     with open(path, encoding="utf-8") as f:
         sync = json.load(f)
+    if "clip_t0_logger_s" not in sync:
+        raise SystemExit(f"{path}: the sync found no clip time, so --allow-failed-sync cannot use it")
     return float(sync["clip_t0_logger_s"]), float(sync.get("yaw_sign", 1.0))
 
 
@@ -254,7 +256,7 @@ def main(argv=None):
     p.add_argument("--origin", nargs=2, type=float, required=True, metavar=("LAT", "LON"),
                    help="the ground origin. Use the course origin, so that all clips share one frame")
     p.add_argument("--out", required=True)
-    p.add_argument("--step", type=int, default=3, help="use every step-th frame")
+    p.add_argument("--step", type=int, default=4, help="use every step-th frame (the 12/08/2026 result used 4)")
     p.add_argument("--gps", choices=("car", "gopro"), default="car",
                    help="car: the telemetry GPS. gopro: GPS5, for a day when the car's GPS was poor")
     p.add_argument("--gopro-lag-s", type=float, default=0.15, help="GPS5 position lag, for --gps gopro")

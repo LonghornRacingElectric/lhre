@@ -57,6 +57,47 @@ def session(cones, gps, seed=1, per_cone=6):
     return {"m": m, "w": np.ones(len(xy)), "gps": gps, "shift": (0.0, 0.0)}
 
 
+class ReviewShapeTest(unittest.TestCase):
+    def test_the_role_follows_the_reviewed_shape(self):
+        tipped = {"id": 0, "e": 10.0, "n": 0.0, "shape": "tipped", "side": 1, "passes": 3}
+        answer = {"0": {"type": "standing", "side": "left", "role": "slalom", "pointer_rel": "none", "checked": True}}
+        out = build.apply_review([tipped], answer)
+        self.assertEqual((out[0]["shape"], out[0]["role"], out[0]["review"]), ("standing", "slalom", "fixed"))
+        standing = {"id": 0, "e": 10.0, "n": 0.0, "shape": "standing", "side": 1, "role": "boundary", "passes": 3}
+        answer = {"0": {"type": "tipped", "side": "left", "role": "boundary", "pointer_rel": "none", "checked": True}}
+        out = build.apply_review([standing], answer)
+        self.assertEqual(out[0]["shape"], "tipped")
+        self.assertNotIn("role", out[0])
+
+    def test_a_pointer_made_standing_loses_its_direction_and_its_tipped_cone(self):
+        pointer = {"id": 0, "e": 10.0, "n": 0.0, "shape": "pointer", "side": 1, "role": "boundary", "passes": 3,
+                   "pointer_dir": 1.0, "pointer_source": "separate tipped cone",
+                   "review_frame": {"lens_e": 0.0, "lens_n": 0.0}}
+        tipped = {"id": 1, "e": 10.3, "n": 0.0, "shape": "tipped", "side": 1, "passes": 3, "pointer_of": 0,
+                  "pointer_dir": 1.0}
+        # The page leaves the pointer radio on its default.
+        answer = {"0": {"type": "standing", "side": "left", "role": "boundary", "pointer_rel": "left",
+                        "checked": True}}
+        out = build.apply_review([pointer, tipped], answer)
+        self.assertNotIn("pointer_dir", out[0])
+        self.assertNotIn("pointer_source", out[0])
+        self.assertNotIn("pointer_of", out[1])
+        self.assertNotIn("pointer_dir", out[1])
+        # A confirmed pair keeps both directions and the link.
+        answer = {"0": {"type": "pointer", "side": "left", "role": "boundary", "pointer_rel": "none",
+                        "checked": True},
+                  "1": {"type": "tipped", "side": "left", "role": "single", "pointer_rel": "none", "checked": True}}
+        out = build.apply_review([pointer, tipped], answer)
+        self.assertEqual(out[0]["pointer_dir"], 1.0)
+        self.assertEqual((out[1]["pointer_of"], out[1]["pointer_dir"]), (0, 1.0))
+        # A tipped cone made standing points at nothing.
+        answer = {"1": {"type": "standing", "side": "left", "role": "boundary", "pointer_rel": "none",
+                        "checked": True}}
+        out = build.apply_review([pointer, tipped], answer)
+        self.assertNotIn("pointer_of", out[1])
+        self.assertNotIn("pointer_dir", out[1])
+
+
 class AlignTest(unittest.TestCase):
     def test_shift_to_finds_an_offset_of_several_metres(self):
         # Cones stand 1.3 m or more apart. From 5 m off, nearest neighbours alone lock onto the wrong cones.

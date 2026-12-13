@@ -387,25 +387,34 @@ def apply_review(cones, review):
         side = {"left": 1, "right": -1, "none": 0}.get(r.get("side"), c["side"])
         changed |= side != c["side"]
         c["side"] = side
-        # A tipped cone has no role. The page still sends its default role, which is not an answer.
-        if r.get("role") and c.get("role") is not None and r["role"] != c["role"]:
+        # A tipped cone has no role. The page still sends its default role for one, which is not an answer.
+        if c["shape"] == "tipped":
+            changed |= c.pop("role", None) is not None
+        elif r.get("role") and r["role"] != c.get("role"):
             c["role"], changed = r["role"], True
+        # Only a pointer takes a direction from the page. A tipped cone keeps the direction to its standing
+        # cone. A standing cone has no direction, and only a tipped cone points at another cone.
         rel = r.get("pointer_rel")
-        if rel and rel != "none" and c.get("review_frame"):
-            f = c["review_frame"]
-            c["pointer_dir"] = classify.relative_to_world(rel, c["e"], c["n"], f["lens_e"], f["lens_n"])
-            c["pointer_source"] = "review"
-        elif rel == "none" and c["shape"] != "pointer":
+        if c["shape"] == "pointer":
+            if rel and rel != "none" and c.get("review_frame"):
+                f = c["review_frame"]
+                c["pointer_dir"] = classify.relative_to_world(rel, c["e"], c["n"], f["lens_e"], f["lens_n"])
+                c["pointer_source"] = "review"
+        elif c["shape"] != "tipped" or c.get("pointer_of") is None:
             c.pop("pointer_dir", None)
+            c.pop("pointer_source", None)
+        if c["shape"] != "tipped":
+            c.pop("pointer_of", None)
         c["review"] = ("fixed" if changed else "confirmed") if r.get("checked") else "unreviewed"
         if r.get("note"):
             c["review_note"] = r["note"]
         out.append(c)
-    # A tipped cone whose standing cone was "not a cone" points at nothing.
-    kept = {c["id"] for c in out}
+    # A tipped cone whose standing cone was "not a cone", or is no longer a pointer, points at nothing.
+    kept = {c["id"]: c for c in out}
     for i, c in enumerate(out):
-        if c.get("pointer_of") is not None and c["pointer_of"] not in kept:
-            out[i] = {k: v for k, v in c.items() if k != "pointer_of"}
+        j = c.get("pointer_of")
+        if j is not None and (j not in kept or kept[j]["shape"] != "pointer"):
+            out[i] = {k: v for k, v in c.items() if k not in ("pointer_of", "pointer_dir", "pointer_source")}
     return out
 
 

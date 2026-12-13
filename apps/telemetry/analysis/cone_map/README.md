@@ -220,8 +220,16 @@ a real cone. A white ring marks the cone of the card.
 A rebuild renumbers the cones. So `cones.json`, the page and `review.json`
 carry a `build_id`, made from the cone ids and positions. `build --review`
 refuses a `review.json` of another build. A `review.json` from an older page
-has no `build_id`, and `build` only warns. A tipped cone keeps no role, and a
-tipped cone whose standing cone was "not a cone" loses its `pointer_of`.
+has no `build_id`, and `build` only warns. The answers follow the reviewed
+type:
+
+- A tipped cone keeps no role. A cone that becomes standing or a pointer
+  takes the role from the page.
+- Only a pointer takes a direction from the page. A standing cone keeps no
+  direction.
+- A tipped cone keeps its `pointer_of` and its direction only while its
+  standing cone is still a pointer. If that cone is "not a cone" or is no
+  longer a pointer, or the tipped cone becomes standing, it loses both.
 
 ## Course YAML
 
@@ -299,6 +307,8 @@ images, the nose registration, the clustering of close cones, the shape,
 side and role rules, the fit on a synthetic drive with a known pitch, yaw or
 height error, the pose correction on synthetic laps with a GPS jump, the
 alignment of a session that is 5 m off and the refusal of a weak match, the
+review answers when the type changes, a failed sync with no clip time, the
+default frame step, the
 YAML and the review page, and a review applied without `review.py` or
 Pillow. `review` and `review_test` are Linux-only under Bazel, because Pillow
 does not load from Bazel's runfiles on Windows. `build --review` needs
