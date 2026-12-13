@@ -264,7 +264,7 @@ jobs:
       # them on this runner only.
       - name: Configure Bazel
         env:
-          BUILDBUDDY_API_KEY: ""  # TEMPORARY: test the no-key path. Revert before merge.
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
         run: |
           : > .bazelrc.user
           if [ "$RUNNER_OS" = Windows ]; then
