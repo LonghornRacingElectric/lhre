@@ -1,6 +1,12 @@
-# Review requests are routed by path. Teams need write access on the repo
-# for GitHub to honor these entries.
-/autonomy/  @LonghornRacingElectric/autonomous
+# GitHub requests reviews by path. The last matching line wins, and it replaces
+# the owners of the earlier lines. Put a general path above its exceptions.
+# One owner from the matching line must approve the PR. Teams need write access
+# on the repo, or GitHub ignores the line.
+# A path with no line here has no owner. Firmware (boards/, drivers/, lib/) has
+# none for now.
+
+# --- Areas ---
+/autonomy/   @LonghornRacingElectric/autonomous
 /simulation/ @LonghornRacingElectric/vehicle-modeling
 /vehicle/    @LonghornRacingElectric/vehicle-modeling
 # Autonomy's numbers and the loader that autonomy builds on. Both teams own
@@ -8,9 +14,32 @@
 /vehicle/autonomy.yml @LonghornRacingElectric/autonomous @LonghornRacingElectric/vehicle-modeling
 /vehicle/loader/      @LonghornRacingElectric/autonomous @LonghornRacingElectric/vehicle-modeling
 
-# The CI gates and the testing contract. A change here changes what a green
-# PR means, so a ci-owners member reviews it even when everything passes.
-# A team instead of names keeps the list short and the review off one person.
+# --- Telemetry ---
+# The telemetry team owns the stack, the viewer and the code on the car.
+/apps/telemetry/ @LonghornRacingElectric/telemetry
+/apps/BEVO/      @LonghornRacingElectric/telemetry
+
+# Trackside Live: the live drive-day page. The telemetry team and the LAPDOG
+# owners both work on it, so either can approve. The API routes it calls are
+# shared with other pages, so they stay with the telemetry team.
+/apps/telemetry/analysis/database/viewer_tool/src/app/trackside-live/   @LonghornRacingElectric/telemetry @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/components/trackside/ @LonghornRacingElectric/telemetry @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/lib/trackside/        @LonghornRacingElectric/telemetry @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/tests/trackside/          @LonghornRacingElectric/telemetry @PPilot2 @bss2869
+
+# LAPDOG (Trackside Retro): the drive-day viewer, its API route and the local
+# video helper.
+/apps/telemetry/analysis/database/viewer_tool/src/app/trackside-retro/  @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/app/api/driveday/     @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/components/driveday/  @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/src/lib/driveday/         @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/tests/driveday/           @PPilot2 @bss2869
+/apps/telemetry/analysis/database/viewer_tool/tools/video-helper*       @PPilot2 @bss2869
+
+# --- CI gates and the testing contract ---
+# A change here changes what a green PR means, so a ci-owners member reviews it
+# even when everything passes. A team instead of names keeps the list short and
+# the review off one person.
 # AGENTS.md is not on this list. It changes often for reasons that are not CI,
 # and docs/testing.md holds the full testing contract.
 /.github/CODEOWNERS                         @LonghornRacingElectric/ci-owners
@@ -22,20 +51,3 @@
 /tools/coverage/                            @LonghornRacingElectric/ci-owners
 /docs/testing.md                            @LonghornRacingElectric/ci-owners
 /docs/architecture/017-tests-gate-merges.md @LonghornRacingElectric/ci-owners
-
-# LAPDOG (Trackside Retro): the drive-day viewer, its API route and the local
-# video helper.
-/apps/telemetry/analysis/database/viewer_tool/src/app/trackside-retro/  @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/src/app/api/driveday/     @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/src/components/driveday/  @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/src/lib/driveday/         @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/tests/driveday/           @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/tools/video-helper*       @PPilot2 @bss2869
-
-# Trackside Live: the live drive-day page, its components, client helpers and
-# tests. The API routes it calls are shared with other pages, so they stay
-# unowned here.
-/apps/telemetry/analysis/database/viewer_tool/src/app/trackside-live/   @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/src/components/trackside/ @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/src/lib/trackside/        @PPilot2 @bss2869
-/apps/telemetry/analysis/database/viewer_tool/tests/trackside/          @PPilot2 @bss2869

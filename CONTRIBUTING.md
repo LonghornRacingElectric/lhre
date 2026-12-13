@@ -39,8 +39,11 @@ everywhere.
   review is required). `vehicle/` belongs to
   `@LonghornRacingElectric/vehicle-modeling`. Either that team or
   `autonomous` can approve `vehicle/autonomy.yml` and `vehicle/loader/`.
-  The CI gates and the testing contract (workflows, lint and coverage
-  tooling, `.bazelrc`, `docs/testing.md`) are owned by
+  `@LonghornRacingElectric/telemetry` owns `apps/telemetry/` and
+  `apps/BEVO/`. LAPDOG (Trackside Retro) has its own owners, and they
+  share Trackside Live with the telemetry team. The CI gates and the
+  testing contract (workflows, lint and coverage tooling, `.bazelrc`,
+  `docs/testing.md`) are owned by
   `@LonghornRacingElectric/ci-owners`. Paths without an owner can be
   approved by anyone with write access.
 - GitHub requests code owners from the PR's diff at the time of the
