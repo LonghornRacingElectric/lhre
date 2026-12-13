@@ -134,7 +134,7 @@ every config.
 | Plain carbon | `plain_carbon.pc` | Plain carbon | Off | Livery build |
 | Unveiling | `unveiling.pc` | Competition livery | On | Livery build |
 | Realistic (team CFD aero, road grip) | `realistic.pc` | As the default | Off | Team CFD aero balance, tire grip scale 62.3%, damper scale 119.5% |
-| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 50%, damper scale 100% |
+| Drive day 12/08 | `drive_day_1208.pc` | As the default | Off | The team's GoPro, aero 25% to team CFD, tire grip scale 45%, damper scale 100% |
 
 The generator writes the default, Quick test, Realistic and Drive day
 12/08. The livery build writes Plain carbon and Unveiling. Only Drive day 12/08 has the GoPro. The comp photos have none,
@@ -183,8 +183,8 @@ design pose. Only the split between the axles differs:
   way from the `vehicle.yml` part to the CFD part. The lift of each force
   node is 75% of its `vehicle.yml` lift and 25% of its CFD lift. That
   puts 10.4% of the downforce on the front axle. The replay of the 12/08
-  drive matched the real car best with this part, on a grip scale of
-  0.5. The Drive day 12/08 config uses it. See
+  drive matched the real car best with this part. The Drive day 12/08
+  config uses it, on a grip scale of 0.45. See
   [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
 
 The team CFD balance changes the car in these checks on BeamNG.tech
@@ -237,7 +237,7 @@ the `vehicle.yml` balance.
 The Drive day 12/08 config is the best match of the replay of the 12/08
 drive (see [Session 93 on 2026-12-08](#session-93-on-2026-12-08)). It
 puts the `lhr_orion_aero_cfd25` part in the Aero Balance slot, sets
-`lhr_grip` to 0.5 and `lhr_damper` to 100%, and adds the team's GoPro.
+`lhr_grip` to 0.45 and `lhr_damper` to 100%, and adds the team's GoPro.
 Use it to drive against the 12/08 video. Do not read the 25% part as the
 car's real aero balance. It probably stands in for something else that
 the model gets wrong: the tire model, the LSD settings, which have no
@@ -424,7 +424,8 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   generator also multiplies the friction by the `.tir`'s `LMUY`, so the
   two stay equal if the file changes.
     - In the game, the tuning menu has a "Tire grip scale" under Wheels,
-      100% by default. It multiplies the tire friction without a rebuild.
+      100% by default, from 40% to 120%. It multiplies the tire friction
+      without a rebuild. The Drive day 12/08 config sets 45%.
     - The Realistic config sets it to 62.3%. That is the
       team's road scale. Abishek Rathnakumar correlated 0.6225 to the
       skidpad lap time, and `simulation/studies/front-ackermann/study.yml`
@@ -1055,9 +1056,11 @@ GPS path in the replay viewer's data, as a median over the windows.
   rear slips as much as the car's, but the model then spins and does
   not slide. With more grip the model spins less, but its rear slips
   half as much as the car's.
-- The Drive day 12/08 config keeps a grip of 0.5. Its rear slip ratio,
+- The Drive day 12/08 config kept a grip of 0.5. Its rear slip ratio,
   0.60, is the nearest to the car's 0.67, and it is in the middle of the
-  trade between spins and slides.
+  trade between spins and slides. Since 2026-12-12 the config uses 0.45,
+  with the rear sliding friction (see
+  [Rear sliding friction](#rear-sliding-friction)).
 
 The balance is a share of the way from the `vehicle.yml` aero part to
 the team CFD part. A test build blended the lift of each force node, so
@@ -5017,6 +5020,71 @@ power-on exits from about a 10 m radius at 6 m/s, with the throttle at
   run. Without it the car spins there.
 - No case reaches the car's 13 slides, and the slides stay smaller.
   The sideslip grows about 6 deg at the car's slides, against 14 deg.
+
+**Drive day grip.** With the rear sliding friction and the rear toe bar
+(see [Rear toe compliance](#rear-toe-compliance)), the Drive day 12/08
+config uses a grip scale of 0.45. It is an estimate of that day's track
+from the replay, not a measurement. Runs `c17_*`, the same windows and
+exits:
+
+| Grip | Spins | Slides over 10 deg, no spin | Peak rear slip | Path gap at 1 / 2 / 3 s (m) | Exit at 30% / 45% / 60% / 100% |
+| --- | ---: | ---: | ---: | --- | --- |
+| Real car | 1 | 13 | 0.72 | - | - |
+| 0.5, before the rear changes | 6 | 5 | 0.60 | 0.69 / 1.66 / 3.57 | grip / spin / spin / spin |
+| 0.43 | 6 | 3 | 0.74 | 0.82 / 1.93 / 3.69 | grip / spin / spin / spin |
+| 0.45 | 1 | 9 | 0.40 | 0.77 / 1.61 / 3.31 | grip / held slide of 31 deg / spin / spin |
+| 0.47 | 1 | 5 | 0.31 | 0.74 / 1.64 / 3.17 | grip / held slide of 15 deg / spin / spin |
+
+- 0.45 gives the fewest spins and the most held slides. Less grip spins
+  more, and more grip slides less. hil and red-mesa give the same counts
+  at 0.45.
+- The path gap at 1 s grows from 0.69 m to 0.77 m, and the gap at 3 s
+  falls from 3.57 m to 3.31 m.
+
+**Checks of the rear changes** on BeamNG.tech, 2026-12-12, against the
+car with the steer stops at 3.0 deg and without the rear changes:
+
+- **Abuse runs** (default config, hil and red-mesa): no run logs an
+  instability. hil passes 6 of 22, against 5. red-mesa passes 5 of 22,
+  against 7. The two runs that red-mesa now fails are the power steps
+  in a corner at 22 m/s. Their first yaw swing falls from 0.105 to
+  0.080 rad/s and the next stays at 0.031 rad/s, so the swing ratio of
+  0.39 is above the 0.3 limit. The yaw ripple falls a little. The highest
+  rear wheel angle falls by up to 1.5 deg, and the front shake does not
+  change by more than 2.6 deg.
+- **BobSim comparison** (default config, raw grip, 15 m/s, hil):
+
+  | Metric | Before | After | BobSim |
+  | --- | ---: | ---: | ---: |
+  | Understeer gradient, steady state (deg/g) | -0.80 | -0.39 | 0.38 |
+  | Sideslip gradient, steady state (deg/g) | -1.46 | -1.07 | 0.53 |
+  | Handwheel gradient, steady state (deg/g) | 28.2 | 30.0 | 17.4 |
+  | Lateral acceleration, steady state maximum (m/s^2) | 9.97 | 9.99 | 9.93 |
+  | Understeer gradient, ramp steer (deg/g) | -0.03 | 0.22 | 0.42 |
+  | Step steer yaw gain (1/s) | 0.89 | 0.87 | 1.70 |
+  | Step steer yaw rise time (s) | 0.068 | 0.067 | 0.053 |
+  | Step steer lateral acceleration overshoot (%) | 39 | 43 | 21 |
+  | 0 to 60 km/h (s) | 1.533 | 1.534 | - |
+
+  The steady state moves toward BobSim: less oversteer. The rear toe bar
+  is the likely cause, because the outer rear wheel toes out less.
+- **Rear-lock braking** (hil, wheel speeds from the drive logger). A
+  straight stop from 15 m/s on the parking brake alone, a straight stop
+  on the foot and parking brakes, and a 10 m/s corner on a 50 deg
+  handwheel with the foot brake or the parking brake at 4 s:
+  - On the raw grip the parking brake does not lock the rear wheels.
+    The straight stops stay within 2.2 deg of heading in both cars.
+    With all four wheels locking, the peak sideslip falls from 7.5 deg
+    to 1.4 deg.
+  - On the Drive day grip the parking brake locks the rear wheels for
+    about half of the stop. At 0.45 the car turns 10.8 deg before it
+    stops, against 1.4 deg for the car before the changes at 0.5. At
+    0.5 with the rear changes it turns 0.6 deg, so the lower grip
+    causes this, not the sliding friction. With all four wheels locked
+    it turns 1.0 deg, against 6.0 deg.
+  - The foot brake in the corner does not spin either car. The parking
+    brake in the corner spins both, with a peak yaw rate of 3.3 rad/s
+    against 4.2 rad/s.
 
 ## Open problems for phase 2
 

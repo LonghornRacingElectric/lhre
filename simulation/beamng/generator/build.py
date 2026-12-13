@@ -153,11 +153,10 @@ CHASSIS = "core"
 # front-ackermann study (simulation/studies/front-ackermann/study.yml) and is unreviewed.
 GRIP_SCALE = 1.0
 ROAD_GRIP_SCALE = 0.623
-# The grip scale of the Drive day 12/08 config. With it, the 12/08 replay matched the car's speed and rear wheelspin
-# best. A sweep from 0.48 to 0.56 on the hub drag car with the steer stops at 2.0 deg kept it: less grip spins more,
-# more grip slides less, and 0.5 is the nearest to the car's rear slip. It is an estimate of that day's track from the
-# replay, not a measurement.
-DRIVE_DAY_1208_GRIP_SCALE = 0.5
+# The grip scale of the Drive day 12/08 config. It is an estimate of that day's track from the 12/08 replay, not a
+# measurement. With the rear tires' sliding friction at 1.4 times their peak, 0.45 gives the fewest spins and the most
+# held slides, and less grip spins more (see the README, "Rear sliding friction").
+DRIVE_DAY_1208_GRIP_SCALE = 0.45
 # The rear tires' sliding friction over their peak friction. The ground's sliding friction is 0.70 against 0.98 static,
 # so past the peak a sliding tire lost up to 12% of its force, and the rear spun where the car held a slide. 1.4 cancels
 # that drop at the rear. It is a deliberate compromise, not a tire measurement (see the README, "Rear sliding

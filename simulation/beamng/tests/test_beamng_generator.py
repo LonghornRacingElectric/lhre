@@ -1092,10 +1092,10 @@ def test_drive_day_1208_config_has_the_25_percent_part_grip_and_its_damper_trim(
     pc = json.loads(model.files[f"{base}/{jbeam_doc.DRIVE_DAY_1208_CONFIG}.pc"])
     assert pc["parts"] == {jbeam_doc.AERO_SLOT: jbeam_doc.AERO_PARTS["cfd25"],
                            jbeam_doc.GOPRO_SLOT: jbeam_doc.GOPRO_PART}
-    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: 0.5,
+    assert pc["vars"] == pytest.approx({jbeam_doc.GRIP_VARIABLE: 0.45,
                                         jbeam_doc.DAMPER_VARIABLE: b.CFD25_DAMPER_SCALE_AIR / b.DAMPER_SCALE_AIR},
                                        abs=1e-4)
-    assert b.DRIVE_DAY_1208_GRIP_SCALE == 0.5
+    assert b.DRIVE_DAY_1208_GRIP_SCALE == 0.45
     var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
     for name, value in pc["vars"].items():
         assert var[name]["min"] <= value <= var[name]["max"]

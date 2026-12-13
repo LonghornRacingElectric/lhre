@@ -267,10 +267,10 @@ FRONT_ARB_VARIABLE = "$lhr_arb_front"
 
 def _variables():
     return [["name", "type", "unit", "category", "default", "min", "max", "title", "description"],
-            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.5, 1.2, "Tire grip scale",
+            [GRIP_VARIABLE, "range", "", "Wheels", 1.0, 0.4, 1.2, "Tire grip scale",
              f"Scale on the tire friction. 100% is the raw TTC fit, the grip of the BobSim comparison. "
              f"{b.ROAD_GRIP_SCALE * 100:g}% is the team's road scale, which is unreviewed.",
-             {"minDis": 50, "maxDis": 120, "stepDis": 0.1}],
+             {"minDis": 40, "maxDis": 120, "stepDis": 0.1}],
             [FRONT_ARB_VARIABLE, "range", "", "Suspension", b.FRONT_ARB_SCALE, 1.0, 3.0, "Front anti-roll bar scale",
              "Scale on the front anti-roll bar's rate. 100% is the vehicle.yml bar. The bar's damping does not change.",
              {"minDis": 100, "maxDis": 300, "stepDis": 5}],
@@ -447,7 +447,7 @@ GOPRO_GROUP = f"{VEHICLE}_body"
 # whether it slides and catches as the real car did on 12/08.
 REALISTIC_CONFIG = "realistic"
 REALISTIC_CONFIG_NAME = "Realistic (team CFD aero, road grip)"
-# The best match of the 12/08 session 93 replay: the aero part 25% of the way to the team CFD balance, grip 0.5 and the
+# The best match of the 12/08 session 93 replay: the aero part 25% of the way to the team CFD balance, grip 0.45 and the
 # damper trim for that part, with the team's GoPro. The 25% part may stand in for an error elsewhere in the model, not
 # for the real balance. See the README, "Session 93 on 2026-12-08".
 DRIVE_DAY_1208_CONFIG = "drive_day_1208"
@@ -672,7 +672,8 @@ def files(car, doc, derived):
         f"{base}/info_{DRIVE_DAY_1208_CONFIG}.json": json.dumps({
             "Configuration": DRIVE_DAY_1208_CONFIG_NAME, "Config Type": "Factory",
             "Description": "The best match of the 12/08 drive-day replay: aero 25% of the way to the team CFD balance "
-                           "(10% front), a grip scale of 0.5, the damper trim for that balance and the team's GoPro. "
+                           f"(10% front), a grip scale of {b.DRIVE_DAY_1208_GRIP_SCALE:g}, the damper trim for that balance "
+                           "and the team's GoPro. "
                            "The 25% balance may stand in for an error elsewhere in the model, such as the tire or the "
                            "LSD, not for the real aero balance.",
         }, indent=2) + "\n",
