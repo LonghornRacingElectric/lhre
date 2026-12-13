@@ -61,6 +61,15 @@ def handwheel(ex, theta0=steering.ORION_THETA0_DEG):
     return t, steering.column_angle(u.theta, theta0), u.status == "ok"
 
 
+def sync_failures(sync_json):
+    """The checks that failed in a sync JSON from overlay_video.sync. Empty when it passed."""
+    with open(sync_json, encoding="utf-8") as f:
+        res = json.load(f)
+    if res.get("ok", False):
+        return []
+    return [k for k, v in res.get("checks", {}).items() if not v[1]] or ["no ok key"]
+
+
 def clip_signals(export, gopro_npz, sync_json):
     """The signals of one GoPro clip on the telemetry clock: a dict with t, hand (zeroed), ok, v_gps, rpm,
     torque, and yaw(lag), the GoPro yaw rate (rad/s, + = left) at t + lag."""
@@ -263,9 +272,18 @@ def main(argv=None):
     p.add_argument("--boot", type=int, default=0, help="bootstrap the model parameters this many times")
     p.add_argument("--speed", choices=("motor", "gps"), default="motor",
                    help="rear axle speed from the motor rpm (default) or from the GPS speed and the antenna position")
+    p.add_argument("--allow-failed-sync", action="store_true",
+                   help="use a clip whose sync failed a check, with a warning (see README.md)")
     a = p.parse_args(argv)
     if not a.gyro:
         p.error("give at least one --gyro clip")
+    for name, _, _, sync in a.gyro:
+        failed = sync_failures(sync)
+        if failed and not a.allow_failed_sync:
+            p.error(f"{name}: the checks in {sync} failed ({', '.join(failed)}). Run the sync again, "
+                    "or give --allow-failed-sync")
+        if failed:
+            print(f"{name}: warning: the sync checks failed ({', '.join(failed)}). Used anyway.", file=sys.stderr)
     os.makedirs(a.out, exist_ok=True)
     gyro = []
     lags = {}

@@ -306,7 +306,19 @@ The exports come from `overlay_video.export`, the GoPro metadata from
 `overlay_video.gopro` and the sync from `overlay_video.sync` (see the
 [overlay video README](../overlay_video/README.md)). The exports must have
 `motor_speed_rpm` and `motor_torque_nm` for the motor speed route. Add
-`--speed gps` for the GPS speed route. The output is `out/curve.json`: the
+`--speed gps` for the GPS speed route.
+
+The CLI refuses a clip whose sync failed a check, unless you give
+`--allow-failed-sync`. On 12/08/2026 three syncs failed one check each, and
+the result above used them with that option:
+
+- GX010168: the GoPro track was 48.6 m RMS from the car's track (limit
+  3 m). We did not find the cause.
+- GX020169: the GoPro track was 3.43 m RMS from the car's track.
+- GX010170: the yaw correlation was 0.827 (limit 0.85).
+
+On all three the speed correlation was 0.997 or more, and the speed and yaw
+lags agreed within 0.27 s. The output is `out/curve.json`: the
 bins, the fit for both sides and each side, the intervals, the lag and zero
 of each clip, and with motor speed the `k` of each clip and the fit of the
 GPS point (`antenna_fit`).

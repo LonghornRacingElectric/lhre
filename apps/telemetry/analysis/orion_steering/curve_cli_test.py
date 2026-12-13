@@ -1,6 +1,8 @@
 """The steering-curve CLI on a synthetic drive with a known curve: files in a temp dir, no real data."""
 
+import contextlib
 import csv
+import io
 import json
 import math
 import os
@@ -35,7 +37,7 @@ def drive(ahead_m, left_m, seed=0):
     return t, logged, v_ant, r, rpm, torque
 
 
-def run(ahead_m, left_m, *args):
+def run(ahead_m, left_m, *args, sync_ok=True):
     """Write the drive as an export, a GoPro file and a sync file, run the CLI and return its curve.json."""
     t, logged, v_ant, r, rpm, torque = drive(ahead_m, left_m)
     t0 = 1_800_000_000.0
@@ -51,7 +53,8 @@ def run(ahead_m, left_m, *args):
         gyro = np.interp(tg, t, r)[:, None] * up[None] + 0.004 * up  # plus a gyro bias
         np.savez(os.path.join(d, "gopro.npz"), GYRO=gyro, GYRO_t=tg, ACCL=np.tile(9.81 * up, (len(tg), 1)))
         with open(os.path.join(d, "sync.json"), "w") as f:
-            json.dump({"clip_t0_logger_s": t0, "yaw_sign": 1.0}, f)
+            json.dump({"clip_t0_logger_s": t0, "yaw_sign": 1.0, "ok": sync_ok,
+                       "checks": {"gps_track_rms_m": [48.6, sync_ok]}}, f)
         out = os.path.join(d, "out")
         curve_cli.main(["--gyro", f"a={ex},{d}/gopro.npz,{d}/sync.json", "--out", out, *args])
         with open(os.path.join(out, "curve.json")) as f:
@@ -93,6 +96,14 @@ class CurveCliTest(unittest.TestCase):
     def test_gps_speed_with_the_antenna_elsewhere_misses_the_lock(self):
         res = run(1.5, 0.17, "--speed", "gps")
         self.assertGreater(abs(res["gyro"]["model"]["both"]["lock_deg"] - TRUE[2]), 0.5)
+
+    def test_a_failed_sync_needs_the_flag(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
+            run(0.3, 0.05, sync_ok=False)
+        self.assertIn("gps_track_rms_m", err.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assert_true_curve(run(0.3, 0.05, "--allow-failed-sync", sync_ok=False))
+        self.assertIn("warning", err.getvalue())
 
     def test_needs_a_gyro_clip(self):
         with self.assertRaises(SystemExit):
