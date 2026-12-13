@@ -57,9 +57,10 @@ gave a value 0.014 s from an earlier, independent measurement (+/-0.03 s).
 Give `--window` the clip times of the driving.
 
 The tool writes `sync.json` even when a check fails, so that you can read the
-checks. It also writes a failed `sync.json` when it cannot sync at all, for
-example with no GPS time in the clip or a `--window` outside the data. So an
-older `sync.json` at the same path cannot pass for a failed run. The renderer
+checks. It marks `--out` as failed before it starts, and it writes a failed
+`sync.json` when it cannot sync at all, for example with no GPS time in the
+clip, a missing column or a `--window` outside the data. So an older
+`sync.json` at the same path cannot pass for a failed run. The renderer
 refuses a `sync.json` whose checks failed. To render anyway, remove
 `sync_json` from the config and set `clip_t0_logger_s` by hand.
 

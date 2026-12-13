@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -169,6 +170,31 @@ class MainTest(unittest.TestCase):
             with self.assertRaises(sync.SyncFailed) as e:
                 sync.load_sync(out)
             self.assertIn("GPSU", str(e.exception))
+
+
+    def test_any_error_leaves_a_failed_result(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            tel, gp = synthetic_clip()
+            npz, csv_path, out = (os.path.join(d, n) for n in ("gopro.npz", "day.csv", "sync.json"))
+            np.savez(npz, **gp)
+            with open(csv_path, "w") as f:             # no gps_speed_kn, so no speed_mps
+                f.write("time_ms,lat,lon\n")
+                for t, la, lo in zip(tel["t_logger_s"], tel["lat"], tel["lon"], strict=True):
+                    f.write(f"{t * 1000:.0f},{la:.9f},{lo:.9f}\n")
+            for crash in (None, RuntimeError("an error nobody planned for")):
+                with open(out, "w") as f:
+                    json.dump({"clip_t0_logger_s": T0, "ok": True}, f)
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                    stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+                    if crash is None:
+                        self.assertEqual(sync.main([npz, csv_path, "--out", out]), 1)
+                    else:
+                        stack.enter_context(mock.patch.object(sync, "sync", side_effect=crash))
+                        with self.assertRaises(RuntimeError):
+                            sync.main([npz, csv_path, "--out", out])
+                with self.assertRaises(sync.SyncFailed):
+                    sync.load_sync(out)
 
 
 class LoadSyncTest(unittest.TestCase):
