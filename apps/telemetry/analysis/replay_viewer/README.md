@@ -88,10 +88,22 @@ holds the cursor time. The arrow keys step one frame.
 1. The car's path is its GPS fixes (`gps_precise`, 0.28 m sigma and about
    20 fixes per second on day 93) in metres east and north of the car's
    position at the window start.
-2. The car's heading is its GPS course plus its sideslip from
-   `reference.csv`. Sideslip is heading minus course.
-3. The model's path is its game position, turned and moved so that its
-   first sample sits at the car's start position and heading. Without
+2. The car's heading is its gyro heading: the GPS course plus the
+   measured sideslip (`sideslip_gps_deg` in `reference.csv`, or
+   `sideslip_deg` in an older folder). Sideslip is heading minus course.
+   Under 6 m/s the sideslip is unknown. There the integrated yaw rate
+   fills the gap, with its offset taken linearly from the known samples
+   on each side, so the gyro bias does not build up.
+3. The GPS fixes are the path of the GPS antenna, not of the model's ref
+   node. `windows.json` gives the antenna's place from the ref node
+   (`sensors_from_ref_node_m`, see "Sensor positions" in the BeamNG
+   README on the BeamNG branch). The model's path
+   is the path of its antenna point, so the map and the gap compare the
+   same point of the car. An older folder has no antenna, and the model's
+   path is its ref node. `--antenna forward,left` (m) sets another
+   antenna without a new prepare folder.
+4. The model's path is its game position, turned and moved so that its
+   antenna point starts at the car's start position and heading. Without
    `x_m`, `y_m` and `heading_rad`, the builder integrates the forward
    speed, the side speed and the yaw rate. On day 93 the two agree within
    0.14 m at 3 s.
@@ -101,7 +113,7 @@ holds the cursor time. The arrow keys step one frame.
    placement). The builder takes the model path back through that map, so
    the map and the game video show the same thing. Its `path_source` says
    so.
-4. The gap is the distance between the car and the model at the same
+5. The gap is the distance between the car and the model at the same
    window time. `gap_at_s` gives it at 1 s, 2 s and 3 s, and `leaves_1m_s`
    gives the first time it passes 1 m.
 
@@ -176,7 +188,9 @@ Each window file holds:
 
 - **Forward speed is signed.** `speed_mps` in a playback CSV is the forward
   speed. It goes below zero in a spin. The builder takes sideslip as
-  -atan2(vy, vx), so it reaches 180 deg in a spin.
+  -atan2(vy, vx), so it reaches 180 deg in a spin. The model's
+  `speed_mps` in the viewer data is the size of its velocity, with the
+  sign of the forward speed, as the car's speed is a size.
 - **The aligned table path.** `windows.json` holds the absolute path of the
   aligned table on the machine that ran `prepare`. Give `--table` on another
   machine.

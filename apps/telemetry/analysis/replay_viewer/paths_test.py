@@ -22,6 +22,22 @@ class PathsTest(unittest.TestCase):
         k = (t > 1) & (t < 5)
         np.testing.assert_allclose(crs[k], t[k] + math.pi / 2, atol=2e-3)
 
+    def test_offset_point_is_fixed_to_the_car(self):
+        x, y = paths.offset_point([0.0, 1.0], [0.0, 0.0], [0.0, math.pi / 2], -0.1, 0.11)
+        np.testing.assert_allclose(x, [-0.1, 1.0 - 0.11])
+        np.testing.assert_allclose(y, [0.11, -0.1])
+
+    def test_gyro_heading_fills_the_unknown_sideslip_with_the_yaw_rate(self):
+        t = np.linspace(0, 10, 1001)
+        heading = 0.4 + 0.3 * t + 0.2 * np.sin(t)
+        crs = heading - np.radians(5.0)
+        beta = np.where((t > 3) & (t < 6), np.nan, 5.0)      # no sideslip at low speed
+        # The gyro reads 0.02 rad/s low. The known samples on each side of the gap take the bias out.
+        rate = 0.3 + 0.2 * np.cos(t) - 0.02
+        got = paths.gyro_heading(t, rate, t[::10], crs[::10], beta[::10])
+        np.testing.assert_allclose(got, heading[::10], atol=1e-3)
+        np.testing.assert_allclose(paths.gyro_heading(t, rate, t, crs, np.nan * t), crs)
+
     def test_rigid_moves_the_start_to_the_pose(self):
         x, y, h = paths.rigid([5, 6, 7], [5, 5, 5], [0, 0, 0], 1.0, 2.0, math.pi / 2)
         np.testing.assert_allclose(x, [1, 1, 1], atol=1e-12)          # east turned to north

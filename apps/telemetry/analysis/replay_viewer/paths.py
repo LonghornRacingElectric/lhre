@@ -50,6 +50,31 @@ def rigid(x, y, heading, x0, y0, heading0):
     return x0 + c * dx - s * dy, y0 + s * dx + c * dy, heading + turn
 
 
+def offset_point(x, y, heading, forward, left):
+    """A point fixed to the car, forward and left of the path point, in m: the GPS antenna of a ref node path."""
+    x, y, heading = (np.asarray(a, float) for a in (x, y, heading))
+    c, s = np.cos(heading), np.sin(heading)
+    return x + forward * c - left * s, y + forward * s + left * c
+
+
+def gyro_heading(t_rate, yaw_rate, t, course_rad, sideslip_deg):
+    """The car's heading at times t, in rad.
+
+    Where the sideslip is known, the heading is course + sideslip: the gyro heading that the sideslip came from.
+    Where it is unknown (at low speed), the integrated yaw rate fills the gap, with its offset taken linearly from
+    the known samples on each side. So a gyro bias does not build up across the gap. With no known sideslip the
+    heading is the course.
+    """
+    t_rate, yaw_rate, t = (np.asarray(a, float) for a in (t_rate, yaw_rate, t))
+    ok = np.isfinite(yaw_rate)
+    psi = np.interp(t, t_rate[ok], _cumtrapz(yaw_rate[ok], t_rate[ok]))
+    want = np.asarray(course_rad, float) + np.radians(np.asarray(sideslip_deg, float))
+    known = np.isfinite(want)
+    if not known.any():
+        return np.asarray(course_rad, float)
+    return psi + np.interp(t, t[known], (want - psi)[known])
+
+
 def _cumtrapz(v, t):
     return np.r_[0.0, np.cumsum(0.5 * (v[1:] + v[:-1]) * np.diff(t))]
 

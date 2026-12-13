@@ -105,6 +105,30 @@ class BuildTest(unittest.TestCase):
         self.assertAlmostEqual(w["models"][0]["y"][50], 1.0, delta=0.15)     # left of east is north
         self.assertLess(w["models"][0]["sideslip_deg"][10], -2)
 
+    def test_the_model_antenna_starts_on_the_gps_and_the_heading_uses_the_gps_sideslip(self):
+        run = make_drive(self.d)
+        with open(os.path.join(self.d, "windows.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        meta["sensors_from_ref_node_m"] = {"gps": [-0.1, 0.11], "speed": [-0.092, 0.035]}
+        with open(os.path.join(self.d, "windows.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f)
+        # The ref node's sideslip is 5 deg, but the GPS antenna's course is the heading: its sideslip is 0.
+        t = np.arange(0, 30, 0.01)
+        write_csv(os.path.join(self.d, "reference.csv"), {
+            "t_s": t, "speed_mps": 10 + 0 * t, "yaw_rate_radps": 0 * t, "sideslip_deg": 5 + 0 * t,
+            "rear_slip": 0.1 + 0 * t, "sideslip_gps_deg": 0 * t})
+        _, summary, w = self.run_build([("m", run)])
+        m = w["models"][0]
+        self.assertAlmostEqual(w["start_pose"]["heading"], 0.0, places=2)
+        self.assertAlmostEqual(m["x"][0], w["start_pose"]["x"], places=2)
+        self.assertAlmostEqual(m["y"][0], w["start_pose"]["y"], places=2)
+        self.assertIn("GPS antenna -0.1 m forward and 0.11 m left", m["path_source"])
+        self.assertLess(summary["w0010.00"]["m"]["3"], 0.15)
+        self.assertAlmostEqual(w["real"]["sideslip_deg"][30], 5.0)
+        # An antenna from the command line wins over windows.json.
+        _, _, w = self.run_build([("m", run)], antenna=(0.88, 0.17))
+        self.assertIn("GPS antenna 0.88 m forward and 0.17 m left", w["models"][0]["path_source"])
+
     def test_dead_reckoning_without_game_position(self):
         run = make_drive(self.d)
         p = os.path.join(run, "playback-w0010.00.csv")
