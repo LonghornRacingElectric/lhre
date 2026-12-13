@@ -142,7 +142,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -253,7 +253,15 @@ jobs:
       # With a BuildBuddy key, builds use the remote cache (+ executors on
       # Linux) and stream results. Fork PRs don't get secrets, so they fall
       # back to a fully local build (hermetic toolchains make that work
-      # anywhere).
+      # anywhere). Dependabot PRs get no secrets either.
+      # `local` is a `build` config in .bazelrc. A `common --config=local`
+      # line makes `bazel query` and `bazel shutdown` fail, because Bazel
+      # finds no `local` config for those commands.
+      # A local Linux build runs tests in Bazel's Linux sandbox, which needs
+      # unprivileged user namespaces. GitHub's Ubuntu image blocks them with
+      # AppArmor, so Bazel falls back to a sandbox that keeps the network,
+      # and //tools/hermetic:network_off_test fails. The sysctl unblocks
+      # them on this runner only.
       - name: Configure Bazel
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
@@ -265,7 +273,10 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >> .bazelrc.user
           else
-            echo "common --config=local" >> .bazelrc.user
+            echo "build --config=local" >> .bazelrc.user
+            if [ "$RUNNER_OS" = Linux ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -839,7 +850,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -985,7 +996,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -1123,7 +1134,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 

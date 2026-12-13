@@ -303,6 +303,37 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(sum(map(len, labels)), len(left_out))
 
 
+class BazelrcUserTest(unittest.TestCase):
+    """How ci.yml writes .bazelrc.user when a run has no BuildBuddy key.
+
+    Fork and Dependabot PRs get no secrets, so they take this path. A PR from
+    this repo does not, so only these tests catch a break in it before a
+    Dependabot PR goes red."""
+
+    def setUp(self):
+        self.text = ci_yml()
+        self.jobs = jobs(self.text)
+
+    def test_local_config_is_a_build_line(self):
+        # .bazelrc defines `local` only for build and test. `common
+        # --config=local` made `bazel query` and `bazel shutdown` fail with
+        # "Config value 'local' is not defined", so Bazel (Windows) and the
+        # firmware memory summary failed on every Dependabot PR.
+        lines = re.findall(r"^\s*echo \"(\S+) --config=local\"", self.text, re.MULTILINE)
+        self.assertTrue(lines)
+        self.assertEqual(set(lines), {"build"})
+
+    def test_local_linux_build_unblocks_the_sandbox(self):
+        # Without user namespaces, Bazel's Linux sandbox falls back to one that
+        # keeps the network, and //tools/hermetic:network_off_test fails.
+        configure = re.search(
+            r"- name: Configure Bazel\n.*?(?=\n      - )", self.jobs["bazel"], re.DOTALL
+        ).group(0)
+        no_key = configure[configure.index("else") :]
+        self.assertIn('"$RUNNER_OS" = Linux', no_key)
+        self.assertIn("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", no_key)
+
+
 class MainTest(unittest.TestCase):
     def run_main(self, stdin, *args):
         out = io.StringIO()
