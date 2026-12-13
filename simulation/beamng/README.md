@@ -240,8 +240,8 @@ puts the `lhr_orion_aero_cfd25` part in the Aero Balance slot, sets
 `lhr_grip` to 0.45 and `lhr_damper` to 100%, and adds the team's GoPro.
 Use it to drive against the 12/08 video. Do not read the 25% part as the
 car's real aero balance. It probably stands in for something else that
-the model gets wrong: the tire model, the LSD settings, which have no
-measured source, or the open-loop replay method.
+the model gets wrong: the tire model, the LSD lock fractions, which have
+no measured source, or the open-loop replay method.
 
 `CFD25_DAMPER_SCALE_AIR` is the damper trim for the 25% part:
 
@@ -499,6 +499,8 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   `lsdPreload + lsdLockCoef * |T_in|`. So `lsdLockCoef` and
   `lsdRevLockCoef` are half the `vehicle.yml` fractions: 0.175 and 0.075.
   Before this, the lock was twice BobSim's.
+  The 20 N m preload is the last value that the team measured on Orion
+  (Will Schmitt, 2026-12-12). Nobody has measured the lock fractions.
 - **Brakes.** 1500 N m for the four wheels, split by the `vehicle.yml`
   bias of 0.84: 630 N m on each front wheel and 120 N m on each rear.
   `vehicle.yml` gives only the bias. BobSim then takes BobLib's
