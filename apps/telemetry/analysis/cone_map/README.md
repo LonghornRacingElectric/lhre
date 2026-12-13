@@ -59,6 +59,8 @@ PyYAML and Pillow, and with `ffmpeg` on `PATH`. Steps 1 to 3 are the
 | 7. Apply the review | `python -m cone_map.build --review review.json --old-course ... --out out` | The reviewed course YAML |
 
 - Give `--origin` the course origin, so that all clips share one frame.
+  `build` stops on a `.det.npz` whose origin differs from the course
+  georeference.
 - `process` refuses a `sync.json` whose checks failed, unless you give
   `--allow-failed-sync`. Two of the three clips needed it. GX020169's GoPro
   track was 3.43 m RMS from the car's track (limit 3 m). GX010170's yaw
@@ -209,7 +211,8 @@ a real cone. A white ring marks the cone of the card.
 A rebuild renumbers the cones. So `cones.json`, the page and `review.json`
 carry a `build_id`, made from the cone ids and positions. `build --review`
 refuses a `review.json` of another build. A `review.json` from an older page
-has no `build_id`, and `build` only warns.
+has no `build_id`, and `build` only warns. A tipped cone keeps no role, and a
+tipped cone whose standing cone was "not a cone" loses its `pointer_of`.
 
 ## Course YAML
 

@@ -23,6 +23,33 @@ class ApplyReviewTest(unittest.TestCase):
         self.assertEqual(out[0]["shape"], "pointer")
         self.assertAlmostEqual(out[0]["pointer_dir"], -math.pi / 2)
 
+    def test_a_tipped_cone_keeps_no_role_and_stays_confirmed(self):
+        tipped = {"id": 0, "e": 10.0, "n": 0.0, "shape": "tipped", "side": 1, "passes": 3}
+        answer = {"0": {"type": "tipped", "side": "left", "role": "single", "pointer_rel": "none", "checked": True}}
+        out = build.apply_review([tipped], answer)
+        self.assertNotIn("role", out[0])
+        self.assertEqual(out[0]["review"], "confirmed")
+
+    def test_a_pointer_whose_standing_cone_goes_points_at_nothing(self):
+        standing = {"id": 0, "e": 10.0, "n": 0.0, "shape": "pointer", "side": 1, "role": "boundary", "passes": 3}
+        tipped = {"id": 1, "e": 10.3, "n": 0.0, "shape": "tipped", "side": 1, "passes": 3, "pointer_of": 0}
+        out = build.apply_review([standing, tipped], {"0": {"type": "not a cone", "checked": True}})
+        self.assertEqual([c["id"] for c in out], [1])
+        self.assertNotIn("pointer_of", out[0])
+
+
+class OriginTest(unittest.TestCase):
+    def test_a_session_with_another_origin_is_refused(self):
+        geo = {"origin_lat_deg": 30.1391189, "origin_lon_deg": -97.6345131}
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            path = os.path.join(d, "s.det.npz")
+            np.savez(path, origin=np.array([30.1391189, -97.6345131]))
+            build.check_origin(np.load(path), geo, path)
+            np.savez(path, origin=np.array([30.1392, -97.6345131]))
+            with self.assertRaises(ValueError) as e:
+                build.check_origin(np.load(path), geo, path)
+            self.assertIn("--origin 30.1391189 -97.6345131", str(e.exception))
+
 
 class ReviewBuildTest(unittest.TestCase):
     def cones(self):

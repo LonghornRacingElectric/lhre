@@ -109,6 +109,21 @@ def reference_lap(tracks, georef_bearing, gate_x=6.0, half_width=3.0):
     return te, tn
 
 
+def check_origin(raw, geo, path):
+    """Raise ValueError when a .det.npz used another --origin than the course georeference.
+
+    enu_to_course takes east and north from the georeference origin. Another origin would shift every cone of
+    the session by the difference. An older file has no origin, and it is not checked.
+    """
+    if "origin" not in raw.files:
+        return
+    lat, lon = (float(x) for x in raw["origin"])
+    want = (float(geo["origin_lat_deg"]), float(geo["origin_lon_deg"]))
+    if abs(lat - want[0]) > 1e-7 or abs(lon - want[1]) > 1e-7:
+        raise ValueError(f"{path} used --origin {lat} {lon}, but the course origin is {want[0]} {want[1]}. "
+                         f"Run process again with --origin {want[0]} {want[1]}")
+
+
 def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
     with open(old_course, encoding="utf-8") as f:
         old = yaml.safe_load(f)
@@ -120,6 +135,7 @@ def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
     per = {}
     for name, path, gps in sessions:
         sight, track, camera, raw = load_session(path, gps)
+        check_origin(raw, geo, path)
         params = calibrate.Params()
         key = (f"{os.path.abspath(path)}|{os.path.getmtime(path):.0f}|{','.join(calibrate.PARAMS)}|"
                f"fixed {','.join(calibrate.FIXED_IN_BUILD)}|antenna {camera.antenna_xy}")
@@ -329,7 +345,8 @@ def apply_review(cones, review):
         side = {"left": 1, "right": -1, "none": 0}.get(r.get("side"), c["side"])
         changed |= side != c["side"]
         c["side"] = side
-        if r.get("role") and r["role"] != c.get("role"):
+        # A tipped cone has no role. The page still sends its default role, which is not an answer.
+        if r.get("role") and c.get("role") is not None and r["role"] != c["role"]:
             c["role"], changed = r["role"], True
         rel = r.get("pointer_rel")
         if rel and rel != "none" and c.get("review_frame"):
@@ -342,6 +359,11 @@ def apply_review(cones, review):
         if r.get("note"):
             c["review_note"] = r["note"]
         out.append(c)
+    # A tipped cone whose standing cone was "not a cone" points at nothing.
+    kept = {c["id"] for c in out}
+    for i, c in enumerate(out):
+        if c.get("pointer_of") is not None and c["pointer_of"] not in kept:
+            out[i] = {k: v for k, v in c.items() if k != "pointer_of"}
     return out
 
 

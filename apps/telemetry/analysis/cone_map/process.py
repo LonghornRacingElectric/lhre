@@ -40,6 +40,8 @@ MIN_NOSE_SCORE = 0.5
 def gps5_speed(gp, t):
     """GoPro GPS speed (m/s) at clip times t. NaN before GPS lock, where the GoPro logs zero speed."""
     lk = gps5_locked(gp)
+    if not lk.any():                    # no lock in the whole clip: the speed is unknown everywhere
+        return np.full(np.shape(t), np.nan)
     return np.interp(t, gp["GPS5_t"][lk], gp["GPS5"][lk, 3], left=np.nan, right=np.nan)
 
 

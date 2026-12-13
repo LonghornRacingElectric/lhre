@@ -165,7 +165,8 @@ function collect() {{
   return out;
 }}
 function apply(r) {{
-  for (const [id, v] of Object.entries(r)) {{
+  for (const [id, v] of Object.entries(r || {{}})) {{
+    if (!v) continue;
     for (const [n, k] of [["type", "type"], ["side", "side"], ["role", "role"], ["ptr", "pointer_rel"]]) {{
       const x = document.querySelector(`input[name="${{n}}${{id}}"][value="${{v[k]}}"]`); if (x) x.checked = true;
     }}
@@ -190,7 +191,8 @@ for (const c of document.querySelectorAll("svg circle[data-id]")) c.onclick = ()
 document.getElementById("weak").onchange = (e) => {{
   for (const s of document.querySelectorAll("section.cone")) s.hidden = e.target.checked && s.dataset.priority === "4";
 }};
-const saved = localStorage.getItem(KEY); if (saved) apply(JSON.parse(saved));
+try {{ const saved = localStorage.getItem(KEY); if (saved) apply(JSON.parse(saved)); }}
+catch (err) {{ console.warn("ignored the saved review", err); }}     // a broken saved value must not stop the page
 count();
 </script></body></html>
 """

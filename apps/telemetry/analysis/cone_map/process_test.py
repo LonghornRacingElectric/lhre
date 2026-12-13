@@ -44,6 +44,18 @@ class GoProGpsTest(unittest.TestCase):
         self.assertGreater(process.parked_time(gp, 15.0), 20.0)
 
 
+class NoLockTest(unittest.TestCase):
+    def test_a_clip_without_lock_asks_for_up_and_ref_time(self):
+        gp = gopro(locked_from_s=100.0)                  # no GPS lock in the whole clip
+        self.assertTrue(np.isnan(process.gps5_speed(gp, np.array([1.0, 30.0]))).all())
+        with self.assertRaises(ValueError) as e:
+            process.parked_up(gp)
+        self.assertIn("--up", str(e.exception))
+        with self.assertRaises(ValueError) as e:
+            process.parked_time(gp, 20.0)
+        self.assertIn("--ref-time", str(e.exception))
+
+
 class FramesTest(unittest.TestCase):
     def test_the_seek_keeps_the_first_frame(self):
         # Frame n is at n / FPS. The seek must land after frame n0 - 1 and before
