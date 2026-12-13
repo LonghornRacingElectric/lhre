@@ -56,6 +56,19 @@ GoPro track within 3 m RMS (root mean square) of the car's track. On day 93 it
 gave a value 0.014 s from an earlier, independent measurement (+/-0.03 s).
 Give `--window` the clip times of the driving.
 
+The tool writes `sync.json` even when a check fails, so that you can read the
+checks. The renderer refuses a `sync.json` whose checks failed. To render
+anyway, remove `sync_json` from the config and set `clip_t0_logger_s` by hand.
+
+The sync leaves out GPS5 samples from before GPS lock (`GPSF` below 2), and
+the map does too. Before lock, the HERO held its last position with zero
+speed. On 12/08/2026, 4 of 9 clips started with 9 s to 18 s of these samples.
+Where the car's log covers them, they were 1 m to 29 m from the car. Some
+GoPro models may log 0, 0 instead, and the tool leaves those out too.
+
+The sync also records `yaw_sign`, the sign of the GoPro yaw rate. The yaw
+model uses it unless the config sets `steering.yaw_model.sign`.
+
 ## Channels
 
 [`channels.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/overlay_video/channels.py)
@@ -91,7 +104,9 @@ All keys are in the example. The main ones:
 - `inputs`: the export CSV, `gopro.npz`, and `sync_json` or
   `clip_t0_logger_s`.
 - `clock`: `utc_offset_h` and `label`. The clock shows packet time.
-- `steering`: `theta0_deg` (the zero) and the optional `yaw_model`.
+- `steering`: `theta0_deg` (the zero) and the optional `yaw_model`. Set
+  `yaw_model.sign` only if you set `clip_t0_logger_s` by hand and the gyro is
+  flipped. Otherwise the yaw model takes `yaw_sign` from `sync.json`.
 - `outputs`: `full` and `small`. `small` is made from `full`.
 - `panels`: drawn in order. `pos` is the top-left pixel. A negative `x` or
   `y` counts from the right or bottom edge.
@@ -199,9 +214,12 @@ The tests are hermetic and need no video, telemetry or ffmpeg:
 
 - GPMF parsing of a tiny payload that the test builds.
 - The map that turns a stabilized frame back by IORI, and its sign.
-- The sync math on a synthetic drive with a known offset, a tilted camera
-  and a flipped gyro.
+- The sync math on a synthetic drive with a known offset, a tilted camera,
+  a flipped gyro and GPS5 samples from before lock.
+- The GPS lock mask, with and without `GPSF`.
 - The channel map and its SQL.
 - Config parsing and errors, including the shipped example.
 - The encoding budget and arguments.
 - A renderer smoke test that draws every panel type from synthetic data.
+- The renderer refuses a failed sync, takes the gyro sign from the sync and
+  leaves GPS5 samples from before lock off the map.

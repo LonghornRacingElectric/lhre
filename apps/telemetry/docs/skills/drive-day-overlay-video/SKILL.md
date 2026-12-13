@@ -44,6 +44,7 @@ the rules.
 7. Sync. Run `python -m overlay_video.sync work/gopro.npz day.csv --out
    work/sync.json --window <t0> <t1>`. Give the clip times of the driving.
    If a check fails, narrow the window to steady driving and run it again.
+   The renderer refuses a `sync.json` whose checks failed.
 8. Copy `examples/day93_v2.yaml` into the work folder. Set the clip path,
    `start_s`, `duration_s`, the title text and the panels. For a video to
    compare with a game camera, set `video.stabilization: undo`. See
