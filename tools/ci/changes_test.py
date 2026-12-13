@@ -316,31 +316,40 @@ class JobsTest(unittest.TestCase):
         # Telemetry. Branch rules and people read the job name "Telemetry",
         # so it stays.
         gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
-        telemetry, stack = self.jobs["telemetry"], self.jobs["telemetry-stack"]
+        telemetry = self.jobs["telemetry"]
         self.assertIn("    name: Telemetry\n", telemetry)
-        self.assertEqual(needs(stack), {"changes"})
-        self.assertEqual(gate.search(stack).group(1), gate.search(telemetry).group(1))
-        self.assertIn("needs.changes.outputs.telemetry != 'false'", gate.search(stack).group(1))
+        self.assertIn("    name: Telemetry stack tests\n", self.jobs["telemetry-stack"])
+        for name in ("telemetry-stack", "telemetry-stack-routing"):
+            with self.subTest(name):
+                stack = self.jobs[name]
+                self.assertEqual(needs(stack), {"changes"})
+                self.assertEqual(gate.search(stack).group(1), gate.search(telemetry).group(1))
+                self.assertIn("needs.changes.outputs.telemetry != 'false'", gate.search(stack).group(1))
 
     def test_each_telemetry_docker_test_runs_in_one_job(self):
-        # One job ran each of these in series. A test left in both jobs runs
-        # twice, and a test left in neither does not run.
+        # One job ran each of these in series. Now three jobs share them. A
+        # test left in two jobs runs twice, and a test left in none does not
+        # run. The query gateway script runs alone, so its two tests share
+        # one image load.
         tests = (
             "run_query_gateway_test.sh",
             "decode_router_integration_test",
             "kafka_integration_test",
             "docker_updater_test",
         )
+        docker_jobs = ("telemetry", "telemetry-stack", "telemetry-stack-routing")
         for test in tests:
             with self.subTest(test):
                 self.assertNotIn(test, self.jobs["telemetry"])
-                self.assertEqual(self.jobs["telemetry-stack"].count(test), 1)
+                self.assertEqual(sum(self.jobs[name].count(test) for name in docker_jobs), 1)
         self.assertIn("run_query_gateway_test.sh --all\n", self.jobs["telemetry-stack"])
+        for test in tests[1:]:
+            self.assertIn(test, self.jobs["telemetry-stack-routing"])
 
     def test_telemetry_jobs_have_a_timeout(self):
         # A Docker Compose step that hangs holds a runner for GitHub's default
         # 360 min without a timeout.
-        for name in ("telemetry", "telemetry-stack"):
+        for name in ("telemetry", "telemetry-stack", "telemetry-stack-routing"):
             with self.subTest(name):
                 self.assertRegex(self.jobs[name], r"(?m)^    timeout-minutes: \d+$")
 

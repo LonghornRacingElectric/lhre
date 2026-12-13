@@ -145,7 +145,7 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
 | `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files, files in the root `docs/` and the root `mkdocs.yml` |
-| `telemetry` | Telemetry, Telemetry stack tests | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
+| `telemetry` | Telemetry, Telemetry stack tests, Telemetry stack tests (routing and recovery) | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
 | `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
 | `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
@@ -162,13 +162,18 @@ VCU changes also select the Telemetry jobs. The native integration test in
 Telemetry stack tests runs actual VCU firmware output through BEVO and the
 server stack.
 
-Telemetry and Telemetry stack tests run side by side. Before Dec 2026 one
-Telemetry job ran every step in series. It took a median of 11 min and was
-the slowest job in 36 of 60 PR runs. `changes_test.py` fails if:
+Telemetry and the two Telemetry stack tests jobs run side by side. Before
+Dec 2026 one Telemetry job ran every step in series. It took a median of
+11 min and was the slowest job in 36 of 60 PR runs. Telemetry stack tests
+runs the query gateway script, which loads the images once for its two
+tests. Telemetry stack tests (routing and recovery) runs schema routing,
+fault processing and updater recovery. In one job, the two steps took 7 to
+8 min. `changes_test.py` fails if:
 
-- Telemetry stack tests gates on a different condition than Telemetry.
-- A Docker test step runs in both jobs, or in neither.
-- Either job has no `timeout-minutes`.
+- A Telemetry stack tests job gates on a different condition than
+  Telemetry.
+- A Docker test step runs in two jobs, or in none.
+- A telemetry job has no `timeout-minutes`.
 
 The Docs job also runs on pushes to `main` when documentation changes.
 [`docs.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/docs.yml)
