@@ -117,6 +117,13 @@ Repo-wide skills:
 | Split work into parallel parts on subagents | [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md) |
 | Write docs, comments and PR text | [simple-technical-english](docs/skills/simple-technical-english/SKILL.md) |
 
+Telemetry skills. `apps/telemetry/` has no `AGENTS.md` of its own, so its
+skills are listed here:
+
+| Task | Skill |
+| ---- | ----- |
+| Make a GoPro video of a drive day with telemetry drawn on it | [drive-day-overlay-video](apps/telemetry/docs/skills/drive-day-overlay-video/SKILL.md) |
+
 ## Tests are the gate
 
 Agent-written code is reviewed less closely than it's written. So CI has to
