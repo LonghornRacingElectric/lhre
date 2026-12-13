@@ -6,6 +6,9 @@ angle (the angle of one equivalent front wheel) is atan(L / R). L is the
 wheelbase and R the turn radius of the rear axle centre. Two references give R:
 
 - the yaw rate r and the rear axle speed v: R = v / r. The GoPro gyro gives r.
+  The motor speed gives v with no antenna in the path: the diff carrier turns
+  at the mean speed of the two rear wheels. The GPS speed gives v only with
+  the antenna position.
 - the GPS antenna's path curvature. It needs no speed, but it is noisy, and
   its smoothing reads short, large steering inputs low.
 
@@ -17,14 +20,18 @@ import numpy as np
 from orion_steering.steering import ORION_WHEELBASE_M
 
 G = 9.81
-# The GPS antenna on Orion, from the rear axle centre: 0.35 m forward and 0.1 m left. An estimate from the
-# telemetry viewer's GG config (-1.2 m, 0.1 m from the front axle), not a measurement.
-ANTENNA_AHEAD_M = ORION_WHEELBASE_M - 1.2
-ANTENNA_LEFT_M = 0.1
+# The GPS antenna that logged on 12/08/2026 (only the front receiver was on), from the rear axle centre:
+# 1.50 m (+/-0.05 m) forward and 0.15 m to 0.20 m left. The day 93 GoPro video shows it zip-tied to the
+# upper left of the front hoop, the frame tube that holds the dash. The frame CAD (GLB) puts that point
+# 0.04 m behind the front axle. The old values (0.35 m, 0.1 m) came from the telemetry viewer's GG config.
+# fit_antenna on the 12/08 data does not agree with 1.50 m (README.md, "Antenna position").
+ANTENNA_AHEAD_M = 1.50
+ANTENNA_LEFT_M = 0.17
 H_LOCK_DEG = 120.8                 # handwheel angle at the rack stop in vehicle/vehicle.yml
 
-# The curve measured on 12/08/2026 at COTA (README.md): (lash deg, mid ratio, wheel angle at H_LOCK_DEG).
-ORION_CURVE = {"both": (4.0, 4.31, 23.7), "left": (4.5, 4.28, 24.1), "right": (3.75, 4.24, 22.9)}
+# The curve measured on 12/08/2026 at COTA on motor speed (README.md): (lash deg, mid ratio, wheel angle at
+# H_LOCK_DEG).
+ORION_CURVE = {"both": (3.75, 4.37, 24.2), "left": (4.0, 4.33, 24.3), "right": (2.75, 4.52, 24.1)}
 
 
 def rear_speed(v_antenna, yaw_rate, ahead_m=ANTENNA_AHEAD_M, left_m=ANTENNA_LEFT_M):
@@ -36,6 +43,47 @@ def rear_speed(v_antenna, yaw_rate, ahead_m=ANTENNA_AHEAD_M, left_m=ANTENNA_LEFT
     """
     v, r = np.asarray(v_antenna, float), np.asarray(yaw_rate, float)
     return left_m * r + np.sqrt(np.maximum(v * v - (ahead_m * r) ** 2, 1e-12))
+
+
+def motor_k(v_gps, rpm, yaw_rate, torque_nm, max_yaw=0.03, speed_mps=(2.0, 12.0), max_torque_nm=30.0, min_n=10):
+    """Rear axle speed per motor rpm (m/s per rpm): the median of v_gps / rpm in straight driving.
+
+    With no yaw, the antenna moves at the speed of the rear axle centre wherever it is. Low torque keeps the
+    tyre slip out. fit_antenna gives a scale for each clip that shows how well k holds at 1.5 m/s to 6 m/s.
+    """
+    v, n, r, tq = (np.asarray(a, float) for a in (v_gps, rpm, yaw_rate, torque_nm))
+    m = ((np.abs(r) < max_yaw) & (v > speed_mps[0]) & (v < speed_mps[1]) & (np.abs(tq) < max_torque_nm)
+         & (n > 50) & np.isfinite(v))
+    if m.sum() < min_n:
+        raise ValueError(f"{int(m.sum())} straight samples at {speed_mps[0]}-{speed_mps[1]} m/s, need {min_n}")
+    return float(np.median(v[m] / n[m]))
+
+
+def fit_antenna(curvature, speed_ratio, group, trim=4.0):
+    """Antenna position (ahead_m, left_m) from the GPS speed over the rear axle speed in turns.
+
+    The antenna moves at (v - r * left, r * ahead) in the car frame, so with rho = r / v (1/m, + = left):
+
+        (v_gps / v_rear)^2 = c^2 - 2 * left * rho + (ahead^2 + left^2) * rho^2
+
+    c is a speed scale for each group (clip). The fit is least squares, with points beyond `trim` robust
+    standard deviations dropped. ahead_m is negative when the fit gives ahead^2 < 0, which no antenna position
+    can give. Returns (ahead_m, left_m, {group: c}).
+    """
+    rho, q, g = (np.asarray(a, float) for a in (curvature, speed_ratio, group))
+    ug = np.unique(g)
+    x = np.c_[(g[:, None] == ug[None, :]).astype(float), -2.0 * rho, rho * rho]
+    y = q * q
+    keep = np.isfinite(y) & np.isfinite(rho)
+    for _ in range(5):
+        beta = np.linalg.lstsq(x[keep], y[keep], rcond=None)[0]
+        res = y - x @ beta
+        mad = np.median(np.abs(res[keep]))
+        keep = np.isfinite(res) & (np.abs(res) < trim * 1.4826 * max(mad, 1e-12))
+    left = float(beta[-2])
+    a2 = float(beta[-1]) - left * left
+    scales = {float(k): float(np.sqrt(max(b, 0.0))) for k, b in zip(ug, beta[:-2], strict=True)}
+    return float(np.sign(a2) * np.sqrt(abs(a2))), left, scales
 
 
 def wheel_from_yaw(yaw_rate, v_rear, wheelbase_m=ORION_WHEELBASE_M):

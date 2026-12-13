@@ -16,14 +16,42 @@ class CurveTest(unittest.TestCase):
         self.assertAlmostEqual(float(curve.wheel_from_yaw(-3.0 / r_turn, 3.0)), -10.0, places=6)
 
     def test_rear_speed_takes_out_the_antenna_lever(self):
-        # The antenna sits ahead of the rear axle and left of the centre line. It moves faster than the axle
-        # centre in a right turn and slower in a tight left turn.
+        # An antenna ahead of the rear axle and left of the centre line. Near the axle it moves slower than
+        # the axle centre in a tight left turn. Far forward it moves faster in both directions.
         v_rear = 2.0
-        for r in (0.8, -0.8):
-            v_ant = math.hypot(v_rear - curve.ANTENNA_LEFT_M * r, curve.ANTENNA_AHEAD_M * r)
-            self.assertAlmostEqual(float(curve.rear_speed(v_ant, r)), v_rear, places=9)
-        self.assertLess(math.hypot(v_rear - curve.ANTENNA_LEFT_M * 0.8, curve.ANTENNA_AHEAD_M * 0.8), v_rear)
+        for ahead, left in ((curve.ANTENNA_AHEAD_M, curve.ANTENNA_LEFT_M), (0.35, 0.1)):
+            for r in (0.8, -0.8):
+                v_ant = math.hypot(v_rear - left * r, ahead * r)
+                self.assertAlmostEqual(float(curve.rear_speed(v_ant, r, ahead, left)), v_rear, places=9)
+        self.assertLess(math.hypot(v_rear - 0.1 * 0.8, 0.35 * 0.8), v_rear)
+        self.assertGreater(math.hypot(v_rear - 0.17 * 0.8, 1.5 * 0.8), v_rear)
         self.assertAlmostEqual(float(curve.rear_speed(3.0, 0.0)), 3.0, places=9)
+
+    def test_motor_k_uses_straight_low_torque_driving(self):
+        n = 40
+        v = np.full(3 * n, 5.0)
+        rpm = np.r_[np.full(n, 5.0 / 0.0062), np.full(n, 5.0 / 0.0050), np.full(n, 5.0 / 0.0080)]
+        yaw = np.r_[np.zeros(n), np.full(n, 0.5), np.zeros(n)]        # the second third turns
+        torque = np.r_[np.full(n, 10.0), np.zeros(n), np.full(n, 120.0)]  # the last third slips
+        self.assertAlmostEqual(curve.motor_k(v, rpm, yaw, torque), 0.0062, places=9)
+        with self.assertRaises(ValueError):
+            curve.motor_k(v[n:], rpm[n:], yaw[n:], torque[n:])
+
+    def test_fit_antenna_recovers_the_position_and_clip_scales(self):
+        rho = np.tile(np.linspace(-0.3, 0.3, 61), 2)
+        group = np.repeat([0, 1], 61)
+        scale = np.where(group == 0, 0.99, 1.01)
+        ahead, left = 1.2, 0.12
+        q = np.sqrt(scale ** 2 - 2 * left * rho + (ahead ** 2 + left ** 2) * rho ** 2)
+        q[::17] *= 1.3                                                  # outliers
+        a, b, s = curve.fit_antenna(rho, q, group)
+        self.assertAlmostEqual(a, ahead, places=6)
+        self.assertAlmostEqual(b, left, places=6)
+        self.assertAlmostEqual(s[0.0], 0.99, places=6)
+        self.assertAlmostEqual(s[1.0], 1.01, places=6)
+        # A GPS speed that falls in tight turns fits no antenna position: ahead comes back negative.
+        q = np.sqrt(1 - 0.5 * rho ** 2)
+        self.assertLess(curve.fit_antenna(rho, q, group)[0], 0)
 
     def test_wheel_from_curvature_matches_the_yaw_route(self):
         for wheel in (-25.0, -8.0, 3.0, 20.0):

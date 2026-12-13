@@ -7,6 +7,10 @@
 (overlay_video.gopro) and the sync (overlay_video.sync) of one clip. The
 curve comes from these. --gps takes an export only. Its path curvature is a
 cross-check, not part of the curve.
+
+--speed motor (the default) takes the rear axle speed from the motor rpm and
+does not need the antenna position. It also fits the antenna position.
+--speed gps uses the GPS speed and the antenna position in curve.py.
 """
 
 import argparse
@@ -23,6 +27,9 @@ KNOT_MPS = 0.514444
 SPEED_MPS = (1.5, 6.0)
 MAX_LATERAL_G = 0.3
 MIN_RPM = 50.0                       # forward only: the motor turns backwards when the car reverses
+MAX_TORQUE_NM = 40.0                 # motor speed route: above this the rear tyres slip
+MAX_SPEED_MISMATCH = 0.15            # motor against GPS speed: wheelspin or lockup above this
+ANTENNA_MAX_TORQUE_NM = 30.0         # fit_antenna samples
 LAGS_S = np.arange(0.0, 0.41, 0.05)
 EDGES = np.r_[-135, np.arange(-125, 126, 10), 135]
 
@@ -53,8 +60,9 @@ def handwheel(ex, theta0=steering.ORION_THETA0_DEG):
     return t, steering.column_angle(u.theta, theta0), u.status == "ok"
 
 
-def gyro_samples(export, gopro_npz, sync_json):
-    """Samples of one GoPro clip for each lag in LAGS_S: dict lag -> columns (hand, wheel, ay_g, v, t)."""
+def clip_signals(export, gopro_npz, sync_json):
+    """The signals of one GoPro clip on the telemetry clock: a dict with t, hand (zeroed), ok, v_gps, rpm,
+    torque, and yaw(lag), the GoPro yaw rate (rad/s, + = left) at t + lag."""
     ex = read_export(export)
     gp = np.load(gopro_npz)
     with open(sync_json, encoding="utf-8") as f:
@@ -68,18 +76,83 @@ def gyro_samples(export, gopro_npz, sync_json):
     if parked.sum() > 200:
         rate = rate - np.median(rate[parked])            # gyro bias
     rate = moving_mean(tg, rate, 0.1)
-    straight_r = np.interp(t, tg, rate, left=np.nan, right=np.nan)
-    straight = ok & (v_gps > 6) & (np.abs(straight_r) < 0.02)
+
+    def yaw(lag=0.0):
+        return np.interp(t + lag, tg, rate, left=np.nan, right=np.nan)
+
+    straight = ok & (v_gps > 6) & (np.abs(yaw()) < 0.02)
     hand = hand - (np.nanmedian(hand[straight]) if straight.sum() > 30 else 0.0)
-    rpm = ex.get("motor_speed_rpm", np.full(len(t), np.inf))
+    nan = np.full(len(t), np.nan)
+    rpm = moving_mean(t, ex.get("motor_speed_rpm", nan), 0.15)
+    torque = moving_mean(t, np.nan_to_num(ex.get("motor_torque_nm", np.zeros(len(t)))), 0.15)
+    return {"t": t, "hand": hand, "ok": ok, "v_gps": v_gps, "rpm": rpm, "torque": torque, "yaw": yaw}
+
+
+def rear_axle_speed(sig, speed):
+    """Rear axle speed (m/s) at each telemetry sample, its sample mask and the motor k (None for GPS speed).
+
+    speed "motor": k * rpm, with k from straight driving in the clip. The mask drops samples with more than
+    MAX_TORQUE_NM, where the tyres slip, and samples where the motor and GPS speeds differ by more than
+    MAX_SPEED_MISMATCH (wheelspin or lockup). An antenna anywhere on the car changes the GPS speed by less.
+    speed "gps": None. gyro_samples then uses rear_speed with the antenna position in curve.py.
+    """
+    if speed == "gps":
+        return None, np.ones(len(sig["t"]), bool), None
+    k = curve.motor_k(sig["v_gps"], sig["rpm"], sig["yaw"](), sig["torque"])
+    v = k * sig["rpm"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        m = (np.abs(sig["torque"]) < MAX_TORQUE_NM) & (np.abs(v / sig["v_gps"] - 1) < MAX_SPEED_MISMATCH)
+    return v, m, k
+
+
+def gyro_samples(export, gopro_npz, sync_json, speed="motor"):
+    """Samples of one GoPro clip for each lag in LAGS_S: (dict lag -> columns (hand, wheel, ay_g, v, t), k).
+
+    k is the motor speed scale (m/s per rpm), or None for speed "gps"."""
+    sig = clip_signals(export, gopro_npz, sync_json)
+    t, hand, ok, rpm = sig["t"], sig["hand"], sig["ok"], sig["rpm"]
+    v_motor, speed_ok, k = rear_axle_speed(sig, speed)
     out = {}
     for lag in LAGS_S:
-        r = np.interp(t + lag, tg, rate, left=np.nan, right=np.nan)
-        v = curve.rear_speed(v_gps, r)
+        r = sig["yaw"](lag)
+        v = curve.rear_speed(sig["v_gps"], r) if v_motor is None else v_motor
         wheel = curve.wheel_from_yaw(r, v)
-        m = (ok & (v > SPEED_MPS[0]) & (v < SPEED_MPS[1]) & np.isfinite(wheel) & (rpm > MIN_RPM)
-             & (np.abs(curve.predicted_lateral_g(hand, v)) < MAX_LATERAL_G))
+        m = (ok & speed_ok & (v > SPEED_MPS[0]) & (v < SPEED_MPS[1]) & np.isfinite(wheel)
+             & ~(rpm <= MIN_RPM) & (np.abs(curve.predicted_lateral_g(hand, v)) < MAX_LATERAL_G))
         out[float(lag)] = np.c_[hand[m], wheel[m], (v * r / curve.G)[m], v[m], t[m]]
+    return out, k
+
+
+def antenna_samples(export, gopro_npz, sync_json):
+    """Columns (rho 1/m, v_gps / v_motor, t) for fit_antenna: low torque, low lateral acceleration, 1.5-6 m/s."""
+    sig = clip_signals(export, gopro_npz, sync_json)
+    v, speed_ok, _ = rear_axle_speed(sig, "motor")
+    r = sig["yaw"]()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rho = r / v
+        q = sig["v_gps"] / v
+    m = (speed_ok & (np.abs(sig["torque"]) < ANTENNA_MAX_TORQUE_NM) & (v > SPEED_MPS[0]) & (v < SPEED_MPS[1])
+         & (np.abs(v * r) < MAX_LATERAL_G * curve.G) & np.isfinite(rho) & np.isfinite(q))
+    return np.c_[rho[m], q[m], sig["t"][m]]
+
+
+def boot_antenna(x, n_boot, seed=2):
+    """fit_antenna on stacked antenna_samples (columns rho, q, t, clip) and percentiles over 1 s blocks."""
+    ahead, left, scales = curve.fit_antenna(x[:, 0], x[:, 1], x[:, 3])
+    out = {"ahead_m": round(ahead, 3), "left_m": round(left, 3), "samples": int(len(x)),
+           "scales": {str(int(k)): round(v, 4) for k, v in scales.items()}}
+    if n_boot:
+        blocks = x[:, 3] * 1e7 + np.floor(x[:, 2])
+        ub, inv = np.unique(blocks, return_inverse=True)
+        groups = [np.flatnonzero(inv == j) for j in range(len(ub))]
+        rng = np.random.default_rng(seed)
+        b = []
+        for _ in range(n_boot):
+            pick = np.concatenate([groups[j] for j in rng.integers(0, len(ub), len(ub))])
+            b.append(curve.fit_antenna(x[pick, 0], x[pick, 1], x[pick, 3])[:2])
+        b = np.array(b)
+        out["ahead_m_95ci"] = np.percentile(b[:, 0], [2.5, 97.5]).round(3).tolist()
+        out["left_m_95ci"] = np.percentile(b[:, 1], [2.5, 97.5]).round(3).tolist()
     return out
 
 
@@ -187,18 +260,37 @@ def main(argv=None):
     p.add_argument("--gps", action="append", type=_single, default=[], metavar="NAME=CSV")
     p.add_argument("--out", required=True)
     p.add_argument("--boot", type=int, default=0, help="bootstrap the model parameters this many times")
+    p.add_argument("--speed", choices=("motor", "gps"), default="motor",
+                   help="rear axle speed from the motor rpm (default) or from the GPS speed and the antenna position")
     a = p.parse_args(argv)
     if not a.gyro:
         p.error("give at least one --gyro clip")
     os.makedirs(a.out, exist_ok=True)
     gyro = []
     lags = {}
-    for name, ex, npz, sync in a.gyro:
-        by_lag = gyro_samples(ex, npz, sync)
+    motor_ks = {}
+    ant = []
+    for i, (name, ex, npz, sync) in enumerate(a.gyro):
+        by_lag, k = gyro_samples(ex, npz, sync, a.speed)
         lags[name] = best_lag(by_lag)
         gyro.append((name, by_lag[lags[name]]))
-        print(f"{name}: lag {lags[name]:.2f} s, {len(gyro[-1][1])} samples")
-    result = {"gyro": summarize(gyro, n_boot=a.boot), "lags_s": lags}
+        extra = ""
+        if k is not None:
+            motor_ks[name] = k
+            extra = f", motor {k * 1000:.3f} mm/s per rpm"
+            s = antenna_samples(ex, npz, sync)
+            ant.append(np.c_[s, np.full(len(s), i)])
+        print(f"{name}: lag {lags[name]:.2f} s, {len(gyro[-1][1])} samples{extra}")
+    result = {"speed": a.speed, "gyro": summarize(gyro, n_boot=a.boot), "lags_s": lags}
+    if motor_ks:
+        result["motor_m_per_s_per_rpm"] = motor_ks
+        x = np.vstack(ant)
+        if len(x) >= 50:
+            result["antenna_fit"] = boot_antenna(x, a.boot)
+            af = result["antenna_fit"]
+            ci = (f" (95 %: {af['ahead_m_95ci'][0]} to {af['ahead_m_95ci'][1]} m, {af['left_m_95ci'][0]} to "
+                  f"{af['left_m_95ci'][1]} m)") if "ahead_m_95ci" in af else ""
+            print(f"antenna: {af['ahead_m']} m ahead of the rear axle, {af['left_m']} m left{ci}")
     if a.gps:
         gps = [(name, gps_samples(path)) for name, path in a.gps]
         gps = [(n, s) for n, s in gps if len(s) >= 20]
