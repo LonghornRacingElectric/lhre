@@ -30,7 +30,8 @@ PEAK_SEP_M = 0.8             # closer peaks are one cone: real cones stood farth
 ASSIGN_M = 0.8
 
 
-def load_session(path):
+def load_session(path, gps="car"):
+    """Sightings, track, camera and raw arrays of one .det.npz. gps names the GPS that gave its track."""
     d = np.load(path)
     sight = {k: d[k] for k in ("u", "v", "top_u", "top_v", "left_u", "left_v", "right_u", "right_v", "low_u", "low_v",
                                "t", "px_w", "px_h")}
@@ -40,7 +41,7 @@ def load_session(path):
         sight = {k: v[keep] for k, v in sight.items()}
     track = (d["track_t"], d["track_e"], d["track_n"], d["heading_t"], d["heading"])
     camera = cam.Camera(up_cam=tuple(d["up_cam"]), size=(1352, 760), focal_px=float(d["focal_px"]),
-                        yaw_deg=float(d["yaw_deg"]))
+                        antenna_xy=cam.antenna_xy(gps), yaw_deg=float(d["yaw_deg"]))
     sight["ax"], sight["ay"] = calibrate.motion(*track, sight["t"])
     return sight, track, camera, d
 
@@ -112,10 +113,10 @@ def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
     cache = json.load(open(cache_path, encoding="utf-8")) if os.path.exists(cache_path) else {}
     per = {}
     for name, path, gps in sessions:
-        sight, track, camera, raw = load_session(path)
+        sight, track, camera, raw = load_session(path, gps)
         params = calibrate.Params()
         key = (f"{os.path.abspath(path)}|{os.path.getmtime(path):.0f}|{','.join(calibrate.PARAMS)}|"
-               f"fixed {','.join(calibrate.FIXED_IN_BUILD)}")
+               f"fixed {','.join(calibrate.FIXED_IN_BUILD)}|antenna {camera.antenna_xy}")
         if fit and key in cache:
             params = calibrate.Params(**cache[key])
             log(f"{name}: fitted values from the cache: {params}")

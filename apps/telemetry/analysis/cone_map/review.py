@@ -249,7 +249,7 @@ def run(a):
             sname = names[int(sight["session"][k])]
             if sname in sources and sname not in loaded:
                 mp4, det, gp = sources[sname]
-                s_, track, camera, raw = cbuild.load_session(det)
+                s_, track, camera, raw = cbuild.load_session(det, info[sname].get("gps", "car"))
                 loaded[sname] = (mp4, track, camera, dict(np.load(gp)), calibrate.Params(**info[sname]["params"]),
                                  raw["nose"])
             if sname in loaded:

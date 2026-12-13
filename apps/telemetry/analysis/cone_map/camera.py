@@ -23,11 +23,23 @@ import numpy as np
 # The roll hoop GoPro on Orion, from the BeamNG PnP fit of the parked 12/08/2026 frame (simulation/beamng README,
 # "Roll hoop and chase cameras"): lens position in the car frame, in m.
 LENS_XYZ_M = (-1.012, 0.035, 1.208)
-# The LocusLock GPS antenna, from the telemetry GG config. It is an estimate, not a measurement.
-ANTENNA_XY_M = (-1.2, 0.1)
+# The car's GPS antenna on 12/08/2026 (only the front receiver logged). The day 93 GoPro video shows it
+# zip-tied to the upper left of the front hoop, the frame tube that holds the dash. The frame CAD (GLB) puts
+# that point at x = -0.04 m (+/-0.05 m), y = 0.15 m to 0.20 m. The old value, (-1.2, 0.1), came from the
+# telemetry GG config.
+ANTENNA_XY_M = (-0.04, 0.17)
+# The GoPro's own GPS (GPS5) is in the camera body, at the lens.
+GOPRO_GPS_XY_M = LENS_XYZ_M[:2]
 # HERO10 Black, Linear lens, 2.7K: the focal length that fits the HyperSmooth crop (overlay_video README).
 FOCAL_PX = 1550.0
 SOURCE_SIZE = (2704, 1520)
+
+
+def antenna_xy(gps):
+    """The (x, y) in the car frame of the GPS that gave the track: "car" (the telemetry GPS) or "gopro" (GPS5)."""
+    if gps not in ("car", "gopro"):
+        raise ValueError(f"gps must be 'car' or 'gopro', not {gps!r}")
+    return ANTENNA_XY_M if gps == "car" else GOPRO_GPS_XY_M
 
 
 def _unit(v):
