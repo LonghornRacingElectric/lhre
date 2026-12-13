@@ -118,7 +118,7 @@ def real_record(win, ref, table, export, t0, lead_s, origin):
     crs = paths.course(gt, gx, gy)
     # The measured sideslip belongs to the GPS point, as the course does. An older prepare folder has only
     # sideslip_deg, which is then the measured one.
-    beta = paths.resample(ref["t_s"], ref.get("sideslip_gps_deg", ref["sideslip_deg"]), gt)
+    beta = paths.resample_known(ref["t_s"], ref.get("sideslip_gps_deg", ref["sideslip_deg"]), gt)
     heading = paths.gyro_heading(ref["t_s"], ref["yaw_rate_radps"], gt, crs, beta)
     ctx = np.arange(start - CONTEXT_S, end + CONTEXT_S, 0.2)
     tel_t = export["t_logger_s"] - t0
@@ -132,7 +132,7 @@ def real_record(win, ref, table, export, t0, lead_s, origin):
         "torque_nm": _round(paths.resample(table["t_s"], table["motor_torque_nm"], tc), 1),
         "brake_psi": _round(paths.resample(table["t_s"], table["brake_pressure_psi"], tc), 0),
         "yaw_rate_radps": _round(paths.resample(ref["t_s"], ref["yaw_rate_radps"], tc), 3),
-        "sideslip_deg": _round(paths.resample(ref["t_s"], ref["sideslip_deg"], tc), 1),
+        "sideslip_deg": _round(paths.resample_known(ref["t_s"], ref["sideslip_deg"], tc), 1),
         "rear_slip": _round(paths.resample(ref["t_s"], ref["rear_slip"], tc), 3),
     }
     if "throttle_pct" in export:
@@ -140,7 +140,7 @@ def real_record(win, ref, table, export, t0, lead_s, origin):
     context = {"x": _round(paths.resample(gt, gx, ctx), 1), "y": _round(paths.resample(gt, gy, ctx), 1)}
     pose = {"x": float(paths.resample(gt, gx, [start])[0]), "y": float(paths.resample(gt, gy, [start])[0]),
             "heading": float(paths.resample(gt, heading, [start])[0]),
-            "sideslip_deg": float(paths.resample(ref["t_s"], ref["sideslip_deg"], [start])[0])}
+            "sideslip_deg": float(paths.resample_known(ref["t_s"], ref["sideslip_deg"], [start])[0])}
     return rec, context, pose, (gt - start, gx, gy)
 
 

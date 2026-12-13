@@ -12,6 +12,7 @@ It encodes with libx264 at CRF 18 and copies the audio. On Windows the encode ru
 """
 
 import argparse
+import os
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,8 @@ def ffmpeg_command(video, band_png, out, lines):
 
 def label(video, out, lines):
     out = Path(out)
-    if out.resolve() == Path(video).resolve():
+    # ffmpeg -y truncates the output, so it must not be the input under another name or a hard link.
+    if out.resolve() == Path(video).resolve() or (out.exists() and os.path.samefile(out, video)):
         raise ValueError("write the labeled video to another file")
     out.parent.mkdir(parents=True, exist_ok=True)
     flags = BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
