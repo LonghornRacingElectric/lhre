@@ -134,7 +134,8 @@ has two presets:
 Rendering 90 s at 1080p took about 4 min on the machine that made the
 example. Check that 4 GB of memory is free before you start. The encoder
 used about 2 GB. If the render stops on an error, the tool stops both
-ffmpeg processes and deletes the partial master.
+ffmpeg processes and deletes the partial master. It also deletes the master
+when either ffmpeg process exits with an error, for example on a cut clip.
 
 ## Gotchas
 
