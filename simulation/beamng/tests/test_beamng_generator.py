@@ -741,9 +741,10 @@ def test_each_front_wheel_has_a_steer_stop_just_past_the_lock(model, doc):
 def test_steer_stop_stays_slack_while_the_tire_pushes_the_outer_wheel_past_the_lock(model):
     # Past its peak the tire pushes the outer front wheel past the lock. With the stop 0.5 deg past the lock, the
     # wheel bounced on it at 28 Hz in every full-lock window of the 12/08 replay. At 1.5 deg it still bounced in 2 of
-    # the 5 windows, so the stop must stay slack to at least 1.5 deg past each lock.
+    # the 5 windows, and at 2.0 deg in 1 of 5 on two of three machines, so the stop must stay slack to at least
+    # 2.5 deg past each lock.
     steer = model.derived["steering"]
-    push = math.radians(1.5)
+    push = math.radians(2.5)
     for c, stop in _steer_stops(model).items():
         side = CORNERS[c][1]
         left, right = (steer["inner_angle"], steer["outer_angle"]) if side > 0 else (steer["outer_angle"], steer["inner_angle"])

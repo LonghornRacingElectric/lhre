@@ -114,8 +114,10 @@ BUMP_STOP_FACTOR = 10.0
 STEER_STOP_NODES = ("to", "lai")
 # Past its peak the tire pushes the outer front wheel up to about 2.4 deg past the lock. With the stop 0.5 deg past
 # the lock, the wheel then bounced between the stop and the tie rod at 28 Hz in every full-lock replay window. At
-# 1.5 deg it still bounced in 2 of 5. 2.0 deg keeps the peak kingpin moment inside lock + 3 deg.
-STEER_STOP_MARGIN_DEG = 2.0
+# 1.5 deg it still bounced in 2 of 5, and at 2.0 deg in 1 of 5 on two of three machines. The free range comes from
+# the upright turned about its kingpin at ride height, but wheel travel moves the stop about 1.1 deg per 10 mm.
+# Gray chose 3.0 deg on 2026-12-12. The tests hold the margin at 3.0 deg or less.
+STEER_STOP_MARGIN_DEG = 3.0
 STEER_STOP_SPRING = 2.0e6
 # The stop's spring builds up over this length in m. Stock cars use 0.01 to 0.05 m on suspension stops, but at
 # 0.85 mm per deg a 10 mm zone let the wheel turn 12 deg into the stop before it held.
