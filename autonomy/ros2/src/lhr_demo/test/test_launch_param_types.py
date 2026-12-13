@@ -29,7 +29,8 @@ NODES = {
     'sensor_sim': (SensorSim, ['fov_deg', 'max_range_m']),
     'sim_node': (SimKinematic, ['init_x', 'init_y', 'init_yaw']),
     'inertial_sim': (InertialSim, ['gyro_bias', 'wheel_scale_error']),
-    'ekf_node': (EkfNode, ['init_x', 'init_y', 'init_yaw']),
+    # The Python node checks the launch values against the shared parameter types.
+    'ekf_node_cpp': (EkfNode, ['init_x', 'init_y', 'init_yaw']),
     'pursuit_node': (PurePursuit, [
         'lookahead_dist', 'a_lat_max', 'v_min', 'v_max', 'max_accel',
         'max_decel']),
@@ -71,7 +72,7 @@ TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder',
              'pursuit_node', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
              'lidar_cone_detector', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
-         'ekf': ['sim_node', 'inertial_sim', 'ekf_node']}
+         'ekf': ['sim_node', 'inertial_sim', 'ekf_node_cpp']}
 
 # Launch configurations that between them reach every branch.
 CONFIGS = [
@@ -198,7 +199,7 @@ def test_sim_time_reaches_the_plant_as_the_other_nodes_read_it(spelling):
     context, nodes = _launch(use_sim_time=spelling, estimator='ekf')
     (sim,) = _evaluate(context, nodes, 'sim_node')
     assert sim['publish_clock'] is True
-    for exe in ('inertial_sim', 'ekf_node'):
+    for exe in ('inertial_sim', 'ekf_node_cpp'):
         (params,) = _evaluate(context, nodes, exe)
         assert params['use_sim_time'] is True, exe
 
@@ -263,7 +264,7 @@ def test_mission_impl_swaps_only_the_executable(impl, executable):
 
 
 @pytest.mark.parametrize('impl, executable', [
-    (None, 'ekf_node'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
+    (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
 ])
 def test_ekf_impl_keeps_the_explicit_start_pose(impl, executable):
     overrides = {'ekf_impl': impl} if impl else {}

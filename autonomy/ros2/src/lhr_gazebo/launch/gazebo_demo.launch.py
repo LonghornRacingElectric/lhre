@@ -402,7 +402,7 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
     if use_ekf:
-        ekf_impl = context.launch_configurations.get('ekf_impl', 'python')
+        ekf_impl = context.launch_configurations.get('ekf_impl', 'cpp')
         estimation_nodes.append(Node(
             package='lhr_state_estimation',
             executable='ekf_node_cpp' if ekf_impl == 'cpp' else 'ekf_node',
@@ -970,7 +970,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'estimator', default_value='truth',
             description='Odometry source: "truth" (Gazebo) or "ekf"'),
-        impl_argument('ekf'),
+        impl_argument('ekf', default='cpp'),
         DeclareLaunchArgument(
             'gyro_bias', default_value='0.0',
             description='Additional signed native IMU z-gyro offset (rad/s)'),

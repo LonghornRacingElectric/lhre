@@ -81,9 +81,10 @@ nothing.
 ./scripts/run_gazebo_demo.sh estimator:=ekf track_style:=oval
 ```
 
-Use `ekf_impl:=cpp` with `estimator:=ekf` to select the C++ node in either
-demo. `ekf_impl:=python` is the default pending gate and timing results.
-Both executables use the node name `ekf_node`.
+With `estimator:=ekf`, both demos use the C++ node by default.
+Set `ekf_impl:=python` to select the Python node. Both executables use the
+node name `ekf_node`. The Python executable stays installed until
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382).
 
 The `ekf_node_cpp` executable runs the `lhr_state_estimation::EkfShell`
 component on a single-threaded executor. The shell handles the ROS messages,
@@ -173,6 +174,7 @@ The replay report lists the largest observed differences by field.
 
 Run both timing measurements on jet-sone at MAXN with stock clocks.
 Use the same bags and confirm the clock and power mode in the report.
+Use an unused ROS domain with local-only discovery for the node replay.
 
 ```bash
 ros2 run lhr_cpp timing core --adapter lhr_state_estimation.parity:EkfAdapter \
@@ -181,7 +183,7 @@ ros2 run lhr_cpp timing node --python lhr_state_estimation/ekf_node \
   --cpp lhr_state_estimation/ekf_node_cpp --bag "$BAG" \
   --input /clock --input /lhr/vehicle/odom_truth --input /lhr/imu/data \
   --input /lhr/sensor/wheel_speeds --output /lhr/vehicle/odom \
-  --report ekf-node-timing.json -- --ros-args -p use_sim_time:=true \
+  --report ekf-node-timing.json -- -p use_sim_time:=true \
   -p init_pose_topic:=/lhr/vehicle/odom_truth
 ```
 
@@ -189,6 +191,37 @@ Core timing lists IMU, wheel and timer calls separately. For node timing,
 compare `busy_cpu_ms_per_output` and the number of odometry messages.
 The timer publishes at 50 Hz by default, so it produces fewer messages
 than the total number of sensor and clock inputs.
+
+### Jetson results for #375
+
+Jet-sone ran both implementations from commit `ca61227` at MAXN with stock
+clocks. The recording was `cpp/runs/autocross_s1_r1/bag` from the paired
+noisy Gazebo gate. The vehicle bundle was `orion-baseline-3` and the BobSim
+commit was `999dc8438cfebbca277a4c1b231cd6517609f1d5`.
+
+| Core operation | Python p50 / p99 (µs) | C++ p50 / p99 (µs) |
+| --- | ---: | ---: |
+| IMU correction | 44.545 / 53.441 | 1.408 / 1.856 |
+| Wheel correction | 40.224 / 48.448 | 2.688 / 3.488 |
+| Prediction and output tick | 45.025 / 54.497 | 11.360 / 13.184 |
+| Initial pose input | 0.704 / 0.832 | 2.144 / 2.944 |
+
+The C++ initial pose timing includes a call through the Python binding.
+Most initial pose calls arrive after the filter accepts its seed. The C++
+executable calls the core directly.
+
+| Node replay | Python | C++ |
+| --- | ---: | ---: |
+| Input messages | 204,098 | 204,098 |
+| Odometry messages | 2,480 | 2,480 |
+| Busy CPU per input (ms) | 1.227 | 0.060 |
+| Busy CPU per odometry message (ms) | 101.002 | 4.968 |
+| Peak resident memory (MiB) | 75.21 | 32.48 |
+
+The C++ node used 20.3 times less busy CPU per odometry message in this
+replay. Both implementations passed all 21 Gazebo gate runs on the same
+commit. The parity replay compared 105,020 outputs from the 42 bags with
+zero differences outside tolerance.
 
 ## Tests
 

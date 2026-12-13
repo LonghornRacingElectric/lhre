@@ -22,7 +22,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
-| `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. Select Python (default) or C++ with `ekf_impl`. See [its README](src/lhr_state_estimation/README.md) |
+| `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. C++ is the default. Set `ekf_impl:=python` to select Python. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
 | `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
 | `lhr_vehicle` | Orion's physical parameters (`config/vehicle.yaml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |

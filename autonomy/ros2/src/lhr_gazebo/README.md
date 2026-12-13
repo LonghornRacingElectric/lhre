@@ -278,8 +278,8 @@ LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
-With `estimator:=ekf`, set `ekf_impl:=cpp` to use the C++ EKF in either
-perception mode. The default is `ekf_impl:=python`. See
+With `estimator:=ekf`, both perception modes use the C++ EKF by default.
+Set `ekf_impl:=python` to select the Python EKF. See
 [the estimator README](../lhr_state_estimation/README.md) for parity and timing.
 
 ## LiDAR coordinates

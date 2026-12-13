@@ -277,7 +277,7 @@ def _launch(monkeypatch, **overrides):
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('impl, executable', [
-    (None, 'ekf_node'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
+    (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
 ])
 def test_ekf_impl_keeps_the_seed_topic_and_fault_remap(monkeypatch, perception, impl, executable):
     overrides = {'ekf_impl': impl} if impl else {}
@@ -306,7 +306,7 @@ def test_no_fault_changes_nothing(monkeypatch):
 
 
 @pytest.mark.parametrize('fault, estimator, owner, rule', [
-    ('odom_nan', 'ekf', 'ekf_node',
+    ('odom_nan', 'ekf', 'ekf_node_cpp',
      ('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')),
     ('odom_spike', 'truth', 'parameter_bridge',
      ('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')),

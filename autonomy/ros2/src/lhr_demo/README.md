@@ -369,7 +369,8 @@ motion. This allows pose drift to affect mapping without moving the physical
 scene. The simplified cone sensor still uses estimated visibility with truth
 cone locations; it is not a realistic sensing model under drift.
 
-Set `ekf_impl:=cpp` to use the C++ EKF. The default is `ekf_impl:=python`.
+With `estimator:=ekf`, the demo uses the C++ EKF by default.
+Set `ekf_impl:=python` to select the Python EKF.
 See [the estimator README](../lhr_state_estimation/README.md) for parity and timing.
 
 `gyro_bias`, `wheel_scale_error`, `estimator`, and `lidar_classify_sides` go

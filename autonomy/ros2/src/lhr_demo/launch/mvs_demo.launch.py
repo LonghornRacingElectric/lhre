@@ -383,7 +383,7 @@ def generate_launch_description():
     launch_args = [
         DeclareLaunchArgument('estimator', default_value='truth',
                               choices=['truth', 'ekf']),
-        impl_argument('ekf'),
+        impl_argument('ekf', default='cpp'),
         DeclareLaunchArgument('gyro_bias', default_value='0.0'),
         DeclareLaunchArgument('wheel_scale_error', default_value='1.0'),
         DeclareLaunchArgument('lidar_classify_sides', default_value='false'),
