@@ -1,0 +1,220 @@
+"""Measure Orion's steering curve from drive-day exports and GoPro gyro data. See README.md, "Steering curve".
+
+    python -m orion_steering.curve_cli --gyro d100=day100.csv,GX020169/gopro.npz,GX020169/sync.json \\
+        --gps d92=day92.csv --out out/
+
+--gyro takes an export (overlay_video.export), the GoPro metadata
+(overlay_video.gopro) and the sync (overlay_video.sync) of one clip. The
+curve comes from these. --gps takes an export only. Its path curvature is a
+cross-check, not part of the curve.
+"""
+
+import argparse
+import csv
+import json
+import os
+import sys
+
+import numpy as np
+
+from orion_steering import curve, steering
+
+KNOT_MPS = 0.514444
+SPEED_MPS = (1.5, 6.0)
+MAX_LATERAL_G = 0.3
+MIN_RPM = 50.0                       # forward only: the motor turns backwards when the car reverses
+LAGS_S = np.arange(0.0, 0.41, 0.05)
+EDGES = np.r_[-135, np.arange(-125, 126, 10), 135]
+
+
+def read_export(path):
+    with open(path, newline="") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        raise SystemExit(f"{path}: no rows")
+    d = {k: np.array([float(r[k]) if r[k] not in ("", None) else np.nan for r in rows]) for k in rows[0]}
+    o = np.argsort(d["time_ms"], kind="stable")
+    return {k: v[o] for k, v in d.items()}
+
+
+def moving_mean(t, x, half_s):
+    c = np.r_[0, np.cumsum(np.nan_to_num(x))]
+    n = np.r_[0, np.cumsum(np.isfinite(x))]
+    lo = np.searchsorted(t, t - half_s)
+    hi = np.searchsorted(t, t + half_s, side="right")
+    cnt = n[hi] - n[lo]
+    return np.where(cnt > 0, (c[hi] - c[lo]) / np.maximum(cnt, 1), np.nan)
+
+
+def handwheel(ex, theta0=steering.ORION_THETA0_DEG):
+    """(t s, zeroed handwheel deg, ok flag). The zero is the median angle while driving straight above 6 m/s."""
+    t = ex["time_ms"] / 1000.0
+    u = steering.unwrap(t, ex["steer_col_angle"])
+    return t, steering.column_angle(u.theta, theta0), u.status == "ok"
+
+
+def gyro_samples(export, gopro_npz, sync_json):
+    """Samples of one GoPro clip for each lag in LAGS_S: dict lag -> columns (hand, wheel, ay_g, v, t)."""
+    ex = read_export(export)
+    gp = np.load(gopro_npz)
+    with open(sync_json, encoding="utf-8") as f:
+        sync = json.load(f)
+    t, hand, ok = handwheel(ex)
+    up = np.nanmean(gp["ACCL"], axis=0)
+    rate = float(sync.get("yaw_sign", 1.0)) * (gp["GYRO"] @ (up / np.linalg.norm(up)))
+    tg = gp["GYRO_t"] + float(sync["clip_t0_logger_s"])
+    v_gps = moving_mean(t, ex["gps_speed_kn"] * KNOT_MPS, 0.15)
+    parked = np.interp(tg, t, v_gps, left=np.nan, right=np.nan) < 0.05
+    if parked.sum() > 200:
+        rate = rate - np.median(rate[parked])            # gyro bias
+    rate = moving_mean(tg, rate, 0.1)
+    straight_r = np.interp(t, tg, rate, left=np.nan, right=np.nan)
+    straight = ok & (v_gps > 6) & (np.abs(straight_r) < 0.02)
+    hand = hand - (np.nanmedian(hand[straight]) if straight.sum() > 30 else 0.0)
+    rpm = ex.get("motor_speed_rpm", np.full(len(t), np.inf))
+    out = {}
+    for lag in LAGS_S:
+        r = np.interp(t + lag, tg, rate, left=np.nan, right=np.nan)
+        v = curve.rear_speed(v_gps, r)
+        wheel = curve.wheel_from_yaw(r, v)
+        m = (ok & (v > SPEED_MPS[0]) & (v < SPEED_MPS[1]) & np.isfinite(wheel) & (rpm > MIN_RPM)
+             & (np.abs(curve.predicted_lateral_g(hand, v)) < MAX_LATERAL_G))
+        out[float(lag)] = np.c_[hand[m], wheel[m], (v * r / curve.G)[m], v[m], t[m]]
+    return out
+
+
+def best_lag(samples_by_lag):
+    """The lag with the least robust scatter about a cubic in the handwheel angle."""
+    best = None
+    for lag, x in samples_by_lag.items():
+        if len(x) < 50:
+            continue
+        a = np.c_[x[:, 0], x[:, 0] ** 3]
+        res = x[:, 1] - a @ np.linalg.lstsq(a, x[:, 1], rcond=None)[0]
+        sc = float(np.median(np.abs(res)))
+        if best is None or sc < best[0]:
+            best = (sc, lag)
+    if best is None:
+        raise SystemExit("fewer than 50 low-speed samples in a clip")
+    return best[1]
+
+
+def gps_samples(export, origin=(30.1391189, -97.6345131), half_s=0.4, max_sigma_m=0.5):
+    """Samples from the GPS path curvature of one export: columns (hand, wheel, ay_g, v, t)."""
+    ex = read_export(export)
+    t, hand, ok = handwheel(ex)
+    ft, lat, lon, sig = (ex[k] for k in ("gps_fix_time_s", "lat", "lon", "gps_sigma_h_m"))
+    g = np.isfinite(ft) & np.isfinite(lat) & np.isfinite(lon)
+    ft, lat, lon, sig = ft[g], lat[g], lon[g], sig[g]
+    o = np.argsort(ft, kind="stable")
+    ft, lat, lon, sig = ft[o], lat[o], lon[o], sig[o]
+    keep = np.r_[True, np.diff(ft) > 1e-3]
+    ft, lat, lon, sig = ft[keep], lat[keep], lon[keep], sig[keep]
+    r_earth = 6378137.0
+    e = np.radians(lon - origin[1]) * r_earth * np.cos(np.radians(origin[0]))
+    n = np.radians(lat - origin[0]) * r_earth
+    v, k = curve.path_curvature(ft, e, n, t, half_s)
+    straight = ok & (v > 6) & (np.abs(k) < 0.003)
+    hand = hand - (np.nanmedian(hand[straight]) if straight.sum() > 30 else 0.0)
+    wheel = curve.wheel_from_curvature(k)
+    rpm = ex.get("motor_speed_rpm", np.full(len(t), np.inf))
+    m = (ok & (v > 2.0) & (v < SPEED_MPS[1]) & np.isfinite(wheel) & (rpm > MIN_RPM)
+         & (np.interp(t, ft, sig) < max_sigma_m) & (np.abs(curve.predicted_lateral_g(hand, v)) < MAX_LATERAL_G))
+    return np.c_[hand[m], wheel[m], (v * v * k / curve.G)[m], v[m], t[m]]
+
+
+def boot_model(hand, wheel, blocks, weight_at, n_boot, seed=1):
+    """Percentiles (2.5, 50, 97.5) of the model parameters over a bootstrap of whole blocks."""
+    rng = np.random.default_rng(seed)
+    ub, inv = np.unique(blocks, return_inverse=True)
+    groups = [np.flatnonzero(inv == j) for j in range(len(ub))]
+    out = {"both": [], "left": [], "right": []}
+    for _ in range(n_boot):
+        pick = np.concatenate([groups[p] for p in rng.integers(0, len(ub), len(ub))])
+        b = curve.bins(hand[pick], wheel[pick], blocks[pick], EDGES, n_boot=1)
+        w = weight_at(b[:, 0])
+        out["both"].append(curve.fit_model(b[:, 0], b[:, 1], w))
+        for side, sel in (("left", b[:, 0] > 0), ("right", b[:, 0] < 0)):
+            out[side].append(curve.fit_model(np.abs(b[sel, 0]), np.abs(b[sel, 1]), w[sel]))
+    names = ("lash_deg", "ratio", "lock_deg")
+    return {k: {n: np.percentile(np.array(v)[:, i], [2.5, 50, 97.5]).round(3).tolist() for i, n in enumerate(names)}
+            for k, v in out.items()}
+
+
+def summarize(sessions, understeer=True, n_boot=0):
+    """Zero each session, bin and fit. sessions: list of (name, columns). Returns a dict for JSON."""
+    x = np.vstack([s for _, s in sessions])
+    sid = np.concatenate([np.full(len(s), i) for i, (_, s) in enumerate(sessions)])
+    ay = x[:, 2] if understeer else np.zeros(len(x))
+    f = curve.fit_cubic(x[:, 0], x[:, 1], ay, sid)
+    wheel = x[:, 1] - np.array([f["offsets"][float(i)] for i in sid]) + f["K"] * ay
+    blocks = sid * 1e7 + np.floor(x[:, 4])
+    b = curve.bins(x[:, 0], wheel, blocks, EDGES)
+    ci = np.maximum((b[:, 3] - b[:, 2]) / 2, 0.1)
+    fits = {"both": curve.fit_model(b[:, 0], b[:, 1], 1 / ci ** 2)}
+    for side, sel in (("left", b[:, 0] > 0), ("right", b[:, 0] < 0)):
+        fits[side] = curve.fit_model(np.abs(b[sel, 0]), np.abs(b[sel, 1]), 1 / ci[sel] ** 2)
+
+    def ci_of(h):
+        return 1 / np.interp(h, b[:, 0], ci) ** 2
+
+    boot = boot_model(x[:, 0], wheel, blocks, ci_of, n_boot) if n_boot else None
+    return {"samples": int(len(x)), "understeer_deg_per_g": f["K"] if understeer else None, "model_95ci": boot,
+            "session_offsets_deg": {sessions[int(i)][0]: o for i, o in f["offsets"].items()},
+            "model": {k: dict(zip(("lash_deg", "ratio", "lock_deg"), v, strict=True)) for k, v in fits.items()},
+            "bins": [dict(zip(("hand_deg", "wheel_deg", "ci_low", "ci_high", "n", "blocks"), r.tolist(), strict=True))
+                     for r in b]}
+
+
+def _triple(s):
+    name, _, rest = s.partition("=")
+    parts = rest.split(",")
+    if not name or len(parts) != 3:
+        raise argparse.ArgumentTypeError(f"'{s}': use NAME=EXPORT_CSV,GOPRO_NPZ,SYNC_JSON")
+    return (name, *parts)
+
+
+def _single(s):
+    name, _, path = s.partition("=")
+    if not name or not path:
+        raise argparse.ArgumentTypeError(f"'{s}': use NAME=EXPORT_CSV")
+    return name, path
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--gyro", action="append", type=_triple, default=[], metavar="NAME=CSV,NPZ,SYNC")
+    p.add_argument("--gps", action="append", type=_single, default=[], metavar="NAME=CSV")
+    p.add_argument("--out", required=True)
+    p.add_argument("--boot", type=int, default=0, help="bootstrap the model parameters this many times")
+    a = p.parse_args(argv)
+    if not a.gyro:
+        p.error("give at least one --gyro clip")
+    os.makedirs(a.out, exist_ok=True)
+    gyro = []
+    lags = {}
+    for name, ex, npz, sync in a.gyro:
+        by_lag = gyro_samples(ex, npz, sync)
+        lags[name] = best_lag(by_lag)
+        gyro.append((name, by_lag[lags[name]]))
+        print(f"{name}: lag {lags[name]:.2f} s, {len(gyro[-1][1])} samples")
+    result = {"gyro": summarize(gyro, n_boot=a.boot), "lags_s": lags}
+    if a.gps:
+        gps = [(name, gps_samples(path)) for name, path in a.gps]
+        gps = [(n, s) for n, s in gps if len(s) >= 20]
+        if gps:
+            result["gps_cross_check"] = summarize(gps, understeer=False)
+    with open(os.path.join(a.out, "curve.json"), "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=1)
+    m = result["gyro"]["model"]
+    for side in ("both", "left", "right"):
+        ci = result["gyro"]["model_95ci"]
+        extra = (f" (95 %: lash {ci[side]['lash_deg'][0]}-{ci[side]['lash_deg'][2]}, ratio {ci[side]['ratio'][0]}-"
+                 f"{ci[side]['ratio'][2]}, lock {ci[side]['lock_deg'][0]}-{ci[side]['lock_deg'][2]})") if ci else ""
+        print(f"{side}: lash {m[side]['lash_deg']:.2f} deg, ratio {m[side]['ratio']:.2f}, "
+              f"lock {m[side]['lock_deg']:.1f} deg at {curve.H_LOCK_DEG} deg{extra}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

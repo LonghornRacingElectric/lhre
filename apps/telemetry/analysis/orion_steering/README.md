@@ -9,6 +9,10 @@ Orion run in the telemetry database.
   the forward model, the unwrap and the zero and ratio fit.
 - [`cli.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/cli.py):
   reads a CSV export and writes the unwrapped angle.
+- [`curve.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/curve.py)
+  and [`curve_cli.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/curve_cli.py):
+  the steering curve, road-wheel angle against handwheel angle (see
+  [Steering curve](#steering-curve)).
 - [`steering_test.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/orion_steering/steering_test.py):
   hermetic tests on synthetic traces.
 
@@ -86,7 +90,9 @@ at about +/-122 column deg, symmetric about the zero.
 [`vehicle/vehicle.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/vehicle.yml)
 gives a ratio of 4.10 on centre (rack travel per turn and steering arm). The
 fitted ratio is 14% to 16% higher on the two days with good GPS. The fit
-cannot separate the ratio well from the understeer term.
+cannot separate the ratio well from the understeer term. The
+[steering curve](#steering-curve) below measures the ratio with almost no
+tyre effect.
 
 On day 93 the unwrap and the reference disagreed by more than 54 deg in
 short stretches. The GoPro footage showed the driver countersteering in
@@ -95,6 +101,78 @@ that reason.
 
 `ORION_THETA0_DEG` (246.2 deg) is the day 93 zero. It is valid while nobody
 moves the sensor on the column.
+
+## Steering curve
+
+The steering curve is the mean front road-wheel angle against the handwheel
+angle, from centre to full lock. `curve.py` measures it at low speed and low
+lateral acceleration, where the tyres barely slip. There the car turns about
+a point on the rear axle line, and the mean road-wheel angle is
+`atan(L r / v)`. `r` is the yaw rate from the GoPro gyro, and `v` is the speed
+of the rear axle centre: the GPS speed less the antenna's lever arm.
+
+The samples must:
+
+- be at 1.5 m/s to 6 m/s,
+- be under 0.3 g of lateral acceleration, as the steering predicts it (a cut
+  on the measured value keeps the samples whose noise lowers it, and reads
+  large angles low),
+- be forward only (motor speed above 50 rpm),
+- have an unwrapped steering sample.
+
+Each clip gets its own steering-to-yaw lag (0 s to 0.4 s, least scatter) and
+its own zero offset. The bins are medians with a 95 % interval from a
+bootstrap over 1 s blocks.
+
+The fitted form has three numbers: a lash, a mid ratio and the angle at lock
+(120.8 deg handwheel, the rack stop in `vehicle.yml`):
+
+```
+wheel = sign(h) * max(|h| - lash, 0) / ratio / (1 + c * (h / 120.8)^2)
+c = (120.8 - lash) / (ratio * lock) - 1
+```
+
+### Result on 12/08/2026
+
+Four GoPro clips (days 93, 99, 99 to 100 and 101) gave 2186 samples. The
+intervals are 95 %, from 200 bootstraps over 1 s blocks.
+
+| Side | Lash (handwheel deg) | Mid ratio | Wheel angle at 120.8 deg |
+| ---- | -------------------- | --------- | ------------------------ |
+| Both | 3.5 (3.0 to 4.0) | 4.45 (4.29 to 4.54) | 24.4 deg (23.1 to 24.8) |
+| Left | 4.25 (3.5 to 4.75) | 4.31 (4.19 to 4.42) | 24.6 deg (24.0 to 25.2) |
+| Right | 2.75 (1.5 to 3.5) | 4.41 (4.26 to 4.73) | 22.3 deg (21.2 to 24.2) |
+
+`ORION_CURVE` and `orion_wheel_angle` hold these numbers.
+
+- The overall ratio (handwheel angle over wheel angle) is 4.8 to 5.0 from
+  30 deg to lock. The local ratio is about 4.4 near the middle and grows to
+  about 5.9 at lock. The right side flattens more near lock.
+- `vehicle.yml` gives 4.10 on centre and 31.5 deg at lock. That is about
+  20 % too much wheel angle at centre and 30 % too much at lock.
+- The understeer gradient is -0.36 deg/g, so no tyre effect shows below
+  0.3 g.
+- The rear limited-slip diff can scrub in a tight turn and make the lock
+  angle read low. All gyro samples near lock had drive torque, so this is
+  not tested. A few GPS samples with no torque agree with the curve.
+- GPS path curvature (`--gps`) is a cross-check only. It agrees with the gyro
+  within 2 % on day 100. On other days it reads large angles low, from its
+  noise and its +/-0.4 s smoothing.
+
+Run it:
+
+```bash
+cd apps/telemetry/analysis
+python -m orion_steering.curve_cli --boot 200 \
+    --gyro d100=day99_100.csv,GX020169/gopro.npz,GX020169/sync.json \
+    --gps d92=day92.csv --out out/
+```
+
+The exports come from `overlay_video.export`, the GoPro metadata from
+`overlay_video.gopro` and the sync from `overlay_video.sync` (see the
+[overlay video README](../overlay_video/README.md)). The output is
+`out/curve.json`: the bins, the fit for both sides and each side, the
+intervals, and the lag and zero of each clip.
 
 ## Run it
 
@@ -156,7 +234,7 @@ The output has `time_ms`, `steer_col_angle`, `theta_deg`, `column_deg`,
 ## Tests
 
 ```bash
-bazel test //apps/telemetry/analysis/orion_steering:steering_test
+bazel test //apps/telemetry/analysis/orion_steering:all
 ```
 
 The tests make seeded synthetic traces, pass them through the forward model,
@@ -165,3 +243,9 @@ drives with the clamp code at every pass of the sensor's wrap point, fast
 steps and sweeps, clamp runs, wraps at full lock, glitches and a long parked
 clamp run. They also check that the fit recovers a known zero, ratio and lag,
 and that the CLI round-trips a CSV file.
+
+`curve_test` checks the kinematic angle from the yaw rate and from the path
+curvature, the antenna lever arm, the bins and their bootstrap, the session
+zeros and the understeer term, and that the model fit recovers known
+numbers. `curve_cli_test` runs the CLI on a synthetic drive with a known
+curve, a gyro bias and a pitched GoPro, and recovers the curve.
