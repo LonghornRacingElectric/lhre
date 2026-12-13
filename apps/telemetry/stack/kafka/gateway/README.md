@@ -200,8 +200,14 @@ when their sample timestamps are historical.
 `GET /v1/stream?query=<URL-encoded query JSON>` uses SSE. `t1: "live"` and
 `window_ms` select a moving window. Events replace that bounded window, including
 its changing final bucket; clients must not append repeated snapshots as fresh
-observations. Updates are coalesced at 250 ms. A truncated window is reported as
-a gap, not silently presented as complete.
+observations. Updates are coalesced at 250 ms for a window and at 100 ms
+for an unbounded `agg: "latest"` (no `t0` and no `drive_day`). That stream
+reads the ring's latest map on each tick, and opens a short Postgres snapshot
+to check coverage. Streams with the same unbounded latest query share one result
+per tick when `t1` is `"live"`, so that Postgres load does not grow with the
+number of clients. A window stream or a bounded latest stream runs its own
+query on each tick. A truncated window is reported as a gap, not silently
+presented as complete.
 Gap events use the same public error codes and messages as query failures;
 unexpected source errors are logged server-side and return `source_unavailable`.
 Each replacement window uses one query execution and its shared boundaries,

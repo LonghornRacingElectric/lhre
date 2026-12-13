@@ -210,6 +210,9 @@ input takes one language per job.
   - The queue tests the PR on top of `main` and the PRs ahead of it.
     `ci.yml` runs on the `merge_group` event, path-gated like a PR run.
     When `All checks passed` succeeds there, GitHub squash-merges the PR.
+  - If `main` did not move since the PR's last passed run, the merge group
+    has the same files. The queue run then skips every area
+    ([ADR-041](docs/architecture/041-skip-repeated-queue-runs.md)).
   - If the queue run fails, or reports nothing in 120 minutes, GitHub
     removes the PR from the queue. Fix it, then queue it again.
   - To leave the queue, click **Remove from queue** on the PR.
@@ -229,7 +232,10 @@ input takes one language per job.
 - The telemetry job builds the images, smoke-tests every one of them and
   runs the integration tests against Docker Compose. Without the repo
   secrets it fails. Fork PRs and Dependabot cannot get the secrets, so
-  they skip the integration tests with a warning.
+  they skip the integration tests with a warning. `Telemetry stack tests`
+  runs beside it, on the same paths. It runs the Docker tests that need
+  no secrets: the native BEVO flow, the query gateway, schema routing,
+  fault processing and updater recovery.
 - The autonomy job runs on a self-hosted runner on hil for pushes and for
   PRs from branches of this repo, while that runner is online. `Changes`
   checks its status. If hil is offline or the check fails, the job uses
