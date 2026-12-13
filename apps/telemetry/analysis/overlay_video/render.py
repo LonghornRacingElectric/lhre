@@ -1,13 +1,16 @@
 """Render an overlay video from a config file.
 
-    python -m overlay_video.render examples/day93_v2.yaml
-    python -m overlay_video.render examples/day93_v2.yaml --preview 160.9 frame.png
+    py overlay_video.render my.yaml
+    py overlay_video.render my.yaml --preview 160.9 frame.png
+
+`py` runs Python with -I. See README.md, "Pipeline".
 
 The config chooses the clip window, the inputs, the panels and their
 channels, and the outputs. See README.md for the panel types.
 """
 
 import argparse
+import contextlib
 import datetime as dt
 import os
 import subprocess
@@ -238,23 +241,34 @@ class Renderer:
     def _map_base(self, p):
         w, h = p["size"]
         tel = self.tel
-        lat0, lon0 = np.nanmedian(tel["lat"]), np.nanmedian(tel["lon"])
-        tracks = {}
-        xt, yt = enu(tel["lat"], tel["lon"], lat0, lon0)
-        ok = np.isfinite(xt) & np.isfinite(yt)
-        tracks["telemetry"] = (self.tc[ok], xt[ok], yt[ok])
+        fixes = {"telemetry": (self.tc, tel["lat"], tel["lon"])}
         if self.gp is not None:
             lk = gps5_locked(self.gp)
-            xg, yg = enu(self.gp["GPS5"][lk, 0], self.gp["GPS5"][lk, 1], lat0, lon0)
-            tracks["gopro"] = (self.gp["GPS5_t"][lk], xg, yg)
+            fixes["gopro"] = (self.gp["GPS5_t"][lk], self.gp["GPS5"][lk, 0], self.gp["GPS5"][lk, 1])
         else:
-            tracks["gopro"] = (np.array([]), np.array([]), np.array([]))
+            fixes["gopro"] = (np.array([]), np.array([]), np.array([]))
+        # The origin is the car's median position, or the GoPro's when the export has no position.
+        lat0 = lon0 = 0.0
+        for _, la, lo in fixes.values():
+            f = np.isfinite(la) & np.isfinite(lo)
+            if f.any():
+                lat0, lon0 = float(np.median(la[f])), float(np.median(lo[f]))
+                break
+        tracks = {}
+        for src, (tt, la, lo) in fixes.items():
+            x, y = enu(la, lo, lat0, lon0)
+            f = np.isfinite(tt) & np.isfinite(x) & np.isfinite(y)
+            tracks[src] = (tt[f], x[f], y[f])
         v = self.cfg["video"]
         lo, hi = p.get("extent_clip_s", [v["start_s"] - 30, v["start_s"] + v["duration_s"] + 30])
         sel = {k: (tt >= lo) & (tt <= hi) for k, (tt, _, _) in tracks.items()}
         bx = np.concatenate([tracks[k][1][sel[k]] for k in tracks])
         by = np.concatenate([tracks[k][2][sel[k]] for k in tracks])
         pad, top = 18, 34
+        empty = not len(bx)
+        if empty:
+            # No position in the window: blank lat/lon cells and no GoPro lock. Draw the panel without a track.
+            bx = by = np.zeros(1)
         sc = min((w - 2 * pad) / max(np.ptp(bx), 1), (h - 2 * pad - top) / max(np.ptp(by), 1))
         cx, cy = (bx.max() + bx.min()) / 2, (by.max() + by.min()) / 2
         def m2p(x, y): return (w / 2 + (x - cx) * sc, (h + top) / 2 - (y - cy) * sc)
@@ -275,6 +289,10 @@ class Renderer:
             d.text((lx, 20 * S), label, font=self.fonts("sans", 15 * S), fill=WHITE, anchor="rm")
             d.line([(lx - tw - 32 * S, 20 * S), (lx - tw - 6 * S, 20 * S)], fill=t["rgba"], width=3 * S)
             lx -= tw + 50 * S
+        if empty:
+            d.text((w / 2 * S, (h + top) / 2 * S), "no GPS position", font=self.fonts("sans", 15 * S), fill=GRAY,
+                   anchor="mm")
+            return im.resize((w, h), Image.LANCZOS), m2p, tracks
         bar_m = p.get("scale_m", 50)
         y = (h - 14) * S
         xa = (w - 20) * S
@@ -382,6 +400,8 @@ class Renderer:
         v = self.cfg["video"]
         w, h = v["size"]
         raw = subprocess.run(self.decode_cmd(T, 0.1), capture_output=True, check=True).stdout
+        if len(raw) < w * h * 3:
+            raise RuntimeError(f"ffmpeg gave no frame at clip time {T} s of {v['path']}")
         fr = np.frombuffer(raw[:w * h * 3], np.uint8).reshape(h, w, 3).copy()
         Image.fromarray(self.compose(fr, T)).save(out)
 
@@ -392,13 +412,18 @@ class Renderer:
             raise cfgmod.ConfigError("outputs.full is required to render")
         w, h = v["size"]
         full = outs["full"]
-        os.makedirs(os.path.dirname(full["path"]) or ".", exist_ok=True)
+        # Make the output folders first, so that a bad path fails before a render of some minutes.
+        for o in outs.values():
+            os.makedirs(os.path.dirname(o["path"]) or ".", exist_ok=True)
         pr = {**encode.PRESETS["full"], **{k: full[k] for k in ("crf", "x264_preset", "audio_kbps") if k in full}}
-        dec = subprocess.Popen(self.decode_cmd(v["start_s"], v["duration_s"]), stdout=subprocess.PIPE)
-        enc = subprocess.Popen(encode.master_cmd(full["path"], (w, h), v["fps"], v["path"], v["start_s"],
-                                                 v["duration_s"], **pr), stdin=subprocess.PIPE)
+        procs = []
         k = 0
         try:
+            dec = subprocess.Popen(self.decode_cmd(v["start_s"], v["duration_s"]), stdout=subprocess.PIPE)
+            procs.append(dec)
+            enc = subprocess.Popen(encode.master_cmd(full["path"], (w, h), v["fps"], v["path"], v["start_s"],
+                                                     v["duration_s"], **pr), stdin=subprocess.PIPE)
+            procs.append(enc)
             while True:
                 buf = dec.stdout.read(w * h * 3)
                 if len(buf) < w * h * 3:
@@ -409,20 +434,25 @@ class Renderer:
                 if k % 300 == 0:
                     log(f"frame {k}")
             enc.stdin.close()
+            rc_enc, rc_dec = enc.wait(), dec.wait()
         except BaseException:
-            # A panel error, a dead encoder or Ctrl-C. Stop both processes, and do not
-            # leave a partial master that looks like a finished render.
-            for proc in (dec, enc):
+            # A process that did not start, a panel error, a dead encoder or Ctrl-C. Stop
+            # the processes that started, and do not leave a partial master that looks
+            # like a finished render.
+            for proc in procs:
                 proc.kill()
                 proc.wait()
-            if os.path.exists(full["path"]):
-                os.remove(full["path"])
+            _remove(full["path"])
             raise
-        rc_enc, rc_dec = enc.wait(), dec.wait()
+        finally:
+            for proc in procs:
+                for pipe in (proc.stdin, proc.stdout):
+                    if pipe:
+                        with contextlib.suppress(OSError):       # a killed encoder: its pipe is broken
+                            pipe.close()
         if rc_enc or rc_dec:
             # A decoder that died early (a cut or broken clip) still lets the encoder finish a short file.
-            if os.path.exists(full["path"]):
-                os.remove(full["path"])
+            _remove(full["path"])
             raise RuntimeError(f"ffmpeg failed: encoder exit {rc_enc}, decoder exit {rc_dec}")
         log(f"wrote {full['path']} ({k} frames, {os.path.getsize(full['path']) / 1e6:.1f} MB)")
         if "small" in outs:
@@ -430,6 +460,11 @@ class Renderer:
             pr = {**encode.PRESETS["small"], **{kk: sm[kk] for kk in ("max_mb", "margin", "x264_preset", "audio_kbps") if kk in sm}}
             mb = encode.make_small(full["path"], sm["path"], v["duration_s"], **pr)
             log(f"wrote {sm['path']} ({mb:.1f} MB)")
+
+
+def _remove(path):
+    if os.path.exists(path):
+        os.remove(path)
 
 
 class _Values(dict):

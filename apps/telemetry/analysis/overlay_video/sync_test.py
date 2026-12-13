@@ -149,6 +149,29 @@ class FullSyncTest(unittest.TestCase):
         self.assertEqual(res["yaw_sign"], -1.0)
         self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
 
+    def test_flipped_gyro_in_steady_weaving_is_detected(self):
+        # Weaving at 0.6 Hz: with the wrong sign the correlation is about +0.3 at the
+        # edge of the +/-0.5 s search, so a check for a peak below 0 does not see the flip.
+        t = np.arange(0, 200, 0.005)
+        r = 0.4 * np.sin(2 * np.pi * 0.6 * t)
+        v = 10 + 3 * np.sin(0.07 * t)
+        heading = np.cumsum(r) * 0.005
+        x, y = np.cumsum(v * np.cos(heading)) * 0.005, np.cumsum(v * np.sin(heading)) * 0.005
+        k = slice(None, None, 10)
+        lat, lon = to_latlon(x[k], y[k])
+        tel = {"t_logger_s": t[k] + T0, "lat": lat, "lon": lon, "speed_mps": v[k]}
+        zero = np.zeros(len(t))
+        lat5, lon5 = to_latlon(x, y)
+        g5 = slice(None, None, 20)
+        gp = {"GPS5_t": t[g5], "GPS5": np.c_[lat5[g5], lon5[g5], zero[g5], v[g5], v[g5]],
+              "GYRO_t": t, "GYRO": np.c_[zero, zero, -r],
+              "ACCL_t": t, "ACCL": np.c_[zero, zero, np.full(len(t), 9.81)],
+              "GPSU_t": np.arange(0, 200.0), "GPSU_utc": np.arange(0, 200.0) + T0 + 0.5}
+        res = sync.sync(gp, tel, window=(10, 190))
+        self.assertEqual(res["yaw_sign"], -1.0)
+        self.assertTrue(res["checks"]["yaw_corr"][1], res["checks"])
+        self.assertAlmostEqual(res["clip_t0_logger_s"], T0, delta=0.02)
+
 
 class MainTest(unittest.TestCase):
     def test_a_sync_that_cannot_run_still_writes_a_failed_result(self):

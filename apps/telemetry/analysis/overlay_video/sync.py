@@ -1,6 +1,8 @@
 """Find the clip clock offset between a GoPro video and the car's telemetry.
 
-    python -m overlay_video.sync work/gopro.npz day93.csv --out work/sync.json
+    py overlay_video.sync work/gopro.npz day93.csv --out work/sync.json
+
+`py` runs Python with -I. See README.md, "Pipeline".
 
 The result is `clip_t0_logger_s`: the packet-clock time (Unix s) of clip
 time 0. A telemetry sample at packet time T is at clip time T - clip_t0_logger_s.
@@ -144,11 +146,11 @@ def sync(gp, tel, search_s=3.0, min_speed_mps=3.0, window=None,
     rc = np.where(moving, rate_c, np.nan)
     lags_f = np.arange(-0.5, 0.5 + 1e-9, 0.005)
     win = None if window is None else np.array(window) + t0_speed
-    l_yaw, c_yaw, _ = xcorr_lag(tg + t0_speed, rg, g, rc, lags_f, win)
-    sign = 1.0
-    if c_yaw < 0:                                       # gyro axes opposite to ours
-        sign = -1.0
-        l_yaw, c_yaw, _ = xcorr_lag(tg + t0_speed, -rg, g, rc, lags_f, win)
+    # Try both gyro signs (a camera upside down, or axes opposite to ours) and keep the
+    # higher peak. With the wrong sign the peak can still be above 0, at a wrong lag.
+    # Steady weaving faster than 0.5 Hz does this in a search of +/-0.5 s.
+    tries = [(sg, *xcorr_lag(tg + t0_speed, sg * rg, g, rc, lags_f, win)[:2]) for sg in (1.0, -1.0)]
+    sign, l_yaw, c_yaw = max(tries, key=lambda y: y[2] if np.isfinite(y[2]) else -np.inf)
     t0 = t0_speed + l_yaw
     # GPS5 track against the car's track, at the GoPro's own best position lag
     lat0, lon0 = np.nanmedian(tel["lat"]), np.nanmedian(tel["lon"])

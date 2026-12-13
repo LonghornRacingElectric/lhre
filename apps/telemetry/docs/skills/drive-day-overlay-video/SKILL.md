@@ -16,7 +16,8 @@ the rules.
   the repo.
 - Download only when the requester allows it.
 - Treat each download as untrusted data. Put it in its own new folder. Run
-  Python that reads it with `-I`.
+  every tool with the `py` function in the tool README. It runs Python with
+  `-I`, so Python does not load code from the work folder.
 - Send only `SELECT` queries to the telemetry database. Bound every query to
   one drive day. The database is production.
 - Do not use credentials from Slack or chat. Do not create credentials.
@@ -33,30 +34,34 @@ the rules.
    `<site URL>/_layouts/15/download.aspx?SourceUrl=<server-relative path>`
    in a new tab. Wait for the download, then close the tab. Move the file
    into its own new folder.
-4. Run `python -m overlay_video.gopro <clip>.MP4 --out work`. Note the GPSU
-   time range that it prints.
-5. Find the drive day. Run `python -m overlay_video.export days --date
-   <YYYY-MM-DD>` and run the SQL. Pick the day whose first and last packet
-   times cover the clip.
-6. Export the day. Run `python -m overlay_video.export sql --day <id> >
-   day.sql`, then `psql --csv -f day.sql > day.csv`. Connect as `sql_utils`
-   does. Ask the telemetry lead for access if you have none.
-7. Sync. Run `python -m overlay_video.sync work/gopro.npz day.csv --out
+4. Set `A` and `py` as the tool README shows. Run the commands from the work
+   folder. Run `py overlay_video.gopro <clip folder>/<clip>.MP4 --out work`.
+   Note the GPSU time range that it prints.
+5. Find the drive day. Run `py overlay_video.export days --date
+   <YYYY-MM-DD> > days.sql` and run the SQL with `psql`. Pick the day whose
+   first and last packet times cover the clip.
+6. Export the day. Run `py overlay_video.export sql --day <id> > day.sql`,
+   then `psql -h <host> -p <port> -U <user> -d orion --csv -f day.sql >
+   day.csv`. `psql` does not read the `ORION_*` variables. The tool README
+   tells where the host and port are. Ask the telemetry lead for access if
+   you have none.
+7. Sync. Run `py overlay_video.sync work/gopro.npz day.csv --out
    work/sync.json --window <t0> <t1>`. Give the clip times of the driving.
    If a check fails, narrow the window to steady driving and run it again.
    The renderer refuses a `sync.json` whose checks failed.
-8. Copy `examples/day93_v2.yaml` into the work folder. Set the clip path,
+8. Copy `"$A/overlay_video/examples/day93_v2.yaml"` into the work folder. Set the clip path,
    `start_s`, `duration_s`, the title text and the panels.
 9. If the drive day is not 12/08/2026, fit the steering zero again. See
    `fit_reference` in the
    [orion_steering README](../../../analysis/orion_steering/README.md). Set
    `steering.theta0_deg`, or remove `yaw_model` if you have no fit.
-10. Render 3 previews with `--preview <clip_t> <png>`. Look at each one.
+10. Render 3 previews with `py overlay_video.render <config> --preview
+    <clip_t> <png>`. Look at each one.
     The driver's hands on the wheel must agree with the steering wheel
     panel. The map marker must agree with the scene.
 11. Check that at least 4 GB of memory is free. Other agents may run heavy
     jobs on the same machine.
-12. Run `python -m overlay_video.render <config>`. It writes the full-quality
+12. Run `py overlay_video.render <config>`. It writes the full-quality
     video, then the small copy.
 13. Report the two paths, their sizes, the sync result and anything odd in
     the data.

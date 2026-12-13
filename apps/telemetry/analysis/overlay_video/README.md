@@ -12,24 +12,39 @@ is the config of the 12/08/2026 COTA steering video (drive day 93).
 
 ## Pipeline
 
-Keep every video, export and GoPro file in a work folder outside the repo.
-Run the commands from `apps/telemetry/analysis` with Python 3.12, numpy,
-Pillow and PyYAML. The renderer also needs `ffmpeg` and `ffprobe` on `PATH`.
+Keep every video, export and GoPro file in a work folder outside the repo,
+and run the commands from that folder. You need Python 3.12, numpy, Pillow and
+PyYAML. The renderer also needs `ffmpeg` and `ffprobe` on `PATH`.
+
+A GoPro clip is a download, so treat it as untrusted data. `py` runs a tool
+with `python -I`. Then Python does not load code from the work folder or from
+`PYTHONPATH`. Set `A` to `apps/telemetry/analysis` in your clone:
+
+```bash
+A=~/lhre/apps/telemetry/analysis
+mkdir -p ~/orion-video && cd ~/orion-video
+py() { python -I -c "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)" "$A" "$@"; }
+```
 
 | Step | Command | Output |
 | ---- | ------- | ------ |
-| 1. Find the drive day | `python -m overlay_video.export days --date 2026-12-08` | SQL that lists the day ids and their first and last packet times |
-| 2. Export the telemetry | `python -m overlay_video.export sql --day 93 > day93.sql`, then `psql --csv -f day93.sql > day93.csv` | One CSV row per `dynamics` sample |
-| 3. Read the GoPro metadata | `python -m overlay_video.gopro GX010162.MP4 --out work` | `work/gopro.npz` (GPS5, GPSU, GYRO, ACCL) |
-| 4. Sync | `python -m overlay_video.sync work/gopro.npz day93.csv --out work/sync.json --window 115 262` | `clip_t0_logger_s` and checks |
-| 5. Configure | Copy `examples/day93_v2.yaml` and edit it | Your config |
-| 6. Preview | `python -m overlay_video.render my.yaml --preview 160.9 frame.png` | One frame |
-| 7. Render | `python -m overlay_video.render my.yaml` | The full-quality video, then the small copy |
+| 1. Find the drive day | `py overlay_video.export days --date 2026-12-08 > days.sql`, then run it with `psql` | The day ids and their first and last packet times |
+| 2. Export the telemetry | `py overlay_video.export sql --day 93 > day93.sql`, then `psql --csv -f day93.sql > day93.csv` | One CSV row per `dynamics` sample |
+| 3. Read the GoPro metadata | `py overlay_video.gopro clips/GX010162.MP4 --out work` | `work/gopro.npz` (GPS5, GPSU, GYRO, ACCL) |
+| 4. Sync | `py overlay_video.sync work/gopro.npz day93.csv --out work/sync.json --window 115 262` | `clip_t0_logger_s` and checks |
+| 5. Configure | `cp "$A/overlay_video/examples/day93_v2.yaml" my.yaml`, then edit it | Your config |
+| 6. Preview | `py overlay_video.render my.yaml --preview 160.9 frame.png` | One frame |
+| 7. Render | `py overlay_video.render my.yaml` | The full-quality video, then the small copy |
 
-The export tool prints SQL only. It does not connect to a database. Connect
-the way [`sql_utils`](../sql_utils/README.md) does (`ORION_DATABASE_URL`, or
-the `ORION_DB_*` variables in
-[`db_session.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/sql_utils/db_session.py)).
+The export tool prints SQL only. It does not connect to a database. `psql`
+does not read the `ORION_*` variables that
+[`sql_utils`](../sql_utils/README.md) uses. Give it the same host, port and
+user with its own options or `PG*` variables, and the database `orion`:
+`psql -h <host> -p <port> -U <user> -d orion --csv -f day93.sql > day93.csv`.
+The host and port are in `ORION_DB_HOST` and `ORION_DB_PORT`, or in the
+targets of
+[`net_configs.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/net_configs.json).
+Put the password in `PGPASSWORD` or `~/.pgpass`, not on the command line.
 Ask the telemetry lead for read access. The query reads one drive day only.
 
 The `export`, `gopro` and `sync` tools also run with `bazel run
@@ -70,14 +85,18 @@ speed. On 12/08/2026, 4 of 9 clips started with 9 s to 18 s of these samples.
 Where the car's log covers them, they were 1 m to 29 m from the car. Some
 GoPro models may log 0, 0 instead, and the tool leaves those out too.
 
-The sync also records `yaw_sign`, the sign of the GoPro yaw rate. The yaw
-model uses it unless the config sets `steering.yaw_model.sign`.
+The sync also records `yaw_sign`, the sign of the GoPro yaw rate. Step 3
+tries both signs and keeps the higher correlation peak. A test for a peak
+below 0 is not sufficient: with the wrong sign and steady weaving faster than
+0.5 Hz, the peak is above 0 at a wrong lag. Of the 12/08/2026 clips, all 4 that
+we ran again still gave +1. The yaw model uses `yaw_sign` unless the config
+sets `steering.yaw_model.sign`.
 
 ## Channels
 
 [`channels.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/overlay_video/channels.py)
 maps each export column to its table, column, unit and quirks.
-`python -m overlay_video.export list` prints the map. The units come from
+`py overlay_video.export list` prints the map. The units come from
 the [CAN matrix](../../../../docs/can-matrix.md) and from the 12/08/2026 data.
 
 | Column | Source | Unit | Note |
@@ -135,9 +154,16 @@ has two presets:
 
 Rendering 90 s at 1080p took about 4 min on the machine that made the
 example. Check that 4 GB of memory is free before you start. The encoder
-used about 2 GB. If the render stops on an error, the tool stops both
-ffmpeg processes and deletes the partial master. It also deletes the master
-when either ffmpeg process exits with an error, for example on a cut clip.
+used about 2 GB. The renderer makes the folders of both outputs before it
+starts, so a bad path fails at once. If the render stops on an error or on
+Ctrl-C, the tool stops the ffmpeg processes that started and deletes the
+partial master. It also deletes the master when either ffmpeg process exits
+with an error, for example on a cut clip. The two-pass encode deletes its
+pass logs, also when a pass fails.
+
+A map panel with no GPS position in its window (blank `lat` and `lon` and no
+GoPro lock) shows "no GPS position". When only the export has no position,
+the GoPro track sets the map origin.
 
 ## Gotchas
 
@@ -177,14 +203,18 @@ bazel test //apps/telemetry/analysis/overlay_video:all
 The tests are hermetic and need no video, telemetry or ffmpeg:
 
 - GPMF parsing of a tiny payload that the test builds.
+- The GoPro metadata extraction, with stand-ins for `ffprobe` and `ffmpeg`.
 - The sync math on a synthetic drive with a known offset, a tilted camera,
-  a flipped gyro and GPS5 samples from before lock. A window outside the data
+  a flipped gyro (also in steady weaving) and GPS5 samples from before lock. A window outside the data
   fails the checks, and a sync that cannot run still writes a failed result.
 - The GPS lock mask, with and without `GPSF`.
 - The channel map and its SQL.
 - Config parsing and errors, including the shipped example.
-- The encoding budget and arguments.
-- A renderer smoke test that draws every panel type from synthetic data.
+- The encoding budget and arguments, and the two passes with a stand-in for
+  `ffmpeg`.
+- A renderer smoke test that draws every panel type from synthetic data,
+  with Pillow's own font, not the fonts of the host. A preview of one frame.
 - The renderer refuses a failed sync, takes the gyro sign from the sync and
-  leaves GPS5 samples from before lock off the map. A render that fails
-  stops both processes and deletes the partial master.
+  leaves GPS5 samples from before lock off the map. A map with no position
+  still draws. A render that fails, an encoder that does not start and
+  Ctrl-C each stop the processes and delete the partial master.
