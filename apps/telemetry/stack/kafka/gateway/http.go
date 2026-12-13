@@ -150,9 +150,13 @@ const (
 	windowStreamTick = 250 * time.Millisecond
 )
 
-// newStreamTicker is a variable so that a test can record the tick period
-// that streamHTTP asks for.
-var newStreamTicker = time.NewTicker
+// newStreamTicker returns the tick channel of a stream and a function that
+// stops it. It is a variable so that a test can record the tick period that
+// streamHTTP asks for, and give a channel that never ticks.
+var newStreamTicker = func(period time.Duration) (<-chan time.Time, func()) {
+	ticker := time.NewTicker(period)
+	return ticker.C, ticker.Stop
+}
 
 func streamTick(query Request) time.Duration {
 	if unboundedLatest(query) {
@@ -189,6 +193,7 @@ type sharedStreams struct {
 	mu     sync.Mutex
 	last   map[string]sharedResult
 	flight singleflight.Group
+	now    func() time.Time
 }
 
 type sharedResult struct {
@@ -199,15 +204,31 @@ type sharedResult struct {
 // sharedEvent returns an event for query that is at most maxAge old. Only one
 // caller runs the query when many ask at the same time. The query does not use
 // the caller's context, so a client that disconnects does not fail the others.
-func (e *Engine) sharedEvent(query Request, maxAge time.Duration) []byte {
+//
+// The caller waits for the flight only while ctx is live. A client that
+// disconnects during a slow query leaves at once, and sharedEvent returns nil.
+func (e *Engine) sharedEvent(ctx context.Context, query Request, maxAge time.Duration) []byte {
 	key, _ := json.Marshal(query)
 	if data, ok := e.shared.fresh(string(key), maxAge); ok {
 		return data
 	}
-	data, _, _ := e.shared.flight.Do(string(key), func() (any, error) {
+	result := e.shared.flight.DoChan(string(key), func() (any, error) {
 		return e.runShared(string(key), query, maxAge), nil
 	})
-	return data.([]byte)
+	select {
+	case r := <-result:
+		return r.Val.([]byte)
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// clock returns the time that shared results are aged by. A test can set now.
+func (s *sharedStreams) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // fresh returns the stored result for key if it is younger than maxAge.
@@ -215,7 +236,7 @@ func (s *sharedStreams) fresh(key string, maxAge time.Duration) ([]byte, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hit, ok := s.last[key]
-	if !ok || time.Since(hit.at) >= maxAge {
+	if !ok || s.clock().Sub(hit.at) >= maxAge {
 		return nil, false
 	}
 	return hit.data, true
@@ -232,7 +253,7 @@ func (e *Engine) runShared(key string, query Request, maxAge time.Duration) []by
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	data := e.streamEvent(ctx, query)
-	now := time.Now()
+	now := s.clock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.last == nil {
@@ -270,14 +291,17 @@ func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	changes, unsubscribe := e.Cache.Ring.Subscribe()
 	defer unsubscribe()
-	ticker := newStreamTicker(streamTick(query))
-	defer ticker.Stop()
+	ticks, stop := newStreamTicker(streamTick(query))
+	defer stop()
 	dirty := true
 	for {
 		if dirty {
 			var data []byte
 			if sharesResult(query) {
-				data = e.sharedEvent(query, latestStreamTick)
+				data = e.sharedEvent(r.Context(), query, latestStreamTick)
+				if data == nil {
+					return
+				}
 			} else {
 				ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 				data = e.streamEvent(ctx, query)
@@ -297,10 +321,10 @@ func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-r.Context().Done():
 				return
-			case <-ticker.C:
+			case <-ticks:
 				dirty = true
 			}
-		case <-ticker.C:
+		case <-ticks:
 			if query.T1 == "live" {
 				dirty = true
 			}

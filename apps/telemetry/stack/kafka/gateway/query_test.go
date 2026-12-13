@@ -625,6 +625,8 @@ func TestLatestStreamsShareOneQueryPerTick(t *testing.T) {
 	engine, store, _ := setup(t)
 	counting := &countingStore{Store: store}
 	engine.Store = counting
+	fixed := time.Unix(1_800_000_000, 0)
+	engine.shared.now = func() time.Time { return fixed }
 	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
 	events := make([][]byte, 8)
 	var wg sync.WaitGroup
@@ -632,7 +634,7 @@ func TestLatestStreamsShareOneQueryPerTick(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			events[i] = engine.sharedEvent(query, time.Hour)
+			events[i] = engine.sharedEvent(context.Background(), query, time.Hour)
 		}()
 	}
 	wg.Wait()
@@ -645,17 +647,17 @@ func TestLatestStreamsShareOneQueryPerTick(t *testing.T) {
 			t.Fatalf("shared event is not data: %s", event)
 		}
 	}
-	engine.sharedEvent(query, time.Hour)
+	engine.sharedEvent(context.Background(), query, time.Hour)
 	if got := counting.snapshots.Load(); got != 1 {
 		t.Fatalf("a result inside maxAge ran the query again: %d snapshots", got)
 	}
-	engine.sharedEvent(query, 0)
+	engine.sharedEvent(context.Background(), query, 0)
 	if got := counting.snapshots.Load(); got != 2 {
 		t.Fatalf("an expired result was reused: %d snapshots", got)
 	}
 	other := query
 	other.Signals = []string{"pack.temp"}
-	engine.sharedEvent(other, time.Hour)
+	engine.sharedEvent(context.Background(), other, time.Hour)
 	if got := counting.snapshots.Load(); got != 3 {
 		t.Fatalf("a different query reused another result: %d snapshots", got)
 	}
@@ -687,8 +689,10 @@ func TestLateSharedCallerReusesTheStoredResult(t *testing.T) {
 	engine, store, _ := setup(t)
 	counting := &countingStore{Store: store}
 	engine.Store = counting
+	fixed := time.Unix(1_800_000_000, 0)
+	engine.shared.now = func() time.Time { return fixed }
 	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
-	first := engine.sharedEvent(query, time.Hour)
+	first := engine.sharedEvent(context.Background(), query, time.Hour)
 	// This is the flight of a caller that missed before the first result was
 	// stored. It must reuse that result, not open a second snapshot.
 	key, _ := json.Marshal(query)
@@ -701,14 +705,43 @@ func TestLateSharedCallerReusesTheStoredResult(t *testing.T) {
 	}
 }
 
+func TestSharedCallerLeavesWhenItsClientDisconnects(t *testing.T) {
+	engine, _, _ := setup(t)
+	query := Request{Car: "artemis", Signals: []string{"controls.apps"}, Aggregate: "latest", T1: "live"}
+	key, _ := json.Marshal(query)
+	// Hold a flight open, like a slow Postgres query.
+	release := make(chan struct{})
+	started := make(chan struct{})
+	go engine.shared.flight.Do(string(key), func() (any, error) {
+		close(started)
+		<-release
+		return []byte("late"), nil
+	})
+	<-started
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	defer close(release)
+	got := make(chan []byte, 1)
+	go func() { got <- engine.sharedEvent(ctx, query, time.Hour) }()
+	select {
+	case data := <-got:
+		if data != nil {
+			t.Fatalf("a disconnected caller got %q, want nil", data)
+		}
+	case <-time.After(5 * time.Second):
+		// Only a failing run reaches this bound.
+		t.Fatal("a disconnected caller still waits for the shared flight")
+	}
+}
+
 func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
 	engine, _, start := setup(t)
 	periods := make(chan time.Duration, 1)
 	restore := newStreamTicker
-	newStreamTicker = func(d time.Duration) *time.Ticker {
+	newStreamTicker = func(d time.Duration) (<-chan time.Time, func()) {
 		periods <- d
-		// A long period keeps the test free of wall-clock ticks.
-		return time.NewTicker(time.Hour)
+		// A channel that never ticks keeps the test free of wall-clock ticks.
+		return make(chan time.Time), func() {}
 	}
 	defer func() { newStreamTicker = restore }()
 	for _, c := range []struct {
