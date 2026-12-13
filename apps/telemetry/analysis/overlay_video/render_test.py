@@ -168,6 +168,15 @@ class RenderTest(unittest.TestCase):
             self.assertTrue(all(p.returncode is not None for p in made))      # both stopped and reaped
             self.assertFalse(os.path.exists(cfg["outputs"]["full"]["path"]))
 
+            # A decoder that dies after 2 frames: the encoder finishes a short master, which must not stay.
+            del r.compose
+            r.decode_cmd = lambda start, dur: [sys.executable, "-c",
+                                               f"import sys; sys.stdout.buffer.write(bytes({w * h * 3 * 2})); sys.exit(1)"]
+            with mock.patch.object(render.encode, "master_cmd", enc_cmd), self.assertRaises(RuntimeError) as e:
+                r.run(log=lambda *a: None)
+            self.assertIn("decoder exit 1", str(e.exception))
+            self.assertFalse(os.path.exists(cfg["outputs"]["full"]["path"]))
+
 
 if __name__ == "__main__":
     unittest.main()
