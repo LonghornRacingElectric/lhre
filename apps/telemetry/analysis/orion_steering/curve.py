@@ -24,13 +24,18 @@ ANTENNA_LEFT_M = 0.1
 H_LOCK_DEG = 120.8                 # handwheel angle at the rack stop in vehicle/vehicle.yml
 
 # The curve measured on 12/08/2026 at COTA (README.md): (lash deg, mid ratio, wheel angle at H_LOCK_DEG).
-ORION_CURVE = {"both": (3.5, 4.45, 24.4), "left": (4.25, 4.31, 24.6), "right": (2.75, 4.41, 22.3)}
+ORION_CURVE = {"both": (4.0, 4.31, 23.7), "left": (4.5, 4.28, 24.1), "right": (3.75, 4.24, 22.9)}
 
 
-def rear_speed(v_antenna, yaw_rate, ahead_m=ANTENNA_AHEAD_M):
-    """Speed of the rear axle centre (m/s) from the antenna speed and the yaw rate (rad/s)."""
+def rear_speed(v_antenna, yaw_rate, ahead_m=ANTENNA_AHEAD_M, left_m=ANTENNA_LEFT_M):
+    """Speed of the rear axle centre (m/s) from the antenna speed and the yaw rate (rad/s, + = left).
+
+    The antenna moves at (v - r * left_m, r * ahead_m) in the car frame. Left of the centre line, it is on the
+    inside of a left turn, so it moves slower than the axle centre. Without left_m, left turns read about 3 %
+    too much wheel angle near lock. Right turns read about 3 % too little.
+    """
     v, r = np.asarray(v_antenna, float), np.asarray(yaw_rate, float)
-    return np.sqrt(np.maximum(v * v - (ahead_m * r) ** 2, 1e-12))
+    return left_m * r + np.sqrt(np.maximum(v * v - (ahead_m * r) ** 2, 1e-12))
 
 
 def wheel_from_yaw(yaw_rate, v_rear, wheelbase_m=ORION_WHEELBASE_M):

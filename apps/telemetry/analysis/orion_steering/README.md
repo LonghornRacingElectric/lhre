@@ -109,7 +109,10 @@ angle, from centre to full lock. `curve.py` measures it at low speed and low
 lateral acceleration, where the tyres barely slip. There the car turns about
 a point on the rear axle line, and the mean road-wheel angle is
 `atan(L r / v)`. `r` is the yaw rate from the GoPro gyro, and `v` is the speed
-of the rear axle centre: the GPS speed less the antenna's lever arm.
+of the rear axle centre. `rear_speed` gets `v` from the GPS speed and the
+antenna position: 0.35 m ahead of the rear axle and 0.1 m left of the centre
+line (an estimate). Without the left offset, left turns read about 3 % too
+much wheel angle near lock. Right turns read about 3 % too little.
 
 The samples must:
 
@@ -134,30 +137,51 @@ c = (120.8 - lash) / (ratio * lock) - 1
 
 ### Result on 12/08/2026
 
-Four GoPro clips (days 93, 99, 99 to 100 and 101) gave 2186 samples. The
-intervals are 95 %, from 200 bootstraps over 1 s blocks.
+Nine GoPro clips (days 92 to 101) gave 4026 samples. The intervals are
+95 %, from 200 bootstraps over 1 s blocks.
 
 | Side | Lash (handwheel deg) | Mid ratio | Wheel angle at 120.8 deg |
 | ---- | -------------------- | --------- | ------------------------ |
-| Both | 3.5 (3.0 to 4.0) | 4.45 (4.29 to 4.54) | 24.4 deg (23.1 to 24.8) |
-| Left | 4.25 (3.5 to 4.75) | 4.31 (4.19 to 4.42) | 24.6 deg (24.0 to 25.2) |
-| Right | 2.75 (1.5 to 3.5) | 4.41 (4.26 to 4.73) | 22.3 deg (21.2 to 24.2) |
+| Both | 4.0 (3.25 to 4.25) | 4.31 (4.25 to 4.42) | 23.7 deg (23.4 to 23.9) |
+| Left | 4.5 (3.75 to 4.75) | 4.28 (4.23 to 4.46) | 24.1 deg (23.8 to 24.5) |
+| Right | 3.75 (3.0 to 4.25) | 4.24 (4.13 to 4.37) | 22.9 deg (22.3 to 23.3) |
 
 `ORION_CURVE` and `orion_wheel_angle` hold these numbers.
 
-- The overall ratio (handwheel angle over wheel angle) is 4.8 to 5.0 from
+- The overall ratio (handwheel angle over wheel angle) is 4.8 to 5.1 from
   30 deg to lock. The local ratio is about 4.4 near the middle and grows to
-  about 5.9 at lock. The right side flattens more near lock.
+  about 6.5 at lock. The right side flattens more near lock.
 - `vehicle.yml` gives 4.10 on centre and 31.5 deg at lock. That is about
-  20 % too much wheel angle at centre and 30 % too much at lock.
-- The understeer gradient is -0.36 deg/g, so no tyre effect shows below
+  23 % too much wheel angle at 30 deg and 33 % too much at lock.
+- The rack stops are 242 deg to 246 deg of handwheel apart on the four clips
+  that reach both. `vehicle.yml` gives 241.6 deg. Relative to the zero of
+  each clip, the left stop is at 121 deg to 129 deg.
+- At the left stop the wheel angle is 24.2 deg to 25.3 deg (four clips). At
+  the right stop it is 22.8 deg (6 s of data) and 25.5 deg (2 s of data).
+- The understeer gradient is +0.3 deg/g, so no tyre effect shows below
   0.3 g.
 - The rear limited-slip diff can scrub in a tight turn and make the lock
-  angle read low. All gyro samples near lock had drive torque, so this is
-  not tested. A few GPS samples with no torque agree with the curve.
-- GPS path curvature (`--gps`) is a cross-check only. It agrees with the gyro
-  within 2 % on day 100. On other days it reads large angles low, from its
-  noise and its +/-0.4 s smoothing.
+  angle read low. Near lock (more than 80 deg of handwheel), the samples with
+  drive torque are on the curve within 0.1 deg. The samples with less than
+  10 N m of torque read 0.5 deg less (95 %: 1.4 deg less to 0.4 deg more).
+  So more drive torque does not lower the reading. A scrub from the diff
+  preload would act at every torque. This test cannot find such a scrub.
+- Motor speed gives a second rear axle speed, because the diff carrier turns
+  at the mean speed of the two rear wheels. With it, the wheel angle agrees
+  with the GPS route within 1 % up to 18 deg. Above 18 deg it gives 2 % more
+  on the left and 5 % more on the right.
+- On eight clips the straight-ahead zero is 2 deg to 9 deg of handwheel to
+  the right of `ORION_THETA0_DEG`. The two clips of day 95 differ by 2 deg.
+  The day 93 clip has too little straight driving and keeps
+  `ORION_THETA0_DEG`. The fit takes out the zero of each clip.
+- The lag is 0 s to 0.1 s on eight clips. GX010160 (day 92) gives 0.25 s,
+  but its scatter changes little with the lag. That clip has fast steering
+  and a spin.
+- GPS path curvature (`--gps`) is a cross-check only. At the same instants as
+  the gyro samples, it mostly gives 1 % to 10 % less wheel angle, probably
+  from its +/-0.4 s smoothing. On days 95 and 96 its bins agree with the gyro bins of
+  the same days within 1.2 deg. The gyro clips of those days alone give the
+  same lock angle (23.7 deg) as all nine clips.
 
 Run it:
 

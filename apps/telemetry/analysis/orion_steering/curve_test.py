@@ -16,11 +16,14 @@ class CurveTest(unittest.TestCase):
         self.assertAlmostEqual(float(curve.wheel_from_yaw(-3.0 / r_turn, 3.0)), -10.0, places=6)
 
     def test_rear_speed_takes_out_the_antenna_lever(self):
-        # The antenna sits ahead of the rear axle, so it moves faster in a turn.
-        r = 0.8
+        # The antenna sits ahead of the rear axle and left of the centre line. It moves faster than the axle
+        # centre in a right turn and slower in a tight left turn.
         v_rear = 2.0
-        v_ant = math.hypot(v_rear, curve.ANTENNA_AHEAD_M * r)
-        self.assertAlmostEqual(float(curve.rear_speed(v_ant, r)), v_rear, places=9)
+        for r in (0.8, -0.8):
+            v_ant = math.hypot(v_rear - curve.ANTENNA_LEFT_M * r, curve.ANTENNA_AHEAD_M * r)
+            self.assertAlmostEqual(float(curve.rear_speed(v_ant, r)), v_rear, places=9)
+        self.assertLess(math.hypot(v_rear - curve.ANTENNA_LEFT_M * 0.8, curve.ANTENNA_AHEAD_M * 0.8), v_rear)
+        self.assertAlmostEqual(float(curve.rear_speed(3.0, 0.0)), 3.0, places=9)
 
     def test_wheel_from_curvature_matches_the_yaw_route(self):
         for wheel in (-25.0, -8.0, 3.0, 20.0):

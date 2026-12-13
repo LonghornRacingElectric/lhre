@@ -22,7 +22,7 @@ def drive(seed=0):
     v = np.where(t < 10, 0.0, np.where(t < 20, 8.0, 3.0 + np.sin(t / 7)))
     wheel = curve.model(hand, *TRUE)
     r = v * np.tan(np.radians(wheel)) / curve.ORION_WHEELBASE_M
-    v_ant = np.hypot(v, curve.ANTENNA_AHEAD_M * r)
+    v_ant = np.hypot(v - curve.ANTENNA_LEFT_M * r, curve.ANTENNA_AHEAD_M * r)
     theta = steering.ORION_THETA0_DEG + hand * steering.SENSOR_TURN_DEG / 360.0
     logged = steering.logged_from_theta(theta) + rng.normal(0, 0.01, len(t))
     return t, logged, v_ant, r, v
@@ -53,6 +53,9 @@ class CurveCliTest(unittest.TestCase):
         self.assertAlmostEqual(m["ratio"], TRUE[1], delta=0.05)
         self.assertAlmostEqual(m["lock_deg"], TRUE[2], delta=0.3)
         self.assertAlmostEqual(m["lash_deg"], TRUE[0], delta=0.5)
+        # The antenna is off the centre line. Each side must still give the true lock angle.
+        for side in ("left", "right"):
+            self.assertAlmostEqual(res["gyro"]["model"][side]["lock_deg"], TRUE[2], delta=0.3, msg=side)
         self.assertEqual(res["lags_s"]["a"], 0.0)
 
     def test_needs_a_gyro_clip(self):
