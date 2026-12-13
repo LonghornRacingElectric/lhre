@@ -142,7 +142,7 @@ the start, not from the model.
 | Left and right arrows | One frame back or forward. Shift: 10 frames |
 | Drag across the charts | Pick a segment (A to B) |
 | `[` and `]`, A and B | Set the segment start or end at the cursor |
-| L, Loop | Loop the segment |
+| L, Loop | Loop the segment. With only A or only B set, the window edge is the other end |
 | Speed list | 0.1x to 1x |
 
 The variant boxes at the top choose the model runs on the map and the

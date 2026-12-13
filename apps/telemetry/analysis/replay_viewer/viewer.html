@@ -238,9 +238,16 @@ function seek(t) {
   setVideo(realV, "real", S.t); setVideo(gameV, "game", S.t);
   draw();
 }
+// With one end of the segment unset, the window edge stands in for it, the same
+// as the shading in draw(). So looping works with only A or only B set.
+function loopSegment() {
+  if (!S.loop || (S.a == null && S.b == null)) return null;
+  return [S.a ?? tmin(S.w), S.b ?? tmax(S.w)];
+}
 function play() {
   if (!S.w) return;
-  if (S.t >= tmax(S.w) - 1e-3) seek(S.loop && S.a != null ? S.a : tmin(S.w));
+  const seg = loopSegment();
+  if (S.t >= (seg ? seg[1] : tmax(S.w)) - 1e-3) seek(seg ? seg[0] : tmin(S.w));
   S.playing = true; S.last = null; $("play").innerHTML = "&#10074;&#10074; Pause";
   for (const [v, k] of [[realV, "real"], [gameV, "game"]]) {
     if (usable(v)) { setVideo(v, k, S.t); v.playbackRate = S.rate; v.play().catch(() => {}); }
@@ -260,9 +267,9 @@ function tick(now) {
     S.t += (now - S.last) / 1000 * S.rate;
   }
   S.last = now;
-  const end = S.loop && S.a != null && S.b != null ? S.b : tmax(S.w);
-  if (S.t >= end) {
-    if (S.loop && S.a != null && S.b != null) { seek(S.a); play(); return; }
+  const seg = loopSegment();
+  if (S.t >= (seg ? seg[1] : tmax(S.w))) {
+    if (seg) { seek(seg[0]); play(); return; }
     S.t = tmax(S.w); pause(); draw(); return;
   }
   if (usable(gameV)) {
