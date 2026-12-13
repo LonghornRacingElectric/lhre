@@ -16,8 +16,12 @@ KNOT_MPS = 0.514444
 
 
 def read_csv(path):
+    rows, lines = [], []
     with open(path, newline="") as f:
-        rows = list(csv.DictReader(f))
+        reader = csv.DictReader(f)
+        for r in reader:
+            rows.append(r)
+            lines.append(reader.line_num)       # the file line, which counts the blank lines that DictReader skips
     if not rows:
         raise SystemExit(f"{path}: no rows")
     missing = {"time_ms", "steer_col_angle"} - set(rows[0])
@@ -34,7 +38,7 @@ def read_csv(path):
     bad = np.flatnonzero(~np.isfinite(data["time_ms"]))
     if len(bad):
         more = f" and {len(bad) - 1} other line(s)" if len(bad) > 1 else ""
-        raise SystemExit(f"{path}: time_ms is blank or not finite on line {bad[0] + 2}{more}")
+        raise SystemExit(f"{path}: time_ms is blank or not finite on line {lines[bad[0]]}{more}")
     # dynamics.gps_speed is in knots: the gateway stores the NMEA speed as it comes.
     if data["speed_mps"] is None and data["gps_speed_kn"] is not None:
         data["speed_mps"] = data["gps_speed_kn"] * KNOT_MPS
