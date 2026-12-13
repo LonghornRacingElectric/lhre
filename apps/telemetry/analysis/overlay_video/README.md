@@ -62,9 +62,9 @@ anyway, remove `sync_json` from the config and set `clip_t0_logger_s` by hand.
 
 The sync leaves out GPS5 samples from before GPS lock (`GPSF` below 2), and
 the map does too. Before lock, the HERO held its last position with zero
-speed. On 12/08/2026, 4 of 9 clips started with 9 s to 18 s of these samples,
-up to 127 m from the car. Some GoPro models may log 0, 0 instead, and the
-tool leaves those out too.
+speed. On 12/08/2026, 4 of 9 clips started with 9 s to 18 s of these samples.
+Where the car's log covers them, they were 1 m to 29 m from the car. Some
+GoPro models may log 0, 0 instead, and the tool leaves those out too.
 
 The sync also records `yaw_sign`, the sign of the GoPro yaw rate. The yaw
 model uses it unless the config sets `steering.yaw_model.sign`.

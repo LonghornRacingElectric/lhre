@@ -110,7 +110,7 @@ class FullSyncTest(unittest.TestCase):
 
     def test_gps_before_lock_is_left_out(self):
         # Before lock a HERO holds an old position with zero speed. On 12/08/2026
-        # that position was up to 127 m from the car, for up to 17.5 s.
+        # that lasted up to 17.5 s. Here the held position is 126 m away.
         tel, gp = synthetic_clip()
         held = gp["GPS5_t"] < 15
         gp["GPS5"][held, :2] = np.ravel(to_latlon(120.0, 40.0))

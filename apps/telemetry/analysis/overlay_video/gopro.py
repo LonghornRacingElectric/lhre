@@ -131,7 +131,7 @@ def gps5_locked(gp):
     """True for each GPS5 sample that has a 2D or 3D fix (GPSF 2 or 3).
 
     Before lock, GPSF is 0 and a HERO repeats its last known position with zero
-    speed. On 12/08/2026 that position was up to 127 m from the car. Some
+    speed. On 12/08/2026 that position was 1 m to 29 m from the car. Some
     models may log 0, 0 instead, so those samples are dropped too. GPSF comes
     once per payload, so each sample takes the GPSF nearest in time.
     """
