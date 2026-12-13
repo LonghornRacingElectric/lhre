@@ -265,3 +265,31 @@ report on merge group commits, so every queued PR would time out.
 Run by the Bazel job when a step fails: reads the test step's console log
 and writes each failed test with the last 80 lines of its `test.log` to the
 run's summary page, so a failure is readable without the full build output.
+
+## `retry_fetch.sh`: run again after a fetch error
+
+The first Bazel command of a job fetches the external repositories. Go
+modules come from proxy.golang.org, and a network error there fails the
+job. In the merge queue, it also removes the PR. A TLS timeout on one Go
+module removed #512 from the queue (Dec 2026).
+
+`retry_fetch.sh` runs a command and keeps its log. If the command fails and
+the log shows a fetch error, the script writes a warning, waits 15 s and runs
+the command one more time. Any other failure is not run again, and keeps its
+exit status. Bazel does not keep a failed fetch, so the second run fetches
+again. A test that failed is not run again, so the retry cannot hide a test
+failure.
+
+These steps use it:
+
+- Bazel: **Build everything**, on Linux and Windows.
+- Telemetry: **Build all telemetry images**.
+- Both Telemetry stack tests jobs: the step that runs their tests.
+
+`changes_test.py` fails if one of these steps does not use the script.
+`retry_fetch_test.py` tests the script. It is Linux only, because it runs
+bash and Windows builds are shell-free.
+
+The external repositories are not kept in the GitHub cache. That cache has a
+10 GB limit, which the Bazel caches already use. Bazel fetches HTTP archives
+through the BuildBuddy remote downloader (`.bazelrc`), which keeps them.
