@@ -144,6 +144,22 @@ class AlignEmptyTest(unittest.TestCase):
         self.assertEqual(build.shift_to(np.array([]), np.array([]), np.array([1.0]), np.array([1.0])), (0.0, 0.0, 0))
 
 
+class BuildInputTest(unittest.TestCase):
+    def test_two_sessions_with_one_name_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "more than once"):
+            build.build([("a", "x.det.npz", "car"), ("a", "y.det.npz", "car")], "no.yaml", "out")
+
+    def test_no_full_lap_is_refused(self):
+        t = np.linspace(0, 10, 101)
+        track = (t, 5.0 + 0.0 * t, 0.0 * t)    # never crosses x = 6 m (bearing 90 deg: x is east)
+        with self.assertRaisesRegex(ValueError, "no session gives a full lap"):
+            build.reference_lap([track], 90.0)
+        loop = np.linspace(0.1, 0.1 + 4 * np.pi, 401)     # two forward crossings of x = 6 m, at 2 pi and 4 pi
+        lap = (loop, 6.0 + 2.0 * np.sin(loop), -2.0 + 2.0 * np.cos(loop))
+        e, n = build.reference_lap([lap], 90.0)
+        self.assertLess(len(e), len(loop))
+
+
 class WriteCourseTest(unittest.TestCase):
     def test_a_cone_of_unknown_shape_is_written_as_standing(self):
         import yaml

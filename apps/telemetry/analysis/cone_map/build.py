@@ -170,15 +170,19 @@ def session_cones(m, w):
 
 
 def reference_lap(tracks, georef_bearing, gate_x=6.0, half_width=3.0):
-    """The path of one full lap, from the first two forward crossings of the start line x = gate_x (course frame)."""
+    """The path of one full lap, from the first two forward crossings of the start line x = gate_x (course frame).
+
+    Raises ValueError when no track has a full lap. The whole track is no lap, and the cones would get a wrong
+    order along the course.
+    """
     for _, te, tn in tracks:
         x, y = course.enu_to_course(te, tn, georef_bearing)
         cross = np.flatnonzero((x[:-1] < gate_x) & (x[1:] >= gate_x) & (np.abs(y[1:]) < half_width))
         if len(cross) >= 2:
             a, b = cross[0], cross[1]
             return te[a:b + 1], tn[a:b + 1]
-    _, te, tn = tracks[0]
-    return te, tn
+    raise ValueError(f"no track crosses the start line x = {gate_x} m (|y| < {half_width} m) twice going forward, "
+                     "so no session gives a full lap. Add a session with a full lap")
 
 
 def check_origin(raw, geo, path):
@@ -197,6 +201,10 @@ def check_origin(raw, geo, path):
 
 
 def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
+    names = [s[0] for s in sessions]
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        raise ValueError(f"session names {dup} appear more than once. Give each --session its own NAME")
     with open(old_course, encoding="utf-8") as f:
         old = yaml.safe_load(f)
     geo = old["lhr_georeference"]
