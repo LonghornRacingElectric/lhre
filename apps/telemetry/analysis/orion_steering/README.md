@@ -297,16 +297,25 @@ With the GPS point at the first estimate (0.35 m, 0.10 m) the GPS speed gave
 Run it:
 
 ```bash
-PYTHONPATH=apps/telemetry/analysis python -m orion_steering.curve_cli --boot 200 \
+py orion_steering.curve_cli --boot 200 --allow-failed-sync \
     --gyro d100=day99_100.csv,GX020169/gopro.npz,GX020169/sync.json \
     --gps d92=day92.csv --out out/
 ```
 
-The exports come from `overlay_video.export`, the GoPro metadata from
-`overlay_video.gopro` and the sync from `overlay_video.sync` (see the
-[overlay video README](../overlay_video/README.md)). The exports must have
-`motor_speed_rpm` and `motor_torque_nm` for the motor speed route. Add
-`--speed gps` for the GPS speed route.
+Run it from the work folder. `py` is in the
+[overlay video README](../overlay_video/README.md#pipeline). It runs Python
+with `-I`, because the GoPro data comes from a download. The exports come
+from `overlay_video.export`, the GoPro metadata from `overlay_video.gopro`
+and the sync from `overlay_video.sync`. The example clip needs
+`--allow-failed-sync` (see below).
+
+Both speed routes need `motor_speed_rpm`, because only forward driving is
+used. A sample with a blank rpm is not forward driving. The motor speed route
+also needs `motor_torque_nm`. A blank torque cell stays unknown, and a sample
+with no known torque in its window is dropped. The CLI stops if an export has
+no values in a column that it needs. Add `--speed gps` for the GPS speed
+route. A `--gps` export with no fixes or no rpm gives no samples, and the CLI
+leaves it out of the cross-check with a note.
 
 The CLI refuses a clip whose sync failed a check, unless you give
 `--allow-failed-sync`. On 12/08/2026 three syncs failed one check each, and
@@ -405,4 +414,12 @@ understeer term, and that the model fit recovers known numbers.
 bias, a pitched GoPro and a wheelspin window. On motor speed it recovers the
 curve and the GPS point, for a point near the axle and one far forward. On
 GPS speed it recovers the curve when the GPS point is where `curve.py` puts
-it, and misses the lock angle when it is not.
+it, and misses the lock angle when it is not. It also checks:
+
+- Blank torque cells do not lower the mean torque of a window under the cap.
+- A missing torque or rpm column stops the CLI, and a blank rpm is not
+  forward driving.
+- The GPS cross-check on a synthetic GPS track, and a `--gps` export with no
+  fixes or no rpm.
+- The intervals of the GPS point fit, and that a seed repeats them.
+- No bins, and a side with no fit, give `null` fits and `null` intervals.

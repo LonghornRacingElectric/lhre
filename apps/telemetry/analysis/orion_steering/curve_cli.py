@@ -93,8 +93,9 @@ def clip_signals(export, gopro_npz, sync_json):
     straight = ok & (v_gps > 6) & (np.abs(yaw()) < 0.02)
     hand = hand - (np.nanmedian(hand[straight]) if straight.sum() > 30 else 0.0)
     nan = np.full(len(t), np.nan)
+    # A blank cell stays unknown. As 0 it would pull a window's mean torque under the caps.
     rpm = moving_mean(t, ex.get("motor_speed_rpm", nan), 0.15)
-    torque = moving_mean(t, np.nan_to_num(ex.get("motor_torque_nm", np.zeros(len(t)))), 0.15)
+    torque = moving_mean(t, ex.get("motor_torque_nm", nan), 0.15)
     return {"t": t, "hand": hand, "ok": ok, "v_gps": v_gps, "rpm": rpm, "torque": torque, "yaw": yaw}
 
 
@@ -121,6 +122,11 @@ def gyro_samples(export, gopro_npz, sync_json, speed="motor"):
     k is the motor speed scale (m/s per rpm), or None for speed "gps"."""
     sig = clip_signals(export, gopro_npz, sync_json)
     t, hand, ok, rpm = sig["t"], sig["hand"], sig["ok"], sig["rpm"]
+    need = {"motor_speed_rpm": rpm, **({"motor_torque_nm": sig["torque"]} if speed == "motor" else {})}
+    missing = [name for name, x in need.items() if not np.isfinite(x).any()]
+    if missing:
+        raise SystemExit(f"{export}: no values in {', '.join(missing)}. Both speed routes need motor_speed_rpm "
+                         "to keep forward driving only. --speed motor also needs motor_torque_nm")
     v_motor, speed_ok, k = rear_axle_speed(sig, speed)
     out = {}
     for lag in LAGS_S:
@@ -128,7 +134,7 @@ def gyro_samples(export, gopro_npz, sync_json, speed="motor"):
         v = curve.rear_speed(sig["v_gps"], r) if v_motor is None else v_motor
         wheel = curve.wheel_from_yaw(r, v)
         m = (ok & speed_ok & (v > SPEED_MPS[0]) & (v < SPEED_MPS[1]) & np.isfinite(wheel)
-             & ~(rpm <= MIN_RPM) & (np.abs(curve.predicted_lateral_g(hand, v)) < MAX_LATERAL_G))
+             & (rpm > MIN_RPM) & (np.abs(curve.predicted_lateral_g(hand, v)) < MAX_LATERAL_G))
         out[float(lag)] = np.c_[hand[m], wheel[m], (v * r / curve.G)[m], v[m], t[m]]
     return out, k
 
@@ -188,6 +194,8 @@ def gps_samples(export, origin=(30.1391189, -97.6345131), half_s=0.4, max_sigma_
     t, hand, ok = handwheel(ex)
     ft, lat, lon, sig = (ex[k] for k in ("gps_fix_time_s", "lat", "lon", "gps_sigma_h_m"))
     g = np.isfinite(ft) & np.isfinite(lat) & np.isfinite(lon)
+    if not g.any():
+        return np.empty((0, 5))
     ft, lat, lon, sig = ft[g], lat[g], lon[g], sig[g]
     o = np.argsort(ft, kind="stable")
     ft, lat, lon, sig = ft[o], lat[o], lon[o], sig[o]
@@ -200,7 +208,9 @@ def gps_samples(export, origin=(30.1391189, -97.6345131), half_s=0.4, max_sigma_
     straight = ok & (v > 6) & (np.abs(k) < 0.003)
     hand = hand - (np.nanmedian(hand[straight]) if straight.sum() > 30 else 0.0)
     wheel = curve.wheel_from_curvature(k)
-    rpm = ex.get("motor_speed_rpm", np.full(len(t), np.inf))
+    # Forward driving only. Reversing gives the opposite wheel angle for the same handwheel angle, and an
+    # export without motor_speed_rpm cannot tell the two apart.
+    rpm = ex.get("motor_speed_rpm", np.full(len(t), np.nan))
     m = (ok & (v > 2.0) & (v < SPEED_MPS[1]) & np.isfinite(wheel) & (rpm > MIN_RPM)
          & (np.interp(t, ft, sig) < max_sigma_m) & (np.abs(curve.predicted_lateral_g(hand, v)) < MAX_LATERAL_G))
     return np.c_[hand[m], wheel[m], (v * v * k / curve.G)[m], v[m], t[m]]
@@ -257,7 +267,12 @@ def summarize(sessions, understeer=True, n_boot=0):
     def ci_of(h):
         return 1 / np.interp(h, b[:, 0], ci) ** 2
 
-    boot = boot_model(x[:, 0], wheel, blocks, ci_of, n_boot) if n_boot else None
+    boot = None
+    if n_boot:
+        # No bins: no fits, and np.interp in ci_of needs at least one bin. A side with no fit gets no interval,
+        # also when some resamples have enough bins for one.
+        boot = boot_model(x[:, 0], wheel, blocks, ci_of, n_boot) if len(b) else {}
+        boot = {side: boot.get(side) if fits[side] is not None else None for side in fits}
     return {"samples": int(len(x)), "understeer_deg_per_g": f["K"] if understeer else None, "model_95ci": boot,
             "session_offsets_deg": {sessions[int(i)][0]: o for i, o in f["offsets"].items()},
             "model": {k: dict(zip(("lash_deg", "ratio", "lock_deg"), v, strict=True)) if v else None
@@ -329,6 +344,9 @@ def main(argv=None):
             print(f"antenna: {af['ahead_m']} m ahead of the rear axle, {af['left_m']} m left{ci}")
     if a.gps:
         gps = [(name, gps_samples(path)) for name, path in a.gps]
+        for n, s in gps:
+            if len(s) < 20:
+                print(f"{n}: {len(s)} GPS samples, fewer than 20. Not in the cross-check")
         gps = [(n, s) for n, s in gps if len(s) >= 20]
         if gps:
             result["gps_cross_check"] = summarize(gps, understeer=False)
