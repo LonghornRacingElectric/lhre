@@ -125,6 +125,24 @@ class AreasTest(unittest.TestCase):
         # No Bazel target reads it; a nav line alone ran both Bazel legs (#365).
         self.assertEqual(on(["mkdocs.yml"]), {"docs"})
 
+    def test_root_docs_page_runs_docs_only(self):
+        # No Bazel target reads the root docs/; an ADR alone ran both Bazel legs.
+        for path in ("docs/architecture/040-gpl-beamng-folder.md", "docs/testing.md", "docs/img/flow.png"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"docs"})
+
+    def test_simulation_pr_with_an_adr_skips_bazel(self):
+        paths = ["simulation/beamng/generator/build.py", "docs/architecture/040-gpl-beamng-folder.md", "mkdocs.yml"]
+        self.assertEqual(on(paths), {"sim", "docs"})
+
+    def test_build_file_under_root_docs_still_runs_bazel(self):
+        for path in ("docs/BUILD.bazel", "docs/tools/BUILD", "docs/defs.bzl"):
+            with self.subTest(path=path):
+                self.assertIn("bazel", on([path]))
+
+    def test_docs_folder_below_root_still_runs_bazel(self):
+        self.assertIn("bazel", on(["apps/BEVO/docs/notes.md"]))
+
     def test_new_autonomy_page_skips_bazel(self):
         paths = ["autonomy/testing/2026-12-02-x/README.md", "mkdocs.yml"]
         self.assertEqual(on(paths), {"autonomy", "docs"})
