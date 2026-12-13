@@ -1,7 +1,9 @@
 """Build the data of the side-by-side replay viewer: one JSON file for each replay window.
 
-    python -m replay_viewer.build --windows <replay prepare folder> --export day93.csv --sync work/sync.json \\
+    py replay_viewer.build --windows <replay prepare folder> --export day93.csv --sync work/sync.json \\
         --run t77=<run folder> --run t75=<run folder> --out <viewer folder>
+
+`py` runs Python with -I. See overlay_video/README.md, "Pipeline".
 
 The command writes index.html (the viewer), data/<window>.json and
 data/replay_data.js (the same data as a script, so the page works from

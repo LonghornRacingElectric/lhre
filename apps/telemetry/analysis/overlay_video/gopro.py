@@ -1,6 +1,8 @@
 """Extract and parse GoPro GPMF metadata (GPS5, GPSU, GYRO, ACCL, CORI, IORI).
 
-    python -m overlay_video.gopro GX010162.MP4 --out work/
+    py overlay_video.gopro GX010162.MP4 --out work/
+
+`py` runs Python with -I, because the clip is a download. See README.md, "Pipeline".
 
 The command writes `gpmf.bin` (the raw metadata track), `gpmf_packets.csv`
 (its packet times) and `gopro.npz` (parsed streams on the clip clock).

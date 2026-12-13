@@ -5,8 +5,10 @@ does not cover the overlay panels in the corners. The file also gets the label a
 (the first line) and its comment (the other lines). The game capture (python -m beamng.replay.capture) labels the
 game videos the same way. Use this tool for the real videos:
 
-    python -m replay_viewer.label --video w0174.62.real.mp4 --out labeled/w0174.62.real.mp4 \\
+    py replay_viewer.label --video w0174.62.real.mp4 --out labeled/w0174.62.real.mp4 \\
         --text "Real car, GoPro, day 93, HyperSmooth undone" --text "w0174.62, clip 173.62 s to 179.69 s"
+
+`py` runs Python with -I. See overlay_video/README.md, "Pipeline".
 
 It encodes with libx264 at CRF 18 and copies the audio. On Windows the encode runs at below-normal priority.
 """
