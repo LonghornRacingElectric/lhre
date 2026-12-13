@@ -850,6 +850,7 @@ def test_make_car_refuses_a_bobsim_with_result_files_from_an_earlier_run(lhre):
     result = _make_car(lhre, "ok")
     assert result.returncode != 0
     assert "simulations/mbd/generated_results/stale.csv" in result.stdout + result.stderr
+    assert "make bobsim T=clean-all" in result.stdout + result.stderr
     assert "__pycache__" not in result.stdout + result.stderr
     assert not _out(lhre, "ok").exists()
     stale.unlink()

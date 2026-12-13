@@ -74,7 +74,9 @@ not `BOBSIM_OUT`. `make car` cannot give an `ok` result for them yet:
 `.gitignore` hides these files from `git status`. So `car.py` also looks
 for ignored files in a `results` or `generated_results` folder of
 `bobsim/`. Before the run, such a file stops `make car`, because a target
-can read it back as this car's result. Delete the files that it lists.
+can read it back as this car's result. To delete them, run
+`make bobsim T=clean-all`. It runs in the container, so it can also
+delete the root-owned files that `make bobsim` leaves on a Linux host.
 After the run, such a file makes the run fail. The fix is in BobSim: send
 these paths through `BOBSIM_OUT`.
 
