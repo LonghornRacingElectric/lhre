@@ -276,7 +276,7 @@ The tests are hermetic: no video, telemetry or ffmpeg. They cover the
 projection and its inverse, the GPS point for each GPS source and the split
 that a wrong GPS point gives a cone seen both ways, the GoPro track and speed
 without the samples from before GPS lock, the refusal of a failed sync, the
-cone detector and the paint rule on drawn
+video seek that keeps the first frame, the cone detector and the paint rule on drawn
 images, the nose registration, the clustering of close cones, the shape,
 side and role rules, the fit on a synthetic drive with a known pitch, yaw or
 height error, the pose correction on synthetic laps with a GPS jump, the

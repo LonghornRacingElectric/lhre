@@ -44,6 +44,18 @@ class GoProGpsTest(unittest.TestCase):
         self.assertGreater(process.parked_time(gp, 15.0), 20.0)
 
 
+class FramesTest(unittest.TestCase):
+    def test_the_seek_keeps_the_first_frame(self):
+        # Frame n is at n / FPS. The seek must land after frame n0 - 1 and before
+        # frame n0, so that ffmpeg starts at n0 for every start time.
+        for start in np.arange(100.0, 101.0, 0.0037):
+            n0, cmd = process.frames_cmd("clip.mp4", start, start + 1, 3, (64, 36))
+            ss = float(cmd[cmd.index("-ss") + 1])
+            self.assertGreaterEqual(n0 / process.FPS, start - 1e-6)
+            self.assertLess(ss, n0 / process.FPS, start)
+            self.assertGreater(ss, (n0 - 1) / process.FPS, start)
+
+
 class SyncTest(unittest.TestCase):
     def test_a_failed_sync_needs_the_flag(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:

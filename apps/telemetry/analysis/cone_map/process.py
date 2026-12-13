@@ -90,13 +90,22 @@ def car_track(export, t0, origin, gp=None, gopro_lag_s=0.0):
     return t[keep], e, n
 
 
+def frames_cmd(mp4, start_s, end_s, step, size):
+    """(n0, ffmpeg command) that decodes every step-th frame from frame n0, the first at or after start_s."""
+    w, h = size
+    n0 = math.ceil(start_s * FPS - 1e-6)
+    # Seek half a frame early. A seek rounded up past frame n0 would drop it, and
+    # every frame would then be one frame (16.7 ms) later than its time.
+    ss = max(n0 - 0.5, 0.0) / FPS
+    return n0, ["ffmpeg", "-v", "error", "-threads", "4", "-ss", f"{ss:.4f}", "-t", f"{end_s - ss:.4f}",
+                "-i", mp4, "-an", "-vf", f"select='not(mod(n\\,{step}))',scale={w}:{h}", "-fps_mode", "passthrough",
+                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+
+
 def frames(mp4, start_s, end_s, step, size):
     """Yield (clip time, RGB frame) for every step-th frame from start_s to end_s, at size."""
     w, h = size
-    n0 = math.ceil(start_s * FPS - 1e-6)
-    cmd = ["ffmpeg", "-v", "error", "-threads", "4", "-ss", f"{n0 / FPS:.4f}", "-t", f"{end_s - n0 / FPS:.4f}",
-           "-i", mp4, "-an", "-vf", f"select='not(mod(n\\,{step}))',scale={w}:{h}", "-fps_mode", "passthrough",
-           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    n0, cmd = frames_cmd(mp4, start_s, end_s, step, size)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     k, done = 0, False
     try:
