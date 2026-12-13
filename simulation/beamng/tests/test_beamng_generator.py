@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from beamng.drive import abuse
 from beamng.generator import __main__ as cli
 from beamng.generator import build as b
 from beamng.generator import aero, jbeam_doc, tire
@@ -740,9 +741,10 @@ def test_each_front_wheel_has_a_steer_stop_just_past_the_lock(model, doc):
 def test_steer_stop_stays_slack_while_the_tire_pushes_the_outer_wheel_past_the_lock(model):
     # Past its peak the tire pushes the outer front wheel past the lock. With the stop 0.5 deg past the lock, the
     # wheel bounced on it at 28 Hz in every full-lock window of the 12/08 replay. At 1.5 deg it still bounced in 2 of
-    # the 5 windows, so the stop must stay slack to at least 1.5 deg past each lock.
+    # the 5 windows, and at 2.0 deg in 1 of 5 on two of three machines, so the stop must stay slack to at least
+    # 2.5 deg past each lock.
     steer = model.derived["steering"]
-    push = math.radians(1.5)
+    push = math.radians(2.5)
     for c, stop in _steer_stops(model).items():
         side = CORNERS[c][1]
         left, right = (steer["inner_angle"], steer["outer_angle"]) if side > 0 else (steer["outer_angle"], steer["inner_angle"])
@@ -766,10 +768,26 @@ def test_an_engaged_steer_stop_keeps_the_model_stable(model):
     assert omega < 3600
 
 
-def test_steer_stop_holds_the_peak_kingpin_moment_inside_lock_plus_3_deg(model):
+def _tie_rod_line_up(nodes, corner, rack, sign):
+    """The upright angle where the tie rod lines up with the steering arm, so its length stops changing.
+
+    Past it the tie rod no longer holds the wheel, and the wheel can turn round.
+    """
+    lo, uo = nodes[f"lo_{corner}"].pos, nodes[f"uo_{corner}"].pos
+    angles = sign * np.radians(np.arange(0.0, 180.0, 0.1))
+    lengths = [np.linalg.norm(b._rotate(nodes[f"to_{corner}"].pos, lo, uo, a) - nodes[rack].pos) for a in angles]
+    turns = np.nonzero(np.diff(np.sign(np.diff(lengths))))[0]
+    return abs(float(angles[turns[0] + 1])) if len(turns) else math.pi
+
+
+def test_steer_stop_holds_the_peak_kingpin_moment_near_the_stop_and_far_from_the_tie_rod_line_up(model):
     # The peak moment about the kingpin: the tire's peak force at the contact patch on the larger of the scrub
     # and the mechanical trail, plus a 25 mm pneumatic trail. The tie rod alone let the outer wheel run past the
-    # lock to the point where the steering arm lines up with the tie rod.
+    # lock to the point where the steering arm lines up with the tie rod. The stop must hold that moment within
+    # 1 deg of the angle where it engages, and well short of the line-up.
+    # Gray approved a 3.0 deg margin on 2026-12-12, so that the outer wheel stops bouncing on the stop at full lock.
+    # A wider margin lets the model turn further past the real lock, so it needs a new decision.
+    assert b.STEER_STOP_MARGIN_DEG <= 3.0
     car, nodes = model.car, model.nodes
     corner = b._suspension(car)["front"]["corner"]
     steer = model.derived["steering"]
@@ -783,7 +801,6 @@ def test_steer_stop_holds_the_peak_kingpin_moment_inside_lock_plus_3_deg(model):
     moment = mu * fz * (max(arms) + 0.025)
     hydro = next(x for x in model.beams if x.kind == "hydro" and x.b == "to_fl")
     stop = _steer_stops(model)["fl"]
-    worst = 0.0
     for lock, sign in ((steer["outer_angle"], -1), (steer["inner_angle"], 1)):
         a = sign * (lock + math.radians(b.STEER_STOP_MARGIN_DEG))
         h = 1e-4
@@ -791,8 +808,13 @@ def test_steer_stop_holds_the_peak_kingpin_moment_inside_lock_plus_3_deg(model):
         e = steer["tie_rod_extent"]
         gain = abs(corner.steer_angle(sign * e + 1e-4) - corner.steer_angle(sign * e - 1e-4)) / 2e-4
         stiffness = stop.spring * lever_stop ** 2 + hydro.spring / gain ** 2
-        worst = max(worst, b.STEER_STOP_MARGIN_DEG + math.degrees(moment / stiffness))
-    assert worst < 3.0
+        overshoot = math.degrees(moment / stiffness)
+        assert overshoot < 1.0
+        # The abuse runs fail a front wheel that turns further past its lock than this.
+        past_lock = b.STEER_STOP_MARGIN_DEG + overshoot
+        assert past_lock <= b.STEER_STOP_MARGIN_DEG + 1.0 == abuse.front_margin_deg()
+        reach = math.degrees(lock) + past_lock
+        assert reach < math.degrees(_tie_rod_line_up(nodes, "fl", hydro.a, sign)) - 30.0
 
 
 def test_uprights_are_rigid_bodies_that_cannot_fold(model):

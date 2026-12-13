@@ -384,7 +384,7 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   ratio of about 0.6. Without them, only the 5% beam damping held it.
 - **Steer stops.** A rack has end stops. A bounded beam from each front
   tie-rod end to the lower rear inner pickup stands in for them. It is
-  slack from the outer lock to the inner lock, and it holds from 2.0 deg
+  slack from the outer lock to the inner lock, and it holds from 3.0 deg
   past each lock, at 2 MN/m with a 1 mm build-up. Its length changes 0.8
   to 0.9 mm per deg at the locks, the most of any upright and pickup pair.
   Without the stop, a front wheel pushed past the lock could reach the
@@ -392,6 +392,16 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   Past its peak, the tire pushes the outer wheel up to about 2.4 deg past
   the lock. A stop 0.5 deg past the lock made the wheel bounce on it (see
   [Front shake at full lock](#front-shake-at-full-lock)).
+  The generator sets the free range with the upright turned about its
+  kingpin at ride height. But the stop runs from the upright to a chassis
+  node, so wheel travel also changes its length, by about 0.1 mm for each
+  mm of travel at the locks. That moves the point where the stop engages
+  by about 1.1 deg for each 10 mm of wheel travel. So the margin must also
+  cover the roll and heave of the outer wheel in a full-lock corner.
+  A stop that does not move with wheel travel would need less margin.
+  One option is a stop on the tie-rod line, from the rack end to the
+  steering arm, as the rack's own end stops act. The tie rod holds that
+  length through wheel travel. It is not built or tested.
   The stop carries no load inside the lock, so it is not in the node
   budget. With the stops engaged, the top frequency of the `core` model
   stays at 3478 rad/s. That of the `frame` model goes from 3540 to
@@ -861,8 +871,10 @@ run that breaks the car keeps its rows.
 To judge a folder of runs, run `python -m beamng.drive.abuse <folder>`.
 It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
 
-- No front wheel turns more than the outer lock (33.6 deg) plus 3 deg,
-  and no rear wheel more than 3 deg.
+- No front wheel turns more than the outer lock (33.6 deg) plus the
+  steer stop margin plus 1 deg. The 1 deg is the give of the stop under
+  the peak kingpin moment, which a generator test holds. At the margin of
+  3.0 deg the limit is 37.6 deg. No rear wheel turns more than 3 deg.
 - No wheel shakes more than 2 deg about its 0.25 s moving mean while the
   handwheel stays within 2 deg of its own 0.25 s moving mean. A hold and
   a smooth ramp both count. A fast step does not, because the wheel
@@ -5737,16 +5749,45 @@ shook and the car slid straight on. Runs `r15_*` on BeamNG.tech on
 | --- | ---: | ---: | ---: |
 | 0.5 deg (r14) | 6 of 6 | 5 of 5 | 5 of 22 |
 | 1.5 deg | 0 of 6 | 2 of 5 | - |
-| 2.0 deg | 0 of 6 | 0 of 5 | 5 of 22 |
+| 2.0 deg | 0 of 6 | 0 of 5 on black-ridge, 1 of 5 on hil | 5 of 22 on black-ridge and hil, 7 of 22 on red-mesa |
+| 3.0 deg (now) | 0 of 6 | 0 of 5 on hil and red-mesa | 5 of 22 on hil, 7 of 22 on red-mesa |
 | No stop | 0 of 6 | 0 of 2 | - |
 
-- The stop now holds from 2.0 deg past each lock. The bound test still
-  holds the peak kingpin moment inside lock + 3 deg: 2.75 deg at the
-  worse lock.
-- The abuse runs used the default config. The same 5 runs pass at both
-  margins. The full-lock steps at 22 m/s and the full-lock brake runs
+- The abuse runs used the default config. The same 5 runs pass at 0.5
+  and 2.0 deg. The full-lock steps at 22 m/s and the full-lock brake runs
   fail at both margins. At 2.0 deg the outer wheel turns up to 2 deg
   further in them, and shakes up to 5.6 deg more.
+- At 2.0 deg the lock window w0174.62 still shook on two of the three
+  machines that run the replay. On hil it shook for 18% of the window
+  with a tie-rod force of up to 15.2 kN, and on red-mesa for 13%. It
+  shook in all 21 repeat runs there (12 on hil, 9 on red-mesa), with the
+  window inputs of the ratio sweep at the `vehicle.yml` ratio, and on hil
+  with the older inputs too. Black-ridge did not shake. Each machine type
+  repeats its own result exactly. But the window is chaotic, so the small
+  float differences between the machine types change the outcome. The
+  cause is the wheel travel of the outer wheel, which moves the stop
+  closer (see **Steer stops** in
+  [How the model maps `vehicle.yml`](#how-the-model-maps-vehicleyml)).
+- So the stop now holds from 3.0 deg past each lock. Gray chose 3.0 deg
+  on 2026-12-12. Runs `m30chk_*` on 2026-12-12 checked it on hil and
+  red-mesa. No lock window shakes on either machine, with either set of
+  inputs. The holds at full lock do not reach the stop, so they are the
+  same at both margins.
+- The abuse runs at 2.0 and 3.0 deg on the same machines: each machine
+  passes the same runs at both margins, and no run logs an instability.
+  At 3.0 deg the outer wheel turns 1 deg to 3 deg further in most of the
+  full-lock steps and brake runs, and 6.3 deg further in one. It reaches
+  up to 42.5 deg, and shakes up to 5 deg more. These runs fail on shake
+  at both margins. The verdicts are the same under the old front limit
+  of 36.6 deg and the new one of 37.6 deg.
+- Under the peak kingpin moment the stop gives 0.76 deg at the worse
+  lock, so the wheel stops within 3.8 deg of the lock. Before 2026-12-12
+  a test held the margin plus the give below 3 deg. The margin moved by
+  decision, so the test now holds the give alone below 1 deg, which is
+  the same stiffness check, and holds the margin at 3.0 deg or less. The
+  same test keeps the wheel more than 30 deg short of the angle where the
+  tie rod lines up with the steering arm: 69.6 deg on the outer side and
+  110.4 deg on the inner side.
 - In w0174.62 the mean yaw rate in the 1 s after the real handwheel
   reaches 118 deg is 0.63 rad/s with the shake and 0.77 rad/s without
   the stop. The real car reaches 1.22 rad/s. The lock angle may cause
