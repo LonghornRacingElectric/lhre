@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from cone_map import build
+from cone_map import build, classify
 
 
 class ApplyReviewTest(unittest.TestCase):
@@ -96,6 +96,27 @@ class ReviewShapeTest(unittest.TestCase):
         out = build.apply_review([pointer, tipped], answer)
         self.assertNotIn("pointer_of", out[1])
         self.assertNotIn("pointer_dir", out[1])
+
+
+class ReviewPointerTest(unittest.TestCase):
+    def test_an_unchanged_pointer_side_keeps_the_measured_direction(self):
+        # The page shows the side nearest to the measured 30 deg. Sending it back unchanged must not round the
+        # direction to one of the four sides 90 deg apart.
+        frame = {"lens_e": 0.0, "lens_n": 0.0}
+        pointer = {"id": 0, "e": 10.0, "n": 0.0, "shape": "pointer", "side": 1, "role": "boundary", "passes": 3,
+                   "pointer_dir": math.radians(30), "pointer_source": "separate tipped cone", "review_frame": frame}
+        shown = classify.nearest_rel(pointer, frame)
+        answer = {"0": {"type": "pointer", "side": "left", "role": "boundary", "pointer_rel": shown, "checked": True}}
+        out = build.apply_review([pointer], answer)
+        self.assertAlmostEqual(out[0]["pointer_dir"], math.radians(30))
+        self.assertEqual(out[0]["pointer_source"], "separate tipped cone")
+        self.assertEqual(out[0]["review"], "confirmed")
+        # Another side is an answer.
+        other = next(r for r in ("left", "right", "nearer", "farther") if r != shown)
+        answer["0"]["pointer_rel"] = other
+        out = build.apply_review([pointer], answer)
+        self.assertAlmostEqual(out[0]["pointer_dir"], classify.relative_to_world(other, 10.0, 0.0, 0.0, 0.0))
+        self.assertEqual(out[0]["pointer_source"], "review")
 
 
 class AlignTest(unittest.TestCase):

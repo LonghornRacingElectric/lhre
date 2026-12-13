@@ -396,8 +396,11 @@ def apply_review(cones, review):
         # cone. A standing cone has no direction, and only a tipped cone points at another cone.
         rel = r.get("pointer_rel")
         if c["shape"] == "pointer":
-            if rel and rel != "none" and c.get("review_frame"):
-                f = c["review_frame"]
+            # The page shows the side nearest to the measured direction. Only a changed side is an answer:
+            # the four sides are 90 deg apart, so taking an unchanged one would round the direction.
+            f = c.get("review_frame")
+            shown = classify.nearest_rel(c, f) if f and c.get("pointer_dir") is not None else "none"
+            if rel and rel != "none" and f and rel != shown:
                 c["pointer_dir"] = classify.relative_to_world(rel, c["e"], c["n"], f["lens_e"], f["lens_n"])
                 c["pointer_source"] = "review"
         elif c["shape"] != "tipped" or c.get("pointer_of") is None:

@@ -72,5 +72,21 @@ class ClassifyTest(unittest.TestCase):
         np.testing.assert_allclose(classify.arc_length([0, 3, 3], [0, 4, 6]), [0, 5, 7])
 
 
+class PointerSideTest(unittest.TestCase):
+    """Moved from review_test with the functions, so that they also run where Pillow does not load."""
+
+    def test_relative_to_world(self):
+        # Looking east at a cone: a tipped cone on its left (north) points south, at the standing cone.
+        self.assertAlmostEqual(classify.relative_to_world("left", 10, 0, 0, 0), -math.pi / 2)
+        self.assertAlmostEqual(classify.relative_to_world("nearer", 10, 0, 0, 0), 0.0)
+        self.assertAlmostEqual(abs(classify.relative_to_world("farther", 10, 0, 0, 0)), math.pi)
+
+    def test_nearest_rel_inverts_relative_to_world(self):
+        frame = {"lens_e": 0.0, "lens_n": 0.0}
+        for rel in ("left", "right", "nearer", "farther"):
+            c = {"e": 10.0, "n": 3.0, "pointer_dir": classify.relative_to_world(rel, 10.0, 3.0, 0.0, 0.0)}
+            self.assertEqual(classify.nearest_rel(c, frame), rel)
+
+
 if __name__ == "__main__":
     unittest.main()

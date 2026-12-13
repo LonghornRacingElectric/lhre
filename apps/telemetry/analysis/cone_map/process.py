@@ -198,6 +198,17 @@ def read_sync(path, allow_failed=False):
     return float(sync["clip_t0_logger_s"]), float(sync.get("yaw_sign", 1.0))
 
 
+def stack_sightings(cols, nframes):
+    """The sightings of all frames, one array for each column. Stops when no frame gave a sighting.
+
+    Without this, the .det.npz has no sightings and build fails later on it with a KeyError.
+    """
+    if not cols:
+        raise SystemExit(f"no cone sightings in {nframes} frames. Check --window, the sync and the nose reference "
+                         "(--ref-time)")
+    return {k: np.concatenate(v) for k, v in cols.items()}
+
+
 def run(a):
     gp = dict(np.load(a.gopro))
     export = load_export(a.export)
@@ -236,7 +247,7 @@ def run(a):
             cols.setdefault(k, []).append(v)
         if nframes % 600 == 0:
             print(f"t {t:.1f} s, {sum(len(x) for x in cols.get('t', []))} sightings", flush=True)
-    out = {k: np.concatenate(v) for k, v in cols.items()}
+    out = stack_sightings(cols, nframes)
     np.savez(a.out, **out, track_t=tt, track_e=te, track_n=tn, heading_t=gp["GYRO_t"], heading=heading,
              heading_weight=heading_w, up_cam=up, origin=np.array(origin), window=np.array(a.window),
              focal_px=a.focal_px, yaw_deg=a.yaw_deg, clip_t0_logger_s=t0, nose=np.array(reg).reshape(-1, 4),

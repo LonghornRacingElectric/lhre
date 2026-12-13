@@ -22,12 +22,11 @@ from PIL import Image, ImageDraw
 
 from cone_map import build as cbuild
 from cone_map import calibrate, process
-from cone_map.classify import relative_to_world
+from cone_map.classify import POINTER_REL, nearest_rel
 from overlay_video import stabilize
 
 COLORS = {"standing": (244, 114, 48), "pointer": (235, 98, 99), "tipped": (230, 194, 41), "unknown": (160, 160, 160)}
 ROLE_RING = {"boundary": (37, 125, 224), "slalom": (0, 184, 148), "single": (240, 240, 240)}
-POINTER_REL = ("none", "left", "right", "nearer", "farther")
 
 
 def pick_sightings(sight, cones, names, car_sessions, near=(3.5, 6.5)):
@@ -282,17 +281,6 @@ def run(a):
     with open(os.path.join(a.build, "cones.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1, default=float)
     print(f"wrote {os.path.join(a.out, 'index.html')} with {sum('img' in c for c in cards)} pictures")
-
-
-def nearest_rel(c, frame):
-    """The picture-relative side (left, right, nearer, farther) closest to the cone's pointer direction."""
-    best, err = "none", 9.0
-    for rel in POINTER_REL[1:]:
-        a = relative_to_world(rel, c["e"], c["n"], frame["lens_e"], frame["lens_n"])
-        d = abs((a - c["pointer_dir"] + math.pi) % (2 * math.pi) - math.pi)
-        if d < err:
-            best, err = rel, d
-    return best
 
 
 def _session(s):

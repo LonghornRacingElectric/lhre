@@ -21,12 +21,6 @@ def cones():
 
 
 class ReviewTest(unittest.TestCase):
-    def test_relative_to_world(self):
-        # Looking east at a cone: a tipped cone on its left (north) points south, at the standing cone.
-        self.assertAlmostEqual(review.relative_to_world("left", 10, 0, 0, 0), -math.pi / 2)
-        self.assertAlmostEqual(review.relative_to_world("nearer", 10, 0, 0, 0), 0.0)
-        self.assertAlmostEqual(abs(review.relative_to_world("farther", 10, 0, 0, 0)), math.pi)
-
     def test_to_frame_undoes_the_correction(self):
         x = np.array([[math.radians(1.5), 0.2, -0.3]])
         pose = (1.0, 2.0, 0.0)
@@ -34,12 +28,6 @@ class ReviewTest(unittest.TestCase):
         e0, n0 = review.to_frame(float(e1[0]), float(n1[0]), x[0], pose, (0.5, 0.5))
         self.assertAlmostEqual(e0, 7.0 - 0.5, delta=0.01)
         self.assertAlmostEqual(n0, 4.0 - 0.5, delta=0.01)
-
-    def test_nearest_rel_inverts_relative_to_world(self):
-        frame = {"lens_e": 0.0, "lens_n": 0.0}
-        for rel in ("left", "right", "nearer", "farther"):
-            c = {"e": 10.0, "n": 3.0, "pointer_dir": review.relative_to_world(rel, 10.0, 3.0, 0.0, 0.0)}
-            self.assertEqual(review.nearest_rel(c, frame), rel)
 
     def test_page_has_a_form_for_each_cone_and_no_network(self):
         cs = cones()

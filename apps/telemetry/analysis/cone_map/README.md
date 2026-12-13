@@ -225,8 +225,10 @@ type:
 
 - A tipped cone keeps no role. A cone that becomes standing or a pointer
   takes the role from the page.
-- Only a pointer takes a direction from the page. A standing cone keeps no
-  direction.
+- Only a pointer takes a direction from the page, and only when the reviewer
+  changes the side. The page shows the side nearest to the measured
+  direction. The four sides are 90 deg apart, so an unchanged side keeps the
+  measured direction. A standing cone keeps no direction.
 - A tipped cone keeps its `pointer_of` and its direction only while its
   standing cone is still a pointer. If that cone is "not a cone" or is no
   longer a pointer, or the tipped cone becomes standing, it loses both.
@@ -307,8 +309,8 @@ images, the nose registration, the clustering of close cones, the shape,
 side and role rules, the fit on a synthetic drive with a known pitch, yaw or
 height error, the pose correction on synthetic laps with a GPS jump, the
 alignment of a session that is 5 m off and the refusal of a weak match, the
-review answers when the type changes, a failed sync with no clip time, the
-default frame step, the
+review answers when the type or the pointer side changes, a failed sync with
+no clip time, a clip with no sightings, the default frame step, the
 YAML and the review page, and a review applied without `review.py` or
 Pillow. `review` and `review_test` are Linux-only under Bazel, because Pillow
 does not load from Bazel's runfiles on Windows. `build --review` needs

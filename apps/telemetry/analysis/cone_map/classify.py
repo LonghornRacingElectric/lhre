@@ -38,6 +38,20 @@ def relative_to_world(rel, cone_e, cone_n, lens_e, lens_n):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
+POINTER_REL = ("none", "left", "right", "nearer", "farther")
+
+
+def nearest_rel(c, frame):
+    """The picture-relative side (left, right, nearer, farther) closest to the cone's pointer direction."""
+    best, err = "none", 9.0
+    for rel in POINTER_REL[1:]:
+        a = relative_to_world(rel, c["e"], c["n"], frame["lens_e"], frame["lens_n"])
+        d = abs((a - c["pointer_dir"] + math.pi) % (2 * math.pi) - math.pi)
+        if d < err:
+            best, err = rel, d
+    return best
+
+
 def size(height_m):
     """small or large, from the median sighting height (m)."""
     return "large" if height_m >= LARGE_MIN_M else "small"

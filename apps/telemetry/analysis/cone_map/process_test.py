@@ -93,6 +93,15 @@ class SyncTest(unittest.TestCase):
             self.assertIn("no clip time", str(e.exception))
 
 
+class StackTest(unittest.TestCase):
+    def test_no_sightings_stop_with_a_message(self):
+        with self.assertRaises(SystemExit) as e:
+            process.stack_sightings({}, 120)
+        self.assertIn("no cone sightings in 120 frames", str(e.exception))
+        out = process.stack_sightings({"t": [np.array([1.0]), np.array([2.0, 2.0])]}, 2)
+        np.testing.assert_array_equal(out["t"], [1.0, 2.0, 2.0])
+
+
 class ArgsTest(unittest.TestCase):
     def test_every_fourth_frame_by_default(self):
         # PEAK_MIN counts sightings, so the default must be the step of the 12/08/2026 result.
