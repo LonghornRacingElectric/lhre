@@ -113,6 +113,10 @@ hang:
 \ttouch $(RESULTS)/started
 \tsleep 60
 
+blocked:
+\t$(write_run)
+\ttouch $(BOBSIM_OUT)/../generated_results
+
 which:
 \t@echo "vehicle=[$(BOBSIM_VEHICLE)] out=[$(BOBSIM_OUT)]"
 """
@@ -432,26 +436,86 @@ def test_make_car_writes_a_failed_identity_after_an_interrupt(lhre):
     assert "make car was interrupted." in identity["failures"]
 
 
+def test_make_car_writes_its_identity_when_the_outputs_cannot_be_copied(lhre):
+    # A file where the generated_results folder goes makes copy_outputs fail.
+    result = _make_car(lhre, "blocked")
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    identity = _identity(lhre, "blocked")
+    assert identity["status"] == "failed"
+    assert any(f.startswith("Cannot copy the outputs:") for f in identity["failures"]), identity["failures"]
+    assert _out(lhre, "blocked").stat().st_mode & 0o777 == 0o777
+
+
+def test_make_car_writes_its_identity_when_interrupted_while_it_clears_the_run_folder(lhre, monkeypatch):
+    from tools import car
+
+    def interrupted_clear(out):
+        out.mkdir(parents=True, exist_ok=True)
+        signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car, "clear_run_folder", interrupted_clear)
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        status = car.main(["car.py", "ok", "../vehicle/vehicle.yml", "out/car/ok"])
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    assert status == 1
+    identity = _identity(lhre, "ok")
+    assert "make car was interrupted." in identity["failures"]
+    assert identity["target_exit_status"] is None
+
+
+def test_make_car_ignores_a_second_signal_while_it_stops(lhre, monkeypatch):
+    from tools import car
+
+    def interrupted_twice(out):
+        out.mkdir(parents=True, exist_ok=True)
+        signal.raise_signal(signal.SIGTERM)
+
+    def copy_with_a_second_signal(out):
+        signal.raise_signal(signal.SIGHUP)
+        signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car, "clear_run_folder", interrupted_twice)
+    monkeypatch.setattr(car, "copy_outputs", copy_with_a_second_signal)
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        status = car.main(["car.py", "ok", "../vehicle/vehicle.yml", "out/car/ok"])
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    assert status == 1
+    assert "make car was interrupted." in _identity(lhre, "ok")["failures"]
+
+
 def _session_processes(sid):
-    """Return the command lines of the live processes in session sid."""
+    """Return (pid, argv) of each live process in session sid."""
     found = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
             continue
+        # A process can exit while we read it, and other tests start and stop
+        # processes in parallel.
         try:
             if os.getsid(int(entry.name)) != sid:
                 continue
             stat = (entry / "stat").read_text(encoding="utf-8")
-            cmdline = (entry / "cmdline").read_bytes()
+            argv = (entry / "cmdline").read_bytes().split(b"\0")
         except (OSError, ProcessLookupError):
             continue
-        if stat.rsplit(")", 1)[1].split()[0] == "Z":
-            continue
-        found.append(cmdline.replace(b"\0", b" ").decode(errors="replace").strip())
+        if stat.rsplit(")", 1)[1].split()[0] != "Z":
+            found.append((int(entry.name), [arg.decode(errors="replace") for arg in argv if arg]))
     return found
 
 
-@pytest.mark.skipif(not Path("/proc").is_dir(), reason="needs /proc to find the processes")
 def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
     # A CI cancel or docker stop signals car.py alone, not its process group.
     started = _out(lhre, "hang") / ".bobsim" / "generated_results" / "started"
@@ -469,20 +533,14 @@ def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
         while not started.exists() and process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
         assert started.exists(), "The fake target did not start."
-        car = [
-            int(entry.name)
-            for entry in Path("/proc").iterdir()
-            if entry.name.isdigit()
-            and (entry / "cmdline").read_bytes().split(b"\0")[1:2] == [b"tools/car.py"]
-            and os.getsid(int(entry.name)) == process.pid
-        ]
+        car = [pid for pid, argv in _session_processes(process.pid) if argv[1:2] == ["tools/car.py"]]
         assert len(car) == 1, car
         os.kill(car[0], signal.SIGTERM)
         output, _ = process.communicate(timeout=60)
         assert process.returncode != 0, output
         identity = _identity(lhre, "hang")
         assert "make car was interrupted." in identity["failures"]
-        assert not [cmd for cmd in _session_processes(process.pid) if "sleep 60" in cmd], output
+        assert not [argv for _, argv in _session_processes(process.pid) if argv[:2] == ["sleep", "60"]], output
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)

@@ -32,8 +32,10 @@ KEEP_IN_CACHE = "BuildBobLib"
 FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
-# Seconds that an interrupted target gets to stop before SIGKILL.
-STOP_GRACE_S = 30
+# Seconds that an interrupted target gets to stop before SIGKILL. GitHub Actions
+# sends SIGTERM 7.5 s after a cancel's SIGINT, and docker stop sends SIGKILL
+# after 10 s, so the identity.json write must come before both.
+STOP_GRACE_S = 5
 # The container runs git as root on files that the host or CI runner owns.
 SAFE_DIRECTORY = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
 
@@ -187,7 +189,14 @@ def _vehicle_name(vehicle):
         return None
 
 
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
 def _interrupted(signum, frame):
+    # Ignore the next signals, so a second Ctrl+C or a CI cancel does not stop
+    # the target cleanup or the identity.json write.
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
@@ -208,8 +217,8 @@ def main(argv):
         print(stop, file=sys.stderr)
         return stop.status
 
-    signal.signal(signal.SIGTERM, _interrupted)
-    signal.signal(signal.SIGHUP, _interrupted)
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, _interrupted)
     lhre_changes = _git("-C", "..", "status", "--porcelain", "--", "vehicle", "simulation")
     facts = {
         "target": target,
@@ -223,8 +232,8 @@ def main(argv):
         "image_id": os.environ.get("LHRE_IMAGE_ID"),
     }
     failures = []
-    clear_run_folder(out)
     try:
+        clear_run_folder(out)
         shutil.copy(vehicle, out / "vehicle.yml")
         print(f"\n== make car: Run make -C bobsim {target} on {vehicle}")
         facts["target_status"] = run_target(target, out / "vehicle.yml", out)
@@ -233,7 +242,11 @@ def main(argv):
     except KeyboardInterrupt:
         failures.append("make car was interrupted.")
     finally:
-        copy_outputs(out)
+        out.mkdir(parents=True, exist_ok=True)
+        try:
+            copy_outputs(out)
+        except OSError as error:
+            failures.append(f"Cannot copy the outputs: {error}")
         changes = bobsim_changes()
         facts["bobsim_clean_after"] = None if changes is None else not changes
         if changes:
