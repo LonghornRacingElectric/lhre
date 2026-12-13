@@ -1,0 +1,34 @@
+# Decode Orion's logged steering column angle. See README.md.
+# numpy is the only dependency, so these targets also build on Windows.
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+
+py_library(
+    name = "steering",
+    srcs = [
+        "__init__.py",
+        "steering.py",
+    ],
+    imports = [".."],
+    visibility = ["//apps/telemetry:__subpackages__"],
+    deps = [requirement("numpy")],
+)
+
+py_binary(
+    name = "steer_unwrap",
+    srcs = ["cli.py"],
+    main = "cli.py",
+    deps = [":steering"],
+)
+
+py_test(
+    name = "steering_test",
+    size = "small",
+    srcs = [
+        "cli.py",
+        "steering_test.py",
+    ],
+    main = "steering_test.py",
+    deps = [":steering"],
+)
