@@ -359,7 +359,8 @@ def test_make_car_rebuilds_after_the_sim_image_changes(lhre):
 def test_make_car_leaves_a_run_folder_the_host_can_delete(lhre):
     assert _make_car(lhre, "ok").returncode == 0
     out = _out(lhre, "ok")
-    for path in [out, *out.rglob("*")]:
+    # The container makes out/ and out/car/ too when they are missing.
+    for path in [out.parent.parent, out.parent, out, *out.rglob("*")]:
         mode = path.stat().st_mode
         assert mode & stat.S_IWOTH, f"{path} is not writable by everyone"
 
@@ -582,6 +583,21 @@ def _session_processes(sid):
     return found
 
 
+def _children(pid):
+    """Return the pids of the live child processes of pid."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = (entry / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if fields[0] != "Z" and int(fields[1]) == pid:
+            found.append(int(entry.name))
+    return found
+
+
 def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
     # A CI cancel or docker stop signals car.py alone, not its process group.
     started = _out(lhre, "hang") / ".bobsim" / "generated_results" / "started"
@@ -594,6 +610,7 @@ def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
         env=_env(lhre),
         start_new_session=True,
     )
+    target = []
     try:
         deadline = time.monotonic() + 30
         while not started.exists() and process.poll() is None and time.monotonic() < deadline:
@@ -601,17 +618,22 @@ def test_make_car_stops_the_target_when_only_it_gets_sigterm(lhre):
         assert started.exists(), "The fake target did not start."
         car = [pid for pid, argv in _session_processes(process.pid) if argv[1:2] == ["tools/car.py"]]
         assert len(car) == 1, car
+        # car.py starts the target make in a session of its own.
+        target = _children(car[0])
+        assert len(target) == 1, target
+        assert _session_processes(target[0]), "The target is not in its own session."
         os.kill(car[0], signal.SIGTERM)
         output, _ = process.communicate(timeout=60)
         assert process.returncode != 0, output
         identity = _identity(lhre, "hang")
         assert "make car was interrupted." in identity["failures"]
-        assert not [argv for _, argv in _session_processes(process.pid) if argv[:2] == ["sleep", "60"]], output
+        assert not _session_processes(target[0]), output
     finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        for group in [process.pid, *target]:
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def test_make_car_stops_the_target_when_a_signal_comes_as_it_starts(lhre, monkeypatch):
@@ -657,6 +679,88 @@ def test_make_car_stops_the_target_when_a_signal_comes_as_it_starts(lhre, monkey
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+def test_make_car_stops_the_target_when_a_signal_comes_during_popen(lhre, monkeypatch):
+    from tools import car
+
+    started = []
+    real_popen = subprocess.Popen
+
+    def popen(command, **kwargs):
+        process = real_popen(command, **kwargs)
+        started.append(process)
+        # The signal comes after the child exists and before Popen returns.
+        signal.raise_signal(signal.SIGTERM)
+        return process
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car.subprocess, "Popen", popen)
+    out = Path("out/car/hang")
+    out.mkdir(parents=True)
+    saved = signal.getsignal(signal.SIGTERM)
+    car._signals.reset()
+    signal.signal(signal.SIGTERM, car._signals.handle)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            car.run_target("hang", Path("../vehicle/vehicle.yml"), out)
+        assert len(started) == 1
+        assert started[0].returncode is not None
+        assert not _session_processes(started[0].pid)
+    finally:
+        signal.signal(signal.SIGTERM, saved)
+        for process in started:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def test_make_car_marks_a_run_interrupted_by_a_signal_while_it_writes_its_identity(lhre, monkeypatch):
+    from tools import car
+
+    real_build = car.car_identity.build_identity
+    calls = []
+
+    def build_with_a_signal(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            signal.raise_signal(signal.SIGTERM)
+        return real_build(*args)
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car, "clear_run_folder", lambda out: out.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(car, "run_target", lambda target, vehicle, out: 0)
+    monkeypatch.setattr(car.car_identity, "build_identity", build_with_a_signal)
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        status = car.main(["car.py", "ok", "../vehicle/vehicle.yml", "out/car/ok"])
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    assert status == 1
+    assert len(calls) == 2
+    assert _identity(lhre, "ok")["failures"].count("make car was interrupted.") == 1
+
+
+def test_make_car_rebuilds_after_an_unfinished_run(lhre):
+    # BobSim writes the staged records before its build stamp. A run that
+    # stops between the two leaves a build that looks current.
+    marker = _out(lhre, "ok") / ".bobsim" / "BuildBobLib" / "from_an_older_build"
+    assert _make_car(lhre, "ok").returncode == 0
+    _write(marker, "kept\n")
+    assert _make_car(lhre, "fail").returncode != 0
+    assert (_out(lhre, "fail") / ".bobsim" / "unfinished").exists()
+    assert _make_car(lhre, "ok").returncode == 0
+    assert marker.exists()
+
+    _write(_out(lhre, "ok") / ".bobsim" / "unfinished", "")
+    result = _make_car(lhre, "ok")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not marker.exists()
+    assert not (_out(lhre, "ok") / ".bobsim" / "unfinished").exists()
 
 
 def test_make_car_opens_the_run_folder_when_it_cannot_write_its_identity(lhre, monkeypatch):

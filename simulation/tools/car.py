@@ -32,6 +32,10 @@ KEEP_IN_CACHE = "BuildBobLib"
 # The id of the sim image that made the build. A new image can have another
 # OpenModelica, so its builds are not reused.
 IMAGE_STAMP = "image_id"
+# Exists while a target runs. BobSim writes the staged records before its
+# build stamp, so a run that stops between them leaves a build that looks
+# current. A marker left by such a run makes the next run rebuild.
+UNFINISHED = "unfinished"
 FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
@@ -100,21 +104,22 @@ def clear_run_folder(out):
     cache = out / CACHE
     if cache.is_dir():
         for path in cache.iterdir():
-            if path.name not in (KEEP_IN_CACHE, IMAGE_STAMP):
+            if path.name not in (KEEP_IN_CACHE, IMAGE_STAMP, UNFINISHED):
                 _remove(path)
         for results in (cache / KEEP_IN_CACHE).glob("*/results"):
             _remove(results)
 
 
-def keep_build_only_for_image(out, image_id):
-    """Delete the build cache unless the same sim image made it.
+def drop_stale_build(out, image_id):
+    """Delete the build cache unless the same sim image made it in a finished run.
 
     If docker cannot name the image, the build is deleted, because nothing
     shows that the image is the same.
     """
     cache = out / CACHE
     stamp = cache / IMAGE_STAMP
-    if image_id and stamp.is_file() and stamp.read_text(encoding="utf-8") == image_id:
+    finished = not (cache / UNFINISHED).exists()
+    if finished and image_id and stamp.is_file() and stamp.read_text(encoding="utf-8") == image_id:
         return
     if (cache / KEEP_IN_CACHE).exists():
         _remove(cache / KEEP_IN_CACHE)
@@ -143,9 +148,15 @@ def run_target(target, vehicle, out):
         try:
             # make runs in its own process group, so a signal sent to car.py
             # alone (a CI cancel, docker stop) can still stop the whole target.
-            process = subprocess.Popen(
-                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
-            )
+            # A signal during Popen waits until process is set.
+            _signals.hold = True
+            try:
+                process = subprocess.Popen(
+                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                )
+            finally:
+                _signals.hold = False
+            _signals.raise_once()
             assert process.stdout is not None
             for line in process.stdout:
                 sys.stdout.write(line)
@@ -200,7 +211,11 @@ def copy_outputs(out):
 
 def open_run_folder(out):
     """Let the host delete the run folder. The container writes it as root."""
-    for path in [out, *out.rglob("*")]:
+    # The container also makes out/ and out/car/ when they are missing. Open
+    # them too, or the host cannot delete the run folder from out/car/.
+    # Only the parents under the working folder, never an absolute path's.
+    parents = [] if out.is_absolute() else [p for p in out.parents if p != Path(".")]
+    for path in [*parents, out, *out.rglob("*")]:
         if not path.is_symlink():
             path.chmod(path.stat().st_mode | (0o777 if path.is_dir() else 0o666))
 
@@ -214,14 +229,38 @@ def _vehicle_name(vehicle):
 
 
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+INTERRUPTED = "make car was interrupted."
 
 
-def _interrupted(signum, frame):
-    # Ignore the next signals, so a second Ctrl+C or a CI cancel does not stop
-    # the target cleanup or the identity.json write.
-    for sig in STOP_SIGNALS:
-        signal.signal(sig, signal.SIG_IGN)
-    raise KeyboardInterrupt
+class Signals:
+    """Record each stop signal. Only the first one raises KeyboardInterrupt.
+
+    A second Ctrl+C or a CI cancel must not stop the target cleanup or the
+    identity.json write. While hold is set, a signal is only recorded.
+    Setting hold is one bytecode with no call, so Python runs no signal
+    handler between the start of a block and that line.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.seen = []
+        self.raised = False
+        self.hold = False
+
+    def handle(self, signum, frame):
+        self.seen.append(signum)
+        if not self.hold:
+            self.raise_once()
+
+    def raise_once(self):
+        if self.seen and not self.raised:
+            self.raised = True
+            raise KeyboardInterrupt
+
+
+_signals = Signals()
 
 
 def main(argv):
@@ -254,26 +293,29 @@ def main(argv):
         "image_id": os.environ.get("LHRE_IMAGE_ID"),
     }
     failures = []
+    _signals.reset()
     try:
         # Install the handlers inside the try, so a signal at any point from
         # here on still writes identity.json.
         for sig in STOP_SIGNALS:
-            signal.signal(sig, _interrupted)
+            signal.signal(sig, _signals.handle)
         clear_run_folder(out)
-        keep_build_only_for_image(out, facts["image_id"])
+        drop_stale_build(out, facts["image_id"])
+        (out / CACHE).mkdir(exist_ok=True)
+        (out / CACHE / UNFINISHED).touch()
         shutil.copy(vehicle, out / "vehicle.yml")
         print(f"\n== make car: Run make -C bobsim {target} on {vehicle}")
         facts["target_status"] = run_target(target, out / "vehicle.yml", out)
         if facts["target_status"] != 0:
             failures.append(f"make -C bobsim {target} failed with exit status {facts['target_status']}.")
+        else:
+            (out / CACHE / UNFINISHED).unlink()
     except KeyboardInterrupt:
-        failures.append("make car was interrupted.")
+        pass
     finally:
         # The target has stopped. A signal from here on only marks the run as
         # interrupted, so the identity.json write and open_run_folder still run.
-        late = []
-        for sig in STOP_SIGNALS:
-            signal.signal(sig, lambda signum, frame: late.append(signum))
+        _signals.hold = True
         out.mkdir(parents=True, exist_ok=True)
         try:
             copy_outputs(out)
@@ -284,11 +326,15 @@ def main(argv):
         if changes:
             failures.append("bobsim/ has local changes after the run.")
             print(f"make car: bobsim/ has local changes after the run:\n{changes}", file=sys.stderr)
-        if late and "make car was interrupted." not in failures:
-            failures.append("make car was interrupted.")
         try:
-            identity = car_identity.build_identity(out, Path(vehicle), facts, failures)
-            (out / "identity.json").write_text(car_identity.json_text(identity), encoding="utf-8")
+            # Build again if a signal came while identity.json was written.
+            while True:
+                if _signals.seen and INTERRUPTED not in failures:
+                    failures.append(INTERRUPTED)
+                identity = car_identity.build_identity(out, Path(vehicle), facts, failures)
+                (out / "identity.json").write_text(car_identity.json_text(identity), encoding="utf-8")
+                if not _signals.seen or INTERRUPTED in identity["failures"]:
+                    break
         finally:
             open_run_folder(out)
     print(f"\n{out / 'identity.json'}: status {identity['status']}")

@@ -72,7 +72,11 @@ in the container. It does these steps:
    recompile. It keeps those builds only for the same sim image. A new
    image can have another OpenModelica, so `car.py` deletes the builds
    when the image id differs from `.bobsim/image_id`, or when docker
-   cannot give the id. It deletes the old run results in those builds and the old
+   cannot give the id. It also deletes the builds when the last run did
+   not finish with exit status 0 (`.bobsim/unfinished` is left). At
+   BobSim `f2073e6`, staging writes the records before `BobLib.stamp`, so
+   a run that stops between the two leaves a build that looks current.
+   It deletes the old run results in those builds and the old
    metrics. At BobSim `fe03bab`, FourPost reads its spring free length from
    the metrics CSV of the previous run (`four_post_eval_sim.py`,
    `_metrics_csv_value`). A CSV from another car would change this run.
@@ -92,14 +96,17 @@ in the container. It does these steps:
    On Ctrl+C, SIGTERM or SIGHUP, it stops the whole target first: SIGTERM,
    then SIGKILL after 5 s. The target runs in its own process group, so a
    signal sent to `car.py` alone (a CI cancel, `docker stop`) also stops it.
-   It ignores a second signal, and a signal that comes after the target has
-   stopped, until it has written `identity.json`. A
+   A second signal, or a signal that comes after the target has stopped,
+   does not stop the cleanup. Such a signal still marks the run as
+   interrupted, also when it comes while `identity.json` is written. A
    failed output copy becomes a failure in `identity.json`. It opens the
    run folder to the host (see below) also when it cannot write
    `identity.json`.
 
 The container writes the run folder as root, so `car.py` opens it to
-everyone at the end and `make clean` works from a Linux host.
+everyone at the end and `make clean` works from a Linux host. It also
+opens `out/` and `out/car/`, because the container makes them when they
+are missing.
 
 `make four-post-acceptance T=<target>` reads `out/car/<target>/`. It
 writes `four_post_acceptance.json` there. It fails when one of these is
