@@ -721,16 +721,10 @@ func TestSharedCallerLeavesWhenItsClientDisconnects(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	defer close(release)
-	got := make(chan []byte, 1)
-	go func() { got <- engine.sharedEvent(ctx, query, time.Hour) }()
-	select {
-	case data := <-got:
-		if data != nil {
-			t.Fatalf("a disconnected caller got %q, want nil", data)
-		}
-	case <-time.After(5 * time.Second):
-		// Only a failing run reaches this bound.
-		t.Fatal("a disconnected caller still waits for the shared flight")
+	// Without the context check this call blocks until the go test timeout,
+	// which names this test.
+	if data := engine.sharedEvent(ctx, query, time.Hour); data != nil {
+		t.Fatalf("a disconnected caller got %q, want nil", data)
 	}
 }
 
@@ -753,27 +747,18 @@ func TestStreamHandlerUsesTheTickOfItsQuery(t *testing.T) {
 		{"window", request(start, "controls.apps"), windowStreamTick},
 	} {
 		raw, _ := json.Marshal(c.query)
+		// A cancelled request makes streamHTTP return after its first pass, so
+		// the test needs no timer to stop it.
 		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
 		req := httptest.NewRequest("GET", "/v1/stream?query="+url.QueryEscape(string(raw)), nil).WithContext(ctx)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			engine.streamHTTP(httptest.NewRecorder(), req)
-		}()
+		engine.streamHTTP(httptest.NewRecorder(), req)
 		var got time.Duration
 		select {
 		case got = <-periods:
-		case <-done:
-			// streamHTTP returned without asking newStreamTicker for a ticker.
-		case <-time.After(5 * time.Second):
-			// Only a failing run reaches this bound. A passing run asks for the
-			// ticker before its first query.
-			cancel()
-			<-done
+		default:
 			t.Fatalf("%s stream did not ask newStreamTicker for a ticker", c.name)
 		}
-		cancel()
-		<-done
 		if got != c.want {
 			t.Fatalf("%s stream ticks every %v, want %v", c.name, got, c.want)
 		}
