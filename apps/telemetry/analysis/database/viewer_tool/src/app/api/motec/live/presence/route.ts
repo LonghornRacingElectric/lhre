@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
-import { getToken } from "next-auth/jwt";
+import { accessUser } from "@/lib/access";
 
 type Client = { id: string; firstSeen: number; lastSeen: number; name: string };
 type PresenceState = { clients: Map<string, Client>; requests: Map<string, number>; designated: string | null; locked: boolean };
@@ -109,10 +109,9 @@ export async function POST(req: NextRequest) {
   const leaderAway = state.locked && away(leader ? clients.get(leader) : undefined, now);
   if (body.action === "force") {
     // Admin override: seize leadership instantly, even over an active leader.
-    // Verified server-side via the next-auth session token — a non-admin POST
+    // Verified server-side from the sign-in proxy's headers — a non-admin POST
     // (even hand-crafted) is ignored.
-    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET }).catch(() => null);
-    if (token?.isAdmin) {
+    if (accessUser(req.headers)?.isAdmin) {
       state.designated = clientId;
       requests.delete(clientId);
     }

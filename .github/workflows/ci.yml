@@ -962,7 +962,8 @@ jobs:
           cache: npm
           cache-dependency-path: apps/telemetry/analysis/database/viewer_tool/package-lock.json
 
-      # --ignore-scripts skips postinstall, which wants the auth database.
+      # --ignore-scripts skips postinstall. The Type-check step generates the
+      # same Prisma clients.
       # ffmpeg-static's own install script fetches the ffmpeg binary the
       # video helper test converts with.
       - name: Install
@@ -992,6 +993,11 @@ jobs:
 
       - name: Run the video helper test
         run: npm run test:video-helper
+
+      # Starts the build from the Build step. The vitest suite cannot show
+      # that Next runs the sign-in middleware.
+      - name: Run the sign-in test
+        run: npm run test:sign-in
 
   job-runner:
     name: HIL dashboard
@@ -1183,10 +1189,11 @@ jobs:
           fi
           echo "common --config=ci" >> .bazelrc.user
 
-      - name: Exercise schema routing, fault processing and updater recovery
+      - name: Exercise sign-in, schema routing, fault processing and updater recovery
         run: >-
           bash tools/ci/retry_fetch.sh
-          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
+          bazel test //apps/telemetry/stack:oauth2_proxy_test
+          //apps/telemetry/stack/ingest:decode_router_integration_test
           //apps/telemetry/stack/processors/events_faults:kafka_integration_test
           //apps/BEVO/updater:docker_updater_test
           --local_test_jobs=1 --nocache_test_results --test_output=errors

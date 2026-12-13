@@ -34,7 +34,7 @@
 #   restart [comp...]  restart component(s) (default: core)
 #   stop               stop EVERYTHING (compose down; keeps volumes/data)
 #   enable <comp...>   build + start optional processor(s)
-#   apps               build + start the apps tier (viewer + logsync)
+#   apps               build + start the apps tier (viewer + logsync + sign-in proxy)
 #   prune              safe prune: build cache + dangling images (keeps volumes)
 #   prune-deep         remove ALL unused images too (still keeps volumes)
 #   reset-db           recreate telemetry_db volume  (DESTROYS telemetry data)
@@ -43,7 +43,7 @@
 #
 # Core      : kafka ingest field_enricher
 # Optional  : gps_classifier lap_timer track_mapper kafka_test gg_plot car_status board_health events_faults
-# Apps      : viewer (pm2)  logsync (docker)
+# Apps      : viewer (pm2)  logsync (docker)  oauth2_proxy (docker)
 
 set -uo pipefail
 
@@ -90,13 +90,14 @@ board_health|processors/board_health|docker||//apps/telemetry/stack/processors/b
 events_faults|processors/events_faults|docker||//apps/telemetry/stack/processors/events_faults:events_faults_load
 logsync|logsync|docker
 viewer|../analysis/database/viewer_tool|pm2|viewer_tool
+oauth2_proxy|oauth2_proxy|docker
 "
 
 # kafka broker first, then ingest (mosquitto/db/grafana), then the derived-field enricher
 CORE_ORDER="kafka ingest field_enricher"
-# user-facing apps (pulled logs worker + the Next.js viewer)
-APP_ORDER="logsync viewer"
-ALL_ORDER="kafka ingest field_enricher gps_classifier lap_timer track_mapper kafka_test gg_plot car_status board_health events_faults logsync viewer"
+# user-facing apps (pulled logs worker, the Next.js viewer, GitHub sign-in)
+APP_ORDER="logsync viewer oauth2_proxy"
+ALL_ORDER="kafka ingest field_enricher gps_classifier lap_timer track_mapper kafka_test gg_plot car_status board_health events_faults logsync viewer oauth2_proxy"
 
 # With no storage override, Docker owns the database/Kafka volumes and logsync
 # uses its local data directory.
@@ -521,6 +522,11 @@ down_component() {
         ensure_node && pm2 delete "$app" >/dev/null 2>&1 || true
         return 0
     fi
+    # Compose cannot read the sign-in proxy's file until its settings are in .env.
+    # So do not call Compose for a component that has no containers here.
+    local containers
+    if containers="$(dk ps -aq --filter "label=com.docker.compose.project=$(comp_project "$name")")" \
+        && [[ -z "$containers" ]]; then return 0; fi
     compose_in "$dir" down
 }
 up_set() {  # up_set <build:1|0> <name...>
@@ -729,7 +735,7 @@ run_command() {
         restart)     require_docker; if [[ $# -gt 0 ]]; then restart_set "$@"; else restart_set $CORE_ORDER; fi ;;
         stop|down)   require_docker; stop_all ;;
         enable)      require_docker; [[ $# -gt 0 ]] || { err "usage: $0 enable <component...>"; return 1; }; up_set 1 "$@" ;;
-        apps)        require_docker; up_set 1 $APP_ORDER; echo; ok "Apps (viewer + logsync) built + started." ;;
+        apps)        require_docker; up_set 1 $APP_ORDER && { echo; ok "Apps (viewer + logsync + sign-in proxy) built + started."; } ;;
         prune)       require_docker; prune_safe ;;
         prune-deep)  require_docker; prune_deep ;;
         reset-db)    cmd_reset_db ;;

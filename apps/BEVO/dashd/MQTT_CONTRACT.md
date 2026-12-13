@@ -26,7 +26,8 @@ its data shown on the driver's dashboard in real time.
 
 `targetPower` and `lapTrigger` are published by the **Dash** tab on the
 trackside-live page (`telemetry/analysis/database/viewer_tool`) over the broker's
-websockets listener (port `8080`). They drive on-dash endurance pacing — the
+websockets listener. Browsers reach it at `wss://telemetry.lhre.org/mqtt`, after
+GitHub sign-in. Its port `8080` is open on the server only. They drive on-dash endurance pacing — the
 dash integrates CAN power locally and compares it to the budget, so only these
 two control values come off-car:
 

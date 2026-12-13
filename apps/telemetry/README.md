@@ -82,18 +82,16 @@ and analysis/live adapters use that same gateway. Configure it using the
 
 ```bash
 cd analysis/database/viewer_tool
-npm ci   # postinstall generates the Prisma clients and syncs the auth database
-npm run dev -- --hostname 0.0.0.0 --port 3001
+npm ci   # postinstall generates the Prisma clients
+npm run dev
 ```
 
 The viewer reads the repository-root `.env`. Its default live car is
 `artemis`; set `NEXT_PUBLIC_DEFAULT_LIVE_CAR=artemis`
 in an existing dotenv that still selects Orion, then rebuild the viewer.
 Choose Artemis in the car picker if this browser remembers another car.
-To have `npm ci` create a login,
-set `VIEWER_USERNAME` and `VIEWER_PASSWORD` (and `VIEWER_ADMIN=1` for an admin)
-there first; otherwise seed one with
-`npm run prisma-auth-seed -- <username> <password> [admin]`.
+`npm run dev` needs no sign-in and listens on this computer only. A deployed
+viewer needs the [GitHub sign-in proxy](stack/oauth2_proxy/README.md).
 
 For deployment, run `./server_devtool.sh build viewer` from `stack/` (or
 `npm run build` and the checked-in `ecosystem.config.js` with PM2).

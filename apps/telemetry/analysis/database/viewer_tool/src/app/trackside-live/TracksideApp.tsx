@@ -12,7 +12,7 @@ import { useCarStatus, CAR_STATE_META, humanizeReason, type CarState, type CarSt
 import { EVENT_TYPES, upsertSession, patchSession, suggestSessionName, syncRegistryWithServer, type TracksideSessionInfo } from "@/lib/trackside/sessionRegistry";
 import { usePresence } from "@/lib/trackside/usePresence";
 import { parseSessionCacheEvent } from "@/lib/trackside/sessionCacheEvents";
-import { useSession } from "next-auth/react";
+import { useUser } from "@/lib/useUser";
 import { DashLayoutEditor } from "@/components/dashlayout/DashLayoutEditor";
 import { DashMessageEditor } from "@/components/dashlayout/DashMessageEditor";
 import type { LapCardLayout } from "@/lib/dash/dashLayout";
@@ -625,8 +625,7 @@ function App() {
   // Multi-client sync: one leader owns the session, others mirror it read-only.
   const presence = usePresence(true);
   const isMirror = presence.isMirror;
-  const { data: authSession } = useSession();
-  const isAdmin = !!authSession?.user?.isAdmin;
+  const isAdmin = !!useUser()?.isAdmin;
   const isMirrorRef = useRef(false);
   const lastMirrorPollRef = useRef(0);
   const liveSourceRef = useRef<EventSource | null>(null);

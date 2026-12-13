@@ -408,7 +408,7 @@ class JobsTest(unittest.TestCase):
             "bazel": "- name: Build everything\n",
             "telemetry": "- name: Build all telemetry images\n",
             "telemetry-stack": "- name: Exercise native BEVO firmware",
-            "telemetry-stack-routing": "- name: Exercise schema routing",
+            "telemetry-stack-routing": "- name: Exercise sign-in, schema routing",
         }
         for job, step in steps.items():
             with self.subTest(job):

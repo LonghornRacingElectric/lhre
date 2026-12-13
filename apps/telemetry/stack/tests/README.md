@@ -10,7 +10,7 @@ test containers and volumes on exit. Test MQTT is on 31883 and the gateway on
 [application guide](../../analysis/database/README.md).
 
 The Telemetry CI job runs the native BEVO and gateway checks in separate stacks.
-It also runs the isolated schema-routing, fault-processing and updater Docker tests.
+It also runs the isolated sign-in, schema-routing, fault-processing and updater Docker tests.
 These checks run before the integration suite and require no deployment credentials.
 Service-backed tests execute on every selected run and do not reuse cached test results.
 

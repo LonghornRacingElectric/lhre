@@ -1,14 +1,14 @@
 // Thin reverse-proxy from the viewer to the logsync worker service.
 //
 // Keeps the browser same-origin (no CORS) and requires the same sign-in as the
-// pages (the middleware skips /api). Streams responses through untouched so SSE
+// pages. Streams responses through untouched so SSE
 // (`/events`) and large file downloads (`/jobs/{id}/files/{name}`, `/archive`)
 // work without buffering.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest } from "next/server";
-import { getToken } from "next-auth/jwt";
+import { accessUser } from "@/lib/access";
 
 const LOGSYNC_URL = (process.env.LOGSYNC_URL ?? "http://localhost:8095").replace(/\/$/, "");
 
@@ -22,8 +22,8 @@ const PASS_THROUGH = [
 ];
 
 async function proxy(req: NextRequest, path: string[]) {
-  // Same session check as src/middleware.ts (NextAuth JWT cookie).
-  if (!(await getToken({ req }))) {
+  // src/middleware.ts checks this too. This route can delete log files, so it does not rely on that alone.
+  if (!accessUser(req.headers)) {
     return new Response(JSON.stringify({ error: "sign in required" }), {
       status: 401,
       headers: { "content-type": "application/json" },

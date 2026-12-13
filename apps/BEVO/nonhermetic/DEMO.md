@@ -41,7 +41,7 @@ Grafana URL settings. From the repository root:
 
 Start the viewer through its
 [local setup](../../telemetry/analysis/database/viewer_tool/README.md#local-setup).
-It uses the same server-side API token; sign in normally.
+It uses the same server-side API token.
 
 Approve the BEVO digest in a local file. This uses the existing manual release
 list rather than automatic catalog/channel promotion:
@@ -121,7 +121,8 @@ Open these on the server:
 
 - Grafana `http://localhost:3000/d/artemis-demo` — live and historical channels.
 - Board health `http://localhost:3000/d/artemis_board_health_rt`.
-- Viewer `http://localhost:3001/trackside-live` — sign in and select Artemis.
+- Viewer `http://localhost:3001/trackside-live` — select Artemis. A deployed
+  viewer refuses `localhost`. Use `https://telemetry.lhre.org` instead.
 
 Use the Artemis datasource. Live rows replace a moving window; history rows
 honor the selected time range. Board-health tiles show last age, while its plot

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createVideoHelper, HELPER_PORT } from './video-helper.mjs';
 import { gatewayProblem, PROBLEMS, readEnv } from './gateway-preflight.mjs';
+import { nextArgs } from './next-args.mjs';
 
 const require = createRequire(import.meta.url);
 const mode = process.argv[2] === 'start' ? 'start' : 'dev';
@@ -13,7 +14,7 @@ if (mode === 'dev') {
 const helper = createVideoHelper();
 helper.server.on('error', error => console.log(error.code === 'EADDRINUSE' ? 'Using the existing local video helper.' : `Video helper: ${error.message}`));
 helper.server.listen(HELPER_PORT, '127.0.0.1');
-const next = spawn(process.execPath, [require.resolve('next/dist/bin/next'), mode, ...(mode === 'dev' ? ['--turbopack'] : []), ...(mode === 'dev' ? ['--port', '3001'] : []), ...process.argv.slice(3)], { stdio: 'inherit', windowsHide: true });
+const next = spawn(process.execPath, [require.resolve('next/dist/bin/next'), ...nextArgs(mode, process.argv.slice(3))], { stdio: 'inherit', windowsHide: true });
 let stopping = false;
 const stop = async code => {
   if (stopping) return; stopping = true;
