@@ -111,7 +111,9 @@ All keys are in the example. The main ones:
 - `steering`: `theta0_deg` (the zero) and the optional `yaw_model`. Set
   `yaw_model.sign` only if you set `clip_t0_logger_s` by hand and the gyro is
   flipped. Otherwise the yaw model takes `yaw_sign` from `sync.json`.
-- `outputs`: `full` and `small`. `small` is made from `full`.
+- `outputs`: `full` and `small`. `small` is made from `full`. An output may
+  not name the source video, even through a link, because a failed render
+  deletes its master.
 - `panels`: drawn in order. `pos` is the top-left pixel. A negative `x` or
   `y` counts from the right or bottom edge.
 
