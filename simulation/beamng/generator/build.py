@@ -153,6 +153,11 @@ ROAD_GRIP_SCALE = 0.623
 # more grip slides less, and 0.5 is the nearest to the car's rear slip. It is an estimate of that day's track from the
 # replay, not a measurement.
 DRIVE_DAY_1208_GRIP_SCALE = 0.5
+# The rear tires' sliding friction over their peak friction. The ground's sliding friction is 0.70 against 0.98 static,
+# so past the peak a sliding tire lost up to 12% of its force, and the rear spun where the car held a slide. 1.4 cancels
+# that drop at the rear. It is a deliberate compromise, not a tire measurement (see the README, "Rear sliding
+# friction"). The front tires keep the drop.
+REAR_SLIDING_FRICTION_SCALE = 1.4
 # The motor's constant friction, in N m at the motor.
 MOTOR_FRICTION_NM = 0.5
 # The constant friction of each rear halfshaft, in N m.

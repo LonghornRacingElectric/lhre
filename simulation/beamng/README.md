@@ -593,6 +593,7 @@ follows the nodes to infinity, and you see the map from below.
 | Spring and damper | One equivalent beam per corner, no pushrod or bellcrank | Pushrod, bellcrank and coilover |
 | Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 8.9 psi | 98.9 kN/m |
 | Tire cornering stiffness | 7% high at 300 N, 28% low at 650 N, 36% low at 1100 N (tire rig, air at 8.9 psi) | PAC2002 |
+| Rear tire sliding friction | 1.4 times the peak friction, so a sliding rear tire keeps its force (see [Rear sliding friction](#rear-sliding-friction)) | Falls past the peak, 18% to a slip ratio of 0.5 at 660 N in the `.tir` fit |
 | Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
@@ -4917,6 +4918,69 @@ shook and the car slid straight on. Runs `r15_*` on BeamNG.tech on
   of mean road-wheel angle, against 31.5 deg in the model. The steering
   ratio is in `vehicle.yml`, which VMOD owns.
 
+### Rear sliding friction
+
+The rear tires slide at 1.4 times their peak friction
+(`REAR_SLIDING_FRICTION_SCALE` in `generator/build.py`). This is a
+deliberate compromise, not a tire measurement. It removes the drop of
+the rear tire force past its peak, which made the model spin where the
+real car held a slide. Gray approved it on 2026-12-12.
+
+- **Why there is a drop.** The `smallgrid` ground has a static friction
+  of 0.98 and a sliding friction of 0.70, with a Stribeck velocity of
+  4.5 m/s. The node tire's `slidingFrictionCoef` scales the ground's
+  sliding friction, and it was equal to `frictionCoef`. So a tire that
+  slides fast loses force. On the tire rig at 660 N and 8 m/s on grip
+  0.5, the drive force falls 12% from its peak at a slip ratio of 0.15
+  to a slip ratio of 0.5. At slip angles of 4 to 8 deg, the total force
+  at a slip ratio of 0.5 is 0.89 to 0.90 times the free-rolling side
+  force. With 1.4 it is 1.02 to 1.04 times.
+- **The cost.** The `.tir` fit also loses drive force past its peak:
+  18% at 660 N from a slip ratio of 0.1 to 0.5, but the fit holds only
+  to 0.15. So the rear of the model now keeps more force in deep
+  wheelspin than the fit says. That is the compromise: the replay
+  matches the car better with it.
+- **Why 1.4.** It about cancels the ground's 0.70 against 0.98. In the
+  rear-slide round on 2026-12-12, 1.15, 1.3 and 1.4 gave fewer spins in
+  that order, and a gentler Stribeck curve (`stribeckVelMult` 3) did
+  less than 1.4.
+- **Only the rear.** The rear spins came from the rear tires sliding
+  under power. The front tires keep the drop. The tire rig builds its
+  wheel from the shared tire options, so it shows the front tire.
+- **The combined slip is not the cause.** On the rig at grip 0.5 the
+  node tire loses side force with slip ratio about as the `.tir`
+  combined-slip terms say (RBY1 14.6, RBY2 10.4, RCY1 1.04, all RVY
+  zero). The `.tir` fit holds only to a slip ratio of 0.15:
+
+  | Slip angle | Slip ratio 0.05 | Slip ratio 0.10 | Slip ratio 0.15 |
+  | --- | --- | --- | --- |
+  | 2 deg | 0.85 (`.tir` 0.82) | 0.55 (0.57) | 0.38 (0.41) |
+  | 4 deg | 0.85 (0.87) | 0.61 (0.64) | 0.46 (0.47) |
+  | 8 deg | 0.95 (0.92) | 0.83 (0.76) | 0.70 (0.61) |
+
+  Each cell is the side force over the free-rolling side force at the
+  same slip angle. On the raw grip the node tire keeps more side force
+  than the `.tir` does: 0.96 against 0.65 at 4 deg and a slip ratio
+  of 0.10.
+
+Runs `d_*` on BeamNG.tech on 2026-12-12, with the steer stops 3.0 deg
+past the lock, ran the 15 cold windows of session 93 (inputs of the
+ratio sweep at the `vehicle.yml` ratio, scored at the GPS antenna) on
+hil and red-mesa. The two machines gave the same counts. The exits are
+power-on exits from about a 10 m radius at 6 m/s, with the throttle at
+4 s:
+
+| Case | Spins | Slides over 10 deg, no spin | Peak rear slip | Exit at 30% / 45% / 60% / 100% |
+| --- | ---: | ---: | ---: | --- |
+| Real car | 1 | 13 | 0.72 | - |
+| Grip 0.5 | 6 | 5 | 0.60 | grip / spin / spin / spin |
+| Grip 0.45, rear sliding friction 1.4 | 2 | 7 | 0.41 | grip / held slide of 30 deg / spin / spin |
+
+- With 1.4 the 45% exit slides and holds the slide to the end of the
+  run. Without it the car spins there.
+- No case reaches the car's 13 slides, and the slides stay smaller.
+  The sideslip grows about 6 deg at the car's slides, against 14 deg.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N. The air tire of round
@@ -5038,7 +5102,8 @@ tests. They need no game. To run only these tests on the host, run
   faces out, has no aero, hangs on the carrier nodes, rings below the cap
   and stays inside the damping limit. The `frame` variant has no shell.
   The default grip is the BobSim comparison grip, the friction follows the
-  `.tir` `LMUY`, and the grip is a tuning variable. The main part has the cockpit, paint and side wing
+  `.tir` `LMUY`, and the grip is a tuning variable. The rear tires slide at 1.4 times their peak friction, and
+  the front tires do not. The main part has the cockpit, paint and side wing
   slots, and the side wings are a part of their own, off by default. The
   competition skin is the default paint only when the mod has its part
   and both textures. Mass moved into the

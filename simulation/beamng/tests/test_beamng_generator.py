@@ -1018,6 +1018,22 @@ def test_grip_is_a_tuning_variable(model, doc):
     assert json.loads(model.files[f"vehicles/{VEHICLE}/base.pc"])["vars"] == {}
 
 
+def test_rear_tires_slide_at_1_4_times_their_peak_friction_and_the_front_tires_do_not(model, doc):
+    # The ground's sliding friction (0.70 against 0.98 static) made a sliding rear tire lose up to 12% of its force,
+    # and the rear spun where the car held a slide. The rear wheel rows cancel that drop. The front rows keep it.
+    t = model.derived["tire"]["rear"]
+    assert t["slidingFrictionCoef"] == t["frictionCoef"]
+    want = f"$={float(jbeam_doc.clean(t['slidingFrictionCoef'] * 1.4))!r}*{jbeam_doc.GRIP_VARIABLE}"
+    assert b.REAR_SLIDING_FRICTION_SCALE == 1.4
+    rows = {r[0]: r[-1] for r in doc["pressureWheels"][1:] if isinstance(r, list)}
+    assert set(rows) == {"FL", "FR", "RL", "RR"}
+    for name, opts in rows.items():
+        if name.startswith("R"):
+            assert opts["slidingFrictionCoef"] == want
+        else:
+            assert "slidingFrictionCoef" not in opts
+
+
 def test_front_anti_roll_bar_scales_its_spring_from_the_tuning_menu_and_keeps_its_damping(model, doc):
     var = {row[0]: dict(zip(doc["variables"][0], row, strict=False)) for row in doc["variables"][1:]}
     arb = var[jbeam_doc.FRONT_ARB_VARIABLE]

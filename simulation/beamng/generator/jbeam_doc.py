@@ -282,7 +282,9 @@ def _variables():
 
 def _wheels_section(car, derived):
     rows = [list(WHEEL_HEADER)]
-    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in wheel_options(derived).items()]
+    options = wheel_options(derived)
+    rows += [{k: grip_expression(v) if k in GRIP_KEYS else clean(v)} for k, v in options.items()]
+    rear = {"slidingFrictionCoef": grip_expression(options["slidingFrictionCoef"] * b.REAR_SLIDING_FRICTION_SCALE)}
     brakes = _brake_torques(car, derived)
     for c, (axle, side) in CORNERS.items():
         # The brake torque reacts on the arm node and the axle nodes. The back node lies in the wheel's centre
@@ -290,7 +292,8 @@ def _wheels_section(car, derived):
         # kingpin and 59 mm inboard of the axle centre, the same couple twisted the upright about the kingpin.
         rows.append([WHEEL_NAMES[c], f"lhr_orion_hub_{c}", f"lhr_orion_tire_{c}", f"ax1_{c}", f"ax2_{c}", 9999,
                      f"{b.WHEEL_ARM_NODE[axle]}_{c}", 1 if side < 0 else -1,
-                     clean({"brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
+                     clean({**(rear if axle == "rear" else {}),
+                            "brakeTorque": brakes[axle], "parkingTorque": b.PARKING_TORQUE if axle == "rear" else 0,
                             "brakeSpring": b.AIR_BRAKE_SPRING,
                             "steerAxisUp:": f"uo_{c}", "steerAxisDown:": f"lo_{c}",
                             **(_drive_reaction(derived, c) if axle == "rear" else {})})])
