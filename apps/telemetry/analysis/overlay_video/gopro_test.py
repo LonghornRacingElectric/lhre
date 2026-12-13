@@ -1,7 +1,13 @@
 """GPMF parsing on a tiny synthetic payload built in the test."""
 
+import contextlib
+import csv
+import io
+import os
 import struct
+import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -93,6 +99,58 @@ class LockTest(unittest.TestCase):
     def test_without_gpsf_only_zero_positions_are_dropped(self):
         gp = {"GPS5_t": np.arange(3.0), "GPS5": np.array([[0.0, 0, 0, 0, 0], [30.1, -97.6, 0, 0, 0], [30.1, -97.6, 0, 0, 0]])}
         np.testing.assert_array_equal(gopro.gps5_locked(gp), [False, True, True])
+
+
+
+class ExtractTest(unittest.TestCase):
+    """extract with a stand-in for ffprobe and ffmpeg. No video file, no ffmpeg."""
+
+    def fake_tools(self, streams="0,avc1\n1,mp4a\n2,tmcd\n3,gpmd\n", cut=0):
+        buf, packets = GpmfTest().payloads()
+        calls = []
+
+        def run(cmd):
+            calls.append(cmd)
+            if cmd[0] == "ffprobe" and "stream=index,codec_tag_string" in cmd:
+                return streams
+            if cmd[0] == "ffprobe":
+                return "".join(f"{t:.6f},{dur:.6f},{n}\n" for t, dur, n in packets)
+            with open(cmd[-1], "wb") as f:                   # ffmpeg copies the data stream
+                f.write(buf[:len(buf) - cut])
+            return ""
+
+        return calls, mock.patch.object(gopro, "_run", run)
+
+    def test_extracts_the_gpmf_stream(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            out = os.path.join(d, "work")
+            calls, patch = self.fake_tools()
+            with patch, contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(gopro.main(["clip.MP4", "--out", out]), 0)
+            self.assertEqual(calls[2][calls[2].index("-map") + 1], "0:3")    # the gpmd stream, not stream 0
+            self.assertIn("GPS5: 4 samples", printed.getvalue())
+            with np.load(os.path.join(out, "gopro.npz")) as saved:
+                np.testing.assert_allclose(saved["GPS5"][:, 0], [30.1, 30.2, 30.3, 30.4], atol=1e-7)
+            with open(os.path.join(out, "gpmf_packets.csv"), newline="") as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(rows[0], ["clip_t", "duration", "size"])
+            self.assertEqual(len(rows), 3)
+
+    def test_a_clip_without_gpmf_is_refused(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            _, patch = self.fake_tools(streams="0,avc1\n1,mp4a\n")
+            with patch, self.assertRaises(SystemExit) as e:
+                gopro.extract("clip.MP4", d)
+            self.assertIn("no GPMF", str(e.exception))
+
+    def test_a_short_copy_is_refused(self):
+        # The copied bytes must add up to the packet sizes, or every time after the gap is wrong.
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TEST_TMPDIR")) as d:
+            _, patch = self.fake_tools(cut=4)
+            with patch, self.assertRaises(SystemExit) as e:
+                gopro.extract("clip.MP4", d)
+            self.assertIn("the packets add to", str(e.exception))
+            self.assertFalse(os.path.exists(os.path.join(d, "gopro.npz")))
 
 
 if __name__ == "__main__":
