@@ -248,6 +248,34 @@ def test_the_committed_vehicle_passes():
         assert vc.check_corner(VEHICLE, axle) == []
 
 
+def test_damper_side_override_checks_both_sides():
+    vehicle = copy.deepcopy(VEHICLE)
+    shock = vehicle["front"]["actuation"]["shock"]
+    sides = {
+        "left": {"damper": copy.deepcopy(BOBSIM_DAMPER)},
+        "right": {"damper_table": copy.deepcopy(LINEAR_TABLE)},
+    }
+    shock["damper_by_side"] = sides
+    where = {("front.actuation.shock", "bobsim_rejects")}
+    if not hasattr(vc.damper_curves, "resolve_axle_damper_curves"):
+        problems = _check(vehicle)
+        assert _codes(problems) == where
+        assert "needs corner damper support" in problems[0].message
+        return
+
+    assert _check(vehicle) == []
+    left = sides.pop("left")
+    problems = _check(vehicle)
+    assert _codes(problems) == where
+    assert "must specify left and right curves" in problems[0].message
+
+    sides["left"] = left
+    sides["right"]["damper"] = copy.deepcopy(BOBSIM_DAMPER)
+    problems = _check(vehicle)
+    assert _codes(problems) == where
+    assert "exactly one of shock.damper or shock.damper_table" in problems[0].message
+
+
 @pytest.mark.parametrize(("change", "where", "code"), [case[1:] for case in BAD], ids=[case[0] for case in BAD])
 def test_a_bad_vehicle_fails_with_its_key_path(change, where, code):
     vehicle = copy.deepcopy(VEHICLE)
