@@ -240,8 +240,9 @@ puts the `lhr_orion_aero_cfd25` part in the Aero Balance slot, sets
 `lhr_grip` to 0.45 and `lhr_damper` to 100%, and adds the team's GoPro.
 Use it to drive against the 12/08 video. Do not read the 25% part as the
 car's real aero balance. It probably stands in for something else that
-the model gets wrong: the tire model, the LSD lock fractions, which have
-no measured source, or the open-loop replay method.
+the model gets wrong: the tire model or the open-loop replay method.
+The LSD lock is not a likely cause. The replays do not change from the
+old lock to a spool (see [Drexler differential](#drexler-differential)).
 
 `CFD25_DAMPER_SCALE_AIR` is the damper trim for the 25% part:
 
@@ -494,13 +495,15 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
       deadzone (`APPS.c`). To replay a log, use the mean of the two
       `apps` travels, not `accel_pedal_travel`. Otherwise the deadzone
       applies twice and the car gets up to 1.5 times the torque.
-- **Differential.** The `vehicle.yml` preload and lock fractions. BobLib's
-  clutch holds `preload + fraction * |T_in| / 2`. The game's LSD holds
+- **Differential.** Orion's Drexler FS2017 LSD in ramp option 1 (40 deg
+  on drive, 50 deg on coast), with a 16.5 N m preload. `LSD_OVERRIDE` in
+  `generator/build.py` sets these values in place of the `vehicle.yml`
+  preload and lock fractions, which have no source. BobLib's clutch holds
+  `preload + fraction * |T_in| / 2`. The game's LSD holds
   `lsdPreload + lsdLockCoef * |T_in|`. So `lsdLockCoef` and
-  `lsdRevLockCoef` are half the `vehicle.yml` fractions: 0.175 and 0.075.
-  Before this, the lock was twice BobSim's.
-  The 20 N m preload is the last value that the team measured on Orion
-  (Will Schmitt, 2026-12-12). Nobody has measured the lock fractions.
+  `lsdRevLockCoef` are half the fractions: 0.30 and 0.21. The sources,
+  the convention and the checks are in
+  [Drexler differential](#drexler-differential).
 - **Brakes.** 1500 N m for the four wheels, split by the `vehicle.yml`
   bias of 0.84: 630 N m on each front wheel and 120 N m on each rear.
   `vehicle.yml` gives only the bias. BobSim then takes BobLib's
@@ -599,6 +602,7 @@ follows the nodes to infinity, and you see the map from below.
 | Tire vertical stiffness | 94 kN/m from 300 to 650 N and 120 kN/m from 650 to 1100 N, rolling on the tire rig, with air at 8.9 psi | 98.9 kN/m |
 | Tire cornering stiffness | 7% high at 300 N, 28% low at 650 N, 36% low at 1100 N (tire rig, air at 8.9 psi) | PAC2002 |
 | Rear tire sliding friction | 1.4 times the peak friction, so a sliding rear tire keeps its force (see [Rear sliding friction](#rear-sliding-friction)) | Falls past the peak, 18% to a slip ratio of 0.5 at 660 N in the `.tir` fit |
+| Differential lock and preload | Drexler ramp option 1 from the manual's theoretical table, and 16.5 N m read as the breakaway torque of one wheel with the other held (see [Drexler differential](#drexler-differential)) | Bias not measured. The ramp option is from memory, and the preload method is not known |
 | Tire pneumatic trail | 37 mm at 300 N, 43 mm at 650 N, 45 mm at 1100 N (tire rig, air at 8.9 psi) | 16 mm, 31 mm and 44 mm (PAC2002) |
 | Wheel spin inertia | 0.16 kg m^2 from the tire and hub nodes | 0.02 kg m^2 in `vehicle.yml`, which looks too low |
 | Chassis torsional stiffness | 184 kN m/rad with the `core` chassis, 61 kN m/rad with the `frame` chassis (linear statics of the beams) | 300 kN m/rad |
@@ -5088,6 +5092,141 @@ car with the steer stops at 3.0 deg and without the rear changes:
     brake in the corner spins both, with a peak yaw rate of 3.3 rad/s
     against 4.2 rad/s.
 
+### Drexler differential
+
+Orion has a Drexler FS2017 adjustable clutch-pack limited-slip
+differential (LSD). Since r17 the model uses ramp option 1, 40 deg on
+drive and 50 deg on coast, at a 16.5 N m preload (`LSD_OVERRIDE` in
+`generator/build.py`). Gray approved it on 2026-12-13. `vehicle.yml`
+still holds a 20 N m preload and lock fractions of 0.35 and 0.15.
+Vehicle modeling owns `vehicle.yml`, so the generator holds the
+override. The drivetrain team says that nobody has measured the bias,
+and that the 0.35 and 0.15 have no source.
+
+- **Sources.**
+  - Ramp option: Anshul Kanaparthi (drivetrain, 2026-12-13, in the VMS
+    steering thread). He last opened the diff in April or May 2026. He
+    believes that it was then in the default setting: 40 deg on
+    acceleration, 50 deg on braking and regen.
+  - Preload: 16.5 N m on 2026-12-08, the drive day (Ava Barnhart).
+    Before that, the last value was 20 N m (Will Schmitt).
+  - Lock: the table "Ramp angles and belonging theoretical lock-up
+    torques in percent" on page 14 of the Drexler manual,
+    `ASSEMBLY-DISASSEMBLY_INSTRUCTION_AdjustableFS2017.pdf`. It is on
+    SharePoint in LHR Electric, Design, `_PTN_`, Drivetrain,
+    Differential Resources, Drexler Differential, Manuals_Instructions.
+    The older `Service Manual.pdf` in the same folder has the same
+    table.
+  - Drive side: Drexler assembles every diff in the basic position,
+    40/50 with the drivetrain on the right of the car. In that position
+    the 40 deg ramp drives. If you reverse the ramp pack, the drive and
+    coast angles change places. Orion's chain is on the right: the
+    chain mesh from the team's CAD is 0.097 m right of the centre line.
+
+  | Ramp angle (deg) | 30 | 40 | 45 | 50 | 60 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Lock-up torque, Drexler table (%) | 88 | 60 | 51 | 42 | 29 |
+
+- **The convention.** The manual does not define "lock-up torque". The
+  model reads it as the locking value
+  `S = (T_high - T_low) / (T_high + T_low) = dT / T_in`. T_high and
+  T_low are the two output torques, and T_in is the torque into the
+  diff case. Two facts support this reading:
+  - The table is `S = 0.51 cot(ramp angle)` within 1%. That is the
+    ramp law: the ramps convert the input torque into a clutch force in
+    proportion to `cot(ramp angle)`.
+  - If the table gave the torque of one clutch pack, `dT / T_in` would
+    be twice the table. The 30, 40 and 45 deg ramps would then lock the
+    axle under drive, and the default option would be a spool.
+- **The mapping.**
+  - BobLib (`Differential1D`) puts a clutch between the two half
+    shafts. It holds `preloadTorque + lockingFraction * |T_in| / 2`. So
+    `dT <= 2 * preloadTorque + lockingFraction * |T_in|`, and
+    `lockingFraction = S`.
+  - The game (`lua/vehicle/powertrain/differential.lua`,
+    `LSDUpdateTorque`) gives the outputs `T_in / 2 - L` and
+    `T_in / 2 + L`, with `|L| <= lsdPreload + lsdLockCoef * |T_in|`. So
+    `dT = 2 * L`, and `lsdLockCoef = S / 2`.
+  - In both models T_in is the torque at the case, after the final
+    drive. The game uses `lsdRevLockCoef` when T_in is negative, which
+    includes regen.
+  - So the 40 deg ramp gives `lsdLockCoef` 0.30, and the 50 deg ramp
+    gives `lsdRevLockCoef` 0.21.
+- **The preload.** In both models the preload is the clutch torque L
+  at zero input. Hold one wheel, leave the case free and turn the other
+  wheel: the torque is L. The model reads the 16.5 N m as that
+  breakaway torque. This is an assumption. The manual does not say how
+  to measure the preload, and we do not know how the team measured it.
+  If the team held the case and turned one wheel with the other wheel
+  free, the reading is 2 L, and `lsdPreload` is 8.25 N m.
+- **The replays cannot tell the ramp options apart.** All six options
+  and the old lock give the same replay of session 93 (15 cold windows,
+  Drive day 12/08 config, 16.5 N m, hil and red-mesa):
+
+  | Diff | Spins | Slides without a spin | Peak rear slip ratio | Power-on exits at 30 / 45 / 60 / 100% |
+  | --- | ---: | ---: | ---: | --- |
+  | Real car | 1 | 13 | 0.72 | - |
+  | r16 (20 N m, 0.35 / 0.15) | 1, 1 | 9, 9 | 0.40 | grip / held 31 deg / spin / spin |
+  | 40 / 50 (r17) | 1, 1 | 9, 9 | 0.40 | the same |
+  | 45 / 60 | 1, 2 | 9, 8 | 0.40 | the same |
+  | 30 / 45 | 1, 1 | 9, 9 | 0.40 | the same |
+  | The three options reversed | 1 to 2 | 8 to 9 | 0.40 | the same |
+  | Spool (`lsdLockCoef` 1) | 1 | 9 | 0.39 | not run / held 31 deg / spin / spin |
+  | Open diff | 1 | 7 | 0.47 | not run / held 13 deg / spin / spin |
+
+  A probe on the diff's torque update counted the steps at the lock
+  limit. Under power the diff slips at its limit for about half of the
+  steps in every setting, from 0.35 to a spool. The rear slides when
+  the total drive force exceeds the grip of both rear tires. The lock
+  only splits that force between the two wheels. Only an open diff lets
+  the inner wheel spin alone, and only it changes the slides. So the
+  replays cannot pick the option. The rear sliding friction is still
+  needed: without it every option spins 14 times at grip 0.45, 5 or 6
+  times at 0.50 and 4 times at 0.55.
+- **What the diff changes is the steady state.** The BobSim standard set
+  (hil, default config, raw grip, 15 m/s). BobSim is `eed0aba` with the
+  vehicle bundle `orion-baseline-3`, and it still has the `vehicle.yml`
+  diff:
+
+  | Metric | r16 | 16.5 N m, old lock | 45 / 60 | 40 / 50 (r17) | 30 / 45 | BobSim |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Understeer gradient, steady state (deg/g) | -0.39 | -0.57 | -0.12 | 0.28 | 1.63 | 0.38 |
+  | Sideslip gradient, steady state (deg/g) | -1.07 | -1.15 | -0.91 | -0.70 | 0.05 | 0.53 |
+  | Handwheel gradient, steady state (deg/g) | 30.0 | 28.6 | 31.7 | 34.3 | 43.3 | 17.4 |
+  | Understeer gradient, ramp steer (deg/g) | 0.22 | 0.00 | 0.37 | 0.61 | 1.33 | 0.42 |
+
+  The step steer and 0 to 60 km/h do not change. In the 5 deg step the
+  diff does not slip, so its limit does not act. Before you compare the
+  balance with BobSim like for like, give BobSim the Drexler values:
+  `lockingFraction` 0.60 on drive and 0.42 on coast.
+- **Low-speed scrub.** At full lock the yaw-derived road-wheel angle,
+  `atan(L r / v)`, falls by 0.3 deg: from 24.8 to 24.5 deg at 2 m/s
+  with the 16.5 N m preload. The real car reads about 24 deg.
+
+**Checks of r17** on BeamNG.tech, 2026-12-13, against r16:
+
+- **Replay** (15 cold windows, Drive day 12/08 config, twice on hil and
+  twice on red-mesa): 1 spin and 9 slides without a spin in all four
+  runs, as r16. The rear slip ratio stays 0.40. The path gap at 3 s
+  falls from 3.34 m to 3.30 m on hil and from 3.28 m to 3.25 m on
+  red-mesa. The repeats on each machine are identical.
+- **Power-on exits** (6 m/s on a 50 deg handwheel): the same as r16.
+  30% grips, 45% holds a slide of 31 deg, 60% and 100% spin.
+- **Abuse runs** (default config): no run logs an instability. hil
+  passes 5 of 22, against 6. red-mesa passes 6 of 22, against 5. Only
+  the gamepad corner at 10 m/s and full throttle changes. It flips on
+  the yaw-decay ratio (0.03 rad/s after 0.06 rad/s on hil). The front
+  shake changes by 3.5 deg at most.
+- **Braking** (hil): the rear-lock straight stop does not change. On the
+  Drive day grip the car turns 10.9 deg before it stops, against
+  10.8 deg. With all four wheels locked it turns 2.8 deg, against
+  1.0 deg. The foot brake in the corner gives a peak sideslip of
+  22.5 deg on the raw grip, against 17.2 deg, and neither car spins.
+  The parking brake in the corner spins both cars on the Drive day grip.
+- **BobSim comparison:** the r17 column of the table above. The steady
+  state moves toward BobSim's understeer. The handwheel gradient moves
+  away from BobSim, from 30.0 to 34.3 deg/g against 17.4 deg/g.
+
 ## Open problems for phase 2
 
 - **Tire cornering stiffness and trail** at 650 N. The air tire of round
@@ -5196,7 +5335,8 @@ tests. They need no game. To run only these tests on the host, run
   Round 4 adds: the motor curve is the competition VCU map under the 70 kW
   limit, with the inverter clamp past 6000 rpm and no regen. The brake
   torque is BobLib's 1500 N m split by the bias, and the brake reaction
-  is a pure couple about the axle. The LSD follows BobLib's clutch law.
+  is a pure couple about the axle. The LSD follows BobLib's clutch law,
+  with Orion's Drexler values: ramp option 1 at 16.5 N m.
   The collision triangles have no aero. Each front wheel has a steer stop
   just past each lock, which holds the peak kingpin moment within 3 deg
   of the lock and keeps the model stable when engaged. The uprights are

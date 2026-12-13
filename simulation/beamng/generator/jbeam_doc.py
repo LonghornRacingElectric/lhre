@@ -382,9 +382,11 @@ def _powertrain(car, nodes, derived):
             "uiName": "Rear Differential", "defaultVirtualInertia": 0.25, "friction": 0.5}
     if dl["diff_use_lsd"]:
         # BobLib's clutch holds preload + fraction * |input torque| / 2. The game's LSD holds
-        # preload + lsdLockCoef * |input torque|, so the coefficient is half the vehicle.yml fraction.
-        diff.update(lsdPreload=dl["diff_T_preload"] * b.LSD_PRELOAD_SCALE, lsdLockCoef=dl["diff_lockFractionAccel"] * b.LSD_LOCK_SCALE,
-                    lsdRevLockCoef=dl["diff_lockFractionDecel"] * b.LSD_LOCK_SCALE)
+        # preload + lsdLockCoef * |input torque|, so the coefficient is half the fraction. LSD_OVERRIDE puts
+        # Orion's Drexler values in place of the vehicle.yml ones.
+        lsd = {**dl, **b.LSD_OVERRIDE}
+        diff.update(lsdPreload=lsd["diff_T_preload"] * b.LSD_PRELOAD_SCALE, lsdLockCoef=lsd["diff_lockFractionAccel"] * b.LSD_LOCK_SCALE,
+                    lsdRevLockCoef=lsd["diff_lockFractionDecel"] * b.LSD_LOCK_SCALE)
     rear_friction = round(b.HALFSHAFT_FRICTION_NM + b.HUB_DRAG_NM, 6)
     section = {
         "powertrain": [
@@ -675,7 +677,7 @@ def files(car, doc, derived):
                            f"(10% front), a grip scale of {b.DRIVE_DAY_1208_GRIP_SCALE:g}, the damper trim for that balance "
                            "and the team's GoPro. "
                            "The 25% balance may stand in for an error elsewhere in the model, such as the tire or the "
-                           "LSD, not for the real aero balance.",
+                           "replay method, not for the real aero balance.",
         }, indent=2) + "\n",
     }
     for path in sorted(LUA_DIR.rglob("*.lua")):

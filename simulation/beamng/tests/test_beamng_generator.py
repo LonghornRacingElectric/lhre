@@ -699,12 +699,21 @@ def test_brake_reaction_is_a_pure_couple_about_the_axle(model, doc):
 
 def test_lsd_matches_the_boblib_clutch_law(model, doc):
     # BobLib holds preload + fraction * |T_in| / 2. The game holds lsdPreload + lsdLockCoef * |T_in|.
-    dl = model.car.data["powertrain"]["pDriveline"]
+    dl = {**model.car.data["powertrain"]["pDriveline"], **b.LSD_OVERRIDE}
     (diff,) = [r[4] for r in doc["powertrain"][1:] if r[0] == "differential"]
     assert diff["diffType"] == "lsd"
     assert diff["lsdPreload"] == dl["diff_T_preload"]
     assert diff["lsdLockCoef"] == pytest.approx(dl["diff_lockFractionAccel"] / 2)
     assert diff["lsdRevLockCoef"] == pytest.approx(dl["diff_lockFractionDecel"] / 2)
+
+
+def test_lsd_is_orions_drexler_diff_in_ramp_option_1(doc):
+    # Drexler's table (manual p. 14): the locking value S = (T_high - T_low) / T_in is 0.60 at the 40 deg drive ramp
+    # and 0.42 at the 50 deg coast ramp. The game's coefficient is S / 2. The preload is the 16.5 N m of 2026-12-08.
+    (diff,) = [r[4] for r in doc["powertrain"][1:] if r[0] == "differential"]
+    assert diff["lsdPreload"] == pytest.approx(16.5)
+    assert diff["lsdLockCoef"] == pytest.approx(0.60 / 2)
+    assert diff["lsdRevLockCoef"] == pytest.approx(0.42 / 2)
 
 
 def test_collision_triangles_add_no_drag_or_lift(doc):
