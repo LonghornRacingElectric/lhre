@@ -415,8 +415,8 @@ jobs:
         run: make smoke
 
       # A PR compares with its base branch. A queue run compares with the
-      # merge group's parent commit. A push compares with the commit before
-      # it. With no merge queue (ADR-041), two PRs can each pass and take
+      # merge group's parent commit. A push to main compares with the commit
+      # before it. With no merge queue (ADR-041), two PRs can each pass and take
       # the same bundle_id. The push run of the second one fails here.
       - name: Check that a changed bundle member has a new bundle_id
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
@@ -430,8 +430,9 @@ jobs:
           elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             git fetch --no-tags --depth=1 origin "$QUEUE_BASE"
             make check-vehicle BASE="$QUEUE_BASE"
-          elif [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]; then
-            # A push that makes a new branch has no commit before it.
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            # main blocks force-pushes, so the commit before a push exists.
+            # Another branch can lose it to a force-push, and the fetch fails.
             git fetch --no-tags --depth=1 origin "$PUSH_BEFORE"
             make check-vehicle BASE="$PUSH_BEFORE"
           fi

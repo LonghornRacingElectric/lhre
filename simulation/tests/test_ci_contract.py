@@ -243,11 +243,11 @@ def _check_vehicle_branches(run):
     branch = re.search(
         r'if \[ "\$GITHUB_EVENT_NAME" = pull_request \]; then\n(.*?)\n\s*'
         r'elif \[ "\$GITHUB_EVENT_NAME" = merge_group \]; then\n(.*?)\n\s*'
-        r'elif \[ "\$PUSH_BEFORE" != 0{40} \]; then\n(.*?)\n\s*fi',
+        r'elif \[ "\$GITHUB_REF" = refs/heads/main \]; then\n(.*?)\n\s*fi',
         run,
         re.S,
     )
-    assert branch, "The step must choose the base by event: pull_request, then merge_group, then a push with a before commit."
+    assert branch, "The step must choose the base by event: pull_request, then merge_group, then a push to main."
     return branch.group(1), branch.group(2), branch.group(3)
 
 
@@ -268,7 +268,8 @@ def test_merge_queue_checks_bundle_immutability_against_the_merge_group_parent(f
 
 def test_pushes_check_bundle_immutability_against_the_commit_before(fast_job):
     # With no merge queue (ADR-041), two PRs can each pass and take the same
-    # bundle_id. The push run of the second one must fail on main.
+    # bundle_id. The push run of the second one must fail on main. Only main
+    # blocks force-pushes, so only there does the commit before a push exist.
     step = _check_vehicle_step(fast_job)
     assert "github.event_name == 'push'" in str(step.get("if", "")), "Pushes skip the bundle check."
     assert step.get("env", {}).get("PUSH_BEFORE") == "${{ github.event.before }}"

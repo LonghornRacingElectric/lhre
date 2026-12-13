@@ -117,8 +117,10 @@ The `Simulation fast checks` job runs when a change touches
 3. On a pull request, on a push and in a merge queue run, check that a
    changed bundle member has a new `bundle_id`. On a pull request, the step
    fetches the base branch, then runs
-   `make check-vehicle BASE=origin/<base branch>`. On a push, it compares
-   with the commit before the push (`github.event.before`). lhre has no
+   `make check-vehicle BASE=origin/<base branch>`. On a push to `main`, it
+   compares with the commit before the push (`github.event.before`). Other
+   branches can lose that commit to a force-push, so their pushes skip the
+   check. lhre has no
    merge queue ([ADR-041](../../docs/architecture/041-no-merge-queue.md)),
    so two PRs can each pass and take the same `bundle_id`. The push run of
    the second one fails here. In a merge queue run, the step compares with

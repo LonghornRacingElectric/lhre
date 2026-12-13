@@ -2,7 +2,7 @@
 
 The unified `ci.yml` checks pull requests, pushes to `main`
 and `vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates
-the path-gated jobs. PRs merge by auto-merge, with no merge queue
+the path-gated jobs. PRs merge by hand, with no merge queue
 ([ADR-041](architecture/041-no-merge-queue.md)). `ci.yml` still answers
 merge queue runs, in case the queue comes back. PR, merge queue and push
 checks never publish artifacts.

@@ -17,13 +17,13 @@ everywhere.
 - Open a PR; the `main` ruleset requires one approving review from someone
   other than the author and a green `All checks passed` check before merge. No direct
   pushes to `main`.
-- PRs merge by GitHub's auto-merge. There is no merge queue
-  ([ADR-041](docs/architecture/041-no-merge-queue.md)). Run
-  `gh pr merge <number> --squash --auto`, or click **Enable auto-merge**.
-  You can do this before the approval and the checks are done. GitHub
-  merges the PR when they are. You do not need to watch CI. Your branch
-  does not need to be up to date with `main`. To cancel, click
-  **Disable auto-merge**.
+- There is no merge queue
+  ([ADR-041](docs/architecture/041-no-merge-queue.md)). Merge your PR when
+  you choose, with **Squash and merge** or `gh pr merge <number> --squash`.
+  GitHub blocks the merge until `All checks passed` is green, for admins
+  too. To merge as soon as the PR is ready, you can instead run
+  `gh pr merge <number> --squash --auto`. Your branch does not need to be
+  up to date with `main`. Merge `main` in only to fix a git conflict.
 - Reviews are routed by `.github/CODEOWNERS`: a PR touching `autonomy/`
   automatically requests the `@LonghornRacingElectric/autonomous` team,
   and the approving review must come from one of its members (code-owner
@@ -42,12 +42,10 @@ everywhere.
     mark the PR ready for review.
   - A branch that is far behind its base. Merge or rebase its base in
     before you open the PR or mark it ready.
-- Repository admins can bypass these rules (the ruleset lists the admin
-  role as a bypass actor); every bypass is logged and shown on the PR, so
-  use it for stalled reviews, not as the normal path. An admin merges a
-  PR that is not ready with `gh pr merge <number> --squash --admin`.
-  Members of the `autonomous` team can bypass the review rule, so they can
-  merge their own PR once `All checks passed` is green.
+- Repository admins and the `autonomous` team can bypass the review rule
+  (the `Reviews` ruleset). Every bypass is logged and shown on the PR, so
+  use it for stalled reviews, not as the normal path. Nobody can bypass
+  `All checks passed`.
 - CodeRabbit reviews every PR automatically, except autonomy's: PRs whose
   title contains `Autonomous:` are skipped, and `autonomy/` files are left
   out of every review. Its repo settings live in

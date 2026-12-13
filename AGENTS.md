@@ -200,18 +200,17 @@ input takes one language per job.
 - `All checks passed` is the only required check. It fails if any job failed or
   was cancelled, or if `Changes` failed. A job skips only when `Changes`
   says its paths are untouched. If `Changes` fails, every job runs.
-- PRs to `main` merge by auto-merge. There is no merge queue
-  ([ADR-041](docs/architecture/041-no-merge-queue.md)). Do not watch CI and
-  then click merge.
-  - Run `gh pr merge <number> --squash --auto`, or click
-    **Enable auto-merge**. GitHub merges the PR when it has its approval
-    and a green `All checks passed`.
-  - A branch does not need to be up to date with `main`. Do not update it
-    only to rerun CI.
+- There is no merge queue
+  ([ADR-041](docs/architecture/041-no-merge-queue.md)). The author merges a
+  PR by hand, when they choose.
+  - Merge with `gh pr merge <number> --squash` after `All checks passed`
+    is green. GitHub blocks the merge before that, for admins too.
+  - `gh pr merge <number> --squash --auto` is optional. It merges the PR
+    when it is ready.
+  - A branch does not need to be up to date with `main`. Merge `main` in
+    only to fix a git conflict.
   - The push run on `main` catches a break from two PRs that each passed
     alone. If `main` goes red, fix it before you merge more.
-  - An admin can merge with `gh pr merge <number> --squash --admin`. Use
-    it only when a review is stalled or `main` is broken.
   - `ci.yml` still answers `merge_group` events, but no ruleset sends
     them. Do not remove that trigger without a new ADR.
 - To read a failure, open the run's summary page. `All checks passed`

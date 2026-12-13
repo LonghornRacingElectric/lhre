@@ -192,21 +192,22 @@ To move a path between areas, change `AREAS` and add the case to
 
 ## Merging
 
-PRs to `main` merge by GitHub's auto-merge. There is no merge queue.
+There is no merge queue.
 [ADR-041](../../docs/architecture/041-no-merge-queue.md) records why and
 when to look at the queue again.
 
-- **Merge a PR.** Run `gh pr merge <number> --squash --auto`, or click
-  **Enable auto-merge**. GitHub merges the PR when it has its approval and
-  a green `All checks passed`. The branch does not need to be up to date
-  with `main`.
+- **Merge a PR.** The author merges by hand, when they choose:
+  `gh pr merge <number> --squash`, or **Squash and merge**. GitHub blocks
+  the merge until `All checks passed` is green. Nobody bypasses that
+  check, admins included. `--auto` is optional and merges the PR when it
+  is ready. The branch does not need to be up to date with `main`.
 - **After the merge.** The push run on `main` runs the areas that the
   merge changed. It catches a break from two PRs that each passed alone.
-  The bundle check compares with the commit before the push. The weekly
-  run checks every area.
-- **Bypass.** An admin can merge with
-  `gh pr merge <number> --squash --admin`. That merges before a green
-  `All checks passed`. Use it only for a stalled review or a broken `main`.
+  On `main`, the bundle check compares with the commit before the push.
+  The weekly run checks every area.
+- **CI is broken.** If a fix cannot get a green run because CI itself is
+  broken, an admin adds the bypass to `Presubmits` for that one merge,
+  then removes it. ADR-041 has the command.
 
 `ci.yml` keeps its `merge_group` trigger and the queue branches of its
 steps, and `changes_test.py` still requires the trigger. No ruleset sends
