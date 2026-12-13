@@ -217,8 +217,6 @@ def main(argv):
         print(stop, file=sys.stderr)
         return stop.status
 
-    for sig in STOP_SIGNALS:
-        signal.signal(sig, _interrupted)
     lhre_changes = _git("-C", "..", "status", "--porcelain", "--", "vehicle", "simulation")
     facts = {
         "target": target,
@@ -233,6 +231,10 @@ def main(argv):
     }
     failures = []
     try:
+        # Install the handlers inside the try, so a signal at any point from
+        # here on still writes identity.json.
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, _interrupted)
         clear_run_folder(out)
         shutil.copy(vehicle, out / "vehicle.yml")
         print(f"\n== make car: Run make -C bobsim {target} on {vehicle}")
@@ -242,6 +244,11 @@ def main(argv):
     except KeyboardInterrupt:
         failures.append("make car was interrupted.")
     finally:
+        # The target has stopped. A signal from here on only marks the run as
+        # interrupted, so the identity.json write and open_run_folder still run.
+        late = []
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, lambda signum, frame: late.append(signum))
         out.mkdir(parents=True, exist_ok=True)
         try:
             copy_outputs(out)
@@ -252,6 +259,8 @@ def main(argv):
         if changes:
             failures.append("bobsim/ has local changes after the run.")
             print(f"make car: bobsim/ has local changes after the run:\n{changes}", file=sys.stderr)
+        if late and "make car was interrupted." not in failures:
+            failures.append("make car was interrupted.")
         identity = car_identity.build_identity(out, Path(vehicle), facts, failures)
         (out / "identity.json").write_text(car_identity.json_text(identity), encoding="utf-8")
         open_run_folder(out)

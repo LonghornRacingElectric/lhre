@@ -496,6 +496,31 @@ def test_make_car_ignores_a_second_signal_while_it_stops(lhre, monkeypatch):
     assert "make car was interrupted." in _identity(lhre, "ok")["failures"]
 
 
+def test_make_car_writes_its_identity_when_the_first_signal_comes_during_cleanup(lhre, monkeypatch):
+    from tools import car
+
+    def copy_with_a_signal(out):
+        signal.raise_signal(signal.SIGTERM)
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car, "clear_run_folder", lambda out: out.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(car, "run_target", lambda target, vehicle, out: 0)
+    monkeypatch.setattr(car, "copy_outputs", copy_with_a_signal)
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        status = car.main(["car.py", "ok", "../vehicle/vehicle.yml", "out/car/ok"])
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    assert status == 1
+    identity = _identity(lhre, "ok")
+    assert identity["target_exit_status"] == 0
+    assert identity["failures"].count("make car was interrupted.") == 1
+    assert _out(lhre, "ok").stat().st_mode & 0o777 == 0o777
+
+
 def _session_processes(sid):
     """Return (pid, argv) of each live process in session sid."""
     found = []

@@ -89,7 +89,8 @@ in the container. It does these steps:
    On Ctrl+C, SIGTERM or SIGHUP, it stops the whole target first: SIGTERM,
    then SIGKILL after 5 s. The target runs in its own process group, so a
    signal sent to `car.py` alone (a CI cancel, `docker stop`) also stops it.
-   It ignores a second signal until it has written `identity.json`. A
+   It ignores a second signal, and a signal that comes after the target has
+   stopped, until it has written `identity.json`. A
    failed output copy becomes a failure in `identity.json`.
 
 The container writes the run folder as root, so `car.py` opens it to

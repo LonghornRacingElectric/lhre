@@ -35,8 +35,8 @@ The BobSim test takes about 6 s of `make unit`.
   like BobSim, reads `BOBSIM_VEHICLE` and writes only under `BOBSIM_OUT`.
   The target sees our vehicle and `bobsim/` stays untouched. A failed
   target and an interrupt still write a failed `identity.json`, also when
-  the interrupt comes while the run folder is cleared, a second signal
-  comes, or the outputs cannot be copied. A SIGTERM sent to `car.py` alone
+  the interrupt comes while the run folder is cleared or after the target
+  stopped, a second signal comes, or the outputs cannot be copied. A SIGTERM sent to `car.py` alone
   stops the target before that. A target
   that leaves `bobsim/` changed fails. The build cache survives a rerun and
   old results do not. No `.tir` file reaches the outputs. A candidate
