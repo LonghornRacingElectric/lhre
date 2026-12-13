@@ -41,8 +41,9 @@ The BobSim test takes about 6 s of `make unit`.
   the target before that. A signal while `identity.json` is written or
   the run folder is opened still marks the run as interrupted. The run
   folder, `out/` and `out/car/` open to the host, also when
-  `identity.json` cannot be written. A target
-  that leaves `bobsim/` changed fails. The build cache survives a rerun
+  `identity.json` cannot be written. A target that leaves `bobsim/`
+  changed, or leaves result files in it, fails. Result files from an
+  earlier run stop `make car` before it writes anything. The build cache survives a rerun
   with the same image id. A new or unknown image id, or a run that did
   not finish, deletes it. Old
   results do not survive. No `.tir` file reaches the outputs. A candidate

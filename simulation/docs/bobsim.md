@@ -59,7 +59,7 @@ Modelica steps read the same file and write only under `BOBSIM_OUT`, so a
 run cannot mix two cars. CI checks only those targets.
 
 At BobSim `f2073e6`, some other targets still use paths in the checkout,
-not `BOBSIM_OUT`. Do not trust their `make car` results yet:
+not `BOBSIM_OUT`. `make car` cannot give an `ok` result for them yet:
 
 - `opt-standard`, `opt-solve`, `opt-trade` and
   `reduced-suspension-correlation` read the FourPost metrics CSV from
@@ -71,8 +71,12 @@ not `BOBSIM_OUT`. Do not trust their `make car` results yet:
 - `envelope-ggv` writes its reports to
   `bobsim/simulations/envelope/results/`, so `make car` does not keep them.
 
-`.gitignore` hides these files, so the `bobsim/` clean check does not see
-them. The fix is in BobSim: send these paths through `BOBSIM_OUT`.
+`.gitignore` hides these files from `git status`. So `car.py` also looks
+for ignored files in a `results` or `generated_results` folder of
+`bobsim/`. Before the run, such a file stops `make car`, because a target
+can read it back as this car's result. Delete the files that it lists.
+After the run, such a file makes the run fail. The fix is in BobSim: send
+these paths through `BOBSIM_OUT`.
 
 ```bash
 make car T=standard-eval-four-post
@@ -82,8 +86,9 @@ make four-post-acceptance T=standard-eval-four-post
 `make car T=<target>` runs [`tools/car.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/tools/car.py)
 in the container. It does these steps:
 
-1. It stops if `bobsim/` has local changes, or if a candidate copy fails
-   `bundle.py check`. Nothing is written then.
+1. It stops if `bobsim/` has local changes or result files (see above),
+   or if a candidate copy fails `bundle.py check`. Nothing is written
+   then.
 2. It clears `out/car/<target>/`, except the Modelica builds in
    `out/car/<target>/.bobsim/BuildBobLib/`, so an unchanged car does not
    recompile. It keeps those builds only for the same sim image. A new

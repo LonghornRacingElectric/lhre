@@ -62,8 +62,22 @@ def _git(*args):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+# At BobSim f2073e6, some targets write into the result folders of the
+# checkout and not under BOBSIM_OUT, and a later run reads those files back.
+# git ignores these folders, so a plain status reads clean.
+RESULT_FOLDERS = {"results", "generated_results"}
+
+
 def bobsim_changes():
-    return _git("-C", str(BOBSIM), "status", "--porcelain", "--ignore-submodules=none")
+    """Return the local changes in bobsim/ and the ignored files in its result folders."""
+    status = _git("-C", str(BOBSIM), "status", "--porcelain", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none")
+    if status is None:
+        return None
+    return "\n".join(
+        line
+        for line in status.splitlines()
+        if not line.startswith("!! ") or RESULT_FOLDERS & set(Path(line[3:].strip('"')).parts)
+    )
 
 
 def check_target(target):
@@ -272,7 +286,10 @@ def main(argv):
         if changes is None:
             raise Stop("make car: git cannot read bobsim/.")
         if changes:
-            raise Stop(f"make car: bobsim/ has local changes. Run make car on the pin as committed.\n{changes}")
+            raise Stop(
+                "make car: bobsim/ has local changes or result files from an earlier run. "
+                f"Run make car on the pin as committed. Delete the result files that follow.\n{changes}"
+            )
         if candidate:
             print(f"\n== make car: Check the candidate {vehicle}")
             check_candidate(vehicle)
@@ -324,8 +341,8 @@ def main(argv):
         changes = bobsim_changes()
         facts["bobsim_clean_after"] = None if changes is None else not changes
         if changes:
-            failures.append("bobsim/ has local changes after the run.")
-            print(f"make car: bobsim/ has local changes after the run:\n{changes}", file=sys.stderr)
+            failures.append("bobsim/ has local changes or result files after the run.")
+            print(f"make car: bobsim/ has local changes or result files after the run:\n{changes}", file=sys.stderr)
         # Write again if a signal came while identity.json was written or the
         # run folder was opened.
         while True:

@@ -108,6 +108,11 @@ dirty:
 \t$(write_run)
 \tprintf 'changed\\n' >> README.md
 
+checkout-results:
+\t$(write_run)
+\tmkdir -p simulations/mbd/generated_results
+\tprintf 'metric,value\\n' > simulations/mbd/generated_results/{METRICS}
+
 hang:
 \t$(write_run)
 \ttouch $(RESULTS)/started
@@ -200,7 +205,11 @@ def lhre(tmp_path):
     _write(bobsim / "vehicle.yml", BOBSIM_VEHICLE)
     _write(bobsim / "README.md", "fake BobSim\n")
     _write(bobsim / "makefile", FAKE_MAKEFILE)
-    _write(bobsim / ".gitignore", "__pycache__/\n")
+    # The result folder is ignored as in BobSim's own .gitignore.
+    _write(
+        bobsim / ".gitignore",
+        "__pycache__/\nsimulations/mbd/generated_results/**\n!simulations/mbd/generated_results/\n",
+    )
     _write(bobsim / "common" / "__init__.py", "")
     _write(bobsim / "common" / "vehicle_io.py", FAKE_VEHICLE_IO)
     _write(bobsim / FOUR_POST_CONFIG, "procedure:\n  heaveMagnitude: 0.03\n")
@@ -822,6 +831,30 @@ def test_make_car_refuses_a_bobsim_with_local_changes(lhre):
     assert "local changes" in result.stdout + result.stderr
     assert (bobsim / "README.md").read_text(encoding="utf-8") == "local edit\n"
     assert not _out(lhre, "ok").exists()
+
+
+def test_make_car_fails_a_target_that_writes_results_into_bobsim(lhre):
+    # At the BobSim pin, some targets write results into the checkout, where
+    # git ignores them and a later run with another car reads them back.
+    result = _make_car(lhre, "checkout-results")
+    assert result.returncode != 0
+    identity = _identity(lhre, "checkout-results")
+    assert identity["status"] != "ok"
+    assert "bobsim/ has local changes or result files after the run." in identity["failures"]
+
+
+def test_make_car_refuses_a_bobsim_with_result_files_from_an_earlier_run(lhre):
+    stale = lhre / "simulation" / "bobsim" / "simulations" / "mbd" / "generated_results" / "stale.csv"
+    _write(stale, "metric,value\n")
+    _write(lhre / "simulation" / "bobsim" / "common" / "__pycache__" / "x.pyc", "")
+    result = _make_car(lhre, "ok")
+    assert result.returncode != 0
+    assert "simulations/mbd/generated_results/stale.csv" in result.stdout + result.stderr
+    assert "__pycache__" not in result.stdout + result.stderr
+    assert not _out(lhre, "ok").exists()
+    stale.unlink()
+    result = _make_car(lhre, "ok")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_make_car_rejects_a_candidate_in_a_nested_folder(lhre):
