@@ -215,10 +215,13 @@ LOCK_GRID = np.arange(18.0, 34.0, 0.1)
 
 
 def fit_model(hand, wheel, weights, lash=LASH_GRID, ratio=RATIO_GRID, lock=LOCK_GRID, h_lock=H_LOCK_DEG):
-    """The (lash, ratio, lock) on the grid with the least weighted squared error."""
+    """The (lash, ratio, lock) on the grid with the least weighted squared error. Needs 3 or more bins."""
     h = np.asarray(hand, float)
     y = np.asarray(wheel, float)
     w = np.asarray(weights, float)
+    if h.size < 3:
+        # Three numbers need three bins. With none, every grid cell scores 0 and the corner would win.
+        raise ValueError(f"fit_model needs 3 or more bins, got {h.size}")
     best = (np.inf, None)
     for la in lash:
         r = ratio[:, None, None]

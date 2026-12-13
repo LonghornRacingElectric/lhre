@@ -321,7 +321,8 @@ On all three the speed correlation was 0.997 or more, and the speed and yaw
 lags agreed within 0.27 s. The output is `out/curve.json`: the
 bins, the fit for both sides and each side, the intervals, the lag and zero
 of each clip, and with motor speed the `k` of each clip and the fit of the
-GPS point (`antenna_fit`).
+GPS point (`antenna_fit`). A side with fewer than 3 bins, for example with no
+right turns, gets `null` for its fit and its intervals.
 
 ## Run it
 

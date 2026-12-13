@@ -105,6 +105,19 @@ class CurveCliTest(unittest.TestCase):
             self.assert_true_curve(run(0.3, 0.05, "--allow-failed-sync", sync_ok=False))
         self.assertIn("warning", err.getvalue())
 
+    def test_a_side_without_bins_gets_no_fit(self):
+        # Left turns only: the right side has no bins, so it must get no fit, not the corner of the grid.
+        rng = np.random.default_rng(4)
+        hand = rng.uniform(5, 118, 4000)
+        cols = np.c_[hand, curve.model(hand, *TRUE) + rng.normal(0, 0.3, 4000), rng.normal(0, 0.05, 4000),
+                     np.full(4000, 3.0), np.arange(4000) * 0.05]
+        res = curve_cli.summarize([("a", cols)], n_boot=10)
+        self.assertIsNone(res["model"]["right"])
+        self.assertIsNone(res["model_95ci"]["right"])
+        # One side alone cannot pin the session zero well, so the left lock is only checked to 1.5 deg.
+        self.assertAlmostEqual(res["model"]["left"]["lock_deg"], TRUE[2], delta=1.5)
+        self.assertIsNotNone(res["model_95ci"]["left"])
+
     def test_needs_a_gyro_clip(self):
         with self.assertRaises(SystemExit):
             curve_cli.main(["--out", "unused"])

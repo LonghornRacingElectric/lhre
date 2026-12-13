@@ -206,8 +206,20 @@ def gps_samples(export, origin=(30.1391189, -97.6345131), half_s=0.4, max_sigma_
     return np.c_[hand[m], wheel[m], (v * v * k / curve.G)[m], v[m], t[m]]
 
 
+def fit_side(hand, wheel, weights):
+    """curve.fit_model, or None when the side has too few bins (for example, no right turns)."""
+    try:
+        return curve.fit_model(hand, wheel, weights)
+    except ValueError:
+        return None
+
+
 def boot_model(hand, wheel, blocks, weight_at, n_boot, seed=1):
-    """Percentiles (2.5, 50, 97.5) of the model parameters over a bootstrap of whole blocks."""
+    """Percentiles (2.5, 50, 97.5) of the model parameters over a bootstrap of whole blocks.
+
+    A resample without enough bins on one side gives no fit for that side. A side with no fit in any
+    resample gets None.
+    """
     rng = np.random.default_rng(seed)
     ub, inv = np.unique(blocks, return_inverse=True)
     groups = [np.flatnonzero(inv == j) for j in range(len(ub))]
@@ -216,12 +228,16 @@ def boot_model(hand, wheel, blocks, weight_at, n_boot, seed=1):
         pick = np.concatenate([groups[p] for p in rng.integers(0, len(ub), len(ub))])
         b = curve.bins(hand[pick], wheel[pick], blocks[pick], EDGES, n_boot=1)
         w = weight_at(b[:, 0])
-        out["both"].append(curve.fit_model(b[:, 0], b[:, 1], w))
+        out["both"].append(fit_side(b[:, 0], b[:, 1], w))
         for side, sel in (("left", b[:, 0] > 0), ("right", b[:, 0] < 0)):
-            out[side].append(curve.fit_model(np.abs(b[sel, 0]), np.abs(b[sel, 1]), w[sel]))
+            out[side].append(fit_side(np.abs(b[sel, 0]), np.abs(b[sel, 1]), w[sel]))
     names = ("lash_deg", "ratio", "lock_deg")
-    return {k: {n: np.percentile(np.array(v)[:, i], [2.5, 50, 97.5]).round(3).tolist() for i, n in enumerate(names)}
-            for k, v in out.items()}
+    res = {}
+    for k, v in out.items():
+        v = np.array([f for f in v if f is not None])
+        res[k] = ({n: np.percentile(v[:, i], [2.5, 50, 97.5]).round(3).tolist() for i, n in enumerate(names)}
+                  if len(v) else None)
+    return res
 
 
 def summarize(sessions, understeer=True, n_boot=0):
@@ -236,7 +252,7 @@ def summarize(sessions, understeer=True, n_boot=0):
     ci = np.maximum((b[:, 3] - b[:, 2]) / 2, 0.1)
     fits = {"both": curve.fit_model(b[:, 0], b[:, 1], 1 / ci ** 2)}
     for side, sel in (("left", b[:, 0] > 0), ("right", b[:, 0] < 0)):
-        fits[side] = curve.fit_model(np.abs(b[sel, 0]), np.abs(b[sel, 1]), 1 / ci[sel] ** 2)
+        fits[side] = fit_side(np.abs(b[sel, 0]), np.abs(b[sel, 1]), 1 / ci[sel] ** 2)
 
     def ci_of(h):
         return 1 / np.interp(h, b[:, 0], ci) ** 2
@@ -244,7 +260,8 @@ def summarize(sessions, understeer=True, n_boot=0):
     boot = boot_model(x[:, 0], wheel, blocks, ci_of, n_boot) if n_boot else None
     return {"samples": int(len(x)), "understeer_deg_per_g": f["K"] if understeer else None, "model_95ci": boot,
             "session_offsets_deg": {sessions[int(i)][0]: o for i, o in f["offsets"].items()},
-            "model": {k: dict(zip(("lash_deg", "ratio", "lock_deg"), v, strict=True)) for k, v in fits.items()},
+            "model": {k: dict(zip(("lash_deg", "ratio", "lock_deg"), v, strict=True)) if v else None
+                      for k, v in fits.items()},
             "bins": [dict(zip(("hand_deg", "wheel_deg", "ci_low", "ci_high", "n", "blocks"), r.tolist(), strict=True))
                      for r in b]}
 
@@ -319,9 +336,12 @@ def main(argv=None):
         json.dump(result, f, indent=1)
     m = result["gyro"]["model"]
     for side in ("both", "left", "right"):
-        ci = result["gyro"]["model_95ci"]
-        extra = (f" (95 %: lash {ci[side]['lash_deg'][0]}-{ci[side]['lash_deg'][2]}, ratio {ci[side]['ratio'][0]}-"
-                 f"{ci[side]['ratio'][2]}, lock {ci[side]['lock_deg'][0]}-{ci[side]['lock_deg'][2]})") if ci else ""
+        if m[side] is None:
+            print(f"{side}: too few bins for a fit")
+            continue
+        ci = (result["gyro"]["model_95ci"] or {}).get(side)
+        extra = (f" (95 %: lash {ci['lash_deg'][0]}-{ci['lash_deg'][2]}, ratio {ci['ratio'][0]}-"
+                 f"{ci['ratio'][2]}, lock {ci['lock_deg'][0]}-{ci['lock_deg'][2]})") if ci else ""
         print(f"{side}: lash {m[side]['lash_deg']:.2f} deg, ratio {m[side]['ratio']:.2f}, "
               f"lock {m[side]['lock_deg']:.1f} deg at {curve.H_LOCK_DEG} deg{extra}")
     return 0

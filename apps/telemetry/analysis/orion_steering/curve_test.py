@@ -117,6 +117,11 @@ class CurveTest(unittest.TestCase):
         y = curve.model(h, 3.0, 4.5, 23.0)
         np.testing.assert_allclose(curve.fit_model(h, y, np.ones(len(h))), (3.0, 4.5, 23.0), atol=1e-9)
 
+    def test_fit_model_needs_three_bins(self):
+        for n in (0, 2):
+            with self.assertRaises(ValueError):
+                curve.fit_model(np.linspace(20, 100, n), np.linspace(4, 20, n), np.ones(n))
+
     def test_orion_curve_by_side(self):
         self.assertAlmostEqual(float(curve.orion_wheel_angle(120.8)), curve.ORION_CURVE["left"][2], places=6)
         self.assertAlmostEqual(float(curve.orion_wheel_angle(-120.8)), -curve.ORION_CURVE["right"][2], places=6)
