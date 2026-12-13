@@ -1,11 +1,14 @@
 """Load and check an overlay video config (YAML). See examples/ and README.md."""
 
+import math
 import os
 
 import yaml
 
 PANEL_TYPES = ("strip", "map", "bars", "text", "wheel")
 SERIES_STYLES = ("line", "dots", "fill")
+# keep: the frames as the camera wrote them. undo: turn each frame back by the GoPro IORI stream (stabilize.py).
+STABILIZATION = ("keep", "undo")
 
 
 class ConfigError(ValueError):
@@ -70,10 +73,19 @@ def check(cfg, base="."):
     v.setdefault("size", [1920, 1080])
     num, _, den = str(v["fps"]).partition("/")
     v["fps_value"] = float(num) / float(den or 1)
+    if v.setdefault("stabilization", "keep") not in STABILIZATION:
+        raise ConfigError(f"video.stabilization must be one of {', '.join(STABILIZATION)}")
+    if v["stabilization"] == "undo":
+        for k in ("focal_px", "source_width"):
+            # YAML reads .inf and .nan as numbers. An infinite width gives a zero focal length.
+            if not isinstance(v.get(k), (int, float)) or not math.isfinite(v[k]) or v[k] <= 0:
+                raise ConfigError(f"video.{k} must be a finite number > 0 when video.stabilization is undo")
     ins = _need(cfg, "inputs", "config")
     ins["telemetry_csv"] = _path(base, _need(ins, "telemetry_csv", "inputs"))
     ins["gopro_npz"] = _path(base, ins.get("gopro_npz"))
     ins["sync_json"] = _path(base, ins.get("sync_json"))
+    if v["stabilization"] == "undo" and not ins.get("gopro_npz"):
+        raise ConfigError("inputs.gopro_npz is required when video.stabilization is undo")
     if ins.get("sync_json") is None and "clip_t0_logger_s" not in ins:
         raise ConfigError("inputs: give sync_json or clip_t0_logger_s")
     cfg.setdefault("clock", {"utc_offset_h": 0, "label": "UTC"})

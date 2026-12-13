@@ -16,10 +16,12 @@ py_library(
         "export.py",
         "gopro.py",
         "render.py",
+        "stabilize.py",
         "sync.py",
     ],
     data = ["examples/day93_v2.yaml"],
     imports = [".."],
+    visibility = ["//apps/telemetry:__subpackages__"],
     deps = [
         "//apps/telemetry/analysis/orion_steering:steering",
         requirement("numpy"),
@@ -50,6 +52,7 @@ py_library(
     "config_test",
     "encode_test",
     "gopro_test",
+    "stabilize_test",
     "sync_test",
 ]]
 

@@ -30,7 +30,7 @@ py() { python -I -c "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); run
 | ---- | ------- | ------ |
 | 1. Find the drive day | `py overlay_video.export days --date 2026-12-08 > days.sql`, then run it with `psql` | The day ids and their first and last packet times |
 | 2. Export the telemetry | `py overlay_video.export sql --day 93 > day93.sql`, then `psql --csv -f day93.sql > day93.csv` | One CSV row per `dynamics` sample |
-| 3. Read the GoPro metadata | `py overlay_video.gopro clips/GX010162.MP4 --out work` | `work/gopro.npz` (GPS5, GPSU, GYRO, ACCL) |
+| 3. Read the GoPro metadata | `py overlay_video.gopro clips/GX010162.MP4 --out work` | `work/gopro.npz` (GPS5, GPSU, GYRO, ACCL, CORI, IORI) |
 | 4. Sync | `py overlay_video.sync work/gopro.npz day93.csv --out work/sync.json --window 115 262` | `clip_t0_logger_s` and checks |
 | 5. Configure | `cp "$A/overlay_video/examples/day93_v2.yaml" my.yaml`, then edit it | Your config |
 | 6. Preview | `py overlay_video.render my.yaml --preview 160.9 frame.png` | One frame |
@@ -121,7 +121,9 @@ The renderer adds these channels:
 
 All keys are in the example. The main ones:
 
-- `video`: the clip, `start_s`, `duration_s`, `fps` and `size`.
+- `video`: the clip, `start_s`, `duration_s`, `fps` and `size`. Also
+  `stabilization` (`keep` or `undo`), and for `undo` the `focal_px` and
+  `source_width`, both finite and above 0. See [Car-fixed view](#car-fixed-view).
 - `inputs`: the export CSV, `gopro.npz`, and `sync_json` or
   `clip_t0_logger_s`.
 - `clock`: `utc_offset_h` and `label`. The clock shows packet time.
@@ -141,6 +143,46 @@ All keys are in the example. The main ones:
 | `bars` | Horizontal bars and number readouts | `bars` (`channel`, `range`, `format`), `readouts`, `caption` |
 | `text` | Lines from templates | `lines` (`text`, `font`, `size`). Fields: `{clock:%H:%M:%S}`, `{clock_ds}`, `{clock_label}`, `{clip_t}`, `{steer_logged}`, `{steer_zero_logged}` and any channel |
 | `wheel` | A steering wheel that turns with a channel | `channel`, `title`, `note` |
+
+## Car-fixed view
+
+`video.stabilization: undo` turns each frame back by the GoPro IORI stream.
+The car's nose then stays at one place in the frame, as in a camera with no
+stabilization. Use it to compare the video with a game camera that is fixed
+to the car, as the [replay viewer](../replay_viewer/README.md) does.
+
+GoPro writes two quaternion streams, one sample per video frame:
+
+- CORI is the camera orientation. It is the gyro, integrated from the start
+  of the clip, so it drifts. It drifted about 0.16 deg/s on 12/08/2026 while
+  the car was parked.
+- IORI is the image orientation against the camera body: the rotation that
+  HyperSmooth applied to the frame. It is the identity when the camera is
+  still.
+
+[`stabilize.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/overlay_video/stabilize.py)
+maps each pixel of the car-fixed view to the stabilized frame with a pinhole
+model. The model fits the Linear lens only. Set `focal_px` at `source_width`:
+
+```yaml
+video:
+  stabilization: undo
+  focal_px: 1550        # HERO10 Black, Linear lens, 2.7K. See below
+  source_width: 2704
+```
+
+On 12/08/2026 the metadata gave a diagonal field of view of 95.4 deg, so
+1409 px. The BeamNG roll hoop camera fit used 1550 px, 1.1 times that value,
+because HyperSmooth crops the frame. Both values gave about the same residual. With
+IORI undone, the nose moved about 2 deg RMS in 10 frames with 12 deg to
+19 deg of correction. Without it, the nose moved up to 20 deg. The parts that
+HyperSmooth cropped away come out black, up to about a quarter of the width
+in hard corners.
+
+IORI never passed 20.0 deg in the 6 min clip. A first-order low-pass of the
+camera yaw with a 0.78 s time constant and 0.5 s of look-ahead models the
+yaw correction to 5.6 deg RMS, against 12.2 deg RMS for the correction. So a
+filter only imitates HyperSmooth. Undo it with IORI where the stream exists.
 
 ## Encoding
 
@@ -177,9 +219,11 @@ the GoPro track sets the map origin.
 - **GoPro GPS lags.** GPS5 speed lagged the gyro by about 0.25 s and GPS5
   position by about 0.1 s. The sync uses the gyro for the final value for that
   reason.
-- **HyperSmooth and horizon leveling.** The camera stabilizes and levels the
-  image, so the car body moves and turns in the frame. Keep panels at the
-  edges. We did not measure the delay between a frame and its GPMF samples.
+- **HyperSmooth.** On 12/08/2026 HyperSmooth was on and horizon leveling was
+  off (`EISA` "HS EIS" and `HLVL` N in the MP4's settings). So the car body
+  moves up to 20 deg in the frame. Keep panels at the edges, or undo the
+  stabilization (see [Car-fixed view](#car-fixed-view)). We did not measure
+  the delay between a frame and its GPMF samples.
   At more than 10 moments on 12/08/2026, the driver's hands on the wheel matched the
   unwrapped angle at 30 fps. That check resolves about 0.1 s only.
 - **Channels with no data.** `brake_pressure_rall` (rear after the line
@@ -202,7 +246,12 @@ bazel test //apps/telemetry/analysis/overlay_video:all
 
 The tests are hermetic and need no video, telemetry or ffmpeg:
 
-- GPMF parsing of a tiny payload that the test builds.
+- GPMF parsing of a tiny payload that the test builds, with and without
+  CORI.
+- The map that turns a stabilized frame back by IORI, and its sign. The undo
+  through a preview and a render, with the IORI sample of each frame's time
+  and the panels drawn after the turn. A `gopro.npz` without IORI fails in
+  undo mode and renders in keep mode.
 - The GoPro metadata extraction, with stand-ins for `ffprobe` and `ffmpeg`.
 - The sync math on a synthetic drive with a known offset, a tilted camera,
   a flipped gyro (also in steady weaving) and GPS5 samples from before lock. A window outside the data

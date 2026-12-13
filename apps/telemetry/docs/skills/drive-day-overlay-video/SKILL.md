@@ -49,8 +49,10 @@ the rules.
    work/sync.json --window <t0> <t1>`. Give the clip times of the driving.
    If a check fails, narrow the window to steady driving and run it again.
    The renderer refuses a `sync.json` whose checks failed.
-8. Copy `"$A/overlay_video/examples/day93_v2.yaml"` into the work folder. Set the clip path,
-   `start_s`, `duration_s`, the title text and the panels.
+8. Copy `"$A/overlay_video/examples/day93_v2.yaml"` into the work folder.
+   Set the clip path, `start_s`, `duration_s`, the title text and the
+   panels. For a video to compare with a game camera, set
+   `video.stabilization: undo`. See "Car-fixed view" in the tool README.
 9. If the drive day is not 12/08/2026, fit the steering zero again. See
    `fit_reference` in the
    [orion_steering README](../../../analysis/orion_steering/README.md). Set
