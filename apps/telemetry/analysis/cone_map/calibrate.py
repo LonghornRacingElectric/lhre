@@ -49,14 +49,26 @@ class Params:
     focal_scale: float = 1.0
 
 
+def _mean(x, n):
+    """Moving mean over n samples (odd). A short x gets a shorter window, so the output keeps the length of x."""
+    n = min(n, len(x))
+    n -= 1 - n % 2
+    return np.convolve(x, np.ones(n) / n, "same") if n > 1 else np.asarray(x, float)
+
+
 def motion(track_t, track_e, track_n, heading_t, heading, t):
-    """Longitudinal and lateral acceleration (m/s^2) at times t, from the GPS speed and the heading rate."""
+    """Longitudinal and lateral acceleration (m/s^2) at times t, from the GPS speed and the heading rate.
+
+    A track or heading with fewer than 2 samples has no rate, and gives 0.
+    """
+    t = np.asarray(t, float)
+    if len(track_t) < 2 or len(heading_t) < 2:
+        return np.zeros_like(t), np.zeros_like(t)
     _, speed = pose.track_course(track_t, track_e, track_n)
     k = max(1, int(round(0.3 / max(np.median(np.diff(track_t)), 1e-3))))
-    sm = np.convolve(speed, np.ones(2 * k + 1) / (2 * k + 1), "same")
+    sm = _mean(speed, 2 * k + 1)
     ax = np.gradient(sm, track_t)
-    rate = np.gradient(np.asarray(heading, float), heading_t)
-    rate = np.convolve(rate, np.ones(15) / 15, "same")
+    rate = _mean(np.gradient(np.asarray(heading, float), heading_t), 15)
     return np.interp(t, track_t, ax), np.interp(t, track_t, sm) * np.interp(t, heading_t, rate)
 
 

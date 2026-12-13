@@ -18,14 +18,14 @@ Keep all videos, exports and outputs outside the repo.
 Five sessions went into the map: day 93 (morning) and days 99, 100 (two
 parts) and 101 (afternoon), about 22 laps in all. Day 99 uses the GoPro GPS.
 
-- 183 cones. 140 have high confidence (3 or more sessions saw them), 13
-  medium and 30 low (likely copies). 153 go into the fssim keys.
-- 85 large cones (0.49 m median height in the video) and 97 small ones
-  (0.32 m). 3 pointers. The video shows the 2 in the slalom clearly. The
-  third, at (-5.8, 99.3) m, needs the review page.
-- 163 boundary cones, 14 slalom cones and 6 single cones. One medium cone at
-  (1.4, -20.7) m, outside the course, comes from one pass of day 100.
-- The course changed during the day. 15 cones show in the morning session
+- 185 cones. 139 have high confidence (3 or more sessions saw them), 19
+  medium and 27 low (likely copies). 158 go into the fssim keys.
+- 86 large cones (0.49 m median height in the video) and 99 small ones
+  (0.32 m). 4 pointers. The video shows the 2 in the slalom clearly. The
+  other 2, at (-6.0, 99.3) m and (-5.9, 75.3) m, need the review page.
+- 165 boundary cones, 17 slalom cones and 3 single cones. One medium cone at
+  (1.1, -20.8) m, outside the course, comes from one pass of day 100.
+- The course changed during the day. 14 cones show in the morning session
   only, and 2 afternoon cones stand where the morning car drove.
 - The passes of one cone agree to 0.15 m median (0.26 m for 90 %) after the
   pose correction, and to 0.92 m with the GPS pose alone. The sessions agree
@@ -33,8 +33,13 @@ parts) and 101 (afternoon), about 22 laps in all. Day 99 uses the GoPro GPS.
   survey exists. It is at least the mean GPS error.
 - The first map used the GPS point at (-1.2, 0.1) m. It had 181 cones (137
   high, 16 medium, 28 low), and its passes agreed to 0.16 m after the
-  correction. The cones of this map are 0.10 m median (0.23 m for 90 %) from
+  correction. The cones of this map are 0.12 m median (0.26 m for 90 %) from
   the high-confidence cones of the first map.
+- On 12/13/2026 the detection ran again after a detector change: a small
+  part that a band splits off a cone now stays with the cone. The cones of
+  the new map are 0.15 m median from the earlier map, the size of the pass
+  agreement. Most other changes are medium and low cones, and some cones
+  about 1 m apart merged or split. The numbers above are for the new map.
 - A comparison build (out_ant) put the GPS point at the antenna by the dash,
   (-0.04, 0.17) m. It moved the cones by 0.88 m median and made the passes
   agree worse: 0.20 m after the correction and 1.05 m with the GPS pose.
@@ -76,7 +81,7 @@ overlay_video steps.
   From one start alone, a session more than about 1 m off locks onto the
   wrong cones, because the cones are 1 m to 2 m apart. `build` stops if
   fewer than a third of the session's cones match. On 12/08/2026 day 99
-  matched 153 of 348 cones and moved 0.17 m east and 0.04 m north.
+  matched 146 of 355 cones and moved 0.18 m east and 0.14 m north.
   `process` records its `--gps` in the `.det.npz`, and `build` stops when
   the session suffix does not agree.
 - Step 4 takes about 2 s of wall time for each 1 s of clip on a desktop CPU,
@@ -93,6 +98,9 @@ overlay_video steps.
    copper livery falls outside the threshold. The red lines painted on the
    lot pass it, so each blob also gets its median hue and value. The build
    leaves out blobs darker than 0.70 or redder than 7.5 deg (`paint_like`).
+   A reflective band across a far cone can split off a tip that is smaller
+   than the area limit. The detector keeps such a part only when it joins a
+   larger blob just above or below it, and then drops what is still small.
 2. **Car-fixed view.** Each blob point goes through the inverse of the IORI
    map ([Car-fixed view](../overlay_video/README.md#car-fixed-view)). A
    polygon drops the car's own parts.
@@ -111,9 +119,9 @@ overlay_video steps.
    the reference point that the LocusLock receiver reports, not the antenna
    by the dash. The code calls it the antenna (`ANTENNA_XY_M`). The first
    value, (-1.2, 0.1) m, came from the telemetry GG config. A session on the
-   GoPro GPS (`:gopro`) uses the lens position as its GPS point, and leaves
-   out GPS5 samples from before GPS lock. The focal length is 1550 px at
-   2704 px width.
+   GoPro GPS (`:gopro`) uses the lens position as its GPS point, in
+   `process` and in `build`, and leaves out GPS5 samples from before GPS
+   lock. The focal length is 1550 px at 2704 px width.
 5. **Pose.** [`pose.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/cone_map/pose.py)
    takes the GPS track of the GPS point and a heading from the GoPro gyro. A slow
    offset ties the heading to the GPS course on calm samples, so a slide does
@@ -185,19 +193,25 @@ gives each cone:
   large ones (about 0.48 m). A cone lower than 0.24 m is tipped. A standing
   cone 1.7 times wider than its size is a pointer, because a tipped cone
   lies against it. A separate tipped cone within 1 m of a standing cone
-  also makes a pointer. A cone with fewer than 3 sightings in that range
-  has no size, and the course YAML gives it the type standing.
-- A side: where the car passed it, from all laps.
+  also makes a pointer. A wide-base pointer stays one when a separate tipped
+  cone also pairs with it, so a review that rejects that tipped cone keeps it
+  a pointer. A cone with fewer than 3 sightings in that range has no size, and
+  the course YAML gives it the type standing.
+- A side: where the car passed it, from all laps. The direction of the car
+  at each pass comes from its own session's track only.
 - A role. A slalom is three or more cones in a row near the car's path that
   the car passes on alternate sides. Neighbours are 3 m to 20 m apart along
   the lap and at most 2.8 m apart across it. A boundary cone has a partner
-  across the lane, or is in a line of cones on one side. Any other cone is
-  single.
+  across the lane, or is in a line of cones on one side: its neighbour on that
+  side is 6 m or less away along the lap, whatever stands on the other side
+  between them. Any other cone is single.
 
-- A confidence. High: 3 or more sessions saw it. Low: fewer did, and a high
-  cone is within 2 m, so it is likely a copy of that cone from a pose that
-  the correction did not fix. Medium: any other cone, for example one that
-  stood on the course for one session only.
+- A confidence. High: 3 or more sessions saw it, or all of them in a build of
+  fewer than 3 sessions. Otherwise no cone could be high, and the check for
+  copies would never run. Low: fewer did, and a high cone is within 2 m, so it
+  is likely a copy of that cone from a pose that the correction did not fix.
+  Medium: any other cone, for example one that stood on the course for one
+  session only.
 
 The pointer direction is a guess from the blob's shape. Check it on the
 review page.
@@ -206,7 +220,8 @@ review page.
 
 [`review.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/cone_map/review.py)
 writes `index.html` and one picture for each cone. Each picture is a
-car-fixed frame with the cone 3.5 m to 6.5 m away. All joint cones are drawn
+car-fixed frame with the cone 3.5 m to 6.5 m away, from a session that
+`--session` gives a video for. All joint cones are drawn
 on it with that frame's pose correction, so a dot should sit on the base of
 a real cone. A white ring marks the cone of the card.
 
@@ -215,7 +230,8 @@ a real cone. A white ring marks the cone of the card.
    cones, slaloms and cones seen in few sessions or passes.
 3. Set the type, side, role and pointer of a wrong cone. Mark a dot with no
    cone under it as "not a cone". Tick "checked" on each cone you looked at.
-   The page keeps the answers in the browser, for this build only.
+   The page keeps the answers in the browser, for this build only. It also
+   keeps the answers of a `review.json` that you load.
 4. Click "Save review.json", then apply it with step 7.
 
 A rebuild renumbers the cones. So `cones.json`, the page and `review.json`
@@ -305,14 +321,22 @@ The tests are hermetic: no video, telemetry or ffmpeg. They cover the
 projection and its inverse, the GPS point for each GPS source and the split
 that a wrong GPS point gives a cone seen both ways, the GoPro track and speed
 without the samples from before GPS lock, the refusal of a failed sync, the
-video seek that keeps the first frame, the cone detector and the paint rule on drawn
-images, the nose registration, the clustering of close cones, the shape,
-side and role rules, the fit on a synthetic drive with a known pitch, yaw or
-height error, the pose correction on synthetic laps with a GPS jump, the
-alignment of a session that is 5 m off and the refusal of a weak match, the
-review answers when the type or the pointer side changes, a failed sync with
-no clip time, a clip with no sightings, the default frame step, the
-YAML and the review page, and a review applied without `review.py` or
-Pillow. `review` and `review_test` are Linux-only under Bazel, because Pillow
-does not load from Bazel's runfiles on Windows. `build --review` needs
-neither, so step 7 runs everywhere.
+video seek that keeps the first frame, the decoder stand-in (end of the clip,
+an error and an early stop), the cone detector and the paint rule on drawn
+images (also a band that splits a small cone), the nose registration, a drawn
+frame through IORI and the nose shift to the ground, `process.main` with
+stand-ins for the decoder and the detector, the parked reference and up
+direction, the measured height, width and base offset of a known cone, the
+clustering of close cones, the shape, side and role rules (also lines on both
+sides and a tangent at the end of a track), the confidence of a two-session
+build, the fit on a synthetic drive with a known pitch, yaw or height error,
+the acceleration terms and the time shift, a short track, the pose correction
+on synthetic laps with a GPS jump and with no weighted sighting, the alignment
+of a session that is 5 m off and the refusal of a weak match, the review
+answers when the type or the pointer side changes, a failed sync with no clip
+time, a clip with no sightings, the default frame step, the YAML and the
+review page (`review.main` with stand-ins, a picture only from a session with
+video, and a loaded review kept in the browser), and a review applied without
+`review.py` or Pillow. `review` and `review_test` are Linux-only under Bazel,
+because Pillow does not load from Bazel's runfiles on Windows.
+`build --review` needs neither, so step 7 runs everywhere.

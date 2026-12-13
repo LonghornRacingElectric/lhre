@@ -209,13 +209,18 @@ def stack_sightings(cols, nframes):
     return {k: np.concatenate(v) for k, v in cols.items()}
 
 
+def camera_for(up, gps, yaw_deg, focal_px):
+    """The camera of a run. Its GPS point is the one that the track uses: the car's GPS point, or the lens."""
+    return cam.Camera(up_cam=up, size=WORK_SIZE, yaw_deg=yaw_deg, focal_px=focal_px, antenna_xy=cam.antenna_xy(gps))
+
+
 def run(a):
     gp = dict(np.load(a.gopro))
     export = load_export(a.export)
     t0, yaw_sign = read_sync(a.sync, a.allow_failed_sync)
     origin = tuple(a.origin)
     up = np.asarray(a.up, float) if a.up else parked_up(gp)
-    camera = cam.Camera(up_cam=up, size=WORK_SIZE, yaw_deg=a.yaw_deg, focal_px=a.focal_px)
+    camera = camera_for(up, a.gps, a.yaw_deg, a.focal_px)
     tt, te, tn = car_track(export, t0, origin, gp if a.gps == "gopro" else None, a.gopro_lag_s)
     rate = yaw_sign * vertical_rate(gp["GYRO"], gp["ACCL"])
     heading, heading_w = pose.fused_heading(gp["GYRO_t"], rate, tt, te, tn)

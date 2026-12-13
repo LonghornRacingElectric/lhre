@@ -50,6 +50,19 @@ class DetectTest(unittest.TestCase):
         found = detect.blobs(detect.orange_mask(img))
         self.assertEqual(len(found), 2)
 
+    def test_a_band_that_leaves_a_small_tip_does_not_lose_it(self):
+        # A far cone 10 rows high: the band on rows 103 to 105 leaves a tip of 5 px, under min_area. Without the
+        # tip, the base alone is 5 rows high, too low for process.MIN_PX_H.
+        img = np.zeros((130, 200, 3), np.uint8)
+        img[:] = GREY
+        cone(img, 100, 100, 110, 3)
+        img[103:106, 90:110] = (250, 250, 250)
+        (b,) = detect.blobs(detect.orange_mask(img))
+        self.assertEqual((b.y0, b.y1), (100, 110))
+        # A small part with no large part next to it is still dropped.
+        img[20:22, 20:22] = ORANGE
+        self.assertEqual(len(detect.blobs(detect.orange_mask(img))), 1)
+
     def test_low_centroid_leans_toward_a_tipped_cone(self):
         img = np.zeros((120, 200, 3), np.uint8)
         img[:] = GREY

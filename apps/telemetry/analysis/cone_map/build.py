@@ -33,6 +33,15 @@ ASSIGN_M = 0.8
 MIN_MATCHED = 1 / 3            # of a moved session's cones. On 12/08/2026 the GoPro-GPS session matched 153 of 348
 
 
+def strong_sessions(n_sessions):
+    """How many sessions must see a cone for high confidence: 3, or all of them in a build of fewer than 3.
+
+    With 1 or 2 sessions no cone could reach 3, so no cone would be high and the copy check (low) would never
+    run. The 12/08/2026 build has 5 sessions, so it uses 3.
+    """
+    return min(3, n_sessions)
+
+
 def load_session(path, gps="car"):
     """Sightings, track, camera and raw arrays of one .det.npz. gps names the GPS that gave its track."""
     d = np.load(path)
@@ -276,7 +285,7 @@ def build(sessions, old_course, out, fit=True, do_refine=True, log=print):
                       "pass_medians": st["pass_medians"].tolist()})
     for c, conf in zip(cones, classify.confidence([c["e"] for c in cones], [c["n"] for c in cones],
                                                   [c["sessions"] for c in cones],
-                                                  strong_sessions=min(3, len(names))), strict=True):
+                                                  strong_sessions=strong_sessions(len(names))), strict=True):
         c["confidence"] = conf
     classify.pair_tipped(cones)
     for c in cones:
@@ -345,8 +354,9 @@ def write_course(cones, old, path, sessions_info):
         "a tipped cone at its base) or tipped. A pointer record stands for both cones: the tipped cone lies on its",
         "side with its tip at the standing cone's base. yaw_deg is the direction of that tip, counterclockwise from",
         "the course x axis. review: unreviewed until someone checks it on the review page.",
-        "confidence: high (3 or more sessions saw it), low (fewer did, and a high cone is within 2 m: likely a copy",
-        "of it from a bad pose) or medium. The fssim keys leave out the low cones. A reviewed cone is always in them.",
+        "confidence: high (3 or more sessions saw it, or all of them in a build of fewer than 3 sessions), low",
+        "(fewer did, and a high cone is within 2 m: likely a copy of it from a bad pose) or medium. The fssim keys",
+        "leave out the low cones. A reviewed cone is always in them.",
         "Same frame and georeference as the inferred file, so the two overlay.",
     ]
     text = course.to_yaml(recs, old["lhr_georeference"], old.get("starting_pose_front_wing", [0.0, 0.0, 0.0]),
@@ -405,7 +415,7 @@ def apply_review(cones, review):
             shown = classify.nearest_rel(c, f) if f and c.get("pointer_dir") is not None else "none"
             if rel and rel != "none" and f and rel != shown:
                 c["pointer_dir"] = classify.relative_to_world(rel, c["e"], c["n"], f["lens_e"], f["lens_n"])
-                c["pointer_source"] = "review"
+                c["pointer_source"], changed = "review", True
         elif c["shape"] != "tipped" or c.get("pointer_of") is None:
             c.pop("pointer_dir", None)
             c.pop("pointer_source", None)

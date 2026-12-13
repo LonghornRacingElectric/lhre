@@ -83,9 +83,14 @@ def pair_tipped(cones):
             ang = float(np.arctan2(s["n"] - c["n"], s["e"] - c["e"]))
             c["pointer_of"] = j
             c["pointer_dir"] = ang
-            s["shape"] = "pointer"
             s["pointer_dir"] = ang
-            s["pointer_source"] = "separate tipped cone"
+            # Only a cone that the pairing made a pointer gets this source. A review that rejects the tipped cone
+            # turns such a pointer back to standing (build.apply_review). A pointer from its wide base stays one.
+            if s["shape"] == "standing":
+                s["shape"] = "pointer"
+                s["pointer_source"] = "separate tipped cone"
+            else:
+                s["pointer_source"] = "wide base, direction from a separate tipped cone"
     return cones
 
 
@@ -96,10 +101,15 @@ def path_sides(ce, cn, path_t, path_e, path_n, max_dist=6.0, gap_s=3.0):
     if not len(near):
         return np.array([])
     groups = np.split(near, np.flatnonzero(np.diff(np.asarray(path_t)[near]) > gap_s) + 1)
+    # The path joins the tracks of several sessions, with a time gap between them. The tangent must not reach
+    # across a gap into another track.
+    ends = np.flatnonzero(np.diff(np.asarray(path_t, float)) > gap_s)
     out = []
     for g in groups:
         k = g[np.argmin(d[g])]
-        a, b = max(k - 2, 0), min(k + 2, len(path_e) - 1)
+        i = int(np.searchsorted(ends, k))
+        first, last = (ends[i - 1] + 1 if i else 0), (ends[i] if i < len(ends) else len(path_e) - 1)
+        a, b = max(k - 2, first), min(k + 2, last)
         de, dn = path_e[b] - path_e[a], path_n[b] - path_n[a]
         norm = np.hypot(de, dn)
         if norm < 1e-6:
@@ -152,9 +162,12 @@ def roles(s, side, lateral, gate_s=4.0, gate_width=(2.0, 9.0), line_gap=6.0, sla
             if i != j and side[i] * side[j] < 0 and abs(s[i] - s[j]) <= gate_s:
                 if gate_width[0] <= abs(lateral[i] - lateral[j]) <= gate_width[1]:
                     role[i] = "boundary"
-    for a, b in zip(rest[:-1], rest[1:], strict=True):
-        if side[a] == side[b] != 0 and s[b] - s[a] <= line_gap:
-            role[a] = role[b] = "boundary"
+    # Lines: neighbours on the same side. Cones on the other side between them do not break a line.
+    for sd in (1, -1):
+        line = [i for i in rest if side[i] == sd]
+        for a, b in zip(line[:-1], line[1:], strict=True):
+            if s[b] - s[a] <= line_gap:
+                role[a] = role[b] = "boundary"
     return list(role)
 
 

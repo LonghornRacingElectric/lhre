@@ -62,6 +62,34 @@ class CalibrateTest(unittest.TestCase):
                                                           "dt_s", "height_m", "focal_scale"))
         self.assertAlmostEqual(fitted.yaw_deg, -1.5, delta=0.25)
 
+    def test_acceleration_terms_and_the_time_shift(self):
+        c = cam.Camera(up_cam=UP, size=(1352, 760), lens_xyz=(-1.0, 0.0, 1.2), antenna_xy=(-1.2, 0.0))
+        u, v = np.array([300.0, 676.0, 1000.0]), np.array([500.0, 600.0, 450.0])
+        moving = {"u": u, "v": v, "ax": np.full(3, 2.0), "ay": np.full(3, -3.0), "t": np.full(3, 4.0)}
+        still = dict(moving, ax=np.zeros(3), ay=np.zeros(3))
+        # 0.2 deg per m/s^2 at 2 m/s^2 is a pitch of 0.4 deg. 0.1 deg per m/s^2 at -3 m/s^2 is a roll of -0.3 deg.
+        got = calibrate.rays(c, moving, calibrate.Params(pitch_per_mps2=0.2, roll_per_mps2=0.1))
+        want = calibrate.rays(c, still, calibrate.Params(pitch_deg=0.4, roll_deg=-0.3))
+        np.testing.assert_allclose(got, want, atol=1e-12)
+        self.assertGreater(np.abs(got - calibrate.rays(c, still, calibrate.Params())).max(), 1e-4)
+        # dt_s reads the pose dt_s later.
+        tt = np.arange(0, 10, 0.1)
+        track = (tt, 10 * tt, 0.5 * tt ** 2, tt, 0.05 * tt)
+        pe, pn, ph = calibrate.poses(moving, track, calibrate.Params(dt_s=0.15))
+        np.testing.assert_allclose([pe[0], pn[0], ph[0]], [41.5, 0.5 * 4.15 ** 2, 0.2075], atol=0.01)
+
+    def test_motion_on_a_short_track(self):
+        # A track of 2 fixes: the 0.3 s smoothing must not make the speed longer than the track.
+        ax, ay = calibrate.motion([0.0, 0.1], [0.0, 1.0], [0.0, 0.0], [0.0, 0.1], [0.0, 0.0], [0.05])
+        self.assertTrue(np.isfinite(ax).all() and np.isfinite(ay).all())
+        ax, ay = calibrate.motion([0.0], [0.0], [0.0], [0.0], [0.0], [0.0, 1.0])
+        np.testing.assert_array_equal(ax, [0.0, 0.0])
+        # A long track: 1 m/s^2 east in a straight line.
+        t = np.arange(0, 20, 0.1)
+        ax, ay = calibrate.motion(t, 0.5 * t ** 2 + 5 * t, 0 * t, t, 0 * t, [10.0])
+        self.assertAlmostEqual(float(ax[0]), 1.0, delta=0.05)
+        self.assertAlmostEqual(float(ay[0]), 0.0, delta=1e-9)
+
     def test_weights(self):
         np.testing.assert_allclose(calibrate.weights_for([1.0, 3.0, 8.0, 12.0]), [0, 1, 0.25, 0])
 

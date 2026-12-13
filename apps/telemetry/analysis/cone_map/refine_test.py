@@ -91,6 +91,13 @@ class RefineTest(unittest.TestCase):
         self.assertEqual(len(peaks(e, n, w)[0]), len(cones))
         self.assertLess(sighting_error(cones, e, n), 0.12)
 
+    def test_no_weighted_sighting_gives_no_correction(self):
+        e, n = np.array([1.0, 2.0, 3.0]), np.array([0.0, 1.0, 0.0])
+        ec, nc, x = refine.refine(e, n, e - 5, n, np.array([0.0, 1.0, 2.0]), np.zeros(3))
+        np.testing.assert_array_equal(ec, e)
+        np.testing.assert_array_equal(nc, n)
+        np.testing.assert_array_equal(x, np.zeros((3, 3)))
+
     def test_pass_count(self):
         k = np.array([0, 0, 0, 1, 1, -1, 0])
         t = np.array([0.0, 0.1, 5.0, 0.0, 9.0, 3.0, 5.1])

@@ -106,6 +106,8 @@ def refine(e, n, ae, an, t, w, min_weight=3.0, schedule=SCHEDULE, window_s=WINDO
     for radius, min_passes, sigma, min_sep in schedule:
         ec, nc = correct(e0, n0, ae, an, x)
         use = (w > 0) & np.isfinite(ec) & np.isfinite(nc)
+        if not use.any():
+            break                       # no sighting can move the fit: no correction
         ce, cn, _ = cluster.peaks(ec[use], nc[use], w[use], cell=max(0.05, sigma / 3), sigma=sigma,
                                   min_weight=min_weight, min_sep=min_sep)
         if min_passes > 1 and len(ce):

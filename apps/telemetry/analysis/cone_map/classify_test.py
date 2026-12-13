@@ -26,6 +26,23 @@ class ClassifyTest(unittest.TestCase):
         self.assertAlmostEqual(cones[1]["pointer_dir"], math.pi)        # tip points west, at the standing cone
         self.assertNotIn("pointer_of", cones[2])
 
+    def test_a_wide_base_pointer_keeps_its_source_when_a_tipped_cone_pairs_with_it(self):
+        cones = [{"e": 0.0, "n": 0.0, "shape": "pointer"}, {"e": 0.4, "n": 0.0, "shape": "tipped"}]
+        classify.pair_tipped(cones)
+        self.assertEqual(cones[0]["shape"], "pointer")
+        self.assertNotEqual(cones[0]["pointer_source"], "separate tipped cone")
+        self.assertEqual(cones[1]["pointer_of"], 0)
+
+    def test_the_tangent_stays_in_its_own_track(self):
+        # One track drives east and ends at e = 0. The next session's track starts 100 m west. The cone at (0, 1)
+        # is left of the first track, whatever comes after it in the joined path.
+        t1 = np.arange(0, 5, 0.1)
+        e1 = 2.0 * t1 - 2.0 * t1[-1]
+        alone = classify.path_sides(0.0, 1.0, t1, e1, 0 * t1)
+        joined = classify.path_sides(0.0, 1.0, np.r_[t1, t1 + 1e5], np.r_[e1, e1 - 100], np.r_[0 * t1, 0 * t1])
+        self.assertGreater(alone[0], 0)
+        np.testing.assert_allclose(joined, alone)
+
     def test_path_side(self):
         t = np.arange(0, 20, 0.1)
         e, n = 2.0 * t, 0.0 * t                                           # the car drives east, twice
@@ -61,6 +78,12 @@ class ClassifyTest(unittest.TestCase):
     def test_lines_on_one_side_are_boundaries(self):
         self.assertEqual(classify.roles([0, 4, 8, 30], [1, 1, 1, -1], [2, 2, 2, -2]),
                          ["boundary", "boundary", "boundary", "single"])
+
+    def test_lines_on_both_sides_with_cones_between_are_boundaries(self):
+        # Two lines 5 m apart along the lap, one on each side, 10 m apart across: too wide for a gate. In lap order
+        # the sides alternate, so each cone's neighbour is on the other side.
+        r = classify.roles([0, 1, 5, 6, 10, 11], [1, -1, 1, -1, 1, -1], [5, -5, 5, -5, 5, -5])
+        self.assertEqual(r, ["boundary"] * 6)
 
     def test_confidence(self):
         three = ["a", "b", "c"]

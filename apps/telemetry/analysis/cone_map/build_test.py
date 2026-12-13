@@ -9,7 +9,8 @@ from unittest import mock
 
 import numpy as np
 
-from cone_map import build, classify
+from cone_map import build, calibrate, classify
+from cone_map import camera as cam
 
 
 class ApplyReviewTest(unittest.TestCase):
@@ -116,6 +117,19 @@ class ReviewShapeTest(unittest.TestCase):
         out = build.apply_review([reviewed, tipped], {"1": {"type": "not a cone", "checked": True}})
         self.assertEqual((out[0]["shape"], out[0]["pointer_dir"]), ("pointer", 1.0))
 
+    def test_a_wide_base_pointer_stays_a_pointer_when_its_tipped_cone_is_rejected(self):
+        # The base is wide, so the cone was a pointer before any pairing. A second, separate tipped detection
+        # beside it is a copy that the reviewer rejects.
+        cones = [{"id": 0, "e": 10.0, "n": 0.0, "shape": "pointer", "side": 1, "role": "boundary", "passes": 3},
+                 {"id": 1, "e": 10.4, "n": 0.0, "shape": "tipped", "side": 1, "passes": 3}]
+        classify.pair_tipped(cones)
+        cones[1]["pointer_of"] = 0                       # ids, as build writes them
+        answer = {"0": {"type": "pointer", "side": "left", "role": "boundary", "pointer_rel": "none", "checked": True},
+                  "1": {"type": "not a cone", "checked": True}}
+        out = build.apply_review(cones, answer)
+        self.assertEqual([c["id"] for c in out], [0])
+        self.assertEqual((out[0]["shape"], out[0]["review"]), ("pointer", "confirmed"))
+
 
 class WriteCourseTest(unittest.TestCase):
     def test_a_cone_of_unknown_shape_is_written_as_standing(self):
@@ -132,6 +146,44 @@ class WriteCourseTest(unittest.TestCase):
         self.assertEqual(rec["type"], "standing")
         self.assertIsNone(rec.get("size"))
         self.assertEqual(len(data["cones_left"]), 1)
+
+
+class MeasureTest(unittest.TestCase):
+    def test_height_width_and_base_offset_of_a_known_cone(self):
+        # The car stands still, facing east. A cone 0.45 m high with a 0.30 m base stands 7 m ahead and 0.5 m left,
+        # and a tipped cone beside it moves the low centroid 0.1 m east of the base centre.
+        c = cam.Camera(up_cam=(0.0, math.cos(math.radians(21.5)), math.sin(math.radians(21.5))), size=(1352, 760),
+                       lens_xyz=(-1.0, 0.0, 1.2), antenna_xy=(-1.2, 0.0))
+        tt = np.arange(0.0, 2.0, 0.1)
+        track = (tt, 0 * tt, 0 * tt, tt, 0 * tt)
+        pose, p0 = (0.0, 0.0, 0.0), calibrate.Params()
+        le, ln = c.lens_world(pose)
+        be, bn = le + 7.0, ln + 0.5
+        across = np.array([-0.5, 7.0]) / math.hypot(0.5, 7.0)     # across the line of sight
+        pts = {"": (be, bn, 0.0), "top_": (be, bn, 0.45), "low_": (be + 0.1, bn, 0.0),
+               "left_": (be + 0.15 * across[0], bn + 0.15 * across[1], 0.0),
+               "right_": (be - 0.15 * across[0], bn - 0.15 * across[1], 0.0)}
+        sight = {"t": np.array([1.0]), "ax": np.zeros(1), "ay": np.zeros(1)}
+        for k, (e, n, z) in pts.items():
+            u, v, inside = calibrate.pixels(c, p0, pose, 0.0, 0.0, np.array([e]), np.array([n]), z)
+            self.assertTrue(inside[0], k)
+            sight[k + "u" if k else "u"], sight[k + "v" if k else "v"] = u, v
+        m = build.measure(c, sight, track, p0)
+        self.assertAlmostEqual(float(m["e"][0]), be, delta=0.01)
+        self.assertAlmostEqual(float(m["n"][0]), bn, delta=0.01)
+        self.assertAlmostEqual(float(m["height_m"][0]), 0.45, delta=0.01)
+        self.assertAlmostEqual(float(m["width_m"][0]), 0.30, delta=0.01)
+        self.assertAlmostEqual(float(m["low_de"][0]), 0.1, delta=0.01)
+        self.assertAlmostEqual(float(m["low_dn"][0]), 0.0, delta=0.01)
+
+
+class ConfidenceTest(unittest.TestCase):
+    def test_a_two_session_build_still_finds_copies(self):
+        self.assertEqual([build.strong_sessions(n) for n in (1, 2, 3, 5)], [1, 2, 3, 3])
+        # Two sessions: a cone that both saw is high, and a cone 1.5 m from it that one saw is a likely copy.
+        got = classify.confidence([0, 1.5, 20], [0, 0, 0], [["a", "b"], ["a"], ["b"]],
+                                  strong_sessions=build.strong_sessions(2))
+        self.assertEqual(got, ["high", "low", "medium"])
 
 
 class ReviewPointerTest(unittest.TestCase):
@@ -153,6 +205,7 @@ class ReviewPointerTest(unittest.TestCase):
         out = build.apply_review([pointer], answer)
         self.assertAlmostEqual(out[0]["pointer_dir"], classify.relative_to_world(other, 10.0, 0.0, 0.0, 0.0))
         self.assertEqual(out[0]["pointer_source"], "review")
+        self.assertEqual(out[0]["review"], "fixed")
 
 
 class AlignTest(unittest.TestCase):

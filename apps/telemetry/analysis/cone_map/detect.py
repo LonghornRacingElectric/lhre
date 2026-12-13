@@ -124,8 +124,6 @@ def blobs(mask, min_area=12, edge_rows=2):
         rr, a, b = row[sel], c0[sel], c1[sel]
         length = b - a + 1
         area = int(length.sum())
-        if area < min_area:
-            continue
         mid = (a + b) / 2.0
         y0, y1 = int(rr.min()), int(rr.max())
         bot, top = rr >= y1 - edge_rows + 1, rr <= y0 + edge_rows - 1
@@ -134,7 +132,17 @@ def blobs(mask, min_area=12, edge_rows=2):
                         float(np.average(mid[bot], weights=length[bot])),
                         float(np.average(mid[top], weights=length[top])),
                         float(np.average(mid[low], weights=length[low]))))
-    return merge_split(out)
+    # A band across a small cone can leave a tip under min_area. Keep a small part only where it can join a
+    # large one, merge, and then drop what is still small.
+    big = [b for b in out if b.area >= min_area]
+    small = [b for b in out if b.area < min_area and any(_touches(b, c) for c in big)]
+    return [b for b in merge_split(big + small) if b.area >= min_area]
+
+
+def _touches(a, b, gap_rows=4):
+    """True when merge_split could join a and b: one just above the other, with columns that overlap."""
+    upper, lower = (a, b) if a.y0 <= b.y0 else (b, a)
+    return 0 <= lower.y0 - upper.y1 <= gap_rows and lower.x0 <= upper.x1 and upper.x0 <= lower.x1
 
 
 def merge_split(found, gap_rows=4):

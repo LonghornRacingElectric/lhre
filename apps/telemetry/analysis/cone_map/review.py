@@ -29,11 +29,16 @@ COLORS = {"standing": (244, 114, 48), "pointer": (235, 98, 99), "tipped": (230, 
 ROLE_RING = {"boundary": (37, 125, 224), "slalom": (0, 184, 148), "single": (240, 240, 240)}
 
 
-def pick_sightings(sight, cones, names, car_sessions, near=(3.5, 6.5)):
-    """The best sighting of each cone for a picture: a car-GPS session, 3.5 m to 6.5 m away, near the image centre."""
+def pick_sightings(sight, cones, names, car_sessions, available=None, near=(3.5, 6.5)):
+    """The best sighting of each cone for a picture: a car-GPS session, 3.5 m to 6.5 m away, near the image centre.
+
+    available: the sessions that have a video for the picture. None: all of them.
+    """
     out = {}
     for c in cones:
         sel = np.flatnonzero(sight["cone"] == c["src"])
+        if available is not None:
+            sel = sel[np.array([names[s] in available for s in sight["session"][sel]], bool)]
         if not len(sel):
             continue
         rng = sight["range_m"][sel]
@@ -185,7 +190,8 @@ document.getElementById("load").onchange = async (e) => {{
   const f = e.target.files[0]; if (!f) return;
   const r = JSON.parse(await f.text());
   if (r.build_id && r.build_id !== BUILD) {{ alert(`This review.json is for build ${{r.build_id}}, not ${{BUILD}}. The cone ids differ.`); return; }}
-  apply(r.cones); count();
+  // A load changes the controls without a change event, so keep the loaded answers here too.
+  apply(r.cones); localStorage.setItem(KEY, JSON.stringify(collect())); count();
 }};
 for (const c of document.querySelectorAll("svg circle[data-id]")) c.onclick = () => document.getElementById("c" + c.dataset.id).scrollIntoView();
 document.getElementById("weak").onchange = (e) => {{
@@ -230,9 +236,9 @@ def run(a):
     sight = {"cone": sg["label"], "range_m": sg["range_m"], "session": sg["session"], "u": sg["u"], "t": sg["t"]}
     corr = sg["correction"] if "correction" in sg else np.zeros((len(sg["t"]), 3))
     car = [s for s in names if info[s]["gps"] == "car"]
-    best = pick_sightings(sight, cones, names, car)
-    os.makedirs(os.path.join(a.out, "img"), exist_ok=True)
     sources = {name: (mp4, det, gp) for name, mp4, det, gp in a.session}
+    best = pick_sightings(sight, cones, names, car, available=set(sources))
+    os.makedirs(os.path.join(a.out, "img"), exist_ok=True)
     loaded = {}
     cards = []
     for c in cones:
