@@ -11,14 +11,14 @@ import numpy as np
 
 # The sensors of the 2026-12-08 drive day, in the vehicle frame of vehicle.yml: x forward from the front axle and y to
 # the left, in m. The replay works in the ground plane, so it needs no z.
-# - "gps": the antenna of the telemetry field `dynamics.gps_precise`. Its latitude and longitude give the real path
-#   and the course in the sideslip. Which antenna that is, is still open on 2026-12-12:
-#   - The team says that the puck by the dash was the only antenna on. The CAD puts it 0.04 m behind the front axle
-#     and 0.17 m left.
-#   - A fit of the telemetry field `dynamics.gps_speed` against the motor speed at low torque puts that antenna
-#     0.56 m ahead of the rear axle (95%: -0.54 m to 0.92 m) and 0.11 m left. That is the main hoop (CAD x =
-#     -1.04 m), where Roland put an antenna on the support brace, about 0.1 m left. The replay does not use
-#     `dynamics.gps_speed`. Speed and position may come from different receivers.
+# - "gps": the point that the telemetry field `dynamics.gps_precise` reports. Its latitude and longitude give the real
+#   path and the course in the sideslip. All the car's GPS fields (`gps`, `gps_speed` and `gps_precise`) are one
+#   LocusLock solution. In every test of 2026-12-12, one of them without the motor, it behaves as a point 0.6 m to
+#   0.7 m ahead of the rear axle and about 0.1 m left. A fit of `dynamics.gps_speed` against the motor speed at low
+#   torque gives 0.56 m (95%: -0.54 m to 0.92 m) and 0.11 m left. The receiver most likely reports at its own
+#   reference point, the unit in the enclosure behind the seat, near the main hoop (CAD x = -1.04 m). The puck by
+#   the dash was the only antenna on, but the data do not behave as that point. drive_day_1208_dash_puck keeps it
+#   for comparison only.
 # - "speed": the GoPro on top of the main hoop. The speed column of the aligned table is its own GPS speed (GPMF
 #   GPS5, 2D). The camera fit gives the lens position (README, "Roll hoop and chase cameras").
 GOPRO_1208 = (-1.012, 0.035)

@@ -1019,27 +1019,30 @@ the move to the ref node. On 2026-12-08:
 
 | Sensor | Telemetry field or file | Gives | Vehicle frame x, y (m) | From the ref node, forward and left (m) |
 | --- | --- | --- | --- | --- |
-| Car GPS antenna, main hoop (`drive_day_1208_main_hoop`, the default) | `dynamics.gps_precise` latitude and longitude | The real path, and the course in the sideslip | -1.02, 0.11 | -0.10, 0.11 |
-| Car GPS antenna, dash puck (`drive_day_1208_dash_puck`) | The same | The same | -0.04, 0.17 | 0.88, 0.17 |
+| Car GPS, its reported point near the main hoop (`drive_day_1208_main_hoop`, the default) | `dynamics.gps_precise` latitude and longitude | The real path, and the course in the sideslip | -1.02, 0.11 | -0.10, 0.11 |
+| Car GPS antenna puck by the dash (`drive_day_1208_dash_puck`, for comparison only) | The same | The same | -0.04, 0.17 | 0.88, 0.17 |
 | GoPro on the main hoop | The GoPro's own GPS speed (GPMF `GPS5`, 2D) | `speed_mps` | -1.012, 0.035 | -0.092, 0.035 |
 
 The replay does not use the telemetry field `dynamics.gps_speed`. The
 gyro is the GoPro's.
 
-On 2026-12-12 it is still open which antenna gave `gps_precise` on 12/08:
+All the car's GPS fields (`gps`, `gps_speed` and `gps_precise`) are one
+LocusLock solution. On 2026-12-12 they behaved as one point in every test,
+one of them without the motor: 0.6 m to 0.7 m ahead of the rear axle and
+about 0.1 m left. That is the main hoop set, the default:
 
-- The team says that the puck by the dash was the only antenna on. The
-  CAD puts it 0.04 m behind the front axle, 0.17 m left.
 - A fit of `dynamics.gps_speed` against the motor speed at low torque
-  puts its antenna 0.56 m ahead of the rear axle (95%: -0.54 m to
-  0.92 m) and 0.11 m left. An antenna 1.50 m ahead of the rear axle
-  would make that speed read 7.5% above the motor speed in tight turns
-  at low lateral acceleration. The data show 0.4%. That is the main
-  hoop (CAD x = -1.04 m). Roland put an antenna on the main hoop support
-  brace, about 0.1 m left.
-- Speed and position may come from different receivers.
+  puts the point 0.56 m ahead of the rear axle (95%: -0.54 m to 0.92 m)
+  and 0.11 m left. A point 1.50 m ahead of the rear axle would make that
+  speed read 7.5% above the motor speed in tight turns at low lateral
+  acceleration. The data show 0.4%.
+- The puck by the dash was the only antenna on. But the receiver most
+  likely reports at its own reference point, the unit in the enclosure
+  behind the seat. The main hoop is at x = -1.04 m in the CAD.
+- `drive_day_1208_dash_puck` keeps the puck's position for comparison
+  only. The data do not behave as that point.
 
-Until it is known, prepare the windows with each set
+To score with another antenna, prepare the windows with another set
 (`prepare --sensors`), or give the path gap `--antenna forward,left`.
 The runs stay the same: only the scoring changes.
 
