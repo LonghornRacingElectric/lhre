@@ -935,6 +935,18 @@ def test_abuse_check_names_each_failure(rows, record, words):
     assert any(words in f for f in res["failures"]), res["failures"]
 
 
+def test_abuse_front_limit_follows_the_steer_stop_margin(monkeypatch):
+    from beamng.generator import build as b
+    rows = abuse_rows(steer=lambda t, w: 37.2 if w == "FL" and t > 1 else 0.0)
+    monkeypatch.setattr(b, "STEER_STOP_MARGIN_DEG", 2.0)
+    assert abuse.front_margin_deg() == 3.0
+    assert "FL turned 37.2 deg, beyond 36.6 deg" in abuse.evaluate(rows, abuse_record(), 33.6)["failures"]
+    monkeypatch.setattr(b, "STEER_STOP_MARGIN_DEG", 3.0)
+    assert not any("FL turned" in f for f in abuse.evaluate(rows, abuse_record(), 33.6)["failures"])
+    rear = abuse_rows(steer=lambda t, w: 3.5 if w == "RL" and t > 1 else 0.0)
+    assert "RL turned 3.5 deg, beyond 3.0 deg" in abuse.evaluate(rear, abuse_record(), 33.6)["failures"]
+
+
 def test_abuse_check_ignores_shake_while_the_handwheel_moves():
     rows = abuse_rows(steer=lambda t, w: 30.0 * min(max(t - 1.0, 0.0) / 0.1, 1.0) if w.startswith("F") else 0.0)
     for r in rows:

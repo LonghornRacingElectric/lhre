@@ -849,8 +849,10 @@ run that breaks the car keeps its rows.
 To judge a folder of runs, run `python -m beamng.drive.abuse <folder>`.
 It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
 
-- No front wheel turns more than the outer lock (33.6 deg) plus 3 deg,
-  and no rear wheel more than 3 deg.
+- No front wheel turns more than the outer lock (33.6 deg) plus the
+  steer stop margin plus 1 deg. The 1 deg is the give of the stop under
+  the peak kingpin moment, which a generator test holds. At a margin of
+  2.0 deg the limit is 36.6 deg. No rear wheel turns more than 3 deg.
 - No wheel shakes more than 2 deg about its 0.25 s moving mean while the
   handwheel stays within 2 deg of its own 0.25 s moving mean. A hold and
   a smooth ramp both count. A fast step does not, because the wheel
@@ -4862,9 +4864,11 @@ shook and the car slid straight on. Runs `r15_*` on BeamNG.tech on
 | 2.0 deg | 0 of 6 | 0 of 5 | 5 of 22 |
 | No stop | 0 of 6 | 0 of 2 | - |
 
-- The stop now holds from 2.0 deg past each lock. The bound test still
-  holds the peak kingpin moment inside lock + 3 deg: 2.75 deg at the
-  worse lock.
+- The stop now holds from 2.0 deg past each lock. Under the peak kingpin
+  moment it gives 0.75 deg at the worse lock. A test holds this give
+  below 1 deg. The same test keeps the wheel more than 30 deg short of
+  the angle where the tie rod lines up with the steering arm: 69.6 deg
+  on the outer side and 110.4 deg on the inner side.
 - The abuse runs used the default config. The same 5 runs pass at both
   margins. The full-lock steps at 22 m/s and the full-lock brake runs
   fail at both margins. At 2.0 deg the outer wheel turns up to 2 deg

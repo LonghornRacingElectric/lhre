@@ -1,6 +1,7 @@
 """Pass criteria for the abuse runs, from their CSV and JSON.
 
-A run passes when no road wheel turns beyond the steering lock plus 3 deg, no wheel shakes about its kingpin by
+A run passes when no front wheel turns past its lock by more than the steer stop margin plus 1 deg, no rear wheel
+turns more than 3 deg, no wheel shakes about its kingpin by
 more than 2 deg while the steering input moves smoothly, no upright turns inside out, the game logs no instability, no
 wheel lifts more than 15 mm, and the yaw rate after a power step settles in about one cycle. In the cone run the
 bodywork must touch the cone before the cone is 0.1 m inside the nose.
@@ -10,8 +11,10 @@ import json
 import math
 from pathlib import Path
 
-LOCK_MARGIN_DEG = 3.0
-REAR_LOCK_DEG = 0.0
+# A front wheel may turn past the lock as far as the steer stop lets it: the stop margin plus the 1 deg of give that
+# the generator tests allow under the peak kingpin moment. The rear wheels have no lock.
+STOP_GIVE_DEG = 1.0
+REAR_LIMIT_DEG = 3.0
 HOP_LIMIT_M = 0.015
 # Shake: the road wheel angle about its trend, checked only while the handwheel follows its own trend within 2 deg.
 # A hold and a smooth ramp both count. A fast step does not, because the wheel follows it.
@@ -35,6 +38,11 @@ def nose_reach_m():
     car = load_car()
     front = max(box["max"][0] for box in b.shell_boxes().values())
     return front - float(car.sprung.cg[0])
+
+
+def front_margin_deg():
+    from beamng.generator import build as b
+    return b.STEER_STOP_MARGIN_DEG + STOP_GIVE_DEG
 
 
 def road_wheel_lock_deg():
@@ -132,7 +140,8 @@ def wobble(t, steer, absmax, handwheel, t0):
     return worst
 
 
-def evaluate(rows, record, lock_deg):
+def evaluate(rows, record, lock_deg, margin_deg=None):
+    margin_deg = front_margin_deg() if margin_deg is None else margin_deg
     params = record.get("params", {})
     t0 = params.get("event_s", 0.5)
     rows = [r for r in rows if r.get("phase") == "maneuver"]
@@ -144,7 +153,7 @@ def evaluate(rows, record, lock_deg):
         res["pass"] = False
         return res
     for w in WHEELS:
-        limit = (lock_deg if w.startswith("F") else REAR_LOCK_DEG) + LOCK_MARGIN_DEG
+        limit = lock_deg + margin_deg if w.startswith("F") else REAR_LIMIT_DEG
         steer = [_num(r, f"steer_{w}_absmax_deg") for r in rows]
         road = [abs((_num(r, f"steer_{w}_deg") or 0.0) + (_num(r, f"hubtoe_{w}_deg") or 0.0)) for r in rows]
         peak = max([abs(x) for x in steer if x is not None] + road + [0.0])
@@ -204,22 +213,24 @@ def evaluate(rows, record, lock_deg):
     return res
 
 
-def summarize(folder, lock_deg=None):
+def summarize(folder, lock_deg=None, margin_deg=None):
     folder = Path(folder)
     lock_deg = road_wheel_lock_deg() if lock_deg is None else lock_deg
+    margin_deg = front_margin_deg() if margin_deg is None else margin_deg
     results = []
     for js in sorted(folder.glob("abuse-*.json")):
         record = json.loads(js.read_text(encoding="utf-8"))
         csv_path = js.with_suffix(".csv")
         rows = read_rows(csv_path) if csv_path.is_file() else []
-        results.append(evaluate(rows, record, lock_deg))
+        results.append(evaluate(rows, record, lock_deg, margin_deg))
     return results
 
 
-def write_summary(results, out, lock_deg):
+def write_summary(results, out, lock_deg, margin_deg=None):
+    margin_deg = front_margin_deg() if margin_deg is None else margin_deg
     lines = ["# Abuse runs", "",
-             f"Front limit {lock_deg + LOCK_MARGIN_DEG:.1f} deg (lock {lock_deg:.1f} deg plus {LOCK_MARGIN_DEG:g} deg). "
-             f"Rear limit {REAR_LOCK_DEG + LOCK_MARGIN_DEG:g} deg. Shake limit {WOBBLE_LIMIT_DEG:g} deg. "
+             f"Front limit {lock_deg + margin_deg:.1f} deg (lock {lock_deg:.1f} deg plus {margin_deg:g} deg). "
+             f"Rear limit {REAR_LIMIT_DEG:g} deg. Shake limit {WOBBLE_LIMIT_DEG:g} deg. "
              f"Wheel lift limit {HOP_LIMIT_M * 1000:g} mm.", "",
              "| Run | Pass | Front steer max (deg) | Rear steer max (deg) | Shake max (deg) | Lift max (mm) | Instability "
              "| Heading change (deg) | Failures |",
