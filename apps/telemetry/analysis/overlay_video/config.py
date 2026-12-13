@@ -45,6 +45,16 @@ def _path(base, p):
     return p if p is None or os.path.isabs(p) else os.path.normpath(os.path.join(base, p))
 
 
+def _same_file(a, b):
+    """True when two paths name one file: the same normalized path, or the same existing file (a link)."""
+    if os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b)):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False                    # one of them does not exist yet
+
+
 def check(cfg, base="."):
     """Fill defaults, resolve paths against `base`, and raise ConfigError on mistakes."""
     if not isinstance(cfg, dict):
@@ -76,6 +86,12 @@ def check(cfg, base="."):
             raise ConfigError(f"outputs.{name}: preset must be full or small")
     if "small" in outs and "full" not in outs:
         raise ConfigError("outputs: small is made from full, so give both")
+    for name, o in outs.items():
+        # A failed render deletes its master, so an output must never be the source clip.
+        if _same_file(o["path"], v["path"]):
+            raise ConfigError(f"outputs.{name}: the path is the source video {v['path']}")
+    if "small" in outs and _same_file(outs["small"]["path"], outs["full"]["path"]):
+        raise ConfigError("outputs: small and full have the same path")
     panels = _need(cfg, "panels", "config")
     if not isinstance(panels, list) or not panels:
         raise ConfigError("panels must be a non-empty list")
