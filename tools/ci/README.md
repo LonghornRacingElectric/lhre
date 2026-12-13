@@ -207,6 +207,16 @@ ruleset settings and who can queue a PR.
   commit. Coverage runs on PRs only, and nothing publishes. When
   `All checks passed` succeeds, GitHub merges the PR. The push run on
   `main` runs after that, as before.
+- **Already tested.** Each PR run uploads an artifact named
+  `tested-tree-<tree>`, with the tree of the commit it tests: the PR
+  merged into its base. If `main` did not move since that run, the merge
+  group commit has the same tree. `Changes` then finds the artifact with
+  [`tested_tree.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/tested_tree.py).
+  If that PR run passed, came from this repo and was not Dependabot's,
+  `Changes` skips every area. The queue run then takes about as long as
+  `Format`. The run summary names the PR run that it reused.
+  [ADR-041](../../docs/architecture/041-skip-repeated-queue-runs.md) records
+  why this is safe.
 - **Failures.** If the queue run fails, or reports nothing in
   120 minutes, GitHub removes the PR from the queue. The queue builds the
   PRs behind it again without it.

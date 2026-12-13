@@ -210,6 +210,9 @@ input takes one language per job.
   - The queue tests the PR on top of `main` and the PRs ahead of it.
     `ci.yml` runs on the `merge_group` event, path-gated like a PR run.
     When `All checks passed` succeeds there, GitHub squash-merges the PR.
+  - If `main` did not move since the PR's last passed run, the merge group
+    has the same files. The queue run then skips every area
+    ([ADR-041](docs/architecture/041-skip-repeated-queue-runs.md)).
   - If the queue run fails, or reports nothing in 120 minutes, GitHub
     removes the PR from the queue. Fix it, then queue it again.
   - To leave the queue, click **Remove from queue** on the PR.
