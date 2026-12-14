@@ -1,8 +1,8 @@
 # CI workflows
 
-The unified `ci.yml` checks pull requests, merge queue runs, pushes to `main`
-and `vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates
-the path-gated jobs. PR, merge queue and push checks never publish artifacts
+The unified `ci.yml` checks pull requests, merge queue runs, pushes to
+`main`, weekly and manual runs. `All checks passed` aggregates the path-gated
+jobs. PR, merge queue and push checks never publish artifacts
 ([ADR-037](architecture/037-merge-queue.md)).
 
 ## The gate

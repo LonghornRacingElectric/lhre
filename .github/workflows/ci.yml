@@ -11,7 +11,7 @@ on:
   merge_group:
     types: [checks_requested]
   push:
-    branches: [main, vms/telemetry-pdr]
+    branches: [main]
   schedule:
     - cron: "23 7 * * 1"
   workflow_dispatch:
