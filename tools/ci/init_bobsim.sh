@@ -5,8 +5,8 @@
 #   init_bobsim.sh CMD [ARG...]    run CMD with the same access to BobDyn,
 #                                  for example `make bump-bobsim REF=...`
 #
-# On 2026-12-08 GitHub hid the BobDyn organization from signed-out users, so
-# an anonymous clone of github.com/BobDyn fails. When BOBDYN_READ_TOKEN is set,
+# From 2026-12-08 GitHub hid the BobDyn organization from signed-out users for
+# some days, and an anonymous clone failed. When BOBDYN_READ_TOKEN is set,
 # git uses it for github.com/BobDyn URLs only. The settings go in environment
 # variables for this one process tree, not in a git config file, so the token
 # does not stay on the runner. When it is not set (pull requests from forks
