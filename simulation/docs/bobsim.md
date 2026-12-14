@@ -261,6 +261,20 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
+### BobSim `d486bd3` and BobLib `4f627f8`
+
+This PR moves the pin from `f2073e6` to `d486bd3` (BobSim main). BobLib
+moves from `f3d2ccb` to `4f627f8`. These commits change physics, numerics
+or model inputs for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| BobLib `5c17bc5` (#92) | Physics/numerics | Bellcrank and stabilizer-bar loops use closed-form joints. This prevents the nonlinear solver from selecting the alternate assembly and leaving the car nose-up. |
+| `a648032` (#169) | Model input/numerics | Optimization runs can override 14 more alignment, mass, CG, inertia and frame-stiffness inputs without another compile. The pin includes a tool that checks whether each override changes the model. |
+
+BobSim `d486bd3` also loads its agent rules and checks documentation
+references. The FMU exporter pin moves with BobSim's nested BobLib pin.
+
 ### BobSim `f2073e6`
 
 This PR moves the pin from `eed0aba` to `f2073e6`, the merge of
