@@ -1028,11 +1028,9 @@ jobs:
   # The server stack's integration tests need Kafka, Postgres and MQTT next
   # to them, which the remote executors cannot provide, so they are tagged
   # `manual` + `local` and run here against Docker Compose. Telemetry's
-  # build and unit tests run in the Bazel jobs. The services need the
-  # POSTGRES_USER, POSTGRES_PASSWORD, ELECTRIC_PWD, GRAFANA_PWD and
-  # ANALYSIS_PWD repo secrets. The init scripts create databases, not
-  # roles, so POSTGRES_USER must be "electric" and ELECTRIC_PWD must equal
-  # POSTGRES_PASSWORD.
+  # build and unit tests run in the Bazel jobs. The stack lives only as long
+  # as the job, so the job makes its own database passwords and reads no
+  # database secret. Fork and Dependabot PRs run the same tests.
   # Telemetry and Telemetry stack tests run side by side. One job ran all of
   # it in series in about 11 min, the slowest job in most PR runs.
   telemetry:
@@ -1042,8 +1040,6 @@ jobs:
     runs-on: ubuntu-latest
     # About 6 min with BuildBuddy. A fork PR builds everything locally.
     timeout-minutes: 45
-    env:
-      HAVE_SECRETS: ${{ secrets.POSTGRES_USER != '' && secrets.POSTGRES_PASSWORD != '' && secrets.ELECTRIC_PWD != '' && secrets.GRAFANA_PWD != '' && secrets.ANALYSIS_PWD != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1086,30 +1082,20 @@ jobs:
           bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
 
-      # Fork PRs and Dependabot cannot receive repository secrets.
-      # Missing secrets fail runs from trusted sources. A queue run is one:
-      # its merge group branch is in this repo, so FORK is empty there.
-      - name: Check that the integration tests can run
-        if: env.HAVE_SECRETS != 'true'
-        env:
-          FORK: ${{ github.event.pull_request.head.repo.fork }}
-          ACTOR: ${{ github.actor }}
+      # The init scripts create databases, not roles, so POSTGRES_USER must be
+      # "electric" and ELECTRIC_PWD must equal POSTGRES_PASSWORD.
+      - name: Make the stack's passwords
         run: |
-          if [ "$FORK" = true ] || [ "$ACTOR" = "dependabot[bot]" ]; then
-            echo "::warning::This run has no repository secrets. Tests that require secrets are skipped. Secret-free telemetry checks completed."
-            exit 0
-          fi
-          echo "::error::Missing telemetry secrets: POSTGRES_USER, POSTGRES_PASSWORD, ELECTRIC_PWD, GRAFANA_PWD, ANALYSIS_PWD. Configure them in repository Actions secrets."
-          exit 1
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          {
+            echo "POSTGRES_USER=electric"
+            echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
+            echo "ELECTRIC_PWD=$POSTGRES_PASSWORD"
+            echo "GRAFANA_PWD=$(openssl rand -hex 32)"
+            echo "ANALYSIS_PWD=$(openssl rand -hex 32)"
+          } >> "$GITHUB_ENV"
 
       - name: Start services
-        if: env.HAVE_SECRETS == 'true'
-        env:
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          ELECTRIC_PWD: ${{ secrets.ELECTRIC_PWD }}
-          GRAFANA_PWD: ${{ secrets.GRAFANA_PWD }}
-          ANALYSIS_PWD: ${{ secrets.ANALYSIS_PWD }}
         run: |
           docker network create telemetry_network || true
           docker volume create grafana_storage || true
@@ -1133,20 +1119,13 @@ jobs:
 
       # `local`-tagged tests run on this runner, not on the remote executors.
       - name: Integration tests
-        if: env.HAVE_SECRETS == 'true'
-        env:
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          ELECTRIC_PWD: ${{ secrets.ELECTRIC_PWD }}
-          GRAFANA_PWD: ${{ secrets.GRAFANA_PWD }}
-          ANALYSIS_PWD: ${{ secrets.ANALYSIS_PWD }}
         run: |
           bazel test //apps/telemetry:integration_tests --test_output=errors \
             --test_env=POSTGRES_USER --test_env=POSTGRES_PASSWORD \
             --test_env=ELECTRIC_PWD --test_env=GRAFANA_PWD --test_env=ANALYSIS_PWD
 
       - name: Stop services
-        if: always() && env.HAVE_SECRETS == 'true'
+        if: always()
         env:
           ARTEMIS_DB_INIT_SQL: ${{ github.workspace }}/bazel-bin/lib/codegen/telemetry/artemis_db_init.sql
         run: |
@@ -1155,9 +1134,8 @@ jobs:
           docker network rm telemetry_network || true
           rm -f .env
 
-  # The Docker tests that need no repository secrets, so fork and Dependabot
-  # PRs run them too. Each test loads the images it needs from BuildBuddy, so
-  # this job does not build all_images.
+  # The Docker tests that start their own services. Each test loads the images
+  # it needs from BuildBuddy, so this job does not build all_images.
   telemetry-stack:
     name: Telemetry stack tests
     needs: changes

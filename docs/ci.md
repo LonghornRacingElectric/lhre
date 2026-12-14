@@ -120,6 +120,7 @@ The native BEVO and gateway checks each use a fresh stack. The other Docker
 tests run sequentially. Each selected run executes the service-backed tests.
 Authenticated GHCR downloads and release publication remain manual.
 
-The additional deployment integration suite requires the configured server
-secrets. Missing secrets fail trusted runs. Forks and Dependabot skip only
-that suite after the secret-free checks complete.
+The Telemetry job also runs the deployment integration suite against a
+Docker Compose stack. The job makes new database passwords for each run and
+deletes the stack at the end. So the suite reads no repository secret, and
+fork and Dependabot PRs run it too.

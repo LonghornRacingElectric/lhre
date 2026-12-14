@@ -396,6 +396,16 @@ class JobsTest(unittest.TestCase):
         self.assertTrue(root.startswith("D:/"), root)
         self.assertIn(f"tars {root};", bazel)
 
+    def test_telemetry_needs_no_database_secret(self):
+        # The stack lives only as long as the job. A stored password is one
+        # that a PR can read, and one that fork PRs do not get, so their
+        # integration tests would not run.
+        block = self.jobs["telemetry"]
+        self.assertEqual(set(re.findall(r"secrets\.(\w+)", block)), {"BUILDBUDDY_API_KEY"})
+        step = re.search(r"- name: Integration tests\n(.*?)(?=\n\n|\Z)", block, re.DOTALL).group(1)
+        self.assertIn("//apps/telemetry:integration_tests", step)
+        self.assertNotIn("if:", step)
+
     def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
         (whole,) = colcon_tests(self.jobs["autonomy"])
         self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})
