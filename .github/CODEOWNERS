@@ -43,11 +43,20 @@
 # AGENTS.md is not on this list. It changes often for reasons that are not CI,
 # and docs/testing.md holds the full testing contract.
 /.github/CODEOWNERS                         @LonghornRacingElectric/ci-owners
+/.github/dependabot.yml                     @LonghornRacingElectric/ci-owners
 /.github/workflows/                         @LonghornRacingElectric/ci-owners
 /.bazelrc                                   @LonghornRacingElectric/ci-owners
 /.coderabbit.yaml                           @LonghornRacingElectric/ci-owners
 /ruff.toml                                  @LonghornRacingElectric/ci-owners
 /tools/lint/                                @LonghornRacingElectric/ci-owners
 /tools/coverage/                            @LonghornRacingElectric/ci-owners
+/tools/ci/                                  @LonghornRacingElectric/ci-owners
 /docs/testing.md                            @LonghornRacingElectric/ci-owners
 /docs/architecture/017-tests-gate-merges.md @LonghornRacingElectric/ci-owners
+
+# These files choose the code that every build and test downloads. A lock file
+# changes a few times in two months, so a review of each change costs little.
+/MODULE.bazel                               @LonghornRacingElectric/ci-owners
+/MODULE.bazel.lock                          @LonghornRacingElectric/ci-owners
+/pyproject.toml                             @LonghornRacingElectric/ci-owners
+/uv.lock                                    @LonghornRacingElectric/ci-owners
