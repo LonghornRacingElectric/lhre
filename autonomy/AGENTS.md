@@ -35,9 +35,10 @@ nothing here. Do not add `BUILD.bazel` files.
   `autonomous` GitHub team. `.github/CODEOWNERS` requests them, and the
   `main` ruleset requires the code-owner approval.
 - Title every autonomy PR `Autonomous: <summary>`. The prefix tells other
-  teams which PRs are ours. It also makes CodeRabbit skip the PR.
-  `.coderabbit.yaml` at the repo root sets this, and it also ignores
-  `autonomy/` files.
+  teams which PRs are ours.
+- CodeRabbit does not review files in `autonomy/`. `.coderabbit.yaml` at the
+  repo root sets this. It reviews the other files that an autonomy PR
+  changes.
 - Every demo script needs a ROS install. A default `run_gazebo_demo.sh`
   opens the Gazebo GUI, which needs a display. Do not run it that way in CI
   or from a headless agent. `run_demo.sh` opens no window. Headless runs use

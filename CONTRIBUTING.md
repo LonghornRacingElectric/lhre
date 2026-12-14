@@ -64,9 +64,8 @@ everywhere.
   `gh pr merge <number> --squash --admin`, which skips the queue and its
   CI run. Members of the `autonomous` team can bypass the review rule, but
   not the queue, so they cannot merge an unapproved PR.
-- CodeRabbit reviews every PR automatically, except autonomy's: PRs whose
-  title contains `Autonomous:` are skipped, and `autonomy/` files are left
-  out of every review. Its repo settings live in
+- CodeRabbit reviews every PR automatically, but no review covers a file in
+  `autonomy/`. Its repo settings live in
   [`.coderabbit.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.coderabbit.yaml);
   everything else follows the org's CodeRabbit settings.
 - Every PR, every merge queue run, every push to `main` and a weekly run use

@@ -2,14 +2,12 @@
 # CodeRabbit settings for this repo. Anything not set here falls back to the
 # org dashboard. CodeRabbit reads this file from each PR's own branch.
 reviews:
-  # The autonomy team opts out of CodeRabbit. Its PR titles start with
-  # "Autonomous:", which skips the review, and autonomy/ files are left out
-  # of every other team's reviews too.
+  # The autonomy team opts out of CodeRabbit, so no review covers a file in
+  # autonomy/. Do not skip a review by PR title: a title says nothing about
+  # what the diff changes.
   path_filters:
     - "!autonomy/**"
   auto_review:
-    ignore_title_keywords:
-      - "Autonomous:"
     # Review stacked PRs too (PRs whose base is another PR's branch), not
     # only PRs into main, so each layer of a stack gets its own review.
     base_branches:
