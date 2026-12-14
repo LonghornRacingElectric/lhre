@@ -141,6 +141,8 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
   on a different condition than Autonomy (colcon).
 - An autonomy package's `colcon test` runs in no job, or in two jobs.
 - The tests labeled `clang_tidy` run in no job, or in two jobs.
+- An action in any workflow is not pinned to a commit
+  ([why](../../docs/ci.md#action-pins)).
 
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |

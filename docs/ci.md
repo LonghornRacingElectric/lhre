@@ -44,6 +44,24 @@ log. To run the same checks on your machine, run
 
 Keep the names of the existing jobs. Rulesets and people refer to them.
 
+## Action pins
+
+Every `uses:` line in `.github/workflows/` names a full commit SHA, with its
+version in a comment. The owner of an action can move a tag to new code, and
+that code then runs with our secrets. `//tools/ci:changes_test` fails on a tag.
+
+To add an action, get the commit of its newest exact version:
+
+```bash
+gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
+```
+
+Then write the line as `uses: actions/checkout@<sha> # v7.0.1`.
+
+[`dependabot.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/dependabot.yml)
+opens one PR each month that moves all of the pins. It waits 7 days after a
+release before it uses that release.
+
 ## Autonomy CI image
 
 `autonomy-image.yml` builds the image that the autonomy jobs in `ci.yml`

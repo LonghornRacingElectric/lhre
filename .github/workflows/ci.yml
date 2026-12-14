@@ -75,7 +75,7 @@ jobs:
       # decides, and tools/ci/hil/README.md explains.
       autonomy_hil: ${{ steps.runner.outputs.autonomy_hil }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: tools/ci
 
@@ -89,7 +89,7 @@ jobs:
         id: runner-token
         if: ${{ vars.HIL_RUNNER_APP_CLIENT_ID != '' && vars.AUTONOMY_RUNNER == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         continue-on-error: true
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.HIL_RUNNER_APP_CLIENT_ID }}
           private-key: ${{ secrets.HIL_RUNNER_APP_KEY }}
@@ -122,7 +122,7 @@ jobs:
       - name: Record the tree that this PR run tests
         if: github.event_name == 'pull_request'
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-tree-${{ steps.tree.outputs.tree }}
           path: ${{ runner.temp }}/tested-tree.txt
@@ -176,7 +176,7 @@ jobs:
     name: Format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # With a BuildBuddy key, builds use the remote cache + executors and
       # stream results. Fork PRs don't get secrets, so they fall back to a
@@ -203,9 +203,9 @@ jobs:
     runs-on: ubuntu-latest
     # Every step runs even after one fails, so one run shows every finding.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
@@ -276,12 +276,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The PR's merge commit and its base, for diff-cover.
           fetch-depth: 2
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         if: matrix.os == 'Linux'
 
       # With a BuildBuddy key, builds use the remote cache (+ executors on
@@ -328,7 +328,7 @@ jobs:
       # system drive, and it is much slower to write many small files.
       - name: Cache Bazel
         if: matrix.os == 'Windows'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: "D:/_bzl"
           key: ${{ runner.os }}-bazel-${{ hashFiles('MODULE.bazel.lock', '.bazelversion', 'requirements_lock.txt') }}
@@ -439,7 +439,7 @@ jobs:
       run:
         working-directory: simulation
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
       # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
@@ -449,10 +449,10 @@ jobs:
           BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
         run: tools/ci/init_bobsim.sh
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build the image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: simulation/bobsim
           file: simulation/bobsim/Dockerfile
@@ -526,7 +526,7 @@ jobs:
       run:
         working-directory: simulation
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
       # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
@@ -540,10 +540,10 @@ jobs:
       # on every change this job runs on and so keeps the cache warm. Only
       # that job writes it, so the two don't export the same layers twice.
       # docker compose then finds lhre-simulation:local and builds nothing.
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build the image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: simulation/bobsim
           file: simulation/bobsim/Dockerfile
@@ -559,7 +559,7 @@ jobs:
 
       - name: Upload the run record
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: four-post-${{ github.run_id }}
           if-no-files-found: warn
@@ -617,7 +617,7 @@ jobs:
       # sanitizer runtime from starting. Here that has to fail instead.
       LHR_REQUIRE_SANITIZERS: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize dynamics dependency
         env:
@@ -716,7 +716,7 @@ jobs:
       # sanitize.sh fails instead of warning when the runtime can't start.
       LHR_REQUIRE_SANITIZERS: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # As in the autonomy job, so the tests here see the same environment.
       - name: Initialize dynamics dependency
@@ -780,7 +780,7 @@ jobs:
         shell: bash
         working-directory: autonomy/ros2
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # As in the autonomy job. The tests run the BobSim solver from this
       # checkout (BOBSIM_ROOT) on the canonical vehicle file (BOBSIM_VEHICLE).
@@ -843,7 +843,7 @@ jobs:
         shell: bash
         working-directory: autonomy/ros2
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # As in the autonomy job.
       - name: Install dependencies
@@ -892,7 +892,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.bevo != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -926,9 +926,9 @@ jobs:
       run:
         working-directory: apps/BEVO/dashd/frontend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -954,9 +954,9 @@ jobs:
       run:
         working-directory: apps/telemetry/analysis/database/viewer_tool
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -1000,8 +1000,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.runner != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Test dashboard API
@@ -1013,9 +1013,9 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs != 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: astral-sh/setup-uv@v9.0.0
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
 
       - name: Build site
         run: uv run --group docs mkdocs build --strict
@@ -1045,7 +1045,7 @@ jobs:
     env:
       HAVE_SECRETS: ${{ secrets.POSTGRES_USER != '' && secrets.POSTGRES_PASSWORD != '' && secrets.ELECTRIC_PWD != '' && secrets.GRAFANA_PWD != '' && secrets.ANALYSIS_PWD != '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -1165,7 +1165,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure BuildBuddy
         env:
@@ -1232,7 +1232,7 @@ jobs:
       DOCKER_CONFIG: ${{ github.workspace }}/.bevo-ghcr-auth
       DEPLOY_BRANCH: ${{ vars.TELEMETRY_DEPLOY_BRANCH || 'main' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure BuildBuddy
         env:
@@ -1299,7 +1299,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/workflows
 
