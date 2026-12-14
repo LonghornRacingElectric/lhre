@@ -64,6 +64,7 @@ printed HTTPS hostname with `/profile.json` appended. The sibling
 `/schema_descriptor.pb` must also be reachable. Serve requires Tailnet HTTPS
 enabled. Access rules must permit BEVO → server on **8443** and **1883**.
 The query gateway stays on loopback; clients run on the server. No Funnel is used.
+Keep Funnel off for port 8443: it would open the schema authority to the public internet.
 
 ## BEVO preparation and startup
 
