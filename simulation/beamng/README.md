@@ -5,6 +5,9 @@ Phase 1 is a car that drives in BeamNG.drive. Later phases add BeamNG.tech
 camera and LiDAR sensors. The target is an 80% copy of the car: the same
 mass, geometry, wheel rates, tires and power, with simple aero.
 
+For what the model matches on the real car and what it does not, read
+[How close the model is to Orion](fidelity.md).
+
 ## Licence
 
 This folder is GPL-3.0. The text is in [LICENSE](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/beamng/LICENSE).
