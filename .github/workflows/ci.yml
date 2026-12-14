@@ -1257,6 +1257,15 @@ jobs:
               output.write("The server catalog selects this release only against the actual deployed Artemis contracts.\n")
           PY
 
+      # The updater on the car refuses a release without this signature. This
+      # runs before the server contracts, so no server offers an unsigned one.
+      - name: Sign the core release
+        env:
+          BEVO_RELEASE_SIGNING_KEY: ${{ secrets.BEVO_RELEASE_SIGNING_KEY }}
+          BEVO_REGISTRY_USER: ${{ github.actor }}
+          BEVO_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -m apps.BEVO.updater.sign_release --image bazel-bin/apps/BEVO/pi_core_image
+
       - name: Publish matching generated server contracts
         run: |
           bazel run --define "TELEMETRY_REVISION=$GITHUB_SHA" --define "TELEMETRY_BRANCH=$GITHUB_REF_NAME" \

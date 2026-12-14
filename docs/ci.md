@@ -73,8 +73,8 @@ and it gates no merge. A PR moves the digest that `ci.yml` pins
 ## Deployment releases
 
 Publication requires an explicit **Run workflow → publish** selection. After
-verification, that manual run publishes the Bazel-built ARM64 BEVO core and a
-matching server contract bundle. Generated artifacts come from the tested revision, including
+verification, that manual run publishes the Bazel-built ARM64 BEVO core, signs
+it, and publishes a matching server contract bundle. It fails if it cannot sign. Generated artifacts come from the tested revision, including
 executable-only fixes; publication is not conditional on a schema-hash change.
 The Telemetry job checks wire compatibility against the PR base, the merge
 group's parent commit in the merge queue, or the previous push revision.
@@ -131,7 +131,8 @@ access can push a branch whose `ci.yml` has no `environment: release`, start
 that workflow, and write to the packages with its `GITHUB_TOKEN`. Two things
 stop that:
 
-- A signature that the car checks, with the signing key as a secret of this
+- The [release signature](../apps/BEVO/updater/README.md#signed-releases) that
+  the car checks. Its key is the secret `BEVO_RELEASE_SIGNING_KEY` of this
   environment. GitHub gives that secret only to an approved run from `main`.
 - Read access for this repository on the GHCR packages `bevo-core` and
   `telemetry-release`, with a write token as a secret of this environment.

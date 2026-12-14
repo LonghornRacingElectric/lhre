@@ -330,6 +330,14 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(writers, {"publish"})
         self.assertEqual(ci_yml().count("packages: write"), 1)
 
+    def test_publish_signs_the_core_before_a_server_can_offer_it(self):
+        publish = self.jobs["publish"]
+        sign = publish.index("apps.BEVO.updater.sign_release")
+        self.assertLess(publish.index("//apps/BEVO:pi_core_push"), sign)
+        self.assertLess(sign, publish.index("//apps/telemetry/schema_registry:release_push"))
+        # Only this job gets the key, behind the release environment.
+        self.assertEqual(ci_yml().count("secrets.BEVO_RELEASE_SIGNING_KEY"), 1)
+
     def test_publish_builds_without_the_shared_cache(self):
         publish = self.jobs["publish"]
         self.assertNotIn("BUILDBUDDY", publish)
