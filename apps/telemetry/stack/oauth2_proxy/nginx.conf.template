@@ -8,10 +8,11 @@
 # GitHub's answers. The keys contain GitHub tokens, so Compose keeps this folder in memory.
 proxy_cache_path /var/cache/nginx/github keys_zone=github:1m max_size=16m;
 
-map $uri $tool {
-    default            127.0.0.1:3001;  # the viewer
-    /mqtt              127.0.0.1:8080;  # the MQTT WebSocket
-    ~^/grafana(/|$)    127.0.0.1:3000;  # Grafana
+map $role:$uri $tool {
+    default                   127.0.0.1:3001;  # the viewer
+    Admin:/mqtt               127.0.0.1:8080;  # the MQTT WebSocket that can send to the car's dash
+    Viewer:/mqtt              127.0.0.1:8081;  # the MQTT WebSocket that can only watch it
+    ~^\w+:/grafana(/|$)       127.0.0.1:3000;  # Grafana
 }
 
 # Only the viewer gets the shared secret. Grafana can send the headers of a

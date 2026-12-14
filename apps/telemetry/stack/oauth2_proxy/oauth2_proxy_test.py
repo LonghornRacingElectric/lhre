@@ -189,7 +189,7 @@ class SignInTest(unittest.TestCase):
         cls.tls.load_cert_chain(*cls.certificate)
         cls.tls.num_tickets = 0  # Show the certificate on each connection.
 
-        cls.viewer, cls.mqtt = tool("viewer"), tool("mqtt")
+        cls.viewer, cls.dash_send, cls.dash_watch = tool("viewer"), tool("dash_send"), tool("dash_watch")
         cls.address = f"127.0.0.1:{free_port()}"
         cls.url = f"http://{cls.address}"
         grafana_port = free_port()
@@ -198,7 +198,8 @@ class SignInTest(unittest.TestCase):
             "https://telemetry.lhre.org": cls.url,
             "127.0.0.1:4181": f"127.0.0.1:{free_port()}",
             "127.0.0.1:3001": f"127.0.0.1:{serve(cls.viewer)}",
-            "127.0.0.1:8080": f"127.0.0.1:{serve(cls.mqtt)}",
+            "127.0.0.1:8080": f"127.0.0.1:{serve(cls.dash_send)}",
+            "127.0.0.1:8081": f"127.0.0.1:{serve(cls.dash_watch)}",
             "127.0.0.1:3000": f"127.0.0.1:{grafana_port}",
             "https://api.github.com": f"https://127.0.0.1:{serve(GitHub, cls.tls)}",
             "404 1m;": "404 1s;",  # See ANSWER_TIME.
@@ -302,7 +303,8 @@ class SignInTest(unittest.TestCase):
         return connection.getresponse().status
 
     def test_nothing_passes_without_sign_in(self):
-        before = [len(each.requests) for each in (self.viewer, self.mqtt)]
+        tools = (self.viewer, self.dash_send, self.dash_watch)
+        before = [len(each.requests) for each in tools]
         forged = {
             "Authorization": "Basic " + base64.b64encode(b"lead:proxy-secret").decode(),
             "X-Forwarded-User": "lead",
@@ -316,7 +318,7 @@ class SignInTest(unittest.TestCase):
             for path in ("/", "/telem_logo.png", "/grafana/", "/mqtt/", "/_github/team"):
                 self.assertEqual(self.get(path, headers=headers)[0], 403, path)
         self.assertEqual(self.upgrade("/mqtt"), 401)
-        self.assertEqual([len(each.requests) for each in (self.viewer, self.mqtt)], before)
+        self.assertEqual([len(each.requests) for each in tools], before)
 
     def test_a_person_outside_the_organization_is_refused(self):
         browser, status = self.sign_in("stranger")
@@ -324,10 +326,12 @@ class SignInTest(unittest.TestCase):
         self.assertEqual(self.get("/api/me", browser)[0], 401)
 
     def test_each_path_reaches_its_tool(self):
-        for person in ("driver", "lead"):
+        for person, mqtt in {"driver": "dash_watch", "lead": "dash_send"}.items():
             browser, status = self.sign_in(person)
             self.assertEqual(status, 200)
-            for path, name in {"/": "viewer", "/api/me?a=/mqtt": "viewer", "/grafana-notes": "viewer", "/mqtt": "mqtt"}.items():
+            paths = {"/": "viewer", "/api/me?a=/mqtt": "viewer", "/grafana-notes": "viewer"}
+            paths |= dict.fromkeys(("/mqtt", "/MQTT", "//mqtt", "/%6dqtt", "/a/../mqtt", "/mqtt?role=Admin"), mqtt)
+            for path, name in paths.items():
                 self.assertEqual(json.loads(self.get(path, browser)[1])["tool"], name, path)
             for path in ("/grafana", "/grafana/"):
                 self.assertIn(b"<title>Grafana</title>", self.get(path, browser)[1])
@@ -363,6 +367,9 @@ class SignInTest(unittest.TestCase):
             PEOPLE["mover"] = teams
             wait_for(lambda role=role: self.role(browser) == [role], 5)
             self.assertEqual(self.grafana_role(browser), role)
+            # Only the team can send to the driver's dash.
+            mqtt = json.loads(self.get("/mqtt", browser)[1])["tool"]
+            self.assertEqual(mqtt, "dash_send" if role == "Admin" else "dash_watch")
 
     def test_a_removed_person_loses_an_open_session(self):
         for teams in ([], ["telemetry"]):

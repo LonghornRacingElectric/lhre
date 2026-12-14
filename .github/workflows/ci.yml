@@ -1193,6 +1193,7 @@ jobs:
         run: >-
           bash tools/ci/retry_fetch.sh
           bazel test //apps/telemetry/stack:oauth2_proxy_test
+          //apps/telemetry/stack/ingest:mosquitto_test
           //apps/telemetry/stack/ingest:decode_router_integration_test
           //apps/telemetry/stack/processors/events_faults:kafka_integration_test
           //apps/BEVO/updater:docker_updater_test

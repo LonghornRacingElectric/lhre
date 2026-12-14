@@ -37,6 +37,12 @@ The image packages the generated Artemis contract and descriptor under
 bridge uses matching generated Artemis bindings. Network defaults come from
 `net_configs.json`; `AWS_MQTT_IP` overrides the broker target.
 
+The broker has one port for the car and the services, and two WebSocket ports
+for browsers. `dash_send.acl` and `dash_watch.acl` give the topics that a browser
+can use. The [sign-in](../oauth2_proxy/README.md#who-gets-in) picks the port. The
+broker does not start without these two files, so mount them where you mount
+`mosquitto.conf`.
+
 The [Kafka bridge](../kafka/README.md) acknowledges successful raw publication.
 The [database writer](../processors/db_writer/README.md) owns subsequent storage.
 Database/Grafana provisioning is described in the [stack guide](../README.md).

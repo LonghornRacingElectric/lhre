@@ -31,17 +31,22 @@ asks GitHub what the person may do. We do not write our own sign-in.
    request goes through nginx to the viewer, the MQTT WebSocket or Grafana.
 2. A member of the `LonghornRacingElectric` GitHub organization can use the
    tools. A member of its `telemetry` team is an admin of the viewer and of
-   Grafana. People and levels are in GitHub, not in this repo or on the server.
+   Grafana, and can send commands to the car's dash. Other members can only watch
+   the dash. People and levels are in GitHub, not in this repo or on the server.
 3. nginx checks every request with the person's own GitHub token. It uses an
    answer for 1 minute. So a change in GitHub has effect in about 1 minute.
 4. Grafana takes the person and the role from nginx. It has no sign-in of its own
    for people who come through the proxy.
 5. The web tools listen on `127.0.0.1` only. So the proxy is the only way in
-   from another computer.
+   from another computer. Postgres, Kafka and the Kafka bridge also listen on
+   `127.0.0.1` only.
 6. The proxy sends a shared secret to the viewer with each request, and the
    viewer checks it. The viewer does not trust a request because of the address
    that it came from. A deployed viewer with no secret refuses everyone.
 7. Development mode needs no sign-in and listens on `127.0.0.1` only.
+8. The broker has two WebSocket ports: one that can send to the dash, and one
+   that can only watch it. nginx picks the port from the person's level. A
+   browser gets no broker password, and the viewer has no code for this check.
 
 ## Alternatives considered
 
@@ -73,6 +78,8 @@ asks GitHub what the person may do. We do not write our own sign-in.
   last answer from GitHub.
 - The tailnet addresses of the viewer, Grafana and the MQTT WebSocket stop
   working. Use `https://telemetry.lhre.org`, or an SSH tunnel to the server.
+- The tailnet addresses of Postgres and Kafka stop working too. A person who uses
+  them from their own computer needs an SSH tunnel.
 - Every member of the organization can open Grafana, and can send SQL to its data
   sources. So the Orion data source now uses the read-only `analysis` role. It
   used the database superuser before. Each data source that someone made by hand
@@ -83,5 +90,10 @@ asks GitHub what the person may do. We do not write our own sign-in.
   the server and containers on its Docker network can act as an administrator.
 - Services do not change. They use `localhost`, a Docker network or the
   tailnet, and none of them uses the public address.
-- The proxy does not protect the car's broker port, Postgres or Kafka on the
-  tailnet. Those need their own controls.
+- The broker refuses a command without an error, because MQTT 3.1.1 has none for
+  this. So the viewer itself must tell a person that they cannot send.
+- A signed-in browser can still use the MQTT client ID of the car or of a server
+  program. The broker then closes the connection of the real one. Mosquitto 2.0
+  has no setting that stops this for one port only.
+- The proxy does not protect the car's broker port, 1883, on the tailnet. That
+  port needs its own control.

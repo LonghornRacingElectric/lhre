@@ -14,13 +14,16 @@ gives the reasons.
 browser -> Cloudflare tunnel -> oauth2_proxy 127.0.0.1:4180
                                   `-> access_check 127.0.0.1:4181
                                         |-- /          viewer          127.0.0.1:3001
-                                        |-- /mqtt      MQTT WebSocket  127.0.0.1:8080
+                                        |-- /mqtt      MQTT WebSocket  127.0.0.1:8080 (telemetry team)
+                                        |                              127.0.0.1:8081 (other members)
                                         `-- /grafana/  Grafana         127.0.0.1:3000
 ```
 
 Everything listens on `127.0.0.1` only, so nobody can go around the sign-in
 from another computer. `host_ports_test` fails if a tool does not, or if the
-ports do not agree.
+ports do not agree. Postgres, Kafka and the Kafka bridge also listen on
+`127.0.0.1` only. The one telemetry port that other computers can reach is the
+car's broker port, 1883.
 
 ## Who gets in
 
@@ -31,10 +34,18 @@ ports do not agree.
 | Take away admin rights | Remove them from the `telemetry` team. |
 | Remove a person | Remove them from the organization. |
 
-| Level | Viewer | Grafana |
-| ----- | ------ | ------- |
-| Member of the organization | Everything but the next row | Role `Viewer` |
-| Member of the `telemetry` team | Can take control of a live session | Role `Admin` |
+| Level | Viewer | The car's dash (`/mqtt`) | Grafana |
+| ----- | ------ | ------------------------ | ------- |
+| Member of the organization | Everything but the next row | Can watch | Role `Viewer` |
+| Member of the `telemetry` team | Can take control of a live session | Can watch and send | Role `Admin` |
+
+"Send" is every command in the
+[dash contract](../../../BEVO/dashd/MQTT_CONTRACT.md): messages, laps, layouts,
+power targets and the vehicle control unit (VCU) mode. The broker holds these
+limits, not the web page. It has one WebSocket port for each level
+([`mosquitto.conf`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/stack/ingest/mosquitto.conf)),
+and `access_check` picks the port. Neither port can read or send telemetry or
+server settings.
 
 A change in GitHub has effect in about 1 minute, also for people who are signed
 in. `access_check` checks every request, and uses an answer from GitHub for
@@ -89,13 +100,17 @@ the address on its own side of the proxy:
 | On the car | The tailnet address of the broker | Tailscale |
 | On your computer | An SSH tunnel to the server | SSH, then the service's own token |
 
+For example, to use Postgres and Kafka from your computer, run
+`ssh -L 5432:127.0.0.1:5432 -L 29092:127.0.0.1:29092 <server>`. Then connect to
+`localhost:5432` and `localhost:29092`. Their tailnet addresses do not work.
+
 Do not point a service at `https://telemetry.lhre.org`. It gets the sign-in
 page or a 401, also when it sends a valid `QUERY_API_TOKEN`.
 
 ## Configure
 
 Do these steps in this order, and not during a drive. Step 7 restarts the
-broker, the database and Grafana.
+broker, Kafka, the database and Grafana.
 
 1. Ask an owner of the GitHub organization to create an OAuth app in the
    **organization's** settings, under Developer settings. An app in a personal
@@ -132,9 +147,11 @@ broker, the database and Grafana.
    directly to the viewer, Grafana or Mosquitto, on **every** hostname.
    `cloudflared` must run on the server itself. In a container without host
    networking, its `localhost` is a different one.
-7. Build the viewer and recreate the ingest project:
-   `./server_devtool.sh build viewer ingest`. The viewer now refuses a request
-   that did not come through the proxy. Grafana now uses the GitHub sign-in.
+7. Build the viewer and recreate the kafka and ingest projects:
+   `./server_devtool.sh build kafka ingest viewer`. The viewer now refuses a
+   request that did not come through the proxy. Grafana now uses the GitHub
+   sign-in. Postgres and Kafka now stop answering on the tailnet, so first tell
+   the people who use them from their own computer.
 
 Then do these checks from a shell that is not signed in. Repeat them for each
 hostname that the tunnel ever had:
@@ -148,6 +165,14 @@ curl -si --http1.1 --max-time 10 https://telemetry.lhre.org/mqtt \
 ```
 
 The first two must not return 200. The last must not return 101.
+
+Then run this from another computer on the tailnet. Only 1883 may answer:
+
+```bash
+for port in 1883 3000 3001 5432 8080 8081 9092 29092 50051; do
+  nc -zw2 <server> "$port" && echo "$port is open"
+done
+```
 
 ## Things to know
 
@@ -174,4 +199,10 @@ so it is a manual target. CI runs it in the `Telemetry stack tests` job.
 bazel test --config=local //apps/telemetry/stack:oauth2_proxy_test
 ```
 
-Run it after you change a setting or an image version.
+Run it after you change a setting or an image version. `mosquitto_test` runs the
+real broker with its settings, and checks what each WebSocket port can read and
+send:
+
+```bash
+bazel test --config=local //apps/telemetry/stack/ingest:mosquitto_test
+```

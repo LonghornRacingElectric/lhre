@@ -50,7 +50,8 @@ sh_test(
 )
 
 # logsync uses host networking. Fail if its port clashes with a port that a
-# Compose stack publishes, or if the viewer points at a different port.
+# Compose stack publishes, if the viewer points at a different port, or if a
+# port other than the car's broker port is open to other machines.
 py_test(
     name = "host_ports_test",
     srcs = ["host_ports_test.py"],

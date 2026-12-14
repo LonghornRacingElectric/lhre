@@ -104,8 +104,9 @@ class DecodeRouterIntegrationTest(unittest.TestCase):
         mosquitto = self.create("mosquitto", "lhre/telemetry-mqtt:2.0.18", None,
                                 "--publish", f"127.0.0.1:{mqtt_port}:1883")
         # -L: the runfile is a symlink, and docker cp would copy the link itself.
-        self.checked("cp", "-L", files.Rlocation("_main/apps/telemetry/stack/ingest/mosquitto.conf"),
-                     f"{mosquitto}:/mosquitto/config/mosquitto.conf")
+        for name in ("mosquitto.conf", "dash_send.acl", "dash_watch.acl"):
+            self.checked("cp", "-L", files.Rlocation(f"_main/apps/telemetry/stack/ingest/{name}"),
+                         f"{mosquitto}:/mosquitto/config/{name}")
         self.checked("start", mosquitto)
         self.wait(lambda: self.logged(mosquitto, "running"), "Mosquitto")
 

@@ -31,13 +31,17 @@ services:
     container_name: mosquitto
     restart: unless-stopped
     volumes:
-      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./dash_send.acl:/mosquitto/config/dash_send.acl:ro
+      - ./dash_watch.acl:/mosquitto/config/dash_watch.acl:ro
     networks:
       - telemetry_network
     ports:
       - "1883:1883"
-      # WebSocket for browsers. The sign-in proxy on this server is the way in (ADR-042).
+      # WebSockets for browsers. The sign-in proxy on this server is the way in
+      # (ADR-042). 8080 can send to the dash, 8081 can only watch.
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
 
   ingest:
     image: ${TELEMETRY_INGEST_IMAGE:-lhre/telemetry-ingest:dev}
@@ -99,7 +103,7 @@ services:
     networks:
       - telemetry_network
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     tmpfs:
       - /tmp
       - /run/postgresql

@@ -106,7 +106,7 @@ class DockerUpdaterTest(unittest.TestCase):
         })
         self.ready(kafka, marker="Kafka Server started")
         mqtt = self.start("mosquitto", "lhre/telemetry-mqtt:2.0.18", extra=(
-            "--mount", f"type=bind,src={ARTIFACTS['mosquitto_conf']},dst=/mosquitto/config/mosquitto.conf,readonly",
+            *(f"--volume={ARTIFACTS[name]}:/mosquitto/config/{name}:ro" for name in ("mosquitto.conf", "dash_send.acl", "dash_watch.acl")),
             "--publish", "127.0.0.1::1883",
         ))
         self.ready(mqtt, marker="running")
@@ -240,6 +240,6 @@ class DockerUpdaterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     ARTIFACTS = dict(zip(("ingest_load", "bridge_load", "kafka_load", "postgres_load", "mqtt_load", "metadata", "executables",
-                          "metadata_sql", "mosquitto_conf", "updater", "writer_load", "bundle", "storage", "pool_test"),
+                          "metadata_sql", "mosquitto.conf", "dash_send.acl", "dash_watch.acl", "updater", "writer_load", "bundle", "storage", "pool_test"),
                          (Path(argument).resolve() for argument in sys.argv[1:]), strict=True))
     unittest.main(argv=[sys.argv[0]])

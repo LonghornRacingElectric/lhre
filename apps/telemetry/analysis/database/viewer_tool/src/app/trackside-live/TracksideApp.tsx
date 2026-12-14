@@ -626,6 +626,12 @@ function App() {
   const presence = usePresence(true);
   const isMirror = presence.isMirror;
   const isAdmin = !!useUser()?.isAdmin;
+  // The broker takes dash commands from the telemetry team only (ADR-042). It
+  // drops the others without an error, so do not send them or report them as sent.
+  const canSendToDash = isAdmin && dashSignals.status === "connected";
+  const dashSendBlocked = isAdmin
+    ? "Connect to the dash first (Dash tab → Connect to dash)."
+    : "Only the telemetry team can send to the car.";
   const isMirrorRef = useRef(false);
   const lastMirrorPollRef = useRef(0);
   const liveSourceRef = useRef<EventSource | null>(null);
@@ -1019,35 +1025,35 @@ function App() {
   useEffect(() => {
     localStorage.setItem("dash-target-power", String(dashTargetPower));
     localStorage.setItem("dash-power-mode", dashPowerMode);
-    if (dashSignals.status === "connected" && effectiveTargetPowerKw != null && Number.isFinite(effectiveTargetPowerKw)) {
+    if (canSendToDash && effectiveTargetPowerKw != null && Number.isFinite(effectiveTargetPowerKw)) {
       dashSignals.publishTargetPower(Math.round(effectiveTargetPowerKw));
     }
-  }, [dashTargetPower, dashPowerMode, effectiveTargetPowerKw, dashSignals.status, dashSignals.publishTargetPower]);
+  }, [dashTargetPower, dashPowerMode, effectiveTargetPowerKw, canSendToDash, dashSignals.publishTargetPower]);
 
   // Push the live dynamic per-lap energy budget (Wh) to the dash whenever it
   // changes, so the driver sees the same Wh/lap target as trackside. Leader only.
   useEffect(() => {
-    if (isMirror || dashSignals.status !== "connected") return;
+    if (isMirror || !canSendToDash) return;
     if (dynamicLapBudgetWh != null) dashSignals.publishLapBudget(Math.round(dynamicLapBudgetWh));
-  }, [dynamicLapBudgetWh, isMirror, dashSignals.status, dashSignals.publishLapBudget]);
+  }, [dynamicLapBudgetWh, isMirror, canSendToDash, dashSignals.publishLapBudget]);
 
   // Push the per-lap strategy deltas to the car dash (leader only). Each rides the
   // dashSignals keepalive; passing null stops it (dashd nulls it after ~5 s).
   useEffect(() => {
-    if (isMirror || dashSignals.status !== "connected") return;
+    if (isMirror || !canSendToDash) return;
     dashSignals.publishLapDelta(lapDeltaS);
     dashSignals.publishEnergyDelta(energyDeltaDynWh);
     dashSignals.publishEnergyDeltaStatic(energyDeltaStaticWh);
     dashSignals.publishLapsRemaining(lapsRemainingPlan);
-  }, [lapDeltaS, energyDeltaDynWh, energyDeltaStaticWh, lapsRemainingPlan, isMirror, dashSignals.status, dashSignals.publishLapDelta, dashSignals.publishEnergyDelta, dashSignals.publishEnergyDeltaStatic, dashSignals.publishLapsRemaining]);
+  }, [lapDeltaS, energyDeltaDynWh, energyDeltaStaticWh, lapsRemainingPlan, isMirror, canSendToDash, dashSignals.publishLapDelta, dashSignals.publishEnergyDelta, dashSignals.publishEnergyDeltaStatic, dashSignals.publishLapsRemaining]);
 
   // Push the active driver-message set to the car (retained) whenever it changes
   // or the link (re)connects, so the dash holds the current quick-send palette
   // across reboots. Only the leader commands the car.
   useEffect(() => {
-    if (isMirror || dashSignals.status !== "connected") return;
+    if (isMirror || !canSendToDash) return;
     dashSignals.publishMessages(activeMessages(msgLib.lib));
-  }, [msgLib.lib, isMirror, dashSignals.status, dashSignals.publishMessages]);
+  }, [msgLib.lib, isMirror, canSendToDash, dashSignals.publishMessages]);
 
   useEffect(() => {
     localStorage.setItem("dash-auto-lap", dashAutoLap ? "1" : "0");
@@ -1065,10 +1071,10 @@ function App() {
   // and re-push on (re)connect so a freshly-booted dash picks it up.
   useEffect(() => {
     localStorage.setItem("dash-lap-card-duration-s", String(lapCardDurationS));
-    if (!isMirror && dashSignals.status === "connected") {
+    if (!isMirror && canSendToDash) {
       dashSignals.publishLapCardMs(Math.round(lapCardDurationS * 1000));
     }
-  }, [lapCardDurationS, isMirror, dashSignals.status, dashSignals.publishLapCardMs]);
+  }, [lapCardDurationS, isMirror, canSendToDash, dashSignals.publishLapCardMs]);
 
   // Keep the active session's registry record current as it runs, so the Log Sync
   // page can match a CSV's loggerd timestamp into the right session window and
@@ -1176,7 +1182,7 @@ function App() {
   //     down with NO card (lapTrigger is forward-only by design).
   // So deselecting a double-count / driver-change lap updates the driver dash too.
   useEffect(() => {
-    if (isMirror || dashSignals.status !== "connected") return;
+    if (isMirror || !canSendToDash) return;
     const n = selectedLaps.length;
     const prev = dashLastLapCountRef.current;
     if (n === prev) return;
@@ -1190,7 +1196,7 @@ function App() {
       dashCardForceRef.current = false;
       dashSignals.publishLapCount(n); // deselect: pull the dash count down, no card
     }
-  }, [selectedLaps.length, dashAutoLap, dashSignals.status, dashSignals.sendLap, dashSignals.publishLapCount, isMirror]);
+  }, [selectedLaps.length, dashAutoLap, canSendToDash, dashSignals.sendLap, dashSignals.publishLapCount, isMirror]);
 
   // Drain: re-publish the website's lap count whenever the car's mirror shows
   // fewer laps than we've logged. Catches both the dashd-restart and
@@ -1201,7 +1207,7 @@ function App() {
   // when the car is just temporarily lagged on its state frame.
   useEffect(() => {
     if (isMirror) return;
-    if (dashSignals.status !== "connected") return;
+    if (!canSendToDash) return;
     const carLapCount = dashSignals.dashState?.lapCount ?? null;
     if (carLapCount == null) return; // no mirror yet — nothing to compare against
     const websiteLapCount = selectedLaps.length;
@@ -1210,7 +1216,7 @@ function App() {
     }
   }, [
     selectedLaps.length,
-    dashSignals.status,
+    canSendToDash,
     dashSignals.dashState?.lapCount,
     dashSignals.republishLap,
     isMirror,
@@ -1999,7 +2005,7 @@ function App() {
     // re-armed session at Lap 0 instead of holding the prior high water mark —
     // symmetric with Stop Event (stopEventAndDownload). Without this, Reset
     // cleared the trackside laps but left the dash showing the old count.
-    if (dashSignals.status === "connected") dashSignals.resetLapCounter();
+    if (canSendToDash) dashSignals.resetLapCounter();
     markLiveSessionEnded();
     clearLiveSessionState();
     // The manual Start button is gone, so a reset re-arms the auto feed; the
@@ -2055,7 +2061,7 @@ function App() {
     // starts at lap 1 on both sides. Without this, dashd would still hold the
     // prior session's high water mark and silently ignore the first few
     // sendLap publishes (1 < N).
-    if (dashSignals.status === "connected") dashSignals.resetLapCounter();
+    if (canSendToDash) dashSignals.resetLapCounter();
     void startLiveData(draft.car);
   }
 
@@ -2063,7 +2069,7 @@ function App() {
   // the session leader commands the car; the dash link must be connected.
   function sendDashLayout(screenId: string, layout: LapCardLayout) {
     if (isMirrorRef.current) { setLayoutSendStatus("Read-only mirror — only the session leader can push to the car."); return; }
-    if (dashSignals.status !== "connected") { setLayoutSendStatus("Connect to the dash first (Dash tab → Connect to dash)."); return; }
+    if (!canSendToDash) { setLayoutSendStatus(dashSendBlocked); return; }
     // Route to the screen's retained topic: park → parkLayout, driving →
     // drivingLayout, else the lap card.
     const ok = screenId === "park" ? dashSignals.publishParkLayout(layout)
@@ -2078,14 +2084,14 @@ function App() {
   // other car commands.
   function sendDriverMessage(m: DashMessage) {
     if (isMirrorRef.current) { setMsgSendStatus("Read-only mirror — only the session leader can message the driver."); return; }
-    if (dashSignals.status !== "connected") { setMsgSendStatus("Connect to the dash first (Dash tab → Connect to dash)."); return; }
+    if (!canSendToDash) { setMsgSendStatus(dashSendBlocked); return; }
     const ok = dashSignals.sendMessage(m);
     setMsgSendStatus(ok ? `Sent “${m.label}” to the driver ✓${m.durationS ? ` (${m.durationS}s)` : " (until cleared)"}` : "Send failed — check the dash link.");
     window.setTimeout(() => setMsgSendStatus(""), 4000);
   }
 
   function clearDriverMessage() {
-    if (isMirrorRef.current || dashSignals.status !== "connected") return;
+    if (isMirrorRef.current || !canSendToDash) return;
     if (dashSignals.clearMessage()) {
       setMsgSendStatus("Cleared the driver's message.");
       window.setTimeout(() => setMsgSendStatus(""), 4000);
@@ -2192,7 +2198,7 @@ function App() {
     // Reset the car's lap_count too so the dash starts the next session at
     // Lap 0 instead of holding this session's high water mark. Same publish
     // as startNewSession — symmetrical with how a new session starts.
-    if (dashSignals.status === "connected") dashSignals.resetLapCounter();
+    if (canSendToDash) dashSignals.resetLapCounter();
     markLiveSessionEnded();
     clearLiveSessionState();
     setEventEnded(true);
@@ -2281,8 +2287,8 @@ function App() {
   // screen, "none" (skip), or "auto" (build one from the flag text below).
   function fireFlagDriverMessage(label: string) {
     if (isMirrorRef.current) return;
-    if (dashSignals.status !== "connected") {
-      setMsgSendStatus(`Flag "${label}" not sent to driver — dash uplink ${dashSignals.status}.`);
+    if (!canSendToDash) {
+      setMsgSendStatus(`Flag "${label}" not sent to driver. ${dashSendBlocked}`);
       window.setTimeout(() => setMsgSendStatus(""), 4000);
       return;
     }
@@ -2638,8 +2644,8 @@ function App() {
     // identical buttons look inconsistent depending on which one closed vs
     // started a lap.
     if (lapClosed) {
-      const dashOk = dashSignals.status === "connected";
-      setMsgSendStatus(`Lap ${after} logged${dashOk ? " · lap card sent to driver ✓" : ` · dash uplink ${dashSignals.status}, card not sent.`}`);
+      const dashOk = canSendToDash;
+      setMsgSendStatus(`Lap ${after} logged${dashOk ? " · lap card sent to driver ✓" : ` · card not sent. ${dashSendBlocked}`}`);
     } else if (!beforeStartMs && liveStateRef.current.lapStartMs) {
       setMsgSendStatus(`Lap timer started — next click closes lap 1.`);
     }
@@ -3570,7 +3576,7 @@ function App() {
           onClose={() => setMsgEditorOpen(false)}
           onSendTest={sendDriverMessage}
           sendStatus={msgSendStatus}
-          canSend={!isMirror && dashSignals.status === "connected"}
+          canSend={!isMirror && canSendToDash}
         />
       ) : null}
       <header className="topbar">
@@ -4027,7 +4033,7 @@ function App() {
               </div>
               {!isMirror ? (() => {
                 const msgs = activeMessages(msgLib.lib);
-                const linked = dashSignals.status === "connected";
+                const linked = canSendToDash;
                 if (!msgs.length) return null;
                 return (
                   <div className="heroMessages">
@@ -4037,7 +4043,7 @@ function App() {
                         type="button"
                         className="heroMsgBtn"
                         disabled={!linked}
-                        title={linked ? `Send “${m.text}” to the driver${m.durationS ? ` (${m.durationS}s)` : " (until cleared)"}` : "Dash not connected — can't reach the driver"}
+                        title={linked ? `Send “${m.text}” to the driver${m.durationS ? ` (${m.durationS}s)` : " (until cleared)"}` : dashSendBlocked}
                         onClick={() => sendDriverMessage(m)}
                       >
                         <span aria-hidden>{MESSAGE_ICON_GLYPH[m.icon]}</span> {m.label}
@@ -4047,7 +4053,7 @@ function App() {
                       type="button"
                       className="heroMsgBtn heroMsgClear"
                       disabled={!linked}
-                      title={linked ? "Clear the message currently showing on the driver's dash" : "Dash not connected — can't clear"}
+                      title={linked ? "Clear the message currently showing on the driver's dash" : dashSendBlocked}
                       onClick={clearDriverMessage}
                     >
                       <X size={13} /> Clear
@@ -4112,8 +4118,8 @@ function App() {
                   <button
                     type="button"
                     className="tool flagClearBtn"
-                    disabled={isMirror || dashSignals.status !== "connected"}
-                    title={isMirror ? "Read-only mirror" : dashSignals.status !== "connected" ? "Dash uplink not connected" : "Clear the message currently on the driver's dash"}
+                    disabled={isMirror || !canSendToDash}
+                    title={isMirror ? "Read-only mirror" : !canSendToDash ? dashSendBlocked : "Clear the message currently on the driver's dash"}
                     onClick={clearDriverMessage}
                   >
                     <X size={13} /> Clear
@@ -4134,7 +4140,7 @@ function App() {
               <div className="liveControlOpts">
                 <label className="checkInline" title="When on, each flag above also flashes a message on the driver's dash (needs the dash link connected).">
                   <input type="checkbox" checked={flagSendsMessage} disabled={isMirror} onChange={(e) => setFlagSendsMessage(e.target.checked)} />
-                  Show on dash{flagSendsMessage && dashSignals.status !== "connected" ? " ⚠" : ""}
+                  Show on dash{flagSendsMessage && !canSendToDash ? " ⚠" : ""}
                 </label>
                 {flagSendsMessage ? (
                   <button type="button" className="tool tinyTool" disabled={isMirror} onClick={() => setFlagScreensOpen(true)} title="Choose which dash screen each flag fires">
@@ -4490,7 +4496,7 @@ function App() {
               <Metric label="Laps Sent" value={String(dashSignals.lapsSent)} />
             </div>
             <p style={{ margin: "4px 0 10px", opacity: 0.7, fontSize: "0.85rem" }}>
-              Links to the car dash over the secure broker — one source, no setup.
+              {isAdmin ? "Links to the car dash over the secure broker — one source, no setup." : `${dashSendBlocked} You can watch its state.`}
             </p>
             <div className="gateButtons">
               {dashSignals.status === "connected" || dashSignals.status === "connecting" ? (
@@ -4562,7 +4568,7 @@ function App() {
               state) and re-broadcasts its active mode for confirmation.
             </p>
             {(() => {
-              const connected = !isMirror && dashSignals.status === "connected";
+              const connected = !isMirror && canSendToDash;
               const MODES: { v: number; label: string }[] = [
                 { v: 1, label: "Acceleration" },
                 { v: 2, label: "Skidpad" },
@@ -4599,7 +4605,7 @@ function App() {
                   {vcuModeStatus ? <span className="goodText">{vcuModeStatus}</span> : null}
                   {!connected ? (
                     <p style={{ marginTop: 6, opacity: 0.7, fontSize: "0.8rem" }}>
-                      Connect to the dash first (Dash tab → Connect to dash).
+                      {dashSendBlocked}
                     </p>
                   ) : null}
                 </>
@@ -4620,7 +4626,7 @@ function App() {
             <p style={{ margin: "8px 0 0", opacity: 0.7, fontSize: "0.82rem" }}>
               The same button as the Live tab&apos;s <strong>{liveState.lapStartMs ? "Log Lap" : "Start Lap"}</strong>:
               it logs the lap on the Live tab and fires the driver&apos;s dash lap card on the car
-              {dashSignals.status === "connected" ? "." : " (uplink connecting…)."}
+              {canSendToDash ? "." : `. Not now: ${dashSendBlocked}`}
             </p>
             <label className="checkInline" style={{ marginTop: 10 }}>
               <input type="checkbox" checked={dashAutoLap} onChange={(e) => setDashAutoLap(e.target.checked)} />
@@ -4665,7 +4671,7 @@ function App() {
               moment the driver actually shifts, and a dash reboot drops the override too.
             </p>
             {(() => {
-              const connected = !isMirror && dashSignals.status === "connected";
+              const connected = !isMirror && canSendToDash;
               const SCREENS: { id: string; label: string }[] = [
                 { id: "driving", label: "Driving" },
                 { id: "park", label: "Park / Pit" },
@@ -4707,7 +4713,7 @@ function App() {
                   </div>
                   {!connected ? (
                     <p style={{ marginTop: 6, opacity: 0.7, fontSize: "0.8rem" }}>
-                      Connect to the dash first (Dash tab → Connect to dash).
+                      {dashSendBlocked}
                     </p>
                   ) : null}
                 </>
@@ -4732,7 +4738,7 @@ function App() {
                   <div className="gateButtons" style={{ marginTop: 8 }}>
                     <button
                       className="primary"
-                      disabled={isMirror || !sfGate || dashSignals.status !== "connected"}
+                      disabled={isMirror || !sfGate || !canSendToDash}
                       onClick={() => {
                         if (!sfGate) return;
                         dashSignals.publishGate([sfGate.lat1, sfGate.lon1, sfGate.lat2, sfGate.lon2]);
@@ -4799,8 +4805,8 @@ function App() {
           <Panel title="Driver Messages" icon={<NotebookText size={18} />}>
             {(() => {
               const active = activeMessages(msgLib.lib);
-              const linkReady = !isMirror && dashSignals.status === "connected";
-              const gateTitle = isMirror ? "Read-only mirror" : dashSignals.status !== "connected" ? "Connect to the dash first" : undefined;
+              const linkReady = !isMirror && canSendToDash;
+              const gateTitle = isMirror ? "Read-only mirror" : !canSendToDash ? dashSendBlocked : undefined;
               return (
                 <>
                   <p style={{ margin: "0 0 10px", opacity: 0.7, fontSize: "0.82rem" }}>
