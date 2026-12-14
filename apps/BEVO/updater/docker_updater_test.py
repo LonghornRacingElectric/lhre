@@ -22,7 +22,9 @@ from apps.telemetry.schema_registry.bundle import FILES
 from apps.telemetry.schema_registry.prepare import prepare
 from apps.telemetry.schema_registry.server import storage_ready
 
+from apps.BEVO.updater import signature
 from apps.BEVO.updater.oci import fetch
+from apps.BEVO.updater.testing import TEST_KEY, trust_test_key
 from apps.BEVO.updater.updater import EXECUTABLES, MAX_RELEASE_BYTES, METADATA_FILES, unpack
 from apps.telemetry.schema_registry.deployment import DockerDeployment
 from apps.telemetry.schema_registry.server import create_server
@@ -188,8 +190,12 @@ class DockerUpdaterTest(unittest.TestCase):
                 for name, data in files.items():
                     (bootstrap / name).write_bytes(data)
                 (root / "current").symlink_to("releases/bootstrap")
+                manifest = files["pi_core_manifest.json"]
+                (root / "signatures").mkdir()
+                (root / "signatures" / signature.tag(manifest)).write_text(TEST_KEY.sign(manifest).hex())
+                updater = trust_test_key(ARTIFACTS["updater"], root / "updater.pyz")
                 url = f"http://127.0.0.1:{authority.server_address[1]}/profile.json"
-                command = [sys.executable, "-I", "-S", str(ARTIFACTS["updater"]), "update", "--root", str(root), "--server-url", url]
+                command = [sys.executable, "-I", "-S", str(updater), "update", "--root", str(root), "--server-url", url]
                 updated = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
                 self.assertEqual(updated.returncode, 0, updated.stderr)
                 self.assertEqual(json.loads(updated.stdout)["action"], "reconcile")

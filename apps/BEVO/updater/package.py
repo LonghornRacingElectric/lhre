@@ -33,6 +33,7 @@ def main():
     updater.add_argument("--out", type=Path, required=True)
     updater.add_argument("--source", type=Path, required=True)
     updater.add_argument("--oci", type=Path, required=True)
+    updater.add_argument("--signature", type=Path, required=True)
     updater.add_argument("--contract", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "layers":
@@ -42,6 +43,7 @@ def main():
     else:
         with zipfile.ZipFile(args.out, "w", compression=zipfile.ZIP_DEFLATED) as archive_file:
             sources = {"apps/BEVO/updater/updater.py": args.source, "apps/BEVO/updater/oci.py": args.oci,
+                       "apps/BEVO/updater/signature.py": args.signature,
                        "lib/telemetry/contract.py": args.contract}
             contents = {name: path.read_bytes() for name, path in sources.items()}
             contents["__main__.py"] = b"from apps.BEVO.updater.updater import main\nmain()\n"

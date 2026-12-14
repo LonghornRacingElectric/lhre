@@ -4,13 +4,26 @@ load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
 
 package(default_visibility = ["//apps/BEVO:__subpackages__"])
 
-exports_files(["updater.py", "oci.py", "package.py"])
+exports_files(["updater.py", "oci.py", "signature.py", "package.py"])
 
 py_library(
     name = "updater_lib",
-    srcs = ["updater.py", "oci.py"],
+    srcs = ["updater.py", "oci.py", "signature.py"],
     deps = ["//lib/telemetry:contract"],
     visibility = ["//apps/telemetry/schema_registry:__pkg__"],
+)
+
+py_library(
+    name = "sign_release_lib",
+    srcs = ["sign_release.py"],
+    deps = [":updater_lib"],
+)
+
+py_library(
+    name = "testing",
+    testonly = True,
+    srcs = ["testing.py"],
+    deps = [":updater_lib"],
 )
 
 py_library(
@@ -36,17 +49,17 @@ py_binary(
 
 run_binary(
     name = "standalone",
-    srcs = ["updater.py", "oci.py", "//lib/telemetry:contract.py"],
+    srcs = ["updater.py", "oci.py", "signature.py", "//lib/telemetry:contract.py"],
     outs = ["bevo_updater.pyz"],
     tool = ":package",
-    args = ["updater", "--out", "$@", "--source", "$(location updater.py)", "--oci", "$(location oci.py)", "--contract", "$(location //lib/telemetry:contract.py)"],
+    args = ["updater", "--out", "$@", "--source", "$(location updater.py)", "--oci", "$(location oci.py)", "--signature", "$(location signature.py)", "--contract", "$(location //lib/telemetry:contract.py)"],
     visibility = ["//visibility:public"],
 )
 
 py_test(
     name = "updater_test",
     srcs = ["updater_test.py"],
-    deps = [":updater_lib", "//lib/telemetry:testing"],
+    deps = [":sign_release_lib", ":testing", ":updater_lib", "//lib/telemetry:testing"],
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
         "//conditions:default": [],
@@ -58,7 +71,7 @@ py_test(
     srcs = ["package_test.py"],
     args = ["$(rootpath :standalone)", "$(rootpath //apps/BEVO:pi_core_metadata_layer)", "$(rootpath //apps/BEVO:pi_core_executables_layer)", "$(rootpath //apps/BEVO:pi_core_image)"],
     data = [":standalone", "//apps/BEVO:pi_core_metadata_layer", "//apps/BEVO:pi_core_executables_layer", "//apps/BEVO:pi_core_image"],
-    deps = [":updater_lib", "//lib/telemetry:contract", "//apps/telemetry/schema_registry:registry_lib"],
+    deps = [":testing", ":updater_lib", "//lib/telemetry:contract", "//apps/telemetry/schema_registry:registry_lib"],
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
         "//conditions:default": [],
@@ -104,7 +117,7 @@ py_test(
     srcs = ["docker_updater_test.py"],
     args = ["$(rootpath %s)" % label for label in _DOCKER_TEST_INPUTS],
     data = _DOCKER_TEST_INPUTS + ["//lib/codegen/telemetry:artemis_schema_contract", "//lib/codegen/telemetry:artemis_schema_descriptor", "//lib/codegen/telemetry:can_json"],
-    deps = [":updater_lib", "//apps/telemetry/schema_registry:registry_lib", "//apps/telemetry/schema_registry:catalog_lib", "//apps/telemetry/schema_registry:bundle_lib", "//apps/telemetry/schema_registry:prepare_lib", "//lib/codegen/telemetry:gen_telemetry_lib", "//apps/telemetry/stack/ingest:sensor_decode", requirement("paho-mqtt"), requirement("SQLAlchemy"), requirement("psycopg2-binary")],
+    deps = [":testing", ":updater_lib", "//apps/telemetry/schema_registry:registry_lib", "//apps/telemetry/schema_registry:catalog_lib", "//apps/telemetry/schema_registry:bundle_lib", "//apps/telemetry/schema_registry:prepare_lib", "//lib/codegen/telemetry:gen_telemetry_lib", "//apps/telemetry/stack/ingest:sensor_decode", requirement("paho-mqtt"), requirement("SQLAlchemy"), requirement("psycopg2-binary")],
     tags = ["manual", "local", "external", "docker", "integration"],
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],
