@@ -16,11 +16,13 @@ dropouts are injected.
 
 ## Server preparation
 
-Use a reviewed revision for both server images and the BEVO release. Publish
-explicitly through the existing manual workflow, then build the support bundle:
+Use a reviewed revision of `main` for both server images and the BEVO release.
+Only `main` can publish, and a reviewer must approve the run
+([CI runbook](../../../docs/ci.md#deployment-releases)). Publish, then build the
+support bundle:
 
 ```bash
-gh workflow run ci.yml --ref YOUR_REVIEWED_REF -f publish=true
+gh workflow run ci.yml --ref main -f publish=true
 bazel build --config=local //apps/BEVO:demo_bundle
 ```
 

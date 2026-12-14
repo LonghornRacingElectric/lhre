@@ -6,14 +6,12 @@ Provides helper functions for connecting to MQTT, Kafka, and PostgreSQL services
 
 Environment Loading Strategy:
 -----------------------------
-1. First check if required environment variables are already set (e.g., from CI secrets).
+1. First check if required environment variables are already set (CI sets them).
 2. If env vars are missing, attempt to load the repository-root .env file.
-3. This allows CI to work with secrets (no .env file needed) while local dev uses .env file.
 
 For GitHub CI:
-- Secrets are set as environment variables in the workflow
-- No .env file is created or committed
-- Secrets remain private
+- The workflow makes new passwords for each run and sets them as environment variables
+- It uses no repository secret
 
 For Local Development:
 - Copy the repository-root .env.example to .env

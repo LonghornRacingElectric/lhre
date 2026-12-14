@@ -178,8 +178,7 @@ not automatic fallbacks and do not make incompatible schemas compatible.
 
 ## Local regression tests
 
-Telemetry CI runs the deployed-container test before checks that require repository secrets.
-To run the same check locally, start Docker and use:
+Telemetry CI runs the deployed-container test. To run the same check locally, start Docker and use:
 
 ```bash
 bazel test --config=local //apps/BEVO/updater:docker_updater_test --test_output=errors

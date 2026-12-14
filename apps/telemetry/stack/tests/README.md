@@ -11,7 +11,7 @@ test containers and volumes on exit. Test MQTT is on 31883 and the gateway on
 
 The Telemetry CI job runs the native BEVO and gateway checks in separate stacks.
 It also runs the isolated schema-routing, fault-processing and updater Docker tests.
-These checks run before the secret-dependent tests and require no deployment credentials.
+These checks run before the integration suite and require no deployment credentials.
 Service-backed tests execute on every selected run and do not reuse cached test results.
 
 Paho replay coverage sends Artemis logger CSV rows through actual MQTT and
@@ -138,7 +138,7 @@ Eight distinct cold requests verify progress when all four database connections
 are occupied.
 An import through the shared pool writer must refresh an already-cached latest
 readout without Kafka delivery.
-CI runs this independently of the secret-dependent broader integration suite.
+CI runs this independently of the broader integration suite.
 
 ## Trackside workflow benchmark
 
