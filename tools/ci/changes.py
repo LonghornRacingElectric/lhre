@@ -63,8 +63,15 @@ def docs_only(path):
     return path.startswith(_DOCS) and not _BAZEL_FILE.match(path)
 
 
-def classify(paths, event, everything=False):
-    """Returns {area: bool}. `event` is the GitHub event name."""
+def classify(paths, event, everything=False, already_tested=False):
+    """Returns {area: bool}. `event` is the GitHub event name.
+
+    `already_tested` is for a queue run whose exact tree passed a PR run
+    (tested_tree.py). That run checked every area that this one would, on
+    the same files, so this run skips them all.
+    """
+    if already_tested and event != "merge_group":
+        raise ValueError("already_tested is only for merge_group runs")
     paths = [p for p in paths if p]
     # No list means the API answer was odd, not that nothing changed.
     everything = everything or not paths or event not in PATH_GATED_EVENTS
@@ -77,6 +84,8 @@ def classify(paths, event, everything=False):
     # The weekly run leaves FourPost to simulation.yml's full regeneration.
     if event == "schedule":
         out["car"] = False
+    if already_tested:
+        out = dict.fromkeys(out, False)
     return out
 
 
@@ -84,9 +93,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--event", required=True, help="github.event_name")
     parser.add_argument("--everything", action="store_true", help="run every area")
+    parser.add_argument(
+        "--already-tested",
+        action="store_true",
+        help="skip every area: a PR run passed on this queue run's exact tree",
+    )
     args = parser.parse_args(argv)
+    if args.already_tested and args.event != "merge_group":
+        parser.error("--already-tested is only for --event merge_group")
     paths = sys.stdin.read().splitlines()
-    for area, on in classify(paths, args.event, args.everything).items():
+    for area, on in classify(paths, args.event, args.everything, args.already_tested).items():
         print(f"{area}={'true' if on else 'false'}")
 
 

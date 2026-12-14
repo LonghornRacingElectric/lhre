@@ -561,9 +561,9 @@ measured where that time goes and what makes it faster:
   the rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
   runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
-  is BobLib `f3d2ccb`, which has the edits (BobLib #89). Run `make fmu` again
+  is BobLib `4f627f8`, which has the edits (BobLib #89). Run `make fmu` again
   to get them. See the study for the measured speedups and their accuracy
-  cost. The study measured them on BobLib `2935955`. BobLib `f3d2ccb` also
+  cost. The study measured them on BobLib `2935955`. BobLib `4f627f8` also
   has #71, so measure again on this model before you rely on the ratios.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team

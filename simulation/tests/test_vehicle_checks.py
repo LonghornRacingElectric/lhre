@@ -248,6 +248,34 @@ def test_the_committed_vehicle_passes():
         assert vc.check_corner(VEHICLE, axle) == []
 
 
+def test_damper_side_override_checks_both_sides():
+    vehicle = copy.deepcopy(VEHICLE)
+    shock = vehicle["front"]["actuation"]["shock"]
+    sides = {
+        "left": {"damper": copy.deepcopy(BOBSIM_DAMPER)},
+        "right": {"damper_table": copy.deepcopy(LINEAR_TABLE)},
+    }
+    shock["damper_by_side"] = sides
+    where = {("front.actuation.shock", "bobsim_rejects")}
+    if not hasattr(vc.damper_curves, "resolve_axle_damper_curves"):
+        problems = _check(vehicle)
+        assert _codes(problems) == where
+        assert "needs corner damper support" in problems[0].message
+        return
+
+    assert _check(vehicle) == []
+    left = sides.pop("left")
+    problems = _check(vehicle)
+    assert _codes(problems) == where
+    assert "must specify left and right curves" in problems[0].message
+
+    sides["left"] = left
+    sides["right"]["damper"] = copy.deepcopy(BOBSIM_DAMPER)
+    problems = _check(vehicle)
+    assert _codes(problems) == where
+    assert "exactly one of shock.damper or shock.damper_table" in problems[0].message
+
+
 @pytest.mark.parametrize(("change", "where", "code"), [case[1:] for case in BAD], ids=[case[0] for case in BAD])
 def test_a_bad_vehicle_fails_with_its_key_path(change, where, code):
     vehicle = copy.deepcopy(VEHICLE)
@@ -341,6 +369,21 @@ def test_make_check_vehicle_fails_with_the_key_path(candidate, capsys):
     out = capsys.readouterr().out
     assert "vehicle:front.suspension.lower_o_m" in out
     assert "[wrong_side]" in out
+
+
+@pytest.mark.parametrize(
+    ("axle", "field", "typo"),
+    [("front", "spring_table", "spring_curve"), ("rear", "free_length_m", "spring_free_length_m")],
+)
+def test_check_vehicle_rejects_a_misspelled_spring_field(candidate, capsys, axle, field, typo):
+    def rename(vehicle):
+        shock = vehicle[axle]["actuation"]["shock"]
+        shock[typo] = shock.pop(field)
+
+    _, write = candidate
+    bundle, vehicle = write(rename)
+    assert vb.main(["check", "--bundle", str(bundle), "--vehicle", str(vehicle)]) == 1
+    assert f"vehicle:{axle}.actuation.shock.{field}: is missing. [missing_key]" in capsys.readouterr().out
 
 
 def test_a_bad_frame_is_reported_once(candidate):
