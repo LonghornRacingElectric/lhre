@@ -86,20 +86,55 @@ only after publication, only for the configured branch, and only when that
 commit is still its head. Publication jobs serialize channel promotion. The
 server resolves discovery tags to immutable digests before using them.
 
-An operator publishes a reviewed revision using **CI → Run workflow →
-publish**, or:
+An operator publishes a reviewed revision of `main` using **CI → Run
+workflow → publish**, or:
 
 ```bash
-gh workflow run ci.yml --ref YOUR_BRANCH -f publish=true
+gh workflow run ci.yml --ref main -f publish=true
 ```
+
+The `publish` job then waits for a reviewer of the `release` environment.
+The environment accepts only `main`, so a run on another branch cannot
+publish.
 
 `TELEMETRY_DEPLOY_BRANCH` is a repository variable, defaulting to
 `main`. Only manual publication on that branch can promote the
-deployment channel. Manual publication elsewhere creates immutable releases
-without admitting them to automatic server discovery.
+deployment channel.
 GHCR uploads require `packages: write`; all verification jobs retain read-only
 permissions. Registry credentials use `GITHUB_TOKEN` and are removed after the
 job. Existing organization packages must grant this repository Actions access.
+
+The job compiles both artifacts on its own runner and does not use BuildBuddy.
+PR runs can write to the BuildBuddy cache, and a release must not take a
+binary from there.
+
+### Set up the release environment
+
+A repository admin does this once, before the first publication. If the
+environment does not exist, GitHub creates it with no rules. The first step of
+`publish` reads the rules and fails if there are no required reviewers or no
+branch rule.
+
+1. Open **Settings → Environments → New environment** and name it `release`.
+2. Select **Required reviewers** and add the `ci-owners` team.
+3. Select **Prevent self-review**. The person who starts the run then cannot
+   approve it.
+4. Clear **Allow administrators to bypass configured protection rules**.
+5. Under **Deployment branches and tags**, select **Selected branches and
+   tags**, and add the branch `main`. Do not select **Protected branches
+   only**. It reads branch protection rules, and this repo uses rulesets.
+6. Put each secret that only a release needs in this environment, not in the
+   repository secrets.
+
+The environment protects the job, not the packages. A person with write
+access can push a branch whose `ci.yml` has no `environment: release`, start
+that workflow, and write to the packages with its `GITHUB_TOKEN`. Two things
+stop that:
+
+- A signature that the car checks, with the signing key as a secret of this
+  environment. GitHub gives that secret only to an approved run from `main`.
+- Read access for this repository on the GHCR packages `bevo-core` and
+  `telemetry-release`, with a write token as a secret of this environment.
 
 Publication does not deploy server software or migrate a database. The
 [server catalog](../apps/telemetry/schema_registry/README.md) caches verified

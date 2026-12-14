@@ -141,6 +141,10 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
   on a different condition than Autonomy (colcon).
 - An autonomy package's `colcon test` runs in no job, or in two jobs.
 - The tests labeled `clang_tidy` run in no job, or in two jobs.
+- `publish` is not behind the `release` environment, or another job in
+  `ci.yml` has `packages: write`.
+- `publish` uses the BuildBuddy cache.
+- The Telemetry job reads a database secret.
 - An action in any workflow is not pinned to a commit
   ([why](../../docs/ci.md#action-pins)).
 

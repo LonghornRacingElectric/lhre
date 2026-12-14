@@ -314,6 +314,28 @@ class JobsTest(unittest.TestCase):
     def test_publish_waits_for_every_check(self):
         self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
 
+    def test_publish_is_behind_the_release_environment(self):
+        # The binaries run on the car. The check comes first, because GitHub
+        # creates a missing environment with no rules and runs the job.
+        publish = self.jobs["publish"]
+        self.assertIn("\n    environment: release\n", publish)
+        first = publish[publish.index("    steps:\n") :].split("\n      - ")[1]
+        self.assertIn("environments/release", first)
+        self.assertIn("required_reviewers", first)
+        self.assertIn("deployment_branch_policy != null", first)
+        self.assertIn("exit 1", first)
+
+    def test_only_publish_can_write_packages(self):
+        writers = {name for name, block in self.jobs.items() if "packages: write" in block}
+        self.assertEqual(writers, {"publish"})
+        self.assertEqual(ci_yml().count("packages: write"), 1)
+
+    def test_publish_builds_without_the_shared_cache(self):
+        publish = self.jobs["publish"]
+        self.assertNotIn("BUILDBUDDY", publish)
+        config = publish.index('echo "build --config=local" > .bazelrc.user')
+        self.assertLess(config, publish.index("bazel run"))
+
     def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
         # The sanitizers, lhr_sim_bobsim's tests and clang-tidy moved out of
         # the autonomy job. A different gate would skip them on a change that
