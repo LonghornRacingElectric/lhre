@@ -258,6 +258,11 @@ The page keeps the last 6,000 samples in memory and in the JSON export, so
 at 20 Hz the export holds the last 5 minutes of samples and at 50 Hz the last
 2 minutes (laps keep their times either way). The full stream is in Postgres.
 
+The driver dash controls connect to an MQTT broker from the browser. On an
+HTTPS page they use `wss://<viewer host>/mqtt`. On an HTTP page they use
+`ws://localhost:8080`, the broker of the local stack. The viewer server
+reports the broker host in `LIVE_MQTT_HOST` (default `localhost`).
+
 ## Drive day viewer
 
 `/trackside-retro` replays a trackside-live session export after the fact:

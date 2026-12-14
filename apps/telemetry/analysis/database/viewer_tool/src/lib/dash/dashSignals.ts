@@ -17,8 +17,10 @@ const BROKER_STORAGE_KEY = 'dash-signal-broker';
 // blocks an insecure ws:// connection (mixed content) — which silently fails as
 // "connecting → disconnecting" — so default to a same-origin wss path that the
 // reverse proxy forwards to the mosquitto ws listener. Plain-http (local dev)
-// keeps the direct ws:// default. Override-able via the Dash tab field.
-const DEV_BROKER_URL = 'ws://18.191.225.118:8080';
+// uses the broker of the local stack. Do not put a public IP here: its next
+// owner would receive the dash commands. To use a different broker, set the
+// localStorage key below.
+const DEV_BROKER_URL = 'ws://localhost:8080';
 function defaultBrokerUrl(): string {
     if (typeof window === 'undefined') return DEV_BROKER_URL;
     return window.location.protocol === 'https:'
