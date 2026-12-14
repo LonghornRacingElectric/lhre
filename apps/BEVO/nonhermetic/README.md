@@ -38,7 +38,9 @@ The outer `start_telemetry.sh` powers GPIO/modem hardware and configures CAN
 before invoking updater startup synchronization. Network failures preserve a
 verified installed activation after a bounded wait. The inner launcher resolves
 that activation once. Configure the URL/root/updater path in
-`/etc/default/bevo-telemetry`. Running stacks only check for updates every five
+`/etc/default/bevo-telemetry`. That file also holds `BEVO_MQTT_PASSWORD`, the
+[car's broker login](../../telemetry/stack/ingest/README.md#the-cars-broker-login),
+so only root may read it. Running stacks only check for updates every five
 minutes; activation waits for the next coordinated startup.
 
 For mock publishing, set `BEVO_CORE_RELEASE_ROOT` to a plan for the same

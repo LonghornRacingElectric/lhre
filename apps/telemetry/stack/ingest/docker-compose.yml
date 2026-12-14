@@ -30,14 +30,30 @@ services:
     image: ${TELEMETRY_MQTT_IMAGE:-lhre/telemetry-mqtt:2.0.18}
     container_name: mosquitto
     restart: unless-stopped
+    environment:
+      MQTT_CAR_PASSWORD: ${MQTT_CAR_PASSWORD:-}
+    # Mosquitto reads passwords only from a file with hashes. Make it at each start.
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        : > /tmp/passwords
+        if [ -n "$$MQTT_CAR_PASSWORD" ]; then mosquitto_passwd -b /tmp/passwords car "$$MQTT_CAR_PASSWORD"; fi
+        chown mosquitto /tmp/passwords
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./car.acl:/mosquitto/config/car.acl:ro
       - ./dash_send.acl:/mosquitto/config/dash_send.acl:ro
       - ./dash_watch.acl:/mosquitto/config/dash_watch.acl:ro
     networks:
       - telemetry_network
     ports:
-      - "1883:1883"
+      # The only port that other computers can use. The car signs in here (ADR-043).
+      - "1883:1884"
+      # For tools on this server. It needs no login, so keep it on 127.0.0.1.
+      - "127.0.0.1:1885:1883"
       # WebSockets for browsers. The sign-in proxy on this server is the way in
       # (ADR-042). 8080 can send to the dash, 8081 can only watch.
       - "127.0.0.1:8080:8080"

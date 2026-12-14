@@ -1,0 +1,10 @@
+# A client with no login can still use every topic. ADR-043 says when to remove this line.
+topic readwrite #
+
+# publishd and dashd. The password is MQTT_CAR_PASSWORD.
+user car
+topic write artemis/data
+topic write artemis/data/#
+topic write lhre/dash/state
+topic write lhre/dash/ack/#
+topic read lhre/dash/#

@@ -1,14 +1,21 @@
 # Dash MQTT Contract
 
 The on-car dash (`dashd`) subscribes to the following MQTT topics to display
-values computed off-car. Any system that publishes to these topics will have
-its data shown on the driver's dashboard in real time.
+values computed off-car. A program that publishes to these topics has its data
+shown on the driver's dashboard in real time.
 
 ## Broker
 
-- Host: `100.88.194.126` (telemetry server's Tailscale IP, same broker as publishd)
-- Port: `1883`
-- No authentication required
+The broker runs on the telemetry server. publishd uses the same one.
+
+| Who | Address | Sign-in |
+| --- | ------- | ------- |
+| The car (`dashd`, `publishd`) | `100.88.194.126:1883`, over Tailscale | The [car's broker login](../../telemetry/stack/ingest/README.md#the-cars-broker-login) |
+| A program on the server | `localhost:1885` | None |
+| A person | The Dash tab of the viewer | The [GitHub sign-in](../../telemetry/stack/oauth2_proxy/README.md). Only the `telemetry` team can send. |
+
+Run a program that sends to the dash on the server. From another computer, use an
+SSH tunnel: `ssh -L 1885:localhost:1885 <server>`. Port 1883 is for the car only.
 
 ## Topics
 
@@ -107,15 +114,15 @@ value, so publishing faster than 30 Hz is wasteful.
 ## Testing
 
 ```bash
-# Publish a lap delta from any machine with mosquitto-clients:
-mosquitto_pub -h 100.88.194.126 -t "lhre/dash/lapDelta" -m "-0.45"
+# On the server, or through the SSH tunnel. Publish a lap delta:
+mosquitto_pub -h localhost -p 1885 -t "lhre/dash/lapDelta" -m "-0.45"
 
 # Publish all three:
-mosquitto_pub -h 100.88.194.126 -t "lhre/dash/lapDelta" -m "-0.45"
-mosquitto_pub -h 100.88.194.126 -t "lhre/dash/energyDelta" -m "3.2"
-mosquitto_pub -h 100.88.194.126 -t "lhre/dash/lapsRemaining" -m "15.3"
+mosquitto_pub -h localhost -p 1885 -t "lhre/dash/lapDelta" -m "-0.45"
+mosquitto_pub -h localhost -p 1885 -t "lhre/dash/energyDelta" -m "3.2"
+mosquitto_pub -h localhost -p 1885 -t "lhre/dash/lapsRemaining" -m "15.3"
 
 # Endurance pacing: set a 32 kW budget, then trigger a lap card:
-mosquitto_pub -h 100.88.194.126 -t "lhre/dash/targetPower" -m "32"
-mosquitto_pub -h 100.88.194.126 -t "lhre/dash/lapTrigger" -m "1"
+mosquitto_pub -h localhost -p 1885 -t "lhre/dash/targetPower" -m "32"
+mosquitto_pub -h localhost -p 1885 -t "lhre/dash/lapTrigger" -m "1"
 ```

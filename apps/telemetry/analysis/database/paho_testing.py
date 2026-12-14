@@ -881,7 +881,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--rate-scale", type=float, default=1)
     parser.add_argument("--mqtt-host", default=os.getenv("MQTT_HOST", "localhost"))
-    parser.add_argument("--mqtt-port", type=int, default=int(os.getenv("MQTT_PORT", "1883")))
+    parser.add_argument("--mqtt-port", type=int, default=int(os.getenv("MQTT_PORT", "1885")))
     parser.add_argument("--contract", help="Override the generated storage contract path.")
     args = parser.parse_args(argv)
     if args.contract:

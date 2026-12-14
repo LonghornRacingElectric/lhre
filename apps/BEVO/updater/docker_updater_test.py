@@ -44,14 +44,14 @@ class DockerUpdaterTest(unittest.TestCase):
             self.docker("rm", "--force", "--volumes", name)
         self.docker("network", "rm", self.network)
 
-    def start(self, service, image, environment=None, extra=()):
+    def start(self, service, image, environment=None, extra=(), program=()):
         name = self.network + "-" + service
         self.containers.append(name)
         command = ["run", "--detach", "--platform", "linux/amd64", "--name", name,
                    "--network", self.network, "--network-alias", service]
         for key, value in (environment or {}).items():
             command.extend(["--env", key + "=" + value])
-        self.checked(*command, *extra, image)
+        self.checked(*command, *extra, image, *program)
         return name
 
     def ready(self, container, command=None, marker=None):
@@ -105,10 +105,8 @@ class DockerUpdaterTest(unittest.TestCase):
             "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka:9093", "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": "1",
         })
         self.ready(kafka, marker="Kafka Server started")
-        mqtt = self.start("mosquitto", "lhre/telemetry-mqtt:2.0.18", extra=(
-            *(f"--volume={ARTIFACTS[name]}:/mosquitto/config/{name}:ro" for name in ("mosquitto.conf", "dash_send.acl", "dash_watch.acl")),
-            "--publish", "127.0.0.1::1883",
-        ))
+        mqtt = self.start("mosquitto", "lhre/telemetry-mqtt:2.0.18", extra=("--publish", "127.0.0.1::1883"),
+                          program=("mosquitto", "-c", "/mosquitto-no-auth.conf"))
         self.ready(mqtt, marker="running")
         bridge = self.start("kafka-bridge", "lhre/telemetry-kafka-bridge:dev", {
             "IN_DOCKER": "1", "KAFKA_BROKER": "kafka:9092", "BRIDGE_ADDR": ":50051",
@@ -240,6 +238,6 @@ class DockerUpdaterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     ARTIFACTS = dict(zip(("ingest_load", "bridge_load", "kafka_load", "postgres_load", "mqtt_load", "metadata", "executables",
-                          "metadata_sql", "mosquitto.conf", "dash_send.acl", "dash_watch.acl", "updater", "writer_load", "bundle", "storage", "pool_test"),
+                          "metadata_sql", "updater", "writer_load", "bundle", "storage", "pool_test"),
                          (Path(argument).resolve() for argument in sys.argv[1:]), strict=True))
     unittest.main(argv=[sys.argv[0]])

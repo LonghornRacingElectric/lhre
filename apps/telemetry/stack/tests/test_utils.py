@@ -93,7 +93,7 @@ logger = logging.getLogger(__name__)
 class TelemetryConfig:
     """Configuration for telemetry service connections."""
     mqtt_host: str = "localhost"
-    mqtt_port: int = 1883
+    mqtt_port: int = 1885
     kafka_host: str = "localhost"
     kafka_port: int = 9092
     db_host: str = "localhost"
@@ -115,7 +115,7 @@ class TelemetryConfig:
         
         return cls(
             mqtt_host=os.getenv("MQTT_HOST", "localhost"),
-            mqtt_port=int(os.getenv("MQTT_PORT", "1883")),
+            mqtt_port=int(os.getenv("MQTT_PORT", "1885")),
             kafka_host=kafka_host,
             kafka_port=kafka_port,
             db_host=os.getenv("POSTGRES_HOST", "localhost"),
@@ -160,7 +160,7 @@ def wait_for_service(
     return False
 
 
-def check_mqtt_connection(host: str = "localhost", port: int = 1883) -> bool:
+def check_mqtt_connection(host: str = "localhost", port: int = 1885) -> bool:
     """Check if MQTT broker is available."""
     try:
         from paho.mqtt import client as mqtt_client

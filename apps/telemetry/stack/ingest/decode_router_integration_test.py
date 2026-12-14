@@ -61,13 +61,13 @@ class DecodeRouterIntegrationTest(unittest.TestCase):
             time.sleep(0.3)
         self.fail(f"Timed out waiting for {what}:\n{self.logs()}")
 
-    def create(self, service, image, environment=None, *extra):
+    def create(self, service, image, environment=None, *extra, program=()):
         name = f"{self.network}-{service}"
         self.containers.append(name)
         args = ["create", "--platform", PLATFORM, "--name", name, "--network", self.network, "--network-alias", service]
         for key, value in (environment or {}).items():
             args += ["--env", f"{key}={value}"]
-        self.checked(*args, *extra, image)
+        self.checked(*args, *extra, image, *program)
         return name
 
     def logged(self, container, text):
@@ -100,13 +100,10 @@ class DecodeRouterIntegrationTest(unittest.TestCase):
         self.checked("start", kafka)
         self.wait(lambda: self.logged(kafka, "Kafka Server started"), "Kafka")
 
-        # Same broker config as the stack's compose file.
+        # mosquitto_test tests the settings in the Compose file. Here the broker is open.
         mosquitto = self.create("mosquitto", "lhre/telemetry-mqtt:2.0.18", None,
-                                "--publish", f"127.0.0.1:{mqtt_port}:1883")
-        # -L: the runfile is a symlink, and docker cp would copy the link itself.
-        for name in ("mosquitto.conf", "dash_send.acl", "dash_watch.acl"):
-            self.checked("cp", "-L", files.Rlocation(f"_main/apps/telemetry/stack/ingest/{name}"),
-                         f"{mosquitto}:/mosquitto/config/{name}")
+                                "--publish", f"127.0.0.1:{mqtt_port}:1883",
+                                program=("mosquitto", "-c", "/mosquitto-no-auth.conf"))
         self.checked("start", mosquitto)
         self.wait(lambda: self.logged(mosquitto, "running"), "Mosquitto")
 

@@ -94,7 +94,7 @@ sudo ip link set vcan1 up
 export BEVO_SERVER_URL='https://SERVER.YOUR-TAILNET.ts.net:8443/profile.json'
 export PUBLISHD_MQTT_HOST='SERVER_TAILNET_IP'
 export PUBLISHD_MQTT_PORT=1883
-export PUBLISHD_MQTT_CLIENT_ID=bevo-laptop-demo
+read -rsp 'MQTT_CAR_PASSWORD of the server: ' BEVO_MQTT_PASSWORD && export BEVO_MQTT_PASSWORD
 export BEVO_CORE_ROOT="$HOME/.local/share/bevo-demo/core"
 export LOGGERD_LOG_DIR="$HOME/.local/share/bevo-demo/logs"
 python3 -c 'import os,urllib.request; print(urllib.request.urlopen(os.environ["BEVO_SERVER_URL"]).status)'

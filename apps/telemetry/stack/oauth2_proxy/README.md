@@ -23,7 +23,8 @@ Everything listens on `127.0.0.1` only, so nobody can go around the sign-in
 from another computer. `host_ports_test` fails if a tool does not, or if the
 ports do not agree. Postgres, Kafka and the Kafka bridge also listen on
 `127.0.0.1` only. The one telemetry port that other computers can reach is the
-car's broker port, 1883.
+car's broker port, 1883. It has
+[its own login](../ingest/README.md#the-cars-broker-login).
 
 ## Who gets in
 
@@ -169,7 +170,7 @@ The first two must not return 200. The last must not return 101.
 Then run this from another computer on the tailnet. Only 1883 may answer:
 
 ```bash
-for port in 1883 3000 3001 5432 8080 8081 9092 29092 50051; do
+for port in 1883 1885 3000 3001 5432 8080 8081 9092 29092 50051; do
   nc -zw2 <server> "$port" && echo "$port is open"
 done
 ```

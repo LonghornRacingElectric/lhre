@@ -108,6 +108,9 @@ class HostPortsTest(unittest.TestCase):
     def test_only_the_broker_port_of_the_car_is_open_to_other_machines(self):
         is_open = [(address, port) for path in COMPOSE_FILES for address, port in published_ports(path) if address != "127.0.0.1"]
         self.assertEqual(is_open, [("", "1883")])
+        # That port goes to the listener that asks for a login, and the local port does not.
+        (listener,) = re.findall(r'"1883:(\d+)"', read(f"{INGEST}/docker-compose.yml"))
+        self.assertIn(f"listener {listener}\nsocket_domain ipv4\npassword_file ", read(f"{INGEST}/mosquitto.conf"))
 
     def test_grafana_reads_postgres_with_the_read_only_role(self):
         self.assertEqual(re.findall(r"^    user: (\S+)$", read(f"{INGEST}/grafana-provisioning/orion.yml"), re.M), ["analysis"])

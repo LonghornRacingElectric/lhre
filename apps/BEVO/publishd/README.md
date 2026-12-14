@@ -1,8 +1,10 @@
 # publishd
 
 Publish Artemis fresh updates from cand to MQTT `artemis/data` using QoS 1.
-`PUBLISHD_MQTT_HOST`, `PUBLISHD_MQTT_PORT` and `PUBLISHD_MQTT_CLIENT_ID` select
-the broker/client identity. There is no packet-ID handshake, Orion fallback
+`PUBLISHD_MQTT_HOST` and `PUBLISHD_MQTT_PORT` select the broker.
+`BEVO_MQTT_PASSWORD` is the password of the
+[car's broker login](../../telemetry/stack/ingest/README.md#the-cars-broker-login).
+If it is empty, publishd connects with no login. There is no packet-ID handshake, Orion fallback
 or global `PUBLISHD_PUBLISH_HZ` snapshot throttle.
 
 Default behavior forwards every received CAN observation. Explicit per-field
