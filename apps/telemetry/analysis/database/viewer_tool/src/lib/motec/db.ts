@@ -1,6 +1,7 @@
 // Port of db.py — read-only Postgres access for the MoTeC exporter.
 // Enforces the safety contract: SELECT/CTE only, read-only transaction, statement timeout.
 
+import { readFileSync } from "fs";
 import { Pool, type PoolClient } from "pg";
 import type { Settings } from "./config";
 
@@ -9,6 +10,13 @@ const FORBIDDEN_RE = /\b(insert|update|delete|merge|alter|drop|create|truncate|g
 
 // Pools keyed by connection identity so we don't reconnect per query.
 const pools = new Map<string, Pool>();
+
+// Each sslmode except "disable" checks the certificate. Without the check, any host on the path can pose as the
+// database and read the password. `host` is for a database at an IP address: pg passes only host names to TLS,
+// and Node then compares the certificate with "localhost".
+function sslFor(settings: Settings) {
+  return { host: settings.dbHost, ca: settings.dbSslrootcert ? readFileSync(settings.dbSslrootcert) : undefined };
+}
 
 function poolFor(settings: Settings): Pool {
   const key = `${settings.dbHost}:${settings.dbPort}/${settings.dbName}/${settings.dbUser}`;
@@ -20,7 +28,7 @@ function poolFor(settings: Settings): Pool {
       database: settings.dbName,
       user: settings.dbUser,
       password: settings.dbPassword,
-      ssl: settings.dbSslmode && settings.dbSslmode !== "disable" ? { rejectUnauthorized: false } : undefined,
+      ssl: settings.dbSslmode && settings.dbSslmode !== "disable" ? sslFor(settings) : undefined,
       connectionTimeoutMillis: settings.dbConnectTimeout * 1000,
       max: 4,
     });

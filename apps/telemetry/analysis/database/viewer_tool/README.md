@@ -324,6 +324,16 @@ Set `ARTEMIS_DATABASE_URL` to override the existing `ARTEMIS_DB_*` connection
 settings. `ARTEMIS_STORAGE_CONTRACT_PATH` explicitly overrides the generated
 contract path when deploying artifacts outside the checkout.
 
+The direct database connections do not use TLS by default. To use it, set
+`ORION_DB_SSLMODE` or `ARTEMIS_DB_SSLMODE` to `require`, or add
+`?sslmode=require` to the database URL. The viewer then checks the server
+certificate, for every `sslmode` except `disable`. The certificate must be
+valid for the host name or IP address in the settings. If a public CA did not
+sign it, set `ORION_DB_SSLROOTCERT` or `ARTEMIS_DB_SSLROOTCERT` to the path of
+the CA file, or add `sslrootcert=<path>` to the URL. Some hosted databases,
+for example Amazon RDS, have their own CA. An Artemis setting that is not set
+uses the Orion value. `TELEMETRY_DATABASE_URL` does not use these settings.
+
 Artemis replay uses drive-day start/end times and session/time sample keys.
 Replay returns fields from the selected raw nanosecond sample and recording;
 it preserves peaks and leaves missing subsystem fields absent rather than
