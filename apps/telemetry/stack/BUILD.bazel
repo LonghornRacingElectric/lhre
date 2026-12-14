@@ -66,6 +66,24 @@ py_test(
     target_compatible_with = NOT_WINDOWS,
 )
 
+# The logsync worker has no sign-in. Fail if its default address or its CORS
+# rules open it to other hosts or origins.
+py_test(
+    name = "logsync_defaults_test",
+    srcs = [
+        "logsync/app/__init__.py",
+        "logsync/app/config.py",
+        "logsync/test_defaults.py",
+    ],
+    data = [
+        "logsync/Dockerfile",
+        "logsync/app/main.py",
+    ],
+    imports = ["logsync"],
+    main = "logsync/test_defaults.py",
+    target_compatible_with = NOT_WINDOWS,
+)
+
 # Aggregate target for all stack Docker images
 filegroup(
     name = "stack_images",
