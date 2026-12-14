@@ -12,10 +12,9 @@ import { POST as presence } from "../../src/app/api/motec/live/presence/route";
 const middleware = middlewareModule.default;
 const config = (middlewareModule as { config?: object }).config ?? {};
 const SECRET = "proxy-secret";
-const ORG = "LonghornRacingElectric";
 const basic = (text: string) => ({ authorization: `Basic ${btoa(text)}` });
-const member = new Headers({ ...basic(`driver:${SECRET}`), "x-forwarded-groups": `${ORG},${ORG}:electronics` });
-const admin = new Headers({ ...basic(`lead:${SECRET}`), "x-forwarded-groups": `${ORG},${ORG}:telemetry` });
+const member = new Headers({ ...basic(`driver:${SECRET}`), "x-telemetry-role": "Viewer" });
+const admin = new Headers({ ...basic(`lead:${SECRET}`), "x-telemetry-role": "Admin" });
 const request = (path: string, headers?: HeadersInit, method = "GET") => new NextRequest(`https://viewer.test${path}`, { method, headers });
 const passes = (response: Response) => response.headers.get("x-middleware-next") === "1";
 
@@ -28,10 +27,10 @@ describe("accessUser", () => {
     expect(accessUser(new Headers(basic(`driver:${SECRET}`)))).toEqual({ name: "driver", isAdmin: false });
   });
 
-  it("makes an admin only of a member of the telemetry team", () => {
+  it("makes an admin only of a person with the admin role", () => {
     expect(accessUser(admin)).toEqual({ name: "lead", isAdmin: true });
-    for (const groups of ["", "telemetry", "Other:telemetry", `${ORG}:telemetry-guests`, `${ORG}:telemetry:x`]) {
-      expect(accessUser(new Headers({ ...basic(`driver:${SECRET}`), "x-forwarded-groups": groups })), groups).toMatchObject({ isAdmin: false });
+    for (const role of ["", "Viewer", "Editor", "Viewer, Admin", "Administrator"]) {
+      expect(accessUser(new Headers({ ...basic(`driver:${SECRET}`), "x-telemetry-role": role })), role).toMatchObject({ isAdmin: false });
     }
   });
 
@@ -45,7 +44,7 @@ describe("accessUser", () => {
     ["no colon", basic(SECRET)],
     ["the secret as a bearer token", { authorization: `Bearer ${SECRET}` }],
     ["text that is not base64", { authorization: "Basic %%%" }],
-    ["only the team header", { "x-forwarded-groups": `${ORG}:telemetry`, "x-forwarded-user": "lead" }],
+    ["only the role and the name", { "x-telemetry-role": "Admin", "x-telemetry-user": "github:lead" }],
   ])("refuses a request with %s", (_name, headers) => {
     expect(accessUser(new Headers(headers as HeadersInit))).toBeNull();
   });

@@ -59,9 +59,11 @@ py_test(
         "logsync/app/config.py",
         "logsync/docker-compose.yml",
         "oauth2_proxy/docker-compose.yml",
+        "oauth2_proxy/nginx.conf.template",
         "//:.env.example",
         "//apps/telemetry/analysis:viewer_logsync_config",
         "//apps/telemetry/stack/ingest:docker-compose.yml",
+        "//apps/telemetry/stack/ingest:grafana-provisioning/orion.yml",
         "//apps/telemetry/stack/ingest:mosquitto.conf",
         "//apps/telemetry/stack/kafka:docker-compose.yml",
     ],
@@ -86,12 +88,17 @@ py_test(
     target_compatible_with = NOT_WINDOWS,
 )
 
-# Runs the real sign-in proxy with the flags of its Compose file. Needs Docker.
+# Runs the real sign-in proxy, access check and Grafana with their own settings.
+# Needs Docker and openssl.
 py_test(
     name = "oauth2_proxy_test",
-    size = "small",
+    size = "medium",
     srcs = ["oauth2_proxy/oauth2_proxy_test.py"],
-    data = ["oauth2_proxy/docker-compose.yml"],
+    data = [
+        "oauth2_proxy/docker-compose.yml",
+        "oauth2_proxy/nginx.conf.template",
+        "//apps/telemetry/stack/ingest:docker-compose.yml",
+    ],
     main = "oauth2_proxy/oauth2_proxy_test.py",
     tags = ["manual", "integration", "docker", "local"],
     target_compatible_with = NOT_WINDOWS,

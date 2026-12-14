@@ -1,5 +1,8 @@
 # Adding Grafana Dashboards
-telemetry.lhre.org/grafana/ (sign in with GitHub first, then dm any of the Telemetry members for the Grafana password)
+Open [telemetry.lhre.org/grafana/](https://telemetry.lhre.org/grafana/) and sign in
+with GitHub. There is no Grafana password. Every member of the GitHub organization
+can look at dashboards. To add or change one, you must be in the `telemetry` team
+([who gets in](stack/oauth2_proxy/README.md#who-gets-in)).
 
 Dashboards in `analysis/database/dashboards/<car>/<mode>/*.json` are auto-provisioned by Grafana when `stack/server_devtool.sh` starts ingest (options 1/2/3/4/Q/W/Z).
 

@@ -6,8 +6,8 @@ import { createRequire } from 'node:module';
 import { after, test } from 'node:test';
 
 const next = createRequire(import.meta.url).resolve('next/dist/bin/next');
-// The headers that oauth2-proxy adds for a signed-in person.
-const signedIn = { authorization: `Basic ${btoa('driver:proxy-secret')}`, 'x-forwarded-groups': 'LonghornRacingElectric', 'content-type': 'application/json' };
+// The headers that the sign-in proxy adds for a signed-in person.
+const signedIn = { authorization: `Basic ${btoa('driver:proxy-secret')}`, 'x-telemetry-role': 'Viewer', 'content-type': 'application/json' };
 const started = [];
 after(() => started.forEach(child => child.kill()));
 

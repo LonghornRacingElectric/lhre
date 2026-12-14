@@ -64,6 +64,7 @@ genrule(
 # Export configuration files for Docker compose and testing
 exports_files([
     "docker-compose.yml",
+    "grafana-provisioning/orion.yml",
     "mosquitto.conf",
     "requirements.txt",
     "requirements_lock.txt",

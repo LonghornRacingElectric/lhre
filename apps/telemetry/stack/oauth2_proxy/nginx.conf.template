@@ -1,0 +1,122 @@
+# The second half of the sign-in (ADR-042). oauth2-proxy has checked who the
+# person is. For every request, this asks GitHub if they are still a member of
+# the organization, and if they are in the telemetry team. It tells the tool
+# their name and role, and passes the request on.
+#
+# The container fills in NGINX_LOCAL_RESOLVERS from /etc/resolv.conf.
+
+# GitHub's answers. The keys contain GitHub tokens, so Compose keeps this folder in memory.
+proxy_cache_path /var/cache/nginx/github keys_zone=github:1m max_size=16m;
+
+map $uri $tool {
+    default            127.0.0.1:3001;  # the viewer
+    /mqtt              127.0.0.1:8080;  # the MQTT WebSocket
+    ~^/grafana(/|$)    127.0.0.1:3000;  # Grafana
+}
+
+# Only the viewer gets the shared secret. Grafana can send the headers of a
+# request on to a data source, which can be someone else's server.
+map $tool $secret {
+    default            "";
+    127.0.0.1:3001     $http_authorization;
+}
+
+map $http_upgrade $connection_header {
+    default            upgrade;
+    ""                 "";
+}
+
+server {
+    listen 127.0.0.1:4181;
+    access_log off;  # oauth2-proxy logs each request, with the person's name.
+    absolute_redirect off;
+    resolver ${NGINX_LOCAL_RESOLVERS};
+    set $github https://api.github.com;  # With a variable, nginx looks the address up again.
+
+    # Pass live data, large uploads and long Grafana links through as they are.
+    proxy_buffering off;
+    proxy_request_buffering off;
+    client_max_body_size 0;
+    large_client_header_buffers 4 32k;
+    proxy_http_version 1.1;
+    proxy_read_timeout 1d;
+    proxy_send_timeout 1d;
+
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_header;
+    proxy_set_header Authorization $secret;
+    proxy_set_header X-Forwarded-Access-Token "";
+    # These replace the same headers from a browser. A GitHub login cannot
+    # contain a colon, so it can never match an older Grafana account.
+    proxy_set_header X-Telemetry-User github:$http_x_forwarded_user;
+    proxy_set_header X-Telemetry-Role $role;
+
+    recursive_error_pages on;
+
+    location / {
+        set $role Admin;
+        auth_request /_github/team;
+        # Not in the team, or GitHub gave no answer. The person can still be a member.
+        error_page 401 403 500 = @member;
+        proxy_pass http://$tool$request_uri;
+    }
+
+    location @member {
+        set $role Viewer;
+        auth_request /_github/organization;
+        error_page 401 = @expired;
+        proxy_pass http://$tool$request_uri;
+    }
+
+    # GitHub does not accept the token any more. Without the cookie, the next
+    # page load starts a new sign-in.
+    location @expired {
+        add_header Set-Cookie "_oauth2_proxy=; Path=/; Max-Age=0" always;
+        return 401;
+    }
+
+    location /_github/ {
+        internal;
+
+        # GitHub gets the person's token and nothing else from the request.
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Authorization "Bearer $http_x_forwarded_access_token";
+        proxy_set_header Accept application/vnd.github+json;
+        proxy_set_header User-Agent telemetry-sign-in;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+        # A change in GitHub has effect after this time.
+        proxy_cache_valid 200 401 403 404 1m;
+        # If GitHub fails, its last answer stays good for people who are active.
+        # Not for 429: people can use up their own request limit on purpose.
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 5s;
+        proxy_cache github;
+        proxy_cache_key "$uri $http_x_forwarded_user $http_x_forwarded_access_token";
+        proxy_cache_lock on;
+        proxy_buffering on;  # nginx does not cache without it.
+        proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+
+        # GitHub answers 404 for "no". auth_request needs a 403.
+        proxy_intercept_errors on;
+        error_page 404 = @no;
+
+        location = /_github/team {
+            proxy_pass $github/orgs/LonghornRacingElectric/teams/telemetry/memberships/$http_x_forwarded_user;
+        }
+
+        location = /_github/organization {
+            proxy_pass $github/user/memberships/orgs/LonghornRacingElectric;
+        }
+    }
+
+    location @no {
+        return 403;
+    }
+}

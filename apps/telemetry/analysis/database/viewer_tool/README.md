@@ -174,7 +174,7 @@ NEXT_PUBLIC_VIEWER_MULTI_CAR=true
 
 ## Sign-in
 
-[oauth2-proxy](../../../stack/oauth2_proxy/README.md) signs people in with
+The [sign-in proxy](../../../stack/oauth2_proxy/README.md) signs people in with
 GitHub and decides who gets in. Its README says how to add a person and how to
 configure the server. The viewer has no passwords or users of its own
 ([ADR-042](../../../../../docs/architecture/042-github-sign-in-oauth2-proxy.md)).
@@ -193,7 +193,8 @@ same value for both in the root `.env` of a deployed viewer.
   bearer token. This does not work through `https://telemetry.lhre.org`.
 
 An admin can take control of a live session from its leader. Members of the
-`telemetry` team in GitHub are admins.
+`telemetry` team in GitHub are admins. The proxy sends `X-Telemetry-Role: Admin`
+for them.
 
 ## Local setup
 
