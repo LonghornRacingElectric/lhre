@@ -27,8 +27,14 @@ class NativeBevoFlow(unittest.TestCase):
         metadata = {'format_version':1,'schema_id':schema.schema_id,'projection_version':2,'wire_format':'artemis_updates_v1'}
         trace = subprocess.check_output([str(artifact('boards/VCU/telemetry_can_sim'))], text=True, timeout=10)
         frames = [line.split(',') for line in trace.splitlines()]
+        # Each poll reads three tables. Under the default READ COMMITTED, each
+        # SELECT sees the commits made before it, so a batch can commit between
+        # the controls read and the cells read. REPEATABLE READ gives the three
+        # reads one snapshot. The writer commits Kafka records in order, one
+        # transaction per batch, and the cell scan is the last frame sent. So a
+        # snapshot that has the cell scan has every pedal row.
         engine = create_engine(URL.create('postgresql+psycopg2',username=config.db_user,password=config.db_password,
-            host=config.db_host,port=config.db_port,database='artemis'))
+            host=config.db_host,port=config.db_port,database='artemis'),isolation_level='REPEATABLE READ')
         processes = []
         start = int(time.time() * 1000)
         try:
