@@ -21,7 +21,8 @@ PATH_GATED_EVENTS = {"pull_request", "push", "merge_group"}
 
 # Area -> paths that make its jobs run, matched from the start of the path.
 AREAS = {
-    # init_bobsim.sh fetches BobSim for the sim, car and autonomy jobs.
+    # init_bobsim.sh fetches BobSim for the sim, car and autonomy jobs here.
+    # simulation-next.yml lists it in its own PR paths.
     "sim": r"simulation/|vehicle/|\.gitmodules$|tools/ci/init_bobsim\.sh$",
     "runner": r"apps/job_runner/",
     "car": r"vehicle/|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
