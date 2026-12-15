@@ -147,14 +147,16 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files, files in the root `docs/` and the root `mkdocs.yml` |
 | `telemetry` | Telemetry, Telemetry stack tests, Telemetry stack tests (routing and recovery) | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
-| `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
-| `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh` |
+| `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh` |
+| `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
+| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |
 
 Every autonomy job runs `install_deps.sh`, so a change to it runs them.
+Every job that fetches BobSim runs `init_bobsim.sh`, so a change to it
+runs the sim, car and autonomy areas.
 The image's other files change no job until a PR moves the pin in
 `ci.yml`, and that PR runs every area.
 
