@@ -347,8 +347,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-bazel-
 
+      # retry_fetch.sh runs the build again once after a failed fetch of an
+      # external repository, which is a network error and not the change.
       - name: Build everything
-        run: bazel build ${{ matrix.build_flags }} //...
+        run: bash tools/ci/retry_fetch.sh bazel build ${{ matrix.build_flags }} //...
 
       - name: Test everything
         run: bazel test ${{ matrix.test_flags }} //... 2>&1 | tee bazel-test.log
@@ -1070,8 +1072,10 @@ jobs:
           fi
           echo "common --config=ci" >> .bazelrc.user
 
+      # A fetch error from proxy.golang.org removed #512 from the merge queue
+      # (Dec 2026). retry_fetch.sh runs the build again once after it.
       - name: Build all telemetry images
-        run: bazel build //apps/telemetry:all_images //apps/telemetry:new_car_schema_bundle
+        run: bash tools/ci/retry_fetch.sh bazel build //apps/telemetry:all_images //apps/telemetry:new_car_schema_bundle
 
       # The baseline is the PR's base, the merge group's parent commit, the
       # push's before commit, or HEAD^ for a manual run.
@@ -1188,7 +1192,7 @@ jobs:
 
       # --all loads the images once for both tests.
       - name: Exercise native BEVO firmware, Artemis query gateway and Grafana
-        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
+        run: bash tools/ci/retry_fetch.sh bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
 
   # The rest of the Docker tests, on their own runner, so they run beside
   # Telemetry stack tests and not after it. In series, the two steps took
@@ -1215,6 +1219,7 @@ jobs:
 
       - name: Exercise schema routing, fault processing and updater recovery
         run: >-
+          bash tools/ci/retry_fetch.sh
           bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
           //apps/telemetry/stack/processors/events_faults:kafka_integration_test
           //apps/BEVO/updater:docker_updater_test

@@ -353,6 +353,21 @@ class JobsTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertRegex(self.jobs[name], r"(?m)^    timeout-minutes: \d+$")
 
+    def test_first_fetch_of_each_job_runs_again_after_a_fetch_error(self):
+        # The first Bazel command in a job fetches the external repositories.
+        # A network error there is not the change, so retry_fetch.sh runs it
+        # again once. See tools/ci/README.md.
+        steps = {
+            "bazel": "- name: Build everything\n",
+            "telemetry": "- name: Build all telemetry images\n",
+            "telemetry-stack": "- name: Exercise native BEVO firmware",
+            "telemetry-stack-routing": "- name: Exercise schema routing",
+        }
+        for job, step in steps.items():
+            with self.subTest(job):
+                body = self.jobs[job].split(step, 1)[1].split("- name:", 1)[0]
+                self.assertIn("bash tools/ci/retry_fetch.sh", body)
+
     def test_windows_bazel_cache_holds_the_output_root_on_d(self):
         # The cache step must save and restore the directory that Bazel
         # really uses, or every run starts cold. It is on D:, because
