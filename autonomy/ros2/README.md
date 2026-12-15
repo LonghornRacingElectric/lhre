@@ -14,6 +14,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_sensor_sim` | FOV-limited sensor simulation — filters cones by vehicle pose, accumulates detections. `inertial_sim` does the same job for the IMU and wheel speeds |
 | `lhr_lidar_sim` | Simulated Livox Mid-360: ray-casts the vendor beam table against cones and ground onto `/lhr/lidar/points`. Kinematic stack only, with `lidar:=true` or `perception:=lidar`. See [its README](src/lhr_lidar_sim/README.md) |
 | `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing |
+| [`lhr_skidpad_planner`](src/lhr_skidpad_planner/README.md) | Fits the skidpad cone layout and plans the four timed laps in C++ |
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
 | `lhr_sim_bobsim` | BobSim's 3 DOF dynamics as the optional kinematic-stack plant (`plant:=bobsim`), behind the same odometry, TF and clock interface as `lhr_sim_kinematic`. See [its README](src/lhr_sim_bobsim/README.md) |
 | `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning |
@@ -717,7 +718,7 @@ The `skidpad` layout is the D.10.1 and DD.4.3 figure eight; its frame,
 cone placement and lap count are in
 [lhr_trackgen](src/lhr_trackgen/README.md#skidpad). Under Gazebo,
 `track_style:=skidpad` runs the skidpad mission with the
-[skidpad planner](src/lhr_track_builder/README.md#skidpad-planning) in place
+[skidpad planner](src/lhr_skidpad_planner/README.md) in place
 of `track_builder`; the kinematic `mvs_demo.launch.py` has no skidpad planner
 and refuses `track_style:=skidpad` and `mission:=skidpad`.
 

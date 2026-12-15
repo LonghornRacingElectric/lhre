@@ -71,6 +71,7 @@ nav:
       - Demo Launch: autonomy/ros2/src/lhr_demo/README.md
       - Track Generation: autonomy/ros2/src/lhr_trackgen/README.md
       - Track Builder: autonomy/ros2/src/lhr_track_builder/README.md
+      - Skidpad Planner: autonomy/ros2/src/lhr_skidpad_planner/README.md
       - Control: autonomy/ros2/src/lhr_control/README.md
       - Mission Manager: autonomy/ros2/src/lhr_mission_manager/README.md
       - LiDAR Perception: autonomy/ros2/src/lhr_perception/README.md
