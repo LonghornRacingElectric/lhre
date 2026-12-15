@@ -127,5 +127,6 @@ and integration targets run on Linux and macOS and are intentionally
 incompatible with native Windows.
 
 Docker-backed targets are manual/local and are exercised by the
-`Telemetry` and `Telemetry stack tests` jobs in `ci.yml`. The Bazel jobs stay
+`Telemetry`, `Telemetry stack tests` and
+`Telemetry stack tests (routing and recovery)` jobs in `ci.yml`. The Bazel jobs stay
 service-free.
