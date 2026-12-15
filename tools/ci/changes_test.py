@@ -111,6 +111,9 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on(["tools/ci/autonomy_image/Dockerfile"]), {"bazel"})
         self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
 
+    def test_bobsim_fetch_script_runs_every_job_that_fetches_bobsim(self):
+        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "autonomy"})
+
     def test_vehicle_runs_sim_car_and_autonomy(self):
         self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
 
