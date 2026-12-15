@@ -41,8 +41,7 @@ description: Change a parameter of the current car in vehicle/vehicle.yml, updat
    `candidate: software checks passed. Not hardware approval.` In a git
    worktree, leave out `BASE=`. CI runs that part on a pull request.
 4. If the change affects the Modelica tier, run
-   `make car T=standard-build`. The build must pass. `make car` restores
-   `bobsim/` after the build.
+   `make car T=standard-build`. The build must pass.
 5. Run `make stale`. For each study that prints `STALE`, run it again with
    `make study S=<name>`, or mark its README historical. See
    [studies.md](../../studies.md#status). `make unit` fails until you do.

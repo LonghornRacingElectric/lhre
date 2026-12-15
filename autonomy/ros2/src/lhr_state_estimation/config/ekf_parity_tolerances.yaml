@@ -1,0 +1,14 @@
+default: {abs: 0.0}
+fields:
+  odom.pose.pose.position.x: {abs: 1.0e-8}
+  odom.pose.pose.position.y: {abs: 1.0e-8}
+  odom.pose.pose.orientation.z: {abs: 1.0e-9}
+  odom.pose.pose.orientation.w: {abs: 1.0e-9}
+  odom.pose.covariance[*]: {abs: 1.0e-8}
+  odom.twist.twist.linear.x: {abs: 1.0e-9}
+  odom.twist.twist.angular.z: {abs: 1.0e-9}
+  odom.twist.covariance[*]: {abs: 1.0e-9}
+  tf.transform.translation.x: {abs: 1.0e-8}
+  tf.transform.translation.y: {abs: 1.0e-8}
+  tf.transform.rotation.z: {abs: 1.0e-9}
+  tf.transform.rotation.w: {abs: 1.0e-9}

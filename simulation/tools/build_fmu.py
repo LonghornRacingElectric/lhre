@@ -12,7 +12,7 @@ from common.vehicle_io import load_yaml
 from tools.invalidation import git, sha256_file
 
 
-BOBLIB_SHA = 'f3d2ccbd57b7a932ed9676400c482429e6b28973'
+BOBLIB_SHA = '4f627f8db1c8d20f7064acf014287fc5ca59c5c7'
 
 
 def git_sha(path):

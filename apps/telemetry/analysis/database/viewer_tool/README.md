@@ -111,10 +111,15 @@ is `STALE_AFTER_MS` (3500 ms); another signal updating cannot freshen it.
 Stored-only coverage is shown explicitly. Silence keeps the connection waiting,
 and recoverable coverage gaps leave the SSE subscription open.
 Restored readings never enter chart history, lap detection or energy integration.
-The separate native window forwards newly observed fields only. Trackside marks
-Kafka backlog as delayed; finite query limits and buffers still apply.
-Either upstream closing ends the viewer subscription so its normal reconnect
-path can restore both feeds. GPS steps and energy deltas compare actual readings
+The viewer opens one `agg: "latest"` stream for `sensor_data`. Each tick sends
+the last-known readouts and a live sample. The live sample holds only the
+fields that changed and are newer than `LIVE_SAMPLE_WINDOW_MS` (2000 ms) before
+the gateway's evaluation time. The viewer does not ask for a raw 2 s window.
+That window was about 8.5 MB for each tick and each client, and the viewer kept
+only the newest value of each signal. Trackside marks Kafka backlog as delayed.
+Finite query limits and buffers still apply.
+Any upstream closing ends the viewer subscription so its normal reconnect
+path can restore the feeds. GPS steps and energy deltas compare actual readings
 across unrelated pool updates. Pack Status uses normalized power when available;
 power derived from cumulative energy uses two actual recorded observations.
 

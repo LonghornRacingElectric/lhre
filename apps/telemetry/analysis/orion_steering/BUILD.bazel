@@ -32,3 +32,37 @@ py_test(
     main = "steering_test.py",
     deps = [":steering"],
 )
+
+# Steering curve: yaw-derived front wheel angle against the handwheel angle,
+# from low-speed driving with a GoPro gyro yaw rate. See README.md.
+py_library(
+    name = "curve",
+    srcs = ["curve.py"],
+    imports = [".."],
+    visibility = ["//apps/telemetry:__subpackages__"],
+    deps = [
+        ":steering",
+        requirement("numpy"),
+    ],
+)
+
+py_binary(
+    name = "steer_curve",
+    srcs = ["curve_cli.py"],
+    main = "curve_cli.py",
+    deps = [":curve"],
+)
+
+[py_test(
+    name = name,
+    size = "small",
+    srcs = [
+        "curve_cli.py",
+        name + ".py",
+    ],
+    main = name + ".py",
+    deps = [":curve"],
+) for name in [
+    "curve_cli_test",
+    "curve_test",
+]]

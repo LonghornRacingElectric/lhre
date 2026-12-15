@@ -1,0 +1,55 @@
+# Side-by-side replay viewer: the real car's GoPro video next to a BeamNG
+# model run of the same inputs. build.py writes one JSON file for each replay
+# window. viewer.html shows them with no server. See README.md.
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+load("//apps/telemetry:compatibility.bzl", "NOT_WINDOWS")
+
+py_library(
+    name = "replay_viewer",
+    srcs = [
+        "__init__.py",
+        "build.py",
+        "label.py",
+        "paths.py",
+    ],
+    data = ["viewer.html"],
+    imports = [".."],
+    deps = [
+        "//apps/telemetry/analysis/overlay_video",
+        requirement("numpy"),
+        requirement("pillow"),
+        requirement("pyyaml"),
+    ],
+)
+
+py_binary(
+    name = "build",
+    srcs = ["build.py"],
+    main = "build.py",
+    deps = [":replay_viewer"],
+)
+
+[py_test(
+    name = name,
+    size = "small",
+    srcs = [name + ".py"],
+    main = name + ".py",
+    deps = [":replay_viewer"],
+) for name in [
+    "build_test",
+    "paths_test",
+]]
+
+# label.py draws its band with Pillow, which does not load from Bazel's
+# runfiles on Windows (see overlay_video). Run it with plain Python there.
+# Linux CI runs label_test.
+py_test(
+    name = "label_test",
+    size = "small",
+    srcs = ["label_test.py"],
+    main = "label_test.py",
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":replay_viewer"],
+)

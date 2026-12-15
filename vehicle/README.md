@@ -11,10 +11,10 @@ simulation. Other packages can use it too.
 
 ## Use it
 
-- **Simulation:** `make test`, `make records` and studies read this file
-  through the `BOBSIM_VEHICLE` environment variable. BobSim targets
-  (`make bobsim T=...`) do not read that variable yet. To run a BobSim
-  target on this file, use `make car T=...`. See
+- **Simulation:** `make test` and studies read this file through the
+  `BOBSIM_VEHICLE` environment variable. To run a BobSim target on this
+  file, use `make car T=...`, which hands it to BobSim the same way.
+  `make bobsim T=...` runs BobSim's own car. See
   [simulation/README.md](../simulation/README.md).
 - **Bazel:** depend on `//vehicle:vehicle.yml`, `//vehicle:bundle.yml` or
   `//vehicle:tires`. All are public.
@@ -70,9 +70,12 @@ container.
    known key that is itself missing, such as `spring_tabel` in place of
    `spring_table` (`unknown_key`). A similar key beside the known one, such
    as `spring_tables` next to `spring_table`, is taken as a new field and
-   passes. For each shock damper it
-   calls BobSim's public `common.damper_curves.resolve_damper_curve` and
-   reports BobSim's error as `bobsim_rejects`.
+   passes. Each shock must include `spring_table` and `free_length_m`.
+   If either key is absent, the check reports `missing_key` with the full
+   path of the required key. The check uses BobSim to resolve each shock's
+   damper curves and reports its errors as `bobsim_rejects`. With corner
+   damper support, a candidate can add `damper_by_side` with a `left` and
+   `right` curve. Keep one shared `damper` or `damper_table` for that axle.
 4. BobSim loads `vehicle.yml`.
 5. A `draft` or `candidate` bundle can hold `assumed`, `guessed` and
    `unavailable` entries. The check lists them. A pass ends with
@@ -136,8 +139,8 @@ To check a changed car without a commit, see
 - Entries under `paths:` resolve from the BobSim root (`simulation/bobsim`),
   not from this directory. That is why the tire path is
   `../../vehicle/tires`.
-- `modelica_initialization: legacy` sets how the Modelica model starts
-  after `make records`. See
+- `modelica_initialization: legacy` sets how the Modelica model of this
+  car starts. See
   [simulation/docs/bobsim.md](../simulation/docs/bobsim.md#modelica-initialization).
 - Autonomy has its own copy of some of these numbers in
   `autonomy/ros2/src/lhr_vehicle/config/vehicle.yaml`. It does not read this
