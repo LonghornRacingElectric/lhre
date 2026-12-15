@@ -7,7 +7,16 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("retry_fetch.sh")
-FETCH_ERROR = "ERROR: An error occurred during the fetch of repository 'go_deps+x'"
+# Bazel's lines from a failed fetch, as in the run that took #512 out of the
+# merge queue.
+FETCH_ERROR = (
+    "ERROR: /home/runner/.cache/bazel/external/gazelle+/internal/go_repository.bzl:298:13: "
+    "An error occurred during the fetch of repository 'gazelle++go_deps+x':"
+)
+NO_SUCH_PACKAGE = (
+    "ERROR: no such package '@@gazelle++go_deps+x//': gazelle++go_deps+x: fetch_repo: "
+    'x@v1.0.0: Get "https://proxy.golang.org/x/@v/v1.0.0.info": net/http: TLS handshake timeout'
+)
 
 
 class RetryFetchTest(unittest.TestCase):
@@ -19,10 +28,14 @@ class RetryFetchTest(unittest.TestCase):
 
     def run_fake(self, outputs):
         """Runs a fake command. Call n prints outputs[n][0] and exits outputs[n][1]."""
-        cases = "\n".join(
-            f"  {n}) echo {text!r}; exit {code} ;;" for n, (text, code) in enumerate(outputs)
+        for n, (text, _) in enumerate(outputs):
+            self.count.with_name(f"out{n}").write_text(text + "\n")
+        cases = "\n".join(f"  {n}) exit {code} ;;" for n, (_, code) in enumerate(outputs))
+        fake = (
+            'n=$(cat "$1"); echo $((n + 1)) > "$1"\n'
+            'cat "$(dirname "$1")/out$n" 2>/dev/null\n'
+            f"case $n in\n{cases}\nesac\nexit 99\n"
         )
-        fake = f'n=$(cat "$1"); echo $((n + 1)) > "$1"\ncase $n in\n{cases}\nesac\nexit 99\n'
         env = dict(os.environ, RETRY_FETCH_DELAY="0")
         result = subprocess.run(
             ["bash", str(SCRIPT), "bash", "-c", fake, "fake", str(self.count)],
@@ -58,13 +71,33 @@ class RetryFetchTest(unittest.TestCase):
 
     def test_other_fetch_messages_are_retried(self):
         for text in (
-            "go_deps+x: fetch_repo: Get https://proxy.golang.org/x: TLS handshake timeout",
+            NO_SUCH_PACKAGE,
+            "ERROR: An error occurred during the fetch of repository 'x':\n"
             "Error downloading [https://example.invalid/a.tar.gz] to /tmp/a",
+            "ERROR: java.io.IOException: Error downloading [https://example.invalid/a.tar.gz] to /tmp/a",
+            "\x1b[31m\x1b[1mERROR: \x1b[0m" + FETCH_ERROR.removeprefix("ERROR: "),
         ):
             with self.subTest(text):
                 self.count.write_text("0")
                 result, calls = self.run_fake([(text, 1), ("ok", 0)])
                 self.assertEqual((result.returncode, calls), (0, 2))
+
+    def test_fetch_words_outside_an_error_line_are_not_retried(self):
+        # A failed test step must not run again because its log holds a
+        # download that Bazel retried, or a test that prints the same words.
+        for text in (
+            "WARNING: Download from https://example.invalid/a.tar.gz failed: "
+            "Error downloading [https://example.invalid/a.tar.gz] to /tmp/a\n"
+            "FAIL: //lib:some_test",
+            "go_deps+x: fetch_repo: Get https://proxy.golang.org/x: TLS handshake timeout\n"
+            "FAIL: //lib:some_test",
+            "  An error occurred during the fetch of repository 'x'\nFAIL: //lib:some_test",
+        ):
+            with self.subTest(text):
+                self.count.write_text("0")
+                result, calls = self.run_fake([(text, 3), ("ok", 0)])
+                self.assertEqual((result.returncode, calls), (3, 1))
+                self.assertNotIn("::warning::", result.stdout)
 
     def test_output_is_passed_through(self):
         result, _ = self.run_fake([("hello from the command", 0)])

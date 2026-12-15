@@ -18,7 +18,12 @@ if [ "$#" -eq 0 ]; then
 fi
 
 delay=${RETRY_FETCH_DELAY:-15}
-pattern='An error occurred during the fetch of repository|Error downloading \[|fetch_repo: '
+# Bazel reports a failed fetch on a line that starts with "ERROR: ". Match
+# only those lines. A retried download prints a WARNING line, and a failed
+# test can print the same words. Neither may start a second run. The color
+# codes are optional, for runs with --color=yes.
+esc=$'\e'
+pattern="^(${esc}\\[[0-9;]*m)*ERROR: .*(An error occurred during the fetch of repository|Error downloading \\[|fetch_repo: )"
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 

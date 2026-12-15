@@ -275,7 +275,9 @@ module removed #512 from the queue (Dec 2026).
 
 `retry_fetch.sh` runs a command and keeps its log. If the command fails and
 the log shows a fetch error, the script writes a warning, waits 15 s and runs
-the command one more time. Any other failure is not run again, and keeps its
+the command one more time. A fetch error is a Bazel line that starts with
+`ERROR: ` and names a failed fetch. A `WARNING:` line for a download that
+Bazel retried does not count. Neither does the same text in a test's output. Any other failure is not run again, and keeps its
 exit status. Bazel does not keep a failed fetch, so the second run fetches
 again. A test that failed is not run again, so the retry cannot hide a test
 failure.
