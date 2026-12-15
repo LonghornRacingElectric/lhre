@@ -65,7 +65,7 @@ constexpr std::string_view kDynamicsName = "vehicle.yml";
 constexpr std::string_view kSchema = "lhr.vehicle.v2";
 constexpr std::string_view kDynamicsSchema = "boblib.vehicle.v1";
 // The Python loader's SAME_AXLE_TOLERANCE_M.
-constexpr double kSameAxleTolerance_m = 1e-3;
+constexpr double kSameAxleToleranceM = 1e-3;
 // CPython's math.radians multiplies by this, so the two loaders round alike.
 constexpr double kDegToRad = std::numbers::pi / 180.0;
 
@@ -717,11 +717,15 @@ double dynamics_wheel_mass(const YAML::Node & axle, const std::string & side)
       continue;
     }
     seen.push_back(part);
+    std::string label = side;
+    label += ".masses.";
+    label += part;
     const YAML::Node values = get(masses, part);
     if (!values.IsMap()) {
-      dynamics_fail(side + ".masses." + part, "require a configuration mapping");
+      dynamics_fail(label, "require a configuration mapping");
     }
-    total += dynamics_number(values, side + ".masses." + part + ".mass_kg");
+    label += ".mass_kg";
+    total += dynamics_number(values, label);
   }
   if (!(total > 0)) {
     dynamics_fail(side + ".masses", "require a positive total mass");
@@ -767,13 +771,13 @@ Dynamics load_dynamics(const std::filesystem::path & path)
   if (!(centers[0][1] > 0)) {
     dynamics_fail("front.suspension.wheel_center_m", "require the left wheel centre (y > 0)");
   }
-  if (!(std::abs(centers[0][1] - centers[1][1]) <= kSameAxleTolerance_m / 2.0)) {
+  if (!(std::abs(centers[0][1] - centers[1][1]) <= kSameAxleToleranceM / 2.0)) {
     dynamics_fail("rear.suspension.wheel_center_m", "require the front track within 1 mm");
   }
   if (!(radii[0] > 0)) {
     dynamics_fail("front.wheel.radius_m", "require a positive radius");
   }
-  if (!(std::abs(radii[0] - radii[1]) <= kSameAxleTolerance_m)) {
+  if (!(std::abs(radii[0] - radii[1]) <= kSameAxleToleranceM)) {
     dynamics_fail("rear.wheel.radius_m", "require the front radius within 1 mm");
   }
   dynamics.track_m = 2.0 * centers[0][1];
