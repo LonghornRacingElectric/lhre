@@ -78,6 +78,13 @@ need measuring on the car, and `REQUIRED` for a requirement that the car's
 design must meet but that nobody has measured yet. When you measure one,
 replace the number and drop the tag.
 
+The `BobSim` numbers are copies of the repo's
+[`vehicle/vehicle.yml`](../../../../vehicle/README.md), the file that BobSim
+and the FMU plant read. `test/test_dynamics_agreement.py` fails when the
+wheelbase, track, wheel radius, sprung mass, sprung inertia or unsprung
+corner mass here no longer matches that file. When you change the car in
+`vehicle/vehicle.yml`, change the copy here in the same PR.
+
 ## Body box
 
 `body_length_m`, `body_width_m`, `body_height_m`, `body_center_x_m` and
