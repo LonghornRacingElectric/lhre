@@ -1,5 +1,7 @@
 #include "lhr_vehicle/vehicle.hpp"
 
+// PackageNotFoundError is declared here, not in the share-directory header.
+#include <ament_index_cpp/get_package_prefix.hpp>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <filesystem>
 #include <stdexcept>
