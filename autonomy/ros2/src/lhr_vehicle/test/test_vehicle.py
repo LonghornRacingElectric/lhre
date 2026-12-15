@@ -5,7 +5,8 @@ import math
 from pathlib import Path
 
 import lhr_vehicle
-from lhr_vehicle import config_path, dynamics_path, load_vehicle, vehicle_sha256
+from lhr_vehicle import (
+    config_path, dynamics_path, load_vehicle, source_config_path, vehicle_sha256)
 import pytest
 import yaml
 
@@ -26,15 +27,33 @@ def test_config_path_without_ament_falls_back_to_the_source_tree(monkeypatch):
 
     monkeypatch.setattr(packages, 'get_package_share_directory', not_installed)
 
-    source_copy = (Path(lhr_vehicle.__file__).resolve().parents[5]
-                   / 'vehicle' / 'autonomy.yml')
-    if source_copy.exists():
-        # Imported from the checkout: the fallback must be that copy.
-        assert config_path() == source_copy
+    here = Path(lhr_vehicle.__file__).resolve()
+    source_copies = [parent / 'vehicle' / 'autonomy.yml' for parent in here.parents
+                     if (parent / 'vehicle' / 'autonomy.yml').is_file()]
+    if source_copies:
+        # Imported from the checkout or its install/ tree: the fallback is
+        # the nearest vehicle/ folder above the module.
+        assert config_path() == source_copies[0]
+        assert source_config_path() == source_copies[0]
     elif not Path('/opt/lhr/vehicle/autonomy.yml').exists():
-        # Imported from an install tree: no guessing, a clear error.
+        # Imported from outside any checkout: no guessing, a clear error.
         with pytest.raises(FileNotFoundError):
             config_path()
+        with pytest.raises(FileNotFoundError):
+            source_config_path()
+
+
+def test_source_config_path_finds_the_repo_from_an_install_tree(monkeypatch, tmp_path):
+    """The generators must find vehicle/ from install/, not only from src/."""
+    repo = tmp_path / 'repo'
+    (repo / 'vehicle').mkdir(parents=True)
+    (repo / 'vehicle' / 'autonomy.yml').write_text('{}')
+    module = (repo / 'autonomy' / 'ros2' / 'install' / 'lhr_vehicle' / 'lib'
+              / 'python3.12' / 'site-packages' / 'lhr_vehicle' / '__init__.py')
+    module.parent.mkdir(parents=True)
+    module.touch()
+    monkeypatch.setattr(lhr_vehicle, '__file__', str(module))
+    assert source_config_path() == repo / 'vehicle' / 'autonomy.yml'
 
 
 def test_vehicle_yml_is_the_file_beside_autonomy_yml(tmp_path):

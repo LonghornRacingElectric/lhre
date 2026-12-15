@@ -187,11 +187,17 @@ def _source_tree_vehicle_dirs() -> Tuple[Path, ...]:
     """
     Return the repo's vehicle/ folders that a checkout can have.
 
-    The first is the folder in this checkout. The dev container mounts
-    autonomy/ away from the rest of the repo and mounts the repo at
-    /opt/lhr, so the second is the folder there.
+    The first folders are the vehicle/ folders above this file. This
+    module runs from the source tree and from install/, so its depth in
+    the checkout changes. The dev container mounts autonomy/ away from
+    the rest of the repo and mounts the repo at /opt/lhr, so the last is
+    the folder there.
     """
-    return (Path(__file__).resolve().parents[5] / 'vehicle', Path('/opt/lhr/vehicle'))
+    here = Path(__file__).resolve()
+    ancestors = tuple(
+        parent / 'vehicle' for parent in here.parents
+        if (parent / 'vehicle' / CONFIG_NAME).is_file())
+    return ancestors + (Path('/opt/lhr/vehicle'),)
 
 
 def _config_file(name: str, source_dirs: Tuple[Path, ...]) -> Path:
