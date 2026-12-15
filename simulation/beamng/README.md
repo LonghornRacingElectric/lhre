@@ -4962,10 +4962,12 @@ shook and the car slid straight on. Runs `r15_*` on BeamNG.tech on
   110.4 deg on the inner side.
 - In w0174.62 the mean yaw rate in the 1 s after the real handwheel
   reaches 118 deg is 0.63 rad/s with the shake and 0.77 rad/s without
-  the stop. The real car reaches 1.22 rad/s. The lock angle may cause
-  part of the rest. The 12/08 data puts the real lock at about 25 deg
-  of mean road-wheel angle, against 31.5 deg in the model. The steering
-  ratio is in `vehicle.yml`, which VMOD owns.
+  the stop. The real car reaches 1.22 rad/s. The 12/08 data puts the
+  car's yaw-derived wheel angle at lock at about 24 deg. Measured the
+  same way at low speed, the model gives about the same, although
+  `vehicle.yml` gives 31.5 deg of geometric angle. So the lock angle
+  probably does not explain the rest (see
+  [orion_steering](../../apps/telemetry/analysis/orion_steering/README.md#what-the-curve-is)).
 
 ### Rear sliding friction
 
