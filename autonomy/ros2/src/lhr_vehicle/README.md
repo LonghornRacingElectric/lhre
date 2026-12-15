@@ -16,6 +16,13 @@ the bytes of `vehicle.yml`. An autonomy edit in that file would change the
 bundle id and force an FMU rebuild. The loader reads both files and gives
 one `Vehicle`, so a consumer does not see the split.
 
+The parsing itself lives in the repo's shared
+[`vehicle/loader/`](../../../../vehicle/loader/README.md), which has no ROS.
+This package builds it and installs it as the `vehicle_loader` Python
+package and as part of the `lhr_vehicle::vehicle` library. It adds the
+ament lookup of the installed files (`config_path()`) and keeps the
+`lhr_vehicle` names, so no node imports `vehicle_loader` directly.
+
 - `lhr_control` (pure pursuit) and `lhr_sim_kinematic` take their
   `wheelbase` / `max_steer` parameter *defaults* from it. Launch-file
   overrides still work; the file only replaces the hardcoded fallbacks.
@@ -203,7 +210,9 @@ config.wheelbase_m = vehicle.wheelbase_m;  // the parameter's default
 ```
 
 [`include/lhr_vehicle/vehicle.hpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_vehicle/include/lhr_vehicle/vehicle.hpp)
-mirrors the Python dataclasses field for field, with the same names and
+takes the types from the shared
+[`vehicle_loader/vehicle.hpp`](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/loader/cpp/include/vehicle_loader/vehicle.hpp)
+and adds `config_path()` and `load_vehicle()`. The types mirror the Python dataclasses field for field, with the same names and
 units: `Imu`, `Brakes`, `StereoCamera` and `Vehicle`, `Vec3` as
 `std::array<double, 3>`, and each Python property as a const member
 function (`fx_px()`, `half_track_m()`). `config_path()` finds only the

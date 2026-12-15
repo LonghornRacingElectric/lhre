@@ -46,19 +46,32 @@ TIRE_MESH_REF_SCALE = 2.17
 TIRE_MESH_REF_OFFSET = (-0.59, -0.20, -0.61)
 
 
+# Import paths for a run without a sourced ROS install: lhr_vehicle's source,
+# and the shared car loader in the repo's vehicle/loader/python (or the dev
+# container's /opt/lhr mount of the repo).
+SOURCE_IMPORT_DIRS = (SRC_DIR / 'lhr_vehicle',
+                      SRC_DIR.parents[2] / 'vehicle' / 'loader' / 'python',
+                      Path('/opt/lhr/vehicle/loader/python'))
+
+
+def import_source_paths():
+    """Make lhr_vehicle and vehicle_loader importable from the source tree."""
+    try:
+        import lhr_vehicle  # noqa: F401
+    except ImportError:
+        sys.path[:0] = [str(d) for d in SOURCE_IMPORT_DIRS if d.is_dir()]
+
+
 def load_source_vehicle():
     """Load the repo's vehicle files: an installed copy can predate the edit."""
-    try:
-        from lhr_vehicle import load_vehicle, source_config_path
-    except ImportError:
-        sys.path.insert(0, str(SRC_DIR / 'lhr_vehicle'))
-        from lhr_vehicle import load_vehicle, source_config_path
+    import_source_paths()
+    from vehicle_loader import load_vehicle, source_config_path
     return load_vehicle(source_config_path())
 
 
 def load_source_parts():
     """Read the source tree's parts manifest: an installed copy can predate a rebuild."""
-    load_source_vehicle()  # makes lhr_vehicle importable
+    import_source_paths()
     from lhr_vehicle.articulation import load_parts
     return load_parts(PARTS_JSON)
 

@@ -16,6 +16,11 @@ SOURCE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 for package in ('lhr_gazebo', 'lhr_metrics', 'lhr_trackgen', 'lhr_vehicle'):
     sys.path.insert(0, str(SOURCE/package))
+# lhr_vehicle imports the shared car loader in the repo's vehicle/ folder.
+for loader in (SOURCE.parents[2]/'vehicle'/'loader'/'python',
+               Path('/opt/lhr/vehicle/loader/python')):
+    if loader.is_dir():
+        sys.path.insert(0, str(loader))
 
 from generate_world import _vehicle_nose_m, generate_world_sdf  # noqa: E402, I100
 from lhr_gazebo.imported_tracks import (  # noqa: E402

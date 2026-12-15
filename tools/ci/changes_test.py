@@ -122,6 +122,11 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "autonomy"})
         self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "autonomy"})
 
+    def test_vehicle_loader_runs_no_bobsim_job(self):
+        # Only autonomy builds the shared loader. A loader/ elsewhere runs both.
+        self.assertEqual(on(["vehicle/loader/cpp/src/vehicle.cpp"]), {"bazel", "autonomy"})
+        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "autonomy"})
+
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
 

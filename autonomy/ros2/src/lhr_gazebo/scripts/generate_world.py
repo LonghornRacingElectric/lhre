@@ -19,7 +19,7 @@ import textwrap
 # Allow importing lhr_trackgen even when not installed as a ROS package.
 # Walk up to find the src directory and add trackgen to the path.
 _this_dir = os.path.dirname(os.path.abspath(__file__))
-for _package in ('lhr_trackgen', 'lhr_vehicle'):
+for _package in ('lhr_trackgen',):
     _source = os.path.join(_this_dir, os.pardir, os.pardir, _package)
     if os.path.isdir(_source):
         sys.path.insert(0, _source)
@@ -42,12 +42,17 @@ CONE_MODELS = {
 
 def _vehicle_nose_m() -> float:
     """How far the car's foremost point is ahead of base_link (rear axle)."""
-    vehicle_pkg = os.path.join(_this_dir, os.pardir, os.pardir, 'lhr_vehicle')
     try:
-        from lhr_vehicle import load_vehicle, source_config_path
+        from vehicle_loader import load_vehicle, source_config_path
     except ImportError:
-        sys.path.insert(0, vehicle_pkg)
-        from lhr_vehicle import load_vehicle, source_config_path
+        # No sourced ROS install: use the repo's shared loader, or the dev
+        # container's /opt/lhr mount of the repo.
+        repo = os.path.join(_this_dir, *[os.pardir] * 5)
+        for root in (repo, '/opt/lhr'):
+            loader = os.path.join(root, 'vehicle', 'loader', 'python')
+            if os.path.isdir(loader):
+                sys.path.insert(0, loader)
+        from vehicle_loader import load_vehicle, source_config_path
     # The repo's vehicle files, like generate_vehicle_model.py: an installed
     # copy can predate the edit.
     veh = load_vehicle(source_config_path())
