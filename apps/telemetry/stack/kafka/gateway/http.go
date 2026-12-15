@@ -12,7 +12,10 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 func (e *Engine) Handler(token string) http.Handler {
@@ -133,6 +136,139 @@ func (e *Engine) queryHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, page)
 }
 
+// An unbounded live latest-value stream reads the ring's latest map on each
+// tick, so it can tick faster. A bounded latest stream (t0 or drive_day) can
+// fall back to a Postgres query, so it keeps the window tick. A window stream
+// runs a range query on each tick. The tick adds up to one period of delay
+// between ingest and the browser.
+//
+// Each query still opens a short Postgres snapshot. So that the faster tick
+// does not multiply that load by the number of clients, unbounded latest
+// streams with the same query share one result per tick (see sharedEvent).
+const (
+	latestStreamTick = 100 * time.Millisecond
+	windowStreamTick = 250 * time.Millisecond
+)
+
+// newStreamTicker returns the tick channel of a stream and a function that
+// stops it. It is a variable so that a test can record the tick period that
+// streamHTTP asks for, and give a channel that never ticks.
+var newStreamTicker = func(period time.Duration) (<-chan time.Time, func()) {
+	ticker := time.NewTicker(period)
+	return ticker.C, ticker.Stop
+}
+
+func streamTick(query Request) time.Duration {
+	if unboundedLatest(query) {
+		return latestStreamTick
+	}
+	return windowStreamTick
+}
+
+// streamEvent runs one stream query and encodes it as an SSE data or gap event.
+func (e *Engine) streamEvent(ctx context.Context, query Request) []byte {
+	page, err := e.query(ctx, query, true)
+	var event any
+	if err != nil {
+		failure := publicError(err)
+		event = map[string]any{"type": "gap", "code": failure.Code, "message": failure.Message}
+	} else {
+		event = map[string]any{"type": "data", "page": page}
+	}
+	data, _ := json.Marshal(event)
+	return data
+}
+
+// sharesResult reports whether a stream can use a shared result. A shared
+// result can be up to one tick old. A stream with t1 "live" runs again on the
+// next tick, so it corrects that delay. A stream with t1 empty runs again only
+// after new ingest, so it could keep an old value. It does not share.
+func sharesResult(query Request) bool {
+	return unboundedLatest(query) && query.T1 == "live"
+}
+
+// sharedStreams holds the last event of each unbounded latest query, so that
+// streams with the same query run it at most once per tick.
+type sharedStreams struct {
+	mu     sync.Mutex
+	last   map[string]sharedResult
+	flight singleflight.Group
+	now    func() time.Time
+}
+
+type sharedResult struct {
+	at   time.Time
+	data []byte
+}
+
+// sharedEvent returns an event for query that is at most maxAge old. Only one
+// caller runs the query when many ask at the same time. The query does not use
+// the caller's context, so a client that disconnects does not fail the others.
+//
+// The caller waits for the flight only while ctx is live. A client that
+// disconnects during a slow query leaves at once, and sharedEvent returns nil.
+func (e *Engine) sharedEvent(ctx context.Context, query Request, maxAge time.Duration) []byte {
+	key, _ := json.Marshal(query)
+	if data, ok := e.shared.fresh(string(key), maxAge); ok {
+		return data
+	}
+	result := e.shared.flight.DoChan(string(key), func() (any, error) {
+		return e.runShared(string(key), query, maxAge), nil
+	})
+	select {
+	case r := <-result:
+		return r.Val.([]byte)
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// clock returns the time that shared results are aged by. A test can set now.
+func (s *sharedStreams) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// fresh returns the stored result for key if it is younger than maxAge.
+func (s *sharedStreams) fresh(key string, maxAge time.Duration) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hit, ok := s.last[key]
+	if !ok || s.clock().Sub(hit.at) >= maxAge {
+		return nil, false
+	}
+	return hit.data, true
+}
+
+// runShared runs inside the singleflight. A caller can miss in sharedEvent and
+// reach the flight after another flight stored a result. So runShared checks
+// again and does not run a second query.
+func (e *Engine) runShared(key string, query Request, maxAge time.Duration) []byte {
+	s := &e.shared
+	if data, ok := s.fresh(key, maxAge); ok {
+		return data
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	data := e.streamEvent(ctx, query)
+	now := s.clock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last == nil {
+		s.last = map[string]sharedResult{}
+	}
+	// Drop results that no stream can use, so old queries do not stay in memory.
+	for k, v := range s.last {
+		if now.Sub(v.at) > time.Second {
+			delete(s.last, k)
+		}
+	}
+	s.last[key] = sharedResult{now, data}
+	return data
+}
+
 // The existing SSE transport carries unified query results. No per-client
 // Kafka consumer or alternative streaming protocol is introduced.
 func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
@@ -155,23 +291,23 @@ func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	changes, unsubscribe := e.Cache.Ring.Subscribe()
 	defer unsubscribe()
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
+	ticks, stop := newStreamTicker(streamTick(query))
+	defer stop()
 	dirty := true
 	for {
 		if dirty {
-			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-			page, err := e.query(ctx, query, true)
-			cancel()
-			var event any
-			if err != nil {
-				failure := publicError(err)
-				event = map[string]any{"type": "gap", "code": failure.Code, "message": failure.Message}
+			var data []byte
+			if sharesResult(query) {
+				data = e.sharedEvent(r.Context(), query, latestStreamTick)
+				if data == nil {
+					return
+				}
 			} else {
-				event = map[string]any{"type": "data", "page": page}
+				ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+				data = e.streamEvent(ctx, query)
+				cancel()
 			}
-			data, _ := json.Marshal(event)
-			if _, err = fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
 				return
 			}
 			flusher.Flush()
@@ -185,10 +321,10 @@ func (e *Engine) streamHTTP(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-r.Context().Done():
 				return
-			case <-ticker.C:
+			case <-ticks:
 				dirty = true
 			}
-		case <-ticker.C:
+		case <-ticks:
 			if query.T1 == "live" {
 				dirty = true
 			}

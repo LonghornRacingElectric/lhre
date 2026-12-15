@@ -23,9 +23,11 @@ everywhere.
   You can do this before the approval and the checks are done. GitHub
   queues the PR when they are. The queue then tests the PR on top of
   `main` and the PRs ahead of it, and merges it when `All checks passed`
-  succeeds there. You do not need to watch CI. If the queue run fails,
-  GitHub removes the PR from the queue. Fix it, then queue it again. To
-  leave the queue, click **Remove from queue**.
+  succeeds there. If `main` did not move since your PR's last passed run,
+  the queue reuses that run and merges in about a minute. You do not need
+  to watch CI. If the queue run fails, GitHub removes the PR from the
+  queue. Fix it, then queue it again. To leave the queue, click
+  **Remove from queue**.
 - Reviews are routed by `.github/CODEOWNERS`: a PR touching `autonomy/`
   automatically requests the `@LonghornRacingElectric/autonomous` team,
   and the approving review must come from one of its members (code-owner

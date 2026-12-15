@@ -8,13 +8,13 @@ The output stays in ignored `out/fmu/`.
 ## Source and build
 
 `make fmu-source` clones BobLib into `out/fmu/boblib-source` and checks out
-`f3d2ccbd57b7a932ed9676400c482429e6b28973`, the reviewed VehicleFMI exporter pin.
+`4f627f8db1c8d20f7064acf014287fc5ca59c5c7`, the reviewed VehicleFMI exporter pin.
 This step needs GitHub access. It refuses local source changes. The subsequent
 container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The exporter and BobSim `eed0aba` use the same BobLib `f3d2ccb` model
+The exporter and BobSim `d486bd3` use the same BobLib `4f627f8` model
 tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
 canonical vehicle configuration in the generated record. The wrapper reads
 the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's
@@ -101,7 +101,7 @@ and may retain the built-in controller. Rebuild after vehicle, tire or
 calibration-pin changes. Rebuild older artifacts to add the modeled sensor outputs.
 See the [FMU sensor contract](../../autonomy/ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds).
 The source checkout and installed nested dependency
-remain clean; generated records need no `make records-undo` for this target.
+remain clean; generated records never reach the submodule for this target.
 
 ## Validation
 

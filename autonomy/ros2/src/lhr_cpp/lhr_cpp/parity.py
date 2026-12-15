@@ -385,8 +385,7 @@ def run(adapter, bag_paths, tolerances=None, limit=None, max_problems=20, sim_ti
             try:
                 data = adapter.decode(name, msg)
             except ValueError as error:
-                # Both nodes skip a message their decoder refuses, so the run
-                # skips it too, and goes on with the rest of the bag.
+                # The adapter rejects this input before either replay sees it.
                 report.skipped += 1
                 if len(report.skips) < max_problems:
                     report.skips.append({'bag': str(bag), 'source': name, 'stamp_ns': stamp,
