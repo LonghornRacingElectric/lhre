@@ -20,7 +20,7 @@ step to speed 0 would lock all four wheels at speed and slide the car at
 about 1 g, harder than any brake Orion has. The locked front tyres also
 knock Gazebo's 0.1 kg steering knuckles off their commanded angle, out to
 the joint stops, and safety_node reads that as a stuck actuator. A falling
-speed command therefore ramps down no faster than vehicle.yaml's spring
+speed command therefore ramps down no faster than autonomy.yml's spring
 brake (ebs_decel_mps2), which keeps the tyres rolling.
 """
 

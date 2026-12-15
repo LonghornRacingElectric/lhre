@@ -57,7 +57,7 @@ covariance arrays and must not be interpreted as measured certainty.
 | `publish_hz` | `50.0` | Predict + publish rate (Hz) |
 | `frame_id` / `child_frame_id` | `map` / `base_link` | TF frames |
 | `publish_tf` | `true` | Broadcast `map → base_link` |
-| `wheel_radius` | from `vehicle.yaml` | Finite, positive rolling radius (m) |
+| `wheel_radius` | from `vehicle.yml` | Finite, positive rolling radius (m) |
 | `rear_wheel_names` | `['rl', 'rr']` | Joint names to read from the wheel message |
 | `init_x` / `init_y` / `init_yaw` | `0.0` | Start pose |
 | `init_pose_topic` | `''` | Seed the start pose from the first message here instead |

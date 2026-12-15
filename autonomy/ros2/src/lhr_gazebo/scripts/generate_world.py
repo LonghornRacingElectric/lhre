@@ -44,13 +44,13 @@ def _vehicle_nose_m() -> float:
     """How far the car's foremost point is ahead of base_link (rear axle)."""
     vehicle_pkg = os.path.join(_this_dir, os.pardir, os.pardir, 'lhr_vehicle')
     try:
-        from lhr_vehicle import load_vehicle
+        from lhr_vehicle import load_vehicle, source_config_path
     except ImportError:
         sys.path.insert(0, vehicle_pkg)
-        from lhr_vehicle import load_vehicle
-    # The source-tree YAML, like generate_vehicle_model.py: an installed
+        from lhr_vehicle import load_vehicle, source_config_path
+    # The repo's vehicle files, like generate_vehicle_model.py: an installed
     # copy can predate the edit.
-    veh = load_vehicle(os.path.join(vehicle_pkg, 'config', 'vehicle.yaml'))
+    veh = load_vehicle(source_config_path())
     return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
 
 

@@ -117,6 +117,11 @@ class AreasTest(unittest.TestCase):
     def test_vehicle_runs_sim_car_and_autonomy(self):
         self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
 
+    def test_autonomy_vehicle_file_runs_no_bobsim_job(self):
+        # Only autonomy reads it. A file with a longer name still runs both.
+        self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "autonomy"})
+        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "autonomy"})
+
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
 

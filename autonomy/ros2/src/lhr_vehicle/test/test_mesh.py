@@ -1,5 +1,5 @@
 """
-Checks on the checked-in CAD mesh and its agreement with vehicle.yaml.
+Checks on the checked-in CAD mesh and its agreement with autonomy.yml.
 
 The mesh is the one input here that nothing else validates. It arrives as
 opaque binary from a CAD export, and the ways it goes wrong are quiet: an

@@ -1,4 +1,4 @@
-"""Keep both committed vehicle models in sync with the generator and vehicle.yaml."""
+"""Keep both committed vehicle models in sync with the generator and autonomy.yml."""
 
 from dataclasses import replace
 import importlib.util
@@ -247,7 +247,7 @@ def test_the_chassis_collides_as_the_cad_body_above_the_wheel_centres(stereo):
     collision = chassis.find("collision[@name='body_collision']")
     dx, dy, dz = (float(v) for v in collision.findtext('pose').split()[:3])
     length, width, height = (float(v) for v in collision.findtext('geometry/box/size').split())
-    # The box spans the CAD body front to back and side to side (vehicle.yaml).
+    # The box spans the CAD body front to back and side to side (autonomy.yml).
     assert cx + dx - length / 2 == pytest.approx(veh.body_rear_x_m, abs=1e-4)
     assert cx + dx + length / 2 == pytest.approx(veh.body_front_x_m, abs=1e-4)
     assert (dy, width) == (0., pytest.approx(veh.body_width_m))

@@ -6,7 +6,7 @@ ground, which is what the estimator, planner and controller work in. The
 sensors are bolted to the sprung body, which rolls and pitches about the
 rear-axle reference point and heaves (the FMU outputs in #458). The body
 frame here is ``base_link`` carried by the body: at rest the two
-coincide, so every mount in ``vehicle.yaml``, which is given in
+coincide, so every mount in ``autonomy.yml``, which is given in
 ``base_link`` at design ride height, is also the mount in the body frame.
 Gazebo's sensor rig and the Mid-360 caster are placed with this pose.
 """

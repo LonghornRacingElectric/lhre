@@ -60,6 +60,27 @@ install(PROGRAMS scripts/vehicle_scene.py
   DESTINATION lib/${PROJECT_NAME} RENAME vehicle_scene)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME}
   FILES_MATCHING PATTERN "*.yaml")
+# The car's numbers live once, in the repo's vehicle/ folder (vehicle/README.md):
+# vehicle.yml, which BobSim and the FMU also read, and autonomy.yml beside it.
+# The dev container mounts the repo at /opt/lhr. Both files go next to
+# record_qos.yaml, since the loaders read vehicle.yml from autonomy.yml's
+# folder.
+set(LHR_VEHICLE_DIR "" CACHE PATH "The repo's vehicle/ folder")
+if(NOT LHR_VEHICLE_DIR)
+  foreach(candidate "${CMAKE_CURRENT_SOURCE_DIR}/../../../../vehicle" "/opt/lhr/vehicle")
+    if(EXISTS "${candidate}/vehicle.yml" AND EXISTS "${candidate}/autonomy.yml")
+      get_filename_component(LHR_VEHICLE_DIR "${candidate}" REALPATH)
+      break()
+    endif()
+  endforeach()
+endif()
+if(NOT EXISTS "${LHR_VEHICLE_DIR}/vehicle.yml" OR NOT EXISTS "${LHR_VEHICLE_DIR}/autonomy.yml")
+  message(FATAL_ERROR
+    "lhr_vehicle: cannot find vehicle/vehicle.yml and vehicle/autonomy.yml. "
+    "Build from a full lhre checkout, or set LHR_VEHICLE_DIR.")
+endif()
+install(FILES "${LHR_VEHICLE_DIR}/vehicle.yml" "${LHR_VEHICLE_DIR}/autonomy.yml"
+  DESTINATION share/${PROJECT_NAME}/config)
 # In share/ because that is where a package:// URI resolves, which is how
 # the viewer fetches orion.stl. vehicle_scene reads the parts from here and
 # sends them inside its message instead.
@@ -72,7 +93,7 @@ if(BUILD_TESTING)
     SOURCES test/test_vehicle.cpp
     LINK vehicle)
   target_compile_definitions(test_vehicle PRIVATE
-    LHR_VEHICLE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/config/vehicle.yaml")
+    LHR_VEHICLE_YAML="${LHR_VEHICLE_DIR}/autonomy.yml")
   # Prints what the C++ loader reads, for test_cross_language.py to compare
   # with the Python loader. Not installed.
   add_executable(vehicle_dump test/vehicle_dump.cpp)

@@ -78,7 +78,7 @@ def test_imu_noise_draws_a_fixed_startup_bias_per_seed():
     assert np.array_equal(first.gyro_bias, again.gyro_bias)
     assert np.array_equal(first.accel_bias, again.accel_bias)
     assert not np.array_equal(first.gyro_bias, other.gyro_bias)
-    # 25 Hz at the 20 ms step, below vehicle.yaml's 50 Hz.
+    # 25 Hz at the 20 ms step, below autonomy.yml's 50 Hz.
     assert first.gyro_std == pytest.approx(IMU.gyro_noise_density_rad_s_sqrt_hz * 5.)
     assert first.accel_std == pytest.approx(IMU.accel_noise_density_m_s2_sqrt_hz * 5.)
     biases = np.array([SensorModel(IMU, .02, seed=s, imu_noise=True).gyro_bias
@@ -108,5 +108,5 @@ def test_startup_bias_can_be_dropped_while_the_same_white_noise_stays():
 
 
 def test_imu_mount_is_orions_chassis_link_origin():
-    """Half the 1.5494 m wheelbase forward of the rear axle, 0.35 m up (vehicle.yaml)."""
+    """Half the 1.5494 m wheelbase forward of the rear axle, 0.35 m up (autonomy.yml)."""
     assert imu_mount_m(load_vehicle()) == pytest.approx((.7747, .35))
