@@ -178,6 +178,13 @@ source-tree copy when imported straight from the checkout. The model
 generator always passes the source-tree path explicitly so an installed
 copy can never be stale relative to the YAML being edited.
 
+The build copies both files into the package's `share/` folder. CMake looks
+for them in the checkout's `vehicle/` folder, four levels above the package,
+and then in `/opt/lhr/vehicle/`, where the
+[dev container](../../docker/README.md) mounts the repository. If neither
+exists, the configure step stops. Build from a full lhre checkout, or set
+`-DLHR_VEHICLE_DIR=<path to vehicle/>`.
+
 Every number must be a finite int or float and `vehicle.name` a string. The
 loader checks each field's type rather than passing it through `float()` or
 `str()`, which take a quoted number, a boolean or a NaN, and the error names
