@@ -314,7 +314,7 @@ jobs:
         run: |
           : > .bazelrc.user
           if [ "$RUNNER_OS" = Windows ]; then
-            echo "startup --output_user_root=C:/_bzl" >> .bazelrc.user
+            echo "startup --output_user_root=D:/_bzl" >> .bazelrc.user
           fi
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >> .bazelrc.user
@@ -335,11 +335,14 @@ jobs:
       # invalidates correctly) and action results come from BuildBuddy
       # anyway; this cache exists to skip re-downloading and re-extracting
       # toolchains. Linux doesn't need it: its actions run remotely.
+      # The cache lives on D:, the runner's work drive. Unpacking it onto C:
+      # took 4 to 5 min of the job (Dec 2026 queue runs). C: is the image's
+      # system drive, and it is much slower to write many small files.
       - name: Cache Bazel
         if: matrix.os == 'Windows'
         uses: actions/cache@v6
         with:
-          path: "C:/_bzl"
+          path: "D:/_bzl"
           key: ${{ runner.os }}-bazel-${{ hashFiles('MODULE.bazel.lock', '.bazelversion', 'requirements_lock.txt') }}
           restore-keys: |
             ${{ runner.os }}-bazel-
@@ -428,7 +431,7 @@ jobs:
               echo "::warning file=$f::no host test links this file, so its coverage isn't measured"
           done <<< "$changed"
 
-      # The post-job cache save tars C:/_bzl; the Bazel server must not be
+      # The post-job cache save tars D:/_bzl; the Bazel server must not be
       # holding locks/open files in it when that happens.
       - name: Shut down Bazel
         if: ${{ always() && matrix.os == 'Windows' }}

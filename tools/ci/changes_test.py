@@ -344,6 +344,17 @@ class JobsTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertRegex(self.jobs[name], r"(?m)^    timeout-minutes: \d+$")
 
+    def test_windows_bazel_cache_holds_the_output_root_on_d(self):
+        # The cache step must save and restore the directory that Bazel
+        # really uses, or every run starts cold. It is on D:, because
+        # unpacking it onto C: took 4 to 5 min of each Windows run.
+        bazel = self.jobs["bazel"]
+        root = re.search(r'echo "startup --output_user_root=(\S+)"', bazel).group(1)
+        cache = re.search(r'- name: Cache Bazel\n.*?path: "([^"]+)"', bazel, re.DOTALL).group(1)
+        self.assertEqual(root, cache)
+        self.assertTrue(root.startswith("D:/"), root)
+        self.assertIn(f"tars {root};", bazel)
+
     def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
         (whole,) = colcon_tests(self.jobs["autonomy"])
         self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})

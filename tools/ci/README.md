@@ -199,6 +199,22 @@ To move a path between areas, change `AREAS` and add the case to
 `python3 -m unittest tools.ci.changes_test` from the repo root.
 `simulation/tests/test_ci_contract.py` also checks the `car` area.
 
+## The Windows Bazel cache
+
+`Bazel (Windows)` builds on the runner, not on BuildBuddy's executors. To
+skip toolchain downloads, it saves Bazel's output root to the GitHub Actions
+cache and restores it on the next run. Runs on `main` write the cache, and
+PR and queue runs read it. The key is the hash of the files that pin external
+dependencies, so most runs restore an exact match.
+
+The output root is `D:/_bzl`, on the runner's work drive. The cache is about
+1.6 GB. Unpacking it onto `C:`, the system drive, took 4 to 5 min of each run
+in Dec 2026. `changes_test` checks that the cache path and the output root
+are the same directory.
+
+A change to the path changes the cache's version, so the first run after it
+starts cold. The next push to `main` writes a new cache.
+
 ## The merge queue
 
 PRs to `main` merge through GitHub's merge queue.
