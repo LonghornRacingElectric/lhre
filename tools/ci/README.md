@@ -156,7 +156,8 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 
 Every autonomy job runs `install_deps.sh`, so a change to it runs them.
 Every job that fetches BobSim runs `init_bobsim.sh`, so a change to it
-runs the sim, car and autonomy areas.
+runs the sim, car and autonomy areas. `simulation-next.yml` also runs on
+a PR that changes it.
 The image's other files change no job until a PR moves the pin in
 `ci.yml`, and that PR runs every area.
 

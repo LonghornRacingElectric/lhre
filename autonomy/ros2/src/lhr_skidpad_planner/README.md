@@ -94,3 +94,68 @@ ros2 run lhr_cpp timing node --python lhr_track_builder/skidpad_planner \
 ```
 
 Record `jetperf status` with the timing result.
+
+### Orin timing results
+
+The December 14, 2026 run used a Jetson AGX Orin with ROS 2 Jazzy.
+Both planners came from [5ed12f57](https://github.com/LonghornRacingElectric/lhre/commit/5ed12f5750ce1d17befbd237519f0a5f8a0bfae4).
+The C++ build used Release mode.
+
+`nvpmodel -q` reported MAXN (mode 0).
+`jetperf status` reported `clocks: stock (power mode 0000)`.
+The GPU clock floor was 306 MHz. The CPU0 clock floor was 729 MHz.
+
+Both tests replayed the same 106.1 s recorded Gazebo skidpad run.
+The recording was `hr-data/inputs/gate/runs/skidpad_r1/bag` on the Orin.
+The SHA-256 digest of `bag_0.mcap` was
+`ac0965712cec15cf46383b83d9b1ebf0cba7213372ca2f40f8c150a701cea4ca`.
+The recording contains odometry and LiDAR cones. This replay used no color topic.
+
+The core test retained three passes after one warm-up pass.
+The tick row contains 3,906 samples per implementation at a 50 ms simulated period.
+
+| Core operation | Python p50 / p99 | C++ p50 / p99 |
+| --- | ---: | ---: |
+| Timer tick | 954.8 / 1,002.3 µs | 47.1 / 61.6 µs |
+| Cone input | 11,188.4 / 18,766.8 µs | 91.4 / 165.2 µs |
+| Odometry input | 1.1 / 2.9 µs | 2.1 / 5.5 µs |
+
+The C++ core took 4.9% of the Python core’s wall time at the median timer tick.
+
+The node test replayed the recording at its original rate for each planner.
+It measured process central processing unit (CPU) time above the idle rate.
+The harness sent 69,015 messages to each planner and counted 1,302 paths from each.
+The replay included clock, odometry, and cone messages.
+The node cost per timer tick uses the number of published paths as its denominator.
+
+| Node metric | Python | C++ |
+| --- | ---: | ---: |
+| CPU above idle per published path | 62.19 ms | 4.09 ms |
+| CPU above idle per replayed input | 1.173 ms | 0.077 ms |
+| Peak resident memory | 100.0 MiB | 32.0 MiB |
+
+The C++ node used about 93.4% less CPU for the same number of paths.
+The per-path figure includes input callbacks between timer ticks.
+
+To repeat both measurements, use the recorded bag on an idle Orin at MAXN.
+From `autonomy/ros2`, build and source the workspace in Bash.
+
+```sh
+source /opt/ros/jazzy/setup.bash
+colcon build --merge-install --packages-up-to lhr_skidpad_planner lhr_track_builder \
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+source install/local_setup.bash
+export ROS_DOMAIN_ID=129 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export OPENBLAS_NUM_THREADS=1
+bag="$HOME/hr-data/inputs/gate/runs/skidpad_r1/bag"
+jetperf status
+nvpmodel -q
+
+ros2 run lhr_cpp timing core --adapter lhr_skidpad_planner.parity:SkidpadAdapter \
+  --bag "$bag" --sim-time --report /tmp/skidpad-core.json
+ros2 run lhr_cpp timing node --python lhr_track_builder/skidpad_planner \
+  --cpp lhr_skidpad_planner/skidpad_planner_cpp \
+  --bag "$bag" --input /clock --input /lhr/vehicle/odom \
+  --input /lhr/sensor/cones_detected --output /lhr/track/centerline \
+  --report /tmp/skidpad-node.json -- -p use_sim_time:=true
+```
