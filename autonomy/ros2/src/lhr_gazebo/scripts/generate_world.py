@@ -42,18 +42,20 @@ CONE_MODELS = {
 
 def _vehicle_nose_m() -> float:
     """How far the car's foremost point is ahead of base_link (rear axle)."""
-    vehicle_pkg = os.path.join(_this_dir, os.pardir, os.pardir, 'lhr_vehicle')
-    try:
-        from lhr_vehicle import load_vehicle, source_config_path
-    except ImportError:
-        # An install from before vehicle/ has no source_config_path. Forget
-        # it, so the retry comes from the source tree.
-        sys.path.insert(0, vehicle_pkg)
-        for name in [n for n in sys.modules if n.split('.')[0] == 'lhr_vehicle']:
+    # Read this checkout's car, like generate_vehicle_model.py. An install
+    # or another sourced workspace can hold an older lhr_vehicle, and its
+    # source_config_path() searches from its own folder.
+    vehicle_pkg = os.path.realpath(os.path.join(_this_dir, os.pardir, os.pardir, 'lhr_vehicle'))
+    if vehicle_pkg in sys.path:
+        sys.path.remove(vehicle_pkg)
+    sys.path.insert(0, vehicle_pkg)
+    for name, module in list(sys.modules.items()):
+        if name.split('.')[0] != 'lhr_vehicle':
+            continue
+        origin = getattr(module, '__file__', None)
+        if origin is None or not os.path.realpath(origin).startswith(vehicle_pkg + os.sep):
             del sys.modules[name]
-        from lhr_vehicle import load_vehicle, source_config_path
-    # The repo's vehicle files, like generate_vehicle_model.py: an installed
-    # copy can predate the edit.
+    from lhr_vehicle import load_vehicle, source_config_path
     veh = load_vehicle(source_config_path())
     return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
 

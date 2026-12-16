@@ -4,6 +4,7 @@ from dataclasses import replace
 import importlib.util
 import math
 from pathlib import Path
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 
@@ -303,3 +304,56 @@ def test_a_stale_install_falls_back_to_the_source(tmp_path, monkeypatch):
     world = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(world)
     assert world._vehicle_nose_m() > 0
+
+
+def _other_checkout(tmp_path):
+    """Copy this checkout's car and lhr_vehicle, with a body 1 m longer."""
+    repo = PKG_DIR.parents[3]
+    other = tmp_path / 'other'
+    shutil.copytree(repo / 'vehicle', other / 'vehicle', ignore=shutil.ignore_patterns('loader'))
+    shutil.copytree(PKG_DIR.parent / 'lhr_vehicle' / 'lhr_vehicle',
+                    other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle' / 'lhr_vehicle',
+                    ignore=shutil.ignore_patterns('__pycache__'))
+    config = other / 'vehicle' / 'autonomy.yml'
+    raw = yaml.safe_load(config.read_text(encoding='utf-8'))
+    raw['geometry']['body_length_m'] += 1.0
+    config.write_text(yaml.safe_dump(raw), encoding='utf-8')
+    return other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle'
+
+
+def _forget_lhr_vehicle(monkeypatch):
+    for name in list(sys.modules):
+        if name.split('.')[0] == 'lhr_vehicle':
+            monkeypatch.delitem(sys.modules, name)
+
+
+def _nose(veh):
+    """Return the nose that generate_world.py places the car by."""
+    return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
+
+
+def test_another_checkouts_lhr_vehicle_does_not_pick_the_car(tmp_path, monkeypatch):
+    # Another sourced workspace puts its lhr_vehicle first. Its
+    # source_config_path() finds that workspace's car, so both generators
+    # must import lhr_vehicle from this checkout instead.
+    other = _other_checkout(tmp_path)
+    own = _generator().load_source_vehicle()
+    _forget_lhr_vehicle(monkeypatch)
+    monkeypatch.setattr(sys, 'path', [str(other), *sys.path])
+    import lhr_vehicle
+    theirs = lhr_vehicle.load_vehicle(lhr_vehicle.source_config_path())
+    assert theirs.body_length_m == pytest.approx(own.body_length_m + 1.0)
+    assert _nose(theirs) != pytest.approx(_nose(own))
+
+    assert _generator().load_source_vehicle().body_length_m == pytest.approx(own.body_length_m)
+
+    # generate_world.py places the car by its nose, from the same files.
+    # Its own path setup puts the source first, so cache the other copy first.
+    _forget_lhr_vehicle(monkeypatch)
+    monkeypatch.setattr(sys, 'path', [str(other), *sys.path])
+    assert importlib.import_module('lhr_vehicle').__file__.startswith(str(other))
+    spec = importlib.util.spec_from_file_location(
+        'generate_world', PKG_DIR / 'scripts' / 'generate_world.py')
+    world = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(world)
+    assert world._vehicle_nose_m() == pytest.approx(_nose(own))
