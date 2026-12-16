@@ -4,7 +4,21 @@ Measure the Mid-360 point cloud handoff to the LiDAR detector and the ZED
 left rectified image handoff to camera and LiDAR fusion on the Orin.
 Compare the Python and C++ car stacks with the same recording.
 See [#381](https://github.com/LonghornRacingElectric/lhre/issues/381).
-These tools prepare the measurement. This page contains no Orin results.
+
+## Validation status
+
+[PR #473](https://github.com/LonghornRacingElectric/lhre/pull/473) merged the
+component launch, the matched-recording replay tools, and the trace report.
+Local checks covered component loading and both delivery modes.
+
+The Orin measurements depend on the C++ [LiDAR detector #372](https://github.com/LonghornRacingElectric/lhre/issues/372)
+and [camera and LiDAR fusion #373](https://github.com/LonghornRacingElectric/lhre/issues/373).
+Use both ports to complete these measurements:
+
+1. Measure handoff latency and central processing unit (CPU) use for each
+   sensor with intra-process communication enabled and disabled.
+2. Compare the Python and C++ stacks on the same recording at MAXN and 30 W.
+3. Record CPU use per node, scan-to-command latency, and dropped messages.
 
 ## Before a run
 
