@@ -51,7 +51,11 @@ def load_source_vehicle():
     try:
         from lhr_vehicle import load_vehicle, source_config_path
     except ImportError:
+        # An install from before vehicle/ has no source_config_path. Forget
+        # it, so the retry and its submodules come from the source tree.
         sys.path.insert(0, str(SRC_DIR / 'lhr_vehicle'))
+        for name in [n for n in sys.modules if n.split('.')[0] == 'lhr_vehicle']:
+            del sys.modules[name]
         from lhr_vehicle import load_vehicle, source_config_path
     return load_vehicle(source_config_path())
 

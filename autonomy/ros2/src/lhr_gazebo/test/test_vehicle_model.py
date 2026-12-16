@@ -4,6 +4,7 @@ from dataclasses import replace
 import importlib.util
 import math
 from pathlib import Path
+import sys
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -271,3 +272,21 @@ def test_the_chassis_inertia_is_vehicle_yamls_not_a_box(external_plant):
     inertia = root.find("model/link[@name='chassis']/inertial/inertia")
     assert tuple(float(inertia.findtext(k)) for k in ('ixx', 'iyy', 'izz')) == (
         veh.chassis_inertia_kg_m2)
+
+
+def test_a_stale_install_falls_back_to_the_source(tmp_path, monkeypatch):
+    # An install from before vehicle/: lhr_vehicle imports, but has no
+    # source_config_path and no articulation.
+    stale = tmp_path / 'lhr_vehicle'
+    stale.mkdir()
+    (stale / '__init__.py').write_text('def load_vehicle(path=None):\n    pass\n',
+                                       encoding='utf-8')
+    gen = _generator()
+    monkeypatch.setattr(sys, 'path', [str(tmp_path), *sys.path])
+    for name in list(sys.modules):
+        if name.split('.')[0] == 'lhr_vehicle':
+            monkeypatch.delitem(sys.modules, name)
+    import lhr_vehicle
+    assert not hasattr(lhr_vehicle, 'source_config_path')
+    assert gen.load_source_vehicle().wheelbase_m > 0
+    assert gen.load_source_parts()
