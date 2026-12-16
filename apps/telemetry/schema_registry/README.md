@@ -7,18 +7,18 @@ schema. Server executables remain operator-deployed.
 
 ## One-car schema union
 
-The Artemis schema union workflow runs after successful CI on enrolled
-branches. Select a producer branch in
+Run the Artemis schema union workflow manually on main. Enable `publish`
+to publish the union to the GitHub Container Registry (GHCR). The workflow
+checks enrolled revisions for successful CI runs. Select a producer branch in
 [enrollment.json](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/schema_registry/enrollment.json).
 Main is always enrolled. Use `track` for a verified branch tip. Use `pin`
 with a full commit SHA. Use `hold` to pause a branch. Propose policy changes
 through a pull request.
 
-CI uses the last promoted union as its storage baseline. It adds compatible
-fields to existing pools and retains published definitions. A held report
-names conflicts. Read the proposals in the CAN Matrix or open the
-`artemis-union-report` artifact. For an empty package that denies the
-first read, run the workflow with `initialize` once.
+The workflow uses the last promoted union as its storage baseline. It adds
+compatible fields to existing pools and retains published definitions.
+Download the `artemis-union-report` artifact and open it in the CAN Matrix.
+For an empty package that denies the first read, run with `initialize` once.
 
 Configure the server with an existing Artemis database and a checkout of main.
 Use the usual Compose projects. The authority pulls and checks new images

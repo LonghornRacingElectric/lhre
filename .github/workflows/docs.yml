@@ -8,10 +8,6 @@ name: docs
 on:
   push:
     branches: [main]
-  workflow_run:
-    workflows: [Artemis schema union]
-    types: [completed]
-    branches: [main]
 
 # A new push to a PR cancels that PR's older run. Every other run gets its
 # own group, so no push, schedule or manual run is dropped.
@@ -20,41 +16,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
   build:
-    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: main
-          persist-credentials: false
 
       - uses: astral-sh/setup-uv@v9.0.0
 
       - name: Build site
         run: uv run --group docs mkdocs build --strict
 
-      - name: Add the latest schema union report
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p site/assets/telemetry
-          for run in $(gh run list --workflow schema-union.yml --branch main --status success --limit 8 --json databaseId --jq '.[].databaseId'); do
-            if gh run download "$run" --name artemis-union-report --dir site/assets/telemetry; then
-              break
-            fi
-          done
-
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
-    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'push'
     needs: build
     # Pages accepts one deployment at a time. Without this, a second
     # push to main while a deploy is still running fails with "in

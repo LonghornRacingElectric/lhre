@@ -926,7 +926,7 @@ jobs:
         run: bazel build //apps/BEVO:pi_core_binaries //apps/BEVO:pi_core_manifest //apps/BEVO:pi_core_image //apps/BEVO/updater:standalone
 
       - name: Verify static AArch64 executables
-        run: bazel test //apps/BEVO:pi_core_binary_test //apps/BEVO:release_metadata_test //apps/BEVO/schema_tests:schema_propagation_test //apps/BEVO/updater:updater_test //apps/BEVO/updater:package_test //apps/telemetry/schema_registry:registry_test //apps/telemetry/schema_registry:catalog_test //apps/telemetry/schema_registry:union_test //apps/telemetry/schema_registry:union_release_test //apps/BEVO:startup_test //lib/telemetry:contract_test --test_output=errors
+        run: bazel test //apps/BEVO:pi_core_binary_test //apps/BEVO:release_metadata_test //apps/BEVO/schema_tests:schema_propagation_test //apps/BEVO/updater:updater_test //apps/BEVO/updater:package_test //apps/telemetry/schema_registry:registry_test //apps/telemetry/schema_registry:catalog_test //apps/BEVO:startup_test //lib/telemetry:contract_test --test_output=errors
 
   # The kiosk UI is an npm project outside Bazel, so it gets its own job.
   bevo-frontend:
