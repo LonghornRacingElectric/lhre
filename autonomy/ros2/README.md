@@ -453,13 +453,13 @@ The FSAE vehicle (`models/fsae_vehicle/model.sdf`) uses STL meshes (`meshes/carB
 | Track width | 1.2122 m | BobSim |
 | Wheel radius | 0.2045 m | BobSim |
 | Chassis mass | 160.6 kg (no driver) | BobSim |
-| Wheel mass | 8.5 kg each | BobSim |
+| Wheel mass | 9.03 kg front, 8.30 kg rear | BobSim |
 | Steering limit | ±0.55 rad (~31.5 deg) | assumed until measured |
 | Reference point | Rear axle center at ground level | n/a |
 
-Edit either vehicle file, rerun the generator, and commit the YAML and both generated
+Edit either vehicle file, rerun the generator, and commit the YAML and all four generated
 SDFs together. `generate_vehicle_model.py --check` (and `lhr_gazebo`'s tests)
-check both the default and stereo variants for freshness.
+check all four models for freshness.
 
 ### Joint control architecture
 

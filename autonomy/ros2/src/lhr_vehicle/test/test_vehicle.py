@@ -36,7 +36,12 @@ def test_config_path_without_ament_falls_back_to_the_source_tree(monkeypatch):
         # the nearest vehicle/ folder above the shared loader.
         assert config_path() == source_copies[0]
         assert source_config_path() == source_copies[0]
-    elif not Path('/opt/lhr/vehicle/autonomy.yml').exists():
+    elif Path('/opt/lhr/vehicle/autonomy.yml').is_file():
+        # The dev container mounts autonomy/ away from the repo, so the
+        # fallback is the repo's mount at /opt/lhr.
+        assert config_path() == Path('/opt/lhr/vehicle/autonomy.yml')
+        assert source_config_path() == Path('/opt/lhr/vehicle/autonomy.yml')
+    else:
         # Imported from outside any checkout: no guessing, a clear error.
         with pytest.raises(FileNotFoundError):
             config_path()

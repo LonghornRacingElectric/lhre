@@ -136,7 +136,11 @@ BobSim driveline record. Run `make check-vehicle` to list every open entry.
    source.
 3. Run `make test` and `make check-vehicle` from `simulation/`. Both must
    pass.
-4. Say in the PR what changed and why. A study result is the best reason.
+4. Regenerate the Gazebo models from `autonomy/ros2/`:
+   `python3 src/lhr_gazebo/scripts/generate_vehicle_model.py`. Commit the
+   four SDFs in `lhr_gazebo/models/fsae_vehicle/`. The `lhr_gazebo` tests
+   fail if one is stale. Do this step also after an edit to `autonomy.yml`.
+5. Say in the PR what changed and why. A study result is the best reason.
 
 To check a changed car without a commit, see
 [edit-vehicle](../simulation/docs/skills/edit-vehicle/SKILL.md#check-a-candidate).

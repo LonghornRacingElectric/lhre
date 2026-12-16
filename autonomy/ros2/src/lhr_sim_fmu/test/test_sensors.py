@@ -108,5 +108,5 @@ def test_startup_bias_can_be_dropped_while_the_same_white_noise_stays():
 
 
 def test_imu_mount_is_orions_chassis_link_origin():
-    """Half the 1.5494 m wheelbase forward of the rear axle, 0.35 m up (autonomy.yml)."""
+    """Half the wheelbase in vehicle.yml ahead of the rear axle, 0.35 m up (autonomy.yml)."""
     assert imu_mount_m(load_vehicle()) == pytest.approx((.7747, .35))
