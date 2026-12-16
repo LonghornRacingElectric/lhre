@@ -1,8 +1,10 @@
 """Keep both committed vehicle models in sync with the generator and autonomy.yml."""
 
 from dataclasses import replace
+import importlib
 import importlib.util
 import math
+import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -271,3 +273,24 @@ def test_the_chassis_inertia_is_vehicle_yamls_not_a_box(external_plant):
     inertia = root.find("model/link[@name='chassis']/inertial/inertia")
     assert tuple(float(inertia.findtext(k)) for k in ('ixx', 'iyy', 'izz')) == (
         veh.chassis_inertia_kg_m2)
+
+
+def test_a_stale_install_without_vehicle_loader_falls_back_to_the_source(
+        tmp_path, monkeypatch):
+    # An install from before the shared loader: lhr_vehicle imports, and
+    # vehicle_loader does not.
+    stale = tmp_path / 'lhr_vehicle'
+    stale.mkdir()
+    (stale / '__init__.py').write_text('', encoding='utf-8')
+    gen = _generator()
+    kept = [p for p in sys.path
+            if not any(Path(p or '.').resolve() == d.resolve()
+                       for d in gen.SOURCE_IMPORT_DIRS)]
+    monkeypatch.setattr(sys, 'path', [str(tmp_path), *kept])
+    for name in list(sys.modules):
+        if name.split('.')[0] in ('lhr_vehicle', 'vehicle_loader'):
+            monkeypatch.delitem(sys.modules, name)
+    with pytest.raises(ImportError):
+        importlib.import_module('vehicle_loader')
+    vehicle = gen.load_source_vehicle()
+    assert vehicle.wheelbase_m > 0

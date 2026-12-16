@@ -55,9 +55,14 @@ SOURCE_IMPORT_DIRS = (SRC_DIR / 'lhr_vehicle',
 
 
 def import_source_paths():
-    """Make lhr_vehicle and vehicle_loader importable from the source tree."""
+    """Make lhr_vehicle and vehicle_loader importable from the source tree.
+
+    An install from before the shared loader has lhr_vehicle but no
+    vehicle_loader, so probe both.
+    """
     try:
         import lhr_vehicle  # noqa: F401
+        import vehicle_loader  # noqa: F401
     except ImportError:
         sys.path[:0] = [str(d) for d in SOURCE_IMPORT_DIRS if d.is_dir()]
 
