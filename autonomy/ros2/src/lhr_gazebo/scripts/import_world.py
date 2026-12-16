@@ -4,6 +4,7 @@
 import argparse
 import csv
 import hashlib
+import importlib
 import json
 import math
 from pathlib import Path
@@ -14,13 +15,13 @@ import yaml
 
 SOURCE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-for package in ('lhr_gazebo', 'lhr_metrics', 'lhr_trackgen', 'lhr_vehicle'):
+for package in ('lhr_gazebo', 'lhr_metrics', 'lhr_trackgen'):
     sys.path.insert(0, str(SOURCE/package))
-# lhr_vehicle imports the shared car loader in the repo's vehicle/ folder.
-for loader in (SOURCE.parents[2]/'vehicle'/'loader'/'python',
-               Path('/opt/lhr/vehicle/loader/python')):
-    if loader.is_dir():
-        sys.path.insert(0, str(loader))
+
+# The spawn check and the nose lookup must read one car. Import lhr_vehicle
+# and the shared car loader from this checkout, as the generators do, ahead
+# of /opt/lhr or another sourced workspace.
+importlib.import_module('generate_vehicle_model').import_source_paths()
 
 from generate_world import _vehicle_nose_m, generate_world_sdf  # noqa: E402, I100
 from lhr_gazebo.imported_tracks import (  # noqa: E402

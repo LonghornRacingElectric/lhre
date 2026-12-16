@@ -13,6 +13,19 @@ The two loaders give the same numbers bit for bit and the same refusal
 messages. `lhr_vehicle`'s `test/test_cross_language.py` checks this on the
 real files and on about 230 edited copies.
 
+The C++ loader does not accept all of the YAML that Python accepts. It
+refuses these, and a file that needs them fails loudly:
+
+- Explicit tags other than `!!str`, for example `!!float 1.5`.
+- YAML merge keys (`<<`).
+- An image wider than `INT_MAX`.
+- A number too small for a double, for example `1.0e-400`. Python reads it
+  as 0. C++ reads it as infinity, and the range checks refuse it.
+
+Both loaders refuse an integer too large for a double, but with different
+messages. Python stops with an `OverflowError`. C++ reads the integer as
+infinity, and the range checks refuse it. No vehicle file uses any of these.
+
 ## Use it
 
 Python:

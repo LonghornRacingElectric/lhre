@@ -365,3 +365,24 @@ def test_another_checkouts_loader_does_not_pick_the_car(tmp_path, monkeypatch):
     world = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(world)
     assert world._vehicle_nose_m() == pytest.approx(_nose(own))
+
+
+def test_the_world_importer_reads_one_car_from_this_checkout(tmp_path, monkeypatch):
+    # import_world.py checks the spawn with lhr_vehicle and places the car by
+    # generate_world's nose. Both must read this checkout's car, even when
+    # another copy of the loader was imported first.
+    other = _other_checkout(tmp_path)
+    own = _generator().load_source_vehicle()
+    _forget_vehicle_packages(monkeypatch)
+    for name in ('lhr_gazebo.imported_tracks', 'generate_world', 'generate_vehicle_model'):
+        if name in sys.modules:
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, 'path', [*other, *sys.path])
+    assert importlib.import_module('vehicle_loader').__file__.startswith(str(tmp_path))
+    spec = importlib.util.spec_from_file_location(
+        'competition_importer', PKG_DIR / 'scripts' / 'import_world.py')
+    importer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(importer)
+    tracks = sys.modules['lhr_gazebo.imported_tracks']
+    assert tracks.load_vehicle().body_length_m == pytest.approx(own.body_length_m)
+    assert importer._vehicle_nose_m() == pytest.approx(_nose(own))
