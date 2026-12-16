@@ -46,30 +46,36 @@ TIRE_MESH_REF_SCALE = 2.17
 TIRE_MESH_REF_OFFSET = (-0.59, -0.20, -0.61)
 
 
-# Import paths for a run without a sourced ROS install: lhr_vehicle's source,
-# and the shared car loader in the repo's vehicle/loader/python (or the dev
-# container's /opt/lhr mount of the repo).
+# This checkout's import paths: lhr_vehicle's source, and the shared car loader
+# in the repo's vehicle/loader/python (or the dev container's /opt/lhr mount
+# of the repo).
 SOURCE_IMPORT_DIRS = (SRC_DIR / 'lhr_vehicle',
                       SRC_DIR.parents[2] / 'vehicle' / 'loader' / 'python',
                       Path('/opt/lhr/vehicle/loader/python'))
+SOURCE_PACKAGES = ('lhr_vehicle', 'vehicle_loader')
 
 
 def import_source_paths():
-    """Make lhr_vehicle and vehicle_loader importable from the source tree."""
-    # An install from before the shared loader has lhr_vehicle but no
-    # vehicle_loader, so probe both. Forget an lhr_vehicle that the probe
-    # imported, so its submodules then come from the source tree too.
-    try:
-        import lhr_vehicle  # noqa: F401
-        import vehicle_loader  # noqa: F401
-    except ImportError:
-        sys.path[:0] = [str(d) for d in SOURCE_IMPORT_DIRS if d.is_dir()]
-        for name in [n for n in sys.modules if n.split('.')[0] == 'lhr_vehicle']:
+    """Import lhr_vehicle and vehicle_loader from this checkout, never from an install."""
+    # An install or another sourced workspace can hold an older copy, and
+    # source_config_path() searches from its own folder, so it can find
+    # another checkout's car. Put this checkout first and forget any copy
+    # that came from somewhere else.
+    dirs = [d.resolve() for d in SOURCE_IMPORT_DIRS if d.is_dir()]
+    for d in reversed(dirs):
+        if str(d) in sys.path:
+            sys.path.remove(str(d))
+        sys.path.insert(0, str(d))
+    for name, module in list(sys.modules.items()):
+        if name.split('.')[0] not in SOURCE_PACKAGES:
+            continue
+        origin = getattr(module, '__file__', None)
+        if origin is None or not any(Path(origin).resolve().is_relative_to(d) for d in dirs):
             del sys.modules[name]
 
 
 def load_source_vehicle():
-    """Load the repo's vehicle files: an installed copy can predate the edit."""
+    """Load this checkout's vehicle files: an installed copy can predate the edit."""
     import_source_paths()
     from vehicle_loader import load_vehicle, source_config_path
     return load_vehicle(source_config_path())

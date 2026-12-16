@@ -42,19 +42,25 @@ CONE_MODELS = {
 
 def _vehicle_nose_m() -> float:
     """How far the car's foremost point is ahead of base_link (rear axle)."""
-    try:
-        from vehicle_loader import load_vehicle, source_config_path
-    except ImportError:
-        # No sourced ROS install: use the repo's shared loader, or the dev
-        # container's /opt/lhr mount of the repo.
-        repo = os.path.join(_this_dir, *[os.pardir] * 5)
-        for root in (repo, '/opt/lhr'):
-            loader = os.path.join(root, 'vehicle', 'loader', 'python')
-            if os.path.isdir(loader):
-                sys.path.insert(0, loader)
-        from vehicle_loader import load_vehicle, source_config_path
-    # The repo's vehicle files, like generate_vehicle_model.py: an installed
-    # copy can predate the edit.
+    # Read this checkout's car with this checkout's loader: the repo's, or
+    # the dev container's /opt/lhr mount of it. An install or another
+    # sourced workspace can hold another vehicle_loader, and its
+    # source_config_path() searches from its own folder.
+    repo = os.path.join(_this_dir, *[os.pardir] * 5)
+    loaders = [os.path.realpath(os.path.join(root, 'vehicle', 'loader', 'python'))
+               for root in (repo, '/opt/lhr')]
+    loaders = [d for d in loaders if os.path.isdir(d)]
+    for loader in reversed(loaders):
+        if loader in sys.path:
+            sys.path.remove(loader)
+        sys.path.insert(0, loader)
+    for name, module in list(sys.modules.items()):
+        if name.split('.')[0] != 'vehicle_loader':
+            continue
+        origin = os.path.realpath(getattr(module, '__file__', None) or '')
+        if not any(origin.startswith(d + os.sep) for d in loaders):
+            del sys.modules[name]
+    from vehicle_loader import load_vehicle, source_config_path
     veh = load_vehicle(source_config_path())
     return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
 
