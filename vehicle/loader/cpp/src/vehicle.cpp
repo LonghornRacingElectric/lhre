@@ -16,7 +16,6 @@
 #include <optional>
 #include <ranges>
 #include <regex>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -789,14 +788,20 @@ YAML::Node parse(const std::filesystem::path& path) {
   if (!file) {
     throw std::runtime_error(path.string() + ": cannot open the file");
   }
-  std::ostringstream text;
-  text << file.rdbuf();
-  if (file.bad()) {
+  // Read in blocks: `text << file.rdbuf()` hides a read error, such as
+  // EISDIR for a directory, in the output stream's failbit. Only a read
+  // that stops at end of file is a successful one.
+  std::string text;
+  std::array<char, 4096> block{};
+  while (file.read(block.data(), block.size()) || file.gcount() > 0) {
+    text.append(block.data(), static_cast<std::size_t>(file.gcount()));
+  }
+  if (file.bad() || !file.eof()) {
     throw std::runtime_error(path.string() + ": cannot read the file");
   }
   std::vector<YAML::Node> documents;
   try {
-    documents = YAML::LoadAll(text.str());
+    documents = YAML::LoadAll(text);
   } catch (const YAML::Exception& error) {
     fail(path.string() + ": " + error.what());
   }

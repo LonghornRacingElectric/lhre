@@ -467,3 +467,21 @@ def test_missing_brakes_are_an_explicit_error(tmp_path):
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match='brakes'):
         load_vehicle(source)
+
+
+def test_the_neutral_loader_reads_the_source_pair_when_given_no_path(
+        tmp_path, autonomy_copy, monkeypatch):
+    """With no path, vehicle_loader reads source_config_path() and its vehicle.yml."""
+    raw = _dynamics()
+    raw['front']['suspension']['wheel_center_m'] = [0.0, 0.62, 0.2]
+    raw['rear']['suspension']['wheel_center_m'] = [-1.6, 0.62, 0.2]
+    _write_dynamics(tmp_path, raw)
+    # Values that no other copy of the car has, so a wrong default fails.
+    monkeypatch.setattr(vehicle_loader, 'source_config_path', lambda: autonomy_copy)
+    assert vehicle_loader.dynamics_path() == tmp_path / 'vehicle.yml'
+    lines = ''.join(
+        f'{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n'
+        for f in (tmp_path / 'vehicle.yml', autonomy_copy))
+    assert vehicle_loader.vehicle_sha256() == hashlib.sha256(lines.encode()).hexdigest()
+    veh = vehicle_loader.load_vehicle()
+    assert (veh.wheelbase_m, veh.track_m) == (1.6, 1.24)
