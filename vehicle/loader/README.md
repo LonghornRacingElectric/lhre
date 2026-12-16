@@ -75,6 +75,10 @@ own loader, through `BOBSIM_VEHICLE`.
 3. Format the C++ with the repo's `.clang-format` (`bazel run //tools/format`).
    The autonomy style does not apply here.
 
+`lhr_vehicle`'s ament flake8 and pep257 tests also check
+`python/vehicle_loader/`, so the Python follows the autonomy Python style.
+The root `ruff` checks it too.
+
 A change here runs the autonomy CI job, not the BobSim jobs
 ([tools/ci](../../tools/ci/README.md)).
 

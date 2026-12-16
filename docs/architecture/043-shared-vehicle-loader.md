@@ -15,6 +15,10 @@ Most of each loader does not use ROS. Only two functions do. Python
 `config_path()` and C++ `config_path()` find the installed `autonomy.yml`
 through the ament index.
 
+Everything outside `autonomy/` builds with Bazel
+([ADR-002](002-bazel.md)). Only `autonomy/` builds with colcon
+([ADR-009](009-autonomy-outside-bazel.md)).
+
 Simulation reads `vehicle.yml` through BobSim's own loader, by path
 (`BOBSIM_VEHICLE`). That loader belongs to BobSim, which takes the car from
 outside its repo.
@@ -28,6 +32,9 @@ outside its repo.
   compiles the shared C++ source into `lhr_vehicle::vehicle` and installs
   `vehicle_loader` as a Python package. It adds only the ament lookup and
   the `lhr_vehicle` names.
+- This is an exception to [ADR-002](002-bazel.md). `vehicle/loader/` is
+  outside `autonomy/`, but colcon builds it and Bazel does not. Bazel has
+  no target for it until a Bazel package needs the car numbers.
 - No node changes its imports. `from lhr_vehicle import load_vehicle` and
   `lhr_vehicle::load_vehicle()` still work.
 - The shared C++ uses the repo's `.clang-format`, because it is outside
