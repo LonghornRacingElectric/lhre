@@ -275,6 +275,20 @@ def test_the_chassis_inertia_is_vehicle_yamls_not_a_box(external_plant):
         veh.chassis_inertia_kg_m2)
 
 
+@pytest.mark.parametrize('external_plant', [False, True])
+def test_front_wheels_get_the_front_mass_and_rear_wheels_the_rear(external_plant):
+    gen = _generator()
+    veh = gen.load_source_vehicle()
+    # The two masses differ, so a swapped mapping fails here.
+    assert veh.front_wheel_mass_kg != pytest.approx(veh.rear_wheel_mass_kg)
+    root = ET.fromstring(gen.render(veh, external_plant=external_plant))
+    for corner in ('front_left', 'front_right', 'rear_left', 'rear_right'):
+        mass = float(root.find(f"model/link[@name='{corner}_wheel']/inertial/mass").text)
+        expected = (veh.front_wheel_mass_kg if corner.startswith('front')
+                    else veh.rear_wheel_mass_kg)
+        assert mass == pytest.approx(expected, abs=1e-4)
+
+
 def test_a_stale_install_falls_back_to_the_source(tmp_path, monkeypatch):
     # An install from before vehicle/: lhr_vehicle imports, but has no
     # source_config_path and no articulation.
@@ -308,9 +322,13 @@ def test_a_stale_install_falls_back_to_the_source(tmp_path, monkeypatch):
 
 def _other_checkout(tmp_path):
     """Copy this checkout's car and lhr_vehicle, with a body 1 m longer."""
-    repo = PKG_DIR.parents[3]
+    # The dev container mounts autonomy/ away from the repo, so ask the
+    # loader where this checkout's vehicle/ is.
+    _generator().import_from_this_checkout()
+    from lhr_vehicle import source_config_path
+    vehicle = source_config_path().parent
     other = tmp_path / 'other'
-    shutil.copytree(repo / 'vehicle', other / 'vehicle', ignore=shutil.ignore_patterns('loader'))
+    shutil.copytree(vehicle, other / 'vehicle', ignore=shutil.ignore_patterns('loader'))
     shutil.copytree(PKG_DIR.parent / 'lhr_vehicle' / 'lhr_vehicle',
                     other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle' / 'lhr_vehicle',
                     ignore=shutil.ignore_patterns('__pycache__'))

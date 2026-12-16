@@ -81,8 +81,9 @@ nothing here. Do not add `BUILD.bazel` files.
   Gazebo dynamics use `model.sdf` without cameras and `model_stereo.sdf`
   with cameras. The sensor-only FMU plant uses `model_fmu.sdf` without
   cameras and `model_fmu_stereo.sdf` with cameras.
-  Edit the YAML or the templates in `lhr_gazebo/templates/`.
-  Run the generator again. Commit the YAML and all four generated SDFs.
+  Edit `vehicle/autonomy.yml`, `vehicle/vehicle.yml` or the templates in
+  `lhr_gazebo/templates/`. Run the generator again. Commit the edited files
+  and all four generated SDFs.
   The `lhr_gazebo` tests fail if any committed model is stale.
 - Packages map to software lanes (table in [README.md](README.md)). Keep a
   change inside the owning lane's packages where possible.
