@@ -6,6 +6,16 @@ load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
 load(":telemetry_artifact.bzl", "telemetry_artifact")
 
+config_setting(
+    name = "build_schema_union",
+    define_values = {"TELEMETRY_SERVER_UNION": "1"},
+)
+
+_SERVER_UNION = select({
+    ":build_schema_union": ":server_union_input.json",
+    "//conditions:default": None,
+})
+
 py_library(
     name = "catalog_lib",
     srcs = ["catalog.py"],
@@ -49,6 +59,7 @@ telemetry_artifact(
 
 telemetry_artifact(
     name = "signals_json",
+    server_union = _SERVER_UNION,
     kind = "signals_json",
     out = "signals.json",
     spec = "//lib/spec:files",
@@ -157,6 +168,7 @@ py_test(
 
 telemetry_artifact(
     name = "storage_contract",
+    server_union = _SERVER_UNION,
     car = "Artemis",
     kind = "storage",
     out = "storage_contract.json",
@@ -166,6 +178,7 @@ telemetry_artifact(
 
 telemetry_artifact(
     name = "storage_sql",
+    server_union = _SERVER_UNION,
     car = "Artemis",
     kind = "storage_sql",
     out = "storage_update.sql",
@@ -175,6 +188,7 @@ telemetry_artifact(
 
 telemetry_artifact(
     name = "artemis_proto_source",
+    server_union = _SERVER_UNION,
     kind = "proto",
     car = "Artemis",
     out = "artemis.proto",
@@ -184,6 +198,7 @@ telemetry_artifact(
 
 telemetry_artifact(
     name = "artemis_db_init",
+    server_union = _SERVER_UNION,
     kind = "sql",
     car = "Artemis",
     out = "artemis_db_init.sql",
@@ -194,6 +209,7 @@ telemetry_artifact(
 
 telemetry_artifact(
     name = "artemis_orm_source",
+    server_union = _SERVER_UNION,
     kind = "orm",
     car = "Artemis",
     out = "artemis_models.py",
@@ -203,6 +219,7 @@ telemetry_artifact(
 
 telemetry_artifact(
     name = "artemis_prisma",
+    server_union = _SERVER_UNION,
     kind = "prisma",
     car = "Artemis",
     out = "artemis.prisma",
@@ -213,6 +230,7 @@ telemetry_artifact(
 
 telemetry_artifact(
     name = "artemis_schema_contract",
+    server_union = _SERVER_UNION,
     kind = "contract",
     car = "Artemis",
     out = "artemis_schema_contract.json",

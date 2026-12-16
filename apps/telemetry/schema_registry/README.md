@@ -5,6 +5,55 @@ metadata; the separate preparation command applies additive storage changes.
 Neither downloading a candidate nor checking out a commit changes the active
 schema. Server executables remain operator-deployed.
 
+## One-car schema union
+
+The Artemis schema union workflow runs after successful CI on enrolled
+branches. Select a producer branch in
+[enrollment.json](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/schema_registry/enrollment.json).
+Main is always enrolled. Use `track` for a verified branch tip. Use `pin`
+with a full commit SHA. Use `hold` to pause a branch. Propose policy changes
+through a pull request.
+
+CI uses the last promoted union as its storage baseline. It adds compatible
+fields to existing pools and retains published definitions. A held report
+names conflicts. Read the proposals in the CAN Matrix or open the
+`artemis-union-report` artifact. For an empty package that denies the
+first read, run the workflow with `initialize` once.
+
+Configure the server with an existing Artemis database and a checkout of main.
+Use the usual Compose projects. The authority pulls and checks new images
+before it offers a pending release. It waits for the Pi startup request before
+it changes the running containers and database.
+
+```json
+{
+  "union": {
+    "cache": "/var/lib/lhre/schema-union",
+    "repository_root": "/srv/lhre"
+  }
+}
+```
+
+1. Set `ARTEMIS_DATABASE_URL` to the Artemis database with a migration role.
+2. Configure Docker with pull access to the union and telemetry image packages.
+3. Set `BEVO_REGISTRY_USER` and `BEVO_REGISTRY_TOKEN` for union metadata access.
+4. Set `TELEMETRY_ACTIVATION_TOKEN` to the token provisioned on the Pi.
+5. Run `server_devtool.sh schema-serve --config /absolute/union.json`.
+
+Route `profile.json`, `schema_descriptor.pb`, `pending.json`,
+`pending_descriptor.pb`, and `activate` through the same authenticated HTTPS
+endpoint. Forward the authorization header. Set the reverse proxy timeout
+to at least the Pi activation timeout. Give the Pi read access to
+`bevo-core` and provision its CAN digest as described in the
+[updater runbook](../../BEVO/updater/README.md).
+
+The startup request waits for the database writer to drain before replacing
+schema consumers. A failed cutover retains the pending release for a retry.
+The previous schema remains acceptable only as a verified additive subset.
+The active profile identifies the actual running schema and approved producer.
+The resolver publishes additions to existing pools only. Use an explicit
+migration for a changed field, a new pool, or a retired definition.
+
 ## Decoder table
 
 [decoders.json](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/schema_registry/decoders.json)

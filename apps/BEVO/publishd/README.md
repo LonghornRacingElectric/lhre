@@ -1,6 +1,7 @@
 # publishd
 
-Publish Artemis fresh updates from cand to MQTT `artemis/data` using QoS 1.
+Publish Artemis fresh updates from `cand` to MQTT `artemis/data/<schema_id>` with QoS 1.
+The reconciliation plan supplies the target server schema ID.
 `PUBLISHD_MQTT_HOST`, `PUBLISHD_MQTT_PORT` and `PUBLISHD_MQTT_CLIENT_ID` select
 the broker/client identity. There is no packet-ID handshake, Orion fallback
 or global `PUBLISHD_PUBLISH_HZ` snapshot throttle.

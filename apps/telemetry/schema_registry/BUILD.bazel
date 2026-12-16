@@ -87,9 +87,9 @@ oci_push(
 
 py_library(
     name = "registry_lib",
-    srcs = ["server.py", "deployment.py"],
+    srcs = ["server.py", "deployment.py", "union_release.py"],
     visibility = ["//apps/BEVO/updater:__pkg__"],
-    deps = [":catalog_lib", "//lib/telemetry:contract", "@lhre_pypi//bazel_runfiles", requirement("SQLAlchemy"), requirement("psycopg2-binary")],
+    deps = [":catalog_lib", "//apps/BEVO/updater:updater_lib", "//apps/telemetry/scripts:storage_apply_lib", "//lib/telemetry:contract", "@lhre_pypi//bazel_runfiles", requirement("SQLAlchemy"), requirement("psycopg2-binary")],
     target_compatible_with = NOT_WINDOWS,
 )
 
@@ -134,4 +134,31 @@ py_test(
 exports_files(
     ["decoders.json"],
     visibility = ["//apps/telemetry:__subpackages__"],
+)
+
+py_test(
+    name = "union_release_test",
+    srcs = ["union_release_test.py"],
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":registry_lib", ":catalog_lib", "//lib/telemetry:testing"],
+)
+
+py_library(
+    name = "union_lib",
+    srcs = ["union.py"],
+    deps = [
+        "//lib/codegen/telemetry:catalog_lib",
+        "//lib/spec:ir",
+        "//lib/telemetry:contract",
+    ],
+)
+
+py_test(
+    name = "union_test",
+    srcs = ["union_test.py"],
+    deps = [
+        ":union_lib",
+        "//lib/codegen/telemetry:catalog_lib",
+        "//lib/telemetry:testing",
+    ],
 )

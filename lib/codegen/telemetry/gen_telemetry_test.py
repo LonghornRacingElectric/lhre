@@ -26,6 +26,25 @@ class TelemetryGeneratorTest(unittest.TestCase):
         self.assertIn("repeated float gps = 1;", proto)
         self.assertIn("BoardStatus board_status = 9;", proto)
 
+    def test_server_union_renders_an_additive_field_in_a_shared_pool(self):
+        spec = copy.deepcopy(self.spec)
+        group = next(group for _, group in spec.groups() if group.name == "Dynamics")
+        number = group.next_free_id
+        group.next_free_id += 1
+        group.external_field.add(name="union_probe", id=number,
+                                 type=gen_telemetry.can_spec_pb2.PROTO_FLOAT,
+                                 unit="V", uplink_rate_hz=50)
+        union = {
+            "schema": gen_telemetry.schema_manifest(spec, "Artemis"),
+            "storage": gen_telemetry.storage.contract(spec),
+            "signals": json.loads(gen_telemetry.render_signals_json(spec)),
+        }
+        self.assertIn(f"float union_probe = {number};", gen_telemetry.render_union("proto", union))
+        self.assertIn("ALTER TABLE public.dynamics_external ADD COLUMN IF NOT EXISTS union_probe double precision;",
+                      gen_telemetry.render_union("storage_sql", union))
+        self.assertIn("union_probe = Column(DOUBLE_PRECISION)", gen_telemetry.render_union("orm", union))
+        self.assertEqual(json.loads(gen_telemetry.render_union("signals_json", union)), union["signals"])
+
     def test_catalog_hash_ignores_paths_and_file_order(self):
         from lib.spec.ir import loader
         original = json.loads(gen_telemetry.render_signals_json(self.spec))

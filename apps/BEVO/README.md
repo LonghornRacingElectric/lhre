@@ -127,7 +127,7 @@ The [schema metadata](../../lib/telemetry/README.md) identifies the textproto
 definitions used to build a release. Server artifacts and BEVO executables
 depend on the same generated protobuf. A separate updater compares the
 installed or selected release with the deployed server; generated publisher
-code sends their compatible numeric field intersection. Artemis uses explicit fresh-update batches on `artemis/data`; see
+code sends their compatible numeric field intersection. Artemis sends fresh-update batches to `artemis/data/<schema_id>` with the target server schema ID. See
 [the native-observation decision](../../docs/architecture/029-artemis-native-observations.md).
 
 ```bash
