@@ -57,12 +57,15 @@ SOURCE_IMPORT_DIRS = (SRC_DIR / 'lhr_vehicle',
 def import_source_paths():
     """Make lhr_vehicle and vehicle_loader importable from the source tree."""
     # An install from before the shared loader has lhr_vehicle but no
-    # vehicle_loader, so probe both.
+    # vehicle_loader, so probe both. Forget an lhr_vehicle that the probe
+    # imported, so its submodules then come from the source tree too.
     try:
         import lhr_vehicle  # noqa: F401
         import vehicle_loader  # noqa: F401
     except ImportError:
         sys.path[:0] = [str(d) for d in SOURCE_IMPORT_DIRS if d.is_dir()]
+        for name in [n for n in sys.modules if n.split('.')[0] == 'lhr_vehicle']:
+            del sys.modules[name]
 
 
 def load_source_vehicle():

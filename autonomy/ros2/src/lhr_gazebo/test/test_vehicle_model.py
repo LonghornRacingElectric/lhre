@@ -294,3 +294,5 @@ def test_a_stale_install_without_vehicle_loader_falls_back_to_the_source(
         importlib.import_module('vehicle_loader')
     vehicle = gen.load_source_vehicle()
     assert vehicle.wheelbase_m > 0
+    # The stale lhr_vehicle has no articulation: the source tree's must load.
+    assert gen.load_source_parts()
