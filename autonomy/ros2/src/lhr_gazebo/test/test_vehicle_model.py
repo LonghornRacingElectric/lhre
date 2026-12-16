@@ -404,3 +404,17 @@ def test_the_world_importer_reads_one_car_from_this_checkout(tmp_path, monkeypat
     tracks = sys.modules['lhr_gazebo.imported_tracks']
     assert tracks.load_vehicle().body_length_m == pytest.approx(own.body_length_m)
     assert importer._vehicle_nose_m() == pytest.approx(_nose(own))
+
+    # In a sourced workspace, lhr_vehicle.load_vehicle() reads the installed
+    # autonomy.yml, which can predate an edit. The importer must not use it.
+    def installed_copy():
+        raise AssertionError('the importer read the installed car')
+
+    monkeypatch.setattr(tracks, 'load_vehicle', installed_copy)
+    world = tmp_path / 'import.sdf'
+    assert importer.main([
+        '--source', str(PKG_DIR / 'worlds' / 'competition' / 'amz_fsi.yaml'),
+        '--format', 'fssim', '--normalized-csv', str(tmp_path / 'input.csv'),
+        '--name', 'test_fsi', '--output', str(world), '--fit-spawn',
+        '--allow-out-of-envelope']) == 0
+    assert world.is_file()

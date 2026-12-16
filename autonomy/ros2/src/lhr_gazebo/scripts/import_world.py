@@ -18,10 +18,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 for package in ('lhr_gazebo', 'lhr_metrics', 'lhr_trackgen'):
     sys.path.insert(0, str(SOURCE/package))
 
-# The spawn check and the nose lookup must read one car. Import lhr_vehicle
-# and the shared car loader from this checkout, as the generators do, ahead
-# of /opt/lhr or another sourced workspace.
-importlib.import_module('generate_vehicle_model').import_source_paths()
+# The spawn check and the nose lookup must read one car: this checkout's,
+# as the generators do, ahead of /opt/lhr, an install or another sourced
+# workspace. imported_tracks' own load_vehicle() prefers the installed copy,
+# so main() passes it this car.
+_generator = importlib.import_module('generate_vehicle_model')
+_generator.import_source_paths()
 
 from generate_world import _vehicle_nose_m, generate_world_sdf  # noqa: E402, I100
 from lhr_gazebo.imported_tracks import (  # noqa: E402
@@ -78,12 +80,13 @@ def main(argv=None):
     if spawn is None or not all(map(math.isfinite, spawn)):
         parser.error('--spawn must supply three finite rear-axle map coordinates for CSV input')
     cones = read_cones(csv_path)
-    reference = build_reference(cones, spawn)
+    vehicle = _generator.load_source_vehicle()
+    reference = build_reference(cones, spawn, vehicle=vehicle)
     if reference['rules']['violations'] and not args.allow_out_of_envelope:
         parser.error(f'{reference["rules"]["violations"]}; '
                      'use --allow-out-of-envelope to retain a flagged world')
     alignment_spawn = list(spawn)
-    spawn = checked_spawn(cones, reference, spawn, fit=args.fit_spawn)
+    spawn = checked_spawn(cones, reference, spawn, fit=args.fit_spawn, vehicle=vehicle)
     left = [(x, y) for x, y, kind in cones if kind != 'yellow']
     left_kinds = [kind for _, _, kind in cones if kind != 'yellow']
     right = [(x, y) for x, y, kind in cones if kind == 'yellow']
