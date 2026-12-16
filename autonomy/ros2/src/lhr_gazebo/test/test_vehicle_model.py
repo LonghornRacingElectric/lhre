@@ -296,3 +296,16 @@ def test_a_stale_install_without_vehicle_loader_falls_back_to_the_source(
     assert vehicle.wheelbase_m > 0
     # The stale lhr_vehicle has no articulation: the source tree's must load.
     assert gen.load_source_parts()
+    # generate_world.py places the car by its nose, from the same files. Its
+    # own path setup puts the source first, so cache the stale copy first.
+    for name in list(sys.modules):
+        if name.split('.')[0] == 'lhr_vehicle':
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, 'path', [str(tmp_path), *sys.path])
+    import lhr_vehicle  # noqa: F811
+    assert not hasattr(lhr_vehicle, 'source_config_path')
+    spec = importlib.util.spec_from_file_location(
+        'generate_world', PKG_DIR / 'scripts' / 'generate_world.py')
+    world = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(world)
+    assert world._vehicle_nose_m() > 0
