@@ -46,7 +46,11 @@ def _vehicle_nose_m() -> float:
     try:
         from lhr_vehicle import load_vehicle, source_config_path
     except ImportError:
+        # An install from before vehicle/ has no source_config_path. Forget
+        # it, so the retry comes from the source tree.
         sys.path.insert(0, vehicle_pkg)
+        for name in [n for n in sys.modules if n.split('.')[0] == 'lhr_vehicle']:
+            del sys.modules[name]
         from lhr_vehicle import load_vehicle, source_config_path
     # The repo's vehicle files, like generate_vehicle_model.py: an installed
     # copy can predate the edit.
