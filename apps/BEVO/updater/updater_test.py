@@ -42,7 +42,8 @@ def release(schema, marker=b"release", projection=True):
         "schema_descriptor_sha256": digest(files["schema_descriptor.pb"]), "can_json_sha256": digest(files["can.json"]),
     }
     if projection:
-        metadata["projection_version"] = 1
+        metadata["projection_version"] = 2
+        metadata["wire_format"] = "artemis_updates_v1"
     files["pi_core_manifest.json"] = canonical_json(metadata).encode()
     return identity_release(files) if projection else files
 
@@ -68,7 +69,7 @@ class FakeRegistry:
 class UpdaterTest(unittest.TestCase):
     def test_prefers_matching_deployed_build_then_keeps_identical_executables(self):
         with tempfile.TemporaryDirectory() as directory:
-            schema = fixture_schema()
+            schema = fixture_schema(car="Artemis")
             old = release(schema, b"old")
             new = release(schema, b"new")
             registry = FakeRegistry({"new": new})
@@ -83,7 +84,7 @@ class UpdaterTest(unittest.TestCase):
 
     def test_same_protobuf_with_wrong_can_definitions_is_not_installed(self):
         with tempfile.TemporaryDirectory() as directory:
-            schema = fixture_schema()
+            schema = fixture_schema(car="Artemis")
             current = release(schema)
             updater = Updater(directory, FakeRegistry({"wrong": release(schema, b"wrong")}))
             activation = updater.activate(current)
@@ -96,13 +97,13 @@ class UpdaterTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name).resolve()
-        self.schema = fixture_schema()
+        self.schema = fixture_schema(car="Artemis")
 
     def test_current_release_is_reconciled_without_registry_download(self):
         registry = FakeRegistry({})
         updater = Updater(self.root, registry)
         updater.activate(release(self.schema))
-        profile = {"format_version": 1, "schema": fixture_schema(extra=True).manifest, "releases": []}
+        profile = {"format_version": 1, "schema": fixture_schema(extra=True, car="Artemis").manifest, "releases": []}
         selection = updater.choose(profile)
         self.assertEqual(selection["action"], "reconcile")
         original = (self.root / "current/bin/publishd").read_bytes()
@@ -123,7 +124,7 @@ class UpdaterTest(unittest.TestCase):
         self.assertTrue((destination / "bin/cand").stat().st_mode & 0o111)
 
     def test_incompatible_registry_does_not_replace_installed_release(self):
-        updater = Updater(self.root, FakeRegistry({"bad": release(fixture_schema(value_type="string"))}))
+        updater = Updater(self.root, FakeRegistry({"bad": release(fixture_schema(value_type="string", car="Artemis"))}))
         original = updater.activate(release(self.schema))
         incompatible = copy.deepcopy(self.schema.manifest)
         for field in incompatible["fields"]:
@@ -137,7 +138,7 @@ class UpdaterTest(unittest.TestCase):
     def test_partial_intersection_keeps_the_actual_installed_release(self):
         updater = Updater(self.root, FakeRegistry({}))
         updater.activate(release(self.schema))
-        server = fixture_schema(value_type="string")
+        server = fixture_schema(value_type="string", car="Artemis")
         selection = updater.choose({"format_version": 1, "schema": server.manifest, "releases": []})
         self.assertEqual(selection["action"], "reconcile")
         self.assertEqual(selection["schema_id"], self.schema.schema_id)
@@ -161,21 +162,38 @@ class UpdaterTest(unittest.TestCase):
 
     def test_approved_producer_uses_local_can_binding_and_keeps_verified_binary(self):
         producer = release(self.schema)
-        updater, profile = self.approved(producer, fixture_schema(extra=True))
+        updater, profile = self.approved(producer, fixture_schema(extra=True, car="Artemis"))
         original = updater.activate(producer)
         changed = updater.choose(profile)
         self.assertEqual(changed["action"], "reconcile")
         self.assertEqual(changed["schema_id"], self.schema.schema_id)
         self.assertNotEqual(changed["server_schema_id"], self.schema.schema_id)
         self.assertEqual(updater.registry.requested, [])
-        self.assertNotEqual(updater.install(changed), original)
+        activation = updater.install(changed)
+        self.assertNotEqual(activation, original)
+        for name in EXECUTABLES:
+            self.assertEqual((activation / "bin" / name).read_bytes(), producer["bin/" + name])
+        plan = (activation / PLAN_FILE).read_bytes()
         self.assertEqual(updater.choose(profile)["action"], "keep")
         for configured in (None, profile["can_json_sha256"]):
             with self.subTest(configured=configured):
                 updater.producer_can_sha256 = configured
                 with self.assertRaisesRegex(ValueError, "BEVO_CAN_SHA256"):
                     updater.choose(profile)
+                self.assertEqual((self.root / "current").resolve(), activation)
+                self.assertEqual((activation / PLAN_FILE).read_bytes(), plan)
         self.assertEqual(updater.registry.requested, [])
+
+    def test_unapproved_download_preserves_the_installed_release_and_plan(self):
+        approved = release(self.schema, b"approved")
+        updater, profile = self.approved(approved, fixture_schema(extra=True, car="Artemis"))
+        original = updater.activate(release(self.schema))
+        plan = (original / PLAN_FILE).read_bytes()
+        updater.registry.versions[profile["releases"][0]] = release(self.schema, b"different")
+        with self.assertRaisesRegex(ValueError, "differs from the approved producer"):
+            updater.choose(profile)
+        self.assert_active_release_unchanged(updater, original)
+        self.assertEqual((original / PLAN_FILE).read_bytes(), plan)
 
     def test_pending_startup_prepares_local_release_before_activation(self):
         for confirmed in (False, True):
@@ -183,7 +201,7 @@ class UpdaterTest(unittest.TestCase):
                 self.check_pending_activation(confirmed)
 
     def check_pending_activation(self, confirmed):
-        server = fixture_schema(extra=True)
+        server = fixture_schema(extra=True, car="Artemis")
         updater, pending = self.approved(release(self.schema, b"next"), server)
         original = updater.activate(release(self.schema))
         active = dict(pending, deployment={"consumers": []})
@@ -213,7 +231,12 @@ class UpdaterTest(unittest.TestCase):
         with patch("apps.BEVO.updater.updater.fetch", side_effect=fetch_request):
             if confirmed:
                 self.assertTrue(startup(updater, args, headers)["restart_required"])
-                self.assertNotEqual((self.root / "current").resolve(), original)
+                current = (self.root / "current").resolve()
+                self.assertNotEqual(current, original)
+                plan = json.loads((current / PLAN_FILE).read_bytes())
+                self.assertEqual(plan["server"]["schema_id"], server.schema_id)
+                for name in EXECUTABLES:
+                    self.assertEqual((current / "bin" / name).read_bytes(), release(self.schema, b"next")["bin/" + name])
             else:
                 with self.assertRaisesRegex(ValueError, "active server profile differs"):
                     startup(updater, args, headers)

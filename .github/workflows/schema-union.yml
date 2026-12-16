@@ -44,24 +44,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INITIALIZE: ${{ inputs.initialize }}
         run: |
-          target=ghcr.io/longhornracingelectric/telemetry-union:deployment
           printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if digest=$(oras resolve "$target" 2> "$RUNNER_TEMP/oras.log"); then
-            previous="ghcr.io/longhornracingelectric/telemetry-union@$digest"
-            oras pull "$previous" --output "$RUNNER_TEMP/previous"
-            tar -xOzf "$RUNNER_TEMP/previous/union.tar.gz" union.json |
-              jq --arg reference "$previous" '. + {reference: $reference}' > "$RUNNER_TEMP/previous-union.json"
-          elif [[ "$INITIALIZE" != true ]] && ! rg -qi 'manifest[_ ]unknown|404 Not Found' "$RUNNER_TEMP/oras.log"; then
-            cat "$RUNNER_TEMP/oras.log"
-            exit 1
-          fi
-          oras logout ghcr.io
+          trap 'oras logout ghcr.io' EXIT
+          options=()
+          if [[ "$INITIALIZE" == true ]]; then options+=(--initialize); fi
+          python3 -m apps.telemetry.schema_registry.read_union \
+            "$RUNNER_TEMP/previous-union.json" "${options[@]}"
 
       - name: Test the union resolver and startup cutover
         run: |
           bazel test --config=local --config=ci --test_output=errors \
             //apps/telemetry/schema_registry:union_test \
-            //apps/telemetry/schema_registry:union_release_test
+            //apps/telemetry/schema_registry:union_release_test \
+            //apps/telemetry/schema_registry:build_union_test \
+            //apps/telemetry/schema_registry:read_union_test
 
       - name: Build the verified producer and server images
         env:
@@ -71,11 +67,12 @@ jobs:
             "$RUNNER_TEMP/schema-union" --previous "$RUNNER_TEMP/previous-union.json"
 
       - name: Upload the union report
-        if: ${{ !inputs.publish }}
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: artemis-union-report
           path: ${{ runner.temp }}/schema-union/union-report.json
+          if-no-files-found: ignore
 
       - name: Upload the proposed union and OCI layouts
         if: inputs.publish
@@ -119,5 +116,5 @@ jobs:
       - name: Upload the union report
         uses: actions/upload-artifact@v7
         with:
-          name: artemis-union-report
+          name: artemis-union-publication
           path: ${{ runner.temp }}/schema-union/union-report.json

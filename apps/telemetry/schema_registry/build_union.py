@@ -164,14 +164,13 @@ def collect(previous, destination, repository):
 def build(destination, previous):
     destination.mkdir(parents=True, exist_ok=True)
     union, candidates = collect(previous, destination, os.environ["GITHUB_REPOSITORY"])
-    if not union["selected"] or union["selected"]["branch"] != read(POLICY)["selected_branch"]:
-        print("The selected producer is held. Retain the last published union.")
-        return
+    require_publishable(union)
     revision = candidates["main"]["revision"]
     if previous and previous.get("main_revision") == revision:
         keys = ("schema", "storage", "signals", "wire_lock", "accepted", "selected")
         if all(previous.get(key) == union.get(key) for key in keys):
             print("The deployed union inputs and outputs have no changes.")
+            write(destination / "publish.json", {"images": [], "revision": revision, "unchanged": True})
             return
     write(destination / "union.json", {key: value for key, value in union.items() if key != "can_by_branch"})
     generated = CODEGEN / "server_union_input.json"
@@ -211,11 +210,19 @@ def build(destination, previous):
     write(destination / "publish.json", {"images": publish, "revision": revision})
 
 
+def require_publishable(union):
+    if union["held"]:
+        reasons = "\n".join(f"{item['branch']}: {item['reason']}" for item in union["held"])
+        raise ValueError(f"Resolve held branches before publication:\n{reasons}")
+    if not union["selected"] or union["selected"]["branch"] != read(POLICY)["selected_branch"]:
+        raise ValueError("The selected producer is unavailable. Retain the published union")
+
+
 def publish(directory):
-    marker = directory / "publish.json"
-    if not marker.exists():
+    require_publishable(read(directory / "union-report.json"))
+    plan = read(directory / "publish.json")
+    if plan.get("unchanged"):
         return
-    plan = read(marker)
     for item in plan["images"]:
         image, sha = item["reference"].rsplit("@", 1)
         if not image.startswith(ORGANIZATION) or not re.fullmatch(r"sha256:[0-9a-f]{64}", sha):
@@ -246,7 +253,7 @@ def main():
     parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
     if args.command == "build":
-        previous = read(args.previous) if args.previous and args.previous.exists() else None
+        previous = read(args.previous) if args.previous else None
         build(args.directory.resolve(), previous)
     else:
         publish(args.directory.resolve())

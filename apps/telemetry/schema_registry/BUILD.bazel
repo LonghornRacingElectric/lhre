@@ -139,6 +139,7 @@ exports_files(
 py_test(
     name = "union_release_test",
     srcs = ["union_release_test.py"],
+    tags = ["manual"],
     target_compatible_with = NOT_WINDOWS,
     deps = [":registry_lib", ":catalog_lib", "//lib/telemetry:testing"],
 )
@@ -156,9 +157,25 @@ py_library(
 py_test(
     name = "union_test",
     srcs = ["union_test.py"],
+    tags = ["manual"],
     deps = [
         ":union_lib",
         "//lib/codegen/telemetry:catalog_lib",
         "//lib/telemetry:testing",
     ],
+)
+
+py_test(
+    name = "build_union_test",
+    srcs = ["build_union.py", "build_union_test.py"],
+    main = "build_union_test.py",
+    tags = ["manual"],
+    deps = [":union_lib", "//apps/BEVO/updater:package_lib", "//lib/telemetry:contract"],
+)
+
+py_test(
+    name = "read_union_test",
+    srcs = ["read_union.py", "read_union_test.py"],
+    main = "read_union_test.py",
+    tags = ["manual"],
 )

@@ -140,22 +140,50 @@ def merge_storage(existing, incoming):
 
 def source_meanings(candidate):
     if "source_meanings" in candidate:
-        return deepcopy(candidate["source_meanings"])
+        meanings = deepcopy(candidate["source_meanings"])
+        if any(not isinstance(item, dict) for values in meanings.values() for item in values):
+            raise ValueError("The published union lacks complete CAN definitions. Resolve its baseline manually")
+        return meanings
+    if "can_json" not in candidate:
+        raise ValueError("The published union lacks complete CAN definitions. Resolve its baseline manually")
+    fields = {field["names"][-1]: ".".join(map(str, field["path"]))
+              for field in candidate["schema"]["fields"] if len(field["path"]) == 2}
     meanings = {}
-    for packet in candidate.get("can_json", ()):
+    for packet in candidate["can_json"]:
+        frame = {key: packet[key] for key in ("packet_id", "bus", "from", "data_length", "frequency", "quantity")}
         for signal in packet["bytes"]:
-            mapping = signal.get("protobuf")
-            if mapping:
-                meanings.setdefault(mapping["field"], []).append(
-                    [signal["name"], signal["conv_type"], signal["precision"]]
+            encoding = {key: signal[key] for key in ("start_byte", "length", "conv_type", "precision")}
+            encoding["is_boolean"] = signal.get("is_boolean", False)
+            bindings = ([signal["protobuf"]] if signal.get("protobuf") else [])
+            bindings += [dict(bit, field=bit["protobuf_field"]) for bit in signal.get("bitfield_encoding", ())]
+            for binding in bindings:
+                mapping = {key: value for key, value in binding.items() if key not in ("field", "protobuf_field")}
+                meanings.setdefault(fields[binding["field"]], []).append(
+                    {"frame": frame, "encoding": encoding, "mapping": mapping}
                 )
-    return {field: sorted(values) for field, values in meanings.items()}
+    return {field: sorted(values, key=canonical_json) for field, values in meanings.items()}
 
 
 def check_meanings(expected, incoming):
     for field in expected.keys() & incoming.keys():
         if expected[field] != incoming[field]:
             raise ValueError(f"CAN measurement definition changed for {field}")
+    frames, bits = {}, {}
+    for field, definitions in (expected | incoming).items():
+        for definition in definitions:
+            frame = definition["frame"]
+            encoding = definition["encoding"]
+            mapping = definition["mapping"]
+            start = encoding["start_byte"] * 8
+            if "bit_index" in mapping:
+                positions = [start + mapping["bit_index"]]
+            else:
+                positions = range(start, start + encoding["length"] * 8)
+            for index in range(frame["quantity"]):
+                identity = (frame["bus"], frame["packet_id"] + index)
+                add_named(frames, {identity: {key: frame[key] for key in ("from", "data_length", "frequency")}}, "CAN frame")
+                for bit in positions:
+                    add_named(bits, {(*identity, bit): field}, "CAN bit")
 
 
 def candidate_state(candidate):
@@ -223,6 +251,8 @@ def resolve(previous, candidates, selected_branch):
     if previous is not None:
         if "main" in previous:
             require_main_definitions(candidate_state(previous["main"]), main_state)
+            if source_meanings(previous["main"]).keys() - meanings.keys():
+                raise ValueError("Main removed a published CAN measurement")
         baseline = candidate_state(previous)
         published_meanings = source_meanings(previous)
         check_meanings(published_meanings, meanings)
@@ -269,7 +299,7 @@ def resolve(previous, candidates, selected_branch):
         "wire_lock": write_lock(lock),
         "source_meanings": meanings,
         "provenance": sources,
-        "main": {key: main[key] for key in ("schema", "storage", "signals", "wire_lock")},
+        "main": {key: main[key] for key in ("schema", "storage", "signals", "wire_lock")} | {"source_meanings": source_meanings(main)},
         "accepted": accepted,
         "held": [{"branch": branch, "revision": branches[branch]["revision"], "reason": reason}
                  for branch, reason in sorted(held.items())],

@@ -16,7 +16,7 @@ class UnionActivationTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.reference = "ghcr.io/longhornracingelectric/telemetry-union@sha256:" + "a" * 64
-        self.before, self.after = fixture_schema(), fixture_schema(extra=True)
+        self.before, self.after = fixture_schema(car="Artemis"), fixture_schema(extra=True, car="Artemis")
         self.old_images, self.new_images = {"ingest": "old-image"}, {"ingest": "new-image"}
         self.current_images = self.old_images
         self.release = SimpleNamespace(

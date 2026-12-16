@@ -15,10 +15,24 @@ Main is always enrolled. Use `track` for a verified branch tip. Use `pin`
 with a full commit SHA. Use `hold` to pause a branch. Propose policy changes
 through a pull request.
 
+This workflow is optional. PR and push checks do not run the union validation.
+Its Bazel test targets have the `manual` tag. The workflow runs them explicitly.
+Any held enrolled branch fails validation before publication, even when main is selected.
+Resolve the conflict or change that branch to `hold` before retrying.
+
 The workflow uses the last promoted union as its storage baseline. It adds
 compatible fields to existing pools and retains published definitions.
 Download the `artemis-union-report` artifact and open it in the CAN Matrix.
-For an empty package that denies the first read, run with `initialize` once.
+Held branches also produce this report. Publication adds the
+`artemis-union-publication` artifact with the promoted reference.
+Use `initialize` only for a verified empty package. Authentication, network,
+and download errors fail the run. Existing tags without a deployment tag also
+fail the run. Restore the published baseline before retrying.
+
+Existing CAN bindings must retain their frame, encoding, bit position, and array mapping.
+New bindings cannot overlap another measurement's CAN bits. Display labels can change.
+Main cannot remove a published measurement while retaining its protobuf field.
+Older union documents without complete CAN definitions require manual baseline resolution.
 
 Configure the server with an existing Artemis database and a checkout of main.
 Use the usual Compose projects. The authority pulls and checks new images
