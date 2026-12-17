@@ -1,5 +1,6 @@
 """Recorded messages exercise both detector cores and expose deliberate drift."""
 
+import importlib.util
 import math
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from geometry_msgs.msg import TransformStamped
 from lhr_cpp import bags, parity
 from lhr_lidar_cone_detector.parity import DetectorAdapter
 from lhr_perception.transforms import rpy_quaternion
+from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
@@ -112,6 +114,50 @@ def test_rotated_track_matches_within_tolerances(tmp_path):
     assert report.outputs == 39
 
 
+def _ground_scenes():
+    path = Path(__file__).parents[2] / 'lhr_perception' / 'test' / 'ground_scenes.py'
+    spec = importlib.util.spec_from_file_location('ground_scenes_for_parity', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_tilted_ground_plane_fit_matches_within_tolerances(tmp_path):
+    """Compare scans of a rolled and pitched body, where the default plane fit cuts heights."""
+    scenes = _ground_scenes()
+    mount = load_vehicle().lidar_position_m
+    messages = [('/tf_static', TFMessage(transforms=[_transform(
+        'base_link', 'mount', 10, mount[0], z=mount[2])]), 10**10)]
+    for scan in range(6):
+        stamp = 10**10 + scan * 10**8
+        sec, nanosec = divmod(stamp, 10**9)
+        messages.append(('/tf', TFMessage(transforms=[_transform(
+            'mount', 'lidar', sec, nanosec=nanosec)]), stamp))
+        messages.append(('/lhr/vehicle/odom', _odom(sec, 0., nanosec), stamp + 1))
+        ground, cones, _ = scenes.scan(scenes.Scene(roll_deg=1., pitch_deg=1.5, seed=scan + 1))
+        header = Header(frame_id='lidar')
+        header.stamp.sec, header.stamp.nanosec = sec, nanosec
+        points = np.concatenate([ground, cones]) - [mount[0], 0., mount[2]]
+        messages.append(('/lhr/lidar/points', point_cloud2.create_cloud_xyz32(
+            header, points.astype(np.float32)), stamp + 2 * 10**7))
+    path = tmp_path / 'tilted'
+    bags.write_messages(path, messages)
+    adapter = DetectorAdapter({})
+    report = parity.run(adapter, [path], TOLERANCES)
+    assert report.passed, report.summary()
+    # The last scan arrives after the last timer tick.
+    assert report.outputs == 5
+    python = adapter.python()
+    for event in parity.replay_events(adapter, path):
+        if event[0] == 'tick':
+            python.tick(event[1])
+        else:
+            python.feed(event[1], event[2], event[3])
+    assert python.node._ground_record['reason'] == 'ok'
+    assert python.node._ground_record['frames'] == 5
+    assert len(python.node._cone_map) >= len(scenes.CONES_XY)
+
+
 def test_drift_in_real_cpp_core_fails_parity(bag):
     class Drifted(DetectorAdapter):
         def cpp(self):
@@ -137,7 +183,9 @@ def test_replay_defaults_match_original_node_and_binding():
         config = core.DetectorConfig()
         for name, value in DEFAULTS.items():
             assert node.get_parameter(name).value == value
-            assert getattr(config, name) == value
+            fit_field = name.removeprefix('ground_fit_')
+            owner = config.ground_fit if fit_field != name else config
+            assert getattr(owner, fit_field) == value
     finally:
         node.destroy_node()
         rclpy.shutdown()
@@ -147,6 +195,8 @@ def test_replay_defaults_match_original_node_and_binding():
     ('publish_hz', 0.), ('publish_hz', float('nan')),
     ('publish_hz', 2e9), ('stack_window_sec', -1.),
     ('sensor_transform_source', 'latest'), ('height_filter_frame', 'map'),
+    ('ground_model', 'mesh'), ('height_filter_frame', 'sensor'),
+    ('ground_fit_window', 0.), ('ground_fit_min_inliers', 2),
 ])
 def test_replay_rejects_invalid_parameters(name, value):
     with pytest.raises(ValueError):

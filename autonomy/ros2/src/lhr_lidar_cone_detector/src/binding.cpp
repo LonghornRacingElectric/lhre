@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <vector>
 
 #include "lhr_lidar_cone_detector/detector.hpp"
@@ -75,11 +77,78 @@ Eigen::Isometry3d transform_from(const py::object & matrix)
     static_cast<const double *>(info.ptr));
   return transform;
 }
+detector::GroundFitReason reason_from(const std::string & name)
+{
+  for (const auto reason :
+       {detector::GroundFitReason::ok, detector::GroundFitReason::too_few_points,
+        detector::GroundFitReason::too_few_inliers, detector::GroundFitReason::degenerate,
+        detector::GroundFitReason::tilt, detector::GroundFitReason::offset}) {
+    if (name == detector::reason_name(reason)) {
+      return reason;
+    }
+  }
+  throw std::invalid_argument("Unknown ground fit reason: " + name);
+}
 }  // namespace
 
 PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
 {
   module.doc() = "The LiDAR cone detector core for parity tests and timing.";
+  using detector::GroundFitConfig;
+  using detector::GroundPlane;
+  py::class_<GroundFitConfig>(module, "GroundFitConfig")
+    .def(py::init<>())
+    .def_readwrite("max_points", &GroundFitConfig::max_points)
+    .def_readwrite("min_range", &GroundFitConfig::min_range)
+    .def_readwrite("max_range", &GroundFitConfig::max_range)
+    .def_readwrite("window", &GroundFitConfig::window)
+    .def_readwrite("inlier_threshold", &GroundFitConfig::inlier_threshold)
+    .def_readwrite("trim_passes", &GroundFitConfig::trim_passes)
+    .def_readwrite("min_inliers", &GroundFitConfig::min_inliers)
+    .def_readwrite("min_spread", &GroundFitConfig::min_spread)
+    .def_readwrite("max_tilt_deg", &GroundFitConfig::max_tilt_deg)
+    .def_readwrite("max_offset", &GroundFitConfig::max_offset)
+    .def("validate", &GroundFitConfig::validate);
+  py::class_<GroundPlane>(module, "GroundPlane")
+    .def(py::init([](
+                    double slope_x, double slope_y, double height, std::int64_t candidates,
+                    std::int64_t inliers, const std::string & reason) {
+      return GroundPlane{slope_x, slope_y, height, candidates, inliers, reason_from(reason)};
+    }))
+    .def_readonly("slope_x", &GroundPlane::slope_x)
+    .def_readonly("slope_y", &GroundPlane::slope_y)
+    .def_readonly("height", &GroundPlane::height)
+    .def_readonly("candidates", &GroundPlane::candidates)
+    .def_readonly("inliers", &GroundPlane::inliers)
+    .def_property_readonly(
+      "reason", [](const GroundPlane & plane) { return detector::reason_name(plane.reason); })
+    .def_property_readonly("valid", &GroundPlane::valid)
+    .def_property_readonly("roll", &GroundPlane::roll)
+    .def_property_readonly("pitch", &GroundPlane::pitch)
+    .def_property_readonly("tilt", &GroundPlane::tilt)
+    .def_property_readonly("offset", &GroundPlane::offset)
+    .def(
+      "heights",
+      [](const GroundPlane & plane, const py::buffer & points) {
+        std::vector<double> out;
+        for (const auto & point : double_points(points)) {
+          out.push_back(plane.height_above(point));
+        }
+        return out;
+      })
+    .def("__eq__", [](const GroundPlane & a, const GroundPlane & b) { return a == b; });
+  module.def(
+    "fit_ground_plane",
+    [](
+      const py::buffer & points, const std::tuple<double, double> & sensor_xy,
+      const GroundFitConfig & config, const std::tuple<double, double, double> & car_box) {
+      const auto values = double_points(points);
+      return detector::fit_ground_plane(
+        values, std::get<0>(sensor_xy), std::get<1>(sensor_xy), config,
+        {std::get<0>(car_box), std::get<1>(car_box), std::get<2>(car_box)});
+    },
+    py::arg("points"), py::arg("sensor_xy"), py::arg("config"), py::arg("car_box"));
+  module.def("ground_record_json", &detector::ground_record_json);
   py::class_<detector::DetectorConfig>(module, "DetectorConfig")
     .def(py::init<>())
     .def_readwrite("sensor_transform_source", &detector::DetectorConfig::sensor_transform_source)
@@ -88,6 +157,8 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
     .def_readwrite("min_range", &detector::DetectorConfig::min_range)
     .def_readwrite("ground_z_min", &detector::DetectorConfig::ground_z_min)
     .def_readwrite("ground_z_max", &detector::DetectorConfig::ground_z_max)
+    .def_readwrite("ground_model", &detector::DetectorConfig::ground_model)
+    .def_readwrite("ground_fit", &detector::DetectorConfig::ground_fit)
     .def_readwrite("stack_window_sec", &detector::DetectorConfig::stack_window_sec)
     .def_readwrite("stack_max_frames", &detector::DetectorConfig::stack_max_frames)
     .def_readwrite("transform_wait_sec", &detector::DetectorConfig::transform_wait_sec)
@@ -117,6 +188,17 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
     .def_readwrite("cone_sides", &detector::DetectorCore::cone_sides)
     .def_readwrite("side_votes", &detector::DetectorCore::side_votes)
     .def_readonly("last_scan_ns", &detector::DetectorCore::last_scan_ns)
+    .def_property_readonly(
+      "last_scan",
+      [](const detector::DetectorCore & core) -> py::object {
+        if (!core.last_scan) {
+          return py::none();
+        }
+        return py::make_tuple(core.last_scan->stamp_ns, core.last_scan->positions);
+      })
+    .def_readonly("last_ground", &detector::DetectorCore::last_ground)
+    .def_readonly("ground_frames", &detector::DetectorCore::ground_frames)
+    .def_readonly("ground_fallbacks", &detector::DetectorCore::ground_fallbacks)
     .def("history_size", &detector::DetectorCore::history_size)
     .def(
       "process",

@@ -1,13 +1,26 @@
 """Replay scan-time inputs through the original Python detector and the C++ core."""
 
 from collections import deque
+from dataclasses import fields
+import json
 import math
 from types import SimpleNamespace
 
 from geometry_msgs.msg import TransformStamped
 import lhr_lidar_cone_detector_core as core
 from lhr_perception.cone_side_classifier import StableSideLabels
-from lhr_perception.lidar_cone_detector import LidarConeDetector, PENDING_SCANS
+from lhr_perception.ground_plane import (
+    DEFAULT_GROUND_MODEL,
+    GROUND_FIT_DEFAULTS,
+    GROUND_MODELS,
+    GroundFitConfig,
+)
+from lhr_perception.lidar_cone_detector import (
+    car_box,
+    LidarConeDetector,
+    PENDING_SCANS,
+    ScanDetections,
+)
 from lhr_perception.transforms import rigid_transform_matrix, rpy_quaternion
 from lhr_vehicle import load_vehicle
 import numpy as np
@@ -15,10 +28,11 @@ from rclpy.clock import ClockType
 from rclpy.time import Time
 from rosidl_runtime_py.convert import message_to_ordereddict
 from sensor_msgs_py import point_cloud2
+from std_msgs.msg import String
 from tf2_ros import Buffer
 
 # These are the Python node's declarations, independent of the C++ defaults.
-DEFAULTS = {
+_SCALARS = {
     'sensor_transform_source': 'tf', 'height_filter_frame': 'base_link',
     'max_range': 20.0, 'min_range': 0.9, 'ground_z_min': 0.05, 'ground_z_max': 0.55,
     'stack_window_sec': 0.5, 'stack_max_frames': 10, 'transform_wait_sec': 0.5,
@@ -28,13 +42,15 @@ DEFAULTS = {
     'side_vote_max_lateral': 5.0, 'side_vote_deadband': 0.5, 'side_update_distance': 1.0,
     'side_confirmations': 2, 'boundary_link_distance': 3.0,
     'boundary_gap_distance': 3.3, 'boundary_gap_angle_deg': 40.0,
+    'ground_model': DEFAULT_GROUND_MODEL,
 }
+DEFAULTS = {**_SCALARS, **GROUND_FIT_DEFAULTS}
 ATTRIBUTES = {
     name: '_' + {'stack_window_sec': 'stack_window',
                  'min_cluster_points': 'min_cluster_pts',
                  'max_cluster_points': 'max_cluster_pts',
                  'boundary_gap_angle_deg': 'boundary_gap_angle'}.get(name, name)
-    for name in DEFAULTS
+    for name in _SCALARS
 }
 
 
@@ -52,6 +68,8 @@ class CppMethods:
                 setattr(config, name, value)
             for name in ('car_x_min', 'car_x_max', 'car_half_width'):
                 setattr(config, name, getattr(self, '_' + name))
+            for item in fields(self._ground_fit):
+                setattr(config.ground_fit, item.name, getattr(self._ground_fit, item.name))
             self._cpp = core.DetectorCore(config)
         # Tests seed the Python lists directly before they call a core method.
         self._cpp.cone_map = self._cone_map
@@ -65,6 +83,9 @@ class CppMethods:
         self._side_votes = self._cpp.side_votes
         self._last_scan_ns = self._cpp.last_scan_ns
         self._scan_history = [None] * self._cpp.history_size()
+        scan = self._cpp.last_scan
+        self.last_scan = None if scan is None else ScanDetections(
+            scan[0], [tuple(position) for position in scan[1]])
 
     def _process(self):
         selected = self._next_scan()
@@ -73,11 +94,16 @@ class CppMethods:
         cloud, mount, pose = selected
         points = point_cloud2.read_points_numpy(
             cloud, field_names=('x', 'y', 'z'), skip_nans=True).reshape(-1, 3)
-        self._cpp_core().process(
-            np.ascontiguousarray(points, dtype=np.float32),
-            Time.from_msg(cloud.header.stamp).nanoseconds,
-            rigid_transform_matrix(mount.transform), rigid_transform_matrix(pose.transform))
+        stamp_ns = Time.from_msg(cloud.header.stamp).nanoseconds
+        cpp = self._cpp_core()
+        cpp.process(np.ascontiguousarray(points, dtype=np.float32), stamp_ns,
+                    rigid_transform_matrix(mount.transform), rigid_transform_matrix(pose.transform))
         self._copy_state()
+        if self._ground_model == 'plane':
+            record = core.ground_record_json(
+                cpp.last_ground, stamp_ns, cpp.ground_frames, cpp.ground_fallbacks)
+            self._ground_record = json.loads(record)
+            self._ground_pub.publish(String(data=record))
         self._publish_accumulated()
         self._publish_debug()
 
@@ -114,10 +140,20 @@ class _PythonDetector(LidarConeDetector):
             raise ValueError('height_filter_frame must be base_link or sensor')
         if self._stack_window < 0 or self._stack_max_frames < 1:
             raise ValueError('Stack window must be nonnegative and frame limit positive')
+        if self._ground_model not in GROUND_MODELS:
+            raise ValueError('ground_model must be band or plane')
+        if self._ground_model == 'plane' and self._height_filter_frame != 'base_link':
+            raise ValueError('ground_model plane needs height_filter_frame base_link')
+        self._ground_fit = GroundFitConfig.from_parameters(values)
+        self._ground_frames = 0
+        self._ground_fallbacks = 0
+        self._ground_record = None
+        self._ground_log_due = {True: 0.0, False: 0.0}
+        self._ground_pub = (SimpleNamespace(publish=lambda _message: None)
+                            if self._ground_model == 'plane' else None)
+        self.last_scan = None
         vehicle = load_vehicle()
-        self._car_x_min = -(vehicle.wheel_radius_m + 0.3)
-        self._car_x_max = vehicle.chassis_center_x_m + vehicle.body_length_m / 2.0 + 0.25
-        self._car_half_width = vehicle.half_track_m + vehicle.wheel_width_m / 2.0 + 0.12
+        self._car_x_min, self._car_x_max, self._car_half_width = car_box(vehicle)
         self._configured_mount = TransformStamped()
         translation = self._configured_mount.transform.translation
         translation.x, translation.y, translation.z = vehicle.lidar_position_m
@@ -191,6 +227,8 @@ class _Replay:
             'map': [{'x': x, 'y': y, 'count': int(count)} for x, y, count in node._cone_map],
             'sides': node._cone_sides.copy(), 'votes': node._side_votes.copy(),
             'last_scan_ns': node._last_scan_ns,
+            'last_scan': None if node.last_scan is None else node.last_scan._asdict(),
+            'ground': node._ground_record,
             'detections': [message_to_ordereddict(message) for message in node.detections],
             'debug': [message_to_ordereddict(message) for message in node.debug],
         }

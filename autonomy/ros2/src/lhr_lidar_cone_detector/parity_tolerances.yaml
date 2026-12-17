@@ -1,11 +1,19 @@
 # Tolerances for `ros2 run lhr_cpp parity` with this package's DetectorAdapter.
 # NumPy and the C++ core sum the transform products in a different order, so
-# positions can differ in the last bit (3.6e-15 m seen). Side votes come from
+# positions can differ in the last bits (3.6e-15 m seen on the map, 1.1e-14 m
+# on one scan's detections in last_scan). Side votes come from
 # those positions (2.2e-16 seen). Counts, side labels and every other field
-# stay exact. The README explains the limit.
+# stay exact. The ground fit's sums also run in a different order (NumPy's
+# pairwise mean and einsum), so its record can differ in the last bits
+# (1.3e-15 m offset, 1.6e-16 rad roll and pitch seen). The README explains
+# the limit.
 fields:
   map[*].x: {abs: 1.0e-12}
   map[*].y: {abs: 1.0e-12}
   votes[*]: {abs: 1.0e-12}
+  last_scan.positions: {abs: 1.0e-12}
+  ground.roll_rad: {abs: 1.0e-12}
+  ground.pitch_rad: {abs: 1.0e-12}
+  ground.offset_m: {abs: 1.0e-12}
   detections[*].markers[*].pose.position: {abs: 1.0e-12}
   debug[*].markers[*].pose.position: {abs: 1.0e-12}
