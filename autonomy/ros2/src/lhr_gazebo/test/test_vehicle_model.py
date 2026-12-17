@@ -1,6 +1,7 @@
 """Keep the four committed vehicle models in sync with the generator and the vehicle files."""
 
 from dataclasses import replace
+import importlib
 import importlib.util
 import math
 from pathlib import Path
@@ -289,21 +290,26 @@ def test_front_wheels_get_the_front_mass_and_rear_wheels_the_rear(external_plant
         assert mass == pytest.approx(expected, abs=1e-4)
 
 
-def test_a_stale_install_falls_back_to_the_source(tmp_path, monkeypatch):
-    # An install from before vehicle/: lhr_vehicle imports, but has no
-    # source_config_path and no articulation.
+def test_a_stale_install_without_vehicle_loader_falls_back_to_the_source(
+        tmp_path, monkeypatch):
+    # An install from before the shared loader: lhr_vehicle imports, and
+    # vehicle_loader does not.
     stale = tmp_path / 'lhr_vehicle'
     stale.mkdir()
-    (stale / '__init__.py').write_text('def load_vehicle(path=None):\n    pass\n',
-                                       encoding='utf-8')
+    (stale / '__init__.py').write_text('', encoding='utf-8')
     gen = _generator()
-    monkeypatch.setattr(sys, 'path', [str(tmp_path), *sys.path])
+    # Drop every path that holds vehicle_loader: the source tree's and an
+    # install's site-packages.
+    kept = [p for p in sys.path if not (Path(p or '.') / 'vehicle_loader').exists()]
+    monkeypatch.setattr(sys, 'path', [str(tmp_path), *kept])
     for name in list(sys.modules):
-        if name.split('.')[0] == 'lhr_vehicle':
+        if name.split('.')[0] in ('lhr_vehicle', 'vehicle_loader'):
             monkeypatch.delitem(sys.modules, name)
-    import lhr_vehicle
-    assert not hasattr(lhr_vehicle, 'source_config_path')
-    assert gen.load_source_vehicle().wheelbase_m > 0
+    with pytest.raises(ImportError):
+        importlib.import_module('vehicle_loader')
+    vehicle = gen.load_source_vehicle()
+    assert vehicle.wheelbase_m > 0
+    # The stale lhr_vehicle has no articulation: the source tree's must load.
     assert gen.load_source_parts()
     # generate_world.py places the car by its nose, from the same files. Its
     # own path setup puts the source first, so cache the stale copy first.
@@ -321,27 +327,29 @@ def test_a_stale_install_falls_back_to_the_source(tmp_path, monkeypatch):
 
 
 def _other_checkout(tmp_path):
-    """Copy this checkout's car and lhr_vehicle, with a body 1 m longer."""
+    """Copy this checkout's car, loader and lhr_vehicle, with a body 1 m longer."""
     # The dev container mounts autonomy/ away from the repo, so ask the
     # loader where this checkout's vehicle/ is.
-    _generator().import_from_this_checkout()
-    from lhr_vehicle import source_config_path
+    _generator().import_source_paths()
+    from vehicle_loader import source_config_path
     vehicle = source_config_path().parent
     other = tmp_path / 'other'
-    shutil.copytree(vehicle, other / 'vehicle', ignore=shutil.ignore_patterns('loader'))
+    skip = shutil.ignore_patterns('__pycache__')
+    shutil.copytree(vehicle, other / 'vehicle', ignore=skip)
     shutil.copytree(PKG_DIR.parent / 'lhr_vehicle' / 'lhr_vehicle',
                     other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle' / 'lhr_vehicle',
-                    ignore=shutil.ignore_patterns('__pycache__'))
+                    ignore=skip)
     config = other / 'vehicle' / 'autonomy.yml'
     raw = yaml.safe_load(config.read_text(encoding='utf-8'))
     raw['geometry']['body_length_m'] += 1.0
     config.write_text(yaml.safe_dump(raw), encoding='utf-8')
-    return other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle'
+    return [str(other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle'),
+            str(other / 'vehicle' / 'loader' / 'python')]
 
 
-def _forget_lhr_vehicle(monkeypatch):
+def _forget_vehicle_packages(monkeypatch):
     for name in list(sys.modules):
-        if name.split('.')[0] == 'lhr_vehicle':
+        if name.split('.')[0] in ('lhr_vehicle', 'vehicle_loader'):
             monkeypatch.delitem(sys.modules, name)
 
 
@@ -350,28 +358,63 @@ def _nose(veh):
     return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
 
 
-def test_another_checkouts_lhr_vehicle_does_not_pick_the_car(tmp_path, monkeypatch):
-    # Another sourced workspace puts its lhr_vehicle first. Its
-    # source_config_path() finds that workspace's car, so both generators
-    # must import lhr_vehicle from this checkout instead.
+def test_another_checkouts_loader_does_not_pick_the_car(tmp_path, monkeypatch):
+    # Another sourced workspace puts its lhr_vehicle and vehicle_loader first.
+    # Its source_config_path() finds that workspace's car, so both generators
+    # must import the loader from this checkout instead.
     other = _other_checkout(tmp_path)
     own = _generator().load_source_vehicle()
-    _forget_lhr_vehicle(monkeypatch)
-    monkeypatch.setattr(sys, 'path', [str(other), *sys.path])
-    import lhr_vehicle
-    theirs = lhr_vehicle.load_vehicle(lhr_vehicle.source_config_path())
+    _forget_vehicle_packages(monkeypatch)
+    monkeypatch.setattr(sys, 'path', [*other, *sys.path])
+    loader = importlib.import_module('vehicle_loader')
+    assert loader.__file__.startswith(str(tmp_path))
+    theirs = loader.load_vehicle(loader.source_config_path())
     assert theirs.body_length_m == pytest.approx(own.body_length_m + 1.0)
     assert _nose(theirs) != pytest.approx(_nose(own))
 
     assert _generator().load_source_vehicle().body_length_m == pytest.approx(own.body_length_m)
 
     # generate_world.py places the car by its nose, from the same files.
-    # Its own path setup puts the source first, so cache the other copy first.
-    _forget_lhr_vehicle(monkeypatch)
-    monkeypatch.setattr(sys, 'path', [str(other), *sys.path])
-    assert importlib.import_module('lhr_vehicle').__file__.startswith(str(other))
+    _forget_vehicle_packages(monkeypatch)
+    monkeypatch.setattr(sys, 'path', [*other, *sys.path])
+    assert importlib.import_module('vehicle_loader').__file__.startswith(str(tmp_path))
     spec = importlib.util.spec_from_file_location(
         'generate_world', PKG_DIR / 'scripts' / 'generate_world.py')
     world = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(world)
     assert world._vehicle_nose_m() == pytest.approx(_nose(own))
+
+
+def test_the_world_importer_reads_one_car_from_this_checkout(tmp_path, monkeypatch):
+    # import_world.py checks the spawn with lhr_vehicle and places the car by
+    # generate_world's nose. Both must read this checkout's car, even when
+    # another copy of the loader was imported first.
+    other = _other_checkout(tmp_path)
+    own = _generator().load_source_vehicle()
+    _forget_vehicle_packages(monkeypatch)
+    for name in ('lhr_gazebo.imported_tracks', 'generate_world', 'generate_vehicle_model'):
+        if name in sys.modules:
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, 'path', [*other, *sys.path])
+    assert importlib.import_module('vehicle_loader').__file__.startswith(str(tmp_path))
+    spec = importlib.util.spec_from_file_location(
+        'competition_importer', PKG_DIR / 'scripts' / 'import_world.py')
+    importer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(importer)
+    tracks = sys.modules['lhr_gazebo.imported_tracks']
+    assert tracks.load_vehicle().body_length_m == pytest.approx(own.body_length_m)
+    assert importer._vehicle_nose_m() == pytest.approx(_nose(own))
+
+    # In a sourced workspace, lhr_vehicle.load_vehicle() reads the installed
+    # autonomy.yml, which can predate an edit. The importer must not use it.
+    def installed_copy():
+        raise AssertionError('the importer read the installed car')
+
+    monkeypatch.setattr(tracks, 'load_vehicle', installed_copy)
+    world = tmp_path / 'import.sdf'
+    assert importer.main([
+        '--source', str(PKG_DIR / 'worlds' / 'competition' / 'amz_fsi.yaml'),
+        '--format', 'fssim', '--normalized-csv', str(tmp_path / 'input.csv'),
+        '--name', 'test_fsi', '--output', str(world), '--fit-spawn',
+        '--allow-out-of-envelope']) == 0
+    assert world.is_file()

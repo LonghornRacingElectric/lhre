@@ -19,7 +19,7 @@ import textwrap
 # Allow importing lhr_trackgen even when not installed as a ROS package.
 # Walk up to find the src directory and add trackgen to the path.
 _this_dir = os.path.dirname(os.path.abspath(__file__))
-for _package in ('lhr_trackgen', 'lhr_vehicle'):
+for _package in ('lhr_trackgen',):
     _source = os.path.join(_this_dir, os.pardir, os.pardir, _package)
     if os.path.isdir(_source):
         sys.path.insert(0, _source)
@@ -42,20 +42,25 @@ CONE_MODELS = {
 
 def _vehicle_nose_m() -> float:
     """How far the car's foremost point is ahead of base_link (rear axle)."""
-    # Read this checkout's car, like generate_vehicle_model.py. An install
-    # or another sourced workspace can hold an older lhr_vehicle, and its
+    # Read this checkout's car with this checkout's loader: the repo's, or
+    # the dev container's /opt/lhr mount of it. An install or another
+    # sourced workspace can hold another vehicle_loader, and its
     # source_config_path() searches from its own folder.
-    vehicle_pkg = os.path.realpath(os.path.join(_this_dir, os.pardir, os.pardir, 'lhr_vehicle'))
-    if vehicle_pkg in sys.path:
-        sys.path.remove(vehicle_pkg)
-    sys.path.insert(0, vehicle_pkg)
+    repo = os.path.join(_this_dir, *[os.pardir] * 5)
+    loaders = [os.path.realpath(os.path.join(root, 'vehicle', 'loader', 'python'))
+               for root in (repo, '/opt/lhr')]
+    loaders = [d for d in loaders if os.path.isdir(d)]
+    for loader in reversed(loaders):
+        if loader in sys.path:
+            sys.path.remove(loader)
+        sys.path.insert(0, loader)
     for name, module in list(sys.modules.items()):
-        if name.split('.')[0] != 'lhr_vehicle':
+        if name.split('.')[0] != 'vehicle_loader':
             continue
-        origin = getattr(module, '__file__', None)
-        if origin is None or not os.path.realpath(origin).startswith(vehicle_pkg + os.sep):
+        origin = os.path.realpath(getattr(module, '__file__', None) or '')
+        if not any(origin.startswith(d + os.sep) for d in loaders):
             del sys.modules[name]
-    from lhr_vehicle import load_vehicle, source_config_path
+    from vehicle_loader import load_vehicle, source_config_path
     veh = load_vehicle(source_config_path())
     return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
 

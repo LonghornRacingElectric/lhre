@@ -75,7 +75,9 @@ nothing here. Do not add `BUILD.bazel` files.
   radius and masses come from `vehicle/vehicle.yml`, the file that BobSim
   and the FMU also read. Steering limits, the body box, brakes and sensor
   mounts are in `vehicle/autonomy.yml`. Nodes read both through `lhr_vehicle.load_vehicle()`, and C++ shells through
-  `lhr_vehicle::load_vehicle()`. Never hardcode them.
+  `lhr_vehicle::load_vehicle()`. Never hardcode them. The parsing lives in
+  the shared `vehicle/loader/`, which has no ROS. `lhr_vehicle` adds the
+  ament lookup.
 - `lhr_gazebo/scripts/generate_vehicle_model.py` generates four models
   from those files. The models live in `lhr_gazebo/models/fsae_vehicle/`.
   Gazebo dynamics use `model.sdf` without cameras and `model_stereo.sdf`

@@ -427,6 +427,35 @@ TEST_F(VehicleFile, AMissingDynamicsFileIsAnIoError)
     got, "not invalid_argument: " + (dir_ / "vehicle.yml").string() + ": cannot open the file");
 }
 
+TEST_F(VehicleFile, ADirectoryDynamicsFileIsAnIoError)
+{
+  std::filesystem::remove(dir_ / "vehicle.yml");
+  std::filesystem::create_directory(dir_ / "vehicle.yml");
+  const std::string got = refusal(std::vector<Edit>{});
+  EXPECT_EQ(
+    got, "not invalid_argument: " + (dir_ / "vehicle.yml").string() + ": cannot read the file");
+}
+
+TEST_F(VehicleFile, ADirectoryIsAnIoError)
+{
+  const std::filesystem::path path = dir_ / "folder.yaml";
+  std::filesystem::create_directory(path);
+  try {
+    load_vehicle(path);
+    FAIL() << "loaded a directory";
+  } catch (const std::invalid_argument & e) {
+    FAIL() << "an unreadable file is not a malformed one: " << e.what();
+  } catch (const std::runtime_error & e) {
+    EXPECT_EQ(std::string(e.what()), path.string() + ": cannot read the file");
+  }
+}
+
+TEST_F(VehicleFile, AnEmptyFileIsMalformedNotAnIoError)
+{
+  EXPECT_EQ(
+    refusal(""), (dir_ / "autonomy.yml").string() + ": expected a mapping at the top level");
+}
+
 TEST_F(VehicleFile, AMissingFileIsAnIoError)
 {
   const std::filesystem::path path = dir_ / "absent.yaml";
