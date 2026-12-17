@@ -10,8 +10,14 @@ lhr_add_core(classifier_core SOURCES src/classifier.cpp
 lhr_add_shell(classifier_shell PLUGIN lhr_camera_color_classifier::ClassifierShell
   EXECUTABLE camera_color_classifier_cpp CORE classifier_core SOURCES src/classifier_shell.cpp
   LINK ${sensor_msgs_TARGETS})
+lhr_add_binding(lhr_camera_color_classifier_core CORE classifier_core SOURCES src/binding.cpp)
+find_package(ament_cmake_python REQUIRED)
+ament_python_install_package(${PROJECT_NAME})
+install(FILES parity_tolerances.yaml DESTINATION share/${PROJECT_NAME})
 if(BUILD_TESTING)
   lhr_add_lint_tests()
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(pytest test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 300)
   lhr_add_gtest(test_classifier_core SOURCES test/test_classifier_core.cpp LINK classifier_core)
   lhr_add_gtest(test_classifier_shell SOURCES test/test_classifier_shell.cpp
     LINK classifier_shell)
