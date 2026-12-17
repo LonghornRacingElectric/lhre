@@ -1,8 +1,20 @@
 # lhr_vehicle
 
-One file, `config/vehicle.yaml`, holds Orion's physical parameters
-(wheelbase, track, wheel radius, masses, steering limits, the LiDAR mount)
-and every consumer reads it from there:
+Orion's physical parameters live in the repo's `vehicle/` folder
+([vehicle/README.md](../../../../vehicle/README.md)), and every autonomy
+consumer reads them through this package:
+
+- `vehicle/vehicle.yml` is the car that BobSim and the FMU also read. The
+  loader takes the wheelbase, track, wheel radius, sprung mass, sprung
+  inertia and each axle's wheel mass from it.
+- `vehicle/autonomy.yml`, beside it, holds the numbers that only autonomy
+  uses: the body box, wheel width, steering limits, speed limit, brakes and
+  sensor mounts.
+
+The two files are separate because the FMU and `vehicle/bundle.yml` hash
+the bytes of `vehicle.yml`. An autonomy edit in that file would change the
+bundle id and force an FMU rebuild. The loader reads both files and gives
+one `Vehicle`, so a consumer does not see the split.
 
 - `lhr_control` (pure pursuit) and `lhr_sim_kinematic` take their
   `wheelbase` / `max_steer` parameter *defaults* from it. Launch-file
@@ -23,7 +35,8 @@ and every consumer reads it from there:
 - `lhr_sensor_sim/inertial_sim` takes its wheel radius and track defaults
   from it, and `lhr_state_estimation/ekf_node` its wheel radius.
 - `lhr_sim_bobsim` refuses to start when BobSim's wheelbase or wheel radius
-  disagrees with it, and records its hash in the plant provenance.
+  disagrees with it, and records the hash of both files in the plant
+  provenance.
 - `lhr_sim_fmu` brakes at its `brakes` numbers (see [Brakes](#brakes)).
 - `lhr_gazebo` publishes the stereo camera transforms from it, and
   `generate_world.py` uses the body and wheel extents to stage the car's
@@ -38,12 +51,21 @@ and every consumer reads it from there:
 
 Why: before this package the wheelbase and the steering limit were repeated
 in four places with four different steering values (0.45, 0.55, 0.69 and
-0.7 rad), and none of the numbers had a stated origin.
+0.7 rad), and none of the numbers had a stated origin. Until 12/15 the
+package kept its own copy of the BobSim numbers in `config/vehicle.yaml`.
+The copy agreed to rounding, except the wheel mass (8.5 kg on each wheel
+against 9.03 kg front and 8.30 kg rear), so the loader now reads them from
+`vehicle.yml`.
 
 ## Frame
 
 `base_link` is the rear-axle center at ground level, x forward, y left,
-z up. Sensor positions are given in that frame.
+z up. Sensor positions in `autonomy.yml` are given in that frame.
+`vehicle.yml` puts x = 0 at the front axle, with the left wheels at y > 0.
+The loader takes the wheelbase as the front wheel centre x minus the rear
+one, and the track as twice the front wheel centre y. It refuses a file
+whose rear axle is not behind the front axle, or whose front and rear track
+or wheel radius differ by more than 1 mm (0.001 m).
 
 The LiDAR mount (`sensors.lidar.position_m` and `rpy_rad`) is the 11/8
 study's design: just inside the main hoop, upside down (roll π), 7° nose down
@@ -53,10 +75,11 @@ study's design: just inside the main hoop, upside down (roll π), 7° nose down
 
 ## Fingerprinting the file
 
-`vehicle_sha256()` hashes the file's bytes. Anything derived from these
-numbers stamps it, so a stored result says which car description produced
-it. A commit id does not cover that, because the file is often edited
-without being committed.
+`vehicle_sha256()` hashes the bytes of both files. Anything derived from
+these numbers stamps it, so a stored result says which car description
+produced it. A commit id does not cover that, because the files are often
+edited without being committed. The digest is the SHA-256 of two lines in
+`sha256sum` format, one for `vehicle.yml` and one for `autonomy.yml`.
 
 ```python
 from lhr_vehicle import vehicle_sha256
@@ -64,26 +87,18 @@ from lhr_vehicle import vehicle_sha256
 vehicle_sha256()   # 'd364f17c...', 64 hex characters
 ```
 
-Same formula as `simulation/tools/provenance.py`, so a sim run and a
-BobDyn study are comparable on that one field. `lhr_metrics` writes it on
-every row.
+`simulation/tools/provenance.py` hashes `vehicle.yml` alone. The BobSim
+and FMU plants stamp that value too, as `dynamics_vehicle_sha256`, so a sim
+run and a BobDyn study are comparable on that field. `lhr_metrics` writes
+`vehicle_sha256()` on every row.
 
 ## Provenance
 
-Each value carries a tag in the YAML: `BobSim` for numbers derived from
-VMOD's [BobDyn/BobSim](https://github.com/BobDyn/BobSim) `vehicle.yml` for
-Orion, `CAD` for numbers measured on the team's CAD of Orion (see
+Each value in `autonomy.yml` carries a tag: `CAD` for numbers measured on the team's CAD of Orion (see
 [Body box](#body-box)), `ASSUMED` for simulation placeholders that still
 need measuring on the car, and `REQUIRED` for a requirement that the car's
 design must meet but that nobody has measured yet. When you measure one,
 replace the number and drop the tag.
-
-The `BobSim` numbers are copies of the repo's
-[`vehicle/vehicle.yml`](../../../../vehicle/README.md), the file that BobSim
-and the FMU plant read. `test/test_dynamics_agreement.py` fails when the
-wheelbase, track, wheel radius, sprung mass, sprung inertia or unsprung
-corner mass here no longer matches that file. When you change the car in
-`vehicle/vehicle.yml`, change the copy here in the same PR.
 
 ## Body box
 
@@ -113,8 +128,9 @@ ends of the box. These read the box:
   see [Regenerating the Gazebo model](#regenerating-the-gazebo-model));
 - the `vehicle_viz` chassis box.
 
-`mass.chassis_inertia_kg_m2` holds BobSim's sprung-mass inertia about its
-CG, principal moments only. The Gazebo model used to take the inertia of a
+`chassis_inertia_kg_m2` is the diagonal of `vehicle.yml`'s
+`sprung_mass.inertia_kg_m2`, the sprung-mass inertia about its CG. The
+loader drops the small cross terms. The Gazebo model used to take the inertia of a
 solid box of the collision size. With the CAD box that would be 2.5 times
 BobSim's yaw inertia, so the model now takes BobSim's numbers.
 
@@ -162,6 +178,13 @@ source-tree copy when imported straight from the checkout. The model
 generator always passes the source-tree path explicitly so an installed
 copy can never be stale relative to the YAML being edited.
 
+The build copies both files into the package's `share/` folder. CMake looks
+for them in the checkout's `vehicle/` folder, four levels above the package,
+and then in `/opt/lhr/vehicle/`, where the
+[dev container](../../docker/README.md) mounts the repository. If neither
+exists, the configure step stops. Build from a full lhre checkout, or set
+`-DLHR_VEHICLE_DIR=<path to vehicle/>`.
+
 Every number must be a finite int or float and `vehicle.name` a string. The
 loader checks each field's type rather than passing it through `float()` or
 `str()`, which take a quoted number, a boolean or a NaN, and the error names
@@ -200,7 +223,7 @@ that can't be read throws `std::runtime_error`.
 and on about 230 edited copies, and requires the same numbers bit for bit and
 the same refusal message. Both parse the same decimal text, so exact
 equality holds, and no vehicle number is written in a test: editing
-`vehicle.yaml` needs no test change. yaml-cpp hands back text, so the C++
+either vehicle file needs no test change. yaml-cpp hands back text, so the C++
 loader types each scalar the way PyYAML's YAML 1.1 rules do (`1e5` is a
 string, `010` is 8, `yes` is true, `1:30` is 90), keeps the last of
 duplicate keys, and quotes a bad schema value as Python's `repr` would. It
@@ -257,7 +280,7 @@ See [native IMU controls](../lhr_gazebo/README.md#native-imu-noise-and-bias).
 
 ## Regenerating the Gazebo model
 
-After editing `vehicle.yaml`:
+After editing `vehicle.yml` or `autonomy.yml`:
 
 ```bash
 cd ros2
@@ -265,13 +288,13 @@ python3 src/lhr_gazebo/scripts/generate_vehicle_model.py
 ./scripts/build.sh
 ```
 
-Regenerate all four models after editing the YAML. Both the Gazebo dynamics
+Regenerate all four models after editing either file. Both the Gazebo dynamics
 and FMU variants have a stereo and a camera-free model. Commit the changed
-SDFs alongside the YAML. The dynamics models' chassis collision is the body
+SDFs with the vehicle file. The dynamics models' chassis collision is the body
 box cut off at the wheel centres. The CAD box reaches the ground, and a
 rigid chassis that touches it would hold the car off its wheels. The cut
 box still meets a 0.325 m cone. The generator's `--check` flag and the
-`lhr_gazebo` tests check all four against the source YAML and templates.
+`lhr_gazebo` tests check all four against the vehicle files and templates.
 
 ## Seeing the car
 
@@ -375,7 +398,7 @@ volatile publisher and the recorder last, the bag had no scene without the
 override and one with it. `config/record_qos.yaml` pins the scene to
 reliable, transient local, depth 1. The gate and fault runners and
 `mvs_demo` pass it with `--qos-profile-overrides-path`, and
-`record_qos_path()` finds it the way `config_path()` finds `vehicle.yaml`.
+`record_qos_path()` finds it the way `config_path()` finds `autonomy.yml`.
 `test_vehicle_scene.py` checks it against the publisher, and that a
 recorder subscribed before the node starts still gets the scene once.
 

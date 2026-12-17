@@ -168,7 +168,7 @@ with 188 on cones. The nose hides the ground and cones closer than 3 to 4 m
 straight ahead, and the hoop and rear bodywork hide the ground behind.
 
 The detector crops a car-sized box around `base_link` that reaches 0.25 m
-past the nose of `vehicle.yaml`'s CAD
+past the nose of `autonomy.yml`'s CAD
 [body box](../lhr_vehicle/README.md#body-box), 2.80 m ahead. Every return
 off the car lies inside that box, so `surface` maps no cones on the car, and
 `test_mid360_pipeline` runs with it. Before the body box came from the CAD,
@@ -216,7 +216,7 @@ with it. In Foxglove, the parameter panel on the
 does the same thing with a text box, against a live stack
 (`foxglove:=true`), which is the point: no bag, no relaunch.
 
-Position defaults come from `vehicle.yaml` so that file stays the source
+Position defaults come from `autonomy.yml` so that file stays the source
 of truth. A measured answer gets written back there, not left in a
 launch argument. Non-numeric and non-finite values are refused, and
 because a parameter callback runs before the value is stored, a refused
@@ -263,7 +263,7 @@ every viewer draws stays where it started. A transform that can change
 is not static.
 
 ```
-map -> base_link -> lidar     (0.609, 0.00, 1.06), roll pi, pitch 0.1222 (vehicle.yaml)
+map -> base_link -> lidar     (0.609, 0.00, 1.06), roll pi, pitch 0.1222 (autonomy.yml)
 ```
 
 Both the ROS node and offline `MountPose()` read their default pose
@@ -287,12 +287,12 @@ height. To check flatness, transform into `base_link` first.
 
 | Parameter | Default | Notes |
 | --- | --- | --- |
-| `mount_x_m` | `vehicle.yaml` | Mount position in `base_link`. Live |
-| `mount_y_m` | `vehicle.yaml` | Live |
-| `mount_z_m` | `vehicle.yaml` | Live |
-| `mount_roll_rad` | `vehicle.yaml` | π is upside down. Live |
-| `mount_pitch_rad` | `vehicle.yaml` | Positive is nose down. Live |
-| `mount_yaw_rad` | `vehicle.yaml` | Live |
+| `mount_x_m` | `autonomy.yml` | Mount position in `base_link`. Live |
+| `mount_y_m` | `autonomy.yml` | Live |
+| `mount_z_m` | `autonomy.yml` | Live |
+| `mount_roll_rad` | `autonomy.yml` | π is upside down. Live |
+| `mount_pitch_rad` | `autonomy.yml` | Positive is nose down. Live |
+| `mount_yaw_rad` | `autonomy.yml` | Live |
 | `seed` | `1` | Node-local stream, so a seed repeats |
 | `frame_rate_hz` | `10.0` | |
 | `point_rate_hz` | `200000.0` | Datasheet |
@@ -306,7 +306,7 @@ height. To check flatness, transform into `base_link` first.
 | `self_occlusion` | `surface` | A beam that meets the car: `surface` returns it, `drop` returns nothing, `none` passes through. Fixed at startup |
 | `self_occlusion_driver` | `false` | Also occlude with the seated driver part. Fixed at startup |
 
-`range_noise_std_m` is a node parameter here, not read from `vehicle.yaml`
+`range_noise_std_m` is a node parameter here, not read from `autonomy.yml`
 like Gazebo's range noise (#161), so change both together.
 
 Passed through the launch file these are type-coerced, so

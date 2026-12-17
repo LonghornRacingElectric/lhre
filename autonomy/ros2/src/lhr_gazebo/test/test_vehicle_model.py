@@ -1,9 +1,11 @@
-"""Keep both committed vehicle models in sync with the generator and vehicle.yaml."""
+"""Keep the four committed vehicle models in sync with the generator and the vehicle files."""
 
 from dataclasses import replace
 import importlib.util
 import math
 from pathlib import Path
+import shutil
+import sys
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -247,7 +249,7 @@ def test_the_chassis_collides_as_the_cad_body_above_the_wheel_centres(stereo):
     collision = chassis.find("collision[@name='body_collision']")
     dx, dy, dz = (float(v) for v in collision.findtext('pose').split()[:3])
     length, width, height = (float(v) for v in collision.findtext('geometry/box/size').split())
-    # The box spans the CAD body front to back and side to side (vehicle.yaml).
+    # The box spans the CAD body front to back and side to side (autonomy.yml).
     assert cx + dx - length / 2 == pytest.approx(veh.body_rear_x_m, abs=1e-4)
     assert cx + dx + length / 2 == pytest.approx(veh.body_front_x_m, abs=1e-4)
     assert (dy, width) == (0., pytest.approx(veh.body_width_m))
@@ -271,3 +273,105 @@ def test_the_chassis_inertia_is_vehicle_yamls_not_a_box(external_plant):
     inertia = root.find("model/link[@name='chassis']/inertial/inertia")
     assert tuple(float(inertia.findtext(k)) for k in ('ixx', 'iyy', 'izz')) == (
         veh.chassis_inertia_kg_m2)
+
+
+@pytest.mark.parametrize('external_plant', [False, True])
+def test_front_wheels_get_the_front_mass_and_rear_wheels_the_rear(external_plant):
+    gen = _generator()
+    # Masses far from the real car's, so a swapped mapping fails whatever
+    # the car's own front and rear masses are.
+    veh = replace(gen.load_source_vehicle(), front_wheel_mass_kg=7.0, rear_wheel_mass_kg=11.0)
+    root = ET.fromstring(gen.render(veh, external_plant=external_plant))
+    for corner in ('front_left', 'front_right', 'rear_left', 'rear_right'):
+        mass = float(root.find(f"model/link[@name='{corner}_wheel']/inertial/mass").text)
+        expected = (veh.front_wheel_mass_kg if corner.startswith('front')
+                    else veh.rear_wheel_mass_kg)
+        assert mass == pytest.approx(expected, abs=1e-4)
+
+
+def test_a_stale_install_falls_back_to_the_source(tmp_path, monkeypatch):
+    # An install from before vehicle/: lhr_vehicle imports, but has no
+    # source_config_path and no articulation.
+    stale = tmp_path / 'lhr_vehicle'
+    stale.mkdir()
+    (stale / '__init__.py').write_text('def load_vehicle(path=None):\n    pass\n',
+                                       encoding='utf-8')
+    gen = _generator()
+    monkeypatch.setattr(sys, 'path', [str(tmp_path), *sys.path])
+    for name in list(sys.modules):
+        if name.split('.')[0] == 'lhr_vehicle':
+            monkeypatch.delitem(sys.modules, name)
+    import lhr_vehicle
+    assert not hasattr(lhr_vehicle, 'source_config_path')
+    assert gen.load_source_vehicle().wheelbase_m > 0
+    assert gen.load_source_parts()
+    # generate_world.py places the car by its nose, from the same files. Its
+    # own path setup puts the source first, so cache the stale copy first.
+    for name in list(sys.modules):
+        if name.split('.')[0] == 'lhr_vehicle':
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, 'path', [str(tmp_path), *sys.path])
+    import lhr_vehicle  # noqa: F811
+    assert not hasattr(lhr_vehicle, 'source_config_path')
+    spec = importlib.util.spec_from_file_location(
+        'generate_world', PKG_DIR / 'scripts' / 'generate_world.py')
+    world = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(world)
+    assert world._vehicle_nose_m() > 0
+
+
+def _other_checkout(tmp_path):
+    """Copy this checkout's car and lhr_vehicle, with a body 1 m longer."""
+    # The dev container mounts autonomy/ away from the repo, so ask the
+    # loader where this checkout's vehicle/ is.
+    _generator().import_from_this_checkout()
+    from lhr_vehicle import source_config_path
+    vehicle = source_config_path().parent
+    other = tmp_path / 'other'
+    shutil.copytree(vehicle, other / 'vehicle', ignore=shutil.ignore_patterns('loader'))
+    shutil.copytree(PKG_DIR.parent / 'lhr_vehicle' / 'lhr_vehicle',
+                    other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle' / 'lhr_vehicle',
+                    ignore=shutil.ignore_patterns('__pycache__'))
+    config = other / 'vehicle' / 'autonomy.yml'
+    raw = yaml.safe_load(config.read_text(encoding='utf-8'))
+    raw['geometry']['body_length_m'] += 1.0
+    config.write_text(yaml.safe_dump(raw), encoding='utf-8')
+    return other / 'autonomy' / 'ros2' / 'src' / 'lhr_vehicle'
+
+
+def _forget_lhr_vehicle(monkeypatch):
+    for name in list(sys.modules):
+        if name.split('.')[0] == 'lhr_vehicle':
+            monkeypatch.delitem(sys.modules, name)
+
+
+def _nose(veh):
+    """Return the nose that generate_world.py places the car by."""
+    return max(veh.body_front_x_m, veh.wheelbase_m + veh.wheel_radius_m)
+
+
+def test_another_checkouts_lhr_vehicle_does_not_pick_the_car(tmp_path, monkeypatch):
+    # Another sourced workspace puts its lhr_vehicle first. Its
+    # source_config_path() finds that workspace's car, so both generators
+    # must import lhr_vehicle from this checkout instead.
+    other = _other_checkout(tmp_path)
+    own = _generator().load_source_vehicle()
+    _forget_lhr_vehicle(monkeypatch)
+    monkeypatch.setattr(sys, 'path', [str(other), *sys.path])
+    import lhr_vehicle
+    theirs = lhr_vehicle.load_vehicle(lhr_vehicle.source_config_path())
+    assert theirs.body_length_m == pytest.approx(own.body_length_m + 1.0)
+    assert _nose(theirs) != pytest.approx(_nose(own))
+
+    assert _generator().load_source_vehicle().body_length_m == pytest.approx(own.body_length_m)
+
+    # generate_world.py places the car by its nose, from the same files.
+    # Its own path setup puts the source first, so cache the other copy first.
+    _forget_lhr_vehicle(monkeypatch)
+    monkeypatch.setattr(sys, 'path', [str(other), *sys.path])
+    assert importlib.import_module('lhr_vehicle').__file__.startswith(str(other))
+    spec = importlib.util.spec_from_file_location(
+        'generate_world', PKG_DIR / 'scripts' / 'generate_world.py')
+    world = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(world)
+    assert world._vehicle_nose_m() == pytest.approx(_nose(own))

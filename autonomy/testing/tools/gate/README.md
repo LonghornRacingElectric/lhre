@@ -181,7 +181,7 @@ IMU and wheel speeds with noise
 
 | Signal | Gate setting | Source |
 | --- | --- | --- |
-| Gyro white noise | 0.00039 rad/s per axis | ICM40609 datasheet density in `vehicle.yaml`, over 25 Hz, half the 20 ms FMU step |
+| Gyro white noise | 0.00039 rad/s per axis | ICM40609 datasheet density in `vehicle/autonomy.yml`, over 25 Hz, half the 20 ms FMU step |
 | Accelerometer white noise | 0.0049 m/s² per axis | Same, from the datasheet's 100 µg/√Hz |
 | IMU startup bias | **off** (`imu_startup_bias:=false`) | Until the EKF estimates bias ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)); Gray, 11/29 |
 | Wheel-speed white noise | 0.05 rad/s per wheel | `inertial_sim`'s value, which the FMU gate had before #205 |
@@ -189,7 +189,7 @@ IMU and wheel speeds with noise
 
 `imu_noise:=true` turns on the white noise and, by default, a startup bias per
 axis drawn from `imu_seed` (gyro σ 0.0058 rad/s, accelerometer σ 0.13 m/s²,
-`vehicle.yaml`'s assumed 1 deg/s and 40 mg as 3σ;
+`vehicle/autonomy.yml`'s assumed 1 deg/s and 40 mg as 3σ;
 [sensor model](../../../ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds)).
 `imu_startup_bias:=false` drops that draw and keeps the same seeded white
 noise. Before #205 the FMU gate's IMU came from `inertial_sim`, with 0.01 rad/s

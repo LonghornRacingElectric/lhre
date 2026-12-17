@@ -2,6 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <ament_index_cpp/get_package_prefix.hpp>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <array>
@@ -59,8 +60,12 @@ double Vehicle::body_rear_x_m() const { return body_center_x_m - body_length_m /
 namespace
 {
 
-constexpr std::string_view kConfigName = "vehicle.yaml";
-constexpr std::string_view kSchema = "lhr.vehicle.v1";
+constexpr std::string_view kConfigName = "autonomy.yml";
+constexpr std::string_view kDynamicsName = "vehicle.yml";
+constexpr std::string_view kSchema = "lhr.vehicle.v2";
+constexpr std::string_view kDynamicsSchema = "boblib.vehicle.v1";
+// The Python loader's SAME_AXLE_TOLERANCE_M.
+constexpr double kSameAxleToleranceM = 1e-3;
 // CPython's math.radians multiplies by this, so the two loaders round alike.
 constexpr double kDegToRad = std::numbers::pi / 180.0;
 
@@ -616,6 +621,172 @@ StereoCamera load_stereo_camera(const YAML::Node & raw)
   return camera;
 }
 
+// The numbers that load_vehicle() takes from vehicle.yml.
+struct Dynamics
+{
+  double wheelbase_m = 0.0;
+  double track_m = 0.0;
+  double wheel_radius_m = 0.0;
+  double chassis_mass_kg = 0.0;
+  Vec3 chassis_inertia_kg_m2{};
+  double front_wheel_mass_kg = 0.0;
+  double rear_wheel_mass_kg = 0.0;
+};
+
+[[noreturn]] void dynamics_fail(const std::string & label, std::string_view message)
+{
+  fail(str(kDynamicsName) + ": " + label + ": " + str(message));
+}
+
+// The last part of a dotted label is the key, as the Python loader reads it.
+std::string_view last_key(std::string_view label)
+{
+  const std::size_t dot = label.rfind('.');
+  return dot == std::string_view::npos ? label : label.substr(dot + 1);
+}
+
+YAML::Node dynamics_section(const YAML::Node & raw, const std::string & label)
+{
+  YAML::Node value = get(raw, last_key(label));
+  if (!value.IsMap()) {
+    dynamics_fail(label, "require a configuration mapping");
+  }
+  return value;
+}
+
+double dynamics_number(const YAML::Node & raw, const std::string & label)
+{
+  const std::optional<double> value = finite_number(get(raw, last_key(label)));
+  if (!value) {
+    dynamics_fail(label, "require a finite number");
+  }
+  return *value;
+}
+
+Vec3 dynamics_point(const YAML::Node & raw, const std::string & label)
+{
+  const YAML::Node values = get(raw, last_key(label));
+  Vec3 out{};
+  bool valid = values.IsSequence() && values.size() == out.size();
+  for (std::size_t i = 0; valid && i < out.size(); ++i) {
+    const std::optional<double> value = finite_number(values[i]);
+    valid = value.has_value();
+    out.at(i) = value.value_or(0.0);
+  }
+  if (!valid) {
+    dynamics_fail(label, "require three finite numbers");
+  }
+  return out;
+}
+
+Vec3 dynamics_principal_inertia(const YAML::Node & raw, const std::string & label)
+{
+  const YAML::Node rows = get(raw, last_key(label));
+  Vec3 out{};
+  bool valid = rows.IsSequence() && rows.size() == out.size();
+  for (std::size_t i = 0; valid && i < out.size(); ++i) {
+    const YAML::Node row = rows[i];
+    valid = row.IsSequence() && row.size() == out.size();
+    for (std::size_t j = 0; valid && j < out.size(); ++j) {
+      const std::optional<double> value = finite_number(row[j]);
+      valid = value.has_value();
+      if (valid && i == j) {
+        out.at(i) = *value;
+      }
+    }
+  }
+  if (!valid) {
+    dynamics_fail(label, "require a 3 by 3 matrix of finite numbers");
+  }
+  return out;
+}
+
+// Sums the axle's unsprung parts on one side, in file order. A repeated
+// part name counts once, with its last value, as a Python dict keeps it.
+double dynamics_wheel_mass(const YAML::Node & axle, const std::string & side)
+{
+  const YAML::Node masses = dynamics_section(axle, side + ".masses");
+  std::vector<std::string> seen;
+  double total = 0.0;
+  for (const auto & item : masses) {
+    if (kind_of(item.first) != Kind::kStr) {
+      dynamics_fail(side + ".masses", "require part names that are strings");
+    }
+    const std::string & part = item.first.Scalar();
+    if (std::ranges::find(seen, part) != seen.end()) {
+      continue;
+    }
+    seen.push_back(part);
+    std::string label = side;
+    label += ".masses.";
+    label += part;
+    const YAML::Node values = get(masses, part);
+    if (!values.IsMap()) {
+      dynamics_fail(label, "require a configuration mapping");
+    }
+    label += ".mass_kg";
+    total += dynamics_number(values, label);
+  }
+  if (!(total > 0)) {
+    dynamics_fail(side + ".masses", "require a positive total mass");
+  }
+  return total;
+}
+
+YAML::Node parse(const std::filesystem::path & path);
+
+Dynamics load_dynamics(const std::filesystem::path & path)
+{
+  const YAML::Node raw = parse(path);
+  const std::string source = path.string();
+  if (!raw.IsMap()) {
+    fail(source + ": expected a mapping at the top level");
+  }
+  const YAML::Node schema = get(raw, "schema");
+  if (kind_of(schema) != Kind::kStr || schema.Scalar() != kDynamicsSchema) {
+    fail(source + ": expected schema 'boblib.vehicle.v1', got " + py_repr(schema));
+  }
+  Dynamics dynamics;
+  const YAML::Node sprung = dynamics_section(raw, "sprung_mass");
+  dynamics.chassis_mass_kg = dynamics_number(sprung, "sprung_mass.mass_kg");
+  dynamics.chassis_inertia_kg_m2 = dynamics_principal_inertia(sprung, "sprung_mass.inertia_kg_m2");
+  std::array<Vec3, 2> centers{};
+  std::array<double, 2> radii{};
+  std::array<double, 2> wheel_masses{};
+  const std::array<std::string, 2> sides{"front", "rear"};
+  for (std::size_t i = 0; i < sides.size(); ++i) {
+    const std::string & side = sides.at(i);
+    const YAML::Node axle = dynamics_section(raw, side);
+    const YAML::Node suspension = dynamics_section(axle, side + ".suspension");
+    centers.at(i) = dynamics_point(suspension, side + ".suspension.wheel_center_m");
+    radii.at(i) =
+      dynamics_number(dynamics_section(axle, side + ".wheel"), side + ".wheel.radius_m");
+    wheel_masses.at(i) = dynamics_wheel_mass(axle, side);
+  }
+  // vehicle.yml stores the left wheels (y > 0), with x = 0 at the front axle.
+  dynamics.wheelbase_m = centers[0][0] - centers[1][0];
+  if (!(dynamics.wheelbase_m > 0)) {
+    dynamics_fail("rear.suspension.wheel_center_m", "require the rear axle behind the front axle");
+  }
+  if (!(centers[0][1] > 0)) {
+    dynamics_fail("front.suspension.wheel_center_m", "require the left wheel centre (y > 0)");
+  }
+  if (!(std::abs(centers[0][1] - centers[1][1]) <= kSameAxleToleranceM / 2.0)) {
+    dynamics_fail("rear.suspension.wheel_center_m", "require the front track within 1 mm");
+  }
+  if (!(radii[0] > 0)) {
+    dynamics_fail("front.wheel.radius_m", "require a positive radius");
+  }
+  if (!(std::abs(radii[0] - radii[1]) <= kSameAxleToleranceM)) {
+    dynamics_fail("rear.wheel.radius_m", "require the front radius within 1 mm");
+  }
+  dynamics.track_m = 2.0 * centers[0][1];
+  dynamics.wheel_radius_m = radii[0];
+  dynamics.front_wheel_mass_kg = wheel_masses[0];
+  dynamics.rear_wheel_mass_kg = wheel_masses[1];
+  return dynamics;
+}
+
 YAML::Node parse(const std::filesystem::path & path)
 {
   std::ifstream file(path, std::ios::binary);
@@ -668,14 +839,14 @@ Vehicle load_vehicle(const std::filesystem::path & path)
   }
   const YAML::Node schema = get(raw, "schema");
   if (kind_of(schema) != Kind::kStr || schema.Scalar() != kSchema) {
-    fail(source + ": expected schema 'lhr.vehicle.v1', got " + py_repr(schema));
+    fail(source + ": expected schema 'lhr.vehicle.v2', got " + py_repr(schema));
   }
+  const Dynamics dynamics = load_dynamics(path.parent_path() / kDynamicsName);
   const YAML::Node name = get(section(raw, "vehicle"), "name");
   if (kind_of(name) != Kind::kStr) {
     fail("vehicle.name: require a string");
   }
   const YAML::Node geometry = section(raw, "geometry");
-  const YAML::Node mass = section(raw, "mass");
   const YAML::Node steering = section(raw, "steering");
   const YAML::Node limits = section(raw, "limits");
   const YAML::Node sensors = section(raw, "sensors");
@@ -683,9 +854,9 @@ Vehicle load_vehicle(const std::filesystem::path & path)
 
   Vehicle vehicle;
   vehicle.name = name.Scalar();
-  vehicle.wheelbase_m = finite_field(geometry, "geometry", "wheelbase_m");
-  vehicle.track_m = finite_field(geometry, "geometry", "track_m");
-  vehicle.wheel_radius_m = finite_field(geometry, "geometry", "wheel_radius_m");
+  vehicle.wheelbase_m = dynamics.wheelbase_m;
+  vehicle.track_m = dynamics.track_m;
+  vehicle.wheel_radius_m = dynamics.wheel_radius_m;
   vehicle.wheel_width_m = finite_field(geometry, "geometry", "wheel_width_m");
   vehicle.body_length_m = finite_field(geometry, "geometry", "body_length_m");
   vehicle.body_width_m = finite_field(geometry, "geometry", "body_width_m");
@@ -693,9 +864,10 @@ Vehicle load_vehicle(const std::filesystem::path & path)
   vehicle.body_center_x_m = finite_field(geometry, "geometry", "body_center_x_m");
   vehicle.body_center_z_m = finite_field(geometry, "geometry", "body_center_z_m");
   vehicle.chassis_z_m = finite_field(geometry, "geometry", "chassis_z_m");
-  vehicle.chassis_mass_kg = finite_field(mass, "mass", "chassis_kg");
-  vehicle.chassis_inertia_kg_m2 = three_numbers(mass, "mass", "chassis_inertia_kg_m2");
-  vehicle.wheel_mass_kg = finite_field(mass, "mass", "wheel_kg");
+  vehicle.chassis_mass_kg = dynamics.chassis_mass_kg;
+  vehicle.chassis_inertia_kg_m2 = dynamics.chassis_inertia_kg_m2;
+  vehicle.front_wheel_mass_kg = dynamics.front_wheel_mass_kg;
+  vehicle.rear_wheel_mass_kg = dynamics.rear_wheel_mass_kg;
   vehicle.max_steer_rad = finite_field(steering, "steering", "max_angle_rad");
   vehicle.max_steer_rate_rad_s = finite_field(steering, "steering", "max_rate_rad_s");
   vehicle.max_speed_mps = finite_field(limits, "limits", "max_speed_mps");

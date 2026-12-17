@@ -1,7 +1,8 @@
-// Orion's physical parameters for C++ nodes, from the same vehicle.yaml the
-// Python lhr_vehicle.load_vehicle() reads. Names and units match the Python
-// dataclasses field for field; test/test_cross_language.py holds the two
-// loaders to the same values and the same refusals.
+// Orion's physical parameters for C++ nodes, from the same autonomy.yml and
+// vehicle.yml that the Python lhr_vehicle.load_vehicle() reads. Names and
+// units match the Python dataclasses field for field;
+// test/test_cross_language.py holds the two loaders to the same values and
+// the same refusals.
 #pragma once
 
 #include <array>
@@ -74,7 +75,9 @@ struct Vehicle
   double chassis_z_m = 0.0;
   double chassis_mass_kg = 0.0;
   Vec3 chassis_inertia_kg_m2{};
-  double wheel_mass_kg = 0.0;
+  // Each wheel's unsprung parts from vehicle.yml, summed per axle.
+  double front_wheel_mass_kg = 0.0;
+  double rear_wheel_mass_kg = 0.0;
   double max_steer_rad = 0.0;
   double max_steer_rate_rad_s = 0.0;
   double max_speed_mps = 0.0;
@@ -93,15 +96,15 @@ struct Vehicle
   double body_rear_x_m() const;
 };
 
-// The installed vehicle.yaml, found through the ament index. Throws
-// std::runtime_error naming where it looked if there is none. Unlike the
-// Python config_path() there is no source-tree fallback: a C++ node only
-// runs from an install.
+// The installed autonomy.yml, found through the ament index. vehicle.yml is
+// installed beside it. Throws std::runtime_error naming where it looked if
+// there is none. Unlike the Python config_path() there is no source-tree
+// fallback: a C++ node only runs from an install.
 std::filesystem::path config_path();
 
-// Parses config_path(), or path. A malformed file throws
-// std::invalid_argument with the Python loader's ValueError message; a file
-// that can't be read throws std::runtime_error.
+// Parses config_path(), or path, and the vehicle.yml in the same folder. A
+// malformed file throws std::invalid_argument with the Python loader's
+// ValueError message; a file that can't be read throws std::runtime_error.
 Vehicle load_vehicle();
 Vehicle load_vehicle(const std::filesystem::path & path);
 

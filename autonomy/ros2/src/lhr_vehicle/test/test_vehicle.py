@@ -1,13 +1,22 @@
-"""Sanity checks on the checked-in vehicle.yaml and its loader."""
+"""Sanity checks on the repo's vehicle/autonomy.yml, vehicle.yml and their loader."""
 
 import hashlib
 import math
 from pathlib import Path
 
 import lhr_vehicle
-from lhr_vehicle import config_path, load_vehicle, vehicle_sha256
+from lhr_vehicle import (
+    config_path, dynamics_path, load_vehicle, source_config_path, vehicle_sha256)
 import pytest
 import yaml
+
+
+@pytest.fixture(autouse=True)
+def _dynamics_beside(request):
+    """Copy vehicle.yml into tmp_path, so an edited autonomy.yml there loads."""
+    if 'tmp_path' in request.fixturenames:
+        tmp_path = request.getfixturevalue('tmp_path')
+        (tmp_path / 'vehicle.yml').write_bytes(dynamics_path().read_bytes())
 
 
 def test_config_path_without_ament_falls_back_to_the_source_tree(monkeypatch):
@@ -18,19 +27,47 @@ def test_config_path_without_ament_falls_back_to_the_source_tree(monkeypatch):
 
     monkeypatch.setattr(packages, 'get_package_share_directory', not_installed)
 
-    source_copy = (Path(lhr_vehicle.__file__).resolve().parents[1]
-                   / 'config' / 'vehicle.yaml')
-    if source_copy.exists():
-        # Imported from the checkout: the fallback must be that copy.
-        assert config_path() == source_copy
+    here = Path(lhr_vehicle.__file__).resolve()
+    source_copies = [parent / 'vehicle' / 'autonomy.yml' for parent in here.parents
+                     if (parent / 'vehicle' / 'autonomy.yml').is_file()]
+    if source_copies:
+        # Imported from the checkout or its install/ tree: the fallback is
+        # the nearest vehicle/ folder above the module.
+        assert config_path() == source_copies[0]
+        assert source_config_path() == source_copies[0]
+    elif Path('/opt/lhr/vehicle/autonomy.yml').is_file():
+        # The dev container mounts autonomy/ away from the repo, so the
+        # fallback is the repo's mount at /opt/lhr.
+        assert config_path() == Path('/opt/lhr/vehicle/autonomy.yml')
+        assert source_config_path() == Path('/opt/lhr/vehicle/autonomy.yml')
     else:
-        # Imported from an install tree: no guessing, a clear error.
+        # Imported from outside any checkout: no guessing, a clear error.
         with pytest.raises(FileNotFoundError):
             config_path()
+        with pytest.raises(FileNotFoundError):
+            source_config_path()
+
+
+def test_source_config_path_finds_the_repo_from_an_install_tree(monkeypatch, tmp_path):
+    """The generators must find vehicle/ from install/, not only from src/."""
+    repo = tmp_path / 'repo'
+    (repo / 'vehicle').mkdir(parents=True)
+    (repo / 'vehicle' / 'autonomy.yml').write_text('{}')
+    module = (repo / 'autonomy' / 'ros2' / 'install' / 'lhr_vehicle' / 'lib'
+              / 'python3.12' / 'site-packages' / 'lhr_vehicle' / '__init__.py')
+    module.parent.mkdir(parents=True)
+    module.touch()
+    monkeypatch.setattr(lhr_vehicle, '__file__', str(module))
+    assert source_config_path() == repo / 'vehicle' / 'autonomy.yml'
+
+
+def test_vehicle_yml_is_the_file_beside_autonomy_yml(tmp_path):
+    assert dynamics_path() == config_path().parent / 'vehicle.yml'
+    assert dynamics_path(tmp_path / 'autonomy.yml') == tmp_path / 'vehicle.yml'
 
 
 def test_rejects_non_mapping_yaml(tmp_path):
-    empty = tmp_path / 'vehicle.yaml'
+    empty = tmp_path / 'autonomy.yml'
     empty.write_text('# nothing here\n', encoding='utf-8')
     with pytest.raises(ValueError, match='mapping'):
         load_vehicle(empty)
@@ -62,8 +99,108 @@ def test_the_body_box_is_orions_sprung_body_from_the_cad():
     assert veh.body_center_x_m > veh.chassis_center_x_m + 0.3
 
 
-def test_the_chassis_inertia_is_bobsims_sprung_inertia():
-    assert load_vehicle().chassis_inertia_kg_m2 == (10.39, 55.98, 56.75)
+def _dynamics():
+    return yaml.safe_load(dynamics_path().read_text(encoding='utf-8'))
+
+
+def test_the_shared_numbers_come_from_vehicle_yml():
+    raw = _dynamics()
+    veh = load_vehicle()
+    front = raw['front']['suspension']['wheel_center_m']
+    rear = raw['rear']['suspension']['wheel_center_m']
+    assert veh.wheelbase_m == front[0] - rear[0]
+    assert veh.track_m == 2.0 * front[1]
+    assert veh.wheel_radius_m == raw['front']['wheel']['radius_m']
+    assert veh.chassis_mass_kg == raw['sprung_mass']['mass_kg']
+    inertia = raw['sprung_mass']['inertia_kg_m2']
+    assert veh.chassis_inertia_kg_m2 == (inertia[0][0], inertia[1][1], inertia[2][2])
+
+
+def test_each_axles_wheel_mass_is_the_sum_of_its_parts():
+    raw = _dynamics()
+    veh = load_vehicle()
+    for side, mass in (('front', veh.front_wheel_mass_kg), ('rear', veh.rear_wheel_mass_kg)):
+        assert mass == pytest.approx(sum(p['mass_kg'] for p in raw[side]['masses'].values()))
+    # Orion's front corner is heavier: 9.03 kg against 8.30 kg.
+    assert veh.front_wheel_mass_kg > veh.rear_wheel_mass_kg
+
+
+def _write_dynamics(tmp_path, raw):
+    (tmp_path / 'vehicle.yml').write_text(yaml.safe_dump(raw), encoding='utf-8')
+    return tmp_path / 'autonomy.yml'
+
+
+@pytest.fixture
+def autonomy_copy(tmp_path):
+    source = tmp_path / 'autonomy.yml'
+    source.write_bytes(config_path().read_bytes())
+    return source
+
+
+def test_a_new_wheel_centre_moves_the_wheelbase_and_track(tmp_path, autonomy_copy):
+    raw = _dynamics()
+    raw['front']['suspension']['wheel_center_m'] = [0.0, 0.62, 0.2]
+    raw['rear']['suspension']['wheel_center_m'] = [-1.6, 0.62, 0.2]
+    veh = load_vehicle(_write_dynamics(tmp_path, raw))
+    assert (veh.wheelbase_m, veh.track_m) == (1.6, 1.24)
+
+
+@pytest.mark.parametrize('front, rear, message', [
+    ([0.0, 0.6, 0.2], [0.0, 0.6, 0.2],
+     'rear.suspension.wheel_center_m: require the rear axle behind the front axle'),
+    ([0.0, -0.6, 0.2], [-1.5, -0.6, 0.2],
+     r'front.suspension.wheel_center_m: require the left wheel centre \(y > 0\)'),
+    ([0.0, 0.6, 0.2], [-1.5, 0.6006, 0.2],
+     'rear.suspension.wheel_center_m: require the front track within 1 mm'),
+])
+def test_the_axles_must_share_one_track(tmp_path, autonomy_copy, front, rear, message):
+    raw = _dynamics()
+    raw['front']['suspension']['wheel_center_m'] = front
+    raw['rear']['suspension']['wheel_center_m'] = rear
+    with pytest.raises(ValueError, match=f'^vehicle.yml: {message}$'):
+        load_vehicle(_write_dynamics(tmp_path, raw))
+
+
+def test_the_axles_must_share_one_wheel_radius(tmp_path, autonomy_copy):
+    raw = _dynamics()
+    raw['rear']['wheel']['radius_m'] = raw['front']['wheel']['radius_m'] + 0.002
+    with pytest.raises(
+            ValueError, match='^vehicle.yml: rear.wheel.radius_m: require the front radius'):
+        load_vehicle(_write_dynamics(tmp_path, raw))
+
+
+@pytest.mark.parametrize('inertia', [
+    None, [10.0, 50.0, 56.0], [[1.0, 0.0, 0.0], [0.0, 2.0, 0.0]],
+    [[1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 'x', 3.0]],
+])
+def test_sprung_inertia_must_be_a_3_by_3_matrix(tmp_path, autonomy_copy, inertia):
+    raw = _dynamics()
+    raw['sprung_mass']['inertia_kg_m2'] = inertia
+    with pytest.raises(ValueError, match=(
+            '^vehicle.yml: sprung_mass.inertia_kg_m2: '
+            'require a 3 by 3 matrix of finite numbers$')):
+        load_vehicle(_write_dynamics(tmp_path, raw))
+
+
+def test_wheel_masses_must_add_to_a_positive_mass(tmp_path, autonomy_copy):
+    raw = _dynamics()
+    raw['rear']['masses'] = {}
+    with pytest.raises(
+            ValueError, match='^vehicle.yml: rear.masses: require a positive total mass$'):
+        load_vehicle(_write_dynamics(tmp_path, raw))
+
+
+def test_the_car_file_must_be_bobsims(tmp_path, autonomy_copy):
+    raw = _dynamics()
+    raw['schema'] = 'lhr.vehicle.v2'
+    with pytest.raises(ValueError, match="expected schema 'boblib.vehicle.v1'"):
+        load_vehicle(_write_dynamics(tmp_path, raw))
+
+
+def test_autonomy_yml_must_not_be_vehicle_yml(tmp_path):
+    """Passing vehicle.yml as the autonomy file names the schema it wanted."""
+    with pytest.raises(ValueError, match="expected schema 'lhr.vehicle.v2'"):
+        load_vehicle(tmp_path / 'vehicle.yml')
 
 
 def test_lidar_sits_on_the_car():
@@ -78,7 +215,7 @@ def test_lidar_sits_on_the_car():
 def test_lidar_range_noise_is_loaded_from_yaml(tmp_path, stddev):
     raw = yaml.safe_load(config_path().read_text())
     raw['sensors']['lidar']['range_noise_std_m'] = stddev
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     assert load_vehicle(source).lidar_range_noise_std_m == stddev
 
@@ -87,7 +224,7 @@ def test_lidar_range_noise_is_loaded_from_yaml(tmp_path, stddev):
 def test_invalid_lidar_range_noise_is_rejected(tmp_path, stddev):
     raw = yaml.safe_load(config_path().read_text())
     raw['sensors']['lidar']['range_noise_std_m'] = stddev
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match='range_noise_std_m'):
         load_vehicle(source)
@@ -96,7 +233,7 @@ def test_invalid_lidar_range_noise_is_rejected(tmp_path, stddev):
 def test_lidar_orientation_is_loaded_from_yaml(tmp_path):
     raw = yaml.safe_load(config_path().read_text())
     raw['sensors']['lidar']['rpy_rad'] = [0.0, 0.25, 0]
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     assert load_vehicle(source).lidar_rpy_rad == (0.0, 0.25, 0.0)
 
@@ -105,19 +242,17 @@ def test_lidar_orientation_is_loaded_from_yaml(tmp_path):
 def test_invalid_lidar_orientation_is_rejected(tmp_path, rpy):
     raw = yaml.safe_load(config_path().read_text())
     raw['sensors']['lidar']['rpy_rad'] = rpy
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match='rpy_rad'):
         load_vehicle(source)
 
 
 NUMBER_FIELDS = [
-    ('geometry', 'wheelbase_m'), ('geometry', 'track_m'),
-    ('geometry', 'wheel_radius_m'), ('geometry', 'wheel_width_m'),
+    ('geometry', 'wheel_width_m'),
     ('geometry', 'body_length_m'), ('geometry', 'body_width_m'),
     ('geometry', 'body_height_m'), ('geometry', 'body_center_x_m'),
     ('geometry', 'body_center_z_m'), ('geometry', 'chassis_z_m'),
-    ('mass', 'chassis_kg'), ('mass', 'wheel_kg'),
     ('steering', 'max_angle_rad'), ('steering', 'max_rate_rad_s'),
     ('limits', 'max_speed_mps'),
 ]
@@ -125,7 +260,7 @@ MISSING = object()
 
 
 def _write(tmp_path, raw):
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     return source
 
@@ -152,7 +287,7 @@ def test_vehicle_numbers_may_be_ints(tmp_path):
 
 
 @pytest.mark.parametrize('keys', [
-    ('vehicle',), ('geometry',), ('mass',), ('steering',), ('limits',),
+    ('vehicle',), ('geometry',), ('steering',), ('limits',),
     ('sensors',), ('sensors', 'lidar'),
 ])
 @pytest.mark.parametrize('value', [MISSING, None, [1.0], 'orion'])
@@ -193,30 +328,23 @@ def test_lidar_position_must_be_three_finite_numbers(tmp_path, position):
         load_vehicle(_write(tmp_path, raw))
 
 
-@pytest.mark.parametrize('inertia', [MISSING, None, [10.0, 50.0], [10.0, 50.0, 'x'], 56.75])
-def test_chassis_inertia_must_be_three_finite_numbers(tmp_path, inertia):
-    raw = yaml.safe_load(config_path().read_text())
-    if inertia is MISSING:
-        del raw['mass']['chassis_inertia_kg_m2']
-    else:
-        raw['mass']['chassis_inertia_kg_m2'] = inertia
-    with pytest.raises(
-            ValueError, match='^mass.chassis_inertia_kg_m2: require three finite numbers$'):
-        load_vehicle(_write(tmp_path, raw))
-
-
-def test_vehicle_sha256_matches_the_file_on_disk():
-    expected = hashlib.sha256(config_path().read_bytes()).hexdigest()
-    assert vehicle_sha256() == expected
+def test_vehicle_sha256_covers_both_files_on_disk():
+    lines = ''.join(
+        f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
+        for path in (dynamics_path(), config_path()))
+    assert vehicle_sha256() == hashlib.sha256(lines.encode()).hexdigest()
     assert len(vehicle_sha256()) == 64
 
 
-def test_vehicle_sha256_changes_with_the_content(tmp_path):
-    a = tmp_path / 'a.yaml'
-    b = tmp_path / 'b.yaml'
-    a.write_text('wheelbase_m: 1.5494\n', encoding='utf-8')
-    b.write_text('wheelbase_m: 1.5495\n', encoding='utf-8')
-    assert vehicle_sha256(a) != vehicle_sha256(b)
+def test_vehicle_sha256_changes_with_either_file(tmp_path):
+    autonomy = tmp_path / 'autonomy.yml'
+    autonomy.write_text('wheel_width_m: 0.15\n', encoding='utf-8')
+    before = vehicle_sha256(autonomy)
+    autonomy.write_text('wheel_width_m: 0.16\n', encoding='utf-8')
+    after_autonomy = vehicle_sha256(autonomy)
+    (tmp_path / 'vehicle.yml').write_text('mass_kg: 1\n', encoding='utf-8')
+    after_dynamics = vehicle_sha256(autonomy)
+    assert len({before, after_autonomy, after_dynamics}) == 3
 
 
 def test_stereo_optics_describe_a_wide_rectified_pair():
@@ -264,7 +392,7 @@ def test_invalid_stereo_configuration_names_the_field(tmp_path, field, value):
         'update_rate_hz': 30.0, 'horizontal_fov_deg': 110.0,
     })
     camera[field] = value
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match=field):
         load_vehicle(source)
@@ -274,7 +402,7 @@ def test_missing_stereo_configuration_is_an_explicit_error(tmp_path):
     """A stale installed vehicle configuration cannot silently omit the camera."""
     raw = yaml.safe_load(config_path().read_text())
     raw['sensors'].pop('stereo_camera', None)
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match='stereo_camera'):
         load_vehicle(source)
@@ -297,7 +425,7 @@ def test_imu_si_conversion_and_bandwidth():
 def test_imu_rejects_invalid_configuration(tmp_path, field, value):
     raw = yaml.safe_load(config_path().read_text())
     raw['sensors']['imu'][field] = value
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match=field):
         load_vehicle(source)
@@ -321,7 +449,7 @@ def test_brakes_are_the_orion_requirements():
 def test_brakes_reject_invalid_configuration(tmp_path, field, value):
     raw = yaml.safe_load(config_path().read_text())
     raw['brakes'][field] = value
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match=field):
         load_vehicle(source)
@@ -330,7 +458,7 @@ def test_brakes_reject_invalid_configuration(tmp_path, field, value):
 def test_missing_brakes_are_an_explicit_error(tmp_path):
     raw = yaml.safe_load(config_path().read_text())
     raw.pop('brakes')
-    source = tmp_path / 'vehicle.yaml'
+    source = tmp_path / 'autonomy.yml'
     source.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match='brakes'):
         load_vehicle(source)

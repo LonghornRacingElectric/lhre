@@ -70,17 +70,20 @@ nothing here. Do not add `BUILD.bazel` files.
   live on SharePoint under _VMS_ > Autonomous > Test Data. Only the
   writeup, results table, chosen figures and scripts go in `testing/`
   ([testing/README.md](testing/README.md)).
-- Vehicle numbers (wheelbase, track, steering limit, masses, sensor
-  mounts) live only in `ros2/src/lhr_vehicle/config/vehicle.yaml`. Nodes
-  read them through `lhr_vehicle.load_vehicle()`, and C++ shells through
+- Vehicle numbers live only in the repo's `vehicle/` folder
+  ([vehicle/README.md](../vehicle/README.md)). Wheelbase, track, wheel
+  radius and masses come from `vehicle/vehicle.yml`, the file that BobSim
+  and the FMU also read. Steering limits, the body box, brakes and sensor
+  mounts are in `vehicle/autonomy.yml`. Nodes read both through `lhr_vehicle.load_vehicle()`, and C++ shells through
   `lhr_vehicle::load_vehicle()`. Never hardcode them.
 - `lhr_gazebo/scripts/generate_vehicle_model.py` generates four models
-  from that file. The models live in `lhr_gazebo/models/fsae_vehicle/`.
+  from those files. The models live in `lhr_gazebo/models/fsae_vehicle/`.
   Gazebo dynamics use `model.sdf` without cameras and `model_stereo.sdf`
   with cameras. The sensor-only FMU plant uses `model_fmu.sdf` without
   cameras and `model_fmu_stereo.sdf` with cameras.
-  Edit the YAML or the templates in `lhr_gazebo/templates/`.
-  Run the generator again. Commit the YAML and all four generated SDFs.
+  Edit `vehicle/autonomy.yml`, `vehicle/vehicle.yml` or the templates in
+  `lhr_gazebo/templates/`. Run the generator again. Commit the edited files
+  and all four generated SDFs.
   The `lhr_gazebo` tests fail if any committed model is stale.
 - Packages map to software lanes (table in [README.md](README.md)). Keep a
   change inside the owning lane's packages where possible.
