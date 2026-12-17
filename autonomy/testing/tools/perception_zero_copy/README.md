@@ -20,6 +20,103 @@ Use both ports to complete these measurements:
 2. Compare the Python and C++ stacks on the same recording at MAXN and 30 W.
 3. Record CPU use per node, scan-to-command latency, and dropped messages.
 
+## Orin preflight and Python baseline
+
+### Recording
+
+The baseline uses the simulated autocross run `autocross_s1_r1` from the
+[Orin headroom campaign](../../2026-12-05-orin-headroom/README.md#data).
+The run directory on the Orin is `~/hr-data/inputs/gate/runs/autocross_s1_r1`.
+Keep `args.txt` with `bag/`. The SHA-256 digest of `bag_0.mcap` is
+`95824769361704faf786b44cdcae692c8982f788041d6b0b6dbc06fc72db8857`.
+
+| Input | Recorded messages |
+| --- | ---: |
+| Mid-360 point clouds | 467 |
+| Left rectified images | 321 |
+| Left camera calibration | 1,407 |
+| IMU | 4,690 |
+| Wheel speeds | 2,343 |
+| Measured steering | 2,343 |
+| Seed odometry source | 2,344 |
+
+The recorder captured 321 images. The player repeats the latest recorded
+image with its camera calibration at 30 Hz to reproduce the camera message
+load. Use the same bag and player settings for the C++ comparison.
+
+### Trace and ZED checks
+
+- LTTng and the trace reporter matched five ROS demo deliveries in each mode.
+  The demo used one container with intra-process communication enabled or
+  disabled. The capture checks the trace pipeline.
+- The Orin registered `zed_components` with plugin `stereolabs::ZedCamera`.
+  The component loaded with intra-process communication enabled and opened
+  the attached ZED 2i with SDK 5.6.0 and camera firmware 1523.
+- With depth disabled and left and right publication enabled, ROS received
+  a 1,280-pixel-wide image and camera calibration with the same width. Use
+  `/zed/zed_node/left/color/rect/image` as `zed_image_source` and
+  `/zed/zed_node/left/color/rect/camera_info` as `zed_info_source`.
+- The ZED wrapper reported CPU buffer transport on Jazzy. The perception
+  handoff still needs an end-to-end capture with the C++ fusion component.
+
+### Python replay at MAXN and 30 W
+
+Run the headroom harness on an idle Orin at stock clocks. Use the same
+repository revision, recording, and arguments in both power modes.
+The baseline selects the Python versions of the extended Kalman filter (EKF),
+mission manager, and safety node. The LiDAR detector and fusion on this
+revision also use Python. The replay starts the car-side nodes with simulated
+sensor messages at their recorded rates.
+
+```bash
+input="$HOME/hr-data/inputs/gate/runs/autocross_s1_r1"
+headroom=autonomy/testing/2026-12-05-orin-headroom
+mapfile -t args < <(tail -n +5 "$input/args.txt" | grep -v '^output_csv:=')
+"$headroom/headroom.sh" "$label" "$input/bag" "${args[@]}" \
+  lidar_ground_model:=band ekf_impl:=python mission_impl:=python \
+  safety_impl:=python skidpad_planner_impl:=python
+```
+
+Set `label` to `MAXN-python` or `30W-python` before each run.
+Use the [power-mode instructions](../../2026-12-05-orin-headroom/README.md#how-to-rerun)
+to change modes. Check `nvpmodel -q --verbose` and `jetperf status` before
+recording results.
+
+
+
+### Baseline results
+
+On December 17, 2026, both runs used the same Release build at
+[2baf6ef](https://github.com/LonghornRacingElectric/lhre/commit/2baf6ef06f4c3e9320f075d374774e39a0d54757).
+The runs used stock clocks with 12 cores online at MAXN and 8 cores at 30 W.
+Each run replayed 46.9 s. The player sent the same counts on all seven input
+topics, including 467 LiDAR scans and 1,402 left camera frames.
+
+| Replay measurement | MAXN | 30 W |
+| --- | ---: | ---: |
+| Scan-to-command age p50 / p95 | 325 / 525 ms | 383 / 582 ms |
+| Command samples | 921 | 930 |
+| LiDAR scans processed, estimated from callbacks | 443 / 467 | 466 / 467 |
+| Fusion timer ticks run / expected | 406 / 469 | 379 / 469 |
+| Whole-stack mean CPU | 3.24 cores | 3.10 cores |
+| Replay publication lateness p99 | 5.6 ms | 5.0 ms |
+
+| Mean process CPU | MAXN | 30 W |
+| --- | ---: | ---: |
+| LiDAR detector | 0.47 cores | 0.46 cores |
+| Camera and LiDAR fusion | 1.03 cores | 1.02 cores |
+| EKF | 0.29 cores | 0.27 cores |
+| Track builder | 0.47 cores | 0.42 cores |
+| Pursuit controller | 0.18 cores | 0.17 cores |
+| Mission manager | 0.18 cores | 0.17 cores |
+| Safety node | 0.61 cores | 0.58 cores |
+
+Both runs completed playback. The Python nodes logged shutdown exceptions
+after the harness requested shutdown. Scan-to-command age comes from replay
+and excludes live sensor capture and driver latency. The fusion row counts
+missed timer slots. It gives no per-image drop count. These results cover
+one matched replay per power mode.
+
 ## Before a run
 
 1. Build the ROS 2 Jazzy workspace with the node versions under test.
