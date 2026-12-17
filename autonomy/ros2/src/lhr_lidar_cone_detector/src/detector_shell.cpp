@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <numbers>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <utility>
@@ -28,6 +29,19 @@ DetectorConfig declare_config(rclcpp::Node & node, Eigen::Isometry3d & configure
   config.min_range = node.declare_parameter("min_range", config.min_range);
   config.ground_z_min = node.declare_parameter("ground_z_min", config.ground_z_min);
   config.ground_z_max = node.declare_parameter("ground_z_max", config.ground_z_max);
+  config.ground_model = node.declare_parameter("ground_model", config.ground_model);
+  auto & fit = config.ground_fit;
+  fit.max_points = node.declare_parameter("ground_fit_max_points", fit.max_points);
+  fit.min_range = node.declare_parameter("ground_fit_min_range", fit.min_range);
+  fit.max_range = node.declare_parameter("ground_fit_max_range", fit.max_range);
+  fit.window = node.declare_parameter("ground_fit_window", fit.window);
+  fit.inlier_threshold =
+    node.declare_parameter("ground_fit_inlier_threshold", fit.inlier_threshold);
+  fit.trim_passes = node.declare_parameter("ground_fit_trim_passes", fit.trim_passes);
+  fit.min_inliers = node.declare_parameter("ground_fit_min_inliers", fit.min_inliers);
+  fit.min_spread = node.declare_parameter("ground_fit_min_spread", fit.min_spread);
+  fit.max_tilt_deg = node.declare_parameter("ground_fit_max_tilt_deg", fit.max_tilt_deg);
+  fit.max_offset = node.declare_parameter("ground_fit_max_offset", fit.max_offset);
   config.stack_window_sec = node.declare_parameter("stack_window_sec", config.stack_window_sec);
   config.stack_max_frames = node.declare_parameter("stack_max_frames", config.stack_max_frames);
   config.transform_wait_sec =
@@ -217,6 +231,10 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
   detected_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>(
     "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local());
   debug_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/lhr/perception/debug", 10);
+  // Band mode fits nothing, so it publishes nothing, as in the Python node.
+  if (core_.config().ground_model == "plane") {
+    ground_pub_ = create_publisher<std_msgs::msg::String>("/lhr/perception/ground_plane", 100);
+  }
   cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
     "/lhr/lidar/points", rclcpp::SensorDataQoS(),
     [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud) { on_cloud(std::move(cloud)); });
@@ -288,6 +306,9 @@ void DetectorShell::process()
       return;
     }
     const int new_cones = core_.process(xyz_, stamp.nanoseconds(), sensor_to_base, base_to_map);
+    if (ground_pub_ && core_.last_ground) {
+      publish_ground(*core_.last_ground, stamp.nanoseconds());
+    }
     if (new_cones > 0) {
       RCLCPP_INFO(get_logger(), "+%d cones (total: %zu)", new_cones, core_.cone_map.size());
     }
@@ -308,6 +329,30 @@ void DetectorShell::process()
          (current - pending_.front().received_at).seconds() > core_.config().transform_wait_sec) {
     pending_.pop_front();
     RCLCPP_WARN(get_logger(), "Dropping cloud without scan-time TF: %s", error.c_str());
+  }
+}
+
+void DetectorShell::publish_ground(const GroundPlane & plane, std::int64_t stamp_ns)
+{
+  std_msgs::msg::String record;
+  record.data = ground_record_json(plane, stamp_ns, core_.ground_frames, core_.ground_fallbacks);
+  ground_pub_->publish(record);
+  const double degrees = 180.0 / std::numbers::pi;
+  // One line every 5 s for each kind, on the steady clock as in the Python node.
+  if (plane.valid()) {
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), steady_clock_, 5000,
+      "Ground plane: roll %.2f deg, pitch %.2f deg, offset %.3f m, %ld of %ld inliers, %ld of %ld "
+      "scans on the band",
+      plane.roll() * degrees, plane.pitch() * degrees, plane.offset(), plane.inliers,
+      plane.candidates, core_.ground_fallbacks, core_.ground_frames);
+  } else {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000,
+      "Ground fit rejected (%s), using the fixed band: roll %.2f deg, pitch %.2f deg, offset "
+      "%.3f m, %ld of %ld inliers, %ld of %ld scans on the band",
+      reason_name(plane.reason), plane.roll() * degrees, plane.pitch() * degrees, plane.offset(),
+      plane.inliers, plane.candidates, core_.ground_fallbacks, core_.ground_frames);
   }
 }
 

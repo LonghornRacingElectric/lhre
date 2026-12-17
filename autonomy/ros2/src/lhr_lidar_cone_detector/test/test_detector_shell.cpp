@@ -85,6 +85,17 @@ TEST_F(DetectorShellTest, DeclaresAllPythonDefaultsAndTypes)
     {"min_range", 0.9},
     {"ground_z_min", 0.05},
     {"ground_z_max", 0.55},
+    {"ground_model", "plane"},
+    {"ground_fit_max_points", 5000},
+    {"ground_fit_min_range", 1.0},
+    {"ground_fit_max_range", 15.0},
+    {"ground_fit_window", 0.3},
+    {"ground_fit_inlier_threshold", 0.08},
+    {"ground_fit_trim_passes", 2},
+    {"ground_fit_min_inliers", 200},
+    {"ground_fit_min_spread", 1.0},
+    {"ground_fit_max_tilt_deg", 5.0},
+    {"ground_fit_max_offset", 0.15},
     {"stack_window_sec", 0.5},
     {"stack_max_frames", 10},
     {"transform_wait_sec", 0.5},
@@ -109,9 +120,7 @@ TEST_F(DetectorShellTest, DeclaresAllPythonDefaultsAndTypes)
   }
   const auto vehicle = lhr_vehicle::load_vehicle();
   EXPECT_DOUBLE_EQ(shell.core().config().car_x_min, -(vehicle.wheel_radius_m + 0.3));
-  EXPECT_DOUBLE_EQ(
-    shell.core().config().car_x_max,
-    vehicle.chassis_center_x_m() + vehicle.body_length_m / 2.0 + 0.25);
+  EXPECT_DOUBLE_EQ(shell.core().config().car_x_max, vehicle.body_front_x_m() + 0.25);
   EXPECT_DOUBLE_EQ(
     shell.core().config().car_half_width,
     vehicle.half_track_m() + vehicle.wheel_width_m / 2.0 + 0.12);
@@ -137,6 +146,48 @@ TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)
   EXPECT_EQ(std::string(odometry.get_topic_name()), "/lhr/vehicle/odom");
   EXPECT_EQ(odometry.get_actual_qos().reliability(), rclcpp::ReliabilityPolicy::Reliable);
   EXPECT_EQ(odometry.get_actual_qos().depth(), 10U);
+  ASSERT_NE(shell.ground_publisher(), nullptr);
+  EXPECT_EQ(
+    std::string(shell.ground_publisher()->get_topic_name()), "/lhr/perception/ground_plane");
+  EXPECT_EQ(shell.ground_publisher()->get_actual_qos().depth(), 100U);
+}
+
+TEST_F(DetectorShellTest, GroundSettingsReachTheCoreAndBandHasNoGroundTopic)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides(
+    {{"ground_model", "band"},
+     {"ground_fit_window", 0.4},
+     {"ground_fit_trim_passes", 3},
+     {"height_filter_frame", "sensor"}});
+  {
+    DetectorShell shell(options);
+    EXPECT_EQ(shell.core().config().ground_model, "band");
+    EXPECT_DOUBLE_EQ(shell.core().config().ground_fit.window, 0.4);
+    EXPECT_EQ(shell.core().config().ground_fit.trim_passes, 3);
+    EXPECT_EQ(shell.ground_publisher(), nullptr);
+  }
+  // The plane, the default, needs base_link heights.
+  options.parameter_overrides({{"height_filter_frame", "sensor"}});
+  EXPECT_THROW(DetectorShell{options}, std::invalid_argument);
+  options.parameter_overrides({{"ground_model", "mesh"}});
+  EXPECT_THROW(DetectorShell{options}, std::invalid_argument);
+  options.parameter_overrides({{"ground_fit_min_inliers", 2}});
+  EXPECT_THROW(DetectorShell{options}, std::invalid_argument);
+}
+
+TEST_F(DetectorShellTest, PlaneFitsEveryProcessedScan)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  shell.on_cloud(cloud(1));
+  shell.process();
+  ASSERT_TRUE(shell.core().last_ground.has_value());
+  // Three returns are too few to fit, so the band cut them.
+  EXPECT_EQ(shell.core().last_ground->reason, GroundFitReason::too_few_points);
+  EXPECT_EQ(shell.core().ground_frames, 1);
+  EXPECT_EQ(shell.core().cone_map.size(), 1U);
 }
 
 TEST_F(DetectorShellTest, AppliesOverridesAndRejectsInvalidModes)
@@ -146,6 +197,8 @@ TEST_F(DetectorShellTest, AppliesOverridesAndRejectsInvalidModes)
     {{"max_range", 12.0},
      {"stack_max_frames", 4},
      {"classify_sides", false},
+     // A sensor-frame cut needs the band since the plane became the default.
+     {"ground_model", "band"},
      {"height_filter_frame", "sensor"}});
   // One node at a time: a second node of the same name leaks rcl's rosout publisher.
   {
