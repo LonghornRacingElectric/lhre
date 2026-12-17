@@ -21,9 +21,10 @@ a Bazel package tree
 | Plan and run study work as a team of subagents | [orchestrate-subagents](../docs/skills/orchestrate-subagents/SKILL.md) |
 
 Load every skill that matches your task before you start. An agent that you
-start does the same, and its brief says which skills to load. For a study,
-also load `study-design` and `vehicle-dynamics-first-principles` when your
-tool has them. They come from the LHRe knowledge base, not from this repo.
+start does the same, and its brief says which skills to load. The skills in
+this repo are enough for every task here. Skills from outside the repo can add
+context, but a study must not depend on them. If a study uses a rule from
+outside the repo, write the rule and its reason in the study `README.md`.
 
 ## Build, test, verify
 

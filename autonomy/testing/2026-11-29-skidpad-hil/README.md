@@ -1,3 +1,12 @@
+---
+campaign:
+  question: >-
+    Does the skidpad pass the Sim v2 skidpad rows on the gate stack?
+  status: >-
+    Pass, 3 of 3: 1.8 m stops, 0.49 m CTE, no contacts. Full default gate with
+    skidpad: 21 of 21
+  table: simulator-validation
+---
 # Skidpad on HIL, 2026-11-29
 
 Does the skidpad event pass the Sim v2 skidpad rows on the gate stack

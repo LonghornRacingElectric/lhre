@@ -1,3 +1,13 @@
+---
+campaign:
+  question: >-
+    Does the source integration preserve launch/fault behavior and drive under
+    current scoring?
+  status: >-
+    **Open:** replacement GPU seed-2 cone contact; default GPU LiDAR timeout
+    fails on the test laptop
+  table: simulator-validation
+---
 # PR #133 integration validation
 
 The current candidate integrates main through `44aceaf`, retains the default

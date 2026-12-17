@@ -1,0 +1,994 @@
+{
+  "build_script_sha256": "81ebaedd36cbdeaad558222788a1495565f858de63cf1431e51b3d7115f27f15",
+  "corners": {
+    "fl": {
+      "axle": [
+        -8.0246e-05,
+        0.999847587,
+        0.017458394
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -0.0762,
+          0.226314,
+          0.08001
+        ],
+        "lower_inboard_fore": [
+          0.1016,
+          0.226314,
+          0.08001
+        ],
+        "lower_outboard": [
+          0.0029972,
+          0.562991,
+          0.1139952
+        ],
+        "tie_inboard": [
+          0.05715,
+          0.2260092,
+          0.1137158
+        ],
+        "tie_outboard": [
+          0.0569976,
+          0.546989,
+          0.1522222
+        ],
+        "upper_inboard_aft": [
+          -0.0680974,
+          0.2356358,
+          0.215138
+        ],
+        "upper_inboard_fore": [
+          0.1016,
+          0.237744,
+          0.2143252
+        ],
+        "upper_outboard": [
+          -0.0092964,
+          0.5420106,
+          0.2679954
+        ],
+        "wheel_center": [
+          0.0,
+          0.606110767,
+          0.199898
+        ],
+        "wheel_center_skeleton": [
+          0.0,
+          0.606110767,
+          0.199898
+        ]
+      },
+      "linkage": {
+        "damper_chassis_end_m": [
+          -0.02067347,
+          0.247847085,
+          0.561456927
+        ],
+        "damper_rocker_end_m": [
+          -0.011027429,
+          0.345535033,
+          0.411259911
+        ],
+        "lower_inboard_aft_m": [
+          -0.0762,
+          0.226314,
+          0.08001
+        ],
+        "lower_inboard_fore_m": [
+          0.1016,
+          0.226314,
+          0.08001
+        ],
+        "lower_outboard_m": [
+          0.0029972,
+          0.562991,
+          0.1139952
+        ],
+        "pushrod_arm_end_m": [
+          0.006762553,
+          0.525610676,
+          0.134465051
+        ],
+        "pushrod_rocker_end_m": [
+          -0.014493326,
+          0.34841077,
+          0.374614187
+        ],
+        "rocker_axis": [
+          0.957546551,
+          -0.265873145,
+          -0.111427438
+        ],
+        "rocker_axis_point_m": [
+          -0.031503728,
+          0.247799837,
+          0.368771763
+        ],
+        "rod_arm": "lower",
+        "steer_link_inboard_m": [
+          0.05715,
+          0.2260092,
+          0.1137158
+        ],
+        "steer_link_outboard_m": [
+          0.0569976,
+          0.546989,
+          0.1522222
+        ],
+        "upper_inboard_aft_m": [
+          -0.0680974,
+          0.2356358,
+          0.215138
+        ],
+        "upper_inboard_fore_m": [
+          0.1016,
+          0.237744,
+          0.2143252
+        ],
+        "upper_outboard_m": [
+          -0.0092964,
+          0.5420106,
+          0.2679954
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          0.0029972,
+          0.562991,
+          0.1139952
+        ],
+        "upper": [
+          -0.0092964,
+          0.5420106,
+          0.2679954
+        ]
+      },
+      "wheel_center_m": [
+        0.0,
+        0.606110767,
+        0.199898
+      ]
+    },
+    "fr": {
+      "axle": [
+        -8.0238e-05,
+        0.999847587,
+        -0.017458396
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -0.0762,
+          -0.226314,
+          0.08001
+        ],
+        "lower_inboard_fore": [
+          0.1016,
+          -0.226314,
+          0.08001
+        ],
+        "lower_outboard": [
+          0.0029972,
+          -0.562991,
+          0.1139952
+        ],
+        "tie_inboard": [
+          0.05715,
+          -0.2260092,
+          0.1137158
+        ],
+        "tie_outboard": [
+          0.0569976,
+          -0.546989,
+          0.1522222
+        ],
+        "upper_inboard_aft": [
+          -0.0680974,
+          -0.2356358,
+          0.215138
+        ],
+        "upper_inboard_fore": [
+          0.1016,
+          -0.237744,
+          0.2143252
+        ],
+        "upper_outboard": [
+          -0.0092964,
+          -0.5420106,
+          0.2679954
+        ],
+        "wheel_center": [
+          0.0,
+          -0.606046526,
+          0.199896879
+        ],
+        "wheel_center_skeleton": [
+          0.0,
+          -0.606110767,
+          0.199898
+        ]
+      },
+      "linkage": {
+        "damper_chassis_end_m": [
+          -0.02067347,
+          -0.247847085,
+          0.561456927
+        ],
+        "damper_rocker_end_m": [
+          -0.011027429,
+          -0.345535033,
+          0.411259911
+        ],
+        "lower_inboard_aft_m": [
+          -0.0762,
+          -0.226314,
+          0.08001
+        ],
+        "lower_inboard_fore_m": [
+          0.1016,
+          -0.226314,
+          0.08001
+        ],
+        "lower_outboard_m": [
+          0.0029972,
+          -0.562991,
+          0.1139952
+        ],
+        "pushrod_arm_end_m": [
+          0.006762553,
+          -0.525610676,
+          0.134465051
+        ],
+        "pushrod_rocker_end_m": [
+          -0.014493326,
+          -0.34841077,
+          0.374614187
+        ],
+        "rocker_axis": [
+          -0.957546551,
+          -0.265873145,
+          0.111427438
+        ],
+        "rocker_axis_point_m": [
+          -0.0527852,
+          -0.253708867,
+          0.371248238
+        ],
+        "rod_arm": "lower",
+        "steer_link_inboard_m": [
+          0.05715,
+          -0.2260092,
+          0.1137158
+        ],
+        "steer_link_outboard_m": [
+          0.0569976,
+          -0.546989,
+          0.1522222
+        ],
+        "upper_inboard_aft_m": [
+          -0.0680974,
+          -0.2356358,
+          0.215138
+        ],
+        "upper_inboard_fore_m": [
+          0.1016,
+          -0.237744,
+          0.2143252
+        ],
+        "upper_outboard_m": [
+          -0.0092964,
+          -0.5420106,
+          0.2679954
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          0.0029972,
+          -0.562991,
+          0.1139952
+        ],
+        "upper": [
+          -0.0092964,
+          -0.5420106,
+          0.2679954
+        ]
+      },
+      "wheel_center_m": [
+        0.0,
+        -0.606046526,
+        0.199896879
+      ]
+    },
+    "rl": {
+      "axle": [
+        -0.000114612,
+        0.999846906,
+        0.017497164
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -1.4998192,
+          0.2835148,
+          0.0872236
+        ],
+        "lower_inboard_fore": [
+          -1.3142214,
+          0.283464,
+          0.086868
+        ],
+        "lower_outboard": [
+          -1.55448,
+          0.57658,
+          0.116078
+        ],
+        "tie_inboard": [
+          -1.3763498,
+          0.2897124,
+          0.1700022
+        ],
+        "tie_outboard": [
+          -1.45796,
+          0.5823966,
+          0.2143506
+        ],
+        "upper_inboard_aft": [
+          -1.4993874,
+          0.283845,
+          0.2434336
+        ],
+        "upper_inboard_fore": [
+          -1.279144,
+          0.2972308,
+          0.2482342
+        ],
+        "upper_outboard": [
+          -1.5540736,
+          0.5267706,
+          0.29464
+        ],
+        "wheel_center": [
+          -1.5494,
+          0.606046526,
+          0.199896879
+        ],
+        "wheel_center_skeleton": [
+          -1.5494,
+          0.606110767,
+          0.199898
+        ]
+      },
+      "linkage": {
+        "damper_chassis_end_m": [
+          -1.501921438,
+          0.28884688,
+          0.368899159
+        ],
+        "damper_rocker_end_m": [
+          -1.438012947,
+          0.361372849,
+          0.141600482
+        ],
+        "lower_inboard_aft_m": [
+          -1.4998192,
+          0.2835148,
+          0.0872236
+        ],
+        "lower_inboard_fore_m": [
+          -1.3142214,
+          0.283464,
+          0.086868
+        ],
+        "lower_outboard_m": [
+          -1.55448,
+          0.57658,
+          0.116078
+        ],
+        "pushrod_arm_end_m": [
+          -1.535094795,
+          0.503308826,
+          0.266480175
+        ],
+        "pushrod_rocker_end_m": [
+          -1.41267566,
+          0.351973166,
+          0.084840636
+        ],
+        "rocker_axis": [
+          -0.887962447,
+          -0.302708471,
+          -0.34625175
+        ],
+        "rocker_axis_point_m": [
+          -1.384386427,
+          0.297238236,
+          0.107247138
+        ],
+        "rod_arm": "upper",
+        "steer_link_inboard_m": [
+          -1.3763498,
+          0.2897124,
+          0.1700022
+        ],
+        "steer_link_outboard_m": [
+          -1.45796,
+          0.5823966,
+          0.2143506
+        ],
+        "upper_inboard_aft_m": [
+          -1.4993874,
+          0.283845,
+          0.2434336
+        ],
+        "upper_inboard_fore_m": [
+          -1.279144,
+          0.2972308,
+          0.2482342
+        ],
+        "upper_outboard_m": [
+          -1.5540736,
+          0.5267706,
+          0.29464
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          -1.55448,
+          0.57658,
+          0.116078
+        ],
+        "upper": [
+          -1.5540736,
+          0.5267706,
+          0.29464
+        ]
+      },
+      "wheel_center_m": [
+        -1.5494,
+        0.606046526,
+        0.199896879
+      ]
+    },
+    "rr": {
+      "axle": [
+        -9.3391e-05,
+        0.999846273,
+        -0.017533468
+      ],
+      "hardpoints_m": {
+        "lower_inboard_aft": [
+          -1.4998192,
+          -0.2835148,
+          0.0872236
+        ],
+        "lower_inboard_fore": [
+          -1.3142214,
+          -0.283464,
+          0.086868
+        ],
+        "lower_outboard": [
+          -1.55448,
+          -0.57658,
+          0.116078
+        ],
+        "tie_inboard": [
+          -1.3763498,
+          -0.2897124,
+          0.1700022
+        ],
+        "tie_outboard": [
+          -1.45796,
+          -0.5823966,
+          0.2143506
+        ],
+        "upper_inboard_aft": [
+          -1.4993874,
+          -0.283845,
+          0.2434336
+        ],
+        "upper_inboard_fore": [
+          -1.279144,
+          -0.2972308,
+          0.2482342
+        ],
+        "upper_outboard": [
+          -1.5540736,
+          -0.5267706,
+          0.29464
+        ],
+        "wheel_center": [
+          -1.5494,
+          -0.606046526,
+          0.199896879
+        ],
+        "wheel_center_skeleton": [
+          -1.5494,
+          -0.606110767,
+          0.199898
+        ]
+      },
+      "linkage": {
+        "damper_chassis_end_m": [
+          -1.501921438,
+          -0.28884688,
+          0.368899159
+        ],
+        "damper_rocker_end_m": [
+          -1.438012947,
+          -0.361372849,
+          0.141600482
+        ],
+        "lower_inboard_aft_m": [
+          -1.4998192,
+          -0.2835148,
+          0.0872236
+        ],
+        "lower_inboard_fore_m": [
+          -1.3142214,
+          -0.283464,
+          0.086868
+        ],
+        "lower_outboard_m": [
+          -1.55448,
+          -0.57658,
+          0.116078
+        ],
+        "pushrod_arm_end_m": [
+          -1.535094795,
+          -0.503308826,
+          0.266480175
+        ],
+        "pushrod_rocker_end_m": [
+          -1.41267566,
+          -0.351973166,
+          0.084840636
+        ],
+        "rocker_axis": [
+          0.887962447,
+          -0.302708471,
+          0.34625175
+        ],
+        "rocker_axis_point_m": [
+          -1.41335059,
+          -0.287364286,
+          0.095952862
+        ],
+        "rod_arm": "upper",
+        "steer_link_inboard_m": [
+          -1.3763498,
+          -0.2897124,
+          0.1700022
+        ],
+        "steer_link_outboard_m": [
+          -1.45796,
+          -0.5823966,
+          0.2143506
+        ],
+        "upper_inboard_aft_m": [
+          -1.4993874,
+          -0.283845,
+          0.2434336
+        ],
+        "upper_inboard_fore_m": [
+          -1.279144,
+          -0.2972308,
+          0.2482342
+        ],
+        "upper_outboard_m": [
+          -1.5540736,
+          -0.5267706,
+          0.29464
+        ]
+      },
+      "steer_axis_m": {
+        "lower": [
+          -1.55448,
+          -0.57658,
+          0.116078
+        ],
+        "upper": [
+          -1.5540736,
+          -0.5267706,
+          0.29464
+        ]
+      },
+      "wheel_center_m": [
+        -1.5494,
+        -0.606046526,
+        0.199896879
+      ]
+    }
+  },
+  "frame": "CAD: x forward, y left, z up, metres; front axle at x = 0, ground at z = 0",
+  "inputs": {
+    "addon/damper_FL.stl": "351879813e42914ff5cd8e42338ce492f0244c8982ae81e73b382d601686504c",
+    "addon/damper_FR.stl": "fb986f4648799e3b154fdcd7ce3f9334faa824c322ae1e351139c98fa4fd03ff",
+    "addon/damper_RL.stl": "3d680069c21edbbba4ad0d5a174d9784b0e6ee1566ba01f5ecf631867d83ffbd",
+    "addon/damper_RR.stl": "f1d7082c0a5cfc9a5714133bdbe501b300d7a98b4ff9165e10267fa75eca0447",
+    "addon/driver_seated.stl": "0337a24ef92a5e909f386704c2e27ac1d69b592b97ad558e8e3521c24012efde",
+    "addon/link_endpoints_m.csv": "75768ffbb30087db17021ceb53f17b2c36816abb9e134cc549b17ad5e1413f66",
+    "addon/lower_arm_FL.stl": "886924f7c7f08d94c03ec7bc9717e1d30249d9450ba6bc5e5e9d5cab0b654d7f",
+    "addon/lower_arm_FR.stl": "131c615ec68495ff47364dc51aba7e90dee47e58d5b9b8e9173c4c936084284c",
+    "addon/lower_arm_RL.stl": "48267430fd67fd48a63e1d09252ac8490a4e45284606ed2b833f2d6ba1603453",
+    "addon/lower_arm_RR.stl": "b88abede4228e72388479bb007b60293935e5728b1ea99b924521e8d74165d0a",
+    "addon/pushrod_FL.stl": "8edbf7892c24e2c6c934593e1a331ec4a23fb90b3b8b883e31d8a046917bc879",
+    "addon/pushrod_FR.stl": "3ab0357cebd007199c3362dae41d1c90fe0252d424d25aa83a14df9a36c65348",
+    "addon/pushrod_RL.stl": "30fbb6b00587e1e5045d4cc8b910535e84dd0204410511859367c3f6be442bd7",
+    "addon/pushrod_RR.stl": "11e8d783f153f99e541c115461b1d1a6b1e513e3bbba7e411cc89614845f33de",
+    "addon/rocker_FL.stl": "8582a5db822feff9c076edbf6506f8d0fada68bcaec31d9c9660f4f139876435",
+    "addon/rocker_FR.stl": "5b9679db127a225793811349003af9b6427639bcb6fd9a14a1861e2b55ff1d95",
+    "addon/rocker_RL.stl": "427cf6fd1b6720ec293a86f2e0d770583301024c3a9b4a34cde786452c76f3d7",
+    "addon/rocker_RR.stl": "5876ef6334e2baea3d34a005bc2137550f54d89b785d4a8197426a33550383ab",
+    "addon/rocker_axes_m.csv": "2703ac125a43da85f9819dcfe44d92984853c0fbf198ccc59daf77de6951ae09",
+    "addon/suspension_hardpoints_m.csv": "77115db9bfcf66d8128171b96473d930f6e3a7e0e1f964b11820ddf12d899248",
+    "addon/tie_rod_FL.stl": "73652965f4be9b23a639e11441831e182d06b5e2a0f5f082410b098a6d250652",
+    "addon/tie_rod_FR.stl": "b4a3c3f4211daf3236446be48c0c89e75ce9a188a076c33a113fdf784712b02b",
+    "addon/toe_link_RL.stl": "fd1af82a818c98224aa483cf2b019968d759bfe6d450cd1114b7cb282eb3b3c3",
+    "addon/toe_link_RR.stl": "faf82ba9b6ba8cdfdee14b4e67aab89964ff6e58834aa751c5a434500c63b81b",
+    "addon/upper_arm_FL.stl": "9edd8d155ebe6a400553cf584f5a4467e43526ef6ad1bbc0246a4fe84ec618e5",
+    "addon/upper_arm_FR.stl": "fc9b5d711be36f7780025f929dad49e1d27da0c71dfc1e782a1e63f74b775f77",
+    "addon/upper_arm_RL.stl": "beecb6db103480588d657b12af78f071e682cd978426122df6f28ec7015e3865",
+    "addon/upper_arm_RR.stl": "c0bfb97c2a5f1b283d17edd5fd8adc9bcac6091bed66dc6691447f691f78d020",
+    "sprung_body.stl": "aa7f1f6896799d3ad6df68f547244e5411aecc4f0b11f7a554c96662c804b12f",
+    "suspension_hardpoints_m.csv": "4a4df64b98a958e663fab0ceeee38303f587947d56c2f46a78f18d34433175b2",
+    "upright_FL.stl": "b7c623dfe377e0db350930bb526160de36082540036d9317210759754b4ba1ed",
+    "upright_FR.stl": "187060feee541b6877f802bb1d35055c9e94ceb37ae0b38c5f89c13759a56b71",
+    "upright_RL.stl": "2f0bf2b4aba3ee4a803e7541eba0b135a682ad5353b573d97547aa9a2c763ac7",
+    "upright_RR.stl": "c35f4998c962a8d70754d149112af4661475d8bf6da1267f6e053395d18014df",
+    "wheel_FL.stl": "ad9f13336a481555a984ce1dd88439004eeff2a96b0305c2892b23812590d02b",
+    "wheel_FR.stl": "b4a3d5a8b3dba90431f95ae08bde94c7b94b2da97ae9bb14d586ade9e199f8c3",
+    "wheel_RL.stl": "469fa201abdcde99a4cbe53e86bcf37e7cfbbce141653f4b2d6daf8ef8dd3b22",
+    "wheel_RR.stl": "7efc0b35ddd53b2c63eb189293f40c83dfde33e1d156ba65792ef463ec58d424"
+  },
+  "parts": [
+    {
+      "corner": null,
+      "file": "body.glb",
+      "kind": "body",
+      "name": "body",
+      "sha256": "0aeeb16faaa87ccee9eff4335762be4d2d23ef4dd25ee0f9e36c627624f9ff48",
+      "triangles": 123820,
+      "vertices": 63291
+    },
+    {
+      "corner": "fl",
+      "file": "upright_fl.glb",
+      "kind": "upright",
+      "name": "upright_fl",
+      "sha256": "4673186c6f4f8b23bdbd8e15e506d45d19e565b8b29a331f4e69ea04ddfa0264",
+      "triangles": 9665,
+      "vertices": 3970
+    },
+    {
+      "corner": "fl",
+      "file": "wheel_fl.glb",
+      "kind": "wheel",
+      "name": "wheel_fl",
+      "sha256": "ac81773559de7a5e953b9113ff9cd02137b95505d16fac20b8ef6d9f42e7bc02",
+      "triangles": 17985,
+      "vertices": 8907
+    },
+    {
+      "corner": "fr",
+      "file": "upright_fr.glb",
+      "kind": "upright",
+      "name": "upright_fr",
+      "sha256": "b76ca936400876fc2077b12e2902fd27b0bc282138f43e50ab08f6e872183d55",
+      "triangles": 9630,
+      "vertices": 3883
+    },
+    {
+      "corner": "fr",
+      "file": "wheel_fr.glb",
+      "kind": "wheel",
+      "name": "wheel_fr",
+      "sha256": "11d87b65d177cea3ed43dd8882feaaaafa15f34f8b0ab78539c7db4d2f66f1d3",
+      "triangles": 17985,
+      "vertices": 8907
+    },
+    {
+      "corner": "rl",
+      "file": "upright_rl.glb",
+      "kind": "upright",
+      "name": "upright_rl",
+      "sha256": "651160dd6ee1750cccc8c86d09b834c912703ce0931e1259046c2fe07ee8c4cc",
+      "triangles": 9987,
+      "vertices": 4731
+    },
+    {
+      "corner": "rl",
+      "file": "wheel_rl.glb",
+      "kind": "wheel",
+      "name": "wheel_rl",
+      "sha256": "86f17daf9f69ee58e6cf97f74904052c945e60fb4d5ce098a39b007058e271f4",
+      "triangles": 17984,
+      "vertices": 8952
+    },
+    {
+      "corner": "rr",
+      "file": "upright_rr.glb",
+      "kind": "upright",
+      "name": "upright_rr",
+      "sha256": "e37ceeb59e4e36de8ee5c51d62cb078c46b727d5b13f53a0987a560362682093",
+      "triangles": 9985,
+      "vertices": 4732
+    },
+    {
+      "corner": "rr",
+      "file": "wheel_rr.glb",
+      "kind": "wheel",
+      "name": "wheel_rr",
+      "sha256": "d7d06ce7df4cbbd444d682d87f5ef5d1fd9c19e9f9c17245a9f8504ef61c8b81",
+      "triangles": 17984,
+      "vertices": 8952
+    },
+    {
+      "corner": "fl",
+      "file": "upper_arm_fl.glb",
+      "kind": "upper_arm",
+      "name": "upper_arm_fl",
+      "sha256": "26431bf0a7e8851bc51dac37461bf14154d5a5ec54c94e198866f8820d92c8e9",
+      "triangles": 1958,
+      "vertices": 966
+    },
+    {
+      "corner": "fl",
+      "file": "lower_arm_fl.glb",
+      "kind": "lower_arm",
+      "name": "lower_arm_fl",
+      "sha256": "b2ef55d7dd23201da25fa505b3bfcacbaebd798664e70a9d1b9d8ace29a53ee7",
+      "triangles": 2352,
+      "vertices": 1155
+    },
+    {
+      "corner": "fl",
+      "file": "pushrod_fl.glb",
+      "kind": "pushrod",
+      "name": "pushrod_fl",
+      "sha256": "b3aec643dfa76a13511e64ea987cfad246dc6246e446bf65ac889e1fee4beec8",
+      "triangles": 1322,
+      "vertices": 662
+    },
+    {
+      "corner": "fl",
+      "file": "rocker_fl.glb",
+      "kind": "rocker",
+      "name": "rocker_fl",
+      "sha256": "b0c35eaf763da769986d15042c8f174a5f17a6352ec186f6529ac06937f6fb2f",
+      "triangles": 1795,
+      "vertices": 835
+    },
+    {
+      "corner": "fl",
+      "file": "tie_rod_fl.glb",
+      "kind": "tie_rod",
+      "name": "tie_rod_fl",
+      "sha256": "9f24539f614b0ee78b66d6bad0fff6a88cda8c1d613139e29b8890ff4372b076",
+      "triangles": 1332,
+      "vertices": 621
+    },
+    {
+      "corner": "fl",
+      "file": "damper_fl.glb",
+      "kind": "damper",
+      "name": "damper_fl",
+      "sha256": "7e9c5660ed8ff547d2708e2a1cc1bd900b9b66d22d7a9c9b878f356a400c9cef",
+      "triangles": 1820,
+      "vertices": 894
+    },
+    {
+      "corner": "fl",
+      "file": "damper_shaft_fl.glb",
+      "kind": "damper_shaft",
+      "name": "damper_shaft_fl",
+      "sha256": "59cc6ae48810035c4b0bb157a8cc1fb8755dcd4acff3e0556068cda37457f006",
+      "triangles": 410,
+      "vertices": 205
+    },
+    {
+      "corner": "fr",
+      "file": "upper_arm_fr.glb",
+      "kind": "upper_arm",
+      "name": "upper_arm_fr",
+      "sha256": "87f08970396a5cd78039caa3863e7487564e2783d179758453b704d9c48de816",
+      "triangles": 1784,
+      "vertices": 877
+    },
+    {
+      "corner": "fr",
+      "file": "lower_arm_fr.glb",
+      "kind": "lower_arm",
+      "name": "lower_arm_fr",
+      "sha256": "7548d5865b3f175d64c735d2c75a58984c7e218d4a4a79861df9000c154204cb",
+      "triangles": 2352,
+      "vertices": 1155
+    },
+    {
+      "corner": "fr",
+      "file": "pushrod_fr.glb",
+      "kind": "pushrod",
+      "name": "pushrod_fr",
+      "sha256": "cc9dc568161ab1b6f579fc84f05e7508c41b911d88b5bec2d47db849dc5a4fe6",
+      "triangles": 1322,
+      "vertices": 662
+    },
+    {
+      "corner": "fr",
+      "file": "rocker_fr.glb",
+      "kind": "rocker",
+      "name": "rocker_fr",
+      "sha256": "27cc68d12abb62dd80bc49cedc2801048c5a84ca272c7acd7d11d115412d2f17",
+      "triangles": 1795,
+      "vertices": 835
+    },
+    {
+      "corner": "fr",
+      "file": "tie_rod_fr.glb",
+      "kind": "tie_rod",
+      "name": "tie_rod_fr",
+      "sha256": "8dd37ea60a1875a3ebd19c37fdfa4c44063ddcaad90bdc6a0636d9763e84573e",
+      "triangles": 1332,
+      "vertices": 621
+    },
+    {
+      "corner": "fr",
+      "file": "damper_fr.glb",
+      "kind": "damper",
+      "name": "damper_fr",
+      "sha256": "47b093fd1dfe31726d8b8efe59164d864884a7681ff4ac1c47b1e032b6e4797e",
+      "triangles": 1820,
+      "vertices": 894
+    },
+    {
+      "corner": "fr",
+      "file": "damper_shaft_fr.glb",
+      "kind": "damper_shaft",
+      "name": "damper_shaft_fr",
+      "sha256": "19aa79d1c73944adc9712ca4c6384d1804cdfe6a48223ea936123888109d941a",
+      "triangles": 410,
+      "vertices": 205
+    },
+    {
+      "corner": "rl",
+      "file": "upper_arm_rl.glb",
+      "kind": "upper_arm",
+      "name": "upper_arm_rl",
+      "sha256": "81da88f8015ed5cc0825e9ede3ff9fab452063c66879e325a35f10bdb4a4ad17",
+      "triangles": 2368,
+      "vertices": 1160
+    },
+    {
+      "corner": "rl",
+      "file": "lower_arm_rl.glb",
+      "kind": "lower_arm",
+      "name": "lower_arm_rl",
+      "sha256": "73115777d7757b7a56a8082107a089f6727fb6e3a2c944c68ee43c0b29953257",
+      "triangles": 2348,
+      "vertices": 1159
+    },
+    {
+      "corner": "rl",
+      "file": "pushrod_rl.glb",
+      "kind": "pushrod",
+      "name": "pushrod_rl",
+      "sha256": "6b8c6517617505f2fede6bb00d8fe78569b9d9581be3f01f35a5f74b96cb11df",
+      "triangles": 1362,
+      "vertices": 667
+    },
+    {
+      "corner": "rl",
+      "file": "rocker_rl.glb",
+      "kind": "rocker",
+      "name": "rocker_rl",
+      "sha256": "f3145861c2f089c7fe698a7897b86c6ce743d81b500c375971919f2362b24e31",
+      "triangles": 1792,
+      "vertices": 842
+    },
+    {
+      "corner": "rl",
+      "file": "toe_link_rl.glb",
+      "kind": "toe_link",
+      "name": "toe_link_rl",
+      "sha256": "215d138fbd732ab0ed2842e1ccd06aed76c4f96996cd6e8784de752eee8d9ee7",
+      "triangles": 1326,
+      "vertices": 616
+    },
+    {
+      "corner": "rl",
+      "file": "damper_rl.glb",
+      "kind": "damper",
+      "name": "damper_rl",
+      "sha256": "4654c920b4cc1311ebe705d3e67a5c7f39cfb0759ff03712563f8816503c21a6",
+      "triangles": 1794,
+      "vertices": 881
+    },
+    {
+      "corner": "rl",
+      "file": "damper_shaft_rl.glb",
+      "kind": "damper_shaft",
+      "name": "damper_shaft_rl",
+      "sha256": "2fb775f84342876b4c6a90852a450fb6546fd97629d6586fb6025776157bf0cc",
+      "triangles": 460,
+      "vertices": 230
+    },
+    {
+      "corner": "rr",
+      "file": "upper_arm_rr.glb",
+      "kind": "upper_arm",
+      "name": "upper_arm_rr",
+      "sha256": "49ec84091dedefab9b0ff53b2459db25ee6fae946be968ce9155767993e31816",
+      "triangles": 2368,
+      "vertices": 1160
+    },
+    {
+      "corner": "rr",
+      "file": "lower_arm_rr.glb",
+      "kind": "lower_arm",
+      "name": "lower_arm_rr",
+      "sha256": "4818248848d7e579725a03ece5007e8686fe63b3511552c93b213918c41ad29a",
+      "triangles": 2148,
+      "vertices": 1067
+    },
+    {
+      "corner": "rr",
+      "file": "pushrod_rr.glb",
+      "kind": "pushrod",
+      "name": "pushrod_rr",
+      "sha256": "8e5bf7bceda955435e8ceff38a4151e573a312b16fc98812c7d8ced55d8f8c20",
+      "triangles": 1362,
+      "vertices": 667
+    },
+    {
+      "corner": "rr",
+      "file": "rocker_rr.glb",
+      "kind": "rocker",
+      "name": "rocker_rr",
+      "sha256": "643afeee7b2f9bca497e78f05f1d1c43105a071ae48d1d0679a7da266e85bc83",
+      "triangles": 1792,
+      "vertices": 842
+    },
+    {
+      "corner": "rr",
+      "file": "toe_link_rr.glb",
+      "kind": "toe_link",
+      "name": "toe_link_rr",
+      "sha256": "6e8151e4c51233c6022b8ba13bffb24abc9f664fa6b6a6793d6abb68bb284f56",
+      "triangles": 1326,
+      "vertices": 616
+    },
+    {
+      "corner": "rr",
+      "file": "damper_rr.glb",
+      "kind": "damper",
+      "name": "damper_rr",
+      "sha256": "fa33a96b7e88932a59c8ee540793993fc6a653f650b81e3bbcba60defcc4b9c2",
+      "triangles": 1794,
+      "vertices": 881
+    },
+    {
+      "corner": "rr",
+      "file": "damper_shaft_rr.glb",
+      "kind": "damper_shaft",
+      "name": "damper_shaft_rr",
+      "sha256": "521868b34c552840d424f5655788ea04038b2ce4b90bec82d1967037f2cae339",
+      "triangles": 460,
+      "vertices": 230
+    },
+    {
+      "corner": null,
+      "file": "driver.glb",
+      "kind": "driver",
+      "name": "driver",
+      "optional": true,
+      "sha256": "648ea8b0a15b65e5d6dd55a560f8c86f1bf37925c9984417f19f885954b3be2c",
+      "triangles": 14133,
+      "vertices": 6952
+    }
+  ],
+  "rear_axle_x_m": -1.5494,
+  "schema": "lhr_vehicle.parts.v1",
+  "up_axis": "z",
+  "wheel_materials": {
+    "stripe_half_angle_deg": 10.0,
+    "tyre_inner_radius_m": 0.15
+  }
+}

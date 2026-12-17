@@ -1,3 +1,13 @@
+---
+campaign:
+  question: >-
+    Is the donated, dropped Livox Mid-360 good enough for the car, and how far
+    does it see a cone?
+  status: >-
+    Car sensor, provisional: endurance and connector checks not run
+  data: >-
+    [SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-10-04-mid360-acceptance)
+---
 # Mid-360 acceptance test, 2026-10-04
 
 ## Question

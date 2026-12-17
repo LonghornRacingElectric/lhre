@@ -1,6 +1,6 @@
 # ADR-008: One CAN spec in textproto; all derived artifacts generated
 
-- **Status:** Accepted
+- **Status:** Accepted; [ADR-026](026-explicit-native-rates.md) replaces its rate tiers
 - **Date:** 2026-08
 
 ## Context

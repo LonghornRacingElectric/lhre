@@ -1,3 +1,13 @@
+---
+campaign:
+  question: >-
+    Can the FMU drive the Gazebo car fast and reliably enough for the Sim v2
+    gate?
+  status: >-
+    Not yet: completes laps with #222 pacing, but about one sixth of real time
+    and parallel runs fail on one machine
+  data: On red-mesa, upload pending
+---
 # FMU-driven Gazebo on red-mesa, 2026-11-07
 
 ## Question

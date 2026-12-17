@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 from ros2launch.api.api import parse_launch_arguments
+import yaml
 
 
 TOOLS = Path(__file__).parents[4] / 'testing/tools/gate'
@@ -91,6 +92,43 @@ def test_record_topics_refuses_a_name_that_would_record_nothing(tmp_path, runner
     assert result.returncode == 2
     assert result.stdout == ''
     assert 'RECORD_TOPICS' in result.stderr
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+def test_every_bag_records_the_moving_car(tmp_path, runner):
+    """The FMU car's meshes, part frames and joints replay from the bag alone (#454)."""
+    own = recorded(runner, tmp_path).stdout.split()
+    assert {'/tf', '/lhr/vehicle/joint_states', '/lhr/vehicle/scene'} <= set(own)
+
+
+@pytest.mark.parametrize('runner', ['gate', 'faults'])
+def test_every_bag_asks_for_the_latched_scene(tmp_path, runner):
+    """The scene is sent once, so the recorder asks for transient local, not by inference."""
+    prefix = runner_prefix() if runner == 'gate' else fault_prefix()
+    result = subprocess.run(['bash', '-c', prefix + '\necho "$RECORD_QOS"'],
+                            env=dict(os.environ, OUT=str(tmp_path)),
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    qos = Path(result.stdout.strip())
+    assert qos.resolve() == (TOOLS.parents[2] / 'ros2/src/lhr_vehicle/config'
+                             / 'record_qos.yaml').resolve()
+    scene = yaml.safe_load(qos.read_text())['/lhr/vehicle/scene']
+    assert scene['durability'] == 'transient_local'
+    script = (TOOLS / 'run_gate.sh' if runner == 'gate' else FAULT_TOOLS / 'run_faults.sh')
+    record = [line for line in script.read_text().splitlines() if 'ros2 bag record' in line]
+    assert len(record) == 1
+    assert '--qos-profile-overrides-path "$RECORD_QOS"' in record[0]
+
+
+def test_record_qos_refuses_when_the_file_is_missing(tmp_path):
+    """A recorder without the override could miss the scene and say nothing."""
+    moved = tmp_path / 'stack.sh'
+    moved.write_text((TOOLS / 'stack.sh').read_text())
+    result = subprocess.run(['bash', '-c', f'source "{moved}"; record_qos'],
+                            text=True, capture_output=True)
+    assert result.returncode == 2
+    assert result.stdout == ''
+    assert 'record_qos' in result.stderr
 
 
 @pytest.mark.parametrize('style', ['autocross', 'rules_autocross'])
@@ -278,8 +316,11 @@ one_run "$RUN_ID" track_style:="$1" seed:=9
     saved = (out / 'runs' / f'{style}_s9_r1' / 'args.txt').read_text().splitlines()
     assert saved == (out / 'executed.txt').read_text().splitlines()
     assert saved[:4] == ['ros2', 'launch', 'lhr_gazebo', 'gazebo_demo.launch.py']
-    assert {'gui:=false', 'rviz:=false',
+    assert {'gui:=false',
             f'output_csv:={out}/runs/{style}_s9_r1/metrics.csv'} <= set(saved)
+    # RViz is gone (ADR-036) and the launch leaves Foxglove off, so the gate
+    # names neither viewer.
+    assert not [arg for arg in saved if arg.startswith(('rviz:=', 'foxglove:='))]
     assert {f'{name}:={value}' for name, value in gate_stack().items()} <= set(saved)
     if extra:
         assert extra in saved

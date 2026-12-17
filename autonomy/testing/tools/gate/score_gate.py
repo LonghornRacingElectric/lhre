@@ -38,6 +38,7 @@ from lhr_metrics.bag_time import on_sim_time
 from lhr_metrics.reference import imported_reference, paired_centerline, world_geometry
 from lhr_metrics.reference_lap import reference_lap
 from lhr_metrics.skidpad import SkidpadTruthLaps
+from lhr_sim_fmu.stuck_tilt import StuckTilt
 from lhr_trackgen.extreme_autocross import SCENARIOS
 from lhr_trackgen.publish_cones import ACCEL_LENGTH_M, ACCEL_STAGING_M
 from rclpy.serialization import deserialize_message
@@ -51,6 +52,9 @@ MAX_EKF_ERROR_M = 0.5
 LAP_TIME_RATIO = 1.5
 MAX_POSE_LAG_S = 0.1  # rendered sensor pose behind the FMU state
 POSE_LAG_TOPIC = '/lhr/sim/fmu_pose_lag'
+# sim_fmu's latched count of body tilts held at standstill (lhr_sim_fmu README).
+STUCK_TILT_TOPIC = '/lhr/sim/stuck_tilt'
+JOINTS_TOPIC = '/lhr/vehicle/joint_states'
 POSE_LAG_LINE = re.compile(
     r'FMU pose lag sensor=(\S+) samples=(\d+) .*max_s=([\d.]+) .*unmatched=(\d+)')
 COMPLETE = {'autocross': 'lap', 'acceleration': 'mission_finished',
@@ -65,14 +69,15 @@ MOVED = 0.5  # m/s: rolling again after the stop fails the run
 ACCEL_FINISH_M = ACCEL_LENGTH_M + ACCEL_STAGING_M
 
 CHECKS = ['completes', 'stops', 'off_course', 'cones', 'cte', 'ekf', 'lap_time', 'health',
-          'pose_lag']
+          'pose_lag', 'stuck_tilt']
 FIELDS = (['id', 'kind', 'event', 'track_style', 'seed', 'outcome', 'lap_time_s',
            'reference_lap_s', 'baseline_lap_s', 'lap_reference', 'lap_ratio', 'max_cte',
            'off_track_count', 'cones_hit', 'max_pos_error',
            'stop_dist_m', 'stop_time_s', 'max_v_after_stop', 'truth_finish_s',
            'mission_finish_s', 'finish_gap_m', 'finished', 'emergency', 'tripped',
            'early_exits', 'end', 'sim_s', 'wall_s', 'max_pose_lag_s', 'pose_lag_frames',
-           'pose_lag_unmatched', 'pose_lag_source', 'invalid_reason'] + CHECKS + ['passed'])
+           'pose_lag_unmatched', 'pose_lag_source', 'stuck_tilt_episodes', 'stuck_tilt_max_deg',
+           'stuck_tilt_source', 'invalid_reason'] + CHECKS + ['passed'])
 AUTOCROSS_STYLES = ('autocross', 'rules_autocross', *COURSES, *SCENARIOS)
 RUN_ID = re.compile(r'^(baseline_)?(' + '|'.join(map(re.escape, (
     *AUTOCROSS_STYLES, 'acceleration', 'skidpad'))) + r')(?:_s(\d+))?(?:_r(\d+))?$')
@@ -285,6 +290,42 @@ def pose_lag(records, log_path, plant):
     return {'pose_lag_source': '' if plant in (None, 'fmu') else 'n/a'}
 
 
+def stuck_tilt_from_joints(joints, truth):
+    """Count episodes with sim_fmu's default limits from the body joints and truth speed."""
+    def stamp(message):
+        return message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
+
+    speeds = sorted((stamp(m), math.hypot(m.twist.twist.linear.x, m.twist.twist.linear.y))
+                    for _, m in truth)
+    watch, k, speed = StuckTilt(), 0, None
+    for _, m in sorted(joints, key=lambda sample: stamp(sample[1])):
+        t = stamp(m)
+        while k < len(speeds) and speeds[k][0] <= t:
+            speed = speeds[k][1]
+            k += 1
+        body = dict(zip(m.name, m.position))
+        if speed is not None and 'body_roll' in body and 'body_pitch' in body:
+            watch.update(t, body['body_roll'], body['body_pitch'], speed)
+    return {'stuck_tilt_episodes': watch.episodes, 'stuck_tilt_max_deg': round(watch.worst_deg, 4),
+            'stuck_tilt_source': 'joints'}
+
+
+def stuck_tilt(topics, plant):
+    """Return sim_fmu's last stuck-tilt record; an FMU run without one has an empty source."""
+    records = topics.get(STUCK_TILT_TOPIC)
+    if records:
+        last = json.loads(records[-1][1].data)
+        return {'stuck_tilt_episodes': int(last['episodes']),
+                'stuck_tilt_max_deg': float(last['worst_deg']), 'stuck_tilt_source': 'bag'}
+    if plant in (None, 'fmu'):
+        # Bags from before the record (12/8) still carry the body joints (#454).
+        truth = topics.get('/lhr/vehicle/odom_truth') or topics.get('/lhr/vehicle/odom')
+        if topics.get(JOINTS_TOPIC) and truth:
+            return stuck_tilt_from_joints(topics[JOINTS_TOPIC], truth)
+        return {'stuck_tilt_source': ''}
+    return {'stuck_tilt_source': 'n/a'}
+
+
 def number(value):
     try:
         return float(value)
@@ -335,8 +376,9 @@ def score(run_dir, run_id):
             row.update(finish_and_stop(topics, event))
         except Exception as error:  # an unreadable bag fails the run, it never crashes the score
             row['invalid_reason'] = f'bag: {error}'
-    row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'),
-                        launch_plant(run_dir)))
+    plant = launch_plant(run_dir)
+    row.update(pose_lag(topics.get(POSE_LAG_TOPIC), os.path.join(run_dir, 'launch.log'), plant))
+    row.update(stuck_tilt(topics, plant))
     row['early_exits'] = ';'.join(early_exits(os.path.join(run_dir, 'launch.log')))
     row.update(run_end(os.path.join(run_dir, 'end.txt')))
     return row
@@ -366,6 +408,11 @@ def judge(row, baselines):
         'pose_lag': row.get('pose_lag_source', 'n/a') == 'n/a' or (
             lag is not None and lag <= MAX_POSE_LAG_S
             and number(row.get('pose_lag_unmatched')) == 0),
+        # A body tilt the FMU held with the car stopped is a plant fault the
+        # sensors saw; flag it rather than pass the run quietly.
+        'stuck_tilt': row.get('stuck_tilt_source', 'n/a') == 'n/a' or (
+            row.get('stuck_tilt_source') in ('bag', 'joints')
+            and row.get('stuck_tilt_episodes') == 0),
     }
     if event == 'autocross':
         lap = number(row.get('lap_time_s'))
@@ -420,8 +467,8 @@ def main(out):
              + (f', {", ".join(w.split(":")[0] for w in waived)} waived' if waived else ''),
              '',
              '| Run | Outcome | Stop after finish | Off course | Cones | Max CTE | '
-             'Max EKF error | Lap / reference | Health | Max pose lag | Pass |',
-             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
+             'Max EKF error | Lap / reference | Health | Max pose lag | Stuck tilt | Pass |',
+             '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for r in gate:
         stop = f'{r["stop_dist_m"]} m' if r.get('stop_dist_m') else 'never stopped'
         ratio = r.get('lap_ratio') or (
@@ -429,12 +476,16 @@ def main(out):
             else 'no lap' if number(r.get('lap_time_s')) is None else 'no reference')
         lag = (f'{r["max_pose_lag_s"]} s' if r.get('max_pose_lag_s')
                else 'n/a' if r.get('pose_lag_source', 'n/a') == 'n/a' else 'no data')
+        tilt = ({'n/a': 'n/a', '': 'no data'}.get(r.get('stuck_tilt_source', 'n/a'))
+                or (f'{r["stuck_tilt_episodes"]}, {r["stuck_tilt_max_deg"]:.2f} deg'
+                    if r.get('stuck_tilt_episodes') else '0'))
         lines.append(
             f'| {r["id"]} | {r["outcome"]} | {stop} ({r["stops"]}) | '
             f'{r.get("off_track_count", "")} ({r["off_course"]}) | '
             f'{r.get("cones_hit", "")} ({r["cones"]}) | {r.get("max_cte", "")} ({r["cte"]}) | '
             f'{r.get("max_pos_error", "")} ({r["ekf"]}) | {ratio} ({r["lap_time"]}) | '
-            f'{r["health"]} | {lag} ({r["pose_lag"]}) | {"yes" if r["passed"] else "**no**"} |')
+            f'{r["health"]} | {lag} ({r["pose_lag"]}) | {tilt} ({r["stuck_tilt"]}) | '
+            f'{"yes" if r["passed"] else "**no**"} |')
     # Results must not depend on this; it says how long the campaign took.
     speeds = [number(r['sim_s']) / number(r['wall_s']) for r in rows
               if number(r.get('sim_s')) and number(r.get('wall_s'))]
@@ -493,7 +544,12 @@ def main(out):
                 number(r.get('pose_lag_unmatched'))
                 and f'{r["pose_lag_unmatched"]} sensor frames matched no FMU pose',
                 r['pose_lag'] == 'FAIL' and r.get('pose_lag_source') == ''
-                and 'no FMU pose-lag records or log lines') if x)
+                and 'no FMU pose-lag records or log lines',
+                r.get('stuck_tilt_episodes') and (
+                    f'{r["stuck_tilt_episodes"]} stuck-tilt episodes, worst '
+                    f'{r["stuck_tilt_max_deg"]:.2f} deg at standstill'),
+                r['stuck_tilt'] == 'FAIL' and r.get('stuck_tilt_source') == ''
+                and 'no stuck-tilt record or body joints') if x)
             lines.append(f'- {r["id"]}: {", ".join(why)}' + (f' ({extra})' if extra else ''))
     summary = '\n'.join(lines) + '\n'
     with open(os.path.join(out, 'summary.md'), 'w') as f:

@@ -1,0 +1,8 @@
+fields:
+  layout: {abs: 0.0001}
+  path: {abs: 0.0003}
+  status.layout: {abs: 0.00011}
+  status.rms_m: {abs: 0.00011}
+  status.last_correction_m: {abs: 0.00011}
+  status.progress_m: {abs: 0.010001}
+  status.cte_m: {abs: 0.001001}

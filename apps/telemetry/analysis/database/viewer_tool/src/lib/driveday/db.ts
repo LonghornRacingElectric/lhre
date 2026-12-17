@@ -1,6 +1,7 @@
 /* Builds a Trackside session export from stored samples and drive-day metadata. */
 
 import type { LiveLapExport, LiveSample, SessionExport } from "./types";
+import { IMU_CHANNELS, type ImuChannel } from "./gg/channels";
 
 /** Sample columns read from the database, named as convert.ts reads them from `values`. */
 export const DB_CHANNELS = [
@@ -34,7 +35,10 @@ export interface DbMark {
   notes: string | null;
 }
 
-export type DbRow = { t: number; lat: number | null; lon: number | null; cells_temps: number[] | null } & Partial<Record<(typeof DB_CHANNELS)[number], number | null>>;
+/** Inertial channels, read from array columns of `dynamics`: the LocusLock accelerometer (gps_imu) and the four corner gyros. See gg/channels.ts. */
+export const DB_IMU_CHANNELS = IMU_CHANNELS;
+
+export type DbRow = { t: number; lat: number | null; lon: number | null; cells_temps: number[] | null } & Partial<Record<(typeof DB_CHANNELS)[number] | ImuChannel, number | null>>;
 
 export const isTimedLap = (m: DbMark): m is DbMark & { end_time: number } =>
   m.type === "lap" && m.end_time != null && m.end_time > m.start_time && m.end_time - m.start_time <= MAX_LAP_MS;
@@ -45,7 +49,7 @@ export function dbSessionExport(day: DbDay, marks: DbMark[], rows: DbRow[]): Ses
   const car = (day.car_name ?? "Orion").toLowerCase();
   const sampleTail: LiveSample[] = rows.map((r) => {
     const values: Record<string, number> = {};
-    for (const k of DB_CHANNELS) {
+    for (const k of [...DB_CHANNELS, ...DB_IMU_CHANNELS]) {
       const v = r[k];
       if (typeof v === "number" && Number.isFinite(v)) values[k] = r3(v);
     }

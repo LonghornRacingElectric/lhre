@@ -139,6 +139,39 @@ TEST_F(SafetyShellTest, RefusesARateThatIsNotPositive)
   EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", -5.0}})), std::invalid_argument);
 }
 
+TEST_F(SafetyShellTest, RefusesARateOutsideTenHertzToOneKilohertz)
+{
+  // 1e-10 Hz is a 1e19 ns period, past int64's 9.2e18, and 1 / denorm_min is
+  // infinite: casting either was undefined. 0.2 Hz (a typo for 20) checks
+  // every 5 s, and 9.5 Hz is just too slow to trip within the fault matrix's
+  // 0.2 s. 1e12 Hz truncated to a 0 ns timer and 1e6 Hz is a 1 us one; both
+  // fire back to back and keep the heartbeat going. The node refuses them
+  // itself now, by name, like inf and NaN.
+  const double rates[] = {
+    1e-10,
+    std::numeric_limits<double>::denorm_min(),
+    1e-9,
+    0.2,
+    9.5,
+    1e12,
+    1e6,
+    1000.5,
+    std::numeric_limits<double>::infinity(),
+    std::numeric_limits<double>::quiet_NaN()};
+  for (const double rate_hz : rates) {
+    try {
+      SafetyShell shell(sim_time({{"rate_hz", rate_hz}}));
+      ADD_FAILURE() << "accepted rate_hz " << rate_hz;
+    } catch (const std::invalid_argument & error) {
+      EXPECT_NE(std::string(error.what()).find("rate_hz"), std::string::npos)
+        << rate_hz << ": " << error.what();
+    }
+  }
+  // Both ends of the range still run.
+  EXPECT_NO_THROW(SafetyShell(sim_time({{"rate_hz", 10.0}})));
+  EXPECT_NO_THROW(SafetyShell(sim_time({{"rate_hz", 1000.0}})));
+}
+
 std::set<std::string> topics(const SafetyShell & shell)
 {
   const auto names = shell.subscribed_topics();

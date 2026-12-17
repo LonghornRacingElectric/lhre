@@ -5,7 +5,7 @@
 Add one ZED 2i stereo camera with the 2.1 mm wide lens to the Gazebo model and fuse its output with the existing LiDAR pipeline to classify cones as left (blue) or right (yellow). Use color labels to strengthen Delaunay-based boundary pairing rather than replace it.
 
 The camera unit and lens were confirmed on 2026-10-11. The first milestone is
-stereo images and calibration in ROS/RViz; its design and implementation scope are in
+stereo images and calibration in ROS; its design and implementation scope are in
 [ZED 2i Stereo Simulation](zed2i-stereo.md). The stereo input interface is implemented; runtime validation is recorded
 in the [Gazebo README](../../ros2/src/lhr_gazebo/README.md#stereo-validation).
 Camera-only HSV region classification is implemented as an opt-in debug view;
@@ -72,7 +72,7 @@ For our sim pipeline, the equivalent is: render camera image, segment by color, 
 ### 3.3 — LiDAR-camera fusion node
 - Implemented for code review: timestamp-aligned
   projection, conservative region matching, and correctable per-ID votes.
-- Publishes blue/yellow/orange/unknown markers on the separate RViz topic
+- Publishes blue/yellow/orange/unknown markers on the separate inspection topic
   `/lhr/perception/cones_fused`,
   preserving LiDAR positions and IDs. A second classified topic prefers fresh
   confirmed camera matches and falls back to the existing inferred LiDAR side.

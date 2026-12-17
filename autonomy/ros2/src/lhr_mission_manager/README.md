@@ -42,6 +42,10 @@ and reset mid-sequence against a stand-in for the planner's count, on both
 cores. The gtest `test_skidpad_laps` covers the C++ counter's laps and edges,
 and `test_cpp_skidpad.py` holds it to `lhr_trackgen`'s pose by pose.
 
+The [C++ skidpad planner](../lhr_skidpad_planner/README.md) links
+`lhr_mission_manager::skidpad_laps`. Both nodes use the same timing-line
+rules.
+
 ## Running
 
 Run it through [the demo launchers](../lhr_demo/README.md), or use
@@ -53,7 +57,7 @@ Python node) in a built ROS workspace.
 | `mission` | `autocross` | Mission selection |
 | `auto_go` | `true` | Start after the READY hold without an explicit go command |
 | `ready_hold_sec` | `5.0` | Time to hold READY |
-| `status_hz` | `10.0` | Status update rate. The C++ node refuses zero or less, infinity, NaN and rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds (the Python node dies dividing by zero) |
+| `status_hz` | `10.0` | Status update rate. The C++ node refuses zero or less, infinity, NaN, rates below about 1.1e-10 Hz, whose period overflows int64 nanoseconds, and rates above 1 kHz (100 times the default), whose timer would fire back to back (the Python node dies dividing by zero) |
 | `require_safety_heartbeat` | `false` | Also wait for `/lhr/safety/heartbeat` before READY |
 | `safety_settle_s` | `2.0` | How long the heartbeat must arrive without a gap |
 

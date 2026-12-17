@@ -152,7 +152,9 @@ row now needs both: one completed lap and no trip.
 
 Every run also records the planner's cone input, the centerline and the FMU
 pose lag, like the [gate runner](../gate/README.md), so a stall in the
-perception chain shows in the bag.
+perception chain shows in the bag. It records the moving car the same way
+too (`/lhr/vehicle/scene`, `/lhr/vehicle/joint_states`, `/tf`, with the
+scene's QoS pinned), so a trip replays in Foxglove as the car doing it.
 
 Output goes to `~/lhr-test-data/<date>-fault-injection/`: `bags/` (one bag
 plus launch arguments, launch log and recorder log per run), `worlds/` (generated seeds),

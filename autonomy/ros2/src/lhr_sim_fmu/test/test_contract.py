@@ -13,6 +13,7 @@ from lhr_sim_fmu.plant import (
     interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
+from lhr_vehicle.articulation import JOINTS, TRAVEL
 import numpy as np
 import pytest
 import rclpy
@@ -227,6 +228,8 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
             self.time, self.provenance = 0., {}
             self.steering = 0.
             self.sensors = SensorState((1., 2., 3.), (4., 5., 6.), (7., 8., 9., 10.))
+            # An artifact from before #454: VehicleFMI's roll, none of the wrapper's.
+            self.visual = {'roll': .02}
 
         def step(self, dt, *args):
             self.time += dt
@@ -242,11 +245,12 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         '-p', 'publish_sensors:=true', '-p', 'wheel_scale_error:=1.1',
         '-p', 'wheel_speed_noise_std:=0.0'])
     node = SimFmu()
-    odom, steering, imu, wheels = [], [], [], []
+    odom, steering, imu, wheels, joints = [], [], [], [], []
     node._odom_pub = SimpleNamespace(publish=odom.append)
     node._steering_pub = SimpleNamespace(publish=steering.append)
     node._imu_pub = SimpleNamespace(publish=imu.append)
     node._wheel_pub = SimpleNamespace(publish=wheels.append)
+    node._joint_pub = SimpleNamespace(publish=joints.append)
     try:
         assert node._timer.is_canceled()
         for ns in (0, 1000000000, 1001000000, 1061000000, 1061000000):
@@ -254,6 +258,16 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         assert node._plant.time == pytest.approx(.06)
         expected = [1000000000, 1020000000, 1040000000, 1060000000]
         assert [Time.from_msg(m.header.stamp).nanoseconds for m in odom] == expected
+        # The viewer's joints go out with every odometry stamp, the start included.
+        assert [Time.from_msg(m.header.stamp).nanoseconds for m in joints] == expected
+        # This plant has no spring lengths, so travel is left for the viewer.
+        assert all(list(m.name) == [n for n in JOINTS if n not in TRAVEL] for m in joints)
+        last = dict(zip(joints[-1].name, joints[-1].position))
+        assert last['body_roll'] == .02
+        assert last['steer_fl'] == last['steer_fr'] == pytest.approx(.03)
+        # Spin integrates the raw hub speeds, before the published noise and scale.
+        assert last['spin_fl'] == pytest.approx(7. * .06)
+        assert last['body_pitch'] == last['body_heave'] == 0.
         for messages in (steering, imu, wheels):
             assert [Time.from_msg(m.header.stamp).nanoseconds for m in messages] == expected[1:]
         # The IMU reads at the chassis mount; the wheel speeds are body speeds.
@@ -269,6 +283,61 @@ def test_external_clock_steps_only_accepted_intervals(monkeypatch):
         assert node._clock_pub is None
         with pytest.raises(RuntimeError, match='clock reset'):
             node._clock_cb(Clock(clock=Time(nanoseconds=500000000).to_msg()))
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('visual, enabled, moves', [
+    ({'roll': .02, 'pitch': .03, 'heave': .004}, True, True),   # rebuilt for #458
+    ({'roll': .02, 'pitch': .03, 'heave': .004}, False, False),  # body_motion:=false
+    ({'roll': .02}, True, False),                                # the 11/29 artifact
+])
+def test_the_body_pose_goes_out_with_every_odometry_stamp(monkeypatch, visual, enabled, moves):
+    """Gazebo's rig and the caster ride the body, or stay planar on an older FMU (#460)."""
+    from rosgraph_msgs.msg import Clock
+    from rclpy.time import Time
+
+    class Plant:
+        def __init__(self, *args, **kwargs):
+            self.time, self.provenance, self.steering = 0., {}, 0.
+            self.sensors = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
+            self.visual = dict(visual)
+
+        def step(self, dt, *args):
+            self.time += dt
+            if 'heave' in self.visual:
+                self.visual['heave'] += .001  # rises a millimetre a step
+            return (2. + self.time, -1., .5, 1., 0., 0.)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', Plant)
+    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true',
+                     '-p', f'body_motion:={str(enabled).lower()}'])
+    node = SimFmu()
+    odom, body = [], []
+    node._odom_pub = SimpleNamespace(publish=odom.append)
+    node._body_pub = SimpleNamespace(publish=body.append)
+    try:
+        for ns in (1000000000, 1020000000, 1040000000):
+            node._clock_cb(Clock(clock=Time(nanoseconds=ns).to_msg()))
+        assert [m.header.stamp for m in body] == [m.header.stamp for m in odom]
+        assert all(m.header.frame_id == 'map' and m.child_frame_id == 'body' for m in body)
+        last, planar = body[-1].pose.pose, odom[-1].pose.pose
+        assert (last.position.x, last.position.y) != pytest.approx((0., 0.))
+        if not moves:
+            assert last == planar
+            return
+        # Roll and pitch as the FMU gives them; heave from the car at rest.
+        from lhr_sim_fmu.body_pose import body_pose
+        expected = body_pose(planar.position.x, planar.position.y, .5, .02, .03, .002,
+                             load_vehicle().wheel_radius_m)
+        q = last.orientation
+        assert (last.position.x, last.position.y, last.position.z) == pytest.approx(
+            expected.translation)
+        assert (q.x, q.y, q.z, q.w) == pytest.approx(expected.rotation)
     finally:
         node.destroy_node()
         rclpy.shutdown()
@@ -314,7 +383,7 @@ def test_modeled_imu_noise_is_seeded_and_uses_the_actual_sample_rate(monkeypatch
 
     zero = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
     monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
-        time=.02, provenance={}, sensors=zero, close=lambda: None))
+        time=.02, provenance={}, sensors=zero, steering=0., visual={}, close=lambda: None))
 
     def sample(seed, noise, count):
         args = ['--ros-args', '-p', 'publish_sensors:=true', '-p', 'update_hz:=50.0',
@@ -411,7 +480,8 @@ def test_wheel_noise_reaches_the_published_speeds_from_imu_seed(monkeypatch):
 
     turning = SensorState((0., 0., 9.81), (0., 0., .5), (24., 26., 23.9, 25.9))
     monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
-        time=.02, provenance={}, sensors=turning, close=lambda: None))
+        time=.02, provenance={}, sensors=turning, steering=0., visual={},
+        close=lambda: None))
 
     def speeds(*settings):
         args = ['--ros-args', '-p', 'publish_sensors:=true']
@@ -473,3 +543,55 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
         FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
     # 0.7747 m forward and 0.35 m up in base_link; the wheel center is 0.2045 m up.
     assert mounts == [pytest.approx((.7747, .35-.2045))]
+
+
+@pytest.mark.parametrize('pitch, speed, warned', [
+    (-.012, 0., True),     # 0.69 deg held at rest: the 12/8 stuck state
+    (-.012, 4.8, False),   # the same tilt while driving
+    (-.0008, 0., False),   # a healthy car at rest
+])
+def test_a_tilt_held_at_standstill_is_warned_once_and_counted_but_kept(
+        monkeypatch, pitch, speed, warned):
+    """The watch flags a stuck FMU for the gate; perception still sees the tilt."""
+    from rosgraph_msgs.msg import Clock
+    from rclpy.time import Time
+
+    class Plant:
+        def __init__(self, *args, **kwargs):
+            self.time, self.provenance, self.steering = 0., {}, 0.
+            self.sensors = SensorState((0., 0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
+            self.visual = {'roll': 0., 'pitch': pitch, 'heave': 0.}
+
+        def step(self, dt, *args):
+            self.time += dt
+            return (self.time * speed, 0., 0., speed, 0., 0.)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', Plant)
+    rclpy.init(args=['--ros-args', '-p', 'external_clock:=true', '-p', 'use_sim_time:=true'])
+    node = SimFmu()
+    records, body, warnings = [], [], []
+    node._stuck_tilt_pub = SimpleNamespace(publish=records.append)
+    node._body_pub = SimpleNamespace(publish=body.append)
+    logger = node.get_logger()
+    monkeypatch.setattr(type(logger), 'warning', lambda self, message, **k: warnings.append(
+        message))
+    try:
+        # Six seconds of 20 ms steps, three times the hold.
+        for k in range(301):
+            node._clock_cb(Clock(clock=Time(nanoseconds=1_000_000_000 + k * 20_000_000).to_msg()))
+        stuck = [m for m in warnings if 'Body tilt held' in m]
+        assert len(stuck) == int(warned)
+        last = json.loads(records[-1].data) if records else {'episodes': 0}
+        assert last['episodes'] == int(warned)
+        if warned:
+            assert last['worst_deg'] == pytest.approx(math.degrees(.012), abs=1e-3)
+            assert 'pitch -0.69 deg' in stuck[0]
+        # Never corrected: the body pose the sensors ride keeps the FMU's pitch.
+        q = body[-1].pose.pose.orientation
+        assert 2. * math.asin(q.y) == pytest.approx(pitch, abs=1e-9)
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

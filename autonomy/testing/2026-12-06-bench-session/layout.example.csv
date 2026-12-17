@@ -1,0 +1,9 @@
+id,x,y,colour
+b1,3.0,1.5,blue
+y1,3.0,-1.5,yellow
+b2,5.0,1.5,blue
+y2,5.0,-1.5,yellow
+b3,8.0,1.5,blue
+y3,8.0,-1.5,yellow
+o1,10.0,1.5,orange
+o2,10.0,-1.5,orange

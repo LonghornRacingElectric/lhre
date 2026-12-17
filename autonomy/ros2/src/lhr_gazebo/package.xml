@@ -25,6 +25,7 @@
   <exec_depend>ros2launch</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>lhr_track_builder</exec_depend>
+  <exec_depend>lhr_skidpad_planner</exec_depend>
   <exec_depend>lhr_control</exec_depend>
   <exec_depend>lhr_metrics</exec_depend>
   <exec_depend>lhr_mission_manager</exec_depend>
@@ -35,6 +36,9 @@
   <exec_depend>lhr_lidar_cone_detector</exec_depend>
   <exec_depend>lhr_lidar_sim</exec_depend>
   <exec_depend>foxglove_bridge</exec_depend>
+  <!-- foxglove:=true republishes the camera images compressed. -->
+  <exec_depend>image_transport</exec_depend>
+  <exec_depend>compressed_image_transport</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
   <exec_depend>lhr_safety</exec_depend>
@@ -44,6 +48,8 @@
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <!-- The live sensor bench's measure.py reads bags (test_bench_measure.py). -->
+  <test_depend>rosbag2_py</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

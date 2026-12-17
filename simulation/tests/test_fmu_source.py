@@ -18,6 +18,21 @@ def test_orion_exports_wheel_rates_from_the_public_hub_flanges():
         assert f'wheelSpeed{corner} = der(chassis.wheelHub_{hub}.flange.phi);' in model
 
 
+def test_orion_exports_body_pitch_heave_wheel_spin_and_spring_lengths():
+    model = model_text('FixtureVehicle', .5)
+    assert '  output Real pitch(unit="rad");' in model
+    assert '  output Real heave(unit="m");' in model
+    assert 'pitch = -Modelica.Math.asin(forwardAxis[3]);' in model
+    assert 'heave = rearPosition[3] - rearReferenceZ;' in model
+    corners = zip(('FL', 'FR', 'RL', 'RR'),
+                  ('frontLeft', 'frontRight', 'rearLeft', 'rearRight'), strict=True)
+    for hub, (corner, side) in enumerate(corners, start=1):
+        assert f'  output Real wheelSpinAngle{corner}(unit="rad");' in model
+        assert f'wheelSpinAngle{corner} = chassis.wheelHub_{hub}.flange.phi;' in model
+        assert f'  output Real springLength{corner}(unit="m");' in model
+        assert f'springLength{corner} = chassis.{side}SpringLength;' in model
+
+
 def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():
     """Gravity is subtracted, so a car at rest reads +9.81 m/s² up; the lever arm is rigid."""
     model = ' '.join(model_text('FixtureVehicle', .5).split())

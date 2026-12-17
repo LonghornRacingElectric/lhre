@@ -48,7 +48,11 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              imu_noise='true', imu_seed='23', gyro_bias='-0.03',
                                              wheel_scale_error='1.1',
                                              wheel_speed_noise_std='1',
-                                             imu_startup_bias='false')
+                                             imu_startup_bias='false',
+                                             fmu_body_motion='false',
+                                             fmu_stuck_tilt_deg='1',
+                                             fmu_stuck_tilt_speed_mps='0.2',
+                                             fmu_stuck_tilt_hold_s='3')
     actions = module._launch_setup(context)
     from launch.utilities import perform_substitutions
     gazebo = next(a for a in actions if type(a) is ExecuteProcess)
@@ -82,6 +86,12 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert plant['ebs_heartbeat_timeout_s'] == (1. if override else .25)
     assert type(plant['ebs_heartbeat_timeout_s']) is float
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
+    # The rig rides the body unless asked not to (#460), as the node's own bool.
+    assert plant['body_motion'] is (not override)
+    # The stuck-tilt watch's limits, whole numbers too, as the node's doubles.
+    watch = ('stuck_tilt_deg', 'stuck_tilt_speed_mps', 'stuck_tilt_hold_s')
+    assert tuple(plant[name] for name in watch) == ((1., .2, 3.) if override else (.25, .1, 2.))
+    assert all(type(plant[name]) is float for name in watch)
     # Start the real ROS node with an injected plant to verify declared types;
     # this is interface testing, never a substitute physics acceptance run.
     from types import SimpleNamespace
@@ -98,8 +108,13 @@ def test_fmu_launch_owns_truth_and_sensor_model(
         for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
                      'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
-                     'imu_startup_bias'):
+                     'imu_startup_bias', 'body_motion', 'stuck_tilt_deg',
+                     'stuck_tilt_speed_mps', 'stuck_tilt_hold_s'):
             assert node.get_parameter(name).value == plant[name]
+        assert node._body_motion is plant['body_motion']
+        watch = node._stuck_tilt
+        assert (watch.tilt_deg, watch.speed_mps, watch.hold_s) == (
+            plant['stuck_tilt_deg'], plant['stuck_tilt_speed_mps'], plant['stuck_tilt_hold_s'])
         assert node._loop.heartbeat_timeout_s == plant['ebs_heartbeat_timeout_s']
         assert node._sensor_model.wheel_std == plant['wheel_speed_noise_std']
         if override and estimator == 'ekf':
@@ -110,6 +125,12 @@ def test_fmu_launch_owns_truth_and_sensor_model(
         assert node._timer.is_canceled()
         publishers = dict(node.get_publisher_names_and_types_by_node('sim_fmu', '/'))
         assert publishers['/lhr/vehicle/steering_measured'] == ['sensor_msgs/msg/JointState']
+        # The viewer's joints, in both estimator modes, on their own topic (#454).
+        assert publishers['/lhr/vehicle/joint_states'] == ['sensor_msgs/msg/JointState']
+        # The body pose Gazebo's rig and the caster ride on (#460), also never TF.
+        assert publishers['/lhr/sim/body_pose'] == ['nav_msgs/msg/Odometry']
+        # The gate's stuck-tilt count, latched from startup.
+        assert publishers['/lhr/sim/stuck_tilt'] == ['std_msgs/msg/String']
         assert publishers.get('/lhr/imu/data') == (
             ['sensor_msgs/msg/Imu'] if estimator == 'ekf' else None)
         assert publishers.get('/lhr/sensor/wheel_speeds') == (
@@ -132,13 +153,14 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     pose_node = FmuPose()
     try:
         for name in ('lockstep', 'step_sec', 'physics_step_sec', 'request_timeout_sec',
-                     'startup_timeout_sec', 'step_timeout_sec', 'lidar_topic'):
+                     'startup_timeout_sec', 'step_timeout_sec', 'lidar_topic', 'truth_topic'):
             assert pose_node.get_parameter(name).value == pose[name]
     finally:
         pose_node.destroy_node()
         rclpy.shutdown()
-    assert pose['truth_topic'] == ('/lhr/vehicle/odom_truth' if estimator == 'ekf'
-                                   else '/lhr/vehicle/odom')
+    # The rig follows the plant's body pose in every estimator mode, never the
+    # driving odometry.
+    assert pose['truth_topic'] == '/lhr/sim/body_pose'
     metrics = evaluate_parameters(context, nodes['metrics_node']._Node__parameters)[0]
     assert metrics['plant'] == 'fmu' and metrics['fmu_pedal_gain'] == plant['pedal_gain']
     assert metrics['imu_noise'] is (override and estimator == 'ekf')
@@ -271,14 +293,15 @@ def test_fmu_fault_routing_preserves_truth_and_rendered_sensor_stream(
         }[fault]
         assert remaps(producer)[kind.dst] == kind.src
     pose = evaluate_parameters(context, nodes['fmu_pose']._Node__parameters)[0]
-    assert pose['truth_topic'] == truth
+    # The rig and the caster render the plant's body pose, which no fault reroutes.
+    assert pose['truth_topic'] == '/lhr/sim/body_pose'
     cloud = '/lhr/lidar/gazebo_points' if lidar_source == 'mid360' else '/lhr/lidar/points'
     if fault == 'lidar_drop' and lidar_source == 'gazebo':
         cloud = kind.src
     assert pose['lidar_topic'] == cloud
     assert remaps('ros_gz_bridge').get('/lhr/lidar/points', '/lhr/lidar/points') == cloud
     if lidar_source == 'mid360':
-        assert remaps('lidar_sim')['/lhr/vehicle/odom'] == truth
+        assert remaps('lidar_sim')['/lhr/vehicle/odom'] == '/lhr/sim/body_pose'
     for action in actions:
         if isinstance(action, RegisterEventHandler):
             from launch.event_handlers import OnShutdown

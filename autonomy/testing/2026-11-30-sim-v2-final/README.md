@@ -1,3 +1,14 @@
+---
+campaign:
+  question: >-
+    Does the stack pass the official Sim v2 acceptance on the final main?
+  status: >-
+    Pass, with one documented harness rerun. Gate 35/35 with pose lag at most
+    38 ms. Faults 70/71 official; the miss was the fault tool's speed gate
+    (`controller_pause_v3_r2`, `no_fault`), and its shard passed 2/2 rerun at
+    `AT_SPEED=0.92`
+  data: On hil, red-mesa and WSL, upload pending
+---
 # Sim v2 gate, final, 2026-11-30
 
 Does the autonomy stack pass the official

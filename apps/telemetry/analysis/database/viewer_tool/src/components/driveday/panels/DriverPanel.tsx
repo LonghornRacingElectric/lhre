@@ -33,6 +33,7 @@ function PedalGraph({ best, compare }: { best: Lap | null; compare: boolean }) {
       <span className="driver-pedal-value brake"><small title="Front brake pressure as a percentage of the session peak">Brake</small><b>{brake.toFixed(0)}<small>%</small></b>{matched && <em>Best {matched.brake.toFixed(0)}%</em>}</span>
     </div>
     <div className="driver-plot">
+      <div className="driver-y-title" aria-hidden="true">Pedal position (%)</div>
       <div className="driver-y-axis" aria-hidden="true"><span>100%</span><span>50</span><span>0</span></div>
       <svg className="driver-pedal-svg" viewBox={`0 0 ${PEDAL_WIDTH} ${PEDAL_HEIGHT}`} preserveAspectRatio="none"
         role="slider" tabIndex={0} aria-label="Throttle and brake by lap distance; drag to scrub video and telemetry"
@@ -49,6 +50,7 @@ function PedalGraph({ best, compare }: { best: Lap | null; compare: boolean }) {
         <path className="driver-trace throttle" d={paths.throttle} /><path className="driver-trace brake" d={paths.brake} />
         <line className="driver-cursor" x1={x} x2={x} y1={0} y2={PEDAL_HEIGHT} />
       </svg>
+      <div className="driver-x-title" aria-hidden="true">Lap distance (m)</div>
       <div className="driver-x-axis" aria-hidden="true"><span>0 m</span><span>{Math.round(p.RL / 2)} m</span><span>{Math.round(p.RL)} m</span></div>
     </div>
   </>;

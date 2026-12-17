@@ -7,15 +7,19 @@ target reference and the build/load distinction are in
 
 ## Running the server
 
-Copy the repository-root `.env.example` to `.env` and replace its local-only
-credentials. Docker, Docker Compose v2, and Bazel are required.
-For an existing `.env`, merge missing gateway settings instead of replacing
-credentials. Follow the [Grafana and API setup guide](stack/kafka/grafana/README.md)
-to generate the shared token and select local or production Grafana URLs.
+Docker, Docker Compose v2, and Bazel are required. `server_devtool.sh up` and
+`build` create the repository-root `.env` from `.env.example` when it does not
+exist. They also add each key that `.env.example` has and `.env` does not, with
+its local value. They never change a value that is already set. On the
+production server (`TELEMETRY_STORAGE_ROOT` set), they never copy the template.
+They only warn about a missing `.env` or missing keys. Replace the local-only credentials before a shared deployment. Follow the
+[Grafana and API setup guide](stack/kafka/grafana/README.md) to generate the
+shared token and select local or production Grafana URLs.
+
+To run the viewer against a local Artemis stack, follow
+[Run Artemis on your computer](analysis/database/viewer_tool/README.md#run-artemis-on-your-computer).
 
 ```bash
-cp .env.example .env
-
 # Build and load every core image, then start the core detached.
 bazel run //apps/telemetry:core_up
 
@@ -26,7 +30,9 @@ cd apps/telemetry/stack
 ./server_devtool.sh logs
 ```
 
-`server_devtool.sh up` deliberately does not rebuild. Use `build <component>`
+`server_devtool.sh up` deliberately does not rebuild, so it fails on a computer
+that has never built the images. Use `build` the first time. If a component
+fails, `up` and `build` exit with a nonzero status. Use `build <component>`
 to rebuild one image or `enable <processor>` to build and start an optional
 processor. Closing logs does not stop the detached containers; use
 `server_devtool.sh stop` when the stack should come down. Data volumes are
@@ -53,7 +59,7 @@ the `db` container's `localhost:5432`):
 ```bash
 cd apps/telemetry/stack
 ./server_devtool.sh enable logsync
-curl localhost:8090/health
+curl localhost:8095/health
 ```
 
 The viewer proxies it at `/log-sync`. See `stack/logsync/README.md` for deploy
@@ -121,5 +127,6 @@ and integration targets run on Linux and macOS and are intentionally
 incompatible with native Windows.
 
 Docker-backed targets are manual/local and are exercised by the
-`Telemetry` job in `ci.yml`. The Bazel jobs stay
+`Telemetry`, `Telemetry stack tests` and
+`Telemetry stack tests (routing and recovery)` jobs in `ci.yml`. The Bazel jobs stay
 service-free.

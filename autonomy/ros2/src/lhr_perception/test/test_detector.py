@@ -7,6 +7,7 @@ from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
 import rclpy
+from rclpy.parameter import Parameter
 from scipy.spatial.transform import Rotation
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
@@ -192,3 +193,54 @@ def test_nonfinite_returns_do_not_poison_clustering(detector):
     detector._process()
     assert len(detector._cone_map) == 1
     assert np.isfinite(detector._cone_map).all()
+
+
+def test_orions_nose_and_front_wing_are_part_of_the_car(detector):
+    # A Mid-360 that sees its own car (lhr_lidar_sim's self-occlusion): returns
+    # on the nose and the front wing tips, 2.1 to 2.55 m ahead of base_link
+    # in the CAD, must not become cones. A cone farther out still must.
+    mount = mount_transform()
+    detector._tf_buffer.set_transform(mount, 'test')
+    detector._odom_cb(odometry())
+    car = [[2.50, 0.0, 0.30], [2.20, 0.0, 0.40], [2.15, 0.67, 0.20], [2.15, -0.67, 0.20]]
+    cone = [[5.0, 1.8, 0.25]]
+    detector._cloud_cb(cloud_in_sensor(car + cone, mount))
+    detector._process()
+    assert len(detector._cone_map) == 1
+    expected = Rotation.from_euler('z', 0.7).apply([5.0, 1.8, 0.25])[:2] + [3., -2.]
+    assert detector._cone_map[0][:2] == pytest.approx(expected, abs=1e-5)
+
+
+def test_last_scan_holds_the_scans_detections_before_the_map_merges_them(detector):
+    # evaluate_recordings scores these, so the map's running average must not
+    # stand in for what one scan saw.
+    mount = mount_transform(angles=(0., 0., 0.))
+    detector._tf_buffer.set_transform_static(mount, 'test')
+    assert detector.last_scan is None
+    for stamp_ns, x in ((10 * 10**9, 7.0), (10 * 10**9 + 100_000_000, 7.2)):
+        pose = odometry(x=0., y=0., yaw=0.)
+        set_stamp(pose.header, stamp_ns)
+        detector._odom_cb(pose)
+        cloud = cloud_in_sensor([[x, 2., .25]], mount)
+        set_stamp(cloud.header, stamp_ns)
+        detector._cloud_cb(cloud)
+        detector._process()
+        assert detector.last_scan.stamp_ns == stamp_ns
+    # The 0.5 s stack holds both scans' returns: one cluster at their mean,
+    # 7.1 m. The map averages that with the first scan's 7.0 m.
+    assert np.array(detector.last_scan.positions) == pytest.approx(
+        np.array([[7.1, 2.]]), abs=1e-5)
+    assert len(detector._cone_map) == 1
+    assert detector._cone_map[0][:2] == pytest.approx([7.05, 2.], abs=1e-5)
+
+
+def test_parameter_overrides_reach_the_detector():
+    rclpy.init()
+    node = LidarConeDetector(parameter_overrides=[
+        Parameter('min_cluster_points', value=4), Parameter('stack_window_sec', value=0.)])
+    try:
+        assert node._min_cluster_pts == 4
+        assert node._stack_window == 0.
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()

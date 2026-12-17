@@ -3,13 +3,56 @@ that should have caught something, so each skip here is deliberate."""
 
 import contextlib
 import io
+import pathlib
+import re
 import unittest
 from unittest import mock
 
-from tools.ci import changes
+from tools.ci import changes, tested_tree
+
+try:
+    from runfiles import Runfiles
+except ImportError:  # python3 -m unittest from the repo root, without Bazel
+    Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
 ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "bevo", "docs", "telemetry", "viewer"}
+# Triggers whose Changes run passes --everything, so they skip no job.
+EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
+
+
+def ci_yml():
+    """ci.yml as text (no YAML parser in this Bazel env)."""
+    if Runfiles is None:
+        path = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    else:
+        path = Runfiles.Create().Rlocation("_main/.github/workflows/ci.yml")
+    return pathlib.Path(path).read_text(encoding="utf-8")
+
+
+def jobs(text):
+    """Each job's id and block of ci.yml, as text."""
+    body = text[re.search(r"^jobs:\n", text, re.MULTILINE).end() :]
+    return dict(re.findall(r"^  ([A-Za-z0-9_-]+):[ \t]*\n(.*?)(?=^  \S|\Z)", body, re.MULTILINE | re.DOTALL))
+
+
+def needs(block):
+    """The job ids in a block's `needs:` line."""
+    line = re.search(r"^    needs: (.+)$", block, re.MULTILINE).group(1)
+    return {n.strip() for n in line.strip("[]").split(",")}
+
+
+def colcon_tests(block):
+    """Each `colcon test` in a block: its `--packages-*` options, and the ctest
+    label it runs alone (`-L`) or leaves out (`-LE`), as sets."""
+    joined = re.sub(r"\\\n\s*", " ", block)
+    return [
+        {
+            flag: set(values.split())
+            for flag, values in re.findall(r"(--packages-[a-z-]+|(?<= )-LE?)((?: [^-\s]\S*)*)", line)
+        }
+        for line in re.findall(r"colcon test (.+)", joined)
+    ]
 
 
 def on(paths, event="pull_request", everything=False):
@@ -56,20 +99,62 @@ class ViewerOnlyTest(unittest.TestCase):
 
 class AreasTest(unittest.TestCase):
     def test_simulation_only_skips_bazel(self):
-        self.assertEqual(on(["simulation/tools/car.sh"]), {"sim", "car"})
+        self.assertEqual(on(["simulation/tools/car.py"]), {"sim", "car"})
 
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
 
+    def test_image_install_script_runs_the_autonomy_jobs(self):
+        # Every autonomy job runs it. The image's other files change no job
+        # until ci.yml's pin moves, and a change to ci.yml runs everything.
+        self.assertEqual(on(["tools/ci/autonomy_image/install_deps.sh"]), {"bazel", "autonomy"})
+        self.assertEqual(on(["tools/ci/autonomy_image/Dockerfile"]), {"bazel"})
+        self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
+
+    def test_bobsim_fetch_script_runs_every_job_that_fetches_bobsim(self):
+        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "autonomy"})
+
     def test_vehicle_runs_sim_car_and_autonomy(self):
         self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
+
+    def test_autonomy_vehicle_file_runs_no_bobsim_job(self):
+        # Only autonomy reads it. A file with a longer name still runs both.
+        self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "autonomy"})
+        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "autonomy"})
+
+    def test_vehicle_loader_runs_no_bobsim_job(self):
+        # Only autonomy builds the shared loader. A loader/ elsewhere runs both.
+        self.assertEqual(on(["vehicle/loader/cpp/src/vehicle.cpp"]), {"bazel", "autonomy"})
+        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "autonomy"})
 
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})
 
+    def test_docs_hook_runs_docs(self):
+        # The hook and its tests run only in the Docs job (tools/docs/README.md).
+        self.assertIn("docs", on(["tools/docs/nav_hook.py"]))
+
     def test_mkdocs_nav_runs_docs_only(self):
         # No Bazel target reads it; a nav line alone ran both Bazel legs (#365).
         self.assertEqual(on(["mkdocs.yml"]), {"docs"})
+
+    def test_root_docs_page_runs_docs_only(self):
+        # No Bazel target reads the root docs/; an ADR alone ran both Bazel legs.
+        for path in ("docs/architecture/040-gpl-beamng-folder.md", "docs/testing.md", "docs/img/flow.png"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path]), {"docs"})
+
+    def test_simulation_pr_with_an_adr_skips_bazel(self):
+        paths = ["simulation/beamng/generator/build.py", "docs/architecture/040-gpl-beamng-folder.md", "mkdocs.yml"]
+        self.assertEqual(on(paths), {"sim", "docs"})
+
+    def test_build_file_under_root_docs_still_runs_bazel(self):
+        for path in ("docs/BUILD.bazel", "docs/tools/BUILD", "docs/defs.bzl"):
+            with self.subTest(path=path):
+                self.assertIn("bazel", on([path]))
+
+    def test_docs_folder_below_root_still_runs_bazel(self):
+        self.assertIn("bazel", on(["apps/BEVO/docs/notes.md"]))
 
     def test_new_autonomy_page_skips_bazel(self):
         paths = ["autonomy/testing/2026-12-02-x/README.md", "mkdocs.yml"]
@@ -117,6 +202,271 @@ class EventTest(unittest.TestCase):
     def test_empty_list_runs_everything(self):
         self.assertEqual(on(["", ""]), ALL_AREAS)
 
+    def test_merge_queue_skips_like_a_pull_request(self):
+        # The Changes job lists the files between the merge group and its
+        # parent commit. An area outside that list is the same as in the
+        # parent, and the parent (main or the entry ahead) has its own run.
+        for path in ("autonomy/ros2/src/x.py", VIEWER + "src/app/page.tsx", "mkdocs.yml", "vehicle/vehicle.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(on([path], event="merge_group"), on([path]))
+        self.assertEqual(on(["autonomy/ros2/src/x.py"], event="merge_group"), {"autonomy"})
+
+    def test_unlisted_event_runs_everything_even_with_a_list(self):
+        # A new trigger skips nothing until PATH_GATED_EVENTS names it.
+        for event in ("workflow_dispatch", "pull_request_target", "merge_queue"):
+            with self.subTest(event=event):
+                self.assertEqual(on(["autonomy/ros2/src/x.py"], event=event), ALL_AREAS)
+
+    def test_already_tested_queue_run_skips_every_area(self):
+        # tested_tree.py found a passed PR run of this exact tree.
+        for paths, everything in ((["autonomy/ros2/src/x.py"], False), (["vehicle/vehicle.yml"], True), ([], False)):
+            with self.subTest(paths=paths, everything=everything):
+                areas = changes.classify(paths, "merge_group", everything, already_tested=True)
+                self.assertEqual(set(areas), ALL_AREAS)
+                self.assertFalse(any(areas.values()))
+
+    def test_already_tested_is_only_for_queue_runs(self):
+        # A PR or push run is the run that a queue run reuses, so it never
+        # skips on this flag.
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                changes.classify(["autonomy/ros2/src/x.py"], event, already_tested=True)
+
+    def test_schedule_with_a_list_still_leaves_four_post_out(self):
+        self.assertEqual(on(["autonomy/ros2/src/x.py"], event="schedule"), ALL_AREAS - {"car"})
+
+
+class WorkflowTest(unittest.TestCase):
+    """How ci.yml's triggers and its Changes job match PATH_GATED_EVENTS."""
+
+    def setUp(self):
+        text = ci_yml()
+        triggers = re.search(r"^on:\n(.*?)^\S", text, re.MULTILINE | re.DOTALL).group(1)
+        self.triggers = set(re.findall(r"^  ([a-z_]+):", triggers, re.MULTILINE))
+        case = re.search(r'case "\$EVENT" in\n(.*?)\n\s*esac', text, re.DOTALL).group(1)
+        self.listed = {e for branch in re.findall(r"^\s*([a-z_|]+)\)", case, re.MULTILINE) for e in branch.split("|")}
+
+    def test_merge_queue_trigger_is_on(self):
+        # Without it the required check never reports in the queue, and the
+        # queue drops every PR at its timeout.
+        self.assertIn("merge_group", self.triggers)
+
+    def test_every_trigger_is_path_gated_or_runs_everything(self):
+        # A new trigger needs a decision: list its files or run everything.
+        self.assertEqual(self.triggers - changes.PATH_GATED_EVENTS - EVERYTHING_EVENTS, set())
+
+    def test_changes_lists_files_for_exactly_the_path_gated_events(self):
+        self.assertEqual(self.listed, changes.PATH_GATED_EVENTS)
+
+
+class TestedTreeWorkflowTest(unittest.TestCase):
+    """How ci.yml records PR trees and reuses them in the queue."""
+
+    def setUp(self):
+        self.changes = jobs(ci_yml())["changes"]
+
+    def step(self, name):
+        match = re.search(rf"^      - name: {re.escape(name)}\n(.*?)(?=^      - |\Z)", self.changes, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(match, name)
+        return match.group(1)
+
+    def test_only_pr_runs_record_their_tree(self):
+        record = self.step("Record the tree that this PR run tests")
+        self.assertIn("if: github.event_name == 'pull_request'", record)
+        self.assertIn("name: tested-tree-${{ steps.tree.outputs.tree }}", record)
+        self.assertIn(f"name: {tested_tree.ARTIFACT_PREFIX}", record)
+
+    def test_only_queue_runs_look_for_a_tested_tree(self):
+        look = self.step("Look for a passed PR run of this exact tree")
+        self.assertIn("if: github.event_name == 'merge_group'", look)
+        self.assertIn("run: python3 tools/ci/tested_tree.py", look)
+
+    def test_shortcut_steps_cannot_fail_changes(self):
+        # A failed Changes job runs everything and fails All checks passed.
+        for name in ("Find the tree this run tests", "Record the tree that this PR run tests", "Look for a passed PR run of this exact tree"):
+            with self.subTest(name=name):
+                self.assertIn("continue-on-error: true", self.step(name))
+
+    def test_classifier_skips_only_on_the_lookup(self):
+        check = self.step("Find the areas this change touches")
+        self.assertIn("ALREADY_TESTED: ${{ steps.tested.outputs.already_tested }}", check)
+        self.assertIn('[ "$ALREADY_TESTED" != true ] || everything=(--already-tested)', check)
+
+    def test_changes_can_list_artifacts(self):
+        self.assertRegex(self.changes, r"permissions:\n(?:      .*\n)*?      actions: read\n")
+
+
+class JobsTest(unittest.TestCase):
+    """How ci.yml's jobs feed All checks passed."""
+
+    def setUp(self):
+        self.jobs = jobs(ci_yml())
+
+    def test_all_checks_needs_every_job(self):
+        # A job missing here can fail and still merge. all-checks also
+        # catches this at run time, but only after a full run.
+        self.assertEqual(needs(self.jobs["all-checks"]), set(self.jobs) - {"all-checks"})
+
+    def test_publish_waits_for_every_check(self):
+        self.assertEqual(needs(self.jobs["publish"]), set(self.jobs) - {"publish", "all-checks"})
+
+    def test_split_out_jobs_run_exactly_when_the_autonomy_job_runs(self):
+        # The sanitizers, lhr_sim_bobsim's tests and clang-tidy moved out of
+        # the autonomy job. A different gate would skip them on a change that
+        # runs it.
+        autonomy = self.jobs["autonomy"]
+        gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
+        for name in ("autonomy-sanitizers", "autonomy-bobsim", "autonomy-clang-tidy"):
+            with self.subTest(name):
+                split = self.jobs[name]
+                self.assertEqual(needs(split), {"changes"})
+                self.assertEqual(gate.search(split).group(1), gate.search(autonomy).group(1))
+                self.assertIn("needs.changes.outputs.autonomy != 'false'", gate.search(split).group(1))
+
+    def test_telemetry_stack_tests_run_exactly_when_telemetry_runs(self):
+        # The Docker tests moved out of the Telemetry job so the two run side
+        # by side. A different gate would skip them on a change that runs
+        # Telemetry. Branch rules and people read the job name "Telemetry",
+        # so it stays.
+        gate = re.compile(r"^    if: (.+)$", re.MULTILINE)
+        telemetry = self.jobs["telemetry"]
+        self.assertIn("    name: Telemetry\n", telemetry)
+        self.assertIn("    name: Telemetry stack tests\n", self.jobs["telemetry-stack"])
+        for name in ("telemetry-stack", "telemetry-stack-routing"):
+            with self.subTest(name):
+                stack = self.jobs[name]
+                self.assertEqual(needs(stack), {"changes"})
+                self.assertEqual(gate.search(stack).group(1), gate.search(telemetry).group(1))
+                self.assertIn("needs.changes.outputs.telemetry != 'false'", gate.search(stack).group(1))
+
+    def test_each_telemetry_docker_test_runs_in_one_job(self):
+        # One job ran each of these in series. Now three jobs share them. A
+        # test left in two jobs runs twice, and a test left in none does not
+        # run. The query gateway script runs alone, so its two tests share
+        # one image load.
+        tests = (
+            "run_query_gateway_test.sh",
+            "decode_router_integration_test",
+            "kafka_integration_test",
+            "docker_updater_test",
+        )
+        docker_jobs = ("telemetry", "telemetry-stack", "telemetry-stack-routing")
+        for test in tests:
+            with self.subTest(test):
+                self.assertNotIn(test, self.jobs["telemetry"])
+                self.assertEqual(sum(self.jobs[name].count(test) for name in docker_jobs), 1)
+        self.assertIn("run_query_gateway_test.sh --all\n", self.jobs["telemetry-stack"])
+        for test in tests[1:]:
+            self.assertIn(test, self.jobs["telemetry-stack-routing"])
+
+    def test_telemetry_jobs_have_a_timeout(self):
+        # A Docker Compose step that hangs holds a runner for GitHub's default
+        # 360 min without a timeout.
+        for name in ("telemetry", "telemetry-stack", "telemetry-stack-routing"):
+            with self.subTest(name):
+                self.assertRegex(self.jobs[name], r"(?m)^    timeout-minutes: \d+$")
+
+    def test_first_fetch_of_each_job_runs_again_after_a_fetch_error(self):
+        # The first Bazel command in a job fetches the external repositories.
+        # A network error there is not the change, so retry_fetch.sh runs it
+        # again once. See tools/ci/README.md.
+        steps = {
+            "bazel": "- name: Build everything\n",
+            "telemetry": "- name: Build all telemetry images\n",
+            "telemetry-stack": "- name: Exercise native BEVO firmware",
+            "telemetry-stack-routing": "- name: Exercise schema routing",
+        }
+        for job, step in steps.items():
+            with self.subTest(job):
+                body = self.jobs[job].split(step, 1)[1].split("- name:", 1)[0]
+                self.assertIn("bash tools/ci/retry_fetch.sh", body)
+
+    def test_windows_bazel_cache_holds_the_output_root_on_d(self):
+        # The cache step must save and restore the directory that Bazel
+        # really uses, or every run starts cold. It is on D:, because
+        # unpacking it onto C: took 4 to 5 min of each Windows run.
+        bazel = self.jobs["bazel"]
+        root = re.search(r'echo "startup --output_user_root=(\S+)"', bazel).group(1)
+        cache = re.search(r'- name: Cache Bazel\n.*?path: "([^"]+)"', bazel, re.DOTALL).group(1)
+        self.assertEqual(root, cache)
+        self.assertTrue(root.startswith("D:/"), root)
+        self.assertIn(f"tars {root};", bazel)
+
+    def test_lhr_sim_bobsim_is_tested_in_its_own_job(self):
+        (whole,) = colcon_tests(self.jobs["autonomy"])
+        self.assertEqual(whole["--packages-skip"], {"lhr_sim_bobsim"})
+        self.assertEqual(colcon_tests(self.jobs["autonomy-bobsim"]), [{"--packages-select": {"lhr_sim_bobsim"}}])
+
+    def test_clang_tidy_runs_in_its_own_job(self):
+        # ament_clang_tidy labels its test clang_tidy (lhr_cpp's lint_labels
+        # test checks it). The autonomy job leaves that label out, and the
+        # clang-tidy job runs it alone in the C++ packages, which it takes
+        # from sanitize.sh --list (//tools/ci/hil:hil_test checks).
+        self.assertEqual(
+            colcon_tests(self.jobs["autonomy"]),
+            [{"--packages-skip": {"lhr_sim_bobsim"}, "-LE": {"clang_tidy"}}],
+        )
+        self.assertEqual(
+            colcon_tests(self.jobs["autonomy-clang-tidy"]),
+            [{"--packages-select": {'"${packages[@]}"'}, "-L": {"clang_tidy"}}],
+        )
+
+    def test_each_autonomy_test_runs_in_exactly_one_job(self):
+        # The autonomy job tests the workspace less the packages it skips and
+        # less the labels it leaves out. Each other colcon test selects whole
+        # packages, or runs one label alone. Together they must take every
+        # skipped package and every left-out label once: none dropped, none
+        # run twice.
+        runs = {name: found for name, block in self.jobs.items() if (found := colcon_tests(block))}
+        (whole,) = runs.pop("autonomy")
+        self.assertLessEqual(set(whole), {"--packages-skip", "-LE"})
+        packages, labels = [], []
+        for name, found in runs.items():
+            for options in found:
+                if "-L" in options:
+                    self.assertEqual(set(options), {"--packages-select", "-L"}, name)
+                    labels.append(options["-L"])
+                else:
+                    self.assertEqual(set(options), {"--packages-select"}, name)
+                    packages.append(options["--packages-select"])
+        skipped = whole.get("--packages-skip", set())
+        self.assertEqual(set().union(*packages), skipped)
+        self.assertEqual(sum(map(len, packages)), len(skipped))
+        left_out = whole.get("-LE", set())
+        self.assertEqual(set().union(*labels), left_out)
+        self.assertEqual(sum(map(len, labels)), len(left_out))
+
+
+class BazelrcUserTest(unittest.TestCase):
+    """How ci.yml writes .bazelrc.user when a run has no BuildBuddy key.
+
+    Fork and Dependabot PRs get no secrets, so they take this path. A PR from
+    this repo does not, so only these tests catch a break in it before a
+    Dependabot PR goes red."""
+
+    def setUp(self):
+        self.text = ci_yml()
+        self.jobs = jobs(self.text)
+
+    def test_local_config_is_a_build_line(self):
+        # .bazelrc defines `local` only for build and test. `common
+        # --config=local` made `bazel query` and `bazel shutdown` fail with
+        # "Config value 'local' is not defined", so Bazel (Windows) and the
+        # firmware memory summary failed on every Dependabot PR.
+        lines = re.findall(r"^\s*echo \"(\S+) --config=local\"", self.text, re.MULTILINE)
+        self.assertTrue(lines)
+        self.assertEqual(set(lines), {"build"})
+
+    def test_local_linux_build_unblocks_the_sandbox(self):
+        # Without user namespaces, Bazel's Linux sandbox falls back to one that
+        # keeps the network, and //tools/hermetic:network_off_test fails.
+        configure = re.search(
+            r"- name: Configure Bazel\n.*?(?=\n      - )", self.jobs["bazel"], re.DOTALL
+        ).group(0)
+        no_key = configure[configure.index("else") :]
+        self.assertIn('"$RUNNER_OS" = Linux', no_key)
+        self.assertIn("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", no_key)
+
 
 class MainTest(unittest.TestCase):
     def run_main(self, stdin, *args):
@@ -135,6 +485,19 @@ class MainTest(unittest.TestCase):
     def test_everything_flag(self):
         lines = self.run_main("", "--event", "push", "--everything")
         self.assertEqual(sorted(lines), sorted(f"{a}=true" for a in ALL_AREAS))
+
+    def test_already_tested_flag(self):
+        lines = self.run_main("autonomy/ros2/src/x.py\n", "--event", "merge_group", "--already-tested")
+        self.assertEqual(sorted(lines), sorted(f"{a}=false" for a in ALL_AREAS))
+
+    def test_already_tested_flag_refuses_other_events(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_main("autonomy/ros2/src/x.py\n", "--event", "pull_request", "--already-tested")
+
+    def test_merge_group_prints_gated_lines(self):
+        lines = self.run_main("autonomy/ros2/src/x.py\n", "--event", "merge_group")
+        self.assertIn("autonomy=true", lines)
+        self.assertIn("bazel=false", lines)
 
 
 if __name__ == "__main__":

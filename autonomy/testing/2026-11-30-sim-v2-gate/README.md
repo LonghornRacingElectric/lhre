@@ -1,3 +1,13 @@
+---
+campaign:
+  question: >-
+    Does the stack pass the official Sim v2 acceptance?
+  status: >-
+    Not fully. Gate 35/35 on the scorer, but 3 runs exceed the 100 ms FMU pose
+    lag (a measurement artifact, fixed in #347). Faults 69/71 (70/71 rescored
+    with #343): `odom_nan_v8_r2` stopped mid-drive on a frozen cone map
+  data: On hil, red-mesa and WSL, upload pending
+---
 # Sim v2 gate, 2026-11-30
 
 Does the autonomy stack pass the official

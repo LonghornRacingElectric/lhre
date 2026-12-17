@@ -176,7 +176,7 @@ python3 src/lhr_gazebo/scripts/generate_world.py --style rules_autocross \
   --seed 1 --width 3 --output data/rules_autocross_seed1.sdf
 ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=rules_autocross \
   seed:=1 width_m:=3 world:="$(pwd)/data/rules_autocross_seed1.sdf" \
-  gui:=false rviz:=false perception:=lidar estimator:=ekf
+  gui:=false perception:=lidar estimator:=ekf
 ```
 
 Use the same width and spacing for world generation and launch. Gazebo's

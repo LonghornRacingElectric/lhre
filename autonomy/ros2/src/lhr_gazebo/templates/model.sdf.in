@@ -3,11 +3,11 @@
   <model name="fsae_vehicle">
     <!--
       GENERATED FILE — do not edit by hand.
-      Source: lhr_vehicle/config/vehicle.yaml rendered through
+      Source: vehicle/autonomy.yml and vehicle/vehicle.yml rendered through
       lhr_gazebo/templates/model.sdf.in by lhr_gazebo/scripts/generate_vehicle_model.py.
 
       Wheelbase: ${wheelbase} m   Track: ${track} m   Wheel radius: ${wheel_radius} m
-      Mass: ${chassis_mass} kg chassis + 4x ${wheel_mass} kg wheels
+      Mass: ${chassis_mass} kg chassis + 2x ${front_wheel_mass} kg front wheels + 2x ${rear_wheel_mass} kg rear wheels
       Reference point: rear axle center at ground level.
       Chassis link is ${chassis_x} m forward (half wheelbase), ${chassis_z} m up.
       Steering joints: ±${joint_steer_limit} rad = the inner wheel at ${max_steer} rad center lock.
@@ -18,7 +18,7 @@
       <pose>${chassis_x} 0 ${chassis_z} 0 0 0</pose>
       <inertial>
         <mass>${chassis_mass}</mass>
-        <!-- solid box of the collision dimensions -->
+        <!-- BobSim's sprung inertia from vehicle.yml, principal moments only -->
         <inertia>
           <ixx>${chassis_ixx}</ixx>
           <iyy>${chassis_iyy}</iyy>
@@ -40,9 +40,12 @@
           <diffuse>0.8 0.3 0.0 1</diffuse>
         </material>
       </visual>
+      <!-- autonomy.yml's CAD body box above the wheel centres, so the rigid
+           chassis cannot touch the ground; cones still meet it -->
       <collision name="body_collision">
+        <pose>${collision_dx} 0 ${collision_dz} 0 0 0</pose>
         <geometry>
-          <box><size>${body_length} ${body_width} ${body_height}</size></box>
+          <box><size>${body_length} ${body_width} ${collision_height}</size></box>
         </geometry>
       </collision>
 
@@ -128,9 +131,9 @@ ${stereo_camera}
     <link name="front_left_wheel">
       <pose>${wheelbase} ${half_track} ${wheel_radius} -1.5708 0 0</pose>
       <inertial>
-        <mass>${wheel_mass}</mass>
+        <mass>${front_wheel_mass}</mass>
         <inertia>
-          <ixx>${wheel_i_perp}</ixx><iyy>${wheel_i_perp}</iyy><izz>${wheel_i_spin}</izz>
+          <ixx>${front_wheel_i_perp}</ixx><iyy>${front_wheel_i_perp}</iyy><izz>${front_wheel_i_spin}</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -198,9 +201,9 @@ ${stereo_camera}
     <link name="front_right_wheel">
       <pose>${wheelbase} -${half_track} ${wheel_radius} -1.5708 0 0</pose>
       <inertial>
-        <mass>${wheel_mass}</mass>
+        <mass>${front_wheel_mass}</mass>
         <inertia>
-          <ixx>${wheel_i_perp}</ixx><iyy>${wheel_i_perp}</iyy><izz>${wheel_i_spin}</izz>
+          <ixx>${front_wheel_i_perp}</ixx><iyy>${front_wheel_i_perp}</iyy><izz>${front_wheel_i_spin}</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -242,9 +245,9 @@ ${stereo_camera}
     <link name="rear_left_wheel">
       <pose>0 ${half_track} ${wheel_radius} -1.5708 0 0</pose>
       <inertial>
-        <mass>${wheel_mass}</mass>
+        <mass>${rear_wheel_mass}</mass>
         <inertia>
-          <ixx>${wheel_i_perp}</ixx><iyy>${wheel_i_perp}</iyy><izz>${wheel_i_spin}</izz>
+          <ixx>${rear_wheel_i_perp}</ixx><iyy>${rear_wheel_i_perp}</iyy><izz>${rear_wheel_i_spin}</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -286,9 +289,9 @@ ${stereo_camera}
     <link name="rear_right_wheel">
       <pose>0 -${half_track} ${wheel_radius} -1.5708 0 0</pose>
       <inertial>
-        <mass>${wheel_mass}</mass>
+        <mass>${rear_wheel_mass}</mass>
         <inertia>
-          <ixx>${wheel_i_perp}</ixx><iyy>${wheel_i_perp}</iyy><izz>${wheel_i_spin}</izz>
+          <ixx>${rear_wheel_i_perp}</ixx><iyy>${rear_wheel_i_perp}</iyy><izz>${rear_wheel_i_spin}</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>

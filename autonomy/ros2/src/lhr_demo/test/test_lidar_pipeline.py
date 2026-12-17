@@ -90,7 +90,7 @@ def test_imported_cloud_drives_boundary_path_and_command_without_cone_ids():
         builder._pairing_algorithm = builder._get_pairing_algorithm()
         detections, paths, commands = Capture(), Capture(), Capture()
         detector._det_pub, builder._path_pub, control._cmd_pub = detections, paths, commands
-        mount = MountPose()   # vehicle.yaml: upside down inside the main hoop
+        mount = MountPose()   # autonomy.yml: upside down inside the main hoop
         sensor = Mid360Sensor(Mid360Config(range_noise_std_m=0.0), mount, seed=1)
         tf = TransformStamped()
         tf.header.frame_id, tf.child_frame_id = 'base_link', 'lidar'
@@ -193,6 +193,7 @@ def test_estimator_starts_at_resolved_plant_pose(plant):
         assert plant_params[name] == estimator_params[name]
     assert '/lhr/vehicle/odom_truth' in module.RECORDED_TOPICS
     assert '/lhr/sensor/wheel_speeds' in module.RECORDED_TOPICS
+    assert '/lhr/vehicle/joint_states' in module.RECORDED_TOPICS
 
 
 def test_provenance_uses_repository_mount_when_autonomy_mount_has_no_git(tmp_path, monkeypatch):
