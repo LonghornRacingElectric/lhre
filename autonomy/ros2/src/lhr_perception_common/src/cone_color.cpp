@@ -135,4 +135,23 @@ std::vector<ColorRegion> classify_regions(
   return regions;
 }
 
+ColorThresholds color_thresholds(
+  const std::vector<std::pair<std::string, std::vector<std::int64_t>>> & bounds,
+  std::int64_t min_area)
+{
+  ColorThresholds result;
+  for (const auto & [color, values] : bounds) {
+    if (values.size() != 6U) {
+      // validate_config checks min_area and the earlier colors first.
+      validate_color_config(result, min_area);
+      throw std::invalid_argument(color + ": expected six HSV bounds");
+    }
+    HsvBounds converted{};
+    std::copy(values.begin(), values.end(), converted.begin());
+    result.emplace_back(color, converted);
+  }
+  validate_color_config(result, min_area);
+  return result;
+}
+
 }  // namespace lhr_perception_common

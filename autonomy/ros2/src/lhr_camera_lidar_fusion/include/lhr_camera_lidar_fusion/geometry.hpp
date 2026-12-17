@@ -37,12 +37,6 @@ struct FusionConfig
 // Throws std::invalid_argument with the messages of validate_settings, in its order.
 void validate_settings(const FusionConfig & config);
 
-// Converts the <color>_hsv integer arrays and validates them with min_area.
-// A wrong length fails where validate_config would fail for it.
-lhr_perception_common::ColorThresholds color_thresholds(
-  const std::vector<std::pair<std::string, std::vector<std::int64_t>>> & bounds,
-  std::int64_t min_area);
-
 struct RegionOfInterest
 {
   std::int64_t x_offset = 0;

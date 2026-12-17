@@ -41,6 +41,12 @@ struct ImageView
 
 void validate_color_config(const ColorThresholds & thresholds, std::int64_t min_area);
 
+// Converts the <color>_hsv integer arrays and validates them with min_area.
+// A wrong length fails where validate_config would fail for it.
+ColorThresholds color_thresholds(
+  const std::vector<std::pair<std::string, std::vector<std::int64_t>>> & bounds,
+  std::int64_t min_area);
+
 // Packed RGB rows, height * width * 3 bytes.
 std::vector<std::uint8_t> decode_image(const ImageView & image);
 

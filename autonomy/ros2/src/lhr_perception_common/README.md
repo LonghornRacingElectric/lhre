@@ -36,6 +36,8 @@ The camera-LiDAR fusion node and the camera color classifier use it.
 - `default_color_thresholds` keeps Python's order: blue, yellow, then orange.
   `classify_regions` returns regions in threshold order, then in OpenCV label order.
 - `decode_image` returns packed RGB bytes, for callers that need an owned copy.
+- `color_thresholds` converts the `<color>_hsv` integer arrays of a node's parameters.
+  A wrong length fails at the point where `validate_config` fails, so both nodes keep Python's message order.
 
 `classify_regions` reads the caller's bytes through a `cv::Mat` header.
 OpenCV converts BGR input with `COLOR_BGR2HSV` and skips the alpha byte of four-channel input.

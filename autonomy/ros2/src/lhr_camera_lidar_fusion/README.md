@@ -108,7 +108,7 @@ read only the CPU column.
 
 - `test_geometry` (gtest) covers projection limits, every calibration
   rejection, half-open association bounds, every settings rejection and its
-  order, color parameter conversion, `math.dist` and the exact age checks,
+  order, `math.dist` and the exact age checks,
   vote windows, ties, ID reuse and the camera age limit.
 - `test_fusion_core` (gtest) covers the queue limits and pruning, malformed
   and duplicate maps, the resets on `DELETEALL`, an empty map, map time
