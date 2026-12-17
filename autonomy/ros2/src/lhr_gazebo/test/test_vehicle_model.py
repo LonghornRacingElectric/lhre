@@ -1,4 +1,4 @@
-"""Keep both committed vehicle models in sync with the generator and autonomy.yml."""
+"""Keep the four committed vehicle models in sync with the generator and the vehicle files."""
 
 from dataclasses import replace
 import importlib
@@ -279,9 +279,9 @@ def test_the_chassis_inertia_is_vehicle_yamls_not_a_box(external_plant):
 @pytest.mark.parametrize('external_plant', [False, True])
 def test_front_wheels_get_the_front_mass_and_rear_wheels_the_rear(external_plant):
     gen = _generator()
-    veh = gen.load_source_vehicle()
-    # The two masses differ, so a swapped mapping fails here.
-    assert veh.front_wheel_mass_kg != pytest.approx(veh.rear_wheel_mass_kg)
+    # Masses far from the real car's, so a swapped mapping fails whatever
+    # the car's own front and rear masses are.
+    veh = replace(gen.load_source_vehicle(), front_wheel_mass_kg=7.0, rear_wheel_mass_kg=11.0)
     root = ET.fromstring(gen.render(veh, external_plant=external_plant))
     for corner in ('front_left', 'front_right', 'rear_left', 'rear_right'):
         mass = float(root.find(f"model/link[@name='{corner}_wheel']/inertial/mass").text)
