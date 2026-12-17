@@ -139,6 +139,8 @@ TEST(Detector, HeightFrameAndBodyExclusionAreIndependent)
   const std::vector<float> points{1.F, 0.F, .25F, 4.F, 2.F, .25F};
   DetectorCore base(config);
   EXPECT_EQ(base.process(points, 1, mount, Eigen::Isometry3d::Identity()), 0);
+  // A sensor-frame cut needs the band since the plane became the default.
+  config.ground_model = "band";
   config.height_filter_frame = "sensor";
   DetectorCore sensor(config);
   EXPECT_EQ(sensor.process(points, 1, mount, Eigen::Isometry3d::Identity()), 1);

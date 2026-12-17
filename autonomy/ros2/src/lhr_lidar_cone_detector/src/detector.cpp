@@ -51,6 +51,16 @@ DetectorCore::DetectorCore(const DetectorConfig & config)
   if (config.height_filter_frame != "base_link" && config.height_filter_frame != "sensor") {
     throw std::invalid_argument("height_filter_frame must be base_link or sensor");
   }
+  if (config.ground_model != "band" && config.ground_model != "plane") {
+    throw std::invalid_argument("ground_model must be band or plane");
+  }
+  if (config.ground_model == "plane" && config.height_filter_frame != "base_link") {
+    // The fit looks for the ground near z = 0, which only base_link has.
+    throw std::invalid_argument(
+      "ground_model plane, the default, needs height_filter_frame base_link. Set ground_model "
+      "band to cut in the sensor frame");
+  }
+  config.ground_fit.validate();
   if (
     !std::isfinite(config.stack_window_sec) || config.stack_window_sec < 0.0 ||
     config.stack_window_sec * 1e9 >=
@@ -71,28 +81,53 @@ int DetectorCore::process(
   if (!sensor_to_base.matrix().allFinite() || !base_to_map.matrix().allFinite()) {
     throw std::invalid_argument("Transforms must be finite");
   }
-  std::vector<Point> mapped;
-  mapped.reserve(xyz.size() / 3);
+  std::vector<Point> base;
+  base.reserve(xyz.size() / 3);
   for (std::size_t i = 0; i < xyz.size(); i += 3) {
-    Point point{xyz[i], xyz[i + 1], xyz[i + 2]};
+    const Point point{xyz[i], xyz[i + 1], xyz[i + 2]};
     if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
       continue;
     }
-    const Point base = transform_point(point, sensor_to_base);
-    const double z = config_.height_filter_frame == "sensor" ? point[2] : base[2];
-    if (!(z > config_.ground_z_min) || !(z < config_.ground_z_max)) {
+    if (
+      config_.height_filter_frame == "sensor" &&
+      (!(point[2] > config_.ground_z_min) || !(point[2] < config_.ground_z_max))) {
       continue;
+    }
+    base.push_back(transform_point(point, sensor_to_base));
+  }
+  const double sensor_x = sensor_to_base.translation().x();
+  const double sensor_y = sensor_to_base.translation().y();
+  // The constructor allows the plane only with base_link heights.
+  const bool plane = config_.ground_model == "plane";
+  if (plane) {
+    last_ground = fit_ground_plane(
+      base, sensor_x, sensor_y, config_.ground_fit,
+      {config_.car_x_min, config_.car_x_max, config_.car_half_width});
+    ++ground_frames;
+    if (!last_ground->valid()) {
+      ++ground_fallbacks;
+    }
+  }
+  const bool use_plane = plane && last_ground->valid();
+  std::vector<Point> mapped;
+  mapped.reserve(base.size());
+  for (const Point & point : base) {
+    if (config_.height_filter_frame == "base_link") {
+      const double z = use_plane ? last_ground->height_above(point) : point[2];
+      if (!(z > config_.ground_z_min) || !(z < config_.ground_z_max)) {
+        continue;
+      }
     }
     if (
-      base[0] > config_.car_x_min && base[0] < config_.car_x_max &&
-      base[1] > -config_.car_half_width && base[1] < config_.car_half_width) {
+      point[0] > config_.car_x_min && point[0] < config_.car_x_max &&
+      point[1] > -config_.car_half_width && point[1] < config_.car_half_width) {
       continue;
     }
-    const double dx = base[0] - sensor_to_base.translation().x();
-    const double dy = base[1] - sensor_to_base.translation().y();
+    const double dx = point[0] - sensor_x;
+    const double dy = point[1] - sensor_y;
     const double distance = std::sqrt(dx * dx + dy * dy);
     if (distance > config_.min_range && distance < config_.max_range) {
-      mapped.push_back(transform_point(base, base_to_map));
+      mapped.push_back(transform_point(point, base_to_map));
     }
   }
   const auto clusters = cluster(stack_scan(stamp_ns, mapped));
@@ -109,6 +144,7 @@ int DetectorCore::process(
     const auto count = static_cast<double>(group.size());
     detections.push_back({centroid[0] / count, centroid[1] / count});
   }
+  last_scan = ScanDetections{stamp_ns, detections};
   const int added =
     lhr_perception_common::update_cone_map(detections, cone_map, config_.dedup_radius);
   const double yaw = std::atan2(base_to_map(1, 0), base_to_map(0, 0));

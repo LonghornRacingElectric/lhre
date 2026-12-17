@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "lhr_lidar_cone_detector/ground_plane.hpp"
 #include "lhr_perception_common/perception.hpp"
 
 namespace lhr_lidar_cone_detector
@@ -21,6 +22,9 @@ struct DetectorConfig
   double min_range = 0.9;
   double ground_z_min = 0.05;
   double ground_z_max = 0.55;
+  // "plane" cuts the band above a plane fitted to each scan, "band" above base_link's origin.
+  std::string ground_model = "plane";
+  GroundFitConfig ground_fit;
   double stack_window_sec = 0.5;
   std::int64_t stack_max_frames = 10;
   double transform_wait_sec = 0.5;
@@ -46,6 +50,13 @@ struct DetectorConfig
   double car_half_width = 0.0;
 };
 
+// One processed scan's cone detections in map, before map association.
+struct ScanDetections
+{
+  std::int64_t stamp_ns;
+  std::vector<lhr_perception_common::Point2> positions;
+};
+
 class DetectorCore
 {
 public:
@@ -65,6 +76,11 @@ public:
   std::vector<int> cone_sides;
   std::vector<double> side_votes;
   std::optional<std::int64_t> last_scan_ns;
+  std::optional<ScanDetections> last_scan;
+  // The newest scan's ground fit, and counts over every fitted scan. Plane model only.
+  std::optional<GroundPlane> last_ground;
+  std::int64_t ground_frames = 0;
+  std::int64_t ground_fallbacks = 0;
 
 private:
   DetectorConfig config_;
