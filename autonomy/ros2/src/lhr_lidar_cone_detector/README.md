@@ -13,20 +13,53 @@ The core preserves scan-time filtering, bounded scan stacking, connected
 clusters, map association, and side confirmation. The shell retains pending
 scans until their transforms arrive. It takes point clouds by shared pointer.
 
+## Ground model
+
+The core ports the Python node's per-scan ground fit
+([lhr_perception](../lhr_perception/README.md)) step for step, in
+`ground_plane.hpp`. With `ground_model` `plane`, the default, the core
+fits a plane to each scan in base_link. It then cuts the
+`ground_z_min`..`ground_z_max` band above that plane, so body roll and
+pitch cannot lift the ground into the band. If the fit is rejected, the
+core uses the fixed base_link band for that scan. `ground_model` `band`
+always uses the fixed band. The plane needs `height_filter_frame`
+`base_link`. The node refuses `sensor` with the plane at startup.
+
+The shell declares `ground_model` and the ten `ground_fit_*` parameters
+with the Python node's names, types and defaults. In plane mode it
+publishes one JSON record for each processed scan on
+`/lhr/perception/ground_plane` (`std_msgs/String`, depth 100). The record
+has the Python node's keys: `stamp_ns`, `reason`, `roll_rad`, `pitch_rad`,
+`offset_m`, `candidates`, `inliers`, `frames` and `fallbacks`. A value
+that is not finite is `null`. Band mode has no such publisher. The shell
+logs one line every 5 s for each kind of fit (used or rejected), on the
+steady clock.
+
+The car's own box comes from `lhr_vehicle::load_vehicle()`. Its front is
+`body_front_x_m() + 0.25` m, as in the Python node's `car_box()`.
+
+The core also keeps `last_scan`: the newest scan's detections and stamp,
+before the map merges them. Offline tools such as `evaluate_recordings`
+score these on the Python node.
+
 ## Parity
 
 `lhr_lidar_cone_detector.parity:DetectorAdapter` feeds both detectors the
 recorded clouds, odometry and TF messages. It keeps the Python node's scan
 queue and its scan-time transform lookups. On each timer tick it compares the
-cone map, the side labels and votes, the last scan time and both marker
-outputs.
+cone map, the side labels and votes, the last scan time, the last scan's
+detections, the ground record and both marker outputs.
 
 `parity_tolerances.yaml` allows an absolute error of `1e-12` m on map and
 marker positions, and `1e-12` on side votes. NumPy and the C++ core add the
 transform products in a different order. On the rotated test bag, positions
 differed by up to `3.6e-15` m and votes by up to `2.2e-16`. The votes come
-from the positions. Counts, side labels and all other fields must match
-exactly.
+from the positions. One scan's detections in `last_scan` differed by up to
+`1.1e-14` m, with the same `1e-12` m limit. The ground fit sums its points in
+a different order from NumPy's pairwise mean and `einsum`. On the tilted
+test bag, the record's `offset_m` differed by up to `1.3e-15` m, and
+`roll_rad` and `pitch_rad` by up to `1.6e-16` rad. Each has a `1e-12` limit.
+Counts, side labels, fit reasons and all other fields must match exactly.
 
 ```bash
 ros2 run lhr_cpp parity --adapter lhr_lidar_cone_detector.parity:DetectorAdapter \
@@ -59,15 +92,27 @@ Run both on jet-sone at stock clocks
   exclusion, scan stacking and history limits, duplicates, replay reset,
   transitive clusters, cone size limits, side confirmations and independent
   detector instances.
+- `test_ground_plane` (gtest) covers the fit's fallbacks (empty, too few
+  candidates and inliers, collinear points, tilt and offset at their
+  limits), the candidate ring, window and car box, subsampling, each
+  refused threshold and the JSON record. It also covers the core with each
+  ground model, the band fallback counts and `last_scan`.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
-  cloud decoding, transforms, the bounded pending-scan queue, late poses,
-  the configured mount and marker replacement.
-- `test_cpp_core.py` runs the 22 Python detector cases from `lhr_perception`
-  on the C++ core through the binding.
+  the ground topic and settings, cloud decoding, transforms, the bounded
+  pending-scan queue, late poses, the configured mount and marker
+  replacement.
+- `test_cpp_core.py` runs the 57 Python cases of `test_detector`,
+  `test_stacking`, `test_side_recovery`, `test_unclassified_mode`,
+  `test_ground_plane` and `test_ground_model` from `lhr_perception` on the
+  C++ core through the binding. The ground cases import
+  `lhr_lidar_cone_detector.ground_plane` in place of the Python module. It
+  gives the same API on the C++ fit, so the cases also check the C++
+  defaults and reason names against the Python tables.
 - `test_binding.py` checks the buffer and transform checks of the binding.
 - `test_parity.py` writes small bags and runs the parity harness on them.
-  One bag has a turning car, tilted mounts and side classification. A drifted
-  C++ core must fail.
+  One bag has a turning car, tilted mounts and side classification. One has
+  a rolled and pitched body, where the default plane fit cuts the heights.
+  A drifted C++ core must fail.
 
 ## Acceptance still required
 
