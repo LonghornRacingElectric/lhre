@@ -246,33 +246,6 @@ TEST(AnnotateRegions, RejectsUnknownColorsAndWrongBufferSizes)
   EXPECT_EQ(canvas.at(canvas.rgb, 15, 15), (Pixel{255, 128, 0}));
 }
 
-TEST(Thresholds, ConvertsParametersAndRejectsInOrder)
-{
-  const auto defaults = lhr_perception_common::default_color_thresholds();
-  std::vector<std::pair<std::string, std::vector<std::int64_t>>> bounds;
-  for (const auto & [color, values] : defaults) {
-    bounds.emplace_back(color, std::vector<std::int64_t>(values.begin(), values.end()));
-  }
-  EXPECT_EQ(color_thresholds(bounds, 25), defaults);
-  auto short_yellow = bounds;
-  short_yellow[1].second.pop_back();
-  EXPECT_EQ(
-    message([&] { color_thresholds(short_yellow, 25); }), "yellow: expected six HSV bounds");
-  // validate_config checks the area, then each color in order.
-  EXPECT_EQ(
-    message([&] { color_thresholds(short_yellow, 0); }),
-    "min_region_area must be a positive integer");
-  auto bad_blue = short_yellow;
-  bad_blue[0].second[0] = 200;
-  EXPECT_EQ(message([&] { color_thresholds(bad_blue, 25); }), "blue: invalid HSV range");
-  auto bad_orange = bounds;
-  bad_orange[2].second.push_back(1);
-  EXPECT_EQ(message([&] { color_thresholds(bad_orange, 25); }), "orange: expected six HSV bounds");
-  EXPECT_EQ(
-    message([&] { color_thresholds({{"red", {0, 0, 0, 1, 1, 1}}}, 1); }),
-    "red: expected six HSV bounds");
-}
-
 TEST(Config, DefaultsMatchThePythonNode)
 {
   const ClassifierConfig config;

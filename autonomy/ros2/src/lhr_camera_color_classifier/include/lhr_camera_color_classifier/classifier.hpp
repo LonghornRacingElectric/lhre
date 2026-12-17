@@ -20,12 +20,6 @@ struct ClassifierConfig
     lhr_perception_common::default_color_thresholds();
 };
 
-// Converts the <color>_hsv integer arrays and validates them with min_area.
-// A wrong length fails where validate_config would fail for it.
-lhr_perception_common::ColorThresholds color_thresholds(
-  const std::vector<std::pair<std::string, std::vector<std::int64_t>>> & bounds,
-  std::int64_t min_area);
-
 // Draws a box and a label for each region on packed RGB rows, as annotate_regions does.
 void annotate_regions(
   std::span<std::uint8_t> rgb, std::int64_t width, std::int64_t height,

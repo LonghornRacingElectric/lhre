@@ -27,7 +27,8 @@ A reversal needs twice the initial confirmation count.
 `cone_color.hpp` ports `validate_config`, `decode_image` and `classify_regions`
 from `lhr_perception/cone_color.py`.
 The camera-LiDAR fusion node and the camera color classifier use it.
-`annotate_regions` only draws debug boxes, so it stays in Python.
+`annotate_regions` only draws debug boxes, so it lives in
+[lhr_camera_color_classifier](../lhr_camera_color_classifier/README.md), its only C++ user.
 
 - `ImageView` points at the bytes of a ROS image and does not copy them.
   It accepts the `rgb8`, `bgr8`, `rgba8` and `bgra8` encodings and a padded row step.

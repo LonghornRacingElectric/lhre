@@ -30,25 +30,6 @@ cv::Scalar box_color(std::string_view color)
 
 }  // namespace
 
-lhr_perception_common::ColorThresholds color_thresholds(
-  const std::vector<std::pair<std::string, std::vector<std::int64_t>>> & bounds,
-  std::int64_t min_area)
-{
-  lhr_perception_common::ColorThresholds result;
-  for (const auto & [color, values] : bounds) {
-    if (values.size() != 6U) {
-      // validate_config checks min_area and the earlier colors first.
-      lhr_perception_common::validate_color_config(result, min_area);
-      throw std::invalid_argument(color + ": expected six HSV bounds");
-    }
-    lhr_perception_common::HsvBounds converted{};
-    std::copy(values.begin(), values.end(), converted.begin());
-    result.emplace_back(color, converted);
-  }
-  lhr_perception_common::validate_color_config(result, min_area);
-  return result;
-}
-
 void annotate_regions(
   std::span<std::uint8_t> rgb, std::int64_t width, std::int64_t height,
   const std::vector<lhr_perception_common::ColorRegion> & regions)

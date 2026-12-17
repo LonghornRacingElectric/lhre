@@ -63,14 +63,13 @@ PYBIND11_MODULE(lhr_camera_color_classifier_core, module)
     .def(
       py::init([](const Bounds & thresholds, std::int64_t min_region_area) {
         return ClassifierConfig{
-          min_region_area,
-          lhr_camera_color_classifier::color_thresholds(thresholds, min_region_area)};
+          min_region_area, lhr_perception_common::color_thresholds(thresholds, min_region_area)};
       }),
       py::arg("thresholds"), py::arg("min_region_area"))
     .def_readonly("min_region_area", &ClassifierConfig::min_region_area)
     .def_readonly("thresholds", &ClassifierConfig::thresholds);
   module.def(
-    "color_thresholds", &lhr_camera_color_classifier::color_thresholds, py::arg("bounds"),
+    "color_thresholds", &lhr_perception_common::color_thresholds, py::arg("bounds"),
     py::arg("min_area"));
   module.def(
     "debug_image",

@@ -23,7 +23,7 @@ ClassifierConfig declare_config(rclcpp::Node & node)
       color, node.declare_parameter(
                color + "_hsv", std::vector<std::int64_t>(defaults.begin(), defaults.end())));
   }
-  config.thresholds = color_thresholds(bounds, config.min_region_area);
+  config.thresholds = lhr_perception_common::color_thresholds(bounds, config.min_region_area);
   return config;
 }
 

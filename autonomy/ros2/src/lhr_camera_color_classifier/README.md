@@ -55,9 +55,9 @@ camera nodes, so it has no `color_classifier_impl` switch.
 - **Warnings.** The shell logs a dropped frame through one throttle of 5 s
   on the system clock, as rclpy does.
 
-`color_thresholds` is the same conversion as the one in
-[lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md). Both nodes
-can share it from `lhr_perception_common` later.
+The shell converts the `<color>_hsv` parameters with `color_thresholds` from
+[lhr_perception_common](../lhr_perception_common/README.md), the same code that
+[lhr_camera_lidar_fusion](../lhr_camera_lidar_fusion/README.md) uses.
 
 ## Parity
 
