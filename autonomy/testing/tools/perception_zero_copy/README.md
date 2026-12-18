@@ -117,6 +117,55 @@ and excludes live sensor capture and driver latency. The fusion row counts
 missed timer slots. It gives no per-image drop count. These results cover
 one matched replay per power mode.
 
+
+## C++ integration smoke test
+
+On December 18, 2026, the Orin built 20 packages in Release mode from
+[fusion draft c2b4c105](https://github.com/LonghornRacingElectric/lhre/commit/c2b4c105d9b97289e02fb19ad1ede5bc0a7428ad).
+That revision includes [detector eebdc452](https://github.com/LonghornRacingElectric/lhre/commit/eebdc452fb732f05885168c28a3dbf159eaffebc).
+The Orin ran at MAXN with stock clocks.
+
+### Live components
+
+The Livox driver and C++ detector loaded in one container. The ZED driver
+and C++ fusion loaded in a second container. The Mid-360 did not respond to
+ping or deliver point clouds during this check. The Livox container needed
+forced termination during shutdown.
+
+The ZED-only check used the attached ZED 2i at 15 Hz with depth disabled.
+Both captures used the same multi-threaded container and topic remaps.
+The trace reporter matched 370 left-image deliveries in each mode.
+
+| ZED publication to fusion callback | Intra-process enabled | Intra-process disabled |
+| --- | ---: | ---: |
+| Median | 1.49 ms | 1.94 ms |
+| p95 | 3.07 ms | 4.72 ms |
+
+The trace confirmed the delivery mode. The check did not measure edge CPU
+use or buffer copies inside the ZED driver.
+
+### Autocross replay
+
+The headroom harness replayed the Python baseline bag for 46.9 s.
+It selected `detector_impl:=cpp` and `fusion_impl:=cpp` and kept the other
+implementation settings from the baseline. The launch log and process
+samples confirmed both C++ executables. Playback completed before shutdown.
+
+| Replay check | Result |
+| --- | ---: |
+| LiDAR callbacks / scans sent | 467 / 467 |
+| Fusion image callbacks / images sent | 1,166 / 1,402 |
+| Fusion camera calibration callbacks / messages sent | 1,402 / 1,402 |
+| Detector mean process CPU | 0.06 cores |
+| Fusion mean process CPU | 0.78 cores |
+
+The image trace had 236 fewer callbacks than replayed images. It does not
+identify the cause. Callback entry shows which messages reached the node.
+It does not show which queued scans the detector processed or which images
+fusion used. The current report needs the Python detector callback logs to
+compute scan-to-command age and scans processed. The final comparison needs
+C++ data that links the processed scan stamp to the cone map and command.
+
 ## Before a run
 
 1. Build the ROS 2 Jazzy workspace with the node versions under test.
