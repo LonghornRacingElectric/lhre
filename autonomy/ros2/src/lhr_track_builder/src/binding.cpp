@@ -120,12 +120,12 @@ PYBIND11_MODULE(lhr_track_builder_core, m)
     .def(py::init<const TrackBuilderConfig &>(), py::arg("config"))
     .def(
       "cones",
-      [](
-        TrackBuilderCore & core,
-        const std::vector<std::tuple<int, std::int32_t, double, double>> & observations) {
+      [](TrackBuilderCore & core, const py::sequence & observations) {
         std::vector<ConeObservation> cones;
-        cones.reserve(observations.size());
-        for (const auto & [side, id, x, y] : observations) {
+        cones.reserve(py::len(observations));
+        for (const auto & observation : observations) {
+          const auto [side, id, x, y] =
+            observation.cast<std::tuple<int, std::int32_t, double, double>>();
           if (side < 0 || side > static_cast<int>(ConeSide::kUnknown)) {
             throw std::invalid_argument("A cone side must be LEFT, RIGHT or UNKNOWN.");
           }
@@ -145,7 +145,7 @@ PYBIND11_MODULE(lhr_track_builder_core, m)
     .def(
       "boundary_candidates",
       [](TrackBuilderCore & core) {
-        auto candidates = core.boundary_candidates();
+        const auto & candidates = core.boundary_candidates();
         return py::make_tuple(to_list(candidates.midpoints), candidates.pairs);
       })
     .def(

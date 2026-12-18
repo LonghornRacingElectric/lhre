@@ -436,9 +436,14 @@ odometry and both cone topics.
 | Cone map | 13.4 / 49.1 | 12.1 / 38.5 |
 | Odometry | 0.6 / 2.6 | 0.8 / 8.2 |
 
-Qhull takes most of the C++ tick: about 650 µs of it for 200 cones. SciPy
-runs the same Qhull code, so the C++ node cannot get much faster without a
-different triangulation, which would change outputs. The odometry call is
+Qhull takes most of a C++ tick after a new cone map: about 650 µs of it for
+200 cones. SciPy runs the same Qhull code, so that tick cannot get much faster
+without a different triangulation, which would change outputs. The C++ core
+keeps the triangulation and the `boundary` candidates until the next cone map,
+so a tick without a new cone map skips them. A NaN cone still stops every
+tick. On a synthetic bag with a cone map every 400 ms, the median C++ tick fell
+from 584 µs to 387 µs. With a cone map before every tick, it did not change.
+The table above was measured before this cache. The odometry call is
 slower through the binding than a Python attribute store. The C++ node
 calls the core directly. A second run on the same machine gave 3259 and
 613 µs per tick, so compare runs made back to back only.

@@ -84,22 +84,24 @@ std::array<double, 3> odom_pose(const Odometry & msg)
   return {msg.pose.pose.position.x, msg.pose.pose.position.y, yaw};
 }
 
-std::string uncolored_warning(std::size_t count, const std::string & pairing_strategy)
+std::string uncolored_handling(const std::string & pairing_strategy)
 {
-  std::string handling;
   if (pairing_strategy == "boundary" || pairing_strategy == "boundary_graph") {
-    handling = "Boundary pairing uses geometry for these cones.";
-  } else {
-    // Python's str.capitalize().
-    std::string name = pairing_strategy;
-    for (std::size_t i = 0; i < name.size(); ++i) {
-      const auto c = static_cast<unsigned char>(name[i]);
-      name[i] = static_cast<char>(i == 0 ? std::toupper(c) : std::tolower(c));
-    }
-    handling = name +
-               " pairing ignores these cones; select pairing_strategy:=boundary to use "
-               "geometry-based pairing.";
+    return "Boundary pairing uses geometry for these cones.";
   }
+  // Python's str.capitalize().
+  std::string name = pairing_strategy;
+  for (std::size_t i = 0; i < name.size(); ++i) {
+    const auto c = static_cast<unsigned char>(name[i]);
+    name[i] = static_cast<char>(i == 0 ? std::toupper(c) : std::tolower(c));
+  }
+  return name +
+         " pairing ignores these cones; select pairing_strategy:=boundary to use "
+         "geometry-based pairing.";
+}
+
+std::string uncolored_warning(std::size_t count, const std::string & handling)
+{
   return "Received " + std::to_string(count) + " uncolored cones (namespace \"cones\"). " +
          handling;
 }
@@ -162,7 +164,10 @@ MarkerArray make_markers(
 }
 
 TrackBuilderShell::TrackBuilderShell(const rclcpp::NodeOptions & options)
-: rclcpp::Node("track_builder", options), config_(declare_config(*this)), core_(config_)
+: rclcpp::Node("track_builder", options),
+  config_(declare_config(*this)),
+  core_(config_),
+  uncolored_handling_(uncolored_handling(config_.pairing_strategy))
 {
   const double period_ns = 1.0 / config_.publish_hz * 1e9;
   constexpr double kPeriodLimitNs = 0x1p63;
@@ -199,7 +204,7 @@ void TrackBuilderShell::on_cones(const MarkerArray::ConstSharedPtr & msg)
   if (unknown > 0) {
     RCLCPP_WARN_THROTTLE(
       get_logger(), steady_clock_, 5000, "%s",
-      uncolored_warning(unknown, config_.pairing_strategy).c_str());
+      uncolored_warning(unknown, uncolored_handling_).c_str());
   }
 }
 

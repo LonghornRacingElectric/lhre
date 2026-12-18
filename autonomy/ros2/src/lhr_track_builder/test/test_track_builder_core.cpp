@@ -437,6 +437,22 @@ TEST(Boundary, NanConeStopsTheNodeAsScipyDoes)
   set_cones(
     builder, {}, {},
     unknown_in_order({{0.0, 0.0}, {1.0, std::numeric_limits<double>::quiet_NaN()}, {2.0, 1.0}}));
+  // Every tick, as SciPy raises again on every call.
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
+  EXPECT_THROW(builder.boundary_candidates(), std::invalid_argument);
+}
+
+TEST(BoundaryGraph, NanConeThrowsOnEveryTick)
+{
+  Options setup;
+  setup.config.pairing_strategy = "boundary_graph";
+  auto builder = make_builder(setup);
+  set_cones(
+    builder, {}, {},
+    unknown_in_order(
+      {{0.0, 0.0}, {1.0, std::numeric_limits<double>::quiet_NaN()}, {2.0, 1.0}, {3.0, 0.0}}));
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
   EXPECT_THROW(builder.tick(), std::invalid_argument);
 }
 
@@ -937,6 +953,33 @@ TEST(Cones, RepeatedIdKeepsItsFirstPlaceAndLastPosition)
   EXPECT_TRUE(builder.left_cones().empty());
   const std::vector<ConeObservation> bad{{static_cast<ConeSide>(7), 0, 0.0, 0.0}};
   EXPECT_THROW(builder.cones(bad), std::invalid_argument);
+}
+
+TEST(Cones, BadSideLeavesTheMapUnchanged)
+{
+  auto builder = make_builder();
+  set_cones(builder, {{0, {0.0, 1.75}}, {1, {3.0, 1.75}}}, {{2, {0.0, -1.75}}, {3, {3.0, -1.75}}});
+  const auto before = builder.tick();
+  ASSERT_FALSE(before.empty());
+  const std::vector<ConeObservation> bad{
+    {ConeSide::kLeft, 9, 50.0, 50.0}, {static_cast<ConeSide>(3), 0, 0.0, 0.0}};
+  EXPECT_THROW(builder.cones(bad), std::invalid_argument);
+  ASSERT_EQ(builder.left_cones().size(), 2u);
+  EXPECT_EQ(builder.left_cones()[0].id, 0);
+  EXPECT_EQ(builder.right_cones().size(), 2u);
+  EXPECT_EQ(builder.tick(), before);
+}
+
+TEST(Cones, NewConesReplaceTheCachedCandidates)
+{
+  auto builder = make_builder();
+  set_cones(builder, {{0, {0.0, 1.75}}}, {{1, {0.0, -1.75}}}, {{2, {30.0, 0.0}}});
+  ASSERT_EQ(builder.boundary_candidates().midpoints, (Points{{0.0, 0.0}}));
+  EXPECT_EQ(builder.boundary_candidates().midpoints, (Points{{0.0, 0.0}}));
+  set_cones(builder, {{0, {5.0, 1.75}}}, {{1, {5.0, -1.75}}}, {{2, {30.0, 0.0}}});
+  EXPECT_EQ(builder.boundary_candidates().midpoints, (Points{{5.0, 0.0}}));
+  set_cones(builder, {{0, {5.0, 1.75}}}, {{1, {5.0, -1.75}}});
+  EXPECT_TRUE(builder.boundary_candidates().midpoints.empty());
 }
 
 TEST(Config, DefaultsAreThePythonNodes)

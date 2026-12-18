@@ -23,7 +23,9 @@ void cone_observations(
 // x, y and yaw of the odometry pose.
 std::array<double, 3> odom_pose(const nav_msgs::msg::Odometry & msg);
 
-std::string uncolored_warning(std::size_t count, const std::string & pairing_strategy);
+// What the node does with uncolored cones under a pairing strategy.
+std::string uncolored_handling(const std::string & pairing_strategy);
+std::string uncolored_warning(std::size_t count, const std::string & handling);
 
 nav_msgs::msg::Path make_path(
   std::span<const Point> points, const builtin_interfaces::msg::Time & stamp,
@@ -46,6 +48,7 @@ public:
 private:
   TrackBuilderConfig config_;
   TrackBuilderCore core_;
+  std::string uncolored_handling_;
   std::vector<ConeObservation> observations_;
   rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr cone_sub_;

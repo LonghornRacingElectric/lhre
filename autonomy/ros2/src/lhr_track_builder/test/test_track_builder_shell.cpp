@@ -182,15 +182,15 @@ TEST(OdomDecoding, ReadsYawFromATiltedQuaternion)
 TEST(Warnings, NameTheStrategyAsPythonDoes)
 {
   EXPECT_EQ(
-    uncolored_warning(1, "boundary"),
+    uncolored_warning(1, uncolored_handling("boundary")),
     "Received 1 uncolored cones (namespace \"cones\"). Boundary pairing uses geometry for these "
     "cones.");
   EXPECT_EQ(
-    uncolored_warning(3, "boundary_graph"),
+    uncolored_warning(3, uncolored_handling("boundary_graph")),
     "Received 3 uncolored cones (namespace \"cones\"). Boundary pairing uses geometry for these "
     "cones.");
   EXPECT_EQ(
-    uncolored_warning(2, "cLaSSified"),
+    uncolored_warning(2, uncolored_handling("cLaSSified")),
     "Received 2 uncolored cones (namespace \"cones\"). Classified pairing ignores these cones; "
     "select pairing_strategy:=boundary to use geometry-based pairing.");
 }

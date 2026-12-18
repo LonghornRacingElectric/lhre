@@ -116,5 +116,8 @@ def test_triangulation_matches_scipy():
 @pytest.mark.parametrize('side', [-1, 3])
 def test_binding_refuses_an_unknown_cone_side(side):
     core = lhr_track_builder_core.TrackBuilderCore(lhr_track_builder_core.TrackBuilderConfig())
+    left = lhr_track_builder_core.LEFT
+    core.cones([(left, 1, 2.0, 3.0)])
     with pytest.raises(ValueError, match='side'):
-        core.cones([(side, 0, 0.0, 0.0)])
+        core.cones([(left, 5, 0.0, 0.0), (side, 0, 0.0, 0.0)])
+    assert core.left_cones == {1: (2.0, 3.0)}

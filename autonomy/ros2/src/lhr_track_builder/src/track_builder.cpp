@@ -87,7 +87,7 @@ std::size_t python_stop(std::size_t size, std::int64_t stop)
   return static_cast<std::size_t>(end);
 }
 
-bool pair_faces(const std::optional<ConePair> & pair, double direction, bool use_colors = true)
+bool pair_faces(const ConePair * pair, double direction, bool use_colors = true)
 {
   if (!pair || (use_colors && pair->confirmed)) {
     return true;
@@ -97,9 +97,7 @@ bool pair_faces(const std::optional<ConePair> & pair, double direction, bool use
   return along <= std::sin(radians(30.0));
 }
 
-bool pair_follows(
-  const std::optional<ConePair> & pair, const std::optional<ConePair> & previous,
-  bool use_colors = true)
+bool pair_follows(const ConePair * pair, const ConePair * previous, bool use_colors = true)
 {
   if (!pair || !previous || (use_colors && pair->confirmed)) {
     return true;
@@ -109,12 +107,13 @@ bool pair_follows(
   return across >= std::cos(radians(45.0));
 }
 
-std::optional<ConePair> pair_at(const std::optional<Pairs> & pairs, std::size_t index)
+const ConePair * pair_at(const std::optional<Pairs> & pairs, std::size_t index)
 {
   if (!pairs) {
-    return std::nullopt;
+    return nullptr;
   }
-  return (*pairs)[index];
+  const auto & pair = (*pairs)[index];
+  return pair ? &*pair : nullptr;
 }
 
 void check_start(std::span<const Point> points, std::size_t start)
@@ -307,15 +306,20 @@ TrackBuilderCore & TrackBuilderCore::operator=(TrackBuilderCore &&) noexcept = d
 
 void TrackBuilderCore::cones(std::span<const ConeObservation> observations)
 {
+  for (const auto & observation : observations) {
+    if (static_cast<std::size_t>(observation.side) >= sides_.size()) {
+      throw std::invalid_argument("A cone side must be left (0), right (1) or unknown (2).");
+    }
+  }
+  cone_points_stale_ = true;
+  triangulated_.reset();
+  candidates_.reset();
   for (auto & side : sides_) {
     side.clear();
   }
   for (const auto & observation : observations) {
-    const auto side = static_cast<std::size_t>(observation.side);
-    if (side >= sides_.size()) {
-      throw std::invalid_argument("A cone side must be left (0), right (1) or unknown (2).");
-    }
-    sides_[side].push_back({observation.id, {observation.x, observation.y}});
+    sides_[static_cast<std::size_t>(observation.side)].push_back(
+      {observation.id, {observation.x, observation.y}});
   }
   // A dict keyed by ID: the first place of an ID, with its last position.
   for (auto & side : sides_) {
@@ -374,19 +378,41 @@ std::vector<Point> TrackBuilderCore::tick()
 
 const std::vector<Point> & TrackBuilderCore::cone_points()
 {
-  cone_points_.clear();
-  for (const auto & side : sides_) {
-    for (const auto & cone : side) {
-      cone_points_.push_back(cone.position);
+  if (cone_points_stale_) {
+    cone_points_.clear();
+    for (const auto & side : sides_) {
+      for (const auto & cone : side) {
+        cone_points_.push_back(cone.position);
+      }
     }
+    cone_points_stale_ = false;
   }
   return cone_points_;
 }
 
-bool TrackBuilderCore::triangulate(std::span<const Point> points)
+bool TrackBuilderCore::triangulate()
 {
-  check_no_nan(points);
-  return delaunay_->triangulate(points, triangles_);
+  if (!triangulated_) {
+    const auto & points = cone_points();
+    check_no_nan(points);
+    triangulated_ = delaunay_->triangulate(points, triangles_);
+  }
+  return *triangulated_;
+}
+
+const std::vector<TrackBuilderCore::Edge> & TrackBuilderCore::unique_edges()
+{
+  edges_.clear();
+  edges_.reserve(triangles_.size() * 3);
+  for (const auto & triangle : triangles_) {
+    for (std::size_t i = 0; i < 3; ++i) {
+      const auto [first, second] = std::minmax(triangle[i], triangle[(i + 1) % 3]);
+      edges_.emplace_back(first, second);
+    }
+  }
+  std::sort(edges_.begin(), edges_.end());
+  edges_.erase(std::unique(edges_.begin(), edges_.end()), edges_.end());
+  return edges_;
 }
 
 std::vector<Point> TrackBuilderCore::pair_classified()
@@ -450,15 +476,24 @@ std::vector<Point> TrackBuilderCore::pair_nearest()
 
 std::vector<Point> TrackBuilderCore::pair_boundary()
 {
-  auto candidates = boundary_candidates();
-  return chain_midpoints(std::move(candidates.midpoints), Pairs{candidates.pairs});
+  const auto & candidates = boundary_candidates();
+  return chain_midpoints(candidates.midpoints, Pairs{candidates.pairs});
 }
 
-BoundaryCandidates TrackBuilderCore::boundary_candidates()
+const BoundaryCandidates & TrackBuilderCore::boundary_candidates()
+{
+  // Assigned only after a successful compute, so a NaN cone throws on every call.
+  if (!candidates_) {
+    candidates_ = collect_boundary_candidates();
+  }
+  return *candidates_;
+}
+
+BoundaryCandidates TrackBuilderCore::collect_boundary_candidates()
 {
   BoundaryCandidates candidates;
   const auto & positions = cone_points();
-  if (positions.size() < 3 || !triangulate(positions)) {
+  if (positions.size() < 3 || !triangulate()) {
     return candidates;
   }
   // 1 for blue, -1 for yellow and 0 for unknown, the color's side of travel.
@@ -469,21 +504,10 @@ BoundaryCandidates TrackBuilderCore::boundary_candidates()
     return index < sides_[0].size() + sides_[1].size() ? -1 : 0;
   };
 
-  std::vector<std::pair<std::size_t, std::size_t>> edges;
-  edges.reserve(triangles_.size() * 3);
-  for (const auto & triangle : triangles_) {
-    for (std::size_t i = 0; i < 3; ++i) {
-      const auto [first, second] = std::minmax(triangle[i], triangle[(i + 1) % 3]);
-      edges.emplace_back(first, second);
-    }
-  }
-  std::sort(edges.begin(), edges.end());
-  edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
-
   const double minimum_width = track_width_ - track_width_tolerance_;
   const double maximum_width = track_width_ + track_width_tolerance_;
   const double fallback_width = track_width_ + kFallbackFactor * track_width_tolerance_;
-  for (const auto & [first, second] : edges) {
+  for (const auto & [first, second] : unique_edges()) {
     const int first_color = color(first);
     const int second_color = color(second);
     if (boundary_use_color_ && first_color != 0 && first_color == second_color) {
@@ -519,23 +543,12 @@ BoundaryCandidates TrackBuilderCore::boundary_candidates()
 std::vector<Point> TrackBuilderCore::pair_boundary_graph()
 {
   const auto & pts = cone_points();
-  if (pts.size() < 4 || !triangulate(pts)) {
+  if (pts.size() < 4 || !triangulate()) {
     return {};
   }
   const std::size_t count = pts.size();
-
-  std::vector<std::pair<std::size_t, std::size_t>> edges;
-  edges.reserve(triangles_.size() * 3);
-  for (const auto & triangle : triangles_) {
-    for (std::size_t i = 0; i < 3; ++i) {
-      const auto [first, second] = std::minmax(triangle[i], triangle[(i + 1) % 3]);
-      edges.emplace_back(first, second);
-    }
-  }
-  auto triangle_edges = edges;
-  std::sort(edges.begin(), edges.end());
-  edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
-  const auto edge_index = [&edges](const std::pair<std::size_t, std::size_t> & edge) {
+  const auto & edges = unique_edges();
+  const auto edge_index = [&edges](const Edge & edge) {
     return static_cast<std::size_t>(
       std::lower_bound(edges.begin(), edges.end(), edge) - edges.begin());
   };
@@ -606,11 +619,12 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
   }
 
   std::vector<std::vector<std::size_t>> graph(edge_count);
-  for (std::size_t t = 0; t < triangle_edges.size(); t += 3) {
+  for (const auto & triangle : triangles_) {
     std::array<std::size_t, 3> valid{};
     std::size_t valid_count = 0;
     for (std::size_t i = 0; i < 3; ++i) {
-      const std::size_t e = edge_index(triangle_edges[t + i]);
+      const auto [first, second] = std::minmax(triangle[i], triangle[(i + 1) % 3]);
+      const std::size_t e = edge_index({first, second});
       if (is_candidate[e]) {
         valid[valid_count++] = e;
       }
@@ -650,7 +664,6 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
   struct Route
   {
     double score;
-    std::size_t start;
     std::vector<Point> points;
   };
   std::optional<Route> best;
@@ -732,7 +745,7 @@ std::vector<Point> TrackBuilderCore::pair_boundary_graph()
                          0.4 * turn_cost - 0.4 * length;
     // Ascending starts, so a strict comparison keeps Python's (score, start) order.
     if (!best || score < best->score) {
-      best = Route{score, start, std::move(ordered)};
+      best = Route{score, std::move(ordered)};
     }
   }
   return best ? std::move(best->points) : std::vector<Point>{};
@@ -746,7 +759,7 @@ std::vector<Point> TrackBuilderCore::chain_midpoints(
     midpoints = have_odom_ ? chain_path_from_vehicle(midpoints, pairs)
                            : chain_path_without_vehicle(midpoints, pairs);
     if (pairs && sectored(chaining_)) {
-      midpoints = split_long_steps(end_before_loop(midpoints));
+      midpoints = split_long_steps(std::span<const Point>(midpoints).first(loop_cut(midpoints)));
     }
   }
   midpoints.resize(python_stop(midpoints.size(), max_points_));
@@ -796,27 +809,35 @@ std::vector<Point> TrackBuilderCore::chain_path_from_vehicle(
   // The car faces its first pair, within one bridged step.
   const auto faces_car = [&](std::size_t i) {
     return python_dist(points[i], vehicle) <= kFallbackFactor * max_step_m_ &&
-           pair_faces((*pairs)[i], vehicle_yaw_);
+           pair_faces(pair_at(pairs, i), vehicle_yaw_);
   };
-  bool any_facing = false;
-  for (std::size_t i = 0; pairs && i < points.size() && !any_facing; ++i) {
-    any_facing = faces_car(i);
-  }
-  std::size_t start = 0;
-  double start_distance = kInfinity;
-  bool found = false;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    if (any_facing && !faces_car(i)) {
-      continue;
+  // Python's min() over the facing candidates, or over all when none faces.
+  struct Nearest
+  {
+    std::size_t index = 0;
+    double distance = kInfinity;
+    bool found = false;
+
+    void offer(std::size_t i, double candidate)
+    {
+      if (!found || candidate < distance) {
+        index = i;
+        distance = candidate;
+        found = true;
+      }
     }
+  };
+  Nearest nearest;
+  Nearest nearest_facing;
+  for (std::size_t i = 0; i < points.size(); ++i) {
     const double distance =
       python_square(points[i].x - vehicle.x) + python_square(points[i].y - vehicle.y);
-    if (!found || distance < start_distance) {
-      start = i;
-      start_distance = distance;
-      found = true;
+    nearest.offer(i, distance);
+    if (pairs && faces_car(i)) {
+      nearest_facing.offer(i, distance);
     }
   }
+  const std::size_t start = nearest_facing.found ? nearest_facing.index : nearest.index;
 
   auto ordered = run_chaining(chaining, points, start, pairs);
   if (sectored(chaining)) {
@@ -900,14 +921,14 @@ std::optional<double> TrackBuilderCore::initial_heading(
 }
 
 void TrackBuilderCore::sector_steps(
-  std::span<const Point> points, std::optional<Pairs> pairs, const std::vector<char> & remaining,
+  std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
   std::size_t current, double heading)
 {
   steps_.clear();
   fallbacks_.clear();
   redundant_.clear();
   const auto [x, y] = points[current];
-  const auto previous = pair_at(pairs, current);
+  const ConePair * previous = pair_at(pairs, current);
   for (std::size_t j = 0; j < points.size(); ++j) {
     if (!remaining[j]) {
       continue;
@@ -919,7 +940,7 @@ void TrackBuilderCore::sector_steps(
       redundant_.push_back(j);
       continue;
     }
-    const auto pair = pair_at(pairs, j);
+    const ConePair * pair = pair_at(pairs, j);
     const bool fallback = distance > max_step_m_ || (pair && pair->wide);
     if (fallback && (!pair || distance > kFallbackFactor * max_step_m_)) {
       continue;
@@ -946,16 +967,6 @@ void TrackBuilderCore::sector_steps(
     (fallback ? fallbacks_ : steps_).push_back({score, j, candidate_heading});
   }
 }
-
-namespace
-{
-
-bool step_before(const TrackBuilderCore::Step & a, const TrackBuilderCore::Step & b)
-{
-  return a.score < b.score || (a.score == b.score && a.index < b.index);
-}
-
-}  // namespace
 
 std::vector<Point> TrackBuilderCore::constrained_greedy(
   std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs)
@@ -985,7 +996,10 @@ std::vector<Point> TrackBuilderCore::constrained_greedy(
     if (options.empty()) {
       break;
     }
-    const auto & step = *std::min_element(options.begin(), options.end(), step_before);
+    const auto & step =
+      *std::min_element(options.begin(), options.end(), [](const Step & a, const Step & b) {
+        return a.score < b.score || (a.score == b.score && a.index < b.index);
+      });
     current = step.index;
     heading = step.heading;
     ordered.push_back(points[current]);
@@ -1017,26 +1031,49 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
   std::vector<State> beam{{{start}, std::vector<char>(points.size(), 1), *heading, 0.0}};
   beam.front().remaining[start] = 0;
 
-  std::vector<State> normal;
-  std::vector<State> bridged;
+  // A child of beam[parent], built as a State only if it survives.
+  struct Extension
+  {
+    double cost;
+    std::size_t parent;
+    std::size_t index;
+    double heading;
+  };
+  const auto extend = [](
+                        std::vector<Extension> & extensions, const std::vector<Step> & options,
+                        std::size_t parent, double cost) {
+    for (const auto & step : options) {
+      extensions.push_back({cost + step.score, parent, step.index, step.heading});
+    }
+  };
+  // Parent paths all have one length, so this is the order of the child paths.
+  const auto before = [&beam](const Extension & a, const Extension & b) {
+    const auto path_before = [&] {
+      if (a.parent != b.parent) {
+        const auto order = beam[a.parent].path <=> beam[b.parent].path;
+        if (order != 0) {
+          return order < 0;
+        }
+      }
+      return a.index < b.index;
+    };
+    return a.cost < b.cost || (a.cost == b.cost && path_before());
+  };
+
+  std::vector<Extension> normal;
+  std::vector<Extension> bridged;
+  std::vector<State> next;
   for (std::int64_t depth = 0; depth < beam_depth_; ++depth) {
     normal.clear();
     bridged.clear();
-    for (const auto & state : beam) {
+    for (std::size_t parent = 0; parent < beam.size(); ++parent) {
+      auto & state = beam[parent];
       sector_steps(points, pairs, state.remaining, state.path.back(), state.heading);
-      auto remaining = state.remaining;
       for (const std::size_t j : redundant_) {
-        remaining[j] = 0;
+        state.remaining[j] = 0;
       }
-      for (auto [extensions, options] :
-           {std::pair{&normal, &steps_}, std::pair{&bridged, &fallbacks_}}) {
-        for (const auto & step : *options) {
-          State child{state.path, remaining, step.heading, state.cost + step.score};
-          child.path.push_back(step.index);
-          child.remaining[step.index] = 0;
-          extensions->push_back(std::move(child));
-        }
-      }
+      extend(normal, steps_, parent, state.cost);
+      extend(bridged, fallbacks_, parent, state.cost);
     }
     // A path that needs a fallback never beats one that does not.
     auto & extensions = normal.empty() ? bridged : normal;
@@ -1046,11 +1083,17 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
     const auto keep = std::min(extensions.size(), static_cast<std::size_t>(beam_width_));
     std::partial_sort(
       extensions.begin(), extensions.begin() + static_cast<std::ptrdiff_t>(keep), extensions.end(),
-      [](const State & a, const State & b) {
-        return a.cost < b.cost || (a.cost == b.cost && a.path < b.path);
-      });
-    extensions.resize(keep);
-    std::swap(beam, extensions);
+      before);
+    next.clear();
+    for (std::size_t k = 0; k < keep; ++k) {
+      const auto & extension = extensions[k];
+      const auto & parent = beam[extension.parent];
+      auto & child =
+        next.emplace_back(State{parent.path, parent.remaining, extension.heading, extension.cost});
+      child.path.push_back(extension.index);
+      child.remaining[extension.index] = 0;
+    }
+    std::swap(beam, next);
   }
   std::vector<Point> result;
   result.reserve(beam.front().path.size());
@@ -1060,7 +1103,7 @@ std::vector<Point> TrackBuilderCore::fixed_width_beam_search(
   return result;
 }
 
-std::vector<Point> TrackBuilderCore::end_before_loop(std::span<const Point> points) const
+std::size_t TrackBuilderCore::loop_cut(std::span<const Point> points) const
 {
   double travelled = 0.0;
   for (std::size_t index = 1; index < points.size(); ++index) {
@@ -1068,10 +1111,16 @@ std::vector<Point> TrackBuilderCore::end_before_loop(std::span<const Point> poin
     if (
       travelled > kLoopArcFactor * max_step_m_ &&
       python_dist(points[index], points[0]) < max_step_m_) {
-      return {points.begin(), points.begin() + static_cast<std::ptrdiff_t>(index)};
+      return index;
     }
   }
-  return {points.begin(), points.end()};
+  return points.size();
+}
+
+std::vector<Point> TrackBuilderCore::end_before_loop(std::span<const Point> points) const
+{
+  const auto kept = points.first(loop_cut(points));
+  return {kept.begin(), kept.end()};
 }
 
 }  // namespace lhr_track_builder

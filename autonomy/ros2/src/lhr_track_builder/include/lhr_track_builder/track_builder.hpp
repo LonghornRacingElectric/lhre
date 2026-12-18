@@ -1,4 +1,4 @@
-// The track builder's core: cone pairing and centerline chaining, no ROS (ADR-020).
+// The track builder's core: cone pairing and centerline chaining, no ROS.
 #pragma once
 
 #include <array>
@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lhr_track_builder
@@ -63,9 +64,8 @@ struct BoundaryCandidates
   std::vector<std::optional<ConePair>> pairs;
 };
 
-// The node's 19 parameters with the Python node's defaults. The core reads
-// the pairing and chaining ones. The shell reads frame_id, publish_hz and
-// cone_topic.
+// The node's parameters with the Python node's defaults. The shell reads
+// frame_id, publish_hz and cone_topic, and the core reads the rest.
 struct TrackBuilderConfig
 {
   std::string frame_id = "map";
@@ -114,6 +114,7 @@ public:
   TrackBuilderCore & operator=(TrackBuilderCore &&) noexcept;
 
   // Replaces the cone map. A repeated ID moves its cone and keeps its place.
+  // A bad side throws and leaves the map unchanged.
   void cones(std::span<const ConeObservation> observations);
   void odom(double x, double y, double yaw);
   // The centerline to publish, empty when there is none.
@@ -124,19 +125,20 @@ public:
   const std::vector<Cone> & unknown_cones() const { return sides_[2]; }
 
   // The steps of tick(), public for the tests and the binding.
-  BoundaryCandidates boundary_candidates();
-  std::vector<Point> pair_boundary_graph();
+  const BoundaryCandidates & boundary_candidates();
   std::vector<Point> chain_midpoints(std::vector<Point> midpoints, std::optional<Pairs> pairs);
   std::vector<Point> chain_path_from_vehicle(
     std::span<const Point> points, std::optional<Pairs> pairs);
   std::vector<Point> chain_path_without_vehicle(
     std::span<const Point> points, std::optional<Pairs> pairs);
-  static std::vector<Point> greedy_chain_path(std::span<const Point> points, std::size_t start);
   std::vector<Point> constrained_greedy(
     std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
   std::vector<Point> fixed_width_beam_search(
     std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
   std::vector<Point> end_before_loop(std::span<const Point> points) const;
+
+private:
+  using Edge = std::pair<std::size_t, std::size_t>;
 
   enum class Pairing : std::uint8_t
   {
@@ -160,21 +162,25 @@ public:
     double heading;
   };
 
-private:
   std::vector<Point> pair_nearest();
   std::vector<Point> pair_classified();
   std::vector<Point> pair_boundary();
+  std::vector<Point> pair_boundary_graph();
+  static std::vector<Point> greedy_chain_path(std::span<const Point> points, std::size_t start);
   std::vector<Point> run_chaining(
     Chaining chaining, std::span<const Point> points, std::size_t start,
     std::optional<Pairs> pairs);
   std::optional<double> initial_heading(std::span<const Point> points, std::size_t start) const;
   void sector_steps(
-    std::span<const Point> points, std::optional<Pairs> pairs, const std::vector<char> & remaining,
+    std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);
   static bool sectored(Chaining chaining);
   Chaining chaining_or_throw() const;
+  std::size_t loop_cut(std::span<const Point> points) const;
   const std::vector<Point> & cone_points();
-  bool triangulate(std::span<const Point> points);
+  bool triangulate();
+  const std::vector<Edge> & unique_edges();
+  BoundaryCandidates collect_boundary_candidates();
 
   Pairing pairing_;
   Chaining chaining_;
@@ -200,10 +206,16 @@ private:
   double vehicle_yaw_ = 0.0;
   bool have_odom_ = false;
 
+  // These depend only on the cones and the config, so they last until the next cones().
+  bool cone_points_stale_ = true;
+  std::vector<Point> cone_points_;
+  std::optional<bool> triangulated_;
+  std::vector<std::array<std::size_t, 3>> triangles_;
+  std::optional<BoundaryCandidates> candidates_;
+
   // Reused between calls.
   std::unique_ptr<Delaunay> delaunay_;
-  std::vector<std::array<std::size_t, 3>> triangles_;
-  std::vector<Point> cone_points_;
+  std::vector<Edge> edges_;
   std::vector<std::pair<std::int32_t, std::size_t>> id_order_;
   std::vector<Step> steps_;
   std::vector<Step> fallbacks_;

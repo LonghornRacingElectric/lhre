@@ -59,8 +59,8 @@ struct Solver
   std::vector<std::size_t> path;
   std::vector<std::size_t> col4row;
   std::vector<std::size_t> row4col;
-  std::vector<bool> scanned_rows;
-  std::vector<bool> scanned_columns;
+  std::vector<char> scanned_rows;
+  std::vector<char> scanned_columns;
   std::vector<std::size_t> remaining;
 
   // Returns the sink column and the path's reduced cost.
@@ -72,15 +72,15 @@ struct Solver
       // Reverse order gives a constant matrix the identity solution.
       remaining[it] = size - it - 1;
     }
-    scanned_rows.assign(size, false);
-    scanned_columns.assign(size, false);
+    scanned_rows.assign(size, 0);
+    scanned_columns.assign(size, 0);
     shortest_path_costs.assign(size, kInfinity);
 
     std::size_t sink = kNone;
     while (sink == kNone) {
       std::size_t index = kNone;
       double lowest = kInfinity;
-      scanned_rows[row] = true;
+      scanned_rows[row] = 1;
       for (std::size_t it = 0; it < remaining_count; ++it) {
         const std::size_t j = remaining[it];
         const double reduced = min_value + cost[row * size + j] - u[row] - v[j];
@@ -106,7 +106,7 @@ struct Solver
       } else {
         row = row4col[j];
       }
-      scanned_columns[j] = true;
+      scanned_columns[j] = 1;
       remaining[index] = remaining[--remaining_count];
     }
     return {sink, min_value};
@@ -134,8 +134,8 @@ std::vector<std::size_t> linear_sum_assignment(std::span<const double> cost, std
     .path = std::vector<std::size_t>(size, kNone),
     .col4row = std::vector<std::size_t>(size, kNone),
     .row4col = std::vector<std::size_t>(size, kNone),
-    .scanned_rows = std::vector<bool>(size),
-    .scanned_columns = std::vector<bool>(size),
+    .scanned_rows = std::vector<char>(size),
+    .scanned_columns = std::vector<char>(size),
     .remaining = std::vector<std::size_t>(size)};
 
   for (std::size_t current_row = 0; current_row < size; ++current_row) {
