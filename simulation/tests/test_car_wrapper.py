@@ -146,6 +146,14 @@ empty-folder:
 \t$(write_run)
 \tmkdir -p .cache/empty
 
+nested-empty-folder:
+\t$(write_run)
+\tmkdir -p results/lap/empty
+
+nested-link:
+\t$(write_run)
+\tln -s .. results/lap/link
+
 pycache:
 \t$(write_run)
 \tprintf 'new bytecode\\n' > common/__pycache__/vehicle_io.cpython-311.pyc
@@ -943,6 +951,36 @@ def test_make_car_fails_a_target_that_makes_an_empty_folder_in_bobsim(lhre):
     assert "\n.cache\n" in result.stderr
 
 
+def test_make_car_fails_a_new_empty_folder_in_an_ignored_folder_with_files(lhre):
+    # results/ already holds a file, so only the new folder itself shows.
+    _write(lhre / "simulation" / "bobsim" / "results" / "lap" / "run.csv", "old\n")
+    result = _make_car(lhre, "nested-empty-folder")
+    assert result.returncode != 0
+    assert "results/lap/empty" in result.stderr
+
+
+def test_make_car_fails_a_new_folder_link_in_an_ignored_folder(lhre):
+    # os.walk does not follow a folder link, so the link itself is stamped.
+    _write(lhre / "simulation" / "bobsim" / "results" / "lap" / "run.csv", "old\n")
+    result = _make_car(lhre, "nested-link")
+    assert result.returncode != 0
+    assert "results/lap/link" in result.stderr
+
+
+def test_make_car_stops_when_it_cannot_read_an_ignored_folder(lhre):
+    if os.geteuid() == 0:
+        pytest.skip("root reads every folder")
+    locked = lhre / "simulation" / "bobsim" / "results" / "locked"
+    _write(locked / "run.csv", "old\n")
+    locked.chmod(0)
+    try:
+        result = _make_car(lhre, "ok")
+    finally:
+        locked.chmod(0o755)
+    assert result.returncode != 0
+    assert "cannot read" in result.stderr
+
+
 def test_make_car_runs_an_opt_target_and_keeps_its_results(lhre):
     # Since BobSim #221, the opt-* targets sweep the car in BOBSIM_VEHICLE.
     result = _make_car(lhre, "opt-standard")
@@ -960,7 +998,8 @@ def test_make_car_does_not_walk_node_modules_in_bobsim(lhre, monkeypatch):
     monkeypatch.setattr(car, "BOBSIM", lhre / "simulation" / "bobsim")
     _write(lhre / "simulation" / "bobsim" / "results" / "app" / "node_modules" / "x" / "index.js", "")
     _write(lhre / "simulation" / "bobsim" / "results" / "run.csv", "")
-    assert sorted(car._stamps("results")) == ["results/run.csv"]
+    # Folders are recorded too, so a new empty folder shows as a write.
+    assert sorted(car._stamps("results")) == ["results", "results/app", "results/run.csv"]
 
 
 def test_make_car_ignores_bytecode_that_python_writes_into_bobsim(lhre):

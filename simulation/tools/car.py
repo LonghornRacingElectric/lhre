@@ -117,13 +117,34 @@ def _stamps(path):
     if not top.is_dir() or top.is_symlink():
         return {path: _stamp(top)}
     stamps = {}
-    for folder, dirs, files in os.walk(top):
-        dirs[:] = [name for name in dirs if name not in NOT_OUTPUTS]
+    for folder, dirs, files in os.walk(top, onerror=_unreadable):
+        here = Path(folder)
+        # A folder has no stamp of its own that a run leaves alone (bytecode
+        # writes change its mtime). Record that it exists, so a new empty
+        # folder shows as a write.
+        stamps[here.relative_to(BOBSIM).as_posix()] = "folder"
+        kept = []
+        for name in dirs:
+            if name in NOT_OUTPUTS:
+                continue
+            if (here / name).is_symlink():
+                # os.walk does not follow it, so stamp the link itself.
+                files.append(name)
+            else:
+                kept.append(name)
+        dirs[:] = kept
         for name in files:
-            file = Path(folder) / name
+            file = here / name
             stamps[file.relative_to(BOBSIM).as_posix()] = _stamp(file)
-    # An empty folder has no file to stamp. Record that it exists.
-    return stamps or {path: "folder"}
+    return stamps
+
+
+def _unreadable(error):
+    # A folder the check cannot read could hide a write, so stop the run.
+    sys.exit(
+        f"car: cannot read {error.filename} in bobsim/ ({error.strerror}). "
+        "Fix its permissions or delete it, then run again."
+    )
 
 
 def _stamp(path):

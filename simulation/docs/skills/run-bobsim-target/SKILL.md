@@ -38,8 +38,9 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
 5. Find the outputs in `out/car/<target>/`, or `out/car/<target>--<name>/`
    for a candidate. The metrics are in `generated_results/`. Lap, envelope
    and optimization results keep their BobSim path, for example
-   `simulations/lap/results/`. `identity.json` names the commits, the
-   vehicle sha256 and the image. Do not commit them.
+   `simulations/lap/results/`. A CSV file of 1 MiB or more is not copied.
+   Find it under `out/car/<target>/.bobsim/`. `identity.json` names the
+   commits, the vehicle sha256 and the image. Do not commit them.
 
 ## Limits
 
@@ -51,4 +52,6 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
   `shark-overlay`. See the list in
   [bobsim.md](../../bobsim.md#run-a-bobsim-target-on-our-car). Run such a
   target with `make bobsim`, and say that it used BobSim's car.
-- Say which BobSim SHA gave the result. It is in `identity.json`.
+- Say which BobSim SHA gave the result. For `make car`, it is in
+  `identity.json`. For `make bobsim`, get it with
+  `git -C bobsim rev-parse HEAD`.
