@@ -20,6 +20,7 @@ from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
 import rclpy
+from rclpy.parameter import Parameter
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
@@ -77,8 +78,7 @@ def test_imported_cloud_drives_boundary_path_and_command_without_cone_ids():
     rclpy.init()
     detector = LidarConeDetector()
     builder = TrackBuilder()
-    control = PurePursuit()
-    control._closed_path = False
+    control = PurePursuit(parameter_overrides=[Parameter('closed_path', value=False)])
     try:
         builder._pairing_strategy = 'boundary_graph'
         builder._pairing_algorithm = builder._get_pairing_algorithm()
