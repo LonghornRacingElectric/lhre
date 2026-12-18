@@ -75,10 +75,12 @@ DetectorConfig declare_config(rclcpp::Node & node, Eigen::Isometry3d & configure
   config.boundary_gap_angle_deg =
     node.declare_parameter("boundary_gap_angle_deg", config.boundary_gap_angle_deg);
   const auto vehicle = lhr_vehicle::load_vehicle();
-  config.car_x_min = -(vehicle.wheel_radius_m + 0.3);
-  // The front is the body box's nose from the CAD (autonomy.yml), as Python's car_box().
-  config.car_x_max = vehicle.body_front_x_m() + 0.25;
-  config.car_half_width = vehicle.half_track_m() + vehicle.wheel_width_m / 2.0 + 0.12;
+  const auto box = car_box(
+    vehicle.wheel_radius_m, vehicle.body_front_x_m(), vehicle.half_track_m(),
+    vehicle.wheel_width_m);
+  config.car_x_min = box.x_min;
+  config.car_x_max = box.x_max;
+  config.car_half_width = box.half_width;
   configured_mount.translation() = Eigen::Vector3d(
     vehicle.lidar_position_m[0], vehicle.lidar_position_m[1], vehicle.lidar_position_m[2]);
   configured_mount.linear() =

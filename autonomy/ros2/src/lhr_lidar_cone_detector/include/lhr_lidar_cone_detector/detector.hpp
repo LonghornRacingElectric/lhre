@@ -44,11 +44,16 @@ struct DetectorConfig
   double boundary_link_distance = 3.0;
   double boundary_gap_distance = 3.3;
   double boundary_gap_angle_deg = 40.0;
-  // The shell supplies vehicle dimensions from lhr_vehicle.
+  // The shell supplies car_box() of lhr_vehicle's dimensions.
   double car_x_min = 0.0;
   double car_x_max = 0.0;
   double car_half_width = 0.0;
 };
+
+// The car's own box that the detector drops, as Python's car_box(vehicle). The front
+// is the body box's nose from the CAD (autonomy.yml). The arguments are lhr_vehicle's.
+CarBox car_box(
+  double wheel_radius_m, double body_front_x_m, double half_track_m, double wheel_width_m);
 
 // One processed scan's cone detections in map, before map association.
 struct ScanDetections

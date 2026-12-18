@@ -183,6 +183,8 @@ class DetectorAdapter:
     node_name = 'lidar_cone_detector'
     inputs = {'points': '/lhr/lidar/points', 'odom': '/lhr/vehicle/odom',
               'tf': '/tf', 'tf_static': '/tf_static'}
+    # The 10/4 Mid-360 bags have no /tf: /tf_static has the mount, odometry the pose.
+    optional_inputs = ('tf',)
 
     def __init__(self, params):
         self.params = dict(params)
