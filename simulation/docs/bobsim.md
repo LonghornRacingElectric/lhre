@@ -56,7 +56,7 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 `make car` runs one BobSim target on one car file and keeps what it made
 with a record of what ran. CI checks only the FourPost targets.
 
-Since BobSim `d58e488` (#221), these targets read the car from
+Since BobSim `c444141` (#221), these targets read the car from
 `BOBSIM_VEHICLE`, write under `BOBSIM_OUT` and read their generated
 inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 
@@ -64,9 +64,13 @@ inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 - `lap-eval`, `lap-eval-qss`, `lap-eval-transient` and `lap-eval-all-dof`
 - `envelope-ggv` and `envelope-ymd`
 - `opt-standard`, `opt-standard-setup`, `opt-standard-architecture`,
-  `opt-solve`, `opt-trade` and `opt-envelope`. They sweep our car from a
-  staged BobLib copy under `BOBSIM_OUT`, and write the sweep config to
-  `optimization/Build/_doe_config.yaml` there.
+  `opt-solve` and `opt-trade`. They sample and compile our car from a
+  staged BobLib copy under `BOBSIM_OUT`. `opt-standard*` write the sweep
+  config to `optimization/Build/_doe_config.yaml` there. `opt-solve` and
+  `opt-trade` write their own config under
+  `optimization/Build/StandardSens/solve/` and `.../trade/` there.
+- `opt-envelope`. It uses no BobLib and no sweep config. It sweeps the
+  envelope model of our car.
 
 So a run of one of them cannot mix two cars, and files that `make bobsim`
 left in the checkout do not change it. CI runs only the FourPost targets,
@@ -283,13 +287,13 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
-### BobSim `d58e488`
+### BobSim `c444141`
 
-This PR moves the pin from `35e7c24` to `d58e488`. That commit is the head
+This PR moves the pin from `35e7c24` to `c444141`. That commit is the head
 of BobSim #221, which is not merged yet. BobLib stays at `7870671`.
 
-#221 makes the `opt-*` targets sweep the car in `BOBSIM_VEHICLE` from a
-staged BobLib copy. Before, they swept BobSim's own car and took only the
+#221 makes the `opt-*` targets sweep the car in `BOBSIM_VEHICLE` and
+compile it from a staged BobLib copy. Before, they swept BobSim's own car and took only the
 FourPost metrics from ours. It also keeps the `envelope-ymd` slice cache
 under `BOBSIM_OUT`. No standard evaluation changes.
 
