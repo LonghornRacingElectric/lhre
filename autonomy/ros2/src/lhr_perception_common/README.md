@@ -25,7 +25,8 @@ A reversal needs twice the initial confirmation count.
 
 Eigen computes local boundary tangents.
 Qhull computes Delaunay edges with the same options as SciPy: `d Qbb Qc Qz Q12 Qt`.
-This dependency preserves edge choices on cocircular cone layouts.
+These options give the same edges as SciPy when the triangulation is unique.
+Exactly cocircular cones have no unique triangulation, and the edges can then differ ([Tests](#tests)).
 An alternative triangulator could change which boundaries merge.
 The reentrant Qhull API keeps state local to each call.
 
