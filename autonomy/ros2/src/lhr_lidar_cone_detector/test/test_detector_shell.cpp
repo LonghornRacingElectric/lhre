@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "lhr_lidar_cone_detector/detector_shell.hpp"
@@ -489,6 +491,46 @@ TEST_F(DetectorShellTest, UsesConfiguredMountWithoutSensorTf)
   ASSERT_EQ(shell.core().cone_map.size(), 1U);
   EXPECT_NEAR(shell.core().cone_map[0][0], 4.05, 1e-6);
   EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
+}
+
+TEST_F(DetectorShellTest, MalformedCloudCannotReachCore)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  auto input = cloud();
+  input->data.clear();
+  shell.on_cloud(input);
+  EXPECT_NO_THROW(shell.process());
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
+TEST_F(DetectorShellTest, PublishesDebugMarkersToASubscriber)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  int received = 0;
+  const auto subscription = shell.create_subscription<visualization_msgs::msg::MarkerArray>(
+    "/lhr/perception/debug", 10, [&received](const visualization_msgs::msg::MarkerArray & markers) {
+      EXPECT_EQ(markers.markers.at(0).ns, "debug_cones");
+      ++received;
+    });
+  // Discovery matches the subscription on its own thread.
+  for (int attempt = 0; attempt < 500 && shell.debug_publisher().get_subscription_count() == 0;
+       ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ASSERT_EQ(shell.debug_publisher().get_subscription_count(), 1U);
+  shell.on_odom(odom(1));
+  shell.on_cloud(cloud(1));
+  shell.process();
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(shell.get_node_base_interface());
+  for (int attempt = 0; attempt < 500 && received == 0; ++attempt) {
+    executor.spin_some();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(received, 1);
 }
 
 TEST_F(DetectorShellTest, MalformedCloudCannotReachCore)

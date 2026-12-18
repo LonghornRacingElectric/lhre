@@ -65,7 +65,11 @@ struct GroundPlane
   double tilt() const;
   // The signed distance from the base_link origin up to the plane.
   double offset() const;
+  // 1 / |normal|, which turns a vertical distance to the plane into a normal one.
+  double scale() const;
   double height_above(const std::array<double, 3> & point) const;
+  // With scale() computed once, for a caller that measures many points.
+  double height_above(const std::array<double, 3> & point, double scale) const;
   bool operator==(const GroundPlane &) const = default;
 };
 

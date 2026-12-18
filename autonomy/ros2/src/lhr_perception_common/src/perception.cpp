@@ -293,7 +293,7 @@ StableSideLabels::StableSideLabels(int confirmations) : confirmations_(confirmat
   }
 }
 
-std::vector<int> StableSideLabels::labels(std::size_t size)
+const std::vector<int> & StableSideLabels::labels(std::size_t size)
 {
   if (size < labels_.size()) {
     throw std::invalid_argument("cone map cannot shrink");
@@ -304,7 +304,7 @@ std::vector<int> StableSideLabels::labels(std::size_t size)
   return labels_;
 }
 
-std::vector<int> StableSideLabels::update(const std::vector<int> & proposed)
+const std::vector<int> & StableSideLabels::update(const std::vector<int> & proposed)
 {
   labels(proposed.size());
   for (std::size_t index = 0; index < proposed.size(); ++index) {

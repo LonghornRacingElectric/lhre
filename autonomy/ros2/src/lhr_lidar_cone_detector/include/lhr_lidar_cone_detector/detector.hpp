@@ -66,7 +66,7 @@ public:
   int process(
     std::span<const float> xyz, std::int64_t stamp_ns, const Eigen::Isometry3d & sensor_to_base,
     const Eigen::Isometry3d & base_to_map);
-  std::vector<Point> stack_scan(std::int64_t stamp_ns, const std::vector<Point> & points);
+  std::vector<Point> stack_scan(std::int64_t stamp_ns, std::vector<Point> points);
   std::vector<std::vector<Point>> cluster(const std::vector<Point> & points) const;
   bool is_cone(const std::vector<Point> & points) const;
   void update_side_classification(const lhr_perception_common::Pose2D & pose);
@@ -84,6 +84,10 @@ public:
 
 private:
   DetectorConfig config_;
+  // height_filter_frame is sensor, not base_link. Set once, as process reads it per point.
+  bool sensor_heights_;
+  // Reused by each scan, so a scan allocates only when it is larger than all before it.
+  std::vector<Point> base_;
   std::deque<std::pair<std::int64_t, std::vector<Point>>> history_;
   lhr_perception_common::StableSideLabels stable_sides_;
   std::optional<lhr_perception_common::Pose2D> last_side_pose_;

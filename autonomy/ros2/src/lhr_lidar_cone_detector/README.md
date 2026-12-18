@@ -12,6 +12,8 @@ The executable is `lidar_cone_detector_cpp`. Both demo launches accept
 The core preserves scan-time filtering, bounded scan stacking, connected
 clusters, map association, and side confirmation. The shell retains pending
 scans until their transforms arrive. It takes point clouds by shared pointer.
+It builds the debug markers on `/lhr/perception/debug` only when the topic
+has a subscriber.
 
 ## Ground model
 
@@ -103,8 +105,8 @@ Run both on jet-sone at stock clocks
   ground model, the band fallback counts and `last_scan`.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
   the ground topic and settings, cloud decoding, transforms, the bounded
-  pending-scan queue, late poses, the configured mount and marker
-  replacement.
+  pending-scan queue, late poses, the configured mount, marker
+  replacement and the debug markers for a subscriber.
 - `test_cpp_core.py` runs the 57 Python cases of `test_detector`,
   `test_stacking`, `test_side_recovery`, `test_unclassified_mode`,
   `test_ground_plane` and `test_ground_model` from `lhr_perception` on the

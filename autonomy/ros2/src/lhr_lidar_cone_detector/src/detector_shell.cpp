@@ -74,13 +74,6 @@ DetectorConfig declare_config(rclcpp::Node & node, Eigen::Isometry3d & configure
     node.declare_parameter("boundary_gap_distance", config.boundary_gap_distance);
   config.boundary_gap_angle_deg =
     node.declare_parameter("boundary_gap_angle_deg", config.boundary_gap_angle_deg);
-  if (
-    config.sensor_transform_source != "tf" && config.sensor_transform_source != "vehicle_config") {
-    throw std::invalid_argument("sensor_transform_source must be tf or vehicle_config");
-  }
-  if (config.height_filter_frame != "base_link" && config.height_filter_frame != "sensor") {
-    throw std::invalid_argument("height_filter_frame must be base_link or sensor");
-  }
   const auto vehicle = lhr_vehicle::load_vehicle();
   config.car_x_min = -(vehicle.wheel_radius_m + 0.3);
   // The front is the body box's nose from the CAD (autonomy.yml), as Python's car_box().
@@ -242,12 +235,9 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const nav_msgs::msg::Odometry::ConstSharedPtr & odom) { on_odom(*odom); });
-  const double period_ns = 1.0 / core_.config().publish_hz * 1e9;
-  // Check the same expression that Python truncates before the integer conversion.
-  if (!std::isfinite(period_ns) || period_ns >= 0x1p63) {
-    throw std::invalid_argument("publish_hz must produce a finite timer period below 2^63 ns");
-  }
-  const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
+  // The core checked the rate. Truncate the period as Python's create_timer does.
+  const auto period =
+    std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
   timer_ = create_timer(period, [this]() { process(); });
 }
 
@@ -316,8 +306,11 @@ void DetectorShell::process()
     if (!core_.cone_map.empty()) {
       detected_pub_->publish(
         make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), false));
-      debug_pub_->publish(
-        make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
+      // Nothing reads the volatile debug topic without a subscriber, so do not build it.
+      if (debug_pub_->get_subscription_count() > 0) {
+        debug_pub_->publish(
+          make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
+      }
     }
     return;
   }
