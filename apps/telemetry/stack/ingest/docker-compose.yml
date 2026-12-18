@@ -99,11 +99,15 @@ services:
     networks:
       - telemetry_network
     ports:
-      # Default to loopback. Prod sets TELEMETRY_EXTERNAL_BIND to the box's
-      # non-public interface (tailnet or LAN IP) so off-box clients (the viewer
-      # MoTeC export, remote analysis) still reach Postgres. Never 0.0.0.0:
-      # Docker publishes bypass ufw, so that would reopen 5432 to the internet.
-      - "${TELEMETRY_EXTERNAL_BIND:-127.0.0.1}:5432:5432"
+      # Always publish on loopback: on-box clients connect to 127.0.0.1:5432
+      # (logsync with LOGSYNC_PG_HOST=127.0.0.1, the viewer's db-telemetry).
+      - "127.0.0.1:5432:5432"
+      # Also publish on TELEMETRY_EXTERNAL_BIND for off-box clients (the viewer
+      # MoTeC export, remote analysis). Prod sets it to the box's non-public
+      # interface (tailnet or LAN IP). Never 0.0.0.0: a Docker publish bypasses
+      # ufw, so that would reopen 5432 to the internet. The default 127.0.0.2
+      # keeps an unconfigured host loopback-only without a duplicate bind.
+      - "${TELEMETRY_EXTERNAL_BIND:-127.0.0.2}:5432:5432"
     tmpfs:
       - /tmp
       - /run/postgresql

@@ -108,12 +108,22 @@ class HostPortsTest(unittest.TestCase):
                         f"{path}: port {port} must publish on 127.0.0.1, not all interfaces",
                     )
 
-    def test_external_ports_bind_through_var_with_loopback_default(self):
+    def test_external_ports_bind_loopback_plus_configurable_interface(self):
         for path, container_ports in EXTERNAL_BIND.items():
             text = read(path)
             for port in container_ports:
                 with self.subTest(path=path, port=port):
-                    # The bind must read "${TELEMETRY_EXTERNAL_BIND:-DEFAULT}".
+                    # A fixed loopback publish keeps on-box clients working when
+                    # the variable points 5432/29092 at an external interface.
+                    self.assertRegex(
+                        text,
+                        r'"127\.0\.0\.1:' + f"{port}:{port}" + r'"',
+                        f"{path}: port {port} must keep a 127.0.0.1 publish for "
+                        "on-box clients (logsync, the viewer, the bridge)",
+                    )
+                    # A second publish through the variable reaches off-box
+                    # clients. Its default must be loopback (127.*), so an
+                    # unconfigured host stays closed and avoids a duplicate bind.
                     match = re.search(
                         r'"\$\{' + re.escape(BIND_VAR) + r':-([0-9.]+)\}:'
                         + f"{port}:{port}" + r'"',
@@ -121,22 +131,26 @@ class HostPortsTest(unittest.TestCase):
                     )
                     self.assertIsNotNone(
                         match,
-                        f"{path}: port {port} must bind through "
+                        f"{path}: port {port} must also bind through "
                         f"${{{BIND_VAR}:-...}}, so prod can set the interface",
                     )
-                    self.assertEqual(
-                        match.group(1),
-                        "127.0.0.1",
-                        f"{path}: port {port} default bind must be loopback, "
-                        "so an unconfigured host stays closed",
+                    self.assertTrue(
+                        match.group(1).startswith("127."),
+                        f"{path}: port {port} variable default must be loopback "
+                        f"(127.*), got {match.group(1)}",
                     )
-                    # It must not also publish on all interfaces.
+                    # No entry may publish on all interfaces.
                     for host_ip, _host_port, container_port in PUBLISHED_FULL.findall(text):
                         if int(container_port) == port:
                             self.assertNotEqual(
                                 host_ip or "",
                                 "0.0.0.0",
                                 f"{path}: port {port} must not publish on all interfaces",
+                            )
+                            self.assertNotEqual(
+                                host_ip or "",
+                                "",
+                                f"{path}: port {port} must not publish without a host IP",
                             )
 
     def test_gateway_url_is_not_logsync(self):
