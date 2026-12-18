@@ -1,0 +1,63 @@
+"""What the binding adds beyond the shared cases: argument checks and Python's hypot."""
+
+from dataclasses import fields
+import math
+import random
+import sys
+
+from lhr_control import pursuit
+import lhr_control_core
+import pytest
+
+
+def test_python_hypot_matches_math_hypot_bit_for_bit():
+    # The core measures lengths as CPython 3.12's math.hypot and math.dist do.
+    assert sys.version_info[:2] == (3, 12), 'recheck python_hypot against this CPython'
+    rng = random.Random(377)
+    values = [0.0, -0.0, 5e-324, 2.2250738585072014e-308, 1e-300, 1e-160, 1.0, 3.0, 4.0,
+              1e150, 1e300, 1.7976931348623157e308, math.inf, -math.inf, math.nan]
+    pairs = [(a, b) for a in values for b in values]
+    for _ in range(200_000):
+        scale = 10.0 ** rng.uniform(-8, 4)
+        pairs.append((rng.uniform(-scale, scale), rng.uniform(-scale, scale)))
+    for x, y in pairs:
+        want = math.hypot(x, y)
+        got = lhr_control_core.python_hypot(x, y)
+        if math.isnan(want):
+            assert math.isnan(got), (x, y)
+        else:
+            assert got == want and math.copysign(1.0, got) == math.copysign(1.0, want), (x, y)
+
+
+def test_config_has_the_dataclass_fields_and_defaults():
+    names = [field.name for field in fields(pursuit.PursuitConfig)]
+    python, cpp = pursuit.PursuitConfig(), lhr_control_core.PursuitConfig()
+    for name in names:
+        want, got = getattr(python, name), getattr(cpp, name)
+        assert (math.isnan(want) and math.isnan(got)) or got == want, name
+        assert type(got) is type(want), name
+    changed = lhr_control_core.PursuitConfig(curvature_window=3, closed_path=False)
+    assert (changed.curvature_window, changed.closed_path) == (3, False)
+    with pytest.raises(TypeError, match='target_speed'):
+        lhr_control_core.PursuitConfig(target_speed=5.0)
+
+
+@pytest.mark.parametrize('module', [pursuit, lhr_control_core])
+def test_both_cores_refuse_a_missing_geometry(module):
+    with pytest.raises(ValueError, match='wheelbase'):
+        module.PursuitCore(module.PursuitConfig(max_steer=0.4))
+    with pytest.raises(ValueError, match='control_hz'):
+        module.PursuitCore(module.PursuitConfig(max_steer=0.4, wheelbase=1.5, control_hz=0.0))
+
+
+@pytest.mark.parametrize('module', [pursuit, lhr_control_core])
+def test_both_refuse_a_closed_curvature_index_past_the_end(module):
+    with pytest.raises(IndexError):
+        module.estimate_curvature([(0., 0.), (1., 0.), (1., 1.)], 3, 1, True)
+
+
+def test_points_must_be_pairs():
+    core = lhr_control_core.PursuitCore(
+        lhr_control_core.PursuitConfig(max_steer=0.4, wheelbase=1.5))
+    with pytest.raises(RuntimeError):
+        core.centerline([(0., 0., 0.)], 0)

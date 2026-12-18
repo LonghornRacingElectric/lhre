@@ -211,3 +211,30 @@ def test_overrides_start_the_node_with_their_types(monkeypatch, exe):
         assert defaults[arg] != want, f'{arg} override is the node default'
         assert reached[arg] == want, arg
         assert type(reached[arg]) is type(want), arg
+
+
+def _remap_text(node):
+    return [tuple(''.join(s.text for s in part) for part in rule)
+            for rule in node._Node__remappings]
+
+
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'pursuit_node'), ('python', 'pursuit_node'), ('cpp', 'pursuit_node_cpp')])
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_pursuit_impl_swaps_only_the_executable(monkeypatch, perception, impl, executable):
+    # Python stays the default until the C++ port (#377) passes the gate.
+    # The shell declares the Python node's parameter types
+    # (test_pursuit_shell.cpp pins them), so the Python node stands in above.
+    overrides = {'pursuit_impl': impl} if impl else {}
+    context, nodes = _launch(monkeypatch, perception=perception, fault='cmd_nan', **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_control']
+    assert node.node_executable == executable
+    assert node._Node__node_name == 'pure_pursuit'
+    py_context, py_nodes = _launch(
+        monkeypatch, perception=perception, fault='cmd_nan', pursuit_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_control']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+    remaps = _remap_text(node)
+    assert remaps == _remap_text(python)
+    assert ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw') in remaps
