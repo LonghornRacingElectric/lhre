@@ -42,10 +42,6 @@ UNFINISHED = "unfinished"
 FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
-# At BobSim 35e7c24, the opt-* targets build their variants from BobSim's own
-# vehicle.yml and BobLib record, and only the FourPost metrics come from
-# BOBSIM_VEHICLE. A run would mix two cars.
-MIXES_CARS = re.compile(r"opt-.*")
 # Since BobSim #191, the lap, envelope and optimization targets write their
 # results to these folders under BOBSIM_OUT, by their path in the checkout.
 # Build/GGV holds the GGV CSVs that envelope-ggv and lap-eval make.
@@ -146,12 +142,6 @@ def written_into(before, after):
 def check_target(target):
     if not TARGET.fullmatch(target):
         raise Stop(f"make car: T='{target}' is not a BobSim target name.", 2)
-    if MIXES_CARS.fullmatch(target):
-        raise Stop(
-            f"make car: {target} builds its variants from BobSim's own car, not from BOBSIM_VEHICLE. "
-            "A run would mix two cars. Run it on BobSim's car with make bobsim T=" + target + ".",
-            2,
-        )
 
 
 def check_vehicle(vehicle):

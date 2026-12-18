@@ -56,23 +56,26 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 `make car` runs one BobSim target on one car file and keeps what it made
 with a record of what ran. CI checks only the FourPost targets.
 
-Since BobSim `35e7c24` (#191), these targets read the car from
+Since BobSim `d58e488` (#221), these targets read the car from
 `BOBSIM_VEHICLE`, write under `BOBSIM_OUT` and read their generated
 inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 
 - `standard-build`, `standard-build-four-post` and `standard-eval-*`
 - `lap-eval`, `lap-eval-qss`, `lap-eval-transient` and `lap-eval-all-dof`
-- `envelope-ggv`
+- `envelope-ggv` and `envelope-ymd`
+- `opt-standard`, `opt-standard-setup`, `opt-standard-architecture`,
+  `opt-solve`, `opt-trade` and `opt-envelope`. They sweep our car from a
+  staged BobLib copy under `BOBSIM_OUT`, and write the sweep config to
+  `optimization/Build/_doe_config.yaml` there.
 
 So a run of one of them cannot mix two cars, and files that `make bobsim`
-left in the checkout do not change it. Other targets have these gaps at
-`35e7c24`:
+left in the checkout do not change it. CI runs only the FourPost targets,
+so the others have no end-to-end run with our car yet. Other targets have
+these gaps:
 
-- The `opt-*` targets build their variants from BobSim's own
-  `vehicle.yml` and BobLib record. Only the FourPost metrics come from
-  `BOBSIM_VEHICLE`, so a run would mix two cars. `make car` refuses them.
-- `envelope-ymd`, `shark-overlay`, `knc-catalog` and the `visual-*`
-  targets write into the checkout. `make car` fails them (see below).
+- `shark-overlay`, `knc-catalog` and the `visual-*` targets write into the
+  checkout. `shark-overlay` also swaps BobSim's `vehicle.yml` in place.
+  `make car` fails them (see below).
 - `opt-search`, `opt-refined` and `reduced-suspension-correlation` read
   results of an earlier run. `make car` empties `BOBSIM_OUT` before each
   run, so they do not find them.
@@ -279,6 +282,20 @@ workspace. `1acfe2d` (#139) changes the default lap reference to a fixed
 minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
+
+### BobSim `d58e488`
+
+This PR moves the pin from `35e7c24` to `d58e488`. That commit is the head
+of BobSim #221, which is not merged yet. BobLib stays at `7870671`.
+
+#221 makes the `opt-*` targets sweep the car in `BOBSIM_VEHICLE` from a
+staged BobLib copy. Before, they swept BobSim's own car and took only the
+FourPost metrics from ours. It also keeps the `envelope-ymd` slice cache
+under `BOBSIM_OUT`. No standard evaluation changes.
+
+Move the pin to #221's merge commit on BobSim main before this PR merges.
+GitHub can delete the PR branch after the merge, and a pin on a deleted
+branch does not check out.
 
 ### BobSim `35e7c24` and BobLib `7870671`
 

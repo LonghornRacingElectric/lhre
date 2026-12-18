@@ -132,6 +132,11 @@ lap-results:
 \tmkdir -p $(BOBSIM_OUT)/simulations/envelope/Build/GGV
 \tprintf 'v,ax,ay\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/GGV/ggv.csv
 
+opt-standard:
+\t$(write_run)
+\tmkdir -p $(BOBSIM_OUT)/optimization/results
+\tprintf 'variant,metric\\n0,1.0\\n' > $(BOBSIM_OUT)/optimization/results/standard_sensitivity_results.csv
+
 odd-name:
 \t$(write_run)
 \tmkdir -p simulations/mbd/generated_results
@@ -938,12 +943,12 @@ def test_make_car_fails_a_target_that_makes_an_empty_folder_in_bobsim(lhre):
     assert "\n.cache\n" in result.stderr
 
 
-def test_make_car_refuses_an_opt_target(lhre):
-    # The opt-* targets build variants from BobSim's own car at 35e7c24.
+def test_make_car_runs_an_opt_target_and_keeps_its_results(lhre):
+    # Since BobSim #221, the opt-* targets sweep the car in BOBSIM_VEHICLE.
     result = _make_car(lhre, "opt-standard")
-    assert result.returncode == 2
-    assert "mix two cars" in result.stderr
-    assert not _out(lhre, "opt-standard").exists()
+    assert result.returncode == 0, result.stdout + result.stderr
+    table = _out(lhre, "opt-standard") / "optimization" / "results" / "standard_sensitivity_results.csv"
+    assert table.read_text(encoding="utf-8") == "variant,metric\n0,1.0\n"
 
 
 def test_make_car_does_not_walk_node_modules_in_bobsim(lhre, monkeypatch):

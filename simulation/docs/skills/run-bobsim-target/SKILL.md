@@ -47,8 +47,7 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
   for BobSim's car. Tell the user which car gave a result.
 - `make car` fails if `bobsim/` has local changes. Commit or discard
   them first.
-- At BobSim `35e7c24`, `make car` refuses the `opt-*` targets and fails
-  the targets that write into `bobsim/`, such as `envelope-ymd` and
+- `make car` fails the targets that write into `bobsim/`, such as
   `shark-overlay`. See the list in
   [bobsim.md](../../bobsim.md#run-a-bobsim-target-on-our-car). Run such a
   target with `make bobsim`, and say that it used BobSim's car.
