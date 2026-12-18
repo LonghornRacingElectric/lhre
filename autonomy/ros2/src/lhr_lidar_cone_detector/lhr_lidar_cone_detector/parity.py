@@ -1,57 +1,28 @@
 """Replay scan-time inputs through the original Python detector and the C++ core."""
 
-from collections import deque
 from dataclasses import fields
 import json
 import math
 from types import SimpleNamespace
+import weakref
 
-from geometry_msgs.msg import TransformStamped
 import lhr_lidar_cone_detector_core as core
-from lhr_perception.cone_side_classifier import StableSideLabels
-from lhr_perception.ground_plane import (
-    DEFAULT_GROUND_MODEL,
-    GROUND_FIT_DEFAULTS,
-    GROUND_MODELS,
-    GroundFitConfig,
-)
-from lhr_perception.lidar_cone_detector import (
-    car_box,
-    LidarConeDetector,
-    PENDING_SCANS,
-    ScanDetections,
-)
-from lhr_perception.transforms import rigid_transform_matrix, rpy_quaternion
-from lhr_vehicle import load_vehicle
+from lhr_perception.lidar_cone_detector import LidarConeDetector, ScanDetections
+from lhr_perception.transforms import rigid_transform_matrix
 import numpy as np
+import rclpy
 from rclpy.clock import ClockType
+from rclpy.context import Context
+from rclpy.parameter import Parameter
 from rclpy.time import Time
 from rosidl_runtime_py.convert import message_to_ordereddict
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import String
-from tf2_ros import Buffer
 
-# These are the Python node's declarations, independent of the C++ defaults.
-_SCALARS = {
-    'sensor_transform_source': 'tf', 'height_filter_frame': 'base_link',
-    'max_range': 20.0, 'min_range': 0.9, 'ground_z_min': 0.05, 'ground_z_max': 0.55,
-    'stack_window_sec': 0.5, 'stack_max_frames': 10, 'transform_wait_sec': 0.5,
-    'cluster_radius': 0.35, 'min_cluster_points': 3, 'max_cluster_extent': 0.5,
-    'max_cluster_points': 500, 'dedup_radius': 0.6, 'publish_hz': 10.0,
-    'classify_sides': True, 'side_vote_max_range': 7.0, 'side_vote_max_forward': 3.0,
-    'side_vote_max_lateral': 5.0, 'side_vote_deadband': 0.5, 'side_update_distance': 1.0,
-    'side_confirmations': 2, 'boundary_link_distance': 3.0,
-    'boundary_gap_distance': 3.3, 'boundary_gap_angle_deg': 40.0,
-    'ground_model': DEFAULT_GROUND_MODEL,
-}
-DEFAULTS = {**_SCALARS, **GROUND_FIT_DEFAULTS}
-ATTRIBUTES = {
-    name: '_' + {'stack_window_sec': 'stack_window',
-                 'min_cluster_points': 'min_cluster_pts',
-                 'max_cluster_points': 'max_cluster_pts',
-                 'boundary_gap_angle_deg': 'boundary_gap_angle'}.get(name, name)
-    for name in _SCALARS
-}
+# The node attributes whose names differ from their parameters' names.
+_ATTRIBUTES = {'stack_window_sec': '_stack_window', 'min_cluster_points': '_min_cluster_pts',
+               'max_cluster_points': '_max_cluster_pts',
+               'boundary_gap_angle_deg': '_boundary_gap_angle'}
 
 
 class CppMethods:
@@ -60,9 +31,11 @@ class CppMethods:
     def _cpp_core(self):
         if not hasattr(self, '_cpp'):
             config = core.DetectorConfig()
-            for name, attribute in ATTRIBUTES.items():
-                value = (self.get_parameter(name).value if name == 'publish_hz'
-                         and not hasattr(self, attribute) else getattr(self, attribute))
+            for name, parameter in self.get_parameters_by_prefix('').items():
+                if not hasattr(config, name):
+                    continue  # use_sim_time, and the ground fit, which follows
+                # Tests set the node's attributes, so these override the parameters.
+                value = getattr(self, _ATTRIBUTES.get(name, '_' + name), parameter.value)
                 if name == 'boundary_gap_angle_deg':
                     value = math.degrees(value)
                 setattr(config, name, value)
@@ -125,66 +98,7 @@ class CppMethods:
 
 
 class _PythonDetector(LidarConeDetector):
-    """Initialize the original algorithms without DDS, an executor or a wall clock."""
-
-    def __init__(self, params):
-        values = dict(DEFAULTS)
-        values.update({name: params[name] for name in DEFAULTS if name in params})
-        for name, attribute in ATTRIBUTES.items():
-            value = values[name]
-            setattr(self, attribute, math.radians(value) if name == 'boundary_gap_angle_deg'
-                    else value)
-        if self._sensor_transform_source not in ('tf', 'vehicle_config'):
-            raise ValueError('sensor_transform_source must be tf or vehicle_config')
-        if self._height_filter_frame not in ('base_link', 'sensor'):
-            raise ValueError('height_filter_frame must be base_link or sensor')
-        if self._stack_window < 0 or self._stack_max_frames < 1:
-            raise ValueError('Stack window must be nonnegative and frame limit positive')
-        if self._ground_model not in GROUND_MODELS:
-            raise ValueError('ground_model must be band or plane')
-        if self._ground_model == 'plane' and self._height_filter_frame != 'base_link':
-            raise ValueError('ground_model plane needs height_filter_frame base_link')
-        self._ground_fit = GroundFitConfig.from_parameters(values)
-        self._ground_frames = 0
-        self._ground_fallbacks = 0
-        self._ground_record = None
-        self._ground_log_due = {True: 0.0, False: 0.0}
-        self._ground_pub = (SimpleNamespace(publish=lambda _message: None)
-                            if self._ground_model == 'plane' else None)
-        self.last_scan = None
-        vehicle = load_vehicle()
-        self._car_x_min, self._car_x_max, self._car_half_width = car_box(vehicle)
-        self._configured_mount = TransformStamped()
-        translation = self._configured_mount.transform.translation
-        translation.x, translation.y, translation.z = vehicle.lidar_position_m
-        rotation = self._configured_mount.transform.rotation
-        rotation.x, rotation.y, rotation.z, rotation.w = rpy_quaternion(*vehicle.lidar_rpy_rad)
-        self._dedup_radius_sq = self._dedup_radius ** 2
-        self._scan_history = deque(maxlen=self._stack_max_frames)
-        self._last_scan_ns = None
-        self._pending = deque(maxlen=PENDING_SCANS)
-        self._tf_buffer = Buffer()
-        self._cone_map, self._cone_sides, self._side_votes = [], [], []
-        self._stable_sides = StableSideLabels(self._side_confirmations)
-        self._last_side_pose = None
-        self._published_namespaces = []
-        self.now_ns = 0
-        self.detections, self.debug = [], []
-        self._det_pub = SimpleNamespace(publish=self.detections.append)
-        self._debug_pub = SimpleNamespace(publish=self.debug.append)
-        self._clock = SimpleNamespace(now=lambda: Time(
-            nanoseconds=self.now_ns, clock_type=ClockType.ROS_TIME))
-        self._logger = SimpleNamespace(info=lambda *args, **kwargs: None,
-                                       warning=lambda *args, **kwargs: None)
-        self.processed = False
-
-    def get_clock(self):
-        """Read the replay event time."""
-        return self._clock
-
-    def get_logger(self):
-        """Discard logs without altering the detector algorithms."""
-        return self._logger
+    """The original node, which also records whether a timer tick found a scan."""
 
     def _next_scan(self):
         selected = super()._next_scan()
@@ -196,12 +110,41 @@ class _CppDetector(CppMethods, _PythonDetector):
     pass
 
 
+def _close(node, context):
+    node.destroy_node()
+    context.try_shutdown()
+
+
 class _Replay:
+    """Run one node in its own context, on replay time, and capture what it publishes."""
+
     def __init__(self, detector, params):
-        self.node = detector(params)
+        context = Context()
+        rclpy.init(args=[], context=context)
+        try:
+            self.node = detector(context=context, enable_rosout=False, parameter_overrides=[
+                Parameter(name, value=value) for name, value in params.items()])
+        except Exception:
+            context.try_shutdown()
+            raise
+        weakref.finalize(self, _close, self.node, context)
+        node = self.node
+        node.processed = False
+        self.detections, self.debug = [], []
+        node._det_pub.publish = self.detections.append
+        node._debug_pub.publish = self.debug.append
+        if node._ground_pub is not None:
+            node._ground_pub.publish = lambda _message: None
+        now_ns = self.now_ns = [0]
+        clock = SimpleNamespace(now=lambda: Time(
+            nanoseconds=now_ns[0], clock_type=ClockType.ROS_TIME))
+        node.get_clock = lambda: clock
+        logger = SimpleNamespace(info=lambda *args, **kwargs: None,
+                                 warning=lambda *args, **kwargs: None)
+        node.get_logger = lambda: logger
 
     def feed(self, name, message, stamp_ns):
-        self.node.now_ns = stamp_ns
+        self.now_ns[0] = stamp_ns
         if name == 'points':
             self.node._cloud_cb(message)
         elif name == 'odom':
@@ -217,9 +160,9 @@ class _Replay:
 
     def tick(self, stamp_ns):
         node = self.node
-        node.now_ns = stamp_ns
-        node.detections.clear()
-        node.debug.clear()
+        self.now_ns[0] = stamp_ns
+        self.detections.clear()
+        self.debug.clear()
         node._process()
         if not node.processed:
             return None
@@ -229,8 +172,8 @@ class _Replay:
             'last_scan_ns': node._last_scan_ns,
             'last_scan': None if node.last_scan is None else node.last_scan._asdict(),
             'ground': node._ground_record,
-            'detections': [message_to_ordereddict(message) for message in node.detections],
-            'debug': [message_to_ordereddict(message) for message in node.debug],
+            'detections': [message_to_ordereddict(message) for message in self.detections],
+            'debug': [message_to_ordereddict(message) for message in self.debug],
         }
 
 
@@ -243,11 +186,14 @@ class DetectorAdapter:
 
     def __init__(self, params):
         self.params = dict(params)
-        rate = float(params.get('publish_hz', DEFAULTS['publish_hz']))
-        if not math.isfinite(rate) or rate <= 0:
-            raise ValueError('publish_hz must be finite and positive')
-        self.tick_period_ns = int(1e9 / rate)
+        config = core.DetectorConfig()
+        config.publish_hz = self.params.get('publish_hz', config.publish_hz)
+        # The core checks the rate, as in the C++ shell.
+        core.DetectorCore(config)
+        # The period that Python's create_timer truncates to integer nanoseconds.
+        self.tick_period_ns = int(1.0 / config.publish_hz * 1e9)
         if self.tick_period_ns < 1:
+            # The harness takes a zero period for a node without a timer.
             raise ValueError('publish_hz must give a timer period of at least 1 ns')
 
     def decode(self, name, message):

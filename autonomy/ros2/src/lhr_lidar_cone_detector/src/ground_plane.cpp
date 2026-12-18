@@ -155,9 +155,18 @@ double GroundPlane::offset() const
   return height / std::sqrt(1.0 + slope_x * slope_x + slope_y * slope_y);
 }
 
+double GroundPlane::scale() const
+{
+  return 1.0 / std::sqrt(1.0 + slope_x * slope_x + slope_y * slope_y);
+}
+
 double GroundPlane::height_above(const std::array<double, 3> & point) const
 {
-  const double scale = 1.0 / std::sqrt(1.0 + slope_x * slope_x + slope_y * slope_y);
+  return height_above(point, scale());
+}
+
+double GroundPlane::height_above(const std::array<double, 3> & point, double scale) const
+{
   return (point[2] - slope_x * point[0] - slope_y * point[1] - height) * scale;
 }
 

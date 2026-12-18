@@ -12,6 +12,8 @@ The executable is `lidar_cone_detector_cpp`. Both demo launches accept
 The core preserves scan-time filtering, bounded scan stacking, connected
 clusters, map association, and side confirmation. The shell retains pending
 scans until their transforms arrive. It takes point clouds by shared pointer.
+It builds the debug markers on `/lhr/perception/debug` only when the topic
+has a subscriber.
 
 ## Ground model
 
@@ -45,10 +47,14 @@ score these on the Python node.
 ## Parity
 
 `lhr_lidar_cone_detector.parity:DetectorAdapter` feeds both detectors the
-recorded clouds, odometry and TF messages. It keeps the Python node's scan
-queue and its scan-time transform lookups. On each timer tick it compares the
-cone map, the side labels and votes, the last scan time, the last scan's
-detections, the ground record and both marker outputs.
+recorded clouds, odometry and TF messages. Each side is the real Python node,
+made with `parameter_overrides` in its own rclpy context, so it checks the
+parameters as the node does. The adapter replaces only its publishers, clock
+and logger. The C++ side replaces the node's algorithms with the core and
+keeps the Python node's scan queue and its scan-time transform lookups. On
+each timer tick the adapter compares the cone map, the side labels and votes,
+the last scan time, the last scan's detections, the ground record and both
+marker outputs.
 
 `parity_tolerances.yaml` allows an absolute error of `1e-12` m on map and
 marker positions, and `1e-12` on side votes. NumPy and the C++ core add the
@@ -99,20 +105,21 @@ Run both on jet-sone at stock clocks
   ground model, the band fallback counts and `last_scan`.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
   the ground topic and settings, cloud decoding, transforms, the bounded
-  pending-scan queue, late poses, the configured mount and marker
-  replacement.
+  pending-scan queue, late poses, the configured mount, marker
+  replacement and the debug markers for a subscriber.
 - `test_cpp_core.py` runs the 57 Python cases of `test_detector`,
   `test_stacking`, `test_side_recovery`, `test_unclassified_mode`,
   `test_ground_plane` and `test_ground_model` from `lhr_perception` on the
   C++ core through the binding. The ground cases import
-  `lhr_lidar_cone_detector.ground_plane` in place of the Python module. It
+  `test/cpp_ground_plane.py` in place of the Python module. It
   gives the same API on the C++ fit, so the cases also check the C++
   defaults and reason names against the Python tables.
 - `test_binding.py` checks the buffer and transform checks of the binding.
 - `test_parity.py` writes small bags and runs the parity harness on them.
   One bag has a turning car, tilted mounts and side classification. One has
   a rolled and pitched body, where the default plane fit cuts the heights.
-  A drifted C++ core must fail.
+  A drifted C++ core must fail. The binding's defaults must match the
+  Python node's parameters.
 
 ## Acceptance still required
 

@@ -74,13 +74,6 @@ DetectorConfig declare_config(rclcpp::Node & node, Eigen::Isometry3d & configure
     node.declare_parameter("boundary_gap_distance", config.boundary_gap_distance);
   config.boundary_gap_angle_deg =
     node.declare_parameter("boundary_gap_angle_deg", config.boundary_gap_angle_deg);
-  if (
-    config.sensor_transform_source != "tf" && config.sensor_transform_source != "vehicle_config") {
-    throw std::invalid_argument("sensor_transform_source must be tf or vehicle_config");
-  }
-  if (config.height_filter_frame != "base_link" && config.height_filter_frame != "sensor") {
-    throw std::invalid_argument("height_filter_frame must be base_link or sensor");
-  }
   const auto vehicle = lhr_vehicle::load_vehicle();
   config.car_x_min = -(vehicle.wheel_radius_m + 0.3);
   // The front is the body box's nose from the CAD (autonomy.yml), as Python's car_box().
@@ -146,6 +139,7 @@ void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float
     return;
   }
   out.reserve(static_cast<std::size_t>(cloud.width) * cloud.height * 3U);
+  // By hand: PointCloud2Iterator ignores is_bigendian, and Python's read_points_numpy does not.
   const bool swap = cloud.is_bigendian != (std::endian::native == std::endian::big);
   for (std::size_t row = 0; row < cloud.height; ++row) {
     for (std::size_t column = 0; column < cloud.width; ++column) {
@@ -182,11 +176,26 @@ visualization_msgs::msg::MarkerArray make_markers(
     marker.header.frame_id = "map";
     marker.header.stamp = stamp;
     marker.id = static_cast<std::int32_t>(index);
-    marker.ns = "cones";
-    if (sides[index] == 1) {
-      marker.ns = "left_cones";
-    } else if (sides[index] == -1) {
-      marker.ns = "right_cones";
+    std_msgs::msg::ColorRGBA color;
+    switch (sides[index]) {
+      case 1:
+        marker.ns = "left_cones";
+        color.r = 0.0F;
+        color.g = 0.3F;
+        color.b = 1.0F;
+        break;
+      case -1:
+        marker.ns = "right_cones";
+        color.r = 1.0F;
+        color.g = 1.0F;
+        color.b = 0.0F;
+        break;
+      default:
+        marker.ns = "cones";
+        color.r = 1.0F;
+        color.g = 0.5F;
+        color.b = 0.0F;
+        break;
     }
     namespaces.push_back(marker.ns);
     if (!debug && index < previous_namespaces.size() && previous_namespaces[index] != marker.ns) {
@@ -203,14 +212,7 @@ visualization_msgs::msg::MarkerArray make_markers(
     marker.scale.x = debug ? 0.25 : 0.35;
     marker.scale.y = marker.scale.x;
     marker.scale.z = marker.scale.x;
-    marker.color.r = sides[index] == 1 ? 0.0F : 1.0F;
-    marker.color.g = 0.5F;
-    if (sides[index] == 1) {
-      marker.color.g = 0.3F;
-    } else if (sides[index] == -1) {
-      marker.color.g = 1.0F;
-    }
-    marker.color.b = sides[index] == 1 ? 1.0F : 0.0F;
+    marker.color = color;
     marker.color.a = debug ? 0.5F : 1.0F;
     if (debug) {
       marker.ns = "debug_cones";
@@ -242,12 +244,9 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
   odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
     "/lhr/vehicle/odom", 10,
     [this](const nav_msgs::msg::Odometry::ConstSharedPtr & odom) { on_odom(*odom); });
-  const double period_ns = 1.0 / core_.config().publish_hz * 1e9;
-  // Check the same expression that Python truncates before the integer conversion.
-  if (!std::isfinite(period_ns) || period_ns >= 0x1p63) {
-    throw std::invalid_argument("publish_hz must produce a finite timer period below 2^63 ns");
-  }
-  const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
+  // The core checked the rate. Truncate the period as Python's create_timer does.
+  const auto period =
+    std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / core_.config().publish_hz * 1e9));
   timer_ = create_timer(period, [this]() { process(); });
 }
 
@@ -316,8 +315,11 @@ void DetectorShell::process()
     if (!core_.cone_map.empty()) {
       detected_pub_->publish(
         make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), false));
-      debug_pub_->publish(
-        make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
+      // Nothing reads the volatile debug topic without a subscriber, so do not build it.
+      if (debug_pub_->get_subscription_count() > 0) {
+        debug_pub_->publish(
+          make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
+      }
     }
     return;
   }
