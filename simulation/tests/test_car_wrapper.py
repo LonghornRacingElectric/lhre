@@ -128,6 +128,16 @@ lap-results:
 \tmkdir -p $(BOBSIM_OUT)/simulations/lap/results/sweep
 \tprintf 'lap,time\\n1,62.1\\n' > $(BOBSIM_OUT)/simulations/lap/results/sweep/laps.csv
 \thead -c 1048576 /dev/zero > $(BOBSIM_OUT)/simulations/lap/results/big.csv
+\tprintf 'tire\\n' > $(BOBSIM_OUT)/simulations/lap/results/car.tir
+
+odd-name:
+\t$(write_run)
+\tmkdir -p simulations/mbd/generated_results
+\tprintf 'x\\n' > 'simulations/mbd/generated_results/café "q".csv'
+
+empty-folder:
+\t$(write_run)
+\tmkdir -p .cache/empty
 
 pycache:
 \t$(write_run)
@@ -907,6 +917,30 @@ def test_make_car_copies_the_lap_results_out_of_the_bobsim_output_folder(lhre):
     assert laps.read_text(encoding="utf-8") == "lap,time\n1,62.1\n"
     # A CSV of 1 MiB or more stays in the cache, like a run's result CSV.
     assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "big.csv").exists()
+    assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "car.tir").exists()
+
+
+def test_make_car_fails_a_write_to_a_file_name_that_git_quotes(lhre):
+    # git quotes a name with a non-ASCII character or a double quote unless
+    # it lists with -z.
+    result = _make_car(lhre, "odd-name")
+    assert result.returncode != 0
+    assert 'café "q".csv' in result.stderr
+
+
+def test_make_car_fails_a_target_that_makes_an_empty_folder_in_bobsim(lhre):
+    result = _make_car(lhre, "empty-folder")
+    assert result.returncode != 0
+    # git lists the new ignored folder .cache/ once. It holds no file.
+    assert "\n.cache\n" in result.stderr
+
+
+def test_make_car_refuses_an_opt_target(lhre):
+    # The opt-* targets build variants from BobSim's own car at 35e7c24.
+    result = _make_car(lhre, "opt-standard")
+    assert result.returncode == 2
+    assert "mix two cars" in result.stderr
+    assert not _out(lhre, "opt-standard").exists()
 
 
 def test_make_car_ignores_bytecode_that_python_writes_into_bobsim(lhre):

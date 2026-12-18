@@ -56,22 +56,37 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 `make car` runs one BobSim target on one car file and keeps what it made
 with a record of what ran. CI checks only the FourPost targets.
 
-Since BobSim `35e7c24` (#191), each target that `make car` can run, except
-`shark-overlay`, reads
-the car from `BOBSIM_VEHICLE` and writes under `BOBSIM_OUT`. That
-includes the lap-time sim, the envelopes, the vehicle review and the
-`opt-*` targets. They also read generated inputs, such as the FourPost
-metrics CSV, from `BOBSIM_OUT`. So a run cannot mix two cars, and files
-that `make bobsim` left in the checkout do not change a `make car` run.
+Since BobSim `35e7c24` (#191), these targets read the car from
+`BOBSIM_VEHICLE`, write under `BOBSIM_OUT` and read their generated
+inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 
-`car.py` still checks that a target writes nothing into `bobsim/`.
+- `standard-build`, `standard-build-four-post` and `standard-eval-*`
+- `lap-eval`, `lap-eval-qss`, `lap-eval-transient` and `lap-eval-all-dof`
+- `envelope-ggv`
+
+So a run of one of them cannot mix two cars, and files that `make bobsim`
+left in the checkout do not change it. Other targets have these gaps at
+`35e7c24`:
+
+- The `opt-*` targets build their variants from BobSim's own
+  `vehicle.yml` and BobLib record. Only the FourPost metrics come from
+  `BOBSIM_VEHICLE`, so a run would mix two cars. `make car` refuses them.
+- `envelope-ymd`, `shark-overlay`, `knc-catalog` and the `visual-*`
+  targets write into the checkout. `make car` fails them (see below).
+- `opt-search`, `opt-refined` and `reduced-suspension-correlation` read
+  results of an earlier run. `make car` empties `BOBSIM_OUT` before each
+  run, so they do not find them.
+
+The fix for each gap is in BobSim.
+
+`car.py` checks that a target writes nothing into `bobsim/`.
 `.gitignore` hides BobSim's output folders from `git status`. So before
 the run, `car.py` records the size and mtime of each ignored file in
 `bobsim/`, and after the run it compares them. A new, changed or deleted
-file makes the run fail and lists the file. `__pycache__/` is not checked.
-At `35e7c24`, `shark-overlay` still writes into the checkout, so
-`make car` fails it. The fix is in BobSim: send that path through
-`BOBSIM_OUT`.
+file or folder makes the run fail and lists it. `__pycache__/` is not
+checked. The check reads every file in the ignored folders, so a large
+leftover tree, such as a `node_modules/` from BobSim's app, makes it slow.
+`make bobsim T=clean` deletes BobSim's generated folders.
 
 BobSim's app keeps edited study configs in
 `bobsim/app/user_data/config/active/`, and BobSim reads such a copy in

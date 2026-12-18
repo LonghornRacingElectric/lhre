@@ -1,8 +1,8 @@
 """make car: run one BobSim target on our car and keep what it made.
 
 BobSim takes the car and the output folder from outside (BOBSIM_VEHICLE,
-BOBSIM_OUT) and stages the car's Modelica records in a copy of BobLib, so
-nothing here writes into bobsim/. This tool checks the inputs, runs the
+BOBSIM_OUT) and stages the car's Modelica records in a copy of BobLib. A
+target that writes into bobsim/ fails the run. This tool checks the inputs, runs the
 target, copies the outputs that matter out of the BobSim output folder, and
 writes identity.json. Runs inside the sim container: make car starts it.
 """
@@ -42,6 +42,10 @@ UNFINISHED = "unfinished"
 FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
+# At BobSim 35e7c24, the opt-* targets build their variants from BobSim's own
+# vehicle.yml and BobLib record, and only the FourPost metrics come from
+# BOBSIM_VEHICLE. A run would mix two cars.
+MIXES_CARS = re.compile(r"opt-.*")
 # Since BobSim #191, the lap, envelope and optimization targets write their
 # results to these folders under BOBSIM_OUT, by their path in the checkout.
 RESULT_DIRS = ("simulations/envelope/results", "simulations/lap/results", "optimization/results")
@@ -61,11 +65,13 @@ class Stop(Exception):
         self.status = status
 
 
-def _git(*args):
+def _git(*args, strip=True):
     result = subprocess.run(
         ["git", "--no-optional-locks", *args], capture_output=True, text=True, env={**os.environ, **SAFE_DIRECTORY}, check=False
     )
-    return result.stdout.strip() if result.returncode == 0 else None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() if strip else result.stdout
 
 
 # Python writes these next to the BobSim modules it imports. They are not
@@ -79,14 +85,23 @@ def bobsim_state():
     git ignores BobSim's output folders, so a plain status reads clean after a
     target writes into the checkout. The ignored files show such a write.
     """
-    status = _git("-C", str(BOBSIM), "status", "--porcelain", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none")
+    # -z gives each path as it is, with no quotes or escapes.
+    status = _git(
+        "-C", str(BOBSIM), "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all",
+        "--ignore-submodules=none", strip=False,
+    )
     if status is None:
         return None
     changes, ignored = [], {}
-    for line in status.splitlines():
-        path = line[3:].strip('"')
-        if not line.startswith("!! "):
-            changes.append(line)
+    entries = iter(status.split("\0"))
+    for entry in entries:
+        if not entry:
+            continue
+        code, path = entry[:2], entry[3:]
+        if code != "!!":
+            changes.append(entry)
+            if "R" in code or "C" in code:
+                next(entries, None)  # The old path of a rename or copy.
         elif not NOT_OUTPUTS & set(Path(path).parts):
             ignored.update(_stamps(path.rstrip("/")))
     return "\n".join(changes), ignored
@@ -107,7 +122,8 @@ def _stamps(path):
         for name in files:
             file = Path(folder) / name
             stamps[file.relative_to(BOBSIM).as_posix()] = _stamp(file)
-    return stamps or {path: None}
+    # An empty folder has no file to stamp. Record that it exists.
+    return stamps or {path: "folder"}
 
 
 def _stamp(path):
@@ -126,6 +142,12 @@ def written_into(before, after):
 def check_target(target):
     if not TARGET.fullmatch(target):
         raise Stop(f"make car: T='{target}' is not a BobSim target name.", 2)
+    if MIXES_CARS.fullmatch(target):
+        raise Stop(
+            f"make car: {target} builds its variants from BobSim's own car, not from BOBSIM_VEHICLE. "
+            "A run would mix two cars. Run it on BobSim's car with make bobsim T=" + target + ".",
+            2,
+        )
 
 
 def check_vehicle(vehicle):
@@ -263,7 +285,7 @@ def copy_outputs(out):
             shutil.copy(path, out / "generated_results" / path.name)
     for folder in RESULT_DIRS:
         for path in sorted((cache / folder).rglob("*")):
-            if not path.is_file() or path.name == ".gitkeep":
+            if not path.is_file() or path.name == ".gitkeep" or path.suffix == ".tir":
                 continue
             if path.suffix == ".csv" and path.stat().st_size >= RESULT_CSV_LIMIT:
                 continue
