@@ -99,7 +99,7 @@ services:
     networks:
       - telemetry_network
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     tmpfs:
       - /tmp
       - /run/postgresql

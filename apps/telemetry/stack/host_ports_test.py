@@ -20,6 +20,19 @@ COMPOSE_FILES = (
 )
 # A Compose port mapping: "[host_ip:]host_port:container_port".
 PUBLISHED = re.compile(r'"(?:[0-9.]+:)?(\d+):\d+"')
+# The same mapping, with the optional host IP and the container port captured.
+PUBLISHED_FULL = re.compile(r'"(?:([0-9.]+):)?(\d+):(\d+)"')
+
+# Container ports that must publish only on loopback (host IP 127.0.0.1). These
+# services have no off-box client: Postgres and the gRPC source serve the stack
+# on the same host, and Kafka advertises EXTERNAL as localhost. The MQTT ports
+# (1883, 8080) are left off this list on purpose: the car and trackside reach
+# the broker over the tailnet, so the broker uses an ACL instead (see
+# ingest/mosquitto.conf).
+LOOPBACK_ONLY = {
+    "apps/telemetry/stack/ingest/docker-compose.yml": {5432},
+    "apps/telemetry/stack/kafka/docker-compose.yml": {9092, 29092, 50051},
+}
 
 
 def read(path):
@@ -69,6 +82,21 @@ class HostPortsTest(unittest.TestCase):
         for path, pattern in sources.items():
             with self.subTest(path=path):
                 self.assertEqual(url_port(re.compile(pattern, re.M), path), self.logsync_port)
+
+    def test_sensitive_ports_bind_to_loopback(self):
+        for path, container_ports in LOOPBACK_ONLY.items():
+            text = read(path)
+            bound = {}
+            for host_ip, _host_port, container_port in PUBLISHED_FULL.findall(text):
+                bound[int(container_port)] = host_ip or ""
+            for port in container_ports:
+                with self.subTest(path=path, port=port):
+                    self.assertIn(port, bound, f"{path}: port {port} is not published, so the test is stale")
+                    self.assertEqual(
+                        bound[port],
+                        "127.0.0.1",
+                        f"{path}: port {port} must publish on 127.0.0.1, not all interfaces",
+                    )
 
     def test_gateway_url_is_not_logsync(self):
         gateway = url_port(re.compile(r"^QUERY_GATEWAY_URL=(\S+)", re.M), ".env.example")

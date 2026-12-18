@@ -6,8 +6,8 @@ services:
     networks:
       - telemetry_network
     ports:
-      - "9092:9092"
-      - "29092:29092"
+      - "127.0.0.1:9092:9092"
+      - "127.0.0.1:29092:29092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_PROCESS_ROLES: "broker,controller"
@@ -45,7 +45,7 @@ services:
     networks:
       - telemetry_network
     ports:
-      - "50051:50051"
+      - "127.0.0.1:50051:50051"
     environment:
       IN_DOCKER: 1
       KAFKA_BROKER: kafka:9092
