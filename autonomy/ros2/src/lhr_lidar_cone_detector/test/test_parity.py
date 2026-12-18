@@ -90,6 +90,26 @@ def test_bag_parity_uses_scan_time_transforms_after_delayed_pose(bag):
         assert outputs[0]['last_scan_ns'] == 10_500_000_000
 
 
+def test_bag_without_tf_uses_static_mount_and_odometry(tmp_path):
+    """The 10/4 Mid-360 bags have /tf_static and odometry, but no /tf."""
+    cloud = _cloud([[4., 2., .25], [4., -2., .25], [4., 0., 0.]], 10, 500_000_000)
+    path = tmp_path / 'no_tf'
+    bags.write_messages(path, [
+        ('/tf_static', TFMessage(transforms=[_transform('base_link', 'lidar', 10)]), 10**10),
+        ('/lhr/vehicle/odom', _odom(10, 0.), 10**10 + 2 * 10**7),
+        ('/lhr/lidar/points', cloud, 10**10 + 2 * 10**8),
+        ('/lhr/vehicle/odom', _odom(11, 2.), 10**10 + 3 * 10**8),
+        ('/lhr/vehicle/odom', _odom(12, 20.), 10**10 + 5 * 10**8),
+    ])
+    adapter = DetectorAdapter({'min_cluster_points': 1, 'classify_sides': False})
+    report = parity.run(adapter, [path], TOLERANCES)
+    assert report.passed, report.summary()
+    assert report.outputs == 1
+    for implementation in (adapter.python(), adapter.cpp()):
+        assert _replay(implementation, adapter, path)[0]['map'] == [
+            {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
+
+
 def test_rotated_track_matches_within_tolerances(tmp_path):
     """Compare 40 scans of a turning car through tilted mounts, with side classification on."""
     rng = np.random.default_rng(372)

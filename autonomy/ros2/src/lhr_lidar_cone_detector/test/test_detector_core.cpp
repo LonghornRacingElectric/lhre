@@ -125,6 +125,27 @@ TEST(Detector, StrictHeightAndRangeLimits)
   EXPECT_EQ(core.process(std::vector<float>{3.F, 0.F, .25F}, 1, identity, identity), 1);
 }
 
+TEST(Detector, SensorHeightLimitsCompareInFloat32AsNumPy)
+{
+  // 0.15F is above the double 0.15 and 0.45F is below the double 0.45. NumPy
+  // rounds the limits to float32, so both points are on a limit and drop.
+  DetectorConfig config;
+  config.ground_model = "band";
+  config.height_filter_frame = "sensor";
+  config.ground_z_min = 0.15;
+  config.ground_z_max = 0.45;
+  config.min_cluster_points = 1;
+  config.classify_sides = false;
+  config.stack_window_sec = 0.0;
+  const auto identity = Eigen::Isometry3d::Identity();
+  for (const float z : {.15F, .45F}) {
+    DetectorCore core(config);
+    EXPECT_EQ(core.process(std::vector<float>{3.F, 0.F, z}, 1, identity, identity), 0) << z;
+  }
+  DetectorCore core(config);
+  EXPECT_EQ(core.process(std::vector<float>{3.F, 0.F, .25F}, 1, identity, identity), 1);
+}
+
 TEST(Detector, HeightFrameAndBodyExclusionAreIndependent)
 {
   DetectorConfig config;

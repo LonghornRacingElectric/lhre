@@ -37,6 +37,13 @@ int confirmations(const DetectorConfig & config)
 }
 }  // namespace
 
+CarBox car_box(
+  double wheel_radius_m, double body_front_x_m, double half_track_m, double wheel_width_m)
+{
+  return {
+    -(wheel_radius_m + 0.3), body_front_x_m + 0.25, half_track_m + wheel_width_m / 2.0 + 0.12};
+}
+
 DetectorCore::DetectorCore(const DetectorConfig & config)
 : config_(config),
   sensor_heights_(config.height_filter_frame == "sensor"),
@@ -91,9 +98,10 @@ int DetectorCore::process(
     if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
       continue;
     }
+    // NumPy compares float32 z with the limits rounded to float32, so this does too.
     if (
-      sensor_heights_ &&
-      (!(point[2] > config_.ground_z_min) || !(point[2] < config_.ground_z_max))) {
+      sensor_heights_ && (!(xyz[i + 2] > static_cast<float>(config_.ground_z_min)) ||
+                          !(xyz[i + 2] < static_cast<float>(config_.ground_z_max)))) {
       continue;
     }
     base_.push_back(transform_point(point, sensor_to_base));
@@ -339,6 +347,6 @@ void DetectorCore::update_side_classification(const lhr_perception_common::Pose2
   }
   cone_sides = stable_sides_.update(lhr_perception_common::classify_cone_sides(
     cone_map, side_votes, config_.boundary_link_distance, config_.boundary_gap_distance,
-    config_.boundary_gap_angle_deg * std::numbers::pi / 180.0, observations));
+    config_.boundary_gap_angle_deg * (std::numbers::pi / 180.0), observations));
 }
 }  // namespace lhr_lidar_cone_detector

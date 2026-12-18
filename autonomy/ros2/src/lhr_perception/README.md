@@ -205,9 +205,11 @@ bags, add `RECORD_TOPICS=/lhr/perception/ground_plane` to the
 runs, with the same cone maps as `band` and no false cones
 ([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The C++
 port ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
-`lhr_lidar_cone_detector`) checks parity with this node. Until its core fits
-the same plane, its parity check must set `ground_model: band` on the Python
-node. When the core fits the plane, it must keep this order and these details:
+`lhr_lidar_cone_detector`) checks parity with this node. Its core fits the
+same plane, so its parity check runs on the default `plane`. A change to the
+fit here must also change the C++ core
+([ground model](../lhr_lidar_cone_detector/README.md#ground-model)). Both
+keep this order and these details:
 
 - Fit on the scan in `base_link`, before car exclusion and the range filter.
 - Centre the candidate ring on the sensor's `base_link` x-y position.

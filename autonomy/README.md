@@ -20,7 +20,7 @@ The code is organized so each lane owns whole packages. Lane ownership is tracke
 
 | Lane | Packages | Starter work |
 |------|----------|--------------|
-| Perception | `lhr_perception` (+ `lhr_sensor_sim` and `lhr_lidar_sim` as its sim stand-ins) | Autocross reliability: sparse LiDAR returns can cause incorrect track-side labels. See [known issues](docs/plans/gazebo-integration.md) |
+| Perception | `lhr_perception`, `lhr_lidar_cone_detector`, `lhr_perception_common` (+ `lhr_sensor_sim` and `lhr_lidar_sim` as its sim stand-ins) | Autocross reliability: sparse LiDAR returns can cause incorrect track-side labels. See [known issues](docs/plans/gazebo-integration.md) |
 | State estimation | `lhr_state_estimation` (+ `lhr_sensor_sim`'s `inertial_sim` as its sensor stand-in) | GNSS: no sim model exists yet, and position drift is unbounded without it. Slip handling, IMU lever arm |
 | Planning & control | `lhr_track_builder`, `lhr_skidpad_planner`, `lhr_control`, `lhr_mission_manager` | Centerline ordering on tight corners. Skidpad mission and world ([#114](https://github.com/LonghornRacingElectric/lhre/issues/114)) |
 | Safety | `lhr_safety` | Hardware half of the loop (CAN heartbeat, BEVO timer, relay, valve) for the 12/2 bench rig. Sim brake model, threshold tuning by fault injection |

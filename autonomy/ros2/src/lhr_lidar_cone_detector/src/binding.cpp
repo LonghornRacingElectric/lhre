@@ -149,6 +149,15 @@ PYBIND11_MODULE(lhr_lidar_cone_detector_core, module)
     },
     py::arg("points"), py::arg("sensor_xy"), py::arg("config"), py::arg("car_box"));
   module.def("ground_record_json", &detector::ground_record_json);
+  module.def(
+    "car_box",
+    [](double wheel_radius_m, double body_front_x_m, double half_track_m, double wheel_width_m) {
+      const auto box =
+        detector::car_box(wheel_radius_m, body_front_x_m, half_track_m, wheel_width_m);
+      return std::make_tuple(box.x_min, box.x_max, box.half_width);
+    },
+    py::arg("wheel_radius_m"), py::arg("body_front_x_m"), py::arg("half_track_m"),
+    py::arg("wheel_width_m"));
   py::class_<detector::DetectorConfig>(module, "DetectorConfig")
     .def(py::init<>())
     .def_readwrite("sensor_transform_source", &detector::DetectorConfig::sensor_transform_source)
