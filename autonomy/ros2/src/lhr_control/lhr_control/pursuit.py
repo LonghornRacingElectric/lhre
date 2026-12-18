@@ -10,14 +10,15 @@ and steering are positive counterclockwise, so positive curvature and a
 positive steering angle turn left.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from itertools import chain, pairwise
 import math
 from typing import NamedTuple, Optional, Sequence, Tuple
 
 Point = Tuple[float, float]
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class PursuitConfig:
     """The node's parameters, with its defaults."""
 
@@ -30,6 +31,7 @@ class PursuitConfig:
     control_hz: float = 20.0
     closed_path: bool = True
     path_timeout_sec: float = 1.0
+    # Set when a mission manager runs, so the car waits for DRIVING.
     wait_for_mission: bool = False
     a_lat_max: float = 6.0
     v_min: float = 2.0
@@ -48,7 +50,7 @@ class Lookahead(NamedTuple):
     y: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PursuitTarget:
     """The goal point and the path curvature there, for the debug topics."""
 
@@ -57,7 +59,7 @@ class PursuitTarget:
     curvature: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PursuitCommand:
     """One drive command. A stop has no target."""
 
@@ -129,21 +131,24 @@ def find_lookahead(path: Sequence[Point], x: float, y: float, yaw: float,
     path skips points that are not ahead of the car and ends at its last
     forward point.
     """
-    n = len(path)
-    if n == 0:
+    if not path:
         return None
+    return _lookahead_from(path, closest_index(path, x, y), x, y, yaw, lookahead, closed)
 
-    best_idx = closest_index(path, x, y)
 
-    # A partial perception path ends. It cannot wrap to its start.
+def _lookahead_from(path: Sequence[Point], best_idx: int, x: float, y: float, yaw: float,
+                    lookahead: float, closed: bool) -> Optional[Lookahead]:
+    n = len(path)
     ld_sq = lookahead * lookahead
-    indices = (((best_idx + j) % n for j in range(n)) if closed
-               else range(best_idx, n))
+    cos_yaw = math.cos(yaw)
+    sin_yaw = math.sin(yaw)
+    # A partial perception path ends. It cannot wrap to its start.
+    indices = chain(range(best_idx, n), range(best_idx)) if closed else range(best_idx, n)
     last_forward = None
     for idx in indices:
         px, py = path[idx]
         dx, dy = px - x, py - y
-        if not closed and dx * math.cos(yaw) + dy * math.sin(yaw) <= 0.1:
+        if not closed and dx * cos_yaw + dy * sin_yaw <= 0.1:
             continue
         last_forward = Lookahead(idx, px, py)
         if dx * dx + dy * dy >= ld_sq:
@@ -162,7 +167,7 @@ class PursuitCore:
             value = getattr(config, name)
             if not math.isfinite(value) or value <= 0.0:
                 raise ValueError(f'Set {name} to a finite positive value.')
-        self._config = replace(config)
+        self._config = config
         self._dt = 1.0 / config.control_hz
         self._path = []
         self._path_stamp_ns = 0
@@ -177,8 +182,8 @@ class PursuitCore:
 
     @property
     def config(self) -> PursuitConfig:
-        """Return a copy of the configuration."""
-        return replace(self._config)
+        """Return the configuration."""
+        return self._config
 
     @property
     def lookahead(self) -> float:
@@ -221,10 +226,7 @@ class PursuitCore:
         gated = self._mission_status or c.wait_for_mission
         if gated and self._mission_status != 'DRIVING':
             return self._stop()
-        # Past the finish the mission stays DRIVING until the car stops, so
-        # completion is what brakes it. It keeps steering along the path
-        # while it does, so the car stops in its lane instead of running
-        # straight, and every way out below still commands the stop.
+        # The mission stays DRIVING past the finish, so completion is what brakes.
         braking = self._mission_complete
 
         if not self._path or not self._have_odom:
@@ -243,7 +245,8 @@ class PursuitCore:
         self._ld = max(c.lookahead_min, min(c.lookahead_dist,
                        c.lookahead_dist - c.lookahead_curvature_gain * kappa_near))
 
-        la = find_lookahead(self._path, self._x, self._y, self._yaw, self._ld, c.closed_path)
+        la = _lookahead_from(self._path, closest_idx, self._x, self._y, self._yaw, self._ld,
+                             c.closed_path)
         if la is None:
             if braking or not c.closed_path:
                 return self._stop()
@@ -253,8 +256,10 @@ class PursuitCore:
 
         dx = gx - self._x
         dy = gy - self._y
-        local_x = math.cos(-self._yaw) * dx - math.sin(-self._yaw) * dy
-        local_y = math.sin(-self._yaw) * dx + math.cos(-self._yaw) * dy
+        cos_yaw = math.cos(-self._yaw)
+        sin_yaw = math.sin(-self._yaw)
+        local_x = cos_yaw * dx - sin_yaw * dy
+        local_y = sin_yaw * dx + cos_yaw * dy
 
         ld_sq = local_x * local_x + local_y * local_y
         if ld_sq < 1e-6:
@@ -276,8 +281,7 @@ class PursuitCore:
                 path = self._path
                 remaining = math.hypot(path[closest_idx][0] - self._x,
                                        path[closest_idx][1] - self._y)
-                remaining += sum(math.dist(a, b) for a, b in zip(
-                    path[closest_idx:-1], path[closest_idx + 1:]))
+                remaining += sum(math.dist(a, b) for a, b in pairwise(path[closest_idx:]))
                 v_des = min(v_des, math.sqrt(2.0 * c.max_decel * remaining))
 
             dv = v_des - self._v_prev

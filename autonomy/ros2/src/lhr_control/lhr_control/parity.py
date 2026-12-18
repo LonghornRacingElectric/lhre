@@ -21,8 +21,7 @@ class _Replay:
     """One core fed the way pursuit_node feeds it."""
 
     def __init__(self, core):
-        # Each method looked up once, so the timing harness times the call
-        # and not the lookup (on the binding, each lookup builds a wrapper).
+        # Look up each method once, so the timing harness times only the call.
         centerline, odom = core.centerline, core.odom
         status, complete = core.mission_status, core.mission_complete
         self._tick = core.tick

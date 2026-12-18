@@ -45,10 +45,6 @@ class PurePursuit(Node):
 
         veh = load_vehicle()
         defaults = PursuitConfig(max_steer=veh.max_steer_rad, wheelbase=veh.wheelbase_m)
-        # wait_for_mission: launches that start a mission manager set it, so
-        # the car never moves before that manager says DRIVING. Without it,
-        # no status at all means "no manager, run freely", which at startup
-        # let a path that arrived before the first OFF drive the car.
         config = PursuitConfig(**{
             field.name: self.declare_parameter(
                 field.name, getattr(defaults, field.name)).value

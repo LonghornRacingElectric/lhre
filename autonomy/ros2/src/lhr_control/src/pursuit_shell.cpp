@@ -134,7 +134,7 @@ PursuitShell::PursuitShell(const rclcpp::NodeOptions & options)
 void PursuitShell::on_path(const Path::ConstSharedPtr & msg)
 {
   path_points(*msg, points_);
-  core_.centerline(points_, now().nanoseconds());
+  core_.swap_centerline(points_, now().nanoseconds());
 }
 
 void PursuitShell::on_timer()

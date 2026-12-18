@@ -32,6 +32,7 @@ struct PursuitConfig
   double control_hz = 20.0;
   bool closed_path = true;
   double path_timeout_sec = 1.0;
+  // Set when a mission manager runs, so the car waits for DRIVING.
   bool wait_for_mission = false;
   double a_lat_max = 6.0;
   double v_min = 2.0;
@@ -65,13 +66,13 @@ struct PursuitCommand
   std::optional<PursuitTarget> target;
 };
 
-[[nodiscard]] double yaw_from_quaternion(double x, double y, double z, double w);
+[[nodiscard]] double yaw_from_quaternion(double x, double y, double z, double w) noexcept;
 
 // math.hypot of CPython 3.12, which rounds differently from std::hypot.
-[[nodiscard]] double python_hypot(double x, double y);
+[[nodiscard]] double python_hypot(double x, double y) noexcept;
 
 // The index of the point closest to (x, y), or 0 for no path.
-[[nodiscard]] std::size_t closest_index(std::span<const Point> path, double x, double y);
+[[nodiscard]] std::size_t closest_index(std::span<const Point> path, double x, double y) noexcept;
 
 // The signed circumcircle curvature through the points window apart around
 // path[index]. An open path clamps them at its ends. Throws std::out_of_range
@@ -93,20 +94,22 @@ public:
   explicit PursuitCore(const PursuitConfig & config);
 
   void centerline(std::span<const Point> points, std::int64_t stamp_ns);
-  void odom(double x, double y, double qx, double qy, double qz, double qw);
-  void mission_status(std::string_view status);
-  void mission_complete(bool complete);
+  // Swaps buffers, so the caller gets the old path's to reuse.
+  void swap_centerline(std::vector<Point> & points, std::int64_t stamp_ns) noexcept;
+  void odom(double x, double y, double qx, double qy, double qz, double qw) noexcept;
+  void mission_status(std::string_view status) noexcept;
+  void mission_complete(bool complete) noexcept;
   // The command for one control period, or nullopt to publish nothing.
   [[nodiscard]] std::optional<PursuitCommand> tick(std::int64_t stamp_ns);
 
-  [[nodiscard]] const PursuitConfig & config() const { return config_; }
-  [[nodiscard]] double lookahead() const { return lookahead_; }
+  [[nodiscard]] const PursuitConfig & config() const noexcept { return config_; }
+  [[nodiscard]] double lookahead() const noexcept { return lookahead_; }
   // The last commanded speed, which the rate limits start from.
-  [[nodiscard]] double previous_speed() const { return previous_speed_; }
-  void set_previous_speed(double speed) { previous_speed_ = speed; }
+  [[nodiscard]] double previous_speed() const noexcept { return previous_speed_; }
+  void set_previous_speed(double speed) noexcept { previous_speed_ = speed; }
 
 private:
-  PursuitCommand stop();
+  PursuitCommand stop() noexcept;
   [[nodiscard]] double remaining_distance(std::size_t closest) const;
 
   PursuitConfig config_;

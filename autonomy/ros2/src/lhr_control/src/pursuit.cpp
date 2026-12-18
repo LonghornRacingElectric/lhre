@@ -111,7 +111,8 @@ std::optional<Lookahead> lookahead_from(
   const std::size_t count = closed ? n : n - closest;
   std::optional<Lookahead> last_forward;
   for (std::size_t j = 0; j < count; ++j) {
-    const std::size_t index = closed ? (closest + j) % n : closest + j;
+    const std::size_t k = closest + j;
+    const std::size_t index = k < n ? k : k - n;
     const auto [px, py] = path[index];
     const double dx = px - x;
     const double dy = py - y;
@@ -147,12 +148,12 @@ const PursuitConfig & validated(const PursuitConfig & config)
 
 }  // namespace
 
-double yaw_from_quaternion(double x, double y, double z, double w)
+double yaw_from_quaternion(double x, double y, double z, double w) noexcept
 {
   return std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
 }
 
-double python_hypot(double x, double y)
+double python_hypot(double x, double y) noexcept
 {
   x = std::fabs(x);
   y = std::fabs(y);
@@ -172,7 +173,7 @@ double python_hypot(double x, double y)
   return vector_norm(x, y, max);
 }
 
-std::size_t closest_index(std::span<const Point> path, double x, double y)
+std::size_t closest_index(std::span<const Point> path, double x, double y) noexcept
 {
   std::size_t best_index = 0;
   double best_d2 = std::numeric_limits<double>::infinity();
@@ -203,12 +204,16 @@ double estimate_curvature(
     if (i >= n) {
       throw std::out_of_range("The curvature index is past the end of the path.");
     }
-    a = python_mod(i - window, n);
+    // Reduce the window first, so a huge parameter cannot overflow.
+    const std::int64_t w = python_mod(window, n);
+    a = python_mod(i - w, n);
     b = i;
-    c = python_mod(i + window, n);
+    c = python_mod(i + w, n);
   } else {
-    a = std::max<std::int64_t>(0, std::min(i - window, n - 3));
-    c = std::min(n - 1, std::max(i + window, a + 2));
+    // Past +-n every index clamps the same, and the clamp avoids overflow.
+    const std::int64_t w = std::clamp(window, -n, n);
+    a = std::max<std::int64_t>(0, std::min(i - w, n - 3));
+    c = std::min(n - 1, std::max(i + w, a + 2));
     b = std::max(a + 1, std::min(i, c - 1));
   }
   const auto [ax, ay] = path[static_cast<std::size_t>(a)];
@@ -243,12 +248,17 @@ PursuitCore::PursuitCore(const PursuitConfig & config)
 
 void PursuitCore::centerline(std::span<const Point> points, std::int64_t stamp_ns)
 {
-  // assign() keeps the buffer, so a path no longer than any before allocates nothing.
   path_.assign(points.begin(), points.end());
   path_stamp_ns_ = stamp_ns;
 }
 
-void PursuitCore::odom(double x, double y, double qx, double qy, double qz, double qw)
+void PursuitCore::swap_centerline(std::vector<Point> & points, std::int64_t stamp_ns) noexcept
+{
+  path_.swap(points);
+  path_stamp_ns_ = stamp_ns;
+}
+
+void PursuitCore::odom(double x, double y, double qx, double qy, double qz, double qw) noexcept
 {
   x_ = x;
   y_ = y;
@@ -256,15 +266,15 @@ void PursuitCore::odom(double x, double y, double qx, double qy, double qz, doub
   have_odom_ = true;
 }
 
-void PursuitCore::mission_status(std::string_view status)
+void PursuitCore::mission_status(std::string_view status) noexcept
 {
   have_status_ = !status.empty();
   driving_ = status == "DRIVING";
 }
 
-void PursuitCore::mission_complete(bool complete) { complete_ = complete; }
+void PursuitCore::mission_complete(bool complete) noexcept { complete_ = complete; }
 
-PursuitCommand PursuitCore::stop()
+PursuitCommand PursuitCore::stop() noexcept
 {
   previous_speed_ = 0.0;
   return {};
@@ -285,9 +295,7 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
   if ((have_status_ || c.wait_for_mission) && !driving_) {
     return stop();
   }
-  // Past the finish the mission stays DRIVING until the car stops, so
-  // completion is what brakes it. Steering still follows the path, so the
-  // car stops in its lane, and every way out below still commands the stop.
+  // The mission stays DRIVING past the finish, so completion is what brakes.
   const bool braking = complete_;
 
   if (path_.empty() || !have_odom_) {
@@ -321,8 +329,10 @@ std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
 
   const double dx = goal->x - x_;
   const double dy = goal->y - y_;
-  const double local_x = std::cos(-yaw_) * dx - std::sin(-yaw_) * dy;
-  const double local_y = std::sin(-yaw_) * dx + std::cos(-yaw_) * dy;
+  const double cos_yaw = std::cos(-yaw_);
+  const double sin_yaw = std::sin(-yaw_);
+  const double local_x = cos_yaw * dx - sin_yaw * dy;
+  const double local_y = sin_yaw * dx + cos_yaw * dy;
   const double ld_sq = local_x * local_x + local_y * local_y;
   if (ld_sq < 1e-6) {
     if (braking) {

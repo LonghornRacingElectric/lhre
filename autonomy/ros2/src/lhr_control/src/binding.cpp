@@ -61,6 +61,7 @@ PursuitConfig make_config(const py::kwargs & kwargs)
 std::vector<Point> to_points(const py::iterable & points)
 {
   std::vector<Point> path;
+  path.reserve(py::len_hint(points));
   for (const py::handle item : points) {
     const auto [x, y] = item.cast<std::array<double, 2>>();
     path.push_back({x, y});
@@ -140,7 +141,8 @@ PYBIND11_MODULE(lhr_control_core, m)
     .def(
       "centerline",
       [](PursuitCore & self, const py::iterable & points, std::int64_t stamp_ns) {
-        self.centerline(to_points(points), stamp_ns);
+        auto path = to_points(points);
+        self.swap_centerline(path, stamp_ns);
       },
       py::arg("points"), py::arg("stamp_ns"))
     .def(

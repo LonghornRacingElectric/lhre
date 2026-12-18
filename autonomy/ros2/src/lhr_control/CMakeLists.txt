@@ -26,7 +26,7 @@ target_compile_options(pursuit_shell PRIVATE -ffp-contract=off)
 
 lhr_add_binding(lhr_control_core CORE pursuit_core SOURCES src/binding.cpp)
 
-# Keep the Python executable for comparison until #382.
+# Keep the Python executable for comparison.
 ament_python_install_package(${PROJECT_NAME})
 install(PROGRAMS scripts/pursuit_node.py
   DESTINATION lib/${PROJECT_NAME} RENAME pursuit_node)
