@@ -263,6 +263,22 @@ def test_mission_impl_swaps_only_the_executable(impl, executable):
             == evaluate_parameters(py_context, python._Node__parameters))
 
 
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'track_builder'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
+def test_track_builder_impl_swaps_only_the_executable(perception, impl, executable):
+    # Python stays the default until the C++ port (#376) passes the gate.
+    overrides = {'track_builder_impl': impl} if impl else {}
+    context, nodes = _launch(perception=perception, **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'track_builder'
+    py_context, py_nodes = _launch(perception=perception, track_builder_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_track_builder']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
 @pytest.mark.parametrize('impl, executable', [
     (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
 ])
