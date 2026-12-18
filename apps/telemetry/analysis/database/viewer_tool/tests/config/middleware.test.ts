@@ -39,6 +39,9 @@ describe("auth middleware matcher", () => {
       "/api/new-drive-day",
       "/api/motec/live/session-cache",
       "/api/reset-buffer",
+      // A `.png` suffix must not exempt an API route: the day route reads
+      // `date.split("-")`, so `2026-12-01-extra.png` resolves to 2026-12-01.
+      "/api/motec/day/2026-12-01-extra.png",
     ]) {
       expect(covered(path), `${path} must require a session`).toBe(true);
     }
@@ -62,5 +65,6 @@ describe("auth middleware matcher", () => {
     expect(covered("/login"), "the login page must stay public").toBe(false);
     expect(covered("/favicon.ico"), "favicon must stay public").toBe(false);
     expect(covered("/logo.png"), "static images must stay public").toBe(false);
+    expect(covered("/images/live.png"), "nested static images must stay public").toBe(false);
   });
 });
