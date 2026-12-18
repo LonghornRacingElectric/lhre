@@ -418,6 +418,31 @@ ros2 run lhr_cpp timing node --python lhr_track_builder/track_builder \
 The node publishes on a 5 Hz timer, so read the CPU column of node timing,
 not its count of answered inputs.
 
+### Results so far
+
+These results are from x86 in the CI Docker image, not from jet-sone, on
+synthetic bags. No gate bag was available. Three bags of 60 s each held a
+growing curved course of up to 200 cones, partly colored, with `/clock`,
+odometry and both cone topics.
+
+- Parity passed on all three bags on both cone topics: 299 outputs from
+  each run, 0 differences, largest difference 0. The run on
+  `/lhr/sensor/cones_detected` used `boundary_use_color: false`.
+- Core timing, all three bags, x86 Docker, clocks unknown:
+
+| Call | Python p50 / p99 (µs) | C++ p50 / p99 (µs) |
+| --- | ---: | ---: |
+| Timer tick | 2437 / 4859 | 508 / 1147 |
+| Cone map | 13.4 / 49.1 | 12.1 / 38.5 |
+| Odometry | 0.6 / 2.6 | 0.8 / 8.2 |
+
+Qhull takes most of the C++ tick: about 650 µs of it for 200 cones. SciPy
+runs the same Qhull code, so the C++ node cannot get much faster without a
+different triangulation, which would change outputs. The odometry call is
+slower through the binding than a Python attribute store. The C++ node
+calls the core directly. A second run on the same machine gave 3259 and
+613 µs per tick, so compare runs made back to back only.
+
 ### Before the default flips
 
 Steps 8 and 9 of the [porting guide](../../../docs/plans/cpp-port.md) are
