@@ -14,6 +14,7 @@ An adapter is a class like this one::
         inputs = {'points': '/lhr/lidar/points'}  # input name: bag topic
         tick_period_ns = None                     # the node's timer, or None
         node_name = 'range_count'                 # picks its --params block
+        optional_inputs = ()                      # inputs a bag may lack
 
         def __init__(self, params): ...           # the node's parameters
         def decode(self, name, msg): ...          # message to core input
@@ -334,7 +335,8 @@ def replay_events(adapter, bag, sim_time=False, budget=None):
     the first clock and then whenever the clock passes its next deadline.
     ``budget`` caps the messages fed. The parity and timing harnesses both
     replay through this, so they see the same steps. Raises ValueError if the
-    bag lacks an input topic, or /clock.
+    bag lacks the topic of an input not in the adapter's ``optional_inputs``,
+    or /clock.
     """
     timer = _Timer(getattr(adapter, 'tick_period_ns', None))
     topics = dict(adapter.inputs)
@@ -342,7 +344,8 @@ def replay_events(adapter, bag, sim_time=False, budget=None):
         topics[_CLOCK] = '/clock'
     now = 0
     fed = 0
-    for name, msg, stamp in bags.read_topics(bag, topics):
+    optional = getattr(adapter, 'optional_inputs', ())
+    for name, msg, stamp in bags.read_topics(bag, topics, optional):
         if name == _CLOCK:
             now = msg.clock.sec * 1_000_000_000 + msg.clock.nanosec
             for deadline in timer.due(now):
@@ -365,8 +368,8 @@ def run(adapter, bag_paths, tolerances=None, limit=None, max_problems=20, sim_ti
 
     Each bag starts fresh implementations, as a node restart would; the
     steps and their times are replay_events'. ``limit`` caps the messages
-    read across all bags. Raises ValueError if a bag lacks an input topic, or
-    /clock with ``sim_time``.
+    read across all bags. Raises ValueError if a bag lacks a required input
+    topic, or /clock with ``sim_time``.
     """
     tolerances = tolerances or Tolerances()
     report = Report(bags=[str(path) for path in bag_paths])

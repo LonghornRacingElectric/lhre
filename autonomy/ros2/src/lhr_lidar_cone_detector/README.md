@@ -47,9 +47,11 @@ score these on the Python node.
 ## Parity
 
 `lhr_lidar_cone_detector.parity:DetectorAdapter` feeds both detectors the
-recorded clouds, odometry and TF messages. Each side is the real Python node,
-made with `parameter_overrides` in its own rclpy context, so it checks the
-parameters as the node does. The adapter replaces only its publishers, clock
+recorded clouds, odometry and TF messages. `/tf` is optional. The 10/4
+Mid-360 bags have no `/tf`. Their `/tf_static` gives the mount, and their
+odometry gives the pose. Each side is the real Python node, made with
+`parameter_overrides` in its own rclpy context, so it checks the parameters
+as the node does. The adapter replaces only its publishers, clock
 and logger. The C++ side replaces the node's algorithms with the core and
 keeps the Python node's scan queue and its scan-time transform lookups. On
 each timer tick the adapter compares the cone map, the side labels and votes,
@@ -86,8 +88,13 @@ ros2 run lhr_cpp timing core --adapter lhr_lidar_cone_detector.parity:DetectorAd
   --bag ~/bench/replay/bags/<bag>.mcap
 ros2 run lhr_cpp timing node --python lhr_perception/lidar_cone_detector \
   --cpp lhr_lidar_cone_detector/lidar_cone_detector_cpp --bag ~/bench/replay/bags/<bag>.mcap \
-  --input /lhr/lidar/points --input /lhr/vehicle/odom --output /lhr/sensor/cones_detected
+  --input /lhr/lidar/points --input /lhr/vehicle/odom --input /tf_static \
+  --output /lhr/sensor/cones_detected
 ```
+
+Node mode replays only the `--input` topics. Without `/tf_static`, neither
+node gets the mount with the default `sensor_transform_source` `tf`, and both
+process 0 clouds. Add `--input /tf` for a bag that has `/tf`.
 
 Run both on jet-sone at stock clocks
 ([timing harness](../lhr_cpp/README.md#timing-harness)).
@@ -118,6 +125,7 @@ Run both on jet-sone at stock clocks
 - `test_parity.py` writes small bags and runs the parity harness on them.
   One bag has a turning car, tilted mounts and side classification. One has
   a rolled and pitched body, where the default plane fit cuts the heights.
+  One has no `/tf`, as the 10/4 bags.
   A drifted C++ core must fail. The binding's defaults must match the
   Python node's parameters.
 
