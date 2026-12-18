@@ -75,7 +75,7 @@ not `BOBSIM_OUT`. `make car` cannot give an `ok` result for them yet:
 for ignored files in a `results` or `generated_results` folder of
 `bobsim/`. Before the run, such a file stops `make car`, because a target
 can read it back as this car's result. To delete them, run
-`make bobsim T=clean-all`. It runs in the container, so it can also
+`make bobsim T=clean`. It runs in the container, so it can also
 delete the root-owned files that `make bobsim` leaves on a Linux host.
 After the run, such a file makes the run fail. The fix is in BobSim: send
 these paths through `BOBSIM_OUT`.
@@ -289,7 +289,8 @@ These commits change where outputs go and how BobSim builds:
   `.cache/bobsim/models`, relative to the folder that runs `make`.
   `BOBSIM_MODEL_CACHE` moves it.
 - `30048d9` (#214) folds every `clean-*` target into one `make clean`.
-  `clean-all` no longer exists.
+  `clean-all` no longer exists. `make bobsim T=clean` deletes the result
+  files that stop `make car`.
 
 The other commits add the native and DAE vehicle builds, the study runner
 in the app, the autonomous lap driver, DOE tools, docs and CI. They do not
