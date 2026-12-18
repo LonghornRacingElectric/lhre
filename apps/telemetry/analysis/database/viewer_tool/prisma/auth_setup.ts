@@ -1,6 +1,7 @@
-// Run from `postinstall`: bring the auth SQLite file in line with auth.prisma
-// (there are no migrations, and the committed dev.db predates User.isAdmin),
-// then optionally create a login from VIEWER_USERNAME / VIEWER_PASSWORD.
+// Run from `postinstall`: create the auth SQLite file from auth.prisma, or
+// bring an existing one in line with it (there are no migrations). The file is
+// not tracked, so a fresh clone starts without it and `prisma db push` makes
+// it. Then optionally create a login from VIEWER_USERNAME / VIEWER_PASSWORD.
 // Never fails the install: any problem is a warning with the manual command.
 import { execSync } from 'child_process';
 import * as dotenv from 'dotenv';

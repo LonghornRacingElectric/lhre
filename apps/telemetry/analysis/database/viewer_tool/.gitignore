@@ -48,3 +48,9 @@ next-env.d.ts
 
 
 .prisma/
+
+# Local auth SQLite database. postinstall runs `prisma db push` (see
+# prisma/auth_setup.ts), which creates it from auth.prisma, so it must not be
+# tracked. A tracked copy also leaks login rows.
+prisma/dev.db
+prisma/*.db
