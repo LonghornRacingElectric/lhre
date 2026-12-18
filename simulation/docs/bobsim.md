@@ -297,10 +297,11 @@ change our standard evaluations.
 
 BobSim's `vehicle.yml` gained `architecture.differential`,
 `architecture.front_brakes`, `architecture.rear_brakes` and
-`native.halfshaft_inertia_kg_m2`. Our car does not set them. BobSim fills
-`ClutchLSD` (from `diff_use_lsd`), `Outboard`, `Outboard` and
-0.02 kg m^2. These are also BobSim's own values. Add them to our car only
-with a named source.
+`native.halfshaft_inertia_kg_m2`. Our car does not set them. Only BobSim's
+app and its native builds read them, and the app fills `ClutchLSD` (from
+`diff_use_lsd`), `Outboard`, `Outboard` and 0.02 kg m^2 when they are
+missing. The standard evaluations and DynPy do not read them, so no
+number of ours moves. Add them to our car only with a named source.
 
 The FMU exporter pin moves to BobLib `7870671` with this pin.
 `VehicleFMI` now takes a replaceable chassis model. Its default is the
