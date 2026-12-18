@@ -56,7 +56,7 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 `make car` runs one BobSim target on one car file and keeps what it made
 with a record of what ran. CI checks only the FourPost targets.
 
-Since BobSim `c444141` (#221), these targets read the car from
+Since BobSim `b3d9aa0` (#221), these targets read the car from
 `BOBSIM_VEHICLE`, write under `BOBSIM_OUT` and read their generated
 inputs, such as the FourPost metrics CSV, from `BOBSIM_OUT`:
 
@@ -287,9 +287,9 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
-### BobSim `c444141`
+### BobSim `b3d9aa0`
 
-This PR moves the pin from `35e7c24` to `c444141`. That commit is the head
+This PR moves the pin from `35e7c24` to `b3d9aa0`. That commit is the head
 of BobSim #221, which is not merged yet. BobLib stays at `7870671`.
 
 #221 makes the `opt-*` targets sweep the car in `BOBSIM_VEHICLE` and
