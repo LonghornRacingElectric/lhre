@@ -98,9 +98,10 @@ int DetectorCore::process(
     if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
       continue;
     }
+    // NumPy compares float32 z with the limits rounded to float32, so this does too.
     if (
-      sensor_heights_ &&
-      (!(point[2] > config_.ground_z_min) || !(point[2] < config_.ground_z_max))) {
+      sensor_heights_ && (!(xyz[i + 2] > static_cast<float>(config_.ground_z_min)) ||
+                          !(xyz[i + 2] < static_cast<float>(config_.ground_z_max)))) {
       continue;
     }
     base_.push_back(transform_point(point, sensor_to_base));
@@ -346,6 +347,6 @@ void DetectorCore::update_side_classification(const lhr_perception_common::Pose2
   }
   cone_sides = stable_sides_.update(lhr_perception_common::classify_cone_sides(
     cone_map, side_votes, config_.boundary_link_distance, config_.boundary_gap_distance,
-    config_.boundary_gap_angle_deg * std::numbers::pi / 180.0, observations));
+    config_.boundary_gap_angle_deg * (std::numbers::pi / 180.0), observations));
 }
 }  // namespace lhr_lidar_cone_detector

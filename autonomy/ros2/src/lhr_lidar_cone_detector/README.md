@@ -103,8 +103,9 @@ Run both on jet-sone at stock clocks
 
 ## Tests
 
-- `test_detector_core` (gtest) covers range and height limits, body
-  exclusion, scan stacking and history limits, duplicates, replay reset,
+- `test_detector_core` (gtest) covers range and height limits, sensor-frame
+  height limits in float32 as NumPy compares them, body exclusion, scan
+  stacking and history limits, duplicates, replay reset,
   transitive clusters, cone size limits, side confirmations and independent
   detector instances.
 - `test_ground_plane` (gtest) covers the fit's fallbacks (empty, too few
