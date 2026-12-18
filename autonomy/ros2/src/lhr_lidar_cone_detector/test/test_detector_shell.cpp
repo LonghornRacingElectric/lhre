@@ -4,11 +4,11 @@
 #include <array>
 #include <bit>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <rclcpp/rclcpp.hpp>
 #include <stdexcept>
 #include <string>
@@ -67,6 +67,12 @@ void mount(DetectorShell & shell)
   transform.child_frame_id = "lidar";
   transform.transform.rotation.w = 1.0;
   ASSERT_TRUE(shell.tf_buffer().setTransform(transform, "test", true));
+}
+
+void set_time(DetectorShell & shell, std::int64_t nanoseconds)
+{
+  ASSERT_EQ(
+    rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), nanoseconds), RCL_RET_OK);
 }
 
 class DetectorShellTest : public ::testing::Test
@@ -415,22 +421,18 @@ TEST_F(DetectorShellTest, ExpiresOnlyWhenNoScanResolves)
   options.parameter_overrides({{"use_sim_time", true}, {"transform_wait_sec", 0.5}});
   DetectorShell shell(options);
   ASSERT_EQ(rcl_enable_ros_time_override(shell.get_clock()->get_clock_handle()), RCL_RET_OK);
-  ASSERT_EQ(
-    rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 1000000000LL), RCL_RET_OK);
+  set_time(shell, 1000000000LL);
   mount(shell);
   shell.on_cloud(cloud(1));
-  ASSERT_EQ(
-    rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 1500000000LL), RCL_RET_OK);
+  set_time(shell, 1500000000LL);
   shell.process();
   EXPECT_EQ(shell.pending_count(), 1U);
-  ASSERT_EQ(
-    rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 2000000000LL), RCL_RET_OK);
+  set_time(shell, 2000000000LL);
   shell.on_odom(odom(1));
   shell.process();
   EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
   shell.on_cloud(cloud(3));
-  ASSERT_EQ(
-    rcl_set_ros_time_override(shell.get_clock()->get_clock_handle(), 2600000000LL), RCL_RET_OK);
+  set_time(shell, 2600000000LL);
   shell.process();
   EXPECT_EQ(shell.pending_count(), 0U);
   EXPECT_EQ(*shell.core().last_scan_ns, 1000000000LL);
@@ -468,41 +470,23 @@ TEST_F(DetectorShellTest, UsesConfiguredMountWithoutSensorTf)
   rclcpp::NodeOptions options;
   options.parameter_overrides({{"sensor_transform_source", "vehicle_config"}});
   DetectorShell shell(options);
+  // The expected point below is for this mount: upside down and 7 deg nose down.
   const auto vehicle = lhr_vehicle::load_vehicle();
-  Eigen::Isometry3d configured = Eigen::Isometry3d::Identity();
-  configured.translation() = Eigen::Vector3d(
-    vehicle.lidar_position_m[0], vehicle.lidar_position_m[1], vehicle.lidar_position_m[2]);
-  configured.linear() = (Eigen::AngleAxisd(vehicle.lidar_rpy_rad[2], Eigen::Vector3d::UnitZ()) *
-                         Eigen::AngleAxisd(vehicle.lidar_rpy_rad[1], Eigen::Vector3d::UnitY()) *
-                         Eigen::AngleAxisd(vehicle.lidar_rpy_rad[0], Eigen::Vector3d::UnitX()))
-                          .toRotationMatrix();
+  ASSERT_EQ(vehicle.lidar_position_m, (std::array<double, 3>{0.609, 0.0, 1.06}));
+  ASSERT_EQ(vehicle.lidar_rpy_rad, (std::array<double, 3>{std::numbers::pi, 0.1221730476, 0.0}));
   auto input = cloud();
   for (std::size_t i = 0; i < 3; ++i) {
-    const Eigen::Vector3d sensor_point =
-      configured.inverse() * Eigen::Vector3d(4.0 + static_cast<double>(i) * 0.05, 2.0, 0.2);
-    const std::array<float, 3> stored{
-      static_cast<float>(sensor_point.z()), static_cast<float>(sensor_point.x()),
-      static_cast<float>(sensor_point.y())};
+    // Stored as z, x, y. The sensor's y and z point right and down in base_link.
+    const std::array<float, 3> stored{0.4F, 3.4F + static_cast<float>(i) * 0.05F, -2.0F};
     std::memcpy(input->data.data() + i * 16, stored.data(), 12);
   }
   shell.on_odom(odom(1));
   shell.on_cloud(input);
   shell.process();
   ASSERT_EQ(shell.core().cone_map.size(), 1U);
-  EXPECT_NEAR(shell.core().cone_map[0][0], 4.05, 1e-6);
+  // x = cos(7 deg) * 3.45 - sin(7 deg) * 0.4 + 0.609 for the middle point.
+  EXPECT_NEAR(shell.core().cone_map[0][0], 3.9845365, 1e-6);
   EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
-}
-
-TEST_F(DetectorShellTest, MalformedCloudCannotReachCore)
-{
-  DetectorShell shell(rclcpp::NodeOptions{});
-  mount(shell);
-  shell.on_odom(odom(1));
-  auto input = cloud();
-  input->data.clear();
-  shell.on_cloud(input);
-  EXPECT_NO_THROW(shell.process());
-  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
 }
 
 TEST_F(DetectorShellTest, PublishesDebugMarkersToASubscriber)

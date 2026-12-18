@@ -16,7 +16,6 @@ lhr_add_shell(detector_shell PLUGIN lhr_lidar_cone_detector::DetectorShell
   LINK lhr_vehicle::vehicle ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS} ${std_msgs_TARGETS} ${visualization_msgs_TARGETS} tf2::tf2 tf2_ros::tf2_ros)
 lhr_add_binding(lhr_lidar_cone_detector_core CORE detector_core SOURCES src/binding.cpp)
-find_package(ament_cmake_python REQUIRED)
 ament_python_install_package(${PROJECT_NAME})
 install(FILES parity_tolerances.yaml DESTINATION share/${PROJECT_NAME})
 if(BUILD_TESTING)

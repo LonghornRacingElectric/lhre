@@ -502,11 +502,11 @@ def _launch_setup(context: LaunchContext):
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
+        detector_impl = context.launch_configurations.get('detector_impl', 'python')
         perception_nodes.append(Node(
-            package=('lhr_lidar_cone_detector' if context.launch_configurations.get(
-                'detector_impl', 'python') == 'cpp' else 'lhr_perception'),
-            executable=('lidar_cone_detector_cpp' if context.launch_configurations.get(
-                'detector_impl', 'python') == 'cpp' else 'lidar_cone_detector'),
+            package=('lhr_lidar_cone_detector' if detector_impl == 'cpp' else 'lhr_perception'),
+            executable=('lidar_cone_detector_cpp' if detector_impl == 'cpp'
+                        else 'lidar_cone_detector'),
             name='lidar_cone_detector',
             parameters=[{
                 'use_sim_time': True,

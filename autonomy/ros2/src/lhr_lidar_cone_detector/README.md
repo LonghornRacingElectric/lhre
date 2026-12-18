@@ -111,7 +111,7 @@ Run both on jet-sone at stock clocks
   `test_stacking`, `test_side_recovery`, `test_unclassified_mode`,
   `test_ground_plane` and `test_ground_model` from `lhr_perception` on the
   C++ core through the binding. The ground cases import
-  `lhr_lidar_cone_detector.ground_plane` in place of the Python module. It
+  `test/cpp_ground_plane.py` in place of the Python module. It
   gives the same API on the C++ fit, so the cases also check the C++
   defaults and reason names against the Python tables.
 - `test_binding.py` checks the buffer and transform checks of the binding.

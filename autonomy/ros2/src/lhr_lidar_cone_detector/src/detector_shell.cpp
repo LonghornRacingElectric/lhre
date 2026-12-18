@@ -139,6 +139,7 @@ void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float
     return;
   }
   out.reserve(static_cast<std::size_t>(cloud.width) * cloud.height * 3U);
+  // By hand: PointCloud2Iterator ignores is_bigendian, and Python's read_points_numpy does not.
   const bool swap = cloud.is_bigendian != (std::endian::native == std::endian::big);
   for (std::size_t row = 0; row < cloud.height; ++row) {
     for (std::size_t column = 0; column < cloud.width; ++column) {
@@ -175,11 +176,26 @@ visualization_msgs::msg::MarkerArray make_markers(
     marker.header.frame_id = "map";
     marker.header.stamp = stamp;
     marker.id = static_cast<std::int32_t>(index);
-    marker.ns = "cones";
-    if (sides[index] == 1) {
-      marker.ns = "left_cones";
-    } else if (sides[index] == -1) {
-      marker.ns = "right_cones";
+    std_msgs::msg::ColorRGBA color;
+    switch (sides[index]) {
+      case 1:
+        marker.ns = "left_cones";
+        color.r = 0.0F;
+        color.g = 0.3F;
+        color.b = 1.0F;
+        break;
+      case -1:
+        marker.ns = "right_cones";
+        color.r = 1.0F;
+        color.g = 1.0F;
+        color.b = 0.0F;
+        break;
+      default:
+        marker.ns = "cones";
+        color.r = 1.0F;
+        color.g = 0.5F;
+        color.b = 0.0F;
+        break;
     }
     namespaces.push_back(marker.ns);
     if (!debug && index < previous_namespaces.size() && previous_namespaces[index] != marker.ns) {
@@ -196,14 +212,7 @@ visualization_msgs::msg::MarkerArray make_markers(
     marker.scale.x = debug ? 0.25 : 0.35;
     marker.scale.y = marker.scale.x;
     marker.scale.z = marker.scale.x;
-    marker.color.r = sides[index] == 1 ? 0.0F : 1.0F;
-    marker.color.g = 0.5F;
-    if (sides[index] == 1) {
-      marker.color.g = 0.3F;
-    } else if (sides[index] == -1) {
-      marker.color.g = 1.0F;
-    }
-    marker.color.b = sides[index] == 1 ? 1.0F : 0.0F;
+    marker.color = color;
     marker.color.a = debug ? 0.5F : 1.0F;
     if (debug) {
       marker.ns = "debug_cones";
