@@ -1063,3 +1063,40 @@ def test_make_car_is_not_run_by_a_dry_run():
     assert result.returncode == 0, result.stderr
     assert "tools/car.py 'dry-run-probe' '../vehicle/vehicle.yml' 'out/car/dry-run-probe'" in result.stdout
     assert not (SIM / "out" / "car" / "dry-run-probe").exists()
+
+
+def test_make_car_skips_a_folder_that_is_gone_and_stops_on_one_it_cannot_read():
+    from tools import car
+
+    car._unreadable(FileNotFoundError(2, "No such file or directory", "results/tmp"))
+    with pytest.raises(car.Stop, match="cannot read results/locked"):
+        car._unreadable(PermissionError(13, "Permission denied", "results/locked"))
+
+
+def test_make_car_writes_its_identity_when_it_cannot_read_bobsim_after_the_run(lhre, monkeypatch):
+    # The target has run by then, so the run still needs its record.
+    from tools import car
+
+    real_state = car.bobsim_state
+    calls = []
+
+    def unreadable_after_the_run():
+        calls.append(1)
+        if len(calls) > 1:
+            raise car.Stop("make car: cannot read results/locked in bobsim/ (Permission denied).")
+        return real_state()
+
+    monkeypatch.chdir(lhre / "simulation")
+    monkeypatch.setattr(car, "bobsim_state", unreadable_after_the_run)
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        status = car.main(["car.py", "ok", "../vehicle/vehicle.yml", "out/car/ok"])
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    assert status == 1
+    identity = _identity(lhre, "ok")
+    assert identity["bobsim"]["clean_after"] is None
+    assert any("cannot read results/locked" in failure for failure in identity["failures"])

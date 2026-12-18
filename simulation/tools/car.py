@@ -140,9 +140,12 @@ def _stamps(path):
 
 
 def _unreadable(error):
-    # A folder the check cannot read could hide a write, so stop the run.
-    sys.exit(
-        f"car: cannot read {error.filename} in bobsim/ ({error.strerror}). "
+    # A folder that is gone holds nothing. Its files show as deleted.
+    if isinstance(error, FileNotFoundError):
+        return
+    # A folder the check cannot read could hide a write.
+    raise Stop(
+        f"make car: cannot read {error.filename} in bobsim/ ({error.strerror}). "
         "Fix its permissions or delete it, then run again."
     )
 
@@ -433,7 +436,14 @@ def main(argv):
             copy_outputs(out)
         except OSError as error:
             failures.append(f"Cannot copy the outputs: {error}")
-        state = bobsim_state()
+        try:
+            state = bobsim_state()
+        except Stop as stop:
+            # The target has run, so record why the check failed and still
+            # write identity.json and open the run folder.
+            failures.append(str(stop))
+            print(stop, file=sys.stderr)
+            state = None
         if state is None:
             facts["bobsim_clean_after"] = None
         else:
