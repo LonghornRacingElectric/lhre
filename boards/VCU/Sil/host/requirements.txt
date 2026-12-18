@@ -1,0 +1,10 @@
+# What the SIL host (vcusil) and its tests import, pinned. The dev image
+# (../Dockerfile) installs requirements_lock.txt, made from this file with
+# hashes for every package. After a change here, make it again (README.md,
+# "Python dependencies"). fmpy 0.3.32 is the version lhr_sim_fmu pins
+# (autonomy/ros2/docker/Dockerfile).
+FMPy==0.3.32
+matplotlib==3.11.2
+mcap==1.6.0
+numpy==2.5.4
+pytest==9.2.0

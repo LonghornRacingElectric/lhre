@@ -10,6 +10,7 @@ copy.
 | --------- | ------ | ------ |
 | [cpp/](cpp/README.md) | Firmware pack/unpack library (`//lib/codegen/cpp:can_lib`) | Done |
 | [telemetry/](telemetry/README.md) | Snapshot proto, gateway CAN JSON, and Orion database DDL | Done |
+| [can_table/](can_table/README.md) | Bit-level CAN decode table (JSON) for Python decoders | Done |
 | gateway/ | Gateway decode + snapshot assignment tables | Planned |
 | ingest/ | Presence-aware ingest helpers | Planned |
 | dbc/ | DBC export for commercial CAN tooling | Planned |
