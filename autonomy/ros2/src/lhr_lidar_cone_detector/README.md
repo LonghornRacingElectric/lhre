@@ -45,10 +45,14 @@ score these on the Python node.
 ## Parity
 
 `lhr_lidar_cone_detector.parity:DetectorAdapter` feeds both detectors the
-recorded clouds, odometry and TF messages. It keeps the Python node's scan
-queue and its scan-time transform lookups. On each timer tick it compares the
-cone map, the side labels and votes, the last scan time, the last scan's
-detections, the ground record and both marker outputs.
+recorded clouds, odometry and TF messages. Each side is the real Python node,
+made with `parameter_overrides` in its own rclpy context, so it checks the
+parameters as the node does. The adapter replaces only its publishers, clock
+and logger. The C++ side replaces the node's algorithms with the core and
+keeps the Python node's scan queue and its scan-time transform lookups. On
+each timer tick the adapter compares the cone map, the side labels and votes,
+the last scan time, the last scan's detections, the ground record and both
+marker outputs.
 
 `parity_tolerances.yaml` allows an absolute error of `1e-12` m on map and
 marker positions, and `1e-12` on side votes. NumPy and the C++ core add the
@@ -112,7 +116,8 @@ Run both on jet-sone at stock clocks
 - `test_parity.py` writes small bags and runs the parity harness on them.
   One bag has a turning car, tilted mounts and side classification. One has
   a rolled and pitched body, where the default plane fit cuts the heights.
-  A drifted C++ core must fail.
+  A drifted C++ core must fail. The binding's defaults must match the
+  Python node's parameters.
 
 ## Acceptance still required
 
