@@ -30,6 +30,7 @@ lhr_add_binding(lhr_control_core CORE pursuit_core SOURCES src/binding.cpp)
 ament_python_install_package(${PROJECT_NAME})
 install(PROGRAMS scripts/pursuit_node.py
   DESTINATION lib/${PROJECT_NAME} RENAME pursuit_node)
+install(FILES config/pursuit_parity_tolerances.yaml DESTINATION share/${PROJECT_NAME}/config)
 
 if(BUILD_TESTING)
   find_package(rosgraph_msgs REQUIRED)
