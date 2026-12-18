@@ -96,11 +96,15 @@ void CircularDma(DMA_HandleTypeDef* hdma, DMA_Channel_TypeDef* channel,
 
 void ConfigureAnalog() {
   // ADC1 ranks 1-4 (BSE1, APPS2, BSE2, APPS1) come from CubeMX, then
-  // Steering on IN4. VREFINT needs at least 4 us sampling.
+  // Steering on IN4. VREFINT needs at least 4 us sampling. Shutdown_Mid
+  // (PB0, IN15) is last; its 100k/13.7k divider is about 12k with a 100 nF
+  // cap, so it gets the same 92.5 cycles as the other shutdown taps.
   TriggeredScan(&hadc1, vcu::kAdc1Channels);
   AddRank(&hadc1, ADC_CHANNEL_4, ADC_REGULAR_RANK_5, ADC_SAMPLETIME_92CYCLES_5);
   AddRank(&hadc1, ADC_CHANNEL_VREFINT, ADC_REGULAR_RANK_6,
           ADC_SAMPLETIME_247CYCLES_5);
+  AddRank(&hadc1, ADC_CHANNEL_15, ADC_REGULAR_RANK_7,
+          ADC_SAMPLETIME_92CYCLES_5);
 
   // ADC2: Shutdown_out_S (rank 1 from CubeMX), then Shutdown_in_S.
   CircularDma(&hdma_adc2, DMA1_Channel2, DMA_REQUEST_ADC2,

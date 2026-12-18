@@ -81,10 +81,11 @@ void PrintCompactSerialReport(longhorn::Console& out,
   const Volts bse1(a.bse1.source_v), bse2(a.bse2.source_v);
   const Volts steer(a.steering.source_v);
   const Volts sd_in(a.shutdown_in.source_v), sd_out(a.shutdown_out.source_v);
+  const Volts sd_mid(a.shutdown_mid.source_v);
   out.Printf("ADC volts | APPS1=%s APPS2=%s BSE1=%s BSE2=%s", apps1.text,
              apps2.text, bse1.text, bse2.text);
-  out.Printf("ADC volts | STEER=%s SD_IN=%s SD_OUT=%s", steer.text, sd_in.text,
-             sd_out.text);
+  out.Printf("ADC volts | STEER=%s SD_IN=%s SD_MID=%s SD_OUT=%s", steer.text,
+             sd_in.text, sd_mid.text, sd_out.text);
   out.Printf("ADC reference | VREFINT=%u counts VDDA=%dmV", a.vrefint_counts,
              static_cast<int>(a.vdda * 1000));
   out.Printf("GPIO IN | B1disc=%d B1ov=%d B2disc=%d B2ov=%d", i.b1_disconnect,
@@ -142,6 +143,7 @@ void PrintSerialReport(longhorn::Console& out, const ControlSnapshot& s,
   AnalogRow(out, "Brake rear", s.analog.bse2);
   AnalogRow(out, "Steering", s.analog.steering);
   AnalogRow(out, "Shutdown in", s.analog.shutdown_in);
+  AnalogRow(out, "Shutdown mid", s.analog.shutdown_mid);
   AnalogRow(out, "Shutdown out", s.analog.shutdown_out);
 
   out.Println(
@@ -171,9 +173,13 @@ void PrintSerialReport(longhorn::Console& out, const ControlSnapshot& s,
   out.Printf(
       "  B1 disconnect/overvoltage: %d/%d  B2 disconnect/overvoltage: %d/%d",
       i.b1_disconnect, i.b1_overvoltage, i.b2_disconnect, i.b2_overvoltage);
-  out.Printf("  Latch any_fault/confirmed/latch: %d/%d/%d  Loop: %s",
+  out.Printf("  Latch any_fault/confirmed/latch: %d/%d/%d  Loop: %s  Mid: %s",
              i.any_fault, i.fault_confirmed, i.latch_state,
-             lhre::can::ToString(s.loop));
+             lhre::can::ToString(s.loop),
+             !s.shutdown_mid_high ? (s.shutdown_mid_implausible
+                                         ? "low (implausible)"
+                                         : "low")
+                                  : "high");
   out.Printf("  Fault inputs: %s", FaultInputs(i).text);
   out.Printf("  Hard brake HW/FW/mismatch: %d/%d/%d  Brake latch: %d",
              i.hard_braking, p.firmware_hard_brake, p.hard_brake_mismatch,

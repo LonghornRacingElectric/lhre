@@ -43,6 +43,10 @@ struct AnalogReadings {
   Channel steering;
   Channel shutdown_in;
   Channel shutdown_out;
+  // Tap between the dash e-stop and the inertia switch. Sense only: it is
+  // not in series with the loop, and nothing but the reports reads it. Rev A
+  // boards leave PB0 unconnected, so the value there is noise.
+  Channel shutdown_mid;
   uint16_t vrefint_counts = 0;
   float vdda = 0.0f;
   bool vdda_from_vrefint = false;

@@ -222,6 +222,21 @@ TEST_F(VcuAppTest, ShutdownOpenLeavesDriveAndCutsSound) {
             lhre::can::ShutdownLoopState::kBspdRelayOpen);
 }
 
+TEST_F(VcuAppTest, ShutdownMidIsSenseOnly) {
+  ReachDrive();
+  ASSERT_EQ(app_->state(), VcuState::kDrive);
+  // A Rev A board leaves PB0 floating, and a dead tap reads the same. Neither
+  // may change the loop state, raise a fault or take the car out of DRIVE.
+  for (float v : {0.0f, 3.0f, 24.0f}) {
+    b_.SetShutdownMid(v);
+    b_.Run(*app_, 40);
+    EXPECT_EQ(app_->state(), VcuState::kDrive) << v;
+    EXPECT_EQ(app_->snapshot().loop, lhre::can::ShutdownLoopState::kClosed)
+        << v;
+    EXPECT_EQ(app_->faults(), 0u) << v;
+  }
+}
+
 TEST_F(VcuAppTest, CanTimeoutsLeaveDrive) {
   for (int which = 0; which < 3; ++which) {
     Bench b;

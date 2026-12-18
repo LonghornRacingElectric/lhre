@@ -28,6 +28,9 @@ struct ControlSnapshot {
   SteeringOutputs steering;
   float brake_bias = 0.0f;
   lhre::can::ShutdownLoopState loop = lhre::can::ShutdownLoopState::kUnknown;
+  // Shutdown_Mid level and its plausibility; display only, see ShutdownLoop.
+  bool shutdown_mid_high = false;
+  bool shutdown_mid_implausible = false;
   DigitalInputs inputs;
   DigitalOutputs outputs;
   float motor_rpm = 0.0f;

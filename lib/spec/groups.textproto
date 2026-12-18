@@ -95,6 +95,12 @@ groups {
   group {
     name: "DiagnosticsLow"
     next_free_id: 18
+    reserved_ids: 4
+    reserved_ids: 5
+    reserved_ids: 10
+    reserved_ids: 11
+    reserved_ids: 12
+    reserved_ids: 13
     description: "Low-rate state, shutdown, and fault telemetry."
     snapshot_id: 7
   }
@@ -157,6 +163,8 @@ groups {
   group {
     name: "Thermal"
     next_free_id: 39
+    reserved_ids: 29
+    reserved_ids: 30
     description: "Temperatures, cooling, and charger telemetry."
     snapshot_id: 8
   }

@@ -146,57 +146,6 @@ message {
   }
 }
 message {
-  name: "DUI_R2_D_AUTHORIZATION"
-  can_id: 289
-  from_board: "VCU"
-  to_boards: "DUI"
-  bus: "Critical"
-  dlc: 3
-  frequency_hz: 10.0
-  description: "DUI R2D Authorization"
-  signal {
-    name: "r2_d_authorized"
-    encoding {
-      bit_length: 1
-    }
-    logical {
-      boolean: true
-    }
-    telemetry {
-      group: "DiagnosticsLow"
-      field: "r2d_authorized"
-      id: 4
-    }
-    description: "R2D Authorized"
-  }
-  signal {
-    name: "dui_imd_faults"
-    encoding {
-      start_bit: 8
-      bit_length: 8
-    }
-    logical {
-      bitfield {
-        bitfield_type: "DuiImdFaults"
-      }
-    }
-    description: "DUI IMD Faults"
-  }
-  signal {
-    name: "dui_ams_faults"
-    encoding {
-      start_bit: 16
-      bit_length: 8
-    }
-    logical {
-      bitfield {
-        bitfield_type: "DuiAmsFaults"
-      }
-    }
-    description: "DUI AMS Faults"
-  }
-}
-message {
   name: "ALLOW_BALANCE_COMMAND"
   can_id: 309
   from_board: "VCU"
@@ -1109,7 +1058,6 @@ message {
   name: "VCU_FAULTS"
   can_id: 459
   from_board: "VCU"
-  to_boards: "DUI"
   to_boards: "Pi"
   bus: "Critical"
   dlc: 8

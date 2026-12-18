@@ -140,7 +140,7 @@ enum_type {
 }
 enum_type {
   name: "ShutdownLoopState"
-  description: "Shutdown loop state from the VCU\'s taps either side of the BSPD relay."
+  description: "Shutdown loop state from the VCU\'s taps: mid (between the dash e-stop and the inertia switch), in and out (either side of the BSPD relay)."
   value {
     name: "UNKNOWN"
     description: "Not yet sampled"
@@ -158,12 +158,17 @@ enum_type {
   value {
     name: "UPSTREAM_OPEN"
     number: 3
-    description: "No voltage reaching the VCU: loop open upstream"
+    description: "No voltage at Shutdown_Mid or the VCU: dash e-stop open or the loop supply lost"
   }
   value {
     name: "IMPLAUSIBLE"
     number: 4
     description: "Downstream live with upstream dead: sense or harness fault"
+  }
+  value {
+    name: "INERTIA_OPEN"
+    number: 5
+    description: "Shutdown_Mid live but Shutdown_In dead: inertia switch open"
   }
 }
 enum_type {
@@ -471,72 +476,6 @@ bitfield_type {
       group: "DiagnosticsHigh"
       field: "bse2_out_range"
       id: 24
-    }
-  }
-}
-bitfield_type {
-  name: "DuiAmsFaults"
-  description: "Legacy dui_ams_faults flags from lhre-2026."
-  bit {
-    name: "temp_ams_1"
-    description: "Temp AMS 1"
-    telemetry {
-      group: "Thermal"
-      field: "temp_ams_1"
-      id: 29
-    }
-  }
-  bit {
-    name: "temp_ams_2"
-    description: "Temp AMS 2"
-    telemetry {
-      group: "Thermal"
-      field: "temp_ams_2"
-      id: 30
-    }
-  }
-}
-bitfield_type {
-  name: "DuiImdFaults"
-  description: "Legacy dui_imd_faults flags from lhre-2026."
-  bit {
-    name: "temp_imd_1"
-    description: "Temp IMD 1"
-    telemetry {
-      group: "DiagnosticsLow"
-      field: "temp_imd_1"
-      id: 10
-    }
-  }
-  bit {
-    name: "temp_imd_2"
-    description: "Temp IMD 2"
-    telemetry {
-      group: "DiagnosticsLow"
-      field: "temp_imd_2"
-      id: 11
-    }
-  }
-}
-bitfield_type {
-  name: "DuiShutdownFaults"
-  description: "Legacy dui_shutdown_faults flags from lhre-2026."
-  bit {
-    name: "temp_shutdown_1"
-    description: "Temp Shutdown 1"
-    telemetry {
-      group: "DiagnosticsLow"
-      field: "temp_shutdown_1"
-      id: 12
-    }
-  }
-  bit {
-    name: "temp_shutdown_2"
-    description: "Temp Shutdown 2"
-    telemetry {
-      group: "DiagnosticsLow"
-      field: "temp_shutdown_2"
-      id: 13
     }
   }
 }

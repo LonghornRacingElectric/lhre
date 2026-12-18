@@ -22,7 +22,10 @@ enum Adc1Rank : size_t {
   kAdc1Apps1 = 3,     // PC3 APPS1_Filtered, ADC1_IN9
   kAdc1Steering = 4,  // PA3 Steering_Filtered, ADC1_IN4
   kAdc1Vrefint = 5,   // VREFINT
-  kAdc1Channels = 6,
+  // Last rank on purpose: VREFINT keeps the same neighbour it had before,
+  // and a floating pin here (Rev A has nothing on PB0) cannot disturb it.
+  kAdc1ShutdownMid = 6,  // PB0 Shutdown_Mid, ADC1_IN15 (sense only)
+  kAdc1Channels = 7,
 };
 
 // ADC2 scan ranks.

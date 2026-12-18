@@ -92,7 +92,9 @@ bool App::ReadInputs(uint32_t now) {
   live_.brake_bias =
       brake_bias_.Update(ped.bse1_psi, ped.bse2_psi, P.bse.bias_min_total_psi);
   live_.loop = shutdown_loop_.Update(a.shutdown_in.pin_v, a.shutdown_out.pin_v,
-                                     now, P.shutdown);
+                                     a.shutdown_mid.pin_v, now, P.shutdown);
+  live_.shutdown_mid_high = shutdown_loop_.mid_high();
+  live_.shutdown_mid_implausible = shutdown_loop_.mid_implausible();
   return rtd_edge;
 }
 

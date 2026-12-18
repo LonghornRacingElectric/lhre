@@ -121,20 +121,20 @@ DiagnosticsHigh.precharge_contactor 38 bool
 DiagnosticsLow.precharge_r_temp 1 float
 DiagnosticsLow.bmb_comm_error 2 bool
 DiagnosticsLow.imd_gnd_isolation_error 3 bool
-DiagnosticsLow.r2d_authorized 4 bool
-DiagnosticsLow.r2d_status 5 bool
 DiagnosticsLow.shutdown_leg1 6 bool
 DiagnosticsLow.shutdown_leg2 7 bool
 DiagnosticsLow.shutdown_leg3 8 bool
 DiagnosticsLow.shutdown_leg4 9 bool
-DiagnosticsLow.temp_imd_1 10 bool
-DiagnosticsLow.temp_imd_2 11 bool
-DiagnosticsLow.temp_shutdown_1 12 bool
-DiagnosticsLow.temp_shutdown_2 13 bool
 DiagnosticsLow.charger_current 14 float
 DiagnosticsLow.charger_voltage 15 float
 DiagnosticsLow.charger_enabled 16 bool
 DiagnosticsLow.imd_led 17 bool
+DiagnosticsLow RESERVED_ID 4
+DiagnosticsLow RESERVED_ID 5
+DiagnosticsLow RESERVED_ID 10
+DiagnosticsLow RESERVED_ID 11
+DiagnosticsLow RESERVED_ID 12
+DiagnosticsLow RESERVED_ID 13
 
 [Dynamics] snapshot_id=3 next_free_id=37
 Dynamics.gps 1 repeated float[2]
@@ -227,8 +227,6 @@ Thermal.module_c_temp 25 float
 Thermal.motor_loop_inverter_temp 26 float
 Thermal.motor_loop_motor_temp 27 float
 Thermal.motor_loop_rad_temp 28 float
-Thermal.temp_ams_1 29 bool
-Thermal.temp_ams_2 30 bool
 Thermal.temp_command_1 31 bool
 Thermal.temp_command_2 32 bool
 Thermal.temp_output_1 33 bool
@@ -237,6 +235,8 @@ Thermal.max_charge_current 35 float
 Thermal.max_charge_voltage 36 float
 Thermal.bms_led 37 bool
 Thermal.charger_enable 38 bool
+Thermal RESERVED_ID 29
+Thermal RESERVED_ID 30
 
 [Enum:BenchCommand]
 Enum:BenchCommand.NONE 0 enum
@@ -277,6 +277,7 @@ Enum:ShutdownLoopState.CLOSED 1 enum
 Enum:ShutdownLoopState.BSPD_RELAY_OPEN 2 enum
 Enum:ShutdownLoopState.UPSTREAM_OPEN 3 enum
 Enum:ShutdownLoopState.IMPLAUSIBLE 4 enum
+Enum:ShutdownLoopState.INERTIA_OPEN 5 enum
 
 [Enum:VcuFaultCode]
 Enum:VcuFaultCode.NONE 0 enum

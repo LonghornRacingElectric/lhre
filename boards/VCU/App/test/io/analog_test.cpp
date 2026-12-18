@@ -35,11 +35,14 @@ TEST(Analog, DividerMathMatchesTheSchematic) {
   adc1.SetVolts(vcu::kAdc1Apps1, 4.5f * 10.0f / 15.1f, 3.3f);
   // 24 V loop -> 2.89 V pin through 100k/13.7k.
   adc2.SetVolts(vcu::kAdc2ShutdownIn, 24.0f * 13.7f / 113.7f, 3.3f);
+  // Shutdown_Mid is on ADC1 (PB0, IN15) with the same divider.
+  adc1.SetVolts(vcu::kAdc1ShutdownMid, 12.0f * 13.7f / 113.7f, 3.3f);
   const vcu::AnalogReadings r = vcu::ReadAnalog(&adc1, &adc2, 1650, P().analog);
   EXPECT_NEAR(r.apps1.pin_v, 2.980f, 0.002f);
   EXPECT_NEAR(r.apps1.source_v, 4.5f, 0.005f);
   EXPECT_NEAR(r.shutdown_in.pin_v, 2.892f, 0.002f);
   EXPECT_NEAR(r.shutdown_in.source_v, 24.0f, 0.03f);
+  EXPECT_NEAR(r.shutdown_mid.source_v, 12.0f, 0.03f);
 }
 
 TEST(Analog, NullBanksReadZero) {

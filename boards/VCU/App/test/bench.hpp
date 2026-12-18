@@ -133,6 +133,10 @@ struct Bench {
     const float r = params.analog.shutdown_divider_ratio;
     SetSensor(adc2, kAdc2ShutdownIn, in_v, r);
     SetSensor(adc2, kAdc2ShutdownOut, out_v, r);
+    SetShutdownMid(in_v);  // a healthy loop: mid is as live as in
+  }
+  void SetShutdownMid(float v) {
+    SetSensor(adc1, kAdc1ShutdownMid, v, params.analog.shutdown_divider_ratio);
   }
   void PressRtd(bool pressed) { rtd_switch.Write(!pressed); }
 

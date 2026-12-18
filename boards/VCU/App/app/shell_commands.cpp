@@ -92,10 +92,11 @@ void App::AnalogCommand(void* ctx, longhorn::Console& out, const char*) {
   out.Printf("bse1  %4u %4dmV pin %4dmV src  bse2  %4u %4dmV %4dmV",
              a.bse1.counts, mv(a.bse1.pin_v), mv(a.bse1.source_v),
              a.bse2.counts, mv(a.bse2.pin_v), mv(a.bse2.source_v));
-  out.Printf("steer %4u %4dmV pin  angle %d deg  shdn in %dmV out %dmV loop",
-             a.steering.counts, mv(a.steering.pin_v),
-             static_cast<int>(s.steering.angle_deg), mv(a.shutdown_in.source_v),
-             mv(a.shutdown_out.source_v));
+  out.Printf(
+      "steer %4u %4dmV pin  angle %d deg  shdn in %dmV mid %dmV out %dmV loop",
+      a.steering.counts, mv(a.steering.pin_v),
+      static_cast<int>(s.steering.angle_deg), mv(a.shutdown_in.source_v),
+      mv(a.shutdown_mid.source_v), mv(a.shutdown_out.source_v));
 }
 
 void App::ModeCommand(void* ctx, longhorn::Console& out, const char* args) {
