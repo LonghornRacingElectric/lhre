@@ -36,8 +36,10 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
 
    Report each `UNAVAILABLE` check with the result. It is not a pass.
 5. Find the outputs in `out/car/<target>/`, or `out/car/<target>--<name>/`
-   for a candidate. `identity.json` names the
-   commits, the vehicle sha256 and the image. Do not commit them.
+   for a candidate. The metrics are in `generated_results/`. Lap, envelope
+   and optimization results keep their BobSim path, for example
+   `simulations/lap/results/`. `identity.json` names the commits, the
+   vehicle sha256 and the image. Do not commit them.
 
 ## Limits
 
@@ -45,4 +47,7 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
   for BobSim's car. Tell the user which car gave a result.
 - `make car` fails if `bobsim/` has local changes. Commit or discard
   them first.
+- At BobSim `35e7c24`, `shark-overlay` writes into `bobsim/`, so
+  `make car` fails it. Run it with `make bobsim` and say that it used
+  BobSim's car.
 - Say which BobSim SHA gave the result. It is in `identity.json`.

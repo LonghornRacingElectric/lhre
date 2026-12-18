@@ -41,7 +41,7 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
   `BOBSIM_OUT` when they are set, and both of its Modelica builds compile
   a staged copy of BobLib that holds that car's records. Nothing about our
   car lives in BobSim. See
-  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/f2073e62fe60dc707ebad5f330a619cfc5fc07fa/docs/workflows.md#bring-your-own-car-and-output-folder)
+  [Bring your own car and output folder](https://github.com/BobDyn/BobSim/blob/35e7c243a86a017ad86e0b3eefaf5a7a26d94ce1/docs/workflows.md#bring-your-own-car-and-output-folder)
   in BobSim's workflows doc.
 - compose sets `BOBSIM_VEHICLE` to our car for our tools. `make bobsim T=...`
   empties it, so that target runs BobSim's own `vehicle.yml`. To run a
@@ -54,31 +54,29 @@ evaluations, through `make car`. See [tests.md](tests.md#ci).
 ### Run a BobSim target on our car
 
 `make car` runs one BobSim target on one car file and keeps what it made
-with a record of what ran. For the FourPost targets, the Python and
-Modelica steps read the same file and write only under `BOBSIM_OUT`, so a
-run cannot mix two cars. CI checks only those targets.
+with a record of what ran. CI checks only the FourPost targets.
 
-At BobSim `f2073e6`, some other targets still use paths in the checkout,
-not `BOBSIM_OUT`. `make car` cannot give an `ok` result for them yet:
+Since BobSim `35e7c24` (#191), each target that `make car` can run, except
+`shark-overlay`, reads
+the car from `BOBSIM_VEHICLE` and writes under `BOBSIM_OUT`. That
+includes the lap-time sim, the envelopes, the vehicle review and the
+`opt-*` targets. They also read generated inputs, such as the FourPost
+metrics CSV, from `BOBSIM_OUT`. So a run cannot mix two cars, and files
+that `make bobsim` left in the checkout do not change a `make car` run.
 
-- `opt-standard`, `opt-solve`, `opt-trade` and
-  `reduced-suspension-correlation` read the FourPost metrics CSV from
-  `bobsim/simulations/mbd/generated_results/`. A CSV from an earlier
-  `make bobsim` run is BobSim's own car.
-- The lap-time sim, the optimization pipeline and the vehicle review read
-  `simulations/mbd/generated_results/` or `simulations/mbd/results/` in
-  the checkout.
-- `envelope-ggv` writes its reports to
-  `bobsim/simulations/envelope/results/`, so `make car` does not keep them.
+`car.py` still checks that a target writes nothing into `bobsim/`.
+`.gitignore` hides BobSim's output folders from `git status`. So before
+the run, `car.py` records the size and mtime of each ignored file in
+`bobsim/`, and after the run it compares them. A new, changed or deleted
+file makes the run fail and lists the file. `__pycache__/` is not checked.
+At `35e7c24`, `shark-overlay` still writes into the checkout, so
+`make car` fails it. The fix is in BobSim: send that path through
+`BOBSIM_OUT`.
 
-`.gitignore` hides these files from `git status`. So `car.py` also looks
-for ignored files in a `results` or `generated_results` folder of
-`bobsim/`. Before the run, such a file stops `make car`, because a target
-can read it back as this car's result. To delete them, run
-`make bobsim T=clean-all`. It runs in the container, so it can also
-delete the root-owned files that `make bobsim` leaves on a Linux host.
-After the run, such a file makes the run fail. The fix is in BobSim: send
-these paths through `BOBSIM_OUT`.
+BobSim's app keeps edited study configs in
+`bobsim/app/user_data/config/active/`, and BobSim reads such a copy in
+place of the committed config. `make car` sets `BOBSIM_SEED_CONFIGS=1`,
+so a run reads only the committed configs.
 
 ```bash
 make car T=standard-eval-four-post
@@ -88,12 +86,12 @@ make four-post-acceptance T=standard-eval-four-post
 `make car T=<target>` runs [`tools/car.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/simulation/tools/car.py)
 in the container. It does these steps:
 
-1. It stops if `bobsim/` has local changes or result files (see above),
-   or if a candidate copy fails `bundle.py check`. Nothing is written
-   then.
+1. It stops if `bobsim/` has local changes, or if a candidate copy fails
+   `bundle.py check`. Nothing is written then.
 2. It clears `out/car/<target>/`, except the Modelica builds in
-   `out/car/<target>/.bobsim/BuildBobLib/`, so an unchanged car does not
-   recompile. It keeps those builds only for the same sim image. A new
+   `out/car/<target>/.bobsim/BuildBobLib/` and BobSim's compiled
+   simulator cache in `out/car/<target>/.bobsim/model-cache/`, so an
+   unchanged car does not recompile. It keeps those builds only for the same sim image. A new
    image can have another OpenModelica, so `car.py` deletes the builds
    when the image id differs from `.bobsim/image_id`, or when docker
    cannot give the id. It also deletes the builds when the last run did
@@ -106,13 +104,19 @@ in the container. It does these steps:
    `_metrics_csv_value`). A CSV from another car would change this run.
 3. It copies the car to `out/car/<target>/vehicle.yml` and runs
    `make -C bobsim <target>` with `BOBSIM_VEHICLE` set to that copy and
-   `BOBSIM_OUT` set to `out/car/<target>/.bobsim/`. BobSim stages our
+   `BOBSIM_OUT` set to `out/car/<target>/.bobsim/`,
+   `BOBSIM_MODEL_CACHE` set to `out/car/<target>/.bobsim/model-cache/` and
+   `BOBSIM_SEED_CONFIGS=1`. BobSim stages our
    records in its own BobLib copy there and rebuilds only what changed.
-4. It copies the outputs out of `.bobsim/`: the metrics, and the manifest,
-   overrides, `run.log` and result CSV (under 1 MiB) of each Modelica run.
-   It never copies a `.tir` file.
-5. It fails if `git -C bobsim status --short --ignore-submodules=none`
-   prints anything after the run.
+4. It copies the outputs out of `.bobsim/`: the metrics, the manifest,
+   overrides, `run.log` and result CSV (under 1 MiB) of each Modelica run,
+   and the files in `simulations/envelope/results/`,
+   `simulations/lap/results/` and `optimization/results/` (a CSV only
+   under 1 MiB). The last three keep their path, for example
+   `out/car/<target>/simulations/lap/results/`. It never copies a `.tir`
+   file from the metrics folder.
+5. It fails if `bobsim/` has local changes after the run, or if the target
+   wrote into an ignored file of `bobsim/` (see above).
 6. It writes `out/car/<target>/identity.json` (schema `lhre.car-run.v2`):
    the lhre commit and dirty state, the BobSim and BobLib commits, the
    vehicle and tire sha256, the image id, the target, its exit status and

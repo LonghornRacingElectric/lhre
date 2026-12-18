@@ -93,6 +93,8 @@ define write_run
 \tprintf 'metric,value\\nexample,1.0\\n' > $(RESULTS)/{METRICS}
 \tprintf 'fake tire\\n' > $(RESULTS)/leaked.tir
 \tprintf '{{}}\\n' > $(RUNDIR)/manifest.json
+\tmkdir -p "$${{BOBSIM_MODEL_CACHE:-.cache/bobsim/models}}"
+\ttouch "$${{BOBSIM_MODEL_CACHE:-.cache/bobsim/models}}/entry"
 \tprintf 'log\\n' > $(RUNDIR)/run.log
 \tprintf 'time\\n0\\n' > $(RUNDIR)/BobLib.Experiments.Standards.FourPostSim_res.csv
 endef
@@ -112,6 +114,24 @@ checkout-results:
 \t$(write_run)
 \tmkdir -p simulations/mbd/generated_results
 \tprintf 'metric,value\\n' > simulations/mbd/generated_results/{METRICS}
+
+seed-configs:
+\ttest "$$BOBSIM_SEED_CONFIGS" = 1
+\t$(write_run)
+
+nested-results:
+\t$(write_run)
+\tprintf 'run\\n' >> results/lap/run.csv
+
+lap-results:
+\t$(write_run)
+\tmkdir -p $(BOBSIM_OUT)/simulations/lap/results/sweep
+\tprintf 'lap,time\\n1,62.1\\n' > $(BOBSIM_OUT)/simulations/lap/results/sweep/laps.csv
+\thead -c 1048576 /dev/zero > $(BOBSIM_OUT)/simulations/lap/results/big.csv
+
+pycache:
+\t$(write_run)
+\tprintf 'new bytecode\\n' > common/__pycache__/vehicle_io.cpython-311.pyc
 
 hang:
 \t$(write_run)
@@ -208,7 +228,7 @@ def lhre(tmp_path):
     # The result folder is ignored as in BobSim's own .gitignore.
     _write(
         bobsim / ".gitignore",
-        "__pycache__/\nsimulations/mbd/generated_results/**\n!simulations/mbd/generated_results/\n",
+        "__pycache__/\n.cache/\n/results/\nsimulations/mbd/generated_results/**\n!simulations/mbd/generated_results/\n",
     )
     _write(bobsim / "common" / "__init__.py", "")
     _write(bobsim / "common" / "vehicle_io.py", FAKE_VEHICLE_IO)
@@ -834,28 +854,80 @@ def test_make_car_refuses_a_bobsim_with_local_changes(lhre):
 
 
 def test_make_car_fails_a_target_that_writes_results_into_bobsim(lhre):
-    # At the BobSim pin, some targets write results into the checkout, where
-    # git ignores them and a later run with another car reads them back.
+    # git ignores BobSim's result folders, so a plain status reads clean after
+    # a target writes there and not under BOBSIM_OUT.
     result = _make_car(lhre, "checkout-results")
     assert result.returncode != 0
+    assert f"simulations/mbd/generated_results/{METRICS}" in result.stderr
     identity = _identity(lhre, "checkout-results")
     assert identity["status"] != "ok"
-    assert "bobsim/ has local changes or result files after the run." in identity["failures"]
+    assert "The target wrote into bobsim/, not BOBSIM_OUT." in identity["failures"]
+    assert identity["bobsim"]["clean_after"] is False
 
 
-def test_make_car_refuses_a_bobsim_with_result_files_from_an_earlier_run(lhre):
-    stale = lhre / "simulation" / "bobsim" / "simulations" / "mbd" / "generated_results" / "stale.csv"
-    _write(stale, "metric,value\n")
+def test_make_car_fails_a_target_that_overwrites_a_result_file_in_bobsim(lhre):
+    # The file exists before the run, so only its size or mtime shows the write.
+    old = lhre / "simulation" / "bobsim" / "simulations" / "mbd" / "generated_results" / METRICS
+    _write(old, "metric,value\n")
+    os.utime(old, ns=(1_000_000_000, 1_000_000_000))
+    result = _make_car(lhre, "checkout-results")
+    assert result.returncode != 0
+    assert "The target wrote into bobsim/, not BOBSIM_OUT." in _identity(lhre, "checkout-results")["failures"]
+
+
+def test_make_car_runs_with_result_files_from_an_earlier_bobsim_run(lhre):
+    # Since BobSim #191, a target with BOBSIM_OUT set reads its results there,
+    # so files that make bobsim left in the checkout do not stop make car.
+    _write(lhre / "simulation" / "bobsim" / "simulations" / "mbd" / "generated_results" / "stale.csv", "metric,value\n")
     _write(lhre / "simulation" / "bobsim" / "common" / "__pycache__" / "x.pyc", "")
     result = _make_car(lhre, "ok")
-    assert result.returncode != 0
-    assert "simulations/mbd/generated_results/stale.csv" in result.stdout + result.stderr
-    assert "make bobsim T=clean-all" in result.stdout + result.stderr
-    assert "__pycache__" not in result.stdout + result.stderr
-    assert not _out(lhre, "ok").exists()
-    stale.unlink()
-    result = _make_car(lhre, "ok")
     assert result.returncode == 0, result.stdout + result.stderr
+    assert _identity(lhre, "ok")["bobsim"]["clean_after"] is True
+
+
+def test_make_car_fails_a_write_into_a_file_of_an_ignored_folder(lhre):
+    # git lists the ignored folder results/ once, not the files in it.
+    _write(lhre / "simulation" / "bobsim" / "results" / "lap" / "run.csv", "old\n")
+    result = _make_car(lhre, "nested-results")
+    assert result.returncode != 0
+    assert "results/lap/run.csv" in result.stderr
+
+
+def test_make_car_reads_the_committed_study_configs(lhre):
+    # BobSim reads a config that its app edited in the checkout unless
+    # BOBSIM_SEED_CONFIGS is set.
+    result = _make_car(lhre, "seed-configs")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_make_car_copies_the_lap_results_out_of_the_bobsim_output_folder(lhre):
+    result = _make_car(lhre, "lap-results")
+    assert result.returncode == 0, result.stdout + result.stderr
+    laps = _out(lhre, "lap-results") / "simulations" / "lap" / "results" / "sweep" / "laps.csv"
+    assert laps.read_text(encoding="utf-8") == "lap,time\n1,62.1\n"
+    # A CSV of 1 MiB or more stays in the cache, like a run's result CSV.
+    assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "big.csv").exists()
+
+
+def test_make_car_ignores_bytecode_that_python_writes_into_bobsim(lhre):
+    pyc = lhre / "simulation" / "bobsim" / "common" / "__pycache__" / "vehicle_io.cpython-311.pyc"
+    _write(pyc, "old\n")
+    result = _make_car(lhre, "pycache")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert pyc.read_text(encoding="utf-8") == "new bytecode\n"
+
+
+def test_make_car_keeps_the_model_cache_out_of_bobsim(lhre):
+    assert _make_car(lhre, "ok").returncode == 0
+    cache = _out(lhre, "ok") / ".bobsim" / "model-cache"
+    assert (cache / "entry").is_file()
+    assert not (lhre / "simulation" / "bobsim" / ".cache").exists()
+    _write(cache / "kept", "kept\n")
+    assert _make_car(lhre, "ok").returncode == 0
+    assert (cache / "kept").is_file()
+    # A new image can have another OpenModelica, so its cache starts empty.
+    assert _make_car(lhre, "ok", FAKE_IMAGE_ID="sha256:image-two").returncode == 0
+    assert not (cache / "kept").exists()
 
 
 def test_make_car_rejects_a_candidate_in_a_nested_folder(lhre):
