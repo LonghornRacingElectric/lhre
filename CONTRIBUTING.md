@@ -31,8 +31,11 @@ everywhere.
 - Reviews are routed by `.github/CODEOWNERS`: a PR touching `autonomy/`
   automatically requests the `@LonghornRacingElectric/autonomous` team,
   and the approving review must come from one of its members (code-owner
-  review is required). The CI gates and the testing contract (workflows,
-  lint and coverage tooling, `.bazelrc`, `docs/testing.md`) are owned by
+  review is required). `@LonghornRacingElectric/telemetry` owns
+  `apps/telemetry/` and `apps/BEVO/`. LAPDOG (Trackside Retro) has its own
+  owners, and they share Trackside Live with the telemetry team. The CI
+  gates and the testing contract (workflows, lint and coverage tooling,
+  `.bazelrc`, `docs/testing.md`) are owned by
   `@LonghornRacingElectric/ci-owners`. Paths without an owner can be
   approved by anyone with write access.
 - GitHub requests code owners from the PR's diff at the time of the
