@@ -6,8 +6,14 @@ services:
     networks:
       - telemetry_network
     ports:
+      # 9092 is the in-network listener (advertised as kafka:9092); keep it on
+      # loopback. 29092 is the external listener; default to loopback and let
+      # prod set TELEMETRY_EXTERNAL_BIND to the box's non-public interface for
+      # off-box clients. Note: the EXTERNAL listener below advertises
+      # "localhost:29092", so an off-box client needs that advertised address
+      # updated too (separate change); this only controls the host bind.
       - "127.0.0.1:9092:9092"
-      - "127.0.0.1:29092:29092"
+      - "${TELEMETRY_EXTERNAL_BIND:-127.0.0.1}:29092:29092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_PROCESS_ROLES: "broker,controller"

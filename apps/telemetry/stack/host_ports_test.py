@@ -23,15 +23,25 @@ PUBLISHED = re.compile(r'"(?:[0-9.]+:)?(\d+):\d+"')
 # The same mapping, with the optional host IP and the container port captured.
 PUBLISHED_FULL = re.compile(r'"(?:([0-9.]+):)?(\d+):(\d+)"')
 
-# Container ports that must publish only on loopback (host IP 127.0.0.1). These
-# services have no off-box client: Postgres and the gRPC source serve the stack
-# on the same host, and Kafka advertises EXTERNAL as localhost. The MQTT ports
-# (1883, 8080) are left off this list on purpose: the car and trackside reach
-# the broker over the tailnet, so the broker uses an ACL instead (see
-# ingest/mosquitto.conf).
+# Container ports with no off-box client: they publish only on loopback (host
+# IP 127.0.0.1). 9092 is the in-network Kafka listener (advertised as
+# kafka:9092) and 50051 is the gRPC source; both serve the stack on the same
+# host. The MQTT ports (1883, 8080) are left off this list on purpose: the car
+# and trackside reach the broker over the tailnet, so the broker uses an ACL
+# instead (see ingest/mosquitto.conf).
 LOOPBACK_ONLY = {
+    "apps/telemetry/stack/kafka/docker-compose.yml": {9092, 50051},
+}
+
+# Container ports that off-box clients do use: Postgres (the viewer MoTeC
+# export and remote analysis) and the Kafka EXTERNAL listener. They must not
+# publish on all interfaces. They bind through TELEMETRY_EXTERNAL_BIND, which
+# defaults to loopback so an unconfigured host stays closed; prod sets it to
+# the box's non-public (tailnet or LAN) interface.
+BIND_VAR = "TELEMETRY_EXTERNAL_BIND"
+EXTERNAL_BIND = {
     "apps/telemetry/stack/ingest/docker-compose.yml": {5432},
-    "apps/telemetry/stack/kafka/docker-compose.yml": {9092, 29092, 50051},
+    "apps/telemetry/stack/kafka/docker-compose.yml": {29092},
 }
 
 
@@ -97,6 +107,37 @@ class HostPortsTest(unittest.TestCase):
                         "127.0.0.1",
                         f"{path}: port {port} must publish on 127.0.0.1, not all interfaces",
                     )
+
+    def test_external_ports_bind_through_var_with_loopback_default(self):
+        for path, container_ports in EXTERNAL_BIND.items():
+            text = read(path)
+            for port in container_ports:
+                with self.subTest(path=path, port=port):
+                    # The bind must read "${TELEMETRY_EXTERNAL_BIND:-DEFAULT}".
+                    match = re.search(
+                        r'"\$\{' + re.escape(BIND_VAR) + r':-([0-9.]+)\}:'
+                        + f"{port}:{port}" + r'"',
+                        text,
+                    )
+                    self.assertIsNotNone(
+                        match,
+                        f"{path}: port {port} must bind through "
+                        f"${{{BIND_VAR}:-...}}, so prod can set the interface",
+                    )
+                    self.assertEqual(
+                        match.group(1),
+                        "127.0.0.1",
+                        f"{path}: port {port} default bind must be loopback, "
+                        "so an unconfigured host stays closed",
+                    )
+                    # It must not also publish on all interfaces.
+                    for host_ip, _host_port, container_port in PUBLISHED_FULL.findall(text):
+                        if int(container_port) == port:
+                            self.assertNotEqual(
+                                host_ip or "",
+                                "0.0.0.0",
+                                f"{path}: port {port} must not publish on all interfaces",
+                            )
 
     def test_gateway_url_is_not_logsync(self):
         gateway = url_port(re.compile(r"^QUERY_GATEWAY_URL=(\S+)", re.M), ".env.example")

@@ -99,7 +99,11 @@ services:
     networks:
       - telemetry_network
     ports:
-      - "127.0.0.1:5432:5432"
+      # Default to loopback. Prod sets TELEMETRY_EXTERNAL_BIND to the box's
+      # non-public interface (tailnet or LAN IP) so off-box clients (the viewer
+      # MoTeC export, remote analysis) still reach Postgres. Never 0.0.0.0:
+      # Docker publishes bypass ufw, so that would reopen 5432 to the internet.
+      - "${TELEMETRY_EXTERNAL_BIND:-127.0.0.1}:5432:5432"
     tmpfs:
       - /tmp
       - /run/postgresql
