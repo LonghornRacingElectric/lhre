@@ -94,8 +94,8 @@ bobsim:
 	$(RUN) -e BOBSIM_VEHICLE= sim make -C bobsim $(T)
 
 # tools/car.py hands BobSim the car and the output folder (BOBSIM_VEHICLE,
-# BOBSIM_OUT), so bobsim/ is never written. The image is named here on the
-# host, the only side that can ask docker.
+# BOBSIM_OUT), and fails a target that writes into bobsim/. The image is
+# named here on the host, the only side that can ask docker.
 car:
 	@test -n "$(T)" || { echo "Set T=<bobsim target>, for example T=standard-eval-four-post."; exit 1; }
 	image=$$($(COMPOSE) config --images sim 2>/dev/null | head -n 1); \

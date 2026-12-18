@@ -1,8 +1,8 @@
 """make car: run one BobSim target on our car and keep what it made.
 
 BobSim takes the car and the output folder from outside (BOBSIM_VEHICLE,
-BOBSIM_OUT) and stages the car's Modelica records in a copy of BobLib, so
-nothing here writes into bobsim/. This tool checks the inputs, runs the
+BOBSIM_OUT) and stages the car's Modelica records in a copy of BobLib. A
+target that writes into bobsim/ fails the run. This tool checks the inputs, runs the
 target, copies the outputs that matter out of the BobSim output folder, and
 writes identity.json. Runs inside the sim container: make car starts it.
 """
@@ -29,6 +29,9 @@ CANDIDATE = re.compile(r"out/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 # car does not recompile; its results are cleared before each run.
 CACHE = ".bobsim"
 KEEP_IN_CACHE = "BuildBobLib"
+# BobSim's compiled simulator cache. Without BOBSIM_MODEL_CACHE, BobSim writes
+# it into bobsim/.cache/.
+MODEL_CACHE = "model-cache"
 # The id of the sim image that made the build. A new image can have another
 # OpenModelica, so its builds are not reused.
 IMAGE_STAMP = "image_id"
@@ -39,6 +42,12 @@ UNFINISHED = "unfinished"
 FOUR_POST_CONFIG = BOBSIM / "simulations/response/mbd/four_post/four_post_eval_config.yml"
 RUN_FILES = ("manifest.json", "overrides.txt", "run.log")
 RESULT_CSV_LIMIT = 1024 * 1024
+# Since BobSim #191, the lap, envelope and optimization targets write their
+# results to these folders under BOBSIM_OUT, by their path in the checkout.
+# Build/GGV holds the GGV CSVs that envelope-ggv and lap-eval make.
+RESULT_DIRS = (
+    "simulations/envelope/Build/GGV", "simulations/envelope/results", "simulations/lap/results", "optimization/results",
+)
 # Seconds that an interrupted target gets to stop before SIGKILL. GitHub Actions
 # sends SIGTERM 7.5 s after a cancel's SIGINT, and docker stop sends SIGKILL
 # after 10 s, so the identity.json write must come before both.
@@ -55,29 +64,103 @@ class Stop(Exception):
         self.status = status
 
 
-def _git(*args):
+def _git(*args, strip=True):
     result = subprocess.run(
         ["git", "--no-optional-locks", *args], capture_output=True, text=True, env={**os.environ, **SAFE_DIRECTORY}, check=False
     )
-    return result.stdout.strip() if result.returncode == 0 else None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() if strip else result.stdout
 
 
-# At BobSim f2073e6, some targets write into the result folders of the
-# checkout and not under BOBSIM_OUT, and a later run reads those files back.
-# git ignores these folders, so a plain status reads clean.
-RESULT_FOLDERS = {"results", "generated_results"}
+# Python writes __pycache__ next to the BobSim modules it imports. npm writes
+# node_modules for BobSim's app, and it can hold 10^5 files, which would make
+# the check slow. Neither is an output of a target.
+NOT_OUTPUTS = {"__pycache__", "node_modules"}
 
 
-def bobsim_changes():
-    """Return the local changes in bobsim/ and the ignored files in its result folders."""
-    status = _git("-C", str(BOBSIM), "status", "--porcelain", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none")
+def bobsim_state():
+    """Return the local changes in bobsim/, and the size and mtime of each file in it that git ignores.
+
+    git ignores BobSim's output folders, so a plain status reads clean after a
+    target writes into the checkout. The ignored files show such a write.
+    """
+    # -z gives each path as it is, with no quotes or escapes.
+    status = _git(
+        "-C", str(BOBSIM), "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all",
+        "--ignore-submodules=none", strip=False,
+    )
     if status is None:
         return None
-    return "\n".join(
-        line
-        for line in status.splitlines()
-        if not line.startswith("!! ") or RESULT_FOLDERS & set(Path(line[3:].strip('"')).parts)
+    changes, ignored = [], {}
+    entries = iter(status.split("\0"))
+    for entry in entries:
+        if not entry:
+            continue
+        code, path = entry[:2], entry[3:]
+        if code != "!!":
+            changes.append(entry)
+            if "R" in code or "C" in code:
+                next(entries, None)  # The old path of a rename or copy.
+        elif not NOT_OUTPUTS & set(Path(path).parts):
+            ignored.update(_stamps(path.rstrip("/")))
+    return "\n".join(changes), ignored
+
+
+def _stamps(path):
+    """Return the size and mtime of the file at path, or of each file under it.
+
+    git lists an ignored folder such as results/ once, not its files, so a
+    write into a file in it shows only on the files.
+    """
+    top = BOBSIM / path
+    if not top.is_dir() or top.is_symlink():
+        return {path: _stamp(top)}
+    stamps = {}
+    for folder, dirs, files in os.walk(top, onerror=_unreadable):
+        here = Path(folder)
+        # A folder has no stamp of its own that a run leaves alone (bytecode
+        # writes change its mtime). Record that it exists, so a new empty
+        # folder shows as a write.
+        stamps[here.relative_to(BOBSIM).as_posix()] = "folder"
+        kept = []
+        for name in dirs:
+            if name in NOT_OUTPUTS:
+                continue
+            if (here / name).is_symlink():
+                # os.walk does not follow it, so stamp the link itself.
+                files.append(name)
+            else:
+                kept.append(name)
+        dirs[:] = kept
+        for name in files:
+            file = here / name
+            stamps[file.relative_to(BOBSIM).as_posix()] = _stamp(file)
+    return stamps
+
+
+def _unreadable(error):
+    # A folder that is gone holds nothing. Its files show as deleted.
+    if isinstance(error, FileNotFoundError):
+        return
+    # A folder the check cannot read could hide a write.
+    raise Stop(
+        f"make car: cannot read {error.filename} in bobsim/ ({error.strerror}). "
+        "Fix its permissions or delete it, then run again."
     )
+
+
+def _stamp(path):
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    return info.st_size, info.st_mtime_ns
+
+
+def written_into(before, after):
+    """Return the ignored files of bobsim/ that a run made, changed or deleted."""
+    return sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
 
 
 def check_target(target):
@@ -118,7 +201,7 @@ def clear_run_folder(out):
     cache = out / CACHE
     if cache.is_dir():
         for path in cache.iterdir():
-            if path.name not in (KEEP_IN_CACHE, IMAGE_STAMP, UNFINISHED):
+            if path.name not in (KEEP_IN_CACHE, MODEL_CACHE, IMAGE_STAMP, UNFINISHED):
                 _remove(path)
         for results in (cache / KEEP_IN_CACHE).glob("*/results"):
             _remove(results)
@@ -135,8 +218,9 @@ def drop_stale_build(out, image_id):
     finished = not (cache / UNFINISHED).exists()
     if finished and image_id and stamp.is_file() and stamp.read_text(encoding="utf-8") == image_id:
         return
-    if (cache / KEEP_IN_CACHE).exists():
-        _remove(cache / KEEP_IN_CACHE)
+    for name in (KEEP_IN_CACHE, MODEL_CACHE):
+        if (cache / name).exists():
+            _remove(cache / name)
     if image_id:
         cache.mkdir(parents=True, exist_ok=True)
         stamp.write_text(image_id, encoding="utf-8")
@@ -157,6 +241,13 @@ def run_target(target, vehicle, out):
         "make", "-C", str(BOBSIM), target, "RUN=",
         f"BOBSIM_VEHICLE={vehicle.resolve()}", f"BOBSIM_OUT={(out / CACHE).resolve()}",
     ]
+    env = {
+        **os.environ,
+        "BOBSIM_MODEL_CACHE": str((out / CACHE / MODEL_CACHE).resolve()),
+        # Read the committed study configs. Without it, BobSim reads a copy
+        # that its app edited in bobsim/app/user_data/config/active/.
+        "BOBSIM_SEED_CONFIGS": "1",
+    }
     with (out / "target.log").open("w", encoding="utf-8") as log:
         process = None
         try:
@@ -166,7 +257,7 @@ def run_target(target, vehicle, out):
             _signals.hold = True
             try:
                 process = subprocess.Popen(
-                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True, env=env,
                 )
             finally:
                 _signals.hold = False
@@ -210,6 +301,15 @@ def copy_outputs(out):
             (out / "generated_results").mkdir(exist_ok=True)
         for path in files:
             shutil.copy(path, out / "generated_results" / path.name)
+    for folder in RESULT_DIRS:
+        for path in sorted((cache / folder).rglob("*")):
+            if not path.is_file() or path.name == ".gitkeep" or path.suffix == ".tir":
+                continue
+            if path.suffix == ".csv" and path.stat().st_size >= RESULT_CSV_LIMIT:
+                continue
+            destination = out / path.relative_to(cache)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(path, destination)
     for run in sorted((cache / KEEP_IN_CACHE).glob("*/results/run_*")):
         if not run.is_dir():
             continue
@@ -282,15 +382,12 @@ def main(argv):
     try:
         check_target(target)
         candidate = check_vehicle(vehicle)
-        changes = bobsim_changes()
-        if changes is None:
+        state = bobsim_state()
+        if state is None:
             raise Stop("make car: git cannot read bobsim/.")
+        changes, ignored_before = state
         if changes:
-            raise Stop(
-                "make car: bobsim/ has local changes or result files from an earlier run. "
-                "Run make car on the pin as committed. To delete the result files that follow, "
-                f"run make bobsim T=clean. It runs in the container, so it can delete root-owned files.\n{changes}"
-            )
+            raise Stop(f"make car: bobsim/ has local changes. Run make car on the pin as committed.\n{changes}")
         if candidate:
             print(f"\n== make car: Check the candidate {vehicle}")
             check_candidate(vehicle)
@@ -339,11 +436,26 @@ def main(argv):
             copy_outputs(out)
         except OSError as error:
             failures.append(f"Cannot copy the outputs: {error}")
-        changes = bobsim_changes()
-        facts["bobsim_clean_after"] = None if changes is None else not changes
-        if changes:
-            failures.append("bobsim/ has local changes or result files after the run.")
-            print(f"make car: bobsim/ has local changes or result files after the run:\n{changes}", file=sys.stderr)
+        try:
+            state = bobsim_state()
+        except Stop as stop:
+            # The target has run, so record why the check failed and still
+            # write identity.json and open the run folder.
+            failures.append(str(stop))
+            print(stop, file=sys.stderr)
+            state = None
+        if state is None:
+            facts["bobsim_clean_after"] = None
+        else:
+            changes, ignored_after = state
+            written = written_into(ignored_before, ignored_after)
+            facts["bobsim_clean_after"] = not changes and not written
+            if changes:
+                failures.append("bobsim/ has local changes after the run.")
+                print(f"make car: bobsim/ has local changes after the run:\n{changes}", file=sys.stderr)
+            if written:
+                failures.append("The target wrote into bobsim/, not BOBSIM_OUT.")
+                print("make car: the target wrote these files into bobsim/, not BOBSIM_OUT:\n" + "\n".join(written), file=sys.stderr)
         # Write again if a signal came while identity.json was written or the
         # run folder was opened.
         while True:
