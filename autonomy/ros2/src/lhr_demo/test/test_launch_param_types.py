@@ -264,6 +264,22 @@ def test_mission_impl_swaps_only_the_executable(impl, executable):
 
 
 @pytest.mark.parametrize('impl, executable', [
+    (None, 'pursuit_node'), ('python', 'pursuit_node'), ('cpp', 'pursuit_node_cpp')])
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_pursuit_impl_swaps_only_the_executable(perception, impl, executable):
+    # Python stays the default until the C++ port (#377) passes the gate.
+    overrides = {'pursuit_impl': impl} if impl else {}
+    context, nodes = _launch(perception=perception, **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_control']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'pure_pursuit'
+    py_context, py_nodes = _launch(perception=perception, pursuit_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_control']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('impl, executable', [
     (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
 ])
 def test_ekf_impl_keeps_the_explicit_start_pose(impl, executable):

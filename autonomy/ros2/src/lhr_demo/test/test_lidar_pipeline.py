@@ -69,7 +69,9 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     metrics = evaluate_parameters(context, metrics_node._Node__parameters)[0]
     assert metrics['timeout_sec'] == 60.0
     assert type(metrics['timeout_sec']) is float
-    control_params = evaluate_parameters(context, active['pursuit_node']._Node__parameters)
+    # pursuit_impl picks the executable with a substitution, so find the node by package.
+    (control,) = [n for n in active.values() if n.node_package == 'lhr_control']
+    control_params = evaluate_parameters(context, control._Node__parameters)
     assert control_params[0]['closed_path'] == (mode == 'sim')
     assert control_params[0]['v_max'] == (4.0 if mode == 'lidar' else 12.0)
 

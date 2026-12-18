@@ -438,6 +438,8 @@ def generate_launch_description():
             ])),
         auto_go_arg,
         mission_impl_arg,
+        # Python until the C++ port (#377) passes the gate and jet-sone timing.
+        impl_argument('pursuit'),
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -520,9 +522,12 @@ def generate_launch_description():
 
     sim = OpaqueFunction(function=_launch_sim)
 
+    # lhr_cpp's switch (#377): both take the same node name, topics and parameters.
+    _, pursuit_executable = impl_executable(
+        'pursuit', ('lhr_control', 'pursuit_node'), ('lhr_control', 'pursuit_node_cpp'))
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable=pursuit_executable,
         name='pure_pursuit',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
