@@ -550,6 +550,11 @@ def _launch_setup(context: LaunchContext):
         planner_cone_topic = '/lhr/perception/cones_classified'
     else:
         planner_cone_topic = '/lhr/sensor/cones_detected'
+    # lhr_cpp's switch (#376), picked here like safety_node's so the
+    # executable stays a plain name. Python until the gate and jet-sone pass.
+    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'python')
+    track_builder_executable = (
+        'track_builder_cpp' if track_builder_impl == 'cpp' else 'track_builder')
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -576,7 +581,7 @@ def _launch_setup(context: LaunchContext):
     elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -609,7 +614,7 @@ def _launch_setup(context: LaunchContext):
     else:
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -1109,6 +1114,8 @@ def generate_launch_description():
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
         impl_argument('skidpad_planner', default='cpp'),
+        # Python until the C++ port (#376) passes the gate and jet-sone timing.
+        impl_argument('track_builder'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         # Fault injection for safety testing (#117). Empty = no injector.

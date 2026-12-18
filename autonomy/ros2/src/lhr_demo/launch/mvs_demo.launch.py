@@ -363,6 +363,7 @@ def generate_launch_description():
         description='Seconds to hold in READY before auto-go')
     # The C++ port (#379) by default; python runs the node it replaced.
     mission_impl_arg = impl_argument('mission', default='cpp')
+    track_builder_impl_arg = impl_argument('track_builder')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',
@@ -438,6 +439,7 @@ def generate_launch_description():
             ])),
         auto_go_arg,
         mission_impl_arg,
+        track_builder_impl_arg,
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -504,9 +506,13 @@ def generate_launch_description():
         condition=UnlessCondition(lidar_perception),
     )
 
+    # lhr_cpp's switch (#376): Python until the gate and jet-sone timing pass.
+    _, track_builder_executable = impl_executable(
+        'track_builder', ('lhr_track_builder', 'track_builder'),
+        ('lhr_track_builder', 'track_builder_cpp'))
     centerline = Node(
         package='lhr_track_builder',
-        executable='track_builder',
+        executable=track_builder_executable,
         name='track_builder',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),

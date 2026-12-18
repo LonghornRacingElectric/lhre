@@ -193,7 +193,9 @@ duplicates, pairing integration, path caps after vehicle-relative chaining,
 global beam pruning, accumulated path costs,
 depth limits, alternatives to greedy dead ends, geometry-only pairing,
 classified pairing, deletion-marker handling, unclassified-cone warnings,
-and sparse and wide gates.
+and sparse and wide gates. `test_node.py` holds the cases about the Python
+node's messages and parameters. The others build cores, so
+`test_cpp_core.py` runs them on the C++ core too ([C++ node](#c-node)).
 Run them in the ROS environment with
 `colcon test --packages-select lhr_track_builder` from the workspace root.
 
@@ -263,7 +265,8 @@ parameter:
 
 The constants are `MAX_PAIR_LEAN_RAD`, `MAX_PAIR_TURN_RAD`,
 `FALLBACK_FACTOR`, `MAX_PUBLISHED_SPACING_M` and `LOOP_ARC_FACTOR` in
-[`track_builder_node.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_node.py).
+[`track_builder_core.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_track_builder/lhr_track_builder/track_builder_core.py),
+and the C++ core uses the same values.
 They are not parameters: a course that needs its own planner setting is a
 stack gap. Tests in `test_chaining.py` pin a sparse uncolored corridor, a
 colored one, a sparse arc under five labelings, a boundary pair next to the
@@ -297,6 +300,141 @@ does not replace the default color-aware `boundary` pairing or its configurable
 chaining algorithms.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
+
+## C++ node
+
+The node has a C++ port
+([#376](https://github.com/LonghornRacingElectric/lhre/issues/376),
+[ADR-020](../../../../docs/architecture/020-cpp-node-packages.md)). Both
+versions are installed. Launch starts the Python node until the C++ node
+passes the gate and the jet-sone timing.
+
+| Piece | Python | C++ |
+| --- | --- | --- |
+| Logic, no ROS | `track_builder_core.TrackBuilderCore` | `track_builder_core` (`include/lhr_track_builder/track_builder.hpp`) |
+| ROS node | `track_builder` | `track_builder_cpp`, the component `lhr_track_builder::TrackBuilderShell` |
+| Python binding of the C++ core | | `lhr_track_builder_core` |
+
+Both cores have one API: `cones(observations)` replaces the cone map,
+`odom(x, y, yaw)` stores the pose, and `tick()` returns the centerline for
+the timer to publish. The Python node is a shell over the Python core, and
+the C++ shell is the same over the C++ core. Both shells keep the node name
+`track_builder`, the topics, the QoS, the 19 parameters and their defaults.
+The C++ core's `TrackBuilderConfig` holds those defaults, and the shell
+declares each parameter from it. No parameter comes from `vehicle/`.
+
+`track_builder_impl` picks the version in `gazebo_demo.launch.py` (both
+perception branches) and `mvs_demo.launch.py`:
+
+```bash
+./scripts/run_gazebo_demo.sh track_builder_impl:=cpp
+./scripts/run_demo.sh track_builder_impl:=cpp
+```
+
+### Same output to the last bit
+
+The C++ core gives the Python core's centerline exactly, not within a
+tolerance. These choices make that possible:
+
+- **Qhull with SciPy's options.** `scipy.spatial.Delaunay` runs Qhull with
+  `Qbb Qc Qz Q12 Qt`. Grids of cones, and generated straights, have four
+  cones on one circle, so two triangulations are equally valid. The C++
+  core calls Ubuntu's Qhull 2020.2 (`libqhull`) with the same options, so it
+  splits them the same way. SciPy 1.11 has its own copy of Qhull 2019.1.
+  The two gave the same triangles on 3,971 test sets, grids and rings
+  included. `test_cpp_core.py` checks this in CI.
+- **SciPy's assignment solver.** `classified` pairing uses
+  `scipy.optimize.linear_sum_assignment`. `src/assignment.cpp` is a port of
+  SciPy's solver, so equal costs resolve the same way.
+- **CPython's math.** `math.hypot` and `math.dist` round differently from
+  `sqrt(x * x + y * y)` in the last bit, and Python's `x ** 2` calls
+  `pow()`, which differs from `x * x`. The core ports CPython's
+  `vector_norm` and calls `pow()`. `test_cpp_core.py` compares them with
+  Python on 20,000 inputs.
+- **No fused operations.** The core and the shell build with
+  `-ffp-contract=off`, as the other ports do.
+- **Python's order for ties.** Every `min()`, `sort()` and set iteration in
+  the Python core gives the first lowest index. The C++ core keeps that order.
+  A repeated cone ID keeps its first place in the map and takes its last
+  position, as a Python `dict` does.
+
+`boundary_graph` uses NumPy dot products, which NumPy sends to BLAS
+(`libblas3` in the images). On x86, reference BLAS gives the same result as
+`a.x * b.x + a.y * b.y`. On jet-sone, a BLAS built with fused
+multiply-add could differ in the last bit. We did not check this. Only a
+threshold decision can change, never a midpoint value, because midpoints
+are averages of cone positions.
+
+The C++ core is a straight port. It does not change these behaviors of the
+Python node:
+
+- A NaN cone position stops the node at its next tick, as SciPy's
+  `ValueError` stops the Python node.
+- An unknown `chaining_alg` stops the node only when three or more midpoints
+  need chaining.
+- A negative `max_points` drops points from the end of the path, as a Python
+  slice does.
+
+### Parity and timing
+
+The parity adapter `lhr_track_builder.parity:TrackBuilderAdapter` feeds
+each recorded cone map and odometry message to both cores. It ticks both on
+the node's 200 ms timer. It compares every centerline: the header and each
+point's `x` and `y`. It does not compare the markers. Both shells build them
+from the same points with fixed fields, and `test_track_builder_shell.cpp`
+checks the C++ fields against the Python node's. The adapter has no
+tolerances file: every value must match exactly.
+
+The cone input defaults to `/lhr/perception/cones_classified`, the gate
+stack's planner input. Gate bags also have `/lhr/sensor/cones_detected`,
+which the LiDAR branch without fusion reads. Run both, from `autonomy/ros2`
+with the workspace sourced. Set `BAG` to a gate run's `bag/` directory, and
+give each recording its own `--bag`:
+
+```bash
+ros2 run lhr_cpp parity --adapter lhr_track_builder.parity:TrackBuilderAdapter \
+  --sim-time --bag "$BAG" --report track-builder-parity.json
+ros2 run lhr_cpp parity --adapter lhr_track_builder.parity:TrackBuilderAdapter \
+  --sim-time --bag "$BAG" --topic cones=/lhr/sensor/cones_detected
+```
+
+The adapter uses the node's defaults, which are the gate's settings with
+fusion. For a run with other settings, give its parameter file with
+`--params`. Without fusion the gate sets `boundary_use_color: false`.
+
+Measure the cost per call of the two cores on jet-sone at MAXN with stock
+clocks, on the same bags. Record `jetperf status` with the result.
+
+```bash
+ros2 run lhr_cpp timing core --adapter lhr_track_builder.parity:TrackBuilderAdapter \
+  --sim-time --bag "$BAG" --report track-builder-core-timing.json
+ros2 run lhr_cpp timing node --python lhr_track_builder/track_builder \
+  --cpp lhr_track_builder/track_builder_cpp --bag "$BAG" \
+  --input /clock --input /lhr/perception/cones_classified --input /lhr/vehicle/odom \
+  --output /lhr/track/centerline --report track-builder-node-timing.json \
+  -- -p use_sim_time:=true -p cone_topic:=/lhr/perception/cones_classified
+```
+
+The node publishes on a 5 Hz timer, so read the CPU column of node timing,
+not its count of answered inputs.
+
+### Before the default flips
+
+Steps 8 and 9 of the [porting guide](../../../docs/plans/cpp-port.md) are
+still open. They need jet-sone and the gate:
+
+1. Run the default gate twice on one commit. The C++ runs must do no worse.
+
+   ```bash
+   OUT=data/tb-python EXTRA='track_builder_impl:=python' ../testing/tools/gate/run_gate.sh
+   OUT=data/tb-cpp EXTRA='track_builder_impl:=cpp' ../testing/tools/gate/run_gate.sh
+   ```
+
+2. Run parity on those bags, with both cone topics. Every output must match.
+3. Run both timing modes above and put their summaries in the PR.
+4. Change `impl_argument('track_builder')` to
+   `impl_argument('track_builder', default='cpp')` in both launch files. Change
+   the launch tests' default executable, and this section.
 
 ## Skidpad planning
 
