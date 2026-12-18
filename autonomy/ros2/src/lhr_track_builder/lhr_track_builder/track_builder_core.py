@@ -19,35 +19,20 @@ PathPoint = Tuple[float, float]
 ConeColor = str | None
 Edge = Tuple[int, int]
 
-# Real layouts space cones along a boundary about one track width apart (AMZ
-# FSG: 3.5 m median, up to 7.2 m; #225), so the width filter also accepts
-# pairs of consecutive cones on one boundary. A cross-track pair faces the
-# path: its normal leans at most this far from the path direction there
-# (_sector_steps estimates it two ways). A pair that leans further runs
-# along the path, unless its colors confirm it.
+# The width filter also accepts consecutive cones on one boundary, which lean further than this.
 MAX_PAIR_LEAN_RAD = math.radians(30.0)
-# Consecutive gates turn with the track, at most this far apart. A boundary
-# pair beside the current pair runs across it, about 70 to 90 degrees.
+# A boundary pair beside the current gate runs across it, so it turns further than this.
 MAX_PAIR_TURN_RAD = math.radians(45.0)
-# Sparse or wide sections leave no candidate inside the normal limits. Then
-# the chain may step up to this many times max_step_m, and to pairs up to
-# track_width + this many times track_width_tolerance wide, but only to
-# pairs the step crosses squarely. The chain's first pair is at most this
-# many times max_step_m from the car.
+# Lets the chain bridge sparse or wide sections past the normal step and width limits.
 FALLBACK_FACTOR = 2.0
-# pure_pursuit looks ahead to path vertices and estimates curvature from the
-# vertices curvature_window (5) indices either side, as tuned on generated
-# courses with midpoints about 1 m apart. Steps on sparse layouts are split
-# to keep that resolution. Retune both together.
+# Keeps pure_pursuit's curvature window at the resolution it was tuned for.
 MAX_PUBLISHED_SPACING_M = 1.5
-# Once every gate is mapped, the chain can run a whole lap and end next to
-# the car. pure_pursuit, which takes an open path, then steers and brakes for
-# that end instead of its start. The path ends where it comes back within
-# max_step_m of its first point after this many max_step_m of travel.
+# Ends a whole-lap chain, because pure_pursuit takes an open path.
 LOOP_ARC_FACTOR = 4.0
-# Blue cones mark the left of travel and yellow the right, so one known
-# color says which way a pair is crossed.
+# Blue cones mark the left of travel and yellow the right.
 COLOR_SIDE = {'blue': 1, 'yellow': -1}
+# The chaining algorithms that pick each step's direction inside a sector.
+SECTOR_CHAINING = ('constrained_greedy', 'fixed_width_beam_search')
 
 
 class ConePair(NamedTuple):
@@ -78,6 +63,19 @@ class ChainingAlgorithm(Protocol):
     ) -> List[PathPoint]:
         """Return the points in path order."""
         ...
+
+
+def split_long_steps(points: List[PathPoint]) -> List[PathPoint]:
+    """Insert evenly spaced points so no step exceeds MAX_PUBLISHED_SPACING_M."""
+    result = points[:1]
+    for start, end in zip(points, points[1:]):
+        count = math.ceil(math.dist(start, end) / MAX_PUBLISHED_SPACING_M)
+        result.extend(
+            (start[0] + (end[0] - start[0]) * k / count,
+             start[1] + (end[1] - start[1]) * k / count)
+            for k in range(1, count))
+        result.append(end)
+    return result
 
 
 # Cone sides in ``TrackBuilderCore.cones`` observations.
@@ -158,15 +156,17 @@ class TrackBuilderCore:
         self._right_cones: dict = {}
         self._unknown_cones: dict = {}
         self._pairing_algorithm = self._get_pairing_algorithm()
+        self._chaining_algorithm = {
+            'greedy': self._greedy_chain_path,
+            'constrained_greedy': self._constrained_greedy,
+            'fixed_width_beam_search': self._fixed_width_beam_search,
+        }.get(self._chaining_alg)
 
         self._veh_x = 0.0
         self._veh_y = 0.0
         self._veh_yaw = 0.0
         self._have_odom = False
 
-    # ------------------------------------------------------------------
-    # Events
-    # ------------------------------------------------------------------
     def cones(self, observations: Sequence[Tuple[int, int, float, float]]) -> None:
         """Replace the cone map with (side, id, x, y) observations. A repeated ID moves."""
         sides: Tuple[dict, dict, dict] = ({}, {}, {})
@@ -183,7 +183,7 @@ class TrackBuilderCore:
 
     def tick(self) -> List[PathPoint]:
         """Return the centerline to publish; empty when there is none."""
-        return self._compute_midpoints()
+        return self._pairing_algorithm()
 
     @property
     def left_cones(self) -> dict:
@@ -200,9 +200,6 @@ class TrackBuilderCore:
         """Return the cones of unknown color by ID."""
         return dict(self._unknown_cones)
 
-    # ------------------------------------------------------------------
-    # Centerline computation
-    # ------------------------------------------------------------------
     def _compute_midpoints(self) -> List[PathPoint]:
         """Pair cones and return candidate centerline points."""
         return self._pairing_algorithm()
@@ -237,7 +234,7 @@ class TrackBuilderCore:
             self._track_width_tol,
         )
 
-        return self._chain_midpoints(midpoints)
+        return self.chain_midpoints(midpoints)
 
     def _pair_nearest(self) -> List[PathPoint]:
         """
@@ -273,13 +270,13 @@ class TrackBuilderCore:
                 rx, ry = right_items[best_idx][1]
                 midpoints.append(((lx + rx) / 2.0, (ly + ry) / 2.0))
 
-        return self._chain_midpoints(midpoints)
+        return self.chain_midpoints(midpoints)
 
     def _pair_boundary(self) -> List[PathPoint]:
         """Filter Delaunay edges by track width and optionally by cone color."""
-        return self._chain_midpoints(*self._boundary_candidates())
+        return self.chain_midpoints(*self.boundary_candidates())
 
-    def _boundary_candidates(self) -> Tuple[List[PathPoint], List[ConePair | None]]:
+    def boundary_candidates(self) -> Tuple[List[PathPoint], List[ConePair | None]]:
         """Return the midpoints of Delaunay edges in the width filter, and their pairs."""
         blue_points = list(self._left_cones.values())
         yellow_points = list(self._right_cones.values())
@@ -508,30 +505,22 @@ class TrackBuilderCore:
         ordered = min(paths, key=lambda path: path[:2])[2]
         return [tuple(point) for point in ordered]
 
-    # ------------------------------------------------------------------
-    # Path chaining helpers
-    # ------------------------------------------------------------------
-    def _chain_midpoints(
+    def chain_midpoints(
         self, midpoints: List[PathPoint],
         pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
         """Order paired candidates before applying the published path cap."""
-        if len(midpoints) > 2 or (
-            midpoints and self._chaining_alg in (
-                'constrained_greedy', 'fixed_width_beam_search',
-            )
-        ):
+        if len(midpoints) > 2 or (midpoints and self._chaining_alg in SECTOR_CHAINING):
             if self._have_odom:
-                midpoints = self._chain_path_from_vehicle(midpoints, pairs)
+                midpoints = self.chain_path_from_vehicle(midpoints, pairs)
             else:
-                midpoints = self._chain_path_without_vehicle(midpoints, pairs)
-            if pairs is not None and self._chaining_alg in (
-                    'constrained_greedy', 'fixed_width_beam_search'):
-                midpoints = self._split_long_steps(self._end_before_loop(midpoints))
+                midpoints = self.chain_path_without_vehicle(midpoints, pairs)
+            if pairs is not None and self._chaining_alg in SECTOR_CHAINING:
+                midpoints = split_long_steps(self.end_before_loop(midpoints))
 
         return midpoints[:self._max_points]
 
-    def _end_before_loop(self, points: List[PathPoint]) -> List[PathPoint]:
+    def end_before_loop(self, points: List[PathPoint]) -> List[PathPoint]:
         """Cut a path where it comes back around to its own first point."""
         travelled = 0.0
         for index in range(1, len(points)):
@@ -541,20 +530,7 @@ class TrackBuilderCore:
                 return points[:index]
         return points
 
-    @staticmethod
-    def _split_long_steps(points: List[PathPoint]) -> List[PathPoint]:
-        """Insert evenly spaced points so no step exceeds MAX_PUBLISHED_SPACING_M."""
-        result = points[:1]
-        for start, end in zip(points, points[1:]):
-            count = math.ceil(math.dist(start, end) / MAX_PUBLISHED_SPACING_M)
-            result.extend(
-                (start[0] + (end[0] - start[0]) * k / count,
-                 start[1] + (end[1] - start[1]) * k / count)
-                for k in range(1, count))
-            result.append(end)
-        return result
-
-    def _chain_path_from_vehicle(
+    def chain_path_from_vehicle(
         self, points: List[PathPoint],
         pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
@@ -578,7 +554,7 @@ class TrackBuilderCore:
         ordered = chaining_algorithm(points, start_idx, pairs)
 
         # Sector-based algorithms choose direction before extending the path.
-        if self._chaining_alg in ('constrained_greedy', 'fixed_width_beam_search'):
+        if self._chaining_alg in SECTOR_CHAINING:
             return ordered
 
         if len(ordered) >= 2:
@@ -593,7 +569,7 @@ class TrackBuilderCore:
 
         return ordered
 
-    def _chain_path_without_vehicle(
+    def chain_path_without_vehicle(
         self, points: List[PathPoint],
         pairs: List[ConePair | None] | None = None,
     ) -> List[PathPoint]:
@@ -602,21 +578,12 @@ class TrackBuilderCore:
         return chaining_algorithm(points, 0, pairs)
 
     def _get_chaining_algorithm(self) -> ChainingAlgorithm:
-        algorithms: dict[str, ChainingAlgorithm] = {
-            'greedy': self._greedy_chain_path,
-            'constrained_greedy': self._constrained_greedy,
-            'fixed_width_beam_search': self._fixed_width_beam_search,
-        }
-
-        try:
-            return algorithms[self._chaining_alg]
-        except KeyError as error:
-            choices = ', '.join(algorithms)
-            message = (
+        # An unknown name fails here, only when a path needs chaining.
+        if self._chaining_algorithm is None:
+            raise ValueError(
                 f'Unknown chaining_alg {self._chaining_alg!r}; '
-                f'choose {choices}'
-            )
-            raise ValueError(message) from error
+                'choose greedy, constrained_greedy, fixed_width_beam_search')
+        return self._chaining_algorithm
 
     @staticmethod
     def _greedy_chain_path(
@@ -721,18 +688,7 @@ class TrackBuilderCore:
             )
             if abs(heading_error) > self._max_turn_rad:
                 continue
-            # The path direction at the pair is between the current heading
-            # and the step. Around a tight sparse corner that lags the gates,
-            # which turn by a whole gate's angle; there the step itself, a
-            # chord, leans from the gate by only half of it. The step can
-            # also face a boundary pair beside the current pair that it
-            # swings onto, but that pair runs across the current one, while
-            # the next gate turns with the track.
-            # Colors confirm that a pair spans a track, not this path: a
-            # fallback can reach another part of the course, such as the far
-            # leg of a hairpin. It must cross the pair it lands on squarely
-            # whatever the colors, and not against them (blue left, yellow
-            # right).
+            # Colors exempt only a normal step: a fallback may reach another part of the course.
             use_colors = not fallback
             squarely = (self._pair_faces(pair, candidate_heading, use_colors)
                         and self._pair_follows(pair, previous, use_colors))
@@ -827,16 +783,6 @@ class TrackBuilderCore:
 
         return [points[j] for j in beam[0]['path']]
 
-    # The C++ core's names, for the tests and the parity adapter.
-    boundary_candidates = _boundary_candidates
-    chain_midpoints = _chain_midpoints
-    chain_path_from_vehicle = _chain_path_from_vehicle
-    chain_path_without_vehicle = _chain_path_without_vehicle
+    # lhr_gazebo's tests read the private names, and the C++ core has the public ones.
     constrained_greedy = _constrained_greedy
     fixed_width_beam_search = _fixed_width_beam_search
-    end_before_loop = _end_before_loop
-
-
-def split_long_steps(points: List[PathPoint]) -> List[PathPoint]:
-    """Insert evenly spaced points so no step exceeds MAX_PUBLISHED_SPACING_M."""
-    return TrackBuilderCore._split_long_steps(points)

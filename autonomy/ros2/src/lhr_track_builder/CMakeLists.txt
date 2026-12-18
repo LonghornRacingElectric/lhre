@@ -24,8 +24,7 @@ target_compile_options(track_builder_shell PRIVATE -ffp-contract=off)
 
 lhr_add_binding(lhr_track_builder_core CORE track_builder_core SOURCES src/binding.cpp)
 
-# Keep the Python track_builder for comparison until #382. skidpad_planner
-# is another node, ported in lhr_skidpad_planner.
+# The Python nodes stay installed for comparison with their C++ ports.
 ament_python_install_package(${PROJECT_NAME})
 install(PROGRAMS scripts/skidpad_planner.py
   DESTINATION lib/${PROJECT_NAME} RENAME skidpad_planner)

@@ -66,14 +66,13 @@ class TrackBuilder(Node, TrackBuilderCore):
         TrackBuilderCore.__init__(self, config)
         self._frame_id = config.frame_id
 
-        # Subscriber must match cone publisher (TRANSIENT_LOCAL)
+        # Match the cone publisher, which latches.
         sub_qos = QoSProfile(
             depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
-        # Publishers use VOLATILE — we republish at publish_hz so
-        # latching is unnecessary, and avoids DDS overhead on WSL2.
+        # Republished at publish_hz, so latching is unnecessary.
         pub_qos = QoSProfile(
             depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
@@ -95,9 +94,6 @@ class TrackBuilder(Node, TrackBuilderCore):
             f'TrackBuilder ready  (strategy={self._pairing_strategy}, '
             f'hz={config.publish_hz}, max_points={self._max_points})')
 
-    # ------------------------------------------------------------------
-    # Callbacks
-    # ------------------------------------------------------------------
     def _cones_cb(self, msg: MarkerArray):
         """Replace the core's cone map and warn about uncolored cones."""
         self.cones(cone_observations(msg))
@@ -121,9 +117,6 @@ class TrackBuilder(Node, TrackBuilderCore):
         self._publish_path(midpoints, now)
         self._publish_debug_markers(midpoints, now)
 
-    # ------------------------------------------------------------------
-    # Publishing helpers
-    # ------------------------------------------------------------------
     def _make_header(self, stamp: Time) -> Header:
         header = Header()
         header.stamp = stamp
@@ -148,7 +141,6 @@ class TrackBuilder(Node, TrackBuilderCore):
     ):
         markers = MarkerArray()
 
-        # Midpoint spheres
         for i, (x, y) in enumerate(midpoints):
             m = Marker()
             m.header = self._make_header(stamp)
@@ -164,7 +156,6 @@ class TrackBuilder(Node, TrackBuilderCore):
             m.color = ColorRGBA(r=0.0, g=1.0, b=0.0, a=1.0)
             markers.markers.append(m)
 
-        # LINE_STRIP connecting midpoints
         line = Marker()
         line.header = self._make_header(stamp)
         line.ns = 'centerline_line'

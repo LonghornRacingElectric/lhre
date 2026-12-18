@@ -506,7 +506,6 @@ def generate_launch_description():
         condition=UnlessCondition(lidar_perception),
     )
 
-    # lhr_cpp's switch (#376): Python until the gate and jet-sone timing pass.
     _, track_builder_executable = impl_executable(
         'track_builder', ('lhr_track_builder', 'track_builder'),
         ('lhr_track_builder', 'track_builder_cpp'))
