@@ -158,6 +158,7 @@ nav:
           - Replay Viewer: apps/telemetry/analysis/replay_viewer/README.md
           - Cone Map: apps/telemetry/analysis/cone_map/README.md
           - Car Status: apps/telemetry/docs/car_status_design.md
+          - LAPDOG Prod Rollout: apps/telemetry/docs/lapdog-prod-rollout-plan.md
           - Grafana Dashboards: apps/telemetry/GRAFANA.md
           - Dashboard Proposals: apps/telemetry/scripts/docs/DASHBOARD_PROPOSALS.md
           - Schema Driven Development: apps/telemetry/scripts/docs/SCHEMA_DRIVEN_DEV.md
