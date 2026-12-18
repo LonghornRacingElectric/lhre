@@ -261,6 +261,51 @@ minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
 
+### BobSim `35e7c24` and BobLib `7870671`
+
+This PR moves the pin from `d486bd3` to `35e7c24` (BobSim main). BobLib
+moves from `4f627f8` to `7870671`. These commits change physics, numerics
+or model inputs for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| `75206ad` (#207) | Physics/numerics | Moves BobLib to `7870671`. Transient response metrics use a uniform physical time grid. |
+| BobLib `e54b507`, `517dba6` | Physics/numerics | Wheel compliance, clutch events, joint conditioning and differential equations change in the driving solver. |
+| BobLib `4fd22b8` | Numerics | Inverter voltage limits and maneuver stops stay numerically consistent. |
+| BobLib `b12ddb2` | Physics | Wheel alignment and brake transition calibration stay active. Constant-efficiency gearing is new. |
+| BobLib `a70107c`, `ca8724b` | Model input | Steady steering runs in two rate-bounded stages. Steady-state targets continue in one vehicle process. |
+| BobLib `c2e33b7`, `459b830` (#205) | Model input | Damper curves resolve per corner, with an axle fallback. |
+| BobLib `9a3f6cf`, `3b482df`, `20567d3` (#206) | Model input | A motor speed curve can limit shaft torque. A speed-scheduled gearbox is new. Envelope studies read the motor curves and the gear schedule. |
+| `eab5aaf` (#202), `1177924` (#203) | Numerics | Steady-state and step endpoints use physical time. Steady targets group by speed, and only validated holds count. |
+| `2b92921` (#212) | Model input | The steady-state hold override now reaches the model. Its value is the BobLib default, 1.0 s, so no number moves. |
+| `797210a` (#217) | Model input | The reduced models take pedal inputs through BobLib's VCU law. `ModelInputs` stays the plant actuation for QSS trims and the GGV. |
+| `0d41307` (#219) | Numerics | KinPy solves each corner with Newton and an exact Jacobian. Positions match the old solver to 6e-12 m. |
+
+These commits change where outputs go and how BobSim builds:
+
+- `a4eff3a` (#191) sends the lap, envelope, vehicle review and
+  optimization results through `BOBSIM_OUT`.
+- `abdc1c9` (#168) caches compiled simulators by content in
+  `.cache/bobsim/models`, relative to the folder that runs `make`.
+  `BOBSIM_MODEL_CACHE` moves it.
+- `30048d9` (#214) folds every `clean-*` target into one `make clean`.
+  `clean-all` no longer exists.
+
+The other commits add the native and DAE vehicle builds, the study runner
+in the app, the autonomous lap driver, DOE tools, docs and CI. They do not
+change our standard evaluations.
+
+BobSim's `vehicle.yml` gained `architecture.differential`,
+`architecture.front_brakes`, `architecture.rear_brakes` and
+`native.halfshaft_inertia_kg_m2`. Our car does not set them. BobSim fills
+`ClutchLSD` (from `diff_use_lsd`), `Outboard`, `Outboard` and
+0.02 kg m^2. These are also BobSim's own values. Add them to our car only
+with a named source.
+
+The FMU exporter pin moves to BobLib `7870671` with this pin.
+`VehicleFMI` now takes a replaceable chassis model. Its default is the
+`DoubleWishbone` chassis that the wrapper used before.
+
 ### BobSim `d486bd3` and BobLib `4f627f8`
 
 This PR moves the pin from `f2073e6` to `d486bd3` (BobSim main). BobLib
