@@ -1,0 +1,354 @@
+#include "lhr_control/pursuit.hpp"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+
+namespace lhr_control
+{
+namespace
+{
+
+// Python's % for a positive divisor: the result is never negative.
+std::int64_t python_mod(std::int64_t value, std::int64_t divisor)
+{
+  const std::int64_t r = value % divisor;
+  return r < 0 ? r + divisor : r;
+}
+
+struct DoubleLength
+{
+  double hi;
+  double lo;
+};
+
+DoubleLength dl_mul(double x, double y)
+{
+  const double z = x * y;
+  return {z, std::fma(x, y, -z)};
+}
+
+DoubleLength dl_fast_sum(double a, double b)
+{
+  const double x = a + b;
+  return {x, (a - x) + b};
+}
+
+// CPython 3.12's vector_norm() for two absolute values, of which max is the
+// larger, both finite.
+double vector_norm(double a, double b, double max)
+{
+  if (max == 0.0) {
+    return max;
+  }
+  int max_e = 0;
+  std::frexp(max, &max_e);
+  if (max_e < -1023) {
+    return DBL_MIN * vector_norm(a / DBL_MIN, b / DBL_MIN, max / DBL_MIN);
+  }
+  const double scale = std::ldexp(1.0, -max_e);
+  double csum = 1.0;
+  double frac1 = 0.0;
+  double frac2 = 0.0;
+  for (const double value : {a, b}) {
+    const double scaled = value * scale;
+    const auto pr = dl_mul(scaled, scaled);
+    const auto sm = dl_fast_sum(csum, pr.hi);
+    csum = sm.hi;
+    frac1 += pr.lo;
+    frac2 += sm.lo;
+  }
+  double h = std::sqrt(csum - 1.0 + (frac1 + frac2));
+  const auto pr = dl_mul(-h, h);
+  const auto sm = dl_fast_sum(csum, pr.hi);
+  csum = sm.hi;
+  frac1 += pr.lo;
+  frac2 += sm.lo;
+  const double correction = csum - 1.0 + (frac1 + frac2);
+  h += correction / (2.0 * h);
+  return h / scale;
+}
+
+// CPython 3.12's sum() of floats: Neumaier's compensated summation.
+class PythonSum
+{
+public:
+  void add(double x)
+  {
+    const double t = total_ + x;
+    if (std::fabs(total_) >= std::fabs(x)) {
+      compensation_ += (total_ - t) + x;
+    } else {
+      compensation_ += (x - t) + total_;
+    }
+    total_ = t;
+  }
+
+  [[nodiscard]] double result() const
+  {
+    if (compensation_ != 0.0 && std::isfinite(compensation_)) {
+      return total_ + compensation_;
+    }
+    return total_;
+  }
+
+private:
+  double total_ = 0.0;
+  double compensation_ = 0.0;
+};
+
+std::optional<Lookahead> lookahead_from(
+  std::span<const Point> path, std::size_t closest, double x, double y, double yaw,
+  double lookahead, bool closed)
+{
+  const std::size_t n = path.size();
+  const double ld_sq = lookahead * lookahead;
+  const double cos_yaw = std::cos(yaw);
+  const double sin_yaw = std::sin(yaw);
+  // A partial perception path ends. It cannot wrap to its start.
+  const std::size_t count = closed ? n : n - closest;
+  std::optional<Lookahead> last_forward;
+  for (std::size_t j = 0; j < count; ++j) {
+    const std::size_t index = closed ? (closest + j) % n : closest + j;
+    const auto [px, py] = path[index];
+    const double dx = px - x;
+    const double dy = py - y;
+    if (!closed && dx * cos_yaw + dy * sin_yaw <= 0.1) {
+      continue;
+    }
+    last_forward = Lookahead{index, px, py};
+    if (dx * dx + dy * dy >= ld_sq) {
+      return last_forward;
+    }
+  }
+  if (!closed) {
+    return last_forward;
+  }
+  const std::size_t index = (closest + n / 2) % n;
+  return Lookahead{index, path[index].x, path[index].y};
+}
+
+void require_positive(double value, const char * name)
+{
+  if (!std::isfinite(value) || value <= 0.0) {
+    throw std::invalid_argument(std::string("Set ") + name + " to a finite positive value.");
+  }
+}
+
+const PursuitConfig & validated(const PursuitConfig & config)
+{
+  require_positive(config.wheelbase, "wheelbase");
+  require_positive(config.max_steer, "max_steer");
+  require_positive(config.control_hz, "control_hz");
+  return config;
+}
+
+}  // namespace
+
+double yaw_from_quaternion(double x, double y, double z, double w)
+{
+  return std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
+}
+
+double python_hypot(double x, double y)
+{
+  x = std::fabs(x);
+  y = std::fabs(y);
+  // CPython takes the maximum this way, so a NaN never becomes it.
+  double max = 0.0;
+  for (const double value : {x, y}) {
+    if (value > max) {
+      max = value;
+    }
+  }
+  if (std::isinf(max)) {
+    return max;
+  }
+  if (std::isnan(x) || std::isnan(y)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return vector_norm(x, y, max);
+}
+
+std::size_t closest_index(std::span<const Point> path, double x, double y)
+{
+  std::size_t best_index = 0;
+  double best_d2 = std::numeric_limits<double>::infinity();
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    const double dx = path[i].x - x;
+    const double dy = path[i].y - y;
+    const double d2 = dx * dx + dy * dy;
+    if (d2 < best_d2) {
+      best_d2 = d2;
+      best_index = i;
+    }
+  }
+  return best_index;
+}
+
+double estimate_curvature(
+  std::span<const Point> path, std::size_t index, std::int64_t window, bool closed)
+{
+  const auto n = static_cast<std::int64_t>(path.size());
+  if (n < 3) {
+    return 0.0;
+  }
+  const auto i = static_cast<std::int64_t>(index);
+  std::int64_t a = 0;
+  std::int64_t b = 0;
+  std::int64_t c = 0;
+  if (closed) {
+    if (i >= n) {
+      throw std::out_of_range("The curvature index is past the end of the path.");
+    }
+    a = python_mod(i - window, n);
+    b = i;
+    c = python_mod(i + window, n);
+  } else {
+    a = std::max<std::int64_t>(0, std::min(i - window, n - 3));
+    c = std::min(n - 1, std::max(i + window, a + 2));
+    b = std::max(a + 1, std::min(i, c - 1));
+  }
+  const auto [ax, ay] = path[static_cast<std::size_t>(a)];
+  const auto [bx, by] = path[static_cast<std::size_t>(b)];
+  const auto [cx, cy] = path[static_cast<std::size_t>(c)];
+
+  const double ab = python_hypot(bx - ax, by - ay);
+  const double bc = python_hypot(cx - bx, cy - by);
+  const double ca = python_hypot(ax - cx, ay - cy);
+  // Twice the signed area of the triangle.
+  const double cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const double denom = ab * bc * ca;
+  if (denom < 1e-12) {
+    return 0.0;
+  }
+  return 2.0 * cross / denom;
+}
+
+std::optional<Lookahead> find_lookahead(
+  std::span<const Point> path, double x, double y, double yaw, double lookahead, bool closed)
+{
+  if (path.empty()) {
+    return std::nullopt;
+  }
+  return lookahead_from(path, closest_index(path, x, y), x, y, yaw, lookahead, closed);
+}
+
+PursuitCore::PursuitCore(const PursuitConfig & config)
+: config_(validated(config)), dt_(1.0 / config_.control_hz), lookahead_(config_.lookahead_dist)
+{
+}
+
+void PursuitCore::centerline(std::span<const Point> points, std::int64_t stamp_ns)
+{
+  // assign() keeps the buffer, so a path no longer than any before allocates nothing.
+  path_.assign(points.begin(), points.end());
+  path_stamp_ns_ = stamp_ns;
+}
+
+void PursuitCore::odom(double x, double y, double qx, double qy, double qz, double qw)
+{
+  x_ = x;
+  y_ = y;
+  yaw_ = yaw_from_quaternion(qx, qy, qz, qw);
+  have_odom_ = true;
+}
+
+void PursuitCore::mission_status(std::string_view status)
+{
+  have_status_ = !status.empty();
+  driving_ = status == "DRIVING";
+}
+
+void PursuitCore::mission_complete(bool complete) { complete_ = complete; }
+
+PursuitCommand PursuitCore::stop()
+{
+  previous_speed_ = 0.0;
+  return {};
+}
+
+double PursuitCore::remaining_distance(std::size_t closest) const
+{
+  PythonSum along;
+  for (std::size_t i = closest; i + 1 < path_.size(); ++i) {
+    along.add(python_hypot(path_[i].x - path_[i + 1].x, path_[i].y - path_[i + 1].y));
+  }
+  return python_hypot(path_[closest].x - x_, path_[closest].y - y_) + along.result();
+}
+
+std::optional<PursuitCommand> PursuitCore::tick(std::int64_t stamp_ns)
+{
+  const auto & c = config_;
+  if ((have_status_ || c.wait_for_mission) && !driving_) {
+    return stop();
+  }
+  // Past the finish the mission stays DRIVING until the car stops, so
+  // completion is what brakes it. Steering still follows the path, so the
+  // car stops in its lane, and every way out below still commands the stop.
+  const bool braking = complete_;
+
+  if (path_.empty() || !have_odom_) {
+    if (braking || !c.closed_path) {
+      return stop();
+    }
+    return std::nullopt;
+  }
+  if (!c.closed_path) {
+    const double age = static_cast<double>(stamp_ns - path_stamp_ns_) * 1e-9;
+    if (age > c.path_timeout_sec) {
+      return stop();
+    }
+  }
+
+  // Shorten the lookahead on tight turns, to cut corners less.
+  const std::size_t closest = closest_index(path_, x_, y_);
+  const double kappa_near =
+    std::fabs(estimate_curvature(path_, closest, c.curvature_window, c.closed_path));
+  lookahead_ = std::max(
+    c.lookahead_min,
+    std::min(c.lookahead_dist, c.lookahead_dist - c.lookahead_curvature_gain * kappa_near));
+
+  const auto goal = lookahead_from(path_, closest, x_, y_, yaw_, lookahead_, c.closed_path);
+  if (!goal) {
+    if (braking || !c.closed_path) {
+      return stop();
+    }
+    return std::nullopt;
+  }
+
+  const double dx = goal->x - x_;
+  const double dy = goal->y - y_;
+  const double local_x = std::cos(-yaw_) * dx - std::sin(-yaw_) * dy;
+  const double local_y = std::sin(-yaw_) * dx + std::cos(-yaw_) * dy;
+  const double ld_sq = local_x * local_x + local_y * local_y;
+  if (ld_sq < 1e-6) {
+    if (braking) {
+      return stop();
+    }
+    return std::nullopt;
+  }
+  const double curvature_pp = 2.0 * local_y / ld_sq;
+  const double steer =
+    std::max(-c.max_steer, std::min(c.max_steer, std::atan(curvature_pp * c.wheelbase)));
+
+  const double kappa = estimate_curvature(path_, goal->index, c.curvature_window, c.closed_path);
+  double v_cmd = 0.0;
+  if (!braking) {
+    double v_des = std::sqrt(c.a_lat_max / std::max(std::fabs(kappa), c.kappa_eps));
+    v_des = std::max(c.v_min, std::min(c.v_max, v_des));
+    if (!c.closed_path) {
+      v_des = std::min(v_des, std::sqrt(2.0 * c.max_decel * remaining_distance(closest)));
+    }
+    const double dv =
+      std::max(-c.max_decel * dt_, std::min(c.max_accel * dt_, v_des - previous_speed_));
+    const double floor = c.closed_path ? c.v_min : 0.0;
+    v_cmd = std::max(floor, std::min(c.v_max, previous_speed_ + dv));
+  }
+  previous_speed_ = v_cmd;
+  return PursuitCommand{v_cmd, steer, PursuitTarget{goal->x, goal->y, kappa}};
+}
+
+}  // namespace lhr_control
