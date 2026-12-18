@@ -129,6 +129,8 @@ lap-results:
 \tprintf 'lap,time\\n1,62.1\\n' > $(BOBSIM_OUT)/simulations/lap/results/sweep/laps.csv
 \thead -c 1048576 /dev/zero > $(BOBSIM_OUT)/simulations/lap/results/big.csv
 \tprintf 'tire\\n' > $(BOBSIM_OUT)/simulations/lap/results/car.tir
+\tmkdir -p $(BOBSIM_OUT)/simulations/envelope/Build/GGV
+\tprintf 'v,ax,ay\\n' > $(BOBSIM_OUT)/simulations/envelope/Build/GGV/ggv.csv
 
 odd-name:
 \t$(write_run)
@@ -918,6 +920,7 @@ def test_make_car_copies_the_lap_results_out_of_the_bobsim_output_folder(lhre):
     # A CSV of 1 MiB or more stays in the cache, like a run's result CSV.
     assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "big.csv").exists()
     assert not (_out(lhre, "lap-results") / "simulations" / "lap" / "results" / "car.tir").exists()
+    assert (_out(lhre, "lap-results") / "simulations" / "envelope" / "Build" / "GGV" / "ggv.csv").is_file()
 
 
 def test_make_car_fails_a_write_to_a_file_name_that_git_quotes(lhre):
@@ -941,6 +944,18 @@ def test_make_car_refuses_an_opt_target(lhre):
     assert result.returncode == 2
     assert "mix two cars" in result.stderr
     assert not _out(lhre, "opt-standard").exists()
+
+
+def test_make_car_does_not_walk_node_modules_in_bobsim(lhre, monkeypatch):
+    sys.path.insert(0, str(lhre / "simulation" / "tools"))
+    try:
+        import car
+    finally:
+        sys.path.pop(0)
+    monkeypatch.setattr(car, "BOBSIM", lhre / "simulation" / "bobsim")
+    _write(lhre / "simulation" / "bobsim" / "results" / "app" / "node_modules" / "x" / "index.js", "")
+    _write(lhre / "simulation" / "bobsim" / "results" / "run.csv", "")
+    assert sorted(car._stamps("results")) == ["results/run.csv"]
 
 
 def test_make_car_ignores_bytecode_that_python_writes_into_bobsim(lhre):

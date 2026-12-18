@@ -83,10 +83,10 @@ The fix for each gap is in BobSim.
 `.gitignore` hides BobSim's output folders from `git status`. So before
 the run, `car.py` records the size and mtime of each ignored file in
 `bobsim/`, and after the run it compares them. A new, changed or deleted
-file or folder makes the run fail and lists it. `__pycache__/` is not
-checked. The check reads every file in the ignored folders, so a large
-leftover tree, such as a `node_modules/` from BobSim's app, makes it slow.
-`make bobsim T=clean` deletes BobSim's generated folders.
+file or folder makes the run fail and lists it. `__pycache__/` and
+`node_modules/` are not checked. The check reads every other file in the
+ignored folders, so a large leftover tree, such as an old `BuildBobLib/`,
+makes it slower. `make bobsim T=clean` deletes BobSim's generated folders.
 
 BobSim's app keeps edited study configs in
 `bobsim/app/user_data/config/active/`, and BobSim reads such a copy in
@@ -125,9 +125,9 @@ in the container. It does these steps:
    records in its own BobLib copy there and rebuilds only what changed.
 4. It copies the outputs out of `.bobsim/`: the metrics, the manifest,
    overrides, `run.log` and result CSV (under 1 MiB) of each Modelica run,
-   and the files in `simulations/envelope/results/`,
-   `simulations/lap/results/` and `optimization/results/` (a CSV only
-   under 1 MiB). The last three keep their path, for example
+   and the files in `simulations/envelope/Build/GGV/`,
+   `simulations/envelope/results/`, `simulations/lap/results/` and
+   `optimization/results/` (a CSV only under 1 MiB). These keep their path, for example
    `out/car/<target>/simulations/lap/results/`. It never copies a `.tir`
    file from the metrics folder.
 5. It fails if `bobsim/` has local changes after the run, or if the target

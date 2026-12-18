@@ -48,7 +48,10 @@ RESULT_CSV_LIMIT = 1024 * 1024
 MIXES_CARS = re.compile(r"opt-.*")
 # Since BobSim #191, the lap, envelope and optimization targets write their
 # results to these folders under BOBSIM_OUT, by their path in the checkout.
-RESULT_DIRS = ("simulations/envelope/results", "simulations/lap/results", "optimization/results")
+# Build/GGV holds the GGV CSVs that envelope-ggv and lap-eval make.
+RESULT_DIRS = (
+    "simulations/envelope/Build/GGV", "simulations/envelope/results", "simulations/lap/results", "optimization/results",
+)
 # Seconds that an interrupted target gets to stop before SIGKILL. GitHub Actions
 # sends SIGTERM 7.5 s after a cancel's SIGINT, and docker stop sends SIGKILL
 # after 10 s, so the identity.json write must come before both.
@@ -74,9 +77,10 @@ def _git(*args, strip=True):
     return result.stdout.strip() if strip else result.stdout
 
 
-# Python writes these next to the BobSim modules it imports. They are not
-# outputs of a target.
-NOT_OUTPUTS = {"__pycache__"}
+# Python writes __pycache__ next to the BobSim modules it imports. npm writes
+# node_modules for BobSim's app, and it can hold 10^5 files, which would make
+# the check slow. Neither is an output of a target.
+NOT_OUTPUTS = {"__pycache__", "node_modules"}
 
 
 def bobsim_state():
