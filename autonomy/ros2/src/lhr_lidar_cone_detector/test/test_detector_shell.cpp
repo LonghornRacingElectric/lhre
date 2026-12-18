@@ -126,12 +126,14 @@ TEST_F(DetectorShellTest, DeclaresAllPythonDefaultsAndTypes)
   for (const auto & parameter : expected) {
     EXPECT_EQ(shell.get_parameter(parameter.get_name()), parameter);
   }
+  // test_binding.py checks car_box() against Python's car_box(load_vehicle()).
   const auto vehicle = lhr_vehicle::load_vehicle();
-  EXPECT_DOUBLE_EQ(shell.core().config().car_x_min, -(vehicle.wheel_radius_m + 0.3));
-  EXPECT_DOUBLE_EQ(shell.core().config().car_x_max, vehicle.body_front_x_m() + 0.25);
-  EXPECT_DOUBLE_EQ(
-    shell.core().config().car_half_width,
-    vehicle.half_track_m() + vehicle.wheel_width_m / 2.0 + 0.12);
+  const auto box = car_box(
+    vehicle.wheel_radius_m, vehicle.body_front_x_m(), vehicle.half_track_m(),
+    vehicle.wheel_width_m);
+  EXPECT_EQ(shell.core().config().car_x_min, box.x_min);
+  EXPECT_EQ(shell.core().config().car_x_max, box.x_max);
+  EXPECT_EQ(shell.core().config().car_half_width, box.half_width);
 }
 
 TEST_F(DetectorShellTest, PreservesTopicNamesAndQos)

@@ -37,6 +37,13 @@ int confirmations(const DetectorConfig & config)
 }
 }  // namespace
 
+CarBox car_box(
+  double wheel_radius_m, double body_front_x_m, double half_track_m, double wheel_width_m)
+{
+  return {
+    -(wheel_radius_m + 0.3), body_front_x_m + 0.25, half_track_m + wheel_width_m / 2.0 + 0.12};
+}
+
 DetectorCore::DetectorCore(const DetectorConfig & config)
 : config_(config),
   sensor_heights_(config.height_filter_frame == "sensor"),

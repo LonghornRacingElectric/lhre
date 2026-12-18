@@ -37,8 +37,10 @@ that is not finite is `null`. Band mode has no such publisher. The shell
 logs one line every 5 s for each kind of fit (used or rejected), on the
 steady clock.
 
-The car's own box comes from `lhr_vehicle::load_vehicle()`. Its front is
-`body_front_x_m() + 0.25` m, as in the Python node's `car_box()`.
+The car's own box comes from the core's `car_box()` of
+`lhr_vehicle::load_vehicle()`'s dimensions. Its front is
+`body_front_x_m() + 0.25` m. `test_binding.py` checks it against the Python
+node's `car_box()`.
 
 The core also keeps `last_scan`: the newest scan's detections and stamp,
 before the map merges them. Offline tools such as `evaluate_recordings`
@@ -122,6 +124,7 @@ Run both on jet-sone at stock clocks
   gives the same API on the C++ fit, so the cases also check the C++
   defaults and reason names against the Python tables.
 - `test_binding.py` checks the buffer and transform checks of the binding.
+  It also checks the core's `car_box()` against the Python node's.
 - `test_parity.py` writes small bags and runs the parity harness on them.
   One bag has a turning car, tilted mounts and side classification. One has
   a rolled and pitched body, where the default plane fit cuts the heights.
