@@ -4,7 +4,167 @@ Measure the Mid-360 point cloud handoff to the LiDAR detector and the ZED
 left rectified image handoff to camera and LiDAR fusion on the Orin.
 Compare the Python and C++ car stacks with the same recording.
 See [#381](https://github.com/LonghornRacingElectric/lhre/issues/381).
-These tools prepare the measurement. This page contains no Orin results.
+
+## Validation status
+
+[PR #473](https://github.com/LonghornRacingElectric/lhre/pull/473) merged the
+component launch, the matched-recording replay tools, and the trace report.
+Local checks covered component loading and both delivery modes.
+
+The Orin measurements depend on the C++ [LiDAR detector #372](https://github.com/LonghornRacingElectric/lhre/issues/372)
+and [camera and LiDAR fusion #373](https://github.com/LonghornRacingElectric/lhre/issues/373).
+Use both ports to complete these measurements:
+
+1. Measure handoff latency and central processing unit (CPU) use for each
+   sensor with intra-process communication enabled and disabled.
+2. Compare the Python and C++ stacks on the same recording at MAXN and 30 W.
+3. Record CPU use per node, scan-to-command latency, and dropped messages.
+
+## Orin preflight and Python baseline
+
+### Recording
+
+The baseline uses the simulated autocross run `autocross_s1_r1` from the
+[Orin headroom campaign](../../2026-12-05-orin-headroom/README.md#data).
+The run directory on the Orin is `~/hr-data/inputs/gate/runs/autocross_s1_r1`.
+Keep `args.txt` with `bag/`. The SHA-256 digest of `bag_0.mcap` is
+`95824769361704faf786b44cdcae692c8982f788041d6b0b6dbc06fc72db8857`.
+
+| Input | Recorded messages |
+| --- | ---: |
+| Mid-360 point clouds | 467 |
+| Left rectified images | 321 |
+| Left camera calibration | 1,407 |
+| IMU | 4,690 |
+| Wheel speeds | 2,343 |
+| Measured steering | 2,343 |
+| Seed odometry source | 2,344 |
+
+The recorder captured 321 images. The player repeats the latest recorded
+image with its camera calibration at 30 Hz to reproduce the camera message
+load. Use the same bag and player settings for the C++ comparison.
+
+### Trace and ZED checks
+
+- LTTng and the trace reporter matched five ROS demo deliveries in each mode.
+  The demo used one container with intra-process communication enabled or
+  disabled. The capture checks the trace pipeline.
+- The Orin registered `zed_components` with plugin `stereolabs::ZedCamera`.
+  The component loaded with intra-process communication enabled and opened
+  the attached ZED 2i with SDK 5.6.0 and camera firmware 1523.
+- With depth disabled and left and right publication enabled, ROS received
+  a 1,280-pixel-wide image and camera calibration with the same width. Use
+  `/zed/zed_node/left/color/rect/image` as `zed_image_source` and
+  `/zed/zed_node/left/color/rect/camera_info` as `zed_info_source`.
+- The ZED wrapper reported CPU buffer transport on Jazzy. The perception
+  handoff still needs an end-to-end capture with the C++ fusion component.
+
+### Python replay at MAXN and 30 W
+
+Run the headroom harness on an idle Orin at stock clocks. Use the same
+repository revision, recording, and arguments in both power modes.
+The baseline selects the Python versions of the extended Kalman filter (EKF),
+mission manager, and safety node. The LiDAR detector and fusion on this
+revision also use Python. The replay starts the car-side nodes with simulated
+sensor messages at their recorded rates.
+
+```bash
+input="$HOME/hr-data/inputs/gate/runs/autocross_s1_r1"
+headroom=autonomy/testing/2026-12-05-orin-headroom
+mapfile -t args < <(tail -n +5 "$input/args.txt" | grep -v '^output_csv:=')
+"$headroom/headroom.sh" "$label" "$input/bag" "${args[@]}" \
+  lidar_ground_model:=band ekf_impl:=python mission_impl:=python \
+  safety_impl:=python skidpad_planner_impl:=python
+```
+
+Set `label` to `MAXN-python` or `30W-python` before each run.
+Use the [power-mode instructions](../../2026-12-05-orin-headroom/README.md#how-to-rerun)
+to change modes. Check `nvpmodel -q --verbose` and `jetperf status` before
+recording results.
+
+
+
+### Baseline results
+
+On December 17, 2026, both runs used the same Release build at
+[2baf6ef](https://github.com/LonghornRacingElectric/lhre/commit/2baf6ef06f4c3e9320f075d374774e39a0d54757).
+The runs used stock clocks with 12 cores online at MAXN and 8 cores at 30 W.
+Each run replayed 46.9 s. The player sent the same counts on all seven input
+topics, including 467 LiDAR scans and 1,402 left camera frames.
+
+| Replay measurement | MAXN | 30 W |
+| --- | ---: | ---: |
+| Scan-to-command age p50 / p95 | 325 / 525 ms | 383 / 582 ms |
+| Command samples | 921 | 930 |
+| LiDAR scans processed, estimated from callbacks | 443 / 467 | 466 / 467 |
+| Fusion timer ticks run / expected | 406 / 469 | 379 / 469 |
+| Whole-stack mean CPU | 3.24 cores | 3.10 cores |
+| Replay publication lateness p99 | 5.6 ms | 5.0 ms |
+
+| Mean process CPU | MAXN | 30 W |
+| --- | ---: | ---: |
+| LiDAR detector | 0.47 cores | 0.46 cores |
+| Camera and LiDAR fusion | 1.03 cores | 1.02 cores |
+| EKF | 0.29 cores | 0.27 cores |
+| Track builder | 0.47 cores | 0.42 cores |
+| Pursuit controller | 0.18 cores | 0.17 cores |
+| Mission manager | 0.18 cores | 0.17 cores |
+| Safety node | 0.61 cores | 0.58 cores |
+
+Both runs completed playback. The Python nodes logged shutdown exceptions
+after the harness requested shutdown. Scan-to-command age comes from replay
+and excludes live sensor capture and driver latency. The fusion row counts
+missed timer slots. It gives no per-image drop count. These results cover
+one matched replay per power mode.
+
+
+## C++ integration smoke test
+
+On December 18, 2026, the Orin built 20 packages in Release mode from
+[fusion draft c2b4c105](https://github.com/LonghornRacingElectric/lhre/commit/c2b4c105d9b97289e02fb19ad1ede5bc0a7428ad).
+That revision includes [detector eebdc452](https://github.com/LonghornRacingElectric/lhre/commit/eebdc452fb732f05885168c28a3dbf159eaffebc).
+The Orin ran at MAXN with stock clocks.
+
+### Live components
+
+The Livox driver and C++ detector loaded in one container. The ZED driver
+and C++ fusion loaded in a second container. The Mid-360 did not respond to
+ping or deliver point clouds during this check. The Livox container needed
+forced termination during shutdown.
+
+The ZED-only check used the attached ZED 2i at 15 Hz with depth disabled.
+Both captures used the same multi-threaded container and topic remaps.
+The trace reporter matched 370 left-image deliveries in each mode.
+
+| ZED publication to fusion callback | Intra-process enabled | Intra-process disabled |
+| --- | ---: | ---: |
+| Median | 1.49 ms | 1.94 ms |
+| p95 | 3.07 ms | 4.72 ms |
+
+The trace confirmed the delivery mode. The check did not measure edge CPU
+use or buffer copies inside the ZED driver.
+
+### Autocross replay
+
+The headroom harness replayed the Python baseline bag for 46.9 s.
+It selected `detector_impl:=cpp` and `fusion_impl:=cpp` and kept the other
+implementation settings from the baseline. The launch log and process
+samples confirmed both C++ executables. Playback completed before shutdown.
+
+| Replay check | Result |
+| --- | ---: |
+| LiDAR callbacks / scans sent | 467 / 467 |
+| Fusion image callbacks / images sent | 1,166 / 1,402 |
+| Fusion camera calibration callbacks / messages sent | 1,402 / 1,402 |
+| Detector mean process CPU | 0.06 cores |
+| Fusion mean process CPU | 0.78 cores |
+
+The image trace had 236 fewer callbacks than replayed images. It does not
+identify the cause. Callback entry shows which messages reached the node.
+It does not show which queued scans the detector processed or which images
+fusion used. The current report needs the Python detector callback logs to
+compute scan-to-command age and scans processed. The final comparison needs
+C++ data that links the processed scan stamp to the cone map and command.
 
 ## Before a run
 
