@@ -38,7 +38,7 @@ for path in /tmp/BEVO_cand.sock /tmp/BEVO_cand_publishd.sock /tmp/BEVO_cand_logg
   fi
 done
 
-"$PYTHON_BIN" "$UPDATER" startup --root "$BEVO_CORE_ROOT" \
+"$PYTHON_BIN" "$UPDATER" startup --active-only --root "$BEVO_CORE_ROOT" \
   --server-url "$BEVO_SERVER_URL" --network-wait "${BEVO_NETWORK_WAIT_S:-60}"
 BEVO_CORE_RELEASE="$(cd "$BEVO_CORE_ROOT/current" && pwd -P)"
 export BEVO_CORE_RELEASE
