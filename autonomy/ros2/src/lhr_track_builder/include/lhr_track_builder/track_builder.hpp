@@ -1,0 +1,213 @@
+// The track builder's core: cone pairing and centerline chaining, no ROS (ADR-020).
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace lhr_track_builder
+{
+
+struct Point
+{
+  double x = 0.0;
+  double y = 0.0;
+
+  bool operator==(const Point &) const = default;
+};
+
+enum class ConeSide : std::uint8_t
+{
+  kLeft = 0,
+  kRight = 1,
+  kUnknown = 2
+};
+
+struct ConeObservation
+{
+  ConeSide side = ConeSide::kUnknown;
+  std::int32_t id = 0;
+  double x = 0.0;
+  double y = 0.0;
+};
+
+struct Cone
+{
+  std::int32_t id = 0;
+  Point position;
+};
+
+// Geometry of the cone pair behind one centerline candidate.
+struct ConePair
+{
+  // Unit vector from one cone to the other.
+  Point axis;
+  // Wider than track_width + track_width_tolerance.
+  bool wide = false;
+  // Known blue and yellow colors make it a cross-track pair.
+  bool confirmed = false;
+  // Travel direction that puts blue on the left, from any one known color.
+  std::optional<Point> forward;
+};
+
+using Pairs = std::span<const std::optional<ConePair>>;
+
+struct BoundaryCandidates
+{
+  std::vector<Point> midpoints;
+  std::vector<std::optional<ConePair>> pairs;
+};
+
+// The node's 19 parameters with the Python node's defaults. The core reads
+// the pairing and chaining ones. The shell reads frame_id, publish_hz and
+// cone_topic.
+struct TrackBuilderConfig
+{
+  std::string frame_id = "map";
+  double publish_hz = 5.0;
+  std::int64_t max_points = 200;
+  std::string pairing_strategy = "boundary";
+  std::string cone_topic = "/lhr/sensor/cones_detected";
+  double track_width = 3.5;
+  double track_width_tolerance = 1.0;
+  double planning_horizon_m = 30.0;
+  double max_path_gap_m = 4.0;
+  double max_path_turn_deg = 60.0;
+  bool boundary_use_color = true;
+  std::string chaining_alg = "constrained_greedy";
+  double min_step_m = 0.3;
+  double max_step_m = 4.0;
+  double max_turn_deg = 70.0;
+  double distance_weight = 1.0;
+  double heading_weight = 1.0;
+  std::int64_t beam_width = 3;
+  std::int64_t beam_depth = 10;
+};
+
+// Python's math.hypot, math.dist and x ** 2, to the last bit.
+double python_hypot(double x, double y);
+double python_dist(const Point & a, const Point & b);
+double python_square(double x);
+
+std::vector<Point> split_long_steps(std::span<const Point> points);
+
+// A minimum-cost one-to-one pairing inside the width gate, as centerline.py.
+std::vector<Point> pair_classified_cones(
+  std::span<const Point> left, std::span<const Point> right, double track_width,
+  double width_tolerance);
+
+class Delaunay;
+
+class TrackBuilderCore
+{
+public:
+  explicit TrackBuilderCore(const TrackBuilderConfig & config);
+  ~TrackBuilderCore();
+  TrackBuilderCore(const TrackBuilderCore &) = delete;
+  TrackBuilderCore & operator=(const TrackBuilderCore &) = delete;
+  TrackBuilderCore(TrackBuilderCore &&) noexcept;
+  TrackBuilderCore & operator=(TrackBuilderCore &&) noexcept;
+
+  // Replaces the cone map. A repeated ID moves its cone and keeps its place.
+  void cones(std::span<const ConeObservation> observations);
+  void odom(double x, double y, double yaw);
+  // The centerline to publish, empty when there is none.
+  std::vector<Point> tick();
+
+  const std::vector<Cone> & left_cones() const { return sides_[0]; }
+  const std::vector<Cone> & right_cones() const { return sides_[1]; }
+  const std::vector<Cone> & unknown_cones() const { return sides_[2]; }
+
+  // The steps of tick(), public for the tests and the binding.
+  BoundaryCandidates boundary_candidates();
+  std::vector<Point> pair_boundary_graph();
+  std::vector<Point> chain_midpoints(std::vector<Point> midpoints, std::optional<Pairs> pairs);
+  std::vector<Point> chain_path_from_vehicle(
+    std::span<const Point> points, std::optional<Pairs> pairs);
+  std::vector<Point> chain_path_without_vehicle(
+    std::span<const Point> points, std::optional<Pairs> pairs);
+  static std::vector<Point> greedy_chain_path(std::span<const Point> points, std::size_t start);
+  std::vector<Point> constrained_greedy(
+    std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
+  std::vector<Point> fixed_width_beam_search(
+    std::span<const Point> points, std::size_t start, std::optional<Pairs> pairs);
+  std::vector<Point> end_before_loop(std::span<const Point> points) const;
+
+  enum class Pairing : std::uint8_t
+  {
+    kNearest,
+    kBoundary,
+    kClassified,
+    kBoundaryGraph
+  };
+  enum class Chaining : std::uint8_t
+  {
+    kGreedy,
+    kConstrainedGreedy,
+    kBeamSearch,
+    kUnknown
+  };
+
+  struct Step
+  {
+    double score;
+    std::size_t index;
+    double heading;
+  };
+
+private:
+  std::vector<Point> pair_nearest();
+  std::vector<Point> pair_classified();
+  std::vector<Point> pair_boundary();
+  std::vector<Point> run_chaining(
+    Chaining chaining, std::span<const Point> points, std::size_t start,
+    std::optional<Pairs> pairs);
+  std::optional<double> initial_heading(std::span<const Point> points, std::size_t start) const;
+  void sector_steps(
+    std::span<const Point> points, std::optional<Pairs> pairs, const std::vector<char> & remaining,
+    std::size_t current, double heading);
+  static bool sectored(Chaining chaining);
+  Chaining chaining_or_throw() const;
+  const std::vector<Point> & cone_points();
+  bool triangulate(std::span<const Point> points);
+
+  Pairing pairing_;
+  Chaining chaining_;
+  std::string chaining_name_;
+  std::int64_t max_points_;
+  double track_width_;
+  double track_width_tolerance_;
+  bool boundary_use_color_;
+  double min_step_m_;
+  double max_step_m_;
+  double max_turn_rad_;
+  double distance_weight_;
+  double heading_weight_;
+  std::int64_t beam_width_;
+  std::int64_t beam_depth_;
+  double planning_horizon_m_;
+  double max_path_gap_m_;
+  double min_turn_cos_;
+
+  std::array<std::vector<Cone>, 3> sides_;
+  double vehicle_x_ = 0.0;
+  double vehicle_y_ = 0.0;
+  double vehicle_yaw_ = 0.0;
+  bool have_odom_ = false;
+
+  // Reused between calls.
+  std::unique_ptr<Delaunay> delaunay_;
+  std::vector<std::array<std::size_t, 3>> triangles_;
+  std::vector<Point> cone_points_;
+  std::vector<std::pair<std::int32_t, std::size_t>> id_order_;
+  std::vector<Step> steps_;
+  std::vector<Step> fallbacks_;
+  std::vector<std::size_t> redundant_;
+};
+
+}  // namespace lhr_track_builder
