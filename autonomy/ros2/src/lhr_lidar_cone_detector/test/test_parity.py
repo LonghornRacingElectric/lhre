@@ -41,12 +41,29 @@ def _odom(sec, x, nanosec=0, y=0., yaw=0.):
     return message
 
 
+def _cloud(points, sec, nanosec=0):
+    header = Header(frame_id='lidar')
+    header.stamp.sec, header.stamp.nanosec = sec, nanosec
+    return point_cloud2.create_cloud_xyz32(header, np.asarray(points, dtype=np.float32))
+
+
+def _replay(implementation, adapter, bag):
+    """Feed one bag to one implementation, as parity.run does, and return its outputs."""
+    outputs = []
+    for event in parity.replay_events(adapter, bag):
+        if event[0] == 'tick':
+            output = implementation.tick(event[1])
+            if output is not None:
+                outputs.append(output)
+        else:
+            _, name, message, stamp = event
+            implementation.feed(name, adapter.decode(name, message), stamp)
+    return outputs
+
+
 @pytest.fixture
 def bag(tmp_path):
-    header = Header(frame_id='lidar')
-    header.stamp.sec, header.stamp.nanosec = 10, 500_000_000
-    cloud = point_cloud2.create_cloud_xyz32(header, np.array([
-        [4., 2., .25], [4., -2., .25], [4., 0., 0.]], dtype=np.float32))
+    cloud = _cloud([[4., 2., .25], [4., -2., .25], [4., 0., 0.]], 10, 500_000_000)
     messages = [
         ('/tf_static', TFMessage(transforms=[_transform('base_link', 'mount', 10)]), 10**10),
         ('/tf', TFMessage(transforms=[_transform('mount', 'lidar', 10)]), 10**10 + 10**7),
@@ -67,15 +84,7 @@ def test_bag_parity_uses_scan_time_transforms_after_delayed_pose(bag):
     assert report.passed, report.summary()
     assert report.outputs == 1
     for implementation in (adapter.python(), adapter.cpp()):
-        outputs = []
-        for event in parity.replay_events(adapter, bag):
-            if event[0] == 'tick':
-                output = implementation.tick(event[1])
-                if output is not None:
-                    outputs.append(output)
-            else:
-                _, name, message, stamp = event
-                implementation.feed(name, adapter.decode(name, message), stamp)
+        outputs = _replay(implementation, adapter, bag)
         assert outputs[0]['map'] == [
             {'x': 5., 'y': 2., 'count': 1}, {'x': 5., 'y': -2., 'count': 1}]
         assert outputs[0]['last_scan_ns'] == 10_500_000_000
@@ -103,10 +112,7 @@ def test_rotated_track_matches_within_tolerances(tmp_path):
             for _ in range(8):
                 points.append([forward + rng.normal(0., .04), lateral + rng.normal(0., .04),
                                rng.uniform(-.3, 0.)])
-        header = Header(frame_id='lidar')
-        header.stamp.sec, header.stamp.nanosec = sec, nanosec
-        messages.append(('/lhr/lidar/points', point_cloud2.create_cloud_xyz32(
-            header, np.asarray(points, dtype=np.float32)), stamp + 2 * 10**7))
+        messages.append(('/lhr/lidar/points', _cloud(points, sec, nanosec), stamp + 2 * 10**7))
     path = tmp_path / 'rotated'
     bags.write_messages(path, messages)
     report = parity.run(DetectorAdapter({}), [path], TOLERANCES)
@@ -135,11 +141,8 @@ def test_tilted_ground_plane_fit_matches_within_tolerances(tmp_path):
             'mount', 'lidar', sec, nanosec=nanosec)]), stamp))
         messages.append(('/lhr/vehicle/odom', _odom(sec, 0., nanosec), stamp + 1))
         ground, cones, _ = scenes.scan(scenes.Scene(roll_deg=1., pitch_deg=1.5, seed=scan + 1))
-        header = Header(frame_id='lidar')
-        header.stamp.sec, header.stamp.nanosec = sec, nanosec
         points = np.concatenate([ground, cones]) - [mount[0], 0., mount[2]]
-        messages.append(('/lhr/lidar/points', point_cloud2.create_cloud_xyz32(
-            header, points.astype(np.float32)), stamp + 2 * 10**7))
+        messages.append(('/lhr/lidar/points', _cloud(points, sec, nanosec), stamp + 2 * 10**7))
     path = tmp_path / 'tilted'
     bags.write_messages(path, messages)
     adapter = DetectorAdapter({})
@@ -148,11 +151,7 @@ def test_tilted_ground_plane_fit_matches_within_tolerances(tmp_path):
     # The last scan arrives after the last timer tick.
     assert report.outputs == 5
     python = adapter.python()
-    for event in parity.replay_events(adapter, path):
-        if event[0] == 'tick':
-            python.tick(event[1])
-        else:
-            python.feed(event[1], event[2], event[3])
+    _replay(python, adapter, path)
     assert python.node._ground_record['reason'] == 'ok'
     assert python.node._ground_record['frames'] == 5
     assert len(python.node._cone_map) >= len(scenes.CONES_XY)
@@ -171,24 +170,18 @@ def test_drift_in_real_cpp_core_fails_parity(bag):
     assert any(problem['path'] == 'map' for problem in report.problems)
 
 
-def test_replay_defaults_match_original_node_and_binding():
-    from lhr_lidar_cone_detector.parity import DEFAULTS
+def test_binding_defaults_match_original_node():
+    """The adapter's publish_hz default is the core's, so the two must agree."""
     import lhr_lidar_cone_detector_core as core
-    from lhr_perception.lidar_cone_detector import LidarConeDetector
-    import rclpy
 
-    rclpy.init()
-    node = LidarConeDetector()
-    try:
-        config = core.DetectorConfig()
-        for name, value in DEFAULTS.items():
-            assert node.get_parameter(name).value == value
-            fit_field = name.removeprefix('ground_fit_')
-            owner = config.ground_fit if fit_field != name else config
-            assert getattr(owner, fit_field) == value
-    finally:
-        node.destroy_node()
-        rclpy.shutdown()
+    replay = DetectorAdapter({}).python()
+    config = core.DetectorConfig()
+    for name, parameter in replay.node.get_parameters_by_prefix('').items():
+        if name in ('use_sim_time', 'start_type_description_service'):
+            continue  # rclpy declares these on every node
+        fit_field = name.removeprefix('ground_fit_')
+        owner = config.ground_fit if fit_field != name else config
+        assert getattr(owner, fit_field) == parameter.value, name
 
 
 @pytest.mark.parametrize('name, value', [

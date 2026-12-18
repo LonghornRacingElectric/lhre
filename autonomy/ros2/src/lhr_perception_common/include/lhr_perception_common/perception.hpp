@@ -36,8 +36,8 @@ class StableSideLabels
 {
 public:
   explicit StableSideLabels(int confirmations = 2);
-  std::vector<int> labels(std::size_t size);
-  std::vector<int> update(const std::vector<int> & proposed);
+  const std::vector<int> & labels(std::size_t size);
+  const std::vector<int> & update(const std::vector<int> & proposed);
 
 private:
   std::int64_t confirmations_;

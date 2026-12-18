@@ -96,7 +96,9 @@ def _launch(monkeypatch, **overrides):
         'gazebo_param_types', pkg / 'launch/gazebo_demo.launch.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module, '_find_world', lambda context: '/tmp/test.sdf')
+    # A real world, since lidar_source:=mid360 reads it.
+    world = str(pkg / 'worlds/autocross_seed1.sdf')
+    monkeypatch.setattr(module, '_find_world', lambda context: world)
     monkeypatch.setattr(module, 'get_package_share_directory',
                         lambda package: str(pkg))
     context = LaunchContext()
@@ -211,3 +213,23 @@ def test_overrides_start_the_node_with_their_types(monkeypatch, exe):
         assert defaults[arg] != want, f'{arg} override is the node default'
         assert reached[arg] == want, arg
         assert type(reached[arg]) is type(want), arg
+
+
+@pytest.mark.parametrize('source', ['gazebo', 'mid360'])
+@pytest.mark.parametrize('impl, package, executable', [
+    (None, 'lhr_perception', 'lidar_cone_detector'),
+    ('python', 'lhr_perception', 'lidar_cone_detector'),
+    ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
+def test_detector_switch_preserves_contract(monkeypatch, source, impl, package, executable):
+    # test_detector_parameters checks that perception sim starts no detector.
+    overrides = {'detector_impl': impl} if impl else {}
+    context, nodes = _launch(monkeypatch, perception='lidar', lidar_source=source, **overrides)
+    (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert node.node_package == package
+    assert node.node_executable == executable
+    assert not node._Node__remappings
+    py_context, py_nodes = _launch(monkeypatch, perception='lidar', lidar_source=source,
+                                   detector_impl='python')
+    (python,) = [n for n in py_nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))

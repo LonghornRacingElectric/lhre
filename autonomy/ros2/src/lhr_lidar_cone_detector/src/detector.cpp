@@ -6,6 +6,7 @@
 #include <map>
 #include <numbers>
 #include <numeric>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -37,12 +38,14 @@ int confirmations(const DetectorConfig & config)
 }  // namespace
 
 DetectorCore::DetectorCore(const DetectorConfig & config)
-: config_(config), stable_sides_(confirmations(config))
+: config_(config),
+  sensor_heights_(config.height_filter_frame == "sensor"),
+  stable_sides_(confirmations(config))
 {
-  if (
-    !std::isfinite(config.publish_hz) || config.publish_hz <= 0.0 ||
-    1e9 / config.publish_hz >= static_cast<double>(std::numeric_limits<std::int64_t>::max())) {
-    throw std::invalid_argument("publish_hz must produce a finite positive timer period");
+  // The period that Python's create_timer truncates to integer nanoseconds.
+  const double period_ns = 1.0 / config.publish_hz * 1e9;
+  if (!std::isfinite(config.publish_hz) || config.publish_hz <= 0.0 || period_ns >= 0x1p63) {
+    throw std::invalid_argument("publish_hz must produce a finite timer period below 2^63 ns");
   }
   if (
     config.sensor_transform_source != "tf" && config.sensor_transform_source != "vehicle_config") {
@@ -81,19 +84,19 @@ int DetectorCore::process(
   if (!sensor_to_base.matrix().allFinite() || !base_to_map.matrix().allFinite()) {
     throw std::invalid_argument("Transforms must be finite");
   }
-  std::vector<Point> base;
-  base.reserve(xyz.size() / 3);
+  base_.clear();
+  base_.reserve(xyz.size() / 3);
   for (std::size_t i = 0; i < xyz.size(); i += 3) {
     const Point point{xyz[i], xyz[i + 1], xyz[i + 2]};
     if (!std::isfinite(point[0]) || !std::isfinite(point[1]) || !std::isfinite(point[2])) {
       continue;
     }
     if (
-      config_.height_filter_frame == "sensor" &&
+      sensor_heights_ &&
       (!(point[2] > config_.ground_z_min) || !(point[2] < config_.ground_z_max))) {
       continue;
     }
-    base.push_back(transform_point(point, sensor_to_base));
+    base_.push_back(transform_point(point, sensor_to_base));
   }
   const double sensor_x = sensor_to_base.translation().x();
   const double sensor_y = sensor_to_base.translation().y();
@@ -101,7 +104,7 @@ int DetectorCore::process(
   const bool plane = config_.ground_model == "plane";
   if (plane) {
     last_ground = fit_ground_plane(
-      base, sensor_x, sensor_y, config_.ground_fit,
+      base_, sensor_x, sensor_y, config_.ground_fit,
       {config_.car_x_min, config_.car_x_max, config_.car_half_width});
     ++ground_frames;
     if (!last_ground->valid()) {
@@ -109,11 +112,12 @@ int DetectorCore::process(
     }
   }
   const bool use_plane = plane && last_ground->valid();
+  const double scale = use_plane ? last_ground->scale() : 0.0;
   std::vector<Point> mapped;
-  mapped.reserve(base.size());
-  for (const Point & point : base) {
-    if (config_.height_filter_frame == "base_link") {
-      const double z = use_plane ? last_ground->height_above(point) : point[2];
+  mapped.reserve(base_.size());
+  for (const Point & point : base_) {
+    if (!sensor_heights_) {
+      const double z = use_plane ? last_ground->height_above(point, scale) : point[2];
       if (!(z > config_.ground_z_min) || !(z < config_.ground_z_max)) {
         continue;
       }
@@ -130,7 +134,7 @@ int DetectorCore::process(
       mapped.push_back(transform_point(point, base_to_map));
     }
   }
-  const auto clusters = cluster(stack_scan(stamp_ns, mapped));
+  const auto clusters = cluster(stack_scan(stamp_ns, std::move(mapped)));
   std::vector<lhr_perception_common::Point2> detections;
   for (const auto & group : clusters) {
     if (!is_cone(group)) {
@@ -153,8 +157,7 @@ int DetectorCore::process(
   return added;
 }
 
-std::vector<Point> DetectorCore::stack_scan(
-  std::int64_t stamp_ns, const std::vector<Point> & points)
+std::vector<Point> DetectorCore::stack_scan(std::int64_t stamp_ns, std::vector<Point> points)
 {
   if (last_scan_ns && stamp_ns < *last_scan_ns) {
     history_.clear();
@@ -168,16 +171,21 @@ std::vector<Point> DetectorCore::stack_scan(
     history_.pop_back();
   }
   last_scan_ns = stamp_ns;
-  history_.emplace_back(stamp_ns, points);
+  history_.emplace_back(stamp_ns, std::move(points));
   const auto window = static_cast<std::int64_t>(config_.stack_window_sec * 1e9);
   while (history_.size() > static_cast<std::size_t>(config_.stack_max_frames) ||
          (history_.size() > 1 && stamp_ns >= std::numeric_limits<std::int64_t>::min() + window &&
           history_.front().first <= stamp_ns - window)) {
     history_.pop_front();
   }
+  std::size_t total = 0;
+  for (const auto & frame : std::views::values(history_)) {
+    total += frame.size();
+  }
   std::vector<Point> out;
-  for (const auto & frame : history_) {
-    out.insert(out.end(), frame.second.begin(), frame.second.end());
+  out.reserve(total);
+  for (const auto & frame : std::views::values(history_)) {
+    out.insert(out.end(), frame.begin(), frame.end());
   }
   return out;
 }
@@ -223,8 +231,7 @@ std::vector<std::vector<Point>> DetectorCore::cluster(const std::vector<Point> &
     }
   }
   if (grid_ok) {
-    for (const auto & [key, indices] : cells) {
-      (void)key;
+    for (const auto & indices : std::views::values(cells)) {
       for (std::size_t index : indices) {
         join(indices.front(), index);
       }
@@ -271,8 +278,7 @@ std::vector<std::vector<Point>> DetectorCore::cluster(const std::vector<Point> &
     groups[root(i)].push_back(points[i]);
   }
   std::vector<std::vector<Point>> out;
-  for (auto & [first, group] : groups) {
-    (void)first;
+  for (auto & group : std::views::values(groups)) {
     if (static_cast<std::int64_t>(group.size()) >= config_.min_cluster_points) {
       out.push_back(std::move(group));
     }
@@ -314,20 +320,21 @@ void DetectorCore::update_side_classification(const lhr_perception_common::Pose2
     return;
   }
   last_side_pose_ = pose;
-  std::vector<double> observations;
-  observations.reserve(cone_map.size());
+  // An optional from the start, so classify_cone_sides takes it without a copy.
+  std::optional<std::vector<double>> observations(std::in_place);
+  observations->reserve(cone_map.size());
   for (const auto & entry : cone_map) {
-    observations.push_back(lhr_perception_common::vehicle_relative_side_vote(
+    observations->push_back(lhr_perception_common::vehicle_relative_side_vote(
       entry[0], entry[1], pose, config_.min_range, config_.side_vote_max_range,
       config_.side_vote_max_forward, config_.side_vote_max_lateral, config_.side_vote_deadband));
   }
-  if (std::none_of(observations.begin(), observations.end(), [](double v) { return v != 0.0; })) {
+  if (std::none_of(observations->begin(), observations->end(), [](double v) { return v != 0.0; })) {
     cone_sides = stable_sides_.update(std::vector<int>(cone_map.size(), 0));
     return;
   }
-  for (std::size_t i = 0; i < observations.size(); ++i) {
-    if (observations[i] != 0.0) {
-      side_votes[i] = 0.5 * side_votes[i] + observations[i];
+  for (std::size_t i = 0; i < observations->size(); ++i) {
+    if ((*observations)[i] != 0.0) {
+      side_votes[i] = 0.5 * side_votes[i] + (*observations)[i];
     }
   }
   cone_sides = stable_sides_.update(lhr_perception_common::classify_cone_sides(

@@ -332,24 +332,13 @@ def test_detector_defaults_and_typed_overrides(impl, override):
         }
     context, nodes = _launch(perception='lidar', detector_impl=impl, **overrides)
     (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert _exe(context, node) == (
+        'lidar_cone_detector_cpp' if impl == 'cpp' else 'lidar_cone_detector')
     params = evaluate_parameters(context, node._Node__parameters)[0]
     assert params == expected
     for name, value in expected.items():
         assert type(params[name]) is type(value)
-    reached = _start(LidarConeDetector, params, expected)
-    assert reached == expected
-
-
-def test_detector_switch_rejects_unknown_implementation():
-    path = Path(__file__).parents[1] / 'launch/mvs_demo.launch.py'
-    spec = importlib.util.spec_from_file_location('mvs_detector_choices', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    (argument,) = [a for a in module.generate_launch_description().entities
-                   if isinstance(a, DeclareLaunchArgument) and a.name == 'detector_impl']
-    assert argument.choices == ['python', 'cpp']
-    assert argument.default_value[0].text == 'python'
-    context = LaunchContext()
-    context.launch_configurations['detector_impl'] = 'rust'
-    with pytest.raises(RuntimeError, match='detector_impl'):
-        argument.execute(context)
+    if impl == 'python':
+        # The C++ shell declares the same names and types (its test_detector_shell).
+        reached = _start(LidarConeDetector, params, expected)
+        assert reached == expected

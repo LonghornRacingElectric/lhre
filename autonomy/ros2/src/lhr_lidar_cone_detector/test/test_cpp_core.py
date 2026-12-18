@@ -5,7 +5,7 @@ import inspect
 from pathlib import Path
 import sys
 
-from lhr_lidar_cone_detector import ground_plane as cpp_ground_plane
+import cpp_ground_plane
 from lhr_lidar_cone_detector.parity import CppMethods
 from lhr_perception.lidar_cone_detector import LidarConeDetector
 
