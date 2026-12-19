@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 
 #include "lhre_can.hpp"
+#include "lhre_can_rx_pdu.hpp"
+#include "lhre_can_rx_vcu.hpp"
 
 namespace lhre::can {
 namespace {
@@ -142,6 +144,47 @@ TEST(CanLib, Lhre2026CellTemperatureRangeAndSlots) {
   EXPECT_EQ(out.temp_i_1_raw, 113);
   EXPECT_EQ(out.temp_i_2_raw, 0);
   EXPECT_NEAR(out.temp_i_3(), 45.9f, 1e-3f);
+}
+
+TEST(CanLib, RxAcceptsAndSwitchDispatch) {
+  static_assert(rx::VcuCriticalRx::Accepts(ContactorStatus::kFrameId));
+  static_assert(!rx::VcuCriticalRx::Accepts(CellVoltages::kFrameId));
+  static_assert(rx::PduCriticalRx::Accepts(CellVoltages::kFrameId));
+  static_assert(rx::PduCriticalRx::Accepts(CellVoltages::kFrameId +
+                                           CellVoltages::kQuantity - 1));
+  static_assert(!rx::PduCriticalRx::Accepts(CellVoltages::kFrameId +
+                                            CellVoltages::kQuantity));
+
+  rx::VcuCriticalRx vcu_rx;
+  ContactorStatus status;
+  status.positive_hv_contactor = true;
+  lhal::CanFrame valid = status.ToFrame();
+
+  lhal::CanFrame extended = valid;
+  extended.extended_id = true;
+  EXPECT_FALSE(vcu_rx.Dispatch(extended, 10));
+  EXPECT_FALSE(vcu_rx.contactor_status.seen());
+
+  lhal::CanFrame short_frame = valid;
+  short_frame.len = ContactorStatus::kDlc - 1;
+  EXPECT_FALSE(vcu_rx.Dispatch(short_frame, 10));
+  EXPECT_FALSE(vcu_rx.contactor_status.seen());
+
+  CellVoltages cells;
+  EXPECT_FALSE(vcu_rx.Dispatch(cells.ToFrame(0), 10));
+
+  EXPECT_TRUE(vcu_rx.Dispatch(valid, 42));
+  EXPECT_EQ(vcu_rx.contactor_status.count, 1u);
+  EXPECT_EQ(vcu_rx.contactor_status.last_ms, 42u);
+  EXPECT_TRUE(vcu_rx.contactor_status.msg.positive_hv_contactor);
+
+  // Multi-frame quantity > 1 message dispatches every ID in its range.
+  rx::PduCriticalRx pdu_rx;
+  cells.set_voltage_i(3.95f);
+  EXPECT_TRUE(pdu_rx.Dispatch(cells.ToFrame(32), 77));
+  EXPECT_EQ(pdu_rx.cell_voltages.count, 1u);
+  EXPECT_EQ(pdu_rx.cell_voltages.last_ms, 77u);
+  EXPECT_NEAR(pdu_rx.cell_voltages.msg.voltage_i(), 3.95f, 1e-3f);
 }
 
 }  // namespace

@@ -100,7 +100,10 @@ math lives with [lib/spec](../../spec/README.md) and the gateway.
 `:can_rx_<board>` exports `lhre_can_rx_<board>.hpp`. For each bus subscribed
 through `CanMessage.to_boards` (including `*`), it generates
 `lhre::can::rx::<Board><Bus>Rx`, containing one longhorn `RxSlot` per message
-(named with the lower-case spec name) and `Dispatch(frame, now_ms)`.
+(named with the lower-case spec name), `static constexpr bool Accepts(uint32_t frame_id)`,
+and a `switch`-based `Dispatch(frame, now_ms)` that rejects extended IDs first.
+Pass `&<Board><Bus>Rx::Accepts` to `CanInbox::Attach` to discard unsubscribed
+frames in ISR context before queueing.
 Separate bus structs prevent cross-bus decoding. Board policy can derive
 from them to add freshness predicates without maintaining a decode chain.
 The RX target depends on source libraries and longhorn; existing packer
