@@ -702,6 +702,41 @@ def test_the_cache_key_changes_when_the_recipe_of_its_lut_changes(tmp_path, monk
     assert segment(edl, tmp_path)[0]["out"] != seg["out"]
 
 
+class FakeProc:
+    returncode = 0
+
+    def communicate(self):
+        return b"", b""
+
+
+def ram_game(monkeypatch, free, running=0):
+    sleeps = []
+    monkeypatch.setattr(render, "free_ram_gb", free)
+    monkeypatch.setattr(render.time, "sleep", sleeps.append)
+    monkeypatch.setattr(render.subprocess, "Popen", lambda *a, **kw: FakeProc())
+    monkeypatch.setattr(render, "_running", running)
+    return sleeps
+
+
+def test_a_render_with_no_job_running_stops_when_the_ram_stays_short(monkeypatch):
+    sleeps = ram_game(monkeypatch, lambda: 1.0)
+    with pytest.raises(RuntimeError, match="s00: 1.0 GB RAM free after 3 s with no job running.*--ram-floor"):
+        render.run_ffmpeg(["ffmpeg"], ".", "s00", wait_s=3)
+    assert sleeps == [1.0] * 3 and render._running == 0
+
+
+def test_a_render_waits_for_ram_as_long_as_one_of_its_jobs_runs(monkeypatch):
+    reads = []
+
+    def free():
+        reads.append(1)
+        return 1.0 if len(reads) < 20 else 9.0
+
+    sleeps = ram_game(monkeypatch, free, running=1)
+    assert render.run_ffmpeg(["ffmpeg"], ".", "s01", wait_s=3) >= 0
+    assert sleeps.count(1.0) > 3 and render._running == 1
+
+
 def test_mem_available_reads_proc_meminfo_in_gb(tmp_path):
     info = tmp_path / "meminfo"
     info.write_text("MemTotal: 65536000 kB\nMemFree: 4750000 kB\nMemAvailable: 20132659 kB\n", encoding="ascii")

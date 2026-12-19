@@ -458,7 +458,10 @@ Before each clip starts, the engine waits until the RAM floor plus 1.5 GB
 is free (4.5 GB by default). On Linux, free means `MemAvailable` in
 `/proc/meminfo`, which counts the page cache that the frame reads fill.
 `MemFree` leaves it out, so a long render could wait and never start the
-next clip.
+next clip. While a clip of the render runs, the wait has no limit, because
+the end of that clip frees RAM. With no clip running, the render stops with
+an error after 120 s of waiting. Then close other programs or lower
+`--ram-floor`.
 
 Pass 2 joins the clips, adds the fades and the audio, and encodes the final
 x264 file.

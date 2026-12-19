@@ -11,9 +11,12 @@ from beamng.media.edit.graph import build_audio, publish_graph, write_graph
 
 RAM_FLOOR_GB = 3.0
 JOB_RAM_GB = 1.5
+RAM_WAIT_S = 120.0
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 
 _launch_lock = threading.Lock()
+_running_lock = threading.Lock()
+_running = 0
 
 
 class _MemStatus(ctypes.Structure):
@@ -52,10 +55,22 @@ def free_ram_gb():
         return float("inf")
 
 
-def run_ffmpeg(args, cwd, label, ram_floor=RAM_FLOOR_GB, nice=False):
+def _count_running(step):
+    global _running
+    with _running_lock:
+        _running += step
+
+
+def run_ffmpeg(args, cwd, label, ram_floor=RAM_FLOOR_GB, nice=False, wait_s=RAM_WAIT_S):
     with _launch_lock:
-        waited = 0.0
+        waited = idle = 0.0
         while free_ram_gb() < ram_floor + JOB_RAM_GB:
+            # Only the end of a job of this render surely frees RAM. With none running, the wait can last forever.
+            idle = idle + 1 if _running == 0 else 0.0
+            if idle > wait_s:
+                raise RuntimeError(f"{label}: {free_ram_gb():.1f} GB RAM free after {waited:.0f} s with no job "
+                                   f"running, and a job needs {ram_floor + JOB_RAM_GB:.1f} GB. Close other "
+                                   f"programs or lower --ram-floor")
             if waited == 0:
                 print(f"  [{label}] waiting for RAM ({free_ram_gb():.1f} GB free)", flush=True)
             time.sleep(1.0)
@@ -64,9 +79,13 @@ def run_ffmpeg(args, cwd, label, ram_floor=RAM_FLOOR_GB, nice=False):
         flags = BELOW_NORMAL_PRIORITY_CLASS if (nice and os.name == "nt") else 0
         proc = subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 creationflags=flags)
+        _count_running(1)
         # Let the job allocate its memory before the next launch measures the free RAM.
         time.sleep(0.3)
-    _, err = proc.communicate()
+    try:
+        _, err = proc.communicate()
+    finally:
+        _count_running(-1)
     if proc.returncode != 0:
         sys.stderr.write(err.decode(errors="replace")[-4000:])
         raise RuntimeError(f"ffmpeg failed for {label} (exit {proc.returncode})")
