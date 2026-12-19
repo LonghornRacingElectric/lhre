@@ -392,7 +392,17 @@ def test_cone_gaps_measure_from_the_car_footprint():
     d = {"x_m": np.arange(0, 20, 0.1), "y_m": np.zeros(200), "heading_rad": np.zeros(200)}
     gaps = metrics.cone_gaps(d, lot=lot, cones=[[10.0, 2.0], [40.0, 0.0]])
     assert gaps[0] == pytest.approx(2.0 - metrics.HALF_WIDTH_M - metrics.CONE_M)
-    assert gaps[1] == pytest.approx(40.0 - 19.9 - metrics.FRONT_M - metrics.HALF_WIDTH_M - metrics.CONE_M, abs=0.11)
+    assert gaps[1] == pytest.approx(40.0 - 19.9 - metrics.FRONT_M - metrics.CONE_M, abs=0.11)
+
+
+def test_cone_gaps_use_the_rectangle_footprint_that_the_game_uses():
+    lot = {"angle_rad": 0.0, "u0_m": 0.0, "v0_m": 0.0}
+    d = {"x_m": np.zeros(1), "y_m": np.zeros(1), "heading_rad": np.zeros(1)}
+    ahead, behind, corner, side, inside = [1.8, 0.0], [-1.6, 0.0], [1.8, 1.11], [0.0, -1.0], [0.5, 0.3]
+    gaps = metrics.cone_gaps(d, lot=lot, cones=[ahead, behind, corner, side, inside])
+    assert gaps == pytest.approx([0.15, 0.35, 0.35, 0.14, -0.15])
+    turned = dict(d, heading_rad=np.full(1, math.pi / 2))
+    assert metrics.cone_gaps(turned, lot=lot, cones=[[0.0, 1.8], [1.0, 0.0]]) == pytest.approx([0.15, 0.14])
 
 
 def test_braking_zones_merge_when_close(monkeypatch):
