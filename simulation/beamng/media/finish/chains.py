@@ -124,10 +124,10 @@ def downscale_chain(w=1920, h=1080):
             f"zscale=tin=linear:t=iec61966-2-1,format=gbrp")
 
 
-def motion_blur_chain(src_fps=100, out_fps=50, shutter=180.0, mult=4, speed=1.0):
+def motion_blur_chain(src_fps=100, out_fps=50, shutter=180.0, mult=4, speed=1.0, shutter_fps=50.0):
     hi = src_fps * mult
-    # Slow motion: the exposure is a share of a 50 fps output frame, shortened by the speed.
-    exposure = shutter / 360.0 / 50.0 * speed if speed != 1.0 else shutter / 360.0 / out_fps
+    # Slow motion: the exposure is a share of a shutter_fps output frame, shortened by the speed.
+    exposure = shutter / 360.0 / shutter_fps * speed if speed != 1.0 else shutter / 360.0 / out_fps
     n = max(1, int(round(exposure * hi)))
     mi = "" if mult == 1 else (f"minterpolate=fps={hi}:mi_mode=mci:mc_mode=aobmc:"
                                 f"me_mode=bidir:vsbmc=1,")

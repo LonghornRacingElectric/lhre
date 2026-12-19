@@ -10,7 +10,7 @@ import numpy as np
 from beamng.media.edit import footage
 from beamng.media.edit.edl import EdlError
 from beamng.media.edit.plan import XFADE, remap_grid, speed_at
-from beamng.media.finish import chains
+from beamng.media.finish import chains, luts
 
 GRADES = {
     "none": "",
@@ -293,7 +293,7 @@ def build_segment(s, i, ctx):
             mult = mult or max(1, int(round(400 / src_fps)))
             slow = min_speed < 0.99
             mbc = chains.motion_blur_chain(int(round(src_fps)), int(round(src_fps)) if slow else fps,
-                                           shutter, mult, speed=min_speed if slow else 1.0)
+                                           shutter, mult, speed=min_speed if slow else 1.0, shutter_fps=fps)
             if search:
                 mbc = mbc.replace("vsbmc=1", f"vsbmc=1:search_param={search}", 1)
             chain.append(mbc)
@@ -390,7 +390,8 @@ def build_segment(s, i, ctx):
                  + "".join("," + d for d in dips) + "[vout]")
     gtext = ";\n".join(graph) + "\n"
     sig, _ = footage.input_signature(inputs)
-    base_key = json.dumps(inputs) + gtext + str(nframes) + ctx.seg_preset + str(ctx.seg_crf)
+    lut_keys = "".join(luts.recipe_key(p, luts.SIZE) for n, p in sorted(luts.LUTS.items()) if f"{n}.cube" in gtext)
+    base_key = json.dumps(inputs) + gtext + str(nframes) + ctx.seg_preset + str(ctx.seg_crf) + lut_keys
     key = _key(base_key + sig)[:16]
     out = ctx.work / "seg" / f"{i:02d}_{s['id']}_{key}.mp4"
     gfile = ctx.work / "seg" / f"{i:02d}_{s['id']}_{key}.graph.txt"

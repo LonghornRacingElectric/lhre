@@ -293,7 +293,8 @@ The shot where the door light arrives used `spill: {t_off: 1.0, fade: 0.4}`.
 in-betweens per source frame (default: up to about 400 fps). `search` is
 `minterpolate`'s search radius in px (default 32). `mblur: none` adds no
 blur. Drafts never blur. A slow-motion shot keeps the source frame rate
-for the retime and shortens the exposure with the speed.
+for the retime and shortens the exposure with the speed. Its exposure is a
+share of a frame at the project fps, as for a 1x shot.
 
 What the final 100 fps shots of the showcase needed (checked on 2026-12-17):
 
@@ -410,13 +411,18 @@ low-resolution clouds in the render.
 Pass 1 renders each shot to an intermediate clip (x264 CRF 12, `veryfast`)
 in parallel, up to `--jobs` at a time. A clip's name has a hash of its
 ffmpeg command and of the name, size and write time of every input file
-(every frame of an image sequence). So after an edit, or after frames are
-rendered again in place, only the changed shots render again. Delete the
+(every frame of an image sequence). It also has the recipe of each grade
+LUT that the clip uses. So after an edit, after a change to a LUT recipe,
+or after frames are rendered again in place, only the changed shots render
+again. Delete the
 work folder to clear the cache. `--prune` deletes the clips that the EDL
 does not use.
 
 Before each clip starts, the engine waits until the RAM floor plus 1.5 GB
-is free (4.5 GB by default).
+is free (4.5 GB by default). On Linux, free means `MemAvailable` in
+`/proc/meminfo`, which counts the page cache that the frame reads fill.
+`MemFree` leaves it out, so a long render could wait and never start the
+next clip.
 
 Pass 2 joins the clips, adds the fades and the audio, and encodes the final
 x264 file.

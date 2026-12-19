@@ -7,10 +7,11 @@ import pytest
 import yaml
 
 from beamng import paths
-from beamng.media.edit import beats, check, cli, footage, graph, placeholders, plan, splice, wav
+from beamng.media.edit import beats, check, cli, footage, graph, placeholders, plan, render, splice, wav
 from beamng.media.edit import edl as edl_mod
 from beamng.media.edit.edl import EdlError
 from beamng.media.edit.grid import Grid
+from beamng.media.finish import luts
 
 EXAMPLE = paths.BEAMNG / "media" / "edit" / "example.yaml"
 
@@ -518,6 +519,16 @@ def test_slow_motion_blur_keeps_the_source_rate_and_shortens_the_shutter(tmp_pat
     assert "tmix=frames=2,fps=100" in first
 
 
+@pytest.mark.parametrize("fps, tmix", [(30, "tmix=frames=3,fps=100"), (50, "tmix=frames=2,fps=100"), (60, None)])
+def test_slow_motion_blur_takes_its_shutter_from_the_project_fps(fps, tmix, tmp_path):
+    # 180 deg at the project fps, shortened 0.4 times, on 400 fps in-betweens.
+    frames(tmp_path / "f", 300)
+    edl = shots_edl([{"source": {"pattern": "f/f_%05d.jpg", "fps": 100}, "dur": 1.0, "speed": 0.4,
+                      "mblur": "flow180"}], fps=fps)
+    first = segment(edl, tmp_path)[0]["graph"].split(";")[0]
+    assert (tmix in first) if tmix else ("tmix" not in first and "fps=100" in first)
+
+
 @pytest.mark.parametrize("src_fps, speed, interp", [(25, 0.4, "mci"), (100, 0.4, "none"), (25, 1.0, "none")])
 def test_auto_interpolation_runs_only_when_slow_motion_runs_out_of_frames(src_fps, speed, interp, tmp_path):
     frames(tmp_path / "f", 300)
@@ -567,6 +578,34 @@ def test_the_cache_key_changes_when_an_input_frame_changes(tmp_path):
     (tmp_path / "f" / "f_00010.jpg").write_bytes(b"longer")
     b = segment(edl, tmp_path)[0]["out"]
     assert a != b and a.parent == b.parent == tmp_path / "work" / "seg"
+
+
+def test_the_cache_key_changes_when_the_recipe_of_its_lut_changes(tmp_path, monkeypatch):
+    frames(tmp_path / "f", 200)
+    edl = shots_edl([{"source": {"pattern": "f/f_%05d.jpg", "fps": 100}, "dur": 1.0}])
+    seg, ctx, _ = segment(edl, tmp_path)
+    assert ctx.luts == {"lhr_golden"}
+    recipes = dict(luts.LUTS)
+    monkeypatch.setattr(luts, "LUTS", recipes)
+    recipes["lhr_night"] = {**recipes["lhr_night"], "test_only": 1}
+    assert segment(edl, tmp_path)[0]["out"] == seg["out"]
+    recipes["lhr_golden"] = {**recipes["lhr_golden"], "test_only": 1}
+    assert segment(edl, tmp_path)[0]["out"] != seg["out"]
+
+
+def test_mem_available_reads_proc_meminfo_in_gb(tmp_path):
+    info = tmp_path / "meminfo"
+    info.write_text("MemTotal: 65536000 kB\nMemFree: 4750000 kB\nMemAvailable: 20132659 kB\n", encoding="ascii")
+    assert render.mem_available_gb(info) == pytest.approx(20132659 / 2**20)
+    (tmp_path / "old").write_text("MemTotal: 65536000 kB\nMemFree: 4750000 kB\n", encoding="ascii")
+    assert render.mem_available_gb(tmp_path / "old") is None
+    assert render.mem_available_gb(tmp_path / "missing") is None
+
+
+def test_free_ram_on_linux_counts_the_page_cache(monkeypatch):
+    monkeypatch.setattr(render.os, "name", "posix")
+    monkeypatch.setattr(render, "mem_available_gb", lambda: 19.2)
+    assert render.free_ram_gb() == 19.2
 
 
 # Footage lookup

@@ -237,7 +237,9 @@ needed: [Motion blur](../edit/README.md#motion-blur).
 - **Slow motion.** Give the shot's speed, for example
   `motion_blur_chain(100, 100, speed=0.4)`. The exposure then shrinks with
   the speed, like a high-speed camera, and all 100 fps frames stay for the
-  retime. The exposure is a share of a 50 fps output frame.
+  retime. The exposure is a share of an output frame at `shutter_fps`
+  (default 50). The edit engine passes the project fps, so a slow shot gets
+  the same shutter angle as a 1x shot.
 - **Cost.** `minterpolate` is slow. Shot C07 (`track50`) took about 5 min
   for 2 s of 1080p output, so about 2.5 min for each output second. The
   100 fps x4 case makes the same 400 fps, so the cost is the same. A 90 s

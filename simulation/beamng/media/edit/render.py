@@ -23,12 +23,27 @@ class _MemStatus(ctypes.Structure):
                 ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
 
 
+def mem_available_gb(meminfo="/proc/meminfo"):
+    try:
+        with open(meminfo, encoding="ascii") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 2**20
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
 def free_ram_gb():
     if os.name == "nt":
         st = _MemStatus()
         st.dwLength = ctypes.sizeof(st)
         ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
         return st.ullAvailPhys / 2**30
+    # SC_AVPHYS_PAGES is MemFree on Linux. It leaves out the page cache that the frame reads fill.
+    available = mem_available_gb()
+    if available is not None:
+        return available
     try:
         return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
     except (ValueError, OSError, AttributeError):
