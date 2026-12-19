@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 import re
@@ -736,6 +737,24 @@ def test_shots_films_each_frame_on_its_step_and_checks_the_take_md5(tmp_path):
     vrt_at = next(i for i, c in enumerate(game.code) if "vrtDownsampleFactor" in c)
     assert setup_at < sun_at < vrt_at < start_at
     assert game.closed
+
+
+def test_a_pass_at_ss_1_logs_each_frame_so_a_resumed_pass_skips_it(tmp_path):
+    args, log_path = shot_args(tmp_path)
+    game = TakeGame(tmp_path / "user", Log(log_path), log_path.read_text(encoding="utf-8"))
+    shots.run_shots(args, lambda a: game, say=lambda *a: None, setup=fake_setup, clock=lambda: 0.0,
+                    sleep=lambda s: None)
+    out = tmp_path / "out"
+    for sid in ("V01", "V02"):
+        recs = [json.loads(x) for x in (out / f"{sid}.md5.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert sorted(r["i"] for r in recs) == list(range(5))
+        for r in recs:
+            assert hashlib.md5((out / sid / r["file"]).read_bytes(), usedforsecurity=False).hexdigest() == r["md5"]
+    assert not list(out.glob("*/*.part.*")) and not list(game.disk.glob("*.png"))
+    said = []
+    resumed, _ = shot_args(tmp_path, "--resume")
+    assert shots.run_shots(resumed, no_game, say=lambda *a: said.append(a)) is None
+    assert ("V01", "complete, skipped") in said and ("V02", "complete, skipped") in said
 
 
 def test_shots_stops_when_the_car_leaves_the_take_log(tmp_path):

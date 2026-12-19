@@ -192,7 +192,7 @@ are camera fields, such as `height`, go to the camera.
 | `<id>/f_%05d.jpg` | The frames. With `--ss` and `png8` or `png16` they are `.png`. `--capture both` adds `<id>_sensor/` |
 | `<id>/film.json` | The mode, the frame rate, the size, `take_t0` (the take time of frame 0), `take_in`, `take_out`, `in_frame` (the frame of `take_in`) and `config`, the settings that `--resume` compares. Each capture folder has one |
 | `<id>.frames.jsonl` | For each frame: the take time, the camera pose and FOV, and the polled car pose |
-| `<folder>.md5.jsonl` | With `--ss`: the frame, take time, file name and md5 of each frame of one capture folder (`<id>` or `<id>_sensor`). `--resume` reads it |
+| `<folder>.md5.jsonl` | The frame, take time, file name and md5 of each frame of one capture folder (`<id>` or `<id>_sensor`), at any `--ss`. `--resume` reads it |
 | `manifest.json`, `<tag>.manifest.json` | The run summary (md5 check `identical`, cone hits, pose settle counts) and, for each shot, the mode, the camera fields, the search result and the render time. `manifest.json` keeps the shots of the earlier runs into the folder, with the summary of the last run. `<tag>.manifest.json` has one run only |
 | `<tag>.csv` | The take CSV of this run, with the game's bytes |
 
