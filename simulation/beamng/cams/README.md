@@ -294,8 +294,9 @@ More:
   the free space fell by about 7 MB/s during a pass, although each render
   was deleted at once and no file grew. The space did not come back. Make
   that folder a directory junction to a folder on another drive.
-  `--min-free-gb` (default 4 GB) stops a supersampled run before a drive
-  fills. Free space and run again with `--resume`.
+  `--min-free-gb` (default 4 GB) stops a supersampled run before the
+  output drive, the game drive or the drive of that junction fills. Free
+  space and run again with `--resume`.
 
 ## Tests
 
