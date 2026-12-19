@@ -72,7 +72,7 @@ truth would prove nothing, so the error is the point.
 Speed and yaw rate come from differencing the truth pose rather than
 reading its twist, so the result does not depend on which frame a plant
 reports twist in. Wheel radius and track default from
-[`vehicle.yaml`](../lhr_vehicle/README.md). Wheel speeds follow body
+[`autonomy.yml`](../lhr_vehicle/README.md). Wheel speeds follow body
 motion exactly, so wheel slip never appears. Front speeds ignore
 steering and are approximate in tight turns; the EKF reads only the rear
 pair.

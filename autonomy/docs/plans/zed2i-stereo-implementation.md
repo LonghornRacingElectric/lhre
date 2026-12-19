@@ -54,8 +54,8 @@ All paths below are relative to `autonomy/ros2/` unless stated otherwise.
 
 | File | Responsibility |
 | --- | --- |
-| `src/lhr_vehicle/config/vehicle.yaml` | Camera mount, baseline, lens label, and simulation optics |
-| `src/lhr_vehicle/lhr_vehicle/__init__.py` | Validated camera configuration and pixel intrinsics |
+| `vehicle/autonomy.yml` (from the repo root) | Camera mount, baseline, lens label, and simulation optics |
+| `vehicle/loader/python/vehicle_loader/__init__.py` (from the repo root) | Validated camera configuration and pixel intrinsics |
 | `src/lhr_gazebo/templates/model.sdf.in` | Rig link, fixed joint, and two camera sensors |
 | `src/lhr_gazebo/scripts/generate_vehicle_model.py` | Render rig geometry and optics from vehicle configuration |
 | `src/lhr_gazebo/models/fsae_vehicle/model.sdf` | Generated result |

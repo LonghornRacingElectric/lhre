@@ -471,6 +471,66 @@ def test_an_under_edit_fills_only_where_the_canvas_has_no_ink():
     assert canvas.getpixel((30, 10)) == (0, 0, 255, 255)
 
 
+def test_a_knockout_edit_cuts_the_clear_pixels_of_the_image_out_of_the_canvas(tmp_path):
+    # An opaque red image with a clear 4 by 4 px hole in its middle.
+    img = Image.new("RGBA", (10, 10), (255, 0, 0, 255))
+    img.paste((0, 0, 0, 0), (3, 3, 7, 7))
+    img.save(tmp_path / "letters.png")
+    canvas = Image.new("RGBA", (40, 20), (255, 255, 255, 255))
+    canvas.paste((0, 0, 0, 0), (0, 0, 2, 20))
+    edit = {"op": "image", "file": "letters.png", "centre_mm": [20, 10], "knockout": True}
+    canvas = livery_art.apply_edit(canvas, edit, 1.0, art_dir=tmp_path)
+    # The hole is clear. The opaque part of the image keeps the canvas white, so its red is not used.
+    assert canvas.getpixel((20, 10))[3] == 0
+    assert canvas.getpixel((16, 6)) == (255, 255, 255, 255)
+    # Outside the image the canvas does not change, and a clear canvas pixel stays clear.
+    assert canvas.getpixel((30, 10)) == (255, 255, 255, 255)
+    assert canvas.getpixel((1, 10))[3] == 0
+    # A turned knockout cuts only its own hole, not the corners that the turn adds.
+    turned = Image.new("RGBA", (40, 40), (255, 255, 255, 255))
+    turned = livery_art.apply_edit(turned, dict(edit, centre_mm=[20, 20], angle_deg=45), 1.0, art_dir=tmp_path)
+    alpha = np.asarray(turned.getchannel("A"))
+    assert alpha[20, 20] == 0 and alpha[14, 14] == 255 and alpha[13, 20] == 255
+
+
+def test_texas_is_cut_out_of_white_vinyl_over_the_whole_rear_wing_face():
+    """Gray's review on 2026-12-17: the white behind TEXAS covers the whole front face of the rear wing element.
+    IMG_2861 and IMG_2862 show it from endplate to endplate, with TEXAS centred over 53 % of the width."""
+    spec = livery.load_spec()
+    panel = spec["panels"]["rw_texas"]
+    art = livery_art.panel_art(spec, "orion_comp", "rw_texas", livery_art.ART_DIR)
+    a = np.asarray(art)
+    x0, y0, x1, y1 = livery.canvas(panel)
+    assert a.shape[:2] == (y1 - y0, x1 - x0)
+    # The top edge of the face shows over the wing element in front of it, from front cameras lower than about
+    # 1.1 m. The car has no white there, so the canvas stays clear above 40 art px under the top of the export.
+    top = 40 - y0
+    assert (a[:top - 1, :, 3] == 0).all()
+    a = a[top + 1:]
+    clear = a[..., 3] < 128
+    # Under that line, the canvas covers every face of the panel. All of it is opaque white vinyl, except the
+    # letters and their smoothed edges.
+    letters = np.argwhere(a[..., 3] < 255)
+    (ly0, lx0), (ly1, lx1) = letters.min(0), letters.max(0)
+    outside = np.ones(clear.shape, dtype=bool)
+    outside[ly0:ly1 + 1, lx0:lx1 + 1] = False
+    assert (a[outside] == 255).all()
+    # The letters are clear, so the carbon shows through them, as on the car.
+    assert 0.1 < clear[ly0:ly1 + 1, lx0:lx1 + 1].mean() < 0.6
+    face_w = x1 - x0
+    assert 0.50 < (lx1 - lx0) / face_w < 0.56
+    # TEXAS is centred across the face, to 10 mm.
+    mm = spec["art_mm_per_px"]
+    assert abs((lx0 + lx1) / 2 - face_w / 2) * mm < 10
+    # The wing element above hides the top of the face from a front camera. A camera 0.75 m high and 6 m ahead
+    # sees the face from 90 art px under the top of the export to the bottom of the faces (481 px), so all of
+    # TEXAS is in that band.
+    top_px, bottom_px = ly0 + top + 1 + y0, ly1 + top + 1 + y0
+    assert 90 <= top_px and bottom_px <= 481
+    # The export's grey border line does not show.
+    assert not ((a[..., 3] == 255) & (a[..., :3].min(-1) < 200)).any()
+
+
 def test_the_side_panel_artwork_continues_the_nose_artwork():
     """The nose artwork's white line and lower purple band end where the side panel artwork takes over. So each
     nose panel draws the side panel artwork under its own, at the place that the side panel's anchor gives."""

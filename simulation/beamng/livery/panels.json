@@ -921,10 +921,10 @@
       ]
     },
     "rw_texas": {
-      "art": "RW_Panel_1.png",
+      "art": null,
       "size_px": [
-        1858,
-        421
+        0,
+        0
       ],
       "box": [
         [
@@ -946,7 +946,7 @@
         0.534
       ],
       "min_dot": 0.8,
-      "fit": "centre",
+      "fit": "manual",
       "anchor_m": [
         -0.3298,
         -1.8537
@@ -1378,6 +1378,36 @@
             "fill": "#cd5928",
             "angle_deg": -30.0,
             "under": true
+          }
+        ],
+        "rw_texas": [
+          {
+            "op": "rect",
+            "centre_mm": [
+              329.7,
+              99.7
+            ],
+            "size_mm": [
+              931.0,
+              171.2
+            ],
+            "fill": "#ffffff"
+          },
+          {
+            "op": "image",
+            "file": "RW_Panel_1.png",
+            "crop_px": [
+              413,
+              73,
+              1445,
+              348
+            ],
+            "centre_mm": [
+              329.8,
+              100.6
+            ],
+            "scale": 1.38,
+            "knockout": true
           }
         ]
       },

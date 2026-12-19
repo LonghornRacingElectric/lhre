@@ -65,7 +65,8 @@ The rest of lhre is MIT
   BobSim's damper curve resolver. Run `make init` in `simulation/` once.
 - Blender 5.3 only for `mesh/blend/`.
 - BeamNG.tech 0.40.6 and BeamNGpy 1.37 only for the `beamngpy` drive
-  backend. See [BeamNG.tech backend](#beamngtech-backend).
+  backend. See [BeamNG.tech backend](#beamngtech-backend). BeamNG.tech
+  also runs on Linux. See [BeamNG.tech on Linux](#beamngtech-on-linux).
 
 Read the game's `NOTE_FOR_MODDERS.md` before you mod. Do not change files
 in the game folder. Do not commit BeamNG's own files: stock parts,
@@ -302,6 +303,16 @@ Then the mod goes into `<userpath>/current/mods/unpacked/lhr_orion`.
 ground under the front axle. BeamNG uses x left, y backward and z up. So
 the generator writes BeamNG (x, y, z) = (y, -x, z).
 
+The generator also reads `vehicle/autonomy.yml`. It takes the steering
+lock and the steering rate from that file. It reads the file through the shared Python loader
+([vehicle/loader](../../vehicle/loader/README.md)), not with its own YAML
+code. So the BeamNG model and the autonomy stack get the same numbers,
+after the same checks. A change to the file's layout then needs a change
+in the loader only. The generator loads the loader from its file path, so
+the loader needs no install and no ROS. The loader also checks the
+`vehicle.yml` beside `autonomy.yml`. `--vehicle` replaces only
+`vehicle.yml`. The steering still comes from the repo's `autonomy.yml`.
+
 - **Frame.** The chassis holds the tube graph of the Orion frame, part
   26-BDY-2100-01, from `generator/data/orion_frame.json` (see
   [Frame graph](#frame-graph)). Frame nodes closer than 50 mm merge. That
@@ -374,7 +385,7 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   the car, because the light lower ball joint is at the explicit step's
   limit for damping. With the damping held, 2 and 3 times are stable.
 - **Steering.** The front tie rods are hydros. Full input gives a mean
-  road-wheel angle of 0.55 rad, the lock in the autonomy vehicle file. The
+  road-wheel angle of 0.55 rad, the lock in `vehicle/autonomy.yml`. The
   handwheel lock of 120.8 deg comes from the rack travel per turn. The
   steering ratio near centre is 4.1 to 1, as in BobSim.
 - **Steering dampers.** A real rack, column and driver's hands damp the
@@ -803,6 +814,101 @@ Checks against BeamNG.drive, with the same mod on `smallgrid` (round 7):
   69 and 73 ms. So results from BeamNG.drive depend on how fast the
   window draws. This is probably also the cause of the run-to-run spread
   of the road-wheel understeer gradient.
+
+### BeamNG.tech on Linux
+
+BeamNG.tech 0.40.6 has a Linux build in its `BinLinux/` folder. It renders
+only with Vulkan. BeamNG calls Linux support experimental, for Ubuntu
+22.04 and 24.04. We ran it on two team machines on 2026-12-12: hil
+(Ubuntu 26.04, Xeon E5-2650 v4, Quadro M4000 8 GB, 60 GB of RAM) and
+red-mesa (Ubuntu 24.04, Ryzen 7 5800HS, RTX 3060 Laptop 6 GB, 16 GB of
+RAM).
+
+To install it:
+
+1. Copy the BeamNG.tech folder to the machine. Leave out `Bin64/`,
+   `BinArm64/`, `_CommonRedist/` and the `.exe` files. The rest is 55 GB.
+2. Put your own `tech.key` in that folder, with mode 600. The licence
+   rule of the [BeamNG.tech backend](#beamngtech-backend) applies.
+3. Make the files in `<BeamNG.tech folder>/BinLinux/` executable. A copy
+   from Windows may not keep the execute bit.
+4. Install the NVIDIA driver, which has the Vulkan driver, and
+   `python3-venv`. `ldd` found no missing library on either machine.
+5. Make a venv with `beamngpy==1.37`, `numpy` and `PyYAML`.
+6. Put the mod in `<user folder>/current/mods/unpacked/lhr_orion`. The
+   Linux build also uses the `current` folder.
+
+The drive scripts do not pass `-headless` when they start the game, and a
+remote machine has no display. So start the game yourself, then run the
+drive command with `--no-launch`:
+
+```bash
+cd <BeamNG.tech folder>
+export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/nvidia_icd.json PULSE_SERVER=unix:/nonexistent
+BinLinux/BeamNG.tech.x64 -nosteam -tcom -tport 25252 -tcom-listen-ip 127.0.0.1 \
+  -headless -gfx null -userpath <user folder> &
+cd <lhre>/simulation
+python -m beamng.drive step-steer --backend beamngpy --no-launch --port 25252
+```
+
+- `-headless` opens no window and needs no display. The game then uses
+  no sound device.
+- `-gfx null` renders nothing and needs no GPU. A camera sensor needs
+  rendered frames, so leave `-gfx null` out for a camera run.
+- `VK_ICD_FILENAMES` lets the game see only the NVIDIA GPU. red-mesa also
+  has an AMD GPU in its processor.
+- `PULSE_SERVER` points the sound library at no sound server. Without it,
+  the game crashed at start on red-mesa, where a desktop session runs a
+  sound server.
+- Each instance needs its own port and user folder, as on Windows. To
+  close a game, add `--quit` to the last drive command.
+- From another PC, forward the port over SSH:
+  `ssh -N -L 25263:127.0.0.1:25252 <machine>`. Then run the drive command
+  with `--port 25263 --no-launch`. The game listens only on 127.0.0.1.
+  The backend uses only this one port.
+
+Checks with the r13 mod and the Base config on `smallgrid`:
+
+- The tests in `beamng/tests` pass on hil with Python 3.14.
+- Two runs of the 15 m/s step steer give bit-identical CSVs, with and
+  without `-gfx null`, on each machine. The same run from black-ridge
+  through an SSH tunnel to hil gives the CSV of the run on hil.
+- The CSVs of hil and red-mesa are not bit-identical. In the step steer,
+  the yaw rate differs by up to 0.0067 rad/s and ay by up to
+  0.26 m/s^2 from sample to sample. The means over the last 2 s agree
+  within 0.2%. The two machines have different processors, which may
+  cause this.
+- `replay` ran 3 windows of session 93 on hil, and
+  `python -m beamng.replay compare` read the runs.
+
+The speed of the stepped runner, as simulated time over wall time, for
+20 s of driving at 100 steps per second:
+
+| Machine | Instances at once | `-gfx null` | Rendered on the GPU |
+| --- | --- | ---: | ---: |
+| hil | 1 | 0.96 | 0.45 |
+| hil | 2 | 0.95 to 0.96 | 0.21 each |
+| hil | 3 | 0.85 to 0.96 | - |
+| hil | 4 | 0.89 to 0.96 | - |
+| red-mesa | 1 | 0.96 | 0.96 |
+| red-mesa | 2 | 0.96 | 0.52 each |
+| red-mesa | 3 | 0.96 | - |
+| red-mesa | 1 rendered and 2 `-gfx null` | 0.96 | 0.96 |
+
+- 0.96 is the limit of the stepped runner. BeamNG.tech on Windows also
+  steps at 0.96.
+- A rendered instance draws one frame in each step. hil's Quadro M4000
+  draws about 45 frames per second, so it steps at 0.45. A 640 x 360
+  window and Low quality did not change this (0.45 and 0.47). Two
+  rendered instances share the GPU, and each gets about half.
+- In real time, not stepped, one instance kept 0.99 of real time on each
+  machine, and two rendered instances on red-mesa kept 0.99 each.
+- A `-gfx null` instance uses about 1.5 GB of RAM and 0.6 to 1.2 cores. A
+  rendered instance uses 2.0 GB to 2.4 GB of RAM and about 1.4 GB of
+  VRAM.
+- The first start in a new user folder builds caches. It takes 20 s to
+  45 s longer, uses up to 9 cores for a short time and up to 3.3 GB of
+  RAM.
 
 ### Maneuver sources
 
@@ -2328,6 +2434,9 @@ python -m beamng.mesh.livery_art build [--art <artwork folder>] --mod <mod root>
 - An image edit can give `crop_px` to use one part of an export, for
   example one word.
 - An edit with `under` draws only where the canvas has no ink yet.
+- An image edit with `knockout` cuts holes in the canvas where the image
+  is clear. The colour of the image is not used. This is how cut vinyl
+  shows the carbon through its letters.
 - An edit can also draw text. Its font comes from `C:/Windows/Fonts`
   or `/usr/share/fonts`, and `--fonts` adds folders. The comp skin uses
   no text edits, so its build needs no fonts.
@@ -2343,7 +2452,7 @@ changes on the artwork. Positions and sizes are in mm on the panel.
 | Car number 150 mm tall, with at least 18 mm of background around it | Tech inspection notes, 2026-05-13 | `text_97.png`, "97" in Impact, 150 mm tall, on a white 330 by 210 mm ellipse. The gap is at least 20 mm. On the nose and both rear wing endplates |
 | Stickers on the top front of the nose | Comp photos IMG_2861 and IMG_2895. Gray's review on 2026-12-10 replaced the 250 by 200 mm patch from the tech inspection notes (rules VE.1.1 to VE.1.4) | From back to front: a white 200 by 25 mm strip at the front point of the orange star, the Santander logo, and `SAE_NOSECONE.png` on a white 200 by 126 mm box. The SAE box ends about 25 mm above the black shield |
 | School name | Comp photos IMG_2884 to IMG_2888 | `text_ut_austin.png`, "UT AUSTIN" in Impact, 55 mm tall, black on a white band, on the front wing endplates |
-| TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photo IMG_2899 | `RW_Panel_1.png` on the front face of the top rear wing element |
+| TEXAS on the rear wing | Livery changes, 2026-05-13, and comp photos IMG_2899, IMG_2861 and IMG_2862 | White vinyl covers the whole front face of the top rear wing element, from endplate to endplate. The TEXAS letters of `RW_Panel_1.png` are cut out of it with a `knockout` edit, so the carbon shows through them. The letters are 483 mm wide and 114 mm tall (1.38 times the export size) and are centred across the face. The wing element above hides the top of the face from a front camera, so the letters are centred on the band that a camera 0.75 m high and 6 m ahead sees. The white starts 14 mm under the top of the face, so the top edge does not show as a strip over that element. The dark wedge at the right end of the white in the photos is the shadow of the endplate |
 | Front wing flap logos | Comp photos IMG_2861 and IMG_2889 to IMG_2893 | `FW_Panel_1.png` (eControls) on the upper flaps. On the lower flaps, `FW_Panel_2.png` (LocusLock and rapidHARNESS) is centred under it, and `FW_Panel_3.png` is outboard |
 | "@ORION ON STRAVA" on the rear wing | Comp photo IMG_2866 | The three words of `RW_Panel_3.png`, cut apart with `crop_px`. They are 1.4 times the export size, so the capitals are 42 mm tall. The gaps are 39 mm and 49 mm. The text spans 87 % of the wing, as in the photo. The words are on one line, with their centres 103 mm under the top of the wing artwork. A photo-matched shot from the camera of IMG_2866 showed them 30 mm too low on 2026-12-10 |
 

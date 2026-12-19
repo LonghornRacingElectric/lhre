@@ -8,12 +8,17 @@ find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 
-# The state machine and the skidpad lap count: plain C++, a port of
-# mission_core.py and of skidpad_geometry's SkidpadLaps (#379).
-lhr_add_core(mission_core
-  SOURCES src/skidpad_laps.cpp src/mission_core.cpp)
-# Parity with the Python core is exact, so keep GCC from fusing a multiply
-# and an add into one FMA (aarch64 has them): Python rounds each step.
+# The mission manager and the skidpad planner use the same lap counter.
+lhr_add_core(skidpad_laps SOURCES src/skidpad_laps.cpp)
+target_compile_options(skidpad_laps PRIVATE -ffp-contract=off)
+target_include_directories(skidpad_laps PUBLIC $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
+install(FILES include/lhr_mission_manager/skidpad_laps.hpp
+  DESTINATION include/${PROJECT_NAME}/lhr_mission_manager)
+install(TARGETS skidpad_laps EXPORT ${PROJECT_NAME}Targets ARCHIVE DESTINATION lib)
+ament_export_targets(${PROJECT_NAME}Targets)
+
+lhr_add_core(mission_core SOURCES src/mission_core.cpp LINK skidpad_laps)
+# Python rounds the multiplication and addition separately.
 target_compile_options(mission_core PRIVATE -ffp-contract=off)
 
 # The ROS side, with the Python node's name, topics, QoS and parameters. The

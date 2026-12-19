@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from beamng.mesh import livery
 
@@ -100,8 +100,19 @@ def apply_edit(art, edit, mm_per_px, fonts=None, origin=(0, 0), art_dir=None):
         img = img.resize((max(1, round(img.width * edit.get("scale", 1.0))),
                           max(1, round(img.height * edit.get("scale", 1.0)))), Image.LANCZOS)
         if edit.get("angle_deg"):
-            img = img.rotate(edit["angle_deg"], expand=True, resample=Image.BICUBIC)
-        layer.paste(img, (int(round(cx - img.width / 2)), int(round(cy - img.height / 2))), img)
+            # The corners that the turn adds stay opaque for a knockout, so they cut no hole.
+            fill = (255, 255, 255, 255) if edit.get("knockout") else None
+            img = img.rotate(edit["angle_deg"], expand=True, resample=Image.BICUBIC, fillcolor=fill)
+        corner = (int(round(cx - img.width / 2)), int(round(cy - img.height / 2)))
+        if edit.get("knockout"):
+            # Cut vinyl: the clear pixels of the image cut holes in the canvas, so the carbon shows through them.
+            # The colour of the image is not used. TEXAS on the rear wing is cut out of white vinyl this way.
+            keep = Image.new("L", art.size, 255)
+            keep.paste(img.getchannel("A"), corner)
+            out = art.copy()
+            out.putalpha(ImageChops.multiply(art.getchannel("A"), keep))
+            return out
+        layer.paste(img, corner, img)
     else:
         raise ValueError(f"Unknown livery edit '{op}'.")
     if edit.get("angle_deg") and op in ("ellipse", "rect"):

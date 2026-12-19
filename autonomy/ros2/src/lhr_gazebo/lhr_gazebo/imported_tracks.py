@@ -182,13 +182,14 @@ def audit(left, right, gate_midpoints):
             'status': 'outside_envelope' if violations else 'within_envelope'}
 
 
-def build_reference(cones, spawn):
+def build_reference(cones, spawn, vehicle=None):
     """Reject an unsafe inferred route; preserve every physical cone separately."""
     left, right = [[(x, y) for x, y, kind in cones if kind == side] for side in ('blue', 'yellow')]
     pairs = reference_pairs(left, right, spawn)
     route = reference_curve(left, right, pairs)
     paired = [[side[p[k]] for p in pairs] for k, side in enumerate((left, right))]
-    course = CourseEnvelope(*paired, [], load_vehicle(), True)
+    vehicle = load_vehicle() if vehicle is None else vehicle
+    course = CourseEnvelope(*paired, [], vehicle, True)
     for a, b in edges(route):
         for i in range(max(1, math.ceil(math.dist(a, b)/.05))+1):
             fraction = i/max(1, math.ceil(math.dist(a, b)/.05))
@@ -202,12 +203,13 @@ def build_reference(cones, spawn):
             'nominal_width_m': widths[len(pairs)//2]}
 
 
-def checked_spawn(cones, reference, requested, fit=False):
+def checked_spawn(cones, reference, requested, fit=False, vehicle=None):
     """Require the canonical car to fit; optionally align at a nearby scoring vertex."""
     sides = [[(x, y) for x, y, kind in cones if kind == side] for side in ('blue', 'yellow')]
     paired = [[side[p[k]] for p in reference['pairs']] for k, side in enumerate(sides)]
     physical = [(str(i), x, y, 0., kind) for i, (x, y, kind) in enumerate(cones)]
-    course = CourseEnvelope(*paired, physical, load_vehicle(), True)
+    vehicle = load_vehicle() if vehicle is None else vehicle
+    course = CourseEnvelope(*paired, physical, vehicle, True)
     if not fit:
         outside, hits = course.pose_check(*requested, padding=.05)
         if outside or hits:
