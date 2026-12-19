@@ -58,8 +58,13 @@ with a record of what ran. For the FourPost targets, the Python and
 Modelica steps read the same file and write only under `BOBSIM_OUT`, so a
 run cannot mix two cars. CI checks only those targets.
 
-At BobSim `f2073e6`, some other targets still use paths in the checkout,
-not `BOBSIM_OUT`. `make car` cannot give an `ok` result for them yet:
+At BobSim `f2073e6`, some other targets used paths in the checkout, not
+`BOBSIM_OUT`, so `make car` could not give an `ok` result for them. The list
+below describes that pin. At the current pin, BobSim #191 sends the lap,
+envelope, vehicle review and optimization results through `BOBSIM_OUT`
+([BobSim `35e7c24`](#bobsim-35e7c24-and-boblib-7870671)). The `opt-*`
+targets still sample BobSim's own car at this pin. `car.py` keeps the checks
+below until it is updated for the new pin:
 
 - `opt-standard`, `opt-solve`, `opt-trade` and
   `reduced-suspension-correlation` read the FourPost metrics CSV from
