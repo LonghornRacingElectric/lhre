@@ -434,8 +434,14 @@ runs one replay (`headroom.sh <label> <bag> <gazebo_demo args>`);
 `CAP_KHZ` pins every CPU core at that clock for it and puts the old limits
 back afterwards. That writes the cpufreq limits with sudo, so the sweep
 needs passwordless sudo (jet-sone has it).
-The report shows a dash for scans processed when the detector provides no
-Python callback trace. The dash means the count is unavailable.
+The report reads the Python detector's callback trace or the C++ detector's
+opt-in scan log. Each C++ record gives the processed scan stamp and the
+stamp of its published cone map, if any. The report counts each scan stamp
+once within the replay window. It traces a command through the Python
+pursuit and planner callbacks, then matches the received cone map stamp
+to a unique C++ scan. Missing or ambiguous matches leave those commands
+out of the age statistics. A dash means the report has no samples for that
+metric.
 Change the power mode with `sudo nvpmodel -m 0` (MAXN) or `-m 2` (30 W) and
 a reboot, then check that `nvpmodel -q --verbose` shows `REAL_VAL` equal to
 `CONF_VAL` ([12/2 writeup](../2026-12-02-jetson-orin-benchmark/README.md#power-modes)).

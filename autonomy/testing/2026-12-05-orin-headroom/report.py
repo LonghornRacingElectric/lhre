@@ -54,6 +54,7 @@ ORDER = ['lidar_cone_detector', 'camera_lidar_fusion', 'camera_color_classifier'
 # its scan-time pose had not arrived (2 to 3 ms at the lowest pinned clock).
 IDLE_TICK_NS = 5_000_000
 NAN = float('nan')
+CPP_SCAN = re.compile(r'\bLHR_HEADROOM_SCAN scan_ns=([0-9]+) map_ns=([0-9]+)(?:\s|\x1b|$)')
 
 
 def kv(path):
@@ -157,7 +158,7 @@ def timer_key(cb, node):
                  and MAIN_TIMER.get(node, '?') in k), None)
 
 
-def age(cb, probe):
+def age(cb, probe, cpp_maps=None):
     """Scan-to-command age for every steering command in the window.
 
     Follows each command back through the chain by stamps and callback
@@ -169,6 +170,7 @@ def age(cb, probe):
     stamp minus that scan's stamp, which the player set to its send time:
     how old the newest LiDAR data behind each command is. Waiting for each
     stage's next tick is part of it, as it will be on the car.
+    C++ logs provide the scan stamp for each unambiguous cone map stamp.
     """
     planner = 'track_builder' if 'track_builder' in cb else 'skidpad_planner'
     # track_builder reads fusion's map under the gate stack; skidpad_planner
@@ -180,8 +182,9 @@ def age(cb, probe):
         pp_path = cb['pure_pursuit']['sub:/lhr/track/centerline']
         tb_tick = cb[planner][timer_key(cb, planner)]
         tb_cones = cb[planner][cone_key]
-        det_tick = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
-        det_cloud = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
+        if cpp_maps is None:
+            det_tick = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
+            det_cloud = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
     except KeyError:
         return []
     ages = []
@@ -190,11 +193,46 @@ def age(cb, probe):
         path = tick and last_before(pp_path, tick[0])
         tb = path and tick_holding(tb_tick, path[3])
         cones = tb and last_before(tb_cones, tb[0])
-        det = cones and tick_holding(det_tick, cones[3])
-        cloud = det and last_before(det_cloud, det[0])
-        if cloud and tick[4]:
-            ages.append((stamp - cloud[3]) / 1e6)
+        if not cones or not tick[4]:
+            continue
+        if cpp_maps is None:
+            det = tick_holding(det_tick, cones[3])
+            cloud = det and last_before(det_cloud, det[0])
+            scan = cloud[3] if cloud else None
+        else:
+            scan = cpp_maps.get(cones[3]) if 0 < cones[3] <= cones[0] else None
+        if scan is not None:
+            ages.append((stamp - scan) / 1e6)
     return ages
+
+
+def cpp_scans(path, t0, t1):
+    """Count C++ scans in the replay window and index maps by publication stamp."""
+    if not path.is_file():
+        return None, {}
+    scans = set()
+    maps = defaultdict(set)
+    saw_scan = False
+    with path.open(errors='replace') as log:
+        for line in log:
+            match = CPP_SCAN.search(line)
+            if not match:
+                continue
+            scan, published = map(int, match.groups())
+            if not scan:
+                continue
+            saw_scan = True
+            if t0 <= scan < t1:
+                scans.add(scan)
+            if published:
+                maps[published].add(scan)
+    unique_maps = {}
+    for stamp, sources in maps.items():
+        if len(sources) == 1:
+            scan = next(iter(sources))
+            if scan <= stamp:
+                unique_maps[stamp] = scan
+    return len(scans) if saw_scan else None, unique_maps
 
 
 def scans_processed(cb):
@@ -245,9 +283,12 @@ def run(path):
     cb = {p.stem: load_cb(p, t0, t1) for p in (path / 'cb').glob('*.csv')}
     procs = proc_window(path / 'proc.csv', t0, t1)
     nodes = node_rows(cb, t0, t1)
-    ages = age(cb, probe.get('timed', {}))
+    processed, cpp_maps = cpp_scans(path / 'launch.log', t0, t1)
+    if processed is None:
+        processed = scans_processed(cb)
+        cpp_maps = None
+    ages = age(cb, probe.get('timed', {}), cpp_maps)
     scans = player['sent'].get('/lhr/lidar/points', 0)
-    processed = scans_processed(cb)
     tg = tegra(path / 'tegrastats.log', t0, t1)
     mode = re.search(r'NV Power Mode: (\S+)', meta.get('nvpmodel', ''))
     window = (t1 - t0) / 1e9
