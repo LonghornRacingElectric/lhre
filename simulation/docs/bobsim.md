@@ -236,7 +236,7 @@ it, a nested submodule that BobSim moved stays as an untracked folder.
 tag does not change with the pin, so an old image stays in use until you
 build again.
 
-### Current autonomy pin
+### BobSim `22c5056` (autonomy, #91)
 
 PR #91 advances `fe03bab` to `22c5056` (BobSim main). BobLib remains at
 `1bd6d78`. No vehicle numbers change. The autonomy adapter now imports

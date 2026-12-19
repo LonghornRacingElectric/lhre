@@ -110,10 +110,10 @@ equation
   wheelSpinAngleFR = chassis.wheelHub_2.flange.phi;
   wheelSpinAngleRL = chassis.wheelHub_3.flange.phi;
   wheelSpinAngleRR = chassis.wheelHub_4.flange.phi;
-  springLengthFL = chassis.frontLeftSpringLength;
-  springLengthFR = chassis.frontRightSpringLength;
-  springLengthRL = chassis.rearLeftSpringLength;
-  springLengthRR = chassis.rearRightSpringLength;
+  springLengthFL = controlBus.chassisBus.frontLeftSpringLength;
+  springLengthFR = controlBus.chassisBus.frontRightSpringLength;
+  springLengthRL = controlBus.chassisBus.rearLeftSpringLength;
+  springLengthRR = controlBus.chassisBus.rearRightSpringLength;
 end OrionFMI;
 '''
 
