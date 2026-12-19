@@ -82,8 +82,9 @@ for ignored files in a `results` or `generated_results` folder of
 can read it back as this car's result. To delete them, run
 `make bobsim T=clean`. It runs in the container, so it can also
 delete the root-owned files that `make bobsim` leaves on a Linux host.
-After the run, such a file makes the run fail. The fix is in BobSim: send
-these paths through `BOBSIM_OUT`.
+After the run, such a file makes the run fail. At the current pin, BobSim
+#191 sends these paths through `BOBSIM_OUT`, so such a file means that a
+target still writes into the checkout.
 
 ```bash
 make car T=standard-eval-four-post
