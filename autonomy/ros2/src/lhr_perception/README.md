@@ -40,6 +40,49 @@ clouds without a frame or timestamp are rejected.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
 
+## Deskew
+
+A Mid-360 frame covers 100 ms. At 10 m/s the car moves 1 m in that time,
+and at 1 rad/s it turns about 6°. Without a time for each point, the
+detector registers the whole cloud with the pose at its stamp. The returns
+of one cone then spread over up to 1 m in `map`, so the cluster fails the
+`max_cluster_extent` check or moves.
+
+The detector deskews a cloud that has a `timestamp` field. That is the
+field of the real Mid-360 driver (`livox_ros_driver2` with `xfer_format`
+0): one float64 for each point, in ns, on the clock of the header stamp.
+The driver stamps the header at the first point of the frame.
+`lhr_lidar_sim` gives the field in `motion_distortion` mode, where the
+stamp is at the last point.
+
+1. The detector reads the earliest and the latest point time. It waits for
+   the `map <- base_link` pose at both times, as it waits for the pose at
+   the stamp. A driver cloud therefore waits about 100 ms more, until
+   odometry passes its last point.
+2. The height filter, the car box and the range filter work in `base_link`
+   at the time of each point. The car and the ground move with
+   `base_link`, so these filters do not change.
+3. Each point goes to `map` with the pose at its own time. Between the two
+   poses, the pose moves at a constant rate: in a straight line, and about
+   one rotation axis.
+
+A cloud without the field is processed as before. A point whose time is
+not finite is dropped. A cloud with a point time more than 1 s from its
+stamp is dropped with a warning, because its clock does not agree with its
+stamp. The C++ detector does the same steps
+([lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md)).
+
+Limits:
+
+- Two poses cannot follow a curve. On a 10 m radius at 10 m/s, the straight
+  line between the poses at the ends of a frame is up to 1.25 cm from the
+  arc at mid-frame.
+- The deskew is only as good as the odometry and TF. A pose error during
+  the frame goes into each point.
+- The gyro is not used. Odometry gives the rotation.
+- In the sim, each point has the time of its beam group (10 groups of
+  10 ms). The real driver gives a time for each point.
+
 ## Pipeline and contract
 
 Base-frame height filter (fixed band or fitted plane) → car exclusion →
@@ -246,8 +289,9 @@ clutter annotations and moving bags are still required for full validation. See 
 Each scan is registered before accumulation; duplicating one stamped scan
 cannot satisfy the point threshold. Empty scans expire old evidence. A
 backward scan timestamp clears history and the persistent map for replay
-restarts. Stacking compensates motion between scans, but does not deskew
-individual points within a scan. Accuracy depends on odometry and TF;
+restarts. Stacking compensates motion between scans. A cloud with point
+times is also deskewed within the scan (see [deskew](#deskew)). Accuracy
+depends on odometry and TF;
 the default `estimator:=truth` supplies ground truth, and `estimator:=ekf`
 registers scans with the EKF estimate instead.
 
