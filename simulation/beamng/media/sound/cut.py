@@ -297,6 +297,10 @@ def cmd_edl(args, stdout):
         if dur is None:
             stdout.write(f"skip {sid}: length in beats or bars; give --plan\n")
             continue
+        if tm.get("freeze", s.get("freeze")) is not None:
+            # The editor holds one frame for the whole shot, so no stretch of the take matches the picture.
+            stdout.write(f"skip {sid}: a freeze shot has no moving take, so it has no sound bed\n")
+            continue
         s_in = float(tm.get("in", s.get("in")) or 0.0)
         folder = source_folder(src, edl_dir)
         ps = (plan_shots.get(folder.name) if folder is not None else None) or plan_shots.get(sid)

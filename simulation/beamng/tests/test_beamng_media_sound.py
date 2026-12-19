@@ -442,6 +442,24 @@ def test_edl_takes_a_shot_source_of_another_kind_over_the_default_source(tmp_pat
     assert cut_row["poses"] == str(edl_dir / "film" / "V05.frames.jsonl") and cut_row["take_t_in"] == 1.0
 
 
+def test_edl_gives_a_freeze_shot_no_sound_bed(tmp_path):
+    import yaml
+    stems = tmp_path / "stems"
+    dsp.write_wav(stems / "game_ext.wav", dsp.stereo(tone(1000.0, 6.0, amp=0.2)))
+    edl_dir = tmp_path / "edit"
+    (edl_dir / "film" / "V05").mkdir(parents=True)
+    write_poses(edl_dir / "film" / "V05.frames.jsonl", 1.0, 200, [20.0, 10.0, 1.5], [0.0, 0.0, 0.5], 10.0)
+    edl = {"defaults": {"dur": 0.5, "source": {"film": "film/V05"}},
+           "shots": [{"id": "moving"}, {"id": "held", "freeze": 0.3}]}
+    (edl_dir / "edl.yaml").write_text(yaml.safe_dump(edl), encoding="utf-8")
+    out = io.StringIO()
+    assert cli.main(["edl", str(edl_dir / "edl.yaml"), "--stems", str(stems), "--out", str(tmp_path / "cuts")],
+                    stdout=out) == 0
+    cuts = json.loads((tmp_path / "cuts" / "cuts.json").read_text(encoding="utf-8"))["cuts"]
+    assert [c["id"] for c in cuts] == ["moving"] and "skip held: a freeze shot" in out.getvalue()
+    assert not list((tmp_path / "cuts").glob("held*"))
+
+
 def test_a_view_in_a_note_is_a_whole_word():
     assert cut.note_view("onboard, take 2.0") == "onboard"
     assert cut.note_view("trackside pass") == "trackside"

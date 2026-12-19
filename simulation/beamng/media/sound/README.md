@@ -235,6 +235,7 @@ they write a file.
 
 | Source | Take time at the cut |
 | ------ | -------------------- |
+| A shot with `freeze` | No file. The picture holds one frame, so no take time matches it. `edl` says so |
 | A frames file | `t` of frame `start_number` + `in` x `fps` of the EDL source |
 | A shot plan entry for the source folder or the shot id | `take_t0` + `in` |
 | A note with `take N` | N |
