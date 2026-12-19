@@ -180,7 +180,9 @@ compares the handwheel with the real driver's. The real traces are the
 handwheel angles that a video tracker read from the 2026-12-08 GoPro clips
 93, 99 and 100 (`final_<clip>.npz`, 20 Hz, outside the repo). Only moving,
 valid stretches count: faster than 3 m/s and at least 4 s long. That gives
-88.9 s of driving.
+88.9 s of driving. A source with no such stretch, or a log with no
+drive-phase rows, gets an `error` entry in the JSON in place of the
+statistics.
 
 | Handwheel | Final take, 100 Hz log | Final take at 20 Hz | Real driver at 20 Hz |
 | --------- | ---------------------- | ------------------- | -------------------- |

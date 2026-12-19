@@ -29,6 +29,10 @@ def stretches(ok, n_min):
 
 
 def stats(segs):
+    # The detrend fit and the reversal count need 3 samples or more.
+    segs = [x for x in segs if len(x) > 2]
+    if not segs:
+        return {"error": "no handwheel segment to score: no moving stretch, or a log with no drive-phase rows"}
     rates, flips, dur, p_hi, p_lo = [], 0, 0.0, 0.0, 0.0
     for x in segs:
         r = np.diff(x) * FS

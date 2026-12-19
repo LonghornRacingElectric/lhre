@@ -155,10 +155,20 @@ def measure_flicker(args):
     return res
 
 
+def take_replayed(summary):
+    """True when the pass drove the take again: the driver ended done and the run's take CSV has the take log's md5."""
+    return bool(summary["identical"]) and summary["status"].get("state") == "done"
+
+
 def main(argv=None, backend_factory=open_backend):
     args = parse_args(argv)
     if args.cmd == "shots":
-        shots.run_shots(args, backend_factory, say)
+        summary = shots.run_shots(args, backend_factory, say)
+        # A run that --resume skips completely has no summary. --no-finish has no md5 to check.
+        if summary is not None and not args.no_finish and not take_replayed(summary):
+            say(f"the take did not end done (state {summary['status'].get('state')}), or its md5 is not the take "
+                f"log's md5. The frames may not match the edit.")
+            return 1
     elif args.cmd == "still":
         shots.run_still(args, backend_factory, say)
     elif args.cmd == "fovtest":

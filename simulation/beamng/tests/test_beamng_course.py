@@ -80,6 +80,12 @@ def test_the_cota_course_has_what_the_gazebo_importer_reads():
     ("t.yaml", "cones_left: [[0, 1]]\n", "starting_pose_front_wing"),
     ("t.yaml", "cones_left: []\nstarting_pose_front_wing: [0, 0, 0]\n", "no cones"),
     ("t.yaml", "cones_left: [[0, 1]]\nstarting_pose_front_wing: [0, 0]\n", "x, y and yaw"),
+    ("t.yaml", "cones_left: [[0, 1]]\nstarting_pose_front_wing: 5\n", "x, y and yaw"),
+    ("t.yaml", "cones_left: [[0, 1]]\nstarting_pose_front_wing: abc\n", "x, y and yaw"),
+    ("t.yaml", "cones_left: [[0, 1]]\nstarting_pose_front_wing: [a, 0, 0]\n", "not a number"),
+    ("t.yaml", "cones_left: 5\nstarting_pose_front_wing: [0, 0, 0]\n", "not a list of points"),
+    ("t.yaml", "cones_left: [7]\nstarting_pose_front_wing: [0, 0, 0]\n", "fewer than 2 numbers"),
+    ("t.yaml", "cones_left: [[0, 1]\n", "cannot read the track"),
     ("t.txt", "", "no reader"),
 ])
 def test_bad_course_files_name_the_problem(tmp_path, name, text, message):
@@ -310,6 +316,14 @@ def test_without_an_area_the_origin_goes_where_asked():
 def test_a_bad_file_is_reported(tmp_path, capsys):
     code, _ = run([str(tmp_path / "x.txt"), "--dry-run"])
     assert code == 2 and "no reader" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("data", [b"cones_left: [[0, 1]\n", b"cones_left: [[0, 1]]\nnote: \xff\xfe\n"])
+def test_an_unreadable_fssim_track_ends_with_a_message_and_exit_code_2(data, tmp_path, capsys):
+    path = tmp_path / "t.yaml"
+    path.write_bytes(data)
+    code, _ = run([str(path), "--dry-run"])
+    assert code == 2 and "cannot read the track" in capsys.readouterr().err
 
 
 def test_place_and_measure_on_a_stepped_game():
