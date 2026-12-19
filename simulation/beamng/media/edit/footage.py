@@ -95,8 +95,8 @@ def find_film(sid, need_in, need_out, roots, notes):
         n = len(list(d.glob(f"*.{ext}")))
         fps = float(fj["fps"])
         t1 = float(fj.get("take_t1", fj.get("log_t1", t0)))
-        want = int(fj.get("frames") or int((t1 - t0) * fps))
-        if n < want - 1:
+        want = int(fj.get("frames") or int((t1 - t0) * fps + 1e-6))
+        if n < want:
             notes.append(f"{sid}: {d} has {n} of {want} frames: not complete")
             continue
         if need_in < t0 - 1e-3 or need_out > t1 + 1e-3:

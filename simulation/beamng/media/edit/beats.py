@@ -203,6 +203,8 @@ def analyze(y, bpm=None, offset=None, beats_per_bar=4, downbeat=None, min_bpm=70
     if bpm is not None and offset is not None:
         period, a = 60.0 / bpm, offset
         method = "manual"
+    elif not env.any():
+        raise BeatsError("the audio has no onsets to estimate the beat grid from: give bpm and offset")
     else:
         lag = 60 * FPS / bpm if bpm else estimate_period(env, min_bpm, max_bpm)
         phases = np.arange(0, lag, 0.25)
@@ -222,6 +224,8 @@ def analyze(y, bpm=None, offset=None, beats_per_bar=4, downbeat=None, min_bpm=70
     first = a - period * np.floor(a / period)
     beats = first + period * np.arange(int(np.floor((duration - first) / period)) + 1)
     beats = beats[beats < duration]
+    if not len(beats):
+        raise BeatsError(f"the grid has no beat inside the {duration:.2f} s of audio")
 
     hit_rate, rms = grid_residuals(pt_f, ph_f, beats)
     lag_f = period * FPS
@@ -240,6 +244,8 @@ def analyze(y, bpm=None, offset=None, beats_per_bar=4, downbeat=None, min_bpm=70
     acc = accent(low_flux) + 0.25 * accent(flux)
     db_scores = [float(acc[j::bpb].mean()) if len(acc[j::bpb]) else 0.0 for j in range(bpb)]
     db_index = downbeat % bpb if downbeat is not None else int(np.argmax(db_scores))
+    if db_index >= len(beats):
+        raise BeatsError(f"downbeat index {db_index} is past the last beat: the grid has {len(beats)} beats")
 
     tracked = dp_track(env_s, period * FPS) / FPS
     shift = float(np.median([b - tracked[np.argmin(np.abs(tracked - b))] for b in beats])) if len(tracked) else 0.0

@@ -1,4 +1,5 @@
 import ctypes
+import hashlib
 import os
 import subprocess
 import sys
@@ -6,7 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from beamng.media.edit.graph import build_audio
+from beamng.media.edit.graph import build_audio, write_graph
 
 RAM_FLOOR_GB = 3.0
 JOB_RAM_GB = 1.5
@@ -77,9 +78,13 @@ def render_segments(segs, ctx, jobs, no_cache=False, ram_floor=RAM_FLOOR_GB, nic
         if sg["out"].exists() and not no_cache:
             return sg["id"], 0.0, True
         sg["gfile"].write_text(sg["graph"], encoding="utf-8")
-        tmp = sg["out"].with_suffix(".part.mp4")
+        tmp = sg["out"].with_suffix(f".{os.getpid()}.part.mp4")
         a = sg["args"][:-1] + [str(tmp)]
-        dt = run_ffmpeg(a, ctx.work, sg["id"], ram_floor, nice)
+        try:
+            dt = run_ffmpeg(a, ctx.work, sg["id"], ram_floor, nice)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
         os.replace(tmp, sg["out"])
         return sg["id"], dt, False
 
@@ -90,8 +95,7 @@ def render_segments(segs, ctx, jobs, no_cache=False, ram_floor=RAM_FLOOR_GB, nic
 def remux_nomusic(edl, plan, ctx, video, out_path, ram_floor=RAM_FLOOR_GB, nice=False):
     out = edl.get("output") or {}
     a_in, a_lines = build_audio(edl, plan, ctx, 1, with_music=False)
-    gfile = ctx.work / "nomusic.graph.txt"
-    gfile.write_text(";\n".join(a_lines) + "\n", encoding="utf-8")
+    gfile = write_graph(ctx.work, "nomusic", ";\n".join(a_lines) + "\n")
     args = (["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + a_in +
             ["-/filter_complex", str(gfile), "-map", "0:v", "-map", "[aout]", "-c:v", "copy",
              "-c:a", "aac", "-b:a", str(out.get("audio_bitrate", "256k")), "-ar", "48000",
@@ -107,7 +111,8 @@ def review_copy(video, out_path, ctx, max_mb=28.0, height=720, ram_floor=RAM_FLO
     v_kbps = int(max_mb * 8 * 1024 / dur - a_kbps - 40)
     w = int(round(height * 16 / 9 / 2) * 2)
     vf = f"hqdn3d=3:2:4:4,scale={w}:{height}:flags=lanczos,format=yuv420p"
-    log_base = str(ctx.work / "review2pass")
+    log_key = hashlib.sha1(str(out_path).encode(), usedforsecurity=False).hexdigest()[:12]
+    log_base = str(ctx.work / f"review2pass_{log_key}")
     common = ["-vf", vf, "-c:v", "libx264", "-preset", "slow", "-b:v", f"{v_kbps}k",
               "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k",
               "-passlogfile", log_base]

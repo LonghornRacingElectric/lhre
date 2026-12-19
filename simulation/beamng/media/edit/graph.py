@@ -2,7 +2,6 @@ import hashlib
 import json
 import math
 import re
-import shutil
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +30,12 @@ SPILL_KEYS = ("t_off", "fade")
 
 def _key(text):
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()
+
+
+def write_graph(work, name, text):
+    path = Path(work) / f"{name}_{_key(text)[:16]}.graph.txt"
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def hex_color(c):
@@ -118,11 +123,7 @@ class Ctx:
         src = Path(self.path(path))
         if not src.is_file():
             raise EdlError(f"font {src} does not exist")
-        # A drive colon in fontfile breaks the filtergraph parser, so drawtext gets a path relative to the work dir.
-        dst = self.work / "fonts" / src.name
-        if not dst.exists():
-            shutil.copyfile(src, dst)
-        return f"fonts/{src.name}"
+        return self._stage_font(src.read_bytes(), src.stem, src.suffix)
 
     def _builtin_font(self):
         from PIL import ImageFont
@@ -131,7 +132,11 @@ class Ctx:
         data = getattr(f, "font_bytes", None)
         if not data:
             raise EdlError("this Pillow has no FreeType, so it has no default font: give 'font' in the EDL or --font")
-        name = "-".join(f.getname()).replace(" ", "") + ".ttf"
+        return self._stage_font(data, "-".join(f.getname()).replace(" ", ""), ".ttf")
+
+    def _stage_font(self, data, stem, suffix):
+        name = f"{stem}_{hashlib.sha1(data, usedforsecurity=False).hexdigest()[:12]}{suffix}"
+        # A drive colon in fontfile breaks the filtergraph parser, so drawtext gets a path relative to the work dir.
         dst = self.work / "fonts" / name
         if not dst.exists():
             dst.write_bytes(data)
@@ -385,7 +390,7 @@ def build_segment(s, i, ctx):
     if s.get("_dip_out"):
         dips.append(f"fade=t=out:st={(hin + shot_f - s['_dip_out']) / fps:.4f}:"
                     f"d={s['_dip_out'] / fps:.4f}")
-    graph.append(f"[{cur}]tpad=stop_mode=clone:stop_duration=5,"
+    graph.append(f"[{cur}]tpad=stop_mode=clone:stop_duration={max(5.0, seg_s + 1):g},"
                  f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
                  + "".join("," + d for d in dips) + "[vout]")
     gtext = ";\n".join(graph) + "\n"
@@ -473,8 +478,7 @@ def build_assembly(edl, plan, segs, ctx, out_path):
     a_in, a_lines = build_audio(edl, plan, ctx, len(segs), with_music=True)
     inputs += a_in
     g += a_lines
-    gfile = ctx.work / "assembly.graph.txt"
-    gfile.write_text(";\n".join(g) + "\n", encoding="utf-8")
+    gfile = write_graph(ctx.work, "assembly", ";\n".join(g) + "\n")
     crf = 23 if ctx.draft else int(out.get("crf", 18))
     preset = "ultrafast" if ctx.draft else out.get("preset", "medium")
     tune = [] if ctx.draft or not out.get("tune") else ["-tune", str(out["tune"])]

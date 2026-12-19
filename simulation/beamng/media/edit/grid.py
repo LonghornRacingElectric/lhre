@@ -25,6 +25,8 @@ class Grid:
         if downbeats is None:
             downbeats = (np.asarray(beats, float)[down_idx::bpb]).tolist()
         d = np.asarray(downbeats, float) - music_start
+        if not len(d):
+            raise EdlError("the beat grid has no downbeat")
         bars = np.asarray(bar_numbers if bar_numbers is not None else range(1, len(d) + 1), int)
         bl = period * bpb
         dpre = np.arange(d[0] - bl, lo - 1e-9, -bl)[::-1]

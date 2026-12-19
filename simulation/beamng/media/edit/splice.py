@@ -1,3 +1,4 @@
+import math
 import subprocess
 
 import numpy as np
@@ -28,6 +29,11 @@ def splice(x, sr, grid, out_bar, in_bar, xfade_ms=40.0, grid_name="grid"):
     if not 1 <= out_bar < in_bar <= len(down):
         raise SpliceError(f"need 1 <= out bar < in bar <= {len(down)} (the grid's bars), "
                           f"not out bar {out_bar} and in bar {in_bar}")
+    bars = np.asarray(grid.get("downbeat_bars") or np.arange(1, len(down) + 1), int)
+    if len(bars) != len(down):
+        raise SpliceError(f"the grid has {len(down)} downbeats but {len(bars)} downbeat_bars")
+    if not math.isfinite(xfade_ms) or xfade_ms < 0:
+        raise SpliceError(f"the crossfade must be 0 ms or more, not {xfade_ms} ms")
     t_out, t_in = float(down[out_bar - 1]), float(down[in_bar - 1])
     s_out, s_in = int(round(t_out * sr)), int(round(t_in * sr))
     half = int(round(xfade_ms / 1000 * sr / 2))
@@ -47,7 +53,6 @@ def splice(x, sr, grid, out_bar, in_bar, xfade_ms=40.0, grid_name="grid"):
     eps = 1e-6
     keep_b = [float(b) for b in beats if b < t_out - eps] + \
              [round(float(b) - shift, 5) for b in beats if b >= t_in - eps]
-    bars = np.arange(1, len(down) + 1)
     sel1, sel2 = down < t_out - eps, down >= t_in - eps
     keep_d = [float(d) for d in down[sel1]] + [round(float(d) - shift, 5) for d in down[sel2]]
     keep_bars = [int(b) for b in bars[sel1]] + [int(b) for b in bars[sel2]]

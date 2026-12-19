@@ -1,6 +1,10 @@
+import hashlib
 import io
 import json
+import os
 import re
+import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -55,6 +59,15 @@ def segment(edl, tmp_path, i=0, draft=False, **ctx_kw):
     pl = plan.build(edl, tmp_path, fps)
     ctx = graph.Ctx(edl, tmp_path, draft, fps, tmp_path / "work", **ctx_kw)
     return graph.build_segment(pl["shots"][i], i, ctx), ctx, pl
+
+
+def graph_file(args):
+    return Path(args[args.index("-/filter_complex") + 1])
+
+
+def write_output(args, *_):
+    Path(args[-1]).write_bytes(b"clip")
+    return 1.0
 
 
 # Beat grid and snapping
@@ -179,6 +192,28 @@ def test_less_than_a_second_of_audio_is_a_clear_error():
         beats.analyze(np.ones(beats.SR // 2))
 
 
+def test_silence_gives_no_estimate_but_a_manual_grid_still_works():
+    silence = np.zeros(4 * beats.SR)
+    for kw in ({}, {"bpm": 120.0}):
+        with pytest.raises(beats.BeatsError, match="no onsets"):
+            beats.analyze(silence, **kw)
+    out, _ = beats.analyze(silence, bpm=120.0, offset=0.25)
+    assert out["method"] == "manual" and out["beats"][:3] == [0.25, 0.75, 1.25] and out["confidence"] == 0.0
+
+
+def test_a_grid_with_no_beat_or_downbeat_in_the_audio_is_a_clear_error(tmp_path):
+    y = np.zeros(2 * beats.SR)
+    with pytest.raises(beats.BeatsError, match="downbeat index 3 is past the last beat: the grid has 2 beats"):
+        beats.analyze(y, bpm=60.0, offset=0.0, downbeat=3)
+    with pytest.raises(beats.BeatsError, match="no beat inside the 2.00 s"):
+        beats.analyze(y, bpm=10.0, offset=3.0)
+    assert beats.analyze(y, bpm=60.0, offset=0.0, downbeat=1)[0]["downbeats"] == [1.0]
+    (tmp_path / "g.json").write_text(json.dumps({"beats": [0.0, 1.0], "period": 1.0, "downbeats": []}),
+                                     encoding="utf-8")
+    with pytest.raises(EdlError, match="the beat grid has no downbeat"):
+        Grid.from_edl({"grid": "g.json"}, 0.0, tmp_path)
+
+
 # Placeholder audio and WAV files
 
 
@@ -262,6 +297,29 @@ def test_bad_splice_bars_are_clear_errors(out_bar, in_bar):
         splice.splice(np.zeros((16000, 2)), 1000, splice_grid(), out_bar, in_bar)
 
 
+@pytest.mark.parametrize("xfade_ms", [-10.0, -0.001, float("nan"), float("inf")])
+def test_a_negative_or_non_finite_crossfade_is_a_clear_error(xfade_ms):
+    with pytest.raises(splice.SpliceError, match="the crossfade must be 0 ms or more"):
+        splice.splice(np.zeros((16000, 2)), 1000, splice_grid(), 2, 5, xfade_ms=xfade_ms)
+
+
+def test_a_zero_crossfade_is_a_hard_splice():
+    sr = 1000
+    x = np.stack([np.arange(16 * sr) / (32 * sr)] * 2, 1)
+    y, info, _ = splice.splice(x, sr, splice_grid(), 2, 5, xfade_ms=0.0)
+    assert len(y) == len(x) - 6 * sr and info["splice"]["xfade_ms"] == 0.0
+    assert y[2 * sr - 1, 0] == x[2 * sr - 1, 0] and y[2 * sr, 0] == x[8 * sr, 0]
+
+
+def test_a_second_splice_keeps_the_song_bar_numbers():
+    x = np.zeros((16000, 2))
+    g = {**splice_grid(), "downbeat_bars": [1, 2, 8, 9, 10, 11, 12, 13]}
+    _, info, _ = splice.splice(x, 1000, g, 2, 4)
+    assert info["downbeat_bars"] == [1, 9, 10, 11, 12, 13]
+    with pytest.raises(splice.SpliceError, match="8 downbeats but 3 downbeat_bars"):
+        splice.splice(x, 1000, {**g, "downbeat_bars": [1, 2, 3]}, 2, 4)
+
+
 # EDL loading
 
 
@@ -315,6 +373,22 @@ def test_defaults_merge_into_every_shot_and_ids_default(tmp_path):
     assert edl["defaults"]["source"]["fps"] == 100
 
 
+def test_a_shot_source_of_another_kind_replaces_the_default_source(tmp_path):
+    default = {"pattern": "f/f_%05d.jpg", "fps": 100, "start_number": 3}
+    edl = shots_edl([{"dur": 1, "source": {"video": "clip.mp4"}}, {"dur": 1, "source": {"fps": 50}},
+                     {"dur": 1, "source": {"film": "V05"}}, {"dur": 1, "source": {"slate": "x"}}, {"dur": 1}],
+                    defaults={"source": default})
+    assert [s["source"] for s in plan.build(edl, tmp_path, 30)["shots"]] == [
+        {"video": "clip.mp4"}, {**default, "fps": 50}, {"film": "V05"}, {"slate": "x"}, default]
+    card = shots_edl([{"dur": 1, "source": {"slate": "x"}}], defaults={"source": {"color": "#000000"}})
+    assert plan.build(card, tmp_path, 30)["shots"][0]["source"] == {"color": "#000000", "slate": "x"}
+    frames(tmp_path / "f", 100)
+    edl = shots_edl([{"dur": 1.0, "source": {"pattern": "f/f_%05d.jpg", "fps": 100}}],
+                    defaults={"source": {"color": "#000000"}})
+    args = segment(edl, tmp_path)[0]["args"]
+    assert str(tmp_path / "f" / "f_%05d.jpg") in args and "lavfi" not in args
+
+
 def test_lengths_come_from_dur_beats_bars_or_out(tmp_path):
     edl = shots_edl([{"dur": 1.0}, {"beats": 3}, {"bars": 1}, {"in": 2.0, "out": 3.0, "speed": 0.5}],
                     beats={"bpm": 120, "snap": "none"})
@@ -350,6 +424,13 @@ def test_transitions_overlap_by_whole_even_frames(tmp_path):
     assert s[4]["_tr"]["type"] == "xfade"
 
 
+def test_a_transition_mapping_with_no_type_is_a_cut(tmp_path):
+    edl = shots_edl([{"dur": 1}, {"dur": 1, "transition": {}}, {"dur": 1, "transition": {"dur": 0.3}},
+                     {"dur": 1, "transition": {"xfade": "circleopen"}}])
+    s = plan.build(edl, tmp_path, 30)["shots"]
+    assert [(x["_tr"]["type"], x["_tr"]["frames"]) for x in s] == [("cut", 0), ("cut", 0), ("cut", 0), ("xfade", 16)]
+
+
 @pytest.mark.parametrize("shots, extra, message", [
     ([{"dur": 1}, {"dur": 1, "transition": "spin"}], {}, "shot s01: unknown transition 'spin'"),
     ([{"dur": 1}, {"dur": 1, "transition": 3}], {}, "give a type name"),
@@ -359,6 +440,8 @@ def test_transitions_overlap_by_whole_even_frames(tmp_path):
     ([{"dur": 0.2}, {"dur": 1, "transition": {"type": "fade", "dur": 1.0}}], {}, "longer than the shot"),
     ([{"dur": 1}], {"beats": {"bpm": 120, "snap": "eighth"}}, "unknown snap mode"),
     ([{"dur": 1}], {"beats": {"bpm": 0}}, "positive"),
+    ([{"in": 2.0, "out": 2.0}], {}, "shot s00: out 2 s must be after in 2 s"),
+    ([{"in": 2.0, "out": 1.0, "speed": 0.5}], {}, "shot s00: out 1 s must be after in 2 s"),
 ])
 def test_bad_plans_are_clear_errors(shots, extra, message, tmp_path):
     with pytest.raises(EdlError, match=message):
@@ -427,10 +510,26 @@ def test_a_font_from_the_edl_is_copied_next_to_the_work_dir(tmp_path):
     edl = shots_edl([{"source": {"color": "#000000"}, "dur": 1.0, "title": {"lines": [{"text": "A"}]}}],
                     font="Brand.ttf")
     seg, ctx, _ = segment(edl, tmp_path)
-    assert "fontfile=fonts/Brand.ttf:" in seg["graph"] and (ctx.work / "fonts" / "Brand.ttf").read_bytes() == b"font"
+    name = f"Brand_{hashlib.sha1(b'font', usedforsecurity=False).hexdigest()[:12]}.ttf"
+    assert f"fontfile=fonts/{name}:" in seg["graph"] and (ctx.work / "fonts" / name).read_bytes() == b"font"
     edl["shots"][0]["title"]["lines"][0]["font"] = "Missing.ttf"
     with pytest.raises(EdlError, match="Missing.ttf does not exist"):
         segment(edl, tmp_path)
+
+
+def test_two_fonts_with_one_name_stage_apart_and_change_the_clip(tmp_path):
+    for folder, data in (("a", b"font A"), ("b", b"font B"), ("c", b"font A")):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "Brand.ttf").write_bytes(data)
+    edl = shots_edl([{"source": {"color": "#000000"}, "dur": 1.0, "title": {"lines": [{"text": "A"}]}}])
+    segs = []
+    for folder in "abc":
+        edl["font"] = f"{folder}/Brand.ttf"
+        seg, ctx, _ = segment(edl, tmp_path)
+        segs.append((re.search(r"fontfile=(fonts/[^:]+):", seg["graph"]).group(1), seg["out"]))
+    (fa, a), (fb, b), (fc, c) = segs
+    assert fa != fb and a != b and (fc, c) == (fa, a)
+    assert (ctx.work / fa).read_bytes() == b"font A" and (ctx.work / fb).read_bytes() == b"font B"
 
 
 def test_dips_fade_after_the_conversion_to_yuv(tmp_path):
@@ -552,6 +651,16 @@ def test_a_short_source_holds_its_last_frame_with_a_warning(tmp_path):
     assert "last frame held" in segment(edl, tmp_path)[0]["warn"][0]
 
 
+def test_the_last_frame_holds_to_the_end_of_a_long_shot(tmp_path):
+    frames(tmp_path / "f", 100)
+    edl = shots_edl([{"source": {"pattern": "f/f_%05d.jpg", "fps": 100}, "dur": 10.0}])
+    seg = segment(edl, tmp_path)[0]
+    hold = float(re.search(r"tpad=stop_mode=clone:stop_duration=([\d.]+),scale", seg["graph"]).group(1))
+    assert hold >= seg["frames"] / 30 and "last frame held" in seg["warn"][0]
+    edl["shots"][0]["dur"] = 1.0
+    assert "tpad=stop_mode=clone:stop_duration=5,scale" in segment(edl, tmp_path)[0]["graph"]
+
+
 def test_missing_frames_are_a_clear_error(tmp_path):
     edl = shots_edl([{"source": {"pattern": "nope/f_%05d.jpg", "fps": 100}, "dur": 1.0}])
     with pytest.raises(EdlError, match="no frames match"):
@@ -608,6 +717,60 @@ def test_free_ram_on_linux_counts_the_page_cache(monkeypatch):
     assert render.free_ram_gb() == 19.2
 
 
+def color_segments(tmp_path, n=1):
+    edl = shots_edl([{"source": {"color": "#000000"}, "dur": 1.0}] * n)
+    pl = plan.build(edl, tmp_path, 30)
+    ctx = graph.Ctx(edl, tmp_path, False, 30, tmp_path / "work")
+    return [graph.build_segment(s, i, ctx) for i, s in enumerate(pl["shots"])], ctx
+
+
+def test_a_shot_clip_encodes_to_a_staging_file_of_its_own_process(tmp_path, monkeypatch):
+    segs, ctx = color_segments(tmp_path)
+    other = segs[0]["out"].with_suffix(".99999999.part.mp4")
+    other.write_bytes(b"other render")
+    staged = []
+    monkeypatch.setattr(render, "run_ffmpeg", lambda args, *a: staged.append(Path(args[-1])) or write_output(args))
+    assert list(render.render_segments(segs, ctx, 1)) == [("s00", 1.0, False)]
+    assert staged == [segs[0]["out"].with_suffix(f".{os.getpid()}.part.mp4")] and not staged[0].exists()
+    assert segs[0]["out"].read_bytes() == b"clip" and other.read_bytes() == b"other render"
+
+
+def test_a_failed_encode_removes_only_its_own_staging_file(tmp_path, monkeypatch):
+    segs, ctx = color_segments(tmp_path)
+    other = segs[0]["out"].with_suffix(".99999999.part.mp4")
+    other.write_bytes(b"other render")
+
+    def fail(args, *a):
+        write_output(args)
+        raise RuntimeError("ffmpeg failed for s00 (exit 1)")
+
+    monkeypatch.setattr(render, "run_ffmpeg", fail)
+    with pytest.raises(RuntimeError, match="ffmpeg failed for s00"):
+        list(render.render_segments(segs, ctx, 1))
+    assert [f.name for f in (ctx.work / "seg").glob("*.part.mp4")] == [other.name]
+    assert not segs[0]["out"].exists()
+
+
+def test_the_no_music_graph_and_the_review_log_are_named_per_render(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(render, "run_ffmpeg", lambda args, *a: calls.append(args) or 1.0)
+    monkeypatch.setattr(render.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(stdout="10.0\n"))
+    gfiles = []
+    for at in (0.0, 1.0):
+        edl = shots_edl([{"source": {"color": "#000000"}, "dur": 2.0}], sfx=[{"file": "b.wav", "at": at}])
+        pl, ctx, _ = plan_and_ctx(edl, tmp_path)
+        render.remux_nomusic(edl, pl, ctx, tmp_path / "v.mp4", tmp_path / f"v{at}_nomusic.mp4")
+        gfiles.append(graph_file(calls[-1]))
+    assert gfiles[0] != gfiles[1] and gfiles[0].parent == ctx.work
+    assert "adelay=0:all=1" in gfiles[0].read_text(encoding="utf-8")
+    assert "adelay=1000:all=1" in gfiles[1].read_text(encoding="utf-8")
+    calls.clear()
+    for name in ("a", "b"):
+        render.review_copy(tmp_path / "v.mp4", tmp_path / f"{name}_review720.mp4", ctx)
+    logs = [c[c.index("-passlogfile") + 1] for c in calls]
+    assert logs[0] == logs[1] != logs[2] == logs[3] and Path(logs[0]).parent == ctx.work
+
+
 # Footage lookup
 
 
@@ -639,6 +802,17 @@ def test_find_film_takes_the_first_complete_folder_that_covers_the_cut(tmp_path)
     assert "the cut needs 9.00-11.00" in notes[0]
 
 
+def test_find_film_rejects_a_folder_one_frame_short(tmp_path):
+    film(tmp_path / "a" / "V03", 199, frames=200, take_t0=10.0, take_t1=12.0)
+    film(tmp_path / "b" / "V03", 200, frames=200, take_t0=10.0, take_t1=12.0)
+    film(tmp_path / "c" / "V03", 19, take_t0=0.1, take_t1=0.3)
+    notes = []
+    assert footage.find_film("V03", 10.5, 11.5, [tmp_path / "a", tmp_path / "b"], notes)[0] == tmp_path / "b" / "V03"
+    assert notes == [f"V03: {tmp_path / 'a' / 'V03'} has 199 of 200 frames: not complete"]
+    assert footage.find_film("V03", 0.1, 0.3, [tmp_path / "c"], notes)[0] is None
+    assert notes[-1] == f"V03: {tmp_path / 'c' / 'V03'} has 19 of 20 frames: not complete"
+
+
 # Assembly and audio
 
 
@@ -657,7 +831,7 @@ def test_the_assembly_starts_each_crossfade_just_before_its_frame(tmp_path):
                     output={"fps": 30, "fade_in": 0.5, "fade_out": 1.0})
     pl, ctx, segs = plan_and_ctx(edl, tmp_path)
     args = graph.build_assembly(edl, pl, segs, ctx, tmp_path / "x.mp4")
-    g = (ctx.work / "assembly.graph.txt").read_text(encoding="utf-8")
+    g = graph_file(args).read_text(encoding="utf-8")
     assert "xfade=transition=fade:duration=0.533333:offset=1.733233[c1]" in g
     assert "xfade=transition=slideup:duration=0.266667:offset=3.866567" in g
     assert g.count("dblur=angle=90") == 3 and "radius=60.0" in g and "radius=24.0" in g
@@ -665,6 +839,17 @@ def test_the_assembly_starts_each_crossfade_just_before_its_frame(tmp_path):
     assert "fade=t=in:st=0:d=0.5000,fade=t=out:st=7.0000:d=1.0000,format=yuv420p[vout]" in g
     assert_wired(g, outputs=("vout", "aout"))
     assert args[args.index("-frames:v") + 1] == "240" and "anullsrc" in g
+
+
+def test_two_renders_in_one_work_dir_get_their_own_assembly_graph(tmp_path):
+    shots = [{"source": {"color": "#000000"}, "dur": 2.0}, {"source": {"color": "#FFFFFF"}, "dur": 2.0}]
+    files = []
+    for tr in ("cut", "fade", "cut"):
+        edl = shots_edl([shots[0], {**shots[1], "transition": tr}])
+        pl, ctx, segs = plan_and_ctx(edl, tmp_path)
+        files.append(graph_file(graph.build_assembly(edl, pl, segs, ctx, tmp_path / "x.mp4")))
+    assert files[0] != files[1] and files[0] == files[2] and files[0].parent == tmp_path / "work"
+    assert "xfade" not in files[0].read_text(encoding="utf-8") and "xfade" in files[1].read_text(encoding="utf-8")
 
 
 def test_a_bad_whip_direction_is_a_clear_error(tmp_path):
@@ -726,6 +911,53 @@ def test_cut_rows_find_a_hard_cut_and_the_centre_of_a_dip(tmp_path):
     assert check.cut_rows(pl, diff, luma)[0]["detected"].startswith("weak")
 
 
+def test_cut_rows_report_cuts_past_the_end_of_the_render_as_unavailable(tmp_path):
+    edl = shots_edl([{"source": {"color": "#000000"}, "dur": 1.0}, {"source": {"color": "#000000"}, "dur": 1.0},
+                     {"source": {"color": "#000000"}, "dur": 1.0, "transition": {"type": "dip", "dur": 0.2}},
+                     {"source": {"color": "#000000"}, "dur": 1.0, "transition": "fade"}], beats={"bpm": 120})
+    pl = plan.build(edl, tmp_path, 30)
+    diff, luma = np.full(45, 1.0), np.full(45, 100.0)
+    diff[31] = 9.0
+    rows = check.cut_rows(pl, diff, luma)
+    assert [r["detected"] for r in rows] == ["1.033", "unavailable", "(blend)"] and rows[1]["d_frames"] == ""
+    assert [r["detected"] for r in check.cut_rows(pl, diff[:30], luma[:30])] == ["unavailable"] * 2 + ["(blend)"]
+
+
+def test_the_contact_sheet_shows_both_pairs_of_two_adjacent_cuts(tmp_path, monkeypatch):
+    from PIL import Image
+
+    pl = plan.build(shots_edl([{"dur": 1 / 30}, {"dur": 1 / 30}, {"dur": 1.0}]), tmp_path, 30)
+    assert pl["cuts"] == [0, 1, 2, 32]
+    colours = {0: (255, 0, 0), 1: (0, 255, 0), 2: (0, 0, 255)}
+    n_frames = [32]
+
+    def extract(cmd, **kw):
+        picked = sorted({int(n) for n in re.findall(r"eq\(n\\,(\d+)\)", cmd[cmd.index("-vf") + 1])})
+        for j, n in enumerate((n for n in picked if n < n_frames[0]), 1):
+            Image.new("RGB", (480, 270), colours[n]).save(cmd[-1].replace("%03d", f"{j:03d}"))
+
+    def no_beats(path):
+        raise beats.BeatsError("the audio has no onsets")
+
+    monkeypatch.setattr(check.subprocess, "run", extract)
+    monkeypatch.setattr(check.beats, "analyze_file", no_beats)
+    monkeypatch.setattr(check, "detect_cuts", lambda v: (np.ones(32), np.full(32, 100.0)))
+
+    def tiles():
+        out = io.StringIO()
+        check.check(pl, tmp_path / "x.mp4", tmp_path / "check", out)
+        with Image.open(tmp_path / "check" / "x_cuts.jpg") as sheet:
+            assert sheet.size == (4 * 384, 216 + 22)
+            px = [sheet.convert("RGB").getpixel((x * 384 + 192, 22 + 108)) for x in range(4)]
+        return out.getvalue(), [int(np.argmax(p)) if max(p) > 128 else None for p in px]
+
+    text, got = tiles()
+    assert got == [0, 1, 1, 2] and "beat estimation on the output failed: the audio has no onsets" in text
+    assert not (tmp_path / "check" / "_frames").exists()
+    n_frames[0] = 2
+    assert tiles()[1] == [0, 1, 1, None]
+
+
 def test_flicker_stats_measure_the_odd_even_sky_alternation():
     sky = np.full((40, 10, 20), 150.0)
     flat = check.flicker_stats(sky)
@@ -737,6 +969,29 @@ def test_flicker_stats_measure_the_odd_even_sky_alternation():
     cloudy = flick.copy()
     cloudy[10:20] = 50.0
     assert check.flicker_stats(cloudy)["odd_even"] == pytest.approx(4.0)
+
+
+def test_flicker_stats_keep_the_frame_parity_across_a_one_frame_gap():
+    gap = np.full((40, 10, 20), 150.0) + 2.0 * ((-1.0) ** np.arange(40))[:, None, None]
+    gap[20] = 50.0
+    assert check.flicker_stats(gap)["odd_even"] == pytest.approx(4.0)
+
+
+def test_unmeasured_sky_values_are_null_and_print_as_unavailable(tmp_path, monkeypatch):
+    dark = check.flicker_stats(np.full((20, 10, 20), 50.0))
+    assert dark == {"frames": 16, "sky_px": 0.0, "sky_y": None, "odd_even": None, "median_abs_e": None}
+    assert check.flicker_stats(np.full((4, 10, 20), 150.0))["sky_px"] is None
+    (tmp_path / "v.plan.json").write_text(json.dumps({"shots": [{"id": "a", "start_frame": 0, "end_frame": 20}]}),
+                                          encoding="utf-8")
+    raw = np.full((20, 15, 20), 50, np.uint8).tobytes()
+    monkeypatch.setattr(check.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(stdout=raw))
+    out = io.StringIO()
+    assert cli.main(["sky", str(tmp_path / "v.mp4"), "--shots", "a", "--width", "20", "--height", "100"],
+                    stdout=out) == 0
+    text = (tmp_path / "check" / "v_sky.json").read_text(encoding="utf-8")
+    assert "NaN" not in text and json.loads(text)["a"]["odd_even"] is None
+    assert ("a: sky Y unavailable (0% of the band)  odd/even unavailable  median |e| unavailable  (16 frames)"
+            in out.getvalue())
 
 
 # CLI and the example EDL
@@ -759,8 +1014,8 @@ def test_the_example_edl_builds_every_graph(tmp_path):
     segs = [graph.build_segment(s, i, ctx) for i, s in enumerate(pl["shots"])]
     for sg in segs:
         assert_wired(sg["graph"], outputs=("vout",))
-    graph.build_assembly(edl, pl, segs, ctx, tmp_path / "ex.mp4")
-    assert_wired((ctx.work / "assembly.graph.txt").read_text(encoding="utf-8"), outputs=("vout", "aout"))
+    args = graph.build_assembly(edl, pl, segs, ctx, tmp_path / "ex.mp4")
+    assert_wired(graph_file(args).read_text(encoding="utf-8"), outputs=("vout", "aout"))
     assert ctx.luts == {"lhr_golden"}
     assert str(paths.SIMULATION / "out" / "beamng" / "media" / "placeholder" / "buzzer.wav") in [
         str(type(path)(a).resolve()) for a in graph.build_audio(edl, pl, ctx, 0)[0] if a != "-i"]
@@ -785,6 +1040,23 @@ def test_a_bad_effect_stops_the_render_before_any_clip_renders(tmp_path, capsys,
     assert cli.main(["render", str(p), "-o", str(tmp_path / "x.mp4")], stdout=io.StringIO()) == 2
     assert "shot 'zz' is not in the EDL" in capsys.readouterr().err
     assert not list((tmp_path / "w" / "seg").iterdir())
+
+
+def test_prune_keeps_the_graph_and_staging_files_of_other_renders(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.render, "run_ffmpeg", write_output)
+    p = tmp_path / "e.yaml"
+    p.write_text(yaml.safe_dump({"work_dir": "w", "grade": "title",
+                                 "shots": [{"source": {"color": "#000000"}, "dur": 1}]}), encoding="utf-8")
+    seg = tmp_path / "w" / "seg"
+    seg.mkdir(parents=True)
+    stale = ["01_old_0123.mp4", "01_old_4567.graph.txt", "01_old_89ab.4242.part.mp4"]
+    for name in stale:
+        (seg / name).write_bytes(b"x")
+    out = io.StringIO()
+    assert cli.main(["render", str(p), "-o", str(tmp_path / "x.mp4"), "--prune"], stdout=out) == 0
+    left = {f.name for f in seg.iterdir()}
+    assert stale[0] not in left and set(stale[1:]) <= left and "pruned 1 stale cache files" in out.getvalue()
+    assert {f.suffix for f in seg.glob("00_s00_*")} == {".mp4", ".txt"}
 
 
 @pytest.mark.parametrize("argv, message", [

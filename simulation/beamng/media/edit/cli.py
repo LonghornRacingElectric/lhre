@@ -21,6 +21,10 @@ def _ids(v):
     return [s for s in v.split(",") if s]
 
 
+def _num(v, spec):
+    return "unavailable" if v is None else format(v, spec)
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser(prog=PROG, description="Edit a video from an edit decision list (EDL), and make "
                                                        "and check the beat grid and the audio that it uses.")
@@ -136,8 +140,9 @@ def _render(args, out):
         out.write(f"review copy: {rv} ({rv.stat().st_size / 2**20:.1f} MB, {dt:.1f} s)\n")
     if args.prune:
         keep = {sg["out"].name for sg in segs} | {sg["gfile"].name for sg in segs}
-        # A .part clip belongs to a render that may still run in another process.
-        gone = [f for f in (ctx.work / "seg").iterdir() if f.name not in keep and not f.name.endswith(".part.mp4")]
+        # A .part clip or a graph file belongs to a render that may still run in another process.
+        gone = [f for f in (ctx.work / "seg").iterdir()
+                if f.name not in keep and not f.name.endswith((".part.mp4", ".graph.txt"))]
         for f in gone:
             try:
                 f.unlink()
@@ -191,8 +196,9 @@ def _sky(args, out):
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(res, indent=1), encoding="utf-8")
     for sid, v in res.items():
-        out.write(f"{sid}: sky Y {v['sky_y']:6.1f} ({v['sky_px']:.0%} of the band)  odd/even {v['odd_even']:.2f}  "
-                  f"median |e| {v['median_abs_e']:.2f}  ({v['frames']} frames)\n")
+        out.write(f"{sid}: sky Y {_num(v['sky_y'], '6.1f')} ({_num(v['sky_px'], '.0%')} of the band)  "
+                  f"odd/even {_num(v['odd_even'], '.2f')}  median |e| {_num(v['median_abs_e'], '.2f')}  "
+                  f"({v['frames']} frames)\n")
     out.write(f"wrote {dest}\n")
     return 0
 

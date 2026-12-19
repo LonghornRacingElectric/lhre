@@ -71,7 +71,7 @@ about 15 s on a desktop PC.
 | `--no-cache` | Render every shot clip again |
 | `--nomusic` | Also write `<out>_nomusic.mp4`: the same video with the effects only |
 | `--review` | Also write `<out>_review720.mp4`: grain removed, 720p, two-pass below 30 MB |
-| `--prune` | Delete the cached shot clips that this EDL does not use. `.part.mp4` clips stay, because another render may still write them |
+| `--prune` | Delete the cached shot clips that this EDL does not use. `.part.mp4` clips and `.graph.txt` files stay, because another render may still use them. Do not prune while another EDL renders in the same work folder, because its finished clips go too |
 | `--ram-floor GB` | RAM to keep free before a clip starts (default 3 GB) |
 | `--nice` | Run ffmpeg below normal priority. Windows only |
 | `-o FILE` | Override `output.file` |
@@ -109,7 +109,8 @@ source out point.
 - Crossfades and whips are centred on the edit point. Each clip gets
   handles of half the transition before and after, so the shot needs
   source footage there. If the source runs out, the engine holds the first
-  or last frame and prints a warning.
+  or last frame and prints a warning. The hold of the last frame lasts to
+  the end of the clip.
 - A transition length becomes an even number of frames, at least 2.
   Python rounds half to even, so a 0.5 s fade at 50 fps is 24 frames.
 - A dip to black does not overlap. The old shot fades to black before the
@@ -223,6 +224,13 @@ shots:
 Line `y` is the offset of the text centre from the frame centre. Line `x`
 is `center` or a left edge in pixels.
 
+`defaults` merges into each shot, key by key. A shot `source` of another
+kind replaces the default `source`. The kinds are an image sequence
+(`pattern`), a film folder (`film`), a video (`video`) and a card (`color`
+or `slate`). A shot `source` with no kind key, for example `{fps: 50}`,
+changes only its own keys. A slate is a card, so it takes its background
+from a default `color`.
+
 The engine checks the EDL before it renders anything. A bad key gives an
 error that names the shot, for example
 `render: shot s01: unknown transition 'spin'`, and the command exits 2.
@@ -232,7 +240,10 @@ error that names the shot, for example
 A title line uses its own `font`, else the title's `font`, else
 `--font`, else the EDL's `font`, else Pillow's built-in font (Aileron
 Regular). Slates use the slate's `font` and the same defaults. The engine
-copies each font into `<work_dir>/fonts/`. Do not commit fonts. The
+copies each font into `<work_dir>/fonts/`, with a hash of the font file in
+its name. So a changed font with the same name renders its clips again,
+and two fonts with the same name do not overwrite each other. Do not
+commit fonts. The
 showcase used the LHR brand fonts, Montserrat SemiBold for headings and
 Urbanist for the body. Both are SIL Open Font License fonts from
 [Google Fonts](https://fonts.google.com/specimen/Montserrat) and
@@ -285,6 +296,9 @@ The shot where the door light arrives used `spill: {t_off: 1.0, fade: 0.4}`.
 | `whip` | 0.3 s | Slide (`dir: left`, `right`, `up` or `down`) with a directional blur that peaks mid-way (`blur: 60` px) |
 | `white` | 0.4 s | Flash through white (`xfade=fadewhite`) |
 | `{xfade: name}` | 0.5 s | Any other `xfade` transition |
+
+A transition mapping with no `type` and no `xfade`, for example `{}`, is a
+cut.
 
 ### Motion blur
 
@@ -364,6 +378,11 @@ A dynamic-programming tracker (Ellis 2007) also runs. Its beats go in
 finds the phase. On the placeholder music at 128 bpm, every estimated beat
 is within 1 ms of the true beat.
 
+Silent audio has no onsets, so `beats` stops with an error unless you give
+`--bpm` and `--offset`. `beats` also stops, and writes no JSON, when no
+beat of the grid is inside the audio or when the downbeat is past the last
+beat.
+
 A fast track (174 bpm, for example) can give half the tempo, because
 both levels fit. Narrow `--min-bpm` and `--max-bpm`, and check the
 `--plot`. If bar 1 is wrong, give `--downbeat N` (an index in `beats`).
@@ -371,11 +390,14 @@ both levels fit. Narrow `--min-bpm` and `--max-bpm`, and check the
 `splice` plays the song from 0 to the downbeat of `--out-bar`, then from
 the downbeat of `--in-bar` to the end. The join is an equal-power
 crossfade (40 ms by default) centred on the two downbeats, so the in-bar
-downbeat lands where the out-bar downbeat was. It writes a 24-bit WAV, a
+downbeat lands where the out-bar downbeat was. `--xfade-ms 0` gives a hard
+splice. A negative crossfade is an error. It writes a 24-bit WAV, a
 grid JSON and a check plot. A decoded AAC master can peak above 0 dBFS,
 so the WAV is scaled to -1 dBFS when it does. The spliced grid keeps
 `downbeat_bars`, the song bar number of each downbeat, so the EDL can name
-bars in song terms (`sfx: {bar: 89}`).
+bars in song terms (`sfx: {bar: 89}`). A second splice keeps the song bar
+numbers of the first. `--out-bar` and `--in-bar` still count the downbeats
+of the input grid from 1.
 
 `placeholders` writes `music_120bpm.wav` (40 s, exactly 120 bpm, first
 beat and bar 1 at 0.370 s, so a beat finder must find the phase),
@@ -391,20 +413,25 @@ beat and bar 1 at 0.370 s, so a beat finder must find the phase),
 - The cut that it finds in the rendered video. For a hard cut, it finds
   the frame difference spike within 3 frames of the plan (`x5` is five
   times the local motion). Below 2.5 times it says `weak`. For a dip, it
-  finds the centre of the darkest frames.
+  finds the centre of the darkest frames. A cut past the end of the
+  render, for example in a partial render, shows `unavailable`.
 - The nearest beat that `beats` finds in the render's own audio. This
-  checks the music sync from end to end.
+  checks the music sync from end to end. If `beats` finds no grid, for
+  example in a silent render, the table has no audio beats.
 
 It also writes `check/<name>_cuts.jpg` next to the render: the last frame
-before and the first frame after each cut.
+before and the first frame after each cut. Two adjacent cuts share the
+frame between them.
 
 `sky` measures a sky flicker. Per frame, it takes the mean luma (Y, 8-bit)
 of the bright pixels (Y > 110, sky and cloud, not trees) in the top 15% of
 the frame. `odd_even` is the alternating part of the frame-to-frame jump,
 which motion averages out of. `median_abs_e`, the median absolute second
-difference, includes motion. It skips 2 frames at each end of a shot. The
-showcase target was about 2 levels or less. Its flicker came from
-low-resolution clouds in the render.
+difference, includes motion. It skips 2 frames at each end of a shot. A
+frame with too little bright sky has no value, and the alternation keeps
+the frame order across it. A value that `sky` cannot measure is `null` in
+the JSON and `unavailable` on the console. The showcase target was about 2
+levels or less. Its flicker came from low-resolution clouds in the render.
 
 ## Caching
 
@@ -417,6 +444,12 @@ or after frames are rendered again in place, only the changed shots render
 again. Delete the
 work folder to clear the cache. `--prune` deletes the clips that the EDL
 does not use.
+
+Two renders can share a work folder. Each clip encodes to its own
+`<clip>.<process id>.part.mp4`, and the engine renames it when ffmpeg
+succeeds. A failed encode deletes its own part file only. The assembly
+and no-music graph files have a hash of their text in the name. The log
+of the two-pass review copy has a hash of the output path in its name.
 
 Before each clip starts, the engine waits until the RAM floor plus 1.5 GB
 is free (4.5 GB by default). On Linux, free means `MemAvailable` in
@@ -439,9 +472,10 @@ The tests cover the beat grid and the snap rules, the beat estimate on
 synthetic music and a click track, the splice, EDL errors, the timeline
 arithmetic, the shot and assembly graphs, the audio mix, the film folder
 lookup and the check arithmetic. They plan and build every graph of
-`example.yaml`. They make their audio with numpy and do not run ffmpeg. So
-the ffmpeg calls, the render pass and the check's contact sheet have no
-test.
+`example.yaml`. They make their audio with numpy and do not run ffmpeg.
+Fakes take the place of ffmpeg in the tests of the render file names,
+`--prune`, the contact sheet and `sky`. So the ffmpeg commands themselves
+have no test.
 
 ## Gotchas
 

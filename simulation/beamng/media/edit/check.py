@@ -28,7 +28,9 @@ def cut_rows(plan, diff, luma, out_grid=None):
         _, d = grid.nearest(e) if grid else (0, float("nan"))
         det, ddf = "", ""
         e0 = s["_e0"]
-        if typ == "cut":
+        if typ in ("cut", "dip") and e0 >= len(diff):
+            det = "unavailable"
+        elif typ == "cut":
             # The largest frame difference within 3 frames of the plan, against the local motion (+-10 frames).
             lo = max(1, e0 - 3)
             k = lo + int(np.argmax(diff[lo:e0 + 4]))
@@ -82,12 +84,10 @@ def check(plan, out_path, check_dir, stdout):
                      f"{r['grid_beat']:9.3f} {r['d_ms']:+6.0f} {r['detected']:>11} {r['d_frames']:>10} "
                      f"{r['audio_beat']:>10} {r['audio_d_ms']:>6}\n")
 
-    want = []
-    for s in shots[1:]:
-        e = s["_e0"]
-        want += [max(0, e - 1), e]
-    if not want:
+    pairs = [(max(0, s["_e0"] - 1), s["_e0"]) for s in shots[1:]]
+    if not pairs:
         return
+    want = sorted({n for p in pairs for n in p})
     sel = "+".join(f"eq(n\\,{n})" for n in want)
     tmp = check_dir / "_frames"
     if tmp.exists():
@@ -96,23 +96,22 @@ def check(plan, out_path, check_dir, stdout):
     subprocess.run(["ffmpeg", "-v", "error", "-i", str(out_path), "-vf",
                     f"select='{sel}',scale=480:270", "-fps_mode", "passthrough",
                     str(tmp / "c_%03d.jpg")], check=True)
-    files = sorted(tmp.glob("c_*.jpg"))
+    files = dict(zip(want, sorted(tmp.glob("c_*.jpg"), key=lambda p: int(p.stem[2:])), strict=False))
     tw, th, pad = 384, 216, 22
-    ncut = len(files) // 2
-    rows_n = (ncut + 1) // 2
+    rows_n = (len(pairs) + 1) // 2
     sheet = Image.new("RGB", (4 * tw, rows_n * (th + pad)), (20, 20, 20))
     dr = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(13)
-    for j, f in enumerate(files[:ncut * 2]):
-        cut, side = divmod(j, 2)
+    for cut, (s, pair) in enumerate(zip(shots[1:], pairs, strict=True)):
         r, c = divmod(cut, 2)
-        x0, y0 = (2 * c + side) * tw, r * (th + pad)
-        sheet.paste(Image.open(f).resize((tw, th)), (x0, y0 + pad))
-        s = shots[cut + 1]
-        n = want[j]
-        lab = (f"{'before' if side == 0 else 'after'} {cut + 1} {s['_tr']['type']}->{s['id']} "
-               f"f{n} {n / fps:.2f}s")
-        dr.text((x0 + 4, y0 + 3), lab, fill=(255, 200, 120), font=font)
+        for side, n in enumerate(pair):
+            x0, y0 = (2 * c + side) * tw, r * (th + pad)
+            if n in files:
+                with Image.open(files[n]) as im:
+                    sheet.paste(im.resize((tw, th)), (x0, y0 + pad))
+            lab = (f"{'before' if side == 0 else 'after'} {cut + 1} {s['_tr']['type']}->{s['id']} "
+                   f"f{n} {n / fps:.2f}s" + ("" if n in files else " not in the render"))
+            dr.text((x0 + 4, y0 + 3), lab, fill=(255, 200, 120), font=font)
     sheet_path = check_dir / f"{out_path.stem}_cuts.jpg"
     sheet.save(sheet_path, quality=88)
     shutil.rmtree(tmp)
@@ -124,11 +123,14 @@ def flicker_stats(frames, sky_y=SKY_Y, min_sky=0.05):
     m = f > sky_y
     y = np.array([fr[mk].mean() if mk.mean() > min_sky else np.nan for fr, mk in zip(f, m, strict=True)])
     e = y[1:-1] - 0.5 * (y[:-2] + y[2:])
-    e = e[np.isfinite(e)]
     sign = (-1.0) ** np.arange(len(e))
-    return {"frames": int(len(y)), "sky_px": round(float(m.mean()), 2), "sky_y": round(float(np.nanmean(y)), 1),
-            "odd_even": round(float(abs((sign * e).mean())), 2),
-            "median_abs_e": round(float(np.median(np.abs(e))), 2)}
+    ok = np.isfinite(e)
+    e, sign = e[ok], sign[ok]
+    lit = np.isfinite(y).any()
+    return {"frames": int(len(y)), "sky_px": round(float(m.mean()), 2) if m.size else None,
+            "sky_y": round(float(np.nanmean(y)), 1) if lit else None,
+            "odd_even": round(float(abs((sign * e).mean())), 2) if len(e) else None,
+            "median_abs_e": round(float(np.median(np.abs(e))), 2) if len(e) else None}
 
 
 def sky_flicker(mp4, plan_json, ids, width=1920, height=1080):

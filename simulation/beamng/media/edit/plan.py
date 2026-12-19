@@ -1,3 +1,4 @@
+import copy
 import json
 
 import numpy as np
@@ -8,6 +9,8 @@ from beamng.media.edit.grid import Grid
 XFADE = {"fade": "fade", "crossfade": "fade", "dip": "fadeblack", "white": "fadewhite"}
 DEFAULT_TDUR = {"fade": 0.5, "crossfade": 0.5, "dip": 0.5, "white": 0.4, "whip": 0.3}
 MIN_SHOT_S = 0.25
+# Ordered by their priority in build_segment. A slate takes its background from color, so both are cards.
+SOURCE_KINDS = {"slate": "card", "color": "card", "film": "film", "pattern": "pattern", "video": "video"}
 
 
 def parse_speed(spec):
@@ -68,13 +71,24 @@ def parse_transition(t):
     if not isinstance(t, dict):
         raise EdlError(f"transition {t!r}: give a type name or a mapping")
     t = dict(t)
-    if "xfade" in t:
-        t.setdefault("type", "xfade")
-    typ = t.get("type", "cut")
+    t.setdefault("type", "xfade" if "xfade" in t else "cut")
+    typ = t["type"]
     if typ != "cut" and typ not in XFADE and typ != "whip" and "xfade" not in t:
         raise EdlError(f"unknown transition {typ!r}: use cut, fade, dip, whip, white or {{xfade: <name>}}")
     t.setdefault("dur", DEFAULT_TDUR.get(typ, 0.5))
     return t
+
+
+def source_kind(src):
+    return next((SOURCE_KINDS[k] for k in SOURCE_KINDS if k in src), None)
+
+
+def merge_defaults(defaults, shot):
+    s = deep_merge(defaults, shot)
+    base, own = defaults.get("source"), shot.get("source")
+    if isinstance(base, dict) and isinstance(own, dict) and source_kind(own) not in (None, source_kind(base)):
+        s["source"] = copy.deepcopy(own)
+    return s
 
 
 def build(edl, edl_dir, fps):
@@ -86,7 +100,7 @@ def build(edl, edl_dir, fps):
     snap_end = bcfg.get("snap_end", default_snap) if grid else "none"
 
     defaults = edl.get("defaults") or {}
-    shots = [deep_merge(defaults, s) for s in edl["shots"]]
+    shots = [merge_defaults(defaults, s) for s in edl["shots"]]
     n = len(shots)
     for i, s in enumerate(shots):
         s.setdefault("id", f"s{i:02d}")
@@ -117,7 +131,10 @@ def build(edl, edl_dir, fps):
         elif "dur" in s:
             want = float(s["dur"])
         elif "out" in s:
-            want = dur_for_out(s["_kf"], float(s["out"]) - float(s.get("in", 0.0)))
+            src_in, src_out = float(s.get("in", 0.0)), float(s["out"])
+            if src_out <= src_in:
+                raise EdlError(f"shot {s['id']}: out {src_out:g} s must be after in {src_in:g} s")
+            want = dur_for_out(s["_kf"], src_out - src_in)
         else:
             raise EdlError(f"shot {s['id']}: give dur, beats, bars or out")
         if want <= 0:
