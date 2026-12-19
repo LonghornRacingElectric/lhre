@@ -1455,7 +1455,10 @@ at the top left of the screen:
 - A cone counts as hit once it moves more than 0.1 m from where it
   settled or tips more than 30 deg from the way it settled, as an FSAE
   cone down or out. A lying cone is not a hit for lying there. Each cone
-  counts once. `reset()` puts a lying cone back on its side.
+  counts once, also when the cones settle again. `reset()` puts a lying
+  cone back on its side.
+- The extension counts no physics cone hit for 2 s after it places or
+  resets the cones, while they settle. A visual-only cone counts at once.
 - A lap runs from one forward crossing of the start gate to the next. The
   gate lies between the big orange cones, or at the car's nose when the
   course has none. The times are simulated time.
@@ -1593,7 +1596,11 @@ drive logger stopped the vehicle Lua on it. The logger now writes -1 for
 it. The game's AI needs `--config quick`: the game resets the car when the
 AI puts it on the line, and the base config then waits for the RTD
 sequence again. `--speed-scale` multiplies the speeds. The output gives the
-line's own lap time and the game's lap times and hits.
+line's own lap time and the game's lap times and hits. Before the AI
+starts, the command puts the cones back, waits 2 s for them to settle and
+takes their rest poses. So the game scores a cone that the car hits at the
+start. `--ai-line` needs a course file, so it does not go with `--clear` or
+`--reset`.
 
 `--ghost-cones` puts no cones in the game. The command records the car's
 pose and scores the drive from it in `course/ghost.py`:

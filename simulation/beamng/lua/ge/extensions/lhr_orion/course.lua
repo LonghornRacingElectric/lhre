@@ -77,7 +77,6 @@ local function settle()
         c.restUp = {up.x, up.y, up.z}
       end
     end
-    c.hit = false
   end
   settleLeft = nil
   return #cones
