@@ -19,8 +19,9 @@ receive time from the recording, all on one machine. Things to know:
   behind a map is either the newest one received before the map or the one
   before that. Latency is reported between those two bounds, about 100 ms
   apart. A line passes only if the upper bound passes and fails only if the
-  lower bound fails; in between it prints UNSURE, which only a detector that
-  tags its scan can settle. Pairing with the newest scan alone would cap the
+  lower bound fails; in between it prints UNSURE. A detector that publishes
+  /lhr/sensor/cones_detected/scan_received (#417) names the scan behind each
+  map by its receive time, and then latency is one number, not a range. Pairing with the newest scan alone would cap the
   reading near 100 ms, so the 300 ms line could never fail.
 - Latency is scan stamp to map stamp (the pass line's definition) when the
   scan stamps are on the host clock, which needs PTP to the Mid-360;
@@ -56,6 +57,7 @@ from rosidl_runtime_py.utilities import get_message
 
 CLOUD = '/lhr/lidar/points'
 MAP = '/lhr/sensor/cones_detected'
+SCAN = '/lhr/sensor/cones_detected/scan_received'
 FUSED = '/lhr/perception/cones_fused'
 STATUS = '/lhr/safety/status'
 GROUND = '/lhr/perception/ground_plane'
@@ -85,7 +87,7 @@ def read_bag(path, image, info):
     reader = SequentialReader()
     reader.open(StorageOptions(uri=path, storage_id=storage), ConverterOptions('cdr', 'cdr'))
     types = {t.name: t.type for t in reader.get_all_topics_and_types()}
-    wanted = [CLOUD, MAP, FUSED, STATUS, GROUND, image, info, '/tf_static']
+    wanted = [CLOUD, MAP, SCAN, FUSED, STATUS, GROUND, image, info, '/tf_static']
     reader.set_filter(StorageFilter(topics=[t for t in wanted if t in types]))
     out = {t: [] for t in wanted}
     while reader.has_next():
@@ -114,6 +116,13 @@ def countable(cone):
     if CAR_BOX[0] < cone['x'] < CAR_BOX[1] and abs(cone['y']) < CAR_BOX[2]:
         return 'inside the car box'
     return ''
+
+
+def closest(values, value):
+    """Index of the item in sorted values nearest value."""
+    i = bisect.bisect_left(values, value)
+    return min((j for j in (i - 1, i) if 0 <= j < len(values)),
+               key=lambda j: abs(values[j] - value))
 
 
 def q(values, f):
@@ -215,18 +224,24 @@ def lidar_lines(bag, cones, rep, args):
     delay = [recv - stamp for recv, stamp in scans]
     host_clock = abs(statistics.median(delay)) < 1e9
     recvs = [s[0] for s in scans]
+    tags = bag.get(SCAN, [])
+    tag_recvs = [t[0] for t in tags]
     low, high = [], []
     for recv, msg in maps:
         i = bisect.bisect_right(recvs, recv) - 1
         if i < 1:
             continue
+        older = i - 1
+        if tags:
+            # The tag is published with its map; it names the scan the recorder got nearest.
+            older = i = closest(recvs, to_ns(tags[closest(tag_recvs, recv)][1].stamp))
         if host_clock:
             end = max(to_ns(m.header.stamp) for m in msg.markers if m.action == 0)
             low.append((end - scans[i][1]) / 1e6)
-            high.append((end - scans[i - 1][1]) / 1e6)
+            high.append((end - scans[older][1]) / 1e6)
         else:
             low.append((recv - scans[i][0]) / 1e6)
-            high.append((recv - scans[i - 1][0]) / 1e6)
+            high.append((recv - scans[older][0]) / 1e6)
     how = 'scan stamp to map stamp' if host_clock else 'scan receive to map receive'
     if host_clock:
         print(f'driver delay (receive - scan stamp) p50 {q(delay, .5) / 1e6:.1f} ms, '
@@ -238,8 +253,9 @@ def lidar_lines(bag, cones, rep, args):
     bounds['max'] = (max(low), max(high))
     rep.numbers['latency_ms'] = {
         'how': how, **{k: {'low': v[0], 'high': v[1]} for k, v in bounds.items()}}
-    print(f'scan-to-cone-map latency ({how}), between the newest scan before each map '
-          f'and the one before it: p50 {bounds["p50"][0]:.0f} to {bounds["p50"][1]:.0f} ms')
+    pairing = ('from the scan each map names' if tags else
+               'between the newest scan before each map and the one before it')
+    print(f'scan-to-cone-map latency ({how}), {pairing}: p50 {bounds["p50"][0]:.0f} to {bounds["p50"][1]:.0f} ms')
     for name, limit in (('p95', 150), ('max', 300)):
         lo, hi = bounds[name]
         rep.check('#358', f'latency {name} <= {limit} ms', f'{lo:.0f} to {hi:.0f} ms',
