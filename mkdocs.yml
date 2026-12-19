@@ -78,6 +78,7 @@ nav:
       - Perception Launch: autonomy/ros2/src/lhr_perception/launch/README.md
       - C++ LiDAR Detector: autonomy/ros2/src/lhr_lidar_cone_detector/README.md
       - C++ Camera-LiDAR Fusion: autonomy/ros2/src/lhr_camera_lidar_fusion/README.md
+      - C++ Camera Color Classifier: autonomy/ros2/src/lhr_camera_color_classifier/README.md
       - Shared Perception Core: autonomy/ros2/src/lhr_perception_common/README.md
       - Perception Tests: autonomy/ros2/src/lhr_perception/test/README.md
       - Gazebo: autonomy/ros2/src/lhr_gazebo/README.md
