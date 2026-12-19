@@ -20,6 +20,7 @@ local footFront, footBack, footHalf = nil, nil, nil
 local frames, realS, simS, worstS = 0, 0, 0, 0
 local settleLeft = nil
 local hits, simClock, lapStart, lapHits, lastSide = 0, 0, nil, 0, nil
+local lastX, lastY = nil, nil
 local laps = {}
 local showLeft = 0
 
@@ -150,12 +151,17 @@ local function checkGate()
   if not gate or not v then return end
   local p = v:getPosition()
   local side = (p.x - gate.ax) * gate.fx + (p.y - gate.ay) * gate.fy
-  local along = (p.x - gate.ax) * gate.ux + (p.y - gate.ay) * gate.uy
-  if lastSide and lastSide < 0 and side >= 0 and along >= -1 and along <= gate.len + 1 then
-    if lapStart then laps[#laps + 1] = {t = simClock - lapStart, hits = hits - lapHits} end
-    lapStart, lapHits = simClock, hits
+  if lastSide and lastSide < 0 and side >= 0 then
+    -- Check the point where the car crossed the line, as score.Gate.crossing() does, not where it is now.
+    local f = -lastSide / (side - lastSide)
+    local cx, cy = lastX + f * (p.x - lastX), lastY + f * (p.y - lastY)
+    local along = (cx - gate.ax) * gate.ux + (cy - gate.ay) * gate.uy
+    if along >= -1 and along <= gate.len + 1 then
+      if lapStart then laps[#laps + 1] = {t = simClock - lapStart, hits = hits - lapHits} end
+      lapStart, lapHits = simClock, hits
+    end
   end
-  lastSide = side
+  lastSide, lastX, lastY = side, p.x, p.y
 end
 
 local function text()

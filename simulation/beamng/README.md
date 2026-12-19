@@ -1289,6 +1289,8 @@ python -m beamng.course --clear
 An area is an outline of flat paved ground and keep-out circles for the
 props on it. The fit turns the course in 5 degree steps and keeps each
 cone and the car 3 m (`--clearance`) from the outline and the keep-outs.
+The search puts each point in a 0.5 m grid cell, up to 0.35 m from the
+point. A pose fits only when each point itself is clear, not only its cell.
 If the course does not fit, the command stops before it starts the game.
 `--force` places it anyway. Without `--area`, `--at X Y` and `--yaw-deg`
 put the course origin where you say.
@@ -1467,6 +1469,9 @@ at the top left of the screen:
 - A lap runs from one forward crossing of the start gate to the next. The
   gate lies between the big orange cones, or at the car's nose when the
   course has none. The times are simulated time.
+- A crossing counts where the car crosses the line between two samples,
+  not where the car is after it. That point must be between the gate
+  cones or less than 1 m past one of them.
 - `python -m beamng.course --reset` puts every cone back and sets the hits
   and the times to 0. In the game console, `extensions.lhr__orion_course.reset()`
   does the same.
@@ -1563,7 +1568,8 @@ It cuts the events from 1.8 to 0.3 for each run, and from 1 in 11 cone
 hits to 1 in 120. It does not stop them. In the 3 events that are left,
 the lower ball joint node of a front wheel went first.
 `tests/test_beamng_mesh.py` checks the node mass, the beam rate and the
-stability rules.
+stability rules. The weight that the vehicle selector shows
+(`info_<config>.json`) is the same scaled mass.
 
 This fix is a trade-off. The FSAE cones weigh 0.45 kg (small) and 1.05 kg
 (large), so the game's cones are now 3 times heavier than real cones. We
@@ -1656,6 +1662,11 @@ to 2.9 g in a straight line, so a car that brakes at 1.2 g needs
 `--grip-braking` of about 0.5. `--ggv` takes a GGV CSV in BobSim's
 columns instead, for example one measured on the BeamNG car, and then the
 factors default to 1.
+
+The speed in a corner is the highest speed up to which the GGV's lateral
+limit holds the corner at every speed. A lateral limit that dips can hold
+a corner again at a higher speed, but the car must pass the lower speeds
+first. So the profile does not use that higher speed.
 
 The tire rig puts the base config's Fy peak within 3 % of PAC2002 on
 `ASPHALT` (see [Fit results](#fit-results)), and the paddock and the drag

@@ -142,7 +142,7 @@ def build_cones(out_root, geometry=None):
     for config, spec in configs:
         files[f"{config}.pc"] = {"format": 2, "mainPartName": VEHICLE, "model": VEHICLE,
                                  "parts": {SLOT: f"{VEHICLE}_{config}"}, "vars": {}}
-        files[f"info_{config}.json"] = {"Configuration": label(config), "Weight": spec.mass_kg}
+        files[f"info_{config}.json"] = {"Configuration": label(config), "Weight": round(spec.mass_kg * MASS_SCALE, 6)}
     for name, data in sorted(files.items()):
         path = result.directory / name
         path.write_bytes(_json_bytes(data))

@@ -98,13 +98,12 @@ def footprint_space(x, y, heading, cones, geometry=None):
 def lap_marks(samples, gate):
     """Indices and times of the forward crossings of the gate, by the rules of score.Score. The time is interpolated
     between the two samples."""
-    marks, last = [], None
-    for i, (t, x, y, _, _) in enumerate(samples):
-        side = gate.side(x, y)
-        if last is not None and last < 0 <= side and gate.within(x, y):
-            t0 = samples[i - 1][0]
-            marks.append((i, t0 + (t - t0) * (-last) / max(side - last, 1e-12)))
-        last = side
+    marks = []
+    for i in range(1, len(samples)):
+        (t0, x0, y0, _, _), (t, x, y, _, _) = samples[i - 1], samples[i]
+        f = gate.crossing(x0, y0, x, y)
+        if f is not None:
+            marks.append((i, t0 + f * (t - t0)))
     return marks
 
 

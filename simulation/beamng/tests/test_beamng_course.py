@@ -167,6 +167,34 @@ def test_competition_courses_on_hirochi(world, area, fits):
     assert areas.fit(pts, areas.get_area("hirochi_raceway", area)).fits is fits
 
 
+def real_clearance(area, placement, pts):
+    """The least space in m from the placed points to the outline or a keep-out circle."""
+    world = np.array([placement.apply(x, y) for x, y in pts])
+    edge = areas._edge_distance(area.outline, world[:, 0], world[:, 1])
+    keep = [np.hypot(world[:, 0] - kx, world[:, 1] - ky) - kr for kx, ky, kr in area.keep_out]
+    return float(np.min([edge, *keep]))
+
+
+@pytest.mark.parametrize("half, fits", [(2.7, False), (2.5, True)])
+def test_a_fit_holds_the_clearance_at_the_points_and_not_only_at_their_cells(half, fits):
+    # The search puts (2.7, 2.7) in the cell at (2.5, 2.5). At the best pose a corner point is then 2.9 m from the
+    # edge of the diamond, so the course does not fit at 3 m.
+    diamond = areas.Area("lvl", "diamond", np.array([[10.0, 0.0], [0.0, 10.0], [-10.0, 0.0], [0.0, -10.0]]), (), 0.0)
+    pts = np.array([[sx * half, sy * half] for sx in (-1, 1) for sy in (-1, 1)])
+    p = areas.fit(pts, diamond, clearance=3.0, yaw_deg=0.0)
+    assert p.fits is fits and p.cones_outside == (0 if fits else 1)
+    assert (real_clearance(diamond, p, pts) >= 3.0) is fits
+
+
+def test_a_fit_moves_to_the_next_cell_where_the_points_are_clear():
+    # By cells, the middle-most pose puts the left point 2.96 m from the keep-out.
+    area = areas.Area("lvl", "pole", np.array([[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]]),
+                      ((10.1, 10.0, 0.5),), 0.0)
+    pts = np.array([[-1.35, 0.0], [1.35, 0.0]])
+    p = areas.fit(pts, area, clearance=3.0, yaw_deg=0.0)
+    assert p.fits and real_clearance(area, p, pts) >= 3.0
+
+
 # Placement
 
 
@@ -545,6 +573,29 @@ def test_crossing_backward_or_beside_the_gate_is_not_a_lap():
     assert s.lap_start is None and s.text() == "Cones hit: 0"
 
 
+@pytest.mark.parametrize("start, end, lap", [
+    ((-1.0, 5.0), (1.0, 3.5), False),             # crosses the line at y = 4.25, past the 1 m allowance
+    ((-1.0, 2.0), (1.0, 5.0), True),              # crosses at y = 3.5, inside the allowance, and ends past it
+])
+def test_a_diagonal_move_counts_where_it_crosses_the_line(start, end, lap):
+    gate = score.Gate(0.0, -3.0, 0.0, 3.0, 1.0, 0.0)
+    s = score.Score(gate)
+    s.step(1.0, *start)
+    s.step(1.0, *end)
+    assert (s.lap_start is not None) is lap
+    assert (gate.crossing(*start, *end) == pytest.approx(0.5)) is lap
+
+
+def test_the_extension_checks_the_gate_where_the_car_crosses_the_line():
+    text = LUA.read_text(encoding="utf-8")
+    body = text[text.index("local function checkGate()"):text.index("local function text()")]
+    for rule in ("local f = -lastSide / (side - lastSide)",
+                 "local cx, cy = lastX + f * (p.x - lastX), lastY + f * (p.y - lastY)",
+                 "local along = (cx - gate.ax) * gate.ux + (cy - gate.ay) * gate.uy",
+                 "lastSide, lastX, lastY = side, p.x, p.y"):
+        assert rule in body
+
+
 # Fallback line
 
 
@@ -861,6 +912,18 @@ def test_a_trace_row_after_the_full_search_has_the_station_and_offset_that_it_ac
     assert out["lost"] and len(rows) == 3
     assert rows[1, 5] == pytest.approx(60.0, abs=0.5) and abs(rows[1, 6]) < 0.01
     assert abs(rows[2, 6]) == pytest.approx(50.0, abs=0.1)
+
+
+def test_a_recorded_drive_counts_a_lap_where_the_car_crosses_the_gate_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    # A gate on the circle at (50, 0). The first move crosses its line at x = 57.6 m, beside the gate, and ends
+    # in front of it. The second move crosses the gate itself. With --laps 1, the drive stops after 2 laps.
+    monkeypatch.setattr(cli.ghost, "world_gate", lambda gate: score.Gate(47.0, 0.0, 53.0, 0.0, 0.0, 1.0))
+    poses = [(58.0, -0.2), (52.0, 3.0), (50.0, -1.0), (50.0, 1.0), (0.0, 0.0)]
+    game = ScriptedGame(poses)
+    out = cli.record_drive(game, ghost_args(), circle_line(), AT_ORIGIN, 0.0, CIRCLE_COURSE)
+    assert out["lost"] and not game.poses
+    assert len(np.loadtxt(out["trace"], delimiter=",", skiprows=1)) == 5
 
 
 @pytest.mark.parametrize("ghost_cones", [False, True])

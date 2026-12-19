@@ -231,7 +231,7 @@ def record_drive(backend, args, line, placement, z, course):
     limit_s = args.laps * max(60.0, 3 * course_line.lap_time(line)) + 30.0
     dt = 1.0 / args.sample_hz
     backend._ge(course_place.reset_code())
-    samples, trace, crossings, last_side, t, hint, lost = [], [], 0, None, 0.0, None, False
+    samples, trace, crossings, last, t, hint, lost = [], [], 0, None, 0.0, None, False
     with ai_stops_after(backend):
         backend._ge(course_line.vehicle_code(course_line.ai_code(course_line.world_line(line, placement), z,
                                                                   laps=args.laps)))
@@ -242,10 +242,9 @@ def record_drive(backend, args, line, placement, z, course):
                 raise DriveError("The player vehicle is gone, so the drive cannot be recorded.")
             pose = ghost.parse_pose(reply)
             samples.append((t, *pose))
-            side = gate.side(pose[0], pose[1])
-            if last_side is not None and last_side < 0 <= side and gate.within(pose[0], pose[1]):
+            if last is not None and gate.crossing(*last, pose[0], pose[1]) is not None:
                 crossings += 1
-            last_side = side
+            last = (pose[0], pose[1])
             hint, offset = track.locate(pose[0], pose[1], hint)
             if abs(offset) > LOST_M:
                 hint, offset = track.locate(pose[0], pose[1])

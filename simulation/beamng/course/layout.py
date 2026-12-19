@@ -131,6 +131,12 @@ def read_gazebo_world(path):
     return Course(path.stem, str(path), _dedupe(cones), start)
 
 
+def _text_fields(r, keys, where):
+    for key in keys:
+        if r.get(key) is not None and not isinstance(r[key], str):
+            raise CourseError(f"{where}: {key} is not a text value")
+
+
 def read_lhr_cones(records, where, sessions=None):
     """The cones of a cone map's lhr_cones list, in its order, which is the order along the lap. Returns the cones and
     what was left out.
@@ -144,6 +150,8 @@ def read_lhr_cones(records, where, sessions=None):
       stays out, as in the cone map's fssim keys."""
     from beamng.course.geometry import cone_radii
 
+    if not isinstance(records, list):
+        raise CourseError(f"{where}: lhr_cones is not a list of cone records")
     wanted = None if sessions is None else set(sessions)
     cones, info = [], {"lhr_cones": len(records), "low": [], "other_sessions": [], "tipped": [], "no_yaw": [],
                        "lying": 0}
@@ -151,11 +159,15 @@ def read_lhr_cones(records, where, sessions=None):
         if not isinstance(r, dict) or "x" not in r or "y" not in r:
             raise CourseError(f"{where}: lhr_cones item {i} needs x and y")
         x, y = _finite((r["x"], r["y"]), f"{where}: lhr_cones item {i}")
+        _text_fields(r, ("confidence", "review", "type", "side", "size", "role"), f"{where}: lhr_cones item {i}")
+        seen = [] if r.get("sessions") is None else r["sessions"]
+        if not isinstance(seen, list) or not all(isinstance(s, str) for s in seen):
+            raise CourseError(f"{where}: lhr_cones item {i}: sessions is not a list of session names")
         ident = r.get("id", i)
         if r.get("confidence") == "low" and r.get("review") not in LHR_REVIEWED:
             info["low"].append(ident)
             continue
-        if wanted is not None and not wanted & set(r.get("sessions") or ()):
+        if wanted is not None and not wanted & set(seen):
             info["other_sessions"].append(ident)
             continue
         if r.get("type") == "tipped" or r.get("tipped"):
@@ -190,8 +202,9 @@ def read_fssim(path, sessions=None):
     if not isinstance(data, dict) or "starting_pose_front_wing" not in data:
         raise CourseError(f"{path}: not an fssim track (no starting_pose_front_wing)")
     cones, info = [], {}
-    if data.get("lhr_cones"):
-        cones, info = read_lhr_cones(data["lhr_cones"], path, sessions)
+    records = data.get("lhr_cones")
+    if records not in (None, []):
+        cones, info = read_lhr_cones(records, path, sessions)
     elif sessions is not None:
         raise CourseError(f"{path}: a session filter needs a cone map file with lhr_cones")
     else:
