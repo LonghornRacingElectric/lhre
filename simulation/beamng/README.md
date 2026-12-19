@@ -1312,7 +1312,10 @@ like a physics cone. With `--ghost-cones`, visual-only cones still show.
 
 `place.place(..., visual=True, teleport=False)` adds the cones and leaves
 the car where it is, so a paused run can get its cones on the way. It
-still clears the last course and sets the gate.
+still clears the last course and sets the gate. With the teleport,
+`place.place` raises `DriveError` when the game does not put the car at
+the start, for example when it answers `no ground` or `no vehicle`. The
+command then stops with the game's answer and exit code 1.
 
 Checks on BeamNG.tech, 2026-12-12, with no rendering (`-headless -gfx
 null`), and the morning COTA course (`--orange --sessions d93`) as
@@ -1604,7 +1607,9 @@ line's own lap time and the game's lap times and hits. Before the AI
 starts, the command puts the cones back, waits 2 s for them to settle and
 takes their rest poses. So the game scores a cone that the car hits at the
 start. `--ai-line` needs a course file, so it does not go with `--clear` or
-`--reset`.
+`--reset`. The command disables the AI at the end of the drive, also when
+the drive stops on an error. If the AI does not stop, the command reports
+the drive's error and says that the AI may still drive the car.
 
 `--ghost-cones` puts no cones in the game. The command records the car's
 pose and scores the drive from it in `course/ghost.py`:
@@ -1620,9 +1625,20 @@ pose and scores the drive from it in `course/ghost.py`:
 A test with `--ghost-cones` does not depend on how the game's cones and
 car collide. It needs `--backend beamngpy`, because it steps the game
 from Python. The game's AI is sampled 20 times each simulated second
-(`--sample-hz`). The poses between two samples are interpolated every
-0.1 m, so a fast car does not jump over a cone. A drive stops when the car
-is 10 m from the line, and the output then says `"lost": true`.
+(`--sample-hz`). The game steps in whole graphics steps, so the rate must
+split `--steps-per-second` into whole steps. At the default 100 steps per
+second, 20 Hz is 5 steps, but 60 Hz does not fit. The command refuses
+such a rate, and a rate of 0 Hz or less, before it starts the game. The
+poses between two samples are interpolated every 0.1 m, so a fast car
+does not jump over a cone. A drive stops when the car is 10 m from the
+line, and the output then says `"lost": true`.
+
+The command writes the samples to
+`out/beamng/course/<course>/drive_<line>.csv`. Each row has the pose, and
+the station and signed offset on the line (left is positive). The search
+for the station covers 5 m back to 25 m ahead of the last station. When
+the car is more than 10 m from the line there, the command searches the
+whole line, and the row gets that result.
 
 ```bash
 python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \

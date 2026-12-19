@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import json
 import math
 import sys
@@ -96,6 +97,12 @@ def parse_args(argv):
             p.error("--ghost-cones needs --ai-line")
         if args.backend != "beamngpy":
             p.error("--ghost-cones needs --backend beamngpy: it steps the game from Python")
+        if not (math.isfinite(args.sample_hz) and args.sample_hz > 0):
+            p.error("--sample-hz needs a finite rate above 0 Hz")
+        steps = args.steps_per_second / args.sample_hz
+        if steps < 1 or abs(steps - round(steps)) > 1e-9:
+            p.error(f"--sample-hz {args.sample_hz:g} does not split {args.steps_per_second} steps per second into "
+                    "whole steps. Use a rate that divides --steps-per-second, for example 20 Hz for 100")
     args.config = args.config or ("quick" if args.ai_line else "base")
     if args.course is None and not (args.clear or args.reset):
         p.error("give a course file, or --clear or --reset")
@@ -178,6 +185,21 @@ def ai_line(args, course):
     return line, str(path), round(course_line.lap_time(line), 3)
 
 
+@contextlib.contextmanager
+def ai_stops_after(backend):
+    stop = course_line.vehicle_code("ai.setMode('disabled')")
+    try:
+        yield
+    except BaseException as err:
+        # Raise the drive's error, not the stop's: it says what went wrong.
+        try:
+            backend._ge(stop)
+        except (DriveError, McpError) as stop_err:
+            err.add_note(f"The AI did not stop, so it may still drive the car: {stop_err}")
+        raise
+    backend._ge(stop)
+
+
 def drive_line(backend, args, line, placement, z, sleep=time.sleep):
     """Lets the AI drive the line and waits for the laps. Returns the lap times and the hits from the extension."""
     points = course_line.world_line(line, placement)
@@ -185,17 +207,17 @@ def drive_line(backend, args, line, placement, z, sleep=time.sleep):
     wait = getattr(backend, "advance", None) or sleep
     wait(SETTLE_S)
     backend._ge(course_place.settle_code())
-    backend._ge(course_line.vehicle_code(course_line.ai_code(points, z, laps=args.laps)))
     limit_s = args.laps * max(60.0, 3 * course_line.lap_time(line)) + 30.0
     waited, stats = 0.0, {}
-    while waited < limit_s:
-        wait(1.0)
-        waited += 1.0
-        stats = json.loads(backend._ge(course_place.stats_code(False)))
-        laps = stats.get("laps") if isinstance(stats.get("laps"), list) else []
-        if len(laps) >= args.laps:
-            break
-    backend._ge(course_line.vehicle_code("ai.setMode('disabled')"))
+    with ai_stops_after(backend):
+        backend._ge(course_line.vehicle_code(course_line.ai_code(points, z, laps=args.laps)))
+        while waited < limit_s:
+            wait(1.0)
+            waited += 1.0
+            stats = json.loads(backend._ge(course_place.stats_code(False)))
+            laps = stats.get("laps") if isinstance(stats.get("laps"), list) else []
+            if len(laps) >= args.laps:
+                break
     laps = stats.get("laps") if isinstance(stats.get("laps"), list) else []
     return {"laps": laps, "hits": stats.get("hits"), "waited_s": waited, "text": stats.get("text")}
 
@@ -209,30 +231,30 @@ def record_drive(backend, args, line, placement, z, course):
     limit_s = args.laps * max(60.0, 3 * course_line.lap_time(line)) + 30.0
     dt = 1.0 / args.sample_hz
     backend._ge(course_place.reset_code())
-    backend._ge(course_line.vehicle_code(course_line.ai_code(course_line.world_line(line, placement), z,
-                                                              laps=args.laps)))
     samples, trace, crossings, last_side, t, hint, lost = [], [], 0, None, 0.0, None, False
-    t0 = time.monotonic()
-    while t < limit_s and crossings <= args.laps:
-        reply = backend._ge(ghost.pose_code())
-        if reply == "no vehicle":
-            raise DriveError("The player vehicle is gone, so the drive cannot be recorded.")
-        pose = ghost.parse_pose(reply)
-        samples.append((t, *pose))
-        side = gate.side(pose[0], pose[1])
-        if last_side is not None and last_side < 0 <= side and gate.within(pose[0], pose[1]):
-            crossings += 1
-        last_side = side
-        hint, offset = track.locate(pose[0], pose[1], hint)
-        trace.append([t, *pose, hint, offset])
-        if abs(offset) > LOST_M:
-            hint, offset = track.locate(pose[0], pose[1])
+    with ai_stops_after(backend):
+        backend._ge(course_line.vehicle_code(course_line.ai_code(course_line.world_line(line, placement), z,
+                                                                  laps=args.laps)))
+        t0 = time.monotonic()
+        while t < limit_s and crossings <= args.laps:
+            reply = backend._ge(ghost.pose_code())
+            if reply == "no vehicle":
+                raise DriveError("The player vehicle is gone, so the drive cannot be recorded.")
+            pose = ghost.parse_pose(reply)
+            samples.append((t, *pose))
+            side = gate.side(pose[0], pose[1])
+            if last_side is not None and last_side < 0 <= side and gate.within(pose[0], pose[1]):
+                crossings += 1
+            last_side = side
+            hint, offset = track.locate(pose[0], pose[1], hint)
+            if abs(offset) > LOST_M:
+                hint, offset = track.locate(pose[0], pose[1])
+            trace.append([t, *pose, hint, offset])
             if abs(offset) > LOST_M:
                 lost = True
                 break
-        backend.advance(dt)
-        t += dt
-    backend._ge(course_line.vehicle_code("ai.setMode('disabled')"))
+            backend.advance(dt)
+            t += dt
     out = ghost.evaluate(samples, gate, ghost.world_cones(course, placement), track)
     name = Path(args.ai_line).stem if args.ai_line not in ("bobsim", "fallback") else args.ai_line
     out["trace"] = str(write_trace(trace, OUT / course.name / f"drive_{name}.csv"))
@@ -337,7 +359,8 @@ def main(argv=None, backend_factory=make_backend, stdout=None, sleep=time.sleep)
         json.dump(summary, stdout, indent=2)
         stdout.write("\n")
     except (DriveError, McpError) as err:
-        sys.stderr.write(f"python -m beamng.course: {err}\n")
+        notes = "".join(f" {note}" for note in getattr(err, "__notes__", ()))
+        sys.stderr.write(f"python -m beamng.course: {err}{notes}\n")
         return 1
     finally:
         close = getattr(backend, "close", None)
