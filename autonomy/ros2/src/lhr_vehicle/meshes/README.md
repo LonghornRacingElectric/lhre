@@ -28,13 +28,13 @@ base_link_x = cad_x + wheelbase_m
 ```
 
 No rotation, no sign flip, no scaling. `vehicle_viz` reads the wheelbase
-from `config/vehicle.yaml` rather than repeating 1.5494 here.
+from `vehicle/vehicle.yml` rather than repeating 1.5494 here.
 
 This was not taken on trust. The wheel export resolves into four
 separable bodies, each a 0.4064 x 0.2032 x 0.4064 m box, and the front
 pair sits at x = 0.000, which is what fixes the origin at the front axle.
 Their centres give a wheelbase of 1.549400 m and a track of 1.212222 m
-against `vehicle.yaml`'s 1.5494 and 1.2122. The two exports are separate
+against `vehicle.yml`'s 1.5494 and 1.2122. The two exports are separate
 CAD documents, and they agree: the assembly's roll hoop tops out at
 1.11504 m, which is 1.115 m measured independently from the rear-frame
 STEP export through a different toolchain.
@@ -48,7 +48,7 @@ rolling radius. The wheel's axle also sits at z = 0.1999 rather than
 Those wheels are a simplified analysis body, so do not read
 `wheel_width_m` off them. Their 0.2032 m width is 8.00 in exactly, as the
 diameter is 16.00 in exactly, which is a round placeholder rather than a
-measured section width. `vehicle.yaml` keeps `wheel_width_m` as `ASSUMED`
+measured section width. `autonomy.yml` keeps `wheel_width_m` as `ASSUMED`
 for that reason.
 
 ## Where it came from

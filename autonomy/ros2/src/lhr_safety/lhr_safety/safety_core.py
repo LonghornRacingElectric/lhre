@@ -12,7 +12,7 @@ from dataclasses import dataclass, fields
 from lhr_safety.latch import ARMED_STATES, Decision, SafetyLatch
 from lhr_safety.monitors import Fault, SafetyConfig, SafetyMonitor
 
-# SafetyConfig's fields that come from vehicle.yaml; every other one is a
+# SafetyConfig's fields that come from autonomy.yml; every other one is a
 # node parameter of the same name.
 VEHICLE_FIELDS = ('wheelbase_m', 'max_speed_mps', 'max_steer_rate_rad_s', 'max_steer_rad')
 PARAMETERS = tuple(f.name for f in fields(SafetyConfig) if f.name not in VEHICLE_FIELDS)

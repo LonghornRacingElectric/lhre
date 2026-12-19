@@ -13,13 +13,35 @@ find_package(ament_index_cpp REQUIRED)
 # CI's rosdep install and jet-sone both get the system library either way.
 find_package(yaml-cpp REQUIRED)
 
+# The repo's vehicle/ folder: the car files and the shared loaders in
+# vehicle/loader, which know nothing of ROS (vehicle/loader/README.md). The
+# dev container mounts the repo at /opt/lhr.
+set(LHR_VEHICLE_DIR "" CACHE PATH "The repo's vehicle/ folder")
+if(NOT LHR_VEHICLE_DIR)
+  foreach(candidate "${CMAKE_CURRENT_SOURCE_DIR}/../../../../vehicle" "/opt/lhr/vehicle")
+    if(EXISTS "${candidate}/vehicle.yml" AND EXISTS "${candidate}/autonomy.yml")
+      get_filename_component(LHR_VEHICLE_DIR "${candidate}" REALPATH)
+      break()
+    endif()
+  endforeach()
+endif()
+if(NOT EXISTS "${LHR_VEHICLE_DIR}/vehicle.yml" OR NOT EXISTS "${LHR_VEHICLE_DIR}/autonomy.yml"
+   OR NOT EXISTS "${LHR_VEHICLE_DIR}/loader/cpp/src/vehicle.cpp")
+  message(FATAL_ERROR
+    "lhr_vehicle: cannot find vehicle.yml, autonomy.yml and loader/ in the "
+    "repo's vehicle/ folder. Build from a full lhre checkout, or set LHR_VEHICLE_DIR.")
+endif()
+set(LHR_VEHICLE_LOADER "${LHR_VEHICLE_DIR}/loader")
+
 # The C++ loader, so C++ node shells read vehicle numbers from the same file
-# as the Python nodes. Consumers write find_package(lhr_vehicle) and link
+# as the Python nodes: the shared vehicle_loader source plus this package's
+# ament lookup. Consumers write find_package(lhr_vehicle) and link
 # lhr_vehicle::vehicle; yaml-cpp and the ament index stay private.
-add_library(vehicle SHARED src/vehicle.cpp)
+add_library(vehicle SHARED "${LHR_VEHICLE_LOADER}/cpp/src/vehicle.cpp" src/vehicle.cpp)
 set_target_properties(vehicle PROPERTIES OUTPUT_NAME lhr_vehicle)
 target_include_directories(vehicle PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${LHR_VEHICLE_LOADER}/cpp/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
 target_link_libraries(vehicle PRIVATE yaml-cpp::yaml-cpp ament_index_cpp::ament_index_cpp)
 
@@ -45,14 +67,18 @@ function(lhr_vehicle_flags target)
 endfunction()
 lhr_vehicle_flags(vehicle)
 
-install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(DIRECTORY include/ "${LHR_VEHICLE_LOADER}/cpp/include/"
+  DESTINATION include/${PROJECT_NAME})
 install(TARGETS vehicle EXPORT ${PROJECT_NAME}Targets
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)
 ament_export_targets(${PROJECT_NAME}Targets HAS_LIBRARY_TARGET)
 
-# The Python loader and the viewer nodes, installed as setup.py did before.
+# The shared Python loader, then this package's ament wrapper around it and
+# the viewer nodes.
+ament_python_install_package(vehicle_loader
+  PACKAGE_DIR "${LHR_VEHICLE_LOADER}/python/vehicle_loader")
 ament_python_install_package(${PROJECT_NAME})
 install(PROGRAMS scripts/vehicle_viz.py
   DESTINATION lib/${PROJECT_NAME} RENAME vehicle_viz)
@@ -60,6 +86,12 @@ install(PROGRAMS scripts/vehicle_scene.py
   DESTINATION lib/${PROJECT_NAME} RENAME vehicle_scene)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME}
   FILES_MATCHING PATTERN "*.yaml")
+# The car's numbers live once, in the repo's vehicle/ folder (vehicle/README.md):
+# vehicle.yml, which BobSim and the FMU also read, and autonomy.yml beside it.
+# Both files go next to record_qos.yaml, since the loaders read vehicle.yml
+# from autonomy.yml's folder.
+install(FILES "${LHR_VEHICLE_DIR}/vehicle.yml" "${LHR_VEHICLE_DIR}/autonomy.yml"
+  DESTINATION share/${PROJECT_NAME}/config)
 # In share/ because that is where a package:// URI resolves, which is how
 # the viewer fetches orion.stl. vehicle_scene reads the parts from here and
 # sends them inside its message instead.
@@ -72,7 +104,7 @@ if(BUILD_TESTING)
     SOURCES test/test_vehicle.cpp
     LINK vehicle)
   target_compile_definitions(test_vehicle PRIVATE
-    LHR_VEHICLE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/config/vehicle.yaml")
+    LHR_VEHICLE_YAML="${LHR_VEHICLE_DIR}/autonomy.yml")
   # Prints what the C++ loader reads, for test_cross_language.py to compare
   # with the Python loader. Not installed.
   add_executable(vehicle_dump test/vehicle_dump.cpp)

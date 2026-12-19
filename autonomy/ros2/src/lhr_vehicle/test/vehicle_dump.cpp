@@ -97,7 +97,8 @@ std::string dump(const lhr_vehicle::Vehicle & v)
                               field("chassis_z_m", number(v.chassis_z_m)) + ", " +
                               field("chassis_mass_kg", number(v.chassis_mass_kg)) + ", " +
                               field("chassis_inertia_kg_m2", vec3(v.chassis_inertia_kg_m2)) + ", " +
-                              field("wheel_mass_kg", number(v.wheel_mass_kg)) + ", " +
+                              field("front_wheel_mass_kg", number(v.front_wheel_mass_kg)) + ", " +
+                              field("rear_wheel_mass_kg", number(v.rear_wheel_mass_kg)) + ", " +
                               field("max_steer_rad", number(v.max_steer_rad)) + ", " +
                               field("max_steer_rate_rad_s", number(v.max_steer_rate_rad_s)) + ", " +
                               field("max_speed_mps", number(v.max_speed_mps)) + ", " +
