@@ -11,6 +11,8 @@ def write_wav(path, x, sr=SR, headroom_db=-1.0):
     x = np.asarray(x, float)
     if x.ndim == 1:
         x = x[:, None]
+    if not np.isfinite(x).all():
+        raise ValueError(f"{path}: the signal has NaN or infinite samples")
     peak = np.abs(x).max() if x.size else 0.0
     # Callers scale a peak to the headroom exactly, and the product can land 1 ulp above it.
     if peak > 10 ** (headroom_db / 20) * (1 + 1e-9):
@@ -294,10 +296,14 @@ def true_peak_db(x):
     return 20 * np.log10(np.abs(up).max() + 1e-12)
 
 
+def _measured(v):
+    return round(float(v), 1) if np.isfinite(v) else None
+
+
 def report(name, x):
     lufs, st = loudness(x)
     pk = 20 * np.log10(np.abs(x).max() + 1e-12)
-    return {"stem": name, "lufs_i": round(float(lufs), 1), "lufs_st_max": round(float(st), 1),
+    return {"stem": name, "lufs_i": _measured(lufs), "lufs_st_max": _measured(st),
             "peak_dbfs": round(float(pk), 1), "true_peak_dbtp": round(float(true_peak_db(x)), 1),
             "seconds": round(len(x) / SR, 3)}
 
@@ -312,7 +318,8 @@ def spectrogram_png(path, tracks, title="", fmax=12000, events=None):
         x = np.asarray(x, float)
         if x.ndim == 2:
             x = x.mean(1)
-        f, tt, s = signal.spectrogram(x, SR, nperseg=2048, noverlap=1536, scaling="spectrum")
+        nperseg = min(2048, len(x))
+        f, tt, s = signal.spectrogram(x, SR, nperseg=nperseg, noverlap=min(1536, nperseg - 1), scaling="spectrum")
         sdb = 10 * np.log10(s + 1e-14)
         m = f <= fmax
         ax.pcolormesh(tt + t0, f[m], sdb[m], shading="auto", cmap="magma", vmin=-120, vmax=-30)

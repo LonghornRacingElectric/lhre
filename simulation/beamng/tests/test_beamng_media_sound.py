@@ -114,6 +114,13 @@ def test_write_wav_takes_a_peak_scaled_to_the_headroom_and_refuses_a_louder_one(
         dsp.write_wav(tmp_path / "b.wav", np.r_[scaled, limit * 1.001])
 
 
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_write_wav_refuses_nan_and_infinite_samples(tmp_path, bad):
+    with pytest.raises(ValueError, match="NaN or infinite"):
+        dsp.write_wav(tmp_path / "bad.wav", np.array([[0.0, 0.25], [bad, 0.0]]))
+    assert not (tmp_path / "bad.wav").exists()
+
+
 def test_bs1770_meter_reads_a_1_khz_sine_at_its_known_loudness():
     # BS.1770: a 0 dB FS sine near 1 kHz in one channel reads -3.01 LUFS.
     x = tone(1000.0, 5.0, amp=10 ** (-20 / 20))
@@ -135,6 +142,13 @@ def test_report_gives_loudness_peak_and_length():
     r = dsp.report("t", tone(1000.0, 2.0, amp=0.5))
     assert r["peak_dbfs"] == pytest.approx(-6.0, abs=0.1) and r["seconds"] == 2.0
     assert r["true_peak_dbtp"] >= r["peak_dbfs"] - 0.05
+
+
+def test_report_gives_null_loudness_for_silence_so_the_json_stays_strict():
+    r = dsp.report("air", np.zeros((SR, 2)))
+    assert (r["lufs_i"], r["lufs_st_max"]) == (None, None)
+    assert json.loads(json.dumps(r, allow_nan=False))["seconds"] == 1.0
+    assert isinstance(dsp.report("t", tone(1000.0, 2.0, amp=0.5))["lufs_i"], float)
 
 
 def test_shaped_noise_has_unit_rms_and_no_energy_outside_its_curve():
@@ -209,6 +223,29 @@ def test_drive_command_writes_stems_and_the_log_path(tmp_path):
     assert t[-1] == pytest.approx(1.0) and x[-1] == pytest.approx(10.0)
 
 
+def strict_json(path):
+    def refuse(name):
+        raise AssertionError(f"{path} has {name}, which is not JSON")
+    return json.loads(path.read_text(encoding="utf-8"), parse_constant=refuse)
+
+
+def test_drive_on_a_stationary_take_writes_strict_json(tmp_path):
+    log = write_log(tmp_path / "take.csv", take_log(1.0, ws=0.0))
+    assert cli.main(["drive", str(log), "--out", str(tmp_path / "out")], stdout=io.StringIO()) == 0
+    meta = strict_json(tmp_path / "out" / "take" / "meta.json")
+    air = next(s for s in meta["stems"] if s["stem"] == "air")
+    assert air["lufs_i"] is None and air["peak_dbfs"] == -240.0
+
+
+def test_drive_plot_takes_a_window_shorter_than_one_spectrogram_segment(tmp_path):
+    log = write_log(tmp_path / "take.csv", take_log(1.0))
+    # 0.02 s is 960 samples, under the 1536-sample overlap of a full segment.
+    assert cli.main(["drive", str(log), "--out", str(tmp_path / "out"), "--plot", "0,0.02"],
+                    stdout=io.StringIO()) == 0
+    od = tmp_path / "out" / "take"
+    assert (od / "stems_sheet.png").is_file() and (od / "meta.json").is_file()
+
+
 def test_drive_needs_the_beamng_columns(tmp_path):
     d = take_log(1.0)
     names = [n for n in d.dtype.names if n != "rear_slip"]
@@ -270,6 +307,14 @@ def test_slow_motion_lowers_the_pitch_like_tape():
     assert peak_hz(y, 300, 700) == pytest.approx(500.0, abs=0.3)
     tt = cut.take_times(1.0, 2.0, [[0.0, 1.0], [2.0, 0.5]])
     assert tt[-1] == pytest.approx(1.0 + 1.5, abs=1e-3)
+
+
+def test_speed_keyframes_in_any_order_read_the_same_take_times():
+    ramp = cut.take_times(1.0, 2.0, [[0.0, 1.0], [2.0, 0.5]])
+    assert np.array_equal(cut.take_times(1.0, 2.0, [[2.0, 0.5], [0.0, 1.0]]), ramp)
+    assert np.array_equal(cut.take_times(1.0, 1.0, 0.5), 1.0 + 0.5 * np.arange(SR) / SR)
+    with pytest.raises(ValueError, match="speed must be > 0"):
+        cut.take_times(1.0, 1.0, [[0.0, 1.0], [1.0, 0.0]])
 
 
 def test_views_take_the_stems_they_name():
@@ -347,6 +392,89 @@ def test_edl_cuts_from_frames_files_shot_plans_and_notes(tmp_path):
     assert len(x) == int(round(1.3 * SR))
 
 
+def test_edl_reads_defaults_film_folders_and_relative_paths_like_the_edit_engine(tmp_path, monkeypatch):
+    import yaml
+    stems = tmp_path / "stems"
+    for name, hz in (("game_ext", 1000.0), ("game_onboard", 700.0)):
+        dsp.write_wav(stems / f"{name}.wav", dsp.stereo(tone(hz, 6.0, amp=0.2)))
+    edl_dir = tmp_path / "edit"
+    for folder, t0 in (("V05", 1.0), ("V06", 3.0)):
+        (edl_dir / "film" / folder).mkdir(parents=True)
+        write_poses(edl_dir / "film" / f"{folder}.frames.jsonl", t0, 200, [20.0, 10.0, 1.5], [0.0, 0.0, 0.5], 10.0)
+    (tmp_path / "plan.json").write_text(json.dumps({"shots": [{"id": "V06", "mode": "track", "take_t0": 9.0}]}),
+                                       encoding="utf-8")
+    edl = {"defaults": {"in": 0.5, "dur": 0.5, "source": {"fps": 100.0}}, "shots": [
+        {"id": "closeup", "source": {"film": "film/V05"}},
+        {"id": "wide", "source": {"pattern": "film/V06/f_%05d.png"}},
+        {"id": "onb", "note": "onboard, take 2.0"},
+        {"id": "spin", "note": "wheelspin, take 1.0"},
+        {"note": "gopro, take 1.5"},
+    ]}
+    (edl_dir / "edl.yaml").write_text(yaml.safe_dump(edl), encoding="utf-8")
+    # The paths in the EDL are relative to its folder, not to the working folder.
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["edl", str(edl_dir / "edl.yaml"), "--stems", str(stems), "--shots", str(tmp_path / "plan.json"),
+                     "--out", str(tmp_path / "cuts")], stdout=io.StringIO()) == 0
+    cuts = {c["id"]: c for c in json.loads((tmp_path / "cuts" / "cuts.json").read_text(encoding="utf-8"))["cuts"]}
+    assert set(cuts) == {"closeup", "wide", "onb", "spin", "s04"}
+    assert (cuts["closeup"]["take_t_in"], cuts["closeup"]["poses"]) == (1.5, str(edl_dir / "film" / "V05.frames.jsonl"))
+    assert (cuts["wide"]["take_t_in"], cuts["wide"]["view"], cuts["wide"]["doppler"]) == (3.5, "track", True)
+    assert (cuts["onb"]["take_t_in"], cuts["onb"]["view"], cuts["onb"]["dur"]) == (2.0, "onboard", 0.5)
+    assert (cuts["spin"]["view"], cuts["s04"]["view"]) == ("chase", "gopro")
+    assert (tmp_path / "cuts" / "s04.wav").is_file()
+
+
+def test_edl_takes_a_shot_source_of_another_kind_over_the_default_source(tmp_path):
+    import yaml
+    stems = tmp_path / "stems"
+    dsp.write_wav(stems / "game_ext.wav", dsp.stereo(tone(1000.0, 6.0, amp=0.2)))
+    edl_dir = tmp_path / "edit"
+    for folder, t0 in (("V05", 1.0), ("V06", 3.0)):
+        (edl_dir / "film" / folder).mkdir(parents=True)
+        write_poses(edl_dir / "film" / f"{folder}.frames.jsonl", t0, 200, [20.0, 10.0, 1.5], [0.0, 0.0, 0.5], 10.0)
+    # The editor renders the shot's image sequence, not the default film folder, so the sound must follow it.
+    edl = {"defaults": {"dur": 0.5, "source": {"film": "film/V06"}},
+           "shots": [{"id": "closeup", "source": {"pattern": "film/V05/f_%05d.png", "fps": 100.0}}]}
+    (edl_dir / "edl.yaml").write_text(yaml.safe_dump(edl), encoding="utf-8")
+    assert cli.main(["edl", str(edl_dir / "edl.yaml"), "--stems", str(stems), "--out", str(tmp_path / "cuts")],
+                    stdout=io.StringIO()) == 0
+    cut_row = json.loads((tmp_path / "cuts" / "cuts.json").read_text(encoding="utf-8"))["cuts"][0]
+    assert cut_row["poses"] == str(edl_dir / "film" / "V05.frames.jsonl") and cut_row["take_t_in"] == 1.0
+
+
+def test_a_view_in_a_note_is_a_whole_word():
+    assert cut.note_view("onboard, take 2.0") == "onboard"
+    assert cut.note_view("trackside pass") == "trackside"
+    assert cut.note_view("track, then trackside") == "track"
+    assert cut.note_view("wheelspin at the exit") == "chase"
+    assert cut.note_view("title card") == "chase"
+
+
+@pytest.mark.parametrize("sid", ["../escape", "a/b", "a\\b", "C:x", "..", ""])
+def test_a_shot_id_must_be_a_plain_file_name(sid):
+    with pytest.raises(cut.CutError, match="plain file name"):
+        cut.file_id(sid)
+
+
+def test_edl_and_shots_refuse_a_shot_id_that_is_a_path(tmp_path, capsys):
+    import yaml
+    stems = tmp_path / "stems"
+    dsp.write_wav(stems / "game_onboard.wav", dsp.stereo(tone(700.0, 2.0, amp=0.2)))
+    (tmp_path / "edl.yaml").write_text(yaml.safe_dump({"shots": [
+        {"id": "N01", "dur": 0.5, "note": "gopro, take 0.5"},
+        {"id": "../escape", "dur": 0.5, "note": "gopro, take 0.5"}]}), encoding="utf-8")
+    out = tmp_path / "out" / "cuts"
+    assert cli.main(["edl", str(tmp_path / "edl.yaml"), "--stems", str(stems), "--out", str(out)],
+                    stdout=io.StringIO()) == 2
+    assert "'../escape' is not a plain file name" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+    (tmp_path / "plan.json").write_text(json.dumps([{"id": "a/b", "mode": "gopro", "take_t0": 0.0, "take_t1": 1.0}]),
+                                        encoding="utf-8")
+    assert cli.main(["shots", str(tmp_path / "plan.json"), "--stems", str(stems), "--out", str(out)],
+                    stdout=io.StringIO()) == 2
+    assert not (tmp_path / "out").exists()
+
+
 def test_window_command_with_a_fixed_camera_and_the_level_command(tmp_path):
     stems = tmp_path / "stems"
     dsp.write_wav(stems / "game_ext.wav", dsp.stereo(tone(1000.0, 4.0, amp=0.2)))
@@ -360,6 +488,13 @@ def test_window_command_with_a_fixed_camera_and_the_level_command(tmp_path):
     assert cli.main(["level", str(stems / "game_ext.wav"), "--lufs", "-30", "-o", str(tmp_path / "l.wav")],
                     stdout=out) == 0
     assert dsp.loudness(dsp.read_wav(tmp_path / "l.wav")[0])[0] == pytest.approx(-30.0, abs=0.05)
+
+
+def test_level_refuses_a_silent_recording(tmp_path, capsys):
+    dsp.write_wav(tmp_path / "silent.wav", np.zeros((SR, 2)))
+    assert cli.main(["level", str(tmp_path / "silent.wav"), "-o", str(tmp_path / "l.wav")], stdout=io.StringIO()) == 2
+    assert "silent.wav: the recording is silent" in capsys.readouterr().err
+    assert not (tmp_path / "l.wav").exists()
 
 
 # Game recordings
@@ -389,6 +524,32 @@ def test_the_launch_and_the_slide_window_come_from_the_log():
     d["beta_deg"][50] = 30.0
     assert game.launch_time(d) == 1.5
     assert game.slide_window(d, 1.5) == pytest.approx((2.0, 3.0))
+
+
+def test_a_take_with_no_slide_after_the_launch_balances_at_the_launch():
+    d = take_log(4.0, phase_at=2.0)
+    d["beta_deg"][50] = 30.0
+    assert game.slide_window(d, 2.0) == pytest.approx((1.5, 2.5))
+
+
+def test_a_balance_window_must_hold_audio_and_a_partial_window_uses_what_it_holds():
+    x = dsp.stereo(tone(1000.0, 4.0, amp=0.2))
+    with pytest.raises(ValueError, match="the window 10-11 s has no audio"):
+        game.window_lufs(x, 10.0, 11.0)
+    with pytest.raises(ValueError, match="no audio"):
+        game.window_lufs(x, -2.0, -1.0)
+    assert game.window_lufs(x, -0.5, 0.5) == game.window_lufs(x, 0.0, 0.5)
+    assert game.window_lufs(x, 3.5, 5.0) == game.window_lufs(x, 3.5, 4.0)
+
+
+def test_game_names_a_recording_with_no_sound_after_the_launch(tmp_path, capsys):
+    log = write_log(tmp_path / "take.csv", take_log(2.0, ws=12.0, phase_at=0.5))
+    dsp.write_wav(tmp_path / "on.wav", dsp.stereo(tone(700.0, 3.0, amp=0.2)))
+    dsp.write_wav(tmp_path / "ext.wav", np.zeros((3 * SR, 2)))
+    assert cli.main(["game", "--log", str(log), "--onboard", str(tmp_path / "on.wav"), "--ext", str(tmp_path / "ext.wav"),
+                     "--slide", "1:2", "--out", str(tmp_path / "out")], stdout=io.StringIO()) == 2
+    assert "ext.wav: no sound to measure from the launch at 0.5 s on" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
 
 
 def test_game_command_sets_the_beds_and_balances_the_synth(tmp_path):
@@ -448,6 +609,24 @@ def test_garage_times_follow_the_firmware_timing_and_the_main_cut_joins_spans(tm
     out, merged = garage.cut_main(x, T["main"])
     assert merged == [[0.0, 4.0], [10.0, 12.0]]
     assert len(out) == 6 * SR
+
+
+def test_the_main_cut_ends_at_the_end_of_its_last_span():
+    ramp = np.repeat((np.arange(12 * SR) / (12 * SR))[:, None], 2, axis=1)
+    for main in ([["a", 0.0, 2.0]], [["a", 0.0, 1.0], ["b", 1.0, 2.0]]):
+        out, merged = garage.cut_main(ramp[: 3 * SR], main)
+        assert merged == [[0.0, 2.0]] and len(out) == 2 * SR
+        assert np.array_equal(out, ramp[: 2 * SR])
+    # A last span at the end of the audio has no handle to drop.
+    out, _ = garage.cut_main(ramp, [["a", 0.0, 2.0], ["b", 10.0, 12.0]])
+    assert len(out) == 4 * SR and np.array_equal(out[-1], ramp[-1])
+
+
+def test_an_excerpt_that_starts_before_the_take_starts_with_silence():
+    x = np.repeat((1.0 + np.arange(3 * SR))[:, None], 2, axis=1)
+    y = garage.excerpt(x, -1.0, 2.0)
+    assert len(y) == 3 * SR and not y[:SR].any() and y[SR].tolist() == [1.0, 1.0]
+    assert np.array_equal(garage.excerpt(x, 0.5, 1.0), x[SR // 2: SR])
 
 
 def test_the_pumps_spin_up_after_their_start_and_settle_at_unit_rms():

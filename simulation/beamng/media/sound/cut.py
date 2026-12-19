@@ -1,6 +1,6 @@
 import json
 import re
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import numpy as np
 
@@ -115,7 +115,8 @@ def take_times(t_in, dur, speed):
     tau = np.arange(int(round(dur * SR))) / SR
     if isinstance(speed, (int, float)):
         return t_in + tau * float(speed)
-    kt, ks = np.array(speed, float).T
+    from beamng.media.edit.plan import parse_speed
+    kt, ks = np.array(parse_speed(speed), float).T
     sp = np.interp(tau, kt, ks)
     return t_in + np.concatenate([[0], np.cumsum(0.5 * (sp[1:] + sp[:-1]) / SR)])
 
@@ -217,9 +218,27 @@ def view_of(mode):
     return mode if mode in VIEWS else "chase"
 
 
-def source_dir(pattern):
-    p = PureWindowsPath(pattern) if "\\" in pattern else Path(pattern)
-    return p.parent
+def note_view(note):
+    return next((w for w in re.findall(r"[A-Za-z]+", note) if w in VIEWS), "chase")
+
+
+def file_id(sid):
+    s = str(sid)
+    if s in ("", ".", "..") or PurePosixPath(s).name != s or PureWindowsPath(s).name != s:
+        raise CutError(f"shot id {s!r} is not a plain file name. The id names the shot's WAV file")
+    return s
+
+
+def _resolve(text, base):
+    p = PureWindowsPath(text) if "\\" in text else Path(text)
+    return p if p.is_absolute() else Path(base, *p.parts)
+
+
+def source_folder(src, edl_dir):
+    if src.get("film"):
+        return _resolve(str(src["film"]), edl_dir)
+    pat = str(src.get("pattern") or "")
+    return _resolve(pat, edl_dir).parent if pat else None
 
 
 def find_poses(shot_id, folder, poses_dir):
@@ -255,7 +274,13 @@ def finish(x, tail_s):
 
 def cmd_edl(args, stdout):
     import yaml
+
+    from beamng.media.edit.plan import merge_defaults
     edl = yaml.safe_load(Path(args.edl).read_text(encoding="utf-8"))
+    edl_dir = Path(args.edl).parent
+    shots = [merge_defaults(edl.get("defaults") or {}, s) for s in edl["shots"]]
+    for i, s in enumerate(shots):
+        file_id(s.setdefault("id", f"s{i:02d}"))
     plan_shots = load_plan(args.shots)
     if not plan_shots:
         stdout.write("no shot plan: views come from the notes, cameras only from frames.jsonl files\n")
@@ -264,7 +289,7 @@ def cmd_edl(args, stdout):
     stems, track = None, None
     od = Path(args.out)
     rows, placed = [], []
-    for s in edl["shots"]:
+    for s in shots:
         sid, src, note = s["id"], s.get("source") or {}, s.get("note") or ""
         tm = timing.get(sid, {})
         speed = tm.get("speed", s.get("speed", 1.0))
@@ -273,8 +298,7 @@ def cmd_edl(args, stdout):
             stdout.write(f"skip {sid}: length in beats or bars; give --plan\n")
             continue
         s_in = float(tm.get("in", s.get("in")) or 0.0)
-        pat = str(src.get("pattern") or "")
-        folder = source_dir(pat) if pat else None
+        folder = source_folder(src, edl_dir)
         ps = (plan_shots.get(folder.name) if folder is not None else None) or plan_shots.get(sid)
         poses_path = find_poses(sid, folder, args.poses)
         poses = read_poses(poses_path) if poses_path else None
@@ -282,7 +306,7 @@ def cmd_edl(args, stdout):
         if poses is not None:
             fps = float(src.get("fps") or poses["fps"])
             t_in = pose_time(poses, float(src.get("start_number", 0)) + s_in * fps)
-        elif pat and ps:
+        elif folder is not None and ps:
             # Frame i of a film folder shows take_t0 + i / fps.
             t_in = float(ps["take_t0"]) + s_in
         elif mt:
@@ -292,7 +316,7 @@ def cmd_edl(args, stdout):
             continue
         if stems is None:
             stems, track = load_stems(args.stems), car_track(args.stems, args.log)
-        mode = (ps or {}).get("mode") or next((m for m in GAME_VIEWS if m in note), "chase")
+        mode = (ps or {}).get("mode") or note_view(note)
         view = view_of(mode)
         rng = shot_range(ps, poses, track)
         x, r = render(stems, view, t_in, dur + args.tail, speed, rng)
@@ -326,13 +350,13 @@ def cmd_edl(args, stdout):
 
 def cmd_shots(args, stdout):
     d = json.loads(Path(args.shots).read_text(encoding="utf-8"))
-    shots = d["shots"] if isinstance(d, dict) else d
+    shots = [s for s in (d["shots"] if isinstance(d, dict) else d) if not args.ids or s["id"] in args.ids]
+    for s in shots:
+        file_id(s["id"])
     stems, track = load_stems(args.stems), car_track(args.stems, args.log)
     od = Path(args.out)
     rows = []
     for s in shots:
-        if args.ids and s["id"] not in args.ids:
-            continue
         view = view_of(s["mode"])
         poses_path = find_poses(s["id"], None, args.poses)
         rng = shot_range(s, read_poses(poses_path) if poses_path else None, track)
@@ -371,7 +395,10 @@ def cmd_level(args, stdout):
     if sr != SR:
         raise CutError(f"resample to {SR} Hz first: ffmpeg -i in.wav -ar {SR} -c:a pcm_s24le out.wav")
     x = dsp.stereo(x)
-    y = x * db(args.lufs - dsp.loudness(x)[0])
+    lufs = dsp.loudness(x)[0]
+    if not np.isfinite(lufs):
+        raise CutError(f"{args.wav}: the recording is silent or under the -70 LUFS gate, so it has no loudness to set")
+    y = x * db(args.lufs - lufs)
     if np.abs(y).max() > db(-1):
         y *= db(-1) / np.abs(y).max()
         stdout.write("limited by the peak: the stem is quieter than the target\n")

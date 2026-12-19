@@ -266,15 +266,24 @@ def cut_main(x, main, xfade_s=0.03):
             merged[-1][1] = b
         else:
             merged.append([a, b])
-    for a, b in merged:
-        segs.append(x[int(round(a * SR)): int(round(b * SR)) + k])
+    for i, (a, b) in enumerate(merged):
+        handle = k if i + 1 < len(merged) else 0
+        segs.append(x[int(round(a * SR)): int(round(b * SR)) + handle])
     out = segs[0]
     for s in segs[1:]:
         w = np.sin(0.5 * np.pi * np.arange(k) / k)[:, None]
         head = out[: len(out) - k]
         mid = out[len(out) - k:] * np.cos(0.5 * np.pi * np.arange(k) / k)[:, None] + s[:k] * w
         out = np.concatenate([head, mid, s[k:]])
-    return out[: len(out) - k] if len(segs) > 1 else out, merged
+    return out, merged
+
+
+def excerpt(x, t0, t1):
+    i0, i1 = int(t0 * SR), int(t1 * SR)
+    y = x[max(i0, 0): i1]
+    if i0 < 0:
+        y = np.concatenate([np.zeros((-i0, *x.shape[1:])), y])
+    return y
 
 
 def cmd_garage(args, stdout):
@@ -296,7 +305,7 @@ def cmd_garage(args, stdout):
     meta["maincut_spans"] = spans
     meta["stems"].append(dsp.report("garage_maincut", mc))
     t0, t1 = times["lv"] - 2.0, times["end"] + 1.5
-    demo = full[int(t0 * SR): int(t1 * SR)]
+    demo = excerpt(full, t0, t1)
     dsp.write_wav(out / "garage_wakeup_demo.wav", demo)
     meta["demo"] = {"file": str(out / "garage_wakeup_demo.wav"), "garage_t0": t0, "lv_at": 2.0}
     meta["stems"].append(dsp.report("garage_wakeup_demo", demo))

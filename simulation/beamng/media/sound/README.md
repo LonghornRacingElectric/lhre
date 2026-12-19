@@ -33,8 +33,13 @@ meter and spectrograms.
   on Windows, PipeWire on Linux), so it is not in these tools.
 
 Every WAV is 48 kHz, 24 bit. `dsp.write_wav` refuses a file with a sample
-peak above -1 dB FS. The cut commands scale a cut down to -1 dB FS if
-they must, and say so (`limited` in `cuts.json`).
+peak above -1 dB FS, or with a NaN or infinite sample. The cut commands
+scale a cut down to -1 dB FS if they must, and say so (`limited` in
+`cuts.json`).
+
+The JSON files and the printed reports give the loudness of each stem.
+A stem with no sound above the -70 LUFS gate has no loudness, so its
+`lufs_i` and `lufs_st_max` are `null`.
 
 ## Run
 
@@ -53,8 +58,9 @@ python -m beamng.media.sound window --stems <stems folder> --view trackside --t0
 python -m beamng.media.sound level <in.wav> --lufs -22 -o <out.wav>
 ```
 
-The outputs go to `simulation/out/beamng/media/sound/` unless you give
-`--out`:
+`window` and `level` write one file, and they need `-o <file>`. They do
+not take `--out`. The other commands write to
+`simulation/out/beamng/media/sound/` unless you give `--out`:
 
 - `drive`: `<name>/` with `whine.wav`, `hiss.wav`, `pumps.wav`,
   `tyres.wav`, `air.wav` and `meta.json`. `<name>` defaults to the log
@@ -121,7 +127,9 @@ the bed lacks:
 
 `game` cuts the game's torque hiss by 4 dB at 3.6 kHz (Q 0.8), so the
 whine leads. It sets each bed to -22 LUFS from the launch on. The launch
-is the first row with `phase` >= 1, or 0 s.
+is the first row with `phase` >= 1, or 0 s. A recording with no sound
+from the launch on has no loudness to set, so `game` stops and names
+the recording. Check the recording and its `--align` entry.
 
 `--align` gives each recording's time map as JSON:
 `{"files": {"<wav name>": {"offset_s": 1.7865, "ratio": 1.000089}}}`.
@@ -139,9 +147,12 @@ best, and writes the gains to `take.json`:
 | `tyres_ext` | `--slide` | -1 LU: outside, a slide is mostly tyre |
 | `air_ext` | 0.6 s each side of the top speed | -20 LU: no wind on the car's microphone |
 
-`--slide` defaults to 0.5 s each side of the peak \|sideslip\| after the
-launch. The showcase used the S1 exit slide, `--slide 9.4:10.4`. Its
-largest slide was at 78.2 s.
+`--slide` defaults to 0.5 s each side of the peak \|sideslip\| from the
+launch row on. If the sideslip stays at 0 after the launch, the window
+centres on the launch row. The showcase used the S1 exit slide,
+`--slide 9.4:10.4`. Its largest slide was at 78.2 s. A window must hold
+at least one sample of the take. A window that is partly before 0 s or
+after the end uses the samples that it holds.
 
 ## Views and distance
 
@@ -207,6 +218,19 @@ each one to the EDL as an effect on its shot. With `--plan`, the cuts use
 the render's snapped lengths and speeds, and `bed.wav` is the whole
 effects track on video time.
 
+`edl` reads each shot as the [edit engine](../edit/README.md) does:
+
+- Each shot gets the EDL's `defaults` under its own keys, a `source`
+  included.
+- A shot with no `id` gets `s00`, `s01` and so on.
+- The source folder is `source.film`, or the folder of `source.pattern`.
+  A relative path starts at the folder of the EDL file.
+
+The plan JSON of `--plan` has no sources, so `edl` always reads them from
+the EDL. A shot id names the shot's WAV file, so it must be a plain file
+name. An id with `/`, `\`, a drive or `..` stops `edl` and `shots` before
+they write a file.
+
 `edl` finds the take time at the cut in this order:
 
 | Source | Take time at the cut |
@@ -217,9 +241,12 @@ effects track on video time.
 | Anything else (a card or a slate) | No file. `edl` says so |
 
 The view is the shot plan's `mode`, else the first view name in the note,
-else `chase`. The speed (a number, or keyframes `[[t, speed], ...]`)
-changes the read rate. So slow motion lowers the pitch like tape: a 0.5x
-shot drops an octave.
+else `chase`. A view name in a note is a whole word, `onboard` included.
+So `wheelspin` does not select `wheel`. The speed (a number, or keyframes
+`[[t, speed], ...]` in any order) changes the read rate. `edl` sorts the
+keyframes with the edit engine's own parser, so the sound follows the
+picture. Slow motion lowers the pitch like tape: a 0.5x shot drops an
+octave.
 
 ## Garage set
 
@@ -259,6 +286,12 @@ firmware timing after LV on:
 The garage stems are on garage time. The showcase edit placed them in the
 EDL as effects.
 
+- `garage_maincut.wav` joins the `main` spans with 30 ms crossfades. It
+  ends at the end of the last span.
+- `garage_wakeup_demo.wav` runs from 2 s before LV on to 1.5 s after
+  `T_END`. If LV on is less than 2 s into the garage take, silence fills
+  the start, so LV on stays at 2 s into the demo.
+
 ## Mix under the music
 
 The showcase delivered at -14 LUFS with the master true peak under
@@ -280,9 +313,10 @@ synthetic tones, noise and logs. They check the 24-bit round trip, the
 -1 dB FS guard, the BS.1770 meter and its gate, the synth orders and
 noise bands, the distance gain law, the Doppler delay and pitch, slow
 motion, the views, the camera readers, the `edl`, `window`, `level`,
-`drive` and `game` commands, the exciter, the buzzer pitch and the garage
-timing. They do not check how the stems sound, the full garage build, the
-spectrogram sheets or the `shots` command.
+`drive` and `game` commands, the exciter, the buzzer pitch, the garage
+timing, the main cut and the demo start. They do not check how the stems
+sound, the full garage build or the look of the spectrogram sheets. They
+run `shots` only to check that it refuses a bad shot id.
 
 ## Gotchas
 
@@ -291,6 +325,9 @@ spectrogram sheets or the `shots` command.
 - The game bed has nothing above 8.2 kHz. Without the exciter and the
   synth, exterior shots sound dull.
 - `dsp.write_wav` refuses a peak above -1 dB FS. Scale the signal first.
+- `level` stops on a recording with no sound above the -70 LUFS gate,
+  because it has no loudness to scale. `game` does the same for a
+  recording.
 - The writer scales by 2^23 - 1 and the reader by 2^23, so a round trip
   can differ by 1.5 steps of 2^-23.
 - `edl` without a shot plan and without frames files has no cameras, so

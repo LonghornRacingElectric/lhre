@@ -41,7 +41,9 @@ def excite(x, rel_db=EXCITE_DB):
 
 
 def window_lufs(x, t0, t1):
-    a, b = max(int(t0 * SR), 0), int(t1 * SR)
+    a, b = max(int(t0 * SR), 0), min(int(t1 * SR), len(x))
+    if b <= a:
+        raise ValueError(f"the window {t0:g}-{t1:g} s has no audio: the take runs from 0 to {len(x) / SR:g} s")
     y = dsp.kweight(x[a:b]) ** 2
     return -0.691 + 10 * np.log10(y.sum(1).mean() + 1e-20)
 
@@ -54,8 +56,8 @@ def launch_time(d):
 
 
 def slide_window(d, t_launch):
-    live = d["t_s"] >= t_launch
-    i = int(np.argmax(np.abs(d["beta_deg"]) * live))
+    live = np.flatnonzero(d["t_s"] >= t_launch)
+    i = live[int(np.argmax(np.abs(d["beta_deg"][live])))]
     t = float(d["t_s"][i])
     return t - SLIDE_HALF_S, t + SLIDE_HALF_S
 
@@ -83,7 +85,11 @@ def build(log, recordings, align=None, slide=None, out=None):
         offset_s, ratio = alignment(align, wav)
         x = game_on_take(wav, offset_s, ratio, n)
         x = excite(dsp.peaking(x, *GAME_EQ))
-        g = GAME_LUFS - dsp.loudness(x[live])[0]
+        lufs = dsp.loudness(x[live])[0]
+        if not np.isfinite(lufs):
+            raise ValueError(f"{wav}: no sound to measure from the launch at {t_launch:g} s on. Check the recording "
+                             f"and its alignment")
+        g = GAME_LUFS - lufs
         stems[key] = x * db(g)
         meta["game"][key] = {"file": str(wav), "offset_s": offset_s, "ratio": ratio, "gain_db": round(g, 2)}
 
