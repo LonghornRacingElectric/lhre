@@ -22,13 +22,13 @@ import yaml
 
 # Executable -> (node class, launch arguments it gets under the same name).
 NODES = {
-    'pursuit_node': (PurePursuit, [
-        'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
-        'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
-    # The C++ shell is the default (#379). It declares the Python node's
-    # parameters with the same types (test_mission_shell.cpp pins them), and
+    # The C++ shells are the default (#377, #379). Each declares the Python
+    # node's parameters with the same types (its shell gtest pins them), and
     # rclcpp refuses a mistyped override as rclpy does, so the Python node
     # stands in to start.
+    'pursuit_node_cpp': (PurePursuit, [
+        'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
+        'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
     'mission_manager_cpp': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
     'inertial_sim': (InertialSim, ['wheel_scale_error', 'wheel_speed_noise_std']),
     'publish_cones': (ConePublisher, ['seed', 'track_style', 'num_waypoints',
@@ -63,7 +63,7 @@ OVERRIDES = {
     'max_range_m': ('30', 30.0),
 }
 
-ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node',
+ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node_cpp',
           'mission_manager_cpp', 'metrics_node']
 EKF = ['inertial_sim', 'ekf_node_cpp']
 # safety_node's C++ shell is the default (#380); safety_impl:=python runs safety_node.
@@ -219,12 +219,9 @@ def _remap_text(node):
 
 
 @pytest.mark.parametrize('impl, executable', [
-    (None, 'pursuit_node'), ('python', 'pursuit_node'), ('cpp', 'pursuit_node_cpp')])
+    (None, 'pursuit_node_cpp'), ('python', 'pursuit_node'), ('cpp', 'pursuit_node_cpp')])
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 def test_pursuit_impl_swaps_only_the_executable(monkeypatch, perception, impl, executable):
-    # Python stays the default until the C++ port (#377) passes the gate.
-    # The shell declares the Python node's parameter types
-    # (test_pursuit_shell.cpp pins them), so the Python node stands in above.
     overrides = {'pursuit_impl': impl} if impl else {}
     context, nodes = _launch(monkeypatch, perception=perception, fault='cmd_nan', **overrides)
     (node,) = [n for n in nodes if n.node_package == 'lhr_control']

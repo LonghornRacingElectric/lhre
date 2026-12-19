@@ -92,7 +92,7 @@ def test_local_path_launch_parameters(
     for name in ('planning_horizon_m', 'max_path_gap_m', 'max_path_turn_deg'):
         assert name not in context.launch_configurations
         assert name not in planner
-    params = evaluate_parameters(context, nodes['pursuit_node']._Node__parameters)[0]
+    params = evaluate_parameters(context, nodes['pursuit_node_cpp']._Node__parameters)[0]
     assert params['path_timeout_sec'] == expected['path_timeout_sec']
     assert type(params['path_timeout_sec']) is float
     with _node(PurePursuit, params) as node:

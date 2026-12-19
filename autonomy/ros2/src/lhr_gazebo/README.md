@@ -479,9 +479,8 @@ same node name, topics and parameters. See
 [lhr_mission_manager](../lhr_mission_manager/README.md).
 
 `pursuit_impl` picks the pure pursuit controller's implementation in both
-perception branches: `python` (the default) or `cpp`, the C++ port from
-#377, with the same node name, topics and parameters. Python stays the
-default until the C++ node passes the gate and the jet-sone timing. See
+perception branches: `cpp` (the default, the C++ port from #377) or
+`python`, with the same node name, topics and parameters. See
 [lhr_control](../lhr_control/README.md#python-and-c-nodes).
 
 ## Mid-360 cloud source and Foxglove

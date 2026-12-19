@@ -438,7 +438,7 @@ def generate_launch_description():
             ])),
         auto_go_arg,
         mission_impl_arg,
-        impl_argument('pursuit'),
+        impl_argument('pursuit', default='cpp'),
         ready_hold_arg,
         run_id_arg,
         record_arg,

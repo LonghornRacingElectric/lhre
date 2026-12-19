@@ -34,12 +34,12 @@ The nodes fill `wheelbase` and `max_steer` from `load_vehicle()`, and both
 cores refuse a missing or non-positive value for these and `control_hz`.
 
 `pursuit_impl` picks the version in `gazebo_demo.launch.py` (both
-perception branches) and `mvs_demo.launch.py`. Python is the default until
-the C++ node passes the gate and the jet-sone timing:
+perception branches) and `mvs_demo.launch.py`. C++ is the default. To run
+the Python node:
 
 ```bash
-./scripts/run_gazebo_demo.sh pursuit_impl:=cpp
-ros2 launch lhr_demo mvs_demo.launch.py pursuit_impl:=cpp
+./scripts/run_gazebo_demo.sh pursuit_impl:=python
+ros2 launch lhr_demo mvs_demo.launch.py pursuit_impl:=python
 ```
 
 The C++ core reuses its path buffer, so a control tick allocates no
