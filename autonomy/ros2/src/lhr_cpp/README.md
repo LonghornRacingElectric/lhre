@@ -272,7 +272,8 @@ Floats also get a line each with the largest difference seen per field.
   where no output was compared fails, so a wrong topic name can't pass.
   `--topic name=/other` reads an input from another topic. An adapter can
   name inputs in `optional_inputs`. A bag can lack their topics, as a
-  recording without `/tf` can for a node that also reads `/tf_static`.
+  recording without `/tf` can for a node that also reads `/tf_static`. A bag
+  that has none of the inputs is an error.
 - **Shows where.** A failure names the bag, the output, its time, the field
   and both values, and the summary gives the largest difference per field.
   `--report out.json` writes all of it.
