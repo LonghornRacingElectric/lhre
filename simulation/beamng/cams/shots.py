@@ -423,11 +423,13 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
                 with open(out / f"{sid}.frames.jsonl", "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(frame_record(i, st, pos, d, up, fov_now or c.fov_x)) + "\n")
                 caps_now = [] if i in done.get(sid, ()) else caps
-                low = min(free_gb(out), free_gb(args.userfolder))
+                # The game writes a frame to its capture folder, which can be a junction to a third drive.
+                disks = [out, args.userfolder] + [k.disk for k, _ in caps_now if getattr(k, "disk", None)]
+                low = min(free_gb(d) for d in disks)
                 if caps_now and ss > 1 and low < args.min_free_gb:
                     say(json.dumps({"state": "stopped: disk", "free_gb": round(low, 2), "sid": sid, "i": i}))
-                    raise SystemExit(f"stopped: under {args.min_free_gb} GB free on the output or game drive. "
-                                     "Free space and run again with --resume")
+                    raise SystemExit(f"stopped: under {args.min_free_gb} GB free on the output, game or capture "
+                                     "drive. Free space and run again with --resume")
                 for cap, folder in caps_now:
                     t_shot = clock()
                     path = out / folder / f"f_{i:05d}.{ext}"

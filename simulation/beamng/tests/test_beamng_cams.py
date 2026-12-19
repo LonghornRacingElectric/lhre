@@ -845,6 +845,14 @@ def test_free_gb_measures_the_drive_of_the_nearest_folder_that_exists(tmp_path):
     assert seen == [tmp_path.resolve()] * 2
 
 
+def test_a_supersampled_pass_stops_when_the_capture_folder_drive_is_low(tmp_path, monkeypatch):
+    # The capture folder can be a junction to a drive that is neither the output drive nor the game drive.
+    monkeypatch.setattr(shots, "free_gb", lambda p: 1.0 if "lhr_cams" in str(p) else 100.0)
+    args, log_path = shot_args(tmp_path, "--ss", "2", "--min-free-gb", "4")
+    with pytest.raises(SystemExit, match="under 4.0 GB free on the output, game or capture drive"):
+        film(args, new_game(tmp_path, log_path))
+
+
 class DropGame(TakeGame):
     def __init__(self, *a, drop=(), **kw):
         super().__init__(*a, **kw)
