@@ -50,7 +50,10 @@ TEST(Sides, DegenerateMapsAndLengthValidation)
   EXPECT_TRUE(classify_cone_sides({}, {}).empty());
   EXPECT_EQ(classify_cone_sides({{0., 0., 1.}}, {-1.}), (std::vector<int>{-1}));
   const std::vector<Cone> line{{0., 0., 1.}, {1., 0., 1.}, {2., 0., 1.}};
+  // Qhull fails on collinear cones. Its report must not reach the node log.
+  testing::internal::CaptureStderr();
   EXPECT_EQ(classify_cone_sides(line, {1., -1., 0.}), (std::vector<int>{1, -1, 0}));
+  EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
   EXPECT_THROW(classify_cone_sides(line, {}), std::invalid_argument);
   EXPECT_THROW(
     classify_cone_sides(line, {1., 1., 1.}, 3., 3.3, .7, std::vector<double>{}),
