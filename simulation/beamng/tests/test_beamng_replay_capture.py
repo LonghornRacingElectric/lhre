@@ -1,6 +1,7 @@
 """Tests of the replay viewer's game video capture (simulation/beamng/replay/capture.py)."""
 import json
 import math
+import subprocess
 
 import numpy as np
 import pytest
@@ -239,6 +240,40 @@ def cold_capturer(statuses, placed):
     cap.frames_dir.rmdir()
     cap.frame = lambda: cap.rows.append({"step": cap.backend.steps})
     return cap
+
+
+def test_a_capture_deletes_the_frames_of_an_earlier_run_of_its_window(tmp_path):
+    frames = tmp_path / "w0174.62"
+    frames.mkdir()
+    for name in ("f_00000.png", "a_00000.png", "out_00000.png", "out_00450.png", "notes.txt"):
+        (frames / name).write_bytes(b"old")
+    capture.Capturer(None, None, frames)
+    assert sorted(p.name for p in frames.iterdir()) == ["notes.txt"]
+
+
+@pytest.mark.parametrize("error", [RuntimeError("the camera frame was not ready"), FileNotFoundError("ffmpeg"),
+                                   subprocess.CalledProcessError(1, ["ffmpeg"])])
+def test_main_turns_a_capture_failure_into_one_error_line(error, tmp_path, monkeypatch, capsys):
+    from beamng.drive.backend import BeamngpyBackend
+
+    class Game:
+        closed = False
+
+        def prepare(self, level, model, config):
+            raise error
+
+        def close(self):
+            Game.closed = True
+
+    windows = tmp_path / "windows"
+    windows.mkdir()
+    (windows / "windows.json").write_text(json.dumps({"windows": [], "constants": {}}), encoding="utf-8")
+    (windows / "reference.csv").write_text("t_s,speed_mps\n0.0,1.0\n", encoding="utf-8")
+    monkeypatch.setattr(BeamngpyBackend, "open", staticmethod(lambda **kw: Game()))
+    code = capture.main(["--viewer", str(tmp_path / "viewer"), "--windows", str(windows), "--runs",
+                         str(tmp_path / "runs"), "--frames", str(tmp_path / "frames")])
+    assert code == 1 and Game.closed
+    assert capsys.readouterr().err == f"python -m beamng.replay.capture: {error}\n"
 
 
 def test_cold_capturer_places_the_course_just_before_the_window_and_films_from_there(tmp_path, monkeypatch):

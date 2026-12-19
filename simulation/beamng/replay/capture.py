@@ -278,6 +278,10 @@ class Capturer:
         self.camera = camera
         self.frames_dir = Path(frames_dir)
         self.frames_dir.mkdir(parents=True, exist_ok=True)
+        # ffmpeg reads out_%05d.png up to the first gap, so frames of an earlier, longer run would join the video.
+        for pattern in ("f_*.png", "a_*.png", "out_*.png"):
+            for old in self.frames_dir.glob(pattern):
+                old.unlink()
         self.ready_tries = ready_tries
         self.sleep = sleep or (lambda: time.sleep(0.002))
         self.rows = []
@@ -907,7 +911,7 @@ def main(argv=None, stdout=None):
         for w in windows:
             capture_window(backend, backend.bng, args, rig, georef, placement, z, reference, meta["constants"], w,
                            colours, stdout, label)
-    except (DriveError, ValueError) as err:
+    except (DriveError, ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as err:
         sys.stderr.write(f"python -m beamng.replay.capture: {err}\n")
         return 1
     finally:
