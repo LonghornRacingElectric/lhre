@@ -235,6 +235,9 @@ DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
 {
   detected_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>(
     "/lhr/sensor/cones_detected", rclcpp::QoS(1).reliable().transient_local());
+  // Which scan each map came from, on this node's clock, as in the Python node (#417).
+  scan_pub_ = create_publisher<std_msgs::msg::Header>(
+    "/lhr/sensor/cones_detected/scan_received", rclcpp::QoS(1).reliable().transient_local());
   debug_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/lhr/perception/debug", 10);
   // Band mode fits nothing, so it publishes nothing, as in the Python node.
   if (core_.config().ground_model == "plane") {
@@ -277,7 +280,7 @@ void DetectorShell::process()
   std::string error;
   for (std::size_t remaining = pending_.size(); remaining > 0; --remaining) {
     const auto index = remaining - 1;
-    const auto cloud = pending_[index].cloud;
+    const auto [cloud, received_at] = pending_[index];
     if (
       cloud->header.frame_id.empty() ||
       (cloud->header.stamp.sec == 0 && cloud->header.stamp.nanosec == 0)) {
@@ -317,6 +320,9 @@ void DetectorShell::process()
     if (!core_.cone_map.empty()) {
       detected_pub_->publish(
         make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), false));
+      std_msgs::msg::Header scan;
+      scan.stamp = received_at;
+      scan_pub_->publish(scan);
       // Nothing reads the volatile debug topic without a subscriber, so do not build it.
       if (debug_pub_->get_subscription_count() > 0) {
         debug_pub_->publish(
