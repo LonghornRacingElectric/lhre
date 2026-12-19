@@ -81,7 +81,7 @@ def dry_run(opts):
 
 
 def summary(args, opts, info, status, stats, csv_text, wall_s):
-    return {"tag": args.tag, "config": opts.config, "limits": [opts.ay, opts.ax, opts.brake, opts.vmax],
+    return {"tag": args.tag, "config": opts.config, "limits": take.limits(opts),
             "profile_lap_s": info["profile_lap_s"], "slides": opts.slides, "slide_set": opts.slide_set,
             "cones": opts.cones, "gains": opts.gains, "status": status, "hits": stats.get("hits"),
             "cone_check": info["cone_check"], "placed": info["placed"],
@@ -114,6 +114,8 @@ def main(argv=None, open_backend=BeamngpyBackend.open, clock=time.monotonic):
         code, params, info = take.setup(backend, opts, args.tag, prepare=not args.no_prepare)
         take.start(backend, code)
         status = take.run_to_end(backend, params["status"], time_limit_s=args.time_limit_s)
+        if take.running(status):
+            status = take.stop(backend, params["status"]) or status
         stats, csv_text = take.finish(backend, params)
     finally:
         backend.close(quit=args.quit)
@@ -121,4 +123,7 @@ def main(argv=None, open_backend=BeamngpyBackend.open, clock=time.monotonic):
     write_outputs(args.out, args.tag, csv_text, result)
     print(json.dumps({k: result[k] for k in ("tag", "profile_lap_s", "status", "hits", "cone_check", "csv_md5",
                                               "wall_s")}))
+    if not csv_text:
+        print(f"The driver wrote no log at {params['csv']}.", file=sys.stderr)
+        return 1
     return 0 if status.get("state") == "done" else 1
