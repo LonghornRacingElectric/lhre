@@ -138,7 +138,9 @@ lap: null
 - `x_m` and `y_m` must be in metres in a flat frame. Convert GNSS
   latitude and longitude to a local frame first. The tool does not do it.
 - A blank or non-numeric cell gets a value by linear interpolation from
-  its neighbours.
+  its neighbours. For `heading_rad`, the tool unwraps the known values
+  first. So a gap where the heading wraps at pi rad (180 deg) fills
+  along the shorter arc, not through 0 rad.
 - A required field with no column, or a mapped column that the log does
   not have, stops the tool with a message.
 
@@ -161,11 +163,15 @@ the course design holds the lot frame as `ang`, `u0` and `v0`.
 
 - Lap 1 starts at the first row with `phase` >= 1. Before that row, the
   clock shows 0:00.00. The lap time never goes negative. A log with no
-  `phase` column starts lap 1 at its first row.
+  `phase` column starts lap 1 at its first row. A log with a `phase`
+  column that never reaches 1 keeps the clock at 0:00.00 to its end.
 - A lap ends where the car crosses the lap line. The lap line is the
   plane through the lap 1 start position, normal to the heading there.
-  The tool finds the crossing within 50 rows of each change of the `lap`
-  column and interpolates it between two rows.
+  For each change of the `lap` column, the tool takes the crossing
+  nearest to that row, within 50 rows of it and after the previous lap
+  end. It interpolates the crossing between two rows. So a log at a low
+  rate, with more than one lap in 50 rows, also works. A change of the
+  `lap` column at or before the start of lap 1 does not end a lap.
 - The last lap ends at the last row. If the log stops less than 0.25 s
   short of the line, the tool extrapolates to the line at the last speed.
 - The LAST readout shows from lap 2. `--lap-times` replaces the measured
@@ -208,9 +214,10 @@ python -m pytest beamng/tests/test_beamng_media_overlay.py -q
 
 `make -C simulation unit` runs them in the container. The tests make
 synthetic logs: a car that waits 1 s, then drives a 20 m circle at
-10 m/s. They check the lap rules, the column map, zero-phase smoothing,
-the hysteresis, the map frame, the g-g acceleration, the input files, a
-small rendered frame and the commands. They do not run `preview`
+10 m/s. They check the lap rules (also on a 1 Hz log), the column map,
+zero-phase smoothing, the hysteresis, the map frame, the g-g
+acceleration, the input files, the mini map size, a small rendered frame
+and the commands. They do not run `preview`
 (no ffmpeg in CI), and they do not check the look of the HUD.
 
 ## Gotchas
@@ -238,8 +245,11 @@ small rendered frame and the commands. They do not run `preview`
 - `--frames` holds `f_NNNNN.jpg` at 25 fps, and frame f shows
   (f + 1) / 25 s. The showcase preview capture polled the camera after
   each 1/25 s step, so its first frame shows 0.04 s.
-- The mini map scales to the width of the corner panel. A course that is
-  taller than it is wide makes a tall corner panel.
+- The mini map scales to the width of the corner panel, 356 px. A course
+  that is taller than it is wide makes a tall corner panel. The map is at
+  most 638 px tall (`Hud.MAP_MAX_H`), so the corner panel stays 48 px
+  above the right panel. A course that would be taller scales to that
+  height, and the map is centred in the width.
 - At a small `--scale`, thin lines become 1 px wide.
 
 ### Check: the showcase take

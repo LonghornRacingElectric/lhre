@@ -38,18 +38,25 @@ def to_map(x, y, frame):
 def lap_bounds(d):
     t = d["t_s"]
     lap = d["lap"].astype(int) if "lap" in d else np.zeros(len(t), int)
-    i0 = int(np.argmax(d["phase"] >= 1)) if "phase" in d and np.any(d["phase"] >= 1) else 0
-    t_go = float(t[i0]) if "phase" in d else float(t[0])
+    launched = "phase" in d and np.any(d["phase"] >= 1)
+    i0 = int(np.argmax(d["phase"] >= 1)) if launched else 0
+    if "phase" not in d:
+        t_go = float(t[0])
+    else:
+        # A log that never reaches phase 1 never starts the clock.
+        t_go = float(t[i0]) if launched else float(t[-1])
     h0 = float(d["heading_rad"][i0])
     s = (d["x_m"] - d["x_m"][i0]) * math.cos(h0) + (d["y_m"] - d["y_m"][i0]) * math.sin(h0)
     ends = []
-    for k in [k for k in range(1, len(t)) if lap[k] != lap[k - 1]]:
-        tc = float(t[k])
+    for k in [k for k in range(1, len(t)) if lap[k] != lap[k - 1] and t[k] > t_go]:
+        prev = ends[-1] if ends else t_go
+        tc = None
         for j in range(max(1, k - 50), min(len(t), k + 50)):
             if s[j - 1] < 0 <= s[j]:
-                tc = float(t[j - 1] + (t[j] - t[j - 1]) * -s[j - 1] / (s[j] - s[j - 1]))
-                break
-        ends.append(tc)
+                tj = float(t[j - 1] + (t[j] - t[j - 1]) * -s[j - 1] / (s[j] - s[j - 1]))
+                if tj > prev and (tc is None or abs(tj - t[k]) < abs(tc - t[k])):
+                    tc = tj
+        ends.append(float(t[k]) if tc is None else tc)
     t_last = float(t[-1])
     v = float(d["speed_mps"][-1])
     if s[-1] < 0 and v > 1.0 and -s[-1] / v < 0.25:
@@ -142,4 +149,7 @@ def load_line(path):
 
 def fmt_clock(s):
     m = int(s // 60)
-    return f"{m}:{s - 60 * m:05.2f}"
+    sec = s - 60 * m
+    if f"{sec:.2f}" == "60.00":
+        m, sec = m + 1, 0.0
+    return f"{m}:{sec:05.2f}"

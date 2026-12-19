@@ -165,6 +165,8 @@ class Hud:
     LEFT = (48, 1080 - 48 - 170, 520, 170)
     RIGHT = (1920 - 48 - 640, 1080 - 48 - 170, 640, 170)
     CORNER_W = 400
+    # The tallest map that keeps the corner panel 48 px above the right panel.
+    MAP_MAX_H = RIGHT[1] - 48 - 48 - 84 - 44
 
     def __init__(self, tel, cones, line, style=STYLE, font_head=None, font_body=None, caption="", scale=1.0):
         self.tel, self.st, self.caption = tel, style, caption
@@ -178,14 +180,18 @@ class Hud:
         lo, hi = pts.min(0), pts.max(0)
         mw = self.CORNER_W - 2 * 22
         sc = mw / max(hi[0] - lo[0], 1e-6)
+        x0 = 22.0
+        if (hi[1] - lo[1]) * sc > self.MAP_MAX_H:
+            sc = self.MAP_MAX_H / (hi[1] - lo[1])
+            x0 = 22 + (mw - (hi[0] - lo[0]) * sc) / 2
         mh = (hi[1] - lo[1]) * sc
-        self.map_box = (22, 84, 22 + mw, 84 + mh)
-        self._lo, self._hi, self._sc = lo, hi, sc
+        self.map_box = (x0, 84, 44 + mw - x0, 84 + mh)
+        self._lo, self._hi, self._sc, self._x0 = lo, hi, sc, x0
         self.cones, self.line = cones, line
         self.corner = (1920 - 48 - self.CORNER_W, 48, self.CORNER_W, int(84 + mh + 44))
 
     def map_tf(self, u, v):
-        return 22 + (u - self._lo[0]) * self._sc, 84 + (self._hi[1] - v) * self._sc
+        return self._x0 + (u - self._lo[0]) * self._sc, 84 + (self._hi[1] - v) * self._sc
 
     def panel(self, w, h):
         return Panel(w, h, self.st, self.f, self.ss, self.scale)

@@ -75,6 +75,46 @@ def test_a_log_in_unix_seconds_reads_as_the_same_log_from_zero(phase):
         assert b["kmh"] == pytest.approx(a["kmh"], abs=1e-6)
 
 
+@pytest.mark.parametrize("lap_column", [True, False])
+def test_a_log_that_never_reaches_phase_one_keeps_the_clock_at_zero(tmp_path, lap_column):
+    d = circle_log()
+    d["phase"] = np.zeros(len(d["t_s"]))
+    if not lap_column:
+        del d["lap"]
+    tel = telemetry.Telemetry(d)
+    assert tel.n_laps == 1
+    for t in (0.0, SETTLE_S + 2.0, SETTLE_S + 1.5 * LAP_S, tel.t_end):
+        s = tel.at(t)
+        assert (s["lap"], s["lap_t"], s["last"]) == (1, 0.0, None)
+    out = io.StringIO()
+    assert cli.main(["--log", str(write_csv(tmp_path / "log.csv", d)), "laps"], stdout=out) == 0
+    assert "LAP 1/1 0:00.00" in out.getvalue()
+
+
+def test_a_lap_counter_change_before_the_launch_ends_no_lap():
+    d = circle_log()
+    d["lap"] = d["lap"] + (d["t_s"] >= 0.5)
+    tel = telemetry.Telemetry(d)
+    assert tel.n_laps == 3 and tel.lap_start[0] == pytest.approx(SETTLE_S)
+
+
+def test_a_1_hz_log_with_10_s_laps_ends_each_lap_at_its_own_crossing():
+    lap_s, go = 10.4, 2.0
+    t = np.arange(0.0, 50.0, 1.0)
+    th = np.maximum(t - go, 0.0) * 2 * math.pi / lap_s
+    moving = t >= go
+    d = {"t_s": t, "phase": moving.astype(float), "lap": np.floor(th / (2 * math.pi)),
+         "x_m": R_M * np.cos(th), "y_m": R_M * np.sin(th), "heading_rad": th + math.pi / 2,
+         "speed_mps": 2 * math.pi * R_M / lap_s * moving}
+    tel = telemetry.Telemetry(d)
+    # Each 50-row search window holds four crossings here.
+    assert tel.n_laps == 5
+    assert np.all(np.diff(tel.lap_start) > 0)
+    assert tel.lap_start == pytest.approx(go + lap_s * np.arange(5), abs=0.05)
+    assert tel.lap_time[:4] == pytest.approx(lap_s, abs=0.05)
+    assert [tel.at(go + lap_s * (k + 0.5))["lap"] for k in range(5)] == [1, 2, 3, 4, 5]
+
+
 def test_a_lap_ends_at_the_line_crossing_and_not_at_the_lap_counter_row():
     tel = telemetry.Telemetry(circle_log(lap_lag_s=0.2))
     assert tel.n_laps == 3
@@ -113,6 +153,13 @@ def test_clock_format():
     assert telemetry.fmt_clock(0.0) == "0:00.00"
     assert telemetry.fmt_clock(42.4915) == "0:42.49"
     assert telemetry.fmt_clock(65.5) == "1:05.50"
+
+
+def test_clock_format_carries_a_rounded_minute():
+    assert telemetry.fmt_clock(59.994) == "0:59.99"
+    assert telemetry.fmt_clock(59.999) == "1:00.00"
+    assert telemetry.fmt_clock(60.0) == "1:00.00"
+    assert telemetry.fmt_clock(119.996) == "2:00.00"
 
 
 # Column map
@@ -174,6 +221,18 @@ def test_blank_cells_fill_from_their_neighbours_and_time_must_increase(tmp_path)
     (tmp_path / "bad.csv").write_text("t_s,x_m,y_m,heading_rad,speed_mps\n0,0,0,0,1\n0,0,0,0,1\n", encoding="utf-8")
     with pytest.raises(LogError, match="increase"):
         columns.read_log(tmp_path / "bad.csv", columns.load_map())
+
+
+def test_a_heading_gap_across_pi_fills_the_short_way_and_a_full_heading_stays_as_logged(tmp_path):
+    (tmp_path / "log.csv").write_text("t_s,x_m,y_m,heading_rad,speed_mps,throttle\n0,0,0,3.13,1,0.0\n"
+                                      "0.1,0.1,0,,1,\n0.2,0.2,0,-3.13,1,0.5\n", encoding="utf-8")
+    data = columns.read_log(tmp_path / "log.csv", columns.load_map())
+    # Through 0 rad the gap would read as a heading reversal.
+    assert data["heading_rad"][1] == pytest.approx(math.pi, abs=1e-4)
+    assert data["throttle"] == pytest.approx([0.0, 0.25, 0.5])
+    (tmp_path / "full.csv").write_text("t_s,x_m,y_m,heading_rad,speed_mps\n0,0,0,3.13,1\n0.1,0.1,0,-3.13,1\n"
+                                       "0.2,0.2,0,3.13,1\n", encoding="utf-8")
+    assert columns.read_log(tmp_path / "full.csv", columns.load_map())["heading_rad"].tolist() == [3.13, -3.13, 3.13]
 
 
 # Display signals
@@ -282,6 +341,28 @@ def test_the_slide_highlight_turns_the_right_panel_orange_only_in_a_slide():
         return np.count_nonzero((right[..., 0] > 190) & (abs(right[..., 1] - 0x7F) < 30) & (right[..., 2] < 60))
     assert orange_pixels(0.0) == 0
     assert orange_pixels(15.0) > 20
+
+
+@pytest.mark.parametrize("line", [[[0.0, 0.0], [0.0, 10.0]], [[0.0, 0.0], [1.0, 10.0]]])
+def test_a_tall_course_fits_the_map_above_the_right_panel(line):
+    tel = telemetry.Telemetry(circle_log())
+    h = hud.Hud(tel, np.zeros((0, 2)), np.array(line), scale=0.25)
+    assert h.corner[3] == int(84 + hud.Hud.MAP_MAX_H + 44)
+    assert h.corner[1] + h.corner[3] <= hud.Hud.RIGHT[1] - 48
+    (x0, y0), (x1, y1) = h.map_tf(*line[0]), h.map_tf(*line[1])
+    assert (y0, y1) == pytest.approx((84 + hud.Hud.MAP_MAX_H, 84))
+    assert (x0 + x1) / 2 == pytest.approx(22 + (hud.Hud.CORNER_W - 44) / 2)
+    assert h.frame(6.0, [(4.0, 8.0)]).size == (480, 270)
+
+
+def test_a_course_wider_than_tall_keeps_the_width_scale():
+    tel = telemetry.Telemetry(circle_log())
+    h = hud.Hud(tel, np.zeros((0, 2)), np.array([[0.0, 0.0], [100.0, 10.0], [50.0, 0.0]]))
+    assert h.map_tf(0.0, 10.0) == (22.0, 84.0)
+    assert h.map_tf(100.0, 0.0) == pytest.approx((22 + 356, 84 + 35.6))
+    assert h.corner[3] == 163
+    flat = hud.Hud(tel, np.zeros((0, 2)), np.array([[0.0, 0.0], [10.0, 0.0]]))
+    assert flat.corner[3] == 128
 
 
 def test_scale_one_keeps_the_1920_by_1080_layout():

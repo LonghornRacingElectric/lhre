@@ -49,11 +49,12 @@ def _number(text):
         return math.nan
 
 
-def _fill(values, t):
+def _fill(values, t, angle=False):
     ok = np.isfinite(values)
     if ok.all() or not ok.any():
         return values
-    return np.interp(t, t[ok], values[ok])
+    known = np.unwrap(values[ok]) if angle else values[ok]
+    return np.interp(t, t[ok], known)
 
 
 def read_log(path, spec):
@@ -85,5 +86,5 @@ def read_log(path, spec):
             if field in REQUIRED:
                 raise LogError(f"{path}: {field} has no numbers")
             continue
-        data[field] = _fill(values, t)
+        data[field] = _fill(values, t, angle=field == "heading_rad")
     return data
