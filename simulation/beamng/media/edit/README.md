@@ -448,8 +448,11 @@ does not use.
 Two renders can share a work folder. Each clip encodes to its own
 `<clip>.<process id>.part.mp4`, and the engine renames it when ffmpeg
 succeeds. A failed encode deletes its own part file only. The assembly
-and no-music graph files have a hash of their text in the name. The log
-of the two-pass review copy has a hash of the output path in its name.
+and no-music graph files have a hash of their text in the name. A graph
+file is written to its own part file first and then renamed, so another
+render's ffmpeg never reads half a graph. The log of the two-pass review
+copy has a hash of the output path and the process id in its name. The
+engine deletes that log when the review copy ends.
 
 Before each clip starts, the engine waits until the RAM floor plus 1.5 GB
 is free (4.5 GB by default). On Linux, free means `MemAvailable` in

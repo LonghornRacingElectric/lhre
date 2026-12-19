@@ -7,7 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from beamng.media.edit.graph import build_audio, write_graph
+from beamng.media.edit.graph import build_audio, publish_graph, write_graph
 
 RAM_FLOOR_GB = 3.0
 JOB_RAM_GB = 1.5
@@ -77,7 +77,7 @@ def render_segments(segs, ctx, jobs, no_cache=False, ram_floor=RAM_FLOOR_GB, nic
     def render(sg):
         if sg["out"].exists() and not no_cache:
             return sg["id"], 0.0, True
-        sg["gfile"].write_text(sg["graph"], encoding="utf-8")
+        publish_graph(sg["gfile"], sg["graph"])
         tmp = sg["out"].with_suffix(f".{os.getpid()}.part.mp4")
         a = sg["args"][:-1] + [str(tmp)]
         try:
@@ -112,13 +112,19 @@ def review_copy(video, out_path, ctx, max_mb=28.0, height=720, ram_floor=RAM_FLO
     w = int(round(height * 16 / 9 / 2) * 2)
     vf = f"hqdn3d=3:2:4:4,scale={w}:{height}:flags=lanczos,format=yuv420p"
     log_key = hashlib.sha1(str(out_path).encode(), usedforsecurity=False).hexdigest()[:12]
-    log_base = str(ctx.work / f"review2pass_{log_key}")
+    # The process id keeps two renders of one review copy off each other's pass log.
+    log_name = f"review2pass_{log_key}_{os.getpid()}"
+    log_base = str(ctx.work / log_name)
     common = ["-vf", vf, "-c:v", "libx264", "-preset", "slow", "-b:v", f"{v_kbps}k",
               "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k",
               "-passlogfile", log_base]
-    t = run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + common +
-                   ["-pass", "1", "-an", "-f", "null", os.devnull], ctx.work, "review pass 1", ram_floor, nice)
-    t += run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + common +
-                    ["-pass", "2", "-c:a", "aac", "-b:a", f"{a_kbps}k", "-movflags", "+faststart",
-                     str(out_path)], ctx.work, "review pass 2", ram_floor, nice)
+    try:
+        t = run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + common +
+                       ["-pass", "1", "-an", "-f", "null", os.devnull], ctx.work, "review pass 1", ram_floor, nice)
+        t += run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + common +
+                        ["-pass", "2", "-c:a", "aac", "-b:a", f"{a_kbps}k", "-movflags", "+faststart",
+                         str(out_path)], ctx.work, "review pass 2", ram_floor, nice)
+    finally:
+        for f in ctx.work.glob(f"{log_name}-*"):
+            f.unlink(missing_ok=True)
     return t

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -32,10 +33,28 @@ def _key(text):
     return hashlib.sha1(text.encode(), usedforsecurity=False).hexdigest()
 
 
-def write_graph(work, name, text):
-    path = Path(work) / f"{name}_{_key(text)[:16]}.graph.txt"
-    path.write_text(text, encoding="utf-8")
+def publish_graph(path, text):
+    """Writes a graph file that another render's ffmpeg may read at the same time. A graph file name carries a key
+    of its text, so a file that is there already has the same text and stays as it is. A new file goes to a part
+    file of this process first, so a reader never sees half a graph. The part name ends in .graph.txt, so --prune
+    keeps it."""
+    path = Path(path)
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return path
+    tmp = path.with_name(f"{path.name.removesuffix('.graph.txt')}.{os.getpid()}.part.graph.txt")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        os.replace(tmp, path)
+    except PermissionError:
+        # Windows does not replace a file that is open. Another render wrote it in the meantime.
+        tmp.unlink(missing_ok=True)
+        if not (path.is_file() and path.read_text(encoding="utf-8") == text):
+            raise
     return path
+
+
+def write_graph(work, name, text):
+    return publish_graph(Path(work) / f"{name}_{_key(text)[:16]}.graph.txt", text)
 
 
 def hex_color(c):

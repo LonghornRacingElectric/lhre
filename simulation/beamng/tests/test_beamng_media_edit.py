@@ -771,6 +771,84 @@ def test_the_no_music_graph_and_the_review_log_are_named_per_render(tmp_path, mo
     assert logs[0] == logs[1] != logs[2] == logs[3] and Path(logs[0]).parent == ctx.work
 
 
+def test_a_graph_file_is_published_whole_and_a_file_with_its_text_stays(tmp_path, monkeypatch):
+    path = tmp_path / "a_0123.graph.txt"
+    moves = []
+    real = graph.os.replace
+    monkeypatch.setattr(graph.os, "replace", lambda a, b: moves.append(Path(a).name) or real(a, b))
+    assert graph.publish_graph(path, "x;\n") == path and path.read_text(encoding="utf-8") == "x;\n"
+    assert moves == [f"a_0123.{os.getpid()}.part.graph.txt"]
+    graph.publish_graph(path, "x;\n")
+    assert len(moves) == 1
+    graph.publish_graph(path, "y;\n")
+    assert len(moves) == 2 and path.read_text(encoding="utf-8") == "y;\n"
+    assert [f.name for f in tmp_path.iterdir()] == ["a_0123.graph.txt"]
+
+
+@pytest.mark.parametrize("theirs, refused", [("x;\n", False), ("z;\n", True)])
+def test_a_graph_file_that_another_render_holds_open_must_have_the_same_text(theirs, refused, tmp_path, monkeypatch):
+    path = tmp_path / "a_0123.graph.txt"
+
+    def held(src, dst):
+        Path(dst).write_text(theirs, encoding="utf-8")
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(graph.os, "replace", held)
+    if refused:
+        with pytest.raises(PermissionError):
+            graph.publish_graph(path, "x;\n")
+    else:
+        assert graph.publish_graph(path, "x;\n") == path
+    assert [f.name for f in tmp_path.iterdir()] == ["a_0123.graph.txt"]
+
+
+def test_a_shot_clip_graph_is_published_whole(tmp_path, monkeypatch):
+    segs, ctx = color_segments(tmp_path)
+    published = []
+    monkeypatch.setattr(render, "publish_graph", lambda p, t: published.append((p, t)) or graph.publish_graph(p, t))
+    monkeypatch.setattr(render, "run_ffmpeg", lambda args, *a: write_output(args))
+    list(render.render_segments(segs, ctx, 1))
+    assert published == [(segs[0]["gfile"], segs[0]["graph"])]
+    assert segs[0]["gfile"].read_text(encoding="utf-8") == segs[0]["graph"]
+
+
+def review_logs(tmp_path, monkeypatch, fail=False):
+    calls = []
+
+    def fake(args, *a):
+        calls.append(args)
+        base = args[args.index("-passlogfile") + 1]
+        Path(base + "-0.log").write_text("log", encoding="ascii")
+        Path(base + "-0.log.mbtree").write_bytes(b"tree")
+        if fail:
+            raise RuntimeError("ffmpeg failed for review pass 1 (exit 1)")
+        return 1.0
+
+    monkeypatch.setattr(render, "run_ffmpeg", fake)
+    monkeypatch.setattr(render.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(stdout="10.0\n"))
+    _, ctx, _ = plan_and_ctx(shots_edl([{"source": {"color": "#000000"}, "dur": 2.0}]), tmp_path)
+    ctx.work.mkdir(parents=True, exist_ok=True)
+    return calls, ctx
+
+
+def test_two_renders_of_one_review_copy_get_their_own_pass_log_and_remove_it(tmp_path, monkeypatch):
+    calls, ctx = review_logs(tmp_path, monkeypatch)
+    for pid in (101, 202):
+        monkeypatch.setattr(render.os, "getpid", lambda pid=pid: pid)
+        render.review_copy(tmp_path / "v.mp4", tmp_path / "v_review720.mp4", ctx)
+    logs = [c[c.index("-passlogfile") + 1] for c in calls]
+    assert logs[0] == logs[1] != logs[2] == logs[3]
+    assert logs[0].endswith("_101") and logs[2].endswith("_202")
+    assert not list(ctx.work.glob("review2pass_*"))
+
+
+def test_a_failed_review_pass_removes_its_pass_log(tmp_path, monkeypatch):
+    calls, ctx = review_logs(tmp_path, monkeypatch, fail=True)
+    with pytest.raises(RuntimeError, match="review pass 1"):
+        render.review_copy(tmp_path / "v.mp4", tmp_path / "v_review720.mp4", ctx)
+    assert len(calls) == 1 and not list(ctx.work.glob("review2pass_*"))
+
+
 # Footage lookup
 
 
