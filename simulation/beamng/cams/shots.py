@@ -1,0 +1,396 @@
+import json
+import math
+import re
+import shutil
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from beamng.cams.modes import CAM_FIELDS, MODES, cam_params, near_plane
+from beamng.cams.render import MOTION_BLUR_STATE, SensorCapture, ViewCapture, set_scene
+from beamng.cams.rig import STEPS_PER_S, Log, State, poll_settled, setup_take
+from beamng.cams.search import auto_tripod, find_passby, find_tripod
+from beamng.cams.supersample import ss_frame
+from beamng.humandriver import showcase, take
+
+WARM_S = 1.5
+AUTO_TRIPOD_H_M = 1.5
+TRIPOD_SEARCH_KEYS = ("anchor_t", "r", "bearing", "h", "fill", "d_pref")
+PLAN_ONLY_KEYS = ("find_tripod_equiv", "fallback")
+MAX_ADVANCE_STEPS = 50
+
+
+def edl_windows(path):
+    doc = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    clips = [x for v in doc.values() if isinstance(v, list) for x in v if isinstance(x, dict) and "id" in x]
+    out = {}
+    for c in clips:
+        sid = str(c["id"])
+        m = re.search(r"take (\d+(?:\.\d+)?)", str(c.get("note", "")))
+        if not sid.startswith("V") or m is None:
+            continue
+        t_in = float(m.group(1))
+        out[sid] = (t_in, round(t_in + float(c["dur"]) * float(c.get("speed", 1.0)), 4))
+    return out
+
+
+def apply_window(sh, handle=None, take_in=None, fps=None, res=None, edl=None):
+    # Warm up from 1.5 s before the plan's own take_t0, whatever the handles, so the springs match the plan at the cut.
+    sh["_warm_from"] = max(0.0, float(sh["take_t0"]) - WARM_S)
+    if edl is not None:
+        sh["take_in"], sh["take_out"] = edl
+    if take_in is not None:
+        sh["take_in"] = take_in
+    if handle is not None and "take_in" in sh:
+        sh["take_t0"] = round(max(0.0, sh["take_in"] - handle), 3)
+        sh["take_t1"] = round(sh["take_out"] + handle, 3)
+    if fps:
+        sh["fps"] = fps
+    if res:
+        sh["res"] = res
+    if sh["_warm_from"] > sh["take_t0"]:
+        sh["_warm_from"] = max(0.0, sh["take_t0"] - WARM_S)
+    return sh
+
+
+def plan_shots(shot_list, ids):
+    events = {}
+    for sh in shot_list:
+        if sh["id"] not in ids:
+            continue
+        fps = int(sh["fps"])
+        n = int(round((sh["take_t1"] - sh["take_t0"]) * fps))
+        warm = sh["take_t0"] - sh["_warm_from"] if "_warm_from" in sh else min(WARM_S, sh["take_t0"])
+        pre = int(round(warm * fps))
+        for i in range(-pre, n):
+            k = int(round((sh["take_t0"] + i / fps) * STEPS_PER_S))
+            events.setdefault(k, []).append((sh, i if i >= 0 else None, 1.0 / fps))
+        sh["_n"] = n
+        sh["_first"] = int(round((sh["take_t0"] - pre / fps) * STEPS_PER_S))
+        sh["_last"] = int(round((sh["take_t0"] + (n - 1) / fps) * STEPS_PER_S))
+    return dict(sorted(events.items()))
+
+
+def add_checks(events, every=STEPS_PER_S):
+    if not events:
+        return events
+    for k in range(every, max(events), every):
+        events.setdefault(k, [])
+    return dict(sorted(events.items()))
+
+
+def deviation(st, log):
+    return float(np.linalg.norm(st.p[:2] - log.xy(st.t)))
+
+
+def check_take(st, log, max_dev, say=print):
+    dev = deviation(st, log)
+    if dev > max_dev:
+        say(json.dumps({"state": "stopped: take diverged", "t": round(st.t, 3), "dev_m": round(dev, 4)}))
+        raise SystemExit(f"stopped: the car is {dev:.3f} m from the take log at take {st.t:.2f} s. The take diverged, "
+                         "so the frames of this run do not match the edit")
+    return dev
+
+
+def ground_z(backend, xy):
+    g = backend._ge(f"local h = be:getSurfaceHeightBelow(vec3({xy[0]:.4f}, {xy[1]:.4f}, {showcase.AREA_Z + 6.0})) "
+                    "return tostring(h)")
+    return float(g) if g and float(g) > -1e6 else showcase.AREA_Z
+
+
+def tripod_world(backend, uvh, lot=None):
+    # The height is above the game's ground under the lens, not above the car's ground.
+    xy = showcase.lot_to_world(uvh[0], uvh[1], lot)
+    zg = ground_z(backend, xy)
+    return np.r_[xy, zg + uvh[2]], zg
+
+
+def build_camera(sh, st, log, W, H, orbit_deg, up_world, tripod_at, search_kw=None):
+    sid, mode = sh["id"], sh["mode"]
+    cp = dict(sh.get("camera", {}))
+    sp = dict(sh.get("search", {})) if not cp else {}
+    z_ground = st.p[2] - 0.15
+    info, extra = {}, {}
+    if cp:
+        for k in PLAN_ONLY_KEYS:
+            cp.pop(k, None)
+        if "tripod_uv_h" in cp:
+            extra["tripod"], info["ground_z"] = tripod_at(cp.pop("tripod_uv_h"))
+        if "aim_uv_h" in cp:
+            extra["aim_fixed"], _ = tripod_at(cp.pop("aim_uv_h"))
+        if "orbit_deg" in cp:
+            extra["phase0"] = st.yaw() + math.radians(cp.pop("orbit_deg"))
+        if mode == "overhead":
+            extra["up_world"] = up_world
+        if mode == "orbit" and "phase0" not in extra:
+            extra["phase0"] = st.yaw() + math.radians(orbit_deg)
+        extra.update({k: v for k, v in cp.items() if k in CAM_FIELDS})
+        info["unused"] = [k for k in cp if k not in CAM_FIELDS]
+    elif mode == "trackside" and any(k in sp for k in TRIPOD_SEARCH_KEYS):
+        missing = [k for k in TRIPOD_SEARCH_KEYS if k not in sp]
+        if missing:
+            raise SystemExit(f"{sid}: the search block needs {', '.join(missing)}")
+        found = find_tripod(log, sh["take_t0"], sh["take_t1"], sp, W, H, z_ground, **(search_kw or {}))
+        if found is None:
+            raise SystemExit(f"{sid}: no tripod keeps the car in frame. Widen the r or bearing range of its "
+                             "search block")
+        extra = {"tripod": np.array(found["tripod"]), "fov_x": found["fov_x"], "omega": found["omega"]}
+        info["search"] = found
+    elif mode == "trackside":
+        xy, tc = auto_tripod(log, sh["take_t0"], sh["take_t1"])
+        extra = {"tripod": np.r_[xy, z_ground + AUTO_TRIPOD_H_M]}
+        info["search"] = {"auto_tripod_t": round(float(tc), 2), "tripod": extra["tripod"].tolist()}
+    elif mode == "passby":
+        found = find_passby(log, sh["take_t0"], sh["take_t1"], sp, z_ground, **(search_kw or {}))
+        if found is None:
+            raise SystemExit(f"{sid}: no pass-by spot found")
+        extra = {"tripod": np.array(found["tripod"])}
+        info["search"] = found
+    elif mode == "overhead":
+        extra = {"up_world": up_world}
+    elif mode == "orbit":
+        extra = {"phase0": st.yaw() + math.radians(orbit_deg)}
+    kw = {k: v for k, v in sp.items() if k in CAM_FIELDS and k not in extra}
+    return MODES[mode](**kw, **extra), info
+
+
+def resume_scan(shots, ids, out, say=print):
+    plan_shots(shots, ids)
+    done = {}
+    for sh in shots:
+        if sh["id"] not in ids:
+            continue
+        got = {}
+        lf = out / f"{sh['id']}.md5.jsonl"
+        if lf.exists():
+            for line in lf.read_text(encoding="utf-8").splitlines():
+                r = json.loads(line)
+                if (out / sh["id"] / r["file"]).exists():
+                    got[r["i"]] = r
+        for f in (out / sh["id"]).glob("*.part.*"):
+            f.unlink()
+        if len(got) >= sh["_n"]:
+            done[sh["id"]] = set(got)
+            say(sh["id"], "complete, skipped")
+        elif got:
+            # A new game has its own frozen sky and exposure, so a shot joined from two runs could show a jump.
+            say(sh["id"], f"{len(got)} of {sh['_n']} frames, filmed again")
+            lf.unlink()
+            (out / f"{sh['id']}.frames.jsonl").unlink(missing_ok=True)
+    frames = {}
+    for sh in shots:
+        frames.setdefault(sh["id"], sh.get("_n", 0))
+    return done, [x for x in ids if len(done.get(x, ())) < frames[x]]
+
+
+def film_record(sh, W, H, ss, ext, ss_format):
+    in_frame = None if sh.get("take_in") is None else int(round((sh["take_in"] - sh["take_t0"]) * int(sh["fps"])))
+    return {"id": sh["id"], "mode": sh["mode"], "fps": sh["fps"], "res": f"{W // ss}x{H // ss}", "supersample": ss,
+            "format": ext if ss == 1 else ss_format, "take_t0": round(sh["take_t0"], 4),
+            "take_t1": round(sh["take_t1"], 4), "frames": sh["_n"], "take_in": sh.get("take_in"),
+            "take_out": sh.get("take_out"), "in_frame": in_frame,
+            "note": "frame i is take time take_t0 + i / fps (f_%05d)"}
+
+
+def frame_record(i, st, pos, d, up, fov_x):
+    return {"i": i, "t": round(st.t, 4), "fov_x": round(float(fov_x), 4),
+            "cam": [np.round(pos, 4).tolist(), np.round(d, 6).tolist(), np.round(up, 6).tolist()],
+            "car": [np.round(st.p, 4).tolist(), np.round(st.f, 6).tolist(), np.round(st.u, 6).tolist()]}
+
+
+def free_gb(path):
+    return shutil.disk_usage(Path(path).resolve().anchor).free / 1e9
+
+
+def load_plan(args):
+    shots = json.loads(Path(args.list).read_text(encoding="utf-8"))["shots"]
+    ids = [x.strip() for x in args.ids.split(",")] if args.ids else [s["id"] for s in shots]
+    ins = dict(x.split("=") for x in args.take_in.split(",")) if args.take_in else {}
+    edl = edl_windows(args.edl) if args.edl else {}
+    for sh in shots:
+        apply_window(sh, args.handle, float(ins[sh["id"]]) if sh["id"] in ins else None, args.fps, args.res_all,
+                     edl.get(sh["id"]))
+    return shots, ids
+
+
+def open_captures(sh, kinds, out, backend, userfolder, W, H, fov_x, near):
+    shot_kinds = (["view", "sensor"] if sh.get("capture") == "both" else [sh["capture"]]) \
+        if sh.get("capture") else kinds
+    caps = []
+    for kind in shot_kinds:
+        folder = sh["id"] if kind == shot_kinds[0] else f"{sh['id']}_{kind}"
+        (out / folder).mkdir(exist_ok=True)
+        cap = (ViewCapture(backend, userfolder, sh["id"], W, H, fov_x, near, sh.get("motion_blur"))
+               if kind == "view" else SensorCapture(backend, backend.bng, sh["id"], W, H, fov_x, near))
+        caps.append((cap, folder))
+    return caps
+
+
+def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monotonic, sleep=time.sleep):
+    shots, ids = load_plan(args)
+    kinds = ["view", "sensor"] if args.capture == "both" else [args.capture]
+    log = Log(args.take_log)
+    ref_md5 = args.take_md5 or take.file_md5(args.take_log)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    ss = int(args.ss or 1)
+    ext = "jpg" if ss == 1 or args.ss_format == "jpg" else "png"
+    done = {}
+    if args.resume:
+        done, ids = resume_scan(shots, ids, out, say)
+        if not ids:
+            say(json.dumps({"tag": args.tag, "state": "all shots complete, nothing to film"}))
+            return None
+    events = plan_shots(shots, ids)
+    if args.max_dev > 0:
+        # Poll the car every second of take time too, so a take that leaves the log stops early.
+        events = add_checks(events)
+    log_end = float(log.t[-1])
+    md5_lock = threading.Lock()
+
+    def ss_post(png, path, sid, i, t):
+        md5 = ss_frame(png, path, args.ss_format, args.quality)
+        with md5_lock, open(out / f"{sid}.md5.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"i": i, "t": round(t, 4), "file": Path(path).name, "md5": md5}) + "\n")
+
+    backend = open_backend(args)
+    pool = ThreadPoolExecutor(8)
+    live, manifest, per_shot, settle = {}, {}, {}, {}
+    _, ev = showcase.lot_axes()
+    t_start = clock()
+    try:
+        code, params, _ = setup(backend, args.tag, args.gains_file, args.settle_s)
+        set_scene(backend, args.tod, args.sun_az, args.sun_el, args.cloud_seed, not args.no_freeze, args.gfx,
+                  args.cloud_vrt, say)
+        take.start(backend, code)
+        s0 = backend.steps
+        for k, evs in events.items():
+            while (backend.steps - s0) < k:
+                backend.advance(min(MAX_ADVANCE_STEPS, k - (backend.steps - s0)) / STEPS_PER_S)
+            st = State((backend.steps - s0) / STEPS_PER_S, poll_settled(backend, settle, sleep=sleep), log)
+            if args.max_dev > 0 and st.t <= log_end:
+                check_take(st, log, args.max_dev, say)
+            for sh, i, dt in evs:
+                sid = sh["id"]
+                if sid not in live:
+                    W, H = (int(x) * ss for x in sh.get("res", args.res).split("x"))
+                    c, info = build_camera(sh, st, log, W, H, args.orbit_deg, ev,
+                                           lambda uvh: tripod_world(backend, uvh))
+                    if info.get("unused"):
+                        say(sid, "camera keys not used:", info["unused"])
+                    if info.get("search"):
+                        say(sid, "tripod", info["search"])
+                    caps = open_captures(sh, kinds, out, backend, args.userfolder, W, H, c.fov_x,
+                                         near_plane(sh["mode"]))
+                    live[sid] = (c, caps)
+                    if not args.resume:
+                        (out / f"{sid}.frames.jsonl").unlink(missing_ok=True)
+                        (out / f"{sid}.md5.jsonl").unlink(missing_ok=True)
+                    for cap, _ in caps:
+                        if ss > 1 and getattr(cap, "disk", None) is not None:
+                            # 4K renders that a stopped pass left behind.
+                            for f in cap.disk.glob(f"{sid.lower()}_f_*.png"):
+                                f.unlink()
+                        cap.post = None
+                    film = film_record(sh, W, H, ss, ext, args.ss_format)
+                    for _, folder in caps:
+                        (out / folder / "film.json").write_text(json.dumps(film, indent=1), encoding="utf-8")
+                    mb_fx = backend._ge(MOTION_BLUR_STATE) if sh.get("motion_blur") is not None else None
+                    manifest[sid] = {"mode": sh["mode"], "fps": sh["fps"], "res": f"{W}x{H}",
+                                     "motion_blur": sh.get("motion_blur"), "motion_blur_fx": mb_fx,
+                                     "take_t_frame0": round(sh["take_t0"], 4), "frames": sh["_n"],
+                                     "notes": sh.get("notes", ""), "search": info.get("search"),
+                                     "camera": cam_params(c)}
+                c, caps = live[sid]
+                pos, d, up = c.update(st, dt)
+                if i is None:
+                    continue
+                fov_now = getattr(c, "fov_now", None)
+                with open(out / f"{sid}.frames.jsonl", "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(frame_record(i, st, pos, d, up, fov_now or c.fov_x)) + "\n")
+                caps_now = [] if i in done.get(sid, ()) else caps
+                low = min(free_gb(out), free_gb(args.userfolder))
+                if caps_now and ss > 1 and low < args.min_free_gb:
+                    say(json.dumps({"state": "stopped: disk", "free_gb": round(low, 2), "sid": sid, "i": i}))
+                    raise SystemExit(f"stopped: under {args.min_free_gb} GB free on the output or game drive. "
+                                     "Free space and run again with --resume")
+                for cap, folder in caps_now:
+                    t_shot = clock()
+                    path = out / folder / f"f_{i:05d}.{ext}"
+                    if ss > 1:
+                        cap.post = (lambda png, p2, _s=sid, _i=i, _t=st.t: ss_post(png, p2, _s, _i, _t))
+                    cap.shoot(pos, d, up, path, pool, args.quality, fov_now)
+                    per_shot[folder] = per_shot.get(folder, 0.0) + clock() - t_shot
+                if i == 0:
+                    manifest[sid]["take_t_frame0"] = round(st.t, 4)
+                if i == sh["_n"] - 1:
+                    for cap, _ in caps:
+                        cap.close()
+                    manifest[sid]["camera"] = cam_params(c)
+                    manifest[sid]["capture"] = {f: {"backend": cap.name,
+                                                    "s_per_frame": round(per_shot.get(f, 0.0) / sh["_n"], 3)}
+                                                for cap, f in caps}
+                    say(f"{sid} done, " + ", ".join(f"{f} {per_shot.get(f, 0.0) / sh['_n']:.2f} s/frame"
+                                                     for _, f in caps) + f", wall {clock() - t_start:.0f} s")
+                    del live[sid]
+        status = {} if args.no_finish else take.run_to_end(backend, params["status"])
+        stats, csv_text = take.finish(backend, params)
+        if args.no_finish:
+            csv_text = ""
+    finally:
+        pool.shutdown(wait=True)
+        backend.close()
+    (out / f"{args.tag}.csv").write_bytes(csv_text.encode("utf-8"))
+    md5 = take.csv_md5(csv_text) if csv_text else None
+    summary = {"tag": args.tag, "take_log": str(args.take_log), "ids": ids, "sun_az_el": [args.sun_az, args.sun_el],
+               "cloud_seed": args.cloud_seed, "cloud_vrt": args.cloud_vrt, "status": status,
+               "hits": stats.get("hits"), "csv_md5": md5, "ref_md5": ref_md5, "identical": md5 == ref_md5,
+               "pose_settle": settle, "wall_s": round(clock() - t_start, 1)}
+    text = json.dumps({"summary": summary, "shots": manifest}, indent=1)
+    (out / "manifest.json").write_text(text, encoding="utf-8")
+    # Two runs into one folder keep both manifests.
+    (out / f"{args.tag}.manifest.json").write_text(text, encoding="utf-8")
+    say(json.dumps(summary, indent=1))
+    return summary
+
+
+def run_still(args, open_backend, say=print, setup=setup_take, sleep=time.sleep):
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    log = Log(args.take_log)
+    W, H = (int(x) for x in args.res.split("x"))
+    names = [n.strip() for n in args.modes.split(",") if n.strip()]
+    backend = open_backend(args)
+    pool = ThreadPoolExecutor(2)
+    _, ev = showcase.lot_axes()
+    written = []
+    try:
+        setup(backend, "still", args.gains_file, args.settle_s)
+        set_scene(backend, args.tod, args.sun_az, args.sun_el, args.cloud_seed, not args.no_freeze, args.gfx,
+                  args.cloud_vrt, say)
+        backend.advance(0.5)
+        st = State(0.0, poll_settled(backend, {}, sleep=sleep), log)
+        for n in names:
+            sh = {"id": f"still_{n}", "mode": n, "take_t0": 0.0, "take_t1": float(log.t[-1])}
+            if args.tripod and n in ("trackside", "passby"):
+                sh["camera"] = {"tripod_uv_h": [float(x) for x in args.tripod.split(",")]}
+            c, _ = build_camera(sh, st, log, W, H, args.orbit_deg, ev, lambda uvh: tripod_world(backend, uvh))
+            pos, d, up = c.update(st, 0.04)
+            cap = (ViewCapture(backend, args.userfolder, sh["id"], W, H, c.fov_x, near_plane(n))
+                   if args.capture == "view" else SensorCapture(backend, backend.bng, sh["id"], W, H, c.fov_x,
+                                                                near_plane(n)))
+            path = out / f"still_{n}.jpg"
+            # The first render after a camera change can lag, so the last of three is the frame.
+            for _ in range(3):
+                cap.shoot(pos, d, up, path, pool, args.quality, getattr(c, "fov_now", None)).result()
+            cap.close()
+            written.append(path)
+            say("wrote", path)
+    finally:
+        pool.shutdown(wait=True)
+        backend.close()
+    return written
