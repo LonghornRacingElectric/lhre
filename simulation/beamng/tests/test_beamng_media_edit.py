@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import tracemalloc
 import types
 from pathlib import Path
 
@@ -1082,6 +1083,18 @@ def test_flicker_stats_measure_the_odd_even_sky_alternation():
     cloudy = flick.copy()
     cloudy[10:20] = 50.0
     assert check.flicker_stats(cloudy)["odd_even"] == pytest.approx(4.0)
+
+
+def test_flicker_stats_do_not_copy_the_shot_to_float():
+    frames = np.random.default_rng(0).integers(0, 256, (200, 100, 200), dtype=np.uint8)
+    as_float = check.flicker_stats(frames.astype(float))
+    tracemalloc.start()
+    try:
+        stats = check.flicker_stats(frames)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < frames.nbytes / 4 and stats == as_float
 
 
 def test_flicker_stats_keep_the_frame_parity_across_a_one_frame_gap():

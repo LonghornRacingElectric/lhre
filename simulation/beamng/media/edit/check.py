@@ -119,15 +119,17 @@ def check(plan, out_path, check_dir, stdout):
 
 
 def flicker_stats(frames, sky_y=SKY_Y, min_sky=0.05):
-    f = np.asarray(frames, float)[2:-2]
-    m = f > sky_y
-    y = np.array([fr[mk].mean() if mk.mean() > min_sky else np.nan for fr, mk in zip(f, m, strict=True)])
+    # One frame at a time, in the frames' own type: a float64 copy of a long shot can take GBs.
+    f = np.asarray(frames)[2:-2]
+    sky = np.array([float((fr > sky_y).mean()) for fr in f])
+    y = np.array([fr[fr > sky_y].mean(dtype=np.float64) if k > min_sky else np.nan
+                  for fr, k in zip(f, sky, strict=True)])
     e = y[1:-1] - 0.5 * (y[:-2] + y[2:])
     sign = (-1.0) ** np.arange(len(e))
     ok = np.isfinite(e)
     e, sign = e[ok], sign[ok]
     lit = np.isfinite(y).any()
-    return {"frames": int(len(y)), "sky_px": round(float(m.mean()), 2) if m.size else None,
+    return {"frames": int(len(y)), "sky_px": round(float(sky.mean()), 2) if sky.size else None,
             "sky_y": round(float(np.nanmean(y)), 1) if lit else None,
             "odd_even": round(float(abs((sign * e).mean())), 2) if len(e) else None,
             "median_abs_e": round(float(np.median(np.abs(e))), 2) if len(e) else None}
