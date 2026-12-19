@@ -306,6 +306,56 @@ centroid (including the blind 1.4 m small cone) are excluded from this table.
 These rates were measured with the fixed band, before `plane` became the
 default.
 
+## Mount check from the IMU
+
+`mount_check.check_mount()` compares the LiDAR mount with gravity
+([#479](https://github.com/LonghornRacingElectric/lhre/issues/479)). The
+Mid-360 has its own accelerometer on `/livox/imu`. On a still car, the mean
+of its samples points up. The function gives the sensor roll and pitch from
+that mean. It also gives the angle between that mean and the up vector of
+the configured mount. Get that vector with
+`gravity_up(*load_vehicle().lidar_rpy_rad[:2])`. The check fails above 1°.
+Only the direction counts, so samples in g and in m/s² give the same result.
+Yaw has no effect, and the check cannot find a yaw error.
+
+It is valid only on a still car on level ground. Any acceleration of the
+car tilts the mean. For example, 1 g of cornering reads as a 45° roll. A
+ground slope adds to the error one for one. The ground fit
+([Ground model](#ground-model)) handles tilt while the car drives.
+
+The bench kit's
+[`measure.py`](../../../testing/2026-12-06-bench-session/README.md#read-the-results)
+runs it against the taped mount in `/tf_static`. That is its only caller.
+It only warns. Nothing refuses to start on it.
+
+Evidence from the three 10/4 acceptance bags (Mid-360 on a tripod, set
+level, `/tf_static` level):
+
+| Bag | IMU roll, pitch | Check | LiDAR floor roll, pitch | IMU to floor |
+| --- | --- | --- | --- | --- |
+| `cone_05m_level` | -0.31°, -0.94° | 0.99° | -0.08°, 1.70° | 2.65° |
+| `large_out_15p16m_level` | 0.60°, -1.29° | 1.42° | 0.03°, -0.82° | 0.73° |
+| `small_out_17p7m_level` | 0.61°, -1.26° | 1.40° | 0.02°, -0.89° | 0.69° |
+
+- Repeatability is good. Successive 3 s windows of one bag agree within
+  0.005°. The mean magnitude was 9.72 m/s² (0.99 g), with a spread of
+  0.07 to 0.09 m/s² from sample to sample.
+- Accuracy is not known yet. A plane fit to the LiDAR floor points gives a
+  second tilt in the same frame. It differs from the IMU by 0.7° to 2.7°.
+  The difference can come from accelerometer bias, from the alignment of
+  the IMU axes to the LiDAR axes, or from the floor. We did not find which.
+  We do not know why the `cone_05m_level` floor fit tilts the other way.
+- The 12/8 bench folders on jet-sone (`2026-12-08-mid360-live` and
+  `-wallpower`) hold only the IMU rate (200 Hz), not samples.
+
+Decision: keep the check as a warning in the bench kit. Do not add it to
+the detector startup, and do not refuse to start on it. A 1° limit is
+smaller than the 0.7° to 2.7° disagreement above, so the check could give
+false alarms. To change this decision, tilt the Mid-360 by known angles on
+the bench (for example 0°, 5° and 10° with a digital level). Then measure the
+bias and the axis alignment. If the residual is well below 1°, move the
+check into a startup node and correct for the bias.
+
 ## Optional side inference
 
 Set `classify_sides:=false` to publish unclassified cones. The node default

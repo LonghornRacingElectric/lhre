@@ -35,6 +35,8 @@ receive time from the recording, all on one machine. Things to know:
   per scan. The report says how many scans used the fitted floor and gives
   its median roll, pitch and offset. On a still bench with a level floor
   they are near zero when the taped mount is right. They are not pass lines.
+- The IMU line (#479) compares the mean gravity on /livox/imu with the
+  taped mount in /tf_static. It is a warning: its accuracy is not known yet.
 """
 import argparse
 import bisect
@@ -48,6 +50,7 @@ import struct
 
 from lhr_perception.camera_lidar_geometry import FUSION_DEFAULTS
 from lhr_perception.lidar_cone_detector import car_box
+from lhr_perception.mount_check import check_mount, DEFAULT_LIMIT_RAD
 from lhr_vehicle import load_vehicle
 import numpy as np
 from rclpy.serialization import deserialize_message
@@ -59,6 +62,7 @@ MAP = '/lhr/sensor/cones_detected'
 FUSED = '/lhr/perception/cones_fused'
 STATUS = '/lhr/safety/status'
 GROUND = '/lhr/perception/ground_plane'
+IMU = '/livox/imu'
 IMAGE = '/lhr/sensor/zed2i/left/image_rect'
 INFO = '/lhr/sensor/zed2i/left/camera_info'
 MAP_NS = ('cones', 'left_cones', 'right_cones')
@@ -85,7 +89,7 @@ def read_bag(path, image, info):
     reader = SequentialReader()
     reader.open(StorageOptions(uri=path, storage_id=storage), ConverterOptions('cdr', 'cdr'))
     types = {t.name: t.type for t in reader.get_all_topics_and_types()}
-    wanted = [CLOUD, MAP, FUSED, STATUS, GROUND, image, info, '/tf_static']
+    wanted = [CLOUD, MAP, FUSED, STATUS, GROUND, IMU, image, info, '/tf_static']
     reader.set_filter(StorageFilter(topics=[t for t in wanted if t in types]))
     out = {t: [] for t in wanted}
     while reader.has_next():
@@ -311,6 +315,25 @@ def ground_lines(bag, rep):
     rep.numbers['ground_fit'] = numbers
 
 
+def imu_lines(bag, rep):
+    """Compare the Mid-360's gravity with the taped mount in /tf_static (#479)."""
+    what = f'IMU tilt vs taped mount <= {math.degrees(DEFAULT_LIMIT_RAD):.0f} deg'
+    imu = [msg for _, msg in bag[IMU]]
+    pose = frame_in_base(bag['/tf_static'], imu[0].header.frame_id) if imu else None
+    if pose is None:
+        rep.check('#479', what, f'no {IMU} or no transform for its frame', None)
+        return
+    accel = [(m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z)
+             for m in imu]
+    # Row 3 of the mount rotation is base_link up in the IMU frame.
+    result = check_mount(accel, pose[2, :3])
+    rep.numbers['imu_tilt'] = {key: math.degrees(value)
+                               for key, value in result._asdict().items() if key != 'ok'}
+    print(f'IMU gravity: roll {math.degrees(result.roll_rad):.2f} deg, '
+          f'pitch {math.degrees(result.pitch_rad):.2f} deg over {len(imu)} samples')
+    rep.check('#479', what, f'{math.degrees(result.error_rad):.2f} deg', result.ok)
+
+
 def camera_lines(bag, cones, rep, args):
     images = bag[args.image]
     if not images:
@@ -388,6 +411,7 @@ def main():
     rep = Report()
     lidar_lines(bag, cones, rep, args)
     ground_lines(bag, rep)
+    imu_lines(bag, rep)
     camera_lines(bag, cones, rep, args)
     print()
     rep.show()

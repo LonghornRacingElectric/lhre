@@ -379,6 +379,11 @@ score it (no camera, no safety status).
   fitted floor, why the others used the band, and the fitted floor's median
   roll, pitch and offset. On a still bench with a level floor they are near
   zero when the taped mount is right.
+- **IMU tilt vs taped mount**, a warning: the angle between the Mid-360's
+  mean gravity on `/livox/imu` and the up vector of the taped mount in
+  `/tf_static`. It fails above 1°. On the 10/4 tripod bags it read 0.99°
+  to 1.42°. Its accuracy is not known yet
+  ([lhr_perception](../../ros2/src/lhr_perception/README.md#mount-check-from-the-imu)).
 - **Camera**: image rate and dropped frames from the image stamps. Each
   coloured cone in the camera's view (projected through `/tf_static` and
   `camera_info`) and the colour that fusion gave it in the final map. Any
