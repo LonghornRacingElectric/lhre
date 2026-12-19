@@ -39,8 +39,8 @@ import numpy as np
 # the plane fitted to each scan.
 GROUND_MODELS = ('band', 'plane')
 
-# 'plane' since #463. The C++ port (#372) checks parity with this node, so
-# its check pins 'band' until its core fits the same plane.
+# 'plane' since #463. The C++ port (#372) fits the same plane, and its parity
+# check compares the fit.
 DEFAULT_GROUND_MODEL = 'plane'
 
 # Node parameter name -> default. The node declares these, and the Gazebo
