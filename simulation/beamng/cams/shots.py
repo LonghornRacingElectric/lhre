@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 import re
@@ -271,6 +272,20 @@ def clear_frames(folder):
             f.unlink()
 
 
+def jpg_frame(src, path, quality):
+    from PIL import Image
+    path = Path(path)
+    tmp = path.with_name(path.stem + ".part" + path.suffix)
+    if isinstance(src, Image.Image):
+        src.convert("RGB").save(tmp, quality=quality)
+    else:
+        with Image.open(src) as im:
+            im.convert("RGB").save(tmp, quality=quality)
+        Path(src).unlink()
+    tmp.replace(path)
+    return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
+
+
 def reap(pending, wait=False):
     keep = []
     for fut, folder, i in pending:
@@ -344,8 +359,9 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
     log_end = float(log.t[-1])
     md5_lock = threading.Lock()
 
-    def ss_post(png, path, folder, i, t):
-        md5 = ss_frame(png, path, args.ss_format, args.quality)
+    def frame_post(png, path, folder, i, t):
+        # Every frame goes in the md5 log, because --resume counts a frame as filmed only from there.
+        md5 = ss_frame(png, path, args.ss_format, args.quality) if ss > 1 else jpg_frame(png, path, args.quality)
         with md5_lock, open(out / f"{folder}.md5.jsonl", "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"i": i, "t": round(t, 4), "file": Path(path).name, "md5": md5}) + "\n")
 
@@ -415,8 +431,7 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
                 for cap, folder in caps_now:
                     t_shot = clock()
                     path = out / folder / f"f_{i:05d}.{ext}"
-                    if ss > 1:
-                        cap.post = (lambda png, p2, _f=folder, _i=i, _t=st.t: ss_post(png, p2, _f, _i, _t))
+                    cap.post = (lambda png, p2, _f=folder, _i=i, _t=st.t: frame_post(png, p2, _f, _i, _t))
                     pending.append((cap.shoot(pos, d, up, path, pool, args.quality, fov_now), folder, i))
                     per_shot[folder] = per_shot.get(folder, 0.0) + clock() - t_shot
                 reap(pending)
