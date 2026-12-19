@@ -70,6 +70,35 @@ def test_the_fallback_line_eases_the_tight_hairpin():
     assert radius_over(xy, 2).min() > 4.5 > radius_over(old, 2).min()
 
 
+# Corner speeds from a GGV
+
+
+def test_the_corner_speed_holds_a_lateral_limit_that_falls_with_speed():
+    # A 16 m radius. The limit is 16 m/s^2 to 10 m/s and falls to 4 m/s^2 at 14 m/s. v^2 / 16 meets it at
+    # 12.22 m/s. A fixed-point search for the speed swings between 8 m/s and 16 m/s.
+    ggv = np.array([[10.0, 16.0, 8.0, -12.0], [14.0, 4.0, 8.0, -12.0]])
+    a = np.linspace(0.0, 2 * math.pi, 400, endpoint=False)
+    circle = 16.0 * np.column_stack([np.cos(a), np.sin(a)])
+    v = line.grip_profile(circle, ggv)
+    assert np.all(v ** 2 * np.abs(line.curvature(circle)) <= np.interp(v, ggv[:, 0], ggv[:, 1]))
+    assert v == pytest.approx(np.full(len(v), (-48.0 + math.sqrt(48.0 ** 2 + 4 * 736.0)) / 2), abs=1e-6)
+
+
+def test_the_corner_speed_stops_at_the_first_speed_where_the_corner_fails():
+    # The limit dips from 9 m/s^2 at 5 m/s to 1 m/s^2 at 8 m/s, then rises to 30 m/s^2 at 12 m/s. A 10 m radius
+    # holds to 6.69 m/s and again from 8.97 m/s to 17.3 m/s. The car must pass the lower speeds to reach the higher
+    # ones, so the corner speed is 6.69 m/s.
+    knots = np.array([5.0, 8.0, 12.0])
+
+    def limit(v):
+        return np.interp(v, knots, [9.0, 1.0, 30.0])
+
+    v = line.corner_speeds(np.array([0.1, 0.0, 0.001]), limit, knots, 30.0)
+    assert v[0] == pytest.approx((-8.0 / 3 + math.sqrt((8.0 / 3) ** 2 + 0.4 * 67.0 / 3)) / 0.2, abs=1e-9)
+    assert v[1] == v[2] == 30.0                    # a straight, and a curve that holds at every speed to v_max
+    assert np.all(v ** 2 * np.array([0.1, 0.0, 0.001]) <= limit(v))
+
+
 # Ghost cones
 
 
@@ -121,6 +150,14 @@ def test_laps_hits_and_errors_come_from_the_samples():
     assert ghost.footprint_space(10.0, 0.0, math.pi / 2, cones[:1])[0] > 0
     assert result["max_error_m"] == pytest.approx(0.2, abs=0.01) and result["rms_error_m"] == pytest.approx(0.2,
                                                                                                              abs=0.01)
+
+
+def test_lap_marks_check_the_gate_where_the_car_crosses_the_line():
+    gate = score.Gate(0.0, -3.0, 0.0, 3.0, 1.0, 0.0)
+    beside = [(0.0, -1.0, 5.0, 0.0, 5.0), (1.0, 1.0, 3.5, 0.0, 5.0)]      # crosses at y = 4.25, past the gate
+    inside = [(0.0, -1.0, 2.0, 0.0, 5.0), (1.0, 1.0, 5.0, 0.0, 5.0)]      # crosses at y = 3.5, ends past the gate
+    assert ghost.lap_marks(beside, gate) == []
+    assert ghost.lap_marks(inside, gate) == [(1, pytest.approx(0.5))]
 
 
 # CLI

@@ -88,6 +88,13 @@ def _edge_distance(outline, x, y):
     return best
 
 
+def _clear(area, x, y, clearance):
+    ok = _inside(area.outline, x, y) & (_edge_distance(area.outline, x, y) >= clearance)
+    for kx, ky, kr in area.keep_out:
+        ok &= np.hypot(x - kx, y - ky) >= kr + clearance
+    return ok
+
+
 def allowed_grid(area, clearance=CLEARANCE_M, cell=CELL_M):
     """Cell centres of the area and whether a cone may stand there: inside the outline, at least clearance from its
     edge and from every keep-out circle."""
@@ -95,10 +102,21 @@ def allowed_grid(area, clearance=CLEARANCE_M, cell=CELL_M):
     xs = np.arange(lo[0] + cell / 2, hi[0], cell)
     ys = np.arange(lo[1] + cell / 2, hi[1], cell)
     gx, gy = np.meshgrid(xs, ys)
-    ok = _inside(area.outline, gx, gy) & (_edge_distance(area.outline, gx, gy) >= clearance)
-    for kx, ky, kr in area.keep_out:
-        ok &= np.hypot(gx - kx, gy - ky) >= kr + clearance
-    return xs, ys, ok
+    return xs, ys, _clear(area, gx, gy, clearance)
+
+
+def _first_clear(order, xs, ys, px, py, area, clearance):
+    """The first cell in order where every point is clear, and the number of clear points there. With no such cell,
+    the first cell. The points are px and py about the cell centre."""
+    k, size = 0, 1
+    while k < len(order):
+        part = order[k:k + size]
+        good = _clear(area, xs[part[:, 1]][:, None] + px, ys[part[:, 0]][:, None] + py, clearance).all(axis=1)
+        if good.any():
+            return part[np.argmax(good)], len(px)
+        k, size = k + size, min(2 * size, 256)
+    i, j = order[0]
+    return order[0], int(_clear(area, xs[j] + px, ys[i] + py, clearance).sum())
 
 
 def course_points(course, start_points):
@@ -109,8 +127,9 @@ def course_points(course, start_points):
 
 def fit(points, area, clearance=CLEARANCE_M, yaw_deg=None, step_deg=STEP_DEG, cell=CELL_M):
     """Finds a level pose for the course points inside the area. It tries each yaw (or only yaw_deg) and keeps the
-    one with the most room. A cone counts as inside when its cell is allowed. Returns the best Placement, which has
-    fits False when no pose holds every point."""
+    one with the most room. The search counts a cone as inside when its cell is allowed. A pose fits only when every
+    point itself is clear, not only its cell. Returns the best Placement, which has fits False when no pose holds
+    every point."""
     xs, ys, ok = allowed_grid(area, clearance, cell)
     if not ok.any():
         raise AreaError(f"{area.level}/{area.name}: no ground is {clearance:g} m clear of the edge and keep-outs")
@@ -122,8 +141,10 @@ def fit(points, area, clearance=CLEARANCE_M, yaw_deg=None, step_deg=STEP_DEG, ce
     for deg in yaws:
         th = math.radians(deg)
         c, s = math.cos(th), math.sin(th)
-        dj = np.rint((c * rel[:, 0] - s * rel[:, 1]) / cell).astype(int)
-        di = np.rint((s * rel[:, 0] + c * rel[:, 1]) / cell).astype(int)
+        px = c * rel[:, 0] - s * rel[:, 1]
+        py = s * rel[:, 0] + c * rel[:, 1]
+        dj = np.rint(px / cell).astype(int)
+        di = np.rint(py / cell).astype(int)
         count = np.zeros(ok.shape, dtype=np.int32)
         for a, b in zip(di, dj, strict=True):
             # count[i, j] += ok[i + a, j + b], with cells off the grid counting as not allowed.
@@ -135,12 +156,17 @@ def fit(points, area, clearance=CLEARANCE_M, yaw_deg=None, step_deg=STEP_DEG, ce
         cells = np.argwhere(count == top)
         # Of the best cells, take the one nearest to their middle, so the course has room on every side.
         mid = cells.mean(axis=0)
-        i, j = cells[np.argmin(((cells - mid) ** 2).sum(axis=1))]
-        score = (top, len(cells))
+        order = cells[np.argsort(((cells - mid) ** 2).sum(axis=1), kind="stable")]
+        (i, j), inside = order[0], top
+        if top == len(points):
+            # A point can be up to cell / sqrt(2) from the centre of its cell, so check the points themselves.
+            (i, j), inside = _first_clear(order, xs, ys, px, py, area, clearance)
+        score = (inside, len(cells))
         if best is None or score > best[0]:
             tx, ty = xs[j], ys[i]
             # The course centre sits at (tx, ty), so the course origin sits at (tx, ty) - R centre.
             ox = tx - (c * centre[0] - s * centre[1])
             oy = ty - (s * centre[0] + c * centre[1])
-            best = (score, Placement(float(ox), float(oy), th, clearance, top == len(points), len(points) - top))
+            best = (score, Placement(float(ox), float(oy), th, clearance, inside == len(points),
+                                     len(points) - inside))
     return best[1]

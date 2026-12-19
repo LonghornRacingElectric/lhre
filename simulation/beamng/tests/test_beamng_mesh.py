@@ -332,6 +332,9 @@ def test_cone_vehicle(tmp_path):
             a, b, c = (part_nodes[name][0] for name in triangle)
             assert np.dot(np.cross(b - a, c - a), (a + b + c) / 3 - centre) > 0
         assert (folder / f"info_{config}.json").is_file()
+        # The vehicle selector shows this weight, so it must be the mass of the nodes, MASS_SCALE included.
+        info = json.loads((folder / f"info_{config}.json").read_text())
+        assert info["Weight"] == pytest.approx(sum(weight for _, weight in part_nodes.values()))
         # A light, soft cone made the game unstable under the car. Each node has 4 beams.
         beam = next(row for row in part["beams"][1:] if isinstance(row, dict))
         light = min(weight for _, weight in part_nodes.values())

@@ -299,6 +299,8 @@ def place(backend, course, placement, area_z, model="lhr_fsae_cone", cones=True,
                     off_height.append((round(x, 2), round(y, 2), round(h, 2)))
     x, y, yaw = world_start(course, placement)
     answer = backend._ge(teleport_code(x, y, yaw, probe_z)) if teleport else None
+    if teleport and not answer.startswith("ok|"):
+        raise DriveError(f"could not put the car at the start ({x:.2f}, {y:.2f}): the game answered {answer!r}")
     gate = world_gate(course, placement)
     backend._ge(gate_code(gate))
     return {"cones": spawned, "missed": misses, "off_height": off_height,
