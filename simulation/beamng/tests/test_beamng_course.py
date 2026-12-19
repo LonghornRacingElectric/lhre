@@ -822,6 +822,15 @@ def test_grip_factors_default_to_one_and_the_axes_override_grip(argv, factors):
     assert cli.grip_factors(cli.parse_args([str(COTA), "--ai-line", "fallback", *argv])) == factors
 
 
+@pytest.mark.parametrize("flag", ["--speed-scale", "--grip", "--grip-lateral", "--grip-braking", "--grip-traction"])
+@pytest.mark.parametrize("value", ["0", "-0.5", "nan", "inf"])
+def test_a_speed_or_grip_factor_must_be_finite_and_above_0(flag, value, capsys):
+    with pytest.raises(SystemExit):
+        cli.parse_args([str(COTA), "--ai-line", "fallback", f"{flag}={value}"])
+    assert f"{flag} needs a finite factor above 0" in capsys.readouterr().err
+    cli.parse_args([str(COTA), "--ai-line", "fallback", f"{flag}=0.8"])
+
+
 def test_a_measured_car_ggv_sets_the_speeds_as_it_is(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "OUT", tmp_path)
     car = ggv_file(tmp_path)
