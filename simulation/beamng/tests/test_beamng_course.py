@@ -702,6 +702,20 @@ def test_grip_needs_the_ggv(tmp_path, monkeypatch, capsys):
     assert code == 2
 
 
+@pytest.mark.parametrize("text", ["x_m,y_m\n0,0\n", "x_m,y_m,speed_mps\n0,0,fast\n", "x_m,y_m,speed_mps\n0,0\n",
+                                  b"x_m,y_m,speed_mps\n\xff,0,1\n"])
+def test_a_bad_line_or_ggv_file_ends_with_a_message_and_exit_code_2(text, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    bad = tmp_path / "bad.csv"
+    bad.write_bytes(text if isinstance(text, bytes) else text.encode())
+    code, _ = run([str(COTA), "--ai-line", str(bad), "--dry-run"])
+    assert code == 2 and f"{bad} is not a line CSV" in capsys.readouterr().err
+    ggv = tmp_path / "ggv.csv"
+    ggv.write_text(GGV_ROWS.replace("speed_mps", "v"), encoding="utf-8")
+    code, _ = run([str(COTA), "--ai-line", "fallback", "--grip", "1.0", "--ggv", str(ggv), "--dry-run"])
+    assert code == 2 and f"{ggv} is not a GGV CSV" in capsys.readouterr().err
+
+
 def test_grip_replaces_the_line_speeds(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "OUT", tmp_path)
     (tmp_path / "ggv").mkdir()
