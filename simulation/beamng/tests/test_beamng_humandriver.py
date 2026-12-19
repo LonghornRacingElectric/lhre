@@ -737,6 +737,15 @@ def test_benchmark_cli(tmp_path, capsys):
     assert set(json.loads(capsys.readouterr().out)) == {"s"}
 
 
+def test_the_time_limit_reaches_the_driver():
+    assert cli.options(cli.parse_args(["--time-limit-s", "600"])).gains["time_limit_s"] == 600.0
+    assert cli.options(cli.parse_args([])).gains["time_limit_s"] == take.TIME_LIMIT_S
+    line, _, _ = take.driver_line(opts_for())
+    opts = cli.options(cli.parse_args(["--time-limit-s", "600"]))
+    sent = take.start_code(take.driver_params(opts, "t", line))
+    assert '"time_limit_s": 600.0' in sent and "time_limit_s" in set(re.findall(r"\bp\.(\w+)", lua_text()))
+
+
 def test_options_turn_flags_into_the_take_options():
     args = cli.parse_args(["--no-slides", "--no-room-clip", "--gains", '{"kb": 0.5}', "--settle-s", "1.0"])
     o = cli.options(args)

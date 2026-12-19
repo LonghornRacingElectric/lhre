@@ -62,13 +62,16 @@ def parse_args(argv):
 
 
 def options(args):
+    gains = take.load_gains(args.gains_file, json.loads(args.gains), args.settle_s)
+    # The driver also ends its own run at a time limit (300 s if it gets none), so give it the runner's limit.
+    gains["time_limit_s"] = args.time_limit_s
     return take.TakeOptions(
         ay=args.ay, ax=args.ax, brake=args.brake, vmax=args.vmax, k_smooth_m=args.k_smooth_m,
         slides=not args.no_slides, slide_set=args.slide_set, bias_tail_m=args.bias_tail_m,
         room_clip=not args.no_room_clip, room_push=args.room_push, room_margin=args.room_margin,
         smooth_xy_m=args.smooth_xy_m, smooth_k_m=args.smooth_k_m, start_back_m=args.start_back_m,
         settle_s=args.settle_s, laps=args.laps, cones=args.cones, config=args.config,
-        gains=take.load_gains(args.gains_file, json.loads(args.gains), args.settle_s))
+        gains=gains)
 
 
 def dry_run(opts):
