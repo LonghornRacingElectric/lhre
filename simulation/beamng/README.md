@@ -1580,7 +1580,9 @@ The game's AI can drive a line with a speed profile. `--ai-line` takes:
   clearance, and a point-mass speed profile (1.2 g lateral, 0.8 g drive,
   1.2 g braking, 30 m/s), made on the host. It needs no BobSim. See
   [Fallback line](#fallback-line).
-- A CSV path with the columns of BobSim's `qss_lap.csv`.
+- A CSV path with the columns of BobSim's `qss_lap.csv`. A file without
+  numbers in `x_m`, `y_m` and `speed_mps` stops the command with exit
+  code 2. So does a `--ggv` file without its four columns.
 
 ```bash
 python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
