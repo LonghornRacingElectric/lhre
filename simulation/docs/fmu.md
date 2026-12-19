@@ -42,7 +42,12 @@ are read-only and do not change the model:
 | `pitch` | rad | Body pitch, `-asin` of the forward axis's vertical component. Positive is nose down, as in ROS. It pairs with the existing `roll` output |
 | `heave` | m | Height of the rear-axle reference point minus its design height, `rearReferenceZ` |
 | `wheelSpinAngleFL` to `RR` | rad | Hub flange angle, the integral of `wheelSpeedFL` to `RR`. It increases when the wheel rolls forward |
-| `springLengthFL` to `RR` | m | Spring length at each corner, from the chassis signals |
+| `springLengthFL` to `RR` | m | Spring length at each corner, from the chassis bus (`controlBus.chassisBus`) |
+
+`VehicleFMI` declares its chassis as replaceable, constrained by
+`BobLib.Chassis.Interfaces.DynamicBase`. The wrapper reads only what that
+interface declares, so it compiles with any chassis formulation. The spring
+lengths are not in the interface, so the wrapper reads them from the bus.
 
 The wrapper exports spring length, not travel. Travel needs a reference
 length, and the length at rest depends on where the solver settles the car.

@@ -85,7 +85,8 @@ Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Upstream compatibility
 
-This adapter uses BobSim `22c5056` through its public `engines.dynpy` API.
+This adapter uses the pinned BobSim (`simulation/bobsim`) through its
+public `engines.dynpy` API.
 It imports the upstream MF5.2 tires, KinPy geometry, aero and algebraic
 load/torque closure unchanged. Solver failures end the run. Old benchmark
 and lap results at `4da577a` are historical; they do not validate this pin.
