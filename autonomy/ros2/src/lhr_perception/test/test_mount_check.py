@@ -26,6 +26,38 @@ def test_configured_mount_passes_and_gives_its_angles():
     assert result.pitch_rad == pytest.approx(MOUNT_RPY[1])
 
 
+def test_gravity_up_matches_hand_computed_vectors():
+    # Worked by hand, not with gravity_up: 30 deg nose down puts up at -x by
+    # sin 30 deg. A 90 deg roll puts up on +y. Upside down at 30 deg flips z.
+    assert gravity_up(0., math.radians(30.)) == pytest.approx([-0.5, 0., math.sqrt(3.) / 2.])
+    assert gravity_up(math.pi / 2., 0.) == pytest.approx([0., 1., 0.], abs=1e-12)
+    assert gravity_up(math.pi, math.radians(30.)) == \
+        pytest.approx([-0.5, 0., -math.sqrt(3.) / 2.], abs=1e-12)
+
+
+def test_hand_computed_samples_give_their_roll_and_pitch():
+    result = check_mount([[-0.5, 0., math.sqrt(3.) / 2.]], [-0.5, 0., math.sqrt(3.) / 2.])
+    assert result.ok
+    assert math.degrees(result.pitch_rad) == pytest.approx(30.)
+    assert result.roll_rad == pytest.approx(0., abs=1e-12)
+
+
+@pytest.mark.parametrize('d_roll', [-0.01, 0.01])
+def test_upright_mount_passes_and_keeps_roll_near_zero(d_roll):
+    upright = (0., math.radians(7.), 0.)
+    result = check_mount(tilted(upright, d_roll=d_roll), gravity_up(*upright[:2]))
+    assert result.ok
+    assert result.roll_rad == pytest.approx(d_roll)
+    assert result.pitch_rad == pytest.approx(upright[1])
+
+
+@pytest.mark.parametrize('d_roll', [-0.02, 0.02])
+def test_flipped_mount_roll_stays_near_180_degrees(d_roll):
+    # Without a wrap, atan2 gives +179 deg on one side and -179 deg on the other.
+    result = check_mount(tilted(MOUNT_RPY, d_roll=d_roll), gravity_up(*MOUNT_RPY[:2]))
+    assert result.roll_rad == pytest.approx(math.pi + d_roll)
+
+
 def test_yaw_does_not_change_the_result():
     turned = (MOUNT_RPY[0], MOUNT_RPY[1], MOUNT_RPY[2] + 1.)
     assert check_mount(tilted(turned), gravity_up(*MOUNT_RPY[:2])).error_rad == \
@@ -79,12 +111,15 @@ def test_custom_limit():
     [[0., 0., 1.], [0., math.nan, 1.]],
     [[0., 0., math.inf]],
     [[0., 0., 1.], [0., 0., -1.]],
+    np.ones((3, 4)),  # 12 values: reshape(-1, 3) would take it as 4 x 3
+    [0., 0., 1., 0., 0., 1.],
 ])
 def test_missing_or_bad_samples_raise(accel):
     with pytest.raises(ValueError):
         check_mount(accel, [0., 0., 1.])
 
 
-def test_zero_expected_up_raises():
+@pytest.mark.parametrize('expected', [[0., 0., 0.], [0., math.nan, 1.], [0., 0., math.inf]])
+def test_zero_or_non_finite_expected_up_raises(expected):
     with pytest.raises(ValueError):
-        check_mount([[0., 0., 1.]], [0., 0., 0.])
+        check_mount([[0., 0., 1.]], expected)

@@ -316,7 +316,12 @@ that mean. It also gives the angle between that mean and the up vector of
 the configured mount. Get that vector with
 `gravity_up(*load_vehicle().lidar_rpy_rad[:2])`. The check fails above 1°.
 Only the direction counts, so samples in g and in m/s² give the same result.
-Yaw has no effect, and the check cannot find a yaw error.
+Yaw has no effect, and the check cannot find a yaw error. Roll is in
+-180° to 180° for an upright mount. For an upside-down mount (the car's
+hoop mount, roll 180°), roll is in 0° to 360°, so it stays near 180° from
+one window to the next. The function raises `ValueError` for an array that
+is not N x 3, for a non-finite sample and for a zero or non-finite
+expected up vector.
 
 It is valid only on a still car on level ground. Any acceleration of the
 car tilts the mean. For example, 1 g of cornering reads as a 45° roll. A
@@ -326,7 +331,9 @@ ground slope adds to the error one for one. The ground fit
 The bench kit's
 [`measure.py`](../../../testing/2026-12-06-bench-session/README.md#read-the-results)
 runs it against the taped mount in `/tf_static`. That is its only caller.
-It only warns. Nothing refuses to start on it.
+It only warns: its line says WARN, not FAIL, above 1°. Nothing refuses to
+start on it. `measure.py` drops non-finite samples, and skips the line when
+the sensor was not still.
 
 Evidence from the three 10/4 acceptance bags (Mid-360 on a tripod, set
 level, `/tf_static` level):
@@ -344,6 +351,10 @@ level, `/tf_static` level):
   second tilt in the same frame. It differs from the IMU by 0.7° to 2.7°.
   The difference can come from accelerometer bias, from the alignment of
   the IMU axes to the LiDAR axes, or from the floor. We did not find which.
+  The bias alone agrees with this size.
+  [vehicle/autonomy.yml](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/autonomy.yml#L77)
+  assumes a 40 mg accelerometer bias at 3σ. That is about 0.76° of tilt at
+  1σ and 2.3° at 3σ.
   We do not know why the `cone_05m_level` floor fit tilts the other way.
 - The 12/8 bench folders on jet-sone (`2026-12-08-mid360-live` and
   `-wallpower`) hold only the IMU rate (200 Hz), not samples.

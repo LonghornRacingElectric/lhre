@@ -36,7 +36,10 @@ receive time from the recording, all on one machine. Things to know:
   its median roll, pitch and offset. On a still bench with a level floor
   they are near zero when the taped mount is right. They are not pass lines.
 - The IMU line (#479) compares the mean gravity on /livox/imu with the
-  taped mount in /tf_static. It is a warning: its accuracy is not known yet.
+  taped mount in /tf_static. It says WARN, not FAIL, above 1 deg: its
+  accuracy is not known yet. It skips the first --skip-s seconds of IMU
+  samples and drops non-finite samples. It skips the line when the sensor
+  was not still (spread over mean above MAX_IMU_SPREAD).
 """
 import argparse
 import bisect
@@ -315,23 +318,45 @@ def ground_lines(bag, rep):
     rep.numbers['ground_fit'] = numbers
 
 
-def imu_lines(bag, rep):
+# Spread over mean of the accelerometer vectors: the RMS distance from the
+# mean vector, over the mean's length. Units cancel. A still Mid-360 with
+# 0.01 g of noise on each axis gives about 0.017. A 0.3 g push for 0.5 s of a
+# 3.5 s window gives about 0.105 and tilts the mean by about 2.45 deg. 0.05 is
+# three times the still value and half the push value.
+MAX_IMU_SPREAD = 0.05
+
+
+def imu_lines(bag, rep, args):
     """Compare the Mid-360's gravity with the taped mount in /tf_static (#479)."""
     what = f'IMU tilt vs taped mount <= {math.degrees(DEFAULT_LIMIT_RAD):.0f} deg'
-    imu = [msg for _, msg in bag[IMU]]
-    pose = frame_in_base(bag['/tf_static'], imu[0].header.frame_id) if imu else None
+    imu = bag[IMU]
+    pose = frame_in_base(bag['/tf_static'], imu[0][1].header.frame_id) if imu else None
     if pose is None:
         rep.check('#479', what, f'no {IMU} or no transform for its frame', None)
         return
-    accel = [(m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z)
-             for m in imu]
+    t0 = imu[0][0] + int(args.skip_s * 1e9)
+    accel = np.array([(m.linear_acceleration.x, m.linear_acceleration.y,
+                       m.linear_acceleration.z) for recv, m in imu if recv >= t0]).reshape(-1, 3)
+    finite = accel[np.isfinite(accel).all(axis=1)]
+    if len(finite) < len(accel):
+        print(f'IMU: dropped {len(accel) - len(finite)} non-finite samples')
+    if not len(finite):
+        rep.check('#479', what, f'no finite {IMU} samples after --skip-s', None)
+        return
+    mean = finite.mean(axis=0)
+    spread = math.sqrt(finite.var(axis=0).sum()) / max(np.linalg.norm(mean), 1e-12)
+    if spread > MAX_IMU_SPREAD:
+        rep.check('#479', what, f'sensor not still: spread {spread:.3f} of mean '
+                  f'> {MAX_IMU_SPREAD}', None)
+        return
     # Row 3 of the mount rotation is base_link up in the IMU frame.
-    result = check_mount(accel, pose[2, :3])
-    rep.numbers['imu_tilt'] = {key: math.degrees(value)
+    result = check_mount(finite, pose[2, :3])
+    rep.numbers['imu_tilt'] = {key.replace('_rad', '_deg'): math.degrees(value)
                                for key, value in result._asdict().items() if key != 'ok'}
     print(f'IMU gravity: roll {math.degrees(result.roll_rad):.2f} deg, '
-          f'pitch {math.degrees(result.pitch_rad):.2f} deg over {len(imu)} samples')
-    rep.check('#479', what, f'{math.degrees(result.error_rad):.2f} deg', result.ok)
+          f'pitch {math.degrees(result.pitch_rad):.2f} deg over {len(finite)} samples')
+    rep.check('#479', what, f'{math.degrees(result.error_rad):.2f} deg',
+              'PASS' if result.ok else 'WARN')
 
 
 def camera_lines(bag, cones, rep, args):
@@ -396,7 +421,8 @@ def main():
     parser.add_argument('--layout', help='default: SESSION/layout.csv')
     parser.add_argument('--json', help='write every number here')
     parser.add_argument('--skip-s', type=float, default=0.0,
-                        help='ignore this long after the first cone map')
+                        help='ignore this long after the first cone map, '
+                        'and after the first IMU sample for the IMU line')
     parser.add_argument('--match-m', type=float, default=0.5,
                         help='a map cone this close to a taped cone is that cone')
     parser.add_argument('--image', default=IMAGE)
@@ -411,7 +437,7 @@ def main():
     rep = Report()
     lidar_lines(bag, cones, rep, args)
     ground_lines(bag, rep)
-    imu_lines(bag, rep)
+    imu_lines(bag, rep, args)
     camera_lines(bag, cones, rep, args)
     print()
     rep.show()

@@ -34,15 +34,24 @@ def check_mount(accel, expected_up, limit_rad=DEFAULT_LIMIT_RAD):
     for example gravity_up(*vehicle.lidar_rpy_rad[:2]). Give samples from a
     still car on level ground only. Any acceleration of the car tilts the
     result.
+
+    Roll is in -pi to pi for an upright mount. For an upside-down mount
+    (expected_up z below zero), roll is in 0 to 2 pi, so it stays near pi.
     """
-    samples = np.asarray(accel, dtype=float).reshape(-1, 3)
+    samples = np.asarray(accel, dtype=float)
+    if samples.ndim != 2 or samples.shape[1] != 3:
+        raise ValueError(f'Accelerometer window must be N x 3, not {samples.shape}')
     if not len(samples) or not np.isfinite(samples).all():
         raise ValueError('Accelerometer window must be nonempty and finite')
     mean = samples.mean(axis=0)
     expected = np.asarray(expected_up, dtype=float)
+    if not np.isfinite(expected).all():
+        raise ValueError('Expected up vector must be finite')
     if np.linalg.norm(mean) == 0. or np.linalg.norm(expected) == 0.:
         raise ValueError('Accelerometer window has no gravity direction')
     error = math.atan2(np.linalg.norm(np.cross(mean, expected)), mean @ expected)
-    return MountCheck(math.atan2(mean[1], mean[2]),
+    centre = math.pi if expected[2] < 0. else 0.
+    roll = centre + math.remainder(math.atan2(mean[1], mean[2]) - centre, 2. * math.pi)
+    return MountCheck(roll,
                       math.atan2(-mean[0], math.hypot(mean[1], mean[2])),
                       error, error <= limit_rad)
