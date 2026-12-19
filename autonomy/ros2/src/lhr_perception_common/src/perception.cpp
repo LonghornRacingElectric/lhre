@@ -96,10 +96,14 @@ public:
     }
     // SciPy uses these options for two-dimensional Delaunay triangulation.
     std::array<char, 27> options{"qhull d Qbb Qc Qz Q12 Qt"};
+    // Collinear cones make Qhull fail with a long report on every scan. SciPy raises
+    // QhullError and the Python classifier hides it, so send the report to /dev/null.
+    // qh_fprintf aborts on a null file, so stderr stays the fallback.
+    static std::FILE * const quiet = std::fopen("/dev/null", "w");
     if (
       qh_new_qhull(
-        &state_, 2, static_cast<int>(size), points.data(), 0, options.data(), nullptr, stderr) !=
-      0) {
+        &state_, 2, static_cast<int>(size), points.data(), 0, options.data(), nullptr,
+        quiet != nullptr ? quiet : stderr) != 0) {
       return {};
     }
     std::set<std::pair<std::size_t, std::size_t>> result;
