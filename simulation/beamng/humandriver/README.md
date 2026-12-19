@@ -70,6 +70,9 @@ The driver writes its log only when its run ends. So if the runner ends the
 take first, at `--time-limit-s` or after a stall, it stops the driver and
 waits for the log. It saves that part of the take, with the state `stopped`
 or `stalled`. A take that ended on its own keeps its end state and its log.
+The runner also gives `--time-limit-s` to the driver as the gain
+`time_limit_s`. The driver counts it from its own start, after the setup,
+so the runner's limit comes first.
 
 `metrics` reads the summary JSON next to each CSV. It finds the braking zones
 with the take's speed profile limits and curvature smoothing (`k_smooth_m`).
