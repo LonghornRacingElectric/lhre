@@ -95,6 +95,23 @@ def test_a_bad_lhr_cones_record_is_named(tmp_path, bad, message):
         load_course(path)
 
 
+@pytest.mark.parametrize("lhr_cones, message", [
+    (1, "lhr_cones is not a list"),
+    ({"x": 0.0, "y": 1.0}, "lhr_cones is not a list"),
+    ([{"x": 0.0, "y": 1.0, "size": []}], "item 0: size is not a text value"),
+    ([{"x": 0.0, "y": 1.0, "side": {"left": 1}}], "item 0: side is not a text value"),
+    ([{"x": 0.0, "y": 1.0, "sessions": 5}], "item 0: sessions is not a list of session names"),
+    ([{"x": 0.0, "y": 1.0, "sessions": [["d1"]]}], "item 0: sessions is not a list of session names"),
+])
+@pytest.mark.parametrize("sessions", [None, ["d1"]])
+def test_a_cone_map_value_of_the_wrong_shape_is_named(tmp_path, lhr_cones, message, sessions):
+    path = tmp_path / "bad.yaml"
+    path.write_text(yaml.safe_dump({"starting_pose_front_wing": [0.0, 0.0, 0.0], "lhr_cones": lhr_cones}),
+                    encoding="utf-8")
+    with pytest.raises(CourseError, match=message):
+        load_course(path, sessions)
+
+
 @pytest.mark.parametrize("path", [WORLDS / "amz_fsg.sdf", WORLDS / "competition" / "amz_fsg.yaml"])
 def test_a_session_filter_needs_a_cone_map_file(path):
     with pytest.raises(CourseError, match="lhr_cones"):
@@ -485,3 +502,10 @@ def test_dry_run_with_orange_cones_and_one_session(tmp_path):
 def test_a_session_filter_on_a_world_file_is_an_error(capsys):
     code, _ = run([str(WORLDS / "amz_fsg.sdf"), "--sessions", "d1", "--dry-run"])
     assert code == 2 and "lhr_cones" in capsys.readouterr().err
+
+
+def test_a_cone_map_with_lhr_cones_that_is_not_a_list_ends_with_exit_code_2(tmp_path, capsys):
+    path = tmp_path / "bad.yaml"
+    path.write_text("starting_pose_front_wing: [0, 0, 0]\nlhr_cones: 1\n", encoding="utf-8")
+    code, _ = run([str(path), "--dry-run"])
+    assert code == 2 and "lhr_cones is not a list" in capsys.readouterr().err

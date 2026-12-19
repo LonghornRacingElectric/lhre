@@ -313,6 +313,24 @@ def read_ggv(path):
     return np.array(out)
 
 
+def corner_speeds(k, lateral_limit, knots, v_max):
+    """The highest speed in m/s at each point with v^2 k within lateral_limit(v) at that speed and at every lower
+    speed. lateral_limit is linear between the knots, so the demand less the limit is convex there: the first knot
+    where the corner fails ends the piece that holds the speed, and a bisection in that piece finds it."""
+    edges = np.unique(np.concatenate([[0.0], knots[(knots > 0.0) & (knots < v_max)], [float(v_max)]]))
+    over = k[:, None] * edges ** 2 > lateral_limit(edges)
+    v = np.full(len(k), float(v_max))
+    rows = np.flatnonzero(over.any(axis=1))
+    first = over[rows].argmax(axis=1)
+    lo, hi, kr = edges[np.maximum(first - 1, 0)], edges[first], k[rows]
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        bad = kr * mid ** 2 > lateral_limit(mid)
+        lo, hi = np.where(bad, lo, mid), np.where(bad, mid, hi)
+    v[rows] = lo
+    return v
+
+
 def grip_profile(xy, ggv, lateral=1.0, braking=1.0, traction=1.0, v_max=40.0):
     """Point-mass speeds in m/s around a closed line from GGV limits. Each factor scales one limit of the GGV:
     lateral the most lateral acceleration, braking the straight-line braking, and traction the most drive
@@ -332,9 +350,7 @@ def grip_profile(xy, ggv, lateral=1.0, braking=1.0, traction=1.0, v_max=40.0):
 
     k = np.abs(curvature(xy))
     ds = np.hypot(*(np.roll(xy, -1, axis=0) - xy).T)
-    v = np.full(len(xy), v_max)
-    for _ in range(30):
-        v = np.minimum(v_max, np.sqrt(lateral_limit(v) / np.maximum(k, 1e-9)))
+    v = corner_speeds(k, lateral_limit, speeds, v_max)
 
     def ellipse(i):
         used = v[i] ** 2 * k[i] / max(float(lateral_limit(v[i])), 1e-9)
