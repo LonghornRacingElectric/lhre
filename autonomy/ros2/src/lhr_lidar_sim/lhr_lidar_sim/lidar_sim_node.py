@@ -19,13 +19,17 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import PointCloud2
+from sensor_msgs.msg import PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
 LIDAR_FRAME = 'lidar'
+# Motion clouds add the Mid-360 driver's float64 'timestamp' to XYZ.
+TIMED_FIELDS = [PointField(name=name, offset=4 * index, datatype=PointField.FLOAT32, count=1)
+                for index, name in enumerate('xyz')] + [
+    PointField(name='timestamp', offset=12, datatype=PointField.FLOAT64, count=1)]
 BASE_FRAME = 'base_link'
 SENSOR_TOPIC = '/lhr/lidar/sensor'
 
@@ -417,7 +421,7 @@ class LidarSimNode(Node):
         t = stamp.sec + stamp.nanosec * 1e-9
 
         x, y, yaw = self._veh
-        poses = None
+        poses = group_times = None
         if self.get_parameter('motion_distortion').value:
             period = 1. / self._sensor.config.frame_rate_hz
             if len(self._history) < 2 or self._history[0][0] > t - period:
@@ -428,17 +432,25 @@ class LidarSimNode(Node):
             acquisition = t - period + (np.arange(10) + .5) * period / 10
             poses = np.column_stack([np.interp(acquisition, times, history[:, axis])
                                      for axis in range(3)])
+            # The Mid-360 driver's per-point time: float64 ns on the stamp's clock.
+            group_times = stamp_ns + (acquisition - t) * 1e9
             t -= period
         z, roll, pitch = self._attitude
-        points, _ = self._sensor.frame_labeled(
-            t, x, y, yaw, self._cones, boxes=self._boxes, poses=poses,
-            vehicle_z=z, vehicle_roll=roll, vehicle_pitch=pitch)
-
         header = Header()
         header.stamp = stamp
         header.frame_id = LIDAR_FRAME
-        self._cloud_pub.publish(
-            point_cloud2.create_cloud_xyz32(header, points))
+        frame = self._sensor.frame_labeled(
+            t, x, y, yaw, self._cones, boxes=self._boxes, poses=poses,
+            vehicle_z=z, vehicle_roll=roll, vehicle_pitch=pitch, times=group_times)
+        if group_times is None:
+            cloud = point_cloud2.create_cloud_xyz32(header, frame[0])
+        else:
+            points, _, point_times = frame
+            data = np.empty(len(points), dtype=point_cloud2.dtype_from_fields(TIMED_FIELDS))
+            data['x'], data['y'], data['z'] = points.T
+            data['timestamp'] = point_times
+            cloud = point_cloud2.create_cloud(header, TIMED_FIELDS, data)
+        self._cloud_pub.publish(cloud)
         self._last_scan_stamp_ns = stamp_ns
 
 

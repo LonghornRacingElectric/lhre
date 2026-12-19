@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <numbers>
+#include <optional>
 #include <rclcpp_components/register_node_macro.hpp>
 #include <stdexcept>
 #include <utility>
@@ -112,52 +113,83 @@ Eigen::Isometry3d transform_matrix(const geometry_msgs::msg::Transform & transfo
   return result;
 }
 
-void cloud_to_xyz(const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out)
+void cloud_to_xyz(
+  const sensor_msgs::msg::PointCloud2 & cloud, std::vector<float> & out,
+  std::vector<double> * times)
 {
+  // The offset of a field of one value inside the point, or none if the cloud lacks it.
+  const auto find_field = [&cloud](
+                            const std::string & name, std::uint8_t datatype,
+                            std::size_t size) -> std::optional<std::uint32_t> {
+    const auto field = std::find_if(
+      cloud.fields.begin(), cloud.fields.end(),
+      [&](const auto & candidate) { return candidate.name == name; });
+    if (field == cloud.fields.end()) {
+      return std::nullopt;
+    }
+    if (
+      field->datatype != datatype || field->count != 1 || cloud.point_step < size ||
+      field->offset > cloud.point_step - size) {
+      throw std::runtime_error(
+        "Cloud field " + name + " must contain one " + (size == 4 ? "float32" : "float64") +
+        " inside the point");
+    }
+    return field->offset;
+  };
   std::array<std::uint32_t, 3> offsets{};
   const std::array<std::string, 3> names{"x", "y", "z"};
   for (std::size_t axis = 0; axis < names.size(); ++axis) {
-    const auto field = std::find_if(
-      cloud.fields.begin(), cloud.fields.end(),
-      [&](const auto & candidate) { return candidate.name == names[axis]; });
-    if (field == cloud.fields.end()) {
+    const auto offset = find_field(names[axis], sensor_msgs::msg::PointField::FLOAT32, 4);
+    if (!offset) {
       throw std::runtime_error("Cloud has no " + names[axis] + " field");
     }
-    if (
-      field->datatype != sensor_msgs::msg::PointField::FLOAT32 || field->count != 1 ||
-      cloud.point_step < sizeof(float) || field->offset > cloud.point_step - sizeof(float)) {
-      throw std::runtime_error(
-        "Cloud field " + names[axis] + " must contain one float32 inside the point");
-    }
-    offsets[axis] = field->offset;
+    offsets[axis] = *offset;
   }
+  const auto time_field =
+    times ? find_field("timestamp", sensor_msgs::msg::PointField::FLOAT64, 8) : std::nullopt;
+  const bool timed = time_field.has_value();
+  const std::uint32_t time_offset = time_field.value_or(0);
   const auto row_bytes = static_cast<std::uint64_t>(cloud.width) * cloud.point_step;
   const auto total_bytes = static_cast<std::uint64_t>(cloud.row_step) * cloud.height;
   if (row_bytes > cloud.row_step || total_bytes != cloud.data.size()) {
     throw std::runtime_error("Cloud data does not match its width and height");
   }
   out.clear();
+  if (times) {
+    times->clear();
+  }
   if (cloud.data.empty()) {
     return;
   }
   out.reserve(static_cast<std::size_t>(cloud.width) * cloud.height * 3U);
   // By hand: PointCloud2Iterator ignores is_bigendian, and Python's read_points_numpy does not.
   const bool swap = cloud.is_bigendian != (std::endian::native == std::endian::big);
+  const auto read = [&cloud, swap]<typename T>(std::size_t offset, T & value) {
+    std::array<std::uint8_t, sizeof(T)> bytes{};
+    std::memcpy(bytes.data(), cloud.data.data() + offset, bytes.size());
+    if (swap) {
+      std::reverse(bytes.begin(), bytes.end());
+    }
+    std::memcpy(&value, bytes.data(), bytes.size());
+  };
   for (std::size_t row = 0; row < cloud.height; ++row) {
     for (std::size_t column = 0; column < cloud.width; ++column) {
       const auto point_offset = row * cloud.row_step + column * cloud.point_step;
       std::array<float, 3> point{};
       for (std::size_t axis = 0; axis < point.size(); ++axis) {
-        std::array<std::uint8_t, sizeof(float)> bytes{};
-        std::memcpy(bytes.data(), cloud.data.data() + point_offset + offsets[axis], bytes.size());
-        if (swap) {
-          std::reverse(bytes.begin(), bytes.end());
-        }
-        std::memcpy(&point[axis], bytes.data(), bytes.size());
+        read(point_offset + offsets[axis], point[axis]);
       }
-      if (std::all_of(
-            point.begin(), point.end(), [](float value) { return std::isfinite(value); })) {
+      double time = 0.0;
+      if (timed) {
+        read(point_offset + time_offset, time);
+      }
+      if (
+        std::all_of(point.begin(), point.end(), [](float value) { return std::isfinite(value); }) &&
+        std::isfinite(time)) {
         out.insert(out.end(), point.begin(), point.end());
+        if (timed) {
+          times->push_back(time);
+        }
       }
     }
   }
@@ -300,14 +332,49 @@ void DetectorShell::process()
       error = caught.what();
       continue;
     }
-    pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(remaining));
     try {
-      cloud_to_xyz(*cloud, xyz_);
+      cloud_to_xyz(*cloud, xyz_, &times_);
     } catch (const std::runtime_error & caught) {
+      pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(remaining));
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Skipping a cloud: %s", caught.what());
       return;
     }
-    const int new_cones = core_.process(xyz_, stamp.nanoseconds(), sensor_to_base, base_to_map);
+    // A cloud with point times also waits for the poses at its first and last point time.
+    std::optional<Deskew> deskew;
+    if (!times_.empty()) {
+      const auto [low, high] = std::minmax_element(times_.begin(), times_.end());
+      const double first = std::floor(*low);
+      const double last = std::ceil(*high);
+      // A frame is 100 ms. Point times farther from the stamp are a clock fault.
+      constexpr std::int64_t kMaxPointTimeOffsetNs = 1000000000;
+      if (
+        first < 0.0 || last >= 0x1p63 ||
+        stamp.nanoseconds() - static_cast<std::int64_t>(first) > kMaxPointTimeOffsetNs ||
+        static_cast<std::int64_t>(last) - stamp.nanoseconds() > kMaxPointTimeOffsetNs) {
+        RCLCPP_WARN(get_logger(), "Dropping cloud with point times over 1 s from its stamp");
+        pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(index));
+        continue;
+      }
+      const auto first_ns = static_cast<std::int64_t>(first);
+      const auto last_ns = static_cast<std::int64_t>(last);
+      try {
+        deskew = Deskew{
+          times_, first_ns,
+          transform_matrix(
+            tf_buffer_->lookupTransform("map", "base_link", rclcpp::Time(first_ns, RCL_ROS_TIME))
+              .transform),
+          last_ns,
+          transform_matrix(
+            tf_buffer_->lookupTransform("map", "base_link", rclcpp::Time(last_ns, RCL_ROS_TIME))
+              .transform)};
+      } catch (const tf2::TransformException & caught) {
+        error = caught.what();
+        continue;
+      }
+    }
+    pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(remaining));
+    const int new_cones =
+      core_.process(xyz_, stamp.nanoseconds(), sensor_to_base, base_to_map, deskew);
     if (ground_pub_ && core_.last_ground) {
       publish_ground(*core_.last_ground, stamp.nanoseconds());
     }

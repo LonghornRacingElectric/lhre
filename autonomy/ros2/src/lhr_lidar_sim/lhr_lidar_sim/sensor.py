@@ -125,7 +125,7 @@ class Mid360Sensor:
     def frame_labeled(self, t: float, vehicle_x: float, vehicle_y: float,
                       vehicle_yaw: float,
                       cones_xy: np.ndarray, boxes=None, poses=None, *,
-                      vehicle_z=0.0, vehicle_roll=0.0, vehicle_pitch=0.0) -> tuple:
+                      vehicle_z=0.0, vehicle_roll=0.0, vehicle_pitch=0.0, times=None) -> tuple:
         """
         Return (points, on_cone) for one frame, in the sensor frame.
 
@@ -134,6 +134,10 @@ class Mid360Sensor:
         sensor reports only its returns. A caller counting points is
         therefore counting returns, which is what the mount study
         wants.
+
+        With poses, times may give one acquisition time per pose. The
+        return is then (points, on_cone, point_times): each point has the
+        time of the pose that cast it.
         """
         az, el = beam_angles(self.config, t)
         dirs_sensor = unit_directions(az, el)
@@ -144,15 +148,19 @@ class Mid360Sensor:
         if poses is None:
             return self._cast_beams(dirs_sensor, vehicle_x, vehicle_y, vehicle_yaw,
                                     cones_xy, boxes, car_ranges=car, **attitude)
-        chunks, labels = [], []
+        chunks, labels, groups = [], [], []
         cars = np.array_split(car, len(poses)) if car is not None else [None] * len(poses)
-        for directions, pose, car_chunk in zip(
-                np.array_split(dirs_sensor, len(poses)), poses, cars):
+        for group, (directions, pose, car_chunk) in enumerate(zip(
+                np.array_split(dirs_sensor, len(poses)), poses, cars)):
             points, on_cone = self._cast_beams(
                 directions, *pose, cones_xy, boxes, car_ranges=car_chunk, **attitude)
             chunks.append(points)
             labels.append(on_cone)
-        return np.concatenate(chunks), np.concatenate(labels)
+            groups.append(np.full(len(points), group))
+        points, labels = np.concatenate(chunks), np.concatenate(labels)
+        if times is None:
+            return points, labels
+        return points, labels, np.asarray(times)[np.concatenate(groups)]
 
     def _cast_beams(self, dirs_sensor, vehicle_x, vehicle_y, vehicle_yaw, cones_xy, boxes,
                     *, vehicle_z=0.0, vehicle_roll=0.0, vehicle_pitch=0.0, car_ranges=None):
