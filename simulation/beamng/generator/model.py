@@ -1,4 +1,6 @@
 import hashlib
+import importlib.util
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +15,22 @@ GRAVITY = 9.81
 
 VEHICLE_YML = REPO / "vehicle" / "vehicle.yml"
 TIRE_DIR = REPO / "vehicle" / "tires"
-AUTONOMY_YAML = REPO / "autonomy" / "ros2" / "src" / "lhr_vehicle" / "config" / "vehicle.yaml"
+AUTONOMY_YML = REPO / "vehicle" / "autonomy.yml"
+VEHICLE_LOADER = REPO / "vehicle" / "loader" / "python" / "vehicle_loader" / "__init__.py"
+
+
+def vehicle_loader():
+    name = "vehicle_loader"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, VEHICLE_LOADER)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            del sys.modules[name]
+            raise
+    return sys.modules[name]
 
 
 def to_beamng(p):
@@ -112,7 +129,7 @@ def _axle(name, block):
     )
 
 
-def load_car(path=VEHICLE_YML, autonomy_yaml=AUTONOMY_YAML):
+def load_car(path=VEHICLE_YML, autonomy_yml=AUTONOMY_YML):
     path = Path(path)
     raw = path.read_bytes()
     data = yaml.safe_load(raw)
@@ -121,7 +138,7 @@ def load_car(path=VEHICLE_YML, autonomy_yaml=AUTONOMY_YAML):
     for axle in AXLES:
         if data["architecture"][axle] != "bellcrank_stabar":
             raise ValueError(f"{path}: {axle} architecture {data['architecture'][axle]!r} is not bellcrank_stabar")
-    steering = yaml.safe_load(Path(autonomy_yaml).read_text(encoding="utf-8"))["steering"]
+    autonomy = vehicle_loader().load_vehicle(Path(autonomy_yml))
     return Car(
         source=path,
         sha256=hashlib.sha256(raw).hexdigest(),
@@ -131,8 +148,8 @@ def load_car(path=VEHICLE_YML, autonomy_yaml=AUTONOMY_YAML):
         axles={axle: _axle(axle, data[axle]) for axle in AXLES},
         brake_front_bias=float(data["brake"]["front_bias"]),
         torsional_stiffness=float(data["body"]["torsional_stiff_n_m_per_rad"]),
-        steer_max_angle=float(steering["max_angle_rad"]),
-        steer_max_rate=float(steering["max_rate_rad_s"]),
+        steer_max_angle=autonomy.max_steer_rad,
+        steer_max_rate=autonomy.max_steer_rate_rad_s,
     )
 
 

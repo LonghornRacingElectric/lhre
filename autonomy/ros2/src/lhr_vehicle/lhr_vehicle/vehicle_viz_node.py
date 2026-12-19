@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw Orion from vehicle.yaml, so a 3D viewer shows a car and not a grid."""
+"""Draw Orion from autonomy.yml, so a 3D viewer shows a car and not a grid."""
 
 import math
 

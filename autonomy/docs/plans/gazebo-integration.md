@@ -133,9 +133,9 @@ Phase 3 adds a camera branch. The ZED 2i stereo input and an HSV debug classifie
 File: `lhr_gazebo/models/fsae_vehicle/model.sdf`
 
 - Ackermann steering geometry (front two wheels steer, rear two driven)
-- Geometry, masses and steering limits come from `lhr_vehicle/config/vehicle.yaml` (Orion: wheelbase 1.549 m, track 1.212 m, wheel radius 0.2045 m); `model.sdf` is generated from it
+- Geometry, masses and steering limits come from `vehicle/vehicle.yml` and `vehicle/autonomy.yml` (Orion: wheelbase 1.549 m, track 1.212 m, wheel radius 0.2045 m); `model.sdf` is generated from them
 - Direct joint control (JointPositionController + JointController) — NOT AckermannSteering
-- Sensors: IMU (100 Hz), GPU LiDAR (1800x16, 0.9 to 100 m, 10 Hz, Gaussian range noise from `sensors.lidar.range_noise_std_m` in `vehicle.yaml`, 0.02 m). The ZED 2i pair is only in the generated `model_stereo.sdf` ([#160](https://github.com/LonghornRacingElectric/lhre/pull/160))
+- Sensors: IMU (100 Hz), GPU LiDAR (1800x16, 0.9 to 100 m, 10 Hz, Gaussian range noise from `sensors.lidar.range_noise_std_m` in `autonomy.yml`, 0.02 m). The ZED 2i pair is only in the generated `model_stereo.sdf` ([#160](https://github.com/LonghornRacingElectric/lhre/pull/160))
 
 ### Cone Models + World Generation
 

@@ -22,6 +22,10 @@ const CAND_TX_SOCKET_PATH: &str = "/tmp/BEVO_cand_tx.sock";
 /// CAN id of the Pi->VCU "VCU Mode Command" packet in lib/spec/messages/pi.textproto.
 const VCU_MODE_COMMAND_ID: u32 = 0x029;
 const WS_PORT: u16 = 8001;
+// The browser runs in kiosk mode on the same Pi and connects to
+// ws://localhost:8001, so the WebSocket binds loopback only. The dash feed
+// never reaches the Wi-Fi the Pi is on.
+const WS_BIND_HOST: &str = "127.0.0.1";
 const WS_SEND_HZ: u64 = 30;
 
 const MQTT_HOST: &str = "100.88.194.126"; // telemetry server, over Tailscale
@@ -958,7 +962,7 @@ fn ipc_reader_loop(state: Arc<Mutex<DashState>>) {
 // ---------------------------------------------------------------------------
 
 fn ws_server_loop(state: Arc<Mutex<DashState>>) {
-    let addr = format!("0.0.0.0:{}", WS_PORT);
+    let addr = format!("{}:{}", WS_BIND_HOST, WS_PORT);
     let listener = TcpListener::bind(&addr)
         .unwrap_or_else(|e| panic!("[DASHD] Failed to bind WebSocket on {}: {}", addr, e));
     println!("[DASHD] WebSocket server listening on {}", addr);

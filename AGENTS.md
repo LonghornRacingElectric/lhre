@@ -232,10 +232,11 @@ input takes one language per job.
 - The telemetry job builds the images, smoke-tests every one of them and
   runs the integration tests against Docker Compose. Without the repo
   secrets it fails. Fork PRs and Dependabot cannot get the secrets, so
-  they skip the integration tests with a warning. `Telemetry stack tests`
-  runs beside it, on the same paths. It runs the Docker tests that need
-  no secrets: the native BEVO flow, the query gateway, schema routing,
-  fault processing and updater recovery.
+  they skip the integration tests with a warning. Two jobs run beside it,
+  on the same paths, with the Docker tests that need no secrets.
+  `Telemetry stack tests` runs the native BEVO flow and the query
+  gateway. `Telemetry stack tests (routing and recovery)` runs schema
+  routing, fault processing and updater recovery.
 - The autonomy job runs on a self-hosted runner on hil for pushes and for
   PRs from branches of this repo, while that runner is online. `Changes`
   checks its status. If hil is offline or the check fails, the job uses

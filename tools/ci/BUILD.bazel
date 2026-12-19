@@ -33,3 +33,14 @@ py_test(
         "@lhre_pypi//bazel_runfiles",
     ],
 )
+
+# Runs the script with bash, so it is Linux only. Windows builds are
+# shell-free (docs/build-system.md). CI's Windows job still runs the script
+# with the runner's own Git Bash, outside Bazel.
+py_test(
+    name = "retry_fetch_test",
+    size = "small",
+    srcs = ["retry_fetch_test.py"],
+    data = ["retry_fetch.sh"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
