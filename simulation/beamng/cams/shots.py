@@ -158,7 +158,10 @@ def build_camera(sh, st, log, W, H, orbit_deg, up_world, tripod_at, search_kw=No
     elif mode == "orbit":
         extra = {"phase0": st.yaw() + math.radians(orbit_deg)}
     kw = {k: v for k, v in sp.items() if k in CAM_FIELDS and k not in extra}
-    return MODES[mode](**kw, **extra), info
+    cam = MODES[mode](**kw, **extra)
+    if mode in TRIPOD_MODES and getattr(cam, "tripod", None) is None:
+        raise SystemExit(f"{sid}: a {mode} camera block needs tripod_uv_h")
+    return cam, info
 
 
 def check_plan(shots, ids):

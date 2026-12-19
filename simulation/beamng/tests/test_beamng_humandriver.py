@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import re
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -579,11 +580,43 @@ def test_score_without_a_summary_uses_the_default_limits_of_the_runner(tmp_path,
     synthetic_log(p)
     p.with_suffix(".json").unlink()
     seen, real = [], metrics.braking_zones
-    monkeypatch.setattr(metrics, "braking_zones", lambda limits, xy: seen.append(list(limits)) or real(limits, xy))
+    monkeypatch.setattr(metrics, "braking_zones",
+                        lambda limits, xy, smooth_m: seen.append([*limits, smooth_m]) or real(limits, xy, smooth_m))
     m = metrics.score(p)
     o = take.TakeOptions()
-    assert seen == [[o.ay, o.ax, o.brake, o.vmax]] == [[7.5, 3.5, 6.0, 30.0]]
+    assert seen == [[o.ay, o.ax, o.brake, o.vmax, o.k_smooth_m]] == [[7.5, 3.5, 6.0, 30.0, 3.0]]
     assert m["brake"]["profile_zones_per_lap"] == 7 and m["state"] is None
+
+
+def test_score_finds_the_braking_zones_with_the_takes_own_smoothing(tmp_path, monkeypatch):
+    xy, _, _ = showcase.load_line()
+    limits = take.limits(take.TakeOptions())
+    assert metrics.braking_zones(limits, xy, 3.0) != metrics.braking_zones(limits, xy, 30.0)
+    p = tmp_path / "s.csv"
+    synthetic_log(p)
+    summary = json.loads(p.with_suffix(".json").read_text(encoding="utf-8"))
+    p.with_suffix(".json").write_text(json.dumps(dict(summary, k_smooth_m=30.0)), encoding="utf-8")
+    seen, real = [], metrics.braking_zones
+    monkeypatch.setattr(metrics, "braking_zones",
+                        lambda limits, xy, smooth_m: seen.append(smooth_m) or real(limits, xy, smooth_m))
+    metrics.score(p)
+    assert seen == [30.0]
+    assert cli.summary(SimpleNamespace(tag="t", argv=[]), take.TakeOptions(k_smooth_m=30.0),
+                       {"profile_lap_s": 1.0, "cone_check": None, "placed": None, "line_smooth_corr_maxshift": 0},
+                       {}, {}, "", 0.0)["k_smooth_m"] == 30.0
+
+
+def test_metrics_reports_a_log_with_no_drive_rows_and_scores_the_others(tmp_path, capsys):
+    stopped = tmp_path / "stopped.csv"
+    stopped.write_text("t_s,phase,index,lap\n0.0,0,1,0\n0.01,0,1,0\n", encoding="utf-8")
+    stopped.with_suffix(".json").write_text(json.dumps({"status": {"state": "stopped"}}), encoding="utf-8")
+    good = tmp_path / "good.csv"
+    synthetic_log(good)
+    assert metrics.main([str(stopped), str(good)]) == 0
+    first, second = (json.loads(line) for line in capsys.readouterr().out.splitlines())
+    assert first["state"] == "stopped" and "no drive-phase rows" in first["error"]
+    assert first["pass"] == {"drove": False}
+    assert second["tag"] == "good" and "error" not in second and "3_laps" in second["pass"]
 
 
 def brake_trace(pos, brakes, nline=806, lap_at=790):

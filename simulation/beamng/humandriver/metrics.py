@@ -69,11 +69,11 @@ def cone_gaps(d, lot=None, cones=None):
     return best
 
 
-def braking_zones(limits, xy):
+def braking_zones(limits, xy, smooth_m=take.TakeOptions.k_smooth_m):
     # A lift gives about 3 m/s2, so only a profile that brakes harder needs the pedal. Stretches closer than
     # ZONE_MERGE_M merge, as a driver keeps one foot on the brake across a ripple in the profile.
     ay, ax, brake, vmax = limits
-    v = showcase.speed_profile(xy, ay, ax, brake, vmax, 3.0)
+    v = showcase.speed_profile(xy, ay, ax, brake, vmax, smooth_m)
     dsm = showcase.mean_step(xy)
     a = (np.roll(v, -1) ** 2 - v ** 2) / (2 * dsm)
     n = len(a)
@@ -147,11 +147,14 @@ def score(path, summary=None):
         summary = json.loads(sj.read_text(encoding="utf-8")) if sj.exists() else {}
     names = d.dtype.names
     drive = d["phase"] == 1 if "phase" in names else np.ones(len(d), bool)
+    st = summary.get("status", {})
+    laps = [round(x, 2) for x in (st.get("laps") or [])]
+    if not drive.any():
+        return {"tag": Path(path).stem, "state": st.get("state"), "laps_s": laps,
+                "error": "the log has no drive-phase rows, so the driver stopped before the launch"}
     t = d["t_s"]
     t_launch = float(t[drive][0])
     D = d[drive]
-    st = summary.get("status", {})
-    laps = [round(x, 2) for x in (st.get("laps") or [])]
     out = {"tag": Path(path).stem, "state": st.get("state"), "laps_s": laps, "hits_game": summary.get("hits"),
            "md5": summary.get("csv_md5"), "cone_check": summary.get("cone_check"),
            "settle_s": round(t_launch - float(t[0]), 2)}
@@ -159,7 +162,8 @@ def score(path, summary=None):
         if col in names:
             out[key] = handwheel_stats(D[col])
     xy, _, sections = showcase.load_line()
-    zones, nline = braking_zones(summary.get("limits") or take.limits(take.TakeOptions()), xy)
+    zones, nline = braking_zones(summary.get("limits") or take.limits(take.TakeOptions()), xy,
+                                 summary.get("k_smooth_m", take.TakeOptions.k_smooth_m))
     out["brake"] = brake_stats(D, laps, zones, nline)
     th, br = D["throttle"], D["brake"]
     tflips, _ = reversals(th, THROTTLE_REVERSAL_PER_S)
@@ -227,7 +231,7 @@ def main(argv=None):
     results = []
     for path in args.logs:
         m = score(path)
-        m["pass"] = verdict(m)
+        m["pass"] = {"drove": False} if "error" in m else verdict(m)
         results.append(m)
         print(json.dumps(m))
     if args.json:

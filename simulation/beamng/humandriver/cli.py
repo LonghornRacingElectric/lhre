@@ -81,7 +81,7 @@ def dry_run(opts):
 
 
 def summary(args, opts, info, status, stats, csv_text, wall_s):
-    return {"tag": args.tag, "config": opts.config, "limits": take.limits(opts),
+    return {"tag": args.tag, "config": opts.config, "limits": take.limits(opts), "k_smooth_m": opts.k_smooth_m,
             "profile_lap_s": info["profile_lap_s"], "slides": opts.slides, "slide_set": opts.slide_set,
             "cones": opts.cones, "gains": opts.gains, "status": status, "hits": stats.get("hits"),
             "cone_check": info["cone_check"], "placed": info["placed"],
