@@ -103,6 +103,11 @@ def parse_args(argv):
         if steps < 1 or abs(steps - round(steps)) > 1e-9:
             p.error(f"--sample-hz {args.sample_hz:g} does not split {args.steps_per_second} steps per second into "
                     "whole steps. Use a rate that divides --steps-per-second, for example 20 Hz for 100")
+    # A factor of 0 gives speeds of 0 m/s, so the lap time and the drive's time limit become years.
+    for name in ("speed_scale", "grip", "grip_lateral", "grip_braking", "grip_traction"):
+        value = getattr(args, name)
+        if value is not None and not (math.isfinite(value) and value > 0):
+            p.error(f"--{name.replace('_', '-')} needs a finite factor above 0")
     args.config = args.config or ("quick" if args.ai_line else "base")
     if args.course is None and not (args.clear or args.reset):
         p.error("give a course file, or --clear or --reset")
