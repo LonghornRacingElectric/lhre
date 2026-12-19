@@ -34,6 +34,7 @@
   <exec_depend>lhr_state_estimation</exec_depend>
   <exec_depend>lhr_perception</exec_depend>
   <exec_depend>lhr_lidar_cone_detector</exec_depend>
+  <exec_depend>lhr_camera_lidar_fusion</exec_depend>
   <exec_depend>lhr_lidar_sim</exec_depend>
   <exec_depend>foxglove_bridge</exec_depend>
   <!-- foxglove:=true republishes the camera images compressed. -->
