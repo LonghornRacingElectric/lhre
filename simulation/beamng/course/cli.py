@@ -62,6 +62,8 @@ def parse_args(argv):
     p.add_argument("--home", help="beamngpy only: the BeamNG.tech install folder")
     p.add_argument("--user", help="beamngpy only: the BeamNG.tech user folder, for a game that this command starts")
     p.add_argument("--no-launch", action="store_true", help="beamngpy only: never start BeamNG.tech")
+    p.add_argument("--no-gpu", action="store_true",
+                   help="beamngpy only: start BeamNG.tech with -headless -gfx null. No camera works then")
     p.add_argument("--quit", action="store_true", help="beamngpy only: close BeamNG.tech at the end")
     p.add_argument("--steps-per-second", type=int, default=STEPS_PER_SECOND, help="beamngpy only")
     p.add_argument("--ai-line",
@@ -284,7 +286,7 @@ def write_trace(rows, path):
 def make_backend(args):
     if args.backend == "beamngpy":
         return BeamngpyBackend.open(port=args.port, home=args.home, user=args.user, launch=not args.no_launch,
-                                    steps_per_second=args.steps_per_second)
+                                    steps_per_second=args.steps_per_second, nogpu=args.no_gpu)
     client = McpClient(HttpTransport(args.url))
     client.initialize()
     return McpBackend(client)
