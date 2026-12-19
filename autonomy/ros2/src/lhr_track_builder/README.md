@@ -324,11 +324,12 @@ The C++ core's `TrackBuilderConfig` holds those defaults, and the shell
 declares each parameter from it. No parameter comes from `vehicle/`.
 
 `track_builder_impl` picks the version in `gazebo_demo.launch.py` (both
-perception branches) and `mvs_demo.launch.py`:
+perception branches) and `mvs_demo.launch.py`. C++ is the default. To run
+the Python node:
 
 ```bash
-./scripts/run_gazebo_demo.sh track_builder_impl:=cpp
-./scripts/run_demo.sh track_builder_impl:=cpp
+./scripts/run_gazebo_demo.sh track_builder_impl:=python
+./scripts/run_demo.sh track_builder_impl:=python
 ```
 
 ### Same output to the last bit

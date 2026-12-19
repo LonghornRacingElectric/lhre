@@ -68,7 +68,7 @@ OVERRIDES = {
 
 # Conditions pick among these at run time, so the description always holds
 # all of them. The plant and estimator nodes come from _launch_sim instead.
-TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder',
+TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder_cpp',
              'pursuit_node', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
              'lidar_cone_detector', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
@@ -265,9 +265,8 @@ def test_mission_impl_swaps_only_the_executable(impl, executable):
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('impl, executable', [
-    (None, 'track_builder'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
+    (None, 'track_builder_cpp'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
 def test_track_builder_impl_swaps_only_the_executable(perception, impl, executable):
-    # Python stays the default until the C++ port (#376) passes the gate.
     overrides = {'track_builder_impl': impl} if impl else {}
     context, nodes = _launch(perception=perception, **overrides)
     (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']

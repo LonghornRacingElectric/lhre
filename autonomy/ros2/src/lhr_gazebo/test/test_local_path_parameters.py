@@ -81,7 +81,7 @@ def test_local_path_launch_parameters(
         expected = {name: float(value) for name, value in values.items()}
     nodes = {node.node_executable: node for node in module._launch_setup(context)
              if isinstance(node, Node)}
-    planner = evaluate_parameters(context, nodes['track_builder']._Node__parameters)[0]
+    planner = evaluate_parameters(context, nodes['track_builder_cpp']._Node__parameters)[0]
     for name in ('planning_horizon_m', 'max_path_gap_m', 'max_path_turn_deg'):
         assert name not in context.launch_configurations
         assert name not in planner

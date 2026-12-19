@@ -551,7 +551,7 @@ def _launch_setup(context: LaunchContext):
     else:
         planner_cone_topic = '/lhr/sensor/cones_detected'
     # Picked here, like safety_node's, so the executable stays a plain name.
-    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'python')
+    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'cpp')
     track_builder_executable = (
         'track_builder_cpp' if track_builder_impl == 'cpp' else 'track_builder')
     if mission == 'skidpad':
@@ -1113,7 +1113,7 @@ def generate_launch_description():
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
         impl_argument('skidpad_planner', default='cpp'),
-        impl_argument('track_builder'),
+        impl_argument('track_builder', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
         # Fault injection for safety testing (#117). Empty = no injector.

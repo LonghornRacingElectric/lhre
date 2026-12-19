@@ -363,7 +363,7 @@ def generate_launch_description():
         description='Seconds to hold in READY before auto-go')
     # The C++ port (#379) by default; python runs the node it replaced.
     mission_impl_arg = impl_argument('mission', default='cpp')
-    track_builder_impl_arg = impl_argument('track_builder')
+    track_builder_impl_arg = impl_argument('track_builder', default='cpp')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',

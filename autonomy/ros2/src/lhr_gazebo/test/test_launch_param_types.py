@@ -73,17 +73,17 @@ SAFETY = ['safety_node_cpp', 'fault_injector']
 # renamed flag cannot quietly drop a branch from the coverage check.
 CONFIGS = [
     ({'perception': 'sim', 'estimator': 'truth'},
-     ALWAYS + ['publish_cones', 'sensor_sim', 'track_builder']),
+     ALWAYS + ['publish_cones', 'sensor_sim', 'track_builder_cpp']),
     ({'perception': 'sim', 'estimator': 'ekf', 'safety': 'true',
       'fault': 'cmd_nan'},
-     ALWAYS + EKF + SAFETY + ['publish_cones', 'sensor_sim', 'track_builder']),
+     ALWAYS + EKF + SAFETY + ['publish_cones', 'sensor_sim', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'truth',
       'lidar_classify_sides': 'true'},
-     ALWAYS + ['lidar_cone_detector', 'track_builder']),
+     ALWAYS + ['lidar_cone_detector', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
       'fault': 'lidar_drop', 'enable_stereo_camera': 'true',
       'enable_camera_color_classifier': 'true'},
-     ALWAYS + EKF + SAFETY + ['lidar_cone_detector', 'track_builder',
+     ALWAYS + EKF + SAFETY + ['lidar_cone_detector', 'track_builder_cpp',
                               'parameter_bridge', 'static_transform_publisher',
                               'camera_color_classifier']),
 ]
@@ -175,7 +175,7 @@ def test_every_forwarded_argument_is_typed(monkeypatch, config, expected):
     started = Counter(n.node_executable for n in nodes)
     assert not Counter(expected) - started, 'a branch did not start'
     if config.get('lidar_classify_sides') == 'true':
-        (builder,) = [n for n in nodes if n.node_executable == 'track_builder']
+        (builder,) = [n for n in nodes if n.node_executable == 'track_builder_cpp']
         params = evaluate_parameters(context, builder._Node__parameters)[0]
         assert params['pairing_strategy'] == 'boundary'
     # Per node, not per executable: several share one (parameter_bridge).
@@ -215,9 +215,8 @@ def test_overrides_start_the_node_with_their_types(monkeypatch, exe):
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('impl, executable', [
-    (None, 'track_builder'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
+    (None, 'track_builder_cpp'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
 def test_track_builder_impl_swaps_only_the_executable(monkeypatch, perception, impl, executable):
-    # Python stays the default until the C++ port (#376) passes the gate.
     overrides = {'track_builder_impl': impl} if impl else {}
     context, nodes = _launch(monkeypatch, perception=perception, **overrides)
     (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']

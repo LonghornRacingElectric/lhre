@@ -479,8 +479,7 @@ same node name, topics and parameters. See
 [lhr_mission_manager](../lhr_mission_manager/README.md).
 
 `track_builder_impl` does the same for the track builder in both perception
-branches: `python` (the default until the C++ port from #376 passes the
-gate and the jet-sone timing) or `cpp`. See
+branches: `cpp` (the default, the C++ port from #376) or `python`. See
 [lhr_track_builder](../lhr_track_builder/README.md#c-node).
 
 ## Mid-360 cloud source and Foxglove

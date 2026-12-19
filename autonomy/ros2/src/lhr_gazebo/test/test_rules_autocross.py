@@ -54,7 +54,7 @@ def test_launch_dimensions_reach_nodes(monkeypatch, perception, estimator, width
                              perception=perception, estimator=estimator,
                              width_m=width, cone_spacing_m=spacing)
     assert _params(context, nodes, 'metrics_node')['track_style'] == 'rules_autocross'
-    params = _params(context, nodes, 'track_builder')
+    params = _params(context, nodes, 'track_builder_cpp')
     expected = pairing_width_m('rules_autocross', float(width))
     assert params['track_width'] == expected
     assert _start(TrackBuilder, params, ['track_width'])['track_width'] == expected
