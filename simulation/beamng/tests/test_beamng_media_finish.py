@@ -108,6 +108,41 @@ def test_ff_path_quotes_and_escapes_a_colon(tmp_path):
     assert "a\\:b.cube" in s and "\\\\" not in s and s.count("\\") == s.count(":")
 
 
+def ff_token(s, seps):
+    # One level of ffmpeg's av_get_token: '...' is literal, a backslash escapes the next character, seps end it.
+    out, i, quoted = [], 0, False
+    while i < len(s):
+        c = s[i]
+        if quoted:
+            if c == "'":
+                quoted = False
+            else:
+                out.append(c)
+        elif c == "'":
+            quoted = True
+        elif c == "\\":
+            i += 1
+            out.append(s[i])
+        elif c in seps:
+            break
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out), s[i + 1:]
+
+
+def test_ff_path_escapes_an_apostrophe_at_both_ffmpeg_levels(tmp_path):
+    lut_dir = tmp_path / "Jo's renders"
+    want = str((lut_dir / "lhr_golden.cube").resolve()).replace("\\", "/")
+    g = chains.grade("course", lut_dir)
+    args, rest = ff_token(g[len("lut3d="):], "[],;")
+    assert rest == "" and args.startswith("file=")
+    value, rest = ff_token(args[len("file="):], ":")
+    assert (value, rest) == (want, "interp=tetrahedral")
+    s = chains.ff_path(lut_dir / "ab:c.cube")
+    assert ff_token(ff_token(s, "[],;")[0], ":")[0].endswith("/Jo's renders/ab:c.cube")
+
+
 def test_an_unknown_preset_names_the_presets():
     with pytest.raises(ValueError, match="course, garage_night, gopro, title"):
         chains.chain("golden")
@@ -270,6 +305,27 @@ def test_ensure_builds_a_missing_or_stale_lut_only(tmp_path, monkeypatch):
         luts.ensure(tmp_path, ["lhr_day"])
 
 
+def test_an_interrupted_lut_write_leaves_no_lut_that_looks_current(tmp_path, monkeypatch):
+    savetxt = np.savetxt
+
+    def stop(f, x, **kw):
+        savetxt(f, x[:3], **kw)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(luts.np, "savetxt", stop)
+    with pytest.raises(OSError, match="disk full"):
+        luts.ensure(tmp_path, ["lhr_night"], size=3)
+    assert list(tmp_path.iterdir()) == []
+    monkeypatch.setattr(luts.np, "savetxt", savetxt)
+    assert luts.ensure(tmp_path, ["lhr_night"], size=3) == [tmp_path / "lhr_night.cube"]
+    good = (tmp_path / "lhr_night.cube").read_bytes()
+    monkeypatch.setattr(luts.np, "savetxt", stop)
+    with pytest.raises(OSError):
+        luts.ensure(tmp_path, ["lhr_night"], size=4)
+    assert [p.name for p in tmp_path.iterdir()] == ["lhr_night.cube"]
+    assert (tmp_path / "lhr_night.cube").read_bytes() == good
+
+
 def test_the_report_prints_the_brand_check(tmp_path):
     p = luts.LUTS["lhr_golden"]
     out = io.StringIO()
@@ -286,6 +342,13 @@ def test_cli_luts_writes_every_lut_to_the_out_folder(tmp_path):
     assert cli.main(["luts", "--out", str(tmp_path), "--size", "3"], stdout=out) == 0
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(f"{n}.cube" for n in luts.LUTS)
     assert "wrote 3 LUTs" in out.getvalue()
+
+
+def test_cli_luts_builds_and_reports_a_size_2_lut(tmp_path):
+    out = io.StringIO()
+    assert cli.main(["luts", "lhr_golden", "--size", "2", "--out", str(tmp_path)], stdout=out) == 0
+    assert "fewer than 3 points" in out.getvalue() and "wrote 1 LUTs" in out.getvalue()
+    assert len((tmp_path / "lhr_golden.cube").read_text(encoding="utf-8").splitlines()) == 5 + 2 ** 3
 
 
 def test_cli_luts_defaults_to_the_repo_out_folder():

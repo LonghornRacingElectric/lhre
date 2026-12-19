@@ -38,7 +38,11 @@ python -m beamng.media.finish apply gopro in.png out.jpg --dry-run  # print the 
 exposures and the largest second difference along the axes. `apply` builds
 a missing or stale LUT in `--lut-dir` first. The second line of each
 `.cube` holds a hash of its recipe and size. A LUT is stale when that hash
-changes. A clip encodes as x264 CRF 14 with `-tune grain`.
+changes. The tools write a LUT to a temporary file next to it and rename
+it when it is complete. So a stopped build leaves no partial LUT that
+looks current. A LUT with fewer than 3 points on each axis has no second
+difference, so `luts` does not print one for it. A clip encodes as x264
+CRF 14 with `-tune grain`.
 
 The LUTs are generated files of about 7 MB each. Do not commit them.
 
@@ -287,8 +291,9 @@ python -m pytest beamng/tests/test_beamng_media_finish.py -q
 ```
 
 The tests build the chains and check their order, sizes and labels. They
-check the LUT model: monotone grey ramps, the brand hues, the split tone,
-the `.cube` format and the stale-LUT rebuild. They do not run ffmpeg, so
+decode a LUT path at both ffmpeg levels. They check the LUT model:
+monotone grey ramps, the brand hues, the split tone, the `.cube` format,
+the stale-LUT rebuild and a stopped LUT write. They do not run ffmpeg, so
 they do not check how a chain looks.
 
 ## Gotchas
@@ -315,7 +320,10 @@ they do not check how a chain looks.
   ratio). Image sequences have SAR 0:1, and odd scale factors give one.
   Put `setsar=1` before it.
 - A filter path on Windows needs the drive colon escaped and quoted:
-  `file='C\:/...'`. `ff_path()` does it.
+  `file='C\:/...'`. `ff_path()` does it. ffmpeg reads a filter path at
+  two levels, the filter option and the whole graph. So `ff_path()` also
+  escapes an apostrophe for each level: `Jo's renders` becomes
+  `'Jo\'\''s renders'`.
 - `vignette` multiplies display values, so blown sky in a corner goes grey.
   Keep the angle at 0.32 rad or less.
 - `libplacebo` (GPU scaling with anti-ringing) did not start on our Windows

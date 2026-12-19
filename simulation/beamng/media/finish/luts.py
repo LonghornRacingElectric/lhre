@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -176,12 +177,18 @@ def write_cube(path, name, n, p):
     out = apply(grid, p)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", newline="\n", encoding="utf-8") as f:
-        f.write(f'TITLE "{name}"\n')
-        f.write(f"# LHR showcase grade, recipe {recipe_key(p, n)}. Built by python -m beamng.media.finish luts. "
-                "sRGB in, sRGB out.\n")
-        f.write(f"LUT_3D_SIZE {n}\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n")
-        np.savetxt(f, out, fmt="%.6f")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", newline="\n", encoding="utf-8") as f:
+            f.write(f'TITLE "{name}"\n')
+            f.write(f"# LHR showcase grade, recipe {recipe_key(p, n)}. Built by python -m beamng.media.finish luts. "
+                    "sRGB in, sRGB out.\n")
+            f.write(f"LUT_3D_SIZE {n}\nDOMAIN_MIN 0.0 0.0 0.0\nDOMAIN_MAX 1.0 1.0 1.0\n")
+            np.savetxt(f, out, fmt="%.6f")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return out.reshape(n, n, n, 3)
 
 
@@ -243,5 +250,8 @@ def report(name, p, cube, out=None):
         cells = [f"{r['dhue_deg']:+5.1f} {r['sat_ratio']:.2f}" if "dhue_deg" in r
                  else f"L {r['l_in']:.2f}->{r['l_out']:.2f}" for r in swatch_shift(hx, p)]
         out.write(f"   {nm:14s} " + " | ".join(cells) + "\n")
+    if cube.shape[0] < 3:
+        out.write("  2nd difference along the axes: none, the LUT has fewer than 3 points on each axis\n")
+        return
     d2 = np.concatenate([np.abs(np.diff(cube, 2, axis=ax)).max(-1).ravel() for ax in range(3)])
     out.write(f"  2nd difference along the axes: max {d2.max():.4f}, 99.9th pct {np.percentile(d2, 99.9):.4f}\n")

@@ -22,8 +22,9 @@ def settings(preset):
 
 
 def ff_path(p):
-    s = str(Path(p).resolve()).replace("\\", "/").replace(":", "\\:")
-    return f"'{s}'"
+    # Option level: escape : and '. Graph level: quote, and close the quote around each '.
+    s = str(Path(p).resolve()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    return "'" + s.replace("'", "'\\''") + "'"
 
 
 def grade(preset, lut_dir=luts.OUT):
