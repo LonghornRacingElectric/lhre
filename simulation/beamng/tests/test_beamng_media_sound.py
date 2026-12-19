@@ -104,6 +104,16 @@ def test_write_wav_refuses_a_peak_above_minus_1_db_fs(tmp_path):
         dsp.write_wav(tmp_path / "hot.wav", np.array([0.0, 0.5]), headroom_db=-6.1)
 
 
+def test_write_wav_takes_a_peak_scaled_to_the_headroom_and_refuses_a_louder_one(tmp_path):
+    limit = 10 ** (-1 / 20)
+    x = np.random.default_rng(7).normal(size=4800)
+    scaled = x * (limit / np.abs(x).max())
+    # The product of that scaling can land 1 ulp above the limit.
+    dsp.write_wav(tmp_path / "a.wav", np.r_[scaled, np.nextafter(limit, 1.0)])
+    with pytest.raises(ValueError, match="above -1.0 dB FS"):
+        dsp.write_wav(tmp_path / "b.wav", np.r_[scaled, limit * 1.001])
+
+
 def test_bs1770_meter_reads_a_1_khz_sine_at_its_known_loudness():
     # BS.1770: a 0 dB FS sine near 1 kHz in one channel reads -3.01 LUFS.
     x = tone(1000.0, 5.0, amp=10 ** (-20 / 20))

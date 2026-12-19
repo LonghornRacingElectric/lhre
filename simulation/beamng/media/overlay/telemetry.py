@@ -39,7 +39,7 @@ def lap_bounds(d):
     t = d["t_s"]
     lap = d["lap"].astype(int) if "lap" in d else np.zeros(len(t), int)
     i0 = int(np.argmax(d["phase"] >= 1)) if "phase" in d and np.any(d["phase"] >= 1) else 0
-    t_go = float(t[i0]) if "phase" in d else 0.0
+    t_go = float(t[i0]) if "phase" in d else float(t[0])
     h0 = float(d["heading_rad"][i0])
     s = (d["x_m"] - d["x_m"][i0]) * math.cos(h0) + (d["y_m"] - d["y_m"][i0]) * math.sin(h0)
     ends = []
@@ -61,9 +61,10 @@ class Telemetry:
     def __init__(self, d, frame=(0.0, 0.0, 0.0), lap_times=None):
         from scipy.signal import savgol_filter
         t = d["t_s"]
-        self.tg = tg = np.arange(0.0, t[-1], 1.0 / GRID_HZ)
+        # The grid starts at the log's first row, so a log in Unix seconds needs no offset.
+        self.tg = tg = t[0] + np.arange(0.0, t[-1] - t[0], 1.0 / GRID_HZ)
         if len(tg) < 30:
-            raise LogError("the log must run to t_s = 0.3 s or later")
+            raise LogError("the log must run for 0.3 s or more")
 
         def g(c):
             return np.interp(tg, t, d[c]) if c in d else np.zeros(len(tg))
@@ -99,9 +100,9 @@ class Telemetry:
         self.t_end = float(t[-1])
 
     def at(self, t):
-        t = float(np.clip(t, 0.0, self.tg[-1]))
+        t = float(np.clip(t, self.tg[0], self.tg[-1]))
         st = {k: float(np.interp(t, self.tg, v)) for k, v in self.ch.items()}
-        j = min(int(round(t * GRID_HZ)), len(self.tg) - 1)
+        j = min(int(round((t - self.tg[0]) * GRID_HZ)), len(self.tg) - 1)
         st.update({"txt_" + k: float(v[j]) for k, v in self.txt.items()})
         i = max(0, int(np.searchsorted(self.lap_start, t, side="right") - 1))
         st.update(t=t, lap=i + 1, lap_t=max(0.0, t - self.lap_start[i]),
@@ -109,7 +110,7 @@ class Telemetry:
         return st
 
     def span(self, keys, t0, t1, dt):
-        ts = np.arange(max(t0, 0.0), max(t1, 0.0) + 1e-9, dt)
+        ts = np.arange(max(t0, self.tg[0]), max(t1, self.tg[0]) + 1e-9, dt)
         return ts, [np.interp(ts, self.tg, self.ch[k]) for k in keys]
 
 

@@ -107,7 +107,7 @@ field name, as in the BeamNG driver log.
 | `throttle`, `brake` | 0 to 1 | The bar stays empty |
 | `handwheel_deg` | deg, positive turns left | The wheel stays straight |
 | `beta_deg` | deg, the velocity direction minus the heading, so positive puts the nose right of the path | The slide panel reads 0 and never turns orange |
-| `phase` | Lap 1 starts at the first row with `phase` >= 1 | Lap 1 starts at t = 0 s |
+| `phase` | Lap 1 starts at the first row with `phase` >= 1 | Lap 1 starts at the first row |
 | `lap` | A lap counter. A change marks a lap end near that row | The whole log is one lap |
 
 For a log with other columns, write a column map in YAML or JSON and pass
@@ -131,8 +131,9 @@ phase: null
 lap: null
 ```
 
-- Use `offset` on `t_s` to make the log time start near 0 s. The tool
-  resamples the log to a 100 Hz grid from t = 0 s.
+- The tool resamples the log to a 100 Hz grid from its first `t_s`, so a
+  log in Unix seconds works as it is. The HUD windows use the log's own
+  time. Use `offset` on `t_s` if you want the log time to start near 0 s.
 - Use a negative `scale` to flip a sign.
 - `x_m` and `y_m` must be in metres in a flat frame. Convert GNSS
   latitude and longitude to a local frame first. The tool does not do it.
@@ -160,7 +161,7 @@ the course design holds the lot frame as `ang`, `u0` and `v0`.
 
 - Lap 1 starts at the first row with `phase` >= 1. Before that row, the
   clock shows 0:00.00. The lap time never goes negative. A log with no
-  `phase` column starts lap 1 at t = 0 s.
+  `phase` column starts lap 1 at its first row.
 - A lap ends where the car crosses the lap line. The lap line is the
   plane through the lap 1 start position, normal to the heading there.
   The tool finds the crossing within 50 rows of each change of the `lap`

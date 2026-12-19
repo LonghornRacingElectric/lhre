@@ -12,7 +12,8 @@ def write_wav(path, x, sr=SR, headroom_db=-1.0):
     if x.ndim == 1:
         x = x[:, None]
     peak = np.abs(x).max() if x.size else 0.0
-    if peak > 10 ** (headroom_db / 20):
+    # Callers scale a peak to the headroom exactly, and the product can land 1 ulp above it.
+    if peak > 10 ** (headroom_db / 20) * (1 + 1e-9):
         raise ValueError(f"{path}: peak {20 * np.log10(peak):.2f} dB FS is above {headroom_db} dB FS")
     q = np.round(x * (2 ** 23 - 1)).astype("<i4")
     raw = q.reshape(-1).view(np.uint8).reshape(-1, 4)[:, :3].tobytes()

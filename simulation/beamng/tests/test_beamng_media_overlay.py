@@ -59,6 +59,22 @@ def test_a_log_without_phase_starts_lap_one_at_zero():
     assert tel.at(0.5)["lap_t"] == pytest.approx(0.5)
 
 
+@pytest.mark.parametrize("phase", [True, False])
+def test_a_log_in_unix_seconds_reads_as_the_same_log_from_zero(phase):
+    base = circle_log()
+    if not phase:
+        del base["phase"]
+    t0 = 1.7e9
+    late = dict(base, t_s=base["t_s"] + t0)
+    ref, tel = telemetry.Telemetry(base), telemetry.Telemetry(late)
+    assert abs(len(tel.tg) - len(ref.tg)) <= 1 and tel.tg[0] == t0
+    assert tel.lap_start == pytest.approx(ref.lap_start + t0)
+    for t in (0.0, 0.5, SETTLE_S + 3.0):
+        a, b = ref.at(t), tel.at(t + t0)
+        assert (b["lap"], b["lap_t"], b["txt_kmh"]) == (a["lap"], pytest.approx(a["lap_t"], abs=1e-5), a["txt_kmh"])
+        assert b["kmh"] == pytest.approx(a["kmh"], abs=1e-6)
+
+
 def test_a_lap_ends_at_the_line_crossing_and_not_at_the_lap_counter_row():
     tel = telemetry.Telemetry(circle_log(lap_lag_s=0.2))
     assert tel.n_laps == 3
