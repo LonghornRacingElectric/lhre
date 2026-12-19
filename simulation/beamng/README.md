@@ -1659,7 +1659,8 @@ lateral, braking and traction limits by G, keeps its power limit, and runs
 a point-mass profile with a friction ellipse. Corner speeds go with the
 square root of the lateral factor. `--grip-lateral`, `--grip-braking` and
 `--grip-traction` set one axis each and override `--grip`. The factors
-are relative to the GGV in use. BobSim's GGV for our car brakes at 2.2 g
+are relative to the GGV in use. Each factor, and `--speed-scale`, must be
+finite and above 0. BobSim's GGV for our car brakes at 2.2 g
 to 2.9 g in a straight line, so a car that brakes at 1.2 g needs
 `--grip-braking` of about 0.5. `--ggv` takes a GGV CSV in BobSim's
 columns instead, for example one measured on the BeamNG car, and then the
