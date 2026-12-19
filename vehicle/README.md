@@ -8,7 +8,7 @@ simulation and autonomy. Other packages can use it too.
 | `vehicle.yml` | Mass, CG, inertia, suspension, tires, aero and powertrain. Schema `boblib.vehicle.v1`. |
 | `bundle.yml` | Which car `vehicle.yml` is, and how much of that is known. Schema `lhre.vehicle-bundle.v1`. See [The bundle](#the-bundle). |
 | `tires/*.tir` | Tire models that `vehicle.yml` names. |
-| `autonomy.yml` | The numbers that only autonomy uses: body box, wheel width, steering and speed limits, brakes and sensor mounts. Schema `lhr.vehicle.v2`. Not a bundle member. |
+| `autonomy.yml` | The numbers that BobSim does not use: body box, wheel width, steering and speed limits, brakes and sensor mounts. Autonomy reads all of them. The BeamNG model reads the steering limits. Schema `lhr.vehicle.v2`. Not a bundle member. |
 | `loader/` | The Python and C++ loaders for `autonomy.yml` and `vehicle.yml`, with no ROS. See [loader/README.md](loader/README.md). |
 
 ## Use it
@@ -23,6 +23,10 @@ simulation and autonomy. Other packages can use it too.
   masses from `vehicle.yml`. It does this with the shared loaders in
   [`loader/`](loader/README.md). See
   [lhr_vehicle](../autonomy/ros2/src/lhr_vehicle/README.md).
+- **BeamNG:** the generator in `simulation/beamng/` reads `vehicle.yml`.
+  It takes the steering lock and rate from `autonomy.yml`, through the
+  Python loader in [`loader/`](loader/README.md). See
+  [simulation/beamng](../simulation/beamng/README.md#how-the-model-maps-vehicleyml).
 - **Bazel:** depend on `//vehicle:vehicle.yml`, `//vehicle:bundle.yml` or
   `//vehicle:tires`. All are public.
 
