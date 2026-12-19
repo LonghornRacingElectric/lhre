@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from lhr_perception.lidar_cone_detector import car_box
+from lhr_perception.mount_check import gravity_up
 from lhr_vehicle import load_vehicle
 import pytest
 
@@ -53,7 +54,8 @@ def _bag(measure, scans=600, delay_ns=30_000_000, period_ns=SCAN_NS, cones=((5.0
     later. One cone map each, published delay_ns after its scan's stamp.
     """
     bag = {topic: [] for topic in (measure.CLOUD, measure.MAP, measure.FUSED, measure.STATUS,
-                                   measure.GROUND, measure.IMAGE, measure.INFO, '/tf_static')}
+                                   measure.GROUND, measure.IMU, measure.IMAGE, measure.INFO,
+                                   '/tf_static')}
     for k in range(scans):
         stamp = T0 + k * period_ns
         bag[measure.CLOUD].append((stamp + 5_000_000, stamp))
@@ -187,6 +189,58 @@ def test_the_ground_fit_report_shows_the_floor_and_the_fallbacks(measure, capsys
     measure.ground_lines(_bag(measure, scans=0), rep)
     assert 'ground_fit' not in rep.numbers
     assert 'ground_model band' in capsys.readouterr().out
+
+
+def _imu_bag(measure, mount_pitch_rad, accel, frame='livox_frame'):
+    """Return a bag with a Mid-360 taped at this pitch in /tf_static and these IMU samples."""
+    bag = _bag(measure, scans=0)
+    mount = SimpleNamespace(
+        child_frame_id='livox_frame', header=SimpleNamespace(frame_id='base_link'),
+        transform=SimpleNamespace(
+            translation=SimpleNamespace(x=1.0, y=0.0, z=0.5),
+            rotation=SimpleNamespace(x=0.0, y=math.sin(mount_pitch_rad / 2), z=0.0,
+                                     w=math.cos(mount_pitch_rad / 2))))
+    bag['/tf_static'] = [(T0, SimpleNamespace(transforms=[mount]))]
+    bag[measure.IMU] = [(T0 + k * SCAN_NS, SimpleNamespace(
+        header=SimpleNamespace(frame_id=frame),
+        linear_acceleration=SimpleNamespace(x=x, y=y, z=z))) for k, (x, y, z) in enumerate(accel)]
+    return bag
+
+
+def _imu(measure, bag):
+    rep = measure.Report()
+    measure.imu_lines(bag, rep)
+    (line,) = _verdicts(rep).items()
+    return rep, line
+
+
+def test_the_imu_line_passes_when_gravity_matches_the_taped_mount(measure):
+    pitch = math.radians(5.0)
+    up = 9.81 * gravity_up(0.0, pitch)
+    # Small noise about the taped mount: its mean is still on the mount.
+    accel = [up + [0.02, -0.02, 0.0], up + [-0.02, 0.02, 0.0]] * 50
+    rep, (what, value) = _imu(measure, _imu_bag(measure, pitch, accel))
+    assert what == 'IMU tilt vs taped mount <= 1 deg'
+    assert value == ('0.00 deg', 'PASS')
+    tilt = rep.numbers['imu_tilt']
+    assert tilt['pitch_rad'] == pytest.approx(5.0)  # measure.py stores degrees
+    assert tilt['roll_rad'] == pytest.approx(0.0, abs=1e-9)
+    assert tilt['error_rad'] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_tilt_past_the_limit_fails_the_imu_line(measure):
+    accel = [9.81 * gravity_up(0.0, math.radians(2.0))] * 10
+    rep, (_, value) = _imu(measure, _imu_bag(measure, 0.0, accel))
+    assert value == ('2.00 deg', 'FAIL')
+    assert rep.numbers['imu_tilt']['error_rad'] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize('samples, frame', [(0, 'livox_frame'), (10, 'imu_link')])
+def test_no_imu_or_no_mount_transform_skips_the_imu_line(measure, samples, frame):
+    bag = _imu_bag(measure, 0.0, [(0.0, 0.0, 9.81)] * samples, frame)
+    rep, (_, value) = _imu(measure, bag)
+    assert value == ('no /livox/imu or no transform for its frame', 'SKIP')
+    assert 'imu_tilt' not in rep.numbers
 
 
 def _camera_bag(measure, frames, period_ns, fused):
