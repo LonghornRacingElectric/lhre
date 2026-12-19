@@ -59,7 +59,7 @@ python -m beamng.media.overlay --log <log.csv> still --t 7.14 --tag slide1
 | `--cones`, `--line` | The cones and the course line of the mini map |
 | `--frames` | Background frames for `preview` and `still` |
 | `--font-head`, `--font-body` | TTF or OTF font files |
-| `--anim` | The in and out animation, in s. Default 0.3 s |
+| `--anim` | The in and out animation, in s. Default 0.3 s. 0 shows the panels for the whole window with no animation |
 | `--caption` | Text under the mini map. Default: none |
 | `--lap-times` | The game's own lap times in s, as a comma list, for the LAST readout |
 | `--scale` | The output size as a multiple of 1920x1080. Default 1 |

@@ -63,7 +63,7 @@ def parse_args(argv):
                    help="preview and still: background frames f_NNNNN.jpg, where frame f shows (f + 1) / 25 s")
     p.add_argument("--font-head", type=Path, help="a TTF or OTF for numbers and labels. Default: Pillow's own font")
     p.add_argument("--font-body", type=Path, help="a TTF or OTF for units and small text. Default: Pillow's own font")
-    p.add_argument("--anim", type=float, default=0.3, help="the in and out animation, in s")
+    p.add_argument("--anim", type=float, default=0.3, help="the in and out animation, in s. 0 shows the panels with no animation")
     p.add_argument("--caption", default="", help="text under the mini map. Default: none")
     p.add_argument("--lap-times", type=floats_arg(0),
                    help="the game's own lap times for the LAST readout, in s, as a comma list")

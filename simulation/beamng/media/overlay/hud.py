@@ -300,7 +300,8 @@ class Hud:
                   (2, self.corner_panel, self.corner[:2], (1, 0)))
         for k, fn, (x, y), (dx, dy) in groups:
             d_in, d_out = k * stagger / 2, (2 - k) * stagger / 2
-            v = min(ease((t - w[0] - d_in) / anim), ease((w[1] - t - d_out) / anim))
+            # An animation of 0 s or less shows each panel for the whole window.
+            v = 1.0 if anim <= 0 else min(ease((t - w[0] - d_in) / anim), ease((w[1] - t - d_out) / anim))
             if v <= 0:
                 continue
             im = fn(s, sl) if k == 1 else fn(s)

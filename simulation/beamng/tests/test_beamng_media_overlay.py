@@ -334,6 +334,17 @@ def test_panels_fade_in_at_the_start_of_a_window():
     assert 0 < np.asarray(early)[..., 3].sum() < np.asarray(full)[..., 3].sum()
 
 
+def test_an_animation_of_zero_shows_the_panels_for_the_whole_window(tmp_path):
+    h = small_hud()
+    # At the window's ends, a frame with no animation equals a frame well inside a longer window.
+    assert np.array_equal(np.asarray(h.frame(4.0, [(4.0, 8.0)], anim=0)), np.asarray(h.frame(4.0, [(3.0, 8.0)])))
+    assert np.array_equal(np.asarray(h.frame(8.0, [(4.0, 8.0)], anim=0)), np.asarray(h.frame(8.0, [(4.0, 9.0)])))
+    assert np.asarray(h.frame(9.0, [(4.0, 8.0)], anim=0))[..., 3].max() == 0
+    path = write_csv(tmp_path / "log.csv", circle_log())
+    assert cli.main(["--log", str(path), "--scale", "0.25", "--anim", "0", "still", "--t", "6", "--tag", "a",
+                     "--out", str(tmp_path)], stdout=io.StringIO()) == 0
+
+
 def test_the_slide_highlight_turns_the_right_panel_orange_only_in_a_slide():
     def orange_pixels(beta):
         a = np.asarray(small_hud(beta).frame(6.0, [(4.0, 8.0)])).astype(int)
