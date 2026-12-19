@@ -146,34 +146,33 @@ bag's `/clock`. It compares the command, the goal point, the curvature and
 encoding of the C++ node.
 
 Run the timing on jet-sone at MAXN with stock clocks (`jetperf status`
-says `stock`), on the same bags:
+says `stock`), on the same bags. Node mode runs both nodes on wall time, as
+on the car, so leave out `/clock`. Gate runs record at about 0.2x real
+time, so `--rate 5` replays the inputs at about the car's rate:
 
 ```bash
 ros2 run lhr_cpp timing core --adapter lhr_control.parity:PursuitAdapter \
   --sim-time --params pursuit.yaml --bag "$BAG" --report pursuit-core-timing.json
 ros2 run lhr_cpp timing node --python lhr_control/pursuit_node \
-  --cpp lhr_control/pursuit_node_cpp --bag "$BAG" --input /clock \
+  --cpp lhr_control/pursuit_node_cpp --bag "$BAG" \
   --input /lhr/track/centerline --input /lhr/vehicle/odom \
   --input /lhr/mission/status --input /lhr/mission/complete \
-  --output /lhr/vehicle/cmd --report pursuit-node-timing.json \
-  -- -p use_sim_time:=true -p closed_path:=false -p wait_for_mission:=true
+  --output /lhr/vehicle/cmd --rate 5 --report pursuit-node-timing.json \
+  -- --params-file pursuit.yaml -p use_sim_time:=false
 ```
 
 The node publishes on its 20 Hz timer, not per input, so compare the CPU
 columns of the node timing, not the answered count.
 
-### Before the default flips
+### Results
 
-Steps 8 and 9 of the [porting guide](../../../docs/plans/cpp-port.md) are
-still open:
+The [port's campaign](../../../testing/2026-12-18-pursuit-cpp-port/README.md)
+has the full tables:
 
-1. Run the default gate with `pursuit_impl:=cpp`. It must be no worse than
-   Python on the same commit.
-2. Run parity on those gate bags. Put the harness summary in the PR.
-3. Run both timing modes on jet-sone and add the tables here.
-4. Change both launches to `impl_argument('pursuit', default='cpp')`. In
-   `gazebo_demo.launch.py`, also change the `pursuit_impl` fallback in
-   `_launch_setup`. Update the launch tests.
+- Parity on 84 jet-sone gate runs: 86,548 ticks, 0 differ.
+- Gate: 21 of 21 for C++ and for Python on the same commit.
+- Timing on jet-sone: the C++ node uses 6 to 10x less CPU per input and
+  less than half the memory. A C++ control tick is about 4x faster.
 
 ## Tests
 
