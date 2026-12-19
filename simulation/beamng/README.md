@@ -1270,7 +1270,9 @@ in a level, and puts Orion at the start pose. It reads two formats:
 
 `course/layout.py` holds both readers. An lhr_trackgen track becomes a
 world `.sdf` through `generate_world.py`, so the `.sdf` reader also reads
-trackgen output. Data and code go one way only: this GPL-3.0 code reads
+trackgen output. A course file that the reader cannot parse, or that has
+a value of the wrong shape, stops the command with a message and exit
+code 2. Data and code go one way only: this GPL-3.0 code reads
 the MIT files, and the autonomy stack never imports this code.
 
 ```bash
