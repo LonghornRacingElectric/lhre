@@ -83,7 +83,10 @@ class Course:
 
 
 def _finite(values, where):
-    out = [float(v) for v in values]
+    try:
+        out = [float(v) for v in values]
+    except (TypeError, ValueError) as err:
+        raise CourseError(f"{where}: a coordinate is not a number") from err
     if not all(math.isfinite(v) for v in out):
         raise CourseError(f"{where}: a coordinate is not finite")
     return out
@@ -180,7 +183,10 @@ def read_fssim(path, sessions=None):
     """An AMZ fssim track YAML, as kept in lhr_gazebo/worlds/competition: cone lists by side and the front wing start
     pose. When the file also has a cone map's lhr_cones list, the cones come from that list (read_lhr_cones)."""
     path = Path(path)
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, OSError, UnicodeDecodeError) as err:
+        raise CourseError(f"{path}: cannot read the track: {err}") from err
     if not isinstance(data, dict) or "starting_pose_front_wing" not in data:
         raise CourseError(f"{path}: not an fssim track (no starting_pose_front_wing)")
     cones, info = [], {}
@@ -190,15 +196,18 @@ def read_fssim(path, sessions=None):
         raise CourseError(f"{path}: a session filter needs a cone map file with lhr_cones")
     else:
         for key, kind in FSSIM_KEYS.items():
-            for point in data.get(key) or []:
-                if len(point) < 2:
+            points = data.get(key) or []
+            if not isinstance(points, list):
+                raise CourseError(f"{path}: {key} is not a list of points")
+            for point in points:
+                if not isinstance(point, (list, tuple)) or len(point) < 2:
                     raise CourseError(f"{path}: {key} has a point with fewer than 2 numbers")
                 x, y = _finite(point[:2], f"{path}: {key}")
                 cones.append(Cone(kind, x, y))
     if not cones:
         raise CourseError(f"{path}: no cones")
     pose = data["starting_pose_front_wing"]
-    if len(pose) != 3:
+    if not isinstance(pose, (list, tuple)) or len(pose) != 3:
         raise CourseError(f"{path}: starting_pose_front_wing needs x, y and yaw")
     x, y, yaw = _finite(pose, f"{path}: starting_pose_front_wing")
     note = data.get("note", "") if isinstance(data.get("note", ""), str) else ""
