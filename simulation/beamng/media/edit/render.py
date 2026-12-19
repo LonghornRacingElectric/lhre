@@ -1,0 +1,104 @@
+import ctypes
+import os
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from beamng.media.edit.graph import build_audio
+
+RAM_FLOOR_GB = 3.0
+JOB_RAM_GB = 1.5
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+
+_launch_lock = threading.Lock()
+
+
+class _MemStatus(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+
+def free_ram_gb():
+    if os.name == "nt":
+        st = _MemStatus()
+        st.dwLength = ctypes.sizeof(st)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+        return st.ullAvailPhys / 2**30
+    try:
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+    except (ValueError, OSError, AttributeError):
+        # macOS has no SC_AVPHYS_PAGES. Without a number, the RAM floor does not hold a job back.
+        return float("inf")
+
+
+def run_ffmpeg(args, cwd, label, ram_floor=RAM_FLOOR_GB, nice=False):
+    with _launch_lock:
+        waited = 0.0
+        while free_ram_gb() < ram_floor + JOB_RAM_GB:
+            if waited == 0:
+                print(f"  [{label}] waiting for RAM ({free_ram_gb():.1f} GB free)", flush=True)
+            time.sleep(1.0)
+            waited += 1
+        t0 = time.time()
+        flags = BELOW_NORMAL_PRIORITY_CLASS if (nice and os.name == "nt") else 0
+        proc = subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=flags)
+        # Let the job allocate its memory before the next launch measures the free RAM.
+        time.sleep(0.3)
+    _, err = proc.communicate()
+    if proc.returncode != 0:
+        sys.stderr.write(err.decode(errors="replace")[-4000:])
+        raise RuntimeError(f"ffmpeg failed for {label} (exit {proc.returncode})")
+    return time.time() - t0
+
+
+def render_segments(segs, ctx, jobs, no_cache=False, ram_floor=RAM_FLOOR_GB, nice=False):
+    def render(sg):
+        if sg["out"].exists() and not no_cache:
+            return sg["id"], 0.0, True
+        sg["gfile"].write_text(sg["graph"], encoding="utf-8")
+        tmp = sg["out"].with_suffix(".part.mp4")
+        a = sg["args"][:-1] + [str(tmp)]
+        dt = run_ffmpeg(a, ctx.work, sg["id"], ram_floor, nice)
+        os.replace(tmp, sg["out"])
+        return sg["id"], dt, False
+
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        yield from ex.map(render, segs)
+
+
+def remux_nomusic(edl, plan, ctx, video, out_path, ram_floor=RAM_FLOOR_GB, nice=False):
+    out = edl.get("output") or {}
+    a_in, a_lines = build_audio(edl, plan, ctx, 1, with_music=False)
+    gfile = ctx.work / "nomusic.graph.txt"
+    gfile.write_text(";\n".join(a_lines) + "\n", encoding="utf-8")
+    args = (["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + a_in +
+            ["-/filter_complex", str(gfile), "-map", "0:v", "-map", "[aout]", "-c:v", "copy",
+             "-c:a", "aac", "-b:a", str(out.get("audio_bitrate", "256k")), "-ar", "48000",
+             "-movflags", "+faststart", str(out_path)])
+    return run_ffmpeg(args, ctx.work, "nomusic", ram_floor, nice)
+
+
+def review_copy(video, out_path, ctx, max_mb=28.0, height=720, ram_floor=RAM_FLOOR_GB, nice=False):
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                "-of", "csv=p=0", str(video)], capture_output=True, text=True,
+                               check=True).stdout)
+    a_kbps = 128
+    v_kbps = int(max_mb * 8 * 1024 / dur - a_kbps - 40)
+    w = int(round(height * 16 / 9 / 2) * 2)
+    vf = f"hqdn3d=3:2:4:4,scale={w}:{height}:flags=lanczos,format=yuv420p"
+    log_base = str(ctx.work / "review2pass")
+    common = ["-vf", vf, "-c:v", "libx264", "-preset", "slow", "-b:v", f"{v_kbps}k",
+              "-maxrate", f"{int(v_kbps * 1.5)}k", "-bufsize", f"{v_kbps * 2}k",
+              "-passlogfile", log_base]
+    t = run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + common +
+                   ["-pass", "1", "-an", "-f", "null", os.devnull], ctx.work, "review pass 1", ram_floor, nice)
+    t += run_ffmpeg(["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video)] + common +
+                    ["-pass", "2", "-c:a", "aac", "-b:a", f"{a_kbps}k", "-movflags", "+faststart",
+                     str(out_path)], ctx.work, "review pass 2", ram_floor, nice)
+    return t
