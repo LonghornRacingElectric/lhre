@@ -772,6 +772,7 @@ python -m beamng.drive step-steer --backend beamngpy --home <BeamNG.tech folder>
   25252). If no game answers, BeamNGpy starts one with `--home` and
   `--user`. `--no-launch` stops the command instead. At the end the command
   sets the game back to real time and leaves it open for the next command.
+  It disconnects even when the game does not answer that request.
   `--quit` closes it. Put the mod in the user folder that the game uses:
   generate it with `--out <user folder>/current/mods/unpacked/lhr_orion`.
 - **No GPU.** `--no-gpu` (in `python -m beamng.drive`, `beamng.course`
@@ -1173,9 +1174,15 @@ about 0.1 m left. That is the main hoop set, the default:
 - `drive_day_1208_dash_puck` keeps the puck's position for comparison
   only. The data do not behave as that point.
 
-To score with another antenna, prepare the windows with another set
-(`prepare --sensors`), or give the path gap `--antenna forward,left`.
-The runs stay the same: only the scoring changes.
+To score with another antenna, give the path gap
+`--antenna forward,left`. Only the scoring changes, and the runs stay the
+same. Another set in `prepare --sensors` changes more than the scoring.
+It changes how `prepare` moves the speed and the sideslip to the ref
+node. So `reference.csv` changes: the speed, the sideslip and the rear
+slip ratio. The slides that `prepare` finds, the windows and the speed
+in each window log can change too. The start-state runs read
+`reference.csv`. To compare two sets, run `prepare` with each set. Then
+run the replay again on each folder.
 
 The car is a rigid body here: a point p of the car moves at v + r x p,
 with v the ref node's velocity and r the yaw rate. The gyro gives the
@@ -1190,7 +1197,9 @@ puck reads 11% more speed and 16.9 deg of sideslip.
   ref node's speed and sideslip, and the rear slip ratio from the ref
   node's forward speed. The rear axle centre is on the centreline, so the
   rear wheels roll on the ground at that speed. Where the sideslip is
-  unknown (under 6 m/s), the ref node moves along the car.
+  unknown (under 6 m/s), the ref node moves along the car. Where the yaw
+  rate is unknown (a blank cell), the speed and the sideslip stay as
+  measured.
 - `reference.csv` keeps the measured sideslip as `sideslip_gps_deg`. The
   car's heading is the antenna's course plus that sideslip. The replay
   viewer uses it for the real heading.
@@ -1291,6 +1300,15 @@ positions, so the run cannot set them. They build up during the warm-up.
 `--no-wheel-spin` sets the body motion only. The window logs must hold
 the warm-up: prepare them with `--pad-s` at least as long.
 
+`--warmup-s` must be 0 s or more. `--only <window>` runs only that
+window, and you can give it more than once. The command checks both
+before it opens the game. A negative warm-up, an `--only` name that
+`windows.json` does not have, or a folder with no windows stops it with
+one error line and exit code 1. A window whose run fails, for example
+one that spins the car, is a result: the command continues with the next
+window and ends with exit code 1. A game error in `prepare` or in an
+upload stops the command, as in the cold replay.
+
 Session 93 on the Drive day 12/08 config, on smallgrid (runs `t80_*`
 and `t81_*`, 2026-12-12). The windows come from
 `prepare --decel-per-psi 0.0215 --model-brake-decel 25.3 --pad-s 2`,
@@ -1362,8 +1380,9 @@ level of the replay numbers. For each window it:
    from the car's positions. Then it picks the nearest frame for each frame
    of a 59.94 fps video, with frame 0 at window time 0.
 6. Draws the real path on the ground, 0.02 m above the ground height
-   under each point. It hides the path where the camera's annotation image
-   shows a vehicle.
+   under each point. It hides the path on each pixel where the camera's
+   annotation image shows a vehicle. It skips the points of the viewer
+   data that have no GPS.
 7. Burns a label into a band along the bottom of each frame: "BeamNG
    model replay, not real", the window, the clip time, the cones hit so
    far, the config, the start, the brake mapping, the drag, the steer
@@ -1393,13 +1412,24 @@ python -m beamng.replay.capture --viewer <viewer> --windows <folder> --runs <run
 
 It needs a running BeamNG.tech with the mod and its meshes. The visual
 cones also need their shapes in the mod: run
-`python -m beamng.mesh cones --out <mod folder>`. Before it films a window,
-the tool deletes the frames that an earlier run of that window left in
-`--frames`. A camera, ffmpeg or game error stops it with one error line and
-exit code 1. So does a `--window` name that `windows.json` does not have. The viewer data must
-exist before the capture. The tool reads the GPS antenna position from
-the prepare folder (see [Sensor positions](#sensor-positions)). The
-captures before 2026-12-12 at 20:00 put the ref node on the GPS path.
+`python -m beamng.mesh cones --out <mod folder>`. Before it films a
+window, the tool deletes what an earlier run of that window left:
+
+- In `--frames`, the frame files that it writes: `f_`, `a_` and `out_`
+  with a number, such as `f_00000.png`. It keeps other files.
+- In `--runs`, the window's run CSV. So the capture cannot use an
+  earlier run's CSV for this run. A run that fails but writes its CSV,
+  such as one that spins the car, still gives a video. A run that fails
+  before it writes its CSV stops the capture.
+
+A camera, ffmpeg, game or input file error stops it with one error line
+and exit code 1. So does a `--window` name that `windows.json` does not
+have. For an ffmpeg error, the line holds ffmpeg's own error text. When
+a lost connection also makes the close fail, the line keeps the first
+error. The viewer data must exist before the capture. The tool reads the
+GPS antenna position from the prepare folder (see
+[Sensor positions](#sensor-positions)). The captures before 2026-12-12 at
+20:00 put the ref node on the GPS path.
 
 The settle shows in the step where it starts, so the window time of the
 placement is known to within half a step (5 ms). The run's JSON gives how
@@ -1429,7 +1459,9 @@ orange d93 cones of the unreviewed cone map file):
 `--start state` is the earlier method. The car starts on the real path
 before the window with a start state and a warm-up, as `replay run` does,
 on a course that the tool places before the run (`--area`, or `--at` on a
-level with no areas).
+level with no areas). If the course does not fit the area, the tool stops
+before it opens the game, as `python -m beamng.course` does without
+`--force`. A negative `--warmup-s` stops it there too.
 
 The first videos, on 2026-12-12, used `--start state` with a 0.25 s open
 warm-up on Hirochi Raceway's drag block, with physics cones and the old

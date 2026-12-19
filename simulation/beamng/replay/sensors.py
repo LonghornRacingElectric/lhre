@@ -52,9 +52,12 @@ def ref_node_velocity(speed_mps, sideslip_deg, yaw_rate, course_point, speed_poi
     sideslip_deg is heading minus the course of course_point. speed_mps is the speed of speed_point. The points are
     (forward, left) from the ref node, in m. The sideslip gives the direction of course_point's velocity and the speed
     gives the size of speed_point's velocity. Where the sideslip is nan, the ref node moves along the car's x axis.
+    Where the yaw rate is nan, the speed and the sideslip stay as measured.
     """
     v = np.asarray(speed_mps, float)
+    # nan times a zero lever arm is nan, so a missing yaw rate would make good readings nan.
     r = np.asarray(yaw_rate, float)
+    r = np.where(np.isfinite(r), r, 0.0)
     b = np.radians(np.asarray(sideslip_deg, float))
     known = np.isfinite(b)
     b = np.where(known, b, 0.0)

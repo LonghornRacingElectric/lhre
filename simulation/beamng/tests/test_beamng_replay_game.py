@@ -120,6 +120,15 @@ def test_lead_in_run_carries_the_start_state_and_a_reference_only_when_it_follow
     assert follow.params["lead_in"]["lateral_gain"] == 0.1 and follow.params["lead_in"]["heading_gain"] == 2.0
 
 
+def test_lead_in_run_needs_a_warmup_of_0_s_or_more():
+    w = {"name": "w1", "start": 10.0, "end": 12.0}
+    state = {"speed_mps": 9.0, "sideslip_deg": 1.0, "yaw_rate_radps": 0.3, "wheel_spin": True}
+    assert game.lead_in_run(w, 0.0, state).params["lead_in"]["duration_s"] == 0.0
+    for bad in (-0.1, math.nan, math.inf):
+        with pytest.raises(ValueError, match="warm-up must be 0 s or more"):
+            game.lead_in_run(w, bad, state)
+
+
 def test_lua_has_the_start_state_and_the_warmup():
     lua = MANEUVER_LUA.read_text(encoding="utf-8")
     for key in ("setBodyMotion", "spinWheels", "w.treadNodes", "applyForceVector", "getNodeMass", "outputAV1",
@@ -161,6 +170,17 @@ def test_path_gap_is_nan_past_the_end_or_before_the_start():
     assert gaps[2.0] == pytest.approx(0.0, abs=1e-9) and math.isnan(gaps[3.0])
     late = _track(np.arange(0.2, 3.0, 0.01))
     assert all(math.isnan(g) for g in game.path_gap(late, _track(t)).values())
+
+
+def test_path_gap_skips_the_real_headings_that_are_missing():
+    # The replay viewer writes null headings where it has no GPS yet, and viewer_real reads them as nan.
+    t = np.arange(-1.0, 4.0, 0.04)
+    real = _track(t, radius=15.0)
+    real["heading"] = np.where(t < -0.5, np.nan, real["heading"])
+    model = _track(np.arange(-0.5, 3.5, 0.01), radius=15.0)
+    assert all(g == pytest.approx(0.0, abs=1e-6) for g in game.path_gap(model, real).values())
+    h = geo.unwrap([math.nan, 3.1, -3.1, math.nan])
+    assert math.isnan(h[0]) and h[2] == pytest.approx(2 * math.pi - 3.1) and math.isnan(h[3])
 
 
 def _write_run(path, track):
@@ -232,6 +252,59 @@ def test_run_windows_uploads_the_inputs_and_the_reference_and_keeps_going_after_
     reference = backend.files[params["lead_in"]["csv"]].splitlines()
     assert reference[1].startswith("-1.500,5.0000,6.0000,1.57080")
     assert backend.files[params["playback"]["csv"]].splitlines()[1].startswith("8.4")
+
+
+def _run_args(windows, **kw):
+    import types
+
+    return types.SimpleNamespace(**{"windows": windows, "warmup_s": 0.5, "out": windows / "out", "follow": False,
+                                    "no_wheel_spin": False, "level": "smallgrid", "model": "lhr_orion",
+                                    "config": "base", "only": [], **kw})
+
+
+def _windows_folder(path, names):
+    path.mkdir()
+    (path / "windows.json").write_text(json.dumps({"windows": [{"name": n} for n in names]}), encoding="utf-8")
+    return path
+
+
+class ClosingBackend:
+    def __init__(self, close_error=None):
+        self.close_error = close_error
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+        if self.close_error:
+            raise game.DriveError(self.close_error)
+
+
+@pytest.mark.parametrize("names, kw, message", [
+    (["w1"], {"only": ["typo"]}, "has no window typo"),
+    ([], {}, "has no window at all"),
+    (["w1"], {"warmup_s": -0.1}, "the warm-up must be 0 s or more, not -0.1 s"),
+])
+def test_run_command_stops_on_bad_inputs_before_it_opens_the_game(names, kw, message, tmp_path, capsys):
+    args = _run_args(_windows_folder(tmp_path / "win", names), **kw)
+    assert cli.run_command(args, None, backend_factory=lambda: pytest.fail("the game opened")) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("python -m beamng.replay: ") and err.endswith(f"{message}\n") and err.count("\n") == 1
+
+
+@pytest.mark.parametrize("run_error, message", [("BeamNG.tech: lost", "BeamNG.tech: lost"),
+                                                (None, "BeamNG.tech: closed")])
+def test_run_command_keeps_the_run_error_when_the_close_fails_too(run_error, message, tmp_path, monkeypatch,
+                                                                  capsys):
+    def run_windows(backend, *args, **kwargs):
+        if run_error:
+            raise game.DriveError(run_error)
+        return {"w1": "playback-w1.csv"}
+
+    monkeypatch.setattr(game, "run_windows", run_windows)
+    backend = ClosingBackend("BeamNG.tech: closed")
+    args = _run_args(_windows_folder(tmp_path / "win", ["w1"]))
+    assert cli.run_command(args, None, backend_factory=lambda: backend) == 1
+    assert backend.closed and capsys.readouterr().err == f"python -m beamng.replay: {message}\n"
 
 
 def test_brake_pedal_ignores_pressure_noise_and_adds_the_regeneration():

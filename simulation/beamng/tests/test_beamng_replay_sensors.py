@@ -73,6 +73,19 @@ def test_without_a_sideslip_the_ref_node_moves_along_the_car():
     assert float(speed) == pytest.approx(8.0) and float(fwd) == pytest.approx(8.0) and math.isnan(beta)
 
 
+def test_without_a_yaw_rate_the_speed_and_sideslip_stay_as_measured():
+    # read_table reads a blank yaw rate cell as nan.
+    for course_point, speed_point in (((0.0, 0.0), (0.0, 0.0)), (ANTENNA, GOPRO)):
+        speed, beta, fwd = sensors.ref_node_motion(np.array([8.0, 8.0]), np.array([5.0, 5.0]),
+                                                   np.array([math.nan, 0.0]), course_point, speed_point)
+        np.testing.assert_allclose(speed, 8.0)
+        np.testing.assert_allclose(beta, 5.0)
+        np.testing.assert_allclose(fwd, 8.0 * math.cos(math.radians(5.0)))
+    table = {"speed_mps": np.array([8.0]), "sideslip_deg": np.array([5.0]), "yaw_rate_radps": np.array([math.nan])}
+    replay.to_ref_node(table, None)
+    assert table["speed_mps"] == pytest.approx([8.0]) and table["sideslip_deg"] == pytest.approx([5.0])
+
+
 def _turn_table(path, vx=8.0, vy=-0.5, r=1.2):
     t = np.arange(0.0, 30.0, 0.01)
     ax, ay = sensors.point_velocity(vx, vy, r, ANTENNA)

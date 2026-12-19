@@ -24,6 +24,7 @@ import argparse
 import datetime
 import json
 import math
+import re
 import subprocess
 import sys
 from fractions import Fraction
@@ -116,8 +117,11 @@ def project(points, pos, fwd, up, width=WIDTH, height=HEIGHT, fov_y_deg=52.0, ne
 
 
 def densify(x, y, step=PATH_STEP_M):
-    """Points along a polyline at most step apart."""
+    """Points along a polyline at most step apart. It skips the points that are not finite: the replay viewer writes
+    null where it has no GPS."""
     x, y = np.asarray(x, float), np.asarray(y, float)
+    known = np.isfinite(x) & np.isfinite(y)
+    x, y = x[known], y[known]
     s = np.r_[0.0, np.cumsum(np.hypot(np.diff(x), np.diff(y)))]
     if s[-1] == 0:
         return x[:1], y[:1]
@@ -135,14 +139,18 @@ def visible(u, v, ahead, mask=None, width=WIDTH, height=HEIGHT):
     return ok
 
 
-def draw_path(image, u, v, ok, colour=PATH_COLOUR, width=PATH_WIDTH_PX):
-    """Draws the segments of the path whose two ends are visible on a PIL image."""
-    from PIL import ImageDraw
+def draw_path(image, u, v, ok, colour=PATH_COLOUR, width=PATH_WIDTH_PX, mask=None):
+    """Draws the segments of the path whose two ends are visible on a PIL image. The pixels of mask (True = hidden)
+    keep their colour, so a segment or the side of its stroke does not cover a vehicle between two visible ends."""
+    from PIL import Image, ImageDraw
 
+    before = image.copy() if mask is not None else None
     draw = ImageDraw.Draw(image)
     for i in range(len(u) - 1):
         if ok[i] and ok[i + 1]:
             draw.line([(float(u[i]), float(v[i])), (float(u[i + 1]), float(v[i + 1]))], fill=colour, width=width)
+    if before is not None:
+        image.paste(before, (0, 0), Image.fromarray(np.where(mask, 255, 0).astype(np.uint8)))
     return image
 
 
@@ -265,6 +273,8 @@ def replaycam_setup_code(rig):
 
 
 POSE_CODE = f"return extensions.{REPLAYCAM_NAME}.pose()"
+# The frame files that a capture writes: f_ (colour), a_ (annotation) and out_ (video), numbered from 00000.
+FRAME_FILE = re.compile(r"(f|a|out)_\d{5,}\.png")
 
 
 class Capturer:
@@ -279,8 +289,8 @@ class Capturer:
         self.frames_dir = Path(frames_dir)
         self.frames_dir.mkdir(parents=True, exist_ok=True)
         # ffmpeg reads out_%05d.png up to the first gap, so frames of an earlier, longer run would join the video.
-        for pattern in ("f_*.png", "a_*.png", "out_*.png"):
-            for old in self.frames_dir.glob(pattern):
+        for old in self.frames_dir.glob("*.png"):
+            if FRAME_FILE.fullmatch(old.name):
                 old.unlink()
         self.ready_tries = ready_tries
         self.sleep = sleep or (lambda: time.sleep(0.002))
@@ -473,7 +483,7 @@ def compose_video(rows, window_t, t_end, frames_dir, path_xyz, out_mp4, fov_deg,
         if vehicle_colours and ann.exists():
             mask = vehicle_mask(np.asarray(Image.open(ann).convert("RGB")), vehicle_colours)
         u, v, _, ahead = project(path_xyz, r["pos"], r["fwd"], r["up"], img.width, img.height, fov_deg)
-        img = draw_path(img, u, v, visible(u, v, ahead, mask, img.width, img.height))
+        img = draw_path(img, u, v, visible(u, v, ahead, mask, img.width, img.height), mask=mask)
         if label:
             img = draw_label(img, frame_label(label, float(window_t[k]), r.get("hits")), font)
         img.save(frames_dir / f"out_{j:05d}.png")
@@ -491,8 +501,16 @@ def compose_video(rows, window_t, t_end, frames_dir, path_xyz, out_mp4, fov_deg,
 
 
 def _encode(cmd):
+    """Runs ffmpeg. A failed encode raises RuntimeError with ffmpeg's error text, so the capture reports it on its one
+    error line and ffmpeg does not print it a second time."""
     flags = BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
-    subprocess.run(cmd, check=True, creationflags=flags)
+    try:
+        subprocess.run(cmd, check=True, creationflags=flags, stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as err:
+        text = (err.stderr or b"").decode("utf-8", "replace")
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        raise RuntimeError(f"ffmpeg stopped with exit code {err.returncode}: "
+                           f"{' / '.join(lines) or 'no error text'}") from err
 
 
 def ground_heights_code(xy, probe_z):
@@ -527,7 +545,7 @@ def window_plan(viewer_json, georef, placement, warmup_s, antenna=(0.0, 0.0)):
     m = geo.LevelMap(georef, placement)
     rx, ry = m.from_enu(np.asarray(real["x"]), np.asarray(real["y"]), origin["lat"], origin["lon"])
     cx, cy = m.from_enu(np.asarray(ctx["x"]), np.asarray(ctx["y"]), origin["lat"], origin["lon"])
-    heading = m.heading(np.unwrap(np.radians(np.asarray(real["heading_deg"], float))))
+    heading = m.heading(geo.unwrap(np.radians(np.asarray(real["heading_deg"], float))))
     ref_x, ref_y = geo.offset_point(rx, ry, heading, -antenna[0], -antenna[1])
     t0 = -warmup_s
     start = (float(np.interp(t0, t, ref_x)), float(np.interp(t0, t, ref_y)), float(np.interp(t0, t, heading)))
@@ -701,16 +719,21 @@ def make_camera(backend, bng, rig, name, annotations):
 
 
 def run_filmed(backend, run, args, cap, sidecar, stdout):
-    """Runs the window with the capturer as the runner's sleep. Returns the run's CSV path. A run that spins the car
-    still has its CSV."""
+    """Runs the window with the capturer as the runner's sleep. Returns the run's CSV path. A run that fails but
+    writes its CSV, such as one that spins the car, still returns it. A run that fails without one raises."""
     from beamng.drive.backend import DriveError, run_maneuver
 
+    csv_path = args.runs / f"{run.id}.csv"
+    # A run that fails before it writes its CSV must not get an earlier run's CSV.
+    csv_path.unlink(missing_ok=True)
     try:
         try:
             return run_maneuver(backend, run.params, args.runs, sidecar, poll_s=1.0 / STEP_HZ, sleep=cap.step)
         except DriveError as err:
+            if not csv_path.exists():
+                raise
             stdout.write(f"{run.id}: {err}\n")
-            return args.runs / f"{run.id}.csv"
+            return csv_path
     finally:
         cap.camera.remove()
 
@@ -861,40 +884,55 @@ def capture_cold_window(backend, bng, args, rig, georef, course, window, vehicle
             "cones_hit": hits}
 
 
+def state_placement(args, course):
+    """--start state: the course's placement and ground height, fitted in --area or at --at. Raises ValueError for a
+    course that does not fit the area, as `python -m beamng.course` does without --force."""
+    from beamng.course import areas as course_areas
+    from beamng.course import place as course_place
+
+    if not args.area:
+        return course_areas.Placement(*args.at, 0.0, math.nan, True, 0), args.z
+    area = course_areas.get_area(args.level, args.area)
+    points = course_areas.course_points(course, course_place.start_points(course.start))
+    placement = course_areas.fit(points, area, args.clearance, None)
+    if not placement.fits:
+        raise ValueError(f"{course.name} does not fit {args.level}/{args.area}: {placement.cones_outside} points are "
+                         f"off the area or closer than {args.clearance:g} m to its edge or a keep-out. Try another "
+                         "area.")
+    return placement, area.z_m
+
+
 def window_label(label, window):
     """The label info of one window: the run's label parts plus the window's name and clip start."""
     return dict(label, window=window["name"], clip_start_s=float(window["start"])) if label else None
 
 
 def main(argv=None, stdout=None):
-    from beamng.course import areas as course_areas
-    from beamng.course import place as course_place
     from beamng.course.layout import all_orange, load_course
     from beamng.drive.backend import BeamngpyBackend, DriveError
     from beamng.replay import game
 
     stdout = stdout or sys.stdout
     args = parse_args(argv)
-    rig = camera_rig()
-    georef = load_georeference(args.course)
-    course = load_course(args.course, args.sessions)
-    if args.orange:
-        course = all_orange(course)
-    meta = json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))
-    reference = game.read_columns(args.windows / "reference.csv")
-    windows = [w for w in meta["windows"] if not args.window or w["name"] in args.window]
-    unknown = sorted(set(args.window) - {w["name"] for w in meta["windows"]})
-    if unknown or not windows:
-        sys.stderr.write(f"python -m beamng.replay.capture: {args.windows / 'windows.json'} has no window "
-                         f"{', '.join(unknown) or 'at all'}\n")
-        return 1
-    args.runs.mkdir(parents=True, exist_ok=True)
-    # The viewer draws the same cones with --course.
-    (args.runs / f"{course.name}.cones.yaml").write_text(cones_yaml(course, georef), encoding="utf-8", newline="\n")
-    args.tag = args.tag or f"{args.config}_{args.start}_{args.level}"
-    date = args.date or datetime.date.today().isoformat()
-    backend = BeamngpyBackend.open(**({"port": args.port} if args.port else {}), launch=False)
+    backend, error = None, None
     try:
+        rig = camera_rig()
+        course = load_course(args.course, args.sessions)
+        georef = load_georeference(args.course)
+        if args.orange:
+            course = all_orange(course)
+        meta, windows = game.read_windows(args.windows, args.window)
+        reference = game.read_columns(args.windows / "reference.csv")
+        if args.start == "state":
+            game.check_warmup(args.warmup_s)
+            placement, z = state_placement(args, course)
+        args.runs.mkdir(parents=True, exist_ok=True)
+        # The viewer draws the same cones with --course.
+        (args.runs / f"{course.name}.cones.yaml").write_text(cones_yaml(course, georef), encoding="utf-8",
+                                                             newline="\n")
+        args.tag = args.tag or f"{args.config}_{args.start}_{args.level}"
+        date = args.date or datetime.date.today().isoformat()
+        backend = BeamngpyBackend.open(**({"port": args.port} if args.port else {}), launch=False)
         backend.prepare(args.level, "lhr_orion", args.config)
         colours = vehicle_colours(backend._call(backend.bng.camera.get_annotations))
         car = parse_mod_info(backend._ge(mod_info_code(args.config)))
@@ -905,22 +943,19 @@ def main(argv=None, stdout=None):
         if args.start == "cold":
             for w in windows:
                 capture_cold_window(backend, backend.bng, args, rig, georef, course, w, colours, stdout, label)
-            return 0
-        if args.area:
-            area = course_areas.get_area(args.level, args.area)
-            points = course_areas.course_points(course, course_place.start_points(course.start))
-            placement, z = course_areas.fit(points, area, args.clearance, None), area.z_m
         else:
-            placement, z = course_areas.Placement(*args.at, 0.0, math.nan, True, 0), args.z
-        place_course(backend, course, placement, z, args.cones, teleport=True)
-        for w in windows:
-            capture_window(backend, backend.bng, args, rig, georef, placement, z, reference, meta["constants"], w,
-                           colours, stdout, label)
+            place_course(backend, course, placement, z, args.cones, teleport=True)
+            for w in windows:
+                capture_window(backend, backend.bng, args, rig, georef, placement, z, reference, meta["constants"],
+                               w, colours, stdout, label)
     except (DriveError, ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as err:
-        sys.stderr.write(f"python -m beamng.replay.capture: {err}\n")
-        return 1
+        error = err
     finally:
-        backend.close()
+        if backend is not None:
+            error = game.close_backend(backend, error)
+    if error is not None:
+        sys.stderr.write(f"python -m beamng.replay.capture: {error}\n")
+        return 1
     return 0
 
 

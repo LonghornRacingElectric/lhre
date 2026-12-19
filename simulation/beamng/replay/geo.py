@@ -80,6 +80,16 @@ def rigid_to_pose(x, y, heading, x0, y0, heading0, at=0):
     return x0 + c * dx - s * dy, y0 + s * dx + c * dy, heading + turn
 
 
+def unwrap(heading):
+    """np.unwrap of the headings that are known, in rad. A missing heading (nan) stays nan. np.unwrap alone makes
+    every heading after a nan nan, and the replay viewer writes null headings where it has no GPS."""
+    heading = np.asarray(heading, float)
+    out = np.full(heading.shape, math.nan)
+    known = np.isfinite(heading)
+    out[known] = np.unwrap(heading[known])
+    return out
+
+
 def offset_point(x, y, heading, forward_m, left_m):
     """A point fixed to the car, forward and left of the path point, for a GPS antenna that is not at the ref node."""
     x, y, heading = (np.asarray(a, float) for a in (x, y, heading))

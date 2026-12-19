@@ -630,6 +630,19 @@ def test_close_gives_the_game_back_to_real_time_or_quits(quit_game, events):
     assert tech.events == events
 
 
+def test_close_disconnects_even_when_the_game_does_not_resume():
+    tech = FakeTech()
+    backend = make_tech(tech)
+    tech.events.clear()
+
+    def lost():
+        raise FakeBngError("connection lost")
+    tech.control.resume = lost
+    with pytest.raises(be.DriveError, match="connection lost"):
+        backend.close()
+    assert tech.events == ["disconnect"]
+
+
 def test_cli_opens_the_tech_backend_with_its_flags(monkeypatch):
     seen = {}
 

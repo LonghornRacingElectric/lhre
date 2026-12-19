@@ -349,9 +349,12 @@ class BeamngpyBackend(GameLuaBackend):
         if quit:
             self._call(self.bng.close)
             return
-        self._call(self.bng.control.resume)
-        self._call(self.bng.settings.set_nondeterministic)
-        self._call(self.bng.disconnect)
+        try:
+            self._call(self.bng.control.resume)
+            self._call(self.bng.settings.set_nondeterministic)
+        finally:
+            # A lost connection fails the resume. Disconnect anyway, so the socket closes.
+            self._call(self.bng.disconnect)
 
 
 def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5, start_timeout_s=20.0,

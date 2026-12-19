@@ -104,9 +104,17 @@ def throttle_floor(constants):
     return round(0.5 * float(constants["deadzone"][0]), 4)
 
 
+def check_warmup(warmup_s):
+    """Raises ValueError unless the warm-up is finite and 0 s or more. maneuver.lua starts the window warmup_s after
+    it applies the start state, so a negative warm-up starts the window first and the start state never applies."""
+    if not math.isfinite(warmup_s) or warmup_s < 0:
+        raise ValueError(f"the warm-up must be 0 s or more, not {warmup_s:g} s")
+
+
 def lead_in_run(window, warmup_s, state, follow=False, **gains):
     """The playback run of one window with a start state and a warm-up. Its CSV rows start at window time
     -warmup_s - prime_s. follow adds a reference CSV and the correction toward it."""
+    check_warmup(warmup_s)
     run = maneuvers.playback(window["name"], window["start"], window["end"], state["speed_mps"])
     p = run.params
     p["lead_in"] = {"duration_s": float(warmup_s), **LEAD_IN_DEFAULTS, **gains}
@@ -123,6 +131,28 @@ def heading_of(home):
     return math.atan2(home[4], home[3])
 
 
+def read_windows(windows_dir, only=()):
+    """A prepare folder's windows.json and its windows that only names, or all of them. Raises ValueError for a name
+    that the folder does not have, or when no window is left, so a typo does not pass as a run of nothing."""
+    path = Path(windows_dir) / "windows.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    windows = [w for w in meta["windows"] if not only or w["name"] in only]
+    unknown = sorted(set(only) - {w["name"] for w in meta["windows"]})
+    if unknown or not windows:
+        raise ValueError(f"{path} has no window {', '.join(unknown) or 'at all'}")
+    return meta, windows
+
+
+def close_backend(backend, error=None):
+    """Closes the backend. Returns error, or the close's own error when there was none. A lost connection fails the
+    close too, and that second error must not hide the first."""
+    try:
+        backend.close()
+    except DriveError as err:
+        return error or err
+    return error
+
+
 def run_windows(backend, windows_dir, warmup_s, out, follow=False, wheel_spin=True, level="smallgrid",
                 model="lhr_orion", config="base", only=(), timeout_s=600.0, stdout=None):
     """Runs every window of a prepare folder with a start state and a warm-up, from the backend's home pose.
@@ -130,12 +160,10 @@ def run_windows(backend, windows_dir, warmup_s, out, follow=False, wheel_spin=Tr
     Returns {window: CSV path, or the error text of a run that failed}.
     """
     windows_dir = Path(windows_dir)
-    meta = json.loads((windows_dir / "windows.json").read_text(encoding="utf-8"))
+    meta, windows = read_windows(windows_dir, only)
     reference = read_columns(windows_dir / "reference.csv")
     out_paths = {}
-    for w in meta["windows"]:
-        if only and w["name"] not in only:
-            continue
+    for w in windows:
         inputs = window_inputs((windows_dir / f"{w['name']}.log.csv").read_text(encoding="utf-8"), w, warmup_s)
         run = lead_in_run(w, warmup_s, start_state(reference, w["start"] - warmup_s, wheel_spin), follow=follow,
                           throttle_floor=throttle_floor(meta["constants"]))
@@ -177,11 +205,11 @@ def path_gap(model, real, at=GAP_TIMES_S, antenna=(0.0, 0.0)):
     model_t, real_t = np.asarray(model["t_s"], float), np.asarray(real["t"], float)
     if model_t[0] > 0 or real_t[0] > 0:
         return {t: math.nan for t in at}
-    mh = np.unwrap(np.asarray(model["heading"], float))
+    mh = geo.unwrap(model["heading"])
     mx, my = geo.offset_point(model["x"], model["y"], mh, *antenna)
     model = {"x": mx, "y": my}
     x0, y0, h0 = (float(np.interp(0.0, model_t, c)) for c in (mx, my, mh))
-    rh = np.unwrap(np.asarray(real["heading"], float))
+    rh = geo.unwrap(real["heading"])
     r0 = [float(np.interp(0.0, real_t, c)) for c in (real["x"], real["y"], rh)]
     rx, ry, _ = geo.rigid_to_pose(np.r_[r0[0], real["x"]], np.r_[r0[1], real["y"]], np.r_[r0[2], rh], x0, y0, h0)
     rx, ry = rx[1:], ry[1:]

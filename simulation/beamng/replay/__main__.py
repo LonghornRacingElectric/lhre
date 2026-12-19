@@ -217,18 +217,23 @@ def run_command(args, stdout, backend_factory=None):
 
     factory = backend_factory or (lambda: BeamngpyBackend.open(
         **({"port": args.port} if args.port else {}), launch=not args.no_launch, nogpu=args.no_gpu))
-    backend = None
+    backend, error, paths_out = None, None, {}
     try:
+        # The game can take minutes to open, so check the inputs first.
+        game.check_warmup(args.warmup_s)
+        game.read_windows(args.windows, args.only)
         backend = factory()
         paths_out = game.run_windows(backend, args.windows, args.warmup_s, args.out, follow=args.follow,
                                      wheel_spin=not args.no_wheel_spin, level=args.level, model=args.model,
                                      config=args.config, only=args.only, stdout=stdout)
-    except (DriveError, ValueError) as err:
-        sys.stderr.write(f"python -m beamng.replay: {err}\n")
-        return 1
+    except (DriveError, ValueError, OSError) as err:
+        error = err
     finally:
         if backend is not None:
-            backend.close()
+            error = game.close_backend(backend, error)
+    if error is not None:
+        sys.stderr.write(f"python -m beamng.replay: {error}\n")
+        return 1
     return 0 if all(not v.startswith("error") for v in paths_out.values()) else 1
 
 
