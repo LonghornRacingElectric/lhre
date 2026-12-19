@@ -21,11 +21,15 @@ PATH_GATED_EVENTS = {"pull_request", "push", "merge_group"}
 
 # Area -> paths that make its jobs run, matched from the start of the path.
 AREAS = {
-    "sim": r"simulation/|vehicle/|\.gitmodules$",
+    # init_bobsim.sh fetches BobSim for the sim, car and autonomy jobs here.
+    # simulation-next.yml lists it in its own PR paths.
+    # vehicle/autonomy.yml holds numbers that only autonomy reads, and only
+    # autonomy builds vehicle/loader/, so neither runs a BobSim job.
+    "sim": r"simulation/|vehicle/(?!autonomy\.yml$|loader/)|\.gitmodules$|tools/ci/init_bobsim\.sh$",
     "runner": r"apps/job_runner/",
-    "car": r"vehicle/|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$",
+    "car": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
     # Every autonomy job runs the image's install script.
-    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$",
+    "autonomy": r"autonomy/|simulation/bobsim$|vehicle/|tools/ci/autonomy_image/install_deps\.sh$|tools/ci/init_bobsim\.sh$",
     "bevo": r"apps/BEVO/|apps/telemetry/schema_registry/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/|platforms/|toolchains/|MODULE\.bazel$|MODULE\.bazel\.lock$",
     "docs": r".*\.md$|docs/|tools/docs/|mkdocs\.yml$|pyproject\.toml$|uv\.lock$",
     "telemetry": r"apps/telemetry/|apps/BEVO/|boards/VCU/|lib/spec/|lib/codegen/telemetry/|lib/telemetry/",

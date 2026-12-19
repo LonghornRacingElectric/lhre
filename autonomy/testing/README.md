@@ -74,6 +74,12 @@ value that holds `: ` is not valid YAML. A README in a subfolder of a
 campaign, such as `viewer/README.md`, gets its own nav entry after the
 campaign.
 
+## Benchmark tools
+
+Use the [perception transport benchmark](tools/perception_zero_copy/README.md)
+to prepare the LiDAR and camera transport comparisons for
+[#381](https://github.com/LonghornRacingElectric/lhre/issues/381).
+
 ## Rules
 
 - **Raw data is never committed.** Recordings run 50 to 100 MB per minute.

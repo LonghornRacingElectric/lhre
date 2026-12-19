@@ -113,7 +113,10 @@ pull), `docker start` resumes the stale image, so run `docker compose up -d
   OpenCV supplies the camera color classifier; rebuild with
   `docker compose up -d --build` after pulling this dependency change.
 
-The container also mounts the repository read-only at `/opt/lhr` for the optional [BobSim plant](../src/lhr_sim_bobsim/README.md).
+The container also mounts the repository read-only at `/opt/lhr`. The
+`lhr_vehicle` build reads the car files and the loader from `/opt/lhr/vehicle/`
+([lhr_vehicle](../src/lhr_vehicle/README.md)), and the optional
+[BobSim plant](../src/lhr_sim_bobsim/README.md) reads BobSim from it.
 Initialize the BobSim submodule before selecting `plant:=bobsim`. Recreate
 an existing container to pick up these mounts. BobSim needs pandas alongside
 the image's existing NumPy, SciPy and PyYAML runtime dependencies.

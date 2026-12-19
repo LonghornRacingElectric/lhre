@@ -45,7 +45,7 @@ constexpr std::string_view fault_name(Fault fault)
 
 // Thresholds. The defaults and why each is what it is are monitors.py's
 // SafetyConfig; keep the two the same (test_cpp_core.py runs its tests on
-// both). wheelbase_m and max_speed_mps come from vehicle.yaml.
+// both). wheelbase_m (vehicle.yml) and max_speed_mps (autonomy.yml) come from lhr_vehicle.
 struct SafetyConfig
 {
   double wheelbase_m = std::numeric_limits<double>::quiet_NaN();

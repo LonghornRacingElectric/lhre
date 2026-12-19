@@ -13,7 +13,7 @@ import rclpy
 from visualization_msgs.msg import Marker, MarkerArray
 
 LAYOUT = (30.0, -12.0, 0.6)
-# Staged where the world stages Orion, from vehicle.yaml's body box.
+# Staged where the world stages Orion, from autonomy.yml's body box.
 NOSE = nose_m(load_vehicle())
 
 

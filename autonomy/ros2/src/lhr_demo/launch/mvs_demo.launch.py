@@ -340,7 +340,7 @@ def generate_launch_description():
     lidar_pitch_arg = DeclareLaunchArgument(
         'mount_pitch_rad', default_value=str(load_vehicle().lidar_rpy_rad[1]),
         description='Mid-360 mount pitch, positive is nose down. Defaults '
-                    'to vehicle.yaml, the 11/8 mount study design')
+                    'to autonomy.yml, the 11/8 mount study design')
     return_profile_arg = DeclareLaunchArgument(
         'return_profile', default_value='baseline',
         choices=['baseline', 'acceptance_overcast'],
