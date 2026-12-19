@@ -293,17 +293,23 @@ def speed_profile(xy, ay_max=12.0, ax_max=8.0, brake_max=12.0, v_max=30.0):
 def read_ggv(path):
     """The limits of a BobSim GGV CSV against speed: the most lateral acceleration, and the drive and brake
     acceleration with no lateral acceleration, all in m/s^2."""
-    with Path(path).open(newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    if not rows:
-        raise CourseError(f"{path} has no GGV rows")
-    speeds = sorted({float(r["speed_mps"]) for r in rows})
-    out = []
-    for v in speeds:
-        slice_ = [r for r in rows if float(r["speed_mps"]) == v]
-        straight = min(slice_, key=lambda r: abs(float(r["ay_mps2"])))
-        out.append((v, max(abs(float(r["ay_mps2"])) for r in slice_), float(straight["ax_accel_mps2"]),
-                    float(straight["ax_brake_mps2"])))
+    try:
+        with Path(path).open(newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        if not rows:
+            raise CourseError(f"{path} has no GGV rows")
+        speeds = sorted({float(r["speed_mps"]) for r in rows})
+        out = []
+        for v in speeds:
+            slice_ = [r for r in rows if float(r["speed_mps"]) == v]
+            straight = min(slice_, key=lambda r: abs(float(r["ay_mps2"])))
+            out.append((v, max(abs(float(r["ay_mps2"])) for r in slice_), float(straight["ax_accel_mps2"]),
+                        float(straight["ax_brake_mps2"])))
+    except CourseError:
+        raise
+    except (KeyError, TypeError, ValueError) as err:
+        raise CourseError(f"{path} is not a GGV CSV with numbers in speed_mps, ay_mps2, ax_accel_mps2 and "
+                          f"ax_brake_mps2: {err!r}") from err
     return np.array(out)
 
 
@@ -388,11 +394,16 @@ def write_boundary_csv(pairs, path):
 
 def read_line(path):
     """BobSim's qss_lap.csv: x and y in the course frame and the speed in m/s at each station."""
-    with Path(path).open(newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    if not rows:
-        raise CourseError(f"{path} has no line")
-    return np.array([[float(r["x_m"]), float(r["y_m"]), float(r["speed_mps"])] for r in rows])
+    try:
+        with Path(path).open(newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        if not rows:
+            raise CourseError(f"{path} has no line")
+        return np.array([[float(r["x_m"]), float(r["y_m"]), float(r["speed_mps"])] for r in rows])
+    except CourseError:
+        raise
+    except (KeyError, TypeError, ValueError) as err:
+        raise CourseError(f"{path} is not a line CSV with numbers in x_m, y_m and speed_mps: {err!r}") from err
 
 
 def lap_time(line):
