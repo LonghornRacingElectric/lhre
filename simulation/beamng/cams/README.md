@@ -49,8 +49,9 @@ take (see [Gotchas](#gotchas)).
 `shots` always drives the whole take, because the cameras need the drive.
 It films each chosen shot (`--ids`) in its own window, in take order.
 Shots that overlap in time film in the same steps. After the last shot it
-finishes the take and checks the md5. `--no-finish` stops after the last
-shot, with no md5 check.
+finishes the take and checks the md5. If the driver does not end `done`,
+or the md5 is not the take log's md5, `shots` exits with code 1.
+`--no-finish` stops after the last shot, with no md5 check.
 
 A preview, then the full pass in 4K supersampled to 1080p:
 

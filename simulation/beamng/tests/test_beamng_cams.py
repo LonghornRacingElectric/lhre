@@ -716,6 +716,24 @@ def shot_args(tmp_path, *extra):
                            "--take-log", str(log), "--out", str(tmp_path / "out"), "--quality", "80", *extra]), log
 
 
+@pytest.mark.parametrize("summary, extra, code", [
+    ({"identical": True, "status": {"state": "done"}}, [], 0),
+    ({"identical": False, "status": {"state": "done"}}, [], 1),
+    ({"identical": True, "status": {"state": "stalled"}}, [], 1),
+    ({"identical": True, "status": {}}, [], 1),
+    ({"identical": False, "status": {}}, ["--no-finish"], 0),
+    (None, ["--resume"], 0),
+])
+def test_shots_exits_1_when_the_take_did_not_end_done_with_the_take_md5(summary, extra, code, tmp_path,
+                                                                          monkeypatch, capsys):
+    args, _ = shot_args(tmp_path)
+    argv = ["shots", "--userfolder", str(args.userfolder), "--list", str(args.list), "--take-log",
+            str(args.take_log), "--out", str(args.out), *extra]
+    monkeypatch.setattr(shots, "run_shots", lambda a, factory, say: summary)
+    assert cli.main(argv) == code
+    assert ("may not match the edit" in capsys.readouterr().out) == (code == 1)
+
+
 def test_shots_films_each_frame_on_its_step_and_checks_the_take_md5(tmp_path):
     args, log_path = shot_args(tmp_path, "--gfx", "GraphicShadowsQuality=Ultra")
     game = TakeGame(tmp_path / "user", Log(log_path), log_path.read_text(encoding="utf-8"))
