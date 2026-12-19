@@ -142,3 +142,11 @@ Python remains the default. Do not make C++ the default before these pass:
 3. Core and node timing on jet-sone, against the issue #372 targets.
 
 The prototype's timing does not measure this implementation.
+
+## Measure scan processing in replay
+
+Set `LHR_TRACE_PROCESSED_SCANS=1` in the headroom harness shell.
+The detector then logs each scan stamp after processing the cloud.
+Each row also gives the published cone-map stamp, or zero if the detector
+published no map. The report uses these stamps to link the scan to commands.
+See the [headroom instructions](../../../testing/2026-12-05-orin-headroom/README.md#how-to-rerun).

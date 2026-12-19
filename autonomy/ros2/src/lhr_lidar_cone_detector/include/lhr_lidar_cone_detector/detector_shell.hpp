@@ -60,6 +60,7 @@ private:
 
   Eigen::Isometry3d configured_mount_ = Eigen::Isometry3d::Identity();
   DetectorCore core_;
+  const bool trace_processed_scans_;
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
   std::deque<PendingScan> pending_;
