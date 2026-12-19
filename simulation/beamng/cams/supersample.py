@@ -41,7 +41,8 @@ def half_lanczos2(a):
 
 def ss_frame(png, path, fmt="png8", quality=97, delete=True):
     from PIL import Image
-    a = np.asarray(Image.open(png).convert("RGB"), np.float32) / 255.0
+    in_memory = isinstance(png, Image.Image)
+    a = np.asarray((png if in_memory else Image.open(png)).convert("RGB"), np.float32) / 255.0
     lin = half_lanczos2(to_lin(a).astype(np.float32))
     s = to_srgb(lin)
     path = Path(path)
@@ -58,7 +59,7 @@ def ss_frame(png, path, fmt="png8", quality=97, delete=True):
             im.save(tmp, "PNG", compress_level=3)
     # A frame appears under its own name only when whole, so a resumed pass can trust it.
     tmp.replace(path)
-    if delete:
+    if delete and not in_memory:
         Path(png).unlink()
     return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
 

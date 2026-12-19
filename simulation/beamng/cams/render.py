@@ -1,5 +1,6 @@
 import json
 import math
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -21,6 +22,8 @@ FAR_CLIP_M = 2000
 FOVTEST_SIZE = (1920, 1080)
 FOVTEST_NOMINAL_DEG = 50.0
 FOVTEST_YAW_DEG = 4.0
+PLAIN_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+FILE_WAIT_TRIES = 400
 
 
 def cloud_code(seed):
@@ -76,6 +79,9 @@ def view_file(sid, path):
 
 
 def view_request(pos, d, up, W, H, fov_y_deg, near, file_name, view_name, copy_exposure=True):
+    for name in (file_name, view_name):
+        if not PLAIN_NAME.fullmatch(name):
+            raise ValueError(f"{name!r} is not a plain name. Use only letters, digits, '_', '-' and '.'")
     return (f"local q = quatFromDir({v3(d)}, {v3(up)}) lhr_rv_done = nil "
             f"render_renderViews.takeScreenshot({{pos = {v3(pos)}, rot = q, "
             f"resolution = vec3({W}, {H}, 0), fov = {fov_y_deg:.4f}, nearPlane = {near}, "
@@ -86,7 +92,8 @@ def view_request(pos, d, up, W, H, fov_y_deg, near, file_name, view_name, copy_e
 
 
 def motion_blur_code(strength):
-    return f"local fx = scenetree.findObject('PostFxMotionBlur') if fx then fx:enable() fx.strength = {strength} end "
+    return (f"local fx = scenetree.findObject('PostFxMotionBlur') if fx then fx:enable() "
+            f"fx.strength = {float(strength)} end ")
 
 
 MOTION_BLUR_OFF = "local fx = scenetree.findObject('PostFxMotionBlur') if fx then fx:disable() end return 'ok'"
@@ -94,14 +101,23 @@ MOTION_BLUR_STATE = ("local fx = scenetree.findObject('PostFxMotionBlur') "
                      "return fx and ('found, enabled ' .. tostring(fx:isEnabled())) or 'no PostFxMotionBlur'")
 
 
+def wait_file(f, sleep=time.sleep):
+    for _ in range(FILE_WAIT_TRIES):
+        if f.exists() and f.stat().st_size > 0:
+            return f
+        sleep(0.01)
+    raise FileNotFoundError(f"the game did not write {f}")
+
+
 def png_to_jpg(png, path, quality, sleep=time.sleep):
     from PIL import Image
-    for _ in range(400):
-        if png.exists() and png.stat().st_size > 0:
-            break
-        sleep(0.01)
+    wait_file(png, sleep)
     Image.open(png).convert("RGB").save(path, quality=quality)
     png.unlink()
+
+
+def post_landed(post, png, path, sleep=time.sleep):
+    return post(wait_file(png, sleep), path)
 
 
 class ViewCapture:
@@ -121,19 +137,27 @@ class ViewCapture:
 
     def shoot(self, pos, d, up, path, pool, quality, fov_x=None):
         name = view_file(self.sid, path)
+        png = self.disk / name
         fov = self.fov if fov_x is None else fov_y_from_x(fov_x, self.W, self.H)
         mb_on = "" if self.mb is None else motion_blur_code(self.mb)
-        self.b._ge(mb_on + view_request(pos, d, up, self.W, self.H, fov, self.near, name, f"lhr_cams_{self.sid}",
-                                        self.copy_exposure))
+        request = view_request(pos, d, up, self.W, self.H, fov, self.near, name, f"lhr_cams_{self.sid}",
+                               self.copy_exposure)
+        # A PNG that an earlier run left behind must not pass for this render.
+        png.unlink(missing_ok=True)
+        self.b._ge(mb_on + request)
+        state = "nil"
         for _ in range(100000):
-            if self.b._ge("return tostring(lhr_rv_done)") != "nil":
+            state = self.b._ge("return tostring(lhr_rv_done)")
+            if state != "nil":
                 break
             self.sleep(0.004)
         if self.mb is not None:
             self.b._ge(MOTION_BLUR_OFF)
+        if state != "true":
+            raise RuntimeError(f"the render view of {name} failed: lhr_rv_done is {state}")
         if self.post:
-            return pool.submit(self.post, self.disk / name, path)
-        return pool.submit(png_to_jpg, self.disk / name, path, quality)
+            return pool.submit(post_landed, self.post, png, path, self.sleep)
+        return pool.submit(png_to_jpg, png, path, quality, self.sleep)
 
     def close(self):
         pass
@@ -162,6 +186,8 @@ class SensorCapture:
                 break
             self.sleep(0.002)
         img = self.cam.collect_ad_hoc_poll_request(rid)["colour"].convert("RGB")
+        if self.post:
+            return pool.submit(self.post, img, path)
         return pool.submit(img.save, path, quality=quality)
 
     def close(self):

@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from beamng import paths
-from beamng.course import areas, bobsim_lap, cli, line, place, score
+from beamng.course import areas, bobsim_lap, cli, ghost, line, place, score
 from beamng.course.layout import (FRONT_WING, REAR_AXLE, Cone, Course, CourseError, Pose, load_course, read_fssim,
                                   read_gazebo_world)
 
@@ -459,6 +459,13 @@ def test_the_extension_defaults_match_the_model_and_place_sends_the_model_rules(
     assert ".setRules(" in game.codes[1]
 
 
+def test_settle_takes_the_rest_poses_and_keeps_the_hits():
+    # The hit count stays when the cones settle again, so a hit flag must stay too, or the cone counts twice.
+    text = LUA.read_text(encoding="utf-8")
+    body = text[text.index("local function settle()"):text.index("-- Puts every cone back")]
+    assert "c.rest = " in body and "hit" not in body
+
+
 def test_the_extension_formats_the_screen_text_as_the_model_does():
     text = LUA.read_text(encoding="utf-8")
     for fmt in ('"Cones hit: %d"', '"Lap: %.2f s"', '"Last: %.2f s, %d cones"', '"Best: %.2f s"', '"  |  "'):
@@ -610,8 +617,40 @@ def test_the_ai_drives_the_fallback_line_until_the_laps_are_done(tmp_path, monke
     assert ai["speed_scale"] == 0.8 and ai["line_lap_time_s"] > 0
     drive = [c for c in game.codes if "driveUsingPath" in c]
     assert len(drive) == 1 and "noOfLaps = 2" in drive[0] and "queueLuaCommand" in drive[0]
-    assert ".reset()" in game.codes[game.codes.index(drive[0]) - 1]
+    i = game.codes.index(drive[0])
+    # The cones go back and settle before the AI starts, so the game scores a cone hit at the start.
+    assert ".reset()" in game.codes[i - 2] and ".settle()" in game.codes[i - 1]
+    assert game.advanced[:2] == [cli.SETTLE_S, 1.0]
     assert "ai.setMode('disabled')" in game.codes[-1]
+
+
+@pytest.mark.parametrize("flag", ["--clear", "--reset"])
+def test_an_ai_line_needs_a_course_and_does_not_go_with_clear_or_reset(flag, capsys):
+    with pytest.raises(SystemExit):
+        cli.parse_args([flag, "--ai-line", "fallback"])
+    assert "--ai-line needs a course file" in capsys.readouterr().err
+
+
+class GoneCarGame(FakeBackend):
+    """Answers the ghost-cone drive as a game that lost the player vehicle."""
+
+    def __init__(self):
+        super().__init__(steps_per_second=100)
+
+    def _ge(self, code):
+        if code == ghost.pose_code():
+            self.codes.append(code)
+            return "no vehicle"
+        return super()._ge(code)
+
+
+def test_a_ghost_cone_drive_stops_with_a_drive_error_when_the_car_is_gone(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    args = cli.parse_args([str(COTA), "--backend", "beamngpy", "--ai-line", "fallback", "--ghost-cones"])
+    course = load_course(COTA)
+    track, _, _ = cli.ai_line(args, course)
+    with pytest.raises(cli.DriveError, match="player vehicle is gone"):
+        cli.record_drive(GoneCarGame(), args, track, areas.Placement(0.0, 0.0, 0.0, 3.0, True, 0), 0.0, course)
 
 
 # Grip-matched speeds

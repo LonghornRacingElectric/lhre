@@ -6,6 +6,7 @@ import re
 import numpy as np
 import pytest
 
+from beamng.course import line as course_line
 from beamng.course import place as course_place
 from beamng.course.layout import load_course
 from beamng.drive.backend import DriveError
@@ -176,6 +177,28 @@ def test_gsmooth_keeps_a_constant_and_the_mean():
     assert showcase.gsmooth(a, 4.0).mean() == pytest.approx(a.mean(), abs=1e-12)
 
 
+def test_gsmooth_with_a_window_under_one_point_keeps_the_input():
+    a = np.arange(10.0)
+    assert showcase.gsmooth(a, 0.1).tolist() == a.tolist()
+    assert showcase.gsmooth(a, 0.0).tolist() == a.tolist()
+    line, _, smooth = take.driver_line(opts_for(smooth_xy_m=0.01, smooth_k_m=0.0))
+    assert len(line["x"]) == len(line["k"]) == 806 and np.isfinite(line["k"]).all() and smooth[1] == 0.0
+
+
+def test_smoothing_windows_longer_than_the_loop_keep_one_value_per_point():
+    a = np.arange(50.0)
+    for w in (1, 49, 50, 51, 101, 151):
+        assert len(showcase.periodic_mean(a, w)) == 50
+    window = [np.take(a, np.arange(i - 25, i + 26), mode="wrap").mean() for i in range(50)]
+    assert showcase.periodic_mean(a, 51) == pytest.approx(window)
+    assert len(showcase.gsmooth(a, 20.0)) == 50
+    xy = circle(5.0, 60)
+    v = showcase.speed_profile(xy, 8.0, 3.0, 6.0, 30.0, 100.0)
+    assert len(v) == 60 and v == pytest.approx(math.sqrt(8.0 * 5.0), rel=1e-3)
+    line, v = showcase.line_arrays(opts_for(k_smooth_m=1000.0), showcase.placement())
+    assert len(v) == len(line["v"]) == len(line["a"]) == len(line["x"]) == 806
+
+
 # The final take
 
 
@@ -212,6 +235,15 @@ def test_start_pose_is_behind_the_first_point_facing_along_the_line():
     line = {"x": list(np.arange(100) * 0.5), "y": [0.0] * 100, "ds": 0.5}
     x0, y0, yaw = take.start_pose(line, 8.0)
     assert (x0, y0, yaw) == (line["x"][84], 0.0, 0.0)
+
+
+def test_start_pose_with_no_offset_starts_on_the_first_point(capsys):
+    line = {"x": list(np.arange(100) * 0.5), "y": [0.0] * 100, "ds": 0.5}
+    assert take.start_pose(line, 0.0) == take.start_pose(line, 0.2) == (0.0, 0.0, 0.0)
+    assert take.start_pose(line, 60.0)[0] == line["x"][80]
+    assert cli.main(["--dry-run", "--start-back-m", "0"], open_backend=None) == 0
+    first, _, _ = take.driver_line(opts_for())
+    assert json.loads(capsys.readouterr().out)["start"][:2] == [first["x"][0], first["y"][0]]
 
 
 # The Lua driver: what Python can check without the game
@@ -282,10 +314,42 @@ class FakeGame:
     def fetch(self, path):
         if path.endswith(".csv"):
             return self.csv_text
-        return json.dumps(self.statuses.pop(0)) if self.statuses else ""
+        # The game's status file keeps the last status that the driver wrote.
+        if len(self.statuses) > 1:
+            return json.dumps(self.statuses.pop(0))
+        return json.dumps(self.statuses[0]) if self.statuses else ""
 
     def close(self, quit=False):
         self.closed = quit
+
+
+class DriverGame(FakeGame):
+    def __init__(self, end_at_s=None, frozen=False, csv_text="t_s,phase\n0.0,0\n0.01,1\n"):
+        super().__init__(csv_text=csv_text)
+        self.state, self.file_state, self.t, self.end_at_s, self.frozen = "running", "running", 0.0, end_at_s, frozen
+        self.stops, self.written = 0, ""
+
+    def _ge(self, code):
+        if code == course_line.vehicle_code(take.STOP_CODE):
+            self.stops += 1
+            if self.state == "running":
+                self.state = "stopped"
+        return super()._ge(code)
+
+    def advance(self, seconds):
+        super().advance(seconds)
+        if not self.frozen:
+            self.t += seconds
+        if self.state == "running" and self.end_at_s is not None and self.t >= self.end_at_s:
+            self.state = "done"
+        # As the Lua driver: the log and the end state reach their files only after the run ends.
+        if self.state != "running" and self.file_state == "running":
+            self.written, self.file_state = self.csv_text, self.state
+
+    def fetch(self, path):
+        if path.endswith(".csv"):
+            return self.written
+        return json.dumps({"state": self.file_state, "t_s": round(self.t, 3)})
 
 
 @pytest.fixture
@@ -362,12 +426,45 @@ def test_cli_saves_the_games_bytes_and_a_summary(tmp_path, placed):
 
 def test_cli_returns_1_when_the_driver_does_not_finish_and_2_without_a_game(tmp_path, placed):
     game = FakeGame([{"state": "spin", "t_s": 3}])
-    assert cli.main(["--out", str(tmp_path)], open_backend=lambda **kw: game) == 1
+    assert cli.main(["--out", str(tmp_path)], open_backend=lambda **kw: game, clock=lambda: 0.0) == 1
 
     def no_game(**kw):
         raise DriveError("could not reach BeamNG.tech")
 
-    assert cli.main(["--out", str(tmp_path)], open_backend=no_game) == 2
+    assert cli.main(["--out", str(tmp_path)], open_backend=no_game, clock=lambda: 0.0) == 2
+
+
+def test_cli_returns_1_when_the_game_gives_back_an_empty_log(tmp_path, placed, capsys):
+    game = FakeGame([{"state": "done", "t_s": 3}], csv_text="")
+    assert cli.main(["--out", str(tmp_path)], open_backend=lambda **kw: game, clock=lambda: 0.0) == 1
+    assert "wrote no log" in capsys.readouterr().err
+
+
+def test_a_take_that_the_runner_cuts_short_stops_the_driver_and_saves_its_log(tmp_path, placed):
+    game = DriverGame()
+    rc = cli.main(["--tag", "p", "--out", str(tmp_path), "--time-limit-s", "3"], open_backend=lambda **kw: game,
+                  clock=lambda: 0.0)
+    assert rc == 1 and game.stops == 1
+    # The driver is stopped before the backend gives the game back to real time.
+    assert game.state == "stopped" and game.closed is False
+    assert (tmp_path / "p.csv").read_bytes() == game.csv_text.encode()
+    summary = json.loads((tmp_path / "p.json").read_text(encoding="utf-8"))
+    assert summary["status"]["state"] == "stopped" and summary["csv_md5"] == take.csv_md5(game.csv_text)
+
+
+def test_a_stalled_take_keeps_its_state_and_still_saves_the_log(tmp_path, placed):
+    game = DriverGame(frozen=True)
+    assert cli.main(["--tag", "s", "--out", str(tmp_path)], open_backend=lambda **kw: game, clock=lambda: 0.0) == 1
+    assert game.stops == 1 and (tmp_path / "s.csv").read_bytes() == game.csv_text.encode()
+    assert json.loads((tmp_path / "s.json").read_text(encoding="utf-8"))["status"]["state"] == "stalled"
+
+
+def test_the_runner_keeps_a_take_that_ended_and_sends_no_stop(tmp_path, placed):
+    game = DriverGame(end_at_s=2.0)
+    assert cli.main(["--tag", "d", "--out", str(tmp_path)], open_backend=lambda **kw: game, clock=lambda: 0.0) == 0
+    assert game.stops == 0 and (tmp_path / "d.csv").read_bytes() == game.csv_text.encode()
+    assert json.loads((tmp_path / "d.json").read_text(encoding="utf-8"))["status"]["state"] == "done"
+    assert take.finish(game, {"status": "d.json", "csv": "d.csv"})[1] == game.csv_text and game.stops == 0
 
 
 # Metrics
@@ -392,7 +489,17 @@ def test_cone_gaps_measure_from_the_car_footprint():
     d = {"x_m": np.arange(0, 20, 0.1), "y_m": np.zeros(200), "heading_rad": np.zeros(200)}
     gaps = metrics.cone_gaps(d, lot=lot, cones=[[10.0, 2.0], [40.0, 0.0]])
     assert gaps[0] == pytest.approx(2.0 - metrics.HALF_WIDTH_M - metrics.CONE_M)
-    assert gaps[1] == pytest.approx(40.0 - 19.9 - metrics.FRONT_M - metrics.HALF_WIDTH_M - metrics.CONE_M, abs=0.11)
+    assert gaps[1] == pytest.approx(40.0 - 19.9 - metrics.FRONT_M - metrics.CONE_M, abs=0.11)
+
+
+def test_cone_gaps_use_the_rectangle_footprint_that_the_game_uses():
+    lot = {"angle_rad": 0.0, "u0_m": 0.0, "v0_m": 0.0}
+    d = {"x_m": np.zeros(1), "y_m": np.zeros(1), "heading_rad": np.zeros(1)}
+    ahead, behind, corner, side, inside = [1.8, 0.0], [-1.6, 0.0], [1.8, 1.11], [0.0, -1.0], [0.5, 0.3]
+    gaps = metrics.cone_gaps(d, lot=lot, cones=[ahead, behind, corner, side, inside])
+    assert gaps == pytest.approx([0.15, 0.35, 0.35, 0.14, -0.15])
+    turned = dict(d, heading_rad=np.full(1, math.pi / 2))
+    assert metrics.cone_gaps(turned, lot=lot, cones=[[0.0, 1.8], [1.0, 0.0]]) == pytest.approx([0.15, 0.14])
 
 
 def test_braking_zones_merge_when_close(monkeypatch):
@@ -458,8 +565,49 @@ def test_score_counts_a_second_squeeze_with_no_throttle_as_a_pump(tmp_path):
     assert metrics.verdict(m)["brake<=1/zone"] is False
 
 
+def test_score_counts_two_squeezes_in_one_zone_pass_against_the_target(tmp_path):
+    p = tmp_path / "s.csv"
+    synthetic_log(p, brakes=((10.0, 11.0), (12.5, 13.0)))
+    m = metrics.score(p)
+    assert m["brake"]["applications"] == 2 and m["brake"]["pumps"] == 0
+    assert m["brake"]["max_per_zone_pass_nearest"] == 2
+    assert metrics.verdict(m)["brake<=1/zone"] is False
+
+
+def test_score_without_a_summary_uses_the_default_limits_of_the_runner(tmp_path, monkeypatch):
+    p = tmp_path / "s.csv"
+    synthetic_log(p)
+    p.with_suffix(".json").unlink()
+    seen, real = [], metrics.braking_zones
+    monkeypatch.setattr(metrics, "braking_zones", lambda limits, xy: seen.append(list(limits)) or real(limits, xy))
+    m = metrics.score(p)
+    o = take.TakeOptions()
+    assert seen == [[o.ay, o.ax, o.brake, o.vmax]] == [[7.5, 3.5, 6.0, 30.0]]
+    assert m["brake"]["profile_zones_per_lap"] == 7 and m["state"] is None
+
+
+def brake_trace(pos, brakes, nline=806, lap_at=790):
+    pos = np.asarray(pos)
+    brake = np.zeros(len(pos))
+    for a, b in brakes:
+        brake[(pos >= a) & (pos < b)] = 0.2
+    return {"index": pos % nline + 1.0, "lap": (pos - lap_at) // nline, "brake": brake,
+            "throttle": np.where(brake > 0, 0.0, 0.3)}
+
+
+def test_brakes_in_one_zone_pass_share_one_key_wherever_the_lap_count_steps():
+    # The lap count steps at index 790, in the approach of the zone from index 10 to 73.
+    D = brake_trace(np.arange(790, 2000), [(1586, 1591), (1632, 1637)])
+    assert D["lap"][1586 - 790] == 0 and D["lap"][1632 - 790] == 1
+    assert metrics.brake_stats(D, [], [(10, 73)], 806)["max_per_zone_pass_nearest"] == 2
+    # Two passes of the zone from index 300 to 360: in it on lap 0, then in its approach on lap 1.
+    D = brake_trace(np.arange(790, 2000), [(1126, 1131), (1872, 1877)])
+    assert metrics.brake_stats(D, [], [(300, 360)], 806)["max_per_zone_pass_nearest"] == 1
+
+
 def verdict_input(**kw):
-    m = {"hw": {"rev_per_s": 1.9, "hf_frac": 0.002, "rate_p95": 255.0}, "brake": {"pumps": 0},
+    m = {"hw": {"rev_per_s": 1.9, "hf_frac": 0.002, "rate_p95": 255.0},
+         "brake": {"pumps": 0, "max_per_zone_pass_nearest": 1},
          "throttle": {"fast_rev_pairs_lt_167ms": 0}, "hits_game": 0, "cones_under_0p10": 0,
          "laps_s": [39.0, 38.5, 38.6], "state": "done", "beta_max": 22.0,
          "slide_peaks": {"S1": [19.9], "keyhole": [19.3], "N1": [22.0]}}
@@ -474,6 +622,8 @@ def test_verdict_passes_a_clean_take_and_names_each_failed_target():
     assert [k for k, ok in v.items() if not ok] == ["0_hits", "laps<=39.4", "slides_15_25"]
     assert metrics.verdict(verdict_input(hw={"rev_per_s": 4.1, "hf_frac": 0.1, "rate_p95": 400}))["hw_rev<=4"] is False
     assert metrics.verdict(verdict_input(state="spin"))["no_spin"] is False
+    two = verdict_input(brake={"pumps": 0, "max_per_zone_pass_nearest": 2})
+    assert [k for k, ok in metrics.verdict(two).items() if not ok] == ["brake<=1/zone"]
 
 
 def test_metrics_cli_writes_json(tmp_path, capsys):
@@ -499,6 +649,20 @@ def test_benchmark_stats_count_reversals_and_high_frequency_power():
     s = benchmark.stats([40 * np.sin(2 * math.pi * 0.5 * t)])
     assert s["seconds"] == 20.0 and s["rev_per_s"] == 1.0 and s["hf_frac"] < 0.01
     assert benchmark.stats([40 * np.sin(2 * math.pi * 5.0 * t)])["hf_frac"] > 0.99
+
+
+def test_benchmark_gives_zero_not_nan_for_a_still_handwheel(tmp_path, capsys):
+    for still in (np.zeros(200), np.full(200, 12.0)):
+        s = benchmark.stats([still])
+        assert s["hf_frac"] == 0.0 and s["rev_per_s"] == 0.0 and s["rate_p95"] == 0.0
+    p = tmp_path / "s.csv"
+    p.write_text("t_s,hw_cmd_deg\n" + "".join(f"{k / 100},0.0\n" for k in range(1000)), encoding="utf-8")
+    assert benchmark.main([str(p)]) == 0
+
+    def no_constant(name):
+        raise AssertionError(f"{name} is not JSON")
+
+    assert json.loads(capsys.readouterr().out, parse_constant=no_constant)["s"]["hf_frac"] == 0.0
 
 
 def test_benchmark_reads_real_traces_and_drops_slow_and_short_stretches(tmp_path):

@@ -58,14 +58,21 @@ writes:
   height above the ground, in m), the profile lap time, the gains, the
   `csv_md5` and the arguments.
 
-The exit code is 0 when the driver finished its laps, 1 when it stopped
-early (`lost`, `spin`, `timeout`, `stalled` or `failed`), and 2 when no game
-answered. `--dry-run` prints the line, the profile lap time and the start
-pose with no game. `--help` lists the options. The speed profile options
-(`--ay`, `--ax`, `--brake`, `--vmax`) are in m/s2 and m/s.
+The exit code is 0 when the driver finished its laps and the game gave back
+its log. It is 1 when the driver stopped early (`lost`, `spin`, `timeout`,
+`stalled`, `stopped` or `failed`) or when the log is empty. It is 2 when no
+game answered. `--dry-run` prints the line, the profile lap time and the
+start pose with no game. `--help` lists the options. The speed profile
+options (`--ay`, `--ax`, `--brake`, `--vmax`) are in m/s2 and m/s.
 
-`metrics` reads the summary JSON next to each CSV. It prints one JSON line
-for each log, with a `pass` block for the targets in [Targets](#targets).
+The driver writes its log only when its run ends. So if the runner ends the
+take first, at `--time-limit-s` or after a stall, it stops the driver and
+waits for the log. It saves that part of the take, with the state `stopped`
+or `stalled`. A take that ended on its own keeps its end state and its log.
+
+`metrics` reads the summary JSON next to each CSV. Without a summary, it uses
+the default speed profile limits of the runner. It prints one JSON line for
+each log, with a `pass` block for the targets in [Targets](#targets).
 
 ## How it drives
 
@@ -191,12 +198,20 @@ the real driver's rate and high-frequency numbers are an upper bound.
 | At most 4 handwheel reversals per second | Pass |
 | At most 10 % of the handwheel power above 3 Hz | Pass |
 | Handwheel rate p95 at most 400 deg/s | Pass |
-| One brake squeeze for each braking zone (no pumps) | Pass |
+| One brake squeeze in each pass through a braking zone: no pumps, and no second application | No pumps. We did not check this take for a second application |
 | No throttle reversals closer than 1/6 s | Fail: 4 pairs |
 | No cone hit, and no cone within 0.10 m of the footprint | Pass |
 | 3 laps, each at most 39.4 s | Fail: 40.92 s to 42.49 s. The servo take ran 38.5 s to 39.3 s |
 | Slide peaks from 15 deg to 25 deg | Fail: N1 reached 27.8 deg in lap 2 and 25.9 deg in lap 3 |
 | No spin: the laps end and the sideslip stays under 40 deg | Pass |
+
+A pump is a brake application less than 1 s after a release, with the
+throttle under 0.1 between them. A pass through a braking zone starts 50 line
+points (about 25 m) before the zone and ends at its end. A second application in the same
+pass fails the target too, at any gap. The footprint is a rectangle from the
+ref node: 1.5 m ahead, 1.1 m back and 0.71 m to each side. `metrics`
+measures a cone from it with the same rectangle test as the game's hit
+check (`footprint_space` in `beamng/course/ghost.py`).
 
 We accepted the N1 slides. Each one lasts about 0.6 s, the car catches it
 once with no fishtail, and no cone comes closer than 0.26 m.
@@ -245,11 +260,14 @@ checks:
 - The course data: sizes, line ends, the closed line, the sections and the
   lot frame against the course placement.
 - The speed profile limits, the slide zones, the aim ramp, the room clip, the
-  room push and the line smoothing.
+  room push and the line smoothing. Also the edges: smoothing windows longer
+  than the loop or shorter than one point step, and a start with no offset.
 - That the defaults give the final take's line, profile lap time and gains.
 - The runner on a stand-in game: the setup order, the stall and time limits,
-  the saved bytes and the exit codes.
-- The metrics and the benchmark on synthetic logs.
+  the stop of a driver that still runs, the saved bytes and the exit codes.
+- The metrics and the benchmark on synthetic logs: the footprint rectangle,
+  the brake count in each zone pass across a lap boundary, the defaults with
+  no summary, and a handwheel that does not move.
 
 The Lua driver runs only in the game, and no test drives it. The tests check
 its contract with Python: the extension name and file, the log columns

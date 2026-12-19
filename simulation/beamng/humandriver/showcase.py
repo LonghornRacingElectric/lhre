@@ -83,8 +83,12 @@ def mean_step(xy):
     return float(np.mean(np.hypot(*np.diff(np.vstack([xy, xy[:1]]), axis=0).T)))
 
 
+def wrap_pad(a, w):
+    return np.take(a, np.arange(-w, len(a) + w), mode="wrap")
+
+
 def periodic_mean(a, w):
-    return np.convolve(np.r_[a[-w:], a, a[:w]], np.ones(w) / w, mode="same")[w:-w]
+    return np.convolve(wrap_pad(a, w), np.ones(w) / w, mode="same")[w:w + len(a)]
 
 
 def speed_profile(xy, ay, ax, brake, vmax, smooth_m):
@@ -154,9 +158,11 @@ def line_arrays(opts, pl, line=None, cones=None):
 
 def gsmooth(a, sigma_pts):
     w = int(round(4 * sigma_pts))
+    if w < 1:
+        return np.array(a, float)
     k = np.exp(-0.5 * (np.arange(-w, w + 1) / sigma_pts) ** 2)
     k /= k.sum()
-    return np.convolve(np.r_[a[-w:], a, a[:w]], k, mode="same")[w:-w]
+    return np.convolve(wrap_pad(a, w), k, mode="same")[w:w + len(a)]
 
 
 def smooth_line(line, sigma_xy_m, sigma_k_m):

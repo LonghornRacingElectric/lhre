@@ -46,7 +46,7 @@ def stats(segs):
     r = np.concatenate(rates)
     return {"seconds": round(dur, 1), "rate_p50": round(float(np.percentile(r, 50)), 1),
             "rate_p95": round(float(np.percentile(r, 95)), 1), "rev_per_s": round(flips / dur, 2),
-            "hf_frac": round(p_hi / p_lo, 3)}
+            "hf_frac": round(p_hi / max(p_lo, 1e-12), 3)}
 
 
 def real_segments(folder, clips=CLIPS):

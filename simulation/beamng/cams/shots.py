@@ -22,6 +22,9 @@ AUTO_TRIPOD_H_M = 1.5
 TRIPOD_SEARCH_KEYS = ("anchor_t", "r", "bearing", "h", "fill", "d_pref")
 PLAN_ONLY_KEYS = ("find_tripod_equiv", "fallback")
 MAX_ADVANCE_STEPS = 50
+SHOT_ID = re.compile(r"[A-Za-z0-9_-]+")
+TRIPOD_MODES = ("trackside", "passby")
+RUN_KEYS = ("quality", "tod", "sun_az", "sun_el", "cloud_seed", "cloud_vrt", "no_freeze", "gfx")
 
 
 def edl_windows(path):
@@ -158,42 +161,92 @@ def build_camera(sh, st, log, W, H, orbit_deg, up_world, tripod_at, search_kw=No
     return MODES[mode](**kw, **extra), info
 
 
-def resume_scan(shots, ids, out, say=print):
+def check_plan(shots, ids):
+    by_id = {sh["id"]: sh for sh in shots}
+    for sid in ids:
+        if not (isinstance(sid, str) and SHOT_ID.fullmatch(sid)):
+            raise SystemExit(f"{sid!r}: a shot id must be a string of letters, digits, '_' and '-'")
+        sh = by_id.get(sid)
+        if sh is None:
+            raise SystemExit(f"{sid}: the shot list has no shot with this id")
+        if sh.get("mode") not in MODES:
+            raise SystemExit(f"{sid}: the mode {sh.get('mode')!r} is not one of {', '.join(MODES)}")
+        cp = sh.get("camera") or {}
+        if cp and sh["mode"] in TRIPOD_MODES and "tripod_uv_h" not in cp and "tripod" not in cp:
+            raise SystemExit(f"{sid}: a {sh['mode']} camera block needs tripod_uv_h")
+
+
+def capture_folders(sh, kinds):
+    shot_kinds = (["view", "sensor"] if sh.get("capture") == "both" else [sh["capture"]]) \
+        if sh.get("capture") else kinds
+    return [(kind, sh["id"] if kind == shot_kinds[0] else f"{sh['id']}_{kind}") for kind in shot_kinds]
+
+
+def logged_frames(out, folder):
+    lf = out / f"{folder}.md5.jsonl"
+    got = {}
+    if lf.exists():
+        for line in lf.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            if (out / folder / r["file"]).exists():
+                got[r["i"]] = r
+    return got
+
+
+def film_matches(path, want):
+    if want is None or not path.exists():
+        return True
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    return all(saved[k] == v for k, v in json.loads(json.dumps(want)).items() if k in saved)
+
+
+def resume_scan(shots, ids, out, say=print, want=None):
     plan_shots(shots, ids)
     done = {}
     for sh in shots:
-        if sh["id"] not in ids:
+        sid = sh["id"]
+        if sid not in ids:
             continue
-        got = {}
-        lf = out / f"{sh['id']}.md5.jsonl"
-        if lf.exists():
-            for line in lf.read_text(encoding="utf-8").splitlines():
-                r = json.loads(line)
-                if (out / sh["id"] / r["file"]).exists():
-                    got[r["i"]] = r
-        for f in (out / sh["id"]).glob("*.part.*"):
-            f.unlink()
-        if len(got) >= sh["_n"]:
-            done[sh["id"]] = set(got)
-            say(sh["id"], "complete, skipped")
-        elif got:
+        films = want(sh) if want else {sid: None}
+        got = {f: logged_frames(out, f) for f in films}
+        for f in films:
+            for part in (out / f).glob("*.part.*"):
+                part.unlink()
+        same = all(film_matches(out / f / "film.json", rec) for f, rec in films.items())
+        if same and all(len(g) >= sh["_n"] for g in got.values()):
+            done[sid] = set(got[sid])
+            say(sid, "complete, skipped")
+        elif any(got.values()):
             # A new game has its own frozen sky and exposure, so a shot joined from two runs could show a jump.
-            say(sh["id"], f"{len(got)} of {sh['_n']} frames, filmed again")
-            lf.unlink()
-            (out / f"{sh['id']}.frames.jsonl").unlink(missing_ok=True)
+            say(sid, f"{min(map(len, got.values()))} of {sh['_n']} frames," if same else "filmed with other settings,",
+                "filmed again")
+            for f in films:
+                (out / f"{f}.md5.jsonl").unlink(missing_ok=True)
+            (out / f"{sid}.frames.jsonl").unlink(missing_ok=True)
     frames = {}
     for sh in shots:
         frames.setdefault(sh["id"], sh.get("_n", 0))
     return done, [x for x in ids if len(done.get(x, ())) < frames[x]]
 
 
-def film_record(sh, W, H, ss, ext, ss_format):
+def shot_config(sh, args, take_md5):
+    run = {k: getattr(args, k) for k in RUN_KEYS}
+    if sh["mode"] == "orbit":
+        run["orbit_deg"] = args.orbit_deg
+    return {"plan": {k: v for k, v in sh.items() if not k.startswith("_") and k != "notes"}, "take_md5": take_md5,
+            **run}
+
+
+def film_record(sh, W, H, ss, ext, ss_format, config=None):
     in_frame = None if sh.get("take_in") is None else int(round((sh["take_in"] - sh["take_t0"]) * int(sh["fps"])))
-    return {"id": sh["id"], "mode": sh["mode"], "fps": sh["fps"], "res": f"{W // ss}x{H // ss}", "supersample": ss,
-            "format": ext if ss == 1 else ss_format, "take_t0": round(sh["take_t0"], 4),
-            "take_t1": round(sh["take_t1"], 4), "frames": sh["_n"], "take_in": sh.get("take_in"),
-            "take_out": sh.get("take_out"), "in_frame": in_frame,
-            "note": "frame i is take time take_t0 + i / fps (f_%05d)"}
+    rec = {"id": sh["id"], "mode": sh["mode"], "fps": sh["fps"], "res": f"{W // ss}x{H // ss}", "supersample": ss,
+           "format": ext if ss == 1 else ss_format, "take_t0": round(sh["take_t0"], 4),
+           "take_t1": round(sh["take_t1"], 4), "frames": sh["_n"], "take_in": sh.get("take_in"),
+           "take_out": sh.get("take_out"), "in_frame": in_frame,
+           "note": "frame i is take time take_t0 + i / fps (f_%05d)"}
+    if config is not None:
+        rec["config"] = config
+    return rec
 
 
 def frame_record(i, st, pos, d, up, fov_x):
@@ -202,8 +255,28 @@ def frame_record(i, st, pos, d, up, fov_x):
             "car": [np.round(st.p, 4).tolist(), np.round(st.f, 6).tolist(), np.round(st.u, 6).tolist()]}
 
 
-def free_gb(path):
-    return shutil.disk_usage(Path(path).resolve().anchor).free / 1e9
+def free_gb(path, usage=shutil.disk_usage):
+    p = Path(path).expanduser().resolve()
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    return usage(p).free / 1e9
+
+
+def clear_frames(folder):
+    for pattern in ("f_*.jpg", "f_*.png"):
+        for f in Path(folder).glob(pattern):
+            f.unlink()
+
+
+def reap(pending, wait=False):
+    keep = []
+    for fut, folder, i in pending:
+        if not (wait or fut.done()):
+            keep.append((fut, folder, i))
+        elif fut.exception() is not None:
+            raise SystemExit(f"stopped: frame {i} of {folder} failed: {fut.exception()!r}. Fix the cause and run "
+                             "again with --resume") from fut.exception()
+    pending[:] = keep
 
 
 def load_plan(args):
@@ -217,21 +290,26 @@ def load_plan(args):
     return shots, ids
 
 
-def open_captures(sh, kinds, out, backend, userfolder, W, H, fov_x, near):
-    shot_kinds = (["view", "sensor"] if sh.get("capture") == "both" else [sh["capture"]]) \
-        if sh.get("capture") else kinds
+def open_captures(sh, kinds, out, backend, userfolder, W, H, fov_x, near, sleep=time.sleep, camera_cls=None):
     caps = []
-    for kind in shot_kinds:
-        folder = sh["id"] if kind == shot_kinds[0] else f"{sh['id']}_{kind}"
+    for kind, folder in capture_folders(sh, kinds):
         (out / folder).mkdir(exist_ok=True)
-        cap = (ViewCapture(backend, userfolder, sh["id"], W, H, fov_x, near, sh.get("motion_blur"))
-               if kind == "view" else SensorCapture(backend, backend.bng, sh["id"], W, H, fov_x, near))
+        cap = (ViewCapture(backend, userfolder, sh["id"], W, H, fov_x, near, sh.get("motion_blur"), sleep=sleep)
+               if kind == "view" else SensorCapture(backend, backend.bng, sh["id"], W, H, fov_x, near,
+                                                    camera_cls=camera_cls, sleep=sleep))
         caps.append((cap, folder))
     return caps
 
 
-def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monotonic, sleep=time.sleep):
+def merged_shots(path, shots):
+    old = json.loads(path.read_text(encoding="utf-8")).get("shots", {}) if path.exists() else {}
+    return {**old, **shots}
+
+
+def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monotonic, sleep=time.sleep,
+              camera_cls=None):
     shots, ids = load_plan(args)
+    check_plan(shots, ids)
     kinds = ["view", "sensor"] if args.capture == "both" else [args.capture]
     log = Log(args.take_log)
     ref_md5 = args.take_md5 or take.file_md5(args.take_log)
@@ -239,9 +317,20 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
     out.mkdir(parents=True, exist_ok=True)
     ss = int(args.ss or 1)
     ext = "jpg" if ss == 1 or args.ss_format == "jpg" else "png"
+
+    def size(sh):
+        return tuple(int(x) * ss for x in sh.get("res", args.res).split("x"))
+
+    def film_of(sh):
+        return film_record(sh, *size(sh), ss, ext, args.ss_format, shot_config(sh, args, ref_md5))
+
+    def want(sh):
+        rec = film_of(sh)
+        return {folder: rec for _, folder in capture_folders(sh, kinds)}
+
     done = {}
     if args.resume:
-        done, ids = resume_scan(shots, ids, out, say)
+        done, ids = resume_scan(shots, ids, out, say, want)
         if not ids:
             say(json.dumps({"tag": args.tag, "state": "all shots complete, nothing to film"}))
             return None
@@ -252,14 +341,15 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
     log_end = float(log.t[-1])
     md5_lock = threading.Lock()
 
-    def ss_post(png, path, sid, i, t):
+    def ss_post(png, path, folder, i, t):
         md5 = ss_frame(png, path, args.ss_format, args.quality)
-        with md5_lock, open(out / f"{sid}.md5.jsonl", "a", encoding="utf-8") as fh:
+        with md5_lock, open(out / f"{folder}.md5.jsonl", "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"i": i, "t": round(t, 4), "file": Path(path).name, "md5": md5}) + "\n")
 
     backend = open_backend(args)
     pool = ThreadPoolExecutor(8)
     live, manifest, per_shot, settle = {}, {}, {}, {}
+    pending = []
     _, ev = showcase.lot_axes()
     t_start = clock()
     try:
@@ -277,7 +367,7 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
             for sh, i, dt in evs:
                 sid = sh["id"]
                 if sid not in live:
-                    W, H = (int(x) * ss for x in sh.get("res", args.res).split("x"))
+                    W, H = size(sh)
                     c, info = build_camera(sh, st, log, W, H, args.orbit_deg, ev,
                                            lambda uvh: tripod_world(backend, uvh))
                     if info.get("unused"):
@@ -285,18 +375,19 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
                     if info.get("search"):
                         say(sid, "tripod", info["search"])
                     caps = open_captures(sh, kinds, out, backend, args.userfolder, W, H, c.fov_x,
-                                         near_plane(sh["mode"]))
+                                         near_plane(sh["mode"]), sleep, camera_cls)
                     live[sid] = (c, caps)
-                    if not args.resume:
-                        (out / f"{sid}.frames.jsonl").unlink(missing_ok=True)
-                        (out / f"{sid}.md5.jsonl").unlink(missing_ok=True)
-                    for cap, _ in caps:
+                    # Every shot that this run films starts at its frame 0, so the old frames and logs go.
+                    (out / f"{sid}.frames.jsonl").unlink(missing_ok=True)
+                    for cap, folder in caps:
+                        clear_frames(out / folder)
+                        (out / f"{folder}.md5.jsonl").unlink(missing_ok=True)
                         if ss > 1 and getattr(cap, "disk", None) is not None:
                             # 4K renders that a stopped pass left behind.
                             for f in cap.disk.glob(f"{sid.lower()}_f_*.png"):
                                 f.unlink()
                         cap.post = None
-                    film = film_record(sh, W, H, ss, ext, args.ss_format)
+                    film = film_of(sh)
                     for _, folder in caps:
                         (out / folder / "film.json").write_text(json.dumps(film, indent=1), encoding="utf-8")
                     mb_fx = backend._ge(MOTION_BLUR_STATE) if sh.get("motion_blur") is not None else None
@@ -322,9 +413,10 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
                     t_shot = clock()
                     path = out / folder / f"f_{i:05d}.{ext}"
                     if ss > 1:
-                        cap.post = (lambda png, p2, _s=sid, _i=i, _t=st.t: ss_post(png, p2, _s, _i, _t))
-                    cap.shoot(pos, d, up, path, pool, args.quality, fov_now)
+                        cap.post = (lambda png, p2, _f=folder, _i=i, _t=st.t: ss_post(png, p2, _f, _i, _t))
+                    pending.append((cap.shoot(pos, d, up, path, pool, args.quality, fov_now), folder, i))
                     per_shot[folder] = per_shot.get(folder, 0.0) + clock() - t_shot
+                reap(pending)
                 if i == 0:
                     manifest[sid]["take_t_frame0"] = round(st.t, 4)
                 if i == sh["_n"] - 1:
@@ -337,6 +429,7 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
                     say(f"{sid} done, " + ", ".join(f"{f} {per_shot.get(f, 0.0) / sh['_n']:.2f} s/frame"
                                                      for _, f in caps) + f", wall {clock() - t_start:.0f} s")
                     del live[sid]
+        reap(pending, wait=True)
         status = {} if args.no_finish else take.run_to_end(backend, params["status"])
         stats, csv_text = take.finish(backend, params)
         if args.no_finish:
@@ -350,10 +443,11 @@ def run_shots(args, open_backend, say=print, setup=setup_take, clock=time.monoto
                "cloud_seed": args.cloud_seed, "cloud_vrt": args.cloud_vrt, "status": status,
                "hits": stats.get("hits"), "csv_md5": md5, "ref_md5": ref_md5, "identical": md5 == ref_md5,
                "pose_settle": settle, "wall_s": round(clock() - t_start, 1)}
-    text = json.dumps({"summary": summary, "shots": manifest}, indent=1)
+    # Two runs into one folder, or a resumed run, keep the shot records of the earlier runs.
+    text = json.dumps({"summary": summary, "shots": merged_shots(out / "manifest.json", manifest)}, indent=1)
     (out / "manifest.json").write_text(text, encoding="utf-8")
-    # Two runs into one folder keep both manifests.
-    (out / f"{args.tag}.manifest.json").write_text(text, encoding="utf-8")
+    (out / f"{args.tag}.manifest.json").write_text(json.dumps({"summary": summary, "shots": manifest}, indent=1),
+                                                    encoding="utf-8")
     say(json.dumps(summary, indent=1))
     return summary
 

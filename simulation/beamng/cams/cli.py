@@ -66,12 +66,13 @@ def parse_args(argv):
     h.add_argument("--no-finish", action="store_true", help="stop after the last shot. No md5 check")
     h.add_argument("--handle", type=float, help="film take_in - handle to take_out + handle, in s")
     h.add_argument("--edl", type=Path, help="an EDL YAML. Its take windows replace take_in and take_out of the list")
-    h.add_argument("--ss", type=int, default=1,
+    h.add_argument("--ss", type=int, default=1, choices=(1, 2),
                    help="supersample: render at ss times the size and downscale each frame in linear light. 2 gives "
-                        "4K for 1080p")
+                        "4K for 1080p. The downscale halves, so only 1 and 2 work")
     h.add_argument("--ss-format", choices=("png8", "png16", "jpg"), default="png8", help="frame format with --ss")
     h.add_argument("--resume", action="store_true",
-                   help="skip the shots that are complete on disk and in the md5 log. Film a part-filmed shot again")
+                   help="skip the shots that are complete on disk and in the md5 logs, with the settings of this run. "
+                        "Film any other shot again from its start")
     h.add_argument("--min-free-gb", type=float, default=4.0, help="stop when a drive has less free space, in GB")
     h.add_argument("--max-dev", type=float, default=0.05,
                    help="stop when the car is further than this from the take log, in m. 0 disables the check")

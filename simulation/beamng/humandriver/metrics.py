@@ -6,12 +6,12 @@ from pathlib import Path
 
 import numpy as np
 
-from beamng.humandriver import showcase
+from beamng.humandriver import showcase, take
 
 HZ = 100.0
 REVERSAL_DEG_S = 25.0
 THROTTLE_REVERSAL_PER_S = 0.3
-# A footprint from the ref node: 1.5 m ahead, 1.1 m back, 0.71 m to each side. A cone's base radius is 0.15 m.
+# A rectangle from the ref node: 1.5 m ahead, 1.1 m back, 0.71 m to each side. A cone's base radius is 0.15 m.
 FRONT_M, REAR_M, HALF_WIDTH_M, CONE_M = 1.5, 1.1, 0.71, 0.15
 HARD_BRAKE_MPS2 = 5.0
 ZONE_MERGE_M = 15.0
@@ -62,9 +62,10 @@ def cone_gaps(d, lot=None, cones=None):
     for k in range(0, len(u), 2):
         fx, fy = math.cos(h[k]), math.sin(h[k])
         dx, dy = P[:, 0] - u[k], P[:, 1] - v[k]
-        along = np.clip(dx * fx + dy * fy, -REAR_M, FRONT_M)
-        px, py = u[k] + along * fx, v[k] + along * fy
-        best = np.minimum(best, np.hypot(P[:, 0] - px, P[:, 1] - py) - HALF_WIDTH_M - CONE_M)
+        along, across = dx * fx + dy * fy, -dx * fy + dy * fx
+        out_along = np.maximum(np.maximum(-REAR_M - along, along - FRONT_M), 0.0)
+        out_across = np.maximum(np.abs(across) - HALF_WIDTH_M, 0.0)
+        best = np.minimum(best, np.hypot(out_along, out_across) - CONE_M)
     return best
 
 
@@ -111,7 +112,8 @@ def brake_stats(D, laps, zones, nline):
     if on[0]:
         starts = np.r_[0, starts]
     idx = D["index"].astype(int) - 1
-    lapcol = D["lap"].astype(int)
+    # The line index unwrapped over the laps, so a zone pass has one key wherever the lap count steps.
+    progress = idx[0] + np.r_[0, np.cumsum((np.diff(idx) + nline // 2) % nline - nline // 2)]
     per_zone = {}
     for s in starts:
         i0 = idx[s]
@@ -123,7 +125,7 @@ def brake_stats(D, laps, zones, nline):
                 break
         if best is None:
             continue
-        key = (best, int(lapcol[s]) + (1 if (zones[best][0] - i0) % nline > nline / 2 else 0))
+        key = (best, int(progress[s] - (i0 - zones[best][0] + ZONE_AHEAD_POINTS) % nline))
         per_zone[key] = per_zone.get(key, 0) + 1
     # A brake application within PUMP_GAP_S of the last release, with no throttle between, pumps the pedal.
     ends = np.where(np.diff(on) == -1)[0] + 1
@@ -157,7 +159,7 @@ def score(path, summary=None):
         if col in names:
             out[key] = handwheel_stats(D[col])
     xy, _, sections = showcase.load_line()
-    zones, nline = braking_zones(summary.get("limits", [7.5, 3.5, 7.5, 30.0]), xy)
+    zones, nline = braking_zones(summary.get("limits") or take.limits(take.TakeOptions()), xy)
     out["brake"] = brake_stats(D, laps, zones, nline)
     th, br = D["throttle"], D["brake"]
     tflips, _ = reversals(th, THROTTLE_REVERSAL_PER_S)
@@ -204,7 +206,7 @@ def verdict(m):
         "hw_rev<=4": hw.get("rev_per_s", 99) <= TARGETS["hw_rev_per_s"],
         "hw_hf<=0.10": hw.get("hf_frac", 1) <= TARGETS["hw_hf_frac"],
         "hw_p95<=400": hw.get("rate_p95", 999) <= TARGETS["hw_rate_p95"],
-        "brake<=1/zone": m["brake"]["pumps"] == 0,
+        "brake<=1/zone": m["brake"]["pumps"] == 0 and m["brake"]["max_per_zone_pass_nearest"] <= 1,
         "thr_no_fast_rev": m["throttle"]["fast_rev_pairs_lt_167ms"] == 0,
         "0_hits": (m["hits_game"] or 0) == 0 and m["cones_under_0p10"] == 0,
         "3_laps": len(m["laps_s"]) >= 3,

@@ -65,9 +65,20 @@ python -m beamng.cams shots --port 25252 --userfolder <user folder> --list <shot
 - `--ss 2` renders each frame at 3840x2160. A pool thread downscales each
   4K PNG to 1920x1080 in linear light when it lands, then deletes it.
   `--ss-format` is `png8` (about 2.8 MB a frame), `jpg` (about 1.0 MB,
-  4:4:4, at `--quality`) or `png16` (about 3 times `png8`).
-- `--resume` skips each shot whose frames are all on disk and in its md5
-  log. It films a part-filmed shot again from its start.
+  4:4:4, at `--quality`) or `png16` (about 3 times `png8`). The downscale
+  halves the size, so `--ss` takes 1 or 2 only. The camera sensor frames
+  of `--capture both` get the same downscale.
+- `--resume` skips a shot when two things are true. Each of its capture
+  folders has all its frames on disk and in its md5 log. Each `film.json`
+  has the settings of this run: the size, the frame rate, the take window,
+  the shot entry with its camera, the scene options, `--quality`,
+  `--ss-format` and the take md5. It films any other shot again from its
+  start.
+- Each shot that a run films starts at frame 0. The run first deletes the
+  old `f_*.jpg` and `f_*.png` frames and the logs of that shot. A shot
+  that `--resume` skips keeps its files.
+- A render that fails, or a frame that does not land on disk, stops the
+  run with an error. Correct the cause, then run again with `--resume`.
 - Two games on one PC film faster. Give each game its own port, user
   folder and `--tag`, give each run a part of `--ids`, and use the same
   `--out`. On an RTX 4070 SUPER with 32 GB of RAM, two games gave 1.9 times
@@ -104,18 +115,24 @@ A shot list is a JSON file with a `shots` array:
 - `res`, `capture` (`view`, `sensor` or `both`), `motion_blur` and `notes`
   are optional. `--fps` and `--res-all` override the frame rate and size of
   every shot, for a preview.
+- `shots` checks the plan before it opens the game. A shot id can have
+  only letters, digits, `_` and `-`, because it becomes a folder name and
+  a part of the game's file name. Each chosen id must be in the list, and
+  each mode must be one of the [cameras](#cameras).
 
 A `camera` block places the camera as it is. There is no search:
 
 - `tripod_uv_h`: the lens in the lot frame (u, v, in m) and its height in
-  m above the game's ground under it.
+  m above the game's ground under it. A `trackside` or `passby` camera
+  block must have it, or a `tripod` in world coordinates.
 - `aim_uv_h`: a lock-off point. The lens stays on it and does not pan.
   Only the pass buffet moves it.
 - `orbit_deg`: the orbit start angle from the car heading, in deg. It
   replaces `--orbit-deg`.
 - Any other camera field, such as `fov_x`, `omega`, `pass_shake`, `dist`,
-  `height`, `radius`, `rate` or `side_m`. The run prints the keys that it
-  does not use.
+  `height`, `radius`, `rate` or `side_m`. A vector field, such as
+  `up_world` or `aim_fixed`, is a JSON list. The run prints the keys that
+  it does not use.
 
 A shot with no `camera` block can have a `search` block. For a `trackside`
 shot, `find_tripod()` searches the lot for a tripod:
@@ -124,14 +141,18 @@ shot, `find_tripod()` searches the lot for a tripod:
   left of the car heading at `anchor_t`) give the area, in 1 m and 5 deg
   steps. `h` (m) is the lens height above the car's ground.
 - The tripod stays inside the lot outline, `clear` m (default 2.5 m) from
-  the take path and 1.5 m from each cone.
+  the line of the take path and 1.5 m from each cone. The search measures
+  the distance to the line between the path samples, not only to the
+  samples.
 - The search runs the operator's pan spring (`omega`, default 4 /s) on the
   take log. It keeps the nose, the tail and the top of the car inside
   85 % of the frame for the whole window, from `check_from` (default
-  `take_t0`).
+  `take_t0`). A `check_from` after the end of the window is an error. A
+  window shorter than one 40 ms search step is checked at `check_from`.
 - `fill` sets the FOV: the car length (2.9 m) is this fraction of the frame
   width at the median distance, or at the distance at `anchor_t` with
-  `"fill_at": "anchor"`. The FOV stays from 6 deg to 75 deg.
+  `"fill_at": "anchor"`. That distance is the one at `anchor_t`, also when
+  `anchor_t` is outside the window. The FOV stays from 6 deg to 75 deg.
 - The cost prefers a distance near `d_pref` (m) and a distance that does
   not change much in the window.
 
@@ -169,10 +190,10 @@ are camera fields, such as `height`, go to the camera.
 | File in `--out` | What it has |
 | --------------- | ----------- |
 | `<id>/f_%05d.jpg` | The frames. With `--ss` and `png8` or `png16` they are `.png`. `--capture both` adds `<id>_sensor/` |
-| `<id>/film.json` | The frame rate, the size, `take_t0` (the take time of frame 0), `take_in`, `take_out` and `in_frame`, the frame of `take_in` |
+| `<id>/film.json` | The mode, the frame rate, the size, `take_t0` (the take time of frame 0), `take_in`, `take_out`, `in_frame` (the frame of `take_in`) and `config`, the settings that `--resume` compares. Each capture folder has one |
 | `<id>.frames.jsonl` | For each frame: the take time, the camera pose and FOV, and the polled car pose |
-| `<id>.md5.jsonl` | With `--ss`: the frame, take time, file name and md5 of each frame. `--resume` reads it |
-| `manifest.json`, `<tag>.manifest.json` | The run summary (md5 check `identical`, cone hits, pose settle counts) and, for each shot, the mode, the camera fields, the search result and the render time. With two runs into one folder, the second file keeps each run's manifest |
+| `<folder>.md5.jsonl` | With `--ss`: the frame, take time, file name and md5 of each frame of one capture folder (`<id>` or `<id>_sensor`). `--resume` reads it |
+| `manifest.json`, `<tag>.manifest.json` | The run summary (md5 check `identical`, cone hits, pose settle counts) and, for each shot, the mode, the camera fields, the search result and the render time. `manifest.json` keeps the shots of the earlier runs into the folder, with the summary of the last run. `<tag>.manifest.json` has one run only |
 | `<tag>.csv` | The take CSV of this run, with the game's bytes |
 
 ## Other commands
@@ -183,8 +204,8 @@ are camera fields, such as `height`, go to the camera.
 | `fovtest` | Measures the FOV that each capture backend really gives. It shoots two frames 4 deg of yaw apart and finds the image shift by phase correlation |
 | `sunprobe` | Renders the asphalt at the start, the three slides and the finish, and the sky toward the sun, for each cloud seed in `--seeds`. `probe.json` gives each spot's brightness in % of a clear sky: about 100 is direct sun, about 50 or less is cloud shadow |
 | `flicker` | Measures the sky flicker of each shot folder: the mean of the top 15 % of each frame, its frame-to-frame change (p95) and the alternation, the mean of \|s[k] - (s[k-1] + s[k+1]) / 2\|. A smooth pan keeps the alternation near 0 |
-| `flicker-test` | Renders one camera pose of a filmed shot again and again. Variants: `still` (no step), `step` (10 ms between renders), `twice` (keep the second of two), or your own Lua with `--lua name=code` |
-| `encode` | One MP4 for each camera folder (libx264, CRF 18), with the post look of `gopro` and `driver`, and a contact sheet. Needs ffmpeg |
+| `flicker-test` | Renders one camera pose of a filmed shot again and again. Variants: `still` (no step), `step` (10 ms between renders), `twice` (keep the second of two), or your own Lua with `--lua name=code`. With `--seq` it renders the pose and FOV of each recorded frame in turn |
+| `encode` | One MP4 for each camera folder (libx264, CRF 18), with the post look of `gopro` and `driver`, and a contact sheet. The mode and frame rate come from the folder's `film.json`, else from `manifest.json`, else from the folder name and `--fps`. Each row of the sheet picks `--cols` frames (1 or more) inside its own shot and labels them at that shot's frame rate. Needs ffmpeg |
 | `downscale` | Downscales `f_*.jpg` frames in linear light with the Lanczos filter of Pillow |
 
 ## Gotchas
@@ -279,8 +300,9 @@ More:
 
 `beamng/tests/test_beamng_cams.py` runs without the game. It covers the
 camera math, the tripod search on a synthetic take, the shot plan and its
-frame times, the render view request, supersampling, the flicker metric and
-a whole `shots` run against a fake game. From `simulation/`:
+frame times, the render view request, supersampling, the flicker metric,
+whole `shots` runs and resumes against a fake game, and `encode` against a
+fake ffmpeg. From `simulation/`:
 
 ```bash
 python -m pytest beamng/tests/test_beamng_cams.py -q

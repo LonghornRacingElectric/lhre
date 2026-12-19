@@ -17,6 +17,8 @@ LOG_HZ = 100
 STATES_RUNNING = ("running", "idle")
 TIME_LIMIT_S = 400.0
 STALL_POLLS = 10
+STOP_POLLS = 20
+STOP_CODE = f"local e = extensions.{EXTENSION_NAME} if e then e.stop() end"
 
 CONE_CHECK = (
     "local g = scenetree.findObject({group}) if not g then return 'no group' end "
@@ -50,6 +52,10 @@ class TakeOptions:
     cones: str = "visual"
     config: str = showcase.CONFIG
     gains: dict = field(default_factory=dict)
+
+
+def limits(opts):
+    return [opts.ay, opts.ax, opts.brake, opts.vmax]
 
 
 def load_gains(gains_file=showcase.GAINS_FILE, overrides=None, settle_s=2.5):
@@ -88,7 +94,7 @@ def start_code(params):
 
 def start_pose(line, start_back_m):
     n = len(line["x"])
-    k = n - int(round(start_back_m / line["ds"]))
+    k = (n - int(round(start_back_m / line["ds"]))) % n
     x0, y0 = line["x"][k], line["y"][k]
     return x0, y0, math.atan2(line["y"][(k + 1) % n] - y0, line["x"][(k + 1) % n] - x0)
 
@@ -139,7 +145,31 @@ def run_to_end(backend, status_path, poll_s=0.5, time_limit_s=TIME_LIMIT_S):
     return status
 
 
+def read_status(backend, status_path):
+    text = backend.fetch(status_path)
+    return json.loads(text) if text.strip() else {}
+
+
+def running(status):
+    return status.get("state", "running") in STATES_RUNNING
+
+
+def stop(backend, status_path, polls=STOP_POLLS, poll_s=0.1):
+    status = read_status(backend, status_path)
+    if not running(status):
+        return status
+    # The driver writes its log only when it ends, so wait for its end state.
+    backend._ge(course_line.vehicle_code(STOP_CODE))
+    for _ in range(polls):
+        backend.advance(poll_s)
+        status = read_status(backend, status_path) or status
+        if not running(status):
+            break
+    return status
+
+
 def finish(backend, params):
+    stop(backend, params["status"])
     backend.advance(0.2)
     stats = json.loads(backend._ge(course_place.stats_code(False)))
     return stats, backend.fetch(params["csv"])
