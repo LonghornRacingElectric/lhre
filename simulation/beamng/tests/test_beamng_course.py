@@ -167,6 +167,34 @@ def test_competition_courses_on_hirochi(world, area, fits):
     assert areas.fit(pts, areas.get_area("hirochi_raceway", area)).fits is fits
 
 
+def real_clearance(area, placement, pts):
+    """The least space in m from the placed points to the outline or a keep-out circle."""
+    world = np.array([placement.apply(x, y) for x, y in pts])
+    edge = areas._edge_distance(area.outline, world[:, 0], world[:, 1])
+    keep = [np.hypot(world[:, 0] - kx, world[:, 1] - ky) - kr for kx, ky, kr in area.keep_out]
+    return float(np.min([edge, *keep]))
+
+
+@pytest.mark.parametrize("half, fits", [(2.7, False), (2.5, True)])
+def test_a_fit_holds_the_clearance_at_the_points_and_not_only_at_their_cells(half, fits):
+    # The search puts (2.7, 2.7) in the cell at (2.5, 2.5). At the best pose a corner point is then 2.9 m from the
+    # edge of the diamond, so the course does not fit at 3 m.
+    diamond = areas.Area("lvl", "diamond", np.array([[10.0, 0.0], [0.0, 10.0], [-10.0, 0.0], [0.0, -10.0]]), (), 0.0)
+    pts = np.array([[sx * half, sy * half] for sx in (-1, 1) for sy in (-1, 1)])
+    p = areas.fit(pts, diamond, clearance=3.0, yaw_deg=0.0)
+    assert p.fits is fits and p.cones_outside == (0 if fits else 1)
+    assert (real_clearance(diamond, p, pts) >= 3.0) is fits
+
+
+def test_a_fit_moves_to_the_next_cell_where_the_points_are_clear():
+    # By cells, the middle-most pose puts the left point 2.96 m from the keep-out.
+    area = areas.Area("lvl", "pole", np.array([[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]]),
+                      ((10.1, 10.0, 0.5),), 0.0)
+    pts = np.array([[-1.35, 0.0], [1.35, 0.0]])
+    p = areas.fit(pts, area, clearance=3.0, yaw_deg=0.0)
+    assert p.fits and real_clearance(area, p, pts) >= 3.0
+
+
 # Placement
 
 
@@ -545,6 +573,29 @@ def test_crossing_backward_or_beside_the_gate_is_not_a_lap():
     assert s.lap_start is None and s.text() == "Cones hit: 0"
 
 
+@pytest.mark.parametrize("start, end, lap", [
+    ((-1.0, 5.0), (1.0, 3.5), False),             # crosses the line at y = 4.25, past the 1 m allowance
+    ((-1.0, 2.0), (1.0, 5.0), True),              # crosses at y = 3.5, inside the allowance, and ends past it
+])
+def test_a_diagonal_move_counts_where_it_crosses_the_line(start, end, lap):
+    gate = score.Gate(0.0, -3.0, 0.0, 3.0, 1.0, 0.0)
+    s = score.Score(gate)
+    s.step(1.0, *start)
+    s.step(1.0, *end)
+    assert (s.lap_start is not None) is lap
+    assert (gate.crossing(*start, *end) == pytest.approx(0.5)) is lap
+
+
+def test_the_extension_checks_the_gate_where_the_car_crosses_the_line():
+    text = LUA.read_text(encoding="utf-8")
+    body = text[text.index("local function checkGate()"):text.index("local function text()")]
+    for rule in ("local f = -lastSide / (side - lastSide)",
+                 "local cx, cy = lastX + f * (p.x - lastX), lastY + f * (p.y - lastY)",
+                 "local along = (cx - gate.ax) * gate.ux + (cy - gate.ay) * gate.uy",
+                 "lastSide, lastX, lastY = side, p.x, p.y"):
+        assert rule in body
+
+
 # Fallback line
 
 
@@ -777,3 +828,145 @@ def test_a_measured_car_ggv_sets_the_speeds_as_it_is(tmp_path, monkeypatch):
     args = cli.parse_args([str(COTA), "--ai-line", "fallback", "--ggv", str(car)])
     measured, _, _ = cli.ai_line(args, load_course(COTA))
     assert np.allclose(measured[:, 2], line.grip_profile(measured[:, :2], line.read_ggv(car)))
+
+
+# Ghost-cone drive: sample rate, AI stop, trace and teleport
+
+
+AI_OFF = "ai.setMode('disabled')"
+AT_ORIGIN = areas.Placement(0.0, 0.0, 0.0, 3.0, True, 0)
+CIRCLE_COURSE = Course("c", "", [Cone("blue", 0.0, 0.0)], Pose(50.0, -3.0, math.pi / 2, REAR_AXLE))
+
+
+def circle_line(r=50.0, n=628, speed=10.0):
+    a = np.linspace(0, 2 * math.pi, n, endpoint=False)
+    return np.column_stack([r * np.cos(a), r * np.sin(a), np.full(n, speed)])
+
+
+def ghost_args(*extra):
+    return cli.parse_args([str(COTA), "--backend", "beamngpy", "--ai-line", "fallback", "--ghost-cones", "--laps", "1",
+                           *extra])
+
+
+class ScriptedGame(FakeBackend):
+    def __init__(self, poses=(), fail=None):
+        super().__init__()
+        self.steps_per_second, self.steps = 100, 0
+        self.poses, self.fail = list(poses), fail or {}
+
+    def advance(self, seconds):
+        # Whole graphics steps, as BeamngpyBackend.advance does.
+        self.steps += max(1, round(seconds * self.steps_per_second))
+
+    def _ge(self, code):
+        for key, err in self.fail.items():
+            if key in code:
+                self.codes.append(code)
+                raise err
+        if code == ghost.pose_code():
+            self.codes.append(code)
+            x, y = self.poses.pop(0)
+            return f"{x:.4f}|{y:.4f}|10.0|0.0|1.0|0.0"
+        return super()._ge(code)
+
+
+@pytest.mark.parametrize("rate", ["0", "-20", "nan", "inf"])
+def test_a_ghost_cone_drive_needs_a_finite_sample_rate_above_0_hz(rate, capsys):
+    with pytest.raises(SystemExit):
+        ghost_args(f"--sample-hz={rate}")
+    assert "--sample-hz needs a finite rate above 0 Hz" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra, whole", [
+    ([], True),                                                # 20 Hz is 5 steps of the default 100 steps/s
+    (["--sample-hz", "60"], False),                            # the game would step 0.02 s, not 1/60 s
+    (["--sample-hz", "200"], False),                           # half a step
+    (["--steps-per-second", "50", "--sample-hz", "20"], False),
+    (["--steps-per-second", "200", "--sample-hz", "40"], True),
+])
+def test_a_ghost_cone_sample_rate_splits_the_steps_per_second_into_whole_steps(extra, whole, capsys):
+    if whole:
+        ghost_args(*extra)
+        return
+    with pytest.raises(SystemExit):
+        ghost_args(*extra)
+    assert "into whole steps" in capsys.readouterr().err
+
+
+def test_a_recorded_drive_at_20_hz_counts_the_time_that_the_game_stepped(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    game = ScriptedGame([(50 * math.cos(a), 50 * math.sin(a)) for a in (0.0, 0.01, 0.02, 0.03)] + [(0.0, 0.0)])
+    out = cli.record_drive(game, ghost_args(), circle_line(), AT_ORIGIN, 0.0, CIRCLE_COURSE)
+    rows = np.loadtxt(out["trace"], delimiter=",", skiprows=1)
+    assert out["lost"] and game.steps == 20 and out["sim_s"] == game.steps / game.steps_per_second
+    assert rows[:, 0] == pytest.approx(np.arange(5) * 0.05)
+
+
+def test_a_trace_row_after_the_full_search_has_the_station_and_offset_that_it_accepted(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    # The second pose is 60 m on along the line, past the 25 m that the search around the last place covers.
+    far = 60.0 / 50.0
+    game = ScriptedGame([(50.0, 0.0), (50 * math.cos(far), 50 * math.sin(far)), (0.0, 0.0)])
+    out = cli.record_drive(game, ghost_args(), circle_line(), AT_ORIGIN, 0.0, CIRCLE_COURSE)
+    rows = np.loadtxt(out["trace"], delimiter=",", skiprows=1)
+    assert out["lost"] and len(rows) == 3
+    assert rows[1, 5] == pytest.approx(60.0, abs=0.5) and abs(rows[1, 6]) < 0.01
+    assert abs(rows[2, 6]) == pytest.approx(50.0, abs=0.1)
+
+
+def test_a_recorded_drive_counts_a_lap_where_the_car_crosses_the_gate_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    # A gate on the circle at (50, 0). The first move crosses its line at x = 57.6 m, beside the gate, and ends
+    # in front of it. The second move crosses the gate itself. With --laps 1, the drive stops after 2 laps.
+    monkeypatch.setattr(cli.ghost, "world_gate", lambda gate: score.Gate(47.0, 0.0, 53.0, 0.0, 0.0, 1.0))
+    poses = [(58.0, -0.2), (52.0, 3.0), (50.0, -1.0), (50.0, 1.0), (0.0, 0.0)]
+    game = ScriptedGame(poses)
+    out = cli.record_drive(game, ghost_args(), circle_line(), AT_ORIGIN, 0.0, CIRCLE_COURSE)
+    assert out["lost"] and not game.poses
+    assert len(np.loadtxt(out["trace"], delimiter=",", skiprows=1)) == 5
+
+
+@pytest.mark.parametrize("ghost_cones", [False, True])
+def test_the_ai_stops_when_the_drive_fails(ghost_cones, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "OUT", tmp_path)
+    poll = ghost.pose_code() if ghost_cones else ".stats(false)"
+    game = ScriptedGame(fail={poll: cli.DriveError("the poll failed")})
+    with pytest.raises(cli.DriveError, match="the poll failed"):
+        if ghost_cones:
+            cli.record_drive(game, ghost_args(), circle_line(), AT_ORIGIN, 0.0, CIRCLE_COURSE)
+        else:
+            cli.drive_line(game, cli.parse_args([str(COTA), "--ai-line", "fallback"]), circle_line(), AT_ORIGIN, 0.0)
+    assert poll in game.codes[-2] and AI_OFF in game.codes[-1]
+
+
+def test_an_ai_that_does_not_stop_keeps_the_drive_error_and_says_so(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "ai_line", lambda args, course: (circle_line(), "circle", 31.4))
+    game = ScriptedGame(fail={".stats(false)": cli.DriveError("the poll failed"),
+                              AI_OFF: cli.DriveError("the stop failed")})
+    code, _ = run([str(COTA), "--backend", "beamngpy", "--ai-line", "fallback", "--cones", "none"],
+                  factory=lambda args: game)
+    err = capsys.readouterr().err
+    assert code == 1 and "the poll failed" in err and "The AI did not stop" in err and "the stop failed" in err
+    assert AI_OFF in game.codes[-1]
+
+
+@pytest.mark.parametrize("reply", ["no ground", "no vehicle"])
+def test_a_teleport_that_the_game_refuses_stops_the_placement(reply, capsys):
+    class NoStart(FakeBackend):
+        def _ge(self, code):
+            if "safeTeleport" in code:
+                self.codes.append(code)
+                return reply
+            return super()._ge(code)
+
+    course = Course("c", "", [Cone("blue", 0.0, 0.0)], Pose(-5.0, 0.0, 0.0, REAR_AXLE))
+    game = NoStart()
+    with pytest.raises(place.DriveError, match=reply):
+        place.place(game, course, AT_ORIGIN, 0.0, cones=False)
+    assert not any(".setGate(" in c for c in game.codes)
+    # Without the teleport the car stays where it is, so the game's answer does not matter.
+    game = NoStart()
+    result = place.place(game, course, AT_ORIGIN, 0.0, cones=False, teleport=False)
+    assert result["teleport"] is None and not any("safeTeleport" in c for c in game.codes)
+    code, _ = run([str(COTA), "--cones", "none"], factory=lambda args: NoStart())
+    assert code == 1 and reply in capsys.readouterr().err

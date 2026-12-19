@@ -1291,6 +1291,8 @@ python -m beamng.course --clear
 An area is an outline of flat paved ground and keep-out circles for the
 props on it. The fit turns the course in 5 degree steps and keeps each
 cone and the car 3 m (`--clearance`) from the outline and the keep-outs.
+The search puts each point in a 0.5 m grid cell, up to 0.35 m from the
+point. A pose fits only when each point itself is clear, not only its cell.
 If the course does not fit, the command stops before it starts the game.
 `--force` places it anyway. Without `--area`, `--at X Y` and `--yaw-deg`
 put the course origin where you say.
@@ -1314,7 +1316,10 @@ like a physics cone. With `--ghost-cones`, visual-only cones still show.
 
 `place.place(..., visual=True, teleport=False)` adds the cones and leaves
 the car where it is, so a paused run can get its cones on the way. It
-still clears the last course and sets the gate.
+still clears the last course and sets the gate. With the teleport,
+`place.place` raises `DriveError` when the game does not put the car at
+the start, for example when it answers `no ground` or `no vehicle`. The
+command then stops with the game's answer and exit code 1.
 
 Checks on BeamNG.tech, 2026-12-12, with no rendering (`-headless -gfx
 null`), and the morning COTA course (`--orange --sessions d93`) as
@@ -1466,6 +1471,9 @@ at the top left of the screen:
 - A lap runs from one forward crossing of the start gate to the next. The
   gate lies between the big orange cones, or at the car's nose when the
   course has none. The times are simulated time.
+- A crossing counts where the car crosses the line between two samples,
+  not where the car is after it. That point must be between the gate
+  cones or less than 1 m past one of them.
 - `python -m beamng.course --reset` puts every cone back and sets the hits
   and the times to 0. In the game console, `extensions.lhr__orion_course.reset()`
   does the same.
@@ -1562,7 +1570,8 @@ It cuts the events from 1.8 to 0.3 for each run, and from 1 in 11 cone
 hits to 1 in 120. It does not stop them. In the 3 events that are left,
 the lower ball joint node of a front wheel went first.
 `tests/test_beamng_mesh.py` checks the node mass, the beam rate and the
-stability rules.
+stability rules. The weight that the vehicle selector shows
+(`info_<config>.json`) is the same scaled mass.
 
 This fix is a trade-off. The FSAE cones weigh 0.45 kg (small) and 1.05 kg
 (large), so the game's cones are now 3 times heavier than real cones. We
@@ -1606,7 +1615,9 @@ line's own lap time and the game's lap times and hits. Before the AI
 starts, the command puts the cones back, waits 2 s for them to settle and
 takes their rest poses. So the game scores a cone that the car hits at the
 start. `--ai-line` needs a course file, so it does not go with `--clear` or
-`--reset`.
+`--reset`. The command disables the AI at the end of the drive, also when
+the drive stops on an error. If the AI does not stop, the command reports
+the drive's error and says that the AI may still drive the car.
 
 `--ghost-cones` puts no cones in the game. The command records the car's
 pose and scores the drive from it in `course/ghost.py`:
@@ -1622,9 +1633,20 @@ pose and scores the drive from it in `course/ghost.py`:
 A test with `--ghost-cones` does not depend on how the game's cones and
 car collide. It needs `--backend beamngpy`, because it steps the game
 from Python. The game's AI is sampled 20 times each simulated second
-(`--sample-hz`). The poses between two samples are interpolated every
-0.1 m, so a fast car does not jump over a cone. A drive stops when the car
-is 10 m from the line, and the output then says `"lost": true`.
+(`--sample-hz`). The game steps in whole graphics steps, so the rate must
+split `--steps-per-second` into whole steps. At the default 100 steps per
+second, 20 Hz is 5 steps, but 60 Hz does not fit. The command refuses
+such a rate, and a rate of 0 Hz or less, before it starts the game. The
+poses between two samples are interpolated every 0.1 m, so a fast car
+does not jump over a cone. A drive stops when the car is 10 m from the
+line, and the output then says `"lost": true`.
+
+The command writes the samples to
+`out/beamng/course/<course>/drive_<line>.csv`. Each row has the pose, and
+the station and signed offset on the line (left is positive). The search
+for the station covers 5 m back to 25 m ahead of the last station. When
+the car is more than 10 m from the line there, the command searches the
+whole line, and the row gets that result.
 
 ```bash
 python -m beamng.course ../autonomy/ros2/src/lhr_gazebo/worlds/amz_fsg.sdf \
@@ -1642,6 +1664,11 @@ to 2.9 g in a straight line, so a car that brakes at 1.2 g needs
 `--grip-braking` of about 0.5. `--ggv` takes a GGV CSV in BobSim's
 columns instead, for example one measured on the BeamNG car, and then the
 factors default to 1.
+
+The speed in a corner is the highest speed up to which the GGV's lateral
+limit holds the corner at every speed. A lateral limit that dips can hold
+a corner again at a higher speed, but the car must pass the lower speeds
+first. So the profile does not use that higher speed.
 
 The tire rig puts the base config's Fy peak within 3 % of PAC2002 on
 `ASPHALT` (see [Fit results](#fit-results)), and the paddock and the drag

@@ -38,6 +38,16 @@ class Gate:
         along = ((x - self.ax) * (self.bx - self.ax) + (y - self.ay) * (self.by - self.ay)) / length
         return -1.0 <= along <= length + 1.0
 
+    def crossing(self, x0, y0, x1, y1):
+        """The fraction of the move from (x0, y0) to (x1, y1) at which it crosses the line forward between the
+        ends of the gate, or None. The end of the move can be beside the gate after a diagonal crossing, so within()
+        takes the point on the line."""
+        s0, s1 = self.side(x0, y0), self.side(x1, y1)
+        if not s0 < 0 <= s1:
+            return None
+        f = -s0 / (s1 - s0)
+        return f if self.within(x0 + f * (x1 - x0), y0 + f * (y1 - y0)) else None
+
 
 @dataclass
 class Score:
@@ -48,17 +58,16 @@ class Score:
     laps: list = field(default_factory=list)
     lap_start: float = None
     lap_hits: int = 0
-    last_side: float = None
+    last: tuple = None
 
     def step(self, dt, x, y, new_hits=0):
         self.clock += dt
         self.hits += new_hits
-        side = self.gate.side(x, y)
-        if self.last_side is not None and self.last_side < 0 <= side and self.gate.within(x, y):
+        if self.last is not None and self.gate.crossing(*self.last, x, y) is not None:
             if self.lap_start is not None:
                 self.laps.append({"t": self.clock - self.lap_start, "hits": self.hits - self.lap_hits})
             self.lap_start, self.lap_hits = self.clock, self.hits
-        self.last_side = side
+        self.last = (x, y)
 
     def text(self):
         parts = [f"Cones hit: {self.hits}"]
