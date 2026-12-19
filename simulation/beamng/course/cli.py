@@ -101,6 +101,8 @@ def parse_args(argv):
     args.config = args.config or ("quick" if args.ai_line else "base")
     if args.course is None and not (args.clear or args.reset):
         p.error("give a course file, or --clear or --reset")
+    if args.ai_line and (args.clear or args.reset):
+        p.error("--ai-line needs a course file. --clear and --reset stop after the cones and drive no line")
     if args.dry_run and args.course is None:
         p.error("--dry-run needs a course file")
     return args
@@ -182,8 +184,10 @@ def drive_line(backend, args, line, placement, z, sleep=time.sleep):
     """Lets the AI drive the line and waits for the laps. Returns the lap times and the hits from the extension."""
     points = course_line.world_line(line, placement)
     backend._ge(course_place.reset_code())
-    backend._ge(course_line.vehicle_code(course_line.ai_code(points, z, laps=args.laps)))
     wait = getattr(backend, "advance", None) or sleep
+    wait(SETTLE_S)
+    backend._ge(course_place.settle_code())
+    backend._ge(course_line.vehicle_code(course_line.ai_code(points, z, laps=args.laps)))
     limit_s = args.laps * max(60.0, 3 * course_line.lap_time(line)) + 30.0
     waited, stats = 0.0, {}
     while waited < limit_s:
@@ -212,7 +216,10 @@ def record_drive(backend, args, line, placement, z, course):
     samples, trace, crossings, last_side, t, hint, lost = [], [], 0, None, 0.0, None, False
     t0 = time.monotonic()
     while t < limit_s and crossings <= args.laps:
-        pose = ghost.parse_pose(backend._ge(ghost.pose_code()))
+        reply = backend._ge(ghost.pose_code())
+        if reply == "no vehicle":
+            raise DriveError("The player vehicle is gone, so the drive cannot be recorded.")
+        pose = ghost.parse_pose(reply)
         samples.append((t, *pose))
         side = gate.side(pose[0], pose[1])
         if last_side is not None and last_side < 0 <= side and gate.within(pose[0], pose[1]):
