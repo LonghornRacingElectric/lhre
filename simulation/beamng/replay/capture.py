@@ -883,6 +883,11 @@ def main(argv=None, stdout=None):
     meta = json.loads((args.windows / "windows.json").read_text(encoding="utf-8"))
     reference = game.read_columns(args.windows / "reference.csv")
     windows = [w for w in meta["windows"] if not args.window or w["name"] in args.window]
+    unknown = sorted(set(args.window) - {w["name"] for w in meta["windows"]})
+    if unknown or not windows:
+        sys.stderr.write(f"python -m beamng.replay.capture: {args.windows / 'windows.json'} has no window "
+                         f"{', '.join(unknown) or 'at all'}\n")
+        return 1
     args.runs.mkdir(parents=True, exist_ok=True)
     # The viewer draws the same cones with --course.
     (args.runs / f"{course.name}.cones.yaml").write_text(cones_yaml(course, georef), encoding="utf-8", newline="\n")

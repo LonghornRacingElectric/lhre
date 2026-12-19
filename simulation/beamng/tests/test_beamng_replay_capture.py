@@ -267,13 +267,32 @@ def test_main_turns_a_capture_failure_into_one_error_line(error, tmp_path, monke
 
     windows = tmp_path / "windows"
     windows.mkdir()
-    (windows / "windows.json").write_text(json.dumps({"windows": [], "constants": {}}), encoding="utf-8")
+    (windows / "windows.json").write_text(json.dumps({"windows": [{"name": "w1"}], "constants": {}}),
+                                          encoding="utf-8")
     (windows / "reference.csv").write_text("t_s,speed_mps\n0.0,1.0\n", encoding="utf-8")
     monkeypatch.setattr(BeamngpyBackend, "open", staticmethod(lambda **kw: Game()))
     code = capture.main(["--viewer", str(tmp_path / "viewer"), "--windows", str(windows), "--runs",
                          str(tmp_path / "runs"), "--frames", str(tmp_path / "frames")])
     assert code == 1 and Game.closed
     assert capsys.readouterr().err == f"python -m beamng.replay.capture: {error}\n"
+
+
+@pytest.mark.parametrize("names, listed, message", [(["w9"], [{"name": "w1"}], "has no window w9"),
+                                                   ([], [], "has no window at all")])
+def test_main_stops_when_no_window_matches(names, listed, message, tmp_path, monkeypatch, capsys):
+    from beamng.drive.backend import BeamngpyBackend
+
+    windows = tmp_path / "windows"
+    windows.mkdir()
+    (windows / "windows.json").write_text(json.dumps({"windows": listed, "constants": {}}), encoding="utf-8")
+    (windows / "reference.csv").write_text("t_s,speed_mps\n0.0,1.0\n", encoding="utf-8")
+    monkeypatch.setattr(BeamngpyBackend, "open", staticmethod(lambda **kw: pytest.fail("no game for no window")))
+    argv = ["--viewer", str(tmp_path / "viewer"), "--windows", str(windows), "--runs", str(tmp_path / "runs"),
+            "--frames", str(tmp_path / "frames")]
+    for name in names:
+        argv += ["--window", name]
+    assert capture.main(argv) == 1
+    assert message in capsys.readouterr().err
 
 
 def test_cold_capturer_places_the_course_just_before_the_window_and_films_from_there(tmp_path, monkeypatch):

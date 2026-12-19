@@ -1396,7 +1396,7 @@ cones also need their shapes in the mod: run
 `python -m beamng.mesh cones --out <mod folder>`. Before it films a window,
 the tool deletes the frames that an earlier run of that window left in
 `--frames`. A camera, ffmpeg or game error stops it with one error line and
-exit code 1. The viewer data must
+exit code 1. So does a `--window` name that `windows.json` does not have. The viewer data must
 exist before the capture. The tool reads the GPS antenna position from
 the prepare folder (see [Sensor positions](#sensor-positions)). The
 captures before 2026-12-12 at 20:00 put the ref node on the GPS path.
