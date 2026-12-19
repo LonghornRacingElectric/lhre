@@ -258,6 +258,10 @@ remote downloader off with the rest of BuildBuddy. It is set on `build`
 (so `test`, `run` and `coverage` too) and not on `common`, because Bazel
 refuses the downloader on a command without a gRPC cache, and
 `--remote_cache` is a `build` flag. `query` and `mod` fetch directly.
+For the same reason, put `build --config=local` in a `.bazelrc.user`, not
+`common --config=local`. `local` has no `common` lines, so with `common`,
+`bazel query` and `bazel shutdown` fail with "Config value 'local' is not
+defined".
 
 ### Build latency
 

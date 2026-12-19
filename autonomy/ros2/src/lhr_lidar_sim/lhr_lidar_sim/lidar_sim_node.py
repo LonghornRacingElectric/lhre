@@ -82,7 +82,7 @@ class LidarSimNode(Node):
     def __init__(self):
         super().__init__('lidar_sim')
 
-        # The mount pose comes from vehicle.yaml, like every other
+        # The mount pose comes from autonomy.yml, like every other
         # vehicle number: the 11/8 study's design until the bracket is
         # measured.
         vehicle = load_vehicle()
@@ -90,12 +90,12 @@ class LidarSimNode(Node):
         mount_x, mount_y, mount_z = vehicle.lidar_position_m
         mount_roll, mount_pitch, mount_yaw = vehicle.lidar_rpy_rad
 
-        # Defaults come from vehicle.yaml so that file stays the source
+        # Defaults come from autonomy.yml so that file stays the source
         # of truth, but all six are parameters and all six are settable
         # while the node runs. The study is someone
         # dragging a slider and watching the cloud change, and a mount
         # pose that needs a rebuild per guess is why it has not happened.
-        # The measured answer gets written back to vehicle.yaml, not
+        # The measured answer gets written back to autonomy.yml, not
         # left in a launch argument.
         self.declare_parameter('mount_x_m', mount_x)
         self.declare_parameter('mount_y_m', mount_y)

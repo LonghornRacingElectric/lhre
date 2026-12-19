@@ -46,7 +46,7 @@ Foxglove draws from `/lhr/vehicle/joint_states`
 ([body pose](../lhr_sim_fmu/README.md#body-pose-for-the-sensors)).
 `fmu_pose` sends that pose through `set_pose`, so the cameras and Gazebo's
 LiDAR roll, pitch and heave with the body, and the Mid-360 caster casts from
-it too. The mounts in `vehicle.yaml` are given in `base_link` at design ride
+it too. The mounts in `autonomy.yml` are given in `base_link` at design ride
 height, which makes them the mounts in the body frame as well. The sensors'
 TF stays at those design mounts: as on the car, nothing tells the detector
 or fusion how the body has moved, so ground removal and projection see the
@@ -147,7 +147,7 @@ and fires the spring-brake EBS when the safety loop would open: on
 ([brakes](../lhr_sim_fmu/README.md#brakes),
 [#199](https://github.com/LonghornRacingElectric/lhre/issues/199)). The Gazebo plant has
 neither. `joint_cmd_adapter` brings its wheels down no faster than the
-spring brake's `ebs_decel_mps2` (6 m/s² in `vehicle.yaml`) whatever stopped
+spring brake's `ebs_decel_mps2` (6 m/s² in `autonomy.yml`) whatever stopped
 the car, so its stops, including the service stop after the finish, stay
 optimistic. Use `plant:=fmu` for any stop distance that has to mean
 something; the Sim v2 gate and fault matrix do.
@@ -278,6 +278,10 @@ LiDAR perception, and name no plant, so they run the Gazebo plant.
 Combined-source launch tests check both truth/EKF modes, the caster's clean
 plant pose, single cloud ownership, classified planner input and side fallback.
 
+With `estimator:=ekf`, both perception modes use the C++ EKF by default.
+Set `ekf_impl:=python` to select the Python EKF. See
+[the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+
 ## LiDAR coordinates
 
 The LiDAR sits where vehicle YAML puts it: the 11/8 study's design mount,
@@ -361,7 +365,7 @@ startup-readiness gating; the remaining local delivery cause is not established.
 
 The GPU LiDAR applies independent, zero-mean Gaussian noise along each beam
 before publishing the point cloud. Its standard deviation comes from
-`sensors.lidar.range_noise_std_m` in `lhr_vehicle/config/vehicle.yaml`:
+`sensors.lidar.range_noise_std_m` in `vehicle/autonomy.yml`:
 `0.02` m (2 cm) by default. This rounds the upper end of the 10/4 acceptance
 test's 0.9-1.9 cm floor-patch residuals and matches the existing
 [Mid-360 simulator](../lhr_lidar_sim/README.md)'s range-noise setting.
@@ -582,7 +586,7 @@ ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar lidar_source:=mid
 ```
 
 These arguments are for mount studies. The as-built mount goes in
-`vehicle.yaml` once the bracket exists. The caster models the car's own body
+`autonomy.yml` once the bracket exists. The caster models the car's own body
 with a per-beam mask cast from the CAD parts at startup
 ([self-occlusion](../lhr_lidar_sim/README.md#self-occlusion)), and a moved
 mount gets its own mask.
@@ -643,7 +647,7 @@ mission and pairing width.
 the cones trackgen publishes for its style and seed, so regenerate after
 changing a generator. The acceleration course is a fixed rules layout with
 4.9 m clear between cone bases, staged with the nose 0.30 m behind the
-start line. The nose is the front of `vehicle.yaml`'s
+start line. The nose is the front of `autonomy.yml`'s
 [body box](../lhr_vehicle/README.md#body-box), so regenerate the
 acceleration and skidpad worlds after the box changes. `track_style:=acceleration` always runs the acceleration
 mission, whatever `mission:=` says, and `mission:=acceleration` on another
@@ -656,6 +660,9 @@ brakes the car in the exit lane once the nose crosses the finish:
 ```
 
 ## Skidpad
+
+The [C++ skidpad planner](../lhr_skidpad_planner/README.md) is the default.
+Select the Python planner with `skidpad_planner_impl:=python`.
 
 `worlds/skidpad_seed1.sdf` is the [rules skidpad](../lhr_trackgen/README.md#skidpad),
 generated with `generate_world.py --style skidpad`, with the car staged on
@@ -822,7 +829,7 @@ python3 src/lhr_gazebo/scripts/generate_vehicle_model.py --check
 ```
 
 Commit all four generated SDFs. The generator and freshness tests check every
-variant against `vehicle.yaml` and the templates.
+variant against `autonomy.yml` and the templates.
 
 The camera-only link has no collision and uses 0.001 kg mass / 0.000001 kg m2
 diagonal inertia for simulation bookkeeping. The mount is the
@@ -850,7 +857,7 @@ The launch prepends a temporary model resource directory that maps the existing
 that directory on shutdown. Worlds, including custom `world:=...` files, keep
 their existing vehicle URI; the installed default model is never modified.
 Camera geometry and optics are model configuration, not ROS node parameters:
-edit `lhr_vehicle/config/vehicle.yaml`, regenerate, rebuild, and relaunch.
+edit `vehicle/autonomy.yml`, regenerate, rebuild, and relaunch.
 
 | ROS topic | Type |
 | --- | --- |
@@ -1207,7 +1214,7 @@ its normal configured width; procedural width/spacing knobs do not move cones.
 
 Gazebo's physics IMU supplies the EKF; `inertial_sim` still publishes wheel
 speeds with `publish_imu:=false`. Native gyro/accelerometer white noise and
-startup bias now come from `sensors.imu` in vehicle.yaml. See the
+startup bias now come from `sensors.imu` in autonomy.yml. See the
 [component specifications and assumptions](../lhr_vehicle/README.md#native-gazebo-imu).
 The estimator, wheel-speed source, sensor cadence, actuator model and gate
 thresholds retain their existing behavior.

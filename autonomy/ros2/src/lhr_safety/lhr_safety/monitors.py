@@ -85,7 +85,7 @@ class SafetyConfig:
     # STEER_TRACKING compares the measured steering angle (the steering
     # encoder; Gazebo's steering joints in sim) with the command, once the
     # actuator has had time to get there at max_steer_rate_rad_s (#208).
-    # The node fills the rate and the lock in from vehicle.yaml. The
+    # The node fills the rate and the lock in from autonomy.yml. The
     # actuator clamps a command past the lock, so the reference does too: a
     # saturated actuator is not a stuck one.
     max_steer_rate_rad_s: float = math.inf

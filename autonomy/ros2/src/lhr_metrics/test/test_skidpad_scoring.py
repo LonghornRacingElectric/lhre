@@ -14,7 +14,7 @@ import rclpy
 from std_msgs.msg import String
 
 # Staged where the world stages Orion: the foremost point, the body box's
-# nose or the front tyres (generate_world.py), from vehicle.yaml.
+# nose or the front tyres (generate_world.py), from autonomy.yml.
 _VEHICLE = load_vehicle()
 NOSE = max(_VEHICLE.body_front_x_m, _VEHICLE.wheelbase_m + _VEHICLE.wheel_radius_m)
 

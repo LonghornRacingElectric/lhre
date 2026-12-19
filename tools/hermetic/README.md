@@ -33,3 +33,11 @@ Gotchas:
   Docker suites are tagged `local` + `manual` and run in their own CI job.
 - **`--spawn_strategy=local` (or `standalone`) turns the sandbox off,** and
   the canary will fail. That's it doing its job.
+- **Ubuntu 23.10 and later block the Linux sandbox by default.** AppArmor
+  stops unprivileged user namespaces, so Bazel falls back to
+  `processwrapper-sandbox`, which keeps the network, and the canary fails.
+  GitHub's Ubuntu runners do this. CI runs with a BuildBuddy key run tests
+  remotely and do not see it. A run with no key (fork and Dependabot PRs)
+  runs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`
+  first. Run the same command on your own Ubuntu machine if the canary
+  fails there.

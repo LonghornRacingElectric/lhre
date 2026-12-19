@@ -59,7 +59,7 @@ the `db` container's `localhost:5432`):
 ```bash
 cd apps/telemetry/stack
 ./server_devtool.sh enable logsync
-curl localhost:8090/health
+curl localhost:8095/health
 ```
 
 The viewer proxies it at `/log-sync`. See `stack/logsync/README.md` for deploy
@@ -127,5 +127,6 @@ and integration targets run on Linux and macOS and are intentionally
 incompatible with native Windows.
 
 Docker-backed targets are manual/local and are exercised by the
-`Telemetry` job in `ci.yml`. The Bazel jobs stay
+`Telemetry`, `Telemetry stack tests` and
+`Telemetry stack tests (routing and recovery)` jobs in `ci.yml`. The Bazel jobs stay
 service-free.

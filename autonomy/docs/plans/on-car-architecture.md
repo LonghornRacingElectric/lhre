@@ -156,7 +156,7 @@ line valve, so the spring-preloaded pedal applies the front brakes.
   state of charge (the working answer is not to run near full charge).
   Numbers live in Autonomous Orion Requirements in the Notion wiki.
 - Steering command semantics: column angle versus road-wheel angle, and the
-  measured rack ratio. `vehicle.yaml` is the home for the numbers. The
+  measured rack ratio. `autonomy.yml` is the home for the numbers. The
   reduction ratio reopened 9/27: the vehicle model shows about 19 N·m at the
   column against about 17 N·m peak at 2.5:1, so DYN is re-speccing it before
   the Kraken is ordered.

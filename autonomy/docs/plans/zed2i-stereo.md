@@ -59,7 +59,7 @@ approximates the wide lens rather than claiming its advertised 70-degree
 vertical FOV. Replace the approximation with measured rectified intrinsics
 when the physical unit's calibration is available.
 
-Store the camera configuration in `lhr_vehicle/config/vehicle.yaml`, alongside
+Store the camera configuration in `vehicle/autonomy.yml`, alongside
 the existing sensor mounts. Extend `load_vehicle()` to expose the stereo
 geometry and validate finite positive baseline, dimensions/rate, valid FOV,
 and finite mount pose. The generator and ROS transforms must consume that

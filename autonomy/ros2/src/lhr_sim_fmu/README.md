@@ -371,7 +371,7 @@ stamped with the step's odometry time.
 
 The FMU evaluates the IMU at the chassis link origin, where the Gazebo model
 also puts it: half the wheelbase forward of the rear axle and `chassis_z_m`
-up (0.7747 m, 0.35 m from `vehicle.yaml`). A reading there carries the
+up (0.7747 m from `vehicle.yml`, 0.35 m from `autonomy.yml`). A reading there carries the
 centripetal and angular-acceleration terms of that 0.775 m lever arm, so it
 is not a `base_link` reading, and the message says `imu`. The node puts
 `base_link -> imu` on `/tf_static` at that offset with no rotation, the design
@@ -384,7 +384,7 @@ forward, y left, z up) and include gravity, so a car at rest reads +9.81 m/s²
 on z. The IMU message marks orientation unavailable. The wheel rates come
 directly from the hubs, slip included; a forward-rolling wheel is positive.
 
-`imu_noise:=true` uses the gyro and accelerometer settings in `vehicle.yaml`.
+`imu_noise:=true` uses the gyro and accelerometer settings in `autonomy.yml`.
 The FMU draws a fixed bias for each axis at startup and independent white noise on each sample.
 The noise bandwidth is the smaller of the configured bandwidth and half the FMU sample rate.
 At the default 20 ms step, that limits the bandwidth to 25 Hz.
@@ -463,10 +463,10 @@ The node also publishes `/lhr/sim/body_pose` (`nav_msgs/Odometry`, `map` to
 `body`, pose only, twist unset) at every accepted step and the initial
 state, stamped like odometry. It is the planar truth pose carried by the
 body: roll and pitch turn it about the rear-axle reference point, at
-`vehicle.yaml`'s wheel radius above the rear axle, and heave lifts it, with
+`vehicle.yml`'s wheel radius above the rear axle, and heave lifts it, with
 the `body_roll`, `body_pitch` and `body_heave` values above
 (`body_pose.py`, which has no ROS). At rest it coincides with `base_link`, so
-a sensor mount from `vehicle.yaml` is also its mount on the body. Gazebo's
+a sensor mount from `autonomy.yml` is also its mount on the body. Gazebo's
 sensor rig and the Mid-360 caster ride it
 ([the sensor rig](../lhr_gazebo/README.md#the-sensor-rig)). Odometry, TF and
 the estimator stay planar. Like the joints it is a topic, not TF.
@@ -561,9 +561,9 @@ measured where that time goes and what makes it faster:
   the rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
   runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
-  is BobLib `f3d2ccb`, which has the edits (BobLib #89). Run `make fmu` again
+  is BobLib `4f627f8`, which has the edits (BobLib #89). Run `make fmu` again
   to get them. See the study for the measured speedups and their accuracy
-  cost. The study measured them on BobLib `2935955`. BobLib `f3d2ccb` also
+  cost. The study measured them on BobLib `2935955`. BobLib `4f627f8` also
   has #71, so measure again on this model before you rely on the ratios.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team

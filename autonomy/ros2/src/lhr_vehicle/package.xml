@@ -3,7 +3,7 @@
 <package format="3">
   <name>lhr_vehicle</name>
   <version>0.0.0</version>
-  <description>Orion's physical parameters (vehicle.yaml), their Python and C++ loaders, a marker view of them, and the moving CAD parts for Foxglove.</description>
+  <description>Orion's physical parameters (vehicle/vehicle.yml and vehicle/autonomy.yml), their Python and C++ loaders, a marker view of them, and the moving CAD parts for Foxglove.</description>
   <maintainer email="gray@todo.todo">gray</maintainer>
   <license>MIT</license>
 

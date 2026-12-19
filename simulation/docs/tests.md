@@ -20,8 +20,8 @@ The BobSim test takes about 6 s of `make unit`.
   container; see the [FMU guide](fmu.md).
 
 - `test_bobsim_layout.py`: lhre code and docs use the BobSim names at the
-  pin. Every import resolves. `make records` writes only into the BobLib of
-  BobSim.
+  pin. Every import resolves. Our car stages into a copy of the pinned
+  BobLib and leaves the pin clean.
 - `test_ci_contract.py`: the `make` targets and the CI jobs keep the
   shape on this page. `make init` and `make bump-bobsim` keep LF and long
   paths in the nested submodules.
@@ -31,12 +31,24 @@ The BobSim test takes about 6 s of `make unit`.
 - `test_new_study.py`: `make new-study` copies the template, and the
   template `run.py` writes `summary.json` and `readme.json` that fill its
   README. The target refuses a bad name and a name that exists.
-- `test_car_wrapper.py`: `make car` on a small fake BobSim git repo. The
-  target sees our vehicle. `bobsim/` is restored after a pass, a failed
-  target, failed records and an interrupt. A target that leaves `bobsim/`
-  changed fails. An executable older than the records fails. No `.tir`
-  file reaches the outputs. A candidate `VEHICLE` runs to its own folder.
-  A candidate that fails the check stops before the target. It runs no
+- `test_car_wrapper.py`: `make car` on a small fake BobSim git repo that,
+  like BobSim, reads `BOBSIM_VEHICLE` and writes only under `BOBSIM_OUT`.
+  The target sees our vehicle and `bobsim/` stays untouched. A failed
+  target and an interrupt still write a failed `identity.json`, also when
+  the interrupt comes while the run folder is cleared or after the target
+  stopped, a second signal comes, or the outputs cannot be copied. A SIGTERM sent to `car.py` alone,
+  or a signal that comes as the target starts or during `Popen`, stops
+  the target before that. A signal while `identity.json` is written or
+  the run folder is opened still marks the run as interrupted. The run
+  folder, `out/` and `out/car/` open to the host, also when
+  `identity.json` cannot be written. A target that leaves `bobsim/`
+  changed, or leaves result files in it, fails. Result files from an
+  earlier run stop `make car` before it writes anything. The build cache survives a rerun
+  with the same image id. A new or unknown image id, or a run that did
+  not finish, deletes it. Old
+  results do not survive. No `.tir` file reaches the outputs. A candidate
+  `VEHICLE` runs to its own folder. A candidate that fails the check stops
+  before the target. `make bobsim` keeps BobSim's own car. It runs no
   Modelica.
 - `test_four_post_acceptance.py`: the FourPost acceptance on small
   synthetic metrics files and run manifests. The metrics files use the
@@ -71,8 +83,8 @@ pip download --no-deps --only-binary=:all: --platform any --python-version 3.11 
 make unit COVERAGE=1   # writes out/coverage.md
 ```
 
-`car_identity.py` is left out: `test_car_wrapper.py` runs it from a copy,
-which coverage can't tie back to the file.
+`car.py` and `car_identity.py` are left out: `test_car_wrapper.py` runs
+them from a copy, which coverage can't tie back to the files.
 
 ## Add a test
 
@@ -114,19 +126,23 @@ The `Simulation fast checks` job runs when a change touches
    Only then does CI download from the OpenModelica servers, so an
    OpenModelica outage blocks only a run that changes the image.
 2. Check that BobSim loads the vehicle: `make smoke`.
-3. On a pull request and in the merge queue, check that a changed bundle
-   member has a new `bundle_id`. On a pull request, the step fetches the
-   base branch, then runs `make check-vehicle BASE=origin/<base branch>`.
-   In the merge queue, it fetches the merge group's parent commit
-   (`merge_group.base_sha`) and compares with that. The parent commit has
-   every PR merged since the PR's own run, so a `bundle_id` that one of
-   them took fails in the queue, not on `main`.
+3. On a pull request, in the merge queue and on a push to `main`, check
+   that a changed bundle member has a new `bundle_id`. On a pull request,
+   the step fetches the base branch, then runs
+   `make check-vehicle BASE=origin/<base branch>`. In the merge queue, it
+   fetches the merge group's parent commit (`merge_group.base_sha`) and
+   compares with that. The parent commit has every PR merged since the
+   PR's own run, so a `bundle_id` that one of them took fails in the
+   queue, not on `main`. On a push to `main`, it compares with the commit
+   before the push (`github.event.before`). An admin merge skips the
+   queue, so this catches its `bundle_id` clash. Other branches can lose
+   that commit to a force-push, so their pushes skip the check.
 4. Run the unit and contract tests: `make unit`.
 
 The job runs no Modelica target and no study. `test_ci_contract.py` fails
 if the job runs a `make` target other than `build`, `smoke`, `unit` or
-`check-vehicle`. It also fails if pull requests or the merge queue do not
-run the step 3 check.
+`check-vehicle`. It also fails if pull requests, the merge queue or pushes
+to `main` do not run the step 3 check.
 
 ### four-post
 

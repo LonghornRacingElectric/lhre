@@ -5,7 +5,7 @@ The car brakes with rear regen in normal driving and with a spring-preloaded
 pedal behind a front line valve in an emergency. The FMU's only brake input
 is a friction pedal that scales one combined torque, split between the axles
 by the compiled bias. Both brakes are therefore torques on that pedal, sized
-from the FMU's own vehicle file so the car decelerates at vehicle.yaml's
+from the FMU's own vehicle file so the car decelerates at autonomy.yml's
 requirement numbers. The axle split is the approximation; see the README.
 """
 

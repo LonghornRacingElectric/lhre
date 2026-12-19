@@ -6,8 +6,8 @@ from lhr_sim_fmu.body_pose import body_in_base, body_motion, body_pose
 from lhr_vehicle.articulation import JOINTS, quat_rotate
 import pytest
 
-PIVOT = .2045  # vehicle.yaml wheel radius: the rear-axle reference height
-LIDAR = (.609, 0., 1.06)  # vehicle.yaml's Mid-360 mount, in base_link
+PIVOT = .2045  # vehicle.yml wheel radius: the rear-axle reference height
+LIDAR = (.609, 0., 1.06)  # autonomy.yml's Mid-360 mount, in base_link
 PITCH = math.radians(1.46)  # the 12/7 probe's braking pitch (#458)
 
 
