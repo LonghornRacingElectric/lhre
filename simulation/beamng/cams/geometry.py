@@ -3,6 +3,7 @@ import math
 import numpy as np
 
 Z = np.array([0.0, 0.0, 1.0])
+X = np.array([1.0, 0.0, 0.0])
 
 
 def unit(v):
@@ -28,7 +29,8 @@ def dir_from(yaw, pitch):
 
 
 def camera_axes(d):
-    right = unit(np.cross(d, Z))
+    right = np.cross(d, Z)
+    right = unit(right) if np.linalg.norm(right) > 1e-9 else X
     return right, np.cross(right, d)
 
 

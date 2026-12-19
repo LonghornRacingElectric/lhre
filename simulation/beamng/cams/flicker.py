@@ -54,7 +54,7 @@ def read_frames(film, shot):
     return {r["i"]: r for r in (json.loads(x) for x in lines)}
 
 
-def flicker_test(backend, args, say=print):
+def flicker_test(backend, args, say=print, setup=setup_take):
     recs = read_frames(args.film, args.shot)
     rec = recs[args.frame]
     W, H = (int(x) for x in args.res.split("x"))
@@ -63,7 +63,7 @@ def flicker_test(backend, args, say=print):
     pool = ThreadPoolExecutor(2)
     res = {}
     try:
-        setup_take(backend, "flicker", args.gains_file, args.settle_s)
+        setup(backend, "flicker", args.gains_file, args.settle_s)
         say("sun", backend._ge(sun_code(args.sun_az, args.sun_el)))
         say("clouds", backend._ge(cloud_code(args.cloud_seed)))
         say("freeze", backend._ge(FREEZE_CODE))
@@ -77,7 +77,7 @@ def flicker_test(backend, args, say=print):
         def shoot(name, i):
             p = out / name
             r = recs[args.frame + i] if args.seq else rec
-            cap.shoot(*(np.array(v) for v in r["cam"]), p, pool, 95).result()
+            cap.shoot(*(np.array(v) for v in r["cam"]), p, pool, 95, r["fov_x"]).result()
             return round(sky_mean(p), 1)
 
         lua = dict(x.split("=", 1) for x in args.lua)

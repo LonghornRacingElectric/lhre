@@ -25,6 +25,14 @@ def nearest(points, c):
     return float(np.min(np.hypot(*(points - c).T))) if len(points) else math.inf
 
 
+def path_dist(path, c):
+    if len(path) < 2:
+        return nearest(path, c)
+    a, ab = path[:-1], np.diff(path, axis=0)
+    s = np.clip(np.einsum("ij,ij->i", c - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12), 0.0, 1.0)
+    return float(np.min(np.hypot(*(a + s[:, None] * ab - c).T)))
+
+
 def lot_inputs(lot, outline, cones):
     lot = lot or showcase.load_lot()
     outline = showcase.lot_outline(lot) if outline is None else np.asarray(outline, float)
@@ -64,8 +72,13 @@ def find_tripod(log, t0, t1, spec, W, H, z_ground, outline=None, cones=None, lot
     te = min(t1, float(log.t[-1]))
     # The pan spring warms up over the 1.5 s before the window, as the shot does.
     tw = max(0.0, t0 - 1.5)
+    cf = spec.get("check_from", t0)
+    if cf > te + 1e-9:
+        raise ValueError(f"check_from {cf} s is after the end of the window at {te} s")
     tall = np.arange(tw, te + 1e-9, 0.04)
-    ts = tall[tall >= spec.get("check_from", t0) - 1e-9]
+    if not len(tall) or tall[-1] < cf - 1e-9:
+        tall = np.r_[tall, max(cf, tw)]
+    ts = tall[tall >= cf - 1e-9]
     zc = z_ground + 0.35
     car = np.c_[[log.xy(t) for t in ts], np.full(len(ts), zc)]
     hd = np.array([np.interp(t, log.t, log.h) for t in ts])
@@ -74,7 +87,6 @@ def find_tripod(log, t0, t1, spec, W, H, z_ground, outline=None, cones=None, lot
     path = np.c_[log.x[::10], log.y[::10]]
     pa = log.xy(spec["anchor_t"])
     ha = float(np.interp(spec["anchor_t"], log.t, log.h))
-    ia = int(np.argmin(np.abs(ts - spec["anchor_t"]))) if ts[0] <= spec["anchor_t"] <= ts[-1] else None
     best = None
     for r in np.arange(spec["r"][0], spec["r"][1] + 1e-9, 1.0):
         for b in np.arange(spec["bearing"][0], spec["bearing"][1] + 1e-9, 5.0):
@@ -82,11 +94,11 @@ def find_tripod(log, t0, t1, spec, W, H, z_ground, outline=None, cones=None, lot
             c2 = pa + r * np.array([math.cos(a), math.sin(a)])
             if not point_in_poly(showcase.world_to_lot(*c2, lot), outline):
                 continue
-            if nearest(path, c2) < spec.get("clear", 2.5) or nearest(cones, c2) < 1.5:
+            if path_dist(path, c2) < spec.get("clear", 2.5) or nearest(cones, c2) < 1.5:
                 continue
             C = np.r_[c2, z_ground + spec["h"]]
             dist = np.linalg.norm(car[:, :2] - c2, axis=1)
-            dref = dist[ia] if spec.get("fill_at") == "anchor" and ia is not None else float(np.median(dist))
+            dref = float(np.hypot(*(c2 - pa))) if spec.get("fill_at") == "anchor" else float(np.median(dist))
             fov_x = math.degrees(2 * math.atan(CAR_LEN / (2 * spec["fill"] * dref)))
             fov_x = min(max(fov_x, 6.0), 75.0)
             tx = math.tan(math.radians(fov_x) / 2) * FRAME_FILL
@@ -112,6 +124,8 @@ def in_frame(pos, aim, points, tx, ty):
 def find_passby(log, t0, t1, spec, z_ground, outline=None, cones=None, lot=None):
     lot, outline, cones = lot_inputs(lot, outline, cones)
     i = np.where((log.t >= t0 + 0.3 * (t1 - t0)) & (log.t <= t1 - 0.3 * (t1 - t0)))[0]
+    if not len(i):
+        i = np.array([int(np.argmin(np.abs(log.t - (t0 + t1) / 2)))])
     if spec.get("anchor_t") is not None:
         k = int(np.argmin(np.abs(log.t - spec["anchor_t"])))
     else:
@@ -128,7 +142,7 @@ def find_passby(log, t0, t1, spec, z_ground, outline=None, cones=None, lot=None)
                 c2 = P + side * lat * n + al * h
                 if not point_in_poly(showcase.world_to_lot(*c2, lot), outline):
                     continue
-                if nearest(path, c2) < 1.6 or nearest(cones, c2) < 0.5:
+                if path_dist(path, c2) < 1.6 or nearest(cones, c2) < 0.5:
                     continue
                 # A foreground cone sits between the lens and the line, 0.5 to 2 m from the lens.
                 rel = cones - c2

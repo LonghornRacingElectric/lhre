@@ -11,7 +11,7 @@ class Cam:
     fov_x = 60.0
 
     def __init__(self, **kw):
-        self.__dict__.update(kw)
+        self.__dict__.update({k: np.asarray(v, float) if isinstance(v, (list, tuple)) else v for k, v in kw.items()})
         self.ready = False
 
     def update(self, st, dt):

@@ -1,13 +1,14 @@
 import json
 import math
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from beamng.cams import cli, encode, flicker, geometry, render, search, shots, sunprobe, supersample
 from beamng.cams.geometry import Z, unit
@@ -107,6 +108,20 @@ def test_pinhole_gives_zero_on_the_axis_and_the_tangent_at_the_frame_edge():
     assert edge[1] == pytest.approx(math.tan(half)) and edge[2] == pytest.approx(0.0, abs=1e-12)
     assert top[2] == pytest.approx(math.tan(half))
     assert behind[0] < 0 and math.isnan(behind[1])
+
+
+def test_camera_axes_and_pinhole_work_for_a_camera_that_looks_straight_up_or_down():
+    for d in (np.array([0.0, 0.0, -1.0]), np.array([0.0, 0.0, 1.0])):
+        right, up = geometry.camera_axes(d)
+        assert np.linalg.norm(right) == pytest.approx(1.0) and np.linalg.norm(up) == pytest.approx(1.0)
+        assert right @ d == pytest.approx(0.0) and up @ d == pytest.approx(0.0) and right @ up == pytest.approx(0.0)
+        assert np.linalg.norm(geometry.rolled_up(d, 0.3)) == pytest.approx(1.0)
+    right, up = geometry.camera_axes(np.array([0.0, 0.0, -1.0]))
+    assert right == pytest.approx([1.0, 0.0, 0.0]) and up == pytest.approx([0.0, 1.0, 0.0])
+    near_right, near_up = geometry.camera_axes(unit([0.0, 1e-6, -1.0]))
+    assert near_right == pytest.approx(right, abs=1e-5) and near_up == pytest.approx(up, abs=1e-5)
+    (z, x, y), = geometry.pinhole(np.array([0.0, 0.0, 20.0]), np.array([0.0, 0.0, -1.0]), [[2.0, 1.0, 0.0]])
+    assert (z, x, y) == pytest.approx((20.0, 0.1, 0.05))
 
 
 def test_image_shift_and_the_focal_length_give_back_the_fov():
@@ -219,6 +234,23 @@ def test_cam_params_lists_the_fields_as_plain_numbers():
     json.dumps(p)
 
 
+def test_json_vectors_in_a_camera_block_become_arrays(tmp_path):
+    log = Log(straight_take(tmp_path / "take.csv"))
+    st = State(3.0, pose((30.0, 0.0, 52.15), v=(10.0, 0.0, 0.0)), log)
+    assert Trackside().tripod is None and Trackside().aim_fixed is None and Overhead().up_world is None
+    plan = json.loads('{"over": {"up_world": [0, 1, 0], "height": 30}, '
+                      '"lock": {"tripod": [50, 12, 53], "aim_fixed": [50, 0, 52.5]}, "pan": {"tripod": [30, 15, 53]}}')
+    pos, _, up = Overhead(**plan["over"]).update(st, 0.04)
+    assert pos[2] == pytest.approx(82.15) and up == pytest.approx([0.0, 1.0, 0.0])
+    _, d, _ = Trackside(**plan["lock"]).update(st, 0.04)
+    assert d == pytest.approx(unit([0.0, -12.0, -0.5]), abs=1e-12)
+    pos, d, _ = Trackside(**plan["pan"]).update(st, 0.04)
+    assert isinstance(pos, np.ndarray) and np.isfinite(d).all()
+    cam, _ = shots.build_camera({"id": "V09", "mode": "overhead", "camera": plan["over"]}, st, log, 1920, 1080, 120.0,
+                                np.array([1.0, 0.0, 0.0]), None)
+    assert cam.update(st, 0.04)[2] == pytest.approx([0.0, 1.0, 0.0])
+
+
 # Tripod search
 
 
@@ -282,6 +314,57 @@ def test_auto_tripod_stands_outside_the_biggest_slide(tmp_path):
     xy, tc = search.auto_tripod(log, 0.0, 10.0)
     assert tc == pytest.approx(6.0)
     assert xy[1] < 0 and np.hypot(*(xy - log.xy(tc))) == pytest.approx(24.0)
+
+
+def one_spot(log, anchor_t, lens):
+    rel = np.asarray(lens) - log.xy(anchor_t)
+    return {"anchor_t": anchor_t, "r": [float(np.hypot(*rel))] * 2,
+            "bearing": [math.degrees(math.atan2(rel[1], rel[0]))] * 2}
+
+
+def test_find_tripod_measures_the_clearance_to_the_path_between_its_samples(tmp_path):
+    log = Log(straight_take(tmp_path / "take.csv", speed=30.0))
+    lens = np.array([91.5, 2.2])
+    path = np.c_[log.x[::10], log.y[::10]]
+    assert search.nearest(path, lens) > 2.5 and search.path_dist(path, lens) == pytest.approx(2.2)
+    spec = {**one_spot(log, 1.0, lens), "h": 0.7, "fill": 0.3, "d_pref": 40}
+    kw = {"outline": SQUARE, "cones": [], "lot": LOT}
+    assert search.find_tripod(log, 1.0, 2.0, spec, 1920, 1080, 52.0, **kw) is None
+    found = search.find_tripod(log, 1.0, 2.0, {**spec, "clear": 2.0}, 1920, 1080, 52.0, **kw)
+    assert found["tripod"][:2] == pytest.approx(lens)
+
+
+def test_find_passby_measures_the_clearance_to_the_path_between_its_samples(tmp_path):
+    ta, tb = np.arange(0.0, 5.0 - 1e-9, 0.01), np.arange(5.0, 5.8 - 1e-9, 0.01)
+    t = np.r_[ta, tb]
+    x = np.r_[10.0 * ta, 50.0 - 60.0 * (tb - 5.0)]
+    y = np.r_[np.zeros(len(ta)), np.full(len(tb), 3.5)]
+    speed = np.r_[10.0 + 5.0 * np.exp(-((ta - 2.5) ** 2)), np.full(len(tb), 60.0)]
+    log = Log(write_take(tmp_path / "take.csv", t, x, y, np.zeros(len(t)), speed))
+    path = np.c_[log.x[::5], log.y[::5]]
+    assert search.nearest(path, np.array([25.0, 2.0])) > 1.6 > search.path_dist(path, np.array([25.0, 2.0]))
+    found = search.find_passby(log, 0.0, 5.0, {}, 52.0, outline=SQUARE, cones=[], lot=LOT)
+    assert found["pass_t"] == pytest.approx(2.5, abs=0.05) and found["tripod"][1] == pytest.approx(-2.0)
+
+
+def test_the_tripod_and_pass_by_searches_take_a_one_frame_window(tmp_path):
+    log = Log(straight_take(tmp_path / "take.csv"))
+    spec = {"anchor_t": 5.0, "r": [10, 20], "bearing": [30, 150], "h": 1.0, "fill": 0.3, "d_pref": 15}
+    kw = {"outline": SQUARE, "cones": [], "lot": LOT}
+    found = search.find_tripod(log, 5.01, 5.02, spec, 1920, 1080, 52.0, **kw)
+    assert found is not None and found["dist_m"][0] <= found["dist_m"][2]
+    with pytest.raises(ValueError, match="check_from 7.0 s is after the end of the window"):
+        search.find_tripod(log, 5.0, 6.0, {**spec, "check_from": 7.0}, 1920, 1080, 52.0, **kw)
+    passby = search.find_passby(log, 5.013, 5.017, {}, 52.0, **kw)
+    assert passby["pass_t"] == pytest.approx(5.015, abs=0.006)
+
+
+def test_fill_at_anchor_uses_the_distance_at_the_anchor_time_outside_the_window(tmp_path):
+    log = Log(straight_take(tmp_path / "take.csv"))
+    spec = {**one_spot(log, 3.0, [30.0, 15.0]), "h": 1.0, "fill": 0.3, "d_pref": 15, "fill_at": "anchor"}
+    found = search.find_tripod(log, 4.0, 6.0, spec, 1920, 1080, 52.0, outline=SQUARE, cones=[], lot=LOT)
+    assert found["dist_m"][1] == 15.0
+    assert found["fov_x"] == pytest.approx(math.degrees(2 * math.atan(search.CAR_LEN / (2 * 0.3 * 15.0))), abs=0.01)
 
 
 # Render views and scene
@@ -349,6 +432,84 @@ def test_view_capture_turns_the_game_png_into_a_jpg(tmp_path):
     with Image.open(out / "f_00003.jpg") as im:
         assert im.format == "JPEG" and im.size == (64, 36)
     assert not list(game.disk.glob("*.png"))
+
+
+class NoFileGame(ViewGame):
+    def __init__(self, userfolder, answer):
+        super().__init__(userfolder)
+        self.answer = answer
+
+    def _ge(self, code):
+        if "takeScreenshot" in code:
+            self.code.append(code)
+            self.done = self.answer
+            return "queued"
+        return super()._ge(code)
+
+
+def test_view_capture_raises_when_the_render_view_fails_or_never_answers(tmp_path):
+    for answer in ("false", "nil"):
+        game = NoFileGame(tmp_path / "user", answer)
+        cap = render.ViewCapture(game, tmp_path / "user", "V01", 64, 36, 90.0, 0.1, sleep=lambda s: None)
+        with ThreadPoolExecutor(1) as pool, pytest.raises(RuntimeError, match=f"lhr_rv_done is {answer}"):
+            cap.shoot([0, 0, 0], [1, 0, 0], [0, 0, 1], tmp_path / "f_00000.jpg", pool, 90)
+
+
+def test_view_capture_does_not_take_a_png_that_an_earlier_run_left(tmp_path):
+    game = NoFileGame(tmp_path / "user", "true")
+    cap = render.ViewCapture(game, tmp_path / "user", "V01", 64, 36, 90.0, 0.1, sleep=lambda s: None)
+    Image.new("RGB", (64, 36)).save(game.disk / "v01_f_00003.png")
+    with ThreadPoolExecutor(1) as pool:
+        frame = cap.shoot([0, 0, 0], [1, 0, 0], [0, 0, 1], tmp_path / "f_00003.jpg", pool, 90)
+        with pytest.raises(FileNotFoundError, match="did not write"):
+            frame.result()
+    assert not (tmp_path / "f_00003.jpg").exists()
+
+
+def test_the_view_request_refuses_a_name_that_could_break_the_lua_string():
+    for file_name, view_name in (("v01'..os.exit()..'.png", "lhr_cams_V01"), ("v01.png", "lhr_cams_V]] x")):
+        with pytest.raises(ValueError, match="not a plain name"):
+            render.view_request([0, 0, 0], [1, 0, 0], [0, 0, 1], 64, 36, 40.0, 0.1, file_name, view_name)
+    assert "fx.strength = 0.5 end" in render.motion_blur_code("0.5")
+    with pytest.raises(ValueError):
+        render.motion_blur_code("1 os.exit()")
+
+
+class FakeCamera:
+    def __init__(self, name, bng, vehicle, resolution, **kw):
+        self.W, self.H = resolution
+        self.removed = False
+
+    def set_position(self, pos, world_space=True):
+        self.pos = pos
+
+    def set_direction(self, d):
+        self.d = d
+
+    def set_up(self, up):
+        self.up = up
+
+    def send_ad_hoc_poll_request(self):
+        return 1
+
+    def is_ad_hoc_poll_request_ready(self, rid):
+        return True
+
+    def collect_ad_hoc_poll_request(self, rid):
+        return {"colour": Image.new("RGBA", (self.W, self.H), (200, 100, 50, 255))}
+
+    def remove(self):
+        self.removed = True
+
+
+def test_the_sensor_capture_supersamples_through_its_post(tmp_path):
+    cap = render.SensorCapture(None, None, "V01", 64, 36, 60.0, 0.1, camera_cls=FakeCamera, sleep=lambda s: None)
+    with ThreadPoolExecutor(1) as pool:
+        cap.shoot([0, 0, 0], [1, 0, 0], [0, 0, 1], tmp_path / "f_00000.jpg", pool, 90).result()
+        cap.post = lambda img, p: supersample.ss_frame(img, p)
+        md5 = cap.shoot([0, 0, 0], [1, 0, 0], [0, 0, 1], tmp_path / "f_00001.png", pool, 90).result()
+    assert Image.open(tmp_path / "f_00000.jpg").size == (64, 36)
+    assert Image.open(tmp_path / "f_00001.png").size == (32, 18) and md5 == take.file_md5(tmp_path / "f_00001.png")
 
 
 def test_set_scene_sets_the_sun_then_the_clouds_then_freezes_them():
@@ -593,6 +754,141 @@ def test_a_resumed_pass_with_every_shot_complete_opens_no_game(tmp_path):
     assert shots.run_shots(args, no_game, say=lambda *a: None) is None
 
 
+def no_game(args):
+    raise AssertionError("opened a game")
+
+
+def film(args, game, say=lambda *a: None, camera_cls=None):
+    return shots.run_shots(args, lambda a: game, say=say, setup=fake_setup, clock=lambda: 0.0, sleep=lambda s: None,
+                           camera_cls=camera_cls)
+
+
+def new_game(tmp_path, log_path):
+    return TakeGame(tmp_path / "user", Log(log_path), log_path.read_text(encoding="utf-8"))
+
+
+def test_shots_refuses_a_bad_plan_before_it_opens_the_game(tmp_path):
+    args, _ = shot_args(tmp_path)
+    cases = [({"id": "T1", "mode": "trackside", "camera": {"fov_x": 30}}, "T1: a trackside camera block needs tripod"),
+             ({"id": "P1", "mode": "passby", "camera": {"omega": 5}}, "P1: a passby camera block needs tripod_uv_h"),
+             ({"id": "../V01", "mode": "chase"}, "a shot id must be a string of letters"),
+             ({"id": "V01'", "mode": "chase"}, "a shot id must be a string of letters"),
+             ({"id": 7, "mode": "chase"}, "7: a shot id must be a string of letters"),
+             ({"id": "X1", "mode": "drone"}, "X1: the mode 'drone' is not one of chase")]
+    for shot, msg in cases:
+        shot.update({"take_t0": 2.0, "take_t1": 2.5, "fps": 10, "res": "64x36"})
+        (tmp_path / "list.json").write_text(json.dumps({"shots": [shot]}), encoding="utf-8")
+        with pytest.raises(SystemExit, match=re.escape(msg)):
+            shots.run_shots(args, no_game, say=lambda *a: None)
+    args.ids = "V09"
+    with pytest.raises(SystemExit, match="V09: the shot list has no shot with this id"):
+        shots.run_shots(args, no_game, say=lambda *a: None)
+    assert shots.check_plan([{"id": "T2", "mode": "trackside", "camera": {"tripod": [1, 2, 3]}}], ["T2"]) is None
+
+
+def test_free_gb_measures_the_drive_of_the_nearest_folder_that_exists(tmp_path):
+    seen = []
+
+    def usage(p):
+        seen.append(Path(p))
+        return SimpleNamespace(free=5e9)
+
+    assert shots.free_gb(tmp_path / "out" / "deeper", usage) == 5.0
+    assert shots.free_gb(tmp_path, usage) == 5.0
+    assert seen == [tmp_path.resolve()] * 2
+
+
+class DropGame(TakeGame):
+    def __init__(self, *a, drop=(), **kw):
+        super().__init__(*a, **kw)
+        self.drop = set(drop)
+
+    def _ge(self, code):
+        m = re.search(r"filename = '/screenshots/lhr_cams/([^']+)'", code)
+        if m and m.group(1) in self.drop:
+            self.code.append(code)
+            self.done = "true"
+            return "queued"
+        return super()._ge(code)
+
+
+def test_shots_stops_when_a_frame_does_not_land(tmp_path):
+    args, log_path = shot_args(tmp_path)
+    game = DropGame(tmp_path / "user", Log(log_path), log_path.read_text(encoding="utf-8"), drop={"v01_f_00002.png"})
+    with pytest.raises(SystemExit, match="frame 2 of V01 failed"):
+        film(args, game)
+    assert game.closed and not (tmp_path / "out" / "manifest.json").exists()
+
+
+def test_a_fresh_pass_deletes_the_old_frames_of_each_shot_that_it_films(tmp_path):
+    args, log_path = shot_args(tmp_path, "--ids", "V01")
+    out = tmp_path / "out"
+    for sid in ("V01", "V02"):
+        (out / sid).mkdir(parents=True)
+        for i in range(8):
+            Image.new("RGB", (8, 8)).save(out / sid / f"f_{i:05d}.jpg")
+        (out / sid / "f_00009.png").write_bytes(b"old")
+    film(args, new_game(tmp_path, log_path))
+    assert sorted(p.name for p in (out / "V01").glob("f_*")) == [f"f_{i:05d}.jpg" for i in range(5)]
+    assert len(list((out / "V02").glob("f_*"))) == 9
+
+
+def test_resume_films_a_complete_shot_again_when_its_settings_changed(tmp_path):
+    args, log_path = shot_args(tmp_path, "--ss", "2", "--resume")
+    out = tmp_path / "out"
+    assert film(args, new_game(tmp_path, log_path))["identical"]
+    saved = json.loads((out / "V01" / "film.json").read_text(encoding="utf-8"))
+    assert saved["res"] == "64x36" and saved["config"]["plan"]["res"] == "64x36"
+    assert saved["config"]["take_md5"] == take.file_md5(log_path) and saved["config"]["sun_el"] == 8.0
+    v02 = {p.name: p.read_bytes() for p in (out / "V02").glob("f_*.png")}
+    assert len(v02) == 5 and shots.run_shots(args, no_game, say=lambda *a: None) is None
+    (out / "V01" / "f_00003.png").unlink()
+    said = []
+    film(args, new_game(tmp_path, log_path), say=lambda *a: said.append(a))
+    assert ("V02", "complete, skipped") in said and ("V01", "4 of 5 frames,", "filmed again") in said
+    assert {p.name: p.read_bytes() for p in (out / "V02").glob("f_*.png")} == v02
+    smaller, _ = shot_args(tmp_path, "--ss", "2", "--resume", "--res-all", "32x18")
+    said.clear()
+    film(smaller, new_game(tmp_path, log_path), say=lambda *a: said.append(a))
+    assert ("V01", "filmed with other settings,", "filmed again") in said and ("V02", "complete, skipped") in said
+    assert Image.open(out / "V01" / "f_00000.png").size == (32, 18)
+    assert {p.name: p.read_bytes() for p in (out / "V02").glob("f_*.png")} == v02
+
+
+def test_capture_both_supersamples_the_sensor_and_resumes_each_folder(tmp_path):
+    args, log_path = shot_args(tmp_path, "--ss", "2", "--resume", "--capture", "both", "--ids", "V01")
+    out = tmp_path / "out"
+    film(args, new_game(tmp_path, log_path), camera_cls=FakeCamera)
+    for folder in ("V01", "V01_sensor"):
+        assert Image.open(out / folder / "f_00000.png").size == (64, 36)
+        assert json.loads((out / folder / "film.json").read_text(encoding="utf-8"))["res"] == "64x36"
+        assert len((out / f"{folder}.md5.jsonl").read_text(encoding="utf-8").splitlines()) == 5
+    (out / "V01_sensor" / "f_00004.png").unlink()
+    said = []
+    film(args, new_game(tmp_path, log_path), say=lambda *a: said.append(a), camera_cls=FakeCamera)
+    assert ("V01", "4 of 5 frames,", "filmed again") in said
+    assert (out / "V01_sensor" / "f_00004.png").exists()
+
+
+def test_the_manifest_keeps_the_shots_of_earlier_runs_into_the_folder(tmp_path):
+    for sid in ("V01", "V02"):
+        args, log_path = shot_args(tmp_path, "--ids", sid)
+        film(args, new_game(tmp_path, log_path))
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
+    assert sorted(manifest["shots"]) == ["V01", "V02"] and manifest["summary"]["ids"] == ["V02"]
+    tagged = json.loads((tmp_path / "out" / "cams_shots.manifest.json").read_text(encoding="utf-8"))
+    assert sorted(tagged["shots"]) == ["V02"]
+
+
+def test_shots_takes_only_a_supersample_factor_of_1_or_2(capsys):
+    for ss in (1, 2):
+        assert cli.parse_args(["shots", "--list", "x.json", "--userfolder", "u", "--ss", str(ss)]).ss == ss
+    for ss in (3, 4):
+        with pytest.raises(SystemExit):
+            cli.parse_args(["shots", "--list", "x.json", "--userfolder", "u", "--ss", str(ss)])
+        assert "argument --ss: invalid choice" in capsys.readouterr().err
+
+
 # Supersampling
 
 
@@ -623,6 +919,26 @@ def test_a_black_and_white_pair_averages_in_linear_light(tmp_path):
     assert not (tmp_path / "big.png").exists() and not list(tmp_path.glob("*.part.*"))
     supersample.ss_frame(tmp_path / "f_00000.png", tmp_path / "f.jpg", fmt="jpg", delete=False)
     assert Image.open(tmp_path / "f.jpg").format == "JPEG" and (tmp_path / "f_00000.png").exists()
+
+
+def test_the_png16_format_writes_16_bit_bgr_through_opencv(tmp_path, monkeypatch):
+    calls = []
+
+    def imwrite(name, a, params):
+        calls.append((a, params))
+        Path(name).write_bytes(a.tobytes())
+        return True
+
+    monkeypatch.setitem(sys.modules, "cv2", SimpleNamespace(imwrite=imwrite, IMWRITE_PNG_COMPRESSION=16))
+    img = np.zeros((4, 4, 3), np.uint8)
+    img[..., 0] = 255
+    Image.fromarray(img).save(tmp_path / "red.png")
+    md5 = supersample.ss_frame(tmp_path / "red.png", tmp_path / "f_00000.png", fmt="png16")
+    (a, params), = calls
+    assert a.dtype == np.uint16 and a.shape == (2, 2, 3) and params == [16, 3]
+    assert (a[..., 2] == 65535).all() and (a[..., :2] == 0).all()
+    assert md5 == take.file_md5(tmp_path / "f_00000.png")
+    assert not (tmp_path / "red.png").exists() and not list(tmp_path.glob("*.part.*"))
 
 
 def test_srgb_and_linear_light_round_trip():
@@ -691,6 +1007,99 @@ def test_encode_gives_the_gopro_and_driver_looks_and_the_manifest_fps(tmp_path):
     assert v07[v07.index("-framerate") + 1] == "50" and "lenscorrection" in v07[v07.index("-vf") + 1]
     assert v07[v07.index("-i") + 1].endswith("f_%05d.png")
     assert (tmp_path / "enc" / "contact_sheet.jpg").exists()
+
+
+def fake_ffmpeg(frames=None, cmds=None):
+    def run(cmd, check):
+        assert check
+        if cmds is not None:
+            cmds.append(cmd)
+        if "-frames:v" in cmd:
+            k = int(re.search(r"eq\(n\\,(\d+)\)", cmd[cmd.index("-vf") + 1]).group(1))
+            if frames is None or k < frames[Path(cmd[cmd.index("-i") + 1]).stem]:
+                Image.new("RGB", (64, 36)).save(cmd[-1])
+    return run
+
+
+def shot_folders(src, counts, film=None, ext="jpg"):
+    for sid, n in counts.items():
+        (src / sid).mkdir(parents=True)
+        for i in range(n):
+            Image.new("RGB", (16, 9)).save(src / sid / f"f_{i:05d}.{ext}")
+        if film is not None:
+            (src / sid / "film.json").write_text(json.dumps(film[sid]), encoding="utf-8")
+
+
+def picks_of(cmds):
+    picks = {}
+    for c in cmds:
+        if "-frames:v" in c:
+            k = int(re.search(r"eq\(n\\,(\d+)\)", c[c.index("-vf") + 1]).group(1))
+            picks.setdefault(Path(c[c.index("-i") + 1]).stem, []).append(k)
+    return picks
+
+
+def test_encode_reads_the_mode_and_fps_of_each_folder_from_its_film_json(tmp_path):
+    src = tmp_path / "src"
+    films = {"V01": {"mode": "gopro", "fps": 50}, "A_1": {"mode": "driver", "fps": 25},
+             "A_1_sensor": {"mode": "driver", "fps": 25}}
+    shot_folders(src, dict.fromkeys(films, 1), films, "png")
+    (src / "manifest.json").write_text(json.dumps({"shots": {"A": {"mode": "gopro", "fps": 100}}}), encoding="utf-8")
+    cmds = []
+    encode.encode(src, tmp_path / "enc", cols=2, run=fake_ffmpeg(None, cmds), say=lambda *a: None)
+    mp4 = {Path(c[-1]).stem: c for c in cmds if c[-1].endswith(".mp4")}
+    assert mp4["V01"][mp4["V01"].index("-framerate") + 1] == "50"
+    assert "lenscorrection" in mp4["V01"][mp4["V01"].index("-vf") + 1]
+    for name in ("A_1", "A_1_sensor"):
+        assert mp4[name][mp4[name].index("-framerate") + 1] == "25"
+        assert mp4[name][mp4[name].index("-vf") + 1] == "vignette=angle=PI/4.2"
+
+
+def test_the_contact_sheet_picks_frames_inside_each_shot_and_labels_them_at_its_fps(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    counts = {"V01": 51, "V02": 3}
+    shot_folders(src, counts, dict.fromkeys(counts, {"mode": "chase", "fps": 50}))
+    labels = []
+    text = ImageDraw.ImageDraw.text
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text",
+                        lambda self, xy, s, *a, **k: labels.append(s) or text(self, xy, s, *a, **k))
+    cmds = []
+    encode.encode(src, tmp_path / "enc", cols=3, run=fake_ffmpeg(counts, cmds), say=lambda *a: None)
+    assert picks_of(cmds) == {"V01": [0, 25, 50], "V02": [0, 1, 2]}
+    assert {"frame 25 (0.50 s)", "frame 50 (1.00 s)", "frame 2 (0.04 s)"} <= set(labels)
+
+
+def test_the_contact_sheet_stops_when_ffmpeg_gives_no_thumbnail(tmp_path):
+    shot_folders(tmp_path / "src", {"V01": 3})
+    with pytest.raises(SystemExit, match="V01: ffmpeg gave no frame 1 of 3"):
+        encode.encode(tmp_path / "src", tmp_path / "enc", cols=3, run=fake_ffmpeg({"V01": 1}), say=lambda *a: None)
+
+
+def test_a_one_column_contact_sheet_takes_the_middle_frame(tmp_path):
+    assert encode.sheet_picks(7, 1) == [3] and encode.sheet_picks(1, 1) == [0]
+    shot_folders(tmp_path / "src", {"V01": 7})
+    cmds = []
+    encode.encode(tmp_path / "src", tmp_path / "enc", cols=1, run=fake_ffmpeg({"V01": 7}, cmds), say=lambda *a: None)
+    assert picks_of(cmds) == {"V01": [3]}
+    assert Image.open(tmp_path / "enc" / "contact_sheet.jpg").size == (encode.THUMB[0] + encode.LABEL_W,
+                                                                         encode.THUMB[1])
+    with pytest.raises(SystemExit, match="--cols is 0"):
+        encode.encode(tmp_path / "src", tmp_path / "enc", cols=0, run=fake_ffmpeg(), say=lambda *a: None)
+
+
+def test_flicker_test_with_seq_renders_each_frame_at_its_own_fov(tmp_path):
+    shots_dir = tmp_path / "film"
+    shots_dir.mkdir()
+    recs = [{"i": i, "fov_x": 40.0 + 10.0 * i, "cam": [[0, 0, 0], [1, 0, 0], [0, 0, 1]]} for i in range(3)]
+    (shots_dir / "V01.frames.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    args = cli.parse_args(["flicker-test", "--userfolder", str(tmp_path / "user"), "--film", str(shots_dir),
+                           "--shot", "V01", "--frame", "0", "--n", "3", "--seq", "--variants", "still",
+                           "--res", "64x36", "--out", str(tmp_path / "out")])
+    game = TakeGame(tmp_path / "user", None, "")
+    res = flicker.flicker_test(game, args, say=lambda *a: None, setup=lambda *a: None)
+    fovs = [float(re.search(r"fov = ([\d.]+),", c).group(1)) for c in game.code if "takeScreenshot" in c]
+    assert fovs == pytest.approx([geometry.fov_y_from_x(f, 64, 36) for f in (40.0, 50.0, 60.0)], abs=1e-4)
+    assert len(res["still"]["sky"]) == 3 and game.closed
 
 
 def test_downscale_command_writes_each_frame_at_the_new_size(tmp_path):
