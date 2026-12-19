@@ -297,6 +297,16 @@ Then the mod goes into `<userpath>/current/mods/unpacked/lhr_orion`.
 ground under the front axle. BeamNG uses x left, y backward and z up. So
 the generator writes BeamNG (x, y, z) = (y, -x, z).
 
+The generator also reads `vehicle/autonomy.yml`. It takes the steering
+lock and the steering rate from that file. It reads the file through the shared Python loader
+([vehicle/loader](../../vehicle/loader/README.md)), not with its own YAML
+code. So the BeamNG model and the autonomy stack get the same numbers,
+after the same checks. A change to the file's layout then needs a change
+in the loader only. The generator loads the loader from its file path, so
+the loader needs no install and no ROS. The loader also checks the
+`vehicle.yml` beside `autonomy.yml`. `--vehicle` replaces only
+`vehicle.yml`. The steering still comes from the repo's `autonomy.yml`.
+
 - **Frame.** The chassis holds the tube graph of the Orion frame, part
   26-BDY-2100-01, from `generator/data/orion_frame.json` (see
   [Frame graph](#frame-graph)). Frame nodes closer than 50 mm merge. That
@@ -369,7 +379,7 @@ the generator writes BeamNG (x, y, z) = (y, -x, z).
   the car, because the light lower ball joint is at the explicit step's
   limit for damping. With the damping held, 2 and 3 times are stable.
 - **Steering.** The front tie rods are hydros. Full input gives a mean
-  road-wheel angle of 0.55 rad, the lock in the autonomy vehicle file. The
+  road-wheel angle of 0.55 rad, the lock in `vehicle/autonomy.yml`. The
   handwheel lock of 120.8 deg comes from the rack travel per turn. The
   steering ratio near centre is 4.1 to 1, as in BobSim.
 - **Steering dampers.** A real rack, column and driver's hands damp the
