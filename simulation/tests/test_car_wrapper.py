@@ -1100,3 +1100,25 @@ def test_make_car_writes_its_identity_when_it_cannot_read_bobsim_after_the_run(l
     identity = _identity(lhre, "ok")
     assert identity["bobsim"]["clean_after"] is None
     assert any("cannot read results/locked" in failure for failure in identity["failures"])
+
+
+@pytest.mark.parametrize("name", [b"a\rb.csv", b"bad-\xff.csv"], ids=["carriage-return", "not-utf8"])
+def test_bobsim_state_stamps_an_ignored_file_by_its_real_name(tmp_path, monkeypatch, name):
+    # Text mode would read a carriage return as a newline, or stop on a name
+    # that is not UTF-8. Then the stamp is for a file that does not exist.
+    from tools import car
+
+    bobsim = tmp_path / "bobsim"
+    (bobsim / "results").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(bobsim)], check=True, env={**os.environ, **GIT_ENV})
+    # Ignore the file, not its folder, so git lists the file by name.
+    (bobsim / ".gitignore").write_text("*.csv\n", encoding="utf-8")
+    real = os.path.join(os.fsencode(bobsim / "results"), name)
+    with open(real, "wb") as file:
+        file.write(b"x\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(car, "BOBSIM", Path("bobsim"))
+    changes, ignored = car.bobsim_state()
+    key = "results/" + os.fsdecode(name)
+    assert ignored[key] == car._stamp(Path(os.fsdecode(real)))
+    assert ignored[key] is not None

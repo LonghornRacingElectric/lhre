@@ -39,7 +39,7 @@ description: Run a BobSim make target (standard evaluation, envelope, lap sim, s
    for a candidate. The metrics are in `generated_results/`. Lap, envelope
    and optimization results keep their BobSim path, for example
    `simulations/lap/results/`. A CSV file of 1 MiB or more is not copied.
-   Find it under `out/car/<target>/.bobsim/`. `identity.json` names the
+   Find it under `.bobsim/` in that output folder. `identity.json` names the
    commits, the vehicle sha256 and the image. Do not commit them.
 
 ## Limits

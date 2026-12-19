@@ -64,12 +64,20 @@ class Stop(Exception):
         self.status = status
 
 
-def _git(*args, strip=True):
+def _git(*args, strip=True, raw=False):
+    """Run git and return its output, or None if it fails.
+
+    raw returns the bytes. Text mode changes a carriage return in a file name
+    to a newline, and stops on a name that is not UTF-8.
+    """
     result = subprocess.run(
-        ["git", "--no-optional-locks", *args], capture_output=True, text=True, env={**os.environ, **SAFE_DIRECTORY}, check=False
+        ["git", "--no-optional-locks", *args], capture_output=True, text=not raw, env={**os.environ, **SAFE_DIRECTORY},
+        check=False,
     )
     if result.returncode != 0:
         return None
+    if raw:
+        return result.stdout
     return result.stdout.strip() if strip else result.stdout
 
 
@@ -88,12 +96,13 @@ def bobsim_state():
     # -z gives each path as it is, with no quotes or escapes.
     status = _git(
         "-C", str(BOBSIM), "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=all",
-        "--ignore-submodules=none", strip=False,
+        "--ignore-submodules=none", raw=True,
     )
     if status is None:
         return None
     changes, ignored = [], {}
-    entries = iter(status.split("\0"))
+    # os.fsdecode keeps each name as the file system has it.
+    entries = iter(os.fsdecode(entry) for entry in status.split(b"\0"))
     for entry in entries:
         if not entry:
             continue
