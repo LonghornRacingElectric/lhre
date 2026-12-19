@@ -717,6 +717,18 @@ def test_benchmark_resamples_a_log_to_20_hz_by_5_sample_means(tmp_path):
     assert benchmark.sim_segment(p).tolist() == [5.0, 10.0]
 
 
+def test_benchmark_names_a_source_with_nothing_to_score(tmp_path, capsys):
+    fs = benchmark.FS
+    n = int(10 * fs)
+    np.savez(tmp_path / "final_93.npz", theta=np.zeros(n), ok=np.ones(n, bool), v=np.full(n, 1.0))
+    log = tmp_path / "s.csv"
+    log.write_text("t_s,phase,hw_cmd_deg\n" + "".join(f"{k / 100},0,1.0\n" for k in range(50)), encoding="utf-8")
+    assert benchmark.main([str(log), "--real-dir", str(tmp_path), "--clips", "93"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert "no handwheel segment" in out["real_driver"]["error"] and "no handwheel segment" in out["s"]["error"]
+    assert benchmark.stats([np.zeros(2)]) == benchmark.stats([])
+
+
 def test_benchmark_cli(tmp_path, capsys):
     p = tmp_path / "s.csv"
     t = np.arange(0, 10, 0.01)
