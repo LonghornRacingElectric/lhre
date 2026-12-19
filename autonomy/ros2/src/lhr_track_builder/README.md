@@ -403,69 +403,54 @@ The adapter uses the node's defaults, which are the gate's settings with
 fusion. For a run with other settings, give its parameter file with
 `--params`. Without fusion the gate sets `boundary_use_color: false`.
 
-Measure the cost per call of the two cores on jet-sone at MAXN with stock
-clocks, on the same bags. Record `jetperf status` with the result.
+To check the port on the gate, run the default gate once with each version
+on the same build, from `autonomy/ros2`. Then run the parity above on its
+bags, with both cone topics:
+
+```bash
+OUT=data/tb-python EXTRA='track_builder_impl:=python' ../testing/tools/gate/run_gate.sh
+OUT=data/tb-cpp EXTRA='track_builder_impl:=cpp' ../testing/tools/gate/run_gate.sh
+```
+
+Measure the cost of the two versions on jet-sone at MAXN with stock clocks,
+on the same bags. Record `jetperf status` with the result. Node mode runs
+both nodes on wall time, as on the car, so leave out `/clock`. Gate runs
+record at about 0.2x real time, so `--rate 5` replays the inputs at about
+the car's rate:
 
 ```bash
 ros2 run lhr_cpp timing core --adapter lhr_track_builder.parity:TrackBuilderAdapter \
-  --sim-time --bag "$BAG" --report track-builder-core-timing.json
+  --sim-time --params track-builder.yaml --bag "$BAG" --report track-builder-core-timing.json
 ros2 run lhr_cpp timing node --python lhr_track_builder/track_builder \
   --cpp lhr_track_builder/track_builder_cpp --bag "$BAG" \
-  --input /clock --input /lhr/perception/cones_classified --input /lhr/vehicle/odom \
-  --output /lhr/track/centerline --report track-builder-node-timing.json \
-  -- -p use_sim_time:=true -p cone_topic:=/lhr/perception/cones_classified
+  --input /lhr/perception/cones_classified --input /lhr/vehicle/odom \
+  --output /lhr/track/centerline --rate 5 --report track-builder-node-timing.json \
+  -- --params-file track-builder.yaml -p use_sim_time:=false
 ```
 
-The node publishes on a 5 Hz timer, so read the CPU column of node timing,
-not its count of answered inputs.
+`track-builder.yaml` holds the run's node parameters, from
+`ros2 param dump /track_builder`. The node publishes on a 5 Hz timer, so
+read the CPU column of node timing, not its count of answered inputs.
 
-### Results so far
+### Results
 
-These results are from x86 in the CI Docker image, not from jet-sone, on
-synthetic bags. No gate bag was available. Three bags of 60 s each held a
-growing curved course of up to 200 cones, partly colored, with `/clock`,
-odometry and both cone topics.
+The [port's campaign](../../../testing/2026-12-18-track-builder-cpp-port/README.md)
+has the full tables:
 
-- Parity passed on all three bags on both cone topics: 299 outputs from
-  each run, 0 differences, largest difference 0. The run on
-  `/lhr/sensor/cones_detected` used `boundary_use_color: false`.
-- Core timing, all three bags, x86 Docker, clocks unknown:
+- Parity on 72 jet-sone gate runs: 17,372 centerlines on
+  `/lhr/perception/cones_classified`, and 8,685 on 36 of those runs on
+  `/lhr/sensor/cones_detected` without color, 0 differ.
+- Gate: 21 of 21 for C++ and for Python on the same commit.
+- Timing on jet-sone: the C++ node uses 16 to 20x less CPU per input and a
+  third of the memory. A C++ tick is about 6x faster.
 
-| Call | Python p50 / p99 (µs) | C++ p50 / p99 (µs) |
-| --- | ---: | ---: |
-| Timer tick | 2437 / 4859 | 508 / 1147 |
-| Cone map | 13.4 / 49.1 | 12.1 / 38.5 |
-| Odometry | 0.6 / 2.6 | 0.8 / 8.2 |
-
-Qhull takes most of a C++ tick after a new cone map: about 650 µs of it for
-200 cones. SciPy runs the same Qhull code, so that tick cannot get much faster
-without a different triangulation, which would change outputs. The C++ core
-keeps the triangulation and the `boundary` candidates until the next cone map,
-so a tick without a new cone map skips them. A NaN cone still stops every
-tick. On a synthetic bag with a cone map every 400 ms, the median C++ tick fell
-from 584 µs to 387 µs. With a cone map before every tick, it did not change.
-The table above was measured before this cache. The odometry call is
-slower through the binding than a Python attribute store. The C++ node
-calls the core directly. A second run on the same machine gave 3259 and
-613 µs per tick, so compare runs made back to back only.
-
-### Before the default flips
-
-Steps 8 and 9 of the [porting guide](../../../docs/plans/cpp-port.md) are
-still open. They need jet-sone and the gate:
-
-1. Run the default gate twice on one commit. The C++ runs must do no worse.
-
-   ```bash
-   OUT=data/tb-python EXTRA='track_builder_impl:=python' ../testing/tools/gate/run_gate.sh
-   OUT=data/tb-cpp EXTRA='track_builder_impl:=cpp' ../testing/tools/gate/run_gate.sh
-   ```
-
-2. Run parity on those bags, with both cone topics. Every output must match.
-3. Run both timing modes above and put their summaries in the PR.
-4. Change `impl_argument('track_builder')` to
-   `impl_argument('track_builder', default='cpp')` in both launch files. Change
-   the launch tests' default executable, and this section.
+Qhull takes most of a C++ tick after a new cone map. SciPy runs the same
+Qhull code, so that tick cannot get much faster without a different
+triangulation, which would change outputs. The C++ core keeps the
+triangulation and the `boundary` candidates until the next cone map, so a
+tick without a new cone map skips them. A NaN cone still stops every tick.
+Through the binding, the odometry call is slower than a Python attribute
+store. The C++ node calls the core directly.
 
 ## Skidpad planning
 
