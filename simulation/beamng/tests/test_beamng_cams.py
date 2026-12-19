@@ -610,6 +610,16 @@ def test_build_camera_uses_the_camera_block_as_it_is(tmp_path):
     assert cam.phase0 == pytest.approx(math.radians(120.0))
 
 
+@pytest.mark.parametrize("mode", ["trackside", "passby"])
+def test_build_camera_refuses_a_tripod_mode_with_no_tripod(mode, tmp_path):
+    # A still or any other caller fails here, before the first update needs the tripod.
+    log = Log(straight_take(tmp_path / "take.csv"))
+    st = State(2.0, pose((20.0, 0.0, 52.15)), log)
+    sh = {"id": "T9", "mode": mode, "camera": {"fov_x": 54}}
+    with pytest.raises(SystemExit, match=f"T9: a {mode} camera block needs tripod_uv_h"):
+        shots.build_camera(sh, st, log, 1920, 1080, 120.0, None, lambda uvh: pytest.fail("no tripod asked"))
+
+
 def test_build_camera_searches_with_the_search_block(tmp_path):
     log = Log(straight_take(tmp_path / "take.csv"))
     st = State(2.5, pose((25.0, 0.0, 52.15)), log)

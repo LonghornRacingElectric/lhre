@@ -55,8 +55,9 @@ writes:
   game wrote it. Its md5 is the take's md5 on every OS.
 - `out/beamng/humandriver/<tag>.json`: the end state, the lap times, the game's
   cone hits, `cone_check` (the number of visual cones and the worst cone
-  height above the ground, in m), the profile lap time, the gains, the
-  `csv_md5` and the arguments.
+  height above the ground, in m), the speed profile limits and
+  `k_smooth_m`, the profile lap time, the gains, the `csv_md5` and the
+  arguments.
 
 The exit code is 0 when the driver finished its laps and the game gave back
 its log. It is 1 when the driver stopped early (`lost`, `spin`, `timeout`,
@@ -70,9 +71,13 @@ take first, at `--time-limit-s` or after a stall, it stops the driver and
 waits for the log. It saves that part of the take, with the state `stopped`
 or `stalled`. A take that ended on its own keeps its end state and its log.
 
-`metrics` reads the summary JSON next to each CSV. Without a summary, it uses
-the default speed profile limits of the runner. It prints one JSON line for
-each log, with a `pass` block for the targets in [Targets](#targets).
+`metrics` reads the summary JSON next to each CSV. It finds the braking zones
+with the take's speed profile limits and curvature smoothing (`k_smooth_m`).
+Without them in the summary, it uses the runner's defaults. It prints one JSON
+line for each log, with a `pass` block for the targets in [Targets](#targets).
+A log with no drive-phase rows, from a driver that stopped before the launch,
+gets an `error` and `"pass": {"drove": false}`. The other logs are still
+scored.
 
 ## How it drives
 
