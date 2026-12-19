@@ -48,6 +48,8 @@ The rest of lhre is MIT
 | `replay/` | Replays a drive day's measured inputs open loop and compares the yaw, sideslip and rear wheelspin with the car. See [Replay a drive day](#replay-a-drive-day) |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `course/` | Places a cone course from `lhr_gazebo/worlds` in a level and puts Orion at its start. See [Cone courses](#cone-courses) |
+| `humandriver/` | A human-like driver that drives the showcase course on BeamNG.tech for videos, with its course data and log metrics. See [Human-like driver](humandriver/README.md) |
+| `cams/` | Drives a logged take again and films it from many cameras through the game's render views. See [Camera rig](cams/README.md) |
 | `tirerig/` | A tire rig in the game: one Orion wheel on a sled, swept in slip angle and compared with PAC2002 |
 | `photomatch/` | Compares game screenshots with photos of the car from the same camera pose. See [Photo-matched comparisons](#photo-matched-comparisons) |
 | `tests/` | Unit tests that run without the game, in `make unit` |
