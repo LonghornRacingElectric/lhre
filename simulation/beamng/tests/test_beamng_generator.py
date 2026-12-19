@@ -11,6 +11,7 @@ from beamng.drive import abuse
 from beamng.generator import __main__ as cli
 from beamng.generator import build as b
 from beamng.generator import aero, jbeam_doc, tire
+from beamng.generator import model as car_model
 from beamng.generator.model import CORNERS, GRAVITY, corner_point, mirror, to_beamng
 from beamng.paths import VEHICLE
 
@@ -341,6 +342,56 @@ def test_wrong_vehicle_schema_fails_loudly(tmp_path):
     bad.write_text("schema: something.else\n", encoding="utf-8")
     with pytest.raises(ValueError):
         b.build(bad, with_meshes=False)
+
+
+def _autonomy_copy(tmp_path, *edits):
+    # The shared loader reads the vehicle.yml beside autonomy.yml, so the copy needs both.
+    for name in ("vehicle.yml", "autonomy.yml"):
+        (tmp_path / name).write_bytes((car_model.AUTONOMY_YML.parent / name).read_bytes())
+    path = tmp_path / "autonomy.yml"
+    text = path.read_text(encoding="utf-8")
+    for old, new in edits:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_steering_lock_and_rate_come_from_autonomy_yml(tmp_path):
+    path = _autonomy_copy(tmp_path, ("max_angle_rad: 0.55", "max_angle_rad: 0.5"),
+                          ("max_rate_rad_s: 10.0", "max_rate_rad_s: 7.5"))
+    car = car_model.load_car(autonomy_yml=path)
+    assert (car.steer_max_angle, car.steer_max_rate) == (0.5, 7.5)
+
+
+def test_default_steering_is_the_repo_autonomy_yml_through_the_shared_loader():
+    assert car_model.AUTONOMY_YML == car_model.REPO / "vehicle" / "autonomy.yml"
+    vehicle = car_model.vehicle_loader().load_vehicle(car_model.AUTONOMY_YML)
+    car = car_model.load_car()
+    assert (car.steer_max_angle, car.steer_max_rate) == (vehicle.max_steer_rad, vehicle.max_steer_rate_rad_s)
+
+
+@pytest.mark.parametrize(("edit", "message"), [
+    (("max_angle_rad: 0.55", 'max_angle_rad: "0.55"'), "steering.max_angle_rad: require a finite number"),
+    (("schema: lhr.vehicle.v2", "schema: lhr.vehicle.v1"), "expected schema 'lhr.vehicle.v2'"),
+])
+def test_autonomy_yml_that_the_shared_loader_refuses_fails_loudly(tmp_path, edit, message):
+    with pytest.raises(ValueError, match=message):
+        car_model.load_car(autonomy_yml=_autonomy_copy(tmp_path, edit))
+
+
+def test_vehicle_loader_is_the_repo_loader_and_a_failed_load_leaves_no_module(tmp_path, monkeypatch):
+    monkeypatch.delitem(car_model.sys.modules, "vehicle_loader", raising=False)
+    broken = tmp_path / "__init__.py"
+    broken.write_text("raise ImportError('broken loader')\n", encoding="utf-8")
+    monkeypatch.setattr(car_model, "VEHICLE_LOADER", broken)
+    with pytest.raises(ImportError, match="broken loader"):
+        car_model.vehicle_loader()
+    assert "vehicle_loader" not in car_model.sys.modules
+    monkeypatch.undo()
+    monkeypatch.delitem(car_model.sys.modules, "vehicle_loader", raising=False)
+    assert Path(car_model.vehicle_loader().__file__) == car_model.VEHICLE_LOADER
+    assert car_model.vehicle_loader() is car_model.sys.modules["vehicle_loader"]
 
 
 def test_mit_code_does_not_import_the_gpl_folder():

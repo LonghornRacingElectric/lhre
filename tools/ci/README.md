@@ -145,16 +145,19 @@ set of events than `PATH_GATED_EVENTS`. It also fails in these cases:
 | Area | Jobs | Runs on |
 | ---- | ---- | ------- |
 | `bazel` | Bazel (Linux), Bazel (Windows) | anything outside `autonomy/` and `simulation/`, except viewer-only files, files in the root `docs/` and the root `mkdocs.yml` |
-| `telemetry` | Telemetry, Telemetry stack tests | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
+| `telemetry` | Telemetry, Telemetry stack tests, Telemetry stack tests (routing and recovery) | `apps/telemetry/`, `apps/BEVO/`, `boards/VCU/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, except viewer-only files |
 | `viewer` | Telemetry viewer | `apps/telemetry/`, `apps/BEVO/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, including viewer files |
-| `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules` |
-| `car` | FourPost | `vehicle/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`; never on the weekly run |
-| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh` |
+| `sim` | Simulation fast checks | `simulation/`, `vehicle/`, `.gitmodules`, `tools/ci/init_bobsim.sh`. The BeamNG generator tests read `vehicle/autonomy.yml` through `vehicle/loader/`, so a change to either runs this job |
+| `car` | FourPost | `vehicle/` except `vehicle/autonomy.yml` and `vehicle/loader/`, the BobSim pin, `simulation/tools/`, `simulation/Makefile`, `simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`; never on the weekly run |
+| `autonomy` | Autonomy (colcon), Autonomy BobSim tests, Autonomy sanitizers (address,undefined), Autonomy sanitizers (thread), Autonomy clang-tidy | `autonomy/`, the BobSim pin, `vehicle/`, `tools/ci/autonomy_image/install_deps.sh`, `tools/ci/init_bobsim.sh` |
 | `bevo` | BEVO Pi binaries, BEVO dash frontend | `apps/BEVO/`, `apps/telemetry/schema_registry/`, `lib/spec/`, `lib/codegen/telemetry/`, `lib/telemetry/`, `platforms/`, `toolchains/`, `MODULE.bazel(.lock)` |
 | `docs` | Docs | any `.md`, `docs/`, `tools/docs/`, `mkdocs.yml`, `pyproject.toml`, `uv.lock` |
 | `runner` | HIL dashboard | `apps/job_runner/` |
 
 Every autonomy job runs `install_deps.sh`, so a change to it runs them.
+Every job that fetches BobSim runs `init_bobsim.sh`, so a change to it
+runs the sim, car and autonomy areas. `simulation-next.yml` also runs on
+a PR that changes it.
 The image's other files change no job until a PR moves the pin in
 `ci.yml`, and that PR runs every area.
 
@@ -162,13 +165,18 @@ VCU changes also select the Telemetry jobs. The native integration test in
 Telemetry stack tests runs actual VCU firmware output through BEVO and the
 server stack.
 
-Telemetry and Telemetry stack tests run side by side. Before Dec 2026 one
-Telemetry job ran every step in series. It took a median of 11 min and was
-the slowest job in 36 of 60 PR runs. `changes_test.py` fails if:
+Telemetry and the two Telemetry stack tests jobs run side by side. Before
+Dec 2026 one Telemetry job ran every step in series. It took a median of
+11 min and was the slowest job in 36 of 60 PR runs. Telemetry stack tests
+runs the query gateway script, which loads the images once for its two
+tests. Telemetry stack tests (routing and recovery) runs schema routing,
+fault processing and updater recovery. In one job, the two steps took 7 to
+8 min. `changes_test.py` fails if:
 
-- Telemetry stack tests gates on a different condition than Telemetry.
-- A Docker test step runs in both jobs, or in neither.
-- Either job has no `timeout-minutes`.
+- A Telemetry stack tests job gates on a different condition than
+  Telemetry.
+- A Docker test step runs in two jobs, or in none.
+- A telemetry job has no `timeout-minutes`.
 
 The Docs job also runs on pushes to `main` when documentation changes.
 [`docs.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/docs.yml)
@@ -198,6 +206,22 @@ To move a path between areas, change `AREAS` and add the case to
 `changes_test.py`: `bazel test //tools/ci:changes_test`, or without Bazel,
 `python3 -m unittest tools.ci.changes_test` from the repo root.
 `simulation/tests/test_ci_contract.py` also checks the `car` area.
+
+## The Windows Bazel cache
+
+`Bazel (Windows)` builds on the runner, not on BuildBuddy's executors. To
+skip toolchain downloads, it saves Bazel's output root to the GitHub Actions
+cache and restores it on the next run. Runs on `main` write the cache, and
+PR and queue runs read it. The key is the hash of the files that pin external
+dependencies, so most runs restore an exact match.
+
+The output root is `D:/_bzl`, on the runner's work drive. The cache is about
+1.6 GB. Unpacking it onto `C:`, the system drive, took 4 to 5 min of each run
+in Dec 2026. `changes_test` checks that the cache path and the output root
+are the same directory.
+
+A change to the path changes the cache's version, so the first run after it
+starts cold. The next push to `main` writes a new cache.
 
 ## The merge queue
 
@@ -244,3 +268,33 @@ report on merge group commits, so every queued PR would time out.
 Run by the Bazel job when a step fails: reads the test step's console log
 and writes each failed test with the last 80 lines of its `test.log` to the
 run's summary page, so a failure is readable without the full build output.
+
+## `retry_fetch.sh`: run again after a fetch error
+
+The first Bazel command of a job fetches the external repositories. Go
+modules come from proxy.golang.org, and a network error there fails the
+job. In the merge queue, it also removes the PR. A TLS timeout on one Go
+module removed #512 from the queue (Dec 2026).
+
+`retry_fetch.sh` runs a command and keeps its log. If the command fails and
+the log shows a fetch error, the script writes a warning, waits 15 s and runs
+the command one more time. A fetch error is a Bazel line that starts with
+`ERROR: ` and names a failed fetch. A `WARNING:` line for a download that
+Bazel retried does not count. Neither does the same text in a test's output. Any other failure is not run again, and keeps its
+exit status. Bazel does not keep a failed fetch, so the second run fetches
+again. A test that failed is not run again, so the retry cannot hide a test
+failure.
+
+These steps use it:
+
+- Bazel: **Build everything**, on Linux and Windows.
+- Telemetry: **Build all telemetry images**.
+- Both Telemetry stack tests jobs: the step that runs their tests.
+
+`changes_test.py` fails if one of these steps does not use the script.
+`retry_fetch_test.py` tests the script. It is Linux only, because it runs
+bash and Windows builds are shell-free.
+
+The external repositories are not kept in the GitHub cache. That cache has a
+10 GB limit, which the Bazel caches already use. Bazel fetches HTTP archives
+through the BuildBuddy remote downloader (`.bazelrc`), which keeps them.

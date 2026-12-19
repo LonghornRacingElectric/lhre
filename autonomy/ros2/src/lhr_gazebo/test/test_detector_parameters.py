@@ -71,7 +71,7 @@ def test_gazebo_detector_defaults_and_overrides(perception, override, monkeypatc
             assert detector.get_parameter(name).value == value
         if not override:
             # Use Gazebo's generated frame without inserting a mount TF: the
-            # detector places the cloud at vehicle.yaml's mount. Ground is
+            # detector places the cloud at autonomy.yml's mount. Ground is
             # rejected; a point 0.25 m up is retained.
             odom = Odometry()
             odom.header.frame_id, odom.child_frame_id = 'map', 'base_link'

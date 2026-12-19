@@ -208,7 +208,7 @@ def test_minimum_radius_turns_keep_the_footprint_inside_a_minimum_width_course(
     points += [(-radius * math.sin(math.pi * k / arc),
                 radius * math.cos(math.pi * k / arc)) for k in range(arc)]
     set_path(controller, [(x, direction * y) for x, y in points])
-    # The scorer's body and wheel boxes (lhr_metrics course.py), from vehicle.yaml.
+    # The scorer's body and wheel boxes (lhr_metrics course.py), from autonomy.yml.
     vehicle = load_vehicle()
     wheel = math.hypot(vehicle.wheel_radius_m, vehicle.wheel_width_m / 2.)
     boxes = ((vehicle.body_rear_x_m, vehicle.body_front_x_m, vehicle.body_width_m / 2.),

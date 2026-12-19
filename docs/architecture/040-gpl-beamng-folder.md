@@ -33,8 +33,8 @@ derived from them into the mod.
 ## Alternatives considered
 
 - **A separate GPL repo for the BeamNG model.** This gives the cleanest
-  licence line. But the generator reads `vehicle/vehicle.yml`, the
-  autonomy vehicle file and the part meshes on every run. A second repo
+  licence line. But the generator reads `vehicle/vehicle.yml`,
+  `vehicle/autonomy.yml` and the part meshes on every run. A second repo
   needs a pin to lhre and a second CI. The model then drifts from the car.
 - **Keep the folder MIT and only import BobSim.** This works for the
   damper curves. It does not work for logic that must change shape for

@@ -87,7 +87,7 @@ def car_box(vehicle) -> tuple[float, float, float]:
     Return the car's own box that the detector drops, in base_link, metres.
 
     The tuple is (x_min, x_max, half_width). The front is the body box's
-    nose from the CAD (vehicle.yaml). The box does not depend on the sensor
+    nose from the CAD (autonomy.yml). The box does not depend on the sensor
     mount, and tools that score the detector read it from here.
     """
     return (-(vehicle.wheel_radius_m + 0.3), vehicle.body_front_x_m + 0.25,

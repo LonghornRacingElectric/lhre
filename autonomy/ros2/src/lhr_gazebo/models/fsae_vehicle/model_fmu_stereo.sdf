@@ -4,7 +4,7 @@
     <link name="chassis">
       <pose>0.7747 0 0.35 0 0 0</pose>
       <inertial>
-        <mass>160.6</mass>
+        <mass>160.64</mass>
         <inertia>
           <ixx>10.39</ixx>
           <iyy>55.98</iyy>
@@ -438,11 +438,11 @@
     <link name="front_left_wheel">
       <pose>1.5494 0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>9.0333</mass>
         <inertia>
-          <ixx>0.1048</ixx>
-          <iyy>0.1048</iyy>
-          <izz>0.1777</izz>
+          <ixx>0.1114</ixx>
+          <iyy>0.1114</iyy>
+          <izz>0.1889</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>
@@ -474,11 +474,11 @@
     <link name="front_right_wheel">
       <pose>1.5494 -0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>9.0333</mass>
         <inertia>
-          <ixx>0.1048</ixx>
-          <iyy>0.1048</iyy>
-          <izz>0.1777</izz>
+          <ixx>0.1114</ixx>
+          <iyy>0.1114</iyy>
+          <izz>0.1889</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>
@@ -492,11 +492,11 @@
     <link name="rear_left_wheel">
       <pose>0 0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>8.2975</mass>
         <inertia>
-          <ixx>0.1048</ixx>
-          <iyy>0.1048</iyy>
-          <izz>0.1777</izz>
+          <ixx>0.1023</ixx>
+          <iyy>0.1023</iyy>
+          <izz>0.1735</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>
@@ -510,11 +510,11 @@
     <link name="rear_right_wheel">
       <pose>0 -0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>8.2975</mass>
         <inertia>
-          <ixx>0.1048</ixx>
-          <iyy>0.1048</iyy>
-          <izz>0.1777</izz>
+          <ixx>0.1023</ixx>
+          <iyy>0.1023</iyy>
+          <izz>0.1735</izz>
           <ixy>0</ixy>
           <ixz>0</ixz>
           <iyz>0</iyz>

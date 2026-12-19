@@ -21,13 +21,10 @@ namespace
 
 // A complete, valid vehicle file with made-up numbers. Each key occurs once
 // after its section header, which is what Edit relies on.
-constexpr const char * kFixture = R"(schema: lhr.vehicle.v1
+constexpr const char * kFixture = R"(schema: lhr.vehicle.v2
 vehicle:
   name: test_car
 geometry:
-  wheelbase_m: 1.5
-  track_m: 1.2
-  wheel_radius_m: 0.2
   wheel_width_m: 0.15
   body_length_m: 2.2
   body_width_m: 1.0
@@ -35,10 +32,6 @@ geometry:
   body_center_x_m: 0.9
   body_center_z_m: 0.3
   chassis_z_m: 0.35
-mass:
-  chassis_kg: 160.0
-  chassis_inertia_kg_m2: [10.0, 50.0, 55.0]
-  wheel_kg: 8.5
 steering:
   max_angle_rad: 0.5
   max_rate_rad_s: 10.0
@@ -72,6 +65,35 @@ sensors:
     horizontal_fov_deg: 90.0
 )";
 
+// The vehicle.yml beside it: only the keys the loader reads, with made-up
+// numbers. The front axle is at x = 0 and the left wheels have y > 0.
+constexpr const char * kDynamics = R"(schema: boblib.vehicle.v1
+sprung_mass:
+  mass_kg: 160.0
+  inertia_kg_m2:
+  - [10.0, 0.5, 0.0]
+  - [0.5, 50.0, 0.0]
+  - [0.0, 0.0, 55.0]
+front:
+  suspension:
+    wheel_center_m: [0.0, 0.6, 0.2]
+  wheel:
+    radius_m: 0.2
+  masses:
+    unsprung:
+      mass_kg: 7.0
+    tie_rod:
+      mass_kg: 1.5
+rear:
+  suspension:
+    wheel_center_m: [-1.5, 0.6, 0.2]
+  wheel:
+    radius_m: 0.2
+  masses:
+    unsprung:
+      mass_kg: 8.0
+)";
+
 struct Edit
 {
   std::string section;
@@ -102,13 +124,19 @@ protected:
     dir_ = std::filesystem::temp_directory_path() /
            ("lhr_vehicle_test_" + std::to_string(device()) + "_" + std::to_string(device()));
     std::filesystem::create_directories(dir_);
+    write_dynamics(kDynamics);
   }
 
   void TearDown() override { std::filesystem::remove_all(dir_); }
 
+  void write_dynamics(const std::string & text) const
+  {
+    std::ofstream(dir_ / "vehicle.yml", std::ios::binary) << text;
+  }
+
   std::filesystem::path write(const std::string & text) const
   {
-    const std::filesystem::path path = dir_ / "vehicle.yaml";
+    const std::filesystem::path path = dir_ / "autonomy.yml";
     std::ofstream(path, std::ios::binary) << text;
     return path;
   }
@@ -135,7 +163,7 @@ protected:
   std::string schema_refusal(const std::string & schema) const
   {
     const std::string message = refusal({{"", "schema", schema}});
-    const std::string prefix = (dir_ / "vehicle.yaml").string() + ": ";
+    const std::string prefix = (dir_ / "autonomy.yml").string() + ": ";
     return message.starts_with(prefix) ? message.substr(prefix.size()) : message;
   }
 
@@ -150,8 +178,13 @@ TEST_F(VehicleFile, LoadsEveryField)
   EXPECT_EQ(v.chassis_z_m, 0.35);
   EXPECT_EQ(v.body_center_x_m, 0.9);
   EXPECT_EQ(v.body_center_z_m, 0.3);
+  EXPECT_EQ(v.track_m, 1.2);
+  EXPECT_EQ(v.wheel_radius_m, 0.2);
+  EXPECT_EQ(v.wheel_width_m, 0.15);
+  EXPECT_EQ(v.chassis_mass_kg, 160.0);
   EXPECT_EQ(v.chassis_inertia_kg_m2, (Vec3{10.0, 50.0, 55.0}));
-  EXPECT_EQ(v.wheel_mass_kg, 8.5);
+  EXPECT_EQ(v.front_wheel_mass_kg, 8.5);
+  EXPECT_EQ(v.rear_wheel_mass_kg, 8.0);
   EXPECT_EQ(v.max_steer_rate_rad_s, 10.0);
   EXPECT_EQ(v.max_speed_mps, 15.0);
   EXPECT_EQ(v.lidar_position_m, (Vec3{0.6, 0.0, 1.0}));
@@ -215,7 +248,7 @@ TEST_F(VehicleFile, ReadsPyYamlNumberSpellings)
     {"-0", 0.0}, {"1_000.5", 1000.5}, {"1:30", 90.0},   {"-1:30.5", -90.5}, {".5", 0.5},
     {"1.", 1.0}, {"+1.5", 1.5},       {"1.5E+1", 15.0}, {"-1.5", -1.5},     {"1.0e+2", 100.0}};
   for (const auto & [text, expected] : cases) {
-    EXPECT_EQ(load({{"geometry", "wheelbase_m", text}}).wheelbase_m, expected) << text;
+    EXPECT_EQ(load({{"geometry", "wheel_width_m", text}}).wheel_width_m, expected) << text;
   }
 }
 
@@ -230,7 +263,8 @@ TEST_F(VehicleFile, RefusesWhatIsNotAPlainFiniteNumber)
         "Off",     "~",      "null",       "",      ".inf",      "-.inf",      ".nan",
         "[1]",     "{a: 1}", "2026-12-03", "=",     "!!str 1.5", "!!float 1.5"}) {
     EXPECT_EQ(
-      refusal({{"geometry", "wheelbase_m", text}}), "geometry.wheelbase_m: require a finite number")
+      refusal({{"geometry", "wheel_width_m", text}}),
+      "geometry.wheel_width_m: require a finite number")
       << text;
   }
 }
@@ -238,12 +272,12 @@ TEST_F(VehicleFile, RefusesWhatIsNotAPlainFiniteNumber)
 TEST_F(VehicleFile, KeepsTheLastOfDuplicateKeys)
 {
   // As PyYAML does; yaml-cpp's own lookup would find the first.
-  EXPECT_EQ(load({{"geometry", "wheelbase_m", "1.25\n  wheelbase_m: 1.75"}}).wheelbase_m, 1.75);
+  EXPECT_EQ(load({{"geometry", "wheel_width_m", "0.15\n  wheel_width_m: 0.2"}}).wheel_width_m, 0.2);
 }
 
 TEST_F(VehicleFile, QuotesTheSchemaLikePythonRepr)
 {
-  const std::string expected = "expected schema 'lhr.vehicle.v1', got ";
+  const std::string expected = "expected schema 'lhr.vehicle.v2', got ";
   const std::vector<std::pair<std::string, std::string>> cases{
     {"lhr.vehicle.v0", "'lhr.vehicle.v0'"},
     {"", "None"},
@@ -316,7 +350,6 @@ TEST_F(VehicleFile, RefusesASectionThatIsNotAMapping)
   const std::vector<std::pair<std::string, std::string>> cases{
     {"vehicle: ~\n", "vehicle: require a configuration mapping"},
     {"geometry: [1]\n", "geometry: require a configuration mapping"},
-    {"mass: 1\n", "mass: require a configuration mapping"},
     {"steering:\n", "steering: require a configuration mapping"},
     {"limits: '15'\n", "limits: require a configuration mapping"},
     {"brakes: ~\n", "brakes: require a configuration mapping"},
@@ -348,14 +381,79 @@ TEST_F(VehicleFile, TakesTheEdgesPythonTakes)
 
 TEST_F(VehicleFile, RefusesAFileThatIsNotOneMapping)
 {
-  const std::string path = (dir_ / "vehicle.yaml").string();
+  const std::string path = (dir_ / "autonomy.yml").string();
   EXPECT_EQ(
     refusal(std::string("# nothing here\n")), path + ": expected a mapping at the top level");
   EXPECT_EQ(refusal(std::string("- a\n- b\n")), path + ": expected a mapping at the top level");
   EXPECT_EQ(
-    refusal(std::string(kFixture) + "---\nschema: lhr.vehicle.v1\n"),
+    refusal(std::string(kFixture) + "---\nschema: lhr.vehicle.v2\n"),
     path + ": expected a single document in the stream");
   EXPECT_TRUE(refusal(std::string("geometry: [1\n")).starts_with(path + ": yaml-cpp: "));
+}
+
+TEST_F(VehicleFile, RefusesADynamicsFileThatBreaksAnAxleCheck)
+{
+  const std::string text = kDynamics;
+  const auto with = [&text](const std::string & from, const std::string & to) {
+    std::string edited_text = text;
+    edited_text.replace(edited_text.find(from), from.size(), to);
+    return edited_text;
+  };
+  const std::vector<std::pair<std::string, std::string>> cases{
+    {with("schema: boblib.vehicle.v1", "schema: lhr.vehicle.v2"),
+     "vehicle.yml: expected schema 'boblib.vehicle.v1', got 'lhr.vehicle.v2'"},
+    {with("[-1.5, 0.6, 0.2]", "[0.5, 0.6, 0.2]"),
+     "vehicle.yml: rear.suspension.wheel_center_m: require the rear axle behind the front axle"},
+    {with("[-1.5, 0.6, 0.2]", "[-1.5, 0.602, 0.2]"),
+     "vehicle.yml: rear.suspension.wheel_center_m: require the front track within 1 mm"},
+    {with("[0.0, 0.6, 0.2]", "[0.0, -0.6, 0.2]"),
+     "vehicle.yml: front.suspension.wheel_center_m: require the left wheel centre (y > 0)"},
+    {with("  - [0.0, 0.0, 55.0]\n", "  - [0.0, 0.0]\n"),
+     "vehicle.yml: sprung_mass.inertia_kg_m2: require a 3 by 3 matrix of finite numbers"},
+    {with("    unsprung:\n      mass_kg: 8.0", "    unsprung:\n      mass_kg: 0"),
+     "vehicle.yml: rear.masses: require a positive total mass"}};
+  for (const auto & [dynamics, message] : cases) {
+    write_dynamics(dynamics);
+    const std::string got = refusal(std::vector<Edit>{});
+    EXPECT_TRUE(got.ends_with(message)) << got;
+  }
+}
+
+TEST_F(VehicleFile, AMissingDynamicsFileIsAnIoError)
+{
+  std::filesystem::remove(dir_ / "vehicle.yml");
+  const std::string got = refusal(std::vector<Edit>{});
+  EXPECT_EQ(
+    got, "not invalid_argument: " + (dir_ / "vehicle.yml").string() + ": cannot open the file");
+}
+
+TEST_F(VehicleFile, ADirectoryDynamicsFileIsAnIoError)
+{
+  std::filesystem::remove(dir_ / "vehicle.yml");
+  std::filesystem::create_directory(dir_ / "vehicle.yml");
+  const std::string got = refusal(std::vector<Edit>{});
+  EXPECT_EQ(
+    got, "not invalid_argument: " + (dir_ / "vehicle.yml").string() + ": cannot read the file");
+}
+
+TEST_F(VehicleFile, ADirectoryIsAnIoError)
+{
+  const std::filesystem::path path = dir_ / "folder.yaml";
+  std::filesystem::create_directory(path);
+  try {
+    load_vehicle(path);
+    FAIL() << "loaded a directory";
+  } catch (const std::invalid_argument & e) {
+    FAIL() << "an unreadable file is not a malformed one: " << e.what();
+  } catch (const std::runtime_error & e) {
+    EXPECT_EQ(std::string(e.what()), path.string() + ": cannot read the file");
+  }
+}
+
+TEST_F(VehicleFile, AnEmptyFileIsMalformedNotAnIoError)
+{
+  EXPECT_EQ(
+    refusal(""), (dir_ / "autonomy.yml").string() + ": expected a mapping at the top level");
 }
 
 TEST_F(VehicleFile, AMissingFileIsAnIoError)

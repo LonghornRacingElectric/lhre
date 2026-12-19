@@ -10,7 +10,7 @@ FMU's vehicle file, and the stand-in for the car's safety loop that decides
 when the spring brake fires.
 
 `sensors.py` holds the IMU and wheel-speed error model without ROS or FMI
-imports: the seeded startup bias and white noise from `vehicle.yaml`, the
+imports: the seeded startup bias and white noise from `autonomy.yml`, the
 wheel scale and noise, and the IMU mount that sets both the FMU's parameters
 and the `imu` frame.
 
