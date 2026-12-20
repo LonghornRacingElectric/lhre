@@ -41,10 +41,20 @@ def travel_for_torque(torque_nm, map_nm, deadzone, pedal_map, exponent):
     return np.where(frac > 0, lo + x * (hi - lo), 0.0)
 
 
-def brake_pedal(pressure_psi, decel_per_psi, full_pedal_decel):
+def brake_pedal(pressure_psi, decel_per_psi, full_pedal_decel, min_psi=5.0, extra_decel=0.0):
     """The game's brake input for a line pressure: the car's measured deceleration per psi over the model's
-    deceleration at full pedal, without lock."""
-    return np.clip(np.maximum(np.asarray(pressure_psi, float), 0.0) * decel_per_psi / full_pedal_decel, 0.0, 1.0)
+    deceleration at full pedal, without lock. Pressure below min_psi counts as none. extra_decel (for example the
+    car's regeneration, in m/s^2) adds to the pressure's deceleration."""
+    psi = np.maximum(np.asarray(pressure_psi, float), 0.0)
+    extra = np.maximum(np.asarray(extra_decel, float), 0.0)
+    want = np.where(psi >= min_psi, psi, 0.0) * decel_per_psi + extra
+    return np.clip(want / full_pedal_decel, 0.0, 1.0)
+
+
+def regen_decel(torque_nm, final_drive, wheel_radius_m, mass_kg):
+    """The deceleration of the car's negative motor torque, in m/s^2. The game car has no regeneration with
+    one-pedal driving off, so a replay can ask for it through the brake."""
+    return np.maximum(-np.asarray(torque_nm, float), 0.0) * final_drive / wheel_radius_m / mass_kg
 
 
 def steering_input(handwheel_deg, lock_deg):
@@ -71,11 +81,13 @@ def sideslip_kinematic(t, ay, speed, yaw_rate, min_speed=3.0):
     return np.degrees(np.cumsum(rate * dt))
 
 
-def model_sideslip(speed, vy):
-    """Heading minus course of a model run: its lateral speed vy is positive to the left."""
-    speed, vy = np.asarray(speed, float), np.asarray(vy, float)
-    vx = np.sqrt(np.maximum(speed ** 2 - vy ** 2, 1e-4))
-    return -np.degrees(np.arctan2(vy, vx))
+def model_sideslip(vx, vy):
+    """Heading minus course of a model run, from -180 to 180 deg.
+
+    vx is the signed forward speed: speed_mps in a playback CSV goes below zero when the car spins. vy is positive to
+    the left.
+    """
+    return -np.degrees(np.arctan2(np.asarray(vy, float), np.asarray(vx, float)))
 
 
 def detect_events(t, sideslip_deg, speed, threshold=8.0, min_speed=6.0, gap_s=0.5):
@@ -156,13 +168,17 @@ def _median(values):
     return float(np.median(values)) if values else math.nan
 
 
-def real_metrics(real, window):
+def real_metrics(real, window, slip_mask_deg=30.0):
     """The real car over one window: its peak |sideslip|, its peak rear slip ratio and each slide's growth.
 
-    real: the reference table as arrays (t_s, speed_mps, yaw_rate_radps, sideslip_deg, rear_slip).
+    real: the reference table as arrays (t_s, speed_mps, yaw_rate_radps, sideslip_deg, rear_slip). The rear slip
+    ratio skips samples past slip_mask_deg of sideslip or under 3 m/s, as window_metrics does for the model: there
+    the forward speed goes to zero and the ratio means nothing.
     """
     t, beta = real["t_s"], np.nan_to_num(real["sideslip_deg"])
     k = (t >= window["start"]) & (t <= window["end"])
+    slip = np.where((np.abs(beta) < slip_mask_deg) & (np.asarray(real["speed_mps"], float) > 3.0),
+                    np.asarray(real["rear_slip"], float), np.nan)
     onsets = []
     for t0 in window["events"]:
         kk = (t >= t0 - 0.3) & (t <= t0 + 1.0)
@@ -171,7 +187,7 @@ def real_metrics(real, window):
         onsets.append({"t0": t0, "direction": direction or 1.0,
                        "real_deg": onset_growth(t, beta, t0, direction or 1.0)})
     return {"peak_sideslip": float(np.max(np.abs(beta[k]))) if k.any() else math.nan,
-            "peak_slip": float(np.nanmax(real["rear_slip"][k])) if k.any() else math.nan,
+            "peak_slip": float(np.nanmax(slip[k])) if np.isfinite(slip[k]).any() else math.nan,
             "onsets": onsets}
 
 
@@ -198,6 +214,9 @@ def window_metrics(real, window, model, skip_s=0.5, spin_deg=45.0, slip_mask_deg
         "yaw_rms_early": float(np.sqrt(np.mean((r_m[early] - r_ref[early]) ** 2))),
         "divergence_s": divergence_time(tm, r_m, r_ref),
         "speed_error": float(np.mean(v_m[k] - v_ref[k])),
+        "speed_error_2s": (float(np.interp(2.0, tm, v_m) - np.interp(window["start"] + 2.0, real["t_s"],
+                                                                     real["speed_mps"]))
+                           if tm[-1] >= 2.0 else math.nan),
         "spin": bool(np.nanmax(np.abs(beta_m)) > spin_deg),
         "peak_sideslip_model": float(np.nanmax(np.abs(beta_m))),
         "peak_slip_model": float(np.nanmax(slip)) if np.isfinite(slip).any() else math.nan,
@@ -234,7 +253,9 @@ def summarize(results, slide_deg=10.0, onset_deg=5.0):
         "peak_slip_model": _median([r["peak_slip_model"] for r in rows]),
         "yaw_rms_early": float(np.mean([r["yaw_rms_early"] for r in rows])) if rows else math.nan,
         "divergence_s": _median([r["divergence_s"] for r in rows]),
-        "speed_error": float(np.mean([r["speed_error"] for r in rows])) if rows else math.nan,
+        # A spin stops the car, so its speed error says nothing about the drag or the brakes.
+        "speed_error": _median([r["speed_error"] for r in calm]),
+        "speed_error_2s": _median([r["speed_error_2s"] for r in calm]),
         "onset_growth_model": _median([o["model_deg"] for o in onsets]),
         "onsets_followed": sum(o["model_deg"] > onset_deg for o in onsets),
         "onsets": len(onsets),

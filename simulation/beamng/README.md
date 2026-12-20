@@ -232,7 +232,7 @@ The team CFD balance changes the car in these checks on BeamNG.tech
   and 30 m/s stay, and the gamepad ripple does not change.
 - **Replay of the 12/08 drive.** On the road grip, the `vehicle.yml`
   balance gets a third of the car's rear wheelspin. The CFD balance gets
-  nearly all of it, but spins in 10 of 15 windows. 25% of the way to the CFD
+  all of it, but spins in 10 of 15 windows. 25% of the way to the CFD
   balance, on a grip of 0.5, matches the car best. See
   [Session 93 on 2026-12-08](#session-93-on-2026-12-08).
 
@@ -276,10 +276,10 @@ runs `t77_*` and `t78_*`):
 - The `.pc` gives the same car as a build with numbers (the 25% part as
   the default, a damper scale of 1.13 and grip 0.5 from a `.pc`). The
   five pitch step fits and two scrub corners agree in every digit.
-- Replay of session 93: 9 spins in 15 windows, a rear slip ratio of
-  0.69, 5.3 deg of sideslip growth at the car's slides, 2.7 s to yaw
-  divergence and a speed error of -0.3 m/s. That is the 25% row on
-  grip 0.5 in the session 93 table.
+- Replay of session 93: 8 spins in 15 windows, a rear slip ratio of
+  0.75, 5.3 deg of sideslip growth at the car's slides, 2.7 s to yaw
+  divergence and a speed error of +1.8 m/s without the spins. That is
+  close to the 25% row on grip 0.5 in the session 93 table.
 - Full-throttle scrub corners at a fixed steer: 4 of 9 spin, at 20 m/s
   and 25 m/s.
 - Gamepad corners: at half throttle the yaw ripple is 0.004 and
@@ -775,8 +775,18 @@ python -m beamng.drive step-steer --backend beamngpy --home <BeamNG.tech folder>
   25252). If no game answers, BeamNGpy starts one with `--home` and
   `--user`. `--no-launch` stops the command instead. At the end the command
   sets the game back to real time and leaves it open for the next command.
+  It disconnects even when the game does not answer that request.
   `--quit` closes it. Put the mod in the user folder that the game uses:
   generate it with `--out <user folder>/current/mods/unpacked/lhr_orion`.
+- **No GPU.** `--no-gpu` (in `python -m beamng.drive`, `beamng.course`
+  and `beamng.replay run`) starts the game with `-headless -gfx null`,
+  through BeamNGpy's `nogpu`. Use it for every run without a camera:
+  maneuvers, validations, replays and coast-downs. On 2026-12-12 a run's
+  physics CSV was the same to the byte as a D3D12 run. The game used about
+  1.7 GB of RAM and one core, at about 0.96 times real time in stepped
+  mode. The three GPU resets on this PC from 2026-12-10 to 2026-12-12 all
+  came in rendered sessions. Only the video capture
+  (`python -m beamng.replay.capture`) needs rendering.
 - **Licence.** BeamNG.tech needs its own licence, which is personal. Gray
   has an academic licence until about 2027-04-09. A teammate who wants to
   use this backend must get their own licence from BeamNG. Do not share a
@@ -1079,10 +1089,40 @@ git.
    finds the slides, picks one window before each and writes the inputs of
    each window as a drive log.
 3. Run `python -m beamng.drive replay --windows <folder> --backend beamngpy --config <config> --out <run folder>`
-   for each case. Each window becomes a `playback` run.
+   for each case. Each window becomes a `playback` run. For a run that
+   starts in the real car's state, use `python -m beamng.replay run`
+   instead. See [Start state](#start-state).
 4. Run `python -m beamng.replay compare --windows <folder> <name>=<run folder> ...`.
    It prints the table and writes `summary.md` and `summary.json` in the
    window folder.
+5. To compare the paths, run
+   `python -m beamng.replay gap --viewer-data <viewer>/data --windows <folder> <name>=<run folder> ...`.
+   It reads the real path of each window from the replay viewer's data and
+   prints the median distance between the model and the car at 1 s, 2 s
+   and 3 s. The real path is the path of the GPS antenna, so the tool
+   compares it with the model's antenna point, not the ref node. It moves
+   and turns the real path onto the model's antenna point and heading at
+   the window start first. `--antenna forward,left` (m) overrides the
+   antenna of the prepare folder. See [Sensor positions](#sensor-positions).
+
+`prepare` has these options:
+
+- `--decel-per-psi` is the car's braking per psi of front line pressure,
+  in m/s^2. The default is 0.013.
+- `--model-brake-decel` is the model's braking per unit of brake input, in
+  m/s^2. The default comes from the brake torque: 1500 N m on the
+  0.2045 m wheel and the model's mass, 28.1 m/s^2. Brake steps on the
+  Drive day 12/08 config measured 25.3 m/s^2. See
+  [Brakes and drag](#brakes-and-drag).
+- `--regen` asks for the car's negative motor torque through the brake.
+  The model has no regeneration with one-pedal driving off.
+- `--pad-s` is how much input each window log holds before and after the
+  window, in s. The default is 0.5 s. A start-state run needs at least its
+  warm-up.
+- `--sensors` names where the GPS antenna and the speed sensor sat. The
+  tool moves the speed and the sideslip to the ref node with them. The
+  default is `drive_day_1208_main_hoop`. Use `none` for a table that
+  already belongs to the ref node. See [Sensor positions](#sensor-positions).
 
 The table has these columns. Positive is to the left for the yaw rate,
 the lateral acceleration and the handwheel angle.
@@ -1090,19 +1130,95 @@ the lateral acceleration and the handwheel angle.
 | Column | Unit | On 2026-12-08 it came from |
 | --- | --- | --- |
 | `t_s` | s | The GoPro clip time |
-| `speed_mps` | m/s | GoPro GPS speed |
+| `speed_mps` | m/s | GoPro GPS speed, at the GoPro on the main hoop |
 | `yaw_rate_radps` | rad/s | GoPro gyro in the car's axes |
 | `ay_mps2` | m/s^2 | GoPro accelerometer in the car's axes |
 | `handwheel_deg` | deg | Telemetry steering angle, unwrapped, with its zero from a fit to the yaw rate |
 | `motor_torque_nm` | N m | Telemetry `torque_feedback` |
 | `brake_pressure_psi` | psi | Telemetry `brake_pressure_f` |
 | `motor_rpm` | rpm | Telemetry `motor_speed` |
-| `sideslip_deg` (optional) | deg | GoPro yaw angle less the GPS course, heading minus course |
+| `sideslip_deg` (optional) | deg | GoPro yaw angle less the course of the car's GPS antenna, heading minus course |
 
 Without `sideslip_deg`, the tool takes heading minus course from the
 columns `heading_rad` and `course_rad`. Without those, it integrates
 r - ay / v, which drifts. The telemetry clock is 1.265 s from the GoPro
 clock on 12/08.
+
+#### Sensor positions
+
+The model's numbers belong to its ref node: the sprung centre of mass of
+`vehicle.yml`, on the centreline, 0.92 m behind the front axle. The real
+car's sensors sit elsewhere, so their readings belong to other points of
+the car. `replay/sensors.py` holds the positions of each drive day and
+the move to the ref node. On 2026-12-08:
+
+| Sensor | Telemetry field or file | Gives | Vehicle frame x, y (m) | From the ref node, forward and left (m) |
+| --- | --- | --- | --- | --- |
+| Car GPS, its reported point near the main hoop (`drive_day_1208_main_hoop`, the default) | `dynamics.gps_precise` latitude and longitude | The real path, and the course in the sideslip | -1.02, 0.11 | -0.10, 0.11 |
+| Car GPS antenna puck by the dash (`drive_day_1208_dash_puck`, for comparison only) | The same | The same | -0.04, 0.17 | 0.88, 0.17 |
+| GoPro on the main hoop | The GoPro's own GPS speed (GPMF `GPS5`, 2D) | `speed_mps` | -1.012, 0.035 | -0.092, 0.035 |
+
+The replay does not use the telemetry field `dynamics.gps_speed`. The
+gyro is the GoPro's.
+
+All the car's GPS fields (`gps`, `gps_speed` and `gps_precise`) are one
+LocusLock solution. On 2026-12-12 they behaved as one point in every test,
+one of them without the motor: 0.6 m to 0.7 m ahead of the rear axle and
+about 0.1 m left. That is the main hoop set, the default:
+
+- A fit of `dynamics.gps_speed` against the motor speed at low torque
+  puts the point 0.56 m ahead of the rear axle (95%: -0.54 m to 0.92 m)
+  and 0.11 m left. A point 1.50 m ahead of the rear axle would make that
+  speed read 7.5% above the motor speed in tight turns at low lateral
+  acceleration. The data show 0.4%.
+- The puck by the dash was the only antenna on. But the receiver most
+  likely reports at its own reference point, the unit in the enclosure
+  behind the seat. The main hoop is at x = -1.04 m in the CAD.
+- `drive_day_1208_dash_puck` keeps the puck's position for comparison
+  only. The data do not behave as that point.
+
+To score with another antenna, give the path gap
+`--antenna forward,left`. Only the scoring changes, and the runs stay the
+same. Another set in `prepare --sensors` changes more than the scoring.
+It changes how `prepare` moves the speed and the sideslip to the ref
+node. So `reference.csv` changes: the speed, the sideslip and the rear
+slip ratio. The slides that `prepare` finds, the windows and the speed
+in each window log can change too. The start-state runs read
+`reference.csv`. To compare two sets, run `prepare` with each set. Then
+run the replay again on each folder.
+
+The car is a rigid body here: a point p of the car moves at v + r x p,
+with v the ref node's velocity and r the yaw rate. The gyro gives the
+same yaw rate everywhere on the car. Take a right turn at 6 m/s and
+2.2 rad/s with no sideslip at the ref node. An antenna at the main hoop
+reads 4.1% more speed and -2.0 deg of sideslip. An antenna at the dash
+puck reads 11% more speed and 16.9 deg of sideslip.
+
+- `prepare` takes the direction of the antenna's velocity from the
+  sideslip, and the size of the GoPro's velocity from the speed. From the
+  two, it solves the ref node's velocity. `reference.csv` then holds the
+  ref node's speed and sideslip, and the rear slip ratio from the ref
+  node's forward speed. The rear axle centre is on the centreline, so the
+  rear wheels roll on the ground at that speed. Where the sideslip is
+  unknown (under 6 m/s), the ref node moves along the car. Where the yaw
+  rate is unknown (a blank cell), the speed and the sideslip stay as
+  measured.
+- `reference.csv` keeps the measured sideslip as `sideslip_gps_deg`. The
+  car's heading is the antenna's course plus that sideslip. The replay
+  viewer uses it for the real heading.
+- `windows.json` records the positions from the ref node in
+  `sensors_from_ref_node_m`. The path gap, the game capture and the
+  replay viewer read the antenna from there. A folder from before the
+  sensor positions has none, so the antenna is at the ref node.
+- The path gap compares the model's antenna point with the GPS. It puts
+  the GPS position at the window start on the model's antenna point, and
+  turns the real path by the heading, not by the course. With the ref
+  node on the GPS, a perfect model shows a gap of 2 d sin(dpsi / 2)
+  after a heading change dpsi, with d the antenna's distance from the
+  ref node. After 60 deg that is 0.15 m for the main hoop antenna and
+  0.90 m for the dash puck.
+- The model's speed in the metrics is the size of its velocity, as for
+  the car. `speed_mps` in a playback CSV is the forward speed.
 
 The inputs:
 
@@ -1110,11 +1226,11 @@ The inputs:
   the VCU deadzone, pedal map and exponent at the motor speed. Do not
   replay `accel_pedal_travel`. It comes after the deadzone, so the
   deadzone would apply twice.
-- **Brake.** The front pressure times 0.013 m/s^2 per psi, over the
-  model's deceleration at full pedal without lock (1500 N m on the 0.2045 m
-  wheel and the model's mass). 0.013 m/s^2 per psi is the 12/08
-  deceleration above coasting, binned from 0 psi to 600 psi. It may be
-  off by 25%.
+- **Brake.** The front pressure times `--decel-per-psi`, over
+  `--model-brake-decel`. Pressure under 5 psi counts as none. The default
+  0.013 m/s^2 per psi is the 12/08 deceleration above coasting, binned
+  from 0 psi to 600 psi. It is too low: the car gets about 0.0215 m/s^2
+  per psi in a straight line. See [Brakes and drag](#brakes-and-drag).
 - **Steering.** The handwheel angle over the model's lock of 120.8 deg.
   The car's handwheel reached about 128 deg, so the input clips at full
   lock.
@@ -1131,13 +1247,21 @@ table reports:
   |sideslip| without the spins.
 - The median of each window's peak rear slip ratio. The tool computes it
   for the car and the model the same way, from the motor speed and the
-  car's speed. It skips the model's samples past 30 deg of sideslip.
+  forward speed of the ref node. It skips the samples past 30 deg of
+  sideslip or under 3 m/s, for the car and for the model. There the
+  forward speed goes to zero, and the ratio means nothing.
 - Sideslip growth at each real slide: how far the sideslip moves in the
   real slide's direction from 0.3 s before the slide to the peak in the
   next 1 s.
-- The yaw rate rms in the first 2 s after 0.5 s, the time until the yaw
-  rates differ by more than 0.5 rad/s for 0.2 s, and the mean speed
-  error.
+- The yaw rate rms in the first 2 s after 0.5 s, and the time until the
+  yaw rates differ by more than 0.5 rad/s for 0.2 s.
+- The speed error, model less car: its mean over each window and its
+  value at 2 s. The table gives the median of the windows without a
+  spin, because a spin stops the car.
+
+The model's sideslip is -atan2(vy, vx), with vx the signed forward speed.
+`speed_mps` in a playback CSV goes below zero when the car spins, so the
+sideslip reaches 180 deg.
 
 The replay is open loop. The driver's countersteer belongs to the real
 car's slide. If the model does not slide at the same time, the
@@ -1145,43 +1269,257 @@ countersteer turns it the other way. So a run tells you most until its
 first real slide. A spin later in the window shows how close the rear is
 to letting go, not that the model is wrong.
 
+#### Start state
+
+A cold replay drives straight at the window's speed and then plays the
+inputs. The real car can already turn at the window start. In w0174.62
+the car yaws at 2.2 rad/s at full lock, and the cold model starts from
+0 rad/s. `python -m beamng.replay run --windows <folder> --warmup-s <s> --config <config> --out <run folder>`
+starts each window in the real car's state instead:
+
+1. The run puts the car at its home pose, at rest, and holds it there for
+   0.2 s with a throttle input of half the VCU dead zone. This input gives
+   no torque. But the arcade gearbox sees a throttle, so it selects drive
+   and does not hold the car with its auto brake. That brake (0.3 input
+   under 5 rad/s of wheel speed) stopped the spun wheels in the first
+   runs.
+2. In one physics step at `--warmup-s` before the window start, it sets
+   the real speed, sideslip and yaw rate. It puts a force m dv / dt on
+   every node, with v = V + w x r about the chassis centre of mass. The
+   game's cluster acceleration (`applyClusterLinearAngularAccel`) reached
+   only 93% of the speed, because it does not move every node.
+3. In the same step it spins each wheel to roll at its hub speed, and the
+   rear wheels at 1 plus the real rear slip ratio. The force on each hub
+   and tread node is m (w x r) / dt about the axle. It sets the motor
+   speed to the rear wheel speed through the gear ratio.
+4. Through the warm-up the run plays the recorded inputs. With `--follow`
+   it adds a correction toward the real path, which fades out over the
+   last 0.5 s. That is a lead-in. Without it, the warm-up is open loop.
+5. From the window start it plays the recorded inputs alone, as a cold
+   replay does.
+
+The loads (roll, pitch, tire deflection and slip forces) are node
+positions, so the run cannot set them. They build up during the warm-up.
+`--no-wheel-spin` sets the body motion only. The window logs must hold
+the warm-up: prepare them with `--pad-s` at least as long.
+
+`--warmup-s` must be 0 s or more. `--only <window>` runs only that
+window, and you can give it more than once. The command checks both
+before it opens the game. A negative warm-up, an `--only` name that
+`windows.json` does not have, or a folder with no windows stops it with
+one error line and exit code 1. A window whose run fails, for example
+one that spins the car, is a result: the command continues with the next
+window and ends with exit code 1. A game error in `prepare` or in an
+upload stops the command, as in the cold replay.
+
+Session 93 on the Drive day 12/08 config, on smallgrid (runs `t80_*`
+and `t81_*`, 2026-12-12). The windows come from
+`prepare --decel-per-psi 0.0215 --model-brake-decel 25.3 --pad-s 2`,
+except the first row, which has the old brake numbers (runs
+`t77_replay_pc`). The speed errors are medians of the windows without a
+spin. The path gaps are medians over all 15 windows.
+
+| Start | Spins | Speed error (m/s) | Speed error at 2 s (m/s) | Path gap at 1 s (m) | Path gap at 2 s (m) | Path gap at 3 s (m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold, old brake numbers | 8 | +1.8 | +0.8 | 0.64 | 1.98 | 5.23 |
+| Cold | 7 | +1.1 | +0.3 | 0.52 | 1.26 | 3.40 |
+| Cold, `--regen` | 9 | +1.0 | +0.1 | 0.58 | 1.12 | 3.06 |
+| Start state, 0.25 s open warm-up | 7 | +1.1 | +0.2 | 0.84 | 2.03 | 3.72 |
+| Start state, 0.5 s open warm-up | 6 | +1.4 | +0.8 | 0.84 | 2.62 | 5.39 |
+| Start state, 1.5 s open warm-up | 10 | +2.3 | +2.0 | 1.58 | 4.07 | 8.15 |
+| Start state, 0.5 s lead-in | 6 | +1.4 | +0.4 | 0.86 | 2.09 | 3.89 |
+| Start state, 1.5 s lead-in | 6 | +1.4 | +0.8 | 0.80 | 2.00 | 4.85 |
+
+- The new brake numbers cut the path gap at 2 s from 1.98 m to 1.26 m,
+  and the speed error at 2 s from +0.8 m/s to +0.3 m/s.
+- The start state itself works. 0.07 s after it, the median speed error
+  is 0.1 m/s to 0.15 m/s and the median yaw rate error is 0.15 rad/s to
+  0.19 rad/s.
+- But on these windows the cold start gives the smallest path gap. Each
+  window begins at a calm moment, so at the window start the real car is
+  near straight. The cold model's median yaw rate error there is
+  0.01 rad/s, and its speed error is +0.25 m/s.
+- The start state helps in the windows where the cold start does worst:
+  the gap at 2 s in w0132.82 goes from 3.48 m to 2.15 m (0.25 s warm-up),
+  and in w0174.62 from 4.80 m to 3.59 m (0.5 s warm-up). It hurts in calm
+  windows, for example w0197.01, from 0.59 m to 2.07 m. The loads may need
+  more time to build than the warm-up gives.
+- A longer open warm-up drifts: the model is still fast, so a 1.5 s
+  warm-up arrives at the window start 1.84 m/s too fast. The lead-in holds
+  the speed until its correction fades.
+
+#### Game video for the replay viewer
+
+`python -m beamng.replay.capture` writes the game side of the replay
+viewer (`apps/telemetry/analysis/replay_viewer` on the viewer branch). The
+default is a cold start on `smallgrid`, which has no barriers and is the
+level of the replay numbers. For each window it:
+
+1. Puts the car at the level's home pose and runs the cold replay of
+   `python -m beamng.drive replay`: a straight run-up to the window's
+   speed, 1 s of settle at that speed, then the recorded inputs from the
+   window start. It takes no frames in the run-up.
+2. In the settle, 0.1 s before the window start, it pauses the game. It
+   takes the car's pose at the window start from its pose and velocity:
+   the settle holds a straight line at a constant speed. It then places the
+   course and the real path where the GPS position at the window start
+   lies on the car's GPS antenna point, with the real heading on the
+   car's heading (`start_placement`). The map goes from metres east and north to
+   the course frame with the course YAML's `lhr_georeference` block, then
+   to the level with the placement. `replay/geo.py` holds the transforms.
+3. Places the course with `course_place.place(..., teleport=False)`, so
+   the car stays where it is. The default `--cones visual` gives static
+   cones that the car drives through. The course extension counts a hit
+   when the car's footprint touches a cone. `--orange` makes every cone
+   orange in its own size, as on the drive day.
+4. Steps the game at 100 frames per second. After each step it sets a
+   static BeamNGpy camera to the `onboard.rollhoop` pose and takes a
+   1280x720 frame with a 52 deg vertical field of view. The GE extension
+   `lhr_orion/replaycam.lua` computes the pose from the camera row's
+   nodes and offset, with the math of the game's onboard camera mode. The
+   pose is rigid on the chassis, with no smoothing. The real video has
+   HyperSmooth undone, so it needs none either.
+5. Finds the clock offset between the frames and the run's window time
+   from the car's positions. Then it picks the nearest frame for each frame
+   of a 59.94 fps video, with frame 0 at window time 0.
+6. Draws the real path on the ground, 0.02 m above the ground height
+   under each point. It hides the path on each pixel where the camera's
+   annotation image shows a vehicle. It skips the points of the viewer
+   data that have no GPS.
+7. Burns a label into a band along the bottom of each frame: "BeamNG
+   model replay, not real", the window, the clip time, the cones hit so
+   far, the config, the start, the brake mapping, the drag, the steer
+   stops, the level, the course and its cones, the mod's commit and the
+   run date. It reads the motor friction, the hub drag on the front and
+   rear wheel shafts, the front steer stop's ranges and the config name
+   from the installed mod. The generator of the same commit turns the stop
+   ranges into the margin past each lock, in deg. The r15 clips came
+   before this and name only the motor friction. The file gets the same
+   text as its title and comment.
+8. Writes `<viewer>/video/<window>.game.<tag>.mp4` (H.264) and
+   `<window>.game.<tag>.camera.csv`, the camera pose and times of each
+   video frame. The encode runs at below-normal priority.
+9. Adds to the run's JSON the map from the GPS to the level
+   (`lhr_level_map`) and a `capture` record: the course, the cones placed
+   and hit, the label, and how far the predicted start was off. The replay
+   viewer takes the model path through that map, so its map and the video
+   agree.
+10. Writes `<course>.cones.yaml` to the run folder, the course's cones as
+    an fssim file, for the viewer's `--course`.
+
+```bash
+python -m beamng.replay.capture --viewer <viewer> --windows <folder> --runs <run folder> \
+    --frames <scratch folder> --course <cone map file> --sessions d93 --orange \
+    --tag r14_dd1208_cold_smallgrid --mod-commit <commit> --window w0174.62
+```
+
+It needs a running BeamNG.tech with the mod and its meshes. The visual
+cones also need their shapes in the mod: run
+`python -m beamng.mesh cones --out <mod folder>`. Before it films a
+window, the tool deletes what an earlier run of that window left:
+
+- In `--frames`, the frame files that it writes: `f_`, `a_` and `out_`
+  with a number, such as `f_00000.png`. It keeps other files.
+- In `--runs`, the window's run CSV. So the capture cannot use an
+  earlier run's CSV for this run. A run that fails but writes its CSV,
+  such as one that spins the car, still gives a video. A run that fails
+  before it writes its CSV stops the capture.
+
+A camera, ffmpeg, game or input file error stops it with one error line
+and exit code 1. So does a `--window` name that `windows.json` does not
+have. For an ffmpeg error, the line holds ffmpeg's own error text. When
+a lost connection also makes the close fail, the line keeps the first
+error. The viewer data must exist before the capture. The tool reads the
+GPS antenna position from the prepare folder (see
+[Sensor positions](#sensor-positions)). The captures before 2026-12-12 at
+20:00 put the ref node on the GPS path.
+
+The settle shows in the step where it starts, so the window time of the
+placement is known to within half a step (5 ms). The run's JSON gives how
+far the car's pose at window time 0 was from the prediction
+(`start_error_m`).
+
+The session 93 videos of 2026-12-12 (runs `r14_capture`, the r14 car with
+the 6.0 N m motor friction, the Drive day 12/08 config, windows with
+`prepare --decel-per-psi 0.0215 --model-brake-decel 25.3 --regen`, the
+orange d93 cones of the unreviewed cone map file):
+
+| Window | Video frames | Start error (m) | Heading error (deg) | Cones hit |
+| --- | ---: | ---: | ---: | ---: |
+| w0174.62 | 304 | 0.006 | -0.004 | 1 |
+| w0127.74 | 242 | 0.019 | -0.002 | 4 |
+| w0162.04 | 333 | 0.018 | -0.005 | 7 |
+
+- The frames matched the run's positions with an rms error under
+  0.001 m.
+- The placement came 0.0955 s to 0.0975 s before the window start.
+- A run of the same window gives the same path to the last digit. The
+  build without meshes gives the same path as the build with meshes.
+- Each respawn of the car with its meshes took about 0.6 GB of memory that
+  the game did not give back. Run long headless batches on a build with
+  `--no-meshes`, and restart the game when free memory gets low.
+
+`--start state` is the earlier method. The car starts on the real path
+before the window with a start state and a warm-up, as `replay run` does,
+on a course that the tool places before the run (`--area`, or `--at` on a
+level with no areas). If the course does not fit the area, the tool stops
+before it opens the game, as `python -m beamng.course` does without
+`--force`. A negative `--warmup-s` stops it there too.
+
+The first videos, on 2026-12-12, used `--start state` with a 0.25 s open
+warm-up on Hirochi Raceway's drag block, with physics cones and the old
+0.5 N m motor friction. The COTA course ends 4.6 m to 5.3 m from a
+concrete barrier at the edge of the drag block. In w0201.92 and w0162.04
+the model was 5.6 m to 7.1 m off the real path by 3.5 s to 4.0 s and hit
+that barrier. The game then reset the car, so the run and its video ended
+there. BeamNG.tech took about 2.7 frames per second of wall time, or
+about 4 min for a window. In the w0174.62 test the frames matched the
+run's positions with an rms error under 0.001 m.
+
 #### Session 93 on 2026-12-08
 
 Session 93 (the GoPro clip) has 18 slides in 15 windows. The median of
-the car's peak rear slip ratio in a window is 0.67. Its sideslip grows a
-median of 14.1 deg at a slide, and it spins once, at 12 m/s. The runs
+the car's peak rear slip ratio in a window is 0.72. Its sideslip grows a
+median of 14.4 deg at a slide, and it spins once, at 12 m/s. These
+numbers belong to the ref node (see [Sensor positions](#sensor-positions)).
+Before that move they were 0.67 and 14.1 deg. The older tables below
+keep the old numbers. The runs
 used BeamNG.tech with one-pedal driving off (2026-12-12, runs `t75_*`,
 9 psi, rear split).
 
 These runs, and every other replay result in this README up to runs
-`t78_*`, had no coasting drag besides aero and the driveline. Every
-config now has the hub drag, which matches the car's coasting drag (see
-the coasting drag item in
+`t81_*`, had no coasting drag besides aero and the driveline. So did
+the game videos before the r14 build (see
+[Game video for the replay viewer](#game-video-for-the-replay-viewer)).
+Every config now has the hub drag, which matches the car's coasting drag
+(see the coasting drag item in
 [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling)).
 On 2026-12-12, runs `r15_cold_m20_g*` ran the replay again on the hub
 drag car with the steer stops 2.0 deg past the lock (see
 [Front shake at full lock](#front-shake-at-full-lock)), at five grip
-scales. The path gap is the distance from the model's path to the car's
-GPS path in the replay viewer's data, as a median over the windows.
+scales. The path gap is the distance from the model's GPS antenna point
+to the car's GPS path in the replay viewer's data, as a median over the
+windows. With the ref node on the GPS path, the gaps were within 0.09 m
+of these.
 
 | Grip | Spins | Slides over 10 deg, no spin | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error at 2 s (m/s) | Path gap at 1 / 2 / 3 s (m) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Real car | 1 | 13 | 0.67 | 14.1 | - | - | - | - |
-| 0.48 | 8 | 3 | 1.00 | 4.9 | 0.42 | 2.7 | -0.1 | 0.68 / 1.61 / 3.23 |
-| 0.50 | 7 | 4 | 0.60 | 3.6 | 0.44 | 2.8 | -0.3 | 0.61 / 1.67 / 3.56 |
-| 0.52 | 5 | 3 | 0.42 | 3.1 | 0.43 | 3.1 | -0.2 | 0.57 / 1.89 / 4.41 |
-| 0.54 | 4 | 2 | 0.33 | 2.5 | 0.43 | 3.1 | -0.1 | 0.54 / 1.82 / 4.71 |
-| 0.56 | 4 | 1 | 0.27 | 2.7 | 0.43 | 2.3 | -0.1 | 0.51 / 1.84 / 4.82 |
+| Real car | 1 | 13 | 0.72 | 14.4 | - | - | - | - |
+| 0.48 | 8 | 3 | 1.00 | 4.9 | 0.42 | 2.7 | -0.1 | 0.74 / 1.60 / 3.32 |
+| 0.50 | 7 | 4 | 0.60 | 3.6 | 0.44 | 2.8 | -0.3 | 0.69 / 1.66 / 3.57 |
+| 0.52 | 5 | 3 | 0.42 | 3.1 | 0.43 | 3.1 | -0.2 | 0.64 / 1.86 / 4.47 |
+| 0.54 | 4 | 2 | 0.33 | 2.5 | 0.43 | 3.1 | -0.1 | 0.61 / 1.83 / 4.67 |
+| 0.56 | 4 | 1 | 0.27 | 2.7 | 0.43 | 2.3 | -0.1 | 0.58 / 1.76 / 4.78 |
 
 - No grip matches both the spins and the slides. With less grip the
   rear slips as much as the car's, but the model then spins and does
   not slide. With more grip the model spins less, but its rear slips
   half as much as the car's.
 - The Drive day 12/08 config kept a grip of 0.5. Its rear slip ratio,
-  0.60, is the nearest to the car's 0.67, and it is in the middle of the
-  trade between spins and slides. Since 2026-12-12 the config uses 0.45,
-  with the rear sliding friction (see
-  [Rear sliding friction](#rear-sliding-friction)).
+  0.60, is the nearest to the car's 0.72, and it is in the middle of the
+  trade between spins and slides. The move to the ref node changed no
+  choice here. Since 2026-12-12 the config uses 0.45, with the rear
+  sliding friction (see [Rear sliding friction](#rear-sliding-friction)).
 
 The balance is a share of the way from the `vehicle.yml` aero part to
 the team CFD part. A test build blended the lift of each force node, so
@@ -1189,38 +1527,37 @@ the front axle gets -6%, 10%, 27%, 43% and 59% of the downforce. The
 damper scale went from 1.13 to 1.35 in proportion. We did not check the
 pitch response at the middle balances. Grip 0.5 is a `lhr_grip` of 0.5.
 
-| Balance, grip | Spins | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Slides followed by more than 5 deg | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error (m/s) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Real car | 1 | 0.67 | 14.1 | 18 of 18 | - | - | - |
-| `vehicle.yml`, raw grip | 0 | 0.28 | 1.9 | 2 | 0.59 | 1.1 | +2.4 |
-| `vehicle.yml`, road grip | 0 | 0.21 | 1.5 | 1 | 0.47 | 1.5 | +2.7 |
-| 25%, road grip | 1 | 0.23 | 1.4 | 3 | 0.48 | 1.4 | +2.3 |
-| 50%, road grip | 6 | 0.30 | 1.9 | 5 | 0.49 | 1.3 | +0.6 |
-| 75%, road grip | 9 | 0.46 | 2.7 | 6 | 0.52 | 1.3 | -1.1 |
-| CFD, road grip | 10 | 0.63 | 1.8 | 5 | 0.59 | 1.2 | -1.7 |
-| CFD, raw grip | 9 | 0.64 | 1.8 | 4 | 0.71 | 1.1 | -0.3 |
-| `vehicle.yml`, grip 0.5 | 7 | 0.34 | 3.7 | 6 | 0.46 | 2.3 | +0.5 |
-| 25%, grip 0.5 | 9 | 0.66 | 5.5 | 9 | 0.46 | 2.7 | -0.2 |
-| 50%, grip 0.5 | 12 | 0.73 | 4.8 | 9 | 0.48 | 2.5 | -1.7 |
-| 75%, grip 0.5 | 14 | 0.90 | 9.6 | 10 | 0.59 | 2.5 | -2.8 |
-| CFD, grip 0.5 | 15 | 0.88 | 39.1 | 13 | 0.94 | 2.4 | -4.1 |
+| Balance, grip | Spins | Peak rear slip ratio | Sideslip growth at the car's slides (deg) | Slides followed by more than 5 deg | Yaw rate rms, first 2 s (rad/s) | Time to yaw divergence (s) | Speed error, no spin (m/s) | Speed error at 2 s, no spin (m/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Real car | 1 | 0.67 | 14.1 | 18 of 18 | - | - | - | - |
+| `vehicle.yml`, raw grip | 0 | 0.28 | 1.9 | 2 | 0.59 | 1.1 | +2.2 | +1.3 |
+| `vehicle.yml`, road grip | 0 | 0.21 | 1.5 | 1 | 0.47 | 1.5 | +2.3 | +1.7 |
+| 25%, road grip | 1 | 0.23 | 1.4 | 3 | 0.48 | 1.4 | +2.2 | +1.6 |
+| 50%, road grip | 6 | 0.30 | 1.9 | 5 | 0.49 | 1.3 | +2.0 | +0.9 |
+| 75%, road grip | 9 | 0.53 | 1.8 | 5 | 0.52 | 1.3 | +2.1 | +1.8 |
+| CFD, road grip | 10 | 0.68 | 1.6 | 4 | 0.59 | 1.2 | +1.8 | +1.5 |
+| CFD, raw grip | 9 | 0.71 | 1.8 | 4 | 0.71 | 1.1 | +2.6 | +2.1 |
+| `vehicle.yml`, grip 0.5 | 7 | 0.34 | 3.7 | 6 | 0.46 | 2.3 | +2.1 | +0.9 |
+| 25%, grip 0.5 | 8 | 0.66 | 5.5 | 9 | 0.46 | 2.7 | +1.8 | +0.8 |
+| 50%, grip 0.5 | 12 | 0.86 | 4.8 | 9 | 0.48 | 2.5 | +1.8 | +0.7 |
+| 75%, grip 0.5 | 14 | 0.90 | 15.4 | 11 | 0.59 | 2.5 | +1.6 | -0.4 |
+| CFD, grip 0.5 | 15 | 1.07 | 46.1 | 12 | 0.94 | 2.4 | - | - |
+| Drive day 12/08 config | 8 | 0.75 | 5.3 | 9 | 0.46 | 2.7 | +1.8 | +0.8 |
 
 - On the road grip, the `vehicle.yml` car does not slide. Its rear slip
   ratio peaks at 0.21, and its sideslip grows 1.5 deg at the car's
   slides.
 - More front downforce and less grip both let the rear slip. On the
-  road grip, the rear slip ratio stays at 0.46 or less up to 75% of the
-  way, and the CFD balance reaches 0.63. On grip 0.5 the ratio passes
+  road grip, the rear slip ratio stays at 0.53 or less up to 75% of the
+  way, and the CFD balance reaches 0.68. On grip 0.5 the ratio passes
   the car's 0.67 between 25% and 50% of the way.
 - 25% of the way on grip 0.5 matches the car best. Its rear slip ratio
-  is 0.66, its speed error is -0.2 m/s, and its yaw rate stays with the
-  car's for 2.7 s. It spins in 9 of 15 windows. 3 of those spins start
-  before the car's slide. The other 6 start after it, when the driver's
-  countersteer turns the model.
-- Grip 0.5 also matches the speed. With the `vehicle.yml` balance the
-  model is 2.4 m/s to 2.7 m/s too fast on the raw and road grip, and
-  0.5 m/s too fast on grip 0.5. So the 12/08 track may have had less
-  grip than the road grip scale.
+  is 0.66, and its yaw rate stays with the car's for 2.7 s. It spins in
+  8 of 15 windows. 3 of those spins start before the car's slide. The
+  other 5 start after it, when the driver's countersteer turns the model.
+- Every case runs faster than the car: by a median of 1.6 m/s to
+  2.6 m/s over the window, in the windows without a spin. The grip does
+  not change that much. See [Brakes and drag](#brakes-and-drag).
 - No case follows the car's slides fully. Up to 50% of the way, the
   sideslip grows 1.4 deg to 5.5 deg at the car's slides, against
   14.1 deg. The open-loop method may cause part of this gap, and the
@@ -1239,6 +1576,59 @@ At 25% of the way, closed loop, with one-pedal driving off (runs
 - Abuse runs: 6 of 22 pass, against 7 of 22 with the `vehicle.yml`
   balance. `tighten-27mps` fails on a front wheel shake of 2.3 deg, and
   its limit is 2.0 deg.
+
+#### Brakes and drag
+
+The model runs faster than the car at the same brake pressure. The
+table compares the car's GoPro accelerometer in session 93 with the
+replay runs of the Drive day 12/08 config (runs `t77_replay_pc`, the
+first 2.5 s of each window, sideslip under 10 deg). All samples have no
+motor torque and more than 5 m/s. Straight is |ay| under 2 m/s^2, and a
+corner is |ay| over 4 m/s^2.
+
+| Front line pressure | Car, straight (m/s^2) | Model, straight (m/s^2) | Car, corner (m/s^2) | Model, corner (m/s^2) |
+| --- | ---: | ---: | ---: | ---: |
+| 0 psi (coasting) | 0.88 | 0.65 | 1.86 | 1.54 |
+| About 100 psi | 2.85 | 1.29 | 3.66 | 2.77 |
+| About 240 psi | 5.94 | 3.32 | 5.12 | 3.80 |
+| About 370 psi | 6.79 | 4.84 | 6.48 | 5.52 |
+
+- Above coasting, the car gets about 0.019 m/s^2 for each psi from
+  100 psi to 250 psi, and 0.016 m/s^2 at 370 psi. In a straight line with
+  |ay| under 3 m/s^2, a fit up to 230 psi gives 0.0215 m/s^2 per psi.
+  Above about 230 psi the car's deceleration stays near 6.2 m/s^2 to
+  6.9 m/s^2. The tires may limit it there.
+- Straight-line brake steps on the Drive day 12/08 config at 12 m/s (runs
+  `t79_brake_steps`, 2026-12-12) give 25.3 m/s^2 per unit of brake input
+  above coasting, from 0.01 to 0.3. The model has no brake dead zone: a
+  line through the steps crosses zero at 0.002. The replay assumed
+  28.1 m/s^2, from the brake torque.
+- So with the old numbers (0.013 m/s^2 per psi over 28.1 m/s^2), the
+  model braked at about 54% of the car's rate. That gave most of the speed
+  error.
+- The car's motor torque goes below zero in 9% of the samples, by
+  10.7 N m on average. That is about 0.66 m/s^2 of deceleration. The
+  replay drops it, unless `prepare --regen` asks for it through the brake.
+- Coasting, the model loses about 0.25 m/s^2 to 0.3 m/s^2 less than the
+  car in a straight line at 7 m/s to 10 m/s. The car's control channels
+  rule out regeneration as the cause:
+  - The VCU's torque request never goes below 0 N m in the session.
+  - The linelock flag stays 0, so the rear brake regeneration was off.
+  - The inverter's torque feedback has a median of 0 N m while coasting.
+
+  So the rest is mechanical: rolling resistance, the chain, the
+  differential and bearings, the motor's iron and bearing losses, or brake
+  pad drag. The data cannot split them. The model's own drag besides aero
+  is about 0.24 m/s^2 at 11.6 m/s, and its aero drag 0.38 m/s^2. In
+  corners the car and the model both lose about 0.9 m/s^2 to 1.0 m/s^2
+  more than in a straight line.
+
+  These numbers are from before the hub drag. The hub drag now gives the
+  car's coasting drag. See the coasting drag item in
+  [Data questions for vehicle modeling](#data-questions-for-vehicle-modeling).
+
+The straight samples are few: 34 to 239 for the car and 17 to 52 for the
+model in each row.
 
 ## Compare with BobSim
 

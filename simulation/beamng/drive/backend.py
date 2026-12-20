@@ -227,15 +227,17 @@ class BeamngpyBackend(GameLuaBackend):
         self._call(bng.control.pause)
 
     @classmethod
-    def open(cls, host="localhost", port=TECH_PORT, home=None, user=None, launch=True, module=None, **kwargs):
-        """Connects to BeamNG.tech on the port, or starts it there when launch is true and none answers."""
+    def open(cls, host="localhost", port=TECH_PORT, home=None, user=None, launch=True, module=None, nogpu=False,
+             **kwargs):
+        """Connects to BeamNG.tech on the port, or starts it there when launch is true and none answers. nogpu starts
+        it with -headless -gfx null: physics only, with no rendering and no GPU."""
         if module is None:
             try:
                 import beamngpy as module
             except ImportError as err:
                 raise DriveError("The beamngpy backend needs beamngpy and BeamNG.tech. Use --backend mcp.") from err
         errors = tuple(getattr(module.logging, name) for name in ("BNGError", "BNGValueError", "BNGDisconnectedError"))
-        bng = module.BeamNGpy(host, port, home=home, user=user)
+        bng = module.BeamNGpy(host, port, home=home, user=user, **({"nogpu": True} if nogpu else {}))
         try:
             bng.open(launch=launch)
         except errors + (OSError,) as err:
@@ -347,9 +349,12 @@ class BeamngpyBackend(GameLuaBackend):
         if quit:
             self._call(self.bng.close)
             return
-        self._call(self.bng.control.resume)
-        self._call(self.bng.settings.set_nondeterministic)
-        self._call(self.bng.disconnect)
+        try:
+            self._call(self.bng.control.resume)
+            self._call(self.bng.settings.set_nondeterministic)
+        finally:
+            # A lost connection fails the resume. Disconnect anyway, so the socket closes.
+            self._call(self.bng.disconnect)
 
 
 def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5, start_timeout_s=20.0,
