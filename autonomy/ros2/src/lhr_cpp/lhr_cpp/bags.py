@@ -23,6 +23,9 @@ def _open(path, topics, optional=()):
     if missing:
         raise ValueError(f'{path} has no {", ".join(missing)}; it has {", ".join(sorted(types))}')
     topics = [topic for topic in topics if topic in types]
+    if not topics:
+        raise ValueError(f'{path} has none of the requested topics; '
+                         f'it has {", ".join(sorted(types))}')
     reader.set_filter(rosbag2_py.StorageFilter(topics=topics))
     return reader, {topic: types[topic] for topic in topics}
 

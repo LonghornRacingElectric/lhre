@@ -1,0 +1,151 @@
+{
+  "why": "The look of each material in the game (mesh/finish.py). Only builds of the vehicle named here take it. The keys of materials are part_rules targets, and a double-sided twin (<name>_2s) takes the entry of its target. stage sets BeamNG stage 0 fields over the GLB values. Colours are linear 0-1, as BeamNG reads baseColorFactor. maps names generated maps: twill or sidewall.",
+  "vehicle": "lhr_orion",
+  "remap": [
+    {
+      "meshes": "_wheel_(fl|fr|rl|rr)$",
+      "from": "aluminum",
+      "to": "rim",
+      "why": "The OZ Racing magnesium rims are satin black in every comp photo (IMG_2858, IMG_2880, IMG_2886). The scene gives them aluminium."
+    }
+  ],
+  "materials": {
+    "carbon": {
+      "maps": "twill",
+      "stage": {
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallicFactor": 0.0,
+        "roughnessFactor": 0.42,
+        "clearCoatFactor": 0.85,
+        "clearCoatRoughnessFactor": 0.06
+      },
+      "why": "Gloss clear-coated 2x2 twill. The resin coat gives the sharp sky reflections of IMG_2858. The fibres under it stay rougher."
+    },
+    "aluminum": {
+      "stage": {
+        "baseColorFactor": [
+          0.62,
+          0.63,
+          0.65,
+          1.0
+        ],
+        "metallicFactor": 1.0,
+        "roughnessFactor": 0.3
+      },
+      "why": "Bare machined 6061 and 7075: the bright silver bell cranks and brackets of IMG_2880. The scene colour is darker than the photos."
+    },
+    "steel": {
+      "stage": {
+        "baseColorFactor": [
+          0.5,
+          0.5,
+          0.52,
+          1.0
+        ],
+        "metallicFactor": 1.0,
+        "roughnessFactor": 0.35
+      },
+      "why": "Zinc-plated bolts, rod ends and the brake rotors."
+    },
+    "dark_metal": {
+      "stage": {
+        "baseColorFactor": [
+          0.06,
+          0.06,
+          0.065,
+          1.0
+        ],
+        "metallicFactor": 0.5,
+        "roughnessFactor": 0.45
+      },
+      "why": "Hard anodized aluminium: the grey sprocket and the differential parts of IMG_2880."
+    },
+    "tire": {
+      "maps": "sidewall",
+      "stage": {
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallicFactor": 0.0,
+        "roughnessFactor": 0.62
+      },
+      "why": "Matte rubber with a slight sheen, and the Hoosier wordmark on both sidewalls."
+    },
+    "rim": {
+      "maps": "sidewall",
+      "stage": {
+        "baseColorFactor": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallicFactor": 0.3,
+        "roughnessFactor": 0.48
+      },
+      "why": "Satin black painted magnesium, with the OZ print on the outer lip."
+    }
+  },
+  "twill": {
+    "why": "3K 2x2 twill. The weave in IMG_2886 has tows about 2.2 mm wide. The build box-projects the carbon UVs at 36 mm a tile (part_rules carbon bake), so a tile has 16 tows of 2.25 mm each way.",
+    "px": 512,
+    "tile_m": 0.036,
+    "tows_per_tile": 16,
+    "warp_srgb": 44,
+    "weft_srgb": 30,
+    "streak": 0.03,
+    "relief_px": 3.0,
+    "seed": 7
+  },
+  "sidewall": {
+    "why": "livery/orion_comp/TIRE_RIM_MARKINGS.png is 1800 x 360 px: 0.1 deg a column (half a turn) and 0.25 mm a row from a radius of 205 mm at the top. The real tire has two wordmarks half a turn apart, so the texture repeats twice a turn.",
+    "tire": "tire",
+    "rim": "rim",
+    "px": [
+      2048,
+      512
+    ],
+    "r_top_m": 0.205,
+    "mm_per_row": 0.25,
+    "art_rows": 360,
+    "repeats": 2,
+    "rim_lip_m": 0.1435,
+    "lip_m": [
+      0.125,
+      0.146
+    ],
+    "rim_plain_m": 0.12,
+    "tread_m": 0.2,
+    "shoulder_m": 0.196,
+    "wall_min_dot": 0.35,
+    "letter_relief_px": 2.0,
+    "rubber_srgb": [
+      36,
+      36,
+      36
+    ],
+    "paint_srgb": [
+      218,
+      208,
+      182
+    ],
+    "rim_srgb": [
+      24,
+      24,
+      26
+    ],
+    "print_srgb": [
+      225,
+      225,
+      225
+    ]
+  }
+}

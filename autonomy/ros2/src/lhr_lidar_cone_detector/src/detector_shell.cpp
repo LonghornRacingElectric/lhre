@@ -331,6 +331,10 @@ void DetectorShell::process()
     } catch (const tf2::TransformException & caught) {
       error = caught.what();
       continue;
+    } catch (const std::invalid_argument & caught) {
+      // tf2 stores an infinite pose, but transform_matrix refuses it.
+      error = caught.what();
+      continue;
     }
     try {
       cloud_to_xyz(*cloud, xyz_, &times_);

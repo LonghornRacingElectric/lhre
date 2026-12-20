@@ -615,6 +615,18 @@ TEST_F(DetectorShellTest, MalformedCloudCannotReachCore)
   EXPECT_FALSE(shell.core().last_scan_ns.has_value());
 }
 
+TEST_F(DetectorShellTest, InfinitePoseCannotStopTheNode)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  auto pose = odom(1);
+  pose.pose.pose.position.x = std::numeric_limits<double>::infinity();
+  shell.on_odom(pose);
+  shell.on_cloud(cloud(1));
+  EXPECT_NO_THROW(shell.process());
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
 TEST(Markers, MatchesStylesAndDeletesOldNamespaces)
 {
   const std::vector<std::array<double, 3>> cones{{4.0, 2.0, 1.0}, {5.0, -2.0, 1.0}};
