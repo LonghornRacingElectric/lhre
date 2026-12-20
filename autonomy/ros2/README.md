@@ -641,6 +641,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
+| `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
 | `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
 | `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for Foxglove |
@@ -1064,6 +1065,10 @@ estimates only supply estimator-error measurements. Missing
 truth, shortcuts, odometry gaps and clock resets cannot produce an accepted
 lap. Invalidated runs terminate with `invalid_lap` rather than waiting for
 a timeout. See the [scoring contract](src/lhr_metrics/README.md#reference-and-lap-contract).
+The mission then stays `DRIVING`, because no lap arrives. The node
+publishes its outcome on `/lhr/metrics/outcome`, and the gate and fault
+runners end the run from it
+([how a run ends](../testing/tools/gate/README.md#how-a-run-ends)).
 
 A run now ends by itself. Metrics finishes on a completed lap, on the
 mission reaching `FINISHED` (so missions with no lap, such as

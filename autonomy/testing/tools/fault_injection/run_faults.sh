@@ -123,7 +123,8 @@ one_run() {  # id kind track seed v_max seconds [launch args...]
         > "$bag.launch.log" 2>&1 &
     local launch=$!
     # Fault trials run to the sim-time cap. Clean runs settle after the
-    # mission ends. A stopped /clock is a hung run.
+    # mission ends, or after metrics ends the run without a lap. A stopped
+    # /clock is a hung run.
     local code=0
     python3 "$HERE/../gate/watch_run.py" --cap "$secs" --hang "$HANG_S" "${watch_args[@]}" \
         --pid "$launch" --out "$OUT/bags/$id.end.txt" || code=$?
