@@ -219,6 +219,29 @@ def test_a_missing_topic_is_an_error_not_a_pass(tmp_path):
         parity.run(parity_fakes.Doubling({}), [bag])
 
 
+def test_a_bag_may_lack_only_an_optional_input(tmp_path):
+    class Optional(parity_fakes.Doubling):
+        inputs = {'value': '/value', 'extra': '/extra'}
+        optional_inputs = ('extra',)
+
+    both = tmp_path / 'both'
+    bags.write_messages(both, [('/value', Float64(data=1.0), 1_000 * MS),
+                               ('/extra', Float64(data=2.0), 1_050 * MS)])
+    assert parity.run(Optional({}), [both]).messages == 2
+    report = parity.run(Optional({}), [_bag(tmp_path / 'value', [1.0, 2.0, 3.0])])
+    assert report.passed and report.messages == 3
+    with pytest.raises(ValueError, match='/value'):
+        parity.run(Optional({}), [_bag(tmp_path / 'extra', [1.0], topic='/extra')])
+
+
+def test_a_bag_with_no_requested_topic_raises(tmp_path):
+    class AllOptional(parity_fakes.Doubling):
+        optional_inputs = ('value',)
+
+    with pytest.raises(ValueError, match='none of the requested topics'):
+        parity.run(AllOptional({}), [_bag(tmp_path / 'other', [1.0], topic='/other')])
+
+
 def test_nothing_compared_does_not_pass(tmp_path):
     bag = _bag(tmp_path / 'bag', [1.0, 2.0])
     report = parity.run(parity_fakes.Ticking({}), [bag], limit=1)
