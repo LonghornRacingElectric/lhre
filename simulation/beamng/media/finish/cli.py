@@ -30,6 +30,8 @@ def parse_args(argv):
     a.add_argument("--shutter", type=float, default=180.0, help="shutter angle in deg")
     a.add_argument("--mult", type=int, default=4, help="in-between frames per source frame")
     a.add_argument("--size", default="1920x1080", help="output size, WxH")
+    a.add_argument("--src-size", help="with --prep: the source clip size, WxH. A larger source is downscaled in "
+                                      "linear light before the motion blur. Default: --size")
     a.add_argument("--dry-run", action="store_true", help="print the ffmpeg command and do not run it")
     args = p.parse_args(argv)
     if args.cmd == "luts":
@@ -44,11 +46,17 @@ def parse_args(argv):
         if not m:
             p.error(f"--size {args.size!r}: give WxH, for example 1920x1080")
         args.w, args.h = int(m.group(1)), int(m.group(2))
+        ms = re.fullmatch(r"(\d+)x(\d+)", args.src_size or args.size)
+        if not ms:
+            p.error(f"--src-size {args.src_size!r}: give WxH, for example 3840x2160")
+        args.sw, args.sh = int(ms.group(1)), int(ms.group(2))
     return args
 
 
 def apply_command(args):
-    pre = chains.motion_blur_chain(args.src_fps, args.fps, args.shutter, args.mult) + "," if args.prep else ""
+    # prep_chain downscales first: motion estimation at 4K costs 4 times as much as at 1080p.
+    pre = (chains.prep_chain(args.src_fps, args.fps, args.sw, args.sh, args.w, args.h, args.shutter, args.mult)
+           + ",") if args.prep else ""
     g = (f"[0:v]{pre}scale={args.w}:{args.h}:flags=lanczos,"
          + chains.chain(args.preset, args.w, args.h, lut_dir=args.lut_dir, texture=not args.no_texture) + "[out]")
     cmd = ["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(args.src), "-filter_complex", g, "-map", "[out]"]
