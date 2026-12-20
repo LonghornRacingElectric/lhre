@@ -924,7 +924,7 @@ def main(argv=None, stdout=None):
         meta, windows = game.read_windows(args.windows, args.window)
         reference = game.read_columns(args.windows / "reference.csv")
         if args.start == "state":
-            game.check_warmup(args.warmup_s)
+            game.check_warmup(args.warmup_s, args.follow)
             placement, z = state_placement(args, course)
         args.runs.mkdir(parents=True, exist_ok=True)
         # The viewer draws the same cones with --course.

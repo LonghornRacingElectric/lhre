@@ -1310,13 +1310,16 @@ positions, so the run cannot set them. They build up during the warm-up.
 `--no-wheel-spin` sets the body motion only. The window logs must hold
 the warm-up: prepare them with `--pad-s` at least as long.
 
-`--warmup-s` must be 0 s or more. `--only <window>` runs only that
-window, and you can give it more than once. The command checks both
-before it opens the game. A negative warm-up, an `--only` name that
-`windows.json` does not have, or a folder with no windows stops it with
-one error line and exit code 1. A window whose run fails, for example
-one that spins the car, is a result: the command continues with the next
-window and ends with exit code 1. A game error in `prepare` or in an
+`--warmup-s` must be 0 s or more. With `--follow` it must be 0.01 s or
+more, one step of the lead-in reference. A shorter warm-up gives a
+reference file of one row, and the game cannot read it. `--only <window>`
+runs only that window, and you can give it more than once. The command
+checks both before it opens the game, and so does
+`python -m beamng.replay.capture --start state`. A warm-up that is too
+short, an `--only` name that `windows.json` does not have, or a folder
+with no windows stops it with one error line and exit code 1. A window
+whose run fails, for example one that spins the car, is a result: the
+command continues with the next window and ends with exit code 1. A game error in `prepare` or in an
 upload stops the command, as in the cold replay.
 
 Session 93 on the Drive day 12/08 config, on smallgrid (runs `t80_*`
