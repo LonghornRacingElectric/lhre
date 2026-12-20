@@ -346,6 +346,7 @@ local function finish(state, message)
   run.pendingWrite = true
   releaseInputs()
   if run.loggerCsv then controller.getControllerSafe("lhr_orion_logger").stop("maneuver " .. state) end
+  if run.crashlog then run.crashlog.stop(state, run.tZero) end
   log(state == "done" and 'I' or 'E', TAG, string.format("maneuver %s %s: %s", run.id, state, message))
 end
 
@@ -448,7 +449,8 @@ local function steerProfile(tm, dt, v, r)
   if mode == "sine" then
     local ts = st.start_s or 0
     if tm < ts then return 0 end
-    return st.amplitude_deg * math.sin(2 * math.pi * st.freq_hz * (tm - ts))
+    local amplitude = st.amplitude_deg or (st.lock_fraction or 0) * run.lock
+    return amplitude * math.sin(2 * math.pi * st.freq_hz * (tm - ts))
   end
   if mode == "ramp" then
     local ts = st.start_s or 0
@@ -642,6 +644,19 @@ local function step(dt)
   run.now = {v = v, vy = vy, r = r, wx = wx, wy = wy, wz = wz}
   local full = p.throttle_mode == "full"
 
+  -- A crash run coasts from coast_at_m along its start heading, whatever its phase.
+  if p.coast_at_m and not run.coastAt then
+    local px, py = obj:getPositionXYZ()
+    if (px - run.x0) * run.fx0 + (py - run.y0) * run.fy0 >= p.coast_at_m then
+      run.coastAt = run.t
+      if run.phase ~= "maneuver" then
+        enterPhase("maneuver")
+        run.tZero = run.t
+        writeStatus()
+      end
+    end
+  end
+
   if run.phase == "lead_in" then
     if run.p.start_state and not run.startState and run.t >= run.injectAt then
       applyStartState(run.p.start_state, dt, fx, fy, lx, ly, ux, uy, uz)
@@ -713,6 +728,10 @@ local function step(dt)
       run.throttle = from.throttle + f * ((pedal.throttle or 0) - from.throttle)
       run.brake = from.brake + f * ((pedal.brake or 0) - from.brake)
     end
+    if run.coastAt then
+      run.throttle, run.brake = 0, 0
+      if run.t - run.coastAt >= (p.after_coast_s or 3) then finish("done", "crash run ended") end
+    end
   else
     run.hwCmd = 0
   end
@@ -753,6 +772,10 @@ local function onPhysicsStep(dt)
   if not run or run.state ~= "running" then return end
   local ok, err = pcall(step, dt)
   if not ok then finish("failed", "error: " .. tostring(err)) end
+  if run.crashlog then
+    ok, err = pcall(run.crashlog.step, dt, run.t)
+    if not ok then log('E', TAG, "crash log: " .. tostring(err)) end
+  end
 end
 
 local function updateGFX(dt)
@@ -762,6 +785,7 @@ local function updateGFX(dt)
     run.state = "failed"
     run.message = "could not write " .. tostring(run.csvPath)
   end
+  if run.crashlog and not run.crashlog.write() then log('E', TAG, "could not write the crash log") end
   run.written = true
   writeStatus()
 end
@@ -849,6 +873,14 @@ local function start(params)
   end
   run.chassis, run.chPos, run.chVel = chassisNodes(), {}, {}
   local fx, fy, fz, _, _, _, ux, uy, uz = frame()
+  run.x0, run.y0 = obj:getPositionXYZ()
+  local fl = math.sqrt(fx * fx + fy * fy)
+  run.fx0, run.fy0 = fx / math.max(fl, 1e-9), fy / math.max(fl, 1e-9)
+  if params.crash_log then
+    extensions.load("lhr_orion/crashlog")
+    run.crashlog = extensions.lhr__orion_crashlog
+    if run.crashlog then log('I', TAG, "crash log: " .. tostring(run.crashlog.start(params.crash_log))) end
+  end
   local wx, wy, wz = chassisMotion(ux, uy, uz)
   run.speedRef = max(wx * fx + wy * fy + wz * fz, 0)
 
@@ -882,7 +914,8 @@ local function start(params)
   if params.arcade ~= false and controller.mainController and controller.mainController.setGearboxMode then
     controller.mainController.setGearboxMode('arcade')
   end
-  input.event("parkingbrake", 0, FILTER_DIRECT)
+  -- A held foot brake at rest selects reverse in the arcade gearbox, so a parked car holds its parking brake.
+  input.event("parkingbrake", params.parking_brake and 1 or 0, FILTER_DIRECT)
   -- The cockpit part holds the motor off until the ready-to-drive sequence. A test run skips that sequence.
   local rtd = controller.getController("lhr_orion_rtd")
   if rtd and rtd.skip then rtd.skip() end

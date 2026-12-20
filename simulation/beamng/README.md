@@ -44,7 +44,7 @@ The rest of lhre is MIT
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
 | `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, wheel runout, tire rig, cockpit |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
-| `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
+| `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs and `drive/crash.py` the crash runs |
 | `replay/` | Replays a drive day's measured inputs open loop and compares the yaw, sideslip and rear wheelspin with the car. See [Replay a drive day](#replay-a-drive-day) |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `course/` | Places a cone course from `lhr_gazebo/worlds` in a level and puts Orion at its start. See [Cone courses](#cone-courses) |
@@ -742,8 +742,9 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
 1. Turn on the MCP server and start the game.
 2. From `simulation/`, run `python -m beamng.drive steady-state`. The other
    maneuvers are `step-steer`, `sine-steer`, `ramp-steer`, `accel-0-60`,
-   `top-speed`, `abuse`, `playback` (see [Playback](#playback)) and
-   `replay` (see [Replay a drive day](#replay-a-drive-day)).
+   `top-speed`, `abuse`, `crash` (see [Crash runs](#crash-runs)),
+   `playback` (see [Playback](#playback)) and `replay` (see
+   [Replay a drive day](#replay-a-drive-day)).
 3. Find the results in `out/beamng/drive/`.
 
 ### BeamNG.tech backend
@@ -1018,6 +1019,71 @@ It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
   0.16 m off the axis. The vehicle-side list of
   touching objects (`obj:getObjectCollisionIds`) stayed empty for the
   cone, so the runner does not use it.
+
+### Crash runs
+
+`crash` drives the car into rigid walls, other cars and a ramp, and
+swings the steering from lock to lock at walking pace. Run it after every
+change to the generator that can change a crash, and put its summary in
+the PR. It
+has 13 runs:
+
+| Run | What happens |
+| --- | --- |
+| `crash-ia-7mps` | Head-on into a rigid wall at 7 m/s, the speed of the FSAE impact attenuator test |
+| `crash-wall-10mps`, `-20mps`, `-30mps` | Head-on into a rigid wall at 10, 20 and 30 m/s |
+| `crash-wall45-20mps` | Into a rigid wall that is turned 45 deg, at 20 m/s. The front-left corner hits first |
+| `crash-parked-20mps` | Into the back of a parked stock car (the Ibishu Covet) at 20 m/s |
+| `crash-side-15mps` | Orion stands with its parking brake on, and a stock car drives into its left side at 15 m/s |
+| `crash-ramp-20mps` | A ramp 0.8 m high and 3 m long under the left wheels only, at 20 m/s |
+| `crash-steer-0mps`, `-0mps-thr50` | From rest, the handwheel swings from lock to lock 3 times at 1 Hz. The second run holds 50% throttle |
+| `crash-steer-1mps`, `-2mps` | The same swing while the speed holds at 1 m/s or 2 m/s |
+| `crash-steer-2mps-coast` | The same swing while the car coasts down from 2 m/s |
+
+The steer runs have no target. In BeamNG.tech, a player turned the
+steering far from rest, and the game reported two instabilities with no
+collision. These runs look for that case.
+
+```bash
+python -m beamng.drive crash --backend beamngpy --no-launch --port 25252
+python -m beamng.drive.crash <folder>
+```
+
+- **The targets.** The game engine extension
+  `lua/ge/extensions/lhr_orion/crash.lua` places each target at the car's
+  pose before the run and removes it after the run, also after a failed
+  run. The walls and the ramp are the game's own procedural primitives,
+  which are static and rigid. The cars are stock vehicles. A ray cast
+  checks that a wall has collision and where it stands.
+- **The approach.** In a run with a target, the car drives to its speed,
+  holds it and then coasts from `coast_at_m` along its start heading, about 0.25 s before
+  the contact. So no throttle pushes it into the target. The run ends
+  3 s after the coast starts. The target stands far enough ahead for the
+  speed ramp, the settle and 2 s at speed.
+- **The other car.** In the side run, the runner starts a maneuver in the
+  stock car too. It drives to its speed and coasts into Orion. Its CSV
+  goes next to the run as `<run>.striker.csv`. A held foot brake at rest
+  selects reverse in the game's arcade gearbox, so a parked car holds its
+  parking brake instead.
+- **The log.** The runner logs at 1000 Hz. The vehicle extension
+  `lua/vehicle/extensions/lhr_orion/crashlog.lua` runs in each physics
+  step. It writes `<run>.crashlog.json` with the peak tension and
+  compression of each beam, the peak speed of each node against the
+  chassis, the beams that broke or deformed, the node positions at the
+  start and at the end, and the states of the last 200 steps. These steps
+  stop 20 steps after the first node passes 1000 m/s against the chassis.
+  So after an instability they show which nodes and beams diverged first.
+  `--crash-log` adds the same log to any other maneuver. The abuse runs
+  use it to measure the beam loads of normal driving.
+- **The check.** `python -m beamng.drive.crash <folder>` writes
+  `crash_summary.md` and `crash_summary.json`. It takes the deceleration
+  from the chassis speed, low-passed at 100 Hz, close to the SAE J211
+  channel class 60. The contact starts where it first passes 2 g. If the
+  car stops, the pulse ends there, as in the FSAE impact attenuator test.
+  The mean is the speed change over the pulse. The rebound is the backward
+  speed after the contact as a share of the speed before it. A part has
+  come off when a node of it moved more than 0.3 m against the chassis.
+  The check returns 2 if any run has an instability.
 
 ### Drive logger
 
@@ -6459,6 +6525,12 @@ tests. They need no game. To run only these tests on the host, run
   measures a steady oscillation. The cone check wants the nose to touch
   the cone first, and the backend places and removes the cone, also
   after a failed run.
+- `test_beamng_crash.py`: the crash runs. The crash suite has its 13 runs, and the targets stand past
+  the speed ramp. The runner places the targets, starts the other car and
+  clears the targets, also after a failed run. `--crash-log` adds the log
+  to any run, and the abuse check skips the logs. The crash check
+  measures a known pulse, its rebound, a side hit and the parts that came
+  off.
 - `test_beamng_tirerig.py`: the PAC2002 reference values and signs, the
   metrics of synthetic sweeps, and the rig vehicle. The rig has Orion's
   wheel options and front-left upright, and every node is inside the

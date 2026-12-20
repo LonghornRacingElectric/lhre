@@ -18,6 +18,10 @@ VEHICLE_CONE_CONFIG_DIR = "vehicles/lhr_fsae_cone/"
 # The game engine extension that counts instability events for the BeamNG.tech backend.
 INSTABILITY_PATH = "lhr_orion/instability"
 INSTABILITY_NAME = "lhr__orion_instability"
+CRASH_PATH = "lhr_orion/crash"
+CRASH_NAME = "lhr__orion_crash"
+# Lets a spawned crash target settle on its wheels before the run starts.
+CRASH_SETTLE_S = 0.5
 # BeamNG.tech listens on this port. BeamNG.drive's MCP server uses 29292, so both games can run at once.
 TECH_PORT = 25252
 # Graphics steps per simulated second in stepped mode. The game's 2000 Hz physics makes each one 20 physics steps.
@@ -126,6 +130,33 @@ class GameLuaBackend(Backend):
         except json.JSONDecodeError:
             motion = None
         return ([float(x) for x in parts] if len(parts) == 3 else None), motion
+
+    def place_crash(self, crash):
+        text = self._ge(f"extensions.load({lua_string(CRASH_PATH)}) "
+                        f"return extensions.{CRASH_NAME}.place({lua_string(json.dumps(crash, sort_keys=True))})")
+        try:
+            placed = json.loads(text)
+        except json.JSONDecodeError as err:
+            raise DriveError(f"the crash targets were not placed: {text}") from err
+        bad = [t for t in placed.get("targets") or [] if t.get("error")]
+        if placed.get("error") or bad or len(placed.get("targets") or []) != len(crash["targets"]):
+            raise DriveError(f"the crash targets were not placed: {text}")
+        return placed
+
+    def start_striker(self, vehicle_id, params):
+        for key in ("status", "csv"):
+            self._ge(f"FS:removeFile({lua_string(params[key])}) return 'ok'")
+        result = self._ge(f"return extensions.{CRASH_NAME}.command({int(vehicle_id)}, "
+                          f"{lua_string(vehicle_start_code(params))})")
+        if result != "ok":
+            raise DriveError(f"{params['id']}: could not start the striker: {result}")
+
+    def clear_crash(self):
+        text = self._ge(f"local e = extensions.{CRASH_NAME} if not e then return '' end return e.clear()")
+        try:
+            return json.loads(text) if text.strip() else None
+        except json.JSONDecodeError:
+            return None
 
     def game_settings(self, values):
         """Sets game settings and returns their old values, which the runner restores after the run."""
@@ -366,20 +397,54 @@ def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5,
         if not hasattr(backend, "place_cone"):
             raise DriveError(f"{params['id']}: this backend cannot place a cone")
         cone = backend.place_cone(params["cone"])
+    crash = None
+    if params.get("crash"):
+        if not hasattr(backend, "place_crash"):
+            raise DriveError(f"{params['id']}: this backend cannot place crash targets")
+        crash = {"placed": backend.place_crash(params["crash"])}
     try:
+        if crash is not None:
+            sleep(CRASH_SETTLE_S)
+            striker = params["crash"].get("striker")
+            if striker:
+                backend.start_striker(crash["placed"]["targets"][striker["target"]]["id"], striker["params"])
         return _run(backend, params, out_dir, dict(sidecar, cone=cone) if cone else sidecar, timeout_s, poll_s,
                     start_timeout_s, clock, sleep)
     finally:
         if cone:
             cone["end"], cone["first_motion"] = backend.remove_cone(cone)
             _record_cone(Path(out_dir) / f"{params['id']}.json", cone)
+        if params.get("crash_log"):
+            _fetch_crash(backend, params, Path(out_dir))
+        if crash is not None:
+            crash["end"] = backend.clear_crash()
+            _record(Path(out_dir) / f"{params['id']}.json", "crash", crash)
 
 
 def _record_cone(path, cone):
+    _record(path, "cone", cone)
+
+
+def _record(path, key, value):
     if path.is_file():
         record = json.loads(path.read_text(encoding="utf-8"))
-        record["cone"] = cone
+        record[key] = value
         path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def _fetch_crash(backend, params, out_dir):
+    # A missing file does not fail the run.
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log = params.get("crash_log", {}).get("path")
+    text = backend.fetch(log) if log else ""
+    if text.strip().startswith("{"):
+        (out_dir / f"{params['id']}.crashlog.json").write_text(text, encoding="utf-8", newline="\n")
+    striker = (params.get("crash") or {}).get("striker")
+    if striker:
+        text = backend.fetch(striker["params"]["csv"])
+        if text.startswith("t_s,"):
+            (out_dir / f"{params['id']}.striker.csv").write_text(text if text.endswith("\n") else text + "\n",
+                                                                 encoding="utf-8", newline="\n")
 
 
 def _run(backend, params, out_dir, sidecar, timeout_s, poll_s, start_timeout_s, clock, sleep):
