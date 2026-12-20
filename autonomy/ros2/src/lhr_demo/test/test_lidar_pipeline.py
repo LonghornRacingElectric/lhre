@@ -57,7 +57,9 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     assert ('sensor_sim' in active) == (mode == 'sim')
     assert ('lidar_cone_detector' in active) == (mode == 'lidar')
     assert ('lidar_sim' in active) == (mode == 'lidar' or cloud_only == 'true')
-    params = evaluate_parameters(context, active['track_builder']._Node__parameters)
+    # track_builder_impl picks the executable with a substitution, so find the node by package.
+    (builder,) = [n for n in active.values() if n.node_package == 'lhr_track_builder']
+    params = evaluate_parameters(context, builder._Node__parameters)
     expected = 'boundary_graph' if mode == 'lidar' else 'boundary'
     assert params[0]['pairing_strategy'] == expected
     metrics = evaluate_parameters(context, active['metrics_node']._Node__parameters)[0]

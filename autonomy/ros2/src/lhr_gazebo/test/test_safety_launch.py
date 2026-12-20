@@ -183,10 +183,10 @@ def test_safety_watches_the_cone_map_the_planner_reads(monkeypatch, overrides, t
                              **overrides)
     safety = 'safety_node_cpp' if impl == 'cpp' else 'safety_node'
     params = {n.node_executable: evaluate_parameters(context, n._Node__parameters)[0]
-              for n in nodes if n.node_executable in (safety, 'track_builder')}
+              for n in nodes if n.node_executable in (safety, 'track_builder_cpp')}
     assert params[safety]['cone_topic'] == topic
     # Without a cone_topic, track_builder reads its own default: the detector's.
-    assert params['track_builder'].get('cone_topic', '/lhr/sensor/cones_detected') == topic
+    assert params['track_builder_cpp'].get('cone_topic', '/lhr/sensor/cones_detected') == topic
 
 
 def test_node_feeds_the_cone_map_stamp_and_driving_to_the_monitor(monkeypatch):

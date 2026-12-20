@@ -68,7 +68,7 @@ OVERRIDES = {
 
 # Conditions pick among these at run time, so the description always holds
 # all of them. The plant and estimator nodes come from _launch_sim instead.
-TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder',
+TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder_cpp',
              'pursuit_node_cpp', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
              'lidar_cone_detector', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
@@ -259,6 +259,21 @@ def test_mission_impl_swaps_only_the_executable(impl, executable):
     assert node._Node__node_name == 'mission_manager'
     py_context, py_nodes = _launch(mission_impl='python')
     (python,) = [n for n in py_nodes if n.node_package == 'lhr_mission_manager']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'track_builder_cpp'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
+def test_track_builder_impl_swaps_only_the_executable(perception, impl, executable):
+    overrides = {'track_builder_impl': impl} if impl else {}
+    context, nodes = _launch(perception=perception, **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'track_builder'
+    py_context, py_nodes = _launch(perception=perception, track_builder_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_track_builder']
     assert (evaluate_parameters(context, node._Node__parameters)
             == evaluate_parameters(py_context, python._Node__parameters))
 
