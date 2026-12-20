@@ -138,9 +138,12 @@ def test_rotated_track_matches_within_tolerances(tmp_path):
         messages.append(('/lhr/lidar/points', _cloud(points, sec, nanosec), stamp + 2 * 10**7))
     path = tmp_path / 'rotated'
     bags.write_messages(path, messages)
-    report = parity.run(DetectorAdapter({}), [path], TOLERANCES)
+    adapter = DetectorAdapter({})
+    report = parity.run(adapter, [path], TOLERANCES)
     assert report.passed, report.summary()
     assert report.outputs == 39
+    # Parity compares side labels only if the run makes some.
+    assert any(_replay(adapter.python(), adapter, path)[-1]['sides'])
 
 
 def _ground_scenes():

@@ -103,6 +103,19 @@ process 0 clouds. Add `--input /tf` for a bag that has `/tf`.
 Run both on jet-sone at stock clocks
 ([timing harness](../lhr_cpp/README.md#timing-harness)).
 
+Result on jet-sone, 2026-12-19, at stock clocks and MAXN, on the three
+10/4 bags (503 clouds):
+
+| Node | Clouds answered | CPU per cloud | Peak RSS |
+| --- | --- | --- | --- |
+| Python | 435 of 503 | 92 ms | 181 MiB |
+| C++ | 503 of 503 | 6.5 ms | 38 MiB |
+
+The Python core tick takes 136 ms at p50, more than the 100 ms scan
+period, so the Python node skips clouds. Core mode runs the C++ core inside
+the Python node's adapter, so its C++ tick (28 ms at p50) includes the
+Python shell. Use node mode for the C++ node's cost.
+
 ## Tests
 
 - `test_detector_core` (gtest) covers range and height limits, sensor-frame
@@ -117,7 +130,7 @@ Run both on jet-sone at stock clocks
   ground model, the band fallback counts and `last_scan`.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
   the ground topic and settings, cloud decoding, transforms, the bounded
-  pending-scan queue, late poses, the configured mount, marker
+  pending-scan queue, late and infinite poses, the configured mount, marker
   replacement and the debug markers for a subscriber.
 - `test_cpp_core.py` runs the 57 Python cases of `test_detector`,
   `test_stacking`, `test_side_recovery`, `test_unclassified_mode`,
@@ -139,8 +152,9 @@ Run both on jet-sone at stock clocks
 
 Python remains the default. Do not make C++ the default before these pass:
 
-1. Parity on the 10/4 Mid-360 bags.
+1. Parity on the 10/4 Mid-360 bags. Done: 0 differences on all three.
 2. The default gate with `detector_impl:=cpp`.
-3. Core and node timing on jet-sone, against the issue #372 targets.
+3. Core and node timing on jet-sone, against the issue #372 targets. Done,
+   see [Timing](#timing).
 
 The prototype's timing does not measure this implementation.

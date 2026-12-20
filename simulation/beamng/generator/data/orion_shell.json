@@ -1,0 +1,21 @@
+{
+  "description": "Boxes for the bodywork collision shell, in the vehicle.yml frame (x forward, y left, z up, m). Each box spans the 1st to 99th percentile of the body mesh vertices in its region.",
+  "source": {
+    "mesh": "body.glb of the A+ Blender scene build (D:/lhr-beamng/build/blend_aplus/parts, meshes_v2.json, 2026-12-09). The scene and its meshes stay outside the repo.",
+    "regions": {
+      "nose": "x > 0.2, |y| < 0.3, z >= 0.2, carbon",
+      "front_wing": "x > 0.25, z < 0.2, carbon",
+      "sidepod": "-1.35 < x < -0.2, y > 0.36, z > 0.08, all materials, top cut at 0.55",
+      "undertray": "-1.5 < x < 0.2, z < 0.09, carbon, width cut at 0.6",
+      "rear_wing": "x < -1.6, z > 0.55, carbon"
+    }
+  },
+  "boxes": {
+    "nose": {"min": [0.216, -0.241, 0.203], "max": [0.955, 0.241, 0.57]},
+    "front_wing": {"min": [0.353, -0.678, 0.064], "max": [0.896, 0.678, 0.196]},
+    "sidepod_left": {"min": [-1.249, 0.365, 0.121], "max": [-0.834, 0.686, 0.55]},
+    "sidepod_right": {"min": [-1.249, -0.686, 0.121], "max": [-0.834, -0.365, 0.55]},
+    "undertray": {"min": [-1.264, -0.6, 0.066], "max": [0.195, 0.6, 0.09]},
+    "rear_wing": {"min": [-1.916, -0.456, 0.643], "max": [-1.61, 0.456, 1.083]}
+  }
+}
