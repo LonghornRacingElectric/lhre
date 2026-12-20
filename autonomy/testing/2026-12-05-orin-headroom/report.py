@@ -164,8 +164,8 @@ def age(cb, probe, cpp_maps=None, cpp_paths=None, cpp_commands=None):
     """Follow each observed command to a source scan by stamps and callbacks."""
     planner = 'track_builder' if 'track_builder' in cb else 'skidpad_planner'
     planner_callbacks = cb.get(planner, {})
-    cone_key = next((k for k in ('sub:/lhr/perception/cones_classified',
-                                 'sub:/lhr/sensor/cones_detected') if k in planner_callbacks), None)
+    cone_topics = ('sub:/lhr/perception/cones_classified', 'sub:/lhr/sensor/cones_detected')
+    cone_key = next((topic for topic in cone_topics if topic in planner_callbacks), None)
     pursuit_callbacks = cb.get('pure_pursuit', {})
     detector_callbacks = cb.get('lidar_cone_detector', {})
     ages = []

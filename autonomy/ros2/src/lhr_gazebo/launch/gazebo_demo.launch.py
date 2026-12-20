@@ -267,8 +267,8 @@ def _launch_setup(context: LaunchContext):
             'Camera fusion requires enable_stereo_camera:=true and perception:=lidar')
     # Fusion needs inferred sides whenever camera evidence is unavailable.
     classify_sides = classify_sides or enable_fusion
-    trace_replay_lineage = ParameterValue(
-        LaunchConfiguration('trace_replay_lineage'), value_type=bool)
+    replay_trace_params = {'trace_replay_lineage': ParameterValue(
+        LaunchConfiguration('trace_replay_lineage'), value_type=bool)}
     if enable_color and not enable_stereo:
         raise RuntimeError('Camera classification requires enable_stereo_camera:=true')
     if enable_stereo:
@@ -544,7 +544,7 @@ def _launch_setup(context: LaunchContext):
                                         value_type=type(default))
                    for name, default in GROUND_FIT_DEFAULTS.items()},
                 'classify_sides': classify_sides,
-                **({'trace_replay_lineage': trace_replay_lineage} if detector_impl == 'cpp' else {}),
+                **(replay_trace_params if detector_impl == 'cpp' else {}),
             }],
             output='screen',
         ))
@@ -578,7 +578,7 @@ def _launch_setup(context: LaunchContext):
                 'cone_topic': ParameterValue(
                     LaunchConfiguration('skidpad_cone_topic'), value_type=str),
                 'color_topic': ParameterValue(color_topic, value_type=str),
-                **({'trace_replay_lineage': trace_replay_lineage} if planner_cpp else {}),
+                **(replay_trace_params if planner_cpp else {}),
             }],
             output='screen',
         )
