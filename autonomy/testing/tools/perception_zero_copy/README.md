@@ -166,6 +166,51 @@ fusion used. The current report needs the Python detector callback logs to
 compute scan-to-command age and scans processed. The final comparison needs
 C++ data that links the processed scan stamp to the cone map and command.
 
+## Live Mid-360 handoff
+
+The Orin received live point clouds at 10 Hz from the Mid-360. The
+[instrumented detector build](https://github.com/LonghornRacingElectric/lhre/pull/549)
+ran at MAXN with stock clocks. Both runs placed the Livox driver and C++
+detector in the same multi-threaded container. The launch changed only
+the intra-process switch between runs.
+
+| Metric | Intra-process enabled | Intra-process disabled |
+| --- | ---: | ---: |
+| Matched point-cloud deliveries | 161 | 160 |
+| Measured interval | 16.00 s | 15.90 s |
+| Median publication-to-callback latency | 0.410 ms | 0.736 ms |
+| 95th-percentile publication-to-callback latency | 0.437 ms | 0.856 ms |
+| Container CPU time per delivery | 19.24 ms | 19.60 ms |
+
+The trace confirmed both delivery modes. The CPU measurement includes
+driver and detector work. Repeat the captures to quantify CPU variation.
+The detector used its fixed ground band because the stationary scene
+provided too few points for a ground fit. These measurements describe this
+bench scene. They do not measure the driving workload or sensor-to-command
+latency.
+
+### Repeat the capture
+
+1. Hold both bench locks and use an isolated ROS domain.
+2. Publish static transforms from `map` to `base_link` and from `base_link`
+   to `livox_frame`. This capture used a stationary base and the default
+   bench mount height of 0.58 m.
+3. Set `lidar_impl:=cpp`, `fusion_impl:=off`, and
+   `container_executable:=component_container_mt` in the component launch.
+4. Use the Mid-360 network configuration from the
+   [bench session](../../2026-12-06-bench-session/README.md). Set
+   `xfer_format=0` and `publish_freq=10.0` in the Livox node parameters.
+   Map `/livox/lidar` to the measured topic with `livox_points_source`.
+5. Follow [Capture and report](#capture-and-report). Use
+   `/livox_lidar_publisher` as the publisher. Capture a steady interval for
+   each `intra_process` setting.
+
+The detector processed clouds during both captures. Both container
+processes exited with signal 11 after the timed stop and Livox SDK
+deinitialization. The traces end their measurement windows before shutdown.
+The capture files and CPU samples are in
+`~/lhre-381-cpp.hDEc0l/lidar-live-tf.VlzqMB/` on the Orin.
+
 ## Before a run
 
 1. Build the ROS 2 Jazzy workspace with the node versions under test.
