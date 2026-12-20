@@ -86,6 +86,10 @@ class PurePursuit(Node):
         now = self.get_clock().now()
         command = self._core.tick(now.nanoseconds)
         if command is None:
+            if self._core.non_finite_input:
+                self.get_logger().warning(
+                    f'Sent no drive command: the {self._core.non_finite_input} input '
+                    'has a NaN or an infinity.', throttle_duration_sec=5.0)
             return
         stamp = now.to_msg()
         cmd = AckermannDriveStamped()

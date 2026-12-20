@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <stdexcept>
@@ -326,6 +327,40 @@ TEST_F(PursuitShellTest, TurnsMessagesIntoCommandsOnTheTimer)
   EXPECT_EQ(io.markers.size(), 1U);
   EXPECT_EQ(io.curvatures.size(), 1U);
   EXPECT_EQ(io.speeds.size(), 1U);
+}
+
+TEST_F(PursuitShellTest, PublishesNothingForANanPoseUntilAFiniteOneArrives)
+{
+  PursuitShellIo io;
+  Path path;
+  for (int x = 0; x < 31; ++x) {
+    geometry_msgs::msg::PoseStamped pose;
+    pose.pose.position.x = x;
+    path.poses.push_back(pose);
+  }
+  Odometry odom;
+  odom.pose.pose.position.x = std::numeric_limits<double>::quiet_NaN();
+  odom.pose.pose.orientation.w = 1.0;
+  String driving;
+  driving.data = "DRIVING";
+  io.tick(10'000'000);
+  io.path->publish(path);
+  io.odom->publish(odom);
+  io.status->publish(driving);
+  io.spin();
+  io.tick(50'000'000);
+  io.tick(100'000'000);
+  // #554: this was full left lock at v_min.
+  EXPECT_TRUE(io.commands.empty());
+  EXPECT_TRUE(io.markers.empty());
+
+  odom.pose.pose.position.x = 2.0;
+  io.odom->publish(odom);
+  io.spin();
+  io.tick(150'000'000);
+  ASSERT_EQ(io.commands.size(), 1U);
+  EXPECT_EQ(io.commands.front().drive.steering_angle, 0.0F);
+  EXPECT_GT(io.commands.front().drive.speed, 0.0F);
 }
 
 }  // namespace
