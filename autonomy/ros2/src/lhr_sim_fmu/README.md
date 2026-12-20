@@ -341,8 +341,10 @@ count only in `READY` and `DRIVING`. `safety_node` and `mission_manager`
 use the same rule, so the tail of a trip after a reset cannot brake the
 next run. The last mission status persists, so a dead `mission_manager`
 still counts as armed. After `MISSION_STALE`, the latch should now stop the
-car on this plant
-([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
+car on this plant. On the Gazebo plant, `joint_cmd_adapter` stands in for
+the same watchdog
+([heartbeat stop](../lhr_gazebo/README.md#heartbeat-stop),
+[#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
 watchdog arms on the first heartbeat. Without `safety:=true`, only an
 `EMERGENCY` status fires the EBS, and nothing does in normal running.
 

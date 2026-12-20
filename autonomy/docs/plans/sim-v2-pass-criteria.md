@@ -111,15 +111,15 @@ milestone and is repeated after the fix, never dropped.
 
 ## Fault matrix
 
-Gating in Sim v2, and separate from the 35 gate runs: each of the 11 fault
-cases at `v_max` 3, 5 and 8 m/s, twice each (66 runs), plus 5 clean laps on
-`rules_autocross` seeds 1 to 5, so 71 runs, on the FMU plant with the stack
+Gating in Sim v2, and separate from the 35 gate runs: each of the 12 fault
+cases at `v_max` 3, 5 and 8 m/s, twice each (72 runs), plus 5 clean laps on
+`rules_autocross` seeds 1 to 5, so 77 runs, on the FMU plant with the stack
 above. Run with the [fault tools](../../testing/tools/fault_injection/README.md).
 
 | Check | Threshold |
 | --- | --- |
 | Caught | Every fault trips its expected check, never a different one |
-| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `IMU_STALE`, `WHEEL_STALE`) | At most the check's timeout plus 0.2 s |
+| Trip time, stale streams (`ODOM_STALE`, `CMD_STALE`, `LIDAR_STALE`, `IMU_STALE`, `WHEEL_STALE`, `MISSION_STALE`) | At most the check's timeout plus 0.2 s |
 | Trip time, invalid or diverged values (`EKF_DIVERGED`, `CMD_INVALID`, `GEOFENCE`) | At most 0.2 s |
 | Trip time, `STEER_TRACKING` | At most 1.0 s from when the command moves 0.035 rad off the frozen angle: a stuck actuator is invisible until then ([#208](https://github.com/LonghornRacingElectric/lhre/issues/208)) |
 | Stop distance | Within d = v(T + 0.2 s) + v²/2a, with T the check's trip-time limit above (not the measured trip time) and a the spring brake's 6 m/s² floor |
@@ -135,12 +135,18 @@ pays for that reaction; message and step latency come out of the margin
 between T and the measured trip time. IMU and wheel-speed dropouts joined the matrix with their checks
 ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)). A dead
 `mission_manager` trips `MISSION_STALE`
-([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)) but has no
-case yet: the Gazebo plant stops the car through `mission_manager` itself, so
-nothing stops it once that node is dead. The FMU plant now stands in for the
-hardware loop the heartbeat feeds, and its EBS should fire on the
-`MISSION_STALE` latch. The case joins after a closed-loop run confirms that
-([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)).
+([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)), and its
+case `mission_kill` joined the matrix with
+[#290](https://github.com/LonghornRacingElectric/lhre/issues/290). No
+`EMERGENCY` follows it, because the node that would go there is dead. The
+FMU plant stands in for the hardware loop the heartbeat feeds, and its EBS
+should fire on the `MISSION_STALE` latch. Its stop is scored against the
+formula like the others, with T the `MISSION_STALE` limit. For diagnostic
+runs, the Gazebo plant now stands in for the heartbeat watchdog too
+([heartbeat stop](../../ros2/src/lhr_gazebo/README.md#heartbeat-stop)). It
+is faster than the `mission_manager` path only after `mission_kill` or with
+a dead or hung `safety_node`, so the other cases should stop as before on
+that plant.
 
 ## Gaps in the sim
 

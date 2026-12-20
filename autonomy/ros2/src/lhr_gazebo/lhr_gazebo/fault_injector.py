@@ -92,9 +92,8 @@ FAULTS = {
     'wheel_drop': FaultKind(
         'WHEEL_STALE', WHEELS + '_raw', WHEELS, JointState,
         needs=(('estimator', 'ekf'),)),
-    # Trips, but nothing in sim stops the car afterwards: the stop goes
-    # through the dead node, and the hardware loop the heartbeat feeds on
-    # the car is not modelled yet (#290).
+    # No EMERGENCY follows: the node that would go there is dead. Each
+    # plant's stand-in for the car's hardware loop stops the car (#290).
     'mission_kill': FaultKind('MISSION_STALE', process=MISSION, sig=signal.SIGKILL),
 }
 
