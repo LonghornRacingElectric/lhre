@@ -39,6 +39,7 @@ Beyond the node parameters listed in
 | `show_driver` | `false` | With `plant:=fmu`, add the seated driver to `vehicle_scene`'s car ([#449](https://github.com/LonghornRacingElectric/lhre/issues/449)) |
 | `scenario` | `mvs_demo` | Name recorded on the row |
 | `mission_impl` | `cpp` | Which `mission_manager` runs: the C++ port (#379) or `python`. Same node name, topics and parameters, and the parity harness holds their decisions identical, so it is not on the metrics row |
+| `pursuit_impl` | `cpp` | Which `pure_pursuit` runs: the C++ port (#377) or `python`. Same node name, topics and parameters. See [lhr_control](../lhr_control/README.md#python-and-c-nodes) |
 
 `use_sim_time` reaches the plant (`sim_kinematic` or `sim_bobsim`) as
 `publish_clock` instead, because a clock source that waits on its own

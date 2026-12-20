@@ -478,6 +478,11 @@ branches: `cpp` (the default, the C++ port from #379) or `python`, with the
 same node name, topics and parameters. See
 [lhr_mission_manager](../lhr_mission_manager/README.md).
 
+`pursuit_impl` picks the pure pursuit controller's implementation in both
+perception branches: `cpp` (the default, the C++ port from #377) or
+`python`, with the same node name, topics and parameters. See
+[lhr_control](../lhr_control/README.md#python-and-c-nodes).
+
 ## Mid-360 cloud source and Foxglove
 
 `lidar_source:=gazebo` selects the GPU sensor by default. To use the loaded

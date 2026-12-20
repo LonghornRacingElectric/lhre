@@ -17,7 +17,7 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | [`lhr_skidpad_planner`](src/lhr_skidpad_planner/README.md) | Fits the skidpad cone layout and plans the four timed laps in C++ |
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
 | `lhr_sim_bobsim` | BobSim's 3 DOF dynamics as the optional kinematic-stack plant (`plant:=bobsim`), behind the same odometry, TF and clock interface as `lhr_sim_kinematic`. See [its README](src/lhr_sim_bobsim/README.md) |
-| `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning |
+| `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. C++ (`pursuit_node_cpp`, the default) and Python (`pursuit_impl:=python`). See [its README](src/lhr_control/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). C++ (`mission_manager_cpp`, the default) and Python (`mission_impl:=python`). See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
