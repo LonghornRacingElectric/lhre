@@ -320,7 +320,7 @@ def test_cone_vehicle(tmp_path):
         assert setup["mainPartName"] == "lhr_fsae_cone"
         part = jbeam[setup["parts"][cones.SLOT]]
         part_nodes = jbeam_nodes(part)
-        assert sum(weight for _, weight in part_nodes.values()) == pytest.approx(spec.mass_kg)
+        assert sum(weight for _, weight in part_nodes.values()) == pytest.approx(spec.mass_kg * cones.MASS_SCALE)
         assert part_nodes["tip"][0][2] == pytest.approx(spec.height_m)
         mesh = part["flexbodies"][1][0]
         assert mesh in nodes
@@ -332,6 +332,38 @@ def test_cone_vehicle(tmp_path):
             a, b, c = (part_nodes[name][0] for name in triangle)
             assert np.dot(np.cross(b - a, c - a), (a + b + c) / 3 - centre) > 0
         assert (folder / f"info_{config}.json").is_file()
+        # The vehicle selector shows this weight, so it must be the mass of the nodes, MASS_SCALE included.
+        info = json.loads((folder / f"info_{config}.json").read_text())
+        assert info["Weight"] == pytest.approx(sum(weight for _, weight in part_nodes.values()))
+        # A light, soft cone made the game unstable under the car. Each node has 4 beams.
+        beam = next(row for row in part["beams"][1:] if isinstance(row, dict))
+        light = min(weight for _, weight in part_nodes.values())
+        assert light >= 0.25
+        assert beam["beamSpring"] >= 19000.0
+        assert 4 * beam["beamDamp"] * cones.PHYSICS_DT / light < 0.4
+        assert math.sqrt(4 * beam["beamSpring"] / light) < 3540.0
+
+
+def test_static_cones_have_one_shape_for_each_kind_with_their_own_materials(tmp_path):
+    geometry = cones.load_cone_geometry()
+    result = cones.build_cones(tmp_path)
+    folder = tmp_path / cones.STATIC_DIR
+    materials = json.loads((folder / "main.materials.json").read_text())
+    vehicle_materials = json.loads((result.directory / "main.materials.json").read_text())
+    assert not set(materials) & set(vehicle_materials)          # no clash when both are loaded
+    used = set()
+    for config, spec in geometry.CONE_SPECS.items():
+        path = folder / f"{cones.STATIC_PREFIX}_{config}.dae"
+        assert path in result.files and cones.static_shape(config) == f"/{cones.STATIC_DIR}/{path.name}"
+        root, meshes, nodes, dae_materials = read_dae(path)
+        assert_references_resolve(root)
+        assert nodes == [f"{cones.STATIC_PREFIX}_{config}"] and len(dae_materials) == 2
+        positions = meshes[nodes[0]][0]["positions"]
+        # The base centre is the origin, so the course tool puts the shape where the cone stands.
+        assert positions[:, 2].min() == pytest.approx(0.0) and positions[:, 2].max() == pytest.approx(spec.height_m)
+        assert np.abs(positions[:, :2]).max() == pytest.approx(spec.base_width_m / 2)
+        used.update(dae_materials)
+    assert used == set(materials)
 
 
 def test_real_parts_convert(tmp_path):
