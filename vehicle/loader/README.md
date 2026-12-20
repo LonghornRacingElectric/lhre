@@ -63,8 +63,11 @@ installed files and keeps the `lhr_vehicle` names that the nodes use. See
 Bazel has no target for the loaders. Its pip hubs have no PyYAML and it has
 no yaml-cpp. Add those first if a Bazel package needs the car numbers.
 
-Simulation does not use these loaders. BobSim reads `vehicle.yml` with its
-own loader, through `BOBSIM_VEHICLE`.
+The BeamNG generator in `simulation/beamng/` loads the Python loader from
+its file path, with no install. It takes the steering lock and rate from
+`autonomy.yml` ([simulation/beamng](../../simulation/beamng/README.md#how-the-model-maps-vehicleyml)).
+BobSim does not use these loaders. It reads `vehicle.yml` with its own
+loader, through `BOBSIM_VEHICLE`.
 
 ## Change it
 
@@ -74,12 +77,15 @@ own loader, through `BOBSIM_VEHICLE`.
    `colcon test --packages-select lhr_vehicle`.
 3. Format the C++ with the repo's `.clang-format` (`bazel run //tools/format`).
    The autonomy style does not apply here.
+4. Run `make test` from `simulation/`. The BeamNG generator tests load the
+   Python loader on the real files.
 
 `lhr_vehicle`'s ament flake8 and pep257 tests also check
 `python/vehicle_loader/`, so the Python follows the autonomy Python style.
 The root `ruff` checks it too.
 
-A change here runs the autonomy CI job, not the BobSim jobs
+A change here runs the autonomy CI jobs and Simulation fast checks, which
+test the BeamNG generator. It does not run FourPost
 ([tools/ci](../../tools/ci/README.md)).
 
 ## Gotchas

@@ -1,0 +1,213 @@
+"""python -m beamng.replay prepare|compare. See the README, "Replay a drive day"."""
+import argparse
+import csv
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from beamng import paths
+from beamng.replay import core
+
+# The 2026-12-08 drive day: front line pressure against the car's deceleration at the pitch axis, binned from 0 to
+# 600 psi above the coasting deceleration. See the README, "Replay a drive day".
+DECEL_PER_PSI = 0.013
+
+
+def read_table(path):
+    """The aligned table as arrays, with sideslip_deg filled in if the table has none."""
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        raise ValueError(f"{path} has no rows")
+    missing = [c for c in core.TABLE_COLUMNS if c not in rows[0]]
+    if missing:
+        raise ValueError(f"{path} has no column {', '.join(missing)}")
+
+    def col(name):
+        return np.array([float(r[name]) if r[name] not in ("", "nan") else math.nan for r in rows])
+
+    table = {c: col(c) for c in core.TABLE_COLUMNS}
+    if core.SIDESLIP_COLUMN in rows[0]:
+        table["sideslip_deg"] = col(core.SIDESLIP_COLUMN)
+    elif all(c in rows[0] for c in core.HEADING_COLUMNS):
+        table["sideslip_deg"] = core.sideslip_from_course(*(col(c) for c in core.HEADING_COLUMNS))
+    else:
+        table["sideslip_deg"] = core.sideslip_kinematic(table["t_s"], table["ay_mps2"], table["speed_mps"],
+                                                        table["yaw_rate_radps"])
+    return table
+
+
+def model_constants():
+    """The numbers of the mod that the inputs depend on, from the generator."""
+    from beamng.generator import build as b, jbeam_doc
+
+    m = b.build(with_meshes=False)
+    vcu = json.loads(b.VCU_FILE.read_text(encoding="utf-8"))["pedal"]
+    points, _ = jbeam_doc.torque_curve()
+    mass = sum(n.mass for n in m.nodes.values()) + 4 * b._wheel_mass()
+    radius = float(m.car.axles["rear"].wheel_radius)
+    return {
+        "lock_deg": float(m.derived["steering"]["steering_wheel_lock_deg"]),
+        "final_drive": float(m.car.data["powertrain"]["pDriveline"]["finalDriveRatio"]),
+        "wheel_radius_m": radius,
+        "deadzone": [float(x) for x in vcu["travel_deadzone"]],
+        "pedal_map": [float(x) for x in vcu["pedal_map"]],
+        "exponent": float(vcu["curve_exponent"]),
+        "torque_curve": [[float(r), float(t)] for r, t in points],
+        "full_pedal_decel": b.BRAKE_TORQUE_TOTAL / radius / mass,
+    }
+
+
+def inputs(table, const, decel_per_psi):
+    """The game inputs for each row: steering, throttle and brake."""
+    rpm, tq = np.array(const["torque_curve"]).T
+    map_nm = np.interp(np.abs(table["motor_rpm"]), rpm, tq)
+    return {
+        "steering": core.steering_input(table["handwheel_deg"], const["lock_deg"]),
+        "throttle": core.travel_for_torque(table["motor_torque_nm"], map_nm, const["deadzone"], const["pedal_map"],
+                                           const["exponent"]),
+        "brake": core.brake_pedal(table["brake_pressure_psi"], decel_per_psi, const["full_pedal_decel"]),
+    }
+
+
+def write_window_log(path, table, inp, start, end, pad=0.5):
+    """A drive-log CSV of the window, in the columns `python -m beamng.drive playback` reads."""
+    k = (table["t_s"] >= start - pad) & (table["t_s"] <= end + pad)
+    lines = ["t_s,steering_raw,steering_filter,throttle_raw,throttle_filter,brake_raw,speed_mps"]
+    for i in np.flatnonzero(k):
+        lines.append(f"{table['t_s'][i]:.3f},{inp['steering'][i]:.5f},{core.FILTER_DIRECT},{inp['throttle'][i]:.4f},"
+                     f"{core.FILTER_DIRECT},{inp['brake'][i]:.4f},{table['speed_mps'][i]:.3f}")
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def prepare(table_path, out, events_path=None, threshold=8.0, decel_per_psi=DECEL_PER_PSI, const=None):
+    table = read_table(table_path)
+    const = const or model_constants()
+    table["rear_slip"] = core.rear_slip_ratio(table["motor_rpm"], table["speed_mps"], const["final_drive"],
+                                              const["wheel_radius_m"])
+    if events_path:
+        events = json.loads(Path(events_path).read_text(encoding="utf-8"))
+    else:
+        events = core.detect_events(table["t_s"], table["sideslip_deg"], table["speed_mps"], threshold=threshold)
+    windows = core.pick_windows(table["t_s"], table["yaw_rate_radps"], table["handwheel_deg"], events)
+    inp = inputs(table, const, decel_per_psi)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    for w in windows:
+        w["speed_mps"] = round(float(np.interp(w["start"], table["t_s"], table["speed_mps"])), 3)
+        write_window_log(out / f"{w['name']}.log.csv", table, inp, w["start"], w["end"])
+    ref = ["t_s,speed_mps,yaw_rate_radps,sideslip_deg,rear_slip"]
+    ref += [f"{t:.3f},{v:.4f},{r:.5f},{b:.3f},{s:.4f}" for t, v, r, b, s in
+            zip(table["t_s"], table["speed_mps"], table["yaw_rate_radps"], table["sideslip_deg"], table["rear_slip"],
+                strict=True)]
+    (out / "reference.csv").write_text("\n".join(ref) + "\n", encoding="utf-8", newline="\n")
+    meta = {"table": str(table_path), "decel_per_psi": decel_per_psi, "constants": const, "events": events,
+            "windows": windows}
+    (out / "windows.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return meta
+
+
+def read_run(run_dir, name, const):
+    """A playback run's CSV from the start of the replay, or None if the run has none."""
+    p = Path(run_dir) / f"playback-{name}.csv"
+    if not p.exists():
+        return None
+    with open(p, newline="", encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if float(r["t_s"]) >= 0]
+    if len(rows) < 10:
+        return None
+
+    def col(k):
+        return np.array([float(r[k]) for r in rows])
+
+    speed = col("speed_mps")
+    return {"t_s": col("t_s"), "speed_mps": speed, "yaw_rate_radps": col("yaw_rate_radps"),
+            "sideslip_deg": core.model_sideslip(speed, col("vy_mps")),
+            "rear_slip": core.rear_slip_ratio(col("motor_rpm"), speed, const["final_drive"],
+                                              const["wheel_radius_m"])}
+
+
+def read_reference(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    return {k: np.array([float(r[k]) for r in rows]) for k in rows[0]}
+
+
+COLUMNS = (("spins", "Spins", "d"), ("slides_without_spin", "Slides over 10 deg, no spin", "d"),
+           ("peak_sideslip_model", "Median peak sideslip, no spin (deg)", ".1f"),
+           ("peak_slip_model", "Median peak rear slip ratio", ".2f"),
+           ("onset_growth_model", "Median sideslip growth at the real onsets (deg)", ".1f"),
+           ("onsets_followed", "Onsets followed by over 5 deg", "d"),
+           ("yaw_rms_early", "Yaw rate rms, first 2 s (rad/s)", ".2f"),
+           ("divergence_s", "Median time to yaw divergence (s)", ".1f"),
+           ("speed_error", "Mean speed error (m/s)", "+.1f"))
+
+
+def compare(windows_dir, runs):
+    """The real car's row and {name: summary} for each (name, run folder)."""
+    meta = json.loads((Path(windows_dir) / "windows.json").read_text(encoding="utf-8"))
+    real = read_reference(Path(windows_dir) / "reference.csv")
+    out = {}
+    for name, run_dir in runs:
+        results = []
+        for w in meta["windows"]:
+            m = read_run(run_dir, w["name"], meta["constants"])
+            results.append(core.window_metrics(real, w, m) if m else None)
+        out[name] = core.summarize(results)
+    return core.summarize_real(real, meta["windows"]), out
+
+
+def _cell(value, fmt):
+    return "-" if value is None or (isinstance(value, float) and math.isnan(value)) else format(value, fmt)
+
+
+def table_md(real, summary):
+    lines = ["| Case | Windows | " + " | ".join(c[1] for c in COLUMNS) + " |",
+             "| --- | ---: |" + " ---: |" * len(COLUMNS)]
+    lines.append(f"| Real car | {real['windows']} | {real['spins']} | {real['slides']} | "
+                 f"{_cell(real['peak_sideslip'], '.1f')} | "
+                 f"{_cell(real['peak_slip'], '.2f')} | {_cell(real['onset_growth'], '.1f')} | {real['onsets']} | "
+                 "- | - | - |")
+    for name, s in summary.items():
+        lines.append(f"| {name} | {s['windows']} | " + " | ".join(_cell(s[k], f) for k, _, f in COLUMNS) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None, stdout=None):
+    stdout = stdout or sys.stdout
+    p = argparse.ArgumentParser(prog="python -m beamng.replay",
+                                description="Replay a drive day's inputs on lhr_orion and compare the yaw and slip.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    pp = sub.add_parser("prepare", help="pick the windows and write their inputs")
+    pp.add_argument("--table", type=Path, required=True, help="the aligned table of the drive (CSV)")
+    pp.add_argument("--out", type=Path, default=paths.SIMULATION / "out" / "beamng" / "replay")
+    pp.add_argument("--events", type=Path, help="JSON list of slides ({t0, dur}) instead of the sideslip detection")
+    pp.add_argument("--threshold-deg", type=float, default=8.0, help="sideslip that marks a slide")
+    pp.add_argument("--decel-per-psi", type=float, default=DECEL_PER_PSI, help="the car's braking in m/s^2 per psi")
+    pc = sub.add_parser("compare", help="compare replay runs with the drive")
+    pc.add_argument("--windows", type=Path, required=True, help="the prepare output folder")
+    pc.add_argument("runs", nargs="+", help="name=run folder, one for each case")
+    args = p.parse_args(argv)
+    if args.cmd == "prepare":
+        meta = prepare(args.table, args.out, args.events, args.threshold_deg, args.decel_per_psi)
+        stdout.write(f"{len(meta['events'])} slides, {len(meta['windows'])} windows in {args.out}\n")
+        return 0
+    runs = []
+    for r in args.runs:
+        if "=" not in r:
+            p.error(f"{r!r} is not name=folder")
+        runs.append(tuple(r.split("=", 1)))
+    real, summary = compare(args.windows, runs)
+    md = table_md(real, summary)
+    (args.windows / "summary.md").write_text(md, encoding="utf-8", newline="\n")
+    (args.windows / "summary.json").write_text(json.dumps({"real": real, "cases": summary}, indent=1) + "\n",
+                                               encoding="utf-8", newline="\n")
+    stdout.write(md)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
