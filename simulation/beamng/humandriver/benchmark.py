@@ -63,14 +63,22 @@ def real_segments(folder, clips=CLIPS):
     return segs
 
 
-def sim_segment(path):
-    d = np.genfromtxt(path, delimiter=",", names=True)
+def sim_log(path):
+    """The drive-phase handwheel and speed of a driver log, from 100 Hz to 20 Hz by 5-sample means."""
+    d = np.atleast_1d(np.genfromtxt(path, delimiter=",", names=True))
+    if "speed_mps" not in d.dtype.names:
+        raise ValueError(f"{path}: no speed_mps column, so the moving stretches are unknown")
     if "phase" in d.dtype.names:
         d = d[d["phase"] == 1]
-    hw = d["hw_cmd_deg"]
-    # 100 Hz to 20 Hz by a 5-sample mean, as a 20 Hz camera blurs it.
-    n = len(hw) // 5 * 5
-    return hw[:n].reshape(-1, 5).mean(axis=1)
+    # A 20 Hz camera blurs the wheel, so take the mean of each 5 log samples.
+    n = len(d) // 5 * 5
+    return d["hw_cmd_deg"][:n].reshape(-1, 5).mean(axis=1), d["speed_mps"][:n].reshape(-1, 5).mean(axis=1)
+
+
+def sim_segments(path):
+    # The same moving stretches as real_segments, so that the sim and the real driver are scored alike.
+    hw, v = sim_log(path)
+    return [hw[i:j] for i, j in stretches(v > MOVING_MPS, int(MIN_STRETCH_S * FS))]
 
 
 def main(argv=None):
@@ -85,7 +93,10 @@ def main(argv=None):
     if args.real_dir:
         out["real_driver"] = stats(real_segments(args.real_dir, [c for c in args.clips.split(",") if c]))
     for path in args.logs:
-        out[path.stem] = stats([sim_segment(path)])
+        try:
+            out[path.stem] = stats(sim_segments(path))
+        except ValueError as err:
+            out[path.stem] = {"error": str(err)}
     print(json.dumps(out, indent=1))
     return 0
 
