@@ -51,8 +51,8 @@ After `mission_kill` no `EMERGENCY` comes, because the node that would go
 there is dead. The stop comes from the plant's stand-in for the car's
 hardware loop
 ([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). On
-`plant:=fmu` the spring brake should fire on the `MISSION_STALE` latch,
-since the last mission status persists. On `plant:=gazebo`,
+`plant:=fmu` the spring brake fires on the `MISSION_STALE` latch
+(`safety_latch` on `/lhr/sim/ebs`), since the last mission status persists. On `plant:=gazebo`,
 `joint_cmd_adapter` ramps the wheels down once the heartbeat has stopped for
 `adapter_heartbeat_timeout_s` (0.25 s) after the trip
 ([heartbeat stop](../../../ros2/src/lhr_gazebo/README.md#heartbeat-stop)).

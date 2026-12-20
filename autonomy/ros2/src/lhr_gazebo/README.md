@@ -784,6 +784,13 @@ stop does not count in `EMERGENCY`. So the heartbeat stop is faster than the
 other trip stops as it did before. `test_heartbeat_stop.py` pins the rule,
 the ramp and the launch wiring.
 
+On 12/20 on hil, `mission_kill` stopped the Gazebo car at 3, 5 and 8 m/s,
+where it used to drive on. The 20 Hz timer opened the stop at a gap of
+0.30 s. At 8 m/s the stop was 11.42 m against the formula's 11.22 m. The
+car's loop, like the FMU plant, brakes on the latch, and this stand-in only
+on the heartbeat. In an `ekf_kill` run at 5 m/s the car stopped through
+`mission_manager` and the heartbeat stop never opened.
+
 | Argument | Default | Meaning |
 | --- | --- | --- |
 | `adapter_cmd_timeout_s` | 0.3 | Seconds without `/lhr/vehicle/cmd` before the wheels stop at once. `0` disables |
@@ -823,7 +830,7 @@ never opens shows in the launch log. It exists to test `lhr_safety`
 | `steer_freeze` | `joint_cmd_adapter` reads `/lhr/vehicle/cmd_actuated`, which the injector holds at the fault's steering angle |
 | `imu_drop` | The bridge or FMU publishes `/lhr/imu/data_raw`. The injector stops relaying it. |
 | `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
-| `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, and no `EMERGENCY` follows. The FMU plant's spring brake should fire on the latch. On the Gazebo plant the [heartbeat stop](#heartbeat-stop) brakes the car (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
+| `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, and no `EMERGENCY` follows. The FMU plant's spring brake fires on the latch. On the Gazebo plant the [heartbeat stop](#heartbeat-stop) brakes the car (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and

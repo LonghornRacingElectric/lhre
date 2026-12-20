@@ -270,8 +270,9 @@ arguments:
   dead node. The trip still latches and the heartbeat stops, which is what
   the car's loop acts on
   ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)). The FMU plant's
-  stand-in for the loop should fire its spring brake on the latch, but no
-  closed-loop run has confirmed it yet. On the Gazebo plant,
+  stand-in for the loop fires its spring brake on the latch
+  (`safety_latch`). On 12/20 every `mission_kill` run on it stopped inside
+  the formula. On the Gazebo plant,
   `joint_cmd_adapter` stands in for the loop's heartbeat watchdog. It ramps
   the wheels down at the spring brake's 6 m/s² once the heartbeat has
   stopped for `adapter_heartbeat_timeout_s` (0.25 s)

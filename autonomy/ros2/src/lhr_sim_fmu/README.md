@@ -340,8 +340,9 @@ beats at 20 Hz. The latch and the watchdog
 count only in `READY` and `DRIVING`. `safety_node` and `mission_manager`
 use the same rule, so the tail of a trip after a reset cannot brake the
 next run. The last mission status persists, so a dead `mission_manager`
-still counts as armed. After `MISSION_STALE`, the latch should now stop the
-car on this plant. On the Gazebo plant, `joint_cmd_adapter` stands in for
+still counts as armed. After `MISSION_STALE`, the latch stops the car on
+this plant: on 12/20 the spring brake fired on `safety_latch` in all six
+`mission_kill` runs of the fault matrix. On the Gazebo plant, `joint_cmd_adapter` stands in for
 the same watchdog
 ([heartbeat stop](../lhr_gazebo/README.md#heartbeat-stop),
 [#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The

@@ -140,13 +140,17 @@ case `mission_kill` joined the matrix with
 [#290](https://github.com/LonghornRacingElectric/lhre/issues/290). No
 `EMERGENCY` follows it, because the node that would go there is dead. The
 FMU plant stands in for the hardware loop the heartbeat feeds, and its EBS
-should fire on the `MISSION_STALE` latch. Its stop is scored against the
-formula like the others, with T the `MISSION_STALE` limit. For diagnostic
-runs, the Gazebo plant now stands in for the heartbeat watchdog too
+fires on the `MISSION_STALE` latch. Its stop is scored against the formula
+like the others, with T the `MISSION_STALE` limit. On 12/20 all six
+`mission_kill` runs at 3, 5 and 8 m/s passed on hil, the worst 10.01 m
+against 11.97 m at 7.74 m/s. For diagnostic runs, the Gazebo plant now
+stands in for the heartbeat watchdog too
 ([heartbeat stop](../../ros2/src/lhr_gazebo/README.md#heartbeat-stop)). It
 is faster than the `mission_manager` path only after `mission_kill` or with
-a dead or hung `safety_node`, so the other cases should stop as before on
-that plant.
+a dead or hung `safety_node`, so the other cases stop as before on that
+plant. It brakes 0.25 s after the last heartbeat rather than on the latch,
+so at 8 m/s its `mission_kill` stop can exceed the formula (11.42 m against
+11.22 m on 12/20).
 
 ## Gaps in the sim
 
