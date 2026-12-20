@@ -76,7 +76,8 @@ def test_planner_parameters_reach_the_node_typed(monkeypatch, branch, override, 
     context, nodes = _launch(monkeypatch, **configs)
     executables = [n.node_executable for n in nodes]
     # The planner owns the centerline; track_builder must not also publish one.
-    assert executable in executables and 'track_builder' not in executables
+    assert executable in executables
+    assert not {'track_builder', 'track_builder_cpp'} & set(executables)
     params = _params(context, nodes, executable)
     for name, value in expected.items():
         assert params[name] == value, name
