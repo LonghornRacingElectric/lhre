@@ -3,7 +3,9 @@
 import json
 import math
 
-from report import age, cpp_scans, IDLE_TICK_NS, run, scans_processed
+from report import (
+    age, cpp_path_and_command_links, cpp_scans, IDLE_TICK_NS, run, scans_processed,
+)
 
 
 def test_missing_detector_trace_does_not_count_as_zero_scans():
@@ -107,3 +109,37 @@ def test_python_age_uses_existing_callback_chain():
         },
     }
     assert age(cb, {'/lhr/vehicle/cmd': [(64 * ms, 62 * ms)]}) == [52.0]
+
+
+def test_cpp_path_and_command_links_require_unique_ordered_stamps(tmp_path):
+    """Follow C++ messages by stamp and reject ambiguous or empty links."""
+    log = tmp_path / 'launch.log'
+    assert cpp_path_and_command_links(log, 0, 90) == (None, None)
+    log.write_text(
+        'LHR_HEADROOM_PATH map_ns=20 path_ns=30\n'
+        'LHR_HEADROOM_PATH map_ns=20 path_ns=30\n'
+        'LHR_HEADROOM_PATH map_ns=20 path_ns=40\n'
+        'LHR_HEADROOM_PATH map_ns=25 path_ns=40\n'
+        'LHR_HEADROOM_PATH map_ns=0 path_ns=50\n'
+        'LHR_HEADROOM_CMD path_ns=30 cmd_ns=65\n'
+        'LHR_HEADROOM_CMD path_ns=40 cmd_ns=70\n'
+        'LHR_HEADROOM_CMD path_ns=50 cmd_ns=75\n'
+        'LHR_HEADROOM_CMD path_ns=80 cmd_ns=79\n'
+        'LHR_HEADROOM_CMD path_ns=30 cmd_ns=90\n'
+    )
+    paths, commands = cpp_path_and_command_links(log, 0, 90)
+    assert paths == {30: 20}
+    assert commands == {65: 30, 70: 40, 75: 50}
+    probe = {'/lhr/vehicle/cmd': [(66, 65), (71, 70), (76, 75), (91, 90)]}
+    assert age({}, probe, {20: 10}, paths, commands) == [55 / 1e6]
+
+
+def test_cpp_path_can_be_followed_from_python_pursuit():
+    """Allow a traced C++ planner with the existing Python controller."""
+    ms = 1_000_000
+    cb = {'pure_pursuit': {
+        'sub:/lhr/track/centerline': [(50 * ms, 0, 0, 42 * ms, True)],
+        'timer:50:_control_loop': [(60 * ms, 5 * ms, 0, 0, True)],
+    }}
+    probe = {'/lhr/vehicle/cmd': [(64 * ms, 62 * ms)]}
+    assert age(cb, probe, {25 * ms: 10 * ms}, {42 * ms: 25 * ms}) == [52.0]

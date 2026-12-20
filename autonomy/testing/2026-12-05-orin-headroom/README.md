@@ -445,3 +445,14 @@ metric.
 Change the power mode with `sudo nvpmodel -m 0` (MAXN) or `-m 2` (30 W) and
 a reboot, then check that `nvpmodel -q --verbose` shows `REAL_VAL` equal to
 `CONF_VAL` ([12/2 writeup](../2026-12-02-jetson-orin-benchmark/README.md#power-modes)).
+
+## Trace C++ replay lineage
+
+Pass `trace_replay_lineage:=true` to the headroom harness. The harness also
+accepts the previous `LHR_TRACE_PROCESSED_SCANS` environment flag.
+
+The C++ detector logs scan-to-map links. The C++ skidpad planner logs
+map-to-path links for layouts it used. The report can join those links to
+Python pursuit callbacks. It also accepts `LHR_HEADROOM_CMD path_ns=... cmd_ns=...`
+records for a C++ controller. The C++ track builder and pursuit shells still
+need to emit their records. The report skips missing or ambiguous links.

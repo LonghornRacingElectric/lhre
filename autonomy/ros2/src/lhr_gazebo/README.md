@@ -294,6 +294,9 @@ The switch applies to both cloud sources in `perception:=lidar`.
 ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=cpp
 ```
 
+Set `trace_replay_lineage:=true` to log source stamps from the C++ detector
+and C++ skidpad planner during a replay. The default leaves tracing disabled.
+
 The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
 
 ## LiDAR coordinates

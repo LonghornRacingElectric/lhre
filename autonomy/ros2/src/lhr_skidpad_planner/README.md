@@ -159,3 +159,9 @@ ros2 run lhr_cpp timing node --python lhr_track_builder/skidpad_planner \
   --input /lhr/sensor/cones_detected --output /lhr/track/centerline \
   --report /tmp/skidpad-node.json -- -p use_sim_time:=true
 ```
+
+## Measure replay lineage
+
+Set `trace_replay_lineage:=true` in Gazebo to log the cone map that last
+updated the layout used by each nonempty centerline. A rejected fit leaves
+the previous layout and its cone-map stamp in use.

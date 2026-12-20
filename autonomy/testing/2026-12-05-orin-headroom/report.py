@@ -55,6 +55,8 @@ ORDER = ['lidar_cone_detector', 'camera_lidar_fusion', 'camera_color_classifier'
 IDLE_TICK_NS = 5_000_000
 NAN = float('nan')
 CPP_SCAN = re.compile(r'\bLHR_HEADROOM_SCAN scan_ns=([0-9]+) map_ns=([0-9]+)(?:\s|\x1b|$)')
+CPP_PATH = re.compile(r'\bLHR_HEADROOM_PATH map_ns=([0-9]+) path_ns=([0-9]+)(?:\s|\x1b|$)')
+CPP_CMD = re.compile(r'\bLHR_HEADROOM_CMD path_ns=([0-9]+) cmd_ns=([0-9]+)(?:\s|\x1b|$)')
 
 
 def kv(path):
@@ -158,52 +160,71 @@ def timer_key(cb, node):
                  and MAIN_TIMER.get(node, '?') in k), None)
 
 
-def age(cb, probe, cpp_maps=None):
-    """Scan-to-command age for every steering command in the window.
-
-    Follows each command back through the chain by stamps and callback
-    times: the pursuit tick that published it, the centerline it held (the
-    last one received before the tick), the planner tick that published
-    that centerline, the cone map that tick held, the detector tick that
-    published that map (fusion keeps the detector's stamp), and the last
-    scan the detector received before that tick. The age is the command's
-    stamp minus that scan's stamp, which the player set to its send time:
-    how old the newest LiDAR data behind each command is. Waiting for each
-    stage's next tick is part of it, as it will be on the car.
-    C++ logs provide the scan stamp for each unambiguous cone map stamp.
-    """
+def age(cb, probe, cpp_maps=None, cpp_paths=None, cpp_commands=None):
+    """Follow each observed command to a source scan by stamps and callbacks."""
     planner = 'track_builder' if 'track_builder' in cb else 'skidpad_planner'
-    # track_builder reads fusion's map under the gate stack; skidpad_planner
-    # reads the detector's directly (fusion's colors only check its fit).
+    planner_callbacks = cb.get(planner, {})
     cone_key = next((k for k in ('sub:/lhr/perception/cones_classified',
-                                 'sub:/lhr/sensor/cones_detected') if k in cb.get(planner, {})), None)
-    try:
-        pp_tick = cb['pure_pursuit'][timer_key(cb, 'pure_pursuit')]
-        pp_path = cb['pure_pursuit']['sub:/lhr/track/centerline']
-        tb_tick = cb[planner][timer_key(cb, planner)]
-        tb_cones = cb[planner][cone_key]
-        if cpp_maps is None:
-            det_tick = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
-            det_cloud = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
-    except KeyError:
-        return []
+                                 'sub:/lhr/sensor/cones_detected') if k in planner_callbacks), None)
+    pursuit_callbacks = cb.get('pure_pursuit', {})
+    detector_callbacks = cb.get('lidar_cone_detector', {})
     ages = []
     for _, stamp in probe.get('/lhr/vehicle/cmd', []):
-        tick = tick_holding(pp_tick, stamp)
-        path = tick and last_before(pp_path, tick[0])
-        tb = path and tick_holding(tb_tick, path[3])
-        cones = tb and last_before(tb_cones, tb[0])
-        if not cones or not tick[4]:
+        if cpp_commands is None:
+            tick = tick_holding(pursuit_callbacks.get(timer_key(cb, 'pure_pursuit'), []), stamp)
+            path = tick and last_before(
+                pursuit_callbacks.get('sub:/lhr/track/centerline', []), tick[0])
+            path_stamp = path[3] if path and tick[4] else None
+        else:
+            path_stamp = cpp_commands.get(stamp)
+        if not path_stamp:
+            continue
+        if cpp_paths is None:
+            tick = tick_holding(planner_callbacks.get(timer_key(cb, planner), []), path_stamp)
+            cones = tick and last_before(planner_callbacks.get(cone_key, []), tick[0])
+            map_stamp = cones[3] if cones and 0 < cones[3] <= cones[0] else None
+        else:
+            map_stamp = cpp_paths.get(path_stamp)
+        if not map_stamp:
             continue
         if cpp_maps is None:
-            det = tick_holding(det_tick, cones[3])
-            cloud = det and last_before(det_cloud, det[0])
+            tick = tick_holding(
+                detector_callbacks.get(timer_key(cb, 'lidar_cone_detector'), []), map_stamp)
+            cloud = tick and last_before(detector_callbacks.get('sub:/lhr/lidar/points', []),
+                                         tick[0])
             scan = cloud[3] if cloud else None
         else:
-            scan = cpp_maps.get(cones[3]) if 0 < cones[3] <= cones[0] else None
-        if scan is not None:
+            scan = cpp_maps.get(map_stamp)
+        if scan is not None and 0 < scan <= stamp:
             ages.append((stamp - scan) / 1e6)
     return ages
+
+
+def cpp_path_and_command_links(path, t0, t1):
+    """Index C++ links by output stamp and exclude ambiguous or missing sources."""
+    if not path.is_file():
+        return None, None
+    paths, commands = defaultdict(set), defaultdict(set)
+    with path.open(errors='replace') as log:
+        for line in log:
+            if match := CPP_PATH.search(line):
+                source, output = map(int, match.groups())
+                paths[output].add(source)
+            elif match := CPP_CMD.search(line):
+                source, output = map(int, match.groups())
+                commands[output].add(source)
+
+    def unique(links):
+        if not links:
+            return None
+        return {stamp: next(iter(sources)) for stamp, sources in links.items()
+                if len(sources) == 1 and 0 < next(iter(sources)) <= stamp}
+
+    command_links = unique(commands)
+    if command_links is not None:
+        command_links = {stamp: source for stamp, source in command_links.items()
+                         if t0 <= stamp < t1}
+    return unique(paths), command_links
 
 
 def cpp_scans(path, t0, t1):
@@ -287,7 +308,8 @@ def run(path):
     if processed is None:
         processed = scans_processed(cb)
         cpp_maps = None
-    ages = age(cb, probe.get('timed', {}), cpp_maps)
+    cpp_paths, cpp_commands = cpp_path_and_command_links(path / 'launch.log', t0, t1)
+    ages = age(cb, probe.get('timed', {}), cpp_maps, cpp_paths, cpp_commands)
     scans = player['sent'].get('/lhr/lidar/points', 0)
     tg = tegra(path / 'tegrastats.log', t0, t1)
     mode = re.search(r'NV Power Mode: (\S+)', meta.get('nvpmodel', ''))

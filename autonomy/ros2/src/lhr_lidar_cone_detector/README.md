@@ -145,7 +145,7 @@ The prototype's timing does not measure this implementation.
 
 ## Measure scan processing in replay
 
-Set `LHR_TRACE_PROCESSED_SCANS=1` in the headroom harness shell.
+Pass `trace_replay_lineage:=true` to the headroom harness or Gazebo launch.
 The detector then logs each scan stamp after processing the cloud.
 Each row also gives the published cone-map stamp, or zero if the detector
 published no map. The report uses these stamps to link the scan to commands.

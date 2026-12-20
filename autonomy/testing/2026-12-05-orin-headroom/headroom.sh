@@ -31,6 +31,9 @@
 LABEL=${1:?label}
 BAG=${2:?bag}
 shift 2
+if [ "${LHR_TRACE_PROCESSED_SCANS+x}" = x ] && [ "${STACK:-car}" = car ]; then
+    set -- trace_replay_lineage:=true "$@"
+fi
 HERE=$(cd "$(dirname "$0")" && pwd)
 WS=$(cd "$HERE/../../ros2" && pwd)
 OUT=${OUT_ROOT:-$HOME/hr-data/runs}/$LABEL

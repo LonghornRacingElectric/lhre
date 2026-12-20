@@ -6,7 +6,6 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <numbers>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -232,7 +231,7 @@ visualization_msgs::msg::MarkerArray make_markers(
 DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
 : rclcpp::Node("lidar_cone_detector", options),
   core_(declare_config(*this, configured_mount_)),
-  trace_processed_scans_(std::getenv("LHR_TRACE_PROCESSED_SCANS") != nullptr),
+  trace_processed_scans_(declare_parameter("trace_replay_lineage", false)),
   tf_buffer_(std::make_unique<tf2_ros::Buffer>(get_clock())),
   tf_listener_(std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this, false))
 {
