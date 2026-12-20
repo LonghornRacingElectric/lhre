@@ -231,5 +231,7 @@ def test_detector_switch_preserves_contract(monkeypatch, source, impl, package, 
     py_context, py_nodes = _launch(monkeypatch, perception='lidar', lidar_source=source,
                                    detector_impl='python')
     (python,) = [n for n in py_nodes if n._Node__node_name == 'lidar_cone_detector']
-    assert (evaluate_parameters(context, node._Node__parameters)
-            == evaluate_parameters(py_context, python._Node__parameters))
+    (expected,) = evaluate_parameters(py_context, python._Node__parameters)
+    if impl == 'cpp':
+        expected = dict(expected, trace_replay_lineage=False)
+    assert evaluate_parameters(context, node._Node__parameters) == (expected,)

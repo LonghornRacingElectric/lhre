@@ -211,8 +211,8 @@ Tick SkidpadShell::tick()
   path_pub_->publish(path);
   if (trace_replay_lineage_ && !path.poses.empty()) {
     RCLCPP_INFO(
-      get_logger(), "LHR_HEADROOM_PATH map_ns=%" PRId64 " path_ns=%" PRId64,
-      layout_map_stamp_ns_, now.nanoseconds());
+      get_logger(), "LHR_HEADROOM_PATH map_ns=%" PRId64 " path_ns=%" PRId64, layout_map_stamp_ns_,
+      now.nanoseconds());
   }
   std_msgs::msg::String status;
   status.data = result.status_json;
