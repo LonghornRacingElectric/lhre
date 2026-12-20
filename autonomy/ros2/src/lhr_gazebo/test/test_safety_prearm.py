@@ -51,5 +51,5 @@ def test_settle_time_override_stays_a_double(monkeypatch):
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('safety', ['true', 'false'])
 def test_pursuit_waits_for_the_mission_manager(monkeypatch, perception, safety):
-    params = _params(monkeypatch, 'pursuit_node', perception=perception, safety=safety)
+    params = _params(monkeypatch, 'pursuit_node_cpp', perception=perception, safety=safety)
     assert params['wait_for_mission'] is True
