@@ -114,7 +114,8 @@ public:
   TrackBuilderCore & operator=(TrackBuilderCore &&) noexcept;
 
   // Replaces the cone map. A repeated ID moves its cone and keeps its place.
-  // A bad side throws and leaves the map unchanged.
+  // A bad side throws and leaves the map unchanged. A cone with a NaN or an
+  // infinite coordinate is dropped and counted in dropped_cones() (#555).
   void cones(std::span<const ConeObservation> observations);
   void odom(double x, double y, double yaw);
   // The centerline to publish, empty when there is none.
@@ -123,6 +124,8 @@ public:
   const std::vector<Cone> & left_cones() const { return sides_[0]; }
   const std::vector<Cone> & right_cones() const { return sides_[1]; }
   const std::vector<Cone> & unknown_cones() const { return sides_[2]; }
+  // The non-finite cones that the last cones() call dropped.
+  std::size_t dropped_cones() const { return dropped_cones_; }
 
   // The steps of tick(), public for the tests and the binding.
   const BoundaryCandidates & boundary_candidates();
@@ -201,6 +204,7 @@ private:
   double min_turn_cos_;
 
   std::array<std::vector<Cone>, 3> sides_;
+  std::size_t dropped_cones_ = 0;
   double vehicle_x_ = 0.0;
   double vehicle_y_ = 0.0;
   double vehicle_yaw_ = 0.0;

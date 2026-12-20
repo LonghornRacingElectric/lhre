@@ -95,8 +95,13 @@ class TrackBuilder(Node, TrackBuilderCore):
             f'hz={config.publish_hz}, max_points={self._max_points})')
 
     def _cones_cb(self, msg: MarkerArray):
-        """Replace the core's cone map and warn about uncolored cones."""
+        """Replace the core's cone map and warn about dropped and uncolored cones."""
         self.cones(cone_observations(msg))
+        if self.dropped_cones:
+            self.get_logger().warning(
+                f'Dropped {self.dropped_cones} cones with a NaN or an infinite position.',
+                throttle_duration_sec=5.0,
+            )
         if self._unknown_cones:
             self.get_logger().warning(
                 uncolored_warning(len(self._unknown_cones), self._pairing_strategy),
