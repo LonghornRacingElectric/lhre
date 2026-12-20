@@ -128,7 +128,7 @@ Python shell. Use node mode for the C++ node's cost.
   ground model, the band fallback counts and `last_scan`.
 - `test_detector_shell` (gtest) covers parameters, topic names and QoS,
   the ground topic and settings, cloud decoding, transforms, the bounded
-  pending-scan queue, late poses, the configured mount, marker
+  pending-scan queue, late and infinite poses, the configured mount, marker
   replacement and the debug markers for a subscriber.
 - `test_cpp_core.py` runs the 57 Python cases of `test_detector`,
   `test_stacking`, `test_side_recovery`, `test_unclassified_mode`,
