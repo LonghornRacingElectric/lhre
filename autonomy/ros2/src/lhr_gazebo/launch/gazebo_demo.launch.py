@@ -640,9 +640,10 @@ def _launch_setup(context: LaunchContext):
         )
 
     # ----- Control -----
+    pursuit_impl = context.launch_configurations.get('pursuit_impl', 'cpp')
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable='pursuit_node_cpp' if pursuit_impl == 'cpp' else 'pursuit_node',
         name='pure_pursuit',
         parameters=[{
             'lookahead_dist': _float('lookahead_dist'),
@@ -1112,6 +1113,7 @@ def generate_launch_description():
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
+        impl_argument('pursuit', default='cpp'),
         impl_argument('skidpad_planner', default='cpp'),
         impl_argument('track_builder', default='cpp'),
         # Joint adapter: stop the wheels when commands stop (0 disables)

@@ -440,6 +440,7 @@ def generate_launch_description():
         auto_go_arg,
         mission_impl_arg,
         track_builder_impl_arg,
+        impl_argument('pursuit', default='cpp'),
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -525,9 +526,11 @@ def generate_launch_description():
 
     sim = OpaqueFunction(function=_launch_sim)
 
+    _, pursuit_executable = impl_executable(
+        'pursuit', ('lhr_control', 'pursuit_node'), ('lhr_control', 'pursuit_node_cpp'))
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable=pursuit_executable,
         name='pure_pursuit',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),

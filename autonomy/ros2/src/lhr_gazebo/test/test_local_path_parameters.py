@@ -11,11 +11,11 @@ from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
+from lhr_control.pursuit import estimate_curvature, find_lookahead
 from lhr_control.pursuit_node import PurePursuit
-from nav_msgs.msg import Path as PathMessage
+from nav_msgs.msg import Odometry, Path as PathMessage
 import pytest
 import rclpy
-from rclpy.duration import Duration
 from rclpy.parameter import Parameter
 
 
@@ -44,6 +44,13 @@ def _path(points):
         pose = PoseStamped()
         pose.pose.position.x, pose.pose.position.y = float(x), float(y)
         message.poses.append(pose)
+    return message
+
+
+def _odom(x):
+    message = Odometry()
+    message.pose.pose.position.x = x
+    message.pose.pose.orientation.w = 1.0
     return message
 
 
@@ -85,29 +92,30 @@ def test_local_path_launch_parameters(
     for name in ('planning_horizon_m', 'max_path_gap_m', 'max_path_turn_deg'):
         assert name not in context.launch_configurations
         assert name not in planner
-    params = evaluate_parameters(context, nodes['pursuit_node']._Node__parameters)[0]
+    params = evaluate_parameters(context, nodes['pursuit_node_cpp']._Node__parameters)[0]
     assert params['path_timeout_sec'] == expected['path_timeout_sec']
     assert type(params['path_timeout_sec']) is float
     with _node(PurePursuit, params) as node:
         assert node.get_parameter('path_timeout_sec').type_ == Parameter.Type.DOUBLE
         assert params['closed_path'] is False
-        assert node._closed_path is False
-        assert node._path_timeout == expected['path_timeout_sec']
+        core = node._core
+        config = core.config
+        assert config.closed_path is False
+        assert config.path_timeout_sec == expected['path_timeout_sec']
         # #92's straight prefix followed by a bend must not borrow the far end.
-        node._path_cb(_path([(0, 0), (2, 0), (4, 0), (6, 0), (8, 0), (10, 0),
-                             (12, 2), (12, 4), (10, 6), (8, 6), (6, 6)]))
-        assert node._estimate_curvature(0) == 0.0
+        bend = [(0., 0.), (2., 0.), (4., 0.), (6., 0.), (8., 0.), (10., 0.),
+                (12., 2.), (12., 4.), (10., 6.), (8., 6.), (6., 6.)]
+        assert estimate_curvature(bend, 0, config.curvature_window, False) == 0.0
         node._cmd_pub = Mock()
-        node._have_odom = True
+        node._odom_cb(_odom(5.0))
         node._path_cb(_path([(0, 0), (2, 0), (4, 0)]))
-        node._x = 5.0
-        assert node._find_lookahead() is None
+        assert find_lookahead([(0., 0.), (2., 0.), (4., 0.)], 5., 0., 0.,
+                              core.lookahead, False) is None
         node._control_loop()
         assert node._cmd_pub.publish.call_args.args[0].drive.speed == 0.0
-        node._x = 0.0
-        node._path_cb(_path([(0, 0), (5, 0), (10, 0)]))
-        node._path_received_at -= Duration(seconds=node._path_timeout + 0.1)
-        node._v_prev = 3.0
-        node._control_loop()
-        assert node._cmd_pub.publish.call_args.args[0].drive.speed == 0.0
-        assert node._v_prev == 0.0
+        node._odom_cb(_odom(0.0))
+        core.centerline([(0., 0.), (5., 0.), (10., 0.)], 0)
+        core.previous_speed = 3.0
+        stale_ns = round((config.path_timeout_sec + 0.1) * 1e9)
+        assert core.tick(stale_ns).speed == 0.0
+        assert core.previous_speed == 0.0

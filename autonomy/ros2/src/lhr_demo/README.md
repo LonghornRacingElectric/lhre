@@ -40,6 +40,7 @@ Beyond the node parameters listed in
 | `scenario` | `mvs_demo` | Name recorded on the row |
 | `mission_impl` | `cpp` | Which `mission_manager` runs: the C++ port (#379) or `python`. Same node name, topics and parameters, and the parity harness holds their decisions identical, so it is not on the metrics row |
 | `track_builder_impl` | `cpp` | Which `track_builder` runs: the C++ port (#376) or `python`. Same node name, topics and parameters ([lhr_track_builder](../lhr_track_builder/README.md#c-node)) |
+| `pursuit_impl` | `cpp` | Which `pure_pursuit` runs: the C++ port (#377) or `python`. Same node name, topics and parameters. See [lhr_control](../lhr_control/README.md#python-and-c-nodes) |
 
 `use_sim_time` reaches the plant (`sim_kinematic` or `sim_bobsim`) as
 `publish_clock` instead, because a clock source that waits on its own
