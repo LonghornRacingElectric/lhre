@@ -434,6 +434,20 @@ TEST_F(DetectorShellTest, DeskewsATimedCloudWithThePosesAtItsFirstAndLastPoint)
   EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
 }
 
+TEST_F(DetectorShellTest, InfinitePoseAtTheLastPointCannotStopTheNode)
+{
+  DetectorShell shell(rclcpp::NodeOptions{});
+  mount(shell);
+  shell.on_odom(odom(1));
+  auto pose = odom(1);
+  pose.header.stamp.nanosec = 200000000;
+  pose.pose.pose.position.x = std::numeric_limits<double>::infinity();
+  shell.on_odom(pose);
+  shell.on_cloud(timed_cloud({{4.F, 2.F, .2F}, {3.F, 2.F, .2F}}, {1e9, 1.1e9}));
+  EXPECT_NO_THROW(shell.process());
+  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+}
+
 TEST_F(DetectorShellTest, DropsACloudWithPointTimesOverOneSecondFromItsStamp)
 {
   DetectorShell shell(rclcpp::NodeOptions{});
