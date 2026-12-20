@@ -478,6 +478,15 @@ branches: `cpp` (the default, the C++ port from #379) or `python`, with the
 same node name, topics and parameters. See
 [lhr_mission_manager](../lhr_mission_manager/README.md).
 
+`track_builder_impl` does the same for the track builder in both perception
+branches: `cpp` (the default, the C++ port from #376) or `python`. See
+[lhr_track_builder](../lhr_track_builder/README.md#c-node).
+
+`pursuit_impl` picks the pure pursuit controller's implementation in both
+perception branches: `cpp` (the default, the C++ port from #377) or
+`python`, with the same node name, topics and parameters. See
+[lhr_control](../lhr_control/README.md#python-and-c-nodes).
+
 ## Mid-360 cloud source and Foxglove
 
 `lidar_source:=gazebo` selects the GPU sensor by default. To use the loaded
