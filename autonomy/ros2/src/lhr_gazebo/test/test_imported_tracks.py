@@ -151,7 +151,7 @@ def test_imported_launch_and_node_parameters(monkeypatch, tmp_path, perception, 
         monkeypatch, perception=perception, estimator=estimator,
         allow_noncompliant_track='true', output_csv=str(tmp_path/'metrics.csv'))
     nodes = {a.node_executable: a for a in actions if isinstance(a, Node)}
-    planner = evaluate_parameters(context, nodes['track_builder']._Node__parameters)[0]
+    planner = evaluate_parameters(context, nodes['track_builder_cpp']._Node__parameters)[0]
     assert planner['track_width'] == 3.5  # Never take a planner prior from truth cones.
     assert ('world_cones' in nodes) == (perception == 'sim')
     assert 'publish_cones' not in nodes

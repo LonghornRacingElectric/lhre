@@ -1,0 +1,61 @@
+#pragma once
+
+#include <array>
+#include <builtin_interfaces/msg/time.hpp>
+#include <cstddef>
+#include <nav_msgs/msg/odometry.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <span>
+#include <string>
+#include <vector>
+#include <visualization_msgs/msg/marker_array.hpp>
+
+#include "lhr_track_builder/track_builder.hpp"
+
+namespace lhr_track_builder
+{
+
+// Added markers in the left_cones, right_cones and cones namespaces, in order.
+void cone_observations(
+  const visualization_msgs::msg::MarkerArray & msg, std::vector<ConeObservation> & observations);
+
+// x, y and yaw of the odometry pose.
+std::array<double, 3> odom_pose(const nav_msgs::msg::Odometry & msg);
+
+// What the node does with uncolored cones under a pairing strategy.
+std::string uncolored_handling(const std::string & pairing_strategy);
+std::string uncolored_warning(std::size_t count, const std::string & handling);
+
+nav_msgs::msg::Path make_path(
+  std::span<const Point> points, const builtin_interfaces::msg::Time & stamp,
+  const std::string & frame_id);
+
+visualization_msgs::msg::MarkerArray make_markers(
+  std::span<const Point> points, const builtin_interfaces::msg::Time & stamp,
+  const std::string & frame_id);
+
+class TrackBuilderShell : public rclcpp::Node
+{
+public:
+  explicit TrackBuilderShell(const rclcpp::NodeOptions & options);
+
+  void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & msg);
+  void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & msg);
+  // The timer's work. Returns the path it published.
+  nav_msgs::msg::Path publish_centerline();
+
+private:
+  TrackBuilderConfig config_;
+  TrackBuilderCore core_;
+  std::string uncolored_handling_;
+  std::vector<ConeObservation> observations_;
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
+  rclcpp::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr cone_sub_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  rclcpp::TimerBase::SharedPtr timer_;
+};
+
+}  // namespace lhr_track_builder
