@@ -86,6 +86,13 @@ python -m beamng.generator pack --out <mod>  # optional: a zip next to <mod>
 `<mod>` defaults to `%LOCALAPPDATA%/BeamNG/BeamNG.drive/current/mods/unpacked/lhr_orion`.
 The mod is generated. Do not commit it.
 
+`pack` writes `lhr_orion.zip` next to `<mod>`, or to the path of `--zip`.
+It is a mod that you can share. Put it in the `mods` folder of the user
+folder. Do not unzip it. `pack` stores each file that deflate does not
+make smaller. BeamNG 0.40.6 reads an entry as stored when its compressed
+size is equal to its size. With deflate, the game could not read the cone
+info files, which are about 50 bytes.
+
 For a mod with the meshes of a Blender build (see
 [Meshes from the Blender scene](#meshes-from-the-blender-scene)), pass the
 mesh spec of that build to the generator:

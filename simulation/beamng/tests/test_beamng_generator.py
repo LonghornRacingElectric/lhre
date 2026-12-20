@@ -224,8 +224,31 @@ def test_output_is_deterministic(model, tmp_path):
     cli.pack(one, tmp_path / "one.zip")
     cli.pack(two, tmp_path / "two.zip")
     assert (tmp_path / "one.zip").read_bytes() == (tmp_path / "two.zip").read_bytes()
-    names = zipfile.ZipFile(io.BytesIO((tmp_path / "one.zip").read_bytes())).namelist()
+    infos = zipfile.ZipFile(io.BytesIO((tmp_path / "one.zip").read_bytes())).infolist()
+    names = [i.filename for i in infos]
     assert JBEAM in names and f"vehicles/{VEHICLE}/info.json" in names
+    assert all(i.compress_type == zipfile.ZIP_STORED or i.compress_size < i.file_size for i in infos)
+
+
+def test_pack_stores_each_file_that_deflate_does_not_make_smaller(tmp_path):
+    # BeamNG 0.40.6 reads an entry as stored when its compressed size equals its size. This cone info file
+    # deflates to its own 48 bytes, and the game could not read it from the zip of 2026-12-20.
+    src = tmp_path / "mod"
+    small = src / "vehicles" / "lhr_fsae_cone" / "info_blue.json"
+    big = src / "vehicles" / VEHICLE / "big.jbeam"
+    small.parent.mkdir(parents=True)
+    big.parent.mkdir(parents=True)
+    small.write_bytes(b'{\n  "Configuration": "Blue",\n  "Weight": 1.35\n}\n')
+    big.write_bytes(b'["n1", 0.0, 0.0, 0.0],\n' * 1000)
+    assert cli.pack(src, tmp_path / "mod.zip") == 2
+    with zipfile.ZipFile(tmp_path / "mod.zip") as z:
+        info = {i.filename: i for i in z.infolist()}
+        assert all(i.compress_type == zipfile.ZIP_STORED or i.compress_size < i.file_size for i in info.values())
+        stored = info["vehicles/lhr_fsae_cone/info_blue.json"]
+        assert stored.compress_type == zipfile.ZIP_STORED and stored.compress_size == stored.file_size == 48
+        assert info[f"vehicles/{VEHICLE}/big.jbeam"].compress_type == zipfile.ZIP_DEFLATED
+        assert z.read(stored.filename) == small.read_bytes()
+        assert z.read(f"vehicles/{VEHICLE}/big.jbeam") == big.read_bytes()
 
 
 def test_write_deletes_the_files_of_retired_configs_and_keeps_the_rest(model, tmp_path):

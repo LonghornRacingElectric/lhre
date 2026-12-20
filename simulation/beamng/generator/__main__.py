@@ -2,6 +2,7 @@ import argparse
 import json
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 from beamng.generator import build as b
@@ -42,12 +43,21 @@ def pack(src, dest):
     if not files:
         raise SystemExit(f"{src} has no files. Run the generator first.")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(dest, "w") as z:
         for p in files:
+            data = p.read_bytes()
             info = zipfile.ZipInfo(p.relative_to(src).as_posix(), ZIP_DATE)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, p.read_bytes())
+            info.compress_type = zipfile.ZIP_DEFLATED if deflates_smaller(data) else zipfile.ZIP_STORED
+            z.writestr(info, data)
     return len(files)
+
+
+def deflates_smaller(data):
+    # BeamNG 0.40.6 reads an entry as stored when its compressed size equals its size, whatever its
+    # method. The cone info files (about 50 bytes) deflate to their own size, so the game could not read
+    # them. Store each file that deflate does not make smaller. zipfile deflates with these settings.
+    compressor = zlib.compressobj(zlib.Z_DEFAULT_COMPRESSION, zlib.DEFLATED, -15)
+    return len(compressor.compress(data) + compressor.flush()) < len(data)
 
 
 def main(argv=None):
