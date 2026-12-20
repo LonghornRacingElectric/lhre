@@ -26,7 +26,7 @@ a fault, a crash or a hang all look the same to whatever is listening.
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
 | `LIDAR_STALE` | No cloud for `lidar_timeout_s` (only with `monitor_lidar`) | `/lhr/lidar/points` |
 | `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
-| `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`) | `/lhr/vehicle/odom` |
+| `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)) | `/lhr/vehicle/odom` |
 | `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
 The order above is the priority when several fire at once: a dead or
@@ -129,6 +129,15 @@ result.
   launch sets it from `safety:=true`) the mission manager stays in `OFF`
   instead of re-arming. Without it, the check trips again as soon as the
   mission reaches `READY`.
+- The geofence is not such a check. It only exists while the car is armed,
+  so a reset does not need the car back inside the old fence
+  ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)).
+  After an e-stop and a tow, or after a `GEOFENCE` trip, the car arms again
+  where it stands, inside a new fence centred there. The crew decides
+  whether that place is safe to drive from. Before #395 the fence stayed
+  centred where the car last armed, so a car more than
+  `geofence_radius_m` from there could never arm again until `safety_node`
+  restarted.
 - Both nodes subscribe to the reset, so publish it with `-w 2`, or one of them
   may miss it:
 
