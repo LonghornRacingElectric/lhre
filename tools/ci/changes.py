@@ -23,9 +23,9 @@ PATH_GATED_EVENTS = {"pull_request", "push", "merge_group"}
 AREAS = {
     # init_bobsim.sh fetches BobSim for the sim, car and autonomy jobs here.
     # simulation-next.yml lists it in its own PR paths.
-    # vehicle/autonomy.yml holds numbers that only autonomy reads, and only
-    # autonomy builds vehicle/loader/, so neither runs a BobSim job.
-    "sim": r"simulation/|vehicle/(?!autonomy\.yml$|loader/)|\.gitmodules$|tools/ci/init_bobsim\.sh$",
+    # The BeamNG generator reads vehicle/autonomy.yml through vehicle/loader/,
+    # so both run the sim job. FourPost reads neither.
+    "sim": r"simulation/|vehicle/|\.gitmodules$|tools/ci/init_bobsim\.sh$",
     "runner": r"apps/job_runner/",
     "car": r"vehicle/(?!autonomy\.yml$|loader/)|simulation/bobsim$|simulation/tools/|simulation/Makefile$|simulation/docker-compose\.yml$|tools/ci/init_bobsim\.sh$",
     # Every autonomy job runs the image's install script.

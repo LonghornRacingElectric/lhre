@@ -1,0 +1,95 @@
+{
+  "description": "Motor torque limits of competition Orion: the VCU torque map, the VCU power limit and the inverter speed clamp. vehicle.yml has a 220 N m, 80 kW, 6500 rpm motor instead. This file overrides it for the BeamNG mod only.",
+  "source": {
+    "repo": "LonghornRacingElectric/lhre-2026",
+    "commit": "b513a5a",
+    "commit_date": "2026-06-13",
+    "note": "The last main commit before competition. The model does not use the 2026-12-08 drive-day settings, which changed per session: session 93 ran the full map (up to 205.6 N m, torque = 205.6 N m x accel_pedal_travel^1.5) and sessions 99 and 100 peaked at about 124 N m."
+  },
+  "torque_map": {
+    "file": "VCU/firmware/Core/Inc/params/default_params.h",
+    "name": "power_limit_torque",
+    "note": "Default and autocross map. TorqueMap.c clamps the lookup rpm to MAX_MOTOR_RPM 6000, so above 6000 rpm the VCU keeps asking for the last value.",
+    "rpm": [
+      0,
+      600,
+      1200,
+      1800,
+      2400,
+      3000,
+      3600,
+      4200,
+      4800,
+      5400,
+      6000
+    ],
+    "torque_nm": [
+      210,
+      210,
+      210,
+      210,
+      210,
+      192,
+      166,
+      145,
+      129,
+      115,
+      103
+    ]
+  },
+  "power_limit": {
+    "name": "power_limit_w",
+    "watts": 70000,
+    "note": "Closed-loop VCU power limit. With this map the shaft power peaks near 65 kW, so the limit does not bind."
+  },
+  "inverter_speed_clamp": {
+    "rpm": [
+      6000,
+      6100,
+      6200
+    ],
+    "torque_nm": [
+      103,
+      14,
+      0
+    ],
+    "note": "The inverter had a 6000 rpm software speed limit at competition. The drive-day log audit in #powertrain on 2026-07-23 found two bursts on 2026-06-07 that reached 6104 rpm. The VCU asked for about 105 N m, but the inverter torque fell to about 14 N m at 480 V bus voltage and about 11 kW DC power, so it was a speed clamp, not the power limit. In #electronics on 2026-03-11 the team gave the inverter speed limit as 5500 or 6000 rpm and the field-weakening break speed as 6000 rpm. ELC has not confirmed the inverter setting."
+  },
+  "regen": {
+    "enabled": false,
+    "file": "VCU/firmware/Core/Inc/params/default_params.h",
+    "name": "regen_linelock.disable",
+    "note": "regen_linelock.disable = true, so the VCU asked for no regen torque. The rear brakes were mechanical only."
+  },
+  "pedal": {
+    "files": [
+      "VCU/model/components/APPS.c",
+      "VCU/model/components/TorqueMap.c",
+      "VCU/model/util/low_pass.c",
+      "VCU/firmware/Core/Inc/params/default_params.h",
+      "VCU/firmware/Core/Src/app_freertos.c"
+    ],
+    "note": "The pedal travel goes through an EMA filter once per VCU loop, then a deadzone that maps travel 0.09 to 0.74 onto 0 to 1, then pedal_map (the identity), then the power pedal_curve_exponent. The torque request is the torque map at the motor speed times that fraction. The loop sleeps CONTROL_LOOP_PERIOD_MS = 3 ms after each step, so a step takes at least 3 ms. Traction control is off (traction_control.enabled = false).",
+    "ema_alpha": 0.35,
+    "loop_period_s": 0.003,
+    "travel_deadzone": [
+      0.09,
+      0.74
+    ],
+    "pedal_map": [
+      0.0,
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "curve_exponent": 1.5,
+    "traction_control": false
+  }
+}

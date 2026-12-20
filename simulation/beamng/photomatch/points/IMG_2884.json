@@ -1,0 +1,19 @@
+{
+ "photo": "IMG_2884.JPG",
+ "camera": "Canon EOS REBEL SL1, 5184 x 3456 px APS-C sensor",
+ "note": "Left nose and front wheel close-up. Only 6 points, mostly near one plane: the pose is not reliable (rms 47 px, the nose was off by about 50 px in the game).",
+ "focal_mm": 39,
+ "sensor_w_mm": 22.3,
+ "size": [
+  5184,
+  3456
+ ],
+ "points": [
+  [3090, 2333, 0.352, 0.678, 0.25, "FW L endplate rear-top"],
+  [3065, 3215, 0.352, 0.678, 0.064, "FW L endplate rear-bottom"],
+  [5085, 2545, 0.0, 0.675, 0.2, "FL hub nut"],
+  [4300, 2632, 0.135, 0.7, 0.2, "FL rim lip front"],
+  [5080, 1777, 0.0, 0.7, 0.335, "FL rim lip top"],
+  [3850, 1065, 0.235, 0.47, 0.434, "FW flap tip"]
+ ]
+}
