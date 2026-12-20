@@ -1,0 +1,406 @@
+{
+ "about": "The r10 tire and damper rows (generator at 716845d4), from the airless tire part that 2026-12-12 removed. The tests compare the air part against them.",
+ "pressureWheels": [
+  [
+   "name",
+   "hubGroup",
+   "group",
+   "node1:",
+   "node2:",
+   "nodeS",
+   "nodeArm:",
+   "wheelDir"
+  ],
+  {
+   "numRays": 16
+  },
+  {
+   "radius": 0.2045
+  },
+  {
+   "tireWidth": 0.1905
+  },
+  {
+   "hubRadius": 0.127
+  },
+  {
+   "hubWidth": 0.1778
+  },
+  {
+   "hasTire": true
+  },
+  {
+   "nodeWeight": 0.1
+  },
+  {
+   "hubNodeWeight": 0.055
+  },
+  {
+   "pressurePSI": 12.0
+  },
+  {
+   "enableTireLbeams": true
+  },
+  {
+   "enableTreadReinfBeams": true
+  },
+  {
+   "enableTirePeripheryReinfBeams": true
+  },
+  {
+   "enableTireReinfBeams": false
+  },
+  {
+   "enableTireSideReinfBeams": false
+  },
+  {
+   "enableHubcaps": false
+  },
+  {
+   "disableMeshBreaking": true
+  },
+  {
+   "disableHubMeshBreaking": true
+  },
+  {
+   "disableTriangleBreaking": true
+  },
+  {
+   "wheelSideBeamSpring": 55000.0
+  },
+  {
+   "wheelSideBeamDamp": 25
+  },
+  {
+   "wheelSideBeamSpringExpansion": 170217.4
+  },
+  {
+   "wheelSideBeamDampExpansion": 30
+  },
+  {
+   "wheelSideTransitionZone": 0.1
+  },
+  {
+   "wheelSideBeamPrecompression": 0.99
+  },
+  {
+   "wheelReinfBeamSpring": 10434.78
+  },
+  {
+   "wheelReinfBeamDamp": 97.82609
+  },
+  {
+   "wheelReinfBeamDampCutoffHz": 500
+  },
+  {
+   "wheelReinfBeamPrecompression": 0.99
+  },
+  {
+   "wheelTreadBeamSpring": 78913.04
+  },
+  {
+   "wheelTreadBeamDamp": 33.91304
+  },
+  {
+   "wheelTreadBeamDampCutoffHz": 500
+  },
+  {
+   "wheelTreadBeamPrecompression": 0.99
+  },
+  {
+   "wheelTreadReinfBeamSpring": 52826.09
+  },
+  {
+   "wheelTreadReinfBeamDamp": 29.34783
+  },
+  {
+   "wheelTreadReinfBeamDampCutoffHz": 500
+  },
+  {
+   "wheelTreadReinfBeamPrecompression": 0.99
+  },
+  {
+   "wheelPeripheryBeamSpring": 39782.61
+  },
+  {
+   "wheelPeripheryBeamDamp": 16.30435
+  },
+  {
+   "wheelPeripheryBeamDampCutoffHz": 500
+  },
+  {
+   "wheelPeripheryBeamPrecompression": 0.99
+  },
+  {
+   "wheelPeripheryReinfBeamSpring": 39782.61
+  },
+  {
+   "wheelPeripheryReinfBeamDamp": 16.30435
+  },
+  {
+   "wheelPeripheryReinfBeamDampCutoffHz": 500
+  },
+  {
+   "wheelPeripheryReinfBeamPrecompression": 0.99
+  },
+  {
+   "hubSideBeamSpring": 61917.95
+  },
+  {
+   "hubReinfBeamSpring": 61917.95
+  },
+  {
+   "hubTreadBeamSpring": 48173.68
+  },
+  {
+   "hubPeripheryBeamSpring": 48173.68
+  },
+  {
+   "hubSideBeamDamp": 4
+  },
+  {
+   "hubReinfBeamDamp": 4
+  },
+  {
+   "hubTreadBeamDamp": 4
+  },
+  {
+   "hubPeripheryBeamDamp": 4
+  },
+  {
+   "wheelSideBeamDeform": "FLT_MAX"
+  },
+  {
+   "wheelSideBeamStrength": "FLT_MAX"
+  },
+  {
+   "wheelTreadBeamDeform": "FLT_MAX"
+  },
+  {
+   "wheelTreadBeamStrength": "FLT_MAX"
+  },
+  {
+   "wheelPeripheryBeamDeform": "FLT_MAX"
+  },
+  {
+   "wheelPeripheryBeamStrength": "FLT_MAX"
+  },
+  {
+   "hubBeamDeform": "FLT_MAX"
+  },
+  {
+   "hubBeamStrength": "FLT_MAX"
+  },
+  {
+   "nodeMaterial": "|NM_RUBBER"
+  },
+  {
+   "hubNodeMaterial": "|NM_METAL"
+  },
+  {
+   "triangleCollision": false
+  },
+  {
+   "dragCoef": 0
+  },
+  {
+   "selfCollision": false
+  },
+  {
+   "collision": true
+  },
+  {
+   "frictionCoef": "$=2.529211*$lhr_grip"
+  },
+  {
+   "slidingFrictionCoef": "$=2.529211*$lhr_grip"
+  },
+  {
+   "noLoadCoef": 1.174327
+  },
+  {
+   "fullLoadCoef": 0.3522982
+  },
+  {
+   "loadSensitivitySlope": 0.0004641589
+  },
+  {
+   "stribeckExponent": 2
+  },
+  {
+   "treadCoef": 0
+  },
+  {
+   "softnessCoef": 1
+  },
+  {
+   "axleBeams": []
+  },
+  {
+   "enableBrakeThermals": false
+  },
+  {
+   "enableABS": false
+  },
+  [
+   "FL",
+   "lhr_orion_hub_fl",
+   "lhr_orion_tire_fl",
+   "ax1_fl",
+   "ax2_fl",
+   9999,
+   "ub_fl",
+   -1,
+   {
+    "brakeTorque": 630.0,
+    "parkingTorque": 0,
+    "brakeSpring": 100.0,
+    "steerAxisUp:": "uo_fl",
+    "steerAxisDown:": "lo_fl"
+   }
+  ],
+  [
+   "FR",
+   "lhr_orion_hub_fr",
+   "lhr_orion_tire_fr",
+   "ax1_fr",
+   "ax2_fr",
+   9999,
+   "ub_fr",
+   1,
+   {
+    "brakeTorque": 630.0,
+    "parkingTorque": 0,
+    "brakeSpring": 100.0,
+    "steerAxisUp:": "uo_fr",
+    "steerAxisDown:": "lo_fr"
+   }
+  ],
+  [
+   "RL",
+   "lhr_orion_hub_rl",
+   "lhr_orion_tire_rl",
+   "ax1_rl",
+   "ax2_rl",
+   9999,
+   "ub_rl",
+   -1,
+   {
+    "brakeTorque": 120.0,
+    "parkingTorque": 150.0,
+    "brakeSpring": 100.0,
+    "steerAxisUp:": "uo_rl",
+    "steerAxisDown:": "lo_rl",
+    "torqueCoupling:": "rdiff",
+    "torqueArm:": "pay5",
+    "torqueArm2:": "pay7"
+   }
+  ],
+  [
+   "RR",
+   "lhr_orion_hub_rr",
+   "lhr_orion_tire_rr",
+   "ax1_rr",
+   "ax2_rr",
+   9999,
+   "ub_rr",
+   1,
+   {
+    "brakeTorque": 120.0,
+    "parkingTorque": 150.0,
+    "brakeSpring": 100.0,
+    "steerAxisUp:": "uo_rr",
+    "steerAxisDown:": "lo_rr",
+    "torqueCoupling:": "rdiff",
+    "torqueArm:": "pay7",
+    "torqueArm2:": "pay5"
+   }
+  ]
+ ],
+ "damperBeams": [
+  [
+   "lo_fl",
+   "spr_fl",
+   {
+    "beamType": "|BOUNDED",
+    "beamLongBound": 1,
+    "beamShortBound": 1,
+    "beamSpring": 0,
+    "beamDamp": 3141.039,
+    "beamLimitSpring": 0,
+    "beamLimitDamp": 0,
+    "dampCutoffHz": 60,
+    "name": "damper_fl",
+    "beamDampFast": 4028.391,
+    "beamDampRebound": 1337.409,
+    "beamDampReboundFast": 2428.945,
+    "beamDampVelocitySplit": 0.04110533,
+    "beamDeform": "FLT_MAX",
+    "beamStrength": "FLT_MAX"
+   }
+  ],
+  [
+   "lo_fr",
+   "spr_fr",
+   {
+    "beamType": "|BOUNDED",
+    "beamLongBound": 1,
+    "beamShortBound": 1,
+    "beamSpring": 0,
+    "beamDamp": 3141.039,
+    "beamLimitSpring": 0,
+    "beamLimitDamp": 0,
+    "dampCutoffHz": 60,
+    "name": "damper_fr",
+    "beamDampFast": 4028.391,
+    "beamDampRebound": 1337.409,
+    "beamDampReboundFast": 2428.945,
+    "beamDampVelocitySplit": 0.04110533,
+    "beamDeform": "FLT_MAX",
+    "beamStrength": "FLT_MAX"
+   }
+  ],
+  [
+   "uo_rl",
+   "spr_rl",
+   {
+    "beamType": "|BOUNDED",
+    "beamLongBound": 1,
+    "beamShortBound": 1,
+    "beamSpring": 0,
+    "beamDamp": 2031.141,
+    "beamLimitSpring": 0,
+    "beamLimitDamp": 0,
+    "dampCutoffHz": 60,
+    "name": "damper_rl",
+    "beamDampFast": 3688.872,
+    "beamDampRebound": 4770.338,
+    "beamDampReboundFast": 6117.971,
+    "beamDampVelocitySplit": 0.03335494,
+    "beamDeform": "FLT_MAX",
+    "beamStrength": "FLT_MAX"
+   }
+  ],
+  [
+   "uo_rr",
+   "spr_rr",
+   {
+    "beamType": "|BOUNDED",
+    "beamLongBound": 1,
+    "beamShortBound": 1,
+    "beamSpring": 0,
+    "beamDamp": 2031.141,
+    "beamLimitSpring": 0,
+    "beamLimitDamp": 0,
+    "dampCutoffHz": 60,
+    "name": "damper_rr",
+    "beamDampFast": 3688.872,
+    "beamDampRebound": 4770.338,
+    "beamDampReboundFast": 6117.971,
+    "beamDampVelocitySplit": 0.03335494,
+    "beamDeform": "FLT_MAX",
+    "beamStrength": "FLT_MAX"
+   }
+  ]
+ ]
+}

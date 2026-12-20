@@ -1,0 +1,131 @@
+// Pure pursuit steering and curvature-based speed planning, with no ROS
+// (ADR-020). The names and arguments match lhr_control/pursuit.py. SI units.
+// Yaw, steering and curvature are positive counterclockwise (REP-103).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace lhr_control
+{
+
+struct Point
+{
+  double x;
+  double y;
+};
+
+// The node's parameters, with its defaults.
+struct PursuitConfig
+{
+  double lookahead_dist = 4.0;
+  double lookahead_min = 2.0;
+  double lookahead_curvature_gain = 9.0;
+  // The shell fills these two from lhr_vehicle::load_vehicle().
+  double max_steer = std::numeric_limits<double>::quiet_NaN();
+  double wheelbase = std::numeric_limits<double>::quiet_NaN();
+  double control_hz = 20.0;
+  bool closed_path = true;
+  double path_timeout_sec = 1.0;
+  // Set when a mission manager runs, so the car waits for DRIVING.
+  bool wait_for_mission = false;
+  double a_lat_max = 6.0;
+  double v_min = 2.0;
+  double v_max = 12.0;
+  double kappa_eps = 1e-3;
+  std::int64_t curvature_window = 5;
+  double max_accel = 2.0;
+  double max_decel = 3.0;
+};
+
+struct Lookahead
+{
+  std::size_t index;
+  double x;
+  double y;
+};
+
+// The goal point and the path curvature there, for the debug topics.
+struct PursuitTarget
+{
+  double x;
+  double y;
+  double curvature;
+};
+
+// One drive command. A stop has no target.
+struct PursuitCommand
+{
+  double speed = 0.0;
+  double steering_angle = 0.0;
+  std::optional<PursuitTarget> target;
+};
+
+[[nodiscard]] double yaw_from_quaternion(double x, double y, double z, double w) noexcept;
+
+// math.hypot of CPython 3.12, which rounds differently from std::hypot.
+[[nodiscard]] double python_hypot(double x, double y) noexcept;
+
+// The index of the point closest to (x, y), or 0 for no path.
+[[nodiscard]] std::size_t closest_index(std::span<const Point> path, double x, double y) noexcept;
+
+// The signed circumcircle curvature through the points window apart around
+// path[index]. An open path clamps them at its ends. Throws std::out_of_range
+// for an index past the end of a closed path of 3 or more points.
+[[nodiscard]] double estimate_curvature(
+  std::span<const Point> path, std::size_t index, std::int64_t window, bool closed);
+
+// The first point from the closest one that is at least lookahead away. A
+// closed path wraps. An open path skips points not ahead of the car and
+// ends at its last forward point.
+[[nodiscard]] std::optional<Lookahead> find_lookahead(
+  std::span<const Point> path, double x, double y, double yaw, double lookahead, bool closed);
+
+class PursuitCore
+{
+public:
+  // Throws std::invalid_argument unless wheelbase, max_steer and control_hz
+  // are finite and positive.
+  explicit PursuitCore(const PursuitConfig & config);
+
+  void centerline(std::span<const Point> points, std::int64_t stamp_ns);
+  // Swaps buffers, so the caller gets the old path's to reuse.
+  void swap_centerline(std::vector<Point> & points, std::int64_t stamp_ns) noexcept;
+  void odom(double x, double y, double qx, double qy, double qz, double qw) noexcept;
+  void mission_status(std::string_view status) noexcept;
+  void mission_complete(bool complete) noexcept;
+  // The command for one control period, or nullopt to publish nothing.
+  [[nodiscard]] std::optional<PursuitCommand> tick(std::int64_t stamp_ns);
+
+  [[nodiscard]] const PursuitConfig & config() const noexcept { return config_; }
+  [[nodiscard]] double lookahead() const noexcept { return lookahead_; }
+  // The last commanded speed, which the rate limits start from.
+  [[nodiscard]] double previous_speed() const noexcept { return previous_speed_; }
+  void set_previous_speed(double speed) noexcept { previous_speed_ = speed; }
+
+private:
+  PursuitCommand stop() noexcept;
+  [[nodiscard]] double remaining_distance(std::size_t closest) const;
+
+  PursuitConfig config_;
+  double dt_;
+  std::vector<Point> path_;
+  std::int64_t path_stamp_ns_ = 0;
+  double x_ = 0.0;
+  double y_ = 0.0;
+  double yaw_ = 0.0;
+  bool have_odom_ = false;
+  double lookahead_;
+  double previous_speed_ = 0.0;
+  // No status at all means no mission manager: run freely.
+  bool have_status_ = false;
+  bool driving_ = false;
+  bool complete_ = false;
+};
+
+}  // namespace lhr_control

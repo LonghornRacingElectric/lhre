@@ -312,7 +312,7 @@ def test_no_fault_changes_nothing(monkeypatch):
      ('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')),
     ('lidar_drop', 'ekf', 'parameter_bridge',
      ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
-    ('cmd_nan', 'ekf', 'pursuit_node',
+    ('cmd_nan', 'ekf', 'pursuit_node_cpp',
      ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw')),
     ('steer_freeze', 'ekf', 'joint_cmd_adapter',
      ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_actuated')),
