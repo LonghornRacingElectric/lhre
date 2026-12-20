@@ -7,9 +7,10 @@ campaign:
     Add the IMU as a fallback only (hybrid). Where the fit works, the hybrid
     gives the plane's numbers. When the ground goes thin after the start, it
     keeps 0 false cones and 98 to 100% recall, while the plane falls back to
-    the band (83 to 92% recall). IMU only fails: up to 2.6 deg of tilt error
-    from accelerometer bias and grade. Sim without the FMU, local CPU, no Orin
-    timing
+    the band (83 to 92% recall). IMU only fails in sim: up to 2.6 deg of tilt
+    error from accelerometer bias and grade. On the bench it is mixed, because
+    the bench band is wrong for the tripod. Sim without the FMU, local CPU, no
+    Orin timing
   data: >-
     Sim: made by the script. Bench:
     [SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-10-04-mid360-acceptance),
@@ -44,13 +45,30 @@ use the IMU alone.**
   83% of the scans. The plane then uses the band and gets 83 to 92% recall,
   with up to 0.75 false cones per scan. The hybrid uses the learned IMU plane
   and gets 98 to 100% recall and 0 false cones, in every seed.
-- **The IMU alone is worse than the band.** Its level is off by the
+- **In sim, the IMU alone is worse than the band.** Its level is off by the
   accelerometer bias (40 mg at 3 sigma in
   [autonomy.yml](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/autonomy.yml),
   up to 2.3 deg) and by any road grade. Its p95 tilt error was 0.8 to
   1.6 deg in the median seed and up to 2.6 deg in the worst. It mapped 7 to
   67 false cones per scan in sim.
-  On the bench, the IMU and the floor disagree by 1.4 to 2.2 deg.
+- **On the bench, the IMU alone is mixed.** The IMU and the floor disagree
+  by 1.4 to 2.2 deg. Indoors the IMU detects the cone in
+  100% of the scans, and the band in 1%. Outdoors it gives 8 to 9 false
+  cones per scan against 18 to 19 for the band. But it detects the large
+  cone in 39% of the scans, against 61% for the band. Two bench faults
+  cause this, so it does not show that the IMU beats the band on the car:
+  - The bench band is wrong for the upright tripod. Its `base_link` is the
+    sensor frame 0.58 m down, not levelled. The floor tilts 1.2 deg
+    (outdoors) to 2.0 deg (indoors) against it. The sensor sees the floor
+    only past about 4.7 m, so the floor under each cone is 0.14 to 0.25 m
+    above `base_link`. The band starts at 0.05 m, so floor returns near the
+    cone get into it. Indoors, we infer that the cone then joins a floor
+    cluster too large for the cone test. The IMU plane is 0.09 m up at the
+    indoor cone, closer to the floor.
+  - Bench false cones are mostly clutter. The true floor still gives 9 to
+    18 per scan. Outdoors the IMU plane is 0.12 to 0.14 m above the floor
+    under the cone. It cuts clutter and the low part of the cone, so it gets
+    fewer false cones and fewer detections.
 - **The hybrid needs fits to learn the IMU offset first.** Before 10 fits,
   it uses the band, as the plane does. On the bench, the tripod sensor sees
   so little floor that no fit passes, so the hybrid stays on the band there.
@@ -99,13 +117,16 @@ real cone is a false cone.
 | braking, strip only | hybrid | 0.00 (0.00) | 100 (98) | 82 | 0.04 (0.07) |
 
 Bench: one cone in each recording. "Detected" is the percentage of scans
-that detect it. "truth" is the floor fitted to the whole recording.
+that detect it. "truth" is the floor fitted to the whole recording. The
+plane falls back to the band in every scan, so the plane and hybrid columns
+are also the band's numbers. "Ground under the cone" is the height of each
+plane at the cone's position, in `base_link`. The band is at 0 m there.
 
-| Recording | IMU against floor, deg | Plane fallback % | Detected %, truth / plane / imu / hybrid | False cones per scan, truth / plane / imu / hybrid |
-| --- | --- | --- | --- | --- |
-| `cone_05m_level` (indoors, 5 m) | 2.24 | 100 (`too_few_points`) | 100 / 1 / 100 / 1 | 8.95 / 11.98 / 13.05 / 11.98 |
-| `large_out_15p16m_level` (15.2 m) | 1.43 | 100 (`offset`) | 64 / 61 / 39 / 61 | 16.27 / 18.24 / 8.00 / 18.24 |
-| `small_out_17p7m_level` (17.7 m) | 1.48 | 100 (`offset`) | 3 / 6 / 2 / 6 | 18.13 / 19.00 / 9.07 / 19.00 |
+| Recording | IMU against floor, deg | Plane fallback % | Ground under the cone, m, floor / imu | Detected %, truth / plane / imu / hybrid | False cones per scan, truth / plane / imu / hybrid |
+| --- | --- | --- | --- | --- | --- |
+| `cone_05m_level` (indoors, 5 m) | 2.24 | 100 (`too_few_points`) | 0.14 / 0.09 | 100 / 1 / 100 / 1 | 8.95 / 11.98 / 13.05 / 11.98 |
+| `large_out_15p16m_level` (15.2 m) | 1.43 | 100 (`offset`) | 0.23 / 0.35 | 64 / 61 / 39 / 61 | 16.27 / 18.24 / 8.00 / 18.24 |
+| `small_out_17p7m_level` (17.7 m) | 1.48 | 100 (`offset`) | 0.25 / 0.40 | 3 / 6 / 2 / 6 | 18.13 / 19.00 / 9.07 / 19.00 |
 
 CPU per scan, median, in the sim braking case (120 scans, about 14,000
 points each). Local: Docker (`lhre-372-build:local`, linux/arm64) on an
@@ -114,7 +135,7 @@ Apple M5 with 10 cores. Not the Orin.
 | Estimate | Ground step, ms | Whole scan, ms |
 | --- | --- | --- |
 | plane | 0.14 | 1.7 |
-| imu | 0.03 | 36.7 |
+| imu | 0.03 | 35.4 |
 | hybrid | 0.17 | 1.7 |
 | IMU filter, per scan (10 samples at 100 Hz) | 0.05 | |
 
@@ -188,7 +209,8 @@ only past about 4.7 m (the -7 deg lower edge of the field of view at
 0.58 m), so walls and clutter crowd the production fit's window. Outdoors the
 fit settles above the floor and fails its 0.15 m offset limit. Indoors it
 has too few candidates. The indoor floor fit has only 77 of 246 cells
-inside 5 cm, so trust the indoor truth row less.
+inside 5 cm, so trust the indoor truth row less. The thinned bench cases
+cut the ground as in sim, after the first 2 s of each recording.
 
 ## What this does not show
 
@@ -223,7 +245,7 @@ python3 ground_estimates.py --bags /data/bags --seeds 10
 python3 ground_estimates.py --summary   # the table only, from results.csv
 ```
 
-The run takes 15 to 17 minutes on the Apple M5. The sim cloud, the IMU
+The run takes 14.5 to 17 minutes on the Apple M5. The sim cloud, the IMU
 seeds and the thinning are seeded, so the detection numbers repeat. CPU
 times change from run to run. The script checks its attitude conventions and
 its filter against a perfect IMU before it starts.

@@ -388,7 +388,7 @@ def thin(frames, mode, mount, seed=7):
     rotation = Rotation.from_quat([getattr(mount.transform.rotation, k) for k in 'xyzw'])
     out = []
     for frame in frames:
-        if frame.stamp_ns < START_NS + STILL_S * 1e9:
+        if frame.stamp_ns < frames[0].stamp_ns + STILL_S * 1e9:
             out.append(frame)
             continue
         if mode == 'strip':
@@ -477,8 +477,14 @@ def bench_frames(path):
     bearing = math.radians(float(row['bearing_deg']))
     cone = sensor_xy + float(row['range_center_m']) * np.array([math.cos(bearing),
                                                                 math.sin(bearing)])
+
+    def z_at_cone(plane):
+        return plane.slope_x * cone[0] + plane.slope_y * cone[1] + plane.height
+
+    # The band is z = 0 in base_link, so these say where each ground sits against it.
     return frames, mount, cone[None], {
         'imu_vs_floor_deg': tilt_error_deg(level, floor),
+        'floor_z_at_cone_m': z_at_cone(floor), 'imu_z_at_cone_m': z_at_cone(level),
         'imu_filter_ms_per_frame': filter_ms,
         'floor_roll_deg': math.degrees(floor.roll), 'floor_pitch_deg': math.degrees(floor.pitch),
         'floor_offset_m': floor.offset, 'floor_cells': floor.candidates,
@@ -509,7 +515,6 @@ def summarize(path):
               f'{cell("fallback_pct", np.max, 0)} | {cell("tilt_err_p95_deg", np.max, 2)} | '
               f'{cell("ground_cpu_ms_median", np.max, 2)} | '
               f'{cell("scan_cpu_ms_median", np.max, 1)} |')
-
 
 
 def self_check():
