@@ -2008,7 +2008,8 @@ The AI sends its inputs with the filter `FILTER_AI`, a string, and the
 drive logger stopped the vehicle Lua on it. The logger now writes -1 for
 it. The game's AI needs `--config quick`: the game resets the car when the
 AI puts it on the line, and the base config then waits for the RTD
-sequence again. `--speed-scale` multiplies the speeds. The output gives the
+sequence again. `--speed-scale` multiplies the speeds. `--laps` sets the
+laps to drive, 3 by default. It must be 1 or more. The output gives the
 line's own lap time and the game's lap times and hits. Before the AI
 starts, the command puts the cones back, waits 2 s for them to settle and
 takes their rest poses. So the game scores a cone that the car hits at the
