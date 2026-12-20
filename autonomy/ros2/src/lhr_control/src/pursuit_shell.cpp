@@ -142,6 +142,13 @@ void PursuitShell::on_timer()
   const auto stamp = now();
   const auto command = core_.tick(stamp.nanoseconds());
   if (!command) {
+    const auto input = core_.non_finite_input();
+    if (!input.empty()) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), steady_clock_, 5000,
+        "Sent no drive command: the %.*s input has a NaN or an infinity.",
+        static_cast<int>(input.size()), input.data());
+    }
     return;
   }
   cmd_pub_->publish(make_command(*command, stamp));

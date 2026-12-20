@@ -88,6 +88,24 @@ simulation does not validate hardware behavior.
 
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
+## NaN and infinite inputs
+
+A NaN or an infinity in the odometry pose, in a path point or in the
+speed that the rate limits start from makes the tick send no command
+([#554](https://github.com/LonghornRacingElectric/lhre/issues/554)). The
+node then logs which input it was, at most once in 5 s. Before this
+check, the steering clamp turned the NaN steering angle of a NaN pose
+into full left lock at `v_min`.
+
+The node sends nothing, not a stop. With no command, `safety_node`
+reports `CMD_STALE` after `cmd_timeout_s` (0.25 s) and stops the car
+([lhr_safety](../lhr_safety/README.md)). So a bad value that lasts less
+than 0.25 s does not stop the car. The stops that read none of these
+values still go out: the mission gate and an expired open path. The
+check covers the quaternion as well as the yaw, because an infinite
+component can give a finite yaw. `non_finite_input` on both cores names
+the input: `odom`, `centerline` or `previous_speed`.
+
 ## Lookahead on the tightest turns
 
 The lookahead shortens with path curvature,
