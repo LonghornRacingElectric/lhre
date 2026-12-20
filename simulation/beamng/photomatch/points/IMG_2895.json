@@ -1,0 +1,19 @@
+{
+ "photo": "IMG_2895.JPG",
+ "camera": "Canon EOS REBEL SL1, 5184 x 3456 px APS-C sensor",
+ "note": "Nose top from the front. Only 6 points, so the wings can be off by up to 2 cm.",
+ "focal_mm": 27,
+ "sensor_w_mm": 22.3,
+ "size": [
+  5184,
+  3456
+ ],
+ "points": [
+  [515, 1255, 0.353, -0.678, 0.249, "FW R endplate rear-top"],
+  [15, 2770, 0.896, -0.678, 0.133, "FW R endplate front-top"],
+  [4885, 1340, 0.353, 0.678, 0.249, "FW L endplate rear-top"],
+  [1193, 611, 0.235, -0.47, 0.434, "FW R flap tip"],
+  [4222, 703, 0.235, 0.47, 0.434, "FW L flap tip"],
+  [2722, 2518, 0.9, 0.0, 0.24, "nose front lip"]
+ ]
+}

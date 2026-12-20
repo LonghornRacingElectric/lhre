@@ -72,7 +72,7 @@ def test_fixed_style_reaches_both_perception_branches(monkeypatch, name, percept
     assert GENERATORS[name]() == generate_extreme_track(name)
     context, nodes = _launch(monkeypatch, track_style=name, perception=perception,
                              estimator=estimator)
-    builder = _params(context, nodes, 'track_builder')
+    builder = _params(context, nodes, 'track_builder_cpp')
     width = pairing_width_m(name)
     assert builder['track_width'] == width
     assert _start(TrackBuilder, builder, ['track_width'])['track_width'] == width

@@ -1,17 +1,43 @@
 cmake_minimum_required(VERSION 3.22)
-project(lhr_control)
+project(lhr_control CXX)
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
+find_package(ackermann_msgs REQUIRED)
+find_package(lhr_cpp REQUIRED)
+find_package(lhr_vehicle REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
-# CMake instead of setup.py so the C++ core and shell of this package's node
-# can live here too (ADR-020). The Python node stays installed and runnable
-# until its port replaces it.
+lhr_add_core(pursuit_core SOURCES src/pursuit.cpp)
+
+lhr_add_shell(pursuit_shell
+  PLUGIN lhr_control::PursuitShell
+  EXECUTABLE pursuit_node_cpp
+  CORE pursuit_core
+  SOURCES src/pursuit_shell.cpp
+  LINK ${ackermann_msgs_TARGETS} ${nav_msgs_TARGETS} ${std_msgs_TARGETS}
+    ${visualization_msgs_TARGETS} lhr_vehicle::vehicle)
+
+# Match the scalar rounding of Python on architectures with fused operations.
+target_compile_options(pursuit_core PRIVATE -ffp-contract=off)
+target_compile_options(pursuit_shell PRIVATE -ffp-contract=off)
+
+lhr_add_binding(lhr_control_core CORE pursuit_core SOURCES src/binding.cpp)
+
+# Keep the Python executable for comparison.
 ament_python_install_package(${PROJECT_NAME})
 install(PROGRAMS scripts/pursuit_node.py
   DESTINATION lib/${PROJECT_NAME} RENAME pursuit_node)
+install(FILES config/pursuit_parity_tolerances.yaml DESTINATION share/${PROJECT_NAME}/config)
 
 if(BUILD_TESTING)
+  find_package(rosgraph_msgs REQUIRED)
+  lhr_add_lint_tests()
+  lhr_add_gtest(test_pursuit_core SOURCES test/test_pursuit_core.cpp LINK pursuit_core)
+  lhr_add_gtest(test_pursuit_shell SOURCES test/test_pursuit_shell.cpp
+    LINK pursuit_shell ${rosgraph_msgs_TARGETS})
   find_package(ament_cmake_pytest REQUIRED)
   # The whole folder, so a new test file runs without a CMake change, and
   # from the package source as colcon ran it before: the flake8 and pep257

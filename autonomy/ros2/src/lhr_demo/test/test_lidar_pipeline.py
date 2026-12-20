@@ -21,6 +21,7 @@ from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
 import rclpy
+from rclpy.parameter import Parameter
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
@@ -62,7 +63,9 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     detector = 'lidar_cone_detector_cpp' if impl == 'cpp' else 'lidar_cone_detector'
     assert (detector in active) == (mode == 'lidar')
     assert ('lidar_sim' in active) == (mode == 'lidar' or cloud_only == 'true')
-    params = evaluate_parameters(context, active['track_builder']._Node__parameters)
+    # track_builder_impl picks the executable with a substitution, so find the node by package.
+    (builder,) = [n for n in active.values() if n.node_package == 'lhr_track_builder']
+    params = evaluate_parameters(context, builder._Node__parameters)
     expected = 'boundary_graph' if mode == 'lidar' else 'boundary'
     assert params[0]['pairing_strategy'] == expected
     metrics = evaluate_parameters(context, active['metrics_node']._Node__parameters)[0]
@@ -74,7 +77,9 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     metrics = evaluate_parameters(context, metrics_node._Node__parameters)[0]
     assert metrics['timeout_sec'] == 60.0
     assert type(metrics['timeout_sec']) is float
-    control_params = evaluate_parameters(context, active['pursuit_node']._Node__parameters)
+    # pursuit_impl picks the executable with a substitution, so find the node by package.
+    (control,) = [n for n in active.values() if n.node_package == 'lhr_control']
+    control_params = evaluate_parameters(context, control._Node__parameters)
     assert control_params[0]['closed_path'] == (mode == 'sim')
     assert control_params[0]['v_max'] == (4.0 if mode == 'lidar' else 12.0)
 
@@ -83,8 +88,7 @@ def test_imported_cloud_drives_boundary_path_and_command_without_cone_ids():
     rclpy.init()
     detector = LidarConeDetector()
     builder = TrackBuilder()
-    control = PurePursuit()
-    control._closed_path = False
+    control = PurePursuit(parameter_overrides=[Parameter('closed_path', value=False)])
     try:
         builder._pairing_strategy = 'boundary_graph'
         builder._pairing_algorithm = builder._get_pairing_algorithm()

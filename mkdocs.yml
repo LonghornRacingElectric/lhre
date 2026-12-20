@@ -127,6 +127,16 @@ nav:
       - BobSim: simulation/docs/bobsim.md
       - FMU Artifact: simulation/docs/fmu.md
       - Simulation Tools: simulation/tools/README.md
+      - BeamNG Model: simulation/beamng/README.md
+      - BeamNG Model Fidelity: simulation/beamng/fidelity.md
+      - BeamNG Human-like Driver: simulation/beamng/humandriver/README.md
+      - BeamNG Camera Rig: simulation/beamng/cams/README.md
+      - BeamNG Media Tools:
+          - Overview: simulation/beamng/media/README.md
+          - Telemetry Overlay: simulation/beamng/media/overlay/README.md
+          - Sound: simulation/beamng/media/sound/README.md
+          - Edit Engine: simulation/beamng/media/edit/README.md
+          - Finish: simulation/beamng/media/finish/README.md
       - Skills:
           - Add a Study: simulation/docs/skills/add-study/SKILL.md
           - Run a BobSim Target: simulation/docs/skills/run-bobsim-target/SKILL.md
