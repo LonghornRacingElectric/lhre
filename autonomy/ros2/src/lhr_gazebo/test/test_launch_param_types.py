@@ -217,7 +217,7 @@ def test_overrides_start_the_node_with_their_types(monkeypatch, exe):
 
 @pytest.mark.parametrize('source', ['gazebo', 'mid360'])
 @pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_perception', 'lidar_cone_detector'),
+    (None, 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'),
     ('python', 'lhr_perception', 'lidar_cone_detector'),
     ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
 def test_detector_switch_preserves_contract(monkeypatch, source, impl, package, executable):

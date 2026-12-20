@@ -7,7 +7,8 @@ live in [lhr_perception_common](../lhr_perception_common/README.md).
 Build with `colcon build --symlink-install --packages-up-to lhr_lidar_cone_detector`.
 Run tests with `colcon test --packages-select lhr_lidar_cone_detector`.
 The executable is `lidar_cone_detector_cpp`. Both demo launches accept
-`detector_impl:=cpp`. Python remains the default.
+`detector_impl:=cpp`, which is the default. Set `detector_impl:=python`
+to run the Python node.
 
 The core preserves scan-time filtering, bounded scan stacking, connected
 clusters, map association, and side confirmation. The shell retains pending

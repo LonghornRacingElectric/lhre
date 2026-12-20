@@ -327,7 +327,7 @@ def test_skidpad_is_refused_and_pointed_at_gazebo(arg):
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_perception', 'lidar_cone_detector'),
+    (None, 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'),
     ('python', 'lhr_perception', 'lidar_cone_detector'),
     ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
 def test_detector_switch_preserves_contract(perception, impl, package, executable):
