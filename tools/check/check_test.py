@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check.sh")
-TOOLS = ("basename", "bash", "cat", "dirname", "grep", "mktemp", "rm", "sed", "sort", "tail", "tr")
+TOOLS = ("basename", "bash", "cat", "dirname", "find", "grep", "mktemp", "rm", "sed", "sort", "tail", "tr")
 
 # FAKE_ORIGIN=1 gives the clone an origin/main. FAKE_MERGE_BASE=0 makes
 # merge-base fail, as in a shallow clone. Each diff logs its base.
@@ -69,6 +69,7 @@ class CheckTest(unittest.TestCase):
         write(self.root / "tools/docs_check/docs_check.py", "")
         write(self.root / "tools/ci/changes.py", FAKE_CHANGES)
         write(self.root / "boards/VCU/main.c", "")
+        write(self.root / "boards/VCU/BUILD.bazel", "")
 
     def check(self, *args, stdin="", cwd=None, **extra_env):
         env = {"PATH": self.path, "FAKE_ROOT": str(self.root), "TMPDIR": str(self.tmpdir), **extra_env}
@@ -121,6 +122,30 @@ class CheckTest(unittest.TestCase):
         (self.root / "README.md").write_text("x\n")
         self.check("--all", "README.md", FAKE_ORIGIN="1")
         self.assertNotIn("bazel test", self.calls_text())
+
+    def test_a_root_path_beside_another_path_checks_the_whole_repo(self):
+        self.check("--all", ".", "boards", FAKE_ORIGIN="1")
+        self.assertIn("--test_output=errors //...", self.calls_text())
+
+    def test_a_folder_inside_a_package_tests_that_package(self):
+        write(self.root / "boards/VCU/Src/app.c", "")
+        self.check("--all", "boards/VCU/Src", FAKE_ORIGIN="1")
+        self.assertIn("--test_output=errors //boards/VCU/...", self.calls_text())
+
+    def test_a_package_sibling_does_not_pull_in_the_parent(self):
+        write(self.root / "boards/Other/src/a.c", "")
+        self.check("--all", "boards/Other/src", FAKE_ORIGIN="1")
+        self.assertNotIn("bazel test", self.calls_text())
+
+    def test_a_folder_in_no_package_runs_no_bazel_test(self):
+        write(self.root / "notes/a.txt", "")
+        self.check("--all", "notes", FAKE_ORIGIN="1")
+        self.assertNotIn("bazel test", self.calls_text())
+
+    def test_no_test_targets_is_not_a_failure(self):
+        write(self.bin_dir / "bazel", f'#!/bin/sh\necho "bazel $*" >> {self.calls}\ncase "$1" in test) exit 4;; esac\n', executable=True)
+        result = self.check("--all", "boards/VCU", FAKE_ORIGIN="1")
+        self.assertIn("PASS  bazel test //boards/VCU/...", result.stdout)
 
     def test_no_path_tests_every_bazel_target(self):
         self.change(bad=False)

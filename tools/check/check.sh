@@ -39,6 +39,7 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "check.sh: not in 
 root_abs="$(cd "$root" && pwd -P)" || exit 2
 # A PATH is relative to where you ran the script. Make it relative to the root.
 scope=()
+whole=false
 for arg in "${args[@]+"${args[@]}"}"; do
   if [ -d "$arg" ]; then
     abs="$(cd "$arg" && pwd -P)"
@@ -49,11 +50,13 @@ for arg in "${args[@]+"${args[@]}"}"; do
     exit 2
   fi
   case "$abs" in
-    "$root_abs") ;; # the whole repo: no limit
+    "$root_abs") whole=true ;; # the whole repo: no limit
     "$root_abs"/*) scope+=("${abs#"$root_abs"/}") ;;
     *) echo "check.sh: $arg is outside the repo" >&2; exit 2 ;;
   esac
 done
+# A PATH that is the repo root checks the whole repo, even next to other PATHs.
+if $whole; then scope=(); fi
 cd "$root" || exit 2
 
 # The hook sends its output to Claude on stderr. Everyone else reads stdout.
@@ -142,6 +145,14 @@ skipped=()
 n=0
 
 # run NAME COMMAND... runs one check, keeps its output and shows it on failure.
+# Bazel exits 4 when the targets hold no tests. That is not a failure.
+bazel_test() {
+  local rc=0
+  bazel test ${bazel_flags[@]+"${bazel_flags[@]}"} --test_output=errors "$@" || rc=$?
+  [ "$rc" -eq 4 ] && return 0
+  return "$rc"
+}
+
 run() {
   local name="$1"
   shift
@@ -273,7 +284,15 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
         autonomy | autonomy/* | simulation | simulation/* | docs | docs/* | mkdocs.yml) ;;
         *)
           [ -d "$p" ] || p="$(dirname "$p")"
-          # A file at the root is in no Bazel package, so it adds no target.
+          # With no BUILD file at or below the folder, test the package that
+          # holds it: the nearest parent with its own BUILD file. A folder in
+          # no package adds no target.
+          if [ -z "$(find "$p" \( -name BUILD -o -name BUILD.bazel \) -print -quit 2>/dev/null)" ]; then
+            p="$(dirname "$p")"
+            while [ "$p" != . ] && [ ! -e "$p/BUILD" ] && [ ! -e "$p/BUILD.bazel" ]; do
+              p="$(dirname "$p")"
+            done
+          fi
           if [ "$p" != . ]; then targets+=("//$p/..."); fi
           ;;
       esac
@@ -281,7 +300,7 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
     # With no PATH, test everything. A PATH outside Bazel adds no target.
     [ "${#scope[@]}" -gt 0 ] || targets=(//...)
     if [ "${#targets[@]}" -gt 0 ]; then
-      run "bazel test ${targets[*]}" bazel test ${bazel_flags[@]+"${bazel_flags[@]}"} --test_output=errors "${targets[@]}"
+      run "bazel test ${targets[*]}" bazel_test "${targets[@]}"
     fi
   fi
 
