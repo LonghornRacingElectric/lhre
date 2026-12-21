@@ -203,7 +203,7 @@ def test_hands_stay_on_the_wheel_and_the_arm_stays_whole(solved, limits):
 
 
 def test_wrist_and_body_stay_in_limits_over_the_compliant_range(solved, spec, limits):
-    # The README's residual table: compliant within 40 deg, the upper hand to lock, and the lower hand's limit.
+    # The solver side of the README's table: in range within 40 deg, the upper hand to lock, the lower hand's limit.
     body = spec["pose"]["body"]
     for side, upper_sign in (("l", -1), ("r", 1)):
         for theta, (x, p) in solved[side].items():

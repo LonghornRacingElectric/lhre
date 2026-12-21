@@ -3933,21 +3933,22 @@ In the game on 2026-12-21, at 7 handwheel angles from -90 deg to 90 deg,
 the joint centres of neighbouring pieces met within 0.1 mm. Each prop
 turned within 0.13 deg of the reference model.
 
-What is left, from the solver. Positive angles turn left. The upper hand
-is the one that goes over the top of the wheel, the right hand in a left
-turn. The two sides mirror. The ellipse value is 0 inside the wrist's
-range and 1 at twice its range. Depth is the deepest point of the arm in
-the body and cockpit shapes of `pose.body`.
+What is left, from the solver and a mesh check. Positive angles turn
+left. The upper hand is the one that goes over the top of the wheel, the
+right hand in a left turn. The two sides mirror. The ellipse value comes
+from the solver. It is 0 inside the wrist's range and 1 at twice its
+range. Depth comes from the mesh check: the deepest point of the arm
+meshes in the torso, the thighs and the seat insert.
 
 | Handwheel | Upper hand: wrist ellipse | Upper hand: depth | Lower hand: wrist ellipse | Lower hand: depth |
 | --------- | ------------------------- | ----------------- | ------------------------- | ----------------- |
-| 10 deg | 0 | 0 | 0 | 2 mm |
-| 20 deg | 0 | 0 | 0 | 3 mm |
-| 30 deg | 0 | 0 | 0 | 5 mm |
-| 40 deg | 0.02 | 0 | 0.01 | 8 mm |
-| 60 deg | 0.08 | 0 | 0.38 | 43 mm |
-| 90 deg | 0.01 | 2 mm | 0.75 | 64 mm |
-| 120 deg | 0 | 11 mm | 1.42 | 141 mm |
+| 10 deg | 0 | 0 | 0 | 0 |
+| 20 deg | 0 | 0 | 0 | 0 |
+| 30 deg | 0 | 0 | 0 | 0 |
+| 40 deg | 0.02 | 4 mm | 0.01 | 0 |
+| 60 deg | 0.08 | 15 mm | 0.38 | 12 mm |
+| 90 deg | 0.01 | 27 mm | 0.75 | 79 mm |
+| 120 deg | 0 | 41 mm | 1.42 | 112 mm |
 
 A mesh check posed the v3.3 meshes at each 2 deg row from lock to lock,
 with the same tables. It measured the meshes, not the joint centres:
@@ -3956,19 +3957,25 @@ with the same tables. It measured the meshes, not the joint centres:
   it, at every row. So no joint opened.
 - The two arms did not cross.
 - Within 40 deg, the arms went at most 4 mm into the torso, the thighs
-  and the seat insert. The lower arm went up to 113 mm in near lock.
+  and the seat insert. The lower arm went up to 114 mm in near lock.
 - The hands crossed the wheel only where the fingers close round the
   grip bar. No other arm piece crossed the wheel.
-- The arms touch the car body at the cockpit rim. Within 40 deg, up to
-  89 triangles of one arm piece cross car triangles. This did not show
-  in the game views.
+- Each forearm crosses the top side tube of the frame where it passes
+  over the cockpit edge, at every angle. The cockpit is narrower than the
+  driver model's elbows: the v3.2 elbows were inside the side walls. So
+  the solver keeps the elbows over the edge, and the forearms rest on the
+  tube. The carbon side panel covers the tube, and the crossing did not
+  show in the game views.
 
-- The upper hand stays in range to lock.
+These limits are left:
+
+- The upper hand's wrist stays in range to lock. Its upper arm presses
+  into the chest from about 36 deg, as it crosses over.
 - The lower hand comes down to the bottom of the wheel, where the bar
   runs across the car. A fist that stays on the bar must then bring the
   forearm along the bar, through the belly and the lap. With the fist
   turn held to 20 deg, the lower wrist leaves its ellipse past about
-  44 deg and the forearm goes into the lap past about 46 deg. A search
+  44 deg and the arm goes into the belly past about 54 deg. A search
   over every elbow angle, fist turns to 45 deg and rolls to 90 deg found
   no pose with the wrist in range and less than 15 mm of arm in the body
   past 76 deg. So this is a limit of a rigid fist on the wheel. A real
