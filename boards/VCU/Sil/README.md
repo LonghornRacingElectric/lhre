@@ -81,6 +81,15 @@ far it got:
   `--out` is left as it was, still holding the earlier run's files, and
   `run.sh` prints `wrote DIR` only for a run that wrote it.
 
+Two runs never write to one run directory at the same time. If
+`out/<scenario>-<time>` is there already, for example from a run that
+started in the same second, the run gets `-2`, then `-3`. While a run
+writes to its directory, `run.sh` keeps a `.run.lock` folder in it. A run
+into an `--out` that another run is still writing to stops with exit 2
+before it starts. A `run.sh` that is killed while its container runs keeps
+the lock, because the container may still write. When no run is writing
+there, remove `.run.lock`.
+
 Other options pass through to `python -m vcusil`:
 
 | Option | Default | What |
@@ -121,7 +130,11 @@ tests that need the car model skip.
 A scenario is a scripted test drive: what the driver and the rest of the car
 (HVC, AIRs, shutdown loop) do over time. Each is a YAML file in `scenarios/`,
 named for its file: `scenarios/part-throttle.yml` runs with
-`--scenario part-throttle`. You write no Python.
+`--scenario part-throttle`. You write no Python. A `.yml` file elsewhere in
+the checkout also runs, by its path. Each link on the way to a scenario
+file, to a file or to a folder, must be relative and stay inside the
+checkout. In the SIL container, a link out of the checkout leads to a
+different file or to no file.
 
 | Scenario | What |
 | -------- | ---- |
@@ -596,7 +609,11 @@ reverse `direction` is refused: the model cannot take it.
 - `scenario.py` (the timeline a scenario file compiles to), `cosim.py` (the
   loop), `report.py`, `provenance.py`.
 - `scenario_file.py`: loads scenario files with a strict YAML loader (see
-  Why YAML under [Scenarios](#scenarios)) and checks them.
+  Why YAML under [Scenarios](#scenarios)) and checks them. With
+  `VCU_SIL_SCENARIO_ROOT` set, it refuses a file that leads out of that
+  folder, links followed. `run.sh` sets it to the checkout in the container
+  for `--check` and for a run. `--test` does not get it, because the tests'
+  scenario files are in temp folders.
 - `check.py`: the warnings, the models of the firmware they stand on,
   `--explain`, and `python -m vcusil.check`. It needs only PyYAML beyond
   the standard library, so it runs on any Python 3.11 or newer that has it.
@@ -611,9 +628,9 @@ reverse `direction` is refused: the model cannot take it.
   library. `test_run_sh.py` runs `run.sh` with stub `docker`, `df`,
   `uname`, `mktemp` and `date` first on `PATH`. So it checks what each
   container is handed, what a run leaves in its directory and the room
-  check, without Docker or the clock. The script that runs inside the
-  container is exercised only by real runs. CI does not run this suite
-  yet.
+  check, without Docker or the clock. A test with `inside=True` also runs
+  the script that runs in the container, with stub `python3` and `bazel`
+  and the real scenario check. CI does not run this suite yet.
 
 ### Python dependencies
 

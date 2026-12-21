@@ -1326,6 +1326,39 @@ def test_lookup_not_found(tmp_path):
     assert p.code == 'not_found' and p.message == f'no scenario file at {missing}'
 
 
+@pytest.mark.parametrize('how', ['name', 'path', 'file-link', 'folder-link'])
+def test_with_a_root_set_a_scenario_must_lead_inside_it(tmp_path, monkeypatch, how):
+    """run.sh sets the root in the SIL container: a link must not reach the
+    image's files or another mount."""
+    root, outside = tmp_path / 'checkout', tmp_path / 'elsewhere'
+    scenarios = root / 'scenarios'
+    scenarios.mkdir(parents=True)
+    outside.mkdir()
+    text = (scenario_file.SCENARIO_DIR / 'launch.yml').read_bytes()
+    (scenarios / 'inside.yml').write_bytes(text)
+    (outside / 'away.yml').write_bytes(text)
+    (scenarios / 'away.yml').symlink_to('../../elsewhere/away.yml')
+    (scenarios / 'there').symlink_to(outside, target_is_directory=True)
+    (scenarios / 'alias.yml').symlink_to('inside.yml')
+    monkeypatch.setattr(scenario_file, 'SCENARIO_DIR', scenarios)
+    monkeypatch.setenv(scenario_file.ROOT_VAR, str(root))
+    arg = {'name': 'away', 'path': str(outside / 'away.yml'),
+           'file-link': str(scenarios / 'away.yml'),
+           'folder-link': str(scenarios / 'there' / 'away.yml')}[how]
+    with pytest.raises(ScenarioError) as caught:
+        scenario_file.load(arg)
+    [p] = caught.value.problems
+    assert (p.code, p.message) == (
+        'not_found', f'{arg} leads to {(outside / "away.yml").resolve()}, which is outside the '
+        'checkout. Keep the file in the checkout, and link to it with a relative link.')
+    # A file in the root, and a link that stays in it, load as before.
+    for inside in ('inside', 'alias', str(scenarios / 'alias.yml')):
+        assert scenario_file.load(inside).data == text
+    # Without the root, as outside the container, a file anywhere loads.
+    monkeypatch.delenv(scenario_file.ROOT_VAR)
+    assert scenario_file.load(arg).data == text
+
+
 @pytest.mark.parametrize('arg', ['launch.yml', 'scenarios/launch', 'sub/LAUNCH.yml',
                                  'lanch.yml'])
 def test_lookup_a_missing_path_suggests_the_name(tmp_path, monkeypatch, arg):

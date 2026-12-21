@@ -35,6 +35,10 @@ SCHEMA = 'lhre.vcu-sil-scenario.v1'
 _ANY_VERSION = re.compile(r'lhre\.vcu-sil-scenario\.v\d+')
 SCENARIO_DIR = Path(__file__).resolve().parents[2] / 'scenarios'
 REPO = Path(__file__).resolve().parents[5]
+# run.sh sets this in the SIL container to the checkout's path there. The
+# container also holds the image's files and other mounts, and load() reads
+# none of them through a link.
+ROOT_VAR = 'VCU_SIL_SCENARIO_ROOT'
 # simulation/tools/bundle.py's SLUG: scenario names and marks.
 NAME = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 MAX_DURATION_MS = 600_000
@@ -537,8 +541,16 @@ def resolve(arg: str) -> Path:
 
 def load(arg: str | Path, repo: Path | None = None) -> ScenarioFile:
     """--scenario's argument, checked and compiled. repo (default: this
-    checkout) decides how the file's path is shown and recorded."""
+    checkout) decides how the file's path is shown and recorded. With
+    VCU_SIL_SCENARIO_ROOT set, the file, links followed, must be in that
+    folder."""
     path = resolve(str(arg))
+    root = os.environ.get(ROOT_VAR)
+    if root and not path.resolve().is_relative_to(Path(root).resolve()):
+        raise ScenarioError([Problem(
+            'error', 'not_found', '',
+            f'{arg} leads to {path.resolve()}, which is outside the checkout. Keep the file in '
+            'the checkout, and link to it with a relative link.')])
     try:
         data = path.read_bytes()
     except OSError as exc:

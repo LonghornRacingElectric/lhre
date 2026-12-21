@@ -11,7 +11,8 @@
 # //boards/VCU:libvcu_sil.so and the CAN decode table from this checkout and
 # runs it; other options go to python -m vcusil (README.md lists them). A
 # scenario FILE, a .yml file, must be inside this checkout: the container
-# sees only the checkout and the FMU's folder. --check runs
+# sees only the checkout and the FMU's folder. Each link on the way to a
+# scenario must be relative and stay inside the checkout too. --check runs
 # python3 -m vcusil.check on scenario files (with no names, every file in
 # scenarios/; --scenario X adds X). It needs Docker and builds or reuses the
 # SIL image, but never builds the firmware; python3 -m vcusil.check in host/
@@ -23,7 +24,10 @@
 # after a space or an = (--out=DIR). Exit status: 0 completed, 1 the car
 # model failed, 2 anything else, including a firmware that does not build or
 # a scenario that cannot run. A run that stops before it starts leaves no run
-# directory, and a reused --out as it was.
+# directory, and a reused --out as it was. Two runs never write to one run
+# directory at the same time. If a run's default directory exists, the run
+# gets -2, -3 and so on. A run into an --out that another run is still
+# writing to stops.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -90,7 +94,14 @@ fi
 # paths are physical, so a symlinked spelling of the checkout (or /tmp
 # against /private/tmp) is still inside it.
 container_scenario() {
-  if [[ "$1" != */* && "$1" != *.yml ]]; then printf '%s\n' "$1"; return; fi
+  if [[ "$1" != */* && "$1" != *.yml ]]; then
+    # vcusil's check reports a name with no file. run.sh walks a link here,
+    # as the container follows it.
+    local file="$repo/boards/VCU/Sil/scenarios/$1.yml"
+    [[ ! -L "$file" ]] || links_inside "$1" "$file" || return 2
+    printf '%s\n' "$1"
+    return
+  fi
   [[ -f "$1" ]] || { echo "run.sh: no scenario file at $1" >&2; return 2; }
   local abs
   abs="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
@@ -98,7 +109,51 @@ container_scenario() {
     echo "run.sh: $1 is outside this checkout, the only folder the SIL container sees; move it under boards/VCU/Sil/scenarios/" >&2
     return 2
   fi
+  links_inside "$1" "$abs" || return 2
   printf '/work/lhre/%s\n' "${abs#"$repo/"}"
+}
+
+# The container follows a scenario's links itself, with the checkout at
+# /work/lhre. So links_inside walks $2, a path in the checkout, one part at
+# a time from the checkout, as the container does. There, an absolute link
+# (to a file or a folder) leads to a path that the host does not check. A
+# ".." at the checkout leaves it. Each stops the run here, with a clear
+# message.
+#
+# In the container, vcusil also refuses a scenario file that leads out of
+# the checkout (scenario_root). --check with no names skips a link that
+# leads to no file there.
+scenario_root=VCU_SIL_SCENARIO_ROOT=/work/lhre
+links_inside() {
+  local rest="${2#"$repo/"}" at="$repo" part link n=0
+  while [[ -n "$rest" ]]; do
+    part="${rest%%/*}"
+    if [[ "$rest" == */* ]]; then rest="${rest#*/}"; else rest=""; fi
+    case "$part" in
+      "" | .) continue ;;
+      ..)
+        if [[ "$at" == "$repo" ]]; then
+          echo "run.sh: $1 leads out of this checkout, which the SIL container mounts at /work/lhre. Copy the file under boards/VCU/Sil/scenarios/." >&2
+          return 1
+        fi
+        at="${at%/*}"
+        continue ;;
+    esac
+    if [[ -L "$at/$part" ]]; then
+      ((++n <= 40)) || { echo "run.sh: $1 goes through more than 40 links" >&2; return 1; }
+      link="$(readlink "$at/$part")"
+      if [[ "$link" == /* ]]; then
+        echo "run.sh: $1 goes through $at/$part, a link to the absolute path $link. The SIL container does not follow it. Make the link relative." >&2
+        return 1
+      fi
+      rest="$link${rest:+/$rest}"
+    else
+      at="$at/$part"
+    fi
+  done
+  [[ -f "$at" ]] && return
+  echo "run.sh: $1 leads to $at, which is not a file" >&2
+  return 1
 }
 
 # One cache per host user: a volume's files belong to whoever created it.
@@ -163,7 +218,7 @@ if [[ "$mode" == check ]]; then
   for a in ${pass[@]+"${pass[@]}"} ${named[@]+"${named[@]}"}; do
     if [[ "$a" == -* ]]; then args+=("$a"); else c="$(container_scenario "$a")" || exit 2; args+=("$c"); fi
   done
-  exec docker run --rm -v "$repo:/work/lhre:ro" "$image" bash -c \
+  exec docker run --rm -v "$repo:/work/lhre:ro" -e "$scenario_root" "$image" bash -c \
     'cd /work/lhre/boards/VCU/Sil/host && exec python3 -m vcusil.check "$@"' run.sh ${args[@]+"${args[@]}"}
 fi
 
@@ -184,19 +239,46 @@ if [[ "$mode" == test ]]; then
 fi
 
 scenario_c="$(container_scenario "$scenario")" || exit 2
-out="${out:-$here/out/$(basename "$scenario" .yml)-$(date +%Y%m%d-%H%M%S)}"
 made_out=0
-[[ -e "$out" ]] || made_out=1
-mkdir -p "$out" || die "cannot make the run directory $out"
+if [[ -z "$out" ]]; then
+  # A directory of its own, made in one step: a second run that starts in
+  # the same second gets -2.
+  base="$here/out/$(basename "$scenario" .yml)-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$here/out" || die "cannot make the run directory $base"
+  out="$base"
+  n=1
+  until mkdir "$out" 2>/dev/null; do
+    [[ -e "$out" ]] || die "cannot make the run directory $out"
+    n=$((n + 1))
+    out="$base-$n"
+  done
+  made_out=1
+else
+  [[ -e "$out" ]] || made_out=1
+  mkdir -p "$out" || die "cannot make the run directory $out"
+fi
 out="$(cd "$out" && pwd)"
+# One run at a time in a directory. Two runs into one --out would mix their
+# files: scenario.yml from one, meta.json and run.mcap from the other.
+lock="$out/.run.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  [[ -d "$lock" ]] || die "cannot write to the run directory $out"
+  die "another run is writing to $out (if none is, remove $lock)"
+fi
 # A run that stops before it starts (a scenario error, bad options, a
 # firmware that does not build) writes nothing, so a reused --out still
 # holds its previous run. A meta.json is this run's only in a directory it
 # made, or when it is newer than this stamp.
-stamp="$(mktemp)"
-trap 'rm -f "$stamp"' EXIT
+stamp=""
+trap '[[ -z "$lock" ]] || rmdir "$lock" 2>/dev/null || true; [[ -z "$stamp" ]] || rm -f "$stamp" "$stamp.cid"' EXIT
+stamp="$(mktemp)" || die "cannot make a temporary file"
 status=0
-docker run --rm "${mounts[@]}" -v "$out:/out" -e TARGETS="$targets" "$image" bash -c '
+# From here, a run.sh that is killed keeps the lock, because its container
+# may still write. Only the end of the run, below, removes it.
+held="$lock"
+lock=""
+docker run --rm --cidfile "$stamp.cid" "${mounts[@]}" -v "$out:/out" -e TARGETS="$targets" \
+  -e "$scenario_root" "$image" bash -c '
   set -euo pipefail
   fmu="$1" scenario="$2"
   shift 2
@@ -222,6 +304,12 @@ wrote_meta() {
   [[ -f "$out/meta.json" ]] || return 1
   ((made_out)) || [[ -n "$(find "$out/meta.json" -newer "$stamp")" ]]
 }
+# A docker CLI that stops on its own (kill -9, a lost connection to the
+# daemon) can leave its container running. So wait for the container
+# before the lock goes. docker wait fails at once on a container that --rm
+# removed.
+[[ ! -s "$stamp.cid" ]] || docker wait "$(cat "$stamp.cid")" >/dev/null 2>&1 || true
+rmdir "$held" 2>/dev/null || true  # before the rmdir of an empty run directory
 if wrote_meta; then
   echo "  wrote $out (open it with: $0 --view $out)"
 elif ((made_out)); then
