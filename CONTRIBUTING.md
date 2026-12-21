@@ -172,6 +172,10 @@ PRs that touch docs run `mkdocs build --strict`, so broken links between
 pages fail CI. Links to *code* files (BUILD files, configs) don't
 exist on the site — use a full GitHub URL for those.
 
+CI also runs `python3 tools/docs_check/docs_check.py`. It fails when a doc
+names a path, a link or a `make` target that does not exist, so fix the
+docs in the same PR when you move or rename code.
+
 Add a new page to the `nav` in `mkdocs.yml`. ADRs and autonomy testing
 campaigns are the exception. The docs build generates their nav entries
 and index tables from the files ([tools/docs](tools/docs/README.md)), so
