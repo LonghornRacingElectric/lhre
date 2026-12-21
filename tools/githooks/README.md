@@ -16,7 +16,8 @@ nothing, and says why, when:
 - `core.hooksPath` already has another value, in any git config scope.
   A local value would hide a global one, such as a secret scanner.
 - `.git/hooks` has hooks of your own.
-- `git config lhre.noHooks true` is set. Use this to opt out.
+- `git config lhre.noHooks true` is set. Use this to opt out. It also
+  turns off hooks that are already installed.
 
 Claude Code's `SessionStart` hook runs it for you.
 
@@ -30,9 +31,9 @@ Before each push, `pre-push`:
 3. Runs [`tools/check/check.sh --pre-push --rev <commit>`](../check/README.md)
    for the branch that you push: the lint checks for the files that the
    commit changed since `origin/main`. They take a few seconds. A missing
-   tool is a `SKIP`, so a person without `uv` can still push. A file that
-   you push must have no uncommitted edits, because lint reads the file
-   on disk.
+   tool is a `SKIP`, so a person without `uv` can still push. Tracked
+   files must have no uncommitted edits, because the checks read the files
+   on disk and some read the whole repo. Stash your other work first.
 
 It lints only a branch that is checked out. For any other branch, a tag or
 a delete, it prints a note and lets CI lint it.

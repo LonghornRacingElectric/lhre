@@ -2,6 +2,8 @@
 # Git runs this before each push, for every agent and person. See README.md.
 set -u
 root="$(git rev-parse --show-toplevel)" || exit 1
+# The opt-out also holds for a clone where the hooks are still installed.
+[ "$(git config --bool lhre.noHooks || true)" = true ] && exit 0
 remote="${1:-the remote}"
 
 zero_re='^0+$'
