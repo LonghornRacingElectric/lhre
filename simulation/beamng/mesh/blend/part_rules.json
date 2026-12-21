@@ -280,7 +280,8 @@
       "match": {"chain": "(?i)\\d\\d-AER-23\\d\\d"},
       "group": "front_wing_{corner}",
       "detail": 2.0,
-      "reason": "The front wing: elements, flaps, endplates and mounts. Each half is a group of its own, on its own bodywork nodes, so a hit on one side breaks that half off (generator/crash.py)."
+      "halves": true,
+      "reason": "The front wing: elements, flaps, endplates and mounts. Each half is a group of its own, on its own bodywork nodes, so a hit on one side breaks that half off (generator/crash.py). The main plane and its two spars are each one part across the car, so the build cuts them at the centre line and each half goes with its own side."
     },
     {
       "id": "rear_wing",

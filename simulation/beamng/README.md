@@ -708,6 +708,42 @@ the part bends with its box and flies off when the box breaks off.
   mesh build from the `lhr_vehicle` parts, which do not have these GLBs,
   still works. The livery UV1 does not change, because each livery panel
   is made of whole surfaces of one part.
+- **The cut at the centre line.** The main plane of the front wing
+  (`26-AER-2303-02`) and its two spars (`26-AER-2303-03`) are each one
+  part from one endplate to the other. The nearest wheel put all three in
+  `front_wing_left`. So the full main plane broke off with the left half,
+  and the right half stayed with its flaps and no main plane. The rule
+  `front_wing` now has `"halves": true`. The build cuts each of its parts
+  that crosses the centre line, and each half goes to the group of its
+  own side. The panel `fw_main` projects its artwork on a plane, so the
+  cut does not move the livery.
+- **The seam.** In the game, the halves do not sit exactly where the
+  mesh puts them. In a crash run log, the nodes of the two wing boxes
+  were up to 0.6 mm away from a mirror image of each other. A seam where
+  the halves only meet then opens a little, and the gap shows the inside
+  of the wing. So each half has a tongue that reaches 4 mm past the
+  centre line, under the skin of the other half. A gap in the seam shows
+  the tongue, which looks like the skin. Toward its end, the tongue
+  shrinks toward the mid line and the mid chord of the section, to 0.8 mm
+  under the skin, or 40 % of the half thickness where the section is
+  thin. So its end does not show when the halves sit at different
+  heights. A shrink, not a move along the normals, keeps the skins in
+  order at the thin trailing edge. The seam edges are sharp, so the
+  tongue does not change the shading of the skin next to the seam. The
+  cut comes after decimation, so both halves have the same vertices on
+  the centre line.
+- **The broken end.** A cap closes each loop at the end of the tongue,
+  so the half has no open edge. The cap of the outer skin covers the
+  whole section, so a broken end shows plain carbon.
+- Earlier seams failed the stills. Two halves that only met showed a
+  dashed line along the centre line of the parked car. So did a cap
+  flush with the skin, and a cap behind a band under the skin of its own
+  half. A tongue without sharp seam edges showed a step in the shading
+  along the centre line. A cap of only the skin wall left the broken end
+  open, and the artwork showed on the inside of the lower skin.
+- A close-up still of the parked car from 1 m still shows a faint dark
+  line one pixel wide along the seam, under the nose. A still from
+  2.4 m does not show it.
 - **The nosecone** is the body skin from the nose back to the main hoop.
   Its flexbody takes the nose box and the chassis nodes. So its front
   moves with the nose box, its back stays on the chassis, and the skin
@@ -2753,7 +2789,8 @@ made from it stay outside the repo. Do not commit them.
    scene axes to the wheel centres in `vehicle/vehicle.yml`. It gives each
    part a triangle budget.
 3. `extract.py build` evaluates the scene at frame 0. It decimates each
-   part, joins each group and exports one Z-up GLB for each group.
+   part, cuts the parts of a `halves` rule at the centre line, joins each
+   group and exports one Z-up GLB for each group.
 4. `python -m beamng.mesh vehicle --input-up z` converts the GLBs to the
    DAE.
 
@@ -2955,6 +2992,15 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   entry gives a regex on the objects and their ancestors, and the reason.
   For example, the wheel bearings are dropped, so each hub stands 3 mm
   off its upright inside the bore, where it does not show.
+- A rule with `"halves": true` needs a `{corner}` group. The build cuts
+  each of its parts that crosses the centre line. The left half goes to
+  the group of the left wheel and the right half to the group of the
+  right wheel, at the same end of the car. `cut_at_centre_line` in
+  `build_report.json` lists the parts that it cut. The tongue of each
+  half reaches 4 mm past the centre line. `run` stops if a vertex of a
+  half group is more than 5 mm on the other side of the centre line.
+  Only `front_wing` has `halves`. A suspension part that crosses the
+  centre line must move as one part, so do not cut it.
 - Four wheel centres fit 8 rotations equally well, so three named hints
   pick one.
 - The build turns off the Boolean modifiers that cut with the hidden
@@ -6733,6 +6779,9 @@ tests. They need no game. To run only these tests on the host, run
   alignment. A missing optional part, such as the side wings, is skipped
   with a warning.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
+  A `halves` rule gives each side of the car its own group. The build
+  check fails on a front wing half group that reaches more than 5 mm past
+  the centre line.
 - `test_beamng_livery.py`: the frame colour in `part_rules.json` matches
   `livery/frame_colour.json`. A panel takes faces by box, normal and
   material. A face on no panel gets the clear square. The DAE has UV1 as

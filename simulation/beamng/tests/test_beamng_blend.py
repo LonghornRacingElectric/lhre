@@ -139,6 +139,9 @@ def test_chain_matches_parent_names_but_name_does_not(tmp_path):
     (lambda d: d["aliases"].clear(), "group 'tie_rod_rl'"),
     (lambda d: d["frame"]["hints"].append({"id": "h", "match": {"name": "a"}, "expect": "down", "reason": "r"}),
      "expect must be"),
+    (lambda d: d["rules"][2].update(halves="yes"), "halves must be true or false"),
+    (lambda d: d["rules"].append({"id": "x", "match": {"name": "a"}, "group": "body", "halves": True,
+                                  "reason": "r"}), "halves needs a group with {corner}"),
 ])
 def test_rule_file_errors_name_the_problem(tmp_path, change, message):
     data = rules_data()
@@ -263,6 +266,25 @@ def test_plan_assigns_corners_drops_and_reports(tmp_path):
     assert sum(r["planned"] for r in table.values()) == pytest.approx(2000, abs=5)
     assert table["wheel_fl"]["planned"] / table["wheel_fl"]["before"] == pytest.approx(
         3 * table["body"]["planned"] / table["body"]["before"], rel=0.01)
+
+
+def test_plan_gives_each_side_of_a_halves_rule_its_own_group(tmp_path):
+    data = rules_data()
+    data["rules"][2]["halves"] = True
+    plan = R.plan(inventory(lambda p: np.asarray(p, dtype=float)), load(tmp_path, data), TARGETS, budget=2000)
+    assert plan["objects"]["upright-2 - Part"]["halves"] == {"left": "upright_fl", "right": "upright_fr"}
+    assert plan["objects"]["upright-1 - Part"]["halves"] == {"left": "upright_rl", "right": "upright_rr"}
+    assert "halves" not in plan["objects"]["tie-1 - Part"]
+    assert R.sides(plan) == {"upright_fl": "left", "upright_fr": "right", "upright_rl": "left", "upright_rr": "right"}
+    plan["objects"]["x"] = {"halves": {"left": "upright_fr", "right": "upright_fl"}}
+    with pytest.raises(R.RulesError, match="upright_fr is the right half of one part and the left half of another"):
+        R.sides(plan)
+
+
+def test_committed_rules_cut_only_the_front_wing_at_the_centre_line():
+    rules = R.load_rules(RULES, committed_templates())
+    assert [r.id for r in rules.rules if r.halves] == ["front_wing"]
+    assert {rules.group_for("front_wing_{corner}", c) for c in ("fl", "fr")} == {"front_wing_left", "front_wing_right"}
 
 
 def test_plan_fails_when_a_hint_matches_nothing(tmp_path):
@@ -525,6 +547,29 @@ def test_check_parts_fails_on_a_culled_part_with_a_hole(tmp_path, capsys):
     write_part(tmp_path / "open.glb", CUBE_OUT[2:], False)
     with pytest.raises(SystemExit, match="open.glb"):
         cli.check_parts(tmp_path)
+
+
+@pytest.mark.parametrize("group, y, ok", [
+    ("front_wing_left", 0.0, True), ("front_wing_left", -0.004, True), ("front_wing_left", -0.05, False),
+    ("front_wing_right", 0.0, True), ("front_wing_right", 0.004, True), ("front_wing_right", 0.05, False),
+])
+def test_check_halves_fails_on_a_wing_half_that_reaches_past_the_centre_line(tmp_path, capsys, group, y, ok):
+    from beamng.mesh import cad
+    from beamng.mesh.blend import __main__ as cli
+    plan = {"objects": {"main plane": {"group": "front_wing_left",
+                                       "halves": {"left": "front_wing_left", "right": "front_wing_right"}}}}
+    for g in ("front_wing_left", "front_wing_right"):
+        corners = CUBE * [0.5, 0.6, 0.1] * [1.0, 1.0 if g.endswith("left") else -1.0, 1.0]
+        if g == group:
+            corners[:, 1] = np.where(corners[:, 1] == 0.0, y, corners[:, 1])
+        cad.write_glb(tmp_path / f"{g}.glb", {"m": [cad.Body("plane", corners, CUBE_OUT)]},
+                      {"m": {"color": [0.1, 0.1, 0.1]}})
+    if ok:
+        cli.check_halves(plan, tmp_path)
+        assert f"{group:24}" in capsys.readouterr().out
+    else:
+        with pytest.raises(SystemExit, match=f"{group} reaches 50.0 mm past the centre line"):
+            cli.check_halves(plan, tmp_path)
 
 
 @pytest.mark.parametrize("y, flip, away", [(0.3, False, False), (0.3, True, True), (-0.3, False, True),
