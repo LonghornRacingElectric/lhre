@@ -1,12 +1,16 @@
 """Scoring and the mission's lap latch must agree with an analytic fixed gate."""
 
+import csv
 import math
 import time
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import PoseStamped
-from lhr_metrics.metrics_node import MetricsNode
+from lhr_metrics.course import footprint_extent, vehicle_boxes
+from lhr_metrics.metrics_node import MetricsNode, OUTCOME_QOS, OUTCOME_TOPIC
 from lhr_mission_manager.mission_manager_node import MissionManager
+from lhr_trackgen.cone_geometry import CONE_SPECS
+from lhr_vehicle import load_vehicle
 from nav_msgs.msg import Odometry, Path
 import pytest
 import rclpy
@@ -100,9 +104,90 @@ def test_shutdown_skips_viewer_publication_but_records_outcome(metrics, monkeypa
 
     monkeypatch.setattr(metrics.context, 'ok', lambda: False)
     monkeypatch.setattr(metrics._live_pub, 'publish', unexpected_publish)
+    monkeypatch.setattr(metrics._outcome_pub, 'publish', unexpected_publish)
+    monkeypatch.setattr(metrics._outcome_pub, 'wait_for_all_acked', unexpected_publish)
     metrics.finish('interrupted')
     assert metrics.finished
     assert metrics._build_row()['outcome'] == 'interrupted'
+    assert metrics.deliver_outcome() is False
+
+
+def spin_until(node, done, seconds=3.):
+    """Spin node until done() holds or seconds pass; a bounded wait, not a timing check."""
+    deadline = time.monotonic() + seconds
+    while not done() and time.monotonic() < deadline:
+        rclpy.spin_once(node, timeout_sec=.02)
+    return done()
+
+
+# The finishing sample overshoots the gate to here, so a cone can touch the
+# car there and nowhere else on the lap, the start included.
+OVERSHOOT_Y = -.5
+
+
+def finish_line_cone():
+    """Return an orange cone whose base overlaps the car by 5 cm at the overshoot only."""
+    half_width = footprint_extent(vehicle_boxes(load_vehicle()))[2]
+    marker = Marker()
+    marker.header.frame_id = 'map'
+    marker.ns, marker.id, marker.text = 'start_finish', 7, 'orange_large'
+    marker.pose.position.y = (OVERSHOOT_Y - half_width
+                              - CONE_SPECS['orange_large'].base_width_m/2 + .05)
+    marker.pose.orientation.w = 1.
+    return marker
+
+
+@pytest.mark.parametrize('contact', [False, True])
+def test_contact_in_the_finishing_sample_invalidates_the_lap_and_says_so(
+        metrics, monkeypatch, contact, tmp_path):
+    """
+    A cone hit in the sample that crosses the finish wins, and the runner hears it (#352).
+
+    Without the cone the same samples complete the lap, so the race is real.
+    """
+    laps, sent = [], []
+    monkeypatch.setattr(metrics._lap_pub, 'publish', laps.append)
+    publish = metrics._outcome_pub.publish
+
+    def record(message):
+        sent.append(message.data)
+        publish(message)
+    monkeypatch.setattr(metrics._outcome_pub, 'publish', record)
+    message = reference()
+    if contact:
+        message.markers.append(finish_line_cone())
+    metrics._reference_cb(message)
+    samples = list(circuit())[:-1] + [(0., OVERSHOOT_Y)]
+    for index, (x, y) in enumerate(samples):
+        assert not metrics.finished
+        metrics._odom_cb(odom(x, y, 10.+index*.2))
+    assert metrics.finished
+    # The finishing sample crossed the gate either way.
+    assert metrics._lap.completed_at is not None
+    outcome = 'invalid_lap' if contact else 'lap'
+    row = metrics._build_row()
+    assert (row['outcome'], row['lap_completed']) == (outcome, str(not contact).lower())
+    assert row['lap_invalid_reason'] == ('cone_contact' if contact else '')
+    assert row['cone_hit_ids'] == ('start_finish/7' if contact else '')
+    assert laps == ([] if contact else [Bool(data=True)])
+    metrics.finish('interrupted')  # a second ending changes nothing
+    assert sent == [outcome]
+    # Latched: a reader that joins after the end still gets it.
+    received = []
+    subscription = metrics.create_subscription(
+        String, OUTCOME_TOPIC, lambda m: received.append(m.data), OUTCOME_QOS)
+    try:
+        assert spin_until(metrics, lambda: received)
+        assert received == [outcome]
+        # Every matched reader has it, so the node may exit.
+        assert metrics.deliver_outcome() is True
+    finally:
+        metrics.destroy_subscription(subscription)
+    assert metrics.finalize() == (1 if contact else 0)
+    with open(tmp_path / 'metrics.csv', newline='') as f:
+        (written,) = csv.DictReader(f)
+    assert (written['outcome'], written['lap_invalid_reason']) == (
+        outcome, row['lap_invalid_reason'])
 
 
 def test_full_square_with_rolling_planner_and_mission_agreement(metrics):

@@ -145,7 +145,12 @@ another lap for its speed. Fault trials run to `RUN_S`.
 Clean trials launch with metrics on and record `/lhr/metrics/lap_complete`,
 so each one is a single lap: the mission reaches `FINISHED` after the lap and
 the stop, safety disarms, and `watch_run.py --settle 2` ends the run two sim
-seconds later, or at `CLEAN_S` if that comes first. Before #315 clean
+seconds later, or at `CLEAN_S` if that comes first. When metrics invalidates
+the lap (a cone hit or the car off course), the mission stays `DRIVING`.
+`watch_run.py` then ends the run two sim seconds after metrics' outcome,
+with `reason=metrics` in `bags/<id>.end.txt`
+([how a run ends](../gate/README.md#how-a-run-ends)). The row is
+`incomplete_lap`. Before #315 clean
 trials kept metrics off and drove for all of `CLEAN_S`, several MVP laps, which
 gave false trips more time to show but never proved a lap completed. A clean
 row now needs both: one completed lap and no trip.

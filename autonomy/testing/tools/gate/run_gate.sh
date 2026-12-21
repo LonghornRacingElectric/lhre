@@ -10,9 +10,11 @@
 # BASELINE=1 adds one truth-stack run per seed (perception:=sim
 # estimator:=truth) for comparison only, and names its own arguments. A run
 # ends SETTLE_S sim seconds after the mission reaches FINISHED or EMERGENCY,
-# or at RUN_S sim seconds, so a slow machine runs the same campaign, only
-# longer. Wall time only catches a hung sim: /clock stopped for HANG_S
-# (#227). score_gate.py then writes $OUT/results.csv and $OUT/summary.md.
+# or after metrics ends the run without a lap (an invalid lap leaves the
+# mission DRIVING), or at RUN_S sim seconds. So a slow machine runs the same
+# campaign, only longer. Wall time only catches a hung sim: /clock stopped
+# for HANG_S (#227). score_gate.py then writes $OUT/results.csv and
+# $OUT/summary.md.
 #
 #   ../testing/tools/gate/run_gate.sh
 #   SEEDS=1 REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=1 ../testing/tools/gate/run_gate.sh
@@ -37,7 +39,7 @@ if [ "$IMU_SEED" -gt 4294967295 ]; then
     exit 2
 fi
 RUN_S=${RUN_S:-180}                # sim-second cap per run
-SETTLE_S=${SETTLE_S:-5}            # sim seconds recorded after FINISHED
+SETTLE_S=${SETTLE_S:-5}            # sim seconds recorded after the run's end (watch_run.py)
 HANG_S=${HANG_S:-60}               # wall seconds of a stopped /clock: hung
 OUT=${OUT:-$HOME/lhr-test-data/$(date +%F)-mid360-fusion-gate}
 EXTRA=${EXTRA:-}
