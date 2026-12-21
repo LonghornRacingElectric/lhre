@@ -4,7 +4,7 @@
 uv run --group lint ruff check          # Python (CI runs this)
 uv run --group lint ruff check --fix    # apply the safe fixes
 uv run --group lint actionlint          # GitHub workflows (CI runs this)
-git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart ':!autonomy' ':!simulation/bobsim' \
+git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart apps/job_runner/deploy/bridge ':!autonomy' ':!simulation/bobsim' \
   | xargs -0 uv run --group lint shellcheck --severity=warning   # shell (CI runs this)
 ```
 
@@ -13,8 +13,9 @@ CI also fails on a switched-off test. The `Lint` job runs
 which also runs in [`tools/check/check.sh`](../check/README.md). It finds
 `flaky = True` or `enable_tests = False` in a BUILD file, `DISABLED_` /
 `GTEST_SKIP` in C++, or `mark.skip` / `mark.xfail` / `unittest.skip` /
-`expectedFailure` in Python, also as a bare `@skip` (`skipif`, `skipIf`
-and `skipUnless` for a platform guard are fine). Runtime skips
+`expectedFailure` in Python, also as a bare `@skip`. `skipif(True, ...)`,
+`skipIf(True, ...)` and `__unittest_skip__` are caught too. `skipif`,
+`skipIf` and `skipUnless` on a real platform condition are fine. Runtime skips
 (`pytest.skip()`, `self.skipTest()`) and `tags = ["manual"]` aren't
 caught, since both have real uses (a missing optional dependency, Docker
 integration suites); a reviewer reads those.
