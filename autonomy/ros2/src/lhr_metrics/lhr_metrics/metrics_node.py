@@ -20,6 +20,7 @@ from lhr_vehicle import load_vehicle, vehicle_sha256
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
@@ -91,6 +92,16 @@ OUTCOMES = (
 # others exit non-zero so a headless run cannot look successful by
 # having quietly produced nothing.
 CLEAN_OUTCOMES = ('lap', 'mission_finished')
+
+# The outcome, published once when the run ends. After an invalid lap the
+# mission stays DRIVING, so a runner reads this to end the run
+# (testing/tools/gate/watch_run.py). Latched, so a late reader still gets it.
+OUTCOME_TOPIC = '/lhr/metrics/outcome'
+OUTCOME_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+# Wall seconds the exiting node waits for its readers to acknowledge the
+# outcome. The latched copy goes away with the node.
+OUTCOME_ACK_SEC = 1.0
 
 GATE_FIELDS = ('lap_gate_x_m', 'lap_gate_y_m', 'lap_gate_tangent_x', 'lap_gate_tangent_y')
 
@@ -216,6 +227,7 @@ class MetricsNode(Node):
             Bool, '/lhr/metrics/lap_complete', 10)
         self._live_pub = self.create_publisher(
             DiagnosticArray, '/lhr/metrics/live', 1)
+        self._outcome_pub = self.create_publisher(String, OUTCOME_TOPIC, OUTCOME_QOS)
         # Mirror existing scoring state for viewers; never score a second time.
         self.create_timer(0.5, self._publish_live)
 
@@ -598,7 +610,21 @@ class MetricsNode(Node):
         self._outcome = outcome
         self.finished = True
         self._publish_live()
+        # SIGINT can invalidate the context before main records 'interrupted'.
+        if self.context.ok():
+            self._outcome_pub.publish(String(data=outcome))
         self.get_logger().info(f'Run ended: {outcome}')
+
+    def deliver_outcome(self, timeout_sec: float = OUTCOME_ACK_SEC) -> bool:
+        """
+        Wait, at most timeout_sec wall seconds, until every reader has the outcome.
+
+        Call it before the node is destroyed. A runner that missed the
+        outcome would keep an invalidated run going to its cap.
+        """
+        if not self.context.ok():
+            return False
+        return self._outcome_pub.wait_for_all_acked(Duration(seconds=timeout_sec))
 
     def finalize(self) -> int:
         """
@@ -631,6 +657,7 @@ def main():
     except KeyboardInterrupt:
         node.finish('interrupted')
     code = node.finalize()
+    node.deliver_outcome()
     node.destroy_node()
     rclpy.try_shutdown()
     sys.exit(code)

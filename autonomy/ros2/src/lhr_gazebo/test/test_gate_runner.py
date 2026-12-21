@@ -241,7 +241,7 @@ def test_fault_plan_runs_every_case_and_clean_lap_on_the_gate_stack(tmp_path):
 
 
 def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
-    """The Sim v2 criteria's fault cases; mission_kill has no stop path in sim yet (#127)."""
+    """The Sim v2 criteria's fault cases, mission_kill included (#290)."""
     env = dict(os.environ, SPEEDS='3', REPEATS='1', CLEAN_SEEDS='', OUT=str(tmp_path))
     env.pop('CASES', None)
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nplan'],
@@ -249,7 +249,7 @@ def test_default_fault_matrix_is_the_sim_v2_cases(tmp_path):
     kinds = {line.split()[1] for line in result.stdout.splitlines()}
     assert kinds == {'ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan',
                      'odom_spike', 'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop',
-                     'wheel_drop', 'geofence'}
+                     'wheel_drop', 'mission_kill', 'geofence'}
 
 
 @pytest.mark.parametrize('share, gate', [('0.5', 4.0), ('1', 8.0), ('0', 0.0)])
@@ -558,7 +558,7 @@ def test_real_gate_plan_with_a_bad_repeat_count_is_refused(tmp_path, repeats):
 
 
 def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
-    """The repo's defaults are the criteria's 71 runs, with no run's own settings."""
+    """The repo's defaults are the criteria's 77 runs, with no run's own settings."""
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True, check=True)
     rows = {}
@@ -566,7 +566,8 @@ def test_default_fault_plan_is_the_sim_v2_matrix(tmp_path):
         run_id, kind, track, seed, v_max, secs, *launch = line.split()
         rows[run_id] = (kind, track, seed, v_max, secs, launch)
     cases = ('ekf_kill', 'controller_kill', 'controller_pause', 'odom_nan', 'odom_spike',
-             'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop', 'wheel_drop', 'geofence')
+             'lidar_drop', 'cmd_nan', 'steer_freeze', 'imu_drop', 'wheel_drop', 'mission_kill',
+             'geofence')
     faults = {f'{kind}_v{v}_r{r}' for kind in cases for v in (3, 5, 8) for r in (1, 2)}
     assert set(rows) == faults | {f'clean_s{s}' for s in range(1, 6)}
     stack = gate_stack()
@@ -585,5 +586,5 @@ def test_real_fault_plan_passes_the_check(tmp_path):
     result = subprocess.run(['bash', '-c', fault_prefix() + '\nchecked_plan'],
                             env=runner_env(tmp_path), text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
-    # 11 cases at 3 speeds twice each, plus 5 clean laps.
-    assert len(result.stdout.splitlines()) == 71
+    # 12 cases at 3 speeds twice each, plus 5 clean laps.
+    assert len(result.stdout.splitlines()) == 77
