@@ -1,1 +1,5 @@
 MODULE.bazel.lock linguist-generated=true
+
+# Shell scripts and git hooks run in bash, which fails on CRLF line endings.
+*.sh text eol=lf
+apps/job_runner/deploy/bridge text eol=lf

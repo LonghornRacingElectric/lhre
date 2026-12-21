@@ -7,6 +7,7 @@ Build and dev tooling. Each package documents itself:
 | [firmware/](firmware/README.md) | `firmware_project` — the macro that turns board sources into flashable images — and build provenance. |
 | [openocd/](openocd/README.md) | Hermetic OpenOCD + the `bazel run …:openocd` flash flow (ST-Link). |
 | [dfu/](dfu/README.md) | Hermetic dfu-util + the `bazel run …:dfu` flash flow (USB only, no probe). |
+| [check/](check/README.md) | Runs the checks that CI runs, before you push: `tools/check/check.sh`. Claude Code's Stop hook runs `--hook`. |
 | [format/](format/README.md) | clang-format for the whole repo: `bazel run //tools/format` (or `:check`). |
 | [lint/](lint/README.md) | Linters outside Bazel (ruff, shellcheck, actionlint): `uv run --group lint ruff check`. |
 | [monitor/](monitor/README.md) | Serial console for the longhorn debug shell: `bazel run //tools/monitor` connects, checks the flashed sha against the checkout, and goes interactive. |
