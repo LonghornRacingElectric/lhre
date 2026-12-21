@@ -352,6 +352,10 @@ CRASH_IA_SPEED_MPS = 7.0
 CRASH_OBLIQUE_SPEED_MPS = 20.0
 CRASH_OBLIQUE_DEG = 45.0
 CRASH_SIDE_SPEED_MPS = 15.0
+# A wall whose inner edge stands this far left of the centre line takes the left half of the front wing and the left
+# front wheel, and misses the nose.
+CRASH_OFFSET_SPEED_MPS = 15.0
+CRASH_OFFSET_EDGE_M = 0.3
 CRASH_PARKED_SPEED_MPS = 20.0
 CRASH_RAMP_SPEED_MPS = 20.0
 WALL = {"kind": "wall", "depth_m": 1.0, "width_m": 8.0, "height_m": 1.5}
@@ -399,6 +403,10 @@ def crash(log_hz=CRASH_LOG_HZ, settle_s=CRASH_SETTLE_S, only=()):
     d = round(crash_distance(v, settle_s), 1)
     runs.append(_crash_run(f"crash-wall{CRASH_OBLIQUE_DEG:g}-{v:g}mps", v,
                            [dict(WALL, ahead_m=d, yaw_deg=CRASH_OBLIQUE_DEG)], g["nose_m"], settle_s, log_hz))
+    v = CRASH_OFFSET_SPEED_MPS
+    d = round(crash_distance(v, settle_s), 1)
+    offset = dict(WALL, ahead_m=d, left_m=round(WALL["width_m"] / 2 + CRASH_OFFSET_EDGE_M, 3))
+    runs.append(_crash_run(f"crash-offset-left-{v:g}mps", v, [offset], g["nose_m"], settle_s, log_hz))
     v = CRASH_PARKED_SPEED_MPS
     d = round(crash_distance(v, settle_s), 1)
     car = {"kind": "vehicle", "model": CRASH_CAR, "ahead_m": d + CRASH_CAR_REACH_M, "parked": True}

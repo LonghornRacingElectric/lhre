@@ -32,7 +32,8 @@
     "names": ["Plane", "Plane.001", "Plane.002"],
     "reason": "Plane is the 275 m backdrop. Plane.001 is a 2-triangle render placeholder in front of the R2 display. With the R3 dash it covers the top of the dash app screen. Plane.002 is a 12-triangle cutaway box with no material that covers the low-y half of the car. Cameras, lights and empties are never exported."
   },
-  "aliases": {"tie_rod_rl": "toe_link_rl", "tie_rod_rr": "toe_link_rr"},
+  "aliases": {"tie_rod_rl": "toe_link_rl", "tie_rod_rr": "toe_link_rr", "front_wing_fl": "front_wing_left",
+              "front_wing_rl": "front_wing_left", "front_wing_fr": "front_wing_right", "front_wing_rr": "front_wing_right"},
   "rules": [
     {
       "id": "tire",
@@ -275,11 +276,32 @@
       "reason": "Side wings. They did not run at competition (photos IMG_2857 to IMG_2859, #livery-committee-25-26 on 2026-06-01), so they are a part of their own that a configuration can leave empty."
     },
     {
+      "id": "front_wing",
+      "match": {"chain": "(?i)\\d\\d-AER-23\\d\\d"},
+      "group": "front_wing_{corner}",
+      "detail": 2.0,
+      "reason": "The front wing: elements, flaps, endplates and mounts. Each half is a group of its own, on its own bodywork nodes, so a hit on one side breaks that half off (generator/crash.py)."
+    },
+    {
+      "id": "rear_wing",
+      "match": {"chain": "(?i)\\d\\d-AER-(22\\d\\d|1100)"},
+      "group": "rear_wing",
+      "detail": 2.0,
+      "reason": "The rear wing, its endplates and the swan necks. They ride on the rear wing's bodywork nodes and come off with them."
+    },
+    {
+      "id": "nosecone",
+      "match": {"chain": "(?i)\\d\\d-AER-21\\d\\d"},
+      "group": "nosecone",
+      "detail": 2.0,
+      "reason": "The nosecone, the body skin from the nose to the main hoop. Its front rides on the nose's bodywork nodes, so a hit on the nose crushes and tears it, and the rest stays on the chassis."
+    },
+    {
       "id": "aero",
       "match": {"chain": "(?i)\\d\\d-AER-"},
       "group": "body",
       "detail": 2.0,
-      "reason": "Front wing, rear wing, side wings, swan necks and nosecone. They are large visible surfaces."
+      "reason": "Other aero parts. The wings and the nosecone have rules of their own."
     },
     {
       "id": "frame",

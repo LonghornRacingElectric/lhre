@@ -650,18 +650,20 @@ and the frame must crush instead of giving the energy back.
 Every limit stays at least 2 times above the peak force of its beam kind
 in normal driving. `generator/data/orion_crash.json` has these peaks. They
 come from the crash logs of the 22 [abuse runs](#abuse-runs). The beam
-peaks are from the model before this change. The torsion bar peaks are
-from the model after it, because the log had no torsion bars before. A
-test checks the margin. Of the kingpin bars, only the rear bars to the
-outer axle node have a spring. So only they carry a torque that can break
-them.
+peaks are from the model before this change. The peaks of the panel
+boxes come from a model with the panel limits out of reach. The torsion
+bar peaks are from the model after the change, because the log had no
+torsion bars before. A test checks the margin. Of the kingpin bars, only
+the rear bars to the outer axle node have a spring. So only they carry a
+torque that can break them.
 
 | Part | Beams | Limit | Peak in normal driving |
 | --- | --- | --- | --- |
 | Frame | Tubes, joint beams and the frame nodes' mounts on the core | Yield (`beamDeform`) at 6 kN | 0.16 kN |
 | Front corner | Wishbone legs and pivot links | Break (`beamStrength`) at 32 kN | 15.4 kN |
 | Rear corner | Wishbone legs, pivot links and the toe link | Break at 20 kN | 4.41 kN |
-| Bodywork | Each box's mounts on the carrier nodes | Break at 500 N | 70 N |
+| Bodywork panels: front wing halves, nose, rear wing | Each box's mounts on the carrier nodes, and the beams of the box | Mounts break at 400 N. Box beams yield at 160 N | 200 N and 80 N |
+| Collision shell: sidepods, undertray | Each box's mounts on the carrier nodes | Break at 500 N | 70 N |
 | Impact attenuator | Crush beams to the front core nodes | Yield at 45 kN in all, along the car | Not loaded |
 | Anti-roll bars | Torsion bar | Break at 0.5 rad of twist | 0.15 rad |
 | Kingpin bars | Torsion bars about each kingpin | Break at 2000 N m | 180 N m |
@@ -679,12 +681,54 @@ them.
   the spring and the damping of a corner's kingpin bars to zero when its
   group breaks. An anti-roll bar goes with either corner of its axle.
 - **Bodywork boxes come off whole.** Each box has its own break group.
-- **Leading shell corners touch.** The front corners of the nose, the top
-  front corners of the front wing and the top corners of the rear wing
-  take part in collisions. Before, no shell corner did. The other shell
-  corners, and all corners lower than 0.15 m, stay out of collisions.
+  The front wing is two boxes, one on each side of the centre line, so a
+  hit on one side breaks that half off. See
+  [Bodywork panels](#bodywork-panels).
+- **Leading shell corners touch.** The front corners of the nose, the
+  outer top front corner of each front wing half and the top corners of
+  the rear wing take part in collisions. Before, no shell corner did.
+  The other shell corners, and all corners lower than 0.15 m, stay out
+  of collisions.
 - **The rest holds.** The core, the payload box, the uprights, the hub
   and the tire beams get no new yield or break force.
+
+### Bodywork panels
+
+The meshes of the front wing halves, the nose and the rear wing ride on
+the nodes of their bodywork boxes, not on the chassis. So in a hard hit
+the part bends with its box and flies off when the box breaks off.
+
+- **The mesh split.** In the Blender build, `mesh/blend/part_rules.json`
+  puts the front wing (`26-AER-23xx`) in `front_wing_left` or
+  `front_wing_right` by the nearest wheel, the rear wing and its swan
+  necks (`26-AER-22xx`, `26-AER-1100`) in `rear_wing`, and the nosecone
+  (`26-AER-21xx`) in `nosecone`. Before, all of them were in `body`.
+  `mesh/meshes.json` maps each group to the node group
+  `lhr_orion_panel_<box>` of its box. The entries are optional, so a
+  mesh build from the `lhr_vehicle` parts, which do not have these GLBs,
+  still works. The livery UV1 does not change, because each livery panel
+  is made of whole surfaces of one part.
+- **The nosecone** is the body skin from the nose back to the main hoop.
+  Its flexbody takes the nose box and the chassis nodes. So its front
+  moves with the nose box, its back stays on the chassis, and the skin
+  between them stretches and tears when the nose box breaks off.
+- **Heavier panel nodes.** The panel boxes have 10 g corners, the other
+  boxes 5 g. A box that breaks off takes the energy of its soft mounts,
+  so it flies off at about 3.2 F / (m x 2400 rad/s) for a break force F
+  and a corner mass m. At 5 g and 500 N, that is about 130 m/s. At 10 g
+  and 400 N, about 50 m/s. A lower force does not work: the cone run
+  puts 200 N on a front wing mount. The panel nodes take their mass from
+  the payload box, which then has less inertia to give, so the core's
+  torsional stiffness falls. To keep it above 184 kN m/rad, the IA nodes
+  went from 0.15 kg to 0.08 kg.
+- **Only the outer corners touch.** Each front wing half touches walls
+  and the ground only at its outer front top corner. Its inner corners
+  stand on the centre line, and with them a cone on the centre line
+  broke the left half off.
+- **The aero stays.** The aero map pushes on the chassis nodes, so a car
+  that has lost its wings keeps their downforce. This is a known gap.
+- The `frame` variant has no bodywork boxes. Its panel meshes ride on
+  the chassis.
 
 ### Crash results
 
@@ -696,27 +740,31 @@ chassis speed, so they are the car's deceleration, not a driver's.
 
 | Run | Before: resets | Before: peak / mean (g), rebound | After: resets | After: peak / mean (g), rebound | After: off |
 | --- | ---: | --- | ---: | --- | --- |
-| `crash-ia-7mps` | 0 | 55 / 39, 0.82 | 0 | 24 / 18, 0.28 | Nose |
-| `crash-wall-10mps` | 0 | 78 / 54, 0.73 | 0 | 36 / 23, 0.21 | Nose, front wing |
-| `crash-wall-20mps` | 0 | 147 / 101, 0.55 | 0 | 100 / 60, 0.33 | Nose, both wings, one rear corner |
-| `crash-wall-30mps` | 0 | 206 / 125, 0.69 | 0 | 121 / 82, 0.20 | Nose, front wing, three corners |
-| `crash-wall45-20mps` | 1 | Diverged | 0 | 88 / 7, 0.35 | Front wing, three corners |
-| `crash-parked-20mps` | 0 | 42 / 21 | 0 | 38 / 11 | Nose |
-| `crash-side-15mps` | 0 | 15 / 12 | 0 | 16 / 12 | Left sidepod, undertray, four corners |
-| `crash-ramp-20mps` | 1 of 2 | Diverged once | 0 | No hit | Front-left and rear-left corners |
+| `crash-ia-7mps` | 0 | 55 / 39, 0.82 | 0 | 20 / 17, 0.32 | Nose |
+| `crash-wall-10mps` | 0 | 78 / 54, 0.73 | 0 | 46 / 25, 0.33 | Nose, left front wing half |
+| `crash-wall-20mps` | 0 | 147 / 101, 0.55 | 0 | 101 / 61, 0.28 | Nose, both front wing halves, rear wing, two rear corners |
+| `crash-wall-30mps` | 0 | 206 / 125, 0.69 | 0 | 119 / 84, 0.19 | Nose, both front wing halves, two rear corners |
+| `crash-wall45-20mps` | 1 | Diverged | 0 | 125 / 6, 0.28 | Nose, left front wing half, two left corners |
+| `crash-offset-left-15mps` | - | Not run | 0 | 15 / 2 | Left front wing half, two left corners |
+| `crash-parked-20mps` | 0 | 42 / 21 | 0 | 36 / 15 | Nose, right front wing half |
+| `crash-side-15mps` | 0 | 15 / 12 | 0 | 16 / 12 | Left sidepod, undertray, three corners |
+| `crash-ramp-20mps` | 1 of 2 | Diverged once | 0 | No hit | Left front wing half, rear wing, two left corners |
 | `crash-steer-*` (5 runs) | 0 | No hit | 0 | No hit | None |
 
-- The "after" model never diverged in 13 runs, and no node passed
+- The "after" model never diverged in 14 runs, and no node passed
   1000 m/s against the chassis. Light nodes still reach high speeds for a
-  short time: a nose corner reached 435 m/s in the parked car run and a
-  shell corner 637 m/s in the side hit.
+  short time: a front frame node reached 522 m/s in the parked car run
+  and a side frame node 329 m/s in the side hit. The bodywork panels
+  that broke off moved at most 62 m/s against the chassis.
+- In the offset run, only the left half of the front wing breaks off.
+  The right half and the nose stay on.
 - The same run on the same model gives the same CSV in the game's stepped
   mode. A run on the ramp diverged on the old model once in two runs. So
   a single clean run on a model does not prove that it cannot diverge.
 - The mean deceleration of the 45 deg wall run is low because the car
   slides along the wall.
-- The IA crushed 0.13 m at 7 m/s, 0.24 m at 10 m/s, 0.38 m at 20 m/s and
-  0.58 m at 30 m/s. Past 0.2 m it goes behind the bulkhead line, because
+- The IA crushed 0.14 m at 7 m/s, 0.24 m at 10 m/s, 0.43 m at 20 m/s and
+  0.63 m at 30 m/s. Past 0.2 m it goes behind the bulkhead line, because
   no beam stops it there.
 - The steer runs did not diverge on either model, on `smallgrid` in the
   stepped mode. So they did not find the two instabilities that a player
@@ -729,17 +777,20 @@ Normal driving, in the 22 abuse runs:
 - With only the yield and break limits, and no IA and no touching shell
   corners, every run gave the same CSV as before, bit for bit. No limit
   was reached.
-- In the 7 corner runs, the full change moved no angle by more than
-  0.24 deg and no lateral acceleration by more than 0.22 m/s^2. Shell
-  corners of 5.001 g instead of 5 g, with no other change, moved them by
-  up to 0.20 deg and 0.28 m/s^2. In the 15 runs that lock, slide or spin,
-  the metrics moved about as much as with the 5.001 g corners. Two runs
-  changed their result. The gamepad corner at 10 m/s and full throttle
-  now passes, because the check no longer finds its second yaw swing of
-  0.03 rad/s. In the cone run, the car pushed the cone 6 m and then drove
-  over it. The same model with 5.001 g shell corners pushed the cone
-  21 m, as before. So that result is the run's sensitivity, not a new
-  behaviour, but we did not run it more times.
+- With the panel limits out of reach, every run gave the same CSV as
+  with the panel limits, bit for bit. So no panel limit is reached in
+  normal driving.
+- In the 7 corner runs, the full change, with the bodywork panels, moved
+  no angle by more than 0.30 deg and no lateral acceleration by more than
+  0.18 m/s^2. Shell corners of 5.001 g instead of 5 g, with no other
+  change, moved them by up to 0.20 deg and 0.28 m/s^2. In the 15 runs
+  that lock, slide or spin, the metrics moved about as much as with the
+  5.001 g corners. One run changed its result. The gamepad corner at
+  10 m/s and full throttle now passes, because the check no longer finds
+  its second yaw swing of 0.03 rad/s. The cone run pushes the cone 21 m,
+  as before. An earlier version of the change, with the inner front
+  corners of the wing halves in collisions and 150 N mounts, broke the
+  left wing half off on the cone.
 
 ### Impact attenuator
 
@@ -749,17 +800,18 @@ barrier. The IA must absorb at least 7350 J, with a mean deceleration of
 at most 20 g and a peak of at most 40 g. These numbers come from the 2021
 FSAE rules. We did not check the 2026 text.
 
-The IA is four nodes of 0.15 kg, 0.2 m ahead of the front bulkhead and
+The IA is four nodes of 0.08 kg, 0.2 m ahead of the front bulkhead and
 0.2 m apart. Their mass comes out of the payload box. Sixteen crush beams
 join them to the four front core nodes and yield at 45 kN in all, along
 the car. 45 kN is 15.3 g on 300 kg, and it absorbs 7350 J in 163 mm. A
 test checks these numbers. The IA nodes ring at 2400 rad/s on their own
-beams, below the cap. They took the core's torsional stiffness from
-186.0 to 184.7 kN m/rad.
+beams, below the cap. With the heavier panel nodes of the bodywork, the
+core's torsional stiffness is 184.1 kN m/rad. It was 186.0 kN m/rad
+before the IA and the panels.
 
 In `crash-ia-7mps`, the car of 261 kg hits the wall at 6.7 m/s. Its mean
-deceleration is 18 g and its peak 24 g, inside the FSAE limits. The IA
-crushes 0.13 m. The car comes back at 28% of its speed, because the
+deceleration is 17 g and its peak 20 g, inside the FSAE limits. The IA
+crushes 0.14 m. The car comes back at 32% of its speed, because the
 elastic beams of the model give part of the energy back. Before this
 change, the same run gave 39 g mean, 55 g peak and 82%.
 
@@ -1176,13 +1228,14 @@ It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
 swings the steering from lock to lock at walking pace. Run it after every
 change to the crash behaviour of the generator (see
 [Crash behaviour](#crash-behaviour)), and put its summary in the PR. It
-has 13 runs:
+has 14 runs:
 
 | Run | What happens |
 | --- | --- |
 | `crash-ia-7mps` | Head-on into a rigid wall at 7 m/s, the speed of the FSAE impact attenuator test |
 | `crash-wall-10mps`, `-20mps`, `-30mps` | Head-on into a rigid wall at 10, 20 and 30 m/s |
 | `crash-wall45-20mps` | Into a rigid wall that is turned 45 deg, at 20 m/s. The front-left corner hits first |
+| `crash-offset-left-15mps` | Into a rigid wall whose inner edge stands 0.3 m left of the centre line, at 15 m/s. The left half of the front wing and the left front wheel hit. The nose misses |
 | `crash-parked-20mps` | Into the back of a parked stock car (the Ibishu Covet) at 20 m/s |
 | `crash-side-15mps` | Orion stands with its parking brake on, and a stock car drives into its left side at 15 m/s |
 | `crash-ramp-20mps` | A ramp 0.8 m high and 3 m long under the left wheels only, at 20 m/s |
@@ -6684,10 +6737,13 @@ tests. They need no game. To run only these tests on the host, run
   `generator/data/orion_crash.json`. Each corner breaks off as one group,
   and its torsion bars and its wheel go with it. The frame yields and the
   core holds. Each bodywork box comes off whole, and only its leading
-  corners touch. The impact attenuator sits ahead of the bulkhead,
+  corners touch. The panel boxes are heavier, their beams bend before
+  their mounts break, and each panel mesh rides on its own box. In the
+  `frame` variant the panel meshes ride on the chassis. The Blender rules
+  put each front wing half in a group of its own. The impact attenuator sits ahead of the bulkhead,
   crushes at 45 kN in all, meets the FSAE test on paper and stays inside
   the node budget. The JBeam writes the options, and the `frame` variant
-  has none. The crash suite has its 13 runs, and the targets stand past
+  has none. The crash suite has its 14 runs, and the targets stand past
   the speed ramp. The runner places the targets, starts the other car and
   clears the targets, also after a failed run. `--crash-log` adds the log
   to any run, and the abuse check skips the logs. The crash check

@@ -1047,16 +1047,17 @@ def test_rear_toe_bar_puts_the_toe_under_drive_inside_the_team_estimate(model):
 
 def test_shell_boxes_cover_the_bodywork(model):
     boxes = b.shell_boxes()
-    assert set(boxes) == {"nose", "front_wing", "sidepod_left", "sidepod_right", "undertray", "rear_wing"}
+    assert set(boxes) == {"nose", "front_wing_left", "front_wing_right", "sidepod_left", "sidepod_right", "undertray",
+                          "rear_wing"}
     names = [n for n in model.nodes if n.startswith(b.SHELL_PREFIX)]
     assert len(names) == 8 * len(boxes)
     for n in names:
         node = model.nodes[n]
         box = boxes[n[len(b.SHELL_PREFIX):].rpartition("_")[0]]
         # Only the leading corners of the nose and the wings touch walls and the ground in a crash.
-        assert node.mass == b.SHELL_NODE_WEIGHT
+        assert node.mass == crash.shell_node_weight(n[len(b.SHELL_PREFIX):].rpartition("_")[0], b.SHELL_NODE_WEIGHT)
         assert node.collision is crash.shell_collides(n[len(b.SHELL_PREFIX):].rpartition("_")[0], node.pos,
-                                                      np.array(box["max"], float))
+                                                      np.array(box["min"], float), np.array(box["max"], float))
     # The nose reaches past the front of the frame, and the rear wing past its back.
     frame_x = [model.nodes[n].pos[0] for n in model.derived["frame_nodes"]]
     assert boxes["nose"]["max"][0] > max(frame_x) + 0.2

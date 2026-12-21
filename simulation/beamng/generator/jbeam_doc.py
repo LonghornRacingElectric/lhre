@@ -501,13 +501,21 @@ def meshes_without_flexbody(mod_dir, spec_path):
     return [name for name in skipped if any(f'<node id="{name}" '.encode() in d for d in daes)]
 
 
-def _flexbodies(spec_path, meshes=None):
+def _flexbodies(spec_path, meshes=None, panels=True):
     """Flexbody rows for the meshes of the spec. meshes picks some by name. None takes all but the side wings."""
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     rows = [["mesh", "[group]:", "nonFlexMaterials"]]
-    rows += [[m["mesh"], m["groups"]] for m in spec["meshes"]
+    rows += [[m["mesh"], _mesh_groups(m["groups"], panels)] for m in spec["meshes"]
              if (m["mesh"] != SIDE_WINGS_MESH if meshes is None else m["mesh"] in meshes) and _mesh_present(spec, m)]
     return rows
+
+
+def _mesh_groups(groups, panels):
+    # A model without the bodywork shell, the frame variant, carries the panel meshes on the chassis.
+    if panels:
+        return groups
+    prefix = crash.PANEL_GROUP.format("")
+    return list(dict.fromkeys(b.CHASSIS_GROUP if g.startswith(prefix) else g for g in groups))
 
 
 def _slots(skin=False):
@@ -621,7 +629,7 @@ def assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin=False):
         "triangles": _triangles(nodes, derived["frame_nodes"], derived["shell_triangles"]),
     }
     if with_meshes:
-        part["flexbodies"] = _flexbodies(mesh_spec)
+        part["flexbodies"] = _flexbodies(mesh_spec, panels=any(n.startswith(b.SHELL_PREFIX) for n in nodes))
     return {VEHICLE: part, SIDE_WINGS_SLOT: _side_wings_part(with_meshes, mesh_spec),
             GOPRO_PART: _gopro_part(with_meshes),
             TIRE_PART: _tire_part(car, derived, beams),

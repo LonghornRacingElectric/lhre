@@ -13,14 +13,23 @@ CORNER_GROUP = "lhr_orion_corner_{}"
 FRAME_YIELD = 6000.0
 SHELL_STRENGTH = 500.0
 SHELL_GROUP = "lhr_orion_shell_{}"
-SHELL_COLLIDING = {"nose": ("max_x",), "front_wing": ("max_x", "max_z"), "rear_wing": ("max_z",)}
+# The boxes that carry a visible part's mesh (mesh/meshes.json). See the README for their weight and limits.
+PANELS = ("front_wing_left", "front_wing_right", "nose", "rear_wing")
+PANEL_GROUP = "lhr_orion_panel_{}"
+PANEL_NODE_WEIGHT = 0.01
+PANEL_STRENGTH = 400.0
+PANEL_YIELD = 160.0
+# Only the outer front corner of each front wing half touches. Its inner corners stand on the centre line, where a
+# cone hit broke the half off.
+SHELL_COLLIDING = {"nose": ("max_x",), "front_wing_left": ("max_x", "max_z", "outer_y"),
+                   "front_wing_right": ("max_x", "max_z", "outer_y"), "rear_wing": ("max_z",)}
 KINGPIN_BAR_STRENGTH = 2000.0
 ARB_BREAK_RAD = 0.5
 # The team has no IA test data, so IA_CRUSH is set from the FSAE IA test. See the README.
 IA_PREFIX = "ia"
 IA_LENGTH = 0.20
 IA_SIZE = (0.20, 0.20)
-IA_NODE_WEIGHT = 0.15
+IA_NODE_WEIGHT = 0.08
 IA_CRUSH = 45000.0
 IA_ANCHORS = 4
 IA_OMEGA = 2400.0
@@ -71,9 +80,19 @@ def ia_beams(nodes, beams, carriers):
     return yield_force
 
 
-def shell_collides(box, corner, hi):
+def shell_collides(box, corner, lo, hi):
     rules = SHELL_COLLIDING.get(box)
-    return bool(rules) and all({"max_x": corner[0] >= hi[0], "max_z": corner[2] >= hi[2]}[r] for r in rules)
+    outer = abs(corner[1]) >= max(abs(lo[1]), abs(hi[1]))
+    return bool(rules) and all({"max_x": corner[0] >= hi[0], "max_z": corner[2] >= hi[2], "outer_y": outer}[r]
+                               for r in rules)
+
+
+def box_of(name, shell_prefix):
+    return name[len(shell_prefix):].rpartition("_")[0]
+
+
+def shell_node_weight(box, light):
+    return PANEL_NODE_WEIGHT if box in PANELS else light
 
 
 def _corner_of(name):
@@ -94,8 +113,11 @@ def mark(nodes, beams, frame_names, shell_prefix):
         elif x.kind in ("spring", "damper", "bumpstop", "hydro", "steerstop") and corner:
             x.crash["breakGroup"] = CORNER_GROUP.format(corner)
         elif x.kind == "shell" and x.a.startswith(shell_prefix) != x.b.startswith(shell_prefix):
-            box = (x.a if x.a.startswith(shell_prefix) else x.b)[len(shell_prefix):].rpartition("_")[0]
-            x.crash.update(beamStrength=SHELL_STRENGTH, breakGroup=SHELL_GROUP.format(box))
+            box = box_of(x.a if x.a.startswith(shell_prefix) else x.b, shell_prefix)
+            x.crash.update(beamStrength=PANEL_STRENGTH if box in PANELS else SHELL_STRENGTH,
+                           breakGroup=SHELL_GROUP.format(box))
+        elif x.kind == "shell" and box_of(x.a, shell_prefix) in PANELS:
+            x.crash["beamDeform"] = PANEL_YIELD
 
 
 def torsion_options(kind, spring, corner=None):

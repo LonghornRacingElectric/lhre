@@ -739,7 +739,7 @@ def test_check_floating_allows_a_group_only_with_a_matching_ancestor(capsys):
     ("DL - 91166A250 - McMaster (M6 Washer)-1 3 - Part", ["26-PTN-1400-R2 (Fuse Box)-1"], "fasteners"),
     ("Body - Part 1157", ["Body 1157", "91290A115 Screw", "26-PTN-1100-R1 (Case Assembly)-1"], "fasteners"),
     ("26-AER-2300-01-R1 (Mount Rib)-1 - Part", ["26-AER-2300-01-R1 (Mount Rib)-1",
-                                                "_26-AER-2306-R1 (Mounting Rod Assembly)-1"], "aero"),
+                                                "_26-AER-2306-R1 (Mounting Rod Assembly)-1"], "front_wing"),
     ("90117A115_Alloy Steel Wire-Lockable Socket Head Screw-1", ["SENSOR", "_26-DYN-2100-R1 (Pedal Box Assembly)-1"],
      "visible_fasteners"),
 ])

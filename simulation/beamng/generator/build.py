@@ -893,8 +893,8 @@ def _shell_nodes(nodes):
         lo, hi = np.array(box["min"], float), np.array(box["max"], float)
         for i in range(8):
             corner = np.where([(i >> 2) & 1, (i >> 1) & 1, i & 1], hi, lo)
-            _add(nodes, f"{SHELL_PREFIX}{name}_{i}", corner, SHELL_NODE_WEIGHT, [],
-                 collision=crash.shell_collides(name, corner, hi))
+            _add(nodes, f"{SHELL_PREFIX}{name}_{i}", corner, crash.shell_node_weight(name, SHELL_NODE_WEIGHT),
+                 [crash.PANEL_GROUP.format(name)], collision=crash.shell_collides(name, corner, lo, hi))
 
 
 def shell_nodes(nodes, name):
@@ -906,14 +906,15 @@ def _shell_beams(nodes, beams, carriers):
 
     Each corner has 7 box beams and SHELL_MOUNTS mounts. Their rates sum to m * SHELL_OMEGA^2 at the corner.
     """
-    k = SHELL_NODE_WEIGHT * SHELL_OMEGA ** 2 / (7 + SHELL_MOUNTS)
     for name in sorted(shell_boxes()):
+        m = crash.shell_node_weight(name, SHELL_NODE_WEIGHT)
+        k = m * SHELL_OMEGA ** 2 / (7 + SHELL_MOUNTS)
         corners = shell_nodes(nodes, name)
         for i, a in enumerate(corners):
             for b in corners[i + 1:]:
-                _beam(beams, a, b, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * SHELL_NODE_WEIGHT / 2))
+                _beam(beams, a, b, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * m / 2))
             for f in _nearest(nodes, a, carriers, SHELL_MOUNTS):
-                _beam(beams, a, f, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * SHELL_NODE_WEIGHT))
+                _beam(beams, a, f, "shell", k, 2 * SHELL_ZETA * math.sqrt(k * m))
 
 
 def shell_triangles(nodes):

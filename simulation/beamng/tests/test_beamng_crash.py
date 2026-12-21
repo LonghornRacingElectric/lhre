@@ -51,6 +51,12 @@ def test_every_threshold_stays_well_above_the_normal_driving_peak():
     assert crash.LINK_STRENGTH["rear"] >= crash.NORMAL_MARGIN * peaks["link_rear"]
     assert crash.FRAME_YIELD >= crash.NORMAL_MARGIN * peaks["frame"]
     assert crash.SHELL_STRENGTH >= crash.NORMAL_MARGIN * peaks["shell_mount"]
+    # The panel corners weigh more than the others, so their peaks come from a model with them.
+    panel = {k: v["force_n"] for k, v in crash.normal_peaks()["peaks_panel_n"].items()}
+    assert crash.PANEL_STRENGTH >= crash.NORMAL_MARGIN * max(panel["mount"], peaks["shell_mount"])
+    assert crash.PANEL_YIELD >= crash.NORMAL_MARGIN * max(panel["inner"], peaks["shell_inner"])
+    # A panel bends before it breaks off.
+    assert crash.PANEL_YIELD < crash.PANEL_STRENGTH
     bars = crash.normal_peaks()["peaks_torsion"]
     assert crash.ARB_BREAK_RAD >= crash.NORMAL_MARGIN * bars["arb"]["angle_rad"]
     assert crash.KINGPIN_BAR_STRENGTH >= crash.NORMAL_MARGIN * bars["kingpin"]["torque_nm"]
@@ -88,9 +94,13 @@ def test_shell_boxes_come_off_whole_and_touch_only_at_their_leading_corners(mode
         corners = b.shell_nodes(model.nodes, name)
         mounts = [x for x in model.beams if x.kind == "shell" and (x.a in corners) != (x.b in corners)]
         assert {x.crash.get("breakGroup") for x in mounts} == {crash.SHELL_GROUP.format(name)}
-        assert {x.crash.get("beamStrength") for x in mounts} == {crash.SHELL_STRENGTH}
+        panel = name in crash.PANELS
+        assert {x.crash.get("beamStrength") for x in mounts} == {crash.PANEL_STRENGTH if panel else crash.SHELL_STRENGTH}
         inner = [x for x in model.beams if x.a in corners and x.b in corners]
-        assert all(x.crash == {} for x in inner)
+        assert all(x.crash == ({"beamDeform": crash.PANEL_YIELD} if panel else {}) for x in inner)
+        for n in corners:
+            assert model.nodes[n].mass == (crash.PANEL_NODE_WEIGHT if panel else b.SHELL_NODE_WEIGHT)
+            assert model.nodes[n].groups == [crash.PANEL_GROUP.format(name)]
         hi = np.array(box["max"], float)
         touching = [n for n in corners if model.nodes[n].collision]
         if name not in crash.SHELL_COLLIDING:
@@ -101,6 +111,9 @@ def test_shell_boxes_come_off_whole_and_touch_only_at_their_leading_corners(mode
             p = model.nodes[n].pos
             assert p[0] >= hi[0] or "max_x" not in crash.SHELL_COLLIDING[name]
             assert p[2] >= hi[2] or "max_z" not in crash.SHELL_COLLIDING[name]
+        # A cone on the centre line meets no touching wing corner.
+        if name.startswith("front_wing"):
+            assert [abs(model.nodes[n].pos[1]) for n in touching] == [max(abs(box["min"][1]), abs(box["max"][1]))]
         # Corners that can touch the ground in normal driving stay out of collisions.
         assert min(model.nodes[n].pos[2] for n in touching) > 0.15
 
@@ -177,7 +190,8 @@ def test_crash_suite_covers_walls_a_car_into_the_side_a_parked_car_and_a_ramp():
     runs = {r.id: r for r in maneuvers.crash()}
     steer = {f"crash-steer-{s}" for s in ("0mps", "0mps-thr50", "1mps", "2mps", "2mps-coast")}
     assert set(runs) == {"crash-ia-7mps", "crash-wall-10mps", "crash-wall-20mps", "crash-wall-30mps",
-                         "crash-wall45-20mps", "crash-parked-20mps", "crash-ramp-20mps", "crash-side-15mps"} | steer
+                         "crash-wall45-20mps", "crash-offset-left-15mps", "crash-parked-20mps", "crash-ramp-20mps",
+                         "crash-side-15mps"} | steer
     for r in runs.values():
         p = r.params
         assert p["maneuver"] == "crash" and p["log_hz"] == maneuvers.CRASH_LOG_HZ
@@ -193,6 +207,11 @@ def test_crash_suite_covers_walls_a_car_into_the_side_a_parked_car_and_a_ramp():
     assert runs["crash-steer-2mps-coast"].params["pedals"][0]["throttle"] == 0.0
     assert runs["crash-wall45-20mps"].params["crash"]["targets"][0]["yaw_deg"] == 45.0
     assert runs["crash-ramp-20mps"].params["crash"]["targets"][0]["kind"] == "ramp"
+    # The offset wall's inner edge stands left of the centre line, inside the left half of the front wing.
+    wall = runs["crash-offset-left-15mps"].params["crash"]["targets"][0]
+    edge = wall["left_m"] - wall["width_m"] / 2
+    left_wing = b.shell_boxes()["front_wing_left"]
+    assert 0 < edge < left_wing["max"][1] and edge > b.shell_boxes()["nose"]["max"][1]
     parked = runs["crash-parked-20mps"].params["crash"]["targets"][0]
     assert parked["kind"] == "vehicle" and parked["parked"] is True
     side = runs["crash-side-15mps"].params
@@ -375,3 +394,46 @@ def test_a_corner_that_breaks_off_takes_its_torsion_bars_and_its_wheel_with_it(m
     lua = (paths.BEAMNG / "lua" / "vehicle" / "controller" / "lhr_orion" / "crash.lua").read_text(encoding="utf-8")
     for key in ("M.beamBroken = beamBroken", "setTorsionbarSpringDamp(cid, 0, 0)", "jbeamData.barGroups", "M.reset"):
         assert key in lua, key
+
+
+def test_each_panel_mesh_rides_on_its_own_box_and_the_frame_variant_keeps_it_on_the_chassis(model, frame_model,
+                                                                                         tmp_path):
+    template = json.loads((paths.BEAMNG / "mesh" / "meshes.json").read_text(encoding="utf-8"))
+    panels = [m for m in template["meshes"] if any(g.startswith(crash.PANEL_GROUP.format("")) for g in m["groups"])]
+    # The Blender build makes these GLBs. The lhr_vehicle parts do not have them, so they are optional.
+    assert {m["mesh"] for m in panels} == {"lhr_orion_front_wing_left", "lhr_orion_front_wing_right",
+                                           "lhr_orion_rear_wing", "lhr_orion_nosecone"}
+    assert all(m.get("optional") for m in panels)
+    boxes = {g[len(crash.PANEL_GROUP.format("")):] for m in panels for g in m["groups"]
+             if g.startswith(crash.PANEL_GROUP.format(""))}
+    assert boxes == set(crash.PANELS)
+    for m in panels:
+        (tmp_path / m["source"]).write_bytes(b"")
+    spec = tmp_path / "meshes.json"
+    spec.write_text(json.dumps({**template, "source_dir": str(tmp_path), "meshes": panels}), encoding="utf-8")
+    with_shell = {r[0]: r[1] for r in jbeam_doc._flexbodies(spec)[1:]}
+    without = {r[0]: r[1] for r in jbeam_doc._flexbodies(spec, panels=False)[1:]}
+    assert with_shell["lhr_orion_front_wing_left"] == [crash.PANEL_GROUP.format("front_wing_left")]
+    assert with_shell["lhr_orion_front_wing_right"] == [crash.PANEL_GROUP.format("front_wing_right")]
+    # The nosecone runs back to the main hoop: its front rides on the nose box, its back on the chassis.
+    assert with_shell["lhr_orion_nosecone"] == [crash.PANEL_GROUP.format("nose"), b.CHASSIS_GROUP]
+    assert all(g == [b.CHASSIS_GROUP] for g in without.values())
+    groups = {g for n in model.nodes.values() for g in n.groups}
+    assert {g for gs in with_shell.values() for g in gs} <= groups
+    assert not any(g.startswith(crash.PANEL_GROUP.format("")) for n in frame_model.nodes.values() for g in n.groups)
+
+
+def test_front_wing_halves_are_groups_of_their_own_in_the_blender_build():
+    from beamng.mesh.blend import rules as R
+    rules_path = paths.BEAMNG / "mesh" / "blend" / "part_rules.json"
+    data = json.loads(rules_path.read_text(encoding="utf-8"))
+    template = json.loads((paths.BEAMNG / "mesh" / "meshes.json").read_text(encoding="utf-8"))
+    cockpit_template = json.loads((paths.BEAMNG / "mesh" / "cockpit_meshes.json").read_text(encoding="utf-8"))
+    rules = R.load_rules(rules_path, R.merged_template(template, cockpit_template))
+    ids = [r.id for r in rules.rules]
+    # The wing and nosecone rules come before the rule that puts the other aero parts in the body.
+    assert ids.index("front_wing") < ids.index("aero") and ids.index("rear_wing") < ids.index("aero")
+    assert ids.index("nosecone") < ids.index("aero") and ids.index("rear_wing_internals") < ids.index("rear_wing")
+    assert {c: rules.group_for("front_wing_{corner}", c) for c in ("fl", "fr", "rl", "rr")} == {
+        "fl": "front_wing_left", "fr": "front_wing_right", "rl": "front_wing_left", "rr": "front_wing_right"}
+    assert data["aliases"]["front_wing_fl"] == "front_wing_left"
