@@ -1,0 +1,247 @@
+{
+  "why": "The driver model: a seated MakeHuman driver in the team race suit, built in Blender outside the repo (see the README, Driver). Each mesh is one node of the driver GLB. The body is a flexbody. The head, the arms and the hands are props on the steering wheel's node frame, so the driver adds no node. The pivots and the pose come from the GLB build of pose B and must agree with the GLB's node extras (lhr_point).",
+  "vehicle": "lhr_orion",
+  "dae": "lhr_orion_driver",
+  "materials_file": "lhr_orion_driver.materials.json",
+  "material_prefix": "lhr_orion_driver",
+  "source_dir": "",
+  "pbr": true,
+  "credits": [
+    "Driver model of lhr_orion: the lhr_orion_driver meshes and textures.",
+    "",
+    "Helmet: based on \"F1 Helmet ZhouGuanyu 24\" (https://sketchfab.com/3d-models/f1-helmet-zhouguanyu-24-1124fa1f754645d7b9d54de84009d463) by Miopass (https://sketchfab.com/miopass), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: reduced to a game mesh, detail baked to normal and occlusion maps, repainted (livery and logos removed), fitted to the Orion driver.",
+    "Body, gloves and boots: the MakeHuman base mesh, targets and system assets, through MPFB 2. CC0 1.0.",
+    "Knit normal map of the balaclava: Fabric070 from ambientCG (https://ambientcg.com). CC0 1.0.",
+    "Axcel and its winged A are trademarks of Axcel Sports. They are on the suit because they are on the team's real suit.",
+    "Everything else: Longhorn Racing Electric."
+  ],
+  "steering_column": {
+    "point_m": [
+      -0.322,
+      0.0,
+      0.508
+    ],
+    "axis": [
+      -0.6715,
+      0.0,
+      0.741
+    ],
+    "source": "The same as steering_column in cockpit_meshes.json. The hands turn with the wheel on its node frame."
+  },
+  "animations": {
+    "head": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.8345,
+        0.0,
+        0.6596
+      ],
+      "func": "lhr_driver_head",
+      "source": "The neck pivot of the GLB node driver_head. The helmet is its child node."
+    },
+    "upperarm_l": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.7665,
+        0.1897,
+        0.5785
+      ],
+      "func": "lhr_driver_upperarm_l",
+      "source": "The left shoulder joint of the GLB node driver_upperarm_l."
+    },
+    "upperarm_r": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.7665,
+        -0.1897,
+        0.5785
+      ],
+      "func": "lhr_driver_upperarm_r",
+      "source": "The right shoulder joint of the GLB node driver_upperarm_r."
+    },
+    "forearm_l": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.6058,
+        0.2645,
+        0.3868
+      ],
+      "func": "lhr_driver_forearm_l",
+      "source": "The left elbow joint of the GLB node driver_forearm_l."
+    },
+    "forearm_r": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.6061,
+        -0.2647,
+        0.3867
+      ],
+      "func": "lhr_driver_forearm_r",
+      "source": "The right elbow joint of the GLB node driver_forearm_r."
+    },
+    "hand_l": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.322,
+        0.0,
+        0.508
+      ],
+      "func": "steering",
+      "source": "The steering column point. The hand turns with the steering wheel."
+    },
+    "hand_r": {
+      "frame": "steering_column",
+      "point_m": [
+        -0.322,
+        0.0,
+        0.508
+      ],
+      "func": "steering",
+      "source": "The steering column point. The hand turns with the steering wheel."
+    }
+  },
+  "pose": {
+    "eye_m": [
+      -0.795,
+      0.0,
+      0.8
+    ],
+    "neck_axis": [
+      -0.3907,
+      0.0,
+      0.9205
+    ],
+    "arms": {
+      "l": {
+        "shoulder": [
+          -0.7665,
+          0.1897,
+          0.5785
+        ],
+        "elbow": [
+          -0.6058,
+          0.2645,
+          0.3868
+        ],
+        "wrist": [
+          -0.3644,
+          0.1715,
+          0.4757
+        ]
+      },
+      "r": {
+        "shoulder": [
+          -0.7665,
+          -0.1897,
+          0.5785
+        ],
+        "elbow": [
+          -0.6061,
+          -0.2647,
+          0.3867
+        ],
+        "wrist": [
+          -0.3646,
+          -0.1718,
+          0.4756
+        ]
+      }
+    },
+    "gauntlet": {
+      "open_m": 0.063,
+      "sleeve_end_m": 0.012,
+      "clearance_m": 0.003
+    },
+    "body": {
+      "hip": [
+        -0.479,
+        0.0,
+        0.211
+      ],
+      "neck": [
+        -0.8345,
+        0.0,
+        0.6596
+      ],
+      "torso_half_width_m": 0.17,
+      "torso_front_m": 0.14,
+      "arm_radius_m": 0.04,
+      "lap_x_m": [
+        -0.4,
+        0.15
+      ],
+      "lap_half_width_m": 0.2,
+      "lap_top_m": 0.4
+    },
+    "source": "Pose B of driver_v3_1 (driver_v3_stats.json, 2026-12-20): the eye, the neck axis, the shoulder and elbow joints. Each wrist is its elbow plus 0.2736 m along the forearm direction lhr_forearm_dir of the GLB: the sleeve ends 12 mm before the wrist, and the forearm mesh reaches 0.2616 m. The gauntlet of the glove covers the sleeve from 0.063 m before the wrist, with 2.5 mm to 4.2 mm of clearance. The body is a stand-in for the suit mesh that the arm solver keeps the elbows out of: the torso round the line from the hip to the neck (0.15 m to 0.18 m to each side, 0.14 m to the front) and the lap over the thighs (top at 0.40 m to 0.43 m)."
+  },
+  "meshes": [
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_body",
+        "seat_insert"
+      ],
+      "mesh": "lhr_orion_driver_body",
+      "groups": [
+        "lhr_orion_chassis"
+      ]
+    },
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_head"
+      ],
+      "mesh": "lhr_orion_driver_head",
+      "prop": "head"
+    },
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_upperarm_l"
+      ],
+      "mesh": "lhr_orion_driver_upperarm_l",
+      "prop": "upperarm_l"
+    },
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_upperarm_r"
+      ],
+      "mesh": "lhr_orion_driver_upperarm_r",
+      "prop": "upperarm_r"
+    },
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_forearm_l"
+      ],
+      "mesh": "lhr_orion_driver_forearm_l",
+      "prop": "forearm_l"
+    },
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_forearm_r"
+      ],
+      "mesh": "lhr_orion_driver_forearm_r",
+      "prop": "forearm_r"
+    },
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_hand_l"
+      ],
+      "mesh": "lhr_orion_driver_hand_l",
+      "prop": "hand_l"
+    },
+    {
+      "source": "driver.glb",
+      "nodes": [
+        "driver_hand_r"
+      ],
+      "mesh": "lhr_orion_driver_hand_r",
+      "prop": "hand_r"
+    }
+  ]
+}

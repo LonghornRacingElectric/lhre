@@ -45,6 +45,22 @@
       ]
     },
     {
+      "source": "props_harness.glb",
+      "mesh": "lhr_orion_harness",
+      "groups": [
+        "lhr_orion_chassis"
+      ],
+      "driver": "suit"
+    },
+    {
+      "source": "props_harness_mannequin.glb",
+      "mesh": "lhr_orion_harness_mannequin",
+      "groups": [
+        "lhr_orion_chassis"
+      ],
+      "driver": "mannequin"
+    },
+    {
       "source": "props_brake_fl.glb",
       "mesh": "lhr_orion_props_brake_fl",
       "groups": [

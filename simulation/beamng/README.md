@@ -23,6 +23,10 @@ The rest of lhre is MIT
   licence. This folder does not settle it.
 - `course/data/cota_lot_e_2026_12_08.yaml` is MIT, not GPL-3.0. It is
   team data from our own GNSS logs, and the MIT autonomy stack may use it.
+- The driver model is not in the repo. Its meshes and textures go into
+  the mod with their own licences: the helmet is CC BY 4.0, the rest is
+  CC0 or ours. The generator writes the credit that CC BY 4.0 asks for
+  into every mod. See [Driver credits](#driver-credits).
 - The livery artwork in `livery/orion_comp/` is not GPL-3.0 and not
   MIT. It is © Longhorn Racing Electric and its livery designers. The
   sponsor logos in it are trademarks of their owners, used with the
@@ -35,9 +39,10 @@ The rest of lhre is MIT
 | ---- | ------------ |
 | `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder. `generator/data/orion_vcu.json` has the competition motor limits and pedal path. `generator/data/orion_shell.json` has the bodywork boxes |
 | `generator/cockpit.py` | The cockpit part: steering wheel prop, dash screen, lights and the RTD sequence. `generator/cockpit_logic.py` is its firmware reference model |
+| `generator/driver.py` | The driver slot: the driver model with arms on the wheel and a head that leans, or the mannequin. `generator/driver_pose.py` is the reference model of its arms and head. See [Driver](#driver) |
 | `generator/sound.py` | The drivetrain sound part, from the 12/08 GoPro clip. See [Drivetrain sound](#drivetrain-sound) |
 | `sound/orion_1208/` | The pump sound loop cut from the clip. It has its own licence |
-| `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props |
+| `mesh/` | Part GLBs to one DAE (COLLADA) mesh with materials, plus FSAE cone props. `mesh/driver_meshes.json` is the spec of the driver model |
 | `mesh/blend/` | The meshes from the Orion render scene in Blender (phase 3) |
 | `mesh/livery.py`, `mesh/livery_art.py` | The livery UV set, the skin files and the skin textures. See [Livery skins](#livery-skins) |
 | `livery/` | The livery panel map `panels.json`, the frame powder coat source `frame_colour.json` and the competition artwork `orion_comp/`, which has its own licence |
@@ -79,6 +84,7 @@ Run these from `simulation/`:
 
 ```bash
 python -m beamng.mesh --out <mod>          # meshes and cone props
+python -m beamng.mesh driver --driver-glb <driver GLB> --out <mod>  # optional: the driver model
 python -m beamng.generator --out <mod>     # JBeam, vehicle files, Lua
 python -m beamng.generator pack --out <mod>  # optional: a zip next to <mod>
 ```
@@ -644,7 +650,7 @@ follows the nodes to infinity, and you see the map from below.
 | Aero | Constant coefficients at the design pose | Map against ride height and pitch |
 | Brake torque | BobLib's 1500 N m limit, split by the brake bias: 630 N m front, 120 N m rear, per wheel | Not in `vehicle.yml` |
 | Battery | 6 kWh, an assumption | Not in `vehicle.yml` |
-| Driver camera | The eye of the driver model in computa's GLB: 0.83 m behind the front axle, 0.80 m high, 65 deg field of view, on six heavy payload and frame nodes | Not in `vehicle.yml` |
+| Driver camera | The eye of the driver model in pose B: 0.795 m behind the front axle, 0.80 m high, 65 deg field of view, on six heavy payload and frame nodes | Not in `vehicle.yml` |
 | Roll hoop camera | On the hoop top node with an offset. The look comes from the closest chassis nodes, 1.2 deg off in pitch and 1.1 deg in yaw | The GoPro on its clamp, with HyperSmooth |
 | Tire and rim markings | One texture from IMG_2858 on all four wheels, twice a turn | Moulded Hoosier letters and the OZ print |
 | Wheel meshes | Turned onto the axle | The CAD wheels have about 1.0 deg of camber. `vehicle.yml` has 0 deg |
@@ -3306,7 +3312,6 @@ work, with one Blender build and one check in the game.
 | ---- | ------------- | ---- |
 | LV wire looms | No CAD source has them. Route each loom as a `tube` prop from the photos, with its connectors | 1 to 3 days or more, from how many looms show |
 | Coolant hoses | Tube props from the radiator and the pumps to the motor and the inverter, from the photos | Half a day |
-| Driver gear | A helmet, a suit and gloves on the driver mesh, as props or a new driver model | Half a day |
 | Remaining fasteners | 629 fasteners stay dropped: 288 on the accumulator case, 142 on the fuse box, 113 in the thermals, 46 in the steering, 24 on the inverter, 8 on the headrest and 8 on the LV battery. Add their assemblies to the `inside` regex of `visible_fasteners` | 1 hour. About 1.6 million CAD triangles, so the other parts get coarser |
 | Frame tab offsets | Eight frame tabs (`frame_tab_bodies` in `floating`) stand 5 mm to 11 mm off their tubes in the CAD. Ask for a corrected frame export, or move them in the build | 1 hour with a new export |
 | Chain links that move, option A | Four chain props that turn by part of a link pitch and jump back, so the links seem to move. Each turns up to 55 deg | Half a day to 1 day |
@@ -3356,16 +3361,23 @@ is `mesh/cockpit_meshes.json`.
 
 ### Driver camera
 
-- The driver camera is at the eye of the driver model in computa's GLB,
-  (-0.83, 0, 0.80) m. The face of the 25-BDY-1200-07 head is at x =
-  -0.817 m and its crown at z = 0.916 m. The eye is 1.5 cm behind the face
-  and 12 cm below the crown. From there the dash is 18 deg below the
-  horizon and the road ahead is in view. The field of view is 65 deg.
+- The driver camera is at the eye of the driver model in pose B,
+  (-0.795, 0, 0.80) m (`pose.eye_m` in `mesh/driver_meshes.json`). The
+  field of view is 65 deg. Before the driver model, the eye was at
+  (-0.83, 0, 0.80) m, in the 25-BDY-1200-07 head of computa's GLB.
+- The game puts the driver camera on a node of its own, the `cam` node,
+  and BeamNG 0.40.6 takes no offset for it in the JBeam. So the eye moves
+  only with that node, and the move is a physics change. The camera
+  mounts stay the same six nodes. The payload nodes move by up to 0.1 mm
+  to keep the centre of mass. See [Physics check](#physics-check) for the
+  abuse runs before and after.
 - The eye is inside the helmet, and the helmet filled the view.
-  `lua/ge/extensions/lhr_orion/driver_view.lua` hides the mesh
-  `lhr_orion_driver` in the driver camera only. It uses the per-view flag
-  that the game uses for the head of its own seat occupants. The other
-  cameras still show the driver. The RTD controller loads the extension.
+  `lua/ge/extensions/lhr_orion/driver_view.lua` hides the mannequin
+  `lhr_orion_driver` and the head of the driver model,
+  `lhr_orion_driver_head`, in the driver camera only. The arms and the
+  hands of the driver model stay in view. It uses the per-view flag that
+  the game uses for the head of its own seat occupants. The other cameras
+  still show the driver. The RTD controller loads the extension.
 - Six heavy nodes with spring room carry the camera. `camera_mounts` in
   `generator/build.py` takes the nodes of 1 kg or more behind the eye
   first, then the nearest others. The core variant uses `pay7`, `pay5`,
@@ -3379,12 +3391,13 @@ is `mesh/cockpit_meshes.json`.
   m / dt, shared by the six beams: 16.7 N s/m each. The stock 250 N s/m
   on the 0.25 kg node gave c dt / m = 3.0, above the limit of 0.4, and the
   car was unstable at spawn.
-- Before, the camera was 0.45 m behind the front axle and 0.85 m high. It
-  rode on the six nearest carriers, and four of them were front payload
-  nodes.
+- Before computa's head, the camera was 0.45 m behind the front axle and
+  0.85 m high. It rode on the six nearest carriers, and four of them were
+  front payload nodes.
 - `tests/test_beamng_camera.py` checks the eye, the mounts, the damping
   step and the names in the driver view extension, with both chassis
-  variants.
+  variants. `tests/test_beamng_driver.py` checks that the eye is the eye
+  of the driver model.
 
 ### Roll hoop and chase cameras
 
@@ -3660,7 +3673,7 @@ pivot, its node frame, its electrics value and its travel.
 | Pedal travel | 18 deg for the accelerator and 8 deg for the brake, assumptions | Not measured |
 | E-stop travel | 6 mm, an assumption | Not measured |
 | Chain | Still. Above 1.0 m/s, a texture of streaks along the chain | Moves with the sprockets |
-| Seat belts | On the autonomy driver mesh, with a pattern for the label text | The team's harness on the real driver |
+| Seat belts | Over the driver model, or over the mannequin, with a pattern for the label text | The team's harness on the real driver |
 | Brake lines and HV cables | From the photos where they show, else a route of our choice clear of the parts | Not measured |
 
 ### Checks in the game
@@ -3759,6 +3772,242 @@ On a newly loaded `gridmap_v2`, the MCP `spawn` tool puts the car at the
 camera, about 1 m above the origin. The ground there is at 100 m, so the
 car is under the level and falls with no damage. Move it to the
 `spawn_middle` spawn sphere.
+
+## Driver
+
+`generator/driver.py` makes the slot `lhr_orion_driver` ("Driver") in the
+cockpit part. It has two parts:
+
+| Part | What it shows | Default |
+| ---- | ------------- | ------- |
+| `lhr_orion_driver_suit` | The driver model: a seated driver in the team race suit, hands on the wheel, arms that follow the wheel and a head that leans in corners | When the mod has the driver model's meshes |
+| `lhr_orion_driver_mannequin` | The autonomy model's driver, still, as before the slot | When it does not |
+
+With the slot empty, the seat is empty. The generator picks the default
+with `driver.in_mod`, as it picks the default paint. A default part whose
+meshes are not in the mod shows errors in the game.
+
+The driver adds no node, no beam and no mass. The 65 kg driver stays in
+the payload nodes with each of the three choices. The body and the seat
+insert are one flexbody on the chassis. The head, the arms and the hands
+are props on the node frame of the steering wheel (`lhr_sw_ref`,
+`lhr_sw_x`, `lhr_sw_y`).
+
+### Driver meshes
+
+The driver model is built in Blender outside the repo, as the render
+scene is. The build is a MakeHuman figure, posed and dressed, with a
+helmet (see [Driver credits](#driver-credits)). It writes one GLB with one
+scene node for each piece: body, seat insert, head, upper arms, forearms
+and hands. Each node gives its pivot in its extras (`lhr_point`).
+`mesh/driver_meshes.json` lists the pieces, their pivots and pose B, the
+pose of the driver in the seat.
+
+```bash
+python -m beamng.mesh driver --driver-glb <driver GLB> --out <mod>
+python -m beamng.generator --out <mod>
+```
+
+- `--driver-glb` defaults to the environment variable `LHR_DRIVER_GLB`.
+  The GLB and its textures are not in the repo. Do not commit them. The
+  current GLB is `driver_v3_2.glb` (2026-12-20). Gray has it.
+- The DAE is `lhr_orion_driver.dae`, with 8 meshes, about 29,000
+  triangles and 9 materials. With its textures it is about 17 MB in the
+  mod.
+- The converter reads the glTF PBR maps when the spec has `"pbr": true`.
+  BeamNG takes roughness, metallic and ambient occlusion as separate grey
+  maps (`roughnessMap`, `metallicMap`, `ambientOcclusionMap`). So the
+  converter splits the glTF metallic-roughness map (roughness in G,
+  metallic in B) and the occlusion map (R) by channel. A channel with one
+  value becomes a factor and no map.
+- The normal maps are OpenGL maps (+Y up), as BeamNG reads them. The
+  converter does not flip them. It cuts 16-bit maps to 8 bits, as the
+  stock textures are. Materials that use the same tiling normal map share
+  one file.
+- The materials are single-sided or double-sided as the GLB says. The
+  GLB winds the HANS, its pad and the tethers outward and gives them
+  single-sided materials. A double-sided HANS showed speckles in an
+  earlier GLB.
+- The converter checks each pivot of the spec against the `lhr_point` of
+  its GLB node, to 2 mm. A pivot that does not agree turns the mesh about
+  the wrong point.
+
+### Arms
+
+The hands are `steering` props with the node frame, the value and the
+limits of the steering wheel prop. So they turn exactly with the wheel.
+The upper arms and the forearms are props that the Lua controller
+`lua/vehicle/controller/lhr_orion_cockpit/driver.lua` moves in each
+frame. It sets the rotation and the translation of each prop from a
+table. `generator/driver_pose.py` solves the table for each 2 deg of the
+handwheel, from lock to lock, and the generator writes it in the part.
+
+- The glove's gauntlet turns with the hand and is rigid. The sleeve of the
+  forearm sits inside it with 2.5 mm to 4.2 mm of room. So the solver
+  aims the forearm at the centre of the gauntlet's open end. As the wrist
+  bends, the sleeve end slides out toward the open end, so that it stays
+  inside the gauntlet. The sleeve stays at least 6 mm inside.
+- The elbow is a two-bone fit between the shoulder and the gauntlet's
+  open end. The elbow can swing about the line from the shoulder to the
+  hand. The solver picks the swing that trades 1 cm of arm inside the
+  torso or the lap against 10 deg of wrist bend. The swing moves at most
+  6 deg for each table step, so the arm does not jump.
+- When the hand is out of reach, the shoulder moves up to 30 mm toward
+  it. The forearm takes half of the hand's twist about it.
+- The table holds a quaternion and a translation for each prop. The arm
+  turns by up to 80 deg, where the prop's Euler angles change fast. The
+  Lua interpolates the rows and makes the angles.
+- The Lua reads the steering hydro, as `hydros.updateGFX` does after the
+  controllers. So the arms and the hands show the same frame.
+- The car is not changed: no node, no beam.
+
+How BeamNG 0.40.6 moves a prop, measured in the game with
+`getLiveTransformWorld` (2026-12-20):
+
+- The mesh axes come from the node frame: x along `idX - idRef`, z along
+  `idY - idRef` and y as z cross x.
+- `rotation` (x, y, z) in radians turns the mesh about its pivot by
+  Ry(y) Rz(z) Rx(x) in the mesh axes.
+- `translation` (x, y, z) moves it by x times `idX - idRef`, y times
+  `idY - idRef` and z times their unit normal. The steering wheel frame
+  nodes are 0.1 m apart, so x and y are in units of 0.1 m.
+
+In the game, the elbow ends of the two arm pieces met within 0.2 mm, and
+the open end of the gauntlet stayed on the forearm axis within 0.3 mm,
+at 10 handwheel angles from lock to lock, most of them between two table
+rows.
+
+What is left, from the solver and a mesh check of the v3.2 GLB. Positive
+angles turn left. The upper hand is the one that goes over the top of
+the wheel, the right hand in a left turn. The two sides mirror.
+
+| Handwheel | Wrist bend, upper hand | Wrist bend, lower hand | Sleeve in the gauntlet | Gap at the wrist |
+| --------- | ---------------------- | ---------------------- | ---------------------- | ---------------- |
+| 10 deg | 9 deg | 9 deg | 20 mm | 0 |
+| 20 deg | 16 deg | 18 deg | 10 mm to 11 mm | 0 |
+| 30 deg | 23 deg | 35 deg | 6 mm to 8 mm | 0 |
+| 60 deg | 60 deg | 88 deg | 6 mm | 0 |
+| 90 deg | 88 deg | 134 deg | 6 mm | 28 mm at the upper hand |
+| 120 deg | 103 deg | 117 deg | 6 mm | 76 mm at the upper hand |
+
+- Past about 70 deg the upper hand is out of reach of the arm, even with
+  the shoulder 30 mm forward. A real driver lets go of the wheel there.
+- The lower hand comes down to the belly and the lap. Its forearm goes
+  into them: at rest about 110 vertices of each arm are inside the body
+  mesh, at the shoulder joint. At 20 deg the lower arm has about 320, at
+  60 deg about 520.
+- The wrist bends are large because the hand is rigid on the wheel. An
+  asset change would help: put the gauntlet on the forearm piece, or
+  shorten it.
+
+We also tried plain props on the steering value, with a fixed axis and
+gain for each arm piece. The best fit to the solver over 30 deg each way
+opened the elbow joint by 33 mm at 30 deg, and put the sleeve end 16 mm
+to 30 mm off the gauntlet axis, so it came through the glove. A fit over
+60 deg opened the elbow by up to 148 mm. So the mod uses the controller.
+
+### Head
+
+The head is a prop that turns about the neck. The Lua controller leans
+it out of a corner and turns it to look into the corner:
+
+- Roll: 0.8 deg for each m/s^2 of lateral acceleration, to 12 deg.
+- Yaw: 12 deg for each rad/s of yaw rate, to 15 deg.
+- Both use the yaw rate. The lateral acceleration is the yaw rate times
+  the speed, as in a steady turn. Both pass a first-order filter of
+  0.3 s and a soft limit (tanh), so the head lags the car and does not
+  hit a stop.
+- The gains are our choice, tuned by eye in the game.
+
+In the preview drive (2026-12-20), the head turned up to 8 deg into a
+hairpin at 3.6 m/s and leaned up to 2 deg out of it. In a slalom at
+10 m/s with up to 25 deg of handwheel, it leaned up to 2.5 deg and turned
+up to 3.6 deg.
+
+### Harness
+
+Each driver part has its own seat harness, in its own cockpit mesh:
+
+| Driver part | Harness mesh | Props in `mesh/props.json` |
+| ----------- | ------------ | -------------------------- |
+| `lhr_orion_driver_suit` | `lhr_orion_harness` | `part: harness` |
+| `lhr_orion_driver_mannequin` | `lhr_orion_harness_mannequin` | `part: harness_mannequin`, ids ending in `_mannequin` |
+
+- The harness of the driver model lies over the suit, the HANS and the
+  arms. The underside of the webbing is 3 mm over them. The mesh check of
+  the driver build found no strap through the driver. The anchors on the
+  car are the same. The buckle is 75 mm further out than on the mannequin.
+  The shoulder straps go over the top of the HANS arms.
+- The harness of the mannequin is the harness from before the driver
+  slot. The old harness went through the HANS of the driver model and was
+  up to 96 mm inside its suit.
+- With the slot empty there is no harness.
+- `mesh/cockpit_meshes.json` gives each harness mesh with `driver`. The
+  cockpit part leaves those meshes out, and the driver part shows its
+  own. After you change the harness, build the cockpit meshes again.
+
+### Driver credits
+
+The generator writes `vehicles/lhr_orion/lhr_orion_driver_CREDITS.txt`
+into every mod, from `credits` in `mesh/driver_meshes.json`:
+
+- The helmet is based on "F1 Helmet ZhouGuanyu 24" by Miopass on
+  Sketchfab, under CC BY 4.0. CC BY 4.0 asks for the credit wherever the
+  helmet goes, with the changes. The file says both.
+- The body, the gloves and the boots come from the MakeHuman base mesh,
+  targets and system assets, CC0 1.0.
+- The knit normal map of the balaclava is ambientCG's Fabric070, CC0 1.0.
+- The Axcel marks on the suit are trademarks of Axcel Sports. They are on
+  the suit because they are on the team's real suit.
+
+The Blender build used MPFB 2, a GPL-3.0 Blender add-on, to make the
+MakeHuman figure. Its output is CC0 asset data. The repo has no MPFB code
+and no build script of the driver. The repo reads only the GLB that the
+build writes. That is the same line as for the render scene in
+`mesh/blend/`.
+
+### Physics check
+
+The eye move of the [Driver camera](#driver-camera) is the only physics
+change. On 2026-12-20 we ran the 22 [abuse runs](#abuse-runs) on
+BeamNG.tech 0.40.6, in stepped mode with no GPU, with `--no-meshes`. We
+ran main at 766b0fd2 and this change. As a noise check, we ran main again
+with `--settle-s 0.52` in place of 0.5 s, a 20 ms shift of the start.
+
+| Result | Main | This change | Main, start 20 ms later |
+| ------ | ---: | ---: | ---: |
+| Runs that pass | 8 of 22 | 7 of 22 | 6 of 22 |
+| Instability events | 0 | 0 | 0 |
+| Median change from main: front steer max, shake max, wheel lift max | 0 | 0.15 deg, 0.15 deg, 0.2 mm | 0.10 deg, 0.40 deg, 0.3 mm |
+
+- A run in stepped mode gives the same CSV to the byte each time. So the
+  noise here is how much a small change moves a result.
+- Four runs change between main and this change, and they change the
+  same way with the 20 ms shift. The two power corners at 22 m/s fail on
+  the yaw swing, 0.04 rad/s one cycle after 0.08 rad/s, against the 30%
+  limit. The tightening turn at 22 m/s fails on 2.9 deg of shake against
+  2 deg. The gamepad corner at 10 m/s with full trigger passes.
+- One run changes with this change only: the lock step at 22 m/s with
+  full throttle on keys passes, with 1.3 deg of shake against 13.7 deg.
+- The full brake runs with steer are the most sensitive. Their heading
+  at the end moves by up to 18 deg with this change and up to 8 deg with
+  the 20 ms shift. They fail on main too.
+
+### Driver checks in the game
+
+On 2026-12-20, in BeamNG.tech 0.40.6 on `gridmap_v2`, with the Drive day
+12/08 config and the v3.2 GLB:
+
+- The hands stayed on the grips from lock to lock. The arm pieces met as
+  the [Arms](#arms) section gives.
+- The driver camera showed the arms and the hands on the wheel, with no
+  helmet in the view.
+- The head leaned and turned in a slalom and in a hairpin.
+- The harness lay on the driver model. The mannequin had its own harness,
+  and the empty seat had none.
+- The game log showed no error for the driver parts.
+
+The preview video of this drive is not in the repo.
 
 ## Drivetrain sound
 

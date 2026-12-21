@@ -37,6 +37,12 @@ class Material:
     alpha_mode: str = "OPAQUE"
     alpha_cutoff: float = 0.5
     texture: bytes | None = None
+    # Read only with pbr. The metallic-roughness map has roughness in G and metallic in B, occlusion is in R.
+    normal_texture: bytes | None = None
+    normal_scale: float = 1.0
+    metallic_roughness_texture: bytes | None = None
+    occlusion_texture: bytes | None = None
+    clearcoat: tuple | None = None
 
 
 @dataclass
@@ -62,13 +68,19 @@ class Gltf:
     warnings: list = field(default_factory=list)
 
 
-def read_glb(path):
+def read_glb(path, nodes=None, pbr=False):
     path = Path(path)
     data = path.read_bytes()
     doc, binary = _split_glb(path, data)
     _check_extensions(path, doc)
-    reader = _Reader(path, doc, _load_buffers(path, doc, binary))
+    reader = _Reader(path, doc, _load_buffers(path, doc, binary), nodes, pbr)
     return reader.read()
+
+
+def read_node_extras(path):
+    path = Path(path)
+    doc, _ = _split_glb(path, path.read_bytes())
+    return {n["name"]: n.get("extras", {}) for n in doc.get("nodes", []) if "name" in n}
 
 
 def _split_glb(path, data):
@@ -145,10 +157,12 @@ def _node_matrix(node):
 
 
 class _Reader:
-    def __init__(self, path, doc, buffers):
+    def __init__(self, path, doc, buffers, names=None, pbr=False):
         self.path = path
         self.doc = doc
         self.buffers = buffers
+        self.names = None if names is None else set(names)
+        self.pbr = pbr
         self.result = Gltf(path)
         self.material_slots = {}
 
@@ -165,19 +179,26 @@ class _Reader:
         else:
             children = {c for node in nodes for c in node.get("children", [])}
             roots = [i for i in range(len(nodes)) if i not in children]
-        found, seen = [], set()
-        stack = [(index, np.eye(4)) for index in reversed(roots)]
+        found, seen, named = [], set(), set()
+        stack = [(index, np.eye(4), self.names is None) for index in reversed(roots)]
         while stack:
-            index, parent = stack.pop()
+            index, parent, wanted = stack.pop()
             if index in seen:
                 raise GltfError(f"{self.path.name}: node {index} appears twice in the scene graph.")
             seen.add(index)
             node = nodes[index]
             world = parent @ _node_matrix(node)
-            if "mesh" in node:
+            if self.names is not None and node.get("name") in self.names:
+                wanted = True
+                named.add(node["name"])
+            if "mesh" in node and wanted:
                 found.append((node["mesh"], world))
-            stack.extend((child, world) for child in reversed(node.get("children", [])))
+            stack.extend((child, world, wanted) for child in reversed(node.get("children", [])))
+        if self.names is not None and named != self.names:
+            raise GltfError(f"{self.path.name} has no scene node named {', '.join(sorted(self.names - named))}.")
         return found
+
+
 
     def _read_mesh(self, mesh_index, world):
         mesh = self.doc["meshes"][mesh_index]
@@ -261,15 +282,30 @@ class _Reader:
         source = self.doc["materials"][index]
         name = source.get("name") or f"unnamed_{index}"
         pbr = source.get("pbrMetallicRoughness", {})
+        read = ("normalTexture", "occlusionTexture") if self.pbr else ()
         for key in IGNORED_TEXTURES:
-            if key in source:
+            if key in source and key not in read:
                 self.result.warnings.append(f"{self.path.name}: material '{name}' {key} is ignored.")
-        if "metallicRoughnessTexture" in pbr:
+        if "metallicRoughnessTexture" in pbr and not self.pbr:
             self.result.warnings.append(
                 f"{self.path.name}: material '{name}' metallicRoughnessTexture is ignored.")
         texture = None
         if "baseColorTexture" in pbr:
-            texture = self._texture(name, pbr["baseColorTexture"])
+            texture = self._texture(name, pbr["baseColorTexture"], "base colour")
+        extra = {}
+        if self.pbr:
+            normal = source.get("normalTexture")
+            coat = source.get("extensions", {}).get("KHR_materials_clearcoat")
+            extra = {
+                "normal_texture": self._texture(name, normal, "normal") if normal else None,
+                "normal_scale": float(normal.get("scale", 1.0)) if normal else 1.0,
+                "metallic_roughness_texture": (self._texture(name, pbr["metallicRoughnessTexture"], "metallic-roughness")
+                                               if "metallicRoughnessTexture" in pbr else None),
+                "occlusion_texture": (self._texture(name, source["occlusionTexture"], "occlusion")
+                                      if "occlusionTexture" in source else None),
+                "clearcoat": ((float(coat.get("clearcoatFactor", 0.0)), float(coat.get("clearcoatRoughnessFactor", 0.0)))
+                              if coat else None),
+            }
         return Material(
             name=name,
             color=tuple(float(v) for v in pbr.get("baseColorFactor", (1.0, 1.0, 1.0, 1.0))),
@@ -279,11 +315,12 @@ class _Reader:
             alpha_mode=source.get("alphaMode", "OPAQUE"),
             alpha_cutoff=float(source.get("alphaCutoff", 0.5)),
             texture=texture,
+            **extra,
         )
 
-    def _texture(self, name, info):
+    def _texture(self, name, info, kind):
         if info.get("texCoord", 0) != 0 or "extensions" in info:
-            self.result.warnings.append(f"{self.path.name}: material '{name}' base colour texture "
+            self.result.warnings.append(f"{self.path.name}: material '{name}' {kind} texture "
                                         "uses a second UV set or a transform. The tool ignores the texture.")
             return None
         image = self.doc["images"][self.doc["textures"][info["index"]]["source"]]
@@ -294,7 +331,7 @@ class _Reader:
         else:
             data = _read_uri(self.path, image["uri"])
         if not data.startswith(PNG_MAGIC):
-            kind = image.get("mimeType", "non-PNG")
-            raise GltfError(f"{self.path.name}: material '{name}' has a {kind} base colour texture. "
+            mime = image.get("mimeType", "non-PNG")
+            raise GltfError(f"{self.path.name}: material '{name}' has a {mime} {kind} texture. "
                             "Only PNG textures are supported. Export the textures as PNG.")
         return data
