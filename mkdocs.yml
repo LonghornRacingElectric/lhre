@@ -61,6 +61,7 @@ nav:
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
       - ROS 2 Workspace: autonomy/ros2/README.md
       - Foxglove Layout: autonomy/ros2/foxglove/README.md
+      - "Skill: Expose a Launch Parameter": autonomy/docs/skills/expose-launch-parameter/SKILL.md
       - Docker (macOS): autonomy/ros2/docker/README.md
       - Vehicle Parameters: autonomy/ros2/src/lhr_vehicle/README.md
       - Vehicle Mesh: autonomy/ros2/src/lhr_vehicle/meshes/README.md
