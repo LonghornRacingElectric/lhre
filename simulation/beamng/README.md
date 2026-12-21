@@ -1352,26 +1352,30 @@ python -m beamng.drive.crash <folder>
   `crash_summary.md` and `crash_summary.json`. The log gives the chassis
   velocity in the car's axes. The check turns it by the heading into the
   ground frame first. In the car's axes, a car that spins at 5 rad/s and
-  20 m/s gets a false 100 m/s^2. The check takes the deceleration from
+  20 m/s gets a false 100 m/s^2. The log has the heading and the roll,
+  but not the pitch, so the check cannot take out pitch and roll. A car
+  that pitches or rolls fast, as on the ramp, still gets some false
+  acceleration. The check takes the deceleration from
   that velocity, low-passed at 100 Hz, close to the SAE J211 channel
   class 60. The contact starts where it first passes 2 g. The direction
   into the contact is the direction of travel before it, or the heading
   of a car that moved at less than 1 m/s. If the car stops along that
   direction, the pulse ends there, as in the FSAE impact attenuator test.
-  A car that something pushes to the side must also be slower than before
-  the contact, or it has not stopped. The mean is the velocity change over
+  A car that still moves across that direction at more than 1 m/s has not
+  stopped. The mean is the velocity change over
   the pulse. The rebound is the largest backward speed along that
   direction in the 1 s after the contact, as a share of the speed before
   it. A part has come off when a node of it moved more than 0.3 m against
   the chassis. A log with fewer than 2 samples in the 0.3 s after the
   contact, for example at `--log-hz 2`, gets a note and no pulse. The
-  check returns 2 if any run has an instability.
+  check returns 2 if any run has an instability or did not finish.
 - **Crash log errors.** The maneuver status has `crash_log_error` when a
   step of the crash log failed or the game could not write the file. The
   run still ends normally, and the check names the error under the
-  table. A start deletes the run's old crash log in the game, and the
-  runner deletes the local copy, so a run that writes no log keeps no
-  log of an earlier run.
+  table. Before a crash run places its targets, the runner deletes the
+  run's old crash log and the other car's files, in the game and here.
+  Each start deletes them in the game again. So a run that writes no log,
+  or fails before its start, keeps no files of an earlier run.
 
 ### Drive logger
 
@@ -6853,11 +6857,12 @@ tests. They need no game. To run only these tests on the host, run
   measures a known pulse, its rebound, a side hit and the parts that came
   off. It ignores the turn of the car's axes, and a car that spins round
   after the hit has no rebound. A side hit does not end where the forward
-  speed passes zero. A log at 2 Hz gets a note, not an error. The folder
-  command writes both summaries, skips the crash logs, names a crash log
-  error and returns 2 on an instability. A run that writes no crash log
-  keeps no copy of the last one, and each start deletes the old log in
-  the game. The production crash calls of the backend place the targets,
+  speed passes zero, and a car that still slides across its path has not
+  stopped. A log at 2 Hz gets a note, not an error. The folder command
+  writes both summaries, skips the crash logs, names a crash log error,
+  and returns 2 on an instability or a run that did not finish. A run
+  that writes no crash log, or whose placement fails, keeps no copy of
+  the last one, and each start deletes the old log in the game. The production crash calls of the backend place the targets,
   fail on any target that the game did not place, start the other car
   and clear the targets. The crash suite goes on after a failed run. The
   front anti-roll bar breaks at 0.5 rad of twist at 1x and at 3x. The

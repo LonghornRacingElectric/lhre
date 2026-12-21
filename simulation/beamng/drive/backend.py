@@ -54,6 +54,13 @@ def run_outputs(params):
     return [params["status"], params["csv"]] + ([log] if log else [])
 
 
+def crash_outputs(params):
+    # The game files that the cleanup of a crash run copies, also after a run that failed before its start.
+    striker = (params.get("crash") or {}).get("striker")
+    log = (params.get("crash_log") or {}).get("path")
+    return ([log] if log else []) + (run_outputs(striker["params"]) if striker else [])
+
+
 def vehicle_start_code(params):
     payload = json.dumps(params, sort_keys=True)
     return (
@@ -138,6 +145,11 @@ class GameLuaBackend(Backend):
         except json.JSONDecodeError:
             motion = None
         return ([float(x) for x in parts] if len(parts) == 3 else None), motion
+
+    def remove_files(self, paths):
+        result = self._ge(" ".join(f"FS:removeFile({lua_string(p)})" for p in paths) + " return 'ok'")
+        if result.strip() != "ok":
+            raise DriveError(f"could not delete {', '.join(paths)} in the game: {result}")
 
     def place_crash(self, crash):
         text = self._ge(f"extensions.load({lua_string(CRASH_PATH)}) "
@@ -400,9 +412,12 @@ def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5,
                  clock=time.monotonic, sleep=None):
     # A stepped backend advances the game where the MCP backend waits in real time.
     sleep = sleep or getattr(backend, "advance", None) or time.sleep
-    # A run that writes no crash log must not keep the copy of the last run with this id.
+    # A run that writes no crash log must not keep the copy of the last run with this id, in the game or here.
     for suffix in (CRASH_LOG_SUFFIX, STRIKER_SUFFIX):
         (Path(out_dir) / f"{params['id']}{suffix}").unlink(missing_ok=True)
+    stale = crash_outputs(params)
+    if stale and hasattr(backend, "remove_files"):
+        backend.remove_files(stale)
     cone = crash = None
     try:
         if params.get("cone"):

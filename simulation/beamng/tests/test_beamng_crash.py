@@ -424,6 +424,49 @@ def test_a_run_that_writes_no_crash_log_keeps_no_copy_of_the_last_one(tmp_path):
     assert not (tmp_path / "crash-side-15mps.striker.csv").exists()
 
 
+class PlaceFailsOnRepeatBackend(CrashBackend):
+    def __init__(self):
+        super().__init__()
+        self.placed = 0
+
+    def remove_files(self, paths):
+        for path in paths:
+            self.files.pop(path, None)
+
+    def place_crash(self, spec):
+        self.placed += 1
+        if self.placed > 1:
+            raise be.DriveError("the crash targets were not placed: no ground")
+        return super().place_crash(spec)
+
+
+def test_a_run_whose_placement_fails_copies_no_crash_files_of_the_last_run(tmp_path):
+    params = maneuvers.crash(only=["crash-side-15mps"])[0].params
+    backend = PlaceFailsOnRepeatBackend()
+    be.run_maneuver(backend, params, tmp_path, {"maneuver": "crash"}, sleep=lambda s: None)
+    assert (tmp_path / "crash-side-15mps.crashlog.json").is_file()
+    with pytest.raises(be.DriveError, match="no ground"):
+        be.run_maneuver(backend, params, tmp_path, {"maneuver": "crash"}, sleep=lambda s: None)
+    assert not (tmp_path / "crash-side-15mps.crashlog.json").exists()
+    assert not (tmp_path / "crash-side-15mps.striker.csv").exists()
+
+
+def test_crash_outputs_name_the_crash_log_and_the_striker_files():
+    params = maneuvers.crash(only=["crash-side-15mps"])[0].params
+    striker = params["crash"]["striker"]["params"]
+    assert be.crash_outputs(params) == [params["crash_log"]["path"], striker["status"], striker["csv"]]
+    assert be.crash_outputs({"status": "s", "csv": "c"}) == []
+
+
+def test_remove_files_deletes_each_path_in_the_game():
+    backend = LuaBackend("ok")
+    backend.remove_files(["a.json", "b.csv"])
+    assert backend.code == [f"FS:removeFile({be.lua_string('a.json')}) FS:removeFile({be.lua_string('b.csv')}) "
+                            "return 'ok'"]
+    with pytest.raises(be.DriveError, match="could not delete a.json in the game: no FS"):
+        LuaBackend("no FS").remove_files(["a.json"])
+
+
 def test_run_outputs_name_the_crash_log_of_a_run_that_has_one():
     params = maneuvers.crash(only=["crash-wall-10mps"])[0].params
     assert be.run_outputs(params) == [params["status"], params["csv"], params["crash_log"]["path"]]
@@ -566,6 +609,16 @@ def test_impact_does_not_end_a_side_hit_where_the_forward_speed_crosses_zero():
     assert hit["peak_g"] > 20
 
 
+def test_impact_does_not_end_the_pulse_of_a_car_that_still_slides_across_its_path():
+    t = np.arange(0, 2, 0.001)
+    # The car comes in at 20 m/s. Its forward speed reaches zero at 1.05 s, when it slides across at 14 m/s. A
+    # second push across ends at 1.08 s.
+    speed = np.where(t < 1.0, 20.0, np.maximum(20.0 - (t - 1.0) * 400.0, -0.5))
+    push = np.where((t >= 1.0) & (t < 1.05), 280.0, np.where((t >= 1.06) & (t < 1.08), 80 * G, 0.0))
+    hit = check.impact(t, speed, np.cumsum(push) * 0.001)
+    assert hit["t_end_s"] >= 1.075
+
+
 def test_impact_reports_a_log_too_slow_for_the_pulse():
     t = np.arange(0, 20, 0.5)
     hit = check.impact(t, np.where(t < 10, 20.0, 0.0))
@@ -636,6 +689,13 @@ def test_crash_command_summarizes_each_run_and_returns_2_on_an_instability(tmp_p
     assert md in capsys.readouterr().out
     (tmp_path / "crash-b.json").unlink()
     assert check.main([str(tmp_path)]) == 0
+    # A run that did not finish, for example after a Lua error, fails the check too.
+    _write_run(tmp_path, "crash-c", {}, {"state": "failed", "message": "error: boom"})
+    assert check.main([str(tmp_path)]) == 2
+    results = json.loads((tmp_path / "crash_summary.json").read_text(encoding="utf-8"))
+    assert [r["finished"] for r in results] == [True, False] and results[1]["explodes"] is False
+    assert "- crash-c: the run did not finish. State failed: error: boom" in \
+        (tmp_path / "crash_summary.md").read_text(encoding="utf-8")
 
 
 def test_crash_summary_names_a_run_with_too_few_samples(tmp_path):

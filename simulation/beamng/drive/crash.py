@@ -9,7 +9,7 @@ G = 9.80665
 DECEL_CUTOFF_HZ = 100.0
 CONTACT_G = 2.0
 CONTACT_WINDOW_S = 0.3
-# Below this speed into the contact, the car was hit and did not drive into anything.
+# A car slower than this is at rest: before the contact something hit it, and after it the car has stopped.
 MOVING_MPS = 1.0
 DETACHED_M = 0.3
 CRASH_LOG_SUFFIX = ".crashlog.json"
@@ -74,9 +74,10 @@ def impact(t, speed, side=None, heading=None):
     ux, uy = (vx[j] / v0, vy[j] / v0) if moving else (c[j], s[j])
     along = vx * ux + vy * uy
     dv = np.hypot(vx[i0:end] - vx[j], vy[i0:end] - vy[j])
-    # A car that stops ends its pulse there, as the sled of the FSAE IA test does. A car that something pushes to
-    # the side has not stopped, so it must also be slower than before the contact.
-    stopped = (along[i0:end] <= 0) & (np.hypot(vx[i0:end], vy[i0:end]) <= v0)
+    # A car that stops ends its pulse there, as the sled of the FSAE IA test does. A car that still moves across
+    # that direction has not stopped.
+    across = np.abs(vy[i0:end] * ux - vx[i0:end] * uy)
+    stopped = (along[i0:end] <= 0) & (across <= MOVING_MPS)
     i1 = i0 + int(np.argmax(stopped)) if moving and stopped.any() else i0 + int(np.argmax(dv))
     i1 = max(i1, i0 + 1)
     span = t[i1] - t[i0]
@@ -152,6 +153,7 @@ def evaluate(rows, record, log):
         res["detached"] = sorted(p for p, d in parts.items() if d > DETACHED_M and p not in ("core", "other", "tire"))
         res["camera_moved_m"] = parts.get("camera")
     res["explodes"] = bool((res.get("instability_events") or 0) > 0 or res.get("nan"))
+    res["finished"] = res["state"] == "done"
     return res
 
 
@@ -190,7 +192,9 @@ def write_summary(results, out):
             f"{_cell(hit.get('crush_m'), '.2f')} | {_cell(r.get('roll_max_deg'), '.0f')} | "
             f"{_cell(r.get('node_speed_max_mps'), '.0f')} | {r.get('beams_broken', '-')} | "
             f"{', '.join(r.get('detached') or []) or '-'} |")
-    notes = [f"- {r['id']}: {r['impact']['error']}" for r in results if (r.get("impact") or {}).get("error")]
+    notes = [f"- {r['id']}: the run did not finish. State {r.get('state')}: {r.get('message')}" for r in results
+             if not r.get("finished", True)]
+    notes += [f"- {r['id']}: {r['impact']['error']}" for r in results if (r.get("impact") or {}).get("error")]
     notes += [f"- {r['id']}: the crash log can be incomplete. {r['crash_log_error']}" for r in results
               if r.get("crash_log_error")]
     if notes:
@@ -210,7 +214,7 @@ def main(argv=None):
     (args.folder / "crash_summary.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8",
                                                     newline="\n")
     print((args.folder / "crash_summary.md").read_text(encoding="utf-8"))
-    return 0 if not any(r["explodes"] for r in results) else 2
+    return 2 if any(r["explodes"] or not r["finished"] for r in results) else 0
 
 
 if __name__ == "__main__":
