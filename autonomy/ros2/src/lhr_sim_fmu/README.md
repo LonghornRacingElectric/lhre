@@ -562,11 +562,11 @@ measured where that time goes and what makes it faster:
   The rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
   runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
-  is BobLib `29c8c25`, which has the edits (BobLib #89). Run `make fmu` again
+  is BobLib `218d021`, which has the edits (BobLib #89). Run `make fmu` again
   to get them. See the study for the measured speedups and their accuracy
-  cost. The study measured them on BobLib `2935955`. BobLib `29c8c25` also
+  cost. The study measured them on BobLib `2935955`. BobLib `218d021` also
   has #71 and later driving-solver changes, so measure again on this model
-  before you rely on the ratios. BobLib `29c8c25` also applies input
+  before you rely on the ratios. BobLib `218d021` also applies input
   derivatives inside each CVODE call (BobLib #125), which the
   [input ramp](#input-ramp) needs. With `input_ramp:=false` the FMU gives
   the same results as before.
