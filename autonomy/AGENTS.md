@@ -21,6 +21,9 @@ nothing here. Do not add `BUILD.bazel` files.
   Fork PRs, and every run while hil is offline, use GitHub's runner
   ([runbook](../tools/ci/hil/README.md)). [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
   rules that the job enforces. Run them locally before you push, if you can.
+- From the repo root, `tools/check/check.sh autonomy` runs the repo lint
+  and docs checks for `autonomy/`. It does not run colcon. CI does
+  ([tools/check](../tools/check/README.md)).
 - The autonomy jobs run in a prebuilt image with every `rosdep` dependency,
   pinned by digest in `ci.yml`. A dependency that you add to a
   `package.xml` still installs at run time, but costs every job time until
@@ -103,20 +106,8 @@ nothing here. Do not add `BUILD.bazel` files.
   links.
 - When you add or rename a node parameter that the Gazebo stack uses,
   expose it in `ros2/src/lhr_gazebo/launch/gazebo_demo.launch.py` in the
-  same change:
-  - Declare the launch argument.
-  - Forward its `LaunchConfiguration` to the owning node in every
-    applicable perception branch (`sim` and `lidar`).
-  - Match the node's default. Use explicit `ParameterValue` types for
-    strings, floats, integers and booleans, so CLI values keep the declared
-    ROS type.
-  - Keep intentional mode-specific defaults. Document any parameter that
-    you do not expose, and say why.
-  - Update the adjacent README with the usage.
-  - Verify the defaults and non-default overrides through launch evaluation
-    and node startup, in every applicable branch.
-
-  A declared launch argument alone is not evidence that a parameter reaches
-  the node. If ROS is unavailable, report which checks remain unverified.
+  same change. The
+  [expose-launch-parameter](docs/skills/expose-launch-parameter/SKILL.md)
+  skill has the steps.
 - The live plan, timeline, and hardware decisions are in Notion (VMS /
   Autonomous). If a doc here disagrees with Notion, Notion wins.
