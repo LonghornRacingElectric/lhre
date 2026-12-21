@@ -1066,7 +1066,9 @@ def test_shell_boxes_cover_the_bodywork(model):
 
 def test_shell_triangles_face_out_and_add_no_aero(model, doc):
     tris = model.derived["shell_triangles"]
-    assert len(tris) == 12 * len(b.shell_boxes())
+    assert len(tris) == 12 * len(set(b.shell_boxes()) - set(crash.SHELL_NO_FACES))
+    faced = {t[0][len(b.SHELL_PREFIX):].rpartition("_")[0] for t in tris}
+    assert faced == set(b.shell_boxes()) - set(crash.SHELL_NO_FACES) and "nose" in faced
     rows = _rows(doc["triangles"])
     written = {tuple(r[k] for k in ("id1:", "id2:", "id3:")) for r, _ in rows}
     assert {tuple(t) for t in tris} <= written

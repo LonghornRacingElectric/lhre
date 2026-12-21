@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from beamng.drive.backend import MANEUVER_DIR
+from beamng.drive.backend import MANEUVER_DIR, VEHICLE_CONE, VEHICLE_CONE_CONFIG_DIR
 
 CONFIGS = {
     "steady-state": "simulations/response/mbd/steady_state/steady_state_eval_config.yml",
@@ -356,6 +356,12 @@ CRASH_SIDE_SPEED_MPS = 15.0
 # front wheel, and misses the nose.
 CRASH_OFFSET_SPEED_MPS = 15.0
 CRASH_OFFSET_EDGE_M = 0.3
+# Cone strikes must not tear a panel off. A small and a large cone on the centre line, and a line of cones at the
+# centre, the middle of each wing half and each endplate. With no steering, the hits turn the car off a longer line.
+CRASH_CONE_STRIKES = (("small", 15.0), ("large", 20.0))
+CRASH_CONE_LINE_SPEED_MPS = 20.0
+CRASH_CONE_LINE_GAP_M = 15.0
+CRASH_CONE_LINE_LEFT_M = (0.0, 0.35, -0.35, 0.66, -0.66)
 CRASH_PARKED_SPEED_MPS = 20.0
 CRASH_RAMP_SPEED_MPS = 20.0
 WALL = {"kind": "wall", "depth_m": 1.0, "width_m": 8.0, "height_m": 1.5}
@@ -420,6 +426,7 @@ def crash(log_hz=CRASH_LOG_HZ, settle_s=CRASH_SETTLE_S, only=()):
     run.params["after_coast_s"] = CRASH_AFTER_S + 1.0
     runs.append(run)
     runs.append(_side_run(g, settle_s, log_hz))
+    runs += _cone_runs(g, settle_s, log_hz)
     runs += _steer_runs(settle_s, log_hz)
     if only:
         unknown = sorted(set(only) - {r.id for r in runs})
@@ -453,6 +460,28 @@ def _steer_runs(settle_s, log_hz):
         params["wheel_log"] = True
         params["crash_log"] = {"path": f"{MANEUVER_DIR}/{rid}.crashlog.json", "ring_positions": True}
         runs.append(Run(rid, params, {"bobsim_file": None, "note": "lhre lock-to-lock run at walking pace."}))
+    return runs
+
+
+def _cone(size, ahead_m, left_m=0.0):
+    return {"kind": "vehicle", "model": VEHICLE_CONE, "config": f"{VEHICLE_CONE_CONFIG_DIR}orange_{size}.pc",
+            "ahead_m": ahead_m, "left_m": left_m}
+
+
+def _cone_runs(g, settle_s, log_hz):
+    runs = []
+    for size, v in CRASH_CONE_STRIKES:
+        d = round(crash_distance(v, settle_s), 1)
+        runs.append(_crash_run(f"crash-cone-{size}-{v:g}mps", v, [_cone(size, d)], g["nose_m"], settle_s, log_hz))
+    v = CRASH_CONE_LINE_SPEED_MPS
+    d = round(crash_distance(v, settle_s), 1)
+    # Every third cone is a large one, as at the gates.
+    cones = [_cone("large" if i % 3 == 0 else "small", round(d + i * CRASH_CONE_LINE_GAP_M, 1), left)
+             for i, left in enumerate(CRASH_CONE_LINE_LEFT_M)]
+    run = _crash_run(f"crash-cones-{v:g}mps", v, cones, g["nose_m"], settle_s, log_hz)
+    # The car holds its speed through the line and coasts past the last cone.
+    run.params["coast_at_m"] = round(cones[-1]["ahead_m"] + 5.0, 1)
+    runs.append(run)
     return runs
 
 

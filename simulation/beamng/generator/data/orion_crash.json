@@ -41,16 +41,16 @@
       "run": "abuse-cone-nose"
     }
   },
-  "panel_source": "Peak beam force of the panel boxes (front wing halves, nose, rear wing) in the same 22 abuse runs on the model with 10 g panel corners and the panel limits out of reach, BeamNG.tech 0.40.6 on hil, 2026-12-20.",
+  "panel_source": "Peak beam force of the panel boxes (front wing halves, nose, rear wing) in the same 22 abuse runs on the model with 10 g panel corners, the cone contact (top nose corners, no wing faces) and the panel limits out of reach, BeamNG.tech 0.40.6 on hil, 2026-12-20.",
   "peaks_panel_n": {
     "mount": {
-      "force_n": 200,
-      "beam": "sh_front_wing_left_0-pay1",
-      "run": "abuse-cone-nose"
+      "force_n": 74,
+      "beam": "pay1-sh_front_wing_left_7",
+      "run": "abuse-brake-27mps-steer100"
     },
     "inner": {
-      "force_n": 80,
-      "beam": "sh_front_wing_left_0-sh_front_wing_left_1",
+      "force_n": 24,
+      "beam": "sh_nose_3-sh_nose_6",
       "run": "abuse-cone-nose"
     }
   }

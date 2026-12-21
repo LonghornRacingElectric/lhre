@@ -8,6 +8,7 @@ from beamng import paths
 from beamng.drive import abuse, backend as be, cli, crash as check, maneuvers
 from beamng.generator import build as b
 from beamng.generator import crash, jbeam_doc
+from beamng.mesh import cones as cone_geometry
 
 JBEAM = f"vehicles/{paths.VEHICLE}/{paths.VEHICLE}.jbeam"
 G = 9.80665
@@ -111,6 +112,10 @@ def test_shell_boxes_come_off_whole_and_touch_only_at_their_leading_corners(mode
             p = model.nodes[n].pos
             assert p[0] >= hi[0] or "max_x" not in crash.SHELL_COLLIDING[name]
             assert p[2] >= hi[2] or "max_z" not in crash.SHELL_COLLIDING[name]
+        # Cones reach only the corners below their tip, so the nose touches them with its faces alone.
+        if name == "nose":
+            tip = cone_geometry.load_cone_geometry().CONE_SPECS["orange_large"].height_m
+            assert min(model.nodes[n].pos[2] for n in touching) > tip
         # A cone on the centre line meets no touching wing corner.
         if name.startswith("front_wing"):
             assert [abs(model.nodes[n].pos[1]) for n in touching] == [max(abs(box["min"][1]), abs(box["max"][1]))]
@@ -191,7 +196,8 @@ def test_crash_suite_covers_walls_a_car_into_the_side_a_parked_car_and_a_ramp():
     steer = {f"crash-steer-{s}" for s in ("0mps", "0mps-thr50", "1mps", "2mps", "2mps-coast")}
     assert set(runs) == {"crash-ia-7mps", "crash-wall-10mps", "crash-wall-20mps", "crash-wall-30mps",
                          "crash-wall45-20mps", "crash-offset-left-15mps", "crash-parked-20mps", "crash-ramp-20mps",
-                         "crash-side-15mps"} | steer
+                         "crash-side-15mps", "crash-cone-small-15mps", "crash-cone-large-20mps",
+                         "crash-cones-20mps"} | steer
     for r in runs.values():
         p = r.params
         assert p["maneuver"] == "crash" and p["log_hz"] == maneuvers.CRASH_LOG_HZ
@@ -212,6 +218,22 @@ def test_crash_suite_covers_walls_a_car_into_the_side_a_parked_car_and_a_ramp():
     edge = wall["left_m"] - wall["width_m"] / 2
     left_wing = b.shell_boxes()["front_wing_left"]
     assert 0 < edge < left_wing["max"][1] and edge > b.shell_boxes()["nose"]["max"][1]
+    # The single cones stand on the centre line, where a cone tore the nose or a wing half off before.
+    for rid, size in (("crash-cone-small-15mps", "small"), ("crash-cone-large-20mps", "large")):
+        (cone,) = runs[rid].params["crash"]["targets"]
+        assert cone["model"] == be.VEHICLE_CONE and cone["config"].endswith(f"orange_{size}.pc")
+        assert cone["left_m"] == 0.0
+    # The cone line hits every spot of the front at a steady speed: the centre, the middle of each wing half and each
+    # endplate. The car coasts only past the last cone.
+    line = runs["crash-cones-20mps"].params
+    cones = line["crash"]["targets"]
+    assert {c["left_m"] for c in cones} == {0.0, 0.35, -0.35, 0.66, -0.66}
+    wing = b.shell_boxes()["front_wing_left"]
+    assert all(abs(c["left_m"]) <= wing["max"][1] for c in cones)
+    assert {c["config"].rpartition("_")[2] for c in cones} == {"small.pc", "large.pc"}
+    gaps = np.diff([c["ahead_m"] for c in cones])
+    assert np.all(gaps >= 10.0)
+    assert line["coast_at_m"] > cones[-1]["ahead_m"]
     parked = runs["crash-parked-20mps"].params["crash"]["targets"][0]
     assert parked["kind"] == "vehicle" and parked["parked"] is True
     side = runs["crash-side-15mps"].params
@@ -229,9 +251,11 @@ def test_crash_targets_stand_beyond_the_speed_ramp_and_the_car_coasts_into_them(
         v = p["speed"]["target_mps"]
         ramp = v ** 2 / (2 * p["speed"]["accel_limit_mps2"])
         ahead = p["crash"]["targets"][0]["ahead_m"]
-        # The car reaches its speed and holds it for the lead before it coasts.
+        # The car reaches its speed and holds it for the lead before the first target.
+        assert ahead - reach > ramp + v * (p["settle_s"] + maneuvers.CRASH_LEAD_S)
         assert p["coast_at_m"] > ramp + v * (p["settle_s"] + maneuvers.CRASH_LEAD_S)
-        assert p["coast_at_m"] < ahead - min(reach, maneuvers.crash_geometry()["front_axle_m"])
+        if len(p["crash"]["targets"]) == 1:
+            assert p["coast_at_m"] < ahead - min(reach, maneuvers.crash_geometry()["front_axle_m"])
         assert p["after_coast_s"] >= maneuvers.CRASH_AFTER_S
 
 

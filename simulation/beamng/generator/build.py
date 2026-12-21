@@ -922,6 +922,8 @@ def shell_triangles(nodes):
     from scipy.spatial import ConvexHull
     out = []
     for name in sorted(shell_boxes()) if f"{SHELL_PREFIX}nose_0" in nodes else ():
+        if name in crash.SHELL_NO_FACES:
+            continue
         corners = shell_nodes(nodes, name)
         p = np.array([nodes[n].pos for n in corners])
         centre = p.mean(axis=0)
