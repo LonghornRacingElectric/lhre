@@ -77,8 +77,9 @@ tip="${rev:-HEAD}"
 if git rev-parse -q --verify origin/main >/dev/null; then
   base="$(git merge-base "$tip" origin/main 2>/dev/null)" || base=origin/main
 else
-  base=HEAD
-  warn_base="No origin/main, so only uncommitted files are checked. Run git fetch origin main."
+  # With no origin/main, every tracked file counts as changed.
+  base="$(git hash-object -t tree /dev/null)"
+  warn_base="No origin/main, so every file counts as changed. Run git fetch origin main."
 fi
 # --no-renames lists a renamed file's old path too, as CI's Changes job does.
 if [ -n "$rev" ]; then
@@ -96,6 +97,8 @@ else
   changed="$( { printf '%s\n' "$diff_out"; git ls-files --others --exclude-standard; } | grep . | sort -u)"
 fi
 
+[ -z "$warn_base" ] || say "WARN  $warn_base"
+
 in_scope() {
   local p
   [ "${#scope[@]}" -eq 0 ] && return 0
@@ -112,17 +115,12 @@ if [ "${#scope[@]}" -gt 0 ]; then
   changed="${kept%$'\n'}"
 fi
 
-# The lint reads files on disk, so they must match the commit being pushed.
-if [ -n "$rev" ] && [ -n "$changed" ]; then
-  dirty=()
-  while IFS= read -r f; do
-    [ -n "$f" ] && dirty+=("$f")
-  done <<<"$changed"
-  if ! git diff --quiet "$rev" -- "${dirty[@]}"; then
-    echo "check.sh: files that you push have uncommitted edits. Commit or stash them, then push again:" >&2
-    git diff --name-only "$rev" -- "${dirty[@]}" | sed 's/^/  /' >&2
-    exit 1
-  fi
+# The checks read files on disk, and some read the whole repo. So the tracked
+# files must match the commit being pushed.
+if [ -n "$rev" ] && ! git diff --quiet "$rev"; then
+  echo "check.sh: tracked files have uncommitted edits, so the check would not test the commit that you push. Commit or stash them, then push again:" >&2
+  git diff --name-only "$rev" | sed 's/^/  /' >&2
+  exit 1
 fi
 
 if { [ "$mode" = hook ] || [ "$mode" = pre-push ]; } && [ -z "$changed" ]; then
@@ -192,7 +190,6 @@ shellcheck_changed() {
 }
 
 say "Checking $(printf '%s\n' "$changed" | grep -c .) changed file(s) against ${base:0:12}${scope[*]+ in ${scope[*]}}."
-[ -z "$warn_base" ] || say "WARN  $warn_base"
 
 changed_py() {
   local f
@@ -255,7 +252,11 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   for p in "${scope[@]+"${scope[@]}"}"; do
     if [ -d "$p" ]; then area_input+=$'\n'"$p/x"; else area_input+=$'\n'"$p"; fi
   done
-  areas="$(printf '%s\n' "$area_input" | "${PY:-python3}" tools/ci/changes.py "${changes_flags[@]}")"
+  if ! areas="$(printf '%s\n' "$area_input" | "${PY:-python3}" tools/ci/changes.py "${changes_flags[@]}" 2>&1)"; then
+    say "FAIL  area map (tools/ci/changes.py): $areas"
+    failed+=("area map")
+    areas=""
+  fi
   on() { printf '%s\n' "$areas" | grep -qx "$1=true"; }
 
   if on bazel && need bazel bazel "Install Bazelisk as 'bazel': https://github.com/bazelbuild/bazelisk"; then
@@ -327,8 +328,9 @@ if [ "$mode" != hook ]; then
   exit 1
 fi
 
-# Exit 2 sends Claude back to fix the failure. After 3 tries, let it stop
-# and say so, so that a check it cannot fix does not loop forever.
+# Exit 2 sends Claude back to fix the failure. The hook blocks 2 failing
+# stops, then lets the third through and says so, so that a check that the
+# agent cannot fix does not loop forever.
 # The count stays at 3 after that, so later stops pass too. Only a pass
 # resets it.
 tries=$(($(cat "$tries_file" 2>/dev/null || echo 0) + 1))
@@ -340,5 +342,9 @@ if [ "$tries" -eq 3 ]; then
   printf '{"systemMessage": "tools/check/check.sh --fast still fails after 3 tries: %s. The hook stops asking until the checks pass. CI will fail too."}\n' "${failed[*]}"
   exit 0
 fi
-say "Fix the failures above, then run tools/check/check.sh --fast. Blocked stop $tries of 2. The hook lets the next failing stop through."
+if [ "$tries" -eq 2 ]; then
+  say "Fix the failures above, then run tools/check/check.sh --fast. This is the last blocked stop. The next failing stop goes through with a warning."
+else
+  say "Fix the failures above, then run tools/check/check.sh --fast. Blocked stop $tries of 2."
+fi
 exit 2
