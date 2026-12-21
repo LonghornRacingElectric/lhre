@@ -273,7 +273,8 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
         autonomy | autonomy/* | simulation | simulation/* | docs | docs/* | mkdocs.yml) ;;
         *)
           [ -d "$p" ] || p="$(dirname "$p")"
-          if [ "$p" = . ]; then targets+=(//...); else targets+=("//$p/..."); fi
+          # A file at the root is in no Bazel package, so it adds no target.
+          if [ "$p" != . ]; then targets+=("//$p/..."); fi
           ;;
       esac
     done

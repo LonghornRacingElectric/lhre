@@ -117,6 +117,11 @@ class CheckTest(unittest.TestCase):
         self.check("--all", "simulation", FAKE_ORIGIN="1")
         self.assertNotIn("bazel test", self.calls_text())
 
+    def test_a_root_file_path_runs_no_bazel_test(self):
+        (self.root / "README.md").write_text("x\n")
+        self.check("--all", "README.md", FAKE_ORIGIN="1")
+        self.assertNotIn("bazel test", self.calls_text())
+
     def test_no_path_tests_every_bazel_target(self):
         self.change(bad=False)
         self.check()
