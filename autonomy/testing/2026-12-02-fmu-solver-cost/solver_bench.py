@@ -94,7 +94,8 @@ def main():
 
     from lhr_sim_fmu.plant import FmuPlant
     from lhr_vehicle import load_vehicle
-    plant = FmuPlant(load_vehicle(), (0., 0., 0.), args.fmu)
+    # This study measured commands held over each step.
+    plant = FmuPlant(load_vehicle(), (0., 0., 0.), args.fmu, input_ramp=False)
     feed = Feed(plant.session, args.variant)
     steps = round(args.seconds / DT)
     names = ('t', 'wall_ms', 'jumped', 'handwheel', 'accel', 'brake', 'x', 'y', 'yaw',

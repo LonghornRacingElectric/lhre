@@ -65,6 +65,7 @@ def fmu_actions(context, world_path, truth_topic, use_ekf, fault_remaps):
             'init_x': x, 'init_y': y, 'init_yaw': yaw, 'update_hz': 1./step_sec,
             'fmu_path': ParameterValue(LaunchConfiguration('fmu_path'), value_type=str),
             'pedal_gain': ParameterValue(LaunchConfiguration('fmu_pedal_gain'), value_type=float),
+            'input_ramp': ParameterValue(LaunchConfiguration('fmu_input_ramp'), value_type=bool),
             'command_timeout_sec': ParameterValue(
                 LaunchConfiguration('fmu_command_timeout_sec'), value_type=float),
             'ebs_heartbeat_timeout_s': ParameterValue(

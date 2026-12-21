@@ -35,6 +35,7 @@ The standard Docker mount resolves the artifact at
 | `external_clock` | false | Subscribe to Gazebo time instead of using the MVS timer |
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
+| `input_ramp` | `true` | Ramp each command over its step; see [Input ramp](#input-ramp) |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 | `publish_sensors` | `false` | Gazebo enables this in EKF mode |
@@ -551,17 +552,14 @@ real time
 The [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md)
 measured where that time goes and what makes it faster:
 
-- `FmuPlant` sends each step's commands as a zero-order hold, as the VCU
-  sends them. The jumps cost about 60% of the model evaluations, and the
-  steering carries most of that cost. A ramp over the whole step removes
-  it, but it delays the commands by 10 ms on average and moves the pose by
-  more than 200 mm on a 30 s slalom. So the plant keeps the zero-order
-  hold.
+- Command jumps cost about 60% of the model evaluations, and the steering
+  carries most of that cost. `FmuPlant` ramps the commands over each step
+  by default, which removes the jumps and makes a step about 2.2 times as
+  cheap. See [Input ramp](#input-ramp) for what it costs in fidelity.
 - A causal steering ramp at the rate limit gives no speed, but it is more
   faithful where the rate limit binds. On a 0.3 rad steering step, the
   zero-order hold ends 119 mm from a 1 ms reference, and the ramp 0.064 mm.
-  The ramp needs a runtime edit that BobLib's exporter does not have, and
-  the rate limit is ASSUMED. That decision is open.
+  The rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
   runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
   is BobLib `29c8c25`, which has the edits (BobLib #89). Run `make fmu` again
@@ -575,6 +573,41 @@ measured where that time goes and what makes it faster:
   faster, but it costs wheel speed and acceleration accuracy, and the team
   closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),
   which proposed it.
+
+### Input ramp
+
+With `input_ramp` (the default), each step starts at the last step's
+handwheel and pedal commands and moves in a straight line to the new ones.
+`FmiSession` sets the start values and passes the change as FMI input
+derivatives. BobLib's exporter applies those derivatives inside each CVODE
+call ([BobLib #125](https://github.com/BobDyn/BobLib/pull/125)). CVODE then
+never sees a jump at the step boundary.
+
+Measured on 2026-12-21 on a cloud x86 machine, one CPU, with
+`realtime_bench.py` from the
+[FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md),
+at BobLib `29c8c25` and tolerance 1e-6. CPU time is per 20 ms step, two
+runs each for the slalom:
+
+| Profile | Held commands | Ramp | Speedup | Pose vs held, worst |
+| --- | --- | --- | --- | --- |
+| 30 s slalom | 34.0, 34.4 ms | 15.8, 15.2 ms | 2.21x | 210 mm |
+| 30 s stops, relaunches and a 0.3 rad steering step | 31.9 ms | 15.6 ms | 2.04x | 400 mm |
+
+- A command takes full effect at the end of its step, so the ramp acts
+  like a command delay of 10 ms on average. The pose difference is that
+  delay, fed through `FmuPlant`'s speed loop. It is not solver error.
+- The wheel speeds differ most on a pull-away from rest. There, the rear
+  wheel speed of the held run swings from -14 to 43 rad/s in 0.3 s, and
+  the ramp's swings less. Compare wheel speeds there only as a trend.
+- The ramp is still about 1.6 times too slow for real time on this
+  machine. On hil the solve was about 4 times slower than here.
+- `fmu_input_ramp:=false` on the Gazebo launch (or `input_ramp:=false` on
+  the node) holds each command over its step, as the VCU sends a torque
+  request. Use it to compare against a run from before the ramp.
+- The session refuses `input_ramp` on an FMU whose CVODE runtime does not
+  apply input derivatives. On such an FMU each command would arrive a whole
+  step late. Rebuild with `make -C simulation fmu`.
 
 ## Tests and limitations
 

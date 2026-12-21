@@ -9,8 +9,9 @@ from types import SimpleNamespace
 
 from lhr_sim_fmu.brakes import FmuBrakes
 from lhr_sim_fmu.plant import (
-    ACCELERATION, ANGULAR_RATE, FmiSession, FmuPlant, IMU_MOUNT, INPUTS,
-    interface_references, load_provenance, OUTPUTS, REFERENCE, SensorState, WHEEL_SPEED)
+    ACCELERATION, ANGULAR_RATE, applies_input_derivatives, CVODE_SOURCE, FmiSession, FmuPlant,
+    IMU_MOUNT, INPUT_RAMP_HOOK, INPUTS, interface_references, load_provenance, OUTPUTS,
+    REFERENCE, SensorState, WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
 from lhr_vehicle.articulation import JOINTS, TRAVEL
@@ -54,6 +55,83 @@ def test_nonfinite_outputs_do_not_commit_a_successful_native_step():
         session.step(.02, (0., 0., 0.))
     assert session.time == 2.
     assert session.slave is None
+
+
+def _recording_session(ramp, status=0):
+    calls = []
+    session = FmiSession.__new__(FmiSession)
+    session.time, session.initialized, session.instantiated = 0., True, True
+    session.directory, session.input_ramp = None, ramp
+    session.inputs = [7, 8, 9]
+    session.outputs, session.sensor_outputs = list(range(6)), list(range(6, 16))
+    session.slave = SimpleNamespace(
+        setReal=lambda refs, values: calls.append(('set', list(refs), list(values))),
+        setRealInputDerivatives=lambda refs, order, values: calls.append(
+            ('der', list(refs), list(order), list(values))),
+        doStep=lambda **_: status, getReal=lambda refs: [0.]*len(refs),
+        terminate=lambda: None, freeInstance=lambda: None)
+    return session, calls
+
+
+def test_input_ramp_starts_each_step_at_the_last_command():
+    session, calls = _recording_session(True)
+    session.step(.02, (.2, .5, 0.))
+    session.step(.02, (.2, 0., .3))
+    # From rest, then from the first step's commands, to each new one over 20 ms.
+    assert calls == [
+        ('set', [7, 8, 9], [0., 0., 0.]),
+        ('der', [7, 8, 9], [1, 1, 1], pytest.approx([10., 25., 0.])),
+        ('set', [7, 8, 9], [.2, .5, 0.]),
+        ('der', [7, 8, 9], [1, 1, 1], pytest.approx([0., -25., 15.])),
+    ]
+    assert session.applied == (.2, 0., .3)
+
+
+def test_without_input_ramp_each_command_holds_over_its_step():
+    session, calls = _recording_session(False)
+    session.step(.02, (.2, .5, 0.))
+    session.step(.02, (.2, 0., .3))
+    assert calls == [('set', [7, 8, 9], [.2, .5, 0.]), ('set', [7, 8, 9], [.2, 0., .3])]
+
+
+def test_a_rejected_ramped_step_keeps_the_last_accepted_command():
+    session, _ = _recording_session(True, status=3)
+    with pytest.raises(RuntimeError, match='rejected step'):
+        session.step(.02, (.2, .5, 0.))
+    assert session.applied == (0., 0., 0.) and session.time == 0.
+
+
+def test_input_ramp_needs_the_runtime_that_applies_input_derivatives(tmp_path):
+    assert not applies_input_derivatives(tmp_path)
+    source = tmp_path/CVODE_SOURCE
+    source.parent.mkdir(parents=True)
+    source.write_text('int cvodeRightHandSideODEFunction(void) { return 0; }\n')
+    assert not applies_input_derivatives(tmp_path)
+    source.write_text(f'  if (cvodeData->{INPUT_RAMP_HOOK})\n')
+    assert applies_input_derivatives(tmp_path)
+
+
+def test_a_session_refuses_input_ramp_on_a_runtime_that_holds_inputs(tmp_path, monkeypatch):
+    """An old FMU would apply a ramped command a whole step late, so it never starts."""
+    import sys
+    import types
+    extracted = tmp_path/'extract'
+    fmpy = types.ModuleType('fmpy')
+    fmpy.read_model_description = lambda _: SimpleNamespace()
+    fmpy.extract = lambda _: (extracted.mkdir(), str(extracted))[1]
+    fmi2 = types.ModuleType('fmpy.fmi2')
+    fmi2.FMU2Slave = lambda **_: pytest.fail('instantiated an FMU that holds its inputs')
+    monkeypatch.setitem(sys.modules, 'fmpy', fmpy)
+    monkeypatch.setitem(sys.modules, 'fmpy.fmi2', fmi2)
+    monkeypatch.setattr('lhr_sim_fmu.plant.interface_references',
+                        lambda _: dict.fromkeys((*INPUTS, *OUTPUTS, *ACCELERATION, *ANGULAR_RATE,
+                                                 *WHEEL_SPEED, *IMU_MOUNT, *REFERENCE), 0))
+    monkeypatch.setattr('lhr_sim_fmu.plant.brake_parameters', lambda _: (1., .5))
+    monkeypatch.setattr('lhr_sim_fmu.plant.visual_references', lambda _: {})
+    with pytest.raises(ValueError, match='holds its inputs over a step'):
+        FmiSession(tmp_path/'OrionFMI.fmu', input_ramp=True)
+    # The extracted copy is removed with the refused session.
+    assert not extracted.exists()
 
 
 def test_fmi_sample_keeps_odometry_and_four_modeled_wheel_rates_distinct():
@@ -532,10 +610,11 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     monkeypatch.setattr('lhr_sim_fmu.plant.dependency_paths',
                         lambda: (tmp_path, tmp_path/'vehicle.yml'))
     monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: {})
-    mounts = []
+    mounts, ramps = [], []
 
-    def session(path, *, imu_mount):
+    def session(path, *, imu_mount, input_ramp):
         mounts.append(imu_mount)
+        ramps.append(input_ramp)
         raise RuntimeError('stop after the mount')
 
     monkeypatch.setattr('lhr_sim_fmu.plant.FmiSession', session)
@@ -543,6 +622,11 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
         FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
     # 0.7747 m forward and 0.35 m up in base_link; the wheel center is 0.2045 m up.
     assert mounts == [pytest.approx((.7747, .35-.2045))]
+    # The plant ramps its commands unless asked not to.
+    assert ramps == [True]
+    with pytest.raises(RuntimeError, match='stop after the mount'):
+        FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu', input_ramp=False)
+    assert ramps == [True, False]
 
 
 @pytest.mark.parametrize('pitch, speed, warned', [

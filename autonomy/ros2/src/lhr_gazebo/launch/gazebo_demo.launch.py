@@ -912,6 +912,10 @@ def generate_launch_description():
         DeclareLaunchArgument('fmu_lockstep', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('fmu_step_sec', default_value='0.02'),
         DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
+        DeclareLaunchArgument(
+            'fmu_input_ramp', default_value='true', choices=['true', 'false'],
+            description=('Ramp each FMU command from the last step to the new one; '
+                         'false holds it over the step')),
         DeclareLaunchArgument('fmu_command_timeout_sec', default_value='0.5'),
         DeclareLaunchArgument(
             'fmu_ebs_heartbeat_timeout_s', default_value='0.25',

@@ -50,6 +50,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                                              wheel_speed_noise_std='1',
                                              imu_startup_bias='false',
                                              fmu_body_motion='false',
+                                             fmu_input_ramp='false',
                                              fmu_stuck_tilt_deg='1',
                                              fmu_stuck_tilt_speed_mps='0.2',
                                              fmu_stuck_tilt_hold_s='3')
@@ -88,6 +89,8 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     assert plant['fmu_path'] == ('/tmp/a.fmu' if override else '')
     # The rig rides the body unless asked not to (#460), as the node's own bool.
     assert plant['body_motion'] is (not override)
+    # Commands ramp over each step unless asked not to, as the node's own bool.
+    assert plant['input_ramp'] is (not override)
     # The stuck-tilt watch's limits, whole numbers too, as the node's doubles.
     watch = ('stuck_tilt_deg', 'stuck_tilt_speed_mps', 'stuck_tilt_hold_s')
     assert tuple(plant[name] for name in watch) == ((1., .2, 3.) if override else (.25, .1, 2.))
@@ -108,7 +111,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
         for name in ('pedal_gain', 'command_timeout_sec', 'fmu_path', 'external_clock',
                      'ebs_heartbeat_timeout_s', 'publish_sensors', 'wheel_scale_error',
                      'imu_noise', 'imu_seed', 'gyro_bias', 'wheel_speed_noise_std',
-                     'imu_startup_bias', 'body_motion', 'stuck_tilt_deg',
+                     'imu_startup_bias', 'body_motion', 'input_ramp', 'stuck_tilt_deg',
                      'stuck_tilt_speed_mps', 'stuck_tilt_hold_s'):
             assert node.get_parameter(name).value == plant[name]
         assert node._body_motion is plant['body_motion']

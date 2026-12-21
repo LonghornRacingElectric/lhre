@@ -161,7 +161,8 @@ def main():
 
     from lhr_sim_fmu.plant import FmuPlant
     from lhr_vehicle import load_vehicle
-    plant = FmuPlant(load_vehicle(), (0., 0., 0.), args.fmu)
+    # Feed replaces the step, so the ramp setting only matters for the FMU check.
+    plant = FmuPlant(load_vehicle(), (0., 0., 0.), args.fmu, input_ramp=False)
     feed = Feed(plant, args.feed)
     if overrides:
         slave = plant.session.slave
