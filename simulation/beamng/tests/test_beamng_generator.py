@@ -10,7 +10,7 @@ import pytest
 from beamng.drive import abuse
 from beamng.generator import __main__ as cli
 from beamng.generator import build as b
-from beamng.generator import aero, jbeam_doc, tire
+from beamng.generator import aero, crash, jbeam_doc, tire
 from beamng.generator import model as car_model
 from beamng.generator.model import CORNERS, GRAVITY, corner_point, mirror, to_beamng
 from beamng.paths import VEHICLE
@@ -1024,7 +1024,11 @@ def test_shell_boxes_cover_the_bodywork(model):
     assert len(names) == 8 * len(boxes)
     for n in names:
         node = model.nodes[n]
-        assert node.mass == b.SHELL_NODE_WEIGHT and node.collision is False
+        box = boxes[n[len(b.SHELL_PREFIX):].rpartition("_")[0]]
+        # Only the leading corners of the nose and the wings touch walls and the ground in a crash.
+        assert node.mass == b.SHELL_NODE_WEIGHT
+        assert node.collision is crash.shell_collides(n[len(b.SHELL_PREFIX):].rpartition("_")[0], node.pos,
+                                                      np.array(box["max"], float))
     # The nose reaches past the front of the frame, and the rear wing past its back.
     frame_x = [model.nodes[n].pos[0] for n in model.derived["frame_nodes"]]
     assert boxes["nose"]["max"][0] > max(frame_x) + 0.2

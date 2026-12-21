@@ -53,7 +53,9 @@ def test_air_part_has_air_and_changes_only_the_air_keys(jbeam):
     assert [r[-1]["brakeSpring"] for r in r10[1:]] == [100.0] * 4
     # The rear rows also set the rear sliding friction (see test_beamng_generator.py).
     assert [r[0] for r in rows[1:] if "slidingFrictionCoef" in r[-1]] == ["RL", "RR"]
-    plain = [{k: v for k, v in r[-1].items() if k != "slidingFrictionCoef"} for r in rows[1:]]
+    # Each wheel also names its corner's spring beam as its axle beam, for the crash behaviour.
+    assert [r[-1]["axleBeams"] for r in rows[1:]] == [[f"spring_{r[0].lower()}"] for r in rows[1:]]
+    plain = [{k: v for k, v in r[-1].items() if k not in ("slidingFrictionCoef", "axleBeams")} for r in rows[1:]]
     assert [r[:-1] + [{**o, "brakeSpring": 0}] for r, o in zip(rows[1:], plain, strict=True)] == \
         [r[:-1] + [{**r[-1], "brakeSpring": 0}] for r in r10[1:]]
 

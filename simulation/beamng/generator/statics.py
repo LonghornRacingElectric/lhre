@@ -4,8 +4,9 @@ import numpy as np
 
 # Beam kinds that carry load in the linear statics. Dampers and bump stops do not. A torsion bar with a spring
 # enters through the bars argument of solve.
-LOAD_PATH = ("tube", "joint", "tab", "section", "mount", "core", "link", "upright", "hydro", "spring", "shell")
-CHASSIS_PATH = ("tube", "joint", "tab", "section", "mount", "core", "shell")
+LOAD_PATH = ("tube", "joint", "tab", "section", "mount", "core", "link", "upright", "hydro", "spring", "shell", "ia_face",
+             "ia_crush")
+CHASSIS_PATH = ("tube", "joint", "tab", "section", "mount", "core", "shell", "ia_face", "ia_crush")
 
 
 def _assemble(nodes, beams, names, kinds):

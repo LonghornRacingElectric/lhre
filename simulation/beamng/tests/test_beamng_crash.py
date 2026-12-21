@@ -1,4 +1,5 @@
 import json
+import math
 
 import numpy as np
 import pytest
@@ -6,8 +7,167 @@ import pytest
 from beamng import paths
 from beamng.drive import abuse, backend as be, cli, crash as check, maneuvers
 from beamng.generator import build as b
+from beamng.generator import crash, jbeam_doc
 
+JBEAM = f"vehicles/{paths.VEHICLE}/{paths.VEHICLE}.jbeam"
 G = 9.80665
+
+
+@pytest.fixture(scope="module")
+def model():
+    return b.build(with_meshes=False)
+
+
+@pytest.fixture(scope="module")
+def frame_model():
+    return b.build(with_meshes=False, chassis="frame")
+
+
+def _part(model):
+    return json.loads(model.files[JBEAM])[paths.VEHICLE]
+
+
+def _rows(section):
+    header, out, mods = section[0], [], {}
+    for row in section[1:]:
+        if isinstance(row, dict):
+            mods.update(row)
+            continue
+        opts = dict(mods)
+        if len(row) > len(header) and isinstance(row[len(header)], dict):
+            opts.update(row[len(header)])
+        out.append((row[:len(header)], opts))
+    return out
+
+
+# Generator
+
+
+def test_every_threshold_stays_well_above_the_normal_driving_peak():
+    # The peaks come from the crash logs of the 22 abuse runs. A beam that yields or breaks in normal driving would
+    # change the car.
+    peaks = {k: v["force_n"] for k, v in crash.normal_peaks()["peaks_n"].items()}
+    assert crash.LINK_STRENGTH["front"] >= crash.NORMAL_MARGIN * peaks["link_front"]
+    assert crash.LINK_STRENGTH["rear"] >= crash.NORMAL_MARGIN * peaks["link_rear"]
+    assert crash.FRAME_YIELD >= crash.NORMAL_MARGIN * peaks["frame"]
+    assert crash.SHELL_STRENGTH >= crash.NORMAL_MARGIN * peaks["shell_mount"]
+    bars = crash.normal_peaks()["peaks_torsion"]
+    assert crash.ARB_BREAK_RAD >= crash.NORMAL_MARGIN * bars["arb"]["angle_rad"]
+    assert crash.KINGPIN_BAR_STRENGTH >= crash.NORMAL_MARGIN * bars["kingpin"]["torque_nm"]
+
+
+def test_each_corner_breaks_off_as_one_group(model):
+    for c in ("fl", "fr", "rl", "rr"):
+        group = crash.CORNER_GROUP.format(c)
+        members = [x for x in model.beams if x.crash.get("breakGroup") == group]
+        kinds = {x.kind for x in members}
+        assert {"link", "spring", "damper", "bumpstop"} <= kinds
+        assert ("hydro" in kinds and "steerstop" in kinds) == c.startswith("f")
+        # Only the links break by force. The others go with them.
+        for x in members:
+            assert x.a.endswith(c) and x.b.endswith(c)
+            assert ("beamStrength" in x.crash) == (x.kind == "link")
+        axle = "front" if c.startswith("f") else "rear"
+        assert {x.crash["beamStrength"] for x in members if x.kind == "link"} == {crash.LINK_STRENGTH[axle]}
+    # Every wishbone leg, pivot link and toe link of a corner is in it.
+    assert all(x.crash.get("breakGroup") for x in model.beams if x.kind == "link")
+
+
+def test_the_frame_yields_and_the_rest_of_the_structure_holds(model):
+    frame = set(model.derived["frame_nodes"])
+    for x in model.beams:
+        on_frame = x.a in frame or x.b in frame
+        if x.kind in ("tube", "joint") or (x.kind == "mount" and on_frame):
+            assert x.crash == {"beamDeform": crash.FRAME_YIELD}
+        elif x.kind in ("core", "tab", "section", "upright", "cockpit"):
+            assert x.crash == {}, (x.a, x.b, x.kind)
+
+
+def test_shell_boxes_come_off_whole_and_touch_only_at_their_leading_corners(model):
+    for name, box in b.shell_boxes().items():
+        corners = b.shell_nodes(model.nodes, name)
+        mounts = [x for x in model.beams if x.kind == "shell" and (x.a in corners) != (x.b in corners)]
+        assert {x.crash.get("breakGroup") for x in mounts} == {crash.SHELL_GROUP.format(name)}
+        assert {x.crash.get("beamStrength") for x in mounts} == {crash.SHELL_STRENGTH}
+        inner = [x for x in model.beams if x.a in corners and x.b in corners]
+        assert all(x.crash == {} for x in inner)
+        hi = np.array(box["max"], float)
+        touching = [n for n in corners if model.nodes[n].collision]
+        if name not in crash.SHELL_COLLIDING:
+            assert touching == []
+            continue
+        assert touching
+        for n in touching:
+            p = model.nodes[n].pos
+            assert p[0] >= hi[0] or "max_x" not in crash.SHELL_COLLIDING[name]
+            assert p[2] >= hi[2] or "max_z" not in crash.SHELL_COLLIDING[name]
+        # Corners that can touch the ground in normal driving stay out of collisions.
+        assert min(model.nodes[n].pos[2] for n in touching) > 0.15
+
+
+def test_ia_sits_ahead_of_the_bulkhead_and_crushes_at_the_set_force(model):
+    ia = sorted(n for n in model.nodes if crash.is_ia(n))
+    assert len(ia) == 4
+    frame_front = max(model.nodes[n].pos[0] for n in model.derived["frame_nodes"])
+    for n in ia:
+        node = model.nodes[n]
+        assert node.pos[0] == pytest.approx(frame_front + crash.IA_LENGTH)
+        assert node.mass == crash.IA_NODE_WEIGHT and node.collision is True
+    crush = [x for x in model.beams if x.kind == "ia_crush"]
+    assert len(crush) == 4 * crash.IA_ANCHORS
+    total = 0.0
+    for x in crush:
+        d = model.nodes[x.b].pos - model.nodes[x.a].pos
+        total += x.crash["beamDeform"] * abs(d[0]) / np.linalg.norm(d)
+        assert x.b in model.derived["carrier_nodes"]
+    assert total == pytest.approx(crash.IA_CRUSH, rel=1e-9)
+    assert all(x.crash == {} for x in model.beams if x.kind == "ia_face")
+    # The IA nodes ring at IA_OMEGA on their own beams, below the model's cap.
+    for n in ia:
+        load = sum(x.spring for x in model.beams if n in (x.a, x.b))
+        assert math.sqrt(load / model.nodes[n].mass) == pytest.approx(crash.IA_OMEGA, rel=1e-9)
+    omega, _ = b.structure_frequency(model.nodes, model.beams)
+    assert omega <= b.OMEGA_STRUCT * (1 + 1e-9)
+
+
+def test_ia_crush_force_meets_the_fsae_test_on_paper():
+    # 300 kg at 7.0 m/s: at most 20 g mean, at least 7350 J inside the block's length.
+    mass, speed = 300.0, 7.0
+    assert crash.IA_CRUSH / (mass * G) <= 20.0
+    assert crash.IA_CRUSH * crash.IA_LENGTH >= 0.5 * mass * speed ** 2
+
+
+def test_jbeam_writes_the_crash_options(model):
+    part = _part(model)
+    beams = _rows(part["beams"])
+    links = [o for _, o in beams if o.get("breakGroup", "").startswith("lhr_orion_corner_")]
+    assert links and all(o["beamDeform"] == "FLT_MAX" for o in links)
+    assert any(o.get("beamStrength") == crash.LINK_STRENGTH["front"] for o in links)
+    assert any(o.get("beamDeform") == crash.FRAME_YIELD for _, o in beams)
+    tie_rods = [o for _, o in _rows(part["hydros"])]
+    assert {o["breakGroup"] for o in tie_rods} == {"lhr_orion_corner_fl", "lhr_orion_corner_fr"}
+    bars = {o["name"]: o for _, o in _rows(part["torsionbars"])}
+    assert bars["arb_front"]["strength"] == pytest.approx(
+        model.derived["suspension"]["front"]["arb_spring"] * crash.ARB_BREAK_RAD, rel=1e-6)
+    kingpin = [o for n, o in bars.items() if n.startswith("kingpin_")]
+    assert len(kingpin) == 16
+    assert all(o["strength"] == crash.KINGPIN_BAR_STRENGTH and o["breakGroup"].startswith("lhr_orion_corner_")
+               for o in kingpin)
+
+
+def test_frame_variant_has_no_crash_behaviour(frame_model):
+    assert not any(crash.is_ia(n) for n in frame_model.nodes)
+    assert all(x.crash == {} for x in frame_model.beams)
+    bars = _rows(_part(frame_model)["torsionbars"])
+    assert all(o["strength"] == "FLT_MAX" for _, o in bars)
+
+
+def test_crash_beams_stay_inside_the_node_budget(model):
+    load = b.node_spring_load(model.nodes, [x for x in model.beams if x.kind != "steerstop"])
+    for name, extra in b.torsion_loads(model.nodes, model.derived["kingpin_dampers"]).items():
+        load[name] += extra
+    for n in (n for n in model.nodes if crash.is_ia(n)):
+        assert load[n] <= model.nodes[n].mass * b.OMEGA_MAX ** 2
 
 
 # Crash runs
@@ -193,3 +353,25 @@ def test_displacements_follow_the_chassis_and_find_parts_that_came_off():
 def test_a_run_with_an_instability_explodes():
     res = check.evaluate({}, {"id": "crash-x", "status": {}, "instability_events": 1}, None)
     assert res["explodes"] is True
+
+
+def test_a_corner_that_breaks_off_takes_its_torsion_bars_and_its_wheel_with_it(model):
+    # The game breaks the beams of a group but not its torsion bars, and a kingpin bar between the chassis and a free
+    # corner diverged in the side hit. A broken axle beam frees the wheel from the powertrain and the brakes.
+    part = _part(model)
+    assert [jbeam_doc.CRASH_CONTROLLER, {"name": jbeam_doc.CRASH_NAME}] in part["controller"]
+    groups = part[jbeam_doc.CRASH_NAME]["barGroups"]
+    bars = {o["name"] for _, o in _rows(part["torsionbars"])}
+    assert set(groups) == bars
+    assert groups["arb_front"] == ["lhr_orion_corner_fl", "lhr_orion_corner_fr"]
+    for name, g in groups.items():
+        if name.startswith("kingpin_"):
+            assert g == [crash.CORNER_GROUP.format(name[-2:])]
+    tires = json.loads(model.files[JBEAM])[jbeam_doc.TIRE_PART]["pressureWheels"]
+    springs = {x.options.get("name"): x.crash.get("breakGroup") for x in model.beams if x.kind == "spring"}
+    for row in (r for r in tires[1:] if isinstance(r, list)):
+        (axle_beam,) = row[-1]["axleBeams"]
+        assert springs[axle_beam] == crash.CORNER_GROUP.format(row[0].lower())
+    lua = (paths.BEAMNG / "lua" / "vehicle" / "controller" / "lhr_orion" / "crash.lua").read_text(encoding="utf-8")
+    for key in ("M.beamBroken = beamBroken", "setTorsionbarSpringDamp(cid, 0, 0)", "jbeamData.barGroups", "M.reset"):
+        assert key in lua, key
