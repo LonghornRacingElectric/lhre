@@ -14,7 +14,7 @@ which also runs in [`tools/check/check.sh`](../check/README.md). It finds
 `flaky = True` or `enable_tests = False` in a BUILD file, `DISABLED_` /
 `GTEST_SKIP` in C++, or `mark.skip` / `mark.xfail` / `unittest.skip` /
 `expectedFailure` in Python, also as a bare `@skip`. `skipif(True, ...)`,
-`skipIf(True, ...)` and `__unittest_skip__` are caught too. `skipif`,
+`skipIf(True, ...)` and `__unittest_skip__` are caught too, and so are `skipif(1, ...)`, `skipUnless(False, ...)` and an aliased `@m.skip` or `@m.xfail`. `skipif`,
 `skipIf` and `skipUnless` on a real platform condition are fine. Runtime skips
 (`pytest.skip()`, `self.skipTest()`) and `tags = ["manual"]` aren't
 caught, since both have real uses (a missing optional dependency, Docker

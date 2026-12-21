@@ -29,8 +29,9 @@ repo root means the whole repo. A PATH outside the repo exits 2.
 `--hook` is for the Claude Code Stop hook. `--pre-push` is for the
 [git pre-push hook](../githooks/README.md), which runs for every agent.
 With `--rev <commit>`, `--pre-push` checks the files of that commit
-instead of the working tree. It fails if a file that you push has
-uncommitted edits, because lint reads the file on disk.
+instead of the working tree. It fails if any tracked file has uncommitted
+edits, because the checks read files on disk and some read the whole
+repo.
 
 It prints `PASS`, `FAIL` or `SKIP` for each check, then the list of
 failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
@@ -54,8 +55,8 @@ run every area.
 The changed files are the ones that differ from the commit where your
 branch left `origin/main`, plus new files. A shallow clone may not have that
 commit. Then `check.sh` compares with `origin/main` itself, which can list
-more files, never fewer. With no `origin/main`, it checks only uncommitted
-files and prints `WARN`.
+more files, never fewer. With no `origin/main`, every tracked file counts
+as changed, and it prints `WARN`.
 
 `check.sh` does not run the Windows Bazel leg, the sanitizers or coverage.
 
@@ -99,7 +100,7 @@ The same file has these rules for Claude Code:
 
 - `ask` for `git reset --hard` and `git clean`. Both delete work that git
   cannot bring back.
-- `deny` for a `git push` that names `main` as a branch, forced or not.
+- `deny` for a `git push` that names `main` as a branch (`main`, `:main`, `+main` or `refs/heads/main`, also after `git -C`), forced or not.
   Branch protection already refuses a direct push to `main`, so this
   takes nothing away. A branch name that only contains `main`, such as
   `arjun/remaining-fixes`, does not match.

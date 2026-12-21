@@ -16,7 +16,9 @@ scan '(^|[^[:alnum:]_])(DISABLED_|GTEST_SKIP)' -- '*.cc' '*.cpp' '*.cxx' '*.h' '
 # skipif stays allowed: a platform guard is not a switched-off test.
 scan '(^|[^[:alnum:]_])(mark\.(skip|xfail)|unittest\.(skip|expectedFailure))([^[:alnum:]_]|$)|^[[:space:]]*@(skip|expectedFailure)([^[:alnum:]_]|$)' -- '*.py'
 # A guard that is always true is a skip too, and so is the flag that unittest reads.
-scan '[Ss]kip[Ii]f\([[:space:]]*True[[:space:]]*[,)]|__unittest_skip__' -- '*.py'
+scan '[Ss]kip[Ii]f\([[:space:]]*(condition[[:space:]]*=[[:space:]]*)?("?True"?|1)[[:space:]]*[,)]|skipUnless\([[:space:]]*(False|0)[[:space:]]*[,)]|__unittest_skip__' -- '*.py'
+# A decorator that ends in .skip or .xfail, such as an aliased pytest.mark.
+scan '^[[:space:]]*@[[:alnum:]_.]*\.(skip|xfail)([^[:alnum:]_]|$)' -- '*.py'
 if [ "$found" -eq 1 ]; then
   echo "::error::A test is switched off (flaky, enable_tests = False, DISABLED_, GTEST_SKIP, or a pytest/unittest skip). Fix or delete it." >&2
   exit 1
