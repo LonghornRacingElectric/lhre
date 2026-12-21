@@ -7,7 +7,8 @@ telemetry code does not show. [README.md](README.md) has the targets.
 
 - Run `tools/check/check.sh apps/telemetry` from the repo root. It runs the
   repo lint and `bazel test //apps/telemetry/...`. Those tests need no
-  services ([tools/check](../../tools/check/README.md)).
+  services. A folder also brings in the viewer and stack areas, which print
+  `SKIP` ([tools/check](../../tools/check/README.md)).
 - The Docker Compose tests are manual. The `Telemetry`, `Telemetry stack
   tests` and `Telemetry stack tests (routing and recovery)` CI jobs run
   them. To run them yourself, follow the Tests section of
@@ -20,8 +21,9 @@ telemetry code does not show. [README.md](README.md) has the targets.
 ## Rules
 
 - Do not read, print or commit the repo-root `.env`. It holds the
-  credentials of the local stack. Pass a value to a test with
-  `--test_env`, as the README shows.
+  credentials of the local stack. To run the integration tests, `source`
+  it in the shell and pass each value with `--test_env`, as the README
+  shows. Do not copy a value from it into a file, a log or a message.
 - A telemetry field starts in the CAN spec (`lib/spec/`). Follow the root
   rules for the spec and `wire.lock`. Do not hand-edit generated code.
 - `.github/CODEOWNERS` gives the LAPDOG and Trackside Live viewer paths
