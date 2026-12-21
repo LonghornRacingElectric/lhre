@@ -28,6 +28,7 @@ class PrePushTest(unittest.TestCase):
             'case "$1" in\n'
             '  rev-parse) if [ "$2" = --show-toplevel ]; then echo "$FAKE_ROOT"; else echo "$FAKE_HEAD"; fi ;;\n'
             '  merge-base) exit "${FAKE_ANCESTOR:-0}" ;;\n'
+            '  config) [ "${FAKE_NOHOOKS:-0}" = 1 ] && echo true ;;\n'
             "  *) exit 99 ;;\n"
             "esac\n"
         )
@@ -36,7 +37,7 @@ class PrePushTest(unittest.TestCase):
         self.bash = bash
         self.path = str(bin_dir)
 
-    def push(self, *refs, ancestor=0, check=0, head=NEW):
+    def push(self, *refs, ancestor=0, check=0, head=NEW, nohooks=0):
         lines = "".join(f"{local} {lsha} {remote} {rsha}\n" for local, lsha, remote, rsha in refs)
         env = {
             "PATH": self.path,
@@ -44,6 +45,7 @@ class PrePushTest(unittest.TestCase):
             "FAKE_ANCESTOR": str(ancestor),
             "FAKE_CHECK": str(check),
             "FAKE_HEAD": head,
+            "FAKE_NOHOOKS": str(nohooks),
         }
         return subprocess.run(
             [self.bash, str(HOOK), "scratch", "url"],
@@ -91,6 +93,10 @@ class PrePushTest(unittest.TestCase):
         result = self.push(("(delete)", ZERO, "refs/heads/main", OLD))
         self.assertEqual(result.returncode, 1)
         self.assertIn("delete main on scratch", result.stderr)
+
+    def test_no_hooks_opts_out(self):
+        result = self.push(("refs/heads/x", NEW, "refs/heads/main", OLD), ancestor=1, nohooks=1)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
 
     def test_new_main_on_an_empty_remote_passes(self):
         result = self.push(("refs/heads/main", NEW, "refs/heads/main", ZERO), ancestor=1)
