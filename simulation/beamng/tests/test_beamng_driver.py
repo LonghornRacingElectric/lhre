@@ -31,8 +31,26 @@ def spec():
 
 
 @pytest.fixture(scope="module")
-def limits(spec):
-    return {**driver.ARM_LIMITS, **spec["pose"]["gauntlet"]}
+def limits():
+    return driver.ARM_LIMITS
+
+
+@pytest.fixture(scope="module")
+def solved(spec, limits):
+    # The solver's choice at every table angle, and the pose that it gives, for both arms.
+    col, body = spec["steering_column"], spec["pose"]["body"]
+    thetas = [float(t) for t in np.arange(-61, 62) * driver.TABLE_STEP_DEG]
+    out = {}
+    for side in ("l", "r"):
+        arm = driver_pose.Arm(spec["pose"]["arms"][side], col)
+        sol = driver_pose.arm_solution(spec["pose"]["arms"][side], col, body, thetas, limits)
+        out[side] = {t: (sol[t], arm.pose(t, *sol[t], limits)) for t in thetas}
+    return out
+
+
+@pytest.fixture(scope="module")
+def tables():
+    return driver.arm_tables(LOCK)
 
 
 @pytest.fixture(scope="module")
@@ -73,13 +91,21 @@ def test_driver_camera_is_at_the_eye_of_the_driver_model(spec):
     assert np.allclose(b.CAMERA_POSITION, spec["pose"]["eye_m"])
 
 
-def test_rest_pose_is_the_modelled_pose(spec, limits):
+def test_the_fist_stays_on_its_grip_bar(spec):
+    col = spec["steering_column"]
+    c = np.array(col["point_m"])
     for side in ("l", "r"):
-        p = driver_pose.arm_pose(spec["pose"]["arms"][side], spec["steering_column"], 0.0, 0.0, limits)
-        assert np.allclose(p.upper, np.eye(3), atol=1e-9) and np.allclose(p.fore, np.eye(3), atol=1e-9)
-        assert np.allclose(p.upper_move, 0, atol=1e-9) and np.allclose(p.fore_move, 0, atol=1e-9)
-        assert p.gap == 0 and p.bend_deg < 1e-6 and p.protract == 0
-        assert p.depth == pytest.approx(limits["open_m"] - limits["sleeve_end_m"])
+        arm = driver_pose.Arm(spec["pose"]["arms"][side], col)
+        for theta, turn, roll in ((0.0, 0.0, 0.0), (37.0, 20.0, -60.0), (-120.0, -20.0, 60.0)):
+            m, t = arm.hand_motion(theta, turn, roll)
+            q = driver_pose.wheel_rotation(col, theta)
+            # The middle of the fist's hole is on the middle of the bar, which turns with the wheel.
+            assert np.allclose(c + m @ (arm.fist - c) + t, c + q @ (arm.bar - c), atol=1e-12)
+            assert np.allclose(m @ m.T, np.eye(3), atol=1e-12)
+        # The grip is the outer bar of the wheel's C, not the middle of the C: wide of the column, near 9 and 3.
+        lateral = (arm.bar - c) @ np.cross(arm.axis, arm.up)
+        assert abs(lateral) == pytest.approx(0.1069, abs=1e-3) and abs((arm.bar - c) @ arm.up) < 0.01
+        assert (lateral > 0) == (side == "l")
 
 
 def test_a_positive_angle_turns_the_wheel_left(spec):
@@ -90,86 +116,166 @@ def test_a_positive_angle_turns_the_wheel_left(spec):
     assert (c + q @ (np.array(arm["wrist"]) - c))[2] < arm["wrist"][2] - 0.03
 
 
-@pytest.mark.parametrize("theta", [-120.0, -90.0, -60.0, -30.0, -10.0, 10.0, 30.0, 60.0, 90.0, 120.0])
-def test_arm_joints_stay_closed_and_the_sleeve_stays_in_the_gauntlet(spec, limits, theta):
+@pytest.mark.parametrize("theta", [-120.0, -61.0, 0.0, 33.0, 90.0, 120.0])
+@pytest.mark.parametrize("elbow", [-90.0, 0.0, 45.0])
+def test_two_bone_ik_keeps_the_bones_and_closes_the_joints(spec, limits, theta, elbow):
     for side in ("l", "r"):
-        arm = spec["pose"]["arms"][side]
-        s0, e0, w0, l1, l2, _ = driver_pose.arm_rest(arm)
-        swing = driver_pose.arm_swings(arm, spec["steering_column"], spec["pose"]["body"], [0.0, theta], limits)[theta]
-        p = driver_pose.arm_pose(arm, spec["steering_column"], theta, swing, limits)
-        # The upper arm's elbow end meets the forearm's elbow.
-        assert np.linalg.norm(p.shoulder + p.upper @ (e0 - s0) - p.elbow) < 1e-9
-        assert np.allclose(p.elbow, e0 + p.fore_move)
-        # The forearm aims at the centre of the gauntlet's open end, which turns with the hand.
-        f = p.fore @ ((w0 - e0) / l2)
-        q = driver_pose.wheel_rotation(spec["steering_column"], theta)
-        c = np.array(spec["steering_column"]["point_m"])
-        opening = c + q @ (w0 - limits["open_m"] * (w0 - e0) / l2 - c)
-        assert np.linalg.norm(np.cross(opening - p.elbow, f)) < 1e-9
-        assert limits["min_depth_m"] - 1e-9 <= p.depth <= limits["open_m"] - limits["sleeve_end_m"] + 1e-9
+        a = driver_pose.Arm(spec["pose"]["arms"][side], spec["steering_column"])
+        p = a.pose(theta, elbow, 10.0, -30.0, limits)
+        f = driver_pose.unit(p.wrist - p.elbow)
+        assert np.linalg.norm(p.elbow - p.shoulder) == pytest.approx(a.l1, abs=1e-9)
+        assert np.linalg.norm(p.wrist - p.elbow) == pytest.approx(a.l2 + p.miss, abs=1e-6) and p.miss >= 0
+        # Each piece carries its joint centres to the same points as its neighbours. Out of reach, the miss is the gap.
+        assert np.allclose(a.s0 + p.upper_move + p.upper @ (a.e0 - a.s0), p.elbow, atol=1e-9)
+        assert np.allclose(a.e0 + p.fore_move, p.elbow, atol=1e-12)
+        assert np.allclose(p.elbow + p.fore @ (a.w0 - a.e0) + p.miss * f, p.wrist, atol=1e-6)
+        assert np.allclose(a.c + p.hand @ (a.w0 - a.c) + p.hand_move, p.wrist, atol=1e-12)
         assert 0 <= p.protract <= limits["protract_m"] + 1e-12
+        # elbow_deg turns the elbow about the shoulder-wrist line, from the pole of the modelled pose.
+        d = driver_pose.unit(p.wrist - p.shoulder)
+        span = min(np.linalg.norm(p.wrist - p.shoulder), a.l1 + a.l2)
+        assert (p.elbow - p.shoulder) @ d == pytest.approx((a.l1 ** 2 - a.l2 ** 2 + span ** 2) / (2 * span), abs=1e-6)
 
 
-def test_the_wrist_reaches_the_hand_until_the_wheel_is_far_round(spec, limits):
-    # The residual of the README: the hand that goes over the top runs out of reach past about 70 deg.
-    arm = spec["pose"]["arms"]["l"]
-    thetas = [float(t) for t in range(-120, 121, 2)]
-    swings = driver_pose.arm_swings(arm, spec["steering_column"], spec["pose"]["body"], thetas, limits)
-    gaps = {t: driver_pose.arm_pose(arm, spec["steering_column"], t, swings[t], limits).gap for t in thetas}
-    assert max(g for t, g in gaps.items() if abs(t) <= 70) == 0
-    assert 0.02 < gaps[-90.0] < 0.04 and gaps[-120.0] < 0.08
+def test_out_of_reach_wrist_reports_the_miss(spec, limits):
+    a = driver_pose.Arm(spec["pose"]["arms"]["l"], spec["steering_column"])
+    far = {**limits, "protract_m": 0.0}
+    # Move the grip 0.5 m farther from the shoulder.
+    a.bar = a.bar + 0.5 * driver_pose.unit(a.bar - a.s0)
+    p = a.pose(0.0, 0.0, 0.0, 0.0, far)
+    span = np.linalg.norm(p.wrist - p.shoulder)
+    assert p.miss == pytest.approx(span - (a.l1 + a.l2), abs=1e-6) and p.miss > 0.1
+    # The arm points straight at the wrist and keeps its bone lengths. The cost charges the miss.
+    assert np.linalg.norm(p.elbow - p.shoulder) == pytest.approx(a.l1, abs=1e-9)
+    assert np.linalg.norm(np.cross(p.elbow - p.shoulder, p.wrist - p.shoulder)) < 1e-3
 
 
-def test_the_two_arms_mirror(spec, limits):
+def test_forearm_takes_the_pronation_and_the_wrist_the_rest(spec, limits):
+    a = driver_pose.Arm(spec["pose"]["arms"]["r"], spec["steering_column"])
+    for roll in (-60.0, 0.0, 60.0):
+        p = a.pose(45.0, 0.0, 0.0, roll, limits)
+        f = driver_pose.unit(p.wrist - p.elbow)
+        # The forearm points at the wrist whatever its twist.
+        assert np.allclose(p.fore @ a.f0, f, atol=1e-12)
+        # The twist that the forearm keeps is the hand's turn about the forearm, clamped to twist_deg.
+        kept = p.twist_deg - p.twist_left_deg
+        assert abs(kept) <= limits["twist_deg"] + 1e-9
+        assert p.twist_left_deg == 0 or abs(kept) == pytest.approx(limits["twist_deg"])
+        # What is left between the forearm and the hand is a swing only: flexion and deviation, no turn about f.
+        fh = (p.hand @ a.hand0).T @ f
+        assert p.swing_deg == pytest.approx(math.degrees(math.acos(fh[0])))
+        assert math.tan(math.radians(p.flex_deg)) * fh[0] == pytest.approx(fh[2], abs=1e-9)
+        assert math.tan(math.radians(p.dev_deg)) * fh[0] == pytest.approx(fh[1], abs=1e-9)
+    tight = {**limits, "twist_deg": 5.0}
+    p = a.pose(45.0, 0.0, 0.0, 60.0, tight)
+    assert abs(p.twist_deg) > 5.0 and abs(p.twist_deg - p.twist_left_deg) == pytest.approx(5.0)
+
+
+def test_wrist_excess_is_zero_inside_the_ellipse(limits):
+    def pose(flex, dev):
+        return driver_pose.ArmPose(*([None] * 9), flex, dev, 0.0, 0.0, 0.0, 0.0, 0.0)
+    assert driver_pose.wrist_excess(pose(0.9 * limits["flex_deg"], 0.0), limits) == 0
+    assert driver_pose.wrist_excess(pose(0.0, -limits["dev_deg"]), limits) == pytest.approx(0, abs=1e-12)
+    assert driver_pose.wrist_excess(pose(2 * limits["flex_deg"], 0.0), limits) == pytest.approx(1.0)
+
+
+def test_body_depth_reads_the_capsules_and_the_boxes(spec):
+    body = spec["pose"]["body"]
+    cap = body["capsules"][0]
+    a, b = np.array(cap["a"]), np.array(cap["b"])
+    mid = (a + b) / 2
+    assert driver_pose.capsule_depth([mid], 0.01, [cap]) == pytest.approx(cap["r"] + 0.01)
+    side = np.cross(b - a, [0.0, 0.0, 1.0])
+    far = mid + driver_pose.unit(side) * (cap["r"] + 0.05)
+    assert driver_pose.capsule_depth([far], 0.01, [cap]) == 0
+    box = body["boxes"][0]
+    c, h = np.array(box["centre"]), np.array(box["half"])
+    assert driver_pose.box_depth([c], 0.0, [box]) == pytest.approx(min(h))
+    assert driver_pose.box_depth([c + [0.0, 0.0, h[2] + 0.004]], 0.01, [box]) == pytest.approx(0.006)
+
+
+def test_hands_stay_on_the_wheel_and_the_arm_stays_whole(solved, limits):
+    for side in ("l", "r"):
+        for theta, (_, p) in solved[side].items():
+            assert p.miss < 1e-9, (side, theta)
+            assert p.twist_left_deg == 0, (side, theta)
+            assert p.protract <= limits["protract_m"] + 1e-12
+
+
+def test_wrist_and_body_stay_in_limits_over_the_compliant_range(solved, spec, limits):
+    # The README's residual table: compliant within 40 deg, the upper hand to lock, and the lower hand's limit.
+    body = spec["pose"]["body"]
+    for side, upper_sign in (("l", -1), ("r", 1)):
+        for theta, (x, p) in solved[side].items():
+            excess, depth = driver_pose.wrist_excess(p, limits), driver_pose.body_depth(p, body)
+            assert abs(x[1]) <= limits["turn_max_deg"] + 1e-9 and abs(x[2]) <= limits["roll_max_deg"] + 1e-9
+            if abs(theta) <= 40:
+                assert excess < 0.06 and depth < 0.012, (side, theta, excess, depth)
+            if upper_sign * theta > 0:
+                assert excess < 0.1 and depth < 0.013, (side, theta, excess, depth)
+        lower = solved[side][-upper_sign * 90.0][1]
+        assert 0.05 < driver_pose.body_depth(lower, body) < 0.09
+        assert driver_pose.wrist_excess(lower, limits) < 0.8
+
+
+def test_the_rest_pose_has_the_elbows_low_and_out(solved, spec):
+    for side, out in (("l", 1), ("r", -1)):
+        p = solved[side][0.0][1]
+        assert p.elbow[2] < p.shoulder[2] - 0.04
+        assert out * (p.elbow[1] - p.shoulder[1]) > 0.1
+
+
+def test_solver_steps_stay_small(solved, limits):
+    for side in ("l", "r"):
+        thetas = sorted(solved[side])
+        x = np.array([solved[side][t][0] for t in thetas])
+        assert np.abs(np.diff(x, axis=0)).max() <= limits["step_window_deg"] + 1e-9
+
+
+def test_joint_balls_cover_the_cut_rims_between_rows(spec, tables):
+    # A ball covers its neighbour's cut rim if its radius, less the rim's reach and the centre gap, is 1.5 mm or more.
     basis = driver.frame_basis(spec)
-    left = driver_pose.arm_rows(spec["pose"]["arms"]["l"], spec["steering_column"], spec["pose"]["body"], basis,
-                                NODE_SPAN, 30, 2.0, limits)
-    right = driver_pose.arm_rows(spec["pose"]["arms"]["r"], spec["steering_column"], spec["pose"]["body"], basis,
-                                 NODE_SPAN, 30, 2.0, limits)
+    for side in ("l", "r"):
+        arm, joints = spec["pose"]["arms"][side], spec["pose"]["arms"][side]["joints"]
+        s0, e0, w0 = (np.array(arm[k]) for k in ("shoulder", "elbow", "wrist"))
+        piv = {k: np.array(spec["animations"][f"{k}_{side}"]["point_m"]) for k in ("upperarm", "forearm", "hand")}
+        rows = tables[side]
+        worst = {k: 1.0 for k in joints}
+        for theta in np.arange(-LOCK, LOCK + 1e-9, 0.5):
+            row = driver_pose.interpolate(rows, theta)
+            placed = {key: driver_pose.pose_from_row(basis, NODE_SPAN, row, part)
+                      for part, key in enumerate(("upperarm", "forearm", "hand"))}
+
+            def at(key, x, placed=placed, piv=piv):
+                r, move = placed[key]
+                return piv[key] + move + r @ (x - piv[key])
+
+            gaps = {"shoulder": np.linalg.norm(at("upperarm", s0) - s0),
+                    "elbow": np.linalg.norm(at("upperarm", e0) - at("forearm", e0)),
+                    "wrist": np.linalg.norm(at("forearm", w0) - at("hand", w0))}
+            for k, gap in gaps.items():
+                worst[k] = min(worst[k], joints[k]["radius_m"] - joints[k]["rim_m"] - gap)
+        for k, v in worst.items():
+            assert v >= 0.0015, (side, k, v)
+
+
+def test_the_two_arms_mirror(tables, spec):
+    basis = driver.frame_basis(spec)
+    left, right = tables["l"], tables["r"]
     mirror = np.diag([1.0, -1.0, 1.0])
     for lr, rr in zip(left, right[::-1], strict=True):
         assert lr[0] == -rr[0]
-        for part in (0, 1):
+        for part in (0, 1, 2):
             rl, ml = driver_pose.pose_from_row(basis, NODE_SPAN, lr, part)
             rrr, mr = driver_pose.pose_from_row(basis, NODE_SPAN, rr, part)
-            assert np.allclose(mirror @ rl @ mirror, rrr, atol=2e-3) and np.allclose(mirror @ ml, mr, atol=1e-3)
+            # The GLB is not quite symmetric, so near 66 deg the two solutions differ by up to about 3 deg.
+            assert np.allclose(mirror @ rl @ mirror, rrr, atol=0.08) and np.allclose(mirror @ ml, mr, atol=8e-3)
 
 
-def test_table_rows_rebuild_the_pose_between_rows(spec, limits):
-    arm, col = spec["pose"]["arms"]["r"], spec["steering_column"]
-    basis = driver.frame_basis(spec)
-    rows = driver_pose.arm_rows(arm, col, spec["pose"]["body"], basis, NODE_SPAN, 60, 2.0, limits)
-    s0, e0, w0, l1, l2, _ = driver_pose.arm_rest(arm)
-    steps = np.diff([r[0] for r in rows])
-    assert np.allclose(steps, 2.0)
-    for theta in (-59.0, -21.0, -3.0, 0.0, 7.0, 33.0, 59.0, 75.0):
-        row = driver_pose.interpolate(rows, theta)
-        upper, upper_move = driver_pose.pose_from_row(basis, NODE_SPAN, row, 0)
-        fore, fore_move = driver_pose.pose_from_row(basis, NODE_SPAN, row, 1)
-        elbow_of_upper = s0 + upper_move + upper @ (e0 - s0)
-        # The joint between the two rows opens by less than 2 mm.
-        assert np.linalg.norm(elbow_of_upper - (e0 + fore_move)) < 0.002, theta
-    held = driver_pose.interpolate(rows, 75.0)
-    assert held == rows[-1]
-
-
-def test_elbow_swing_has_no_jumps(spec, limits):
-    thetas = [float(t) for t in range(-120, 121, 2)]
-    swings = driver_pose.arm_swings(spec["pose"]["arms"]["l"], spec["steering_column"], spec["pose"]["body"],
-                                    thetas, limits)
-    assert swings[0.0] == 0.0
-    steps = np.abs(np.diff([swings[t] for t in thetas]))
-    assert math.degrees(steps.max()) <= limits["swing_window_deg"] + 1e-9
-
-
-def test_body_depth(spec):
-    body = spec["pose"]["body"]
-    assert driver_pose.body_depth(np.array(spec["pose"]["arms"]["l"]["elbow"]), body) == 0
-    hip, neck = np.array(body["hip"]), np.array(body["neck"])
-    assert driver_pose.body_depth((hip + neck) / 2, body) == pytest.approx(
-        min(body["torso_half_width_m"], body["torso_front_m"]) + body["arm_radius_m"])
-    assert driver_pose.body_depth(np.array([-0.2, 0.0, body["lap_top_m"] + body["arm_radius_m"] - 0.01]),
-                                  body) == pytest.approx(0.01)
+def test_table_rows_hold_at_the_ends(tables):
+    rows = tables["l"]
+    assert np.allclose(np.diff([r[0] for r in rows]), driver.TABLE_STEP_DEG)
+    assert driver_pose.interpolate(rows, 500.0) == rows[-1] and driver_pose.interpolate(rows, -500.0) == rows[0]
 
 
 def test_head_lean_lags_leans_out_and_looks_in():
@@ -226,9 +332,7 @@ def test_driver_parts_add_no_physics(model, model_with_driver):
     assert model.files[f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"] == model_with_driver.files[f"vehicles/{VEHICLE}/{VEHICLE}.jbeam"]
 
 
-def test_hands_ride_the_steering_wheel_and_the_rest_on_its_frame(model, spec):
-    cockpit_part = json.loads(model.files[f"vehicles/{VEHICLE}/{cockpit.PART}.jbeam"])[cockpit.PART]
-    wheel = next(r for r in cockpit_part["props"][1:] if r[1] == "lhr_orion_steering_wheel")
+def test_every_arm_piece_is_a_controller_prop_on_the_wheel_frame(model, spec):
     part = json.loads(model.files[DRIVER_JBEAM])[driver.MODEL_PART]
     rows = part["props"][1:]
     meshes = {m["prop"]: m["mesh"] for m in spec["meshes"] if "prop" in m}
@@ -238,10 +342,8 @@ def test_hands_ride_the_steering_wheel_and_the_rest_on_its_frame(model, spec):
         name = next(k for k, v in meshes.items() if v == row[1])
         pivot = row[12]["baseTranslationGlobal"]
         assert [pivot[k] for k in "xyz"] == pytest.approx(b.to_beamng(spec["animations"][name]["point_m"]))
-        if name.startswith("hand"):
-            assert row[0] == "steering" and row[5:12] == wheel[5:12]
-        else:
-            assert row[0] == spec["animations"][name]["func"] and row[8:12] == [0, 1, 0, 1]
+        # The controller sets the turn, the move and the value 1, so the hand follows its own table, not the wheel.
+        assert row[0] == spec["animations"][name]["func"] and row[8:12] == [0, 1, 0, 1]
 
 
 def test_controller_config_covers_the_lock(model):
@@ -252,9 +354,10 @@ def test_controller_config_covers_the_lock(model):
     assert cfg["steeringLockDeg"] == pytest.approx(lock) and lock == pytest.approx(LOCK, abs=0.1)
     for arm in cfg["arms"]:
         rows = arm["rows"]
-        assert rows[0][0] <= -lock and rows[-1][0] >= lock and all(len(r) == 15 for r in rows)
+        assert rows[0][0] <= -lock and rows[-1][0] >= lock and all(len(r) == 22 for r in rows)
+        assert {"upper", "fore", "hand"} <= arm.keys()
         # A quaternion that flips sign between two rows would turn the arm the long way round.
-        for cols in ([1, 2, 3, 4], [8, 9, 10, 11]):
+        for cols in ([1, 2, 3, 4], [8, 9, 10, 11], [15, 16, 17, 18]):
             q = np.array(rows)[:, cols]
             assert (np.einsum("ij,ij->i", q[:-1], q[1:]) > 0.95).all()
     assert np.isclose(np.linalg.norm(cfg["head"]["neckAxis"]), 1) and np.isclose(np.linalg.norm(cfg["head"]["rollAxis"]), 1)
@@ -266,7 +369,7 @@ def test_lua_reads_the_config_that_the_generator_writes(model):
     used = {name for pattern in (r"\bcfg\.(\w+)", r"\bcfg\.head\.(\w+)", r"\bh\.(\w+)", r"\ba\.(\w+)")
             for name in re.findall(pattern, lua)}
     assert {"arms", "head", "steeringLockDeg"} <= used
-    assert set(cfg["head"]) <= used and {"upper", "fore", "rows"} <= used
+    assert set(cfg["head"]) <= used and {"upper", "fore", "hand", "rows"} <= used
     assert f'lhr_orion_cockpit/{LUA.stem}' == driver.CONTROLLER
     # The Lua copies the reference model: the prop turn order, the soft limit and the filter.
     assert "atan2(-m[6], m[5]), atan2(-m[7], m[1]), asin(s)" in lua
@@ -291,9 +394,10 @@ def test_quaternions_round_trip():
         assert np.allclose(driver_pose.matrix_from_quat(-2.0 * q), m, atol=1e-9)
     lua = LUA.read_text(encoding="utf-8")
     assert "2 * (x * y - z * w), 2 * (x * z + y * w)" in lua
-    # Each row: the angle, then the quaternion and translation of the upper arm (2 to 8) and the forearm (9 to 15).
+    # Row columns: the angle, then the turn and move of the upper arm (2 to 8), forearm (9 to 15) and hand (16 to 22).
     assert "quatMatrix(lerp[2], lerp[3], lerp[4], lerp[5])" in lua
     assert "place(arm.fore, x, y, z, lerp[13], lerp[14], lerp[15])" in lua
+    assert "place(arm.hand, x, y, z, lerp[20], lerp[21], lerp[22])" in lua
 
 
 def test_driver_view_hides_the_head_and_the_mannequin(spec):
@@ -479,17 +583,3 @@ def test_harness_over_the_driver_model_keeps_the_car_anchors():
             assert p["points"][0] == old["points"][0], pid
             buckle = by_id["belt_buckle"]
             assert np.linalg.norm(np.array(p["points"][-1]) - buckle["points"][0]) < buckle["radius_m"], pid
-
-
-def test_wrist_bend_counts_past_90_deg(spec, limits):
-    # The lower hand bends past 90 deg near lock. The bend must not fold back below 90 deg, or the swing search
-    # would think a worse pose is better.
-    arm, col = spec["pose"]["arms"]["l"], spec["steering_column"]
-    thetas = [float(t) for t in range(0, 122, 2)]
-    swings = driver_pose.arm_swings(arm, col, spec["pose"]["body"], thetas, limits)
-    _, e0, w0, _, _, _ = driver_pose.arm_rest(arm)
-    p = driver_pose.arm_pose(arm, col, 120.0, swings[120.0], limits)
-    f = driver_pose.unit(p.opening - p.elbow)
-    g = driver_pose.wheel_rotation(col, 120.0) @ driver_pose.unit(w0 - e0)
-    assert p.bend_deg == pytest.approx(math.degrees(math.acos(float(f @ g))))
-    assert p.bend_deg > 90

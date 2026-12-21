@@ -3810,9 +3810,9 @@ python -m beamng.generator --out <mod>
 
 - `--driver-glb` defaults to the environment variable `LHR_DRIVER_GLB`.
   The GLB and its textures are not in the repo. Do not commit them. The
-  current GLB is `driver_v3_2.glb` (2026-12-20). Gray has it.
-- The DAE is `lhr_orion_driver.dae`, with 8 meshes, about 29,000
-  triangles and 9 materials. With its textures it is about 17 MB in the
+  current GLB is `driver_v3_3.glb` (2026-12-21). Gray has it.
+- The DAE is `lhr_orion_driver.dae`, with 8 meshes, about 44,000
+  triangles and 10 materials. With its textures it is about 20 MB in the
   mod.
 - The converter reads the glTF PBR maps when the spec has `"pbr": true`.
   BeamNG takes roughness, metallic and ambient occlusion as separate grey
@@ -3834,32 +3834,89 @@ python -m beamng.generator --out <mod>
 
 ### Arms
 
-The hands are `steering` props with the node frame, the value and the
-limits of the steering wheel prop. So they turn exactly with the wheel.
-The upper arms and the forearms are props that the Lua controller
-`lua/vehicle/controller/lhr_orion_cockpit/driver.lua` moves in each
-frame. It sets the rotation and the translation of each prop from a
-table. `generator/driver_pose.py` solves the table for each 2 deg of the
-handwheel, from lock to lock, and the generator writes it in the part.
+The upper arms, the forearms and the hands are props that the Lua
+controller `lua/vehicle/controller/lhr_orion_cockpit/driver.lua` moves in
+each frame. It sets the rotation and the translation of each prop from a
+table, and sets its value to 1. `generator/driver_pose.py` solves the
+table for each 2 deg of the handwheel, from lock to lock, and the
+generator writes it in the part. The car is not changed: no node, no beam
+and no hydro.
 
-- The glove's gauntlet turns with the hand and is rigid. The sleeve of the
-  forearm sits inside it with 2.5 mm to 4.2 mm of room. So the solver
-  aims the forearm at the centre of the gauntlet's open end. As the wrist
-  bends, the sleeve end slides out toward the open end, so that it stays
-  inside the gauntlet. The sleeve stays at least 6 mm inside.
-- The elbow is a two-bone fit between the shoulder and the gauntlet's
-  open end. The elbow can swing about the line from the shoulder to the
-  hand. The solver picks the swing that trades 1 cm of arm inside the
-  torso or the lap against 10 deg of wrist bend. The swing moves at most
-  6 deg for each table step, so the arm does not jump.
-- When the hand is out of reach, the shoulder moves up to 30 mm toward
-  it. The forearm takes half of the hand's twist about it.
-- The table holds a quaternion and a translation for each prop. The arm
-  turns by up to 80 deg, where the prop's Euler angles change fast. The
-  Lua interpolates the rows and makes the angles.
-- The Lua reads the steering hydro, as `hydros.updateGFX` does after the
-  controllers. So the arms and the hands show the same frame.
-- The car is not changed: no node, no beam.
+**Grip.** Each fist holds the outer bar of its C grip, at about 9 o'clock
+and 3 o'clock. The bar goes through the fist from the little finger to
+the index finger. The fist is rolled 5 deg about the bar and turned 20 deg
+across it, so the bar lies across the palm. `pose.arms.<side>.grip` in
+`mesh/driver_meshes.json` gives the bar centre and axis in wheel axes, and
+the fist's hole and axes in the GLB.
+
+| | Grip point | Hold |
+| - | ---------- | ---- |
+| Before (v3.2) | (-0.326, ±0.089, 0.511) m, the middle of the C | Forearm along the bar, like a joystick |
+| Now (v3.3) | The outer bar centre, 0.107 m each side of the column | Bar across the palm, a power grip |
+
+The old grip point was 18 mm inside the bar. A wheel turn became a wrist
+bend to the side, and at 120 deg the wrist went 64 mm into the lap.
+
+**Solver.** At each handwheel angle the solver picks three angles:
+
+1. The elbow angle about the line from the shoulder to the wrist.
+2. The turn of the fist on its grip about the column axis, up to 20 deg.
+   A larger turn makes the fist look off its bar.
+3. The roll of the fist about the bar, up to 60 deg.
+
+The arm is a two-bone chain with fixed bone lengths. The elbow starts
+from the pole of the modelled pose, out and down. The forearm takes the
+pronation, up to 85 deg. The wrist takes only flexion, up to 65 deg, and
+deviation, up to 30 deg, in an ellipse. The shoulder moves at most 1 mm,
+because the shoulder ball covers the torso's arm hole with 2 mm to spare.
+The cost adds these terms:
+
+- The wrist bend, and the bend past the ellipse.
+- The depth of the arm in the torso, the thighs and the cockpit sides.
+  `pose.body` gives two capsules for the torso, two for the thighs and a
+  box for each cockpit side wall. The v3.2 elbows were inside the side
+  walls even at rest.
+- The fist's turn and roll on its grip.
+- An elbow higher than 50 mm under the shoulder.
+- The change from the step before.
+
+`ARM_LIMITS` in `generator/driver.py` holds the limits and the weights. A
+coarse search finds the rest pose. Then the search walks out from 0 deg to
+each lock. Each angle moves at most 6 deg in one 2 deg step, so the arm
+does not jump.
+
+**Joints.** Each joint is a ball on one piece that covers the cut rim of
+its neighbour. Each piece is cut on a plane through its joint centre, and
+the farthest rim point is 2 mm inside the ball. A turn about the joint
+centre keeps the rim inside the ball. So the joint stays closed at every
+angle while the two centres stay together.
+
+| Joint | Ball on | Covers | Radius, left and right |
+| ----- | ------- | ------ | ---------------------- |
+| Shoulder | Upper arm | The torso's arm hole | 74.9 mm and 75.3 mm |
+| Elbow | Upper arm | The forearm's elbow end | 54.2 mm and 53.0 mm |
+| Wrist | Hand | The forearm's cuff end | 40.7 mm and 40.9 mm |
+
+`pose.arms.<side>.joints` gives each radius and rim reach. The glove's
+gauntlet is on the forearm piece, over the end of the sleeve, and narrows
+to the wrist ball. The cloth near a ball moves onto it, so that the ball
+and the sleeve read as one surface.
+
+The v3.3 GLB comes from the v3.2 GLB through a build script outside the
+repo, as the other driver meshes do. Two fixes in it are not visible in
+the spec:
+
+- The v3 pieces had caps on other planes. A cap has one UV, at the black
+  corner of the atlas. Where a cap was left outside a ball, it showed as
+  a black line at the elbow. The build pulls those caps into the balls,
+  and gives any part that stays outside the cloth colour of the ball.
+- The suit's ambient occlusion map was baked with the arms still. On a
+  moving arm it painted the old elbow crease black. The arm pieces use a
+  copy of the suit with no occlusion map, `driver_suit_arm_v3`.
+
+The table holds a quaternion and a translation for each prop. The Lua
+interpolates the rows and makes the Euler angles. It reads the steering
+hydro, as `hydros.updateGFX` does after the controllers.
 
 How BeamNG 0.40.6 moves a prop, measured in the game with
 `getLiveTransformWorld` (2026-12-20):
@@ -3872,39 +3929,60 @@ How BeamNG 0.40.6 moves a prop, measured in the game with
   `idY - idRef` and z times their unit normal. The steering wheel frame
   nodes are 0.1 m apart, so x and y are in units of 0.1 m.
 
-In the game, the elbow ends of the two arm pieces met within 0.2 mm, and
-the open end of the gauntlet stayed on the forearm axis within 0.3 mm,
-at 10 handwheel angles from lock to lock, most of them between two table
-rows.
+In the game on 2026-12-21, at 7 handwheel angles from -90 deg to 90 deg,
+the joint centres of neighbouring pieces met within 0.1 mm. Each prop
+turned within 0.13 deg of the reference model.
 
-What is left, from the solver and a mesh check of the v3.2 GLB. Positive
-angles turn left. The upper hand is the one that goes over the top of
-the wheel, the right hand in a left turn. The two sides mirror.
+What is left, from the solver. Positive angles turn left. The upper hand
+is the one that goes over the top of the wheel, the right hand in a left
+turn. The two sides mirror. The ellipse value is 0 inside the wrist's
+range and 1 at twice its range. Depth is the deepest point of the arm in
+the body and cockpit shapes of `pose.body`.
 
-| Handwheel | Wrist bend, upper hand | Wrist bend, lower hand | Sleeve in the gauntlet | Gap at the wrist |
-| --------- | ---------------------- | ---------------------- | ---------------------- | ---------------- |
-| 10 deg | 9 deg | 9 deg | 20 mm | 0 |
-| 20 deg | 16 deg | 18 deg | 10 mm to 11 mm | 0 |
-| 30 deg | 23 deg | 35 deg | 6 mm to 8 mm | 0 |
-| 60 deg | 60 deg | 88 deg | 6 mm | 0 |
-| 90 deg | 88 deg | 134 deg | 6 mm | 28 mm at the upper hand |
-| 120 deg | 103 deg | 117 deg | 6 mm | 76 mm at the upper hand |
+| Handwheel | Upper hand: wrist ellipse | Upper hand: depth | Lower hand: wrist ellipse | Lower hand: depth |
+| --------- | ------------------------- | ----------------- | ------------------------- | ----------------- |
+| 10 deg | 0 | 0 | 0 | 2 mm |
+| 20 deg | 0 | 0 | 0 | 3 mm |
+| 30 deg | 0 | 0 | 0 | 5 mm |
+| 40 deg | 0.02 | 0 | 0.01 | 8 mm |
+| 60 deg | 0.08 | 0 | 0.38 | 43 mm |
+| 90 deg | 0.01 | 2 mm | 0.75 | 64 mm |
+| 120 deg | 0 | 11 mm | 1.42 | 141 mm |
 
-- Past about 70 deg the upper hand is out of reach of the arm, even with
-  the shoulder 30 mm forward. A real driver lets go of the wheel there.
-- The lower hand comes down to the belly and the lap. Its forearm goes
-  into them: at rest about 110 vertices of each arm are inside the body
-  mesh, at the shoulder joint. At 20 deg the lower arm has about 320, at
-  60 deg about 520.
-- The wrist bends are large because the hand is rigid on the wheel. An
-  asset change would help: put the gauntlet on the forearm piece, or
-  shorten it.
+A mesh check posed the v3.3 meshes at each 2 deg row from lock to lock,
+with the same tables. It measured the meshes, not the joint centres:
+
+- Every cut rim point of each joint stayed inside the piece that covers
+  it, at every row. So no joint opened.
+- The two arms did not cross.
+- Within 40 deg, the arms went at most 4 mm into the torso, the thighs
+  and the seat insert. The lower arm went up to 113 mm in near lock.
+- The hands crossed the wheel only where the fingers close round the
+  grip bar. No other arm piece crossed the wheel.
+- The arms touch the car body at the cockpit rim. Within 40 deg, up to
+  89 triangles of one arm piece cross car triangles. This did not show
+  in the game views.
+
+- The upper hand stays in range to lock.
+- The lower hand comes down to the bottom of the wheel, where the bar
+  runs across the car. A fist that stays on the bar must then bring the
+  forearm along the bar, through the belly and the lap. With the fist
+  turn held to 20 deg, the lower wrist leaves its ellipse past about
+  44 deg and the forearm goes into the lap past about 46 deg. A search
+  over every elbow angle, fist turns to 45 deg and rolls to 90 deg found
+  no pose with the wrist in range and less than 15 mm of arm in the body
+  past 76 deg. So this is a limit of a rigid fist on the wheel. A real
+  driver changes grip there.
+- The elbow crook is cloth that stretches. Where the elbow opens wider
+  than the modelled pose, a small crease of sleeve shows in the crook,
+  most at 50 deg to 70 deg on the lower arm.
+- The wrist ball shows as a round cuff when the wrist bends far, at the
+  upper hand near 90 deg.
 
 We also tried plain props on the steering value, with a fixed axis and
 gain for each arm piece. The best fit to the solver over 30 deg each way
-opened the elbow joint by 33 mm at 30 deg, and put the sleeve end 16 mm
-to 30 mm off the gauntlet axis, so it came through the glove. A fit over
-60 deg opened the elbow by up to 148 mm. So the mod uses the controller.
+opened the elbow joint by 33 mm at 30 deg. A fit over 60 deg opened the
+elbow by up to 148 mm. So the mod uses the controller.
 
 ### Head
 
@@ -3995,8 +4073,8 @@ with `--settle-s 0.52` in place of 0.5 s, a 20 ms shift of the start.
 
 ### Driver checks in the game
 
-On 2026-12-20, in BeamNG.tech 0.40.6 on `gridmap_v2`, with the Drive day
-12/08 config and the v3.2 GLB:
+On 2026-12-21, in BeamNG.tech 0.40.6 on `gridmap_v2`, with the Drive day
+12/08 config and the v3.3 GLB:
 
 - The hands stayed on the grips from lock to lock. The arm pieces met as
   the [Arms](#arms) section gives.

@@ -68,6 +68,26 @@ def wheel_rotation(column, theta_deg):
     return axis_rotation(column["axis"], math.radians(theta_deg))
 
 
+def min_rotation(a, b):
+    a, b = unit(a), unit(b)
+    v = np.cross(a, b)
+    s = float(np.linalg.norm(v))
+    if s < 1e-12:
+        return np.eye(3)
+    return axis_rotation(v / s, math.atan2(s, float(a @ b)))
+
+
+def rotation_angle(r, axis):
+    v = 0.5 * np.array([r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]])
+    return math.atan2(float(v @ unit(axis)), (float(np.trace(r)) - 1.0) / 2.0)
+
+
+def column_up(column):
+    a = unit(column["axis"])
+    z = np.array([0.0, 0.0, 1.0])
+    return unit(z - (z @ a) * a)
+
+
 @dataclass
 class ArmPose:
     shoulder: np.ndarray
@@ -75,123 +95,195 @@ class ArmPose:
     wrist: np.ndarray
     upper: np.ndarray
     fore: np.ndarray
+    hand: np.ndarray
     upper_move: np.ndarray
     fore_move: np.ndarray
-    opening: np.ndarray
-    depth: float
+    hand_move: np.ndarray
+    flex_deg: float
+    dev_deg: float
+    swing_deg: float
+    twist_deg: float
+    twist_left_deg: float
+    miss: float
     protract: float
-    gap: float
-    bend_deg: float
 
 
-def arm_rest(arm):
-    s, e, w = (np.asarray(arm[k], dtype=float) for k in ("shoulder", "elbow", "wrist"))
-    upper, fore = e - s, w - e
-    return s, e, w, float(np.linalg.norm(upper)), float(np.linalg.norm(fore)), unit(np.cross(upper, fore))
+class Arm:
+    def __init__(self, arm, column):
+        self.column = column
+        self.s0, self.e0, self.w0 = (np.asarray(arm[k], dtype=float) for k in ("shoulder", "elbow", "wrist"))
+        self.l1 = float(np.linalg.norm(self.e0 - self.s0))
+        self.l2 = float(np.linalg.norm(self.w0 - self.e0))
+        self.c = np.asarray(column["point_m"], dtype=float)
+        self.axis = unit(column["axis"])
+        self.up = column_up(column)
+        wheel = np.stack([np.cross(self.axis, self.up), self.up, self.axis], axis=1)
+        g = arm["grip"]
+        self.bar = self.c + wheel @ np.asarray(g["bar"], dtype=float)
+        self.bar_axis = unit(wheel @ np.asarray(g["bar_axis"], dtype=float))
+        self.fist = np.asarray(g["fist"], dtype=float)
+        along = min_rotation(g["fist_axis"], self.bar_axis)
+        self.rest = (axis_rotation(self.axis, math.radians(g["turn_deg"]))
+                     @ axis_rotation(self.bar_axis, math.radians(g["roll_deg"])) @ along)
+        self.u0, self.f0 = unit(self.e0 - self.s0), unit(self.w0 - self.e0)
+        d0 = unit(self.w0 - self.s0)
+        self.rest_pole = (self.e0 - self.s0) - ((self.e0 - self.s0) @ d0) * d0
+        self.n0 = unit(np.cross(self.rest_pole, d0))
+        # Hand x: wrist to middle knuckle. y: little to index finger, along the bar (deviation). z: to the palm.
+        self.hand0 = frame(g["fist_point"], g["fist_axis"])
+        self.upper0 = frame(self.u0, self.n0)
+        self.fore0 = frame(self.f0, self.n0)
+
+    def hand_motion(self, theta_deg, turn_deg, roll_deg):
+        q = axis_rotation(self.axis, math.radians(theta_deg))
+        g = axis_rotation(self.axis, math.radians(turn_deg)) @ axis_rotation(self.bar_axis, math.radians(roll_deg))
+        return q @ g @ self.rest, q @ (self.bar - self.c + g @ self.rest @ (self.c - self.fist))
+
+    def pose(self, theta_deg, elbow_deg, turn_deg, roll_deg, limits):
+        m, t = self.hand_motion(theta_deg, turn_deg, roll_deg)
+        w = self.c + m @ (self.w0 - self.c) + t
+        span0 = float(np.linalg.norm(w - self.s0))
+        prot = float(np.clip(span0 - limits["reach"] * (self.l1 + self.l2), 0.0, limits["protract_m"]))
+        s = self.s0 + prot * (w - self.s0) / span0
+        d = w - s
+        span = float(np.linalg.norm(d))
+        dn = d / span
+        reach = min(span, (self.l1 + self.l2) * (1.0 - 1e-9))
+        x = (self.l1 * self.l1 - self.l2 * self.l2 + reach * reach) / (2.0 * reach)
+        h = math.sqrt(max(self.l1 * self.l1 - x * x, 0.0))
+        pole = unit(self.rest_pole - (self.rest_pole @ dn) * dn)
+        pole = axis_rotation(dn, math.radians(elbow_deg)) @ pole
+        e = s + x * dn + h * pole
+        f = unit(w - e)
+        n = unit(np.cross(pole, dn))
+        upper = frame(e - s, n) @ self.upper0.T
+        natural = frame(f, n) @ self.fore0.T
+        # Pronation goes to the forearm up to twist_deg. The wrist takes only flexion and deviation.
+        follow = min_rotation(m @ self.f0, f) @ m
+        twist = rotation_angle(follow @ natural.T, f)
+        lim = math.radians(limits["twist_deg"])
+        kept = max(-lim, min(lim, twist))
+        fore = axis_rotation(f, kept) @ natural
+        fh = (m @ self.hand0).T @ f
+        return ArmPose(s, e, w, upper, fore, m, s - self.s0, e - self.e0, t,
+                       math.degrees(math.atan2(fh[2], fh[0])), math.degrees(math.atan2(fh[1], fh[0])),
+                       math.degrees(math.acos(max(-1.0, min(1.0, float(fh[0]))))), math.degrees(twist),
+                       math.degrees(twist - kept), span - reach, prot)
 
 
-def _two_bone(shoulder, target, l1, l2, rest_pole, swing):
-    d = target - shoulder
-    span = float(np.linalg.norm(d))
-    dn = d / span
-    reach = min(span, (l1 + l2) * (1.0 - 1e-9))
-    x = (l1 * l1 - l2 * l2 + reach * reach) / (2.0 * reach)
-    h = math.sqrt(max(l1 * l1 - x * x, 0.0))
-    pole = unit(rest_pole - (rest_pole @ dn) * dn)
-    pole = axis_rotation(dn, swing) @ pole
-    return shoulder + x * dn + h * pole, unit(np.cross(pole, dn)), span - reach
+def capsule_depth(points, radius, capsules):
+    best = 0.0
+    for cap in capsules:
+        a, b = np.asarray(cap["a"], dtype=float), np.asarray(cap["b"], dtype=float)
+        ab = b - a
+        for p in points:
+            t = float(np.clip((p - a) @ ab / (ab @ ab), 0.0, 1.0))
+            best = max(best, cap["r"] + radius - float(np.linalg.norm(p - a - t * ab)))
+    return best
 
 
-def arm_pose(arm, column, theta_deg, swing, limits):
-    s0, e0, w0, l1, l2, n0 = arm_rest(arm)
-    f0 = unit(w0 - e0)
-    c = np.asarray(column["point_m"], dtype=float)
-    q = wheel_rotation(column, theta_deg)
-    wrist, g = c + q @ (w0 - c), q @ f0
-    opening = wrist - limits["open_m"] * g
-    sleeve = l2 - limits["sleeve_end_m"]
-    rest_depth = limits["open_m"] - limits["sleeve_end_m"]
-    rest_pole = (e0 - s0) - ((e0 - s0) @ unit(w0 - s0)) * unit(w0 - s0)
-    depth, shoulder, prot = rest_depth, s0, 0.0
-    for _ in range(6):
-        span = float(np.linalg.norm(opening - s0))
-        short = span - limits["reach"] * (l1 + sleeve - limits["min_depth_m"])
-        prot = float(np.clip(short, 0.0, limits["protract_m"]))
-        shoulder = s0 + prot * (opening - s0) / span
-        elbow, normal, miss = _two_bone(shoulder, opening, l1, sleeve - depth, rest_pole, swing)
-        f = unit(opening - elbow)
-        sine = float(np.linalg.norm(np.cross(f, g)))
-        # The sleeve end swings off the gauntlet axis by depth times the sine of the bend.
-        want = rest_depth if sine < 1e-9 else limits["clearance_m"] / sine
-        reach_depth = sleeve - (np.linalg.norm(opening - shoulder) / limits["reach"] - l1)
-        depth = float(np.clip(min(want, max(reach_depth, limits["min_depth_m"])), limits["min_depth_m"], rest_depth))
-    u, u0 = unit(elbow - shoulder), unit(e0 - s0)
-    upper = frame(u, normal) @ frame(u0, n0).T
-    twist = (1.0 - limits["twist_share"]) * normal + limits["twist_share"] * (q @ n0)
-    fore = frame(f, twist) @ frame(f0, n0).T
-    bend = math.degrees(math.atan2(sine, float(f @ g)))
-    gap = max(0.0, miss - depth)
-    return ArmPose(shoulder, elbow, wrist, upper, fore, shoulder - s0, elbow - e0, opening, depth, prot, gap, bend)
+def box_depth(points, radius, boxes):
+    best = 0.0
+    for box in boxes:
+        c, h = np.asarray(box["centre"], dtype=float), np.asarray(box["half"], dtype=float)
+        for p in points:
+            q = np.abs(p - c) - h
+            sdf = float(np.linalg.norm(np.maximum(q, 0.0))) + min(float(q.max()), 0.0)
+            best = max(best, radius - sdf)
+    return best
 
 
-def body_depth(point, body):
-    hip, neck = np.asarray(body["hip"], dtype=float), np.asarray(body["neck"], dtype=float)
-    d = unit(neck - hip)
-    t = float(np.clip((point - hip) @ d, 0.0, np.linalg.norm(neck - hip)))
-    perp = point - hip - t * d
-    front = unit(np.cross([0.0, 1.0, 0.0], d))
-    a, b = body["torso_half_width_m"] + body["arm_radius_m"], body["torso_front_m"] + body["arm_radius_m"]
-    rho = math.hypot(perp[1] / a, max(0.0, perp @ front) / b)
-    torso = max(0.0, 1.0 - rho) * min(a, b)
-    x0, x1 = body["lap_x_m"]
-    lap = 0.0
-    if x0 < point[0] < x1 and abs(point[1]) < body["lap_half_width_m"]:
-        lap = max(0.0, body["lap_top_m"] + body["arm_radius_m"] - point[2])
-    return max(torso, lap)
+def body_depth(pose, body):
+    # The upper arm's root lies in the shoulder, so its samples start part way down.
+    up = [pose.shoulder + k * (pose.elbow - pose.shoulder) for k in body["upper_samples"]]
+    fo = [pose.elbow + k * (pose.wrist - pose.elbow) for k in body["fore_samples"]]
+    return max(capsule_depth(up, body["upper_radius_m"], body["capsules"]),
+               capsule_depth(fo, body["fore_radius_m"], body["capsules"]),
+               box_depth(up, body["upper_radius_m"], body["boxes"]),
+               box_depth(fo, body["fore_radius_m"], body["boxes"]))
 
 
-def swing_cost(pose, body, limits):
-    # The upper arm's inner half lies against the torso at rest, so only its outer half counts.
-    points = [pose.shoulder + k * (pose.elbow - pose.shoulder) for k in (0.6, 0.8)]
-    points += [pose.elbow + k * (pose.opening - pose.elbow) for k in (0.0, 0.33)]
-    depth = max(body_depth(p, body) for p in points)
-    return pose.bend_deg ** 2 + limits["body_weight"] * (100.0 * depth) ** 2
+def wrist_excess(pose, limits):
+    e = (pose.flex_deg / limits["flex_deg"]) ** 2 + (pose.dev_deg / limits["dev_deg"]) ** 2
+    return max(0.0, math.sqrt(e) - 1.0)
 
 
-def arm_swings(arm, column, body, thetas, limits):
-    step = math.radians(limits["swing_step_deg"])
-    window = math.radians(limits["swing_window_deg"])
+def pose_cost(pose, body, limits, turn_deg, roll_deg):
+    depth = body_depth(pose, body)
+    cost = pose.swing_deg ** 2 + limits["limit_weight"] * (100.0 * wrist_excess(pose, limits)) ** 2
+    cost += limits["body_weight"] * (1000.0 * depth) ** 2 + limits["miss_weight"] * (1000.0 * pose.miss) ** 2
+    cost += limits["twist_weight"] * pose.twist_left_deg ** 2
+    cost += limits["turn_weight"] * turn_deg ** 2 + limits["roll_weight"] * roll_deg ** 2
+    high = max(0.0, float(pose.elbow[2] - pose.shoulder[2]) + limits["elbow_drop_m"])
+    cost += limits["elbow_height_weight"] * (1000.0 * high) ** 2
+    return cost, depth
+
+
+def _refine(cost, x, steps, bounds, scales=(8.0, 4.0, 2.0, 1.0), near=None, window=None):
+    best = cost(x)
+    for scale in scales:
+        moved = True
+        while moved:
+            moved = False
+            for k in range(len(x)):
+                for sign in (1.0, -1.0):
+                    y = list(x)
+                    y[k] += sign * scale * steps[k]
+                    if bounds[k] is not None and abs(y[k]) > bounds[k] + 1e-9:
+                        continue
+                    if near is not None and abs(y[k] - near[k]) > window + 1e-9:
+                        continue
+                    c = cost(y)
+                    if c < best - 1e-9:
+                        x, best, moved = y, c, True
+    return x, best
+
+
+def arm_solution(arm, column, body, thetas, limits):
+    a = Arm(arm, column)
+    steps = [limits["elbow_step_deg"], limits["turn_step_deg"], limits["roll_step_deg"]]
+    bounds = [None, limits["turn_max_deg"], limits["roll_max_deg"]]
+    grid = [(e, t, r) for e in range(-150, 151, 30) for t in (-bounds[1], 0.0, bounds[1])
+            for r in (-bounds[2], 0.0, bounds[2])]
+
+    def plain(theta, x):
+        p = a.pose(theta, x[0], x[1], x[2], limits)
+        c, _ = pose_cost(p, body, limits, x[1], x[2])
+        return c + limits["elbow_weight"] * x[0] ** 2
+
+    rest = min(grid, key=lambda x: plain(0.0, x))
+    rest, _ = _refine(lambda x: plain(0.0, x), list(rest), steps, bounds)
     out = {}
     for direction in (1, -1):
-        prev = 0.0
+        prev = tuple(rest)
         for theta in sorted((t for t in thetas if direction * t >= 0), key=abs):
-            if theta == 0:
-                out[theta] = prev = 0.0
-                continue
-            best = None
-            for swing in prev + np.arange(-window, window + step / 2, step):
-                cost = swing_cost(arm_pose(arm, column, theta, float(swing), limits), body, limits)
-                cost += limits["swing_weight"] * math.degrees(swing - prev) ** 2
-                if best is None or cost < best[0]:
-                    best = (cost, float(swing))
-            out[theta] = prev = best[1]
+
+            def cost(x, theta=theta, prev=prev):
+                return plain(theta, x) + limits["smooth_weight"] * sum((u - v) ** 2 for u, v in zip(x, prev, strict=True))
+
+            # Each step moves each angle by step_window_deg at most, so the arm never flicks between two rows.
+            x, _ = _refine(cost, list(prev), steps, bounds, near=prev, window=limits["step_window_deg"])
+            out[theta] = prev = tuple(x)
     return out
 
 
 def arm_rows(arm, column, body, basis, span, lock_deg, step_deg, limits):
     count = int(math.ceil(lock_deg / step_deg))
     thetas = [float(t) for t in np.arange(-count, count + 1) * step_deg]
-    swings = arm_swings(arm, column, body, thetas, limits)
+    solution = arm_solution(arm, column, body, thetas, limits)
+    a = Arm(arm, column)
     rows, prev = [], None
     for theta in thetas:
-        p = arm_pose(arm, column, theta, swings[theta], limits)
-        qs = [quat_from_matrix(local_rotation(basis, r)) for r in (p.upper, p.fore)]
+        p = a.pose(theta, *solution[theta], limits)
+        qs = [quat_from_matrix(local_rotation(basis, r)) for r in (p.upper, p.fore, p.hand)]
         # q and -q are the same turn: keep the sign of the row before, so that the rows interpolate.
         if prev is not None:
             qs = [q if q @ q0 >= 0 else -q for q, q0 in zip(qs, prev, strict=True)]
         prev = qs
-        rows.append([theta, *qs[0], *prop_translation(basis, p.upper_move, span),
-                     *qs[1], *prop_translation(basis, p.fore_move, span)])
+        row = [theta]
+        for q, move in zip(qs, (p.upper_move, p.fore_move, p.hand_move), strict=True):
+            row += [*q, *prop_translation(basis, move, span)]
+        rows.append(row)
     return rows
 
 

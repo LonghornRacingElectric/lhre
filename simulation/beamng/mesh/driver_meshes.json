@@ -86,8 +86,8 @@
         0.0,
         0.508
       ],
-      "func": "steering",
-      "source": "The steering column point. The hand turns with the steering wheel."
+      "func": "lhr_driver_hand_l",
+      "source": "The steering column point. The controller turns the hand with the steering wheel and on its grip."
     },
     "hand_r": {
       "frame": "steering_column",
@@ -96,8 +96,8 @@
         0.0,
         0.508
       ],
-      "func": "steering",
-      "source": "The steering column point. The hand turns with the steering wheel."
+      "func": "lhr_driver_hand_r",
+      "source": "The steering column point. The controller turns the hand with the steering wheel and on its grip."
     }
   },
   "pose": {
@@ -127,7 +127,50 @@
           -0.3644,
           0.1715,
           0.4757
-        ]
+        ],
+        "grip": {
+          "bar": [
+            0.1069,
+            0.0058,
+            0.0072
+          ],
+          "bar_axis": [
+            -0.12,
+            0.92,
+            0.37
+          ],
+          "fist": [
+            -0.326,
+            0.089,
+            0.511
+          ],
+          "fist_axis": [
+            0.41,
+            0.516,
+            0.752
+          ],
+          "fist_point": [
+            0.696,
+            -0.71,
+            0.108
+          ],
+          "roll_deg": 5.0,
+          "turn_deg": 20.0
+        },
+        "joints": {
+          "shoulder": {
+            "radius_m": 0.0749,
+            "rim_m": 0.0729
+          },
+          "elbow": {
+            "radius_m": 0.0542,
+            "rim_m": 0.0522
+          },
+          "wrist": {
+            "radius_m": 0.0407,
+            "rim_m": 0.0387
+          }
+        }
       },
       "r": {
         "shoulder": [
@@ -144,36 +187,148 @@
           -0.3646,
           -0.1718,
           0.4756
-        ]
+        ],
+        "grip": {
+          "bar": [
+            -0.1069,
+            0.0058,
+            0.0072
+          ],
+          "bar_axis": [
+            0.12,
+            0.92,
+            0.37
+          ],
+          "fist": [
+            -0.326,
+            -0.089,
+            0.511
+          ],
+          "fist_axis": [
+            0.41,
+            -0.516,
+            0.752
+          ],
+          "fist_point": [
+            0.696,
+            0.71,
+            0.108
+          ],
+          "roll_deg": -5.0,
+          "turn_deg": -20.0
+        },
+        "joints": {
+          "shoulder": {
+            "radius_m": 0.0753,
+            "rim_m": 0.0733
+          },
+          "elbow": {
+            "radius_m": 0.053,
+            "rim_m": 0.051
+          },
+          "wrist": {
+            "radius_m": 0.0409,
+            "rim_m": 0.0388
+          }
+        }
       }
     },
-    "gauntlet": {
-      "open_m": 0.063,
-      "sleeve_end_m": 0.012,
-      "clearance_m": 0.003
-    },
     "body": {
-      "hip": [
-        -0.479,
+      "capsules": [
+        {
+          "a": [
+            -0.55,
+            0.035,
+            0.27
+          ],
+          "b": [
+            -0.772,
+            0.058,
+            0.552
+          ],
+          "r": 0.138
+        },
+        {
+          "a": [
+            -0.55,
+            -0.035,
+            0.27
+          ],
+          "b": [
+            -0.772,
+            -0.058,
+            0.552
+          ],
+          "r": 0.138
+        },
+        {
+          "a": [
+            -0.503,
+            0.078,
+            0.281
+          ],
+          "b": [
+            -0.107,
+            0.106,
+            0.335
+          ],
+          "r": 0.083
+        },
+        {
+          "a": [
+            -0.503,
+            -0.078,
+            0.281
+          ],
+          "b": [
+            -0.107,
+            -0.106,
+            0.335
+          ],
+          "r": 0.083
+        }
+      ],
+      "boxes": [
+        {
+          "centre": [
+            -0.575,
+            0.345,
+            0.26
+          ],
+          "half": [
+            0.225,
+            0.1,
+            0.2
+          ]
+        },
+        {
+          "centre": [
+            -0.575,
+            -0.345,
+            0.26
+          ],
+          "half": [
+            0.225,
+            0.1,
+            0.2
+          ]
+        }
+      ],
+      "upper_samples": [
+        0.6,
+        0.8,
+        1.0
+      ],
+      "fore_samples": [
         0.0,
-        0.211
+        0.25,
+        0.5,
+        0.75
       ],
-      "neck": [
-        -0.8345,
-        0.0,
-        0.6596
-      ],
-      "torso_half_width_m": 0.17,
-      "torso_front_m": 0.14,
-      "arm_radius_m": 0.04,
-      "lap_x_m": [
-        -0.4,
-        0.15
-      ],
-      "lap_half_width_m": 0.2,
-      "lap_top_m": 0.4
+      "upper_radius_m": 0.055,
+      "fore_radius_m": 0.045
     },
-    "source": "Pose B of driver_v3_1 (driver_v3_stats.json, 2026-12-20): the eye, the neck axis, the shoulder and elbow joints. Each wrist is its elbow plus 0.2736 m along the forearm direction lhr_forearm_dir of the GLB: the sleeve ends 12 mm before the wrist, and the forearm mesh reaches 0.2616 m. The gauntlet of the glove covers the sleeve from 0.063 m before the wrist, with 2.5 mm to 4.2 mm of clearance. The body is a stand-in for the suit mesh that the arm solver keeps the elbows out of: the torso round the line from the hip to the neck (0.15 m to 0.18 m to each side, 0.14 m to the front) and the lap over the thighs (top at 0.40 m to 0.43 m)."
+    "source": "Pose B of driver_v3_1 (driver_v3_stats.json, 2026-12-20): the eye, the neck axis, the shoulder and elbow joints. Each wrist is its elbow plus 0.2736 m along the forearm direction lhr_forearm_dir of the GLB. Each grip places the fist on the outer bar of its C grip. bar and bar_axis are the bar's centre and its direction from the bottom to the top, fitted to the black grip of the wheel mesh, in the wheel's axes (across, up the wheel, along the column; m). fist, fist_axis and fist_point are the hand of the GLB: the point that the v3 build closed the fingers round, the line from the little finger to the index finger, and the line from the wrist to the middle knuckle (build_driver_v2.py, the hand frame). roll_deg and turn_deg set the fist on the bar at rest: rolled round the bar, then turned across it so that the bar lies 20 deg across the palm, as in a power grip. The body is a stand-in for the suit mesh that the arm solver keeps the arms out of: two capsules for the torso and one for each thigh, fitted to the body and seat insert meshes (96 % of the points round the arms on the right side), and a box for each cockpit side, whose inner face is 0.245 m from the centre line and whose top is 0.46 m up (the body mesh of the car beside the elbows). The joints of each arm are the spheres of driver_v3_3 (driver_v3_3_stats.json) at the shoulder, the elbow and the wrist: each holds every cut rim of the two pieces that meet there, rim_m from its centre at most."
   },
   "meshes": [
     {

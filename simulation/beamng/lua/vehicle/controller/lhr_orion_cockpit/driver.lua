@@ -1,6 +1,4 @@
--- The driver model's arms and head. The hands are props with the steering wheel's own node frame and value, so they
--- turn with the wheel. The arm props take their pose from tables that the generator solves for each handwheel angle
--- (generator/driver_pose.py). The head leans out and looks into the turn. Props only: no node, no force.
+-- Reference model: generator/driver_pose.py. Keep the two in step.
 local M = {}
 M.type = "auxiliary"
 
@@ -28,9 +26,9 @@ end
 local function find()
   arms = {}
   for _, a in ipairs(cfg.arms or {}) do
-    local upper, fore = findProp(a.upper), findProp(a.fore)
-    if upper and fore and a.rows and #a.rows > 1 then
-      arms[#arms + 1] = {upper = upper, fore = fore, rows = a.rows}
+    local upper, fore, hand = findProp(a.upper), findProp(a.fore), findProp(a.hand)
+    if upper and fore and hand and a.rows and #a.rows > 1 then
+      arms[#arms + 1] = {upper = upper, fore = fore, hand = hand, rows = a.rows}
     end
   end
   head = cfg.head and findProp(cfg.head.func) or nil
@@ -42,8 +40,7 @@ local function find()
   lock = (v.data.input and v.data.input.steeringWheelLock) or cfg.steeringLockDeg or 0
 end
 
--- The handwheel angle of this frame, in degrees, as hydros.updateGFX will write it. So the arms and the hands, which
--- take electrics.values.steering, show the same frame.
+-- The angle that hydros.updateGFX writes this frame, so that the arms and the steering wheel prop show one frame.
 local function steeringAngle()
   local h = steerHydro
   if h and h.state and h.center and h.invMultOut and h.invMultIn then
@@ -96,8 +93,7 @@ local function quatMatrix(w, x, y, z)
           2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}
 end
 
--- Linear between the two rows round the angle, held at the ends, as driver_pose.interpolate. Each row holds the
--- quaternion and the translation of the upper arm, then of the forearm.
+-- As driver_pose.interpolate. A row: the angle, then a quaternion and a move for the upper arm, forearm and hand.
 local function poseArm(arm, theta)
   local rows = arm.rows
   local n = #rows
@@ -108,13 +104,15 @@ local function poseArm(arm, theta)
   local a = t - i
   if a < 0 then a = 0 elseif a > 1 then a = 1 end
   local r0, r1 = rows[i + 1], rows[i + 2]
-  for k = 2, 15 do
+  for k = 2, 22 do
     lerp[k] = r0[k] + a * (r1[k] - r0[k])
   end
   local x, y, z = propEuler(quatMatrix(lerp[2], lerp[3], lerp[4], lerp[5]))
   place(arm.upper, x, y, z, lerp[6], lerp[7], lerp[8])
   x, y, z = propEuler(quatMatrix(lerp[9], lerp[10], lerp[11], lerp[12]))
   place(arm.fore, x, y, z, lerp[13], lerp[14], lerp[15])
+  x, y, z = propEuler(quatMatrix(lerp[16], lerp[17], lerp[18], lerp[19]))
+  place(arm.hand, x, y, z, lerp[20], lerp[21], lerp[22])
 end
 
 local function softLimit(x, limit)
