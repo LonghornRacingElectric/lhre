@@ -22,6 +22,7 @@ FAKE_GIT = """
 case "$1 $2" in
   "rev-parse --show-toplevel") echo "$FAKE_ROOT" ;;
   "rev-parse -q") [ "${FAKE_ORIGIN:-0}" = 1 ] ;;
+  "hash-object -t") echo emptytree ;;
   "merge-base HEAD") [ "${FAKE_MERGE_BASE:-1}" = 1 ] && echo base0123456789 ;;
   "diff --name-only") echo "${4:-}" >> "$FAKE_ROOT/../diff-bases"; cat "$FAKE_ROOT/changed" ;;
   "ls-files --others") ;;
@@ -80,7 +81,9 @@ class CheckTest(unittest.TestCase):
         )
 
     def hook(self):
-        return self.check("--hook", stdin=json.dumps({"session_id": "s-1", "stop_hook_active": False}))
+        return self.check(
+            "--hook", stdin=json.dumps({"session_id": "s-1", "stop_hook_active": False}), FAKE_ORIGIN="1"
+        )
 
     def change(self, bad):
         write(self.root / "changed", "a.py\n")
@@ -113,7 +116,7 @@ class CheckTest(unittest.TestCase):
         first, second, third = self.hook(), self.hook(), self.hook()
         self.assertEqual([first.returncode, second.returncode], [2, 2])
         self.assertIn("BAD is switched off", first.stderr)
-        self.assertIn("Blocked stop 2 of 2", second.stderr)
+        self.assertIn("last blocked stop", second.stderr)
         self.assertEqual(third.returncode, 0)
         self.assertIn("no switched-off tests", json.loads(third.stdout)["systemMessage"])
 
@@ -134,9 +137,18 @@ class CheckTest(unittest.TestCase):
         self.check("--fast", FAKE_ORIGIN="1", FAKE_MERGE_BASE="0")
         self.assertEqual((self.root / "../diff-bases").read_text(), "origin/main\n")
 
-    def test_no_origin_main_warns(self):
+    def test_no_origin_main_checks_every_file_and_warns(self):
         self.change(bad=False)
         self.assertIn("WARN  No origin/main", self.check("--fast").stdout)
+        self.assertEqual((self.root / "../diff-bases").read_text(), "emptytree\n")
+
+    def test_a_broken_area_map_fails(self):
+        self.change(bad=False)
+        self.add_uv()
+        write(self.root / "tools/ci/changes.py", 'raise SystemExit("boom")\n')
+        result = self.check(FAKE_ORIGIN="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL  area map", result.stdout)
 
     def test_no_change_runs_no_area_tests(self):
         result = self.check(FAKE_ORIGIN="1")
