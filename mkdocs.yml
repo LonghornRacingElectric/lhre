@@ -171,6 +171,7 @@ nav:
           - Orion Steering Decode: apps/telemetry/analysis/orion_steering/README.md
           - Drive-Day Overlay Videos: apps/telemetry/analysis/overlay_video/README.md
           - Overlay Video Skill: apps/telemetry/docs/skills/drive-day-overlay-video/SKILL.md
+          - Agent Instructions: apps/telemetry/AGENTS.md
           - Replay Viewer: apps/telemetry/analysis/replay_viewer/README.md
           - Cone Map: apps/telemetry/analysis/cone_map/README.md
           - Car Status: apps/telemetry/docs/car_status_design.md

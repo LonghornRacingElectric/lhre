@@ -4,10 +4,11 @@ Rules for AI coding agents in this repo. They hold what the code and CI do
 not already show. Humans and agents read [README.md](README.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
 
-`simulation/` and `autonomy/` are outside Bazel and have their own rules.
-Read [simulation/AGENTS.md](simulation/AGENTS.md) or
-[autonomy/AGENTS.md](autonomy/AGENTS.md) before you work there. Some agents
-do not load them on their own.
+Three areas have their own rules. Read the area's file before you work
+there, because some agents do not load it on their own:
+[simulation/AGENTS.md](simulation/AGENTS.md),
+[autonomy/AGENTS.md](autonomy/AGENTS.md) and
+[apps/telemetry/AGENTS.md](apps/telemetry/AGENTS.md).
 
 ## Check your work
 
