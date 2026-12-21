@@ -155,6 +155,7 @@ class TrackBuilderCore:
         self._left_cones: dict = {}
         self._right_cones: dict = {}
         self._unknown_cones: dict = {}
+        self._dropped_cones = 0
         self._pairing_algorithm = self._get_pairing_algorithm()
         self._chaining_algorithm = {
             'greedy': self._greedy_chain_path,
@@ -168,11 +169,23 @@ class TrackBuilderCore:
         self._have_odom = False
 
     def cones(self, observations: Sequence[Tuple[int, int, float, float]]) -> None:
-        """Replace the cone map with (side, id, x, y) observations. A repeated ID moves."""
+        """
+        Replace the cone map with (side, id, x, y) observations. A repeated ID moves.
+
+        A cone with a NaN or an infinite coordinate is dropped and counted in
+        ``dropped_cones`` (#555). Delaunay raises on a NaN, and the node would
+        then fail on every tick until the next cone map.
+        """
         sides: Tuple[dict, dict, dict] = ({}, {}, {})
+        dropped = 0
         for side, cone_id, x, y in observations:
-            sides[side][cone_id] = (x, y)
+            cones = sides[side]
+            if math.isfinite(x) and math.isfinite(y):
+                cones[cone_id] = (x, y)
+            else:
+                dropped += 1
         self._left_cones, self._right_cones, self._unknown_cones = sides
+        self._dropped_cones = dropped
 
     def odom(self, x: float, y: float, yaw: float) -> None:
         """Store the vehicle pose."""
@@ -199,6 +212,11 @@ class TrackBuilderCore:
     def unknown_cones(self) -> dict:
         """Return the cones of unknown color by ID."""
         return dict(self._unknown_cones)
+
+    @property
+    def dropped_cones(self) -> int:
+        """Return how many non-finite cones the last cones() call dropped."""
+        return self._dropped_cones
 
     def _compute_midpoints(self) -> List[PathPoint]:
         """Pair cones and return candidate centerline points."""

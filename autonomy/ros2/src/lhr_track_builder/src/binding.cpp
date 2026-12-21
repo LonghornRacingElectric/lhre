@@ -142,6 +142,7 @@ PYBIND11_MODULE(lhr_track_builder_core, m)
       "right_cones", [](const TrackBuilderCore & core) { return to_dict(core.right_cones()); })
     .def_property_readonly(
       "unknown_cones", [](const TrackBuilderCore & core) { return to_dict(core.unknown_cones()); })
+    .def_property_readonly("dropped_cones", &TrackBuilderCore::dropped_cones)
     .def(
       "boundary_candidates",
       [](TrackBuilderCore & core) {

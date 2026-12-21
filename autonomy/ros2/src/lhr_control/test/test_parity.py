@@ -185,3 +185,56 @@ def test_cores_agree_exactly_on_random_inputs():
             for replay in replays:
                 replay.feed(*feed, stamp)
     assert outputs > 20_000
+
+
+def _spoil(rng, values):
+    """Return the values with one of them made NaN or infinite."""
+    values = list(values)
+    values[rng.randrange(len(values))] = rng.choice([math.nan, math.inf, -math.inf])
+    return tuple(values)
+
+
+def test_cores_agree_on_non_finite_inputs():
+    """Both cores send nothing on the same ticks, and send no target from a bad input (#554)."""
+    exact = parity.Tolerances()
+    refused = stops = 0
+    for seed in range(100):
+        rng = random.Random(554_000 + seed)
+        adapter = PursuitAdapter(_random_params(rng))
+        replays = (adapter.python(), adapter.cpp())
+        stamp = 1_000_000_000
+        bad_pose = bad_path = False
+        for _ in range(300):
+            stamp += rng.randint(1, 80 * MS)
+            event = rng.random()
+            if event < 0.1:
+                path = _random_path(rng)
+                bad_path = bool(path) and rng.random() < 0.4
+                if bad_path:
+                    index = rng.randrange(len(path))
+                    path[index] = _spoil(rng, path[index])
+                feed = ('centerline', path)
+            elif event < 0.4:
+                yaw = rng.uniform(-4.0, 4.0)
+                pose = (rng.uniform(-30, 30), rng.uniform(-30, 30), 0.0, 0.0,
+                        math.sin(yaw / 2.0), math.cos(yaw / 2.0))
+                bad_pose = rng.random() < 0.3
+                feed = ('odom', _spoil(rng, pose) if bad_pose else pose)
+            elif event < 0.45:
+                feed = ('status', rng.choice(['', 'DRIVING', 'DRIVING', 'READY']))
+            elif event < 0.48:
+                feed = ('complete', rng.random() < 0.3)
+            else:
+                expected, actual = (replay.tick(stamp) for replay in replays)
+                problems = parity.compare(expected, actual, exact)
+                assert not problems, f'seed {seed}: {problems[:3]}'
+                if bad_pose or bad_path:
+                    # Only a stop that reads neither input can go out.
+                    assert expected is None or 'lookahead' not in expected, f'seed {seed}'
+                    refused += expected is None
+                    stops += expected is not None
+                continue
+            for replay in replays:
+                replay.feed(*feed, stamp)
+    assert refused > 2_000
+    assert stops > 500

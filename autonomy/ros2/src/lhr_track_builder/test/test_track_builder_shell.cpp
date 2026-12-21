@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -122,6 +123,34 @@ TEST_F(TrackBuilderShellTest, BuildsTheCenterlineFromCallbacks)
   ASSERT_EQ(path.poses.size(), 2u);
   EXPECT_DOUBLE_EQ(path.poses[0].pose.position.x, 2.0);
   EXPECT_DOUBLE_EQ(path.poses[1].pose.position.x, 4.0);
+}
+
+TEST_F(TrackBuilderShellTest, DropsANanConeInsteadOfThrowingFromTheTimer)
+{
+  // #555: the timer threw on every tick, which stops a whole component container.
+  TrackBuilderShell shell(rclcpp::NodeOptions{});
+  auto odom = std::make_shared<Odometry>();
+  odom->pose.pose.orientation.w = 1.0;
+  shell.on_odom(odom);
+  auto cones = std::make_shared<MarkerArray>();
+  for (int i = 0; i < 6; ++i) {
+    cones->markers.push_back(cone("left_cones", i, 3.0 * i, 1.75));
+    cones->markers.push_back(cone("right_cones", i, 3.0 * i, -1.75));
+  }
+  shell.on_cones(cones);
+  const auto want = shell.publish_centerline();
+  ASSERT_GT(want.poses.size(), 3u);
+
+  cones->markers.insert(
+    cones->markers.begin() + 3, cone("cones", 9, std::numeric_limits<double>::quiet_NaN(), 0.0));
+  cones->markers.push_back(cone("left_cones", 7, 6.0, std::numeric_limits<double>::infinity()));
+  shell.on_cones(cones);
+  nav_msgs::msg::Path got;
+  ASSERT_NO_THROW(got = shell.publish_centerline());
+  ASSERT_EQ(got.poses.size(), want.poses.size());
+  for (std::size_t i = 0; i < got.poses.size(); ++i) {
+    EXPECT_EQ(got.poses[i].pose.position, want.poses[i].pose.position) << i;
+  }
 }
 
 TEST_F(TrackBuilderShellTest, UnknownChainingStopsTheTimerAsInPython)

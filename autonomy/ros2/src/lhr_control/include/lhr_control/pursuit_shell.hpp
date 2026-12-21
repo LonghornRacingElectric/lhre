@@ -38,6 +38,8 @@ private:
 
   PursuitCore core_;
   std::vector<Point> points_;
+  // Throttles the warnings on the steady clock, not on sim time.
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
   rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_sub_;

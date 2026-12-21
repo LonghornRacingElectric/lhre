@@ -200,6 +200,12 @@ void TrackBuilderShell::on_cones(const MarkerArray::ConstSharedPtr & msg)
 {
   cone_observations(*msg, observations_);
   core_.cones(observations_);
+  const std::size_t dropped = core_.dropped_cones();
+  if (dropped > 0) {
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), steady_clock_, 5000, "Dropped %zu cones with a NaN or an infinite position.",
+      dropped);
+  }
   const std::size_t unknown = core_.unknown_cones().size();
   if (unknown > 0) {
     RCLCPP_WARN_THROTTLE(

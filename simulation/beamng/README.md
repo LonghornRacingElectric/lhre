@@ -87,6 +87,13 @@ python -m beamng.generator pack --out <mod>  # optional: a zip next to <mod>
 `<mod>` defaults to `%LOCALAPPDATA%/BeamNG/BeamNG.drive/current/mods/unpacked/lhr_orion`.
 The mod is generated. Do not commit it.
 
+`pack` writes `lhr_orion.zip` next to `<mod>`, or to the path of `--zip`.
+It is a mod that you can share. Put it in the `mods` folder of the user
+folder. Do not unzip it. `pack` stores each file that deflate does not
+make smaller. BeamNG 0.40.6 reads an entry as stored when its compressed
+size is equal to its size. With deflate, the game could not read the cone
+info files, which are about 50 bytes.
+
 For a mod with the meshes of a Blender build (see
 [Meshes from the Blender scene](#meshes-from-the-blender-scene)), pass the
 mesh spec of that build to the generator:
@@ -1512,13 +1519,16 @@ positions, so the run cannot set them. They build up during the warm-up.
 `--no-wheel-spin` sets the body motion only. The window logs must hold
 the warm-up: prepare them with `--pad-s` at least as long.
 
-`--warmup-s` must be 0 s or more. `--only <window>` runs only that
-window, and you can give it more than once. The command checks both
-before it opens the game. A negative warm-up, an `--only` name that
-`windows.json` does not have, or a folder with no windows stops it with
-one error line and exit code 1. A window whose run fails, for example
-one that spins the car, is a result: the command continues with the next
-window and ends with exit code 1. A game error in `prepare` or in an
+`--warmup-s` must be 0 s or more. With `--follow` it must be 0.01 s or
+more, one step of the lead-in reference. A shorter warm-up gives a
+reference file of one row, and the game cannot read it. `--only <window>`
+runs only that window, and you can give it more than once. The command
+checks both before it opens the game, and so does
+`python -m beamng.replay.capture --start state`. A warm-up that is too
+short, an `--only` name that `windows.json` does not have, or a folder
+with no windows stops it with one error line and exit code 1. A window
+whose run fails, for example one that spins the car, is a result: the
+command continues with the next window and ends with exit code 1. A game error in `prepare` or in an
 upload stops the command, as in the cold replay.
 
 Session 93 on the Drive day 12/08 config, on smallgrid (runs `t80_*`
@@ -2210,7 +2220,8 @@ The AI sends its inputs with the filter `FILTER_AI`, a string, and the
 drive logger stopped the vehicle Lua on it. The logger now writes -1 for
 it. The game's AI needs `--config quick`: the game resets the car when the
 AI puts it on the line, and the base config then waits for the RTD
-sequence again. `--speed-scale` multiplies the speeds. The output gives the
+sequence again. `--speed-scale` multiplies the speeds. `--laps` sets the
+laps to drive, 3 by default. It must be 1 or more. The output gives the
 line's own lap time and the game's lap times and hits. Before the AI
 starts, the command puts the cones back, waits 2 s for them to settle and
 takes their rest poses. So the game scores a cone that the car hits at the

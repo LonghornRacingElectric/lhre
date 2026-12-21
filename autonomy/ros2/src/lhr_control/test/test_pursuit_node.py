@@ -9,6 +9,7 @@ C++ core (test_cpp_core.py): the C++ shell has its own gtests.
 from contextlib import contextmanager
 from dataclasses import fields
 import math
+from unittest.mock import Mock
 
 from geometry_msgs.msg import PoseStamped
 from lhr_control.pursuit import PursuitConfig, PursuitCore
@@ -122,3 +123,33 @@ def test_messages_reach_the_core_and_every_topic_is_published():
         assert stop.speed == stop.steering_angle == 0.0
         # A stop publishes no goal point.
         assert len(pursuit._la_pub.messages) == 2
+
+
+def test_a_nan_pose_publishes_nothing_and_warns_with_a_throttle():
+    path = Path()
+    for x in range(31):
+        pose = PoseStamped()
+        pose.pose.position.x = float(x)
+        path.poses.append(pose)
+    odom = Odometry()
+    odom.pose.pose.position.x = math.nan
+    odom.pose.pose.orientation.w = 1.0
+    with node() as pursuit:
+        logger = Mock()
+        pursuit.get_logger = Mock(return_value=logger)
+        pursuit._path_cb(path)
+        pursuit._odom_cb(odom)
+        pursuit._control_loop()
+        # #554: this was full left lock at v_min.
+        assert pursuit._cmd_pub.messages == []
+        logger.warning.assert_called_once()
+        assert 'odom' in logger.warning.call_args.args[0]
+        assert logger.warning.call_args.kwargs == {'throttle_duration_sec': 5.0}
+
+        odom.pose.pose.position.x = 2.0
+        pursuit._odom_cb(odom)
+        pursuit._control_loop()
+        (cmd,) = pursuit._cmd_pub.messages
+        assert cmd.drive.steering_angle == 0.0
+        assert cmd.drive.speed > 0.0
+        logger.warning.assert_called_once()

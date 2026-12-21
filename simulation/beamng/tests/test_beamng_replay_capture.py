@@ -456,6 +456,15 @@ def test_main_reports_a_failure_before_the_game_opens_on_one_line(case, message,
     assert err.count("\n") == 1
 
 
+def test_main_stops_a_followed_start_with_a_too_short_warmup_before_the_game_opens(tmp_path, monkeypatch, capsys):
+    from beamng.drive.backend import BeamngpyBackend
+
+    monkeypatch.setattr(BeamngpyBackend, "open", staticmethod(lambda **kw: pytest.fail("the game opened")))
+    assert capture.main(capture_argv(tmp_path, "--start", "state", "--follow", "--warmup-s", "0")) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("python -m beamng.replay.capture: ") and "--follow needs a warm-up of 0.01 s or more" in err
+
+
 def test_main_stops_when_the_course_does_not_fit_the_area(tmp_path, monkeypatch, capsys):
     from beamng.course import areas
     from beamng.drive.backend import BeamngpyBackend
