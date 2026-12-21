@@ -8,7 +8,6 @@ from beamng import paths
 from beamng.drive import abuse, backend as be, cli, crash as check, maneuvers
 from beamng.generator import build as b
 from beamng.generator import crash, jbeam_doc
-from beamng.mesh import cones as cone_geometry
 
 JBEAM = f"vehicles/{paths.VEHICLE}/{paths.VEHICLE}.jbeam"
 G = 9.80665
@@ -112,10 +111,6 @@ def test_shell_boxes_come_off_whole_and_touch_only_at_their_leading_corners(mode
             p = model.nodes[n].pos
             assert p[0] >= hi[0] or "max_x" not in crash.SHELL_COLLIDING[name]
             assert p[2] >= hi[2] or "max_z" not in crash.SHELL_COLLIDING[name]
-        # Cones reach only the corners below their tip, so the nose touches them with its faces alone.
-        if name == "nose":
-            tip = cone_geometry.load_cone_geometry().CONE_SPECS["orange_large"].height_m
-            assert min(model.nodes[n].pos[2] for n in touching) > tip
         # A cone on the centre line meets no touching wing corner.
         if name.startswith("front_wing"):
             assert [abs(model.nodes[n].pos[1]) for n in touching] == [max(abs(box["min"][1]), abs(box["max"][1]))]
@@ -218,7 +213,7 @@ def test_crash_suite_covers_walls_a_car_into_the_side_a_parked_car_and_a_ramp():
     edge = wall["left_m"] - wall["width_m"] / 2
     left_wing = b.shell_boxes()["front_wing_left"]
     assert 0 < edge < left_wing["max"][1] and edge > b.shell_boxes()["nose"]["max"][1]
-    # The single cones stand on the centre line, where a cone tore the nose or a wing half off before.
+    # The single cones stand on the centre line, where a cone can tear the nose or a wing half off.
     for rid, size in (("crash-cone-small-15mps", "small"), ("crash-cone-large-20mps", "large")):
         (cone,) = runs[rid].params["crash"]["targets"]
         assert cone["model"] == be.VEHICLE_CONE and cone["config"].endswith(f"orange_{size}.pc")

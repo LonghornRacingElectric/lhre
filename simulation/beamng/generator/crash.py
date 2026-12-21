@@ -19,12 +19,10 @@ PANEL_GROUP = "lhr_orion_panel_{}"
 PANEL_NODE_WEIGHT = 0.01
 PANEL_STRENGTH = 400.0
 PANEL_YIELD = 160.0
-# Walls and cars must tear the panels off, cones must not (see the README). So only the top front corners of the nose
-# touch, above the tip of a large cone, and only the outer front corner of each front wing half.
-SHELL_COLLIDING = {"nose": ("max_x", "max_z"), "front_wing_left": ("max_x", "max_z", "outer_y"),
+# Only the outer front corner of each front wing half touches. Its inner corners stand on the centre line, where a
+# cone hit broke the half off.
+SHELL_COLLIDING = {"nose": ("max_x",), "front_wing_left": ("max_x", "max_z", "outer_y"),
                    "front_wing_right": ("max_x", "max_z", "outer_y"), "rear_wing": ("max_z",)}
-# Boxes with no collision faces. A cone that tumbled onto a wing half's faces broke it off at 15 m/s.
-SHELL_NO_FACES = ("front_wing_left", "front_wing_right")
 KINGPIN_BAR_STRENGTH = 2000.0
 ARB_BREAK_RAD = 0.5
 # The team has no IA test data, so IA_CRUSH is set from the FSAE IA test. See the README.

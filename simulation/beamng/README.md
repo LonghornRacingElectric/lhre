@@ -662,7 +662,7 @@ torque that can break them.
 | Frame | Tubes, joint beams and the frame nodes' mounts on the core | Yield (`beamDeform`) at 6 kN | 0.16 kN |
 | Front corner | Wishbone legs and pivot links | Break (`beamStrength`) at 32 kN | 15.4 kN |
 | Rear corner | Wishbone legs, pivot links and the toe link | Break at 20 kN | 4.41 kN |
-| Bodywork panels: front wing halves, nose, rear wing | Each box's mounts on the carrier nodes, and the beams of the box | Mounts break at 400 N. Box beams yield at 160 N | 74 N and 24 N |
+| Bodywork panels: front wing halves, nose, rear wing | Each box's mounts on the carrier nodes, and the beams of the box | Mounts break at 400 N. Box beams yield at 160 N | 200 N and 80 N |
 | Collision shell: sidepods, undertray | Each box's mounts on the carrier nodes | Break at 500 N | 70 N |
 | Impact attenuator | Crush beams to the front core nodes | Yield at 45 kN in all, along the car | Not loaded |
 | Anti-roll bars | Torsion bar | Break at 0.5 rad of twist | 0.15 rad |
@@ -684,9 +684,9 @@ torque that can break them.
   The front wing is two boxes, one on each side of the centre line, so a
   hit on one side breaks that half off. See
   [Bodywork panels](#bodywork-panels).
-- **Leading shell corners touch.** The top front corners of the nose,
-  the outer top front corner of each front wing half and the top corners
-  of the rear wing take part in collisions. Before, no shell corner did.
+- **Leading shell corners touch.** The front corners of the nose, the
+  outer top front corner of each front wing half and the top corners of
+  the rear wing take part in collisions. Before, no shell corner did.
   The other shell corners, and all corners lower than 0.15 m, stay out
   of collisions.
 - **The rest holds.** The core, the payload box, the uprights, the hub
@@ -716,11 +716,13 @@ the part bends with its box and flies off when the box breaks off.
   boxes 5 g. A box that breaks off takes the energy of its soft mounts,
   so it flies off at about 3.2 F / (m x 2400 rad/s) for a break force F
   and a corner mass m. At 5 g and 500 N, that is about 130 m/s. At 10 g
-  and 400 N, about 50 m/s. The panel nodes take their mass from
+  and 400 N, about 50 m/s. A lower force does not work: the cone run
+  puts 200 N on a front wing mount. The panel nodes take their mass from
   the payload box, which then has less inertia to give, so the core's
   torsional stiffness falls. To keep it above 184 kN m/rad, the IA nodes
   went from 0.15 kg to 0.08 kg.
-- **Cones do not tear panels off.** See [Cone strikes](#cone-strikes).
+- **A cone strike can damage the panels.** See
+  [Cone strikes](#cone-strikes).
 - **The aero stays.** The aero map pushes on the chassis nodes, so a car
   that has lost its wings keeps their downforce. This is a known gap.
 - The `frame` variant has no bodywork boxes. Its panel meshes ride on
@@ -728,48 +730,27 @@ the part bends with its box and flies off when the box breaks off.
 
 ### Cone strikes
 
-A real FSAE front wing usually survives a cone strike. It gets scuffed or
-a flap bends, but it stays on. Walls and cars must still tear the panels
-off. Two changes to the contact do this, and the limits stay:
-
-- **The nose touches only at its two top front corners**, 0.57 m above
-  the ground. A large cone is 0.505 m high, so it meets only the faces of
-  the nose. Through the low front corners, a large cone on the centre
-  line tore the nose off at 10 m/s to 20 m/s.
-- **The front wing halves have no collision faces.** A small cone on the
-  centre line at 15 m/s tumbled onto the faces of the left half and tore
-  it off. A wall touches only nodes, so the faces did nothing in a wall
-  hit. Each half still touches walls and cars at its outer top front
-  corner. A cone now goes into the wing mesh until it meets that corner,
-  a tire or the frame.
-
-Higher limits did not work. A yield at 400 N before a break at 800 N or
-1200 N saved the panels from the cones. But then the 10 m/s wall, the IA
-run and the offset wall crushed the nose and the wing in place and did
-not tear them off. In this model a cone and the offset wall put about the
-same 400 N on a wing mount.
+A cone strike can bend or tear off a front wing half or the nose. This is
+harsher than a real FSAE car, whose front wing usually survives a cone
+strike with a scuff or a bent flap. One reason is the cone: the game's
+cone has 3 times the FSG mass on purpose, so that it does not make the
+car unstable (see [Knocked cones](#knocked-cones)). Gray accepted this on
+2026-12-20, rather than remove the wing's collision or raise the limits.
+Higher limits did not work: with a yield at 400 N before a break at
+800 N or 1200 N, the walls only crushed the panels in place. The wing and
+the nose keep their collision faces and corners.
 
 Straight strikes on BeamNG.tech 0.40.6 on hil, 2026-12-20, at 10, 15 and
-20 m/s, with the game's cones (3 times the real mass, see
-[Knocked cones](#knocked-cones)):
+20 m/s:
 
-| Strike | Before | After |
-| --- | --- | --- |
-| Small or large cone at the middle of a wing half or at its endplate, 12 runs | Nothing came off | Nothing came off |
-| Small cone on the centre line | Left wing half came off at 15 m/s | Nothing came off. The nose bent up to 9 mm |
-| Large cone on the centre line | Nose came off at each speed | Nothing came off |
-| A line of 30 cones at 15 m/s. The car hit 2 to 5 of them before the hits turned it off the line | Nose | Nothing came off. The left wing half bent 14 mm |
-| The same line at 20 m/s. The car hit 1 to 4 | Nose, left wing half, undertray | Left sidepod (a collision box, no mesh) |
-| The game's AI on the COTA fallback line, physics cones | After 5 cones in 4 s: both wing halves, the nose and the undertray. Then the car stopped | After 10 cones in 10 s: the undertray. Then the car stopped |
+| Strike | What came off |
+| --- | --- |
+| Small or large cone at the middle of a wing half or at its endplate, 12 runs | Nothing. A large cone at the endplate at 20 m/s went into the rear left wheel and broke that corner off |
+| Small cone on the centre line | The left wing half at 15 m/s. At 20 m/s the left half bent 12 mm. Nothing at 10 m/s |
+| Large cone on the centre line | The nose at each speed |
 
-- The AI finished no lap of COTA on either model. The car stopped on the
-  course after its cone hits, as the AI did on FSG (see
-  [AI line following](#ai-line-following)).
-- A large cone at the left endplate at 20 m/s ended in the rear left
-  wheel and broke that corner off, on both models. A real large cone
-  weighs a third as much.
-- The crash suite keeps two single cones and a line of five as
-  [crash runs](#crash-runs).
+The crash suite has three cone runs (see [Crash runs](#crash-runs)). The
+results are in [Crash results](#crash-results).
 
 ### Crash results
 
@@ -781,26 +762,25 @@ chassis speed, so they are the car's deceleration, not a driver's.
 
 | Run | Before: resets | Before: peak / mean (g), rebound | After: resets | After: peak / mean (g), rebound | After: off |
 | --- | ---: | --- | ---: | --- | --- |
-| `crash-ia-7mps` | 0 | 55 / 39, 0.82 | 0 | 20 / 17, 0.31 | Nose |
-| `crash-wall-10mps` | 0 | 78 / 54, 0.73 | 0 | 47 / 25, 0.34 | Nose, left front wing half |
-| `crash-wall-20mps` | 0 | 147 / 101, 0.55 | 0 | 101 / 61, 0.28 | Nose, both front wing halves, one rear corner |
-| `crash-wall-30mps` | 0 | 206 / 125, 0.69 | 0 | 119 / 83, 0.19 | Nose, both front wing halves, rear wing, two rear corners |
-| `crash-wall45-20mps` | 1 | Diverged | 0 | 118 / 6, 0.29 | Nose, left front wing half, two left corners |
+| `crash-ia-7mps` | 0 | 55 / 39, 0.82 | 0 | 20 / 17, 0.32 | Nose |
+| `crash-wall-10mps` | 0 | 78 / 54, 0.73 | 0 | 46 / 25, 0.33 | Nose, left front wing half |
+| `crash-wall-20mps` | 0 | 147 / 101, 0.55 | 0 | 101 / 61, 0.28 | Nose, both front wing halves, rear wing, two rear corners |
+| `crash-wall-30mps` | 0 | 206 / 125, 0.69 | 0 | 119 / 84, 0.19 | Nose, both front wing halves, two rear corners |
+| `crash-wall45-20mps` | 1 | Diverged | 0 | 125 / 6, 0.28 | Nose, left front wing half, two left corners |
 | `crash-offset-left-15mps` | - | Not run | 0 | 15 / 2 | Left front wing half, two left corners |
-| `crash-parked-20mps` | 0 | 42 / 21 | 0 | 35 / 15 | Nose |
-| `crash-side-15mps` | 0 | 15 / 12 | 0 | 17 / 12 | Left sidepod, undertray, rear wing, two rear corners |
-| `crash-ramp-20mps` | 1 of 2 | Diverged once | 0 | No hit | Left front wing half, rear wing, three corners |
-| `crash-cone-small-15mps` | - | Not run | 0 | 2 / 0 | None. The nose bent 9 mm |
-| `crash-cone-large-20mps` | - | Not run | 0 | 5 / 0 | None |
-| `crash-cones-20mps` | - | Not run | 0 | 4 / 1 | None. The car hit the first 3 cones |
+| `crash-parked-20mps` | 0 | 42 / 21 | 0 | 36 / 15 | Nose, right front wing half |
+| `crash-side-15mps` | 0 | 15 / 12 | 0 | 16 / 12 | Left sidepod, undertray, three corners |
+| `crash-ramp-20mps` | 1 of 2 | Diverged once | 0 | No hit | Left front wing half, rear wing, two left corners |
+| `crash-cone-small-15mps` | - | Not run | 0 | 2 / 0 | Left front wing half |
+| `crash-cone-large-20mps` | - | Not run | 0 | 4 / 1 | Nose |
+| `crash-cones-20mps` | - | Not run | 0 | 7 / 6 | Nose, undertray, rear left corner. The car hit the first 2 cones |
 | `crash-steer-*` (5 runs) | 0 | No hit | 0 | No hit | None |
 
 - The "after" model never diverged in 17 runs, and no node passed
   1000 m/s against the chassis. Light nodes still reach high speeds for a
-  short time: a front frame node reached 520 m/s in the parked car run
-  and a side frame node 433 m/s in the side hit. The panel nodes reached
-  140 m/s against the chassis when the parked car crushed the nose, and
-  at most 64 m/s in the other runs.
+  short time: a front frame node reached 522 m/s in the parked car run
+  and a side frame node 329 m/s in the side hit. The bodywork panels
+  that broke off moved at most 62 m/s against the chassis.
 - In the offset run, only the left half of the front wing breaks off.
   The right half and the nose stay on.
 - The same run on the same model gives the same CSV in the game's stepped
@@ -809,7 +789,7 @@ chassis speed, so they are the car's deceleration, not a driver's.
 - The mean deceleration of the 45 deg wall run is low because the car
   slides along the wall.
 - The IA crushed 0.14 m at 7 m/s, 0.24 m at 10 m/s, 0.43 m at 20 m/s and
-  0.64 m at 30 m/s. Past 0.2 m it goes behind the bulkhead line, because
+  0.63 m at 30 m/s. Past 0.2 m it goes behind the bulkhead line, because
   no beam stops it there.
 - The steer runs did not diverge on either model, on `smallgrid` in the
   stepped mode. So they did not find the two instabilities that a player
@@ -823,16 +803,18 @@ Normal driving, in the 22 abuse runs:
   corners, every run gave the same CSV as before, bit for bit. No limit
   was reached.
 - With the panel limits out of reach, every run gave the same CSV as
-  with the panel limits, to 1e-8. Two runs of the same model differ as
-  much: their logged wheelbase differs by 9 µm in about half the runs.
-  So no panel limit is reached in normal driving.
+  with the panel limits, bit for bit. So no panel limit is reached in
+  normal driving. In the 5 m/s cone run, the highest panel beam force is
+  199 N, and no panel comes off.
 - In the 7 corner runs, the full change moved no angle by more than
-  0.27 deg and no lateral acceleration by more than 0.13 m/s^2. Shell
+  0.30 deg and no lateral acceleration by more than 0.18 m/s^2. Shell
   corners of 5.001 g instead of 5 g, with no other change, moved them by
   up to 0.20 deg and 0.28 m/s^2. In the 15 runs that lock, slide or spin,
   the metrics moved about as much as with the 5.001 g corners. A wheel's
-  peak steer angle moved by up to 1.6 deg, against 0.8 deg. No run
-  changed its result. The cone run pushes the cone 21 m, as before.
+  peak steer angle moved by up to 5.0 deg, against 3.7 deg. One run
+  changed its result. The gamepad corner at 10 m/s and full throttle now
+  passes, because the check no longer finds its second yaw swing of
+  0.03 rad/s. The cone run pushes the cone 21 m, as before.
 
 ### Impact attenuator
 
@@ -1279,9 +1261,9 @@ has 17 runs:
 | `crash-wall45-20mps` | Into a rigid wall that is turned 45 deg, at 20 m/s. The front-left corner hits first |
 | `crash-offset-left-15mps` | Into a rigid wall whose inner edge stands 0.3 m left of the centre line, at 15 m/s. The left half of the front wing and the left front wheel hit. The nose misses |
 | `crash-parked-20mps` | Into the back of a parked stock car (the Ibishu Covet) at 20 m/s |
-| `crash-cone-small-15mps` | A small cone on the centre line at 15 m/s. No panel may come off |
-| `crash-cone-large-20mps` | A large cone on the centre line at 20 m/s. No panel may come off |
-| `crash-cones-20mps` | Five cones in a line, 15 m apart, at the centre, the middle of each wing half and each endplate, at 20 m/s. The first and the fourth are large. No panel may come off |
+| `crash-cone-small-15mps` | A small cone on the centre line at 15 m/s. The run shows what a cone strike does to the panels |
+| `crash-cone-large-20mps` | A large cone on the centre line at 20 m/s |
+| `crash-cones-20mps` | Five cones in a line, 15 m apart, at the centre, the middle of each wing half and each endplate, at 20 m/s. The first and the fourth are large |
 | `crash-side-15mps` | Orion stands with its parking brake on, and a stock car drives into its left side at 15 m/s |
 | `crash-ramp-20mps` | A ramp 0.8 m high and 3 m long under the left wheels only, at 20 m/s |
 | `crash-steer-0mps`, `-0mps-thr50` | From rest, the handwheel swings from lock to lock 3 times at 1 Hz. The second run holds 50% throttle |
@@ -6785,9 +6767,9 @@ tests. They need no game. To run only these tests on the host, run
   corners touch. The panel boxes are heavier, their beams bend before
   their mounts break, and each panel mesh rides on its own box. In the
   `frame` variant the panel meshes ride on the chassis. The Blender rules
-  put each front wing half in a group of its own. Only the top front
-  corners of the nose touch, above a large cone, and the wing halves have
-  no collision faces. The crash suite has the three cone runs. The impact attenuator sits ahead of the bulkhead,
+  put each front wing half in a group of its own. Every bodywork box,
+  the front wing halves too, has its collision faces. The crash suite has
+  the three cone runs. The impact attenuator sits ahead of the bulkhead,
   crushes at 45 kN in all, meets the FSAE test on paper and stays inside
   the node budget. The JBeam writes the options, and the `frame` variant
   has none. The crash suite has its 17 runs, and the targets stand past

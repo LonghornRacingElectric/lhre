@@ -356,8 +356,8 @@ CRASH_SIDE_SPEED_MPS = 15.0
 # front wheel, and misses the nose.
 CRASH_OFFSET_SPEED_MPS = 15.0
 CRASH_OFFSET_EDGE_M = 0.3
-# Cone strikes must not tear a panel off. A small and a large cone on the centre line, and a line of cones at the
-# centre, the middle of each wing half and each endplate. With no steering, the hits turn the car off a longer line.
+# Cone strikes, to see what they do to the panels: a small and a large cone on the centre line, and a line of cones at
+# the centre, the middle of each wing half and each endplate. With no steering, the hits turn the car off a longer line.
 CRASH_CONE_STRIKES = (("small", 15.0), ("large", 20.0))
 CRASH_CONE_LINE_SPEED_MPS = 20.0
 CRASH_CONE_LINE_GAP_M = 15.0
