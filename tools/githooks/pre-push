@@ -2,19 +2,31 @@
 # Git runs this before each push, for every agent and person. See README.md.
 set -u
 root="$(git rev-parse --show-toplevel)" || exit 1
+remote="${1:-the remote}"
 
 zero_re='^0+$'
+head="$(git rev-parse -q --verify HEAD || true)"
+to_check=()
 while read -r local_ref local_sha remote_ref remote_sha; do
-  [ "$remote_ref" = refs/heads/main ] || continue
-  if [[ "$local_sha" =~ $zero_re ]]; then
-    echo "pre-push: refusing to delete main." >&2
-    exit 1
+  if [ "$remote_ref" = refs/heads/main ]; then
+    if [[ "$local_sha" =~ $zero_re ]]; then
+      echo "pre-push: refusing to delete main on $remote." >&2
+      exit 1
+    fi
+    if [[ ! "$remote_sha" =~ $zero_re ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      echo "pre-push: refusing to push $local_ref to main on $remote: it does not contain $remote's main. Fetch first. If you meant to overwrite main, do not." >&2
+      exit 1
+    fi
   fi
-  # A push that does not contain the remote main is a force push.
-  if [[ ! "$remote_sha" =~ $zero_re ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
-    echo "pre-push: refusing to force-push main ($local_ref does not contain origin's main)." >&2
-    exit 1
+  # Lint the branches that you push. A delete or a tag has nothing new to lint.
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  [[ "$local_sha" =~ $zero_re ]] && continue
+  if [ "$local_sha" = "$head" ]; then
+    to_check+=("$local_sha")
+  else
+    echo "pre-push: $local_ref is not checked out, so it is not linted here. CI lints it." >&2
   fi
 done
 
-bash "$root/tools/check/check.sh" --pre-push
+[ "${#to_check[@]}" -gt 0 ] || exit 0
+bash "$root/tools/check/check.sh" --pre-push --rev "${to_check[0]}"

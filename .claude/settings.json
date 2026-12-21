@@ -7,14 +7,16 @@
       "Bash(git -C * clean*)"
     ],
     "deny": [
-      "Bash(git push *--force*main*)",
-      "Bash(git push *main*--force*)",
-      "Bash(git push *-f *main*)",
-      "Bash(git push *main* -f*)",
-      "Bash(git push *+*main*)",
-      "Read(.env)",
-      "Read(.env.local)",
-      "Read(.env.production)"
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push *:refs/heads/main)",
+      "Bash(git push *:refs/heads/main *)",
+      "Read(/.env)",
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.production)"
     ]
   },
   "hooks": {
@@ -23,11 +25,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ \"$(uname -s)\" = Linux ] && ! docker info >/dev/null 2>&1; then sudo -n service docker start; fi; exit 0"
+            "command": "if [ \"$(uname -s)\" = Linux ] && ! docker info >/dev/null 2>&1; then sudo -n service docker start >/dev/null 2>&1 || echo 'Docker is not running, and the hook could not start it. make -C simulation and the telemetry stack tests need it.'; fi; exit 0"
           },
           {
             "type": "command",
-            "command": "bash \"$(git rev-parse --show-toplevel)/tools/githooks/install.sh\" --quiet; exit 0"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && bash tools/githooks/install.sh --quiet; exit 0"
           }
         ]
       }
@@ -37,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$(git rev-parse --show-toplevel)/tools/check/check.sh\" --hook",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && bash tools/check/check.sh --hook",
             "timeout": 120
           }
         ]

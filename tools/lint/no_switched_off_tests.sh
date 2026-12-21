@@ -15,6 +15,8 @@ scan 'flaky *= *True|enable_tests *= *False' -- '*BUILD' '*BUILD.bazel' '*.bzl' 
 scan '(^|[^[:alnum:]_])(DISABLED_|GTEST_SKIP)' -- '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp'
 # skipif stays allowed: a platform guard is not a switched-off test.
 scan '(^|[^[:alnum:]_])(mark\.(skip|xfail)|unittest\.(skip|expectedFailure))([^[:alnum:]_]|$)|^[[:space:]]*@(skip|expectedFailure)([^[:alnum:]_]|$)' -- '*.py'
+# A guard that is always true is a skip too, and so is the flag that unittest reads.
+scan '[Ss]kip[Ii]f\([[:space:]]*True[[:space:]]*[,)]|__unittest_skip__' -- '*.py'
 if [ "$found" -eq 1 ]; then
   echo "::error::A test is switched off (flaky, enable_tests = False, DISABLED_, GTEST_SKIP, or a pytest/unittest skip). Fix or delete it." >&2
   exit 1
