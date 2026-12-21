@@ -132,6 +132,11 @@ class CheckTest(unittest.TestCase):
         self.check("--all", "boards/VCU/Src", FAKE_ORIGIN="1")
         self.assertIn("--test_output=errors //boards/VCU/...", self.calls_text())
 
+    def test_a_package_sibling_does_not_pull_in_the_parent(self):
+        write(self.root / "boards/Other/src/a.c", "")
+        self.check("--all", "boards/Other/src", FAKE_ORIGIN="1")
+        self.assertNotIn("bazel test", self.calls_text())
+
     def test_a_folder_in_no_package_runs_no_bazel_test(self):
         write(self.root / "notes/a.txt", "")
         self.check("--all", "notes", FAKE_ORIGIN="1")

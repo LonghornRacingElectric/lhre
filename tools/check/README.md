@@ -21,9 +21,10 @@ A PATH limits the check to those folders or files:
 - The areas of each PATH run their tests, even when nothing changed
   there. A folder brings in every area below it.
 - Bazel tests only `//PATH/...`, so `check.sh boards/VCU` tests the VCU
-  and not the whole repo. A folder with no `BUILD` file tests the
-  package that holds it. A file at the repo root, or a folder in no
-  package, runs no Bazel test. A package with no tests passes.
+  and not the whole repo. A folder with no `BUILD` file at or below it
+  tests the package that holds it: the nearest parent with its own `BUILD`
+  file. A file at the repo root, or a folder in no package, runs no Bazel
+  test. A package with no tests passes.
 
 A PATH is relative to the folder that you run the script from. `.` at the
 repo root means the whole repo, also next to other PATHs. A PATH outside

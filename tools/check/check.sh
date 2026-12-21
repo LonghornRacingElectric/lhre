@@ -285,10 +285,14 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
         *)
           [ -d "$p" ] || p="$(dirname "$p")"
           # With no BUILD file at or below the folder, test the package that
-          # holds it. A folder in no package adds no target.
-          while [ "$p" != . ] && [ -z "$(find "$p" \( -name BUILD -o -name BUILD.bazel \) -print -quit 2>/dev/null)" ]; do
+          # holds it: the nearest parent with its own BUILD file. A folder in
+          # no package adds no target.
+          if [ -z "$(find "$p" \( -name BUILD -o -name BUILD.bazel \) -print -quit 2>/dev/null)" ]; then
             p="$(dirname "$p")"
-          done
+            while [ "$p" != . ] && [ ! -e "$p/BUILD" ] && [ ! -e "$p/BUILD.bazel" ]; do
+              p="$(dirname "$p")"
+            done
+          fi
           if [ "$p" != . ]; then targets+=("//$p/..."); fi
           ;;
       esac
