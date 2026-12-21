@@ -11,15 +11,22 @@ do not load them on their own.
 
 ## Check your work
 
+Before you push, or say that a change is done, run `check.sh` and do the
+steps in the [verify](docs/skills/verify/SKILL.md) skill. This is the bar
+for every agent and every person.
+
 ```bash
-tools/check/check.sh          # the checks CI runs, for the files you changed
-tools/check/check.sh --fast   # lint only, in seconds
+bash tools/githooks/install.sh   # once in each clone: git hooks for every agent
+tools/check/check.sh             # the checks CI runs, for the files you changed
+tools/check/check.sh --fast      # lint only, in seconds
 ```
 
-The [verify](docs/skills/verify/SKILL.md) skill says how to prove that a
-change works. [tools/check](tools/check/README.md) says what `check.sh`
-runs and what it leaves to CI. Claude Code runs `check.sh --hook` when it
-tries to stop.
+The [git hooks](tools/githooks/README.md) refuse a force push or a delete
+of `main` and run the lint checks before each push.
+
+[tools/check](tools/check/README.md) says what `check.sh` runs and what it
+leaves to CI. Claude Code also runs `check.sh --hook` when it tries to
+stop.
 
 Bazel runs on the BuildBuddy executors when `.bazelrc.user` has a key
 ([README.md](README.md#remote-build-setup-buildbuddy)). With no key, add

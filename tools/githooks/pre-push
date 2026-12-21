@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Git runs this before each push, for every agent and person. See README.md.
+set -u
+root="$(git rev-parse --show-toplevel)" || exit 1
+
+zero_re='^0+$'
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = refs/heads/main ] || continue
+  if [[ "$local_sha" =~ $zero_re ]]; then
+    echo "pre-push: refusing to delete main." >&2
+    exit 1
+  fi
+  # A push that does not contain the remote main is a force push.
+  if [[ ! "$remote_sha" =~ $zero_re ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    echo "pre-push: refusing to force-push main ($local_ref does not contain origin's main)." >&2
+    exit 1
+  fi
+done
+
+bash "$root/tools/check/check.sh" --pre-push

@@ -4,7 +4,7 @@
 uv run --group lint ruff check          # Python (CI runs this)
 uv run --group lint ruff check --fix    # apply the safe fixes
 uv run --group lint actionlint          # GitHub workflows (CI runs this)
-git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart ':!autonomy' ':!simulation/bobsim' \
+git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart tools/githooks/pre-push ':!autonomy' ':!simulation/bobsim' \
   | xargs -0 uv run --group lint shellcheck --severity=warning   # shell (CI runs this)
 ```
 

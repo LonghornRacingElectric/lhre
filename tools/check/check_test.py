@@ -14,11 +14,12 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check.sh")
-TOOLS = ("bash", "cat", "grep", "mktemp", "rm", "sed", "sort", "tail", "tr")
+TOOLS = ("bash", "cat", "dirname", "grep", "mktemp", "rm", "sed", "sort", "tail", "tr")
 
 FAKE_GIT = """
 case "$1 $2" in
   "rev-parse --show-toplevel") echo "$FAKE_ROOT" ;;
+  "rev-parse --show-prefix") echo ;;
   "rev-parse -q") exit 1 ;;
   "diff --name-only") cat "$FAKE_ROOT/changed" ;;
   "ls-files --others") ;;
@@ -27,6 +28,8 @@ esac
 """
 # The fake lint fails while a file named BAD exists.
 FAKE_LINT = '[ ! -e BAD ] || { echo "BAD is switched off"; exit 1; }\n'
+# The fake area map turns on Bazel only.
+FAKE_CHANGES = 'import sys\nsys.stdin.read()\nprint("bazel=true")\n'
 
 
 def write(path, text, executable=False):
@@ -56,6 +59,10 @@ class CheckTest(unittest.TestCase):
         write(self.root / "tools/lint/no_switched_off_tests.sh", FAKE_LINT)
         write(self.root / "tools/skills/sync.py", "")
         write(self.root / "tools/docs_check/docs_check.py", "")
+        write(self.root / "tools/ci/changes.py", FAKE_CHANGES)
+        write(self.root / "boards/VCU/main.c", "")
+        self.bazel_log = Path(tmp.name) / "bazel.log"
+        write(bin_dir / "bazel", f'#!/bin/sh\necho "$*" >> {self.bazel_log}\n', executable=True)
 
     def check(self, *args, stdin=""):
         env = {"PATH": self.path, "FAKE_ROOT": str(self.root), "TMPDIR": str(self.tmpdir)}
@@ -82,6 +89,26 @@ class CheckTest(unittest.TestCase):
     def test_unknown_flag_exits_2(self):
         self.assertEqual(self.check("--nope").returncode, 2)
 
+    def test_unknown_path_exits_2(self):
+        self.assertEqual(self.check("--fast", "nope").returncode, 2)
+
+    def test_a_path_limits_the_changed_files(self):
+        self.change(bad=True)
+        self.assertEqual(self.check("--pre-push").returncode, 1)
+        # a.py is outside boards/, so nothing in scope changed.
+        result = self.check("--pre-push", "boards")
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+
+    def test_a_path_limits_the_bazel_targets(self):
+        result = self.check("boards/VCU/main.c")
+        self.assertIn("--test_output=errors //boards/VCU/...", self.bazel_log.read_text())
+        self.assertIn("No .bazelrc.user", result.stdout)
+
+    def test_no_path_tests_every_bazel_target(self):
+        self.change(bad=False)
+        self.check()
+        self.assertIn("--test_output=errors //...", self.bazel_log.read_text())
+
     def test_hook_with_no_changes_passes_silently(self):
         result = self.hook()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
@@ -97,6 +124,16 @@ class CheckTest(unittest.TestCase):
         result = self.check("--fast")
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAIL  ruff: uv is not installed", result.stdout)
+
+    def test_pre_push_skips_a_missing_tool_and_fails_on_a_finding(self):
+        self.change(bad=False)
+        result = self.check("--pre-push")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("SKIP  ruff: no uv", result.stdout)
+        self.change(bad=True)
+        result = self.check("--pre-push")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--no-verify", result.stdout)
 
     def test_hook_sends_claude_back_then_gives_up_after_3_tries(self):
         self.change(bad=True)

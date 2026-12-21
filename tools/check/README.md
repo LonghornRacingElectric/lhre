@@ -10,7 +10,17 @@ job uses.
 tools/check/check.sh          # lint, then the local tests of each changed area
 tools/check/check.sh --fast   # lint only
 tools/check/check.sh --all    # lint, then every area, as if every file changed
+tools/check/check.sh boards/VCU simulation   # only these folders
 ```
+
+A PATH limits the check to those folders or files. Lint reads only the
+changed files there. The areas of each PATH run their tests even when
+nothing changed there. Bazel tests only `//PATH/...`, so
+`check.sh boards/VCU` tests the VCU and not the whole repo. Give a PATH
+relative to the folder that you run the script from.
+
+`--hook` is for the Claude Code Stop hook. `--pre-push` is for the
+[git pre-push hook](../githooks/README.md), which runs for every agent.
 
 It prints `PASS`, `FAIL` or `SKIP` for each check, then the list of
 failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
@@ -30,10 +40,11 @@ failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
 default mode takes as long as Bazel needs.
 
 These areas print `SKIP` and the CI job that checks them: FourPost,
-autonomy, BEVO images, the telemetry stack and the telemetry viewer. They
-need hil, the autonomy image, Docker Compose or secrets, or they are
-slow. The [verify skill](../../docs/skills/verify/SKILL.md)
-says how to run them by hand.
+autonomy, BEVO images and the dash frontend, the telemetry stack and the
+telemetry viewer. They need hil, the autonomy image, Docker Compose,
+secrets or npm, or they are slow. The
+[verify skill](../../docs/skills/verify/SKILL.md) says how to run them by
+hand.
 
 With no `.bazelrc.user`, Bazel runs with `--config=local`. A missing tool
 is a `FAIL` that names the tool. `check.sh` never installs anything.
@@ -47,6 +58,7 @@ runs `check.sh --hook` when Claude Code tries to end its turn.
 - Otherwise it runs the `--fast` checks. A failure exits 2. That sends the
   output back to Claude, which must fix it before it can stop.
 - A missing tool is a `SKIP` in the hook, because the agent cannot fix it.
+  `--pre-push` does the same, so a person without `uv` can still push.
 - After 3 failed tries in one session, the hook lets Claude stop and shows
   a warning. A check that the agent cannot fix must not loop forever. CI
   still fails on it.

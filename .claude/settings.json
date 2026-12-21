@@ -24,6 +24,10 @@
           {
             "type": "command",
             "command": "if [ \"$(uname -s)\" = Linux ] && ! docker info >/dev/null 2>&1; then sudo -n service docker start; fi; exit 0"
+          },
+          {
+            "type": "command",
+            "command": "bash \"$(git rev-parse --show-toplevel)/tools/githooks/install.sh\" --quiet; exit 0"
           }
         ]
       }

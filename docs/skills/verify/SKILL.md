@@ -16,6 +16,7 @@ Find the failure on your machine first.
 tools/check/check.sh          # lint, then the local tests of each area you changed
 tools/check/check.sh --fast   # lint only, in seconds
 tools/check/check.sh --all    # every area, as if every file changed
+tools/check/check.sh boards/VCU   # only this folder, and Bazel tests //boards/VCU/...
 ```
 
 [tools/check](../../../tools/check/README.md) says what each mode runs and
@@ -42,6 +43,7 @@ Run the narrowest target that covers your change. Read its output.
 | A study | `make -C simulation study S=<name>` |
 | `autonomy/` | `cd autonomy/ros2 && ./scripts/build.sh && colcon test`. Ubuntu 24.04 only. See [autonomy/AGENTS.md](../../../autonomy/AGENTS.md). |
 | Telemetry services | See the Tests section of [apps/telemetry](../../../apps/telemetry/README.md). |
+| BEVO dash frontend | In `apps/BEVO/dashd/frontend`, run `npm ci`, then `npm test -- --watchAll=false`. |
 | Telemetry viewer | In `apps/telemetry/analysis/database/viewer_tool`, run `npm ci`, then `npm run typecheck`, `npm run lint` and `npm run build`. |
 | Docs | `uv run --group docs mkdocs build --strict` |
 

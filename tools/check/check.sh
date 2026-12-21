@@ -5,27 +5,43 @@ set -u
 
 usage() {
   cat <<'EOF'
-Usage: tools/check/check.sh [--fast | --all | --hook]
+Usage: tools/check/check.sh [--fast | --all | --hook | --pre-push] [PATH...]
 
   (no flag)  Lint, then each changed area's local tests.
+  PATH...    Check only these folders or files. Their areas' tests run even
+             with no change there, and Bazel tests only //PATH/... .
   --fast     Lint only. It takes seconds.
   --all      Lint, then every area's local tests, as if every file changed.
   --hook     The Claude Code Stop hook: --fast, exit 2 on a failure.
+  --pre-push The git pre-push hook: --fast, and a missing tool is a skip.
 EOF
 }
 
 mode=changed
-case "${1:-}" in
-  "") ;;
-  --fast) mode=fast ;;
-  --all) mode=all ;;
-  --hook) mode=hook ;;
-  -h | --help) usage; exit 0 ;;
-  *) usage >&2; exit 2 ;;
-esac
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    --fast) mode=fast ;;
+    --all) mode=all ;;
+    --hook) mode=hook ;;
+    --pre-push) mode=pre-push ;;
+    -h | --help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) args+=("$arg") ;;
+  esac
+done
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "check.sh: not in a git checkout" >&2; exit 2; }
+# A PATH is relative to where you ran the script. Make it relative to the root.
+prefix="$(git rev-parse --show-prefix)"
 cd "$root" || exit 2
+scope=()
+for arg in "${args[@]+"${args[@]}"}"; do
+  path="$prefix${arg#./}"
+  path="${path%/}"
+  [ -e "$path" ] || { echo "check.sh: no such path: $arg" >&2; exit 2; }
+  scope+=("$path")
+done
 
 # The hook sends its output to Claude on stderr. Everyone else reads stdout.
 if [ "$mode" = hook ]; then exec 3>&2; else exec 3>&1; fi
@@ -46,7 +62,23 @@ fi
 # --no-renames lists a renamed file's old path too, as CI's Changes job does.
 changed="$( { git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | sort -u)"
 
-if [ "$mode" = hook ] && [ -z "$changed" ]; then
+in_scope() {
+  local p
+  [ "${#scope[@]}" -eq 0 ] && return 0
+  for p in "${scope[@]}"; do
+    case "$1" in "$p" | "$p"/*) return 0 ;; esac
+  done
+  return 1
+}
+if [ "${#scope[@]}" -gt 0 ]; then
+  kept=""
+  while IFS= read -r f; do
+    [ -n "$f" ] && in_scope "$f" && kept+="$f"$'\n'
+  done <<<"$changed"
+  changed="${kept%$'\n'}"
+fi
+
+if { [ "$mode" = hook ] || [ "$mode" = pre-push ]; } && [ -z "$changed" ]; then
   exit 0
 fi
 
@@ -81,12 +113,12 @@ run() {
 }
 
 # need NAME TOOL HINT: true when TOOL is on PATH. Otherwise the check fails,
-# except in the hook, where a missing tool is not something the agent can fix.
+# except in the hooks, where a missing tool must not block an agent or a push.
 need() {
   if command -v "$2" >/dev/null 2>&1; then
     return 0
   fi
-  if [ "$mode" = hook ]; then
+  if [ "$mode" = hook ] || [ "$mode" = pre-push ]; then
     skipped+=("$1: no $2 ($3)")
   else
     say "FAIL  $1: $2 is not installed. $3"
@@ -106,17 +138,24 @@ shellcheck_changed() {
     [ -f "$f" ] || continue
     case "$f" in
       autonomy/* | simulation/bobsim/*) continue ;;
-      *.sh | *.bash | apps/BEVO/dashd/deploy/labwc-autostart) files+=("$f") ;;
+      *.sh | *.bash | apps/BEVO/dashd/deploy/labwc-autostart | tools/githooks/pre-push) files+=("$f") ;;
     esac
   done <<<"$changed"
   [ "${#files[@]}" -eq 0 ] || uv run --group lint shellcheck --severity=warning "${files[@]}"
 }
 
-say "Checking $(printf '%s\n' "$changed" | grep -c .) changed file(s) against ${base:0:12}."
+say "Checking $(printf '%s\n' "$changed" | grep -c .) changed file(s) against ${base:0:12}${scope[*]+ in ${scope[*]}}."
 
 # Lint: the CI Lint job. It always runs and takes seconds.
 if need ruff uv "Install uv: https://docs.astral.sh/uv/"; then
-  run "ruff" uv run --group lint ruff check
+  # Ruff reads a file that you name as Python, so pass it folders and .py files only.
+  ruff_paths=()
+  for p in "${scope[@]+"${scope[@]}"}"; do
+    case "$p" in *.py | *.pyi) ruff_paths+=("$p") ;; *) [ -d "$p" ] && ruff_paths+=("$p") ;; esac
+  done
+  if [ "${#scope[@]}" -eq 0 ] || [ "${#ruff_paths[@]}" -gt 0 ]; then
+    run "ruff" uv run --group lint ruff check "${ruff_paths[@]+"${ruff_paths[@]}"}"
+  fi
   run "shellcheck (changed scripts)" shellcheck_changed
   if [ "$mode" = all ] || printf '%s\n' "$changed" | grep -q '^\.github/workflows/'; then
     run "actionlint" uv run --group lint actionlint
@@ -133,7 +172,12 @@ fi
 if [ "$mode" = changed ] || [ "$mode" = all ]; then
   changes_flags=(--event pull_request)
   [ "$mode" = all ] && changes_flags+=(--everything)
-  areas="$(printf '%s\n' "$changed" | "${PY:-python3}" tools/ci/changes.py "${changes_flags[@]}")"
+  # With a PATH, its areas run as if a file in it changed.
+  area_input="$changed"
+  for p in "${scope[@]+"${scope[@]}"}"; do
+    if [ -d "$p" ]; then area_input+=$'\n'"$p/x"; else area_input+=$'\n'"$p"; fi
+  done
+  areas="$(printf '%s\n' "$area_input" | "${PY:-python3}" tools/ci/changes.py "${changes_flags[@]}")"
   on() { printf '%s\n' "$areas" | grep -qx "$1=true"; }
 
   if on bazel && need bazel bazel "Install Bazelisk as 'bazel': https://github.com/bazelbuild/bazelisk"; then
@@ -144,7 +188,18 @@ if [ "$mode" = changed ] || [ "$mode" = all ]; then
       say "NOTE  No .bazelrc.user, so Bazel builds on this machine. The first run is slow."
     fi
     run "format (clang-format)" bazel run "${bazel_flags[@]}" //tools/format:check
-    run "bazel test //..." bazel test "${bazel_flags[@]}" --test_output=errors //...
+    targets=()
+    for p in "${scope[@]+"${scope[@]}"}"; do
+      case "$p" in
+        autonomy | autonomy/* | simulation | simulation/* | docs | docs/* | mkdocs.yml) ;;
+        *)
+          [ -d "$p" ] || p="$(dirname "$p")"
+          if [ "$p" = . ]; then targets+=(//...); else targets+=("//$p/..."); fi
+          ;;
+      esac
+    done
+    [ "${#targets[@]}" -gt 0 ] || targets=(//...)
+    run "bazel test ${targets[*]}" bazel test "${bazel_flags[@]}" --test_output=errors "${targets[@]}"
   fi
 
   if on docs && need docs uv "Install uv: https://docs.astral.sh/uv/"; then
@@ -165,7 +220,7 @@ if [ "$mode" = changed ] || [ "$mode" = all ]; then
   fi
   on car && leave_to_ci "FourPost" "FourPost" "slow, see simulation/README.md"
   on autonomy && leave_to_ci "autonomy" "Autonomy (colcon)" "see autonomy/AGENTS.md to run colcon test"
-  on bevo && leave_to_ci "BEVO" "BEVO Pi binaries" "Bazel test //... covers its host tests"
+  on bevo && leave_to_ci "BEVO" "BEVO Pi binaries, BEVO dash frontend" "Bazel covers its host tests; the verify skill has the npm steps"
   on telemetry && leave_to_ci "telemetry stack" "Telemetry" "Docker Compose integration tests"
   on viewer && leave_to_ci "telemetry viewer" "Telemetry viewer" "npm run typecheck, lint and build in its folder"
 fi
@@ -182,6 +237,9 @@ if [ "${#failed[@]}" -eq 0 ]; then
 fi
 
 say "Failed: ${failed[*]}"
+if [ "$mode" = pre-push ]; then
+  say "Fix the failures, then push again. git push --no-verify skips this check."
+fi
 if [ "$mode" != hook ]; then
   exit 1
 fi
