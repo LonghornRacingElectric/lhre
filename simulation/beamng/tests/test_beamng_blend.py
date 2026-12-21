@@ -302,11 +302,11 @@ def test_write_spec_keeps_template_entries_for_present_groups(tmp_path):
     assert spec["meshes"][1]["groups"] == ["lhr_orion_wheel_fl"]
 
 
-def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
+def _plan_command(tmp_path, data):
     inv_path = tmp_path / "inventory.json"
     inv_path.write_text(json.dumps(inventory(scene_to_ours(np.eye(3), np.array([0, -0.7, 0])))), encoding="utf-8")
     rules_path = tmp_path / "rules.json"
-    rules_path.write_text(json.dumps(rules_data()), encoding="utf-8")
+    rules_path.write_text(json.dumps(data), encoding="utf-8")
     template_path = tmp_path / "meshes.json"
     template_path.write_text(json.dumps(TEMPLATE_DATA), encoding="utf-8")
     vehicle_path = tmp_path / "vehicle.yml"
@@ -315,8 +315,12 @@ def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
     out = tmp_path / "out"
     main(["plan", "--inventory", str(inv_path), "--out", str(out), "--rules", str(rules_path),
           "--template", str(template_path), "--vehicle", str(vehicle_path), "--budget", "3000"])
-    plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
-    spec = json.loads((out / "meshes.json").read_text(encoding="utf-8"))
+    return (json.loads((out / name).read_text(encoding="utf-8")) for name in ("plan.json", "meshes.json"))
+
+
+def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
+    out = tmp_path / "out"
+    plan, spec = _plan_command(tmp_path, rules_data())
     assert plan["meshes"]["wheel_fl"] == "lhr_orion_wheel_fl"
     assert spec["source_dir"] == str((out / "parts").resolve())
     cockpit = json.loads((out / "cockpit_meshes.json").read_text(encoding="utf-8"))
@@ -327,6 +331,17 @@ def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
     assert "wheel centre residual rms 0.0 mm" in text
     missing = next(line for line in text.splitlines() if line.startswith("template groups with no parts"))
     assert "'driver'" in missing and "'wheel_fl'" not in missing
+
+
+def test_plan_command_writes_a_spec_for_each_half_of_a_part_that_is_cut(tmp_path):
+    data = rules_data()
+    data["rules"][2]["halves"] = True
+    plan, spec = _plan_command(tmp_path, data)
+    # No part stands at the front left or the rear right. The cut halves of the other uprights go there.
+    assert {o["group"] for o in plan["objects"].values()} >= {"upright_fr", "upright_rl"}
+    assert not {"upright_fl", "upright_rr"} & {o["group"] for o in plan["objects"].values()}
+    assert {"upright_fl", "upright_fr", "upright_rl", "upright_rr"} <= set(plan["meshes"])
+    assert {"upright_fl.glb", "upright_rr.glb"} <= {m["source"] for m in spec["meshes"]}
 
 
 def test_blender_command_opens_a_blend_file():

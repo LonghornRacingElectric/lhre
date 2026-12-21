@@ -9,6 +9,8 @@ G = 9.80665
 DECEL_CUTOFF_HZ = 100.0
 CONTACT_G = 2.0
 CONTACT_WINDOW_S = 0.3
+# Below this speed into the contact, the car was hit and did not drive into anything.
+MOVING_MPS = 1.0
 DETACHED_M = 0.3
 CRASH_LOG_SUFFIX = ".crashlog.json"
 # props are the reference nodes of the moving meshes. Tire nodes have no name.
@@ -45,33 +47,45 @@ def lowpass(t, x, cutoff=DECEL_CUTOFF_HZ):
     return filtfilt(b, a, x)
 
 
-def impact(t, speed, side=None):
+def impact(t, speed, side=None, heading=None):
     side = np.zeros_like(speed) if side is None else side
-    ok = np.isfinite(speed) & np.isfinite(side)
-    t, speed, side = t[ok], speed[ok], side[ok]
+    heading = np.zeros_like(speed) if heading is None else heading
+    ok = np.isfinite(speed) & np.isfinite(side) & np.isfinite(heading)
+    t, speed, side, heading = t[ok], speed[ok], side[ok], heading[ok]
     if len(t) < 16:
         return None
-    ax, ay = lowpass(t, np.gradient(speed, t)), lowpass(t, np.gradient(side, t))
+    # The log gives the velocity in the car's axes. In those axes, a car that turns gets a false acceleration.
+    c, s = np.cos(heading), np.sin(heading)
+    vx, vy = speed * c - side * s, speed * s + side * c
+    ax, ay = lowpass(t, np.gradient(vx, t)), lowpass(t, np.gradient(vy, t))
     a = np.hypot(ax, ay)
     hit = np.flatnonzero(a > CONTACT_G * G)
     if not len(hit):
         return None
     i0 = int(hit[0])
     j = max(i0 - 1, 0)
-    end = np.searchsorted(t, t[i0] + CONTACT_WINDOW_S)
-    dv = np.hypot(speed[i0:end] - speed[j], side[i0:end] - side[j])
-    stopped = speed[i0:end] <= 0
-    # A car that stops ends its pulse there, as the sled of the FSAE IA test does.
-    i1 = i0 + int(np.argmax(stopped)) if speed[j] > 0 and stopped.any() else i0 + int(np.argmax(dv))
+    end = int(np.searchsorted(t, t[i0] + CONTACT_WINDOW_S))
+    if end - i0 < 2:
+        return {"t_start_s": float(t[i0]),
+                "error": f"The log has 1 sample in the {CONTACT_WINDOW_S:g} s after the contact. The pulse needs 2."}
+    v0 = float(np.hypot(vx[j], vy[j]))
+    moving = v0 > MOVING_MPS
+    # The direction into the contact. A car that was hit at rest has none, so its heading stands in.
+    ux, uy = (vx[j] / v0, vy[j] / v0) if moving else (c[j], s[j])
+    along = vx * ux + vy * uy
+    dv = np.hypot(vx[i0:end] - vx[j], vy[i0:end] - vy[j])
+    # A car that stops ends its pulse there, as the sled of the FSAE IA test does. A car that something pushes to
+    # the side has not stopped, so it must also be slower than before the contact.
+    stopped = (along[i0:end] <= 0) & (np.hypot(vx[i0:end], vy[i0:end]) <= v0)
+    i1 = i0 + int(np.argmax(stopped)) if moving and stopped.any() else i0 + int(np.argmax(dv))
     i1 = max(i1, i0 + 1)
     span = t[i1] - t[i0]
-    v0 = float(np.hypot(speed[j], side[j]))
     dv = float(dv[i1 - i0])
-    after = speed[i0:np.searchsorted(t, t[i0] + 1.0)]
-    travel = float(np.trapezoid(np.clip(speed[i0:i1 + 1], 0, None), t[i0:i1 + 1]))
+    after = along[i0:np.searchsorted(t, t[i0] + 1.0)]
+    travel = float(np.trapezoid(np.clip(along[i0:i1 + 1], 0, None), t[i0:i1 + 1]))
     return {"t_start_s": float(t[i0]), "t_end_s": float(t[i1]), "speed_in_mps": v0,
             "peak_g": float(a[i0:i1 + 1].max() / G), "mean_g": float(dv / span / G),
-            "rebound": float(max(-after.min(), 0.0) / v0) if v0 > 1 else 0.0, "crush_m": travel}
+            "rebound": float(max(-after.min(), 0.0) / v0) if moving else 0.0, "crush_m": travel}
 
 
 def rigid_fit(p, q):
@@ -109,11 +123,11 @@ def part_of(name):
 def evaluate(rows, record, log):
     status = record.get("status", {})
     res = {"id": record.get("id"), "state": status.get("state"), "message": status.get("message"),
-           "instability_events": record.get("instability_events")}
+           "instability_events": record.get("instability_events"), "crash_log_error": status.get("crash_log_error")}
     end = (record.get("crash") or {}).get("end") or {}
     res["instability_by_vehicle"] = [e.get("model") for e in _list(end.get("instability"))]
     t, speed = rows.get("t_s"), rows.get("speed_mps")
-    hit = impact(t, speed, rows.get("vy_mps")) if t is not None and speed is not None else None
+    hit = None if t is None or speed is None else impact(t, speed, rows.get("vy_mps"), rows.get("heading_rad"))
     res["impact"] = hit
     roll = rows.get("roll_rad")
     if roll is not None and np.isfinite(roll).any():
@@ -162,9 +176,9 @@ def _cell(value, fmt):
 
 def write_summary(results, out):
     lines = ["# Crash runs", "",
-             f"Deceleration: the chassis speed, low-passed at {DECEL_CUTOFF_HZ:g} Hz. The contact is where it passes "
-             f"{CONTACT_G:g} g. A part has come off when a node of it moved more than {DETACHED_M:g} m against the "
-             "chassis.", "",
+             f"Deceleration: the chassis velocity in the ground frame, low-passed at {DECEL_CUTOFF_HZ:g} Hz. The "
+             f"contact is where it passes {CONTACT_G:g} g. A part has come off when a node of it moved more than "
+             f"{DETACHED_M:g} m against the chassis.", "",
              "| Run | Instability | Speed in (m/s) | Peak (g) | Mean (g) | Rebound | Crush (m) | Roll max (deg) "
              "| Node speed max (m/s) | Beams broken | Detached |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
@@ -176,6 +190,11 @@ def write_summary(results, out):
             f"{_cell(hit.get('crush_m'), '.2f')} | {_cell(r.get('roll_max_deg'), '.0f')} | "
             f"{_cell(r.get('node_speed_max_mps'), '.0f')} | {r.get('beams_broken', '-')} | "
             f"{', '.join(r.get('detached') or []) or '-'} |")
+    notes = [f"- {r['id']}: {r['impact']['error']}" for r in results if (r.get("impact") or {}).get("error")]
+    notes += [f"- {r['id']}: the crash log can be incomplete. {r['crash_log_error']}" for r in results
+              if r.get("crash_log_error")]
+    if notes:
+        lines += ["", *notes]
     Path(out).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 

@@ -160,6 +160,9 @@ def _torsionbars(derived):
         # The tuning menu scales the front bar's spring. Its damping stays at the 1x value (see FRONT_ARB_VARIABLE).
         spring = f"$={float(clean(k))!r}*{FRONT_ARB_VARIABLE}" if axle == "front" else k
         breaks = crash.torsion_options("arb", k) if derived.get("crash") else {}
+        if breaks and axle == "front":
+            # The bar breaks at the same twist at every scale of the tuning menu.
+            breaks["strength"] = f"$={float(clean(breaks['strength']))!r}*{FRONT_ARB_VARIABLE}"
         rows.append([f"lo_{left}", f"arb_{left}", f"arb_{right}", f"lo_{right}",
                      clean({"spring": spring, "damp": 0.02 * k, "deform": FLT_MAX, "strength": FLT_MAX, **breaks,
                             "name": f"arb_{axle}"})])

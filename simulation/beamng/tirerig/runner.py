@@ -83,7 +83,7 @@ class TechRigBackend(BeamngpyBackend):
         self._ge(f"FS:directoryCreate({lua_string(RIG_DIR)}, true) return 'ok'")
 
     def start(self, params):
-        self._start_vehicle(params, start_code(params), ("status", "csv", "points"))
+        self._start_vehicle(params, start_code(params), [params[k] for k in ("status", "csv", "points")])
 
 
 def read_points(text):

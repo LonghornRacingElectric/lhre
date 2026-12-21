@@ -589,6 +589,18 @@ def test_run_maneuver_on_tech_keeps_a_failed_run(tmp_path):
         be.run_maneuver(backend, step_params(), tmp_path, {}, clock=FakeClock())
 
 
+@pytest.mark.parametrize("tech", [False, True])
+def test_start_deletes_the_last_runs_files_and_crash_log_in_the_game(tech):
+    params = dict(step_params(), crash_log={"path": "lhr_orion/maneuvers/x.crashlog.json"})
+    game = FakeTech() if tech else FakeGame(level="smallgrid", vehicle="lhr_orion")
+    backend = make_tech(game) if tech else make_backend(game, FakeClock())
+    old = {path: "old" for path in (params["status"], params["csv"], params["crash_log"]["path"], "other.csv")}
+    game.files.update(old)
+    backend.start(params)
+    # A run that times out before it writes its crash log must not leave the last run's log for the fetch.
+    assert game.files == {"other.csv": "old"}
+
+
 def test_start_raises_without_a_vehicle():
     tech = FakeTech()
     backend = make_tech(tech)

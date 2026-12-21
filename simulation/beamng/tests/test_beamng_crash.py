@@ -1,3 +1,4 @@
+import io
 import json
 import math
 
@@ -118,6 +119,18 @@ def test_shell_boxes_come_off_whole_and_touch_only_at_their_leading_corners(mode
         assert min(model.nodes[n].pos[2] for n in touching) > 0.15
 
 
+def test_the_colliding_shell_corners_are_the_leading_ones(model):
+    touching = {name: sorted(n for n in b.shell_nodes(model.nodes, name) if model.nodes[n].collision)
+                for name in b.shell_boxes()}
+    # All four front corners of the nose touch, the lower two too: a low cone meets them first.
+    assert touching == {"nose": ["sh_nose_4", "sh_nose_5", "sh_nose_6", "sh_nose_7"],
+                        "front_wing_left": ["sh_front_wing_left_7"], "front_wing_right": ["sh_front_wing_right_5"],
+                        "rear_wing": ["sh_rear_wing_1", "sh_rear_wing_3", "sh_rear_wing_5", "sh_rear_wing_7"],
+                        "sidepod_left": [], "sidepod_right": [], "undertray": []}
+    nose = b.shell_boxes()["nose"]
+    assert sorted({round(model.nodes[n].pos[2], 3) for n in touching["nose"]}) == [nose["min"][2], nose["max"][2]]
+
+
 def test_ia_sits_ahead_of_the_bulkhead_and_crushes_at_the_set_force(model):
     ia = sorted(n for n in model.nodes if crash.is_ia(n))
     assert len(ia) == 4
@@ -160,12 +173,24 @@ def test_jbeam_writes_the_crash_options(model):
     tie_rods = [o for _, o in _rows(part["hydros"])]
     assert {o["breakGroup"] for o in tie_rods} == {"lhr_orion_corner_fl", "lhr_orion_corner_fr"}
     bars = {o["name"]: o for _, o in _rows(part["torsionbars"])}
-    assert bars["arb_front"]["strength"] == pytest.approx(
-        model.derived["suspension"]["front"]["arb_spring"] * crash.ARB_BREAK_RAD, rel=1e-6)
+    rear = model.derived["suspension"]["rear"]["arb_spring"]
+    assert bars["arb_rear"]["strength"] == pytest.approx(rear * crash.ARB_BREAK_RAD, rel=1e-6)
+    # The tuning menu scales the front bar from 1x to 3x. It must still break at ARB_BREAK_RAD of twist.
+    for scale in (b.FRONT_ARB_SCALE, 3.0):
+        strength, spring = (_scaled(bars["arb_front"][k], scale) for k in ("strength", "spring"))
+        assert strength / spring == pytest.approx(crash.ARB_BREAK_RAD, rel=1e-5)
+    assert _scaled(bars["arb_front"]["spring"], 1.0) == pytest.approx(
+        model.derived["suspension"]["front"]["arb_spring"], rel=1e-5)
     kingpin = [o for n, o in bars.items() if n.startswith("kingpin_")]
     assert len(kingpin) == 16
     assert all(o["strength"] == crash.KINGPIN_BAR_STRENGTH and o["breakGroup"].startswith("lhr_orion_corner_")
                for o in kingpin)
+
+
+def _scaled(value, scale):
+    factor, _, variable = value.removeprefix("$=").partition("*")
+    assert variable == jbeam_doc.FRONT_ARB_VARIABLE
+    return float(factor) * scale
 
 
 def test_frame_variant_has_no_crash_behaviour(frame_model):
@@ -263,11 +288,12 @@ def test_crash_only_picks_runs_and_rejects_unknown_ids():
 def test_lua_runner_and_crash_log_know_the_crash_parameters():
     lua = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "maneuver.lua").read_text(encoding="utf-8")
     for key in ("p.coast_at_m", "p.after_coast_s", "params.crash_log", "st.amplitude_deg or (st.lock_fraction", "lhr_orion/crashlog", "run.crashlog.stop",
-                "run.crashlog.write", "params.parking_brake"):
+                "run.crashlog.write", "params.parking_brake", "crash_log_error = run.crashlogError"):
         assert key in lua, key
     log = (paths.BEAMNG / "lua" / "vehicle" / "extensions" / "lhr_orion" / "crashlog.lua").read_text(encoding="utf-8")
     for key in ("getBeamStress", "onBeamBroke", "freeze_mps", "pos0", "pos1", "M.step", "M.stop", "M.write",
-                "getTorsionbarAngle", "torsionbarIsBroken", "torsionbars = bars"):
+                "getTorsionbarAngle", "torsionbarIsBroken", "torsionbars = bars",
+                "local where = rec.ringPositions and {} or nil"):
         assert key in log, key
     ge = (paths.BEAMNG / "lua" / "ge" / "extensions" / "lhr_orion" / "crash.lua").read_text(encoding="utf-8")
     for key in ("createCube", "createRamp", "spawnNewVehicle", "reloadCollision", "onInstabilityDetected", "M.place",
@@ -381,6 +407,109 @@ def test_cli_crash_log_flag_adds_the_log_to_every_run(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)[0]["params"]["log_hz"] == maneuvers.CRASH_LOG_HZ
 
 
+class NoLogBackend(CrashBackend):
+    def start(self, params):
+        # The run times out before the game writes its crash log and the striker's CSV.
+        super().start(params)
+        self.files.pop(params["crash_log"]["path"])
+        self.files.pop(params["crash"]["striker"]["params"]["csv"])
+
+
+def test_a_run_that_writes_no_crash_log_keeps_no_copy_of_the_last_one(tmp_path):
+    params = maneuvers.crash(only=["crash-side-15mps"])[0].params
+    be.run_maneuver(CrashBackend(), params, tmp_path, {"maneuver": "crash"}, sleep=lambda s: None)
+    assert (tmp_path / "crash-side-15mps.crashlog.json").is_file()
+    be.run_maneuver(NoLogBackend(), params, tmp_path, {"maneuver": "crash"}, sleep=lambda s: None)
+    assert not (tmp_path / "crash-side-15mps.crashlog.json").exists()
+    assert not (tmp_path / "crash-side-15mps.striker.csv").exists()
+
+
+def test_run_outputs_name_the_crash_log_of_a_run_that_has_one():
+    params = maneuvers.crash(only=["crash-wall-10mps"])[0].params
+    assert be.run_outputs(params) == [params["status"], params["csv"], params["crash_log"]["path"]]
+    params.pop("crash_log")
+    assert be.run_outputs(params) == [params["status"], params["csv"]]
+
+
+class LuaBackend(be.GameLuaBackend):
+    def __init__(self, *replies):
+        self.replies, self.code = list(replies), []
+
+    def _ge(self, code):
+        self.code.append(code)
+        return self.replies.pop(0)
+
+    def prepare(self, level, model, config):
+        pass
+
+    def start(self, params):
+        pass
+
+
+TWO_WALLS = {"targets": [{"kind": "wall"}, {"kind": "wall"}]}
+
+
+def test_place_crash_returns_the_targets_the_game_placed():
+    backend = LuaBackend(json.dumps({"targets": [{"id": 3}, {"id": 4}], "rays": []}))
+    assert backend.place_crash(TWO_WALLS)["targets"] == [{"id": 3}, {"id": 4}]
+    code = backend.code[0]
+    assert f"extensions.load({be.lua_string(be.CRASH_PATH)})" in code
+    assert f"extensions.{be.CRASH_NAME}.place(" in code and be.lua_string(json.dumps(TWO_WALLS, sort_keys=True)) in code
+
+
+@pytest.mark.parametrize("reply", [
+    "error: no level",
+    json.dumps({"error": "no player vehicle", "targets": []}),
+    json.dumps({"targets": [{"id": 3}, {"error": "no ground"}]}),
+    json.dumps({"targets": [{"id": 3}]}),
+])
+def test_place_crash_fails_on_any_target_the_game_did_not_place(reply):
+    with pytest.raises(be.DriveError, match="the crash targets were not placed"):
+        LuaBackend(reply).place_crash(TWO_WALLS)
+
+
+def test_start_striker_deletes_its_old_files_and_starts_it_in_its_own_vehicle():
+    params = maneuvers.crash(only=["crash-side-15mps"])[0].params["crash"]["striker"]["params"]
+    backend = LuaBackend("ok", "ok", "ok")
+    backend.start_striker(9, params)
+    assert backend.code[:2] == [f"FS:removeFile({be.lua_string(path)}) return 'ok'"
+                                for path in (params["status"], params["csv"])]
+    assert backend.code[2] == (f"return extensions.{be.CRASH_NAME}.command(9, "
+                               f"{be.lua_string(be.vehicle_start_code(params))})")
+    with pytest.raises(be.DriveError, match="could not start the striker: no vehicle 9"):
+        LuaBackend("ok", "ok", "no vehicle 9").start_striker(9, params)
+
+
+@pytest.mark.parametrize("reply, result", [
+    (json.dumps({"vehicles": [5], "instability": []}), {"vehicles": [5], "instability": []}),
+    ("", None),
+    ("error: closed", None),
+])
+def test_clear_crash_returns_what_the_game_cleared(reply, result):
+    backend = LuaBackend(reply)
+    assert backend.clear_crash() == result
+    assert backend.code == [f"local e = extensions.{be.CRASH_NAME} if not e then return '' end return e.clear()"]
+
+
+def test_cli_crash_keeps_going_after_a_failed_run(tmp_path, monkeypatch):
+    seen = []
+
+    def run(backend, params, out, sidecar, **kwargs):
+        seen.append(params["id"])
+        if len(seen) == 1:
+            raise be.DriveError("the game reset the car")
+        return out / f"{params['id']}.csv"
+
+    class Backend:
+        def prepare(self, *args):
+            pass
+
+    monkeypatch.setattr(cli, "run_maneuver", run)
+    code = cli.main(["crash", "--only", "crash-wall-10mps", "--only", "crash-ia-7mps", "--out", str(tmp_path)],
+                    backend_factory=lambda args: Backend(), stdout=io.StringIO())
+    assert code == 1 and seen == ["crash-ia-7mps", "crash-wall-10mps"]
+
+
 def test_abuse_summary_skips_the_crash_logs(tmp_path):
     (tmp_path / "abuse-launch-lock.json").write_text(json.dumps({"id": "abuse-launch-lock", "status": {}}))
     (tmp_path / "abuse-launch-lock.crashlog.json").write_text("{}")
@@ -402,6 +531,45 @@ def test_impact_measures_a_constant_deceleration_pulse_and_its_rebound():
     # The chassis moves on v0^2 / 2a until it stops.
     assert hit["crush_m"] == pytest.approx(v0 ** 2 / (2 * a), rel=0.1)
     assert check.impact(t, np.full_like(t, 10.0)) is None
+
+
+def test_impact_does_not_count_the_turn_of_the_car_axes():
+    t = np.arange(0, 2, 0.001)
+    heading = 5.0 * t
+    # 20 m/s along the ground while the car turns at 5 rad/s. In its own axes the velocity turns at 100 m/s^2.
+    assert check.impact(t, 20.0 * np.cos(heading), -20.0 * np.sin(heading), heading) is None
+    assert check.evaluate({"t_s": t, "speed_mps": 20.0 * np.cos(heading), "vy_mps": -20.0 * np.sin(heading),
+                           "heading_rad": heading}, {"id": "crash-x", "status": {}}, None)["impact"] is None
+
+
+def test_a_car_that_spins_round_after_the_hit_does_not_rebound():
+    t = np.arange(0, 3, 0.001)
+    a = 20 * G
+    # 10 m/s into the wall, 5 m/s on along it, and the car turns round while it slides on.
+    v = np.where(t < 1.0, 10.0, np.maximum(10.0 - a * (t - 1.0), 5.0))
+    heading = np.where(t < 1.1, 0.0, np.minimum((t - 1.1) * 10.0, math.pi))
+    hit = check.impact(t, v * np.cos(heading), -v * np.sin(heading), heading)
+    # In its own axes the car moves backward at 5 m/s at the end, but it never moves back from the wall.
+    assert hit["rebound"] == 0.0
+    assert hit["peak_g"] == pytest.approx(20, rel=0.2)
+
+
+def test_impact_does_not_end_a_side_hit_where_the_forward_speed_crosses_zero():
+    t = np.arange(0, 2, 0.001)
+    # A car that rolls at 2 m/s is hit from the side. Its forward speed passes zero at 1.032 s. The side push goes on
+    # and peaks at 30 g after that.
+    speed = np.where(t < 1.0, 2.0, np.maximum(2.0 - (t - 1.0) * 62.5, -0.5))
+    push = np.where(t < 1.0, 0.0, np.where(t < 1.05, 10 * G, np.where(t < 1.07, 30 * G, 0.0)))
+    side = np.cumsum(push) * 0.001
+    hit = check.impact(t, speed, side)
+    assert hit["t_end_s"] >= 1.065
+    assert hit["peak_g"] > 20
+
+
+def test_impact_reports_a_log_too_slow_for_the_pulse():
+    t = np.arange(0, 20, 0.5)
+    hit = check.impact(t, np.where(t < 10, 20.0, 0.0))
+    assert set(hit) == {"t_start_s", "error"} and "needs 2" in hit["error"]
 
 
 def test_impact_counts_a_side_hit():
@@ -432,6 +600,55 @@ def test_displacements_follow_the_chassis_and_find_parts_that_came_off():
 def test_a_run_with_an_instability_explodes():
     res = check.evaluate({}, {"id": "crash-x", "status": {}, "instability_events": 1}, None)
     assert res["explodes"] is True
+
+
+def _write_run(folder, rid, rows, status, instability=0):
+    record = {"id": rid, "status": status, "instability_events": instability}
+    (folder / f"{rid}.json").write_text(json.dumps(record), encoding="utf-8")
+    if rows:
+        lines = [",".join(["phase", *rows])] + [",".join(["maneuver", *(f"{rows[k][i]!r}" for k in rows)])
+                                                for i in range(len(rows["t_s"]))]
+        (folder / f"{rid}.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_crash_command_summarizes_each_run_and_returns_2_on_an_instability(tmp_path, capsys):
+    t = np.arange(0, 2, 0.001)
+    v = np.where(t < 1.0, 10.0, np.maximum(10.0 - 20 * G * (t - 1.0), 0.0))
+    rows = {"t_s": t.tolist(), "speed_mps": v.tolist(), "vy_mps": [0.0] * len(t), "heading_rad": [0.5] * len(t),
+            "roll_rad": [0.0] * len(t)}
+    _write_run(tmp_path, "crash-a", rows, {"state": "done"})
+    pos = {f"pay{i}": [float(i), float(i % 2), float(i % 3)] for i in range(4)}
+    log = {"nodes": [[n, 1.0, 3.0, 0.0] for n in pos], "pos0": pos, "pos1": pos, "broken": [["x", 1.0, 2.0]],
+           "diverged": []}
+    (tmp_path / f"crash-a{check.CRASH_LOG_SUFFIX}").write_text(json.dumps(log), encoding="utf-8")
+    _write_run(tmp_path, "crash-b", {}, {"state": "done", "crash_log_error": "could not write x"}, instability=1)
+    (tmp_path / "abuse-c.json").write_text("{}", encoding="utf-8")
+
+    assert check.main([str(tmp_path)]) == 2
+    results = json.loads((tmp_path / "crash_summary.json").read_text(encoding="utf-8"))
+    assert [r["id"] for r in results] == ["crash-a", "crash-b"]
+    a, bad = results
+    assert a["impact"]["mean_g"] == pytest.approx(20, rel=0.1) and a["impact"]["rebound"] == 0.0
+    assert a["beams_broken"] == 1 and a["explodes"] is False
+    assert bad["impact"] is None and bad["explodes"] is True and bad["crash_log_error"] == "could not write x"
+    md = (tmp_path / "crash_summary.md").read_text(encoding="utf-8")
+    assert "| crash-a | 0 | 10.0 |" in md and "- crash-b: the crash log can be incomplete. could not write x" in md
+    assert md in capsys.readouterr().out
+    (tmp_path / "crash-b.json").unlink()
+    assert check.main([str(tmp_path)]) == 0
+
+
+def test_crash_summary_names_a_run_with_too_few_samples(tmp_path):
+    t = np.arange(0, 20, 0.5)
+    hit = check.impact(t, np.where(t < 10, 20.0, 0.0))
+    check.write_summary([{"id": "crash-a", "impact": hit}], tmp_path / "s.md")
+    assert "- crash-a: The log has 1 sample in the 0.3 s after the contact. The pulse needs 2." in \
+        (tmp_path / "s.md").read_text(encoding="utf-8")
+
+
+def test_crash_command_needs_a_folder(tmp_path):
+    with pytest.raises(SystemExit):
+        check.main([str(tmp_path / "none")])
 
 
 def test_a_corner_that_breaks_off_takes_its_torsion_bars_and_its_wheel_with_it(model):

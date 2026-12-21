@@ -548,6 +548,11 @@ def sides(plan_data):
     return dict(sorted(out.items()))
 
 
+def plan_groups(plan_data):
+    # A part that extract.py cuts at y = 0 puts a half in each group, also where no other part is in that group.
+    return {o["group"] for o in plan_data["objects"].values()} | set(sides(plan_data))
+
+
 def group_table(plan_data):
     rows = {}
     for o in plan_data["objects"].values():

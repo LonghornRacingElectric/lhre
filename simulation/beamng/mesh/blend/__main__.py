@@ -87,7 +87,7 @@ def cmd_plan(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     # A cad variant's groups come from `python -m beamng.mesh.cad` after the Blender build, and the props GLBs from props.py.
-    groups = {o["group"] for o in plan["objects"].values()} | set(props.stems())
+    groups = R.plan_groups(plan) | set(props.stems())
     groups = sorted(groups | {g for c in plan["cad"].values() for g in c["groups"]})
     spec = R.write_spec(template, groups, (out / "parts").resolve(), REPO / template["source_dir"])
     cockpit_spec = R.write_spec(cockpit, groups, (out / "parts").resolve())

@@ -22,6 +22,8 @@ CRASH_PATH = "lhr_orion/crash"
 CRASH_NAME = "lhr__orion_crash"
 # Lets a spawned crash target settle on its wheels before the run starts.
 CRASH_SETTLE_S = 0.5
+CRASH_LOG_SUFFIX = ".crashlog.json"
+STRIKER_SUFFIX = ".striker.csv"
 # BeamNG.tech listens on this port. BeamNG.drive's MCP server uses 29292, so both games can run at once.
 TECH_PORT = 25252
 # Graphics steps per simulated second in stepped mode. The game's 2000 Hz physics makes each one 20 physics steps.
@@ -44,6 +46,12 @@ class Backend(abc.ABC):
 
     @abc.abstractmethod
     def fetch(self, path): ...
+
+
+def run_outputs(params):
+    # A run that ends before it writes a file must not leave the last run's file for the fetch to copy.
+    log = (params.get("crash_log") or {}).get("path")
+    return [params["status"], params["csv"]] + ([log] if log else [])
 
 
 def vehicle_start_code(params):
@@ -144,8 +152,8 @@ class GameLuaBackend(Backend):
         return placed
 
     def start_striker(self, vehicle_id, params):
-        for key in ("status", "csv"):
-            self._ge(f"FS:removeFile({lua_string(params[key])}) return 'ok'")
+        for path in run_outputs(params):
+            self._ge(f"FS:removeFile({lua_string(path)}) return 'ok'")
         result = self._ge(f"return extensions.{CRASH_NAME}.command({int(vehicle_id)}, "
                           f"{lua_string(vehicle_start_code(params))})")
         if result != "ok":
@@ -205,8 +213,8 @@ class McpBackend(GameLuaBackend):
         self.client.call("make_dir", path=MANEUVER_DIR)
 
     def start(self, params):
-        for key in ("status", "csv"):
-            self.client.call("delete_file", path=params[key])
+        for path in run_outputs(params):
+            self.client.call("delete_file", path=path)
         self.client.call("run_lua_vehicle", code=vehicle_start_code(params))
 
     def instability(self, clear):
@@ -355,11 +363,11 @@ class BeamngpyBackend(GameLuaBackend):
         self._ge(f"FS:directoryCreate({lua_string(MANEUVER_DIR)}, true) return 'ok'")
 
     def start(self, params):
-        self._start_vehicle(params, vehicle_start_code(params), ("status", "csv"))
+        self._start_vehicle(params, vehicle_start_code(params), run_outputs(params))
 
     def _start_vehicle(self, params, code, outputs):
         """Deletes the old output files, then queues the start code in the player vehicle's Lua."""
-        self._ge(" ".join(f"FS:removeFile({lua_string(params[key])})" for key in outputs) + " return 'ok'")
+        self._ge(" ".join(f"FS:removeFile({lua_string(path)})" for path in outputs) + " return 'ok'")
         result = self._ge("local v = be:getPlayerVehicle(0) if not v then return 'no vehicle' end "
                           f"v:queueLuaCommand({lua_string(code)}) return 'ok'")
         if result != "ok":
@@ -392,6 +400,9 @@ def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5,
                  clock=time.monotonic, sleep=None):
     # A stepped backend advances the game where the MCP backend waits in real time.
     sleep = sleep or getattr(backend, "advance", None) or time.sleep
+    # A run that writes no crash log must not keep the copy of the last run with this id.
+    for suffix in (CRASH_LOG_SUFFIX, STRIKER_SUFFIX):
+        (Path(out_dir) / f"{params['id']}{suffix}").unlink(missing_ok=True)
     cone = crash = None
     try:
         if params.get("cone"):
@@ -466,12 +477,12 @@ def _fetch_crash(backend, params, out_dir):
     log = params.get("crash_log", {}).get("path")
     text = backend.fetch(log) if log else ""
     if text.strip().startswith("{"):
-        (out_dir / f"{params['id']}.crashlog.json").write_text(text, encoding="utf-8", newline="\n")
+        (out_dir / f"{params['id']}{CRASH_LOG_SUFFIX}").write_text(text, encoding="utf-8", newline="\n")
     striker = (params.get("crash") or {}).get("striker")
     if striker:
         text = backend.fetch(striker["params"]["csv"])
         if text.startswith("t_s,"):
-            (out_dir / f"{params['id']}.striker.csv").write_text(text if text.endswith("\n") else text + "\n",
+            (out_dir / f"{params['id']}{STRIKER_SUFFIX}").write_text(text if text.endswith("\n") else text + "\n",
                                                                  encoding="utf-8", newline="\n")
 
 

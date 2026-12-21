@@ -325,7 +325,7 @@ local function writeStatus(message)
     t_s = run.t - run.tZero, message = message or run.message or "",
     csv = run.csvPath, rows = run.rows, written = run.written or false, holds = holdsSummary(),
     wheelbase_m = run.wheelbase, steering_lock_deg = run.lock, logger_csv = run.loggerCsv,
-    start_state = run.startState, lead_in_error = run.leadErr,
+    start_state = run.startState, lead_in_error = run.leadErr, crash_log_error = run.crashlogError,
   }
   electrics.values.lhr_maneuver_state = STATE_CODES[run.state]
   if run.statusPath then
@@ -774,7 +774,11 @@ local function onPhysicsStep(dt)
   if not ok then finish("failed", "error: " .. tostring(err)) end
   if run.crashlog then
     ok, err = pcall(run.crashlog.step, dt, run.t)
-    if not ok then log('E', TAG, "crash log: " .. tostring(err)) end
+    -- The run goes on, and the status tells the caller that the log can be incomplete.
+    if not ok and not run.crashlogError then
+      run.crashlogError = "step: " .. tostring(err)
+      log('E', TAG, "crash log: " .. run.crashlogError)
+    end
   end
 end
 
@@ -785,7 +789,10 @@ local function updateGFX(dt)
     run.state = "failed"
     run.message = "could not write " .. tostring(run.csvPath)
   end
-  if run.crashlog and not run.crashlog.write() then log('E', TAG, "could not write the crash log") end
+  if run.crashlog and not run.crashlog.write() then
+    run.crashlogError = "could not write " .. tostring(run.p.crash_log.path)
+    log('E', TAG, "crash log: " .. run.crashlogError)
+  end
   run.written = true
   writeStatus()
 end

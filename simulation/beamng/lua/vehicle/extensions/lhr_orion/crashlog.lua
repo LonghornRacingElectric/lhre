@@ -165,9 +165,10 @@ local function lastSteps(count)
   local ts = {}
   for _, k in ipairs(order) do ts[#ts + 1] = rec.ringT[k] end
   local speeds = top(rec.nodes, rec.ringN)
-  local where = {}
+  -- Without ring_positions the ring holds no positions. Zeros would read as measured coordinates.
+  local where = rec.ringPositions and {} or nil
   for i, n in ipairs(rec.nodes) do
-    if speeds[n.name] then
+    if where and speeds[n.name] then
       local series = {}
       for _, k in ipairs(order) do
         for j = 3 * i - 2, 3 * i do
