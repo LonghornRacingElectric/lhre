@@ -103,7 +103,7 @@ def steady_state(cfg, speeds=(), radius=None, log_hz=100.0, settle_s=3.0, steer_
         "ay_tolerance_mps2": float(init["steadyStateAyTolerance"]),
         "speed_tolerance_mps": float(init["steadyStateSpeedTolerance"]),
         "yaw_acc_tolerance_radps2": float(init["steadyStateYawRateDerivativeTolerance"]),
-        "hold_s": float(init["steadyHoldDuration"]),
+        "hold_s": float(init["steadyStateHoldDuration"]),
         "timeout_s": float(init["steadyStateSettleTimeout"]),
         "max_handwheel_deg": math.degrees(float(init["steadyStateMaxHandwheel"])),
         **CURVATURE_DEFAULTS,
@@ -113,7 +113,7 @@ def steady_state(cfg, speeds=(), radius=None, log_hz=100.0, settle_s=3.0, steer_
         "bobsim_file": CONFIGS["steady-state"],
         "keys": ["sweep.testVels", "sweep.targetAys", "sweep.maxAyByVelocity", "simulation.init_parameters.steadyStateAyRampRate",
                  "simulation.init_parameters.steadyStateAyTolerance", "simulation.init_parameters.steadyStateSpeedTolerance",
-                 "simulation.init_parameters.steadyStateYawRateDerivativeTolerance", "simulation.init_parameters.steadyHoldDuration",
+                 "simulation.init_parameters.steadyStateYawRateDerivativeTolerance", "simulation.init_parameters.steadyStateHoldDuration",
                  "simulation.init_parameters.steadyStateSettleTimeout", "simulation.init_parameters.steadyStateMaxHandwheel"],
         "fit": {"ay_min_magnitude": float(cfg["fit"]["ay_min_magnitude"]), "ay_linear_max": float(cfg["fit"]["ay_linear_max"])},
     }
