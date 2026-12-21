@@ -140,6 +140,8 @@ def evaluate(rows, record, log):
         res["node_speed_max_name"] = top[0] if top else None
         res["diverged_first"] = [d[0] for d in _list(log.get("diverged"))[:5]]
         res["nan"] = log.get("nan_s") is not None
+        # The log freezes its ring when a node turns NaN or passes the runaway speed (1000 m/s by default).
+        res["frozen_by"] = log.get("frozen_by")
         broken = _list(log.get("broken"))
         res["beams_broken"] = len(broken)
         chassis = [n[0] for n in nodes if n[0].startswith("pay")]
@@ -152,7 +154,7 @@ def evaluate(rows, record, log):
         # Tire nodes turn with their wheel, so the corner's axle nodes show a wheel that came off.
         res["detached"] = sorted(p for p, d in parts.items() if d > DETACHED_M and p not in ("core", "other", "tire"))
         res["camera_moved_m"] = parts.get("camera")
-    res["explodes"] = bool((res.get("instability_events") or 0) > 0 or res.get("nan"))
+    res["explodes"] = bool((res.get("instability_events") or 0) > 0 or res.get("nan") or res.get("frozen_by"))
     res["finished"] = res["state"] == "done"
     return res
 

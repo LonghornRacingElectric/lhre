@@ -655,6 +655,15 @@ def test_a_run_with_an_instability_explodes():
     assert res["explodes"] is True
 
 
+def test_a_run_whose_crash_log_froze_on_a_runaway_node_explodes():
+    record = {"id": "crash-x", "status": {"state": "done"}, "instability_events": 0}
+    log = {"nodes": [["f01l", 1.0, 1500.0, 0.0]], "frozen_by": ["f01l", 0.42], "broken": {}, "diverged": {}}
+    res = check.evaluate({}, record, log)
+    assert res["frozen_by"] == ["f01l", 0.42] and res["explodes"] is True
+    calm = check.evaluate({}, record, dict(log, frozen_by=None))
+    assert calm["explodes"] is False
+
+
 def _write_run(folder, rid, rows, status, instability=0):
     record = {"id": rid, "status": status, "instability_events": instability}
     (folder / f"{rid}.json").write_text(json.dumps(record), encoding="utf-8")

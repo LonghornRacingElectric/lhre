@@ -1368,7 +1368,9 @@ python -m beamng.drive.crash <folder>
   it. A part has come off when a node of it moved more than 0.3 m against
   the chassis. A log with fewer than 2 samples in the 0.3 s after the
   contact, for example at `--log-hz 2`, gets a note and no pulse. The
-  check returns 2 if any run has an instability or did not finish.
+  check returns 2 if any run has an instability or did not finish. A run
+  counts as an instability when the game reports one, when a node turns
+  NaN, or when the crash log froze on a node faster than 1000 m/s.
 - **Crash log errors.** The maneuver status has `crash_log_error` when a
   step of the crash log failed or the game could not write the file. The
   run still ends normally, and the check names the error under the
