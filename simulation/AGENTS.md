@@ -30,8 +30,8 @@ outside the repo, write the rule and its reason in the study `README.md`.
 - Run every command through `make` from `simulation/`. Every target runs in
   Docker. Do not run BobSim with a host Python.
 - `make test` must pass before you finish. From the repo root,
-  `tools/check/check.sh simulation` runs the repo lint and `make unit`
-  when Docker runs ([tools/check](../tools/check/README.md)).
+  `tools/check/check.sh simulation` runs the repo lint and `make test`
+  when Docker runs and `bobsim/` is checked out ([tools/check](../tools/check/README.md)).
 - If Docker is not running, start it or tell the user. Do not say a change
   works if you did not run it.
 - On Windows, run `make` from Git Bash. Do not pass absolute container paths

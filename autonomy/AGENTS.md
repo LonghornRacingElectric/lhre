@@ -21,8 +21,10 @@ nothing here. Do not add `BUILD.bazel` files.
   Fork PRs, and every run while hil is offline, use GitHub's runner
   ([runbook](../tools/ci/hil/README.md)). [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
   rules that the job enforces. Run them locally before you push, if you can.
-- From the repo root, `tools/check/check.sh autonomy` runs the repo lint
-  and docs checks for `autonomy/`. It does not run colcon. CI does
+- From the repo root, `tools/check/check.sh autonomy` runs the docs
+  checks and the switched-off test scan. The repo's ruff and shellcheck
+  skip `autonomy/`, and it does not run colcon, so `colcon test` (with
+  `ament_lint`) stays the real check here. CI runs it
   ([tools/check](../tools/check/README.md)).
 - The autonomy jobs run in a prebuilt image with every `rosdep` dependency,
   pinned by digest in `ci.yml`. A dependency that you add to a
