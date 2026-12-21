@@ -974,9 +974,12 @@ outer = atan(wheelbase / (R + track_width/2))
 
 **Braking:** the wheel joints follow their speed command with up to 1e6 N·m, so a step to 0 (`pure_pursuit` at the finish, or after a trip) would lock all four wheels and slide the car at about 1 g. The locked front tyres also knock the light steering knuckles off their commanded angle, which `safety_node` reads as `STEER_TRACKING`. A falling speed command therefore ramps down at `autonomy.yml`'s spring-brake deceleration (`brakes.ebs_decel_mps2`, 6 m/s²), whatever caused the stop; speeding up and the controller's own gentler slowing pass straight through. The command timeout above still stops the wheels at once.
 
+**Heartbeat stop:** the adapter stands in for the car's hardware loop when the safety heartbeat stops (#290). Once a `/lhr/safety/heartbeat` has arrived, and while the last `/lhr/mission/status` is `READY` or `DRIVING`, a heartbeat gap longer than `heartbeat_timeout_s` ramps the wheels down at `brakes.ebs_decel_mps2` (6 m/s²) on the adapter's timer. The adapter then ignores the speed command until the mission status is `OFF`. Steering still follows the command. The stop does not act on the safety latch or `EMERGENCY`, which stop the car through `mission_manager` first. See [lhr_gazebo](src/lhr_gazebo/README.md#heartbeat-stop).
+
 | Param | Default | Description |
 |-------|---------|-------------|
 | `cmd_timeout_s` | `0.3` | Command age (s) after which the wheels stop; `0` disables. Launch argument `adapter_cmd_timeout_s` |
+| `heartbeat_timeout_s` | `0.25` | Safety heartbeat gap (s), once armed, after which the wheels ramp down until the mission resets to `OFF`. `0` disables. The node refuses a negative or non-finite value. Launch argument `adapter_heartbeat_timeout_s` |
 
 #### fault_injector
 

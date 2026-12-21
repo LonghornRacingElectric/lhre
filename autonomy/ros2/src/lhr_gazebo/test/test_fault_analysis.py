@@ -208,6 +208,54 @@ def test_mission_stale_has_a_trip_deadline():
     assert row['within_pdr'] == 'True'
 
 
+def _mission_kill(brake_at):
+    """
+    Return an 8 m/s mission_kill run from t=30 that lasts to RUN_S, 60 s after the fault.
+
+    The status stops with the killed node, so no EMERGENCY ever comes. The
+    heartbeat stop ramps the car down at 6 m/s^2 from brake_at, or never.
+    """
+    def speed(t):
+        return 8. if brake_at is None or t <= brake_at else max(0., 8. - 6. * (t - brake_at))
+
+    def position(t):
+        if brake_at is None or t <= brake_at:
+            return 8. * (t - 1.)
+        braking = min(t - brake_at, 8. / 6.)
+        return 8. * (brake_at - 1.) + 8. * braking - 3. * braking ** 2
+
+    # Rounded, so the sample at the fault falls on it exactly.
+    times = [round(1. + .05 * i, 2) for i in range(round(89. / .05) + 1)]
+    return {
+        '/lhr/mission/status': [(t, NS(data='DRIVING')) for t in times if t < 30.],
+        '/lhr/vehicle/odom_truth': [(t, _odom(position(t), speed(t))) for t in times],
+        '/lhr/sim/fault': [(30., NS(data='start mission_kill MISSION_STALE'))],
+        '/lhr/safety/status': [(30.52, NS(
+            message='MISSION_STALE', values=[NS(key='latched', value='True')]))],
+    }
+
+
+@pytest.mark.parametrize('brake_at, within_pdr', [(30.8, 'True'), (None, 'False')])
+def test_a_killed_mission_manager_is_scored_like_the_other_stale_streams(brake_at, within_pdr):
+    """No EMERGENCY and a run that goes on to RUN_S still score; only the stop decides."""
+    row = analyze.score(_mission_kill(brake_at), 'mission_kill', 20.)
+    assert row['result'] == 'caught'
+    assert row['emergency_latency_s'] == ''
+    assert row['trip_latency_s'] == '0.520'
+    assert row['within_trip_limit'] == 'True'
+    # T is the trip-time limit: v(0.7 s + 0.2 s) + v^2/2a at 8 m/s.
+    assert row['pdr_dist_m'] == '12.53'
+    assert row['within_pdr'] == within_pdr
+    if brake_at is not None:
+        # 0.8 s at 8 m/s, then 64/12 m of braking, and it stays stopped.
+        assert float(row['stop_dist_m']) == pytest.approx(8. * .8 + 64. / 12., abs=.01)
+        assert row['max_v_after_stop'] == '0.00'
+    else:
+        assert 'stop_dist_m' not in row
+    row.update(at_speed=analyze.at_speed(row['v_at_fault'], '8'), v_max='8')
+    assert analyze.passed(row) is (within_pdr == 'True')
+
+
 def _steer_freeze(visible, trip):
     """Return a 5 m/s steer_freeze from t=5 that stops 0.75 s and 1.25 m after the trip."""
     # Truth every 0.25 s from t=1 up to the trip, as the 50 Hz odometry would.

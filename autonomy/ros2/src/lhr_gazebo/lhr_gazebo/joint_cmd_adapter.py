@@ -22,6 +22,14 @@ knock Gazebo's 0.1 kg steering knuckles off their commanded angle, out to
 the joint stops, and safety_node reads that as a stuck actuator. A falling
 speed command therefore ramps down no faster than autonomy.yml's spring
 brake (ebs_decel_mps2), which keeps the tyres rolling.
+
+On the car, a safety heartbeat that stops opens the hardware loop and fires
+the spring brake, whatever software is still alive. The FMU plant stands in
+for that loop in sim_fmu. On this plant the adapter does it (#290): no
+/lhr/safety/heartbeat for heartbeat_timeout_s, while the mission can move,
+ramps the wheels down at ebs_decel_mps2 until the mission resets to OFF.
+It follows sim_fmu's ShutdownLoop heartbeat rule, but only that rule: a
+latch or EMERGENCY still stops the car through mission_manager here.
 """
 
 import math
@@ -31,9 +39,13 @@ from lhr_vehicle import load_vehicle
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, String, UInt32
 
 STEERING_JOINTS = ('front_left_steering_joint', 'front_right_steering_joint')
+# The mission states in which the car can move. The heartbeat stop counts only
+# in them, as sim_fmu's ShutdownLoop does, so the tail of a reset cannot brake
+# the next run.
+ARMED = ('READY', 'DRIVING')
 
 
 def bicycle_angle(left: float, right: float) -> float:
@@ -68,6 +80,19 @@ class JointCmdAdapter(Node):
         self._cmd_timeout = float(self.get_parameter('cmd_timeout_s').value)
         self._last_cmd = None
         self._timed_out = False
+        self._steer = 0.0  # the steering angle last sent, after the clamp
+
+        # The hardware loop's heartbeat watchdog. 0 disables it.
+        self.declare_parameter('heartbeat_timeout_s', 0.25)
+        self._heartbeat_timeout = float(self.get_parameter('heartbeat_timeout_s').value)
+        if not math.isfinite(self._heartbeat_timeout) or self._heartbeat_timeout < 0.0:
+            raise ValueError('heartbeat_timeout_s must be finite and not negative (0 disables)')
+        self._last_heartbeat = None
+        # The last mission status persists, so a dead mission_manager still
+        # counts as armed.
+        self._mission = None
+        self._braking = False  # the heartbeat stop is open
+        self._ramp_time = None  # when the brake ramp last advanced
 
         self._sub = self.create_subscription(
             AckermannDriveStamped, '/lhr/vehicle/cmd', self._cmd_cb, 10)
@@ -75,6 +100,12 @@ class JointCmdAdapter(Node):
             JointState, '/lhr/vehicle/steering_joint_states', self._joints_cb, 10)
         self._pub_measured = self.create_publisher(
             JointState, '/lhr/vehicle/steering_measured', 10)
+        if self._heartbeat_timeout > 0.0:
+            self.create_subscription(
+                UInt32, '/lhr/safety/heartbeat',
+                lambda _msg: self._on_heartbeat(self._now()), 10)
+            self.create_subscription(
+                String, '/lhr/mission/status', lambda msg: self._on_mission(msg.data), 10)
 
         # Steering position publishers
         self._pub_steer_fl = self.create_publisher(
@@ -98,18 +129,26 @@ class JointCmdAdapter(Node):
             Float64,
             '/model/fsae_vehicle/joint/rear_right_wheel_joint/cmd_vel', 10)
 
-        if self._cmd_timeout > 0.0:
-            self.create_timer(0.05, lambda: self._watchdog(self._now()))
+        # The heartbeat stop brakes on this timer, so it does not need
+        # commands to arrive.
+        if self._cmd_timeout > 0.0 or self._heartbeat_timeout > 0.0:
+            self.create_timer(0.05, lambda: self._tick(self._now()))
 
         self.get_logger().info(
             f'JointCmdAdapter ready  (L={self._wheelbase}, '
             f'track={self._track}, max_steer={self._max_steer}, '
-            f'cmd_timeout={self._cmd_timeout}s)')
+            f'cmd_timeout={self._cmd_timeout}s, '
+            f'heartbeat_timeout={self._heartbeat_timeout}s)')
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
 
     # ------------------------------------------------------------------
+    def _tick(self, now: float):
+        if self._cmd_timeout > 0.0:
+            self._watchdog(now)
+        self._heartbeat_watch(now)
+
     def _watchdog(self, now: float):
         """Zero the wheel speeds once commands have stopped arriving."""
         if self._last_cmd is None or self._timed_out:
@@ -125,6 +164,52 @@ class JointCmdAdapter(Node):
             for pub in (self._pub_vel_fl, self._pub_vel_fr,
                         self._pub_vel_rl, self._pub_vel_rr):
                 pub.publish(Float64(data=0.0))
+
+    def _on_heartbeat(self, now: float):
+        """Record a safety heartbeat. Only its arrival time matters."""
+        self._last_heartbeat = now
+
+    def _on_mission(self, state: str):
+        """Follow the mission state. OFF, which comes only after a reset, closes the stop."""
+        self._mission = state
+        if state == 'OFF' and self._braking:
+            self._braking = False
+            self._ramp_time = None
+            self.get_logger().info('Mission reset to OFF: heartbeat stop released')
+
+    def _heartbeat_watch(self, now: float):
+        """Open the heartbeat stop when the heartbeat stalls, and brake while it is open."""
+        if self._heartbeat_timeout <= 0.0:
+            return
+        if (not self._braking and self._mission in ARMED
+                and self._last_heartbeat is not None):
+            gap = now - self._last_heartbeat
+            # A clock that jumped backwards (a sim reset) opens it too, as it
+            # stops the wheels in _watchdog.
+            if gap > self._heartbeat_timeout or gap < 0.0:
+                self._braking = True
+                self._ramp_time = now
+                lost = ('Clock jumped back past the last safety heartbeat' if gap < 0.0
+                        else f'No safety heartbeat for {gap:.2f} s')
+                self.get_logger().warning(
+                    f'{lost}: braking at {self._max_decel:.1f} m/s^2 until the '
+                    'mission resets to OFF')
+        if self._braking:
+            self._ramp(now)
+            self._send_wheels()
+
+    def _ramp(self, now: float) -> float:
+        """Bring the wheel speed toward 0 at the spring brake's rate, up to now."""
+        dt = now - self._ramp_time
+        self._ramp_time = now
+        if dt < 0.0:
+            # A clock that jumped backwards leaves nothing to ramp from: stop.
+            self._speed = 0.0
+        elif self._speed > 0.0:
+            self._speed = max(0.0, self._speed - self._max_decel * dt)
+        else:
+            self._speed = min(0.0, self._speed + self._max_decel * dt)
+        return self._speed
 
     def _joints_cb(self, msg: JointState):
         angles = dict(zip(msg.name, msg.position))
@@ -142,19 +227,24 @@ class JointCmdAdapter(Node):
     def _apply(self, speed: float, steering_angle: float, now: float):
         if self._timed_out:
             self.get_logger().info('Commands resumed')
-        speed = self._brake_limited(speed, now)
+        if self._braking:
+            # The loop is open: the spring brake sets the speed, not the
+            # controller. Steering still follows the command.
+            self._ramp(now)
+        else:
+            self._brake_limited(speed, now)
         self._last_cmd = now
         self._timed_out = False
-        steer = max(-self._max_steer, min(self._max_steer, steering_angle))
+        self._steer = max(-self._max_steer, min(self._max_steer, steering_angle))
 
-        left_angle, right_angle = self._ackermann_angles(steer)
-        fl_vel, fr_vel, rl_vel, rr_vel = self._wheel_velocities(speed, steer)
-
-        # Steering positions
+        left_angle, right_angle = self._ackermann_angles(self._steer)
         self._pub_steer_fl.publish(Float64(data=left_angle))
         self._pub_steer_fr.publish(Float64(data=right_angle))
+        self._send_wheels()
 
-        # Wheel velocities
+    def _send_wheels(self):
+        """Publish the four wheel speeds for the current speed and steering."""
+        fl_vel, fr_vel, rl_vel, rr_vel = self._wheel_velocities(self._speed, self._steer)
         self._pub_vel_fl.publish(Float64(data=fl_vel))
         self._pub_vel_fr.publish(Float64(data=fr_vel))
         self._pub_vel_rl.publish(Float64(data=rl_vel))

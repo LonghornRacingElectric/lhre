@@ -43,16 +43,21 @@ The faults themselves come from `lhr_gazebo`'s `fault_injector`
 | `steer_freeze` | The actuators keep the steering angle from the fault on; `safety_node` still sees the real command, and the measured angle stops following it | `STEER_TRACKING` |
 | `imu_drop` | Stop forwarding the IMU; the EKF keeps publishing fresh odometry ([#126](https://github.com/LonghornRacingElectric/lhre/issues/126)) | `IMU_STALE` |
 | `wheel_drop` | Stop forwarding the wheel speeds, likewise | `WHEEL_STALE` |
+| `mission_kill` | Kill `mission_manager` | `MISSION_STALE` |
 | `geofence` | No injection: the fence shrinks to `FENCE` m (20) | `GEOFENCE` |
 | `clean` | None, on `CLEAN_TRACK` seeds, `rules_autocross` by default (a seed with no committed world gets one generated into `$OUT/worlds`) | Nothing |
 
-`mission_kill` (kill `mission_manager`, should trip `MISSION_STALE`) is a
-fault kind but not a default case: nothing in sim stops the car after it,
-since the stop goes through the dead node and the car's hardware loop is not
-modelled, so every run would fail the stop check. `CASES=mission_kill` shows
-the trip, scored against `safety_mission_timeout_s` plus 0.2 s like the other
-stale streams. It joins the matrix with
-[#290](https://github.com/LonghornRacingElectric/lhre/issues/290).
+After `mission_kill` no `EMERGENCY` comes, because the node that would go
+there is dead. The stop comes from the plant's stand-in for the car's
+hardware loop
+([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). On
+`plant:=fmu` the spring brake fires on the `MISSION_STALE` latch
+(`safety_latch` on `/lhr/sim/ebs`), since the last mission status persists. On `plant:=gazebo`,
+`joint_cmd_adapter` ramps the wheels down once the heartbeat has stopped for
+`adapter_heartbeat_timeout_s` (0.25 s) after the trip
+([heartbeat stop](../../../ros2/src/lhr_gazebo/README.md#heartbeat-stop)).
+The run goes on to `RUN_S` like the others. It is scored against
+`safety_mission_timeout_s` plus 0.2 s, like the other stale streams.
 
 ## Running
 
@@ -63,9 +68,9 @@ container:
 ../testing/tools/fault_injection/run_faults.sh
 ```
 
-With no variables set this is the Sim v2 fault matrix: the 11 cases at 3, 5
+With no variables set this is the Sim v2 fault matrix: the 12 cases at 3, 5
 and 8 m/s twice each on the oval, plus clean laps on `rules_autocross` seeds 1
-to 5, 71 runs on the stack in `stack.args`, `plant:=fmu` included. A test
+to 5, 77 runs on the stack in `stack.args`, `plant:=fmu` included. A test
 pins that plan (`test_default_fault_plan_is_the_sim_v2_matrix` in
 `lhr_gazebo`), and `test_gate_stack_is_the_sim_v2_stack` pins the stack.
 Every run loads Orion's FMU, so it needs the artifact, BobSim at its pin and
@@ -91,7 +96,7 @@ long ends as `hung` (the gate's
 [`watch_run.py`](../gate/README.md#sim-time-not-wall-time) does this for
 both tools, and writes `bags/<id>.end.txt`). `RECORD_TOPICS` adds topics to
 every bag, each once, as the [gate runner](../gate/README.md#running) does;
-it changes no run, so the campaign still counts. The full matrix is 71 runs; the
+it changes no run, so the campaign still counts. The full matrix is 77 runs. The
 59 it had on 11/1 took 71 minutes in the Mac container. A quick check:
 
 ```bash
@@ -224,7 +229,7 @@ SharePoint ([testing/README.md](../../README.md)).
   since the criteria start its T there; a freeze that never shows keeps the
   fault as the start. On `plant:=fmu` stops come from the modeled brakes
   ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199), [brakes](../../../ros2/src/lhr_sim_fmu/README.md#brakes)):
-  regen-capped service braking and the spring-brake EBS. On `plant:=gazebo` the wheels stop outright, so stops there are optimistic.
+  regen-capped service braking and the spring-brake EBS. On `plant:=gazebo` the wheels ramp down at the spring brake's 6 m/s² with no reaction time, or stop at once on the adapter's command timeout, so stops there are optimistic.
   The bag records `/lhr/sim/ebs`, so it shows when the spring brake fired
   and why (`safety_latch`, `mission_emergency` or `heartbeat_lost`).
 - `pdr_dist_m` and `within_pdr`: the allowed stop, with T the trip-time
