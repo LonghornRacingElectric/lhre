@@ -117,14 +117,16 @@ class AreasTest(unittest.TestCase):
     def test_vehicle_runs_sim_car_and_autonomy(self):
         self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
 
-    def test_autonomy_vehicle_file_runs_no_bobsim_job(self):
-        # Only autonomy reads it. A file with a longer name still runs both.
-        self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "autonomy"})
+    def test_autonomy_vehicle_file_runs_sim_but_not_four_post(self):
+        # The BeamNG generator reads its steering. FourPost does not read it.
+        # A file with a longer name runs FourPost too.
+        self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "sim", "autonomy"})
         self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "autonomy"})
 
-    def test_vehicle_loader_runs_no_bobsim_job(self):
-        # Only autonomy builds the shared loader. A loader/ elsewhere runs both.
-        self.assertEqual(on(["vehicle/loader/cpp/src/vehicle.cpp"]), {"bazel", "autonomy"})
+    def test_vehicle_loader_runs_sim_but_not_four_post(self):
+        # The BeamNG generator loads the Python loader. A loader/ elsewhere runs FourPost too.
+        self.assertEqual(on(["vehicle/loader/python/vehicle_loader/__init__.py"]), {"bazel", "sim", "autonomy"})
+        self.assertEqual(on(["vehicle/loader/cpp/src/vehicle.cpp"]), {"bazel", "sim", "autonomy"})
         self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "autonomy"})
 
     def test_markdown_anywhere_runs_docs(self):

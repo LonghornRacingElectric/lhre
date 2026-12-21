@@ -149,8 +149,10 @@ and fires the spring-brake EBS when the safety loop would open: on
 neither. `joint_cmd_adapter` brings its wheels down no faster than the
 spring brake's `ebs_decel_mps2` (6 m/s² in `autonomy.yml`) whatever stopped
 the car, so its stops, including the service stop after the finish, stay
-optimistic. Use `plant:=fmu` for any stop distance that has to mean
-something; the Sim v2 gate and fault matrix do.
+optimistic. It also stands in for the loop's heartbeat watchdog, but not
+for the latch or `EMERGENCY` (see [Heartbeat stop](#heartbeat-stop)). Use
+`plant:=fmu` for any stop distance that has to mean something. The Sim v2
+gate and fault matrix do.
 Both perception branches forward `fmu_ebs_heartbeat_timeout_s` to the plant
 as a double.
 
@@ -281,6 +283,20 @@ plant pose, single cloud ownership, classified planner input and side fallback.
 With `estimator:=ekf`, both perception modes use the C++ EKF by default.
 Set `ekf_impl:=python` to select the Python EKF. See
 [the estimator README](../lhr_state_estimation/README.md) for parity and timing.
+
+## Detector implementation
+
+`detector_impl:=python` remains the default. Select `detector_impl:=cpp` to run
+[lhr_lidar_cone_detector](../lhr_lidar_cone_detector/README.md).
+Both implementations use the same node name, parameters, topics and quality of service (QoS).
+The switch applies to both cloud sources in `perception:=lidar`.
+`perception:=sim` starts no detector.
+
+```bash
+ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=cpp
+```
+
+The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
 
 ## LiDAR coordinates
 
@@ -477,6 +493,15 @@ so the gate and fault runners stay off the bridge. See the workspace
 branches: `cpp` (the default, the C++ port from #379) or `python`, with the
 same node name, topics and parameters. See
 [lhr_mission_manager](../lhr_mission_manager/README.md).
+
+`track_builder_impl` does the same for the track builder in both perception
+branches: `cpp` (the default, the C++ port from #376) or `python`. See
+[lhr_track_builder](../lhr_track_builder/README.md#c-node).
+
+`pursuit_impl` picks the pure pursuit controller's implementation in both
+perception branches: `cpp` (the default, the C++ port from #377) or
+`python`, with the same node name, topics and parameters. See
+[lhr_control](../lhr_control/README.md#python-and-c-nodes).
 
 ## Mid-360 cloud source and Foxglove
 
@@ -723,6 +748,61 @@ for `adapter_cmd_timeout_s` (0.3 s; `0` disables). Gazebo's joint controllers
 would otherwise hold the last target and keep a car with a dead controller
 driving.
 
+## Heartbeat stop
+
+On the car, a safety heartbeat that stops opens the hardware loop and fires
+the spring brake, whatever software is still alive. The FMU plant stands in
+for that loop ([brakes](../lhr_sim_fmu/README.md#brakes)). On the Gazebo
+plant, `joint_cmd_adapter` stands in for the loop's heartbeat watchdog
+([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). It
+follows the FMU plant's heartbeat rule:
+
+1. It arms on the first `/lhr/safety/heartbeat`, so without `safety:=true`
+   it never acts.
+2. It counts only while the last `/lhr/mission/status` is `READY` or
+   `DRIVING`. The last status persists, so a dead `mission_manager` still
+   counts as armed.
+3. It opens when the heartbeat has been silent for more than
+   `adapter_heartbeat_timeout_s` (0.25 s). A gap of exactly the timeout does
+   not open it. A sim clock that jumps backwards opens it too.
+4. It stays open until the mission status is `OFF`, which comes only after a
+   reset. A heartbeat that comes back does not close it.
+
+While it is open, the adapter ignores the speed command. It ramps the wheels
+down from the speed it last sent, at `ebs_decel_mps2` (6 m/s²) with no
+reaction time. The ramp runs on the adapter's 20 Hz timer, so it does not
+need commands to arrive. Steering still follows the command, and the command
+timeout can still stop the wheels at once. The adapter logs once when the
+stop opens, with the heartbeat gap, and once when it closes.
+
+It does not open on `safety_node`'s latch or on `EMERGENCY`. On this plant
+`mission_manager` stops the car first after every latch. It should reach
+`EMERGENCY` within about one 10 Hz status, before the heartbeat gap, and the
+stop does not count in `EMERGENCY`. So the heartbeat stop is faster than the
+`mission_manager` path only when nothing reaches `EMERGENCY`: a dead
+`mission_manager` (`mission_kill`), or a dead or hung `safety_node`. Every
+other trip stops as it did before. `test_heartbeat_stop.py` pins the rule,
+the ramp and the launch wiring.
+
+On 12/20 on hil, `mission_kill` stopped the Gazebo car at 3, 5 and 8 m/s,
+where it used to drive on. The 20 Hz timer opened the stop at a gap of
+0.30 s. At 8 m/s the stop was 11.42 m against the formula's 11.22 m. The
+car's loop, like the FMU plant, brakes on the latch, and this stand-in only
+on the heartbeat. In an `ekf_kill` run at 5 m/s the car stopped through
+`mission_manager` and the heartbeat stop never opened.
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `adapter_cmd_timeout_s` | 0.3 | Seconds without `/lhr/vehicle/cmd` before the wheels stop at once. `0` disables |
+| `adapter_heartbeat_timeout_s` | 0.25 | Seconds of `/lhr/safety/heartbeat` silence, once armed, before the wheels ramp down at the spring brake's rate. `0` disables |
+
+Both perception branches forward both arguments to `joint_cmd_adapter` as
+doubles. `plant:=fmu` starts no adapter, so neither argument applies there.
+The FMU plant uses `fmu_command_timeout_sec` and
+`fmu_ebs_heartbeat_timeout_s` instead. Both heartbeat timeouts are 0.25 s
+until [#200](https://github.com/LonghornRacingElectric/lhre/issues/200)
+picks the car's.
+
 ## Fault injection
 
 `fault:=<kind>` starts `fault_injector`, which breaks one thing
@@ -750,7 +830,7 @@ never opens shows in the launch log. It exists to test `lhr_safety`
 | `steer_freeze` | `joint_cmd_adapter` reads `/lhr/vehicle/cmd_actuated`, which the injector holds at the fault's steering angle |
 | `imu_drop` | The bridge or FMU publishes `/lhr/imu/data_raw`. The injector stops relaying it. |
 | `wheel_drop` | `inertial_sim` or the FMU publishes `/lhr/sensor/wheel_speeds_raw`. The injector stops relaying it. |
-| `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, but nothing in sim stops the car afterwards (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
+| `mission_kill` | `pkill -9` `mission_manager`. It trips `MISSION_STALE`, and no `EMERGENCY` follows. The FMU plant's spring brake fires on the latch. On the Gazebo plant the [heartbeat stop](#heartbeat-stop) brakes the car (see [lhr_safety](../lhr_safety/README.md#not-done-here)) |
 
 `ekf_kill`, `imu_drop` and `wheel_drop` need `estimator:=ekf` (there is no
 `ekf_node` otherwise, and `safety_node` only watches its inputs under it) and

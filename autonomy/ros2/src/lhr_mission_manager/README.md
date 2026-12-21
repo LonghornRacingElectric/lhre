@@ -13,6 +13,15 @@ complete, the manager publishes `true` on `/lhr/mission/complete` every tick
 and stays in DRIVING so pursuit can brake; FINISHED means the car is below
 0.5 m/s.
 
+When metrics invalidates a lap, for example on a cone hit, it exits and
+publishes no lap. An autocross mission then stays DRIVING, and the car
+keeps driving. The manager does not end the mission on metrics' verdict.
+It is the car's state machine, and the car has no sim scorer. The gate and
+fault runners end such a run themselves, a few sim seconds after metrics
+publishes its outcome
+([how a run ends](../../../testing/tools/gate/README.md#how-a-run-ends),
+[#352](https://github.com/LonghornRacingElectric/lhre/issues/352)).
+
 ## Skidpad
 
 The manager counts the skidpad itself rather than trusting the planner's
