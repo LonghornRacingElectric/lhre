@@ -210,11 +210,11 @@ jobs:
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
 
-      # Scripts by extension, plus the one shebang-only script.
+      # Scripts by extension, plus the shebang-only scripts.
       - name: Shell scripts (shellcheck)
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
+          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart apps/job_runner/deploy/bridge ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
 
       # A test that can't pass gets fixed or deleted, not switched off.
       - name: No switched-off tests
