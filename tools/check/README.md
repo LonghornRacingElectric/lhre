@@ -34,8 +34,8 @@ run every area.
 The changed files are the ones that differ from the commit where your
 branch left `origin/main`, plus new files. A shallow clone may not have that
 commit. Then `check.sh` compares with `origin/main` itself, which can list
-more files, never fewer. With no `origin/main`, it checks only uncommitted
-files and prints `WARN`.
+more files, never fewer. With no `origin/main`, every tracked file counts
+as changed, and it prints `WARN`.
 
 `check.sh` does not run the Windows Bazel leg, the sanitizers or coverage.
 
@@ -77,7 +77,7 @@ The same file has these rules for Claude Code:
 
 - `ask` for `git reset --hard` and `git clean`. Both delete work that git
   cannot bring back.
-- `deny` for a `git push` that names `main` as a branch, forced or not.
+- `deny` for a `git push` that names `main` as a branch (`main`, `:main`, `+main` or `refs/heads/main`, also after `git -C`), forced or not.
   Branch protection already refuses a direct push to `main`, so this
   takes nothing away. A branch name that only contains `main`, such as
   `arjun/remaining-fixes`, does not match.
