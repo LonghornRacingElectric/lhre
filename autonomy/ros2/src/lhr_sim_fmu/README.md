@@ -610,6 +610,9 @@ the slalom:
   it, the pedals jump to their new values and only the handwheel ramps. The
   open loop removes torque enable at once ([Brakes](#brakes)), and a ramp
   there would add drive and stop distance.
+- The pedals also jump on a switch between drive and brake. A ramp there
+  would press the accelerator and the brake together for one step, which
+  held commands never do.
 - `fmu_input_ramp:=false` on the Gazebo launch (or `input_ramp:=false` on
   the node) holds each command over its step, as the VCU sends a torque
   request. Use it to compare against a run from before the ramp.

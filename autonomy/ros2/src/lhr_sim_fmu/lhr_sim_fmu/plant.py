@@ -236,7 +236,8 @@ class FmiSession:
 class FmuPlant:
     """Convert speed/road-wheel requests to the public driver interface."""
 
-    ebs_was_engaged = False
+    # Defaults: at rest, with the EBS armed.
+    controls, ebs_was_engaged = (0., 0., 0.), False
 
     def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=True):
         import sys
@@ -315,13 +316,17 @@ class FmuPlant:
         rack = self.kinematics.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
+        _, accelerator, brake = self.controls
         self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
         # The EBS removes torque enable at once and its spring torque arrives
         # as a step, so the pedals jump while it is engaged and on the step
         # that re-arms it. A ramp there would add half a step of drive and
-        # stop distance.
+        # stop distance. The pedals also jump on a switch between drive and
+        # brake, which the held commands never press together.
         engaged = self.brakes.engaged
-        hold = PEDALS if engaged or self.ebs_was_engaged else ()
+        switch = (accelerator > 0 and self.controls[2] > 0
+                  or brake > 0 and self.controls[1] > 0)
+        hold = PEDALS if engaged or self.ebs_was_engaged or switch else ()
         self.native = self.session.step(dt, self.controls, hold=hold)
         self.ebs_was_engaged = engaged
         self.time = self.session.time

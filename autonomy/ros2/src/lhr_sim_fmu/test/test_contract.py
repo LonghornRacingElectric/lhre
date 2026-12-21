@@ -198,6 +198,30 @@ def test_the_pedals_jump_while_the_ebs_acts_and_on_the_step_that_rearms_it():
     assert [INPUTS[i] for i in PEDALS] == ['acceleratorPedalCommand', 'brakePedalCommand']
 
 
+def test_the_pedals_jump_on_a_switch_between_drive_and_brake():
+    """A ramp there would press the accelerator and the brake together for a step."""
+    plant = FmuPlant.__new__(FmuPlant)
+    plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
+    plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., 4., 0., 0.)
+    plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
+    plant.kinematics = SimpleNamespace(rack_from_steering=lambda steer: steer*.01)
+    plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
+    plant.controls = (0., 0., 0.)
+    holds, pedals = [], []
+
+    def step(dt, values, hold):
+        holds.append(hold)
+        pedals.append(values[1:])
+        return plant.native
+
+    plant.session = SimpleNamespace(time=0., step=step)
+    for target in (6., 6., 2., 2., 6.):  # drive, drive, brake, brake, drive
+        plant.step(.02, target, 0.)
+    assert [a > 0 for a, _ in pedals] == [True, True, False, False, True]
+    assert [b > 0 for _, b in pedals] == [False, False, True, True, False]
+    assert holds == [(), (), PEDALS, (), PEDALS]
+
+
 def test_modified_artifact_and_vehicle_are_rejected_before_loading_native_code(tmp_path):
     artifact, vehicle = tmp_path/'OrionFMI.fmu', tmp_path/'vehicle.yml'
     artifact.write_bytes(b'compiled artifact')

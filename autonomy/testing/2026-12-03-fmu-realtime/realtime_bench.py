@@ -21,7 +21,7 @@ changes only how those commands reach the FMU:
   pedal_foh    steering as zoh; both pedals ramp over the whole step from the
                last to the new commands (needs LHR_INPUT_RAMP=1)
   both_foh     every command ramps over the whole step: FmuPlant's input_ramp,
-               less its EBS pedal hold (needs LHR_INPUT_RAMP=1)
+               less its pedal holds (needs LHR_INPUT_RAMP=1)
   steer_lag    steering as zoh one step late, pedals as zoh: what one 20 ms
                steering delay does
 
@@ -88,7 +88,7 @@ class Feed:
             raise RuntimeError(f'FMU rejected step at {t:.4f} s with status {status}')
 
     def step(self, dt, controls, hold=()):
-        """Feed the commands as FEED says. FmuPlant's EBS hold does not apply here."""
+        """Feed the commands as FEED says. FmuPlant's pedal holds do not apply here."""
         s, p, f = self.s, self.plant, self.feed
         hw0, a0, b0 = self.sent
         hw1, a1, b1 = controls
