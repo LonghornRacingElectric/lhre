@@ -13,6 +13,7 @@ from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
+PEDALS = (1, 2)  # their places in INPUTS
 OUTPUTS = ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV', 'rearYawRate')
 REFERENCE = ('rearReferenceX', 'rearReferenceY', 'rearReferenceZ')
 IMU_MOUNT = ('imuForwardOfRear', 'imuHeightAboveRear')
@@ -179,20 +180,25 @@ class FmiSession:
         self.visual = dict(zip(self.visual_names, readings[16:]))
         return tuple(readings[:6])
 
-    def step(self, dt, controls):
-        """Commit time only after the FMU accepts the step and returns finite outputs.
+    def step(self, dt, controls, hold=()):
+        """
+        Commit time only after the FMU accepts the step and returns finite outputs.
 
         With input_ramp, each input starts the step at the last step's command
         and moves linearly to the new one, through FMI input derivatives. The
         solver then never sees a jump, which makes the step about twice as
         cheap, but a command takes full effect half a step later on average.
+        The inputs at the places in hold jump to their new commands instead.
         """
         try:
             if self.input_ramp:
-                self.slave.setReal(self.inputs, self.applied)
+                start = [new if i in hold else old
+                         for i, (new, old) in enumerate(zip(controls, self.applied))]
+                self.slave.setReal(self.inputs, start)
+                # Set every derivative, also zero: the FMU keeps the last ones.
                 self.slave.setRealInputDerivatives(
                     self.inputs, [1]*len(self.inputs),
-                    [(new-old)/dt for new, old in zip(controls, self.applied)])
+                    [(new-old)/dt for new, old in zip(controls, start)])
             else:
                 self.slave.setReal(self.inputs, controls)
             status = self.slave.doStep(
@@ -229,6 +235,8 @@ class FmiSession:
 
 class FmuPlant:
     """Convert speed/road-wheel requests to the public driver interface."""
+
+    ebs_was_engaged = False
 
     def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=True):
         import sys
@@ -308,7 +316,14 @@ class FmuPlant:
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
         self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
-        self.native = self.session.step(dt, self.controls)
+        # The EBS removes torque enable at once and its spring torque arrives
+        # as a step, so the pedals jump while it is engaged and on the step
+        # that re-arms it. A ramp there would add half a step of drive and
+        # stop distance.
+        engaged = self.brakes.engaged
+        hold = PEDALS if engaged or self.ebs_was_engaged else ()
+        self.native = self.session.step(dt, self.controls, hold=hold)
+        self.ebs_was_engaged = engaged
         self.time = self.session.time
         return self.rear_state()
 

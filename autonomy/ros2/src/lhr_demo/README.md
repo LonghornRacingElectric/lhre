@@ -415,7 +415,8 @@ plants. `fmu_path` is a typed string (empty resolves the standard build
 artifact). `fmu_pedal_gain` is a typed double (0.1), recorded in metrics.
 It maps speed error to driver pedals; it does not impose the DynPy plant
 acceleration clamps. The handwheel command follows the canonical KinPy rack
-calibration. Build the artifact before launching. A missing, stale or failed
+calibration. `fmu_input_ramp` (true) ramps each command over its step; see
+[Input ramp](../lhr_sim_fmu/README.md#input-ramp). Build the artifact before launching. A missing, stale or failed
 FMU stops the plant and shuts down the launch. Gazebo remains a separate plant.
 
 The study matrix accepts `--plants fmu` after building the standard artifact.

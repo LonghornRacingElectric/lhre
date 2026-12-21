@@ -100,8 +100,9 @@ def test_fmu_launch_owns_truth_and_sensor_model(
     from types import SimpleNamespace
     from lhr_sim_fmu.sim_node import SimFmu
     import rclpy
-    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: SimpleNamespace(
-        provenance={}, time=0., close=lambda: None))
+    built = {}
+    monkeypatch.setattr('lhr_sim_fmu.sim_node.FmuPlant', lambda *a, **k: built.update(k) or
+                        SimpleNamespace(provenance={}, time=0., close=lambda: None))
     args = ['--ros-args']
     for name, value in plant.items():
         args.extend(['-p', f'{name}:={json.dumps(value)}'])
@@ -115,6 +116,7 @@ def test_fmu_launch_owns_truth_and_sensor_model(
                      'stuck_tilt_speed_mps', 'stuck_tilt_hold_s'):
             assert node.get_parameter(name).value == plant[name]
         assert node._body_motion is plant['body_motion']
+        assert built['input_ramp'] is plant['input_ramp']
         watch = node._stuck_tilt
         assert (watch.tilt_deg, watch.speed_mps, watch.hold_s) == (
             plant['stuck_tilt_deg'], plant['stuck_tilt_speed_mps'], plant['stuck_tilt_hold_s'])

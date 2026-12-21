@@ -567,8 +567,9 @@ measured where that time goes and what makes it faster:
   cost. The study measured them on BobLib `2935955`. BobLib `29c8c25` also
   has #71 and later driving-solver changes, so measure again on this model
   before you rely on the ratios. BobLib `29c8c25` also applies input
-  derivatives inside each CVODE call (BobLib #125). An importer that sets
-  no derivatives, as `FmuPlant` does, gets the same results as before.
+  derivatives inside each CVODE call (BobLib #125), which the
+  [input ramp](#input-ramp) needs. With `input_ramp:=false` the FMU gives
+  the same results as before.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team
   closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),
@@ -586,8 +587,10 @@ never sees a jump at the step boundary.
 Measured on 2026-12-21 on a cloud x86 machine, one CPU, with
 `realtime_bench.py` from the
 [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md),
-at BobLib `29c8c25` and tolerance 1e-6. CPU time is per 20 ms step, two
-runs each for the slalom:
+at BobLib `29c8c25` and tolerance 1e-6. Its `zoh` feed holds the
+commands, and its `both_foh` feed ramps them. Its `slalom` and `brake`
+profiles give the two rows. CPU time is per 20 ms step, two runs each for
+the slalom:
 
 | Profile | Held commands | Ramp | Speedup | Pose vs held, worst |
 | --- | --- | --- | --- | --- |
@@ -600,8 +603,13 @@ runs each for the slalom:
 - The wheel speeds differ most on a pull-away from rest. There, the rear
   wheel speed of the held run swings from -14 to 43 rad/s in 0.3 s, and
   the ramp's swings less. Compare wheel speeds there only as a trend.
-- The ramp is still about 1.6 times too slow for real time on this
-  machine. On hil the solve was about 4 times slower than here.
+- With the ramp, the solve takes about 15.5 ms of each 20 ms step on this
+  machine, about 1.3 times faster than real time. Held, it takes about
+  34 ms. hil and jet-sone were not measured at this pin.
+- The EBS does not ramp. While it is engaged, and on the step that re-arms
+  it, the pedals jump to their new values and only the handwheel ramps. The
+  open loop removes torque enable at once ([Brakes](#brakes)), and a ramp
+  there would add drive and stop distance.
 - `fmu_input_ramp:=false` on the Gazebo launch (or `input_ramp:=false` on
   the node) holds each command over its step, as the VCU sends a torque
   request. Use it to compare against a run from before the ramp.

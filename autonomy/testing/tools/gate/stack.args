@@ -20,3 +20,7 @@ imu_noise:=true
 # No IMU startup bias until the EKF estimates it (#87); Gray, 11/29.
 imu_startup_bias:=false
 wheel_speed_noise_std:=0.05
+# The FMU ramps its commands over each 20 ms step (lhr_sim_fmu README,
+# "Input ramp"). It is the launch default, named here so args.txt shows it:
+# runs before 2026-12-21 held the commands, and their poses differ.
+fmu_input_ramp:=true

@@ -276,7 +276,7 @@ a result for our car:
 
 | Commit | Class | Effect |
 | ------ | ----- | ------ |
-| BobLib `29c8c25` (#125) | Numerics | The FMU export applies input derivatives inside each CVODE call. An importer that sets none gets bit-identical results, so the standard evaluations and `FmuPlant` today do not move. |
+| BobLib `29c8c25` (#125) | Numerics | The FMU export applies input derivatives inside each CVODE call. An importer that sets none gets bit-identical results, so the standard evaluations do not move. `FmuPlant` sets them only with its [input ramp](../../autonomy/ros2/src/lhr_sim_fmu/README.md#input-ramp). |
 | BobLib #115 | Model input | The VCU takes `finalDriveRatio` times the transmission's `ratioMultiplier`. A fixed-ratio gearbox, as on our car, keeps a multiplier of 1, so no number moves. |
 | BobLib #122 | Model check | A push/pullrod or drop link that can no longer reach its bellcrank or bar arm stops the run with a named assertion. In the FMU the step returns `fmi2Error`. Before, the MSL joint stopped it with a generic message. |
 

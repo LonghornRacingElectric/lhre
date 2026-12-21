@@ -50,7 +50,8 @@ class Feed:
         self.index, self.jumped, self.wall = 0, False, 0.
         session.step = self.step
 
-    def step(self, dt, controls):
+    def step(self, dt, controls, hold=()):
+        """Feed the commands as VARIANT says. FmuPlant's EBS hold does not apply here."""
         s, v, i = self.s, self.variant, self.index
         if v == 'zoh_lag':
             new, ramp = self.lagged if i else (0., 0., 0.), None

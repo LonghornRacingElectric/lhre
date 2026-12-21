@@ -11,7 +11,7 @@ from lhr_sim_fmu.brakes import FmuBrakes
 from lhr_sim_fmu.plant import (
     ACCELERATION, ANGULAR_RATE, applies_input_derivatives, CVODE_SOURCE, FmiSession, FmuPlant,
     IMU_MOUNT, INPUT_RAMP_HOOK, INPUTS, interface_references, load_provenance, OUTPUTS,
-    REFERENCE, SensorState, WHEEL_SPEED)
+    PEDALS, REFERENCE, SensorState, WHEEL_SPEED)
 from lhr_sim_fmu.sim_node import SimFmu
 from lhr_vehicle import load_vehicle
 from lhr_vehicle.articulation import JOINTS, TRAVEL
@@ -94,11 +94,15 @@ def test_without_input_ramp_each_command_holds_over_its_step():
     assert calls == [('set', [7, 8, 9], [.2, .5, 0.]), ('set', [7, 8, 9], [.2, 0., .3])]
 
 
-def test_a_rejected_ramped_step_keeps_the_last_accepted_command():
-    session, _ = _recording_session(True, status=3)
-    with pytest.raises(RuntimeError, match='rejected step'):
-        session.step(.02, (.2, .5, 0.))
-    assert session.applied == (0., 0., 0.) and session.time == 0.
+def test_held_inputs_jump_to_their_command_while_the_others_ramp():
+    session, calls = _recording_session(True)
+    session.step(.02, (.2, .5, 0.))
+    session.step(.02, (.4, 0., .3), hold=PEDALS)
+    # Every derivative is set, the held ones to zero: the FMU keeps the last ones.
+    assert calls[2:] == [
+        ('set', [7, 8, 9], [.2, 0., .3]),
+        ('der', [7, 8, 9], [1, 1, 1], pytest.approx([10., 0., 0.])),
+    ]
 
 
 def test_input_ramp_needs_the_runtime_that_applies_input_derivatives(tmp_path):
@@ -162,12 +166,36 @@ def test_driver_pedals_are_bounded_exclusive_and_do_not_set_vehicle_speed(
     plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
     requested = []
     plant.session = SimpleNamespace(
-        time=.02, step=lambda dt, values: requested.append(values) or plant.native)
+        time=.02,
+        step=lambda dt, values, hold: requested.append((values, hold)) or plant.native)
     state = plant.step(.02, speed, 100.)
     assert plant.controls[1:] == pytest.approx((accelerator, brake))
     assert plant.steering <= plant.geometry.max_steer_rate_rad_s*.02
     assert state[3] == 4.
-    assert requested == [plant.controls]
+    # With the EBS armed, every command may ramp.
+    assert requested == [(plant.controls, ())]
+
+
+def test_the_pedals_jump_while_the_ebs_acts_and_on_the_step_that_rearms_it():
+    """The open loop drops torque enable at once, so its pedals never ramp."""
+    plant = FmuPlant.__new__(FmuPlant)
+    plant.geometry, plant.pose = load_vehicle(), (0., 0., 0.)
+    plant.origin, plant.native = (0., 0., 0.), (0., 0., 0., 4., 0., 0.)
+    plant.steering, plant.time, plant.gain, plant.rack_travel = 0., 0., .1, .1
+    plant.kinematics = SimpleNamespace(rack_from_steering=lambda steer: steer*.01)
+    plant.brakes = FmuBrakes(plant.geometry.brakes, .15)
+    holds = []
+    plant.session = SimpleNamespace(
+        time=0., step=lambda dt, values, hold: holds.append(hold) or plant.native)
+    plant.step(.02, 5., 0.)
+    plant.engage_ebs()
+    plant.step(.02, 5., 0.)
+    plant.step(.02, 5., 0.)
+    plant.release_ebs()
+    plant.step(.02, 5., 0.)
+    plant.step(.02, 5., 0.)
+    assert holds == [(), PEDALS, PEDALS, PEDALS, ()]
+    assert [INPUTS[i] for i in PEDALS] == ['acceleratorPedalCommand', 'brakePedalCommand']
 
 
 def test_modified_artifact_and_vehicle_are_rejected_before_loading_native_code(tmp_path):

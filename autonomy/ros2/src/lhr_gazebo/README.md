@@ -273,7 +273,7 @@ for the coordinated stepping measurements.
 The [gate runner](../../../testing/tools/gate/README.md) explicitly selects
 `plant:=fmu perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
 enable_stereo_camera:=true enable_camera_lidar_fusion:=true imu_noise:=true
-wheel_speed_noise_std:=0.05`. This is the
+wheel_speed_noise_std:=0.05 fmu_input_ramp:=true`. This is the
 gate's plant and sensor configuration; standalone launch defaults remain the
 Gazebo plant and the GPU source with stereo, fusion and IMU noise off. Truth-stack
 baselines explicitly keep those sensors off because Mid-360 and fusion require

@@ -8,7 +8,8 @@ Drives lhr_sim_fmu's FmuPlant without ROS or Gazebo, as solver_bench.py in
 FmuPlant turns it into handwheel and pedal commands each 20 ms step. FEED
 changes only how those commands reach the FMU:
 
-  zoh          as the gate does: set both new commands, hold them over the step
+  zoh          set both new commands, hold them over the step: the gate
+               before FmuPlant's input_ramp (input_ramp:=false)
   steer_ramp   pedals as zoh; the handwheel moves from the last angle to the
                new one at the road-wheel rate limit, then holds. The step is
                split at that kink. Needs an FMU that applies input derivatives
@@ -19,9 +20,13 @@ changes only how those commands reach the FMU:
                last to the new command (needs LHR_INPUT_RAMP=1)
   pedal_foh    steering as zoh; both pedals ramp over the whole step from the
                last to the new commands (needs LHR_INPUT_RAMP=1)
-  both_foh     every command ramps over the whole step (needs LHR_INPUT_RAMP=1)
+  both_foh     every command ramps over the whole step: FmuPlant's input_ramp,
+               less its EBS pedal hold (needs LHR_INPUT_RAMP=1)
   steer_lag    steering as zoh one step late, pedals as zoh: what one 20 ms
                steering delay does
+
+LHR_INPUT_RAMP=1 is the lab build. An FMU from BobLib 29c8c25 (#125) or
+later applies input derivatives with no switch.
 
 PROFILE is the request: slalom is solver_bench.py's (speed up to 6 m/s at
 1.5 m/s2, then +-0.25 rad every 3 s from 3 s). brake adds two hard stops
@@ -82,7 +87,8 @@ class Feed:
         if status not in (None, 0, 1):
             raise RuntimeError(f'FMU rejected step at {t:.4f} s with status {status}')
 
-    def step(self, dt, controls):
+    def step(self, dt, controls, hold=()):
+        """Feed the commands as FEED says. FmuPlant's EBS hold does not apply here."""
         s, p, f = self.s, self.plant, self.feed
         hw0, a0, b0 = self.sent
         hw1, a1, b1 = controls
@@ -161,7 +167,7 @@ def main():
 
     from lhr_sim_fmu.plant import FmuPlant
     from lhr_vehicle import load_vehicle
-    # Feed replaces the step, so the ramp setting only matters for the FMU check.
+    # Feed replaces the step, so input_ramp=False only skips the runtime check.
     plant = FmuPlant(load_vehicle(), (0., 0., 0.), args.fmu, input_ramp=False)
     feed = Feed(plant, args.feed)
     if overrides:

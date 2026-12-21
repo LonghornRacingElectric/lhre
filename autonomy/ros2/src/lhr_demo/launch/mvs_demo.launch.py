@@ -179,7 +179,8 @@ def _launch_sim(context):
               'max_decel': float(value('max_decel'))} if plant == 'bobsim' else {})
     if plant == 'fmu':
         extra = {'fmu_path': ParameterValue(value('fmu_path'), value_type=str),
-                 'pedal_gain': float(value('fmu_pedal_gain'))}
+                 'pedal_gain': float(value('fmu_pedal_gain')),
+                 'input_ramp': coerce_to_type(value('fmu_input_ramp'), bool)}
     use_ekf = value('estimator') == 'ekf'
     if value('estimator') not in ('truth', 'ekf'):
         raise ValueError('estimator must be truth or ekf')
@@ -395,6 +396,7 @@ def generate_launch_description():
             'plant', default_value='kinematic', choices=['kinematic', 'bobsim', 'fmu']),
         DeclareLaunchArgument('fmu_path', default_value=''),
         DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
+        DeclareLaunchArgument('fmu_input_ramp', default_value='true', choices=['true', 'false']),
         perception_arg,
         gates_arg,
         stack_arg,
