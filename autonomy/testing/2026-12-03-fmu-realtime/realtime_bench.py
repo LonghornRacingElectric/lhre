@@ -25,7 +25,7 @@ changes only how those commands reach the FMU:
   steer_lag    steering as zoh one step late, pedals as zoh: what one 20 ms
                steering delay does
 
-LHR_INPUT_RAMP=1 is the lab build. An FMU from BobLib 29c8c25 (#125) or
+LHR_INPUT_RAMP=1 is the lab build. An FMU from a BobLib with #125 or
 later applies input derivatives with no switch.
 
 PROFILE is the request: slalom is solver_bench.py's (speed up to 6 m/s at
