@@ -587,15 +587,15 @@ never sees a jump at the step boundary.
 Measured on 2026-12-21 on a cloud x86 machine, one CPU, with
 `realtime_bench.py` from the
 [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md),
-at BobLib `29c8c25` and tolerance 1e-6. Its `zoh` feed holds the
+at BobLib `218d021` and tolerance 1e-6. Its `zoh` feed holds the
 commands, and its `both_foh` feed ramps them. Its `slalom` and `brake`
 profiles give the two rows. CPU time is per 20 ms step, two runs each for
 the slalom:
 
 | Profile | Held commands | Ramp | Speedup | Pose vs held, worst |
 | --- | --- | --- | --- | --- |
-| 30 s slalom | 34.0, 34.4 ms | 15.8, 15.2 ms | 2.21x | 210 mm |
-| 30 s stops, relaunches and a 0.3 rad steering step | 31.9 ms | 15.6 ms | 2.04x | 400 mm |
+| 30 s slalom | 35.4, 33.8 ms | 15.4, 16.2 ms | 2.19x | 210 mm |
+| 30 s stops, relaunches and a 0.3 rad steering step | 31.4 ms | 15.7 ms | 2.00x | 400 mm |
 
 - A command takes full effect at the end of its step, so the ramp acts
   like a command delay of 10 ms on average. The pose difference is that
@@ -603,7 +603,7 @@ the slalom:
 - The wheel speeds differ most on a pull-away from rest. There, the rear
   wheel speed of the held run swings from -14 to 43 rad/s in 0.3 s, and
   the ramp's swings less. Compare wheel speeds there only as a trend.
-- With the ramp, the solve takes about 15.5 ms of each 20 ms step on this
+- With the ramp, the solve takes about 15.8 ms of each 20 ms step on this
   machine, about 1.3 times faster than real time. Held, it takes about
   34 ms. hil and jet-sone were not measured at this pin.
 - The EBS does not ramp. While it is engaged, and on the step that re-arms
