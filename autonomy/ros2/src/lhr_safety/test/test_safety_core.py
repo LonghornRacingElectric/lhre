@@ -129,6 +129,63 @@ def test_the_geofence_is_anchored_where_the_car_arms(arming_state):
     assert tick.decision.newly_tripped and core.latch.tripped == Fault.GEOFENCE
 
 
+@pytest.mark.parametrize('tripped', [False, True])
+def test_after_an_e_stop_a_tow_and_a_reset_the_car_arms_where_it_stands(tripped):
+    # #395: armed at the origin, e-stopped (from the pit, or by a trip
+    # here), towed 400 m in EMERGENCY, then reset. The fence went with the
+    # arming, so the heartbeat that mission_manager waits for in OFF comes
+    # back, and the arming tick centres a new fence where the car stands.
+    core = _core()
+    radius = _config().geofence_radius_m
+    t = _trip(core) if tripped else 0.05
+    if not tripped:
+        assert _step(core, t, 'DRIVING').decision.newly_armed
+    for x in (0.0, 100.0, 200.0, 300.0, 400.0):
+        t += 0.05
+        tick = _step(core, t, 'EMERGENCY', x=x)
+        assert tick.live == Fault.NONE
+        assert tick.decision.emergency == tripped
+    assert core.on_reset(True) == (Fault.EKF_DIVERGED if tripped else Fault.NONE)
+    t += 0.05
+    tick = _step(core, t, 'OFF', x=400.0)
+    assert tick.live == Fault.NONE and not tick.decision.emergency
+    assert tick.decision.heartbeat is not None
+    # The arming tick checks before it anchors, and finds no fence to be outside.
+    t += 0.05
+    tick = _step(core, t, 'READY', x=400.0)
+    assert tick.decision.newly_armed and tick.live == Fault.NONE
+    assert not tick.decision.newly_tripped and tick.decision.heartbeat is not None
+    t += 0.05
+    tick = _step(core, t, 'DRIVING', x=400.0 + radius - 1.0)
+    assert tick.live == Fault.NONE
+    t += 0.05
+    tick = _step(core, t, 'DRIVING', x=400.0 + radius + 1.0)
+    assert tick.live == Fault.GEOFENCE and tick.decision.newly_tripped
+
+
+def test_a_geofence_trip_stays_latched_and_a_reset_arms_where_the_car_stopped():
+    # The fence trip latches until a reset, like any trip. Once disarmed the
+    # fence is gone, so after the reset the car can arm where it stopped,
+    # outside the old fence, with a new fence centred there.
+    core = _core()
+    radius = _config().geofence_radius_m
+    assert _step(core, 0.05, 'DRIVING').decision.newly_armed
+    tick = _step(core, 0.1, 'DRIVING', x=radius + 1.0)
+    assert tick.live == Fault.GEOFENCE and tick.decision.newly_tripped
+    tick = _step(core, 0.15, 'EMERGENCY', x=radius + 5.0)
+    assert tick.live == Fault.NONE and tick.decision.shown == Fault.GEOFENCE
+    assert tick.decision.emergency and tick.decision.heartbeat is None
+    assert core.on_reset(True) == Fault.GEOFENCE
+    tick = _step(core, 0.2, 'OFF', x=radius + 5.0)
+    assert not tick.decision.emergency and tick.decision.heartbeat is not None
+    tick = _step(core, 0.25, 'READY', x=radius + 5.0)
+    assert tick.decision.newly_armed and tick.live == Fault.NONE
+    tick = _step(core, 0.3, 'DRIVING', x=2.0 * radius + 4.0)
+    assert tick.live == Fault.NONE
+    tick = _step(core, 0.35, 'DRIVING', x=2.0 * radius + 6.0)
+    assert tick.live == Fault.GEOFENCE
+
+
 def test_a_reset_of_false_clears_nothing():
     core = _core()
     assert core.on_reset(False) == Fault.NONE
