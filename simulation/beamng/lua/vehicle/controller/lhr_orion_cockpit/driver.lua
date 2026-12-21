@@ -105,7 +105,7 @@ local function poseArm(arm, theta)
   if a < 0 then a = 0 elseif a > 1 then a = 1 end
   local r0, r1 = rows[i + 1], rows[i + 2]
   for k = 2, 22 do
-    lerp[k] = r0[k] + a * (r1[k] - r0[k])
+    lerp[k] = (1 - a) * r0[k] + a * r1[k]
   end
   local x, y, z = propEuler(quatMatrix(lerp[2], lerp[3], lerp[4], lerp[5]))
   place(arm.upper, x, y, z, lerp[6], lerp[7], lerp[8])

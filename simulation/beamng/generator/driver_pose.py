@@ -182,25 +182,46 @@ def capsule_depth(points, radius, capsules):
     return best
 
 
-def box_depth(points, radius, boxes):
-    best = 0.0
-    for box in boxes:
-        c, h = np.asarray(box["centre"], dtype=float), np.asarray(box["half"], dtype=float)
-        for p in points:
-            q = np.abs(p - c) - h
-            sdf = float(np.linalg.norm(np.maximum(q, 0.0))) + min(float(q.max()), 0.0)
-            best = max(best, radius - sdf)
-    return best
+def sphere_depth(points, radius, spheres):
+    if not spheres:
+        return 0.0
+    s = np.asarray(spheres, dtype=float)
+    p = np.asarray(points, dtype=float)
+    d = s[None, :, 3] + radius - np.linalg.norm(p[:, None, :] - s[None, :, :3], axis=2)
+    return max(0.0, float(d.max()))
+
+
+def _wall_grid(wall, key, x, z):
+    g = np.asarray(wall[key], dtype=float) / 1000.0
+    u = np.clip((x - wall["x0_m"]) / wall["dx_m"], 0.0, g.shape[0] - 1.0001)
+    v = np.clip((z - wall["z0_m"]) / wall["dz_m"], 0.0, g.shape[1] - 1.0001)
+    i, k = np.floor(u).astype(int), np.floor(v).astype(int)
+    fu, fv = u - i, v - k
+    return ((1 - fu) * (1 - fv) * g[i, k] + fu * (1 - fv) * g[i + 1, k]
+            + (1 - fu) * fv * g[i, k + 1] + fu * fv * g[i + 1, k + 1])
+
+
+def wall_depth(points, radius, wall):
+    # The outer half of the arm's cross-section against the cockpit wall, less the overlap the car hides.
+    if not wall:
+        return 0.0
+    p = np.asarray(points, dtype=float)
+    a = np.radians([-60.0, -30.0, 0.0, 30.0, 60.0])
+    y = np.abs(p[:, 1])[:, None] + radius * np.cos(a)[None, :]
+    z = p[:, 2][:, None] + radius * np.sin(a)[None, :]
+    x = np.repeat(p[:, :1], len(a), axis=1)
+    reach = _wall_grid(wall, "y_mm", x, z) + _wall_grid(wall, "allow_mm", x, z)
+    return max(0.0, float((y - reach).max()))
 
 
 def body_depth(pose, body):
     # The upper arm's root lies in the shoulder, so its samples start part way down.
     up = [pose.shoulder + k * (pose.elbow - pose.shoulder) for k in body["upper_samples"]]
     fo = [pose.elbow + k * (pose.wrist - pose.elbow) for k in body["fore_samples"]]
-    return max(capsule_depth(up, body["upper_radius_m"], body["capsules"]),
-               capsule_depth(fo, body["fore_radius_m"], body["capsules"]),
-               box_depth(up, body["upper_radius_m"], body["boxes"]),
-               box_depth(fo, body["fore_radius_m"], body["boxes"]))
+    ru, rf = body["upper_radius_m"], body["fore_radius_m"]
+    return max(capsule_depth(up, ru, body["capsules"]), capsule_depth(fo, rf, body["capsules"]),
+               sphere_depth(up, ru, body.get("spheres", [])), sphere_depth(fo, rf, body.get("spheres", [])),
+               wall_depth(up, ru, body.get("wall")), wall_depth(fo, rf, body.get("wall")))
 
 
 def wrist_excess(pose, limits):
@@ -267,10 +288,17 @@ def arm_solution(arm, column, body, thetas, limits):
     return out
 
 
-def arm_rows(arm, column, body, basis, span, lock_deg, step_deg, limits):
+def table_thetas(lock_deg, step_deg):
     count = int(math.ceil(lock_deg / step_deg))
-    thetas = [float(t) for t in np.arange(-count, count + 1) * step_deg]
-    solution = arm_solution(arm, column, body, thetas, limits)
+    return [float(t) for t in np.arange(-count, count + 1) * step_deg]
+
+
+def mirror_solution(solution):
+    # The right arm at -theta is the left arm at theta with every angle negated.
+    return {-theta + 0.0: tuple(-v + 0.0 for v in x) for theta, x in solution.items()}
+
+
+def arm_rows(arm, column, basis, span, thetas, solution, limits):
     a = Arm(arm, column)
     rows, prev = [], None
     for theta in thetas:
@@ -292,7 +320,7 @@ def interpolate(rows, theta):
     t = (theta - first) / step
     i = int(max(0, min(len(rows) - 2, math.floor(t))))
     a = max(0.0, min(1.0, t - i))
-    return [u + a * (v - u) for u, v in zip(rows[i], rows[i + 1], strict=True)]
+    return [(1.0 - a) * u + a * v for u, v in zip(rows[i], rows[i + 1], strict=True)]
 
 
 def pose_from_row(basis, span, row, part):

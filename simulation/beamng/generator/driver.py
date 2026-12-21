@@ -19,9 +19,9 @@ FRAME = "lhr_sw"
 BODY_GROUP = f"{VEHICLE}_chassis"
 # The arm solver's limits and weights. The README (Driver, Arms) gives each one.
 ARM_LIMITS = {"reach": 0.995, "protract_m": 0.001, "flex_deg": 65.0, "dev_deg": 30.0, "twist_deg": 85.0,
-              "turn_max_deg": 20.0, "roll_max_deg": 60.0, "limit_weight": 10.0, "body_weight": 10.0,
-              "miss_weight": 10.0, "twist_weight": 1.0, "turn_weight": 0.5, "roll_weight": 0.3, "smooth_weight": 5.0,
-              "elbow_weight": 0.5, "elbow_drop_m": 0.05, "elbow_height_weight": 1.0, "step_window_deg": 6.0,
+              "turn_max_deg": 30.0, "roll_max_deg": 90.0, "limit_weight": 10.0, "body_weight": 40.0,
+              "miss_weight": 10.0, "twist_weight": 1000.0, "turn_weight": 0.5, "roll_weight": 0.3, "smooth_weight": 5.0,
+              "elbow_weight": 0.5, "elbow_drop_m": 0.15, "elbow_height_weight": 1.0, "step_window_deg": 6.0,
               "elbow_step_deg": 1.0, "turn_step_deg": 1.0, "roll_step_deg": 1.0}
 TABLE_STEP_DEG = 2.0
 HEAD_LEAN = {"tau_s": 0.3, "roll_deg_per_mps2": 0.8, "roll_max_deg": 12.0, "yaw_deg_per_radps": 12.0,
@@ -73,10 +73,12 @@ def _arm_tables(lock_deg, s_json):
     s = json.loads(s_json)
     p = s["pose"]
     basis = frame_basis(s)
+    thetas = pose.table_thetas(lock_deg, TABLE_STEP_DEG)
+    # The GLB arms differ by a few mm, which sends the solver to other poses, so the right arm mirrors the left.
+    left = pose.arm_solution(p["arms"]["l"], s["steering_column"], p["body"], thetas, ARM_LIMITS)
     out = {}
-    for side in ("l", "r"):
-        rows = pose.arm_rows(p["arms"][side], s["steering_column"], p["body"], basis, NODE_SPAN, lock_deg,
-                             TABLE_STEP_DEG, ARM_LIMITS)
+    for side, solution in (("l", left), ("r", pose.mirror_solution(left))):
+        rows = pose.arm_rows(p["arms"][side], s["steering_column"], basis, NODE_SPAN, thetas, solution, ARM_LIMITS)
         out[side] = [[round(float(v), 6) + 0.0 for v in row] for row in rows]
     return out
 

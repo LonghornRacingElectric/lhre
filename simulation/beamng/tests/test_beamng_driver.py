@@ -40,10 +40,10 @@ def solved(spec, limits):
     # The solver's choice at every table angle, and the pose that it gives, for both arms.
     col, body = spec["steering_column"], spec["pose"]["body"]
     thetas = [float(t) for t in np.arange(-61, 62) * driver.TABLE_STEP_DEG]
+    left = driver_pose.arm_solution(spec["pose"]["arms"]["l"], col, body, thetas, limits)
     out = {}
-    for side in ("l", "r"):
+    for side, sol in (("l", left), ("r", driver_pose.mirror_solution(left))):
         arm = driver_pose.Arm(spec["pose"]["arms"][side], col)
-        sol = driver_pose.arm_solution(spec["pose"]["arms"][side], col, body, thetas, limits)
         out[side] = {t: (sol[t], arm.pose(t, *sol[t], limits)) for t in thetas}
     return out
 
@@ -179,7 +179,7 @@ def test_wrist_excess_is_zero_inside_the_ellipse(limits):
     assert driver_pose.wrist_excess(pose(2 * limits["flex_deg"], 0.0), limits) == pytest.approx(1.0)
 
 
-def test_body_depth_reads_the_capsules_and_the_boxes(spec):
+def test_body_depth_reads_the_capsules_spheres_and_wall(spec):
     body = spec["pose"]["body"]
     cap = body["capsules"][0]
     a, b = np.array(cap["a"]), np.array(cap["b"])
@@ -188,41 +188,66 @@ def test_body_depth_reads_the_capsules_and_the_boxes(spec):
     side = np.cross(b - a, [0.0, 0.0, 1.0])
     far = mid + driver_pose.unit(side) * (cap["r"] + 0.05)
     assert driver_pose.capsule_depth([far], 0.01, [cap]) == 0
-    box = body["boxes"][0]
-    c, h = np.array(box["centre"]), np.array(box["half"])
-    assert driver_pose.box_depth([c], 0.0, [box]) == pytest.approx(min(h))
-    assert driver_pose.box_depth([c + [0.0, 0.0, h[2] + 0.004]], 0.01, [box]) == pytest.approx(0.006)
+    s = np.array(body["spheres"][0])
+    assert driver_pose.sphere_depth([s[:3]], 0.01, [s]) == pytest.approx(s[3] + 0.01)
+    assert driver_pose.sphere_depth([s[:3] + [0.0, 0.0, s[3] + 0.02]], 0.01, [s]) == 0
+    assert driver_pose.sphere_depth([s[:3]], 0.01, []) == 0
+
+
+def test_wall_depth_follows_the_grid_and_its_allowance():
+    wall = {"x0_m": -0.7, "z0_m": 0.3, "dx_m": 0.1, "dz_m": 0.1, "y_mm": [[200, 200], [300, 300]], "allow_mm": [[0, 0], [20, 20]]}
+    assert driver_pose.wall_depth([[-0.7, 0.15, 0.3]], 0.05, wall) == 0
+    assert driver_pose.wall_depth([[-0.7, 0.18, 0.3]], 0.05, wall) == pytest.approx(0.03)
+    assert driver_pose.wall_depth([[-0.7, -0.18, 0.3]], 0.05, wall) == pytest.approx(0.03)
+    # Halfway between the rows the wall is 0.25 m out and the arm can go 0.01 m past it.
+    assert driver_pose.wall_depth([[-0.65, 0.22, 0.3]], 0.05, wall) == pytest.approx(0.01)
+    assert driver_pose.wall_depth([[-0.6, 0.26, 0.35]], 0.05, wall) == 0
+    assert driver_pose.wall_depth([[-2.0, 0.18, 0.0]], 0.05, wall) == pytest.approx(0.03)
+    assert driver_pose.wall_depth([[-0.7, 0.9, 0.3]], 0.05, None) == 0
+
+
+def test_the_wall_proxy_is_the_cockpit_side(spec):
+    wall = spec["pose"]["body"]["wall"]
+    y, allow = np.array(wall["y_mm"]), np.array(wall["allow_mm"])
+    assert y.shape == allow.shape and y.shape[0] > 1 and y.shape[1] > 1
+    assert 100 <= y.min() and y.max() <= 420
+    # The arm may go into the wall only where the car hides it: forward of the seat side and below the rim.
+    x = wall["x0_m"] + wall["dx_m"] * np.arange(y.shape[0])
+    z = wall["z0_m"] + wall["dz_m"] * np.arange(y.shape[1])
+    hidden = (x[:, None] >= -0.6 - 1e-9) & (z[None, :] < 0.44)
+    assert (allow[~hidden] == 0).all() and allow.max() <= 25
 
 
 def test_hands_stay_on_the_wheel_and_the_arm_stays_whole(solved, limits):
     for side in ("l", "r"):
         for theta, (_, p) in solved[side].items():
             assert p.miss < 1e-9, (side, theta)
-            assert p.twist_left_deg == 0, (side, theta)
+            assert p.twist_left_deg < 0.5, (side, theta)
             assert p.protract <= limits["protract_m"] + 1e-12
 
 
 def test_wrist_and_body_stay_in_limits_over_the_compliant_range(solved, spec, limits):
-    # The solver side of the README's table: in range within 40 deg, the upper hand to lock, the lower hand's limit.
+    # The solver side of the README's table: within 40 deg, the upper hand to lock, the lower hand's limit.
     body = spec["pose"]["body"]
     for side, upper_sign in (("l", -1), ("r", 1)):
         for theta, (x, p) in solved[side].items():
             excess, depth = driver_pose.wrist_excess(p, limits), driver_pose.body_depth(p, body)
             assert abs(x[1]) <= limits["turn_max_deg"] + 1e-9 and abs(x[2]) <= limits["roll_max_deg"] + 1e-9
             if abs(theta) <= 40:
-                assert excess < 0.06 and depth < 0.012, (side, theta, excess, depth)
+                assert excess < 0.62 and depth < 0.024, (side, theta, excess, depth)
             if upper_sign * theta > 0:
-                assert excess < 0.1 and depth < 0.013, (side, theta, excess, depth)
+                assert excess < 0.66 and depth < 0.009, (side, theta, excess, depth)
         lower = solved[side][-upper_sign * 90.0][1]
-        assert 0.05 < driver_pose.body_depth(lower, body) < 0.09
-        assert driver_pose.wrist_excess(lower, limits) < 0.8
+        assert 0.05 < driver_pose.body_depth(lower, body) < 0.06
+        assert driver_pose.wrist_excess(lower, limits) < 0.2
 
 
-def test_the_rest_pose_has_the_elbows_low_and_out(solved, spec):
+def test_the_rest_pose_has_the_elbows_low_beside_the_torso(solved):
+    # Low against the cockpit side, as in the onboard video: the rim beside the elbow is 0.46 m up.
     for side, out in (("l", 1), ("r", -1)):
         p = solved[side][0.0][1]
-        assert p.elbow[2] < p.shoulder[2] - 0.04
-        assert out * (p.elbow[1] - p.shoulder[1]) > 0.1
+        assert p.elbow[2] < p.shoulder[2] - 0.2 and p.elbow[2] < 0.40
+        assert 0.19 < out * p.elbow[1] < 0.23
 
 
 def test_solver_steps_stay_small(solved, limits):
