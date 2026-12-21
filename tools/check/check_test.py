@@ -112,6 +112,11 @@ class CheckTest(unittest.TestCase):
         self.assertIn("--test_output=errors //boards/VCU/...", self.calls_text())
         self.assertIn("No BuildBuddy key", result.stdout)
 
+    def test_a_path_outside_bazel_runs_no_bazel_test(self):
+        (self.root / "simulation").mkdir()
+        self.check("--all", "simulation", FAKE_ORIGIN="1")
+        self.assertNotIn("bazel test", self.calls_text())
+
     def test_no_path_tests_every_bazel_target(self):
         self.change(bad=False)
         self.check()
