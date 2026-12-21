@@ -4,7 +4,7 @@ import secrets
 import time
 from pathlib import Path
 
-from beamng.drive.mcp import lua_string
+from beamng.drive.mcp import McpError, lua_string
 
 EXTENSION_PATH = "lhr_orion/maneuver"
 # extensions.lua maps "_" in a name to "/", so the folder lhr_orion needs "__".
@@ -392,33 +392,61 @@ def run_maneuver(backend, params, out_dir, sidecar, timeout_s=600.0, poll_s=0.5,
                  clock=time.monotonic, sleep=None):
     # A stepped backend advances the game where the MCP backend waits in real time.
     sleep = sleep or getattr(backend, "advance", None) or time.sleep
-    cone = None
-    if params.get("cone"):
-        if not hasattr(backend, "place_cone"):
-            raise DriveError(f"{params['id']}: this backend cannot place a cone")
-        cone = backend.place_cone(params["cone"])
-    crash = None
-    if params.get("crash"):
-        if not hasattr(backend, "place_crash"):
-            raise DriveError(f"{params['id']}: this backend cannot place crash targets")
-        crash = {"placed": backend.place_crash(params["crash"])}
+    cone = crash = None
     try:
-        if crash is not None:
+        if params.get("cone"):
+            if not hasattr(backend, "place_cone"):
+                raise DriveError(f"{params['id']}: this backend cannot place a cone")
+            cone = backend.place_cone(params["cone"])
+        if params.get("crash"):
+            if not hasattr(backend, "place_crash"):
+                raise DriveError(f"{params['id']}: this backend cannot place crash targets")
+            # A placement that fails part way leaves targets in the level. The cleanup clears them too.
+            crash = {}
+            crash["placed"] = backend.place_crash(params["crash"])
             sleep(CRASH_SETTLE_S)
             striker = params["crash"].get("striker")
             if striker:
                 backend.start_striker(crash["placed"]["targets"][striker["target"]]["id"], striker["params"])
-        return _run(backend, params, out_dir, dict(sidecar, cone=cone) if cone else sidecar, timeout_s, poll_s,
+        path = _run(backend, params, out_dir, dict(sidecar, cone=cone) if cone else sidecar, timeout_s, poll_s,
                     start_timeout_s, clock, sleep)
-    finally:
-        if cone:
-            cone["end"], cone["first_motion"] = backend.remove_cone(cone)
-            _record_cone(Path(out_dir) / f"{params['id']}.json", cone)
-        if params.get("crash_log"):
-            _fetch_crash(backend, params, Path(out_dir))
-        if crash is not None:
-            crash["end"] = backend.clear_crash()
-            _record(Path(out_dir) / f"{params['id']}.json", "crash", crash)
+    except BaseException as err:
+        _clean_up(backend, params, Path(out_dir), cone, crash, err)
+        raise
+    _clean_up(backend, params, Path(out_dir), cone, crash, None)
+    return path
+
+
+def _clean_up(backend, params, out_dir, cone, crash, error):
+    # Each step runs when a step before it fails, and a cleanup error never hides the run's own error.
+    def remove_cone():
+        cone["end"], cone["first_motion"] = backend.remove_cone(cone)
+        _record_cone(out_dir / f"{params['id']}.json", cone)
+
+    def clear_crash():
+        crash["end"] = backend.clear_crash()
+        _record(out_dir / f"{params['id']}.json", "crash", crash)
+
+    steps = []
+    if cone:
+        steps.append(remove_cone)
+    if params.get("crash_log"):
+        steps.append(lambda: _fetch_crash(backend, params, out_dir))
+    if crash is not None:
+        steps.append(clear_crash)
+    first = None
+    for step in steps:
+        try:
+            step()
+        except (DriveError, McpError, OSError, ValueError) as err:
+            if error is not None:
+                error.add_note(f"The cleanup after the run also failed: {err}")
+            elif first is None:
+                first = err
+            else:
+                first.add_note(f"A later cleanup step also failed: {err}")
+    if first is not None:
+        raise first
 
 
 def _record_cone(path, cone):

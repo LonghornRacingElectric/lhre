@@ -337,6 +337,47 @@ def test_run_maneuver_places_the_targets_starts_the_striker_and_clears_them(tmp_
     assert (tmp_path / "crash-side-15mps.striker.csv").is_file()
 
 
+class PlaceFailsBackend(CrashBackend):
+    def place_crash(self, spec):
+        # The game spawned the first target and then failed on the next one.
+        self.calls.append(("place", spec))
+        raise be.DriveError("the crash targets were not placed: no ground")
+
+
+class FetchFailsBackend(CrashBackend):
+    def fetch(self, path):
+        if not path.endswith(".crashlog.json"):
+            return super().fetch(path)
+        self.calls.append(("fetch", path))
+        raise be.DriveError("the game closed the connection")
+
+
+def test_run_maneuver_clears_the_targets_when_their_placement_fails(tmp_path):
+    params = maneuvers.crash(only=["crash-wall-10mps"])[0].params
+    backend = PlaceFailsBackend()
+    with pytest.raises(be.DriveError, match="no ground"):
+        be.run_maneuver(backend, params, tmp_path, {"maneuver": "crash"}, sleep=lambda s: None)
+    # The walls that the game placed before the failure must not stay in the level for the next run.
+    assert [c[0] for c in backend.calls] == ["place", "clear"]
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_run_maneuver_clears_the_targets_when_the_crash_log_fetch_fails(tmp_path, fail):
+    params = maneuvers.crash(only=["crash-wall-10mps"])[0].params
+    backend = FetchFailsBackend(fail)
+    with pytest.raises(be.DriveError) as caught:
+        be.run_maneuver(backend, params, tmp_path, {"maneuver": "crash"}, sleep=lambda s: None)
+    assert [c[0] for c in backend.calls] == ["place", "start", "fetch", "clear"]
+    record = json.loads((tmp_path / "crash-wall-10mps.json").read_text(encoding="utf-8"))
+    assert record["crash"]["end"]["vehicles"] == []
+    if fail:
+        # The run's own error stays, and the fetch error is a note on it.
+        assert "closed the connection" not in str(caught.value)
+        assert any("closed the connection" in note for note in getattr(caught.value, "__notes__", []))
+    else:
+        assert "closed the connection" in str(caught.value)
+
+
 def test_cli_crash_log_flag_adds_the_log_to_every_run(tmp_path, capsys):
     assert cli.main(["abuse", "--only", "abuse-launch-lock", "--crash-log", "--dry-run"]) == 0
     runs = json.loads(capsys.readouterr().out)
