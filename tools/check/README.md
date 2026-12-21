@@ -13,14 +13,24 @@ tools/check/check.sh --all    # lint, then every area, as if every file changed
 tools/check/check.sh boards/VCU simulation   # only these folders
 ```
 
-A PATH limits the check to those folders or files. Lint reads only the
-changed files there. The areas of each PATH run their tests even when
-nothing changed there. Bazel tests only `//PATH/...`, so
-`check.sh boards/VCU` tests the VCU and not the whole repo. Give a PATH
-relative to the folder that you run the script from.
+A PATH limits the check to those folders or files:
+
+- ruff reads the PATH folders. shellcheck reads the changed scripts in
+  them. The switched-off test scan, the skill stubs and the docs
+  references always read the whole repo, because they are fast.
+- The areas of each PATH run their tests, even when nothing changed
+  there. A folder brings in every area below it.
+- Bazel tests only `//PATH/...`, so `check.sh boards/VCU` tests the VCU
+  and not the whole repo.
+
+A PATH is relative to the folder that you run the script from. `.` at the
+repo root means the whole repo. A PATH outside the repo exits 2.
 
 `--hook` is for the Claude Code Stop hook. `--pre-push` is for the
 [git pre-push hook](../githooks/README.md), which runs for every agent.
+With `--rev <commit>`, `--pre-push` checks the files of that commit
+instead of the working tree. It fails if a file that you push has
+uncommitted edits, because lint reads the file on disk.
 
 It prints `PASS`, `FAIL` or `SKIP` for each check, then the list of
 failures. It exits 1 if a check failed. On Windows, run it from Git Bash.

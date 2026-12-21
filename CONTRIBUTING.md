@@ -86,8 +86,9 @@ everywhere.
   [docs/testing.md](docs/testing.md): behavior changes ship with a test,
   tests stay hermetic, and tests are never weakened to get green. That
   page lists every gate and how to run it locally.
-- Run `bazel test //...` and `bazel run //tools/format:check` locally
-  before pushing.
+- Run `tools/check/check.sh` before you push. It runs the format check,
+  `bazel test` and the lint checks for what you changed
+  ([tools/check](tools/check/README.md)).
 
 ## Formatting
 

@@ -107,6 +107,10 @@ them.
 A skill is a `SKILL.md` that tells an agent how to do one task. Agents find
 skills by their descriptions in `.claude/skills/` and `.agents/skills/`.
 
+- The repo-wide skills are [verify](docs/skills/verify/SKILL.md),
+  [simple-technical-english](docs/skills/simple-technical-english/SKILL.md)
+  and [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md),
+  for work that splits into parallel parts.
 - Put a skill in a `docs/skills/<name>/` folder next to its code. Put a
   repo-wide skill in the root `docs/skills/`.
 - Run `python3 tools/skills/sync.py` after you add a skill or change its

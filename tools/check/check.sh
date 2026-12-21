@@ -14,34 +14,47 @@ Usage: tools/check/check.sh [--fast | --all | --hook | --pre-push] [PATH...]
   --all      Lint, then every area's local tests, as if every file changed.
   --hook     The Claude Code Stop hook: --fast, exit 2 on a failure.
   --pre-push The git pre-push hook: --fast, and a missing tool is a skip.
+  --rev SHA  With --pre-push: check the files of commit SHA, not new files.
 EOF
 }
 
 mode=changed
+rev=""
 args=()
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --fast) mode=fast ;;
     --all) mode=all ;;
     --hook) mode=hook ;;
     --pre-push) mode=pre-push ;;
+    --rev) rev="${2:-}"; [ -n "$rev" ] || { usage >&2; exit 2; }; shift ;;
     -h | --help) usage; exit 0 ;;
     -*) usage >&2; exit 2 ;;
-    *) args+=("$arg") ;;
+    *) args+=("$1") ;;
   esac
+  shift
 done
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "check.sh: not in a git checkout" >&2; exit 2; }
+root_abs="$(cd "$root" && pwd -P)" || exit 2
 # A PATH is relative to where you ran the script. Make it relative to the root.
-prefix="$(git rev-parse --show-prefix)"
-cd "$root" || exit 2
 scope=()
 for arg in "${args[@]+"${args[@]}"}"; do
-  path="$prefix${arg#./}"
-  path="${path%/}"
-  [ -e "$path" ] || { echo "check.sh: no such path: $arg" >&2; exit 2; }
-  scope+=("$path")
+  if [ -d "$arg" ]; then
+    abs="$(cd "$arg" && pwd -P)"
+  elif [ -e "$arg" ]; then
+    abs="$(cd "$(dirname "$arg")" && pwd -P)/$(basename "$arg")"
+  else
+    echo "check.sh: no such path: $arg" >&2
+    exit 2
+  fi
+  case "$abs" in
+    "$root_abs") ;; # the whole repo: no limit
+    "$root_abs"/*) scope+=("${abs#"$root_abs"/}") ;;
+    *) echo "check.sh: $arg is outside the repo" >&2; exit 2 ;;
+  esac
 done
+cd "$root" || exit 2
 
 # The hook sends its output to Claude on stderr. Everyone else reads stdout.
 if [ "$mode" = hook ]; then exec 3>&2; else exec 3>&1; fi
@@ -58,18 +71,30 @@ fi
 # that commit. Then diff against origin/main itself, which lists more files
 # but never fewer.
 warn_base=""
+# With --rev, the pre-push hook checks the commit being pushed, not the
+# working tree.
+tip="${rev:-HEAD}"
 if git rev-parse -q --verify origin/main >/dev/null; then
-  base="$(git merge-base HEAD origin/main 2>/dev/null)" || base=origin/main
+  base="$(git merge-base "$tip" origin/main 2>/dev/null)" || base=origin/main
 else
   base=HEAD
   warn_base="No origin/main, so only uncommitted files are checked. Run git fetch origin main."
 fi
 # --no-renames lists a renamed file's old path too, as CI's Changes job does.
-if ! diff_out="$(git diff --name-only --no-renames "$base" 2>&1)"; then
-  echo "check.sh: git diff against $base failed: $diff_out" >&2
+if [ -n "$rev" ]; then
+  diff_cmd=(git diff --name-only --no-renames "$base" "$rev")
+else
+  diff_cmd=(git diff --name-only --no-renames "$base")
+fi
+if ! diff_out="$("${diff_cmd[@]}" 2>&1)"; then
+  echo "check.sh: ${diff_cmd[*]} failed: $diff_out" >&2
   exit 2
 fi
-changed="$( { printf '%s\n' "$diff_out"; git ls-files --others --exclude-standard; } | grep . | sort -u)"
+if [ -n "$rev" ]; then
+  changed="$(printf '%s\n' "$diff_out" | grep . | sort -u)"
+else
+  changed="$( { printf '%s\n' "$diff_out"; git ls-files --others --exclude-standard; } | grep . | sort -u)"
+fi
 
 in_scope() {
   local p
@@ -85,6 +110,19 @@ if [ "${#scope[@]}" -gt 0 ]; then
     [ -n "$f" ] && in_scope "$f" && kept+="$f"$'\n'
   done <<<"$changed"
   changed="${kept%$'\n'}"
+fi
+
+# The lint reads files on disk, so they must match the commit being pushed.
+if [ -n "$rev" ] && [ -n "$changed" ]; then
+  dirty=()
+  while IFS= read -r f; do
+    [ -n "$f" ] && dirty+=("$f")
+  done <<<"$changed"
+  if ! git diff --quiet "$rev" -- "${dirty[@]}"; then
+    echo "check.sh: files that you push have uncommitted edits. Commit or stash them, then push again:" >&2
+    git diff --name-only "$rev" -- "${dirty[@]}" | sed 's/^/  /' >&2
+    exit 1
+  fi
 fi
 
 if { [ "$mode" = hook ] || [ "$mode" = pre-push ]; } && [ -z "$changed" ]; then

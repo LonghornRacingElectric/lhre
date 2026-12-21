@@ -14,16 +14,16 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check.sh")
-TOOLS = ("bash", "cat", "dirname", "grep", "mktemp", "rm", "sed", "sort", "tail", "tr")
+TOOLS = ("basename", "bash", "cat", "dirname", "grep", "mktemp", "rm", "sed", "sort", "tail", "tr")
 
 # FAKE_ORIGIN=1 gives the clone an origin/main. FAKE_MERGE_BASE=0 makes
 # merge-base fail, as in a shallow clone. Each diff logs its base.
 FAKE_GIT = """
 case "$1 $2" in
   "rev-parse --show-toplevel") echo "$FAKE_ROOT" ;;
-  "rev-parse --show-prefix") echo ;;
   "rev-parse -q") [ "${FAKE_ORIGIN:-0}" = 1 ] ;;
-  "merge-base HEAD") [ "${FAKE_MERGE_BASE:-1}" = 1 ] && echo base0123456789 ;;
+  "diff --quiet") [ "${FAKE_DIRTY:-0}" = 0 ] ;;
+  "merge-base "*) [ "${FAKE_MERGE_BASE:-1}" = 1 ] && echo base0123456789 ;;
   "diff --name-only") echo "${4:-}" >> "$FAKE_ROOT/../diff-bases"; cat "$FAKE_ROOT/changed" ;;
   "ls-files --others") ;;
   *) echo "fake git: $*" >&2; exit 99 ;;
@@ -69,11 +69,11 @@ class CheckTest(unittest.TestCase):
         write(self.root / "tools/ci/changes.py", FAKE_CHANGES)
         write(self.root / "boards/VCU/main.c", "")
 
-    def check(self, *args, stdin="", **extra_env):
+    def check(self, *args, stdin="", cwd=None, **extra_env):
         env = {"PATH": self.path, "FAKE_ROOT": str(self.root), "TMPDIR": str(self.tmpdir), **extra_env}
         return subprocess.run(
             [shutil.which("bash"), str(SCRIPT), *args],
-            cwd=self.root,
+            cwd=cwd or self.root,
             input=stdin,
             capture_output=True,
             text=True,
@@ -113,6 +113,31 @@ class CheckTest(unittest.TestCase):
         self.change(bad=False)
         self.check()
         self.assertIn("--test_output=errors //...", self.calls_text())
+
+    def test_a_relative_path_resolves_from_the_current_folder(self):
+        result = self.check("..", cwd=self.root / "boards/VCU", FAKE_ORIGIN="1")
+        self.assertIn("in boards.", result.stdout)
+        self.assertIn("--test_output=errors //boards/...", self.calls_text())
+
+    def test_dot_at_the_root_is_the_whole_repo(self):
+        self.change(bad=False)
+        result = self.check(".", FAKE_ORIGIN="1")
+        self.assertIn("Checking 1 changed file(s)", result.stdout)
+        self.assertIn("--test_output=errors //...", self.calls_text())
+
+    def test_a_path_outside_the_repo_exits_2(self):
+        self.assertEqual(self.check("..").returncode, 2)
+
+    def test_rev_checks_the_pushed_commit(self):
+        self.change(bad=False)
+        self.check("--pre-push", "--rev", "c0ffee", FAKE_ORIGIN="1")
+        self.assertEqual((self.root / "../diff-bases").read_text(), "base0123456789\n")
+
+    def test_rev_refuses_uncommitted_edits_in_pushed_files(self):
+        self.change(bad=False)
+        result = self.check("--pre-push", "--rev", "c0ffee", FAKE_ORIGIN="1", FAKE_DIRTY="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("uncommitted edits", result.stderr)
 
     def test_hook_with_no_changes_passes_silently(self):
         result = self.hook()
