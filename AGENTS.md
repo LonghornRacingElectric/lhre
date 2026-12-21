@@ -116,6 +116,7 @@ Repo-wide skills:
 | ---- | ----- |
 | Split work into parallel parts on subagents | [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md) |
 | Write docs, comments and PR text | [simple-technical-english](docs/skills/simple-technical-english/SKILL.md) |
+| Prove a change works before you push | [verify](docs/skills/verify/SKILL.md) |
 
 Telemetry skills. `apps/telemetry/` has no `AGENTS.md` of its own, so its
 skills are listed here:
@@ -155,6 +156,7 @@ Follow [docs/testing.md](docs/testing.md). The rules that matter most:
 ## Build, test, verify
 
 ```bash
+tools/check/check.sh                    # every check CI runs for what you changed (tools/check/README.md)
 bazel test //...                        # build + test everything (remote by default)
 bazel test --config=local //...         # same, entirely on this machine
 bazel run //tools/format                # clang-format everything (CI enforces :check)

@@ -1,0 +1,66 @@
+---
+name: verify
+description: Prove that an lhre change works, from a fresh clone, before you commit, push or say that a change is done. Use for every code, config, firmware, simulation, autonomy, telemetry or docs change, when you are asked to test or check a change, and when a Stop hook or CI reports a failure.
+---
+
+# Verify a change
+
+A green build does not prove that a change does what the task asked.
+Prove it, and show the output. CI runs the same checks again
+([ADR-017](../../architecture/017-tests-gate-merges.md)), but CI is slow.
+Find the failure on your machine first.
+
+## 1. Run the checks
+
+```bash
+tools/check/check.sh          # lint, then the local tests of each area you changed
+tools/check/check.sh --fast   # lint only, in seconds
+tools/check/check.sh --all    # every area, as if every file changed
+```
+
+[tools/check](../../../tools/check/README.md) says what each mode runs and
+which CI jobs it leaves to CI. On Windows, run it from Git Bash.
+
+If a tool is missing, `check.sh` names it. Install it, then run again:
+
+- `uv`, for lint and docs: <https://docs.astral.sh/uv/>.
+- Bazelisk as `bazel`, for all Bazel code: <https://github.com/bazelbuild/bazelisk>.
+  With no `.bazelrc.user`, `check.sh` builds with `--config=local`. The
+  first local build downloads every toolchain and takes a long time.
+- Docker, for `simulation/` and the telemetry stack.
+
+## 2. Exercise the changed part
+
+Run the narrowest target that covers your change. Read its output.
+
+| Area | Command |
+| ---- | ------- |
+| Firmware, drivers, `lib/`, Bazel apps | `bazel test //path/to/pkg:target --test_output=errors` |
+| One board's firmware | `bazel build //boards/VCU:vcu`. Do not flash. Flashing needs hardware. |
+| A board's host simulator | `bazel run --config=local //boards/VCU:vcu_sim` |
+| `simulation/` | `make -C simulation init` once, then `make -C simulation test` |
+| A study | `make -C simulation study S=<name>` |
+| `autonomy/` | `cd autonomy/ros2 && ./scripts/build.sh && colcon test`. Ubuntu 24.04 only. See [autonomy/AGENTS.md](../../../autonomy/AGENTS.md). |
+| Telemetry services | See the Tests section of [apps/telemetry](../../../apps/telemetry/README.md). |
+| Telemetry viewer | In `apps/telemetry/analysis/database/viewer_tool`, run `npm ci`, then `npm run typecheck`, `npm run lint` and `npm run build`. |
+| Docs | `uv run --group docs mkdocs build --strict` |
+
+## 3. Show that it can fail
+
+1. Find the test that pins the new behavior.
+2. Undo the behavior change, or break it on purpose.
+3. Run the test. It must fail.
+4. Restore the change. The test must pass.
+
+If the test passes without the change, the test does not pin the change.
+Fix the test. Also try one input that must be refused, such as a value
+past a limit, a fault or a wrong unit.
+
+## 4. Report
+
+- Give the commands that you ran and the result of each.
+- Say what you did not run, and why. For example: "No Docker, so I did
+  not run `make -C simulation test`."
+- Do not say that a change works if you did not run it.
+- Put the test that pins the change in the PR's "How it's tested"
+  section.

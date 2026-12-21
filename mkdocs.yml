@@ -16,6 +16,7 @@ nav:
       - Cookbook: docs/cookbook.md
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
       - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
+      - Verify a Change: docs/skills/verify/SKILL.md
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
@@ -36,6 +37,7 @@ nav:
       - VS Code & Hardware Debug: tools/debug/README.md
       - Firmware Project Macro: tools/firmware/README.md
       - Code Formatting: tools/format/README.md
+      - Pre-push Checks: tools/check/README.md
       - Lint: tools/lint/README.md
       - Skill Stubs: tools/skills/README.md
       - OpenOCD: tools/openocd/README.md

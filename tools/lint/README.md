@@ -8,8 +8,10 @@ git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart ':!autono
   | xargs -0 uv run --group lint shellcheck --severity=warning   # shell (CI runs this)
 ```
 
-CI also fails on a switched-off test, with one `git grep` in the `Lint`
-job: `flaky = True` or `enable_tests = False` in a BUILD file, `DISABLED_` /
+CI also fails on a switched-off test. The `Lint` job runs
+[`no_switched_off_tests.sh`](https://github.com/LonghornRacingElectric/lhre/blob/main/tools/lint/no_switched_off_tests.sh),
+which also runs in [`tools/check/check.sh`](../check/README.md). It finds
+`flaky = True` or `enable_tests = False` in a BUILD file, `DISABLED_` /
 `GTEST_SKIP` in C++, or `mark.skip` / `mark.xfail` / `unittest.skip` /
 `expectedFailure` in Python, also as a bare `@skip` (`skipif`, `skipIf`
 and `skipUnless` for a platform guard are fine). Runtime skips
