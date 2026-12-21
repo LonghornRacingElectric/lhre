@@ -277,8 +277,11 @@ elif [ "$mode" = changed ] || [ "$mode" = all ]; then
           ;;
       esac
     done
-    [ "${#targets[@]}" -gt 0 ] || targets=(//...)
-    run "bazel test ${targets[*]}" bazel test ${bazel_flags[@]+"${bazel_flags[@]}"} --test_output=errors "${targets[@]}"
+    # With no PATH, test everything. A PATH outside Bazel adds no target.
+    [ "${#scope[@]}" -gt 0 ] || targets=(//...)
+    if [ "${#targets[@]}" -gt 0 ]; then
+      run "bazel test ${targets[*]}" bazel test ${bazel_flags[@]+"${bazel_flags[@]}"} --test_output=errors "${targets[@]}"
+    fi
   fi
 
   if on docs && need docs uv "Install uv: https://docs.astral.sh/uv/"; then
