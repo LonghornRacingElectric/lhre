@@ -30,12 +30,16 @@ If a tool is missing, `check.sh` names it. Install it, then run again:
   first local build downloads every toolchain and takes a long time.
 - Docker, for `simulation/` and the telemetry stack.
 
+A `SKIP` line means that a check did not run. Run it by hand from the
+table below, or say in your report that it did not run.
+
 ## 2. Exercise the changed part
 
 Run the narrowest target that covers your change. Read its output.
 
 | Area | Command |
 | ---- | ------- |
+| Python in `tools/` or `apps/`, without Bazel | `python3 -m unittest <module>_test`, from the folder that the test's imports start at. For example, `python3 -m unittest tools.skills.sync_test` from the repo root. CI runs it as a `py_test`. |
 | Firmware, drivers, `lib/`, Bazel apps | `bazel test //path/to/pkg:target --test_output=errors` |
 | One board's firmware | `bazel build //boards/VCU:vcu`. Do not flash. Flashing needs hardware. |
 | A board's host simulator | `bazel run --config=local //boards/VCU:vcu_sim` |
@@ -44,7 +48,7 @@ Run the narrowest target that covers your change. Read its output.
 | `autonomy/` | `cd autonomy/ros2 && ./scripts/build.sh && colcon test`. Ubuntu 24.04 only. See [autonomy/AGENTS.md](../../../autonomy/AGENTS.md). |
 | Telemetry services | See the Tests section of [apps/telemetry](../../../apps/telemetry/README.md). |
 | BEVO dash frontend | In `apps/BEVO/dashd/frontend`, run `npm ci`, then `npm test -- --watchAll=false`. |
-| Telemetry viewer | In `apps/telemetry/analysis/database/viewer_tool`, run `npm ci`, then `npm run typecheck`, `npm run lint` and `npm run build`. |
+| Telemetry viewer | In `apps/telemetry/analysis/database/viewer_tool`, run `npm ci --ignore-scripts` and `npm rebuild ffmpeg-static`. Then run `npm run typecheck`, `npm run lint`, `npm run build`, `npm run test:driveday` and `npm run test:video-helper`, as CI does. |
 | Docs | `uv run --group docs mkdocs build --strict` |
 
 ## 3. Show that it can fail

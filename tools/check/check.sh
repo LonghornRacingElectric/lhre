@@ -49,18 +49,27 @@ say() { printf '%s\n' "$*" >&3; }
 
 # Claude Code passes the hook a JSON object on stdin. Only session_id is used.
 session=default
-if [ "$mode" = hook ]; then
+if [ "$mode" = hook ] && [ ! -t 0 ]; then
   session="$(tr -d '\n' | sed -n 's/.*"session_id" *: *"\([A-Za-z0-9_-]*\)".*/\1/p')"
   session="${session:-default}"
 fi
 
+# The base is where this branch left origin/main. A shallow clone may not have
+# that commit. Then diff against origin/main itself, which lists more files
+# but never fewer.
+warn_base=""
 if git rev-parse -q --verify origin/main >/dev/null; then
-  base="$(git merge-base HEAD origin/main)"
+  base="$(git merge-base HEAD origin/main 2>/dev/null)" || base=origin/main
 else
   base=HEAD
+  warn_base="No origin/main, so only uncommitted files are checked. Run git fetch origin main."
 fi
 # --no-renames lists a renamed file's old path too, as CI's Changes job does.
-changed="$( { git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | sort -u)"
+if ! diff_out="$(git diff --name-only --no-renames "$base" 2>&1)"; then
+  echo "check.sh: git diff against $base failed: $diff_out" >&2
+  exit 2
+fi
+changed="$( { printf '%s\n' "$diff_out"; git ls-files --others --exclude-standard; } | grep . | sort -u)"
 
 in_scope() {
   local p
@@ -138,24 +147,52 @@ shellcheck_changed() {
     [ -f "$f" ] || continue
     case "$f" in
       autonomy/* | simulation/bobsim/*) continue ;;
-      *.sh | *.bash | apps/BEVO/dashd/deploy/labwc-autostart | tools/githooks/pre-push) files+=("$f") ;;
+      *.sh | *.bash | apps/BEVO/dashd/deploy/labwc-autostart | apps/job_runner/deploy/bridge | tools/githooks/pre-push) files+=("$f") ;;
     esac
   done <<<"$changed"
   [ "${#files[@]}" -eq 0 ] || uv run --group lint shellcheck --severity=warning "${files[@]}"
 }
 
 say "Checking $(printf '%s\n' "$changed" | grep -c .) changed file(s) against ${base:0:12}${scope[*]+ in ${scope[*]}}."
+[ -z "$warn_base" ] || say "WARN  $warn_base"
+
+changed_py() {
+  local f
+  while IFS= read -r f; do
+    case "$f" in *.py | *.pyi) [ -f "$f" ] && printf '%s\n' "$f" ;; esac
+  done <<<"$changed"
+}
+
+# ruff in the quick modes: only the changed Python files, so a stray file
+# elsewhere does not block a turn or a push.
+ruff_quick() {
+  local files=()
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] && files+=("$f")
+  done < <(changed_py)
+  # A config change can add findings in any file.
+  if printf '%s\n' "$changed" | grep -qxE 'ruff\.toml|pyproject\.toml'; then
+    uv run --group lint ruff check
+  elif [ "${#files[@]}" -gt 0 ]; then
+    uv run --group lint ruff check --force-exclude "${files[@]}"
+  fi
+}
 
 # Lint: the CI Lint job. It always runs and takes seconds.
 if need ruff uv "Install uv: https://docs.astral.sh/uv/"; then
-  # Ruff reads a file that you name as Python, so pass it folders and .py files only.
-  # --force-exclude keeps ruff.toml's excludes for a path that you name.
-  ruff_paths=()
-  for p in "${scope[@]+"${scope[@]}"}"; do
-    case "$p" in *.py | *.pyi) ruff_paths+=("$p") ;; *) [ -d "$p" ] && ruff_paths+=("$p") ;; esac
-  done
-  if [ "${#scope[@]}" -eq 0 ] || [ "${#ruff_paths[@]}" -gt 0 ]; then
-    run "ruff" uv run --group lint ruff check --force-exclude "${ruff_paths[@]+"${ruff_paths[@]}"}"
+  if [ "$mode" = changed ] || [ "$mode" = all ]; then
+    # ruff reads a file that you name as Python, so pass it folders and .py
+    # files only. --force-exclude keeps ruff.toml's excludes for a named path.
+    ruff_paths=()
+    for p in "${scope[@]+"${scope[@]}"}"; do
+      case "$p" in *.py | *.pyi) ruff_paths+=("$p") ;; *) [ -d "$p" ] && ruff_paths+=("$p") ;; esac
+    done
+    if [ "${#scope[@]}" -eq 0 ] || [ "${#ruff_paths[@]}" -gt 0 ]; then
+      run "ruff" uv run --group lint ruff check --force-exclude "${ruff_paths[@]+"${ruff_paths[@]}"}"
+    fi
+  else
+    run "ruff (changed files)" ruff_quick
   fi
   run "shellcheck (changed scripts)" shellcheck_changed
   if [ "$mode" = all ] || printf '%s\n' "$changed" | grep -q '^\.github/workflows/'; then
@@ -170,7 +207,9 @@ else
   need "skill stubs and docs references" python3 "Install Python 3"
 fi
 
-if [ "$mode" = changed ] || [ "$mode" = all ]; then
+if [ "$mode" = changed ] && [ -z "$changed" ] && [ "${#scope[@]}" -eq 0 ]; then
+  say "NOTE  Nothing changed since origin/main, so no area tests ran. Use --all to run them."
+elif [ "$mode" = changed ] || [ "$mode" = all ]; then
   changes_flags=(--event pull_request)
   [ "$mode" = all ] && changes_flags+=(--everything)
   # With a PATH, its areas run as if a file in it changed.
@@ -183,12 +222,12 @@ if [ "$mode" = changed ] || [ "$mode" = all ]; then
 
   if on bazel && need bazel bazel "Install Bazelisk as 'bazel': https://github.com/bazelbuild/bazelisk"; then
     bazel_flags=()
-    if [ ! -f .bazelrc.user ]; then
-      # Remote execution needs a BuildBuddy key in .bazelrc.user (README.md).
+    # Remote execution needs a BuildBuddy key in .bazelrc.user (README.md).
+    if ! grep -qE 'x-buildbuddy-api-key|--config=(local|offline)' .bazelrc.user 2>/dev/null; then
       bazel_flags=(--config=local)
-      say "NOTE  No .bazelrc.user, so Bazel builds on this machine. The first run is slow."
+      say "NOTE  No BuildBuddy key in .bazelrc.user, so Bazel builds on this machine. The first run is slow."
     fi
-    run "format (clang-format)" bazel run "${bazel_flags[@]}" //tools/format:check
+    run "format (clang-format)" bazel run ${bazel_flags[@]+"${bazel_flags[@]}"} //tools/format:check
     targets=()
     for p in "${scope[@]+"${scope[@]}"}"; do
       case "$p" in
@@ -200,7 +239,7 @@ if [ "$mode" = changed ] || [ "$mode" = all ]; then
       esac
     done
     [ "${#targets[@]}" -gt 0 ] || targets=(//...)
-    run "bazel test ${targets[*]}" bazel test "${bazel_flags[@]}" --test_output=errors "${targets[@]}"
+    run "bazel test ${targets[*]}" bazel test ${bazel_flags[@]+"${bazel_flags[@]}"} --test_output=errors "${targets[@]}"
   fi
 
   if on docs && need docs uv "Install uv: https://docs.astral.sh/uv/"; then
@@ -213,8 +252,9 @@ if [ "$mode" = changed ] || [ "$mode" = all ]; then
   fi
 
   if on sim; then
-    if [ -f simulation/bobsim/Makefile ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-      run "simulation unit tests" make -C simulation unit
+    if [ -e simulation/bobsim/.git ] && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+      # make test is make smoke, then make unit: what the CI job runs.
+      run "simulation tests" make -C simulation test
     else
       leave_to_ci "simulation" "Simulation fast checks" "needs Docker and the simulation/bobsim submodule"
     fi
@@ -233,7 +273,11 @@ done
 tries_file="${TMPDIR:-/tmp}/lhre-check-$session.tries"
 if [ "${#failed[@]}" -eq 0 ]; then
   [ "$mode" = hook ] && rm -f "$tries_file"
-  say "All checks passed."
+  if [ "${#skipped[@]}" -gt 0 ]; then
+    say "Passed what ran. ${#skipped[@]} check(s) did not run (SKIP above). Run them, or say that you did not."
+  else
+    say "All checks passed."
+  fi
   exit 0
 fi
 
@@ -247,12 +291,16 @@ fi
 
 # Exit 2 sends Claude back to fix the failure. After 3 tries, let it stop
 # and say so, so that a check it cannot fix does not loop forever.
+# The count stays at 3 after that, so later stops pass too. Only a pass
+# resets it.
 tries=$(($(cat "$tries_file" 2>/dev/null || echo 0) + 1))
-echo "$tries" >"$tries_file"
-if [ "$tries" -ge 3 ]; then
-  rm -f "$tries_file"
-  printf '{"systemMessage": "tools/check/check.sh --fast still fails after 3 tries: %s. CI will fail too."}\n' "${failed[*]}"
+if [ "$tries" -gt 3 ]; then
   exit 0
 fi
-say "Fix the failures above, then run tools/check/check.sh --fast. Try $tries of 3."
+echo "$tries" >"$tries_file"
+if [ "$tries" -eq 3 ]; then
+  printf '{"systemMessage": "tools/check/check.sh --fast still fails after 3 tries: %s. The hook stops asking until the checks pass. CI will fail too."}\n' "${failed[*]}"
+  exit 0
+fi
+say "Fix the failures above, then run tools/check/check.sh --fast. Blocked stop $tries of 2. The hook lets the next failing stop through."
 exit 2
