@@ -10,7 +10,29 @@ job uses.
 tools/check/check.sh          # lint, then the local tests of each changed area
 tools/check/check.sh --fast   # lint only
 tools/check/check.sh --all    # lint, then every area, as if every file changed
+tools/check/check.sh boards/VCU simulation   # only these folders
 ```
+
+A PATH limits the check to those folders or files:
+
+- ruff reads the PATH folders. shellcheck reads the changed scripts in
+  them. The switched-off test scan, the skill stubs and the docs
+  references always read the whole repo, because they are fast.
+- The areas of each PATH run their tests, even when nothing changed
+  there. A folder brings in every area below it.
+- Bazel tests only `//PATH/...`, so `check.sh boards/VCU` tests the VCU
+  and not the whole repo. A file at the repo root, or a folder outside
+  Bazel, runs no Bazel test.
+
+A PATH is relative to the folder that you run the script from. `.` at the
+repo root means the whole repo. A PATH outside the repo exits 2.
+
+`--hook` is for the Claude Code Stop hook. `--pre-push` is for the
+[git pre-push hook](../githooks/README.md), which runs for every agent.
+With `--rev <commit>`, `--pre-push` checks the files of that commit
+instead of the working tree. It fails if any tracked file has uncommitted
+edits, because the checks read files on disk and some read the whole
+repo.
 
 It prints `PASS`, `FAIL` or `SKIP` for each check, then the list of
 failures. It exits 1 if a check failed. On Windows, run it from Git Bash.
@@ -43,10 +65,11 @@ When a check prints `SKIP`, the last line says that not every check ran.
 Run the skipped checks, or say in the PR that you did not.
 
 These areas print `SKIP` and the CI job that checks them: FourPost,
-autonomy, BEVO images, the telemetry stack and the telemetry viewer. They
-need hil, the autonomy image, Docker Compose or secrets, or they are
-slow. The [verify skill](../../docs/skills/verify/SKILL.md)
-says how to run them by hand.
+autonomy, BEVO images and the dash frontend, the telemetry stack and the
+telemetry viewer. They need hil, the autonomy image, Docker Compose,
+secrets or npm, or they are slow. The
+[verify skill](../../docs/skills/verify/SKILL.md) says how to run them by
+hand.
 
 When `.bazelrc.user` has no BuildBuddy key and no `--config=local` or
 `--config=offline`, Bazel runs with `--config=local`. A missing tool
@@ -61,6 +84,7 @@ runs `check.sh --hook` when Claude Code tries to end its turn.
 - Otherwise it runs the `--fast` checks. A failure exits 2. That sends the
   output back to Claude, which must fix it before it can stop.
 - A missing tool is a `SKIP` in the hook, because the agent cannot fix it.
+  `--pre-push` does the same, so a person without `uv` can still push.
 - The hook blocks 2 failing stops in a row. The third failing stop goes
   through with a warning, and later stops go through too, until a pass
   resets the count. A check that the agent cannot fix must not loop

@@ -40,6 +40,10 @@
           {
             "type": "command",
             "command": "if [ \"$(uname -s)\" = Linux ] && ! docker info >/dev/null 2>&1; then sudo -n service docker start >/dev/null 2>&1 || echo 'Docker is not running, and the hook could not start it. make -C simulation and the telemetry stack tests need it.'; fi; exit 0"
+          },
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && bash tools/githooks/install.sh --quiet; exit 0"
           }
         ]
       }

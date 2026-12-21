@@ -12,6 +12,11 @@ everywhere.
 
 ## Workflow
 
+- After you clone, run `bash tools/githooks/install.sh` once. Git then
+  lints your changes before each push and refuses a force push of `main`
+  ([tools/githooks](tools/githooks/README.md)). Run
+  `tools/check/check.sh` before you open a PR
+  ([tools/check](tools/check/README.md)).
 - Branch from `main`: `<your-name>/<short-description>` (e.g.
   `dhairya/vcu-can-heartbeat`).
 - Open a PR; the `main` ruleset requires one approving review from someone
@@ -81,8 +86,9 @@ everywhere.
   [docs/testing.md](docs/testing.md): behavior changes ship with a test,
   tests stay hermetic, and tests are never weakened to get green. That
   page lists every gate and how to run it locally.
-- Run `bazel test //...` and `bazel run //tools/format:check` locally
-  before pushing.
+- Run `tools/check/check.sh` before you push. It runs the format check,
+  `bazel test` and the lint checks for what you changed
+  ([tools/check](tools/check/README.md)).
 
 ## Formatting
 

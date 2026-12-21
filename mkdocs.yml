@@ -38,6 +38,7 @@ nav:
       - Firmware Project Macro: tools/firmware/README.md
       - Code Formatting: tools/format/README.md
       - Pre-push Checks: tools/check/README.md
+      - Git Hooks: tools/githooks/README.md
       - Lint: tools/lint/README.md
       - Skill Stubs: tools/skills/README.md
       - OpenOCD: tools/openocd/README.md
