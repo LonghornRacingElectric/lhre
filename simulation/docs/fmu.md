@@ -8,13 +8,13 @@ The output stays in ignored `out/fmu/`.
 ## Source and build
 
 `make fmu-source` clones BobLib into `out/fmu/boblib-source` and checks out
-`4f627f8db1c8d20f7064acf014287fc5ca59c5c7`, the reviewed VehicleFMI exporter pin.
+`7870671fe919b0bb3cf78dcbe6d8568400e3c713`, the reviewed VehicleFMI exporter pin.
 This step needs GitHub access. It refuses local source changes. The subsequent
 container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The exporter and BobSim `d486bd3` use the same BobLib `4f627f8` model
+The exporter and BobSim `35e7c24` use the same BobLib `7870671` model
 tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
 canonical vehicle configuration in the generated record. The wrapper reads
 the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's
@@ -42,7 +42,12 @@ are read-only and do not change the model:
 | `pitch` | rad | Body pitch, `-asin` of the forward axis's vertical component. Positive is nose down, as in ROS. It pairs with the existing `roll` output |
 | `heave` | m | Height of the rear-axle reference point minus its design height, `rearReferenceZ` |
 | `wheelSpinAngleFL` to `RR` | rad | Hub flange angle, the integral of `wheelSpeedFL` to `RR`. It increases when the wheel rolls forward |
-| `springLengthFL` to `RR` | m | Spring length at each corner, from the chassis signals |
+| `springLengthFL` to `RR` | m | Spring length at each corner, from the chassis bus (`controlBus.chassisBus`) |
+
+`VehicleFMI` declares its chassis as replaceable, constrained by
+`BobLib.Chassis.Interfaces.DynamicBase`. The wrapper reads only what that
+interface declares, so it compiles with any chassis formulation. The spring
+lengths are not in the interface, so the wrapper reads them from the bus.
 
 The wrapper exports spring length, not travel. Travel needs a reference
 length, and the length at rest depends on where the solver settles the car.
