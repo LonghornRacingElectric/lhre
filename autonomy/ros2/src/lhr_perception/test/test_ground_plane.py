@@ -47,8 +47,7 @@ def level_ground(count=2000, height=0.0, slope_x=0.0, seed=3):
 
 
 def test_default_model_is_the_plane():
-    # #463's last step. The C++ port's parity check (#372) pins the band
-    # until its core fits the same plane.
+    # #463's last step. The C++ port (#372) fits the same plane.
     assert DEFAULT_GROUND_MODEL == 'plane'
 
 

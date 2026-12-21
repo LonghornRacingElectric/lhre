@@ -425,6 +425,8 @@ def _launch_setup(context: LaunchContext):
         parameters=[{
             'cmd_timeout_s': ParameterValue(
                 LaunchConfiguration('adapter_cmd_timeout_s'), value_type=float),
+            'heartbeat_timeout_s': ParameterValue(
+                LaunchConfiguration('adapter_heartbeat_timeout_s'), value_type=float),
             'use_sim_time': True,
         }],
         remappings=fault_remaps.get('joint_cmd_adapter', []),
@@ -502,9 +504,11 @@ def _launch_setup(context: LaunchContext):
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
+        detector_impl = context.launch_configurations.get('detector_impl', 'python')
         perception_nodes.append(Node(
-            package='lhr_perception',
-            executable='lidar_cone_detector',
+            package=('lhr_lidar_cone_detector' if detector_impl == 'cpp' else 'lhr_perception'),
+            executable=('lidar_cone_detector_cpp' if detector_impl == 'cpp'
+                        else 'lidar_cone_detector'),
             name='lidar_cone_detector',
             parameters=[{
                 'use_sim_time': True,
@@ -550,6 +554,10 @@ def _launch_setup(context: LaunchContext):
         planner_cone_topic = '/lhr/perception/cones_classified'
     else:
         planner_cone_topic = '/lhr/sensor/cones_detected'
+    # Picked here, like safety_node's, so the executable stays a plain name.
+    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'cpp')
+    track_builder_executable = (
+        'track_builder_cpp' if track_builder_impl == 'cpp' else 'track_builder')
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -576,7 +584,7 @@ def _launch_setup(context: LaunchContext):
     elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -609,7 +617,7 @@ def _launch_setup(context: LaunchContext):
     else:
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -636,9 +644,10 @@ def _launch_setup(context: LaunchContext):
         )
 
     # ----- Control -----
+    pursuit_impl = context.launch_configurations.get('pursuit_impl', 'cpp')
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable='pursuit_node_cpp' if pursuit_impl == 'cpp' else 'pursuit_node',
         name='pure_pursuit',
         parameters=[{
             'lookahead_dist': _float('lookahead_dist'),
@@ -1108,9 +1117,16 @@ def generate_launch_description():
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
+        impl_argument('pursuit', default='cpp'),
         impl_argument('skidpad_planner', default='cpp'),
+        impl_argument('track_builder', default='cpp'),
+        impl_argument('detector'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
+        DeclareLaunchArgument(
+            'adapter_heartbeat_timeout_s', default_value='0.25',
+            description=('Safety heartbeat gap, once armed, that brakes the Gazebo plant '
+                         'like the spring brake (0 disables)')),
         # Fault injection for safety testing (#117). Empty = no injector.
         DeclareLaunchArgument(
             'fault', default_value='',

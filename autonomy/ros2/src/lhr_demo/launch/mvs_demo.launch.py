@@ -363,6 +363,7 @@ def generate_launch_description():
         description='Seconds to hold in READY before auto-go')
     # The C++ port (#379) by default; python runs the node it replaced.
     mission_impl_arg = impl_argument('mission', default='cpp')
+    track_builder_impl_arg = impl_argument('track_builder', default='cpp')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',
@@ -438,6 +439,9 @@ def generate_launch_description():
             ])),
         auto_go_arg,
         mission_impl_arg,
+        track_builder_impl_arg,
+        impl_argument('pursuit', default='cpp'),
+        impl_argument('detector'),
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -504,9 +508,12 @@ def generate_launch_description():
         condition=UnlessCondition(lidar_perception),
     )
 
+    _, track_builder_executable = impl_executable(
+        'track_builder', ('lhr_track_builder', 'track_builder'),
+        ('lhr_track_builder', 'track_builder_cpp'))
     centerline = Node(
         package='lhr_track_builder',
-        executable='track_builder',
+        executable=track_builder_executable,
         name='track_builder',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -520,9 +527,11 @@ def generate_launch_description():
 
     sim = OpaqueFunction(function=_launch_sim)
 
+    _, pursuit_executable = impl_executable(
+        'pursuit', ('lhr_control', 'pursuit_node'), ('lhr_control', 'pursuit_node_cpp'))
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable=pursuit_executable,
         name='pure_pursuit',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -639,9 +648,12 @@ def generate_launch_description():
         condition=IfCondition(lidar_enabled),
     )
 
+    detector_package, detector_executable = impl_executable(
+        'detector', ('lhr_perception', 'lidar_cone_detector'),
+        ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))
     detector = Node(
-        package='lhr_perception',
-        executable='lidar_cone_detector',
+        package=detector_package,
+        executable=detector_executable,
         name='lidar_cone_detector',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),

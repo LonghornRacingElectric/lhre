@@ -15,32 +15,37 @@ def _storage(path):
         uri=str(path), storage_id=_STORAGE_BY_SUFFIX.get(pathlib.Path(path).suffix, ''))
 
 
-def _open(path, topics):
+def _open(path, topics, optional=()):
     reader = rosbag2_py.SequentialReader()
     reader.open(_storage(path), rosbag2_py.ConverterOptions('', ''))
     types = {t.name: t.type for t in reader.get_all_topics_and_types()}
-    missing = sorted(set(topics) - set(types))
+    missing = sorted(set(topics) - set(types) - set(optional))
     if missing:
         raise ValueError(f'{path} has no {", ".join(missing)}; it has {", ".join(sorted(types))}')
-    reader.set_filter(rosbag2_py.StorageFilter(topics=list(topics)))
+    topics = [topic for topic in topics if topic in types]
+    if not topics:
+        raise ValueError(f'{path} has none of the requested topics; '
+                         f'it has {", ".join(sorted(types))}')
+    reader.set_filter(rosbag2_py.StorageFilter(topics=topics))
     return reader, {topic: types[topic] for topic in topics}
 
 
-def read_topics(path, topics):
+def read_topics(path, topics, optional=()):
     """
     Yield (name, message, stamp_ns) for each message on the named topics.
 
     ``topics`` maps input names to topics. Messages come in record order and
     ``stamp_ns`` is the record time. Raises ValueError if the bag lacks one of
-    the topics, so a typo can't make a run that compares nothing.
+    the topics, so a typo can't make a run that compares nothing. The bag may
+    lack the topics of the input names in ``optional``.
     """
     by_topic = {}
     for name, topic in topics.items():
         if topic in by_topic:
             raise ValueError(f'inputs {by_topic[topic]} and {name} both read {topic}')
         by_topic[topic] = name
-    reader, types = _open(path, by_topic)
-    classes = {topic: get_message(types[topic]) for topic in by_topic}
+    reader, types = _open(path, by_topic, [topics[name] for name in optional])
+    classes = {topic: get_message(type_name) for topic, type_name in types.items()}
     while reader.has_next():
         topic, data, stamp = reader.read_next()
         yield by_topic[topic], deserialize_message(data, classes[topic]), stamp

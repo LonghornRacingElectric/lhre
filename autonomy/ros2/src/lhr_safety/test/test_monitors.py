@@ -249,6 +249,55 @@ def test_one_sample_outside_the_fence_is_caught():
     assert m.check(0.05) == Fault.GEOFENCE
 
 
+def test_the_fence_clears_when_the_mission_disarms():
+    # #395: armed at the origin, finished, then moved 400 m. With the old
+    # fence kept, the car was outside it whether armed or not, and could
+    # never arm again. Arming there centres a new fence.
+    m = SafetyMonitor(CFG, now=0.0)
+    m.on_mission(0.0, True)
+    _healthy(m, 0.0)
+    m.anchor_geofence()
+    _healthy(m, 0.05, x=CFG.geofence_radius_m - 1.0)
+    assert m.check(0.05) == Fault.NONE
+    m.on_mission(0.1, False)
+    _healthy(m, 0.1, x=400.0)
+    assert m.check(0.1) == Fault.NONE
+    # Armed again 400 m away: no fence until the arming tick anchors one.
+    m.on_mission(0.15, True)
+    _healthy(m, 0.15, x=400.0)
+    assert m.check(0.15) == Fault.NONE
+    m.anchor_geofence()
+    _healthy(m, 0.2, x=400.0 + CFG.geofence_radius_m - 1.0)
+    assert m.check(0.2) == Fault.NONE
+    _healthy(m, 0.25, x=400.0 + CFG.geofence_radius_m + 1.0)
+    assert m.check(0.25) == Fault.GEOFENCE
+
+
+def test_a_status_that_stays_armed_keeps_the_fence():
+    # READY, then DRIVING, is one arming: only a disarm drops the fence.
+    m = SafetyMonitor(CFG, now=0.0)
+    m.on_mission(0.0, True)
+    _healthy(m, 0.0)
+    m.anchor_geofence()
+    m.on_mission(0.05, True, driving=True)
+    _healthy(m, 0.05, x=CFG.geofence_radius_m + 1.0)
+    m.on_mission(0.1, True, driving=True)
+    assert m.check(0.1) == Fault.GEOFENCE
+
+
+def test_a_disarm_drops_a_sample_outside_the_fence_held_for_the_check():
+    # The fence does not exist once disarmed, so a sample it held for the
+    # next check goes with it. A disarmed fault cannot trip the latch.
+    m = SafetyMonitor(CFG, now=0.0)
+    m.on_mission(0.0, True)
+    _healthy(m, 0.0)
+    m.anchor_geofence()
+    _healthy(m, 0.02, x=CFG.geofence_radius_m + 1.0)
+    _healthy(m, 0.04, x=CFG.geofence_radius_m - 1.0)
+    m.on_mission(0.045, False)
+    assert m.check(0.05) == Fault.NONE
+
+
 def test_reversing_does_not_trip_steering():
     m = SafetyMonitor(YAW_CFG, now=0.0)
     t = 0.0

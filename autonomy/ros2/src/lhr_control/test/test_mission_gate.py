@@ -1,103 +1,84 @@
-"""pure_pursuit commands speed only while DRIVING and not yet complete."""
+"""The pursuit core commands speed only while DRIVING and not yet complete."""
 
 import math
 
-from lhr_control.pursuit_node import PurePursuit
-import pytest
-import rclpy
-from std_msgs.msg import Bool, String
+from lhr_control.pursuit import PursuitConfig, PursuitCore
+from lhr_vehicle import load_vehicle
 
 
-class _Capture:
-    """Stands in for the command publisher."""
-
-    def __init__(self):
-        self.msgs = []
-
-    def publish(self, msg):
-        self.msgs.append(msg)
-
-
-@pytest.fixture
-def pp():
-    rclpy.init()
-    try:
-        node = PurePursuit()
-        # A straight path ahead of a car at the origin, facing +x.
-        node._path = [(float(x), 0.0) for x in range(40)]
-        node._have_odom = True
-        node._cmd_pub = _Capture()
-        node._v_prev = 5.0
-        yield node
-        node.destroy_node()
-    finally:
-        rclpy.shutdown()
+def make(**overrides):
+    """Build a core on the car's geometry, at the origin facing +x."""
+    vehicle = load_vehicle()
+    core = PursuitCore(PursuitConfig(**{
+        'max_steer': vehicle.max_steer_rad, 'wheelbase': vehicle.wheelbase_m, **overrides}))
+    # A straight path ahead of the car.
+    core.centerline([(float(x), 0.0) for x in range(40)], 0)
+    core.odom(0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    return core
 
 
-def _speed(node):
-    node._control_loop()
-    return node._cmd_pub.msgs[-1].drive.speed
+def driving_at_five():
+    core = make()
+    core.previous_speed = 5.0
+    return core
 
 
-def test_drives_while_driving(pp):
-    pp._status_cb(String(data='DRIVING'))
-    assert _speed(pp) > 0.0
+def command(core):
+    out = core.tick(0)
+    assert out is not None
+    return out
 
 
-def test_brakes_once_the_mission_is_complete(pp):
-    pp._status_cb(String(data='DRIVING'))
-    pp._complete_cb(Bool(data=True))
-    assert _speed(pp) == 0.0
-    assert pp._v_prev == 0.0
+def test_drives_while_driving():
+    pp = driving_at_five()
+    pp.mission_status('DRIVING')
+    assert command(pp).speed > 0.0
 
 
-def test_keeps_steering_while_braking(pp):
+def test_brakes_once_the_mission_is_complete():
+    pp = driving_at_five()
+    pp.mission_status('DRIVING')
+    pp.mission_complete(True)
+    assert command(pp).speed == 0.0
+    assert pp.previous_speed == 0.0
+
+
+def test_keeps_steering_while_braking():
     # A left-hand arc: braking must still follow it, not straighten out.
-    pp._path = [(20.0 * math.sin(a / 20.0), 20.0 * (1.0 - math.cos(a / 20.0)))
-                for a in range(40)]
-    pp._status_cb(String(data='DRIVING'))
-    pp._complete_cb(Bool(data=True))
-    pp._control_loop()
-    cmd = pp._cmd_pub.msgs[-1].drive
+    pp = driving_at_five()
+    pp.centerline([(20.0 * math.sin(a / 20.0), 20.0 * (1.0 - math.cos(a / 20.0)))
+                   for a in range(40)], 0)
+    pp.mission_status('DRIVING')
+    pp.mission_complete(True)
+    cmd = command(pp)
     assert cmd.speed == 0.0
     assert cmd.steering_angle > 0.05
 
 
-def test_braking_without_a_path_still_commands_a_stop(pp):
-    pp._path = []
-    pp._status_cb(String(data='DRIVING'))
-    pp._complete_cb(Bool(data=True))
-    pp._control_loop()
-    assert pp._cmd_pub.msgs and pp._cmd_pub.msgs[-1].drive.speed == 0.0
+def test_braking_without_a_path_still_commands_a_stop():
+    pp = driving_at_five()
+    pp.centerline([], 0)
+    pp.mission_status('DRIVING')
+    pp.mission_complete(True)
+    assert command(pp).speed == 0.0
 
 
-def test_stopped_outside_driving(pp):
-    pp._status_cb(String(data='READY'))
-    assert _speed(pp) == 0.0
+def test_stopped_outside_driving():
+    pp = driving_at_five()
+    pp.mission_status('READY')
+    assert command(pp).speed == 0.0
 
 
-@pytest.fixture
-def waiting():
-    rclpy.init(args=['--ros-args', '-p', 'wait_for_mission:=true'])
-    try:
-        node = PurePursuit()
-        node._path = [(float(x), 0.0) for x in range(40)]
-        node._have_odom = True
-        node._cmd_pub = _Capture()
-        yield node
-        node.destroy_node()
-    finally:
-        rclpy.shutdown()
-
-
-def test_waits_for_the_mission_manager_before_moving(waiting):
+def test_waits_for_the_mission_manager_before_moving():
     # A path and odometry before the manager's first status must not move
     # the car when a launch says a manager is coming.
-    assert _speed(waiting) == 0.0
-    waiting._status_cb(String(data='DRIVING'))
-    assert _speed(waiting) > 0.0
+    waiting = make(wait_for_mission=True)
+    assert command(waiting).speed == 0.0
+    waiting.mission_status('DRIVING')
+    assert command(waiting).speed > 0.0
 
 
-def test_without_a_manager_it_still_runs_freely(pp):
-    pp._v_prev = 0.0
-    assert _speed(pp) > 0.0
+def test_without_a_manager_it_still_runs_freely():
+    pp = driving_at_five()
+    pp.previous_speed = 0.0
+    assert command(pp).speed > 0.0

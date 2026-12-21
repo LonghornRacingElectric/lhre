@@ -1,0 +1,12 @@
+{
+  "about": "Orion frame powder coat. part_rules.json gives the frame target the linear base colour of srgb, with this metallic and roughness. test_frame_colour_is_pinned_to_its_source checks that the two agree.",
+  "powder": "Prismatic Powders PMB-4253 Sable Purple",
+  "manufacturer_data": "https://www.prismaticpowders.com/shop/powder-coating-colors/PMB-4253/sable-purple: 'an ink dark purple metallic', polyester, high gloss 85+ gloss units. The page gives no colour values.",
+  "team_decision": "Slack #general-group 2026-01-22, frame colour vote: option 4 won with 32 reactions. #livery-committee-25-26 2026-01-23: the part number for option 4 is PMB-4253, ordered through Enigma Coatings.",
+  "srgb": [28, 28, 35],
+  "srgb_method": "Mean in linear light of the panel pixels of Prismatic's own swatch photo (the vote image F0AAAHMEQ22), without the white background and the white label. The middle 60 % of the pixels by luminance average sRGB (15, 17, 20). The brightest 5 % average (86, 85, 101), the tint of the flakes.",
+  "cross_check": "Comp photo IMG_2854 (FSAE EV Comp 2026 Car Stills), main hoop in direct sun: body sRGB (28, 30, 38), brightest 5 % (129, 136, 178). Both are near black with a blue-violet cast, as in the swatch. In garage light the purple barely shows (Slack #dynamics 2026-02-11).",
+  "metallic": 0.3,
+  "roughness": 0.2,
+  "material_method": "The mod's materials have no clear coat layer. A mostly dielectric surface gives the 4 % reflection of the high-gloss clear top, and metallic 0.3 adds the tint of the flakes. Roughness 0.2 is between the 85+ gloss units of the top and the scatter of the flakes."
+}
