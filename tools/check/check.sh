@@ -149,12 +149,13 @@ say "Checking $(printf '%s\n' "$changed" | grep -c .) changed file(s) against ${
 # Lint: the CI Lint job. It always runs and takes seconds.
 if need ruff uv "Install uv: https://docs.astral.sh/uv/"; then
   # Ruff reads a file that you name as Python, so pass it folders and .py files only.
+  # --force-exclude keeps ruff.toml's excludes for a path that you name.
   ruff_paths=()
   for p in "${scope[@]+"${scope[@]}"}"; do
     case "$p" in *.py | *.pyi) ruff_paths+=("$p") ;; *) [ -d "$p" ] && ruff_paths+=("$p") ;; esac
   done
   if [ "${#scope[@]}" -eq 0 ] || [ "${#ruff_paths[@]}" -gt 0 ]; then
-    run "ruff" uv run --group lint ruff check "${ruff_paths[@]+"${ruff_paths[@]}"}"
+    run "ruff" uv run --group lint ruff check --force-exclude "${ruff_paths[@]+"${ruff_paths[@]}"}"
   fi
   run "shellcheck (changed scripts)" shellcheck_changed
   if [ "$mode" = all ] || printf '%s\n' "$changed" | grep -q '^\.github/workflows/'; then
