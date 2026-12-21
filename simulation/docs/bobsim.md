@@ -58,8 +58,13 @@ with a record of what ran. For the FourPost targets, the Python and
 Modelica steps read the same file and write only under `BOBSIM_OUT`, so a
 run cannot mix two cars. CI checks only those targets.
 
-At BobSim `f2073e6`, some other targets still use paths in the checkout,
-not `BOBSIM_OUT`. `make car` cannot give an `ok` result for them yet:
+At BobSim `f2073e6`, some other targets used paths in the checkout, not
+`BOBSIM_OUT`, so `make car` could not give an `ok` result for them. The list
+below describes that pin. At the current pin, BobSim #191 sends the lap,
+envelope, vehicle review and optimization results through `BOBSIM_OUT`
+([BobSim `35e7c24`](#bobsim-35e7c24-and-boblib-7870671)). The `opt-*`
+targets still sample BobSim's own car at this pin. `car.py` keeps the checks
+below until it is updated for the new pin:
 
 - `opt-standard`, `opt-solve`, `opt-trade` and
   `reduced-suspension-correlation` read the FourPost metrics CSV from
@@ -75,10 +80,11 @@ not `BOBSIM_OUT`. `make car` cannot give an `ok` result for them yet:
 for ignored files in a `results` or `generated_results` folder of
 `bobsim/`. Before the run, such a file stops `make car`, because a target
 can read it back as this car's result. To delete them, run
-`make bobsim T=clean-all`. It runs in the container, so it can also
+`make bobsim T=clean`. It runs in the container, so it can also
 delete the root-owned files that `make bobsim` leaves on a Linux host.
-After the run, such a file makes the run fail. The fix is in BobSim: send
-these paths through `BOBSIM_OUT`.
+After the run, such a file makes the run fail. At the current pin, BobSim
+#191 sends these paths through `BOBSIM_OUT`, so such a file means that a
+target still writes into the checkout.
 
 ```bash
 make car T=standard-eval-four-post
@@ -236,7 +242,7 @@ it, a nested submodule that BobSim moved stays as an untracked folder.
 tag does not change with the pin, so an old image stays in use until you
 build again.
 
-### Current autonomy pin
+### BobSim `22c5056` (autonomy, #91)
 
 PR #91 advances `fe03bab` to `22c5056` (BobSim main). BobLib remains at
 `1bd6d78`. No vehicle numbers change. The autonomy adapter now imports
@@ -260,6 +266,53 @@ workspace. `1acfe2d` (#139) changes the default lap reference to a fixed
 minimum-curvature line. Old lap, envelope and autonomy study results are
 historical until rerun at this pin. The ROS plant uses direct transient
 stepping; it does not use BobSim's QSS lap planner.
+
+### BobSim `35e7c24` and BobLib `7870671`
+
+This PR moves the pin from `d486bd3` to `35e7c24` (BobSim main). BobLib
+moves from `4f627f8` to `7870671`. These commits change physics, numerics
+or model inputs for our car:
+
+| Commit | Class | Effect |
+| ------ | ----- | ------ |
+| `75206ad` (#207) | Physics/numerics | Moves BobLib to `7870671`. Transient response metrics use a uniform physical time grid. |
+| BobLib `e54b507`, `517dba6` | Physics/numerics | Wheel compliance, clutch events, joint conditioning and differential equations change in the driving solver. |
+| BobLib `4fd22b8` | Numerics | Inverter voltage limits and maneuver stops stay numerically consistent. |
+| BobLib `b12ddb2` | Physics | Wheel alignment and brake transition calibration stay active. Constant-efficiency gearing is new. |
+| BobLib `a70107c`, `ca8724b` | Model input | Steady steering runs in two rate-bounded stages. Steady-state targets continue in one vehicle process. |
+| BobLib `c2e33b7`, `459b830` (#205) | Model input | Damper curves resolve per corner, with an axle fallback. |
+| BobLib `9a3f6cf`, `3b482df`, `20567d3` (#206) | Model input | A motor speed curve can limit shaft torque. A speed-scheduled gearbox is new. Envelope studies read the motor curves and the gear schedule. |
+| `eab5aaf` (#202), `1177924` (#203) | Numerics | Steady-state and step endpoints use physical time. Steady targets group by speed, and only validated holds count. |
+| `2b92921` (#212) | Model input | The steady-state hold override now reaches the model. Its value is the BobLib default, 1.0 s, so no number moves. |
+| `797210a` (#217) | Model input | The reduced models take pedal inputs through BobLib's VCU law. `ModelInputs` stays the plant actuation for QSS trims and the GGV. |
+| `0d41307` (#219) | Numerics | KinPy solves each corner with Newton and an exact Jacobian. Positions match the old solver to 6e-12 m. |
+
+These commits change where outputs go and how BobSim builds:
+
+- `a4eff3a` (#191) sends the lap, envelope, vehicle review and
+  optimization results through `BOBSIM_OUT`.
+- `abdc1c9` (#168) caches compiled simulators by content in
+  `.cache/bobsim/models`, relative to the folder that runs `make`.
+  `BOBSIM_MODEL_CACHE` moves it.
+- `30048d9` (#214) folds every `clean-*` target into one `make clean`.
+  `clean-all` no longer exists. `make bobsim T=clean` deletes the result
+  files that stop `make car`.
+
+The other commits add the native and DAE vehicle builds, the study runner
+in the app, the autonomous lap driver, DOE tools, docs and CI. They do not
+change our standard evaluations.
+
+BobSim's `vehicle.yml` gained `architecture.differential`,
+`architecture.front_brakes`, `architecture.rear_brakes` and
+`native.halfshaft_inertia_kg_m2`. Our car does not set them. Only BobSim's
+app and its native builds read them, and the app fills `ClutchLSD` (from
+`diff_use_lsd`), `Outboard`, `Outboard` and 0.02 kg m^2 when they are
+missing. The standard evaluations and DynPy do not read them, so no
+number of ours moves. Add them to our car only with a named source.
+
+The FMU exporter pin moves to BobLib `7870671` with this pin.
+`VehicleFMI` now takes a replaceable chassis model. Its default is the
+`DoubleWishbone` chassis that the wrapper used before.
 
 ### BobSim `d486bd3` and BobLib `4f627f8`
 
