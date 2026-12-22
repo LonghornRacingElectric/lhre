@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -25,6 +27,28 @@ protected:
   static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
   static void TearDownTestSuite() { rclcpp::shutdown(); }
 };
+
+// Count this node's own endpoints on a topic. colcon tests packages in
+// parallel on one ROS domain, so a graph-wide count can also see a node in
+// another package's test, such as a planner that reads the same odometry.
+std::size_t own_endpoints(
+  const rclcpp::Node & node, const std::vector<rclcpp::TopicEndpointInfo> & endpoints)
+{
+  return static_cast<std::size_t>(std::count_if(
+    endpoints.begin(), endpoints.end(), [&node](const rclcpp::TopicEndpointInfo & info) {
+      return info.node_name() == node.get_name() && info.node_namespace() == node.get_namespace();
+    }));
+}
+
+std::size_t own_subscriptions(const rclcpp::Node & node, const std::string & topic)
+{
+  return own_endpoints(node, node.get_subscriptions_info_by_topic(topic));
+}
+
+std::size_t own_publishers(const rclcpp::Node & node, const std::string & topic)
+{
+  return own_endpoints(node, node.get_publishers_info_by_topic(topic));
+}
 
 Marker cone(const std::string & ns, std::int32_t id, double x, double y)
 {
@@ -81,10 +105,10 @@ TEST_F(TrackBuilderShellTest, AcceptsTypedOverridesAndSubscribesToTheConeTopic)
   EXPECT_EQ(shell.get_parameter("pairing_strategy").as_string(), "classified");
   EXPECT_FALSE(shell.get_parameter("boundary_use_color").as_bool());
   EXPECT_EQ(shell.get_parameter("beam_width").as_int(), 5);
-  EXPECT_EQ(shell.count_subscribers("/test/cones"), 1u);
-  EXPECT_EQ(shell.count_subscribers("/lhr/vehicle/odom"), 1u);
-  EXPECT_EQ(shell.count_publishers("/lhr/track/centerline"), 1u);
-  EXPECT_EQ(shell.count_publishers("/lhr/track/centerline_markers"), 1u);
+  EXPECT_EQ(own_subscriptions(shell, "/test/cones"), 1u);
+  EXPECT_EQ(own_subscriptions(shell, "/lhr/vehicle/odom"), 1u);
+  EXPECT_EQ(own_publishers(shell, "/lhr/track/centerline"), 1u);
+  EXPECT_EQ(own_publishers(shell, "/lhr/track/centerline_markers"), 1u);
 }
 
 TEST_F(TrackBuilderShellTest, RefusesInvalidSettings)
