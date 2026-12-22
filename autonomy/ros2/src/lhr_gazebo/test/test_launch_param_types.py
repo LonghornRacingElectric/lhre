@@ -283,7 +283,7 @@ def test_pursuit_impl_swaps_only_the_executable(monkeypatch, perception, impl, e
 
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('impl', ['cpp', 'python'])
-def test_replay_trace_override_reaches_cpp_track_builder_and_pursuit(monkeypatch, perception, impl):
+def test_replay_trace_reaches_cpp_track_builder_and_pursuit(monkeypatch, perception, impl):
     context, nodes = _launch(
         monkeypatch, perception=perception, track_builder_impl=impl, pursuit_impl=impl,
         trace_replay_lineage='true')
