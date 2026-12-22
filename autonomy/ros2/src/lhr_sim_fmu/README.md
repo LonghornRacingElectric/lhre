@@ -553,9 +553,10 @@ The [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md)
 measured where that time goes and what makes it faster:
 
 - Command jumps cost about 60% of the model evaluations, and the steering
-  carries most of that cost. `FmuPlant` ramps the commands over each step
-  by default, which removes the jumps and makes a step about 2.2 times as
-  cheap. See [Input ramp](#input-ramp) for what it costs in fidelity.
+  carries most of that cost. `FmuPlant` holds the commands by default. With
+  `input_ramp:=true` it ramps them over each step, which removes the jumps
+  and makes a step 1.8 to 2.3 times as cheap. See [Input ramp](#input-ramp)
+  for what it costs in fidelity.
 - A causal steering ramp at the rate limit gives no speed, but it is more
   faithful where the rate limit binds. On a 0.3 rad steering step, the
   zero-order hold ends 119 mm from a 1 ms reference, and the ramp 0.064 mm.
