@@ -91,7 +91,8 @@ headroom=autonomy/testing/2026-12-05-orin-headroom
 mapfile -t args < <(tail -n +5 "$input/args.txt" | grep -v '^output_csv:=')
 "$headroom/headroom.sh" "$label" "$input/bag" "${args[@]}" \
   lidar_ground_model:=band ekf_impl:=python mission_impl:=python \
-  safety_impl:=python skidpad_planner_impl:=python
+  safety_impl:=python skidpad_planner_impl:=python \
+  track_builder_impl:=python pursuit_impl:=python
 ```
 
 Set `label` to `MAXN-python` or `30W-python` before each run.
@@ -203,7 +204,9 @@ so the result does not include LiDAR and image fusion under driving load.
 The wrapper used CPU buffers. The trace verified ROS delivery mode and
 did not measure copies inside the camera wrapper.
 
-To repeat the test, use the ZED topic remaps above and run
+To repeat the test, build the C++ fusion node from
+[PR #534](https://github.com/LonghornRacingElectric/lhre/pull/534).
+Use the ZED topic remaps above and run
 [Capture and report](../tools/perception_zero_copy/README.md#capture-and-report) in each mode. Use
 `/zed/zed_node` as the publisher and `/camera_lidar_fusion` as the
 subscriber. The campaign archive contains both captures, CPU samples, and reports.
