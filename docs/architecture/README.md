@@ -47,9 +47,8 @@ These are ADRs, because they bind every area or every contributor:
 These are not ADRs, because they change one folder and its README holds
 the reason:
 
-- Coverage counts only the changed lines, with diff-cover
-  ([tools/coverage](../../tools/coverage/README.md)). The repo-wide rule,
-  that tests gate merges, is ADR-017.
+- The Jetson pins its clocks only for the length of a run, not until
+  reboot ([lhr_jetson](../../autonomy/ros2/src/lhr_jetson/README.md#why)).
 - The replay viewer builder lives under `apps/telemetry/analysis/`
   ([replay_viewer](../../apps/telemetry/analysis/replay_viewer/README.md)).
 - The Claude Code Stop hook lets the third failing stop through
@@ -59,8 +58,10 @@ The next number is the next free one on `main` and in open PRs. An open PR
 can hold a number that `main` does not show yet:
 
 ```bash
-gh pr list --state open --json number,files \
-  --jq '.[] | .number as $n | .files[].path | select(startswith("docs/architecture/0")) | "\($n) \(.)"'
+for n in $(gh pr list --state open --limit 500 --json number --jq '.[].number'); do
+  gh api --paginate "repos/{owner}/{repo}/pulls/$n/files" \
+    --jq ".[].filename | select(test(\"^docs/architecture/[0-9]{3}-\")) | \"$n \" + ."
+done
 ```
 
 ## Format
