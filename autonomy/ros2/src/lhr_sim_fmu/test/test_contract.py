@@ -653,7 +653,10 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     dynpy.Vehicle = SimpleNamespace(from_yaml=lambda _: SimpleNamespace(
         parameters=parameters, kinematics=None))
     vehicle_io = types.ModuleType('common.vehicle_io')
-    vehicle_io.load_yaml = lambda _: {'front': {'steering': {'rack_travel_per_rev_m': .1}}}
+    vehicle_io.load_yaml = lambda _: {
+        'front': {'steering': {'rack_travel_per_rev_m': .1}},
+        'rear': {'suspension': {'wheel_center_m': [0., .6, .2045]}},
+        'brake': {'front_bias': .6}}
     for name, module in (('engines', types.ModuleType('engines')), ('engines.dynpy', dynpy),
                          ('common', types.ModuleType('common')),
                          ('common.vehicle_io', vehicle_io)):
@@ -662,23 +665,26 @@ def test_plant_sets_the_fmu_imu_mount_from_the_rear_wheel_center(monkeypatch, tm
     monkeypatch.setattr('lhr_sim_fmu.plant.dependency_paths',
                         lambda: (tmp_path, tmp_path/'vehicle.yml'))
     monkeypatch.setattr('lhr_sim_fmu.plant.load_provenance', lambda *a: {})
-    mounts, ramps = [], []
+    monkeypatch.setattr('lhr_sim_fmu.plant.equivalent_mass_kg', lambda *a: 300.)
+    monkeypatch.setattr('lhr_sim_fmu.plant.FmuBrakes', lambda *a: SimpleNamespace(
+        EBS_SIZING_MARGIN=1., service_pedal=1., ebs_pedal=1.))
+    mounts = []
 
     def session(path, *, imu_mount, input_ramp):
         mounts.append(imu_mount)
-        ramps.append(input_ramp)
-        raise RuntimeError('stop after the mount')
+        return SimpleNamespace(reference=(0., 0., .2045), front_brake_bias=.6,
+                               brake_torque_limit=1000., input_ramp=input_ramp,
+                               initial=(0.,)*6, close=lambda: None)
 
     monkeypatch.setattr('lhr_sim_fmu.plant.FmiSession', session)
-    with pytest.raises(RuntimeError, match='stop after the mount'):
-        FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
+    held = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu')
     # 0.7747 m forward and 0.35 m up in base_link; the wheel center is 0.2045 m up.
     assert mounts == [pytest.approx((.7747, .35-.2045))]
-    # The plant ramps its commands unless asked not to.
-    assert ramps == [True]
-    with pytest.raises(RuntimeError, match='stop after the mount'):
-        FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu', input_ramp=False)
-    assert ramps == [True, False]
+    # The plant holds its commands unless asked to ramp them, and its
+    # provenance says which, so a recorded run shows how it was fed.
+    assert held.provenance['input_ramp'] is False
+    ramped = FmuPlant(vehicle, (0., 0., 0.), tmp_path/'OrionFMI.fmu', input_ramp=True)
+    assert ramped.provenance['input_ramp'] is True
 
 
 @pytest.mark.parametrize('pitch, speed, warned', [

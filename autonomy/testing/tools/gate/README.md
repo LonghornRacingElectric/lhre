@@ -26,8 +26,7 @@ and how to split them across machines.
 
 The gate stack is `plant:=fmu perception:=lidar estimator:=ekf safety:=true
 lidar_source:=mid360 enable_stereo_camera:=true enable_camera_lidar_fusion:=true
-imu_noise:=true imu_startup_bias:=false wheel_speed_noise_std:=0.05
-fmu_input_ramp:=true`:
+imu_noise:=true imu_startup_bias:=false wheel_speed_noise_std:=0.05`:
 Orion's BobLib FMU drives the car and Gazebo renders its sensors, so every
 gated run needs the [FMU artifact and its inputs](#what-a-gated-run-needs).
 Change it in `stack.args` and both runners follow, so the gate and the fault

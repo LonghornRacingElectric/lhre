@@ -239,7 +239,7 @@ class FmuPlant:
     # Defaults: at rest, with the EBS armed.
     controls, ebs_was_engaged = (0., 0., 0.), False
 
-    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=True):
+    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=False):
         import sys
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)

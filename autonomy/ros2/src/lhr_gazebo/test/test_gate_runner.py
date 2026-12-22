@@ -44,9 +44,7 @@ def test_gate_stack_is_the_sim_v2_stack():
         'enable_camera_lidar_fusion': 'true',
         # Sim v2 runs the FMU's sensors with noise (#205, #171), and without the
         # IMU startup bias until the EKF estimates it (#87).
-        'imu_noise': 'true', 'imu_startup_bias': 'false', 'wheel_speed_noise_std': '0.05',
-        # The FMU ramps its commands over each step, named so args.txt shows it.
-        'fmu_input_ramp': 'true'}
+        'imu_noise': 'true', 'imu_startup_bias': 'false', 'wheel_speed_noise_std': '0.05'}
 
 
 @pytest.mark.parametrize('content', ['', '# only a comment\n', 'perception:=lidar\nnot one\n',

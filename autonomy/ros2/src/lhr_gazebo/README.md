@@ -115,7 +115,7 @@ tools still use their ROS domain.
 | `fmu_step_sec` | 0.02 | FMU interval; an integer number of world physics steps, below 0.1 s |
 | `fmu_path` | empty | Artifact and adjacent manifest; see the FMU package |
 | `fmu_pedal_gain` | 0.1 | Proportional speed-to-pedal gain, recorded only for FMU runs |
-| `fmu_input_ramp` | true | Ramp each FMU command from the last step's value to the new one. False holds it over the step. See [input ramp](../lhr_sim_fmu/README.md#input-ramp) |
+| `fmu_input_ramp` | false | Ramp each FMU command from the last step's value to the new one. False holds it over the step, as the gate does. See [input ramp](../lhr_sim_fmu/README.md#input-ramp) |
 | `fmu_command_timeout_sec` | 0.5 | Simulation seconds before braking on expired commands |
 | `fmu_ebs_heartbeat_timeout_s` | 0.25 | Simulation seconds of `/lhr/safety/heartbeat` silence, once armed, that fire the spring brake |
 | `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |
@@ -273,7 +273,7 @@ for the coordinated stepping measurements.
 The [gate runner](../../../testing/tools/gate/README.md) explicitly selects
 `plant:=fmu perception:=lidar estimator:=ekf safety:=true lidar_source:=mid360
 enable_stereo_camera:=true enable_camera_lidar_fusion:=true imu_noise:=true
-wheel_speed_noise_std:=0.05 fmu_input_ramp:=true`. This is the
+wheel_speed_noise_std:=0.05`. This is the
 gate's plant and sensor configuration; standalone launch defaults remain the
 Gazebo plant and the GPU source with stereo, fusion and IMU noise off. Truth-stack
 baselines explicitly keep those sensors off because Mid-360 and fusion require

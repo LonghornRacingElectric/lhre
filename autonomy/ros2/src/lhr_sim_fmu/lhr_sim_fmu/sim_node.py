@@ -59,7 +59,7 @@ class SimFmu(SimKinematic):
         self.declare_parameter('gyro_bias', 0.0)
         self.declare_parameter('fmu_path', '')
         self.declare_parameter('pedal_gain', .1)
-        self.declare_parameter('input_ramp', True)
+        self.declare_parameter('input_ramp', False)
         self.declare_parameter('command_timeout_sec', .5)
         # mission_manager's arming gap: five missed 20 Hz beats.
         self.declare_parameter('ebs_heartbeat_timeout_s', .25)

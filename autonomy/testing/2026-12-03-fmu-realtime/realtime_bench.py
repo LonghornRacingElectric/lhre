@@ -24,6 +24,10 @@ changes only how those commands reach the FMU:
                less its pedal holds (needs LHR_INPUT_RAMP=1)
   steer_lag    steering as zoh one step late, pedals as zoh: what one 20 ms
                steering delay does
+  held         FmuPlant as it ships, input_ramp off. FmiSession.step itself
+               feeds the FMU, so this times the shipped code
+  ramp         FmuPlant as it ships, input_ramp on, with its pedal holds on
+               the EBS and on a switch between drive and brake (needs #125)
 
 LHR_INPUT_RAMP=1 is the lab build. An FMU from a BobLib with #125 or
 later applies input derivatives with no switch.
@@ -48,7 +52,9 @@ from pathlib import Path
 import time
 
 DT = 0.02
-FEEDS = ('zoh', 'steer_ramp', 'steer_fine', 'steer_foh', 'pedal_foh', 'both_foh', 'steer_lag')
+FEEDS = ('zoh', 'steer_ramp', 'steer_fine', 'steer_foh', 'pedal_foh', 'both_foh', 'steer_lag',
+         'held', 'ramp')
+SHIPPED = ('held', 'ramp')
 PROFILES = ('slalom', 'brake')
 FINE = 20
 
@@ -135,6 +141,25 @@ class Feed:
         return state
 
 
+class Shipped:
+    """Time FmiSession.step as it ships. Unlike Feed, it changes nothing that the FMU gets."""
+
+    def __init__(self, plant):
+        self.s, self.inner = plant.session, plant.session.step
+        self.sent = (0., 0., 0.)
+        self.wall = self.cpu = 0.
+        self.s.step = self.step
+
+    def step(self, dt, controls, hold=()):
+        """Call the shipped step. The time includes its state read, which Feed leaves out."""
+        start, cpu = time.perf_counter(), time.thread_time()
+        state = self.inner(dt, controls, hold=hold)
+        self.wall = time.perf_counter() - start
+        self.cpu = time.thread_time() - cpu
+        self.sent = tuple(controls)
+        return state
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('feed', choices=FEEDS)
@@ -167,9 +192,10 @@ def main():
 
     from lhr_sim_fmu.plant import FmuPlant
     from lhr_vehicle import load_vehicle
-    # Feed replaces the step, so input_ramp=False only skips the runtime check.
-    plant = FmuPlant(load_vehicle(), (0., 0., 0.), args.fmu, input_ramp=False)
-    feed = Feed(plant, args.feed)
+    # Feed replaces the step, so for its feeds input_ramp=False only skips the
+    # runtime check. The shipped feeds set it as FmuPlant would.
+    plant = FmuPlant(load_vehicle(), (0., 0., 0.), args.fmu, input_ramp=args.feed == 'ramp')
+    feed = Shipped(plant) if args.feed in SHIPPED else Feed(plant, args.feed)
     if overrides:
         slave = plant.session.slave
         check = slave.getReal(slave.overrides)

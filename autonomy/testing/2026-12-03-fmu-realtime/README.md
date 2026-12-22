@@ -465,8 +465,12 @@ Robert.
   angle with a 3 s period from 3 s, for 30 s (1,500 steps of 20 ms).
   `FmuPlant` turns the request into handwheel and pedal commands as in the
   gate, with the road-wheel rate limit of 10 rad/s from `vehicle.yaml`. The
-  feed changes only how those commands reach the FMU. `--set` changes an
-  FMU parameter before initialization, for the physics proposals.
+  feed changes only how those commands reach the FMU. The feeds of this
+  test replace `FmiSession.step`. The `held` and `ramp` feeds, added on
+  2026-12-22, keep the shipped step and time it, with `FmuPlant`'s pedal
+  holds ([input ramp](../../ros2/src/lhr_sim_fmu/README.md#input-ramp)).
+  `--set` changes an FMU parameter before initialization, for the physics
+  proposals.
 - [`lab_patch.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/2026-12-03-fmu-realtime/lab_patch.py)
   adds switches to the OpenModelica runtime sources inside the FMU. With no
   switch set, the lab build drives bitwise like the FMU as built. The

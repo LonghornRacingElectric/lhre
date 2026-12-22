@@ -35,7 +35,7 @@ The standard Docker mount resolves the artifact at
 | `external_clock` | false | Subscribe to Gazebo time instead of using the MVS timer |
 | `fmu_path` | empty | Artifact path; adjacent `provenance.json` is required |
 | `pedal_gain` | 0.1 | Pedal demand per m/s of speed error |
-| `input_ramp` | `true` | Ramp each command over its step; see [Input ramp](#input-ramp) |
+| `input_ramp` | `false` | Ramp each command over its step; see [Input ramp](#input-ramp) |
 | `command_timeout_sec` | 0.5 | Brake toward zero speed after commands expire |
 | `ebs_heartbeat_timeout_s` | 0.25 | Heartbeat silence, once armed, that fires the spring brake; see [Brakes](#brakes) |
 | `publish_sensors` | `false` | Gazebo enables this in EKF mode |
@@ -46,9 +46,9 @@ The standard Docker mount resolves the artifact at
 | `wheel_scale_error` | `1.0` | Multiply the four modeled wheel speeds by this value |
 | `wheel_speed_noise_std` | `0.05` | White noise on each wheel speed in rad/s, `inertial_sim`'s default |
 
-The MVS launcher exposes `fmu_path` and `fmu_pedal_gain` with typed startup
-checks in both perception and estimator modes. It records `fmu_pedal_gain`
-in metrics. Shared initial pose, clock, odometry and EKF remappings match the
+The MVS launcher exposes `fmu_path`, `fmu_pedal_gain` and `fmu_input_ramp`
+with typed startup checks in both perception and estimator modes. It records
+`fmu_pedal_gain` and `fmu_input_ramp` in metrics. Shared initial pose, clock, odometry and EKF remappings match the
 other plants. Changing parameters is a startup operation, not live tuning.
 
 ## Gazebo clock mode
@@ -568,8 +568,8 @@ measured where that time goes and what makes it faster:
   has #71 and later driving-solver changes, so measure again on this model
   before you rely on the ratios. BobLib `218d021` also applies input
   derivatives inside each CVODE call (BobLib #125), which the
-  [input ramp](#input-ramp) needs. With `input_ramp:=false` the FMU gives
-  the same results as before.
+  [input ramp](#input-ramp) needs. With `input_ramp:=false`, the default,
+  the FMU gives the same results as before.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team
   closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),
@@ -577,35 +577,50 @@ measured where that time goes and what makes it faster:
 
 ### Input ramp
 
-With `input_ramp` (the default), each step starts at the last step's
-handwheel and pedal commands and moves in a straight line to the new ones.
-`FmiSession` sets the start values and passes the change as FMI input
-derivatives. BobLib's exporter applies those derivatives inside each CVODE
-call ([BobLib #125](https://github.com/BobDyn/BobLib/pull/125)). CVODE then
-never sees a jump at the step boundary.
+The ramp is off by default. The Sim v2 gate passed with held commands, and
+no gate run has compared held and ramped commands yet. Turn the default on
+in a separate change, after a gate run at the merged pin on hil or jet-sone.
 
-Measured on 2026-12-21 on a cloud x86 machine, one CPU, with
-`realtime_bench.py` from the
-[FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md),
-at BobLib `218d021` and tolerance 1e-6. Its `zoh` feed holds the
-commands, and its `both_foh` feed ramps them. Its `slalom` and `brake`
-profiles give the two rows. CPU time is per 20 ms step, two runs each for
-the slalom:
+With `input_ramp:=true`, each step starts at the last step's handwheel and
+pedal commands and moves in a straight line to the new ones. `FmiSession`
+sets the start values and passes the change as FMI input derivatives.
+BobLib's exporter applies those derivatives inside each CVODE call
+([BobLib #125](https://github.com/BobDyn/BobLib/pull/125)). CVODE then never
+sees a jump at the step boundary.
+
+The [FMU real-time test](../../../testing/2026-12-03-fmu-realtime/README.md)
+of 2026-12-03 concluded "No ramp for speed", because a ramp over the whole
+step acts like 10 ms of extra command delay. That result still stands. The
+measurements below give the same delay. What changed is that BobLib now
+applies the derivatives with no lab switch, so the ramp is an option for
+runs that need the speed more than they need the timing of each command.
+The gate run decides whether the gate can use it.
+
+Measured on 2026-12-22 on a cloud x86 machine, one CPU, with
+`realtime_bench.py` from that test, at BobLib `218d021` and tolerance 1e-6.
+Its `held` and `ramp` feeds run `FmuPlant` and `FmiSession.step` as they
+ship, with the pedal holds below. Its `slalom` and `brake` profiles give the
+two rows. CPU time is per 20 ms step, two runs each for the slalom:
 
 | Profile | Held commands | Ramp | Speedup | Pose vs held, worst |
 | --- | --- | --- | --- | --- |
-| 30 s slalom | 35.4, 33.8 ms | 15.4, 16.2 ms | 2.19x | 210 mm |
-| 30 s stops, relaunches and a 0.3 rad steering step | 31.4 ms | 15.7 ms | 2.00x | 400 mm |
+| 30 s slalom | 35.4, 35.1 ms | 15.5, 14.9 ms | 2.3x | 210 mm |
+| 30 s stops, relaunches and a 0.3 rad steering step | 30.9 ms | 17.2 ms | 1.8x | 206 mm |
 
 - A command takes full effect at the end of its step, so the ramp acts
-  like a command delay of 10 ms on average. The pose difference is that
-  delay, fed through `FmuPlant`'s speed loop. It is not solver error.
+  like a command delay of 10 ms on average. The pose difference comes from
+  that delay. It is not solver error.
+- On the slalom, the steering ramp causes most of it. The 2026-12-03 data
+  gives 261 mm for the steering ramp alone and 51 mm for the pedal ramp
+  alone. On the stops profile, the steering ramp alone gives 170 mm. The
+  pedal ramp alone, without the holds, gives 427 mm. The drive and brake
+  hold below brings the shipped ramp down to 206 mm.
 - The wheel speeds differ most on a pull-away from rest. There, the rear
   wheel speed of the held run swings from -14 to 43 rad/s in 0.3 s, and
   the ramp's swings less. Compare wheel speeds there only as a trend.
-- With the ramp, the solve takes about 15.8 ms of each 20 ms step on this
+- With the ramp, the solve takes about 16 ms of each 20 ms step on this
   machine, about 1.3 times faster than real time. Held, it takes about
-  34 ms. hil and jet-sone were not measured at this pin.
+  33 ms. hil and jet-sone were not measured at this pin.
 - The EBS does not ramp. While it is engaged, and on the step that re-arms
   it, the pedals jump to their new values and only the handwheel ramps. The
   open loop removes torque enable at once ([Brakes](#brakes)), and a ramp
@@ -613,9 +628,10 @@ the slalom:
 - The pedals also jump on a switch between drive and brake. A ramp there
   would press the accelerator and the brake together for one step, which
   held commands never do.
-- `fmu_input_ramp:=false` on the Gazebo launch (or `input_ramp:=false` on
-  the node) holds each command over its step, as the VCU sends a torque
-  request. Use it to compare against a run from before the ramp.
+- `fmu_input_ramp:=true` on the Gazebo and MVS launches (or `input_ramp:=true`
+  on the node) turns the ramp on. The metrics CSV records it in the
+  `fmu_input_ramp` column, and the provenance in its `input_ramp` entry.
+  Compare a ramped run only with another ramped run.
 - The session refuses `input_ramp` on an FMU whose CVODE runtime does not
   apply input derivatives. On such an FMU each command would arrive a whole
   step late. Rebuild with `make -C simulation fmu`.
