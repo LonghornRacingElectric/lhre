@@ -781,8 +781,11 @@ Dynamics load_dynamics(const std::filesystem::path& path) {
   // From the rear axle on the ground, as autonomy measures (z = 0 is the
   // ground in vehicle.yml too).
   dynamics.chassis_cg_m = Vec3{cg[0] - centers[1][0], cg[1], cg[2]};
-  if (!(dynamics.chassis_cg_m[0] > 0 &&
-        dynamics.chassis_cg_m[0] < dynamics.wheelbase_m)) {
+  if (!(dynamics.chassis_cg_m[0] > 0)) {
+    dynamics_fail("sprung_mass.cg_m",
+                  "require the centre of mass between the axles");
+  }
+  if (!(dynamics.chassis_cg_m[0] < dynamics.wheelbase_m)) {
     dynamics_fail("sprung_mass.cg_m",
                   "require the centre of mass between the axles");
   }
