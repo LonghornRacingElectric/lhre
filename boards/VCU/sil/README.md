@@ -42,14 +42,14 @@ It refuses an FMU without a matching `provenance.json` beside it unless given
 Docker is the only prerequisite:
 
 ```bash
-boards/VCU/Sil/run.sh --fmu path/to/OrionTorqueFMI.fmu
+boards/VCU/sil/run.sh --fmu path/to/OrionTorqueFMI.fmu
 ```
 
 That checks the scenario file for errors, builds
 `//boards/VCU:libvcu_sil.so` and the CAN decode table from your checkout in
-the SIL dev container ([Dockerfile](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/Dockerfile)),
+the SIL dev container ([Dockerfile](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/Dockerfile)),
 runs the scenario (`launch` unless `--scenario` names another; see
-[Scenarios](#scenarios)) and writes `boards/VCU/Sil/out/<scenario>-<time>/`:
+[Scenarios](#scenarios)) and writes `boards/VCU/sil/out/<scenario>-<time>/`:
 
 | File          | What                                                              |
 | ------------- | ----------------------------------------------------------------- |
@@ -124,7 +124,7 @@ the model's DC power at 40.0 kW, and top speed falls from about 32.5 to
 26.9 m/s.
 
 ```bash
-boards/VCU/Sil/run.sh --test --fmu path/to/OrionTorqueFMI.fmu
+boards/VCU/sil/run.sh --test --fmu path/to/OrionTorqueFMI.fmu
 ```
 
 runs the C++ tests below and the host's pytest suite. Without `--fmu` the
@@ -143,33 +143,33 @@ different file or to no file.
 
 | Scenario | What |
 | -------- | ---- |
-| [`launch`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/launch.yml) | Power up, ready to drive on the brake, full pedal from rest for 4 s, coast. The reference to copy. |
-| [`part-throttle`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/part-throttle.yml) | 40 % then 60 % pedal with ramps: the pedal map. |
-| [`shutdown-loop-open`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/shutdown-loop-open.yml) | The loop opens at 60 % pedal: the VCU must cut torque and go to FAULT. |
-| [`brake-over-throttle`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/brake-over-throttle.yml) | Braking at 60 % pedal: torque stays cut until the pedal is under 5 %. |
-| [`hard-brake-at-throttle`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/hard-brake-at-throttle.yml) | A 600 psi stop at 60 % pedal, past the hard-brake comparators, then the pedal pressed again under the brake: brake-over-throttle must cut torque before the BSPD condition can last. |
-| [`hvc-drops-in-drive`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/hvc-drops-in-drive.yml) | The HVC reports NOT_ENERGIZED in DRIVE with the loop closed: one tick of FAULT, then IDLE, torque cut from the frame's tick. |
-| [`rtd-without-brake`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/rtd-without-brake.yml) | RTD pressed with the brake off is refused; braked and pressed again, it enters DRIVE. |
-| [`pedal-before-rtd`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/pedal-before-rtd.yml) | RTD pressed at 20 % pedal is refused and no torque goes out; lifted and pressed again, it enters DRIVE. |
+| [`launch`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/launch.yml) | Power up, ready to drive on the brake, full pedal from rest for 4 s, coast. The reference to copy. |
+| [`part-throttle`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/part-throttle.yml) | 40 % then 60 % pedal with ramps: the pedal map. |
+| [`shutdown-loop-open`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/shutdown-loop-open.yml) | The loop opens at 60 % pedal: the VCU must cut torque and go to FAULT. |
+| [`brake-over-throttle`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/brake-over-throttle.yml) | Braking at 60 % pedal: torque stays cut until the pedal is under 5 %. |
+| [`hard-brake-at-throttle`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/hard-brake-at-throttle.yml) | A 600 psi stop at 60 % pedal, past the hard-brake comparators, then the pedal pressed again under the brake: brake-over-throttle must cut torque before the BSPD condition can last. |
+| [`hvc-drops-in-drive`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/hvc-drops-in-drive.yml) | The HVC reports NOT_ENERGIZED in DRIVE with the loop closed: one tick of FAULT, then IDLE, torque cut from the frame's tick. |
+| [`rtd-without-brake`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/rtd-without-brake.yml) | RTD pressed with the brake off is refused; braked and pressed again, it enters DRIVE. |
+| [`pedal-before-rtd`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/pedal-before-rtd.yml) | RTD pressed at 20 % pedal is refused and no torque goes out; lifted and pressed again, it enters DRIVE. |
 
 **Write one in five minutes.**
 
 Every command here runs from the repo root.
 
-1. `cp boards/VCU/Sil/scenarios/launch.yml boards/VCU/Sil/scenarios/my-test.yml`.
+1. `cp boards/VCU/sil/scenarios/launch.yml boards/VCU/sil/scenarios/my-test.yml`.
    Names are lowercase words with dashes.
 2. Change `description` and the blocks under `at:`.
-3. Check it: `PYTHONPATH=boards/VCU/Sil/host python3 -m vcusil.check my-test`
+3. Check it: `PYTHONPATH=boards/VCU/sil/host python3 -m vcusil.check my-test`
    needs Python 3.11 or newer with PyYAML, and no Docker and no build.
    Without them (a system Python may refuse `pip install PyYAML`),
-   `PYTHONPATH=boards/VCU/Sil/host uv run --no-project --python 3.12 --with PyYAML python -m vcusil.check my-test`
+   `PYTHONPATH=boards/VCU/sil/host uv run --no-project --python 3.12 --with PyYAML python -m vcusil.check my-test`
    fetches both for the one command.
-   `boards/VCU/Sil/run.sh --check my-test` is the same check in the SIL
+   `boards/VCU/sil/run.sh --check my-test` is the same check in the SIL
    container. Each problem names the file and, where it has them, the line
    and the fix. `--explain` shows
    when each change reaches the firmware.
-4. Run it with `boards/VCU/Sil/run.sh --fmu PATH --scenario my-test`, then
-   `boards/VCU/Sil/run.sh --view boards/VCU/Sil/out/my-test-<time>`. Each
+4. Run it with `boards/VCU/sil/run.sh --fmu PATH --scenario my-test`, then
+   `boards/VCU/sil/run.sh --view boards/VCU/sil/out/my-test-<time>`. Each
    `mark` shows in the Log panel.
 
 **The file** (schema `lhre.vcu-sil-scenario.v1`), here a short launch:
@@ -441,7 +441,7 @@ run says where it did not and exits 3, so CI can fail a pull request on it.
 There are two layers.
 
 - **Invariants** hold on every run of every drive. They are code
-  ([`invariants.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/host/vcusil/invariants.py)) and read only what
+  ([`invariants.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/host/vcusil/invariants.py)) and read only what
   left the VCU (the decoded `INVERTER_TORQUE_COMMAND`, the state and faults
   it reports), what the drive gave it, and the car model's DC power: never a
   controller's internals, so a lookup table and an MPC are judged alike.
@@ -496,7 +496,7 @@ controls team signs off.
   it (the VCU is in IDLE, with no torque), fault conditions in expectations
   do not see it, and `meta.json` lists it under `checks.accepted`.
 - One tick of FAULT when the HVC drops in DRIVE while it still sends frames
-  ([`hvc-drops-in-drive`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/scenarios/hvc-drops-in-drive.yml)): CONTACTORS_OPEN
+  ([`hvc-drops-in-drive`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/scenarios/hvc-drops-in-drive.yml)): CONTACTORS_OPEN
   is not a torque-cut fault, so FAULT clears to IDLE on the next tick. Write
   `reach: {state: FAULT}`, then `reach: {state: IDLE}`, never
   `hold: {state: FAULT}`.
@@ -604,15 +604,20 @@ so a chain needs its own `within_ms`.
 | ------------------- | ------------------------------------------------------------- |
 | `:vcu_sil_rig`      | `vcu::sil::Rig`: the app on `test/bench.hpp`'s fakes, fed physical values. Host only. |
 | `:vcu_sil_rig_test` | The rig against the real app: startup into DRIVE, sensor round trips, frame rates, torque decoding, bounded buffers, determinism, a toy car. CI runs it on Linux, on Windows and under UBSan and ASan. |
-| `:vcu_sil_api`      | The C header, [vcu_sil.h](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/vcu_sil.h). Linux only. |
+| `:vcu_sil_api`      | The C header, [vcu_sil.h](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/vcu_sil.h). Linux only. |
 | `:libvcu_sil.so`    | The rig behind that C ABI. Exports only `vcu_sil_*`; libc++ is linked in, so it needs only glibc. Linked with `-z defs` so it can't leave a symbol unresolved, except under `--config=asan`: ASan code calls a runtime that only the executable links. Linux only. |
 | `:vcu_sil_test`     | The ABI as a host sees it, linked against the `.so`: validation, layout table, snapshot, frame capture, symbol hiding. CI also runs it under UBSan and ASan, where it supplies the ASan runtime the `.so` calls. Linux only. |
 | `:vcu_sil_handle_test` | `vcu_sil.cpp` linked into a test with the app, for what no call through the ABI reaches. A handle that an internal error broke returns `VCU_SIL_ERR_INTERNAL` from every call except `vcu_sil_read_console()`. Linux only. |
 
-They are declared in `boards/VCU/BUILD.bazel`, not in a `Sil/` package,
-because `:vcu_app` is private to `//boards/VCU`. Nothing under `Sil/` is in
+They are declared in `boards/VCU/BUILD.bazel`, not in a `sil/` package,
+because `:vcu_app` is private to `//boards/VCU`. Nothing under `sil/` is in
 the firmware: the `firmware_project` macro only globs `App/`, `Board/`,
 `Core/` and `USB_Device/`.
+
+Two files in `sil/` belong to a different harness,
+[tools/sil](../../../tools/sil/README.md): `vcu_node_sim.cpp` and
+`vcu_bringup_node_sim.cpp`. They wrap the VCU apps as nodes for its
+multi-board tests.
 
 The host decodes captured frames with the CAN decode table,
 `//lib/codegen/can_table:can_table` ([lib/codegen/can_table](../../../lib/codegen/can_table/README.md)).
@@ -649,10 +654,10 @@ checkout's `git status`, so an earlier run's files there show up as changes.
 To look at a run:
 
 ```bash
-boards/VCU/Sil/run.sh --view boards/VCU/Sil/out/<run>
+boards/VCU/sil/run.sh --view boards/VCU/sil/out/<run>
 ```
 
-serves it with [`foxglove/vcu_sil.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/foxglove/vcu_sil.json)
+serves it with [`foxglove/vcu_sil.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/foxglove/vcu_sil.json)
 in Lichtblick (an open-source Foxglove fork, pinned by digest) on
 `127.0.0.1:18080` (`--port` picks another). In the Foxglove app, open `run.mcap` as a local file and
 import that layout (Layouts, Import from file). The layout puts model truth
@@ -740,7 +745,10 @@ reverse `direction` is refused: the model cannot take it.
   `brake.front_bias` (0.84).
 - **The car model may not be this commit's car.** `meta.json` and the summary
   say when the FMU's `vehicle.yml`, tire files or BobSim pin differ from the
-  checkout.
+  checkout. When git cannot read the checkout, the pin is not compared.
+  `bobsim_pin_matches_fmu` in `meta.json` is then `null`, and the summary does
+  not warn. This occurs when `run.sh` runs from a linked git worktree, because
+  the container mounts only the worktree.
 - **Model behaviour to know before blaming the firmware** (BobLib):
   - the rear driveline rings after a torque step from rest. In the launch
     its period shortens from about 100 to 55 ms (10 to 18 Hz) as speed

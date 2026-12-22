@@ -35,7 +35,7 @@ that the car does not have.
 
 ## Decision
 
-- `boards/VCU/Sil/` holds a C++ rig (`vcu::sil::Rig`) that owns the bench
+- `boards/VCU/sil/` holds a C++ rig (`vcu::sil::Rig`) that owns the bench
   and the app. It turns physical values into the ADC voltages, GPIO levels
   and CAN frames the car would produce, at each message's spec rate, and
   decodes the app's `INVERTER_TORQUE_COMMAND` off the bus. Its targets are
@@ -43,14 +43,14 @@ that the car does not have.
   firmware.
 - Bazel builds the rig into `libvcu_sil.so` behind a small, versioned C ABI
   that exports only `vcu_sil_*`.
-- A Python host (`boards/VCU/Sil/host/`, outside Bazel) loads the library
+- A Python host (`boards/VCU/sil/host/`, outside Bazel) loads the library
   with ctypes and steps the FMU with fmpy, one 3 ms control tick at a time:
   read the model, advance the firmware three 1 ms passes, apply its torque
   command, step the model.
 - The FMU stays outside the repo. The host takes its path, checks its
   interface, CPU and provenance manifest, and records whether it was built
   from the checkout's `vehicle.yml` and BobSim pin.
-- `boards/VCU/Sil/run.sh` runs all of it in a pinned dev container (Bazelisk,
+- `boards/VCU/sil/run.sh` runs all of it in a pinned dev container (Bazelisk,
   Python, fmpy), with the repo mounted read-only.
 
 ## Alternatives considered

@@ -2,7 +2,7 @@
 
 Times are integer milliseconds. A drive is a Timeline, compiled from a
 scenarios/<name>.yml file by scenario_file.py; the format and its exact
-semantics are in boards/VCU/Sil/README.md, section Scenarios.
+semantics are in boards/VCU/sil/README.md, section Scenarios.
 """
 
 from __future__ import annotations

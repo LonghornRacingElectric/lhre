@@ -762,7 +762,7 @@ def test_a_python_without_pyyaml_is_told_how_to_check(module):
     assert (p.returncode, p.stdout) == (2, '')
     assert p.stderr == ('vcusil needs Python 3.11 or newer with PyYAML; start the command with '
                         'uv run --no-project --python 3.12 --with PyYAML, which fetches both for '
-                        'it, or use boards/VCU/Sil/run.sh, which runs vcusil in the SIL '
+                        'it, or use boards/VCU/sil/run.sh, which runs vcusil in the SIL '
                         'container\n')
 
 

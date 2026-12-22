@@ -6,7 +6,7 @@
 
 #include <string>
 
-#include "Sil/rig.hpp"  // also ControlSnapshot and EventMode
+#include "sil/rig.hpp"  // also ControlSnapshot and EventMode
 
 struct vcu_sil_handle {
   explicit vcu_sil_handle(lhre::can::EventMode mode) : rig(mode) {}

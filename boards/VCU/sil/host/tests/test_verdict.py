@@ -406,7 +406,7 @@ def summary_lines(name: str, checks: bool = True) -> list[str]:
     result = cosim.Result(scenario=NAME, rows=rows(*CASES[name][2], until_ms=CASES[name][3]))
     summary = cosim.summarize(result, STATE_NAMES.__getitem__, lambda mask: [
         fault for fault, code in VCU_FAULTS.items() if mask >> (code - 1) & 1])
-    meta: dict = {'scenario_file': {'path': f'boards/VCU/Sil/scenarios/{DISPLAY}',
+    meta: dict = {'scenario_file': {'path': f'boards/VCU/sil/scenarios/{DISPLAY}',
                                     'sha256': sf.sha256},
                   'scenario_warnings': [], 'scenario_allowed': []}
     if checks:

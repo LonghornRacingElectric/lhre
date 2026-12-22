@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Runs the VCU firmware against the car model in the SIL dev container.
 #
-#   boards/VCU/Sil/run.sh --fmu PATH [--scenario NAME|FILE] [--out DIR] [vcusil options]
-#   boards/VCU/Sil/run.sh --check [--strict] [--explain] [--errors-only]
+#   boards/VCU/sil/run.sh --fmu PATH [--scenario NAME|FILE] [--out DIR] [vcusil options]
+#   boards/VCU/sil/run.sh --check [--strict] [--explain] [--errors-only]
 #                         [--brake-psi-full PSI] [NAME|FILE ...]
-#   boards/VCU/Sil/run.sh --test [--fmu PATH]
-#   boards/VCU/Sil/run.sh --view RUN_DIR [--port 18080]
+#   boards/VCU/sil/run.sh --test [--fmu PATH]
+#   boards/VCU/sil/run.sh --view RUN_DIR [--port 18080]
 #
 # The first form checks the scenario (default launch) for errors, builds
 # //boards/VCU:libvcu_sil.so and the CAN decode table from this checkout and
@@ -98,7 +98,7 @@ container_scenario() {
   if [[ "$1" != */* && "$1" != *.yml ]]; then
     # vcusil's check reports a name with no file. run.sh walks a link here,
     # as the container follows it.
-    local file="$repo/boards/VCU/Sil/scenarios/$1.yml"
+    local file="$repo/boards/VCU/sil/scenarios/$1.yml"
     [[ ! -L "$file" ]] || links_inside "$1" "$file" || return 2
     printf '%s\n' "$1"
     return
@@ -107,7 +107,7 @@ container_scenario() {
   local abs
   abs="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
   if [[ "$abs" != "$repo/"* ]]; then
-    echo "run.sh: $1 is outside this checkout, the only folder the SIL container sees; move it under boards/VCU/Sil/scenarios/" >&2
+    echo "run.sh: $1 is outside this checkout, the only folder the SIL container sees; move it under boards/VCU/sil/scenarios/" >&2
     return 2
   fi
   links_inside "$1" "$abs" || return 2
@@ -134,7 +134,7 @@ links_inside() {
       "" | .) continue ;;
       ..)
         if [[ "$at" == "$repo" ]]; then
-          echo "run.sh: $1 leads out of this checkout, which the SIL container mounts at /work/lhre. Copy the file under boards/VCU/Sil/scenarios/." >&2
+          echo "run.sh: $1 leads out of this checkout, which the SIL container mounts at /work/lhre. Copy the file under boards/VCU/sil/scenarios/." >&2
           return 1
         fi
         at="${at%/*}"
@@ -220,7 +220,7 @@ if [[ "$mode" == check ]]; then
     if [[ "$a" == -* ]]; then args+=("$a"); else c="$(container_scenario "$a")" || exit 2; args+=("$c"); fi
   done
   exec docker run --rm -v "$repo:/work/lhre:ro" -e "$scenario_root" "$image" bash -c \
-    'cd /work/lhre/boards/VCU/Sil/host && exec python3 -m vcusil.check "$@"' run.sh ${args[@]+"${args[@]}"}
+    'cd /work/lhre/boards/VCU/sil/host && exec python3 -m vcusil.check "$@"' run.sh ${args[@]+"${args[@]}"}
 fi
 
 if [[ "$mode" == test ]]; then
@@ -234,7 +234,7 @@ if [[ "$mode" == test ]]; then
     bin="$(bazel info --config=local bazel-bin)"
     export VCU_SIL_LIB="$bin/boards/VCU/libvcu_sil.so"
     export VCU_SIL_CAN_TABLE="$bin/lib/codegen/can_table/can_table.json"
-    cd /work/lhre/boards/VCU/Sil/host
+    cd /work/lhre/boards/VCU/sil/host
     exec python3 -m pytest -p no:cacheprovider -q tests "$@"
   ' run.sh "${pass[@]+"${pass[@]}"}"
 fi
@@ -285,7 +285,7 @@ docker run --rm --cidfile "$stamp.cid" "${mounts[@]}" -v "$out:/out" -e TARGETS=
   shift 2
   # A scenario that cannot run costs seconds here, not a cold build. Errors
   # only: vcusil prints the warnings, with the --brake-psi-full in use.
-  (cd /work/lhre/boards/VCU/Sil/host && python3 -m vcusil.check --errors-only "$scenario") ||
+  (cd /work/lhre/boards/VCU/sil/host && python3 -m vcusil.check --errors-only "$scenario") ||
     exit 2
   if ! bazel build --config=local --symlink_prefix=/ --noshow_progress \
       --ui_event_filters=-info $TARGETS; then
@@ -293,7 +293,7 @@ docker run --rm --cidfile "$stamp.cid" "${mounts[@]}" -v "$out:/out" -e TARGETS=
     exit 2
   fi
   bin="$(bazel info --config=local bazel-bin)" || exit 2
-  cd /work/lhre/boards/VCU/Sil/host
+  cd /work/lhre/boards/VCU/sil/host
   exec python3 -m vcusil --lib "$bin/boards/VCU/libvcu_sil.so" \
     --can-table "$bin/lib/codegen/can_table/can_table.json" --fmu "$fmu" --out /out \
     --scenario "$scenario" "$@"

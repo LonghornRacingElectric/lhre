@@ -66,7 +66,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help='can_table.json from //lib/codegen/can_table:can_table; without it '
                         'run.mcap keeps CAN frames undecoded')
     p.add_argument('--scenario', default='launch', metavar='NAME|FILE',
-                   help='a name from boards/VCU/Sil/scenarios/ or a .yml file (default launch)')
+                   help='a name from boards/VCU/sil/scenarios/ or a .yml file (default launch)')
     p.add_argument('--soc', type=_fraction, default=None,
                    help="initial state of charge, 0..1; overrides the scenario's setup "
                         '(default 0.9; at 1.0 the model accepts no regen)')

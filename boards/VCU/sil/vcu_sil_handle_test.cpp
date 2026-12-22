@@ -6,8 +6,8 @@
 
 #include <cstring>
 
-#include "Sil/vcu_sil.h"
-#include "Sil/vcu_sil_handle.hpp"
+#include "sil/vcu_sil.h"
+#include "sil/vcu_sil_handle.hpp"
 
 namespace {
 

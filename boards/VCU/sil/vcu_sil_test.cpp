@@ -1,7 +1,7 @@
 // The C ABI as a co-simulation host sees it: this test links only the
 // shared library and its header, never the app.
 
-#include "Sil/vcu_sil.h"
+#include "sil/vcu_sil.h"
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>

@@ -1283,9 +1283,9 @@ def test_problem_format():
         scenario_file.loads(text.encode(), 'my-test', path=path)
     line = line_of(text, 'accelerator: 1.5')
     assert caught.value.report().splitlines() == [
-        f'boards/VCU/Sil/scenarios/my-test.yml:{line}: error: at[5].accelerator: 1.5 is '
+        f'boards/VCU/sil/scenarios/my-test.yml:{line}: error: at[5].accelerator: 1.5 is '
         'outside 0..1 (a fraction of pedal travel: 0.5 is half pedal) [out_of_range]',
-        'boards/VCU/Sil/scenarios/my-test.yml: 1 error. Nothing ran.']
+        'boards/VCU/sil/scenarios/my-test.yml: 1 error. Nothing ran.']
     lineless = scenario_file.Problem('error', 'missing_key', 'description', 'is missing')
     assert lineless.format('x.yml') == 'x.yml: error: description: is missing [missing_key]'
     with pytest.raises(ScenarioError) as caught:
@@ -1506,7 +1506,7 @@ def test_every_file_loads_and_checks_clean(name):
     assert findings.active == ()
     assert {p.code for p, _ in findings.allowed} == set(sf.allow)
     json.dumps(sf.parameters(), allow_nan=False)
-    assert sf.display == f'boards/VCU/Sil/scenarios/{name}.yml'
+    assert sf.display == f'boards/VCU/sil/scenarios/{name}.yml'
 
 
 @pytest.mark.parametrize('name', scenario_file.names())
@@ -1735,7 +1735,7 @@ def test_comment_only_change_keeps_the_timeline_and_changes_the_sha256():
 
 def test_display_path(tmp_path):
     inside = scenario_file.load('launch')
-    assert inside.display == inside.repo_path == 'boards/VCU/Sil/scenarios/launch.yml'
+    assert inside.display == inside.repo_path == 'boards/VCU/sil/scenarios/launch.yml'
     outside = tmp_path / 'mine.yml'
     outside.write_text(LAUNCH)
     sf = scenario_file.load(str(outside))

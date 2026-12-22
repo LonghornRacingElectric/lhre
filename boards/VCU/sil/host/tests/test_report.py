@@ -28,6 +28,12 @@ def test_summary_warns_about_an_fmu_that_is_not_this_car():
         'repo': {'vehicle_matches_fmu': True, 'bobsim_pin_matches_fmu': True,
                  'tires_match_fmu': True}})
     assert 'WARNING' not in quiet
+    # None: nothing was compared, so there is nothing to warn about.
+    unknown = report.summary_text(summary(), cosim.Result(scenario='launch'), {
+        'fmu': {'verified': True},
+        'repo': {'vehicle_matches_fmu': True, 'bobsim_pin_matches_fmu': None,
+                 'tires_match_fmu': None}})
+    assert 'WARNING' not in unknown
 
 
 def test_summary_flags_the_bspd_and_backward_spin():
@@ -63,10 +69,10 @@ def test_trace_round_trips_floats_exactly(tmp_path):
 def test_summary_names_the_scenario_file_and_its_warnings():
     result = cosim.Result(scenario='launch')
     assert 'scenario file' not in report.summary_text(summary(), result, {})
-    meta = {'scenario_file': {'path': 'boards/VCU/Sil/scenarios/launch.yml',
+    meta = {'scenario_file': {'path': 'boards/VCU/sil/scenarios/launch.yml',
                               'sha256': '1a2b3c4d5e6f' + '0' * 52},
             'scenario_warnings': [], 'scenario_allowed': []}
-    file_line = '  scenario file boards/VCU/Sil/scenarios/launch.yml (sha256 1a2b3c4d5e6f)'
+    file_line = '  scenario file boards/VCU/sil/scenarios/launch.yml (sha256 1a2b3c4d5e6f)'
     lines = report.summary_text(summary(), result, meta).splitlines()
     assert lines[-2:] == [file_line, '  scenario warnings: none']
     # The description comes from the parsed file, between the two.
