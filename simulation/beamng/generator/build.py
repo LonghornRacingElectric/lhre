@@ -268,9 +268,9 @@ CFD_DAMPER_SCALE_AIR = 1.35
 # Half-pedal steps give the same peak on grip 0.5 as on the raw grip, so the Drive day 12/08 config's grip does not move
 # the trim. That config sets it through the tuning menu's damper scale. See pitch_1208.json, cfd25_air.
 CFD25_DAMPER_SCALE_AIR = 1.13
-# The driver's eye: the face of the 25-BDY-1200-07 head in computa's GLB is at x = -0.817 m and its crown at
-# z = 0.916 m, so the eye is 1.5 cm behind the face and 12 cm below the crown.
-CAMERA_POSITION = (-0.83, 0.0, 0.80)
+# The driver's eye in pose B of the driver model (mesh/driver_meshes.json, pose eye_m). The game puts the driver
+# camera on a node of its own, so the eye can only move with that node.
+CAMERA_POSITION = (-0.795, 0.0, 0.80)
 CAMERA_FOV = 65
 REF_SPACING = 0.25
 
@@ -988,9 +988,11 @@ def _hydro_spring(nodes, beams):
             b.damp = 2 * STRUCT_ZETA * math.sqrt(b.spring * m / 2)
 
 
-def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None, skin=False):
+def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC, chassis=None, skin=False,
+          driver_model=False):
     """The model and its mod files. skin makes the competition livery skin the default paint: give it only when the
-    mod folder has the skin (jbeam_doc.skin_in_mod)."""
+    mod folder has the skin (jbeam_doc.skin_in_mod). driver_model makes the driver model the default driver: give it
+    only when the mod folder has its meshes (driver.in_mod)."""
     chassis = chassis or CHASSIS
     mu_scale = GRIP_SCALE if mu_scale is None else mu_scale
     variant = CHASSIS_VARIANTS[chassis]
@@ -1076,9 +1078,12 @@ def build(vehicle_yml=None, mu_scale=None, with_meshes=True, mesh_spec=MESH_SPEC
     }
     from beamng.generator import jbeam_doc
     doc = jbeam_doc.assemble(car, nodes, beams, derived, with_meshes, mesh_spec, skin)
+    from beamng.generator import driver
+    mannequin = driver.take_mannequin(doc)
     files = jbeam_doc.files(car, doc, derived)
     from beamng.generator import cockpit
-    files.update(cockpit.files(car, nodes, beams, derived, with_meshes))
+    files.update(cockpit.files(car, nodes, beams, derived, with_meshes, driver.default_part(driver_model)))
+    files.update(driver.files(derived, mannequin, with_meshes))
     from beamng.generator import sound
     files.update(sound.files())
     return Model(car, nodes, beams, derived, doc, files)

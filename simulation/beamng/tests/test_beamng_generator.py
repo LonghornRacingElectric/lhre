@@ -539,7 +539,10 @@ def test_body_meshes_ride_only_on_the_load_carrying_nodes(model, doc):
     assert groups[b.CHASSIS_GROUP] == set(model.derived["carrier_nodes"]) == set(model.derived["frame"]["payload_nodes"])
     flex = {row["mesh"]: row["[group]:"] for row, _ in _rows(doc["flexbodies"])}
     assert flex["lhr_orion_body"] == [b.CHASSIS_GROUP]
-    assert flex["lhr_orion_driver"] == [b.CHASSIS_GROUP]
+    # The mannequin moved to its part in the driver slot (generator/driver.py), on the same nodes.
+    assert "lhr_orion_driver" not in flex
+    mannequin = json.loads(model.files["vehicles/lhr_orion/lhr_orion_driver.jbeam"])["lhr_orion_driver_mannequin"]
+    assert mannequin["flexbodies"][1] == ["lhr_orion_driver", [b.CHASSIS_GROUP]]
 
 
 def test_frame_nodes_are_the_merged_frame_graph(model):

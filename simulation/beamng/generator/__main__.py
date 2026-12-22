@@ -6,6 +6,7 @@ import zlib
 from pathlib import Path
 
 from beamng.generator import build as b
+from beamng.generator import driver
 from beamng.generator.jbeam_doc import clean, meshes_without_flexbody, retired_files, skin_in_mod
 from beamng.paths import MOD_NAME, default_mod_dir
 
@@ -85,14 +86,17 @@ def main(argv=None):
         return 0
     # The competition skin is the default paint only when the livery build has already put it in this mod folder.
     skin = skin_in_mod(out)
+    # The same for the driver model, whose meshes come from python -m beamng.mesh driver.
+    model_driver = driver.in_mod(out)
     model = b.build(args.vehicle, mu_scale=args.mu_scale, with_meshes=not args.no_meshes, mesh_spec=args.mesh_spec,
-                    chassis=args.chassis, skin=skin)
+                    chassis=args.chassis, skin=skin, driver_model=model_driver)
     write(model, out)
     s = summary(model)
     if args.report:
         args.report.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {len(model.files)} files to {out}: {s['nodes']} nodes, {s['beams']} beams, "
-          f"{s['total_mass_kg']:.2f} kg, default paint {'competition livery' if skin else 'plain carbon'}")
+          f"{s['total_mass_kg']:.2f} kg, default paint {'competition livery' if skin else 'plain carbon'}, "
+          f"default driver {'the driver model' if model_driver else 'the mannequin'}")
     if not args.no_meshes:
         for name in meshes_without_flexbody(out, args.mesh_spec):
             print(f"warning: the mesh {name} is in a DAE of the mod, but no part shows it. {args.mesh_spec} has no "

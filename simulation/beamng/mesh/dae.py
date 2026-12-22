@@ -248,7 +248,10 @@ def materials_json(materials, vehicle):
         if m.double_sided:
             entry["doubleSided"] = True
         if m.alpha_mode == "BLEND":
-            entry["translucent"] = True
+            # Sorted glass, as the stock vehicle glass has it (etk800_glass): premultiplied alpha keeps the
+            # reflections at full strength on a clear pane, and the pane casts no shadow on what is behind it.
+            entry.update(translucent=True, translucentBlendOp="PreMulAlpha", translucentRecvShadows=True,
+                         castShadows=False)
             stage["opacityFactor"] = m.color[3]
         elif m.alpha_mode == "MASK":
             entry["alphaTest"] = True
