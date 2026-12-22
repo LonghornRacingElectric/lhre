@@ -28,6 +28,12 @@ def test_summary_warns_about_an_fmu_that_is_not_this_car():
         'repo': {'vehicle_matches_fmu': True, 'bobsim_pin_matches_fmu': True,
                  'tires_match_fmu': True}})
     assert 'WARNING' not in quiet
+    # None: nothing was compared, so there is nothing to warn about.
+    unknown = report.summary_text(summary(), cosim.Result(scenario='launch'), {
+        'fmu': {'verified': True},
+        'repo': {'vehicle_matches_fmu': True, 'bobsim_pin_matches_fmu': None,
+                 'tires_match_fmu': None}})
+    assert 'WARNING' not in unknown
 
 
 def test_summary_flags_the_bspd_and_backward_spin():

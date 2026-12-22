@@ -54,6 +54,31 @@ def test_repo_state_compares_the_car_files_with_the_manifest(tmp_path):
     assert provenance.repo_state(tmp_path, {'vehicle_sha256': 'x'})['tires_match_fmu'] is None
 
 
+def test_repo_state_compares_the_bobsim_pin_with_the_manifest(tmp_path):
+    def git(*args):
+        subprocess.run(['git', '-C', str(tmp_path), *args], check=True, capture_output=True)
+    pin = 'a' * 40
+    git('init', '-q')
+    git('config', 'user.email', 'sil@example.com')
+    git('config', 'user.name', 'sil')
+    git('update-index', '--add', '--cacheinfo', f'160000,{pin},simulation/bobsim')
+    git('commit', '-qm', 'pin')
+    state = provenance.repo_state(tmp_path, {'bobsim_sha': pin})
+    assert state['bobsim_pin'] == pin and state['bobsim_pin_matches_fmu'] is True
+    assert provenance.repo_state(tmp_path, {'bobsim_sha': 'b' * 40})[
+        'bobsim_pin_matches_fmu'] is False
+
+
+def test_a_bobsim_pin_git_cannot_read_is_unknown_not_a_mismatch(tmp_path):
+    # A linked worktree in run.sh's container: .git names a folder in the
+    # main checkout, which is not mounted.
+    (tmp_path / '.git').write_text(f'gitdir: {tmp_path / "not-mounted"}\n')
+    for manifest in ({'bobsim_sha': 'a' * 40}, {'schema': provenance.MANIFEST_SCHEMA}):
+        state = provenance.repo_state(tmp_path, manifest)
+        assert state['git_head'] is None and state['bobsim_pin'] is None
+        assert state['bobsim_pin_matches_fmu'] is None
+
+
 def test_repo_state_reads_git(tmp_path):
     def git(*args):
         subprocess.run(['git', '-C', str(tmp_path), *args], check=True, capture_output=True)
