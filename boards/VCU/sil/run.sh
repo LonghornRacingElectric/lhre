@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs the VCU firmware against the car model in the SIL dev container.
 #
-#   boards/VCU/Sil/run.sh --fmu PATH [--scenario launch] [--out DIR] [vcusil options]
-#   boards/VCU/Sil/run.sh --test [--fmu PATH]
-#   boards/VCU/Sil/run.sh --view RUN_DIR [--port 18080]
+#   boards/VCU/sil/run.sh --fmu PATH [--scenario launch] [--out DIR] [vcusil options]
+#   boards/VCU/sil/run.sh --test [--fmu PATH]
+#   boards/VCU/sil/run.sh --view RUN_DIR [--port 18080]
 #
 # The first form builds //boards/VCU:libvcu_sil.so and the CAN decode table
 # from this checkout and runs one scenario; other options go to python -m
@@ -131,7 +131,7 @@ if [[ "$mode" == test ]]; then
     bin="$(bazel info --config=local bazel-bin)"
     export VCU_SIL_LIB="$bin/boards/VCU/libvcu_sil.so"
     export VCU_SIL_CAN_TABLE="$bin/lib/codegen/can_table/can_table.json"
-    cd /work/lhre/boards/VCU/Sil/host
+    cd /work/lhre/boards/VCU/sil/host
     exec python3 -m pytest -p no:cacheprovider -q tests "$@"
   ' run.sh "${pass[@]+"${pass[@]}"}"
 fi
@@ -148,7 +148,7 @@ docker run --rm "${mounts[@]}" -v "$out:/out" -e TARGETS="$targets" "$image" bas
     exit 2
   fi
   bin="$(bazel info --config=local bazel-bin)" || exit 2
-  cd /work/lhre/boards/VCU/Sil/host
+  cd /work/lhre/boards/VCU/sil/host
   exec python3 -m vcusil --lib "$bin/boards/VCU/libvcu_sil.so" \
     --can-table "$bin/lib/codegen/can_table/can_table.json" --fmu "$0" --out /out "$@"
 ' "$fmu_in_container" "${pass[@]+"${pass[@]}"}" || status=$?

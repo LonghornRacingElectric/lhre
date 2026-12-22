@@ -1,7 +1,7 @@
 #pragma once
 
 // The unmodified vcu::App on the host bench, played by a car model: physical
-// quantities in, the inverter torque command out. Sil/README.md has the
+// quantities in, the inverter torque command out. sil/README.md has the
 // timing and signal contract. Host only.
 
 #include <cstdint>

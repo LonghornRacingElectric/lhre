@@ -1,4 +1,4 @@
-#include "Sil/vcu_sil.h"
+#include "sil/vcu_sil.h"
 
 #include <cmath>
 #include <cstddef>
@@ -9,12 +9,12 @@
 #include <string_view>
 #include <utility>
 
-#include "Sil/rig.hpp"
-#include "Sil/vcu_sil_handle.hpp"
 #include "app/vcu_app.hpp"
 #include "lhre/build_info.hpp"
 #include "lhre_can_types.hpp"
 #include "safety/state_machine.hpp"
+#include "sil/rig.hpp"
+#include "sil/vcu_sil_handle.hpp"
 #include "test/bench.hpp"
 
 namespace {

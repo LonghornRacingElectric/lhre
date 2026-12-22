@@ -1,6 +1,6 @@
 """ctypes binding for libvcu_sil.so, the VCU firmware behind a C ABI.
 
-config, inputs, outputs and frame mirror boards/VCU/Sil/vcu_sil.h by hand,
+config, inputs, outputs and frame mirror boards/VCU/sil/vcu_sil.h by hand,
 and loading the library checks them field by field against its own layout
 table, so a header change that is not repeated here fails at load time, not
 as wrong numbers. The wide snapshot struct is built from that table.

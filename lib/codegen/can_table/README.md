@@ -5,7 +5,7 @@
 the bit layout, scale, offset, unit, and enum or bitfield names. A Python
 decoder reads it and needs no generated code. The first user is the VCU
 software-in-the-loop (SIL) run log:
-[candecode.py](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/host/vcusil/candecode.py)
+[candecode.py](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/host/vcusil/candecode.py)
 decodes the frames that the firmware sends, so the run log and the firmware
 always agree on the spec.
 

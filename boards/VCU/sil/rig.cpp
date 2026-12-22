@@ -1,9 +1,8 @@
-#include "Sil/rig.hpp"
+#include "sil/rig.hpp"
 
 #include <cstring>
 #include <vector>
 
-#include "Sil/sensors.hpp"
 #include "app/vcu_app.hpp"
 #include "io/analog.hpp"
 #include "lhre_can_dui.hpp"
@@ -13,6 +12,7 @@
 #include "lhre_can_usm.hpp"
 #include "lhre_can_vcu.hpp"
 #include "longhorn/period.hpp"
+#include "sil/sensors.hpp"
 #include "test/bench.hpp"
 
 namespace vcu::sil {

@@ -42,12 +42,12 @@ It refuses an FMU without a matching `provenance.json` beside it unless given
 Docker is the only prerequisite:
 
 ```bash
-boards/VCU/Sil/run.sh --fmu path/to/OrionTorqueFMI.fmu
+boards/VCU/sil/run.sh --fmu path/to/OrionTorqueFMI.fmu
 ```
 
 That builds `//boards/VCU:libvcu_sil.so` and the CAN decode table from your
-checkout in the SIL dev container ([Dockerfile](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/Dockerfile)),
-runs the `launch` scenario and writes `boards/VCU/Sil/out/<scenario>-<time>/`:
+checkout in the SIL dev container ([Dockerfile](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/Dockerfile)),
+runs the `launch` scenario and writes `boards/VCU/sil/out/<scenario>-<time>/`:
 
 | File          | What                                                              |
 | ------------- | ----------------------------------------------------------------- |
@@ -103,7 +103,7 @@ the model's DC power at 40.0 kW, and top speed falls from about 32.5 to
 26.9 m/s.
 
 ```bash
-boards/VCU/Sil/run.sh --test --fmu path/to/OrionTorqueFMI.fmu
+boards/VCU/sil/run.sh --test --fmu path/to/OrionTorqueFMI.fmu
 ```
 
 runs the C++ tests below and the host's pytest suite. Without `--fmu` the
@@ -115,13 +115,13 @@ tests that need the car model skip.
 | ------------------- | ------------------------------------------------------------- |
 | `:vcu_sil_rig`      | `vcu::sil::Rig`: the app on `test/bench.hpp`'s fakes, fed physical values. Host only. |
 | `:vcu_sil_rig_test` | The rig against the real app: startup into DRIVE, sensor round trips, frame rates, torque decoding, bounded buffers, determinism, a toy car. CI runs it on Linux, on Windows and under UBSan and ASan. |
-| `:vcu_sil_api`      | The C header, [vcu_sil.h](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/vcu_sil.h). Linux only. |
+| `:vcu_sil_api`      | The C header, [vcu_sil.h](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/vcu_sil.h). Linux only. |
 | `:libvcu_sil.so`    | The rig behind that C ABI. Exports only `vcu_sil_*`; libc++ is linked in, so it needs only glibc. Linked with `-z defs` so it can't leave a symbol unresolved, except under `--config=asan`: ASan code calls a runtime that only the executable links. Linux only. |
 | `:vcu_sil_test`     | The ABI as a host sees it, linked against the `.so`: validation, layout table, snapshot, frame capture, symbol hiding. CI also runs it under UBSan and ASan, where it supplies the ASan runtime the `.so` calls. Linux only. |
 | `:vcu_sil_handle_test` | `vcu_sil.cpp` linked into a test with the app, for what no call through the ABI reaches. A handle that an internal error broke returns `VCU_SIL_ERR_INTERNAL` from every call except `vcu_sil_read_console()`. Linux only. |
 
-They are declared in `boards/VCU/BUILD.bazel`, not in a `Sil/` package,
-because `:vcu_app` is private to `//boards/VCU`. Nothing under `Sil/` is in
+They are declared in `boards/VCU/BUILD.bazel`, not in a `sil/` package,
+because `:vcu_app` is private to `//boards/VCU`. Nothing under `sil/` is in
 the firmware: the `firmware_project` macro only globs `App/`, `Board/`,
 `Core/` and `USB_Device/`.
 
@@ -159,10 +159,10 @@ checkout's `git status`, so an earlier run's files there show up as changes.
 To look at a run:
 
 ```bash
-boards/VCU/Sil/run.sh --view boards/VCU/Sil/out/<run>
+boards/VCU/sil/run.sh --view boards/VCU/sil/out/<run>
 ```
 
-serves it with [`foxglove/vcu_sil.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/Sil/foxglove/vcu_sil.json)
+serves it with [`foxglove/vcu_sil.json`](https://github.com/LonghornRacingElectric/lhre/blob/main/boards/VCU/sil/foxglove/vcu_sil.json)
 in Lichtblick (an open-source Foxglove fork, pinned by digest) on
 `127.0.0.1:18080` (`--port` picks another). In the Foxglove app, open `run.mcap` as a local file and
 import that layout (Layouts, Import from file). The layout puts model truth
