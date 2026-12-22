@@ -37,9 +37,37 @@ repo layout, build system, a new abstraction layer or enforcement rule, a
 convention everyone must follow. Don't write one for local implementation
 choices — those belong in the adjacent README or a comment.
 
+These are ADRs, because they bind every area or every contributor:
+
+- [ADR-002](002-bazel.md): Bazel with hermetic toolchains, not CMake.
+- [ADR-003](003-lhal.md): app code depends on LHAL interfaces, never ST HAL.
+- [ADR-018](018-windows-shell-free.md): Windows builds are shell-free.
+- [ADR-037](037-merge-queue.md): PRs merge through the merge queue.
+
+These are not ADRs, because they change one folder and its README holds
+the reason:
+
+- The Jetson pins its clocks only for the length of a run, not until
+  reboot ([lhr_jetson](../../autonomy/ros2/src/lhr_jetson/README.md#why)).
+- The replay viewer builder lives under `apps/telemetry/analysis/`
+  ([replay_viewer](../../apps/telemetry/analysis/replay_viewer/README.md)).
+- The Claude Code Stop hook lets the third failing stop through
+  ([tools/check](../../tools/check/README.md)).
+
+The next number is the next free one on `main` and in open PRs. An open PR
+can hold a number that `main` does not show yet:
+
+```bash
+for n in $(gh pr list --state open --limit 500 --json number --jq '.[].number'); do
+  gh api --paginate "repos/{owner}/{repo}/pulls/$n/files" \
+    --jq ".[].filename | select(test(\"^docs/architecture/[0-9]{3}-\")) | \"$n \" + ."
+done
+```
+
 ## Format
 
-Create `docs/architecture/NNN-short-slug.md` with the next free number.
+Create `docs/architecture/NNN-short-slug.md` with the next free number,
+checked against open PRs as above.
 Do not edit `mkdocs.yml` or the index. The docs build adds the ADR to the
 site nav and to the index table
 ([tools/docs](../../tools/docs/README.md)). Follow this skeleton:
