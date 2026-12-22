@@ -56,6 +56,7 @@ nav:
       - Autonomy CI Image: tools/ci/autonomy_image/README.md
       - Docs Check: tools/docs_check/README.md
       - Docs Nav Hook: tools/docs/README.md
+      - Host Integration (SIL): tools/sil/README.md
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
