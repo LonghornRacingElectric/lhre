@@ -28,6 +28,7 @@ class Rule:
     anchor: bool = False
     patterns: dict = field(default_factory=dict)
     decimate: bool = True
+    halves: bool = False
 
     def matches(self, obj):
         return all(any(rx.search(v) for v in object_fields(obj, key)) for key, rx in self.patterns.items())
@@ -109,10 +110,13 @@ def compile_rule(raw, groups, aliases, index):
             patterns[key] = re.compile(rx)
         except re.error as e:
             raise RulesError(f"rule {rid}: bad regex for '{key}': {e}") from e
-    if raw.get("decimate", True) not in (True, False):
-        raise RulesError(f"rule {rid}: decimate must be true or false")
+    for key, default in (("decimate", True), ("halves", False)):
+        if raw.get(key, default) not in (True, False):
+            raise RulesError(f"rule {rid}: {key} must be true or false")
+    if raw.get("halves") and "{corner}" not in raw["group"]:
+        raise RulesError(f"rule {rid}: halves needs a group with {{corner}}")
     rule = Rule(rid, raw["group"], raw["reason"], float(raw.get("detail", 1.0)), bool(raw.get("anchor")), patterns,
-                raw.get("decimate", True))
+                raw.get("decimate", True), raw.get("halves", False))
     if rule.detail <= 0:
         raise RulesError(f"rule {rid}: detail must be above 0")
     if rule.group not in (DROP, ATTACHED):
@@ -489,6 +493,10 @@ def plan(inventory, rules, wheel_centres, budget):
                               "detail": r.detail, "by_geometry": corner is not None,
                               "materials": o.get("materials", []), "targets": [t for t, _ in slots],
                               "why": [w for _, w in slots]}
+        if r.halves:
+            # extract.py build cuts the part at y = 0 if it crosses the centre line. Each half goes to this group.
+            objects[o["name"]]["halves"] = {side: rules.group_for(r.group, corner[0] + side[0])
+                                            for side in ("left", "right")}
         if r is rules.unmatched:
             unmatched.append([o["name"], o["tris"]])
     targets = rules.materials["targets"]
@@ -528,6 +536,21 @@ def plan(inventory, rules, wheel_centres, budget):
         "cad": rules.cad,
         "floating": [{"id": fid, "match": rx.pattern, "reason": why} for fid, rx, why in rules.floating],
     }
+
+
+def sides(plan_data):
+    # The groups that must stay on one side of the centre line: "left" (y >= 0) or "right" (y <= 0).
+    out = {}
+    for o in plan_data["objects"].values():
+        for side, group in o.get("halves", {}).items():
+            if out.setdefault(group, side) != side:
+                raise RulesError(f"group {group} is the {out[group]} half of one part and the {side} half of another")
+    return dict(sorted(out.items()))
+
+
+def plan_groups(plan_data):
+    # A part that extract.py cuts at y = 0 puts a half in each group, also where no other part is in that group.
+    return {o["group"] for o in plan_data["objects"].values()} | set(sides(plan_data))
 
 
 def group_table(plan_data):

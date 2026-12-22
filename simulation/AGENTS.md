@@ -8,8 +8,8 @@ a Bazel package tree
 ## Before you start
 
 1. Read [README.md](README.md) for the targets and the container.
-2. Find the skill for your task in [docs/skills/](docs/README.md#skills).
-   Read all of it before you do the task.
+2. Use the skill for your task. Agents load these skills by their
+   descriptions. The table lists them.
 
 | Task | Skill |
 | ---- | ----- |
@@ -20,8 +20,7 @@ a Bazel package tree
 | Use, patch or question BobSim from lhre code | [bobsim-boundary](docs/skills/bobsim-boundary/SKILL.md) |
 | Plan and run study work as a team of subagents | [orchestrate-subagents](../docs/skills/orchestrate-subagents/SKILL.md) |
 
-Load every skill that matches your task before you start. An agent that you
-start does the same, and its brief says which skills to load. The skills in
+When you start an agent, name its skills in its brief. The skills in
 this repo are enough for every task here. Skills from outside the repo can add
 context, but a study must not depend on them. If a study uses a rule from
 outside the repo, write the rule and its reason in the study `README.md`.
@@ -30,7 +29,11 @@ outside the repo, write the rule and its reason in the study `README.md`.
 
 - Run every command through `make` from `simulation/`. Every target runs in
   Docker. Do not run BobSim with a host Python.
-- `make test` must pass before you finish.
+- `make test` must pass before you finish. From the repo root,
+  `tools/check/check.sh simulation` lints `simulation/` and runs
+  `make test` when Docker runs and `bobsim/` is checked out
+  ([tools/check](../tools/check/README.md)). If you also changed files
+  outside `simulation/`, run `tools/check/check.sh` with no PATH too.
 - If Docker is not running, start it or tell the user. Do not say a change
   works if you did not run it.
 - On Windows, run `make` from Git Bash. Do not pass absolute container paths
@@ -77,11 +80,7 @@ outside the repo, write the rule and its reason in the study `README.md`.
 ## Writing
 
 Write docs, comments and study results in Simplified Technical English.
-Load the [simple-technical-english](../docs/skills/simple-technical-english/SKILL.md)
-skill first. The main rules:
-
-- Use short sentences in active voice. Use one idea per sentence.
-- Use a verb, not a noun form of the action.
-- Use one name for one thing.
-- Keep real uncertainty. "May" stays "may".
-- Give numbers with units. Say which vehicle and BobSim SHA gave them.
+The root [AGENTS.md](../AGENTS.md#writing) and the
+[simple-technical-english](../docs/skills/simple-technical-english/SKILL.md)
+skill have the rules. Here, also say which vehicle and BobSim SHA gave
+each number.

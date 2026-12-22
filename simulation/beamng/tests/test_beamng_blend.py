@@ -139,6 +139,9 @@ def test_chain_matches_parent_names_but_name_does_not(tmp_path):
     (lambda d: d["aliases"].clear(), "group 'tie_rod_rl'"),
     (lambda d: d["frame"]["hints"].append({"id": "h", "match": {"name": "a"}, "expect": "down", "reason": "r"}),
      "expect must be"),
+    (lambda d: d["rules"][2].update(halves="yes"), "halves must be true or false"),
+    (lambda d: d["rules"].append({"id": "x", "match": {"name": "a"}, "group": "body", "halves": True,
+                                  "reason": "r"}), "halves needs a group with {corner}"),
 ])
 def test_rule_file_errors_name_the_problem(tmp_path, change, message):
     data = rules_data()
@@ -265,6 +268,25 @@ def test_plan_assigns_corners_drops_and_reports(tmp_path):
         3 * table["body"]["planned"] / table["body"]["before"], rel=0.01)
 
 
+def test_plan_gives_each_side_of_a_halves_rule_its_own_group(tmp_path):
+    data = rules_data()
+    data["rules"][2]["halves"] = True
+    plan = R.plan(inventory(lambda p: np.asarray(p, dtype=float)), load(tmp_path, data), TARGETS, budget=2000)
+    assert plan["objects"]["upright-2 - Part"]["halves"] == {"left": "upright_fl", "right": "upright_fr"}
+    assert plan["objects"]["upright-1 - Part"]["halves"] == {"left": "upright_rl", "right": "upright_rr"}
+    assert "halves" not in plan["objects"]["tie-1 - Part"]
+    assert R.sides(plan) == {"upright_fl": "left", "upright_fr": "right", "upright_rl": "left", "upright_rr": "right"}
+    plan["objects"]["x"] = {"halves": {"left": "upright_fr", "right": "upright_fl"}}
+    with pytest.raises(R.RulesError, match="upright_fr is the right half of one part and the left half of another"):
+        R.sides(plan)
+
+
+def test_committed_rules_cut_only_the_front_wing_at_the_centre_line():
+    rules = R.load_rules(RULES, committed_templates())
+    assert [r.id for r in rules.rules if r.halves] == ["front_wing"]
+    assert {rules.group_for("front_wing_{corner}", c) for c in ("fl", "fr")} == {"front_wing_left", "front_wing_right"}
+
+
 def test_plan_fails_when_a_hint_matches_nothing(tmp_path):
     inv = inventory(scene_to_ours(np.eye(3), np.zeros(3)))
     inv["objects"] = [o for o in inv["objects"] if o["name"] != "nose"]
@@ -280,11 +302,11 @@ def test_write_spec_keeps_template_entries_for_present_groups(tmp_path):
     assert spec["meshes"][1]["groups"] == ["lhr_orion_wheel_fl"]
 
 
-def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
+def _plan_command(tmp_path, data):
     inv_path = tmp_path / "inventory.json"
     inv_path.write_text(json.dumps(inventory(scene_to_ours(np.eye(3), np.array([0, -0.7, 0])))), encoding="utf-8")
     rules_path = tmp_path / "rules.json"
-    rules_path.write_text(json.dumps(rules_data()), encoding="utf-8")
+    rules_path.write_text(json.dumps(data), encoding="utf-8")
     template_path = tmp_path / "meshes.json"
     template_path.write_text(json.dumps(TEMPLATE_DATA), encoding="utf-8")
     vehicle_path = tmp_path / "vehicle.yml"
@@ -293,8 +315,12 @@ def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
     out = tmp_path / "out"
     main(["plan", "--inventory", str(inv_path), "--out", str(out), "--rules", str(rules_path),
           "--template", str(template_path), "--vehicle", str(vehicle_path), "--budget", "3000"])
-    plan = json.loads((out / "plan.json").read_text(encoding="utf-8"))
-    spec = json.loads((out / "meshes.json").read_text(encoding="utf-8"))
+    return (json.loads((out / name).read_text(encoding="utf-8")) for name in ("plan.json", "meshes.json"))
+
+
+def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
+    out = tmp_path / "out"
+    plan, spec = _plan_command(tmp_path, rules_data())
     assert plan["meshes"]["wheel_fl"] == "lhr_orion_wheel_fl"
     assert spec["source_dir"] == str((out / "parts").resolve())
     cockpit = json.loads((out / "cockpit_meshes.json").read_text(encoding="utf-8"))
@@ -306,6 +332,17 @@ def test_plan_command_writes_plan_and_spec(tmp_path, capsys):
     assert "wheel centre residual rms 0.0 mm" in text
     missing = next(line for line in text.splitlines() if line.startswith("template groups with no parts"))
     assert "'driver'" in missing and "'wheel_fl'" not in missing
+
+
+def test_plan_command_writes_a_spec_for_each_half_of_a_part_that_is_cut(tmp_path):
+    data = rules_data()
+    data["rules"][2]["halves"] = True
+    plan, spec = _plan_command(tmp_path, data)
+    # No part stands at the front left or the rear right. The cut halves of the other uprights go there.
+    assert {o["group"] for o in plan["objects"].values()} >= {"upright_fr", "upright_rl"}
+    assert not {"upright_fl", "upright_rr"} & {o["group"] for o in plan["objects"].values()}
+    assert {"upright_fl", "upright_fr", "upright_rl", "upright_rr"} <= set(plan["meshes"])
+    assert {"upright_fl.glb", "upright_rr.glb"} <= {m["source"] for m in spec["meshes"]}
 
 
 def test_blender_command_opens_a_blend_file():
@@ -528,6 +565,29 @@ def test_check_parts_fails_on_a_culled_part_with_a_hole(tmp_path, capsys):
         cli.check_parts(tmp_path)
 
 
+@pytest.mark.parametrize("group, y, ok", [
+    ("front_wing_left", 0.0, True), ("front_wing_left", -0.004, True), ("front_wing_left", -0.05, False),
+    ("front_wing_right", 0.0, True), ("front_wing_right", 0.004, True), ("front_wing_right", 0.05, False),
+])
+def test_check_halves_fails_on_a_wing_half_that_reaches_past_the_centre_line(tmp_path, capsys, group, y, ok):
+    from beamng.mesh import cad
+    from beamng.mesh.blend import __main__ as cli
+    plan = {"objects": {"main plane": {"group": "front_wing_left",
+                                       "halves": {"left": "front_wing_left", "right": "front_wing_right"}}}}
+    for g in ("front_wing_left", "front_wing_right"):
+        corners = CUBE * [0.5, 0.6, 0.1] * [1.0, 1.0 if g.endswith("left") else -1.0, 1.0]
+        if g == group:
+            corners[:, 1] = np.where(corners[:, 1] == 0.0, y, corners[:, 1])
+        cad.write_glb(tmp_path / f"{g}.glb", {"m": [cad.Body("plane", corners, CUBE_OUT)]},
+                      {"m": {"color": [0.1, 0.1, 0.1]}})
+    if ok:
+        cli.check_halves(plan, tmp_path)
+        assert f"{group:24}" in capsys.readouterr().out
+    else:
+        with pytest.raises(SystemExit, match=f"{group} reaches 50.0 mm past the centre line"):
+            cli.check_halves(plan, tmp_path)
+
+
 @pytest.mark.parametrize("y, flip, away", [(0.3, False, False), (0.3, True, True), (-0.3, False, True),
                                             (-0.3, True, False)])
 def test_faces_away_from_axis_tells_which_side_of_a_panel_is_out(y, flip, away):
@@ -740,7 +800,7 @@ def test_check_floating_allows_a_group_only_with_a_matching_ancestor(capsys):
     ("DL - 91166A250 - McMaster (M6 Washer)-1 3 - Part", ["26-PTN-1400-R2 (Fuse Box)-1"], "fasteners"),
     ("Body - Part 1157", ["Body 1157", "91290A115 Screw", "26-PTN-1100-R1 (Case Assembly)-1"], "fasteners"),
     ("26-AER-2300-01-R1 (Mount Rib)-1 - Part", ["26-AER-2300-01-R1 (Mount Rib)-1",
-                                                "_26-AER-2306-R1 (Mounting Rod Assembly)-1"], "aero"),
+                                                "_26-AER-2306-R1 (Mounting Rod Assembly)-1"], "front_wing"),
     ("90117A115_Alloy Steel Wire-Lockable Socket Head Screw-1", ["SENSOR", "_26-DYN-2100-R1 (Pedal Box Assembly)-1"],
      "visible_fasteners"),
 ])

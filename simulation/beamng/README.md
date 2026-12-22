@@ -38,6 +38,7 @@ The rest of lhre is MIT
 | Path | What it does |
 | ---- | ------------ |
 | `generator/` | `vehicle.yml` to the JBeam, the vehicle files and the Lua, in a mod folder. `generator/data/orion_vcu.json` has the competition motor limits and pedal path. `generator/data/orion_shell.json` has the bodywork boxes |
+| `generator/crash.py` | The crash behaviour: the beams that yield or break, the parts that come off together and the impact attenuator. `generator/data/orion_crash.json` has the beam loads of normal driving that set its limits. See [Crash behaviour](#crash-behaviour) |
 | `generator/cockpit.py` | The cockpit part: steering wheel prop, dash screen, lights and the RTD sequence. `generator/cockpit_logic.py` is its firmware reference model |
 | `generator/driver.py` | The driver slot: the driver model with arms on the wheel and a head that leans, or the mannequin. `generator/driver_pose.py` is the reference model of its arms and head. See [Driver](#driver) |
 | `generator/sound.py` | The drivetrain sound part, from the 12/08 GoPro clip. See [Drivetrain sound](#drivetrain-sound) |
@@ -47,9 +48,9 @@ The rest of lhre is MIT
 | `mesh/livery.py`, `mesh/livery_art.py` | The livery UV set, the skin files and the skin textures. See [Livery skins](#livery-skins) |
 | `livery/` | The livery panel map `panels.json`, the frame powder coat source `frame_colour.json` and the competition artwork `orion_comp/`, which has its own licence |
 | `mesh/frame_graph.py` | The tube graph of the Orion frame, from the SVN car's GLB, in `generator/data/orion_frame.json` |
-| `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, wheel runout, tire rig, cockpit |
+| `lua/` | Vehicle Lua that the generator copies into the mod: aero, VCU pedal path, maneuvers, crash log and crash controller, wheel runout, tire rig, cockpit. `lua/ge/` has the game engine extensions, the crash targets among them |
 | `dash/` | Installs the BEVO dash app in the mod and feeds it from the game |
-| `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs |
+| `drive/` | Scripted maneuvers through BeamNG.drive's MCP server or through BeamNGpy and BeamNG.tech. Each run writes a CSV. `drive/abuse.py` judges the abuse runs and `drive/crash.py` the crash runs |
 | `replay/` | Replays a drive day's measured inputs open loop and compares the yaw, sideslip and rear wheelspin with the car. See [Replay a drive day](#replay-a-drive-day) |
 | `compare/` | The same metrics from BeamNG runs and BobSim standard evaluation runs |
 | `course/` | Places a cone course from `lhr_gazebo/worlds` in a level and puts Orion at its start. See [Cone courses](#cone-courses) |
@@ -550,16 +551,17 @@ the loader needs no install and no ROS. The loader also checks the
 - **Collision triangles.** The frame triangles have zero `dragCoef`,
   `liftCoef` and `skinDragCoef`. The game gives each triangle drag and
   lift unless they are zero, and the aero map already gives all of it.
-- **Bodywork shell.** Six boxes stand in for the nose, the front wing, the
-  two sidepods, the undertray and the rear wing, so that cones and other
-  cars hit the bodywork and not only the frame.
+- **Bodywork shell.** Seven boxes stand in for the nose, the two halves
+  of the front wing, the two sidepods, the undertray and the rear wing, so
+  that cones and other cars hit the bodywork and not only the frame.
     - `generator/data/orion_shell.json` gives each box from the 1st to the
       99th percentile of the body mesh vertices in its region. The mesh is
       `body.glb` of the A+ Blender scene build, which stays outside the
       repo.
-    - Each box corner is a 5 g node. Its 7 box beams and 3 mounts to the
-      nearest carrier nodes sum to m times (2400 rad/s)^2, well below
-      the stability cap. The shell is soft: a cone pushes it in by a few
+    - Each box corner is a 5 g node, or 10 g on the four panel boxes (see
+      [Bodywork panels](#bodywork-panels)). Its 7 box beams and 3 mounts
+      to the nearest carrier nodes sum to m times (2400 rad/s)^2, well
+      below the stability cap. The shell is soft: a cone pushes it in by a few
       cm.
     - The payload box gives the shell's mass, so total mass, CG and sprung
       inertia stay exact. The shell's 0.24 kg sits up to 1.9 m from the
@@ -627,6 +629,264 @@ follows the nodes to infinity, and you see the map from below.
   wheelspin. A test checks the sum of the tire beam rates at the tread and
   hub nodes. The hub nodes use 99% of their budget, the tread nodes 63%.
 
+## Crash behaviour
+
+The `core` chassis can deform and break in a crash. The `frame` variant
+cannot, and its beams keep no yield or break force.
+
+Before this change, no beam could yield or break. In the
+[crash runs](#crash-runs) on the model of commit `d517919f`, the car
+bounced back from a rigid wall at 55% to 82% of its speed. Two runs
+diverged, and the game reset the car:
+
+- In the 45 deg wall run, the front-left lower ball joint went 9 cm into
+  the wall. The unbreakable links from the 260 kg core pushed it in at
+  10.6 m/s. Then the contact moved the corner's nodes 4 cm to 13 cm in
+  one 0.5 ms step. The beams at the ball joint carried 2.5 MN to 3.5 MN,
+  and the node speeds rose from 66 m/s to 7000 m/s.
+- On the ramp, the front-left corner diverged in the same way when its
+  tire hit the ramp.
+
+The game's contact with a static wall lets light nodes go into it. The
+0.1 kg frame nodes went 37 mm into the wall at 10 m/s and 187 mm at
+30 m/s. So a corner must break off before it goes deep into an obstacle,
+and the frame must crush instead of giving the energy back.
+
+### Deform and break rules
+
+Every limit stays at least 2 times above the peak force of its beam kind
+in normal driving. `generator/data/orion_crash.json` has these peaks. They
+come from the crash logs of the 22 [abuse runs](#abuse-runs). The beam
+peaks are from the model before this change. The peaks of the panel
+boxes come from a model with the panel limits out of reach. The torsion
+bar peaks are from the model after the change, because the log had no
+torsion bars before. A test checks the margin. Of the kingpin bars, only
+the rear bars to the outer axle node have a spring. So only they carry a
+torque that can break them.
+
+| Part | Beams | Limit | Peak in normal driving |
+| --- | --- | --- | --- |
+| Frame | Tubes, joint beams and the frame nodes' mounts on the core | Yield (`beamDeform`) at 6 kN | 0.16 kN |
+| Front corner | Wishbone legs and pivot links | Break (`beamStrength`) at 32 kN | 15.4 kN |
+| Rear corner | Wishbone legs, pivot links and the toe link | Break at 20 kN | 4.41 kN |
+| Bodywork panels: front wing halves, nose, rear wing | Each box's mounts on the carrier nodes, and the beams of the box | Mounts break at 400 N. Box beams yield at 160 N | 200 N and 80 N |
+| Collision shell: sidepods, undertray | Each box's mounts on the carrier nodes | Break at 500 N | 70 N |
+| Impact attenuator | Crush beams to the front core nodes | Yield at 45 kN in all, along the car | Not loaded |
+| Anti-roll bars | Torsion bar | Break at 0.5 rad of twist, at every front bar scale of the tuning menu | 0.15 rad |
+| Kingpin bars | Torsion bars about each kingpin | Break at 2000 N m | 180 N m |
+
+- **Corners come off whole.** Each corner has a break group. When one
+  link breaks, the game breaks every beam of the group: the links, the
+  spring, the damper, the bump stop, the tie rod and the steer stops. So
+  the upright and the wheel come off together. Each wheel names its
+  corner's spring beam as its axle beam. When it breaks, the game frees
+  the wheel from the motor and the brakes.
+- **Torsion bars go with their corner.** The game breaks the beams of a
+  group but not its torsion bars. In a side hit, a kingpin bar between the
+  chassis and a corner that broke off diverged, and the game reset the
+  car. The controller `lua/vehicle/controller/lhr_orion/crash.lua` sets
+  the spring and the damping of a corner's kingpin bars to zero when its
+  group breaks. An anti-roll bar goes with either corner of its axle.
+- **Bodywork boxes come off whole.** Each box has its own break group.
+  The front wing is two boxes, one on each side of the centre line, so a
+  hit on one side breaks that half off. See
+  [Bodywork panels](#bodywork-panels).
+- **Leading shell corners touch.** The front corners of the nose, the
+  outer top front corner of each front wing half and the top corners of
+  the rear wing take part in collisions. Before, no shell corner did.
+  The other shell corners, and all corners lower than 0.15 m, stay out
+  of collisions.
+- **The rest holds.** The core, the payload box, the uprights, the hub
+  and the tire beams get no new yield or break force.
+
+### Bodywork panels
+
+The meshes of the front wing halves, the nose and the rear wing ride on
+the nodes of their bodywork boxes, not on the chassis. So in a hard hit
+the part bends with its box and flies off when the box breaks off.
+
+- **The mesh split.** In the Blender build, `mesh/blend/part_rules.json`
+  puts the front wing (`26-AER-23xx`) in `front_wing_left` or
+  `front_wing_right` by the nearest wheel, the rear wing and its swan
+  necks (`26-AER-22xx`, `26-AER-1100`) in `rear_wing`, and the nosecone
+  (`26-AER-21xx`) in `nosecone`. Before, all of them were in `body`.
+  `mesh/meshes.json` maps each group to the node group
+  `lhr_orion_panel_<box>` of its box. The entries are optional, so a
+  mesh build from the `lhr_vehicle` parts, which do not have these GLBs,
+  still works. The livery UV1 does not change, because each livery panel
+  is made of whole surfaces of one part.
+- **The cut at the centre line.** The main plane of the front wing
+  (`26-AER-2303-02`) and its two spars (`26-AER-2303-03`) are each one
+  part from one endplate to the other. The nearest wheel put all three in
+  `front_wing_left`. So the full main plane broke off with the left half,
+  and the right half stayed with its flaps and no main plane. The rule
+  `front_wing` now has `"halves": true`. The build cuts each of its parts
+  that crosses the centre line, and each half goes to the group of its
+  own side. The panel `fw_main` projects its artwork on a plane, so the
+  cut does not move the livery.
+- **The seam.** In the game, the halves do not sit exactly where the
+  mesh puts them. In a crash run log, the nodes of the two wing boxes
+  were up to 0.6 mm away from a mirror image of each other. A seam where
+  the halves only meet then opens a little, and the gap shows the inside
+  of the wing. So each half has a tongue that reaches 4 mm past the
+  centre line, under the skin of the other half. A gap in the seam shows
+  the tongue, which looks like the skin. Toward its end, the tongue
+  shrinks toward the mid line and the mid chord of the section, to 0.8 mm
+  under the skin, or 40 % of the half thickness where the section is
+  thin. So its end does not show when the halves sit at different
+  heights. A shrink, not a move along the normals, keeps the skins in
+  order at the thin trailing edge. The seam edges are sharp, so the
+  tongue does not change the shading of the skin next to the seam. The
+  cut comes after decimation, so both halves have the same vertices on
+  the centre line.
+- **The broken end.** A cap closes each loop at the end of the tongue,
+  so the half has no open edge. The cap of the outer skin covers the
+  whole section, so a broken end shows plain carbon.
+- Earlier seams failed the stills. Two halves that only met showed a
+  dashed line along the centre line of the parked car. So did a cap
+  flush with the skin, and a cap behind a band under the skin of its own
+  half. A tongue without sharp seam edges showed a step in the shading
+  along the centre line. A cap of only the skin wall left the broken end
+  open, and the artwork showed on the inside of the lower skin.
+- A close-up still of the parked car from 1 m still shows a faint dark
+  line one pixel wide along the seam, under the nose. A still from
+  2.4 m does not show it.
+- **The nosecone** is the body skin from the nose back to the main hoop.
+  Its flexbody takes the nose box and the chassis nodes. So its front
+  moves with the nose box, its back stays on the chassis, and the skin
+  between them stretches and tears when the nose box breaks off.
+- **Heavier panel nodes.** The panel boxes have 10 g corners, the other
+  boxes 5 g. A box that breaks off takes the energy of its soft mounts,
+  so it flies off at about 3.2 F / (m x 2400 rad/s) for a break force F
+  and a corner mass m. At 5 g and 500 N, that is about 130 m/s. At 10 g
+  and 400 N, about 50 m/s. A lower force does not work: the cone run
+  puts 200 N on a front wing mount. The panel nodes take their mass from
+  the payload box, which then has less inertia to give, so the core's
+  torsional stiffness falls. To keep it above 184 kN m/rad, the IA nodes
+  went from 0.15 kg to 0.08 kg.
+- **A cone strike can damage the panels.** See
+  [Cone strikes](#cone-strikes).
+- **The aero stays.** The aero map pushes on the chassis nodes, so a car
+  that has lost its wings keeps their downforce. This is a known gap.
+- The `frame` variant has no bodywork boxes. Its panel meshes ride on
+  the chassis.
+
+### Cone strikes
+
+A cone strike can bend or tear off a front wing half or the nose. This is
+harsher than a real FSAE car, whose front wing usually survives a cone
+strike with a scuff or a bent flap. One reason is the cone: the game's
+cone has 3 times the FSG mass on purpose, so that it does not make the
+car unstable (see [Knocked cones](#knocked-cones)). Gray accepted this on
+2026-12-20, rather than remove the wing's collision or raise the limits.
+Higher limits did not work: with a yield at 400 N before a break at
+800 N or 1200 N, the walls only crushed the panels in place. The wing and
+the nose keep their collision faces and corners.
+
+Straight strikes on BeamNG.tech 0.40.6 on hil, 2026-12-20, at 10, 15 and
+20 m/s:
+
+| Strike | What came off |
+| --- | --- |
+| Small or large cone at the middle of a wing half or at its endplate, 12 runs | Nothing. A large cone at the endplate at 20 m/s went into the rear left wheel and broke that corner off |
+| Small cone on the centre line | The left wing half at 15 m/s. At 20 m/s the left half bent 12 mm. Nothing at 10 m/s |
+| Large cone on the centre line | The nose at each speed |
+
+The crash suite has three cone runs (see [Crash runs](#crash-runs)). The
+results are in [Crash results](#crash-results).
+
+### Crash results
+
+The table compares the [crash runs](#crash-runs) before and after this
+change, in BeamNG.tech 0.40.6 on hil, on `smallgrid`, with the `base`
+config. "Off" lists the parts that came off: a node of the part moved
+more than 0.3 m against the chassis. The g values come from the
+chassis velocity, so they are the car's deceleration, not a driver's.
+
+| Run | Before: resets | Before: peak / mean (g), rebound | After: resets | After: peak / mean (g), rebound | After: off |
+| --- | ---: | --- | ---: | --- | --- |
+| `crash-ia-7mps` | 0 | 55 / 39, 0.82 | 0 | 20 / 17, 0.32 | Nose |
+| `crash-wall-10mps` | 0 | 78 / 54, 0.73 | 0 | 46 / 25, 0.33 | Nose, left front wing half |
+| `crash-wall-20mps` | 0 | 147 / 101, 0.60 | 0 | 101 / 61, 0.29 | Nose, both front wing halves, rear wing, two rear corners |
+| `crash-wall-30mps` | 0 | 206 / 125, 0.72 | 0 | 119 / 84, 0.29 | Nose, both front wing halves, two rear corners |
+| `crash-wall45-20mps` | 1 | Diverged | 0 | 134 / 6, 0.00 | Nose, left front wing half, two left corners |
+| `crash-offset-left-15mps` | - | Not run | 0 | 14 / 2 | Left front wing half, two left corners |
+| `crash-parked-20mps` | 0 | 42 / 21 | 0 | 36 / 15 | Nose, right front wing half |
+| `crash-side-15mps` | 0 | 33 / 15 | 0 | 30 / 12 | Left sidepod, undertray, three corners |
+| `crash-ramp-20mps` | 1 of 2 | Diverged once | 0 | No hit | Left front wing half, rear wing, two left corners |
+| `crash-cone-small-15mps` | - | Not run | 0 | 2 / 0 | Left front wing half |
+| `crash-cone-large-20mps` | - | Not run | 0 | 4 / 1 | Nose |
+| `crash-cones-20mps` | - | Not run | 0 | 7 / 6 | Nose, undertray, rear left corner. The car hit the first 2 cones |
+| `crash-steer-*` (5 runs) | 0 | No hit | 0 | No hit | None |
+
+- The "after" model never diverged in 17 runs, and no node passed
+  1000 m/s against the chassis. Light nodes still reach high speeds for a
+  short time: a front frame node reached 522 m/s in the parked car run
+  and a side frame node 329 m/s in the side hit. The bodywork panels
+  that broke off moved at most 62 m/s against the chassis.
+- In the offset run, only the left half of the front wing breaks off.
+  The right half and the nose stay on.
+- The same run on the same model gives the same CSV in the game's stepped
+  mode. A run on the ramp diverged on the old model once in two runs. So
+  a single clean run on a model does not prove that it cannot diverge.
+- The mean deceleration of the 45 deg wall run is low because the car
+  slides along the wall. The car turns round but does not move back from
+  the wall, so it has no rebound.
+- The car flies after the 20 and 30 m/s wall hits. The rebound is its
+  backward speed in the 1 s after the contact, so it includes that
+  flight. At 30 m/s the car moved back at 8.4 m/s 0.5 s after the
+  contact, in the air.
+- The IA crushed 0.14 m at 7 m/s, 0.24 m at 10 m/s, 0.43 m at 20 m/s and
+  0.63 m at 30 m/s. Past 0.2 m it goes behind the bulkhead line, because
+  no beam stops it there.
+- The steer runs did not diverge on either model, on `smallgrid` in the
+  stepped mode. So they did not find the two instabilities that a player
+  saw in BeamNG.tech. In the run with 50% throttle, the steering arm node
+  reached 60 m/s against the chassis when the steer stop engaged, on both
+  models.
+
+Normal driving, in the 22 abuse runs:
+
+- With only the yield and break limits, and no IA and no touching shell
+  corners, every run gave the same CSV as before, bit for bit. No limit
+  was reached.
+- With the panel limits out of reach, every run gave the same CSV as
+  with the panel limits, bit for bit. So no panel limit is reached in
+  normal driving. In the 5 m/s cone run, the highest panel beam force is
+  199 N, and no panel comes off.
+- In the 7 corner runs, the full change moved no angle by more than
+  0.30 deg and no lateral acceleration by more than 0.18 m/s^2. Shell
+  corners of 5.001 g instead of 5 g, with no other change, moved them by
+  up to 0.20 deg and 0.28 m/s^2. In the 15 runs that lock, slide or spin,
+  the metrics moved about as much as with the 5.001 g corners. A wheel's
+  peak steer angle moved by up to 5.0 deg, against 3.7 deg. One run
+  changed its result. The gamepad corner at 10 m/s and full throttle now
+  passes, because the check no longer finds its second yaw swing of
+  0.03 rad/s. The cone run pushes the cone 21 m, as before.
+
+### Impact attenuator
+
+The team has no impact attenuator (IA) test data. So the model uses the
+FSAE IA test as an interim target: a 300 kg mass at 7.0 m/s into a rigid
+barrier. The IA must absorb at least 7350 J, with a mean deceleration of
+at most 20 g and a peak of at most 40 g. These numbers come from the 2021
+FSAE rules. We did not check the 2026 text.
+
+The IA is four nodes of 0.08 kg, 0.2 m ahead of the front bulkhead and
+0.2 m apart. Their mass comes out of the payload box. Sixteen crush beams
+join them to the four front core nodes and yield at 45 kN in all, along
+the car. 45 kN is 15.3 g on 300 kg, and it absorbs 7350 J in 163 mm. A
+test checks these numbers. The IA nodes ring at 2400 rad/s on their own
+beams, below the cap. With the heavier panel nodes of the bodywork, the
+core's torsional stiffness is 184.1 kN m/rad. It was 186.0 kN m/rad
+before the IA and the panels.
+
+In `crash-ia-7mps`, the car of 261 kg hits the wall at 6.7 m/s. Its mean
+deceleration is 17 g and its peak 20 g, inside the FSAE limits. The IA
+crushes 0.14 m. The car comes back at 32% of its speed, because the
+elastic beams of the model give part of the energy back. Before this
+change, the same run gave 39 g mean, 55 g peak and 82%.
+
 ## Approximations
 
 | Item | Model | Car |
@@ -643,7 +903,8 @@ follows the nodes to infinity, and you see the map from below.
 | Rear toe compliance | 0.18 deg/kN under side force at the contact patch, 0.125 deg/kN under drive force, with the rear toe bar (linear statics, `core` chassis) | 0.1 to 0.15 deg/kN (team estimates, not a measurement, see [Rear toe compliance](#rear-toe-compliance)) |
 | Ball joint fore and aft | 1.0 to 1.3 mm per kN (linear statics, `core` chassis) | Much stiffer |
 | Steering damping and friction | Torsion bars about each kingpin: 15.2 N m s/rad front, 13.3 N m s/rad rear. The rear bar to the outer axle node also has a 2354 N m/rad spring for the toe. No friction | Rack and column friction and damping, and the driver's hands |
-| Bodywork | Six soft boxes with 5 g corners, from the body mesh | Carbon nose, wings, sidepods and undertray |
+| Bodywork | Seven soft boxes from the body mesh. The four panel boxes (front wing halves, nose, rear wing) have 10 g corners and come off whole at 400 N on a mount. The sidepods and the undertray have 5 g corners and come off at 500 N | Carbon nose, wings, sidepods and undertray |
+| Crash | The frame yields, the corners and the bodywork break off, and an impact attenuator crushes, at limits 2 times above the loads of normal driving (see [Crash behaviour](#crash-behaviour)) | No crash or IA test data |
 | Pedal | The competition VCU filter, deadzone and curve, in a Lua controller at physics rate | The VCU at a 3 ms loop |
 | Frame | 40 nodes and 83 axial beams, with beams across the joints for bending | Welded steel tubes |
 | Tire aligning moment | About 6 N m per m/s^2 of lateral acceleration on each front wheel, measured from the tie-rod force | About 3 N m from the PAC2002 trail of 31 mm plus the 12 mm mechanical trail |
@@ -755,8 +1016,9 @@ is `lhr__orion_maneuver`. Load it by path: `extensions.load("lhr_orion/maneuver"
 1. Turn on the MCP server and start the game.
 2. From `simulation/`, run `python -m beamng.drive steady-state`. The other
    maneuvers are `step-steer`, `sine-steer`, `ramp-steer`, `accel-0-60`,
-   `top-speed`, `abuse`, `playback` (see [Playback](#playback)) and
-   `replay` (see [Replay a drive day](#replay-a-drive-day)).
+   `top-speed`, `abuse`, `crash` (see [Crash runs](#crash-runs)),
+   `playback` (see [Playback](#playback)) and `replay` (see
+   [Replay a drive day](#replay-a-drive-day)).
 3. Find the results in `out/beamng/drive/`.
 
 ### BeamNG.tech backend
@@ -1031,6 +1293,95 @@ It writes `abuse_summary.md` and `abuse_summary.json`. A run passes when:
   0.16 m off the axis. The vehicle-side list of
   touching objects (`obj:getObjectCollisionIds`) stayed empty for the
   cone, so the runner does not use it.
+
+### Crash runs
+
+`crash` drives the car into rigid walls, other cars and a ramp, and
+swings the steering from lock to lock at walking pace. Run it after every
+change to the crash behaviour of the generator (see
+[Crash behaviour](#crash-behaviour)), and put its summary in the PR. It
+has 17 runs:
+
+| Run | What happens |
+| --- | --- |
+| `crash-ia-7mps` | Head-on into a rigid wall at 7 m/s, the speed of the FSAE impact attenuator test |
+| `crash-wall-10mps`, `-20mps`, `-30mps` | Head-on into a rigid wall at 10, 20 and 30 m/s |
+| `crash-wall45-20mps` | Into a rigid wall that is turned 45 deg, at 20 m/s. The front-left corner hits first |
+| `crash-offset-left-15mps` | Into a rigid wall whose inner edge stands 0.3 m left of the centre line, at 15 m/s. The left half of the front wing and the left front wheel hit. The nose misses |
+| `crash-parked-20mps` | Into the back of a parked stock car (the Ibishu Covet) at 20 m/s |
+| `crash-cone-small-15mps` | A small cone on the centre line at 15 m/s. The run shows what a cone strike does to the panels |
+| `crash-cone-large-20mps` | A large cone on the centre line at 20 m/s |
+| `crash-cones-20mps` | Five cones in a line, 15 m apart, at the centre, the middle of each wing half and each endplate, at 20 m/s. The first and the fourth are large |
+| `crash-side-15mps` | Orion stands with its parking brake on, and a stock car drives into its left side at 15 m/s |
+| `crash-ramp-20mps` | A ramp 0.8 m high and 3 m long under the left wheels only, at 20 m/s |
+| `crash-steer-0mps`, `-0mps-thr50` | From rest, the handwheel swings from lock to lock 3 times at 1 Hz. The second run holds 50% throttle |
+| `crash-steer-1mps`, `-2mps` | The same swing while the speed holds at 1 m/s or 2 m/s |
+| `crash-steer-2mps-coast` | The same swing while the car coasts down from 2 m/s |
+
+The steer runs have no target. In BeamNG.tech, a player turned the
+steering far from rest, and the game reported two instabilities with no
+collision. These runs look for that case.
+
+```bash
+python -m beamng.drive crash --backend beamngpy --no-launch --port 25252
+python -m beamng.drive.crash <folder>
+```
+
+- **The targets.** The game engine extension
+  `lua/ge/extensions/lhr_orion/crash.lua` places each target at the car's
+  pose before the run and removes it after the run, also after a failed
+  run. The walls and the ramp are the game's own procedural primitives,
+  which are static and rigid. The cars are stock vehicles. A ray cast
+  checks that a wall has collision and where it stands.
+- **The approach.** In a run with a target, the car drives to its speed,
+  holds it and then coasts from `coast_at_m` along its start heading, about 0.25 s before
+  the contact. So no throttle pushes it into the target. The run ends
+  3 s after the coast starts. The target stands far enough ahead for the
+  speed ramp, the settle and 2 s at speed.
+- **The other car.** In the side run, the runner starts a maneuver in the
+  stock car too. It drives to its speed and coasts into Orion. Its CSV
+  goes next to the run as `<run>.striker.csv`. A held foot brake at rest
+  selects reverse in the game's arcade gearbox, so a parked car holds its
+  parking brake instead.
+- **The log.** The runner logs at 1000 Hz. The vehicle extension
+  `lua/vehicle/extensions/lhr_orion/crashlog.lua` runs in each physics
+  step. It writes `<run>.crashlog.json` with the peak tension and
+  compression of each beam, the peak speed of each node against the
+  chassis, the beams that broke or deformed, the node positions at the
+  start and at the end, and the states of the last 200 steps. These steps
+  stop 20 steps after the first node passes 1000 m/s against the chassis.
+  So after an instability they show which nodes and beams diverged first.
+  `--crash-log` adds the same log to any other maneuver, but without the
+  node positions of the last steps (`node_pos`). The abuse runs use it to
+  measure the beam loads of normal driving.
+- **The check.** `python -m beamng.drive.crash <folder>` writes
+  `crash_summary.md` and `crash_summary.json`. The log gives the chassis
+  velocity in the car's axes. The check turns it by the heading into the
+  ground frame first. In the car's axes, a car that spins at 5 rad/s and
+  20 m/s gets a false 100 m/s^2. The log has the heading and the roll,
+  but not the pitch, so the check cannot take out pitch and roll. A car
+  that pitches or rolls fast, as on the ramp, still gets some false
+  acceleration. The check takes the deceleration from
+  that velocity, low-passed at 100 Hz, close to the SAE J211 channel
+  class 60. The contact starts where it first passes 2 g. The direction
+  into the contact is the direction of travel before it, or the heading
+  of a car that moved at less than 1 m/s. If the car stops along that
+  direction, the pulse ends there, as in the FSAE impact attenuator test.
+  A car that still moves across that direction at more than 1 m/s has not
+  stopped. The mean is the velocity change over
+  the pulse. The rebound is the largest backward speed along that
+  direction in the 1 s after the contact, as a share of the speed before
+  it. A part has come off when a node of it moved more than 0.3 m against
+  the chassis. A log with fewer than 2 samples in the 0.3 s after the
+  contact, for example at `--log-hz 2`, gets a note and no pulse. The
+  check returns 2 if any run has an instability or did not finish.
+- **Crash log errors.** The maneuver status has `crash_log_error` when a
+  step of the crash log failed or the game could not write the file. The
+  run still ends normally, and the check names the error under the
+  table. Before a crash run places its targets, the runner deletes the
+  run's old crash log and the other car's files, in the game and here.
+  Each start deletes them in the game again. So a run that writes no log,
+  or fails before its start, keeps no files of an earlier run.
 
 ### Drive logger
 
@@ -2470,7 +2821,8 @@ made from it stay outside the repo. Do not commit them.
    scene axes to the wheel centres in `vehicle/vehicle.yml`. It gives each
    part a triangle budget.
 3. `extract.py build` evaluates the scene at frame 0. It decimates each
-   part, joins each group and exports one Z-up GLB for each group.
+   part, cuts the parts of a `halves` rule at the centre line, joins each
+   group and exports one Z-up GLB for each group.
 4. `python -m beamng.mesh vehicle --input-up z` converts the GLBs to the
    DAE.
 
@@ -2672,6 +3024,17 @@ python -m beamng.mesh.blend run --source <000_Render.blend> --svn <Orion_BeamNG.
   entry gives a regex on the objects and their ancestors, and the reason.
   For example, the wheel bearings are dropped, so each hub stands 3 mm
   off its upright inside the bore, where it does not show.
+- A rule with `"halves": true` needs a `{corner}` group. The build cuts
+  each of its parts that crosses the centre line. The left half goes to
+  the group of the left wheel and the right half to the group of the
+  right wheel, at the same end of the car. `plan` writes both groups in
+  the mesh specs, also when the scene has no other part on one side.
+  `cut_at_centre_line` in `build_report.json` lists the parts that it
+  cut. The tongue of each
+  half reaches 4 mm past the centre line. `run` stops if a vertex of a
+  half group is more than 5 mm on the other side of the centre line.
+  Only `front_wing` has `halves`. A suspension part that crosses the
+  centre line must move as one part, so do not cut it.
 - Four wheel centres fit 8 rotations equally well, so three named hints
   pick one.
 - The build turns off the Boolean modifiers that cut with the hidden
@@ -6838,6 +7201,10 @@ tests. They need no game. To run only these tests on the host, run
   alignment. A missing optional part, such as the side wings, is skipped
   with a warning.
 - `test_beamng_blend.py`: the Blender-scene rules, frame fit and budget.
+  A `halves` rule gives each side of the car its own group. The plan
+  writes a spec for each half group, also where no other part is in it.
+  The build check fails on a front wing half group that reaches more than
+  5 mm past the centre line.
 - `test_beamng_livery.py`: the frame colour in `part_rules.json` matches
   `livery/frame_colour.json`. A panel takes faces by box, normal and
   material. A face on no panel gets the clear square. The DAE has UV1 as
@@ -6864,6 +7231,37 @@ tests. They need no game. To run only these tests on the host, run
   measures a steady oscillation. The cone check wants the nose to touch
   the cone first, and the backend places and removes the cone, also
   after a failed run.
+- `test_beamng_crash.py`: the crash behaviour and the crash runs. Every
+  yield and break limit stays 2 times above its normal-driving peak in
+  `generator/data/orion_crash.json`. Each corner breaks off as one group,
+  and its torsion bars and its wheel go with it. The frame yields and the
+  core holds. Each bodywork box comes off whole, and only its leading
+  corners touch. The panel boxes are heavier, their beams bend before
+  their mounts break, and each panel mesh rides on its own box. In the
+  `frame` variant the panel meshes ride on the chassis. The Blender rules
+  put each front wing half in a group of its own. Every bodywork box,
+  the front wing halves too, has its collision faces. The crash suite has
+  the three cone runs. The impact attenuator sits ahead of the bulkhead,
+  crushes at 45 kN in all, meets the FSAE test on paper and stays inside
+  the node budget. The JBeam writes the options, and the `frame` variant
+  has none. The crash suite has its 17 runs, and the targets stand past
+  the speed ramp. The runner places the targets, starts the other car and
+  clears the targets, also after a failed run. `--crash-log` adds the log
+  to any run, and the abuse check skips the logs. The crash check
+  measures a known pulse, its rebound, a side hit and the parts that came
+  off. It ignores the turn of the car's axes, and a car that spins round
+  after the hit has no rebound. A side hit does not end where the forward
+  speed passes zero, and a car that still slides across its path has not
+  stopped. A log at 2 Hz gets a note, not an error. The folder command
+  writes both summaries, skips the crash logs, names a crash log error,
+  and returns 2 on an instability or a run that did not finish. A run
+  that writes no crash log, or whose placement fails, keeps no copy of
+  the last one, and each start deletes the old log in the game. The production crash calls of the backend place the targets,
+  fail on any target that the game did not place, start the other car
+  and clear the targets. The crash suite goes on after a failed run. The
+  front anti-roll bar breaks at 0.5 rad of twist at 1x and at 3x. The
+  colliding shell corners are the leading ones, all four front corners of
+  the nose too.
 - `test_beamng_tirerig.py`: the PAC2002 reference values and signs, the
   metrics of synthetic sweeps, and the rig vehicle. The rig has Orion's
   wheel options and front-left upright, and every node is inside the
