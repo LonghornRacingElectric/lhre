@@ -560,9 +560,17 @@ the block's `t_ms`, which is where `/events` shows the mark.
   error.
 - **Default `within_ms`.** Left out of a `reach`, it comes from what the
   `from` block changes: how long the firmware takes to act on it, counted
-  from the mark's sample, plus a tick (below). A filter's delay depends on
-  the size of the change, so a block that only moves `accelerator` or
-  `brake_psi` needs its own. `check --explain` prints each resolved window.
+  from the mark's sample, plus a tick (the table below). If the block changes
+  more than one signal in that table, the longest delay counts.
+  `check --explain` prints each resolved window.
+- **No default `within_ms`.** A `reach` with no `from` has none, and neither
+  has one from a block that sets no signal in that table. `accelerator` and
+  `brake_psi` are not in it, because a filter's delay depends on the size of
+  the change. Beside a signal in the table they do not change the default, so
+  give a check that waits for one of them its own `within_ms`. A block that
+  ramps `shutdown_loop_v` has no default, whatever else it changes. The
+  firmware acts only after the ramp crosses the threshold and the debounce
+  passes, and `check --explain` prints that tick.
 - **Errors before the run.** The loader checks `expect:` and `waive:` like
   the rest of the file (exit 2, `file:line`, every problem at once): verbs,
   names, marks, windows. A mark or window error waits for the rest of the

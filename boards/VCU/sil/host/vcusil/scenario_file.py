@@ -1790,16 +1790,19 @@ class _Checker:
             if p.verb == 'reach':
                 within, default = p.within_ms, False
                 if within is None:
-                    # A ramp's delay is when it crosses the threshold, not a step's.
+                    # The default is the longest delay in DEFAULT_WITHIN_MS of the signals
+                    # the block sets, since nothing says which one the condition waits
+                    # for. A ramped one acts only after it crosses the threshold, which
+                    # can be later than any of them, so it leaves no default.
+                    # accelerator and brake_psi do not count either way (README).
                     values = anchor_block.values if anchor_block else {}
                     known = [s for s in values if s in DEFAULT_WITHIN_MS]
-                    paths = [DEFAULT_WITHIN_MS[s] for s in known
-                             if not isinstance(values[s], Ramp)]
-                    if not paths:
-                        if anchor_block is not None and known:
-                            what = (f'the block of {p.anchor} ramps {known[0]}, so the delay is '
-                                    'when the ramp crosses the threshold; give the deadline in ms '
-                                    'after the mark')
+                    ramped = [s for s in known if isinstance(values[s], Ramp)]
+                    if ramped or not known:
+                        if ramped:
+                            what = (f'the block of {p.anchor} ramps {ramped[0]}, so the delay is '
+                                    f'when the ramp crosses the threshold plus the {LOOP_MS} ms '
+                                    'debounce; give the deadline in ms after the mark')
                         elif anchor_block is None:
                             what = ('it counts from the start of the run; give the deadline in '
                                     'ms from 0')
@@ -1812,7 +1815,7 @@ class _Checker:
                         self.add('missing_key', f'{where}.within_ms', f'is missing, and {what}',
                                  p.line)
                         continue
-                    within, default = max(paths), True
+                    within, default = max(DEFAULT_WITHIN_MS[s] for s in known), True
                 if p.not_before_ms > within:
                     self.add('bad_value', f'{where}.not_before_ms', f'{p.not_before_ms} is after '
                              f'within_ms ({within}), so nothing could pass',

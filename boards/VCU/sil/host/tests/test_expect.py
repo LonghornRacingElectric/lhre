@@ -11,7 +11,7 @@ import re
 import pytest
 from test_scenario_file import LAUNCH, as_safe_load_reads_it, line_of, problems_of
 
-from vcusil import expectations, scenario_file
+from vcusil import expectations, fwmodel, scenario_file
 from vcusil.firmware import VCU_FAULTS, VCU_STATES
 from vcusil.scenario_file import (DEFAULT_WITHIN_MS, INVARIANTS, NOT_MODELLED, VERBS, WARNINGS,
                                   WINDOW_KEYS, Condition)
@@ -590,6 +590,9 @@ DEFAULTS = [
                            'hvc_state: NOT_ENERGIZED'), 'both', 15),
     ('a-filtered-signal-beside-a-known-one', block(6500, 'mark: both', 'accelerator: 0.5',
                                                    'rtd_pressed: false'), 'both', 24),
+    ('a-filtered-ramp-beside-a-known-one', block(6500, 'mark: both',
+                                                 'accelerator: {to: 0.5, ramp_ms: 100}',
+                                                 'rtd_pressed: false'), 'both', 24),
 ]
 
 
@@ -610,10 +613,43 @@ def test_a_ramp_gets_no_step_default():
     [p] = problems_of(expecting(item('reach: {fault: SHUTDOWN_OPEN}', 'from: sag'), blocks=ramp))
     assert (p.code, p.where) == ('missing_key', 'expect[0].within_ms')
     assert 'ramps shutdown_loop_v, so the delay is when the ramp crosses' in p.message
-    # A step beside the ramp still gives its own default.
-    both = block(6500, 'mark: sag', 'shutdown_loop_v: {to: 0.0, ramp_ms: 300}',
-                 'rtd_pressed: false')
-    assert only(item('reach: {state: FAULT}', 'from: sag'), blocks=both).within_ms == 24
+
+
+SAG = 'shutdown_loop_v: {to: 0.0, ramp_ms: 300}'
+BESIDE_A_RAMP = {
+    'rtd-after': (SAG, 'rtd_pressed: false'),
+    'rtd-before': ('rtd_pressed: false', SAG),
+    'hvc-state': (SAG, 'hvc_state: NOT_ENERGIZED'),
+    'contactors': ('contactors_closed: false', SAG),
+    'every-known-step': ('rtd_pressed: false', 'hvc_state: NOT_ENERGIZED',
+                         'contactors_closed: false', SAG),
+}
+
+
+@pytest.mark.parametrize('condition', ['{fault: SHUTDOWN_OPEN}', '{state: FAULT}'])
+@pytest.mark.parametrize('keys', BESIDE_A_RAMP.values(), ids=BESIDE_A_RAMP)
+def test_a_step_beside_a_ramp_gives_no_default(keys, condition):
+    # The step's 12 or 24 ms is not the ramp's delay, and nothing says which of
+    # the two the condition waits for.
+    blocks = block(6500, 'mark: sag', *keys)
+    check = f'reach: {condition}'
+    [p] = problems_of(expecting(item(check, 'from: sag'), blocks=blocks))
+    assert (p.code, p.where) == ('missing_key', 'expect[0].within_ms')
+    assert p.message == ('is missing, and the block of sag ramps shutdown_loop_v, so the delay is '
+                         'when the ramp crosses the threshold plus the 10 ms debounce; give the '
+                         'deadline in ms after the mark')
+    e = only(item(check, 'from: sag', 'within_ms: 120'), blocks=blocks)
+    assert (e.within_ms, e.within_default) == (120, False)
+
+
+def test_a_ramped_loop_opens_long_after_the_step_defaults():
+    # Why a step's default does not do: the firmware's model of this ramp.
+    times = range(0, DURATION, 3)
+    timeline = loaded(LAUNCH + block(6500, 'mark: sag', SAG)).timeline
+    loop = fwmodel.shutdown_loop([timeline.at(t)[1].shutdown_loop_v for t in times], list(times))
+    opened = next(t for t, closed in zip(times, loop.reported, strict=True)
+                  if t >= 6501 and closed is False)
+    assert opened - 6501 == 105 > max(DEFAULT_WITHIN_MS.values())
 
 
 def test_a_reach_window_with_no_sample_in_it_is_refused():
