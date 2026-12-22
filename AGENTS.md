@@ -71,7 +71,11 @@ Docs live next to the code. The docs build publishes the tree as a site
 - When you find docs that are wrong or missing, fix them in the same PR.
 - Record a repo-wide decision (layout, build system, a new abstraction or
   convention) as an ADR in [docs/architecture/](docs/architecture/README.md).
-  ADRs do not change. A new ADR supersedes an old one.
+  ADRs do not change. A new ADR supersedes an old one. Examples: Bazel
+  over CMake (ADR-002) and the merge queue (ADR-037). Put a local choice,
+  such as one tool's library, in the README next to the code instead.
+- Before you take the next ADR number, check open PRs as well as `main`.
+  Two PRs have taken the same number before.
 - Add a new page to `nav` in `mkdocs.yml`. ADRs and autonomy testing
   campaigns are the exception, because the docs build lists them.
 - Link between markdown files with relative links. Link to a code or

@@ -37,9 +37,36 @@ repo layout, build system, a new abstraction layer or enforcement rule, a
 convention everyone must follow. Don't write one for local implementation
 choices — those belong in the adjacent README or a comment.
 
+These are ADRs, because they bind every area or every contributor:
+
+- [ADR-002](002-bazel.md): Bazel with hermetic toolchains, not CMake.
+- [ADR-003](003-lhal.md): app code depends on LHAL interfaces, never ST HAL.
+- [ADR-018](018-windows-shell-free.md): Windows builds are shell-free.
+- [ADR-037](037-merge-queue.md): PRs merge through the merge queue.
+
+These are not ADRs, because they change one folder and its README holds
+the reason:
+
+- Coverage counts only the changed lines, with diff-cover
+  ([tools/coverage](../../tools/coverage/README.md)). The repo-wide rule,
+  that tests gate merges, is ADR-017.
+- The replay viewer builder lives under `apps/telemetry/analysis/`
+  ([replay_viewer](../../apps/telemetry/analysis/replay_viewer/README.md)).
+- The Claude Code Stop hook lets the third failing stop through
+  ([tools/check](../../tools/check/README.md)).
+
+The next number is the next free one on `main` and in open PRs. An open PR
+can hold a number that `main` does not show yet:
+
+```bash
+gh pr list --state open --json number,files \
+  --jq '.[] | .number as $n | .files[].path | select(startswith("docs/architecture/0")) | "\($n) \(.)"'
+```
+
 ## Format
 
-Create `docs/architecture/NNN-short-slug.md` with the next free number.
+Create `docs/architecture/NNN-short-slug.md` with the next free number,
+checked against open PRs as above.
 Do not edit `mkdocs.yml` or the index. The docs build adds the ADR to the
 site nav and to the index table
 ([tools/docs](../../tools/docs/README.md)). Follow this skeleton:
