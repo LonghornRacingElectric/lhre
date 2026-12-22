@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from test_beamng_mesh import make_glb
 
+from beamng.generator import __main__ as cli
 from beamng.generator import build as b
 from beamng.generator import cockpit, driver, driver_pose
 from beamng.generator.cockpit import NODE_SPAN
@@ -222,7 +223,7 @@ def test_hands_stay_on_the_wheel_and_the_arm_stays_whole(solved, limits):
     for side in ("l", "r"):
         for theta, (_, p) in solved[side].items():
             assert p.miss < 1e-9, (side, theta)
-            assert p.twist_left_deg < 0.5, (side, theta)
+            assert abs(p.twist_left_deg) < 0.5, (side, theta)
             assert p.protract <= limits["protract_m"] + 1e-12
 
 
@@ -441,6 +442,21 @@ def test_driver_model_is_in_the_mod_only_with_its_dae_and_materials(tmp_path, sp
     assert driver.in_mod(tmp_path)
 
 
+def test_generator_cli_picks_the_driver_model_when_its_meshes_are_in_the_mod(tmp_path, spec):
+    folder = tmp_path / "vehicles" / VEHICLE
+    folder.mkdir(parents=True)
+
+    def default():
+        assert cli.main(["--out", str(tmp_path), "--no-meshes"]) == 0
+        found = re.search(rf'"{driver.SLOT}",\s*"(\w*)"', "".join(p.read_text() for p in folder.glob("*.jbeam")))
+        return found.group(1)
+
+    assert default() == driver.MANNEQUIN_PART
+    (folder / f"{spec['dae']}.dae").write_text("x")
+    (folder / spec["materials_file"]).write_text("{}")
+    assert default() == driver.MODEL_PART
+
+
 def png(rgb, bits=8):
     from PIL import Image
     out = io.BytesIO()
@@ -536,6 +552,24 @@ def test_pbr_maps_become_beamng_maps(tmp_path):
     # A second material with the same normal map shares its file.
     more, _ = vehicle.pbr_maps("y", m, textures)
     assert more["normalMap"] == "x.normal.png"
+
+
+@pytest.mark.parametrize(("value", "written"), [(128, True), (255, False)])
+def test_uniform_occlusion_is_left_out_only_when_white(tmp_path, value, written):
+    orm = np.full((4, 4, 3), 128, np.uint8)
+    orm[..., 0] = value
+    images = [png(np.full((4, 4, 3), 128)), png(orm), png(np.full((4, 4, 3), 90))]
+    m = gltf.read_glb(two_node_glb(tmp_path / "d.glb", images, pbr_material(images)), pbr=True).materials[0]
+    textures = {}
+    maps, _ = vehicle.pbr_maps("x", m, textures)
+    assert ("ambientOcclusionMap" in maps) is written and ("x_ao.data.png" in textures) is written
+
+
+def test_16_bit_grey_map_keeps_its_values():
+    from PIL import Image
+    out = io.BytesIO()
+    Image.fromarray(np.array([[0, 32896, 51400, 65535]], np.uint16)).save(out, "PNG")
+    assert vehicle._channels(out.getvalue())[0].tolist() == [[0] * 3, [128] * 3, [200] * 3, [255] * 3]
 
 
 def driver_spec(tmp_path, point):

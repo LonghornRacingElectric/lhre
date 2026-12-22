@@ -4261,7 +4261,8 @@ The cost adds these terms:
   keeps the rim value, so an elbow cannot go out over the rim.
 - How far past the wall the arm can go: 25 mm forward of x = -0.60 m and
   below z = 0.44 m, and 0 elsewhere. There the sidepod skin hides the
-  overlap from outside, and the arm hides it from above. Behind
+  overlap from outside, and the arm hides it from above. The grid
+  interpolates, so the 25 mm falls to 0 over one grid step. Behind
   x = -0.60 m the seat side leaves a slot to the rear, through which a
   rear camera sees the space behind it.
 

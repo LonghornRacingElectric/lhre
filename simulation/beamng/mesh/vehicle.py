@@ -64,7 +64,11 @@ class MaterialRegistry:
 
 def _channels(png):
     from PIL import Image
-    return np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
+    image = Image.open(io.BytesIO(png))
+    if image.mode.startswith("I"):
+        # Pillow clips 16-bit grey to 255 when it converts to RGB, so keep the high byte instead.
+        return np.repeat((np.asarray(image).astype(np.uint32) >> 8).astype(np.uint8)[..., None], 3, axis=2)
+    return np.asarray(image.convert("RGB"))
 
 
 def _grey_png(channel):
@@ -102,7 +106,8 @@ def pbr_maps(name, material, textures):
     if material.occlusion_texture is not None:
         grey.append(("ambientOcclusionMap", "ao", _channels(material.occlusion_texture)[..., 0], None, 1.0))
     for key, tag, channel, factor, scale in grey:
-        if channel.min() == channel.max():
+        # BeamNG has no factor for the occlusion, so a uniform map is left out only when it is white.
+        if channel.min() == channel.max() and (factor or channel.flat[0] == 255):
             if factor:
                 stage[factor] = round(scale * float(channel.flat[0]) / 255.0, 4)
             continue
