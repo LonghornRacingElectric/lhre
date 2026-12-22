@@ -1,4 +1,4 @@
-#include "Sil/rig.hpp"
+#include "sil/rig.hpp"
 
 #include <gtest/gtest.h>
 
@@ -10,7 +10,6 @@
 #include <string>
 #include <vector>
 
-#include "Sil/sensors.hpp"
 #include "app/vcu_app.hpp"
 #include "control/steering.hpp"
 #include "lhre_can_hvc.hpp"
@@ -19,6 +18,7 @@
 #include "lhre_can_usm.hpp"
 #include "lhre_can_vcu.hpp"
 #include "safety/faults.hpp"
+#include "sil/sensors.hpp"
 #include "test/bench.hpp"
 
 namespace vcu::sil {

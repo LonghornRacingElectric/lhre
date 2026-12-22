@@ -69,7 +69,7 @@ def test_a_completed_run_exits_0_and_writes_everything(run_cli):
     assert modes == [0] and [p.soc_start for p in made] == [0.9]
     # The scenario is recorded by path, hash and content, and copied.
     assert meta['scenario'] == 'launch'
-    assert meta['scenario_file'] == {'path': 'boards/VCU/Sil/scenarios/launch.yml',
+    assert meta['scenario_file'] == {'path': 'boards/VCU/sil/scenarios/launch.yml',
                                      'sha256': hashlib.sha256(LAUNCH.read_bytes()).hexdigest(),
                                      'schema': 'lhre.vcu-sil-scenario.v1'}
     assert meta['scenario_parameters']['duration_ms'] == 7000
@@ -82,7 +82,7 @@ def test_a_completed_run_exits_0_and_writes_everything(run_cli):
     assert marks[0] == {'t_ms': 201, 'level': 2, 'name': 'scenario',
                         'message': 'mark precharge (t_ms 200)'}
     summary = (out / 'summary.txt').read_text()
-    assert ('  scenario file boards/VCU/Sil/scenarios/launch.yml (sha256 '
+    assert ('  scenario file boards/VCU/sil/scenarios/launch.yml (sha256 '
             f'{meta["scenario_file"]["sha256"][:12]})\n'
             '  scenario description: Power up, ready to drive on the brake, full pedal from rest '
             'for 4 s, coast.\n'
@@ -106,7 +106,7 @@ def test_the_same_run_writes_the_same_run_log(run_cli, tmp_path):
     assert tags['vcusil']['firmware_dirty'] in ('True', 'False')
     assert attached['scenario.yml'] == LAUNCH.read_bytes()
     assert tags['vcusil']['scenario_sha256'] == meta['scenario_file']['sha256']
-    assert tags['vcusil']['scenario_path'] == 'boards/VCU/Sil/scenarios/launch.yml'
+    assert tags['vcusil']['scenario_path'] == 'boards/VCU/sil/scenarios/launch.yml'
 
 
 def test_a_failed_car_model_exits_1(run_cli):

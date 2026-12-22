@@ -2,7 +2,7 @@
 # to drive on the brake, then full pedal from rest for 4 s, and coast.
 # It is the stage 2 Launch, moved out of Python: the tests check that it
 # gives the firmware the same inputs at every millisecond. The format is in
-# boards/VCU/Sil/README.md, section Scenarios.
+# boards/VCU/sil/README.md, section Scenarios.
 schema: lhre.vcu-sil-scenario.v1
 description: Power up, ready to drive on the brake, full pedal from rest for 4 s, coast.
 duration_ms: 7000

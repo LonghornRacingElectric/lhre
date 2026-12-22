@@ -23,7 +23,7 @@ import sys
 if sys.version_info < (3, 11) or importlib.util.find_spec('yaml') is None:
     print('vcusil needs Python 3.11 or newer with PyYAML; start the command with uv run '
           '--no-project --python 3.12 --with PyYAML, which fetches both for it, or use '
-          'boards/VCU/Sil/run.sh, which runs vcusil in the SIL container', file=sys.stderr)
+          'boards/VCU/sil/run.sh, which runs vcusil in the SIL container', file=sys.stderr)
     raise SystemExit(2)
 
 import argparse

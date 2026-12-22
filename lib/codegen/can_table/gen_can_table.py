@@ -1,7 +1,7 @@
 """Writes the CAN decode table: every message in lib/spec as JSON.
 
 Python decoders read it and need no generated code. The VCU SIL's run log
-is the first user (boards/VCU/Sil/host/vcusil/candecode.py), so its decoded
+is the first user (boards/VCU/sil/host/vcusil/candecode.py), so its decoded
 frames and the firmware always agree on the spec. Big-endian and multiplexed
 signals are not decoded: none exist yet, and a decoder would need the
 generated C++'s handling of both first. Such a message is listed under

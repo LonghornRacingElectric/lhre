@@ -1,7 +1,7 @@
-"""Scenario files: boards/VCU/Sil/scenarios/<name>.yml, checked and compiled
+"""Scenario files: boards/VCU/sil/scenarios/<name>.yml, checked and compiled
 into a scenario.Timeline.
 
-The format, lhre.vcu-sil-scenario.v1, is in boards/VCU/Sil/README.md
+The format, lhre.vcu-sil-scenario.v1, is in boards/VCU/sil/README.md
 (section Scenarios). Every problem in a file is reported at once, with its
 line where it has one, before anything builds; the YAML reader's own come
 alone, since the checks need the file read. check.py adds the warnings. The

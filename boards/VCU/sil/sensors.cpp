@@ -1,4 +1,4 @@
-#include "Sil/sensors.hpp"
+#include "sil/sensors.hpp"
 
 #include <cmath>
 

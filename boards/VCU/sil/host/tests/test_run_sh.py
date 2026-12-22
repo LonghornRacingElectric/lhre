@@ -18,7 +18,7 @@ from vcusil import scenario_file
 SIL = Path(__file__).resolve().parents[2]
 RUN_SH = SIL / 'run.sh'
 REPO = SIL.parents[2]  # physical, as run.sh's pwd -P makes it
-LAUNCH_IN_CONTAINER = '/work/lhre/boards/VCU/Sil/scenarios/launch.yml'
+LAUNCH_IN_CONTAINER = '/work/lhre/boards/VCU/sil/scenarios/launch.yml'
 OLD = 946684800  # 2000-01-01 UTC: a previous run's meta.json
 STAMP = 1577836800  # 2020-01-01 UTC: run.sh's stamp, from the mktemp stub
 NOW = '20260102-030405'  # what the date stub says
@@ -235,7 +235,7 @@ def test_help_is_the_header_comment(sh):
     lines = r.out.splitlines()
     assert r.code == 0 and r.calls == []
     assert lines[0] == 'Runs the VCU firmware against the car model in the SIL dev container.'
-    assert '  boards/VCU/Sil/run.sh --check [--strict] [--explain] [--errors-only]' in lines
+    assert '  boards/VCU/sil/run.sh --check [--strict] [--explain] [--errors-only]' in lines
     assert "needs neither, just Python 3.11+ with PyYAML. --test runs the SIL's C++" in lines
     assert lines[-5:] == [
         'a scenario that cannot run. A run that stops before it starts leaves no run',
@@ -275,7 +275,7 @@ def _inside(sh):
         'name': ('launch', None, 'launch'),
         'absolute': (SIL / 'scenarios' / 'launch.yml', None, LAUNCH_IN_CONTAINER),
         'relative': ('scenarios/launch.yml', SIL, LAUNCH_IN_CONTAINER),
-        'symlinked-checkout': (sh.tmp / 'checkout' / 'boards/VCU/Sil/scenarios/launch.yml',
+        'symlinked-checkout': (sh.tmp / 'checkout' / 'boards/VCU/sil/scenarios/launch.yml',
                                None, LAUNCH_IN_CONTAINER),
         'symlinked-folder': (sh.tmp / 'alias' / 'launch.yml', None, LAUNCH_IN_CONTAINER),
     }
@@ -294,7 +294,7 @@ def test_check_hands_a_name_as_is_and_a_file_as_its_path_under_work_lhre(sh, spe
 
 def test_through_a_symlinked_checkout_the_real_one_is_mounted(sh):
     (sh.tmp / 'checkout').symlink_to(REPO, target_is_directory=True)
-    sil = sh.tmp / 'checkout' / 'boards/VCU/Sil'
+    sil = sh.tmp / 'checkout' / 'boards/VCU/sil'
     r = sh('--check', 'scenarios/launch.yml', script=sil / 'run.sh', cwd=sil)
     assert r.code == 0, r.err
     assert volumes(r.run()) == [f'{REPO}:/work/lhre:ro']
@@ -308,7 +308,7 @@ def _unseen(sh):
     (sh.tmp / 'mine.yml').write_text((SIL / 'scenarios' / 'launch.yml').read_text())
     (sh.tmp / 'link.yml').symlink_to(SIL / 'scenarios' / 'launch.yml')
     outside = ('is outside this checkout, the only folder the SIL container sees; move it '
-               'under boards/VCU/Sil/scenarios/')
+               'under boards/VCU/sil/scenarios/')
     return {
         'outside': (sh.tmp / 'mine.yml', outside),
         # The link is outside even though its target is not: the container
@@ -394,7 +394,7 @@ def test_a_scenario_that_cannot_run_stops_before_the_build(sh, scenario):
     # The container got the name as it is, or the file under /work/lhre. The
     # stub docker maps that path back to the checkout for the real check.
     assert handed(r.run())[1] == (scenario if isinstance(scenario, str)
-                                  else '/work/lhre/boards/VCU/Sil/README.md')
+                                  else '/work/lhre/boards/VCU/sil/README.md')
     assert r.inside == [['python3', '-m', 'vcusil.check', '--errors-only', str(scenario)]]
     assert r.out.startswith('FAIL ') and '[' in r.err
     assert not out.exists()
@@ -445,7 +445,7 @@ def _links(sh) -> Path:
         'escape.yml': '../../../../../elsewhere.yml',
         # Out of the checkout and back in: the container has no fake/ above
         # its /work/lhre.
-        'back.yml': '../../../../../fake/boards/VCU/Sil/scenarios/my-drive.yml',
+        'back.yml': '../../../../../fake/boards/VCU/sil/scenarios/my-drive.yml',
         'out': '../../../../../away', 'viafolder.yml': 'out/x.yml',
         'absolute.yml': str(sc / 'my-drive.yml'),
         'absdir': str(fake / 'extra'), 'viadir.yml': 'absdir/x.yml',
@@ -456,7 +456,7 @@ def _links(sh) -> Path:
     return sil
 
 
-IN_FAKE = '/work/lhre/boards/VCU/Sil/scenarios/'
+IN_FAKE = '/work/lhre/boards/VCU/sil/scenarios/'
 
 
 @pytest.mark.parametrize('spelled', [False, True])
@@ -470,7 +470,7 @@ def test_a_relative_link_that_stays_in_the_checkout_runs(sh, arg, handed_as, spe
     sil = _links(sh)
     if spelled:  # through a symlinked spelling of the checkout
         (sh.tmp / 'spelled').symlink_to(sil.parents[2], target_is_directory=True)
-        sil = sh.tmp / 'spelled' / 'boards/VCU/Sil'
+        sil = sh.tmp / 'spelled' / 'boards/VCU/sil'
     r = sh('--check', arg, script=sil / 'run.sh', cwd=sil)
     assert r.code == 0, r.err
     assert handed(r.run()) == [handed_as]
@@ -485,10 +485,10 @@ def test_a_link_the_container_cannot_follow_in_the_checkout_stops(sh, arg, spell
     sil = real = _links(sh)
     if spelled:
         (sh.tmp / 'spelled').symlink_to(sil.parents[2], target_is_directory=True)
-        sil = sh.tmp / 'spelled' / 'boards/VCU/Sil'
+        sil = sh.tmp / 'spelled' / 'boards/VCU/sil'
     sc = real / 'scenarios'
     out = ('leads out of this checkout, which the SIL container mounts at /work/lhre. Copy the '
-           'file under boards/VCU/Sil/scenarios/.')
+           'file under boards/VCU/sil/scenarios/.')
     message = {
         'escape': out, 'back': out, 'viafolder': out,
         'absolute': f'goes through {sc}/absolute.yml, a link to the absolute path '
@@ -570,7 +570,7 @@ def fake_sil(sh) -> Path:
     """run.sh in a checkout of its own under the test's temp dir. So the
     default run directory and any links are made there, not in the real
     one. scenarios/ holds an empty my-drive.yml."""
-    sil = sh.tmp / 'fake' / 'boards/VCU/Sil'
+    sil = sh.tmp / 'fake' / 'boards/VCU/sil'
     (sil / 'scenarios').mkdir(parents=True)
     (sil / 'scenarios' / 'my-drive.yml').write_text('')
     shutil.copy(RUN_SH, sil / 'run.sh')
@@ -588,7 +588,7 @@ def test_a_run_without_out_is_named_for_its_scenario(sh, scenario, stem):
     assert out.name == f'{stem}-{NOW}'
     assert f'{out}:/out' in volumes(r.run())
     assert volumes(r.run())[0] == f'{sil.parents[2]}:/work/lhre:ro'
-    expected = '/work/lhre/boards/VCU/Sil/scenarios/my-drive.yml' if '/' in scenario else stem
+    expected = '/work/lhre/boards/VCU/sil/scenarios/my-drive.yml' if '/' in scenario else stem
     assert handed(r.run()) == ['/fmu/car.fmu', expected]
 
 
