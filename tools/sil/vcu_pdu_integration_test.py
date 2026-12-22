@@ -12,6 +12,25 @@ _SENSOR_DIVIDER_RATIO = 10.0 / (5.1 + 10.0)
 _PDU_BSE3_CHANNEL = 18  # pdu::AnalogId::kBrakePressure
 _PDU_STATUS_CAN_ID = 0x180
 _PDU_MODE_DRIVE = 2
+_PDU_CHANNEL_DIAG_CAN_ID = 0x184
+# PDU_CHANNEL_DIAG wire order and states (power_channel.hpp).
+_PDU_CHANNELS = (
+    "boards",
+    "pumps",
+    "rad_fans",
+    "batt_fans_1",
+    "batt_fans_2",
+    "linelock",
+    "tssi_red",
+    "tssi_green",
+    "brake_light",
+    "spare",
+)
+_CHANNEL_OFF = 0
+_CHANNEL_ON = 1
+_CHANNEL_OPEN_LOAD = 3
+_CHANNEL_SWITCH_FAULT = 5
+_CHANNEL_RETRY_WAIT = 8
 
 
 def _bse_pin_volts(psi: float) -> float:
@@ -58,6 +77,61 @@ class VcuPduIntegrationTest(unittest.TestCase):
             predicate=lambda f: self.codec.decode(f)[1]["state"] == "RTD_WAIT",
             timeout_ms=250,
         )
+
+    def _pdu_channel_states(self, sim: SilHarness) -> list[int]:
+        diag = sim.wait_for_can(
+            bus="Critical", can_id=_PDU_CHANNEL_DIAG_CAN_ID, sender="pdu"
+        )
+        return [(byte >> shift) & 0xF for byte in diag.data for shift in (0, 4)]
+
+    def test_pdu_fault_inputs_are_active_low_and_map_to_each_channel(self) -> None:
+        with SilHarness(self.codec) as sim:
+            sim.add_board("pdu", self.pdu_bin)
+            # Allow 500 ms for off channels to settle after startup.
+            sim.step(600)
+            healthy = [_CHANNEL_ON] + [_CHANNEL_OFF] * (len(_PDU_CHANNELS) - 1)
+            self.assertEqual(self._pdu_channel_states(sim), healthy)
+
+            for index, channel in enumerate(_PDU_CHANNELS):
+                with self.subTest(channel=channel):
+                    pin = f"{channel}_fault_n"
+                    sim.set_gpio("pdu", pin, False)
+                    sim.step(60)  # Allow the 50 ms diagnosis to settle.
+                    expected = healthy.copy()
+                    # A low pin reports open load when the channel is off.
+                    expected[index] = (
+                        _CHANNEL_SWITCH_FAULT if channel == "boards" else _CHANNEL_OPEN_LOAD
+                    )
+                    asserted = self._pdu_channel_states(sim)
+
+                    sim.set_gpio("pdu", pin, True)
+                    sim.step(60)
+                    self.assertEqual(asserted, expected)
+                    self.assertEqual(self._pdu_channel_states(sim), healthy)
+
+    def test_pdu_pump_fault_confirms_disables_and_retries(self) -> None:
+        with SilHarness(self.codec) as sim:
+            sim.add_board("pdu", self.pdu_bin)
+            # Drive starts the pumps. Cooling afterrun keeps them requested.
+            sim.send_message("VCU_STATE", {"prndl_state": 1})
+            self.assertTrue(sim.wait_for_gpio("pdu", "pumps_en", True))
+            sim.step(1100)  # Allow the 1000 ms pump inrush window to end.
+            pumps = _PDU_CHANNELS.index("pumps")
+            self.assertEqual(self._pdu_channel_states(sim)[pumps], _CHANNEL_ON)
+
+            sim.set_gpio("pdu", "pumps_fault_n", False)
+            sim.step(90)
+            self.assertTrue(sim.gpio("pdu", "pumps_en"))
+            # The fault must disable the pumps after 100 ms of confirmation.
+            self.assertTrue(sim.wait_for_gpio("pdu", "pumps_en", False, timeout_ms=30))
+            self.assertEqual(self._pdu_channel_states(sim)[pumps], _CHANNEL_RETRY_WAIT)
+
+            sim.set_gpio("pdu", "pumps_fault_n", True)
+            sim.step(500)
+            self.assertFalse(sim.gpio("pdu", "pumps_en"))
+            self.assertTrue(sim.wait_for_gpio("pdu", "pumps_en", True, timeout_ms=500))
+            sim.step(1100)
+            self.assertEqual(self._pdu_channel_states(sim)[pumps], _CHANNEL_ON)
 
     def test_pdu_bse3_satisfies_vcu_and_vcu_brake_lights_pdu_brake_light(self) -> None:
         with SilHarness(self.codec) as sim:
