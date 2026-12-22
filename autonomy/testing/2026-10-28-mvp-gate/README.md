@@ -1,3 +1,13 @@
+---
+campaign:
+  question: >-
+    Does the full stack, with no ground-truth shortcuts, pass every gate run
+    in Gazebo?
+  status: >-
+    Pass, 18 of 18 (11/1), and 18 of 18 again with camera fusion; skidpad
+    waived
+  data: Upload pending
+---
 # MVP software gate, 2026-10-28
 
 ## Question

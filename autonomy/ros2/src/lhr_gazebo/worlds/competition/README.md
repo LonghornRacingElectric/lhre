@@ -103,7 +103,7 @@ Launch independently requires acknowledgement and always logs the violations:
 ros2 launch lhr_gazebo gazebo_demo.launch.py \
   track_style:=amz_fsg seed:=1 allow_noncompliant_track:=true \
   perception:=lidar lidar_source:=mid360 estimator:=ekf safety:=true \
-  enable_stereo_camera:=true enable_camera_lidar_fusion:=true gui:=false rviz:=false
+  enable_stereo_camera:=true enable_camera_lidar_fusion:=true gui:=false
 ```
 
 Both layouts are fixed (`seed:=1` only). The simplified `perception:=sim`

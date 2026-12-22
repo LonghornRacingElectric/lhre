@@ -17,8 +17,20 @@ nothing here. Do not add `BUILD.bazel` files.
   runs the same build and `colcon test`. It runs when a PR touches
   `autonomy/`, `vehicle/` or the BobSim pin. If it fails, the required
   `All checks passed` check fails. PRs that touch only `autonomy/` skip the
-  Bazel jobs. [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
+  Bazel jobs. The job runs on hil's self-hosted runner while it is online.
+  Fork PRs, and every run while hil is offline, use GitHub's runner
+  ([runbook](../tools/ci/hil/README.md)). [ros2/README.md](ros2/README.md#tests-and-ci) lists the lint
   rules that the job enforces. Run them locally before you push, if you can.
+- From the repo root, `tools/check/check.sh autonomy` runs the docs
+  checks and the switched-off test scan. The repo's ruff and shellcheck
+  skip `autonomy/`, and it does not run colcon, so `colcon test` (with
+  `ament_lint`) stays the real check here. CI runs it
+  ([tools/check](../tools/check/README.md)).
+- The autonomy jobs run in a prebuilt image with every `rosdep` dependency,
+  pinned by digest in `ci.yml`. A dependency that you add to a
+  `package.xml` still installs at run time, but costs every job time until
+  a PR moves the pin
+  ([tools/ci/autonomy_image](../tools/ci/autonomy_image/README.md#when-a-new-dependency-lands)).
 - PRs that touch `autonomy/` need an approving review from a member of the
   `autonomous` GitHub team. `.github/CODEOWNERS` requests them, and the
   `main` ruleset requires the code-owner approval.
@@ -26,12 +38,17 @@ nothing here. Do not add `BUILD.bazel` files.
   teams which PRs are ours. It also makes CodeRabbit skip the PR.
   `.coderabbit.yaml` at the repo root sets this, and it also ignores
   `autonomy/` files.
-- Every demo script needs a ROS install. `rviz_demo.sh` and a default
-  `run_gazebo_demo.sh` (Gazebo GUI plus RViz) also need a display. Do not
-  run those in CI or from a headless agent. `run_demo.sh` opens no window.
-  Headless runs use `scripts/run_headless.sh` (kinematic) or
-  `run_gazebo_demo.sh gui:=false rviz:=false`. The second needs Gazebo,
-  which CI does not install.
+- Every demo script needs a ROS install. A default `run_gazebo_demo.sh`
+  opens the Gazebo GUI, which needs a display. Do not run it that way in CI
+  or from a headless agent. `run_demo.sh` opens no window. Headless runs use
+  `scripts/run_headless.sh` (kinematic) or `run_gazebo_demo.sh gui:=false`.
+  The second needs Gazebo, which CI does not install.
+- Foxglove is the only viewer
+  ([ADR-036](../docs/architecture/036-foxglove-only-viewer.md)). Do not add
+  RViz configs, nodes or arguments. Put new panels in the master layout
+  ([ros2/foxglove](ros2/foxglove/README.md#master-layout)).
+  `run_gazebo_demo.sh` starts `foxglove_bridge` by default, which needs no
+  display; the launch files leave it off unless `foxglove:=true`.
 - Without a ROS install (any Windows machine, most agents) you can edit and
   reason about the code but cannot build or run it. Say so instead of
   claiming a change was verified.
@@ -58,17 +75,22 @@ nothing here. Do not add `BUILD.bazel` files.
   live on SharePoint under _VMS_ > Autonomous > Test Data. Only the
   writeup, results table, chosen figures and scripts go in `testing/`
   ([testing/README.md](testing/README.md)).
-- Vehicle numbers (wheelbase, track, steering limit, masses, sensor
-  mounts) live only in `ros2/src/lhr_vehicle/config/vehicle.yaml`. Nodes
-  read them through `lhr_vehicle.load_vehicle()`, and C++ shells through
-  `lhr_vehicle::load_vehicle()`. Never hardcode them.
+- Vehicle numbers live only in the repo's `vehicle/` folder
+  ([vehicle/README.md](../vehicle/README.md)). Wheelbase, track, wheel
+  radius and masses come from `vehicle/vehicle.yml`, the file that BobSim
+  and the FMU also read. Steering limits, the body box, brakes and sensor
+  mounts are in `vehicle/autonomy.yml`. Nodes read both through `lhr_vehicle.load_vehicle()`, and C++ shells through
+  `lhr_vehicle::load_vehicle()`. Never hardcode them. The parsing lives in
+  the shared `vehicle/loader/`, which has no ROS. `lhr_vehicle` adds the
+  ament lookup.
 - `lhr_gazebo/scripts/generate_vehicle_model.py` generates four models
-  from that file. The models live in `lhr_gazebo/models/fsae_vehicle/`.
+  from those files. The models live in `lhr_gazebo/models/fsae_vehicle/`.
   Gazebo dynamics use `model.sdf` without cameras and `model_stereo.sdf`
   with cameras. The sensor-only FMU plant uses `model_fmu.sdf` without
   cameras and `model_fmu_stereo.sdf` with cameras.
-  Edit the YAML or the templates in `lhr_gazebo/templates/`.
-  Run the generator again. Commit the YAML and all four generated SDFs.
+  Edit `vehicle/autonomy.yml`, `vehicle/vehicle.yml` or the templates in
+  `lhr_gazebo/templates/`. Run the generator again. Commit the edited files
+  and all four generated SDFs.
   The `lhr_gazebo` tests fail if any committed model is stale.
 - Packages map to software lanes (table in [README.md](README.md)). Keep a
   change inside the owning lane's packages where possible.
@@ -78,25 +100,16 @@ nothing here. Do not add `BUILD.bazel` files.
   [`docs/plans/`](docs/plans/README.md) are working docs for contributors
   and agents, not onboarding material.
 - These pages are on the published site with the rest of the repo. A new
-  page needs a `nav` entry in the root `mkdocs.yml`. From the repo root,
+  page needs a `nav` entry in the root `mkdocs.yml`, except a testing
+  campaign. The docs build adds each campaign to the nav and to the index
+  tables. Give its README the `campaign:` front matter that
+  [testing/README.md](testing/README.md#index-fields) describes. From the repo root,
   `uv run --group docs mkdocs build --strict` must pass. It fails on broken
   links.
 - When you add or rename a node parameter that the Gazebo stack uses,
   expose it in `ros2/src/lhr_gazebo/launch/gazebo_demo.launch.py` in the
-  same change:
-  - Declare the launch argument.
-  - Forward its `LaunchConfiguration` to the owning node in every
-    applicable perception branch (`sim` and `lidar`).
-  - Match the node's default. Use explicit `ParameterValue` types for
-    strings, floats, integers and booleans, so CLI values keep the declared
-    ROS type.
-  - Keep intentional mode-specific defaults. Document any parameter that
-    you do not expose, and say why.
-  - Update the adjacent README with the usage.
-  - Verify the defaults and non-default overrides through launch evaluation
-    and node startup, in every applicable branch.
-
-  A declared launch argument alone is not evidence that a parameter reaches
-  the node. If ROS is unavailable, report which checks remain unverified.
+  same change. The
+  [expose-launch-parameter](docs/skills/expose-launch-parameter/SKILL.md)
+  skill has the steps.
 - The live plan, timeline, and hardware decisions are in Notion (VMS /
   Autonomous). If a doc here disagrees with Notion, Notion wins.

@@ -1,8 +1,56 @@
 # CI workflows
 
-The unified `ci.yml` checks pull requests, pushes to `main` and
-`vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates the
-path-gated jobs. PR and push checks never publish artifacts.
+The unified `ci.yml` checks pull requests, merge queue runs, pushes to `main`
+and `vms/telemetry-pdr`, weekly and manual runs. `All checks passed` aggregates
+the path-gated jobs. PR, merge queue and push checks never publish artifacts
+([ADR-037](architecture/037-merge-queue.md)).
+
+## The gate
+
+Every check that gates a merge is a job in
+[`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
+`All checks passed` is the only required check. It fails if a job failed
+or was cancelled, or if `Changes` failed. A job skips only when `Changes`
+says that its paths did not change. If `Changes` fails, every job runs.
+[tools/ci](../tools/ci/README.md) has the area map, the merge queue and the
+helper scripts. [tools/lint](../tools/lint/README.md) has the `Lint` job.
+
+The other workflows do not gate a merge:
+
+| Workflow | What it does |
+| -------- | ------------ |
+| `docs.yml` | Publishes the docs site. |
+| `simulation.yml`, `simulation-next.yml` | Run the scheduled simulation jobs. |
+| `pr-conflicts.yml` | Labels a PR that conflicts with its base `merge-conflict`, and comments once. It runs after each push to `main` and every 6 hours. |
+| `autonomy-image.yml` | Builds the image that the autonomy jobs run in. |
+| `codeql.yml` | Runs CodeQL code scanning on every PR in two jobs, `CodeQL scan` and `CodeQL scan (C/C++)`. Its alerts show in the `CodeQL` check. C/C++ needs its own job, because `build-mode: none` takes one language for each job. |
+
+### Read a failure
+
+Open the summary page of the run. `All checks passed` lists the result of
+each job. A failed Bazel job lists each failed test with the end of its
+log. To run the same checks on your machine, run
+[`tools/check/check.sh`](../tools/check/README.md).
+
+### Add a check
+
+1. Add a job to `ci.yml`.
+2. If the job is path-gated, add an area for it in `AREAS` in
+   `tools/ci/changes.py`, a case in its test, and an output in `Changes`.
+3. Add the job to the `needs` of `all-checks`. `All checks passed` fails
+   if a job is missing from its `needs`.
+4. If `tools/check/check.sh` can run the check in a few minutes on a
+   laptop, add it there too.
+
+Keep the names of the existing jobs. Rulesets and people refer to them.
+
+## Autonomy CI image
+
+`autonomy-image.yml` builds the image that the autonomy jobs in `ci.yml`
+run in. It pushes the image to GHCR from `main`, every week and by hand,
+and it gates no merge. A PR moves the digest that `ci.yml` pins
+([tools/ci/autonomy_image](../tools/ci/autonomy_image/README.md),
+[ADR-039](architecture/039-autonomy-ci-image.md)).
 
 ## Deployment releases
 
@@ -10,7 +58,8 @@ Publication requires an explicit **Run workflow → publish** selection. After
 verification, that manual run publishes the Bazel-built ARM64 BEVO core and a
 matching server contract bundle. Generated artifacts come from the tested revision, including
 executable-only fixes; publication is not conditional on a schema-hash change.
-Wire compatibility is checked against the PR base or previous push revision.
+The Telemetry job checks wire compatibility against the PR base, the merge
+group's parent commit in the merge queue, or the previous push revision.
 
 The bundle binds the source revision, protobuf descriptor/semantic manifest,
 CAN definitions, storage contract, generated additive SQL, wire lock and BEVO

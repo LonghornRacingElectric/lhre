@@ -172,3 +172,277 @@ for SUDO in "" sudo; do
     expected="$expected"$'\n'"$(printf '%s\n' --config "$override")"
     [[ "$(run_command schema-serve --config "$override")" == "$expected" ]]
 done
+
+# ensure_env: a fresh checkout gets a private .env copied from the template.
+env_repo="$fixture/env repo"
+mkdir -p "$env_repo"
+printf '# comment\nPOSTGRES_USER=electric\nQUERY_API_TOKEN=local_token\n# OPTIONAL=1\n' > "$env_repo/.env.example"
+(
+    REPO_ROOT="$env_repo"
+    ensure_env >/dev/null
+    cmp -s "$env_repo/.env" "$env_repo/.env.example"
+    [[ "$(stat -c %a "$env_repo/.env" 2>/dev/null || stat -f %Lp "$env_repo/.env")" == 600 ]]
+)
+
+# An older .env gets only the keys it lacks. Its own values stay.
+printf 'export POSTGRES_USER=mine\n' > "$env_repo/.env"
+(
+    REPO_ROOT="$env_repo"
+    unset TELEMETRY_STORAGE_ROOT
+    [[ "$(ensure_env)" == *"QUERY_API_TOKEN"* ]]
+    grep -qx 'export POSTGRES_USER=mine' "$env_repo/.env"
+    grep -qx 'QUERY_API_TOKEN=local_token' "$env_repo/.env"
+    # set -e ignores a negated command, so compare the count instead.
+    [[ "$(grep -c -e '^POSTGRES_USER=electric' -e 'OPTIONAL' "$env_repo/.env")" == 0 ]]
+    before="$(cat "$env_repo/.env")"
+    [[ -z "$(ensure_env)" ]]
+    [[ "$(cat "$env_repo/.env")" == "$before" ]]
+)
+
+# The production box gets a warning, not local placeholder secrets.
+rm "$env_repo/.env"
+(
+    REPO_ROOT="$env_repo"
+    export TELEMETRY_STORAGE_ROOT=/mnt/server_ssd
+    # Warn and continue as before this check, but never copy the template.
+    [[ "$(ensure_env)" == *"does not exist"* ]]
+    [[ ! -e "$env_repo/.env" ]]
+)
+printf 'POSTGRES_USER=prod\n' > "$env_repo/.env"
+(
+    REPO_ROOT="$env_repo"
+    export TELEMETRY_STORAGE_ROOT=/mnt/server_ssd
+    [[ "$(ensure_env)" == *"does not set: QUERY_API_TOKEN"* ]]
+    [[ "$(cat "$env_repo/.env")" == "POSTGRES_USER=prod" ]]
+)
+
+# A component that fails must fail `up` and `build`, with no success line.
+(
+    REPO_ROOT="$env_repo"
+    # A release config in the caller's shell would change what `build` runs.
+    unset TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    up_component() { [[ "$1" != ingest ]]; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when a component fails" >&2
+            exit 1
+        fi
+        [[ "$output" != *"✓ Built"* && "$output" != *"✓ Core stack up"* ]]
+    done
+    up_component() { :; }
+    [[ "$(run_command build 2>&1)" == *"Built + started"* ]]
+)
+
+# If .env cannot be prepared, `up` and `build` start nothing and fail.
+(
+    REPO_ROOT="$env_repo"
+    unset TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    ensure_env() { return 1; }
+    started="$fixture/started"
+    up_component() { echo "$1" >> "$started"; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when ensure_env fails" >&2
+            exit 1
+        fi
+        [[ "$output" != *"✓"* && ! -e "$started" ]]
+    done
+)
+
+# A real copy failure in ensure_env also stops `up` and `build`.
+(
+    copy_repo="$fixture/copy repo"
+    mkdir -p "$copy_repo"
+    command cp "$env_repo/.env.example" "$copy_repo/.env.example"
+    REPO_ROOT="$copy_repo"
+    unset TELEMETRY_STORAGE_ROOT TELEMETRY_RELEASE_CONFIG TELEMETRY_RELEASE_REFERENCE
+    cp() { return 1; }
+    started="$fixture/started after copy"
+    up_component() { echo "$1" >> "$started"; }
+    for command in up build; do
+        if output="$(run_command "$command" 2>&1)"; then
+            echo "$command must fail when .env cannot be created" >&2
+            exit 1
+        fi
+        [[ "$output" == *"Cannot create"* && "$output" != *"✓"* && ! -e "$started" ]]
+    done
+)
+
+# The viewer build checks lint and types before `next build` deletes the
+# live build, and puts the old build back if the build itself fails.
+(
+    viewer_dir="$fixture/viewer"
+    calls="$fixture/viewer calls"
+    mkdir -p "$viewer_dir/node_modules"
+    ensure_viewer_schema() { :; }
+    ensure_node() { :; }
+    tsc_check="exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json"
+    npm() {
+        echo "npm $*" >> "$calls"
+        case "${fail_step:-none}" in
+            lint) [[ "$*" != "run lint" ]] ;;
+            types) [[ "$*" != "$tsc_check" ]] ;;
+        esac
+    }
+    pm2() { echo "pm2 $1" >> "$calls"; }
+
+    up_pm2_component viewer "$viewer_dir" 1
+    [[ "$(cat "$calls")" == $'npm run lint\nnpm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json\nnpm run build\npm2 startOrReload\npm2 save' ]]
+
+    for fail_step in lint types; do
+        rm -f "$calls"
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a failed $fail_step must stop the viewer build" >&2
+            exit 1
+        fi
+        [[ "$output" == *"running viewer is unchanged"* ]]
+        if grep -q -e "run build" -e "pm2" "$calls"; then
+            echo "a failed $fail_step must not build or reload" >&2
+            exit 1
+        fi
+    done
+
+    # Model next build: delete all of .next but its cache, write part of a
+    # new build, then succeed or fail.
+    next_dir="$viewer_dir/.next"
+    npm() {
+        [[ "$*" == "run build" ]] || return 0
+        find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
+        mkdir -p "$next_dir/cache" "$next_dir/server"
+        echo new > "$next_dir/BUILD_ID"
+        echo new > "$next_dir/cache/entry"
+        [[ "${fail_step:-none}" != build ]]
+    }
+    rm -rf "$next_dir"
+    mkdir -p "$next_dir/static" "$next_dir/cache"
+    echo old > "$next_dir/BUILD_ID"
+    echo old > "$next_dir/static/chunk.js"
+    echo old > "$next_dir/cache/entry"
+
+    fail_step=build
+    if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a failed build must fail the viewer deploy" >&2
+        exit 1
+    fi
+    [[ "$output" == *"Restored the previous viewer build"* ]]
+    [[ "$(cat "$next_dir/BUILD_ID")" == old && "$(cat "$next_dir/static/chunk.js")" == old ]]
+    [[ ! -e "$next_dir/server" && ! -e "$viewer_dir/.next.prev" ]]
+
+    fail_step=none
+    up_pm2_component viewer "$viewer_dir" 1
+    [[ "$(cat "$next_dir/BUILD_ID")" == new && ! -e "$next_dir/static" && ! -e "$viewer_dir/.next.prev" ]]
+
+    # A signal during the build (Ctrl-C, a dropped SSH session) also puts the
+    # old build back. The model build deletes .next, then signals the shell
+    # that runs the deploy, the parent of the build's subshell. A model mv
+    # sends a second signal during the restore. The shell runs find, and
+    # find runs mv, so the deploy shell is the parent of mv's parent.
+    fake_bin="$fixture/fake bin"
+    mkdir -p "$fake_bin"
+    cat > "$fake_bin/mv" <<FAKE_MV
+#!/usr/bin/env bash
+if [[ ! -e "\$SECOND_SIGNAL_SENT" ]]; then
+    touch "\$SECOND_SIGNAL_SENT"
+    kill -s "\$SECOND_SIGNAL" "\$(ps -o ppid= -p "\$PPID" | tr -d ' ')"
+fi
+exec $(command -v mv) "\$@"
+FAKE_MV
+    chmod +x "$fake_bin/mv"
+    for signal in INT TERM HUP; do
+        rm -rf "$next_dir" "$viewer_dir/.next.prev" "$fixture/second signal sent"
+        mkdir -p "$next_dir/static"
+        echo old > "$next_dir/BUILD_ID" && echo old > "$next_dir/static/chunk.js"
+        calls="$fixture/viewer calls after $signal"
+        npm() {
+            [[ "$*" == "run build" ]] || return 0
+            find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
+            echo new > "$next_dir/BUILD_ID"
+            local build_shell=$BASHPID
+            kill -s "$signal" "$(ps -o ppid= -p "$build_shell" | tr -d ' ')"
+            # The build itself succeeds, so only the trap can restore.
+            return 0
+        }
+        pm2() { echo "pm2 $1" >> "$calls"; }
+        if output="$(PATH="$fake_bin:$PATH" SECOND_SIGNAL="$signal" \
+                SECOND_SIGNAL_SENT="$fixture/second signal sent" \
+                up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a $signal during the build must fail the viewer deploy" >&2
+            exit 1
+        fi
+        [[ -e "$fixture/second signal sent" ]]
+        [[ "$output" == *"Restored the previous viewer build"* && "$output" != *"build failed"* ]]
+        [[ "$(cat "$next_dir/BUILD_ID")" == old && "$(cat "$next_dir/static/chunk.js")" == old ]]
+        [[ ! -e "$viewer_dir/.next.prev" && ! -e "$calls" ]]
+    done
+    pm2() { echo "pm2 $1" >> "$calls"; }
+
+    # A signal during the restore after a failed build does not stop it.
+    rm -rf "$next_dir" "$viewer_dir/.next.prev" "$fixture/second signal sent"
+    mkdir -p "$next_dir/static"
+    echo old > "$next_dir/BUILD_ID" && echo old > "$next_dir/static/chunk.js"
+    npm() {
+        [[ "$*" == "run build" ]] || return 0
+        find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +
+        return 1
+    }
+    if output="$(PATH="$fake_bin:$PATH" SECOND_SIGNAL=TERM \
+            SECOND_SIGNAL_SENT="$fixture/second signal sent" \
+            up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a failed build must fail the viewer deploy" >&2
+        exit 1
+    fi
+    [[ -e "$fixture/second signal sent" && "$output" == *"Restored the previous viewer build"* ]]
+    [[ "$(cat "$next_dir/BUILD_ID")" == old && "$(cat "$next_dir/static/chunk.js")" == old ]]
+    [[ ! -e "$viewer_dir/.next.prev" ]]
+    echo new > "$next_dir/BUILD_ID"
+
+    # A signal during the backup copy removes the partial backup and leaves
+    # .next as it was, so the next build is not blocked.
+    for signal in INT TERM HUP; do
+        calls="$fixture/viewer calls after copy $signal"
+        npm() { echo "npm $*" >> "$calls"; }
+        cp() { command cp "$@"; kill -s "$signal" "$BASHPID"; }
+        if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+            echo "a $signal during the backup must fail the viewer deploy" >&2
+            exit 1
+        fi
+        unset -f cp
+        [[ ! -e "$viewer_dir/.next.prev" && "$(cat "$next_dir/BUILD_ID")" == new ]]
+        [[ "$(cat "$next_dir/static/chunk.js")" == old ]]
+        if grep -q -e "run build" -e "pm2" "$calls"; then
+            echo "a $signal during the backup must not build or reload" >&2
+            exit 1
+        fi
+    done
+
+    # A failed backup copy stops before the build and leaves .next as it was.
+    calls="$fixture/viewer calls after copy"
+    npm() { echo "npm $*" >> "$calls"; }
+    copies=0
+    cp() { copies=$((copies + 1)); [[ $copies -lt 2 ]] && command cp "$@"; }
+    mkdir -p "$next_dir/static" && echo live > "$next_dir/static/chunk.js"
+    if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a failed backup must stop the viewer build" >&2
+        exit 1
+    fi
+    unset -f cp
+    [[ "$output" == *"Cannot back up"* && ! -e "$viewer_dir/.next.prev" ]]
+    [[ "$(cat "$next_dir/BUILD_ID")" == new && "$(cat "$next_dir/static/chunk.js")" == live ]]
+    if grep -q -e "run build" -e "pm2" "$calls"; then
+        echo "a failed backup must not build or reload" >&2
+        exit 1
+    fi
+
+    # A leftover backup from an interrupted build is kept, and nothing runs.
+    calls="$fixture/viewer calls after interrupt"
+    mkdir -p "$viewer_dir/.next.prev" && echo good > "$viewer_dir/.next.prev/BUILD_ID"
+    if output="$(up_pm2_component viewer "$viewer_dir" 1 2>&1)"; then
+        echo "a leftover backup must stop the viewer build" >&2
+        exit 1
+    fi
+    [[ "$output" == *"interrupted viewer build"* && "$(cat "$viewer_dir/.next.prev/BUILD_ID")" == good ]]
+    if grep -q -e "run build" -e "pm2" "$calls" 2>/dev/null; then
+        echo "a leftover backup must not build or reload" >&2
+        exit 1
+    fi
+)

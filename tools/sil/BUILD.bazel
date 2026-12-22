@@ -1,0 +1,115 @@
+"""Multi-process host integration harness (SIL) over loopback TCP."""
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("//tools/firmware:warnings.bzl", "FIRMWARE_WARNINGS")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "protocol",
+    srcs = ["protocol.cpp"],
+    hdrs = ["protocol.hpp"],
+    copts = FIRMWARE_WARNINGS,
+    deps = ["//drivers/lhal"],
+)
+
+cc_test(
+    name = "protocol_test",
+    size = "small",
+    srcs = ["protocol_test.cpp"],
+    deps = [
+        ":protocol",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "node",
+    srcs = ["node.cpp"],
+    hdrs = ["node.hpp"],
+    copts = FIRMWARE_WARNINGS,
+    linkopts = select({
+        "@platforms//os:windows": ["-lws2_32"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":protocol",
+        "//drivers/lhal:host",
+    ],
+)
+
+cc_binary(
+    name = "test_peer_node",
+    srcs = ["test_peer_sim.cpp"],
+    copts = FIRMWARE_WARNINGS,
+    deps = [
+        ":node",
+        "//lib/codegen/cpp:can_bench",
+        "//lib/codegen/cpp:can_dui",
+        "//lib/codegen/cpp:can_hvc",
+        "//lib/codegen/cpp:can_inverter",
+        "//lib/codegen/cpp:can_pdu",
+        "//lib/codegen/cpp:can_vcu",
+    ],
+)
+
+py_library(
+    name = "sil_pkg",
+    srcs = ["__init__.py"],
+)
+
+py_library(
+    name = "can_codec",
+    srcs = ["can_codec.py"],
+    deps = [
+        ":sil_pkg",
+        "//lib/spec:ir",
+        "@lhre_pypi//bazel_runfiles",
+    ],
+)
+
+py_test(
+    name = "can_codec_test",
+    size = "small",
+    srcs = ["can_codec_test.py"],
+    args = ["$(rlocationpaths //lib/spec:files)"],
+    data = ["//lib/spec:files"],
+    deps = [
+        ":can_codec",
+        "//lib/spec:ir",
+    ],
+)
+
+py_library(
+    name = "orchestrator",
+    srcs = ["orchestrator.py"],
+    deps = [
+        ":can_codec",
+        ":sil_pkg",
+    ],
+)
+
+py_test(
+    name = "integration_test",
+    size = "small",
+    srcs = ["integration_test.py"],
+    args = [
+        "$(rlocationpath //boards/VCU:vcu_sil_node)",
+        "$(rlocationpath //boards/VCU:vcu_bringup_sil_node)",
+        "$(rlocationpath :test_peer_node)",
+        "$(rlocationpaths //lib/spec:files)",
+    ],
+    data = [
+        ":test_peer_node",
+        "//boards/VCU:vcu_bringup_sil_node",
+        "//boards/VCU:vcu_sil_node",
+        "//lib/spec:files",
+    ],
+    deps = [
+        ":can_codec",
+        ":orchestrator",
+    ],
+)

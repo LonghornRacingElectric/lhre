@@ -5,7 +5,7 @@ SQLAlchemy==2.0.0
 psycopg2-binary==2.9.9
 psycopg==3.2.12
 protobuf==7.35.1
-requests==2.31.0
-python-dotenv==1.1.1
-kafka-python==2.2.15
+requests==2.33.0
+python-dotenv==1.2.2
+kafka-python==2.3.2
 grpcio==1.76.0

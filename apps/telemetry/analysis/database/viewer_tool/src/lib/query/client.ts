@@ -1,13 +1,23 @@
+import { gatewayUrl, missingTokenMessage, rejectedTokenMessage, unreachableMessage } from "./setup";
+
 // Server-side consumers share the gateway and never expose its token.
 export async function gatewayJSON<T>(path: string, body?: unknown): Promise<T> {
   const token = process.env.QUERY_API_TOKEN;
-  if (!token) throw new Error("QUERY_API_TOKEN is not configured");
-  const result = await fetch(`${process.env.QUERY_GATEWAY_URL || "http://127.0.0.1:8090"}${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(35000), cache: "no-store",
-  });
+  if (!token) throw new Error(missingTokenMessage());
+  let result: Response;
+  try {
+    result = await fetch(`${gatewayUrl()}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(35000), cache: "no-store",
+    });
+  } catch (error) {
+    // A timeout is a slow gateway, not a missing one. Keep its own error.
+    if (error instanceof Error && error.name === "TimeoutError") throw error;
+    throw new Error(unreachableMessage(), { cause: error });
+  }
+  if (result.status === 401) throw new Error(rejectedTokenMessage());
   if (!result.ok) throw new Error(`Gateway HTTP ${result.status}: ${(await result.text()).slice(0, 1000)}`);
   return result.json() as Promise<T>;
 }

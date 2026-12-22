@@ -3,23 +3,46 @@
 #
 #   scripts/sanitize.sh address,undefined   # ASan + UBSan, every gtest
 #   scripts/sanitize.sh thread              # TSan, core gtests only
+#   scripts/sanitize.sh --list              # the packages it rebuilds
 #
 # Run from ros2/ after a normal `colcon build`, with install/setup.bash
-# sourced: only lhr_cpp and the packages that use it are rebuilt, into
+# sourced: only lhr_cpp and the CMake packages that use it are rebuilt, into
 # build-san-<mode>/ and install-san-<mode>/, on top of the normal install.
-# CI runs both modes.
+# CI runs each mode in its own job, which first builds what --list prints.
 #
-# Only gtests run. The Python bindings can't load a sanitizer runtime, and
-# TSan runs only the tests lhr_add_gtest labels "core" (no ROS), since rclcpp
-# and DDS aren't built with TSan and report races of their own.
+# Only gtests run. Python packages that use lhr_cpp (lhr_demo and lhr_gazebo,
+# for the launch switch) aren't selected: they compile nothing, and colcon
+# would run their whole pytest suites outside any sanitizer. TSan runs only
+# the tests lhr_add_gtest labels "core" (no ROS), since rclcpp and DDS aren't
+# built with TSan and report races of their own.
 set -euo pipefail
 
-mode=${1:?usage: scripts/sanitize.sh address,undefined|thread}
+# lhr_cpp and the packages that use it themselves (depth 1), less the Python
+# ones: colcon lists each package's build type last, as "(ros.ament_cmake)"
+# or "(ros.ament_python)". Plain --packages-above also takes everything that
+# depends on one of them, which since lhr_vehicle uses lhr_cpp is most of the
+# workspace, and it took the CI step from 1.5 to 12 minutes. A listing needs
+# no log directory.
+select_packages() {
+  local listing selected
+  listing=$(colcon --log-base /dev/null list --packages-above-depth 1 lhr_cpp) || return 1
+  selected=$(awk -F '\t' '$3 ~ /cmake\)$/ { print $1 }' <<< "$listing")
+  if [ -z "$selected" ]; then
+    echo "sanitize.sh: no CMake package here uses lhr_cpp. Run from ros2/." >&2
+    return 1
+  fi
+  echo "$selected"
+}
+
+mode=${1:?usage: scripts/sanitize.sh address,undefined|thread|--list}
 case "$mode" in
   address,undefined) label=gtest ;;
   thread) label=core ;;
+  --list) select_packages; exit ;;
   *) echo "unknown mode $mode: use address,undefined or thread" >&2; exit 2 ;;
 esac
+selection=$(select_packages)
+mapfile -t packages <<< "$selection"
 name=${mode//,/-}
 build=build-san-$name
 install=install-san-$name
@@ -74,11 +97,8 @@ else
   echo "sanitize.sh: couldn't build a $mode probe; not checking the runtime"
 fi
 
-# Depth 1: the packages that use lhr_cpp themselves. Plain --packages-above
-# also takes everything that depends on one of them, which since lhr_vehicle
-# uses lhr_cpp is most of the workspace (Python only, nothing to sanitize),
-# and it took the CI step from 1.5 to 12 minutes.
-colcon build --packages-above-depth 1 lhr_cpp --build-base "$build" \
+echo "sanitize.sh: rebuilding ${packages[*]}"
+colcon build --packages-select "${packages[@]}" --build-base "$build" \
   --install-base "$install" \
   --cmake-args -DLHR_SANITIZE="$mode" -DCMAKE_BUILD_TYPE=RelWithDebInfo
 
@@ -98,7 +118,7 @@ fi
 echo "sanitize.sh: $total tests labeled $label"
 
 status=0
-"${run[@]}" colcon test --packages-above-depth 1 lhr_cpp --build-base "$build" \
+"${run[@]}" colcon test --packages-select "${packages[@]}" --build-base "$build" \
   --install-base "$install" --ctest-args -L "$label" \
   --return-code-on-test-failure --event-handlers console_cohesion+ || status=$?
 colcon test-result --test-result-base "$build" || true

@@ -75,10 +75,13 @@ def test_clock_jumping_backwards_stops_the_wheels(adapter):
 @pytest.mark.parametrize('adapter', [['-p', 'cmd_timeout_s:=0.0']],
                          indirect=True)
 def test_zero_disables_the_watchdog(adapter):
-    node, _ = adapter
+    node, wheels = adapter
     assert node._cmd_timeout == 0.0
-    # Node.timers is a generator in Jazzy.
-    assert list(node.timers) == []
+    # The timer stays for the heartbeat stop (test_heartbeat_stop.py), but a
+    # command gap alone stops nothing.
+    node._apply(5.0, 0.0, 10.0)
+    node._tick(100.0)
+    assert all(len(w.values) == 1 for w in wheels)
 
 
 def _launch_params(monkeypatch, **overrides):

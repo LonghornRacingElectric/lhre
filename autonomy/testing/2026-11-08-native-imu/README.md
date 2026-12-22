@@ -1,3 +1,13 @@
+---
+campaign:
+  question: >-
+    Does Gazebo's actual IMU receive configured noise/bias, and what does it
+    do to EKF error?
+  status: >-
+    Native model/wiring implemented; historical noisy gate fails;
+    current-branch runtime comparison pending
+  table: simulator-validation
+---
 # Native Gazebo IMU fidelity
 
 Issue [#171](https://github.com/LonghornRacingElectric/lhre/issues/171) identified

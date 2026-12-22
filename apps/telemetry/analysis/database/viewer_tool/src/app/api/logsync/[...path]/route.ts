@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 
-const LOGSYNC_URL = (process.env.LOGSYNC_URL ?? "http://localhost:8090").replace(/\/$/, "");
+const LOGSYNC_URL = (process.env.LOGSYNC_URL ?? "http://localhost:8095").replace(/\/$/, "");
 
 // Upstream headers worth surfacing to the browser.
 const PASS_THROUGH = [

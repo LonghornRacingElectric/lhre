@@ -61,15 +61,14 @@ def _yaw(q):
 
 def nose_m(vehicle):
     """Return how far the car's foremost point is ahead of base_link, as the world uses."""
-    return max(vehicle.chassis_center_x_m + vehicle.body_length_m / 2.0,
-               vehicle.wheelbase_m + vehicle.wheel_radius_m)
+    return max(vehicle.body_front_x_m, vehicle.wheelbase_m + vehicle.wheel_radius_m)
 
 
 class SkidpadPlanner(Node):
     """Acquire the skidpad layout from staging, then publish the route ahead."""
 
-    def __init__(self):
-        super().__init__('skidpad_planner')
+    def __init__(self, **kwargs):
+        super().__init__('skidpad_planner', **kwargs)
         for name, value in {**PLANNER_DEFAULTS, **TOPIC_DEFAULTS}.items():
             self.declare_parameter(name, value)
         self._limits = {name: self.get_parameter(name).value for name in PLANNER_DEFAULTS}
@@ -121,6 +120,9 @@ class SkidpadPlanner(Node):
         pose = (p.x, p.y, _yaw(msg.pose.pose.orientation))
         if msg.header.frame_id != 'map' or not all(map(math.isfinite, pose)):
             return
+        self._receive_pose(pose)
+
+    def _receive_pose(self, pose):
         self._pose, self._odom_time = pose, self._now()
         if self._prior is None:
             # The car stages per DD.4.3 and the EKF starts from that spot.
@@ -140,13 +142,20 @@ class SkidpadPlanner(Node):
         return np.asarray(points, dtype=float).reshape(-1, 2), names
 
     def _colors_cb(self, msg):
-        points, names = self._points(msg, ('blue_cones', 'yellow_cones'))
-        self._colors = points, np.array([0 if n == 'blue_cones' else 1 for n in names], dtype=int)
+        self._colors = self._decode_colors(msg)
+
+    @classmethod
+    def _decode_colors(cls, msg):
+        points, names = cls._points(msg, ('blue_cones', 'yellow_cones'))
+        return points, np.array([0 if n == 'blue_cones' else 1 for n in names], dtype=int)
 
     def _cones_cb(self, msg):
+        if self._pose is not None and not self._fault:
+            self._receive_cones(self._points(msg)[0])
+
+    def _receive_cones(self, points):
         if self._pose is None or self._prior is None or self._fault:
             return
-        points, _ = self._points(msg)
         near = np.linalg.norm(points - self._pose[:2], axis=1) <= self._limits['fit_range_m']
         points = points[near]
         if self._route is None:

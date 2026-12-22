@@ -25,6 +25,8 @@ The DUI is a plain CAN peripheral this year.
 | `:vcu_rtos_test`          | Real FreeRTOS tasks under the simulator port.           |
 | `:control_stall_rtos_test` / `:telemetry_stall_rtos_test` | The same tasks with one stuck: the supervisor stops feeding the watchdog. |
 | `:vcu_sim`                | Scripted drive under the simulator (`bazel run --config=local`). |
+| `:vcu_sil_node`           | Host SIL binary for `vcu::App`, used by [tools/sil](../../tools/sil/README.md). |
+| `:vcu_bringup_sil_node`   | Host SIL binary for `vcu::TestApp`, used by [tools/sil](../../tools/sil/README.md). |
 | `:telemetry_can_fixture`  | Deterministic CAN output from the vehicle app for BEVO integration tests. |
 | `:release`                | Vehicle elf/bin/hex for CI artifacts.              |
 | `:vcu_sil_rig`, `:libvcu_sil.so` | Software-in-the-loop: the app driven by a car model ([Sil/](Sil/README.md)). Host only; the `.so` is Linux only. |

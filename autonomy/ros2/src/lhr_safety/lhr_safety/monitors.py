@@ -85,7 +85,7 @@ class SafetyConfig:
     # STEER_TRACKING compares the measured steering angle (the steering
     # encoder; Gazebo's steering joints in sim) with the command, once the
     # actuator has had time to get there at max_steer_rate_rad_s (#208).
-    # The node fills the rate and the lock in from vehicle.yaml. The
+    # The node fills the rate and the lock in from autonomy.yml. The
     # actuator clamps a command past the lock, so the reference does too: a
     # saturated actuator is not a stuck one.
     max_steer_rate_rad_s: float = math.inf
@@ -171,10 +171,21 @@ class SafetyMonitor:
         self._last_wheels = now
 
     def on_mission(self, now: float, armed: bool, driving: bool = False):
-        """Feed one mission status; armed means READY or DRIVING."""
+        """
+        Feed one mission status; armed means READY or DRIVING.
+
+        A status that is not armed drops the geofence until the next arming.
+        """
         self._last_mission = now
         self._mission_armed = armed
         self._driving = driving
+        if not armed:
+            # The fence only exists while armed (#395). A car towed or
+            # pushed away after an e-stop must be able to arm again where
+            # it stands, and the next arming centres a new fence there
+            # before any check reads it. A trip it caused stays latched.
+            self._origin = None
+            self._outside = self._outside_seen = False
 
     def on_cone_map(self, now: float, stamp: Optional[float]):
         """

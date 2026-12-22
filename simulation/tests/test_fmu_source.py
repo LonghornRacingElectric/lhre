@@ -1,3 +1,4 @@
+import re
 import subprocess
 from pathlib import Path
 
@@ -16,6 +17,45 @@ def test_orion_exports_wheel_rates_from_the_public_hub_flanges():
     model = model_text('FixtureVehicle', .5)
     for hub, corner in enumerate(('FL', 'FR', 'RL', 'RR'), start=1):
         assert f'wheelSpeed{corner} = der(chassis.wheelHub_{hub}.flange.phi);' in model
+
+
+def test_orion_exports_body_pitch_heave_wheel_spin_and_spring_lengths():
+    model = model_text('FixtureVehicle', .5)
+    assert '  output Real pitch(unit="rad");' in model
+    assert '  output Real heave(unit="m");' in model
+    assert 'pitch = -Modelica.Math.asin(forwardAxis[3]);' in model
+    assert 'heave = rearPosition[3] - rearReferenceZ;' in model
+    corners = zip(('FL', 'FR', 'RL', 'RR'),
+                  ('frontLeft', 'frontRight', 'rearLeft', 'rearRight'), strict=True)
+    for hub, (corner, side) in enumerate(corners, start=1):
+        assert f'  output Real wheelSpinAngle{corner}(unit="rad");' in model
+        assert f'wheelSpinAngle{corner} = chassis.wheelHub_{hub}.flange.phi;' in model
+        assert f'  output Real springLength{corner}(unit="m");' in model
+        assert f'springLength{corner} = controlBus.chassisBus.{side}SpringLength;' in model
+
+
+BOBLIB = Path(__file__).resolve().parents[1]/'bobsim/engines/boblib'
+
+
+def _class_text(name):
+    """Return the source of a BobLib class and of every BobLib class it extends."""
+    text = (BOBLIB/(name.replace('.', '/') + '.mo')).read_text()
+    parents = re.findall(r'^\s*extends\s+(BobLib\.[\w.]+)', text, re.MULTILINE)
+    return text + ''.join(_class_text(parent) for parent in parents)
+
+
+def test_orion_reads_only_chassis_fields_that_any_vehicle_fmi_chassis_declares():
+    """VehicleFMI's chassis is replaceable, so the wrapper may use only its constraining interface."""
+    fmi = (BOBLIB/'BobLib/Experiments/Standards/VehicleFMI.mo').read_text()
+    interface = _class_text(re.search(r'constrainedby\s+(BobLib\.[\w.]+)', fmi).group(1))
+    model = model_text('FixtureVehicle', .5)
+    used = set(re.findall(r'(?<![\w.])chassis\.(\w+)', model))
+    assert used
+    missing = {name for name in used if not re.search(rf'\b{name}\b', interface)}
+    assert not missing, f'Not in the VehicleFMI chassis interface: {sorted(missing)}'
+    bus = (BOBLIB/'BobLib/Chassis/Interfaces/ChassisBus.mo').read_text()
+    for name in re.findall(r'controlBus\.chassisBus\.(\w+)', model):
+        assert re.search(rf'\b{name}\b', bus), name
 
 
 def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():

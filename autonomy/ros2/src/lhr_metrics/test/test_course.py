@@ -15,8 +15,8 @@ def lane(half_width=1.75, cones=()):
 
 def test_envelope_covers_yaml_chassis_and_wheel_steering_sweep():
     vehicle, course = load_vehicle(), lane()
-    assert course.front >= vehicle.chassis_center_x_m + vehicle.body_length_m/2
-    assert course.rear <= vehicle.chassis_center_x_m - vehicle.body_length_m/2
+    assert course.front >= vehicle.body_front_x_m
+    assert course.rear <= vehicle.body_rear_x_m
     for axle in (0., vehicle.wheelbase_m):
         for side in (-1., 1.):
             for steering in (-vehicle.max_steer_rad, 0., vehicle.max_steer_rad):

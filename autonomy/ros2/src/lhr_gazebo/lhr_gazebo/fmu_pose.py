@@ -28,11 +28,17 @@ def stamp_ns(stamp):
 
 
 def pose_key(pose):
-    """Describe the planar model origin in either a pose or transform message."""
+    """
+    Describe the model origin's full pose in either a pose or transform message.
+
+    The rig rolls, pitches and heaves with the body (#460), so a rendered
+    pose matches an FMU state only if all six degrees of freedom agree.
+    """
     position = pose.position if hasattr(pose, 'position') else pose.translation
     orientation = pose.orientation if hasattr(pose, 'orientation') else pose.rotation
     sign = -1. if orientation.w < 0 else 1.
-    return (position.x, position.y, sign*orientation.z, sign*orientation.w)
+    return (position.x, position.y, position.z, sign*orientation.x, sign*orientation.y,
+            sign*orientation.z, sign*orientation.w)
 
 
 class FmuPose(Node):
@@ -41,7 +47,8 @@ class FmuPose(Node):
     def __init__(self):
         super().__init__('fmu_pose')
         self.declare_parameter('world_name', 'fsae_world')
-        self.declare_parameter('truth_topic', '/lhr/vehicle/odom_truth')
+        # sim_fmu's body pose: the planar truth carried by the body (#460).
+        self.declare_parameter('truth_topic', '/lhr/sim/body_pose')
         self.declare_parameter('request_timeout_sec', 5.0)
         self.declare_parameter('startup_timeout_sec', 60.0)
         self.declare_parameter('step_timeout_sec', 30.0)

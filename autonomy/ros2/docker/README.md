@@ -1,7 +1,8 @@
 # Running the stack in Docker
 
-The container runs Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic. It serves
-the desktop (RViz and the Gazebo GUI) through noVNC on macOS and runs
+The container runs Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic. On macOS
+you watch runs in Foxglove on the Mac ([below](#foxglove-which-needs-no-desktop)),
+and the container's noVNC desktop is only for the Gazebo GUI. It runs
 headless with NVIDIA rendering on the [HIL host](#headless-gpu-runs-on-hil).
 For native Ubuntu 24.04, see [GETTING-STARTED](../GETTING-STARTED.md).
 
@@ -31,12 +32,14 @@ docker compose up -d --build
 ```bash
 cd ~/autonomy/ros2
 ./scripts/build.sh
-./scripts/run_demo.sh                                  # kinematic demo
+./scripts/run_demo.sh foxglove:=true                   # kinematic demo
 ./scripts/run_gazebo_demo.sh track_style:=oval perception:=lidar
-DISPLAY=:1 LIBGL_ALWAYS_SOFTWARE=1 ./scripts/rviz_demo.sh
 ```
 
-(In a terminal opened inside the noVNC desktop, `DISPLAY` is already set.)
+Both serve Foxglove on `ws://localhost:8765`, which the Mac reaches through
+the published port. The Gazebo demo also opens the Gazebo GUI, which needs the
+noVNC desktop: run it from a terminal opened inside that desktop, where
+`DISPLAY` is already set, or pass `gui:=false`.
 
 ## Foxglove, which needs no desktop
 
@@ -44,7 +47,7 @@ Foxglove runs on the **Mac**, not in the container, so it needs neither noVNC
 nor software OpenGL. That makes it the cheapest way to look at a run here, and
 the only viewer that renders at native speed.
 
-Once per Mac, import `foxglove/lhr_sim.json` into Foxglove and save the
+Once per Mac, import `foxglove/lhr_master.json` into Foxglove and save the
 layout. It sets **Scene → Mesh up-axis → Z-up** for Orion's CAD. Copy the
 `layoutId` from the layout's share link and create `foxglove.local.env`
 beside `foxglove.sh`:
@@ -110,7 +113,10 @@ pull), `docker start` resumes the stale image, so run `docker compose up -d
   OpenCV supplies the camera color classifier; rebuild with
   `docker compose up -d --build` after pulling this dependency change.
 
-The container also mounts the repository read-only at `/opt/lhr` for the optional [BobSim plant](../src/lhr_sim_bobsim/README.md).
+The container also mounts the repository read-only at `/opt/lhr`. The
+`lhr_vehicle` build reads the car files and the loader from `/opt/lhr/vehicle/`
+([lhr_vehicle](../src/lhr_vehicle/README.md)), and the optional
+[BobSim plant](../src/lhr_sim_bobsim/README.md) reads BobSim from it.
 Initialize the BobSim submodule before selecting `plant:=bobsim`. Recreate
 an existing container to pick up these mounts. BobSim needs pandas alongside
 the image's existing NumPy, SciPy and PyYAML runtime dependencies.
@@ -177,7 +183,7 @@ built by `make -C simulation fmu`, as
 [what a gated run needs](../../testing/tools/gate/README.md#what-a-gated-run-needs)
 lists. The image already has fmpy.
 
-The fault runner's defaults are the Sim v2 fault matrix, 71 runs. Leave
+The fault runner's defaults are the Sim v2 fault matrix, 77 runs. Leave
 `EXTRA` unset: any setting of its own makes the campaign diagnostic, and
 its summary cannot pass.
 

@@ -14,11 +14,13 @@ from pathlib import Path
 import subprocess
 
 from ament_index_python.packages import get_package_share_directory
-from lhr_vehicle import config_path, load_vehicle
+from lhr_vehicle import config_path, DYNAMICS_NAME, dynamics_path, load_vehicle
 import pytest
 import yaml
 
 PLACEHOLDER = 'CROSS_LANGUAGE_VALUE'
+# An edit whose key path starts with this changes vehicle.yml, not autonomy.yml.
+DYNAMICS = (DYNAMICS_NAME,)
 
 
 def run_cpp(*args, env=None):
@@ -42,6 +44,8 @@ def run_python(path):
     derived = {
         'chassis_center_x_m': veh.chassis_center_x_m,
         'half_track_m': veh.half_track_m,
+        'body_front_x_m': veh.body_front_x_m,
+        'body_rear_x_m': veh.body_rear_x_m,
         'stereo_camera': {
             'fx_px': veh.stereo_camera.fx_px, 'fy_px': veh.stereo_camera.fy_px,
             'cx_px': veh.stereo_camera.cx_px, 'cy_px': veh.stereo_camera.cy_px,
@@ -56,15 +60,8 @@ def run_python(path):
         {'vehicle': dataclasses.asdict(veh), 'derived': derived}))
 
 
-def variant(tmp_path, edits):
-    """
-    Write vehicle.yaml with edits applied and return its path.
-
-    Each edit is (keys, text): the value at that key path becomes the YAML
-    text as written, so plain spellings like 0x1F reach both parsers, or
-    the key is removed when text is None.
-    """
-    raw = yaml.safe_load(config_path().read_text(encoding='utf-8'))
+def _write_edited(source, target, edits):
+    raw = yaml.safe_load(source.read_text(encoding='utf-8'))
     texts = {}
     for n, (keys, text) in enumerate(edits):
         parent = raw
@@ -78,14 +75,30 @@ def variant(tmp_path, edits):
     body = yaml.safe_dump(raw, sort_keys=False)
     for placeholder, text in texts.items():
         body = body.replace(placeholder, text)
-    path = tmp_path / 'vehicle.yaml'
-    path.write_text(body, encoding='utf-8')
+    target.write_text(body, encoding='utf-8')
+
+
+def variant(tmp_path, edits):
+    """
+    Write autonomy.yml and vehicle.yml with edits applied.
+
+    Return the path of autonomy.yml. Each edit is (keys, text): the value at
+    that key path becomes the YAML text as written, so plain spellings like
+    0x1F reach both parsers, or the key is removed when text is None. Keys
+    that start with DYNAMICS edit vehicle.yml.
+    """
+    path = tmp_path / config_path().name
+    _write_edited(config_path(), path,
+                  [(keys, text) for keys, text in edits if keys[:1] != DYNAMICS])
+    _write_edited(dynamics_path(), dynamics_path(path),
+                  [(keys[1:], text) for keys, text in edits if keys[:1] == DYNAMICS])
     return path
 
 
 def raw_file(tmp_path, body):
-    path = tmp_path / 'vehicle.yaml'
+    path = tmp_path / config_path().name
     path.write_text(body, encoding='utf-8')
+    dynamics_path(path).write_bytes(dynamics_path().read_bytes())
     return path
 
 
@@ -98,7 +111,7 @@ def test_both_loaders_read_the_same_vehicle():
 
 def test_cpp_finds_the_installed_file():
     installed = (Path(get_package_share_directory('lhr_vehicle'))
-                 / 'config' / 'vehicle.yaml')
+                 / 'config' / 'autonomy.yml')
     assert run_cpp('--config-path') == {'config_path': str(installed)}
     cpp = run_cpp()
     assert 'vehicle' in cpp, cpp
@@ -109,7 +122,7 @@ def test_cpp_names_where_it_looked_without_an_install(tmp_path):
     env = dict(os.environ, AMENT_PREFIX_PATH=str(tmp_path))
     error = run_cpp('--config-path', env=env)['error']
     assert error['type'] == 'runtime_error'
-    assert error['message'].startswith('vehicle.yaml not found; ')
+    assert error['message'].startswith('autonomy.yml not found; ')
     assert str(tmp_path) in error['message']
 
 
@@ -118,37 +131,50 @@ def test_cpp_names_the_missing_installed_file(tmp_path):
     marker.parent.mkdir(parents=True)
     marker.touch()
     env = dict(os.environ, AMENT_PREFIX_PATH=str(tmp_path))
-    expected = tmp_path / 'share' / 'lhr_vehicle' / 'config' / 'vehicle.yaml'
+    expected = tmp_path / 'share' / 'lhr_vehicle' / 'config' / 'autonomy.yml'
     assert run_cpp('--config-path', env=env) == {'error': {
         'type': 'runtime_error',
-        'message': f'vehicle.yaml not found; looked in: {expected}'}}
+        'message': f'autonomy.yml not found; looked in: {expected}'}}
 
 
 GEOMETRY = ('geometry',)
-WHEELBASE = ('geometry', 'wheelbase_m')
+# Any finite number loads here, so it carries the spelling cases.
+WIDTH = ('geometry', 'wheel_width_m')
 LIDAR = ('sensors', 'lidar')
 IMU = ('sensors', 'imu')
 CAMERA = ('sensors', 'stereo_camera')
 
+# vehicle.yml: what the loader reads there.
+SPRUNG = DYNAMICS + ('sprung_mass',)
+FRONT = DYNAMICS + ('front',)
+REAR = DYNAMICS + ('rear',)
+FRONT_CENTER = FRONT + ('suspension', 'wheel_center_m')
+REAR_CENTER = REAR + ('suspension', 'wheel_center_m')
+FRONT_MASSES = FRONT + ('masses',)
+DYNAMICS_NUMBER_FIELDS = [
+    SPRUNG + ('mass_kg',), FRONT + ('wheel', 'radius_m'), REAR + ('wheel', 'radius_m'),
+    FRONT_MASSES + ('unsprung', 'mass_kg'), REAR + ('masses', 'tie_rod', 'mass_kg'),
+]
+
 # Files both loaders must load, to the same values. PyYAML's YAML 1.1
 # spellings, which yaml-cpp leaves as text for the C++ loader to type.
 READ_ALIKE = [
-    [(WHEELBASE, '2')],
-    [(WHEELBASE, '0x1F')],
-    [(WHEELBASE, '010')],
-    [(WHEELBASE, '0b11')],
-    [(WHEELBASE, '1_000')],
-    [(WHEELBASE, '-0')],
-    [(WHEELBASE, '1_000.5')],
-    [(WHEELBASE, '1:30')],
-    [(WHEELBASE, '-1:30.5')],
-    [(WHEELBASE, '.5')],
-    [(WHEELBASE, '1.')],
-    [(WHEELBASE, '+1.5')],
-    [(WHEELBASE, '-1.5')],
-    [(WHEELBASE, '1.5E+1')],
-    [(WHEELBASE, '0.1e-3')],
-    [(WHEELBASE, '1.5494\n  wheelbase_m: 1.6')],  # duplicate key: the last wins
+    [(WIDTH, '2')],
+    [(WIDTH, '0x1F')],
+    [(WIDTH, '010')],
+    [(WIDTH, '0b11')],
+    [(WIDTH, '1_000')],
+    [(WIDTH, '-0')],
+    [(WIDTH, '1_000.5')],
+    [(WIDTH, '1:30')],
+    [(WIDTH, '-1:30.5')],
+    [(WIDTH, '.5')],
+    [(WIDTH, '1.')],
+    [(WIDTH, '+1.5')],
+    [(WIDTH, '-1.5')],
+    [(WIDTH, '1.5E+1')],
+    [(WIDTH, '0.1e-3')],
+    [(WIDTH, '0.15\n  wheel_width_m: 0.2')],  # duplicate key: the last wins
     [(('vehicle', 'name'), '"orion"')],
     [(('vehicle', 'name'), "'it''s'")],
     [(('vehicle', 'name'), '!!str 123')],
@@ -160,14 +186,22 @@ READ_ALIKE = [
     [(IMU + ('update_rate_hz',), '100'), (IMU + ('noise_bandwidth_hz',), '50')],
     [(LIDAR + ('range_noise_std_m',), '0')],
     [(('brakes', 'ebs_reaction_s'), '0')],
+    [(SPRUNG + ('mass_kg',), '0x10')],
+    [(FRONT_CENTER, '[0, 6.0e-1, 0.2]'), (REAR_CENTER, '[-1:30, 0.6, 0.2]')],
+    [(REAR_CENTER, '[-1.5494, 0.6057, 0.2]')],  # tracks 0.8 mm apart
+    [(REAR + ('wheel', 'radius_m'), '0.2054')],  # radii 0.9 mm apart
+    [(SPRUNG + ('inertia_kg_m2',), '[[1, 0, 0], [0, 2, 0], [0, 0, 3]]')],
+    [(FRONT_MASSES + ('tie_rod',), '{mass_kg: 0.1}\n    tie_rod: {mass_kg: 0.2}')],
+    [(FRONT_MASSES + ('unsprung', 'mass_kg'), '-1')],
+    [(FRONT_MASSES + ('ballast',), '{mass_kg: 2}')],
+    [(FRONT_MASSES + ('upper_control_arm',), None)],
 ]
 
 NUMBER_FIELDS = [
-    ('geometry', 'wheelbase_m'), ('geometry', 'track_m'),
-    ('geometry', 'wheel_radius_m'), ('geometry', 'wheel_width_m'),
+    ('geometry', 'wheel_width_m'),
     ('geometry', 'body_length_m'), ('geometry', 'body_width_m'),
-    ('geometry', 'body_height_m'), ('geometry', 'chassis_z_m'),
-    ('mass', 'chassis_kg'), ('mass', 'wheel_kg'),
+    ('geometry', 'body_height_m'), ('geometry', 'body_center_x_m'),
+    ('geometry', 'body_center_z_m'), ('geometry', 'chassis_z_m'),
     ('steering', 'max_angle_rad'), ('steering', 'max_rate_rad_s'),
     ('limits', 'max_speed_mps'),
 ]
@@ -187,7 +221,7 @@ REFUSED_ALIKE = (
         '[a, 1, [~]]', '{a: b, 1: 2.5}', '"it\'s"', '\'it\'\'s "x"\'',
         '"tab\\there\\\\"', '1e5', '!!str 1.5')]
     + [[((section,), text)] for section in (
-        'vehicle', 'geometry', 'mass', 'steering', 'limits', 'sensors', 'brakes')
+        'vehicle', 'geometry', 'steering', 'limits', 'sensors', 'brakes')
        for text in (None, '[1]', '1')]
     + [[(('sensors', name), text)] for name in ('lidar', 'stereo_camera', 'imu')
        for text in (None, '[]')]
@@ -196,7 +230,7 @@ REFUSED_ALIKE = (
     # A plain number to Python and nothing else: quoted, 1e5 and 1.0e5 (no
     # dot, no exponent sign), +.5, booleans, null, non-finite, collections,
     # dates, !!str.
-    + [[(WHEELBASE, text)] for text in (
+    + [[(WIDTH, text)] for text in (
         '"1.5"', "'2'", '1e5', '1.0e5', '+.5', 'yes', 'True', 'Off', '~',
         '.inf', '-.inf', '.nan', '[1]', '{a: 1}', '2026-12-03', '!!str 1.5')]
     + [[((section, field), text)] for section, field in NUMBER_FIELDS
@@ -205,6 +239,37 @@ REFUSED_ALIKE = (
         None, '[1, 2]', '[1, 2, x]', '[1, 2, .nan]', '1.0', '[1, 2, 3, 4]')]
     + [[(LIDAR + ('rpy_rad',), text)] for text in (
         None, '[0, 0.1]', '[0, .nan, 0]', '[0, "0.1", 0]')]
+    + [[(DYNAMICS + ('schema',), text)] for text in (
+        'boblib.vehicle.v2', None, '1.5', 'true', '[a]')]
+    + [[(keys, text)] for keys in (
+        SPRUNG, FRONT, REAR, FRONT + ('suspension',), REAR + ('wheel',), FRONT_MASSES)
+       for text in (None, '[1]', '1')]
+    + [[(FRONT_MASSES + ('upper_control_arm',), text)] for text in ('[1]', '1', '~')]
+    + [[(keys, text)] for keys in DYNAMICS_NUMBER_FIELDS
+       for text in (None, '"1"', '.nan', 'true')]
+    + [[(center, text)] for center in (FRONT_CENTER, REAR_CENTER) for text in (
+        None, '[0, 0.6]', '[0, .nan, 0.2]', '[0, "0.6", 0.2]', '0.6')]
+    + [[(SPRUNG + ('inertia_kg_m2',), text)] for text in (
+        None, '[10, 50, 56]', '[[1, 0, 0], [0, 2, 0]]', '[[1, 0, 0], [0, 2, 0], [0, 0]]',
+        '[[1, 0, 0], [0, 2, 0], [0, 0, .inf]]', '[[1, 0, 0], [0, 2, 0], [0, "0", 3]]',
+        '[[1, .nan, 0], [0, 2, 0], [0, 0, 3]]')]
+    + [
+        # Where the axles sit: rear behind front, left wheels, one track.
+        [(REAR_CENTER, '[0, 0.606110767456, 0.2]')],
+        [(REAR_CENTER, '[0.1, 0.606110767456, 0.2]')],
+        [(FRONT_CENTER, '[0, -0.6, 0.2]'), (REAR_CENTER, '[-1.5, -0.6, 0.2]')],
+        [(FRONT_CENTER, '[0, 0, 0.2]'), (REAR_CENTER, '[-1.5, 0, 0.2]')],
+        [(REAR_CENTER, '[-1.5494, 0.6067, 0.2]')],
+        [(REAR_CENTER, '[-1.5494, 0.5, 0.2]')],
+        # One wheel radius.
+        [(FRONT + ('wheel', 'radius_m'), '0'), (REAR + ('wheel', 'radius_m'), '0')],
+        [(REAR + ('wheel', 'radius_m'), '0.2056')],
+        # The parts that make up a wheel's mass.
+        [(FRONT_MASSES, '{}')],
+        [(FRONT_MASSES, '{1: {mass_kg: 9}}')],
+        [(FRONT_MASSES, '{unsprung: {mass_kg: 9}, 2: {mass_kg: 1}}')],
+        [(FRONT_MASSES + ('unsprung', 'mass_kg'), '-10')],
+    ]
     + [[(LIDAR + ('range_noise_std_m',), text)] for text in (
         None, '-0.01', '.nan', '.inf', 'true', '"0.02"')]
     + [[(IMU + (field,), text)] for field in IMU_FIELDS
@@ -273,8 +338,8 @@ def test_both_refuse_a_file_that_is_not_a_mapping(tmp_path, body):
     # for a float), so only the refusal is compared.
     ([], 'geometry: [1\n'),
     ([], '{}\n---\n{}\n'),
-    ([(WHEELBASE, '=')], None),
-    ([(WHEELBASE, '1' + '0' * 400)], None),
+    ([(WIDTH, '=')], None),
+    ([(WIDTH, '1' + '0' * 400)], None),
 ])
 def test_both_refuse_when_python_raises_something_else(tmp_path, edits, body):
     path = raw_file(tmp_path, body) if body is not None else variant(tmp_path, edits)
@@ -284,7 +349,7 @@ def test_both_refuse_when_python_raises_something_else(tmp_path, edits, body):
 
 
 @pytest.mark.parametrize('edits', [
-    [(WHEELBASE, '!!float 1.5')],
+    [(WIDTH, '!!float 1.5')],
     [(CAMERA + ('image_width',), '4294967296')],
 ], ids=repr)
 def test_cpp_refuses_what_it_does_not_mirror(tmp_path, edits):
@@ -292,6 +357,16 @@ def test_cpp_refuses_what_it_does_not_mirror(tmp_path, edits):
     path = variant(tmp_path, edits)
     assert 'vehicle' in run_python(path)
     assert run_cpp(path)['error']['type'] == 'invalid_argument'
+
+
+def test_a_missing_dynamics_file_is_an_io_error_in_both(tmp_path):
+    path = variant(tmp_path, [])
+    dynamics_path(path).unlink()
+    assert run_cpp(path) == {'error': {
+        'type': 'runtime_error',
+        'message': f'{dynamics_path(path)}: cannot open the file'}}
+    with pytest.raises(FileNotFoundError):
+        load_vehicle(path)
 
 
 def test_a_missing_file_is_an_io_error_in_both(tmp_path):

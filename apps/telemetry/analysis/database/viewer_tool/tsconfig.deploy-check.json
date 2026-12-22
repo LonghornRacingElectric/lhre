@@ -1,0 +1,5 @@
+{
+  "//": "Used by server_devtool.sh before a deploy. Same as tsconfig.json, but without the old build's .next/types, which may name routes that no longer exist.",
+  "extends": "./tsconfig.json",
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"]
+}

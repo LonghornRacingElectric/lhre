@@ -291,7 +291,7 @@ improvement: track-builder integration is a later milestone.
 - [Camera-fusion roadmap](camera-fusion.md)
 - [ZED stereo design](zed2i-stereo.md)
 - [Perception inputs and classifier](../../ros2/src/lhr_perception/README.md)
-- [Gazebo camera interface](../../ros2/src/lhr_gazebo/README.md#stereo-images-in-rosrviz)
+- [Gazebo camera interface](../../ros2/src/lhr_gazebo/README.md#stereo-images-in-ros-and-foxglove)
 
 ## Step 2 extension: inferred-side fallback
 

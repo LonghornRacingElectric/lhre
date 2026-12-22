@@ -191,3 +191,25 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_binary(
+    name = "vcu_sil_node",
+    srcs = ["sil/vcu_node_sim.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":vcu_app",
+        "//drivers/lhal:host",
+        "//tools/sil:node",
+    ],
+)
+
+cc_binary(
+    name = "vcu_bringup_sil_node",
+    srcs = ["sil/vcu_bringup_node_sim.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":vcu_app",
+        "//drivers/lhal:host",
+        "//tools/sil:node",
+    ],
+)

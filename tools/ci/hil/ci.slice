@@ -1,0 +1,16 @@
+# Everything the CI runner runs: the gha-runner user's whole systemd manager,
+# so the runner, its rootless Docker and every job container. A top-level
+# slice, beside system.slice where campaign containers run, so its CPU weight
+# is compared with theirs directly. hil-mode changes CPUWeight, AllowedCPUs
+# and AllowedMemoryNodes at runtime; a reboot returns to these values (idle).
+[Unit]
+Description=CI jobs (GitHub Actions runner), see tools/ci/hil/README.md
+
+[Slice]
+# Every idle thread, and a guaranteed share when a campaign wants them all:
+# 12 against system.slice's 100 is about 11%, roughly 5 of hil's 48 threads.
+CPUWeight=12
+# A job that outgrows this is killed (and fails) instead of swapping hil.
+MemoryHigh=14G
+MemoryMax=16G
+MemorySwapMax=0

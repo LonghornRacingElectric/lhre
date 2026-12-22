@@ -16,7 +16,7 @@
 
   min-height: 100vh;
   /* clear the global fixed Banner (56px) like the other pages */
-  padding: 78px 22px 24px;
+  padding: calc(var(--nav-h, 56px) + 22px) 22px 24px;
   background: var(--cs-bg);
   color: var(--cs-text);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;

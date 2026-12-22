@@ -58,6 +58,8 @@ export interface SessionExport {
   hasSectors?: boolean;
   sessionInfo?: SessionInfoExport | null;
   metadata?: Record<string, string>;
+  /** Tire readings from Trackside Live; see lib/driveday/tires.ts for the shape. */
+  tires?: unknown;
 }
 
 /* ---------- converted run ---------- */
@@ -92,6 +94,8 @@ export type Channels = BaseChannels & {
 export type LapKind = "lap" | "out" | "partial" | "theo";
 
 export interface RawLap {
+  /** Raw accelerometer and gyro series for the GG diagram, aligned with `ch`; absent when the export carries none. See gg/channels.ts. */
+  imu?: import("./gg/channels").LapImu;
   name: string;
   kind: LapKind;
   t0: number;
@@ -152,6 +156,8 @@ export interface RunData {
   laps: RawLap[];
   meta: RunMeta;
   warnings: string[];
+  /** Pressure and temperature before and after each run, Shore A and wear for the day. */
+  tires?: import("./tires").TireData;
 }
 
 /** A track layout shared by every run driven on it. */

@@ -10,7 +10,8 @@ from launch_ros.utilities import evaluate_parameters
 import pytest
 
 
-def _params(monkeypatch, exe='mission_manager', **overrides):
+# mission_manager's C++ shell is the default (#379).
+def _params(monkeypatch, exe='mission_manager_cpp', **overrides):
     path = Path(__file__).parents[1] / 'launch/gazebo_demo.launch.py'
     spec = importlib.util.spec_from_file_location('gazebo_prearm', path)
     module = importlib.util.module_from_spec(spec)
@@ -50,5 +51,5 @@ def test_settle_time_override_stays_a_double(monkeypatch):
 @pytest.mark.parametrize('perception', ['sim', 'lidar'])
 @pytest.mark.parametrize('safety', ['true', 'false'])
 def test_pursuit_waits_for_the_mission_manager(monkeypatch, perception, safety):
-    params = _params(monkeypatch, 'pursuit_node', perception=perception, safety=safety)
+    params = _params(monkeypatch, 'pursuit_node_cpp', perception=perception, safety=safety)
     assert params['wait_for_mission'] is True

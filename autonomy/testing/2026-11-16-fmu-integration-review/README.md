@@ -1,3 +1,13 @@
+---
+campaign:
+  question: >-
+    Can the combined FMU/lockstep launch start safely and route faults and
+    timing observations?
+  status: >-
+    555 checks, no failures; three native-artifact skips. Production FMU
+    driving remains unverified
+  table: simulator-validation
+---
 # Combined FMU integration review, 2026-11-16
 
 The combined changes from PRs #221 and #222 build together on main

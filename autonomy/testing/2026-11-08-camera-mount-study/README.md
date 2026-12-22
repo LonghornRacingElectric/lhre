@@ -1,3 +1,14 @@
+---
+campaign:
+  question: >-
+    Where should the ZED 2i sit relative to the hoop-mounted Mid-360?
+  status: >-
+    Simulation uses (0.625, 0, 1.150) m at 5° nose down. The housing bottom
+    clears the hoop top, but its top sits about 52 mm above it, outside the
+    DT.2.3 envelope. Envelope review, bracket and helmet clearance remain
+    open.
+  data: Original Notion study and revised working viewer
+---
 # Stereo camera mount study, 2026-11-08
 
 ## Question

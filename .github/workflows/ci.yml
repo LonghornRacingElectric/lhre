@@ -1,8 +1,15 @@
 name: CI
 
-# Every check runs from here: on PRs, on pushes to main, weekly and by hand.
+# Every check runs from here: on PRs, in the merge queue, on pushes to main,
+# weekly and by hand.
 on:
   pull_request:
+  # The merge queue tests each queued PR on top of main and the PRs ahead
+  # of it, and merges it when All checks passed reports success there.
+  # Without this trigger nothing reports and the queue waits until its
+  # timeout (docs/architecture/037-merge-queue.md).
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main, vms/telemetry-pdr]
   schedule:
@@ -17,23 +24,38 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  # The autonomy jobs pull their image from GHCR with this token, which also
+  # works while the package is private (tools/ci/autonomy_image/README.md).
+  packages: read
 
 # A new push to a PR cancels that PR's older run. Every other run gets its
-# own group, so no push, schedule or manual run is dropped.
+# own group, so no queue, push, schedule or manual run is dropped. A queue
+# run must not cancel another: each one reports for its own merge group.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Jobs skip only when this job says their paths are untouched. Weekly and
-  # manual runs, and pushes too large to list, run everything, except that
-  # the weekly run leaves FourPost to simulation.yml's full regeneration. If this job
-  # fails, every job runs and all-checks still fails. Which paths gate which
-  # area is tools/ci/changes.py, tested by //tools/ci:changes_test.
+  # Jobs skip only when this job says their paths are untouched. A queue run
+  # lists the files between its merge group and the group's parent commit,
+  # as a push does between its before and after commits. Weekly and manual
+  # runs, and pushes or queue runs too large to list, run everything, except
+  # that the weekly run leaves FourPost to simulation.yml's full regeneration.
+  # A queue run whose exact tree passed a PR run skips every area
+  # (docs/architecture/041-skip-repeated-queue-runs.md).
+  # If this job fails, every job runs and all-checks still fails. Which paths
+  # gate which area is tools/ci/changes.py, tested by //tools/ci:changes_test.
   changes:
     name: Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      # A queue run lists artifacts to find a PR run of its exact tree.
+      actions: read
     outputs:
+      # The PR run that a queue run reused, if any (tools/ci/tested_tree.py).
+      tested_run: ${{ steps.tested.outputs.tested_run }}
       bazel: ${{ steps.check.outputs.bazel }}
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
@@ -43,10 +65,82 @@ jobs:
       telemetry: ${{ steps.check.outputs.telemetry }}
       viewer: ${{ steps.check.outputs.viewer }}
       runner: ${{ steps.check.outputs.runner }}
+      # Whether the autonomy job runs on hil's self-hosted runner: when hil's
+      # runner is online, for pushes, schedules, manual runs, merge queue
+      # runs and PRs from branches of this repo. Fork PRs, whose code nobody
+      # here has reviewed yet, never run there. A queue run comes from a
+      # branch of this repo after its PR got an approval, so it can run
+      # there, a fork PR's too. The AUTONOMY_RUNNER variable overrides the
+      # check. Any doubt means GitHub's runner. tools/ci/hil/route.py
+      # decides, and tools/ci/hil/README.md explains.
+      autonomy_hil: ${{ steps.runner.outputs.autonomy_hil }}
     steps:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: tools/ci
+
+      # Runner status needs Administration: read, which GITHUB_TOKEN can't
+      # have, so a GitHub App mints a one-hour token with only that, revoked
+      # when the job ends. Without the app's variable and secret (forks and
+      # Dependabot never get the secret) there's no token and the job goes to
+      # GitHub's runner. A failure here must not fail Changes, which would
+      # run every job and fail all-checks.
+      - name: Get a token to read hil's runner status
+        id: runner-token
+        if: ${{ vars.HIL_RUNNER_APP_CLIENT_ID != '' && vars.AUTONOMY_RUNNER == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.HIL_RUNNER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HIL_RUNNER_APP_KEY }}
+          permission-administration: read
+
+      - name: Choose the autonomy job's runner
+        id: runner
+        continue-on-error: true
+        shell: bash
+        env:
+          OVERRIDE: ${{ vars.AUTONOMY_RUNNER }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          RUNNER_TOKEN: ${{ steps.runner-token.outputs.token }}
+        run: python3 tools/ci/hil/route.py || echo "autonomy_hil=false" >> "$GITHUB_OUTPUT"
+
+      # The tree of the commit this run tests. In a PR run, that commit is
+      # the PR merged into its base. A queue run with the same tree has the
+      # same files, ci.yml included, so a passed PR run already did its work.
+      - name: Find the tree this run tests
+        id: tree
+        continue-on-error: true
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/tested-tree.txt"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      # A failed upload only loses the shortcut, so it must not fail Changes.
+      - name: Record the tree that this PR run tests
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree.txt
+          retention-days: 7
+          overwrite: true
+
+      # Most queued PRs were tested on the main they merge into, so their
+      # queue run only repeats the PR run. tested_tree.py finds a passed PR
+      # run with this exact tree. Any doubt means the touched areas run.
+      - name: Look for a passed PR run of this exact tree
+        id: tested
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+          REPO_ID: ${{ github.repository_id }}
+        run: python3 tools/ci/tested_tree.py
 
       - name: Find the areas this change touches
         id: check
@@ -54,22 +148,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          ALREADY_TESTED: ${{ steps.tested.outputs.already_tested }}
           PR: ${{ github.event.pull_request.number }}
           BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           everything=()
           case "$EVENT" in
             pull_request)
               files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
                 --jq '.[] | .filename, (.previous_filename // empty)') ;;
-            push)
-              compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA")
+            push|merge_group)
+              range="$BEFORE...$GITHUB_SHA"
+              [ "$EVENT" = push ] || range="$QUEUE_BASE...$QUEUE_HEAD"
+              compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$range")
               files=$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<< "$compare")
               [ "$(jq '.files | length' <<< "$compare")" -lt 300 ] || everything=(--everything) ;;
             *)
               files=""
               everything=(--everything) ;;
           esac
+          [ "$ALREADY_TESTED" != true ] || everything=(--already-tested)
           python3 tools/ci/changes.py --event "$EVENT" "${everything[@]}" <<< "$files" | tee -a "$GITHUB_OUTPUT"
 
   format:
@@ -88,7 +188,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -110,32 +210,26 @@ jobs:
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
 
-      # Scripts by extension, plus the one shebang-only script.
+      # Scripts by extension, plus the shebang-only scripts.
       - name: Shell scripts (shellcheck)
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
+          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart apps/job_runner/deploy/bridge tools/githooks/pre-push ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
 
       # A test that can't pass gets fixed or deleted, not switched off.
       - name: No switched-off tests
         if: ${{ !cancelled() }}
-        run: |
-          # skipif stays allowed: a platform guard isn't a switched-off test.
-          # git grep exits 1 on no match; anything higher is a broken pathspec
-          # that must fail the step, not read as clean.
-          found=0
-          scan() { rc=0; git grep -nE "$@" || rc=$?; [ "$rc" -le 1 ] || exit "$rc"; [ "$rc" -eq 1 ] || found=1; }
-          scan 'flaky *= *True|enable_tests *= *False' -- '*BUILD' '*BUILD.bazel' '*.bzl' ':!tools/firmware/firmware_project.bzl'
-          scan '(^|[^[:alnum:]_])(DISABLED_|GTEST_SKIP)' -- '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp'
-          scan '(^|[^[:alnum:]_])(mark\.(skip|xfail)|unittest\.(skip|expectedFailure))([^[:alnum:]_]|$)|^[[:space:]]*@(skip|expectedFailure)([^[:alnum:]_]|$)' -- '*.py'
-          if [ "$found" -eq 1 ]; then
-            echo "::error::A test is switched off (flaky, enable_tests = False, DISABLED_, GTEST_SKIP, or a pytest/unittest skip); fix or delete it."
-            exit 1
-          fi
+        run: bash tools/lint/no_switched_off_tests.sh
 
       - name: Skill stubs
         if: ${{ !cancelled() }}
         run: python3 tools/skills/sync.py --check
+
+      # Fails on a doc that names a path, a link or a make target that is gone.
+      # Paths into simulation/bobsim are not checked: this job does not fetch it.
+      - name: Docs references
+        if: ${{ !cancelled() }}
+        run: python3 tools/docs_check/docs_check.py
 
       # Workflow files are code too: expression typos, bad job references,
       # and shellcheck on every run: block.
@@ -193,19 +287,30 @@ jobs:
       # With a BuildBuddy key, builds use the remote cache (+ executors on
       # Linux) and stream results. Fork PRs don't get secrets, so they fall
       # back to a fully local build (hermetic toolchains make that work
-      # anywhere).
+      # anywhere). Dependabot PRs get no secrets either.
+      # `local` is a `build` config in .bazelrc. A `common --config=local`
+      # line makes `bazel query` and `bazel shutdown` fail, because Bazel
+      # finds no `local` config for those commands.
+      # A local Linux build runs tests in Bazel's Linux sandbox, which needs
+      # unprivileged user namespaces. GitHub's Ubuntu image blocks them with
+      # AppArmor, so Bazel falls back to a sandbox that keeps the network,
+      # and //tools/hermetic:network_off_test fails. The sysctl unblocks
+      # them on this runner only.
       - name: Configure Bazel
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
         run: |
           : > .bazelrc.user
           if [ "$RUNNER_OS" = Windows ]; then
-            echo "startup --output_user_root=C:/_bzl" >> .bazelrc.user
+            echo "startup --output_user_root=D:/_bzl" >> .bazelrc.user
           fi
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >> .bazelrc.user
           else
-            echo "common --config=local" >> .bazelrc.user
+            echo "build --config=local" >> .bazelrc.user
+            if [ "$RUNNER_OS" = Linux ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -218,17 +323,22 @@ jobs:
       # invalidates correctly) and action results come from BuildBuddy
       # anyway; this cache exists to skip re-downloading and re-extracting
       # toolchains. Linux doesn't need it: its actions run remotely.
+      # The cache lives on D:, the runner's work drive. Unpacking it onto C:
+      # took 4 to 5 min of the job (Dec 2026 queue runs). C: is the image's
+      # system drive, and it is much slower to write many small files.
       - name: Cache Bazel
         if: matrix.os == 'Windows'
         uses: actions/cache@v6
         with:
-          path: "C:/_bzl"
+          path: "D:/_bzl"
           key: ${{ runner.os }}-bazel-${{ hashFiles('MODULE.bazel.lock', '.bazelversion', 'requirements_lock.txt') }}
           restore-keys: |
             ${{ runner.os }}-bazel-
 
+      # retry_fetch.sh runs the build again once after a failed fetch of an
+      # external repository, which is a network error and not the change.
       - name: Build everything
-        run: bazel build ${{ matrix.build_flags }} //...
+        run: bash tools/ci/retry_fetch.sh bazel build ${{ matrix.build_flags }} //...
 
       - name: Test everything
         run: bazel test ${{ matrix.test_flags }} //... 2>&1 | tee bazel-test.log
@@ -272,7 +382,8 @@ jobs:
       # Firmware line coverage from the host tests on the lines this PR
       # changes, reported on the summary page and never failing the build
       # (tools/coverage/README.md). The checkout is the PR merged into its
-      # base, so HEAD^1 is the base and the diff is exactly this PR.
+      # base, so HEAD^1 is the base and the diff is exactly this PR. PR runs
+      # only: the report gates nothing, and nobody reads a queue run's page.
       - name: Measure firmware line coverage
         if: ${{ !cancelled() && matrix.os == 'Linux' && github.event_name == 'pull_request' }}
         continue-on-error: true
@@ -310,7 +421,7 @@ jobs:
               echo "::warning file=$f::no host test links this file, so its coverage isn't measured"
           done <<< "$changed"
 
-      # The post-job cache save tars C:/_bzl; the Bazel server must not be
+      # The post-job cache save tars D:/_bzl; the Bazel server must not be
       # holding locks/open files in it when that happens.
       - name: Shut down Bazel
         if: ${{ always() && matrix.os == 'Windows' }}
@@ -329,8 +440,14 @@ jobs:
         working-directory: simulation
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
+      # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
 
       - uses: docker/setup-buildx-action@v3
 
@@ -347,11 +464,34 @@ jobs:
       - name: Check that BobSim loads the vehicle
         run: make smoke
 
+      # A PR compares with its base branch. A queue run compares with the
+      # merge group's parent commit, which has every PR merged since this
+      # PR's own run. So a bundle_id that one of them took fails here, not
+      # on main. A push to main compares with the commit before it, because
+      # an admin merge skips the queue.
       - name: Check that a changed bundle member has a new bundle_id
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
-          make check-vehicle BASE="origin/$GITHUB_BASE_REF"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
+            make check-vehicle BASE="origin/$GITHUB_BASE_REF"
+          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+            git fetch --no-tags --depth=1 origin "$QUEUE_BASE"
+            make check-vehicle BASE="$QUEUE_BASE"
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            # main blocks force-pushes, so the commit before a push exists.
+            # Another branch can lose it to a force-push, and the fetch fails.
+            # An admin can still force-push main. The PR run already checked
+            # the bundle, so a lost commit gives a warning, not a red main.
+            if ! git fetch --no-tags --depth=1 origin "$PUSH_BEFORE"; then
+              echo "::warning::Cannot fetch $PUSH_BEFORE, the commit before this push. The bundle check is skipped."
+              exit 0
+            fi
+            make check-vehicle BASE="$PUSH_BEFORE"
+          fi
 
       # The container has no network, so the host fetches coverage.py,
       # pinned by hash. The report never fails the job.
@@ -387,8 +527,14 @@ jobs:
         working-directory: simulation
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+
+      # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
+      # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
 
       # The same image and layer cache as Simulation fast checks, which runs
       # on every change this job runs on and so keeps the cache warm. Only
@@ -429,22 +575,39 @@ jobs:
             simulation/out/car/*/runs/*/*/*_res.csv
             !simulation/out/car/**/*.tir
 
+  # Runs on hil's self-hosted runner unless Changes says otherwise (see its
+  # autonomy_hil output); tools/ci/hil/README.md is the runbook.
   autonomy:
     name: Autonomy (colcon)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
-    runs-on: ubuntu-latest
-    # Pinned by digest so a new upstream image can't change a PR's result
-    # without a commit here. To update, take the jazzy-ros-base digest from
-    # Docker Hub and bump it in its own PR (autonomy/ros2/README.md).
+    runs-on: ${{ needs.changes.outputs.autonomy_hil == 'true' && fromJSON('["self-hosted", "hil"]') || 'ubuntu-latest' }}
+    # Twice the slowest run seen on GitHub's runner; a hung job shouldn't hold
+    # hil's runner longer than that.
+    timeout-minutes: 40
+    # The autonomy CI image: ros:jazzy-ros-base with every rosdep dependency
+    # installed, on hil and on GitHub's runner. Pinned by digest, so only a
+    # commit here changes what a job starts from. Every autonomy job pins the
+    # same digest (//tools/ci/autonomy_image:image_test checks).
+    # tools/ci/autonomy_image/README.md says how to rebuild it and move the
+    # pin.
     container:
-      image: ros:jazzy-ros-base@sha256:00b8d47a6e6384a2834e3d01fa87ae767876543baa574f2d64a75c04ea33c698
-      # GCC 13's TSan runtime won't start under this runner's high mmap
-      # randomization unless the tests run with ASLR off (setarch -R), and
-      # Docker's default seccomp profile refuses that: TSan started 0 to 3
-      # times in 10 here. The job already has root on a throwaway VM, so the
-      # profile protected little (autonomy/ros2/src/lhr_cpp/README.md).
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # GCC 13's TSan runtime won't start under high mmap randomization
+      # unless the tests run with ASLR off (setarch -R), and Docker's default
+      # seccomp profile refuses that: TSan started 0 to 3 times in 10 on
+      # GitHub's runner. There the job already has root on a throwaway VM; on
+      # hil, rootless Docker makes the container's root the unprivileged
+      # runner user. Either way the profile protected little
+      # (autonomy/ros2/src/lhr_cpp/README.md).
       options: --security-opt seccomp=unconfined
+      # ccache's store. On hil it persists between jobs; on GitHub's runner
+      # it starts empty and goes away, and nothing uses it.
+      volumes:
+        - lhr-autonomy-ccache:/ccache
     defaults:
       run:
         shell: bash
@@ -457,48 +620,267 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Initialize dynamics dependency
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git -C "$GITHUB_WORKSPACE" submodule update --init --recursive simulation/bobsim
+          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
           echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
           echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
 
-      # Dependencies come from each package.xml, so declaring one there is
-      # enough. Skip Gazebo runtime packages; CI does not launch a simulator.
-      # The pose-follower tests need ros_gz_interfaces messages and services.
-      # `rosdep update` pulls half a dozen YAML files from GitHub and fails
-      # the whole command on one reset connection, hence the retries.
-      - name: Install dependencies
+      # The image has ccache everywhere, but only hil keeps its store between
+      # jobs. On GitHub's runner the store starts empty, and ccache would only
+      # add its hashing time. Paths are the same every job, so hits carry over.
+      - name: Use ccache on hil
+        if: ${{ needs.changes.outputs.autonomy_hil == 'true' }}
         run: |
-          apt-get update
-          for attempt in 1 2 3; do
-            rosdep update --rosdistro jazzy && break
-            echo "rosdep update failed (attempt $attempt), retrying"
-            sleep 10
-          done
-          rosdep install --from-paths src --ignore-src -y \
-            --skip-keys "ros_gz_sim ros_gz_bridge"
+          {
+            echo "CCACHE_DIR=/ccache"
+            echo "CCACHE_MAXSIZE=10G"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+          ccache --zero-stats > /dev/null
+
+      # Dependencies come from each package.xml, so declaring one there is
+      # enough. The image has all of them, so in a current image this finds
+      # nothing to install, uses no network and takes about 1 s. A dependency
+      # that a PR adds before the image is rebuilt is installed here.
+      - name: Install dependencies
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
 
       - name: Build
         run: |
           source /opt/ros/jazzy/setup.bash
           colcon build
 
+      # The sanitizer passes run in autonomy-sanitizers, lhr_sim_bobsim's
+      # tests in autonomy-bobsim, and the tests labeled clang_tidy in
+      # autonomy-clang-tidy, all beside this job. The build above still
+      # takes lhr_sim_bobsim, since lhr_sim_fmu and lhr_demo depend on it.
       - name: Test
         id: test
         run: |
           source /opt/ros/jazzy/setup.bash
-          colcon test --return-code-on-test-failure --event-handlers console_cohesion+
+          colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
+            --return-code-on-test-failure --event-handlers console_cohesion+
 
-      # The C++ packages again, under ASan with UBSan and then under TSan,
-      # which can't share a build with ASan. Same script as locally
-      # (autonomy/ros2/src/lhr_cpp/README.md#sanitizers).
+      - name: Test perception benchmark tools
+        run: |
+          python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
+            ../testing/2026-12-05-orin-headroom/test_report.py
+
+      - name: Report test results
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: |
+          colcon test-result --verbose
+          if [ -n "${CCACHE_DIR:-}" ]; then ccache --show-stats; fi
+
+  # The autonomy C++ packages again, under ASan with UBSan and under TSan,
+  # which can't share a build with ASan. Same script as locally
+  # (autonomy/ros2/src/lhr_cpp/README.md#sanitizers). Both modes were the
+  # last step of the autonomy job: a median 7.5 of its 19.6 minutes in the 38
+  # passing runs of 12/7 and 12/8. Now one job per mode runs beside it, and a
+  # run waits only for the slowest autonomy job.
+  #
+  # Always GitHub's runner, never hil. hil's runner takes one job at a time,
+  # so five autonomy jobs from one run would wait in line there, behind each
+  # other and in front of queue runs. This way each run still puts only the
+  # autonomy job in hil's line (tools/ci/hil/README.md).
+  autonomy-sanitizers:
+    name: Autonomy sanitizers (${{ matrix.mode }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
+    strategy:
+      # A TSan failure still shows the ASan result, and the reverse.
+      fail-fast: false
+      matrix:
+        mode: ["address,undefined", thread]
+    runs-on: ubuntu-latest
+    # Install, build and the old two-mode step took up to 19 minutes together.
+    timeout-minutes: 30
+    # The autonomy job's image, by the same digest
+    # (//tools/ci/autonomy_image:image_test checks). seccomp is unconfined for
+    # the same reason as there: TSan needs the tests to run with ASLR off.
+    container:
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --security-opt seccomp=unconfined
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ros2
+    env:
+      # sanitize.sh fails instead of warning when the runtime can't start.
+      LHR_REQUIRE_SANITIZERS: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # As in the autonomy job, so the tests here see the same environment.
+      - name: Initialize dynamics dependency
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
+          echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
+          echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
+
+      # As in the autonomy job.
+      - name: Install dependencies
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
+
+      # sanitize.sh rebuilds the packages it selects on top of a normal
+      # install, and tests them there: lhr_cpp and the CMake packages that
+      # depend on it directly, as --list prints them. Build that selection and
+      # everything it depends on.
+      - name: Build what sanitize.sh needs
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          selection=$(scripts/sanitize.sh --list)
+          mapfile -t packages <<< "$selection"
+          colcon build --packages-up-to "${packages[@]}"
+
       - name: Sanitizers
+        env:
+          MODE: ${{ matrix.mode }}
         run: |
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
-          scripts/sanitize.sh address,undefined
-          scripts/sanitize.sh thread
+          scripts/sanitize.sh "$MODE"
+
+  # lhr_sim_bobsim's tests, beside the autonomy job, which skips them. Its
+  # three BobSim solver tests are the slowest suite in the workspace: 315 s of
+  # that job's 537 s Test step on 12/8 (#477, GitHub's runner).
+  # colcon tests a package only after the packages it depends on, so
+  # lhr_sim_fmu, lhr_demo and lhr_gazebo waited for them there. A missing
+  # lhr_sim_bobsim fails the build here: --packages-up-to refuses an unknown
+  # package.
+  #
+  # Always GitHub's runner, never hil, for the reason the sanitizer jobs
+  # give. The package is Python and runs no sanitizer, so it needs neither
+  # seccomp unconfined nor LHR_REQUIRE_SANITIZERS.
+  autonomy-bobsim:
+    name: Autonomy BobSim tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The autonomy job's image, by the same digest
+    # (//tools/ci/autonomy_image:image_test checks).
+    container:
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ros2
+    steps:
+      - uses: actions/checkout@v7
+
+      # As in the autonomy job. The tests run the BobSim solver from this
+      # checkout (BOBSIM_ROOT) on the canonical vehicle file (BOBSIM_VEHICLE).
+      - name: Initialize dynamics dependency
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          "$GITHUB_WORKSPACE/tools/ci/init_bobsim.sh"
+          echo "BOBSIM_ROOT=$GITHUB_WORKSPACE/simulation/bobsim" >> "$GITHUB_ENV"
+          echo "BOBSIM_VEHICLE=$GITHUB_WORKSPACE/vehicle/vehicle.yml" >> "$GITHUB_ENV"
+
+      # As in the autonomy job.
+      - name: Install dependencies
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
+
+      - name: Build
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --packages-up-to lhr_sim_bobsim
+
+      - name: Test
+        id: test
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon test --packages-select lhr_sim_bobsim \
+            --return-code-on-test-failure --event-handlers console_cohesion+
+
+      - name: Report test results
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: colcon test-result --verbose
+
+  # The autonomy C++ packages' clang-tidy tests, beside the autonomy job,
+  # which leaves out every test labeled clang_tidy. ament_clang_tidy gives
+  # its test that label, and lhr_cpp's lint_labels test checks it. The tests
+  # and their config are the ones a local colcon test runs, and any finding
+  # fails this job. On 12/8 (#493) clang-tidy took 73 to 188 s per package
+  # in the autonomy job, and most of its slowest chain: lhr_vehicle, then
+  # lhr_safety.
+  #
+  # Always GitHub's runner, never hil, for the reason the sanitizer jobs
+  # give. clang-tidy reads only the sources, the headers they include and
+  # each build's compile_commands.json. So this job needs no BobSim, no
+  # seccomp unconfined and no LHR_REQUIRE_SANITIZERS.
+  autonomy-clang-tidy:
+    name: Autonomy clang-tidy
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.autonomy != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The autonomy job's image, by the same digest
+    # (//tools/ci/autonomy_image:image_test checks).
+    container:
+      image: ghcr.io/longhornracingelectric/autonomy-ci@sha256:e93edd2418c7b7c4f769d142774e3552f0bc75ddab68b389c6e010c6db89a435
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: autonomy/ros2
+    steps:
+      - uses: actions/checkout@v7
+
+      # As in the autonomy job.
+      - name: Install dependencies
+        run: '"$GITHUB_WORKSPACE/tools/ci/autonomy_image/install_deps.sh" src'
+
+      # The C++ packages, as the sanitizer jobs select them: lhr_cpp and the
+      # CMake packages that depend on it directly, as sanitize.sh --list
+      # prints them. clang-tidy needs each package's compile_commands.json
+      # and every header that its sources include, so build the selection
+      # and everything it depends on.
+      - name: Build the C++ packages
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          selection=$(scripts/sanitize.sh --list)
+          mapfile -t packages <<< "$selection"
+          colcon build --packages-up-to "${packages[@]}"
+
+      # ctest passes a label filter that matches nothing, so count first: a
+      # run that tidied nothing must not look like one that found nothing.
+      - name: clang-tidy
+        id: test
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          selection=$(scripts/sanitize.sh --list)
+          mapfile -t packages <<< "$selection"
+          total=0
+          for package in "${packages[@]}"; do
+            n=$(ctest --test-dir "build/$package" -N -L clang_tidy | sed -n 's/^Total Tests: *//p')
+            echo "$package: ${n:-0} test(s) labeled clang_tidy"
+            total=$((total + ${n:-0}))
+          done
+          if [ "$total" -eq 0 ]; then
+            echo "::error::No test labeled clang_tidy in ${packages[*]}"
+            exit 1
+          fi
+          colcon test --packages-select "${packages[@]}" --ctest-args -L clang_tidy \
+            --return-code-on-test-failure --event-handlers console_cohesion+
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
@@ -524,7 +906,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -595,6 +977,16 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
+      # `next build` fails on any ESLint error. Run lint here so a lint
+      # error fails the PR and does not break the production build later.
+      - name: Lint
+        run: npm run lint
+
+      # The production server runs this same build. Build here so that a PR
+      # that cannot build fails CI, not the next deploy.
+      - name: Build
+        run: npm run build
+
       - name: Run the vitest suite
         run: npm run test:driveday
 
@@ -628,6 +1020,11 @@ jobs:
       - name: Build site
         run: uv run --group docs mkdocs build --strict
 
+      # The nav hook's tests need PyYAML from the docs group, so they run here, not in Bazel.
+      - name: Test the docs nav hook
+        if: ${{ !cancelled() }}
+        run: uv run --group docs python -m unittest tools.docs.nav_hook_test
+
   # The server stack's integration tests need Kafka, Postgres and MQTT next
   # to them, which the remote executors cannot provide, so they are tagged
   # `manual` + `local` and run here against Docker Compose. Telemetry's
@@ -636,11 +1033,15 @@ jobs:
   # ANALYSIS_PWD repo secrets. The init scripts create databases, not
   # roles, so POSTGRES_USER must be "electric" and ELECTRIC_PWD must equal
   # POSTGRES_PASSWORD.
+  # Telemetry and Telemetry stack tests run side by side. One job ran all of
+  # it in series in about 11 min, the slowest job in most PR runs.
   telemetry:
     name: Telemetry
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
     runs-on: ubuntu-latest
+    # About 6 min with BuildBuddy. A fork PR builds everything locally.
+    timeout-minutes: 45
     env:
       HAVE_SECRETS: ${{ secrets.POSTGRES_USER != '' && secrets.POSTGRES_PASSWORD != '' && secrets.ELECTRIC_PWD != '' && secrets.GRAFANA_PWD != '' && secrets.ANALYSIS_PWD != '' }}
     steps:
@@ -655,17 +1056,21 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
+      # A fetch error from proxy.golang.org removed #512 from the merge queue
+      # (Dec 2026). retry_fetch.sh runs the build again once after it.
       - name: Build all telemetry images
-        run: bazel build //apps/telemetry:all_images //apps/telemetry:new_car_schema_bundle
+        run: bash tools/ci/retry_fetch.sh bazel build //apps/telemetry:all_images //apps/telemetry:new_car_schema_bundle
 
+      # The baseline is the PR's base, the merge group's parent commit, the
+      # push's before commit, or HEAD^ for a manual run.
       - name: Check deployed wire compatibility
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || 'HEAD^' }}
         run: |
           if [ "$BASE_SHA" = 0000000000000000000000000000000000000000 ]; then
             BASE_SHA=$(git merge-base HEAD origin/main)
@@ -681,21 +1086,9 @@ jobs:
           bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
 
-      - name: Exercise native BEVO firmware through Timescale
-        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh --native
-
-      - name: Exercise Artemis query gateway and Grafana
-        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh
-
-      - name: Exercise schema routing, fault processing and updater recovery
-        run: >-
-          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
-          //apps/telemetry/stack/processors/events_faults:kafka_integration_test
-          //apps/BEVO/updater:docker_updater_test
-          --local_test_jobs=1 --nocache_test_results --test_output=errors
-
       # Fork PRs and Dependabot cannot receive repository secrets.
-      # Missing secrets fail runs from trusted sources.
+      # Missing secrets fail runs from trusted sources. A queue run is one:
+      # its merge group branch is in this repo, so FORK is empty there.
       - name: Check that the integration tests can run
         if: env.HAVE_SECRETS != 'true'
         env:
@@ -762,9 +1155,69 @@ jobs:
           docker network rm telemetry_network || true
           rm -f .env
 
+  # The Docker tests that need no repository secrets, so fork and Dependabot
+  # PRs run them too. Each test loads the images it needs from BuildBuddy, so
+  # this job does not build all_images.
+  telemetry-stack:
+    name: Telemetry stack tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure BuildBuddy
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$BUILDBUDDY_API_KEY" ]; then
+            echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
+          else
+            echo "build --config=local" > .bazelrc.user
+          fi
+          echo "common --config=ci" >> .bazelrc.user
+
+      # --all loads the images once for both tests.
+      - name: Exercise native BEVO firmware, Artemis query gateway and Grafana
+        run: bash tools/ci/retry_fetch.sh bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
+
+  # The rest of the Docker tests, on their own runner, so they run beside
+  # Telemetry stack tests and not after it. In series, the two steps took
+  # 7 to 8 min (Dec 2026 queue runs). Same gate and same setup.
+  telemetry-stack-routing:
+    name: Telemetry stack tests (routing and recovery)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure BuildBuddy
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$BUILDBUDDY_API_KEY" ]; then
+            echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
+          else
+            echo "build --config=local" > .bazelrc.user
+          fi
+          echo "common --config=ci" >> .bazelrc.user
+
+      - name: Exercise schema routing, fault processing and updater recovery
+        run: >-
+          bash tools/ci/retry_fetch.sh
+          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
+          //apps/telemetry/stack/processors/events_faults:kafka_integration_test
+          //apps/BEVO/updater:docker_updater_test
+          --local_test_jobs=1 --nocache_test_results --test_output=errors
+
+  # Only a manual run with publish checked gets here, so a PR, queue or push
+  # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -788,7 +1241,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -837,10 +1290,12 @@ jobs:
         run: rm -rf "$DOCKER_CONFIG"
 
   # The only required check, so the ruleset names one check, not ten.
-  # Jobs skip only on an untouched area, and run if Changes fails.
+  # Jobs skip only on an untouched area, and run if Changes fails. It also
+  # reports on queue runs, which the merge queue waits for. ADR-037 says how
+  # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -851,7 +1306,11 @@ jobs:
       - name: Fail unless every job passed or skipped an untouched area
         env:
           NEEDS: ${{ toJSON(needs) }}
+          TESTED_RUN: ${{ needs.changes.outputs.tested_run }}
         run: |
+          if [ -n "$TESTED_RUN" ]; then
+            echo "This queue run has the exact files of PR run $TESTED_RUN, which passed, so it skipped every area." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           {
             echo "| Job | Result |"
             echo "|---|---|"

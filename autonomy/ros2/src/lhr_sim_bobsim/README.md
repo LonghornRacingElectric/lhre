@@ -64,17 +64,36 @@ validation and full-lap regression studies remain required.
 Run `colcon test --packages-select lhr_sim_bobsim lhr_sim_kinematic lhr_demo`.
 Functional BobSim tests need the mounted checkout and vehicle file.
 
+Each of the three solver tests in `test_plant.py` takes minutes, longer than
+any other package's whole suite in CI, so `pytest.ini` runs them at once in
+three pytest-xdist workers. Each worker is its own process, so the ROS test's
+`rclpy.init` touches no other test. `rosdep install` installs
+`python3-pytest-xdist` from `package.xml`, and the Docker dev image has it.
+Without it, pytest stops with `unrecognized arguments: -n`. Add
+`--pytest-args -n 0` to run the tests in one process, for example under a
+debugger.
+
+CI runs these tests in their own job, `Autonomy BobSim tests`, beside
+`Autonomy (colcon)`, which skips this package. When they ran in
+`Autonomy (colcon)`, `lhr_sim_fmu`, `lhr_demo` and `lhr_gazebo` waited for
+them, because colcon tests a package only after the packages it depends on.
+`Autonomy BobSim tests` builds this
+package and its dependencies, then runs `colcon test --packages-select
+lhr_sim_bobsim` ([tools/ci](../../../../tools/ci/README.md#the-autonomy-jobs)).
+
 Node cleanup tolerates an already-stopped ROS context after launch shutdown.
 
 ## Upstream compatibility
 
-This adapter uses BobSim `22c5056` through its public `engines.dynpy` API.
+This adapter uses the pinned BobSim (`simulation/bobsim`) through its
+public `engines.dynpy` API.
 It imports the upstream MF5.2 tires, KinPy geometry, aero and algebraic
 load/torque closure unchanged. Solver failures end the run. Old benchmark
 and lap results at `4da577a` are historical; they do not validate this pin.
 The latest upstream model may reject commands outside its tire-force support.
 
-Autonomy CI runs when the BobSim pin or canonical vehicle changes. It marks
+Autonomy CI, this package's job included, runs when the BobSim pin or
+canonical vehicle changes. It marks
 the checked-out repository safe before initializing the dynamics submodule
 inside the ROS container.
 

@@ -10,9 +10,11 @@
 # BASELINE=1 adds one truth-stack run per seed (perception:=sim
 # estimator:=truth) for comparison only, and names its own arguments. A run
 # ends SETTLE_S sim seconds after the mission reaches FINISHED or EMERGENCY,
-# or at RUN_S sim seconds, so a slow machine runs the same campaign, only
-# longer. Wall time only catches a hung sim: /clock stopped for HANG_S
-# (#227). score_gate.py then writes $OUT/results.csv and $OUT/summary.md.
+# or after metrics ends the run without a lap (an invalid lap leaves the
+# mission DRIVING), or at RUN_S sim seconds. So a slow machine runs the same
+# campaign, only longer. Wall time only catches a hung sim: /clock stopped
+# for HANG_S (#227). score_gate.py then writes $OUT/results.csv and
+# $OUT/summary.md.
 #
 #   ../testing/tools/gate/run_gate.sh
 #   SEEDS=1 REPEATS=1 ACCEL_REPEATS=1 SKIDPAD_REPEATS=1 ../testing/tools/gate/run_gate.sh
@@ -37,7 +39,7 @@ if [ "$IMU_SEED" -gt 4294967295 ]; then
     exit 2
 fi
 RUN_S=${RUN_S:-180}                # sim-second cap per run
-SETTLE_S=${SETTLE_S:-5}            # sim seconds recorded after FINISHED
+SETTLE_S=${SETTLE_S:-5}            # sim seconds recorded after the run's end (watch_run.py)
 HANG_S=${HANG_S:-60}               # wall seconds of a stopped /clock: hung
 OUT=${OUT:-$HOME/lhr-test-data/$(date +%F)-mid360-fusion-gate}
 EXTRA=${EXTRA:-}
@@ -85,8 +87,9 @@ fi
 TOPICS="/clock /lhr/mission/status /lhr/mission/complete /lhr/metrics/lap_complete
 /lhr/vehicle/odom /lhr/vehicle/odom_truth /lhr/safety/status /lhr/sim/ebs
 /lhr/sensor/cones_detected /lhr/perception/cones_classified /lhr/track/centerline
-/lhr/sim/fmu_pose_lag"
+/lhr/sim/fmu_pose_lag /lhr/sim/stuck_tilt /tf /lhr/vehicle/joint_states /lhr/vehicle/scene"
 TOPICS=$(recorded_topics "$TOPICS") || exit 2
+RECORD_QOS=$(record_qos) || exit 2
 
 REC='' LAUNCH='' WATCH=''
 
@@ -150,10 +153,10 @@ one_run() {  # id [launch args...]
     fi
     mkdir -p "$dir"
     local launch_cmd=(ros2 launch lhr_gazebo gazebo_demo.launch.py
-        gui:=false rviz:=false output_csv:="$dir/metrics.csv"
+        gui:=false output_csv:="$dir/metrics.csv"
         ${world:+"world:=$world"} $EXTRA "$@")
-    ros2 bag record -s mcap -o "$dir/bag" --topics $TOPICS \
-        > "$dir/record.log" 2>&1 &
+    ros2 bag record -s mcap -o "$dir/bag" --qos-profile-overrides-path "$RECORD_QOS" \
+        --topics $TOPICS > "$dir/record.log" 2>&1 &
     REC=$!
     # A background job ignores SIGINT in a non-interactive shell, so the
     # launch is stopped with TERM, which it handles the same way.

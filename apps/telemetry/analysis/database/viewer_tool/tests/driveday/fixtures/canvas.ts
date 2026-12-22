@@ -46,6 +46,7 @@ export function recordingCanvas(w: number, h: number) {
   const canvas = {
     width: 0,
     height: 0,
+    dataset: {},
     getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, right: w, bottom: h, width: w, height: h }),
     getContext: () => ctx,
   } as unknown as HTMLCanvasElement;

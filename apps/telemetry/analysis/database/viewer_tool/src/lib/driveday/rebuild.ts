@@ -1,5 +1,6 @@
 import { CH_KEYS, type BaseChannels, type ChKey, type Pt, type RawLap, type RunData } from "./types";
 import { sectorTimes } from "./sectors";
+import type { ImuChannel, LapImu } from "./gg/channels";
 
 /* The start line is wherever the car was when each timed lap began, and the finish line wherever it was when the lap ended
    (convert.ts puts them there). Lap times, laps and energy are always the logger's.
@@ -22,6 +23,8 @@ interface Sample {
   v: Record<ChKey, number>;
   cells: number[];
   U: number;
+  /** Inertial channels for the GG diagram, where the source lap carried them. */
+  imu: Partial<Record<ImuChannel, number>>;
 }
 
 /** Make each lap of a loop end exactly where the next one begins. An open course has no neighbouring laps, so it is left as it is. */
@@ -32,7 +35,10 @@ export function rebuildRun(D0: RunData): RunData {
 
   /* one stream of samples over the whole run, so that each lap can borrow the neighbouring fix */
   const ST: Sample[] = [];
+  const imuKeys = new Set<ImuChannel>();
   L0.forEach((l) => {
+    const aligned = l.imu && l.imu.t.length === l.ch.t.length;
+    if (aligned) (Object.keys(l.imu!.ch) as ImuChannel[]).forEach((k) => imuKeys.add(k));
     for (let i = 0; i < l.ch.t.length; i++) {
       const t = l.t0 + l.ch.t[i];
       if (ST.length && t <= ST[ST.length - 1].t) continue;
@@ -41,7 +47,9 @@ export function rebuildRun(D0: RunData): RunData {
       CH_KEYS.forEach((k) => {
         v[k] = l.ch[k][i];
       });
-      ST.push({ t, x: p[0], y: p[1], spd: p[2], dev: p[4], s: p[3], v, cells: l.ch.cells ? l.ch.cells[i] : [], U: 0 });
+      const imu: Partial<Record<ImuChannel, number>> = {};
+      if (aligned) for (const k of imuKeys) imu[k] = l.imu!.ch[k]?.[i] ?? NaN;
+      ST.push({ t, x: p[0], y: p[1], spd: p[2], dev: p[4], s: p[3], v, cells: l.ch.cells ? l.ch.cells[i] : [], U: 0, imu });
     }
   });
   if (ST.length < 8) return D0;
@@ -68,8 +76,13 @@ export function rebuildRun(D0: RunData): RunData {
     CH_KEYS.forEach((k) => {
       v[k] = a.v[k] + (b.v[k] - a.v[k]) * f;
     });
+    const imu: Partial<Record<ImuChannel, number>> = {};
+    for (const k of imuKeys) {
+      const x = a.imu[k] ?? NaN, y = b.imu[k] ?? NaN;
+      imu[k] = Number.isFinite(x) && Number.isFinite(y) ? x + (y - x) * f : Number.isFinite(x) ? x : y;
+    }
     return {
-      t, v,
+      t, v, imu,
       x: a.x + (b.x - a.x) * f,
       y: a.y + (b.y - a.y) * f,
       spd: a.spd + (b.spd - a.spd) * f,
@@ -105,6 +118,16 @@ export function rebuildRun(D0: RunData): RunData {
       ch[k] = sm.map((s) => s.v[k]);
     });
     ch.cells = sm.map((s) => s.cells);
+    /* the inertial channels follow the same samples, so they stay aligned with ch.t after the boundary points are added */
+    let imu: LapImu | undefined;
+    if (imuKeys.size) {
+      const cols: Partial<Record<ImuChannel, number[]>> = {};
+      for (const k of imuKeys) {
+        const col = sm.map((s) => s.imu[k] ?? NaN);
+        if (col.some(Number.isFinite)) cols[k] = col;
+      }
+      if (cols.imu_ax && cols.imu_ay && cols.imu_az) imu = { t: ch.t.slice(), ch: cols };
+    }
     const pts: Pt[] = sm.map((s) => [round(s.x, 2), round(s.y, 2), round(s.spd, 2), round(((s.U % RL) + RL) % RL, 1), round(s.dev, 2)]);
     let dist = 0;
     for (let k = 1; k < m; k++) dist += Math.hypot(sm[k].x - sm[k - 1].x, sm[k].y - sm[k - 1].y);
@@ -118,6 +141,7 @@ export function rebuildRun(D0: RunData): RunData {
       wh: src.wh,
       whOut: src.whOut,
       whIn: src.whIn,
+      ...(imu && { imu }),
     };
   };
 

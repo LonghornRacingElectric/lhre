@@ -8,8 +8,8 @@ a Bazel package tree
 ## Before you start
 
 1. Read [README.md](README.md) for the targets and the container.
-2. Find the skill for your task in [docs/skills/](docs/README.md#skills).
-   Read all of it before you do the task.
+2. Use the skill for your task. Agents load these skills by their
+   descriptions. The table lists them.
 
 | Task | Skill |
 | ---- | ----- |
@@ -20,16 +20,20 @@ a Bazel package tree
 | Use, patch or question BobSim from lhre code | [bobsim-boundary](docs/skills/bobsim-boundary/SKILL.md) |
 | Plan and run study work as a team of subagents | [orchestrate-subagents](../docs/skills/orchestrate-subagents/SKILL.md) |
 
-Load every skill that matches your task before you start. An agent that you
-start does the same, and its brief says which skills to load. For a study,
-also load `study-design` and `vehicle-dynamics-first-principles` when your
-tool has them. They come from the LHRe knowledge base, not from this repo.
+When you start an agent, name its skills in its brief. The skills in
+this repo are enough for every task here. Skills from outside the repo can add
+context, but a study must not depend on them. If a study uses a rule from
+outside the repo, write the rule and its reason in the study `README.md`.
 
 ## Build, test, verify
 
 - Run every command through `make` from `simulation/`. Every target runs in
   Docker. Do not run BobSim with a host Python.
-- `make test` must pass before you finish.
+- `make test` must pass before you finish. From the repo root,
+  `tools/check/check.sh simulation` lints `simulation/` and runs
+  `make test` when Docker runs and `bobsim/` is checked out
+  ([tools/check](../tools/check/README.md)). If you also changed files
+  outside `simulation/`, run `tools/check/check.sh` with no PATH too.
 - If Docker is not running, start it or tell the user. Do not say a change
   works if you did not run it.
 - On Windows, run `make` from Git Bash. Do not pass absolute container paths
@@ -46,6 +50,9 @@ tool has them. They come from the LHRe knowledge base, not from this repo.
   [BobDyn/BobSim](https://github.com/BobDyn/BobSim), then bump the pin.
 - Do not copy BobSim code into this repo. BobSim is GPL-3.0 and lhre is MIT.
   Import BobSim instead.
+- `beamng/` is the one GPL-3.0 folder
+  ([ADR-040](../docs/architecture/040-gpl-beamng-folder.md)). Code in it may
+  adapt BobSim code. Do not import `beamng` from code outside it.
 - Do not edit Modelica `.mo` files with regular expressions. Change
   `vehicle.yml`.
 - A study is `README.md`, `study.yml` and `run.py`. Make one with
@@ -73,11 +80,7 @@ tool has them. They come from the LHRe knowledge base, not from this repo.
 ## Writing
 
 Write docs, comments and study results in Simplified Technical English.
-Load the [simple-technical-english](../docs/skills/simple-technical-english/SKILL.md)
-skill first. The main rules:
-
-- Use short sentences in active voice. Use one idea per sentence.
-- Use a verb, not a noun form of the action.
-- Use one name for one thing.
-- Keep real uncertainty. "May" stays "may".
-- Give numbers with units. Say which vehicle and BobSim SHA gave them.
+The root [AGENTS.md](../AGENTS.md#writing) and the
+[simple-technical-english](../docs/skills/simple-technical-english/SKILL.md)
+skill have the rules. Here, also say which vehicle and BobSim SHA gave
+each number.

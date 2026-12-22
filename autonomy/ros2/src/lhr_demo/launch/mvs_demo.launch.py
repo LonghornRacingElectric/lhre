@@ -16,8 +16,9 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch.utilities.type_utils import coerce_to_type
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from lhr_cpp.impl_switch import impl_argument, impl_executable
 from lhr_trackgen.publish_cones import GENERATORS
-from lhr_vehicle import load_vehicle
+from lhr_vehicle import load_vehicle, record_qos_path
 import numpy as np
 
 
@@ -49,6 +50,12 @@ RECORDED_TOPICS = (
     # latched and published once, so they cost a bag almost nothing.
     '/lhr/vehicle/body',
     '/lhr/lidar/sensor',
+    # With plant:=fmu, the FMU's body roll, pitch and heave, steer, wheel
+    # spin and spring travel at 50 Hz (#454), and the CAD parts they move,
+    # latched with their meshes inside (each part's frame rides on /tf), so
+    # the bag replays the moving car.
+    '/lhr/vehicle/joint_states',
+    '/lhr/vehicle/scene',
     # What the rest of the stack did with them.
     '/lhr/track/centerline',
     '/lhr/vehicle/odom',
@@ -188,6 +195,9 @@ def _launch_sim(context):
         remappings=remappings, output='screen')
     estimators = []
     if use_ekf:
+        _, ekf_executable = impl_executable(
+            'ekf', ('lhr_state_estimation', 'ekf_node'),
+            ('lhr_state_estimation', 'ekf_node_cpp'))
         estimators = [
             Node(package='lhr_sensor_sim', executable='inertial_sim',
                  name='inertial_sim', parameters=[{
@@ -195,12 +205,19 @@ def _launch_sim(context):
                      'gyro_bias': float(value('gyro_bias')),
                      'wheel_scale_error': float(value('wheel_scale_error'))}],
                  output='screen'),
-            Node(package='lhr_state_estimation', executable='ekf_node',
+            Node(package='lhr_state_estimation', executable=ekf_executable,
                  name='ekf_node', parameters=[{
                      'use_sim_time': sim_time,
                      'init_x': x, 'init_y': y, 'init_yaw': yaw}], output='screen'),
         ]
-    return [simulator, *estimators, RegisterEventHandler(OnProcessExit(
+    # The FMU publishes the body and wheel joints, so the moving CAD parts
+    # replace vehicle_viz's static car, as in the Gazebo launch (#454). No
+    # use_sim_time there either: it reads no clock, and /clock costs it CPU.
+    viewers = [Node(package='lhr_vehicle', executable='vehicle_scene', name='vehicle_scene',
+                    parameters=[{'show_driver': coerce_to_type(value('show_driver'), bool)}],
+                    output='screen')
+               ] if plant == 'fmu' else []
+    return [simulator, *estimators, *viewers, RegisterEventHandler(OnProcessExit(
         target_action=simulator,
         on_exit=[EmitEvent(event=Shutdown(reason='Vehicle plant exited'))]))]
 
@@ -303,6 +320,11 @@ def generate_launch_description():
         description="Draw Orion's CAD mesh. false falls back to the box "
                     'and cylinders, which need no asset server and so '
                     'still render when replaying a bag')
+    # Only with plant:=fmu, where vehicle_scene draws the CAD parts.
+    show_driver_arg = DeclareLaunchArgument(
+        'show_driver', default_value='false', choices=['true', 'false'],
+        description='Draw the seated driver in the FMU car; seat occupancy '
+                    'for autonomous runs is open (#449)')
 
     perception_arg = DeclareLaunchArgument(
         'perception', default_value='sim', choices=['sim', 'lidar'],
@@ -318,7 +340,7 @@ def generate_launch_description():
     lidar_pitch_arg = DeclareLaunchArgument(
         'mount_pitch_rad', default_value=str(load_vehicle().lidar_rpy_rad[1]),
         description='Mid-360 mount pitch, positive is nose down. Defaults '
-                    'to vehicle.yaml, the 11/8 mount study design')
+                    'to autonomy.yml, the 11/8 mount study design')
     return_profile_arg = DeclareLaunchArgument(
         'return_profile', default_value='baseline',
         choices=['baseline', 'acceptance_overcast'],
@@ -339,6 +361,9 @@ def generate_launch_description():
     ready_hold_arg = DeclareLaunchArgument(
         'ready_hold_sec', default_value='5.0',
         description='Seconds to hold in READY before auto-go')
+    # The C++ port (#379) by default; python runs the node it replaced.
+    mission_impl_arg = impl_argument('mission', default='cpp')
+    track_builder_impl_arg = impl_argument('track_builder', default='cpp')
 
     gates_arg = DeclareLaunchArgument(
         'start_finish_cones', default_value='false',
@@ -359,6 +384,7 @@ def generate_launch_description():
     launch_args = [
         DeclareLaunchArgument('estimator', default_value='truth',
                               choices=['truth', 'ekf']),
+        impl_argument('ekf', default='cpp'),
         DeclareLaunchArgument('gyro_bias', default_value='0.0'),
         DeclareLaunchArgument('wheel_scale_error', default_value='1.0'),
         DeclareLaunchArgument('lidar_classify_sides', default_value='false'),
@@ -412,6 +438,10 @@ def generate_launch_description():
                 "' == 'acceleration' else 'true'"
             ])),
         auto_go_arg,
+        mission_impl_arg,
+        track_builder_impl_arg,
+        impl_argument('pursuit', default='cpp'),
+        impl_argument('detector'),
         ready_hold_arg,
         run_id_arg,
         record_arg,
@@ -419,6 +449,7 @@ def generate_launch_description():
         foxglove_arg,
         foxglove_port_arg,
         vehicle_mesh_arg,
+        show_driver_arg,
         lidar_arg,
         lidar_pitch_arg,
         lidar_profile_arg,
@@ -435,6 +466,9 @@ def generate_launch_description():
             'use_mesh': _b('vehicle_mesh'),
         }],
         output='screen',
+        # On the FMU plant _launch_sim starts vehicle_scene instead.
+        condition=UnlessCondition(PythonExpression(
+            ["'", LaunchConfiguration('plant'), "' == 'fmu'"])),
     )
 
     cones = Node(
@@ -474,9 +508,12 @@ def generate_launch_description():
         condition=UnlessCondition(lidar_perception),
     )
 
+    _, track_builder_executable = impl_executable(
+        'track_builder', ('lhr_track_builder', 'track_builder'),
+        ('lhr_track_builder', 'track_builder_cpp'))
     centerline = Node(
         package='lhr_track_builder',
-        executable='track_builder',
+        executable=track_builder_executable,
         name='track_builder',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -490,9 +527,11 @@ def generate_launch_description():
 
     sim = OpaqueFunction(function=_launch_sim)
 
+    _, pursuit_executable = impl_executable(
+        'pursuit', ('lhr_control', 'pursuit_node'), ('lhr_control', 'pursuit_node_cpp'))
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable=pursuit_executable,
         name='pure_pursuit',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -572,9 +611,13 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('enable_metrics')),
     )
 
+    # lhr_cpp's switch: both take the same node name, topics and parameters.
+    _, mission_executable = impl_executable(
+        'mission', ('lhr_mission_manager', 'mission_manager'),
+        ('lhr_mission_manager', 'mission_manager_cpp'))
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable='mission_manager',
+        executable=mission_executable,
         name='mission_manager',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -605,9 +648,12 @@ def generate_launch_description():
         condition=IfCondition(lidar_enabled),
     )
 
+    detector_package, detector_executable = impl_executable(
+        'detector', ('lhr_perception', 'lidar_cone_detector'),
+        ('lhr_lidar_cone_detector', 'lidar_cone_detector_cpp'))
     detector = Node(
-        package='lhr_perception',
-        executable='lidar_cone_detector',
+        package=detector_package,
+        executable=detector_executable,
         name='lidar_cone_detector',
         parameters=[{
             'use_sim_time': _b('use_sim_time'),
@@ -648,6 +694,9 @@ def generate_launch_description():
         ]
         if sim_time:
             cmd.append('--use-sim-time')
+        # Pins the latched scene to transient local rather than leaving
+        # the recorder to infer it (the file says when inferring loses it).
+        cmd += ['--qos-profile-overrides-path', str(record_qos_path())]
         cmd += ['--topics', *RECORDED_TOPICS]
         return ExecuteProcess(
             cmd=cmd,

@@ -20,23 +20,42 @@ Ground removal and vehicle exclusion operate in `base_link`, whose origin
 is at ground level. `ground_z_min` now means height above that origin,
 **not sensor-frame z**. `height_filter_frame=sensor` cuts in the sensor frame
 instead; its thresholds are not interchangeable with base-frame values, and it
-is wrong for a flipped or pitched mount.
+is wrong for a flipped or pitched mount. It also needs `ground_model:=band`.
 Changing sensor roll, pitch, yaw, or height therefore changes visibility
-without changing the ground threshold. Each filtered scan is transformed into `map` at its own timestamp, including
+without changing the ground threshold. So that body roll and pitch over the
+ground cannot move it either, the default `ground_model:=plane` measures
+heights above the ground fitted to each scan (see [ground model](#ground-model)). Each filtered scan is transformed into `map` at its own timestamp, including
 all three rotation axes, before clustering the accumulated points.
 
 If TF arrives after a cloud, processing retries without blocking ROS
 callbacks. After `transform_wait_sec` the cloud is discarded with a warning;
-there is no fallback to the latest vehicle pose. Newer clouds replace pending
-ones. Nonfinite returns and clouds without a frame or timestamp are rejected.
+there is no fallback to the latest vehicle pose. Up to five clouds wait for
+their TF, and each tick processes the newest one whose TF has arrived and
+drops it and every older one. A newer cloud never replaces a pending one
+outright: the timer runs apart from the scans, and when it fired just after
+each scan, before that scan's pose, a single pending slot dropped every scan
+([#402](https://github.com/LonghornRacingElectric/lhre/issues/402)). With
+that timing each cloud is now processed one tick late. Nonfinite returns and
+clouds without a frame or timestamp are rejected.
 The cloud subscription accepts best-effort sensor publishers as well as
 reliable publishers.
 
 ## Pipeline and contract
 
-Base-frame height filter → car exclusion → horizontal sensor-range filter →
+Base-frame height filter (fixed band or fitted plane) → car exclusion →
+horizontal sensor-range filter →
 scan-time map registration → bounded cloud history → XY connected-component
 clustering → cone-size checks → persistent map.
+
+The car exclusion drops every point in a box around `base_link`: from
+0.3 m behind the rear wheels to 0.25 m past the nose of the
+[body box](../lhr_vehicle/README.md#body-box) (2.80 m ahead), and 0.12 m
+past the outside of the wheels on each side. The Mid-360 sees most of the
+car, nose and front wing included, so the box must reach the real nose.
+`car_box()` in `lidar_cone_detector.py` computes the box from
+`autonomy.yml`. The live sensor bench's scorer
+([bench kit](../../../testing/2026-12-06-bench-session/README.md)) reads the
+same function, so it skips the taped cones that the detector drops.
 
 `/lhr/sensor/cones_detected` is a reliable, transient-local `MarkerArray`.
 Markers use frame `map` and IDs assigned by the detector. LiDAR measures no
@@ -56,6 +75,7 @@ switch to `classified` when sides are on.
 | `height_filter_frame` | `base_link` | Frame for the height band: `base_link` or `sensor` |
 | `ground_z_min` | `0.05` | Minimum height in the selected filter frame, metres |
 | `ground_z_max` | `0.55` | Maximum height in the selected filter frame, metres |
+| `ground_model` | `plane` | `plane` cuts heights above the ground fitted to each scan, `band` above the `base_link` origin ([ground model](#ground-model)) |
 | `min_range` | `0.9` | Minimum horizontal distance from sensor, metres |
 | `max_range` | `20.0` | Maximum horizontal distance from sensor, metres |
 | `cluster_radius` | `0.35` | XY neighbourhood radius, metres |
@@ -72,10 +92,143 @@ Use `ros2 launch lhr_demo mvs_demo.launch.py perception:=lidar` to exercise
 this path without Gazebo. See [demo launch](../lhr_demo/README.md) and
 [tests](test/README.md).
 
+## Ground model
+
+`ground_model` picks the ground that `ground_z_min` and `ground_z_max` are
+measured from:
+
+- `plane`, the default, fits a plane to the ground in each scan and
+  measures heights from that plane.
+- `band` measures heights from the `base_link` origin.
+
+The detector moves each scan into `base_link` through the fixed sensor mount,
+so the scan rolls and pitches with the body. TF is planar: `base_link` does
+not roll or pitch over the ground. When the body tilts, the ground in the
+scan tilts with it. On one side it rises into the band and clusters into
+false cones. At 1° of roll,
+ground more than about 8.6 m to the side passes Gazebo's 0.15 m cut. Braking
+pitch near 1.5° does the same about 5.7 m ahead. One gate run on draft
+[#462](https://github.com/LonghornRacingElectric/lhre/pull/462), which tilts
+the Gazebo sensors with the FMU body pose, logged 991 false cones at about 1°
+of roll ([#463](https://github.com/LonghornRacingElectric/lhre/issues/463)).
+The plane also follows a road grade and a small mount error, and it needs no
+IMU.
+
+The fit is in [`ground_plane.py`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/ros2/src/lhr_perception/lhr_perception/ground_plane.py),
+with no ROS dependency. For each scan, in `base_link`:
+
+1. Take every k-th point, so that at most `ground_fit_max_points` remain.
+2. Pick candidates: points from `ground_fit_min_range` to
+   `ground_fit_max_range` of horizontal distance from the sensor, outside
+   the car exclusion box, and at most `ground_fit_window` above or below
+   z = 0.
+3. Fit `z = a x + b y + c` to the candidates by least squares.
+4. Keep the candidates within `ground_fit_inlier_threshold` of the plane,
+   and fit again. Do this `ground_fit_trim_passes` times. The trims remove
+   cone and clutter returns that the window let in.
+5. Reject the plane if any of these is true:
+   - There are fewer than `ground_fit_min_inliers` candidates, or inliers
+     after the trims.
+   - The inliers lie in a strip narrower than `ground_fit_min_spread`, so
+     they cannot fix the tilt across it.
+   - The plane tilts more than `ground_fit_max_tilt_deg` from the `base_link`
+     x-y plane.
+   - The plane is more than `ground_fit_max_offset` from the `base_link`
+     origin.
+6. Keep the returns whose distance above the plane is between `ground_z_min`
+   and `ground_z_max`. After a rejected fit, use the band for that scan. The
+   next scan fits again.
+
+The fit uses no random sampling, so the same scan always gives the same
+plane. It runs on each scan before stacking, so its cost does not grow with
+`stack_window_sec`. `plane` needs `height_filter_frame:=base_link`, because
+only `base_link` has its nominal ground at z = 0. Startup fails otherwise.
+To cut in the sensor frame, set `ground_model:=band` too.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `ground_fit_max_points` | `5000` | Most points the fit uses. It takes every k-th point of a larger scan |
+| `ground_fit_min_range` | `1.0` | Inner radius of the candidate ring, horizontal distance from the sensor, metres |
+| `ground_fit_max_range` | `15.0` | Outer radius of the candidate ring, metres |
+| `ground_fit_window` | `0.3` | Largest candidate distance above or below `base_link` z = 0, metres |
+| `ground_fit_inlier_threshold` | `0.08` | Largest distance from the plane that a trim keeps, metres |
+| `ground_fit_trim_passes` | `2` | Trims and refits after the first fit |
+| `ground_fit_min_inliers` | `200` | Fewest candidates, and fewest inliers after the trims, of the points the fit uses |
+| `ground_fit_min_spread` | `1.0` | Smallest standard deviation of the inliers across their narrowest horizontal direction, metres |
+| `ground_fit_max_tilt_deg` | `5.0` | Largest tilt of the plane from the `base_link` x-y plane, degrees |
+| `ground_fit_max_offset` | `0.15` | Largest distance from the `base_link` origin to the plane, metres |
+
+The window holds ground out to about 17 m at 1° of tilt. The inlier
+threshold is about five times the height spread that 2 cm of along-beam range
+noise gives near the car. The cases in
+[#463](https://github.com/LonghornRacingElectric/lhre/issues/463) tilt the
+ground by 1° to 1.5°, well inside the 5° limit. The offset limit allows for
+suspension travel and mount error. On synthetic scans the fit finds roll and
+pitch within 0.02° and the offset within 3 mm.
+
+Cost, measured on 12/8 with 300 frames of `lhr_lidar_sim`'s Mid-360 model
+(16,700 points each) at the node defaults:
+
+| | jet-sone (Orin, MAXN, stock clocks) | red-mesa |
+| --- | --- | --- |
+| Fit and heights, median CPU per scan | 0.69 ms | 0.27 ms |
+| Whole scan, `band`, median CPU | 12.4 ms | 5.8 ms |
+| Whole scan, `plane`, median CPU | 13.6 ms | 5.9 ms |
+
+The fit alone is the stable number. Two runs of the band on jet-sone gave
+medians 0.6 ms apart, so the whole-scan difference is rough. The fit takes
+every k-th point, so its cost stays bounded on a larger scan. With 1° of roll
+and 1.5° of pitch, the band maps about 5,000 false cones in 30 s of driving,
+and its median scan time grows to 656 ms on jet-sone and 330 ms on red-mesa.
+The plane maps none and stays at 13 ms and 6 ms.
+
+With `plane`, the detector publishes one JSON object per scan on
+`/lhr/perception/ground_plane` (`std_msgs/String`, depth 100):
+
+| Field | Meaning |
+| --- | --- |
+| `stamp_ns` | Scan timestamp |
+| `reason` | `ok`, or why the detector used the band: `too_few_points`, `too_few_inliers`, `degenerate`, `tilt` or `offset` |
+| `roll_rad`, `pitch_rad` | Body roll and pitch over the fitted ground, ROS convention: positive roll lifts the left side, positive pitch puts the nose down |
+| `offset_m` | Signed distance from the `base_link` origin up to the plane |
+| `candidates`, `inliers` | Counts of the points the fit uses |
+| `frames`, `fallbacks` | Scans fitted, and scans that used the band, since startup |
+
+Roll, pitch and offset are `null` after `too_few_points`. Rejected planes keep
+them, so the record shows why the detector rejected the plane. The detector
+also logs the latest fit at most every 5 s, and a rejected fit as a warning.
+`band` publishes nothing on this topic. To keep the records in a gate run's
+bags, add `RECORD_TOPICS=/lhr/perception/ground_plane` to the
+[gate runner](../../../testing/tools/gate/README.md#running).
+
+`plane` became the default after a gate on main with `plane` passed 7 of 7
+runs, with the same cone maps as `band` and no false cones
+([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The C++
+port ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
+`lhr_lidar_cone_detector`) checks parity with this node. Its core fits the
+same plane, so its parity check runs on the default `plane`. A change to the
+fit here must also change the C++ core
+([ground model](../lhr_lidar_cone_detector/README.md#ground-model)). Both
+keep this order and these details:
+
+- Fit on the scan in `base_link`, before car exclusion and the range filter.
+- Centre the candidate ring on the sensor's `base_link` x-y position.
+- Use the car exclusion box to drop candidates.
+- Take the sums about the means, in double precision.
+- Count a candidate as an inlier when its distance to the last fit is at
+  most the threshold (`<=`).
+- Use the perpendicular distance above the plane as the height.
+
+Gazebo exposes every parameter in this section as a `lidar_`-prefixed launch
+argument with the same default ([LiDAR coordinates](../lhr_gazebo/README.md#lidar-coordinates)).
+`mvs_demo` does not expose them: its kinematic plant does not roll or pitch,
+so it runs the node default.
+
 ## Limits
 
-Height filtering assumes a locally flat ground plane in the vehicle frame;
-it is not terrain estimation. Three-point clusters can still mistake compact clutter for cones. A 5 cm
+The band assumes flat ground in the vehicle frame. `plane` follows one tilted
+plane per scan. It does not follow a crest, a dip, a crown or a kerb edge, so
+it is not terrain estimation either. Three-point clusters can still mistake compact clutter for cones. A 5 cm
 cutoff retains more low returns but also admits more ground noise; this is
 not a validated terrain filter. Persistent mapping has no aging or correction for localization
 drift. Boundary planning is heuristic, particularly on complex autocross
@@ -114,7 +267,10 @@ ros2 run lhr_perception evaluate_recordings \
 ```
 
 Use repeatable `--run` arguments to select captures, or `--setting stack_3`
-to evaluate only the current defaults. The comparison settings are:
+to evaluate only the current defaults. `--ground-model band` or
+`--ground-model plane` picks the detector's ground model. Without it, the
+tool uses the detector's default. Each evaluation records the model it used.
+The comparison settings are:
 
 | Name | Ground cutoff | Minimum points | History |
 | --- | --- | --- | --- |
@@ -128,7 +284,9 @@ is not a replay of an old software revision. Dense recorded clutter is
 clustered using a sparse neighbor graph to avoid per-point Python queries.
 
 The evaluator counts matches within 35 cm of the published reference cone
-centroid **before persistent-map merging**. Empty frames and startup remain
+centroid **before persistent-map merging**. It reads each scan's detections
+from the detector's `last_scan`, and sets each setting through the detector's
+parameters. Empty frames and startup remain
 in the denominator. It reports reference-match rates and centroid errors,
 plus unmatched candidates. Other objects are not exhaustively annotated;
 unmatched candidates must not be called proven false positives. Hashes of
@@ -147,6 +305,69 @@ the outdoor reference in 100% of frames through 7.7 m, 93% at 9.0 m,
 2.5% at 17.9 m. These are per-window reference-match rates in the recorded
 scenes, not persistent-map coverage. Captures without a measured reference
 centroid (including the blind 1.4 m small cone) are excluded from this table.
+These rates were measured with the fixed band, before `plane` became the
+default.
+
+## Mount check from the IMU
+
+`mount_check.check_mount()` compares the LiDAR mount with gravity
+([#479](https://github.com/LonghornRacingElectric/lhre/issues/479)). The
+Mid-360 has its own accelerometer on `/livox/imu`. On a still car, the mean
+of its samples points up. The function gives the sensor roll and pitch from
+that mean. It also gives the angle between that mean and the up vector of
+the configured mount. Get that vector with
+`gravity_up(*load_vehicle().lidar_rpy_rad[:2])`. The check fails above 1°.
+Only the direction counts, so samples in g and in m/s² give the same result.
+Yaw has no effect, and the check cannot find a yaw error. Roll is in
+-180° to 180° for an upright mount. For an upside-down mount (the car's
+hoop mount, roll 180°), roll is in 0° to 360°, so it stays near 180° from
+one window to the next. The function raises `ValueError` for an array that
+is not N x 3, for a non-finite sample and for a zero or non-finite
+expected up vector.
+
+It is valid only on a still car on level ground. Any acceleration of the
+car tilts the mean. For example, 1 g of cornering reads as a 45° roll. A
+ground slope adds to the error one for one. The ground fit
+([Ground model](#ground-model)) handles tilt while the car drives.
+
+The bench kit's
+[`measure.py`](../../../testing/2026-12-06-bench-session/README.md#read-the-results)
+runs it against the taped mount in `/tf_static`. That is its only caller.
+It only warns: its line says WARN, not FAIL, above 1°. Nothing refuses to
+start on it. `measure.py` drops non-finite samples, and skips the line when
+the sensor was not still.
+
+Evidence from the three 10/4 acceptance bags (Mid-360 on a tripod, set
+level, `/tf_static` level):
+
+| Bag | IMU roll, pitch | Check | LiDAR floor roll, pitch | IMU to floor |
+| --- | --- | --- | --- | --- |
+| `cone_05m_level` | -0.31°, -0.94° | 0.99° | -0.08°, 1.70° | 2.65° |
+| `large_out_15p16m_level` | 0.60°, -1.29° | 1.42° | 0.03°, -0.82° | 0.73° |
+| `small_out_17p7m_level` | 0.61°, -1.26° | 1.40° | 0.02°, -0.89° | 0.69° |
+
+- Repeatability is good. Successive 3 s windows of one bag agree within
+  0.005°. The mean magnitude was 9.72 m/s² (0.99 g), with a spread of
+  0.07 to 0.09 m/s² from sample to sample.
+- Accuracy is not known yet. A plane fit to the LiDAR floor points gives a
+  second tilt in the same frame. It differs from the IMU by 0.7° to 2.7°.
+  The difference can come from accelerometer bias, from the alignment of
+  the IMU axes to the LiDAR axes, or from the floor. We did not find which.
+  The bias alone agrees with this size.
+  [vehicle/autonomy.yml](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/autonomy.yml#L77)
+  assumes a 40 mg accelerometer bias at 3σ. That is about 0.76° of tilt at
+  1σ and 2.3° at 3σ.
+  We do not know why the `cone_05m_level` floor fit tilts the other way.
+- The 12/8 bench folders on jet-sone (`2026-12-08-mid360-live` and
+  `-wallpower`) hold only the IMU rate (200 Hz), not samples.
+
+Decision: keep the check as a warning in the bench kit. Do not add it to
+the detector startup, and do not refuse to start on it. A 1° limit is
+smaller than the 0.7° to 2.7° disagreement above, so the check could give
+false alarms. To change this decision, tilt the Mid-360 by known angles on
+the bench (for example 0°, 5° and 10° with a digital level). Then measure the
+bias and the axis alignment. If the residual is well below 1°, move the
+check into a startup node and correct for the bias.
 
 ## Optional side inference
 
@@ -211,7 +432,8 @@ The setting is read at startup; restart the node to change it.
 
 ## Verification
 
-Unit tests cover pose interpolation through angle wrap, simulation clock
+Unit tests cover the ground fit on synthetic tilted scans and its
+fallbacks, pose interpolation through angle wrap, simulation clock
 resets, sharp-turn reprojection, nearest-cone selection, one-to-one scan
 association, motion-gated side voting, correction hysteresis, namespace
 replacement and rejection of cross-track links. The Gazebo package retains
@@ -288,10 +510,10 @@ From `autonomy/ros2`, after building:
 
 The classifier is opt-in, default `false`, under either perception mode and
 either estimator. Enabling it without `enable_stereo_camera:=true` fails
-launch. The stereo RViz configuration includes the debug Image display. In
-a custom configuration, add `/lhr/perception/cone_colors/debug_image` with
-Reliability **Best Effort** to inspect the labels. For example, increase
-the area cutoff and adjust blue bounds:
+launch. The master Foxglove layout's Perception tab shows the labels
+through the image's `/compressed` copy, which `foxglove:=true` publishes. A
+raw subscriber to `/lhr/perception/cone_colors/debug_image` needs Reliability
+**Best Effort**. For example, increase the area cutoff and adjust blue bounds:
 
 ```bash
 ./scripts/run_gazebo_demo.sh enable_stereo_camera:=true \
@@ -330,8 +552,9 @@ From `autonomy/ros2`, after rebuilding:
   enable_stereo_camera:=true enable_camera_lidar_fusion:=true
 ```
 
-Enable **CameraFusedCones** in the stereo RViz configuration and hide the
-original cone display to inspect colors without overlapping markers. Add
+The master Foxglove layout's Drive and Perception tabs show
+`/lhr/perception/cones_fused`; hide the original cone topic in the 3D panel to
+inspect colors without overlapping markers. Add
 `enable_camera_color_classifier:=true` for the independent debug-image view;
 fusion works with that view disabled. Both truth and EKF estimation are
 supported. Enabling fusion without stereo or with `perception:=sim` fails
@@ -459,8 +682,9 @@ Gazebo enables LiDAR side inference automatically in fusion mode, even with
   enable_stereo_camera:=true enable_camera_lidar_fusion:=true
 ```
 
-Enable **ClassifiedCones** in stereo RViz to inspect the planner's input; hide
-other cone displays when comparing it with **CameraFusedCones**. Gazebo selects
+The same tabs show `/lhr/perception/cones_classified`, the planner's input;
+hide the other cone topics when comparing it with `/lhr/perception/cones_fused`.
+Gazebo selects
 color-aware `boundary` pairing on this output, preserving geometry for unknown
 and orange cones. Without fusion, the original planner topic and
 explicit side-classifier switch keep their existing behavior. The geometry
@@ -473,3 +697,75 @@ missing matches, duplicate stamps, and ID replacement. ROS tests cover output
 namespace transitions and timer-driven expiration. ROS checks run in Docker;
 see the [validation record](../lhr_gazebo/README.md#fusion-planner-validation-2026-11-01)
 for manual confirmation and remaining live-interruption evidence.
+
+## Perception component launch
+
+Use this launch to compare the on-car perception paths. It starts the detector
+and fusion only. Start odometry and the sensor transforms with the bench stack,
+or replay them from the same recording. The Python nodes are the default and
+read the existing ROS topics from separate drivers.
+
+```sh
+ros2 launch lhr_perception perception_components.launch.py
+```
+
+Select `lidar_impl:=cpp` or `fusion_impl:=cpp` to load that path's C++
+consumer. Set its `*_package` and `*_plugin` to the names in the installed
+workspace. Run `ros2 component types` to list registered classes. Set
+`lidar_impl:=off` or `fusion_impl:=off` to disable the corresponding consumer.
+An optional `lidar_params` or `fusion_params` file configures either version.
+
+Set both `livox_package` and `livox_plugin` to load the LiDAR driver in the
+LiDAR container. Set both `zed_package` and `zed_plugin` to load the camera
+driver in the separate fusion container. Use `livox_params` and `zed_params`
+for their ROS parameter files. Set `livox_name` or `zed_name` when you
+supply the corresponding file. Match the name and namespace in the file's
+node key. With no file, an empty name keeps the driver's default name.
+Use `livox_namespace` and `zed_namespace` to set the driver namespaces.
+
+The detector port in [pull request 412](https://github.com/LonghornRacingElectric/lhre/pull/412)
+registers `lhr_lidar_cone_detector::DetectorShell`. This recipe requires an
+overlay that includes that port and a registered Livox component.
+
+```sh
+ros2 launch lhr_perception perception_components.launch.py \
+  lidar_impl:=cpp lidar_package:=lhr_lidar_cone_detector \
+  lidar_plugin:=lhr_lidar_cone_detector::DetectorShell fusion_impl:=off \
+  livox_package:=livox_ros_driver2 livox_plugin:=livox_ros::DriverNode \
+  livox_params:="$LIVOX_PARAMS" livox_name:="$LIVOX_NODE_NAME" \
+  livox_points_source:=/livox/lidar
+```
+
+Use the driver configuration that publishes `sensor_msgs/msg/PointCloud2`
+(`xfer_format=0` for Livox). The camera driver must publish rectified
+`sensor_msgs/msg/Image` and matching `sensor_msgs/msg/CameraInfo`.
+Set `livox_points_source`, `zed_image_source`, and `zed_info_source` to
+remap a loaded driver's native topics. The shared topics are
+`lidar_points_topic`, `left_image_topic`, and `left_info_topic`.
+They default to the stack's existing topics.
+
+Confirm each vendor component on the installed Orin before using it in a
+measurement. Upstream registration identifies a candidate, and the local
+installation determines whether it loads and publishes. [Livox registration](https://github.com/Livox-SDK/livox_ros_driver2/blob/master/CMakeLists.txt) ·
+[ZED launch](https://github.com/stereolabs/zed-ros2-wrapper/blob/master/zed_wrapper/launch/zed_camera.launch.py)
+
+Leave a driver's package and plugin empty for a separate driver or bag
+playback. Set the shared topics to the inputs from that process. Use
+`use_sim_time:=true` when replay publishes `/clock`. Replay from a separate
+process measures cross-process delivery.
+
+Use `intra_process:=true` or `intra_process:=false` with the same components
+and input for both measurements. This flag sets ROS intra-process delivery
+for each loaded component. Both containers use `component_container` by
+default. Set `container_executable:=component_container_mt` to use a
+multi-threaded executor. Keep this setting fixed between measurements.
+
+A separate driver and a Python consumer use cross-process delivery with
+this launch. The per-edge trace report requires a C++ consumer because the
+Python client does not emit the callback start event. The Livox driver
+publishes by const reference, so ROS copies the cloud once before
+intra-process delivery. An intra-process trace event confirms the transport
+path. It does not measure copies inside the publisher.
+
+See the [benchmark procedure](../../../testing/tools/perception_zero_copy/README.md)
+for trace capture and the matched whole-stack replay.

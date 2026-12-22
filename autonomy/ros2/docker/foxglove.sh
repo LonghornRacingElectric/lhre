@@ -23,7 +23,7 @@ FOXGLOVE_LAYOUT_ID=${layout_override:-${FOXGLOVE_LAYOUT_ID:-}}
 
 if [ -z "$FOXGLOVE_LAYOUT_ID" ]; then
     echo "Set FOXGLOVE_LAYOUT_ID in $HERE/foxglove.local.env first." >&2
-    echo "Import ../foxglove/lhr_sim.json in Foxglove, save it, and copy its layoutId." >&2
+    echo "Import ../foxglove/lhr_master.json in Foxglove, save it, and copy its layoutId." >&2
     exit 1
 fi
 if [[ ! "$FOXGLOVE_LAYOUT_ID" =~ ^[a-zA-Z0-9_-]+$ ]]; then

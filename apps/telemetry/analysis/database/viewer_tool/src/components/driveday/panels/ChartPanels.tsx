@@ -5,7 +5,7 @@ import { barChart, chartGeo, lineTime, type Col, type LineSeries } from "@/lib/d
 import { cellStats } from "@/lib/driveday/draw/cells";
 import type { Player } from "@/lib/driveday/player";
 import type { Lap } from "@/lib/driveday/types";
-import { cvT } from "@/lib/driveday/units";
+import { cvT, tU } from "@/lib/driveday/units";
 import { usePainter, usePlayer, useUi } from "../context";
 
 /* The simple charts: bars per lap and lines over the whole session. Each is a definition plus one shared panel. */
@@ -132,11 +132,22 @@ export const CHARTS: ChartDef[] = [
   },
 ];
 
+/** Vertical axis title for each chart, with units. */
+const Y_TITLE: Record<string, (p: Player) => string> = {
+  sect: () => "Sector time (s)", pedal: () => "Share of lap (%)", wh: () => "Energy used (Wh)", kw: () => "DC power (kW)",
+  soc: () => "State of charge (%)", pv: () => "Voltage (V)", cv: () => "Lowest cell voltage (V)",
+  celltime: (p) => "Temperature (" + tU(p.units) + ")", temp: (p) => "Temperature (" + tU(p.units) + ")",
+};
+
 export function ChartPanel({ id }: { id: string }) {
   const p = usePlayer();
   useUi(p);
   const def = useMemo(() => CHARTS.find((c) => c.id === id)!, [id]);
-  const ref = usePainter(p, "chart:" + id, (c) => def.draw(p, c), def.live);
+  const ref = usePainter(p, "chart:" + id, (c) => {
+    c.dataset.y = (Y_TITLE[id] ?? (() => ""))(p);
+    c.dataset.x = def.live ? "Session time (labels mark lap starts)" : "Lap";
+    def.draw(p, c);
+  }, def.live);
   const click = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const c = e.currentTarget;
     const g = chartGeo.get(c);

@@ -100,9 +100,20 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
     .steer_rel_tol = declare_parameter("steer_rel_tol", defaults.steer_rel_tol),
     .steer_window_s = declare_parameter("steer_window_s", defaults.steer_window_s),
   };
-  if (!std::isfinite(rate_hz) || rate_hz <= 0.0) {
-    throw std::invalid_argument("rate_hz must be a positive number");
+  // A tick slower than 100 ms can't trip a check within the 0.2 s the fault
+  // matrix allows past its timeout, or keep heartbeat gaps under the 0.25 s
+  // that mission_manager and the watchdog accept. A timer of microseconds or
+  // less fires back to back, and a spinning node keeps its heartbeat going
+  // instead of falling silent. So the rate stays from 10 Hz to 1 kHz (half
+  // to 50 times the default), and a typo fails here, which also keeps the
+  // nanosecond period below cast to int64 far inside its range. NaN fails
+  // every comparison, so it needs the finite check of its own.
+  constexpr double kMinRateHz = 10.0;
+  constexpr double kMaxRateHz = 1000.0;
+  if (!std::isfinite(rate_hz) || rate_hz < kMinRateHz || rate_hz > kMaxRateHz) {
+    throw std::invalid_argument("rate_hz must be from 10 Hz to 1 kHz");
   }
+  const double period_ns = 1.0 / rate_hz * 1e9;
   core_ = std::make_unique<SafetyCore>(config_, now_s());
 
   emergency_pub_ = create_publisher<std_msgs::msg::Bool>("/lhr/mission/emergency", 10);
@@ -146,9 +157,8 @@ SafetyShell::SafetyShell(const rclcpp::NodeOptions & options) : rclcpp::Node("sa
   subscriptions_.push_back(create_subscription<std_msgs::msg::Bool>(
     "/lhr/mission/reset", 10, [this](const std_msgs::msg::Bool & reset) { on_reset(reset); }));
 
-  // On the node's clock, which is sim time under use_sim_time. rclpy's
-  // create_timer truncates the period to whole nanoseconds, and so does this.
-  const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(1.0 / rate_hz * 1e9));
+  // On the node's clock, which is sim time under use_sim_time.
+  const auto period = std::chrono::nanoseconds(static_cast<std::int64_t>(period_ns));
   timer_ = create_timer(period, [this]() { tick(); });
 
   const auto on = [](bool check) { return check ? "on" : "off"; };

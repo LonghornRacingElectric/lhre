@@ -1,0 +1,50 @@
+#pragma once
+
+#include <array>
+#include <memory>
+#include <nav_msgs/msg/odometry.hpp>
+#include <optional>
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/imu.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
+#include <string>
+#include <tf2_ros/transform_broadcaster.hpp>
+#include <vector>
+
+#include "lhr_state_estimation/ekf.hpp"
+
+namespace lhr_state_estimation
+{
+
+std::optional<std::array<double, 2>> rear_wheel_rates(
+  const sensor_msgs::msg::JointState & msg, const std::vector<std::string> & rear_names);
+
+nav_msgs::msg::Odometry make_odometry(
+  const EkfEstimate & estimate, const rclcpp::Time & stamp, const std::string & frame_id,
+  const std::string & child_frame_id);
+
+class EkfShell : public rclcpp::Node
+{
+public:
+  explicit EkfShell(const rclcpp::NodeOptions & options);
+
+private:
+  void on_init_pose(const nav_msgs::msg::Odometry::ConstSharedPtr & msg);
+  void on_wheels(const sensor_msgs::msg::JointState::ConstSharedPtr & msg);
+  void publish_estimate();
+
+  std::unique_ptr<EkfCore> core_;
+  std::string frame_id_;
+  std::string child_frame_id_;
+  std::vector<std::string> rear_names_;
+  bool publish_tf_ = true;
+  bool warned_wheels_ = false;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr init_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr wheel_sub_;
+  rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
+  std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
+  rclcpp::TimerBase::SharedPtr timer_;
+};
+
+}  // namespace lhr_state_estimation

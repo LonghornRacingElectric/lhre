@@ -9,42 +9,14 @@ nav:
   - CAN Matrix: docs/can-matrix.md
   - Architecture:
       - Overview: docs/architecture/README.md
-      - ADR-001 Monorepo: docs/architecture/001-monorepo.md
-      - ADR-002 Bazel: docs/architecture/002-bazel.md
-      - ADR-003 LHAL: docs/architecture/003-lhal.md
-      - ADR-004 Docs Next to Code: docs/architecture/004-docs-next-to-code.md
-      - ADR-005 Telemetry in Monorepo: docs/architecture/005-telemetry-in-monorepo.md
-      - ADR-006 Pi Binary Deploys: docs/architecture/006-pi-binary-deploys.md
-      - ADR-007 CAN Schema in Repo: docs/architecture/007-can-schema-in-repo.md
-      - ADR-008 CAN Spec Pipeline: docs/architecture/008-can-spec-pipeline.md
-      - ADR-009 Autonomy Outside Bazel: docs/architecture/009-autonomy-outside-bazel.md
-      - ADR-010 Telemetry Stack in Bazel: docs/architecture/010-telemetry-stack-in-bazel.md
-      - ADR-012 Simulation Outside Bazel: docs/architecture/012-simulation-outside-bazel.md
-      - ADR-013 Drive Day Viewer Outside Bazel: docs/architecture/013-driveday-viewer-outside-bazel.md
-      - ADR-014 Deployed Telemetry Schema: docs/architecture/014-deployed-telemetry-schema.md
-      - ADR-015 Study Layout: docs/architecture/015-study-layout.md
-      - ADR-016 FMU Artifact Boundary: docs/architecture/016-fmu-artifact-boundary.md
-      - ADR-017 Tests Gate Merges: docs/architecture/017-tests-gate-merges.md
-      - ADR-018 Windows Shell-Free: docs/architecture/018-windows-shell-free.md
-      - ADR-019 HIL Job Service: docs/architecture/019-hil-job-service.md
-      - ADR-020 C++ Node Packages: docs/architecture/020-cpp-node-packages.md
-      - ADR-021 Schema Release Metadata: docs/architecture/021-schema-release-metadata.md
-      - ADR-022 BEVO Release Intersection: docs/architecture/022-bevo-release-intersection.md
-      - ADR-023 Running Server Schema Authority: docs/architecture/023-running-server-schema-authority.md
-      - ADR-024 Frequency Pool Telemetry: docs/architecture/024-frequency-pool-telemetry.md
-      - ADR-025 Artemis Storage Scope: docs/architecture/025-artemis-storage-scope.md
-      - ADR-026 Explicit Native Rates: docs/architecture/026-explicit-native-rates.md
-      - ADR-027 Per-Car Signal Catalogs: docs/architecture/027-per-car-signal-catalogs.md
-      - ADR-028 Artemis Query Gateway: docs/architecture/028-artemis-query-gateway.md
-      - ADR-029 Artemis Native Observations: docs/architecture/029-artemis-native-observations.md
-      - ADR-030 Coordinated Schema Releases: docs/architecture/030-coordinated-schema-releases.md
-      - ADR-031 Shared Query Gateway: docs/architecture/031-shared-query-gateway.md
-      - ADR-033 VCU SIL FMU Host: docs/architecture/033-vcu-sil-fmu-host.md
+      # tools/docs/nav_hook.py puts one entry per ADR here, by number.
+      - generated: adrs
       - Build System: docs/build-system.md
       - Testing: docs/testing.md
       - Cookbook: docs/cookbook.md
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
       - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
+      - Verify a Change: docs/skills/verify/SKILL.md
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
@@ -67,6 +39,8 @@ nav:
       - VS Code & Hardware Debug: tools/debug/README.md
       - Firmware Project Macro: tools/firmware/README.md
       - Code Formatting: tools/format/README.md
+      - Pre-push Checks: tools/check/README.md
+      - Git Hooks: tools/githooks/README.md
       - Lint: tools/lint/README.md
       - Skill Stubs: tools/skills/README.md
       - OpenOCD: tools/openocd/README.md
@@ -80,11 +54,17 @@ nav:
       - Coverage: tools/coverage/README.md
       - Prebuilt protoc: tools/protoc/README.md
       - CI Helpers: tools/ci/README.md
+      - CI Runner on hil: tools/ci/hil/README.md
+      - Autonomy CI Image: tools/ci/autonomy_image/README.md
+      - Docs Check: tools/docs_check/README.md
+      - Docs Nav Hook: tools/docs/README.md
+      - Host Integration (SIL): tools/sil/README.md
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
       - ROS 2 Workspace: autonomy/ros2/README.md
-      - Foxglove Layouts: autonomy/ros2/foxglove/README.md
+      - Foxglove Layout: autonomy/ros2/foxglove/README.md
+      - "Skill: Expose a Launch Parameter": autonomy/docs/skills/expose-launch-parameter/SKILL.md
       - Docker (macOS): autonomy/ros2/docker/README.md
       - Vehicle Parameters: autonomy/ros2/src/lhr_vehicle/README.md
       - Vehicle Mesh: autonomy/ros2/src/lhr_vehicle/meshes/README.md
@@ -98,9 +78,13 @@ nav:
       - Demo Launch: autonomy/ros2/src/lhr_demo/README.md
       - Track Generation: autonomy/ros2/src/lhr_trackgen/README.md
       - Track Builder: autonomy/ros2/src/lhr_track_builder/README.md
+      - Skidpad Planner: autonomy/ros2/src/lhr_skidpad_planner/README.md
       - Control: autonomy/ros2/src/lhr_control/README.md
       - Mission Manager: autonomy/ros2/src/lhr_mission_manager/README.md
       - LiDAR Perception: autonomy/ros2/src/lhr_perception/README.md
+      - Perception Launch: autonomy/ros2/src/lhr_perception/launch/README.md
+      - C++ LiDAR Detector: autonomy/ros2/src/lhr_lidar_cone_detector/README.md
+      - Shared Perception Core: autonomy/ros2/src/lhr_perception_common/README.md
       - Perception Tests: autonomy/ros2/src/lhr_perception/test/README.md
       - Gazebo: autonomy/ros2/src/lhr_gazebo/README.md
       - Gazebo Worlds: autonomy/ros2/src/lhr_gazebo/worlds/README.md
@@ -129,27 +113,9 @@ nav:
           - Mid-360 Fusion Gate Plan: autonomy/docs/plans/2026-11-07-mid360-fusion-gate-plan.md
       - Testing:
           - Overview: autonomy/testing/README.md
-          - Mid-360 Acceptance 2026-10-04: autonomy/testing/2026-10-04-mid360-acceptance/README.md
-          - PR 133 Integration 2026-10-24: autonomy/testing/2026-10-24-pr133-integration/README.md
-          - FMU Seeds 2026-10-26: autonomy/testing/2026-10-26-fmu-seeds/README.md
-          - MVP Gate 2026-10-28: autonomy/testing/2026-10-28-mvp-gate/README.md
-          - FMU on red-mesa 2026-11-07: autonomy/testing/2026-11-07-fmu-gazebo-red-mesa/README.md
-          - FMU Integration Review 2026-11-16: autonomy/testing/2026-11-16-fmu-integration-review/README.md
-          - Mid-360 Fusion Checks 2026-11-08: autonomy/testing/2026-11-08-mid360-fusion-gate/README.md
-          - Side Classifier Fixes 2026-11-08: autonomy/testing/2026-11-08-side-classifier-fixes/README.md
-          - LiDAR Mount Study 2026-11-08: autonomy/testing/2026-11-08-lidar-mount-study/README.md
-          - Camera Mount Study 2026-11-08: autonomy/testing/2026-11-08-camera-mount-study/README.md
-          - Camera Mount Viewer Source: autonomy/testing/2026-11-08-camera-mount-study/viewer/README.md
-          - Native IMU Fidelity 2026-11-08: autonomy/testing/2026-11-08-native-imu/README.md
-          - Machine Benchmark 2026-11-16: autonomy/testing/2026-11-16-machine-benchmark/README.md
-          - Extreme Autocross HIL 2026-11-19: autonomy/testing/2026-11-19-extreme-hil/README.md
-          - Skidpad HIL 2026-11-29: autonomy/testing/2026-11-29-skidpad-hil/README.md
-          - Sim v2 Gate 2026-11-30: autonomy/testing/2026-11-30-sim-v2-gate/README.md
-          - Sim v2 Final 2026-11-30: autonomy/testing/2026-11-30-sim-v2-final/README.md
-          - Jetson Orin Benchmark 2026-12-02: autonomy/testing/2026-12-02-jetson-orin-benchmark/README.md
-          - FMU Gate Speed on hil 2026-12-02: autonomy/testing/2026-12-02-fmu-speed-hil/README.md
-          - FMU Solver Cost 2026-12-02: autonomy/testing/2026-12-02-fmu-solver-cost/README.md
-          - safety_node C++ Port 2026-12-04: autonomy/testing/2026-12-04-safety-cpp-port/README.md
+          # tools/docs/nav_hook.py puts one entry per campaign here, oldest first.
+          - generated: testing-campaigns
+          - Perception Transport Benchmark: autonomy/testing/tools/perception_zero_copy/README.md
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md
@@ -161,11 +127,22 @@ nav:
   - Simulation:
       - Overview: simulation/README.md
       - Vehicle: vehicle/README.md
+      - Vehicle Loader: vehicle/loader/README.md
       - Docs: simulation/docs/README.md
       - Studies: simulation/docs/studies.md
       - BobSim: simulation/docs/bobsim.md
       - FMU Artifact: simulation/docs/fmu.md
       - Simulation Tools: simulation/tools/README.md
+      - BeamNG Model: simulation/beamng/README.md
+      - BeamNG Model Fidelity: simulation/beamng/fidelity.md
+      - BeamNG Human-like Driver: simulation/beamng/humandriver/README.md
+      - BeamNG Camera Rig: simulation/beamng/cams/README.md
+      - BeamNG Media Tools:
+          - Overview: simulation/beamng/media/README.md
+          - Telemetry Overlay: simulation/beamng/media/overlay/README.md
+          - Sound: simulation/beamng/media/sound/README.md
+          - Edit Engine: simulation/beamng/media/edit/README.md
+          - Finish: simulation/beamng/media/finish/README.md
       - Skills:
           - Add a Study: simulation/docs/skills/add-study/SKILL.md
           - Run a BobSim Target: simulation/docs/skills/run-bobsim-target/SKILL.md
@@ -194,6 +171,12 @@ nav:
           - Drive Day Viewer: apps/telemetry/analysis/database/viewer_tool/src/lib/driveday/README.md
           - Multi-Car Viewer Plan: apps/telemetry/VIEWER_MULTI_CAR_PLAN.md
           - Field Pipeline: apps/telemetry/TELEMETRY_FIELD_PIPELINE.md
+          - Orion Steering Decode: apps/telemetry/analysis/orion_steering/README.md
+          - Drive-Day Overlay Videos: apps/telemetry/analysis/overlay_video/README.md
+          - Overlay Video Skill: apps/telemetry/docs/skills/drive-day-overlay-video/SKILL.md
+          - Agent Instructions: apps/telemetry/AGENTS.md
+          - Replay Viewer: apps/telemetry/analysis/replay_viewer/README.md
+          - Cone Map: apps/telemetry/analysis/cone_map/README.md
           - Car Status: apps/telemetry/docs/car_status_design.md
           - Grafana Dashboards: apps/telemetry/GRAFANA.md
           - Dashboard Proposals: apps/telemetry/scripts/docs/DASHBOARD_PROPOSALS.md
@@ -212,9 +195,12 @@ nav:
 
 
 
-# Pre-build hook generates the CAN message matrix and signal directory
+# Pre-build hook generates the CAN message matrix and signal directory.
+# nav_hook.py fills the `generated:` nav entries above and the ADR and
+# campaign index tables (see tools/docs/README.md).
 hooks:
   - tools/spec/doc_hook.py
+  - tools/docs/nav_hook.py
 
 # Docs live next to the code: any *.md in the tree becomes a page at the
 # same path (README.md renders as the directory index). The simple plugin

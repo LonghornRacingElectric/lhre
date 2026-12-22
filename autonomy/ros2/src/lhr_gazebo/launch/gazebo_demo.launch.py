@@ -8,6 +8,7 @@ The upper stack (track_builder, control, mission_manager, metrics) is unchanged.
 Usage:
     ros2 launch lhr_gazebo gazebo_demo.launch.py
     ros2 launch lhr_gazebo gazebo_demo.launch.py gui:=false
+    ros2 launch lhr_gazebo gazebo_demo.launch.py foxglove:=true
     ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar
     ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=oval
     ros2 launch lhr_gazebo gazebo_demo.launch.py track_style:=oval perception:=lidar
@@ -32,6 +33,7 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from lhr_cpp.impl_switch import impl_argument
+from lhr_perception.ground_plane import DEFAULT_GROUND_MODEL, GROUND_FIT_DEFAULTS, GROUND_MODELS
 from lhr_track_builder.skidpad_planner import PLANNER_DEFAULTS, TOPIC_DEFAULTS
 from lhr_vehicle import load_vehicle
 import yaml
@@ -50,7 +52,7 @@ MID360_MIN_GROUND_CUT_M = 0.15
 
 
 def _mid360_mount_default():
-    """Return the mount the detector assumes without tf: vehicle.yaml's."""
+    """Return the mount the detector assumes without tf: autonomy.yml's."""
     vehicle = load_vehicle()
     return dict(zip(MID360_MOUNT, (*vehicle.lidar_position_m, *vehicle.lidar_rpy_rad)))
 
@@ -59,7 +61,7 @@ def _check_mid360_mount(configs):
     """
     Refuse a moved Mid-360 unless the detector reads the move.
 
-    By default the detector places the cloud at the vehicle.yaml mount, so a
+    By default the detector places the cloud at the autonomy.yml mount, so a
     caster moved, pitched or flipped away from it would hand the detector a
     cloud it misplaces, silently.
     """
@@ -400,9 +402,10 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
     if use_ekf:
+        ekf_impl = context.launch_configurations.get('ekf_impl', 'cpp')
         estimation_nodes.append(Node(
             package='lhr_state_estimation',
-            executable='ekf_node',
+            executable='ekf_node_cpp' if ekf_impl == 'cpp' else 'ekf_node',
             name='ekf_node',
             parameters=[{
                 # The world file picks the spawn pose, so seed from the
@@ -422,6 +425,8 @@ def _launch_setup(context: LaunchContext):
         parameters=[{
             'cmd_timeout_s': ParameterValue(
                 LaunchConfiguration('adapter_cmd_timeout_s'), value_type=float),
+            'heartbeat_timeout_s': ParameterValue(
+                LaunchConfiguration('adapter_heartbeat_timeout_s'), value_type=float),
             'use_sim_time': True,
         }],
         remappings=fault_remaps.get('joint_cmd_adapter', []),
@@ -474,6 +479,8 @@ def _launch_setup(context: LaunchContext):
         ))
     elif perception == 'lidar':
         if lidar_source == 'mid360':
+            # On the FMU the caster rides the body like Gazebo's rig does (#460).
+            from lhr_gazebo.fmu_launch import BODY_POSE_TOPIC
             perception_nodes.append(Node(
                 package='lhr_lidar_sim',
                 executable='lidar_sim',
@@ -487,16 +494,21 @@ def _launch_setup(context: LaunchContext):
                     **{f'mount_{name}': _float(f'mid360_mount_{name}') for name in MID360_MOUNT},
                     **{name: ParameterValue(LaunchConfiguration(f'mid360_{name}'),
                                             value_type=str)
-                       for name in ('elevation_profile', 'return_profile')},
+                       for name in ('elevation_profile', 'return_profile', 'self_occlusion')},
+                    'self_occlusion_driver': ParameterValue(
+                        LaunchConfiguration('mid360_self_occlusion_driver'), value_type=bool),
                     'use_sim_time': True,
                 }],
-                remappings=[('/lhr/vehicle/odom', caster_odom),
+                remappings=[('/lhr/vehicle/odom',
+                             BODY_POSE_TOPIC if external_plant else caster_odom),
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
+        detector_impl = context.launch_configurations.get('detector_impl', 'python')
         perception_nodes.append(Node(
-            package='lhr_perception',
-            executable='lidar_cone_detector',
+            package=('lhr_lidar_cone_detector' if detector_impl == 'cpp' else 'lhr_perception'),
+            executable=('lidar_cone_detector_cpp' if detector_impl == 'cpp'
+                        else 'lidar_cone_detector'),
             name='lidar_cone_detector',
             parameters=[{
                 'use_sim_time': True,
@@ -523,6 +535,11 @@ def _launch_setup(context: LaunchContext):
                     LaunchConfiguration('lidar_sensor_transform_source'), value_type=str),
                 'height_filter_frame': ParameterValue(
                     LaunchConfiguration('lidar_height_filter_frame'), value_type=str),
+                'ground_model': ParameterValue(
+                    LaunchConfiguration('lidar_ground_model'), value_type=str),
+                **{name: ParameterValue(LaunchConfiguration(f'lidar_{name}'),
+                                        value_type=type(default))
+                   for name, default in GROUND_FIT_DEFAULTS.items()},
                 'classify_sides': classify_sides,
             }],
             output='screen',
@@ -537,6 +554,10 @@ def _launch_setup(context: LaunchContext):
         planner_cone_topic = '/lhr/perception/cones_classified'
     else:
         planner_cone_topic = '/lhr/sensor/cones_detected'
+    # Picked here, like safety_node's, so the executable stays a plain name.
+    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'cpp')
+    track_builder_executable = (
+        'track_builder_cpp' if track_builder_impl == 'cpp' else 'track_builder')
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -544,9 +565,10 @@ def _launch_setup(context: LaunchContext):
         # measures are only a check on its fit.
         color_topic = context.launch_configurations.get('skidpad_color_topic', '') or (
             '/lhr/perception/cones_fused' if enable_fusion else '')
+        planner_cpp = context.launch_configurations.get('skidpad_planner_impl', 'cpp') == 'cpp'
         centerline = Node(
-            package='lhr_track_builder',
-            executable='skidpad_planner',
+            package='lhr_skidpad_planner' if planner_cpp else 'lhr_track_builder',
+            executable='skidpad_planner_cpp' if planner_cpp else 'skidpad_planner',
             name='skidpad_planner',
             parameters=[{
                 'use_sim_time': True,
@@ -562,7 +584,7 @@ def _launch_setup(context: LaunchContext):
     elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -595,7 +617,7 @@ def _launch_setup(context: LaunchContext):
     else:
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -622,9 +644,10 @@ def _launch_setup(context: LaunchContext):
         )
 
     # ----- Control -----
+    pursuit_impl = context.launch_configurations.get('pursuit_impl', 'cpp')
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable='pursuit_node_cpp' if pursuit_impl == 'cpp' else 'pursuit_node',
         name='pure_pursuit',
         parameters=[{
             'lookahead_dist': _float('lookahead_dist'),
@@ -704,25 +727,14 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
 
-    # ----- RViz -----
-    rviz_nodes = []
-    if context.launch_configurations.get('rviz', 'true').lower() == 'true':
-        rviz_nodes.append(Node(
-            package='rviz2',
-            executable='rviz2',
-            name='rviz2',
-            additional_env=qt_env,
-            arguments=['-d', os.path.join(
-                config_dir, 'stereo.rviz' if enable_stereo else 'default.rviz')],
-            parameters=[{'use_sim_time': True}],
-            output='screen',
-        ))
-
     # ----- Mission manager -----
     safety_on = context.launch_configurations.get('safety', 'false').lower() == 'true'
+    # lhr_cpp's switch (#379), picked here like safety_node's below so the
+    # executable stays a plain name. Both perception branches share this node.
+    mission_impl = context.launch_configurations.get('mission_impl', 'cpp')
     mission_mgr = Node(
         package='lhr_mission_manager',
-        executable='mission_manager',
+        executable='mission_manager_cpp' if mission_impl == 'cpp' else 'mission_manager',
         name='mission_manager',
         parameters=[{
             'mission': mission,
@@ -811,8 +823,25 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
 
-    # ----- Optional Foxglove viewer -----
+    # ----- Viewers: the FMU car always, Foxglove when asked -----
     viewer_nodes = []
+    if external_plant:
+        # The FMU publishes the body and wheel joints, so draw the moving CAD
+        # parts (#454). Their meshes travel inside the message, so a recording
+        # replays them with no asset server. On with or without Foxglove: the
+        # gate and fault runners record the car but never open a viewer.
+        # No use_sim_time: the node reads no clock (its TF carries the joint
+        # states' stamps), and /clock at a slowed run's 600 Hz cost it half a core.
+        viewer_nodes.append(Node(
+            package='lhr_vehicle',
+            executable='vehicle_scene',
+            name='vehicle_scene',
+            parameters=[{
+                'show_driver': ParameterValue(LaunchConfiguration('show_driver'),
+                                              value_type=bool),
+            }],
+            output='screen',
+        ))
     if context.launch_configurations.get('foxglove', 'false').lower() == 'true':
         viewer_nodes.append(Node(
             package='foxglove_bridge',
@@ -824,13 +853,14 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
-        viewer_nodes.append(Node(
-            package='lhr_vehicle',
-            executable='vehicle_viz',
-            name='vehicle_viz',
-            parameters=[{'use_mesh': False, 'use_sim_time': True}],
-            output='screen',
-        ))
+        if not external_plant:
+            viewer_nodes.append(Node(
+                package='lhr_vehicle',
+                executable='vehicle_viz',
+                name='vehicle_viz',
+                parameters=[{'use_mesh': False, 'use_sim_time': True}],
+                output='screen',
+            ))
         viewer_nodes.append(Node(
             package='lhr_gazebo',
             executable='world_viz',
@@ -843,6 +873,14 @@ def _launch_setup(context: LaunchContext):
             }],
             output='screen',
         ))
+        # Compressed copies of whichever images this launch publishes, so the
+        # master layout's image panels work live as they do on the car.
+        if enable_stereo:
+            from lhr_gazebo.stereo_camera import compressed_image_actions
+            viewer_nodes.extend(compressed_image_actions([
+                '/lhr/sensor/zed2i/left/image_rect', '/lhr/sensor/zed2i/right/image_rect',
+                *(['/lhr/perception/cone_colors/debug_image'] if enable_color else []),
+            ]))
 
     return [
         *notices,
@@ -862,7 +900,6 @@ def _launch_setup(context: LaunchContext):
         *metrics_nodes,
         *safety_nodes,
         *fault_nodes,
-        *rviz_nodes,
         *viewer_nodes,
     ]
 
@@ -883,6 +920,19 @@ def generate_launch_description():
         DeclareLaunchArgument('fmu_startup_timeout_sec', default_value='60.0'),
         DeclareLaunchArgument('fmu_step_timeout_sec', default_value='30.0'),
         DeclareLaunchArgument(
+            'fmu_body_motion', default_value='true', choices=['true', 'false'],
+            description=("Move Gazebo's sensor rig and the Mid-360 caster with the FMU "
+                         "body's roll, pitch and heave; false keeps them planar")),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_deg', default_value='0.25',
+            description='Roll or pitch above this, held with the car stopped, is a stuck tilt'),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_speed_mps', default_value='0.1',
+            description='Below this speed the car counts as stopped for the stuck-tilt watch'),
+        DeclareLaunchArgument(
+            'fmu_stuck_tilt_hold_s', default_value='2.0',
+            description='How long a tilt at standstill lasts before it is a stuck tilt'),
+        DeclareLaunchArgument(
             'world', default_value='',
             description='Override: absolute path to world SDF file'),
         DeclareLaunchArgument(
@@ -896,6 +946,10 @@ def generate_launch_description():
             description='Raw cloud source; mid360 requires perception:=lidar'),
         DeclareLaunchArgument('foxglove', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('foxglove_port', default_value='8765'),
+        DeclareLaunchArgument(
+            'show_driver', default_value='false', choices=['true', 'false'],
+            description='Draw the seated driver in the FMU car (vehicle_scene); seat '
+                        'occupancy for autonomous runs is open (#449)'),
         DeclareLaunchArgument('mid360_frame_rate_hz', default_value='10.0'),
         DeclareLaunchArgument('mid360_point_rate_hz', default_value='200000.0'),
         DeclareLaunchArgument('mid360_max_range_m', default_value='40.0'),
@@ -906,6 +960,13 @@ def generate_launch_description():
                               choices=['livox', 'rosette', 'uniform']),
         DeclareLaunchArgument('mid360_return_profile', default_value='baseline',
                               choices=['baseline', 'acceptance_overcast']),
+        DeclareLaunchArgument(
+            'mid360_self_occlusion', default_value='surface', choices=['surface', 'drop', 'none'],
+            description=('Beams that meet the car: return its surface, return nothing, '
+                         'or pass through it')),
+        DeclareLaunchArgument(
+            'mid360_self_occlusion_driver', default_value='false', choices=['true', 'false'],
+            description='Also occlude with the seated driver (seat occupancy is open, #449)'),
         # The mount study's six numbers, in base_link; roll pi is upside down.
         *[DeclareLaunchArgument(f'mid360_mount_{name}', default_value=str(value))
           for name, value in _mid360_mount_default().items()],
@@ -919,12 +980,13 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'estimator', default_value='truth',
             description='Odometry source: "truth" (Gazebo) or "ekf"'),
+        impl_argument('ekf', default='cpp'),
         DeclareLaunchArgument(
             'gyro_bias', default_value='0.0',
             description='Additional signed native IMU z-gyro offset (rad/s)'),
         DeclareLaunchArgument(
             'imu_noise', default_value='false', choices=['true', 'false'],
-            description='Native gyro/accelerometer noise and startup bias from vehicle.yaml'),
+            description='Native gyro/accelerometer noise and startup bias from autonomy.yml'),
         DeclareLaunchArgument(
             'imu_startup_bias', default_value='true', choices=['true', 'false'],
             description='With imu_noise, also draw the startup bias (false: white noise only)'),
@@ -985,7 +1047,7 @@ def generate_launch_description():
         DeclareLaunchArgument('fov_deg', default_value='200.0'),
         DeclareLaunchArgument('max_range_m', default_value='20.0'),
         # Height is cut in base_link, at ground level, because the sensor
-        # is mounted upside down and pitched (vehicle.yaml): its own z is
+        # is mounted upside down and pitched (autonomy.yml): its own z is
         # not height. 0.15 m keeps range noise on near ground hits out.
         DeclareLaunchArgument('lidar_ground_z_min', default_value=str(MID360_MIN_GROUND_CUT_M)),
         DeclareLaunchArgument('lidar_ground_z_max', default_value='1.05'),
@@ -997,6 +1059,15 @@ def generate_launch_description():
         DeclareLaunchArgument('lidar_transform_wait_sec', default_value='0.5'),
         DeclareLaunchArgument('lidar_sensor_transform_source', default_value='vehicle_config'),
         DeclareLaunchArgument('lidar_height_filter_frame', default_value='base_link'),
+        # band cuts heights above base_link's origin. plane cuts them above
+        # the ground fitted to each scan, which follows body roll and pitch.
+        DeclareLaunchArgument(
+            'lidar_ground_model', default_value=DEFAULT_GROUND_MODEL,
+            choices=list(GROUND_MODELS),
+            description='Detector ground model: band (fixed base_link band) or plane'),
+        # The detector's own defaults, from the same table it declares them from.
+        *[DeclareLaunchArgument(f'lidar_{name}', default_value=str(default))
+          for name, default in GROUND_FIT_DEFAULTS.items()],
         # Track builder chaining (both perception modes)
         DeclareLaunchArgument('chaining_alg', default_value='constrained_greedy'),
         DeclareLaunchArgument('min_step_m', default_value='0.3'),
@@ -1023,8 +1094,7 @@ def generate_launch_description():
         DeclareLaunchArgument('v_max', default_value='5.0'),
         DeclareLaunchArgument('max_accel', default_value='1.0'),
         DeclareLaunchArgument('max_decel', default_value='2.0'),
-        # RViz / metrics
-        DeclareLaunchArgument('rviz', default_value='true'),
+        # Metrics
         DeclareLaunchArgument('enable_metrics', default_value='true'),
         DeclareLaunchArgument('output_csv', default_value='data/metrics.csv'),
         DeclareLaunchArgument('reference_world', default_value=''),
@@ -1045,8 +1115,18 @@ def generate_launch_description():
             ])),
         DeclareLaunchArgument('auto_go', default_value='true'),
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
+        # The C++ port (#379) by default; python runs the node it replaced.
+        impl_argument('mission', default='cpp'),
+        impl_argument('pursuit', default='cpp'),
+        impl_argument('skidpad_planner', default='cpp'),
+        impl_argument('track_builder', default='cpp'),
+        impl_argument('detector'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
+        DeclareLaunchArgument(
+            'adapter_heartbeat_timeout_s', default_value='0.25',
+            description=('Safety heartbeat gap, once armed, that brakes the Gazebo plant '
+                         'like the spring brake (0 disables)')),
         # Fault injection for safety testing (#117). Empty = no injector.
         DeclareLaunchArgument(
             'fault', default_value='',
