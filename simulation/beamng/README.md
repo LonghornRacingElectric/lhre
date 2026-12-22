@@ -4173,9 +4173,9 @@ python -m beamng.generator --out <mod>
 
 - `--driver-glb` defaults to the environment variable `LHR_DRIVER_GLB`.
   The GLB and its textures are not in the repo. Do not commit them. The
-  current GLB is `driver_v3_4.glb` (2026-12-21). Gray has it.
-- The DAE is `lhr_orion_driver.dae`, with 8 meshes, about 44,000
-  triangles and 10 materials. With its textures it is about 20 MB in the
+  current GLB is `driver_v3_6.glb` (2026-12-21). Gray has it.
+- The DAE is `lhr_orion_driver.dae`, with 8 meshes, about 63,000
+  triangles and 10 materials. With its textures it is about 34 MB in the
   mod.
 - The converter reads the glTF PBR maps when the spec has `"pbr": true`.
   BeamNG takes roughness, metallic and ambient occlusion as separate grey
@@ -4277,41 +4277,30 @@ send the solver to a different pose on each side, up to 14 deg apart near
 96 deg. So the generator solves the left arm, and the right arm takes the
 mirror: its three angles at -θ are the left arm's at θ, negated.
 
-**Joints.** Each joint is a ball on one piece that covers the cut rim of
-its neighbour. Each piece is cut on a plane through its joint centre, and
-the farthest rim point is 2 mm inside the ball. A turn about the joint
-centre keeps the rim inside the ball. So the joint stays closed at every
-angle while the two centres stay together.
+**Joints.** The tables keep the two pivots of each joint together. A
+test checks the gap at every 0.5 deg against the margins in
+`pose.arms.<side>.joints`: the radius less the rim reach of the v3.3
+joint balls, 2 mm. The meshes since v3.5 close each joint in another way,
+shaped for the poses that the solver makes:
 
-| Joint | Ball on | Covers | Radius, left and right |
-| ----- | ------- | ------ | ---------------------- |
-| Shoulder | Upper arm | The torso's arm hole | 74.9 mm and 75.3 mm |
-| Elbow | Upper arm | The forearm's elbow end | 54.2 mm and 53.0 mm |
-| Wrist | Hand | The forearm's cuff end | 40.7 mm and 40.9 mm |
+| Joint | How it stays closed |
+| ----- | ------------------- |
+| Shoulder | The top of the upper arm is round about the shoulder pivot, under a cap on the torso |
+| Elbow | The upper sleeve bends round the elbow into a cuff over the forearm. The round top of the forearm, about the elbow pivot, stays inside the cuff over the elbow range |
+| Wrist | The gauntlet on the forearm reaches past the wrist pivot. A plug on the glove, about the wrist pivot, fills its throat |
 
-`pose.arms.<side>.joints` gives each radius and rim reach. The glove's
-gauntlet is on the forearm piece, over the end of the sleeve, and narrows
-to the wrist ball. The cloth near a ball moves onto it, so that the ball
-and the sleeve read as one surface.
+The v3.6 GLB comes from the v3.2 GLB through build scripts outside the
+repo, as the other driver meshes do. It keeps the node names, the pivots
+and the extras of v3.2, so the spec does not change:
 
-The v3.4 GLB comes from the v3.2 GLB through a build script outside the
-repo, as the other driver meshes do. These fixes in it are not visible in
-the spec:
-
-- The v3 pieces had caps on other planes. A cap has one UV, at the black
-  corner of the atlas. Where a cap was left outside a ball, it showed as
-  a black line at the elbow. The build pulls those caps into the balls,
-  and gives any part that stays outside the cloth colour of the ball.
-- The suit's ambient occlusion map was baked with the arms still. On a
-  moving arm it painted the old elbow crease black. The arm pieces use a
-  copy of the suit with no occlusion map, `driver_suit_arm_v3`.
-- The elbow ball takes the texel whose colour is nearest to the mean
-  colour of the sleeve round the elbow. In v3.3 it took an orange trim
-  texel, and the ball showed as a patch on the white sleeve.
-- The glove is thinner round the bar: the cloth more than 20 mm from the
-  fist axis moves in by 15 %, and the fist is 7 % narrower along the bar.
-  Nothing moves within 40 mm of the wrist cut, so the wrist rim and the
-  wrist ball stay as they were.
+- New arm and hand meshes (v3.5). The glove is a MakeHuman hand with the
+  fingers closed round a 25 mm bar and the thumb over it.
+- New textures (v3.6). The sleeves have the orange and white of the torso
+  and its 9 cm diamond quilting, with seams and folds in the normal map.
+  The gloves are charcoal knit with a suede palm and orange stitching.
+- The arm pieces use a copy of the suit material with no baked occlusion
+  map, `driver_suit_arm_v3`. The suit's map was baked with the arms still,
+  and on a moving arm it painted the old elbow crease black.
 
 The table holds a quaternion and a translation for each prop. The Lua
 interpolates the rows and makes the Euler angles. It reads the steering
@@ -4332,7 +4321,7 @@ In the game on 2026-12-21, at 7 handwheel angles from -90 deg to 90 deg,
 the joint centres of neighbouring pieces met within 0.1 mm. Each prop
 turned within 0.13 deg of the reference model.
 
-What is left, from the solver and a mesh check of the v3.4 meshes.
+What is left, from the solver and a mesh check of the v3.6 meshes.
 Positive angles turn left. The upper hand is the one that goes over the
 top of the wheel, the right hand in a left turn. The two sides mirror. The
 ellipse value comes from the solver. It is 0 inside the wrist's range and
@@ -4343,21 +4332,21 @@ because the shoulder ball covers it.
 
 | Handwheel | Upper hand: wrist ellipse | Lower hand: wrist ellipse | Upper arms in the torso side and seat insert | Arms past the cockpit wall | Lower forearm and hand in the lap |
 | --------- | ------------------------- | ------------------------- | -------------------------------------------- | -------------------------- | --------------------------------- |
-| 0 deg | 0.12 | 0.12 | 55 mm | 19 mm | 5 mm |
-| 10 deg | 0.32 | 0.16 | 56 mm | 24 mm | 1 mm |
-| 20 deg | 0.34 | 0.03 | 53 mm | 34 mm | 6 mm |
-| 30 deg | 0.49 | 0.06 | 54 mm | 22 mm | 27 mm |
-| 40 deg | 0.59 | 0.11 | 49 mm | 28 mm | 32 mm |
-| 60 deg | 0.44 | 0.23 | 45 mm | 33 mm | 32 mm |
-| 90 deg | 0.02 | 0.17 | 35 mm | 58 mm | 80 mm |
-| 120 deg | 0 | 1.57 | 69 mm | 0 | 103 mm |
+| 0 deg | 0.12 | 0.12 | 35 mm | 14 mm | 14 mm |
+| 10 deg | 0.32 | 0.16 | 35 mm | 17 mm | 17 mm |
+| 20 deg | 0.34 | 0.03 | 36 mm | 26 mm | 16 mm |
+| 30 deg | 0.49 | 0.06 | 35 mm | 17 mm | 16 mm |
+| 40 deg | 0.59 | 0.11 | 35 mm | 22 mm | 23 mm |
+| 60 deg | 0.44 | 0.23 | 34 mm | 29 mm | 30 mm |
+| 90 deg | 0.02 | 0.17 | 32 mm | 55 mm | 66 mm |
+| 120 deg | 0 | 1.57 | 54 mm | 0 | 92 mm |
 
 The spheres are 20 mm smaller than the fit and miss up to 43 mm of the
 torso, so the mesh check finds more depth in the torso than the solver
 does. The torso and the seat insert hide that depth: the sleeve shows as
 pressed against the side of the suit.
 
-A visibility check posed the v3.4 meshes at 9 angles from -120 deg to
+A visibility check posed the v3.6 meshes at 9 angles from -120 deg to
 120 deg in the full car (Blender, 800 x 450 px). It coloured each arm
 triangle past the cockpit wall, cut 16 times finer, and counted the
 pixels that show in 29 views: the chase camera, 8 orbit views at 3.6 m, a
@@ -4366,21 +4355,14 @@ camera, the driver camera and 3 close views from the nose.
 
 - The roll hoop camera, the driver camera, the side views, the 3/4 front
   views and 5 of the 8 orbit views showed 0 px at every angle. The chase
-  camera showed 11 px at 90 deg.
+  camera showed 9 px at 90 deg.
 - The 2 orbit views from behind each side and the 3/4 rear views showed
-  up to 203 px at 60 deg to 90 deg. There the elbow is in the slot
+  up to 200 px at 60 deg to 90 deg. There the elbow is in the slot
   between the seat side and the frame, and these views look into that
   slot. It shows as an elbow in a gap, with no cut line.
-- The close views from the nose and the top view showed up to 251 px at
-  60 deg to 90 deg, where the forearm passes the rim.
-
-The mesh check also found:
-
-- Every cut rim point of each joint stayed inside the piece that covers
-  it, at every row. So no joint opened.
-- The two arms did not cross.
-- The hands crossed the wheel only where the fingers close round the
-  grip bar.
+- The close views from the nose showed up to 198 px, most at 60 deg to
+  90 deg, where the forearm passes the rim. The top view showed up to
+  56 px.
 
 These limits are left:
 
@@ -4396,10 +4378,6 @@ These limits are left:
   least 80 mm under the shoulder, no pose has less than 40 mm of arm in
   the lap at 90 deg, or less than 70 mm at 120 deg. A real driver changes
   grip there.
-- The shoulder ball is 75 mm in radius, because the cut rim of the upper
-  arm is 73 mm from the joint. The upper arm turns up to 48 deg from its
-  modelled pose, so the ball cannot be smaller or flatter. It reads as a
-  round shoulder.
 
 We also tried plain props on the steering value, with a fixed axis and
 gain for each arm piece. The best fit to the solver over 30 deg each way
@@ -4496,26 +4474,28 @@ with `--settle-s 0.52` in place of 0.5 s, a 20 ms shift of the start.
 ### Driver checks in the game
 
 On 2026-12-21, in BeamNG.tech 0.40.6 on `gridmap_v2`, with the Drive day
-12/08 config and the v3.4 GLB:
+12/08 config:
 
-- The hands stayed on the grips from lock to lock.
-- The roll hoop camera `onboard.rollhoop`, compared with 6 frames of the
-  onboard video (GX010162 from 125 s to 168 s, with the handwheel at
-  about -90 deg, -45 deg, 0, 45 deg, 60 deg and 90 deg): in both, the
-  elbows do not show, the forearms rise steeply from below near the
-  cockpit sides, and the upper hand is near the top of the wheel. The
-  real driver wears red gloves with long gauntlets. The model's gloves
-  are black.
+- With the v3.6 GLB, the handwheel went from -120.8 deg to 120.8 deg, the
+  full steering input each way, with the car parked. The hands stayed on
+  the grips. In a slalom at 8.2 m/s with up to 42 deg of handwheel, the
+  arms followed the wheel.
+- With the v3.4 GLB, the roll hoop camera `onboard.rollhoop`, compared
+  with 6 frames of the onboard video (GX010162 from 125 s to 168 s, with
+  the handwheel at about -90 deg, -45 deg, 0, 45 deg, 60 deg and 90 deg):
+  in both, the elbows do not show, the forearms rise steeply from below
+  near the cockpit sides, and the upper hand is near the top of the
+  wheel. v3.6 has the same arm poses.
 - The driver camera showed the arms and the hands on the wheel, with no
-  helmet in the view.
+  helmet in the view. At full lock the upper forearm covers about a
+  quarter of the driver camera's view.
 - The head leaned and turned in a slalom and in a hairpin.
 - The harness lay on the driver model. The mannequin had its own harness,
   and the empty seat had none.
 - The game log showed no error for the driver parts.
 
 HyperSmooth shifts the onboard image in a turn, so each pair was aligned
-on the nose. The comparison sheet and the preview video are not in the
-repo.
+on the nose. The comparison sheet and the videos are not in the repo.
 
 ## Drivetrain sound
 
