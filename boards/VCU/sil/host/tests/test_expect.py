@@ -177,6 +177,10 @@ PROBLEMS = [
     ('between-backwards', expecting(item('never: {signal: torque_nm, between: [2, 1]}')),
      'bad_value', 'expect[0].never.between', '  - never:', '2 is above 1; write the low end '
                                                            'first'),
+    ('between-upside-down-by-a-hair',
+     expecting(item('never: {signal: torque_nm, between: [210.0000001, 210]}')), 'bad_value',
+     'expect[0].never.between', '  - never:', '210.0000001 is above 210; write the low end '
+                                              'first'),
     ('between-one-number', expecting(item('never: {signal: torque_nm, between: [0]}')),
      'wrong_type', 'expect[0].never.between', '  - never:', '[0] is not two numbers; write '
                                                             'between: [low, high]'),
@@ -719,6 +723,16 @@ CONDITIONS = [
      'torque_nm between 209.95 and 210.05', {'signal': 'torque_nm', 'between': [209.95, 210.05]}),
     (Condition('signal', 'dc_power_kw', lo=-1.5, hi=-1.5), 'dc_power_kw between -1.5 and -1.5',
      {'signal': 'dc_power_kw', 'between': [-1.5, -1.5]}),
+    # Every digit of a bound shows: six would read 210, which is over this one.
+    (Condition('signal', 'torque_nm', hi=209.99999), 'torque_nm at most 209.99999',
+     {'signal': 'torque_nm', 'at_most': 209.99999}),
+    (Condition('signal', 'speed_m_s', lo=0.1 + 0.2), 'speed_m_s at least 0.30000000000000004',
+     {'signal': 'speed_m_s', 'at_least': 0.1 + 0.2}),
+    (Condition('signal', 'torque_nm', lo=209.9999991, hi=210.0000009),
+     'torque_nm between 209.9999991 and 210.0000009',
+     {'signal': 'torque_nm', 'between': [209.9999991, 210.0000009]}),
+    (Condition('signal', 'torque_nm', hi=1234567.0), 'torque_nm at most 1234567',
+     {'signal': 'torque_nm', 'at_most': 1234567.0}),
 ]
 
 
@@ -915,6 +929,36 @@ def test_a_default_deadline_judges_like_a_written_one():
         ('pass', 6513, 'first at 6513 ms, 12 ms after loop-open'),
         ('pass', 6516, 'first at 6516 ms, 15 ms after loop-open'),
         ('fail', 6519, 'first at 6519 ms, 18 ms after loop-open: 3 ms late')]
+
+
+ON_THE_WIRE = 145.90000915527344  # 145.9 N.m as the float32 the command decodes to
+# (id, condition, the torque, what the report shows of it)
+READINGS = [
+    ('over-by-a-hair', 'peak: {signal: torque_nm, at_most: 145.9}', ON_THE_WIRE,
+     ('fail', 3000, 'highest 145.90000915527344 at 3000 ms')),
+    ('under-by-a-hair', 'low: {signal: torque_nm, at_least: 0.1}', 0.0999999999,
+     ('fail', 3000, 'lowest 0.0999999999 at 3000 ms')),
+    ('outside-a-range-by-a-hair', 'peak: {signal: torque_nm, between: [100, 145.9]}', ON_THE_WIRE,
+     ('fail', 3000, 'highest 145.90000915527344 at 3000 ms')),
+    ('held-over-by-a-hair', 'hold: {signal: torque_nm, at_most: 145.9}', ON_THE_WIRE,
+     ('fail', 3000, 'at 3000 ms: torque_nm 145.90000915527344')),
+    # It meets the bound, and six digits would read as over it.
+    ('meets-it-by-a-hair', 'peak: {signal: torque_nm, at_most: 209.99999}', 209.999989,
+     ('pass', 3000, 'highest 209.999989 at 3000 ms')),
+    # Six digits are on the right side, so they do.
+    ('over-by-more', 'peak: {signal: torque_nm, at_most: 145.0}', ON_THE_WIRE,
+     ('fail', 3000, 'highest 145.9 at 3000 ms')),
+    ('well-inside', 'peak: {signal: torque_nm, at_most: 200.0}', ON_THE_WIRE,
+     ('pass', 3000, 'highest 145.9 at 3000 ms')),
+]
+
+
+@pytest.mark.parametrize('check, nm, says', [c[1:] for c in READINGS],
+                         ids=[c[0] for c in READINGS])
+def test_a_reading_shows_the_side_of_the_bound_it_is_on(check, nm, says):
+    base = 1.0 if check.startswith('low') else 0.0  # so 3000 ms holds the extreme
+    rows = run(torque(base, 0), torque(nm, 3000, 3003))
+    assert verdict(judged(item(check), rows)) == says
 
 
 # (id, spans, end_ms, verdict) for a hold through [1023, 6000): from rtd's

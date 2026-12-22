@@ -547,7 +547,9 @@ the block's `t_ms`, which is where `/events` shows the mark.
 - **Conditions:** `{state: NAME}` (a `VcuStateMachine` name),
   `{fault: NAME}` (a `VcuFaultCode` name) or `{fault: any}`, and
   `{signal: NAME, at_most: X}`, `at_least: X` or `between: [lo, hi]`
-  (inclusive). `peak` and `low` take a signal.
+  (inclusive). `peak` and `low` take a signal. Reports show every digit of
+  a bound. They show every digit of a reading too when six digits would put
+  it on the other side of the bound.
 - **Signals** are the car's, never a controller's internals: `torque_nm`
   (the torque the VCU sent), `speed_m_s` (the car model's `rearU`) and
   `dc_power_kw` (the car model's V × I). Speed and power judge the car model

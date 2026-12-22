@@ -191,6 +191,11 @@ class Block:
     line: int | None
 
 
+def exact(x: float) -> str:
+    """x with every digit, as a check judges it. A whole number has no .0."""
+    return repr(x).removesuffix('.0')
+
+
 @dataclass(frozen=True)
 class Condition:
     """What an expectation looks for on a tick, or for peak and low in a
@@ -213,10 +218,10 @@ class Condition:
         if self.kind != 'signal':
             return 'any fault' if self.name == 'any' else f'{self.kind} {self.name}'
         if self.lo is not None and self.hi is not None:
-            return f'{self.name} between {self.lo:g} and {self.hi:g}'
+            return f'{self.name} between {exact(self.lo)} and {exact(self.hi)}'
         if self.hi is not None:
-            return f'{self.name} at most {self.hi:g}'
-        return f'{self.name} at least {self.lo:g}'
+            return f'{self.name} at most {exact(self.hi)}'
+        return f'{self.name} at least {exact(self.lo)}'
 
 
 @dataclass(frozen=True)
@@ -1521,8 +1526,8 @@ class _Checker:
         if lo is None or hi is None:
             return None
         if lo > hi:
-            self.add('bad_value', where, f'{lo:g} is above {hi:g}; write the low end first',
-                     line)
+            self.add('bad_value', where, f'{exact(lo)} is above {exact(hi)}; write the low '
+                     'end first', line)
             return None
         return Condition('signal', signal, lo=lo, hi=hi)
 

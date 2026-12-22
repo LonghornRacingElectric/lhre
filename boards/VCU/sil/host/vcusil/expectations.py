@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from .cosim import STEP_MS
 from .firmware import VCU_FAULTS, VCU_STATES
 from .fwmodel import LOOP_MS
-from .scenario_file import Condition, Expectation, ScenarioFile, first_step_ms
+from .scenario_file import Condition, Expectation, ScenarioFile, exact, first_step_ms
 
 _STATE_NAMES = {number: name for name, number in VCU_STATES.items()}
 SHUTDOWN_OPEN_BIT = 1 << (VCU_FAULTS['SHUTDOWN_OPEN'] - 1)
@@ -56,6 +56,19 @@ def _faults(row: dict[str, float | int]) -> int:
     return faults & ~SHUTDOWN_OPEN_BIT if int(row['t_ms']) < LOOP_MS else faults
 
 
+def _meets(condition: Condition, value: float) -> bool:
+    return ((condition.lo is None or value >= condition.lo)
+            and (condition.hi is None or value <= condition.hi))
+
+
+def _reading(condition: Condition, value: float) -> str:
+    """value in six digits, or in full where six would put it on the other
+    side of a bound: 145.9 N.m on the wire is 145.90000915527344, which is
+    over 145.9."""
+    short = f'{value:g}'
+    return short if _meets(condition, float(short)) == _meets(condition, value) else exact(value)
+
+
 def holds(condition: Condition, row: dict[str, float | int]) -> bool:
     """Whether condition holds on row's tick."""
     if condition.kind == 'state':
@@ -64,9 +77,7 @@ def holds(condition: Condition, row: dict[str, float | int]) -> bool:
         faults = _faults(row)
         return faults != 0 if condition.name == 'any' else bool(
             faults >> (VCU_FAULTS[condition.name] - 1) & 1)
-    value = _signal(row, condition.name)
-    return ((condition.lo is None or value >= condition.lo)
-            and (condition.hi is None or value <= condition.hi))
+    return _meets(condition, _signal(row, condition.name))
 
 
 def _shown(condition: Condition, row: dict[str, float | int]) -> str:
@@ -77,7 +88,7 @@ def _shown(condition: Condition, row: dict[str, float | int]) -> str:
         faults = _faults(row)
         names = [name for name, code in VCU_FAULTS.items() if faults >> (code - 1) & 1]
         return ', '.join(names) or 'no faults'
-    return f'{condition.name} {_signal(row, condition.name):g}'
+    return f'{condition.name} {_reading(condition, _signal(row, condition.name))}'
 
 
 def evaluate(sf: ScenarioFile, rows: list[dict[str, float | int]]) -> tuple[Result, ...]:
@@ -152,7 +163,7 @@ def _judge(e: Expectation, rows: list[dict[str, float | int]], complete: bool,
     row = pick(window, key=lambda r: _signal(r, condition.name))
     t, value = int(row['t_ms']), _signal(row, condition.name)
     extreme = 'highest' if e.verb == 'peak' else 'lowest'
-    measured = f'{extreme} {value:g} at {t} ms'
+    measured = f'{extreme} {_reading(condition, value)} at {t} ms'
     if not covered:
         # A highest value only rises and a lowest only falls, so one already
         # past that side's bound stays past it; any other may still change.
