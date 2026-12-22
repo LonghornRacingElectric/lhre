@@ -19,8 +19,8 @@ simulation and autonomy. Other packages can use it too.
   `make bobsim T=...` runs BobSim's own car. See
   [simulation/README.md](../simulation/README.md).
 - **Autonomy:** `lhr_vehicle` reads `autonomy.yml` and takes the
-  wheelbase, track, wheel radius, sprung mass, sprung inertia and wheel
-  masses from `vehicle.yml`. It does this with the shared loaders in
+  wheelbase, track, wheel radius, sprung mass, sprung centre of mass,
+  sprung inertia and wheel masses from `vehicle.yml`. It does this with the shared loaders in
   [`loader/`](loader/README.md). See
   [lhr_vehicle](../autonomy/ros2/src/lhr_vehicle/README.md).
 - **BeamNG:** the generator in `simulation/beamng/` reads `vehicle.yml`.
