@@ -27,7 +27,7 @@ regeneration safe (see
 | `Core/`  | CubeMX    | Generated peripheral init. Never hand-edit or format.             |
 | `Board/` | us        | `main.cpp`, clock config, LHAL adapter wiring.                    |
 | `App/`   | us        | Application logic against LHAL only — runs in host tests and sims too. |
-| `sil/`   | us        | VCU only: software-in-the-loop rig that drives `App/` from a car model ([VCU/sil](VCU/sil/README.md)). Host only, never in the firmware. |
+| `sil/`   | us        | VCU only: software-in-the-loop code. Host only, never in the firmware. It holds the rig that drives `App/` from a car model ([VCU/sil](VCU/sil/README.md)) and the node wrappers for [tools/sil](../tools/sil/README.md). |
 
 There are no per-year board directories: when hardware is scrapped, its
 directory is deleted on `main` (history and season branches keep it — see

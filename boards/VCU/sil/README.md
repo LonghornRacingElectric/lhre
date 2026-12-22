@@ -125,6 +125,11 @@ because `:vcu_app` is private to `//boards/VCU`. Nothing under `sil/` is in
 the firmware: the `firmware_project` macro only globs `App/`, `Board/`,
 `Core/` and `USB_Device/`.
 
+Two files in `sil/` belong to a different harness,
+[tools/sil](../../../tools/sil/README.md): `vcu_node_sim.cpp` and
+`vcu_bringup_node_sim.cpp`. They wrap the VCU apps as nodes for its
+multi-board tests.
+
 The host decodes captured frames with the CAN decode table,
 `//lib/codegen/can_table:can_table` ([lib/codegen/can_table](../../../lib/codegen/can_table/README.md)).
 It is not a SIL target, because it covers the whole spec. `run.sh --test`

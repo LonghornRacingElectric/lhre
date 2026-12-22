@@ -71,9 +71,12 @@ This fixture uses no hardware or real-time task scheduler.
     (`test_app`, `test_shell`). It is not flashed.
   - `test/`: one `<module>_test.cpp` per module, plus `bench.hpp` (host
     fakes and a scripted car, for tests and the sim).
-- `sil/`: the software-in-the-loop rig, its C ABI and the Python host that
-  steps it against a car model ([sil/README.md](sil/README.md)). Outside
-  `App/`, so none of it is in the firmware.
+- `sil/`: software-in-the-loop code for the host. It is outside `App/`, so
+  none of it is in the firmware.
+  - The rig, its C ABI and the Python host that steps it against a car
+    model ([sil/README.md](sil/README.md)).
+  - `vcu_node_sim.cpp` and `vcu_bringup_node_sim.cpp`: node wrappers for the
+    multi-board harness ([tools/sil](../../tools/sil/README.md)).
 - Shared code the VCU uses: `//drivers/longhorn` (shell, logger, RGB LED and
   rainbow task, DFU console hook, debounce, math, CAN inbox, period, rate
   gate, RTOS lock) and `//drivers/lhal` (peripheral interfaces, STM32 adapters, host
