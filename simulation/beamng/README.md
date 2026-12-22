@@ -4173,9 +4173,9 @@ python -m beamng.generator --out <mod>
 
 - `--driver-glb` defaults to the environment variable `LHR_DRIVER_GLB`.
   The GLB and its textures are not in the repo. Do not commit them. The
-  current GLB is `driver_v3_6.glb` (2026-12-21). Gray has it.
-- The DAE is `lhr_orion_driver.dae`, with 8 meshes, about 63,000
-  triangles and 10 materials. With its textures it is about 34 MB in the
+  current GLB is `driver_v3_7.glb` (2026-12-21). Gray has it.
+- The DAE is `lhr_orion_driver.dae`, with 8 meshes, about 71,000
+  triangles and 15 materials. With its textures it is about 35 MB in the
   mod.
 - The converter reads the glTF PBR maps when the spec has `"pbr": true`.
   BeamNG takes roughness, metallic and ambient occlusion as separate grey
@@ -4191,6 +4191,12 @@ python -m beamng.generator --out <mod>
   GLB winds the HANS, its pad and the tethers outward and gives them
   single-sided materials. A double-sided HANS showed speckles in an
   earlier GLB.
+- A material with the glTF `alphaMode` `BLEND`, such as a see-through
+  visor, becomes sorted glass, as the stock vehicle glass is
+  (`etk800_glass`). It is `translucent` with the `PreMulAlpha` blend, so
+  its reflections keep full strength. It casts no shadow. Its opacity is
+  the alpha of its base colour (`opacityFactor`). Wind its faces outward
+  and give it a single-sided material, so the game sorts one layer.
 - The converter checks each pivot of the spec against the `lhr_point` of
   its GLB node, to 2 mm. A pivot that does not agree turns the mesh about
   the wrong point.
@@ -4289,7 +4295,7 @@ shaped for the poses that the solver makes:
 | Elbow | The upper sleeve bends round the elbow into a cuff over the forearm. The round top of the forearm, about the elbow pivot, stays inside the cuff over the elbow range |
 | Wrist | The gauntlet on the forearm reaches past the wrist pivot. A plug on the glove, about the wrist pivot, fills its throat |
 
-The v3.6 GLB comes from the v3.2 GLB through build scripts outside the
+The v3.7 GLB comes from the v3.2 GLB through build scripts outside the
 repo, as the other driver meshes do. It keeps the node names, the pivots
 and the extras of v3.2, so the spec does not change:
 
@@ -4301,6 +4307,10 @@ and the extras of v3.2, so the spec does not change:
 - The arm pieces use a copy of the suit material with no baked occlusion
   map, `driver_suit_arm_v3`. The suit's map was baked with the arms still,
   and on a moving arm it painted the old elbow crease black.
+- A see-through visor (v3.7). The visor is light smoked glass. Under it
+  are a dark lining and a plain head with a face texture. They are part
+  of the helmet mesh, so they lean with the head and the driver camera
+  hides them.
 
 The table holds a quaternion and a translation for each prop. The Lua
 interpolates the rows and makes the Euler angles. It reads the steering
