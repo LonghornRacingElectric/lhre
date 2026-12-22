@@ -34,6 +34,10 @@ port=18080
 pass=()
 while (($#)); do
   case "$1" in
+    --fmu=* | --out=* | --scenario=* | --view=* | --port=*)
+      set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
+  esac
+  case "$1" in
     --fmu) (($# >= 2)) || die "--fmu needs a path"; fmu="$2"; shift 2 ;;
     --out) (($# >= 2)) || die "--out needs a path"; out="$2"; shift 2 ;;
     --scenario) (($# >= 2)) || die "--scenario needs a name"; scenario="$2"; pass+=("$1" "$2"); shift 2 ;;

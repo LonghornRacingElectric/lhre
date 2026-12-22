@@ -116,3 +116,26 @@ def test_a_full_disk_stops_a_rebuild_before_it_starts(tmp_path):
     p, runs, calls = run_sh(tmp_path, '--test', STUB_VOLUME_FREE_KB='1')
     assert (p.returncode, len(runs)) == (2, 1)
     assert not [c for c in calls if c[0] == 'build']
+
+
+def test_a_value_may_follow_its_option_after_an_equals(tmp_path):
+    fmu = tmp_path / 'car.fmu'
+    fmu.write_bytes(b'')
+    out = tmp_path / 'runs' / 'a=b'  # only the first = splits
+    spaced, spaced_runs, _ = run_sh(tmp_path, '--fmu', fmu, '--out', out,
+                                    '--scenario', 'launch', '--no-plot')
+    joined, joined_runs, _ = run_sh(tmp_path, f'--fmu={fmu}', f'--out={out}',
+                                    '--scenario=launch', '--no-plot')
+    assert (spaced.returncode, joined.returncode) == (0, 0), joined.stderr
+    assert joined_runs == spaced_runs
+    assert f'{out}:/out' in joined_runs[-1]
+    assert joined_runs[-1][-4:] == ['/fmu/car.fmu', '--scenario', 'launch', '--no-plot']
+
+
+def test_view_takes_its_values_after_an_equals_too(tmp_path):
+    run = tmp_path / 'run'
+    run.mkdir()
+    (run / 'run.mcap').write_bytes(b'')
+    p, runs, _ = run_sh(tmp_path, f'--view={run}', '--port=18090')
+    assert (p.returncode, len(runs)) == (0, 1), p.stderr
+    assert '127.0.0.1:18090:8080' in runs[0] and f'{run}:/src/data:ro' in runs[0]

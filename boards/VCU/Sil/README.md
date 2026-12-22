@@ -93,6 +93,9 @@ Other options pass through to `python -m vcusil`:
 | `--out DIR` | `out/<scenario>-<time>` | Where the run goes (a run.sh option). |
 | `--can-table` | set by run.sh | The decode table; without it `run.mcap` keeps frames undecoded on `/can/raw`, and `/vcu/status` has no `loop_state_name` or `event_mode_name` (they read `?`). |
 
+`run.sh`'s own options (`--fmu`, `--scenario`, `--out`, `--view`, `--port`)
+take their value after a space or an `=`.
+
 To see a firmware change, edit `App/` and run again: the library rebuilds
 from the checkout. For example, set `PowerLimitParams::limit_w` in
 `App/config/params.hpp` to 40 kW: the power cap engages, its trim settles
