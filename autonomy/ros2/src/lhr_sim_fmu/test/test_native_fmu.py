@@ -203,3 +203,26 @@ def test_compiled_brake_bias_is_canonical(monkeypatch):
     variables = {v.name: v for v in read_model_description(ARTIFACT).modelVariables}
     assert float(variables['pVehicle.brakes.frontBrakeBias'].start) == pytest.approx(
         load_yaml(vehicle_file)['brake']['front_bias'])
+
+
+def test_a_ramped_step_moves_its_inputs_inside_the_step():
+    """Prove the runtime applies the ramp, not only that the plant asks for it."""
+    from lhr_sim_fmu.plant import FmiSession
+    gained = {}
+    for ramp in (False, True):
+        session = FmiSession(Path(ARTIFACT), input_ramp=ramp)
+        try:
+            for _ in range(50):
+                rest = session.step(.02, (0., 0., 0.))
+            moved = session.step(.02, (0., .5, 0.))
+            # Either way the FMU's inputs end the step at the command.
+            assert session.slave.getReal(session.inputs) == pytest.approx([0., .5, 0.])
+            gained[ramp] = moved[3] - rest[3]
+        finally:
+            session.close()
+    held, ramped = gained[False], gained[True]
+    assert held > 0.
+    # The ramp gives part of the drive over the step: 0.25 of the held gain
+    # on the 12/21 artifact, because the driveline lags the torque. A runtime
+    # that held the start value would give none, and no ramp all of it.
+    assert .1*held < ramped < .7*held, gained

@@ -704,7 +704,10 @@ def _launch_setup(context: LaunchContext):
                 'truth_odom_topic': '/lhr/vehicle/odom_truth' if use_ekf else '',
                 'scenario': 'gazebo_demo',
                 'plant': plant,
-                **({'fmu_pedal_gain': _float('fmu_pedal_gain')} if external_plant else {}),
+                **({'fmu_pedal_gain': _float('fmu_pedal_gain'),
+                    'fmu_input_ramp': ParameterValue(
+                        LaunchConfiguration('fmu_input_ramp'), value_type=bool)}
+                   if external_plant else {}),
                 'seed': ParameterValue(LaunchConfiguration('seed'), value_type=int),
                 'num_waypoints': ParameterValue(
                     LaunchConfiguration('num_waypoints'), value_type=int),
@@ -912,6 +915,10 @@ def generate_launch_description():
         DeclareLaunchArgument('fmu_lockstep', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('fmu_step_sec', default_value='0.02'),
         DeclareLaunchArgument('fmu_pedal_gain', default_value='0.1'),
+        DeclareLaunchArgument(
+            'fmu_input_ramp', default_value='false', choices=['true', 'false'],
+            description=('Ramp each FMU command from the last step to the new one. '
+                         'False holds it over the step')),
         DeclareLaunchArgument('fmu_command_timeout_sec', default_value='0.5'),
         DeclareLaunchArgument(
             'fmu_ebs_heartbeat_timeout_s', default_value='0.25',

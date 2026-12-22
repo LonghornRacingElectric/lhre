@@ -410,10 +410,13 @@ def test_orange_contact_between_samples_prevents_a_clean_finish(metrics):
 
 
 @pytest.mark.parametrize('metrics,expected', [
-    ({'plant': 'fmu', 'fmu_pedal_gain': .25}, '0.25'),
-    ({'plant': 'kinematic', 'fmu_pedal_gain': .25}, ''),
-    ({'plant': 'gazebo', 'fmu_pedal_gain': .25}, ''),
-    ({'plant': 'bobsim', 'fmu_pedal_gain': .25}, ''),
+    ({'plant': 'fmu', 'fmu_pedal_gain': .25, 'fmu_input_ramp': True}, ('0.25', 'True')),
+    ({'plant': 'fmu', 'fmu_pedal_gain': .25}, ('0.25', 'False')),
+    ({'plant': 'kinematic', 'fmu_pedal_gain': .25, 'fmu_input_ramp': True}, ('', '')),
+    ({'plant': 'gazebo', 'fmu_pedal_gain': .25, 'fmu_input_ramp': True}, ('', '')),
+    ({'plant': 'bobsim', 'fmu_pedal_gain': .25, 'fmu_input_ramp': True}, ('', '')),
 ], indirect=['metrics'])
-def test_fmu_driver_gain_is_recorded_only_for_the_fmu_plant(metrics, expected):
-    assert metrics._run_params['fmu_pedal_gain'] == expected
+def test_fmu_settings_are_recorded_only_for_the_fmu_plant(metrics, expected):
+    # A held run and a ramped run differ in pose, so the row says which it was.
+    assert (metrics._run_params['fmu_pedal_gain'],
+            metrics._run_params['fmu_input_ramp']) == expected

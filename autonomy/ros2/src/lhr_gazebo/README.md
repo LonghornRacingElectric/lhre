@@ -115,6 +115,7 @@ tools still use their ROS domain.
 | `fmu_step_sec` | 0.02 | FMU interval; an integer number of world physics steps, below 0.1 s |
 | `fmu_path` | empty | Artifact and adjacent manifest; see the FMU package |
 | `fmu_pedal_gain` | 0.1 | Proportional speed-to-pedal gain, recorded only for FMU runs |
+| `fmu_input_ramp` | false | Ramp each FMU command from the last step's value to the new one. False holds it over the step, as the gate does. See [input ramp](../lhr_sim_fmu/README.md#input-ramp) |
 | `fmu_command_timeout_sec` | 0.5 | Simulation seconds before braking on expired commands |
 | `fmu_ebs_heartbeat_timeout_s` | 0.25 | Simulation seconds of `/lhr/safety/heartbeat` silence, once armed, that fire the spring brake |
 | `fmu_pose_timeout_sec` | 5.0 | Wall seconds allowed for a pose response or steady-state world-control response |

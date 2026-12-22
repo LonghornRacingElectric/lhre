@@ -59,6 +59,7 @@ class SimFmu(SimKinematic):
         self.declare_parameter('gyro_bias', 0.0)
         self.declare_parameter('fmu_path', '')
         self.declare_parameter('pedal_gain', .1)
+        self.declare_parameter('input_ramp', False)
         self.declare_parameter('command_timeout_sec', .5)
         # mission_manager's arming gap: five missed 20 Hz beats.
         self.declare_parameter('ebs_heartbeat_timeout_s', .25)
@@ -127,7 +128,8 @@ class SimFmu(SimKinematic):
         root, _ = dependency_paths()
         artifact = self.get_parameter('fmu_path').value or root.parent/'out/fmu/OrionFMI.fmu'
         self._plant = FmuPlant(vehicle, (self._x, self._y, self._yaw), Path(artifact),
-                               pedal_gain=self.get_parameter('pedal_gain').value)
+                               pedal_gain=self.get_parameter('pedal_gain').value,
+                               input_ramp=self.get_parameter('input_ramp').value)
         self._timing_count, self._timing_sum, self._timing_max = 0, 0., 0.
         self._timing_overruns = 0
         self._timing_last_log = -math.inf

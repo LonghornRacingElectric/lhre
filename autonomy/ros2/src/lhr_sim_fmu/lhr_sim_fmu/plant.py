@@ -13,6 +13,7 @@ from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
 from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
+PEDALS = (1, 2)  # their places in INPUTS
 OUTPUTS = ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV', 'rearYawRate')
 REFERENCE = ('rearReferenceX', 'rearReferenceY', 'rearReferenceZ')
 IMU_MOUNT = ('imuForwardOfRear', 'imuHeightAboveRear')
@@ -29,6 +30,11 @@ VISUAL = {
     **{f'wheelSpinAngle{corner}': 'rad' for corner in ('FL', 'FR', 'RL', 'RR')},
     **{f'springLength{corner}': 'm' for corner in ('FL', 'FR', 'RL', 'RR')},
 }
+# BobLib #125 puts this hook in the FMU's CVODE runtime source. Without it the
+# runtime holds each input over the step, so a ramp would arrive a whole step
+# late instead of half a step.
+INPUT_RAMP_HOOK = 'boblibSetInputs'
+CVODE_SOURCE = 'sources/simulation/solver/cvode_solver.c'
 
 
 class SensorState(NamedTuple):
@@ -93,6 +99,12 @@ def interface_references(description):
     return references
 
 
+def applies_input_derivatives(directory):
+    """Return whether the extracted FMU's CVODE runtime ramps its inputs."""
+    source = Path(directory)/CVODE_SOURCE
+    return source.is_file() and INPUT_RAMP_HOOK in source.read_text(errors='replace')
+
+
 def visual_references(description):
     """Return the viewer outputs this artifact has; one with the wrong unit is an error."""
     variables = {v.name: v for v in description.modelVariables}
@@ -113,8 +125,10 @@ class FmiSession:
 
     # Defaults, so a session without viewer outputs reads as it did before #454.
     visual_names, visual_outputs, visual = (), (), {}
+    # Defaults: a session holds each command over its step, from rest.
+    input_ramp, applied = False, (0., 0., 0.)
 
-    def __init__(self, path, *, imu_mount=(0., 0.)):
+    def __init__(self, path, *, imu_mount=(0., 0.), input_ramp=False):
         from fmpy import extract, read_model_description
         from fmpy.fmi2 import FMU2Slave
         description = read_model_description(str(path))
@@ -128,8 +142,13 @@ class FmiSession:
         self.visual_names, self.visual_outputs = tuple(visual), tuple(visual.values())
         self.directory, self.slave, self.initialized = None, None, False
         self.time, self.instantiated = 0., False
+        self.input_ramp, self.applied = bool(input_ramp), (0., 0., 0.)
         try:
             self.directory = extract(str(path))
+            if self.input_ramp and not applies_input_derivatives(self.directory):
+                raise ValueError('This FMU holds its inputs over a step, so input_ramp would '
+                                 'delay the commands by a whole step. Rebuild it with '
+                                 'make -C simulation fmu, or turn input_ramp off.')
             self.slave = FMU2Slave(
                 guid=description.guid, unzipDirectory=self.directory,
                 modelIdentifier=description.coSimulation.modelIdentifier, instanceName='orion')
@@ -161,16 +180,34 @@ class FmiSession:
         self.visual = dict(zip(self.visual_names, readings[16:]))
         return tuple(readings[:6])
 
-    def step(self, dt, controls):
-        """Commit time only after the FMU accepts the step and returns finite outputs."""
+    def step(self, dt, controls, hold=()):
+        """
+        Commit time only after the FMU accepts the step and returns finite outputs.
+
+        With input_ramp, each input starts the step at the last step's command
+        and moves linearly to the new one, through FMI input derivatives. The
+        solver then never sees a jump, which makes the step about twice as
+        cheap, but a command takes full effect half a step later on average.
+        The inputs at the places in hold jump to their new commands instead.
+        """
         try:
-            self.slave.setReal(self.inputs, controls)
+            if self.input_ramp:
+                start = [new if i in hold else old
+                         for i, (new, old) in enumerate(zip(controls, self.applied))]
+                self.slave.setReal(self.inputs, start)
+                # Set every derivative, also zero: the FMU keeps the last ones.
+                self.slave.setRealInputDerivatives(
+                    self.inputs, [1]*len(self.inputs),
+                    [(new-old)/dt for new, old in zip(controls, start)])
+            else:
+                self.slave.setReal(self.inputs, controls)
             status = self.slave.doStep(
                 currentCommunicationPoint=self.time, communicationStepSize=dt)
             if status not in (None, 0, 1):
                 raise RuntimeError(f'FMU rejected step with status {status}')
             state = self.state()
             self.time += dt
+            self.applied = tuple(controls)
             return state
         except Exception as error:
             try:
@@ -199,7 +236,10 @@ class FmiSession:
 class FmuPlant:
     """Convert speed/road-wheel requests to the public driver interface."""
 
-    def __init__(self, geometry, pose, path, *, pedal_gain=.1):
+    # Defaults: at rest, with the EBS armed.
+    controls, ebs_was_engaged = (0., 0., 0.), False
+
+    def __init__(self, geometry, pose, path, *, pedal_gain=.1, input_ramp=False):
         import sys
         root, vehicle_file = dependency_paths()
         self.provenance = load_provenance(path, vehicle_file, root)
@@ -227,7 +267,8 @@ class FmuPlant:
         # The wrapper measures the mount from the rear wheel center, and
         # base_link is the rear axle on the ground.
         forward, up = imu_mount_m(geometry)
-        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m))
+        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m),
+                                  input_ramp=input_ramp)
         rear = data['rear']['suspension']['wheel_center_m']
         expected = (rear[0], 0., rear[2])
         if not all(math.isclose(a, b, abs_tol=1e-8)
@@ -249,7 +290,8 @@ class FmuPlant:
             'brake_torque_limit_nm': self.session.brake_torque_limit,
             'front_bias': self.session.front_brake_bias,
             'ebs_sizing_margin': self.brakes.EBS_SIZING_MARGIN,
-            'service_pedal': self.brakes.service_pedal, 'ebs_pedal': self.brakes.ebs_pedal}}
+            'service_pedal': self.brakes.service_pedal, 'ebs_pedal': self.brakes.ebs_pedal},
+            'input_ramp': self.session.input_ramp}
         self.native = self.session.initial
         self.origin = self.native[:3]
         self.controls = (0., 0., 0.)
@@ -274,8 +316,19 @@ class FmuPlant:
         rack = self.kinematics.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
+        _, accelerator, brake = self.controls
         self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
-        self.native = self.session.step(dt, self.controls)
+        # The EBS removes torque enable at once and its spring torque arrives
+        # as a step, so the pedals jump while it is engaged and on the step
+        # that re-arms it. A ramp there would add half a step of drive and
+        # stop distance. The pedals also jump on a switch between drive and
+        # brake, which the held commands never press together.
+        engaged = self.brakes.engaged
+        switch = (accelerator > 0 and self.controls[2] > 0
+                  or brake > 0 and self.controls[1] > 0)
+        hold = PEDALS if engaged or self.ebs_was_engaged or switch else ()
+        self.native = self.session.step(dt, self.controls, hold=hold)
+        self.ebs_was_engaged = engaged
         self.time = self.session.time
         return self.rear_state()
 
