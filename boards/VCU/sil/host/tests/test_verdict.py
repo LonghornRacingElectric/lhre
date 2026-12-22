@@ -7,9 +7,11 @@ counts, words and places it, so a reader, the viewer and CI see the same."""
 import json
 
 import pytest
+from test_cli import FakePlant
+from test_mcaplog import read_all
 
 from vcusil import __main__ as cli
-from vcusil import cosim, report, scenario_file, verdict
+from vcusil import cosim, firmware, plant, report, scenario_file, verdict
 from vcusil.cosim import STEP_MS
 from vcusil.events import ERROR, FATAL, INFO, WARNING, Event
 from vcusil.expectations import BOOT_ACCEPTED, SHUTDOWN_OPEN_BIT
@@ -447,6 +449,77 @@ def test_a_failed_check_has_its_own_exit_status_3():
     assert len(set(codes)) == len(codes)
     # No run status maps to it: only a verdict can give 3.
     assert cli.EXIT_CHECKS_FAILED not in cli.EXIT_FOR_STATUS.values()
+
+
+class NamesOnlyFirmware:
+    """What the command line asks of the firmware around the steps. The faked
+    cosim.run stands in for the steps."""
+
+    def __init__(self, _lib, _event_mode=0):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def build_info(self):
+        return {'git_sha': 'fake', 'git_describe': 'fake', 'dirty': False}
+
+    def read_console(self):
+        return ''
+
+    def state_name(self, state):
+        return STATE_NAMES[state]
+
+    def fault_name(self, code):
+        return f'FAULT_{code}'
+
+    def fault_names(self, faults):
+        return [self.fault_name(i + 1) for i in range(32) if faults >> i & 1]
+
+    def transition_reason(self, _transition_id):
+        return ''
+
+
+@pytest.mark.parametrize('status, exits, checks', [
+    ('completed', cli.EXIT_CHECKS_FAILED, 'failed'),
+    ('plant_failed', cli.EXIT_CHECKS_FAILED, 'failed'),
+    ('harness_error', cli.EXIT_HARNESS, 'not_run')])
+def test_a_harness_error_judges_none_of_the_rows_it_kept(status, exits, checks, monkeypatch,
+                                                         tmp_path, capsys):
+    # The rows break two invariants and an expectation in every case, so only
+    # the status keeps the checks from the last one.
+    kept = rows((24, 30, DRIVEN), until_ms=CUT_MS)
+
+    def run(scenario, *_args):
+        return cosim.Result(scenario=scenario.name, rows=kept, status=status,
+                            failure=None if status == 'completed' else 'stopped here')
+    monkeypatch.setattr(cosim, 'run', run)
+    monkeypatch.setattr(firmware, 'load_library', lambda _path: None)
+    monkeypatch.setattr(firmware, 'Firmware', NamesOnlyFirmware)
+    monkeypatch.setattr(plant, 'Plant', FakePlant)
+    file, lib, fmu, out = (tmp_path / name for name in (DISPLAY, 'fake.so', 'car.fmu', 'out'))
+    file.write_text(text({}, (NEVER_IDLE,)))
+    lib.write_bytes(b'not a library')
+    fmu.write_bytes(b'not an fmu')
+    assert cli.main(['--lib', str(lib), '--fmu', str(fmu), '--out', str(out), '--scenario',
+                     str(file), '--allow-unverified-fmu', '--no-plot']) == exits
+    meta = json.loads((out / 'meta.json').read_text())
+    assert meta['status'] == status
+    assert len(report.read_trace(out / 'trace.csv')) == len(kept)
+    messages, _, attached, tags = read_all(out / 'run.mcap')
+    assert tags['vcusil']['checks'] == checks
+    # Each place that reports a verdict has one, or none of them does.
+    judged = checks != 'not_run'
+    assert ('checks' in meta) is judged
+    assert any(e['name'].startswith('check') for e in meta['events']) is judged
+    assert any(m['name'].startswith('check') for _, m in messages['/events']) is judged
+    assert ('  checks failed: ' in (out / 'summary.txt').read_text()) is judged
+    assert ('checks' in json.loads(attached['meta.json'])) is judged
+    assert (b'  checks failed: ' in attached['summary.txt']) is judged
+    assert (': FAIL: ' in capsys.readouterr().err) is judged
 
 
 def test_the_usage_documents_exit_3_and_that_it_wins_over_a_car_model_failure():
