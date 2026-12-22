@@ -578,9 +578,10 @@ measured where that time goes and what makes it faster:
 
 ### Input ramp
 
-The ramp is off by default. The Sim v2 gate passed with held commands, and
-no gate run has compared held and ramped commands yet. Turn the default on
-in a separate change, after a gate run at the merged pin on hil or jet-sone.
+The ramp is off by default. On 2026-12-22 the default gate and its fault
+runs passed with both held and ramped commands (see
+[Gate run](#gate-run-2026-12-22)), but in the gate the ramp is only about
+1.2 times faster. Turn the default on in a separate change.
 
 With `input_ramp:=true`, each step starts at the last step's handwheel and
 pedal commands and moves in a straight line to the new ones. `FmiSession`
@@ -595,7 +596,6 @@ step acts like 10 ms of extra command delay. That result still stands. The
 measurements below give the same delay. What changed is that BobLib now
 applies the derivatives with no lab switch, so the ramp is an option for
 runs that need the speed more than they need the timing of each command.
-The gate run decides whether the gate can use it.
 
 Measured on 2026-12-22 on a cloud x86 machine, one CPU, with
 `realtime_bench.py` from that test, at BobLib `218d021` and tolerance 1e-6.
@@ -621,7 +621,8 @@ two rows. CPU time is per 20 ms step, two runs each for the slalom:
   the ramp's swings less. Compare wheel speeds there only as a trend.
 - With the ramp, the solve takes about 16 ms of each 20 ms step on this
   machine, about 1.3 times faster than real time. Held, it takes about
-  33 ms. hil and jet-sone were not measured at this pin.
+  33 ms. In closed-loop driving the gain is much smaller (see
+  [Gate run](#gate-run-2026-12-22)).
 - The EBS does not ramp. While it is engaged, and on the step that re-arms
   it, the pedals jump to their new values and only the handwheel ramps. The
   open loop removes torque enable at once ([Brakes](#brakes)), and a ramp
@@ -636,6 +637,51 @@ two rows. CPU time is per 20 ms step, two runs each for the slalom:
 - The session refuses `input_ramp` on an FMU whose CVODE runtime does not
   apply input derivatives. On such an FMU each command would arrive a whole
   step late. Rebuild with `make -C simulation fmu`.
+
+#### Gate run (2026-12-22)
+
+Gray ran the gate on hil and jet-sone at lhre `fbd9bc0`, BobLib `218d021`,
+with the same seeds in both modes
+([#578](https://github.com/LonghornRacingElectric/lhre/pull/578)). That
+commit ramped by default. Later commits changed the default, the metrics,
+the bench, the tests and the docs, but not the ramp. Every run passed on
+its first attempt:
+
+| Stage, hil | Held | Ramp |
+| --- | --- | --- |
+| Default gate | 21/21 | 21/21 |
+| Faults at 3, 5 and 8 m/s | 48/48 | 48/48 |
+
+| Worst value, hil | Held | Ramp | Limit |
+| --- | --- | --- | --- |
+| Cross-track error | 0.354 m | 0.346 m | 1.0 m |
+| EKF error | 0.110 m | 0.109 m | 0.5 m |
+| Stop distance, `mission_kill` at 8 m/s | 9.97 m | 10.13 m | 11.96 m held, 11.97 m ramp |
+| Autocross lap | 36.18 s | 36.16 s | 52.3 s |
+
+- The mean stop distance differs by 0.03 m, which is inside the scatter
+  between runs.
+- The EKF error was higher with the ramp in all 15 autocross runs, by 1 mm
+  to 13 mm. The cause was not found.
+
+Speed, one autocross run of seed 1 alone on each machine, jet-sone at
+stock clocks:
+
+| Machine | Held, plant step | Ramp, plant step | Held, real-time factor | Ramp, real-time factor |
+| --- | --- | --- | --- | --- |
+| hil | 65 ms | 53 ms | 0.205 | 0.233 |
+| jet-sone | 59 ms | 48 ms | 0.21 | 0.24 |
+
+- In the gate the ramp is about 1.23 times faster, not 2 times. On both
+  machines the slalom bench still gives 2.3x, at about 31 ms of CPU for
+  each 20 ms step with the ramp.
+- The cause was not measured. In closed-loop driving, sensor noise and the
+  EKF change the slope of the commands at each step, so the solver still
+  sees a kink at each step boundary. That is a probable cause.
+- Neither machine runs in real time in either mode.
+- Not covered: the Sim v2 courses (rules, extreme, FSG and FSI), a dead
+  `safety_node`, and the full gate on jet-sone. The default gate drives at
+  5 m/s. Tighter courses leave less margin for a 10 ms command delay.
 
 ## Tests and limitations
 
