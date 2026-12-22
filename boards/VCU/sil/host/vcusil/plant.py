@@ -293,7 +293,10 @@ class Plant:
     def read(self) -> dict[str, float]:
         """Outputs at the current communication point. Read before setting
         inputs: several outputs feed through directly from them."""
-        values = self._slave.getReal(self._read_refs)
+        try:
+            values = self._slave.getReal(self._read_refs)
+        except Exception as exc:
+            raise PlantError(f'reading outputs: {type(exc).__name__}: {exc}') from exc
         out = dict(zip(OUTPUTS, values[:len(OUTPUTS)], strict=True))
         bad = [name for name, v in out.items() if not math.isfinite(v)]
         if bad:

@@ -86,6 +86,17 @@ def test_non_finite_outputs_and_inputs_are_plant_failures():
         p.step(0, PlantInputs(motor_torque_nm=math.inf))
 
 
+def test_a_failed_read_is_a_plant_failure():
+    """cosim.run keeps the rows of a run only for a PlantError."""
+    def failing_get_real(_refs):
+        raise RuntimeError('fmi2GetReal failed with status 3 (error).')
+    p = Plant.__new__(Plant)
+    p._slave = SimpleNamespace(getReal=failing_get_real)
+    p._read_refs = list(range(len(OUTPUTS)))
+    with pytest.raises(plant.PlantError, match='^reading outputs: RuntimeError: fmi2GetReal failed'):
+        p.read()
+
+
 def test_truth_keeps_non_finite_values_as_gaps():
     """A NaN in truth is a gap in the log, never a failed run; the slip
     derived from a NaN state is a gap too, under the same key."""
