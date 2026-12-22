@@ -2,28 +2,164 @@
 
 Next.js viewer for live telemetry and replay workflows.
 
-## Current multi-car status
+## Run Artemis on your computer
 
-Implemented:
-- Header-driven live routing for `Orion` and `Angelique` (`car_type` respected end-to-end).
-- Server-side car filtering in `/api/kafka-stream` via `?car=<orion|angelique>`.
-- Canonical live topics from raw `sensor_data`: `car_visualization`, `driver_input_visualizer`, `map`, `live_banner`.
-- Additional normalized live topics for remaining widgets: `dashboard_screen`, `timing_deltas`, `shutdown_screen`, `thermal_headroom`, `energy_budget`.
-- Live car selector in `LiveViewerBanner` with URL/localStorage persistence and keyboard cycling (`[` / `]`).
-- Rollout flag support with `NEXT_PUBLIC_VIEWER_MULTI_CAR` (set `false`/`0` to lock viewer to active/default car).
-- Car-aware replay packet reads and handshake/end-event/status packet-end lookups.
-- Thermal, energy, dashboard, shutdown, and timing widgets now consume live telemetry-backed contracts.
+The viewer reads all Artemis data through the query gateway. The gateway is
+a Go service in the telemetry Docker stack, and `npm run dev` does not start
+it. Without the gateway, Trackside shows `QUERY_API_TOKEN is not configured`
+or `The query gateway ... does not answer`. Artemis is the default car, so
+these errors are the first thing a new checkout shows.
 
-Still pending:
-- Full sector/lap timing delta integration (current timing tile is telemetry pace-trend based).
-- Add integration tests for simultaneous two-car streams and full widget parity.
+You need these on your computer:
 
-## Kafka routing model
+- Linux or macOS. On Windows, use WSL 2 (Windows Subsystem for Linux). The
+  telemetry targets do not build on native Windows
+  (see [BAZEL_BUILD.md](../../../BAZEL_BUILD.md)).
+- Docker with Compose v2. Start Docker before you continue.
+- Bazelisk, installed as `bazel` on your `PATH`.
+- Node.js 22.
 
-- Raw topics are consumed once by the backend Kafka consumer.
-- Live widget topics are emitted on the in-process event bus.
-- `kafka.routes.json` handles pass-through routing for derived topics (`gg-plot`, `track-mapper`).
-- `sensor_data` normalization is handled directly in `src/lib/kafka/kafkaConsumer.ts`.
+Do these steps from the repo root:
+
+1. Optional: to create a viewer login during step 3, add
+   `VIEWER_USERNAME`, `VIEWER_PASSWORD` and `VIEWER_ADMIN=1` to `.env`.
+   If `.env` does not exist yet, copy `.env.example` to `.env` first.
+2. Build and start the stack. The first build can take many minutes.
+
+   ```bash
+   bash apps/telemetry/stack/server_devtool.sh build
+   curl -fsS http://127.0.0.1:8090/healthz
+   ```
+
+   If `curl` fails, the gateway may still be starting. Wait a short time
+   and run it again. If it still fails, run
+   `bash apps/telemetry/stack/server_devtool.sh logs ingest`.
+
+   If `.env` does not exist, `server_devtool.sh` creates it from
+   `.env.example`. If `.env` does not have a key that `.env.example` has, the
+   tool adds that key with its local value. It does not change your values,
+   and it does not fill an empty value. On the production server
+   (`TELEMETRY_STORAGE_ROOT` set), it does not create or change `.env`. It
+   only lists the missing keys.
+   The core stack is Kafka, ingest (Mosquitto, TimescaleDB, Grafana and the
+   database writer), the query gateway and the field enricher.
+3. Install and start the viewer:
+
+   ```bash
+   cd apps/telemetry/analysis/database/viewer_tool
+   npm ci
+   npm run dev
+   ```
+
+   `npm ci` also runs Bazel to generate the Prisma clients. If you did not
+   create a login in step 1, run
+   `npm run prisma-auth-seed -- <username> <password> admin`.
+4. Open <http://localhost:3001/trackside-live> and sign in.
+5. In a second terminal, from the repo root, send 30 seconds of synthetic
+   Artemis data:
+
+   ```bash
+   bazel run --config=local //apps/telemetry/analysis:publish_demo -- --duration 30 --seed 42
+   ```
+
+   For a recorded drive, use `-- --replay` instead. The
+   [demo guide](../README.md) gives all the sender modes.
+
+`npm run dev` checks the gateway before it starts Next.js. If Artemis is not
+ready, it prints the cause and the fix. The viewer still starts, because Orion
+work does not need the gateway.
+
+Troubleshooting:
+
+| Message | Cause | Fix |
+| ------- | ----- | --- |
+| `QUERY_API_TOKEN is not configured` | `.env` has no token, or `QUERY_API_TOKEN=` has no value. | Do step 2. For an empty value, set any value, then run `server_devtool.sh up`. Restart `npm run dev`. |
+| `The query gateway at ... does not answer` | The gateway is not running. | Do step 2. Then run `server_devtool.sh status`. |
+| `The query gateway refused the viewer's QUERY_API_TOKEN` | The viewer and the gateway read different tokens. | Use one repo-root `.env`. Run `server_devtool.sh up`, then restart `npm run dev`. |
+
+The token is not a password that someone gives you. Any value works on your
+computer, because the viewer and the gateway read the same `.env`. A value
+that you make up only fails when no gateway uses it.
+
+To work on Orion only, set `NEXT_PUBLIC_DEFAULT_LIVE_CAR=orion` in `.env`.
+The browser remembers the last car that you picked. Use the car picker to
+change it.
+
+## Artemis applications
+
+Artemis history, discovery and live reads use the query gateway. Set
+`QUERY_GATEWAY_URL` and `QUERY_API_TOKEN` on the viewer server; the token is never
+sent to browser code. Sign in normally, then use `/trackside-live`.
+`/live-viewer` redirects there. Artemis requires a configured gateway and does
+not silently substitute sample telemetry.
+
+Live widgets use native `sensor_data` through `/v1/stream`; the gateway owns the
+Kafka consumer. The viewer converts snake_case fields at the widget boundary.
+Trackside converts Artemis GPS speed from knots to m/s. Angular wheel speed is
+not used as vehicle speed without a wheel radius. Voltage/current can supply
+power when an explicit power channel is absent.
+
+Status events include Kafka lag and latest sample/observation timestamps.
+Connection readiness alone does not establish freshness. Widget samples are a
+latest-value view of independently arriving fields; they are not an atomic
+cross-pool measurement. Query streams replace bounded windows. Historical
+pagination errors discard the partial request and require a new query.
+Trackside restores last-known readouts through `agg: "latest"`, including after
+a fresh browser connection or gateway restart. Its expandable Last known status
+lists each signal's original time, age and stale state. The display threshold
+is `STALE_AFTER_MS` (3500 ms); another signal updating cannot freshen it.
+Stored-only coverage is shown explicitly. Silence keeps the connection waiting,
+and recoverable coverage gaps leave the SSE subscription open.
+Restored readings never enter chart history, lap detection or energy integration.
+The viewer opens one `agg: "latest"` stream for `sensor_data`. Each tick sends
+the last-known readouts and a live sample. The live sample holds only the
+fields that changed and are newer than `LIVE_SAMPLE_WINDOW_MS` (2000 ms) before
+the gateway's evaluation time. The viewer does not ask for a raw 2 s window.
+That window was about 8.5 MB for each tick and each client, and the viewer kept
+only the newest value of each signal. Trackside marks Kafka backlog as delayed.
+Finite query limits and buffers still apply.
+Any upstream closing ends the viewer subscription so its normal reconnect
+path can restore the feeds. GPS steps and energy deltas compare actual readings
+across unrelated pool updates. Pack Status uses normalized power when available;
+power derived from cumulative energy uses two actual recorded observations.
+
+## Signal discovery
+
+`GET /api/cars/artemis/signals` uses the authenticated gateway's deployed
+`/v1/signals`, with its hash in `X-Schema-Version`. A requested version must
+match the deployed version. Trackside channel discovery uses the same catalog
+and units. Scalar numeric channels support charts; GPS arrays have explicit
+latitude/longitude projections in the historical adapter.
+
+Historical Orion tools retain their file-based catalogs, generated with
+`bazel run --config=local //tools/spec:publish_signals`. Those archives use
+`SIGNAL_CATALOG_DIR` and support exact versions and rollback through
+`current.json`; see the [archive guide](../../../catalogs/README.md).
+
+The legacy Orion Kafka/bus routes remain for historical workflows. Artemis
+logical widget topics are normalized from the gateway's native feed; optional
+derived processor topics can still be requested explicitly.
+
+Run `npx vitest run --config vitest.config.mjs` for application tests and
+`npx tsc --noEmit` for type checking. The [demo guide](../README.md) covers
+publishing and the provisioned Grafana dashboard.
+
+## Historical queries
+
+`POST /api/query` reads Artemis's generated Timescale frequency pools using its
+published signal catalog. It returns raw JSON/CSV pages ordered by timestamp,
+recording session, nanosecond receipt time and signal. Its cursor has no packet
+identifier; `sample_time_ns` is a decimal string in JSON/CSV. Other car
+names are rejected; Orion's existing telemetry readers remain separate legacy
+integration paths. The gateway does not migrate or reconcile databases.
+
+Set `QUERY_GATEWAY_URL` and `QUERY_API_TOKEN` on the viewer server. Configure
+database connections and `QUERY_CURSOR_SECRET` on the gateway. See the
+[query guide](src/lib/query/README.md) for limits and pagination behavior.
+Existing bucketed Artemis analysis remains available through the MoTeC interfaces.
+
+`npm run test:query` runs the gateway's Bazel functionality checks. Real
+Kafka/Timescale/Grafana checks are described in the [test guide](tests/query/README.md).
 
 ## Environment variables
 
@@ -36,7 +172,7 @@ KAFKA_GROUP_ID=viewer-tool-group
 KAFKA_TOPICS=status,sensor_data,gg-plot,track-mapper
 KAFKA_ROUTES_FILE=./kafka.routes.json
 KAFKA_SENSOR_TOPIC=sensor_data
-NEXT_PUBLIC_DEFAULT_LIVE_CAR=orion
+NEXT_PUBLIC_DEFAULT_LIVE_CAR=artemis
 NEXT_PUBLIC_VIEWER_MULTI_CAR=true
 ```
 
@@ -45,8 +181,8 @@ NEXT_PUBLIC_VIEWER_MULTI_CAR=true
 The viewer, the Prisma seed scripts, and the docker compose stack all read one
 `.env` at the repository root (`cp .env.example .env`).
 
-Install deps. The `postinstall` hook generates the `auth`, `telemetry`, and
-`angelique` Prisma clients into `.prisma/` and runs `prisma db push` on the auth
+Install deps. The `postinstall` hook generates the `auth`, `telemetry`, `orion`, and
+`artemis` Prisma clients into `.prisma/` and runs `prisma db push` on the auth
 SQLite file (`AUTH_DATABASE_URL`) so it matches `prisma/auth.prisma` — there are
 no migrations, and the committed `prisma/dev.db` predates `User.isAdmin`:
 
@@ -66,12 +202,24 @@ If the auth setup step fails, rerun it with `npm run prisma-auth-setup`. Note
 that `prisma/dev.db` is tracked in git, so the push modifies it in your working
 tree; don't commit it with your own users in it.
 
-> Note: `prisma/orion.prisma` still includes optional-list fields (`Float[]?`) that Prisma 6.x rejects, and nothing imports its client, so `prisma-orion-generate` is not part of `postinstall`.
+Orion and Artemis protobuf and Prisma definitions are generated by Bazel from `lib/spec`;
+there are no editable Orion copies in this package. `npm run protobuf-orion`
+builds the shared protobuf. The Kafka consumer reads `ORION_PROTO_PATH` when
+explicitly set, otherwise the generated file under the checkout's
+`bazel-bin/lib/codegen/telemetry/`. Missing outputs must be built, not replaced
+by a checked-in fallback.
 
-Generate protobuf TS stubs (optional helper scripts):
+`npm run prisma-orion-generate` and `npm run prisma-artemis-generate` build the
+generated schemas and stage them under ignored `.prisma/` for Prisma module
+resolution. Each run replaces the staged schemas, including read-only Bazel outputs.
+Clients are generated into `.prisma/<car>-client`. Artemis generation
+also builds its storage contract and protobuf.
+It is part of `postinstall`; it does not connect to or migrate the database.
+
+Build the protobuf artifacts:
 
 ```bash
-npm run protobuf-angelique
+bazel build //apps/telemetry:new_car_schema_proto
 npm run protobuf-orion
 ```
 
@@ -121,13 +269,19 @@ test it are in [src/lib/driveday/README.md](src/lib/driveday/README.md);
 
 ## Tests
 
-CI's `Telemetry viewer` job runs both suites on every change under
-`apps/telemetry/`. Locally:
+CI's `Telemetry viewer` job type-checks the app and runs both suites on
+every change under `apps/telemetry/`. A change to this app alone runs only
+this job: Bazel and the `Telemetry` job never read it, except its Python
+(`get_schema.py` is in `analysis_lib`), which still runs both
+([tools/ci](../../../../../tools/ci/README.md)). The type-check is what catches a
+component that names something it never defines: vitest only loads the
+modules a test imports, so it passes while `next build` fails. Locally:
 
 ```bash
 npm ci --ignore-scripts      # postinstall wants the auth database; tests don't
 npm rebuild ffmpeg-static    # fetches the ffmpeg the video helper test uses
-npm run test:driveday        # vitest: tests/driveday and tests/trackside
+npm run typecheck            # generates the Prisma clients, then tsc --noEmit
+npm run test:driveday        # vitest: tests/driveday, tests/trackside and tests/motec
 npm run test:video-helper    # node --test: tools/video-helper.test.mjs
 ```
 
@@ -141,8 +295,149 @@ wheel-zoom timeline, route-matched cross-file comparisons, GPS-quality checks
 and driving debrief tools. Drive days load only from the database; Trackside
 event notes come with them. See [the retro guide](src/lib/driveday/README.md).
 
+The welcome card shows a Trackside Live link when no run is open. The Tires
+panel follows the timeline by default. Select Before or After to hold readings
+while playback moves. The sample-data badge stays visible in full-screen mode.
+Multi-course sessions show only tire runs that overlap the open course.
+
 Video playback copies are made locally using `ffmpeg-static`.
 `npm run dev` and `npm start` launch the loopback helper; remote users run
 `npm run video-helper -- --origin https://your-viewer-host.example` on their
 own computer. Originals are not uploaded to the viewer server. See
 [helper setup](tools/README.md). No database setup is needed for the helper.
+
+## Database reads
+
+Orion retains packet-based reads and packet ranges. Artemis uses time windows
+and the generated frequency-pool read interfaces below. Retired cars are not
+accepted as live sources.
+
+The active Artemis database client is generated by Bazel during
+`prisma-artemis-generate` (now part of `postinstall`). It builds the storage
+contract as well as the Prisma models; generated artifacts remain outside git.
+Set `ARTEMIS_DATABASE_URL` to override the existing `ARTEMIS_DB_*` connection
+settings. `ARTEMIS_STORAGE_CONTRACT_PATH` explicitly overrides the generated
+contract path when deploying artifacts outside the checkout.
+
+Artemis replay uses drive-day start/end times and session/time sample keys.
+Replay returns fields from the selected raw nanosecond sample and recording;
+it preserves peaks and leaves missing subsystem fields absent rather than
+averaging the following 100 ms. See the [replay reader](src/lib/prisma/README.md).
+Trackside Retro database exports and MoTeC series use the generated Timescale
+bucket functions, aligning each pool before combining subsystems. The bucket
+widens to the slowest participating periodic pool; cell arrays require at least
+one second. Logical channel names stay the same. Live widgets continue to read
+Kafka and do not wait for database bucketing.
+
+`GET /api/motec/series` accepts `aggregate=avg|min|max|last` for Artemis floating
+channels (default `avg`). Arrays and states retain the last sample. The handshake
+returns `latest_sample_ms` and preserves `last_packet` for Orion; Artemis replay returns `session_start_ms`, not a
+packet identifier. No Artemis packet-table compatibility layer is installed.
+
+Artemis telemetry reads use the shared gateway; Prisma remains for application
+metadata and legacy readers. Clients are generated only: never run `db push`
+against telemetry data.
+
+
+The isolated [gateway integration runner](../../../stack/tests/README.md)
+exercises real Kafka, Timescale, mixed-rate queries and Grafana. `npm run
+test:driveday` runs the viewer's browser-analysis tests independently of that
+Docker stack.
+
+For existing shared metadata databases, `npm run prisma-cars-register` registers
+Orion ID 5 and Artemis ID 6 through Prisma without deleting old drive days or
+lookups. It refuses an ID already assigned to a different name. Fresh stack
+initialization includes both. See [existing-volume setup](../../../stack/README.md).
+
+Trackside Retro's **Driver** panel combines overlaid throttle/front-brake
+traces with a subdued session-best comparison and a lap/sector table that
+highlights the current playback position. It shares the video sync clock;
+see [the driver guide](src/lib/driveday/README.md#driver-view).
+
+### Team layouts and simultaneous analysis
+
+Choose **Team layout** for Driver (video, map, pedals and laps), Electronics
+(full-width car, cells, power and temperatures), or Trackside (laps and cones, map
+and video). Windows still hide, resize, move and float. Analysis chips now
+independently open and close panels. Multiple panels tile in wide windows and
+stack in narrow ones, sharing the playback clock. Named layouts retain every
+open panel; older single-panel layouts still load. The timeline starts compact
+and remains manually resizable. Existing saved sizes are preserved.
+
+Layout presets and saved configurations share the **Layouts** menu. **Import**
+contains JSON files, the last Trackside session and database drive days. Each
+analysis panel has its own Float, Dock and Close controls; drag docked panel
+headers to reorder them. Floating panels move by their header and resize from
+the corner. Their position and size are remembered in this browser.
+
+Docked analysis panels resize from the bottom-right grip (or its arrow keys).
+Widths snap to a shared grid; narrow workspaces stack panels at full width.
+Panel height and width preferences persist separately from floating geometry.
+Panel contents have additional inset padding in narrow workspaces.
+
+Driver and Trackside hide intervals between laps from the timeline; Electronics
+shows the entire session. Use **More > Show between laps** in the playback
+toolbar to switch. Hidden intervals collapse from the axis and playback skips
+them, while zoom, seeking and video retain original session timestamps. Notes
+and alerts in hidden intervals reappear when enabled. No samples are removed.
+If a recording has no lap intervals, the full session remains visible. The
+selected map trace uses a thinner four-pixel stroke with a contrasting casing.
+
+### Compact analysis panels
+
+Analysis panels focus on charts, measurements and actions. The Laps panel has
+an Include checkbox for each completed lap instead of marking dropdowns and
+eligibility-rule controls; existing saved marks remain intact. Compare selects
+a lap for comparison, and cone counts and penalties remain editable. Help text
+lives here rather than in panel paragraphs. The experimental 3D replay panel
+has been removed; video, track, layouts and other analysis panels remain.
+
+Analysis windows clip their contents and scroll independently, docked or floating. The compact header keeps session controls beside the title where space allows. Timeline chapters retain their colours at every height: purple is fastest, yellow is slowest, green is other eligible laps; excluded laps remain hatched. Notes use speech bubbles and timed cones use orange dots above the chapters.
+
+The header shows the session name once; Runs opens the session selector. Video, Track and Analysis can each be hidden or restored from the toolbar. On the map, the gray reference layout uses a neutral dashed centerline beneath the selected lap, rather than sector coloring. Fine dots show the selected ghost’s recorded path (hidden when Ghost is off or the same lap is selected); larger dashes at the lap boundary show an untimed continuation between manual presses. Layout-only mode still colors the reference by sector.
+
+Legacy “Manual N” lap names display as “Lap N”, preserving their logged numbers. Metric tooltips fit within the viewport and scroll when their content exceeds the available height.
+
+Docked analysis panels fill their workspace and divide its height equally whenever panels are opened, closed or docked. Manual resizing remains available until the next panel change. Pane headers retain drag and window controls without repeating Video/Track labels.
+
+Use the side-by-side control above analysis panels to switch between equal columns and equal rows. Dropping a panel header on the left or right third of another header snaps it to that side; the center retains reorder behavior. Each panel scrolls independently. Map controls include inset spacing around Colour by.
+
+Track color, overlay and sector controls live in the track window header, freeing map height. They wrap within narrow or floating windows while window actions stay accessible.
+
+The map road band is 11.5 ft (3.5052 m) wide at the current map scale, centered on the reference path. This is a visual width guide, not surveyed road boundaries. The car remains a readable position dot; its marker size does not represent the physical vehicle envelope.
+
+Video, track and analysis header rows share the same inset and minimum height. Runs sizes to its label so the session title has more room. Driver lap tables include an inset and reserved scrollbar space.
+
+Out laps are omitted from the lap table, ghost choices, timeline chapters and previous/next lap navigation. Source samples and lap indices remain intact, preserving notes and cone associations. The optional between-lap timeline view can still expose recording gaps.
+
+The compact top toolbar leaves more space for session metadata, which wraps instead of truncating.
+
+## Checks before you push
+
+CI runs these in the `Telemetry viewer` job:
+
+```bash
+npm run typecheck
+npm run lint
+npm run build
+npm run test:driveday
+npm run test:video-helper
+```
+
+`npm run build` (`next build`) stops on any ESLint or type error. It deletes
+the old `.next` build before it runs these checks. On the server, a failed
+build therefore leaves the running viewer with no files. For this reason,
+`server_devtool.sh build viewer` runs `npm run lint` and `tsc --noEmit`
+first, and stops before `npm run build` if either fails. It does not run
+`npm run typecheck`, because that script regenerates the Prisma clients that
+the running viewer uses. It runs `tsc` with `tsconfig.deploy-check.json`,
+which leaves out the live build's `.next/types`. Those files may name routes
+that the new code removed. It also copies the
+old build to `.next.prev` before `npm run build`. If the build fails for any
+other reason, or Ctrl-C or a dropped SSH session stops it, it puts the old
+build back.
+
+Do not commit a `.env` file in this directory. Next.js loads it before
+`next.config.ts` loads the repository-root `.env`, so its values replace the
+server values. `.gitignore` ignores it, and `tests/config/dotenv.test.ts`
+fails if one is tracked.

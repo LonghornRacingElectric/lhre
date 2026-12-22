@@ -15,15 +15,14 @@ testing/
   tools/<name>/    # recording, run and scoring scripts (livox/, gate/, fault_injection/)
 ```
 
-| Campaign | Question | Status | Data |
-| -------- | -------- | ------ | ---- |
-| [2026-10-04 Mid-360 acceptance](2026-10-04-mid360-acceptance/README.md) | Is the donated, dropped Livox Mid-360 good enough for the car, and how far does it see a cone? | Car sensor, provisional: endurance and connector checks not run | [SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-10-04-mid360-acceptance) |
-| [2026-10-26 FMU seeds](2026-10-26-fmu-seeds/README.md) | Does the FMU plant complete autocross seeds 1 to 5 with LiDAR and EKF? | 5/5 verified laps; seed 2 has a shutdown error | [SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-10-26-fmu-seeds) |
-| [2026-10-28 MVP gate](2026-10-28-mvp-gate/README.md) | Does the full stack, with no ground-truth shortcuts, pass every gate run in Gazebo? | Pass, 18 of 18 (11/1), and 18 of 18 again with camera fusion; skidpad waived | Upload pending |
-| [2026-11-07 FMU on red-mesa](2026-11-07-fmu-gazebo-red-mesa/README.md) | Can the FMU drive the Gazebo car fast and reliably enough for the Sim v2 gate? | Not yet: completes laps with #222 pacing, but about one sixth of real time and parallel runs fail on one machine | On red-mesa, upload pending |
-| [2026-11-08 Mid-360 and fusion](2026-11-08-mid360-fusion-gate/README.md) | Does the gate select both sensors and preserve baselines? | Automated checks pass; Mac default timeout fails. At 1.5 s seed 1 passes, acceleration fails stay-stopped. Official machine evidence pending | In the Mac container, upload pending |
-| [2026-11-08 side classifier fixes](2026-11-08-side-classifier-fixes/README.md) | Do narrow boundaries stay separate and bad initial labels recover? | Regressions pass; combined stack passes 15/15 autocross and 3/3 acceleration repeats at the Mac diagnostic timeout | In the Mac container, upload pending |
-| [2026-11-08 LiDAR mount study](2026-11-08-lidar-mount-study/README.md) | Where on Orion should the Mid-360 go, and at what angle? | Upside down inside the main hoop at 7° nose down, bracket 4 to 10°. Sim A/B: all mounts pass 6/6; 6 and 7° tie, 8° maps cones 3 m later. Field check pending | 10/4 capture on SharePoint; sim A/B on red-mesa, upload pending |
+## Index
+
+<!-- generated: campaign-index -->
+The docs build generates the campaign tables from the front matter of each
+campaign README, so they show only on the
+[published site](https://docs.lhre.org/autonomy/testing/#index). On GitHub,
+open the dated folders here.
+<!-- end generated: campaign-index -->
 
 ## Simulator validation
 
@@ -31,9 +30,55 @@ These runs use simulated sensors and vehicle geometry, not physical hardware
 acceptance. Their failed checks remain visible even when a change retains its
 scope and defers the repair.
 
-| Campaign | Question | Status |
-| --- | --- | --- |
-| [2026-10-24 PR #133 integration](2026-10-24-pr133-integration/README.md) | Does the source integration preserve launch/fault behavior and drive under current scoring? | **Open:** replacement GPU seed-2 cone contact; default GPU LiDAR timeout fails on the test laptop |
+<!-- generated: simulator-validation-index -->
+This table is also on the
+[published site](https://docs.lhre.org/autonomy/testing/#simulator-validation).
+<!-- end generated: simulator-validation-index -->
+
+## Index fields
+
+Do not edit `mkdocs.yml` or a table to add a campaign. The docs build
+([tools/docs](../../tools/docs/README.md)) adds each dated folder to the
+site nav and to a table:
+
+- The date comes from the folder name.
+- The nav title and the link text come from the first `#` heading. The
+  nav cuts the heading at its first colon or semicolon and removes a
+  date from it.
+- The other columns come from a `campaign:` block of front matter at the
+  top of the campaign README. The build fails if the block is missing or
+  incomplete.
+
+```yaml
+---
+campaign:
+  question: >-
+    Is the donated, dropped Livox Mid-360 good enough for the car, and how
+    far does it see a cone?
+  status: >-
+    Car sensor, provisional: endurance and connector checks not run
+  data: "[SharePoint](https://utexas.sharepoint.com/...)"
+---
+# Mid-360 acceptance test, 2026-10-04
+```
+
+| Key | Required | What it holds |
+| --- | -------- | ------------- |
+| `question` | yes | The question the campaign answers, in one sentence |
+| `status` | yes | The result in short. Update it when the result changes. |
+| `data` | in the main table | Where the raw data is: a SharePoint link, or a machine and "upload pending" |
+| `table` | no | `simulator-validation` puts the row in the [simulator validation](#simulator-validation) table. Without it, the row goes in the main table. |
+
+Write each value as a YAML folded block (`>-`) or a quoted string. A plain
+value that holds `: ` is not valid YAML. A README in a subfolder of a
+campaign, such as `viewer/README.md`, gets its own nav entry after the
+campaign.
+
+## Benchmark tools
+
+Use the [perception transport benchmark](tools/perception_zero_copy/README.md)
+to prepare the LiDAR and camera transport comparisons for
+[#381](https://github.com/LonghornRacingElectric/lhre/issues/381).
 
 ## Rules
 
@@ -42,7 +87,7 @@ scope and defers the repair.
   logs, every figure) to SharePoint under
   [LHR Electric > Design > _VMS_ > Autonomous > Test Data](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data),
   in a folder named like the campaign folder here, and link it from the
-  campaign README and the table above. While testing, the tools write to
+  campaign README and its `data` field. While testing, the tools write to
   `~/lhr-test-data/<campaign>/` on the test laptop, and
   `~/lhr-test-data/current` points at the active campaign.
 - **Check the upload.** A browser folder upload can put the contents
@@ -59,6 +104,11 @@ scope and defers the repair.
 - **Name runs by setting, keep repeats.** A repeat at the same setting gets
   a `_run<N>` suffix. A bad run moves to `raw/discarded/` with the reason in
   its name and a line in the log, instead of being deleted.
+- **Record the clock state on the Jetson.** jet-sone runs at stock clocks
+  unless someone pins them with
+  [`jetperf`](../ros2/src/lhr_jetson/README.md), and pinned and stock
+  timings are different measurements. Put `jetperf status` in the log and
+  the README; the Orin benchmark scripts record it for you.
 - **Measure, then trust the sensor.** If a reference measurement (a tape)
   disagrees with the sensor by a constant offset, say so and report both.
 - **The README answers the question first,** in short, simple technical

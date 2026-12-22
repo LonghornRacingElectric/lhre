@@ -20,7 +20,7 @@ flowchart LR
         gnss["LocusLock unit pair<br>RTK GNSS + moving-base heading<br>(second unit unverified)"]
     end
 
-    subgraph jetson["Jetson Orin NX 16 GB — ROS 2 Jazzy"]
+    subgraph jetson["Jetson AGX Orin 64 GB · ROS 2 Jazzy"]
         subgraph drivers["Drivers"]
             dlidar["livox_ros_driver2<br>points + IMU"]
             dcam["zed-ros2-wrapper"]
@@ -100,7 +100,7 @@ interface swaps (see the
 | `pure_pursuit` publishes a speed; Gazebo sets wheel velocity directly | Longitudinal controller turns speed into one signed torque request: positive drives, negative is rear regen, which is the service brake. No friction brake in normal driving | Planning & control |
 | `joint_cmd_adapter` → Gazebo joints | `vehicle_interface` → CAN: column angle to the steering motor and a signed torque request to the VCU; feedback back in. The emergency brake is not on CAN | Sim & test infra + ELC |
 | `auto_go` timer | An explicit go command from the pit device over the same link as the heartbeat. Heartbeat presence is liveness only and never grants go. `safety_node` heartbeat that the VCU watchdogs | Lead + ELC |
-| RViz and PlotJuggler on the dev box | BEVO relays autonomy status frames from CAN over 5G to the existing telemetry stack; point clouds stay in rosbag on the Jetson. The Pi is already on the team tailnet, so low-rate topics (cones, path, pose) can reach a pit laptop live once the Jetson joins it; full RViz is over Ethernet with the car parked. There is no WiFi on the car | Telemetry + Sim & test infra |
+| Foxglove and PlotJuggler on the dev box | BEVO relays autonomy status frames from CAN over 5G to the existing telemetry stack; point clouds stay in rosbag on the Jetson. The Pi is already on the team tailnet, so low-rate topics (cones, path, pose) can reach Foxglove on a pit laptop live through `foxglove_bridge` once the Jetson joins it; full-rate viewing (clouds, images) is over Ethernet with the car parked. There is no WiFi on the car | Telemetry + Sim & test infra |
 | `map → base_link` only | `map → odom → base_link` plus sensor frames with measured extrinsics | State estimation |
 | `use_sim_time` | PPS from GNSS into the LiDAR, PTP/chrony on the Jetson | Sim & test infra |
 
@@ -156,7 +156,7 @@ line valve, so the spring-preloaded pedal applies the front brakes.
   state of charge (the working answer is not to run near full charge).
   Numbers live in Autonomous Orion Requirements in the Notion wiki.
 - Steering command semantics: column angle versus road-wheel angle, and the
-  measured rack ratio. `vehicle.yaml` is the home for the numbers. The
+  measured rack ratio. `autonomy.yml` is the home for the numbers. The
   reduction ratio reopened 9/27: the vehicle model shows about 19 N·m at the
   column against about 17 N·m peak at 2.5:1, so DYN is re-speccing it before
   the Kraken is ordered.

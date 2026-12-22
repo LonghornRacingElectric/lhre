@@ -12,43 +12,83 @@ everywhere.
 
 ## Workflow
 
+- After you clone, run `bash tools/githooks/install.sh` once. Git then
+  lints your changes before each push and refuses a force push of `main`
+  ([tools/githooks](tools/githooks/README.md)). Run
+  `tools/check/check.sh` before you open a PR
+  ([tools/check](tools/check/README.md)).
 - Branch from `main`: `<your-name>/<short-description>` (e.g.
   `dhairya/vcu-can-heartbeat`).
 - Open a PR; the `main` ruleset requires one approving review from someone
   other than the author and a green `All checks passed` check before merge. No direct
   pushes to `main`.
+- PRs merge through GitHub's merge queue
+  ([ADR-037](docs/architecture/037-merge-queue.md)). Run
+  `gh pr merge <number> --squash --auto`, or click **Merge when ready**.
+  You can do this before the approval and the checks are done. GitHub
+  queues the PR when they are. The queue then tests the PR on top of
+  `main` and the PRs ahead of it, and merges it when `All checks passed`
+  succeeds there. If `main` did not move since your PR's last passed run,
+  the queue reuses that run and merges in about a minute. You do not need
+  to watch CI. If the queue run fails, GitHub removes the PR from the
+  queue. Fix it, then queue it again. To leave the queue, click
+  **Remove from queue**.
 - Reviews are routed by `.github/CODEOWNERS`: a PR touching `autonomy/`
   automatically requests the `@LonghornRacingElectric/autonomous` team,
   and the approving review must come from one of its members (code-owner
   review is required). The CI gates and the testing contract (workflows,
-  lint and coverage tooling, `.bazelrc`, `AGENTS.md`, `docs/testing.md`)
-  are owned by `@LonghornRacingElectric/ci-owners`. Paths without an owner
-  can be approved by anyone with write access.
+  lint and coverage tooling, `.bazelrc`, `docs/testing.md`) are owned by
+  `@LonghornRacingElectric/ci-owners`. Paths without an owner can be
+  approved by anyone with write access.
+- GitHub requests code owners from the PR's diff at the time of the
+  request. A stale diff requests teams for files that the PR does not
+  change. Two cases cause most of these false requests:
+  - A stacked PR. The PR below it is squash-merged, and GitHub moves the
+    stacked PR's base to `main`. Its diff then holds the commits of the
+    merged PR again. Open a stacked PR as a draft, because GitHub requests
+    no owners for a draft. When the PR below it merges, run
+    `git rebase --onto origin/main <old-base-branch>` and force-push. Then
+    mark the PR ready for review.
+  - A branch that is far behind its base. Merge or rebase its base in
+    before you open the PR or mark it ready.
 - Repository admins can bypass these rules (the ruleset lists the admin
   role as a bypass actor); every bypass is logged and shown on the PR, so
-  use it for stalled reviews, not as the normal path.
+  use it for stalled reviews, not as the normal path. A bypass cannot put
+  an unapproved PR in the merge queue. An admin merges it directly with
+  `gh pr merge <number> --squash --admin`, which skips the queue and its
+  CI run. Members of the `autonomous` team can bypass the review rule, but
+  not the queue, so they cannot merge an unapproved PR.
 - CodeRabbit reviews every PR automatically, except autonomy's: PRs whose
   title contains `Autonomous:` are skipped, and `autonomy/` files are left
   out of every review. Its repo settings live in
   [`.coderabbit.yaml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.coderabbit.yaml);
   everything else follows the org's CodeRabbit settings.
-- Every PR, every push to `main` and a weekly run use
+- Every PR, every merge queue run, pushes to `main` and `vms/telemetry-pdr`,
+  and a weekly run use
   [`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
   Its `Changes` job finds which areas the change touches. Each area's job
   runs only when its paths changed: Bazel build and test on Linux and
   Windows, simulation, FourPost, autonomy (colcon, outside Bazel per
-  [ADR-009](docs/architecture/009-autonomy-outside-bazel.md)), BEVO, docs
-  and telemetry (images and Docker Compose integration tests). The format
-  check always runs.
+  [ADR-009](docs/architecture/009-autonomy-outside-bazel.md)), BEVO, docs,
+  telemetry (images and Docker Compose integration tests) and the
+  telemetry viewer. A change to the viewer's npm app alone runs only the
+  viewer's job. The format check always runs. Which paths run which job is
+  in [tools/ci](tools/ci/README.md).
 - `All checks passed` is the one required check. It fails if any job failed or
   was cancelled, or if `Changes` failed. Its run page shows a table of
   every job's result.
+- A PR that conflicts with its base gets no CI run at all, so no
+  `All checks passed` either. A bot labels it `merge-conflict` and
+  comments
+  ([`pr-conflicts.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/pr-conflicts.yml));
+  merge or rebase `main` in to get checks back.
 - Every change follows the testing contract in
   [docs/testing.md](docs/testing.md): behavior changes ship with a test,
   tests stay hermetic, and tests are never weakened to get green. That
   page lists every gate and how to run it locally.
-- Run `bazel test //...` and `bazel run //tools/format:check` locally
-  before pushing.
+- Run `tools/check/check.sh` before you push. It runs the format check,
+  `bazel test` and the lint checks for what you changed
+  ([tools/check](tools/check/README.md)).
 
 ## Formatting
 
@@ -61,6 +101,8 @@ bazel run //tools/format
 ```
 
 which rewrites every tracked C/C++ file with the hermetic clang-format.
+Autonomy C++ is the exception: it follows ROS 2's style and `colcon test`
+checks it (see [lhr_cpp](autonomy/ros2/src/lhr_cpp/README.md#lint)).
 Generated code under `boards/*/Core/` is excluded — never hand-format (or
 hand-edit) it.
 
@@ -135,6 +177,15 @@ uv run --group docs mkdocs serve
 PRs that touch docs run `mkdocs build --strict`, so broken links between
 pages fail CI. Links to *code* files (BUILD files, configs) don't
 exist on the site — use a full GitHub URL for those.
+
+CI also runs `python3 tools/docs_check/docs_check.py`. It fails when a doc
+names a path, a link or a `make` target that does not exist, so fix the
+docs in the same PR when you move or rename code.
+
+Add a new page to the `nav` in `mkdocs.yml`. ADRs and autonomy testing
+campaigns are the exception. The docs build generates their nav entries
+and index tables from the files ([tools/docs](tools/docs/README.md)), so
+do not add them by hand.
 
 Decisions that bind the whole repo — layout, build system, a new
 abstraction or convention — get an Architecture Decision Record in

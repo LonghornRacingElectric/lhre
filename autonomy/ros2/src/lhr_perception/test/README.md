@@ -15,8 +15,41 @@ history. A transitive-neighbor check confirms clustering joins a chain of
 points, not only those within the seed point's radius. These tests
 establish registration behavior, not hardware recall.
 
+`test_mount_check.py` checks the IMU mount check with synthetic gravity:
+the configured mount, an upright mount, hand-computed up vectors, roll near
+180° for the flipped mount, a yaw that has no effect, the 1° limit on roll
+and on pitch, a level-built hoop mount, 0.01 g of noise, g and m/s² units,
+empty, non-finite or not N x 3 samples, and a zero or non-finite expected
+up vector.
+
+`test_ground_plane.py` checks the ground fit without ROS. `ground_scenes.py`
+builds seeded scans of cones on ground that the body tilts over: level,
+1.5° pitch, 1° roll, both together, and a 2 % grade with a 1 % cross slope.
+The fit must find the roll, pitch and offset, and its heights must drop the
+ground and keep the cones. On the same scans the fixed band lets thousands of
+ground returns through, which shows that the cases bite. Other checks cover
+each fallback (too few candidates or inliers, a strip of candidates, too much
+tilt or offset), low clutter inside the window, subsampling and parameter
+validation. `test_ground_model.py` runs the detector on those scans: with
+`ground_model:=plane`, the default, it maps every cone and no ground, and
+with `ground_model:=band` the tilted scans give false cones. It also checks
+the default (`plane`, with its ground topic), the published fit record, the
+fallback to the band, and that a sensor-frame cut needs the band.
+Gazebo's `test_ground_model_launch.py` checks that each `lidar_ground_*`
+argument reaches the node with the node's default and type.
+
+`test_perception_components_launch.py` checks the Python defaults, container
+selection, topic remaps and component options. It verifies the parameter
+values in the component load request for both node-specific and wildcard
+driver files. The tests use a local component registry without hardware.
+
 `test_recording_evaluator.py` checks complete-frame boundaries, empty
-intervals, out-of-order timestamps and stationary gravity alignment.
+intervals, out-of-order timestamps and stationary gravity alignment. It also
+runs the scoring path end to end on a synthetic stationary capture. The
+capture holds a cone at the reference, one clutter object and an empty frame.
+The test runs it through `evaluate` with each ground model and through the
+command line. `test_detector.py` checks the
+`last_scan` result that the evaluator reads.
 
 `test_pose_history.py` covers scan-time pose interpolation through angle
 wrap, simulation clock resets and sharp-turn reprojection.
@@ -44,6 +77,10 @@ Fallback checks distinguish persistent physical-color history from current
 camera eligibility. Pure tests cover priority, timeout boundaries, latest-frame
 visibility/conflicts and ID generations; ROS tests check the separate classified
 output, deletion markers and timer expiration with no new map.
+`test_new_lidar_cones_reach_the_planner_however_the_camera_fails` grows the
+LiDAR map while the camera stops, sends late or stale frames, or lacks
+calibration or TF, and checks that every classified message holds the newest
+map, new cones uncolored (the Sim v2 frozen-map stop).
 
 Delayed-image regression checks preserve the map, votes, physical-orange
 evidence, and dynamic TF for both small and large image timestamp regressions,

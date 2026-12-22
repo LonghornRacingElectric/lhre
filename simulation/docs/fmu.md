@@ -8,40 +8,105 @@ The output stays in ignored `out/fmu/`.
 ## Source and build
 
 `make fmu-source` clones BobLib into `out/fmu/boblib-source` and checks out
-`4741a5ec6201635051031ed356a1bb55932df89c`, the merged VehicleFMI exporter.
+`7870671fe919b0bb3cf78dcbe6d8568400e3c713`, the reviewed VehicleFMI exporter pin.
 This step needs GitHub access. It refuses local source changes. The subsequent
 container build has no network, as with the rest of simulation. The build
 refuses a modified BobSim checkout or a different upstream Modelica tree,
 so a future dependency update needs review instead of silently mixing models.
 
-The export pin matched BobSim `22c5056` and its nested BobLib `1bd6d78`.
-Both `BobLib/` model trees were Git tree
-`bb8379ca9fe8cbae57a47d3af441d40110d839ba`. BobSim `f58f932` moves the
-nested BobLib to `75b6e03`, which has another model tree and nested
-records. So `make fmu` refuses at this pin until a reviewed exporter
-commit moves `FMU_BOBLIB_SHA`.
+The exporter and BobSim `35e7c24` use the same BobLib `7870671` model
+tree. BobSim's generation plan embeds the TTX25 force–velocity curves from the
+canonical vehicle configuration in the generated record. The wrapper reads
+the rear-axle reference from `pVehicle.chassis.rearAxle.geometry`. The parent binds the selected vehicle's
+chassis record. The wrapper also binds `brake.front_bias` to
+`pVehicle.brakes.frontBrakeBias`; this value is not stored in the generated
+vehicle record. No BobSim or BobLib source changes are required.
 
 The build calls public `app.modelica_generator.plan_modelica_stack` on
 `vehicle/vehicle.yml` with the pinned BobSim root. It writes the generated
-records and package orders only into a temporary copy of BobLib. Tire data
+records and every `(path, name)` package-order entry from the public plan
+only into a temporary copy of BobLib. It creates missing package orders and
+does not add duplicate entries. Tire data
 comes from the canonical vehicle directory. It creates a small Modelica
-binding wrapper for driver commands and rear-axle outputs, then calls the
+binding wrapper for driver commands, rear-axle state, chassis IMU and four hub speeds. It calls the
 upstream `Tests/modelica_fmu_export.py` public `export_fmu` function.
 It does not copy or reimplement upstream compiler/runtime corrections.
 
+The wrapper also exports the values that the autonomy viewer needs to move
+the car body and wheels
+([#454](https://github.com/LonghornRacingElectric/lhre/issues/454)). They
+are read-only and do not change the model:
+
+| Output | Unit | Value |
+| --- | --- | --- |
+| `pitch` | rad | Body pitch, `-asin` of the forward axis's vertical component. Positive is nose down, as in ROS. It pairs with the existing `roll` output |
+| `heave` | m | Height of the rear-axle reference point minus its design height, `rearReferenceZ` |
+| `wheelSpinAngleFL` to `RR` | rad | Hub flange angle, the integral of `wheelSpeedFL` to `RR`. It increases when the wheel rolls forward |
+| `springLengthFL` to `RR` | m | Spring length at each corner, from the chassis bus (`controlBus.chassisBus`) |
+
+`VehicleFMI` declares its chassis as replaceable, constrained by
+`BobLib.Chassis.Interfaces.DynamicBase`. The wrapper reads only what that
+interface declares, so it compiles with any chassis formulation. The spring
+lengths are not in the interface, so the wrapper reads them from the bus.
+
+The wrapper exports spring length, not travel. Travel needs a reference
+length, and the length at rest depends on where the solver settles the car.
+The autonomy plant measures travel from the first accepted sample. Roll,
+pitch and heave together with the rear-axle pose give the body pose: roll
+and pitch turn the body about the rear-axle reference point, and heave
+lifts that point.
+
 The exporter uses OpenModelica 1.27.1, CMake and the container's C compiler.
 It produces FMI 2.0 co-simulation with CVODE, not fixed-step Euler. Each build
-stage has the upstream 3600 s timeout. Output includes:
+stage has the upstream 3600 s timeout. On a 4-vCPU x86 cloud VM, `make fmu`
+took 576 s after the image was built
+([FMU real-time test](../../autonomy/testing/2026-12-03-fmu-realtime/README.md)).
+Output includes:
 
 - `OrionFMI.fmu`, compiled for the build container's Linux CPU architecture.
 - `provenance.json`, schema `lhre.fmu.v1`, with artifact, canonical vehicle,
   tire, generated-record and wrapper hashes plus BobSim and BobLib commits.
 
+### Build for ARM (the Orin)
+
+`make fmu` builds for the CPU of the machine that runs it. Docker runs the
+image for the host's architecture, so on an aarch64 host such as the Jetson
+AGX Orin (jet-sone) the same command gives an aarch64 FMU. There is no cross
+build. To get the Orin's artifact, run the build on the Orin or another arm64
+Linux host:
+
+```bash
+make -C simulation fmu
+```
+
+An x86 and an aarch64 artifact with the same pins differ only in the native
+library. FMI 2.0 has no platform name for 64-bit ARM, so both keep it at
+`binaries/linux64/OrionFMI.so`, and `provenance.json` does not record the
+architecture. Keep the two in directories named for their architecture, for
+example `fmu-artifacts/<date>-aarch64` and `fmu-artifacts/<date>-x86_64`.
+Check the library before you use an artifact:
+
+```bash
+unzip -p simulation/out/fmu/OrionFMI.fmu binaries/linux64/OrionFMI.so > /tmp/OrionFMI.so
+file /tmp/OrionFMI.so   # "ARM aarch64" on the Orin, "x86-64" on a PC
+```
+
+A library for the wrong CPU fails when the plant opens it.
+
+The first aarch64 build was on 12/2 at main `1bda4219` (BobSim `999dc84`,
+BobLib `2935955`). It passed 109 of 110 `lhr_sim_fmu` tests. The one failure
+is the known pull-away failure, the same as on x86. The gate with
+`plant:=fmu` passed 21 of 21 runs on the Orin at MAXN, at 0.10x real time
+([Orin benchmark](../../autonomy/testing/2026-12-02-jetson-orin-benchmark/README.md)).
+After a pin change, rebuild the Orin's artifact on the Orin, as on x86.
+
 The loader checks identities before executing native code. An old
 `VehicleSim.fmu` cannot be substituted: it has a different public interface
 and may retain the built-in controller. Rebuild after vehicle, tire or
-calibration-pin changes. The source checkout and installed nested dependency
-remain clean; generated records need no `make records-undo` for this target.
+calibration-pin changes. Rebuild older artifacts to add the modeled sensor outputs.
+See the [FMU sensor contract](../../autonomy/ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds).
+The source checkout and installed nested dependency
+remain clean; generated records never reach the submodule for this target.
 
 ## Validation
 
@@ -56,3 +121,12 @@ that PR. See [ADR-016](../../docs/architecture/016-fmu-artifact-boundary.md)
 for the dependency boundary. BobLib's known motor-latch failure on some
 brake-hold/relaunch profiles remains upstream; do not treat one passing
 profile as a general solver or hardware acceptance result.
+
+## Earlier native result (2026-11-06)
+
+The BobSim `f58f932` artifact built on Linux arm64. Its compiled aero reference
+points and front brake bias match the canonical vehicle. The native drive
+profile still fails on pull-away at FMU time 5.02 s. OpenModelica names a
+battery/inverter nonlinear system; the cause is not confirmed. The test stays
+failing when selected. See the [Gazebo checks](../../autonomy/ros2/src/lhr_gazebo/README.md#current-car-checks-2026-11-06)
+for hashes and closed-loop results. A successful build is not solver acceptance.

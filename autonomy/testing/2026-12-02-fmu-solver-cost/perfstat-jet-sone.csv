@@ -1,0 +1,13 @@
+# started on Thu Dec  3 02:47:55 2026
+
+102358297968,,cycles,32631655488,69.00,,
+153886361250,,instructions,32634446336,70.00,1.50,insn per cycle
+,,,,,0.31,stalled cycles per insn
+48392884659,,stalled-cycles-frontend,32632372224,69.00,47.28,frontend cycles idle
+5779282045,,stalled-cycles-backend,32627497568,69.00,5.65,backend cycles idle
+47963963344,,L1-icache-loads,32627694976,69.00,,
+4998890450,,L1-icache-load-misses,32634203008,70.00,10.42,of all L1-icache accesses
+71233588276,,L1-dcache-loads,32639387360,70.00,,
+971620799,,L1-dcache-load-misses,27975450240,60.00,1.36,of all L1-dcache accesses
+1107910152,,branch-misses,27971016320,59.00,,
+389175947,,iTLB-load-misses,27970706624,59.00,,

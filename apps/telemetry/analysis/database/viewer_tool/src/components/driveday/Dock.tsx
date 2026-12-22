@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { lsGet, lsSet } from "@/lib/driveday/storage";
+import { AnalysisWindow } from "./AnalysisWindow";
 import { Menu } from "./Menu";
 import { usePlayer, useUi } from "./context";
 import { CarPanel } from "./panels/CarPanel";
@@ -10,10 +11,15 @@ import { ChartPanel, CHARTS } from "./panels/ChartPanels";
 import { ComparePanel } from "./panels/ComparePanel";
 import { CornersPanel } from "./panels/CornersPanel";
 import { EnergyPanel } from "./panels/EnergyPanel";
+import { GGPanel } from "./panels/GGPanel";
+import { DriverPanel } from "./panels/DriverPanel";
 import { LapsPanel } from "./panels/LapsPanel";
-import { AboutPanel, AlertsPanel, DebriefPanel, NotesPanel, SetupPanel } from "./panels/TextPanels";
+import { AlertsPanel, DebriefPanel, NotesPanel, SetupPanel } from "./panels/TextPanels";
+import { TiresPanel } from "./panels/TiresPanel";
 import { TracePanel } from "./panels/TracePanel";
 import { DrivingReviewPanel, QualityPanel, ReportPanel, SetupComparePanel } from "./panels/ReviewPanels";
+import { Button } from "@/components/ui/button";
+import { ArrowLeftRight } from "lucide-react";
 
 interface PanelDef {
   id: string;
@@ -22,9 +28,10 @@ interface PanelDef {
   body: ReactNode;
 }
 
-const MAIN = ["laps", "trace", "corners", "debrief"];
+const MAIN = ["driver", "laps", "trace", "corners"];
 
-const PANELS: PanelDef[] = [
+const LEAVES: PanelDef[] = [
+  { id: "driver", chip: "Driver", title: "Driver view", body: <DriverPanel /> },
   { id: "laps", chip: "Laps", title: "Laps and cones", body: <LapsPanel /> },
   { id: "trace", chip: "Telemetry", title: "Telemetry by distance", body: <TracePanel /> },
   { id: "corners", chip: "Corners", title: "Corners, straights and braking", body: <CornersPanel /> },
@@ -38,6 +45,8 @@ const PANELS: PanelDef[] = [
   { id: "setup", chip: "Setup", title: "Run setup and notes", body: <SetupPanel /> },
   { id: "car", chip: "Car", title: "Car state", body: <CarPanel /> },
   { id: "cells", chip: "Cells", title: "Battery cells", body: <CellsPanel /> },
+  { id: "gg", chip: "GG", title: "GG diagram: acceleration at the CG", body: <GGPanel /> },
+  { id: "tires", chip: "Tires", title: "Tires: pressure, temperature, hardness and wear", body: <TiresPanel /> },
   { id: "energy", chip: "Energy plan", title: "Energy plan", body: <EnergyPanel /> },
   ...CHARTS.map((c) => ({
     id: c.id,
@@ -46,52 +55,145 @@ const PANELS: PanelDef[] = [
     body: <ChartPanel id={c.id} />,
   })),
   { id: "alerts", chip: "Alerts", title: "Limit alerts", body: <AlertsPanel /> },
-  { id: "about", chip: "How it works", title: "How it works", body: <AboutPanel /> },
 ];
 
-/** The panel chips and the one open panel beside the map. */
+/** Related views shown together in one window, stacked so everything is visible at once. Each section can be collapsed. */
+interface MergeDef { id: string; chip: string; title: string; members: { id: string; label: string; open?: boolean }[] }
+const MERGES: MergeDef[] = [
+  { id: "battery", chip: "Battery", title: "Battery: state of charge, voltage and cells", members: [{ id: "soc", label: "State of charge" }, { id: "pv", label: "Pack voltage" }, { id: "cv", label: "Cell voltage" }, { id: "cells", label: "Cells" }] },
+  { id: "energy", chip: "Energy", title: "Energy: power, energy per lap and plan", members: [{ id: "kw", label: "Power" }, { id: "wh", label: "Energy per lap" }, { id: "energy", label: "Energy plan" }] },
+  { id: "temps", chip: "Temps", title: "Temperatures", members: [{ id: "temp", label: "Temperatures" }, { id: "celltime", label: "Cell temperatures" }] },
+  { id: "compare", chip: "Comparison", title: "Comparison: laps, driving and setup", members: [{ id: "compare", label: "Lap comparison" }, { id: "driving", label: "Braking and section comparison" }, { id: "setupcompare", label: "Setup comparison" }, { id: "quality", label: "Data quality", open: false }] },
+  { id: "notes", chip: "Notes", title: "Notes, debrief and setup", members: [{ id: "alerts", label: "Limit alerts" }, { id: "debrief", label: "Debrief" }, { id: "notes", label: "Bookmarks" }, { id: "setup", label: "Run setup" }, { id: "report", label: "Export debrief", open: false }] },
+];
+const leafOf = (id: string) => LEAVES.find((d) => d.id === id)!;
+const MERGED_TO = new Map<string, string>(MERGES.flatMap((m) => m.members.map((x) => [x.id, m.id] as const)));
+const MERGED_IDS = new Set(MERGES.map((m) => m.id));
+/** An id from an older saved layout (or other code) maps to the window that now holds it. */
+const topId = (id: string) => MERGED_TO.get(id) ?? id;
+
+const PANELS: PanelDef[] = [
+  ...LEAVES.filter((d) => !MERGED_TO.has(d.id)),
+  ...MERGES.map((m) => ({
+    id: m.id, chip: m.chip, title: m.title,
+    body: <div className="stack">{m.members.map((x) => (
+      <details key={x.id} className="stack-sec" open={x.open !== false}>
+        <summary>{x.label}</summary>
+        <div className="stack-body">{leafOf(x.id).body}</div>
+      </details>
+    ))}</div>,
+  })),
+];
+/** What the search box matches on: the panel name plus the names of everything merged into it. */
+const KEYWORDS = new Map<string, string>(MERGES.map((m) => [m.id, m.members.map((x) => x.label + " " + leafOf(x.id).chip).join(" ")]));
+export const DOCK_PANEL_IDS = PANELS.map((panel) => panel.id);
+
+export function restoreOpenPanels(stored: string[] | null, saved: string | null): string[] {
+  const initial = stored ?? (saved ? [saved === "video" ? "laps" : saved] : []);
+  const valid = [...new Set(initial.map(topId))].filter((id) => DOCK_PANEL_IDS.includes(id));
+  return valid.length || !initial.includes("replay3d") ? valid : ["driver"];
+}
+
+export function toggleOpenPanel(current: string[], id: string): string[] {
+  const target = topId(id);
+  if (!DOCK_PANEL_IDS.includes(target)) return current;
+  return current.includes(target) ? current.filter((value) => value !== target) : [...current, target];
+}
+
+/** Independent analysis panels share one playback clock. */
 export function Dock() {
+  const [axis, setAxis] = useState<"vertical" | "horizontal">(() => lsGet("analysis-axis", "vertical"));
+  const changeAxis = (next: "vertical" | "horizontal") => { setAxis(next); lsSet("analysis-axis", next); };
   const p = usePlayer();
   useUi(p);
-  const [open, setOpen] = useState<string | null>(() => { const saved = lsGet<string | null>("panel", "laps"); return saved === "video" ? "laps" : saved; });
+  const [open, setOpen] = useState<string[]>(() => {
+    const saved = lsGet<string | null>("panel", "driver");
+    const stored = lsGet<string[] | null>("panels", null);
+    return restoreOpenPanels(stored, saved);
+  });
   useEffect(() => {
-    const select = (event: Event) => { const id = (event as CustomEvent<string | null>).detail; setOpen(id == null || PANELS.some(panel => panel.id === id) ? id : "laps"); p.schedule(true); };
-    window.addEventListener("driveday:panel", select);
-    return () => window.removeEventListener("driveday:panel", select);
+    const select = (event: Event) => {
+      const detail = (event as CustomEvent<string[] | string | null>).detail;
+      const next = [...new Set((Array.isArray(detail) ? detail : detail ? [detail] : []).map(topId))].filter(id => PANELS.some(panel => panel.id === id));
+      setOpen(next); lsSet("panels", next); p.schedule(true);
+    };
+    window.addEventListener("driveday:panel", select); window.addEventListener("driveday:panels", select);
+    return () => { window.removeEventListener("driveday:panel", select); window.removeEventListener("driveday:panels", select); };
   }, [p]);
+  /* How many panels fit: side by side each needs about 300px; stacked, a narrow dock gets fewer. */
+  const dockRef = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(1000);
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth || 1000));
+    ro.observe(el); setWidth(el.clientWidth || 1000);
+    return () => ro.disconnect();
+  }, []);
+  const maxOpen = axis === "horizontal" ? Math.max(1, Math.floor(width / 300)) : width < 480 ? 3 : 6;
+  useEffect(() => {
+    setOpen(current => {
+      if (current.length <= maxOpen) return current;
+      const next = current.slice(current.length - maxOpen); lsSet("panels", next); return next;
+    });
+  }, [maxOpen]);
   const toggle = (id: string) => {
-    const next = open === id ? null : id;
-    setOpen(next);
-    lsSet("panel", next);
-    p.schedule(true);
+    setOpen(current => {
+      let next = toggleOpenPanel(current, id);
+      if (next.length > maxOpen) next = next.slice(next.length - maxOpen); // the oldest panel makes room
+      lsSet("panels", next); lsSet("panel", next[0] ?? null); return next;
+    }); p.schedule(true);
   };
   const label = (d: PanelDef) => {
-    if (d.id === "alerts" && p.analysis.alerts.length) return `${d.chip} (${p.analysis.alerts.length})`;
-    if (d.id === "notes" && p.user.marks.length) return `${d.chip} (${p.user.marks.length})`;
+    if (d.id === "notes") { const n = p.analysis.alerts.length + p.user.marks.length; return n ? `${d.chip} (${n})` : d.chip; }
     return d.chip;
   };
   const chip = (d: PanelDef) => (
-    <button key={d.id} className="chip" type="button" aria-pressed={open === d.id} onClick={() => toggle(d.id)}>{label(d)}</button>
+    <Button variant="tab" size="ctl" key={d.id} type="button" aria-pressed={open.includes(d.id)} onClick={() => toggle(d.id)}>{label(d)}</Button>
   );
-  const cur = PANELS.find((d) => d.id === open);
+  const selected = open.map(id => PANELS.find(d => d.id === id)!).filter(Boolean);
+
+  /* search every panel, including the ones inside groups */
+  const [query, setQuery] = useState("");
+  const matches = (() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return PANELS.filter((d) => (d.chip + " " + d.title + " " + d.id + " " + (KEYWORDS.get(d.id) ?? "")).toLowerCase().includes(q)).slice(0, 8);
+  })();
+  const openMatch = (id: string) => {
+    const target = id;
+    setQuery("");
+    setOpen(current => {
+      if (current.includes(target)) return current;
+      let next = [...current, target];
+      if (next.length > maxOpen) next = next.slice(next.length - maxOpen);
+      lsSet("panels", next); lsSet("panel", next[0] ?? null); return next;
+    }); p.schedule(true);
+  };
   return (
-    <aside className="dock" aria-label="Panels">
+    <aside className="dock" aria-label="Panels" ref={dockRef}>
       <div className="chips" id="chips">
-        {MAIN.map((id) => chip(PANELS.find((d) => d.id === id)!))}
+        {[...new Set([...MAIN, ...open.filter(id => PANELS.some(panel => panel.id === id))])].map((id) => chip(PANELS.find((d) => d.id === id)!))}
+        <Button variant="tab" size="ctl" type="button" aria-label="Arrange analysis panels side by side" aria-pressed={axis === "horizontal"} onClick={() => changeAxis(axis === "horizontal" ? "vertical" : "horizontal")}><ArrowLeftRight aria-hidden="true" /></Button>
+        <span className="panel-search">
+          <input type="search" value={query} placeholder="Find panel…" aria-label="Search panels" onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) openMatch(matches[0].id); if (e.key === "Escape") setQuery(""); }} />
+          {matches.length ? <ul role="listbox" aria-label="Matching panels">
+            {matches.map((d) => <li key={d.id}><button type="button" role="option" aria-selected="false" onClick={() => openMatch(d.id)}>{d.chip}</button></li>)}
+          </ul> : query.trim() ? <ul><li className="none">No panel matches</li></ul> : null}
+        </span>
         <Menu label={p.analysis.alerts.length ? "More •" : "More"} chip wide>
-          {PANELS.filter((d) => !MAIN.includes(d.id)).map(chip)}
+          {PANELS.filter((d) => !MAIN.includes(d.id) && !open.includes(d.id)).map(chip)}
         </Menu>
       </div>
-      <div className="panels" id="panels">
-        {cur ? (
-          <section className="pn panel" id={"pn-" + cur.id} key={cur.id}>
-            <div className="pnh">
-              <h3>{cur.title}</h3>
-              <button className="x" type="button" aria-label={"Close " + cur.title} onClick={() => toggle(cur.id)}>×</button>
-            </div>
-            <div className="pnb">{cur.body}</div>
-          </section>
-        ) : (
+      <div className={"panels" + (selected.length > 1 ? " multi-panels" : "")} id="panels" data-axis={axis}>
+        {selected.length ? selected.map(cur => (
+          <AnalysisWindow key={cur.id} id={cur.id} title={cur.title} layoutKey={axis + open.join(",")} onClose={() => toggle(cur.id)} onMove={(source, side) => { if (side) changeAxis("horizontal"); setOpen(current => {
+            const next = [...current]; const from = next.indexOf(source), to = next.indexOf(cur.id);
+            if (from < 0 || to < 0) return current;
+            next.splice(from, 1); const target = next.indexOf(cur.id); next.splice(target + (side === "right" ? 1 : 0), 0, source); lsSet("panels", next); return next;
+          }); }}>{cur.body}</AnalysisWindow>
+        )) : (
           <div className="empty">No panels open. Pick one above.</div>
         )}
       </div>

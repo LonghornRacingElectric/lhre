@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .cosim import BSPD_POWER_W, BSPD_TRIP_MS, STEP_MS
+from .cosim import BSPD_POWER_W, BSPD_TRIP_MS, STEP_MS, bspd_stretch_ms
 from .firmware import HVC_ENERGIZED, STATE_DRIVE, VCU_FAULTS, VCU_STATES
 from .fwmodel import (CONTACTOR_STATUS_PERIOD_MS, HARD_BRAKE_PSI, SURE_PEDAL, SURE_PSI,
                       THRESHOLDS, ema, hysteresis, rtd_switch)
@@ -162,10 +162,13 @@ def _violations(rows: list[dict[str, float | int]]) -> dict[str, list[tuple[int,
     rtd_brake = _T['BseParams::brake_light_psi'] - SURE_PSI
     hard_psi = HARD_BRAKE_PSI + SURE_PSI
     power = [float(r['dcBusVoltage']) * float(r['dcBusCurrent']) for r in rows]
+    # The BSPD's comparators read the brake sensors themselves, so the
+    # drive's pressure says when the car brakes hard, not the VCU's view.
+    bspd = bspd_stretch_ms(rows, [float(r['brake_psi']) > hard_psi for r in rows])
     # 500 ms is 166 whole rows (498 ms) and 2 ms of the row before them.
     full_rows = POWER_AVERAGE_MS // STEP_MS
     part = (POWER_AVERAGE_MS - full_rows * STEP_MS) / STEP_MS
-    over_ms = bspd_ms = 0
+    over_ms = 0
     for k, r in enumerate(rows):
         t, state, faults = times[k], int(r['fw_state']), int(r['fw_faults'])
         torque, enable = float(r['fw_torque_request_nm']), bool(r['fw_inverter_enable'])
@@ -226,11 +229,7 @@ def _violations(rows: list[dict[str, float | int]]) -> dict[str, list[tuple[int,
             if mean > POWER_LIMIT_W:
                 found['power_within_80kw'].append(
                     (t, f'{mean / 1e3:.1f} kW on the {POWER_AVERAGE_MS} ms average at {t} ms'))
-        # The BSPD's comparators read the brake sensors themselves, so the
-        # drive's pressure says when the car brakes hard, not the VCU's view.
-        hard = float(r['brake_psi']) > hard_psi and power[k] > BSPD_POWER_W
-        bspd_ms = bspd_ms + STEP_MS if hard else 0
-        if bspd_ms >= BSPD_TRIP_MS:
+        if bspd[k] >= BSPD_TRIP_MS:
             found['bspd_not_tripped'].append(
-                (t, f'hard braking with {power[k] / 1e3:.1f} kW for {bspd_ms} ms at {t} ms'))
+                (t, f'hard braking with {power[k] / 1e3:.1f} kW for {bspd[k]} ms at {t} ms'))
     return found

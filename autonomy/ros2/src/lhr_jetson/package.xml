@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>lhr_jetson</name>
+  <version>0.0.0</version>
+  <description>Tools for the Jetson car computer: jetperf pins its clocks only while a run or a mission needs them.</description>
+  <maintainer email="gray@todo.todo">gray</maintainer>
+  <license>MIT</license>
+
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -1,0 +1,13 @@
+# GPU clock floor only, for as long as this instance is active:
+#   sudo systemctl start jetperf-gpu@mission    pin
+#   sudo systemctl stop jetperf-gpu@mission     release
+# Install: see lhr_jetson/README.md. Not enabled at boot on purpose.
+[Unit]
+Description=Pin the Jetson GPU clock floor for %i
+After=nvpmodel.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/jetperf hold %i --gpu-only
+ExecStop=/usr/local/bin/jetperf release %i

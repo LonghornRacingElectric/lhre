@@ -1,0 +1,12 @@
+campaign,run,mission,verdict,ticks,outputs,mismatched,skipped,detail
+gate,acceleration_r1,acceleration,match,328,1972,0,0,"PASS: 1972 outputs compared from 2465 messages and 328 timer ticks in 1 bag(s), 0 differ"
+gate,acceleration_r2,acceleration,match,326,1956,0,0,"PASS: 1956 outputs compared from 2445 messages and 326 timer ticks in 1 bag(s), 0 differ"
+gate,acceleration_r3,acceleration,match,326,1957,0,0,"PASS: 1957 outputs compared from 2446 messages and 326 timer ticks in 1 bag(s), 0 differ"
+gate,autocross_s1_r1,autocross,match,496,2977,0,0,"PASS: 2977 outputs compared from 3722 messages and 496 timer ticks in 1 bag(s), 0 differ"
+gate,autocross_s2_r1,autocross,match,498,2992,0,0,"PASS: 2992 outputs compared from 3741 messages and 498 timer ticks in 1 bag(s), 0 differ"
+gate,autocross_s3_r1,autocross,match,496,2979,0,0,"PASS: 2979 outputs compared from 3725 messages and 496 timer ticks in 1 bag(s), 0 differ"
+gate,autocross_s4_r1,autocross,match,492,2952,0,0,"PASS: 2952 outputs compared from 3690 messages and 492 timer ticks in 1 bag(s), 0 differ"
+gate,autocross_s5_r1,autocross,match,505,3031,0,0,"PASS: 3031 outputs compared from 3789 messages and 505 timer ticks in 1 bag(s), 0 differ"
+gate,skidpad_r1,skidpad,match,687,4125,0,0,"PASS: 4125 outputs compared from 6732 messages and 687 timer ticks in 1 bag(s), 0 differ"
+gate,skidpad_r2,skidpad,match,686,4120,0,0,"PASS: 4120 outputs compared from 6723 messages and 686 timer ticks in 1 bag(s), 0 differ"
+gate,skidpad_r3,skidpad,match,685,4114,0,0,"PASS: 4114 outputs compared from 6712 messages and 685 timer ticks in 1 bag(s), 0 differ"

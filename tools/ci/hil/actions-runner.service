@@ -1,0 +1,23 @@
+# The runner, as a systemd user service of the gha-runner user, so it lands in
+# ci.slice with the rest of its manager. setup.sh installs it in
+# ~/.config/systemd/user/ and enables it once the runner is registered.
+[Unit]
+Description=GitHub Actions runner for lhre (labels self-hosted, hil)
+Documentation=https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/README.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+WorkingDirectory=%h/actions-runner
+# runsvc.sh is the runner's own service wrapper: it restarts the listener
+# after a self-update.
+ExecStart=%h/actions-runner/bin/runsvc.sh
+Environment=DOCKER_HOST=unix://%t/docker.sock
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target

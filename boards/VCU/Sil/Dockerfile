@@ -25,9 +25,13 @@ RUN set -eu; \
     echo "${sha}  /usr/local/bin/bazel" | sha256sum -c -; \
     chmod +x /usr/local/bin/bazel
 
-COPY requirements.txt /tmp/requirements.txt
+# requirements_lock.txt pins every package with its hashes (README.md,
+# "Python dependencies"). pip refuses a package whose hash does not match, and
+# installs wheels only: the image has no compiler.
+COPY requirements_lock.txt /tmp/requirements_lock.txt
 RUN python3 -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements.txt
+ && /opt/venv/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: \
+      -r /tmp/requirements_lock.txt
 
 # Run as the host user so files written to mounted directories belong to
 # them. The image's own user may already hold that UID, and the host's GID

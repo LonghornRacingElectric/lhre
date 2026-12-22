@@ -1,0 +1,2 @@
+variant,steps,jump_steps,wall_ms,cvode_steps,model_evals,jacobians,err_fails,nl_fails,reinits,evals_jump,evals_held,wall_ms_jump,wall_ms_held
+zoh,1499,1499,189.0,88.15,205.7,1.666,11805,31,38,205.7,nan,189.0,nan

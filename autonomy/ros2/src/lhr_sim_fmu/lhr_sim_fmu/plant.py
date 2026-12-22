@@ -6,12 +6,35 @@ import math
 from pathlib import Path
 import shutil
 import subprocess
+from typing import NamedTuple
 
 from lhr_sim_bobsim.plant import dependency_paths
+from lhr_sim_fmu.brakes import brake_parameters, equivalent_mass_kg, FmuBrakes
+from lhr_sim_fmu.sensors import imu_mount_m
 
 INPUTS = ('steeringAngleCommand', 'acceleratorPedalCommand', 'brakePedalCommand')
 OUTPUTS = ('rearX', 'rearY', 'rearYaw', 'rearU', 'rearV', 'rearYawRate')
 REFERENCE = ('rearReferenceX', 'rearReferenceY', 'rearReferenceZ')
+IMU_MOUNT = ('imuForwardOfRear', 'imuHeightAboveRear')
+ACCELERATION = ('imuAccelerationX', 'imuAccelerationY', 'imuAccelerationZ')
+ANGULAR_RATE = ('imuAngularRateX', 'imuAngularRateY', 'imuAngularRateZ')
+WHEEL_SPEED = ('wheelSpeedFL', 'wheelSpeedFR', 'wheelSpeedRL', 'wheelSpeedRR')
+# What the viewer draws the body and wheels from (#454), with units. None is
+# needed to drive, so an artifact may lack some: roll and the steer angles
+# come from BobLib's VehicleFMI, the rest from the wrapper since the #454
+# rebuild. lhr_sim_fmu.joints stands in for any that are missing.
+VISUAL = {
+    'roll': 'rad', 'pitch': 'rad', 'heave': 'm',
+    'leftSteerAngle': 'rad', 'rightSteerAngle': 'rad',
+    **{f'wheelSpinAngle{corner}': 'rad' for corner in ('FL', 'FR', 'RL', 'RR')},
+    **{f'springLength{corner}': 'm' for corner in ('FL', 'FR', 'RL', 'RR')},
+}
+
+
+class SensorState(NamedTuple):
+    acceleration: tuple[float, float, float]
+    angular_rate: tuple[float, float, float]
+    wheel_speed: tuple[float, float, float, float]
 
 
 def load_provenance(path, vehicle_file, bobsim_root):
@@ -46,32 +69,63 @@ def load_provenance(path, vehicle_file, bobsim_root):
 
 
 def interface_references(description):
-    """Require the exported driver/rear-axle contract, including SI units."""
-    expected_units = dict(zip(
-        (*INPUTS, *OUTPUTS, *REFERENCE),
-        ('rad', '1', '1', 'm', 'm', 'rad', 'm/s', 'm/s', 'rad/s', 'm', 'm', 'm')))
+    """Require the FMI driver, odometry and sensor interfaces in SI units."""
+    inputs = dict(zip(INPUTS, ('rad', '1', '1')))
+    parameters = dict.fromkeys(IMU_MOUNT, 'm')
+    outputs = {
+        **dict(zip(OUTPUTS, ('m', 'm', 'rad', 'm/s', 'm/s', 'rad/s'))),
+        **dict.fromkeys(REFERENCE, 'm'),
+        **dict.fromkeys(ACCELERATION, 'm/s2'),
+        **dict.fromkeys((*ANGULAR_RATE, *WHEEL_SPEED), 'rad/s'),
+    }
     if description.fmiVersion != '2.0' or description.coSimulation is None:
         raise ValueError('The plant needs an FMI 2.0 co-simulation FMU')
     variables = {v.name: v for v in description.modelVariables}
-    for name in (*INPUTS, *OUTPUTS, *REFERENCE):
+    references = {}
+    for causality, signals in (('input', inputs), ('parameter', parameters), ('output', outputs)):
+        for name, unit in signals.items():
+            variable = variables.get(name)
+            if (variable is None or variable.type != 'Real' or variable.causality != causality
+                    or variable.unit != unit):
+                raise ValueError(f'FMU interface mismatch for {name}. '
+                                 'Run make -C simulation fmu to rebuild the FMU.')
+            references[name] = variable.valueReference
+    return references
+
+
+def visual_references(description):
+    """Return the viewer outputs this artifact has; one with the wrong unit is an error."""
+    variables = {v.name: v for v in description.modelVariables}
+    references = {}
+    for name, unit in VISUAL.items():
         variable = variables.get(name)
-        causality = 'input' if name in INPUTS else 'output'
-        if (variable is None or variable.type != 'Real' or variable.causality != causality
-                or variable.unit != expected_units[name]):
-            raise ValueError(f'FMU interface mismatch for {name}')
-    return {name: variables[name].valueReference for name in (*INPUTS, *OUTPUTS, *REFERENCE)}
+        if variable is None:
+            continue
+        if variable.type != 'Real' or variable.causality != 'output' or variable.unit != unit:
+            raise ValueError(f'FMU interface mismatch for {name}. '
+                             'Run make -C simulation fmu to rebuild the FMU.')
+        references[name] = variable.valueReference
+    return references
 
 
 class FmiSession:
     """Own an FMI 2.0 instance and fail rather than advance after a rejected step."""
 
-    def __init__(self, path):
+    # Defaults, so a session without viewer outputs reads as it did before #454.
+    visual_names, visual_outputs, visual = (), (), {}
+
+    def __init__(self, path, *, imu_mount=(0., 0.)):
         from fmpy import extract, read_model_description
         from fmpy.fmi2 import FMU2Slave
         description = read_model_description(str(path))
         references = interface_references(description)
+        self.brake_torque_limit, self.front_brake_bias = brake_parameters(description)
         self.inputs = [references[name] for name in INPUTS]
         self.outputs = [references[name] for name in OUTPUTS]
+        self.sensor_outputs = [
+            references[name] for name in (*ACCELERATION, *ANGULAR_RATE, *WHEEL_SPEED)]
+        visual = visual_references(description)
+        self.visual_names, self.visual_outputs = tuple(visual), tuple(visual.values())
         self.directory, self.slave, self.initialized = None, None, False
         self.time, self.instantiated = 0., False
         try:
@@ -82,6 +136,7 @@ class FmiSession:
             self.slave.instantiate()
             self.instantiated = True
             self.slave.setupExperiment(startTime=0., tolerance=1e-6)
+            self.slave.setReal([references[name] for name in IMU_MOUNT], imu_mount)
             self.slave.enterInitializationMode()
             self.slave.setReal(self.inputs, [0., 0., 0.])
             self.slave.exitInitializationMode()
@@ -96,11 +151,15 @@ class FmiSession:
             raise
 
     def state(self):
-        """Read actual exported pose and body twist, never an integrated approximation."""
-        state = tuple(self.slave.getReal(self.outputs))
-        if not all(map(math.isfinite, state)):
+        """Read odometry and sensors at the same model time."""
+        readings = self.slave.getReal(
+            [*self.outputs, *self.sensor_outputs, *self.visual_outputs])
+        if not all(map(math.isfinite, readings)):
             raise RuntimeError('FMU returned nonfinite vehicle state')
-        return state
+        self.sensors = SensorState(tuple(readings[6:9]), tuple(readings[9:12]),
+                                   tuple(readings[12:16]))
+        self.visual = dict(zip(self.visual_names, readings[16:]))
+        return tuple(readings[:6])
 
     def step(self, dt, controls):
         """Commit time only after the FMU accepts the step and returns finite outputs."""
@@ -165,16 +224,43 @@ class FmuPlant:
         self.rack_travel = data['front']['steering']['rack_travel_per_rev_m']
         self.geometry, self.pose, self.gain = geometry, pose, pedal_gain
         self.steering, self.time = 0., 0.
-        self.session = FmiSession(path)
+        # The wrapper measures the mount from the rear wheel center, and
+        # base_link is the rear axle on the ground.
+        forward, up = imu_mount_m(geometry)
+        self.session = FmiSession(path, imu_mount=(forward, up - geometry.wheel_radius_m))
         rear = data['rear']['suspension']['wheel_center_m']
         expected = (rear[0], 0., rear[2])
         if not all(math.isclose(a, b, abs_tol=1e-8)
                    for a, b in zip(self.session.reference, expected)):
             self.session.close()
             raise ValueError('FMU rear-axle reference differs from the canonical vehicle')
+        try:
+            if not math.isclose(self.session.front_brake_bias, data['brake']['front_bias'],
+                                abs_tol=1e-9):
+                raise ValueError('FMU front brake bias differs from the canonical vehicle')
+            mass = equivalent_mass_kg(data, geometry.wheel_radius_m)
+            per_mps2 = mass*geometry.wheel_radius_m/self.session.brake_torque_limit
+            self.brakes = FmuBrakes(geometry.brakes, per_mps2)
+        except Exception:
+            self.session.close()
+            raise
+        self.provenance = {**self.provenance, 'brakes': {
+            **vars(geometry.brakes), 'equivalent_mass_kg': mass,
+            'brake_torque_limit_nm': self.session.brake_torque_limit,
+            'front_bias': self.session.front_brake_bias,
+            'ebs_sizing_margin': self.brakes.EBS_SIZING_MARGIN,
+            'service_pedal': self.brakes.service_pedal, 'ebs_pedal': self.brakes.ebs_pedal}}
         self.native = self.session.initial
         self.origin = self.native[:3]
         self.controls = (0., 0., 0.)
+
+    def engage_ebs(self):
+        """Fire the spring brake now; the controller loses the pedals until a reset."""
+        self.brakes.engage(self.session.time)
+
+    def release_ebs(self):
+        """Re-arm the spring brake after a reset."""
+        self.brakes.release()
 
     def step(self, dt, target_speed, target_steer):
         """Step with pedals, preserving the model's own rest and brake dynamics."""
@@ -188,7 +274,7 @@ class FmuPlant:
         rack = self.kinematics.rack_from_steering(self.steering)
         handwheel = 2*math.pi*rack/self.rack_travel
         error = self.gain*(target_speed-self.native[3])
-        self.controls = (handwheel, max(0., min(1., error)), max(0., min(1., -error)))
+        self.controls = (handwheel, *self.brakes.pedals(self.session.time, error))
         self.native = self.session.step(dt, self.controls)
         self.time = self.session.time
         return self.rear_state()
@@ -201,6 +287,20 @@ class FmuPlant:
         angle = initial_yaw-heading
         c, s = math.cos(angle), math.sin(angle)
         return px+c*(x-ox)-s*(y-oy), py+s*(x-ox)+c*(y-oy), yaw+angle, u, v, rate
+
+    @property
+    def sensors(self):
+        return self.session.sensors
+
+    @property
+    def visual(self):
+        """Return the viewer outputs at the last accepted step, by FMU name."""
+        return self.session.visual
+
+    @property
+    def missing_visual(self):
+        """List the viewer outputs this artifact lacks, in VISUAL's order."""
+        return [name for name in VISUAL if name not in self.session.visual_names]
 
     def close(self):
         """Release the native FMU instance."""

@@ -16,6 +16,6 @@ COPY app ./app
 # Data dirs (overridden by volume mounts in compose).
 RUN mkdir -p /data/staging /data/state
 
-EXPOSE 8090
+EXPOSE 8095
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["sh", "-c", "uvicorn app.main:app --host ${LOGSYNC_HOST:-0.0.0.0} --port ${LOGSYNC_PORT:-8090}"]
+CMD ["sh", "-c", "uvicorn app.main:app --host ${LOGSYNC_HOST:-0.0.0.0} --port ${LOGSYNC_PORT:-8095}"]

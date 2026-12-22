@@ -61,6 +61,13 @@ class Sil : public ::testing::Test {
     return out;
   }
 
+  vcu_sil_snapshot Snapshot() {
+    vcu_sil_snapshot snap{};
+    snap.struct_size = sizeof(snap);
+    EXPECT_EQ(vcu_sil_read_snapshot(handle_, &snap), VCU_SIL_OK);
+    return snap;
+  }
+
   std::string ReadConsole(uint32_t chunk) {
     std::string text;
     std::vector<char> buffer(chunk);
@@ -107,7 +114,7 @@ TEST(SilAbi, LayoutTableCoversEveryStructExactly) {
   EXPECT_EQ(sizes.size(), 5u);
   EXPECT_EQ(fields["config"].size(), 2u);
   EXPECT_EQ(fields["inputs"].size(), 16u);
-  EXPECT_EQ(fields["outputs"].size(), 39u);
+  EXPECT_EQ(fields["outputs"].size(), 9u);
   EXPECT_EQ(fields["snapshot"].size(), 112u);  // struct_size + 111
   EXPECT_EQ(fields["frame"].size(), 6u);
   for (auto& [name, list] : fields) {
@@ -171,7 +178,10 @@ TEST(SilAbi, EventModeZeroBootsLikeTheCar) {
     const vcu_sil_inputs in = ParkedCar();
     vcu_sil_outputs out = Outputs();
     ASSERT_EQ(vcu_sil_advance(handle, &in, 3, &out), VCU_SIL_OK);
-    EXPECT_EQ(out.event_mode, reported) << mode;
+    vcu_sil_snapshot snap{};
+    snap.struct_size = sizeof(snap);
+    ASSERT_EQ(vcu_sil_read_snapshot(handle, &snap), VCU_SIL_OK);
+    EXPECT_EQ(snap.event_mode, reported) << mode;
     vcu_sil_destroy(handle);
   }
 }
@@ -254,8 +264,8 @@ TEST_F(Sil, AdvanceRejectsBadCallsAndChangesNothing) {
 TEST_F(Sil, ReachesDriveAndCommandsTorque) {
   vcu_sil_inputs in = ParkedCar();
   vcu_sil_outputs out = Hold(in, 300);
-  EXPECT_EQ(out.state, kRtdWait);
-  EXPECT_STREQ(vcu_sil_state_name(out.state), "RTD_WAIT");
+  EXPECT_EQ(Snapshot().state, kRtdWait);
+  EXPECT_STREQ(vcu_sil_state_name(Snapshot().state), "RTD_WAIT");
   EXPECT_EQ(out.inverter_enable, 0);
   in.rtd_pressed = 1;
   Hold(in, 60);
@@ -266,23 +276,24 @@ TEST_F(Sil, ReachesDriveAndCommandsTorque) {
   in.accelerator_travel = 1.0;
   in.motor_speed_rad_s = 300.0;
   out = Hold(in, 240);
-  EXPECT_EQ(out.state, kDrive);
-  EXPECT_EQ(out.faults & ((1u << 20) | (1u << 10) | (1u << 9)), 0u);
+  const vcu_sil_snapshot snap = Snapshot();
+  EXPECT_EQ(snap.state, kDrive);
+  EXPECT_EQ(snap.faults & ((1u << 20) | (1u << 10) | (1u << 9)), 0u);
   EXPECT_EQ(out.torque_frames, 1u);
   EXPECT_EQ(out.inverter_enable, 1);
   EXPECT_EQ(out.direction, 1);
   EXPECT_GT(out.torque_request_nm, 150.0);
-  // The frame carries the command rounded half away from zero to 0.1 N.m,
-  // exactly as the generated setter encodes it.
-  const float scaled = static_cast<float>(out.torque_command_nm) / 0.1f;
+  // The frame carries the snapshot's command rounded half away from zero to
+  // 0.1 N.m, exactly as the generated setter encodes it.
+  const float scaled = static_cast<float>(snap.torque_command_nm) / 0.1f;
   const int16_t raw =
       static_cast<int16_t>(scaled >= 0.0f ? scaled + 0.5f : scaled - 0.5f);
   EXPECT_EQ(out.torque_request_nm, static_cast<float>(raw) * 0.1f);
   EXPECT_DOUBLE_EQ(out.torque_limit_nm, 230.0);
   EXPECT_EQ(out.now_ms, 660u);
-  EXPECT_EQ(out.control_ms, 657u);
-  EXPECT_EQ(out.motor_rpm, 2865.0);
-  EXPECT_EQ(out.event_mode, 4);
+  EXPECT_EQ(snap.now_ms, 657u);  // the tick runs on an advance's first pass
+  EXPECT_EQ(snap.motor_rpm, 2865.0);
+  EXPECT_EQ(snap.event_mode, 4);
   EXPECT_EQ(out.saturated, 0u);
 
   in.wheel_speed_rad_s[1] = 400.0;
@@ -310,23 +321,25 @@ TEST_F(Sil, ConsoleReadsInChunksUntilEmpty) {
 }
 
 // Each driver input reaches its own sensor, and each internal comes back in
-// its own output field: front and rear differ on purpose.
+// its own snapshot field: front and rear differ on purpose.
 TEST_F(Sil, DriverInputsComeBackFieldByField) {
   vcu_sil_inputs in = ParkedCar();
   in.brake_front_psi = 100.0;
   in.brake_rear_psi = 200.0;
   in.accelerator_travel = 0.5;
   in.steering_angle_deg = 45.0;
-  const vcu_sil_outputs out = Hold(in, 60);
-  EXPECT_NEAR(out.bse1_psi, 100.0, 1.0);
-  EXPECT_NEAR(out.bse2_psi, 200.0, 1.0);
-  EXPECT_NEAR(out.bse3_psi, 200.0, 0.05);
-  EXPECT_NEAR(out.apps1_travel, 0.5, 1e-3);
-  EXPECT_NEAR(out.apps2_travel, 0.5, 1e-3);
-  EXPECT_NEAR(out.steering_angle_deg, 45.0, 0.15);
-  EXPECT_EQ(out.hard_braking, 0);
+  Hold(in, 60);
+  const vcu_sil_snapshot snap = Snapshot();
+  EXPECT_NEAR(snap.pedals_bse1_psi, 100.0, 1.0);
+  EXPECT_NEAR(snap.pedals_bse2_psi, 200.0, 1.0);
+  EXPECT_NEAR(snap.bse3_psi, 200.0, 0.05);
+  EXPECT_NEAR(snap.pedals_apps1_travel, 0.5, 1e-3);
+  EXPECT_NEAR(snap.pedals_apps2_travel, 0.5, 1e-3);
+  EXPECT_NEAR(snap.steering_angle_deg, 45.0, 0.15);
+  EXPECT_EQ(snap.din_hard_braking, 0);
   in.brake_front_psi = in.brake_rear_psi = 1500.0;
-  EXPECT_EQ(Hold(in, 30).hard_braking, 1);
+  Hold(in, 30);
+  EXPECT_EQ(Snapshot().din_hard_braking, 1);
 }
 
 TEST_F(Sil, AcceptsEveryHvcState) {
@@ -338,8 +351,7 @@ TEST_F(Sil, AcceptsEveryHvcState) {
   }
 }
 
-// The full snapshot carries the same values as the short outputs, plus the
-// rest of ControlSnapshot.
+// The snapshot carries everything the control tick published.
 TEST_F(Sil, SnapshotHasEveryPublishedField) {
   vcu_sil_snapshot snap{};
   snap.struct_size = sizeof(snap);
@@ -359,14 +371,14 @@ TEST_F(Sil, SnapshotHasEveryPublishedField) {
   in.dc_bus_current_a = 50.0;
   const vcu_sil_outputs out = Hold(in, 240);
   ASSERT_EQ(vcu_sil_read_snapshot(handle_, &snap), VCU_SIL_OK);
-  EXPECT_EQ(snap.now_ms, out.control_ms);
+  EXPECT_EQ(snap.now_ms, out.now_ms - 3);
   EXPECT_EQ(snap.state, kDrive);
   EXPECT_STREQ(vcu_sil_transition_reason(snap.last_transition_id),
                "ready to drive");
-  EXPECT_EQ(snap.faults, out.faults);
-  EXPECT_EQ(snap.pedals_pedal_travel, out.pedal_travel);
-  EXPECT_EQ(snap.motor_rpm, out.motor_rpm);
-  EXPECT_EQ(snap.torque_command_nm, out.torque_command_nm);
+  EXPECT_GT(snap.pedals_pedal_travel, 0.0);
+  EXPECT_EQ(snap.motor_rpm, 2865.0);
+  // The bus carries the command rounded to the frame's 0.1 N.m.
+  EXPECT_NEAR(snap.torque_command_nm, out.torque_request_nm, 0.05 + 1e-6);
   EXPECT_EQ(snap.inverter_enable, 1);
   EXPECT_EQ(snap.din_rtd_pressed, 1);
   EXPECT_EQ(snap.dout_bms_led, 0);
@@ -385,14 +397,13 @@ TEST_F(Sil, SnapshotHasEveryPublishedField) {
   EXPECT_STREQ(vcu_sil_transition_reason(1000), "?");
 }
 
-// The snapshot and the outputs are filled by separate code, so where they
-// overlap each checks the other. The run is set up so that the torque path's
-// first three stages and the wheel reference and slip all differ, and none
-// is 0: a swap among them, or a field left unfilled, cannot pass. Under the
-// stock params traction control and wheel-slip control are off, so
-// power_limited, traction, the command and wheel_positive_nm are one value;
-// this test checks each of those against its output twin only.
-TEST_F(Sil, SnapshotAgreesWithTheOutputs) {
+// FromSnapshot() copies each field by hand. The run is set up so that the
+// torque path's first three stages and the wheel reference and slip all
+// differ, and none is 0: a swap among them, or a field left unfilled, cannot
+// pass. Under the stock params traction control and wheel-slip control are
+// off, so power_limited, traction, the command and wheel_positive_nm are one
+// value.
+TEST_F(Sil, SnapshotTorqueAndWheelFieldsAreDistinct) {
   vcu_sil_inputs in = ParkedCar();
   // The OCV estimate updates only after 1 s under 5 A, and seeds at the
   // first rested sample: 3.0 V is halfway into the 2.8-3.2 V low-cell derate.
@@ -411,21 +422,10 @@ TEST_F(Sil, SnapshotAgreesWithTheOutputs) {
   // residue that is 0 on one CPU and not on another.
   in.wheel_speed_rad_s[0] = in.wheel_speed_rad_s[1] = 60.0;
   in.wheel_speed_rad_s[2] = in.wheel_speed_rad_s[3] = 63.0;
-  const vcu_sil_outputs out = Hold(in, 240);
-  vcu_sil_snapshot snap{};
-  snap.struct_size = sizeof(snap);
-  ASSERT_EQ(vcu_sil_read_snapshot(handle_, &snap), VCU_SIL_OK);
+  Hold(in, 240);
+  const vcu_sil_snapshot snap = Snapshot();
   ASSERT_EQ(snap.state, kDrive);
   EXPECT_NEAR(snap.battery_ocv_min_cell_v, 3.0, 1e-3);
-  // Twins first: a wrong copy in vcu_sil.cpp shows up here by name.
-  EXPECT_EQ(snap.torque_lookup, out.torque_lookup_nm);
-  EXPECT_EQ(snap.torque_derated, out.torque_derated_nm);
-  EXPECT_EQ(snap.torque_power_limited, out.torque_power_limited_nm);
-  EXPECT_EQ(snap.torque_traction, out.torque_traction_nm);
-  EXPECT_EQ(snap.torque_command_nm, out.torque_command_nm);
-  EXPECT_EQ(snap.wheel_reference_m_s, out.wheel_reference_m_s);
-  EXPECT_EQ(snap.wheel_drive_slip, out.wheel_drive_slip);
-  EXPECT_EQ(snap.wheel_valid, out.wheel_control_valid);
   const std::vector<std::pair<const char*, double>> values = {
       {"torque_lookup", snap.torque_lookup},
       {"torque_derated", snap.torque_derated},
@@ -439,9 +439,8 @@ TEST_F(Sil, SnapshotAgreesWithTheOutputs) {
     for (size_t j = i + 1; j < values.size(); ++j) {
       EXPECT_NE(values[i].second, values[j].second)
           << values[i].first << " and " << values[j].first << " coincide: "
-          << "either vcu_sil.cpp copies the wrong field (see the twin checks "
-          << "above) or the controls changed and the inputs need to separate "
-          << "them again";
+          << "either vcu_sil.cpp copies the wrong field or the controls "
+          << "changed and the inputs need to separate them again";
     }
   }
   EXPECT_NE(snap.torque_traction, 0.0);
@@ -452,6 +451,32 @@ TEST_F(Sil, SnapshotAgreesWithTheOutputs) {
   EXPECT_GT(snap.torque_derated, 0.0);
   EXPECT_LT(snap.torque_derated, snap.torque_lookup);
   EXPECT_LT(snap.torque_power_limited, snap.torque_lookup);
+}
+
+// FromSnapshot() writes every field the layout table lists: a field it
+// misses keeps the caller's bytes. All-0xFF bytes are no value it writes:
+// for a double that NaN has every payload bit set (a float NaN widens with
+// zeros), for an int32 it is -1 (last_transition_id leaves -1 at the first
+// transition) and for a uint32 it is 0xFFFFFFFF.
+TEST_F(Sil, ReadSnapshotWritesEveryField) {
+  Hold(ParkedCar(), 300);  // in RTD_WAIT: past the boot transition
+  vcu_sil_snapshot snap;
+  std::memset(&snap, 0xFF, sizeof(snap));
+  snap.struct_size = sizeof(snap);
+  ASSERT_EQ(vcu_sil_read_snapshot(handle_, &snap), VCU_SIL_OK);
+  const auto* bytes = reinterpret_cast<const unsigned char*>(&snap);
+  vcu_sil_field f{};
+  uint32_t checked = 0;
+  for (uint32_t i = 0; vcu_sil_layout(i, &f) == VCU_SIL_OK; ++i) {
+    if (std::strcmp(f.structure, "snapshot") != 0 || f.field[0] == '\0') {
+      continue;
+    }
+    ++checked;
+    EXPECT_FALSE(std::all_of(bytes + f.offset, bytes + f.offset + f.size,
+                             [](unsigned char b) { return b == 0xFF; }))
+        << f.field << " is not written by FromSnapshot()";
+  }
+  EXPECT_EQ(checked, 112u);
 }
 
 // Every frame on both buses comes out, in order, at its spec rate.

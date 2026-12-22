@@ -26,6 +26,9 @@
 #   disk               docker disk usage + free space on the docker data dir
 #   up                 start the core stack detached (reuses images, no rebuild)
 #   build [comp...]    rebuild + start (core, or named components)
+#   schema-serve       serve the running ingest/bridge schema (foreground; --config /absolute/releases.json)
+#   schema-sync        discover verified release metadata (--config /absolute/releases.json)
+#   schema-prepare     apply additive storage for a pinned release before deployment
 #   logs [comp...]     follow logs (Ctrl-C detaches; containers keep running)
 #   attach             alias for `logs` on the core stack
 #   restart [comp...]  restart component(s) (default: core)
@@ -39,7 +42,7 @@
 #   help               this text
 #
 # Core      : kafka ingest field_enricher
-# Optional  : gps_classifier lap_timer track_mapper kafka_test gg_plot
+# Optional  : gps_classifier lap_timer track_mapper kafka_test gg_plot car_status board_health events_faults
 # Apps      : viewer (pm2)  logsync (docker)
 
 set -uo pipefail
@@ -75,7 +78,7 @@ fi
 #  is a plugin build helper — neither is a runtime service, so both are omitted.)
 STACK_COMPONENTS="
 kafka|kafka|docker||//apps/telemetry:kafka_load,//apps/telemetry/stack/kafka:kafka_bridge_load
-ingest|ingest|docker||//apps/telemetry:mqtt_load,//apps/telemetry:postgres_load,//apps/telemetry:grafana_load,//apps/telemetry/stack/ingest:ingest_load,//apps/telemetry/stack/processors/db_writer:db_writer_load
+ingest|ingest|docker||//apps/telemetry:mqtt_load,//apps/telemetry:postgres_load,//apps/telemetry:grafana_load,//apps/telemetry/stack/ingest:ingest_load,//apps/telemetry/stack/processors/db_writer:db_writer_load,//apps/telemetry/stack/kafka:query_gateway_load
 field_enricher|processors/field_enricher|docker||//apps/telemetry/stack/processors/field_enricher:field_enricher_load
 gps_classifier|processors/gps_classifier|docker||//apps/telemetry/stack/processors/gps_classifier:gps_classifier_load
 lap_timer|processors/lap_timer|docker||//apps/telemetry/stack/processors/lap_timer:lap_timer_load
@@ -83,6 +86,8 @@ track_mapper|processors/track_mapper|docker||//apps/telemetry/stack/processors/t
 kafka_test|processors/kafka_test|docker||//apps/telemetry/stack/processors/kafka_test:kafka_test_load
 gg_plot|processors/gg_plot|docker||//apps/telemetry/stack/processors/gg_plot:gg_plot_load
 car_status|processors/car_status|docker||//apps/telemetry/stack/processors/car_status:car_status_load
+board_health|processors/board_health|docker||//apps/telemetry/stack/processors/board_health:board_health_load
+events_faults|processors/events_faults|docker||//apps/telemetry/stack/processors/events_faults:events_faults_load
 logsync|logsync|docker
 viewer|../analysis/database/viewer_tool|pm2|viewer_tool
 "
@@ -91,7 +96,7 @@ viewer|../analysis/database/viewer_tool|pm2|viewer_tool
 CORE_ORDER="kafka ingest field_enricher"
 # user-facing apps (pulled logs worker + the Next.js viewer)
 APP_ORDER="logsync viewer"
-ALL_ORDER="kafka ingest field_enricher gps_classifier lap_timer track_mapper kafka_test gg_plot car_status logsync viewer"
+ALL_ORDER="kafka ingest field_enricher gps_classifier lap_timer track_mapper kafka_test gg_plot car_status board_health events_faults logsync viewer"
 
 # With no storage override, Docker owns the database/Kafka volumes and logsync
 # uses its local data directory.
@@ -141,15 +146,56 @@ dk() { $SUDO docker "$@"; }
 
 compose_in() {  # compose_in <dir> <args...>
     local dir="$1"; shift
+    local env_file="$REPO_ROOT/.env"
+    # Service env_file does not supply Compose's ${...} interpolation values.
+    # Keep teardown available when the local dotenv has been removed.
+    [[ -f "$env_file" ]] || env_file=/dev/null
     if [[ ! -f "$dir/docker-compose.yml" && ! -f "$dir/docker-compose.yaml" ]]; then
         warn "no docker-compose.(yml|yaml) in $dir — skipping"; return 1
     fi
     if [[ "$(basename "$dir")" == "ingest" ]]; then
         prepare_orion_schema "$REPO_ROOT" "${1:-}" || return 1
-        ( cd "$dir" && $SUDO env "ORION_DB_INIT_SQL=$ORION_DB_INIT_SQL" docker compose "$@" )
+        ( cd "$dir" && $SUDO env "ORION_DB_INIT_SQL=$ORION_DB_INIT_SQL" "ARTEMIS_DB_INIT_SQL=$ARTEMIS_DB_INIT_SQL" docker compose --env-file "$env_file" "$@" )
         return
     fi
-    ( cd "$dir" && $SUDO docker compose "$@" )
+    ( cd "$dir" && $SUDO docker compose --env-file "$env_file" "$@" )
+}
+
+# The gateway, Grafana and the viewer read one repo-root .env. A missing file
+# or a missing key does not stop Compose. Instead, the gateway exits in a
+# restart loop and the viewer fails later with an unclear error. So `up` and
+# `build` make .env complete before they start a container.
+ensure_env() {
+    local env_file="$REPO_ROOT/.env" example="$REPO_ROOT/.env.example" key line
+    [[ -f "$example" ]] || return 0
+    if [[ ! -f "$env_file" ]]; then
+        # Do not give the production box the template's known secrets. It may
+        # take its values from the shell, so warn and continue as before.
+        if [[ -n "${TELEMETRY_STORAGE_ROOT:-}" ]]; then
+            warn "$env_file does not exist. Compose gets only shell values. See .env.example for the keys."
+            return 0
+        fi
+        ( umask 077 && cp "$example" "$env_file" ) || { err "Cannot create $env_file"; return 1; }
+        ok "Created .env from .env.example. Its values are for local use only."
+        return 0
+    fi
+    local missing=()
+    while IFS= read -r line; do
+        [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
+        key="${BASH_REMATCH[1]}"
+        grep -Eq "^[[:space:]]*(export[[:space:]]+)?${key}=" "$env_file" || missing+=("$line")
+    done < "$example"
+    (( ${#missing[@]} )) || return 0
+    # Do not add local placeholder secrets to the production box.
+    if [[ -n "${TELEMETRY_STORAGE_ROOT:-}" ]]; then
+        warn ".env does not set: ${missing[*]%%=*}. Add them with deployment values (see .env.example)."
+        return 0
+    fi
+    {
+        printf '\n# Added by server_devtool.sh from .env.example.\n'
+        printf '%s\n' "${missing[@]}"
+    } >> "$env_file" || { err "Cannot update $env_file"; return 1; }
+    ok "Added missing .env keys from .env.example: ${missing[*]%%=*}"
 }
 
 # registry lookups -----------------------------------------------------------
@@ -168,6 +214,16 @@ comp_pm2name() { comp_field "$1" 4; }
 comp_bazel_targets() { comp_field "$1" 5; }
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+
+ensure_viewer_schema() {
+    command -v bazel >/dev/null 2>&1 || { err "bazel is required to generate the viewer schema"; return 1; }
+    ( cd "$REPO_ROOT" && bazel build --config=local //lib/codegen/telemetry:server_schema ) || return 1
+    ORION_PROTO_PATH="${ORION_PROTO_PATH:-$REPO_ROOT/bazel-bin/lib/codegen/telemetry/can_packets.proto}"
+    [[ -f "$ORION_PROTO_PATH" ]] || { err "Selected viewer protobuf does not exist: $ORION_PROTO_PATH"; return 1; }
+    ARTEMIS_PROTO_PATH="${ARTEMIS_PROTO_PATH:-$REPO_ROOT/bazel-bin/lib/codegen/telemetry/artemis.proto}"
+    [[ -f "$ARTEMIS_PROTO_PATH" ]] || { err "Selected Artemis protobuf does not exist: $ARTEMIS_PROTO_PATH"; return 1; }
+    export ORION_PROTO_PATH ARTEMIS_PROTO_PATH
+}
 
 bazel_load_component() {
     local name="$1" targets target
@@ -338,17 +394,92 @@ free_db_port() {
 }
 
 # ----------------------------------------------------------------------------- lifecycle
+# `next build` deletes .next (all but .next/cache) before it compiles, while
+# pm2 still serves from it. Copy the old build aside and put it back if the
+# build fails, so a failed deploy leaves the running viewer as it was.
+# .next/cache is not copied: it is large, and next build keeps it.
+build_keeping_previous() {  # build_keeping_previous <dir>
+    local dir="$1" next="$1/.next" prev="$1/.next.prev" entry
+    # A leftover backup means an earlier build or restore stopped part way.
+    # It may hold the only good build, so never delete it here.
+    if [[ -e "$prev" ]]; then
+        err "$prev exists from an interrupted viewer build. It may hold the last good build."
+        err "Check it. Move its contents back into .next, or delete it, then run the build again."
+        return 1
+    fi
+    if [[ -d "$next" ]]; then
+        # .next is still whole during the copy. A stop here must remove the
+        # partial backup, or the leftover guard blocks every later build.
+        trap 'rm -rf "$prev"; exit 130' INT
+        trap 'rm -rf "$prev"; exit 143' TERM
+        trap 'rm -rf "$prev"; exit 129' HUP
+        mkdir -p "$prev" || { trap - INT TERM HUP; return 1; }
+        while IFS= read -r -d '' entry; do
+            cp -a "$entry" "$prev/" || { err "Cannot back up the viewer build"; rm -rf "$prev"; trap - INT TERM HUP; return 1; }
+        done < <(find "$next" -mindepth 1 -maxdepth 1 ! -name cache -print0)
+    fi
+    # Ctrl-C or a dropped SSH session stops this script before the failure
+    # branch below. `next build` has then already deleted the live build, so
+    # restore it from the trap too. The traps run while this function waits
+    # for the build, so they can read its local variables. A second signal
+    # during the restore would start it again and delete the files that it
+    # already moved back, so the restore ignores more signals.
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 130' INT
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 143' TERM
+    trap 'trap "" INT TERM HUP; restore_previous_build "$next" "$prev"; exit 129' HUP
+    if ( cd "$dir" && npm run build ); then
+        trap - INT TERM HUP
+        rm -rf "$prev"
+        return 0
+    fi
+    # A signal during the restore would leave files in .next.prev, so
+    # ignore signals until it is done.
+    trap '' INT TERM HUP
+    err "viewer build failed"
+    restore_previous_build "$next" "$prev"
+    trap - INT TERM HUP
+    return 1
+}
+
+restore_previous_build() {  # restore_previous_build <.next> <.next.prev>
+    local next="$1" prev="$2"
+    [[ -d "$prev" ]] || return 0
+    find "$next" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} + 2>/dev/null
+    mkdir -p "$next"
+    find "$prev" -mindepth 1 -maxdepth 1 -exec mv {} "$next/" \; && rmdir "$prev" \
+        && warn "Restored the previous viewer build. The running viewer is unchanged."
+}
+
 up_pm2_component() {  # up_pm2_component <name> <dir> <build>
     local name="$1" dir="$2" build="$3" app
     app="$(comp_pm2name "$name")"; app="${app:-$name}"
+    if [[ "$name" == "viewer" ]]; then ensure_viewer_schema || return 1; fi
     ensure_node || return 1
     if [[ "$build" == "1" ]]; then
         if [[ ! -d "$dir/node_modules" ]]; then
             info "Installing $name dependencies (npm ci) ..."
             ( cd "$dir" && { npm ci || npm install; } ) || { err "$name dependency install failed"; return 1; }
         fi
+        # `next build` deletes the live build before it runs lint and the type
+        # check. A failure there would leave the running viewer with no files.
+        # So run both checks first, while the old build is still in place.
+        if [[ "$name" == "viewer" ]]; then
+            # tsc, not `npm run typecheck`: that script regenerates the Prisma
+            # clients that the running viewer loads. The build uses the same
+            # clients, so check types against them as they are.
+            # tsconfig.deploy-check.json leaves out the live build's
+            # .next/types, which may name routes that this change removed.
+            info "Checking $name (npm run lint, tsc --noEmit) ..."
+            ( cd "$dir" && npm run lint \
+                && npm exec -- tsc --noEmit --incremental false -p tsconfig.deploy-check.json ) \
+                || { err "$name checks failed. The running $name is unchanged."; return 1; }
+        fi
         info "Building $name (npm run build) ..."
-        ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
+        if [[ "$name" == "viewer" ]]; then
+            build_keeping_previous "$dir" || return 1
+        else
+            ( cd "$dir" && npm run build ) || { err "$name build failed"; return 1; }
+        fi
     fi
     info "Starting/reloading $name (pm2: $app) ..."
     ( cd "$dir" && pm2 startOrReload ecosystem.config.js --update-env ) || return 1
@@ -394,6 +525,12 @@ down_component() {
 }
 up_set() {  # up_set <build:1|0> <name...>
     local build="$1"; shift; local n
+    if [[ "$build" == "1" && -n "${TELEMETRY_RELEASE_CONFIG:-}" ]]; then
+        [[ -n "${TELEMETRY_RELEASE_REFERENCE:-}" ]] || { err "Set TELEMETRY_RELEASE_REFERENCE to the pinned deployment bundle"; return 1; }
+        local rollback=()
+        [[ "${TELEMETRY_RELEASE_ROLLBACK:-0}" == "1" ]] && rollback=(--rollback)
+        run_command schema-prepare --config "$TELEMETRY_RELEASE_CONFIG" --reference "$TELEMETRY_RELEASE_REFERENCE" "${rollback[@]}" || return 1
+    fi
     for n in "$@"; do up_component "$n" "$build" || return 1; done
 }
 stop_all() {
@@ -416,6 +553,7 @@ restart_set() {
         info "Restarting $n ..."
         if [[ "$(comp_type "$n")" == "pm2" ]]; then
             local app; app="$(comp_pm2name "$n")"; app="${app:-$n}"
+            if [[ "$n" == "viewer" ]]; then ensure_viewer_schema || return 1; fi
             ensure_node && pm2 reload "$app" --update-env || up_component "$n" 0
         else
             compose_in "$dir" restart 2>/dev/null || up_component "$n" 0
@@ -565,11 +703,28 @@ run_command() {
     case "$cmd" in
         status|ps)   status ;;
         disk|df)     require_docker; disk_summary ;;
-        up|start)    require_docker; up_set 0 $CORE_ORDER; echo; ok "Core stack up (detached). Logs: $0 logs" ;;
+        # A failed component must fail the command. Do not report success.
+        up|start)
+            require_docker; ensure_env || return 1
+            up_set 0 $CORE_ORDER || { err "Core stack did not start. See the errors above."; return 1; }
+            echo; ok "Core stack up (detached). Logs: $0 logs" ;;
         build|rebuild)
-            require_docker
-            if [[ $# -gt 0 ]]; then up_set 1 "$@"; else up_set 1 $CORE_ORDER; fi
+            require_docker; ensure_env || return 1
+            if [[ $# -gt 0 ]]; then up_set 1 "$@"; else up_set 1 $CORE_ORDER; fi \
+                || { err "Build or start failed. See the errors above."; return 1; }
             echo; ok "Built + started (detached). Logs: $0 logs" ;;
+        schema-serve)
+            require_docker
+            if [[ -n "$SUDO" ]]; then set -- --docker-sudo "$@"; fi
+            ( cd "$REPO_ROOT" && bazel run --config=local //apps/telemetry/schema_registry:deployed_registry_binary -- "$@" ) ;;
+        schema-sync)
+            ( cd "$REPO_ROOT" && bazel run --config=local //apps/telemetry/schema_registry:catalog_binary -- sync "$@" ) ;;
+        schema-prepare)
+            require_docker
+            ( cd "$REPO_ROOT" && bazel build --config=local //lib/codegen/telemetry:artemis_schema //lib/codegen/telemetry:can_json ) || return 1
+            if [[ -n "$SUDO" ]]; then set -- --docker-sudo "$@"; fi
+            ( cd "$REPO_ROOT" && bazel run --config=local //apps/telemetry/schema_registry:catalog_binary -- prepare \
+                --built-schema-directory "$REPO_ROOT/bazel-bin/lib/codegen/telemetry" "$@" ) ;;
         logs|attach) require_docker; logs_for "$@" ;;
         restart)     require_docker; if [[ $# -gt 0 ]]; then restart_set "$@"; else restart_set $CORE_ORDER; fi ;;
         stop|down)   require_docker; stop_all ;;
@@ -613,8 +768,8 @@ menu() {
         local opt; read -r opt; echo
         case "$opt" in
             1) status ;;
-            2) up_set 0 $CORE_ORDER; ok "Core stack up (detached)." ;;
-            3) up_set 1 $CORE_ORDER; ok "Rebuilt + started (detached)." ;;
+            2) ensure_env && up_set 0 $CORE_ORDER && ok "Core stack up (detached)." ;;
+            3) ensure_env && up_set 1 $CORE_ORDER && ok "Rebuilt + started (detached)." ;;
             4) logs_for $CORE_ORDER ;;
             5) restart_set $CORE_ORDER ;;
             6) stop_all ;;

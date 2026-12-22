@@ -22,6 +22,9 @@ EXCLUDES = (
     "boards/*/Middlewares/*",
     "boards/*/USB_DEVICE/*",
     "boards/*/USB_Device/*",
+    # Autonomy C++ follows ROS 2's style, checked by clang-format 18 in colcon
+    # test rather than by this formatter (ADR-020).
+    "autonomy/*",
 )
 
 

@@ -1,3 +1,12 @@
+---
+campaign:
+  question: >-
+    Does the FMU plant complete autocross seeds 1 to 5 with LiDAR and EKF?
+  status: >-
+    5/5 verified laps; seed 2 has a shutdown error
+  data: >-
+    [SharePoint](https://utexas.sharepoint.com/sites/ENGR-LonghornRacing/LHR%20Electric/Design/_VMS_/Autonomous/Test%20Data/2026-10-26-fmu-seeds)
+---
 # FMU autocross seeds 1 to 5
 
 All five autocross seeds completed one verified lap with

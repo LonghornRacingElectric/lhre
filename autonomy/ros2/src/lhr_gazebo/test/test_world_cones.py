@@ -4,7 +4,7 @@ import importlib.util
 from pathlib import Path
 import re
 
-from lhr_trackgen.publish_cones import cone_kinds, GENERATORS
+from lhr_trackgen.publish_cones import cone_kinds, GENERATORS, skidpad_orange
 import pytest
 
 PKG = Path(__file__).parents[1]
@@ -24,7 +24,8 @@ def _cone_models():
 
 def test_there_are_worlds_to_check():
     assert {p.stem for p in WORLDS} >= {
-        'autocross_seed1', 'autocross_seed5', 'oval_seed1', 'acceleration_seed1'}
+        'autocross_seed1', 'autocross_seed5', 'oval_seed1', 'acceleration_seed1',
+        'skidpad_seed1'}
 
 
 @pytest.mark.parametrize('world', WORLDS, ids=lambda p: p.stem)
@@ -45,6 +46,12 @@ def test_world_matches_the_published_cones(world):
 
     want = sorted(((models[kind], x, y) for (x, y), kind in zip(
         left + right, left_kinds + right_kinds)), key=key)
+    if style == 'skidpad':
+        small, large = skidpad_orange()
+        orange = [(models[kind], x, y)
+                  for kind, points in (('orange_small', small), ('orange_large', large))
+                  for x, y in points]
+        want = sorted(want + orange, key=key)
     got = sorted(((model, float(x), float(y))
                   for model, x, y in CONE.findall(world.read_text())), key=key)
     assert len(got) == len(want)

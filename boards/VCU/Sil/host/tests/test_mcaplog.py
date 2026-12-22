@@ -136,3 +136,14 @@ def test_attachments_get_their_media_type(tmp_path):
     assert types == {'meta.json': ('application/json', b'{}', 0, 0),
                      'scenario.yml': ('application/yaml', b'schema: 1\n', 0, 0),
                      'summary.txt': ('text/plain', b'ok\n', 0, 0)}
+
+
+def test_fault_flags_cover_every_fault_the_library_names():
+    """A 23rd fault needs no edit here: the flags follow the library's names."""
+    names = {code: f'FAULT_{code}' for code in range(1, 24)}
+    snap = {'state': 2, 'last_transition_id': -1, 'primary_fault': 23, 'loop_state': 0,
+            'event_mode': 4, 'faults': 1 << 22 | 1 << 8}
+    status = mcaplog.split_snapshot(snap, str, lambda code: names.get(code, '?'), str,
+                                    {})['/vcu/status']
+    assert list(status['fault_flags']) == [f'FAULT_{code}' for code in range(1, 24)]
+    assert [n for n, on in status['fault_flags'].items() if on] == ['FAULT_9', 'FAULT_23']

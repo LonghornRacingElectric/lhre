@@ -1,157 +1,185 @@
 # Agent instructions
 
-Instructions for AI coding agents working in this repo. Humans should read
-[README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) first; agents
-should too.
+Rules for AI coding agents in this repo. They hold what the code and CI do
+not already show. Humans and agents read [README.md](README.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
 
-## Documentation is part of every change
+Three areas have their own rules. Read the area's file before you work
+there, because some agents do not load it on their own:
+[simulation/AGENTS.md](simulation/AGENTS.md),
+[autonomy/AGENTS.md](autonomy/AGENTS.md) and
+[apps/telemetry/AGENTS.md](apps/telemetry/AGENTS.md).
 
-Docs live **next to the code** — every package directory with non-trivial
-code has a `README.md`, and CI publishes the whole tree as a site (MkDocs,
-see `mkdocs.yml`). Repo-wide pages with no single home directory (e.g.
-`build-system.md`) live in `docs/`. Treat docs as a required output of your work, not an
-afterthought:
+## Check your work
 
-- **If you change behavior, update the adjacent `README.md` in the same
-  change.** That includes new/renamed Bazel targets, new macro options,
-  changed flags or defaults, new conventions, and changed workflows.
-- **If you create a directory with code in it, create its `README.md`**:
-  what it is, why it exists, how to use its targets, and any gotchas.
-  Follow the existing voice — terse, explains *why*, doesn't narrate code
-  line-by-line. `drivers/lhal/README.md` and `tools/firmware/README.md` are
-  the style reference.
-- **If you find undocumented or wrongly documented code, fix the docs** as
-  part of whatever you're doing there.
-- **If a change makes a repo-wide structural decision** (layout, build
-  system, new abstraction layer or convention), record it as an ADR in
-  [docs/architecture/](docs/architecture/README.md) — format and
-  when-to-write-one rules are in that README. ADRs are immutable: a changed
-  decision gets a new ADR superseding the old one, not an edit.
-- Verify docs before finishing: `uv run --group docs mkdocs build --strict`
-  must pass. Broken links between `.md` files fail the build.
-- Linking rules: between markdown files use relative links
-  (`../tools/firmware/README.md`). To *code or config files* use full
-  GitHub URLs (`https://github.com/LonghornRacingElectric/lhre/blob/main/...`)
-  — relative links to non-markdown files 404 on the published site.
-- Docs can also be embedded in source files: a comment block opening with
-  `/** md` (until `**/`) or `// md` (until `// end md`) is extracted as its
-  own page. Prefer the adjacent README for anything structural; use
-  embedded blocks for docs that would go stale if separated from the code.
+Before you push, or say that a change is done, run `check.sh` and do the
+steps in the [verify](docs/skills/verify/SKILL.md) skill. This is the bar
+for every agent and every person.
+
+```bash
+bash tools/githooks/install.sh   # once in each clone: git hooks for every agent
+tools/check/check.sh             # the checks CI runs, for the files you changed
+tools/check/check.sh --fast      # lint only, in seconds
+```
+
+The [git hooks](tools/githooks/README.md) refuse a force push or a delete
+of `main` and run the lint checks before each push.
+
+[tools/check](tools/check/README.md) says what `check.sh` runs and what it
+leaves to CI. Claude Code also runs `check.sh --hook` when it tries to
+stop.
+
+Bazel runs on the BuildBuddy executors when `.bazelrc.user` has a key
+([README.md](README.md#remote-build-setup-buildbuddy)). With no key, add
+`--config=local` to each Bazel command. `check.sh` does this for you.
 
 ## Tests are the gate
 
-Agent-written code is reviewed less closely than it's written, so CI has to
-catch what a reviewer would have ([ADR-017](docs/architecture/017-tests-gate-merges.md)).
-Follow [docs/testing.md](docs/testing.md); the rules that matter most:
+Agent-written code gets a lighter review than a person's, so CI must catch
+what a reviewer would have
+([ADR-017](docs/architecture/017-tests-gate-merges.md),
+[docs/testing.md](docs/testing.md)).
 
-- A behavior change ships with a test that fails without it. Cover the
-  edges (limits, saturation, faults, units), not only the happy path.
-- Aim for high coverage of the lines you add or change. CI reports it on
-  every PR without a fixed percent; a low number needs a reason.
-- For a big overhaul, land a tests-first PR that pins current behavior,
-  then the refactor.
-- Never delete, skip or loosen a test, widen a size budget, mark a test
-  flaky (`flaky = True`, `DISABLED_`, `GTEST_SKIP` fail CI), or add a
-  lint suppression to get CI green. If a test is
-  genuinely wrong, fix it in its own commit and say why in the PR.
-- Tests are hermetic: no network, no wall clock, seeded randomness, no
-  absolute or home paths, writes only under the test's temp dir.
-- In `simulation/`, test lhre's own tools, vehicle files and study
-  plumbing. BobSim and BobLib are tested in BobDyn; don't re-test them here.
-- Fill in the PR template's "How it's tested" with the test that pins the
-  change.
+- Ship a behavior change with a test that fails without it. Test the edges
+  (limits, saturation, faults, units), not only the expected path.
+- Cover the lines that you add or change. CI reports coverage without a
+  fixed percent. A low number needs a reason in the PR.
+- For a big overhaul, land a tests-first PR that pins current behavior.
+  Then land the refactor.
+- Do not delete, skip or loosen a test, widen a size budget or add a lint
+  suppression to get CI green. If a test is wrong, fix it in its own
+  commit and say why in the PR.
+- Keep tests hermetic: no network, no wall clock, seeded randomness, no
+  absolute or home paths. Write only under the test's temporary folder.
+- In `simulation/`, test lhre's own tools, vehicle files and studies.
+  BobDyn tests BobSim and BobLib. Do not test them again here.
+- Fill in "How it's tested" in the PR template with the test that pins
+  the change.
 
-## Build, test, verify
+## Docs are part of every change
 
-```bash
-bazel test //...                        # build + test everything (remote by default)
-bazel test --config=local //...         # same, entirely on this machine
-bazel run //tools/format                # clang-format everything (CI enforces :check)
-uv run --group lint ruff check          # Python lint (CI enforces)
-uv run --group lint actionlint          # lint the CI workflows
-uv run --group docs mkdocs build --strict   # docs must build cleanly
-bazel coverage //boards/... //drivers/...  # then diff-cover (tools/coverage/README.md)
-```
+Docs live next to the code. The docs build publishes the tree as a site
+([CONTRIBUTING.md](CONTRIBUTING.md#documentation) has the details).
 
-## CI
+- When you change behavior, update the adjacent `README.md` in the same
+  change. That includes targets, macro options, flags, defaults and
+  workflows.
+- When you make a folder with code in it, give it a `README.md`. Say what
+  it is, why it exists and how to use it. Explain why, not what each line
+  does. [drivers/lhal/README.md](drivers/lhal/README.md) is the style
+  reference.
+- When you find docs that are wrong or missing, fix them in the same PR.
+- Record a repo-wide decision (layout, build system, a new abstraction or
+  convention) as an ADR in [docs/architecture/](docs/architecture/README.md).
+  ADRs do not change. A new ADR supersedes an old one.
+- Add a new page to `nav` in `mkdocs.yml`. ADRs and autonomy testing
+  campaigns are the exception, because the docs build lists them.
+- Link between markdown files with relative links. Link to a code or
+  config file with a full GitHub URL, because a relative link to it does
+  not work on the site.
 
-All checks live in one workflow,
-[`ci.yml`](https://github.com/LonghornRacingElectric/lhre/blob/main/.github/workflows/ci.yml).
-It runs on every PR, on every push to `main`, weekly, and by hand.
+## Everything a task needs is in this repo
 
-- `Changes` lists the files a PR touches, renamed files' old paths
-  included. Each area's job runs only when its paths changed: Bazel on
-  Linux and Windows, simulation fast checks, FourPost, autonomy (colcon),
-  BEVO, docs and telemetry. `Format` always runs.
-- `Lint` always runs: ruff for Python and shellcheck for scripts outside
-  `autonomy/`, and actionlint for the workflows (see
-  [tools/lint/README.md](tools/lint/README.md)). Fix a new violation; a
-  suppression (`# noqa: <code>`, `# shellcheck disable=<code>`) needs a
-  reason after it.
-- `All checks passed` is the only required check. It fails if any job failed or
-  was cancelled, or if `Changes` failed. A job skips only when `Changes`
-  says its paths are untouched. If `Changes` fails, every job runs.
-- To read a failure, open the run's summary page: `All checks passed` lists every
-  job's result, and a failed Bazel job lists each failed test with the end
-  of its log.
-- To add a check, add a job to `ci.yml`, an area for it in `Changes` if it
-  is path-gated, and the job to the `needs` of `all-checks`. `All checks passed` fails
-  if a job is missing from its `needs`.
-- The telemetry job builds the images, smoke-tests them and runs the
-  integration tests against Docker Compose. Without the repo secrets it
-  skips the integration tests with a warning.
+A contributor with only GitHub access must be able to do every task here.
+Slack, Notion and personal notes can add context. A rule, a procedure or a
+skill that a task needs goes in this repo, next to its code. When you use
+outside context to make a decision, write the decision and its reason in
+the PR or the adjacent README.
 
-Firmware for a board: `bazel build //boards/VCU:vcu`. Flashing targets
-(`:openocd`, `:dfu`) and the VS Code debug launches need hardware attached —
-don't run them.
+## Writing
 
-## Repo rules that bite
+Write docs, skills, comments, error messages and PR text in Simplified
+Technical English. The
+[simple-technical-english](docs/skills/simple-technical-english/SKILL.md)
+skill has the rules. The most important:
 
-- `boards/*/Core/` is CubeMX-generated. Never hand-edit, format, or "fix"
-  anything in it; changes go through the board's `.ioc` + regeneration
-  (see [CONTRIBUTING.md](CONTRIBUTING.md#regenerating-cubemx-code-safely)).
-- Application code depends on `//drivers/lhal` interfaces only — never on
-  ST HAL directly. That's what keeps it host-testable. Enforced by
-  visibility: a direct dep on `//drivers/stm32/...` is a build error, and
-  the fix is an LHAL interface, not a visibility grant.
-- New board = `bazel run //tools:new_board -- boards/<Name>/<Name>.ioc`
-  (the `--` separates Bazel's options from the script's arguments), not a
-  copy of VCU's `BUILD.bazel`. Board BUILD files state only what the
-  `firmware_project` macro can't derive from `mcu` and the CubeMX layout.
-- The board entries in `.vscode/launch.json` and `.vscode/tasks.json`, and
-  all of `tools/debug/svd_lock.bzl`, are generated by `new_board.py` —
-  regenerate with `bazel run //tools:new_board -- <ioc> --vscode-only`
-  instead of hand-editing. The on-target debug architecture (hermetic
-  gdb/OpenOCD/SVD staged under `bazel-bin/tools/debug/`) is documented in
-  [tools/debug/README.md](tools/debug/README.md).
-- Windows builds are shell-free: nothing that builds on Windows may need
-  bash. No `genrule` without `cmd_bat`, no `ctx.actions.run_shell`, no
-  generated wrapper scripts — exec the tool (`ctx.actions.run`,
-  `run_binary`, `hermetic_launcher` for `bazel run` wrappers) or mark the
-  target non-Windows. `.bazelrc` pins the shell there to a path that doesn't
-  exist, so a violation fails the Windows CI job with
-  `lhre-windows-builds-are-shell-free` in the error. The fix is never
-  "install bash" (see
-  [docs/build-system.md](docs/build-system.md#windows-builds-are-shell-free)).
-- Every module extension must end with
-  `return ctx.extension_metadata(reproducible = True)` and pin its fetches
-  (sha256/commit) — otherwise `MODULE.bazel.lock` churns across OSes (see
-  [docs/build-system.md](docs/build-system.md)).
-- If you edit `MODULE.bazel`, build once and commit the resulting
-  `MODULE.bazel.lock` change with it — the lockfile is what makes CI green
-  mean "reproducible everywhere".
-- The CAN spec (`lib/spec/*.textproto`) is format-enforced: after editing,
-  run `bazel run //tools/spec:fmt` and keep `bazel test //lib/spec/...`
-  green. Telemetry ids are append-only per group, so removed fields get
-  tombstoned in `lib/spec/groups.textproto` and never recycled (see
-  [lib/spec/README.md](lib/spec/README.md)). `bazel run //tools/spec:editor`
-  handles the bookkeeping for you. Generated CAN code
-  (`//lib/codegen/cpp:can_lib`) is never edited or checked in.
-- `lib/spec/wire.lock` is the one generated file that is committed, like
-  `MODULE.bazel.lock`. It pins each telemetry field's number and derived
-  proto type. Never hand-edit it. Run `bazel run //tools/spec:lock` and
-  review the diff, since those lines are what deployed consumers and
-  archived data can see.
-- Comments explain *why*, not *what*. Match the surrounding density.
-- `main` is always the current car; no per-year directories
-  (see [CONTRIBUTING.md](CONTRIBUTING.md#season-policy)).
+- Write short sentences in active voice, with one idea in each sentence.
+- Write an instruction as a command of 20 words or fewer.
+- Do not use semicolons or phrasal verbs.
+- Use one name for one thing. Define each abbreviation.
+- Keep real uncertainty. "May" stays "may".
+- Give every number with its unit.
+
+Comments explain why, not what. Match the density of the code around
+them.
+
+## Skills
+
+A skill is a `SKILL.md` that tells an agent how to do one task. Agents find
+skills by their descriptions in `.claude/skills/` and `.agents/skills/`.
+
+- The repo-wide skills are [verify](docs/skills/verify/SKILL.md),
+  [simple-technical-english](docs/skills/simple-technical-english/SKILL.md)
+  and [orchestrate-subagents](docs/skills/orchestrate-subagents/SKILL.md),
+  for work that splits into parallel parts.
+- Put a skill in a `docs/skills/<name>/` folder next to its code. Put a
+  repo-wide skill in the root `docs/skills/`.
+- Run `python3 tools/skills/sync.py` after you add a skill or change its
+  frontmatter. It writes the stubs. Do not edit the stubs.
+  [tools/skills](tools/skills/README.md) says which agent reads which
+  folder.
+- Link a new skill from the `AGENTS.md` of its area, when that file has a
+  table of skills.
+- Write the description so that an agent loads the skill without a
+  request. Say what the skill does and list its tasks.
+- When a skill was wrong or missed a step, fix it in the same PR.
+
+## Merging
+
+Every check that gates a merge is in one workflow, `ci.yml`.
+`All checks passed` is the only required check
+([docs/ci.md](docs/ci.md), [tools/ci](tools/ci/README.md)).
+
+- Queue a PR with `gh pr merge <number> --squash --auto`, or click
+  **Merge when ready**. Do not watch CI and then merge by hand. The merge
+  queue tests the PR on top of `main`
+  ([ADR-037](docs/architecture/037-merge-queue.md)).
+- An admin can merge with `gh pr merge <number> --squash --admin`. That
+  skips the queue and its CI run. Use it only when a review is stalled or
+  `main` is broken.
+- GitHub runs no CI on a PR that conflicts with its base. The PR shows no
+  checks. Merge or rebase the base to get CI back.
+- When you add a CI job, follow "Add a check" in [docs/ci.md](docs/ci.md).
+  Keep the names of the existing jobs.
+
+## Repo rules
+
+- `boards/*/Core/` is generated by STM32CubeMX. Do not edit or format it.
+  Change the board's `.ioc` and generate the code again
+  ([CONTRIBUTING.md](CONTRIBUTING.md#regenerating-cubemx-code-safely)).
+- Application code uses only the `//drivers/lhal` interfaces, never ST HAL
+  directly, so that it runs in host tests. A direct dependency on
+  `//drivers/stm32/...` fails the build. Add an LHAL interface. Do not
+  widen the visibility.
+- Make a new board with
+  `bazel run //tools:new_board -- boards/<Name>/<Name>.ioc`. Do not copy
+  the VCU's `BUILD.bazel`. A board BUILD file holds only what the
+  `firmware_project` macro cannot get from `mcu` and the CubeMX layout.
+- `new_board.py` writes the board entries in `.vscode/launch.json` and
+  `.vscode/tasks.json`, and all of `tools/debug/svd_lock.bzl`. Do not edit
+  them. Run `bazel run //tools:new_board -- <ioc> --vscode-only`.
+- Windows builds use no shell. Bazel code that builds on Windows must not
+  need bash: no `genrule` without `cmd_bat`, no `ctx.actions.run_shell`,
+  no generated wrapper scripts. Run the tool directly (`ctx.actions.run`,
+  `run_binary`, `hermetic_launcher`), or mark the target non-Windows. The
+  fix is never "install bash"
+  ([docs/build-system.md](docs/build-system.md#windows-builds-are-shell-free)).
+- Every module extension ends with
+  `return ctx.extension_metadata(reproducible = True)` and pins its
+  fetches (sha256 or commit). Otherwise `MODULE.bazel.lock` changes on
+  each OS.
+- When you edit `MODULE.bazel`, build once and commit the
+  `MODULE.bazel.lock` change with it.
+- After you edit the CAN spec (`lib/spec/*.textproto`), run
+  `bazel run //tools/spec:fmt`. Telemetry ids are append-only in each
+  group. A removed field gets a tombstone in `lib/spec/groups.textproto`,
+  and nothing uses its id again. `bazel run //tools/spec:editor` does this
+  for you ([lib/spec/README.md](lib/spec/README.md)).
+- Do not edit or commit generated CAN code (`//lib/codegen/cpp:can_lib`).
+- Do not edit `lib/spec/wire.lock`. Run `bazel run //tools/spec:lock` and
+  read the diff, because deployed consumers and stored data depend on those
+  lines.
+- Do not run the flash targets (`:openocd`, `:dfu`) or the VS Code debug
+  launches. They need hardware.
+- `main` is always the current car. There are no folders for each year
+  ([CONTRIBUTING.md](CONTRIBUTING.md#season-policy)).

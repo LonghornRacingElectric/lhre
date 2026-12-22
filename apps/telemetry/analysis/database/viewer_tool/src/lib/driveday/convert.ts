@@ -1,3 +1,4 @@
+import { lapImuFromSamples } from "./gg/channels";
 import type {
   BaseChannels,
   ChKey,
@@ -10,6 +11,7 @@ import type {
   Track,
   XY,
 } from "./types";
+import { parseTireData } from "./tires";
 
 /* Raw session export  ->  run data the viewer draws.
    Runs entirely in the browser: the export can be 15 MB, and nothing needs to leave the machine. */
@@ -317,6 +319,18 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
   const nm = info.name || J.name || (fileName || "Session").replace(/\.json$/i, "");
   const firstT = timed[0].l.startMs;
   const lastT = timed[timed.length - 1].l.endMs;
+  const parsedTires = parseTireData(J.tires);
+  const tires = parsedTires && courses.length > 1 && parsedTires.runs.length > 0 &&
+    !parsedTires.runs.every((run) => run.t0 != null && run.t1 != null)
+    ? {
+        ...parsedTires,
+        runs: parsedTires.runs.map((run, i, runs) => ({
+          ...run,
+          t0: firstT + ((lastT - firstT) * i) / runs.length,
+          t1: firstT + ((lastT - firstT) * (i + 1)) / runs.length,
+        })),
+      }
+    : parsedTires;
 
   const cellN = st.reduce((n, s) => Math.max(n, Array.isArray(s.cellTemps) ? s.cellTemps.length : 0), 0);
   const cellIdx: number[] = [];
@@ -623,6 +637,7 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
       const vmax = spd.reduce((v, speed) => Math.max(v, speed), 0);
       return {
         ch: ch as BaseChannels,
+        imu: lapImuFromSamples(samples, t0),
         name,
         kind,
         t0,
@@ -668,6 +683,8 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
       skipped.push((course.label || "A course") + " was left out: none of its laps was a clean single " + noun + ".");
       return null;
     }
+    /* timed laps read Lap 1, 2, 3 in order, whatever the logged presses were called or how many were skipped */
+    laps.filter((l) => l.kind === "lap").forEach((l, i) => { l.name = "Lap " + (i + 1); });
     if (oddStart.length) cw.push(oddStart.join(", ") + ": did not pass both initial sector gates; missing sector times are unavailable");
 
     const spdAt = (arr: LiveSample[], k: number) => {
@@ -732,6 +749,7 @@ export function convertSession(J: SessionExport, fileName: string, tracks: Track
         trackName: tk.name,
       },
       warnings: cw,
+      tires,
     };
     return { D, track: tk, isNew, renamed, label: course.label };
   }).filter((r): r is NonNullable<typeof r> => r !== null);

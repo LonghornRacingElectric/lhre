@@ -37,8 +37,7 @@ share `live.log`, `rec.txt` and `bags/` here (all gitignored).
 | `livox_mid360.py probe` | Serial, firmware, state, temperature, and stored network config. Read-only. |
 | `livox_mid360.py mode normal`, `mode wakeup` | Spin the motor up, or idle it before unplugging. |
 | `livox_mid360.py capture` | Record N seconds to `.npz` and print throughput, loss and IMU stats. |
-| `livox_live.py` | Stream to Foxglove at `ws://127.0.0.1:8765`, log health once a second, and record a window on demand: write `<name> <seconds>` to `rec.txt` and it saves `bags/<name>.mcap` and `.npz`. |
-| `mid360-layout.json` | Foxglove layout: 3D view, gyro and accel plots, lost packets, health. |
+| `livox_live.py` | Stream to Foxglove at `ws://127.0.0.1:8765`, log health once a second, and record a window on demand: write `<name> <seconds>` to `rec.txt` and it saves `bags/<name>.mcap` and `.npz`. View it on the [Mid-360 bench tab](../../../ros2/foxglove/README.md#the-mid-360-bench-tab) of the master layout: 3D view, gyro and accel plots, lost packets, health. |
 | `tilt.py` | Sensor tilt toward the cone line, from the streamer. For levelling. |
 | `cone_run.py` | One cone position: record, find the cone, save two figures, add a row to the campaign's `runs.csv`. |
 | `cone.py` | The cone finder and metrics behind `cone_run.py`. |

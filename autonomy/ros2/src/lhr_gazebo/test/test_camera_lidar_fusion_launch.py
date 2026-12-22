@@ -37,7 +37,7 @@ def test_fusion_disabled_preserves_planner_topic(launch_context, perception, est
     context.launch_configurations.update(perception=perception, estimator=estimator)
     nodes = [n for n in module._launch_setup(context) if isinstance(n, Node)]
     assert not any(n.node_executable == 'camera_lidar_fusion' for n in nodes)
-    track_builder = next(n for n in nodes if n.node_executable == 'track_builder')
+    track_builder = next(n for n in nodes if n.node_executable == 'track_builder_cpp')
     params = evaluate_parameters(context, track_builder._Node__parameters)[0]
     assert params.get('cone_topic', '/lhr/sensor/cones_detected') == '/lhr/sensor/cones_detected'
 
@@ -121,7 +121,7 @@ def test_fusion_wires_planner_and_enables_fallback(
         enable_stereo_camera=str(fusion).lower(), enable_camera_lidar_fusion=str(fusion).lower(),
         lidar_classify_sides=side_argument)
     nodes = [n for n in module._launch_setup(context) if isinstance(n, Node)]
-    planner_action = next(n for n in nodes if n.node_executable == 'track_builder')
+    planner_action = next(n for n in nodes if n.node_executable == 'track_builder_cpp')
     detector_action = next(n for n in nodes if n.node_executable == 'lidar_cone_detector')
     params = evaluate_parameters(context, planner_action._Node__parameters)[0]
     detector_params = evaluate_parameters(context, detector_action._Node__parameters)[0]
@@ -170,7 +170,7 @@ def test_camera_fusion_topic_drives_color_pairing_and_recovers_from_camera_loss(
     context.launch_configurations.update(
         perception='lidar', enable_stereo_camera='true', enable_camera_lidar_fusion='true')
     action = next(n for n in module._launch_setup(context)
-                  if isinstance(n, Node) and n.node_executable == 'track_builder')
+                  if isinstance(n, Node) and n.node_executable == 'track_builder_cpp')
     params = evaluate_parameters(context, action._Node__parameters)[0]
     args = ['--ros-args']
     for name, value in params.items():
@@ -233,15 +233,22 @@ def test_camera_fusion_topic_drives_color_pairing_and_recovers_from_camera_loss(
             assert set(planner._right_cones) == right
             assert planner._unknown_cones == {11: (7.75, 0.)}
 
+        # The planner publishes the 3.5 m step between the two gates split
+        # into three (#225); every point is still on the gates' centerline.
+        gates = {(6., 0.), (7.166666667, 0.), (8.333333333, 0.), (9.5, 0.)}
+
+        def path():
+            return {(round(x, 9), round(y, 9)) for x, y in planner._compute_midpoints()}
+
         for stamp in (10, 11, 12):
             feed(stamp)
         wait_for_sides({7, 9}, {8, 10})
-        assert set(planner._compute_midpoints()) == {(6., 0.), (9.5, 0.)}
+        assert path() == gates
         feed(13, conflict=True)
         wait_for_sides({9}, {7, 8, 10})
         feed(14, blank=True)
         wait_for_sides({8, 10}, {7, 9})
-        assert set(planner._compute_midpoints()) == {(6., 0.), (9.5, 0.)}
+        assert path() == gates
         feed(15)
         wait_for_sides({7, 9}, {8, 10})
     finally:

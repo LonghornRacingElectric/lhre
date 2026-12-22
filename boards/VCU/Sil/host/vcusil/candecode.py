@@ -1,4 +1,4 @@
-"""Decodes captured CAN frames with the table //boards/VCU:vcu_sil_can_table
+"""Decodes captured CAN frames with the table //lib/codegen/can_table:can_table
 generates from lib/spec, so names, scales and units are the spec's own.
 
 The generator leaves out messages with big-endian or multiplexed signals

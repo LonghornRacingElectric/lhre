@@ -1,8 +1,76 @@
+import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from tools.build_fmu import git_sha, require_matching_models
+from tools.build_fmu import BOBLIB_SHA, git_sha, model_text, require_matching_models
+
+
+def test_exporter_pin_matches_current_boblib():
+    sim = Path(__file__).resolve().parents[1]
+    assert f'FMU_BOBLIB_SHA := {BOBLIB_SHA}' in (sim/'Makefile').read_text().splitlines()
+    assert git_sha(sim/'bobsim/engines/boblib') == BOBLIB_SHA
+
+
+def test_orion_exports_wheel_rates_from_the_public_hub_flanges():
+    model = model_text('FixtureVehicle', .5)
+    for hub, corner in enumerate(('FL', 'FR', 'RL', 'RR'), start=1):
+        assert f'wheelSpeed{corner} = der(chassis.wheelHub_{hub}.flange.phi);' in model
+
+
+def test_orion_exports_body_pitch_heave_wheel_spin_and_spring_lengths():
+    model = model_text('FixtureVehicle', .5)
+    assert '  output Real pitch(unit="rad");' in model
+    assert '  output Real heave(unit="m");' in model
+    assert 'pitch = -Modelica.Math.asin(forwardAxis[3]);' in model
+    assert 'heave = rearPosition[3] - rearReferenceZ;' in model
+    corners = zip(('FL', 'FR', 'RL', 'RR'),
+                  ('frontLeft', 'frontRight', 'rearLeft', 'rearRight'), strict=True)
+    for hub, (corner, side) in enumerate(corners, start=1):
+        assert f'  output Real wheelSpinAngle{corner}(unit="rad");' in model
+        assert f'wheelSpinAngle{corner} = chassis.wheelHub_{hub}.flange.phi;' in model
+        assert f'  output Real springLength{corner}(unit="m");' in model
+        assert f'springLength{corner} = controlBus.chassisBus.{side}SpringLength;' in model
+
+
+BOBLIB = Path(__file__).resolve().parents[1]/'bobsim/engines/boblib'
+
+
+def _class_text(name):
+    """Return the source of a BobLib class and of every BobLib class it extends."""
+    text = (BOBLIB/(name.replace('.', '/') + '.mo')).read_text()
+    parents = re.findall(r'^\s*extends\s+(BobLib\.[\w.]+)', text, re.MULTILINE)
+    return text + ''.join(_class_text(parent) for parent in parents)
+
+
+def test_orion_reads_only_chassis_fields_that_any_vehicle_fmi_chassis_declares():
+    """VehicleFMI's chassis is replaceable, so the wrapper may use only its constraining interface."""
+    fmi = (BOBLIB/'BobLib/Experiments/Standards/VehicleFMI.mo').read_text()
+    interface = _class_text(re.search(r'constrainedby\s+(BobLib\.[\w.]+)', fmi).group(1))
+    model = model_text('FixtureVehicle', .5)
+    used = set(re.findall(r'(?<![\w.])chassis\.(\w+)', model))
+    assert used
+    missing = {name for name in used if not re.search(rf'\b{name}\b', interface)}
+    assert not missing, f'Not in the VehicleFMI chassis interface: {sorted(missing)}'
+    bus = (BOBLIB/'BobLib/Chassis/Interfaces/ChassisBus.mo').read_text()
+    for name in re.findall(r'controlBus\.chassisBus\.(\w+)', model):
+        assert re.search(rf'\b{name}\b', bus), name
+
+
+def test_orion_imu_reads_specific_force_at_its_mount_in_the_chassis_frame():
+    """Gravity is subtracted, so a car at rest reads +9.81 m/s² up; the lever arm is rigid."""
+    model = ' '.join(model_text('FixtureVehicle', .5).split())
+    assert ('imuSpecificForce = chassis.bodyAcceleration'
+            ' + cross(der(chassis.bodyAngularVelocity), imuLeverArm)'
+            ' + cross(chassis.bodyAngularVelocity, cross(chassis.bodyAngularVelocity, imuLeverArm))'
+            ' - Modelica.Mechanics.MultiBody.Frames.resolve2( chassis.chassisFrame.R,'
+            ' world.gravityAcceleration(imuPosition));') in model
+    assert ('imuLeverArm = {rearReferenceX + imuForwardOfRear, 0,'
+            ' rearReferenceZ + imuHeightAboveRear} - chassis.chassisReferencePosition;') in model
+    for index, axis in enumerate('XYZ', start=1):
+        assert f'imuAcceleration{axis} = imuSpecificForce[{index}];' in model
+        assert f'imuAngularRate{axis} = chassis.bodyAngularVelocity[{index}];' in model
 
 
 def repository(path, content):
@@ -57,3 +125,17 @@ def test_fmu_git_reads_allow_differently_owned_checkouts(tmp_path, monkeypatch):
     assert unsafe.returncode != 0 and 'dubious ownership' in unsafe.stderr
     assert git_sha(bobsim) == expected
     require_matching_models(source, bobsim)
+
+
+def test_current_generation_plan_stages_all_package_orders(tmp_path):
+    from app.modelica_generator import plan_modelica_stack
+    from tools.build_fmu import stage_records
+    sim = Path(__file__).resolve().parents[1]
+    original = sim/'bobsim/engines/boblib/BobLib'
+    plan = plan_modelica_stack(sim.parent/'vehicle/vehicle.yml', root=sim/'bobsim')
+    assert plan.initialization_error is None
+    stage = tmp_path/'BobLib'
+    stage_records(plan, stage, original)
+    stage_records(plan, stage, original)
+    for path, name in plan.result.package_orders:
+        assert (stage/path.relative_to(original)).read_text().splitlines().count(name) == 1

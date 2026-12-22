@@ -1,0 +1,57 @@
+{
+  "source": "Peak beam force of each kind in the 22 abuse runs of python -m beamng.drive abuse --crash-log, base config on smallgrid, BeamNG.tech 0.40.6 on hil, 2026-12-20, generator at d517919f.",
+  "runs": 22,
+  "peaks_n": {
+    "frame": {
+      "force_n": 160,
+      "beam": "f00l-pay1",
+      "run": "abuse-cone-nose"
+    },
+    "link_front": {
+      "force_n": 15400,
+      "beam": "lai_fr-lo_fr",
+      "run": "abuse-brake-37mps-steer100"
+    },
+    "link_rear": {
+      "force_n": 4410,
+      "beam": "lai_rr-lo_rr",
+      "run": "abuse-brake-27mps-steer100-kbd"
+    },
+    "shell_mount": {
+      "force_n": 70,
+      "beam": "sh_front_wing_6-pay1",
+      "run": "abuse-cone-nose"
+    },
+    "shell_inner": {
+      "force_n": 30,
+      "beam": "sh_front_wing_6-sh_front_wing_7",
+      "run": "abuse-cone-nose"
+    }
+  },
+  "torsion_source": "Peak torsion bar twist and spring torque in the same 22 abuse runs on the crash model, which logs torsion bars, BeamNG.tech 0.40.6 on hil, 2026-12-20. No torsion bar broke.",
+  "peaks_torsion": {
+    "arb": {
+      "angle_rad": 0.15,
+      "bar": "arb_front",
+      "run": "abuse-cone-nose"
+    },
+    "kingpin": {
+      "torque_nm": 180,
+      "bar": "kingpin_ax1_rl",
+      "run": "abuse-cone-nose"
+    }
+  },
+  "panel_source": "Peak beam force of the panel boxes (front wing halves, nose, rear wing) in the same 22 abuse runs on the model with 10 g panel corners and the panel limits out of reach, BeamNG.tech 0.40.6 on hil, 2026-12-20.",
+  "peaks_panel_n": {
+    "mount": {
+      "force_n": 200,
+      "beam": "sh_front_wing_left_0-pay1",
+      "run": "abuse-cone-nose"
+    },
+    "inner": {
+      "force_n": 80,
+      "beam": "sh_front_wing_left_0-sh_front_wing_left_1",
+      "run": "abuse-cone-nose"
+    }
+  }
+}

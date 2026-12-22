@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use sensor_proto::proto::orion::OrionSensorData;
+use sensor_proto::proto::artemis::ArtemisSensorData;
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -22,6 +22,10 @@ const CAND_TX_SOCKET_PATH: &str = "/tmp/BEVO_cand_tx.sock";
 /// CAN id of the Pi->VCU "VCU Mode Command" packet in lib/spec/messages/pi.textproto.
 const VCU_MODE_COMMAND_ID: u32 = 0x029;
 const WS_PORT: u16 = 8001;
+// The browser runs in kiosk mode on the same Pi and connects to
+// ws://localhost:8001, so the WebSocket binds loopback only. The dash feed
+// never reaches the Wi-Fi the Pi is on.
+const WS_BIND_HOST: &str = "127.0.0.1";
 const WS_SEND_HZ: u64 = 30;
 
 const MQTT_HOST: &str = "100.88.194.126"; // telemetry server, over Tailscale
@@ -30,7 +34,7 @@ const MQTT_CLIENT_ID: &str = "BEVO-DASHD";
 const MQTT_TOPIC_PREFIX: &str = "lhre/dash/";
 const MQTT_STALE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// If we haven't gotten a fresh OrionSensorData snapshot from cand within
+/// If we haven't gotten a fresh ArtemisSensorData snapshot from cand within
 /// this window, the next WebSocket frame ships an all-default CanData so
 /// the dash shows "--" instead of frozen last-known values.
 const CAN_STALE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -113,7 +117,7 @@ struct CanData {
 
     // ---------------------------------------------------------------
     // Pit / extended driver-thread fields — all sourced from the same
-    // OrionSensorData snapshot cand publishes. None when cand has not
+    // ArtemisSensorData snapshot cand publishes. None when cand has not
     // received the corresponding CAN message yet.
     // ---------------------------------------------------------------
 
@@ -671,7 +675,7 @@ fn load_driving_layout() -> Option<serde_json::Value> {
 // Protobuf -> CanData extraction
 // ---------------------------------------------------------------------------
 
-fn extract_can_data(data: &OrionSensorData, last_qualified_soc: &mut Option<f32>) -> CanData {
+fn extract_can_data(data: &ArtemisSensorData, last_qualified_soc: &mut Option<f32>) -> CanData {
     let pack = data.pack.as_ref();
     let thermal = data.thermal.as_ref();
     let controls = data.controls.as_ref();
@@ -879,7 +883,7 @@ fn ipc_reader_loop(state: Arc<Mutex<DashState>>) {
                         break;
                     }
 
-                    match OrionSensorData::decode(&msg_buf[..]) {
+                    match ArtemisSensorData::decode(&msg_buf[..]) {
                         Ok(data) => {
                             // GPS comes in dynamics.gps as [lat, lon] (cand NMEA).
                             let gps = data
@@ -958,7 +962,7 @@ fn ipc_reader_loop(state: Arc<Mutex<DashState>>) {
 // ---------------------------------------------------------------------------
 
 fn ws_server_loop(state: Arc<Mutex<DashState>>) {
-    let addr = format!("0.0.0.0:{}", WS_PORT);
+    let addr = format!("{}:{}", WS_BIND_HOST, WS_PORT);
     let listener = TcpListener::bind(&addr)
         .unwrap_or_else(|e| panic!("[DASHD] Failed to bind WebSocket on {}: {}", addr, e));
     println!("[DASHD] WebSocket server listening on {}", addr);

@@ -1,0 +1,91 @@
+# Cone map: rebuilds a drive day's cone course from the roll hoop GoPro
+# video. process.py finds cones in one clip, build.py joins the clips into a
+# course YAML, review.py makes the review page. See README.md.
+# The CLIs run ffmpeg from PATH. The tests need neither ffmpeg nor video.
+
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("@telemetry_stack_reqs//:requirements.bzl", "requirement")
+load("//apps/telemetry:compatibility.bzl", "NOT_WINDOWS")
+
+py_library(
+    name = "cone_map",
+    srcs = [
+        "__init__.py",
+        "build.py",
+        "calibrate.py",
+        "camera.py",
+        "classify.py",
+        "cluster.py",
+        "course.py",
+        "detect.py",
+        "pose.py",
+        "process.py",
+        "refine.py",
+        "register.py",
+    ],
+    imports = [".."],
+    deps = [
+        "//apps/telemetry/analysis/overlay_video",
+        requirement("numpy"),
+        requirement("pyyaml"),
+    ],
+)
+
+[py_binary(
+    name = name,
+    srcs = [name + ".py"],
+    main = name + ".py",
+    deps = [":cone_map"],
+) for name in [
+    "build",
+    "process",
+]]
+
+[py_test(
+    name = name,
+    size = "small",
+    srcs = [name + ".py"],
+    main = name + ".py",
+    deps = [":cone_map"],
+) for name in [
+    "build_test",
+    "calibrate_test",
+    "camera_test",
+    "classify_test",
+    "cluster_test",
+    "course_test",
+    "detect_test",
+    "pose_test",
+    "process_test",
+    "refine_test",
+    "register_test",
+]]
+
+# review.py draws with Pillow, which does not load from Bazel's runfiles on
+# Windows (see overlay_video). Run it with plain Python there.
+py_library(
+    name = "review_lib",
+    srcs = ["review.py"],
+    imports = [".."],
+    deps = [
+        ":cone_map",
+        requirement("pillow"),
+    ],
+)
+
+py_binary(
+    name = "review",
+    srcs = ["review.py"],
+    main = "review.py",
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":review_lib"],
+)
+
+py_test(
+    name = "review_test",
+    size = "small",
+    srcs = ["review_test.py"],
+    main = "review_test.py",
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":review_lib"],
+)

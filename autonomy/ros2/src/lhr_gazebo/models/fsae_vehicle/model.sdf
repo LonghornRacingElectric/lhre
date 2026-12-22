@@ -3,11 +3,11 @@
   <model name="fsae_vehicle">
     <!--
       GENERATED FILE — do not edit by hand.
-      Source: lhr_vehicle/config/vehicle.yaml rendered through
+      Source: vehicle/autonomy.yml and vehicle/vehicle.yml rendered through
       lhr_gazebo/templates/model.sdf.in by lhr_gazebo/scripts/generate_vehicle_model.py.
 
       Wheelbase: 1.5494 m   Track: 1.2122 m   Wheel radius: 0.2045 m
-      Mass: 160.6 kg chassis + 4x 8.5 kg wheels
+      Mass: 160.64 kg chassis + 2x 9.0333 kg front wheels + 2x 8.2975 kg rear wheels
       Reference point: rear axle center at ground level.
       Chassis link is 0.7747 m forward (half wheelbase), 0.35 m up.
       Steering joints: ±0.6787 rad = the inner wheel at 0.55 rad center lock.
@@ -17,12 +17,12 @@
     <link name="chassis">
       <pose>0.7747 0 0.35 0 0 0</pose>
       <inertial>
-        <mass>160.6</mass>
-        <!-- solid box of the collision dimensions -->
+        <mass>160.64</mass>
+        <!-- BobSim's sprung inertia from vehicle.yml, principal moments only -->
         <inertia>
-          <ixx>14.2198</ixx>
-          <iyy>65.6118</iyy>
-          <izz>78.1587</izz>
+          <ixx>10.39</ixx>
+          <iyy>55.98</iyy>
+          <izz>56.75</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -40,9 +40,12 @@
           <diffuse>0.8 0.3 0.0 1</diffuse>
         </material>
       </visual>
+      <!-- autonomy.yml's CAD body box above the wheel centres, so the rigid
+           chassis cannot touch the ground; cones still meet it -->
       <collision name="body_collision">
+        <pose>0.3193 0 0.3097 0 0 0</pose>
         <geometry>
-          <box><size>2.2 1 0.25</size></box>
+          <box><size>2.9208 1.3952 0.9104</size></box>
         </geometry>
       </collision>
 
@@ -53,6 +56,18 @@
         <update_rate>100</update_rate>
         <visualize>false</visualize>
         <topic>/imu/data</topic>
+        <imu>
+          <angular_velocity>
+            <x><noise type="gaussian"><mean>0</mean><stddev>0.00055536036727</stddev><bias_mean>0</bias_mean><bias_stddev>0.00581776417331</bias_stddev></noise></x>
+            <y><noise type="gaussian"><mean>0</mean><stddev>0.00055536036727</stddev><bias_mean>0</bias_mean><bias_stddev>0.00581776417331</bias_stddev></noise></y>
+            <z><noise type="gaussian"><mean>0</mean><stddev>0.00055536036727</stddev><bias_mean>0</bias_mean><bias_stddev>0.00581776417331</bias_stddev></noise></z>
+          </angular_velocity>
+          <linear_acceleration>
+            <x><noise type="gaussian"><mean>0</mean><stddev>0.00693434871572</stddev><bias_mean>0</bias_mean><bias_stddev>0.130755333333</bias_stddev></noise></x>
+            <y><noise type="gaussian"><mean>0</mean><stddev>0.00693434871572</stddev><bias_mean>0</bias_mean><bias_stddev>0.130755333333</bias_stddev></noise></y>
+            <z><noise type="gaussian"><mean>0</mean><stddev>0.00693434871572</stddev><bias_mean>0</bias_mean><bias_stddev>0.130755333333</bias_stddev></noise></z>
+          </linear_acceleration>
+        </imu>
       </sensor>
 
       <!-- Retain main's VLP-16-style grid. The 500 x 40 Mid-360 approximation
@@ -125,9 +140,9 @@
     <link name="front_left_wheel">
       <pose>1.5494 0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>9.0333</mass>
         <inertia>
-          <ixx>0.1048</ixx><iyy>0.1048</iyy><izz>0.1777</izz>
+          <ixx>0.1114</ixx><iyy>0.1114</iyy><izz>0.1889</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -195,9 +210,9 @@
     <link name="front_right_wheel">
       <pose>1.5494 -0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>9.0333</mass>
         <inertia>
-          <ixx>0.1048</ixx><iyy>0.1048</iyy><izz>0.1777</izz>
+          <ixx>0.1114</ixx><iyy>0.1114</iyy><izz>0.1889</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -239,9 +254,9 @@
     <link name="rear_left_wheel">
       <pose>0 0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>8.2975</mass>
         <inertia>
-          <ixx>0.1048</ixx><iyy>0.1048</iyy><izz>0.1777</izz>
+          <ixx>0.1023</ixx><iyy>0.1023</iyy><izz>0.1735</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
@@ -283,9 +298,9 @@
     <link name="rear_right_wheel">
       <pose>0 -0.6061 0.2045 -1.5708 0 0</pose>
       <inertial>
-        <mass>8.5</mass>
+        <mass>8.2975</mass>
         <inertia>
-          <ixx>0.1048</ixx><iyy>0.1048</iyy><izz>0.1777</izz>
+          <ixx>0.1023</ixx><iyy>0.1023</iyy><izz>0.1735</izz>
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>

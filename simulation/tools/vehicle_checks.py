@@ -1,11 +1,14 @@
+import difflib
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from common import damper_curves
 
 AXLES = ("front", "rear")
+NEAR_MISS = 0.85
 ARCHITECTURES = ("direct", "bellcrank", "bellcrank_stabar")
 ROD_TARGETS = ("lower", "upper")
 BOBSIM_AXES = {"x": "forward", "y": "left", "z": "up"}
@@ -32,7 +35,7 @@ AXLE_KEYS = ("wheel", "tire", "suspension", "steering", "actuation", "masses")
 WHEEL_KEYS = ("radius_m", "rim_radius_ratio", "rim_width_ratio", "toe_deg", "camber_deg")
 STEERING_KEYS = ("rack_pickup_m", "rack_travel_per_rev_m")
 ACTUATION_KEYS = ("rod_to", "rod_mount_m", "shock", "bellcrank", "stabar")
-SHOCK_KEYS = ("mount_m", "spring_table", "free_length_m", "damper_table")
+SHOCK_KEYS = ("mount_m", "spring_table", "free_length_m", "damper", "damper_table", "damper_by_side")
 BELLCRANK_KEYS = ("pivot_m", "axis", "pickups_m", "order")
 STABAR_KEYS = ("arm_end_m", "bar_end_m", "rate_n_m_per_rad")
 MASS_KEYS = ("mass_kg", "cg_m", "inertia_kg_m2")
@@ -162,8 +165,16 @@ class _Checks:
                     "unit_unsupported",
                     f"is in {suffix}. BobSim reads {stem}_{unit} in {unit}. Convert the value and rename the key.",
                 )
-            else:
-                self.add(_join(path, key), "unknown_key", f"is not a key here. Allowed keys: {', '.join(allowed)}.")
+                continue
+            # A new key passes, so a BobSim upgrade needs no lhre edit. A key a
+            # letter or two off a known key that is itself missing is a typo,
+            # which BobSim would silently ignore. If every such known key is
+            # present, this is a new key beside them (spring_tables next to
+            # spring_table).
+            close = difflib.get_close_matches(str(key), allowed, n=len(allowed), cutoff=NEAR_MISS)
+            missing = [known for known in close if known not in node]
+            if missing:
+                self.add(_join(path, key), "unknown_key", f"is not a key BobSim reads. Did you mean {missing[0]}?")
 
     def number(
         self, node: Mapping[str, Any], key: str, path: str, low: float, high: float, unit: str, *, required: bool = True
@@ -328,8 +339,25 @@ def _check_actuation(c: _Checks, side: Mapping[str, Any], axle: str, architectur
     _keep(points, "actuation.rod_mount_m", c.point(actuation, "rod_mount_m", path))
     shock = c.section(actuation, "shock", path)
     if shock is not None:
-        c.keys(shock, f"{path}.shock", SHOCK_KEYS)
-        _keep(points, "actuation.shock.mount_m", c.point(shock, "mount_m", f"{path}.shock"))
+        shock_path = f"{path}.shock"
+        c.keys(shock, shock_path, SHOCK_KEYS)
+        for key in ("spring_table", "free_length_m"):
+            if key not in shock:
+                c.add(_join(shock_path, key), "missing_key", "is missing.")
+        try:
+            resolve_axle = getattr(damper_curves, "resolve_axle_damper_curves", None)
+            if resolve_axle is not None:
+                resolve_axle(shock)
+            elif "damper_by_side" in shock:
+                raise ValueError("BobSim needs corner damper support to read damper_by_side.")
+            else:
+                damper_curves.resolve_damper_curve(shock)
+        # TypeError: BobSim sorts unknown damper keys, which fails on a YAML
+        # node mixing int and string keys. A missing dataset file or a broken
+        # BobSim checkout is not a vehicle error, so it still raises.
+        except (ValueError, TypeError) as error:
+            c.add(shock_path, "bobsim_rejects", f"BobSim cannot read this damper: {error}")
+        _keep(points, "actuation.shock.mount_m", c.point(shock, "mount_m", shock_path))
     if architecture == "direct":
         _coincident(c, points, axle, "shock", "actuation.rod_mount_m", "actuation.shock.mount_m")
         return

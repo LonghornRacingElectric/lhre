@@ -1,126 +1,114 @@
 """Behavior checks for cone pairing and midpoint chaining."""
 
 import math
-from types import SimpleNamespace
-from unittest.mock import Mock
 
-from lhr_track_builder.track_builder_node import TrackBuilder
+from lhr_track_builder.track_builder_core import (
+    ConePair, LEFT, RIGHT, split_long_steps, TrackBuilderConfig, TrackBuilderCore, UNKNOWN,
+)
 import pytest
-from visualization_msgs.msg import Marker
 
 
-@pytest.fixture
-def builder():
-    """Provide algorithm state without starting a ROS node."""
-    state = SimpleNamespace(
-        _min_step_m=0.3, _max_step_m=4.0,
-        _max_turn_rad=math.radians(70.0),
-        _distance_weight=1.0, _heading_weight=1.0,
-        _have_odom=True, _veh_x=0.0, _veh_y=0.0, _veh_yaw=0.0,
-        _chaining_alg='constrained_greedy', _max_points=200,
-        _track_width=3.5, _track_width_tol=1.0,
-        _beam_width=3, _beam_depth=10,
-        _boundary_use_color=True,
-    )
-    for name in (
-        '_constrained_greedy', '_chain_path_from_vehicle',
-        '_chain_path_without_vehicle', '_get_chaining_algorithm',
-        '_fixed_width_beam_search', '_chain_midpoints', '_initial_heading',
-        '_pair_nearest', '_pair_boundary', '_pair_classified', '_get_pairing_algorithm',
-    ):
-        setattr(state, name, getattr(TrackBuilder, name).__get__(state))
-    state._greedy_chain_path = TrackBuilder._greedy_chain_path
-    return state
+def make_builder(have_odom=True, x=0.0, y=0.0, yaw=0.0, **settings):
+    """Return a core with default parameters, settings applied and the car at (x, y, yaw)."""
+    config = TrackBuilderConfig()
+    for name, value in settings.items():
+        setattr(config, name, value)
+    builder = TrackBuilderCore(config)
+    if have_odom:
+        builder.odom(x, y, yaw)
+    return builder
 
 
-def test_forward_prefix_stops_at_gap(builder):
+def set_cones(builder, left=(), right=(), unknown=()):
+    """Give the core cone maps keyed by ID, as the node's cone callback does."""
+    observations = []
+    for side, cones in ((LEFT, left), (RIGHT, right), (UNKNOWN, unknown)):
+        observations.extend((side, cone_id, x, y) for cone_id, (x, y) in dict(cones).items())
+    builder.cones(observations)
+
+
+def test_forward_prefix_stops_at_gap():
     """Exclude points behind the car and stop before a distant continuation."""
     points = [(2.0, 0.0), (-1.0, 0.0), (0.0, 0.0), (4.0, 0.0), (9.0, 0.0)]
-    assert builder._chain_path_from_vehicle(points) == [
+    assert make_builder().chain_path_from_vehicle(points) == [
         (0.0, 0.0), (2.0, 0.0), (4.0, 0.0),
     ]
 
 
-def test_sector_rotates_around_bend(builder):
+def test_sector_rotates_around_bend():
     """Follow a bend even after its points leave the original forward sector."""
-    builder._max_step_m = 1.5
+    builder = make_builder(max_step_m=1.5)
     points = [(0.0, 0.0), (1.0, 0.0), (2.0, 1.0), (2.0, 2.0), (1.0, 3.0)]
-    assert builder._constrained_greedy(points, 0) == points
+    assert builder.constrained_greedy(points, 0) == points
 
 
 @pytest.mark.parametrize('weight, expected', [(0.0, 1), (1.0, 2)])
-def test_heading_weight_changes_choice(builder, weight, expected):
+def test_heading_weight_changes_choice(weight, expected):
     """Heading cost can favor a straight continuation over a closer zigzag."""
-    builder._heading_weight = weight
+    builder = make_builder(heading_weight=weight)
     points = [(0.0, 0.0), (0.5, 0.8), (1.5, 0.0)]
-    assert builder._constrained_greedy(points, 0)[1] == points[expected]
+    assert builder.constrained_greedy(points, 0)[1] == points[expected]
 
 
-def test_sector_rejects_sharp_turn(builder):
+def test_sector_rejects_sharp_turn():
     """A nearby point outside the sector cannot win even with no heading cost."""
-    builder._heading_weight = 0.0
+    builder = make_builder(heading_weight=0.0)
     points = [(0.0, 0.0), (0.0, 1.0), (2.0, 0.0)]
-    assert builder._constrained_greedy(points, 0) == [points[0], points[2]]
+    assert builder.constrained_greedy(points, 0) == [points[0], points[2]]
 
 
-def test_heading_wrap_and_start_are_preserved(builder):
+def test_heading_wrap_and_start_are_preserved():
     """Cross the angle wrap without reversing the completed path."""
-    builder._veh_yaw = math.radians(179.0)
+    builder = make_builder(yaw=math.radians(179.0))
     points = [(0.0, 0.0), (-1.0, -0.02), (-2.0, -0.04)]
-    assert builder._chain_path_from_vehicle(points) == points
+    assert builder.chain_path_from_vehicle(points) == points
 
 
-def test_close_points_cannot_rejoin(builder):
+def test_close_points_cannot_rejoin():
     """Suppress near duplicates permanently, even with a full-circle sector."""
-    builder._max_turn_rad = math.pi
-    builder._heading_weight = 0.0
+    builder = make_builder(max_turn_deg=180.0, heading_weight=0.0)
     points = [(0.0, 0.0), (0.0, 0.0), (0.1, 0.0), (1.0, 0.0)]
-    assert builder._constrained_greedy(points, 0) == [points[0], points[3]]
+    assert builder.constrained_greedy(points, 0) == [points[0], points[3]]
 
 
-def test_no_odometry_uses_separated_neighbor(builder):
+def test_no_odometry_uses_separated_neighbor():
     """Ignore coincident and sub-minimum points when initializing direction."""
-    builder._have_odom = False
+    builder = make_builder(have_odom=False)
     points = [(0.0, 0.0), (0.0, 0.0), (0.1, 0.0), (0.0, 1.0), (0.0, 2.0)]
-    assert builder._chain_path_without_vehicle(points) == [
+    assert builder.chain_path_without_vehicle(points) == [
         points[0], points[3], points[4],
     ]
 
 
-def test_equal_scores_use_input_index(builder):
+def test_equal_scores_use_input_index():
     """Resolve symmetric candidates deterministically."""
     points = [(0.0, 0.0), (1.0, 1.0), (1.0, -1.0)]
-    assert builder._constrained_greedy(points, 0)[1] == points[1]
+    assert make_builder().constrained_greedy(points, 0)[1] == points[1]
 
 
 @pytest.mark.parametrize('points', [[], [(0.0, 0.0)]])
-def test_empty_and_single_point(builder, points):
+def test_empty_and_single_point(points):
     """Return short inputs without attempting to infer a segment."""
-    builder._have_odom = False
-    assert builder._constrained_greedy(points, 0) == points
+    assert make_builder(have_odom=False).constrained_greedy(points, 0) == points
 
 
-def test_zero_minimum_still_suppresses_duplicates(builder):
+def test_zero_minimum_still_suppresses_duplicates():
     """An exact duplicate must not produce a zero-length segment."""
-    builder._min_step_m = 0.0
+    builder = make_builder(min_step_m=0.0)
     points = [(0.0, 0.0), (0.0, 0.0), (1.0, 0.0)]
-    assert builder._constrained_greedy(points, 0) == [points[0], points[2]]
+    assert builder.constrained_greedy(points, 0) == [points[0], points[2]]
 
 
 @pytest.mark.parametrize('strategy', ['nearest', 'boundary', 'classified'])
 @pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
-def test_pairing_filters_two_midpoints(builder, strategy, algorithm):
+def test_pairing_filters_two_midpoints(strategy, algorithm):
     """Every pairing strategy enforces the sector on two-point inputs."""
-    builder._veh_x = 2.0
-    builder._chaining_alg = algorithm
-    builder._left_cones = {0: (0.0, 1.75), 1: (2.0, 1.75)}
-    builder._right_cones = {0: (0.0, -1.75), 1: (2.0, -1.75)}
-    builder._unknown_cones = {}
-    builder._track_width_tol = 0.1
-    builder._pairing_strategy = strategy
-    builder._pairing_algorithm = builder._get_pairing_algorithm()
-    result = TrackBuilder._compute_midpoints(builder)
-    assert result == [(2.0, 0.0)]
+    builder = make_builder(
+        x=2.0, chaining_alg=algorithm, track_width_tolerance=0.1, pairing_strategy=strategy)
+    set_cones(builder,
+              left={0: (0.0, 1.75), 1: (2.0, 1.75)},
+              right={0: (0.0, -1.75), 1: (2.0, -1.75)})
+    assert builder.tick() == [(2.0, 0.0)]
 
 
 @pytest.mark.parametrize('strategy, cone_count, vehicle_x, step', [
@@ -130,70 +118,61 @@ def test_pairing_filters_two_midpoints(builder, strategy, algorithm):
 @pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
 @pytest.mark.parametrize('max_points', [200, 5])
 def test_pairing_caps_path_after_vehicle_start(
-    builder, strategy, cone_count, vehicle_x, step, algorithm, max_points,
+    strategy, cone_count, vehicle_x, step, algorithm, max_points,
 ):
     """Keep forward candidates beyond the map cap, then limit the ordered path."""
-    builder._veh_x = float(vehicle_x)
-    builder._chaining_alg = algorithm
-    builder._max_points = max_points
-    builder._beam_depth = 40
-    builder._left_cones = {i: (2.0 * i, 1.75) for i in range(cone_count)}
-    builder._right_cones = {i: (2.0 * i, -1.75) for i in range(cone_count)}
-    builder._unknown_cones = {}
+    builder = make_builder(
+        x=float(vehicle_x), chaining_alg=algorithm, max_points=max_points, beam_depth=40,
+        pairing_strategy=strategy)
+    set_cones(builder,
+              left={i: (2.0 * i, 1.75) for i in range(cone_count)},
+              right={i: (2.0 * i, -1.75) for i in range(cone_count)})
     expected = [
         (float(x), 0.0) for x in range(vehicle_x, 2 * cone_count - 1, step)
     ]
-    result = getattr(TrackBuilder, '_pair_' + strategy)(builder)
-    assert result == expected[:max_points]
+    assert builder.tick() == expected[:max_points]
 
 
-def test_beam_keeps_alternative_to_greedy_dead_end(builder):
+def test_beam_keeps_alternative_to_greedy_dead_end():
     """Retain a costlier first step whose branch can continue around a corner."""
-    builder._beam_width = 2
-    builder._beam_depth = 3
-    builder._max_step_m = 1.5
+    builder = make_builder(beam_width=2, beam_depth=3, max_step_m=1.5)
     points = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (1.0, 2.0), (1.0, 3.0)]
-    assert builder._constrained_greedy(points, 0) == points[:2]
-    assert builder._fixed_width_beam_search(points, 0) == [
+    assert builder.constrained_greedy(points, 0) == points[:2]
+    assert builder.fixed_width_beam_search(points, 0) == [
         points[0], points[2], points[3], points[4],
     ]
 
 
-def test_beam_prunes_globally_and_can_keep_two_siblings(builder):
+def test_beam_prunes_globally_and_can_keep_two_siblings():
     """Two cheap siblings displace another parent; a wider beam preserves it."""
-    builder._beam_width = 2
-    builder._beam_depth = 3
-    builder._max_step_m = 1.5
     points = [
         (0.0, 0.0), (1.0, 0.0), (1.0, 1.0),
         (2.0, -0.2), (2.0, 0.2), (1.0, 2.0), (1.0, 3.0),
     ]
     # At depth two, both retained paths begin with point 1. Neither can extend.
-    assert builder._fixed_width_beam_search(points, 0) == [
+    builder = make_builder(beam_width=2, beam_depth=3, max_step_m=1.5)
+    assert builder.fixed_width_beam_search(points, 0) == [
         points[0], points[1], points[3],
     ]
-    builder._beam_width = 3
-    assert builder._fixed_width_beam_search(points, 0) == [
+    builder = make_builder(beam_width=3, beam_depth=3, max_step_m=1.5)
+    assert builder.fixed_width_beam_search(points, 0) == [
         points[0], points[2], points[5], points[6],
     ]
 
 
-def test_beam_uses_accumulated_cost(builder):
+def test_beam_uses_accumulated_cost():
     """Choose the cheaper complete prefix even when another final step is shorter."""
-    builder._beam_width = 4
-    builder._beam_depth = 2
-    builder._heading_weight = 0.0
+    builder = make_builder(beam_width=4, beam_depth=2, heading_weight=0.0)
     points = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (2.0, 1.4)]
-    assert builder._fixed_width_beam_search(points, 0) == points[:3]
+    assert builder.fixed_width_beam_search(points, 0) == points[:3]
 
 
 @pytest.mark.parametrize('depth', [1, 2, 10])
-def test_beam_depth_counts_added_points(builder, depth):
+def test_beam_depth_counts_added_points(depth):
     """Return a bounded prefix and stop naturally when every point is visited."""
-    builder._beam_depth = depth
-    builder._max_step_m = 1.1
+    builder = make_builder(beam_depth=depth, max_step_m=1.1)
     points = [(float(x), 0.0) for x in range(5)]
-    assert builder._fixed_width_beam_search(points, 0) == points[:depth + 1]
+    assert builder.fixed_width_beam_search(points, 0) == points[:depth + 1]
 
 
 @pytest.mark.parametrize('have_odom', [False, True])
@@ -203,126 +182,471 @@ def test_beam_depth_counts_added_points(builder, depth):
     [(0.0, 0.0), (0.1, 0.0), (1.0, 0.0), (2.0, 0.0), (7.0, 0.0)],
     [(0.0, 0.0), (1.0, 0.0), (2.0, 1.0), (2.0, 2.0), (1.0, 3.0)],
 ])
-def test_width_one_matches_constrained_greedy(builder, have_odom, points):
+def test_width_one_matches_constrained_greedy(have_odom, points):
     """Preserve sector, duplicate, heading, and stopping rules with one branch."""
-    builder._beam_width = 1
-    builder._have_odom = have_odom
-    builder._max_step_m = 1.5
+    builder = make_builder(have_odom=have_odom, beam_width=1, max_step_m=1.5)
     original = list(points)
-    assert builder._fixed_width_beam_search(points, 0) == (
-        builder._constrained_greedy(points, 0)
+    assert builder.fixed_width_beam_search(points, 0) == (
+        builder.constrained_greedy(points, 0)
     )
     assert points == original
 
 
-def test_beam_keeps_start_even_with_wide_sector(builder):
+def test_beam_keeps_start_even_with_wide_sector():
     """The vehicle wrapper must not reverse a path already chosen by the beam."""
-    builder._chaining_alg = 'fixed_width_beam_search'
-    builder._beam_width = 1
-    builder._max_turn_rad = math.pi
-    builder._heading_weight = 0.0
+    builder = make_builder(
+        chaining_alg='fixed_width_beam_search', beam_width=1, max_turn_deg=180.0,
+        heading_weight=0.0)
     points = [(0.0, 0.0), (-1.0, 0.0), (-2.0, 0.0)]
-    assert builder._chain_path_from_vehicle(points) == points
+    assert builder.chain_path_from_vehicle(points) == points
 
 
-def test_beam_equal_costs_use_path_indices(builder):
+def test_beam_equal_costs_use_path_indices():
     """Resolve equal-cost paths consistently at the search horizon."""
-    builder._beam_depth = 1
     points = [(0.0, 0.0), (1.0, 1.0), (1.0, -1.0)]
-    assert builder._fixed_width_beam_search(points, 0) == points[:2]
+    assert make_builder(beam_depth=1).fixed_width_beam_search(points, 0) == points[:2]
 
 
 @pytest.mark.parametrize('use_color, expected', [
     (True, []), (False, [(0.0, 0.0), (2.0, 0.0)]),
 ])
-def test_geometry_only_boundary_retains_same_color_pairs(builder, use_color, expected):
+def test_geometry_only_boundary_retains_same_color_pairs(use_color, expected):
     """The legacy width-only filter can retain edges rejected by color."""
-    builder._boundary_use_color = use_color
-    builder._track_width_tol = 0.1
-    builder._chaining_alg = 'greedy'
-    builder._left_cones = {
+    builder = make_builder(
+        boundary_use_color=use_color, track_width_tolerance=0.1, chaining_alg='greedy')
+    set_cones(builder, left={
         0: (0.0, 1.75), 1: (0.0, -1.75),
         2: (2.0, 1.75), 3: (2.0, -1.75),
-    }
-    builder._right_cones = {}
-    builder._unknown_cones = {}
-    assert TrackBuilder._pair_boundary(builder) == expected
+    })
+    assert builder.tick() == expected
 
 
 @pytest.mark.parametrize('use_color', [False, True])
 @pytest.mark.parametrize('known_color', [False, True])
-def test_boundary_accepts_unknown_color_edges(builder, use_color, known_color):
+def test_boundary_accepts_unknown_color_edges(use_color, known_color):
     """Unclassified and mixed inputs both retain plausible cross-track edges."""
-    builder._boundary_use_color = use_color
-    builder._track_width_tol = 0.1
-    builder._chaining_alg = 'greedy'
-    builder._left_cones = {0: (0.0, 1.75), 1: (2.0, 1.75)} if known_color else {}
-    builder._right_cones = {}
-    builder._unknown_cones = {0: (0.0, -1.75), 1: (2.0, -1.75)}
+    builder = make_builder(
+        boundary_use_color=use_color, track_width_tolerance=0.1, chaining_alg='greedy')
+    left = {0: (0.0, 1.75), 1: (2.0, 1.75)} if known_color else {}
+    unknown = {0: (0.0, -1.75), 1: (2.0, -1.75)}
     if not known_color:
-        builder._unknown_cones.update({2: (0.0, 1.75), 3: (2.0, 1.75)})
-    assert set(TrackBuilder._pair_boundary(builder)) == {(0.0, 0.0), (2.0, 0.0)}
+        unknown.update({2: (0.0, 1.75), 3: (2.0, 1.75)})
+    set_cones(builder, left=left, unknown=unknown)
+    assert set(builder.tick()) == {(0.0, 0.0), (2.0, 0.0)}
 
 
 @pytest.mark.parametrize('points', [
     [], [(0.0, 0.0), (1.0, 0.0)], [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)],
 ])
-def test_geometry_only_boundary_handles_degenerate_inputs(builder, points):
+def test_geometry_only_boundary_handles_degenerate_inputs(points):
     """Missing or collinear cones produce no new path."""
-    builder._boundary_use_color = False
-    builder._left_cones = {}
-    builder._right_cones = {}
-    builder._unknown_cones = dict(enumerate(points))
-    assert TrackBuilder._pair_boundary(builder) == []
+    builder = make_builder(boundary_use_color=False)
+    set_cones(builder, unknown=dict(enumerate(points)))
+    assert builder.tick() == []
 
 
-@pytest.mark.parametrize('strategy', ['nearest', 'boundary', 'classified'])
-@pytest.mark.parametrize('uncolored', [False, True])
-def test_uncolored_cone_warning_preserves_detections(builder, strategy, uncolored):
-    """Warn with a throttle and strategy guidance only for unclassified inputs."""
-    builder._pairing_strategy = strategy
-    logger = Mock()
-    builder.get_logger = Mock(return_value=logger)
-    namespaces = ['left_cones', 'right_cones']
-    if uncolored:
-        namespaces.append('cones')
-    markers = [
-        SimpleNamespace(
-            ns=namespace, id=0, action=Marker.ADD,
-            pose=SimpleNamespace(position=SimpleNamespace(x=float(i), y=0.0)),
-        )
-        for i, namespace in enumerate(namespaces)
-    ]
-    TrackBuilder._cones_cb(builder, SimpleNamespace(markers=markers))
-    assert builder._left_cones == {0: (0.0, 0.0)}
-    assert builder._right_cones == {0: (1.0, 0.0)}
-    assert builder._unknown_cones == ({0: (2.0, 0.0)} if uncolored else {})
-    if uncolored:
-        logger.warning.assert_called_once()
-        message = logger.warning.call_args.args[0]
-        assert '1 uncolored cones' in message
-        assert ('uses geometry' if strategy == 'boundary' else 'ignores') in message
-        assert logger.warning.call_args.kwargs == {'throttle_duration_sec': 5.0}
-    else:
-        logger.warning.assert_not_called()
+def test_cones_keep_the_first_position_of_a_repeated_id():
+    """A repeated marker ID moves its cone but keeps the cone's place in the map."""
+    builder = make_builder()
+    builder.cones([(LEFT, 4, 0.0, 0.0), (UNKNOWN, 4, 9.0, 9.0), (LEFT, 1, 1.0, 0.0),
+                   (LEFT, 4, 2.0, 0.0), (RIGHT, 4, 3.0, 0.0)])
+    assert list(builder.left_cones.items()) == [(4, (2.0, 0.0)), (1, (1.0, 0.0))]
+    assert builder.right_cones == {4: (3.0, 0.0)}
+    assert builder.unknown_cones == {4: (9.0, 9.0)}
+    builder.cones([])
+    assert (builder.left_cones, builder.right_cones, builder.unknown_cones) == ({}, {}, {})
 
 
-@pytest.mark.parametrize('namespace, field', [
-    ('left_cones', '_left_cones'), ('right_cones', '_right_cones'),
-    ('cones', '_unknown_cones'),
+# Each kind of bad cone: NaN, NaN in x only, +inf in y, and -inf in x.
+NON_FINITE_CONES = [
+    (LEFT, 90, math.nan, math.nan), (RIGHT, 91, math.nan, -1.75),
+    (UNKNOWN, 92, 3.0, math.inf), (LEFT, 93, -math.inf, 1.75),
+]
+
+
+@pytest.mark.parametrize('strategy', ['boundary', 'boundary_graph', 'nearest', 'classified'])
+def test_non_finite_cones_are_dropped_and_the_others_give_the_track(strategy):
+    """A NaN or infinite cone is dropped (#555). It made Delaunay raise on every tick."""
+    left = {i: (3.0 * i, 1.75) for i in range(6)}
+    right = {i: (3.0 * i, -1.75) for i in range(6)}
+    clean = make_builder(pairing_strategy=strategy)
+    set_cones(clean, left, right)
+    want = clean.tick()
+    assert len(want) > 3
+    good = ([(LEFT, i, x, y) for i, (x, y) in left.items()]
+            + [(RIGHT, i, x, y) for i, (x, y) in right.items()])
+    builder = make_builder(pairing_strategy=strategy)
+    builder.cones(good[:4] + NON_FINITE_CONES + good[4:])
+    assert builder.tick() == want
+    assert builder.tick() == want
+    assert builder.dropped_cones == len(NON_FINITE_CONES)
+    assert (builder.left_cones, builder.right_cones, builder.unknown_cones) == (left, right, {})
+    builder.cones(good)
+    assert builder.dropped_cones == 0
+    assert builder.tick() == want
+
+
+def test_a_non_finite_repeat_of_a_cone_id_keeps_its_finite_position():
+    """The dropped observation does not move the cone, whatever its place in the list."""
+    builder = make_builder()
+    builder.cones([(LEFT, 4, 2.0, 0.0), (LEFT, 4, math.nan, 0.0),
+                   (RIGHT, 5, math.inf, 1.0), (RIGHT, 5, 3.0, 0.0)])
+    assert builder.left_cones == {4: (2.0, 0.0)}
+    assert builder.right_cones == {5: (3.0, 0.0)}
+    assert builder.dropped_cones == 2
+
+
+# Sparse and wide gates (#225). Real layouts such as AMZ FSG space cones on
+# one boundary about one track width apart, so the width filter also accepts
+# pairs of consecutive cones on one boundary.
+SPARSE_SPACING_M = 4.4  # inside the 2.5 to 4.5 m width filter, above max_step_m
+SPARSE_WIDTH_M = 3.9
+
+
+def sparse_corridor(builder, count=6, width=SPARSE_WIDTH_M, spacing=SPARSE_SPACING_M):
+    """Place uncolored cones on both boundaries of a straight along +x."""
+    set_cones(builder, unknown=dict(enumerate(
+        (spacing * i, side * width / 2.0)
+        for i in range(count) for side in (1.0, -1.0))))
+    return [spacing * i for i in range(count)]
+
+
+def assert_on_centerline(path, gates):
+    """Check a published path runs along y=0 through every gate, split to 1.5 m."""
+    xs = [x for x, _ in path]
+    assert all(y == 0.0 for _, y in path)
+    assert xs[0] == gates[0] and xs[-1] == gates[-1]
+    assert set(gates) <= set(xs)
+    assert all(0.0 < b - a <= 1.5 for a, b in zip(xs, xs[1:]))
+
+
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+def test_sparse_uncolored_gates_follow_the_centerline(algorithm):
+    """Bridge gates spaced beyond max_step_m and never stop on a boundary."""
+    builder = make_builder(chaining_alg=algorithm)
+    gates = sparse_corridor(builder)
+    assert_on_centerline(builder.tick(), gates)
+
+
+def test_boundary_pair_near_the_car_is_not_the_start():
+    """Start from the nearest pair the car crosses, not a boundary pair."""
+    builder = make_builder(x=SPARSE_SPACING_M / 2.0 + 0.3, y=-1.0)
+    gates = sparse_corridor(builder)
+    assert_on_centerline(builder.tick(), gates[1:])
+
+
+@pytest.mark.parametrize('use_color', [False, True])
+def test_gates_wider_than_the_filter_are_a_fallback(use_color):
+    """Use pairs up to two tolerances wide only when no normal pair qualifies."""
+
+    def corridor(builder, width):
+        gates = sparse_corridor(builder, width=width, spacing=2.0)
+        if use_color:
+            set_cones(builder,
+                      left={i: (x, width / 2.0) for i, x in enumerate(gates)},
+                      right={i: (x, -width / 2.0) for i, x in enumerate(gates)})
+        return gates
+
+    def builder(tolerance):
+        return make_builder(
+            boundary_use_color=use_color, chaining_alg='constrained_greedy',
+            track_width_tolerance=tolerance)
+
+    wide = builder(1.0)
+    gates = corridor(wide, 5.2)
+    assert_on_centerline(wide.tick(), gates)
+    narrow = builder(0.5)
+    corridor(narrow, 5.2)
+    assert narrow.tick() == []
+    # The bound is track_width + 2 * track_width_tolerance (5.5 m), not wider.
+    corridor(wide, 5.7)
+    assert wide.tick() == []
+
+
+def test_fallback_waits_for_normal_candidates():
+    """A normal step wins over a nearer wide pair; fallbacks need pair geometry."""
+    builder = make_builder()
+    normal = ConePair((0.0, 1.0), False, False)
+    wide = ConePair((0.0, 1.0), True, False)
+    points = [(0.0, 0.0), (2.0, 0.0), (3.5, 0.0), (7.6, 0.0)]
+    pairs = [normal, wide, normal, normal]
+    assert builder.constrained_greedy(points, 0, pairs) == [points[0], points[2], points[3]]
+    # Without a normal step the wide pair and then a 5.6 m bridge are used.
+    del points[2], pairs[2]
+    assert builder.constrained_greedy(points, 0, pairs) == points
+    # Raw points never bridge, and no step exceeds twice max_step_m.
+    points = [(0.0, 0.0), (2.0, 0.0), (3.5, 0.0), (7.6, 0.0)]
+    assert builder.constrained_greedy(points, 0) == points[:3]
+    assert builder.constrained_greedy([(0.0, 0.0), (8.1, 0.0)], 0, [normal, normal]) == [
+        (0.0, 0.0)]
+
+
+def sparse_arc(builder, labels, radius=5.0, spacing=3.5, width=3.5, count=5):
+    """Place a counterclockwise arc of gates, car on gate 0; return the gates."""
+    step = spacing / radius
+    left, right, unknown = {}, {}, {}
+    gates = []
+    for i in range(count):
+        angle = -math.pi / 2.0 + i * step
+        gates.append((radius * math.cos(angle), radius * math.sin(angle)))
+        for k, (side, offset) in enumerate(((left, -width / 2.0), (right, width / 2.0))):
+            cone = ((radius + offset) * math.cos(angle), (radius + offset) * math.sin(angle))
+            (side if labels(i, k) else unknown)[2 * i + k] = cone
+    set_cones(builder, left=left, right=right, unknown=unknown)
+    builder.odom(gates[0][0], gates[0][1], 0.0)
+    return gates
+
+
+ARC_LABELS = {
+    'none': lambda gate, side: False,
+    'alternate_gates': lambda gate, side: gate % 2 == 1,
+    'inner_boundary': lambda gate, side: side == 0,
+    'seeded_half': lambda gate, side: (7 * gate + 3 * side) % 4 < 2,
+    'all': lambda gate, side: True,
+}
+
+
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+def test_sparse_arc_follows_the_centerline_whatever_the_labels(algorithm):
+    """Gates 40 degrees apart around a 5 m radius face the steps that reach them."""
+    builder = make_builder(chaining_alg=algorithm)
+    paths = {}
+    for name, labels in ARC_LABELS.items():
+        gates = sparse_arc(builder, labels)
+        path = builder.tick()
+        # Every gate in order; split points sit on the chords between them.
+        reached = [p for p in path if min(math.dist(p, g) for g in gates) < 1e-6]
+        assert len(reached) == len(gates), name
+        assert all(math.dist(p, g) < 1e-6 for p, g in zip(reached, gates)), name
+        assert all(abs(math.hypot(x, y) - 5.0) < 0.3 for x, y in path), name
+        paths[name] = path
+    # The path cannot jump as labels arrive.
+    assert all(path == paths['none'] for path in paths.values())
+
+
+@pytest.mark.parametrize('turn, step', [(90.0, 65.2), (55.0, -40.0)])
+def test_boundary_pair_beside_the_current_gate_is_not_a_step(turn, step):
+    """A sideways step can face a boundary pair that runs across the current gate."""
+    # As on FSG at 110 m and FSI at 40 m: the next gate is wide, so only a
+    # fallback, and the pair of boundary cones beside the current one is not.
+    # Each pair faces its step within 30 degrees but turns `turn` from the gate.
+    gate = ConePair((0.0, 1.0), True, False)
+    rail = ConePair((math.sin(math.radians(turn)), math.cos(math.radians(turn))), False, False)
+    beside = (2.5 * math.cos(math.radians(step)), 2.5 * math.sin(math.radians(step)))
+    points = [(0.0, 0.0), beside, (4.0, 0.0)]
+    assert make_builder().constrained_greedy(points, 0, [gate, rail, gate]) == [
+        points[0], points[2]]
+
+
+def test_parallel_gate_offset_sideways_is_a_step_not_a_fallback():
+    """The heading-based test keeps a gate the step meets at over 30 degrees."""
+    builder = make_builder()
+    gate = ConePair((0.0, 1.0), False, False)
+    # The step leans 31 degrees; the path direction between it and the
+    # heading leans 15.5. A fallback must meet its pair squarely.
+    for x, expected in ((3.0, 2), (5.0, 1)):
+        points = [(0.0, 0.0), (x, 0.6 * x)]
+        assert len(builder.constrained_greedy(points, 0, [gate, gate])) == expected
+
+
+def test_start_ignores_pairs_beyond_one_bridged_step():
+    """The first point faces the car within 2 * max_step_m, else it is the nearest."""
+    builder = make_builder()
+    along = ConePair((1.0, 0.0), False, False)
+    across = ConePair((0.0, 1.0), False, False)
+    for far, expected in ((7.5, 1), (8.5, 0)):
+        points = [(0.5, 1.0), (far, 0.0)]
+        assert builder.chain_path_from_vehicle(points, [along, across])[0] == points[expected]
+
+
+@pytest.mark.parametrize('far_pair', [False, True])
+def test_yawed_car_without_a_facing_pair_starts_nearest(far_pair):
+    """A car yawed 35 degrees faces no gate; a colored pair 25 m away is not the start."""
+    builder = make_builder(x=SPARSE_SPACING_M, yaw=math.radians(35.0))
+    gates = sparse_corridor(builder)
+    if far_pair:
+        set_cones(builder, left={0: (gates[2], 26.75)}, right={0: (gates[2], 23.25)},
+                  unknown=builder.unknown_cones)
+    assert_on_centerline(builder.tick(), gates[1:])
+
+
+def test_beam_takes_a_normal_path_over_a_bridged_one():
+    """A branch that needs a fallback never beats one that steps normally."""
+    builder = make_builder(beam_depth=2)
+    points = [(0.0, 0.0), (2.0, 0.0), (1.0, 1.4), (2.0, 3.5), (6.5, 0.0)]
+    pairs = [ConePair((0.0, 1.0), False, True)] * len(points)
+    expected = [points[0], points[2], points[3]]
+    assert builder.fixed_width_beam_search(points, 0) == expected
+    assert builder.fixed_width_beam_search(points, 0, pairs) == expected
+    # With no normal step anywhere in the beam, the bridge is taken.
+    del points[2:4], pairs[2:4]
+    assert builder.fixed_width_beam_search(points, 0, pairs) == points
+
+
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+@pytest.mark.parametrize('separation, spacing, colored', [
+    (5.0, 2.0, True), (5.0, 3.5, True), (6.0, 2.0, True), (6.0, 3.5, True),
+    # Uncolored, the far leg's diagonals can face the step when the legs
+    # are closer (README, sparse and wide gates); at 5 m main pairs across
+    # the gap too.
+    (7.0, 2.0, False),
 ])
-@pytest.mark.parametrize('action', [Marker.DELETE, Marker.DELETEALL])
-def test_cone_callback_ignores_deletion_markers(builder, namespace, field, action):
-    """Namespace cleanup markers must not replace current cone positions."""
-    builder._pairing_strategy = 'classified'
-    builder.get_logger = Mock()
-    added = Marker()
-    added.ns = namespace
-    added.id = 1
-    added.pose.position.x = 2.0
-    deleted = Marker()
-    deleted.ns = namespace
-    deleted.id = 1
-    deleted.action = action
-    TrackBuilder._cones_cb(builder, SimpleNamespace(markers=[added, deleted]))
-    assert getattr(builder, field) == {1: (2.0, 0.0)}
+def test_fallback_does_not_bridge_to_the_far_leg_of_a_hairpin(
+    algorithm, separation, spacing, colored,
+):
+    """At the end of the mapped leg, stop rather than jump onto the leg coming back."""
+    builder = make_builder(chaining_alg=algorithm, yaw=math.pi / 2.0)
+    ends = [spacing * i for i in range(int(10.0 / spacing) + 1)]
+    back = [spacing * i for i in range(int(20.0 / spacing) + 1)]
+    # Northbound leg at x = 0, southbound leg at x = separation: blue is on
+    # the left of travel, so on the far leg it is on the east.
+    left = dict(enumerate(
+        [(-1.75, y) for y in ends] + [(separation + 1.75, y) for y in back]))
+    right = dict(enumerate(
+        [(1.75, y) for y in ends] + [(separation - 1.75, y) for y in back]))
+    if colored:
+        set_cones(builder, left=left, right=right)
+    else:
+        set_cones(builder, unknown=dict(enumerate(
+            list(left.values()) + list(right.values()))))
+    path = builder.tick()
+    assert path[-1] == (0.0, ends[-1])
+    assert all(x == 0.0 for x, _ in path)
+
+
+def test_fallback_steps_take_the_facing_and_color_tests():
+    """Colors exempt a normal step only; a fallback may not cross a pair against them."""
+    builder = make_builder()
+    lean = math.radians(40.0)
+    leaning = ConePair((math.sin(lean), math.cos(lean)), False, True)
+    for x, expected in ((2.0, 2), (6.0, 1)):
+        points = [(0.0, 0.0), (x, 0.0)]
+        assert len(builder.constrained_greedy(points, 0, [None, leaning])) == expected
+    for x, forward, expected in (
+            (6.0, (1.0, 0.0), 2), (6.0, (-1.0, 0.0), 1), (6.0, None, 2),
+            (2.0, (-1.0, 0.0), 2)):
+        # A normal step keeps main's behavior even against the colors.
+        across = ConePair((0.0, -1.0), False, True, forward)
+        points = [(0.0, 0.0), (x, 0.0)]
+        assert len(builder.constrained_greedy(points, 0, [None, across])) == expected
+
+
+@pytest.mark.parametrize('north, south, forward', [
+    ('blue', 'yellow', 1.0), ('yellow', 'blue', -1.0),
+    ('blue', None, 1.0), (None, 'yellow', 1.0),
+    ('yellow', None, -1.0), (None, 'blue', -1.0), (None, None, None),
+])
+def test_pair_colors_give_the_travel_direction(north, south, forward):
+    """Blue on the left of travel and yellow on the right; no colors, no direction."""
+    cones = {'blue': {}, 'yellow': {}, None: {}}
+    cones[north][0] = (0.0, 1.75)
+    cones[south][1] = (0.0, -1.75)
+    # A far cone keeps the triangulation valid without adding a pair.
+    cones[None][2] = (30.0, 0.0)
+    for use_color in (True, False):
+        builder = make_builder(boundary_use_color=use_color)
+        set_cones(builder, left=cones['blue'], right=cones['yellow'], unknown=cones[None])
+        _, (pair,) = builder.boundary_candidates()
+        if forward is None or not use_color:
+            assert pair.forward is None
+        else:
+            assert pair.forward == pytest.approx((forward, 0.0))
+
+
+@pytest.mark.parametrize('confirmed, expected', [(False, 1), (True, 2)])
+def test_leaning_pair_needs_confirmed_colors(confirmed, expected):
+    """A pair leaning past 30 degrees from the path counts only if colors confirm it."""
+    builder = make_builder()
+    lean = math.radians(35.0)
+    axis = (math.sin(lean), math.cos(lean))
+    points = [(0.0, 0.0), (2.0, 0.0)]
+    pairs = [None, ConePair(axis, False, confirmed)]
+    assert len(builder.constrained_greedy(points, 0, pairs)) == expected
+    upright = ConePair((math.sin(math.radians(25.0)), math.cos(math.radians(25.0))),
+                       False, False)
+    assert len(builder.constrained_greedy(points, 0, [None, upright])) == 2
+
+
+def test_colored_sparse_boundaries_match_uncolored():
+    """Known colors reject boundary pairs directly; the path is the same."""
+    builder = make_builder()
+    gates = [SPARSE_SPACING_M * i for i in range(6)]
+    set_cones(builder,
+              left={i: (x, SPARSE_WIDTH_M / 2.0) for i, x in enumerate(gates)},
+              right={i: (x, -SPARSE_WIDTH_M / 2.0) for i, x in enumerate(gates)})
+    assert_on_centerline(builder.tick(), gates)
+
+
+@pytest.mark.parametrize('points, expected', [
+    ([], []), ([(1.0, 2.0)], [(1.0, 2.0)]),
+    ([(0.0, 0.0), (1.5, 0.0), (4.5, 0.0)], [(0.0, 0.0), (1.5, 0.0), (3.0, 0.0), (4.5, 0.0)]),
+    ([(0.0, 0.0), (0.0, -3.2)], [(0.0, 0.0), (0.0, -3.2 / 3), (0.0, -6.4 / 3), (0.0, -3.2)]),
+])
+def test_long_steps_are_split_evenly(points, expected):
+    """Published steps keep the about 1 m resolution pure_pursuit is tuned on."""
+    result = split_long_steps(points)
+    assert len(result) == len(expected)
+    assert [v for point in result for v in point] == pytest.approx(
+        [v for point in expected for v in point])
+
+
+@pytest.mark.parametrize('algorithm', ['constrained_greedy', 'fixed_width_beam_search'])
+@pytest.mark.parametrize('radius', [10.0, 4.5])
+def test_lap_long_path_ends_before_returning_to_the_car(algorithm, radius):
+    """A fully mapped loop must not end beside the car, where pure_pursuit would stop."""
+    builder = make_builder(chaining_alg=algorithm, beam_depth=200,
+                           x=radius, yaw=math.pi / 2)
+    angles = [2.0 * math.pi * i / 32 for i in range(32)]
+    set_cones(builder,
+              left=dict(enumerate(
+                  ((radius - 1.75) * math.cos(a), (radius - 1.75) * math.sin(a)) for a in angles)),
+              right=dict(enumerate(
+                  ((radius + 1.75) * math.cos(a), (radius + 1.75) * math.sin(a)) for a in angles)))
+    path = builder.tick()
+    travelled = [0.0]
+    for a, b in zip(path, path[1:]):
+        travelled.append(travelled[-1] + math.dist(a, b))
+    # The 4.5 m ring (28 m around) is cut after 4 * max_step_m, not 8.
+    assert travelled[-1] > 0.75 * 2.0 * math.pi * radius
+    max_step_m = TrackBuilderConfig().max_step_m
+    assert all(math.dist(point, path[0]) >= max_step_m
+               for point, arc in zip(path, travelled) if arc > 4.0 * max_step_m)
+    # It is cut at the first gate inside max_step_m of the start, no earlier
+    # (gates are at most 1.96 m apart).
+    assert math.dist(path[-1], path[0]) < 1.5 * max_step_m
+
+
+def test_end_before_loop_cuts_where_the_path_returns():
+    """Cut at the first point back within max_step_m after 4 * max_step_m of travel."""
+    builder = make_builder()
+    square = [(0.0, 0.0), (5.0, 0.0), (5.0, 5.0), (0.0, 5.0), (0.0, 3.5), (0.0, 1.0)]
+    assert builder.end_before_loop(square) == square[:4]
+    assert builder.end_before_loop(square[:4]) == square[:4]
+
+
+@pytest.mark.parametrize('settings, message', [
+    ({'min_step_m': math.nan}, 'finite'),
+    ({'min_step_m': 4.0}, 'min_step_m < max_step_m'),
+    ({'min_step_m': -0.1}, 'min_step_m < max_step_m'),
+    ({'max_turn_deg': 0.0}, 'max_turn_deg'),
+    ({'max_turn_deg': 180.5}, 'max_turn_deg'),
+    ({'distance_weight': -1.0}, 'weights'),
+    ({'distance_weight': 0.0, 'heading_weight': 0.0}, 'weights'),
+    ({'beam_width': 0}, 'beam_width'),
+    ({'beam_depth': -2}, 'beam_depth'),
+    ({'pairing_strategy': 'closest'}, 'pairing_strategy'),
+])
+def test_invalid_settings_are_refused(settings, message):
+    """Refuse chaining settings outside their limits and unknown pairing strategies."""
+    with pytest.raises(ValueError, match=message):
+        make_builder(**settings)
+
+
+def test_unknown_chaining_algorithm_fails_only_when_chaining():
+    """An unknown chaining_alg fails when three or more midpoints need ordering."""
+    builder = make_builder(chaining_alg='spiral')
+    assert builder.tick() == []
+    set_cones(builder, left={i: (2.0 * i, 1.75) for i in range(3)},
+              right={i: (2.0 * i, -1.75) for i in range(3)})
+    with pytest.raises(ValueError, match='spiral'):
+        builder.tick()

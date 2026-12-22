@@ -1,12 +1,17 @@
 'use client';
+
+import { readingAges, STALE_AFTER_MS } from "@/lib/query/latest";
+import { observedPowerKw, previousEnergySample, previousGpsSample, vcuEnergyDeltaWh } from "@/lib/trackside/readings";
 import './trackside.css';
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type MouseEvent, type ReactNode, type SetStateAction } from "react";
 import { Activity, AlertTriangle, ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Crosshair, Disc3, Download, FileText, Flag, Gauge, GraduationCap, HelpCircle, History, MapPinned, Minus, MonitorCog, Moon, NotebookText, Plus, Power, Radio, RefreshCcw, Save, Scissors, SlidersHorizontal, Square, Sun, Target, Thermometer, Timer, Trash2, Upload, Users, WifiOff, X, Zap } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/trackside/api";
 import { useCarStatus, CAR_STATE_META, humanizeReason, type CarState, type CarStatusFeed } from "@/lib/trackside/useCarStatus";
 import { EVENT_TYPES, upsertSession, patchSession, suggestSessionName, syncRegistryWithServer, type TracksideSessionInfo } from "@/lib/trackside/sessionRegistry";
 import { usePresence } from "@/lib/trackside/usePresence";
+import { parseSessionCacheEvent } from "@/lib/trackside/sessionCacheEvents";
 import { useSession } from "next-auth/react";
 import { DashLayoutEditor } from "@/components/dashlayout/DashLayoutEditor";
 import { DashMessageEditor } from "@/components/dashlayout/DashMessageEditor";
@@ -17,6 +22,7 @@ import { activeMessages, MESSAGE_ICON_GLYPH, type DashMessage } from "@/lib/dash
 import { useRacePlan } from "@/lib/dash/useRacePlan";
 import { DriveDaySetupForm, driveDaySetupToPayload, type DriveDaySetup } from "@/components/trackside/DriveDaySetupForm";
 import { ManualLapEntry } from "@/components/trackside/ManualLapEntry";
+import { LiveWorkspace } from "@/components/trackside/LiveWorkspace";
 import { parseLapTimeInput } from "@/lib/trackside/lapTime";
 import type {
   ChannelDef,
@@ -38,22 +44,22 @@ import type {
 const NATURAL_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 const DEFAULT_TRACK: TrackDefinition = {
-  name: "Orion Test Track",
-  slug: "orion-test-track",
+  name: "Artemis Test Track",
+  slug: "artemis-test-track",
   notes: "",
   gates: [],
 };
 
 const DEFAULT_CHANNEL_CHART: ChannelChartDefinition = {
-  name: "Orion Default",
-  slug: "orion-default",
-  notes: "Default Orion channel quantity/unit chart.",
+  name: "Artemis Default",
+  slug: "artemis-default",
+  notes: "Default Artemis channel quantity/unit chart.",
   entries: [],
 };
-const ANGELIQUE_CHANNEL_CHART_SLUG = "angelique-channel-chart-04-14-26";
+const ARTEMIS_CHANNEL_CHART_SLUG = DEFAULT_CHANNEL_CHART.slug;
 const DEFAULT_SOURCES: SourceDef[] = [
+  { key: "artemis", label: "Artemis" },
   { key: "orion", label: "Orion" },
-  { key: "angelique", label: "Angelique" },
 ];
 const VCU_MAX_MOTOR_RPM = 6000;
 type VcuTorqueParamSet = {
@@ -226,7 +232,7 @@ const SESSION_ENDED_KEY = "motec-live-session-ended-at";
 type CarPreset = {
   id: string;
   name: string;
-  source: "orion" | "angelique";
+  source: "orion" | "artemis";
   topic: string;
   transport: KafkaTransport;
   trackSlug: string;
@@ -400,18 +406,18 @@ function defaultCarPresets(): CarPreset[] {
       },
     },
     {
-      id: "angelique",
-      name: "Angelique",
-      source: "angelique",
-      topic: "grafana_data_angelique",
-      transport: "local",
+      id: "artemis",
+      name: "Artemis",
+      source: "artemis",
+      topic: "sensor_data",
+      transport: "kafka",
       trackSlug: DEFAULT_TRACK.slug,
-      channelChartSlug: ANGELIQUE_CHANNEL_CHART_SLUG,
+      channelChartSlug: ARTEMIS_CHANNEL_CHART_SLUG,
       metadata: {
         ...EMPTY_METADATA,
-        vehicle_id: "Angelique",
+        vehicle_id: "Artemis",
         vehicle_type: "EV",
-        event: "Angelique Live Telemetry",
+        event: "Artemis Live Telemetry",
       },
     },
   ];
@@ -430,19 +436,19 @@ function loadCarPresets(): CarPreset[] {
 function normalizeCarPreset(value: unknown): CarPreset | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<CarPreset>;
-  const source = raw.source === "angelique" ? "angelique" : "orion";
-  const name = String(raw.name || (source === "angelique" ? "Angelique" : "Orion")).trim();
+  const source = raw.source === "artemis" ? "artemis" : "orion";
+  const name = String(raw.name || (source === "artemis" ? "Artemis" : "Orion")).trim();
   const metadata = { ...EMPTY_METADATA, ...(raw.metadata || {}) };
   const channelChartSlug = String(raw.channelChartSlug || defaultChannelChartSlugForSource(source));
   const migratedChannelChartSlug =
-    source === "angelique" && raw.id === "angelique" && channelChartSlug === DEFAULT_CHANNEL_CHART.slug
-      ? ANGELIQUE_CHANNEL_CHART_SLUG
+    source === "artemis" && raw.id === "artemis" && channelChartSlug === "orion-default"
+      ? ARTEMIS_CHANNEL_CHART_SLUG
       : channelChartSlug;
   return {
     id: String(raw.id || slugifyTrackName(name) || source),
     name,
     source,
-    topic: String(raw.topic || (source === "orion" ? "orion" : `grafana_data_${source}`)),
+    topic: String(raw.topic || (source === "orion" ? "orion" : "sensor_data")),
     transport: raw.transport === "mqtt" ? "mqtt" : raw.transport === "kafka" ? "kafka" : "local",
     trackSlug: String(raw.trackSlug || DEFAULT_TRACK.slug),
     channelChartSlug: migratedChannelChartSlug,
@@ -452,6 +458,7 @@ function normalizeCarPreset(value: unknown): CarPreset | null {
 
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("live");
+  const [manualLapDraft, setManualLapDraft] = useState("");
   // First-load onboarding tour. Opens automatically until the user finishes/skips
   // it once (persisted in localStorage); re-openable any time via the help button.
   const [showTour, setShowTour] = useState(false);
@@ -474,7 +481,7 @@ function App() {
   };
   const [health, setHealth] = useState<{ source: string; postgres_enabled: boolean } | null>(null);
   const [sources, setSources] = useState<SourceDef[]>(DEFAULT_SOURCES);
-  const [source, setSource] = useState<"orion" | "angelique">("orion");
+  const [source, setSource] = useState<"orion" | "artemis">("artemis");
   const [channels, setChannels] = useState<ChannelDef[]>([]);
   const [channel, setChannel] = useState("");
   const [threshold, setThreshold] = useState(0);
@@ -554,11 +561,11 @@ function App() {
   const [liveTopic, setLiveTopic] = useState(() => localStorage.getItem("motec-live-topic") || "");
   const [liveTransport, setLiveTransport] = useState<KafkaTransport>(() => {
     const stored = localStorage.getItem("motec-live-transport");
-    return stored === "mqtt" || stored === "kafka" ? stored : "local";
+    return stored === "mqtt" || stored === "local" ? stored : "kafka";
   });
   const [carPresets, setCarPresets] = useState<CarPreset[]>(loadCarPresets);
-  const [selectedCarPresetId, setSelectedCarPresetId] = useState(() => localStorage.getItem("motec-selected-car-preset") || "orion");
-  const [carPresetDraft, setCarPresetDraft] = useState<CarPreset>(() => loadCarPresets()[0] ?? defaultCarPresets()[0]);
+  const [selectedCarPresetId, setSelectedCarPresetId] = useState(() => localStorage.getItem("motec-selected-car-preset") || "artemis");
+  const [carPresetDraft, setCarPresetDraft] = useState<CarPreset>(() => loadCarPresets().find(preset => preset.id === (localStorage.getItem("motec-selected-car-preset") || "artemis")) ?? defaultCarPresets()[1]);
   const [liveState, setLiveState] = useState<LiveSessionState>(EMPTY_LIVE_STATE);
   // Dash pacing signals (publishes targetPower + lapTrigger to the on-car dash).
   const dashSignals = useDashSignals();
@@ -672,6 +679,8 @@ function App() {
     }
     return out;
   }, [liveState.samples]);
+  const [lastKnown, setLastKnown] = useState<(Extract<LiveStreamEvent, {type: "latest"}> & {received_at_ms: number}) | null>(null);
+  useEffect(() => setLastKnown(null), [source]);
   const filteredLiveLastSample = filteredLiveSamples.at(-1) ?? liveState.lastSample;
   const filteredLiveState = useMemo<LiveSessionState>(() => ({
     ...liveState,
@@ -679,6 +688,7 @@ function App() {
     previousSample: filteredLiveSamples.length > 1 ? filteredLiveSamples[filteredLiveSamples.length - 2] : liveState.previousSample,
     samples: filteredLiveSamples,
   }), [liveState, filteredLiveLastSample, filteredLiveSamples]);
+  const displaySample = source === "artemis" && lastKnown ? lastKnown.sample : filteredLiveState.lastSample;
   const bestLap = useMemo(() => liveState.laps.reduce<LiveLap | null>((best, lap) => (!best || lap.durationMs < best.durationMs ? lap : best), null), [liveState.laps]);
   // Most recently completed lap — drives the hero "Last lap" (net + time) tile.
   const lastLap = liveState.laps.length ? liveState.laps[liveState.laps.length - 1] : null;
@@ -725,7 +735,7 @@ function App() {
     const lapTemps = selectedLaps
       .map((lap) => lap.maxCellTempC)
       .filter((t): t is number => t != null && Number.isFinite(t));
-    const currentTemp = maxCellTempFor(filteredLiveState.lastSample);
+    const currentTemp = maxCellTempFor(displaySample);
     if (lapTemps.length < 2 || currentTemp == null) {
       return { ready: false as const, lapTemps, currentTemp };
     }
@@ -737,7 +747,7 @@ function App() {
       ? currentTemp + slopeDegPerLap * lapsRemainingPlan
       : null;
     return { ready: true as const, lapTemps, currentTemp, slopeDegPerLap, projectedFinishTemp };
-  }, [selectedLaps, filteredLiveState.lastSample, lapsRemainingPlan]);
+  }, [selectedLaps, displaySample, lapsRemainingPlan]);
 
   // Headline budget: how much you can spend on EACH remaining lap from here.
   // Over-use shrinks remaining Wh → this drops; under-use grows it → this rises.
@@ -810,18 +820,14 @@ function App() {
     return () => window.clearInterval(id);
   }, [recordingStartMs]);
   const recordingElapsedMs = recordingStartMs == null ? 0 : Math.max(0, recordingNowMs - recordingStartMs);
-  const liveTorqueNm = torqueFeedbackNmFor(filteredLiveState.lastSample);
+  const liveTorqueNm = torqueFeedbackNmFor(displaySample);
   // Driver inputs for the hero (throttle %, front brake psi, steering °).
-  const heroControls = useMemo(() => driverControls(filteredLiveState.lastSample, torqueParamSet), [filteredLiveState.lastSample, torqueParamSet]);
-  const liveBadgeLabel = liveState.lastSample ? "Live" : liveState.connected ? "Listening" : liveState.running ? "Connecting" : "Standby";
-  const liveBadgeClass = liveState.lastSample ? "liveBadge liveOn" : liveState.connected ? "liveBadge liveListening" : liveState.running ? "liveBadge liveConnecting" : "liveBadge";
+  const heroControls = useMemo(() => driverControls(displaySample, torqueParamSet), [displaySample, torqueParamSet]);
 
   // ── Real liveness ───────────────────────────────────────────────────────────
-  // Wall-clock arrival time of the last live *sample* (not heartbeats). This is
-  // the truthful "telemetry is flowing right now" signal, independent of the
-  // sample's own timestamp (which is replay-time for the simulator). Updated
-  // from handleLiveEvent on every "sample" event.
+  // Artemis sample time prevents replayed backlog from appearing fresh.
   const [lastDataAtMs, setLastDataAtMs] = useState<number | null>(null);
+  const [gatewayFreshness, setGatewayFreshness] = useState<import("@/lib/query/client").GatewayLiveStatus | null>(null);
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
   // Tick once a second unconditionally so the data-age stays accurate even if
   // the local `running` flag briefly flips (e.g. a mirror mid-adopt) while real
@@ -832,6 +838,15 @@ function App() {
     return () => window.clearInterval(id);
   }, []);
   const dataAgeMs = lastDataAtMs == null ? null : Math.max(0, liveNowMs - lastDataAtMs);
+  const signalAges = lastKnown ? readingAges(lastKnown.field_times_ms, lastKnown.evaluated_at_ms + Math.max(0, liveNowMs-lastKnown.received_at_ms)) : [];
+  const staleReadings = signalAges.filter(reading => reading.stale);
+  const hasFreshData = lastKnown ? signalAges.some(reading => !reading.stale) : dataAgeMs != null && dataAgeMs < STALE_AFTER_MS;
+  const liveBadgeLabel = hasFreshData ? "Live" : displaySample ? "Stale" : liveState.connected ? "Listening" : liveState.running ? "Connecting" : "Standby";
+  const liveBadgeClass = hasFreshData ? "liveBadge liveOn" : liveState.connected ? "liveBadge liveListening" : liveState.running ? "liveBadge liveConnecting" : "liveBadge";
+  const readingStatus = lastKnown ? <details className="freshTag" title="Each value retains its original observation time. Stale readings are display-only.">
+    <summary>Last known: {staleReadings.length} stale{lastKnown.coverage === "persisted_only" ? " · stored data only" : ""}</summary>
+    <ul>{signalAges.map(reading => <li key={reading.signal}>{reading.signal}: {reading.stale ? "STALE" : "fresh"} · {(reading.ageMs/1000).toFixed(1)} s old · {new Date(reading.stamp).toLocaleTimeString()}</li>)}</ul>
+  </details> : null;
   // Last GPS coordinate we saw + when it last changed, for the Live Position
   // readout's freshness (see gpsFixAgeMs).
   const lastGpsFixRef = useRef<{ lat: number; lon: number; at: number } | null>(null);
@@ -846,16 +861,18 @@ function App() {
   // used to flip the badge to "Offline" even while gauges kept updating. We
   // only fall back to the connection state when no data is actually flowing.
   const uplink: "idle" | "connecting" | "waiting" | "live" | "stale" | "down" =
-    dataAgeMs != null && dataAgeMs < 3500
+    source === "artemis" && liveState.running && gatewayFreshness?.ready === false ? "connecting"
+      : source === "artemis" && liveState.running && (gatewayFreshness?.kafka_lag_messages ?? 0) > 0 ? "stale"
+      : dataAgeMs != null && dataAgeMs < STALE_AFTER_MS
       ? "live"
       : dataAgeMs != null && dataAgeMs < 12000
         ? "stale"
         : dataAgeMs != null
-          ? (liveState.running ? "down" : "idle") // had data, now silent
+          ? (liveState.running ? (liveState.connected ? "waiting" : "down") : "idle") // silence is not a transport failure
           : !liveState.running
             ? "idle"
             : waitingForMs > 12000
-              ? "down" // never got data after 12s of running — car is off
+              ? (liveState.connected ? "waiting" : "down")
               : liveState.connected
                 ? "waiting"
                 : "connecting";
@@ -1130,15 +1147,16 @@ function App() {
 
   // Deep-link from the homepage "Car Status" card (/trackside-live?focus=car):
   // land on the Live tab and scroll the car-status panel into view.
+  // Follows the query, so the navbar's Car Status link works when this page is already open.
+  const focusParam = useSearchParams().get("focus");
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (new URLSearchParams(window.location.search).get("focus") !== "car") return;
+    if (focusParam !== "car") return;
     setActiveTab("live");
     const id = window.setTimeout(() => {
       document.getElementById("car-status-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 200);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [focusParam]);
 
   // Tick once a second while the Dash tab is open so the link-health "Xs ago"
   // ages and the dash-silent warning stay live without a new message.
@@ -1404,23 +1422,39 @@ function App() {
   }, [isMirror, sessionStartedAt, sessionDayId, resumeAvailable]);
 
   // Mirror clients adopt the leader's shared session (laps, totals, lap-in-
-  // progress, targets, identity) by polling the session-cache, while keeping
-  // their own live gauges from the stream. Skipped entirely for the leader.
+  // progress, targets, identity), while keeping their own live gauges from the
+  // stream. The session-cache stream pushes each leader save at once. The 2 s
+  // poll runs only while that stream is down. Skipped entirely for the leader.
   useEffect(() => {
     if (!isMirror) return;
     let cancelled = false;
+    let streamOpen = false;
+    // Counts stream pushes. A poll that was in flight during a push holds an
+    // older session, so it is dropped.
+    let pushes = 0;
     const pull = async () => {
+      if (streamOpen) return;
+      const pushesAtStart = pushes;
       try {
         const saved = await api.latestLiveSession<SavedSession>();
-        if (cancelled || !saved) return;
+        if (cancelled || !saved || streamOpen || pushes !== pushesAtStart) return;
         adoptSharedSession(saved);
       } catch {
         // No shared session yet / unreachable — keep showing live gauges.
       }
     };
+    const source = new EventSource("/api/motec/live/session-cache/stream");
+    source.onopen = () => { streamOpen = true; };
+    source.onerror = () => { streamOpen = false; };
+    source.onmessage = (message) => {
+      if (cancelled) return;
+      const event = parseSessionCacheEvent<SavedSession>(message.data);
+      if (event) pushes++;
+      if (event?.type === "saved") adoptSharedSession(event.session);
+    };
     void pull();
     const iv = window.setInterval(pull, 2000);
-    return () => { cancelled = true; window.clearInterval(iv); };
+    return () => { cancelled = true; source.close(); window.clearInterval(iv); };
   }, [isMirror]);
 
   useEffect(() => {
@@ -1856,7 +1890,8 @@ function App() {
     setCarPresetDraft(fallback);
   }
 
-  async function startLiveData(sourceOverride?: "orion" | "angelique") {
+  async function startLiveData(sourceOverride?: "orion" | "artemis") {
+    setGatewayFreshness(null);
     const useSource = sourceOverride ?? source;
     setEventEnded(false);
     liveSourceRef.current?.close();
@@ -1872,7 +1907,7 @@ function App() {
       ...(shouldResumeSession ? existing : EMPTY_LIVE_STATE),
       running: true,
       connected: false,
-      status: liveTransport === "local" ? "Connecting to local replay topic..." : liveTransport === "mqtt" ? "Connecting to MQTT..." : "Connecting to Kafka...",
+      status: useSource === "artemis" ? "Connecting to query gateway..." : liveTransport === "local" ? "Connecting to local replay topic..." : liveTransport === "mqtt" ? "Connecting to MQTT..." : "Connecting to Kafka...",
       startedAt: existing.startedAt ?? Date.now(),
     };
     liveStateRef.current = nextLiveState;
@@ -1975,7 +2010,7 @@ function App() {
 
   // Start a fresh, named session: close out any prior record, clear state, stamp
   // the metadata for exports + the logsync registry, and re-arm the feed.
-  function startNewSession(draft: { name: string; car: "orion" | "angelique"; driver: string; eventType: string; venue: string }) {
+  function startNewSession(draft: { name: string; car: "orion" | "artemis"; driver: string; eventType: string; venue: string }) {
     if (isMirrorRef.current) return;
     if (sessionInfo) patchSession(sessionInfo.id, { endedAt: Date.now(), laps: liveStateRef.current.laps.length });
     clearLiveSessionState();
@@ -2304,18 +2339,25 @@ function App() {
   }
 
   function handleLiveEvent(event: LiveStreamEvent) {
+    if (event.type === "latest") {
+      setLastKnown({...event, received_at_ms: Date.now()});
+      if (event.live) setGatewayFreshness(event.live);
+      return;
+    }
     if (event.type === "status") {
-      if (!event.ok) {
+      if (event.live) setGatewayFreshness(event.live);
+      if (!event.ok && !event.recoverable) {
         liveSourceRef.current?.close();
         liveSourceRef.current = null;
       }
       setLiveState((prev) => ({
         ...prev,
-        running: event.ok ? prev.running : false,
-        connected: event.ok,
+        running: prev.running,
+        connected: event.ok || !!event.recoverable,
         status: event.ok ? event.message : `${event.message}${event.detail ? ` ${event.detail}` : ""}`,
         topic: event.topic || prev.topic,
       }));
+      if (!event.ok && !event.recoverable) scheduleLiveReconnect();
       return;
     }
     if (event.type === "heartbeat") {
@@ -2333,7 +2375,7 @@ function App() {
     }
     if (event.type !== "sample") return;
     lastSampleWallRef.current = Date.now();
-    setLastDataAtMs(lastSampleWallRef.current);
+    setLastDataAtMs(event.sample.source === "artemis" ? Math.min(lastSampleWallRef.current, event.sample.t) : lastSampleWallRef.current);
     const completedLap = processLiveSample(event.sample);
     if (completedLap && liveAutoDownloadRef.current) {
       void downloadLiveLap(completedLap);
@@ -2350,7 +2392,7 @@ function App() {
     // zeroed total that the mirror blindly adopted). adoptSharedSession keeps
     // these locally-integrated totals rather than clobbering them.
     if (isMirrorRef.current) {
-      const prev = current.lastSample;
+      const prev = previousEnergySample(current.samples, sample.t);
       // VCU is the source of truth for energy. No client-side integrator;
       // we just relay the per-sample DELTAS of the VCU's cumulative
       // net_energy + regen_energy. Energy reads 0 until the VCU emits 0x1C9.
@@ -2377,9 +2419,10 @@ function App() {
     // power×dt on the client any more. Until the VCU emits 0x1C9, the deltas
     // are 0 and the website shows 0 Wh — that's correct: we don't know the
     // truth so we don't fake it.
-    const { outDeltaWh: energyOutDeltaWh, inDeltaWh: energyInDeltaWh } = vcuEnergyDeltaWh(previous, sample);
+    const { outDeltaWh: energyOutDeltaWh, inDeltaWh: energyInDeltaWh } = vcuEnergyDeltaWh(previousEnergySample(current.samples, sample.t), sample);
     const energyDeltaWh = energyOutDeltaWh - energyInDeltaWh;
-    const distanceDeltaM = previous && hasGps(previous) && hasGps(sample) ? distanceMeters(previous.lat, previous.lon, sample.lat, sample.lon) : 0;
+    const previousGps = previousGpsSample(current.samples, sample.t);
+    const distanceDeltaM = previousGps && hasGps(previousGps) && hasGps(sample) ? distanceMeters(previousGps.lat, previousGps.lon, sample.lat, sample.lon) : 0;
     let lapStartMs = current.lapStartMs;
     let sectorStartMs = current.sectorStartMs;
     let nextSplitIndex = current.nextSplitIndex;
@@ -2396,12 +2439,13 @@ function App() {
     // and the implied speed is plausible — a teleport spike is a bad fix, not a
     // real crossing. (Sector splits now also run live, not just on file replay,
     // so GPS auto-timing backs up the manual lap button for redundancy.)
-    const gpsStepSpeed = dtSeconds > 0 ? distanceDeltaM / dtSeconds : 0;
-    const gpsTrustworthy = previous != null && hasGps(previous) && hasGps(sample) && gpsStepSpeed <= MAX_PLAUSIBLE_GPS_MPS;
+    const gpsDtSeconds = previousGps ? (sample.t - previousGps.t) / 1000 : 0;
+    const gpsStepSpeed = gpsDtSeconds > 0 ? distanceDeltaM / gpsDtSeconds : 0;
+    const gpsTrustworthy = previousGps != null && hasGps(previousGps) && hasGps(sample) && gpsStepSpeed <= MAX_PLAUSIBLE_GPS_MPS;
     if (gpsTrustworthy) {
       const startGate = trackForLive.gates.find((gate) => gate.role === "start_finish");
       const splits = trackForLive.gates.filter((gate) => gate.role === "split");
-      if (startGate && !current.gateDisarmed && sampleCrossesGate(previous, sample, startGate)) {
+      if (startGate && !current.gateDisarmed && sampleCrossesGate(previousGps, sample, startGate)) {
         if (lapStartMs && sample.t - lapStartMs > 5000) {
           const durationMs = sample.t - lapStartMs;
           const finalSectorMs = sectorStartMs ? sample.t - sectorStartMs : durationMs;
@@ -2436,7 +2480,7 @@ function App() {
         resetDelta = true;
       } else if (lapStartMs && nextSplitIndex < splits.length) {
         const nextGate = splits[nextSplitIndex];
-        if (sampleCrossesGate(previous, sample, nextGate)) {
+        if (sampleCrossesGate(previousGps, sample, nextGate)) {
           const sectorStart = sectorStartMs ?? lapStartMs;
           const sectorMs = sample.t - sectorStart;
           if (sectorMs > 500) {
@@ -2635,8 +2679,8 @@ function App() {
   // A lap timed elsewhere (official timing, a stopwatch): just its duration.
   // No samples, sectors or energy, so it shows in the table and counts toward
   // laps and the average, nothing else.
-  function addManualLap(durationMs: number) {
-    if (isMirrorRef.current || !(durationMs > 0)) return;
+  function addManualLap(durationMs: number): boolean {
+    if (isMirrorRef.current || !(durationMs > 0)) return false;
     const current = liveStateRef.current;
     const endMs = Date.now();
     const n = current.laps.length + 1;
@@ -2661,6 +2705,7 @@ function App() {
     persistLiveSession(next, { saveLocal: true, saveBackend: true, includeFullLapSamples: false });
     lastSavedLapCountRef.current = next.laps.length;
     setLiveState(next);
+    return true;
   }
 
   function toggleLapSelected(lapId: string) {
@@ -2855,7 +2900,7 @@ function App() {
     liveStateRef.current = restored;
     lastSavedLapCountRef.current = laps.length;
     setLiveState(restored);
-    if (saved.source === "orion" || saved.source === "angelique") setSource(saved.source);
+    if (saved.source === "orion" || saved.source === "artemis") setSource(saved.source);
     if (saved.topic) setLiveTopic(saved.topic);
     setTargetLaps(saved.targetLaps ?? 0);
     setTargetEnergyKwh(saved.targetEnergyKwh && saved.targetEnergyKwh > 0 ? saved.targetEnergyKwh : PACK_ENERGY_KWH);
@@ -3034,6 +3079,337 @@ function App() {
     }
   }
 
+  // Built only while the Live tab is showing; both the workspace and the stacked fallback read from it.
+  const buildLivePanels = () => ({
+    status: (
+              <div id="car-status-anchor">
+              <CarStatusPanel
+                feed={carStatus}
+                carState={carState}
+                stale={carStateStale}
+                ageMs={carStateAgeMs}
+                uplinkLabel={uplinkMeta.label}
+                uplinkDot={uplinkMeta.dot}
+                running={liveState.running}
+              />
+              </div>
+    ),
+    laps: (
+              <Panel
+                title="Live Laps"
+                icon={<Timer size={18} />}
+                headerRight={liveState.laps.length !== selectedLaps.length
+                  ? <><strong>{selectedLaps.length}</strong>/{liveState.laps.length} counted</>
+                  : undefined}
+              >
+                <LiveLapTable
+                  laps={liveState.laps}
+                  bestLap={bestLap}
+                  bestSectors={bestSectors}
+                  currentSectors={liveState.currentSectors}
+                  currentLapElapsedMs={liveLapElapsedMs}
+                  currentLapEnergyWh={liveState.lapEnergyWh}
+                  currentLapEnergyOutWh={liveState.lapEnergyOutWh}
+                  currentLapEnergyInWh={liveState.lapEnergyInWh}
+                  sectorCount={liveSectorCount}
+                  selectedLapIds={selectedLapIds}
+                  onToggleLap={toggleLapSelected}
+                  onEditLapTime={editLapDuration}
+                  onEditLapNote={editLapNote}
+                  onDeleteLap={deleteLap}
+                  editable={!isMirror}
+                  targetEnergyPerLapWh={targetEnergyPerLapWh}
+                  averages={lapAverages}
+                />
+                <ManualLapEntry disabled={isMirror} value={manualLapDraft} onValueChange={setManualLapDraft} onAdd={addManualLap} />
+              </Panel>
+    ),
+    pack: (
+              <PackStatusPanel state={liveState} displayState={{ ...filteredLiveState, lastSample: displaySample }} soeCutoffCellV={soeCutoffCellV} />
+    ),
+    cells: (
+              <CellThermalsPanel sample={displaySample} />
+    ),
+    plan: dynamicLapBudgetWh != null ? (
+                <Panel
+                  title="Energy Plan"
+                  icon={<Zap size={18} />}
+                  headerRight={
+                    <>Laps <strong>{lapsCompletedPlan}</strong> done · <strong>{lapsRemainingPlan ?? "—"}</strong> left</>
+                  }
+                >
+                  <div className="energyPlanTiles">
+                    <Metric label="Used / Remaining" value={`${energyUsedWh.toFixed(0)} / ${(remainingBudgetWh ?? 0).toFixed(0)} Wh`} />
+                    <Metric
+                      label="Budget / lap (live)"
+                      value={`${dynamicLapBudgetWh.toFixed(0)} Wh`}
+                      tone={budgetVsTargetWh != null && budgetVsTargetWh >= 0 ? "good" : ""}
+                    />
+                  </div>
+                  {budgetVsTargetWh != null ? (
+                    <small style={{ color: budgetVsTargetWh >= 0 ? "#5cb87a" : "#ff4d4f", fontWeight: 600, display: "block", marginTop: 6 }}>
+                      {budgetVsTargetWh >= 0 ? "▲" : "▼"} {Math.abs(budgetVsTargetWh).toFixed(0)} Wh/lap {budgetVsTargetWh >= 0 ? "under" : "over"} budget — recalculates live each completed lap from energy used.
+                    </small>
+                  ) : null}
+                </Panel>
+              ) : null,
+    traction: (
+              <TractionControlPanel sample={displaySample} />
+    ),
+    thermal: (
+              <BatteryThermalProjectionPanel
+                projection={batteryThermalProjection}
+                targetLaps={targetLaps}
+                lapsCompleted={lapsCompletedPlan}
+                limitC={batteryTempLimitC}
+                onLimitC={(v) => { setBatteryTempLimitC(v); localStorage.setItem("battery-temp-limit-c", String(v)); }}
+                isMirror={isMirror}
+              />
+    ),
+    vitals: (
+              <Panel title="Vitals Window" icon={<Gauge size={18} />}>
+                <VitalsWindowChart state={filteredLiveState} windowS={energyWindowS} />
+              </Panel>
+    ),
+    driver: (
+              <DriverControlsPanel sample={displaySample} torqueParamSet={torqueParamSet} />
+    ),
+    energy: (
+                  <Panel title="Energy Window" icon={<Zap size={18} />}>
+                    <EnergyWindowChart
+                      state={filteredLiveState}
+                      windowS={energyWindowS}
+                      onWindowS={setEnergyWindowS}
+                    />
+                  </Panel>
+    ),
+    temperature: (
+                  <Panel title="Temperature Window" icon={<Thermometer size={18} />}>
+                    <TemperatureWindowChart
+                      state={filteredLiveState}
+                      windowS={energyWindowS}
+                    />
+                  </Panel>
+    ),
+    temps: (
+                  <TempsStatusPanel sample={displaySample} />
+    ),
+    map: (
+              <LivePositionPanel
+                state={filteredLiveState}
+                sample={displaySample}
+                status={liveHasGpsFix && dataAgeMs != null && dataAgeMs < 3000 ? "live" : liveHasGpsFix ? "stale" : "dead"}
+                fix={curGpsFix}
+                fixAgeMs={gpsFixAgeMs}
+                gates={track.gates}
+                onDrawGate={handleDrawGate}
+                center={builderCenter}
+                onCenter={setBuilderCenter}
+                targetSpanM={selectedTrackView?.spanM}
+              />
+    ),
+    livedata: (
+                <Panel title="Live Data" icon={<Gauge size={18} />}>
+                  <LiveDataPanel state={filteredLiveState} />
+                </Panel>
+    ),
+    setup: (
+              <Panel title="Live Setup" icon={<SlidersHorizontal size={18} />}>
+                <div className="trackForm">
+                  <label>
+                    <span>Car</span>
+                    <select
+                      value={source}
+                      disabled={liveState.running}
+                      onChange={(e) => setSource(e.target.value as "orion" | "artemis")}
+                    >
+                      {sources.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Track</span>
+                    <select value={track.slug} onChange={(e) => setTrack(normalizeTrack(tracks.find((t) => t.slug === e.target.value) ?? track))}>
+                      <option value={track.slug}>{track.name}</option>
+                      {tracks.filter((t) => t.slug !== track.slug).map((t) => <option key={t.slug} value={t.slug}>{t.name}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Channel chart</span>
+                    <select value={channelChart.slug} onChange={(e) => setChannelChart(channelCharts.find((chart) => chart.slug === e.target.value) ?? channelChart)}>
+                      <option value={channelChart.slug}>{channelChart.name}</option>
+                      {channelCharts.filter((chart) => chart.slug !== channelChart.slug).map((chart) => <option key={chart.slug} value={chart.slug}>{chart.name}</option>)}
+                    </select>
+                  </label>
+                  {/* Connection knobs are dev/debug only — prod streams the car
+                      automatically. Tucked away so the focused setup stays clean. */}
+                  <details className="advancedConn">
+                    <summary>Connection (advanced)</summary>
+                    <label>
+                      <span>Topic source</span>
+                      <select value={source === "artemis" ? "kafka" : liveTransport} disabled={liveState.running || source === "artemis"} onChange={(e) => setLiveTransport(e.target.value as KafkaTransport)}>
+                        <option value="local">Local replay bus (simulator)</option>
+                        <option value="kafka">{source === "artemis" ? "Query gateway" : "Kafka broker (car)"}</option>
+                        <option value="mqtt">MQTT broker (car direct)</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Topic</span>
+                      <input value={liveTopic} placeholder={source === "artemis" ? "sensor_data" : liveTransport === "mqtt" ? "orion" : `grafana_data_${source}`} disabled={liveState.running} onChange={(e) => setLiveTopic(e.target.value)} />
+                    </label>
+                    <label>
+                      <span>Sample rate</span>
+                      <select value={liveSampleHz} disabled={liveState.running} onChange={(e) => setLiveSampleHz(Number(e.target.value))}>
+                        <option value={1}>1 Hz</option>
+                        <option value={2}>2 Hz</option>
+                        <option value={5}>5 Hz</option>
+                        <option value={10}>10 Hz</option>
+                        <option value={20}>20 Hz</option>
+                      </select>
+                    </label>
+                  </details>
+                  <label>
+                    <span>Race laps (synced)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={targetLaps || ""}
+                      placeholder="e.g. 22"
+                      title="Total race laps — shared with every trackside client; drives the energy budget"
+                      onChange={(e) => {
+                        const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                        setTargetLaps(n);
+                        racePlan.push(n, targetEnergyKwh, soeCutoffCellV);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>Usable pack budget kWh (synced)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      value={targetEnergyKwh || ""}
+                      placeholder={PACK_ENERGY_KWH.toFixed(2)}
+                      onChange={(e) => {
+                        const v = Math.max(0, Number(e.target.value) || 0);
+                        setTargetEnergyKwh(v);
+                        racePlan.push(targetLaps, v, soeCutoffCellV);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>OCV cutoff V</span>
+                    <input
+                      type="number"
+                      min={2}
+                      max={4.2}
+                      step={0.01}
+                      value={soeCutoffCellV || ""}
+                      placeholder={DEFAULT_SOE_CUTOFF_CELL_V.toFixed(2)}
+                      disabled={isMirror}
+                      onChange={(e) => {
+                        const v = normalizeSoeCutoffCellV(Number(e.target.value) || DEFAULT_SOE_CUTOFF_CELL_V);
+                        setSoeCutoffCellV(v);
+                        racePlan.push(targetLaps, targetEnergyKwh, v);
+                      }}
+                    />
+                  </label>
+                  {targetEnergyPerLapWh != null ? (
+                    <small className="muted">
+                      Usable budget {targetEnergyKwh.toFixed(2)} kWh to {soeCutoffCellV.toFixed(2)} V min-cell OCV ÷ {targetLaps} = {targetEnergyPerLapWh.toFixed(0)} Wh/lap even split.
+                    </small>
+                  ) : null}
+                  {/* Live energy-plan tiles moved to the Energy Plan panel
+                      under Pack Status — they read better next to pack state
+                      than buried under the configuration inputs. */}
+                  <div className="feedControl">
+                    <div>
+                      <strong>Live feed</strong>
+                      <small>Auto-starts on load and reconnects if it drops — no need to start it.</small>
+                    </div>
+                      <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>{readingStatus}
+                  </div>
+                  {sessionInfo ? (
+                    <div className="sessionTag" title={`Started ${new Date(sessionInfo.startedAt).toLocaleString()}`}>
+                      <strong>{sessionInfo.name}</strong>
+                      <small>{[sessionInfo.eventType, sessionInfo.driver, sessionInfo.venue].filter(Boolean).join(" · ") || "no metadata"}</small>
+                    </div>
+                  ) : null}
+                  <div className="sessionFileRow">
+                    <button type="button" className="primary" disabled={isMirror} onClick={() => setNewSessionOpen(true)}>
+                      <Plus size={15} /> New Session
+                    </button>
+                    <button type="button" className="tool" onClick={() => setSetupOpen(true)} title="Drive-day setup: conditions, alignment, shocks, tires, aero — saved to the session's drive_day record">
+                      <SlidersHorizontal size={15} /> Drive Day Setup
+                    </button>
+                    <button type="button" className="tool" onClick={saveSessionFile}>
+                      <Save size={15} /> Save JSON
+                    </button>
+                    <button type="button" className="tool" disabled={!liveState.laps.length} onClick={downloadSessionCsv}>
+                      <Download size={15} /> Laps CSV
+                    </button>
+                    <button type="button" className="tool" onClick={() => sessionFileInputRef.current?.click()}>
+                      <Upload size={15} /> Load
+                    </button>
+                    <input
+                      ref={sessionFileInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      style={{ display: "none" }}
+                      onChange={loadSessionFile}
+                    />
+                  </div>
+                  <div className="dangerZone">
+                    <div>
+                      <strong>Reset saved run</strong>
+                      <small>Clears laps + cache and keeps streaming. Use New Session to also tag a fresh run.</small>
+                    </div>
+                    <button type="button" className="tool dangerTool" disabled={isMirror} onClick={resetLiveSession}>
+                      <Trash2 size={15} /> Reset All
+                    </button>
+                  </div>
+                </div>
+              </Panel>
+    ),
+    gforce: <GForcePanel state={filteredLiveState} />,
+    strategy: (
+      <EnergyStrategyPanel
+        state={liveState}
+        targetLaps={targetLaps}
+        targetEnergyKwh={targetEnergyKwh}
+        targetEnergyPerLapWh={targetEnergyPerLapWh}
+        soeCutoffCellV={soeCutoffCellV}
+        averages={lapAverages}
+      />
+    ),
+    metadata: (
+              <Panel title="Pre-Set Metadata" icon={<FileText size={18} />}>
+                <MetadataFields
+                  compact
+                  values={metadataDraft}
+                  onChange={(key, value) => setMetadataDraft((prev) => ({ ...prev, [key]: value }))}
+                />
+              </Panel>
+    ),
+  });
+
+  const P = (activeTab === "live" ? buildLivePanels() : null) as ReturnType<typeof buildLivePanels>;
+
+  // Shared by the header (desktop) and the standalone tab bar (phones/tablets).
+  const tabButtons = (
+    <>
+        <button className={activeTab === "live" ? "tab activeTab" : "tab"} onClick={() => setActiveTab("live")}>
+          <Radio size={16} /> Live Viewer
+        </button>
+        <button className={activeTab === "track-builder" ? "tab activeTab" : "tab"} onClick={() => setActiveTab("track-builder")}>
+          <MapPinned size={16} /> Track Builder
+        </button>
+        <button className={activeTab === "dash" ? "tab activeTab" : "tab"} onClick={() => setActiveTab("dash")}>
+          <Gauge size={16} /> Dash
+        </button>
+    </>
+  );
+
   return (
     <main className={phoneFull ? "shell" : "shell driveMode"}>
       {/* Phone drive view — CSS shows it only at <=760px in driveMode. Layout from
@@ -3042,7 +3418,7 @@ function App() {
       <section className="driveView" aria-label="Drive view">
         <div className="driveChips">
           <button className="tool driveFull" onClick={() => setPhoneFull(true)}>Full view</button>
-          <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>
+          <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>{readingStatus}
           <span className="freshTag"><span className={`dot ${gpsTag.dot}`} /> {gpsTag.label}</span>
           {isMirror ? (
             <>
@@ -3203,6 +3579,9 @@ function App() {
           <h1>Trackside Live</h1>
           <p>Live telemetry, lap timing &amp; energy strategy · MoTeC / CSV export · track builder</p>
         </div>
+        <nav className="topTabs" aria-label="Telemetry workspace">
+          {tabButtons}
+        </nav>
         <div className="topActions">
           <span
             className={`clientsBadge${presence.clients >= presence.max ? " atLimit" : ""}`}
@@ -3229,8 +3608,8 @@ function App() {
             <span className="statusSrc">{sourceLabel}</span>
           </div>
           {/* plain <a>: a full load keeps trackside.css out of the viewer */}
-          <a className="tool" href="/trackside-retro" title="Review a drive day from the database: laps, sectors, corners, cones">
-            <History size={14} /> Retro
+          <a className="tool" href="/trackside-retro" title="Open LAPDOG to review a past drive day: laps, sectors, corners, cones, video">
+            <History size={14} /> LAPDOG
           </a>
           <button className="tool driveToggle" onClick={() => setPhoneFull(false)}>Drive view</button>
           <button className="tool iconOnly" onClick={() => setShowTour(true)} aria-label="Show guided tour" title="Guided tour">
@@ -3317,22 +3696,14 @@ function App() {
           (their sections still render if activeTab is set to them) but the buttons
           are hidden for now — re-add a button here to bring either back. */}
       <nav className="tabBar" aria-label="Telemetry workspace">
-        <button className={activeTab === "live" ? "tab activeTab" : "tab"} onClick={() => setActiveTab("live")}>
-          <Radio size={16} /> Live Viewer
-        </button>
-        <button className={activeTab === "track-builder" ? "tab activeTab" : "tab"} onClick={() => setActiveTab("track-builder")}>
-          <MapPinned size={16} /> Track Builder
-        </button>
-        <button className={activeTab === "dash" ? "tab activeTab" : "tab"} onClick={() => setActiveTab("dash")}>
-          <Gauge size={16} /> Dash
-        </button>
+        {tabButtons}
       </nav>
 
       {activeTab === "exporter" ? <section className="grid">
         <aside className="sidebar">
           <Panel title="Days" icon={<CalendarDays size={18} />}>
             <div className="sourceRow">
-              <select value={source} onChange={(e) => setSource(e.target.value as "orion" | "angelique")}>
+              <select value={source} onChange={(e) => setSource(e.target.value as "orion" | "artemis")}>
                 {sources.map((item) => (
                   <option key={item.key} value={item.key}>{item.label}</option>
                 ))}
@@ -3604,7 +3975,7 @@ function App() {
                 ) : (
                   <span className={liveBadgeClass}><Radio size={14} /> {liveBadgeLabel}</span>
                 )}
-                <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>
+                <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>{readingStatus}
                 <span className="freshTag" title={sfGateDefined ? "GPS auto-lap detection is active and backs up the manual Log Lap button" : "Define a start/finish gate in Track Builder to enable GPS auto-lap"}>
                   <span className={`dot ${gpsTag.dot}`} /> {gpsTag.label}
                 </span>
@@ -3826,94 +4197,48 @@ function App() {
             </div>
           </div>
 
+          <LiveWorkspace
+            panels={[
+                { id: "laps", title: "Live laps", node: P.laps, defaultCol: 0, defaultWeight: 1.6 },
+                { id: "plan", title: "Energy plan", node: P.plan, defaultCol: 0 },
+                { id: "status", title: "Car status", node: P.status, defaultCol: 0, defaultVisible: false },
+                { id: "traction", title: "Traction control", node: P.traction, defaultCol: 0, defaultVisible: false },
+                { id: "thermal", title: "Battery thermals", node: P.thermal, defaultCol: 1 },
+                { id: "vitals", title: "Vitals", node: P.vitals, defaultCol: 1, defaultWeight: 1.3 },
+                { id: "driver", title: "Driver controls", node: P.driver, defaultCol: 1, defaultVisible: false },
+                { id: "energy", title: "Energy window", node: P.energy, defaultCol: 1, defaultVisible: false },
+                { id: "temperature", title: "Temperature window", node: P.temperature, defaultCol: 1, defaultVisible: false },
+                { id: "temps", title: "Temps", node: P.temps, defaultCol: 1, defaultVisible: false },
+                { id: "gforce", title: "G-forces", node: P.gforce, defaultCol: 1, defaultVisible: false },
+                { id: "pack", title: "Pack status", node: P.pack, defaultCol: 2 },
+                { id: "map", title: "Live position", node: P.map, defaultCol: 2, defaultWeight: 1.3 },
+                { id: "cells", title: "Cell thermals", node: P.cells, defaultCol: 1 },
+                { id: "livedata", title: "Live data", node: P.livedata, defaultCol: 2, defaultVisible: false },
+                { id: "setup", title: "Live setup", node: P.setup, defaultCol: 2, defaultWeight: 1.4, defaultVisible: false },
+                { id: "strategy", title: "Energy strategy", node: P.strategy, defaultCol: 2, defaultVisible: false },
+                { id: "metadata", title: "Pre-set metadata", node: P.metadata, defaultCol: 2, defaultVisible: false },
+            ]}
+            fallback={(
           <div className="liveLayout">
             <div className="leftRail">
-              <div id="car-status-anchor">
-              <CarStatusPanel
-                feed={carStatus}
-                carState={carState}
-                stale={carStateStale}
-                ageMs={carStateAgeMs}
-                uplinkLabel={uplinkMeta.label}
-                uplinkDot={uplinkMeta.dot}
-                running={liveState.running}
-              />
-              </div>
-              <Panel
-                title="Live Laps"
-                icon={<Timer size={18} />}
-                headerRight={liveState.laps.length !== selectedLaps.length
-                  ? <><strong>{selectedLaps.length}</strong>/{liveState.laps.length} counted</>
-                  : undefined}
-              >
-                <LiveLapTable
-                  laps={liveState.laps}
-                  bestLap={bestLap}
-                  bestSectors={bestSectors}
-                  currentSectors={liveState.currentSectors}
-                  currentLapElapsedMs={liveLapElapsedMs}
-                  currentLapEnergyWh={liveState.lapEnergyWh}
-                  currentLapEnergyOutWh={liveState.lapEnergyOutWh}
-                  currentLapEnergyInWh={liveState.lapEnergyInWh}
-                  sectorCount={liveSectorCount}
-                  selectedLapIds={selectedLapIds}
-                  onToggleLap={toggleLapSelected}
-                  onEditLapTime={editLapDuration}
-                  onEditLapNote={editLapNote}
-                  onDeleteLap={deleteLap}
-                  editable={!isMirror}
-                  targetEnergyPerLapWh={targetEnergyPerLapWh}
-                  averages={lapAverages}
-                />
-                <ManualLapEntry disabled={isMirror} onAdd={addManualLap} />
-              </Panel>
-              <PackStatusPanel state={liveState} displayState={filteredLiveState} soeCutoffCellV={soeCutoffCellV} />
-              <CellThermalsPanel sample={filteredLiveState.lastSample} />
+              {P.status}
+              {P.laps}
+              {P.pack}
+              {P.cells}
               {/* Live energy-plan tiles: used vs remaining + laps done/left +
                   live per-lap budget that recomputes from energy used each
                   completed lap. Configured up in Live Setup; surfaced here
                   next to Pack Status so the strategist reads pacing in one
                   glance with pack state. */}
-              {dynamicLapBudgetWh != null ? (
-                <Panel
-                  title="Energy Plan"
-                  icon={<Zap size={18} />}
-                  headerRight={
-                    <>Laps <strong>{lapsCompletedPlan}</strong> done · <strong>{lapsRemainingPlan ?? "—"}</strong> left</>
-                  }
-                >
-                  <div className="energyPlanTiles">
-                    <Metric label="Used / Remaining" value={`${energyUsedWh.toFixed(0)} / ${(remainingBudgetWh ?? 0).toFixed(0)} Wh`} />
-                    <Metric
-                      label="Budget / lap (live)"
-                      value={`${dynamicLapBudgetWh.toFixed(0)} Wh`}
-                      tone={budgetVsTargetWh != null && budgetVsTargetWh >= 0 ? "good" : ""}
-                    />
-                  </div>
-                  {budgetVsTargetWh != null ? (
-                    <small style={{ color: budgetVsTargetWh >= 0 ? "#5cb87a" : "#ff4d4f", fontWeight: 600, display: "block", marginTop: 6 }}>
-                      {budgetVsTargetWh >= 0 ? "▲" : "▼"} {Math.abs(budgetVsTargetWh).toFixed(0)} Wh/lap {budgetVsTargetWh >= 0 ? "under" : "over"} budget — recalculates live each completed lap from energy used.
-                    </small>
-                  ) : null}
-                </Panel>
-              ) : null}
-              <TractionControlPanel sample={filteredLiveState.lastSample} />
+              {P.plan}
+              {P.traction}
             </div>
             <div className="liveMainColumn">
               {/* Primary glance: battery thermals + vitals up top. */}
-              <BatteryThermalProjectionPanel
-                projection={batteryThermalProjection}
-                targetLaps={targetLaps}
-                lapsCompleted={lapsCompletedPlan}
-                limitC={batteryTempLimitC}
-                onLimitC={(v) => { setBatteryTempLimitC(v); localStorage.setItem("battery-temp-limit-c", String(v)); }}
-                isMirror={isMirror}
-              />
-              <Panel title="Vitals Window" icon={<Gauge size={18} />}>
-                <VitalsWindowChart state={filteredLiveState} windowS={energyWindowS} />
-              </Panel>
+              {P.thermal}
+              {P.vitals}
               {/* Cool-to-see, lower priority — kept visible but below the glance set. */}
-              <DriverControlsPanel sample={filteredLiveState.lastSample} torqueParamSet={torqueParamSet} />
+              {P.driver}
               {/* Diagnostics & charts — collapsed by default so the glance panels
                   fit without scrolling. Live Data (right rail) collapses too. */}
               <button
@@ -3927,55 +4252,17 @@ function App() {
               </button>
               {showDiagnostics ? (
                 <>
-                  <Panel title="Energy Window" icon={<Zap size={18} />}>
-                    <EnergyWindowChart
-                      state={filteredLiveState}
-                      windowS={energyWindowS}
-                      onWindowS={setEnergyWindowS}
-                    />
-                  </Panel>
-                  <Panel title="Temperature Window" icon={<Thermometer size={18} />}>
-                    <TemperatureWindowChart
-                      state={filteredLiveState}
-                      windowS={energyWindowS}
-                    />
-                  </Panel>
+                  {P.energy}
+                  {P.temperature}
                   {/* Non-battery temps (motor/inverter/coolant) — battery is the
                       thermal priority; these live in diagnostics. */}
-                  <TempsStatusPanel sample={filteredLiveState.lastSample} />
+                  {P.temps}
                 </>
               ) : null}
               {/* Live Position — re-enabled now that chudpi/GPS is reliable. Kept
                   last in the column so it's available but out of the way; it
                   self-indicates (gpsUnavailable) if a session has no fix. */}
-              <Panel title="Live Position" icon={<MapPinned size={18} />} className="liveMapPanel">
-                <div className="gpsReadout">
-                  <span className={`gpsDot ${liveHasGpsFix && dataAgeMs != null && dataAgeMs < 3000 ? "live" : liveHasGpsFix ? "stale" : "dead"}`} />
-                  <span className="gpsCoord">LAT <strong>{curGpsFix ? curGpsFix.lat.toFixed(6) : "—"}</strong></span>
-                  <span className="gpsCoord">LON <strong>{curGpsFix ? curGpsFix.lon.toFixed(6) : "—"}</strong></span>
-                  <span className="gpsAge">
-                    {curGpsFix == null
-                      ? "no fix"
-                      : gpsFixAgeMs == null
-                        ? "—"
-                        : gpsFixAgeMs < 2000
-                          ? "updating"
-                          : `unchanged ${(gpsFixAgeMs / 1000).toFixed(0)}s`}
-                  </span>
-                </div>
-                <TrackBuilderMap
-                  points={filteredLiveState.samples.filter(hasGps).map((sample) => ({ t: sample.t, lat: sample.lat ?? 0, lon: sample.lon ?? 0 }))}
-                  liveSample={filteredLiveState.lastSample}
-                  gates={track.gates}
-                  drawMode={null}
-                  onDrawGate={handleDrawGate}
-                  center={builderCenter}
-                  onCenter={setBuilderCenter}
-                  targetSpanM={selectedTrackView?.spanM}
-                  follow
-                  gpsUnavailable={filteredLiveState.lastSample != null && !filteredLiveState.samples.some(hasGps)}
-                />
-              </Panel>
+              {P.map}
             </div>
             <div className="rightRail">
               {/* Energy Strategy widget hidden for now — revisit later.
@@ -3988,176 +4275,13 @@ function App() {
                 averages={lapAverages}
               />
               */}
-              {showDiagnostics ? (
-                <Panel title="Live Data" icon={<Gauge size={18} />}>
-                  <LiveDataPanel state={filteredLiveState} />
-                </Panel>
-              ) : null}
-              <Panel title="Live Setup" icon={<SlidersHorizontal size={18} />}>
-                <div className="trackForm">
-                  <label>
-                    <span>Car</span>
-                    <select
-                      value={source}
-                      disabled={liveState.running}
-                      onChange={(e) => setSource(e.target.value as "orion" | "angelique")}
-                    >
-                      {sources.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-                    </select>
-                  </label>
-                  <label>
-                    <span>Track</span>
-                    <select value={track.slug} onChange={(e) => setTrack(normalizeTrack(tracks.find((t) => t.slug === e.target.value) ?? track))}>
-                      <option value={track.slug}>{track.name}</option>
-                      {tracks.filter((t) => t.slug !== track.slug).map((t) => <option key={t.slug} value={t.slug}>{t.name}</option>)}
-                    </select>
-                  </label>
-                  <label>
-                    <span>Channel chart</span>
-                    <select value={channelChart.slug} onChange={(e) => setChannelChart(channelCharts.find((chart) => chart.slug === e.target.value) ?? channelChart)}>
-                      <option value={channelChart.slug}>{channelChart.name}</option>
-                      {channelCharts.filter((chart) => chart.slug !== channelChart.slug).map((chart) => <option key={chart.slug} value={chart.slug}>{chart.name}</option>)}
-                    </select>
-                  </label>
-                  {/* Connection knobs are dev/debug only — prod streams the car
-                      automatically. Tucked away so the focused setup stays clean. */}
-                  <details className="advancedConn">
-                    <summary>Connection (advanced)</summary>
-                    <label>
-                      <span>Topic source</span>
-                      <select value={liveTransport} disabled={liveState.running} onChange={(e) => setLiveTransport(e.target.value as KafkaTransport)}>
-                        <option value="local">Local replay bus (simulator)</option>
-                        <option value="kafka">Kafka broker (car)</option>
-                        <option value="mqtt">MQTT broker (car direct)</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span>Topic</span>
-                      <input value={liveTopic} placeholder={liveTransport === "mqtt" ? "orion" : `grafana_data_${source}`} disabled={liveState.running} onChange={(e) => setLiveTopic(e.target.value)} />
-                    </label>
-                    <label>
-                      <span>Sample rate</span>
-                      <select value={liveSampleHz} disabled={liveState.running} onChange={(e) => setLiveSampleHz(Number(e.target.value))}>
-                        <option value={1}>1 Hz</option>
-                        <option value={2}>2 Hz</option>
-                        <option value={5}>5 Hz</option>
-                        <option value={10}>10 Hz</option>
-                        <option value={20}>20 Hz</option>
-                      </select>
-                    </label>
-                  </details>
-                  <label>
-                    <span>Race laps (synced)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={targetLaps || ""}
-                      placeholder="e.g. 22"
-                      title="Total race laps — shared with every trackside client; drives the energy budget"
-                      onChange={(e) => {
-                        const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
-                        setTargetLaps(n);
-                        racePlan.push(n, targetEnergyKwh, soeCutoffCellV);
-                      }}
-                    />
-                  </label>
-                  <label>
-                    <span>Usable pack budget kWh (synced)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      value={targetEnergyKwh || ""}
-                      placeholder={PACK_ENERGY_KWH.toFixed(2)}
-                      onChange={(e) => {
-                        const v = Math.max(0, Number(e.target.value) || 0);
-                        setTargetEnergyKwh(v);
-                        racePlan.push(targetLaps, v, soeCutoffCellV);
-                      }}
-                    />
-                  </label>
-                  <label>
-                    <span>OCV cutoff V</span>
-                    <input
-                      type="number"
-                      min={2}
-                      max={4.2}
-                      step={0.01}
-                      value={soeCutoffCellV || ""}
-                      placeholder={DEFAULT_SOE_CUTOFF_CELL_V.toFixed(2)}
-                      disabled={isMirror}
-                      onChange={(e) => {
-                        const v = normalizeSoeCutoffCellV(Number(e.target.value) || DEFAULT_SOE_CUTOFF_CELL_V);
-                        setSoeCutoffCellV(v);
-                        racePlan.push(targetLaps, targetEnergyKwh, v);
-                      }}
-                    />
-                  </label>
-                  {targetEnergyPerLapWh != null ? (
-                    <small className="muted">
-                      Usable budget {targetEnergyKwh.toFixed(2)} kWh to {soeCutoffCellV.toFixed(2)} V min-cell OCV ÷ {targetLaps} = {targetEnergyPerLapWh.toFixed(0)} Wh/lap even split.
-                    </small>
-                  ) : null}
-                  {/* Live energy-plan tiles moved to the Energy Plan panel
-                      under Pack Status — they read better next to pack state
-                      than buried under the configuration inputs. */}
-                  <div className="feedControl">
-                    <div>
-                      <strong>Live feed</strong>
-                      <small>Auto-starts on load and reconnects if it drops — no need to start it.</small>
-                    </div>
-                    <span className="freshTag"><span className={`dot ${uplinkMeta.dot}`} /> {uplinkMeta.label}</span>
-                  </div>
-                  {sessionInfo ? (
-                    <div className="sessionTag" title={`Started ${new Date(sessionInfo.startedAt).toLocaleString()}`}>
-                      <strong>{sessionInfo.name}</strong>
-                      <small>{[sessionInfo.eventType, sessionInfo.driver, sessionInfo.venue].filter(Boolean).join(" · ") || "no metadata"}</small>
-                    </div>
-                  ) : null}
-                  <div className="sessionFileRow">
-                    <button type="button" className="primary" disabled={isMirror} onClick={() => setNewSessionOpen(true)}>
-                      <Plus size={15} /> New Session
-                    </button>
-                    <button type="button" className="tool" onClick={() => setSetupOpen(true)} title="Drive-day setup: conditions, alignment, shocks, tires, aero — saved to the session's drive_day record">
-                      <SlidersHorizontal size={15} /> Drive Day Setup
-                    </button>
-                    <button type="button" className="tool" onClick={saveSessionFile}>
-                      <Save size={15} /> Save JSON
-                    </button>
-                    <button type="button" className="tool" disabled={!liveState.laps.length} onClick={downloadSessionCsv}>
-                      <Download size={15} /> Laps CSV
-                    </button>
-                    <button type="button" className="tool" onClick={() => sessionFileInputRef.current?.click()}>
-                      <Upload size={15} /> Load
-                    </button>
-                    <input
-                      ref={sessionFileInputRef}
-                      type="file"
-                      accept="application/json,.json"
-                      style={{ display: "none" }}
-                      onChange={loadSessionFile}
-                    />
-                  </div>
-                  <div className="dangerZone">
-                    <div>
-                      <strong>Reset saved run</strong>
-                      <small>Clears laps + cache and keeps streaming. Use New Session to also tag a fresh run.</small>
-                    </div>
-                    <button type="button" className="tool dangerTool" disabled={isMirror} onClick={resetLiveSession}>
-                      <Trash2 size={15} /> Reset All
-                    </button>
-                  </div>
-                </div>
-              </Panel>
-              <Panel title="Pre-Set Metadata" icon={<FileText size={18} />}>
-                <MetadataFields
-                  compact
-                  values={metadataDraft}
-                  onChange={(key, value) => setMetadataDraft((prev) => ({ ...prev, [key]: value }))}
-                />
-              </Panel>
+              {showDiagnostics ? P.livedata : null}
+              {P.setup}
+              {P.metadata}
             </div>
           </div>
+            )}
+          />
         </section>
       ) : null}
 
@@ -4166,7 +4290,7 @@ function App() {
           <aside className="builderSidebar">
             <Panel title="Search Data" icon={<CalendarDays size={18} />}>
               <div className="sourceRow">
-                <select value={source} onChange={(e) => setSource(e.target.value as "orion" | "angelique")}>
+                <select value={source} onChange={(e) => setSource(e.target.value as "orion" | "artemis")}>
                   {sources.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
                 </select>
                 <button className="tool iconOnly" onClick={() => refreshCalendar()} aria-label="Refresh"><RefreshCcw size={16} /></button>
@@ -4305,7 +4429,7 @@ function App() {
               </label>
               <label>
                 <span>Source</span>
-                <select value={carPresetDraft.source} onChange={(e) => setCarPresetDraft((prev) => ({ ...prev, source: e.target.value as "orion" | "angelique" }))}>
+                <select value={carPresetDraft.source} onChange={(e) => setCarPresetDraft((prev) => ({ ...prev, source: e.target.value as "orion" | "artemis" }))}>
                   {sources.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
                 </select>
               </label>
@@ -4749,13 +4873,13 @@ function NewSessionModal({
   onClose,
 }: {
   sources: SourceDef[];
-  defaultCar: "orion" | "angelique";
+  defaultCar: "orion" | "artemis";
   defaultVenue: string;
   defaultDriver: string;
-  onStart: (draft: { name: string; car: "orion" | "angelique"; driver: string; eventType: string; venue: string }) => void;
+  onStart: (draft: { name: string; car: "orion" | "artemis"; driver: string; eventType: string; venue: string }) => void;
   onClose: () => void;
 }) {
-  const [car, setCar] = useState<"orion" | "angelique">(defaultCar);
+  const [car, setCar] = useState<"orion" | "artemis">(defaultCar);
   const [driver, setDriver] = useState(defaultDriver);
   const [eventType, setEventType] = useState<string>(EVENT_TYPES[0]);
   const [venue, setVenue] = useState(defaultVenue);
@@ -4782,7 +4906,7 @@ function NewSessionModal({
           </label>
           <label>
             <span>Car</span>
-            <select value={car} onChange={(e) => setCar(e.target.value as "orion" | "angelique")}>
+            <select value={car} onChange={(e) => setCar(e.target.value as "orion" | "artemis")}>
               {sources.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
           </label>
@@ -5200,8 +5324,8 @@ function PackStatusPanel({
 }) {
   const pack = packStatus(state.samples, soeCutoffCellV, displayState.lastSample);
   const sample = displayState.lastSample;
-  const signedPowerKw = signedVcuPowerKwFor(displayState.previousSample, sample);
-  const powerKw = signedPowerKw == null ? null : Math.abs(signedPowerKw);
+  const signedPowerKw = observedPowerKw(state.samples);
+  const powerKw = sample?.power_kw ?? (signedPowerKw == null ? null : Math.abs(signedPowerKw));
   return (
     <Panel title="Pack Status" icon={<Zap size={18} />}>
       <div className="packStatus">
@@ -5255,7 +5379,7 @@ function EnergyStrategyPanel({
   };
 }) {
   const sample = state.lastSample;
-  const signedPowerKw = signedVcuPowerKwFor(state.previousSample, sample);
+  const signedPowerKw = observedPowerKw(state.samples);
   const pack = packStatus(state.samples, soeCutoffCellV, sample);
   const targetWh = targetEnergyKwh > 0 ? targetEnergyKwh * 1000 : null;
   const vcuUsedWh = state.totalEnergyWh;
@@ -5599,7 +5723,7 @@ function LiveDataPanel({ state }: { state: LiveSessionState }) {
   const dcBusV = dcBusVoltageFor(sample);
   const energyV = energyVoltageFor(sample);
   const dcBusCurrent = dcBusCurrentFor(sample);
-  const signedPowerKw = signedVcuPowerKwFor(state.previousSample, sample);
+  const signedPowerKw = observedPowerKw(state.samples);
   const motorRpm = firstLiveValue(values, ["controls_motor_speed", "motor_speed", "dynamics_inverter_rpm", "inverter_rpm"]);
   const rawApps = rawAppsTravelDetails(values);
   const rawRows = [...rawAppsLiveRows(rawApps), ...topLiveValues(values)];
@@ -6650,6 +6774,46 @@ function dedupeCrossings(times: number[], minimumGapMs: number) {
   return deduped;
 }
 
+/** The Live Position panel. It prepares its own GPS points, so that work only happens while the panel is mounted. */
+function LivePositionPanel({ state, sample, status, fix, fixAgeMs, gates, onDrawGate, center, onCenter, targetSpanM }: {
+  state: LiveSessionState;
+  sample: LiveSample | null;
+  status: "live" | "stale" | "dead";
+  fix: { lat: number; lon: number } | null;
+  fixAgeMs: number | null;
+  gates: GateLine[];
+  onDrawGate: (gate: GateLine) => void;
+  center: { lat: number; lon: number };
+  onCenter: (center: { lat: number; lon: number }) => void;
+  targetSpanM?: number;
+}) {
+  const points = useMemo(() => state.samples.filter(hasGps).map((s) => ({ t: s.t, lat: s.lat ?? 0, lon: s.lon ?? 0 })), [state.samples]);
+  return (
+    <Panel title="Live Position" icon={<MapPinned size={18} />} className="liveMapPanel">
+      <div className="gpsReadout">
+        <span className={`gpsDot ${status}`} />
+        <span className="gpsCoord">LAT <strong>{fix ? fix.lat.toFixed(6) : "—"}</strong></span>
+        <span className="gpsCoord">LON <strong>{fix ? fix.lon.toFixed(6) : "—"}</strong></span>
+        <span className="gpsAge">
+          {fix == null ? "no fix" : fixAgeMs == null ? "—" : fixAgeMs < 2000 ? "updating" : `unchanged ${(fixAgeMs / 1000).toFixed(0)}s`}
+        </span>
+      </div>
+      <TrackBuilderMap
+        points={points}
+        liveSample={sample}
+        gates={gates}
+        drawMode={null}
+        onDrawGate={onDrawGate}
+        center={center}
+        onCenter={onCenter}
+        targetSpanM={targetSpanM}
+        follow
+        gpsUnavailable={state.lastSample != null && !state.samples.some(hasGps)}
+      />
+    </Panel>
+  );
+}
+
 function hasGps(sample: LiveSample): sample is LiveSample & { lat: number; lon: number } {
   return typeof sample.lat === "number" && typeof sample.lon === "number"
     && Number.isFinite(sample.lat) && Number.isFinite(sample.lon)
@@ -6714,7 +6878,7 @@ function safeFileLabel(value: string) {
 }
 
 function defaultChannelChartSlugForSource(source: CarPreset["source"]) {
-  return source === "angelique" ? ANGELIQUE_CHANNEL_CHART_SLUG : DEFAULT_CHANNEL_CHART.slug;
+  return source === "artemis" ? ARTEMIS_CHANNEL_CHART_SLUG : DEFAULT_CHANNEL_CHART.slug;
 }
 
 function preferredChannelChart(charts: ChannelChartDefinition[], source: CarPreset["source"]) {
@@ -6847,7 +7011,7 @@ function formatDuration(seconds: number) {
 function carIdForSource(car: string): number | undefined {
   const c = (car || "").toLowerCase();
   if (c === "orion") return 5;
-  if (c === "angelique") return 3;
+  if (c === "artemis") return 6;
   return undefined;
 }
 function eventTypeIdFor(eventType: string): number {
@@ -7348,54 +7512,6 @@ function validDcBusVoltage(value: number | null | undefined): value is number {
 
 function validDcBusCurrent(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value) && value >= -600 && value <= 600;
-}
-
-// Per-sample energy delta sourced from the VCU's cumulative net_energy /
-// regen_energy (CAN 0x1C9 Energy Estimate, units Wh). The website trusts the
-// VCU as the source of truth — no client-side power×dt integration anywhere.
-//
-// `net_energy` is the cumulative drive-minus-regen total, `regen_energy` is the
-// cumulative regen returned. So:
-//   drive_cumulative = net + regen
-//   regen_cumulative = regen
-// And the per-sample deltas drop out cleanly from (this - previous).
-//
-// Returns {0, 0} when either side is missing or the previous value is unknown,
-// and clamps to non-negative deltas so a VCU reboot (counters reset to 0)
-// doesn't subtract from the session totals.
-function vcuEnergyDeltaWh(
-  previous: LiveSample | null,
-  sample: LiveSample,
-): { outDeltaWh: number; inDeltaWh: number } {
-  if (!previous) return { outDeltaWh: 0, inDeltaWh: 0 };
-  const prevNet = previous.values?.net_energy;
-  const prevRegen = previous.values?.regen_energy;
-  const curNet = sample.values?.net_energy;
-  const curRegen = sample.values?.regen_energy;
-  if (typeof prevNet !== "number" || typeof prevRegen !== "number"
-    || typeof curNet !== "number" || typeof curRegen !== "number") {
-    return { outDeltaWh: 0, inDeltaWh: 0 };
-  }
-  const driveDelta = (curNet - prevNet) + (curRegen - prevRegen);
-  const regenDelta = curRegen - prevRegen;
-  return {
-    outDeltaWh: Math.max(0, driveDelta),
-    inDeltaWh: Math.max(0, regenDelta),
-  };
-}
-
-// Signed instantaneous kW between two samples, derived from the VCU's
-// cumulative energy. Positive = drive (energy leaving the pack), negative =
-// regen (energy returning). Needs both samples present and a finite dt; otherwise
-// null (the caller falls back to a stale-but-finite display).
-function signedVcuPowerKwFor(previous: LiveSample | null, sample: LiveSample | null) {
-  if (!previous || !sample) return null;
-  const dtSeconds = (sample.t - previous.t) / 1000;
-  if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return null;
-  const { outDeltaWh, inDeltaWh } = vcuEnergyDeltaWh(previous, sample);
-  if (outDeltaWh === 0 && inDeltaWh === 0) return null;
-  // Wh / s = W; *3.6 = kW.
-  return (outDeltaWh - inDeltaWh) * 3.6 / dtSeconds;
 }
 
 function energyVoltageFor(sample: LiveSample | null) {

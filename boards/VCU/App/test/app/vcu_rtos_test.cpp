@@ -46,7 +46,7 @@ TEST(VcuRtos, TasksRunUnderScheduler) {
 
   app.StartTasks();
 
-  // Highest priority so the stop deadline preempts the app's tasks.
+  // Highest priority, so it runs first at the next switch after it wakes.
   static StaticTask_t stop_tcb;
   static StackType_t stop_stack[configMINIMAL_STACK_SIZE];
   xTaskCreateStatic(StopTaskEntry, "stop", configMINIMAL_STACK_SIZE, nullptr,

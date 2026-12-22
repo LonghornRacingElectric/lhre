@@ -1,0 +1,18 @@
+[Unit]
+Description=Keep the CI runner user off the tailnet and LAN
+Documentation=https://github.com/LonghornRacingElectric/lhre/blob/main/tools/ci/hil/README.md
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/gha-runner/egress.nft
+# Reload, not restart, after changing the rules: the runner's systemd manager
+# requires this unit, so a restart would restart the runner mid-job.
+ExecReload=/usr/sbin/nft -f /etc/gha-runner/egress.nft
+ExecStop=/usr/sbin/nft delete table inet gha_egress
+
+[Install]
+WantedBy=multi-user.target

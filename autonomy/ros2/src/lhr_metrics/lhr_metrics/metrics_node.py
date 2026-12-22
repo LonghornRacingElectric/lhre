@@ -12,13 +12,15 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from lhr_metrics.alignment import TruthAligner
 from lhr_metrics.course import CourseEnvelope, FOOTPRINT_MODEL, SWEEP_STEP_M
 from lhr_metrics.reference import (
-    CircuitProgress, paired_centerline, ReferenceTrack, world_geometry)
+    CircuitProgress, paired_centerline, ReferenceTrack, world_centerline, world_geometry)
+from lhr_metrics.skidpad import skidpad_route, skidpad_world, SkidpadCourse, SkidpadProgress
 from lhr_metrics.track_error import TrackErrorAccumulator
 from lhr_metrics.watchdog import RunWatchdog
 from lhr_vehicle import load_vehicle, vehicle_sha256
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
@@ -42,6 +44,8 @@ RUN_PARAMS = (
     ('fmu_pedal_gain', .1),
     ('estimator', 'truth'),
     ('gyro_bias', 0.0),
+    ('imu_noise', False),
+    ('imu_seed', 1),
     ('wheel_scale_error', 1.0),
     ('lidar_classify_sides', False),
     ('motion_distortion', False),
@@ -88,6 +92,16 @@ OUTCOMES = (
 # others exit non-zero so a headless run cannot look successful by
 # having quietly produced nothing.
 CLEAN_OUTCOMES = ('lap', 'mission_finished')
+
+# The outcome, published once when the run ends. After an invalid lap the
+# mission stays DRIVING, so a runner reads this to end the run
+# (testing/tools/gate/watch_run.py). Latched, so a late reader still gets it.
+OUTCOME_TOPIC = '/lhr/metrics/outcome'
+OUTCOME_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+# Wall seconds the exiting node waits for its readers to acknowledge the
+# outcome. The latched copy goes away with the node.
+OUTCOME_ACK_SEC = 1.0
 
 GATE_FIELDS = ('lap_gate_x_m', 'lap_gate_y_m', 'lap_gate_tangent_x', 'lap_gate_tangent_y')
 
@@ -213,16 +227,23 @@ class MetricsNode(Node):
             Bool, '/lhr/metrics/lap_complete', 10)
         self._live_pub = self.create_publisher(
             DiagnosticArray, '/lhr/metrics/live', 1)
+        self._outcome_pub = self.create_publisher(String, OUTCOME_TOPIC, OUTCOME_QOS)
         # Mirror existing scoring state for viewers; never score a second time.
         self.create_timer(0.5, self._publish_live)
 
         # --- Subscribers ---
         self._truth_topic = self.get_parameter('truth_odom_topic').value
         reference_world = self.get_parameter('reference_world').value
-        if reference_world:
-            self._set_reference(*world_geometry(
-                reference_world, acceleration=self._run_params['mission'] == 'acceleration'
-                or self._run_params['track_style'] == 'acceleration'), source=reference_world)
+        if reference_world and 'skidpad' in (self._run_params['mission'],
+                                             self._run_params['track_style']):
+            self._set_skidpad_reference(reference_world)
+        elif reference_world:
+            acceleration = (self._run_params['mission'] == 'acceleration'
+                            or self._run_params['track_style'] == 'acceleration')
+            self._set_reference(
+                *world_geometry(reference_world, acceleration=acceleration),
+                source=reference_world,
+                centerline=world_centerline(reference_world, acceleration=acceleration))
         else:
             qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -248,19 +269,45 @@ class MetricsNode(Node):
     # ------------------------------------------------------------------
     def _status_cb(self, msg: String):
         self._mission_state = msg.data
+        if self.finished:
+            return
         # FINISHED is terminal in the mission manager, so it ends the
         # run even on a mission with no lap, such as acceleration.
         if msg.data == 'FINISHED':
             if self._run_params['mission'] == 'autocross' and not self._lap_completed:
+                self.finish('invalid_completion')
+            elif self._skidpad_unverified():
                 self.finish('invalid_completion')
             else:
                 self.finish('mission_finished')
         elif msg.data == 'EMERGENCY':
             self.finish('emergency')
 
-    def _set_reference(self, left, right, cones, source):
+    def _skidpad_unverified(self) -> bool:
+        """
+        Return whether a skidpad FINISHED lacks this node's own 2 right, 2 left count.
+
+        The mission manager and the planner count laps with the same code,
+        so their FINISHED alone would pass a bug in it. This node counts on
+        the odometry it scores, which is truth, in its own way
+        (lhr_metrics.skidpad.SkidpadTruthLaps).
+        """
+        if 'skidpad' not in (self._run_params['mission'], self._run_params['track_style']):
+            return False
+        if isinstance(self._lap, SkidpadProgress) and self._lap.laps.complete:
+            return False
+        laps = self._lap.laps.laps if isinstance(self._lap, SkidpadProgress) else []
+        seen = ''.join(lap[0].upper() for lap in laps) or 'none'
+        self.get_logger().error(
+            f'Skidpad FINISHED, but scored odometry drove laps {seen}, not RRLL')
+        if self._lap is not None and not self._lap.invalid_reason:
+            self._lap.invalid_reason = f'skidpad_laps_{seen}'
+        return True
+
+    def _set_reference(self, left, right, cones, source, centerline=None):
         closed = self.get_parameter('reference_closed').value
-        track = ReferenceTrack(paired_centerline(left, right), closed)
+        points = centerline if centerline is not None else paired_centerline(left, right)
+        track = ReferenceTrack(points, closed)
         course = CourseEnvelope(left, right, cones, load_vehicle(), closed)
         lap = CircuitProgress(
             track, min_fraction=self.get_parameter('min_progress_fraction').value,
@@ -270,6 +317,14 @@ class MetricsNode(Node):
             corridor=self._off_track_thresh, on_course=course.contains)
         self._reference, self._lap, self._course = track, lap, course
         self._reference_source = source
+
+    def _set_skidpad_reference(self, world):
+        """Score on the rules layout the world was checked against (lhr_metrics.skidpad)."""
+        self._reference = ReferenceTrack(skidpad_route(), closed=False)
+        self._course = SkidpadCourse(skidpad_world(world), load_vehicle())
+        self._lap = SkidpadProgress(start_speed=self.get_parameter('lap_start_speed').value,
+                                    max_gap=self.get_parameter('max_odom_gap_sec').value)
+        self._reference_source = world
 
     def _reference_cb(self, message: MarkerArray):
         if self._reference is not None:
@@ -555,7 +610,21 @@ class MetricsNode(Node):
         self._outcome = outcome
         self.finished = True
         self._publish_live()
+        # SIGINT can invalidate the context before main records 'interrupted'.
+        if self.context.ok():
+            self._outcome_pub.publish(String(data=outcome))
         self.get_logger().info(f'Run ended: {outcome}')
+
+    def deliver_outcome(self, timeout_sec: float = OUTCOME_ACK_SEC) -> bool:
+        """
+        Wait, at most timeout_sec wall seconds, until every reader has the outcome.
+
+        Call it before the node is destroyed. A runner that missed the
+        outcome would keep an invalidated run going to its cap.
+        """
+        if not self.context.ok():
+            return False
+        return self._outcome_pub.wait_for_all_acked(Duration(seconds=timeout_sec))
 
     def finalize(self) -> int:
         """
@@ -588,6 +657,7 @@ def main():
     except KeyboardInterrupt:
         node.finish('interrupted')
     code = node.finalize()
+    node.deliver_outcome()
     node.destroy_node()
     rclpy.try_shutdown()
     sys.exit(code)

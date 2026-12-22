@@ -64,6 +64,17 @@ def _livox_angles() -> np.ndarray:
     return angles
 
 
+def table_length() -> int:
+    """Return how many rows the bundled vendor table has."""
+    return len(_livox_angles())
+
+
+def table_directions() -> np.ndarray:
+    """Return every vendor-table row's unit direction in the sensor frame."""
+    angles = _livox_angles()
+    return unit_directions(angles[:, 0], angles[:, 1])
+
+
 def _elevation_shape(phase: np.ndarray, profile: str) -> np.ndarray:
     """
     Map sweep phase to a shape in [-1, 1].
@@ -82,6 +93,22 @@ def _elevation_shape(phase: np.ndarray, profile: str) -> np.ndarray:
         f"elevation_profile must be 'livox', 'rosette' or 'uniform', got {profile!r}")
 
 
+def table_rows(cfg: Mid360Config, t_start: float, count: int = 0):
+    """
+    Return the vendor-table rows one frame replays, or None for a synthetic sweep.
+
+    A row is one fixed direction in the sensor frame, which is what lets
+    the self-occlusion mask be worked out once per row.
+    """
+    if cfg.elevation_profile != 'livox':
+        return None
+    if count <= 0:
+        count = cfg.points_per_frame()
+    # Avoid skipping/repeating a row at floating-point frame boundaries.
+    start = math.floor(t_start * cfg.point_rate_hz + 1e-6)
+    return (start + np.arange(count, dtype=np.int64)) % len(_livox_angles())
+
+
 def beam_angles(cfg: Mid360Config, t_start: float,
                 count: int = 0) -> tuple:
     """
@@ -97,10 +124,8 @@ def beam_angles(cfg: Mid360Config, t_start: float,
         count = cfg.points_per_frame()
 
     if cfg.elevation_profile == 'livox':
+        indices = table_rows(cfg, t_start, count)
         angles = _livox_angles()
-        # Avoid skipping/repeating a row at floating-point frame boundaries.
-        start = math.floor(t_start * cfg.point_rate_hz + 1e-6)
-        indices = (start + np.arange(count, dtype=np.int64)) % len(angles)
         return angles[indices, 0], angles[indices, 1]
 
     t = t_start + np.arange(count, dtype=np.float64) / cfg.point_rate_hz

@@ -1,0 +1,305 @@
+#include "lhr_mission_manager/mission_core.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <utility>
+
+namespace lhr_mission_manager
+{
+
+std::string_view state_name(State state)
+{
+  switch (state) {
+    case State::OFF:
+      return "OFF";
+    case State::READY:
+      return "READY";
+    case State::DRIVING:
+      return "DRIVING";
+    case State::FINISHED:
+      return "FINISHED";
+    case State::EMERGENCY:
+      return "EMERGENCY";
+  }
+  return "";
+}
+
+double state_number(State state)
+{
+  // Numeric mapping for PlotJuggler (plot /lhr/debug/mission_state).
+  switch (state) {
+    case State::OFF:
+      return 0.0;
+    case State::READY:
+      return 1.0;
+    case State::DRIVING:
+      return 2.0;
+    case State::FINISHED:
+      return 3.0;
+    case State::EMERGENCY:
+      return 4.0;
+  }
+  return -1.0;
+}
+
+double yaw_from_quaternion(double x, double y, double z, double w)
+{
+  return std::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
+}
+
+MissionCore::MissionCore(MissionConfig config) : config_(std::move(config)) {}
+
+bool MissionCore::known_mission() const
+{
+  return std::ranges::find(kMissions, config_.mission) != kMissions.end();
+}
+
+void MissionCore::on_go(bool data)
+{
+  if (data) {
+    go_received_ = true;
+  }
+}
+
+void MissionCore::on_emergency(bool data)
+{
+  if (data) {
+    emergency_received_ = true;
+  }
+}
+
+void MissionCore::on_reset(bool data)
+{
+  // A reset only means something in EMERGENCY. Latching one sent in any
+  // other state would end the next emergency the moment it began.
+  if (data && state_ == State::EMERGENCY) {
+    reset_received_ = true;
+  }
+}
+
+void MissionCore::on_centerline(std::size_t poses) { path_available_ = poses > 0; }
+
+std::vector<Note> MissionCore::on_odom(
+  double x, double y, double qx, double qy, double qz, double qw, double vx, double vy)
+{
+  current_speed_ = std::hypot(vx, vy);
+  const Pose pose{x, y, yaw_from_quaternion(qx, qy, qz, qw)};
+  pose_ = pose;
+  // The count starts in DRIVING, then follows the car in every state, as
+  // the planner's route does: a car that rolls on after a trip has moved
+  // along both.
+  if (
+    config_.mission == "skidpad" && skidpad_layout_ &&
+    (state_ == State::DRIVING || skidpad_laps_.started())) {
+    return count_skidpad(pose, *skidpad_layout_);
+  }
+  return {};
+}
+
+void MissionCore::on_lap_complete(bool data)
+{
+  if (data) {
+    lap_complete_ = true;
+  }
+}
+
+void MissionCore::on_layout(double x, double y, double qx, double qy, double qz, double qw)
+{
+  skidpad_layout_ = Pose{x, y, yaw_from_quaternion(qx, qy, qz, qw)};
+}
+
+void MissionCore::on_heartbeat(std::int64_t now_ns)
+{
+  const double now = static_cast<double>(now_ns) * 1e-9;
+  if (!last_heartbeat_ || now - *last_heartbeat_ > kHeartbeatGapS) {
+    healthy_since_ = now;
+  }
+  last_heartbeat_ = now;
+}
+
+std::vector<Note> MissionCore::count_skidpad(const Pose & pose, const Pose & layout)
+{
+  const bool was_failed = !skidpad_laps_.failed().empty();
+  const Pose local = to_layout(pose, layout);
+  const auto event = skidpad_laps_.update(local.x, local.y, local.yaw);
+  std::vector<Note> notes;
+  if (event == kStart) {
+    notes.push_back({Note::Level::INFO, "Skidpad: crossed the timing line, laps start"});
+  } else if (event) {
+    notes.push_back(
+      {Note::Level::INFO, "Skidpad: lap " + std::to_string(skidpad_laps_.laps().size()) +
+                            " done, " + std::string(*event)});
+  }
+  if (!skidpad_laps_.failed().empty() && !was_failed) {
+    // Incorrect laps are a DNF (DD.4.3): the run never completes.
+    notes.push_back(
+      {Note::Level::ERROR, "Skidpad: " + skidpad_laps_.failed() + "; this run cannot complete"});
+  }
+  return notes;
+}
+
+bool MissionCore::safety_settled(std::int64_t now_ns) const
+{
+  if (!config_.require_safety_heartbeat) {
+    return true;
+  }
+  const double now = static_cast<double>(now_ns) * 1e-9;
+  return last_heartbeat_ && now - *last_heartbeat_ <= kHeartbeatGapS &&
+         now - healthy_since_ >= config_.safety_settle_s;
+}
+
+Tick MissionCore::tick(std::int64_t now_ns)
+{
+  std::vector<Note> notes;
+  switch (state_) {
+    case State::OFF:
+      tick_off(now_ns, notes);
+      break;
+    case State::READY:
+      tick_ready(now_ns, notes);
+      break;
+    case State::DRIVING:
+      tick_driving(now_ns, notes);
+      break;
+    case State::EMERGENCY:
+      tick_emergency(notes);
+      break;
+    case State::FINISHED:
+      // Terminal: no automatic transitions out.
+      break;
+  }
+  return Tick{state_, complete_, state_number(state_), std::move(notes)};
+}
+
+void MissionCore::tick_off(std::int64_t now_ns, std::vector<Note> & notes)
+{
+  // An e-stop that arrived before READY (including the tail of the one
+  // just reset) is stale. A supervisor that is still tripped, like
+  // safety_node, keeps sending it and trips READY again.
+  emergency_received_ = false;
+  if (!path_available_) {
+    return;
+  }
+  if (!safety_settled(now_ns)) {
+    // A sensor that never comes up keeps the car here, in OFF, rather than
+    // arming safety and latching an emergency.
+    if (!waiting_logged_) {
+      notes.push_back({Note::Level::INFO, "Waiting for a steady safety heartbeat before READY"});
+      waiting_logged_ = true;
+    }
+    return;
+  }
+  waiting_logged_ = false;
+  transition(State::READY, notes);
+  ready_enter_ns_ = now_ns;
+}
+
+void MissionCore::tick_ready(std::int64_t now_ns, std::vector<Note> & notes)
+{
+  if (emergency_received_) {
+    // Going via DRIVING would command one tick of motion first.
+    emergency_received_ = false;
+    transition(State::EMERGENCY, notes);
+    return;
+  }
+  if (go_received_) {
+    go_received_ = false;
+    start_driving(now_ns, notes);
+    return;
+  }
+  if (config_.auto_go && ready_enter_ns_) {
+    const double elapsed = static_cast<double>(now_ns - *ready_enter_ns_) / 1e9;
+    if (elapsed >= config_.ready_hold_sec) {
+      start_driving(now_ns, notes);
+    }
+  }
+}
+
+void MissionCore::start_driving(std::int64_t now_ns, std::vector<Note> & notes)
+{
+  transition(State::DRIVING, notes);
+  driving_enter_ns_ = now_ns;
+  // The course is fixed: the first drive's start is the reference for the
+  // rest of this launch. Re-arming after an emergency mid-course must not
+  // move the finish 75 m past wherever the car stopped.
+  if (!start_pose_) {
+    start_pose_ = pose_;
+  }
+}
+
+void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
+{
+  if (emergency_received_) {
+    emergency_received_ = false;
+    transition(State::EMERGENCY, notes);
+    return;
+  }
+  if (!start_pose_) {
+    start_pose_ = pose_;  // odometry arrived after the go
+  }
+  if (!complete_ && mission_complete(now_ns)) {
+    complete_ = true;
+    notes.push_back({Note::Level::INFO, "Mission complete, braking"});
+  }
+  if (complete_ && current_speed_ < kStoppedMps) {
+    transition(State::FINISHED, notes);
+  }
+}
+
+void MissionCore::tick_emergency(std::vector<Note> & notes)
+{
+  if (reset_received_) {
+    reset_received_ = false;
+    emergency_received_ = false;
+    lap_complete_ = false;
+    // The skidpad count stays, like acceleration's start pose. The planner
+    // keeps its place on the route across a reset, so a count started again
+    // would wait for laps the route no longer has, and the car would stop at
+    // the end of the exit lane still DRIVING.
+    complete_ = false;
+    path_available_ = false;
+    transition(State::OFF, notes);
+  }
+}
+
+bool MissionCore::mission_complete(std::int64_t now_ns) const
+{
+  const std::string & mission = config_.mission;
+  if (mission == "autocross") {
+    return lap_complete_;
+  }
+  if (mission == "inspection") {
+    if (!driving_enter_ns_) {
+      return false;
+    }
+    return static_cast<double>(now_ns - *driving_enter_ns_) / 1e9 >= kInspectionS;
+  }
+  if (mission == "acceleration") {
+    return distance_driven() >= kAccelFinishM;
+  }
+  if (mission == "skidpad") {
+    return skidpad_laps_.complete();
+  }
+  // ebs_test, manual: not yet implemented
+  return false;
+}
+
+double MissionCore::distance_driven() const
+{
+  if (!start_pose_ || !pose_) {
+    return 0.0;
+  }
+  const Pose & start = *start_pose_;
+  return (pose_->x - start.x) * std::cos(start.yaw) + (pose_->y - start.y) * std::sin(start.yaw);
+}
+
+void MissionCore::transition(State new_state, std::vector<Note> & notes)
+{
+  notes.push_back(
+    {Note::Level::INFO,
+     "State: " + std::string(state_name(state_)) + " -> " + std::string(state_name(new_state))});
+  state_ = new_state;
+}
+
+}  // namespace lhr_mission_manager

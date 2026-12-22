@@ -1,107 +1,41 @@
 """
-Orion's physical parameters, loaded from one YAML file.
+Orion's physical parameters for the autonomy stack.
 
-Every node that needs vehicle geometry calls ``load_vehicle()`` instead of
-carrying its own constant, so the controller, the simulators and the
-generated Gazebo model cannot drift apart. ``config/vehicle.yaml`` records
-where each number came from.
+The loader lives in the repo's ``vehicle/loader/`` folder, next to the car
+files, and has no ROS dependency (vehicle/loader/README.md). This package
+builds and installs it and re-exports it, so nodes keep writing
+``from lhr_vehicle import load_vehicle``. What is added here is the ROS
+part: the files are found through the ament index when the package is
+installed, and the ``ros2 bag record`` QoS file lives here.
 """
 
-from dataclasses import dataclass
-import hashlib
-
-import math
 from pathlib import Path
 from typing import Optional, Tuple
 
-import yaml
+import vehicle_loader
+from vehicle_loader import (  # noqa: F401 (re-exported)
+    Brakes,
+    CONFIG_NAME,
+    DYNAMICS_NAME,
+    DYNAMICS_SCHEMA,
+    Imu,
+    SAME_AXLE_TOLERANCE_M,
+    SCHEMA,
+    source_config_path,
+    source_vehicle_dirs,
+    StereoCamera,
+    Vec3,
+    Vehicle,
+)
 
-CONFIG_NAME = 'vehicle.yaml'
-SCHEMA = 'lhr.vehicle.v1'
-
-Vec3 = Tuple[float, float, float]
-
-
-@dataclass(frozen=True)
-class StereoCamera:
-    """One ideal rectified ZED 2i rig; mount pose is in base_link."""
-
-    model: str
-    lens_focal_length_mm: float
-    position_m: Vec3
-    rpy_rad: Vec3
-    baseline_m: float
-    image_width: int
-    image_height: int
-    update_rate_hz: float
-    horizontal_fov_rad: float
-
-    @property
-    def fx_px(self) -> float:
-        """Pixel focal length used by both rendering and calibration."""
-        return self.image_width / (2.0 * math.tan(self.horizontal_fov_rad / 2.0))
-
-    @property
-    def fy_px(self) -> float:
-        """Return the same focal length for the ideal square pixels."""
-        return self.fx_px
-
-    @property
-    def cx_px(self) -> float:
-        """Horizontal principal point at image center."""
-        return self.image_width / 2.0
-
-    @property
-    def cy_px(self) -> float:
-        """Vertical principal point at image center."""
-        return self.image_height / 2.0
+RECORD_QOS_NAME = 'record_qos.yaml'
 
 
-@dataclass(frozen=True)
-class Vehicle:
-    """Vehicle parameters. Lengths in m, masses in kg, angles in rad."""
-
-    name: str
-    wheelbase_m: float
-    track_m: float
-    wheel_radius_m: float
-    wheel_width_m: float
-    body_length_m: float
-    body_width_m: float
-    body_height_m: float
-    chassis_z_m: float
-    chassis_mass_kg: float
-    wheel_mass_kg: float
-    max_steer_rad: float
-    max_steer_rate_rad_s: float
-    max_speed_mps: float
-    lidar_position_m: Vec3
-    lidar_rpy_rad: Vec3
-    lidar_range_noise_std_m: float
-    stereo_camera: StereoCamera
-
-    @property
-    def chassis_center_x_m(self) -> float:
-        """Chassis link origin, halfway along the wheelbase."""
-        return self.wheelbase_m / 2.0
-
-    @property
-    def half_track_m(self) -> float:
-        return self.track_m / 2.0
+def _source_tree_config(name: str = RECORD_QOS_NAME) -> Path:
+    return Path(__file__).resolve().parents[1] / 'config' / name
 
 
-def _source_tree_config() -> Path:
-    return Path(__file__).resolve().parents[1] / 'config' / CONFIG_NAME
-
-
-def config_path() -> Path:
-    """
-    Locate vehicle.yaml.
-
-    The installed copy when the package is built; the source-tree copy when
-    this module is imported straight from the checkout (the model generator
-    does that). Anything else is an error worth seeing, not a guess.
-    """
+def _config_file(name: str, source_dirs: Tuple[Path, ...]) -> Path:
     try:
         from ament_index_python.packages import (
             PackageNotFoundError, get_package_share_directory)
@@ -115,123 +49,49 @@ def config_path() -> Path:
 
     candidates = []
     if installed is not None:
-        candidates.append(installed / 'config' / CONFIG_NAME)
-    candidates.append(_source_tree_config())
+        candidates.append(installed / 'config' / name)
+    candidates.extend(folder / name for folder in source_dirs)
     for candidate in candidates:
         if candidate.exists():
             return candidate
     raise FileNotFoundError(
-        f'{CONFIG_NAME} not found; looked in: '
+        f'{name} not found; looked in: '
         + ', '.join(str(c) for c in candidates))
 
 
+def config_path() -> Path:
+    """
+    Locate autonomy.yml. vehicle.yml is the file beside it.
+
+    The installed copy when the package is built; the repo's vehicle/ copy
+    when this module is imported straight from the checkout (the model
+    generator does that). Anything else is an error worth seeing, not a
+    guess.
+    """
+    return _config_file(CONFIG_NAME, source_vehicle_dirs())
+
+
+def dynamics_path(path: Optional[Path] = None) -> Path:
+    """Return the vehicle.yml that ``load_vehicle(path)`` reads beside autonomy.yml."""
+    return vehicle_loader.dynamics_path(path if path is not None else config_path())
+
+
+def record_qos_path() -> Path:
+    """
+    Locate record_qos.yaml, the QoS overrides for ``ros2 bag record``.
+
+    It pins the latched car scene to transient local, so a recorder asks
+    for it rather than inferring the QoS from whoever publishes. It is
+    installed from this package's config/ folder.
+    """
+    return _config_file(RECORD_QOS_NAME, (_source_tree_config().parent,))
+
+
 def vehicle_sha256(path: Optional[Path] = None) -> str:
-    """
-    Fingerprint the vehicle file's bytes.
-
-    Stamped onto anything derived from these numbers, so a stored
-    result says which car description produced it. A commit id does
-    not cover that: the file is often edited without being committed.
-
-    Same formula as the study harness in ``simulation/tools``, so a
-    sim run and a BobDyn study are comparable on this field.
-    """
-    source = Path(path) if path is not None else config_path()
-    return hashlib.sha256(source.read_bytes()).hexdigest()
-
-
-def _vec3(values) -> Vec3:
-    x, y, z = (float(v) for v in values)
-    return (x, y, z)
-
-
-def _camera_number(raw, field) -> float:
-    value = raw.get(field)
-    if (type(value) not in (int, float) or not math.isfinite(value)):
-        raise ValueError(f'stereo_camera.{field}: require a finite number')
-    return float(value)
-
-
-def _camera_vec3(raw, field) -> Vec3:
-    values = raw.get(field)
-    if (not isinstance(values, (list, tuple)) or len(values) != 3
-            or any(type(v) not in (int, float) or not math.isfinite(v)
-                   for v in values)):
-        raise ValueError(f'stereo_camera.{field}: require three finite numbers')
-    return tuple(float(v) for v in values)
-
-
-def _load_stereo_camera(raw) -> StereoCamera:
-    if not isinstance(raw, dict):
-        raise ValueError('stereo_camera: require a configuration mapping')
-    if raw.get('model') != 'zed2i':
-        raise ValueError('stereo_camera.model: require zed2i')
-    lens = _camera_number(raw, 'lens_focal_length_mm')
-    if lens != 2.1:
-        raise ValueError('stereo_camera.lens_focal_length_mm: require 2.1')
-    baseline = _camera_number(raw, 'baseline_m')
-    rate = _camera_number(raw, 'update_rate_hz')
-    fov = _camera_number(raw, 'horizontal_fov_deg')
-    for field, value in (('baseline_m', baseline), ('update_rate_hz', rate)):
-        if value <= 0:
-            raise ValueError(f'stereo_camera.{field}: require a positive value')
-    if not 0 < fov < 180:
-        raise ValueError('stereo_camera.horizontal_fov_deg: require 0 < FOV < 180')
-    for field in ('image_width', 'image_height'):
-        if type(raw.get(field)) is not int or raw[field] <= 0:
-            raise ValueError(f'stereo_camera.{field}: require a positive integer')
-    return StereoCamera(
-        model='zed2i', lens_focal_length_mm=lens,
-        position_m=_camera_vec3(raw, 'position_m'),
-        rpy_rad=_camera_vec3(raw, 'rpy_rad'), baseline_m=baseline,
-        image_width=raw['image_width'], image_height=raw['image_height'],
-        update_rate_hz=rate, horizontal_fov_rad=math.radians(fov),
-    )
+    """Fingerprint both vehicle files, as ``vehicle_loader.vehicle_sha256`` describes."""
+    return vehicle_loader.vehicle_sha256(path if path is not None else config_path())
 
 
 def load_vehicle(path: Optional[Path] = None) -> Vehicle:
-    """Parse ``vehicle.yaml`` (or ``path``) into a ``Vehicle``."""
-    source = Path(path) if path is not None else config_path()
-    with open(source, encoding='utf-8') as f:
-        raw = yaml.safe_load(f)
-
-    if not isinstance(raw, dict):
-        raise ValueError(f'{source}: expected a mapping at the top level')
-    if raw.get('schema') != SCHEMA:
-        raise ValueError(
-            f'{source}: expected schema {SCHEMA!r}, got {raw.get("schema")!r}')
-
-    geometry = raw['geometry']
-    mass = raw['mass']
-    steering = raw['steering']
-    limits = raw['limits']
-    sensors = raw['sensors']
-    range_noise_std = sensors['lidar'].get('range_noise_std_m')
-    if (type(range_noise_std) not in (int, float)
-            or not math.isfinite(range_noise_std) or range_noise_std < 0):
-        raise ValueError('lidar.range_noise_std_m: require a finite non-negative number')
-    lidar_rpy = sensors['lidar'].get('rpy_rad')
-    if (not isinstance(lidar_rpy, (list, tuple)) or len(lidar_rpy) != 3
-            or any(type(v) not in (int, float) or not math.isfinite(v) for v in lidar_rpy)):
-        raise ValueError('lidar.rpy_rad: require three finite numbers')
-
-    return Vehicle(
-        name=str(raw['vehicle']['name']),
-        wheelbase_m=float(geometry['wheelbase_m']),
-        track_m=float(geometry['track_m']),
-        wheel_radius_m=float(geometry['wheel_radius_m']),
-        wheel_width_m=float(geometry['wheel_width_m']),
-        body_length_m=float(geometry['body_length_m']),
-        body_width_m=float(geometry['body_width_m']),
-        body_height_m=float(geometry['body_height_m']),
-        chassis_z_m=float(geometry['chassis_z_m']),
-        chassis_mass_kg=float(mass['chassis_kg']),
-        wheel_mass_kg=float(mass['wheel_kg']),
-        max_steer_rad=float(steering['max_angle_rad']),
-        max_steer_rate_rad_s=float(steering['max_rate_rad_s']),
-        max_speed_mps=float(limits['max_speed_mps']),
-        lidar_position_m=_vec3(sensors['lidar']['position_m']),
-        lidar_rpy_rad=_vec3(lidar_rpy),
-        lidar_range_noise_std_m=float(range_noise_std),
-        stereo_camera=_load_stereo_camera(sensors.get('stereo_camera')),
-    )
+    """Load autonomy.yml (or ``path``) and the vehicle.yml beside it."""
+    return vehicle_loader.load_vehicle(path if path is not None else config_path())

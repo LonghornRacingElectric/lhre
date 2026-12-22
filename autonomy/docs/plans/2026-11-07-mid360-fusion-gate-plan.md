@@ -54,7 +54,7 @@ before acceptance repeats. See the
 - Use the same sensor and planner settings across every course. No per-seed tuning or timeout relaxation for acceptance.
 - No autonomy node may consume truth except for the explicitly allowed initialization and sensor-model uses in the criteria. Truth remains available for scoring.
 - Raw recordings remain outside git; results, provenance and selected figures belong under `autonomy/testing/`.
-- The full Sim v2 gate also requires `plant:=fmu`, the expanded 35-run matrix and 59-run fault matrix. This issue owns its sensor configuration and validation, not the FMU integration or the whole gate rewrite.
+- The full Sim v2 gate also requires `plant:=fmu`, the expanded 35-run matrix and 71-run fault matrix. This issue owns its sensor configuration and validation, not the FMU integration or the whole gate rewrite.
 
 ## Current state and dependencies
 
@@ -118,7 +118,7 @@ Expected: integration checks pass; pre-existing #85/#86 failures remain identifi
 
 ## Task 3: Run the course matrix and record sensor rates
 
-**Create when testing actually happens:** `autonomy/testing/<actual-date>-mid360-fusion-gate/README.md`, `results.csv` and `log.md`. Update `autonomy/testing/README.md` and root `mkdocs.yml` to index the campaign. Raw bags and rate logs remain with the campaign data outside git.
+**Create when testing actually happens:** `autonomy/testing/<actual-date>-mid360-fusion-gate/README.md`, `results.csv` and `log.md`. Give the README the `campaign:` front matter from `autonomy/testing/README.md`. The docs build then indexes the campaign. Raw bags and rate logs remain with the campaign data outside git.
 
 **Interface:** Each result identifies its run, commit, machine, actual launch arguments, plant, course/seed and measured outcomes. Rate evidence names its topic, observation interval and time basis. Missing samples are reported as missing, never zero or a nominal configured rate.
 

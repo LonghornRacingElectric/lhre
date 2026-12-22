@@ -6,8 +6,8 @@ import { ChannelChartStore, TrackStore } from "./stores";
 import type { SourceDef } from "./types";
 
 export const SOURCES: SourceDef[] = [
+  { key: "artemis", label: "Artemis" },
   { key: "orion", label: "Orion" },
-  { key: "angelique", label: "Angelique" },
 ];
 
 export function services(source?: string | null) {

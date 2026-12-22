@@ -1,0 +1,355 @@
+// The shell: the Python node's parameters (names, types, defaults), the
+// vehicle numbers in its config, the topics it subscribes to, message
+// decoding, and handlers through to a published tick. Nothing spins an
+// executor or waits on discovery. use_sim_time with no /clock holds the
+// node's time at zero, so every input is fresh and every output exact.
+#include <gtest/gtest.h>
+
+#include <ackermann_msgs/msg/ackermann_drive_stamped.hpp>
+#include <cmath>
+#include <lhr_vehicle/vehicle.hpp>
+#include <limits>
+#include <map>
+#include <memory>
+#include <rclcpp/rclcpp.hpp>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+#include <visualization_msgs/msg/marker.hpp>
+
+#include "lhr_safety/safety_shell.hpp"
+
+namespace lhr_safety
+{
+namespace
+{
+
+class SafetyShellTest : public ::testing::Test
+{
+protected:
+  static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
+  static void TearDownTestSuite() { rclcpp::shutdown(); }
+
+  static rclcpp::NodeOptions sim_time(std::vector<rclcpp::Parameter> overrides = {})
+  {
+    overrides.emplace_back("use_sim_time", true);
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(overrides);
+    return options;
+  }
+};
+
+TEST_F(SafetyShellTest, DeclaresThePythonNodesParametersAndNoOthers)
+{
+  SafetyShell shell(sim_time());
+  EXPECT_EQ(shell.get_name(), std::string("safety_node"));
+  const SafetyConfig defaults;
+  const std::map<std::string, double> doubles = {
+    {"rate_hz", 20.0},
+    {"lidar_timeout_s", defaults.lidar_timeout_s},
+    {"perception_timeout_s", defaults.perception_timeout_s},
+    {"odom_timeout_s", defaults.odom_timeout_s},
+    {"imu_timeout_s", defaults.imu_timeout_s},
+    {"wheel_timeout_s", defaults.wheel_timeout_s},
+    {"mission_timeout_s", defaults.mission_timeout_s},
+    {"cmd_timeout_s", defaults.cmd_timeout_s},
+    {"max_position_std_m", defaults.max_position_std_m},
+    {"max_speed_factor", defaults.max_speed_factor},
+    {"geofence_radius_m", defaults.geofence_radius_m},
+    {"steer_angle_tol_rad", defaults.steer_angle_tol_rad},
+    {"steer_angle_window_s", defaults.steer_angle_window_s},
+    {"steer_angle_timeout_s", defaults.steer_angle_timeout_s},
+    {"steer_min_speed_mps", defaults.steer_min_speed_mps},
+    {"steer_yaw_rate_tol", defaults.steer_yaw_rate_tol},
+    {"steer_rel_tol", defaults.steer_rel_tol},
+    {"steer_window_s", defaults.steer_window_s},
+  };
+  const std::map<std::string, bool> bools = {
+    {"monitor_lidar", true},
+    {"monitor_imu", true},
+    {"monitor_wheels", true},
+    {"monitor_perception", true},
+    {"require_steer_measurement", true},
+  };
+  const std::map<std::string, std::string> strings = {
+    {"steering_measured_topic", "/lhr/vehicle/steering_measured"},
+    {"lidar_topic", "/lhr/lidar/points"},
+    {"cone_topic", "/lhr/sensor/cones_detected"},
+    {"imu_topic", "/lhr/imu/data"},
+    {"wheel_topic", "/lhr/sensor/wheel_speeds"},
+  };
+  std::set<std::string> expected;
+  // as_double() and the others throw on the wrong type, so these check it.
+  for (const auto & [name, value] : doubles) {
+    EXPECT_EQ(shell.get_parameter(name).as_double(), value) << name;
+    expected.insert(name);
+  }
+  for (const auto & [name, value] : bools) {
+    EXPECT_EQ(shell.get_parameter(name).as_bool(), value) << name;
+    expected.insert(name);
+  }
+  for (const auto & [name, value] : strings) {
+    EXPECT_EQ(shell.get_parameter(name).as_string(), value) << name;
+    expected.insert(name);
+  }
+  EXPECT_EQ(expected.size(), 28U);
+  std::set<std::string> declared;
+  for (const auto & name : shell.list_parameters({}, 0).names) {
+    // Every rclcpp and rclpy node declares these two, and every rclcpp node
+    // the QoS overrides of its own /clock and /parameter_events.
+    if (
+      name != "use_sim_time" && name != "start_type_description_service" &&
+      name.rfind("qos_overrides.", 0) != 0) {
+      declared.insert(name);
+    }
+  }
+  EXPECT_EQ(declared, expected);
+}
+
+TEST_F(SafetyShellTest, TakesTheVehicleNumbersFromVehicleYaml)
+{
+  SafetyShell shell(sim_time());
+  const lhr_vehicle::Vehicle vehicle = lhr_vehicle::load_vehicle();
+  EXPECT_EQ(shell.config().wheelbase_m, vehicle.wheelbase_m);
+  EXPECT_EQ(shell.config().max_speed_mps, vehicle.max_speed_mps);
+  EXPECT_EQ(shell.config().max_steer_rad, vehicle.max_steer_rad);
+  EXPECT_EQ(shell.config().max_steer_rate_rad_s, vehicle.max_steer_rate_rad_s);
+}
+
+TEST_F(SafetyShellTest, TakesParameterOverrides)
+{
+  SafetyShell shell(sim_time({
+    {"lidar_timeout_s", 1.5},
+    {"geofence_radius_m", 20.0},
+    {"require_steer_measurement", false},
+    {"monitor_wheels", false},
+  }));
+  EXPECT_EQ(shell.config().lidar_timeout_s, 1.5);
+  EXPECT_EQ(shell.config().geofence_radius_m, 20.0);
+  EXPECT_FALSE(shell.config().require_steer_measurement);
+  EXPECT_FALSE(shell.config().monitor_wheels);
+}
+
+TEST_F(SafetyShellTest, RefusesARateThatIsNotPositive)
+{
+  // The Python node dies on 1.0 / 0 too; neither can run without a tick.
+  EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", 0.0}})), std::invalid_argument);
+  EXPECT_THROW(SafetyShell(sim_time({{"rate_hz", -5.0}})), std::invalid_argument);
+}
+
+TEST_F(SafetyShellTest, RefusesARateOutsideTenHertzToOneKilohertz)
+{
+  // 1e-10 Hz is a 1e19 ns period, past int64's 9.2e18, and 1 / denorm_min is
+  // infinite: casting either was undefined. 0.2 Hz (a typo for 20) checks
+  // every 5 s, and 9.5 Hz is just too slow to trip within the fault matrix's
+  // 0.2 s. 1e12 Hz truncated to a 0 ns timer and 1e6 Hz is a 1 us one; both
+  // fire back to back and keep the heartbeat going. The node refuses them
+  // itself now, by name, like inf and NaN.
+  const double rates[] = {
+    1e-10,
+    std::numeric_limits<double>::denorm_min(),
+    1e-9,
+    0.2,
+    9.5,
+    1e12,
+    1e6,
+    1000.5,
+    std::numeric_limits<double>::infinity(),
+    std::numeric_limits<double>::quiet_NaN()};
+  for (const double rate_hz : rates) {
+    try {
+      SafetyShell shell(sim_time({{"rate_hz", rate_hz}}));
+      ADD_FAILURE() << "accepted rate_hz " << rate_hz;
+    } catch (const std::invalid_argument & error) {
+      EXPECT_NE(std::string(error.what()).find("rate_hz"), std::string::npos)
+        << rate_hz << ": " << error.what();
+    }
+  }
+  // Both ends of the range still run.
+  EXPECT_NO_THROW(SafetyShell(sim_time({{"rate_hz", 10.0}})));
+  EXPECT_NO_THROW(SafetyShell(sim_time({{"rate_hz", 1000.0}})));
+}
+
+std::set<std::string> topics(const SafetyShell & shell)
+{
+  const auto names = shell.subscribed_topics();
+  return {names.begin(), names.end()};
+}
+
+TEST_F(SafetyShellTest, SubscribesToWhatEachCheckReads)
+{
+  const std::set<std::string> always = {
+    "/lhr/vehicle/odom", "/lhr/vehicle/cmd", "/lhr/vehicle/steering_measured",
+    "/lhr/mission/status", "/lhr/mission/reset"};
+  std::set<std::string> all = always;
+  all.insert(
+    {"/lhr/lidar/points", "/lhr/sensor/cones_detected", "/lhr/imu/data",
+     "/lhr/sensor/wheel_speeds"});
+  EXPECT_EQ(topics(SafetyShell(sim_time())), all);
+  EXPECT_EQ(
+    topics(SafetyShell(sim_time({
+      {"monitor_lidar", false},
+      {"monitor_perception", false},
+      {"monitor_imu", false},
+      {"monitor_wheels", false},
+    }))),
+    always);
+  // The launch file points the cone check at the planner's topic.
+  const auto fused =
+    topics(SafetyShell(sim_time({{"cone_topic", "/lhr/perception/cones_classified"}})));
+  EXPECT_EQ(fused.count("/lhr/perception/cones_classified"), 1U);
+  EXPECT_EQ(fused.count("/lhr/sensor/cones_detected"), 0U);
+}
+
+visualization_msgs::msg::Marker marker(std::int32_t action, std::int32_t sec, std::uint32_t nanosec)
+{
+  visualization_msgs::msg::Marker cone;
+  cone.action = action;
+  cone.header.stamp.sec = sec;
+  cone.header.stamp.nanosec = nanosec;
+  return cone;
+}
+
+TEST(NewestConeStamp, TakesTheNewestAddMarkerOnly)
+{
+  using visualization_msgs::msg::Marker;
+  visualization_msgs::msg::MarkerArray map;
+  EXPECT_FALSE(newest_cone_stamp(map));
+  map.markers.push_back(marker(Marker::DELETEALL, 9, 0));
+  EXPECT_FALSE(newest_cone_stamp(map));
+  map.markers.push_back(marker(Marker::ADD, 1, 500000000));
+  map.markers.push_back(marker(Marker::ADD, 2, 250000000));
+  map.markers.push_back(marker(Marker::ADD, 2, 0));
+  ASSERT_TRUE(newest_cone_stamp(map));
+  EXPECT_EQ(*newest_cone_stamp(map), 2.0 + 250000000.0 * 1e-9);
+}
+
+TEST(StatusMessage, FillsWhatThePythonNodePublishes)
+{
+  const Tick latched{
+    Decision{
+      .emergency = true,
+      .heartbeat = std::nullopt,
+      .shown = Fault::CMD_STALE,
+      .newly_tripped = true,
+      .newly_armed = false},
+    Fault::NONE, 7, "DRIVING"};
+  const auto status = status_message(latched);
+  EXPECT_EQ(status.name, "lhr_safety");
+  EXPECT_EQ(status.hardware_id, "safety_node");
+  EXPECT_EQ(status.level, diagnostic_msgs::msg::DiagnosticStatus::ERROR);
+  EXPECT_EQ(status.message, "CMD_STALE");
+  const std::vector<std::pair<std::string, std::string>> expected = {
+    {"code", "6"},
+    {"latched", "True"},
+    {"live", "NONE"},
+    {"heartbeat", "7"},
+    {"mission_state", "DRIVING"}};
+  ASSERT_EQ(status.values.size(), expected.size());
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    EXPECT_EQ(status.values[i].key, expected[i].first);
+    EXPECT_EQ(status.values[i].value, expected[i].second);
+  }
+  const Tick healthy{
+    Decision{
+      .emergency = false,
+      .heartbeat = 3,
+      .shown = Fault::NONE,
+      .newly_tripped = false,
+      .newly_armed = false},
+    Fault::NONE, 3, "OFF"};
+  const auto ok = status_message(healthy);
+  EXPECT_EQ(ok.level, diagnostic_msgs::msg::DiagnosticStatus::OK);
+  EXPECT_EQ(ok.message, "NONE");
+  EXPECT_EQ(ok.values[1].value, "False");
+}
+
+// Every stream once, all at time zero.
+void feed_healthy(SafetyShell & shell, float steering)
+{
+  using visualization_msgs::msg::Marker;
+  shell.on_lidar(std::make_shared<const sensor_msgs::msg::PointCloud2>());
+  visualization_msgs::msg::MarkerArray map;
+  map.markers.push_back(marker(Marker::ADD, 1, 0));
+  shell.on_cones(map);
+  shell.on_imu(sensor_msgs::msg::Imu{});
+  shell.on_wheels(std::make_shared<const sensor_msgs::msg::JointState>());
+  ackermann_msgs::msg::AckermannDriveStamped cmd;
+  cmd.drive.steering_angle = steering;
+  shell.on_command(cmd);
+  sensor_msgs::msg::JointState measured;
+  measured.position = {static_cast<double>(steering)};
+  shell.on_steering(measured);
+  nav_msgs::msg::Odometry odom;
+  odom.twist.twist.linear.x = 5.0;
+  odom.pose.covariance[0] = 0.01;
+  odom.pose.covariance[7] = 0.01;
+  shell.on_odom(odom);
+}
+
+std_msgs::msg::String state(const std::string & name)
+{
+  std_msgs::msg::String status;
+  status.data = name;
+  return status;
+}
+
+std_msgs::msg::Bool request(bool reset)
+{
+  std_msgs::msg::Bool msg;
+  msg.data = reset;
+  return msg;
+}
+
+TEST_F(SafetyShellTest, HandlersReachTheCoreAndTheTickDecides)
+{
+  SafetyShell shell(sim_time());
+  feed_healthy(shell, 0.1F);
+  shell.on_status(state("READY"));
+  Tick tick = shell.tick();
+  EXPECT_EQ(tick.live, Fault::NONE);
+  EXPECT_EQ(tick.decision.heartbeat, 1U);
+  EXPECT_TRUE(tick.decision.newly_armed);
+  EXPECT_EQ(tick.mission_state, "READY");
+
+  // A NaN steering command in READY trips and latches.
+  ackermann_msgs::msg::AckermannDriveStamped nan_cmd;
+  nan_cmd.drive.steering_angle = std::numeric_limits<float>::quiet_NaN();
+  shell.on_command(nan_cmd);
+  tick = shell.tick();
+  EXPECT_TRUE(tick.decision.newly_tripped);
+  EXPECT_TRUE(tick.decision.emergency);
+  EXPECT_EQ(tick.decision.shown, Fault::CMD_INVALID);
+
+  // The command recovers; the latch holds until a reset that asks for it.
+  feed_healthy(shell, 0.1F);
+  tick = shell.tick();
+  EXPECT_EQ(tick.live, Fault::NONE);
+  EXPECT_TRUE(tick.decision.emergency);
+  shell.on_reset(request(false));
+  EXPECT_TRUE(shell.tick().decision.emergency);
+  shell.on_reset(request(true));
+  tick = shell.tick();
+  EXPECT_FALSE(tick.decision.emergency);
+  EXPECT_EQ(tick.decision.heartbeat, 2U);
+}
+
+TEST_F(SafetyShellTest, ReadsTheVarianceFromThePoseCovarianceDiagonal)
+{
+  // Row-major 6x6: [0] is x's variance and [7] is y's; [1] is a cross term.
+  for (const auto & [index, diverges] :
+       std::vector<std::pair<std::size_t, bool>>{{0, true}, {7, true}, {1, false}}) {
+    SafetyShell shell(sim_time({{"max_position_std_m", 1.0}}));
+    feed_healthy(shell, 0.0F);
+    nav_msgs::msg::Odometry odom;
+    odom.twist.twist.linear.x = 5.0;
+    odom.pose.covariance[index] = 4.0;
+    shell.on_odom(odom);
+    EXPECT_EQ(shell.tick().live == Fault::EKF_DIVERGED, diverges) << "covariance[" << index << "]";
+  }
+}
+
+}  // namespace
+}  // namespace lhr_safety

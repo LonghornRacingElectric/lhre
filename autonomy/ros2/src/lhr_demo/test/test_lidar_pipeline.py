@@ -7,6 +7,7 @@ from pathlib import Path
 from geometry_msgs.msg import TransformStamped
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument
+from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
 from lhr_control.pursuit_node import PurePursuit
@@ -20,6 +21,7 @@ from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
 import rclpy
+from rclpy.parameter import Parameter
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
@@ -38,7 +40,8 @@ class Capture:
 @pytest.mark.parametrize(
     'mode,cloud_only', [('sim', 'false'), ('sim', 'true'), ('lidar', 'false')])
 @pytest.mark.parametrize('classify_sides', ['false', 'true'])
-def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides):
+@pytest.mark.parametrize('impl', ['python', 'cpp'])
+def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides, impl):
     path = Path(__file__).parents[1] / 'launch' / 'mvs_demo.launch.py'
     spec = importlib.util.spec_from_file_location('mvs_launch', path)
     module = importlib.util.module_from_spec(spec)
@@ -46,17 +49,23 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     description = module.generate_launch_description()
     context = LaunchContext()
     context.launch_configurations.update(
-        perception=mode, lidar=cloud_only, lidar_classify_sides=classify_sides)
+        perception=mode, lidar=cloud_only, lidar_classify_sides=classify_sides, detector_impl=impl)
     for action in description.entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
     nodes = [action for action in description.entities if isinstance(action, Node)]
-    active = {node.node_executable: node for node in nodes
-              if node.condition is None or node.condition.evaluate(context)}
+    active = {
+        perform_substitutions(context, normalize_to_list_of_substitutions(
+            node.node_executable)): node
+        for node in nodes if node.condition is None or node.condition.evaluate(context)
+    }
     assert ('sensor_sim' in active) == (mode == 'sim')
-    assert ('lidar_cone_detector' in active) == (mode == 'lidar')
+    detector = 'lidar_cone_detector_cpp' if impl == 'cpp' else 'lidar_cone_detector'
+    assert (detector in active) == (mode == 'lidar')
     assert ('lidar_sim' in active) == (mode == 'lidar' or cloud_only == 'true')
-    params = evaluate_parameters(context, active['track_builder']._Node__parameters)
+    # track_builder_impl picks the executable with a substitution, so find the node by package.
+    (builder,) = [n for n in active.values() if n.node_package == 'lhr_track_builder']
+    params = evaluate_parameters(context, builder._Node__parameters)
     expected = 'boundary_graph' if mode == 'lidar' else 'boundary'
     assert params[0]['pairing_strategy'] == expected
     metrics = evaluate_parameters(context, active['metrics_node']._Node__parameters)[0]
@@ -68,7 +77,9 @@ def test_launch_selects_exactly_one_cone_source(mode, cloud_only, classify_sides
     metrics = evaluate_parameters(context, metrics_node._Node__parameters)[0]
     assert metrics['timeout_sec'] == 60.0
     assert type(metrics['timeout_sec']) is float
-    control_params = evaluate_parameters(context, active['pursuit_node']._Node__parameters)
+    # pursuit_impl picks the executable with a substitution, so find the node by package.
+    (control,) = [n for n in active.values() if n.node_package == 'lhr_control']
+    control_params = evaluate_parameters(context, control._Node__parameters)
     assert control_params[0]['closed_path'] == (mode == 'sim')
     assert control_params[0]['v_max'] == (4.0 if mode == 'lidar' else 12.0)
 
@@ -77,14 +88,13 @@ def test_imported_cloud_drives_boundary_path_and_command_without_cone_ids():
     rclpy.init()
     detector = LidarConeDetector()
     builder = TrackBuilder()
-    control = PurePursuit()
-    control._closed_path = False
+    control = PurePursuit(parameter_overrides=[Parameter('closed_path', value=False)])
     try:
         builder._pairing_strategy = 'boundary_graph'
         builder._pairing_algorithm = builder._get_pairing_algorithm()
         detections, paths, commands = Capture(), Capture(), Capture()
         detector._det_pub, builder._path_pub, control._cmd_pub = detections, paths, commands
-        mount = MountPose()   # vehicle.yaml: upside down inside the main hoop
+        mount = MountPose()   # autonomy.yml: upside down inside the main hoop
         sensor = Mid360Sensor(Mid360Config(range_noise_std_m=0.0), mount, seed=1)
         tf = TransformStamped()
         tf.header.frame_id, tf.child_frame_id = 'base_link', 'lidar'
@@ -187,6 +197,7 @@ def test_estimator_starts_at_resolved_plant_pose(plant):
         assert plant_params[name] == estimator_params[name]
     assert '/lhr/vehicle/odom_truth' in module.RECORDED_TOPICS
     assert '/lhr/sensor/wheel_speeds' in module.RECORDED_TOPICS
+    assert '/lhr/vehicle/joint_states' in module.RECORDED_TOPICS
 
 
 def test_provenance_uses_repository_mount_when_autonomy_mount_has_no_git(tmp_path, monkeypatch):

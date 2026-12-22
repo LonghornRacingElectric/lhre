@@ -1,3 +1,14 @@
+---
+campaign:
+  question: >-
+    Where on Orion should the Mid-360 go, and at what angle?
+  status: >-
+    Upside down inside the main hoop at 7° nose down, bracket 4 to 10°. Sim
+    A/B: all mounts pass 6/6; 6 and 7° tie, 8° maps cones 3 m later. Field
+    check pending
+  data: >-
+    10/4 capture on SharePoint; sim A/B on red-mesa, upload pending
+---
 # LiDAR mount study, 2026-11-08
 
 ## Question

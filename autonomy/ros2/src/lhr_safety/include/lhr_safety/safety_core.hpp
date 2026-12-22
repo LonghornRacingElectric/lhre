@@ -1,0 +1,65 @@
+// What the safety node decides between its messages and its topics: a
+// line-for-line port of safety_core.py (#380). The shell is only ROS around
+// this, so the parity harness compares everything the node decides.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "lhr_safety/latch.hpp"
+#include "lhr_safety/monitors.hpp"
+
+namespace lhr_safety
+{
+
+// One timer tick: what the node publishes and logs.
+struct Tick
+{
+  Decision decision;
+  // What the checks see now. While latched, decision.shown is what tripped.
+  Fault live;
+  // Heartbeats so far, for the status message.
+  std::uint64_t counter;
+  std::string mission_state;
+};
+
+// The checks, the latch and the mission state, fed by the shell.
+class SafetyCore
+{
+public:
+  SafetyCore(const SafetyConfig & config, double now);
+
+  // The checks, for the sensor and command inputs.
+  SafetyMonitor & monitor() { return monitor_; }
+  const SafetyLatch & latch() const { return latch_; }
+  const std::string & mission_state() const { return mission_state_; }
+
+  // One /lhr/mission/status.
+  void on_mission_status(double now, std::string_view state);
+  // One /lhr/mission/reset; returns what it cleared (NONE if nothing).
+  Fault on_reset(bool requested);
+  // Run the checks and the latch once, as the shell's timer does.
+  Tick tick(double now);
+
+private:
+  SafetyMonitor monitor_;
+  SafetyLatch latch_;
+  std::string mission_state_;
+};
+
+// The status message's text, exactly as safety_core.py's status_fields()
+// writes it, Python's "True" and "False" included.
+struct StatusFields
+{
+  // "OK" or "ERROR".
+  std::string level;
+  std::string message;
+  std::vector<std::pair<std::string, std::string>> values;
+};
+
+StatusFields status_fields(const Tick & tick);
+
+}  // namespace lhr_safety
