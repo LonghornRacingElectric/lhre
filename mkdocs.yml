@@ -16,6 +16,7 @@ nav:
       - Cookbook: docs/cookbook.md
       - Writing (STE): docs/skills/simple-technical-english/SKILL.md
       - Orchestrate Subagents: docs/skills/orchestrate-subagents/SKILL.md
+      - Verify a Change: docs/skills/verify/SKILL.md
   - Boards:
       - Overview: boards/README.md
       - VCU (Reference): boards/VCU/README.md
@@ -38,6 +39,8 @@ nav:
       - VS Code & Hardware Debug: tools/debug/README.md
       - Firmware Project Macro: tools/firmware/README.md
       - Code Formatting: tools/format/README.md
+      - Pre-push Checks: tools/check/README.md
+      - Git Hooks: tools/githooks/README.md
       - Lint: tools/lint/README.md
       - Skill Stubs: tools/skills/README.md
       - OpenOCD: tools/openocd/README.md
@@ -55,11 +58,13 @@ nav:
       - Autonomy CI Image: tools/ci/autonomy_image/README.md
       - Docs Check: tools/docs_check/README.md
       - Docs Nav Hook: tools/docs/README.md
+      - Host Integration (SIL): tools/sil/README.md
   - Autonomy:
       - Overview: autonomy/README.md
       - Getting Started: autonomy/ros2/GETTING-STARTED.md
       - ROS 2 Workspace: autonomy/ros2/README.md
       - Foxglove Layout: autonomy/ros2/foxglove/README.md
+      - "Skill: Expose a Launch Parameter": autonomy/docs/skills/expose-launch-parameter/SKILL.md
       - Docker (macOS): autonomy/ros2/docker/README.md
       - Vehicle Parameters: autonomy/ros2/src/lhr_vehicle/README.md
       - Vehicle Mesh: autonomy/ros2/src/lhr_vehicle/meshes/README.md
@@ -73,9 +78,13 @@ nav:
       - Demo Launch: autonomy/ros2/src/lhr_demo/README.md
       - Track Generation: autonomy/ros2/src/lhr_trackgen/README.md
       - Track Builder: autonomy/ros2/src/lhr_track_builder/README.md
+      - Skidpad Planner: autonomy/ros2/src/lhr_skidpad_planner/README.md
       - Control: autonomy/ros2/src/lhr_control/README.md
       - Mission Manager: autonomy/ros2/src/lhr_mission_manager/README.md
       - LiDAR Perception: autonomy/ros2/src/lhr_perception/README.md
+      - Perception Launch: autonomy/ros2/src/lhr_perception/launch/README.md
+      - C++ LiDAR Detector: autonomy/ros2/src/lhr_lidar_cone_detector/README.md
+      - Shared Perception Core: autonomy/ros2/src/lhr_perception_common/README.md
       - Perception Tests: autonomy/ros2/src/lhr_perception/test/README.md
       - Gazebo: autonomy/ros2/src/lhr_gazebo/README.md
       - Gazebo Worlds: autonomy/ros2/src/lhr_gazebo/worlds/README.md
@@ -106,6 +115,7 @@ nav:
           - Overview: autonomy/testing/README.md
           # tools/docs/nav_hook.py puts one entry per campaign here, oldest first.
           - generated: testing-campaigns
+          - Perception Transport Benchmark: autonomy/testing/tools/perception_zero_copy/README.md
           - Livox Test Tools: autonomy/testing/tools/livox/README.md
           - Fault Injection Tools: autonomy/testing/tools/fault_injection/README.md
           - MVP Gate Tools: autonomy/testing/tools/gate/README.md
@@ -117,11 +127,22 @@ nav:
   - Simulation:
       - Overview: simulation/README.md
       - Vehicle: vehicle/README.md
+      - Vehicle Loader: vehicle/loader/README.md
       - Docs: simulation/docs/README.md
       - Studies: simulation/docs/studies.md
       - BobSim: simulation/docs/bobsim.md
       - FMU Artifact: simulation/docs/fmu.md
       - Simulation Tools: simulation/tools/README.md
+      - BeamNG Model: simulation/beamng/README.md
+      - BeamNG Model Fidelity: simulation/beamng/fidelity.md
+      - BeamNG Human-like Driver: simulation/beamng/humandriver/README.md
+      - BeamNG Camera Rig: simulation/beamng/cams/README.md
+      - BeamNG Media Tools:
+          - Overview: simulation/beamng/media/README.md
+          - Telemetry Overlay: simulation/beamng/media/overlay/README.md
+          - Sound: simulation/beamng/media/sound/README.md
+          - Edit Engine: simulation/beamng/media/edit/README.md
+          - Finish: simulation/beamng/media/finish/README.md
       - Skills:
           - Add a Study: simulation/docs/skills/add-study/SKILL.md
           - Run a BobSim Target: simulation/docs/skills/run-bobsim-target/SKILL.md
@@ -150,6 +171,12 @@ nav:
           - Drive Day Viewer: apps/telemetry/analysis/database/viewer_tool/src/lib/driveday/README.md
           - Multi-Car Viewer Plan: apps/telemetry/VIEWER_MULTI_CAR_PLAN.md
           - Field Pipeline: apps/telemetry/TELEMETRY_FIELD_PIPELINE.md
+          - Orion Steering Decode: apps/telemetry/analysis/orion_steering/README.md
+          - Drive-Day Overlay Videos: apps/telemetry/analysis/overlay_video/README.md
+          - Overlay Video Skill: apps/telemetry/docs/skills/drive-day-overlay-video/SKILL.md
+          - Agent Instructions: apps/telemetry/AGENTS.md
+          - Replay Viewer: apps/telemetry/analysis/replay_viewer/README.md
+          - Cone Map: apps/telemetry/analysis/cone_map/README.md
           - Car Status: apps/telemetry/docs/car_status_design.md
           - Grafana Dashboards: apps/telemetry/GRAFANA.md
           - Dashboard Proposals: apps/telemetry/scripts/docs/DASHBOARD_PROPOSALS.md

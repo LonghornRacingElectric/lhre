@@ -14,6 +14,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.utilities import evaluate_parameters
 from lhr_control.pursuit_node import PurePursuit
 from lhr_mission_manager.mission_manager_node import MissionManager
+from lhr_perception.lidar_cone_detector import LidarConeDetector
 from lhr_sensor_sim.inertial_sim_node import InertialSim
 from lhr_sensor_sim.sensor_sim_node import SensorSim
 from lhr_sim_kinematic.sim_node import SimKinematic
@@ -29,14 +30,15 @@ NODES = {
     'sensor_sim': (SensorSim, ['fov_deg', 'max_range_m']),
     'sim_node': (SimKinematic, ['init_x', 'init_y', 'init_yaw']),
     'inertial_sim': (InertialSim, ['gyro_bias', 'wheel_scale_error']),
-    'ekf_node': (EkfNode, ['init_x', 'init_y', 'init_yaw']),
-    'pursuit_node': (PurePursuit, [
-        'lookahead_dist', 'a_lat_max', 'v_min', 'v_max', 'max_accel',
-        'max_decel']),
-    # The C++ shell is the default (#379). It declares the Python node's
-    # parameters with the same types (test_mission_shell.cpp pins them), and
+    # The Python node checks the launch values against the shared parameter types.
+    'ekf_node_cpp': (EkfNode, ['init_x', 'init_y', 'init_yaw']),
+    # The C++ shells are the default (#377, #379). Each declares the Python
+    # node's parameters with the same types (its shell gtest pins them), and
     # rclcpp refuses a mistyped override as rclpy does, so the Python node
     # stands in to start.
+    'pursuit_node_cpp': (PurePursuit, [
+        'lookahead_dist', 'a_lat_max', 'v_min', 'v_max', 'max_accel',
+        'max_decel']),
     'mission_manager_cpp': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
 }
 
@@ -67,11 +69,11 @@ OVERRIDES = {
 
 # Conditions pick among these at run time, so the description always holds
 # all of them. The plant and estimator nodes come from _launch_sim instead.
-TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder',
-             'pursuit_node', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
+TOP_LEVEL = ['vehicle_viz', 'publish_cones', 'sensor_sim', 'track_builder_cpp',
+             'pursuit_node_cpp', 'metrics_node', 'mission_manager_cpp', 'lidar_sim',
              'lidar_cone_detector', 'foxglove_bridge']
 PLANT = {'truth': ['sim_node'],
-         'ekf': ['sim_node', 'inertial_sim', 'ekf_node']}
+         'ekf': ['sim_node', 'inertial_sim', 'ekf_node_cpp']}
 
 # Launch configurations that between them reach every branch.
 CONFIGS = [
@@ -181,13 +183,14 @@ def test_every_forwarded_argument_is_typed(config):
     # the plant really is the one asked for.
     plant = context.launch_configurations['plant']
     for node in nodes:
-        if node.node_executable not in PLANT[estimator]:
+        executable = _exe(context, node)
+        if executable not in PLANT[estimator]:
             continue
-        if node.node_executable == 'sim_node':
+        if executable == 'sim_node':
             assert node.node_package == 'lhr_sim_' + plant
         params = evaluate_parameters(context, node._Node__parameters)[0]
         text = [name for name, value in params.items() if isinstance(value, str)]
-        assert text == [], node.node_executable
+        assert text == [], executable
 
 
 @pytest.mark.parametrize('spelling', ['True', '1'])
@@ -197,7 +200,7 @@ def test_sim_time_reaches_the_plant_as_the_other_nodes_read_it(spelling):
     context, nodes = _launch(use_sim_time=spelling, estimator='ekf')
     (sim,) = _evaluate(context, nodes, 'sim_node')
     assert sim['publish_clock'] is True
-    for exe in ('inertial_sim', 'ekf_node'):
+    for exe in ('inertial_sim', 'ekf_node_cpp'):
         (params,) = _evaluate(context, nodes, exe)
         assert params['use_sim_time'] is True, exe
 
@@ -241,7 +244,7 @@ def test_pursuit_waits_for_the_mission_manager():
     # before it says DRIVING.
     context, nodes = _launch()
     assert any(_exe(context, n) == 'mission_manager_cpp' for n in nodes)
-    (params,) = _evaluate(context, nodes, 'pursuit_node')
+    (params,) = _evaluate(context, nodes, 'pursuit_node_cpp')
     assert params['wait_for_mission'] is True
 
 
@@ -261,9 +264,111 @@ def test_mission_impl_swaps_only_the_executable(impl, executable):
             == evaluate_parameters(py_context, python._Node__parameters))
 
 
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'track_builder_cpp'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
+def test_track_builder_impl_swaps_only_the_executable(perception, impl, executable):
+    overrides = {'track_builder_impl': impl} if impl else {}
+    context, nodes = _launch(perception=perception, **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'track_builder'
+    py_context, py_nodes = _launch(perception=perception, track_builder_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_track_builder']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'pursuit_node_cpp'), ('python', 'pursuit_node'), ('cpp', 'pursuit_node_cpp')])
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_pursuit_impl_swaps_only_the_executable(perception, impl, executable):
+    overrides = {'pursuit_impl': impl} if impl else {}
+    context, nodes = _launch(perception=perception, **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_control']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'pure_pursuit'
+    py_context, py_nodes = _launch(perception=perception, pursuit_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_control']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
+])
+def test_ekf_impl_keeps_the_explicit_start_pose(impl, executable):
+    overrides = {'ekf_impl': impl} if impl else {}
+    context, nodes = _launch(
+        estimator='ekf', start_on_track='false', use_sim_time='false',
+        init_x='3', init_y='4', init_yaw='1', **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_state_estimation']
+    assert _exe(context, node) == executable
+    assert node._Node__node_name == 'ekf_node'
+    assert node._Node__remappings == []
+    (params,) = _evaluate(context, nodes, executable)
+    assert params == {'use_sim_time': False, 'init_x': 3.0, 'init_y': 4.0, 'init_yaw': 1.0}
+    assert params['use_sim_time'] is False
+    assert all(type(params[name]) is float for name in ('init_x', 'init_y', 'init_yaw'))
+
+
+def test_ekf_impl_does_not_select_the_estimator():
+    _, nodes = _launch(estimator='truth', ekf_impl='cpp')
+    assert all(n.node_package != 'lhr_state_estimation' for n in nodes)
+
+
 @pytest.mark.parametrize('arg', ['track_style', 'mission'])
 def test_skidpad_is_refused_and_pointed_at_gazebo(arg):
     # Nothing here starts the skidpad planner: track_builder would pair the
     # figure eight's rings and the mission would never get a layout.
     with pytest.raises(ValueError, match='Gazebo stack only'):
         _launch(**{arg: 'skidpad'})
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl, package, executable', [
+    (None, 'lhr_perception', 'lidar_cone_detector'),
+    ('python', 'lhr_perception', 'lidar_cone_detector'),
+    ('cpp', 'lhr_lidar_cone_detector', 'lidar_cone_detector_cpp')])
+def test_detector_switch_preserves_contract(perception, impl, package, executable):
+    overrides = {'detector_impl': impl} if impl else {}
+    context, nodes = _launch(perception=perception, **overrides)
+    (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert _exe(context, node) == executable
+    assert perform_substitutions(
+        context, normalize_to_list_of_substitutions(node.node_package)) == package
+    assert node.condition.evaluate(context) is (perception == 'lidar')
+    assert not node._Node__remappings
+    py_context, py_nodes = _launch(perception=perception, detector_impl='python')
+    (python,) = [n for n in py_nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert (evaluate_parameters(context, node._Node__parameters)
+            == evaluate_parameters(py_context, python._Node__parameters))
+
+
+@pytest.mark.parametrize('impl', ['python', 'cpp'])
+@pytest.mark.parametrize('override', [False, True])
+def test_detector_defaults_and_typed_overrides(impl, override):
+    expected = {
+        'use_sim_time': True, 'max_range': 20.0, 'classify_sides': False,
+        'stack_window_sec': 0.5, 'min_cluster_points': 3, 'ground_z_min': 0.05,
+    }
+    overrides = {}
+    if override:
+        expected.update(use_sim_time=False, max_range=30.0, classify_sides=True,
+                        stack_window_sec=1.0, min_cluster_points=2, ground_z_min=0.15)
+        overrides = {
+            'use_sim_time': 'false', 'max_range_m': '30', 'lidar_classify_sides': 'true',
+            'stack_window_sec': '1', 'min_cluster_points': '2', 'ground_z_min': '0.15',
+        }
+    context, nodes = _launch(perception='lidar', detector_impl=impl, **overrides)
+    (node,) = [n for n in nodes if n._Node__node_name == 'lidar_cone_detector']
+    assert _exe(context, node) == (
+        'lidar_cone_detector_cpp' if impl == 'cpp' else 'lidar_cone_detector')
+    params = evaluate_parameters(context, node._Node__parameters)[0]
+    assert params == expected
+    for name, value in expected.items():
+        assert type(params[name]) is type(value)
+    if impl == 'python':
+        # The C++ shell declares the same names and types (its test_detector_shell).
+        reached = _start(LidarConeDetector, params, expected)
+        assert reached == expected

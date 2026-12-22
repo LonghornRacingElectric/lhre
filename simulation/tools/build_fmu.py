@@ -12,7 +12,7 @@ from common.vehicle_io import load_yaml
 from tools.invalidation import git, sha256_file
 
 
-BOBLIB_SHA = 'f3d2ccbd57b7a932ed9676400c482429e6b28973'
+BOBLIB_SHA = '7870671fe919b0bb3cf78dcbe6d8568400e3c713'
 
 
 def git_sha(path):
@@ -110,10 +110,10 @@ equation
   wheelSpinAngleFR = chassis.wheelHub_2.flange.phi;
   wheelSpinAngleRL = chassis.wheelHub_3.flange.phi;
   wheelSpinAngleRR = chassis.wheelHub_4.flange.phi;
-  springLengthFL = chassis.frontLeftSpringLength;
-  springLengthFR = chassis.frontRightSpringLength;
-  springLengthRL = chassis.rearLeftSpringLength;
-  springLengthRR = chassis.rearRightSpringLength;
+  springLengthFL = controlBus.chassisBus.frontLeftSpringLength;
+  springLengthFR = controlBus.chassisBus.frontRightSpringLength;
+  springLengthRL = controlBus.chassisBus.rearLeftSpringLength;
+  springLengthRR = controlBus.chassisBus.rearRightSpringLength;
 end OrionFMI;
 '''
 

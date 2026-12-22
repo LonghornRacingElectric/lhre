@@ -198,12 +198,12 @@ def age(cb, probe):
 
 
 def scans_processed(cb):
-    """Distinct scans the detector's working ticks consumed."""
+    """Count distinct scans, or return None if the callback trace is absent."""
     try:
         ticks = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
         clouds = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
     except KeyError:
-        return 0
+        return None
     used = set()
     for tick in ticks:
         if tick[4] and tick[1] >= IDLE_TICK_NS:
@@ -247,6 +247,7 @@ def run(path):
     nodes = node_rows(cb, t0, t1)
     ages = age(cb, probe.get('timed', {}))
     scans = player['sent'].get('/lhr/lidar/points', 0)
+    processed = scans_processed(cb)
     tg = tegra(path / 'tegrastats.log', t0, t1)
     mode = re.search(r'NV Power Mode: (\S+)', meta.get('nvpmodel', ''))
     window = (t1 - t0) / 1e9
@@ -258,7 +259,7 @@ def run(path):
         'label': path.name, 'mode': mode.group(1) if mode else '?',
         'cap_mhz': f"{int(meta['cap_khz']) / 1000:g}" if meta.get('cap_khz') else '-',
         'window_s': window,
-        'scans': scans, 'kept': scans_processed(cb) / scans if scans else NAN,
+        'scans': scans, 'kept': processed / scans if scans and processed is not None else NAN,
         'age_p50': q(ages, .5), 'age_p95': q(ages, .95), 'age_max': max(ages, default=NAN),
         'cmds': len(ages),
         'stack_cpu': sum(v[0] for k, v in procs.items() if k in ORDER or k == 'static TFs'),
@@ -313,7 +314,9 @@ def main():
           'Stack cores | Harness cores | W mean / max | GR3D | RAM MB | Tj max |')
     print('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
     for s in summaries:
-        print(f"| {s['label']} | {s['mode']} | {s['cap_mhz']} | {fmt(100 * s['kept'], '.0f')}% | "
+        kept = fmt(100 * s['kept'], '.0f')
+        kept = f'{kept}%' if kept != '-' else kept
+        print(f"| {s['label']} | {s['mode']} | {s['cap_mhz']} | {kept} | "
               f"{fmt(s['age_p50'], '.0f')} / {fmt(s['age_p95'], '.0f')} / {fmt(s['age_max'], '.0f')} | "
               f"{fmt(s['stack_cpu'])} | {fmt(s['harness_cpu'])} | "
               f"{fmt(s['watts_mean'], '.1f')} / {fmt(s['watts_max'], '.1f')} | "

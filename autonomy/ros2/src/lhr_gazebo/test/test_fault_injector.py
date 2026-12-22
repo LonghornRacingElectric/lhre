@@ -264,6 +264,7 @@ def _launch(monkeypatch, **overrides):
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
+    assert set(overrides) <= set(context.launch_configurations)
     context.launch_configurations.update(overrides)
     nodes = [a for a in module._launch_setup(context) if isinstance(a, Node)]
     remaps = {}
@@ -274,6 +275,29 @@ def _launch(monkeypatch, **overrides):
     return context, nodes, remaps
 
 
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'ekf_node_cpp'), ('python', 'ekf_node'), ('cpp', 'ekf_node_cpp'),
+])
+def test_ekf_impl_keeps_the_seed_topic_and_fault_remap(monkeypatch, perception, impl, executable):
+    overrides = {'ekf_impl': impl} if impl else {}
+    context, nodes, remaps = _launch(
+        monkeypatch, estimator='ekf', perception=perception, fault='odom_nan', **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_state_estimation']
+    assert node.node_executable == executable
+    assert node._Node__node_name == 'ekf_node'
+    params = evaluate_parameters(context, node._Node__parameters)[0]
+    assert params['use_sim_time'] is True
+    assert params['init_pose_topic'] == '/lhr/vehicle/odom_truth'
+    assert remaps[executable] == [('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')]
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_ekf_impl_does_not_select_the_estimator(monkeypatch, perception):
+    _, nodes, _ = _launch(monkeypatch, estimator='truth', perception=perception, ekf_impl='cpp')
+    assert all(n.node_package != 'lhr_state_estimation' for n in nodes)
+
+
 def test_no_fault_changes_nothing(monkeypatch):
     _, nodes, remaps = _launch(monkeypatch, estimator='ekf', perception='lidar')
     assert 'fault_injector' not in remaps
@@ -282,13 +306,13 @@ def test_no_fault_changes_nothing(monkeypatch):
 
 
 @pytest.mark.parametrize('fault, estimator, owner, rule', [
-    ('odom_nan', 'ekf', 'ekf_node',
+    ('odom_nan', 'ekf', 'ekf_node_cpp',
      ('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')),
     ('odom_spike', 'truth', 'parameter_bridge',
      ('/lhr/vehicle/odom', '/lhr/vehicle/odom_raw')),
     ('lidar_drop', 'ekf', 'parameter_bridge',
      ('/lhr/lidar/points', '/lhr/lidar/points_raw')),
-    ('cmd_nan', 'ekf', 'pursuit_node',
+    ('cmd_nan', 'ekf', 'pursuit_node_cpp',
      ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw')),
     ('steer_freeze', 'ekf', 'joint_cmd_adapter',
      ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_actuated')),
@@ -339,13 +363,16 @@ def test_process_faults_need_no_rewiring(monkeypatch, fault):
     assert all('_raw' not in b for rules in remaps.values() for _, b in rules)
 
 
-@pytest.mark.parametrize('executable', ['mission_manager', 'mission_manager_cpp'])
-def test_mission_kill_finds_either_implementation(executable):
-    # pkill -f searches the whole command line, so mission_impl:=python and
-    # the C++ default (#379) are both killed.
-    command = (f'/ws/install/lhr_mission_manager/lib/lhr_mission_manager/{executable} '
-               '--ros-args -r __node:=mission_manager')
-    assert re.search(FAULTS['mission_kill'].process, command)
+@pytest.mark.parametrize('fault, package, node_name', [
+    ('mission_kill', 'lhr_mission_manager', 'mission_manager'),
+    ('ekf_kill', 'lhr_state_estimation', 'ekf_node'),
+])
+@pytest.mark.parametrize('suffix', ['', '_cpp'])
+def test_process_faults_find_either_implementation(fault, package, node_name, suffix):
+    # pkill -f searches the command line, including the executable path.
+    command = (f'/ws/install/{package}/lib/{package}/{node_name}{suffix} '
+               f'--ros-args -r __node:={node_name}')
+    assert re.search(FAULTS[fault].process, command)
 
 
 def test_unknown_fault_fails_the_launch(monkeypatch):

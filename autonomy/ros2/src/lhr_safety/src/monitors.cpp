@@ -33,6 +33,15 @@ void SafetyMonitor::on_mission(double now, bool armed, bool driving)
   last_mission_ = now;
   mission_armed_ = armed;
   driving_ = driving;
+  if (!armed) {
+    // The fence only exists while armed (#395). A car towed or pushed
+    // away after an e-stop must be able to arm again where it stands, and
+    // the next arming centres a new fence there before any check reads it.
+    // A trip it caused stays latched.
+    origin_.reset();
+    outside_ = false;
+    outside_seen_ = false;
+  }
 }
 
 void SafetyMonitor::on_cone_map(double now, std::optional<double> stamp)

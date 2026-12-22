@@ -11,9 +11,15 @@ the frontmatter of the skill and points to the real `SKILL.md`.
 - `.agents/skills/<name>/SKILL.md`, for Codex, Gemini CLI, Antigravity,
   Copilot and Cursor.
 
-No one folder works for every agent. The
-[Skills section of AGENTS.md](../../AGENTS.md#skills) lists which agent
-reads which folder.
+No one folder works for every agent:
+
+| Agent | Reads skills from | Reads instructions from |
+| ----- | ----------------- | ----------------------- |
+| Claude Code | `.claude/skills` | `CLAUDE.md`, which imports `AGENTS.md` |
+| Codex | `.agents/skills` | `AGENTS.md` |
+| Gemini CLI | `.agents/skills` | `GEMINI.md`, which imports `AGENTS.md` |
+| Antigravity | `.agents/skills` | `AGENTS.md` and `GEMINI.md` |
+| Copilot, Cursor | `.agents/skills` or `.claude/skills` | `AGENTS.md` |
 
 The stub name is the name of the skill folder. The script walks the repo and
 skips dot folders, `bazel-*`, `node_modules`, `out`, `site` and submodules

@@ -41,12 +41,21 @@ jobs:
   # as a push does between its before and after commits. Weekly and manual
   # runs, and pushes or queue runs too large to list, run everything, except
   # that the weekly run leaves FourPost to simulation.yml's full regeneration.
+  # A queue run whose exact tree passed a PR run skips every area
+  # (docs/architecture/041-skip-repeated-queue-runs.md).
   # If this job fails, every job runs and all-checks still fails. Which paths
   # gate which area is tools/ci/changes.py, tested by //tools/ci:changes_test.
   changes:
     name: Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      # A queue run lists artifacts to find a PR run of its exact tree.
+      actions: read
     outputs:
+      # The PR run that a queue run reused, if any (tools/ci/tested_tree.py).
+      tested_run: ${{ steps.tested.outputs.tested_run }}
       bazel: ${{ steps.check.outputs.bazel }}
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
@@ -98,12 +107,48 @@ jobs:
           RUNNER_TOKEN: ${{ steps.runner-token.outputs.token }}
         run: python3 tools/ci/hil/route.py || echo "autonomy_hil=false" >> "$GITHUB_OUTPUT"
 
+      # The tree of the commit this run tests. In a PR run, that commit is
+      # the PR merged into its base. A queue run with the same tree has the
+      # same files, ci.yml included, so a passed PR run already did its work.
+      - name: Find the tree this run tests
+        id: tree
+        continue-on-error: true
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/tested-tree.txt"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      # A failed upload only loses the shortcut, so it must not fail Changes.
+      - name: Record the tree that this PR run tests
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree.txt
+          retention-days: 7
+          overwrite: true
+
+      # Most queued PRs were tested on the main they merge into, so their
+      # queue run only repeats the PR run. tested_tree.py finds a passed PR
+      # run with this exact tree. Any doubt means the touched areas run.
+      - name: Look for a passed PR run of this exact tree
+        id: tested
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+          REPO_ID: ${{ github.repository_id }}
+        run: python3 tools/ci/tested_tree.py
+
       - name: Find the areas this change touches
         id: check
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          ALREADY_TESTED: ${{ steps.tested.outputs.already_tested }}
           PR: ${{ github.event.pull_request.number }}
           BEFORE: ${{ github.event.before }}
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
@@ -124,6 +169,7 @@ jobs:
               files=""
               everything=(--everything) ;;
           esac
+          [ "$ALREADY_TESTED" != true ] || everything=(--already-tested)
           python3 tools/ci/changes.py --event "$EVENT" "${everything[@]}" <<< "$files" | tee -a "$GITHUB_OUTPUT"
 
   format:
@@ -142,7 +188,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -164,28 +210,16 @@ jobs:
       - name: Python (ruff)
         run: uv run --group lint ruff check --output-format=github
 
-      # Scripts by extension, plus the one shebang-only script.
+      # Scripts by extension, plus the shebang-only scripts.
       - name: Shell scripts (shellcheck)
         if: ${{ !cancelled() }}
         run: |
-          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
+          git ls-files -z '*.sh' '*.bash' apps/BEVO/dashd/deploy/labwc-autostart apps/job_runner/deploy/bridge tools/githooks/pre-push ':!autonomy' ':!simulation/bobsim' | xargs -0 uv run --group lint shellcheck --severity=warning
 
       # A test that can't pass gets fixed or deleted, not switched off.
       - name: No switched-off tests
         if: ${{ !cancelled() }}
-        run: |
-          # skipif stays allowed: a platform guard isn't a switched-off test.
-          # git grep exits 1 on no match; anything higher is a broken pathspec
-          # that must fail the step, not read as clean.
-          found=0
-          scan() { rc=0; git grep -nE "$@" || rc=$?; [ "$rc" -le 1 ] || exit "$rc"; [ "$rc" -eq 1 ] || found=1; }
-          scan 'flaky *= *True|enable_tests *= *False' -- '*BUILD' '*BUILD.bazel' '*.bzl' ':!tools/firmware/firmware_project.bzl'
-          scan '(^|[^[:alnum:]_])(DISABLED_|GTEST_SKIP)' -- '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp'
-          scan '(^|[^[:alnum:]_])(mark\.(skip|xfail)|unittest\.(skip|expectedFailure))([^[:alnum:]_]|$)|^[[:space:]]*@(skip|expectedFailure)([^[:alnum:]_]|$)' -- '*.py'
-          if [ "$found" -eq 1 ]; then
-            echo "::error::A test is switched off (flaky, enable_tests = False, DISABLED_, GTEST_SKIP, or a pytest/unittest skip); fix or delete it."
-            exit 1
-          fi
+        run: bash tools/lint/no_switched_off_tests.sh
 
       - name: Skill stubs
         if: ${{ !cancelled() }}
@@ -253,19 +287,30 @@ jobs:
       # With a BuildBuddy key, builds use the remote cache (+ executors on
       # Linux) and stream results. Fork PRs don't get secrets, so they fall
       # back to a fully local build (hermetic toolchains make that work
-      # anywhere).
+      # anywhere). Dependabot PRs get no secrets either.
+      # `local` is a `build` config in .bazelrc. A `common --config=local`
+      # line makes `bazel query` and `bazel shutdown` fail, because Bazel
+      # finds no `local` config for those commands.
+      # A local Linux build runs tests in Bazel's Linux sandbox, which needs
+      # unprivileged user namespaces. GitHub's Ubuntu image blocks them with
+      # AppArmor, so Bazel falls back to a sandbox that keeps the network,
+      # and //tools/hermetic:network_off_test fails. The sysctl unblocks
+      # them on this runner only.
       - name: Configure Bazel
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
         run: |
           : > .bazelrc.user
           if [ "$RUNNER_OS" = Windows ]; then
-            echo "startup --output_user_root=C:/_bzl" >> .bazelrc.user
+            echo "startup --output_user_root=D:/_bzl" >> .bazelrc.user
           fi
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" >> .bazelrc.user
           else
-            echo "common --config=local" >> .bazelrc.user
+            echo "build --config=local" >> .bazelrc.user
+            if [ "$RUNNER_OS" = Linux ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -278,17 +323,22 @@ jobs:
       # invalidates correctly) and action results come from BuildBuddy
       # anyway; this cache exists to skip re-downloading and re-extracting
       # toolchains. Linux doesn't need it: its actions run remotely.
+      # The cache lives on D:, the runner's work drive. Unpacking it onto C:
+      # took 4 to 5 min of the job (Dec 2026 queue runs). C: is the image's
+      # system drive, and it is much slower to write many small files.
       - name: Cache Bazel
         if: matrix.os == 'Windows'
         uses: actions/cache@v6
         with:
-          path: "C:/_bzl"
+          path: "D:/_bzl"
           key: ${{ runner.os }}-bazel-${{ hashFiles('MODULE.bazel.lock', '.bazelversion', 'requirements_lock.txt') }}
           restore-keys: |
             ${{ runner.os }}-bazel-
 
+      # retry_fetch.sh runs the build again once after a failed fetch of an
+      # external repository, which is a network error and not the change.
       - name: Build everything
-        run: bazel build ${{ matrix.build_flags }} //...
+        run: bash tools/ci/retry_fetch.sh bazel build ${{ matrix.build_flags }} //...
 
       - name: Test everything
         run: bazel test ${{ matrix.test_flags }} //... 2>&1 | tee bazel-test.log
@@ -371,7 +421,7 @@ jobs:
               echo "::warning file=$f::no host test links this file, so its coverage isn't measured"
           done <<< "$changed"
 
-      # The post-job cache save tars C:/_bzl; the Bazel server must not be
+      # The post-job cache save tars D:/_bzl; the Bazel server must not be
       # holding locks/open files in it when that happens.
       - name: Shut down Bazel
         if: ${{ always() && matrix.os == 'Windows' }}
@@ -417,18 +467,30 @@ jobs:
       # A PR compares with its base branch. A queue run compares with the
       # merge group's parent commit, which has every PR merged since this
       # PR's own run. So a bundle_id that one of them took fails here, not
-      # on main.
+      # on main. A push to main compares with the commit before it, because
+      # an admin merge skips the queue.
       - name: Check that a changed bundle member has a new bundle_id
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
         env:
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
             make check-vehicle BASE="origin/$GITHUB_BASE_REF"
-          else
+          elif [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             git fetch --no-tags --depth=1 origin "$QUEUE_BASE"
             make check-vehicle BASE="$QUEUE_BASE"
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
+            # main blocks force-pushes, so the commit before a push exists.
+            # Another branch can lose it to a force-push, and the fetch fails.
+            # An admin can still force-push main. The PR run already checked
+            # the bundle, so a lost commit gives a warning, not a red main.
+            if ! git fetch --no-tags --depth=1 origin "$PUSH_BEFORE"; then
+              echo "::warning::Cannot fetch $PUSH_BEFORE, the commit before this push. The bundle check is skipped."
+              exit 0
+            fi
+            make check-vehicle BASE="$PUSH_BEFORE"
           fi
 
       # The container has no network, so the host fetches coverage.py,
@@ -602,6 +664,11 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           colcon test --packages-skip lhr_sim_bobsim --ctest-args -LE clang_tidy \
             --return-code-on-test-failure --event-handlers console_cohesion+
+
+      - name: Test perception benchmark tools
+        run: |
+          python3 -m pytest -q ../testing/tools/perception_zero_copy/test_benchmark.py \
+            ../testing/2026-12-05-orin-headroom/test_report.py
 
       - name: Report test results
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
@@ -839,7 +906,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -966,11 +1033,15 @@ jobs:
   # ANALYSIS_PWD repo secrets. The init scripts create databases, not
   # roles, so POSTGRES_USER must be "electric" and ELECTRIC_PWD must equal
   # POSTGRES_PASSWORD.
+  # Telemetry and Telemetry stack tests run side by side. One job ran all of
+  # it in series in about 11 min, the slowest job in most PR runs.
   telemetry:
     name: Telemetry
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
     runs-on: ubuntu-latest
+    # About 6 min with BuildBuddy. A fork PR builds everything locally.
+    timeout-minutes: 45
     env:
       HAVE_SECRETS: ${{ secrets.POSTGRES_USER != '' && secrets.POSTGRES_PASSWORD != '' && secrets.ELECTRIC_PWD != '' && secrets.GRAFANA_PWD != '' && secrets.ANALYSIS_PWD != '' }}
     steps:
@@ -985,12 +1056,14 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
+      # A fetch error from proxy.golang.org removed #512 from the merge queue
+      # (Dec 2026). retry_fetch.sh runs the build again once after it.
       - name: Build all telemetry images
-        run: bazel build //apps/telemetry:all_images //apps/telemetry:new_car_schema_bundle
+        run: bash tools/ci/retry_fetch.sh bazel build //apps/telemetry:all_images //apps/telemetry:new_car_schema_bundle
 
       # The baseline is the PR's base, the merge group's parent commit, the
       # push's before commit, or HEAD^ for a manual run.
@@ -1012,19 +1085,6 @@ jobs:
         run: >-
           bazel test //apps/telemetry:core_smoke_tests
           //apps/telemetry:optional_smoke_tests --test_output=errors
-
-      - name: Exercise native BEVO firmware through Timescale
-        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh --native
-
-      - name: Exercise Artemis query gateway and Grafana
-        run: bash apps/telemetry/stack/tests/run_query_gateway_test.sh
-
-      - name: Exercise schema routing, fault processing and updater recovery
-        run: >-
-          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
-          //apps/telemetry/stack/processors/events_faults:kafka_integration_test
-          //apps/BEVO/updater:docker_updater_test
-          --local_test_jobs=1 --nocache_test_results --test_output=errors
 
       # Fork PRs and Dependabot cannot receive repository secrets.
       # Missing secrets fail runs from trusted sources. A queue run is one:
@@ -1095,11 +1155,69 @@ jobs:
           docker network rm telemetry_network || true
           rm -f .env
 
+  # The Docker tests that need no repository secrets, so fork and Dependabot
+  # PRs run them too. Each test loads the images it needs from BuildBuddy, so
+  # this job does not build all_images.
+  telemetry-stack:
+    name: Telemetry stack tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure BuildBuddy
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$BUILDBUDDY_API_KEY" ]; then
+            echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
+          else
+            echo "build --config=local" > .bazelrc.user
+          fi
+          echo "common --config=ci" >> .bazelrc.user
+
+      # --all loads the images once for both tests.
+      - name: Exercise native BEVO firmware, Artemis query gateway and Grafana
+        run: bash tools/ci/retry_fetch.sh bash apps/telemetry/stack/tests/run_query_gateway_test.sh --all
+
+  # The rest of the Docker tests, on their own runner, so they run beside
+  # Telemetry stack tests and not after it. In series, the two steps took
+  # 7 to 8 min (Dec 2026 queue runs). Same gate and same setup.
+  telemetry-stack-routing:
+    name: Telemetry stack tests (routing and recovery)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.telemetry != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure BuildBuddy
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          if [ -n "$BUILDBUDDY_API_KEY" ]; then
+            echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
+          else
+            echo "build --config=local" > .bazelrc.user
+          fi
+          echo "common --config=ci" >> .bazelrc.user
+
+      - name: Exercise schema routing, fault processing and updater recovery
+        run: >-
+          bash tools/ci/retry_fetch.sh
+          bazel test //apps/telemetry/stack/ingest:decode_router_integration_test
+          //apps/telemetry/stack/processors/events_faults:kafka_integration_test
+          //apps/BEVO/updater:docker_updater_test
+          --local_test_jobs=1 --nocache_test_results --test_output=errors
+
   # Only a manual run with publish checked gets here, so a PR, queue or push
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1123,7 +1241,7 @@ jobs:
           if [ -n "$BUILDBUDDY_API_KEY" ]; then
             echo "common --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY" > .bazelrc.user
           else
-            echo "common --config=local" > .bazelrc.user
+            echo "build --config=local" > .bazelrc.user
           fi
           echo "common --config=ci" >> .bazelrc.user
 
@@ -1177,7 +1295,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -1188,7 +1306,11 @@ jobs:
       - name: Fail unless every job passed or skipped an untouched area
         env:
           NEEDS: ${{ toJSON(needs) }}
+          TESTED_RUN: ${{ needs.changes.outputs.tested_run }}
         run: |
+          if [ -n "$TESTED_RUN" ]; then
+            echo "This queue run has the exact files of PR run $TESTED_RUN, which passed, so it skipped every area." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           {
             echo "| Job | Result |"
             echo "|---|---|"

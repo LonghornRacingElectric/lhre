@@ -17,7 +17,7 @@ import rclpy
 from rclpy.parameter import Parameter
 
 WORLD = Path(__file__).parents[1] / 'worlds/autocross_seed1.sdf'
-# The old sim mount in the nose, upright and level: moved from vehicle.yaml's.
+# The old sim mount in the nose, upright and level: moved from autonomy.yml's.
 NOSE = {'mid360_mount_x_m': '1.8', 'mid360_mount_z_m': '0.55',
         'mid360_mount_roll_rad': '0.0', 'mid360_mount_pitch_rad': '0.0'}
 TF_DETECTOR = {'lidar_sensor_transform_source': 'tf', 'lidar_height_filter_frame': 'base_link',

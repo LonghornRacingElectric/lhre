@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orion replay viewer</title>
+<!-- Side-by-side replay viewer: the real car's GoPro video and a BeamNG model run of the same inputs, on one clock.
+     It needs no server and no network. Data: data/replay_data.js from python -m replay_viewer.build, or dropped
+     .json files. Videos: video/<window>.real.mp4 and video/<window>.game.mp4, or dropped .mp4 files. -->
+<style>
+  :root { --bg: #0e1014; --panel: #161a20; --line: #2a3038; --text: #e8e8e8; --dim: #9aa3ad; --accent: #257de0; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+  select, button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent); border-color: var(--accent); }
+  #variants label { margin-right: 10px; white-space: nowrap; cursor: pointer; }
+  #variants .sw { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin: 0 4px 2px 2px; }
+  main { display: grid; grid-template-columns: minmax(300px, 34%) 1fr; grid-template-rows: auto 1fr; gap: 8px; padding: 8px 12px; }
+  .videos { grid-column: 1 / 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; position: relative; overflow: hidden; }
+  .pane .title { position: absolute; right: 8px; top: 6px; z-index: 2; font-weight: 600; text-shadow: 0 1px 2px #000; }
+  .vbox { aspect-ratio: 16 / 9; width: 100%; display: flex; align-items: center; justify-content: center; background: #000; }
+  .vbox video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .placeholder { color: var(--dim); text-align: center; padding: 24px; max-width: 520px; }
+  .placeholder b { color: var(--text); }
+  .pane.drop { outline: 2px dashed var(--accent); }
+  #map, #strips { width: 100%; display: block; }
+  footer { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 6px 12px 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #scrub { flex: 1 1 400px; accent-color: var(--accent); }
+  #readout { margin-top: 4px; font-family: Consolas, "DejaVu Sans Mono", monospace; color: var(--dim); white-space: pre-wrap; }
+  #readout b { color: var(--text); font-weight: 600; }
+  #help { color: var(--dim); padding: 30px; }
+  kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Orion replay viewer</h1>
+  <button id="prev" title="previous window">&#9664;</button>
+  <select id="win"></select>
+  <button id="next" title="next window">&#9654;</button>
+  <span id="variants"></span>
+  <span id="info" style="color: var(--dim)"></span>
+</header>
+<div id="help" hidden>
+  No replay data. Run <code>python -m replay_viewer.build</code> to write <code>data/replay_data.js</code> next to this
+  page, or drop one or more window <code>.json</code> files on this page.
+</div>
+<main id="main">
+  <div class="videos">
+    <div class="pane" id="realPane"><div class="title">Real car, GoPro</div><div class="vbox" id="realBox"></div></div>
+    <div class="pane" id="gamePane"><div class="title" id="gameTitle">Model, BeamNG</div><div class="vbox" id="gameBox"></div></div>
+  </div>
+  <div class="pane"><canvas id="map"></canvas></div>
+  <div class="pane"><canvas id="strips"></canvas></div>
+</main>
+<footer>
+  <div class="controls">
+    <button id="play" title="play or pause (space)">&#9654; Play</button>
+    <button id="back" title="one frame back (left arrow)">&#9664;|</button>
+    <button id="fwd" title="one frame forward (right arrow)">|&#9654;</button>
+    <select id="rate" title="playback speed">
+      <option value="0.1">0.1x</option><option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option>
+    </select>
+    <button id="setA" title="segment start ([)">A</button>
+    <button id="setB" title="segment end (])">B</button>
+    <button id="loop" title="loop the segment (L)">Loop</button>
+    <button id="clearAB" title="clear the segment">Clear</button>
+    <input id="scrub" type="range" min="0" max="1000" step="1" value="0">
+  </div>
+  <div id="readout"></div>
+  <div style="color: var(--dim); margin-top: 2px">
+    <kbd>space</kbd> play <kbd>&larr;</kbd><kbd>&rarr;</kbd> 1 frame (<kbd>shift</kbd> 10) <kbd>[</kbd><kbd>]</kbd> segment
+    <kbd>L</kbd> loop. Drag across the charts to pick a segment. Drop a video on a pane to load it.
+  </div>
+</footer>
+<script src="data/replay_data.js"></script>
+<script>
+"use strict";
+const FPS = 60000 / 1001;
+const REAL = "#e8e8e8";
+const PALETTE = ["#257de0", "#f47230", "#00b894", "#b38cff", "#e6c229", "#ff6fa8", "#6fd0ff", "#c2d94c",
+                 "#ff9b6a", "#8f9cff", "#5fd3a8", "#d98cd9", "#a0a0a0"];
+const ROWS = [
+  {key: "steer_deg", label: "Steer, handwheel (deg, + left)"},
+  {key: "torque_nm", label: "Throttle: motor torque (N m)"},
+  {key: "brake_psi", label: "Brake, front line (psi)"},
+  {key: "speed_mps", label: "Speed (m/s)"},
+  {key: "yaw_rate_radps", label: "Yaw rate (rad/s, + left)"},
+  {key: "sideslip_deg", label: "Sideslip (deg)", clip: 60},
+  {key: "rear_slip", label: "Rear slip ratio", clip: 2},
+  {key: "gap_m", label: "Path gap to the car (m)", modelOnly: true},
+];
+
+const S = {data: window.REPLAY_DATA || {}, name: null, w: null, t: 0, playing: false, rate: 1,
+           a: null, b: null, loop: false, shown: new Set(), dropped: {}, last: null, drag: null, dragged: false};
+const $ = (id) => document.getElementById(id);
+const realV = document.createElement("video");
+const gameV = document.createElement("video");
+for (const v of [realV, gameV]) { v.muted = true; v.preload = "auto"; v.playsInline = true; }
+
+// ---------- data helpers
+function tmin(w) { return -w.lead_s; }
+function tmax(w) { return w.end_clip_s - w.start_clip_s; }
+function interp(t, ts, ys) {
+  if (!ts || !ys || !ts.length) return null;
+  if (t < ts[0] || t > ts[ts.length - 1]) return null;
+  let lo = 0, hi = ts.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ts[m] <= t) lo = m; else hi = m; }
+  const a = ys[lo], b = ys[hi];
+  // An unknown sample stays unknown (null sideslip in a stop). Between samples, both must be known.
+  if (t === ts[lo]) return a ?? null;
+  if (t === ts[hi]) return b ?? null;
+  if (a == null || b == null) return null;
+  const f = (t - ts[lo]) / (ts[hi] - ts[lo]);
+  return a + (b - a) * f;
+}
+function interpAngle(t, ts, ys) { return interp(t, ts, ys); }  // headings are unwrapped in the data
+function color(i) { return PALETTE[i % PALETTE.length]; }
+function models(w) { return w.models.map((m, i) => ({m, i, c: color(i)})).filter((o) => S.shown.has(o.m.name)); }
+function fmt(v, d, unit) { return v == null || !isFinite(v) ? "-" : v.toFixed(d) + (unit || ""); }
+// Text from the data (labels, window names, file names) goes into HTML escaped. A dropped JSON is not trusted.
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]); }
+
+// ---------- window selection
+// Window names are keys of S.data. Only its own keys count, so "#constructor" or "__proto__" selects nothing.
+function has(name) { return typeof name === "string" && Object.prototype.hasOwnProperty.call(S.data, name); }
+// A dropped JSON is not trusted. It must have every field that the page reads, or it does not replace anything.
+function validWindow(w) {
+  const num = (x) => typeof x === "number" && isFinite(x);
+  const arr = (x) => Array.isArray(x);
+  return !!w && typeof w === "object" && typeof w.name === "string" && w.name !== "" && w.name !== "__proto__" &&
+    num(w.start_clip_s) && num(w.end_clip_s) && num(w.lead_s) && arr(w.events_s) && w.events_s.every(num) &&
+    !!w.start_pose && typeof w.start_pose === "object" &&
+    !!w.real && arr(w.real.t) && arr(w.real.x) && arr(w.real.y) && !!w.context && arr(w.context.x) && arr(w.context.y) &&
+    arr(w.models) && w.models.every((m) => !!m && typeof m.name === "string" && arr(m.t) && arr(m.x) && arr(m.y));
+}
+// The window that "#<name>" picks: the first window when the hash is empty, not a window or not valid encoding.
+function windowFromHash(hash) {
+  let want = "";
+  try { want = decodeURIComponent(hash.replace(/^#/, "")); } catch (e) { want = ""; }
+  return has(want) ? want : names()[0];
+}
+function names() { return Object.keys(S.data).sort((a, b) => S.data[a].start_clip_s - S.data[b].start_clip_s); }
+function fillWindows() {
+  const sel = $("win"); sel.innerHTML = "";
+  for (const n of names()) {
+    const w = S.data[n], o = document.createElement("option");
+    o.value = n; o.textContent = `${n}  (clip ${w.start_clip_s.toFixed(1)} to ${w.end_clip_s.toFixed(1)} s)`;
+    sel.appendChild(o);
+  }
+  $("help").hidden = names().length > 0;
+  $("main").hidden = names().length === 0;
+}
+function select(name) {
+  if (!has(name)) return;
+  pause();
+  S.name = name; S.w = S.data[name]; $("win").value = name;
+  if (!S.shown.size || ![...S.shown].some((n) => S.w.models.some((m) => m.name === n))) {
+    S.shown = new Set(S.w.models.slice(0, 2).map((m) => m.name));
+  }
+  S.a = S.b = null; S.loop = false; $("loop").classList.remove("on");
+  fillVariants(); loadVideos(); layout(); seek(0);
+  history.replaceState(null, "", "#" + name);
+  const p = S.w.start_pose;
+  $("info").textContent = `start: ${fmt(interp(0, S.w.real.t, S.w.real.speed_mps), 1, " m/s")}, sideslip ` +
+    `${fmt(p.sideslip_deg, 1, " deg")}. Slides at ${S.w.events_s.map((e) => e.toFixed(2) + " s").join(", ") || "none"}.`;
+}
+function fillVariants() {
+  const box = $("variants"); box.innerHTML = "";
+  S.w.models.forEach((m, i) => {
+    const l = document.createElement("label"), cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = S.shown.has(m.name);
+    cb.onchange = () => { cb.checked ? S.shown.add(m.name) : S.shown.delete(m.name); drawStatic(); draw(); };
+    const g = m.gap_at_s || {};
+    l.title = `${m.label}\npath from ${m.path_source}\ngap at 1/2/3 s: ${[g["1"], g["2"], g["3"]].map((v) => fmt(v, 1)).join(" / ")} m`;
+    l.append(cb, Object.assign(document.createElement("span"), {className: "sw", style: `background:${color(i)}`}),
+             document.createTextNode(m.label));
+    box.appendChild(l);
+  });
+}
+
+// ---------- videos
+function videoSource(kind) {
+  const d = S.dropped[S.name + "/" + kind];
+  if (d) return d;
+  const v = S.w.videos && S.w.videos[kind];
+  return v && v.exists ? v.path : null;
+}
+function loadVideos() {
+  for (const [kind, v, box] of [["real", realV, $("realBox")], ["game", gameV, $("gameBox")]]) {
+    const src = videoSource(kind);
+    box.innerHTML = "";
+    v.dataset.ok = "";
+    if (src) {
+      v.src = src; v.load(); v.dataset.ok = "1"; box.appendChild(v);
+      v.onerror = () => { v.dataset.ok = ""; placeholder(kind, box, `Could not play ${src}.`); };
+    } else {
+      v.removeAttribute("src"); v.load();
+      placeholder(kind, box, "");
+    }
+  }
+  const g = S.w.videos && S.w.videos.game;
+  $("gameTitle").textContent = "Model, BeamNG" + (g && g.variant ? ` (${g.variant})` : "");
+}
+function placeholder(kind, box, extra) {
+  box.innerHTML = "";
+  const d = document.createElement("div"); d.className = "placeholder";
+  // The builder names the file, for example with --game-tag. Data without that name gets the untagged name.
+  const v = S.w.videos && S.w.videos[kind];
+  const want = esc(v && typeof v.path === "string" ? v.path : `video/${S.name}.${kind}.mp4`);
+  d.innerHTML = kind === "game"
+    ? `<b>No game video for this window yet.</b><br>Record the roll hoop camera from the window start at 59.94 fps and ` +
+      `save it as <code>${want}</code>, or drop a video file here. The map and the charts show the model runs.`
+    : `<b>No GoPro video for this window.</b><br>Render <code>${want}</code> with overlay_video, or drop a video file here.`;
+  if (extra) d.innerHTML += "<br>" + esc(extra);
+  box.appendChild(d);
+}
+function videoT0(kind) { return S.w.videos && S.w.videos[kind] ? S.w.videos[kind].t0_s : (kind === "real" ? -S.w.lead_s : 0); }
+function usable(v) { return v.dataset.ok === "1" && v.readyState >= 1 && isFinite(v.duration); }
+function setVideo(v, kind, t) {
+  if (!usable(v)) return;
+  const vt = t - videoT0(kind);
+  const k = Math.floor(vt * FPS + 1e-6);
+  const target = Math.min(Math.max((k + 0.5) / FPS, 0), Math.max(v.duration - 0.5 / FPS, 0));
+  if (Math.abs(v.currentTime - target) > 0.25 / FPS) v.currentTime = target;
+}
+
+// ---------- clock
+function clampT(t) { return Math.min(Math.max(t, tmin(S.w)), tmax(S.w)); }
+function seek(t) {
+  S.t = clampT(t);
+  setVideo(realV, "real", S.t); setVideo(gameV, "game", S.t);
+  draw();
+}
+// With one end of the segment unset, the window edge stands in for it, the same
+// as the shading in draw(). So looping works with only A or only B set.
+function loopSegment() {
+  if (!S.loop || (S.a == null && S.b == null)) return null;
+  return [S.a ?? tmin(S.w), S.b ?? tmax(S.w)];
+}
+function play() {
+  if (!S.w) return;
+  const seg = loopSegment();
+  if (S.t >= (seg ? seg[1] : tmax(S.w)) - 1e-3) seek(seg ? seg[0] : tmin(S.w));
+  S.playing = true; S.last = null; $("play").innerHTML = "&#10074;&#10074; Pause";
+  for (const [v, k] of [[realV, "real"], [gameV, "game"]]) {
+    if (usable(v)) { setVideo(v, k, S.t); v.playbackRate = S.rate; v.play().catch(() => {}); }
+  }
+  requestAnimationFrame(tick);
+}
+function pause() {
+  S.playing = false; $("play").innerHTML = "&#9654; Play";
+  realV.pause(); gameV.pause();
+}
+function tick(now) {
+  if (!S.playing) return;
+  const master = usable(realV) && !realV.paused && !realV.seeking ? realV : null;
+  if (master) {
+    S.t = master.currentTime + videoT0("real");
+  } else if (S.last != null) {
+    S.t += (now - S.last) / 1000 * S.rate;
+  }
+  S.last = now;
+  const seg = loopSegment();
+  if (S.t >= (seg ? seg[1] : tmax(S.w))) {
+    if (seg) { seek(seg[0]); play(); return; }
+    S.t = tmax(S.w); pause(); draw(); return;
+  }
+  if (usable(gameV)) {
+    const target = S.t - videoT0("game");
+    if (target >= 0 && target < gameV.duration) {
+      if (gameV.paused) { gameV.currentTime = target; gameV.playbackRate = S.rate; gameV.play().catch(() => {}); }
+      else if (Math.abs(gameV.currentTime - target) > 1.5 / FPS) gameV.currentTime = target;
+    } else if (!gameV.paused) gameV.pause();
+  }
+  draw();
+  requestAnimationFrame(tick);
+}
+
+// ---------- layout and drawing
+const mapC = $("map"), stripC = $("strips");
+const off = {map: document.createElement("canvas"), strips: document.createElement("canvas")};
+let mapT = null, stripG = null;
+function layout() {
+  const dpr = window.devicePixelRatio || 1;
+  const mw = mapC.parentElement.clientWidth, sw = stripC.parentElement.clientWidth;
+  const h = Math.max(420, Math.min(640, window.innerHeight * 0.55));
+  for (const [c, w] of [[mapC, mw], [stripC, sw]]) {
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    c.style.height = h + "px";
+  }
+  drawStatic(); draw();
+}
+function bounds(w) {
+  let xs = [], ys = [];
+  const add = (X, Y) => { X.forEach((x, i) => { if (x != null && Y[i] != null) { xs.push(x); ys.push(Y[i]); } }); };
+  add(w.real.x, w.real.y);
+  for (const {m} of models(w)) add(m.x, m.y);
+  if (!xs.length) { xs = [0]; ys = [0]; }
+  const pad = 6;
+  return [Math.min(...xs) - pad, Math.max(...xs) + pad, Math.min(...ys) - pad, Math.max(...ys) + pad];
+}
+function drawStatic() {
+  if (!S.w) return;
+  const w = S.w, dpr = window.devicePixelRatio || 1;
+  // map: north up, equal scale
+  const c = off.map; c.width = mapC.width; c.height = mapC.height;
+  const g = c.getContext("2d"); g.fillStyle = "#161a20"; g.fillRect(0, 0, c.width, c.height);
+  let [x0, x1, y0, y1] = bounds(w);
+  const top = 26 * dpr, W = c.width, H = c.height - top;
+  const sc = Math.min(W / (x1 - x0), H / (y1 - y0));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  mapT = (x, y) => [W / 2 + (x - cx) * sc, top + H / 2 - (y - cy) * sc];
+  mapT.scale = sc;
+  const path = (X, Y, col, width, dash) => {
+    g.strokeStyle = col; g.lineWidth = width * dpr; g.setLineDash(dash || []); g.beginPath();
+    let pen = false;
+    X.forEach((x, i) => {
+      if (x == null || Y[i] == null) { pen = false; return; }
+      const [px, py] = mapT(x, Y[i]); pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true;
+    });
+    g.stroke(); g.setLineDash([]);
+  };
+  path(w.context.x, w.context.y, "#3b434d", 2);
+  if (w.cones) {
+    for (const [k, col] of [["left", "#3a7bd5"], ["right", "#e6c229"], ["orange", "#f47230"]]) {
+      g.fillStyle = col;
+      for (const [x, y] of w.cones[k] || []) { const [px, py] = mapT(x, y); g.beginPath(); g.arc(px, py, 2.2 * dpr, 0, 7); g.fill(); }
+    }
+  }
+  path(w.real.x, w.real.y, REAL, 2.5);
+  for (const {m, c: col} of models(w)) path(m.x, m.y, col, 2);
+  g.fillStyle = "#e8e8e8"; g.font = `${12 * dpr}px Segoe UI, sans-serif`;
+  g.fillText("Top-down, north up. Grey: the car's GPS path around the window" + (w.cones ? ", cones inferred from GNSS" : ""), 8 * dpr, 17 * dpr);
+  // scale bar
+  const m10 = 10 * sc; g.strokeStyle = "#9aa3ad"; g.lineWidth = 2 * dpr;
+  g.beginPath(); g.moveTo(10 * dpr, c.height - 12 * dpr); g.lineTo(10 * dpr + m10, c.height - 12 * dpr); g.stroke();
+  g.fillStyle = "#9aa3ad"; g.fillText("10 m", 14 * dpr + m10, c.height - 8 * dpr);
+
+  // strips
+  const s = off.strips; s.width = stripC.width; s.height = stripC.height;
+  const q = s.getContext("2d"); q.fillStyle = "#161a20"; q.fillRect(0, 0, s.width, s.height);
+  const left = 64 * dpr, right = s.width - 10 * dpr, top2 = 8 * dpr, bottom = s.height - 22 * dpr;
+  const rh = (bottom - top2) / ROWS.length;
+  const T0 = tmin(w), T1 = tmax(w);
+  const X = (t) => left + (t - T0) / (T1 - T0) * (right - left);
+  stripG = {left, right, top: top2, bottom, X, T: (px) => T0 + (px - left) / (right - left) * (T1 - T0), rh, rows: []};
+  q.font = `${11 * dpr}px Segoe UI, sans-serif`;
+  ROWS.forEach((row, r) => {
+    const ya = top2 + r * rh + 14 * dpr, yb = top2 + (r + 1) * rh - 4 * dpr;
+    const series = [];
+    if (!row.modelOnly && w.real[row.key]) series.push({t: w.real.t, y: w.real[row.key], c: REAL, wd: 2});
+    for (const {m, c: col} of models(w)) if (m[row.key]) series.push({t: m.t, y: m[row.key], c: col, wd: 1.5});
+    let lo = Infinity, hi = -Infinity;
+    for (const se of series) for (const v of se.y) if (v != null) {
+      const vv = row.clip ? Math.max(-row.clip, Math.min(row.clip, v)) : v; lo = Math.min(lo, vv); hi = Math.max(hi, vv);
+    }
+    if (!isFinite(lo)) { lo = -1; hi = 1; }
+    if (row.key === "gap_m" || row.key === "brake_psi") lo = Math.min(0, lo);
+    if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+    const padv = (hi - lo) * 0.08; lo -= padv; hi += padv;
+    const Y = (v) => yb - ((row.clip ? Math.max(-row.clip, Math.min(row.clip, v)) : v) - lo) / (hi - lo) * (yb - ya);
+    stripG.rows.push({ya, yb, Y, row});
+    q.fillStyle = "#9aa3ad"; q.fillText(row.label, left + 4 * dpr, ya - 3 * dpr);
+    q.strokeStyle = "#2a3038"; q.lineWidth = 1; q.strokeRect(left, ya, right - left, yb - ya);
+    if (lo < 0 && hi > 0) { q.strokeStyle = "#3b434d"; q.beginPath(); q.moveTo(left, Y(0)); q.lineTo(right, Y(0)); q.stroke(); }
+    q.textAlign = "right"; q.fillText(niceNum(hi - padv), left - 4 * dpr, ya + 9 * dpr); q.fillText(niceNum(lo + padv), left - 4 * dpr, yb);
+    q.textAlign = "left";
+    for (const e of w.events_s || []) {
+      q.strokeStyle = "#f4723066"; q.setLineDash([3 * dpr, 3 * dpr]); q.beginPath(); q.moveTo(X(e), ya); q.lineTo(X(e), yb); q.stroke(); q.setLineDash([]);
+    }
+    for (const se of series) {
+      q.strokeStyle = se.c; q.lineWidth = se.wd * dpr; q.beginPath(); let pen = false;
+      se.t.forEach((t, i) => {
+        const v = se.y[i]; if (v == null) { pen = false; return; }
+        pen ? q.lineTo(X(t), Y(v)) : q.moveTo(X(t), Y(v)); pen = true;
+      });
+      q.stroke();
+    }
+  });
+  q.fillStyle = "#9aa3ad"; q.textAlign = "center";
+  for (let t = Math.ceil(T0); t <= T1; t++) q.fillText(`${t} s`, X(t), s.height - 6 * dpr);
+  q.textAlign = "left";
+  q.strokeStyle = "#9aa3ad55"; q.beginPath(); q.moveTo(X(0), top2); q.lineTo(X(0), bottom); q.stroke();
+}
+function niceNum(v) { const a = Math.abs(v); return a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2); }
+
+function marker(g, x, y, hdeg, col, dpr) {
+  if (x == null || y == null) return;
+  const [px, py] = mapT(x, y);
+  const L = Math.max(2.8 * mapT.scale, 14 * dpr);
+  if (hdeg != null) {
+    const a = hdeg * Math.PI / 180;
+    g.strokeStyle = col; g.lineWidth = 3 * dpr; g.beginPath(); g.moveTo(px, py);
+    g.lineTo(px + Math.cos(a) * L, py - Math.sin(a) * L); g.stroke();
+  }
+  g.fillStyle = col; g.strokeStyle = "#000"; g.lineWidth = 1.5 * dpr;
+  g.beginPath(); g.arc(px, py, 5.5 * dpr, 0, 7); g.fill(); g.stroke();
+}
+function draw() {
+  if (!S.w || !mapT) return;
+  const w = S.w, t = S.t, dpr = window.devicePixelRatio || 1;
+  const g = mapC.getContext("2d"); g.drawImage(off.map, 0, 0);
+  const rx = interp(t, w.real.t, w.real.x), ry = interp(t, w.real.t, w.real.y);
+  const shown = models(w);
+  for (const {m, c} of shown) {
+    const mx = interp(t, m.t, m.x), my = interp(t, m.t, m.y);
+    if (mx != null && rx != null && m === shown[0].m) {
+      const [ax, ay] = mapT(rx, ry), [bx, by] = mapT(mx, my);
+      g.strokeStyle = "#ffffff88"; g.lineWidth = 1 * dpr; g.setLineDash([4 * dpr, 3 * dpr]);
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.setLineDash([]);
+    }
+    marker(g, mx, my, interpAngle(t, m.t, m.heading_deg), c, dpr);
+  }
+  marker(g, rx, ry, interpAngle(t, w.real.t, w.real.heading_deg), REAL, dpr);
+
+  const q = stripC.getContext("2d"); q.drawImage(off.strips, 0, 0);
+  const G = stripG;
+  if (S.a != null || S.b != null) {
+    const a = S.a ?? tmin(w), b = S.b ?? tmax(w);
+    q.fillStyle = S.loop ? "#257de033" : "#257de01f"; q.fillRect(G.X(Math.min(a, b)), G.top, Math.abs(G.X(b) - G.X(a)), G.bottom - G.top);
+  }
+  q.strokeStyle = "#ffffff"; q.lineWidth = 1 * dpr; q.beginPath(); q.moveTo(G.X(t), G.top); q.lineTo(G.X(t), G.bottom); q.stroke();
+  q.font = `${11 * dpr}px Consolas, monospace`; q.textAlign = "right";
+  for (const {ya, row} of G.rows) {
+    const vals = [];
+    if (!row.modelOnly) vals.push([REAL, interp(t, w.real.t, w.real[row.key])]);
+    for (const {m, c} of shown) vals.push([c, interp(t, m.t, m[row.key])]);
+    let x = G.right - 4 * dpr;
+    for (const [c, v] of vals.reverse()) {
+      const a = Math.abs(v ?? 0), txt = fmt(v, a >= 100 ? 0 : a >= 10 ? 1 : 2);
+      q.fillStyle = c; q.fillText(txt, x, ya - 3 * dpr); x -= q.measureText(txt).width + 10 * dpr;
+    }
+  }
+  q.textAlign = "left";
+  $("scrub").value = Math.round((t - tmin(w)) / (tmax(w) - tmin(w)) * 1000);
+  const p = shown[0] && shown[0].m;
+  const line = [`t <b>${fmt(t, 3, " s")}</b>   clip ${fmt(w.start_clip_s + t, 3, " s")}   car ${fmt(interp(t, w.real.t, w.real.speed_mps), 1, " m/s")}`];
+  if (p) {
+    const dr = interp(t, p.t, p.yaw_rate_radps), rr = interp(t, w.real.t, w.real.yaw_rate_radps);
+    line.push(`   ${esc(p.label)}: gap <b>${fmt(interp(t, p.t, p.gap_m), 2, " m")}</b>  yaw rate error ` +
+              `${fmt(dr != null && rr != null ? dr - rr : null, 2, " rad/s")}  sideslip ${fmt(interp(t, p.t, p.sideslip_deg), 1)} ` +
+              `vs ${fmt(interp(t, w.real.t, w.real.sideslip_deg), 1, " deg")}  leaves the path by 1 m at ${fmt(p.leaves_1m_s, 2, " s")}`);
+  }
+  if (S.a != null || S.b != null) line.push(`\nsegment ${fmt(S.a ?? tmin(w), 2)} to ${fmt(S.b ?? tmax(w), 2, " s")}${S.loop ? ", looping" : ""}`);
+  $("readout").innerHTML = line.join("");
+}
+
+// ---------- input
+$("win").onchange = (e) => select(e.target.value);
+$("prev").onclick = () => { const n = names(), i = n.indexOf(S.name); if (i > 0) select(n[i - 1]); };
+$("next").onclick = () => { const n = names(), i = n.indexOf(S.name); if (i < n.length - 1) select(n[i + 1]); };
+$("play").onclick = () => (S.playing ? pause() : play());
+$("back").onclick = () => { pause(); seek(S.t - 1 / FPS); };
+$("fwd").onclick = () => { pause(); seek(S.t + 1 / FPS); };
+$("rate").onchange = (e) => { S.rate = +e.target.value; for (const v of [realV, gameV]) v.playbackRate = S.rate; };
+// Keep A before B, as a drag does. Otherwise a loop from A to an earlier B never plays.
+$("setA").onclick = () => { S.a = S.t; if (S.b != null && S.b < S.a) [S.a, S.b] = [S.b, S.a]; draw(); };
+$("setB").onclick = () => { S.b = S.t; if (S.a != null && S.b < S.a) [S.a, S.b] = [S.b, S.a]; draw(); };
+$("loop").onclick = () => { S.loop = !S.loop; $("loop").classList.toggle("on", S.loop); draw(); };
+$("clearAB").onclick = () => { S.a = S.b = null; S.loop = false; $("loop").classList.remove("on"); draw(); };
+$("scrub").oninput = (e) => { const w = S.w; if (w) seek(tmin(w) + e.target.value / 1000 * (tmax(w) - tmin(w))); };
+function stripTime(ev) { const r = stripC.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1; return clampT(stripG.T((ev.clientX - r.left) * dpr)); }
+stripC.onmousedown = (ev) => { if (!stripG) return; S.drag = stripTime(ev); S.dragged = false; seek(S.drag); };
+window.addEventListener("mousemove", (ev) => {
+  if (S.drag == null) return;
+  const t = stripTime(ev);
+  if (Math.abs(t - S.drag) > 0.05) { S.a = Math.min(S.drag, t); S.b = Math.max(S.drag, t); S.dragged = true; }
+  seek(t);
+});
+// Only a drag that set a new segment ends at its start. A plain click stays at the clicked time.
+window.addEventListener("mouseup", () => { if (S.drag != null && S.dragged) seek(S.a); S.drag = null; });
+window.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT" && ev.target.type !== "range") return;
+  const step = (ev.shiftKey ? 10 : 1) / FPS;
+  if (ev.key === " ") { ev.preventDefault(); S.playing ? pause() : play(); }
+  else if (ev.key === "ArrowLeft") { ev.preventDefault(); pause(); seek(S.t - step); }
+  else if (ev.key === "ArrowRight") { ev.preventDefault(); pause(); seek(S.t + step); }
+  else if (ev.key === "[") $("setA").click();
+  else if (ev.key === "]") $("setB").click();
+  else if (ev.key === "l" || ev.key === "L") $("loop").click();
+  else if (ev.key === "Home") seek(tmin(S.w));
+  else if (ev.key === "End") seek(tmax(S.w));
+});
+window.addEventListener("resize", layout);
+// A video whose metadata arrives during playback (for example with ?play=1) joins the playback.
+for (const [v, k] of [[realV, "real"], [gameV, "game"]]) {
+  v.addEventListener("loadedmetadata", () => {
+    setVideo(v, k, S.t);
+    if (S.playing && usable(v)) { v.playbackRate = S.rate; v.play().catch(() => {}); }
+  });
+}
+
+// drop: .json windows anywhere, a video on a pane
+document.addEventListener("dragover", (ev) => ev.preventDefault());
+for (const [pane, kind] of [[$("realPane"), "real"], [$("gamePane"), "game"]]) {
+  pane.addEventListener("dragenter", () => pane.classList.add("drop"));
+  pane.addEventListener("dragleave", () => pane.classList.remove("drop"));
+  pane.addEventListener("drop", (ev) => {
+    pane.classList.remove("drop");
+    const f = [...ev.dataTransfer.files].find((x) => x.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(x.name));
+    if (!f || !S.w) return;
+    ev.preventDefault(); ev.stopPropagation();
+    S.dropped[S.name + "/" + kind] = URL.createObjectURL(f);
+    loadVideos(); seek(S.t);
+  });
+}
+document.addEventListener("drop", async (ev) => {
+  ev.preventDefault();
+  let last = null;
+  const bad = [];
+  for (const f of ev.dataTransfer.files) {
+    if (!/\.json$/i.test(f.name)) continue;
+    let w = null;
+    try { w = JSON.parse(await f.text()); } catch (e) { bad.push(`${f.name}: ${e}`); continue; }
+    if (!validWindow(w)) { bad.push(`${f.name}: not a replay window from replay_viewer.build`); continue; }
+    S.data[w.name] = w; last = w.name;
+  }
+  if (bad.length) alert(bad.join("\n"));
+  if (last) { fillWindows(); select(last); }
+});
+
+// start: #<window> picks the window, ?t=<s> the time, ?play=1 plays
+fillWindows();
+if (names().length) {
+  select(windowFromHash(location.hash));
+  const q = new URLSearchParams(location.search), qt = q.get("t");
+  if (qt != null && isFinite(+qt)) seek(+qt);
+  if (q.get("play") === "1") play();
+}
+</script>
+</body>
+</html>

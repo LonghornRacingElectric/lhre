@@ -7,6 +7,8 @@ Build and dev tooling. Each package documents itself:
 | [firmware/](firmware/README.md) | `firmware_project` — the macro that turns board sources into flashable images — and build provenance. |
 | [openocd/](openocd/README.md) | Hermetic OpenOCD + the `bazel run …:openocd` flash flow (ST-Link). |
 | [dfu/](dfu/README.md) | Hermetic dfu-util + the `bazel run …:dfu` flash flow (USB only, no probe). |
+| [check/](check/README.md) | Runs the checks that CI runs, before you push: `tools/check/check.sh`. Claude Code's Stop hook runs `--hook`. |
+| [githooks/](githooks/README.md) | Git hooks for every agent and person: refuse a force push of `main`, lint before each push. `bash tools/githooks/install.sh` once. |
 | [format/](format/README.md) | clang-format for the whole repo: `bazel run //tools/format` (or `:check`). |
 | [lint/](lint/README.md) | Linters outside Bazel (ruff, shellcheck, actionlint): `uv run --group lint ruff check`. |
 | [monitor/](monitor/README.md) | Serial console for the longhorn debug shell: `bazel run //tools/monitor` connects, checks the flashed sha against the checkout, and goes interactive. |
@@ -18,6 +20,7 @@ Build and dev tooling. Each package documents itself:
 | [ci/](ci/README.md) | Scripts CI runs: which jobs a change runs (`changes.py`) and the failed-test summary. |
 | [docs_check/](docs_check/README.md) | Fails CI when a doc names a path, a link or a `make` target that does not exist: `python3 tools/docs_check/docs_check.py`. |
 | [docs/](docs/README.md) | MkDocs hook that generates the ADR and testing campaign lists in the nav and the index tables. |
+| [sil/](sil/README.md) | Multi-process host integration harness (SIL): connects board binaries over loopback TCP for CAN, GPIO, and ADC tests. |
 
 `new_board.py` (`bazel run //tools:new_board -- boards/<Name>/<Name>.ioc`)
 scaffolds a whole working board from its CubeMX `.ioc`, so new boards

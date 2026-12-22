@@ -13,19 +13,22 @@ Colcon workspace for LHR driverless / autonomy nodes. This file is the **referen
 | `lhr_trackgen` | Publishes a synthetic cone track (`/lhr/track/cones`) and cone IDs (left: 0..N-1, right: 10000..10000+N-1) |
 | `lhr_sensor_sim` | FOV-limited sensor simulation — filters cones by vehicle pose, accumulates detections. `inertial_sim` does the same job for the IMU and wheel speeds |
 | `lhr_lidar_sim` | Simulated Livox Mid-360: ray-casts the vendor beam table against cones and ground onto `/lhr/lidar/points`. Kinematic stack only, with `lidar:=true` or `perception:=lidar`. See [its README](src/lhr_lidar_sim/README.md) |
-| `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing |
+| `lhr_track_builder` | Builds an ordered centerline using nearest-neighbor, one-to-one classified, or Delaunay boundary pairing. C++ (`track_builder_cpp`, the default) and Python (`track_builder_impl:=python`). See [its README](src/lhr_track_builder/README.md) |
+| [`lhr_skidpad_planner`](src/lhr_skidpad_planner/README.md) | Fits the skidpad cone layout and plans the four timed laps in C++ |
 | `lhr_sim_kinematic` | Kinematic bicycle-model vehicle simulator (lightweight, no Gazebo needed) |
 | `lhr_sim_bobsim` | BobSim's 3 DOF dynamics as the optional kinematic-stack plant (`plant:=bobsim`), behind the same odometry, TF and clock interface as `lhr_sim_kinematic`. See [its README](src/lhr_sim_bobsim/README.md) |
-| `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning |
+| `lhr_control` | Pure pursuit path-following controller with curvature-adaptive lookahead and speed planning. C++ (`pursuit_node_cpp`, the default) and Python (`pursuit_impl:=python`). See [its README](src/lhr_control/README.md) |
 | `lhr_mission_manager` | FSAE driverless state machine (Off → Ready → Driving → Finished → Emergency). C++ (`mission_manager_cpp`, the default) and Python (`mission_impl:=python`). See [its README](src/lhr_mission_manager/README.md) |
 | `lhr_metrics` | Cross-track error, off-track count, and lap detection (CSV output) |
 | `lhr_safety` | `safety_node`: odometry, EKF, command, LiDAR, geofence and steering checks, a heartbeat that stops on any fault, and a latched trip onto `/lhr/mission/emergency`. C++ (`safety_node_cpp`, the default) and Python (`safety_impl:=python`). Gazebo only, off unless `safety:=true`. See [its README](src/lhr_safety/README.md) |
 | `lhr_gazebo` | Gazebo Harmonic physics simulation: vehicle with direct joint control, ground-truth odometry, LiDAR sensor, Foxglove viewer topics |
 | `lhr_perception` | LiDAR pointcloud clustering, timestamp-aligned persistent mapping, and geometry-based track-side inference |
-| `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. See [its README](src/lhr_state_estimation/README.md) |
+| `lhr_lidar_cone_detector` | The C++ port of `lidar_cone_detector` ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372)): core, shell, binding and parity adapter. Python is the default. Set `detector_impl:=cpp` to select C++. See [its README](src/lhr_lidar_cone_detector/README.md) |
+| `lhr_perception_common` | The C++ cone-map association and side classification that the C++ detector uses, with a binding for tests. See [its README](src/lhr_perception_common/README.md) |
+| `lhr_state_estimation` | EKF fusing IMU and wheel speeds into `/lhr/vehicle/odom` + `map → base_link`, replacing ground-truth odometry. C++ is the default. Set `ekf_impl:=python` to select Python. See [its README](src/lhr_state_estimation/README.md) |
 | `lhr_demo` | Launch file that starts the full kinematic stack in one command |
 | `lhr_jetson` | Tools for the Jetson car computer. `jetperf` pins its clocks only while a run or a mission needs them, instead of `jetson_clocks` holding them at max (about 4 W) all the time. Not a ROS node. See [its README](src/lhr_jetson/README.md) |
-| `lhr_vehicle` | Orion's physical parameters (`config/vehicle.yaml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
+| `lhr_vehicle` | Orion's physical parameters (`vehicle/vehicle.yml` and `vehicle/autonomy.yml`) and their Python and C++ loaders, the single source for wheelbase, track, steering limits, masses and sensor mounts. See [its README](src/lhr_vehicle/README.md) |
 | `lhr_cpp` | Shared CMake helpers for C++ node packages (core, component shell, binding, gtest, lint, sanitizers), the launch switch that picks a node's Python or C++ version, the parity harness (`ros2 run lhr_cpp parity`) that proves the two match on recorded data, and the timing harness (`ros2 run lhr_cpp timing`) that measures both per message. See [its README](src/lhr_cpp/README.md) |
 | `lhr_cpp_example` | The template C++ node package: a small range-count node as a Python node and its C++ port, with core, shell, binding, parity adapter, launch switch and their tests. Built and tested, never launched on the car. See [its README](src/lhr_cpp_example/README.md) |
 
@@ -310,7 +313,7 @@ All scripts live in `scripts/` and should be run from the `autonomy/ros2` direct
 | `check_layout.sh` | Checks the master Foxglove layout against a recorded bag. It marks each topic and frame that the bag lacks, and fails when a panel on the tabs you name has no topic in the bag. A renamed topic otherwise shows up as empty panels, which reads as a broken sim. See [Record and check the layout](foxglove/README.md#record-and-check-the-layout). |
 | `generate_gazebo_world.sh` | Generates a Gazebo world SDF from the track generator. Accepts `--seed`, `--style`, `--num-waypoints`, etc. |
 | `run_gazebo_demo.sh` | Launches the Gazebo-based stack (physics sim + adapters + upper stack) with `foxglove_bridge` on unless you pass `foxglove:=false`. Takes its own launch args, typed the same way as `run_demo.sh`'s; see [Gazebo simulation](#gazebo-simulation). |
-| `src/lhr_gazebo/scripts/generate_vehicle_model.py` | Regenerates the default `model.sdf` and `model_stereo.sdf` from `lhr_vehicle/config/vehicle.yaml`. Run after editing the YAML; commit both SDFs. |
+| `src/lhr_gazebo/scripts/generate_vehicle_model.py` | Regenerates the default `model.sdf` and `model_stereo.sdf` from `vehicle/vehicle.yml` and `vehicle/autonomy.yml`. Run after editing either file; commit all four SDFs. |
 
 The individual `run_*.sh` scripts are useful for debugging a single node. For normal use, run the whole stack with `run_demo.sh foxglove:=true` and watch it in Foxglove.
 
@@ -444,7 +447,7 @@ for the stationary live check and remaining live-interruption evidence.
 
 ### Vehicle model
 
-The FSAE vehicle (`models/fsae_vehicle/model.sdf`) uses STL meshes (`meshes/carBody.stl`, `meshes/carTire.stl`) for visuals with simplified collision geometry. **`model.sdf` is generated**: `scripts/generate_vehicle_model.py` renders `templates/model.sdf.in` from [`lhr_vehicle/config/vehicle.yaml`](src/lhr_vehicle/README.md), so the numbers below are Orion's and shared with the controller, the kinematic sim and perception:
+The FSAE vehicle (`models/fsae_vehicle/model.sdf`) uses STL meshes (`meshes/carBody.stl`, `meshes/carTire.stl`) for visuals with simplified collision geometry. **`model.sdf` is generated**: `scripts/generate_vehicle_model.py` renders `templates/model.sdf.in` from `vehicle/vehicle.yml` and `vehicle/autonomy.yml` ([lhr_vehicle](src/lhr_vehicle/README.md)), so the numbers below are Orion's and shared with the controller, the kinematic sim and perception:
 
 | Parameter | Value | Source |
 |-----------|-------|--------|
@@ -452,13 +455,13 @@ The FSAE vehicle (`models/fsae_vehicle/model.sdf`) uses STL meshes (`meshes/carB
 | Track width | 1.2122 m | BobSim |
 | Wheel radius | 0.2045 m | BobSim |
 | Chassis mass | 160.6 kg (no driver) | BobSim |
-| Wheel mass | 8.5 kg each | BobSim |
+| Wheel mass | 9.03 kg front, 8.30 kg rear | BobSim |
 | Steering limit | ±0.55 rad (~31.5 deg) | assumed until measured |
 | Reference point | Rear axle center at ground level | n/a |
 
-Edit `vehicle.yaml`, rerun the generator, and commit the YAML and both generated
+Edit either vehicle file, rerun the generator, and commit the YAML and all four generated
 SDFs together. `generate_vehicle_model.py --check` (and `lhr_gazebo`'s tests)
-check both the default and stereo variants for freshness.
+check all four models for freshness.
 
 ### Joint control architecture
 
@@ -523,7 +526,7 @@ All paths produce the same ROS 2 topic interfaces. Boundary pairing uses color w
 The world generator script (`lhr_gazebo/scripts/generate_world.py`) creates a Gazebo world SDF from `lhr_trackgen` output:
 - Accepts `--style` flag to select the track generator: `autocross` (default), `simple`, `oval` or `acceleration`
 - Procedural cone placement from Catmull-Rom splines (same geometry as kinematic sim)
-- Vehicle spawn position auto-computed on the straightest section of track (avoids loop closure area). For `acceleration` the car is staged instead, nose 0.30 m behind the start line (DD.4.2.2), with the nose taken from `vehicle.yaml`
+- Vehicle spawn position auto-computed on the straightest section of track (avoids loop closure area). For `acceleration` the car is staged instead, nose 0.30 m behind the start line (DD.4.2.2), with the nose taken from the vehicle files
 - Orange gate and exit-lane cones use the `cone_orange_large` and `cone_orange_small` models; blue and yellow keep their names, so regenerating an existing world reproduces it
 - ODE physics engine at 1 kHz (0.001 s step), real-time factor 1.0
 - Ground plane: 200 x 200 m
@@ -638,6 +641,7 @@ reproducible exactly. Gate on a tolerance band, not on equality.
 | `/lhr/safety/status` | `diagnostic_msgs/DiagnosticStatus` | Safety state: `OK` or the fault name, with code, latch and heartbeat |
 | `/lhr/mission/reset` | `std_msgs/Bool` | Reset: triggers Emergency → Off, and clears `safety_node`'s latch |
 | `/lhr/metrics/lap_complete` | `std_msgs/Bool` | Published by metrics node when a lap is completed |
+| `/lhr/metrics/outcome` | `std_msgs/String` | Latched: the metrics run's `outcome`, published once when the run ends. The gate and fault runners read it to end a run after an invalid lap. See [run outcome](src/lhr_metrics/README.md#run-outcome) |
 | `/lhr/skidpad/layout` | `geometry_msgs/PoseStamped` | Latched skidpad layout pose in `map` (origin on the timing line, yaw along the circle centers), from `skidpad_planner` once its fit is steady; the mission manager counts laps in it |
 | `/lhr/skidpad/status` | `std_msgs/String` | JSON: planner phase or route segment, fit support and RMS, laps, progress, CTE, refits, fault |
 | `/lhr/skidpad/layout_markers` | `visualization_msgs/MarkerArray` | Latched fitted lane centerline circles, for Foxglove |
@@ -691,7 +695,7 @@ republishing the first pose. It has to exist: a `PointCloud2` stamped in
 the `lidar` frame cannot be placed by Foxglove or any tf2 consumer
 without it, and the cloud silently fails to draw rather than erroring.
 Gazebo publishes no such transform; its detector takes the mount from
-`vehicle.yaml` (`lidar_sensor_transform_source:=vehicle_config`).
+`autonomy.yml` (`lidar_sensor_transform_source:=vehicle_config`).
 
 With `enable_stereo_camera:=true`, Gazebo adds static transforms from
 `base_link` to `zed2i_link` and on to each camera's frame and optical frame.
@@ -717,7 +721,7 @@ The `skidpad` layout is the D.10.1 and DD.4.3 figure eight; its frame,
 cone placement and lap count are in
 [lhr_trackgen](src/lhr_trackgen/README.md#skidpad). Under Gazebo,
 `track_style:=skidpad` runs the skidpad mission with the
-[skidpad planner](src/lhr_track_builder/README.md#skidpad-planning) in place
+[skidpad planner](src/lhr_skidpad_planner/README.md) in place
 of `track_builder`; the kinematic `mvs_demo.launch.py` has no skidpad planner
 and refuses `track_style:=skidpad` and `mission:=skidpad`.
 
@@ -750,7 +754,7 @@ the body frame.
 | `imu_topic` | `/lhr/imu/data` | IMU output |
 | `publish_imu` | `true` | Off in Gazebo, which bridges a physics IMU |
 | `wheel_names` | `['fl', 'fr', 'rl', 'rr']` | Joint names on the wheel message |
-| `wheel_radius` / `track` | from `vehicle.yaml` | Rolling radius and track width (m) |
+| `wheel_radius` / `track` | from `vehicle.yml` | Rolling radius and track width (m) |
 | `gyro_noise_std` | `0.01` | Gyro noise std-dev (rad/s) |
 | `gyro_bias` | `0.0` | Gyro bias (rad/s) — the main driver of heading drift |
 | `accel_noise_std` | `0.1` | Accelerometer noise std-dev (m/s²) |
@@ -822,10 +826,10 @@ validation, tuning, and a startup example.
 
 | Param | Default | Description |
 |-------|---------|-------------|
-| `wheelbase` | from `vehicle.yaml` | Wheelbase in meters (default: `lhr_vehicle`) |
+| `wheelbase` | from `vehicle.yml` | Wheelbase in meters (default: `lhr_vehicle`) |
 | `update_hz` | `50.0` | Simulation step rate (Hz) |
-| `max_steer` | from `vehicle.yaml` | Max steering angle (rad) (default: `lhr_vehicle`) |
-| `max_speed` | from `vehicle.yaml` | Max speed (m/s) (default: `lhr_vehicle`) |
+| `max_steer` | from `autonomy.yml` | Max steering angle (rad) (default: `lhr_vehicle`) |
+| `max_speed` | from `autonomy.yml` | Max speed (m/s) (default: `lhr_vehicle`) |
 | `frame_id` | `"map"` | Parent TF frame |
 | `child_frame_id` | `"base_link"` | Child TF frame |
 | `init_x` | `0.0` | Initial X position (m) |
@@ -926,8 +930,8 @@ Speed is planned from path curvature:
 | `lookahead_dist` | `4.0` | Max lookahead distance on straights (m) |
 | `lookahead_min` | `2.0` | Min lookahead distance on tight curves (m) |
 | `lookahead_curvature_gain` | `9.0` | How aggressively lookahead shortens with curvature (m^2) |
-| `max_steer` | from `vehicle.yaml` | Max steering angle (rad) (default: `lhr_vehicle`) |
-| `wheelbase` | from `vehicle.yaml` | Wheelbase for steering calc (m) (default: `lhr_vehicle`) |
+| `max_steer` | from `autonomy.yml` | Max steering angle (rad) (default: `lhr_vehicle`) |
+| `wheelbase` | from `vehicle.yml` | Wheelbase for steering calc (m) (default: `lhr_vehicle`) |
 | `closed_path` | `true` | Wrap only a complete circuit; Gazebo and MVS LiDAR override to false |
 | `path_timeout_sec` | `1.0` | Stop when an open path expires (s) |
 | `wait_for_mission` | `false` | Stay stopped until mission status is Driving; both demo launches set it, so the car never moves before the mission manager exists |
@@ -953,7 +957,7 @@ Debug topics: `/lhr/debug/curvature` and `/lhr/debug/v_cmd` (both `std_msgs/Floa
 
 Converts `AckermannDriveStamped` into 6 individual Gazebo joint commands with proper Ackermann differential steering geometry.
 
-Wheelbase, track width, wheel radius and the steering clamp come from `lhr_vehicle` (`vehicle.yaml`) at startup, the same values the generated `model.sdf` uses, so the adapter and the model cannot disagree.
+Wheelbase, track width, wheel radius and the steering clamp come from `lhr_vehicle` (`vehicle.yml` and `autonomy.yml`) at startup, the same values the generated `model.sdf` uses, so the adapter and the model cannot disagree.
 
 **Ackermann geometry:** When turning left, the left (inner) wheel steers at a sharper angle than the right (outer) wheel. The adapter computes both angles from the bicycle-model center angle using:
 ```
@@ -968,11 +972,14 @@ outer = atan(wheelbase / (R + track_width/2))
 
 **Command timeout:** Gazebo's joint controllers hold their last target, so a dead controller would otherwise leave the car driving. With no command for `cmd_timeout_s` the adapter sets all four wheel speeds to 0 (steering holds), the way the real car's actuators stop when commands stop. It acts once per dropout and resumes on the next command; a sim clock that jumps backwards counts as a dropout.
 
-**Braking:** the wheel joints follow their speed command with up to 1e6 N·m, so a step to 0 (`pure_pursuit` at the finish, or after a trip) would lock all four wheels and slide the car at about 1 g. The locked front tyres also knock the light steering knuckles off their commanded angle, which `safety_node` reads as `STEER_TRACKING`. A falling speed command therefore ramps down at `vehicle.yaml`'s spring-brake deceleration (`brakes.ebs_decel_mps2`, 6 m/s²), whatever caused the stop; speeding up and the controller's own gentler slowing pass straight through. The command timeout above still stops the wheels at once.
+**Braking:** the wheel joints follow their speed command with up to 1e6 N·m, so a step to 0 (`pure_pursuit` at the finish, or after a trip) would lock all four wheels and slide the car at about 1 g. The locked front tyres also knock the light steering knuckles off their commanded angle, which `safety_node` reads as `STEER_TRACKING`. A falling speed command therefore ramps down at `autonomy.yml`'s spring-brake deceleration (`brakes.ebs_decel_mps2`, 6 m/s²), whatever caused the stop; speeding up and the controller's own gentler slowing pass straight through. The command timeout above still stops the wheels at once.
+
+**Heartbeat stop:** the adapter stands in for the car's hardware loop when the safety heartbeat stops (#290). Once a `/lhr/safety/heartbeat` has arrived, and while the last `/lhr/mission/status` is `READY` or `DRIVING`, a heartbeat gap longer than `heartbeat_timeout_s` ramps the wheels down at `brakes.ebs_decel_mps2` (6 m/s²) on the adapter's timer. The adapter then ignores the speed command until the mission status is `OFF`. Steering still follows the command. The stop does not act on the safety latch or `EMERGENCY`, which stop the car through `mission_manager` first. See [lhr_gazebo](src/lhr_gazebo/README.md#heartbeat-stop).
 
 | Param | Default | Description |
 |-------|---------|-------------|
 | `cmd_timeout_s` | `0.3` | Command age (s) after which the wheels stop; `0` disables. Launch argument `adapter_cmd_timeout_s` |
+| `heartbeat_timeout_s` | `0.25` | Safety heartbeat gap (s), once armed, after which the wheels ramp down until the mission resets to `OFF`. `0` disables. The node refuses a negative or non-finite value. Launch argument `adapter_heartbeat_timeout_s` |
 
 #### fault_injector
 
@@ -1061,6 +1068,10 @@ estimates only supply estimator-error measurements. Missing
 truth, shortcuts, odometry gaps and clock resets cannot produce an accepted
 lap. Invalidated runs terminate with `invalid_lap` rather than waiting for
 a timeout. See the [scoring contract](src/lhr_metrics/README.md#reference-and-lap-contract).
+The mission then stays `DRIVING`, because no lap arrives. The node
+publishes its outcome on `/lhr/metrics/outcome`, and the gate and fault
+runners end the run from it
+([how a run ends](../testing/tools/gate/README.md#how-a-run-ends)).
 
 A run now ends by itself. Metrics finishes on a completed lap, on the
 mission reaching `FINISHED` (so missions with no lap, such as
@@ -1173,8 +1184,8 @@ for the contact model and off-track-distance uncertainty.
 | `mission_timeout_s` | `0.5` | Mission-status age (s) that counts as a dead `mission_manager` while the last state was `READY` or `DRIVING`; it publishes at 10 Hz |
 | `cmd_timeout_s` | `0.25` | Control command age (s) that counts as stale; the controller publishes at 20 Hz once it has a mission status |
 | `max_position_std_m` | `0.0` | Largest pose standard deviation (m) before the EKF counts as diverged; 0 is off, the default until GNSS bounds the EKF's covariance |
-| `max_speed_factor` | `1.5` | Speed above this multiple of `vehicle.yaml`'s top speed counts as diverged |
-| `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
+| `max_speed_factor` | `1.5` | Speed above this multiple of `autonomy.yml`'s top speed counts as diverged |
+| `geofence_radius_m` | `300.0` | Distance (m) from where the car armed (entered Ready) that trips the geofence. The fence only exists while armed, so a disarm drops it. Holds every legal sim course (see [lhr_safety](src/lhr_safety/README.md)) |
 | `steering_measured_topic` | `"/lhr/vehicle/steering_measured"` | Measured steering angle (`sensor_msgs/JointState`, one joint) |
 | `steer_angle_tol_rad` | `0.035` | Measured-vs-commanded steering error (rad) that counts, after the actuator's rate limit |
 | `steer_angle_window_s` | `0.2` | How long (s) that error must last before it trips |

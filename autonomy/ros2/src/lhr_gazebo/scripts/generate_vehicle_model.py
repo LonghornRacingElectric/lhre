@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Render the Gazebo/FMU and stereo vehicle SDFs from lhr_vehicle's vehicle.yaml.
+Render the Gazebo/FMU and stereo vehicle SDFs from the repo's vehicle files.
 
-Run after editing vehicle.yaml, or after lhr_vehicle's CAD parts change,
+The numbers come from vehicle/autonomy.yml and the vehicle/vehicle.yml beside
+it. Run after editing either file, or after lhr_vehicle's CAD parts change,
 and commit all four regenerated SDFs:
 
     python3 src/lhr_gazebo/scripts/generate_vehicle_model.py
@@ -31,8 +32,6 @@ STEREO_TEMPLATE = TEMPLATE.with_name('stereo_camera.sdf.in')
 ORION_TEMPLATE = TEMPLATE.with_name('orion_part.sdf.in')
 OUTPUT = PKG_DIR / 'models' / 'fsae_vehicle' / 'model.sdf'
 STEREO_OUTPUT = OUTPUT.with_name('model_stereo.sdf')
-# Always the source-tree YAML: an installed copy can predate the edit.
-VEHICLE_YAML = SRC_DIR / 'lhr_vehicle' / 'config' / 'vehicle.yaml'
 PARTS_JSON = SRC_DIR / 'lhr_vehicle' / 'meshes' / 'parts' / 'parts.json'
 # Seat occupancy is open (#449); the driver is never drawn into the rig.
 DRIVER_KIND = 'driver'
@@ -47,18 +46,44 @@ TIRE_MESH_REF_SCALE = 2.17
 TIRE_MESH_REF_OFFSET = (-0.59, -0.20, -0.61)
 
 
+# This checkout's import paths: lhr_vehicle's source, and the shared car loader
+# in the repo's vehicle/loader/python (or the dev container's /opt/lhr mount
+# of the repo).
+SOURCE_IMPORT_DIRS = (SRC_DIR / 'lhr_vehicle',
+                      SRC_DIR.parents[2] / 'vehicle' / 'loader' / 'python',
+                      Path('/opt/lhr/vehicle/loader/python'))
+SOURCE_PACKAGES = ('lhr_vehicle', 'vehicle_loader')
+
+
+def import_source_paths():
+    """Import lhr_vehicle and vehicle_loader from this checkout, never from an install."""
+    # An install or another sourced workspace can hold an older copy, and
+    # source_config_path() searches from its own folder, so it can find
+    # another checkout's car. Put this checkout first and forget any copy
+    # that came from somewhere else.
+    dirs = [d.resolve() for d in SOURCE_IMPORT_DIRS if d.is_dir()]
+    for d in reversed(dirs):
+        if str(d) in sys.path:
+            sys.path.remove(str(d))
+        sys.path.insert(0, str(d))
+    for name, module in list(sys.modules.items()):
+        if name.split('.')[0] not in SOURCE_PACKAGES:
+            continue
+        origin = getattr(module, '__file__', None)
+        if origin is None or not any(Path(origin).resolve().is_relative_to(d) for d in dirs):
+            del sys.modules[name]
+
+
 def load_source_vehicle():
-    try:
-        from lhr_vehicle import load_vehicle
-    except ImportError:
-        sys.path.insert(0, str(SRC_DIR / 'lhr_vehicle'))
-        from lhr_vehicle import load_vehicle
-    return load_vehicle(VEHICLE_YAML)
+    """Load this checkout's vehicle files: an installed copy can predate the edit."""
+    import_source_paths()
+    from vehicle_loader import load_vehicle, source_config_path
+    return load_vehicle(source_config_path())
 
 
 def load_source_parts():
     """Read the source tree's parts manifest: an installed copy can predate a rebuild."""
-    load_source_vehicle()  # makes lhr_vehicle importable
+    import_source_paths()
     from lhr_vehicle.articulation import load_parts
     return load_parts(PARTS_JSON)
 
@@ -114,7 +139,8 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None)
     body_ratio = veh.wheelbase_m / MESH_REF_WHEELBASE_M
     tire_ratio = veh.wheel_radius_m / MESH_REF_WHEEL_RADIUS_M
     m = veh.chassis_mass_kg
-    mw, r, w = veh.wheel_mass_kg, veh.wheel_radius_m, veh.wheel_width_m
+    mf, mr = veh.front_wheel_mass_kg, veh.rear_wheel_mass_kg
+    r, w = veh.wheel_radius_m, veh.wheel_width_m
     cx, cz = veh.chassis_center_x_m, veh.chassis_z_m
     ixx, iyy, izz = veh.chassis_inertia_kg_m2
     bottom, top = collision_span_z(veh)
@@ -143,9 +169,12 @@ def render(veh, *, enable_stereo_camera=False, external_plant=False, parts=None)
         'lidar_dx': lx - cx,
         'lidar_dy': ly,
         'lidar_dz': lz - cz,
-        'wheel_mass': mw,
-        'wheel_i_spin': 0.5 * mw * r * r,
-        'wheel_i_perp': 0.25 * mw * r * r + mw * w * w / 12.0,
+        'front_wheel_mass': mf,
+        'front_wheel_i_spin': 0.5 * mf * r * r,
+        'front_wheel_i_perp': 0.25 * mf * r * r + mf * w * w / 12.0,
+        'rear_wheel_mass': mr,
+        'rear_wheel_i_spin': 0.5 * mr * r * r,
+        'rear_wheel_i_perp': 0.25 * mr * r * r + mr * w * w / 12.0,
         'tire_mesh_scale': TIRE_MESH_REF_SCALE * tire_ratio,
         'tire_mesh_dx': TIRE_MESH_REF_OFFSET[0] * tire_ratio,
         'tire_mesh_dy': TIRE_MESH_REF_OFFSET[1] * tire_ratio,
@@ -244,11 +273,11 @@ def main(argv=None) -> int:
         if args.check:
             current = output.read_text(encoding='utf-8') if output.exists() else ''
             if current != rendered:
-                print(f'{rel} is out of date with {VEHICLE_YAML.name}; '
+                print(f'{rel} is out of date with the vehicle files; '
                       f'run {Path(__file__).name} and commit the result')
                 stale = True
             else:
-                print(f'{rel} is in sync with {VEHICLE_YAML.name}')
+                print(f'{rel} is in sync with the vehicle files')
         else:
             output.write_text(rendered, encoding='utf-8', newline='\n')
             print(f'wrote {rel}')

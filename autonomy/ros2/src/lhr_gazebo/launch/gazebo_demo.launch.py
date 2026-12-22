@@ -52,7 +52,7 @@ MID360_MIN_GROUND_CUT_M = 0.15
 
 
 def _mid360_mount_default():
-    """Return the mount the detector assumes without tf: vehicle.yaml's."""
+    """Return the mount the detector assumes without tf: autonomy.yml's."""
     vehicle = load_vehicle()
     return dict(zip(MID360_MOUNT, (*vehicle.lidar_position_m, *vehicle.lidar_rpy_rad)))
 
@@ -61,7 +61,7 @@ def _check_mid360_mount(configs):
     """
     Refuse a moved Mid-360 unless the detector reads the move.
 
-    By default the detector places the cloud at the vehicle.yaml mount, so a
+    By default the detector places the cloud at the autonomy.yml mount, so a
     caster moved, pitched or flipped away from it would hand the detector a
     cloud it misplaces, silently.
     """
@@ -402,9 +402,10 @@ def _launch_setup(context: LaunchContext):
             output='screen',
         ))
     if use_ekf:
+        ekf_impl = context.launch_configurations.get('ekf_impl', 'cpp')
         estimation_nodes.append(Node(
             package='lhr_state_estimation',
-            executable='ekf_node',
+            executable='ekf_node_cpp' if ekf_impl == 'cpp' else 'ekf_node',
             name='ekf_node',
             parameters=[{
                 # The world file picks the spawn pose, so seed from the
@@ -424,6 +425,8 @@ def _launch_setup(context: LaunchContext):
         parameters=[{
             'cmd_timeout_s': ParameterValue(
                 LaunchConfiguration('adapter_cmd_timeout_s'), value_type=float),
+            'heartbeat_timeout_s': ParameterValue(
+                LaunchConfiguration('adapter_heartbeat_timeout_s'), value_type=float),
             'use_sim_time': True,
         }],
         remappings=fault_remaps.get('joint_cmd_adapter', []),
@@ -501,9 +504,11 @@ def _launch_setup(context: LaunchContext):
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
+        detector_impl = context.launch_configurations.get('detector_impl', 'python')
         perception_nodes.append(Node(
-            package='lhr_perception',
-            executable='lidar_cone_detector',
+            package=('lhr_lidar_cone_detector' if detector_impl == 'cpp' else 'lhr_perception'),
+            executable=('lidar_cone_detector_cpp' if detector_impl == 'cpp'
+                        else 'lidar_cone_detector'),
             name='lidar_cone_detector',
             parameters=[{
                 'use_sim_time': True,
@@ -549,6 +554,10 @@ def _launch_setup(context: LaunchContext):
         planner_cone_topic = '/lhr/perception/cones_classified'
     else:
         planner_cone_topic = '/lhr/sensor/cones_detected'
+    # Picked here, like safety_node's, so the executable stays a plain name.
+    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'cpp')
+    track_builder_executable = (
+        'track_builder_cpp' if track_builder_impl == 'cpp' else 'track_builder')
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -556,9 +565,10 @@ def _launch_setup(context: LaunchContext):
         # measures are only a check on its fit.
         color_topic = context.launch_configurations.get('skidpad_color_topic', '') or (
             '/lhr/perception/cones_fused' if enable_fusion else '')
+        planner_cpp = context.launch_configurations.get('skidpad_planner_impl', 'cpp') == 'cpp'
         centerline = Node(
-            package='lhr_track_builder',
-            executable='skidpad_planner',
+            package='lhr_skidpad_planner' if planner_cpp else 'lhr_track_builder',
+            executable='skidpad_planner_cpp' if planner_cpp else 'skidpad_planner',
             name='skidpad_planner',
             parameters=[{
                 'use_sim_time': True,
@@ -574,7 +584,7 @@ def _launch_setup(context: LaunchContext):
     elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -607,7 +617,7 @@ def _launch_setup(context: LaunchContext):
     else:
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -634,9 +644,10 @@ def _launch_setup(context: LaunchContext):
         )
 
     # ----- Control -----
+    pursuit_impl = context.launch_configurations.get('pursuit_impl', 'cpp')
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable='pursuit_node_cpp' if pursuit_impl == 'cpp' else 'pursuit_node',
         name='pure_pursuit',
         parameters=[{
             'lookahead_dist': _float('lookahead_dist'),
@@ -969,12 +980,13 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'estimator', default_value='truth',
             description='Odometry source: "truth" (Gazebo) or "ekf"'),
+        impl_argument('ekf', default='cpp'),
         DeclareLaunchArgument(
             'gyro_bias', default_value='0.0',
             description='Additional signed native IMU z-gyro offset (rad/s)'),
         DeclareLaunchArgument(
             'imu_noise', default_value='false', choices=['true', 'false'],
-            description='Native gyro/accelerometer noise and startup bias from vehicle.yaml'),
+            description='Native gyro/accelerometer noise and startup bias from autonomy.yml'),
         DeclareLaunchArgument(
             'imu_startup_bias', default_value='true', choices=['true', 'false'],
             description='With imu_noise, also draw the startup bias (false: white noise only)'),
@@ -1035,7 +1047,7 @@ def generate_launch_description():
         DeclareLaunchArgument('fov_deg', default_value='200.0'),
         DeclareLaunchArgument('max_range_m', default_value='20.0'),
         # Height is cut in base_link, at ground level, because the sensor
-        # is mounted upside down and pitched (vehicle.yaml): its own z is
+        # is mounted upside down and pitched (autonomy.yml): its own z is
         # not height. 0.15 m keeps range noise on near ground hits out.
         DeclareLaunchArgument('lidar_ground_z_min', default_value=str(MID360_MIN_GROUND_CUT_M)),
         DeclareLaunchArgument('lidar_ground_z_max', default_value='1.05'),
@@ -1105,8 +1117,16 @@ def generate_launch_description():
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
+        impl_argument('pursuit', default='cpp'),
+        impl_argument('skidpad_planner', default='cpp'),
+        impl_argument('track_builder', default='cpp'),
+        impl_argument('detector'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
         DeclareLaunchArgument('adapter_cmd_timeout_s', default_value='0.3'),
+        DeclareLaunchArgument(
+            'adapter_heartbeat_timeout_s', default_value='0.25',
+            description=('Safety heartbeat gap, once armed, that brakes the Gazebo plant '
+                         'like the spring brake (0 disables)')),
         # Fault injection for safety testing (#117). Empty = no injector.
         DeclareLaunchArgument(
             'fault', default_value='',

@@ -53,7 +53,7 @@ The car exclusion drops every point in a box around `base_link`: from
 past the outside of the wheels on each side. The Mid-360 sees most of the
 car, nose and front wing included, so the box must reach the real nose.
 `car_box()` in `lidar_cone_detector.py` computes the box from
-`vehicle.yaml`. The live sensor bench's scorer
+`autonomy.yml`. The live sensor bench's scorer
 ([bench kit](../../../testing/2026-12-06-bench-session/README.md)) reads the
 same function, so it skips the taped cones that the detector drops.
 
@@ -205,9 +205,11 @@ bags, add `RECORD_TOPICS=/lhr/perception/ground_plane` to the
 runs, with the same cone maps as `band` and no false cones
 ([#465](https://github.com/LonghornRacingElectric/lhre/pull/465)). The C++
 port ([#372](https://github.com/LonghornRacingElectric/lhre/issues/372),
-`lhr_lidar_cone_detector`) checks parity with this node. Until its core fits
-the same plane, its parity check must set `ground_model: band` on the Python
-node. When the core fits the plane, it must keep this order and these details:
+`lhr_lidar_cone_detector`) checks parity with this node. Its core fits the
+same plane, so its parity check runs on the default `plane`. A change to the
+fit here must also change the C++ core
+([ground model](../lhr_lidar_cone_detector/README.md#ground-model)). Both
+keep this order and these details:
 
 - Fit on the scan in `base_link`, before car exclusion and the range filter.
 - Centre the candidate ring on the sensor's `base_link` x-y position.
@@ -305,6 +307,67 @@ scenes, not persistent-map coverage. Captures without a measured reference
 centroid (including the blind 1.4 m small cone) are excluded from this table.
 These rates were measured with the fixed band, before `plane` became the
 default.
+
+## Mount check from the IMU
+
+`mount_check.check_mount()` compares the LiDAR mount with gravity
+([#479](https://github.com/LonghornRacingElectric/lhre/issues/479)). The
+Mid-360 has its own accelerometer on `/livox/imu`. On a still car, the mean
+of its samples points up. The function gives the sensor roll and pitch from
+that mean. It also gives the angle between that mean and the up vector of
+the configured mount. Get that vector with
+`gravity_up(*load_vehicle().lidar_rpy_rad[:2])`. The check fails above 1°.
+Only the direction counts, so samples in g and in m/s² give the same result.
+Yaw has no effect, and the check cannot find a yaw error. Roll is in
+-180° to 180° for an upright mount. For an upside-down mount (the car's
+hoop mount, roll 180°), roll is in 0° to 360°, so it stays near 180° from
+one window to the next. The function raises `ValueError` for an array that
+is not N x 3, for a non-finite sample and for a zero or non-finite
+expected up vector.
+
+It is valid only on a still car on level ground. Any acceleration of the
+car tilts the mean. For example, 1 g of cornering reads as a 45° roll. A
+ground slope adds to the error one for one. The ground fit
+([Ground model](#ground-model)) handles tilt while the car drives.
+
+The bench kit's
+[`measure.py`](../../../testing/2026-12-06-bench-session/README.md#read-the-results)
+runs it against the taped mount in `/tf_static`. That is its only caller.
+It only warns: its line says WARN, not FAIL, above 1°. Nothing refuses to
+start on it. `measure.py` drops non-finite samples, and skips the line when
+the sensor was not still.
+
+Evidence from the three 10/4 acceptance bags (Mid-360 on a tripod, set
+level, `/tf_static` level):
+
+| Bag | IMU roll, pitch | Check | LiDAR floor roll, pitch | IMU to floor |
+| --- | --- | --- | --- | --- |
+| `cone_05m_level` | -0.31°, -0.94° | 0.99° | -0.08°, 1.70° | 2.65° |
+| `large_out_15p16m_level` | 0.60°, -1.29° | 1.42° | 0.03°, -0.82° | 0.73° |
+| `small_out_17p7m_level` | 0.61°, -1.26° | 1.40° | 0.02°, -0.89° | 0.69° |
+
+- Repeatability is good. Successive 3 s windows of one bag agree within
+  0.005°. The mean magnitude was 9.72 m/s² (0.99 g), with a spread of
+  0.07 to 0.09 m/s² from sample to sample.
+- Accuracy is not known yet. A plane fit to the LiDAR floor points gives a
+  second tilt in the same frame. It differs from the IMU by 0.7° to 2.7°.
+  The difference can come from accelerometer bias, from the alignment of
+  the IMU axes to the LiDAR axes, or from the floor. We did not find which.
+  The bias alone agrees with this size.
+  [vehicle/autonomy.yml](https://github.com/LonghornRacingElectric/lhre/blob/main/vehicle/autonomy.yml#L77)
+  assumes a 40 mg accelerometer bias at 3σ. That is about 0.76° of tilt at
+  1σ and 2.3° at 3σ.
+  We do not know why the `cone_05m_level` floor fit tilts the other way.
+- The 12/8 bench folders on jet-sone (`2026-12-08-mid360-live` and
+  `-wallpower`) hold only the IMU rate (200 Hz), not samples.
+
+Decision: keep the check as a warning in the bench kit. Do not add it to
+the detector startup, and do not refuse to start on it. A 1° limit is
+smaller than the 0.7° to 2.7° disagreement above, so the check could give
+false alarms. To change this decision, tilt the Mid-360 by known angles on
+the bench (for example 0°, 5° and 10° with a digital level). Then measure the
+bias and the axis alignment. If the residual is well below 1°, move the
+check into a startup node and correct for the bias.
 
 ## Optional side inference
 
@@ -634,3 +697,75 @@ missing matches, duplicate stamps, and ID replacement. ROS tests cover output
 namespace transitions and timer-driven expiration. ROS checks run in Docker;
 see the [validation record](../lhr_gazebo/README.md#fusion-planner-validation-2026-11-01)
 for manual confirmation and remaining live-interruption evidence.
+
+## Perception component launch
+
+Use this launch to compare the on-car perception paths. It starts the detector
+and fusion only. Start odometry and the sensor transforms with the bench stack,
+or replay them from the same recording. The Python nodes are the default and
+read the existing ROS topics from separate drivers.
+
+```sh
+ros2 launch lhr_perception perception_components.launch.py
+```
+
+Select `lidar_impl:=cpp` or `fusion_impl:=cpp` to load that path's C++
+consumer. Set its `*_package` and `*_plugin` to the names in the installed
+workspace. Run `ros2 component types` to list registered classes. Set
+`lidar_impl:=off` or `fusion_impl:=off` to disable the corresponding consumer.
+An optional `lidar_params` or `fusion_params` file configures either version.
+
+Set both `livox_package` and `livox_plugin` to load the LiDAR driver in the
+LiDAR container. Set both `zed_package` and `zed_plugin` to load the camera
+driver in the separate fusion container. Use `livox_params` and `zed_params`
+for their ROS parameter files. Set `livox_name` or `zed_name` when you
+supply the corresponding file. Match the name and namespace in the file's
+node key. With no file, an empty name keeps the driver's default name.
+Use `livox_namespace` and `zed_namespace` to set the driver namespaces.
+
+The detector port in [pull request 412](https://github.com/LonghornRacingElectric/lhre/pull/412)
+registers `lhr_lidar_cone_detector::DetectorShell`. This recipe requires an
+overlay that includes that port and a registered Livox component.
+
+```sh
+ros2 launch lhr_perception perception_components.launch.py \
+  lidar_impl:=cpp lidar_package:=lhr_lidar_cone_detector \
+  lidar_plugin:=lhr_lidar_cone_detector::DetectorShell fusion_impl:=off \
+  livox_package:=livox_ros_driver2 livox_plugin:=livox_ros::DriverNode \
+  livox_params:="$LIVOX_PARAMS" livox_name:="$LIVOX_NODE_NAME" \
+  livox_points_source:=/livox/lidar
+```
+
+Use the driver configuration that publishes `sensor_msgs/msg/PointCloud2`
+(`xfer_format=0` for Livox). The camera driver must publish rectified
+`sensor_msgs/msg/Image` and matching `sensor_msgs/msg/CameraInfo`.
+Set `livox_points_source`, `zed_image_source`, and `zed_info_source` to
+remap a loaded driver's native topics. The shared topics are
+`lidar_points_topic`, `left_image_topic`, and `left_info_topic`.
+They default to the stack's existing topics.
+
+Confirm each vendor component on the installed Orin before using it in a
+measurement. Upstream registration identifies a candidate, and the local
+installation determines whether it loads and publishes. [Livox registration](https://github.com/Livox-SDK/livox_ros_driver2/blob/master/CMakeLists.txt) ·
+[ZED launch](https://github.com/stereolabs/zed-ros2-wrapper/blob/master/zed_wrapper/launch/zed_camera.launch.py)
+
+Leave a driver's package and plugin empty for a separate driver or bag
+playback. Set the shared topics to the inputs from that process. Use
+`use_sim_time:=true` when replay publishes `/clock`. Replay from a separate
+process measures cross-process delivery.
+
+Use `intra_process:=true` or `intra_process:=false` with the same components
+and input for both measurements. This flag sets ROS intra-process delivery
+for each loaded component. Both containers use `component_container` by
+default. Set `container_executable:=component_container_mt` to use a
+multi-threaded executor. Keep this setting fixed between measurements.
+
+A separate driver and a Python consumer use cross-process delivery with
+this launch. The per-edge trace report requires a C++ consumer because the
+Python client does not emit the callback start event. The Livox driver
+publishes by const reference, so ROS copies the cloud once before
+intra-process delivery. An intra-process trace event confirms the transport
+path. It does not measure copies inside the publisher.
+
+See the [benchmark procedure](../../../testing/tools/perception_zero_copy/README.md)
+for trace capture and the matched whole-stack replay.

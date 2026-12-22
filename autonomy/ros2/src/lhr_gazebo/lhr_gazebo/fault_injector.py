@@ -52,6 +52,7 @@ class FaultKind:
 
 
 EKF = 'lib/lhr_state_estimation/ekf_node'
+# Also matches the C++ port's pursuit_node_cpp (#377), the launch default.
 CONTROLLER = 'lib/lhr_control/pursuit_node'
 # Also matches the C++ port's mission_manager_cpp (#379), the launch default.
 MISSION = 'lib/lhr_mission_manager/mission_manager'
@@ -91,9 +92,8 @@ FAULTS = {
     'wheel_drop': FaultKind(
         'WHEEL_STALE', WHEELS + '_raw', WHEELS, JointState,
         needs=(('estimator', 'ekf'),)),
-    # Trips, but nothing in sim stops the car afterwards: the stop goes
-    # through the dead node, and the hardware loop the heartbeat feeds on
-    # the car is not modelled yet (#290).
+    # No EMERGENCY follows: the node that would go there is dead. Each
+    # plant's stand-in for the car's hardware loop stops the car (#290).
     'mission_kill': FaultKind('MISSION_STALE', process=MISSION, sig=signal.SIGKILL),
 }
 

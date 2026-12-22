@@ -13,6 +13,15 @@ complete, the manager publishes `true` on `/lhr/mission/complete` every tick
 and stays in DRIVING so pursuit can brake; FINISHED means the car is below
 0.5 m/s.
 
+When metrics invalidates a lap, for example on a cone hit, it exits and
+publishes no lap. An autocross mission then stays DRIVING, and the car
+keeps driving. The manager does not end the mission on metrics' verdict.
+It is the car's state machine, and the car has no sim scorer. The gate and
+fault runners end such a run themselves, a few sim seconds after metrics
+publishes its outcome
+([how a run ends](../../../testing/tools/gate/README.md#how-a-run-ends),
+[#352](https://github.com/LonghornRacingElectric/lhre/issues/352)).
+
 ## Skidpad
 
 The manager counts the skidpad itself rather than trusting the planner's
@@ -41,6 +50,10 @@ sequence, the wrong order, the layout and DRIVING preconditions, and a trip
 and reset mid-sequence against a stand-in for the planner's count, on both
 cores. The gtest `test_skidpad_laps` covers the C++ counter's laps and edges,
 and `test_cpp_skidpad.py` holds it to `lhr_trackgen`'s pose by pose.
+
+The [C++ skidpad planner](../lhr_skidpad_planner/README.md) links
+`lhr_mission_manager::skidpad_laps`. Both nodes use the same timing-line
+rules.
 
 ## Running
 

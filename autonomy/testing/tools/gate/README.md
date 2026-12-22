@@ -44,7 +44,9 @@ The EKF's IMU and wheel speeds come from the FMU with white noise, and for
 now without the IMU's startup bias; see [sensor noise](#sensor-noise) and the
 [Sim v2 criteria](../../../docs/plans/sim-v2-pass-criteria.md).
 A run ends `SETTLE_S` sim seconds after the mission reaches `FINISHED` or
-`EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds.
+`EMERGENCY`, so the bag holds the stop, or at `RUN_S` sim seconds. A run
+whose lap metrics invalidates ends `SETTLE_S` sim seconds after that
+([how a run ends](#how-a-run-ends)).
 Besides what scoring reads, both runners record the planner's input and
 output (`/lhr/sensor/cones_detected`, `/lhr/perception/cones_classified`,
 `/lhr/track/centerline`) and the FMU plant's `/lhr/sim/fmu_pose_lag`, so a
@@ -181,7 +183,7 @@ IMU and wheel speeds with noise
 
 | Signal | Gate setting | Source |
 | --- | --- | --- |
-| Gyro white noise | 0.00039 rad/s per axis | ICM40609 datasheet density in `vehicle.yaml`, over 25 Hz, half the 20 ms FMU step |
+| Gyro white noise | 0.00039 rad/s per axis | ICM40609 datasheet density in `vehicle/autonomy.yml`, over 25 Hz, half the 20 ms FMU step |
 | Accelerometer white noise | 0.0049 m/s² per axis | Same, from the datasheet's 100 µg/√Hz |
 | IMU startup bias | **off** (`imu_startup_bias:=false`) | Until the EKF estimates bias ([#87](https://github.com/LonghornRacingElectric/lhre/issues/87)); Gray, 11/29 |
 | Wheel-speed white noise | 0.05 rad/s per wheel | `inertial_sim`'s value, which the FMU gate had before #205 |
@@ -189,7 +191,7 @@ IMU and wheel speeds with noise
 
 `imu_noise:=true` turns on the white noise and, by default, a startup bias per
 axis drawn from `imu_seed` (gyro σ 0.0058 rad/s, accelerometer σ 0.13 m/s²,
-`vehicle.yaml`'s assumed 1 deg/s and 40 mg as 3σ;
+`vehicle/autonomy.yml`'s assumed 1 deg/s and 40 mg as 3σ;
 [sensor model](../../../ros2/src/lhr_sim_fmu/README.md#modeled-imu-and-wheel-speeds)).
 `imu_startup_bias:=false` drops that draw and keeps the same seeded white
 noise. Before #205 the FMU gate's IMU came from `inertial_sim`, with 0.01 rad/s
@@ -205,15 +207,55 @@ the line it changes
 (see [native IMU noise](../../../ros2/src/lhr_gazebo/README.md#native-imu-noise-and-bias)),
 and is diagnostic.
 
+### How a run ends
+
+`watch_run.py` ends every gated run and writes one line to `end.txt`, for
+example `reason=metrics mission=DRIVING sim_s=169.0 wall_s=2100.0
+metrics=invalid_lap`. `reason` says why the run ended:
+
+| `reason` | The run ended because |
+|---|---|
+| `finished` | the mission reached `FINISHED` or `EMERGENCY`, then `SETTLE_S` sim seconds passed |
+| `metrics` | metrics ended its run with an outcome other than `lap`, the mission did not reach `FINISHED` or `EMERGENCY`, then `SETTLE_S` sim seconds passed |
+| `cap` | `RUN_S` sim seconds passed |
+| `hung` | `/clock` stood still for `HANG_S` wall seconds. The run fails `health` |
+| `exited` | the launch ended on its own |
+| `interrupted` | Ctrl-C, or the runner stopped the watch |
+
+`metrics=` is the outcome that `metrics_node` published on
+`/lhr/metrics/outcome`
+([run outcome](../../../ros2/src/lhr_metrics/README.md#run-outcome)). The
+line has it only when metrics published one. Readers that split the line
+into `key=value` words read it as before.
+
+The `metrics` reason is for an invalid lap
+([#352](https://github.com/LonghornRacingElectric/lhre/issues/352)). When
+metrics invalidates the lap, for example on a cone hit, it writes its row
+and exits without a lap on `/lhr/metrics/lap_complete`. The mission manager
+completes autocross only on that topic, so the mission stays `DRIVING`
+([lhr_mission_manager](../../../ros2/src/lhr_mission_manager/README.md)).
+Before #352 such a run drove on to `RUN_S`. On 11/29 an `extreme_combined`
+run touched a cone at 164 m and then ran to 900 sim seconds. The runner
+ends the run, not the mission: the mission manager is the car's state
+machine, and the car has no sim scorer to obey.
+
+A `lap` outcome does not end the run. The lap leads to `FINISHED`, and the
+stop after it must stay in the bag. The mission can also reach `FINISHED`
+or `EMERGENCY` within `SETTLE_S` of a metrics outcome. The run then ends
+`SETTLE_S` after the mission's end, so that stop is in the bag too. `score_gate.py`
+scores `stops` as `n/a` on an `invalid_lap` run
+([reading the results](#reading-the-results)). `test_gate_run_end.py` in
+`lhr_gazebo` pins all of this.
+
 ### Sim time, not wall time
 
 Every duration that decides a result is in sim seconds
 ([#227](https://github.com/LonghornRacingElectric/lhre/issues/227)), so a
 machine that runs the sim at one sixth of real time (the FMU plant on
 red-mesa) runs the same campaign and gets the same answer, only six times
-later. `watch_run.py` reads `/clock` and the mission state and ends the run
-at `SETTLE_S` after `FINISHED` or `EMERGENCY`, at the `RUN_S` cap, or when
-the launch exits on its own.
+later. `watch_run.py` reads `/clock`, the mission state and metrics'
+outcome, and ends the run in sim seconds
+([how a run ends](#how-a-run-ends)).
 
 Wall time is only a hang guard: if `/clock` stands still for `HANG_S`
 seconds, counting from launch so a sim that never starts counts too, the
@@ -301,7 +343,7 @@ Each gate run gets a pass or fail per check:
 | Check | Pass when | Source |
 |---|---|---|
 | `completes` | metrics `outcome` is `lap` (autocross) or `mission_finished` (acceleration, skidpad), and for acceleration and skidpad the truth pose crossed the finish | metrics, bag |
-| `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again | bag |
+| `stops` | standstill within 30 m (autocross), 75 m (acceleration) or 25 m (skidpad) of where truth crossed the finish, mission `FINISHED`, and the car never rolls above 0.5 m/s again. `n/a` when metrics' `outcome` is `invalid_lap`: the [run ended](#how-a-run-ends) soon after, so there is no stop to score | bag, metrics |
 | `off_course` | `off_track_count` is 0 | metrics (#156) |
 | `cones` | `cones_hit` is 0 | metrics (#156) |
 | `cte` | `max_cte` at most 1.0 m | metrics |
@@ -310,6 +352,11 @@ Each gate run gets a pass or fail per check:
 | `health` | no node other than metrics dies or exits before teardown, no `EMERGENCY`, and the sim did not hang. The failure list names the safety check that tripped (`tripped` in `results.csv`) | launch log, bag, `end.txt` |
 | `pose_lag` | on the FMU plant, no rendered LiDAR or camera frame more than 100 ms behind its FMU pose, and none after the first matched frame that matched no FMU pose. `n/a` on another plant | bag, else launch log; `args.txt` |
 | `stuck_tilt` | on the FMU plant, `sim_fmu` counted no stuck-tilt episode: roll or pitch above 0.25 degrees held for 2 s with the car below 0.1 m/s. `n/a` on another plant | bag (`/lhr/sim/stuck_tilt`, else the body joints); `args.txt` |
+
+An `invalid_lap` run fails `completes`, and a `stops` of `n/a` never counts
+as a pass. The summary's failure list begins such a run's line with the
+reason, for example `invalid lap (cone_contact), fails completes, cones`.
+The stop column reads `n/a`, not `never stopped`.
 
 The finish is judged on truth. For autocross it is the reference gate
 (`/lhr/metrics/lap_complete`, which metrics scores on truth). For

@@ -18,7 +18,7 @@ a fault, a crash or a hang all look the same to whatever is listening.
 | Fault | Trips when | Reads |
 |---|---|---|
 | `ODOM_STALE` | No odometry for `odom_timeout_s` (the EKF or bridge died or hung) | `/lhr/vehicle/odom` |
-| `EKF_DIVERGED` | Any non-finite field, speed over `max_speed_factor` x the car's top speed from `vehicle.yaml`, or (once enabled) position standard deviation over `max_position_std_m` | `/lhr/vehicle/odom` |
+| `EKF_DIVERGED` | Any non-finite field, speed over `max_speed_factor` x the car's top speed from `autonomy.yml`, or (once enabled) position standard deviation over `max_position_std_m` | `/lhr/vehicle/odom` |
 | `IMU_STALE` | No IMU sample for `imu_timeout_s` (only with `monitor_imu`). The EKF predicts on its own timer, so after the IMU dies its odometry stays fresh and finite and `ODOM_STALE` never fires; the pose drifts on the last yaw rate and acceleration instead | `/lhr/imu/data` |
 | `WHEEL_STALE` | No wheel speeds for `wheel_timeout_s` (only with `monitor_wheels`), for the same reason | `/lhr/sensor/wheel_speeds` |
 | `MISSION_STALE` | No mission status for `mission_timeout_s` while the last one was `READY` or `DRIVING`: `mission_manager` (10 Hz) died with the car armed, so nothing would act on an emergency | `/lhr/mission/status` |
@@ -26,8 +26,8 @@ a fault, a crash or a hang all look the same to whatever is listening.
 | `CMD_INVALID` | A non-finite steering command, which the Gazebo adapter would clamp to full lock | `/lhr/vehicle/cmd` |
 | `LIDAR_STALE` | No cloud for `lidar_timeout_s` (only with `monitor_lidar`) | `/lhr/lidar/points` |
 | `PERCEPTION_STALE` | While `DRIVING`, the planner's cone map has not advanced for `perception_timeout_s` (1.0 s) of arriving clouds (only with `monitor_perception`). The path is built from that map, so the car would drive a stale path to its end | the planner's `cone_topic`, `/lhr/lidar/points` |
-| `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`) | `/lhr/vehicle/odom` |
-| `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `vehicle.yaml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
+| `GEOFENCE` | Further than `geofence_radius_m` from where the car armed (entered `READY`). The fence only exists while armed: a status other than `READY` or `DRIVING` drops it, and the next arming centres a new one where the car is ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)) | `/lhr/vehicle/odom` |
+| `STEER_TRACKING` | The measured steering angle differs from the command by more than `steer_angle_tol_rad` for `steer_angle_window_s`, after allowing the actuator `autonomy.yml`'s rate limit to get there; or the measured angle stops arriving, or never arrives, for `steer_angle_timeout_s`. The yaw-rate fallback below runs only with `require_steer_measurement` off | `/lhr/vehicle/cmd`, `/lhr/vehicle/steering_measured` (for the fallback, the gyro on `/lhr/imu/data` with `monitor_imu`, else `/lhr/vehicle/odom`, and the forward speed from `/lhr/vehicle/odom`) |
 
 The order above is the priority when several fire at once: a dead or
 diverged pose explains everything downstream of it, so it is reported
@@ -68,7 +68,7 @@ car the angle comes from the steering motor's encoder; in Gazebo,
 `joint_cmd_adapter` publishes the steering joints' actual angles as the
 same single bicycle-model angle (`/lhr/vehicle/steering_measured`,
 `sensor_msgs/JointState`, one joint named `steering`). The command is
-clamped to `vehicle.yaml`'s steering lock and rate-limited at its
+clamped to `autonomy.yml`'s steering lock and rate-limited at its
 `max_rate_rad_s` before the comparison, so a saturated actuator or a step it
 is still following is not a fault. 0.035 rad (about 2°)
 for 0.2 s is ten 50 Hz samples' worth of a stuck actuator, not transport
@@ -129,6 +129,15 @@ result.
   launch sets it from `safety:=true`) the mission manager stays in `OFF`
   instead of re-arming. Without it, the check trips again as soon as the
   mission reaches `READY`.
+- The geofence is not such a check. It only exists while the car is armed,
+  so a reset does not need the car back inside the old fence
+  ([#395](https://github.com/LonghornRacingElectric/lhre/issues/395)).
+  After an e-stop and a tow, or after a `GEOFENCE` trip, the car arms again
+  where it stands, inside a new fence centred there. The crew decides
+  whether that place is safe to drive from. Before #395 the fence stayed
+  centred where the car last armed, so a car more than
+  `geofence_radius_m` from there could never arm again until `safety_node`
+  restarted.
 - Both nodes subscribe to the reset, so publish it with `-w 2`, or one of them
   may miss it:
 
@@ -156,7 +165,7 @@ by default; `safety_impl:=python` on the Gazebo launch runs the Python
 `safety_node` it replaced, which stays installed until
 [#382](https://github.com/LonghornRacingElectric/lhre/issues/382). Both take
 the node name `safety_node`, the same topics, QoS and parameters, and read
-the vehicle numbers from `vehicle.yaml` (the C++ through
+the vehicle numbers from `autonomy.yml` (the C++ through
 `lhr_vehicle::load_vehicle()`). The layout is the porting guide's
 ([cpp-port.md](../../../docs/plans/cpp-port.md)):
 
@@ -255,24 +264,33 @@ arguments:
 - In sim the stop goes through `pure_pursuit` commanding speed 0. After a
   `CMD_STALE` trip that node is the dead one, so the stop comes from
   `joint_cmd_adapter`'s own command timeout (`adapter_cmd_timeout_s`) instead.
+  The adapter's heartbeat stop does not act there: `mission_manager` reaches
+  `EMERGENCY` first, and the heartbeat stop does not count in `EMERGENCY`.
   On the car the hardware loop opens regardless.
-- On `plant:=gazebo`, braking is still the controller commanding speed 0,
-  which `joint_cmd_adapter` ramps down at the spring brake's 6 m/s² whatever
-  caused the stop, so stops there are optimistic. `plant:=fmu` caps service
+- On `plant:=gazebo`, braking is still the controller commanding speed 0, or
+  the adapter's heartbeat stop below. `joint_cmd_adapter` ramps both down at
+  the spring brake's 6 m/s² whatever caused the stop, so stops there are
+  optimistic. `plant:=fmu` caps service
   braking at regen and fires a spring brake on this node's latch, on `EMERGENCY`, or when the
   heartbeat stops
   ([#199](https://github.com/LonghornRacingElectric/lhre/issues/199),
   [brakes](../lhr_sim_fmu/README.md#brakes)).
-- After `MISSION_STALE` nothing on the Gazebo plant stops the car. The stop
-  goes through `mission_manager`, the dead node, and that plant does not
-  model the hardware loop the heartbeat feeds on the car. The FMU plant's
-  stand-in for the loop should fire its spring brake on the latch, but no
-  closed-loop run has confirmed it yet. The trip still latches and the
-  heartbeat stops, which is what the car's loop acts on
-  ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)). The
-  fault tools' `mission_kill` shows the trip and the missing stop, so it is
-  not in the default matrix until the sim stands in for that loop
-  ([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)).
+- After `MISSION_STALE` the stop cannot go through `mission_manager`, the
+  dead node. The trip still latches and the heartbeat stops, which is what
+  the car's loop acts on
+  ([#127](https://github.com/LonghornRacingElectric/lhre/issues/127)). The FMU plant's
+  stand-in for the loop fires its spring brake on the latch
+  (`safety_latch`). On 12/20 every `mission_kill` run on it stopped inside
+  the formula. On the Gazebo plant,
+  `joint_cmd_adapter` stands in for the loop's heartbeat watchdog. It ramps
+  the wheels down at the spring brake's 6 m/s² once the heartbeat has
+  stopped for `adapter_heartbeat_timeout_s` (0.25 s)
+  ([heartbeat stop](../lhr_gazebo/README.md#heartbeat-stop),
+  [#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). On that
+  plant the heartbeat stop is faster than the `mission_manager` path only
+  when nothing reaches `EMERGENCY`: a dead `mission_manager`, or a dead or
+  hung `safety_node`. The fault tools' `mission_kill` is in the default
+  matrix.
 - Thresholds are starting points; #117 measures time to trip and stop
   distance against the PDR table with
   [the fault injection tools](../../../testing/tools/fault_injection/README.md).

@@ -28,6 +28,15 @@ are retired; unqualified analysis aliases now select Orion.
 See [SQL utilities](sql_utils/README.md) and
 [the viewer](database/viewer_tool/README.md) for consumers.
 
+[Orion steering decode](orion_steering/README.md) unwraps and zeroes Orion's
+logged steering column angle (`dynamics.steer_col_angle`).
+[Drive-day overlay videos](overlay_video/README.md) draws Orion telemetry on
+GoPro video from a config file.
+The [replay viewer](replay_viewer/README.md) shows a GoPro window next to a
+BeamNG model run of the same inputs, with both paths on a map.
+The [cone map](cone_map/README.md) rebuilds a drive day's cone course from
+the GoPro video and writes it as a course YAML.
+
 ## Board health demo
 
 `database/paho_testing.py --replay` publishes the recorded UTA autocross run
