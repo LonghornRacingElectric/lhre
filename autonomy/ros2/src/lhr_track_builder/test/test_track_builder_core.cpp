@@ -1,0 +1,1095 @@
+// The cases of test_chaining.py, test_boundary.py and test_centerline.py on
+// the C++ core, so that they also run under the sanitizers.
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <numbers>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "lhr_track_builder/track_builder.hpp"
+
+namespace lhr_track_builder
+{
+namespace
+{
+
+using Points = std::vector<Point>;
+using PairList = std::vector<std::optional<ConePair>>;
+using ConeMap = std::map<std::int32_t, Point>;
+
+constexpr double kPi = std::numbers::pi;
+
+double radians(double degrees) { return degrees * (kPi / 180.0); }
+
+struct Options
+{
+  TrackBuilderConfig config;
+  bool have_odom = true;
+  double x = 0.0;
+  double y = 0.0;
+  double yaw = 0.0;
+};
+
+TrackBuilderCore make_builder(const Options & setup = Options{})
+{
+  TrackBuilderCore builder(setup.config);
+  if (setup.have_odom) {
+    builder.odom(setup.x, setup.y, setup.yaw);
+  }
+  return builder;
+}
+
+Options no_odom()
+{
+  Options options;
+  options.have_odom = false;
+  return options;
+}
+
+Options at(double x, double y, double yaw)
+{
+  Options options;
+  options.x = x;
+  options.y = y;
+  options.yaw = yaw;
+  return options;
+}
+
+void set_cones(
+  TrackBuilderCore & builder, const ConeMap & left, const ConeMap & right = {},
+  const ConeMap & unknown = {})
+{
+  std::vector<ConeObservation> observations;
+  for (const auto & [side, cones] :
+       {std::pair{ConeSide::kLeft, &left}, std::pair{ConeSide::kRight, &right},
+        std::pair{ConeSide::kUnknown, &unknown}}) {
+    for (const auto & [id, position] : *cones) {
+      observations.push_back({side, id, position.x, position.y});
+    }
+  }
+  builder.cones(observations);
+}
+
+ConeMap unknown_in_order(const Points & points)
+{
+  ConeMap cones;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    cones[static_cast<std::int32_t>(i)] = points[i];
+  }
+  return cones;
+}
+
+ConePair pair(Point axis, bool wide, bool confirmed, std::optional<Point> forward = std::nullopt)
+{
+  return {.axis = axis, .wide = wide, .confirmed = confirmed, .forward = forward};
+}
+
+TEST(Chaining, ForwardPrefixStopsAtGap)
+{
+  auto builder = make_builder();
+  const Points points{{2.0, 0.0}, {-1.0, 0.0}, {0.0, 0.0}, {4.0, 0.0}, {9.0, 0.0}};
+  EXPECT_EQ(
+    builder.chain_path_from_vehicle(points, std::nullopt),
+    (Points{{0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0}}));
+}
+
+TEST(Chaining, SectorRotatesAroundBend)
+{
+  Options setup;
+  setup.config.max_step_m = 1.5;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {1.0, 0.0}, {2.0, 1.0}, {2.0, 2.0}, {1.0, 3.0}};
+  EXPECT_EQ(builder.constrained_greedy(points, 0, std::nullopt), points);
+}
+
+TEST(Chaining, HeadingWeightChangesChoice)
+{
+  const Points points{{0.0, 0.0}, {0.5, 0.8}, {1.5, 0.0}};
+  for (const auto & [weight, expected] :
+       {std::pair{0.0, std::size_t{1}}, std::pair{1.0, std::size_t{2}}}) {
+    Options setup;
+    setup.config.heading_weight = weight;
+    auto builder = make_builder(setup);
+    EXPECT_EQ(builder.constrained_greedy(points, 0, std::nullopt)[1], points[expected]);
+  }
+}
+
+TEST(Chaining, SectorRejectsSharpTurn)
+{
+  Options setup;
+  setup.config.heading_weight = 0.0;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {0.0, 1.0}, {2.0, 0.0}};
+  EXPECT_EQ(builder.constrained_greedy(points, 0, std::nullopt), (Points{points[0], points[2]}));
+}
+
+TEST(Chaining, HeadingWrapAndStartArePreserved)
+{
+  Options setup;
+  setup.yaw = radians(179.0);
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {-1.0, -0.02}, {-2.0, -0.04}};
+  EXPECT_EQ(builder.chain_path_from_vehicle(points, std::nullopt), points);
+}
+
+TEST(Chaining, ClosePointsCannotRejoin)
+{
+  Options setup;
+  setup.config.max_turn_deg = 180.0;
+  setup.config.heading_weight = 0.0;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {0.0, 0.0}, {0.1, 0.0}, {1.0, 0.0}};
+  EXPECT_EQ(builder.constrained_greedy(points, 0, std::nullopt), (Points{points[0], points[3]}));
+}
+
+TEST(Chaining, NoOdometryUsesSeparatedNeighbor)
+{
+  auto builder = make_builder(no_odom());
+  const Points points{{0.0, 0.0}, {0.0, 0.0}, {0.1, 0.0}, {0.0, 1.0}, {0.0, 2.0}};
+  EXPECT_EQ(
+    builder.chain_path_without_vehicle(points, std::nullopt),
+    (Points{points[0], points[3], points[4]}));
+}
+
+TEST(Chaining, EqualScoresUseInputIndex)
+{
+  auto builder = make_builder();
+  const Points points{{0.0, 0.0}, {1.0, 1.0}, {1.0, -1.0}};
+  EXPECT_EQ(builder.constrained_greedy(points, 0, std::nullopt)[1], points[1]);
+}
+
+TEST(Chaining, EmptyAndSinglePoint)
+{
+  auto builder = make_builder(no_odom());
+  EXPECT_TRUE(builder.constrained_greedy({}, 0, std::nullopt).empty());
+  EXPECT_TRUE(builder.fixed_width_beam_search({}, 0, std::nullopt).empty());
+  const Points single{{0.0, 0.0}};
+  EXPECT_EQ(builder.constrained_greedy(single, 0, std::nullopt), single);
+  EXPECT_EQ(builder.fixed_width_beam_search(single, 0, std::nullopt), single);
+  EXPECT_THROW(builder.constrained_greedy(single, 1, std::nullopt), std::out_of_range);
+}
+
+TEST(Chaining, ZeroMinimumStillSuppressesDuplicates)
+{
+  Options setup;
+  setup.config.min_step_m = 0.0;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {0.0, 0.0}, {1.0, 0.0}};
+  EXPECT_EQ(builder.constrained_greedy(points, 0, std::nullopt), (Points{points[0], points[2]}));
+}
+
+TEST(Pairing, EveryStrategyFiltersTwoMidpoints)
+{
+  for (const char * strategy : {"nearest", "boundary", "classified"}) {
+    for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+      Options setup;
+      setup.x = 2.0;
+      setup.config.chaining_alg = algorithm;
+      setup.config.track_width_tolerance = 0.1;
+      setup.config.pairing_strategy = strategy;
+      auto builder = make_builder(setup);
+      set_cones(
+        builder, {{0, {0.0, 1.75}}, {1, {2.0, 1.75}}}, {{0, {0.0, -1.75}}, {1, {2.0, -1.75}}});
+      EXPECT_EQ(builder.tick(), (Points{{2.0, 0.0}})) << strategy << " " << algorithm;
+    }
+  }
+}
+
+TEST(Pairing, CapsPathAfterVehicleStart)
+{
+  struct Case
+  {
+    const char * strategy;
+    int cone_count;
+    int vehicle_x;
+    int step;
+  };
+  for (const auto & [strategy, cone_count, vehicle_x, step] :
+       {Case{"boundary", 111, 200, 1}, Case{"nearest", 221, 400, 2},
+        Case{"classified", 221, 400, 2}}) {
+    for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+      for (const std::int64_t max_points : {200, 5}) {
+        Options setup;
+        setup.x = vehicle_x;
+        setup.config.chaining_alg = algorithm;
+        setup.config.max_points = max_points;
+        setup.config.beam_depth = 40;
+        setup.config.pairing_strategy = strategy;
+        auto builder = make_builder(setup);
+        ConeMap left;
+        ConeMap right;
+        for (int i = 0; i < cone_count; ++i) {
+          left[i] = {2.0 * i, 1.75};
+          right[i] = {2.0 * i, -1.75};
+        }
+        set_cones(builder, left, right);
+        Points expected;
+        for (int x = vehicle_x;
+             x < 2 * cone_count - 1 && std::cmp_less(expected.size(), max_points); x += step) {
+          expected.push_back({static_cast<double>(x), 0.0});
+        }
+        EXPECT_EQ(builder.tick(), expected) << strategy << " " << algorithm << " " << max_points;
+      }
+    }
+  }
+}
+
+TEST(Pairing, NegativeMaxPointsDropsFromTheEndAsAPythonSlice)
+{
+  for (const auto & [max_points, expected] : {std::pair{-1, 2}, std::pair{-5, 0}}) {
+    Options setup;
+    setup.config.max_points = max_points;
+    setup.config.pairing_strategy = "classified";
+    setup.config.chaining_alg = "greedy";
+    auto builder = make_builder(setup);
+    set_cones(
+      builder, {{0, {0.0, 1.75}}, {1, {2.0, 1.75}}, {2, {4.0, 1.75}}},
+      {{0, {0.0, -1.75}}, {1, {2.0, -1.75}}, {2, {4.0, -1.75}}});
+    EXPECT_EQ(builder.tick().size(), static_cast<std::size_t>(expected));
+  }
+}
+
+TEST(Beam, KeepsAlternativeToGreedyDeadEnd)
+{
+  Options setup;
+  setup.config.beam_width = 2;
+  setup.config.beam_depth = 3;
+  setup.config.max_step_m = 1.5;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {1.0, 2.0}, {1.0, 3.0}};
+  EXPECT_EQ(builder.constrained_greedy(points, 0, std::nullopt), (Points{points[0], points[1]}));
+  EXPECT_EQ(
+    builder.fixed_width_beam_search(points, 0, std::nullopt),
+    (Points{points[0], points[2], points[3], points[4]}));
+}
+
+TEST(Beam, PrunesGloballyAndCanKeepTwoSiblings)
+{
+  const Points points{{0.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}, {2.0, -0.2},
+                      {2.0, 0.2}, {1.0, 2.0}, {1.0, 3.0}};
+  Options setup;
+  setup.config.beam_width = 2;
+  setup.config.beam_depth = 3;
+  setup.config.max_step_m = 1.5;
+  auto narrow = make_builder(setup);
+  EXPECT_EQ(
+    narrow.fixed_width_beam_search(points, 0, std::nullopt),
+    (Points{points[0], points[1], points[3]}));
+  setup.config.beam_width = 3;
+  auto wide = make_builder(setup);
+  EXPECT_EQ(
+    wide.fixed_width_beam_search(points, 0, std::nullopt),
+    (Points{points[0], points[2], points[5], points[6]}));
+}
+
+TEST(Beam, UsesAccumulatedCost)
+{
+  Options setup;
+  setup.config.beam_width = 4;
+  setup.config.beam_depth = 2;
+  setup.config.heading_weight = 0.0;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {2.0, 1.0}, {2.0, 1.4}};
+  EXPECT_EQ(
+    builder.fixed_width_beam_search(points, 0, std::nullopt),
+    (Points{points[0], points[1], points[2]}));
+}
+
+TEST(Beam, DepthCountsAddedPoints)
+{
+  const Points points{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {3.0, 0.0}, {4.0, 0.0}};
+  for (const std::int64_t depth : {1, 2, 10}) {
+    Options setup;
+    setup.config.beam_depth = depth;
+    setup.config.max_step_m = 1.1;
+    auto builder = make_builder(setup);
+    const auto count = std::min<std::size_t>(static_cast<std::size_t>(depth) + 1, points.size());
+    EXPECT_EQ(
+      builder.fixed_width_beam_search(points, 0, std::nullopt),
+      Points(points.begin(), points.begin() + static_cast<std::ptrdiff_t>(count)));
+  }
+}
+
+TEST(Beam, WidthOneMatchesConstrainedGreedy)
+{
+  const std::vector<Points> cases{
+    {},
+    {{0.0, 0.0}},
+    {{0.0, 0.0}, {0.0, 0.0}},
+    {{0.0, 0.0}, {0.1, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {7.0, 0.0}},
+    {{0.0, 0.0}, {1.0, 0.0}, {2.0, 1.0}, {2.0, 2.0}, {1.0, 3.0}}};
+  for (const bool have_odom : {false, true}) {
+    for (const auto & points : cases) {
+      Options setup;
+      setup.have_odom = have_odom;
+      setup.config.beam_width = 1;
+      setup.config.max_step_m = 1.5;
+      auto builder = make_builder(setup);
+      EXPECT_EQ(
+        builder.fixed_width_beam_search(points, 0, std::nullopt),
+        builder.constrained_greedy(points, 0, std::nullopt));
+    }
+  }
+}
+
+TEST(Beam, KeepsStartEvenWithWideSector)
+{
+  Options setup;
+  setup.config.chaining_alg = "fixed_width_beam_search";
+  setup.config.beam_width = 1;
+  setup.config.max_turn_deg = 180.0;
+  setup.config.heading_weight = 0.0;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {-1.0, 0.0}, {-2.0, 0.0}};
+  EXPECT_EQ(builder.chain_path_from_vehicle(points, std::nullopt), points);
+}
+
+TEST(Beam, EqualCostsUsePathIndices)
+{
+  Options setup;
+  setup.config.beam_depth = 1;
+  auto builder = make_builder(setup);
+  const Points points{{0.0, 0.0}, {1.0, 1.0}, {1.0, -1.0}};
+  EXPECT_EQ(
+    builder.fixed_width_beam_search(points, 0, std::nullopt), (Points{points[0], points[1]}));
+}
+
+TEST(Beam, TakesANormalPathOverABridgedOne)
+{
+  Options setup;
+  setup.config.beam_depth = 2;
+  auto builder = make_builder(setup);
+  Points points{{0.0, 0.0}, {2.0, 0.0}, {1.0, 1.4}, {2.0, 3.5}, {6.5, 0.0}};
+  PairList pairs(points.size(), pair({0.0, 1.0}, false, true));
+  const Points expected{points[0], points[2], points[3]};
+  EXPECT_EQ(builder.fixed_width_beam_search(points, 0, std::nullopt), expected);
+  EXPECT_EQ(builder.fixed_width_beam_search(points, 0, Pairs{pairs}), expected);
+  points.erase(points.begin() + 2, points.begin() + 4);
+  pairs.erase(pairs.begin() + 2, pairs.begin() + 4);
+  EXPECT_EQ(builder.fixed_width_beam_search(points, 0, Pairs{pairs}), points);
+}
+
+TEST(Boundary, GeometryOnlyRetainsSameColorPairs)
+{
+  for (const bool use_color : {true, false}) {
+    Options setup;
+    setup.config.boundary_use_color = use_color;
+    setup.config.track_width_tolerance = 0.1;
+    setup.config.chaining_alg = "greedy";
+    auto builder = make_builder(setup);
+    set_cones(builder, {{0, {0.0, 1.75}}, {1, {0.0, -1.75}}, {2, {2.0, 1.75}}, {3, {2.0, -1.75}}});
+    EXPECT_EQ(builder.tick(), (use_color ? Points{} : Points{{0.0, 0.0}, {2.0, 0.0}}));
+  }
+}
+
+TEST(Boundary, AcceptsUnknownColorEdges)
+{
+  for (const bool use_color : {false, true}) {
+    for (const bool known_color : {false, true}) {
+      Options setup;
+      setup.config.boundary_use_color = use_color;
+      setup.config.track_width_tolerance = 0.1;
+      setup.config.chaining_alg = "greedy";
+      auto builder = make_builder(setup);
+      ConeMap left;
+      ConeMap unknown{{0, {0.0, -1.75}}, {1, {2.0, -1.75}}};
+      if (known_color) {
+        left = {{0, {0.0, 1.75}}, {1, {2.0, 1.75}}};
+      } else {
+        unknown[2] = {0.0, 1.75};
+        unknown[3] = {2.0, 1.75};
+      }
+      set_cones(builder, left, {}, unknown);
+      const auto path = builder.tick();
+      std::set<std::pair<double, double>> got;
+      for (const auto & point : path) {
+        got.emplace(point.x, point.y);
+      }
+      EXPECT_EQ(got, (std::set<std::pair<double, double>>{{0.0, 0.0}, {2.0, 0.0}}));
+    }
+  }
+}
+
+TEST(Boundary, DegenerateInputsGiveNoPath)
+{
+  for (const auto & points :
+       {Points{}, Points{{0.0, 0.0}, {1.0, 0.0}}, Points{{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}}}) {
+    Options setup;
+    setup.config.boundary_use_color = false;
+    auto builder = make_builder(setup);
+    set_cones(builder, {}, {}, unknown_in_order(points));
+    EXPECT_TRUE(builder.tick().empty());
+  }
+}
+
+TEST(Boundary, NanConeStopsTheNodeAsScipyDoes)
+{
+  auto builder = make_builder();
+  set_cones(
+    builder, {}, {},
+    unknown_in_order({{0.0, 0.0}, {1.0, std::numeric_limits<double>::quiet_NaN()}, {2.0, 1.0}}));
+  // Every tick, as SciPy raises again on every call.
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
+  EXPECT_THROW(builder.boundary_candidates(), std::invalid_argument);
+}
+
+TEST(BoundaryGraph, NanConeThrowsOnEveryTick)
+{
+  Options setup;
+  setup.config.pairing_strategy = "boundary_graph";
+  auto builder = make_builder(setup);
+  set_cones(
+    builder, {}, {},
+    unknown_in_order(
+      {{0.0, 0.0}, {1.0, std::numeric_limits<double>::quiet_NaN()}, {2.0, 1.0}, {3.0, 0.0}}));
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
+}
+
+TEST(Boundary, PairColorsGiveTheTravelDirection)
+{
+  struct Case
+  {
+    int north;
+    int south;
+    std::optional<double> forward;
+  };
+  // 0 blue, 1 yellow, 2 unknown.
+  for (const auto & [north, south, forward] :
+       {Case{0, 1, 1.0}, Case{1, 0, -1.0}, Case{0, 2, 1.0}, Case{2, 1, 1.0}, Case{1, 2, -1.0},
+        Case{2, 0, -1.0}, Case{2, 2, std::nullopt}}) {
+    for (const bool use_color : {true, false}) {
+      Options setup;
+      setup.config.boundary_use_color = use_color;
+      auto builder = make_builder(setup);
+      std::array<ConeMap, 3> cones;
+      cones[static_cast<std::size_t>(north)][0] = {0.0, 1.75};
+      cones[static_cast<std::size_t>(south)][1] = {0.0, -1.75};
+      cones[2][2] = {30.0, 0.0};
+      set_cones(builder, cones[0], cones[1], cones[2]);
+      const auto candidates = builder.boundary_candidates();
+      ASSERT_EQ(candidates.pairs.size(), 1u);
+      const auto & result = candidates.pairs.front()->forward;
+      if (!forward || !use_color) {
+        EXPECT_FALSE(result);
+      } else {
+        ASSERT_TRUE(result);
+        EXPECT_NEAR(result->x, *forward, 1e-12);
+        EXPECT_NEAR(result->y, 0.0, 1e-12);
+      }
+    }
+  }
+}
+
+// Sparse and wide gates (#225), as in test_chaining.py.
+constexpr double kSparseSpacing = 4.4;
+constexpr double kSparseWidth = 3.9;
+
+std::vector<double> sparse_corridor(
+  TrackBuilderCore & builder, double width = kSparseWidth, double spacing = kSparseSpacing)
+{
+  Points cones;
+  std::vector<double> gates;
+  for (int i = 0; i < 6; ++i) {
+    gates.push_back(spacing * i);
+    cones.push_back({spacing * i, width / 2.0});
+    cones.push_back({spacing * i, -width / 2.0});
+  }
+  set_cones(builder, {}, {}, unknown_in_order(cones));
+  return gates;
+}
+
+void expect_on_centerline(const Points & path, const std::vector<double> & gates)
+{
+  ASSERT_FALSE(path.empty());
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    EXPECT_EQ(path[i].y, 0.0);
+    if (i > 0) {
+      EXPECT_GT(path[i].x - path[i - 1].x, 0.0);
+      EXPECT_LE(path[i].x - path[i - 1].x, 1.5);
+    }
+  }
+  EXPECT_EQ(path.front().x, gates.front());
+  EXPECT_EQ(path.back().x, gates.back());
+  for (const double gate : gates) {
+    EXPECT_TRUE(std::ranges::any_of(path, [gate](const Point & p) { return p.x == gate; }));
+  }
+}
+
+TEST(SparseGates, UncoloredGatesFollowTheCenterline)
+{
+  for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+    Options setup;
+    setup.config.chaining_alg = algorithm;
+    auto builder = make_builder(setup);
+    const auto gates = sparse_corridor(builder);
+    expect_on_centerline(builder.tick(), gates);
+  }
+}
+
+TEST(SparseGates, BoundaryPairNearTheCarIsNotTheStart)
+{
+  auto builder = make_builder(at(kSparseSpacing / 2.0 + 0.3, -1.0, 0.0));
+  const auto gates = sparse_corridor(builder);
+  expect_on_centerline(builder.tick(), {gates.begin() + 1, gates.end()});
+}
+
+TEST(SparseGates, WiderGatesAreAFallback)
+{
+  for (const bool use_color : {false, true}) {
+    const auto corridor = [use_color](TrackBuilderCore & builder, double width) {
+      auto gates = sparse_corridor(builder, width, 2.0);
+      if (use_color) {
+        ConeMap left;
+        ConeMap right;
+        for (std::size_t i = 0; i < gates.size(); ++i) {
+          left[static_cast<std::int32_t>(i)] = {gates[i], width / 2.0};
+          right[static_cast<std::int32_t>(i)] = {gates[i], -width / 2.0};
+        }
+        set_cones(builder, left, right);
+      }
+      return gates;
+    };
+    Options setup;
+    setup.config.boundary_use_color = use_color;
+    auto wide = make_builder(setup);
+    const auto gates = corridor(wide, 5.2);
+    expect_on_centerline(wide.tick(), gates);
+    setup.config.track_width_tolerance = 0.5;
+    auto narrow = make_builder(setup);
+    corridor(narrow, 5.2);
+    EXPECT_TRUE(narrow.tick().empty());
+    corridor(wide, 5.7);
+    EXPECT_TRUE(wide.tick().empty());
+  }
+}
+
+TEST(SparseGates, FallbackWaitsForNormalCandidates)
+{
+  auto builder = make_builder();
+  const auto normal = pair({0.0, 1.0}, false, false);
+  const auto wide = pair({0.0, 1.0}, true, false);
+  Points points{{0.0, 0.0}, {2.0, 0.0}, {3.5, 0.0}, {7.6, 0.0}};
+  PairList pairs{normal, wide, normal, normal};
+  EXPECT_EQ(
+    builder.constrained_greedy(points, 0, Pairs{pairs}), (Points{points[0], points[2], points[3]}));
+  points.erase(points.begin() + 2);
+  pairs.erase(pairs.begin() + 2);
+  EXPECT_EQ(builder.constrained_greedy(points, 0, Pairs{pairs}), points);
+  points = {{0.0, 0.0}, {2.0, 0.0}, {3.5, 0.0}, {7.6, 0.0}};
+  EXPECT_EQ(
+    builder.constrained_greedy(points, 0, std::nullopt), (Points{points[0], points[1], points[2]}));
+  const PairList two{normal, normal};
+  EXPECT_EQ(
+    builder.constrained_greedy(Points{{0.0, 0.0}, {8.1, 0.0}}, 0, Pairs{two}),
+    (Points{{0.0, 0.0}}));
+}
+
+TEST(SparseGates, SparseArcFollowsTheCenterlineWhateverTheLabels)
+{
+  const std::vector<bool (*)(int, int)> labels{
+    [](int, int) { return false; }, [](int gate, int) { return gate % 2 == 1; },
+    [](int, int side) { return side == 0; },
+    [](int gate, int side) { return (7 * gate + 3 * side) % 4 < 2; },
+    [](int, int) { return true; }};
+  for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+    Options setup;
+    setup.config.chaining_alg = algorithm;
+    auto builder = make_builder(setup);
+    std::optional<Points> first_path;
+    for (const auto label : labels) {
+      constexpr double kRadius = 5.0;
+      constexpr double kStep = 3.5 / kRadius;
+      constexpr double kWidth = 3.5;
+      ConeMap left;
+      ConeMap right;
+      ConeMap unknown;
+      Points gates;
+      for (int i = 0; i < 5; ++i) {
+        const double angle = -kPi / 2.0 + i * kStep;
+        gates.push_back({kRadius * std::cos(angle), kRadius * std::sin(angle)});
+        for (int k = 0; k < 2; ++k) {
+          const double offset = k == 0 ? -kWidth / 2.0 : kWidth / 2.0;
+          const Point cone{
+            (kRadius + offset) * std::cos(angle), (kRadius + offset) * std::sin(angle)};
+          auto & side = label(i, k) ? (k == 0 ? left : right) : unknown;
+          side[2 * i + k] = cone;
+        }
+      }
+      set_cones(builder, left, right, unknown);
+      builder.odom(gates[0].x, gates[0].y, 0.0);
+      const auto path = builder.tick();
+      Points reached;
+      for (const auto & point : path) {
+        if (std::ranges::any_of(
+              gates, [&](const Point & g) { return python_dist(point, g) < 1e-6; })) {
+          reached.push_back(point);
+        }
+        EXPECT_LT(std::fabs(std::hypot(point.x, point.y) - 5.0), 0.3);
+      }
+      ASSERT_EQ(reached.size(), gates.size());
+      for (std::size_t i = 0; i < gates.size(); ++i) {
+        EXPECT_LT(python_dist(reached[i], gates[i]), 1e-6);
+      }
+      if (!first_path) {
+        first_path = path;
+      }
+      EXPECT_EQ(path, *first_path);
+    }
+  }
+}
+
+TEST(SparseGates, BoundaryPairBesideTheCurrentGateIsNotAStep)
+{
+  auto builder = make_builder();
+  for (const auto & [turn, step] : {std::pair{90.0, 65.2}, std::pair{55.0, -40.0}}) {
+    const auto gate = pair({0.0, 1.0}, true, false);
+    const auto rail = pair({std::sin(radians(turn)), std::cos(radians(turn))}, false, false);
+    const Points points{
+      {0.0, 0.0}, {2.5 * std::cos(radians(step)), 2.5 * std::sin(radians(step))}, {4.0, 0.0}};
+    const PairList pairs{gate, rail, gate};
+    EXPECT_EQ(builder.constrained_greedy(points, 0, Pairs{pairs}), (Points{points[0], points[2]}));
+  }
+}
+
+TEST(SparseGates, ParallelGateOffsetSidewaysIsAStepNotAFallback)
+{
+  auto builder = make_builder();
+  const PairList pairs(2, pair({0.0, 1.0}, false, false));
+  for (const auto & [x, expected] : {std::pair{3.0, 2u}, std::pair{5.0, 1u}}) {
+    const Points points{{0.0, 0.0}, {x, 0.6 * x}};
+    EXPECT_EQ(builder.constrained_greedy(points, 0, Pairs{pairs}).size(), expected);
+  }
+}
+
+TEST(SparseGates, StartIgnoresPairsBeyondOneBridgedStep)
+{
+  auto builder = make_builder();
+  const PairList pairs{pair({1.0, 0.0}, false, false), pair({0.0, 1.0}, false, false)};
+  for (const auto & [far, expected] :
+       {std::pair{7.5, std::size_t{1}}, std::pair{8.5, std::size_t{0}}}) {
+    const Points points{{0.5, 1.0}, {far, 0.0}};
+    EXPECT_EQ(builder.chain_path_from_vehicle(points, Pairs{pairs}).front(), points[expected]);
+  }
+}
+
+TEST(SparseGates, YawedCarWithoutAFacingPairStartsNearest)
+{
+  for (const bool far_pair : {false, true}) {
+    auto builder = make_builder(at(kSparseSpacing, 0.0, radians(35.0)));
+    const auto gates = sparse_corridor(builder);
+    if (far_pair) {
+      ConeMap unknown;
+      for (const auto & cone : builder.unknown_cones()) {
+        unknown[cone.id] = cone.position;
+      }
+      set_cones(builder, {{0, {gates[2], 26.75}}}, {{0, {gates[2], 23.25}}}, unknown);
+    }
+    expect_on_centerline(builder.tick(), {gates.begin() + 1, gates.end()});
+  }
+}
+
+TEST(SparseGates, FallbackDoesNotBridgeToTheFarLegOfAHairpin)
+{
+  struct Case
+  {
+    double separation;
+    double spacing;
+    bool colored;
+  };
+  for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+    for (const auto & [separation, spacing, colored] :
+         {Case{5.0, 2.0, true}, Case{5.0, 3.5, true}, Case{6.0, 2.0, true}, Case{6.0, 3.5, true},
+          Case{7.0, 2.0, false}}) {
+      Options setup;
+      setup.config.chaining_alg = algorithm;
+      setup.yaw = kPi / 2.0;
+      auto builder = make_builder(setup);
+      std::vector<double> ends;
+      for (int i = 0; i <= static_cast<int>(10.0 / spacing); ++i) {
+        ends.push_back(spacing * i);
+      }
+      std::vector<double> back;
+      for (int i = 0; i <= static_cast<int>(20.0 / spacing); ++i) {
+        back.push_back(spacing * i);
+      }
+      Points left;
+      Points right;
+      for (const double y : ends) {
+        left.push_back({-1.75, y});
+        right.push_back({1.75, y});
+      }
+      for (const double y : back) {
+        left.push_back({separation + 1.75, y});
+        right.push_back({separation - 1.75, y});
+      }
+      if (colored) {
+        set_cones(builder, unknown_in_order(left), unknown_in_order(right));
+      } else {
+        Points all = left;
+        all.insert(all.end(), right.begin(), right.end());
+        set_cones(builder, {}, {}, unknown_in_order(all));
+      }
+      const auto path = builder.tick();
+      ASSERT_FALSE(path.empty());
+      EXPECT_EQ(path.back(), (Point{0.0, ends.back()}));
+      for (const auto & point : path) {
+        EXPECT_EQ(point.x, 0.0);
+      }
+    }
+  }
+}
+
+TEST(SparseGates, FallbackStepsTakeTheFacingAndColorTests)
+{
+  auto builder = make_builder();
+  const double lean = radians(40.0);
+  const auto leaning = pair({std::sin(lean), std::cos(lean)}, false, true);
+  for (const auto & [x, expected] : {std::pair{2.0, 2u}, std::pair{6.0, 1u}}) {
+    const PairList pairs{std::nullopt, leaning};
+    EXPECT_EQ(
+      builder.constrained_greedy(Points{{0.0, 0.0}, {x, 0.0}}, 0, Pairs{pairs}).size(), expected);
+  }
+  struct Case
+  {
+    double x;
+    std::optional<Point> forward;
+    std::size_t expected;
+  };
+  for (const auto & [x, forward, expected] :
+       {Case{6.0, Point{1.0, 0.0}, 2}, Case{6.0, Point{-1.0, 0.0}, 1}, Case{6.0, std::nullopt, 2},
+        Case{2.0, Point{-1.0, 0.0}, 2}}) {
+    const PairList pairs{std::nullopt, pair({0.0, -1.0}, false, true, forward)};
+    EXPECT_EQ(
+      builder.constrained_greedy(Points{{0.0, 0.0}, {x, 0.0}}, 0, Pairs{pairs}).size(), expected);
+  }
+}
+
+TEST(SparseGates, LeaningPairNeedsConfirmedColors)
+{
+  auto builder = make_builder();
+  const double lean = radians(35.0);
+  const Points points{{0.0, 0.0}, {2.0, 0.0}};
+  for (const auto & [confirmed, expected] : {std::pair{false, 1u}, std::pair{true, 2u}}) {
+    const PairList pairs{std::nullopt, pair({std::sin(lean), std::cos(lean)}, false, confirmed)};
+    EXPECT_EQ(builder.constrained_greedy(points, 0, Pairs{pairs}).size(), expected);
+  }
+  const PairList upright{
+    std::nullopt, pair({std::sin(radians(25.0)), std::cos(radians(25.0))}, false, false)};
+  EXPECT_EQ(builder.constrained_greedy(points, 0, Pairs{upright}).size(), 2u);
+}
+
+TEST(SparseGates, ColoredSparseBoundariesMatchUncolored)
+{
+  auto builder = make_builder();
+  ConeMap left;
+  ConeMap right;
+  std::vector<double> gates;
+  for (int i = 0; i < 6; ++i) {
+    gates.push_back(kSparseSpacing * i);
+    left[i] = {kSparseSpacing * i, kSparseWidth / 2.0};
+    right[i] = {kSparseSpacing * i, -kSparseWidth / 2.0};
+  }
+  set_cones(builder, left, right);
+  expect_on_centerline(builder.tick(), gates);
+}
+
+TEST(Steps, LongStepsAreSplitEvenly)
+{
+  EXPECT_TRUE(split_long_steps({}).empty());
+  EXPECT_EQ(split_long_steps(Points{{1.0, 2.0}}), (Points{{1.0, 2.0}}));
+  EXPECT_EQ(
+    split_long_steps(Points{{0.0, 0.0}, {1.5, 0.0}, {4.5, 0.0}}),
+    (Points{{0.0, 0.0}, {1.5, 0.0}, {3.0, 0.0}, {4.5, 0.0}}));
+  const auto split = split_long_steps(Points{{0.0, 0.0}, {0.0, -3.2}});
+  ASSERT_EQ(split.size(), 4u);
+  EXPECT_NEAR(split[1].y, -3.2 / 3.0, 1e-12);
+  EXPECT_NEAR(split[2].y, -6.4 / 3.0, 1e-12);
+  EXPECT_THROW(
+    split_long_steps(Points{{0.0, 0.0}, {std::numeric_limits<double>::infinity(), 0.0}}),
+    std::invalid_argument);
+}
+
+TEST(Steps, LapLongPathEndsBeforeReturningToTheCar)
+{
+  for (const char * algorithm : {"constrained_greedy", "fixed_width_beam_search"}) {
+    for (const double radius : {10.0, 4.5}) {
+      Options setup;
+      setup.config.chaining_alg = algorithm;
+      setup.config.beam_depth = 200;
+      setup.x = radius;
+      setup.yaw = kPi / 2.0;
+      auto builder = make_builder(setup);
+      ConeMap left;
+      ConeMap right;
+      for (int i = 0; i < 32; ++i) {
+        const double angle = 2.0 * kPi * i / 32;
+        left[i] = {(radius - 1.75) * std::cos(angle), (radius - 1.75) * std::sin(angle)};
+        right[i] = {(radius + 1.75) * std::cos(angle), (radius + 1.75) * std::sin(angle)};
+      }
+      set_cones(builder, left, right);
+      const auto path = builder.tick();
+      ASSERT_FALSE(path.empty());
+      double travelled = 0.0;
+      for (std::size_t i = 1; i < path.size(); ++i) {
+        travelled += python_dist(path[i - 1], path[i]);
+        if (travelled > 16.0) {
+          EXPECT_GE(python_dist(path[i], path[0]), 4.0);
+        }
+      }
+      EXPECT_GT(travelled, 0.75 * 2.0 * kPi * radius);
+      EXPECT_LT(python_dist(path.back(), path.front()), 6.0);
+    }
+  }
+}
+
+TEST(Steps, EndBeforeLoopCutsWhereThePathReturns)
+{
+  const auto builder = make_builder();
+  const Points square{{0.0, 0.0}, {5.0, 0.0}, {5.0, 5.0}, {0.0, 5.0}, {0.0, 3.5}, {0.0, 1.0}};
+  const Points first_four(square.begin(), square.begin() + 4);
+  EXPECT_EQ(builder.end_before_loop(square), first_four);
+  EXPECT_EQ(builder.end_before_loop(first_four), first_four);
+}
+
+TEST(Graph, PathStaysBetweenConesAndAdvancesForward)
+{
+  Options setup;
+  setup.config.pairing_strategy = "boundary_graph";
+  auto builder = make_builder(setup);
+  Points cones;
+  for (int x = -4; x < 25; x += 2) {
+    cones.push_back({static_cast<double>(x), -1.75});
+    cones.push_back({static_cast<double>(x), 1.75});
+  }
+  set_cones(builder, {}, {}, unknown_in_order(cones));
+  const auto path = builder.tick();
+  ASSERT_GE(path.size(), 10u);
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    EXPECT_LT(std::fabs(path[i].y), 1e-6);
+    if (i > 0) {
+      EXPECT_GT(path[i].x - path[i - 1].x, 0.0);
+      EXPECT_LE(python_dist(path[i], path[i - 1]), 4.0);
+    }
+  }
+  // Without odometry, or with fewer than four cones, there is no path.
+  setup.have_odom = false;
+  auto blind = make_builder(setup);
+  set_cones(blind, {}, {}, unknown_in_order(cones));
+  EXPECT_TRUE(blind.tick().empty());
+  set_cones(builder, {}, {}, unknown_in_order({cones[0], cones[1], cones[2]}));
+  EXPECT_TRUE(builder.tick().empty());
+}
+
+TEST(Graph, DisconnectedSectionIsNotJoinedByALongJump)
+{
+  Options setup;
+  setup.config.pairing_strategy = "boundary_graph";
+  auto builder = make_builder(setup);
+  Points cones;
+  for (const double x : {0.0, 2.0, 4.0, 20.0, 22.0, 24.0}) {
+    cones.push_back({x, -1.75});
+    cones.push_back({x, 1.75});
+  }
+  set_cones(builder, {}, {}, unknown_in_order(cones));
+  const auto path = builder.tick();
+  ASSERT_GE(path.size(), 2u);
+  for (const auto & point : path) {
+    EXPECT_LE(point.x, 4.0);
+  }
+}
+
+TEST(Graph, CurvedCorridorFollowsForward)
+{
+  Options setup;
+  setup.config.pairing_strategy = "boundary_graph";
+  setup.x = 12.0;
+  setup.yaw = kPi / 2.0;
+  auto builder = make_builder(setup);
+  Points cones;
+  for (int i = 0; -0.4 + 0.15 * i < 1.61; ++i) {
+    const double angle = -0.4 + 0.15 * i;
+    for (const double radius : {10.25, 13.75}) {
+      cones.push_back({radius * std::cos(angle), radius * std::sin(angle)});
+    }
+  }
+  set_cones(builder, {}, {}, unknown_in_order(cones));
+  const auto path = builder.tick();
+  ASSERT_GE(path.size(), 5u);
+  double previous = -kPi;
+  for (const auto & point : path) {
+    EXPECT_LT(std::fabs(std::hypot(point.x, point.y) - 12.0), 0.2);
+    const double angle = std::atan2(point.y, point.x);
+    EXPECT_GT(angle, previous);
+    previous = angle;
+  }
+}
+
+TEST(Cones, RepeatedIdKeepsItsFirstPlaceAndLastPosition)
+{
+  auto builder = make_builder();
+  const std::vector<ConeObservation> observations{
+    {ConeSide::kLeft, 4, 0.0, 0.0},  {ConeSide::kUnknown, 4, 9.0, 9.0},
+    {ConeSide::kLeft, 1, 1.0, 0.0},  {ConeSide::kLeft, 4, 2.0, 0.0},
+    {ConeSide::kRight, 4, 3.0, 0.0}, {ConeSide::kLeft, 4, 5.0, 0.0}};
+  builder.cones(observations);
+  ASSERT_EQ(builder.left_cones().size(), 2u);
+  EXPECT_EQ(builder.left_cones()[0].id, 4);
+  EXPECT_EQ(builder.left_cones()[0].position, (Point{5.0, 0.0}));
+  EXPECT_EQ(builder.left_cones()[1].id, 1);
+  ASSERT_EQ(builder.right_cones().size(), 1u);
+  ASSERT_EQ(builder.unknown_cones().size(), 1u);
+  builder.cones({});
+  EXPECT_TRUE(builder.left_cones().empty());
+  const std::vector<ConeObservation> bad{{static_cast<ConeSide>(7), 0, 0.0, 0.0}};
+  EXPECT_THROW(builder.cones(bad), std::invalid_argument);
+}
+
+TEST(Cones, BadSideLeavesTheMapUnchanged)
+{
+  auto builder = make_builder();
+  set_cones(builder, {{0, {0.0, 1.75}}, {1, {3.0, 1.75}}}, {{2, {0.0, -1.75}}, {3, {3.0, -1.75}}});
+  const auto before = builder.tick();
+  ASSERT_FALSE(before.empty());
+  const std::vector<ConeObservation> bad{
+    {ConeSide::kLeft, 9, 50.0, 50.0}, {static_cast<ConeSide>(3), 0, 0.0, 0.0}};
+  EXPECT_THROW(builder.cones(bad), std::invalid_argument);
+  ASSERT_EQ(builder.left_cones().size(), 2u);
+  EXPECT_EQ(builder.left_cones()[0].id, 0);
+  EXPECT_EQ(builder.right_cones().size(), 2u);
+  EXPECT_EQ(builder.tick(), before);
+}
+
+TEST(Cones, NewConesReplaceTheCachedCandidates)
+{
+  auto builder = make_builder();
+  set_cones(builder, {{0, {0.0, 1.75}}}, {{1, {0.0, -1.75}}}, {{2, {30.0, 0.0}}});
+  ASSERT_EQ(builder.boundary_candidates().midpoints, (Points{{0.0, 0.0}}));
+  EXPECT_EQ(builder.boundary_candidates().midpoints, (Points{{0.0, 0.0}}));
+  set_cones(builder, {{0, {5.0, 1.75}}}, {{1, {5.0, -1.75}}}, {{2, {30.0, 0.0}}});
+  EXPECT_EQ(builder.boundary_candidates().midpoints, (Points{{5.0, 0.0}}));
+  set_cones(builder, {{0, {5.0, 1.75}}}, {{1, {5.0, -1.75}}});
+  EXPECT_TRUE(builder.boundary_candidates().midpoints.empty());
+}
+
+TEST(Config, DefaultsAreThePythonNodes)
+{
+  const TrackBuilderConfig config;
+  EXPECT_EQ(config.frame_id, "map");
+  EXPECT_EQ(config.publish_hz, 5.0);
+  EXPECT_EQ(config.max_points, 200);
+  EXPECT_EQ(config.pairing_strategy, "boundary");
+  EXPECT_EQ(config.cone_topic, "/lhr/sensor/cones_detected");
+  EXPECT_EQ(config.track_width, 3.5);
+  EXPECT_EQ(config.track_width_tolerance, 1.0);
+  EXPECT_EQ(config.planning_horizon_m, 30.0);
+  EXPECT_EQ(config.max_path_gap_m, 4.0);
+  EXPECT_EQ(config.max_path_turn_deg, 60.0);
+  EXPECT_TRUE(config.boundary_use_color);
+  EXPECT_EQ(config.chaining_alg, "constrained_greedy");
+  EXPECT_EQ(config.min_step_m, 0.3);
+  EXPECT_EQ(config.max_step_m, 4.0);
+  EXPECT_EQ(config.max_turn_deg, 70.0);
+  EXPECT_EQ(config.distance_weight, 1.0);
+  EXPECT_EQ(config.heading_weight, 1.0);
+  EXPECT_EQ(config.beam_width, 3);
+  EXPECT_EQ(config.beam_depth, 10);
+}
+
+TEST(Config, InvalidSettingsAreRefused)
+{
+  const auto refused = [](auto && change) {
+    TrackBuilderConfig config;
+    change(config);
+    EXPECT_THROW(TrackBuilderCore{config}, std::invalid_argument);
+  };
+  refused([](auto & c) { c.min_step_m = std::numeric_limits<double>::quiet_NaN(); });
+  refused([](auto & c) { c.heading_weight = std::numeric_limits<double>::infinity(); });
+  refused([](auto & c) { c.min_step_m = 4.0; });
+  refused([](auto & c) { c.min_step_m = -0.1; });
+  refused([](auto & c) { c.max_turn_deg = 0.0; });
+  refused([](auto & c) { c.max_turn_deg = 180.5; });
+  refused([](auto & c) { c.distance_weight = -1.0; });
+  refused([](auto & c) {
+    c.distance_weight = 0.0;
+    c.heading_weight = 0.0;
+  });
+  refused([](auto & c) { c.beam_width = 0; });
+  refused([](auto & c) { c.beam_depth = -2; });
+  refused([](auto & c) { c.pairing_strategy = "closest"; });
+}
+
+TEST(Config, UnknownChainingFailsOnlyWhenChaining)
+{
+  Options setup;
+  setup.config.chaining_alg = "spiral";
+  auto builder = make_builder(setup);
+  EXPECT_TRUE(builder.tick().empty());
+  set_cones(
+    builder, {{0, {0.0, 1.75}}, {1, {2.0, 1.75}}, {2, {4.0, 1.75}}},
+    {{0, {0.0, -1.75}}, {1, {2.0, -1.75}}, {2, {4.0, -1.75}}});
+  EXPECT_THROW(builder.tick(), std::invalid_argument);
+}
+
+TEST(Classified, PairsEachConeAtMostOnce)
+{
+  const Points left{{0.0, 1.75}, {2.0, 1.75}, {4.0, 1.75}};
+  const Points right{{0.0, -1.75}, {2.0, -1.75}, {4.0, -1.75}};
+  EXPECT_EQ(
+    pair_classified_cones(left, right, 3.5, 1.0), (Points{{0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0}}));
+}
+
+TEST(Classified, IgnoresUnmatchedPartialBoundaryCones)
+{
+  const Points left{{0.0, 1.75}, {2.0, 1.75}, {20.0, 1.75}};
+  const Points right{{0.0, -1.75}, {2.0, -1.75}};
+  EXPECT_EQ(pair_classified_cones(left, right, 3.5, 1.0), (Points{{0.0, 0.0}, {2.0, 0.0}}));
+}
+
+TEST(Classified, WidthGateRejectsImplausiblePair)
+{
+  EXPECT_TRUE(pair_classified_cones(Points{{0.0, 1.75}}, Points{{0.0, -8.0}}, 3.5, 1.0).empty());
+}
+
+TEST(Classified, EmptyBoundaryHasNoCenterline)
+{
+  EXPECT_TRUE(pair_classified_cones({}, Points{{0.0, 0.0}}, 3.5, 1.0).empty());
+  EXPECT_THROW(
+    pair_classified_cones(
+      Points{{0.0, 0.0}}, Points{{0.0, 3.5}}, std::numeric_limits<double>::quiet_NaN(), 1.0),
+    std::invalid_argument);
+}
+
+TEST(PythonMath, HypotHandlesZerosNansInfinitiesAndExtremes)
+{
+  EXPECT_EQ(python_hypot(3.0, 4.0), 5.0);
+  EXPECT_EQ(python_hypot(-3.0, 0.0), 3.0);
+  EXPECT_EQ(python_hypot(0.0, 0.0), 0.0);
+  EXPECT_TRUE(std::isnan(python_hypot(std::numeric_limits<double>::quiet_NaN(), 1.0)));
+  EXPECT_EQ(
+    python_hypot(std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()),
+    std::numeric_limits<double>::infinity());
+  const double tiny = std::numeric_limits<double>::denorm_min();
+  EXPECT_EQ(python_hypot(3.0 * tiny, 4.0 * tiny), 5.0 * tiny);
+  EXPECT_TRUE(std::isfinite(python_hypot(1e308, 1e308)));
+}
+
+TEST(PythonMath, SquareIsPow)
+{
+  for (const double x : {0.0, -1.5, 3.0, 1e-200, 7.123456789}) {
+    EXPECT_EQ(python_square(x), std::pow(x, 2.0));
+  }
+}
+
+}  // namespace
+}  // namespace lhr_track_builder

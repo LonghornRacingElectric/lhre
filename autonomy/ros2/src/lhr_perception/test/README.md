@@ -15,6 +15,13 @@ history. A transitive-neighbor check confirms clustering joins a chain of
 points, not only those within the seed point's radius. These tests
 establish registration behavior, not hardware recall.
 
+`test_mount_check.py` checks the IMU mount check with synthetic gravity:
+the configured mount, an upright mount, hand-computed up vectors, roll near
+180° for the flipped mount, a yaw that has no effect, the 1° limit on roll
+and on pitch, a level-built hoop mount, 0.01 g of noise, g and m/s² units,
+empty, non-finite or not N x 3 samples, and a zero or non-finite expected
+up vector.
+
 `test_ground_plane.py` checks the ground fit without ROS. `ground_scenes.py`
 builds seeded scans of cones on ground that the body tilts over: level,
 1.5° pitch, 1° roll, both together, and a 2 % grade with a 1 % cross slope.

@@ -1,0 +1,659 @@
+{
+  "source": "000_Render.blend, the Orion render scene by Pranav Joshi. It stays outside the repo.",
+  "frame": {
+    "evaluate_frame": 0,
+    "why": "Every part has location and rotation keys. The car is assembled at frames 0 and 3576 and exploded between them.",
+    "expected_rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    "expected_translation": [0.0, -0.712675, 0.0],
+    "tolerance_m": 0.01,
+    "hints": [
+      {
+        "id": "front_wing_ahead",
+        "match": {"chain": "\\(Front Wing Assembly\\)"},
+        "expect": "front",
+        "reason": "The front wing is ahead of the wheelbase midpoint."
+      },
+      {
+        "id": "rear_wing_high",
+        "match": {"chain": "\\(Rear Wing Assembly With Airfoils\\)"},
+        "expect": "up",
+        "reason": "The rear wing is above the wheel centres."
+      },
+      {
+        "id": "rear_left_upright",
+        "match": {"chain": "^Rear Left$"},
+        "expect": "left",
+        "reason": "The CAD empty 'Rear Left' holds the left rear upright."
+      }
+    ],
+    "found": "Scene axes are x forward, y left, z up, in metres. The front axle is at x = 0 and the ground is at z = 0. Only the centreline is off: it is at scene y = 0.713 m. The rear upright at scene y = +1.30 m sits under an empty named 'Rear Left', so +y is left and the fit needs no mirror."
+  },
+  "exclude": {
+    "names": ["Plane", "Plane.001", "Plane.002"],
+    "reason": "Plane is the 275 m backdrop. Plane.001 is a 2-triangle render placeholder in front of the R2 display. With the R3 dash it covers the top of the dash app screen. Plane.002 is a 12-triangle cutaway box with no material that covers the low-y half of the car. Cameras, lights and empties are never exported."
+  },
+  "aliases": {"tie_rod_rl": "toe_link_rl", "tie_rod_rr": "toe_link_rr"},
+  "rules": [
+    {
+      "id": "tire",
+      "match": {"material": "^Tire$"},
+      "group": "wheel_{corner}",
+      "detail": 3.0,
+      "anchor": true,
+      "decimate": false,
+      "reason": "The four tire carcasses. They are the only users of material Tire, and their bounding-box centres give the wheel centres for the frame fit. Decimated, the sidewalls showed facets. Whole, the four cost 43,000 triangles."
+    },
+    {
+      "id": "rim",
+      "match": {"chain": "\\(Mounted Tires Multibody\\)"},
+      "group": "wheel_{corner}",
+      "detail": 3.0,
+      "reason": "Rims of the mounted tire assemblies. They spin with the hub."
+    },
+    {
+      "id": "cells",
+      "match": {"chain": "segment assembly|Molicel|\\(cell carriage"},
+      "group": "drop",
+      "reason": "Accumulator and LV battery cells and carriers. They are inside closed cases and are about 30 % of the scene."
+    },
+    {
+      "id": "hv_connectors",
+      "match": {"chain": "MSDXL|Amphenol \\((HV Plug|HV Header|Straight Plug)\\)"},
+      "group": "body",
+      "detail": 0.1,
+      "reason": "The orange HV connectors: the MSD plug and receptacle (Amphenol MSDXL) and the HVSL plugs and headers under the fuse box, and the HV plug on the rear step of the accumulator. They show in the comp photos (IMG_2858), and mesh/props.json routes the HV cables to them. The electrical and acu rules would drop them."
+    },
+    {
+      "id": "acu",
+      "match": {"chain": "\\(ACU Assembly\\)"},
+      "group": "drop",
+      "reason": "Accumulator control unit boards inside the accumulator case."
+    },
+    {
+      "id": "bearings",
+      "match": {"chain": "(?i)bearing"},
+      "group": "drop",
+      "reason": "Bearings sit inside hubs, uprights, bell cranks and the differential."
+    },
+    {
+      "id": "hub",
+      "match": {"chain": "\\(Hub Assembly\\)"},
+      "group": "wheel_{corner}",
+      "detail": 2.0,
+      "reason": "Hub, brake rotor, centre-lock nut and wheel studs. They spin with the wheel."
+    },
+    {
+      "id": "upright",
+      "match": {"chain": "\\(Upright Assembly\\)"},
+      "group": "upright_{corner}",
+      "detail": 1.5,
+      "reason": "Upright, camber adjusters, spacers and caliper. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "lower_arm",
+      "match": {"chain": "\\((Front|Rear) Lower Apex\\)"},
+      "group": "lower_arm_{corner}",
+      "detail": 1.5,
+      "reason": "Lower wishbones. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "upper_arm",
+      "match": {"chain": "\\((Front|Rear) Upper Apex\\)"},
+      "group": "upper_arm_{corner}",
+      "detail": 1.5,
+      "reason": "Upper wishbones. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "steer_link",
+      "match": {"chain": "\\(Front Tie Rods\\)|\\(Rear Toe Rods\\)"},
+      "group": "tie_rod_{corner}",
+      "detail": 1.5,
+      "reason": "Front tie rods and rear toe links. The alias sends rear corners to toe_link_rl and toe_link_rr."
+    },
+    {
+      "id": "pushrod",
+      "match": {"chain": "\\((Front|Rear) Push Rod\\)"},
+      "group": "pushrod_{corner}",
+      "reason": "Push rods. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "rocker",
+      "match": {"chain": "\\((Front Bellcrank|Rear Bellcranks)\\)"},
+      "group": "rocker_{corner}",
+      "reason": "Bell cranks. The corner comes from the nearest wheel centre."
+    },
+    {
+      "id": "damper_shaft",
+      "match": {"chain": "Ohlins TTX25", "name": "^(Piston|M8 ball-2)"},
+      "group": "damper_shaft_{corner}",
+      "reason": "Damper piston rod and its rod-end ball, at the bell crank end of each Ohlins TTX25."
+    },
+    {
+      "id": "damper",
+      "match": {"chain": "Ohlins TTX25"},
+      "group": "damper_{corner}",
+      "reason": "Damper body, spring and preload nut of each Ohlins TTX25."
+    },
+    {
+      "id": "brake_light_board",
+      "match": {"chain": "^Brake Light-1$"},
+      "group": "drop",
+      "reason": "The 40 mm brake light board of the April scene. On the comp car the brake light strip (mesh/props.json) is in its place, and the board stood 48 mm above the strip. Gray approved its removal on 2026-12-10."
+    },
+    {
+      "id": "lamps",
+      "match": {"chain": "^Roll Hoop Light-1$"},
+      "group": "lamps",
+      "detail": 1.0,
+      "reason": "The roll hoop light (the TSSI). It is in the cockpit DAE so that the cockpit part switches its lamp materials. The rule comes before the fasteners and electrical rules, which would drop parts of its board."
+    },
+    {
+      "id": "anim_key_lv",
+      "match": {"name": "^hella master switch key-1 2 - Part$"},
+      "group": "anim_key_lv",
+      "detail": 1.0,
+      "reason": "The knob of the GLV master switch (the rear one, assembly-2). The cockpit turns it with LV."
+    },
+    {
+      "id": "anim_key_ts",
+      "match": {"name": "^hella master switch key-1 - Part$"},
+      "group": "anim_key_ts",
+      "detail": 1.0,
+      "reason": "The knob of the TS master switch (the front one, assembly-1). The cockpit turns it with the TS switch."
+    },
+    {
+      "id": "anim_pedal_throttle",
+      "match": {"name": "^26-DYN-2100-(05|07|14) \\(Accel Pedal (Arm|Face|Spacer)\\)"},
+      "group": "anim_pedal_throttle",
+      "detail": 1.0,
+      "reason": "The arm, face and spacers of the accelerator pedal. The cockpit turns them about the pedal shaft."
+    },
+    {
+      "id": "anim_pedal_brake",
+      "match": {"name": "^26-DYN-2100-(03-R3|04|13) \\(Brake Pedal (Arm|Face|Spacer)\\)"},
+      "group": "anim_pedal_brake",
+      "detail": 1.0,
+      "reason": "The arm, face and spacer of the brake pedal."
+    },
+    {
+      "id": "anim_drive",
+      "match": {"name": "\\((Motor Output Shaft|Drive Sprocket)\\)"},
+      "group": "anim_drive",
+      "detail": 1.0,
+      "reason": "The motor output shaft and the drive sprocket. The cockpit turns them with the motor."
+    },
+    {
+      "id": "anim_diff",
+      "match": {"chain": "Adjustable Drexler|\\((Driven Sprocket|Stub Shaft)\\)"},
+      "group": "anim_diff",
+      "detail": 0.4,
+      "reason": "The driven sprocket, the Drexler differential and its stub shafts. The cockpit turns them with the rear wheels. The differential is hidden bulk, so its detail stays low."
+    },
+    {
+      "id": "anim_rear_rotor",
+      "match": {"chain": "\\(Rear Rotor Assembly\\)"},
+      "group": "anim_diff",
+      "detail": 1.0,
+      "reason": "Orion has one inboard rear brake rotor. Its mount (26-DYN-2210-01) bolts to the differential, so the rotor, its buttons and their rings turn with the diff carrier. The rear caliper stays on the frame."
+    },
+    {
+      "id": "anim_halfshaft_left",
+      "match": {"name": "^26-PTN-3200-04-R1 \\(TRE Steel Shaft\\)-7 - Part$"},
+      "group": "anim_halfshaft_left",
+      "detail": 1.0,
+      "reason": "The left half-shaft (its centre is at y = +0.365 m)."
+    },
+    {
+      "id": "anim_halfshaft_right",
+      "match": {"name": "^26-PTN-3200-04-R1 \\(TRE Steel Shaft\\)-3 - Part$"},
+      "group": "anim_halfshaft_right",
+      "detail": 1.0,
+      "reason": "The right half-shaft."
+    },
+    {
+      "id": "chain",
+      "match": {"name": "^(Inner|Outer) Link-\\d+ - Part( 2)?$"},
+      "group": "chain",
+      "detail": 1.0,
+      "reason": "The 52 links of the drive chain. They stay still. Their own group and materials let the cockpit show a blurred chain above 1 m/s."
+    },
+    {
+      "id": "master_switches",
+      "match": {"chain": "^master switch assembly-[12]$|\\(Hirose HVD\\)|\\(4mm Banana Jack\\)"},
+      "group": "body",
+      "detail": 0.5,
+      "reason": "The GLV and TS master switches, the MSD and the HV test jacks on the right face of the fuse box (comp photo IMG_2903). They are under LV Connectors and HV Connectors, so the electrical rule dropped them."
+    },
+    {
+      "id": "rear_tethers",
+      "match": {"chain": "^30315T570_316 SS TURNBUCKLE-[12]$"},
+      "group": "body",
+      "detail": 1.0,
+      "reason": "The turnbuckles of the two rear wing tethers on the top rear frame members (IMG_2876). The fasteners rule dropped them for their McMaster number. mesh/props.json adds the cables."
+    },
+    {
+      "id": "visible_fasteners",
+      "match": {"chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End",
+                "inside": "\\((Rear Wing Assembly With Airfoils|Mounting Rod 1 Assembly|Mounting Rod Assembly|Side Wing Assem|Control Arms|Front Bell Cranks|Rear Bell Crank Assembly|Front Anti Roll Bar|Rear Anti Roll Bar|Differential Assembly|Frame Assembly|Steering Wheel|Pedal Box Assembly)\\)"},
+      "group": "@attached",
+      "detail": 0.3,
+      "reason": "The fasteners and rod ends of the assemblies that show from outside: the wing mounts and stays, the suspension rod ends, the bell crank and anti-roll bar joints, the differential mounts, the frame tabs, the steering wheel and the pedal box, which shows in the footwell. Without them the stays, push rods and links stand apart from their mounts. Each joins the group of the part it touches, so a rod end moves with its arm. The fasteners of closed cases (the accumulator, the fuse box, the LV battery, the inverter) stay dropped."
+    },
+    {
+      "id": "fasteners",
+      "match": {
+        "chain": "McMaster|\\b\\d{4,5}[A-Z]\\d{2,4}\\b|\\b(Screw|Bolt|Nut|Nuts|Washer|Washers|Rivet|Locknut|Fasteners?|Spring Pin)\\b|(?i:\\bhardware\\b)|nylock|Heat-Set Insert|Belleville|Compression Limiter|Retaining Ring|Ball Joint Rod End|Rod_End"
+      },
+      "group": "drop",
+      "reason": "Screws, nuts, washers, inserts and rod ends. They are small, numerous and about 22 % of the scene. Wheel and upright hardware is kept because those rules come first, and visible_fasteners keeps those of the assemblies that show from outside."
+    },
+    {
+      "id": "electrical",
+      "match": {
+        "chain": "(?i)connector|amphenol|molex|deutsch|hirose|\\bheader\\b|terminal|d sub|xt90|harness|\\bpcb\\b|\\bboard\\b|stackup|insulation|emeter"
+      },
+      "group": "drop",
+      "reason": "Connectors, terminals, boards and insulation, mostly inside the fuse box, accumulator and dash."
+    },
+    {
+      "id": "cores",
+      "match": {"material": "^(Foam Core|Nomex)$"},
+      "group": "drop",
+      "reason": "Foam and Nomex cores inside the composite wing elements and endplates."
+    },
+    {
+      "id": "rear_wing_internals",
+      "match": {"chain": "\\(RW (Spars|(1st|Second|Third|Fourth|Fifth) Element Rib)\\)|\\(M6 Spar Plugs\\)"},
+      "group": "drop",
+      "reason": "Ribs, spars and spar plugs inside the rear wing shells and endplates. They do not show from outside. The rear wing is 1.2 m from the nearest body nodes, so the flexbody moves its vertices by some mm, and these parts then show through the skins as pale patches."
+    },
+    {
+      "id": "side_wings",
+      "match": {"chain": "\\(Side Wing Assem\\)|26-AER-24\\d\\d"},
+      "group": "side_wings",
+      "detail": 2.0,
+      "reason": "Side wings. They did not run at competition (photos IMG_2857 to IMG_2859, #livery-committee-25-26 on 2026-06-01), so they are a part of their own that a configuration can leave empty."
+    },
+    {
+      "id": "aero",
+      "match": {"chain": "(?i)\\d\\d-AER-"},
+      "group": "body",
+      "detail": 2.0,
+      "reason": "Front wing, rear wing, side wings, swan necks and nosecone. They are large visible surfaces."
+    },
+    {
+      "id": "frame",
+      "match": {"chain": "\\((Frame Assembly|Frame)\\)"},
+      "group": "body",
+      "detail": 1.5,
+      "decimate": false,
+      "reason": "Space frame tubes and tabs. They are visible because the scene has no side panels. The CAD bends have a ring each 11 to 15 deg. Decimated to 28 %, the bends of the front hoop at the dash showed facets. Whole, the frame costs 69,000 triangles."
+    },
+    {
+      "id": "steering_wheel",
+      "match": {"chain": "26-DYN-1110 \\(Steering Wheel\\)"},
+      "group": "steering_wheel",
+      "detail": 2.0,
+      "reason": "The 2025 Longhorn wheel 25-BDY-1300-00 with its grips, switches and badge, the quick disconnect, the wedge and the studs. They turn with the column, so the cockpit part turns them as one mesh."
+    },
+    {
+      "id": "cockpit",
+      "match": {"chain": "\\((Ergonomics Assembly|Steering Wheel|Seat|Steering Wheel Assembly)\\)"},
+      "group": "body",
+      "detail": 1.5,
+      "reason": "Seat, headrest and steering wheel, which the cockpit camera sees."
+    },
+    {
+      "id": "hidden_bulk",
+      "match": {
+        "chain": "Adjustable Drexler|\\((Fuse Box|Thermal Sensor Enclosure Assembly|LVB Assembly)\\)|Radiator and Fans"
+      },
+      "group": "body",
+      "detail": 0.4,
+      "reason": "Differential, fuse box, sensor enclosure, LV battery and radiator core. They have dense detail that is hard to see, so they get fewer triangles."
+    },
+    {
+      "id": "chassis_systems",
+      "match": {
+        "chain": "\\((Suspension|Steering Assembly|Pedal Box Assembly|Drivetrain Assembly|Thermals Assembly|Case Assembly|Battery Assembly|Rideheight Sensor)\\)|_26-ELC-"
+      },
+      "group": "body",
+      "reason": "Remaining parts of the suspension, steering, pedal box, drivetrain, thermals and accumulator case. They are fixed to the frame."
+    }
+  ],
+  "variants": {
+    "dash": {
+      "why": "26-BDY-1700-R2 in Pranav's scene is not the comp dash. 25-BDY-1700-R3, the Dash Respin, matches comp photo IMG_2882: the e-stop is to the right of the display and the IMD lamp is at its upper left. SVN suppressed R3 after comp, so it comes from a SOLIDWORKS export of r10391 through mesh/cad_parts.json. A 'scene' candidate takes scene parts, an 'svn' candidate a node regex of computa's GLB and a 'cad' candidate a source of mesh/cad_parts.json. Choose one with 'use' or with --dash.",
+      "use": "25-BDY-1700-R3",
+      "group": "dash",
+      "screen_group": "dash_screen",
+      "before": "cockpit",
+      "detail": 1.5,
+      "candidates": {
+        "25-BDY-1700-R3": {
+          "cad": "25-BDY-1700-R3",
+          "groups": ["anim_estop"],
+          "reason": "The comp dash: the Dash Respin went into the car on 2026-04-16. dash_candidates_vs_photo.png compares it with R2 and IMG_2882."
+        },
+        "26-BDY-1700-R2": {
+          "scene": "_26-BDY-1700-R2 \\(Dash Assembly\\)",
+          "screen": "DST\\.stp-1$",
+          "reason": "The dash in Pranav's April scene: a Riverdi 5 inch display, the e-stop, the RTD switch under its cover, a speaker and two panel lamps. DST is the 115 x 68 mm active area of the display."
+        }
+      }
+    }
+  },
+  "unmatched": {
+    "group": "body",
+    "detail": 1.0,
+    "reason": "Parts that no rule names go to the body. The plan lists them with their triangle share."
+  },
+  "floating": [
+    {"id": "hubs_on_bearings", "match": "\\(Hub Assembly\\)",
+     "reason": "The bearings rule drops the wheel bearings, so each hub stands 3 mm off its upright inside the bore, where it does not show."},
+    {"id": "halfshaft_tripods", "match": "\\(Halfshaft Assembly\\)",
+     "reason": "The bearings rule drops the tripod joints, so the half-shaft ends stand off the plunger housings, inside them."},
+    {"id": "thermal_sensor_boards", "match": "^ThermalSensorModule",
+     "reason": "The thermal sensor boards sit inside their closed enclosure. Their standoffs went with the enclosure fasteners."},
+    {"id": "lv_battery_strips", "match": "\\(LVB Assembly\\)",
+     "reason": "Nickel strips inside the closed LV battery enclosure."},
+    {"id": "shock_pot_slivers", "match": "^LPPS-12-075",
+     "reason": "Slivers of 2 to 48 triangles that the shock potentiometer CAD leaves beside its body."},
+    {"id": "frame_tab_bodies", "match": "^Body 8(65|67|68|69|70|76|77|78)$",
+     "reason": "Tab bodies of the frame part that the frame CAD places 5 to 11 mm off their tubes, in the nose and at the front hoop. The fix is in the frame CAD, not here."}
+  ],
+  "materials": {
+    "targets": {
+      "aluminum": {
+        "from": "Aluminum Type",
+        "base_color": [0.4139, 0.4139, 0.4249, 1.0],
+        "metallic": 1.0,
+        "roughness": 0.375
+      },
+      "steel": {"from": "Steel Type", "base_color": [0.2039, 0.2081, 0.2081, 1.0], "metallic": 1.0, "roughness": 0.4},
+      "dark_metal": {"from": "Darker Metal", "base_color": [0.072, 0.072, 0.072, 1.0], "metallic": 1.0, "roughness": 0.3},
+      "frame": {
+        "from": "Frame Color",
+        "source": "livery/frame_colour.json",
+        "base_color": [0.0116, 0.0116, 0.0168, 1.0],
+        "metallic": 0.3,
+        "roughness": 0.2
+      },
+      "carbon": {
+        "from": "Carbon Fibre",
+        "base_color": [0.0461, 0.0461, 0.0461, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.3,
+        "note": "Pranav's Carbon Fibre is a Checker Texture of two dark greys at scale 200 on Generated coordinates. The build bakes 8 x 8 squares to a 256 px tile and box-projects it at 36 mm, so each square is 4.5 mm, the size on the 0.9 m rear wing span. The carbon skins are 0.2 mm thick. Decimation folds them over, so the build keeps them whole: about 50,000 triangles.",
+        "bake": {"from": "Carbon Fibre", "checker_scale": 8, "px": 256, "tile_m": 0.036},
+        "decimate": false
+      },
+      "lamp_tssi_green": {"from": "green emission", "base_color": [0.02, 0.1, 0.03, 1.0], "metallic": 0.0, "roughness": 0.3},
+      "lamp_tssi_red": {
+        "from": "Yellow Emission",
+        "base_color": [0.12, 0.02, 0.02, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.3,
+        "note": "The scene draws these 12 LEDs of the roll hoop light yellow. The PDU firmware drives only a green and a red TSSI channel, so they are the red channel."
+      },
+      "lamp_brake": {"from": "Red Emission", "base_color": [0.12, 0.01, 0.01, 1.0], "metallic": 0.0, "roughness": 0.3},
+      "lamp_bms": {"from": "Yellow Plastic", "base_color": [0.2, 0.16, 0.02, 1.0], "metallic": 0.0, "roughness": 0.4},
+      "lamp_imd": {"from": "Orange Plastic", "base_color": [0.2, 0.08, 0.01, 1.0], "metallic": 0.0, "roughness": 0.4},
+      "tire": {"from": "Tire", "base_color": [0.0161, 0.0161, 0.0161, 1.0], "metallic": 0.0, "roughness": 0.45},
+      "black": {
+        "from": "Black Plastic",
+        "base_color": [0.0102, 0.0102, 0.0102, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.7602
+      },
+      "grey": {
+        "from": "Light Grey Plastic",
+        "base_color": [0.3186, 0.3186, 0.3186, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75
+      },
+      "white": {"from": "comp photo IMG_2882", "base_color": [0.8, 0.8, 0.8, 1.0], "metallic": 0.0, "roughness": 0.5},
+      "copper": {"from": "Copper", "base_color": [0.8392, 0.4667, 0.3686, 1.0], "metallic": 1.0, "roughness": 0.4221},
+      "gold": {"from": "Gold Type", "base_color": [0.5176, 0.4118, 0.0, 1.0], "metallic": 1.0, "roughness": 0.35},
+      "chain_inner": {"base_color": [0.2039, 0.2081, 0.2081, 1.0], "metallic": 1.0, "roughness": 0.4},
+      "chain_outer": {"base_color": [0.5176, 0.4118, 0.0, 1.0], "metallic": 1.0, "roughness": 0.35},
+      "orange": {
+        "from": "Orange Plastic",
+        "base_color": [0.4699, 0.1831, 0.0, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.7516,
+        "match_srgb": [0.95, 0.6, 0.1]
+      },
+      "red": {
+        "from": "red plastic",
+        "base_color": [1.0, 0.0, 0.0036, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.85, 0.1, 0.1]
+      },
+      "yellow": {
+        "from": "Yellow Plastic",
+        "base_color": [0.8003, 1.0, 0.0, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.95, 0.95, 0.1]
+      },
+      "green": {
+        "from": "Green Plastic",
+        "base_color": [0.0, 0.0956, 0.0, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.3, 0.8, 0.4]
+      },
+      "blue": {
+        "from": "Blue Plastic",
+        "base_color": [0.0, 0.0273, 0.2639, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.75,
+        "match_srgb": [0.2, 0.4, 0.85]
+      }
+    },
+    "rules": [
+      {"id": "lamp_tssi_green", "match": "^green emission$", "target": "lamp_tssi_green"},
+      {"id": "lamp_tssi_red", "match": "^Yellow Emission$", "target": "lamp_tssi_red"},
+      {"id": "lamp_brake", "match": "^Red Emission$", "target": "lamp_brake"},
+      {"id": "tire", "match": "^Tire$", "target": "tire"},
+      {"id": "carbon", "match": "^Carbon Fibre$", "target": "carbon"},
+      {"id": "frame", "match": "^Frame Color$", "target": "frame"},
+      {"id": "dark_metal", "match": "^(Darker Metal|Dark Rough-ish Metal)$", "target": "dark_metal"},
+      {"id": "aluminum", "match": "(?i)alumin|^Reflective Metal$", "target": "aluminum"},
+      {
+        "id": "steel",
+        "match": "(?i)steel|nickel|chrome|zinc|^Grey Metal$|^Unsheathed Cell$",
+        "target": "steel"
+      },
+      {"id": "copper", "match": "(?i)copper", "target": "copper"},
+      {"id": "gold", "match": "(?i)brass|bronze|^Gold Type$", "target": "gold"},
+      {"id": "black", "match": "(?i)black|dark grey|^Tubing$", "target": "black"},
+      {"id": "orange", "match": "(?i)orange", "target": "orange"},
+      {"id": "red", "match": "(?i)\\bred\\b", "target": "red"},
+      {"id": "yellow", "match": "(?i)yellow", "target": "yellow"},
+      {"id": "green", "match": "(?i)green", "target": "green"},
+      {"id": "blue", "match": "(?i)blue", "target": "blue"},
+      {
+        "id": "grey",
+        "match": "(?i)light grey|white|polycarbonate|default plastic|^Foam Core$|^Nomex$",
+        "target": "grey"
+      }
+    ],
+    "leftovers": {
+      "why": "About 3,500 CAD leftovers (color-NNN and similar) have only a flat base colour. Low-saturation colours become black or grey by lightness. Coloured ones go to the accent with the nearest hue. Copper is not an accent, because RGB-near reds and greens went to it.",
+      "neutral_saturation": 0.25,
+      "dark_below": 0.35,
+      "dark": "black",
+      "light": "grey",
+      "accents": ["red", "orange", "yellow", "green", "blue"]
+    },
+    "by_object": [
+      {
+        "id": "chain_inner_links",
+        "match": {"name": "^Inner Link-\\d+ - Part( 2)?$"},
+        "target": "chain_inner",
+        "reason": "The inner links of the chain, Steel Type in the scene. A material of their own lets the cockpit swap it for the blurred chain."
+      },
+      {
+        "id": "chain_outer_links",
+        "match": {"name": "^Outer Link-\\d+ - Part( 2)?$"},
+        "target": "chain_outer",
+        "reason": "The outer links of the chain, Brushed Brass (gold) in the scene. A material of their own, as for the inner links."
+      },
+      {
+        "id": "jacking_point",
+        "match": {"name": "^26-PTN-3210-02 \\(Jacking Point\\)-1 - Part$"},
+        "target": "orange",
+        "reason": "The jack point bar at the rear centre is orange in IMG_2866."
+      },
+      {
+        "id": "master_switch_keys",
+        "match": {"name": "^hella master switch key-1( 2)? - Part$"},
+        "target": "black",
+        "reason": "The switch knobs are black in IMG_2903. The scene has them in red plastic."
+      },
+      {
+        "id": "hv_test_jacks",
+        "match": {"name": "^24-PTN-4300-08-R1 \\(4mm Banana Jack\\)-[13] - Part$"},
+        "target": "red",
+        "reason": "The HV+ and HV- jacks are red in IMG_2903."
+      },
+      {
+        "id": "gnd_test_jacks",
+        "match": {"name": "^24-PTN-4300-08-R1 \\(4mm Banana Jack\\)-[56] - Part$"},
+        "target": "black",
+        "reason": "The GND jack is black in IMG_2903."
+      },
+      {
+        "id": "wheel_longhorn",
+        "match": {"name": "^25-BDY-1300-02-R1 \\(Longhorn\\)-1"},
+        "target": "white",
+        "reason": "The Longhorn on the comp wheel is white in IMG_2882. The scene has it in orange."
+      },
+      {
+        "id": "dash_lamp_bms",
+        "match": {"name": "BIVAR__INC_Part20\\^PM5-KNXXXWXX\\.X_A-1$"},
+        "target": "lamp_bms",
+        "reason": "The upper panel lamp of dash 26-BDY-1700-R2. The DUI drives a BMS lamp and an IMD lamp. Which lamp is which is not in the CAD, so this is a guess until the real dash is in."
+      },
+      {
+        "id": "dash_lamp_imd",
+        "match": {"name": "BIVAR__INC_Part20\\^PM5-KNXXXWXX\\.X_A-2$"},
+        "target": "lamp_imd",
+        "reason": "The lower panel lamp of dash 26-BDY-1700-R2. See dash_lamp_bms."
+      }
+    ],
+    "by_part": [
+      {
+        "id": "dash",
+        "match": {"chain": "\\(Dash Assembly\\)|^Dash"},
+        "leftover": "black",
+        "reason": "Dash electronics, screens and switch housings. Most have no material in the scene."
+      },
+      {
+        "id": "frame_parts",
+        "match": {"chain": "\\((Frame Assembly|Frame)\\)"},
+        "leftover": "frame",
+        "reason": "Tabs and brackets welded to the frame. They carry the frame paint."
+      },
+      {
+        "id": "thermals",
+        "match": {"chain": "26-PTN-2\\d{3}|\\(Thermals Assembly\\)|Radiator|Fans"},
+        "leftover": "black",
+        "reason": "Fans, shrouds and printed PA12 and PA12-CF parts in SVN."
+      },
+      {
+        "id": "differential",
+        "match": {"chain": "26-PTN-32\\d{2}|Drexler"},
+        "leftover": "dark_metal",
+        "reason": "Differential housing, mounts and sprockets: 4130 and 4340 steel and 6061 aluminium in SVN."
+      },
+      {
+        "id": "inverter_motor",
+        "match": {"chain": "26-PTN-3[13]\\d{2}"},
+        "leftover": "aluminum",
+        "reason": "Inverter and motor housings and plates: 6061 aluminium in SVN."
+      },
+      {
+        "id": "suspension_steering",
+        "match": {"chain": "26-DYN-(1[134]|2[01]|3[12])\\d{2}"},
+        "leftover": "aluminum",
+        "reason": "Bell cranks, steering, anti-roll bars, pedal box, uprights and hubs: 7075 and 6061 aluminium in SVN."
+      },
+      {
+        "id": "control_arms",
+        "match": {"chain": "26-DYN-12\\d{2}"},
+        "leftover": "steel",
+        "reason": "Control arm hardware: 1020 and 4130 steel in SVN."
+      },
+      {
+        "id": "aero_hardware",
+        "match": {"chain": "26-AER-"},
+        "leftover": "aluminum",
+        "reason": "Wing ribs, brackets and plugs: 6061 aluminium in SVN."
+      }
+    ]
+  },
+  "svn": {
+    "source": "Orion_BeamNG.glb, computa's SOLIDWORKS export of the SVN car at r13272, 2026-12-09. It stays outside the repo.",
+    "why": "Gray chose Pranav's April scene for geometry and materials, with the parts that changed since April taken from SVN. The comparison found 5 such parts. The GLB is in the vehicle frame with Z-up data in a Y-up glTF.",
+    "imports": [
+      {
+        "id": "rw_4th_shell",
+        "node": "\\(RW 4th Element Composite Shell\\)-\\d+$",
+        "replaces": "\\(RW 4th Element Composite Shell\\)",
+        "group": "body",
+        "material": "carbon",
+        "detail": 2.0,
+        "reason": "The SVN trailing edge is 12.3 mm higher and 14.8 mm further aft. It is the only change that shows from outside, so it uses the wing's carbon."
+      },
+      {
+        "id": "rw_4th_rib",
+        "node": "\\(RW Fourth Element Rib\\)-\\d+$",
+        "replaces": "\\(RW Fourth Element Rib\\)",
+        "group": "drop",
+        "reason": "The rib is inside the rear wing. Like the other rear wing ribs, both versions stay out (rule rear_wing_internals)."
+      },
+      {
+        "id": "rw_4th_core",
+        "node": "\\(RW Fourth Element\\)-\\d+$",
+        "replaces": "\\(RW Fourth Element\\)",
+        "group": "drop",
+        "reason": "The 4th element is its foam core. Both versions stay out, like every other foam core."
+      },
+      {
+        "id": "heel_rest",
+        "node": "26-DYN-2100-18-R15 \\(Heel Rest\\)-\\d+$",
+        "replaces": "26-DYN-2100-18-R11 \\(Heel Rest\\)",
+        "group": "body",
+        "material": "inherit",
+        "reason": "SVN has revision R15 of the heel rest. The scene has R11."
+      },
+      {
+        "id": "catch_can",
+        "node": "\\(Amazon Catch Can\\)-\\d+$",
+        "replaces": "\\(Amazon Catch Can\\)",
+        "group": "body",
+        "material": "inherit",
+        "reason": "The SVN catch can is 26 mm lower."
+      },
+      {
+        "id": "chain_guard",
+        "node": "26-PTN-3200-11-R1 \\(Chain Guard\\)-\\d+$",
+        "replaces": "26-PTN-3200-11-R1 \\(Chain Guard\\)",
+        "group": "body",
+        "material": "inherit",
+        "reason": "The SVN chain guard is 16 mm lower."
+      },
+      {
+        "id": "vcu_enclosure",
+        "node": "26-BDY-2600-01-R2 \\(VCU Enclosure\\)-\\d+$",
+        "group": "body",
+        "material": "grey",
+        "reason": "The VCU enclosure is new in SVN. It is ABS with the white plastic appearance White-PW-MT11050, which the scene's materials map to matte grey plastic."
+      }
+    ]
+  }
+}

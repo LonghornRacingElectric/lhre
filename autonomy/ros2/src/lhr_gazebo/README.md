@@ -294,8 +294,9 @@ The switch applies to both cloud sources in `perception:=lidar`.
 ros2 launch lhr_gazebo gazebo_demo.launch.py perception:=lidar detector_impl:=cpp
 ```
 
-Set `trace_replay_lineage:=true` to log source stamps from the C++ detector
-and C++ skidpad planner during a replay. The default leaves tracing disabled.
+Set `trace_replay_lineage:=true` to log source stamps from the C++ detector,
+track builder, skidpad planner, and pursuit during a replay. The default
+leaves tracing disabled.
 
 The default remains Python until the C++ port passes the gate and Jetson AGX Orin acceptance checks.
 
@@ -494,6 +495,15 @@ so the gate and fault runners stay off the bridge. See the workspace
 branches: `cpp` (the default, the C++ port from #379) or `python`, with the
 same node name, topics and parameters. See
 [lhr_mission_manager](../lhr_mission_manager/README.md).
+
+`track_builder_impl` does the same for the track builder in both perception
+branches: `cpp` (the default, the C++ port from #376) or `python`. See
+[lhr_track_builder](../lhr_track_builder/README.md#c-node).
+
+`pursuit_impl` picks the pure pursuit controller's implementation in both
+perception branches: `cpp` (the default, the C++ port from #377) or
+`python`, with the same node name, topics and parameters. See
+[lhr_control](../lhr_control/README.md#python-and-c-nodes).
 
 ## Mid-360 cloud source and Foxglove
 

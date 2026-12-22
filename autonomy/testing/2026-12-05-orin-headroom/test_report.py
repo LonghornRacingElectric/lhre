@@ -143,3 +143,28 @@ def test_cpp_path_can_be_followed_from_python_pursuit():
     }}
     probe = {'/lhr/vehicle/cmd': [(64 * ms, 62 * ms)]}
     assert age(cb, probe, {25 * ms: 10 * ms}, {42 * ms: 25 * ms}) == [52.0]
+
+
+
+def test_report_traces_cpp_command_back_to_the_scan(tmp_path):
+    """Measure only observed commands with a complete C++ source chain."""
+    ms = 1_000_000
+    (tmp_path / 'player.json').write_text(json.dumps({
+        'start_ns': 0, 'end_ns': 100 * ms,
+        'sent': {'/lhr/lidar/points': 1}, 'late_ms': {},
+    }))
+    (tmp_path / 'probe.json').write_text(json.dumps({
+        'timed': {'/lhr/vehicle/cmd': [[62 * ms, 61 * ms], [71 * ms, 70 * ms]]},
+    }))
+    (tmp_path / 'proc.csv').write_text('t,name,pid,cpu_s,main_cpu_s,rss_mb\n')
+    (tmp_path / 'launch.log').write_text(
+        f'LHR_HEADROOM_SCAN scan_ns={11 * ms} map_ns={21 * ms}\n'
+        f'LHR_HEADROOM_PATH map_ns={21 * ms} path_ns={31 * ms}\n'
+        f'LHR_HEADROOM_CMD path_ns={31 * ms} cmd_ns={61 * ms}\n'
+        f'LHR_HEADROOM_CMD path_ns=0 cmd_ns={70 * ms}\n'
+        f'LHR_HEADROOM_CMD path_ns={31 * ms} cmd_ns={75 * ms}\n'
+    )
+    summary, _ = run(tmp_path)
+    assert summary['kept'] == 1
+    assert summary['cmds'] == 1
+    assert summary['age_p50'] == 50

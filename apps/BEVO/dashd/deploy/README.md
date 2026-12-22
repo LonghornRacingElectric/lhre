@@ -22,7 +22,7 @@ On the Pi at boot:
 3. After graphical login as `lhre`, `dash-kiosk.desktop` runs `launch_kiosk.sh`, which polls the static server and opens Chromium kiosk-mode at `http://localhost:8080`.
 4. The page's JS connects to `ws://localhost:8001` to receive `DashMessage` JSON from `dashd` at 30 Hz.
 
-Two ports: HTTP :8080 (static), WebSocket :8001 (data). Same-machine, no CORS concerns. Static server binds to `127.0.0.1` only — the dash UI is never exposed to the WiFi the Pi is on.
+Two ports: HTTP :8080 (static), WebSocket :8001 (data). Same-machine, no CORS concerns. Both the static server and the `dashd` WebSocket bind to `127.0.0.1` only — the dash UI and its data feed are never exposed to the WiFi the Pi is on.
 
 ## First-time Pi setup
 

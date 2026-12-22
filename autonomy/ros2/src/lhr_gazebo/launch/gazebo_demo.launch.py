@@ -558,6 +558,10 @@ def _launch_setup(context: LaunchContext):
         planner_cone_topic = '/lhr/perception/cones_classified'
     else:
         planner_cone_topic = '/lhr/sensor/cones_detected'
+    # Picked here, like safety_node's, so the executable stays a plain name.
+    track_builder_impl = context.launch_configurations.get('track_builder_impl', 'cpp')
+    track_builder_executable = (
+        'track_builder_cpp' if track_builder_impl == 'cpp' else 'track_builder')
     if mission == 'skidpad':
         # The skidpad follows the rules geometry, not a centerline built from
         # cones, so its planner replaces track_builder in both branches. It
@@ -585,7 +589,7 @@ def _launch_setup(context: LaunchContext):
     elif perception == 'lidar':
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -611,6 +615,7 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
+                **(replay_trace_params if track_builder_impl == 'cpp' else {}),
                 'track_width_tolerance': 1.0,
             }],
             output='screen',
@@ -618,7 +623,7 @@ def _launch_setup(context: LaunchContext):
     else:
         centerline = Node(
             package='lhr_track_builder',
-            executable='track_builder',
+            executable=track_builder_executable,
             name='track_builder',
             parameters=[{
                 'use_sim_time': True,
@@ -640,14 +645,16 @@ def _launch_setup(context: LaunchContext):
                 'beam_depth': ParameterValue(
                     LaunchConfiguration('beam_depth'), value_type=int),
                 'track_width': track_width,
+                **(replay_trace_params if track_builder_impl == 'cpp' else {}),
             }],
             output='screen',
         )
 
     # ----- Control -----
+    pursuit_impl = context.launch_configurations.get('pursuit_impl', 'cpp')
     control = Node(
         package='lhr_control',
-        executable='pursuit_node',
+        executable='pursuit_node_cpp' if pursuit_impl == 'cpp' else 'pursuit_node',
         name='pure_pursuit',
         parameters=[{
             'lookahead_dist': _float('lookahead_dist'),
@@ -666,6 +673,7 @@ def _launch_setup(context: LaunchContext):
             # Not an argument: this launch always starts the mission manager,
             # so the car must never move before it says DRIVING.
             'wait_for_mission': True,
+            **(replay_trace_params if pursuit_impl == 'cpp' else {}),
         }],
         remappings=fault_remaps.get('pure_pursuit', []),
         output='screen',
@@ -1079,7 +1087,7 @@ def generate_launch_description():
         DeclareLaunchArgument('beam_depth', default_value='10'),
         DeclareLaunchArgument(
             'trace_replay_lineage', default_value='false', choices=['true', 'false'],
-            description='Log C++ detector and skidpad planner replay lineage'),
+            description='Log C++ scan, path and command stamps'),
         # Skidpad planner (mission:=skidpad, either perception branch)
         *[DeclareLaunchArgument(f'skidpad_{name}', default_value=str(default))
           for name, default in PLANNER_DEFAULTS.items()],
@@ -1120,7 +1128,9 @@ def generate_launch_description():
         DeclareLaunchArgument('ready_hold_sec', default_value='5.0'),
         # The C++ port (#379) by default; python runs the node it replaced.
         impl_argument('mission', default='cpp'),
+        impl_argument('pursuit', default='cpp'),
         impl_argument('skidpad_planner', default='cpp'),
+        impl_argument('track_builder', default='cpp'),
         impl_argument('detector'),
         impl_argument('fusion'),
         # Joint adapter: stop the wheels when commands stop (0 disables)

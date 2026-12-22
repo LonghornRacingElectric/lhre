@@ -5,6 +5,47 @@ Pure pursuit steering and curvature-based speed planning. Consumes
 `/lhr/vehicle/cmd`. Vehicle geometry and steering limits come from
 [lhr_vehicle](../lhr_vehicle/README.md).
 
+Units are SI. Yaw, steering angle and curvature are positive
+counterclockwise (REP-103), so a positive steering angle turns left. The
+steering angle is the road wheel angle of a kinematic bicycle,
+`atan(wheelbase * curvature)`, about the rear axle.
+
+## Python and C++ nodes
+
+The node has two versions with the same node name (`pure_pursuit`),
+topics, QoS, parameter names, types and defaults
+([ADR-020](../../../../docs/architecture/020-cpp-node-packages.md),
+issue [#377](https://github.com/LonghornRacingElectric/lhre/issues/377)):
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Python core | `lhr_control/pursuit.py` | `PursuitCore`: the steering and speed logic, with no ROS |
+| Python node | `lhr_control/pursuit_node.py`, executable `pursuit_node` | Declares the parameters, decodes the messages, calls the core, publishes |
+| C++ core | `include/lhr_control/pursuit.hpp`, `src/pursuit.cpp` | The same logic and the same names, with no ROS |
+| C++ shell | `src/pursuit_shell.cpp`, executable `pursuit_node_cpp`, component `lhr_control::PursuitShell` | The C++ node |
+| Binding | `lhr_control_core` | The C++ core for Python tests and the parity adapter |
+
+Both cores take the same events: `centerline(points, stamp_ns)`,
+`odom(x, y, qx, qy, qz, qw)`, `mission_status(status)` and
+`mission_complete(complete)`. `tick(stamp_ns)` returns the command for one
+control period, or nothing. A command without a target is a stop, and the
+node then publishes only `/lhr/vehicle/cmd`. The cores never read files.
+The nodes fill `wheelbase` and `max_steer` from `load_vehicle()`, and both
+cores refuse a missing or non-positive value for these and `control_hz`.
+
+`pursuit_impl` picks the version in `gazebo_demo.launch.py` (both
+perception branches) and `mvs_demo.launch.py`. C++ is the default. To run
+the Python node:
+
+```bash
+./scripts/run_gazebo_demo.sh pursuit_impl:=python
+ros2 launch lhr_demo mvs_demo.launch.py pursuit_impl:=python
+```
+
+The C++ core reuses its path buffer, so a control tick allocates no
+memory. The Python node stays installed until
+[#382](https://github.com/LonghornRacingElectric/lhre/issues/382).
+
 ## Closed tracks and local paths
 
 `closed_path=true` supports a complete closed circuit and remains the node
@@ -57,6 +98,91 @@ point reached the straight about 60 degrees early and the car unwound and
 ran 0.6 m wide. On the 3 m wide `extreme_combined` course that hit the
 outside cone in every lap.
 
+## Parity and timing
+
+The parity tolerances file, `config/pursuit_parity_tolerances.yaml`, is
+exact: every output field must be equal to the bit. Two things make that
+possible:
+
+- The C++ core copies CPython 3.12's `math.hypot` (which `math.dist` also
+  uses) and its compensated float `sum()`. `std::hypot` and a plain loop
+  round differently in the last bit. `test_binding.py` compares the copy
+  with `math.hypot` on 200,000 random pairs and the special values, and
+  fails on another Python version.
+- The core and the shell build with `-ffp-contract=off`, so the compiler
+  does not fuse a multiply and an add into one rounding.
+
+If a future change needs a tolerance, put the field in the file and the
+reason here.
+
+The default gate records every input of the node: `/clock`,
+`/lhr/track/centerline`, `/lhr/vehicle/odom`, `/lhr/mission/status` and
+`/lhr/mission/complete`. The adapter reads those topics. From
+`autonomy/ros2`, run the
+[gate](../../../testing/tools/gate/README.md) once with each version on the
+same build:
+
+```bash
+OUT=data/pursuit-python EXTRA='pursuit_impl:=python' ../testing/tools/gate/run_gate.sh
+OUT=data/pursuit-cpp EXTRA='pursuit_impl:=cpp' ../testing/tools/gate/run_gate.sh
+```
+
+Compare the two gate summaries. Then replay the gate bags through both
+cores. Gazebo starts the node with `closed_path:=false` and the launch's
+speed and lookahead values, so give the replay the node's parameters with
+`--params`. Take them from a run with
+`ros2 param dump /pure_pursuit > pursuit.yaml`. Pass each bag with its own
+`--bag`:
+
+```bash
+TOL="$(ros2 pkg prefix --share lhr_control)/config/pursuit_parity_tolerances.yaml"
+ros2 run lhr_cpp parity --adapter lhr_control.parity:PursuitAdapter --sim-time \
+  --params pursuit.yaml --tolerances "$TOL" --bag "$BAG" --report pursuit-parity.json
+```
+
+Replay feeds both cores every input message and ticks them at 20 Hz on the
+bag's `/clock`. It compares the command, the goal point, the curvature and
+`v_cmd` at each tick. The shell gtests check the message decoding and
+encoding of the C++ node.
+
+Run the timing on jet-sone at MAXN with stock clocks (`jetperf status`
+says `stock`), on the same bags. Node mode runs both nodes on wall time, as
+on the car, so leave out `/clock`. Gate runs record at about 0.2x real
+time, so `--rate 5` replays the inputs at about the car's rate:
+
+```bash
+ros2 run lhr_cpp timing core --adapter lhr_control.parity:PursuitAdapter \
+  --sim-time --params pursuit.yaml --bag "$BAG" --report pursuit-core-timing.json
+ros2 run lhr_cpp timing node --python lhr_control/pursuit_node \
+  --cpp lhr_control/pursuit_node_cpp --bag "$BAG" \
+  --input /lhr/track/centerline --input /lhr/vehicle/odom \
+  --input /lhr/mission/status --input /lhr/mission/complete \
+  --output /lhr/vehicle/cmd --rate 5 --report pursuit-node-timing.json \
+  -- --params-file pursuit.yaml -p use_sim_time:=false
+```
+
+The node publishes on its 20 Hz timer, not per input, so compare the CPU
+columns of the node timing, not the answered count.
+
+### Replay lineage
+
+Set the C++ node parameter `trace_replay_lineage` to `true` during a
+headroom replay to log the path stamp and command stamp in nanoseconds.
+The report uses these stamps to trace commands to their source scans.
+A command with no target records a zero path stamp. This includes stops
+after a stale or empty path. A completion brake with a valid target
+retains the path stamp. Path freshness still uses receipt time.
+
+### Results
+
+The [port's campaign](../../../testing/2026-12-18-pursuit-cpp-port/README.md)
+has the full tables:
+
+- Parity on 84 jet-sone gate runs: 86,548 ticks, 0 differ.
+- Gate: 21 of 21 for C++ and for Python on the same commit.
+- Timing on jet-sone: the C++ node uses 6 to 10x less CPU per input and
+  less than half the memory. A C++ control tick is about 4x faster.
+
 ## Tests
 
 From the built ROS workspace, run `colcon test --packages-select lhr_control
@@ -69,13 +195,23 @@ and degenerate geometry. Speed checks cover the lateral acceleration budget,
 speed clamps, acceleration/deceleration limits, adaptive lookahead, endpoint
 stopping and mission gating. Translated and rotated circles check that steering
 uses the vehicle frame. A kinematic car laps a 4.5 m radius stadium in a 3 m
-lane through the control callback, on the Gazebo launch's speed and
+lane through the control tick, on the Gazebo launch's speed and
 lookahead settings, and the scorer's body-and-wheel box must stay inside the
 lane in both directions. Existing local-path cases cover short horizons,
 stale/empty paths, forward targets and acceleration from rest.
 
-These tests exercise callbacks directly with ROS messages and captured commands;
-they do not measure DDS delivery or physical tracking. The closed-path speed
-floor remains `v_min`, including startup and curves whose lateral budget would
-otherwise demand a lower speed. Open paths can command below that floor to
+| File | What it checks |
+| --- | --- |
+| `test_mission_gate.py`, `test_open_path.py`, `test_pursuit_geometry.py` | The cases above, on the Python core |
+| `test_cpp_core.py` | The same three files again, unchanged, on the C++ core through the binding |
+| `test_pursuit_core.cpp` | The cases as gtests, with Python's modulo, hypot and index edges. Labeled `core`, so CI also runs it under ThreadSanitizer |
+| `test_pursuit_shell.cpp` | The C++ node's parameters, overrides, refused types and rates, message decoding and encoding, and one timer tick on a simulated clock |
+| `test_pursuit_node.py` | The Python node's parameters and message fields |
+| `test_binding.py` | `python_hypot` against `math.hypot`, the config fields and the binding's argument checks |
+| `test_parity.py` | The parity harness on a closed-loop sim-time bag, and exact agreement of the cores on 300 random runs |
+
+These tests exercise the cores and callbacks directly. They do not measure
+DDS delivery or physical tracking. The closed-path speed floor remains
+`v_min`, including startup and curves whose lateral budget would otherwise
+demand a lower speed. Open paths can command below that floor to
 accelerate from rest or stop at their endpoint.

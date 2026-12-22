@@ -22,13 +22,13 @@ import yaml
 
 # Executable -> (node class, launch arguments it gets under the same name).
 NODES = {
-    'pursuit_node': (PurePursuit, [
-        'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
-        'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
-    # The C++ shell is the default (#379). It declares the Python node's
-    # parameters with the same types (test_mission_shell.cpp pins them), and
+    # The C++ shells are the default (#377, #379). Each declares the Python
+    # node's parameters with the same types (its shell gtest pins them), and
     # rclcpp refuses a mistyped override as rclpy does, so the Python node
     # stands in to start.
+    'pursuit_node_cpp': (PurePursuit, [
+        'lookahead_dist', 'lookahead_min', 'lookahead_curvature_gain',
+        'a_lat_max', 'v_min', 'v_max', 'max_accel', 'max_decel']),
     'mission_manager_cpp': (MissionManager, ['mission', 'auto_go', 'ready_hold_sec']),
     'inertial_sim': (InertialSim, ['wheel_scale_error', 'wheel_speed_noise_std']),
     'publish_cones': (ConePublisher, ['seed', 'track_style', 'num_waypoints',
@@ -63,7 +63,7 @@ OVERRIDES = {
     'max_range_m': ('30', 30.0),
 }
 
-ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node',
+ALWAYS = ['parameter_bridge', 'joint_cmd_adapter', 'pursuit_node_cpp',
           'mission_manager_cpp', 'metrics_node']
 EKF = ['inertial_sim', 'ekf_node_cpp']
 # safety_node's C++ shell is the default (#380); safety_impl:=python runs safety_node.
@@ -73,17 +73,17 @@ SAFETY = ['safety_node_cpp', 'fault_injector']
 # renamed flag cannot quietly drop a branch from the coverage check.
 CONFIGS = [
     ({'perception': 'sim', 'estimator': 'truth'},
-     ALWAYS + ['publish_cones', 'sensor_sim', 'track_builder']),
+     ALWAYS + ['publish_cones', 'sensor_sim', 'track_builder_cpp']),
     ({'perception': 'sim', 'estimator': 'ekf', 'safety': 'true',
       'fault': 'cmd_nan'},
-     ALWAYS + EKF + SAFETY + ['publish_cones', 'sensor_sim', 'track_builder']),
+     ALWAYS + EKF + SAFETY + ['publish_cones', 'sensor_sim', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'truth',
       'lidar_classify_sides': 'true'},
-     ALWAYS + ['lidar_cone_detector', 'track_builder']),
+     ALWAYS + ['lidar_cone_detector', 'track_builder_cpp']),
     ({'perception': 'lidar', 'estimator': 'ekf', 'safety': 'true',
       'fault': 'lidar_drop', 'enable_stereo_camera': 'true',
       'enable_camera_color_classifier': 'true'},
-     ALWAYS + EKF + SAFETY + ['lidar_cone_detector', 'track_builder',
+     ALWAYS + EKF + SAFETY + ['lidar_cone_detector', 'track_builder_cpp',
                               'parameter_bridge', 'static_transform_publisher',
                               'camera_color_classifier']),
 ]
@@ -177,7 +177,7 @@ def test_every_forwarded_argument_is_typed(monkeypatch, config, expected):
     started = Counter(n.node_executable for n in nodes)
     assert not Counter(expected) - started, 'a branch did not start'
     if config.get('lidar_classify_sides') == 'true':
-        (builder,) = [n for n in nodes if n.node_executable == 'track_builder']
+        (builder,) = [n for n in nodes if n.node_executable == 'track_builder_cpp']
         params = evaluate_parameters(context, builder._Node__parameters)[0]
         assert params['pairing_strategy'] == 'boundary'
     # Per node, not per executable: several share one (parameter_bridge).
@@ -235,3 +235,62 @@ def test_detector_switch_preserves_contract(monkeypatch, source, impl, package, 
     if impl == 'cpp':
         expected = dict(expected, trace_replay_lineage=False)
     assert evaluate_parameters(context, node._Node__parameters) == (expected,)
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'track_builder_cpp'), ('python', 'track_builder'), ('cpp', 'track_builder_cpp')])
+def test_track_builder_impl_swaps_only_the_executable(monkeypatch, perception, impl, executable):
+    overrides = {'track_builder_impl': impl} if impl else {}
+    context, nodes = _launch(monkeypatch, perception=perception, **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_track_builder']
+    assert node.node_executable == executable
+    assert node._Node__node_name == 'track_builder'
+    py_context, py_nodes = _launch(monkeypatch, perception=perception,
+                                   track_builder_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_track_builder']
+    (expected,) = evaluate_parameters(py_context, python._Node__parameters)
+    if impl != 'python':
+        expected = dict(expected, trace_replay_lineage=False)
+    assert evaluate_parameters(context, node._Node__parameters) == (expected,)
+
+
+def _remap_text(node):
+    return [tuple(''.join(s.text for s in part) for part in rule)
+            for rule in node._Node__remappings]
+
+
+@pytest.mark.parametrize('impl, executable', [
+    (None, 'pursuit_node_cpp'), ('python', 'pursuit_node'), ('cpp', 'pursuit_node_cpp')])
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+def test_pursuit_impl_swaps_only_the_executable(monkeypatch, perception, impl, executable):
+    overrides = {'pursuit_impl': impl} if impl else {}
+    context, nodes = _launch(monkeypatch, perception=perception, fault='cmd_nan', **overrides)
+    (node,) = [n for n in nodes if n.node_package == 'lhr_control']
+    assert node.node_executable == executable
+    assert node._Node__node_name == 'pure_pursuit'
+    py_context, py_nodes = _launch(
+        monkeypatch, perception=perception, fault='cmd_nan', pursuit_impl='python')
+    (python,) = [n for n in py_nodes if n.node_package == 'lhr_control']
+    (expected,) = evaluate_parameters(py_context, python._Node__parameters)
+    if impl != 'python':
+        expected = dict(expected, trace_replay_lineage=False)
+    assert evaluate_parameters(context, node._Node__parameters) == (expected,)
+    remaps = _remap_text(node)
+    assert remaps == _remap_text(python)
+    assert ('/lhr/vehicle/cmd', '/lhr/vehicle/cmd_raw') in remaps
+
+
+@pytest.mark.parametrize('perception', ['sim', 'lidar'])
+@pytest.mark.parametrize('impl', ['cpp', 'python'])
+def test_replay_trace_override_reaches_cpp_track_builder_and_pursuit(monkeypatch, perception, impl):
+    context, nodes = _launch(
+        monkeypatch, perception=perception, track_builder_impl=impl, pursuit_impl=impl,
+        trace_replay_lineage='true')
+    for package in ('lhr_track_builder', 'lhr_control'):
+        (node,) = [n for n in nodes if n.node_package == package]
+        (params,) = evaluate_parameters(context, node._Node__parameters)
+        if impl == 'cpp':
+            assert params['trace_replay_lineage'] is True
+        else:
+            assert 'trace_replay_lineage' not in params
