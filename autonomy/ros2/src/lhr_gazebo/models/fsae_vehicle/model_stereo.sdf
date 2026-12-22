@@ -10,6 +10,7 @@
       Mass: 160.64 kg chassis + 2x 9.0333 kg front wheels + 2x 8.2975 kg rear wheels
       Reference point: rear axle center at ground level.
       Chassis link is 0.7747 m forward (half wheelbase), 0.35 m up.
+      Chassis centre of mass (vehicle.yml): 0.6294 m forward, 0.25 m up.
       Steering joints: ±0.6787 rad = the inner wheel at 0.55 rad center lock.
     -->
 
@@ -17,6 +18,8 @@
     <link name="chassis">
       <pose>0.7747 0 0.35 0 0 0</pose>
       <inertial>
+        <!-- BobSim's sprung centre of mass, not the link origin -->
+        <pose>-0.1453 0 -0.1 0 0 0</pose>
         <mass>160.64</mass>
         <!-- BobSim's sprung inertia from vehicle.yml, principal moments only -->
         <inertia>

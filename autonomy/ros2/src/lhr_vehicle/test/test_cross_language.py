@@ -191,6 +191,7 @@ READ_ALIKE = [
     [(REAR_CENTER, '[-1.5494, 0.6057, 0.2]')],  # tracks 0.8 mm apart
     [(REAR + ('wheel', 'radius_m'), '0.2054')],  # radii 0.9 mm apart
     [(SPRUNG + ('inertia_kg_m2',), '[[1, 0, 0], [0, 2, 0], [0, 0, 3]]')],
+    [(SPRUNG + ('cg_m',), '[-0x1, 0.01, 2.5e-1]')],
     [(FRONT_MASSES + ('tie_rod',), '{mass_kg: 0.1}\n    tie_rod: {mass_kg: 0.2}')],
     [(FRONT_MASSES + ('unsprung', 'mass_kg'), '-1')],
     [(FRONT_MASSES + ('ballast',), '{mass_kg: 2}')],
@@ -253,6 +254,11 @@ REFUSED_ALIKE = (
         None, '[10, 50, 56]', '[[1, 0, 0], [0, 2, 0]]', '[[1, 0, 0], [0, 2, 0], [0, 0]]',
         '[[1, 0, 0], [0, 2, 0], [0, 0, .inf]]', '[[1, 0, 0], [0, 2, 0], [0, "0", 3]]',
         '[[1, .nan, 0], [0, 2, 0], [0, 0, 3]]')]
+    + [[(SPRUNG + ('cg_m',), text)] for text in (
+        None, '[-0.9, 0]', '[-0.9, .nan, 0.25]', '[-0.9, 0, "0.25"]',
+        # On or past an axle, and on or under the ground.
+        '[0, 0, 0.25]', '[0.1, 0, 0.25]', '[-1.5494, 0, 0.25]', '[-2, 0, 0.25]',
+        '[-0.9, 0, 0]', '[-0.9, 0, -0.1]')]
     + [
         # Where the axles sit: rear behind front, left wheels, one track.
         [(REAR_CENTER, '[0, 0.606110767456, 0.2]')],
