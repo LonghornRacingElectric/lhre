@@ -247,7 +247,10 @@ reverse `direction` is refused: the model cannot take it.
   `brake.front_bias` (0.84).
 - **The car model may not be this commit's car.** `meta.json` and the summary
   say when the FMU's `vehicle.yml`, tire files or BobSim pin differ from the
-  checkout.
+  checkout. When git cannot read the checkout, the pin is not compared.
+  `bobsim_pin_matches_fmu` in `meta.json` is then `null`, and the summary does
+  not warn. This occurs when `run.sh` runs from a linked git worktree, because
+  the container mounts only the worktree.
 - **Model behaviour to know before blaming the firmware** (BobLib):
   - the rear driveline rings after a torque step from rest. In the launch
     its period shortens from about 100 to 55 ms (10 to 18 Hz) as speed

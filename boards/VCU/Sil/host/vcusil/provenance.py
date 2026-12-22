@@ -82,7 +82,9 @@ def repo_state(repo: Path, manifest: dict | None) -> dict[str, object]:
     }
     if manifest:
         state['vehicle_matches_fmu'] = state['vehicle_yml_sha256'] == manifest.get('vehicle_sha256')
-        state['bobsim_pin_matches_fmu'] = state['bobsim_pin'] == manifest.get('bobsim_sha')
+        # None when git cannot read the pin: nothing was compared.
+        state['bobsim_pin_matches_fmu'] = (None if state['bobsim_pin'] is None
+                                           else state['bobsim_pin'] == manifest.get('bobsim_sha'))
         state['tires_match_fmu'] = _tires_match(vehicle.parent, manifest.get('tires'))
     return state
 
