@@ -129,6 +129,23 @@ def test_lead_in_run_needs_a_warmup_of_0_s_or_more():
             game.lead_in_run(w, bad, state)
 
 
+def test_a_followed_lead_in_needs_a_warmup_of_one_reference_step():
+    # A shorter warm-up gives a one-row reference CSV, which maneuver.lua's loadColumns rejects in the game.
+    w = {"name": "w1", "start": 10.0, "end": 12.0}
+    state = {"speed_mps": 9.0, "sideslip_deg": 1.0, "yaw_rate_radps": 0.3, "wheel_spin": True}
+    for short in (0.0, 0.005):
+        with pytest.raises(ValueError, match="--follow needs a warm-up of 0.01 s or more"):
+            game.lead_in_run(w, short, state, follow=True)
+    assert game.lead_in_run(w, 0.0, state).params["lead_in"]["duration_s"] == 0.0
+    step = game.REFERENCE_DT_S
+    assert game.lead_in_run(w, step, state, follow=True).params["lead_in"]["duration_s"] == step
+    # The shortest warm-up that passes gives the 2 rows that loadColumns needs.
+    real = {"t_s": np.array([0.0, 20.0]), "speed_mps": np.array([9.0, 9.0]), "yaw_rate_radps": np.zeros(2),
+            "sideslip_deg": np.zeros(2)}
+    path = game.dead_reckoned_reference(real, 10.0, step, 0.0, 0.0, 0.0)
+    assert len(game.reference_csv(*path).splitlines()) == 1 + 2
+
+
 def test_lua_has_the_start_state_and_the_warmup():
     lua = MANEUVER_LUA.read_text(encoding="utf-8")
     for key in ("setBodyMotion", "spinWheels", "w.treadNodes", "applyForceVector", "getNodeMass", "outputAV1",
@@ -283,6 +300,8 @@ class ClosingBackend:
     (["w1"], {"only": ["typo"]}, "has no window typo"),
     ([], {}, "has no window at all"),
     (["w1"], {"warmup_s": -0.1}, "the warm-up must be 0 s or more, not -0.1 s"),
+    (["w1"], {"warmup_s": 0.0, "follow": True}, "--follow needs a warm-up of 0.01 s or more for the lead-in "
+                                                 "reference, not 0 s"),
 ])
 def test_run_command_stops_on_bad_inputs_before_it_opens_the_game(names, kw, message, tmp_path, capsys):
     args = _run_args(_windows_folder(tmp_path / "win", names), **kw)

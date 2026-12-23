@@ -3,6 +3,10 @@
 /autonomy/  @LonghornRacingElectric/autonomous
 /simulation/ @LonghornRacingElectric/vehicle-modeling
 /vehicle/    @LonghornRacingElectric/vehicle-modeling
+# Autonomy's numbers and the loader that autonomy builds on. Both teams own
+# them, so an approval from either team is enough.
+/vehicle/autonomy.yml @LonghornRacingElectric/autonomous @LonghornRacingElectric/vehicle-modeling
+/vehicle/loader/      @LonghornRacingElectric/autonomous @LonghornRacingElectric/vehicle-modeling
 
 # The CI gates and the testing contract. A change here changes what a green
 # PR means, so a ci-owners member reviews it even when everything passes.

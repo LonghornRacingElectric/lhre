@@ -168,6 +168,79 @@ TEST(SafetyCore, TheGeofenceIsAnchoredWhereTheCarArms)
   }
 }
 
+TEST(SafetyCore, AfterAnEStopATowAndAResetTheCarArmsWhereItStands)
+{
+  // #395: armed at the origin, e-stopped (from the pit, or by a trip
+  // here), towed 400 m in EMERGENCY, then reset. The fence went with the
+  // arming, so the heartbeat that mission_manager waits for in OFF comes
+  // back, and the arming tick centres a new fence where the car stands.
+  for (const bool tripped : {false, true}) {
+    SCOPED_TRACE(tripped ? "tripped" : "e-stop");
+    SafetyCore core(kCfg, 0.0);
+    const double radius = kCfg.geofence_radius_m;
+    double t = tripped ? trip(core) : 0.05;
+    if (!tripped) {
+      EXPECT_TRUE(step(core, t, "DRIVING").decision.newly_armed);
+    }
+    Tick tick{};
+    for (const double x : {0.0, 100.0, 200.0, 300.0, 400.0}) {
+      t += 0.05;
+      tick = step(core, t, "EMERGENCY", x);
+      EXPECT_EQ(tick.live, Fault::NONE);
+      EXPECT_EQ(tick.decision.emergency, tripped);
+    }
+    EXPECT_EQ(core.on_reset(true), tripped ? Fault::EKF_DIVERGED : Fault::NONE);
+    t += 0.05;
+    tick = step(core, t, "OFF", 400.0);
+    EXPECT_EQ(tick.live, Fault::NONE);
+    EXPECT_FALSE(tick.decision.emergency);
+    EXPECT_NE(tick.decision.heartbeat, std::nullopt);
+    // The arming tick checks before it anchors, and finds no fence to be outside.
+    t += 0.05;
+    tick = step(core, t, "READY", 400.0);
+    EXPECT_TRUE(tick.decision.newly_armed);
+    EXPECT_EQ(tick.live, Fault::NONE);
+    EXPECT_FALSE(tick.decision.newly_tripped);
+    EXPECT_NE(tick.decision.heartbeat, std::nullopt);
+    t += 0.05;
+    tick = step(core, t, "DRIVING", 400.0 + radius - 1.0);
+    EXPECT_EQ(tick.live, Fault::NONE);
+    t += 0.05;
+    tick = step(core, t, "DRIVING", 400.0 + radius + 1.0);
+    EXPECT_EQ(tick.live, Fault::GEOFENCE);
+    EXPECT_TRUE(tick.decision.newly_tripped);
+  }
+}
+
+TEST(SafetyCore, AGeofenceTripStaysLatchedAndAResetArmsWhereTheCarStopped)
+{
+  // The fence trip latches until a reset, like any trip. Once disarmed the
+  // fence is gone, so after the reset the car can arm where it stopped,
+  // outside the old fence, with a new fence centred there.
+  SafetyCore core(kCfg, 0.0);
+  const double radius = kCfg.geofence_radius_m;
+  EXPECT_TRUE(step(core, 0.05, "DRIVING").decision.newly_armed);
+  Tick tick = step(core, 0.1, "DRIVING", radius + 1.0);
+  EXPECT_EQ(tick.live, Fault::GEOFENCE);
+  EXPECT_TRUE(tick.decision.newly_tripped);
+  tick = step(core, 0.15, "EMERGENCY", radius + 5.0);
+  EXPECT_EQ(tick.live, Fault::NONE);
+  EXPECT_EQ(tick.decision.shown, Fault::GEOFENCE);
+  EXPECT_TRUE(tick.decision.emergency);
+  EXPECT_EQ(tick.decision.heartbeat, std::nullopt);
+  EXPECT_EQ(core.on_reset(true), Fault::GEOFENCE);
+  tick = step(core, 0.2, "OFF", radius + 5.0);
+  EXPECT_FALSE(tick.decision.emergency);
+  EXPECT_NE(tick.decision.heartbeat, std::nullopt);
+  tick = step(core, 0.25, "READY", radius + 5.0);
+  EXPECT_TRUE(tick.decision.newly_armed);
+  EXPECT_EQ(tick.live, Fault::NONE);
+  tick = step(core, 0.3, "DRIVING", 2.0 * radius + 4.0);
+  EXPECT_EQ(tick.live, Fault::NONE);
+  tick = step(core, 0.35, "DRIVING", 2.0 * radius + 6.0);
+  EXPECT_EQ(tick.live, Fault::GEOFENCE);
+}
+
 TEST(SafetyCore, AResetOfFalseClearsNothing)
 {
   SafetyCore core(kCfg, 0.0);

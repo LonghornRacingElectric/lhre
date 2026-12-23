@@ -340,9 +340,12 @@ beats at 20 Hz. The latch and the watchdog
 count only in `READY` and `DRIVING`. `safety_node` and `mission_manager`
 use the same rule, so the tail of a trip after a reset cannot brake the
 next run. The last mission status persists, so a dead `mission_manager`
-still counts as armed. After `MISSION_STALE`, the latch should now stop the
-car on this plant
-([#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
+still counts as armed. After `MISSION_STALE`, the latch stops the car on
+this plant: on 12/20 the spring brake fired on `safety_latch` in all six
+`mission_kill` runs of the fault matrix. On the Gazebo plant, `joint_cmd_adapter` stands in for
+the same watchdog
+([heartbeat stop](../lhr_gazebo/README.md#heartbeat-stop),
+[#290](https://github.com/LonghornRacingElectric/lhre/issues/290)). The
 watchdog arms on the first heartbeat. Without `safety:=true`, only an
 `EMERGENCY` status fires the EBS, and nothing does in normal running.
 
@@ -561,10 +564,11 @@ measured where that time goes and what makes it faster:
   the rate limit is ASSUMED. That decision is open.
 - The speed comes from BobLib's FMU exporter, which edits OpenModelica's
   runtime sources inside the FMU. `FMU_BOBLIB_SHA` in `simulation/Makefile`
-  is BobLib `4f627f8`, which has the edits (BobLib #89). Run `make fmu` again
+  is BobLib `7870671`, which has the edits (BobLib #89). Run `make fmu` again
   to get them. See the study for the measured speedups and their accuracy
-  cost. The study measured them on BobLib `2935955`. BobLib `4f627f8` also
-  has #71, so measure again on this model before you rely on the ratios.
+  cost. The study measured them on BobLib `2935955`. BobLib `7870671` also
+  has #71 and later driving-solver changes, so measure again on this model
+  before you rely on the ratios.
 - The solver tolerance stays at 1e-6 (`FmiSession`). Tolerance 1e-5 is
   faster, but it costs wheel speed and acceleration accuracy, and the team
   closed [#364](https://github.com/LonghornRacingElectric/lhre/pull/364),

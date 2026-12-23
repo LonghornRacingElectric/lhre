@@ -22,6 +22,28 @@ The node exits at the scored outcome, so the viewer's final summary can precede
 the vehicle reaching `FINISHED`; continue watching mission state and speed.
 See the [Gazebo steps for the master Foxglove layout](../../foxglove/README.md#live-gazebo-run).
 
+## Run outcome
+
+When the run ends, the node publishes its `outcome` once on
+`/lhr/metrics/outcome` (`std_msgs/String`, reliable, transient local, depth
+1). It is the same value as the row's `outcome` column: `lap`,
+`mission_finished`, `invalid_lap`, `invalid_completion`, `emergency`,
+`timeout`, `hung` or `interrupted`. After Ctrl-C the ROS context can already be gone,
+so an `interrupted` ending may publish nothing. Before it exits, the node
+waits up to 1 wall second for every matched reader to acknowledge the
+message, so a runner does not miss it when the node goes away.
+
+The topic exists for an invalid lap
+([#352](https://github.com/LonghornRacingElectric/lhre/issues/352)). The
+node then writes its row and exits, and it publishes nothing on
+`/lhr/metrics/lap_complete`. The mission manager completes autocross only
+on a lap, so the mission stays `DRIVING` and the car keeps driving. The
+gate and fault runners read this topic and end the run soon after
+([how a run ends](../../../testing/tools/gate/README.md#how-a-run-ends)).
+Nothing on the car reads it. A cone contact in the same sample that
+completes the lap wins: the outcome is `invalid_lap`, and no lap is
+published. `test_lap_detection.py` pins both.
+
 ## What a row holds
 
 Rows include configuration, fixed-reference identity, and outcomes so two

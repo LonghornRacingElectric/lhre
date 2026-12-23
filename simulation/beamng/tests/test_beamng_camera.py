@@ -68,14 +68,17 @@ def test_too_few_heavy_nodes_fail(model, monkeypatch):
 
 
 def test_driver_model_is_hidden_only_in_the_driver_camera(model):
-    # The eye is inside the helmet, so the driver view hides the driver mesh. The names in the Lua must match.
+    # The eye is inside the helmet, so the driver view hides the mannequin and the driver model's head. The arms and
+    # the hands stay. The names in the Lua must match.
     view = model.files["lua/ge/extensions/lhr_orion/driver_view.lua"]
     meshes = json.loads((b.BEAMNG / "mesh" / "meshes.json").read_text(encoding="utf-8"))["meshes"]
-    driver = next(m["mesh"] for m in meshes if m["source"] == "driver.glb")
-    assert f'local MESH = "{driver}"' in view
+    mannequin = next(m["mesh"] for m in meshes if m["source"] == "driver.glb")
+    model_meshes = json.loads((b.BEAMNG / "mesh" / "driver_meshes.json").read_text(encoding="utf-8"))["meshes"]
+    head = next(m["mesh"] for m in model_meshes if m.get("prop") == "head")
+    assert f'local MESHES = {{"{mannequin}", "{head}"}}' in view
     camera = driver_row(json.loads(model.files[JBEAM])[VEHICLE]["camerasInternal"])[0]
     assert f'local CAMERA = "{camera}"' in view
-    assert "setMeshHiddenInRenderView(MESH, PLAYER, value)" in view
+    assert "veh:setMeshHiddenInRenderView(mesh, PLAYER, value)" in view
     assert 'getJBeamFilename() ~= "lhr_orion"' in view and VEHICLE == "lhr_orion"
     rtd = model.files["lua/vehicle/controller/lhr_orion_cockpit/rtd.lua"]
     assert "extensions.load('lhr_orion/driver_view')" in rtd
