@@ -512,7 +512,7 @@ def _launch_setup(context: LaunchContext):
                             *fault_remaps.get('lidar_sim', [])],
                 output='screen',
             ))
-        detector_impl = context.launch_configurations.get('detector_impl', 'python')
+        detector_impl = context.launch_configurations.get('detector_impl', 'cpp')
         perception_nodes.append(Node(
             package=('lhr_lidar_cone_detector' if detector_impl == 'cpp' else 'lhr_perception'),
             executable=('lidar_cone_detector_cpp' if detector_impl == 'cpp'
@@ -1128,7 +1128,7 @@ def generate_launch_description():
         impl_argument('pursuit', default='cpp'),
         impl_argument('skidpad_planner', default='cpp'),
         impl_argument('track_builder', default='cpp'),
-        impl_argument('detector'),
+        impl_argument('detector', default='cpp'),
         impl_argument('fusion'),
         impl_argument('color_classifier'),
         # Joint adapter: stop the wheels when commands stop (0 disables)
