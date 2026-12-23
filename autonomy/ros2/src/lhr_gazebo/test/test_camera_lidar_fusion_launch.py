@@ -122,7 +122,7 @@ def test_fusion_wires_planner_and_enables_fallback(
         lidar_classify_sides=side_argument)
     nodes = [n for n in module._launch_setup(context) if isinstance(n, Node)]
     planner_action = next(n for n in nodes if n.node_executable == 'track_builder_cpp')
-    detector_action = next(n for n in nodes if n.node_executable == 'lidar_cone_detector')
+    detector_action = next(n for n in nodes if n.node_executable == 'lidar_cone_detector_cpp')
     params = evaluate_parameters(context, planner_action._Node__parameters)[0]
     detector_params = evaluate_parameters(context, detector_action._Node__parameters)[0]
     topic = '/lhr/perception/cones_classified' if fusion else '/lhr/sensor/cones_detected'
