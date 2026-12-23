@@ -39,7 +39,7 @@ def _parameters(context, node):
 
 @pytest.mark.parametrize('source', ['gazebo', 'mid360'])
 @pytest.mark.parametrize('impl, package, executable', [
-    (None, 'lhr_perception', 'camera_lidar_fusion'),
+    (None, 'lhr_camera_lidar_fusion', 'camera_lidar_fusion_cpp'),
     ('python', 'lhr_perception', 'camera_lidar_fusion'),
     ('cpp', 'lhr_camera_lidar_fusion', 'camera_lidar_fusion_cpp')])
 def test_fusion_switch_preserves_contract(monkeypatch, source, impl, package, executable):
