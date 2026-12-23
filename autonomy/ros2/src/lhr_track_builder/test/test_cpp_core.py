@@ -12,6 +12,7 @@ from pathlib import Path
 import sys
 import types
 
+from lhr_track_builder import track_builder_core
 import lhr_track_builder_core
 import numpy as np
 import pytest
@@ -111,6 +112,60 @@ def test_triangulation_matches_scipy():
         triangles = lhr_track_builder_core.delaunay_triangles(points.tolist())
         actual = None if triangles is None else sorted(tuple(sorted(t)) for t in triangles)
         assert actual == expected, points.tolist()
+
+
+def _random_map(rng):
+    """Return a noisy corridor with gaps, stray, repeated and mislabeled cones."""
+    observations = []
+    bend = rng.uniform(-0.06, 0.06)
+    x = y = heading = 0.0
+    for i in range(int(rng.integers(0, 16))):
+        for side, sign in ((0, 1.0), (1, -1.0)):
+            if rng.random() < 0.1:
+                continue
+            label = side if rng.random() < 0.8 else int(rng.integers(0, 3))
+            noise = rng.normal(0.0, 0.1, 2)
+            observations.append((
+                label, int(rng.integers(0, 40)) if rng.random() < 0.1 else 2 * i + side,
+                float(x - sign * 1.75 * math.sin(heading) + noise[0]),
+                float(y + sign * 1.75 * math.cos(heading) + noise[1])))
+        x += 2.5 * math.cos(heading)
+        y += 2.5 * math.sin(heading)
+        heading += 2.5 * bend
+    for observation in list(observations):
+        if rng.random() < 0.05:
+            observations.append((*observation[:2], math.nan, observation[3]))
+    return observations
+
+
+@pytest.mark.parametrize('chaining', ['greedy', 'constrained_greedy', 'fixed_width_beam_search'])
+@pytest.mark.parametrize('strategy', ['boundary', 'boundary_graph', 'nearest', 'classified'])
+def test_random_maps_give_the_same_centerlines(strategy, chaining):
+    """100 seeded maps, two poses each. One pose in five has a NaN or an infinity."""
+    rng = np.random.default_rng(565)
+    cores = []
+    for module in (track_builder_core, lhr_track_builder_core):
+        config = module.TrackBuilderConfig()
+        config.pairing_strategy, config.chaining_alg = strategy, chaining
+        cores.append(module.TrackBuilderCore(config))
+    python, cpp = cores
+    paths = refused = 0
+    for _ in range(100):
+        observations = _random_map(rng)
+        for core in cores:
+            core.cones(observations)
+        for _ in range(2):
+            pose = [float(v) for v in rng.uniform((-2.0, -1.0, -0.5), (20.0, 1.0, 0.5))]
+            if rng.random() < 0.2:
+                pose[rng.integers(3)] = float(rng.choice([math.nan, math.inf, -math.inf]))
+            for core in cores:
+                core.odom(*pose)
+            want = python.tick()
+            assert cpp.tick() == want
+            assert cpp.odom_finite == python.odom_finite == all(map(math.isfinite, pose))
+            paths += len(want) > 2
+            refused += not python.odom_finite
+    assert paths > 25 and refused > 20
 
 
 @pytest.mark.parametrize('side', [-1, 3])

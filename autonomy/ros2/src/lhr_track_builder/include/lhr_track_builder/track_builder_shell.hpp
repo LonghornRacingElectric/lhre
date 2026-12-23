@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
+#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <span>
 #include <string>
@@ -20,7 +21,8 @@ namespace lhr_track_builder
 void cone_observations(
   const visualization_msgs::msg::MarkerArray & msg, std::vector<ConeObservation> & observations);
 
-// x, y and yaw of the odometry pose.
+// x, y and yaw of the odometry pose. A NaN or an infinity in the quaternion
+// gives a NaN yaw.
 std::array<double, 3> odom_pose(const nav_msgs::msg::Odometry & msg);
 
 // What the node does with uncolored cones under a pairing strategy.
@@ -42,8 +44,8 @@ public:
 
   void on_cones(const visualization_msgs::msg::MarkerArray::ConstSharedPtr & msg);
   void on_odom(const nav_msgs::msg::Odometry::ConstSharedPtr & msg);
-  // The timer's work. Returns the path it published.
-  nav_msgs::msg::Path publish_centerline();
+  // The timer's work. Returns the path it published, or nullopt for none.
+  std::optional<nav_msgs::msg::Path> publish_centerline();
 
 private:
   TrackBuilderConfig config_;

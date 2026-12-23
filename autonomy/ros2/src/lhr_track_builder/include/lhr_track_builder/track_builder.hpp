@@ -106,6 +106,9 @@ class Delaunay;
 class TrackBuilderCore
 {
 public:
+  // Throws std::invalid_argument for a NaN or an infinity in any parameter,
+  // an unknown pairing_strategy or chaining_alg, and a chaining parameter out
+  // of its range.
   explicit TrackBuilderCore(const TrackBuilderConfig & config);
   ~TrackBuilderCore();
   TrackBuilderCore(const TrackBuilderCore &) = delete;
@@ -118,8 +121,12 @@ public:
   // infinite coordinate is dropped and counted in dropped_cones() (#555).
   void cones(std::span<const ConeObservation> observations);
   void odom(double x, double y, double yaw);
-  // The centerline to publish, empty when there is none.
+  // The centerline to publish, empty when there is none. With odom_finite()
+  // false, it is empty and the node publishes nothing. The path starts at the
+  // car, so no path is right.
   std::vector<Point> tick();
+  // False while the last pose has a NaN or an infinity (#565).
+  bool odom_finite() const { return odom_finite_; }
 
   const std::vector<Cone> & left_cones() const { return sides_[0]; }
   const std::vector<Cone> & right_cones() const { return sides_[1]; }
@@ -154,8 +161,7 @@ private:
   {
     kGreedy,
     kConstrainedGreedy,
-    kBeamSearch,
-    kUnknown
+    kBeamSearch
   };
 
   struct Step
@@ -178,7 +184,6 @@ private:
     std::span<const Point> points, std::optional<Pairs> pairs, std::span<const char> remaining,
     std::size_t current, double heading);
   static bool sectored(Chaining chaining);
-  Chaining chaining_or_throw() const;
   std::size_t loop_cut(std::span<const Point> points) const;
   const std::vector<Point> & cone_points();
   bool triangulate();
@@ -187,7 +192,6 @@ private:
 
   Pairing pairing_;
   Chaining chaining_;
-  std::string chaining_name_;
   std::int64_t max_points_;
   double track_width_;
   double track_width_tolerance_;
@@ -209,6 +213,7 @@ private:
   double vehicle_y_ = 0.0;
   double vehicle_yaw_ = 0.0;
   bool have_odom_ = false;
+  bool odom_finite_ = true;
 
   // These depend only on the cones and the config, so they last until the next cones().
   bool cone_points_stale_ = true;

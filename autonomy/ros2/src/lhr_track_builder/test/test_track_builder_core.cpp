@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1079,18 +1080,71 @@ TEST(Config, InvalidSettingsAreRefused)
   refused([](auto & c) { c.beam_width = 0; });
   refused([](auto & c) { c.beam_depth = -2; });
   refused([](auto & c) { c.pairing_strategy = "closest"; });
+  refused([](auto & c) { c.chaining_alg = "spiral"; });
 }
 
-TEST(Config, UnknownChainingFailsOnlyWhenChaining)
+TEST(Config, EveryNonFiniteParameterIsRefusedByName)
 {
-  Options setup;
-  setup.config.chaining_alg = "spiral";
-  auto builder = make_builder(setup);
-  EXPECT_TRUE(builder.tick().empty());
-  set_cones(
-    builder, {{0, {0.0, 1.75}}, {1, {2.0, 1.75}}, {2, {4.0, 1.75}}},
-    {{0, {0.0, -1.75}}, {1, {2.0, -1.75}}, {2, {4.0, -1.75}}});
-  EXPECT_THROW(builder.tick(), std::invalid_argument);
+  using Field = double TrackBuilderConfig::*;
+  const std::vector<std::pair<std::string, Field>> fields{
+    {"publish_hz", &TrackBuilderConfig::publish_hz},
+    {"track_width", &TrackBuilderConfig::track_width},
+    {"track_width_tolerance", &TrackBuilderConfig::track_width_tolerance},
+    {"planning_horizon_m", &TrackBuilderConfig::planning_horizon_m},
+    {"max_path_gap_m", &TrackBuilderConfig::max_path_gap_m},
+    {"max_path_turn_deg", &TrackBuilderConfig::max_path_turn_deg},
+    {"min_step_m", &TrackBuilderConfig::min_step_m},
+    {"max_step_m", &TrackBuilderConfig::max_step_m},
+    {"max_turn_deg", &TrackBuilderConfig::max_turn_deg},
+    {"distance_weight", &TrackBuilderConfig::distance_weight},
+    {"heading_weight", &TrackBuilderConfig::heading_weight}};
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  for (const auto & [name, field] : fields) {
+    for (const double value : {std::numeric_limits<double>::quiet_NaN(), kInf, -kInf}) {
+      TrackBuilderConfig config;
+      config.*field = value;
+      std::string message;
+      try {
+        const TrackBuilderCore builder(config);
+      } catch (const std::invalid_argument & error) {
+        message = error.what();
+      }
+      EXPECT_EQ(message, "Set " + name + " to a finite value.") << value;
+    }
+  }
+}
+
+TEST(NonFiniteOdometry, EveryStrategyGivesNoPathUntilAFinitePose)
+{
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  constexpr double kInf = std::numeric_limits<double>::infinity();
+  for (const char * strategy : {"boundary", "boundary_graph", "nearest", "classified"}) {
+    Options setup;
+    setup.config.pairing_strategy = strategy;
+    auto builder = make_builder(setup);
+    ConeMap left;
+    ConeMap right;
+    for (std::int32_t i = 0; i < 6; ++i) {
+      left[i] = {3.0 * i, 1.75};
+      right[i] = {3.0 * i, -1.75};
+    }
+    set_cones(builder, left, right);
+    const auto want = builder.tick();
+    EXPECT_GT(want.size(), 3u) << strategy;
+    for (const auto & bad : std::vector<std::array<double, 3>>{
+           {kNan, kNan, kNan},
+           {kNan, 0.0, 0.0},
+           {0.0, kInf, 0.0},
+           {-kInf, 0.0, 0.0},
+           {0.0, 0.0, kNan}}) {
+      builder.odom(bad[0], bad[1], bad[2]);
+      EXPECT_FALSE(builder.odom_finite());
+      EXPECT_TRUE(builder.tick().empty()) << strategy;
+    }
+    builder.odom(0.0, 0.0, 0.0);
+    EXPECT_TRUE(builder.odom_finite());
+    EXPECT_EQ(builder.tick(), want) << strategy;
+  }
 }
 
 TEST(Classified, PairsEachConeAtMostOnce)
