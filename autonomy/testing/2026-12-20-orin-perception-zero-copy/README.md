@@ -327,8 +327,10 @@ Each value is the mean CPU time in cores over the replay window.
 ### Repeat the replays
 
 Build a revision that includes [#549](https://github.com/LonghornRacingElectric/lhre/pull/549)
-and its fusion base before using this recipe. The trace launch argument
-requires #549. From the repository root, print the matched commands.
+and the C++ fusion port
+([#534](https://github.com/LonghornRacingElectric/lhre/pull/534)) before you use
+this recipe. `trace_replay_lineage` requires #549, and `fusion_impl:=cpp`
+requires #534. From the repository root, print the matched commands.
 
 ```sh
 tools=autonomy/testing/tools/perception_zero_copy
