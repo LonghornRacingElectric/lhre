@@ -231,7 +231,7 @@ visualization_msgs::msg::MarkerArray make_markers(
 DetectorShell::DetectorShell(const rclcpp::NodeOptions & options)
 : rclcpp::Node("lidar_cone_detector", options),
   core_(declare_config(*this, configured_mount_)),
-  trace_processed_scans_(declare_parameter("trace_replay_lineage", false)),
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false)),
   tf_buffer_(std::make_unique<tf2_ros::Buffer>(get_clock())),
   tf_listener_(std::make_unique<tf2_ros::TransformListener>(*tf_buffer_, this, false))
 {
@@ -338,7 +338,7 @@ void DetectorShell::process()
           make_markers(core_.cone_map, core_.cone_sides, published_namespaces_, now(), true));
       }
     }
-    if (trace_processed_scans_) {
+    if (trace_replay_lineage_) {
       RCLCPP_INFO(
         get_logger(), "LHR_HEADROOM_SCAN scan_ns=%" PRId64 " map_ns=%" PRId64, stamp.nanoseconds(),
         map_stamp_ns);

@@ -162,6 +162,8 @@ ros2 run lhr_cpp timing node --python lhr_track_builder/skidpad_planner \
 
 ## Measure replay lineage
 
-Set `trace_replay_lineage:=true` in Gazebo to log the cone map that last
-updated the layout used by each nonempty centerline. A rejected fit leaves
-the previous layout and its cone-map stamp in use.
+Pass `trace_replay_lineage:=true` to the headroom harness or Gazebo launch.
+The default is `false`. The planner then logs, for each centerline that is not
+empty, the stamp of the cone map that last updated the layout. A rejected fit
+leaves the previous layout and its cone-map stamp in use. See the
+[headroom instructions](../../../testing/2026-12-05-orin-headroom/README.md#trace-c-replay-lineage).

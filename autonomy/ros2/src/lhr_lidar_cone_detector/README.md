@@ -162,7 +162,13 @@ The prototype's timing does not measure this implementation.
 ## Measure scan processing in replay
 
 Pass `trace_replay_lineage:=true` to the headroom harness or Gazebo launch.
-The detector then logs each scan stamp after processing the cloud.
-Each row also gives the published cone-map stamp, or zero if the detector
-published no map. The report uses these stamps to link the scan to commands.
+The default is `false`. The detector then logs the stamp of each scan that it
+processed and the stamp of the cone map that it published, in nanoseconds:
+
+```text
+LHR_HEADROOM_SCAN scan_ns=1000000000 map_ns=2100000000
+```
+
+`map_ns` is zero if the detector published no map. The headroom report uses
+these stamps to link the scan to drive commands.
 See the [headroom instructions](../../../testing/2026-12-05-orin-headroom/README.md#how-to-rerun).

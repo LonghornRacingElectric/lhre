@@ -1,6 +1,5 @@
 #include "lhr_control/pursuit_shell.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cinttypes>
 #include <cmath>
@@ -141,10 +140,7 @@ void PursuitShell::on_path(const Path::ConstSharedPtr & msg)
   if (trace_replay_lineage_) {
     const auto & stamp = msg->header.stamp;
     constexpr std::int64_t kNsPerSecond = 1'000'000'000;
-    const bool valid = stamp.sec >= 0 && stamp.nanosec < kNsPerSecond && !points_.empty() &&
-                       std::ranges::all_of(points_, [](const Point & point) {
-                         return std::isfinite(point.x) && std::isfinite(point.y);
-                       });
+    const bool valid = stamp.sec >= 0 && stamp.nanosec < kNsPerSecond;
     path_header_ns_ = valid ? stamp.sec * kNsPerSecond + stamp.nanosec : 0;
   }
   core_.swap_centerline(points_, now().nanoseconds());

@@ -55,6 +55,7 @@ TEST_F(SkidpadShellTest, DeclaresThePythonParametersWithTheirOriginalTypesAndDef
   EXPECT_EQ(shell.get_parameter("fit_stable_frames").as_int(), 5);
   EXPECT_EQ(shell.get_parameter("cone_topic").as_string(), "/lhr/sensor/cones_detected");
   EXPECT_TRUE(shell.get_parameter("color_topic").as_string().empty());
+  EXPECT_FALSE(shell.get_parameter("trace_replay_lineage").as_bool());
   EXPECT_EQ(
     shell.subscribed_topics(),
     (std::vector<std::string>{"/lhr/vehicle/odom", "/lhr/sensor/cones_detected"}));
@@ -171,6 +172,87 @@ TEST(SkidpadShellDecoding, FiltersMarkersAndPreservesTheirOrder)
   EXPECT_DOUBLE_EQ(colored.points[1].y, -3.0);
   EXPECT_EQ(colored.colors, (std::vector<int>{1, 0}));
   EXPECT_TRUE(decode_cones(MarkerArray{}, true).points.empty());
+}
+
+MarkerArray::SharedPtr ring_map(std::uint32_t stamp_ns, double dx = 0.0)
+{
+  auto map = std::make_shared<MarkerArray>();
+  for (const double center : {-kMidRadius, kMidRadius}) {
+    for (const double radius : {kInnerConeRadius, kOuterConeRadius}) {
+      for (int i = 0; i < 16; ++i) {
+        const double angle = std::numbers::pi * i / 8.0;
+        Marker marker = cone_marker("cones", 5.0 + dx + center + radius * std::cos(angle));
+        marker.pose.position.y = radius * std::sin(angle);
+        marker.header.stamp.nanosec = stamp_ns;
+        map->markers.push_back(marker);
+      }
+    }
+  }
+  return map;
+}
+
+// The car waits on the pad while four maps arrive. Returns the log of each tick.
+std::vector<std::string> replay_maps(bool trace, std::vector<Tick> & ticks)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides(
+    {{"use_sim_time", true},
+     {"fit_range_m", 40.0},
+     {"fit_stable_frames", std::int64_t{2}},
+     {"trace_replay_lineage", trace}});
+  SkidpadShell shell(options);
+  auto * clock = shell.get_clock()->get_clock_handle();
+  EXPECT_EQ(rcl_enable_ros_time_override(clock), RCL_RET_OK);
+  EXPECT_EQ(rcl_set_ros_time_override(clock, 1'000'000'000), RCL_RET_OK);
+  auto odom = std::make_shared<nav_msgs::msg::Odometry>();
+  odom->header.frame_id = "map";
+  odom->pose.pose.position.x = 5.0;
+  // Staged 15 m behind the line, with the nose about 2 m ahead of base_link. The fit allows 1.5 m.
+  odom->pose.pose.position.y = -17.0;
+  odom->pose.pose.orientation.z = std::sqrt(0.5);
+  odom->pose.pose.orientation.w = std::sqrt(0.5);
+  shell.on_odometry(odom);
+  std::vector<std::string> logs;
+  // The first two maps acquire the layout. The refit rejects the 1 m step and takes the 0.1 m one.
+  for (const auto & map : {ring_map(10), ring_map(20), ring_map(30, 1.0), ring_map(40, 0.1)}) {
+    shell.on_cones(map);
+    ::testing::internal::CaptureStderr();
+    ticks.push_back(shell.tick());
+    logs.push_back(::testing::internal::GetCapturedStderr());
+  }
+  return logs;
+}
+
+TEST_F(SkidpadShellTest, TracesTheMapBehindTheLayoutAndChangesNoOutput)
+{
+  std::vector<Tick> ticks;
+  const auto logs = replay_maps(true, ticks);
+  ASSERT_EQ(logs.size(), 4U);
+  // No path yet, so there is nothing to trace.
+  EXPECT_TRUE(ticks[0].path.empty());
+  EXPECT_EQ(logs[0].find("LHR_HEADROOM"), std::string::npos) << logs[0];
+  const std::array<const char *, 4> maps{nullptr, "20", "20", "40"};
+  for (std::size_t i = 1; i < logs.size(); ++i) {
+    EXPECT_FALSE(ticks[i].path.empty());
+    EXPECT_NE(
+      logs[i].find(std::string("LHR_HEADROOM_PATH map_ns=") + maps[i] + " path_ns=1000000000"),
+      std::string::npos)
+      << logs[i];
+  }
+
+  std::vector<Tick> untraced;
+  for (const auto & log : replay_maps(false, untraced)) {
+    EXPECT_EQ(log.find("LHR_HEADROOM"), std::string::npos) << log;
+  }
+  ASSERT_EQ(untraced.size(), ticks.size());
+  for (std::size_t i = 0; i < ticks.size(); ++i) {
+    EXPECT_EQ(untraced[i].status_json, ticks[i].status_json);
+    ASSERT_EQ(untraced[i].path.size(), ticks[i].path.size());
+    for (std::size_t j = 0; j < ticks[i].path.size(); ++j) {
+      EXPECT_EQ(untraced[i].path[j].x, ticks[i].path[j].x);
+      EXPECT_EQ(untraced[i].path[j].y, ticks[i].path[j].y);
+    }
+  }
 }
 
 TEST(SkidpadShellEncoding, SamplesBothLayoutCirclesInMapCoordinates)

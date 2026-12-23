@@ -77,10 +77,9 @@ std::int64_t cone_observations(
       continue;
     }
     if (trace_replay_lineage) {
+      // A cone that the core drops for a NaN still says which map this is.
       const auto & stamp = marker.header.stamp;
-      const auto stamp_ns = stamp.sec >= 0 && stamp.nanosec < 1'000'000'000 &&
-                                std::isfinite(marker.pose.position.x) &&
-                                std::isfinite(marker.pose.position.y)
+      const auto stamp_ns = stamp.sec >= 0 && stamp.nanosec < 1'000'000'000
                               ? static_cast<std::int64_t>(stamp.sec) * 1'000'000'000 + stamp.nanosec
                               : 0;
       if (observations.empty()) {

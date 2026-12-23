@@ -561,7 +561,9 @@ the prior gate, the route order, faults and their escalation.
 
 ## Trace replay paths
 
-Pass `trace_replay_lineage:=true` to the Gazebo launch or headroom harness.
-The C++ node logs the cone-map stamp and the published path stamp. Empty
-paths and maps without a common valid cone stamp have no source stamp.
-The launch leaves tracing off by default.
+Pass `trace_replay_lineage:=true` to the headroom harness or Gazebo launch.
+The default is `false`. The C++ node then logs the stamp of the cone map and
+of the path for each path that it publishes. The map stamp is zero for an
+empty path, and for a map whose cones do not all have the same stamp. A cone
+that the core drops for a NaN or an infinity still counts for the stamp. See the
+[headroom instructions](../../../testing/2026-12-05-orin-headroom/README.md#trace-c-replay-lineage).

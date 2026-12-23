@@ -225,6 +225,32 @@ TEST_F(TrackBuilderShellTest, TracesTheMapUsedByEachPublishedPath)
   EXPECT_NE(empty_log.find("LHR_HEADROOM_PATH map_ns=0 path_ns="), std::string::npos);
 }
 
+TEST_F(TrackBuilderShellTest, TracesTheMapWhenTheCoreDropsOneOfItsCones)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"pairing_strategy", "classified"}, {"trace_replay_lineage", true}});
+  TrackBuilderShell shell(options);
+  auto cones = std::make_shared<MarkerArray>();
+  cones->markers.push_back(cone("left_cones", 9, std::numeric_limits<double>::quiet_NaN(), 1.75));
+  for (int i = 0; i < 3; ++i) {
+    cones->markers.push_back(cone("left_cones", i, 2.0 * i, 1.75));
+    cones->markers.push_back(cone("right_cones", i, 2.0 * i, -1.75));
+  }
+  for (auto & marker : cones->markers) {
+    marker.header.stamp.nanosec = 7;
+  }
+  auto odom = std::make_shared<Odometry>();
+  odom->pose.pose.position.x = 2.0;
+  odom->pose.pose.orientation.w = 1.0;
+  shell.on_odom(odom);
+  shell.on_cones(cones);
+  testing::internal::CaptureStderr();
+  shell.publish_centerline();
+  const auto log = testing::internal::GetCapturedStderr();
+  // The finite cones still make a path, so its command has a source scan.
+  EXPECT_NE(log.find("LHR_HEADROOM_PATH map_ns=7 path_ns="), std::string::npos) << log;
+}
+
 TEST_F(TrackBuilderShellTest, UnknownChainingStopsTheTimerAsInPython)
 {
   rclcpp::NodeOptions options;
