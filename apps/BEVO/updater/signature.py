@@ -10,7 +10,10 @@ import hashlib
 # The public keys that can approve a release. Each one is 32 bytes in hex.
 # An empty tuple refuses every install. There is no option to skip the check.
 # The README says how to make a key and how to change it.
-TRUSTED_KEYS = ()
+TRUSTED_KEYS = (
+    # The CI release key, made 2026-12-23. Its private half is the `release` secret BEVO_RELEASE_SIGNING_KEY.
+    "a2cef0ef3803d939459e79fb6e8a511e7a0e9aa2c16f1e7991ff0649a01da4a0",
+)
 
 ANNOTATION = "org.longhornracingelectric.bevo.signature"
 
