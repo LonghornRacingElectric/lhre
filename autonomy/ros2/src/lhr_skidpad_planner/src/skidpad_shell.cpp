@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <geometry_msgs/msg/point.hpp>
@@ -87,7 +88,8 @@ visualization_msgs::msg::MarkerArray layout_markers(
 }
 
 SkidpadShell::SkidpadShell(const rclcpp::NodeOptions & options)
-: rclcpp::Node("skidpad_planner", options)
+: rclcpp::Node("skidpad_planner", options),
+  trace_replay_lineage_(declare_parameter("trace_replay_lineage", false))
 {
   const PlannerConfig defaults;
   PlannerConfig config;
@@ -166,6 +168,10 @@ void SkidpadShell::on_cones(const visualization_msgs::msg::MarkerArray::ConstSha
   const bool had_fault = !core_->fault().empty();
   const auto cones = decode_cones(*message, false);
   if (const auto layout = core_->cones(cones.points)) {
+    if (trace_replay_lineage_ && !message->markers.empty()) {
+      const auto & stamp = message->markers.front().header.stamp;
+      layout_map_stamp_ns_ = static_cast<int64_t>(stamp.sec) * 1'000'000'000 + stamp.nanosec;
+    }
     publish_layout(*layout);
   }
   if (!had_fault && !core_->fault().empty()) {
@@ -203,6 +209,11 @@ Tick SkidpadShell::tick()
     pose.pose.orientation.w = 1.0;
   }
   path_pub_->publish(path);
+  if (trace_replay_lineage_ && !path.poses.empty()) {
+    RCLCPP_INFO(
+      get_logger(), "LHR_HEADROOM_PATH map_ns=%" PRId64 " path_ns=%" PRId64, layout_map_stamp_ns_,
+      now.nanoseconds());
+  }
   std_msgs::msg::String status;
   status.data = result.status_json;
   status_pub_->publish(status);
