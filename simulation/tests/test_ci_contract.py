@@ -24,6 +24,8 @@ STANDARD_EVALS = {
     "standard-eval-all",
 }
 CAR_INPUTS = ["vehicle/vehicle.yml", "simulation/bobsim", "simulation/tools/car.py", ".github/workflows/ci.yml"]
+FMU_INPUTS = ["vehicle/vehicle.yml", "simulation/bobsim", "simulation/tools/build_fmu.py", "simulation/tools/compare_fmu.py",
+              "simulation/tools/invalidation.py", ".github/workflows/ci.yml"]
 NOT_CAR_INPUTS = ["simulation/docs/bobsim.md", "simulation/studies/front-ackermann/README.md", "simulation/bobsim.md"]
 
 
@@ -320,6 +322,24 @@ def test_four_post_job_runs_only_when_the_car_inputs_change(jobs):
         assert classify([path], "pull_request")["car"], f"The four-post job does not run when {path} changes."
     for path in NOT_CAR_INPUTS:
         assert not classify([path], "pull_request")["car"], f"The four-post job runs when only {path} changes."
+
+
+def test_lite_fmu_job_builds_both_fmus_then_compares_them(jobs):
+    job = jobs["lite-fmu"]
+    assert [target for target, _ in _make_calls(job)] == ["fmu-source", "fmu", "fmu-lite", "fmu-compare"]
+    assert "tools/build_fmu.py" in _dry_run("fmu-lite")
+    assert "tools/compare_fmu.py" in _dry_run("fmu-compare")
+    assert job["needs"] == "changes"
+    assert "needs.changes.outputs.fmu != 'false'" in job["if"]
+    classify = _changes_classifier().classify
+    for path in FMU_INPUTS:
+        assert classify([path], "pull_request")["fmu"], f"The lite-fmu job does not run when {path} changes."
+
+
+def test_lite_fmu_job_uploads_only_the_comparison(jobs):
+    # An FMU holds the restricted tire coefficients.
+    uploads = [step for step in jobs["lite-fmu"]["steps"] if "upload-artifact" in step.get("uses", "")]
+    assert [step["with"]["path"] for step in uploads] == ["simulation/out/fmu-compare.json"]
 
 
 @pytest.mark.parametrize("name", CAR_JOBS)

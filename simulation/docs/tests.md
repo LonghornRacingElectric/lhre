@@ -20,6 +20,15 @@ took about 7 s on the host. We did not time them in the container.
   package-order entries. Native FMU checks run separately in the autonomy
   container; see the [FMU guide](fmu.md).
 
+- `test_compare_fmu.py`: the comparison behind `make fmu-compare`, on small
+  synthetic runs. Each output has a limit and fails alone above it. These
+  cases also fail: an output that is not a number, a missing arm angle, a car
+  that hardly moves, two FMUs that are not the two models of one car, and an
+  old artifact. The fitted travel range is the range in BobLib.
+- `test_vehicle_inputs.py`: a change to any number in `vehicle/vehicle.yml`
+  changes the generated BobLib records. A short list in the test names the
+  numbers that reach no record. The test does not show that a model reads the
+  record. See [the numbers that the FMUs do not use](fmu.md#numbers-that-the-fmus-do-not-use).
 - `test_bobsim_layout.py`: lhre code and docs use the BobSim names at the
   pin. Every import resolves. Our car stages into a copy of the pinned
   BobLib and leaves the pin clean.
@@ -118,7 +127,7 @@ works in a worktree too.
 The repo's `.github/workflows/ci.yml` runs the simulation checks on pull
 requests, in the merge queue, on pushes to `main`, every Monday and by
 hand. Its `Changes` job
-decides which jobs run. Both jobs are part of the required `All checks passed`
+decides which jobs run. All three jobs are part of the required `All checks passed`
 check. The full run of every standard evaluation is in
 `.github/workflows/simulation.yml`.
 
@@ -168,6 +177,18 @@ At BobSim `999dc84` the acceptance accepts our car. FourPost runs our
 spring tables and anti-roll bar rates. See
 [bobsim.md](bobsim.md#run-a-bobsim-target-on-our-car).
 
+### lite-fmu
+
+The `Lite FMU` job builds the image from the same cache. It runs
+`make fmu-source`, `make fmu`, `make fmu-lite` and `make fmu-compare`. The
+comparison drives both FMUs with the same commands and fails above the limits
+in `tools/compare_fmu.py`. See [fmu.md](fmu.md#lite-fmu).
+
+It runs when a change touches `vehicle/`, the BobSim pin, `build_fmu.py`,
+`compare_fmu.py`, `invalidation.py`, `simulation/Makefile`,
+`simulation/docker-compose.yml`, `tools/ci/init_bobsim.sh`, `ci.yml` or
+`tools/ci/changes.py`. The weekly run and a manual run of `ci.yml` also run it.
+
 ### full-regeneration
 
 This job is in `simulation.yml`. It runs every standard evaluation on our car:
@@ -181,4 +202,5 @@ no optimization, envelope, lap or study target.
 `four_post_acceptance.json`, the executed `vehicle.yml`, the logs, the
 metrics, and the manifest, overrides and `run.log` of each Modelica run.
 `four-post` also uploads the FourPost result CSVs. No job uploads a
-`.tir` file.
+`.tir` file. `lite-fmu` uploads only `out/fmu-compare.json`, because an FMU
+holds the tire coefficients.

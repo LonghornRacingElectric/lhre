@@ -94,7 +94,7 @@ def interface_references(description):
             if (variable is None or variable.type != 'Real' or variable.causality != causality
                     or variable.unit != unit):
                 raise ValueError(f'FMU interface mismatch for {name}. '
-                                 'Run make -C simulation fmu to rebuild the FMU.')
+                                 'Rebuild it with make -C simulation fmu or fmu-lite.')
             references[name] = variable.valueReference
     return references
 
@@ -115,7 +115,7 @@ def visual_references(description):
             continue
         if variable.type != 'Real' or variable.causality != 'output' or variable.unit != unit:
             raise ValueError(f'FMU interface mismatch for {name}. '
-                             'Run make -C simulation fmu to rebuild the FMU.')
+                             'Rebuild it with make -C simulation fmu or fmu-lite.')
         references[name] = variable.valueReference
     return references
 

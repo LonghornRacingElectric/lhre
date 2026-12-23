@@ -16,7 +16,7 @@ except ImportError:  # python3 -m unittest from the repo root, without Bazel
     Runfiles = None
 
 VIEWER = "apps/telemetry/analysis/database/viewer_tool/"
-ALL_AREAS = {"bazel", "sim", "runner", "car", "autonomy", "bevo", "docs", "telemetry", "viewer"}
+ALL_AREAS = {"bazel", "sim", "runner", "car", "fmu", "autonomy", "bevo", "docs", "telemetry", "viewer"}
 # Triggers whose Changes run passes --everything, so they skip no job.
 EVERYTHING_EVENTS = {"schedule", "workflow_dispatch"}
 
@@ -101,6 +101,11 @@ class AreasTest(unittest.TestCase):
     def test_simulation_only_skips_bazel(self):
         self.assertEqual(on(["simulation/tools/car.py"]), {"sim", "car"})
 
+    def test_fmu_tools_run_the_fmu_comparison(self):
+        for tool in ("build_fmu.py", "compare_fmu.py", "invalidation.py"):
+            with self.subTest(tool=tool):
+                self.assertEqual(on([f"simulation/tools/{tool}"]), {"sim", "car", "fmu"})
+
     def test_autonomy_only_skips_bazel(self):
         self.assertEqual(on(["autonomy/ros2/src/x.py"]), {"autonomy"})
 
@@ -112,22 +117,22 @@ class AreasTest(unittest.TestCase):
         self.assertEqual(on([".github/workflows/autonomy-image.yml"]), {"bazel"})
 
     def test_bobsim_fetch_script_runs_every_job_that_fetches_bobsim(self):
-        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["tools/ci/init_bobsim.sh"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_vehicle_runs_sim_car_and_autonomy(self):
-        self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/vehicle.yml"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_autonomy_vehicle_file_runs_sim_but_not_four_post(self):
         # The BeamNG generator reads its steering. FourPost does not read it.
         # A file with a longer name runs FourPost too.
         self.assertEqual(on(["vehicle/autonomy.yml"]), {"bazel", "sim", "autonomy"})
-        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/autonomy.yml.bak"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_vehicle_loader_runs_sim_but_not_four_post(self):
         # The BeamNG generator loads the Python loader. A loader/ elsewhere runs FourPost too.
         self.assertEqual(on(["vehicle/loader/python/vehicle_loader/__init__.py"]), {"bazel", "sim", "autonomy"})
         self.assertEqual(on(["vehicle/loader/cpp/src/vehicle.cpp"]), {"bazel", "sim", "autonomy"})
-        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "autonomy"})
+        self.assertEqual(on(["vehicle/loader.yml"]), {"bazel", "sim", "car", "fmu", "autonomy"})
 
     def test_markdown_anywhere_runs_docs(self):
         self.assertEqual(on(["simulation/docs/tests.md"]), {"sim", "docs"})

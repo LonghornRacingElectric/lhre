@@ -59,6 +59,7 @@ jobs:
       bazel: ${{ steps.check.outputs.bazel }}
       sim: ${{ steps.check.outputs.sim }}
       car: ${{ steps.check.outputs.car }}
+      fmu: ${{ steps.check.outputs.fmu }}
       autonomy: ${{ steps.check.outputs.autonomy }}
       bevo: ${{ steps.check.outputs.bevo }}
       docs: ${{ steps.check.outputs.docs }}
@@ -586,6 +587,61 @@ jobs:
             simulation/out/car/*/runs/*/*/run.log
             simulation/out/car/*/runs/*/*/*_res.csv
             !simulation/out/car/**/*.tir
+
+  lite-fmu:
+    name: Lite FMU
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.fmu != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: simulation
+    steps:
+      - uses: actions/checkout@v7
+
+      # tools/ci/init_bobsim.sh fetches BobSim and BobLib, with
+      # BOBDYN_READ_TOKEN when the secret exists (see tools/ci/README.md).
+      - name: Fetch BobSim
+        working-directory: .
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: tools/ci/init_bobsim.sh
+
+      # The image and layer cache of Simulation fast checks, as in FourPost.
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: simulation/bobsim
+          file: simulation/bobsim/Dockerfile
+          tags: lhre-simulation:local
+          load: true
+          cache-from: type=gha,scope=lhre-simulation
+
+      - name: Fetch the FMU exporter
+        env:
+          BOBDYN_READ_TOKEN: ${{ secrets.BOBDYN_READ_TOKEN }}
+        run: ../tools/ci/init_bobsim.sh make fmu-source
+
+      - name: Build the Orion FMU
+        run: make fmu
+
+      - name: Build the Lite FMU
+        run: make fmu-lite
+
+      - name: Compare the two FMUs
+        run: make fmu-compare ARGS="--report out/fmu-compare.json"
+
+      # Do not upload the FMUs: they hold the tire coefficients.
+      - name: Upload the comparison
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fmu-compare-${{ github.run_id }}
+          if-no-files-found: warn
+          path: simulation/out/fmu-compare.json
 
   # Runs on hil's self-hosted runner unless Changes says otherwise (see its
   # autonomy_hil output); tools/ci/hil/README.md is the runbook.
@@ -1229,7 +1285,7 @@ jobs:
   # run never publishes or moves the deployment channel.
   publish:
     name: Publish telemetry releases to GHCR
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, lite-fmu, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
       github.event_name == 'workflow_dispatch' && inputs.publish
@@ -1307,7 +1363,7 @@ jobs:
   # to make the queue also wait for Ultron's verdict.
   all-checks:
     name: All checks passed
-    needs: [changes, format, lint, bazel, sim-fast, four-post, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
+    needs: [changes, format, lint, bazel, sim-fast, four-post, lite-fmu, autonomy, autonomy-sanitizers, autonomy-bobsim, autonomy-clang-tidy, bevo, bevo-frontend, docs, telemetry, telemetry-stack, telemetry-stack-routing, telemetry-viewer, job-runner, publish]
     if: always()
     runs-on: ubuntu-latest
     steps:

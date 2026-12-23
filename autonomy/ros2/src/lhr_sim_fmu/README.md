@@ -30,6 +30,21 @@ The standard Docker mount resolves the artifact at
 [DynPy plant](../lhr_sim_bobsim/README.md). An empty `fmu_path` resolves from
 `BOBSIM_ROOT` to the adjacent `out/fmu/OrionFMI.fmu`.
 
+The [Lite FMU](../../../../simulation/docs/fmu.md#lite-fmu) is the same car
+with a faster suspension solution. Build it with `make -C simulation fmu-lite`
+and select it with
+`fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu`. The Orion FMU stays
+the default. To run the gate on the Lite FMU, put the same argument in `EXTRA`:
+
+```bash
+EXTRA="fmu_path:=/opt/lhr/simulation/out/fmu-lite/OrionFMI.fmu" ../testing/tools/gate/run_gate.sh
+```
+
+`run_faults.sh` marks every run with `EXTRA` as diagnostic, so it cannot pass
+acceptance. For an accepted fault matrix, add the argument as a line of
+[`stack.args`](https://github.com/LonghornRacingElectric/lhre/blob/main/autonomy/testing/tools/gate/stack.args)
+instead. No gate campaign has run on the Lite FMU yet.
+
 | Node parameter | Default | Meaning |
 | --- | --- | --- |
 | `external_clock` | false | Subscribe to Gazebo time instead of using the MVS timer |
