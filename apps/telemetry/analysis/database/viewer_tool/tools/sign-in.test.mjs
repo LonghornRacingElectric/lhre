@@ -28,7 +28,8 @@ async function startViewer(settings) {
 }
 
 test('a viewer behind the sign-in proxy', async t => {
-  const url = await startViewer({ SIGN_IN_PROXY_SECRET: 'proxy-secret' });
+  // Port 1 refuses at once, so no Postgres from a .env file can answer.
+  const url = await startViewer({ SIGN_IN_PROXY_SECRET: 'proxy-secret', TELEMETRY_DATABASE_URL: 'postgresql://viewer@127.0.0.1:1/telemetry' });
 
   await t.test('refuses a request from outside the proxy', async () => {
     for (const path of ['/', '/trackside-live', '/telem_logo.png', '/api/me', '/api/dash/messages']) {
@@ -37,7 +38,10 @@ test('a viewer behind the sign-in proxy', async t => {
   });
 
   await t.test('serves a signed-in person, logo included', async () => {
-    assert.deepEqual(await (await fetch(`${url}/api/me`, { headers: signedIn })).json(), { name: 'driver', isAdmin: false });
+    // With no Postgres, the viewer cannot read the access rules, so it grants nothing.
+    assert.deepEqual(await (await fetch(`${url}/api/me`, { headers: signedIn })).json(),
+      { name: 'driver', teams: [], permissions: [], accessError: 'The viewer cannot read its access rules.' });
+    assert.equal((await fetch(`${url}/api/dash/raceplan`, { method: 'PUT', headers: signedIn, body: '{}' })).status, 503);
     const html = await (await fetch(`${url}/trackside-live`, { headers: signedIn })).text();
     assert.doesNotMatch(html, /_next\/image/);
     assert.equal((await fetch(`${url}/telem_logo.png`, { headers: signedIn })).status, 200);

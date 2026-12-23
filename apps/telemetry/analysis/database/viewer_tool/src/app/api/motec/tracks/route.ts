@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { services } from "@/lib/motec/service";
 import type { TrackDefinition } from "@/lib/motec/types";
+import { withPermission } from "@/lib/withPermission";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const { tracks } = services("orion");
     const body = (await req.json()) as TrackDefinition;
@@ -22,4 +23,4 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     return NextResponse.json({ error: String(err instanceof Error ? err.message : err) }, { status: 400 });
   }
-}
+});

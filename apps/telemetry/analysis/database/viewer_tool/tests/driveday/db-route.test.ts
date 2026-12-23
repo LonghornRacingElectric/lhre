@@ -11,7 +11,7 @@ import { synthSession } from "./fixtures/synth";
 /* The database route, with the sign-in and the Postgres pool replaced: what it lets through, what it asks the
    database, and that what it sends back opens in the viewer like an exported JSON file. */
 
-const auth = vi.hoisted(() => ({ user: { name: "driver", isAdmin: false } as object | null }));
+const auth = vi.hoisted(() => ({ user: { name: "driver", teams: [] } as object | null }));
 const db = vi.hoisted(() => ({ query: vi.fn() }));
 const archive = vi.hoisted(() => ({ query: vi.fn() }));
 const gateway = vi.hoisted(() => ({ readBuckets: vi.fn() }));
@@ -45,7 +45,7 @@ function database({ day = DAY as typeof DAY | null, marks = MARKS, rows = ROWS }
 const get = (q = "", headers: Record<string, string> = {}) => GET(new NextRequest("http://lapdog.test/api/driveday/db" + q, { headers }));
 
 beforeEach(() => {
-  auth.user = { name: "driver", isAdmin: false };
+  auth.user = { name: "driver", teams: [] };
   db.query.mockReset();
   archive.query.mockReset();
   gateway.readBuckets.mockReset();

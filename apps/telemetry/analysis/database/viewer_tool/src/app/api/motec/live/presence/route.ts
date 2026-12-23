@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
-import { accessUser } from "@/lib/access";
+import { refusal } from "@/lib/withPermission";
 
 type Client = { id: string; firstSeen: number; lastSeen: number; name: string };
 type PresenceState = { clients: Map<string, Client>; requests: Map<string, number>; designated: string | null; locked: boolean };
@@ -108,10 +108,9 @@ export async function POST(req: NextRequest) {
   const leader = leaderId();
   const leaderAway = state.locked && away(leader ? clients.get(leader) : undefined, now);
   if (body.action === "force") {
-    // Admin override: seize leadership instantly, even over an active leader.
-    // Verified server-side from the sign-in proxy's headers — a non-admin POST
-    // (even hand-crafted) is ignored.
-    if (accessUser(req.headers)?.isAdmin) {
+    // Seize leadership at once, even from an active leader. Only a person with
+    // trackside.lead can do this. The server ignores the action from anyone else.
+    if (!(await refusal(req, "trackside.lead"))) {
       state.designated = clientId;
       requests.delete(clientId);
     }

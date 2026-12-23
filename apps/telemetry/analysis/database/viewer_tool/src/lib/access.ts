@@ -1,10 +1,29 @@
 // The sign-in proxy stands in front of the viewer, signs people in with GitHub
-// and says who is an admin (ADR-045). The viewer only checks that a request came
-// through that proxy. It has no passwords, users or sessions of its own.
+// and says who is on the telemetry team (ADR-045). The viewer only checks that a
+// request came through that proxy. It has no passwords or sessions of its own.
+// What each person may do is in permissions.ts.
 
-export interface AccessUser {
-  name: string;
-  isAdmin: boolean;
+import { TELEMETRY, type Member } from "./permissions";
+
+export type AccessUser = Member;
+
+const ORG = "longhornracingelectric";
+
+/**
+ * The person's teams. oauth2-proxy reads them from GitHub at sign-in and nginx passes them as
+ * `org:team` in X-Telemetry-Teams. nginx checks the telemetry team again on each request, so that
+ * team comes only from the role. A team list can be up to 24 h old, but a removal from the
+ * telemetry team applies within 1 min.
+ */
+function teamsOf(headers: Headers): string[] {
+  const teams = (headers.get("x-telemetry-teams") ?? "")
+    .split(",")
+    .map((group) => group.trim().toLowerCase())
+    .filter((group) => group.startsWith(`${ORG}:`))
+    .map((group) => group.slice(ORG.length + 1))
+    .filter((team) => team && team !== TELEMETRY);
+  if (headers.get("x-telemetry-role") === "Admin") teams.push(TELEMETRY);
+  return [...new Set(teams)];
 }
 
 /** Compare in constant time. The middleware runs on the Edge runtime, which has no `node:crypto`. */
@@ -19,7 +38,7 @@ export function accessUser(headers: Headers): AccessUser | null {
   const secret = process.env.SIGN_IN_PROXY_SECRET;
   if (!secret) {
     // `next build` fixes NODE_ENV, so a deployed viewer with no secret refuses everyone.
-    return process.env.NODE_ENV === "development" ? { name: "local", isAdmin: true } : null;
+    return process.env.NODE_ENV === "development" ? { name: "local", teams: [TELEMETRY] } : null;
   }
   // The proxy sends `Basic <GitHub login>:<secret>`. It replaces these headers if the browser sent its own.
   const encoded = headers.get("authorization")?.match(/^Basic (\S+)$/)?.[1];
@@ -32,5 +51,5 @@ export function accessUser(headers: Headers): AccessUser | null {
   }
   const colon = decoded.indexOf(":");
   if (colon < 1 || !sameText(decoded.slice(colon + 1), secret)) return null;
-  return { name: decoded.slice(0, colon), isAdmin: headers.get("x-telemetry-role") === "Admin" };
+  return { name: decoded.slice(0, colon), teams: teamsOf(headers) };
 }

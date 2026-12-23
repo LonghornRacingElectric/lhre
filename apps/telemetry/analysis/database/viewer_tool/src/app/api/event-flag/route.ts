@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma/telemetry';
+import { withPermission } from '@/lib/withPermission';
 
 // The active drive day's flags, so Trackside live can show flags it didn't log
 // itself (another device, lost local state).
@@ -22,7 +23,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const activeDay = await prisma.drive_day.findFirst({
       where: { status: 2 },
@@ -53,4 +54,4 @@ export async function POST(req: NextRequest) {
     console.error('Error flagging event:', error);
     return NextResponse.json({ error: 'Failed to flag event' }, { status: 500 });
   }
-}
+});

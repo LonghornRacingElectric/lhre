@@ -34,11 +34,18 @@ car's broker port, 1883. It has
 | Make a person an admin | Add them to the `telemetry` team. |
 | Take away admin rights | Remove them from the `telemetry` team. |
 | Remove a person | Remove them from the organization. |
+| Change what a person or a team can change in the viewer | Nothing. Use `/admin/access` in the viewer. |
 
 | Level | Viewer | The car's dash (`/mqtt`) | Grafana |
 | ----- | ------ | ------------------------ | ------- |
-| Member of the organization | Everything but the next row | Can watch | Role `Viewer` |
-| Member of the `telemetry` team | Can take control of a live session | Can watch and send | Role `Admin` |
+| Member of the organization | Reads everything. Writes follow the access matrix. | Can watch | Role `Viewer` |
+| Member of the `telemetry` team | Reads everything. Writes follow the access matrix. | Can watch and send | Role `Admin` |
+
+The viewer's [access matrix](../../analysis/database/viewer_tool/README.md#access-matrix)
+decides who can change what in the viewer. By default, only the `telemetry`
+team can change what reaches the car, and every member can change drive-day
+data. The matrix covers the viewer only. The `/mqtt` port and the Grafana role
+above always follow the `telemetry` team.
 
 "Send" is every command in the
 [dash contract](../../../BEVO/dashd/MQTT_CONTRACT.md): messages, laps, layouts,
@@ -127,16 +134,40 @@ broker, Kafka, the database and Grafana.
    | `OAUTH2_PROXY_COOKIE_SECRET` | The output of `openssl rand -hex 16` |
    | `SIGN_IN_PROXY_SECRET` | The output of `openssl rand -hex 32` |
 
-3. Let the read-only database role read `orion`. The Grafana data source uses
-   this role now:
+3. Change the live database. A fresh install gets these changes from the
+   schema files, so do this step on an existing server or local stack only.
+   - Let the read-only database role read `orion`. The Grafana data source
+     uses this role now:
 
-   ```bash
-   docker exec -i db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d orion' <<'SQL'
-   GRANT USAGE ON SCHEMA public TO analysis;
-   GRANT SELECT ON ALL TABLES IN SCHEMA public TO analysis;
-   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO analysis;
-   SQL
-   ```
+     ```bash
+     docker exec -i db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d orion' <<'SQL'
+     GRANT USAGE ON SCHEMA public TO analysis;
+     GRANT SELECT ON ALL TABLES IN SCHEMA public TO analysis;
+     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO analysis;
+     SQL
+     ```
+
+   - Make the table of the viewer's
+     [access matrix](../../analysis/database/viewer_tool/README.md#access-matrix).
+     An empty table gives the defaults. Without the table, the viewer
+     refuses every write that needs a permission, with status 503.
+
+     ```bash
+     docker exec -i db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d telemetry' <<'SQL'
+     CREATE TABLE IF NOT EXISTS public.access_rule (
+         subject    text        NOT NULL,
+         permission text        NOT NULL,
+         effect     text        NOT NULL CHECK (effect IN ('allow', 'deny', 'inherit')),
+         changed_by text        NOT NULL,
+         changed_at timestamptz NOT NULL DEFAULT now(),
+         PRIMARY KEY (subject, permission)
+     );
+     SQL
+     ```
+
+     The viewer connects as `electric`, the `$POSTGRES_USER`, which owns the
+     new table. If `TELEMETRY_DATABASE_URL` names another role, also run
+     `GRANT SELECT, INSERT, UPDATE ON public.access_rule TO <that role>;`.
 
 4. In Grafana, open every data source that someone made by hand, for example the
    one for Angelique. These are not in this repo. If one uses the `electric`

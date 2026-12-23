@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { AccessUser } from './access';
+import type { Me } from './permissions';
 
-/** The signed-in person, or null until it loads. For display only: the server checks every action. */
-export function useUser(): AccessUser | null {
-  const [user, setUser] = useState<AccessUser | null>(null);
+export { can } from './permissions';
+
+/** The signed-in person and what they may do, or null until it loads. For display only: the server checks every action. */
+export function useUser(): Me | null {
+  const [user, setUser] = useState<Me | null>(null);
   useEffect(() => {
     fetch('/api/me').then((r) => (r.ok ? r.json() : null)).then(setUser).catch(() => {});
   }, []);

@@ -5,7 +5,11 @@ import { unstable_doesMiddlewareMatch as middlewareMatches } from "next/experime
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessUser } from "../../src/lib/access";
 import * as middlewareModule from "../../src/middleware";
-import { POST as presence } from "../../src/app/api/motec/live/presence/route";
+
+// The presence route reads the access rules when a client forces leadership. The table is empty here.
+const db = vi.hoisted(() => ({ rows: [] as object[], query: async () => ({ rows: db.rows }) }));
+vi.mock("@/lib/db-telemetry", () => ({ default: db }));
+const { POST: presence } = await import("../../src/app/api/motec/live/presence/route");
 
 /* Who the viewer lets in. stack/oauth2_proxy/oauth2_proxy_test.py shows that the real proxy sends these headers. */
 
@@ -23,15 +27,22 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("accessUser", () => {
   it("names the person from the proxy's header", () => {
-    expect(accessUser(member)).toEqual({ name: "driver", isAdmin: false });
-    expect(accessUser(new Headers(basic(`driver:${SECRET}`)))).toEqual({ name: "driver", isAdmin: false });
+    expect(accessUser(member)).toEqual({ name: "driver", teams: [] });
+    expect(accessUser(new Headers(basic(`driver:${SECRET}`)))).toEqual({ name: "driver", teams: [] });
   });
 
-  it("makes an admin only of a person with the admin role", () => {
-    expect(accessUser(admin)).toEqual({ name: "lead", isAdmin: true });
+  it("puts a person on the telemetry team only with the admin role", () => {
+    expect(accessUser(admin)).toEqual({ name: "lead", teams: ["telemetry"] });
     for (const role of ["", "Viewer", "Editor", "Viewer, Admin", "Administrator"]) {
-      expect(accessUser(new Headers({ ...basic(`driver:${SECRET}`), "x-telemetry-role": role })), role).toMatchObject({ isAdmin: false });
+      expect(accessUser(new Headers({ ...basic(`driver:${SECRET}`), "x-telemetry-role": role })), role).toMatchObject({ teams: [] });
     }
+  });
+
+  it("reads the org's teams from the proxy's groups, but not the telemetry team", () => {
+    const teams = "LonghornRacingElectric, LonghornRacingElectric:Pit-Crew,OtherOrg:aero,LonghornRacingElectric:telemetry,longhornracingelectric:aero";
+    const withTeams = (headers: Headers) => new Headers([...headers, ["x-telemetry-teams", teams]]);
+    expect(accessUser(withTeams(member))).toEqual({ name: "driver", teams: ["pit-crew", "aero"] });
+    expect(accessUser(withTeams(admin))).toEqual({ name: "lead", teams: ["pit-crew", "aero", "telemetry"] });
   });
 
   it.each([
@@ -59,7 +70,7 @@ describe("accessUser", () => {
     vi.stubEnv("NODE_ENV", "development");
     expect(accessUser(new Headers())).toBeNull();
     vi.stubEnv("SIGN_IN_PROXY_SECRET", "");
-    expect(accessUser(new Headers())).toEqual({ name: "local", isAdmin: true });
+    expect(accessUser(new Headers())).toEqual({ name: "local", teams: ["telemetry"] });
   });
 });
 
@@ -94,7 +105,7 @@ describe("middleware", () => {
   });
 });
 
-it("lets only an admin force leadership of a live session", async () => {
+it("lets only a person with trackside.lead force leadership of a live session", async () => {
   const post = async (clientId: string, action: string | undefined, headers: Headers) =>
     (await presence(new NextRequest("https://viewer.test/api/motec/live/presence", {
       method: "POST", headers, body: JSON.stringify({ clientId, action }),

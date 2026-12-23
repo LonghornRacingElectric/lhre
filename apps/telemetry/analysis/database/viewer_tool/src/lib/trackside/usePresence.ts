@@ -31,7 +31,7 @@ export interface Presence {
   requestLeader: () => void;
   grantLeader: (target: string) => void;
   denyLeader: (target: string) => void;
-  /** Admin only: instantly seize leadership (server verifies isAdmin). */
+  /** Seize leadership at once. The server ignores it without trackside.lead. */
   forceLeader: () => void;
   /** Session starter reclaim: instantly seize leadership on rejoin. Gated
    *  client-side by sessionInfo.starterId === clientId. */

@@ -286,3 +286,15 @@ CREATE TABLE public.gps_precise (
     gps_speed_kn    double precision
 );
 CREATE INDEX IF NOT EXISTS idx_gps_precise_time ON public.gps_precise ("time");
+
+-- The viewer's access matrix (viewer_tool/README.md, "Access matrix"). One row replaces the
+-- default for one cell. An empty table gives the defaults in viewer_tool/src/lib/permissions.ts.
+-- Existing servers make it with step 3 of stack/oauth2_proxy/README.md.
+CREATE TABLE IF NOT EXISTS public.access_rule (
+    subject    text        NOT NULL,
+    permission text        NOT NULL,
+    effect     text        NOT NULL CHECK (effect IN ('allow', 'deny', 'inherit')),
+    changed_by text        NOT NULL,
+    changed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (subject, permission)
+);

@@ -12,7 +12,7 @@ import { useCarStatus, CAR_STATE_META, humanizeReason, type CarState, type CarSt
 import { EVENT_TYPES, upsertSession, patchSession, suggestSessionName, syncRegistryWithServer, type TracksideSessionInfo } from "@/lib/trackside/sessionRegistry";
 import { usePresence } from "@/lib/trackside/usePresence";
 import { parseSessionCacheEvent } from "@/lib/trackside/sessionCacheEvents";
-import { useUser } from "@/lib/useUser";
+import { can, useUser } from "@/lib/useUser";
 import { DashLayoutEditor } from "@/components/dashlayout/DashLayoutEditor";
 import { DashMessageEditor } from "@/components/dashlayout/DashMessageEditor";
 import type { LapCardLayout } from "@/lib/dash/dashLayout";
@@ -625,13 +625,18 @@ function App() {
   // Multi-client sync: one leader owns the session, others mirror it read-only.
   const presence = usePresence(true);
   const isMirror = presence.isMirror;
-  const isAdmin = !!useUser()?.isAdmin;
-  // The broker takes dash commands from the telemetry team only (ADR-045). It
-  // drops the others without an error, so do not send them or report them as sent.
-  const canSendToDash = isAdmin && dashSignals.status === "connected";
-  const dashSendBlocked = isAdmin
+  const me = useUser();
+  const canLead = can(me, "trackside.lead");
+  // car.send lets a person change the shared race plan, messages and layouts.
+  const canEditCar = can(me, "car.send");
+  // The broker takes dash commands from the telemetry team only (ADR-045), whatever
+  // the access matrix says. It drops the others without an error, so do not send
+  // them or report them as sent.
+  const mayDriveDash = canEditCar && !!me?.teams.includes("telemetry");
+  const canSendToDash = mayDriveDash && dashSignals.status === "connected";
+  const dashSendBlocked = mayDriveDash
     ? "Connect to the dash first (Dash tab → Connect to dash)."
-    : "Only the telemetry team can send to the car.";
+    : "Only a telemetry team member with car.send can send to the car.";
   const isMirrorRef = useRef(false);
   const lastMirrorPollRef = useRef(0);
   const liveSourceRef = useRef<EventSource | null>(null);
@@ -3280,6 +3285,7 @@ function App() {
                       value={targetLaps || ""}
                       placeholder="e.g. 22"
                       title="Total race laps — shared with every trackside client; drives the energy budget"
+                      disabled={!canEditCar}
                       onChange={(e) => {
                         const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
                         setTargetLaps(n);
@@ -3295,6 +3301,7 @@ function App() {
                       step={0.1}
                       value={targetEnergyKwh || ""}
                       placeholder={PACK_ENERGY_KWH.toFixed(2)}
+                      disabled={!canEditCar}
                       onChange={(e) => {
                         const v = Math.max(0, Number(e.target.value) || 0);
                         setTargetEnergyKwh(v);
@@ -3311,7 +3318,7 @@ function App() {
                       step={0.01}
                       value={soeCutoffCellV || ""}
                       placeholder={DEFAULT_SOE_CUTOFF_CELL_V.toFixed(2)}
-                      disabled={isMirror}
+                      disabled={isMirror || !canEditCar}
                       onChange={(e) => {
                         const v = normalizeSoeCutoffCellV(Number(e.target.value) || DEFAULT_SOE_CUTOFF_CELL_V);
                         setSoeCutoffCellV(v);
@@ -3650,8 +3657,8 @@ function App() {
             <button className="primary" style={{ whiteSpace: "nowrap" }} title="The locked leader is offline — take over (stays locked to you)" onClick={() => presence.takeLeader()}>
               <Power size={14} /> Take control
             </button>
-          ) : isAdmin ? (
-            <button className="primary" style={{ whiteSpace: "nowrap" }} title="Admin: seize control immediately" onClick={() => presence.forceLeader()}>
+          ) : canLead ? (
+            <button className="primary" style={{ whiteSpace: "nowrap" }} title="Take control now (trackside.lead)" onClick={() => presence.forceLeader()}>
               <Power size={14} /> Take control
             </button>
           ) : presence.role !== "full" ? (
@@ -4496,7 +4503,7 @@ function App() {
               <Metric label="Laps Sent" value={String(dashSignals.lapsSent)} />
             </div>
             <p style={{ margin: "4px 0 10px", opacity: 0.7, fontSize: "0.85rem" }}>
-              {isAdmin ? "Links to the car dash over the secure broker — one source, no setup." : `${dashSendBlocked} You can watch its state.`}
+              {mayDriveDash ? "Links to the car dash over the secure broker — one source, no setup." : `${dashSendBlocked} You can watch its state.`}
             </p>
             <div className="gateButtons">
               {dashSignals.status === "connected" || dashSignals.status === "connecting" ? (
@@ -4638,7 +4645,7 @@ function App() {
               <Metric label="Best Lap" value={bestLap ? formatLapTime(bestLap.durationMs) : "--"} tone="purple" />
             </div>
             <div className="gateButtons" style={{ marginTop: 10 }}>
-              <button className="tool" disabled={isMirror} onClick={() => setLapDesignerOpen(true)}>
+              <button className="tool" disabled={isMirror || !canEditCar} onClick={() => setLapDesignerOpen(true)}>
                 <SlidersHorizontal size={15} /> Design dash screens
               </button>
             </div>
@@ -4837,7 +4844,7 @@ function App() {
                     <button className="tool dangerTool" disabled={!linkReady} title={gateTitle} onClick={clearDriverMessage}>
                       <X size={15} /> Clear driver&apos;s screen
                     </button>
-                    <button className="tool" disabled={isMirror} onClick={() => setMsgEditorOpen(true)}>
+                    <button className="tool" disabled={isMirror || !canEditCar} onClick={() => setMsgEditorOpen(true)}>
                       <SlidersHorizontal size={15} /> Edit messages
                     </button>
                   </div>

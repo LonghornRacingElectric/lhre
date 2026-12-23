@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 import { NextRequest } from "next/server";
 import { accessUser } from "@/lib/access";
+import { withPermission } from "@/lib/withPermission";
 
 const LOGSYNC_URL = (process.env.LOGSYNC_URL ?? "http://localhost:8095").replace(/\/$/, "");
 
@@ -74,12 +75,12 @@ type Ctx = { params: Promise<{ path: string[] }> };
 export async function GET(req: NextRequest, ctx: Ctx) {
   return proxy(req, (await ctx.params).path);
 }
-export async function POST(req: NextRequest, ctx: Ctx) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest, ctx: Ctx) {
   return proxy(req, (await ctx.params).path);
-}
-export async function PUT(req: NextRequest, ctx: Ctx) {
+});
+export const PUT = withPermission("driveday.edit", async function PUT(req: NextRequest, ctx: Ctx) {
   return proxy(req, (await ctx.params).path);
-}
-export async function DELETE(req: NextRequest, ctx: Ctx) {
+});
+export const DELETE = withPermission("driveday.edit", async function DELETE(req: NextRequest, ctx: Ctx) {
   return proxy(req, (await ctx.params).path);
-}
+});

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withPermission } from '@/lib/withPermission';
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     console.log('Received turn data:', body);
@@ -9,4 +10,4 @@ export async function POST(req: NextRequest) {
     console.error('Error receiving turn data:', error);
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   }
-}
+});

@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from '@/components/ui/button';
-import { signOut, useUser } from '@/lib/useUser';
+import { can, signOut, useUser } from '@/lib/useUser';
 import { NAV_ITEMS } from '@/components/navItems';
 
 const linkClass = (active: boolean, small: boolean) =>
@@ -87,6 +87,7 @@ const Banner = () => {
       <div className="flex items-center">
         <span className="mr-3 hidden xl:inline text-gray-400">{date}</span>
         <span className="whitespace-nowrap font-mono tabular-nums text-gray-300">{time}</span>
+        {can(user, 'access.manage') ? <Link href="/admin/access" className={`ml-3 hidden md:inline ${linkClass(pathname.startsWith('/admin'), small)}`}>Access</Link> : null}
         <button type="button" onClick={signOut} className={`ml-3 hidden md:inline rounded-full border border-white/15 ${small ? 'px-3 py-0.5 text-xs' : 'px-4 py-1 text-sm'} text-gray-300 transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white`}>Logout</button>
       </div>
     </div>

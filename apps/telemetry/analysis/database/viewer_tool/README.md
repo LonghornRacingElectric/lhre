@@ -184,17 +184,87 @@ refuses every request without it, `/api` and static files included. Set the
 same value for both in the root `.env` of a deployed viewer.
 
 - **Deployed, secret empty:** the viewer refuses everyone.
-- **`npm run dev`, secret empty:** you are a local admin.
+- **`npm run dev`, secret empty:** you are `local`, a member of the
+  `telemetry` team.
 - **Address:** the viewer listens on `127.0.0.1` only. If you run `npm run dev`
-  with `--hostname 0.0.0.0`, everyone who can reach your computer is an admin.
+  with `--hostname 0.0.0.0`, everyone who can reach your computer is `local`.
 - **Uploads:** Next cuts off a request body over 100 MB
   (`middlewareClientMaxBodySize` in `next.config.ts`).
 - **Scripts:** on the server, `/api/query` also accepts `QUERY_API_TOKEN` as a
   bearer token. This does not work through `https://telemetry.lhre.org`.
 
-An admin can take control of a live session from its leader. Members of the
-`telemetry` team in GitHub are admins. The proxy sends `X-Telemetry-Role: Admin`
-for them.
+The proxy also sends the person's teams. The [access matrix](#access-matrix)
+uses them to decide what the person can change.
+
+## Access matrix
+
+The sign-in proxy decides who gets in. The access matrix decides what a
+signed-in person can change in the viewer. Every signed-in person can read
+every page. Only the routes that write check the matrix.
+
+| Permission | What it lets a person do | Default |
+| ---------- | ------------------------ | ------- |
+| `car.send` | Change the race plan, the dash messages and the dash layouts. These reach the car. | `telemetry` team |
+| `buffer.reset` | Empty the Kafka message buffers of the live pages (`/api/reset-buffer`). | `telemetry` team |
+| `classifier.edit` | Change the thresholds of the car status classifier (`/api/car-status/config`). | `telemetry` team |
+| `trackside.lead` | Take control of a live session from its leader at once. | `telemetry` team |
+| `driveday.edit` | Change drive days, events, laps, tracks, track mapping, LogSync files and the other analysis data. | Every member |
+| `access.manage` | Change the matrix at `/admin/access`. | `telemetry` team, always |
+
+The list is in [`src/lib/permissions.ts`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/analysis/database/viewer_tool/src/lib/permissions.ts).
+To change the matrix, open `/admin/access`. The **Access** link in the
+banner shows only for a person with `access.manage`.
+
+- **Rows:** `org` is every signed-in member. `team:<slug>` is a team of the
+  LonghornRacingElectric organization. `user:<login>` is one GitHub login.
+- **Cells:** each cell is allow, deny or inherit. Inherit lets the next level
+  decide. The `org` row is the last level, so it cannot inherit.
+- **Order:** a person's own row wins over the rows of their teams. The team
+  rows win over the `org` row. If one of the person's teams denies and
+  another allows, deny wins.
+- **Defaults:** with no rows in the table, the defaults above apply. A fresh
+  install needs no rows.
+- **Lockout guard:** the `telemetry` team always has `access.manage`. The code
+  enforces this, and the page cannot change it.
+- **Storage:** table `access_rule` in database `telemetry`. One row replaces
+  the default of one cell. It records who changed it (`changed_by`) and when
+  (`changed_at`). The table keeps no earlier values. A fresh install makes
+  the table from
+  [`common_schema.sql`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/stack/ingest/common_schema.sql).
+  An existing server or local stack needs
+  [step 3 of the proxy README](../../../stack/oauth2_proxy/README.md#configure).
+- **No database:** if the viewer cannot read `access_rule`, every write that
+  needs a permission returns 503. `/api/me` then gives no permissions. So if
+  Postgres stops at the track, nobody can change the race plan in the
+  viewer.
+
+Teams come from two headers that nginx sets. A browser cannot send them.
+
+- **`telemetry` team:** from `X-Telemetry-Role`. nginx asks GitHub on each
+  request and keeps the answer for 1 min. A change to this team reaches an
+  open session in 1 min.
+- **Other teams:** from `X-Telemetry-Teams`. oauth2-proxy reads the person's
+  organizations and teams from GitHub at sign-in only. A change to these
+  teams reaches the viewer at the next sign-in, which can be 24 h later. To
+  take a permission from a person at once, set deny in their `user:<login>`
+  row.
+- **Nested teams:** GitHub may not list a parent team for a member of a
+  child team. Give the permission to the child team.
+
+The matrix covers the viewer only. Grafana takes its role from nginx: `Admin`
+for the `telemetry` team and `Viewer` for the other members. `/mqtt` sends the
+`telemetry` team to the broker port that sends to the car, and the other
+members to the port that can only watch. So `car.send` for a person outside
+the `telemetry` team lets them change the race plan and the message and layout
+libraries. The broker still drops their sends to the dash, and the page hides
+**Send to dash** from them.
+
+To add a write route, wrap each `POST`, `PUT`, `PATCH` or `DELETE` export in
+`withPermission("<permission>", ...)` from `src/lib/withPermission.ts`. If
+every signed-in person may call it, add it to `OPEN` in
+`tests/access/routes.test.ts` with the reason. That test fails on a write
+route that has neither. It also fails on `export { POST }`, because it cannot
+read that form.
 
 ## Local setup
 
@@ -297,6 +367,11 @@ npm run test:driveday        # vitest: every suite in tests/
 npm run test:video-helper    # node --test: tools/video-helper.test.mjs
 npm run build && npm run test:sign-in   # starts the build and checks who gets in
 ```
+
+`tests/access/` pins the access matrix. `permissions.test.ts` tests the
+order of the rows and the lockout guard. `routes.test.ts` calls the real
+routes with a fake database. It also reads every `route.ts` and fails on a
+write route with no permission check.
 
 The COTA, UTA and real-session suites skip unless their recordings are on
 disk, since those aren't in the repo.

@@ -5,8 +5,9 @@ import {
   normalizeCar,
   resolveCarFromCarId,
 } from '@/lib/prisma/carPrisma';
+import { withPermission } from '@/lib/withPermission';
 
-export async function POST(req: NextRequest) {
+export const POST = withPermission("driveday.edit", async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const now = Date.now();
@@ -49,4 +50,4 @@ export async function POST(req: NextRequest) {
     console.error('Error ending drive day:', error);
     return NextResponse.json({ error: 'Failed to end drive day' }, { status: 500 });
   }
-}
+});
