@@ -1,7 +1,12 @@
 """Tests for scan counts and command age from both detector implementations."""
 
+import csv
+import importlib.util
 import json
 import math
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
 
 from report import (
     age, cpp_path_and_command_links, cpp_scans, IDLE_TICK_NS, run, scans_processed,
@@ -144,6 +149,122 @@ def test_cpp_path_can_be_followed_from_python_pursuit():
     probe = {'/lhr/vehicle/cmd': [(64 * ms, 62 * ms)]}
     assert age(cb, probe, {25 * ms: 10 * ms}, {42 * ms: 25 * ms}) == [52.0]
 
+
+def python_chain():
+    """
+    One command at 62 ms through three Python nodes, with two scans waiting.
+
+    The detector tick at 22 ms has scans stamped 8 and 18 ms, and publishes
+    its map at 25 ms. The planner ticks at 40 ms, pursuit at 60 ms.
+    """
+    ms = 1_000_000
+
+    def row(start, stamp=0, wall=5):
+        return start * ms, wall * ms, 0, stamp * ms, True
+
+    return row, {
+        'lidar_cone_detector': {
+            'sub:/lhr/lidar/points': [row(10, 8, 0), row(20, 18, 0)],
+            'timer:100:_process': [row(22)],
+        },
+        'skidpad_planner': {
+            'sub:/lhr/sensor/cones_detected': [row(30, 25, 1)],
+            'timer:50:_tick': [row(40)],
+        },
+        'pure_pursuit': {
+            'sub:/lhr/track/centerline': [row(50, 42)],
+            'timer:50:_control_loop': [row(60)],
+        },
+    }, {'/lhr/vehicle/cmd': [(64 * ms, 62 * ms)]}
+
+
+def test_python_detector_is_followed_to_the_scan_it_processed():
+    """The newest scan waits for its pose while the detector processes an older one."""
+    row, cb, probe = python_chain()
+    detector = cb['lidar_cone_detector']
+    assert age(cb, probe) == [44.0]  # an old recording: the newest scan
+    received = detector['pub:/lhr/sensor/cones_detected/scan_received'] = [row(26, 10, 0)]
+    assert age(cb, probe) == [54.0]
+    received[0] = row(26, 20, 0)
+    assert age(cb, probe) == [44.0]
+    # The next tick processes the scan that waited. No new scan arrived, but it counts.
+    detector['timer:100:_process'] += [row(32)]
+    received[:] = [row(26, 10, 0), row(36, 20, 0)]
+    assert scans_processed(cb) == 2
+
+
+def test_python_skidpad_path_is_followed_to_the_map_that_set_the_layout():
+    """A map that does not fit leaves the layout, and so the path, on an older map."""
+    row, cb, probe = python_chain()
+    planner = cb['skidpad_planner']
+    cb['lidar_cone_detector']['sub:/lhr/lidar/points'].insert(0, row(1, 0.5, 0))
+    cb['lidar_cone_detector']['timer:100:_process'].insert(0, row(2))
+    planner['sub:/lhr/sensor/cones_detected'].insert(0, row(9, 5, 1))
+    assert age(cb, probe) == [44.0]
+    planner['pub:/lhr/skidpad/layout'] = [row(9.5, 9.5, 0)]
+    assert age(cb, probe) == [61.5]
+    planner['pub:/lhr/skidpad/layout'] += [row(30.5, 30.5, 0)]
+    assert age(cb, probe) == [44.0]
+
+
+def test_python_stop_without_a_target_has_no_age():
+    """A stop does not follow the path that pursuit still holds, as in the C++ trace."""
+    row, cb, probe = python_chain()
+    pursuit = cb['pure_pursuit']
+    pursuit['pub:/lhr/control/lookahead'] = [row(12, 12, 0)]
+    assert age(cb, probe) == []
+    pursuit['pub:/lhr/control/lookahead'] += [row(63, 62, 0)]
+    assert age(cb, probe) == [44.0]
+
+
+def test_cbtime_records_the_messages_that_name_a_stage_input(tmp_path, monkeypatch):
+    """Record lineage publishes with their stamps, and still publish every message."""
+    sent, exits = [], []
+
+    class Node:
+        def create_publisher(self, _type, topic, _qos):
+            return SimpleNamespace(publish=lambda msg: sent.append((topic, msg)))
+
+        def create_subscription(self, _type, _topic, callback, _qos):
+            return callback
+
+        def create_timer(self, _period, callback):
+            return callback
+
+    fake = ModuleType('rclpy.node')
+    fake.Node = Node
+    monkeypatch.setitem(sys.modules, 'rclpy', ModuleType('rclpy'))
+    monkeypatch.setitem(sys.modules, 'rclpy.node', fake)
+    sys.modules['rclpy'].node = fake
+    monkeypatch.setattr('atexit.register', exits.append)
+    monkeypatch.setattr(sys, 'argv', ['node', '--ros-args', '-r', '__node:=detector'])
+    monkeypatch.setenv('LHR_CBTIME_DIR', str(tmp_path))
+    path = Path(__file__).parent / 'cbtime' / 'sitecustomize.py'
+    spec = importlib.util.spec_from_file_location('cbtime_sitecustomize', path)
+    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+
+    stamp = SimpleNamespace(sec=2, nanosec=3)
+    header = SimpleNamespace(stamp=stamp)
+    marker = SimpleNamespace(header=header)
+    node = Node()
+    received = '/lhr/sensor/cones_detected/scan_received'
+    published = [
+        (received, header), ('/lhr/control/lookahead', marker),
+        ('/lhr/sensor/cones_detected', SimpleNamespace(markers=[marker])),
+    ]
+    for topic, msg in published:
+        node.create_publisher(object, topic, 1).publish(msg)
+    node.create_subscription(object, '/map', lambda msg: None, 1)(published[2][1])
+    node.create_subscription(object, '/text', lambda msg: None, 1)(SimpleNamespace(data='x'))
+    assert sent == published
+    (dump,) = exits
+    dump()
+    with (tmp_path / 'detector.csv').open() as file:
+        rows = [(r['key'], r['stamp_ns']) for r in csv.DictReader(file)]
+    assert rows == [
+        (f'pub:{received}', '2000000003'), ('pub:/lhr/control/lookahead', '2000000003'),
+        ('sub:/map', '2000000003'), ('sub:/text', '0'),
+    ]
 
 
 def test_report_traces_cpp_command_back_to_the_scan(tmp_path):

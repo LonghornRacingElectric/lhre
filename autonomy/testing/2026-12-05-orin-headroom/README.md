@@ -442,11 +442,30 @@ a reboot, then check that `nvpmodel -q --verbose` shows `REAL_VAL` equal to
 
 ## Trace C++ replay lineage
 
-Pass `trace_replay_lineage:=true` to the headroom harness. The harness also
-accepts the previous `LHR_TRACE_PROCESSED_SCANS` environment flag.
+The callback logs cover Python nodes only. To measure the scan-to-command age
+with C++ nodes, pass `trace_replay_lineage:=true` to `headroom.sh`. Then each
+C++ stage logs the stamp of its input and of its output:
 
-The C++ detector logs scan-to-map links. Track builder and the skidpad
-planner log map-to-path links. C++ pursuit logs the path it used and the
-command stamp. The report follows each observed command to its source scan.
-It uses Python callbacks for stages that use the Python implementation.
-The report skips missing or ambiguous links and commands without a path.
+| Line | Node | Input | Output |
+| --- | --- | --- | --- |
+| `LHR_HEADROOM_SCAN` | detector | processed scan | cone map |
+| `LHR_HEADROOM_PATH` | track builder, skidpad planner | cone map | path |
+| `LHR_HEADROOM_CMD` | pursuit | path | command |
+
+A zero stamp means that the output had no input, or that the stage published
+no output. The report starts at each command that `probe.py` received, and
+follows the stamps back to the scan. It gives no age to a command with a
+missing link, with a stamp that two inputs share, or with no target on a path.
+
+A run can mix Python and C++ nodes. For a Python stage, the report uses the
+callback logs. `cbtime` also records three topics that name the input:
+
+- `/lhr/sensor/cones_detected/scan_received`: the scan behind each map. The
+  detector can process an older scan while the newest one waits for its pose
+  ([#403](https://github.com/LonghornRacingElectric/lhre/pull/403)).
+- `/lhr/skidpad/layout`: the map that last moved the skidpad layout.
+- `/lhr/control/lookahead`: the commands that follow a path.
+
+Recordings from before 12/23 do not have these rows. For them, the report uses
+the newest scan and map, and counts stop commands while pursuit holds a path.
+So do not compare the ages of an old Python recording with a C++ run.

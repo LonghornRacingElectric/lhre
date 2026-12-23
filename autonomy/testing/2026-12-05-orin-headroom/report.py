@@ -160,17 +160,60 @@ def timer_key(cb, node):
                  and MAIN_TIMER.get(node, '?') in k), None)
 
 
+def scan_behind(detector, tick):
+    """
+    The cloud callback of the scan that a Python detector tick processed.
+
+    The newest scan can wait for its pose while the tick processes an older
+    one, so follow the receive time that the detector publishes with its map.
+    Recordings without that row fall back to the newest scan.
+    """
+    clouds = detector.get('sub:/lhr/lidar/points', [])
+    received = last_before(detector.get('pub:/lhr/sensor/cones_detected/scan_received', []),
+                           tick[0] + tick[1] + 1)
+    if received and received[0] >= tick[0]:
+        return tick_holding(clouds, received[3])
+    return last_before(clouds, tick[0])
+
+
+def map_behind(planner, cone_key, tick):
+    """
+    The cone-map callback behind the path that a Python planner tick published.
+
+    The skidpad planner keeps its layout when a map does not fit, so follow
+    the last layout it published. The track builder uses its newest map.
+    """
+    maps = planner.get(cone_key, [])
+    layouts = planner.get('pub:/lhr/skidpad/layout')
+    if layouts is None:
+        return last_before(maps, tick[0])
+    layout = last_before(layouts, tick[0])
+    return layout and tick_holding(maps, layout[0])
+
+
 def age(cb, probe, cpp_maps=None, cpp_paths=None, cpp_commands=None):
-    """Follow each observed command to a source scan by stamps and callbacks."""
+    """
+    Ages in ms of the newest scan behind each command in the probe's log.
+
+    Each stage names its input: a C++ node by the stamps in its trace lines
+    (cpp_maps, cpp_paths and cpp_commands, None for a Python node), a Python
+    node by the callback logs. A command with a missing or ambiguous link,
+    or with no target on a path, has no age.
+    """
     planner = 'track_builder' if 'track_builder' in cb else 'skidpad_planner'
     planner_callbacks = cb.get(planner, {})
     cone_topics = ('sub:/lhr/perception/cones_classified', 'sub:/lhr/sensor/cones_detected')
     cone_key = next((topic for topic in cone_topics if topic in planner_callbacks), None)
     pursuit_callbacks = cb.get('pure_pursuit', {})
     detector_callbacks = cb.get('lidar_cone_detector', {})
+    # Recordings without lookahead rows cannot tell a stop from path following.
+    targets = pursuit_callbacks.get('pub:/lhr/control/lookahead')
+    followed = None if targets is None else {row[3] for row in targets}
     ages = []
     for _, stamp in probe.get('/lhr/vehicle/cmd', []):
         if cpp_commands is None:
+            if followed is not None and stamp not in followed:
+                continue
             tick = tick_holding(pursuit_callbacks.get(timer_key(cb, 'pure_pursuit'), []), stamp)
             path = tick and last_before(
                 pursuit_callbacks.get('sub:/lhr/track/centerline', []), tick[0])
@@ -181,7 +224,7 @@ def age(cb, probe, cpp_maps=None, cpp_paths=None, cpp_commands=None):
             continue
         if cpp_paths is None:
             tick = tick_holding(planner_callbacks.get(timer_key(cb, planner), []), path_stamp)
-            cones = tick and last_before(planner_callbacks.get(cone_key, []), tick[0])
+            cones = tick and map_behind(planner_callbacks, cone_key, tick)
             map_stamp = cones[3] if cones and 0 < cones[3] <= cones[0] else None
         else:
             map_stamp = cpp_paths.get(path_stamp)
@@ -190,8 +233,7 @@ def age(cb, probe, cpp_maps=None, cpp_paths=None, cpp_commands=None):
         if cpp_maps is None:
             tick = tick_holding(
                 detector_callbacks.get(timer_key(cb, 'lidar_cone_detector'), []), map_stamp)
-            cloud = tick and last_before(detector_callbacks.get('sub:/lhr/lidar/points', []),
-                                         tick[0])
+            cloud = tick and scan_behind(detector_callbacks, tick)
             scan = cloud[3] if cloud else None
         else:
             scan = cpp_maps.get(map_stamp)
@@ -258,15 +300,14 @@ def cpp_scans(path, t0, t1):
 
 def scans_processed(cb):
     """Count distinct scans, or return None if the callback trace is absent."""
-    try:
-        ticks = cb['lidar_cone_detector'][timer_key(cb, 'lidar_cone_detector')]
-        clouds = cb['lidar_cone_detector']['sub:/lhr/lidar/points']
-    except KeyError:
+    detector = cb.get('lidar_cone_detector', {})
+    ticks = detector.get(timer_key(cb, 'lidar_cone_detector'))
+    if ticks is None or 'sub:/lhr/lidar/points' not in detector:
         return None
     used = set()
     for tick in ticks:
         if tick[4] and tick[1] >= IDLE_TICK_NS:
-            cloud = last_before(clouds, tick[0])
+            cloud = scan_behind(detector, tick)
             if cloud:
                 used.add(cloud[0])
     return len(used)
