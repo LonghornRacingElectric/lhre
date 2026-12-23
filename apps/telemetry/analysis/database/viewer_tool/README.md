@@ -233,10 +233,11 @@ banner shows only for a person with `access.manage`.
   [`common_schema.sql`](https://github.com/LonghornRacingElectric/lhre/blob/main/apps/telemetry/stack/ingest/common_schema.sql).
   An existing server or local stack needs
   [step 3 of the proxy README](../../../stack/oauth2_proxy/README.md#configure).
-- **No database:** if the viewer cannot read `access_rule`, every write that
-  needs a permission returns 503. `/api/me` then gives no permissions. So if
-  Postgres stops at the track, nobody can change the race plan in the
-  viewer.
+- **No database:** if the viewer cannot read `access_rule`, the default
+  matrix applies and `/api/me` sets `accessError`. The race plan and the dash
+  libraries are files, so the telemetry team can still change them if
+  Postgres stops at the track. A person outside the team still cannot. A
+  deny row does not apply until the viewer can read the table again.
 
 Teams come from two headers that nginx sets. A browser cannot send them.
 

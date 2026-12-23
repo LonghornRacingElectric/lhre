@@ -69,7 +69,7 @@ export function resolvePermissions(member: Member, rules: AccessRule[]): Permiss
   });
 }
 
-/** What /api/me returns. `accessError` is set when the server cannot read the rules. */
+/** What /api/me returns. `accessError` is set when the server cannot read the rules and uses the defaults. */
 export interface Me extends Member {
   permissions: Permission[];
   accessError?: string;

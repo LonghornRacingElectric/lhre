@@ -63,10 +63,13 @@ describe("the default matrix", () => {
     expect((await lap(lead)).status).toBe(403);
   });
 
-  it("refuses every write when it cannot read the rules", async () => {
+  it("uses the default matrix when it cannot read the rules", async () => {
+    db.rules = [{ subject: "user:lead", permission: "car.send", effect: "deny" }];
+    expect((await racePlan(lead)).status).toBe(403);
     db.down = true;
-    expect((await racePlan(lead)).status).toBe(503);
-    expect((await lap(member)).status).toBe(503);
+    // The team can still change the race plan, which is a file. A person outside it still cannot.
+    expect((await racePlan(lead)).status).toBe(200);
+    expect((await racePlan(member)).status).toBe(403);
   });
 });
 

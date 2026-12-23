@@ -7,31 +7,34 @@ import pool from "@/lib/db-telemetry";
 import { accessUser, type AccessUser } from "@/lib/access";
 import { resolvePermissions, subjectsOf, type AccessRule, type Permission } from "@/lib/permissions";
 
-/** What this person may do now. Throws if Postgres or the access_rule table is not there. */
+/**
+ * What this person may do now. If Postgres or the access_rule table is not there, the default
+ * matrix applies and `accessError` is set. The race plan and the dash libraries are files, so the
+ * telemetry team can still change them when Postgres stops at the track. The defaults keep every
+ * person outside the team away from the car. A deny row does not apply until Postgres is back.
+ */
 // ponytail: one small query for each write and each /api/me. Add a short cache if writes become frequent.
-export async function permissionsOf(user: AccessUser): Promise<Permission[]> {
-  const { rows } = await pool.query<AccessRule>(
-    "SELECT subject, permission, effect FROM access_rule WHERE subject = ANY($1)",
-    [subjectsOf(user)],
-  );
-  return resolvePermissions(user, rows);
+export async function permissionsOf(user: AccessUser): Promise<{ permissions: Permission[]; accessError?: string }> {
+  try {
+    const { rows } = await pool.query<AccessRule>(
+      "SELECT subject, permission, effect FROM access_rule WHERE subject = ANY($1)",
+      [subjectsOf(user)],
+    );
+    return { permissions: resolvePermissions(user, rows) };
+  } catch (error) {
+    console.error("Cannot read access_rule. The default matrix applies:", error);
+    return {
+      permissions: resolvePermissions(user, []),
+      accessError: "The viewer cannot read its access rules, so the default matrix applies. Do step 3 of apps/telemetry/stack/oauth2_proxy/README.md.",
+    };
+  }
 }
 
 /** The response that refuses this request, or null if the person has the permission. */
 export async function refusal(req: NextRequest, permission: Permission): Promise<Response | null> {
   const user = accessUser(req.headers);
   if (!user) return NextResponse.json({ error: "Sign in at https://telemetry.lhre.org." }, { status: 401 });
-  let permissions: Permission[];
-  try {
-    permissions = await permissionsOf(user);
-  } catch (error) {
-    // Fail closed: with no rules, the viewer cannot know about a deny.
-    console.error("Cannot read access_rule:", error);
-    return NextResponse.json(
-      { error: "The viewer cannot read its access rules. Do step 3 of apps/telemetry/stack/oauth2_proxy/README.md." },
-      { status: 503 },
-    );
-  }
+  const { permissions } = await permissionsOf(user);
   if (permissions.includes(permission)) return null;
   return NextResponse.json({ error: `You need the ${permission} permission. Ask the telemetry team.` }, { status: 403 });
 }
