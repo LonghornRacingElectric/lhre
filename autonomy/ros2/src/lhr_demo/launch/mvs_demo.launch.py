@@ -441,7 +441,7 @@ def generate_launch_description():
         mission_impl_arg,
         track_builder_impl_arg,
         impl_argument('pursuit', default='cpp'),
-        impl_argument('detector'),
+        impl_argument('detector', default='cpp'),
         ready_hold_arg,
         run_id_arg,
         record_arg,
