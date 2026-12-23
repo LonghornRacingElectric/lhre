@@ -22,6 +22,46 @@ publishes its outcome
 ([how a run ends](../../../testing/tools/gate/README.md#how-a-run-ends),
 [#352](https://github.com/LonghornRacingElectric/lhre/issues/352)).
 
+## NaN and infinite odometry
+
+The manager checks the pose and the planar speed of each odometry sample
+apart ([#563](https://github.com/LonghornRacingElectric/lhre/issues/563)).
+A half with a NaN or an infinity keeps its last finite value, and the other
+half still counts. `pure_pursuit` drives on the pose alone, so a car with a
+NaN velocity must still reach its finish. Both nodes log a warning at most
+once in 5 s. Before this check:
+
+- A NaN speed at the finish held the run in DRIVING, also when the car had
+  stopped.
+- A NaN pose at the start made the acceleration distance NaN, so the run
+  never completed.
+- One NaN yaw in a skidpad lap made the next crossing count as a left lap
+  ([#406](https://github.com/LonghornRacingElectric/lhre/issues/406)).
+
+The manager raises no fault for bad odometry, because two other nodes read
+the same topic:
+
+- `safety_node` trips on a non-finite position, velocity, yaw rate or
+  variance while the car is armed (`EKF_DIVERGED`,
+  [lhr_safety](../lhr_safety/README.md)). Its emergency moves the manager to
+  EMERGENCY. It does not read the orientation.
+- `pure_pursuit` sends no command on a bad pose, the orientation included
+  ([lhr_control](../lhr_control/README.md#nan-and-infinite-inputs)).
+  `safety_node` then trips on `CMD_STALE`.
+
+A launch without `safety_node` has neither trip.
+
+Two limits follow from the last finite values:
+
+- A low speed from before the finish does not end the run. If the newest
+  speed at the finish is not finite, the manager waits for a finite one
+  before FINISHED. With no odometry at all, the speed still reads as zero,
+  as before.
+- A gap in the finite poses can lose a skidpad lap, and the run then does
+  not complete. The count takes the turn across a gap as the shorter way
+  round, so half a circle is too long anywhere. Over the timing line, a gap
+  of about 10 m is enough to lose the crossing.
+
 ## Skidpad
 
 The manager counts the skidpad itself rather than trusting the planner's
@@ -188,8 +228,8 @@ colcon test-result --verbose
   period, the refused rates, which topics each mission subscribes to, message
   decoding, and handlers through to a tick.
 - `test_parity.py` writes sim-time bags (an acceleration run, a trip, a
-  skidpad run) and runs the parity harness on them, and checks that a
-  drifted core fails.
+  skidpad run, a skidpad run with NaN and infinite odometry) and runs the
+  parity harness on them, and checks that a drifted core fails.
 
 `lhr_gazebo`'s `test_mission_launch.py` checks that `mission_impl` picks the
 executable and leaves the parameters alone in both perception branches, and

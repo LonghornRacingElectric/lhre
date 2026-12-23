@@ -1,6 +1,7 @@
 #include "lhr_mission_manager/mission_core.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -83,8 +84,25 @@ void MissionCore::on_centerline(std::size_t poses) { path_available_ = poses > 0
 std::vector<Note> MissionCore::on_odom(
   double x, double y, double qx, double qy, double qz, double qw, double vx, double vy)
 {
-  current_speed_ = std::hypot(vx, vy);
+  const double speed = std::hypot(vx, vy);
   const Pose pose{x, y, yaw_from_quaternion(qx, qy, qz, qw)};
+  // The quaternion too: an infinite component can give a finite yaw.
+  const std::array<double, 7> fields{x, y, qx, qy, qz, qw, pose.yaw};
+  const bool pose_finite =
+    std::ranges::all_of(fields, [](double value) { return std::isfinite(value); });
+  const bool speed_finite = std::isfinite(speed);
+  odom_finite_ = pose_finite && speed_finite;
+  if (speed_finite) {
+    current_speed_ = speed;
+    speed_known_ = true;
+  } else if (!complete_) {
+    // The car can be fast by the time the mission completes. After that it
+    // only brakes, so the last finite speed stays good.
+    speed_known_ = false;
+  }
+  if (!pose_finite) {
+    return {};
+  }
   pose_ = pose;
   // The count starts in DRIVING, then follows the car in every state, as
   // the planner's route does: a car that rolls on after a trip has moved
@@ -242,7 +260,7 @@ void MissionCore::tick_driving(std::int64_t now_ns, std::vector<Note> & notes)
     complete_ = true;
     notes.push_back({Note::Level::INFO, "Mission complete, braking"});
   }
-  if (complete_ && current_speed_ < kStoppedMps) {
+  if (complete_ && speed_known_ && current_speed_ < kStoppedMps) {
     transition(State::FINISHED, notes);
   }
 }

@@ -168,7 +168,9 @@ class SkidpadLaps:
     between, not from where the planner says it is: clockwise is a right
     lap, counterclockwise a left one. The first crossing starts the clock.
     A crossing after less than three quarters of a turn is jitter on the
-    line, not a lap, so it neither counts nor resets the turn.
+    line, not a lap, so it neither counts nor resets the turn. A pose with a
+    NaN or an infinity is skipped (#406): one NaN yaw made the turn NaN, and
+    the next crossing then counted as a left lap.
     """
 
     def __init__(self, gate_half_width=LANE_HALF_WIDTH, max_heading_error=math.pi / 3.0):
@@ -187,6 +189,8 @@ class SkidpadLaps:
 
     def update(self, x, y, yaw):
         """Feed one layout-frame pose; return 'start', 'right', 'left' or None."""
+        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(yaw)):
+            return None
         event = None
         if self._last is not None:
             lx, ly, lyaw = self._last
