@@ -1,18 +1,21 @@
 # Camera-LiDAR fusion in C++
 
-This package is the in-progress port for issue #373. It ports the
-`camera_lidar_fusion` node of
-[lhr_perception](../lhr_perception/README.md) to a C++ core and an rclcpp
-component shell. The Python node used 1.7 Orin cores in the 11/29 Gazebo
-campaign. It also receives the ZED's 2.76 MB images, the largest messages on
-the car. Color segmentation is shared with the camera color classifier and
-lives in [lhr_perception_common](../lhr_perception_common/README.md).
+This package is the C++ port of the `camera_lidar_fusion` node of
+[lhr_perception](../lhr_perception/README.md)
+([#373](https://github.com/LonghornRacingElectric/lhre/issues/373)). It has a
+C++ core and an rclcpp component shell. The Python node used 1.7 Orin cores in
+the 11/29 Gazebo campaign. It also receives the ZED's 2.76 MB images, the
+largest messages on the car. Color segmentation is shared with the camera
+color classifier and lives in
+[lhr_perception_common](../lhr_perception_common/README.md).
 
 Build with `colcon build --symlink-install --packages-up-to lhr_camera_lidar_fusion`.
 Run tests with `colcon test --packages-select lhr_camera_lidar_fusion`.
 The executable is `camera_lidar_fusion_cpp`, and the component is
-`lhr_camera_lidar_fusion::FusionShell`. `gazebo_demo.launch.py` selects it with
-`fusion_impl:=cpp`. Python (`fusion_impl:=python`) remains the default.
+`lhr_camera_lidar_fusion::FusionShell`. `gazebo_demo.launch.py` accepts
+`fusion_impl:=cpp`, which is the default. Set `fusion_impl:=python` to run the
+Python node. The live sensor bench takes its fusion node from the same launch
+file, so it also runs C++.
 `mvs_demo.launch.py` starts no camera nodes, so it has no `fusion_impl` switch.
 
 The shell keeps the Python node's name (`camera_lidar_fusion`), topics, QoS,
@@ -111,8 +114,30 @@ Run both on jet-sone at stock clocks
 includes the Python adapter, which converts each message for the binding.
 Node mode needs `--sim-time`. On a wall clock, both nodes prune every sim
 image as older than 2 s and segment nothing.
-The node timing is the cost on the car. Its node publishes on a timer, so
-read only the CPU column.
+The node timing is the cost on the car. The node publishes on a timer, not once
+for each input. So read the CPU and the number of outputs, not the kept share.
+
+Results on 2026-12-23 on jet-sone, in MAXN at stock clocks. The bag is one
+recorded autocross gate run with stereo on (seed 1, 51 s). Two replays of the
+node gave these ranges:
+
+| Node, 53 s replay | Python | C++ |
+| --- | --- | --- |
+| CPU time | 50.4 s (0.95 of one core) | 26.7 to 27.0 s (0.50 of one core) |
+| CPU for each input message | 6.3 ms | 3.3 ms |
+| Maps published | 922 to 928 | 1006 |
+| Peak memory | 242 to 247 MiB | 75 MiB |
+
+Python misses about 8% of the maps, because its thread is full. C++ publishes
+all of them.
+
+| Core call through the adapter, p50 / p99 | Python | C++ |
+| --- | --- | --- |
+| Timer tick | 39.1 / 105.9 ms | 40.4 / 105.4 ms |
+| Map | 49.8 / 709 ms | 51.4 / 726 ms |
+
+The core numbers are almost equal because the adapter converts every marker in
+Python on both sides. They do not show the cost of the C++ core.
 
 ## Tests
 
@@ -138,12 +163,13 @@ read only the CPU column.
   conflicts, a malformed map, NaN and infinite cones, an unsupported encoding,
   a reset and camera loss. A drifted C++ core must fail.
 
-## Acceptance still required
+## Acceptance
 
-Python remains the default. Do not make C++ the default before these pass:
+C++ became the default after these passed:
 
-1. Parity on gate bags with stereo on, with `--sim-time`.
-2. The default gate with `fusion_impl:=cpp`, no worse than Python on the same
-   commit.
-3. Core and node timing on jet-sone (MAXN, stock clocks), before and after,
-   recorded in this README.
+1. Parity on gate bags with stereo on: 0 of 1006 outputs differ on jet-sone
+   (arm64). On hil (amd64), 0 of 3010 outputs differ on three bags.
+2. The default gate on hil on 2026-12-23, both versions at `a29cd7ee`: 21 of 21
+   runs pass with `fusion_impl:=cpp`, and 21 of 21 with `fusion_impl:=python`.
+   The largest cross-track error is 0.353 m with C++ and 0.352 m with Python.
+3. Core and node timing on jet-sone. See [Timing](#timing).
