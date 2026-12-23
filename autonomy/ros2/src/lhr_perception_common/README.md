@@ -112,12 +112,12 @@ Saturation then differs by 1, and only when V is 2, 4, 14, 18, 118 or 209.
 The default thresholds give the same masks for every color.
 A custom saturation bound at one of these values can change a region.
 `test_saturation_rounding_follows_the_opencv_build` checks for exact parity when the versions agree.
+When they differ, it checks for this one known difference instead.
+Before a parity run on another machine, compare `cv2.__version__` with `lhr_perception_common_core.OPENCV_VERSION`.
 
 `test_cone_color` runs OpenCV on one thread so that TSan checks only this package's code.
 OpenCV's TBB thread pool otherwise gives false TSan reports
 ([why](../lhr_cpp/README.md#sanitizers)). The core itself keeps OpenCV's default threads.
-When they differ, it checks for this one known difference instead.
-Before a parity run on another machine, compare `cv2.__version__` with `lhr_perception_common_core.OPENCV_VERSION`.
 
 Transform translations must match exactly.
 Rotation entries may differ by up to `4e-15`.

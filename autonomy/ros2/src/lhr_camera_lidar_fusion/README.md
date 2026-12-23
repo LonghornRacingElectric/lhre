@@ -11,8 +11,9 @@ lives in [lhr_perception_common](../lhr_perception_common/README.md).
 Build with `colcon build --symlink-install --packages-up-to lhr_camera_lidar_fusion`.
 Run tests with `colcon test --packages-select lhr_camera_lidar_fusion`.
 The executable is `camera_lidar_fusion_cpp`, and the component is
-`lhr_camera_lidar_fusion::FusionShell`. The demo launches select it with
+`lhr_camera_lidar_fusion::FusionShell`. `gazebo_demo.launch.py` selects it with
 `fusion_impl:=cpp`. Python (`fusion_impl:=python`) remains the default.
+`mvs_demo.launch.py` starts no camera nodes, so it has no `fusion_impl` switch.
 
 The shell keeps the Python node's name (`camera_lidar_fusion`), topics, QoS,
 parameter names, types and defaults, and its `1 / process_hz` timer.
