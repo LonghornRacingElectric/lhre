@@ -147,8 +147,10 @@ def test_rotated_track_matches_within_tolerances(tmp_path):
     assert any(_replay(adapter.python(), adapter, path)[-1]['sides'])
 
 
-def test_timed_moving_scans_match_within_tolerances(tmp_path):
-    """Compare deskewed scans of a car at 10 m/s and 1 rad/s, stamped at their last point."""
+@pytest.mark.parametrize('stamp_offset_ns', [
+    -10**8, 0], ids=['stamped at first point', 'stamped at last point'])
+def test_timed_moving_scans_match_within_tolerances(tmp_path, stamp_offset_ns):
+    """Compare deskewed scans of a car at 10 m/s and 1 rad/s."""
     fields = [PointField(name=name, offset=4 * index, datatype=PointField.FLOAT32, count=1)
               for index, name in enumerate('xyz')]
     fields.append(PointField(name='timestamp', offset=12, datatype=PointField.FLOAT64, count=1))
@@ -167,7 +169,7 @@ def test_timed_moving_scans_match_within_tolerances(tmp_path):
         sec, nanosec = divmod(stamp, 10**9)
         messages.append(('/lhr/vehicle/odom', _odom(sec, x, nanosec, y, yaw), stamp))
     for scan in range(1, 6):
-        stamp = 10**10 + scan * 10**8
+        end = 10**10 + scan * 10**8
         rows = []
         for cone_x, cone_y in cones:
             for time_s in np.sort(rng.uniform(scan / 10 - .1, scan / 10, 8)):
@@ -178,9 +180,9 @@ def test_timed_moving_scans_match_within_tolerances(tmp_path):
                              -math.sin(yaw) * dx + math.cos(yaw) * dy, .25,
                              10**10 + time_s * 1e9))
         header = Header(frame_id='lidar')
-        header.stamp.sec, header.stamp.nanosec = divmod(stamp, 10**9)
+        header.stamp.sec, header.stamp.nanosec = divmod(end + stamp_offset_ns, 10**9)
         messages.append(('/lhr/lidar/points', point_cloud2.create_cloud(header, fields, rows),
-                         stamp + 2 * 10**7))
+                         end + 2 * 10**7))
     messages.sort(key=lambda message: message[2])
     path = tmp_path / 'timed'
     bags.write_messages(path, messages)

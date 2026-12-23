@@ -1,13 +1,15 @@
 """
-Restamp made-up clouds with the live sensor bench's replay.py.
+Restamp made-up clouds with replay.py (bench) and player.py (Orin headroom).
 
 The detector deskews a cloud with its point times, and drops a cloud whose
 point times are far from its stamp. So a replayed cloud's stamp and point
-times (testing/2026-12-06-bench-session) must move together.
+times (testing/2026-12-06-bench-session, testing/2026-12-05-orin-headroom)
+must move together.
 """
 
 import importlib.util
 from pathlib import Path
+import sys
 
 from lhr_perception.lidar_cone_detector import read_cloud
 import numpy as np
@@ -17,7 +19,11 @@ from sensor_msgs.msg import Imu, PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
-REPLAY = Path(__file__).resolve().parents[4] / 'testing/2026-12-06-bench-session/replay.py'
+TESTING = Path(__file__).resolve().parents[4] / 'testing'
+REPLAY = TESTING / '2026-12-06-bench-session/replay.py'
+PLAYER = TESTING / '2026-12-05-orin-headroom/player.py'
+CLOUD_TOPIC = '/lhr/lidar/points'
+CLOUD_TYPE = 'sensor_msgs/msg/PointCloud2'
 SENT = 1_800_000_000 * 1_000_000_000 + 7  # the replay's new stamp, nanoseconds
 XYZ = [PointField(name=name, offset=4 * i, datatype=PointField.FLOAT32, count=1)
        for i, name in enumerate('xyz')]
@@ -30,12 +36,32 @@ LIVOX = XYZ + [
 OFFSETS = np.array([0., 50e6, 99.4e6])  # point time after the stamp, nanoseconds
 
 
-@pytest.fixture(scope='module')
-def replay():
-    spec = importlib.util.spec_from_file_location('bench_replay', REPLAY)
+def _load(path):
+    spec = importlib.util.spec_from_file_location(f'{path.stem}_under_test', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(scope='module')
+def replay():
+    return _load(REPLAY)
+
+
+@pytest.fixture(params=['replay', 'player'])
+def send(request, monkeypatch):
+    """Return one tool's restamping of a cloud, as its send loop does it."""
+    if request.param == 'replay':
+        tool = _load(REPLAY)
+        return lambda raw: tool.restamped(raw, SENT, CLOUD_TYPE)
+    monkeypatch.setattr('sys.path', sys.path[:])  # player.py adds the bench folder to it
+    tool = _load(PLAYER)
+
+    def restamp(raw):
+        (topic, message), = tool.outgoing(CLOUD_TOPIC, raw, SENT, {CLOUD_TOPIC: CLOUD_TYPE})
+        assert topic == CLOUD_TOPIC
+        return message
+    return restamp
 
 
 def _header(ns):
@@ -55,9 +81,9 @@ def _cloud(fields, stamp_ns):
 
 @pytest.mark.parametrize('recorded_ns', [
     1_790_000_000 * 1_000_000_000, 338_316 * 1_000_000_000], ids=['host clock', 'power-on clock'])
-def test_point_times_move_with_the_stamp(replay, recorded_ns):
+def test_point_times_move_with_the_stamp(send, recorded_ns):
     raw = serialize_message(_cloud(LIVOX, recorded_ns))
-    cloud = deserialize_message(replay.restamped(raw, SENT, replay.CLOUD_TYPE), PointCloud2)
+    cloud = deserialize_message(send(raw), PointCloud2)
     assert cloud.header == _header(SENT)
     points, times = read_cloud(cloud)
     # A float64 time in ns since 1970 has steps of 256 ns.
@@ -66,9 +92,9 @@ def test_point_times_move_with_the_stamp(replay, recorded_ns):
     assert point_cloud2.read_points(cloud)['tag'].tolist() == [4, 5, 6]
 
 
-def test_a_cloud_without_point_times_changes_only_its_stamp(replay):
+def test_a_cloud_without_point_times_changes_only_its_stamp(send):
     raw = serialize_message(_cloud(XYZ, 338_316 * 1_000_000_000))
-    cloud = deserialize_message(replay.restamped(raw, SENT, replay.CLOUD_TYPE), PointCloud2)
+    cloud = deserialize_message(send(raw), PointCloud2)
     assert cloud == _cloud(XYZ, SENT)
 
 

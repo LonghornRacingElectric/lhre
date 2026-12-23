@@ -14,7 +14,8 @@ time) is restamped to its send time instead, with no delay. A cloud's point
 times move with its header stamp: the detector deskews with them, and drops
 a cloud whose point times are more than 1 s from its stamp.
 
-Unlike ../2026-12-05-orin-headroom/player.py it never plays /tf_static:
+Unlike ../2026-12-05-orin-headroom/player.py, which imports restamped() from
+here, it never plays /tf_static:
 bench.launch.py publishes the taped mount, and a second base_link to
 livox_frame would race it. Only clouds are deserialized. All other messages
 go out as raw bytes.
@@ -52,7 +53,8 @@ def restamped(raw, ns, type_name):
             times = np.ndarray(cloud.width * cloud.height, '<f8', cloud.data, field.offset,
                                cloud.point_step)
             times += ns - stamp_ns(raw)
-    return serialize_message(cloud)
+            return serialize_message(cloud)
+    return moved
 
 
 def open_bag(path, topics):

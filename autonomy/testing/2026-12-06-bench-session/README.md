@@ -55,7 +55,9 @@ The kit has no Foxglove layout of its own. The team's master layout draws a
 bench session (see [Watch it in Foxglove](#watch-it-in-foxglove)).
 `lhr_gazebo`'s `test_bench_launch.py`, `test_bench_measure.py` and
 `test_bench_replay.py` test the launch file, the scorer and the replay's
-restamping in `colcon test`.
+restamping in `colcon test`. The
+[12/5 headroom test](../2026-12-05-orin-headroom/README.md)'s `player.py`
+uses the same restamping, and `test_bench_replay.py` tests that too.
 
 **Why the stack runs this way.**
 

@@ -418,25 +418,31 @@ TEST(CloudToXyz, ReadsPointTimesAndDropsPointsWithoutAFiniteTime)
 
 TEST_F(DetectorShellTest, DeskewsATimedCloudWithThePosesAtItsFirstAndLastPoint)
 {
-  // The driver stamps a frame at its first point. The car drives at 10 m/s toward a cone
-  // 4 m ahead, so its returns come 0.5 m nearer every 50 ms.
-  DetectorShell shell(rclcpp::NodeOptions{});
-  mount(shell);
-  shell.on_odom(odom(1));
-  shell.on_cloud(
-    timed_cloud({{4.F, 2.F, .2F}, {3.5F, 2.F, .2F}, {3.F, 2.F, .2F}}, {1e9, 1.05e9, 1.1e9}));
-  shell.process();
-  EXPECT_EQ(shell.pending_count(), 1U);
-  EXPECT_FALSE(shell.core().last_scan_ns.has_value());
-  auto pose = odom(1);
-  pose.header.stamp.nanosec = 200000000;
-  pose.pose.pose.position.x = 2.0;
-  shell.on_odom(pose);
-  shell.process();
-  EXPECT_EQ(shell.pending_count(), 0U);
-  ASSERT_EQ(shell.core().cone_map.size(), 1U);
-  EXPECT_NEAR(shell.core().cone_map[0][0], 4.0, 1e-6);
-  EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
+  // The driver stamps a frame at its first point, and lhr_lidar_sim at its last. The car
+  // drives at 10 m/s toward a cone 4 m ahead, so its returns come 0.5 m nearer every 50 ms.
+  for (const std::uint32_t stamp_nanosec : {0U, 100000000U}) {
+    SCOPED_TRACE(stamp_nanosec);
+    DetectorShell shell(rclcpp::NodeOptions{});
+    mount(shell);
+    shell.on_odom(odom(1));
+    auto input =
+      timed_cloud({{4.F, 2.F, .2F}, {3.5F, 2.F, .2F}, {3.F, 2.F, .2F}}, {1e9, 1.05e9, 1.1e9});
+    input->header.stamp.nanosec = stamp_nanosec;
+    shell.on_cloud(input);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 1U);
+    EXPECT_FALSE(shell.core().last_scan_ns.has_value());
+    auto pose = odom(1);
+    pose.header.stamp.nanosec = 200000000;
+    pose.pose.pose.position.x = 2.0;
+    shell.on_odom(pose);
+    shell.process();
+    EXPECT_EQ(shell.pending_count(), 0U);
+    EXPECT_EQ(shell.core().last_scan_ns, 1000000000LL + stamp_nanosec);
+    ASSERT_EQ(shell.core().cone_map.size(), 1U);
+    EXPECT_NEAR(shell.core().cone_map[0][0], 4.0, 1e-6);
+    EXPECT_NEAR(shell.core().cone_map[0][1], 2.0, 1e-6);
+  }
 }
 
 TEST_F(DetectorShellTest, InfinitePoseAtTheLastPointCannotStopTheNode)

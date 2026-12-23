@@ -268,10 +268,14 @@ def arc_pose(time_s, speed=10., yaw_rate=1.):
     return radius * np.sin(yaw), radius * (1. - np.cos(yaw)), yaw
 
 
-def test_moving_scan_puts_its_cone_in_the_right_place(detector):
+@pytest.mark.parametrize('stamp_ns', [
+    99 * 10**8, 10 * 10**9], ids=['stamped at first point', 'stamped at last point'])
+def test_moving_scan_puts_its_cone_in_the_right_place(detector, stamp_ns):
     # At 10 m/s and 1 rad/s the car moves 1 m and turns 6 deg in one 100 ms
     # frame. Each return of one cone carries its own time in the frame. Only
     # with the pose at each return's time do the returns stack at the cone.
+    # livox_ros_driver2 stamps a frame at its first point, and lhr_lidar_sim
+    # at its last.
     mount = mount_transform(angles=(0., 0., 0.))
     detector._tf_buffer.set_transform_static(mount, 'test')
     end_ns = 10 * 10**9
@@ -289,13 +293,31 @@ def test_moving_scan_puts_its_cone_in_the_right_place(detector):
         surface = [*(cone + 0.1 * np.array([np.cos(angle), np.sin(angle)])), 0.25]
         base = Rotation.from_euler('z', yaw).inv().apply(np.subtract(surface, [x, y, 0.]))
         sensor_points.append(base - load_vehicle().lidar_position_m)
-    detector._cloud_cb(timed_cloud(sensor_points, end_ns + times_s * 1e9, end_ns))
+    detector._cloud_cb(timed_cloud(sensor_points, end_ns + times_s * 1e9, stamp_ns))
     detector._process()
-    assert detector._last_scan_ns == end_ns
+    assert detector._last_scan_ns == stamp_ns
     assert len(detector._cone_map) == 1
     # A straight line between the poses at the frame's ends misses the arc by
     # 1.25 cm at most.
     assert detector._cone_map[0][:2] == pytest.approx(cone, abs=0.03)
+
+
+def test_cloud_waits_for_the_pose_at_its_last_point_then_expires(detector):
+    # The driver's stamp is the first point's time. The pose at the stamp is
+    # here, but the one at the last point never comes, so no pose stands in.
+    detector._tf_buffer.set_transform_static(mount_transform(angles=(0., 0., 0.)), 'test')
+    detector._odom_cb(odometry())
+    cloud = timed_cloud([[5., 2., 0.], [5., 2., 0.]], [10e9, 10.1e9], 10 * 10**9)
+    detector._cloud_cb(cloud)
+    detector._transform_wait_sec = 60.
+    detector._process()
+    assert pending(detector) == [cloud]
+    assert detector._last_scan_ns is None
+    detector._transform_wait_sec = -1.
+    detector._process()
+    assert not detector._pending
+    assert detector._last_scan_ns is None
+    assert not detector._cone_map
 
 
 def test_cloud_with_point_times_far_from_its_stamp_is_dropped(detector):
