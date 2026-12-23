@@ -6,6 +6,9 @@ Client types, session coordination, presence and telemetry calculations for
 `readings.ts` finds previous actual GPS and cumulative-energy observations
 across unrelated pool updates. It does not fill chart gaps or consume restored
 last-known values. Power uses the elapsed time between actual energy readings.
+Energy comes from the VCU counters `net_energy` and `regen_energy`.
+`normalizeLivePayload` gives them these names for each payload shape. A step
+faster than 200 kW is a counter glitch (a frame read as 0), and is skipped.
 `sessionCache.ts` stores the leader's shared live session in one JSON file
 (`$CACHE_DIR/live_sessions/latest.json`). Each save or clear also goes on an
 in-process bus. `GET /api/motec/live/session-cache/stream` is a Server-Sent

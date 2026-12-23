@@ -2,6 +2,7 @@
 
 import type { LiveLapExport, LiveSample, SessionExport } from "./types";
 import { IMU_CHANNELS, type ImuChannel } from "./gg/channels";
+import { MAX_COUNTER_KW } from "../trackside/readings";
 
 /** Sample columns read from the database, named as convert.ts reads them from `values`. */
 export const DB_CHANNELS = [
@@ -14,9 +15,6 @@ export const DB_CHANNELS = [
 
 /** Laps longer than this are the gaps between runs or a lap left open, not timed laps, so their samples are not fetched. */
 export const MAX_LAP_MS = 15 * 60_000;
-
-/** Faster than this, a step in the VCU energy counters is a glitch (a frame read as 0, then the real count again), not driving. */
-const MAX_COUNTER_KW = 200;
 
 export interface DbDay {
   car_name?: string | null;
