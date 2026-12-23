@@ -45,6 +45,16 @@ std::int64_t checked_channels(const ImageView & image)
 
 bool blue_first(const ImageView & image) { return image.encoding.front() == 'b'; }
 
+// A header over the caller's bytes avoids a copy. OpenCV only reads it.
+cv::Mat pixel_header(const ImageView & image, std::int64_t channels)
+{
+  return {
+    static_cast<int>(image.height), static_cast<int>(image.width),
+    CV_8UC(static_cast<int>(channels)),
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): cv::Mat has no const header.
+    const_cast<std::uint8_t *>(image.data.data()), static_cast<std::size_t>(image.step)};
+}
+
 }  // namespace
 
 ColorThresholds default_color_thresholds()
@@ -81,14 +91,15 @@ void validate_color_config(const ColorThresholds & thresholds, std::int64_t min_
 std::vector<std::uint8_t> decode_image(const ImageView & image)
 {
   const auto channels = checked_channels(image);
-  const auto red = blue_first(image) ? 2 : 0;
-  std::vector<std::uint8_t> rgb;
-  rgb.reserve(static_cast<std::size_t>(image.width * image.height * 3));
-  for (std::int64_t row = 0; row < image.height; ++row) {
-    for (std::int64_t column = 0; column < image.width; ++column) {
-      const auto * pixel = image.data.data() + row * image.step + column * channels;
-      rgb.insert(rgb.end(), {pixel[red], pixel[1], pixel[2 - red]});
-    }
+  const auto pixels = pixel_header(image, channels);
+  std::vector<std::uint8_t> rgb(static_cast<std::size_t>(image.width * image.height * 3));
+  cv::Mat packed(pixels.rows, pixels.cols, CV_8UC3, rgb.data());
+  if (channels == 4) {
+    cv::cvtColor(pixels, packed, blue_first(image) ? cv::COLOR_BGRA2RGB : cv::COLOR_RGBA2RGB);
+  } else if (blue_first(image)) {
+    cv::cvtColor(pixels, packed, cv::COLOR_BGR2RGB);
+  } else {
+    pixels.copyTo(packed);
   }
   return rgb;
 }
@@ -97,13 +108,7 @@ std::vector<ColorRegion> classify_regions(
   const ImageView & image, const ColorThresholds & thresholds, std::int64_t min_area)
 {
   validate_color_config(thresholds, min_area);
-  const auto channels = checked_channels(image);
-  // A header over the caller's bytes avoids a copy. OpenCV only reads it.
-  const cv::Mat pixels(
-    static_cast<int>(image.height), static_cast<int>(image.width),
-    CV_8UC(static_cast<int>(channels)),
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): cv::Mat has no const header.
-    const_cast<std::uint8_t *>(image.data.data()), static_cast<std::size_t>(image.step));
+  const auto pixels = pixel_header(image, checked_channels(image));
   // The HSV conversions skip a fourth channel, as Python's rgb[:, :, :3] does.
   cv::Mat hsv;
   cv::cvtColor(pixels, hsv, blue_first(image) ? cv::COLOR_BGR2HSV : cv::COLOR_RGB2HSV);
